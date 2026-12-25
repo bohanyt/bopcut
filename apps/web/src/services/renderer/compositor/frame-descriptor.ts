@@ -1,3 +1,4 @@
+import { fontLoadCount } from "@/fonts/google-fonts";
 import { drawCssBackground } from "@/gradients";
 import { incrementCounter } from "@/diagnostics/render-perf";
 import type { AnyBaseNode } from "../nodes/base-node";
@@ -605,7 +606,8 @@ function collectTextNode({
 	// layer, so a fade, an animated effect or a moving mask reuses the drawn text.
 	const { opacity: _opacity, effectPasses: _effectPasses, localTime: _localTime, moments: _moments, atShare: _atShare, ...drawn } = node.resolved;
 	const { masks: _masks, ...params } = node.params;
-	const contentHash = `text:${width}x${height}:${bounds.x},${bounds.y},${bounds.width}x${bounds.height}:${JSON.stringify({
+	// The same settings draw other letters once their font is there.
+	const contentHash = `text:${fontLoadCount()}:${width}x${height}:${bounds.x},${bounds.y},${bounds.width}x${bounds.height}:${JSON.stringify({
 		params,
 		resolved: drawn,
 	})}`;

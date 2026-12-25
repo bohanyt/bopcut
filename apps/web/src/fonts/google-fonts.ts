@@ -34,6 +34,15 @@ export function subscribeFontLoads(listener: () => void): () => void {
 	return () => loadListeners.delete(listener);
 }
 
+let fontLoads = 0;
+/** How often letters became available: a text drawn before may look different when drawn now. */
+export const fontLoadCount = (): number => fontLoads;
+
+function fontsLoaded(): void {
+	fontLoads++;
+	for (const listener of [...loadListeners]) listener();
+}
+
 let cachedAtlas: FontAtlas | null = null;
 let atlasFetchPromise: Promise<FontAtlas | null> | null = null;
 /** The atlas's family names by lower case, built once per atlas. */
@@ -243,7 +252,7 @@ async function loadLetters({ family, face, letters }: { family: string; face: Fa
 	for (const letter of missing) known.add(letter);
 	loadedLetters.set(id, known);
 	// No file has them: the fallback is what they are drawn in.
-	if (files.length) for (const listener of [...loadListeners]) listener();
+	if (files.length) fontsLoaded();
 	return true;
 }
 
@@ -286,7 +295,7 @@ async function requestFaces({ family, key, wanted }: { family: string; key: stri
 		// The atlas said which faces the family lacks; without it, an italic not requested is a guess.
 		if (!known && !faces.some(({ weight, italic }) => weight === face.weight && italic === face.italic)) guessedFaces.add(id);
 	}
-	for (const listener of [...loadListeners]) listener();
+	fontsLoaded();
 }
 
 /**
@@ -324,7 +333,7 @@ export async function loadFontsChecked({
 	}
 	if (wanted.size === 0) return true;
 	const { custom, loaded, complete } = await loadCustomFamilies([...wanted.values()].map(({ family }) => family));
-	if (loaded) for (const listener of [...loadListeners]) listener();
+	if (loaded) fontsLoaded();
 	const googleFonts = [...wanted.values()].filter(({ family }) => !custom.has(familyKey(family)));
 	await Promise.all(googleFonts.map((use) => loadFaces(use)));
 	const lettersIn = await Promise.all(lettered.map((use) =>

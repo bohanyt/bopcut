@@ -1,5 +1,6 @@
 // What a clip's masks leave of it, and their outlines, as the compositor draws them: each is drawn on a
 // texture of its own when it changes, and placed on the frame with the clip.
+import { fontLoadCount } from "@/fonts/google-fonts";
 import type { ElementAnimations } from "@/animation/types";
 import { getMaskDefinition } from "@/masks";
 import { isMaskKeyed, maskAt } from "@/masks/at-time";
@@ -157,6 +158,8 @@ function drawMask({ stored, mode, id: textureId, animations, localTime, renderer
 	// JFA feather pass on top of an already-soft texture.
 	const feather = body.kind === "drawWithFeather" ? 0 : params.feather * renderer.renderScale;
 	const box = { width: frame.width / renderer.renderScale, height: frame.height / renderer.renderScale };
+	// Words are drawn again once their font is there.
+	const letters = mask.type === "text" ? `:fonts=${fontLoadCount()}` : "";
 
 	// The edge of a mask's texture counts as the mask's own when it is feathered: further out than the feather it does not show.
 	const over = area && grown(area, Math.ceil(feather) + 1, renderer);
@@ -181,7 +184,7 @@ function drawMask({ stored, mode, id: textureId, animations, localTime, renderer
 	};
 	textures.set(textureId, {
 		kind: "rendered", id: textureId, isMask: true, width: surface.width, height: surface.height, draw: drawBody,
-		contentHash: `mask:${mask.type}:${maskParamsKey(params)}:${surface.key}:body=${body.kind}:fastPath=${usesOpaqueFastPath}`,
+		contentHash: `mask:${mask.type}:${maskParamsKey(params)}:${surface.key}:body=${body.kind}:fastPath=${usesOpaqueFastPath}${letters}`,
 	});
 	result.masks.push({ textureId, transform: surface.transform, feather, inverted: params.inverted, mode });
 
@@ -211,7 +214,7 @@ function drawMask({ stored, mode, id: textureId, animations, localTime, renderer
 	const outlineId = outlineIdOf(textureId);
 	textures.set(outlineId, {
 		kind: "rendered", id: outlineId, width: line.width, height: line.height, draw: drawOutline,
-		contentHash: `stroke:${mask.type}:${maskParamsKey(lined)}:${line.key}:stroke=${stroke.kind}`,
+		contentHash: `stroke:${mask.type}:${maskParamsKey(lined)}:${line.key}:stroke=${stroke.kind}${letters}`,
 	});
 	result.outlines.push({ type: "layer", textureId: outlineId, transform: line.transform, opacity: 1, blendMode: "normal", effectPassGroups: [], masks: [] });
 }
