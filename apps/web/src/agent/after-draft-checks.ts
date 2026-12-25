@@ -239,6 +239,12 @@ export function checkLines({ root, scenes, assets, canvas, background, fps, meas
 	const elements = new Map([...shown(root, scenes).values()].map(({ top }) => [top.id, top]));
 	const lines: Line[] = before ? newOverlaps(before, root, fps) : [];
 	const found = checkBeforeExport({ root, scenes, assets, missing: new Set(), canvas, measure, range: part });
+	/** What plays while Main is empty, which a cut there would take out too. */
+	const playingIn = (start: number, end: number): string[] => [...root.tracks.overlay, ...root.tracks.audio]
+		.filter((track) => !("hidden" in track && track.hidden) && !("muted" in track && track.type === "audio" && track.muted))
+		.flatMap(({ elements: clips }): TimelineElement[] => clips)
+		.filter((clip) => !("hidden" in clip && clip.hidden) && clip.startTime < end * TICKS_PER_SECOND - 1 && clip.startTime + clip.duration > start * TICKS_PER_SECOND + 1)
+		.map((clip) => refOf(clip, clip.id));
 	const textOf = (id: string) => {
 		const element = elements.get(id);
 		return element?.type === "text" ? `Text ${quoted(String(element.params.content ?? ""))} ${refOf(element, id)}` : `The clip ${refOf(element, id)}`;
@@ -256,8 +262,14 @@ export function checkLines({ root, scenes, assets, canvas, background, fps, meas
 		if (check.kind === "text-outside") lines.push({ rank: 0, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} goes outside the frame`, fix: placeOf(check.elementId, check.over), id: check.elementId });
 		else if (check.kind === "cut-word") {
 			lines.push({ rank: 1, kind: check.kind, text: `The word ${quoted(check.word)} is cut at ${time(check.at)} by ${refOf(elements.get(check.elementId), check.elementId)}`, fix: `set cut: "words" on it, or move its edge off the word` });
-		} else if (check.kind === "gap") lines.push({ rank: 3, kind: check.kind, text: `Main is empty from ${time(check.at)} to ${time(check.to)}`, fix: `cut {start: ${Math.round(check.at * 1000) / 1000}, end: ${Math.round(check.to * 1000) / 1000}} closes it` });
-		else if (check.kind === "empty-end") lines.push({ rank: 3, kind: check.kind, text: `Only sound plays from ${time(check.at)} to the end at ${time(check.to)}`, fix: "trim the sound clips that run past the picture, or put a clip there" });
+		} else if (check.kind === "gap") {
+			const cut = `cut {start: ${Math.round(check.at * 1000) / 1000}, end: ${Math.round(check.to * 1000) / 1000}} closes it`;
+			const playing = playingIn(check.at, check.to);
+			lines.push({
+				rank: 3, kind: check.kind, text: `Main is empty from ${time(check.at)} to ${time(check.to)}`,
+				fix: playing.length ? `put a picture there, or make the clip before it longer; ${cut} too, but takes those seconds out of ${playing[0]}${playing.length > 1 ? ` and ${playing.length - 1} more` : ""} as well` : cut,
+			});
+		} else if (check.kind === "empty-end") lines.push({ rank: 3, kind: check.kind, text: `Only sound plays from ${time(check.at)} to the end at ${time(check.to)}`, fix: "trim the sound clips that run past the picture, or put a clip there" });
 		else if (check.kind === "text-at-edge") lines.push({ rank: 4, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} touches the edge of the frame`, fix: placeOf(check.elementId, check.over), id: check.elementId });
 		else if (check.kind === "text-under-buttons") lines.push({ rank: 5, kind: check.kind, text: `${textOf(check.elementId)} at ${time(check.at)} sits where a phone app's buttons cover it`, fix: UNCOVER[check.side], id: check.elementId });
 	}

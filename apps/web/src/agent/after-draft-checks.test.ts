@@ -67,6 +67,16 @@ test("a clip taken out of Main leaves a gap, answered with the cut that closes i
 	]);
 });
 
+test("a gap on Main under a voice is not answered with the cut alone, which would take the voice out too (L088)", () => {
+	const spoken = (clips: TimelineElement[]) => {
+		const at = timeline(clips);
+		return { ...at, tracks: { ...at.tracks, audio: [{ id: "t-voice", name: "Voice", type: "audio" as const, muted: false, elements: [audio("voice", 0, 12)] }] } };
+	};
+	const [line] = checks(spoken(main()), spoken([video("a", 0, 4), video("c", 8, 4)]));
+	expect(line).toStartWith("Main is empty from 4 s to 8 s: put a picture there, or make the clip before it longer; cut {start: 4, end: 8} closes it too, but takes those seconds out of ");
+	expect(line).toContain("voice");
+});
+
 test("clips taken off the end of Main under a longer song leave only sound there, answered with the trim", () => {
 	const withSong = (clips: TimelineElement[]) => {
 		const at = timeline(clips);

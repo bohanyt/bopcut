@@ -7,9 +7,9 @@ import { writeProject } from "@/services/storage/server/projects";
 import type { SerializedProject } from "@/services/storage/types";
 import { scenesToStored } from "@/sync/stored-scenes";
 import { promises as fs } from "node:fs";
+import { SHAPES, type Shape } from "./shapes";
 
-export const SHAPES = { tall: { width: 1080, height: 1920 }, wide: { width: 1920, height: 1080 }, square: { width: 1080, height: 1080 } } as const;
-export type Shape = keyof typeof SHAPES;
+export { SHAPES };
 
 export async function createProject({ name, shape, width, height, fps = 30, mode }: { name?: unknown; shape?: unknown; width?: unknown; height?: unknown; fps?: unknown; mode?: unknown }) {
 	if (typeof name !== "string" || !name.trim() || name.length > 200) throw new Error("Pass a name for the project, up to 200 letters.");

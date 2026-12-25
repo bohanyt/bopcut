@@ -181,6 +181,7 @@ export function buildAgentCaption({
 				propertyPath,
 				time: key.time,
 				interpolation: key.interpolation,
+				easing: key.easing,
 				value: agentKeyframeValue({ params: element.params as Record<string, unknown>, propertyPath, keyframe: key }),
 			});
 		}

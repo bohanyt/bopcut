@@ -2,7 +2,7 @@
 // field fails its op, as it does for `set`: the clip would not be the one asked for. A param the clip does not
 // have, or a value of another kind, is only told (`warnings` in the op's result), as params copied from an
 // older project can hold some.
-import { coerceParamValue, type ParamDefinition, type ParamValues } from "@/params";
+import { coerceParamValue, parseColorToLinearRgba, type ParamDefinition, type ParamValues } from "@/params";
 import { getElementParam, getElementParams } from "@/params/registry";
 import { PRESET_PARAM } from "@/animation/presets";
 import { getGraphicDefinition } from "@/graphics";
@@ -15,6 +15,8 @@ const ELEMENT_FIELDS: Record<keyof AgentElement, true> = {
 	model3d: true, effect: true, effectParams: true, graphic: true, icon: true, text: true, group: true, params: true, size: true, caption: true, keyframes: true, rules: true, motions: true,
 	animate: true, speed: true, maintainPitch: true, muteRamp: true, masks: true, effects: true, compound: true, captionOf: true, attachTo: true,
 };
+/** Whether an added element reads this field. */
+export const isElementField = (key: string): boolean => Object.hasOwn(ELEMENT_FIELDS, key);
 const PLACE = 'its place goes in params, in pixels from the middle of the frame: "transform.positionX" and "transform.positionY"';
 /** What to write instead, for names that are easily expected. */
 const INSTEAD: Record<string, string> = {
@@ -66,6 +68,14 @@ export function nearest(key: string, names: readonly string[]): string | undefin
 	return best && best.apart <= Math.max(1, Math.floor(key.length / 5)) ? best.name : undefined;
 }
 
+/** The params meant by names that are easily expected. */
+const PARAMS_MEANT: Record<string, string> = {
+	scale: '"transform.scaleX" and "transform.scaleY" (1 is its own size)', zoom: '"transform.scaleX" and "transform.scaleY" (1 is its own size)',
+	x: '"transform.positionX", in pixels from the middle of the frame', y: '"transform.positionY", in pixels from the middle of the frame',
+	position: '"transform.positionX" and "transform.positionY", in pixels from the middle of the frame',
+	rotation: '"transform.rotate", in degrees', rotate: '"transform.rotate", in degrees', text: '"content"', font: '"fontFamily"', size: '"fontSize"',
+};
+
 /** What is wrong with the params given for a clip of this kind, a line each. */
 export function paramWarnings(element: TimelineElement, given: ParamValues | undefined, label: string): string[] {
 	// An adjustment layer's settings are checked where they are set, and so are the presets of an animation.
@@ -75,8 +85,15 @@ export function paramWarnings(element: TimelineElement, given: ParamValues | und
 		if (key.startsWith("transition.") || (Object.values(PRESET_PARAM) as string[]).includes(key)) return [];
 		const param = own.find((each) => each.key === key) ?? getElementParam({ element, key });
 		if (!param) {
+			if (Object.hasOwn(PARAMS_MEANT, key)) return [`${label}: this ${element.type} clip has no param "${key}", so it does nothing; use ${PARAMS_MEANT[key]}`];
 			const meant = nearest(key, [...own, ...getElementParams({ element })].map((each) => each.key));
 			return [`${label}: this ${element.type} clip has no param "${key}", so it does nothing${meant ? `; did you mean "${meant}"?` : ""}`];
+		}
+		if (key === "volume" && typeof value === "number" && value > 0 && value <= 1) {
+			return [`${label}: "volume" is in dB, so ${value} is about as loud as the file; 0 leaves it as it is, music under a voice is about -20, -60 is silent`];
+		}
+		if (param.type === "color" && typeof value === "string" && value && !parseColorToLinearRgba({ color: value })) {
+			return [`${label}: "${key}" is a colour such as "#ffcc00" or "red", not ${JSON.stringify(value)}`];
 		}
 		if (coerceParamValue({ param: param as ParamDefinition, value }) !== null) return [];
 		const takes = param.type === "select" ? `one of ${param.options.map((option) => option.value).join(", ")}` : param.type === "number" ? "a number" : param.type === "boolean" ? "true or false" : "text";

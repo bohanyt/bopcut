@@ -26,6 +26,7 @@ import { getSourceSpanAtClipTime, getTimelineDurationForSourceSpan } from "@/ret
 import { clipSourceEnd, isRetimed } from "@/retime/curve";
 import { agentRetime } from "./speed";
 import { paramWarnings } from "./added-fields";
+import { checkOpFields, meantOp } from "./op-fields";
 import { type ModelFacts, unknownParts, unlitModels } from "./model-parts";
 import { type BuildContext, applyAgentKeyframes, checkAllAddedFields, cloneTracks, easeAgentKeyframe, placeAgentElement, upsertAgentKeyframe } from "./compound-content";
 import { type AgentMatch, type ElementHit, addressOf, getReachableScenes, getScenePaths, orderedTracks, resolveCompoundTarget, resolveMatch } from "./scene-graph";
@@ -61,7 +62,9 @@ import { splitShotsOp } from "./draft-ops/split-shots";
 import { lineUpOp } from "./draft-ops/line-up";
 import { rulesOp } from "./draft-ops/rules";
 import { plainTextWarning } from "./plain-text";
-import { scaleKeysWarning } from "./scale-keys";
+import { lateKeysWarning, scaleKeysWarning } from "./scale-keys";
+import type { Shape } from "./shapes";
+import { isSeparatedAudioOf } from "@/timeline/audio-separation";
 import { anglesOp } from "./draft-ops/angles";
 import { askedAngle, multicamOp } from "./draft-ops/multicam";
 import type { LinedRecording } from "@/multicam/line-up-answer";
@@ -119,6 +122,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 		fields?: Record<string, unknown>;
 		/** Templates, before `fields`: laid out for the frame of the timeline, or made again from the newest version of their design (see draft-ops/template). */
 		template?: "fit" | "update";
+		/** Video: whether it plays the sound of its own file. */
+		sourceAudio?: boolean;
 	}
 	| { op: "delete"; match: AgentMatch }
 	/** Deletes the matched element and puts `element` in its place, as one op (all or nothing). */
@@ -137,7 +142,7 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	| { op: "note"; text: string; start: number; end?: number; match?: AgentMatch | AgentMatch[]; review?: boolean }
 	| { op: "resolve-note"; id: string; sceneId?: string }
 	/** A new Mix (user scene) copied from `from` (default the root), with its own frame when width and height are given (see draft-ops/mix). */
-	| { op: "mix"; name: string; from?: string; width?: number; height?: number; empty?: boolean }
+	| { op: "mix"; name: string; from?: string; shape?: Shape; width?: number; height?: number; empty?: boolean }
 	/** A cover picture as a new scene: the frame at `at`, its cut-out subject and big text (see agent/cover-prep). */
 	| CoverOp
 	| { op: "delete-note"; id: string; sceneId?: string }
@@ -249,13 +254,12 @@ type SetOp = Extract<DraftOp, { op: "set" }>;
 const SET_FIELDS: Record<keyof SetOp, true> = {
 	op: true, match: true, onConflict: true, take: true, force: true, start: true, duration: true, trimStart: true, name: true, params: true, caption: true,
 	keyframes: true, keyframesMode: true, rules: true, speed: true, maintainPitch: true, muteRamp: true, masks: true, effects: true, effectsMode: true, cut: true, startAtWord: true, endAfterWord: true,
-	space: true, angle: true, attachTo: true, fields: true, template: true,
+	space: true, angle: true, attachTo: true, fields: true, template: true, sourceAudio: true,
 };
 /** What to send instead, for snapshot fields that a `set` does not change. */
 const SET_INSTEAD: Record<string, string> = {
 	end: "send duration: end = start + duration",
 	trimEnd: "trimEnd follows from trimStart and duration",
-	sourceAudio: "a clip's own sound changes only with replace, which takes it from its element: on with sourceAudio: true, else off",
 	mediaId: "another file: replace-media",
 	media: "another file: replace-media",
 	asset: "another file: replace-media",
@@ -632,6 +636,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 		if (words) placed.element = snapPlaced(sceneId, placed.element.id, words, atWords ? { startWord: element.startAtWord, endWord: element.endAfterWord, result } : undefined);
 		placedElement(sceneId, track.name, placed, ctx, result);
 		warn(result, scaleKeysWarning({ params: placed.element.params ?? {}, keyframes: element.keyframes, label: element.agent_id ?? element.name }));
+		warn(result, lateKeysWarning({ keyframes: element.keyframes, start: seconds(placed.element.startTime), duration: seconds(placed.element.duration), label: element.agent_id ?? element.name }));
 		// Said once: a draft of many plain texts has one look to choose.
 		const plain = saidPlain ? [] : plainTextWarning({ element: placed.element, params: element.params, label: element.agent_id ?? element.name });
 		if (plain.length) saidPlain = true;
@@ -679,6 +684,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 		run: (op, result) => run(op, result),
 	};
 	const run = (op: DraftOp, result: any) => {
+		checkOpFields(op);
 		const all = wholeTrack(op);
 		if (all) return wholeTrackOp(ctx, all, result);
 		const keep = operation.keep;
@@ -726,10 +732,10 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 				} else add(op.track, op.element, result);
 				return;
 			case "compound": {
-				const { op: _op, track, agent_id, name, start, duration, trimStart, params, keyframes, rules, masks, group, attachTo, space, main, overlay, audio, elements } = op;
-				checkAgentDuration({ agent_id, name, duration });
-				result.agentId = agent_id;
-				add(track ?? { name: "Compound clips" }, { agent_id, name, start, duration: duration as number, trimStart, params, keyframes, ...(rules !== undefined && { rules }), masks, group, attachTo, compound: { space, main, overlay, audio, elements }, ...("effects" in op ? { effects: op.effects as AgentEffect[] } : {}) }, result);
+				const { op: _op, onConflict: _onConflict, take: _take, force: _force, track, space, main, overlay, audio, elements, ...clip } = op;
+				checkAgentDuration(clip);
+				result.agentId = clip.agent_id;
+				add(track ?? { name: "Compound clips" }, { ...clip, duration: clip.duration as number, compound: { space, main, overlay, audio, elements } }, result);
 				finish.push(() => { result.compound = result.element; });
 				return;
 			}
@@ -753,6 +759,11 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 				const space = op.space === undefined ? undefined : { is: agentSpace(op.space, hit.element.agentId ?? hit.element.name) };
 				if (op.attachTo !== undefined) parseAttachTo(op.attachTo, hit.element.agentId ?? hit.element.name);
 				if (space && !isCompoundElement(hit.element)) throw new Error(`set: space is for compound clips (${hit.element.agentId ?? hit.element.name})`);
+				if (op.sourceAudio !== undefined) {
+					const label = hit.element.agentId ?? hit.element.name;
+					if (typeof op.sourceAudio !== "boolean") throw new Error(`set: sourceAudio is true or false (${label})`);
+					if (hit.element.type !== "video") throw new Error(`set: sourceAudio is for video clips${hit.element.type === "audio" ? "; an audio clip has params.volume" : ""} (${label})`);
+				}
 				const angle = op.angle === undefined ? undefined : askedAngle(ctx, hit.element, op.angle, { duration: op.duration === undefined ? hit.element.duration : secs(op.duration), trimStart: op.trimStart === undefined ? hit.element.trimStart : secs(op.trimStart) });
 				checkDraftStart({ ...target, start: op.start });
 				checkAgentTrim({ ...target, trimStart: op.trimStart });
@@ -770,7 +781,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 				}
 				const fields = touchedFields(op);
 				const checked = keep && hit.element.agentId
-					? fields.filter((field) => field === "masks" || field === "effects" || field === "name" || field === "attachTo" || (field.startsWith("params.") && (hit.element.type === "effect" || !isHumanFieldPath(field))))
+					? fields.filter((field) => field === "masks" || field === "effects" || field === "name" || field === "attachTo" || field === "unmanaged" || (field.startsWith("params.") && (hit.element.type === "effect" || !isHumanFieldPath(field))))
 					: fields;
 				if (checked.length || !keep || !hit.element.agentId) assertNotStale({ base, now, sceneId: hit.sceneId, element: hit.element, fields: checked, scenes: list });
 				if (space && isCompoundElement(hit.element)) {
@@ -844,6 +855,11 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 					if (op.params) patch.params = { ...free.params, ...(el.type === "effect" ? layerSettings(el.effectType, op.params, el.agentId ?? el.name) : op.params) };
 					if (op.name !== undefined) patch.name = op.name.trim();
 					if (angle !== undefined) patch.angle = angle;
+					if (op.sourceAudio !== undefined) {
+						patch.isSourceAudioEnabled = op.sourceAudio;
+						const apart = op.sourceAudio && orderedTracks(around).flatMap((each): TimelineElement[] => each.elements).find((audio) => isSeparatedAudioOf({ audio, video: el }));
+						if (apart) warn(result, [`${label}: its sound is also a clip of its own (${apart.agentId ? `agentId: "${apart.agentId}"` : `id: "${apart.id}"`}), so both play now: delete that one, or leave sourceAudio off`]);
+					}
 					if (op.caption && el.type !== "text") throw new Error(`caption can only update a text element (${el.agentId ?? el.name})`);
 					let next = { ...free, ...patch };
 					if (masks?.length) next.masks = masks;
@@ -881,6 +897,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 					if (op.keyframes !== undefined || op.keyframesMode !== undefined) {
 						if (!Array.isArray(op.keyframes)) throw new Error(`set: keyframes must be a list (${hit.element.agentId ?? hit.element.name})`);
 						const mode = op.keyframesMode ?? "merge";
+						warn(result, lateKeysWarning({ keyframes: op.keyframes, start: seconds(next.startTime), duration: seconds(next.duration), label }));
 						// A size that was keyed before is not the one in params.
 						if (!next.animations?.["transform.scaleX"] && !next.animations?.["transform.scaleY"]) {
 							warn(result, scaleKeysWarning({ params: next.params, keyframes: op.keyframes, label: el.agentId ?? el.name }));
@@ -1138,8 +1155,9 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 		}
 	};
 
-	for (const [i, op] of ops.entries()) {
+	for (const [i, given] of ops.entries()) {
 		if (results[i]) continue;
+		const op = meantOp(given);
 		const result: any = { op: op?.op };
 		if (op && "match" in op && op.match !== undefined) result.match = op.match;
 		const saved = { list, touched: touched.length, pieces: pieces.length, finish: finish.length, words: new Map(draftWords) };

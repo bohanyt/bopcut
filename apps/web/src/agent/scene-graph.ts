@@ -174,9 +174,11 @@ const isMatch = (value: unknown): value is AgentMatch =>
  * `agentId` is only tried if no element has that id. Strict matching also rejects duplicates
  * within a scene.
  */
-export function resolveMatch(scenes: TScene[], rootSceneId: string, match: unknown): { hit: ElementHit } | { error: string } {
+export function resolveMatch(scenes: TScene[], rootSceneId: string, given: unknown): { hit: ElementHit } | { error: string } {
+	// Only the clip's name, as some ops take it: its agentId or id.
+	const match = typeof given === "string" && given ? { agentId: given, id: given } : given;
 	if (!isMatch(match) || !((typeof match.id === "string" && match.id) || (typeof match.agentId === "string" && match.agentId))) {
-		return { error: `invalid match: give agentId or id${isMatch(match) && match.track !== undefined ? " (only set, animate and delete take a whole track)" : ""}` };
+		return { error: `invalid match: give agentId or id, such as match: {"agentId": "title"}${isMatch(match) && match.track !== undefined ? " (only set, animate and delete take a whole track)" : ""}` };
 	}
 	let sceneIds: string[];
 	const strict = match.strict === true;

@@ -112,7 +112,7 @@ Puts a new clip on a track: a file, a text, a shape or an icon. The track is mad
 
 Changes a clip: place, length, settings, keyframes, speed, effects, masks or name. Only the fields you send change.
 
-- Fields: match {agentId} or {id}: the clip, or {track: Captions}: every clip on that track; start?, duration?, trimStart?, name?, params? {content, fontSize, color, opacity, volume (dB), transform.positionX/Y (pixels from the centre), transform.scaleX/Y (below 0 mirrors), …}, keyframes? [{path, time, value, easing?}] (topic keyframes), speed?, effects?, masks?, rules?, attachTo?, cut? "words" (never through a word).
+- Fields: match {agentId} or {id}: the clip, or {track: Captions}: every clip on that track; start?, duration?, trimStart?, name?, params? {content, fontSize, color, opacity, volume (dB), transform.positionX/Y (pixels from the centre), transform.scaleX/Y (below 0 mirrors), …}, keyframes? [{path, time, value, easing?}] (topic keyframes), speed?, effects?, masks?, rules?, attachTo?, cut? "words" (never through a word), sourceAudio? (a video's own sound).
 - More: [drafts](drafts.md)
 
 ```json
@@ -464,7 +464,7 @@ A ready-made motion of a 3D character's body.
 
 Another cut of the project as a new scene, copied from one, with its own frame.
 
-- Fields: name; from? (a sceneId, default the open one), width?, height?, empty?.
+- Fields: name; from? (a sceneId, default the open one), shape? tall|wide|square, or width? and height?; empty?.
 - More: [compounds](compounds.md)
 
 ```json
