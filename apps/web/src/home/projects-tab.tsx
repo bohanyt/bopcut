@@ -591,7 +591,7 @@ export function OpenProjectFileButton() {
 			const opened = await openProjectFile(file);
 			await projectList.refresh();
 			revealNewProject({ name: opened.name });
-			toast.success(t("projectFile.opened", { name: opened.name }), { id: toastId, description: opened.media ? undefined : t("projectFile.openedWithoutMedia") });
+			toast.success(t("projectFile.opened", { name: opened.name }), { id: toastId, description: !opened.media ? t("projectFile.openedWithoutMedia") : opened.missing ? t("projectFile.openedMissing", { count: opened.missing }) : undefined });
 			router.push(`/editor/${opened.id}`);
 		} catch (error) {
 			toast.error(t("projectFile.openFailed"), { id: toastId, description: error instanceof Error ? localizeErrorDetail(error.message, t) : t("common.tryAgain") });

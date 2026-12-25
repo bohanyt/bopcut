@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { toast } from "sonner";
 import { GET, HEAD, POST, PUT, DELETE } from "../../../app/api/storage/[...slug]/route";
 import { StorageService } from "../service";
 import { projectListStorage } from "../project-summaries";
@@ -431,6 +432,68 @@ test("a saved draft import stays in both bins when its last clip is removed befo
 	} finally {
 		EditorCore.reset();
 		fetchStub.mockRestore();
+	}
+});
+
+test("a duplicate's media are copied by the server; one that fails leaves no half copy, and a file that is gone is named", async () => {
+	const id = "copied-by-server";
+	const sent: string[] = [];
+	let refuse = false;
+	const fetchStub = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async (url: RequestInfo | URL, init?: RequestInit) => {
+		const relative = String(url);
+		const request = new Request(`http://localhost${relative}`, init);
+		if (request.method === "PUT" && relative.includes("/media/")) {
+			sent.push(`${request.headers.get("x-media-from-project")} ${init?.body ? "body" : "no body"}`);
+			if (refuse) return Response.json({ error: "The disk with the projects folder is full" }, { status: 507 });
+		}
+		const methods: Record<string, typeof GET> = { GET, HEAD, POST, PUT, DELETE };
+		return methods[request.method](request, { params: Promise.resolve({ slug: relative.split("/").slice(3) }) });
+	}, { preconnect: fetch.preconnect }));
+	const error = spyOn(toast, "error").mockImplementation(() => "");
+	const warning = spyOn(toast, "warning").mockImplementation(() => "");
+	try {
+		const storage = new StorageService();
+		const clips = ["one", "two"].map((mediaId, index) => ({ ...audio(`clip-${mediaId}`, index, 1), mediaId }));
+		const tracks = { main: { id: "m", name: "Main", type: "video" as const, muted: false, hidden: false, elements: [] }, overlay: [], audio: [{ id: "a", name: "Audio", type: "audio" as const, muted: false, elements: clips }] };
+		const project: TProject = {
+			metadata: { id, name: "Copy me", duration: t(2), createdAt: new Date(0), updatedAt: new Date(0) },
+			scenes: [scene("main", tracks)], currentSceneId: "main", version: CURRENT_PROJECT_VERSION,
+			settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 }, background: { type: "color", color: "#000000" } },
+		};
+		const projects = async () => (await (await route("GET")).json() as unknown[]).length;
+		await storage.saveProject({ project });
+		for (const mediaId of ["one", "two"]) await storage.saveMediaAsset({ projectId: id, mediaAsset: { id: mediaId, name: `${mediaId}.wav`, type: "audio", file: new File([mediaId], `${mediaId}.wav`) } });
+		sent.length = 0;
+		const manager = EditorCore.getInstance().project;
+		const [copy] = await manager.duplicateProjects({ ids: [id] });
+		expect(sent).toEqual([`${id} no body`, `${id} no body`]);
+		expect((await new StorageService().loadAllMediaAssets({ projectId: copy })).map(({ id }) => id).sort()).toEqual(["one", "two"]);
+		expect(await Promise.all(["one", "two"].map((mediaId) => fs.readFile(projectPath(copy, `media/${mediaId}.wav`), "utf8")))).toEqual(["one", "two"]);
+		expect(warning).not.toHaveBeenCalled();
+
+		refuse = true;
+		const before = await projects();
+		await expect(manager.duplicateProjects({ ids: [id] })).rejects.toThrow("full");
+		expect(await projects()).toBe(before);
+		refuse = false;
+
+		await fs.rm(projectPath(id, "media/two.wav"));
+		await manager.duplicateProjects({ ids: [id] });
+		expect(String(warning.mock.calls.at(-1)?.[0])).toContain("two.wav");
+
+		// Once a relink put another file in its place, a later open no longer reports it, unless a clip uses it.
+		const failed = async (usedIds?: Set<string>) => {
+			const names: string[] = [];
+			await new StorageService().loadAllMediaAssets({ projectId: id, usedIds, onFailed: ({ name }) => names.push(name) });
+			return names;
+		};
+		expect(await failed()).toEqual(["two.wav"]);
+		await storage.setMediaReplaced({ projectId: id, id: "two" });
+		expect(await failed()).toEqual([]);
+		expect(await failed(new Set(["two"]))).toEqual(["two.wav"]);
+	} finally {
+		EditorCore.reset();
+		for (const stub of [fetchStub, error, warning]) stub.mockRestore();
 	}
 });
 

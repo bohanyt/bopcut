@@ -21,6 +21,7 @@ import {
 	receiveMediaCopy,
 	SourceChanged,
 	statFile,
+	storedMediaFile,
 	withProjectLock,
 } from "@/services/storage/server/files";
 import {
@@ -131,7 +132,7 @@ const marker = projectMarker;
 const mediaEditorFields = {
 	id: true, name: true, fileName: true, fileType: true, type: true, size: true, lastModified: true,
 	width: true, height: true, duration: true, fps: true, hasVariableGifDelay: true, importedFrom: true, hasAudio: true,
-	ephemeral: true, staged: true, words: true, beats: true, audioTrack: true, audioTracks: true, credit: true, light: true,
+	ephemeral: true, staged: true, words: true, beats: true, audioTrack: true, audioTracks: true, credit: true, light: true, replaced: true,
 } satisfies Record<Exclude<keyof MediaAssetData, "thumbnailUrl">, true>;
 async function names(dir: string): Promise<string[]> {
 	try {
@@ -467,15 +468,16 @@ async function handle(
 				}
 				if (method === "PUT") {
 					const named = req.headers.get("x-media-agent-file");
-					if (!req.body && !named) return new Response(null, { status: 400 });
+					const from = req.headers.get("x-media-from-project");
+					if (!req.body && !named && !from) return new Response(null, { status: 400 });
 					const metadata = JSON.parse(
 						decodeURIComponent(req.headers.get("x-media-metadata") ?? ""),
 					);
 					// The body streams without the project lock: timeline saves do not wait for a large upload.
 					let received: Awaited<ReturnType<typeof receiveMedia>>;
 					try {
-						received = named
-							? await receiveMediaCopy(id, mediaId, metadata, await agentFile(named))
+						received = named || from
+							? await receiveMediaCopy(id, mediaId, metadata, await (named ? agentFile(named) : projectMediaFile(safeId(from!), mediaId)))
 							: await receiveMedia(id, mediaId, metadata, req.body as ReadableStream<Uint8Array>, declaredBodyBytes(req.headers));
 					} catch (error) {
 						if (error instanceof SourceChanged) return Response.json({ error: error.message }, { status: 409 });
@@ -564,6 +566,14 @@ async function agentFile(header: string): Promise<{ file: string; size: number; 
 	const file = await servedFile(insidePath(agentFilesRoot(), named));
 	if (!file) throw new Error("Invalid file");
 	return { file, size, modified };
+}
+
+/** The file another project has under this media id (see DiskAdapter.copyProjectFile). */
+async function projectMediaFile(projectId: string, mediaId: string): Promise<{ file: string; size: number; modified: number }> {
+	const stored = await storedMediaFile(projectId, mediaId);
+	const stat = stored && await statFile(stored.file);
+	if (!stat) throw new Error("The file to copy is missing");
+	return { file: stored.file, size: stat.size, modified: Math.floor(stat.mtimeMs) };
 }
 
 /** Says which disk is full, and what is left on it. */

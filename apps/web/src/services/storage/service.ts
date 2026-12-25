@@ -398,9 +398,12 @@ class StorageService {
 		onRestored,
 		onUpload,
 		cancel,
+		copyFrom,
 	}: {
 		projectId: string;
 		mediaAsset: MediaAsset;
+		/** Another project that has the same medium: the server copies its file, so no bytes pass through the page. */
+		copyFrom?: string;
 		/** Saved for a draft that has not committed: hidden from loads until promoteMediaAssets. */
 		staged?: boolean;
 		onThumbnailStored?: (url: string | undefined) => void;
@@ -454,6 +457,8 @@ class StorageService {
 		if (kept !== null) {
 			if (!isRemoteMediaFile(mediaAsset.file)) recordMediaFileVersion(mediaAsset.file, kept || null, this.projectsAdapter.mediaUrl(projectId, mediaAsset.id));
 			stored = await this.projectsAdapter.saveMediaMetadata(projectId, metadata, true);
+		} else if (copyFrom) {
+			stored = await this.projectsAdapter.copyProjectFile(projectId, metadata, copyFrom);
 		} else if (isRemoteMediaFile(mediaAsset.file) && mediaAsset.file.agentPath) {
 			const copied = await this.projectsAdapter.copyAgentFile(projectId, metadata, mediaAsset.file);
 			stored = copied.stored;
@@ -530,6 +535,14 @@ class StorageService {
 	/** Records the file a stored asset was converted from (a GIF stored as video), so choosing that file again reuses the asset. */
 	async setMediaImportedFrom({ projectId, id, importedFrom }: { projectId: string; id: string; importedFrom: ImportedFile }): Promise<void> {
 		await this.updateMetadata(projectId, id, (metadata) => metadata ? { ...metadata, importedFrom } : null);
+	}
+
+	/**
+	 * Records that a relink took a medium whose file is gone out of the timeline: it is not reported missing the
+	 * next time the project opens, unless a clip uses it again (an Undo).
+	 */
+	async setMediaReplaced({ projectId, id }: { projectId: string; id: string }): Promise<void> {
+		await this.updateMetadata(projectId, id, (metadata) => (metadata && !metadata.replaced ? { ...metadata, replaced: true } : null));
 	}
 
 	/**
@@ -764,7 +777,7 @@ class StorageService {
 				} catch (error) {
 					if (signal?.aborted) throw error;
 					console.error(`Failed to load media ${metadata.id}:`, error);
-					onFailed?.({
+					if (!metadata.replaced || usedIds?.has(metadata.id)) onFailed?.({
 						id: metadata.id,
 						name: metadata.name,
 						error: error instanceof Error ? error.message : String(error),

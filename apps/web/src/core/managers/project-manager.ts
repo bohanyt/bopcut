@@ -778,49 +778,15 @@ export class ProjectManager {
 				};
 			});
 
-			await Promise.all(
-				duplicationPlans.map(async ({ newProject, newProjectId }) => {
-					await storageService.saveProject({ project: newProject, includeView: true });
-					const { thumbnail } = newProject.metadata;
-					if (!thumbnail?.startsWith("/api/storage/projects/")) return;
-					newProject.metadata.thumbnail = undefined;
-					try {
-						const response = await fetch(thumbnail, { signal: AbortSignal.timeout(10_000) });
-						if (response.ok) {
-							newProject.metadata.thumbnail = await storageService.saveProjectThumbnail({
-								id: newProjectId, thumbnail: await response.blob(),
-							});
-						}
-					} catch (error) {
-						console.error("Failed to copy project thumbnail:", error);
-					}
-				}),
-			);
-
-			await Promise.all(
-				duplicationPlans.map(async ({ sourceProjectId, newProjectId, newProject }) => {
-					// Media the timeline uses are copied even if their draft's promotion never finished.
-					const sourceMediaAssets = await storageService.loadAllMediaAssets({
-						projectId: sourceProjectId,
-						usedIds: mediaIdsInScenes(newProject.scenes ?? []),
-					});
-
-					await Promise.all(
-						sourceMediaAssets.map((mediaAsset) =>
-							storageService.saveMediaAsset({
-								projectId: newProjectId,
-								mediaAsset,
-							}),
-						),
-					);
-				}),
-			);
-
-			for (const { newProject } of duplicationPlans) {
-				this.updateMetadata(newProject);
-			}
-
-			return duplicationPlans.map((plan) => plan.newProjectId);
+			const made = duplicationPlans.map(({ newProjectId }) => newProjectId);
+			const unread = await this.copyProjects(duplicationPlans).catch(async (error) => {
+				// A copy without all of its media looks like a whole one in the list: it goes.
+				await Promise.allSettled(made.map((id) => storageService.deleteProject({ id })));
+				throw error;
+			});
+			if (unread.length) toast.warning(getBrowserTranslator()("projects.duplicateMissing", { files: unread.join(", ") }));
+			for (const { newProject } of duplicationPlans) this.updateMetadata(newProject);
+			return made;
 		} catch (error) {
 			console.error("Failed to duplicate projects:", error);
 			toast.error(getBrowserTranslator()("projects.duplicateFailed"), {
@@ -829,6 +795,41 @@ export class ProjectManager {
 			});
 			throw error;
 		}
+	}
+
+	/** Writes the copies with their thumbnails and media; answers the names of media that could not be read. */
+	private async copyProjects(plans: readonly { newProjectId: string; newProject: TProject; sourceProjectId: string }[]): Promise<string[]> {
+		await Promise.all(
+			plans.map(async ({ newProject, newProjectId }) => {
+				await storageService.saveProject({ project: newProject, includeView: true });
+				const { thumbnail } = newProject.metadata;
+				if (!thumbnail?.startsWith("/api/storage/projects/")) return;
+				newProject.metadata.thumbnail = undefined;
+				try {
+					const response = await fetch(thumbnail, { signal: AbortSignal.timeout(10_000) });
+					if (response.ok) {
+						newProject.metadata.thumbnail = await storageService.saveProjectThumbnail({
+							id: newProjectId, thumbnail: await response.blob(),
+						});
+					}
+				} catch (error) {
+					console.error("Failed to copy project thumbnail:", error);
+				}
+			}),
+		);
+
+		const unread: string[] = [];
+		for (const { sourceProjectId, newProjectId, newProject } of plans) {
+			// Media the timeline uses are copied even if their draft's promotion never finished.
+			const mediaAssets = await storageService.loadAllMediaAssets({
+				projectId: sourceProjectId,
+				usedIds: mediaIdsInScenes(newProject.scenes ?? []),
+				onFailed: ({ name }) => unread.push(name),
+			});
+			// One after another: the server copies whole recordings.
+			for (const mediaAsset of mediaAssets) await storageService.saveMediaAsset({ projectId: newProjectId, mediaAsset, copyFrom: sourceProjectId });
+		}
+		return unread;
 	}
 
 	async updateSettings({
