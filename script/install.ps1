@@ -419,15 +419,19 @@ param(
 			$ShortcutDirs = @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("Programs"))
 		}
 		$shell = New-Object -ComObject WScript.Shell
-		foreach ($folder in $ShortcutDirs) {
-			$link = $shell.CreateShortcut((Join-Path $folder "bopcut.lnk"))
+		$links = @(foreach ($folder in $ShortcutDirs) { , @((Join-Path $folder "bopcut.lnk"), "") })
+		# The way back after a bad update: only in the last folder, the Start menu.
+		$links += , @((Join-Path @($ShortcutDirs)[-1] "bopcut (previous version).lnk"), "--previous")
+		foreach ($item in $links) {
+			$link = $shell.CreateShortcut($item[0])
 			$link.TargetPath = $starter
+			$link.Arguments = $item[1]
 			$link.WorkingDirectory = $Dir
 			$link.Description = "bopcut"
 			$icon = Join-Path $Dir "apps\web\public\favicon.ico"
 			if (Test-Path $icon) { $link.IconLocation = $icon }
 			$link.Save()
-			Write-Host "  $folder\bopcut.lnk"
+			Write-Host "  $($item[0])"
 		}
 		# Windows' list of apps (Settings > Apps), for this user: removing bopcut there runs its uninstaller.
 		$full = [IO.Path]::GetFullPath($Dir).TrimEnd("\")
