@@ -747,8 +747,17 @@ export class MediaManager {
 			this.loadedProjectId = projectId;
 			if (this.missing.length) this.reportMissing({ projectId });
 		} catch (error) {
-			if (generation === this.loadGeneration)
+			if (generation === this.loadGeneration) {
 				console.error("Failed to load media assets:", error);
+				const t = getBrowserTranslator();
+				toast.error(t("media.listFailed"), {
+					id: `missing-media-${projectId}`,
+					duration: Number.POSITIVE_INFINITY,
+					action: { label: t("common.retry"), onClick: () => {
+						if (this.editor.project.getActiveOrNull()?.metadata.id === projectId && this.loadedProjectId === null && !this.isLoading) void this.loadProjectMedia({ projectId });
+					} },
+				});
+			}
 		} finally {
 			// The last progress toast is shown in this same task; a plain dismiss would come before it.
 			dismissToast(toastId);

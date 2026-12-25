@@ -3554,6 +3554,7 @@ export const en = {
 	"sounds.removeNamedSaved": "Remove {name} from saved",
 
 	"media.loadOneFailed": "1 media file could not be loaded",
+	"media.listFailed": "The project's media could not be loaded. Your clips are still there.",
 	"projects.notFoundMany": "Projects not found",
 	"projects.notFoundManyDescription": "Some projects could not be found",
 	"bookmark.showNotes": "Show bookmark notes",

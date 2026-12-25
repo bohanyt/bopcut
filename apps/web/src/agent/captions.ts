@@ -108,18 +108,24 @@ function captionWords(
 	return distributeWordTimings(text, visible, trimStart);
 }
 
+/** The caption with its text: written beside it as `text`, as any other text clip takes it, or only in its words, it is that. */
+function withText(e: AgentElement, caption: AgentCaption): AgentCaption {
+	return { ...caption, text: caption.text ?? e.text ?? caption.words?.map(({ text }) => text).join(" ") ?? "" };
+}
+
 /**
  * Checks a caption element of a bundle or draft without building it: its preset must be resolved, its style
  * valid and its words must fit. Throws the same errors the build would.
  */
 export function checkAgentCaption(e: AgentElement): void {
 	if (!e.caption) return;
-	captionStyle(e.caption);
+	const caption = withText(e, e.caption);
+	captionStyle(caption);
 	const seconds = (value: number | undefined) => mediaTimeFromSeconds({ seconds: value ?? 0 });
 	captionWords(
 		{ duration: seconds(e.duration), trimStart: seconds(e.trimStart), trimEnd: seconds(0) },
-		e.caption.text,
-		e.caption.words,
+		caption.text,
+		caption.words,
 	);
 }
 
@@ -140,7 +146,7 @@ export function buildAgentCaption({
 	keyframes: PendingKeyframe[];
 }): TextElement {
 	if (!e.caption) throw new Error("Missing caption");
-	const caption = e.caption;
+	const caption = withText(e, e.caption);
 	const base: TextElement = {
 		...buildTextElement({
 			raw: { name: e.name, params: { content: caption.text } },

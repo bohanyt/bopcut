@@ -172,12 +172,13 @@ export function Captions() {
 	const setWordsPerCaption = useCaptionChoicesStore((state) => state.setWordsPerCaption);
 	// The saved text presets, as the Caption style tiles (#1723).
 	const textPresets = useTextPresets();
+	// Shown again, the panel starts clean (a message may be about another project), unless a run goes on. Before
+	// the first render: cleared after it, the old message would show for a moment and be scrolled to.
+	useState(() => {
+		if (processingStore.state.status === "idle") processingStore.state = IDLE_STATE;
+	});
 	const processing = useSyncExternalStore(processingStore.subscribe, processingStore.get, processingStore.get);
 	const dispatch = processingStore.dispatch;
-	// Shown again, the panel starts clean (a message may be about another project), unless a run goes on.
-	useEffect(() => {
-		if (processingStore.get().status === "idle") processingStore.dispatch({ type: "cancel" });
-	}, []);
 	const diagnosticsId = useId();
 	const containerRef = useRef<HTMLDivElement>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);

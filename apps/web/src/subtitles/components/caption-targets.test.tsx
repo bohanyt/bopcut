@@ -98,6 +98,11 @@ test("Make captions refuses a result after switching scenes", async () => {
 		expect(document.body.textContent).toContain("You opened another scene or project.");
 		// The message stands below the button, past the end of a short panel: it is scrolled to, once.
 		expect(shown).toEqual([document.querySelector('[role="alert"]')!.textContent]);
+		// The panel shown again is clean from its first moment.
+		await act(async () => root.render(null));
+		await act(async () => root.render(<Captions />));
+		expect(shown).toHaveLength(1);
+		expect(document.querySelector('[role="alert"]')).toBeNull();
 	} finally {
 		scroll.mockRestore();
 		extract.mockRestore();
