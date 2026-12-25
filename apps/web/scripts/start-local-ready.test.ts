@@ -159,6 +159,24 @@ test("a published build is downloaded instead of built, and an update waits unti
 		expect(after.version).toBe("fourth");
 		expect(after.log).not.toContain("Update skipped");
 
+		// A build that was damaged on the disk is downloaded again.
+		await fs.writeFile(path.join(builds, fourth, "apps", "web", "server.js"), "process.exit(1);");
+		expect(await start()).toMatchObject({ version: "fourth", log: expect.stringContaining("Downloading it again") });
+		expect(await start()).toMatchObject({ version: "fourth", log: expect.not.stringContaining("Downloading it again") });
+
+		// An update whose checkout was stopped halfway, with git's lock left behind, is completed by the next start.
+		await fs.writeFile(path.join(clone, ".git", "bopencut-local", "moving-checkout"), `${fourth} ${fourth}`);
+		await fs.writeFile(path.join(clone, "apps", "web", "VERSION"), "half");
+		await fs.writeFile(path.join(clone, ".git", "index.lock"), "");
+		expect(await start()).toMatchObject({ version: "fourth" });
+		expect(git(clone, "status", "--porcelain")).toBe("");
+		expect(await fs.readdir(path.join(clone, ".git", "bopencut-local"))).not.toContain("moving-checkout");
+		// Without that note the changes are the person's: they stay.
+		await fs.writeFile(path.join(clone, "apps", "web", "VERSION"), "mine");
+		expect(await start()).toMatchObject({ version: "fourth" });
+		expect(await fs.readFile(path.join(clone, "apps", "web", "VERSION"), "utf8")).toBe("mine");
+		git(clone, "checkout", "--", ".");
+
 		// --previous goes back to the version before, and stays there until there is one newer than the bad one.
 		flags = ["--previous"];
 		expect(await start()).toMatchObject({ version: "third", log: expect.stringContaining("Back to the version before") });

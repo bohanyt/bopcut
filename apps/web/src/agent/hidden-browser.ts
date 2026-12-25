@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
@@ -34,10 +34,31 @@ function findBrowser() {
 	return browser;
 }
 
+/**
+ * Hidden browsers with a process group of their own (macOS, Linux), by process id. The launcher stops the
+ * server's group only: one that is left would keep its profile, which the next one needs.
+ */
+const groups = new Set<number>();
+let watchingExit = false;
+function endWithServer(child: ChildProcess) {
+	const { pid } = child;
+	if (!pid) return;
+	groups.add(pid);
+	child.once("exit", () => groups.delete(pid));
+	if (watchingExit) return;
+	watchingExit = true;
+	process.once("exit", () => {
+		for (const group of groups) {
+			try { process.kill(-group, "SIGKILL"); } catch { /* It has ended. */ }
+		}
+	});
+}
+
 function startBrowser(args: string[]): RunningBrowser {
 	const windows = process.platform === "win32";
 	// What it starts for drawing and encoding gets the same: the person's own work comes first.
 	const child = inBackground(spawn(findBrowser(), args, { detached: !windows, windowsHide: true, stdio: "ignore" }));
+	if (!windows) endWithServer(child);
 	const started = Date.now();
 	const exited = new Promise<BrowserExit>((resolve) => {
 		child.once("error", (error) => resolve({ error: error.message, afterMs: Date.now() - started }));
