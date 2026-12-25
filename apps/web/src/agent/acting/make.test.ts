@@ -7,7 +7,7 @@ import { drawSkin } from "@/model3d/draw-skin";
 import { storyId } from "../story/make";
 import type { TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
-import { drawnInstead, freeVoiceStart, nameId } from "./make";
+import { pausesOf, drawnInstead, freeVoiceStart, nameId } from "./make";
 
 test("a character in the files is told about when one was drawn in its place (L050)", async () => {
 	const root = await fs.mkdtemp(path.join(os.tmpdir(), "drawn-")), look = { shirt: "red" } as const, character = buildBlockyCharacter(drawSkin({}));
@@ -45,4 +45,10 @@ test("a new recording for an animation that has a voice already goes behind it u
 	expect(at([clip("cup-voice-1", 0, 2), clip("cup-voice-2", 2, 3.5)])).toBe(6);
 	// Nothing in its way: its own clip from a try before, another track, or clips that end before it or start after it.
 	expect([at([]), at([clip("cup-voice", 0, 9)]), at([clip("other", 0, 9)], 0, "Music"), at([clip("a", 0, 2), clip("b", 6, 1)], 2)]).toEqual([0, 0, 0, 2]);
+});
+
+test("a recording that is measured as quiet all through is kept whole, not cut to nothing", () => {
+	expect(pausesOf([[1, 2], [4, 5], [9, 11]], 3, 5)).toEqual([[1, 2]]);
+	expect([pausesOf([[0, 8]], 3, 5), pausesOf([[2.95, 7.95]], 3, 5), pausesOf(null, 3, 5)]).toEqual([null, null, null]);
+	expect(pausesOf([], 3, 5)).toEqual([]);
 });
