@@ -8,6 +8,7 @@ import { generateUUID } from "@/utils/id";
 import { EditorCore } from "@/core";
 import { applyPlacement, resolveTrackPlacement } from "@/timeline/placement";
 import { cloneAnimations } from "@/animation";
+import { trackAudioFx, withTrackEffects } from "@/media/track-sound";
 import type { MediaTime } from "@/wasm";
 import { applyCopiedScenes, removeCopiedScenes } from "./copied-scenes";
 import {
@@ -122,7 +123,7 @@ export class DuplicateElementsCommand extends Command {
 				continue;
 			}
 
-			updatedTracks = applied.updatedTracks;
+			updatedTracks = withTrackEffects(applied.updatedTracks, applied.targetTrackId, trackAudioFx(track));
 			placed.push(...newTrackElements);
 
 			this.duplicatedElements.unshift(

@@ -11,6 +11,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 }));
 const { EditorCore } = await import("@/core");
 const { PasteCommand } = await import("@/commands/timeline/clipboard");
+const { DuplicateElementsCommand } = await import("@/commands/timeline");
 
 function setup(scenes: TScene[] = fixture()) {
 	EditorCore.reset();
@@ -63,6 +64,34 @@ function blankMain(scenes: TScene[]) {
 }
 
 afterEach(() => EditorCore.reset());
+
+describe("the sound effects of the track", () => {
+	const fx = { compOn: true, compRatio: 3 };
+	const withFx = () => { const scenes = fixture(), host = getHost(scenes); host.tracks.audio = [{ ...host.tracks.audio[0], audioFx: fx }]; return scenes; };
+	const sounds = (editor: ReturnType<typeof setup>) => editor.scenes.getActiveScene().tracks.audio.map((track) => [track.elements.length, track.audioFx]);
+
+	test("come back when the only clips of the track are cut and pasted, and a second paste shares the new track", () => {
+		const editor = setup(withFx());
+		editor.media.setAssets({ assets: [{ id: "media-music", name: "music", type: "audio", file: new File([], "music.mp3") }] });
+		editor.selection.setSelectedElements({ elements: [{ trackId: "t-music", elementId: "music" }] });
+		editor.clipboard.copy();
+		editor.timeline.deleteElements({ elements: [{ trackId: "t-music", elementId: "music" }] });
+		expect(sounds(editor)).toEqual([]);
+		for (const [time, many] of [[1, 1], [20, 2]]) {
+			editor.clipboard.paste({ time: t(time) });
+			expect(sounds(editor)).toEqual([[many, fx]]);
+		}
+	});
+
+	test("of another track do not come over pasted clips, and duplicates have those of theirs", () => {
+		const editor = setup(withFx());
+		paste(editor, 20, [{ ...clipItem("gone", "audio", "voice", 0, 1), layer: -1 }]);
+		expect(sounds(editor)).toEqual(expect.arrayContaining([[1, fx], [1, undefined]]));
+		editor.command.undo();
+		editor.command.execute({ command: new DuplicateElementsCommand({ elements: [{ trackId: "t-music", elementId: "music" }] }) });
+		expect(sounds(editor)).toEqual([[1, fx], [1, fx]]);
+	});
+});
 
 describe("paste groups", () => {
 	const pair = [clipItem("src-main", "video", "a", 1, 1), clipItem("src-main", "video", "b", 3.5, 1)];

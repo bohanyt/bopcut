@@ -343,6 +343,12 @@ function isNeutralTrack(track: TimelineTrack): boolean {
 	return !(canTrackHaveAudio(track) && track.muted) && !isTrackHidden(track) && !trackHasEffects(track);
 }
 
+/** The track without its mute, hide and sound effects. */
+function neutral<T extends TimelineTrack>(track: T): T {
+	const { audioFx: _, ...rest } = track as T & { audioFx?: unknown };
+	return { ...rest, ...("muted" in track && { muted: false }), ...("hidden" in track && { hidden: false }) } as T;
+}
+
 function isTrackMuted(track: TimelineTrack): boolean {
 	return canTrackHaveAudio(track) && track.muted;
 }
@@ -504,9 +510,17 @@ export function buildCompoundFromElements({
 		params: buildDefaultParamValues(getBuiltInElementParams({ type: "compound" })),
 	};
 	const span = [{ startTime: compound.startTime, duration }];
+	// A track also hosts the compound of its own clips with the state it has, when that state changes nothing
+	// of what comes in from other tracks. The state then stays on the track instead of going inside.
+	const pickedTracks = getOrderedTracks(tracks).filter(hasPicked);
+	const keepsState = (track: TimelineTrack): boolean => {
+		const others = pickedTracks.filter(({ id }) => id !== track.id);
+		return others.length < pickedTracks.length && (others.length === 0 ||
+			(!isTrackHidden(track) && !others.some((other) => other.elements.some((element) => isSelected(other, element) && (canElementHaveAudio(element) || isCompoundElement(element))))));
+	};
 	const canHost = (track: TimelineTrack | undefined): track is TimelineTrack =>
 		track !== undefined &&
-		isNeutralTrack(track) &&
+		(isNeutralTrack(track) || keepsState(track)) &&
 		canPlaceTimeSpansOnTrack({ track, timeSpans: span });
 	const trackType = getCompoundTrackType({
 		scenes: nextScenes,
@@ -585,11 +599,16 @@ export function buildCompoundFromElements({
 		}
 	}
 
+	const stateStays = <T extends TimelineTrack>(track: T): T => (trackSources[track.id] === trackId ? neutral(track) : track);
+	const content: TScene = { ...nestedScene, tracks: {
+		overlay: nestedScene.tracks.overlay.map(stateStays), main: stateStays(nestedScene.tracks.main), audio: nestedScene.tracks.audio.map(stateStays),
+	} };
+
 	return {
 		scenes: nextScenes.map((scene) =>
 			scene.id === hostSceneId
 				? { ...scene, tracks: nextTracks, updatedAt: new Date() }
-				: scene,
+				: scene === nestedScene ? content : scene,
 		),
 		compound: { trackId, elementId: compound.id },
 		sceneId: nestedScene.id,
@@ -771,12 +790,13 @@ export function ungroupCompoundElement({
 		}));
 
 		// Back onto the original track when it still exists, has room, and is muted/hidden the
-		// same way as the nested track; otherwise a separate track right next to it keeps the state.
+		// same way as the nested track; otherwise a separate track right next to it keeps the state. The
+		// track the compound is on already does to its clips what it does to the compound.
 		const survivor = sourceTrackId ? findTrackIn(nextTracks, sourceTrackId) : undefined;
 		if (
 			survivor &&
 			survivor.type === nestedTrack.type &&
-			haveSameTrackState(survivor, nestedTrack) &&
+			(haveSameTrackState(survivor, nestedTrack) || (survivor.id === sourceTrack.id && isNeutralTrack(nestedTrack))) &&
 			canPlaceTimeSpansOnTrack({ track: survivor, timeSpans })
 		) {
 			mergeInto(survivor, elements);

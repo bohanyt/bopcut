@@ -2,7 +2,7 @@
 
 // The Voice tab of the sounds panel (#1716): typed words, spoken by the key saved in Setup or by the person's own
 // command, laid on the timeline from the playhead.
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId } from "react";
 import { HOSTED_VOICES, MAX_VOICE_STYLE } from "@/agent/voice-options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { useEditor } from "@/editor/use-editor";
-import { loadOwnVoices, loadReadAloud, readTyped, useOwnVoices, useReadAloud, useTypedVoice, useVoiceChoice } from "@/editing/read-aloud";
+import { loadOwnVoices, loadReadAloud, readTyped, useOwnVoices, useReadAloud, useTypedVoice, useVoiceChoice, useVoiceText } from "@/editing/read-aloud";
 import { useI18n } from "@/i18n/provider";
 import { SPEECH_SERVICE_INFO } from "@/transcription/speech-services";
 
@@ -29,7 +29,9 @@ export function VoiceView() {
 	const { available, by } = useReadAloud();
 	const { voice, style, ownVoice, speed } = useVoiceChoice();
 	const { own } = useOwnVoices();
-	const [text, setText] = useState("");
+	const projectId = useEditor((editor) => editor.project.getActiveOrNull()?.metadata.id ?? null);
+	const text = useVoiceText((typed) => (typed.projectId === projectId ? typed.text : ""));
+	const setText = (next: string) => useVoiceText.setState({ projectId, text: next });
 	const { running } = useTypedVoice();
 	const id = useId();
 

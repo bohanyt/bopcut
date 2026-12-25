@@ -26,6 +26,8 @@ import {
 	applyCopiedScenes,
 	removeCopiedScenes,
 } from "@/commands/timeline/element/copied-scenes";
+import { sameEffects, trackAudioFx, withTrackEffects } from "@/media/track-sound";
+import type { ParamValues } from "@/params";
 import {
 	addMediaTime,
 	type MediaTime,
@@ -137,6 +139,7 @@ export class PasteCommand extends Command {
 					duration: element.duration,
 				})),
 				layer: items[0].layer,
+				trackFx: items[0].trackFx,
 				sourceTrackIndex,
 				maxTrackIndex: trackType === "audio" ? Infinity : maxTrackIndex,
 			});
@@ -150,7 +153,9 @@ export class PasteCommand extends Command {
 				continue;
 			}
 
-			updatedTracks = applied.updatedTracks;
+			updatedTracks = placementResult.kind === "newTrack"
+				? withTrackEffects(applied.updatedTracks, applied.targetTrackId, items[0].trackFx)
+				: applied.updatedTracks;
 			placed.push(...elementsToAdd);
 
 			if (trackType !== "audio") {
@@ -198,13 +203,14 @@ export class PasteCommand extends Command {
 /**
  * Place for a pasted layer: its own track if free, then the lowest free track that is not below its
  * own one or `maxTrackIndex`, then a new one on top. No track may move the clips in time, and no
- * other track may hide or mute them.
+ * other track may hide or mute them, or put them through other sound effects (Main may: clips belong there).
  */
 function resolveLayerPlacement({
 	tracks,
 	trackType,
 	timeSpans,
 	layer,
+	trackFx,
 	sourceTrackIndex,
 	maxTrackIndex,
 }: {
@@ -212,6 +218,7 @@ function resolveLayerPlacement({
 	trackType: TrackType;
 	timeSpans: PlacementTimeSpan[];
 	layer: number;
+	trackFx: ParamValues | undefined;
 	sourceTrackIndex: number;
 	maxTrackIndex: number;
 }): PlacementResult | null {
@@ -236,7 +243,7 @@ function resolveLayerPlacement({
 		timeSpans[0].startTime,
 	);
 	for (const track of candidates) {
-		if (track?.type !== trackType || (track !== source && isHiddenOrMuted(track))) continue;
+		if (track?.type !== trackType || (track !== source && (isHiddenOrMuted(track) || (track !== main && !sameEffects(trackAudioFx(track), trackFx ?? {}))))) continue;
 		const trackIndex = ordered.indexOf(track);
 		if (
 			trackIndex <= lowest &&

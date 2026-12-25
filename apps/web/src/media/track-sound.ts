@@ -5,7 +5,8 @@
 
 import type { ParamValue, ParamValues } from "@/params";
 import { sameValue } from "@/sync/ops";
-import type { TimelineTrack } from "@/timeline/types";
+import { canTrackHaveAudio } from "@/timeline/track-capabilities";
+import type { SceneTracks, TimelineTrack } from "@/timeline/types";
 import { AUDIO_CHAIN_PARAM_KEYS, readAudioChain } from "./audio-chain";
 import { COMP_PARAM_KEYS } from "./audio-compressor";
 import { DYNAMICS_PARAM_KEYS } from "./audio-dynamics";
@@ -28,9 +29,19 @@ export function trackAudioFx(track: TimelineTrack): Record<string, ParamValue> {
 
 export const trackHasEffects = (track: TimelineTrack): boolean => readAudioChain(trackAudioFx(track)).length > 0;
 
+/** Whether two tracks with these settings do the same to their clips' sound. */
+export function sameEffects(a: ParamValues, b: ParamValues): boolean {
+	const has = readAudioChain(a).length > 0;
+	return has === readAudioChain(b).length > 0 && (!has || sameValue(a, b));
+}
 /** Whether sound on the one track goes through the same effects as on the other. */
-export function sameTrackEffects(a: TimelineTrack, b: TimelineTrack): boolean {
-	return trackHasEffects(a) === trackHasEffects(b) && (!trackHasEffects(a) || sameValue(trackAudioFx(a), trackAudioFx(b)));
+export const sameTrackEffects = (a: TimelineTrack, b: TimelineTrack): boolean => sameEffects(trackAudioFx(a), trackAudioFx(b));
+
+/** `tracks` with these effects on one of them: a new track for clips that came from a track with effects. */
+export function withTrackEffects(tracks: SceneTracks, trackId: string, audioFx: ParamValues | undefined): SceneTracks {
+	if (!audioFx || !readAudioChain(audioFx).length) return tracks;
+	const put = <T extends TimelineTrack>(track: T): T => (track.id === trackId && canTrackHaveAudio(track) ? { ...track, audioFx: { ...audioFx } } : track);
+	return { overlay: tracks.overlay.map(put), main: put(tracks.main), audio: tracks.audio.map(put) };
 }
 
 /** A track with effects on a clip's way to the mix. */
