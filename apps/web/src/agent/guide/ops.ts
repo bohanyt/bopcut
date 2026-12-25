@@ -26,7 +26,7 @@ export const OP_CARDS: Record<OpName, OpCard> = {
 	},
 	set: {
 		does: "Changes a clip: place, length, settings, keyframes, speed, effects, masks or name. Only the fields you send change.",
-		fields: `${MATCH_ANY}; start?, duration?, trimStart?, name?, params? {content, fontSize, color, opacity, volume (dB), transform.positionX/Y (pixels from the centre), transform.scaleX/Y (below 0 mirrors), …}, keyframes? [{path, time, value, easing?}] (topic keyframes), speed?, effects?, masks?, rules?, attachTo?, cut? "words" (never through a word).`,
+		fields: `${MATCH_ANY}; start?, duration?, trimStart?, name?, params? {content, fontSize, color, opacity, volume (dB), transform.positionX/Y (pixels from the centre), transform.scaleX/Y (below 0 mirrors), …}, keyframes? [{path, time, value, easing?}] (topic keyframes), speed?, effects?, masks?, rules?, attachTo?, cut? "words" (never through a word), sourceAudio? (a video's own sound).`,
 		example: { op: "set", match: { agentId: "title" }, start: 1.5, duration: 3, params: { content: "It was the baker", fontSize: 8 } },
 		page: "drafts",
 	},
@@ -218,7 +218,7 @@ export const OP_CARDS: Record<OpName, OpCard> = {
 	},
 	mix: {
 		does: "Another cut of the project as a new scene, copied from one, with its own frame.",
-		fields: "name; from? (a sceneId, default the open one), width?, height?, empty?.",
+		fields: "name; from? (a sceneId, default the open one), shape? tall|wide|square, or width? and height?; empty?.",
 		example: { op: "mix", name: "Short", width: 1080, height: 1920 },
 		page: "compounds",
 	},

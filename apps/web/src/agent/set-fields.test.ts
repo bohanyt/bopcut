@@ -19,10 +19,10 @@ const clipA = (out: ReturnType<typeof run>) => out.scenes[0].tracks.main.element
 
 describe("set fields", () => {
 	test("a field set does not read fails the op and changes nothing", () => {
-		const out = run([{ op: "set", match: { agentId: "A" }, duration: 1, sourceAudio: true }]);
+		const out = run([{ op: "set", match: { agentId: "A" }, duration: 1, mediaId: "m-B" }]);
 		const { ok, error } = out.results[0];
 		expect(ok).toBe(false);
-		expect(error).toContain("set: unknown field sourceAudio (a clip's own sound changes only with replace, which takes it from its element: on with sourceAudio: true, else off); set takes ");
+		expect(error).toContain("set: unknown field mediaId (another file: replace-media); set takes ");
 		expect(error).toEndWith("(A)");
 		expect(clipA(out).duration).toBe(T(2));
 	});

@@ -92,6 +92,14 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L078 | A clip added without a duration or a start was refused with a message of the engine that names neither. | #2236 | `apps/web/src/agent/bundle-settings.test.ts` › a clip without its start, or without a duration no file gives, says which to give (L078) |
 | L079 | A note about one clip was refused as an invalid note, without the field that was wrong. | #2236 | `apps/web/src/agent/review-holds.test.ts` › a note takes one clip as well as a list of them, and says which field is wrong (L079) |
 | L080 | A caption with its text beside it as `text`, or only in its words, was refused as having 0 words. | #2245 | `apps/web/src/agent/captions.test.ts` › a caption's text beside it as text, or only in its words, is taken (L080) |
+| L081 | A clip named beside `match`, as a plain name, or a note by `noteId`, was refused with "give agentId or id" or "note not found". | #2247 | `apps/web/src/agent/op-fields.test.ts` › a clip named beside match, or as a plain name, is that clip (L081) |
+| L082 | Fields written beside `element`, `animate` on a compound and a range on `delete` were dropped without a word, so a delete took the whole clip. | #2247 | `apps/web/src/agent/op-fields.test.ts` › an element's fields beside element, or without it, go in it (L082) |
+| L083 | A colour without `#`, a volume of 0.2 meant as a share, and `scale` in params passed without saying what to send. | #2247 | `apps/web/src/agent/op-fields.test.ts` › a colour without its # is that colour; one that is none, a volume that looks like a share, and scale are told (L083) |
+| L084 | Keyframes in the timeline's seconds all landed on the clip's last moment, and nothing moved. | #2247 | `apps/web/src/agent/op-fields.test.ts` › keyframes in the timeline's seconds are told, with the time to send; one at the clip's end is not (L084) |
+| L085 | The easing of a caption's keyframes was dropped. | #2247 | `apps/web/src/agent/op-fields.test.ts` › a caption's keyframes keep their easing (L085) |
+| L086 | Turning on a clip's own sound was refused, and the advice for it lost the clip's trim, size and keyframes. | #2247 | `apps/web/src/agent/op-fields.test.ts` › set turns a clip's own sound on and changes nothing else; its sound as a clip of its own is told (L086) |
+| L087 | A mix asked for as `shape: tall` kept the wide frame. | #2247 | `apps/web/src/agent/op-fields.test.ts` › a mix takes a shape, as create_project does (L087) |
+| L088 | The advice for a gap on Main cut the voice over it out too. | #2247 | `apps/web/src/agent/after-draft-checks.test.ts` › a gap on Main under a voice is not answered with the cut alone, which would take the voice out too (L088) |
 
 ## Scorecard
 

@@ -7,6 +7,8 @@ import type { HiddenEditorState } from "./hidden-editor";
 import { takenByTab } from "./draft-claims";
 import { loseDraft, projectOfDraft, queueDraft, readWorkspaceJson, supersedeDraft, waitingDraft, withdrawDraft } from "./draft-queue";
 import { draftResultFile } from "./draft-store";
+import type { DraftOp } from "./draft";
+import { meantOp } from "./op-fields";
 import { wakeTabs } from "./wake-server";
 
 /**
@@ -76,7 +78,8 @@ function checkDraft(args: Args) {
 		...(basedOn !== undefined && { basedOn }),
 		...(atomic !== undefined && { atomic }),
 		...(onConflict !== undefined && { onConflict }),
-		ops,
+		// The readers that go over the ops before the draft runs see what is meant too.
+		ops: (ops as DraftOp[]).map(meantOp),
 	};
 }
 
