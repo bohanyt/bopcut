@@ -40,15 +40,15 @@ export function textOutputBounds({
 	const sin = Math.sin(angle);
 	const toOutputX = output.width / canvas.width;
 	const toOutputY = output.height / canvas.height;
-	// The text is drawn moved to its position, then scaled, then rotated (see renderTextToContext).
+	// The text is scaled, then turned, then moved to its position (see renderTextToContext).
 	const corners = [
 		[left, top],
 		[right, top],
 		[right, bottom],
 		[left, bottom],
-	].map(([x, y]) => ({
-		x: (center.x + transform.position.x + transform.scaleX * (cos * x - sin * y)) * toOutputX,
-		y: (center.y + transform.position.y + transform.scaleY * (sin * x + cos * y)) * toOutputY,
+	].map(([x, y]) => [x * transform.scaleX, y * transform.scaleY]).map(([x, y]) => ({
+		x: (center.x + transform.position.x + cos * x - sin * y) * toOutputX,
+		y: (center.y + transform.position.y + sin * x + cos * y) * toOutputY,
 	}));
 	if (corners.some(({ x, y }) => !Number.isFinite(x) || !Number.isFinite(y))) return whole;
 	const x0 = Math.max(whole.x, Math.floor(Math.min(...corners.map(({ x }) => x))));

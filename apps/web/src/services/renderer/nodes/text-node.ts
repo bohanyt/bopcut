@@ -62,10 +62,11 @@ export function renderTextToContext({
 
 	ctx.save();
 	ctx.translate(x, y);
-	ctx.scale(resolved.transform.scaleX, resolved.transform.scaleY);
+	// Its own way round, as a picture: scaled first, then turned (the canvas takes the last one first).
 	if (resolved.transform.rotate) {
 		ctx.rotate((resolved.transform.rotate * Math.PI) / 180);
 	}
+	ctx.scale(resolved.transform.scaleX, resolved.transform.scaleY);
 
 	drawStyledText({
 		ctx,
