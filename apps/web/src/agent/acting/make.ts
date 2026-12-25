@@ -22,7 +22,9 @@ import { hasSlimArms, readSkin } from "@/model3d/skin-face";
 import { runHeavyTool } from "@/retrieval/process";
 import { fileProbeCommand, type Runner, toolsFromEnv } from "@/retrieval/server";
 import { renameWithRetry, storedMediaFile } from "@/services/storage/server/files";
+import type { TimelineElement } from "@/timeline";
 import { sceneCanvas } from "@/timeline/mixes";
+import { TICKS_PER_SECOND } from "@/wasm";
 import type { WordsOptions } from "@/transcription/hosted-words-server";
 import { NeedsSpeechKey } from "@/transcription/key-request";
 import { getStoredWords } from "@/transcription/stored-words-server";
@@ -130,6 +132,13 @@ async function buildingsOf(scenes: unknown, filesRoot: string, problems: string[
 	return found;
 }
 
+/** Where a voice fits on the track Voice, beside what is there but for one clip: at its start, or else behind it all. */
+export function freeVoiceStart({ tracks, but, start, length }: { tracks: readonly { name: string; elements: readonly Pick<TimelineElement, "agentId" | "startTime" | "duration">[] }[]; but: string; start: number; length: number }): number {
+	const there = tracks.filter(({ name }) => name === "Voice").flatMap(({ elements }) => elements).filter(({ agentId }) => agentId !== but)
+		.map(({ startTime, duration }) => ({ from: startTime / TICKS_PER_SECOND, to: (startTime + duration) / TICKS_PER_SECOND }));
+	return there.every(({ from, to }) => to <= start || from >= start + length) ? start : Math.ceil(Math.max(...there.map(({ to }) => to)));
+}
+
 export async function makeAnimation(args: Args, context: Context) {
 	const { signal, stage, filesRoot } = context, { name = "Animation", shape, start = 0 } = args;
 	const input: AnimationInput = args, people = readCharacters(args.characters), { voice, problems } = readVoice(args.voice);
@@ -200,7 +209,9 @@ export async function makeAnimation(args: Args, context: Context) {
 			if (!known) {
 				stage("adding the voice");
 				const own = before.root.tracks.audio.flatMap(({ elements }) => elements).filter(({ agentId }) => agentId === `${id}-voice`);
-				await sent([...own.map(() => ({ op: "delete", match: { agentId: `${id}-voice` } })), { op: "add", element: { agent_id: `${id}-voice`, name: label, asset: { path: voice.path, type: "audio", name: label }, start, duration: Math.max(0.1, Math.min(seconds, voice.to ?? seconds) - voice.from), trimStart: voice.from }, track: { name: "Voice", type: "audio" } }], `Voice of ${String(name)}`, projectId, sceneId, context);
+				// Only here until its words are heard. The voice of the version before stays where it is meanwhile, so this one goes behind it.
+				const length = Math.max(0.1, Math.min(seconds, voice.to ?? seconds) - voice.from), free = freeVoiceStart({ tracks: before.root.tracks.audio, but: `${id}-voice`, start: start as number, length });
+				await sent([...own.map(() => ({ op: "delete", match: { agentId: `${id}-voice` } })), { op: "add", element: { agent_id: `${id}-voice`, name: label, asset: { path: voice.path, type: "audio", name: label }, start: free, duration: length, trimStart: voice.from }, track: { name: "Voice", type: "audio" } }], `Voice of ${String(name)}`, projectId, sceneId, context);
 			}
 			mediaId = known ?? await sameMedia(projectId, label, await fingerprintFile(sound.file), signal) ?? "";
 			if (!mediaId) throw new Error(`The voice is in the project ${projectId}, but not saved yet. Call make_animation again with this projectId.`);

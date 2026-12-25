@@ -3,8 +3,8 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { claimDraftRev, resetDraftClaims } from "./draft-claims";
-import { hasDraftForEditor, nextDraftResponse, projectOfDraft, putAwayDraft, queueDraft, queuedDrafts, supersedeDraft, waitingDraft } from "./draft-queue";
-import { recordDraftResult } from "./draft-store";
+import { hasDraftForEditor, loseDraft, nextDraftResponse, projectOfDraft, putAwayDraft, queueDraft, queuedDrafts, supersedeDraft, waitingDraft, withdrawDraft } from "./draft-queue";
+import { draftResultFile, recordDraftResult } from "./draft-store";
 import { MORE_DRAFTS_HEADER } from "./inbox-types";
 
 let workspace: string;
@@ -108,4 +108,25 @@ test("a waiting draft is found by its rev, and whose it is", async () => {
 	// Never a file outside the queue, whatever the rev says.
 	expect(await waitingDraft(workspace, "p1", "../../draft")).toBeNull();
 	expect(await Promise.all(["a", "s", "gone"].map((rev) => projectOfDraft(workspace, rev)))).toEqual(["p1", null, undefined]);
+});
+
+test("a draft whose editor went away is answered and put away; one that was answered keeps its answer", async () => {
+	await queue("p1", "a", 1);
+	claimDraftRev({ rev: "a", tab: "closed-tab" });
+	await loseDraft(workspace, "p1", "a");
+	const answer = async (rev: string) => JSON.parse(await fs.readFile(path.join(workspace, draftResultFile(rev)), "utf8"));
+	expect(await answer("a")).toMatchObject({ rev: "a", projectId: "p1", applied: false, lost: true, error: expect.stringContaining("send the draft again if it is not there") });
+	expect(await queuedDrafts(workspace)).toEqual([]);
+	await recordDraftResult(workspace, { rev: "b", projectId: "p1", applied: true, saved: true });
+	await loseDraft(workspace, "p1", "b");
+	expect(await answer("b")).toMatchObject({ applied: true, saved: true });
+});
+
+test("a draft can be taken back only while no editor has it", async () => {
+	await queue("p1", "a", 1);
+	await queue("p1", "b", 2);
+	claimDraftRev({ rev: "b", tab: "tab" });
+	expect([await withdrawDraft(workspace, "p1", "a"), await withdrawDraft(workspace, "p1", "b"), await withdrawDraft(workspace, "p1", "gone")]).toEqual([true, false, false]);
+	expect((await queuedDrafts(workspace)).map(({ rev }) => rev)).toEqual(["b"]);
+	expect(claimDraftRev({ rev: "a", tab: "tab" })).toBe(false);
 });

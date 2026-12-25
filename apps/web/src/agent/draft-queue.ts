@@ -6,8 +6,8 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { atomicWrite, readJson } from "@/services/storage/server/files";
-import { draftHolder, hiddenDraftsOf } from "./draft-claims";
-import { consumeAppliedDraft, draftResultFile } from "./draft-store";
+import { claimDraftRev, draftHolder, hiddenDraftsOf } from "./draft-claims";
+import { consumeAppliedDraft, draftResultFile, recordDraftResult } from "./draft-store";
 import { MORE_DRAFTS_HEADER } from "./inbox-types";
 import { fileInside } from "./inside";
 
@@ -99,6 +99,24 @@ export async function putAwayDraft(workspace: string, rev: unknown): Promise<boo
 	const queued = (await queuedDrafts(workspace)).find((draft) => draft.rev === rev);
 	if (queued) return moveAside(workspace, queued, `${rev}-${Date.now()}.json`);
 	return (await consumeAppliedDraft(workspace, rev)) !== null;
+}
+
+/**
+ * The editor that took the draft went away before it answered. Nobody else takes it then, as it may be on the timeline
+ * already, so it is answered here: else whoever sent it would wait for good.
+ */
+export async function loseDraft(workspace: string, projectId: string, rev: string): Promise<void> {
+	if (await readWorkspaceJson(workspace, draftResultFile(rev))) return;
+	await recordDraftResult(workspace, { rev, projectId, applied: false, lost: true,
+		error: "the editor was closed while it applied the draft, so it is not known whether the change was saved. Look at the timeline (get_status), and send the draft again if it is not there" });
+	await putAwayDraft(workspace, rev);
+}
+
+/** Takes back a draft that still waits. False when an editor has it already, or had it. */
+export async function withdrawDraft(workspace: string, projectId: string, rev: string): Promise<boolean> {
+	if (!claimDraftRev({ rev, tab: "withdrawn" })) return false;
+	const draft = (await queuedDrafts(workspace, projectId)).find((each) => each.rev === rev);
+	return !!draft && moveAside(workspace, draft, `withdrawn-${rev}-${Date.now()}.json`);
 }
 
 /** Whether the project has a draft that an editor can still take, or that the hidden editor is applying. */

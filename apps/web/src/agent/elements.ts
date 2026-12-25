@@ -228,6 +228,12 @@ function pastItsEnd({ e, type, length, trimStart, duration, speed }: { e: AgentE
 	return [`${label} plays for ${round(duration)} s, but its file has only ${fits} s from there: after that ${type === "video" ? "its last picture stands still" : "it is silent"}. Unless that is meant, ${e.agent_id ? `send {"op":"set","match":{"agentId":${JSON.stringify(e.agent_id)}},"duration":${fits}}` : `set its duration to ${fits}`}`];
 }
 
+/** What an added clip cannot do without: where it starts, and how long it lasts when no file says so. */
+function checkPlaced(e: AgentElement, needs: readonly ("start" | "duration")[]): void {
+	const missing = needs.filter((key) => e[key] == null);
+	if (missing.length) throw new Error(`${e.agent_id ?? e.name}: give ${missing.map((key) => (key === "start" ? "start, the second of the timeline it begins at" : "duration in seconds, such as 3")).join(", and ")}`);
+}
+
 export function checkAgentTrim(e: { agent_id?: string; name?: string; trimStart?: number | null }): void {
 	checkSeconds(e);
 	if (e.trimStart != null && !(e.trimStart >= 0 && Number.isFinite(e.trimStart))) throw new Error(`trimStart must be 0 or more for ${e.agent_id ?? e.name}`);
@@ -261,6 +267,7 @@ function buildAgentElementOnly({ e, media, trackId, sceneId, canvas, keyframes: 
 	trackType?: AgentTrackType; warnings?: string[];
 }): any {
 	checkAgentDuration(e);
+	checkPlaced(e, e.caption || e.effect || e.text !== undefined || e.icon || e.graphic ? ["start", "duration"] : ["start"]);
 	const keyframes = { push: (k: PendingKeyframe) => collected.push(sceneId ? { ...k, sceneId } : k) };
 	if (e.caption) return buildAgentCaption({ e, trackId, sceneId, canvas, keyframes: collected, sized: !fitsToFrame(e) || Object.keys(e.caption.style ?? {}).some(isSizingPath) });
 	if (e.effect) {

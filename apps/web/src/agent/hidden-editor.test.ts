@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { RunningBrowser } from "./hidden-browser";
-import { recordDraftResult } from "./draft-store";
+import { draftResultFile, recordDraftResult } from "./draft-store";
 import { closeHiddenEditor, handOverToTab, hiddenEditorProject, openHiddenEditor } from "./hidden-editor";
 import { claimDraftRev, resetDraftClaims } from "./draft-claims";
 
@@ -153,4 +153,39 @@ test.each([
 	await recordDraftResult(workspace, { rev: "a", projectId: "p1", ...result });
 	expect(await handOverToTab({ projectId: "p1", workspace, waitMs: 200 })).toBe(true);
 	expect(launched[0].stopped).toBe(true);
+});
+
+const queued = async (projectId: string, rev: string) => {
+	await fs.mkdir(path.join(workspace, "drafts"), { recursive: true });
+	await fs.writeFile(path.join(workspace, "drafts", `${projectId}.${rev}.json`), JSON.stringify({ rev, projectId }));
+	claimDraftRev({ rev, tab: "hidden", hiddenFor: projectId });
+};
+const resultOf = async (rev: string) => JSON.parse(await fs.readFile(path.join(workspace, draftResultFile(rev)), "utf8").catch(() => "null"));
+
+test("a hidden editor that ends with a draft in hand leaves an answer for it, and holds up no other project (L076)", async () => {
+	await queued("p1", "a");
+	await open("p1", 5000);
+	expect(await open("p2", 5000)).toBe("busy");
+	launched[0].exit();
+	for (let i = 0; i < 100 && !(await resultOf("a")); i++) await wait(20);
+	expect(await resultOf("a")).toMatchObject({ applied: false, lost: true });
+	expect(await open("p2", 5000)).toBe("opened");
+});
+
+test("at its time limit it finishes the draft in hand first, but not without end", async () => {
+	const start = (projectId: string, maxMs: number) => openHiddenEditor({ projectId, origin: "http://127.0.0.1:3000", workspace, launch, profileRoot: workspace, idleMs: 5000, maxMs });
+	await queued("p1", "a");
+	await start("p1", 200);
+	await wait(300);
+	expect(launched[0].stopped).toBe(false);
+	await recordDraftResult(workspace, { rev: "a", projectId: "p1", applied: true, saved: true });
+	await closed();
+	expect(launched[0].stopped).toBe(true);
+	expect(await resultOf("a")).toMatchObject({ applied: true });
+	// This one never answers.
+	await queued("p2", "b");
+	await start("p2", 50);
+	for (let i = 0; i < 100 && !(await resultOf("b")); i++) await wait(20);
+	expect(launched[1].stopped).toBe(true);
+	expect(await resultOf("b")).toMatchObject({ lost: true });
 });

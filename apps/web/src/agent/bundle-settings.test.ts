@@ -66,6 +66,17 @@ describe("media trimStart", () => {
 		}
 	});
 
+	test("a clip without its start, or without a duration no file gives, says which to give (L078)", () => {
+		const add = (e: object) => () => buildAgentElement({ ...base, media: undefined, e: { name: "title", start: 0, ...e } as typeof base.e });
+		for (const e of [{ text: "Hi" }, { graphic: { definitionId: "rectangle" } }, { effect: "blur" }, { caption: { text: "hi", words: [{ text: "hi", start: 0, end: 1 }] } }]) {
+			expect(add(e)).toThrow("title: give duration in seconds, such as 3");
+			expect(add({ ...e, start: undefined })).toThrow("title: give start, the second of the timeline it begins at, and duration in seconds, such as 3");
+		}
+		// A file says itself how long it lasts.
+		expect(() => buildAgentElement({ ...base, e: { ...base.e, duration: undefined as never } })).not.toThrow();
+		expect(() => buildAgentElement({ ...base, e: { ...base.e, start: undefined as never } })).toThrow("clip: give start");
+	});
+
 	test("zero and fractional trimStart are accepted", () => {
 		expect(() => buildAgentElement({ ...base, e: { ...base.e, trimStart: 0 } })).not.toThrow();
 		const built = buildBundleScenes({
