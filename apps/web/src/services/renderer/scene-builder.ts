@@ -65,6 +65,17 @@ function coversPicture(element: TimelineElement): boolean {
 	return type === "flash" || type === "dip";
 }
 
+/**
+ * The settings of a flash or dip that covers the picture at its size now: it was made to cover the canvas as it
+ * was then, which may have changed since. One a person made another size keeps it.
+ */
+function coveringParams(params: ParamValues, { width, height }: TCanvasSize): ParamValues {
+	const x = params["transform.scaleX"], y = params["transform.scaleY"];
+	const base = Math.min(width, height);
+	if (typeof x !== "number" || typeof y !== "number" || Math.min(x, y) !== 1 || (x === width / base && y === height / base)) return params;
+	return { ...params, "transform.scaleX": width / base, "transform.scaleY": height / base };
+}
+
 /** The LUT the effect's settings name; none while none is chosen or its file is not in the project. */
 function lutOf(params: ParamValues, mediaMap: Map<string, MediaAsset>): LutFile | undefined {
 	const asset = typeof params.mediaId === "string" ? mediaMap.get(params.mediaId) : undefined;
@@ -397,20 +408,21 @@ function buildTrackNodes({
 		}
 
 		if (element.type === "graphic" && !isController(element)) {
+			const params = coversPicture(element) ? coveringParams(element.params, canvasSize) : element.params;
 			nodes.push(
 				new GraphicNode({
 					definitionId: element.definitionId,
-					params: element.params,
+					params,
 					duration: element.duration,
 					timeOffset: element.startTime,
 					trimStart: element.trimStart,
 					trimEnd: element.trimEnd,
-					transform: buildTransformFromParams({ params: element.params }),
-					shake: readShakeSettings(element.params),
-					presets: readPresetSettings(element.params),
+					transform: buildTransformFromParams({ params }),
+					shake: readShakeSettings(params),
+					presets: readPresetSettings(params),
 					animations: element.animations,
-					opacity: readOpacityFromParams({ params: element.params }),
-					blendMode: readBlendModeFromParams({ params: element.params }),
+					opacity: readOpacityFromParams({ params }),
+					blendMode: readBlendModeFromParams({ params }),
 					effects: effectsToDraw(element.effects, mediaMap),
 					masks: element.masks ?? [],
 				}),

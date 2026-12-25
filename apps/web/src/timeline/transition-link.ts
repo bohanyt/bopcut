@@ -18,11 +18,12 @@ import { type Attachment, attachmentOfCopy } from "@/attach/follow";
 import { getNormalizedCubicBezierForScalarSegment } from "@/animation/curve-bridge";
 import { applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
 import { isElementMuted } from "@/timeline/audio-state";
+import { withoutSlideIn } from "@/timeline/slide-in";
 import { isTrackSilent } from "@/timeline/track-capabilities";
 import { trackHasEffects } from "@/media/track-sound";
 import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
 import {
-	isContinuationType, isMixType, MIX_CURVE_PARAM, type MixSettings, PART_TYPE_SUFFIX, readMixCurve, readMixSettings,
+	isContinuationType, isMixType, MIX_CURVE_PARAM, type MixSettings, PART_TYPE_SUFFIX, readMixCurve, readMixSettings, SLIDE_IN,
 	TRANSITION_TYPES, type TransitionType,
 } from "@/timeline/transition-types";
 
@@ -388,10 +389,46 @@ export function continues({ source, piece }: { source: TimelineElement; piece: T
  * clip: a clip trimmed or moved shorter cuts its parts there (pieces split off the clip in the same
  * edit count as the clip). A clip that only a piece of is left (trimmed to the playhead) passes its
  * parts to that piece, and a clip a draft replaced (a new element with its agentId) to the new one.
- * Locked parts are left alone. `after` comes back as it is when nothing follows.
+ * A slide that goes takes its slide-in off the clip it led into. Locked parts are left alone. `after` comes
+ * back as it is when nothing follows.
  */
 export function followTransitionSources({ before, after }: { before: SceneTracks; after: SceneTracks }): SceneTracks {
 	if (before === after) return after;
+	return withoutLostSlides({ before, after: followParts({ before, after }) });
+}
+
+/** `after` with the clips that lost a slide into them (`before` still had it) in their own place from the start. */
+function withoutLostSlides({ before, after }: { before: SceneTracks; after: SceneTracks }): SceneTracks {
+	const slides = (tracks: SceneTracks) => tracksOf(tracks).flatMap((track) => (track.elements as TimelineElement[]).flatMap((part) => {
+		const type = isPart(part) ? transitionPartType(part) : undefined;
+		const slide = type && SLIDE_IN[type];
+		return slide ? [{ part, type, path: slide.path }] : [];
+	}));
+	const had = slides(before);
+	if (had.length === 0) return after;
+	const left = slides(after);
+	const kept = new Set(left.map(({ part }) => part.id));
+	const gone = had.filter(({ part }) => !kept.has(part.id));
+	if (gone.length === 0) return after;
+	const was = indexById(before);
+	const now = indexById(after);
+	const cleared = new Map<string, TimelineElement>();
+	for (const { part, type, path } of gone) {
+		const into = sourceOf({ part, byId: was });
+		const clip = into && (cleared.get(into.element.id) ?? now.get(into.element.id)?.element);
+		if (!clip || clip.locked || now.get(clip.id)?.track.locked) continue;
+		// Another slide took its place (another kind, another length): the keys are that one's.
+		if (left.some((other) => other.path === path && sourceOf({ part: other.part, byId: now })?.element.id === clip.id)) continue;
+		const without = withoutSlideIn({ element: clip, part, type });
+		if (without !== clip) cleared.set(clip.id, without);
+	}
+	if (cleared.size === 0) return after;
+	const swap = <TTrack extends TimelineTrack>(track: TTrack): TTrack => track.elements.some(({ id }) => cleared.has(id))
+		? { ...track, elements: track.elements.map((element) => cleared.get(element.id) ?? element) } as TTrack : track;
+	return { ...after, main: swap(after.main), overlay: after.overlay.map(swap) };
+}
+
+function followParts({ before, after }: { before: SceneTracks; after: SceneTracks }): SceneTracks {
 	const parts = tracksOf(after).flatMap((track) => track.elements.filter(isPart).map((element) => ({ element, track })));
 	if (parts.length === 0) return after;
 	const was = indexById(before);

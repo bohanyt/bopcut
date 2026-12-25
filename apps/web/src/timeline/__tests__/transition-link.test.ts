@@ -2,6 +2,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { SceneTracks, TScene, TimelineElement, TimelineTrack, VideoElement } from "@/timeline";
 import type { TProject } from "@/project/types";
 import type { DraftOp } from "@/agent/draft";
+import type { TransitionType } from "@/timeline/transition-types";
 import { TICKS_PER_SECOND, mediaTime } from "@/wasm";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
@@ -33,7 +34,7 @@ const draft = ({ scenes, ops }: { scenes: TScene[]; ops: DraftOp[] }) => {
 	return out.scenes;
 };
 /** A and B cut together at 2 s on Main, with a transition into B. */
-const withTransition = (type: "crossfade" | "flash") => draft({
+const withTransition = (type: TransitionType) => draft({
 	scenes: root([video({ id: "A", start: 0, duration: 2 }), video({ id: "B", start: 2, duration: 2 })]),
 	ops: [{ op: "transition", match: { agentId: "B" }, type }],
 });
@@ -42,6 +43,48 @@ const elementsOf = (tracks: SceneTracks) => tracksOf(tracks).flatMap((track): Ti
 const partIn = (tracks: SceneTracks) => elementsOf(tracks).find((element) => element.agentId?.startsWith("B~"));
 const span = (element: TimelineElement | undefined) => element && [s(element.startTime), s(element.duration)];
 const clipB = (tracks: SceneTracks) => tracks.main.elements.find((element) => element.id === "B");
+
+describe("a slide that goes takes its slide-in off the clip", () => {
+	const keys = (tracks: SceneTracks) => ["transform.positionX", "transform.positionY"].flatMap((path) => (clipB(tracks)?.animations?.[path] as { keys?: unknown[] } | undefined)?.keys ?? []).length;
+	const without = (tracks: SceneTracks, gone: (element: TimelineElement) => boolean): SceneTracks => {
+		const strip = <T extends TimelineTrack>(track: T) => ({ ...track, elements: track.elements.filter((element) => !gone(element)) }) as T;
+		return { main: strip(tracks.main), overlay: tracks.overlay.map(strip), audio: tracks.audio };
+	};
+
+	test("when the clip before is deleted, no longer ends at the cut, or the part itself is deleted", () => {
+		for (const type of ["slide-left", "slide-up", "whip"] as const) {
+			const before = withTransition(type)[0].tracks;
+			expect(keys(before)).toBe(2);
+			const shorter = { ...before, main: { ...before.main, elements: before.main.elements.map((element) => element.id === "A" ? { ...element, duration: T(1) } : element) } };
+			for (const after of [without(before, ({ id }) => id === "A"), shorter, without(before, ({ transitionOf }) => transitionOf === "B")]) {
+				const followed = followTransitionSources({ before, after });
+				expect(partIn(followed)).toBeUndefined();
+				expect(keys(followed)).toBe(0);
+			}
+		}
+	});
+
+	test("not when another slide takes its place, on a locked clip, or when a crossfade goes", () => {
+		const scenes = withTransition("slide-left");
+		const again = draft({ scenes, ops: [{ op: "transition", match: { agentId: "B" }, type: "slide-left", duration: 0.2, replace: true } as DraftOp] })[0].tracks;
+		expect([keys(again), partIn(again) && s(partIn(again)!.duration)]).toEqual([2, 0.2]);
+		const before = scenes[0].tracks;
+		const locked = { ...before, main: { ...before.main, elements: before.main.elements.map((element) => element.id === "B" ? { ...element, locked: true } : element) } };
+		expect(keys(followTransitionSources({ before: locked, after: without(locked, ({ id }) => id === "A") }))).toBe(2);
+		const faded = withTransition("crossfade")[0].tracks;
+		const after = without(faded, ({ transitionOf }) => transitionOf === "B");
+		expect(followTransitionSources({ before: faded, after })).toBe(after);
+	});
+
+	test("in the editor, deleting the clip before; one Undo brings all of it back", () => {
+		const editor = load(withTransition("slide-left"));
+		const before = editor.scenes.getActiveScene().tracks;
+		editor.command.execute({ command: new DeleteElementsCommand({ elements: [{ trackId: "t-main", elementId: "A" }] }) });
+		expect(keys(editor.scenes.getActiveScene().tracks)).toBe(0);
+		editor.command.undo();
+		expect(editor.scenes.getActiveScene().tracks).toEqual(before);
+	});
+});
 
 describe("agent drafts", () => {
 	test("a transition part stores the clip it leads into", () => {
