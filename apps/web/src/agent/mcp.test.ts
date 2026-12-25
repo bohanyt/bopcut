@@ -237,6 +237,12 @@ test("make_animation makes a project with the scenes in it, once more in their p
 		expect((element as unknown as { name: string }).name).toBe("1 hut inside");
 		expect(element.compound!.elements.find(({ name }) => name === "Place")!.asset!.path).toMatch(/^animation\/place-hut-inside-/);
 		await fs.rm(path.join(workspace, "projects", hut), { recursive: true, force: true });
+		// The building brings its own light along, which is another one by day than at night.
+		const both = (await call("make_animation", { ...story, scenes: [{ ...story.scenes[0], place: "hut.litematic", light: "day", actions: [] }, { ...story.scenes[0], place: "hut.litematic", light: "night", actions: [], from: 1.5 }] })).structuredContent.result;
+		const places = sent.pop()!.ops.flatMap(({ element: scene }) => scene?.compound?.elements.filter(({ name }) => name === "Place" || name === "Sun" || name === "Moon") ?? []) as unknown as { name: string; asset?: { path: string }; graphic?: { params: { shadowOpacity: number } } }[];
+		expect(places.flatMap(({ asset }) => asset?.path.replace(/-[0-9a-f]{10}\.glb$/, "") ?? [])).toEqual(["animation/place-hut-front-day", "animation/place-hut-front-night"]);
+		expect(places.flatMap(({ graphic }) => graphic?.params.shadowOpacity ?? [])).toEqual([1, 1]);
+		await fs.rm(path.join(workspace, "projects", both.projectId), { recursive: true, force: true });
 		// Two who stand at both ends of a room are not seen from outside of it without a word.
 		const ends = (await inHut({ area: "inside", cast: [{ who: story.scenes[0].cast[0].who, at: "off-left" }, { who: story.scenes[0].cast[1].who, at: "off-right" }], actions: [], shots: [{ shot: "two" }] })).structuredContent.result;
 		expect(ends.check.join(" ")).toContain("stand far apart, so the two shot is taken from outside the room");

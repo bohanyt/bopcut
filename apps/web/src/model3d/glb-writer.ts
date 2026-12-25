@@ -30,6 +30,11 @@ export class GlbWriter {
 		return this.accessor({ bufferView: this.view(new Uint8Array(new Float32Array(values).buffer), type === "MAT4" ? undefined : VERTICES), componentType: FLOAT, count: values.length / size, type, ...more });
 	}
 
+	/** Four numbers a vertex, 0 to 255, read as 0 to 1. */
+	bytes(values: readonly number[]): number {
+		return this.accessor({ bufferView: this.view(new Uint8Array(values), VERTICES), componentType: BYTE, normalized: true, count: values.length / 4, type: "VEC4" });
+	}
+
 	/** `second`: how far each vertex follows the second joint of a skin with two (the first has the rest). `shade`: how light each vertex is, 0 to 255. */
 	primitive({ pos, normal, uv, idx }: Geometry, material: number, second?: readonly number[], shade?: readonly number[]) {
 		const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];

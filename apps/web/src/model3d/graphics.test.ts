@@ -43,7 +43,7 @@ test("a model's picture is as large as the preview's quality asks for, and whole
 
 test("outside the model code, nothing loads three.js up front", () => {
 	// Files that need three.js; the rest reach them through loadModelTools (or import types only).
-	const heavy = new Set(["render.ts", "pose.ts", "file-lights.ts", "flat-light.ts", "toon-light.ts", "outline.ts", "average.ts", "camera-look.ts", "surroundings.ts", "stage.ts", "formats.ts", "pixel-textures.ts", "space.ts", "space-cards.ts", "space-lights.ts", "space-pick.ts", "letters.ts", "text-model.ts", "hold-solver.ts", "hold-keys.ts", "three-tools.ts", "ready.ts"].map((name) => path.join("model3d", name)));
+	const heavy = new Set(["render.ts", "pose.ts", "file-lights.ts", "baked-light.ts", "flat-light.ts", "toon-light.ts", "outline.ts", "average.ts", "camera-look.ts", "surroundings.ts", "stage.ts", "formats.ts", "pixel-textures.ts", "space.ts", "space-cards.ts", "space-lights.ts", "space-pick.ts", "letters.ts", "text-model.ts", "hold-solver.ts", "hold-keys.ts", "three-tools.ts", "ready.ts"].map((name) => path.join("model3d", name)));
 	const src = path.join(import.meta.dir, "..");
 	const offenders: string[] = [];
 	const walk = (dir: string) => {
@@ -55,8 +55,8 @@ test("outside the model code, nothing loads three.js up front", () => {
 				const imports = text.match(/^import\s+(?!type\b)[^;]*?from\s+["']([^"']+)["']/gm) ?? [];
 				for (const statement of imports) {
 					const from = /from\s+["']([^"']+)["']/.exec(statement)?.[1] ?? "";
-					if (from === "three" || from.startsWith("three/") || /model3d\/(render|pose|file-lights|flat-light|toon-light|outline|average|camera-look|surroundings|stage|formats|pixel-textures|space|space-cards|space-lights|letters|text-model|hold-solver|hold-keys|three-tools)$/.test(from) ||
-						(full.includes(`${path.sep}model3d${path.sep}`) && /^\.\/(render|pose|file-lights|flat-light|toon-light|outline|average|camera-look|surroundings|stage|formats|pixel-textures|space|space-cards|space-lights|letters|text-model|hold-solver|hold-keys|three-tools)$/.test(from))) {
+					if (from === "three" || from.startsWith("three/") || /model3d\/(render|pose|file-lights|baked-light|flat-light|toon-light|outline|average|camera-look|surroundings|stage|formats|pixel-textures|space|space-cards|space-lights|letters|text-model|hold-solver|hold-keys|three-tools)$/.test(from) ||
+						(full.includes(`${path.sep}model3d${path.sep}`) && /^\.\/(render|pose|file-lights|baked-light|flat-light|toon-light|outline|average|camera-look|surroundings|stage|formats|pixel-textures|space|space-cards|space-lights|letters|text-model|hold-solver|hold-keys|three-tools)$/.test(from))) {
 						offenders.push(`${path.relative(src, full)}: ${from}`);
 					}
 				}

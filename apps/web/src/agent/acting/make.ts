@@ -38,7 +38,7 @@ import { toolSourceFile } from "../tool-source";
 import { mediaNamed, readReviewableProject } from "../transcript-view-server";
 import { agentFilesFolder, relativeOut } from "../voice";
 import { actingLines } from "./check-timeline";
-import { LIGHTS } from "./lights";
+import { LIGHTS, type LightName } from "./lights";
 import { movesFor } from "./moves-server";
 import type { Heard } from "./said";
 import { earlierVersion, few, keepEdits, sent } from "./remake";
@@ -275,21 +275,27 @@ export async function makeAnimation(args: Args, context: Context) {
 		if (!held.has(thing)) shapes.set(`thing ${thing}`, trianglesOf(glb));
 		await add(`thing ${thing}`, thing, glb);
 	}
-	for (const place of new Set(animation.scenes.map((scene) => scene.place))) {
+	/** A building's own light goes with the light of the scene: in another light it is another model. */
+	const placeKey = (place: string, light: LightName) => (PLACE_NAMES.some((name) => name === place) ? place : `${place} ${light}`);
+	for (const [key, { place, light }] of new Map(animation.scenes.map((scene) => [placeKey(scene.place, scene.light), scene]))) {
 		const own = PLACE_NAMES.find((name) => name === place), triangles = own && buildPlace(own);
-		if (triangles) { solids.set(place, [trianglesOf(triangles)!]); await add(`place ${place}`, `Place ${place}`, triangles); continue; }
-		const [file, found] = [...opened].find(([file]) => place.startsWith(`${file} `))!, { building, looks, areas } = found!, made = buildingGlb(building, looks, areas.find(({ name }) => place === `${file} ${name}`));
-		solids.set(place, made.solids);
-		await add(`place ${place}`, `Place ${path.basename(place).replace(/\.litematic/i, "")}`, made.glb);
+		if (triangles) { solids.set(key, [trianglesOf(triangles)!]); await add(`place ${key}`, `Place ${place}`, triangles); continue; }
+		// Working out its light takes seconds: whoever cancelled meanwhile does not wait for the next one.
+		await new Promise((resolve) => setImmediate(resolve));
+		signal.throwIfAborted();
+		const [file, found] = [...opened].find(([file]) => place.startsWith(`${file} `))!, { building, looks, areas } = found!, made = buildingGlb(building, looks, areas.find(({ name }) => place === `${file} ${name}`), LIGHTS[light].lamps[0].at);
+		solids.set(key, made.solids);
+		await add(`place ${key}`, `Place ${path.basename(place).replace(/\.litematic/i, "")} ${light}`, made.glb);
 		const left = Object.keys(made.left);
-		if (left.length) notes.push(`${file}: the looks of ${few(left)} are not known, so ${left.length > 1 ? "they are" : "it is"} left out.`);
+		const without = `${file}: the looks of ${few(left)} are not known, so ${left.length > 1 ? "they are" : "it is"} left out.`;
+		if (left.length && !notes.includes(without)) notes.push(without);
 	}
 	for (const [file, found] of opened) if (found && found.areas.length > 1 && !(args.scenes as Args[]).some((scene) => scene.place === file && scene.area !== undefined)) notes.push(`${file}: seen from the front. It has other areas: ${found.areas.slice(1).map(({ name, what }) => `${name} (${what})`).join("; ")}.`);
 	for (const sky of new Set(animation.scenes.map((scene) => LIGHTS[scene.light].sky))) await add(`sky ${sky}`, `Sky ${sky}`, buildSky(sky));
 
 	const now = await readReviewableProject(projectId, signal, { includeStaged: false }), root = now.root!;
 	const canvas = sceneCanvas({ scenes: now.scenes, sceneId: root.id, projectCanvas: now.project.settings.canvasSize });
-	const built = buildAnimation(animation, { canvas, id, start: start as number, assets: { character: (who) => ({ ...models.get(`character ${who}`)!, ...(owns.has(who) && { own: owns.get(who) }) }), place: (place) => ({ ...models.get(`place ${place}`)!, shape: solids.get(place) }), thing: (thing) => ({ ...models.get(`thing ${thing}`)!, own: ownThings.get(thing)!, shape: shapes.get(`thing ${thing}`) }), sky: (sky) => models.get(`sky ${sky}`)! } });
+	const built = buildAnimation(animation, { canvas, id, start: start as number, assets: { character: (who) => ({ ...models.get(`character ${who}`)!, ...(owns.has(who) && { own: owns.get(who) }) }), place: (place, light) => ({ ...models.get(`place ${placeKey(place, light)}`)!, shape: solids.get(placeKey(place, light)) }), thing: (thing) => ({ ...models.get(`thing ${thing}`)!, own: ownThings.get(thing)!, shape: shapes.get(`thing ${thing}`) }), sky: (sky) => models.get(`sky ${sky}`)! } });
 	const mine = new RegExp(`^${id}-(voice(-\\d+)?|scene-\\d+|caption-\\d+)$`), earlier = await earlierVersion({ projectId, id, mine, root, scenes: now.scenes }), onMain = start === 0 && earlier.mainIsFree;
 	const ops: Args[] = [
 		...earlier.gone,

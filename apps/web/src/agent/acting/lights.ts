@@ -20,10 +20,10 @@ export const LIGHTS = {
 export type LightName = keyof typeof LIGHTS;
 export const LIGHT_NAMES = Object.keys(LIGHTS) as LightName[];
 
-export function lightClips(name: LightName, { id, length, pixels }: { id: string; length: number; pixels: number }): AgentElement[] {
+export function lightClips(name: LightName, { id, length, pixels, full }: { id: string; length: number; pixels: number; /** The place brings what comes back into its shadows (minecraft/bake.ts). */ full?: boolean }): AgentElement[] {
 	return (LIGHTS[name] as Mood).lamps.map(({ name: lamp, at, color, strength, shadow }, i) => ({
 		agent_id: `${id}-light-${i + 1}`, name: lamp, start: 0, duration: length,
-		graphic: { definitionId: "light3d", params: { lightKind: at ? "directional" : "ambient", lightColor: color, lightIntensity: strength, ...(shadow && { lightShadow: true, shadowSoftness: 6, shadowOpacity: 0.55 }) } },
+		graphic: { definitionId: "light3d", params: { lightKind: at ? "directional" : "ambient", lightColor: color, lightIntensity: strength, ...(shadow && { lightShadow: true, shadowSoftness: 6, shadowOpacity: full ? 1 : 0.55 }) } },
 		...(at && { params: { "transform.positionX": Math.round(at[0] * pixels), "transform.positionY": Math.round(-at[1] * pixels), "transform.positionZ": Math.round(at[2] * pixels) } }),
 	}));
 }
