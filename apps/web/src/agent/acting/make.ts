@@ -42,7 +42,7 @@ import { LIGHTS, type LightName } from "./lights";
 import { movesFor } from "./moves-server";
 import type { Heard } from "./said";
 import { earlierVersion, few, keepEdits, sent } from "./remake";
-import { type AnimationInput, buildAnimation, MAX_SECONDS, propsUsed, readAnimation, readCharacters, readThings, mouthsOf, silentScenes, squeezeAnimation, thingsHeld } from "./script";
+import { type AnimationInput, buildAnimation, MAX_SECONDS, propsUsed, readAnimation, readCharacters, readThings, wardrobeOf, silentScenes, squeezeAnimation, thingsHeld } from "./script";
 import { doubtfulTimes, listSounds, type Part, soundsBetween, tightenSilence, tightenVoice, timeAfter } from "./tighten";
 
 export type Args = Record<string, unknown>;
@@ -155,12 +155,12 @@ export async function makeAnimation(args: Args, context: Context) {
 		} catch (error) { problems.push(`things[${i}].model: ${(error as Error).message}`); }
 	}
 	const things = given3d.things.map((each) => each.name);
-	const mouths = (who: string) => mouthsOf(owns.get(who)), partsOf = (thing: string) => { const glb = thingFiles.get(thing); return glb ? [...partsOfFile(glb).keys()] : []; };
+	const wardrobe = (who: string) => wardrobeOf(owns.get(who)), partsOf = (thing: string) => { const glb = thingFiles.get(thing); return glb ? [...partsOfFile(glb).keys()] : []; };
 	const opened = await buildingsOf(args.scenes, filesRoot, problems), buildings = new Map([...opened].map(([file, found]) => [file, found && found.areas.map((area) => ({ ...area, light: area.inside ? "room" : "day" }))]));
 	const { moves, problems: moveProblems, keep } = await movesFor(args.moves, { workspace: context.workspace, projectId: given, signal });
 	problems.push(...moveProblems);
 	// Without a voice nothing waits for its words: everything is told before a project is made.
-	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null, mouths, things, partsOf, moves, buildings }).problems);
+	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null, wardrobe, things, partsOf, moves, buildings }).problems);
 	let sound: { file: string; seconds: number } | undefined;
 	if (voice?.path) {
 		try {
@@ -233,7 +233,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		}
 		clipsOf = (parts) => parts.map(({ from, to }, i) => ({ agent_id: `${id}-voice-${i + 1}`, name: media?.name ?? "Voice", mediaId, start: (start as number) + timeAfter(parts, from), duration: to - from, trimStart: voice.from + from }));
 	}
-	const read = readAnimation(input, names, { heard, length, mouths, things, partsOf, moves, buildings });
+	const read = readAnimation(input, names, { heard, length, wardrobe, things, partsOf, moves, buildings });
 	// Without words every line lacks its time: told once, above.
 	const wrong = voiceProblems.length && !heard?.length && voice ? read.problems.filter((problem) => !/^lines\[\d+\]: give from and to/.test(problem)) : read.problems;
 	if (wrong.length + voiceProblems.length) throw refused([...notes, ...voiceProblems, ...wrong], projectId);

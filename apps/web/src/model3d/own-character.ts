@@ -105,6 +105,8 @@ export type OwnCharacter = {
 	rig: Rig; legs?: Legs; skull?: Skull;
 	/** The mouth it has while nothing else is asked for, when that is a part of its own. */
 	rest?: string;
+	/** The stickers its face has beside the ones it wears (face-mask.ts): the looks of its eyes, each with the pupil that goes with it (the one at rest, one of its own, or none), what else can be put on, and how far the pupils go to the side and up. */
+	stickers?: { eyes: Readonly<Record<string, "rest" | "own" | "none">>; extras: readonly string[]; gaze: readonly [number, number] };
 	/** How far each pupil comes to the front when it goes to the side, where the white behind it is round. */
 	pupils?: { R?: Follows; L?: Follows };
 	/** How it stands in the file as it came: the place between its feet, how many quarters it is turned to face +z, how much larger it is made, and its joints by what the file calls them. */
@@ -236,19 +238,26 @@ export function readOwnCharacter(glb: Uint8Array, parts: Readonly<Record<string,
 	}
 
 	const pupils: OwnCharacter["pupils"] = {};
+	let gaze: [number, number] | undefined;
 	if (found.has("Head") && (found.has("PupilR") || found.has("PupilL"))) {
+		const [right, left] = [where("PupilR"), where("PupilL")];
+		// Eyes that are pictures on the head have more room than those of any file are sure to have.
+		if (right && left && nodes.some(({ name }) => name?.startsWith("EyeR_"))) gaze = [0.12, 0.08].map((share) => share * size * Math.hypot(...minus(left, right))) as [number, number];
 		const under = (index: number): number[] => [index, ...(nodes[index].children ?? []).flatMap(under)], shown = trianglesOfEach(glb, new Set(under(found.get("Head")!).filter((index) => nodes[index].skin === undefined)));
 		for (const own of shown.values()) for (let i = 0; i < own.length; i += 3) own.set(at(placed, [own[i], own[i + 1], own[i + 2]]), i);
 		for (const side of ["R", "L"] as const) {
 			const pupil = found.get(`Pupil${side}`), all = new Set(pupil === undefined ? [] : under(pupil));
 			const points = [...all].flatMap((index) => { const each = shown.get(index); return each ? Array.from({ length: each.length / 3 }, (_, i) => [each[i * 3], each[i * 3 + 1], each[i * 3 + 2]] as Vec3) : []; });
 			// What else shows on the head may be the white of it.
-			const follows = followsEye(points, [...shown].filter(([index]) => !all.has(index)).map(([, own]) => own));
+			const follows = followsEye(points, [...shown].filter(([index]) => !all.has(index)).map(([, own]) => own), gaze);
 			if (follows) pupils[side] = follows;
 		}
 	}
 
+	const eyes = nodes.flatMap((node) => { const look = /^EyeR_(?!of_file)(.+)$/.exec(node.name ?? "")?.[1], { pupil } = (node as { extras?: { pupil?: unknown } }).extras ?? {}; return look ? [[look, pupil === "own" || pupil === "none" ? pupil : look === "closed" ? "none" : "rest"] as const] : []; }), extras = nodes.flatMap(({ name }) => /^Extra_(.+)$/.exec(name ?? "")?.[1] ?? []);
+
 	return {
+		...((eyes.length || extras.length) && { stickers: { eyes: Object.fromEntries(eyes), extras, gaze: gaze ?? [0, 0] } }),
 		rig, ...((pupils.R || pupils.L) && { pupils }), ...(rests.length && { rest: rests[0] }), joints: new Set(found.keys()), legs, ...(skull && { skull }), missing: EXPECTED.filter((name) => !found.has(name)), neck: stands.get("Head")?.place[1] ?? NECK, hips: hip > 0.05 ? hip : HIPS, head: found.has("Head") && highest > top[1] ? Math.min(2, Math.max(1, ((highest - top[1]) * size) / HEAD)) : 1,
 		came: {
 			ground: at([cos, 0, sin, 0, 0, 1, 0, 0, -sin, 0, cos, 0, 0, 0, 0, 1], minus([0, 0, 0], placeOf(placed))).map((value) => value / size) as Vec3,
@@ -396,7 +405,7 @@ export function readStanding(glb: Uint8Array): { box: { from: Vec3; to: Vec3 } |
 const middle = (a?: Vec3, b?: Vec3): Vec3 | undefined => (a && b ? (a.map((value, i) => (value + b[i]) / 2) as Vec3) : a ?? b);
 
 /** Where a skinned mesh stands before any bone moved: as its first bone has it, or the one at `nth`. */
-function skinned(glb: Uint8Array, jsonEnd: number, json: Gltf, skin: { joints: number[]; inverseBindMatrices?: number }, worlds: ReadonlyMap<number, Matrix>, nth = 0): Matrix | null {
+export function skinned(glb: Uint8Array, jsonEnd: number, json: Gltf, skin: { joints: number[]; inverseBindMatrices?: number }, worlds: ReadonlyMap<number, Matrix>, nth = 0): Matrix | null {
 	const bone = worlds.get(skin.joints[nth]), accessor = json.accessors?.[skin.inverseBindMatrices ?? -1] as { bufferView?: number; byteOffset?: number } | undefined;
 	if (!bone) return null;
 	if (!accessor) return bone;

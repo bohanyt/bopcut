@@ -2,12 +2,12 @@ import { expect, test } from "bun:test";
 import type { AgentElement } from "../elements";
 import { changesOf, readFace } from "./faces";
 import { BLOCKY_RIG } from "./rig";
-import { buildAnimation, mouthsOf, readAnimation } from "./script";
+import { buildAnimation, wardrobeOf, readAnimation } from "./script";
 
 const canvas = { width: 1080, height: 1920 }, media = (name: string) => ({ mediaId: name });
 const face = ["Head", "ArmR", "ArmL", "Mouth", "Mouth_Smile", "Mouth_Grin", "LidR", "LidL", "EyebrowR", "EyebrowL", "PupilR", "PupilL"], own = { joints: new Set(face), neck: 1.5, hips: 0.75, head: 1, rig: BLOCKY_RIG, rest: "Mouth_Smile" };
 const cast = [{ who: "Ann", at: "left" }, { who: "Dad", at: "right" }];
-const read = (scene: object, lines: object[] = []) => readAnimation({ lines, scenes: [{ place: "yard", cast, ...scene }] }, ["Ann", "Dad"], { heard: null, length: 6, mouths: (who) => mouthsOf(who === "Dad" ? own : undefined) });
+const read = (scene: object, lines: object[] = []) => readAnimation({ lines, scenes: [{ place: "yard", cast, ...scene }] }, ["Ann", "Dad"], { heard: null, length: 6, wardrobe: (who) => wardrobeOf(who === "Dad" ? own : undefined) });
 const built = (actions: object[], lines: object[] = []) => {
 	const { animation, problems } = read({ actions }, lines);
 	expect(problems).toEqual([]);
@@ -66,9 +66,34 @@ test("a face that is not there is refused with those that are", () => {
 	expect(read({ actions: [{ who: "Dad", do: "feel", face: "hapy" }] }).problems).toEqual(['scenes[0].actions[0].face: no "hapy" (did you mean happy?). Pick one of neutral, happy, sad, angry, surprised, worried, smug, Grin']);
 	expect(read({ actions: [{ who: "Dad", do: "feel" }] }).problems[0]).toContain("actions[0].face: what the face says");
 	expect(read({ cast: [{ who: "Ann", at: "left", face: "Grin" }] }).problems[0]).toContain("cast[0].face: no \"Grin\"");
-	expect(readFace("Mouth_Grin", ["Grin"], "face")).toEqual({ face: "Grin" });
+	expect(readFace("Mouth_Grin", { mouths: ["Grin"] }, "face")).toEqual({ face: "Grin" });
 });
 
 test("what a gesture shows goes over what stays", () => {
 	expect(changesOf([{ from: 0, face: "sad" }, { from: 4, face: "happy" }], [{ from: 1, to: 2, face: "angry" }], 6)).toEqual([{ from: 0, to: 1, face: "sad" }, { from: 1, to: 2, face: "angry" }, { from: 2, to: 4, face: "sad" }, { from: 4, to: 6, face: "happy" }]);
+});
+
+const masked = { ...own, joints: new Set([...face, "Mouth_Open", "Mouth_Laugh"]), stickers: { eyes: { wide: "own", angry: "own", closed: "none", happy: "none" } as const, extras: ["blush", "tears"], gaze: [0.05, 0.03] as const } };
+const worn = (actions: object[]) => {
+	const { animation, problems } = readAnimation({ lines: [], scenes: [{ place: "yard", cast: [cast[1]], actions }] }, ["Dad"], { heard: null, length: 6, wardrobe: () => wardrobeOf(masked) });
+	const dad = problems.length ? undefined : buildAnimation(animation, { canvas, assets: { character: (name) => ({ mediaId: name, own: masked }), place: media, sky: media }, id: "a" }).scenes[0].compound!.elements!.find(({ name }) => name === "Dad")!;
+	return { problems, dad: dad! };
+};
+
+test("a face of stickers wears another eye on each side, a mouth and more, named as people say them", () => {
+	const { dad, problems } = worn([{ who: "Dad", do: "feel", when: 1, face: { eyeR: "marah", eyeL: "kedip", mouth: "menganga", extra: "tears", look: [0.5, 0] } }, { who: "Dad", do: "feel", when: 4, face: "neutral" }]);
+	expect(problems).toEqual([]);
+	const out = (part: string) => [0.5, 2.5].map((time) => at(dad, `part.${part}.positionZ`, time) !== 0), shown = (part: string) => [0.5, 2.5].map((time) => at(dad, `part.${part}.visible`, time));
+	// The ones asked for come out of the head; the open eye goes, and its pupil with it.
+	for (const part of ["EyeR_angry", "EyeL_closed", "Mouth_Open", "Extra_tears"]) expect([part, ...out(part)]).toEqual([part, false, true]);
+	expect(shown("PupilR_angry")).toEqual([0, 1]);
+	for (const part of ["EyeR", "EyeL", "PupilR", "PupilL"]) expect([part, ...shown(part)]).toEqual([part, 1, 0]);
+	for (const part of ["EyeL_angry", "EyeR_closed", "Extra_blush"]) expect(out(part)[1]).toBe(false);
+	expect([at(dad, "part.EyeR_angry.positionZ", 5), at(dad, "part.Extra_tears.positionZ", 5)]).toEqual([0, 0]);
+});
+
+test("a face that is not there is told with the ones that are", () => {
+	expect(worn([{ who: "Dad", do: "feel", face: { eyeR: "angrry", moth: "open" } }]).problems.join()).toMatch(/moth \(did you mean mouth\?\).*no "angrry" \(did you mean angry\?\)\. Pick one of open, wide, angry, closed, happy/);
+	expect(readFace({ eyes: "angry" }, wardrobeOf(own), "face")).toEqual({ problem: expect.stringContaining("only one pair of eyes. make_character") });
+	expect(readFace("kaget", wardrobeOf(own), "face")).toEqual({ face: "surprised" });
 });
