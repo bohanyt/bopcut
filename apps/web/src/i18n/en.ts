@@ -3274,6 +3274,7 @@ export const en = {
 	"media.dropFailed": "Could not add the dropped media",
 	"media.fetchingWeb": "Getting the media from the web…",
 	"media.dropSceneChanged": "You opened another scene. The timeline drop was stopped.",
+	"media.sceneChanged": "You opened another scene. What you added is in Media, not on the timeline.",
 	"media.pasteFailed": "Could not add the pasted link",
 	"videoLink.getting": "Getting the video from its link…",
 	"videoLink.gettingNamed": "Getting {name}…",

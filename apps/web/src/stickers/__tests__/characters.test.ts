@@ -38,13 +38,17 @@ test("adding one puts its model in Media once and a 3D clip on the timeline", as
 	const { addFreeCharacter } = await import("../free-character");
 	const files: File[] = [], asset = { id: "m1", type: "image" };
 	const importFile = mock(async ({ file }: { file: File }) => { files.push(file); return asset; }), insertElement = mock((_: unknown) => {});
+	let sceneId = "main";
 	const session = { projectId: "p", signal: new AbortController().signal };
-	const editor = { media: { startImport: () => session, reuseImportedFile: ({ file }: { file: File }) => (files.some(({ name, size, lastModified }) => name === file.name && size === file.size && lastModified === file.lastModified) ? asset : undefined), importFile }, playback: { getCurrentTime: () => 240 }, timeline: { insertElement } } as never;
+	const editor = { media: { startImport: () => session, reuseImportedFile: ({ file }: { file: File }) => (files.some(({ name, size, lastModified }) => name === file.name && size === file.size && lastModified === file.lastModified) ? asset : undefined), importFile }, playback: { getCurrentTime: () => 240 }, scenes: { getActiveSceneOrNull: () => ({ id: sceneId }) }, timeline: { insertElement } } as never;
 	const asked: string[] = [], fetchImpl = (async (url: string) => { asked.push(url); return get("plain.glb"); }) as never;
 	for (let i = 0; i < 2; i++) expect(await addFreeCharacter({ editor, character: "plain", name: "Polos", fetchImpl })).toBe(true);
 	expect(asked).toEqual([freeCharacterUrl("plain", "glb"), freeCharacterUrl("plain", "glb")]);
 	expect(files.map(({ name }) => name)).toEqual(["Polos.glb"]);
 	expect(insertElement).toHaveBeenCalledTimes(2);
 	expect(insertElement.mock.calls[0][0]).toMatchObject({ element: { type: "image", mediaId: "m1", name: "Polos", startTime: 240 } });
+	// Another scene was opened while the model was made: it stays in Media.
+	expect(await addFreeCharacter({ editor, character: "plain", name: "Polos", fetchImpl: (async () => { sceneId = "other"; return get("plain.glb"); }) as never })).toBe(false);
+	expect(insertElement).toHaveBeenCalledTimes(2);
 	await expect(addFreeCharacter({ editor, character: "plain", name: "Polos", fetchImpl: (async () => new Response("", { status: 500 })) as never })).rejects.toThrow("500");
 });

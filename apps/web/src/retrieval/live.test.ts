@@ -143,6 +143,20 @@ describe("a section of a running stream (#205)", () => {
 		expect((await retrieve({ kind: "section", url, last: 30 })).body).toEqual({ error: "last needs a live stream that is still running; give start and end" });
 	});
 
+	test("a channel's link gives today's stream, not the same range of an earlier one", async () => {
+		const channel = "https://video.example/somechannel";
+		const asked = { kind: "section", url: channel, start: 512, end: 521 };
+		await retrieve({ kind: "info", url: channel });
+		expect((await retrieve(asked)).body).toMatchObject({ name: "Match 8:32-8:41", cached: false });
+		expect((await retrieve(asked)).body).toMatchObject({ cached: true });
+		await retrieve({ kind: "frame", url: channel, time: 512 });
+		forgetLive();
+		answered = { ...stream, id: "next-day", title: "Second match" };
+		await retrieve({ kind: "info", url: channel });
+		expect((await retrieve(asked)).body).toMatchObject({ name: "Second match 8:32-8:41", cached: false });
+		expect((await retrieve({ kind: "frame", url: channel, time: 512 })).body).toMatchObject({ name: "Second match 8:32", cached: false });
+	});
+
 	test("a frame of it comes from its one second", async () => {
 		const { status, body } = await retrieve({ kind: "frame", url, time: 512 });
 		expect([status, (body as RetrievedFile).type]).toEqual([200, "image"]);

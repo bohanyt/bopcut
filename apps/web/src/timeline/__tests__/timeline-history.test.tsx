@@ -265,6 +265,80 @@ test("a pasted file already in Media is placed from there, and Undo leaves it in
 	expect(editor.command.canUndo()).toBe(false);
 });
 
+test("Ctrl+V pastes what was copied last: the clips, or an image copied after them; nothing under a menu", async () => {
+	main(video("bg", 0, 2));
+	start();
+	const { useKeybindingsStore } = await import("@/actions/keybindings-store");
+	editor.media.setAssets({ assets: [{ id: "media-bg", name: "bg", type: "video", duration: 10, file: new dom.File(["bg"], "bg.mp4") } as unknown as MediaAsset] });
+	let copied = "";
+	Object.defineProperty(dom.navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { copied = text; } } });
+	const process = spyOn(mediaProcessing, "processMediaFile").mockImplementation(async ({ file }) => ({ file, name: file.name, type: "image", width: 10, height: 10 }));
+	const save = spyOn(storageService, "saveMediaAsset").mockResolvedValue();
+	const stored = spyOn(storageService, "hasStoredMediaAsset").mockResolvedValue(false);
+	cleanup.push(() => { process.mockRestore(); save.mockRestore(); stored.mockRestore(); useKeybindingsStore.setState({ overlayDepth: 0 }); });
+	function Page() {
+		usePasteMedia();
+		return <Shortcuts />;
+	}
+	await act(async () => { root.render(<Page />); });
+	// As the browser does it: the paste event follows the key press, unless the page took the key.
+	const ctrlV = async (fill: (transfer: InstanceType<typeof dom.DataTransfer>) => void) => {
+		const key = new dom.KeyboardEvent("keydown", { key: "v", code: "KeyV", ctrlKey: true, bubbles: true, cancelable: true });
+		await act(async () => { dom.document.body.dispatchEvent(key); });
+		if (key.defaultPrevented) return;
+		const transfer = new dom.DataTransfer();
+		fill(transfer);
+		await act(async () => { dom.dispatchEvent(new dom.ClipboardEvent("paste", { clipboardData: transfer, cancelable: true })); });
+		await dom.happyDOM.waitUntilComplete();
+		await act(async () => {});
+	};
+	const names = () => [...tracks().overlay, tracks().main].flatMap((track) => track.elements.map(({ name }) => name)).sort();
+	editor.selection.setSelectedElements({ elements: [{ trackId: tracks().main.id, elementId: "bg" }] });
+	await act(async () => { editor.clipboard.copy(); });
+	await act(async () => { editor.playback.seek({ time: t(5) }); });
+	await ctrlV((transfer) => transfer.setData("text/plain", copied));
+	expect(names()).toEqual(["bg", "bg"]);
+	const picture = (transfer: InstanceType<typeof dom.DataTransfer>) => { transfer.items.add(new dom.File(["picture"], "picture.png", { type: "image/png" })); };
+	useKeybindingsStore.setState({ overlayDepth: 1 });
+	await ctrlV(picture);
+	expect(names()).toEqual(["bg", "bg"]);
+	useKeybindingsStore.setState({ overlayDepth: 0 });
+	await ctrlV(picture);
+	expect(names()).toEqual(["bg", "bg", "picture.png"]);
+});
+
+test("a paste that is ready after another scene was opened stays in Media", async () => {
+	main();
+	scenes.push(scene("other", { overlay: [], main: { ...getHost(scenes).tracks.main, id: "other-main" }, audio: [] }));
+	start();
+	const probing = Promise.withResolvers<void>();
+	const finish = Promise.withResolvers<void>();
+	const process = spyOn(mediaProcessing, "processMediaFile").mockImplementation(async ({ file }) => {
+		probing.resolve();
+		await finish.promise;
+		return { file, name: file.name, type: "video", duration: 2 };
+	});
+	const save = spyOn(storageService, "saveMediaAsset").mockResolvedValue();
+	const stored = spyOn(storageService, "hasStoredMediaAsset").mockResolvedValue(false);
+	cleanup.push(() => { process.mockRestore(); save.mockRestore(); stored.mockRestore(); });
+	function PasteMedia() {
+		usePasteMedia();
+		return null;
+	}
+	await act(async () => { root.render(<PasteMedia />); });
+	const transfer = new dom.DataTransfer();
+	transfer.items.add(new dom.File(["test video"], "clip.mp4", { type: "video/mp4" }));
+	dom.dispatchEvent(new dom.ClipboardEvent("paste", { clipboardData: transfer, cancelable: true }));
+	await probing.promise;
+	const before = JSON.stringify(scenes.map(({ tracks: each }) => each));
+	await act(async () => { await editor.scenes.switchToScene({ sceneId: "other" }); });
+	finish.resolve();
+	await dom.happyDOM.waitUntilComplete();
+	await act(async () => {});
+	expect(editor.media.getAssets().map(({ name }) => name)).toEqual(["clip.mp4"]);
+	expect(JSON.stringify(editor.scenes.getScenes().map(({ tracks: each }) => each))).toBe(before);
+});
+
 test("a dropped file already in Media is placed from there instead of imported again", async () => {
 	main(video("bg", 0, 10));
 	start();

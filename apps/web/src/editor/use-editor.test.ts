@@ -139,12 +139,12 @@ test("a faster or backward speed moves the playhead by that much, and backwards 
 		tick(3);
 		expect(playback.getIsPlaying()).toBe(false);
 		expect(Number(playback.getCurrentTime())).toBe(0);
-		// Stopping returns to normal speed, and backwards from the start does not play.
+		// Stopping returns to normal speed, and backwards from the start does not play and leaves no speed behind.
 		expect(playback.getRate()).toBe(1);
 		playback.setRate(-1);
 		playback.play();
 		expect(playback.getIsPlaying()).toBe(false);
-		expect(playback.getRate()).toBe(-1);
+		expect(playback.getRate()).toBe(1);
 		playback.setRate(9);
 		expect(playback.getRate()).toBe(4);
 	} finally {

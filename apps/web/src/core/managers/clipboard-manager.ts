@@ -16,6 +16,7 @@ export const CLIPS_CLIPBOARD_MARKER = "bopencut:copied-clips";
 
 export class ClipboardManager {
 	private entry: ClipboardEntry | null = null;
+	private marked = false;
 	private listeners = new Set<() => void>();
 
 	constructor(private editor: EditorCore) {}
@@ -28,6 +29,14 @@ export class ClipboardManager {
 		return this.entry !== null;
 	}
 
+	/**
+	 * Whether the system clipboard got the marker of these clips: then the browser's paste event tells
+	 * whether something newer was copied since. Without a clipboard to write to (a plain-HTTP page) it cannot.
+	 */
+	isMarked(): boolean {
+		return this.marked;
+	}
+
 	copy(): boolean {
 		const entry = copyClipboardEntry({
 			context: this.getCopyContext(),
@@ -37,9 +46,12 @@ export class ClipboardManager {
 		}
 
 		this.entry = entry;
+		this.marked = false;
 		this.notify();
 		if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-			navigator.clipboard.writeText(CLIPS_CLIPBOARD_MARKER).catch(() => {});
+			navigator.clipboard.writeText(CLIPS_CLIPBOARD_MARKER).then(() => {
+				if (this.entry === entry) this.marked = true;
+			}, () => {});
 		}
 		return true;
 	}
