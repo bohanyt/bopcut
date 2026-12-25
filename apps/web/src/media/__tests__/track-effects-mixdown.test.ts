@@ -84,9 +84,12 @@ test("clips grouped into a compound clip, and taken out again, keep their track'
 	expect(getHost(back).tracks.audio.map(({ audioFx, elements }) => [audioFx, elements.length])).toEqual([[PRESSED, 3]]);
 	expect(apart(await mix(getHost(back).tracks, 6, back), before)).toBeLessThan(1e-6);
 
-	// With one of them left behind, the compound clip does not go on the track whose effects its content has.
+	// With one of them left behind, the compound clip is on the track with it, under the track's effects only.
 	const part = buildCompoundFromElements({ scenes: [scene("main", tracks)], hostSceneId: "main", elements: all.slice(0, 2) });
-	expect(part.compound.trackId).not.toBe("audio");
+	expect(part.compound.trackId).toBe("audio");
+	expect(apart(await mix(getHost(part.scenes).tracks, 6, part.scenes), before)).toBeLessThan(1e-6);
+	const apartAgain = ungroupCompoundElement({ scenes: part.scenes, hostSceneId: "main", ref: part.compound }).scenes;
+	expect(getHost(apartAgain).tracks.audio.map(({ audioFx, elements }) => [audioFx, elements.length])).toEqual([[PRESSED, 3]]);
 });
 
 test("a compound clip on a track with effects goes through both: those inside, then the track's", async () => {
