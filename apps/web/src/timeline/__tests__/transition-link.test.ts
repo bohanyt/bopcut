@@ -10,6 +10,7 @@ const { EditorCore } = await import("@/core");
 const { DeleteElementsCommand, DuplicateElementsCommand, SplitElementsCommand, ToggleTrackVisibilityCommand, UpdateElementsCommand } = await import("@/commands/timeline");
 const { computeAgentDraft } = await import("@/agent/draft");
 const { collectVisibleMedia } = await import("@/services/renderer/scene-builder");
+const { collectAudibleCandidates } = await import("@/media/audio");
 const { followTransitionSources, holdsLastPicture, partsHiddenWithTheirClip } = await import("../transition-link");
 const { copyClipboardEntry } = await import("@/clipboard");
 const { PasteCommand } = await import("@/commands/timeline/clipboard");
@@ -153,6 +154,39 @@ describe("in the editor", () => {
 		const after = partIn(tracksNow());
 		expect(after?.startTime).toBe(T(0));
 		expect(after && after.startTime + after.duration).toBe(flash.startTime + flash.duration - T(2));
+	});
+
+	describe("the sound of the clip before, going on under a crossfade", () => {
+		const { main, overlay, audio } = withTransition("crossfade")[0].tracks;
+		const part = partIn({ main, overlay, audio });
+		/** What plays that sound with these changes to Main, or to the clip before the cut. */
+		const heard = ({ track, clip }: { track?: object; clip?: object }) => {
+			const elements = main.elements.map((element) => (element.id === "A" ? { ...element, ...clip } : element));
+			const tracks = { overlay, audio, main: { ...main, ...track, elements } } as SceneTracks;
+			const mediaAssets = ["A", "B"].map((id) => ({ id: `m-${id}`, type: "video" as const, hasAudio: true }));
+			return collectAudibleCandidates({ tracks, mediaAssets }).filter(({ element }) => element.id === part?.id);
+		};
+
+		test("plays while the clip does, and is silent once the clip or its track is muted, hidden or without its sound", () => {
+			expect(heard({})).toHaveLength(1);
+			expect(heard({ track: { muted: true } })).toEqual([]);
+			expect(heard({ track: { hidden: true } })).toEqual([]);
+			expect(heard({ clip: { params: { muted: true } } })).toEqual([]);
+			expect(heard({ clip: { hidden: true } })).toEqual([]);
+			expect(heard({ clip: { isSourceAudioEnabled: false } })).toEqual([]);
+		});
+
+		test("goes through the effects of the clip's track, as the clip does", () => {
+			const audioFx = { audioEffect: "radio", audioEffectAmount: 100 };
+			expect(heard({ track: { audioFx } })[0].buses).toEqual([{ id: "track:t-main", params: audioFx }]);
+		});
+	});
+
+	test("a crossfade out of a hidden clip is not drawn", () => {
+		const { main, overlay, audio } = withTransition("crossfade")[0].tracks;
+		const elements = main.elements.map((element) => (element.id === "A" ? { ...element, hidden: true } : element)) as VideoElement[];
+		const tracks = { overlay, audio, main: { ...main, elements } };
+		expect([...partsHiddenWithTheirClip(tracks)]).toEqual([partIn(tracks)?.id ?? ""]);
 	});
 
 	test("hiding the clip's track hides its part in the picture (and Undo shows it again)", () => {

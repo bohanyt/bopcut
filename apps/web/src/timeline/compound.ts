@@ -40,7 +40,7 @@ import {
 import { isSceneClip } from "@/space3d/scene-roles";
 import { generateUUID } from "@/utils/id";
 import { animationsOfCopy, followProperties, letPropertiesGo } from "@/timeline/property-follow";
-import { linksBetweenCopies } from "@/timeline/transition-link";
+import { linksBetweenCopies, partsHeardWithTheirClip } from "@/timeline/transition-link";
 import { type MediaTime, roundFrameTime, roundMediaTime, TICKS_PER_SECOND, ZERO_MEDIA_TIME } from "@/wasm";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { ID_NAMES } from "@/i18n/id-names";
@@ -1097,7 +1097,7 @@ function shiftVolumeAnimation(
  * other are opened as one (heardCompounds). Only the audio mixers read these tracks.
  */
 export function expandCompoundAudioTracks({
-	tracks,
+	tracks: sceneTracks,
 	scenes,
 	stack = [],
 }: {
@@ -1105,6 +1105,7 @@ export function expandCompoundAudioTracks({
 	scenes: TScene[];
 	stack?: string[];
 }): SceneTracks {
+	const tracks = partsHeardWithTheirClip(sceneTracks);
 	const extraOverlay: (VideoTrack & HeardTrack)[] = [];
 	const extraAudio: (AudioTrack & HeardTrack)[] = [];
 

@@ -17,6 +17,9 @@ import { resolveAnimationPathValueAtTime } from "@/animation/resolve";
 import { type Attachment, attachmentOfCopy } from "@/attach/follow";
 import { getNormalizedCubicBezierForScalarSegment } from "@/animation/curve-bridge";
 import { applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
+import { isElementMuted } from "@/timeline/audio-state";
+import { isTrackSilent } from "@/timeline/track-capabilities";
+import { trackHasEffects } from "@/media/track-sound";
 import { mediaTime, TICKS_PER_SECOND } from "@/wasm";
 import {
 	isContinuationType, isMixType, MIX_CURVE_PARAM, type MixSettings, PART_TYPE_SUFFIX, readMixCurve, readMixSettings,
@@ -672,7 +675,13 @@ export function continuedFrom({ tracks, part, clip }: { tracks: SceneTracks; par
 const hiddenPartsCache = new WeakMap<SceneTracks, ReadonlySet<string>>();
 const NONE: ReadonlySet<string> = new Set();
 
-/** The parts in `tracks` whose clip is hidden or on a hidden track: they are not drawn either. */
+const isHidden = (found: Located | undefined): boolean => !!found
+	&& (("hidden" in found.element && found.element.hidden === true) || ("hidden" in found.track && found.track.hidden === true));
+
+/**
+ * The parts in `tracks` whose clip, or the clip they go on showing, is hidden or on a hidden track: they
+ * are not drawn either.
+ */
 export function partsHiddenWithTheirClip(tracks: SceneTracks): ReadonlySet<string> {
 	const cached = hiddenPartsCache.get(tracks);
 	if (cached) return cached;
@@ -684,13 +693,49 @@ export function partsHiddenWithTheirClip(tracks: SceneTracks): ReadonlySet<strin
 			byId ??= indexById(tracks);
 			const source = sourceOf({ part: element, byId });
 			if (!source || source.element.id === element.id) continue;
-			if (("hidden" in source.element && source.element.hidden) || ("hidden" in source.track && source.track.hidden)) {
-				(hidden ??= new Set()).add(element.id);
-			}
+			if (isHidden(source) || isHidden(outgoingOf({ part: element, into: source, byId }))) (hidden ??= new Set()).add(element.id);
 		}
 	}
 	const result = hidden ?? NONE;
 	hiddenPartsCache.set(tracks, result);
+	return result;
+}
+
+const soundsCache = new WeakMap<SceneTracks, SceneTracks>();
+
+/**
+ * `tracks` as the mixers hear them: a part that plays on the sound of the video before the cut is heard as
+ * that video is, on its track (through that track's effects, silent when it is) and not at all once the
+ * video is muted, hidden or has its sound off. Drawn, the part stays on its own track above.
+ */
+export function partsHeardWithTheirClip(tracks: SceneTracks): SceneTracks {
+	const cached = soundsCache.get(tracks);
+	if (cached) return cached;
+	const moved = new Map<string, TimelineElement[]>();
+	const gone = new Set<string>();
+	let byId: Map<string, Located> | undefined;
+	for (const track of tracksOf(tracks)) {
+		// A track of parts somebody silenced or gave effects of its own keeps what it has.
+		if (isTrackSilent(track)) continue;
+		for (const part of track.elements) {
+			if (part.type !== "video" || !isPart(part) || part.isSourceAudioEnabled === false) continue;
+			byId ??= indexById(tracks);
+			const into = sourceOf({ part, byId });
+			const from = into && into.element.id !== part.id ? outgoingOf({ part, into, byId }) : undefined;
+			if (!from || from.element.type !== "video") continue;
+			const silent = isHidden(from) || isTrackSilent(from.track) || isElementMuted({ element: from.element }) || from.element.isSourceAudioEnabled === false;
+			if (!silent && (from.track.id === track.id || trackHasEffects(track))) continue;
+			gone.add(part.id);
+			if (!silent) moved.set(from.track.id, [...(moved.get(from.track.id) ?? []), part]);
+		}
+	}
+	const heard = <T extends TimelineTrack>(track: T): T => {
+		const added = moved.get(track.id);
+		if (!added && !track.elements.some(({ id }) => gone.has(id))) return track;
+		return { ...track, elements: [...track.elements.filter(({ id }) => !gone.has(id)), ...(added ?? [])] } as T;
+	};
+	const result = gone.size === 0 ? tracks : { overlay: tracks.overlay.map(heard), main: heard(tracks.main), audio: tracks.audio.map(heard) };
+	soundsCache.set(tracks, result);
 	return result;
 }
 
