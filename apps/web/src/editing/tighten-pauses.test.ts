@@ -5,6 +5,7 @@ import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { applyTightenPauses, autoSilenceLevel, findPauses, planTightenPauses, windowLevels } = await import("./tighten-pauses");
+const { applyPausePlan } = await import("./apply-pause-plan");
 const { cutRange } = await import("@/timeline/range-cut");
 
 const T = (seconds: number) => Math.round(seconds * TICKS_PER_SECOND) as MediaTime;
@@ -141,6 +142,27 @@ describe("tightening a take on the timeline", () => {
 		n = 100;
 		for (const cut of result.cuts) manual = cutRange({ tracks: manual, start: cut.start, end: cut.end, newId: () => `new-${++n}`, trackIds: new Set(["t-voice"]) }).tracks;
 		expect(manual.audio[0].elements.map((e) => s(e.duration))).toEqual(after.audio[0].elements.map((e) => s(e.duration)));
+	});
+
+	test("the captions of the take stay with their words; one that belongs to nothing stays where it is", () => {
+		const says = (id: string, start: number, duration: number, captionOf?: string) => clip(id, start, duration, {
+			type: "text", captionOf, params: { content: id }, caption: { words: [{ text: id, start: 0, end: duration }] },
+		});
+		// Said at 0.5 to 1.5 and 3.2 to 4 s of the take, which starts at 10 s.
+		const before = tracks([clip("take", 10, 5)], [says("first", 10.5, 1, "take"), says("last", 13.2, 0.8, "take"), says("free", 16, 1)]);
+		const scene = { id: "main", tracks: before };
+		let after = before;
+		const editor = {
+			scenes: { getActiveScene: () => scene, getScenes: () => [scene] },
+			command: { named: (_: string, run: () => void) => run(), execute: ({ command }: { command: { after?: SceneTracks } }) => { after = (command as unknown as { after: SceneTracks }).after; } },
+		} as unknown as Parameters<typeof applyPausePlan>[0];
+		const result = planTightenPauses({
+			tracks: before, takes: [{ trackId: "t-voice", elementId: "take", summary: TAKE }], fps: 30, options: { minPause: 0.4, keep: 0.12, silence: -30 },
+		});
+		expect(applyPausePlan(editor, result)).toBe(true);
+		const at = Object.fromEntries(after.overlay[0].elements.map((e) => [e.params.content, s(e.startTime)]));
+		// 0.367 s cut before the first, and 0.7 s more before the last.
+		expect(at).toEqual({ first: 10.133, last: 12.133, free: 16 });
 	});
 
 	test("a take whose end is off the frame grid leaves no sliver after its last word", () => {
