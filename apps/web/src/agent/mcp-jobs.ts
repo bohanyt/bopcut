@@ -71,8 +71,11 @@ export type JobContext = {
 	launch: typeof launchBrowser;
 	/** How long export_video, get_frames and make_voice wait before they answer with the job's ID. */
 	jobWaitMs: number;
-	/** The draft tools for work that outlives its request: with a signal and a wait of its own. */
-	drafts: (signal: AbortSignal, waitMs: number) => DraftContext;
+	/**
+	 * The draft tools for work that outlives its request: with a signal and a wait of its own. A job sends as itself
+	 * (`as`): its drafts and the ones its agent sends beside it wait for each other, and neither replaces the other.
+	 */
+	drafts: (signal: AbortSignal, waitMs: number, job?: { as: string; onStays: (what: string) => void }) => DraftContext;
 };
 type Kind = "export" | "frames" | "words" | "link" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove" | "reverse" | "stabilize" | "model" | "rig" | "convert" | "join" | "import" | "update" | "animation" | "acting" | "story";
 type Job = {
@@ -81,6 +84,8 @@ type Job = {
 	controller: AbortController; finished: Promise<void>;
 	/** cancel_job asked to stop an import: it ends cancelled if it stops, and done if its project was already made. */
 	cancelRequested?: boolean;
+	/** What it changed on the timeline, which stays when it is cancelled. */
+	stays: string[];
 };
 export type JobAnswer = { value: Record<string, unknown>; isError?: boolean; pictures?: string[] };
 
@@ -103,7 +108,7 @@ function prune() {
 /** Runs the work as a job: its stage, result or error stay readable by get_job. */
 function track(kind: Kind, projectId: string | null, controller: AbortController, stage: string,
 	work: (job: Job) => Promise<Record<string, unknown>>): Job {
-	const job: Job = { id: `job-${randomUUID()}`, kind, projectId, startedAt: Date.now(), stage, status: "running", controller, finished: Promise.resolve() };
+	const job: Job = { id: `job-${randomUUID()}`, kind, projectId, startedAt: Date.now(), stage, status: "running", controller, finished: Promise.resolve(), stays: [] };
 	job.finished = work(job).then((result) => {
 		// A cancelled render, frames or voice stays cancelled even when its work came back.
 		if (job.status !== "running") return;
@@ -170,7 +175,7 @@ async function describe(job: Job, { workspace, filesRoot }: JobContext): Promise
 	}
 	if (result) value.result = result;
 	if (job.status !== "done" || !result) {
-		value.message = job.status === "cancelled" ? `The job was cancelled.${job.error ? ` ${job.error}` : ""}` : `The job failed: ${job.error}`;
+		value.message = job.status === "cancelled" ? ["The job was cancelled.", ...(job.error ? [job.error] : []), ...job.stays].join(" ") : `The job failed: ${job.error}`;
 		return { value, isError: job.status === "failed" };
 	}
 	if (job.kind === "export") {
@@ -716,13 +721,16 @@ export async function updateProjectJob(args: Args, projectId: string, context: J
 	const { folder, check } = args;
 	if (typeof folder !== "string" || !folder.trim()) throw new Error("Pass folder: the folder with the newer files, under AGENT_FILES_ROOT.");
 	if (check !== undefined && typeof check !== "boolean") throw new Error("Pass check as true or false.");
-	const update = (signal: AbortSignal, stage?: (text: string) => void) => updateFromFolder({ projectId, folder: folder.trim(), check: check === true, filesRoot: context.filesRoot, context: context.drafts(signal, UPDATE_WAIT_MS), stage });
+	const update = (signal: AbortSignal, job?: Job) => updateFromFolder({ projectId, folder: folder.trim(), check: check === true, filesRoot: context.filesRoot, context: context.drafts(signal, UPDATE_WAIT_MS, job && sendsAs(job, folder)), stage: job && ((stage) => { job.stage = stage; }) });
 	if (check === true) return { value: { check: true, ...await update(context.signal) } };
 	const controller = new AbortController();
-	const job = track("update", projectId, controller, "comparing the folder with the project", (running) => update(controller.signal, (stage) => { running.stage = stage; }));
+	const job = track("update", projectId, controller, "comparing the folder with the project", (running) => update(controller.signal, running));
 	await waitFor(job, context.jobWaitMs, context.signal);
 	return describe(job, context);
 }
+
+/** A job of the same kind and name that comes after it takes its place, as the thing it makes does. */
+const sendsAs = (job: Job, name: unknown) => ({ as: `${job.kind} ${typeof name === "string" ? name : ""}`, onStays: (what: string) => { job.stays.push(what); } });
 
 /** How long an animation waits for the editor: a tab loads the characters and places first. */
 const ANIMATION_WAIT_MS = 5 * 60_000;
@@ -731,7 +739,7 @@ const ANIMATION_WAIT_MS = 5 * 60_000;
 export async function actJob(args: Args, context: JobContext): Promise<JobAnswer> {
 	const controller = new AbortController(), { signal } = controller;
 	const job = track("acting", typeof args.projectId === "string" ? args.projectId : null, controller, "reading the timeline", (running) => act(args, {
-		filesRoot: context.filesRoot, workspace: context.workspace, signal, drafts: context.drafts(signal, ANIMATION_WAIT_MS), stage: (stage) => { running.stage = stage; },
+		filesRoot: context.filesRoot, workspace: context.workspace, signal, drafts: context.drafts(signal, ANIMATION_WAIT_MS, sendsAs(running, args.scene)), stage: (stage) => { running.stage = stage; },
 	}));
 	await waitFor(job, context.jobWaitMs, context.signal);
 	return describe(job, context);
@@ -743,7 +751,7 @@ export async function makeStoryJob(args: Args, context: JobContext): Promise<Job
 	const job = track("story", typeof args.projectId === "string" ? args.projectId : null, controller, "reading the plan", async (running) => {
 		const result = await makeStory(args, {
 			filesRoot: context.filesRoot, workspace: context.workspace, words: context.words, tts: context.tts, signal,
-			drafts: context.drafts(signal, ANIMATION_WAIT_MS), stage: (stage) => { running.stage = stage; },
+			drafts: context.drafts(signal, ANIMATION_WAIT_MS, sendsAs(running, args.name)), stage: (stage) => { running.stage = stage; },
 		});
 		running.projectId = result.projectId;
 		return result;
@@ -757,7 +765,7 @@ export async function makeAnimationJob(args: Args, context: JobContext): Promise
 	const job = track("animation", typeof args.projectId === "string" ? args.projectId : null, controller, "reading the description", async (running) => {
 		const result = await makeAnimation(args, {
 			filesRoot: context.filesRoot, workspace: context.workspace, words: context.words, runner: context.runner, signal,
-			drafts: context.drafts(signal, ANIMATION_WAIT_MS), stage: (stage) => { running.stage = stage; },
+			drafts: context.drafts(signal, ANIMATION_WAIT_MS, sendsAs(running, args.name)), stage: (stage) => { running.stage = stage; },
 		});
 		running.projectId = result.projectId;
 		return result;

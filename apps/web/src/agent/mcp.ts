@@ -1581,9 +1581,9 @@ export async function handleMcp(req: Request, workspace: string, options: McpOpt
 	const requests = messages.filter((message) => message.id !== undefined && message.method !== undefined);
 	if (!requests.length) return new Response(null, { status: 202 });
 	const session = req.headers.get(SESSION_HEADER) ?? "";
-	const drafts = (signal: AbortSignal, waitMs: number): DraftContext => ({
-		workspace, signal, waitMs,
-		...(SESSION.test(session) && { client: session }),
+	const drafts: ToolContext["drafts"] = (signal, waitMs, job): DraftContext => ({
+		workspace, signal, waitMs, ...(job && { onStays: job.onStays }),
+		...((job || SESSION.test(session)) && { client: `${SESSION.test(session) ? session : ""}${job ? `/${job.as}` : ""}` }),
 		editorOpen: options.editorOpen ?? ((projectId) => askEditorOpen(url.origin, projectId, signal)),
 		openHidden: "openHidden" in options ? options.openHidden : hiddenEditorEnabled()
 			? (projectId) => openHiddenEditor({ projectId, origin: url.origin, workspace })

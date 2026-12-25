@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { dataRoot, readJson } from "@/services/storage/server/files";
 import { PROJECT_SAVE_CONFLICT } from "@/services/storage/save-conflict";
 import { hiddenDraftDone, hiddenDraftsOf } from "./draft-claims";
-import { hasDraftForEditor } from "./draft-queue";
+import { hasDraftForEditor, loseDraft } from "./draft-queue";
 import { draftResultFile, projectResultFile } from "./draft-store";
 import { launchBrowser, type RunningBrowser } from "./hidden-browser";
 
@@ -17,8 +17,10 @@ import { launchBrowser, type RunningBrowser } from "./hidden-browser";
 
 /** How long it stays open with no draft waiting, for the agent's next draft. */
 export const HIDDEN_EDITOR_IDLE_MS = 60_000;
-/** The longest it stays open. */
+/** The longest it stays open, but for a draft it is applying then: that one gets as long again, twice. */
 export const HIDDEN_EDITOR_MAX_MS = 15 * 60_000;
+/** How often it looks whether that draft is done. */
+const LAST_DRAFT_CHECK_MS = 5000;
 /**
  * How long a tab that opened the project waits for one answer while the hidden editor finishes its draft:
  * a moment at first, so the tab can say what it waits for, then longer each time it asks again.
@@ -30,7 +32,7 @@ const LAST_WRITES_MS = 400;
 const GONE_MS = 10_000;
 
 export type HiddenEditorState = "opened" | "running" | "busy";
-type Session = { projectId: string; browser: RunningBrowser; idle?: ReturnType<typeof setTimeout>; cap: ReturnType<typeof setTimeout> };
+type Session = { projectId: string; workspace: string; browser: RunningBrowser; idle?: ReturnType<typeof setTimeout>; cap: ReturnType<typeof setTimeout> };
 
 // Route modules can be separate copies: the open session is kept on the process. `turn` is the last request to open
 // one: they go one after another. `closing` is the browser that is going away. Two browsers on the one profile are
@@ -44,14 +46,26 @@ async function stillNeeded(workspace: string, projectId: string) {
 	if (await hasDraftForEditor(workspace, projectId)) return true;
 	// The project's own latest result: a later draft of another project may be the latest one overall.
 	const result = (await read(projectResultFile(projectId))) ?? (await read("draft-result.json"));
-	return result?.projectId === projectId && result.applied === true && result.saved !== true;
+	return result?.projectId === projectId && savesStill(result);
+}
+
+/** Applied and not saved yet: that is tried again there, except when the saved project changed meanwhile, which never lands. */
+const savesStill = (result: Record<string, unknown>) => result.applied === true && result.saved !== true && result.saveError !== PROJECT_SAVE_CONFLICT;
+
+/** The hidden editor is gone, with these drafts in hand: the ones it did not answer never will be. */
+async function forgetDrafts({ workspace, projectId }: Session, revs: readonly string[]) {
+	for (const rev of revs) {
+		await loseDraft(workspace, projectId, rev).catch((error) => console.error(`[agent] Could not answer draft ${rev}, which the hidden editor left:`, error));
+		hiddenDraftDone(rev);
+	}
 }
 
 function stop(session: Session) {
 	clearTimeout(session.idle);
 	clearTimeout(session.cap);
 	if (state.session === session) state.session = undefined;
-	const closing = session.browser.stop().catch(() => {});
+	const taken = hiddenDraftsOf(session.projectId);
+	const closing = session.browser.stop().catch(() => {}).then(() => forgetDrafts(session, taken));
 	state.closing = closing;
 	return closing;
 }
@@ -97,13 +111,21 @@ async function openNow({ projectId, origin, workspace, launch = launchBrowser, p
 	await fs.mkdir(profile, { recursive: true });
 	// `as=agent`: it applies drafts beside whatever tab edits the project (one editor per project is for people's tabs).
 	const browser = launch(new URL(`/editor/${encodeURIComponent(projectId)}?as=agent`, origin).href, profile);
-	const session: Session = { projectId, browser, cap: setTimeout(() => void stop(session), maxMs) };
+	const latest = Date.now() + 3 * maxMs;
+	const atTheLimit = async () => {
+		const busy = Date.now() < latest && (await draftUnderWay(workspace, projectId).catch(() => false));
+		if (state.session !== session) return;
+		if (busy) session.cap = setTimeout(atTheLimit, Math.min(maxMs, LAST_DRAFT_CHECK_MS));
+		else void stop(session);
+	};
+	const session: Session = { projectId, workspace, browser, cap: setTimeout(atTheLimit, maxMs) };
 	state.session = session;
 	void browser.exited.then(() => {
 		if (state.session === session) {
 			clearTimeout(session.idle);
 			clearTimeout(session.cap);
 			state.session = undefined;
+			void forgetDrafts(session, hiddenDraftsOf(projectId));
 		}
 	});
 	arm(session, workspace, idleMs);
@@ -114,8 +136,7 @@ async function openNow({ projectId, origin, workspace, launch = launchBrowser, p
 async function draftUnderWay(workspace: string, projectId: string): Promise<boolean> {
 	for (const rev of hiddenDraftsOf(projectId)) {
 		const result = await (readJson(path.join(workspace, draftResultFile(rev))).catch(() => null) as Promise<Record<string, unknown> | null>);
-		// Not saved yet is tried again there, except when the saved project changed meanwhile: that never lands.
-		if (!result || (result.applied === true && result.saved !== true && result.saveError !== PROJECT_SAVE_CONFLICT)) return true;
+		if (!result || savesStill(result)) return true;
 		hiddenDraftDone(rev);
 	}
 	return false;

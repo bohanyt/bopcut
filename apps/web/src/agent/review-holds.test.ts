@@ -34,7 +34,16 @@ describe("a note staged for review holds what it covers until the person answers
 		expect(staged.results.map((result) => result.ok)).toEqual([true, true]);
 		expect(staged.scenes[0].bookmarks[0]).toMatchObject({ review: "open", resolved: false, author: "agent", elementIds: ["b"] });
 		expect(snapshotNotes(staged.scenes[0], staged.scenes, { width: 1080, height: 1920 }, [])[0]).toMatchObject({ id: noteId, review: "open" });
-		expect(run(timeline(), [{ op: "note", text: "x", start: 1, review: "yes" }]).results[0]).toMatchObject({ ok: false, error: "invalid note" });
+		expect(run(timeline(), [{ op: "note", text: "x", start: 1, review: "yes" }]).results[0]).toMatchObject({ ok: false, error: "note: review is true or false" });
+	});
+
+	test("a note takes one clip as well as a list of them, and says which field is wrong (L079)", () => {
+		const one = run(timeline(), [{ op: "note", text: "x", start: 1, match: { agentId: "cap-b" } }]);
+		expect(one.scenes[0].bookmarks[0].elementIds).toEqual(["b"]);
+		const error = (op: object) => run(timeline(), [{ op: "note", text: "x", start: 1, ...op }]).results[0].error;
+		expect([error({ text: " " }), error({ start: undefined }), error({ end: 0.5 }), error({ match: { agentId: "none" } })]).toEqual([
+			expect.stringContaining("give text"), expect.stringContaining("start is a second"), expect.stringContaining("end is a second"), expect.stringContaining("item not found"),
+		]);
 	});
 
 	test("a later pass cannot change, move or remove the held clip, nor cut into it; other clips stay free", () => {

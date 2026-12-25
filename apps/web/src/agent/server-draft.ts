@@ -42,7 +42,7 @@ import { checksOrNone } from "./after-draft-checks";
 import type { ReviewMedia } from "./review-checks";
 import { frameRateToFloat } from "@/fps/utils";
 import { draftResultFile, recordDraftResult } from "./draft-store";
-import { claimDraftRev, releaseDraftClaim } from "./draft-claims";
+import { claimDraftRev, releaseDraftClaim, SERVER } from "./draft-claims";
 import { putAwayDraft, readWorkspaceJson, waitingDraft } from "./draft-queue";
 import type { AgentElement, LoadedMedia } from "./elements";
 import { nextSnapshotTime } from "./history";
@@ -126,8 +126,6 @@ export async function writeServerSnapshot(workspace: string, projectId: string, 
 }
 
 const turnStore = globalThis as typeof globalThis & { __bopcutServerDrafts?: Map<string, Promise<void>> };
-/** The server among the editors that take drafts (see draft-claims.ts). */
-const SERVER = "server";
 
 /**
  * The draft waiting under `rev`, applied on the server when it can (else null). One at a time per project, so each

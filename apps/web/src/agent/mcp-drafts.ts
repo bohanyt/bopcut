@@ -4,7 +4,8 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { projectDir } from "@/services/storage/server/files";
 import type { HiddenEditorState } from "./hidden-editor";
-import { projectOfDraft, queueDraft, readWorkspaceJson, supersedeDraft, waitingDraft } from "./draft-queue";
+import { takenByTab } from "./draft-claims";
+import { loseDraft, projectOfDraft, queueDraft, readWorkspaceJson, supersedeDraft, waitingDraft, withdrawDraft } from "./draft-queue";
 import { draftResultFile } from "./draft-store";
 import { wakeTabs } from "./wake-server";
 
@@ -17,8 +18,10 @@ type Args = Record<string, unknown>;
 export type DraftContext = {
 	workspace: string;
 	signal: AbortSignal;
-	/** Which agent asks (its MCP session): a new draft replaces only its own waiting one. */
+	/** Which agent asks (its MCP session, and the job of it): a new draft replaces only its own waiting one. */
 	client?: string;
+	/** For a job, which can be cancelled: its drafts that still wait are taken back then. Told what is on the timeline all the same. */
+	onStays?: (what: string) => void;
 	/**
 	 * Whether an editor tab of the project answered in the last few seconds; null while the editor's
 	 * server has just started, when an open tab may still be connecting again.
@@ -43,6 +46,12 @@ export const MAX_DRAFT_WAIT_SECONDS = 50;
 const CHECK_MS = 500;
 /** How often a draft that waits asks again whether its open tab is still there, or the hidden editor is free. */
 const TAB_CHECK_MS = 2000;
+/** A tab that took a draft and is closed since may still be saving it, for this long at most. */
+const CLOSED_TAB_MS = 60_000;
+/** A tab that has had a draft for this long was maybe loaded again meanwhile, and the draft is gone with it. */
+const LONG_TAKEN_MS = 120_000;
+/** How often the hidden editor is opened for one draft: one that keeps closing is not opened without end. */
+const MAX_OPENS = 3;
 
 function checkDraft(args: Args) {
 	const { ops, label, sceneId, basedOn, atomic, onConflict } = args;
@@ -81,7 +90,17 @@ export async function submitDraft(args: Args, projectId: string, context: DraftC
 	await queueDraft(context.workspace, { schema: "opencut-agent-draft-1", rev, projectId, ...(context.client && { client: context.client }), ...fields }, context.signal);
 	// The open tab applies it now.
 	wakeTabs("draft", projectId);
-	return draftStatus({ rev, projectId, waitMs: context.waitMs, replaced }, context);
+	const name = `"${fields.label ?? "a change"}"`;
+	try {
+		const outcome = await draftStatus({ rev, projectId, waitMs: context.waitMs, replaced }, context);
+		if (outcome.value.applied === true) context.onStays?.(`${name} was on the timeline by then and stays there: one Undo takes it back.`);
+		return outcome;
+	} catch (error) {
+		if (context.onStays && context.signal.aborted && !(await withdrawDraft(context.workspace, projectId, rev))) {
+			context.onStays(`An editor was applying ${name} already, so it may be on the timeline: look at get_status.`);
+		}
+		throw error;
+	}
 }
 
 /** How long the editor may take from a draft's result to the snapshot that shows it, at most. */
@@ -115,6 +134,7 @@ async function draftStatus({ rev, projectId, waitMs, replaced }: { rev: string; 
 	let gone = false;
 	let hidden: HiddenEditorState | undefined;
 	let askHiddenAt = 0;
+	let opens = 0;
 	let triedServer = false;
 	let missing = false;
 	for (;;) {
@@ -149,6 +169,17 @@ async function draftStatus({ rev, projectId, waitMs, replaced }: { rev: string; 
 				await sleep(CHECK_MS, undefined, { signal: context.signal });
 				continue;
 			}
+			const taken = takenByTab(rev);
+			if (!open && taken !== undefined) {
+				// Its tab closed the project with the draft in hand. No other editor may take it: it may be saved already.
+				if (taken >= CLOSED_TAB_MS) {
+					await loseDraft(context.workspace, projectId, rev);
+					continue;
+				}
+				if (Date.now() >= deadline) return waiting(rev, projectId, open, waitMs, { ...extra, takenSeconds: Math.round(taken / 1000) });
+				await sleep(CHECK_MS, undefined, { signal: context.signal });
+				continue;
+			}
 			// No tab: a draft the server can apply by itself needs no hidden editor.
 			if (!open && !hidden && !triedServer && context.applyOnServer) {
 				triedServer = true;
@@ -158,15 +189,18 @@ async function draftStatus({ rev, projectId, waitMs, replaced }: { rev: string; 
 				});
 				if (result) return answered(rev, projectId, result, extra);
 			}
-			if (!open && context.openHidden && (!hidden || (hidden === "busy" && Date.now() >= askHiddenAt))) {
-				hidden = await context.openHidden(projectId).catch((error) => {
+			// Asked again while the draft waits: the hidden editor may be free by now, or closed with the draft still waiting.
+			if (!open && context.openHidden && opens < MAX_OPENS && (!hidden || Date.now() >= askHiddenAt)) {
+				const now = await context.openHidden(projectId).catch((error) => {
 					console.error("[agent] Could not open the hidden editor:", error);
 					return undefined;
 				});
+				if (now === "opened") opens++;
+				if (now !== "running" || hidden !== "opened") hidden = now ?? hidden;
 				askHiddenAt = Date.now() + TAB_CHECK_MS;
 			}
 			if ((!open && !hidden) || Date.now() >= deadline) {
-				return waiting(rev, projectId, open, waitMs, hidden ? { ...extra, hiddenEditor: hidden } : extra);
+				return waiting(rev, projectId, open, waitMs, { ...extra, ...(hidden && { hiddenEditor: hidden }), ...(open && taken !== undefined && taken >= LONG_TAKEN_MS && { takenSeconds: Math.round(taken / 1000) }) });
 			}
 		} else if (missing && Date.now() >= deadline) {
 			// Gone without a result of its own, also after the editor had time to write one.
@@ -212,6 +246,10 @@ function waiting(rev: string, projectId: string, open: boolean, waitMs: number, 
 	const message = extra.reconnecting
 		? `Draft ${rev} waits: the editor's server started moments ago, and a tab with project ${projectId} ` +
 			"may still be connecting again (it then applies the draft). Call get_draft_result again in a few seconds."
+		: extra.takenSeconds !== undefined
+		? `An editor tab took draft ${rev} ${String(extra.takenSeconds)} s ago and has not answered. ${open
+			? "It may still be loading media. If the tab was loaded again since, the draft is lost: when get_status does not show the change, send it again."
+			: "It has closed the project since, and may still be saving. Call get_draft_result again."}`
 		: open
 		? `Draft ${rev} has not applied after ${Math.round(waitMs / 1000)} s. The editor waits while media load, a save is pending ` +
 			"or the person drags on the timeline. Call get_draft_result again."

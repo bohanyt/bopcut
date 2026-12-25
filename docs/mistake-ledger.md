@@ -86,6 +86,11 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L072 | Making an animation or a story deleted another one whose name was in the same letters an id cannot have, or began with the same 40. | #2227 | `apps/web/src/agent/acting/make.test.ts` › two names never share an id, so making one does not take the other away (L072) |
 | L073 | In one of two scenes of the same name, a thing that was no longer in the acting stayed in the hand. | #2227 | `apps/web/src/agent/acting/act.test.ts` › in one of two scenes of the same name, acting anew takes its own things away (L073) |
 | L074 | After a `cut`, later captions still belonged to the voice's part before the cut, so deleting that part took them along, and a cut word stayed on screen. | #2233 | `apps/web/src/timeline/__tests__/caption-link.test.ts` › the words cut out go from the caption, and what comes after belongs to the voice's part after the cut (L074) |
+| L075 | Making an animation again with another recording was refused, as the voice of the version before was in its way. | #2236 | `apps/web/src/agent/acting/make.test.ts` › a new recording for an animation that has a voice already goes behind it until its words are heard (L075) |
+| L076 | A change was waited for without end after the editor that applied it was closed. | #2236 | `apps/web/src/agent/hidden-editor.test.ts` › a hidden editor that ends with a draft in hand leaves an answer for it, and holds up no other project (L076) |
+| L077 | A tool that makes something took the place of the agent's own change that still waited, without a word. | #2236 | `apps/web/src/agent/mcp.test.ts` › a job neither replaces its agent's waiting draft nor leaves its own behind when it is cancelled (L077) |
+| L078 | A clip added without a duration or a start was refused with a message of the engine that names neither. | #2236 | `apps/web/src/agent/bundle-settings.test.ts` › a clip without its start, or without a duration no file gives, says which to give (L078) |
+| L079 | A note about one clip was refused as an invalid note, without the field that was wrong. | #2236 | `apps/web/src/agent/review-holds.test.ts` › a note takes one clip as well as a list of them, and says which field is wrong (L079) |
 
 ## Scorecard
 

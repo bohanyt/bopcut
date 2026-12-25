@@ -134,7 +134,7 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	/** A ready-made motion of a character's parts, as keyframes on the clip (see agent/motions). */
 	| (Omit<MotionOp, "match"> & { match: AgentMatch })
 	/** `review: true` stages it for the person's review: what it covers is theirs until they Keep or Reject it. */
-	| { op: "note"; text: string; start: number; end?: number; match?: AgentMatch[]; review?: boolean }
+	| { op: "note"; text: string; start: number; end?: number; match?: AgentMatch | AgentMatch[]; review?: boolean }
 	| { op: "resolve-note"; id: string; sceneId?: string }
 	/** A new Mix (user scene) copied from `from` (default the root), with its own frame when width and height are given (see draft-ops/mix). */
 	| { op: "mix"; name: string; from?: string; width?: number; height?: number; empty?: boolean }

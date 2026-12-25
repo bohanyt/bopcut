@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,6 +11,7 @@ import { drawSkin } from "@/model3d/draw-skin";
 import { glbOf } from "@/model3d/glb-writer";
 import { MADE_GAME, madeHouse, madeJar } from "@/minecraft/made-up";
 import { encodePng } from "@/model3d/png";
+import { claimDraftRev, resetDraftClaims } from "./draft-claims";
 import { putAwayDraft } from "./draft-queue";
 import { recordDraftResult } from "./draft-store";
 import { FEW_TOOLS, handleMcp, MCP_TOOLS, type McpOptions } from "./mcp";
@@ -922,3 +923,58 @@ test("list_templates and the CLI list the designs, without a project", async () 
 	expect(await (await cli("?group=own")).json()).toEqual(own);
 	await fs.rm(path.join(workspace, "templates"), { recursive: true });
 });
+
+test("a draft whose tab was closed while it applied it is answered, not waited for without end (L076)", async () => {
+	options = { waitMs: 0, editorOpen: async () => true };
+	const { rev } = (await call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 0, end: 0.9 }] })).structuredContent;
+	claimDraftRev({ rev, tab: "person" });
+	const opened: string[] = [], result = () => call("get_draft_result", { projectId: "demo", rev, waitSeconds: 0 });
+	try {
+		setSystemTime(new Date(Date.now() + 130_000));
+		// Its tab is there: it may still be busy with it, or have been loaded again.
+		expect((await result()).structuredContent).toMatchObject({ answered: false, takenSeconds: 130, message: expect.stringContaining("when get_status does not show the change, send it again") });
+		setSystemTime();
+		options = { waitMs: 0, editorOpen: async () => false, openHidden: async (projectId) => (opened.push(projectId), "opened") };
+		expect((await result()).structuredContent).toMatchObject({ answered: false, message: expect.stringContaining("may still be saving") });
+		setSystemTime(new Date(Date.now() + 61_000));
+		expect(await result()).toMatchObject({ isError: true, structuredContent: { answered: true, applied: false, message: expect.stringContaining("was closed while it applied the draft") } });
+	} finally {
+		setSystemTime();
+		resetDraftClaims();
+	}
+	expect(opened).toEqual([]);
+	expect(await waiting()).toEqual([]);
+});
+
+test("the hidden editor is opened again for a draft that still waits, a few times at most", async () => {
+	let opened = 0;
+	options = { waitMs: 9000, editorOpen: async () => false, openHidden: async () => (opened++, "opened") };
+	const { structuredContent } = await call("submit_draft", { projectId: "demo", ops: [{ op: "cut", start: 0, end: 0.9 }] });
+	expect(structuredContent).toMatchObject({ answered: false, hiddenEditor: "opened" });
+	expect(opened).toBe(3);
+}, 15_000);
+
+test("a job neither replaces its agent's waiting draft nor leaves its own behind when it is cancelled (L077)", async () => {
+	const session = { "mcp-session-id": "agent-1" }, ask = async (name: string, args: object) => (await (await post({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, session)).json()).result.structuredContent;
+	options = { ...closedEditor, editorOpen: async () => true, filesRoot: workspace, jobWaitMs: 0 };
+	const { projectId } = await ask("create_project", { name: "Jobs", shape: "tall" });
+	const mine = (await ask("submit_draft", { projectId, ops: [{ op: "cut", start: 0, end: 0.9 }] })).rev;
+	const scene = { projectId, characters: [{ name: "Ann" }], lines: [{ who: "Ann", says: "no", from: 0.4, to: 1 }], scenes: [{ place: "room", cast: [{ who: "Ann", at: "left" }] }] };
+	const queued = async (count: number) => { for (let i = 0; i < 500 && (await waiting()).length < count; i++) await new Promise((resolve) => setTimeout(resolve, 20)); return waiting(); };
+	try {
+		const first = await ask("make_animation", { ...scene, name: "One" });
+		const both = await queued(2);
+		expect(both).toHaveLength(2);
+		expect(both).toContain(`${projectId}.${mine}.json`);
+		// No editor had it: it is taken back, and the agent's own draft waits on.
+		expect((await ask("cancel_job", { jobId: first.jobId })).message).toBe("The job was cancelled.");
+		expect(await waiting()).toEqual([`${projectId}.${mine}.json`]);
+		const second = await ask("make_animation", { ...scene, name: "Two" });
+		const taken = (await queued(2)).find((file) => !file.includes(mine))!;
+		claimDraftRev({ rev: taken.slice(projectId.length + 1, -".json".length), tab: "person" });
+		expect((await ask("cancel_job", { jobId: second.jobId })).message).toBe('The job was cancelled. An editor was applying "Animation Two" already, so it may be on the timeline: look at get_status.');
+	} finally {
+		resetDraftClaims();
+		await fs.rm(path.join(workspace, "projects", projectId), { recursive: true, force: true });
+	}
+}, 30_000);

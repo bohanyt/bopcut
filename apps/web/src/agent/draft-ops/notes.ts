@@ -10,12 +10,17 @@ import { roundMediaTime } from "@/wasm";
 
 export function noteOp(ctx: DraftContext, op: OpOf<"note">, result: any): void {
 	const { fps, find, bookmarksOfRoot, setRootBookmarks } = ctx;
-	if (!validNote(op.text, op.start, op.end) || (op.match !== undefined && !Array.isArray(op.match)) ||
-		(op.review !== undefined && typeof op.review !== "boolean")) throw new Error("invalid note");
+	const { text, start, end, review } = op;
+	if (typeof text !== "string" || !text.trim()) throw new Error("note: give text, what the note says");
+	if (!validNote(text, start, undefined)) throw new Error("note: start is a second of the timeline, such as 2.5");
+	if (!validNote(text, start, end)) throw new Error("note: end is a second of the timeline, not before start; leave it out for a note at one moment");
+	if (review !== undefined && typeof review !== "boolean") throw new Error("note: review is true or false");
+	// One clip, given as every other op takes it, is a list of one.
+	const matches = op.match === undefined ? [] : Array.isArray(op.match) ? op.match : [op.match];
 	const bookmarks = bookmarksOfRoot();
 	const time = getFrameTime({ time: secs(op.start), fps });
 	if (bookmarks.some((b) => b.time === time)) throw new Error("bookmark already exists at this time");
-	const hits = (op.match ?? []).map(find);
+	const hits = matches.map(find);
 	const id = generateUUID();
 	bookmarks.push({ id, time, note: op.text, duration: op.end === undefined ? undefined : roundMediaTime({ time: Math.max(0, secs(op.end) - time) }), elementIds: hits.map((hit) => hit.element.id), author: "agent", resolved: false, ...(op.review && { review: "open" as const }), createdAt: new Date().toISOString() });
 	setRootBookmarks(bookmarks);
@@ -27,7 +32,7 @@ export function replyNoteOp(ctx: DraftContext, op: OpOf<"reply-note">, result: a
 	const { scene, index } = findNote(op);
 	const bookmarks = [...scene.bookmarks];
 	result.id = op.id;
-	if (typeof op.text !== "string" || !op.text.trim()) throw new Error("invalid note or reply");
+	if (typeof op.text !== "string" || !op.text.trim()) throw new Error("reply-note: give text, what the reply says");
 	assertNoteNotStale({ base, now, sceneId: scene.id, noteId: op.id });
 	const reply = { id: generateUUID(), text: op.text, author: "agent" as const, createdAt: new Date().toISOString() };
 	bookmarks[index] = { ...bookmarks[index], replies: [...(bookmarks[index].replies ?? []), reply] };

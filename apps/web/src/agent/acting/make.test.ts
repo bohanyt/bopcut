@@ -5,7 +5,9 @@ import path from "node:path";
 import { buildBlockyCharacter } from "@/model3d/blocky-character";
 import { drawSkin } from "@/model3d/draw-skin";
 import { storyId } from "../story/make";
-import { drawnInstead, nameId } from "./make";
+import type { TimelineElement } from "@/timeline";
+import { TICKS_PER_SECOND } from "@/wasm";
+import { drawnInstead, freeVoiceStart, nameId } from "./make";
 
 test("a character in the files is told about when one was drawn in its place (L050)", async () => {
 	const root = await fs.mkdtemp(path.join(os.tmpdir(), "drawn-")), look = { shirt: "red" } as const, character = buildBlockyCharacter(drawSkin({}));
@@ -34,4 +36,13 @@ test("two names never share an id, so making one does not take the other away (L
 		// The same name, written the same but for its case and the spaces around it, is made again.
 		expect(names.map((name) => id(` ${name.toUpperCase()} `))).toEqual(ids);
 	}
+});
+
+test("a new recording for an animation that has a voice already goes behind it until its words are heard (L075)", () => {
+	const clip = (agentId: string, from: number, length: number) => ({ agentId, startTime: from * TICKS_PER_SECOND, duration: length * TICKS_PER_SECOND }) as Pick<TimelineElement, "agentId" | "startTime" | "duration">;
+	const at = (elements: ReturnType<typeof clip>[], start = 0, name = "Voice") => freeVoiceStart({ tracks: [{ name, elements }], but: "cup-voice", start, length: 4 });
+	// The pieces of the version before, with the pauses cut out of it.
+	expect(at([clip("cup-voice-1", 0, 2), clip("cup-voice-2", 2, 3.5)])).toBe(6);
+	// Nothing in its way: its own clip from a try before, another track, or clips that end before it or start after it.
+	expect([at([]), at([clip("cup-voice", 0, 9)]), at([clip("other", 0, 9)], 0, "Music"), at([clip("a", 0, 2), clip("b", 6, 1)], 2)]).toEqual([0, 0, 0, 2]);
 });
