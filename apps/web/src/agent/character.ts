@@ -56,7 +56,9 @@ async function withFace({ name, replace, face, hide, parts, ...source }: ToolSou
 	const { glb, looks, hid } = maskFace(readOwnCharacter(model, parts).build(), pack, { style, hide }), { from, to } = glbJsonRange(glb), { eye, brow, mouth, extra } = looks;
 	await save(target.file, glb);
 	return {
-		model: target.relative, source: label, bytes: glb.length, parts: gltfNames(glb.subarray(from, to)),
+		model: target.relative, source: label, bytes: glb.length,
+		// What can be moved: not the hundred stickers, which `face` lists by look, nor the shapes under the joints.
+		parts: gltfNames(glb.subarray(from, to)).filter((part) => !/_of_file|^(Eye|Pupil)[RL]_|^(Mouth|Extra)_/.test(part)),
 		face: { eyes: eye, mouths: mouth, ...(extra.length && { extras: extra }), ...(!brow.length && { brows: "none" }), ...(hid.length && { replaced: hid }) },
 		asset: { path: target.relative, type: "model" as const, name },
 	};

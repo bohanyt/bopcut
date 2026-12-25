@@ -29,9 +29,11 @@ async function packed(name: string, json: object, files: Record<string, Uint8Arr
 test("the built-in pack puts a whole face on a character, each look waiting inside the head", async () => {
 	await fs.mkdir(path.join(root, "models"), { recursive: true });
 	await fs.writeFile(path.join(root, "models", "ann.glb"), character);
-	const made = await makeCharacter({ name: "ann-masked", file: "models/ann.glb", face: "basic", replace: false }, root) as { model: string; face: { eyes: string[]; mouths: string[]; extras: string[] } };
+	const made = await makeCharacter({ name: "ann-masked", file: "models/ann.glb", face: "basic", replace: false }, root) as { model: string; parts: string[]; face: { eyes: string[]; mouths: string[]; extras: string[] } };
 	expect(made.face.eyes).toEqual(expect.arrayContaining(["open", "angry", "closed", "happy"]));
 	expect(made.face.mouths).toEqual(expect.arrayContaining(["smile", "talk", "open", "angry"]));
+	expect(made.parts).toEqual(expect.arrayContaining(["Head", "ArmR", "EyeR"]));
+	expect(made.parts.filter((part) => /_angry|_of_file|Extra_/.test(part))).toEqual([]);
 	const glb = new Uint8Array(await fs.readFile(path.join(root, made.model))), nodes = nodesOf(glb), own = readOwnCharacter(glb);
 	const depth = (name: string) => nodes.find((node) => node.name === name)!.translation![2];
 	for (const side of ["R", "L"]) expect(depth(`Eye${side}`) - depth(`Eye${side}_angry`)).toBeCloseTo(FACE_FORWARD, 2);
