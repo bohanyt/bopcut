@@ -30,13 +30,13 @@ export type RefusedOp = { index: number; reason: string; current?: unknown };
  * `logged`: events in the log file, so it is trimmed without reading it on every append. `history`:
  * the timeline after each recent number (objects are shared between them), the base a tab's save is
  * merged from; `fieldsAt`: the project's other fields (see fieldsOf) when each number was reached.
- * `tabFields`: the fields each tab last saved, which is what it still holds (tabs do not hear about
- * other tabs' field changes). `light`: kept for its numbering only (live sync off: nothing merges or
+ * `tabFields`: the fields each tab last saved, and what the answer made of them, which is what it still
+ * holds (tabs do not hear about other tabs' field changes). `light`: kept for its numbering only (live sync off: nothing merges or
  * applies ops), without the timeline, fields or history, which are read in full when needed.
  */
 type State = {
 	seq: number; revision: string; scenes: TScene[]; fields: Fields; logged: number; history: Map<number, TScene[]>;
-	fieldsAt: Map<number, Fields>; tabFields: Map<string, Fields>; recent: SyncEvent[]; light?: boolean;
+	fieldsAt: Map<number, Fields>; tabFields: Map<string, { sent: Fields; shown: Fields }>; recent: SyncEvent[]; light?: boolean;
 };
 
 /** The project's fields besides its timeline (settings, name and the rest), without the ones the server sets. */
@@ -51,14 +51,15 @@ const isPlainObject = (value: unknown): value is Fields => !!value && typeof val
 /**
  * A tab's fields merged into the stored ones. A field it changed since `base` is taken from it (the
  * later change wins); one it did not change keeps the stored value, so a tab that has not seen another
- * tab's rename or settings change does not put the old value back. Metadata and settings merge per key.
+ * tab's rename or settings change does not put the old value back. `shown`: what the answer to its last save made
+ * it show instead, which is no change of its own either. Metadata and settings merge per key.
  */
-function mergeFields(base: Fields, value: Fields, current: Fields, nested = false): Fields {
+function mergeFields(base: Fields, value: Fields, current: Fields, shown: Fields = base, nested = false): Fields {
 	const out: Fields = { ...current };
 	for (const key of new Set([...Object.keys(value), ...Object.keys(base)])) {
-		if (sameValue(value[key], base[key])) continue;
-		const [was, saved, now] = [base[key], value[key], current[key]];
-		if (!nested && isPlainObject(was) && isPlainObject(saved) && isPlainObject(now)) out[key] = mergeFields(was, saved, now, true);
+		if (sameValue(value[key], base[key]) || sameValue(value[key], shown[key])) continue;
+		const [was, saved, now, seen] = [base[key], value[key], current[key], shown[key]];
+		if (!nested && isPlainObject(was) && isPlainObject(saved) && isPlainObject(now)) out[key] = mergeFields(was, saved, now, isPlainObject(seen) ? seen : was, true);
 		else if (saved === undefined) delete out[key];
 		else out[key] = saved;
 	}
@@ -319,10 +320,10 @@ export async function mergeSaveLocked(id: string, { base, tab, value, current, c
 	const withRefused = refused.map((entry) => ({ ...entry, op: ops[entry.index] }));
 	// What the tab had for the other fields: what it saved last, else what they were at its base.
 	const tabFields = fieldsOf(value);
-	const merged = mergeFields(state.tabFields.get(tab) ?? state.fieldsAt.get(base) ?? fieldsOf(project), tabFields, fieldsOf(project));
+	const last = state.tabFields.get(tab);
+	const merged = mergeFields(last?.sent ?? state.fieldsAt.get(base) ?? fieldsOf(project), tabFields, fieldsOf(project), last?.shown);
 	state.tabFields.delete(tab);
-	state.tabFields.set(tab, tabFields);
-	if (state.tabFields.size > MAX_TABS) state.tabFields.delete(state.tabFields.keys().next().value as string);
+	if (state.tabFields.size >= MAX_TABS) state.tabFields.delete(state.tabFields.keys().next().value as string);
 	const { metadata: mergedMetadata, ...mergedRest } = merged as Fields & { metadata: Fields };
 	const { updatedAt, duration, thumbnail } = value.metadata;
 	value = {
@@ -336,6 +337,11 @@ export async function mergeSaveLocked(id: string, { base, tab, value, current, c
 	if (typeof storedName === "string" && storedName !== tabName) Object.assign(follow, { name: storedName, was: tabName });
 	if (isPlainObject(merged.settings) && !sameValue(merged.settings, tabFields.settings)) Object.assign(follow, { settings: merged.settings, settingsWas: tabFields.settings ?? null });
 	const renamed = Object.keys(follow).length ? { project: follow } : {};
+	state.tabFields.set(tab, { sent: tabFields, shown: {
+		...tabFields,
+		...("name" in follow && { metadata: { ...(tabFields.metadata as Fields), name: follow.name } }),
+		...("settings" in follow && { settings: follow.settings }),
+	} });
 	// Other tabs' events the save was not based on: the tab applies them with the answer, so it can count
 	// this save's number at once (its next save then does not come from before its own changes).
 	const missed = () => state.recent.filter((event) => event.seq > base && !("tab" in event && event.tab === tab));

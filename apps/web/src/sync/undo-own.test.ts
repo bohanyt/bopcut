@@ -75,6 +75,19 @@ describe("undo with live sync", () => {
 		expect(state()).toEqual([-3, -9, "take3"]);
 	});
 
+	test("Undo of a clip on a new track leaves the track for the clip another tab put there since", () => {
+		const editor = setup();
+		const old = new Set(getHost(editor.scenes.getScenes()).tracks.audio.map(({ id }) => id));
+		editor.timeline.insertElement({ element: audio("mine", 0, 2) as never, placement: { mode: "auto", trackType: "audio" } as never });
+		const added = () => getHost(editor.scenes.getScenes()).tracks.audio.find(({ id }) => !old.has(id));
+		const { scenes, conflicts } = applyOps(editor.scenes.getScenes(), [{ op: "element.add", sceneId: "main", trackId: added()!.id, element: audio("theirs", 5, 2) }]);
+		expect(conflicts).toEqual([]);
+		editor.scenes.setScenes({ scenes });
+		editor.command.noteExternalChange();
+		editor.command.undo();
+		expect(added()?.elements.map(({ id }) => id)).toEqual(["theirs"]);
+	});
+
 	test("a committed drag ends its gesture with the preview already gone, so nothing sees the old tracks again", () => {
 		const editor = setup();
 		const seen: boolean[] = [];

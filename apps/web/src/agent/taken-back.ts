@@ -92,8 +92,8 @@ function opsOfEdit({ ops, hold, others, was, made, cutFrom, ripple }: { ops: rea
 	for (const op of clipOps) {
 		if (op.op === "element.set" && !own.has(op) && !others.has(op.elementId) && looks.some(({ field, from, to, clip }) => field === op.field && clip === cutFrom(op.elementId) && sameValue(from, op.from) && sameValue(to, op.to))) own.add(op);
 	}
-	const isWithTrack = (op: TimelineOp) => (op.op === "track.add" && [...own].some((each) => each.op === "element.add" && each.trackId === op.track.id))
-		|| (op.op === "track.remove" && [...own].some((each) => each.op === "element.remove" && each.trackId === op.trackId));
+	const isWithTrack = (op: TimelineOp) => (op.op === "track.add" && [...own].some((each) => (each.op === "element.add" && each.trackId === op.track.id) || (each.op === "element.move" && each.toTrackId === op.track.id)))
+		|| (op.op === "track.remove" && [...own].some((each) => (each.op === "element.remove" && each.trackId === op.trackId) || (each.op === "element.move" && each.fromTrackId === op.trackId)));
 	return ops.filter((op) => (isClipOp(op) ? own.has(op) : isWithTrack(op)));
 }
 
@@ -187,7 +187,7 @@ export function takenBack({ draft, now, noteId, sceneId, frame }: { draft: Draft
 	});
 	if ([...is.values()].some(isHalf)) return { waits: "changed" };
 	if (clipOps.some((op) => op.op !== "element.add" && isTiming(op) && (opens.length === 0 || !isStart(op)) && !isWhereItWas(idOf(op)))) return { waits: "changed" };
-	const leaving = new Set(clipOps.flatMap((op) => (op.op === "element.remove" ? [op.elementId] : [])));
+	const leaving = new Set(clipOps.flatMap((op) => (op.op === "element.remove" || op.op === "element.move" ? [op.elementId] : [])));
 	const ops = back.ops.flatMap((op): TimelineOp[] => {
 		if (isStart(op)) return [];
 		// A track it added stays for the clips put there since.
