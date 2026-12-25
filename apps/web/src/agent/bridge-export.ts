@@ -7,6 +7,7 @@ import { defaultExportName, parseExportRequest } from "./export";
 import { type ExportResult, exportOutputSize, exportStageText, keptPercent } from "@/export";
 import { releaseExportFile } from "@/export/output-file";
 import { gifSourceSize } from "@/export/gif";
+import { emptyStart } from "@/export/empty-start";
 import { exportPart } from "@/export/range";
 import type { TCanvasSize } from "@/project/types";
 import type { MediaLoadFailure } from "@/media/types";
@@ -267,6 +268,9 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 	// Online videos whose full quality was not in yet as the export began (it is never put in during one).
 	const used = mediaIdsInScenes(getReachableScenes(editor.scenes.getScenes(), root.id));
 	const lightMedia = editor.media.getAssets().filter(({ id, light }) => light && used.has(id)).map((asset) => asset.name);
+	// A video that opens on nothing is said in the answer; a start that was asked for is meant.
+	const empty = request.format === "wav" || request.start !== undefined ? null
+		: emptyStart({ scene: root, scenes: editor.scenes.getScenes(), assets: editor.media.getAssets(), fps: settings.fps });
 	const started = Date.now();
 	// Progress also renews the claim. A timer covers stages that report no frames and the file upload.
 	const claimController = new AbortController();
@@ -336,6 +340,7 @@ async function answerExport(source?: Response, transport?: RenderTransport) {
 			...(result.loudness && { loudness: result.loudness }),
 			...(request.gif && { gif: request.gif }),
 			...(lightMedia.length > 0 && { lightMedia }),
+			...(empty && empty.end < made.end && { emptyStart: seconds(empty.end) }),
 			// The server writes the subtitle file from the saved timeline, beside the video.
 			...(request.subtitles && { subtitles: request.subtitles }),
 		};

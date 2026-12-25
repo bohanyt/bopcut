@@ -600,6 +600,41 @@ describe("the check before export and the Done view (#1732)", () => {
 		});
 	});
 
+	test("a timeline whose first picture comes later starts at that picture, or empty when that is chosen", async () => {
+		setup({ isExporting: false });
+		const later = (sounds: ReturnType<typeof audio>[]) => scene("main", {
+			overlay: [], main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: [video("b", 3, 3)] },
+			audio: [{ id: "t-audio", name: "Audio", type: "audio", muted: false, elements: sounds }],
+		});
+		const show = (root: ReturnType<typeof later>) => EditorCore.getInstance().scenes.setScenes({ scenes: [root], activeSceneId: "main" });
+		show(later([]));
+		const exported = fakeExport();
+		const box = () => dom.document.getElementById("export-empty-start") as unknown as HTMLButtonElement | null;
+		await withPanel(async () => {
+			expect(box()?.getAttribute("aria-checked")).toBe("false");
+			expect(dom.document.body.textContent).toContain("Start with 3 s of empty screen");
+			expect(dom.document.querySelector("[data-export-summary]")?.textContent).toEndWith(" · 0:03");
+			await act(async () => { buttonNamed("Export")!.click(); });
+			await settle();
+			expect(exported[0]).toMatchObject({ range: { start: t(3), end: t(6) } });
+			// The whole video as the person sees it: no times in its name.
+			expect(dom.document.querySelector("[data-export-done]")?.textContent).toContain("p 1080p.mp4");
+			await act(async () => { buttonNamed("Export again")!.click(); });
+			await act(async () => { box()!.click(); });
+			await settle();
+			await act(async () => { buttonNamed("Export")!.click(); });
+			await settle();
+			expect(exported[1]).not.toHaveProperty("range");
+			await act(async () => { buttonNamed("Export again")!.click(); });
+			// Only the sound: it has no empty screen.
+			await act(async () => { useExportChoicesStore.getState().choose({ format: "wav" }); });
+			expect(box()).toBeNull();
+			await act(async () => { useExportChoicesStore.getState().choose({ format: "mp4" }); });
+			await act(async () => { show(fixture()[0]); });
+			expect(box()).toBeNull();
+		});
+	});
+
 	test("WAV leaves only the loudness to choose, and the Done view plays a sound (#1987)", async () => {
 		setup({ isExporting: false });
 		withGap();
