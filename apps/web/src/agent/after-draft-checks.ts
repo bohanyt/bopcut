@@ -113,6 +113,32 @@ function leftWithBars({ root, assets, canvas, from, to }: Pick<Looked, "root" | 
 	});
 }
 
+/**
+ * The clips of one track that lie over each other after a draft and did not before it: `set` can make a clip longer
+ * or move it onto its neighbour. Not refused op by op, since moving clips one after another passes through this.
+ */
+function newOverlaps(before: TScene, after: TScene, fps: number): Line[] {
+	const old = new Map(orderedTracks(before.tracks).flatMap((track) => track.elements.map((clip: TimelineElement) => [clip.id, { clip, track: track.id }] as const)));
+	const over = (a: TimelineElement, b: TimelineElement) => Math.min(a.startTime + a.duration, b.startTime + b.duration) - Math.max(a.startTime, b.startTime);
+	const frame = TICKS_PER_SECOND / fps;
+	return orderedTracks(after.tracks).flatMap((track) => {
+		const clips: TimelineElement[] = [...track.elements].sort((a, b) => a.startTime - b.startTime);
+		return clips.flatMap((left, index) => clips.slice(index + 1).flatMap((right): Line[] => {
+			if (over(left, right) < frame / 2) return [];
+			const [a, b] = [old.get(left.id), old.get(right.id)];
+			if (a && b && a.track === b.track && over(a.clip, b.clip) >= frame / 2) return [];
+			const from = right.startTime / TICKS_PER_SECOND, end = (left.startTime + left.duration) / TICKS_PER_SECOND;
+			const exact = (seconds: number) => Math.round(seconds * 1000) / 1000;
+			const shorter = right.startTime > left.startTime ? `{"op":"set","match":${jsonRefOf(left)},"duration":${exact((right.startTime - left.startTime) / TICKS_PER_SECOND)}} to end it there, or ` : "";
+			return [{
+				rank: -1, kind: "overlap", id: right.id,
+				text: `${refOf(left, left.id)} and ${refOf(right, right.id)} lie over each other on the track ${track.name} from ${time(from)} to ${time(Math.min(end, (right.startTime + right.duration) / TICKS_PER_SECOND))}: one hides the other, and both are heard`,
+				fix: `send ${shorter}{"op":"set","match":${jsonRefOf(right)},"start":${exact(end)}} to start it after the first, or put one of them on another track`,
+			}];
+		}));
+	});
+}
+
 /** Cells across and down the frame when it is counted how much of it is filled. */
 const CELLS = 24;
 
@@ -206,12 +232,12 @@ function wordsWithoutCaptions({ root, scenes, assets, canvas }: Pick<Looked, "ro
  * frame or at its edge (only of the clips in `texts` when given), a piece that does not fill the frame, a wide video that leaves a tall frame mostly empty, an icon as large as the frame, words cut at an edit, flashes of a frame or two,
  * gaps on Main, an end with only sound, and a talking short without captions. At most `max` lines; three or more alike are folded into one line. Empty when all is right.
  */
-export function checkLines({ root, scenes, assets, canvas, background, fps, measure, from, to, texts, max = MAX_CHECK_LINES }: Looked & {
-	from: number; to: number; texts?: ReadonlySet<string>; max?: number;
+export function checkLines({ root, scenes, assets, canvas, background, fps, measure, from, to, texts, before, max = MAX_CHECK_LINES }: Looked & {
+	from: number; to: number; texts?: ReadonlySet<string>; /** The timeline before a draft: clips it put over each other are named. */ before?: TScene; max?: number;
 }): string[] {
 	const part = { from, to };
 	const elements = new Map([...shown(root, scenes).values()].map(({ top }) => [top.id, top]));
-	const lines: Line[] = [];
+	const lines: Line[] = before ? newOverlaps(before, root, fps) : [];
 	const found = checkBeforeExport({ root, scenes, assets, missing: new Set(), canvas, measure, range: part });
 	const textOf = (id: string) => {
 		const element = elements.get(id);
@@ -292,7 +318,7 @@ export function afterDraftChecks({ before, after, ...looked }: Omit<Looked, "roo
 	after: { root: TScene; scenes: TScene[] };
 }): string[] {
 	const part = changedPart(before, after);
-	return part ? checkLines({ ...looked, ...after, from: part.from, to: part.to, texts: part.tops }) : [];
+	return part ? checkLines({ ...looked, ...after, from: part.from, to: part.to, texts: part.tops, before: before.root }) : [];
 }
 
 /** afterDraftChecks, or none when they fail: a check never costs a draft its result. */

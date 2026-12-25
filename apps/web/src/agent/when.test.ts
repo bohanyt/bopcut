@@ -24,7 +24,7 @@ const draft = (ops: DraftOp[], words: SourceWord[] | undefined = WORDS) => compu
 	} as never)],
 	rootSceneId: "main", ops, canvas: { width: 1080, height: 1920 }, fps: { numerator: 30, denominator: 1 }, ripple: false,
 	// As the editor does it: a file is loaded for the very element that was sent.
-	mediaFor: (element) => ops.some((op) => op.op === "add" && op.element === element) && typeof element.asset === "object" ? { id: "boom", type: "audio", duration: 0.7 } : undefined,
+	mediaFor: (element) => ops.some((op) => op.op === "add" && op.element === element) && (typeof element.asset === "object" || element.mediaId) ? { id: "boom", type: "audio", duration: 0.7 } : undefined,
 	wordsOf: () => words, mediaType: (id) => (id === "rec" ? "video" : undefined),
 });
 const zoom = (more: object): DraftOp => ({ op: "add", track: { name: "Zoom", type: "effect" }, element: { agent_id: "z", name: "Zoom", effect: "zoom", effectParams: { amount: 130 }, ...more } }) as unknown as DraftOp;
@@ -50,7 +50,9 @@ test("one word shows for a second, and a given length and a sound's own length s
 	const lengthOf = (ops: DraftOp[]) => { const { tracks } = draft(ops).scenes[0]; return seconds([...tracks.audio, ...tracks.overlay].flatMap((track): TimelineElement[] => track.elements).find(({ agentId }) => agentId === "z")!); };
 	expect(lengthOf([zoom({ when: "again" })])).toEqual([5.5, 1]);
 	expect(lengthOf([zoom({ when: "again", duration: 0.4 })])).toEqual([5.5, 0.4]);
-	expect(lengthOf([{ op: "add", track: { name: "SFX", type: "audio" }, element: { agent_id: "z", name: "Boom", when: "again", asset: { sfx: "boom", type: "audio", name: "Boom" } } } as unknown as DraftOp])).toEqual([5.5, 0.7]);
+	for (const file of [{ asset: { sfx: "boom", type: "audio", name: "Boom" } }, { mediaId: "boom" }]) {
+		expect(lengthOf([{ op: "add", track: { name: "SFX", type: "audio" }, element: { agent_id: "z", name: "Boom", when: "again", ...file } } as unknown as DraftOp])).toEqual([5.5, 0.7]);
+	}
 });
 
 test("words follow the cuts made before in the same draft", () => {

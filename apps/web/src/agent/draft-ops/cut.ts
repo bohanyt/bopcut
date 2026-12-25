@@ -11,8 +11,14 @@ import { followClipLinks } from "@/timeline/caption-link";
 import { generateUUID } from "@/utils/id";
 import { TICKS_PER_SECOND, type MediaTime } from "@/wasm";
 
+const CUT_FIELDS: ReadonlySet<string> = new Set(["op", "start", "end", "onConflict", "take", "force"]);
+
 export function cutOp(ctx: DraftContext, op: OpOf<"cut">, result: any): void {
 	const { rootSceneId, fps, base, now, touched, pieces, editTracks, addresses, bookmarksOfRoot, setRootBookmarks } = ctx;
+	const unknown = Object.keys(op).filter((key) => !CUT_FIELDS.has(key));
+	if (unknown.length) {
+		throw new Error(`cut: unknown field${unknown.length > 1 ? "s" : ""} ${unknown.join(", ")}; it takes start and end, and takes that time out of every track. For one clip: set with its duration or trimStart, or delete`);
+	}
 	if (typeof op.start !== "number" || typeof op.end !== "number" || !Number.isFinite(op.start) || !Number.isFinite(op.end) || op.start < 0 || op.end <= op.start) {
 		throw new Error("cut needs start and end in seconds, start < end");
 	}

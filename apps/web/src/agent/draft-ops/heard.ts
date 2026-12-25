@@ -49,6 +49,8 @@ export function atSaid(ctx: DraftContext, element: AgentElement, track: DraftTra
 	if (rest.start !== undefined) throw new Error(`when gives the start: leave start out (${rest.agent_id ?? rest.name})`);
 	if (track?.compound !== undefined) throw new Error("when is for the timeline itself, not inside a compound: give start");
 	const { start, end } = saidOnTimeline(ctx, when, result);
-	const ownLength = typeof rest.asset === "object" && (rest.asset.type === "audio" || rest.asset.type === "video");
+	// Media are found by the element as it was given.
+	const type = typeof rest.asset === "object" ? rest.asset.type : rest.mediaId ? ctx.mediaFor(element)?.type : undefined;
+	const ownLength = type === "audio" || type === "video";
 	return { ...rest, start, ...(rest.duration === undefined && !ownLength && { duration: round(Math.max(SHORTEST, end - start)) }) } as AgentElement;
 }
