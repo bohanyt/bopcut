@@ -6,7 +6,7 @@ import { fixture, getHost, t, video } from "./compound-fixtures";
 
 /** An effect card dragged over a timeline whose only clip covers 0–2 s. */
 const effect = (clipsOnly: boolean): TimelineDragData => ({ id: "fx", name: "Effect", type: "effect", effectType: clipsOnly ? "green-screen" : "blur", targetElementTypes: ["video", "image"], clipsOnly });
-function setup(dragData: TimelineDragData) {
+function setup(dragData: TimelineDragData, more: Partial<DragDropConfig> = {}) {
 	const tracks = getHost(fixture()).tracks;
 	tracks.main.elements = [video("existing", 0, 2)];
 	tracks.overlay = [];
@@ -30,6 +30,7 @@ function setup(dragData: TimelineDragData) {
 		cutAt: ({ track, time }) => (track.id === tracks.main.id && time < t(2) ? { at: t(2), clipId: "existing" } : null),
 		addTransition: ({ trackId, elementId, type }) => { calls.push(`${type} into ${elementId} on ${trackId === tracks.main.id ? "main" : trackId} at ${(controller.dropTarget?.xPosition ?? seen) / t(1)}`); },
 		addClipEffect: ({ elementId, effectType }) => { calls.push(`${effectType} on ${elementId}`); },
+		...more,
 	};
 	const controller = new DragDropController({ configRef: { current: config } });
 	const drop = (clientX: number) => {
@@ -61,4 +62,27 @@ test("any other effect dropped off a clip is an adjustment layer, as before", ()
 	expect(drop(30).calls).toEqual(["blur on existing"]);
 	const off = drop(900);
 	expect([off.target, off.effect, off.calls.length]).toEqual([true, "copy", 1]);
+});
+
+test("a dropped sticker has its picture's shape, and stays out of a scene opened while that was read", async () => {
+	let sceneId = "main";
+	const inserted: { type: string; intrinsicWidth?: number; intrinsicHeight?: number }[] = [];
+	const drop = setup({ id: "flags:id", name: "Flag", type: "sticker", stickerId: "flags:id" }, {
+		getSceneId: () => sceneId,
+		executeCommand: (command) => { inserted.push((command as unknown as { commands: { element?: never }[] }).commands[1].element!); },
+	});
+	const image = globalThis.Image;
+	globalThis.Image = class { naturalWidth = 640; naturalHeight = 480; onload = () => {}; set src(_: string) { setTimeout(() => this.onload(), 1); } } as never;
+	try {
+		drop(900);
+		expect(inserted).toEqual([]);
+		await Bun.sleep(10);
+		expect(inserted).toMatchObject([{ type: "sticker", intrinsicWidth: 640, intrinsicHeight: 480 }]);
+		drop(900);
+		sceneId = "other";
+		await Bun.sleep(10);
+		expect(inserted).toHaveLength(1);
+	} finally {
+		globalThis.Image = image;
+	}
 });

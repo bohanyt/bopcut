@@ -11,6 +11,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 // Loaded before the globals below: some modules choose their code by the presence of a document.
 const { EditorCore } = await import("@/core");
 const { useStickersStore, STICKER_SEARCH_DELAY_MS } = await import("../stickers-store");
+const { stickersRegistry } = await import("../registry");
 const { StickersView } = await import("../components/assets-view");
 const { LocaleProvider } = await import("@/i18n/provider");
 
@@ -125,4 +126,22 @@ test("adding a sticker from the All tab redoes only the Recent row, without aski
 	await new Promise((resolve) => setTimeout(resolve, 10));
 	expect(requests).toBe(0);
 	expect((useStickersStore.getState().browseContent?.sections ?? []).map(({ id }) => id)).toEqual(["icons"]);
+});
+
+test("stickers that could not be loaded say so with a Retry, not that there are none", async () => {
+	spyOn(console, "error").mockImplementation(() => {});
+	useStickersStore.setState({ selectedCategory: "flags", browseContent: null, viewMode: "browse" });
+	const failing = spyOn(stickersRegistry.get("flags"), "browse").mockRejectedValue(new Error("offline"));
+	await mount();
+	await act(async () => { await useStickersStore.getState().browseStickers(); });
+	const text = () => dom.document.body.textContent ?? "";
+	expect(text()).toContain("The stickers could not be loaded");
+	expect(text()).not.toContain("No stickers available");
+	failing.mockRestore();
+	answer = async () => Response.json({});
+	const retry = dom.document.querySelector("[role='alert'] button") as unknown as HTMLButtonElement;
+	expect(retry.textContent).toBe("Retry");
+	await act(async () => { retry.click(); });
+	await act(async () => { await Bun.sleep(5); });
+	expect(text()).not.toContain("could not be loaded");
 });

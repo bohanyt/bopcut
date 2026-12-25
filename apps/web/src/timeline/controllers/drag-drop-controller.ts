@@ -3,6 +3,7 @@ import { loadIcon } from "@/stickers/providers/iconify";
 import { toast } from "sonner";
 import { hasWebMedia, mediaGroupsOf } from "@/media/web-drop";
 import { fetchDroppedMedia } from "@/media/web-drop-import";
+import { resolveStickerIntrinsicSize } from "@/stickers";
 import { parseStickerId } from "@/stickers/sticker-id";
 import type { DragEvent } from "react";
 import type { MediaImportSession, MediaManager } from "@/core/managers/media-manager";
@@ -430,14 +431,21 @@ export class DragDropController {
 	}
 
 	// Shared insertion logic — new track vs existing track.
+	private trackAt(target: DropTarget): TimelineTrack | undefined {
+		return orderedTracks({ sceneTracks: this.config.getSceneTracks() })[target.trackIndex];
+	}
+
 	private insertAtTarget({
 		element,
 		target,
 		trackType,
+		trackId,
 	}: {
 		element: CreateTimelineElement;
 		target: DropTarget;
 		trackType: TrackType;
+		/** The track that was at `target` when it was dropped, for one placed later. */
+		trackId?: string;
 	}): void {
 		if (target.isNewTrack) {
 			const addTrackCmd = new AddTrackCommand({
@@ -453,8 +461,7 @@ export class DragDropController {
 			return;
 		}
 
-		const tracks = orderedTracks({ sceneTracks: this.config.getSceneTracks() });
-		const track = tracks[target.trackIndex];
+		const track = trackId ? orderedTracks({ sceneTracks: this.config.getSceneTracks() }).find(({ id }) => id === trackId) : this.trackAt(target);
 		if (!track) return;
 		this.config.insertElement({
 			placement: { mode: "explicit", trackId: track.id },
@@ -527,20 +534,24 @@ export class DragDropController {
 		target: DropTarget;
 		dragData: Extract<TimelineDragData, { type: "sticker" }>;
 	}): void {
-		const parsed = parseStickerId({ stickerId: dragData.stickerId });
-		if (parsed.providerId === "icons") {
-			void loadIcon(parsed.providerValue).then((svg) => {
-				const element = buildGraphicElement({ definitionId: "icon", name: dragData.name, startTime: target.xPosition, params: { iconName: parsed.providerValue, svg } });
-				this.insertAtTarget({ element, target, trackType: "graphic" });
-			}).catch((error) => console.error("Failed to load icon:", error));
-			return;
-		}
-		const element = buildStickerElement({
-			stickerId: dragData.stickerId,
-			name: dragData.name,
-			startTime: target.xPosition,
+		const { stickerId, name } = dragData;
+		const { providerId, providerValue } = parseStickerId({ stickerId });
+		const startTime = target.xPosition;
+		// Its picture is read first. The timeline can change meanwhile: it goes on the track it was dropped on, in that scene only.
+		const sceneId = this.config.getSceneId();
+		const trackId = target.isNewTrack ? undefined : this.trackAt(target)?.id;
+		const build = async () => {
+			if (providerId === "icons") return buildGraphicElement({ definitionId: "icon", name, startTime, params: { iconName: providerValue, svg: await loadIcon(providerValue) } });
+			const { width: intrinsicWidth, height: intrinsicHeight } = await resolveStickerIntrinsicSize({ stickerId });
+			return buildStickerElement({ stickerId, name, startTime, intrinsicWidth, intrinsicHeight });
+		};
+		void build().then((element) => {
+			if (this.config.getSceneId() !== sceneId) return;
+			this.insertAtTarget({ element, target, trackType: "graphic", trackId });
+		}).catch((error) => {
+			console.error("Failed to add sticker:", error);
+			toast.error(getBrowserTranslator()("stickers.addFailed"));
 		});
-		this.insertAtTarget({ element, target, trackType: "graphic" });
 	}
 
 	private executeGraphicDrop({

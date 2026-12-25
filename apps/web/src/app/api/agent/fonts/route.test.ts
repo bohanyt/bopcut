@@ -4,7 +4,7 @@ import path from "node:path";
 import os from "node:os";
 import { GET, POST } from "./route";
 import { GET as GET_FILE } from "./[file]/route";
-import { garisBoldItalic } from "@/fonts/font-file-fixture";
+import { garisBoldItalic, nameTable, os2Table, sfnt } from "@/fonts/font-file-fixture";
 
 async function inWorkspace(run: (workspace: string) => Promise<void>) {
 	const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "workspace-fonts-"));
@@ -134,5 +134,18 @@ test("the workspace's own fonts folder may be a link: its fonts are listed and s
 		const listed = (await (await GET(new Request("http://localhost:3000/api/agent/fonts", { headers: { host: "localhost:3000" } }))).json()) as { file: string }[];
 		expect(listed.map((entry) => entry.file)).toEqual(["Garis-BoldItalic.ttf"]);
 		expect((await file("Garis-BoldItalic.ttf")).status).toBe(200);
+	});
+});
+
+test("a font of another family or weight with the same file name is added beside the first; the same font again replaces it", async () => {
+	await inWorkspace(async (workspace) => {
+		const font = (family: string, weight = 400) => sfnt({ name: nameTable([{ platform: 3, language: 0x409, id: 1, text: family }]), "OS/2": os2Table({ weight, italic: false }) });
+		const files = async (bytes: Uint8Array<ArrayBuffer>, name = "Regular.ttf") => ((await (await upload(bytes, name)).json()) as { family: string; file: string });
+		expect(await files(font("One"))).toMatchObject({ family: "One", file: "Regular.ttf" });
+		expect(await files(font("Two"), "regular.ttf")).toMatchObject({ family: "Two", file: "regular (2).ttf" });
+		expect(await files(font("One", 700))).toMatchObject({ family: "One", weight: 700, file: "Regular (3).ttf" });
+		expect(await files(font("One"))).toMatchObject({ family: "One", file: "Regular.ttf" });
+		expect(await files(font("Two"))).toMatchObject({ family: "Two", file: "regular (2).ttf" });
+		expect(await fs.readdir(path.join(workspace, "fonts"))).toHaveLength(3);
 	});
 });

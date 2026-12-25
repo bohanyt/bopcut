@@ -195,6 +195,8 @@ function StickersContentView() {
 	const { t } = useI18n();
 	const {
 		browseContent,
+		browseFailed,
+		browseStickers,
 		clearRecentStickers,
 		isBrowsing,
 		isSearching,
@@ -254,6 +256,15 @@ function StickersContentView() {
 		return (
 			<div className="flex items-center justify-center py-8">
 				<Spinner className="text-muted-foreground size-6" />
+			</div>
+		);
+	}
+
+	if (viewMode === "browse" && browseFailed) {
+		return (
+			<div role="alert" className="flex flex-col items-center gap-3 p-4 text-center">
+				<p className="text-muted-foreground text-sm">{t("stickers.browseFailed")}</p>
+				<Button variant="outline" size="sm" onClick={() => void browseStickers()}>{t("common.retry")}</Button>
 			</div>
 		);
 	}
@@ -389,6 +400,7 @@ function StickerItem({
 				return true;
 			}
 			const currentTime = editor.playback.getCurrentTime();
+			const sceneId = editor.scenes.getActiveSceneOrNull()?.id;
 
 			let element:
 				| ReturnType<typeof buildGraphicElement>
@@ -415,6 +427,8 @@ function StickerItem({
 				});
 			}
 
+			// Another scene or project was opened while its picture was read: it was not meant for that one.
+			if (editor.scenes.getActiveSceneOrNull()?.id !== sceneId) return false;
 			editor.timeline.insertElement({
 				placement: { mode: "auto" },
 				element,

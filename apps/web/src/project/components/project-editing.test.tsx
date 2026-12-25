@@ -259,6 +259,25 @@ test("confirming an IME composition keeps the rename dialog draft", () => {
 	}
 });
 
+test("each opening of Rename starts from the name now, not from what was typed and cancelled", () => {
+	const inlineDialog = spyOn(DialogContent as unknown as {
+		render: (props: React.ComponentProps<typeof DialogContent>) => ReactNode;
+	}, "render").mockImplementation(({ children }) => <div>{children}</div>);
+	const show = (isOpen: boolean, name: string) => render(<RenameProjectDialog isOpen={isOpen} projectName={name} onConfirm={() => {}} onOpenChange={() => {}} />);
+	try {
+		show(true, "Old title");
+		const input = () => document.querySelector("input")!;
+		act(() => input().focus());
+		typeValue(input(), "Half a na");
+		show(false, "Old title");
+		show(true, "New title");
+		expect(input().value).toBe("New title");
+	} finally {
+		render(null);
+		inlineDialog.mockRestore();
+	}
+});
+
 test("a rename of only spaces is not confirmed, and names are trimmed", () => {
 	const inlineDialog = spyOn(DialogContent as unknown as {
 		render: (props: React.ComponentProps<typeof DialogContent>) => ReactNode;
