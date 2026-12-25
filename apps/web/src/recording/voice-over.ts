@@ -366,10 +366,13 @@ export class VoiceOver {
 		if (this.state.phase !== "recovery" || !pending) return;
 		const { file } = pending;
 		downloadBlob({ blob: file, filename: file.name });
-		this.leaveRecovery(pending);
+		// The browser does not say whether the file arrived (a full disk, Cancel in its Save dialog), and this may be the
+		// only copy: it stays here until the person closes the panel.
+		toast.dismiss(recoveryToast);
+		this.update({ error: "recording.wavSaved" });
 	};
 
-	/** Closes the recovery panel without a file: for a silent take, or one the person does not want. */
+	/** Closes the recovery panel: the take was saved as a file, is silent, or is not wanted. */
 	discard = (): void => {
 		const pending = this.pending;
 		if (this.state.phase !== "recovery" || !pending) return;
@@ -428,7 +431,10 @@ export class VoiceOver {
 			if (signal.aborted) return;
 			this.autoRecord = false;
 			const message = microphoneError(error);
-			if (this.state.phase === "setup") this.update({ ready: false, error: message });
+			// Another microphone may do: they are listed, so that one can be chosen.
+			const devices = await navigator.mediaDevices?.enumerateDevices().catch(() => []);
+			if (signal.aborted) return;
+			if (this.state.phase === "setup") this.update({ ready: false, error: message, devices: (devices ?? []).filter(({ kind }) => kind === "audioinput") });
 			else {
 				toast.error(getBrowserTranslator()(message));
 				this.leaveCapture();

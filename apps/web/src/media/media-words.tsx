@@ -36,14 +36,20 @@ export function longWithoutWords<T extends WordsCandidate>(assets: readonly T[],
 	return assets.filter((asset) => canGetWords(asset, status[asset.id]) && (asset.duration ?? 0) >= LONG_RECORDING_SECONDS);
 }
 
-/** Whether the speech-to-text service is set up on the editor's server (asked once per page). */
+/** Whether the speech-to-text service is set up on the editor's server; asked again when the person comes back from adding a key. */
 export function useWordsAvailable(): boolean {
 	const [available, setAvailable] = useState(false);
 	useEffect(() => {
+		if (available) return;
 		let alive = true;
-		void wordsServiceAvailable().then((value) => { if (alive) setAvailable(value); });
-		return () => { alive = false; };
-	}, []);
+		const ask = () => void wordsServiceAvailable().then((value) => { if (alive) setAvailable(value); });
+		ask();
+		window.addEventListener("focus", ask);
+		return () => {
+			alive = false;
+			window.removeEventListener("focus", ask);
+		};
+	}, [available]);
 	return available;
 }
 

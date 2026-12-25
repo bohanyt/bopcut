@@ -153,13 +153,21 @@ describe("the words hint in the Media tab", () => {
 
 	test("without speech-to-text it points to Setup", async () => {
 		dom.localStorage.clear();
-		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ available: false })) as never);
+		let available = false;
+		const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ available })) as never);
 		try {
 			openProject([asset("interview", { type: "audio", name: "interview.wav" })]);
 			await render();
 			expect(dom.document.querySelector("[data-words-hint]")?.textContent).toContain("Set up speech-to-text in Setup");
 			expect(dom.document.querySelector('a[href="/?tab=accounts"]')?.textContent).toBe("Open Setup");
 			expect(button("Get words")).toBeUndefined();
+			// Back from Setup with a key.
+			available = true;
+			await act(async () => {
+				window.dispatchEvent(new dom.Event("focus") as never);
+				await new Promise((resolve) => setTimeout(resolve, 5));
+			});
+			expect(button("Get words")).toBeDefined();
 		} finally {
 			fetchSpy.mockRestore();
 		}

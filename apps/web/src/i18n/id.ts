@@ -1122,6 +1122,7 @@ export const id = {
 	"recording.countInSeconds": "{seconds} dtk",
 	"recording.retry": "Coba lagi",
 	"recording.saveWav": "Simpan WAV",
+	"recording.wavSaved": "Cek dulu file WAV-nya sudah ada di unduhan, lalu tutup ini.",
 	"recording.saveTakes": "Simpan semua take sebagai file",
 	"recording.takesStarted": "Take-nya disimpan sebagai file zip",
 	"recording.takesStartedHint": "Satu file suara per baris naskah, dinamai sesuai kodenya, plus daftarnya.",

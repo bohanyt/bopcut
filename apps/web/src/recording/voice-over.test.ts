@@ -321,7 +321,7 @@ test("the mic toggle during review keeps the take instead of stacking a second r
 	} finally { manager.dispose(); }
 });
 
-test("Save WAV after a timed-out write drops the take that lands later, without an Undo step", async () => {
+test("Save WAV keeps the take until it is closed, then a timed-out write that lands later is dropped, without an Undo step", async () => {
 	const { editor, manager, start, importFile } = harness();
 	const click = mock(() => {});
 	const globals = {
@@ -347,6 +347,12 @@ test("Save WAV after a timed-out write drops the take that lands later, without 
 		expect(manager.getSnapshot().phase).toBe("recovery");
 		manager.saveWav();
 		expect(click).toHaveBeenCalledTimes(1);
+		// The file may not have arrived: the take can be saved again.
+		expect(manager.getSnapshot()).toMatchObject({ phase: "recovery", error: "recording.wavSaved" });
+		manager.saveWav();
+		expect(click).toHaveBeenCalledTimes(2);
+		manager.discard();
+		expect(manager.getSnapshot().phase).toBe("idle");
 		finishWrite();
 		await Bun.sleep(0);
 		await Bun.sleep(0);
@@ -359,6 +365,36 @@ test("Save WAV after a timed-out write drops the take that lands later, without 
 			if (descriptor) Object.defineProperty(globalThis, key, descriptor);
 			else Reflect.deleteProperty(globalThis, key);
 		}
+	}
+});
+
+test("a chosen microphone that is busy leaves the others to choose from", async () => {
+	const editor = setup({ empty: true });
+	const tried: string[] = [];
+	const manager = new VoiceOver(editor, async ({ deviceId }) => {
+		tried.push(deviceId);
+		if (deviceId === "usb") throw Object.assign(new Error("busy"), { name: "NotReadableError" });
+		return { sampleRate: 48000, inputLatency: 0, outputLatency: 0, deviceId, getTime: () => 1, start: () => {}, stop: async () => ({ chunks: [], complete: true }), close() {} } as unknown as MicrophoneInput;
+	}, 1, 20);
+	const descriptor = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+	Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { enumerateDevices: async () => [{ kind: "audioinput", deviceId: "usb", label: "USB" }, { kind: "audioinput", deviceId: "built-in", label: "Built-in" }] } });
+	const settled = async (done: () => boolean) => { for (let i = 0; i < 50 && !done(); i++) await Bun.sleep(1); };
+	try {
+		// Chosen and remembered the last time.
+		(manager as unknown as { savePreferences(change: { deviceId: string }): void }).savePreferences({ deviceId: "usb" });
+		manager.openSetup();
+		await settled(() => !!manager.getSnapshot().error);
+		expect(manager.getSnapshot().ready).toBe(false);
+		expect(manager.getSnapshot().devices.map(({ deviceId }) => deviceId)).toEqual(["usb", "built-in"]);
+		manager.changePreferences({ deviceId: "built-in" });
+		await settled(() => manager.getSnapshot().ready);
+		expect(manager.getSnapshot()).toMatchObject({ ready: true, error: null });
+		expect(tried).toEqual(["usb", "built-in"]);
+	} finally {
+		manager.changePreferences({ deviceId: "" });
+		manager.dispose();
+		if (descriptor) Object.defineProperty(navigator, "mediaDevices", descriptor);
+		else Reflect.deleteProperty(navigator, "mediaDevices");
 	}
 });
 

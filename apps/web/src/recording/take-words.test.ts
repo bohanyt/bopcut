@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { SourceWord } from "@/media/words";
-import { cancelTakeWords, requestTakeWords, resetTakeWords, type TakeWordsEditor, useTakeWordsRuns, useTakeWordsStatus } from "./take-words";
+import { cancelTakeWords, requestTakeWords, resetTakeWords, wordsServiceAvailable, type TakeWordsEditor, useTakeWordsRuns, useTakeWordsStatus } from "./take-words";
 
 function editorWith(projectId: string | null) {
 	const assets: { id: string; words?: SourceWord[] }[] = [{ id: "take1" }, { id: "take2" }];
@@ -120,6 +120,18 @@ describe("words for a saved take", () => {
 		const off = server({ available: false });
 		await requestTakeWords(editor, { projectId: "p1", mediaId: "take2", name: "Voice 2" }, { fetchImpl: off.fetchImpl, store: async () => {} });
 		expect(useTakeWordsStatus.getState()).toEqual({});
+	});
+
+	test("a key added meanwhile is found: only a yes is kept", async () => {
+		resetTakeWords();
+		let available = false, asked = 0;
+		const fetchImpl = (async () => { asked++; return Response.json({ available }); }) as unknown as typeof fetch;
+		expect(await wordsServiceAvailable(fetchImpl)).toBe(false);
+		available = true;
+		expect(await wordsServiceAvailable(fetchImpl)).toBe(true);
+		expect(await wordsServiceAvailable(fetchImpl)).toBe(true);
+		expect(asked).toBe(2);
+		resetTakeWords();
 	});
 
 	test("each take that fails is reported with its name, not only the first", async () => {
