@@ -44,7 +44,7 @@ export function setClipTransition({
 	const scene = scenes.find(({ id }) => id === sceneId);
 	if (!scene) return { error: "scene not found" };
 	if (lockedTransitionParts({ tracks: scene.tracks, elementId }) > 0) return { error: LOCKED_TRANSITION_ERROR };
-	const cleared = withoutClipTransition({ tracks: scene.tracks, elementId, canvas });
+	const cleared = withoutClipTransition({ tracks: scene.tracks, elementId });
 	const start = cleared === scene.tracks ? scenes : scenes.map((each) => (each.id === sceneId ? { ...each, tracks: cleared } : each));
 	const outcome = computeAgentDraft({
 		scenes: start,

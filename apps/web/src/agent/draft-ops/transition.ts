@@ -34,7 +34,7 @@ function removeTransition(ctx: DraftContext, { sceneId, element }: ElementHit): 
 	if (lockedTransitionParts({ tracks, elementId: element.id }) > 0) throw new Error(LOCKED_TRANSITION_ERROR);
 	for (const part of parts) assertNotStale({ base, now, sceneId, element: part.element, fields: "all", scenes: ctx.list });
 	ctx.editTracks(sceneId, (edited) => {
-		Object.assign(edited, withoutClipTransition({ tracks: edited, elementId: element.id, canvas: ctx.canvas }));
+		Object.assign(edited, withoutClipTransition({ tracks: edited, elementId: element.id }));
 	}, { noRipple: true });
 	ctx.touched.push({ sceneId, elementId: element.id });
 	return parts.length;

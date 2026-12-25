@@ -5,6 +5,8 @@ import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
+const { buildScene } = await import("@/services/renderer/scene-builder");
+const { GraphicNode } = await import("@/services/renderer/nodes/graphic-node");
 const { LOCKED_TRANSITION_ERROR, lockedTransitionParts, readClipTransition, setClipTransition, withoutClipTransition } = await import("./clip-transition");
 const { upsertAgentKeyframe } = await import("./compound-content");
 const { clipTransitionOf, nextTransition, transitionSpansByTrack } = await import("@/timeline/transition-link");
@@ -131,10 +133,10 @@ describe("transitions from the editor", () => {
 		expect(positionKeys(slid.main.elements[1])).toEqual([[0, 1080], [0.5, 0]]);
 		const flashed = tracksOf(set(withTracks(slid), "flash"));
 		expect(positionKeys(flashed.main.elements[1])).toEqual([]);
-		const removed = withoutClipTransition({ tracks: slid, elementId: "B", canvas });
+		const removed = withoutClipTransition({ tracks: slid, elementId: "B" });
 		expect(removed.overlay).toEqual([]);
 		expect(positionKeys(removed.main.elements[1])).toEqual([]);
-		expect(withoutClipTransition({ tracks: removed, elementId: "B", canvas })).toBe(removed);
+		expect(withoutClipTransition({ tracks: removed, elementId: "B" })).toBe(removed);
 	});
 
 	test("every slide (and the whip) takes its slide-in off the clip again when replaced or removed", () => {
@@ -142,17 +144,38 @@ describe("transitions from the editor", () => {
 			const slid = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), type));
 			expect(slid.main.elements[1].animations?.[path]).toBeDefined();
 			expect(tracksOf(set(withTracks(slid), "zoom-in")).main.elements[1].animations?.[path]).toBeUndefined();
-			const removed = withoutClipTransition({ tracks: slid, elementId: "B", canvas });
+			const removed = withoutClipTransition({ tracks: slid, elementId: "B" });
 			expect(removed.overlay).toEqual([]);
 			expect(removed.main.elements[1].animations?.[path]).toBeUndefined();
 		}
+	});
+
+	test("after the project got another size, a slide can still be removed or replaced", () => {
+		const slid = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "slide-left"));
+		const wide = { width: 1920, height: 1080 };
+		expect(positionKeys(withoutClipTransition({ tracks: slid, elementId: "B" }).main.elements[1])).toEqual([]);
+		const again = setClipTransition({ scenes: withTracks(slid), sceneId: "main", elementId: "B", type: "slide-right", duration: 0.5, easing: "linear", canvas: wide, fps });
+		expect(positionKeys(tracksOf(again).main.elements[1])).toEqual([[0, -1920], [0.5, 0]]);
+	});
+
+	test("a flash covers the picture whatever size the project has now; one a person made smaller stays so", () => {
+		const tracks = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "flash"));
+		const scaleOn = (canvasSize: { width: number; height: number }, shown = tracks) => {
+			const root = buildScene({ tracks: shown, mediaAssets: [], duration: T(4), canvasSize, background: { type: "color", color: "#000000" }, scenes: withTracks(shown) });
+			const node = root.children.find((child) => child instanceof GraphicNode) as InstanceType<typeof GraphicNode>;
+			return [node.params.transform.scaleX, node.params.transform.scaleY];
+		};
+		expect(scaleOn(canvas)).toEqual([1, 1920 / 1080]);
+		expect(scaleOn({ width: 1920, height: 1080 })).toEqual([1920 / 1080, 1]);
+		const small = { ...tracks, overlay: tracks.overlay.map((track) => ({ ...track, elements: track.elements.map((element) => ({ ...element, params: { ...element.params, "transform.scaleX": 0.5, "transform.scaleY": 0.5 } })) })) } as SceneTracks;
+		expect(scaleOn({ width: 1920, height: 1080 }, small)).toEqual([0.5, 0.5]);
 	});
 
 	test("a position key the person added after the slide stays", () => {
 		const slid = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "slide-left"));
 		const moved = upsertAgentKeyframe(slid.main.elements[1], { propertyPath: "transform.positionX", time: 1.5, value: 200 });
 		const tracks = { ...slid, main: { ...slid.main, elements: [slid.main.elements[0], moved] } } as SceneTracks;
-		const removed = withoutClipTransition({ tracks, elementId: "B", canvas });
+		const removed = withoutClipTransition({ tracks, elementId: "B" });
 		expect(positionKeys(removed.main.elements[1])).toEqual([[1.5, 200]]);
 	});
 
@@ -160,10 +183,10 @@ describe("transitions from the editor", () => {
 		const slid = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "slide-left"));
 		const moved = upsertAgentKeyframe(slid.main.elements[1], { propertyPath: "transform.positionX", time: 0.25, value: 300 });
 		const tracks = { ...slid, main: { ...slid.main, elements: [slid.main.elements[0], moved] } } as SceneTracks;
-		expect(positionKeys(withoutClipTransition({ tracks, elementId: "B", canvas }).main.elements[1])).toEqual([[0.25, 300]]);
+		expect(positionKeys(withoutClipTransition({ tracks, elementId: "B" }).main.elements[1])).toEqual([[0.25, 300]]);
 		const part = slid.overlay[0].elements[0];
 		const shortened = { ...slid, overlay: [{ ...slid.overlay[0], elements: [{ ...part, duration: T(0.3) }] }] } as SceneTracks;
-		expect(positionKeys(withoutClipTransition({ tracks: shortened, elementId: "B", canvas }).main.elements[1])).toEqual([]);
+		expect(positionKeys(withoutClipTransition({ tracks: shortened, elementId: "B" }).main.elements[1])).toEqual([]);
 	});
 
 	test("a blur part whose fade was taken off still reads its easing from the blur", () => {

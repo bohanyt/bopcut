@@ -155,7 +155,7 @@ export async function applyClipTransition({
 	const canvas = editor.project.getCanvasSize();
 	let after = before;
 	if (type === "none") {
-		after = withoutClipTransition({ tracks: before, elementId, canvas });
+		after = withoutClipTransition({ tracks: before, elementId });
 	} else {
 		const result = setClipTransition({ scenes, sceneId: open.id, elementId, type, duration, easing, params, color, canvas, fps: project.settings.fps });
 		if ("error" in result) {
