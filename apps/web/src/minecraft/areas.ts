@@ -22,7 +22,7 @@ export function onStage({ at, faces }: Pick<Area, "at" | "faces">, [x, y, z]: Ve
 	const [dx, , dz] = SIDES[faces], [a, c] = [x - at[0], z - at[2]];
 	return [a * dz - c * dx, y - at[1], a * dx + c * dz];
 }
-const inBuilding = ({ at, faces }: Pick<Area, "at" | "faces">, [x, y, z]: Vec3): Vec3 => { const [dx, , dz] = SIDES[faces]; return [at[0] + x * dz + z * dx, at[1] + y, at[2] - x * dx + z * dz]; };
+export const inBuilding = ({ at, faces }: Pick<Area, "at" | "faces">, [x, y, z]: Vec3): Vec3 => { const [dx, , dz] = SIDES[faces]; return [at[0] + x * dz + z * dx, at[1] + y, at[2] - x * dx + z * dz]; };
 /** The building as it stands on the stage of an area: without what is between the camera and the people, and what is too far to be seen. */
 export function setOf(building: Building, area: Area): Building {
 	const stands = (x: number, y: number, z: number) => { const [a, b, c] = onStage(area, [x + 0.5, y + 0.5, z + 0.5]); return !(b > 0 && c > area.front) && Math.abs(a) < FAR && Math.abs(c) < FAR; };

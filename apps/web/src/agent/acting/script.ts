@@ -479,7 +479,7 @@ export const mouthsOf = (own?: Pick<OwnCharacter, "joints" | "rest">): readonly 
 
 /** A model as a new file or as media of the project. */
 type Source = Pick<AgentElement, "asset" | "mediaId">;
-type Assets = { character: (name: string) => Source & { /** Somebody else's model (own-character.ts). */ own?: Pick<OwnCharacter, "joints" | "neck" | "hips" | "head"> & Partial<Pick<OwnCharacter, "pupils" | "rig" | "rest" | "legs" | "skull">> }; place: (name: string) => Source & { /** Its triangles, all of them or in parts, for the camera to see past them. */ shape?: Float32Array | readonly Float32Array[] | null }; thing?: (name: string) => Source & { own: OwnThing; shape?: Float32Array | null }; sky: (name: SkyName) => Source };
+type Assets = { character: (name: string) => Source & { /** Somebody else's model (own-character.ts). */ own?: Pick<OwnCharacter, "joints" | "neck" | "hips" | "head"> & Partial<Pick<OwnCharacter, "pupils" | "rig" | "rest" | "legs" | "skull">> }; place: (name: string, light: LightName) => Source & { /** Its triangles, all of them or in parts, for the camera to see past them. */ shape?: Float32Array | readonly Float32Array[] | null }; thing?: (name: string) => Source & { own: OwnThing; shape?: Float32Array | null }; sky: (name: SkyName) => Source };
 /** So long before its end a hand shot may give way to the next one, in seconds. */
 const TURNS_AWAY = 0.6;
 type Built = { scenes: AgentElement[]; captions: AgentElement[]; shots: { at: number; shot: ShotName; on: string[] }[]; notes: string[]; /** What somebody does and no shot shows, each with its second. */ unseen: string[] };
@@ -696,7 +696,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		const loud = scene.actions.filter((action) => action.do === "shout" || action.do === "shocked").map(({ who, from }) => ({ who, at: from }));
 		const solids: Solid[] = ground ? [] : [
 			...scene.things.flatMap((thing) => solidAt(scene, thing) ?? []),
-			...[assets.place(scene.place).shape ?? []].flat().map((shape) => solidOf(shape)),
+			...[assets.place(scene.place, scene.light).shape ?? []].flat().map((shape) => solidOf(shape)),
 		];
 		const given = scene.shots && nearerShots(scene.shots, speaks);
 		if (given?.cuts.length) notes.push(`${scene.label}: at ${given.cuts.map((at) => (scene.from + at).toFixed(1)).join(" and ")} s the camera goes nearer, as one shot would stand still for several lines. To hold it, give that shot move: "still"`);
@@ -761,10 +761,10 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			agent_id: key, name: `${index + 1} ${scene.place.replace(/^.*[\\/]|\.litematic/gi, "")}`, start: start + scene.from, duration: length,
 			compound: { space: "3d", elements: [
 				...cameraClips(shots.length ? shots : [{ shot: "wide", on: [], from: 0, to: length, move: "still" }], people.length ? people : [{ name: "", at: () => ({ x: 0, z: 0 }), facing: () => 0, low: () => false }], { canvas, pixels, id: key, seed: index * 3.1, walls: place.walls, solids, rises: place.rises }).map((clip) => track(clip, "Camera")),
-				...lightClips(scene.light, { id: key, length, pixels }).map((clip) => track(clip, `Light ${clip.name}`)),
+				...lightClips(scene.light, { id: key, length, pixels, full: /\.litematic/i.test(scene.place) }).map((clip) => track(clip, `Light ${clip.name}`)),
 				...acting,
 				...scene.things.map(({ what, at, faces }) => { const { own, shape: _, ...source } = assets.thing!(what), { place: [x, y, z], turn } = asClip(own, standing(own, spotOf(at), headingOf({ faces }))), turned = anglesOf(turn); return model(`thing-${what.toLowerCase()}`, what, source, { model3d: { params: { modelPlacement: "file", modelScale: own.scale, rotationX: turned[0], rotationY: turned[1], rotationZ: turned[2] } }, params: { "transform.positionX": Math.round(x * pixels), "transform.positionY": Math.round(-y * pixels), "transform.positionZ": Math.round(z * pixels), "transform.castShadow": true } }); }),
-				model("place", "Place", (({ shape: _, ...source }) => source)(assets.place(scene.place)), { params: { "transform.castShadow": true } }),
+				model("place", "Place", (({ shape: _, ...source }) => source)(assets.place(scene.place, scene.light)), { params: { "transform.castShadow": true } }),
 				model("sky", "Sky", assets.sky(sky), { params: { "transform.castShadow": false } }),
 			] },
 		};

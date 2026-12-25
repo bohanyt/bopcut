@@ -9,6 +9,7 @@ import { animationMoment, checkModelContext, isModelLoaded, modelCopy, modelRend
 import { model3dState, type Model3dState } from "./state";
 import { applyShading } from "./flat-light";
 import { drawAverage } from "./average";
+import { lightByPlace } from "./baked-light";
 import { type FileLamp, fitLamps, lightWithFiles } from "./file-lights";
 import { drawOutlines } from "./outline";
 import { softenEdges } from "./soft-edge";
@@ -333,6 +334,12 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 			scene.add(mesh);
 		}
 		scene.updateMatrixWorld(true);
+		const lit = lightByPlace([...standing, ...pictured.map(({ standing: model }) => model)].map(({ meshes }) => ({
+			meshes, parts: () => meshes.flatMap(meshExtents),
+		})));
+		// The lamps of the building are in its own light.
+		if (lit) undo.push(lit);
+		if (lit) for (const { light } of lamps) if (light.userData.perBlock) { light.visible = false; undo.push(() => { light.visible = true; }); }
 		undo.push(lightWithFiles(lamps));
 		const extents = (meshes: THREE.Object3D[]): Extent[][] => meshes.map(meshExtents).filter((parts) => parts.length > 0);
 		const groundY = ground && (floor.solid ?? floor.soft) ? -ground.at.y * unit : null;
