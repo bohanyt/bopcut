@@ -549,6 +549,13 @@ test("letters: a rising letter of a text with a shadow is drawn whole, as withou
 	expect(Math.abs(shadowed - plain)).toBeLessThanOrEqual(1);
 });
 
+test("an underline of a text with a shadow is drawn, as without the shadow", () => {
+	const ink = (params: Record<string, unknown>) => inkAt({ ...element, caption: undefined, params: { content: "no", fontFamily: FONT, fontSize: 40, lineHeight: 0.8, "shadow.color": "#000000", "shadow.blur": 0, "shadow.offsetX": 0, "shadow.offsetY": 0, ...params } } as TextElement, 0.5).count;
+	const [bare, underlined] = [ink({ "shadow.opacity": 0 }), ink({ "shadow.opacity": 0, textDecoration: "underline" })];
+	expect(underlined).toBeGreaterThan(bare + 50);
+	expect(Math.abs(ink({ "shadow.opacity": 1, textDecoration: "underline" }) - underlined)).toBeLessThan((underlined - bare) * 0.2);
+});
+
 test("letters and typewriter: caption words a trim cut off take none of the preset's time", () => {
 	const words = ["aa", "bb", "cc", "dd"].map((text, index) => ({ text, start: index, end: index + 1 }));
 	const trimmed: TextElement = {

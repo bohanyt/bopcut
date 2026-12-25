@@ -728,12 +728,14 @@ export function drawStyledText({
 	const outline = layout.caret ? Math.max(0, ...layout.style.strokes.map((stroke) => stroke.width)) + 1 : 0;
 	const side = Math.max(spread, layout.caret ? (CARET_GAP + CARET_WIDTH) * layout.scaledFontSize + outline : 0);
 	const above = Math.max(reach, outline);
-	const rect = above || side
+	// An underline is under the letters' box.
+	const below = layout.textDecoration === "underline" ? layout.scaledFontSize / 2 : 0;
+	const rect = above || side || below
 		? {
 				left: layout.visualRect.left - side,
 				width: layout.visualRect.width + side * 2,
 				top: layout.visualRect.top - above,
-				height: layout.visualRect.height + above * 2,
+				height: layout.visualRect.height + above * 2 + below,
 			}
 		: layout.visualRect;
 	const transform = ctx.getTransform();

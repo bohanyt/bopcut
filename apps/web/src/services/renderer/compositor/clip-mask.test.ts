@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Canvas, createCanvas, GlobalFonts, Path2D } from "@napi-rs/canvas";
+import * as googleFonts from "@/fonts/google-fonts";
 import { buildDefaultMaskInstance, registerDefaultMasks } from "@/masks";
 import type { Mask, MaskType } from "@/masks/types";
 import { getElementBounds } from "@/preview/element-bounds";
@@ -215,4 +216,20 @@ describe("clips that take masks", () => {
 		expect(layers[0].masks[0]).toMatchObject({ feather: 10, transform: { centerX: 240, centerY: 100, width: 200, height: 100 } });
 		expect(layers[1].transform).toEqual(layers[0].transform);
 	});
+});
+
+test("words cut out of a clip are drawn again once their font has loaded, other shapes are not", () => {
+	const keyOf = (type: MaskType) => {
+		const { layer, textures } = drawnMask(maskOf(type), quad(200, 100, 120, 60));
+		return (textures.get(layer.textureId) as { contentHash: string }).contentHash;
+	};
+	const [words, shape] = [keyOf("text"), keyOf("ellipse")];
+	expect(keyOf("text")).toBe(words);
+	const loaded = spyOn(googleFonts, "fontLoadCount").mockReturnValue(googleFonts.fontLoadCount() + 1);
+	try {
+		expect(keyOf("text")).not.toBe(words);
+		expect(keyOf("ellipse")).toBe(shape);
+	} finally {
+		loaded.mockRestore();
+	}
 });

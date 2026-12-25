@@ -13,16 +13,11 @@ class CountingParser {
 		return new dom.DOMParser().parseFromString(text, type as never);
 	}
 }
-/** The browser's matrix for the one transform these icons use; the canvas package does not read transform text. */
-class TranslateMatrix {
-	a = 1; b = 0; c = 0; d = 1; e = 0; f = 0;
-	constructor(transform: string) {
-		const match = /^translate\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)\s*\)$/.exec(transform);
-		if (!match) throw new Error(`Unsupported transform ${transform}`);
-		[this.e, this.f] = [Number(match[1]), Number(match[2])];
-	}
+/** The browser's matrix reads CSS transforms, not the lists SVG has. */
+class CssMatrix {
+	constructor(transform: string) { throw new Error(`Failed to parse '${transform}'`); }
 }
-const globals = { DOMParser: CountingParser, DOMMatrix: TranslateMatrix, Path2D, OffscreenCanvas: class { constructor(width: number, height: number) { return createCanvas(width, height); } } };
+const globals = { DOMParser: CountingParser, DOMMatrix: CssMatrix, Path2D, OffscreenCanvas: class { constructor(width: number, height: number) { return createCanvas(width, height); } } };
 const previous = new Map(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 beforeAll(() => {
 	for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true });
@@ -63,6 +58,26 @@ test("an icon animating its size and color parses its SVG once and draws every f
 	expect(draw({ svg: "<svg", color: "#ff0000" }, 24)(0.25, 0.5)).toBe("clear");
 	draw({ svg: "<svg", color: "#ff0000" }, 30);
 	expect(parses).toBe(3);
+});
+
+test("what an icon keeps to be named draws only where it is used, cut by its clip path; transforms are read as SVG writes them", () => {
+	const pixels = (body: string) => {
+		const pixel = draw({ svg: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 20 20">${body}</svg>`, color: "#ff0000" }, 40);
+		return [pixel(0.25, 0.25), pixel(0.75, 0.25), pixel(0.25, 0.75), pixel(0.75, 0.75)];
+	};
+	const [red, clear] = ["255,0,0", "clear"];
+	const kept = '<defs><rect id="q" width="10" height="10"/><clipPath id="c"><path d="M0 0h20v10H0z"/></clipPath></defs><mask id="m"><rect width="20" height="20"/></mask>';
+	expect(pixels(kept)).toEqual([clear, clear, clear, clear]);
+	expect(pixels(`${kept}<use href="#q" x="10" y="10" fill="currentColor"/>`)).toEqual([clear, clear, clear, red]);
+	expect(pixels(`${kept}<g fill="currentColor"><use xlink:href="#q"/></g>`)).toEqual([red, clear, clear, clear]);
+	expect(pixels(`${kept}<g clip-path="url(#c)"><path d="M0 0h20v20H0z" fill="currentColor"/></g>`)).toEqual([red, red, clear, clear]);
+	const turned = (transform: string) => pixels(`<rect width="10" height="10" fill="currentColor" transform="${transform}"/>`);
+	expect(turned("rotate(90 10 10)")).toEqual([clear, red, clear, clear]);
+	expect(turned("translate(20,20)rotate(180)")).toEqual([clear, clear, clear, red]);
+	expect(turned("matrix(1 0 0 1 0 10) scale(2 1)")).toEqual([clear, clear, red, red]);
+	expect(turned("translate(10-10) translate(0 10)")).toEqual([clear, red, clear, clear]);
+	// One that uses itself ends.
+	expect(pixels('<g id="loop"><rect width="10" height="10" fill="currentColor"/><use href="#loop"/></g>')[0]).toBe(red);
 });
 
 test("a graphic's source is kept while nothing changes, and redrawn for another SVG", () => {

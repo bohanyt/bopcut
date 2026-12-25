@@ -2,7 +2,7 @@
 // and whether something of it is drawn at a point.
 import { getElementLocalTime } from "@/animation";
 import { isController } from "@/attach/controller";
-import { subscribeFontLoads } from "@/fonts/google-fonts";
+import { fontLoadCount } from "@/fonts/google-fonts";
 import type { MediaAsset } from "@/media/types";
 import { tracksShownBy } from "@/multicam/angles";
 import { sceneModels } from "@/space3d/scene-models";
@@ -60,8 +60,6 @@ const sceneOf = ({ sceneId }: CompoundElement, scenes: readonly TScene[], inside
 	(inside.includes(sceneId) ? undefined : scenes.find(({ id }) => id === sceneId));
 
 const boxes = new WeakMap<SceneTracks, { key: readonly unknown[]; box: Box | null }>();
-let fontLoads = 0;
-subscribeFontLoads(() => { fontLoads++; });
 
 /**
  * The box around all a compound clip shows from its start to its end, on its own canvas; null when that is
@@ -76,7 +74,7 @@ function contentBox(element: CompoundElement, project: ShownProject, inside: rea
 	if (is3dScene(scene)) return all;
 	const tracks = tracksShownBy(scene, element);
 	const [from, to] = [element.trimStart, element.trimStart + element.duration];
-	const key = [from, to, canvas.width, canvas.height, mediaAssets, scenes, fontLoads];
+	const key = [from, to, canvas.width, canvas.height, mediaAssets, scenes, fontLoadCount()];
 	const known = boxes.get(tracks);
 	if (known?.key.every((value, i) => value === key[i])) return known.box;
 
