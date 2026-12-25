@@ -29,6 +29,8 @@ export function EditingElsewhereDialog() {
 	const projectId = useEditor((e) => e.project.getActiveOrNull()?.metadata.id ?? null);
 	const viewOnly = useOpenTabs((state) => state.viewOnly);
 	const [taking, setTaking] = useState(false);
+	// The other tab said it has edits it cannot save.
+	const [unsaved, setUnsaved] = useState(false);
 	if (!projectId || viewOnly !== projectId) return null;
 
 	const back = async () => {
@@ -42,8 +44,10 @@ export function EditingElsewhereDialog() {
 		if (taking) return;
 		setTaking(true);
 		// On success the page loads again and this dialog is gone with it.
-		if (await editHere({ projectId })) return;
+		const result = await editHere({ projectId, force: unsaved });
+		if (result === "taken") return;
 		setTaking(false);
+		if (result === "unsaved") return setUnsaved(true);
 		toast.error(t("editingElsewhere.failed"));
 	};
 
@@ -61,11 +65,12 @@ export function EditingElsewhereDialog() {
 				<DialogHeader>
 					<DialogTitle className="pr-8">{t("editingElsewhere.title")}</DialogTitle>
 					<DialogDescription>{t("editingElsewhere.detail")}</DialogDescription>
+					{unsaved && <p role="alert" className="text-destructive text-sm">{t("editingElsewhere.unsaved")}</p>}
 				</DialogHeader>
 				<DialogFooter>
 					<Button variant="outline" onClick={back} disabled={taking}>{t("projects.backToProjects")}</Button>
-					<Button onClick={() => void take()} disabled={taking}>
-						{t(taking ? "editingElsewhere.taking" : "editingElsewhere.take")}
+					<Button variant={unsaved ? "destructive" : "default"} onClick={() => void take()} disabled={taking}>
+						{t(taking ? "editingElsewhere.taking" : unsaved ? "editingElsewhere.takeAnyway" : "editingElsewhere.take")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>
