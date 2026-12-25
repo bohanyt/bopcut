@@ -108,7 +108,7 @@ const ACTING = {
 		side: { type: "string", enum: ["left", "right"], description: "The arm of a gesture, their own left or right. One gesture with each arm can go on at once." }, strength: { type: "number", minimum: 0.2, maximum: 2, description: "Of a gesture: 0.5 small, 1 as it is, 1.6 overdone." }, speed: { type: "number", minimum: 0.25, maximum: 3, description: "Of a gesture." },
 		at: { type: "string", description: "offer, give, take, tap, insert, show, look, lean-in, point: a person, a thing somebody holds (Phone), one of your things that stands there, one part of it by its name in the GLB (Machine.Slot; a wrong name gets you the list), or for look a spot or camera. Left out: the only other person; of show, the viewer." }, when: { type: ["number", "string"] }, until: { type: ["number", "string"] },
 		to: { type: "string", description: "walk, run: the spot." }, faces: { type: "string" }, what: { type: "string", description: "take-out: as in holds; what they put into a machine comes out of it again." }, tries: { type: "integer", minimum: 1, maximum: 4, description: "insert: 2 and more, it sticks first." }, back: { type: "boolean", description: "show: its back too, then its front again." },
-		face: { type: "string", description: `What the face says from then on: ${FEELING_NAMES.join(", ")}, or a mouth of their model (Mouth_Grin: Grin). With any action, or do: feel for the face alone. angry, shocked, laugh and such bring their own.` },
+		face: { type: ["string", "object"], description: `What the face says from then on: ${FEELING_NAMES.join(", ")}, or a mouth of their model (Mouth_Grin: Grin). Or piece by piece: {feeling, eyes, eyeR, eyeL, brows, browR, browL, mouth, extra, look: [right, up] -1 to 1}, such as {"eyeR": "angry", "eyeL": "closed", "mouth": "open"}; R and L are their own sides, a wrong name gets you the list. With any action, or do: feel for the face alone. angry, shocked, laugh and such bring their own.` },
 		hand: { type: "string", enum: [...HAND_NAMES], description: "What the fingers of the arm it uses do meanwhile (of an action without arms, the right hand), such as hold-up with thumbs-up. Left out, they fit the action and what is held." },
 	} } },
 	things: { type: "array", description: "3D models of your own (GLB, standing upright, front to +z) that somebody holds or that stand in a scene. Each is there once; use its name wherever a thing is asked for.", items: { type: "object", additionalProperties: false, required: ["name", "model"], properties: {
@@ -826,6 +826,7 @@ export const MCP_TOOLS = [
 		name: "make_character", title: "Make a blocky 3D character",
 		description: "Makes a blocky (Minecraft-style) 3D character that can move, bend its arms and legs and show a face, and saves models/<name>.glb under the agent files folder. " +
 			"From a skin picture (a PNG of 64 × 64 pixels: path, or projectId and media), or, without one, from look: a few words about how they look. " +
+			"Or gives a character's own GLB (path) a face of stickers with face: basic, so make_animation and act can choose each eye, the mouth and more by name. " +
 			"The result's asset (type model) goes into a submit_draft add op as it is, best inside a compound with space 3d; motions on that element make it act. Never put a skin PNG itself on the timeline.",
 		inputSchema: {
 			type: "object", additionalProperties: false, required: ["name"],
@@ -845,6 +846,9 @@ export const MCP_TOOLS = [
 					},
 				},
 				slim: { type: "boolean", description: "Arms three pixels wide; read from the skin when left out." },
+				face: { type: "string", description: "Only for a GLB: basic, or a pack of your own in faces/<pack>/pack.json; pack/style for one style of it. Takes the place of the face it has." },
+				hide: { type: "array", items: { type: "string" }, description: "With face: more parts of the head to leave out, by name." },
+				parts: { type: "object", additionalProperties: { type: "string" }, description: "With face: for a GLB that names its bones otherwise, as in make_animation." },
 				replace: { type: "boolean", description: "Make a name that exists again." },
 			},
 		},
@@ -893,7 +897,7 @@ export const MCP_TOOLS = [
 					place: { type: "string", description: `${PLACE_NAMES.join(", ")}, or a building saved in Minecraft: the path of its .litematic (find_media type building).` }, area: { type: "string", description: "Of a building: front (default), inside, inside-2 and so on, by size. make_building lists them with their spots." }, light: { type: "string", enum: [...LIGHT_NAMES] },
 					cast: { type: "array", items: { type: "object", additionalProperties: false, required: ["who", "at"], properties: {
 						who: { type: "string" }, at: { type: "string", description: `Where they are at the start. ${PLACE_NAMES.map((name) => `${name}: ${Object.keys(placeOf(name).spots).join(", ")}`).join("; ")}. A building: left, middle, right, and beside what is there, such as door, chest, bed.` },
-						faces: { type: "string", description: `A name, or ${FACES.join(", ")}. Left out: each other, half to the camera.` }, holds: { type: "string", description: `${PROPS.join(", ")}, or one of your things.` }, face: { type: "string", description: `From the start: ${FEELING_NAMES.join(", ")}.` },
+						faces: { type: "string", description: `A name, or ${FACES.join(", ")}. Left out: each other, half to the camera.` }, holds: { type: "string", description: `${PROPS.join(", ")}, or one of your things.` }, face: { type: ["string", "object"], description: `From the start: ${FEELING_NAMES.join(", ")}.` },
 					} } },
 					things: { type: "array", description: "Your things that stand here, on a spot nobody stands on.", items: { type: "object", additionalProperties: false, required: ["what", "at"], properties: { what: { type: "string" }, at: { type: "string", description: "A spot of the place." }, faces: { type: "string", enum: [...FACES] } } } },
 					actions: ACTING.actions,
@@ -957,7 +961,7 @@ export const MCP_TOOLS = [
 					who: { type: "string", description: `A character, or ${NARRATOR}: heard, not seen.` }, says: { type: "string" }, from: { type: "number" }, to: { type: "number" },
 				} } },
 				characters: { type: "array", description: "Only for whoever needs more than their place in the scene says.", items: { type: "object", additionalProperties: false, required: ["name"], properties: {
-					name: { type: "string", description: "The name of their clip." }, holds: { type: "string", description: `From the start: ${PROPS.join(", ")}, or one of your things.` }, face: { type: "string", description: `From the start: ${FEELING_NAMES.join(", ")}.` },
+					name: { type: "string", description: "The name of their clip." }, holds: { type: "string", description: `From the start: ${PROPS.join(", ")}, or one of your things.` }, face: { type: ["string", "object"], description: `From the start: ${FEELING_NAMES.join(", ")}.` },
 					faces: { type: "string", description: `A name, or ${FACES.join(", ")}. Left out: as they stand.` }, sits: { type: "boolean", description: "They sit where they are. Left out: seen from how their legs are bent." },
 					parts: { type: "object", additionalProperties: { type: "string" }, description: `Only for a GLB that names its bones otherwise: {"ArmR": "its name", …}, of ${JOINT_NAMES.join(", ")}. R is the character's own right.` },
 				} } },
@@ -1166,14 +1170,19 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 		case "list_projects": return listProjects();
 		case "create_project": return structured({ value: { ...await createProject(args) } });
 		case "make_character": {
-			const { path: file, look, slim } = args;
+			const { path: file, look, slim, face, hide, parts } = args;
 			const { replace, name, ...given } = args;
 			if (slim !== undefined && typeof slim !== "boolean") return failure("Pass slim as true or false.");
 			if (replace !== undefined && typeof replace !== "boolean") return failure("Pass replace as true or false.");
 			if ((file !== undefined && typeof file !== "string") || (given.media !== undefined && (typeof given.media !== "string" || typeof given.projectId !== "string")) || (file !== undefined && given.media !== undefined)) {
 				return failure("Pass the skin as a path under the agent files folder, or as projectId with media (a media name or ID), or pass look.");
 			}
+			if (face !== undefined && typeof face !== "string") return failure("Pass face as the name of a pack, such as basic.");
+			if (face === undefined && (hide !== undefined || parts !== undefined)) return failure("hide and parts go with face.");
+			if (hide !== undefined && !(Array.isArray(hide) && hide.every((each) => typeof each === "string"))) return failure("Pass hide as a list of names.");
+			if (parts !== undefined && !(parts && typeof parts === "object" && Object.values(parts).every((each) => typeof each === "string"))) return failure('Pass parts as an object, such as {"Head": "its name"}.');
 			return structured({ value: { ...await makeCharacter({
+				...(face !== undefined && { face, ...(hide !== undefined && { hide: hide as string[] }), ...(parts !== undefined && { parts: parts as Record<string, string> }) }),
 				name: String(name ?? ""), replace: replace === true, ...(look !== undefined && { look }), ...(slim !== undefined && { slim }),
 				...(typeof file === "string" && { file }), ...(typeof given.media === "string" && { projectId: given.projectId as string, media: given.media }),
 			}, context.filesRoot) } });

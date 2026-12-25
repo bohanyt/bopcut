@@ -15,7 +15,7 @@ import { Body, CARRY, RATE, SIT } from "./body";
 import { partNamed } from "@/model3d/named-parts";
 import { pinchAround } from "@/model3d/pinch";
 import { asClip, carried, frontOf, partFront, standing } from "./carry";
-import { BLOCKY_MOUTHS, changesOf, eyes, FEELING_NAMES, FELT, type Felt, readFace, wear } from "./faces";
+import { BLOCKY_MOUTHS, changesOf, type EyesWorn, eyes, type Face, FEELING_NAMES, FELT, type Felt, readFace, type Wardrobe, wear } from "./faces";
 import { around, grip, HAND_NAMES, type HandName, hasFingers, moveFingers, pinching, TRAY } from "./hands";
 import { type Gesture, GESTURE_NAMES, type GestureName, gesture, mouth, speak } from "./gestures";
 import { gestureOfMove, inManner, type Manner, type Move } from "./moves";
@@ -48,8 +48,8 @@ const FIELDS = {
 } as const;
 export type AnimationInput = { characters?: unknown; things?: unknown; lines?: unknown; scenes?: unknown; captions?: unknown; alive?: unknown };
 type Raw = Record<string, unknown>;
-type Cast = { who: string; at: string; faces?: string; holds?: string; face?: string };
-type Action = { who: string; do: ActionName; from: number; to: number; spot?: string; faces?: string; what?: string; at?: Target; /** What the face says from then on. */ face?: string; /** Its end was asked for. */ ends?: true; label: string; manner?: Manner; /** What its hand does, by name. */ hand?: HandName; /** How often something is pushed until it goes in. */ tries?: number; /** What is shown is turned round too. */ back?: true; /** The arms it needs. */ arms: readonly Side[]; /** A move of one's own, under the name in `do`. */ own?: Gesture };
+type Cast = { who: string; at: string; faces?: string; holds?: string; face?: Face };
+type Action = { who: string; do: ActionName; from: number; to: number; spot?: string; faces?: string; what?: string; at?: Target; /** What the face says from then on. */ face?: Face; /** Its end was asked for. */ ends?: true; label: string; manner?: Manner; /** What its hand does, by name. */ hand?: HandName; /** How often something is pushed until it goes in. */ tries?: number; /** What is shown is turned round too. */ back?: true; /** The arms it needs. */ arms: readonly Side[]; /** A move of one's own, under the name in `do`. */ own?: Gesture };
 /** A thing that stands in the scene. */
 export type Stands = { what: string; at: string; faces?: string };
 type Point = { x: number; y: number; z: number; front: Vec3; /** How large the part is, when only a part is meant. */ size?: number };
@@ -120,7 +120,7 @@ function unknownFields(raw: Raw, fields: readonly string[], label: string): stri
 }
 
 /** The whole description with its times known. `length`: of the voice, null without one. */
-export function readAnimation(input: AnimationInput, names: string[], { heard, length, mouths = () => BLOCKY_MOUTHS, things = [], partsOf, moves = {}, within, buildings }: { /** The areas of the buildings that are a place, by their files; null for one that could not be read, which is told elsewhere. */ buildings?: ReadonlyMap<string, readonly (Setting & { name: string })[] | null>; /** The named parts of one of the things made elsewhere. */ partsOf?: (thing: string) => readonly string[]; /** Acting in a scene that is there, from its start to its end on the timeline. */ within?: { from: number; to: number; ground: Ground }; /** Moves of one's own by their names (moves.ts). */ moves?: Readonly<Record<string, Move>>; /** The names of the things made elsewhere. */ things?: readonly string[]; heard: readonly Heard[] | null; length: number | null; /** The mouths each character has for feelings. */ mouths?: (who: string) => readonly string[] }): { animation: Animation; problems: string[] } {
+export function readAnimation(input: AnimationInput, names: string[], { heard, length, wardrobe = () => wardrobeOf(), things = [], partsOf, moves = {}, within, buildings }: { /** The areas of the buildings that are a place, by their files; null for one that could not be read, which is told elsewhere. */ buildings?: ReadonlyMap<string, readonly (Setting & { name: string })[] | null>; /** The named parts of one of the things made elsewhere. */ partsOf?: (thing: string) => readonly string[]; /** Acting in a scene that is there, from its start to its end on the timeline. */ within?: { from: number; to: number; ground: Ground }; /** Moves of one's own by their names (moves.ts). */ moves?: Readonly<Record<string, Move>>; /** The names of the things made elsewhere. */ things?: readonly string[]; heard: readonly Heard[] | null; length: number | null; /** The mouths each character has for feelings. */ wardrobe?: (who: string) => Wardrobe }): { animation: Animation; problems: string[] } {
 	const problems: string[] = [], holdable = [...PROPS, ...things];
 	const pick = <T extends string>(value: unknown, list: readonly T[], label: string): T | undefined => {
 		if (list.includes(value as T)) return value as T;
@@ -138,9 +138,9 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 		});
 	};
 
-	const faceOf = (value: unknown, who: string, label: string): string | undefined => {
+	const faceOf = (value: unknown, who: string, label: string): Face | undefined => {
 		if (value === undefined) return undefined;
-		const read = readFace(value, mouths(who), label);
+		const read = readFace(value, wardrobe(who), label);
 		if ("face" in read) return read.face;
 		problems.push(read.problem);
 		return undefined;
@@ -474,12 +474,15 @@ export function propsUsed({ scenes }: Animation): Map<string, PropName[]> {
 /** The things made elsewhere that somebody holds at some time; the others only stand there. */
 export const thingsHeld = ({ scenes }: Animation): Set<string> => new Set(scenes.flatMap(({ cast, actions }) => [...cast.map(({ holds }) => holds), ...actions.map(({ what }) => what)]).filter((what): what is string => !!what && !(PROPS as readonly string[]).includes(what)));
 
-/** The mouths a character has for feelings. */
-export const mouthsOf = (own?: Pick<OwnCharacter, "joints" | "rest">): readonly string[] => (own ? [...own.joints].flatMap((name) => (name.startsWith("Mouth_") && name !== own.rest ? [name.slice(6)] : [])) : BLOCKY_MOUTHS);
+/** A part a face of stickers has beside its joints (face-mask.ts): an eye, one of its looks, the pupil of that look, something extra. */
+const STICKER_PART = /^(Eye[RL](_\w+)?|Pupil[RL]_\w+|Extra_\w+)$/;
+
+/** The mouths a character has for feelings, and the rest it can put on its face. */
+export const wardrobeOf = (own?: Pick<OwnCharacter, "joints"> & Partial<Pick<OwnCharacter, "rest" | "stickers">>): Wardrobe => ({ mouths: own ? [...own.joints].flatMap((name) => (name.startsWith("Mouth_") && name !== own.rest ? [name.slice(6)] : [])) : BLOCKY_MOUTHS, ...(own?.rest && { rest: own.rest }), ...(own?.stickers && { stickers: own.stickers }) });
 
 /** A model as a new file or as media of the project. */
 type Source = Pick<AgentElement, "asset" | "mediaId">;
-type Assets = { character: (name: string) => Source & { /** Somebody else's model (own-character.ts). */ own?: Pick<OwnCharacter, "joints" | "neck" | "hips" | "head"> & Partial<Pick<OwnCharacter, "pupils" | "rig" | "rest" | "legs" | "skull">> }; place: (name: string, light: LightName) => Source & { /** Its triangles, all of them or in parts, for the camera to see past them. */ shape?: Float32Array | readonly Float32Array[] | null }; thing?: (name: string) => Source & { own: OwnThing; shape?: Float32Array | null }; sky: (name: SkyName) => Source };
+type Assets = { character: (name: string) => Source & { /** Somebody else's model (own-character.ts). */ own?: Pick<OwnCharacter, "joints" | "neck" | "hips" | "head"> & Partial<Pick<OwnCharacter, "pupils" | "stickers" | "rig" | "rest" | "legs" | "skull">> }; place: (name: string, light: LightName) => Source & { /** Its triangles, all of them or in parts, for the camera to see past them. */ shape?: Float32Array | readonly Float32Array[] | null }; thing?: (name: string) => Source & { own: OwnThing; shape?: Float32Array | null }; sky: (name: SkyName) => Source };
 /** So long before its end a hand shot may give way to the next one, in seconds. */
 const TURNS_AWAY = 0.6;
 type Built = { scenes: AgentElement[]; captions: AgentElement[]; shots: { at: number; shot: ShotName; on: string[] }[]; notes: string[]; /** What somebody does and no shot shows, each with its second. */ unseen: string[] };
@@ -631,12 +634,13 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 				held: held.flatMap(({ from, what }, i) => (what ? [{ from, to: held[i + 1]?.from ?? length, ...(pinches(stage.get(name)!, what) ? { shape: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what)))), opens: pinching(pinchAround(body.rig.pinch!, thickOf(what, space(what))), 1) } : { shape: !isProp(what) && assets.thing!(what).own.free?.grip === "palm" ? TRAY : body.rig.digits ? around(body.rig.digits, !isProp(what) && assets.thing!(what).own.free ? [handleIn(body.rig.digits)] : solidsIn(space(what), body.rig)) : grip(thickOf(what, space(what)), body.rig.hand) }) }] : [])),
 			});
 		}
+		const worn = new Map<string, EyesWorn[]>();
 		if (!stances.trial) for (const [name, { body, head }] of stage) {
 			const mine = scene.actions.filter(({ who }) => who === name), first = scene.cast.find(({ who }) => who === name)?.face;
 			// What a gesture shows passes, and a pose that stays shows it for a while; what was asked for stays until the next.
 			const passing = mine.flatMap(({ do: does, from, to, face }): Felt[] => (FELT[does] && !face ? [{ from, to: does === "shocked" || does === "head-down" ? Math.min(length, from + 2.2) : to, face: FELT[does] }] : []));
 			const felt = changesOf([...(first ? [{ from: 0, face: first }] : []), ...mine.flatMap(({ from, face }) => (face ? [{ from, face }] : []))], passing, length);
-			wear(body, felt, { mouths: mouthsOf(assets.character(name).own), rest: assets.character(name).own?.rest, talks: body.shows("part.Mouth.positionZ"), head });
+			worn.set(name, wear(body, felt, { ...wardrobeOf(assets.character(name).own), talks: body.shows("part.Mouth.positionZ"), head }));
 		}
 		keepApart([...stage.values()].map(({ body, sits }) => ({ body, stays: sits })));
 		if (stances.trial) return null;
@@ -650,10 +654,10 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		} as AgentElement, name);
 		const px = pixels * (ground?.scale ?? 1), acting = [
 			...[...stage].map(([name, { body }], order) => {
-				eyes(body, index + order * 1.3, assets.character(name).own?.pupils);
+				eyes(body, index + order * 1.3, assets.character(name).own, worn.get(name));
 				const at: Vec3 = [body.start.x, body.start.y ?? 0, body.start.z], [x, y, z] = ground ? inThere(ground.where, at) : at, turned = body.start.turned + (ground?.where.turned ?? 0);
 				const own = props.get(name) ?? [], held = scene.cast.find(({ who }) => who === name)?.holds;
-				const { own: joints, ...source } = assets.character(name), has = (path: string) => { if (path.startsWith("thing.")) return false; const part = /^part\.([^.]+)/.exec(path)?.[1]; return !part || (joints ? joints.joints.has(part) : !/^(Lid|Pupil|Eyebrow)[RL]$/.test(part)) || (!!joints?.joints.has("HandR") && (own as string[]).includes(part)); };
+				const { own: joints, ...source } = assets.character(name), has = (path: string) => { if (path.startsWith("thing.")) return false; const part = /^part\.([^.]+)/.exec(path)?.[1]; return !part || (joints ? joints.joints.has(part) || !!joints.stickers && STICKER_PART.test(part) : !/^(Lid|Pupil|Eyebrow)[RL]$/.test(part)) || (!!joints?.joints.has("HandR") && (own as string[]).includes(part)); };
 				return model(`${order + 1}-${name.toLowerCase()}`, name, source, {
 					// Its pictures are no skin of large pixels.
 					...(joints && { model3d: { params: { modelPlacement: "file", rotationY: turned } } }),

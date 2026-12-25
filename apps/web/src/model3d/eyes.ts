@@ -10,16 +10,16 @@ const [WIDE, HIGH, STEPS] = [0.012, 0.006, 4];
 const POINTS = 60, BEHIND = 0.05;
 
 /** `pupil`: its points; `surfaces`: the triangles of all that may be behind it, nine numbers each, by the piece they belong to. Both as the character stands: x to its left, y up, z to the front. */
-export function followsEye(pupil: readonly Vec3[], surfaces: readonly Float32Array[]): Follows | undefined {
+export function followsEye(pupil: readonly Vec3[], surfaces: readonly Float32Array[], [wide, high]: readonly [number, number] = [WIDE, HIGH]): Follows | undefined {
 	const every = Math.ceil(pupil.length / POINTS), points = pupil.filter((_, i) => i % every === 0);
 	if (points.length < 3) return undefined;
-	const [left, right, low, high] = [0, 1].flatMap((axis) => { const own = points.map((point) => point[axis]), room = axis ? HIGH : WIDE; return [Math.min(...own) - room, Math.max(...own) + room]; });
+	const [left, right, bottom, top] = [0, 1].flatMap((axis) => { const own = points.map((point) => point[axis]), room = axis ? high : wide; return [Math.min(...own) - room, Math.max(...own) + room]; });
 	// Only what is within reach.
 	const near = surfaces.map((triangles) => {
 		const kept: number[] = [];
 		for (let at = 0; at < triangles.length; at += 9) {
 			const [ax, bx, cx, ay, by, cy] = [0, 3, 6, 1, 4, 7].map((corner) => triangles[at + corner]);
-			if (Math.max(ax, bx, cx) >= left && Math.min(ax, bx, cx) <= right && Math.max(ay, by, cy) >= low && Math.min(ay, by, cy) <= high) kept.push(at);
+			if (Math.max(ax, bx, cx) >= left && Math.min(ax, bx, cx) <= right && Math.max(ay, by, cy) >= bottom && Math.min(ay, by, cy) <= top) kept.push(at);
 		}
 		return { triangles, kept };
 	});
@@ -45,9 +45,9 @@ export function followsEye(pupil: readonly Vec3[], surfaces: readonly Float32Arr
 	const most = Math.max(0, ...behind);
 	if (most < points.length / 2) return undefined;
 	const white = near[behind.indexOf(most)], lacks = (x: number, y: number) => Math.max(...points.map(([px, py, pz]) => front(white, px + x, py + y) - pz)), rest = lacks(0, 0);
-	const table = Array.from({ length: STEPS + 1 }, (_, i) => Array.from({ length: STEPS + 1 }, (_, j) => { const by = lacks(((2 * i) / STEPS - 1) * WIDE, ((2 * j) / STEPS - 1) * HIGH) - rest; return Number.isFinite(by) ? by : 0; }));
+	const table = Array.from({ length: STEPS + 1 }, (_, i) => Array.from({ length: STEPS + 1 }, (_, j) => { const by = lacks(((2 * i) / STEPS - 1) * wide, ((2 * j) / STEPS - 1) * high) - rest; return Number.isFinite(by) ? by : 0; }));
 	return (x, y) => {
-		const [across, up] = [[x, WIDE], [y, HIGH]].map(([value, room]) => ((Math.min(1, Math.max(-1, value / room)) + 1) / 2) * STEPS), [i, j] = [across, up].map((value) => Math.min(STEPS - 1, Math.floor(value))), [a, b] = [across - i, up - j];
+		const [across, up] = [[x, wide], [y, high]].map(([value, room]) => ((Math.min(1, Math.max(-1, value / room)) + 1) / 2) * STEPS), [i, j] = [across, up].map((value) => Math.min(STEPS - 1, Math.floor(value))), [a, b] = [across - i, up - j];
 		return (table[i][j] * (1 - a) + table[i + 1][j] * a) * (1 - b) + (table[i][j + 1] * (1 - a) + table[i + 1][j + 1] * a) * b;
 	};
 }

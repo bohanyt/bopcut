@@ -18,7 +18,7 @@ import { few, sent } from "./remake";
 import type { Clip } from "./kept";
 import { movesFor } from "./moves-server";
 import type { Heard } from "./said";
-import { type Animation, buildAnimation, heldBy, MAX_SECONDS, mouthsOf, NARRATOR, propsUsed, readAnimation, readThings, thingsHeld } from "./script";
+import { type Animation, buildAnimation, heldBy, MAX_SECONDS, wardrobeOf, NARRATOR, propsUsed, readAnimation, readThings, thingsHeld } from "./script";
 import { type Actor3d, actingClip, groundOf, isFigure, namesOf, sized, type Stage3d, stagesOf } from "./stage";
 
 /** A larger file is not opened, in bytes. */
@@ -113,14 +113,14 @@ export async function act(args: Args, context: Context) {
 	const heard = spoken.flatMap(({ phrases }) => phrases.map(({ text: word, start, end: stop }): Heard => ({ text: word, start, end: stop }))).sort((a, b) => a.start - b.start), unheard = [...new Set(spoken.flatMap(({ known, media: name }) => (known ? [] : [name])))];
 	// The same names everywhere, however they were written.
 	const same = (raw: Args, ...keys: string[]) => ({ ...raw, ...Object.fromEntries(keys.flatMap((key) => { const part = key === "at" ? inParts(raw.at) : undefined, known = part ? part.join(".") : find(raw[key]); return known ? [[key, known]] : []; })) });
-	const names = people.map(({ name }) => name), byName = new Map(cast.map((each) => [each.name, { ...each, own: sized(each.own, each.share) }])), mouths = (who: string) => mouthsOf(byName.get(who)?.own);
+	const names = people.map(({ name }) => name), byName = new Map(cast.map((each) => [each.name, { ...each, own: sized(each.own, each.share) }])), wardrobe = (who: string) => wardrobeOf(byName.get(who)?.own);
 	const input = {
 		...(args.lines !== undefined && { lines: Array.isArray(args.lines) ? args.lines.map((each) => (isRaw(each) ? same(each, "who") : each)) : args.lines }), alive: args.alive ?? 1, captions: false,
 		scenes: [{ place: PLACE_NAMES[0], cast: names.map((who) => { const { holds, face, faces } = characters.find((each) => find(each.name) === who) ?? {}; return { who, at: who, ...(holds !== undefined && { holds }), ...(face !== undefined && { face }), ...(faces !== undefined && { faces: find(faces) ?? faces }) }; }), actions: Array.isArray(args.actions) ? args.actions.map((each) => (isRaw(each) ? same(each, "who", "at", "to", "faces") : each)) : [] }],
 	};
 	/** As whoever called it knows it: there is one scene, and its cast is `characters`. */
 	const plain = (problem: string) => problem.replace(/^scenes\[0\]\.?/, "").replace(/^cast\[(\d+)\]/, (_, i) => `characters ${names[Number(i)]}`).replace(/^cast\b/, "characters").replace(/\bholds in cast\b/g, "holds in characters").replace(/\bgive cast holds\b/g, "give holds in characters");
-	const { animation, problems: wrong } = readAnimation(input, names, { heard, length: null, mouths, things: [...things.keys()], moves, within: { from: stage.zero, to: end, ground } });
+	const { animation, problems: wrong } = readAnimation(input, names, { heard, length: null, wardrobe, things: [...things.keys()], moves, within: { from: stage.zero, to: end, ground } });
 	// Somebody who cannot act is told already, not once more for all they do.
 	const missing = doers.filter((name) => !names.includes(find(name) ?? ""));
 	problems.push(...wrong.map(plain).filter((problem) => !missing.some((name) => problem.includes(`no ${JSON.stringify(find(name) ?? name)}`) && /\.who\b/.test(problem))));
