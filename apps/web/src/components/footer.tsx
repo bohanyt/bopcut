@@ -20,7 +20,6 @@ type CategoryLinks = Record<Category, FooterLink[]>;
 
 const links: CategoryLinks = {
 	resources: [
-		{ label: "footer.changelog", href: "/changelog" },
 		{ label: "footer.privacy", href: PUBLIC_SITE.privacy },
 		{ label: "footer.terms", href: PUBLIC_SITE.terms },
 	],

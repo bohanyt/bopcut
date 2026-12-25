@@ -13,7 +13,7 @@ node_modules
 # cursor
 bun.lockb
 
-# content-collections
+# what older versions generated: a checkout with it still has to count as clean
 .content-collections
 
 # Twiggy

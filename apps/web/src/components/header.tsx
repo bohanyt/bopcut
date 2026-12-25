@@ -33,7 +33,6 @@ export function Header() {
 
 	const links = [
 		{ label: t("footer.about"), href: PUBLIC_SITE.home },
-		{ label: t("footer.changelog"), href: "/changelog" },
 	];
 
 	return (

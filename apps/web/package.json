@@ -54,7 +54,6 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-hook-form": "^7.54.0",
-    "react-markdown": "^10.1.0",
     "react-resizable-panels": "^2.1.7",
     "react-window": "^2.2.7",
     "rehype-autolink-headings": "^7.1.0",
@@ -72,8 +71,6 @@
     "zustand": "^5.0.2"
   },
   "devDependencies": {
-    "@content-collections/core": "^0.14.1",
-    "@content-collections/next": "^0.2.11",
     "@tailwindcss/postcss": "^4.2.1",
     "@tailwindcss/typography": "^0.5.19",
     "@types/bun": "latest",

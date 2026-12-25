@@ -108,11 +108,6 @@ jobs:
         working-directory: apps/web
         run: bun install
 
-      # tsc needs the content-collections modules a build would make; this makes only those.
-      - name: Generate content modules
-        working-directory: apps/web
-        run: bun scripts/generate-content.ts
-
       - name: Typecheck
         working-directory: apps/web
         run: bunx tsc --noEmit -p .

@@ -32,7 +32,6 @@ import { useEditor } from "@/editor/use-editor";
 import { Button } from "@/components/ui/button";
 import { rendererDevice } from "@/services/renderer/renderer-device";
 import { modelGraphics, retryModelGraphics } from "@/model3d/graphics";
-import { ChangelogNotification } from "@/changelog/components/changelog-notification";
 import { SplitRecordingHost } from "@/media/split-recording-host";
 import { SaveTemplateHost } from "@/templates/components/save-template-host";
 import { TightenPausesHost } from "@/editing/components/tighten-pauses-dialog";
@@ -77,7 +76,6 @@ export default function Editor() {
 					</div>
 					<MigrationDialog />
 					<EditingElsewhereDialog />
-					<ChangelogNotification />
 					<FullVersionsWindow />
 					<SplitLayoutHost />
 					<PickCharacterHost />

@@ -1,5 +1,4 @@
 import type { NextConfig } from "next";
-import { withContentCollections } from "@content-collections/next";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { lstatSync, unlinkSync } from "node:fs";
@@ -80,7 +79,7 @@ const nextConfig: NextConfig = {
 		outputFileTracingExcludes: {
 			"/**": [
 				"./src/**", "./scripts/**", "./migrations/**", "./public/**", "./*.ts", "./*.mjs", "./*.jsonc", "./*.toml", "./components.json", "./tsconfig.json", "./test-wasm-setup.js",
-				"./node_modules/typescript/**", "./node_modules/@content-collections/**", "./node_modules/opencut-wasm/**",
+				"./node_modules/typescript/**", "./node_modules/opencut-wasm/**",
 				"../../workspace/**", "../../docs/**", "../../rust/**", "../../script/**",
 			],
 		},
@@ -130,4 +129,4 @@ const nextConfig: NextConfig = {
 	},
 };
 
-export default withContentCollections(nextConfig);
+export default nextConfig;
