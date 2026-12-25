@@ -138,9 +138,10 @@ export async function act(args: Args, context: Context) {
 	}
 	for (const [name, { glb }] of things) if (held.has(name)) models.set(name, await modelSource(projectId, name, glb, context)); else notes.push(`${name} is in nobody's hand: give it to somebody with holds or take-out.`);
 	const built = buildAnimation(animation as Animation, { canvas, id, assets: { character: (who) => ({ ...models.get(who)!, own: byName.get(who)!.own }), thing: (name) => ({ ...models.get(name)!, own: things.get(name)!.own }), place: () => ({}), sky: () => ({}) } });
-	const elements = (built.scenes[0].compound as { elements: AgentElement[] }).elements, ids = stage.clips.flatMap(({ agentId }) => agentId ?? []);
+	const elements = (built.scenes[0].compound as { elements: AgentElement[] }).elements, before = stage.clips.filter(({ agentId }) => names.some((who) => agentId?.startsWith(heldBy(id, who))));
 	const ops: Args[] = [
-		...ids.filter((each) => names.some((who) => each.startsWith(heldBy(id, who)))).map((agentId) => ({ op: "delete", match: { agentId } })),
+		// By their own id: a scene of the same name can hold things called the same.
+		...before.map((held) => ({ op: "delete", match: { id: held.id } })),
 		...cast.flatMap((each, i): Args[] => {
 			const source = models.get(each.name)!, match = { id: each.clip.id };
 			return [

@@ -83,6 +83,8 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L069 | A clip was added longer than its file: the picture stood still, or the sound stopped, and nothing said so. | #2226 | `apps/web/src/agent/quiet-mistakes.test.ts` › a clip longer than its file is told, one that starts after its end is refused (L069) |
 | L070 | A length was sent as text and left out, so the whole file was placed. | #2226 | `apps/web/src/agent/quiet-mistakes.test.ts` › seconds sent as text are refused, not left out (L070) |
 | L071 | A cut meant for the music took the time out of every track. | #2226 | `apps/web/src/agent/quiet-mistakes.test.ts` › cut and animate refuse what they do not take: a cut meant for one clip does not cut every track (L071) |
+| L072 | Making an animation or a story deleted another one whose name was in the same letters an id cannot have, or began with the same 40. | #2227 | `apps/web/src/agent/acting/make.test.ts` › two names never share an id, so making one does not take the other away (L072) |
+| L073 | In one of two scenes of the same name, a thing that was no longer in the acting stayed in the hand. | #2227 | `apps/web/src/agent/acting/act.test.ts` › in one of two scenes of the same name, acting anew takes its own things away (L073) |
 
 ## Scorecard
 

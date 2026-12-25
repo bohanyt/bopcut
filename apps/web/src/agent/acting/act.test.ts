@@ -158,6 +158,25 @@ test("asked again, they start from where they stood and act anew", async () => {
 	expect(sent.map(({ op }) => op)).toEqual(["delete", "replace-media", "set"]);
 });
 
+test("in one of two scenes of the same name, acting anew takes its own things away (L073)", async () => {
+	const id = await project(), elements = CONTENT.map((clip) => ({ ...clip, agent_id: undefined })), { root, scenes } = await readReviewableProject(id, signal);
+	const more = [2, 9].map((start) => ({ op: "add", element: { name: "Shop", start: start + 6, duration: 6, compound: { space: "3d", elements } }, track: { name: "Shops", type: "video" } }));
+	const added = drafted([root!, ...scenes.filter((scene) => scene.id !== root!.id)], more);
+	expect((added.results as { ok: boolean }[]).every(({ ok }) => ok)).toBe(true);
+	await save(id, added.scenes);
+	await fs.writeFile(path.join(workspace, "card.glb"), box([0.3, 0.2, 0.01]));
+	const shops = contentOf((await readReviewableProject(id, signal)).root!.tracks).clips.filter(({ name }) => name === "Shop");
+	expect(shops).toHaveLength(2);
+	const cards = async () => { const { scenes: all } = await readReviewableProject(id, signal); return shops.map(({ sceneId }) => contentOf(all.find((scene) => scene.id === sceneId)!.tracks).clips.filter(({ name }) => name === "Card").length); };
+	const story = (scene: string, when: number) => ({ scene, things: [{ name: "Card", model: "card.glb" }], characters: [{ name: "tenant", holds: "card" }], actions: [{ who: "tenant", do: "wave", when }] });
+	await doing(id, story(shops[0].id, 10));
+	await doing(id, story(shops[1].id, 17));
+	expect(await cards()).toEqual([1, 1]);
+	// The first acts without the card: that one goes, and the other scene keeps its own.
+	await doing(id, { scene: shops[0].id, actions: [{ who: "tenant", do: "wave", when: 10 }] });
+	expect(await cards()).toEqual([0, 1]);
+});
+
 test("a card goes into the slot of a machine that is there, on the side the slot is on", async () => {
 	const id = await project();
 	await fs.writeFile(path.join(workspace, "card.glb"), box([0.3, 0.2, 0.01]));

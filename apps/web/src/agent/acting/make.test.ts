@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { buildBlockyCharacter } from "@/model3d/blocky-character";
 import { drawSkin } from "@/model3d/draw-skin";
-import { drawnInstead } from "./make";
+import { storyId } from "../story/make";
+import { drawnInstead, nameId } from "./make";
 
 test("a character in the files is told about when one was drawn in its place (L050)", async () => {
 	const root = await fs.mkdtemp(path.join(os.tmpdir(), "drawn-")), look = { shirt: "red" } as const, character = buildBlockyCharacter(drawSkin({}));
@@ -19,5 +20,18 @@ test("a character in the files is told about when one was drawn in its place (L0
 		expect(await told({ name: "Joe", skin: "people/uncle-joe.glb" }, { name: "AuntJoe" }, { name: "Ben" }, { name: "Ann" })).toEqual([]);
 	} finally {
 		await fs.rm(root, { recursive: true, force: true });
+	}
+});
+
+test("two names never share an id, so making one does not take the other away (L072)", () => {
+	expect(nameId("The  Cafe!")).toBe("the-cafe");
+	expect(nameId("Café")).toBe("cafe");
+	const long = "A very long name of an animation for the shop", names = ["日本語", "Привет", "日本語 2", "Привет 2", "!!!", "Cat 🐈", "Cat", "Bø", "B", `${long} part 1`, `${long} part 2`];
+	for (const id of [nameId, storyId]) {
+		const ids = names.map((name) => id(name));
+		expect(new Set(ids).size).toBe(names.length);
+		for (const each of ids) expect(each).toMatch(/^[a-z0-9][a-z0-9-]{0,39}$/);
+		// The same name, written the same but for its case and the spaces around it, is made again.
+		expect(names.map((name) => id(` ${name.toUpperCase()} `))).toEqual(ids);
 	}
 });

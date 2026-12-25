@@ -52,7 +52,17 @@ export type Context = { filesRoot: string; workspace: string; words?: Omit<Words
 /** Colors for people described without one, so that no two look the same. */
 const SHIRTS = ["blue", "red", "green", "yellow", "purple", "orange"];
 
-export const slug = (name: string) => name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "animation";
+const plainName = (name: string) => name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+export const slug = (name: string) => plainName(name).slice(0, 40) || "animation";
+/**
+ * The id of what is made under a name, up to `most` letters: making it again replaces it, so two names never share
+ * one. A name that is too long, or in letters an id cannot have, gets a mark of its own at the end.
+ */
+export function nameId(name: string, most = 40, without = "animation"): string {
+	const plain = plainName(name), whole = name.trim().toLowerCase().normalize("NFC");
+	if (plain && plain.length <= most && !/(?![a-z0-9])[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(whole.normalize("NFKD"))) return plain;
+	return `${plain.slice(0, most - 7).replace(/-+$/, "") || without}-${createHash("sha256").update(whole).digest("hex").slice(0, 6)}`;
+}
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
 /** Everything wrong, in one answer, with where to go on. */
@@ -171,7 +181,7 @@ export async function makeAnimation(args: Args, context: Context) {
 	if (voice?.media && !given) problems.push("voice.media: only with the projectId it is in; use path for a file");
 	if (problems.length) throw refused(problems, given);
 
-	const id = slug(name as string);
+	const id = nameId(name as string);
 	const projectId = given ?? (await createProject({ name, shape: shape ?? "tall" })).projectId;
 	const before = await readReviewableProject(projectId, signal, { includeStaged: false });
 	if (!before.root) throw new Error("The project has no timeline.");

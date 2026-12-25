@@ -6,7 +6,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { sceneCanvas } from "@/timeline/mixes";
 import type { WordsOptions } from "@/transcription/hosted-words-server";
-import type { Args } from "../acting/make";
+import { type Args, nameId } from "../acting/make";
 import { earlierVersion, few, keepEdits, sent } from "../acting/remake";
 import { type Heard, laidOver, type Line, momentOf, spreadWords, timeLines, writtenAt } from "../acting/said";
 import { CLEAN_TAKES_LOUDNESS, CLEAN_TAKES_PEAK, ffmpegScan, type Scan } from "../clean-takes-server";
@@ -36,7 +36,7 @@ const LETTERS = 14;
 /** Seconds kept around the words of a recorded line. */
 const AIR = [0.08, 0.15] as const;
 
-export const storyId = (name: string) => `story-${name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 34) || "1"}`;
+export const storyId = (name: string) => `story-${nameId(name, 34, "video")}`;
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 const isText = (value: unknown): value is string => typeof value === "string" && !!value.trim();
 const refused = (problems: readonly string[], projectId?: string) => new Error(`Nothing was placed. Change ${problems.length === 1 ? "this" : `these ${problems.length} things`} and call make_story again${projectId ? ` with projectId ${projectId}` : ""}:\n${problems.map((problem) => `- ${problem}`).join("\n")}`);
