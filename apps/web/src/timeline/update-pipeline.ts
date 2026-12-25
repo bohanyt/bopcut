@@ -14,6 +14,7 @@ import type { ElementRef, RetimeConfig, SceneTracks, TimelineElement, TimelineTr
 import { isRetimableElement } from "@/timeline";
 import { isSeparatedAudioOf, isSourceAudioSeparated } from "@/timeline/audio-separation";
 import { isLockedElement } from "@/timeline/lock";
+import { followSeparatedAudio } from "@/timeline/separated-audio-follow";
 import {
 	findTrackInSceneTracks,
 	updateElementInSceneTracks,
@@ -127,9 +128,15 @@ export function applyElementRetime({
 	});
 	if (blocked) return "locked";
 	// A video whose sound was extracted: its separated audio keeps playing what the picture shows.
-	return element.type === "video" && next.type === "video" && isSourceAudioSeparated({ element })
-		? followSeparatedAudio({ tracks: updated, video: element, next, rippleEnabled, boundaryIdPrefix, fps })
+	const heard = element.type === "video" && next.type === "video" && isSourceAudioSeparated({ element })
+		? retimeSeparatedAudio({ tracks: updated, video: element, next, rippleEnabled, boundaryIdPrefix, fps })
 		: updated;
+	if (heard === null || heard === "locked") return heard;
+	// And that of the videos ripple moved goes with them.
+	const before = new Map(track.elements.map((candidate) => [candidate.id, candidate]));
+	const moved = findTrackInSceneTracks({ tracks: updated, trackId })!.elements
+		.filter((candidate) => candidate.id !== elementId && candidate.startTime !== before.get(candidate.id)?.startTime);
+	return followSeparatedAudio({ tracks: heard, before, moved, from: tracks }).tracks;
 }
 
 /**
@@ -139,7 +146,7 @@ export function applyElementRetime({
  * its track pushes the later clips back with ripple, and refuses the change (null) without it; with
  * ripple, pushing them into a locked clip is refused too ("locked").
  */
-function followSeparatedAudio({ tracks, video, next, rippleEnabled, boundaryIdPrefix, fps }: {
+function retimeSeparatedAudio({ tracks, video, next, rippleEnabled, boundaryIdPrefix, fps }: {
 	tracks: SceneTracks;
 	video: TimelineElement & { type: "video" };
 	next: TimelineElement & { type: "video" };

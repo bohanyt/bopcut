@@ -8,6 +8,7 @@ import { animationsOfCopy } from "@/timeline/property-follow";
 import { EditorCore } from "@/core";
 import type { SceneTracks, TScene, TimelineElement, TimelineTrack, TrackType } from "@/timeline";
 import type { ElementClipboardItem } from "@/clipboard";
+import type { RippleScope } from "@/ripple";
 import { generateUUID } from "@/utils/id";
 import {
 	applyPlacement,
@@ -32,6 +33,7 @@ import {
 	addMediaTime,
 	type MediaTime,
 	maxMediaTime,
+	mediaTime,
 	subMediaTime,
 	ZERO_MEDIA_TIME,
 } from "@/wasm";
@@ -62,7 +64,7 @@ export class PasteCommand extends Command {
 		this.scenes = scenes;
 	}
 
-	execute(): CommandResult | undefined {
+	execute({ ripple }: { ripple?: RippleScope } = {}): CommandResult | undefined {
 		if (this.clipboardItems.length === 0) return undefined;
 
 		const editor = EditorCore.getInstance();
@@ -73,6 +75,30 @@ export class PasteCommand extends Command {
 				? createElementSelectionResult(this.pastedElements)
 				: undefined;
 		}
+		this.result = this.pasteAt(this.savedState, this.time);
+		// With the gaps on Main closed, clips pasted after its end go right at it: what was copied with them goes there too.
+		const past = ripple === "main" ? this.pastMainsEnd(this.savedState, this.result.tracks) : 0;
+		if (past > 0) this.result = this.pasteAt(this.savedState, maxMediaTime({ a: ZERO_MEDIA_TIME, b: subMediaTime({ a: this.time, b: mediaTime({ ticks: past }) }) }));
+		applyCopiedScenes({ ...this.result });
+
+		if (this.pastedElements.length > 0) {
+			return createElementSelectionResult(this.pastedElements);
+		}
+		return undefined;
+	}
+
+	/** How long after everything on Main the first of the clips pasted there starts (ticks). */
+	private pastMainsEnd(before: SceneTracks, { main }: SceneTracks): number {
+		if (main.locked) return 0;
+		const pasted = new Set(this.pastedElements.map(({ elementId }) => elementId));
+		const starts = main.elements.flatMap(({ id, startTime }) => (pasted.has(id) ? [startTime as number] : []));
+		if (starts.length === 0) return 0;
+		return Math.min(...starts) - Math.max(0, ...before.main.elements.map(({ startTime, duration }) => startTime + duration));
+	}
+
+	/** The tracks with a copy of the clips from `time` on, and the nested scenes made for it. */
+	private pasteAt(before: SceneTracks, time: MediaTime): { tracks: SceneTracks; scenes: TScene[] } {
+		const editor = EditorCore.getInstance();
 		this.pastedElements = [];
 
 		// A transition copied with its clip does not decide where the paste starts: the clip does, so
@@ -86,7 +112,7 @@ export class PasteCommand extends Command {
 			(anchors[0] ?? this.clipboardItems[0]).element.startTime,
 		);
 
-		let updatedTracks = this.savedState;
+		let updatedTracks = before;
 		const itemsByTrackId = groupClipboardItemsByTrackId({
 			clipboardItems: this.clipboardItems,
 		});
@@ -96,13 +122,13 @@ export class PasteCommand extends Command {
 			elements: buildPastedElements({
 				items: this.clipboardItems,
 				minStart,
-				time: this.time,
+				time,
 			}),
 			// The copy-time snapshot wins over the current scenes.
 			sourceScenes: [...editor.scenes.getScenes(), ...this.scenes],
-			into: { tracks: this.savedState, scenes: editor.scenes.getScenes() },
+			into: { tracks: before, scenes: editor.scenes.getScenes() },
 		});
-		const pastedElements = linkPastedTransitions({ items: this.clipboardItems, pasted: deepCopy.elements, there: elementsById(this.savedState) });
+		const pastedElements = linkPastedTransitions({ items: this.clipboardItems, pasted: deepCopy.elements, there: elementsById(before) });
 		const pastedByItem = new Map(
 			this.clipboardItems.map((item, index) => [item, pastedElements[index]]),
 		);
@@ -177,13 +203,7 @@ export class PasteCommand extends Command {
 			scenes: deepCopy.scenes,
 			elements: placed,
 		});
-		this.result = { tracks: updatedTracks, scenes: copiedScenes };
-		applyCopiedScenes({ ...this.result });
-
-		if (this.pastedElements.length > 0) {
-			return createElementSelectionResult(this.pastedElements);
-		}
-		return undefined;
+		return { tracks: updatedTracks, scenes: copiedScenes };
 	}
 
 	undo(): void {

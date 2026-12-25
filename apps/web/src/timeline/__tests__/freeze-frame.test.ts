@@ -53,6 +53,25 @@ describe("freeze frame", () => {
 		expect(timing(rippled.tracks.overlay[0].elements)).toEqual([["flash", "graphic", 5.75, 0.5, 0]]);
 	});
 
+	test("the clip's captions stay on their words and what is attached to it on both parts, with and without ripple editing", () => {
+		const caption = (id: string, start: number, of: string) => ({
+			...text(id, start, 2), captionOf: of, params: { content: "one two" },
+			caption: { words: [{ text: "one", start: 0.2, end: 0.8 }, { text: "two", start: 1.2, end: 1.8 }], approximate: false },
+		}) as unknown as TimelineElement;
+		const rest = { x: 0, y: 0, scaleX: 1, scaleY: 1, rotate: 0, z: 0, rotateX: 0, rotateY: 0 };
+		const sticker = { ...text("sticker", 0, 1), attachedTo: { to: ["A"], rest } } as unknown as TimelineElement;
+		const before = tracks([video("A", 0, 8), video("B", 8, 4)], [sticker, caption("over", 1, "A"), caption("late", 5, "A"), caption("b", 9, "B")]);
+		for (const ripple of [false, true]) {
+			n = 0;
+			const result = freezeFrameTracks({ tracks: before, trackId: "t-main", elementId: "A", at: T(2), duration: T(2), mediaId: "m", newId, ripple })!;
+			const [holding, ...captions] = result.tracks.overlay[0].elements;
+			expect(captions.map((each) => [each.params.content, s(each.startTime), (each as { captionOf?: string }).captionOf])).toEqual([
+				["one", 1, "A"], ["two", 4.2, "new-1"], ["one two", 7, "new-1"], ["one two", 11, "B"],
+			]);
+			expect(holding.attachedTo?.to).toEqual(["A", "new-1"]);
+		}
+	});
+
 	test("with ripple editing, what starts after the freeze moves on every track", () => {
 		const before = tracks([video("A", 0, 4)], [text("early", 0, 1), text("late", 3, 1)]);
 		const result = freezeFrameTracks({ tracks: before, trackId: "t-main", elementId: "A", at: T(1.5), duration: T(2), mediaId: "m", newId, ripple: true })!;

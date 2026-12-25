@@ -7,7 +7,7 @@ import type { AnimationPath } from "@/animation/types";
 import { masksAt } from "@/masks/at-time";
 import type { ImageElement, SceneTracks, TimelineElement, VideoElement } from "@/timeline";
 import { splitElementAt } from "@/timeline/split";
-import { followTransitionSources } from "@/timeline/transition-link";
+import { followClipLinks, isLinkedCaption } from "@/timeline/caption-link";
 import { isLockedElement } from "@/timeline/lock";
 import { EQ_PARAM_KEYS } from "@/media/audio-eq";
 import { AUDIO_CHAIN_PARAM_KEYS } from "@/media/audio-chain";
@@ -35,7 +35,7 @@ export const DEFAULT_FREEZE_SECONDS = 2;
 /** Params of a video that only concern its sound: a still has none. */
 const SOUND_PARAMS = ["volume", "fadeIn", "fadeOut", "muted", "audioEffect", "audioEffectAmount", "pitch", ...EQ_PARAM_KEYS, ...COMP_PARAM_KEYS, ...SAT_PARAM_KEYS, ...REV_PARAM_KEYS, ...DYNAMICS_PARAM_KEYS, ...AUDIO_CHAIN_PARAM_KEYS];
 
-type ClipTrack = { id: string; elements: TimelineElement[] };
+type ClipTrack = { id: string; locked?: boolean; elements: TimelineElement[] };
 
 function tracksOf(tracks: SceneTracks): ClipTrack[] {
 	return [tracks.main, ...tracks.overlay, ...tracks.audio] as ClipTrack[];
@@ -67,9 +67,9 @@ function stillParams(from: VideoElement): ImageElement["params"] {
  * The tracks with a freeze frame at `at` (timeline time, inside the clip, or at its start): the part
  * before stays, a still of the frame at `at` holds for `duration`, then the rest of the clip plays. What
  * starts at or after `at` on the clip's track moves right by `duration`; with `ripple`, on every track.
- * Transition parts move with the clips they lead into. Null when `at` is not inside the clip.
+ * Transition parts move with the clips they lead into, captions with the words of theirs. `space`: in a 3D scene. Null when `at` is not inside the clip.
  */
-export function freezeFrameTracks({ tracks, trackId, elementId, at, duration, mediaId, newId, ripple = false }: {
+export function freezeFrameTracks({ tracks, trackId, elementId, at, duration, mediaId, newId, ripple = false, space }: {
 	tracks: SceneTracks;
 	trackId: string;
 	elementId: string;
@@ -79,6 +79,7 @@ export function freezeFrameTracks({ tracks, trackId, elementId, at, duration, me
 	mediaId: string;
 	newId: () => string;
 	ripple?: boolean;
+	space?: boolean;
 }): { tracks: SceneTracks; stillId: string; afterId: string } | null {
 	const clip = findVideoClip(tracks, trackId, elementId);
 	if (!clip || at < clip.startTime || at >= clip.startTime + clip.duration || duration <= 0) return null;
@@ -105,6 +106,9 @@ export function freezeFrameTracks({ tracks, trackId, elementId, at, duration, me
 		...(clip.masks?.length ? { masks: structuredClone(masksAt(right.masks, right.animations, 0)) } : {}),
 	};
 	const later = (element: TimelineElement) => ({ ...element, startTime: (element.startTime + duration) as MediaTime });
+	const there = new Set(tracksOf(tracks).flatMap(({ elements }) => elements.map(({ id }) => id)));
+	// Where such a caption goes is up to the clip that speaks it (followClipLinks).
+	const followsVoice = (element: TimelineElement) => isLinkedCaption(element) && !element.locked && there.has(element.captionOf);
 	const move = <T extends ClipTrack>(track: T): T => {
 		if (track.id === trackId) {
 			const elements = track.elements.flatMap((element): TimelineElement[] => {
@@ -114,12 +118,13 @@ export function freezeFrameTracks({ tracks, trackId, elementId, at, duration, me
 			return { ...track, elements };
 		}
 		if (!ripple) return track;
-		return { ...track, elements: track.elements.map((element) => element.startTime >= at ? later(element) : element) };
+		return { ...track, elements: track.elements.map((element) => element.startTime >= at && !(followsVoice(element) && !track.locked) ? later(element) : element) };
 	};
 	return {
-		tracks: followTransitionSources({
+		tracks: followClipLinks({
 			before: tracks,
 			after: { ...tracks, main: move(tracks.main), overlay: tracks.overlay.map(move), audio: tracks.audio.map(move) },
+			space,
 		}),
 		stillId,
 		/** The part of the clip that plays after the still (the clip itself when frozen at its start). */

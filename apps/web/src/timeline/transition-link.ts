@@ -18,7 +18,7 @@ import { type Attachment, attachmentOfCopy } from "@/attach/follow";
 import { getNormalizedCubicBezierForScalarSegment } from "@/animation/curve-bridge";
 import { applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
 import { isElementSilent } from "@/timeline/audio-state";
-import { withoutSlideIn } from "@/timeline/slide-in";
+import { withoutSlideIn, withSlideInKept } from "@/timeline/slide-in";
 import { looksChanged, looksFollowed } from "@/timeline/transition-looks";
 import { isTrackSilent } from "@/timeline/track-capabilities";
 import { trackHasEffects } from "@/media/track-sound";
@@ -395,11 +395,14 @@ export function continues({ source, piece }: { source: TimelineElement; piece: T
  */
 export function followTransitionSources({ before, after }: { before: SceneTracks; after: SceneTracks }): SceneTracks {
 	if (before === after) return after;
-	return withoutLostSlides({ before, after: followParts({ before, after }) });
+	return withSlidesInPlace({ before, after: followParts({ before, after }) });
 }
 
-/** `after` with the clips that lost a slide into them (`before` still had it) in their own place from the start. */
-function withoutLostSlides({ before, after }: { before: SceneTracks; after: SceneTracks }): SceneTracks {
+/**
+ * `after` with the clips that lost a slide into them (`before` still had it) in their own place from the start,
+ * and those that still have it coming in at their start, whatever was trimmed off it and at whatever speed.
+ */
+function withSlidesInPlace({ before, after }: { before: SceneTracks; after: SceneTracks }): SceneTracks {
 	const slides = (tracks: SceneTracks) => tracksOf(tracks).flatMap((track) => (track.elements as TimelineElement[]).flatMap((part) => {
 		const type = isPart(part) ? transitionPartType(part) : undefined;
 		const slide = type && SLIDE_IN[type];
@@ -408,12 +411,21 @@ function withoutLostSlides({ before, after }: { before: SceneTracks; after: Scen
 	const had = slides(before);
 	if (had.length === 0) return after;
 	const left = slides(after);
-	const kept = new Set(left.map(({ part }) => part.id));
-	const gone = had.filter(({ part }) => !kept.has(part.id));
-	if (gone.length === 0) return after;
+	const kept = new Map(left.map(({ part }) => [part.id, part]));
 	const was = indexById(before);
 	const now = indexById(after);
 	const cleared = new Map<string, TimelineElement>();
+	for (const { part, type } of had) {
+		const partNow = kept.get(part.id);
+		const from = partNow && sourceOf({ part, byId: was })?.element;
+		const clip = partNow && sourceOf({ part: partNow, byId: now });
+		if (!from || !clip || clip.element === from || clip.element.locked || clip.track.locked) continue;
+		// Its footage plays from where it did, at its speed: its keys are where they were.
+		if (clip.element.id === from.id && clip.element.trimStart === from.trimStart && sameSpeed(retimeOf(clip.element), retimeOf(from))) continue;
+		const slid = withSlideInKept({ element: from, part, type, now: clip.element });
+		if (slid !== clip.element) cleared.set(slid.id, slid);
+	}
+	const gone = had.filter(({ part }) => !kept.has(part.id));
 	for (const { part, type, path } of gone) {
 		const into = sourceOf({ part, byId: was });
 		const clip = into && (cleared.get(into.element.id) ?? now.get(into.element.id)?.element);

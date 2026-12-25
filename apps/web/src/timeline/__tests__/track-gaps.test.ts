@@ -11,6 +11,7 @@ const { EditorCore } = await import("@/core");
 const { closeTrackGaps, gapAt, trackGaps } = await import("../track-gaps");
 const { closeAllGaps, closeGapAt, closeGapAtPlayhead, closeMainStartGap } = await import("../close-gaps");
 const { showMainStartHint } = await import("../main-start");
+const { SplitElementsCommand } = await import("@/commands/timeline");
 const { PasteCommand } = await import("@/commands/timeline/clipboard/paste");
 
 const restore: Array<() => void> = [];
@@ -274,6 +275,43 @@ describe("ripple on Main (#1722)", () => {
 		// An agent's keeps its time, as on the server.
 		editor.command.asAgent(() => paste(20));
 		expect(sorted()).toEqual([0, 3, 5, 20]);
+	});
+
+	test("a clip cut or deleted together with its caption: that caption's words, and the later captions, stay on their speech", () => {
+		const caption = (id: string, start: number, of: string): TextElement => ({
+			...text(id, start, 2), captionOf: of, params: { content: "one two" },
+			caption: { words: [{ text: "one", start: 0.2, end: 0.8 }, { text: "two", start: 1.2, end: 1.8 }], approximate: false },
+		});
+		for (const scope of ["main", "all"] as const) {
+			const tracks = tracksWith({ main: [video("a", 0, 10), video("b", 10, 4)], overlay: [caption("cap-a", 4, "a"), caption("cap-b", 11, "b")] });
+			const editor = rippling(tracks);
+			editor.command.rippleScope = scope;
+			const both = [{ trackId: "t-main", elementId: "a" }, { trackId: "t-over", elementId: "cap-a" }];
+			const captions = () => editor.scenes.getActiveScene().tracks.overlay[0].elements.map((each) => [each.params.content, s(each.startTime)]);
+			// Q at 5 s: the first 5 s of the clip go, with the first word.
+			editor.command.execute({ command: new SplitElementsCommand({ elements: both, splitTime: t(5), retainSide: "right" }) });
+			expect(mainOf(editor).map(([, at]) => at)).toEqual([0, 5]);
+			expect(captions()).toEqual([["two", 0], ["one two", 6]]);
+			editor.command.undo();
+			expect(editor.scenes.getActiveScene().tracks).toEqual(tracks);
+			editor.timeline.deleteElements({ elements: both });
+			expect(now(editor)).toMatchObject({ "t-main": [["b", 0]], "t-over": [["cap-b", 1]] });
+			EditorCore.reset();
+		}
+	});
+
+	test("what is pasted with a clip after Main's end goes to its end with it", () => {
+		const editor = rippling(tracksWith({ main: [video("a", 0, 2)] }));
+		const { id: _, ...clip } = video("copy", 0, 3);
+		const { id: __, ...title } = text("title", 1, 1);
+		editor.command.execute({ command: new PasteCommand({ time: t(40), clipboardItems: [
+			{ trackId: "t-main", trackType: "video", layer: 0, element: clip } as ElementClipboardItem,
+			{ trackId: "t-over", trackType: "text", layer: 1, element: title } as ElementClipboardItem,
+		] }) });
+		expect(mainOf(editor).map(([, at]) => at)).toEqual([0, 2]);
+		expect(now(editor)["t-over"].map(([, at]) => at)).toEqual([3]);
+		editor.command.undo();
+		expect(now(editor)).toEqual({ "t-main": [["a", 0]], "t-over": [], "t-sound": [] });
 	});
 
 	test("what an agent does there leaves gaps, as on the server", () => {

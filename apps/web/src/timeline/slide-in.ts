@@ -2,6 +2,7 @@
 // belong to the transition and go with it (pure).
 import { isScalarChannel } from "@/animation/interpolation";
 import { getChannel, removeElementKeyframe } from "@/animation/keyframes";
+import type { ScalarChannel } from "@/animation/types";
 import type { TimelineElement } from "@/timeline";
 import { SLIDE_IN, type TransitionType } from "@/timeline/transition-types";
 
@@ -18,17 +19,41 @@ function keysOf(element: TimelineElement, path: string) {
  * width or height of the canvas the slide was made on, whatever its size is now. Keys the person added later
  * stay, also ones inside the slide.
  */
-export function withoutSlideIn({ element, part, type }: { element: TimelineElement; part: TimelineElement; type: TransitionType | undefined }): TimelineElement {
-	const slide = type && SLIDE_IN[type];
+export function withoutSlideIn({ element, part, type }: SlidInto): TimelineElement {
+	const slide = slideInOf({ element, part, type });
 	if (!slide) return element;
+	let animations = element.animations;
+	for (const { id } of slide.keys) animations = removeElementKeyframe({ animations, propertyPath: slide.path, keyframeId: id });
+	return { ...element, animations } as TimelineElement;
+}
+
+type SlidInto = { element: TimelineElement; part: TimelineElement; type: TransitionType | undefined };
+
+/** The two keys the part gave the clip to come in with (see withoutSlideIn), and the position they are of. */
+function slideInOf({ element, part, type }: SlidInto) {
+	const slide = type && SLIDE_IN[type];
+	if (!slide) return undefined;
 	const leaving = keysOf(part, slide.path);
-	if (leaving.length < 2) return element;
+	if (leaving.length < 2) return undefined;
 	const keys = keysOf(element, slide.path);
 	const first = keys[0];
 	const second = keys.find((key) => Math.abs(key.time - part.duration) <= 1) ?? keys[1];
 	const travel = leaving[0].value - leaving[leaving.length - 1].value;
-	if (!first || !second || first === second || first.time !== 0 || Math.abs(first.value - second.value - travel) > 0.5) return element;
-	let animations = removeElementKeyframe({ animations: element.animations, propertyPath: slide.path, keyframeId: first.id });
-	animations = removeElementKeyframe({ animations, propertyPath: slide.path, keyframeId: second.id });
-	return { ...element, animations } as TimelineElement;
+	if (!first || !second || first === second || first.time !== 0 || Math.abs(first.value - second.value - travel) > 0.5) return undefined;
+	return { path: slide.path, keys: [first, second] };
+}
+
+/**
+ * The clip `now`, which was `element` before an edit moved its footage under it (a trim of its start, another
+ * speed): its other keys went with the footage, but it still comes in at its start, with the transition.
+ */
+export function withSlideInKept({ now, ...was }: SlidInto & { now: TimelineElement }): TimelineElement {
+	const slide = slideInOf(was);
+	const channel = slide && (now.animations?.[slide.path] as ScalarChannel | undefined);
+	if (!slide || !channel) return now;
+	const [first, second] = slide.keys;
+	const rest = channel.keys.filter((key) => key.id !== first.id && key.id !== second.id && key.time !== first.time && key.time !== second.time);
+	const keys = [...slide.keys, ...rest].sort((a, b) => a.time - b.time);
+	if (keys.length === channel.keys.length && keys.every((key, i) => key.id === channel.keys[i].id && key.time === channel.keys[i].time)) return now;
+	return { ...now, animations: { ...now.animations, [slide.path]: { ...channel, keys } } } as TimelineElement;
 }

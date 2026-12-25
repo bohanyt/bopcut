@@ -50,7 +50,7 @@ export function fineTrimOp(ctx: DraftContext, op: OpOf<FineTrimKind>, result: an
 	if (isTransitionPart(hit.element)) throw new Error(`${kind}: that is a transition part; match the clip it belongs to`);
 	const tracks = sceneOf(hit.sceneId).tracks;
 	const elementOf = (id: string) => orderedTracks(tracks).flatMap((track): TimelineElement[] => track.elements).find((element) => element.id === id);
-	const trim = startFineTrim({ tracks, scenes: ctx.list, kind, ref: { trackId: hit.track.id, elementId: hit.element.id }, edge: op.edge, sound: op.sound, fps });
+	const trim = startFineTrim({ tracks, scenes: ctx.list, kind, ref: { trackId: hit.track.id, elementId: hit.element.id }, edge: op.edge, sound: op.sound, space: sceneOf(hit.sceneId).space === "3d", fps });
 	if ("refused" in trim) {
 		const clip = elementOf(trim.elementId);
 		if (trim.refused === "locked" && clip) throw lockedClipError(clip);

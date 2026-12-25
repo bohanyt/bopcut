@@ -64,6 +64,31 @@ describe("a slide that goes takes its slide-in off the clip", () => {
 		}
 	});
 
+	test("the clip still comes in at its start with another speed, or its beginning trimmed or cut off", () => {
+		const slide = (tracks: SceneTracks) => {
+			const into = tracks.main.elements.find(({ id }) => id === partIn(tracks)?.transitionOf)!;
+			return (into.animations?.["transform.positionX"] as { keys: { time: number; value: number }[] }).keys.map(({ time, value }) => [s(time), value]);
+		};
+		const B = { trackId: "t-main", elementId: "B" };
+		const edits: ((editor: ReturnType<typeof load>) => void)[] = [
+			(editor) => { editor.timeline.updateElementRetime({ ...B, retime: { rate: 0.5 } }); },
+			(editor) => { editor.timeline.updateElementRetime({ ...B, retime: { rate: 1.5 } }); },
+			(editor) => { editor.timeline.updateElements({ updates: [{ ...B, patch: { startTime: T(2.5), duration: T(1.5), trimStart: T(0.5) } }] }); },
+			(editor) => { editor.command.execute({ command: new SplitElementsCommand({ elements: [B], splitTime: T(3), retainSide: "right" }) }); },
+		];
+		for (const edit of edits) {
+			const editor = load(withTransition("slide-left"));
+			editor.command.rippleScope = "main";
+			const before = editor.scenes.getActiveScene().tracks;
+			const length = s(partIn(before)!.duration);
+			expect(slide(before)).toEqual([[0, 1080], [length, 0]]);
+			edit(editor);
+			expect(slide(editor.scenes.getActiveScene().tracks)).toEqual([[0, 1080], [length, 0]]);
+			editor.command.undo();
+			expect(editor.scenes.getActiveScene().tracks).toEqual(before);
+		}
+	});
+
 	test("not when another slide takes its place, on a locked clip, or when a crossfade goes", () => {
 		const scenes = withTransition("slide-left");
 		const again = draft({ scenes, ops: [{ op: "transition", match: { agentId: "B" }, type: "slide-left", duration: 0.2, replace: true } as DraftOp] })[0].tracks;
