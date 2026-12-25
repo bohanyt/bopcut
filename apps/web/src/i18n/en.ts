@@ -3174,6 +3174,7 @@ export const en = {
 	"timeline.selectOneCompound": "Select one compound clip to break apart",
 	"clipboard.attributesNoSource": "Copy a clip first (Ctrl+C), then select the clips that should take its settings.",
 	"clipboard.attributesNothing": "The copied clip has only default settings: there is nothing to paste.",
+	"clipboard.attributesKeyed": "Left as their keyframes have them: {names}",
 	"clipboard.attributesPasted": "Settings pasted onto {updated} clips ({skipped} of another kind skipped)",
 	"clipboard.easingNoSource": "The copied keyframe has no easing to paste: it is the last of its property, or its value does not change to the next. Copy a keyframe that moves on to another value.",
 	"clipboard.easingNoKeyframes": "Select the keyframes that should take the copied easing.",

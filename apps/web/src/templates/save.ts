@@ -13,7 +13,7 @@ import { buildDefaultParamValues, getBuiltInElementParams } from "@/params/regis
 import { CURRENT_PROJECT_VERSION } from "@/services/storage/migrations/version";
 import { calculateTotalDuration } from "@/timeline";
 import type { CompoundElement, SceneTracks, TimelineElement, TScene } from "@/timeline";
-import { clipElementToRange } from "@/timeline/compound";
+import { clipElementToRange, withoutCutFades } from "@/timeline/compound";
 import { animationsOfCopy, followingOnly, letPropertiesGo } from "@/timeline/property-follow";
 import { isTransitionPart, transitionPartType } from "@/timeline/transition-link";
 import { isMixType } from "@/timeline/transition-types";
@@ -29,7 +29,10 @@ import type { TemplateField, TemplateTarget } from "./types";
 export function shownContent(scene: TScene, clip: Pick<CompoundElement, "trimStart" | "duration">): TScene {
 	const rangeEnd = (clip.trimStart + clip.duration) as MediaTime;
 	if (clip.trimStart === 0 && calculateTotalDuration({ tracks: scene.tracks }) <= rangeEnd) return scene;
-	const cut = (element: TimelineElement) => clipElementToRange({ element, rangeStart: clip.trimStart, rangeEnd });
+	const cut = (element: TimelineElement) => {
+		const piece = clipElementToRange({ element, rangeStart: clip.trimStart, rangeEnd });
+		return piece && withoutCutFades(piece, element);
+	};
 	const staying = new Set(clipList(scene.tracks).filter(cut).map(({ id }) => id));
 	const stays = (_: TimelineElement, other: string) => staying.has(other);
 	const apart = letPropertiesGo({ tracks: letGo({ tracks: scene.tracks, space: scene.space === "3d", staysWith: stays }), staysWith: stays });

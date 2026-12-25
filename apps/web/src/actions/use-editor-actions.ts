@@ -55,6 +55,8 @@ import { cutMarkedRangeInEditor, markRangeIn, markRangeOut } from "@/editing/cut
 import { useRangeMarksStore } from "@/editing/range-marks-store";
 import { nextShuttleRate, shuttleLabel } from "./shuttle";
 import { pastedNames, planPasteAttributes } from "@/clipboard/paste-attributes";
+import { mediaHere } from "@/clipboard/media-here";
+import { elementLutIds, withElementMedia } from "@/timeline/element-media";
 import { planPasteEasing } from "@/clipboard/paste-easing";
 import { freezeFrameAtPlayhead } from "@/timeline/freeze-frame-action";
 import { slowDownHere } from "@/speed/components/slow-down-here";
@@ -801,11 +803,18 @@ export function useEditorActions() {
 				);
 				return;
 			}
-			const source = entry?.type === "elements" ? entry.items[0]?.element : undefined;
-			if (!source) {
+			const copied = entry?.type === "elements" ? entry.items[0]?.element : undefined;
+			if (entry?.type !== "elements" || !copied) {
 				toast.error(t("clipboard.attributesNoSource"));
 				return;
 			}
+			// A LUT is a file of the project the clip was copied in; the clip's own file does not come along.
+			const luts = mediaHere({ editor, mediaIds: elementLutIds(copied), files: entry.files });
+			if (!luts) {
+				toast.error(t("clipboard.missingMedia"));
+				return;
+			}
+			const source = withElementMedia(copied, luts);
 			const selected = editor.selection.getSelectedElements();
 			// Locked clips keep their look, as in the properties panel.
 			const locked = lockedRefs(editor.scenes.getActiveScene().tracks, selected);
@@ -819,7 +828,10 @@ export function useEditorActions() {
 			}
 			editor.command.named("history.pasteAttributes", () => editor.timeline.updateElements({ updates: plan.updates }));
 			toast.success(t("clipboard.attributesPasted", { updated: plan.updated.length, skipped: plan.skipped.length }), {
-				description: pastedNames(source).map((name) => t(name)).join(", "),
+				description: [
+					pastedNames(source).filter((name) => !plan.keyed.includes(name)).map((name) => t(name)).join(", "),
+					plan.keyed.length ? t("clipboard.attributesKeyed", { names: plan.keyed.map((name) => t(name)).join(", ") }) : "",
+				].filter(Boolean).join(". "),
 			});
 		},
 		undefined,

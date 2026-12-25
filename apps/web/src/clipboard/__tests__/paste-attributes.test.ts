@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { TimelineElement } from "@/timeline/types";
 import type { Effect } from "@/effects/types";
+import { mediaHere } from "../media-here";
 import { changedAttributes, pastedNames, planPasteAttributes } from "../paste-attributes";
 
 const caption = (id: string, content: string, params: Record<string, unknown> = {}) => ({
@@ -58,6 +59,46 @@ test("the copied clip's effects come along: one the clip has takes its settings,
 	// Two of the same kind are two on the other clip as well.
 	const twice = planPasteAttributes({ source: video("src", [blur("a", 1), blur("b", 2)]), targets: [{ track: { id: "t" }, element: video("x", [blur("mine", 9)]) }] });
 	expect((twice.updates[0].patch as { effects: Effect[] }).effects.map(({ params }) => params.intensity)).toEqual([1, 2]);
+});
+
+const shape = (id: string, params: Record<string, unknown>, definitionId = "rectangle") => ({
+	id, type: "graphic", name: id, definitionId, startTime: 0, duration: 1000, trimStart: 0, trimEnd: 0, params,
+}) as unknown as TimelineElement;
+const layer = (id: string, effectType: string, params: Record<string, unknown>) => ({
+	id, type: "effect", name: id, effectType, startTime: 0, duration: 1000, trimStart: 0, trimEnd: 0, params,
+}) as unknown as TimelineElement;
+const pasted = (source: TimelineElement, element: TimelineElement) => planPasteAttributes({ source, targets: [{ track: { id: "t" }, element }] });
+
+test("a shape gives its fill and corners to the same shape, an icon its color but not its picture", () => {
+	const source = shape("a", { fill: "#123456", cornerRadius: 30, opacity: 1 });
+	expect(pasted(source, shape("b", { fill: "#ffffff" })).updates).toEqual([{ trackId: "t", elementId: "b", patch: { params: { fill: "#123456", cornerRadius: 30 } } }]);
+	expect(pastedNames(source)).toHaveLength(2);
+	expect(pasted(source, shape("c", {}, "ellipse")).skipped).toHaveLength(1);
+	const icon = shape("i", { color: "#123456", iconName: "mdi:star", svg: "<svg/>" }, "icon");
+	expect(pasted(icon, shape("j", { iconName: "mdi:heart", svg: "<svg></svg>" }, "icon")).updates[0].patch).toEqual({ params: { color: "#123456" } } as never);
+});
+
+test("an adjustment layer gives its settings to a layer of the same effect only", () => {
+	const source = layer("a", "blur", { intensity: 61 });
+	expect(pasted(source, layer("b", "blur", { intensity: 5 })).updates[0].patch).toEqual({ params: { intensity: 61 } } as never);
+	expect(pasted(source, layer("c", "glow", { intensity: 5 })).skipped).toHaveLength(1);
+});
+
+test("a setting with keyframes keeps them, and is named", () => {
+	const keyed = { ...video("x"), animations: { opacity: { keys: [{ id: "k", time: 0, value: 1 }] } } } as unknown as TimelineElement;
+	const plan = pasted(video("src", [], { opacity: 0.5, blendMode: "screen" }), keyed);
+	expect(plan.updates).toEqual([{ trackId: "t", elementId: "x", patch: { params: { blendMode: "screen" } } }] as never);
+	expect(plan.keyed).toEqual(["params.opacity"]);
+	const drawn = { ...shape("s", { fill: "#ffffff" }), animations: { "params.cornerRadius": { keys: [{ id: "k", time: 0, value: 1 }] } } } as unknown as TimelineElement;
+	expect(pasted(shape("a", { cornerRadius: 30 }), drawn).updates).toEqual([]);
+});
+
+test("a LUT copied in another project is this project's file of the same name, size and time, or it is missing", () => {
+	const file = { name: "night.cube", size: 10, lastModified: 5 };
+	const editor = { media: { getAssets: () => [{ id: "here", importedFrom: file }] } } as never;
+	expect(mediaHere({ editor, mediaIds: ["there", "here"], files: { there: file } })).toEqual(new Map([["there", "here"]]));
+	expect(mediaHere({ editor, mediaIds: ["here"], files: undefined })).toEqual(new Map());
+	expect(mediaHere({ editor, mediaIds: ["there"], files: { there: { ...file, size: 11 } } })).toBeNull();
 });
 
 test("a paste is told by the names the editor shows", () => {
