@@ -119,6 +119,17 @@ test("a motion goes on the clip at the playhead in one undo step, and breathing 
 	expect(animations(editor)).toEqual({});
 });
 
+test("two motions pressed before the first is on the clip are both on it", async () => {
+	const editor = await render({});
+	const buttons = ["wave", "walk"].map((motion) => find(`[data-motion="${motion}"]`) as unknown as HTMLElement);
+	await act(async () => { for (const button of buttons) button.click(); await Bun.sleep(5); });
+	expect(times(editor, "part.LegR.rotationX")).not.toEqual([]);
+	expect(times(editor, "part.ArmR.rotationZ")).not.toEqual([]);
+	await act(async () => { editor.command.undo(); });
+	expect(times(editor, "part.LegR.rotationX")).toEqual([]);
+	expect(times(editor, "part.ArmR.rotationZ")).not.toEqual([]);
+});
+
 test("a model without the parts of a character offers no motions", async () => {
 	expect((await loadModelTools()).releaseModels()).toBeUndefined();
 	shown = figure(false);

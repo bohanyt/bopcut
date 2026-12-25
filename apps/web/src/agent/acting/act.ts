@@ -102,6 +102,8 @@ export async function act(args: Args, context: Context) {
 	const parted = new Set(actions.flatMap(({ at: aim }) => inParts(aim)?.[0] ?? []));
 	const around = await Promise.all([...named].filter(([name]) => !people.some((each) => each.name === name)).map(async ([name, clip]) => { const known = await read(clip); return { name, clip, file: known?.file, ...(known && parted.has(name) && { parts: partsOf(known.glb) }) }; }));
 	const { ground, people: cast } = groundOf(stage, people, around, canvas);
+	// Their acting is written as numbers of their own, which are then not where they are seen.
+	for (const { name, clip } of cast) if (clip.carried) problems.push(`${name} is attached to a clip that carries it elsewhere. Let it go first, it stays where it is seen: {"op":"set","match":{"id":"${clip.id}"},"attachTo":null}`);
 	for (const { name, stands } of cast) if (stands.leans) problems.push(`${name} leans or lies. Stand them upright first: rotationX and rotationZ of the clip 0, transform.rotateX and transform.rotate too`);
 	const given3d = readThings(args.things, [...named.keys()]), things = new Map<string, { glb: Uint8Array; own: OwnThing }>();
 	problems.push(...given3d.problems);

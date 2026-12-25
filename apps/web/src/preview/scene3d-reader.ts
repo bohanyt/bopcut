@@ -32,7 +32,8 @@ export function readScene3d(editor: EditorCore): OpenScene3d | null {
 	if (!open || !is3dScene(open)) return null;
 	const { width, height } = editor.project.getCanvasSize();
 	const tracks = editor.timeline.getPreviewTracks() ?? open.tracks;
-	const time = editor.playback.getCurrentTime();
+	// At the end of the timeline the last frame is what shows.
+	const time = Math.min(editor.playback.getCurrentTime(), editor.timeline.getLastFrameTime());
 	const assets = editor.media.getAssets();
 	const free = useFreeView.getState().view;
 	const view = free?.sceneId === open.id ? free.camera : null;

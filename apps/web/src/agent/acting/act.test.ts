@@ -16,10 +16,10 @@ import { putAwayDraft } from "../draft-queue";
 import type { DraftOp } from "../draft";
 import { readReviewableProject } from "../transcript-view-server";
 import { act } from "./act";
-import { Actor, readModel } from "./check";
+import { Actor, numbers, readModel } from "./check";
 import { type Clip, contentOf } from "./kept";
 import { add, minus, size, turned, type Vec3 } from "./rig";
-import { keysOfClip, namesOf, placingOf } from "./stage";
+import { keysOfClip, namesOf, placingOf, stagesOf } from "./stage";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
@@ -205,6 +205,19 @@ test("what is wrong is told at once, in the names of the scene", async () => {
 	expect(JSON.stringify(await inside(id))).toBe(before);
 	const lying = await project(CONTENT.map((each) => (each.name === "tenant" ? { ...each, params: { ...each.params, rotationX: 80 } } : each)));
 	expect(await doing(lying, { actions: [{ who: "tenant", do: "wave", when: 3 }] }).catch((error: Error) => error.message)).toContain("tenant leans or lies");
+});
+
+test("somebody carried elsewhere by what they are attached to does not act there, and says how to let them go; a thing is where it is seen (L089)", async () => {
+	const holder = { agent_id: "ctrl", name: "Ctrl", graphic: { definitionId: "rectangle" }, start: 0, duration: 8, params: {} as Record<string, number>, track: { name: "Ctrl", type: "graphic" } };
+	const tied = (who: string, moves: boolean) => [{ ...holder, ...(moves && { keyframes: [{ path: "transform.positionX", time: 0, value: 0 }, { path: "transform.positionX", time: 1, value: 700 }] }) }, ...CONTENT.map((each) => (each.name === who ? { ...each, attachTo: { agentId: "ctrl", at: 0 } } : each))];
+	const wave = { actions: [{ who: "tenant", do: "wave", when: 3 }] }, tell = (error: Error) => error.message;
+	const told = await doing(await project(tied("tenant", true)), wave).then(() => "", tell);
+	expect(told).toContain("tenant is attached to a clip that carries it elsewhere");
+	expect(told).toContain('"attachTo":null');
+	expect(await doing(await project(tied("tenant", false)), wave).then(() => "", tell)).toBe("");
+	const { root, scenes } = await readReviewableProject(await project(tied("Machine", true)), signal), { stages } = stagesOf(root!, scenes), still = await readReviewableProject(await project(), signal);
+	const where = (clips: readonly Clip[]) => numbers(named([...clips], "Machine"))("transform.positionX")(4);
+	expect(where(stages[0].clips) - where(stagesOf(still.root!, still.scenes).stages[0].clips)).toBeCloseTo(700, 0);
 });
 
 test("somebody who sits keeps sitting, and walks only from a stand", async () => {

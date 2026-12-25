@@ -324,6 +324,19 @@ describe("the free view", () => {
 		expect(open().sight.camera.target.x).toBe(0);
 	});
 
+	test("at the end of the scene it is the last frame that is seen and changed", () => {
+		const { editor, element, open, select } = setup([card("a", { [x]: 400 }), special("cam", CAMERA_3D_ID, { [x]: 100 })]);
+		select("a");
+		editor.playback.seek({ time: editor.timeline.getTotalDuration() });
+		expect(open().sight.camera.target.x).toBeCloseTo(100, 1);
+		expect(open().objects.map(({ elementId }) => elementId)).toContain("a");
+		frameInFreeView(editor);
+		const view = open().sight.camera;
+		giveCameraFreeView(editor);
+		expect(open().objects.filter(({ kind }) => kind === "camera")).toHaveLength(1);
+		expect(element("cam").params[x]).toBeCloseTo(view.target.x, 1);
+	});
+
 	test("without a camera adds one that has it", () => {
 		const { editor, open, select } = setup([card("a", { [x]: 400 })]);
 		select("a");
