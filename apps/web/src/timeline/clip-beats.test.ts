@@ -123,6 +123,22 @@ describe("Cut on the beats", () => {
 		expect(spans(cut(tight, ["a", "b"], 4)!.tracks)).toEqual([["a", 0, 1.267], ["b", 1.267, 3.267], ["c", 3.267, 8.267]]);
 	});
 
+	test("sound taken out of a video goes with it: cut as long, and moved when it makes room", () => {
+		const film = (id: string, start: number, duration: number) => ({ ...footage(id, start, duration, 9, 1), isSourceAudioEnabled: false }) as VideoElement;
+		const sound = (of: string, start: number, duration: number, more: object = {}) =>
+			({ ...audio(`${of}-sound`, start, duration), mediaId: `media-${of}`, trimStart: t(1), trimEnd: t(8 - duration), sourceDuration: t(9), ...more }) as AudioElement;
+		const withSound = (sounds: AudioElement[]) => {
+			const tracks = timeline([film("a", 0, 1), film("b", 1, 1), film("c", 2, 5)]);
+			return { ...tracks, audio: [...tracks.audio, { id: "t-voice", name: "Voice", type: "audio" as const, muted: false, elements: sounds }] };
+		};
+		const heard = (tracks: SceneTracks) => tracks.audio[1].elements.map((clip) => [clip.id, s(clip.startTime), s(clip.startTime + clip.duration), s(clip.trimEnd)]);
+		const made = cut(withSound([sound("a", 0, 1), sound("b", 1, 1), sound("c", 2, 5)]), ["a", "b"], 4)!.tracks;
+		expect(spans(made)).toEqual([["a", 0, 1.267], ["b", 1.267, 3.267], ["c", 3.267, 8.267]]);
+		expect(heard(made)).toEqual([["a-sound", 0, 1.267, 6.733], ["b-sound", 1.267, 3.267, 6], ["c-sound", 3.267, 8.267, 3]]);
+		// One that is locked stays, and so does the rest where it would lie over that.
+		expect(heard(cut(withSound([sound("a", 0, 1), sound("b", 1, 1, { locked: true })]), ["a", "b"], 4)!.tracks)).toEqual([["a-sound", 0, 1, 7], ["b-sound", 1, 2, 7]]);
+	});
+
 	test("is offered for clips that follow each other on one track, none of them locked, with beats after them", () => {
 		const tracks = timeline([image("a", 0, 5), image("b", 5, 5), image("c", 10, 5)]);
 		const can = (on: SceneTracks, ids: string[], files: Parameters<typeof canCutOnBeats>[0]["media"] = media) => canCutOnBeats({ tracks: on, refs: refs(...ids), media: files, fps: FPS });

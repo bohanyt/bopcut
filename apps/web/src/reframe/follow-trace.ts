@@ -11,7 +11,7 @@ import type { VideoElement } from "@/timeline/types";
 import { TICKS_PER_SECOND } from "@/wasm";
 import { FOLLOW_ZOOM, planFaceFollow, sourceInWindow, type CanvasWindow, type FollowSample } from "./face-follow";
 import { patchDetail, trackPoint, type GrayFrame } from "./point-track";
-import { framePart, type SourceRect } from "./split-layout";
+import { flippedPlace, flipsOf, framePart, type SourceRect } from "./split-layout";
 
 /** Samples a second: enough to follow a face, few enough to read a long clip quickly. */
 const FOLLOW_FPS = 10;
@@ -27,7 +27,7 @@ export type FrameRequest = { crop: SourceRect; times: number[]; signal?: AbortSi
 export type FrameReader = (request: FrameRequest) => Promise<GrayFrame[]>;
 /**
  * The clip's zoom and its position keys (clip seconds, pixels from the canvas centre). `inWindow`: it
- * moves behind a canvas-locked window; otherwise it fills the whole frame.
+ * moves behind a canvas-locked window; otherwise it fills the whole frame. A flipped clip's keys are for it flipped.
  */
 export type FollowPlan = { scale: number; zoom: number; keys: { time: number; positionX: number; positionY: number }[]; lostShare: number; inWindow: boolean };
 /** What was found for a clip as it was when its frames were read. */
@@ -49,6 +49,10 @@ function windowOf(element: VideoElement) {
 /** Whether the clip is seen through a canvas-locked window. */
 export const behindWindow = (element: VideoElement): boolean => !!windowOf(element);
 
+/** The part of the picture a flipped clip shows where it shows `part` unflipped. */
+const unflipped = (part: SourceRect, flips: { x: boolean; y: boolean }): SourceRect =>
+	({ ...part, x: flips.x ? 1 - part.x - part.width : part.x, y: flips.y ? 1 - part.y - part.height : part.y });
+
 /**
  * The clip's window on the canvas (as it is at `localTime` of the clip, when it has keyframes), the picture as
  * it is fitted, and the part of the source the window may show. A clip without a canvas-locked window has the whole frame as its window and may show all its picture.
@@ -67,10 +71,10 @@ export function followFrame({ element, media, canvas, localTime }: { element: Vi
 		width: mask.width * canvas.width, height: mask.height * canvas.height,
 	};
 	const param = (key: string, fallback: number) => (typeof element.params[key] === "number" ? (element.params[key] as number) : fallback);
-	const allowed = element.reframe?.facecam ?? sourceInWindow({
-		frame: { shown, scale: param("transform.scaleX", 1), positionX: param("transform.positionX", 0), positionY: param("transform.positionY", 0) },
+	const allowed = element.reframe?.facecam ?? unflipped(sourceInWindow({
+		frame: { shown, scale: Math.abs(param("transform.scaleX", 1)), positionX: param("transform.positionX", 0), positionY: param("transform.positionY", 0) },
 		window, canvas,
-	});
+	}), flipsOf(element));
 	return { window, shown, allowed };
 }
 
@@ -138,7 +142,11 @@ export async function traceFaces({ clips, seedClip, media, canvas, seed, seedLoc
 	const room = base.shown.width * base.scale > window.width + 1 || base.shown.height * base.scale > window.height + 1;
 	const plan = (of: FollowSample[], zoom?: number) => planFaceFollow({ samples: of, base, allowed, window, canvas, zoom });
 	const zoom = inWindow ? plan(samples.flat()).zoom : room ? 1 : FOLLOW_ZOOM;
-	return samples.map((of) => ({ ...plan(of, zoom), lostShare: of.filter(({ lost }) => lost).length / of.length, inWindow }));
+	const centre = { x: window.cx - canvas.width / 2, y: window.cy - canvas.height / 2 };
+	return samples.map((of, index) => {
+		const { keys, ...frame } = plan(of, zoom), flips = flipsOf(clips[index]);
+		return { ...frame, keys: keys.map((key) => flippedPlace(key, flips, centre)), lostShare: of.filter(({ lost }) => lost).length / of.length, inWindow };
+	});
 }
 
 /**
@@ -183,9 +191,10 @@ export function replacedTransformKeys(current: VideoElement): number {
 /** The clip with the plan's zoom and position keys; its other transform keyframes go, the rest stay. */
 export function followedElement({ attachedTo: _, ...current }: VideoElement, plan: FollowPlan): VideoElement {
 	const kept = Object.fromEntries(Object.entries(current.animations ?? {}).filter(([path]) => !TRANSFORM_KEYS.includes(path)));
+	const flips = flipsOf(current);
 	let followed: VideoElement = {
 		...current,
-		params: { ...current.params, "transform.scaleX": plan.scale, "transform.scaleY": plan.scale, "transform.rotate": 0 },
+		params: { ...current.params, "transform.scaleX": flips.x ? -plan.scale : plan.scale, "transform.scaleY": flips.y ? -plan.scale : plan.scale, "transform.rotate": 0 },
 		animations: Object.keys(kept).length ? (kept as VideoElement["animations"]) : undefined,
 	};
 	for (const key of plan.keys) {

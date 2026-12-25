@@ -80,6 +80,27 @@ test("the clip becomes the game on top and a silent copy on a new top track show
 	expect(newCam.reframe).toEqual({ facecam: { x: 0.7, y: 0.1, width: 0.2, height: 0.3 } });
 });
 
+test("a flipped clip stays flipped, each half showing the same part of the source as unflipped", () => {
+	const facecam = { x: 0.02, y: 0.62, width: 0.22, height: 0.34 };
+	const halves = (scale: { x: number; y: number }) => {
+		const tracks = getHost(fixture()).tracks;
+		const stream = video("stream", 0, 30);
+		tracks.main.elements = [{ ...stream, params: { ...stream.params, "transform.scaleX": scale.x, "transform.scaleY": scale.y } }];
+		const made = buildSplitLayout({ tracks, clip: { trackId: tracks.main.id, elementId: "stream" }, facecam, game: { x: 0.3, y: 0, width: 0.5, height: 1 }, media, canvas, names })!;
+		return [made.tracks.main.elements[0], made.tracks.overlay[0].elements[0]] as VideoElement[];
+	};
+	const middle = ({ params }: VideoElement, part: SourceRect) => {
+		const [w, h] = [1080 * Number(params["transform.scaleX"]), 607.5 * Number(params["transform.scaleY"])];
+		return [540 + Number(params["transform.positionX"]) + (part.x + part.width / 2 - 0.5) * w, 960 + Number(params["transform.positionY"]) + (part.y + part.height / 2 - 0.5) * h];
+	};
+	for (const [x, y] of [[-1, 1], [1, -1], [-1, -1]]) {
+		const [game, cam] = halves({ x, y });
+		expect([Math.sign(Number(cam.params["transform.scaleX"])), Math.sign(Number(cam.params["transform.scaleY"]))]).toEqual([x, y]);
+		expect(middle(cam, facecam)).toEqual([expect.closeTo(540, 6), expect.closeTo(1536, 6)]);
+		expect(middle(game, { x: 0.3, y: 0, width: 0.5, height: 1 })).toEqual([expect.closeTo(540, 6), expect.closeTo(576, 6)]);
+	}
+});
+
 test("a share outside the limits is clamped, and a clip that is not a video is left alone", () => {
 	const scenes = fixture();
 	const tracks = getHost(scenes).tracks;

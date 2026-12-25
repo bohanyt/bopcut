@@ -1,9 +1,10 @@
 import { TracksSnapshotCommand } from "@/commands/timeline";
 import type { EditorCore } from "@/core";
 import { getVisibleElementsWithBounds } from "@/preview/element-bounds";
+import { isLockedElement } from "@/timeline/lock";
 import type { ElementRef, SceneTracks, TimelineTrack } from "@/timeline/types";
 import { TICKS_PER_SECOND } from "@/wasm";
-import { canFollowFace, followedElement, followFrame, replacedTransformKeys, traceFace, type FollowFailure, type FrameRequest } from "./follow-trace";
+import { canFollowFace, followedElement, followFrame, planForClip, replacedTransformKeys, traceFace, type FollowFailure, type FrameRequest } from "./follow-trace";
 import type { GrayFrame } from "./point-track";
 import type { MediaFile } from "@/media/media-file";
 import { readGrayFrames } from "./read-frames";
@@ -43,9 +44,10 @@ export async function followFace(editor: EditorCore, { clip, point, signal, onPr
 	});
 	if (!entry) return { ok: false, reason: "outside" };
 	const { bounds } = entry;
+	// A flipped clip has a size below 0: its picture runs the other way.
 	const seed = {
-		x: (point.x - (bounds.cx - Math.abs(bounds.width) / 2)) / Math.abs(bounds.width),
-		y: (point.y - (bounds.cy - Math.abs(bounds.height) / 2)) / Math.abs(bounds.height),
+		x: (point.x - (bounds.cx - bounds.width / 2)) / bounds.width,
+		y: (point.y - (bounds.cy - bounds.height / 2)) / bounds.height,
 	};
 	const { allowed } = followFrame({ element, media, canvas, localTime: time - element.startTime });
 	if (seed.x < allowed.x || seed.x > allowed.x + allowed.width || seed.y < allowed.y || seed.y > allowed.y + allowed.height) {
@@ -66,15 +68,18 @@ export async function followFace(editor: EditorCore, { clip, point, signal, onPr
 	if (signal?.aborted) return { ok: false, reason: "stopped" };
 	if (typeof plan === "string") return { ok: false, reason: plan };
 
-	// The timeline may have changed while the frames were read: the clip is replaced as it is now.
+	// The timeline may have changed while the frames were read: the clip is replaced as it is now, with the
+	// part of the plan it still plays when it was trimmed or cut.
 	const scene = editor.scenes.getActiveScene();
-	const current = editor.timeline.getElementsWithTracks({ elements: [clip] })[0]?.element;
-	if (!canFollowFace(current)) return { ok: false, reason: "gone" };
-	const followed = followedElement(current, plan);
+	const { element: current, track } = editor.timeline.getElementsWithTracks({ elements: [clip] })[0] ?? {};
+	if (!track || !canFollowFace(current) || isLockedElement(track, current)) return { ok: false, reason: "gone" };
+	const own = planForClip(current, [{ clip: element, plan }]);
+	if (!own) return { ok: false, reason: "gone" };
+	const followed = followedElement(current, own);
 	const replaced = replacedTransformKeys(current);
 	const replace = <T extends TimelineTrack>(candidate: T): T =>
 		({ ...candidate, elements: candidate.elements.map((item) => (item.id === element.id ? followed : item)) }) as T;
 	const after: SceneTracks = { overlay: scene.tracks.overlay.map(replace), main: replace(scene.tracks.main), audio: scene.tracks.audio.map(replace) };
 	editor.command.execute({ command: new TracksSnapshotCommand({ before: scene.tracks, after, ripples: false }) });
-	return { ok: true, keys: plan.keys.length, zoom: plan.zoom, lostShare: plan.lostShare, inWindow: plan.inWindow, replacedKeys: replaced };
+	return { ok: true, keys: own.keys.length, zoom: plan.zoom, lostShare: plan.lostShare, inWindow: plan.inWindow, replacedKeys: replaced };
 }
