@@ -540,7 +540,8 @@ const resolveRadialExtents = ({
 		.sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy));
 	const chosen =
 		extent === "closest-corner" ? sorted[0] : sorted[sorted.length - 1];
-	return { rx: Math.abs(chosen.dx), ry: Math.abs(chosen.dy) };
+	// As wide for its height as to the sides, and through the corner (CSS images): √2 times as large as to the sides.
+	return { rx: Math.abs(chosen.dx) * Math.SQRT2, ry: Math.abs(chosen.dy) * Math.SQRT2 };
 };
 
 const resolvePositionValue = ({
