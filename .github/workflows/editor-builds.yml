@@ -81,11 +81,12 @@ jobs:
             console.log("The packed editor measures text:", context.measureText("Text").width);')
           du -sm .git/bopencut-local/builds ready
 
-      # How everyone gets a new version: a copy that runs a published one finds this one when it starts.
+      # How everyone gets a new version: a copy that runs a published one gets this one while it is open, and starts it the next time.
       - name: Update the published editor to this one
         if: runner.os == 'Windows'
         env:
           BOPCUT_PREBUILT: "1"
+          BOPCUT_PREPARE_AFTER_MS: "0"
           PUBLISHED: https://github.com/${{ github.repository }}/releases/download/editor-builds
         run: |
           git checkout -q -B main
@@ -109,11 +110,16 @@ jobs:
             for attempt in $(seq 1 90); do grep -q "Open http" "$log" && break; sleep 1; done
             cat "$log"
             for address in "" api/model3d/decoders/draco_decoder.wasm api/lottie/player.wasm; do curl -fsS -o /dev/null "http://127.0.0.1:3112/$address"; done
+            # The next version comes behind the open editor.
+            for attempt in $(seq 1 60); do [ "$2" = --no-update ] || grep -qE "Updated bopcut to|A new version is ready|Could not get" "$log" && break; sleep 1; done
+            cat "$log"
             powershell -Command 'Stop-Process -Force -Id (Get-NetTCPConnection -LocalPort 3112 -State Listen).OwningProcess'
             wait $launcher || true
           }
           start "$PUBLISHED" --no-update
           start http://127.0.0.1:3198
+          # A launcher from before that waits for the new version and has it now.
+          grep -q "Updated bopcut to" "$RUNNER_TEMP/installed.log" || start http://127.0.0.1:3198
           grep -q "Updated bopcut to" "$RUNNER_TEMP/installed.log"
           test "$(git rev-parse HEAD)" = "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
           test ! -e .git/bopencut-local/source
