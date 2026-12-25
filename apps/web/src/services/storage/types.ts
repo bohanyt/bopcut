@@ -89,6 +89,9 @@ export type ProjectSummary = {
 	version: number;
 };
 
+/** A project whose file cannot be read. `versionAt`: when its latest earlier version was kept; null when it has none. */
+export type DamagedProject = { id: string; name: string; versionAt: string | null };
+
 export type ProjectNavigation = {
 	currentSceneId: string;
 	timelineViewState?: TTimelineViewState;

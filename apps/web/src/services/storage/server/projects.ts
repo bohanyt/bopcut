@@ -122,6 +122,10 @@ async function cacheSummary(id: string, stat: Stats, summary: ProjectSummary | n
 	}
 }
 
+/** What was last known of a project, whether or not its file still says so. */
+export const cachedSummary = async (id: string): Promise<ProjectSummary | null> =>
+	((await readJson(summaryFile(id)).catch(() => null)) as SummaryCache | null)?.summary ?? null;
+
 export async function readProjectSummary(id: string): Promise<ProjectSummary | null> {
 	const stat = await statFile(projectFile(id));
 	if (!stat) return null;
@@ -246,7 +250,7 @@ export async function writeProject(id: string, value: SerializedProject, current
 	// A committed reference makes staged media eligible. Preserve that fact before removing its last reference.
 	if (current) await preserveMediaEligibility(id, current, project);
 	const text = JSON.stringify(project);
-	const before = await atomicWrite(projectFile(id), text, undefined, { stat: true });
+	const before = await atomicWrite(projectFile(id), text, undefined, { stat: true, sync: true });
 	const written = textRevision(text);
 	const stat = await statFile(projectFile(id)).catch((error) => {
 		console.error(`Could not check project summary (${id}):`, error);

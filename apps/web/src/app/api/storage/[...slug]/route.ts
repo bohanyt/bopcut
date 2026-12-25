@@ -6,6 +6,7 @@ import {
 	mediaResponse,
 	projectDir,
 	purgeRemovedMedia,
+	sweepLeftBehind,
 	sweepRemovedMedia,
 	readJson,
 	removeMedia,
@@ -45,7 +46,7 @@ import {
 } from "@/services/storage/server/media-thumbnails";
 import { takeFullVersion } from "@/services/storage/server/full-version";
 import { readMediaWaveform, storeMediaWaveform } from "@/services/storage/server/media-waveforms";
-import type { MediaAssetData, ProjectNavigation, SerializedProject } from "@/services/storage/types";
+import type { DamagedProject, MediaAssetData, ProjectNavigation, ProjectSummary, SerializedProject } from "@/services/storage/types";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { readBytesLimited, readJsonLimited, readTextLimited, TOO_LARGE, tooLargeResponse } from "@/agent/request-body";
 
@@ -57,6 +58,7 @@ import {
 	setProjectsArchived,
 } from "@/services/storage/server/archive";
 import { deleteProjectFiles, projectMarker } from "@/services/storage/server/project-delete";
+import { readDamagedProject, repairProject } from "@/services/storage/server/damaged";
 import { versionsResponse } from "@/services/storage/server/versions-route";
 import { takesZip, TakeFilesError } from "@/recording/take-files-server";
 import { isEditorTarget } from "@/export/editor-targets";
@@ -192,7 +194,7 @@ async function handle(
 			}
 		}
 		if (s[0] === "projects" && s.length === 1 && method === "GET") {
-			const summaries = [];
+			const summaries: (ProjectSummary | { damaged: DamagedProject })[] = [];
 			const ids = (await names(path.join(dataRoot(), "projects")))
 				.filter((id) => /^[a-zA-Z0-9_-]{1,128}$/.test(id));
 			// Bound simultaneous legacy backfills, which each read a full timeline.
@@ -200,13 +202,14 @@ async function handle(
 				const batch = await Promise.all(ids.slice(i, i + 8).map((id) =>
 					readProjectSummary(id).catch((error) => {
 						console.error(`Unreadable project summary (${id}):`, error);
-						return null;
+						return readDamagedProject(id).then((damaged) => damaged && { damaged }, () => null);
 					}),
 				));
 				for (const summary of batch) if (summary) summaries.push(summary);
 			}
 			// Media removed for Undo in projects not opened again goes a day later (not waited for).
 			void sweepRemovedMedia(ids);
+			void sweepLeftBehind();
 			return Response.json(summaries);
 		}
 		// The Storage card (#1995): sizes measured when it asks, and Clear for what bopcut makes again.
@@ -227,6 +230,8 @@ async function handle(
 			return await projectFileStream(safeId(s[1]), { media }).then((file) => downloadResponse(file, "application/octet-stream"), projectFileFailure);
 		}
 		// The recorded takes as one zip: a sound file per script line and a list of them (#2034).
+		if (s[0] === "projects" && s[1] && s[2] === "repair" && s.length === 3 && method === "POST")
+			return Response.json({ repaired: await repairProject(safeId(s[1])) });
 		if (s[0] === "projects" && s[1] && s[2] === "takes" && s.length === 3 && method === "GET") {
 			return await takesZip({ workspace: WORKSPACE, projectId: safeId(s[1]) }).then((zip) => downloadResponse(zip, "application/zip"), (error) => {
 				if (error instanceof TakeFilesError) return Response.json({ error: error.message }, { status: error.status });

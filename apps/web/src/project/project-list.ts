@@ -4,6 +4,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import type { ProjectMode, TProjectMetadata, TProjectSortKey, TProjectSortOption } from "@/project/types";
 import { projectListStorage } from "@/services/storage/project-summaries";
+import type { DamagedProject } from "@/services/storage/types";
 import { nameOrder } from "@/utils/string";
 
 /** How long the list waits for the archived IDs before it shows every project (as when they fail). */
@@ -18,6 +19,8 @@ export class ProjectList {
 	private projects: TProjectMetadata[] = [];
 	/** Projects hidden from the list. Kept apart from their metadata, which their saves write. */
 	private archivedIds: ReadonlySet<string> = new Set();
+	/** Projects whose file cannot be read. */
+	private damaged: DamagedProject[] = [];
 	private error: string | null = null;
 	private listed = false;
 	private listeners = new Set<() => void>();
@@ -90,6 +93,7 @@ export class ProjectList {
 			]);
 			if (generation !== this.generation) return;
 			this.projects = projects;
+			this.damaged = projectListStorage.damagedProjects();
 			this.archivedIds = archived ? new Set(archived) : this.archivedAnsweredDuringRead ?? (keepArchived ? this.archivedIds : new Set());
 			this.error = null;
 			// Only a read that has the archived IDs is newer than an archive's answer.
@@ -122,6 +126,25 @@ export class ProjectList {
 
 	getProjects(): TProjectMetadata[] {
 		return this.projects;
+	}
+
+	getDamaged(): DamagedProject[] {
+		return this.damaged;
+	}
+
+	/** Goes on with a damaged project from its latest earlier version. */
+	async repair({ id }: { id: string }): Promise<boolean> {
+		try {
+			const repaired = await projectListStorage.repairProject(id);
+			await this.refresh();
+			return repaired;
+		} catch (error) {
+			console.error("Failed to repair a project:", error);
+			toast.error(getBrowserTranslator()("projects.repairFailed"), {
+				description: error instanceof Error ? localizeErrorDetail(error.message, getBrowserTranslator()) : undefined,
+			});
+			return false;
+		}
 	}
 
 	/** Puts a project's metadata in the list, new or in place of its entry (ProjectManager, after a write). */
@@ -246,6 +269,7 @@ export class ProjectList {
 	/** Tests: an empty list that was never read. */
 	reset(): void {
 		this.projects = [];
+		this.damaged = [];
 		this.archivedIds = new Set();
 		this.error = null;
 		this.listed = false;

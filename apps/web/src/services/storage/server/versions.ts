@@ -150,7 +150,7 @@ export async function keepVersion(id: string, { kind, label, now = Date.now }: {
 		// Two in one millisecond, or a clock set back, still sort and never share a file.
 		const at = Math.max(now(), latest ? Date.parse(latest.at) + 1 : 0);
 		const version: ProjectVersion = { id: `${at}-${kind}`, at: new Date(at).toISOString(), kind, ...(name && { label: name }), ...contentsOf(JSON.parse(text)), revision };
-		await atomicWrite(versionFile(id, version.id), await pack(Buffer.from(text)));
+		await atomicWrite(versionFile(id, version.id), await pack(Buffer.from(text)), undefined, { sync: true });
 		const all = [version, ...versions];
 		const keep = versionsToKeep(all);
 		await writeIndex(id, keep, all.filter((other) => !keep.includes(other)));

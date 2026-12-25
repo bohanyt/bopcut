@@ -24,7 +24,7 @@ import type {
 	TProjectSortKey,
 	TProjectSortOption,
 } from "@/project/types";
-import { formatDate } from "@/utils/date";
+import { formatDate, formatDateTime } from "@/utils/date";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
 	Calendar04Icon,
@@ -105,6 +105,7 @@ export function ProjectsTab() {
 		<>
 			<ProjectsToolbar projectIds={projectsToDisplay.map((p) => p.id)} />
 			<main className="mx-auto px-4 pt-2 pb-6 flex flex-col gap-4">
+				<DamagedProjects archived={showArchived} />
 				{!isListed ? (
 					<ProjectsSkeleton viewMode={viewMode} />
 				) : listError && projectsToDisplay.length === 0 ? (
@@ -1161,6 +1162,33 @@ function ProjectsSkeleton({ viewMode }: { viewMode: "grid" | "list" }) {
 			))}
 		</div>
 	);
+}
+
+/** Projects whose file cannot be read, as after a power cut: each says so, and goes on from its latest earlier version. */
+export function DamagedProjects({ archived }: { archived: boolean }) {
+	const { t, locale } = useI18n();
+	const damaged = useProjectList((list) => list.getDamaged().filter(({ id }) => list.isArchived({ id }) === archived));
+	const [repairing, setRepairing] = useState<string | null>(null);
+	return damaged.map(({ id, name, versionAt }) => (
+		<div key={id} role="alert" className="mx-4 flex flex-wrap items-center gap-3 rounded-md border p-3 text-sm">
+			<div className="min-w-0 flex-1 basis-64">
+				<p className="truncate font-medium">{t("projects.damaged", { name })}</p>
+				<p className="text-muted-foreground">
+					{versionAt
+						? t("projects.damagedVersion", { date: formatDateTime({ date: new Date(versionAt), locale }) })
+						: t("projects.damagedNoVersion", { folder: `projects/${id}` })}
+				</p>
+			</div>
+			<Button variant="outline" onClick={() => void projectList.setArchived({ ids: [id], archived: !archived })}>
+				{t(archived ? "projects.restore" : "projects.archive")}
+			</Button>
+			{versionAt && (
+				<Button disabled={repairing !== null} onClick={() => { setRepairing(id); void projectList.repair({ id }).finally(() => setRepairing(null)); }}>
+					{t("projects.repair")}
+				</Button>
+			)}
+		</div>
+	));
 }
 
 function ProjectListError({ detail }: { detail: string }) {

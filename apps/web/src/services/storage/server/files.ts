@@ -62,14 +62,28 @@ export const renameWithRetry = (from: string, to: string, signal?: AbortSignal) 
 		return fs.rename(from, to);
 	});
 
+async function toDisk(file: string): Promise<void> {
+	// Windows wants a handle that can write.
+	const handle = await retryTransient(() => fs.open(file, "r+"));
+	try {
+		await handle.sync();
+	} catch (error) {
+		// Some network and phone storage cannot say when it is written: the save goes on as before.
+		console.warn(`Could not wait for ${path.basename(file)} to be on the disk:`, error);
+	} finally {
+		await handle.close();
+	}
+}
+
 // Writes to one file run one after another (two renames onto the same target race on Windows).
 const fileQueues = new Map<string, Promise<unknown>>();
 /**
  * Writes `file` whole through a temporary file renamed into place. With `stat`, it answers the
  * written file's stats as they were before the rename, so a caller can tell its own file from
- * one another program put in place right after.
+ * one another program put in place right after. With `sync`, the bytes are on the disk before the rename:
+ * else a computer that loses power can be left with the new name on an empty file.
  */
-export async function atomicWrite(file: string, data: string | Uint8Array, signal?: AbortSignal, { stat = false } = {}): Promise<Stats | undefined> {
+export async function atomicWrite(file: string, data: string | Uint8Array, signal?: AbortSignal, { stat = false, sync = false } = {}): Promise<Stats | undefined> {
 	const key = path.resolve(file).toLowerCase();
 	const previous = fileQueues.get(key) ?? Promise.resolve();
 	const current = previous.catch(() => undefined).then(async () => {
@@ -78,6 +92,7 @@ export async function atomicWrite(file: string, data: string | Uint8Array, signa
 		const temp = `${file}.${randomUUID()}.tmp`;
 		try {
 			await fs.writeFile(temp, data, { signal });
+			if (sync) await toDisk(temp);
 			const written = stat ? await fs.stat(temp) : undefined;
 			await renameWithRetry(temp, file, signal);
 			return written;
@@ -695,6 +710,25 @@ export async function sweepRemovedMedia(ids: readonly string[], now = Date.now()
 		if (kept.length === 0) continue;
 		await withProjectLock(id, () => purgeRemovedMedia(id, now))
 			.catch((error) => console.warn(`Could not delete media removed earlier in project ${id}:`, error));
+	}
+}
+
+/** Nothing takes a day to arrive: what is older was left by a server that stopped. */
+const LEFT_BEHIND_MS = 24 * 60 * 60 * 1000;
+const UPLOAD = /^[a-zA-Z0-9_.-]+\.[0-9a-f-]{36}\.tmp$/, OPENING = /^\.opening-[0-9a-f-]{36}$/;
+const leftBehind = ((globalThis as { __bopcutLeftBehindSweep?: { last: number } }).__bopcutLeftBehindSweep ??= { last: Number.NEGATIVE_INFINITY });
+
+/** Removes uploads and opened project files that a stopped server left half arrived, at most once a day (the project list runs it). */
+export async function sweepLeftBehind(now = Date.now(), last = leftBehind.last): Promise<void> {
+	if (now - last < LEFT_BEHIND_MS) return;
+	leftBehind.last = now;
+	for (const [dir, name, folder] of [[path.join(dataRoot(), "uploads"), UPLOAD, false], [path.join(dataRoot(), "projects"), OPENING, true]] as const) {
+		for (const each of await fs.readdir(dir).catch(() => [] as string[])) {
+			if (!name.test(each)) continue;
+			const left = path.join(dir, each), stat = await fs.lstat(left).catch(() => null);
+			if (!stat || stat.isDirectory() !== folder || now - stat.mtimeMs < LEFT_BEHIND_MS) continue;
+			await fs.rm(left, { recursive: folder, force: true }).catch((error) => console.warn(`Could not delete what was left of an upload (${each}):`, error));
+		}
 	}
 }
 

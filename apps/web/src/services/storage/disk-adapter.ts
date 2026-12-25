@@ -3,7 +3,7 @@ import { recordMediaFileVersion } from "./media-file-version";
 import { syncSaveHook } from "@/sync/save-hook";
 import { claimKeepalive } from "@/utils/keepalive";
 import { PROJECT_SAVE_CONFLICT } from "./save-conflict";
-import type { SerializedProject, MediaAssetData, ProjectNavigation, ProjectSummary, ProjectVersion, VersionKind } from "./types";
+import type { SerializedProject, MediaAssetData, ProjectNavigation, DamagedProject, ProjectSummary, ProjectVersion, VersionKind } from "./types";
 
 const base = "/api/storage/projects";
 const projectUrl = (id: string) => `${base}/${encodeURIComponent(id)}`;
@@ -83,8 +83,15 @@ const KEEP_VERSION_WAIT_MS = 15_000;
 const STAGED_DRAFT_WAIT_MS = 10_000;
 
 /** The stored projects' metadata and versions, without their timelines. */
-export async function fetchProjectSummaries(): Promise<ProjectSummary[]> {
-	return (await checked(await fetch(base, { cache: "no-store" }))).json();
+/** The stored projects, and those whose file cannot be read. */
+export async function fetchProjects(): Promise<{ projects: ProjectSummary[]; damaged: DamagedProject[] }> {
+	const all: (ProjectSummary | { damaged: DamagedProject })[] = await (await checked(await fetch(base, { cache: "no-store" }))).json();
+	return { projects: all.filter((each): each is ProjectSummary => !("damaged" in each)), damaged: all.flatMap((each) => ("damaged" in each ? [each.damaged] : [])) };
+}
+
+/** Puts a damaged project's latest earlier version in its place; false when it has none, or is not damaged. */
+export async function repairProject(id: string): Promise<boolean> {
+	return (await (await checked(await fetch(`${projectUrl(id)}/repair`, { method: "POST" }))).json()).repaired;
 }
 
 export class DiskAdapter {
@@ -129,8 +136,8 @@ export class DiskAdapter {
 		this.keepCopy(id, revision, text);
 		return { value, revision };
 	}
-	summaries(): Promise<ProjectSummary[]> {
-		return fetchProjectSummaries();
+	async summaries(): Promise<ProjectSummary[]> {
+		return (await fetchProjects()).projects;
 	}
 	async list(): Promise<string[]> {
 		return (await this.summaries()).map((project) => project.metadata.id);
