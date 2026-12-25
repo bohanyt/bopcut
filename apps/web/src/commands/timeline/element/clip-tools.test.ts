@@ -6,13 +6,14 @@ import { audio, fixture, getHost, t, video } from "@/timeline/__tests__/compound
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { createTranslator } from "@/i18n/translate";
 import { MODEL_HAS_BONES } from "@/model3d/bones";
+import { speedCurve } from "@/retime";
 
 mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompositor: {} }));
 mock.module("@/services/renderer/gpu-renderer", () => ({
 	gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false,
 }));
 const { EditorCore } = await import("@/core");
-const { CutOutSubjectCommand, SeparateVoiceCommand } = await import("@/commands/timeline");
+const { CutOutSubjectCommand, ReplaceClipSourceCommand, SeparateVoiceCommand } = await import("@/commands/timeline");
 const { clipSourceRange } = await import("./separate-voice");
 const { separateClipVoice } = await import("@/editing/separate-voice");
 const { cutOutClipSubject } = await import("@/editing/cut-out-subject");
@@ -543,6 +544,27 @@ describe("Reverse from the editor (#1985)", () => {
 		expect(sent).toEqual([{ projectId: "p", mediaId: "media-cam", start: 0, end: 3.5 }]);
 		expect(all()[0]).toMatchObject({ mediaId: "backwards", trimStart: t(1), trimEnd: t(0.5), sourceDuration: t(3.5) });
 	});
+
+	test("a speed ramp stays on its pictures: the clip shows each old moment at the mirrored time", async () => {
+		// 60..64 s of a 90 s file with a slow part at 61..63 s; 59..65 s is reversed.
+		const points = [{ time: t(61), rate: 1 }, { time: t(62), rate: 0.25, easing: "hold" as const }, { time: t(62.5), rate: 2, easing: "linear" as const }, { time: t(63), rate: 1 }];
+		const retime = { rate: 1, points };
+		const duration = Math.round(speedCurve({ retime, trimStart: t(60) }).clipAt(t(4)));
+		const clip = { ...video("cam", 0, 1), duration, trimStart: t(60), trimEnd: t(26), sourceDuration: t(90), retime } as unknown as VideoElement;
+		const editor = setup(clip, true);
+		importing(editor, 6);
+		const { fetchImpl } = reverser({ reversed: "reversed/clip-3.mp4", duration: 6 });
+		await reverseClip({ editor, clip: { trackId: tracks().main.id, elementId: "cam" }, fetchImpl });
+		const reversed = all()[0] as VideoElement;
+		expect(reversed).toMatchObject({ mediaId: "backwards", trimStart: t(1), trimEnd: t(1), duration });
+		const was = speedCurve({ retime, trimStart: t(60) });
+		const now = speedCurve({ retime: reversed.retime, trimStart: reversed.trimStart });
+		for (let step = 0; step <= 20; step++) {
+			const at = (duration * step) / 20;
+			const oldMoment = t(60) + was.sourceAt(duration - at);
+			expect(Math.abs(t(65) - (reversed.trimStart + now.sourceAt(at)) - oldMoment)).toBeLessThan(t(1 / 30));
+		}
+	});
 });
 
 describe("Stabilize from the editor (#1986)", () => {
@@ -567,6 +589,34 @@ describe("Stabilize from the editor (#1986)", () => {
 		expect(all()[0]).toMatchObject({ id: "cam", mediaId: "steady", startTime: t(5), duration: t(4), trimStart: t(1), trimEnd: t(1), sourceDuration: t(6), params: { opacity: 0.5 } });
 		editor.command.undo();
 		expect(all()[0]).toMatchObject({ mediaId: "media-cam", trimStart: t(3), trimEnd: t(13), sourceDuration: t(20) });
+	});
+});
+
+describe("A file made from a clip in its place", () => {
+	const replace = (editor: ReturnType<typeof EditorCore.getInstance>, source: { duration: number; from: number; reversed?: boolean }) =>
+		editor.command.execute({ command: new ReplaceClipSourceCommand({ trackId: tracks().main.id, elementId: "cam", source: { mediaId: "new", duration: t(source.duration), from: t(source.from), reversed: source.reversed } }) });
+
+	test("a speed ramp moves to the new file's moments", () => {
+		const retime = { rate: 1, points: [{ time: t(61), rate: 1 }, { time: t(62), rate: 0.25 }] };
+		const editor = setup({ ...video("cam", 0, 4), trimStart: t(60), trimEnd: t(20), sourceDuration: t(90), retime } as unknown as VideoElement, true);
+		replace(editor, { duration: 12, from: 59 });
+		expect(all()[0]).toMatchObject({ mediaId: "new", trimStart: t(1), retime: { rate: 1, points: [{ time: t(2), rate: 1 }, { time: t(3), rate: 0.25 }] } });
+		editor.command.undo();
+		expect(all()[0]).toMatchObject({ mediaId: "media-cam", trimStart: t(60), retime });
+	});
+
+	test("a crossfade out of the clip stays and goes on from the new file, also backwards", () => {
+		for (const reversed of [false, true]) {
+			const clip = { ...video("cam", 0, 4), trimStart: t(3), trimEnd: t(13), sourceDuration: t(20) } as VideoElement;
+			const next = { ...video("next", 4, 4) } as VideoElement;
+			const part = { ...clip, id: "part", startTime: t(4), duration: t(0.5), trimStart: t(7), trimEnd: t(12.5), transitionOf: "next", transitionFrom: "cam" } as VideoElement;
+			const editor = setup(clip, true, undefined, [part]);
+			editor.timeline.updateTracks({ ...tracks(), main: { ...tracks().main, elements: [clip, next] } });
+			replace(editor, { duration: 6, from: 2, reversed });
+			expect(all().find((element) => element.id === "part")).toMatchObject({ mediaId: "new", startTime: t(4), duration: t(0.5), trimStart: t(5), trimEnd: t(0.5), sourceDuration: t(6), transitionFrom: "cam" });
+			editor.command.undo();
+			expect(all().find((element) => element.id === "part")).toMatchObject({ mediaId: "media-cam", trimStart: t(7) });
+		}
 	});
 });
 

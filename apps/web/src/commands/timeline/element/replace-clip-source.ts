@@ -1,6 +1,8 @@
 import { EditorCore } from "@/core";
 import { Command, type CommandResult } from "@/commands/base-command";
+import { reverseRetime, shiftRetime } from "@/retime";
 import { updateElementInSceneTracks } from "@/timeline/track-element-update";
+import { showsSameContent } from "@/timeline/transition-link";
 import type { SceneTracks, TimelineElement } from "@/timeline/types";
 import { addMediaTime, maxMediaTime, type MediaTime, subMediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 import { clipSourceRange } from "./separate-voice";
@@ -14,9 +16,9 @@ export type ReplacementSource = { mediaId: string; duration?: MediaTime; from?: 
 /**
  * Plays a file made from a clip's source in place of it: an upscaled or reversed video, an upscaled picture, or a picture's 3D
  * model. A video clip plays the same range of the new file (which holds the clip's range with a little to
- * spare on each side), so its timing, speed, transform, keyframes, effects and masks stay as they were; an
- * upscaled picture keeps its size on screen because the file keeps its shape. Other clips of the old file
- * keep it. One Undo step.
+ * spare on each side), so its timing, speed, transform, keyframes, effects and masks stay as they were (a speed
+ * ramp stays on the same pictures); an upscaled picture keeps its size on screen because the file keeps its
+ * shape. A transition out of the clip goes on showing the new file. Other clips of the old file keep it. One Undo step.
  */
 export class ReplaceClipSourceCommand extends Command {
 	private savedState: SceneTracks | null = null;
@@ -34,8 +36,13 @@ export class ReplaceClipSourceCommand extends Command {
 		if (!element || (element.type !== "video" && element.type !== "image")) return;
 		if (element.type === "video" && (source.duration === undefined || source.from === undefined)) return;
 		this.savedState = before;
+		// A crossfade or slide out of the clip shows its footage past the cut: it goes on from the new file
+		// (followTransitionSources sets where).
+		const continues = (part: TimelineElement) => part.transitionFrom === elementId && showsSameContent(part, element);
+		const swap = <T extends { elements: TimelineElement[] }>(each: T): T => !each.elements.some(continues) ? each : { ...each, elements: each.elements.map((part) =>
+			continues(part) ? { ...part, mediaId: source.mediaId, ...(source.duration !== undefined && { sourceDuration: source.duration }) } : part) };
 		editor.timeline.updateTracks(updateElementInSceneTracks({
-			tracks: before, trackId, elementId,
+			tracks: { ...before, overlay: before.overlay.map(swap), main: swap(before.main) }, trackId, elementId,
 			update: (clip) => {
 				if (clip.type === "image") return { ...clip, mediaId: source.mediaId };
 				if (clip.type !== "video") return clip;
@@ -46,7 +53,8 @@ export class ReplaceClipSourceCommand extends Command {
 					? subMediaTime({ a: subMediaTime({ a: addMediaTime({ a: source.from!, b: duration }), b: start }), b: span })
 					: subMediaTime({ a: start, b: source.from! }) });
 				const trimEnd = maxMediaTime({ a: ZERO_MEDIA_TIME, b: subMediaTime({ a: subMediaTime({ a: duration, b: offset }), b: span }) });
-				return { ...clip, mediaId: source.mediaId, trimStart: offset, trimEnd, sourceDuration: duration };
+				const retime = source.reversed ? reverseRetime(clip.retime, source.from! + duration) : shiftRetime(clip.retime, -source.from!);
+				return { ...clip, mediaId: source.mediaId, trimStart: offset, trimEnd, sourceDuration: duration, ...(retime && { retime }) };
 			},
 		}));
 	}

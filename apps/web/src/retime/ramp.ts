@@ -46,6 +46,30 @@ export function shiftRetime<T extends RetimeConfig | undefined>(retime: T, offse
 	return { ...retime, points: retime.points.map((point) => ({ ...point, time: ticks(point.time + offset) })) };
 }
 
+/**
+ * The same ramp on media that plays backwards: a moment `time` of the old media is `mirror - time` of the new
+ * one, so each picture keeps its speed. A speed that jumped at a point (easing "hold") jumps there still, within
+ * MIN_POINT_GAP.
+ */
+export function reverseRetime<T extends RetimeConfig | undefined>(retime: T, mirror: number): T {
+	if (!hasSpeedRamp(retime)) return retime;
+	const old = playablePoints(retime.points);
+	const points: SpeedPoint[] = [];
+	for (let index = old.length - 1; index >= 0; index--) {
+		const { time, rate } = old[index];
+		const before = old[index - 1];
+		const at = mirror - time;
+		if (before?.easing === "hold" && before.rate !== rate) {
+			// Until here at this point's speed, then at once at the one held before it.
+			const gap = Math.min(MIN_POINT_GAP, (time - before.time) / 2);
+			points.push({ time: ticks(at), rate, easing: "linear" }, { time: ticks(at + gap), rate: before.rate, easing: "hold" });
+		} else {
+			points.push({ time: ticks(at), rate, ...(before?.easing && { easing: before.easing }) });
+		}
+	}
+	return { ...retime, points };
+}
+
 /** What of its media a clip plays: from its trim start, for its length. */
 export interface RampClip {
 	trimStart: number;
