@@ -61,7 +61,7 @@ import { checkBeforeExport, SOUND_CHECKS, type ExportCheck } from "@/export/chec
 import { emptyStart } from "@/export/empty-start";
 import { exportPart, partFileLabel, type ExportRange } from "@/export/range";
 import { marksOf, useRangeMarksStore } from "@/editing/range-marks-store";
-import { nextClipName } from "@/timeline/mixes";
+import { mixOf, nextClipName } from "@/timeline/mixes";
 import { exportCredits, type ExportCredits } from "@/export/export-credits";
 import { captionLines, SUBTITLE_FORMATS, subtitleFile, type SubtitleFormat, type SubtitleLine, timelineChapters } from "@/export/subtitle-file";
 import { isFullVersionComing, useFullVersions } from "@/media/full-versions";
@@ -530,7 +530,8 @@ function ExportPopover({
 		if (!marks) setPartChosen(false);
 	}, [marks]);
 	const total = useEditor((e) => {
-		const scene = marks && e.scenes.getScenes().find(({ id }) => id === marks.sceneId);
+		// Inside a compound clip too, the whole timeline around it is exported.
+		const scene = e.scenes.getScenes().find(({ id }) => id === exportSceneId(e));
 		return scene ? calculateTotalDuration({ tracks: scene.tracks }) : e.timeline.getTotalDuration();
 	});
 	const projectFps = activeProject?.settings.fps;
@@ -634,7 +635,8 @@ function ExportPopover({
 
 		if (result.success && result.file) {
 			const extension = getExportFileExtension({ format });
-			const exportedMix = editor.project.getActiveMix();
+			// The version that was rendered: another one can have been opened meanwhile.
+			const exportedMix = mixOf(rendered.scenes, rendered.sceneId);
 			const fileSize = format === "gif" && canvas ? gifSourceSize(canvas, gif.width) : size;
 			const filename = exportFileName({
 				project: activeProject.metadata.name, mix: exportedMix && !exportedMix.isMain ? exportedMix.name : undefined,

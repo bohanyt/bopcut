@@ -76,6 +76,8 @@ interface StickersStore {
 	/** The latest search failed: its results are unknown, not empty. */
 	searchFailed: boolean;
 	isBrowsing: boolean;
+	/** The latest browse failed: what the category holds is unknown, not nothing. */
+	browseFailed: boolean;
 
 	setSearchQuery: ({ query }: { query: string }) => void;
 	setSelectedCategory: ({ category }: { category: StickerCategory }) => void;
@@ -107,6 +109,7 @@ export const useStickersStore = create<StickersStore>()(
 			isSearching: false,
 			searchFailed: false,
 			isBrowsing: false,
+			browseFailed: false,
 
 			setSearchQuery: ({ query }) => set({ searchQuery: query }),
 
@@ -169,7 +172,7 @@ export const useStickersStore = create<StickersStore>()(
 			const selectedCategory =
 				category in STICKER_CATEGORIES ? category : "all";
 
-			set({ isBrowsing: true, viewMode: "browse" });
+			set({ isBrowsing: true, browseFailed: false, viewMode: "browse" });
 			try {
 				const browseContent =
 					selectedCategory === "all"
@@ -185,7 +188,7 @@ export const useStickersStore = create<StickersStore>()(
 			} catch (error) {
 				if (version !== browseRequestVersion) return;
 				console.error("Browse failed:", error);
-				set({ browseContent: null });
+				set({ browseContent: null, browseFailed: true });
 			} finally {
 				if (version === browseRequestVersion) {
 					set({ isBrowsing: false });

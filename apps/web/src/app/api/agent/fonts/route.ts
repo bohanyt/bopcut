@@ -3,7 +3,8 @@ import path from "node:path";
 import { isForeignOrigin, refusedResponse } from "@/agent/origin";
 import { readBytesLimited } from "@/agent/request-body";
 import { fontFileFormat, fontFileName } from "@/fonts/font-file";
-import { listWorkspaceFonts, workspaceFontDirectory } from "@/fonts/workspace-fonts";
+import type { CustomFont } from "@/fonts/custom-font-types";
+import { describeFontBytes, listWorkspaceFonts, workspaceFontDirectory } from "@/fonts/workspace-fonts";
 
 /** The largest font file taken (a full CJK font is about 20 MB). */
 const MAX_FONT_BYTES = 40 * 1024 * 1024;
@@ -15,7 +16,23 @@ export async function GET(request: Request) {
 	return Response.json(await listWorkspaceFonts(), { headers: { "Cache-Control": "no-store" } });
 }
 
-/** Adds a font file (form field `file`) to the workspace's fonts; a file of the same name is replaced. */
+const sameFont = (a: Pick<CustomFont, "family" | "weight" | "style">, b: Pick<CustomFont, "family" | "weight" | "style">) =>
+	a.family === b.family && a.weight === b.weight && a.style === b.style;
+
+/** The name a font is saved under: `name`, or with a number when that file is another font ("Regular.ttf" of two families). */
+async function freeFontName(name: string, bytes: Uint8Array): Promise<string> {
+	const font = await describeFontBytes(name, bytes);
+	if (!font) return name;
+	const files = new Map((await listWorkspaceFonts()).map((entry) => [entry.file.toLowerCase(), entry]));
+	const extension = path.extname(name), stem = path.basename(name, extension);
+	for (let n = 1; ; n++) {
+		const free = n === 1 ? name : `${stem} (${n})${extension}`;
+		const there = files.get(free.toLowerCase());
+		if (!there || sameFont(there, font)) return there?.file ?? free;
+	}
+}
+
+/** Adds a font file (form field `file`) to the workspace's fonts; the same font under the same name is replaced. */
 export async function POST(request: Request) {
 	const refused = refusedResponse(request);
 	if (refused) return refused;
@@ -39,7 +56,7 @@ export async function POST(request: Request) {
 	const format = fontFileFormat(bytes);
 	if (!format)
 		return Response.json({ error: "Not a font file this editor reads (TTF, OTF, WOFF or WOFF2)" }, { status: 415 });
-	const name = fontFileName("name" in file && typeof file.name === "string" ? file.name : "font", format);
+	const name = await freeFontName(fontFileName("name" in file && typeof file.name === "string" ? file.name : "font", format), bytes);
 	const directory = workspaceFontDirectory();
 	await fs.mkdir(directory, { recursive: true });
 	const target = path.join(directory, name);

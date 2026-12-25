@@ -25,16 +25,15 @@ export function RenameProjectDialog({
 }) {
 	const { t } = useI18n();
 	const [name, setName] = useState(projectName);
-
-	const handleOpenChange = (open: boolean) => {
-		if (open) {
-			setName(projectName);
-		}
-		onOpenChange(open);
-	};
+	// Opened from outside, the dialog does not report it itself: each opening starts from the name now.
+	const [wasOpen, setWasOpen] = useState(isOpen);
+	if (isOpen !== wasOpen) {
+		setWasOpen(isOpen);
+		if (isOpen) setName(projectName);
+	}
 
 	return (
-		<Dialog open={isOpen} onOpenChange={handleOpenChange}>
+		<Dialog open={isOpen} onOpenChange={onOpenChange}>
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>{t("projects.renameProject")}</DialogTitle>

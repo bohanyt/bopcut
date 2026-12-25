@@ -2687,6 +2687,7 @@ export const en = {
 	"characters.longHair": "Long hair",
 	"characters.hijab": "Hijab",
 	"characters.suit": "Suit",
+	"stickers.browseFailed": "The stickers could not be loaded. Check your connection and try again.",
 	"stickers.empty": "No stickers found",
 	"stickers.emptyCategory": "No stickers available in {category} yet.",
 	"stickers.flags": "Flags",

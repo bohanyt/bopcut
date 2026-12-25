@@ -2690,6 +2690,7 @@ export const id = {
 	"characters.longHair": "Rambut panjang",
 	"characters.hijab": "Hijab",
 	"characters.suit": "Jas",
+	"stickers.browseFailed": "Stiker tidak bisa dimuat. Periksa koneksi lalu coba lagi.",
 	"stickers.empty": "Stiker tidak ditemukan",
 	"stickers.emptyCategory": "Belum ada stiker di kategori {category}.",
 	"stickers.flags": "Bendera",

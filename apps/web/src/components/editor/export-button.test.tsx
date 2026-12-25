@@ -12,6 +12,9 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 }));
 // Loaded before the globals below: some modules choose their code by the presence of a document.
 const { EditorCore } = await import("@/core");
+const { calculateTotalDuration } = await import("@/timeline");
+const { formatTime } = await import("@/retrieval/time");
+const { TICKS_PER_SECOND } = await import("@/wasm");
 const { LocaleProvider } = await import("@/i18n/provider");
 const { exportStageText, loudnessStages } = await import("@/export");
 const { ExportButton, ExportError, exportCheckMessage, exportSavedMessage, exportSecondsLeft, exportSettingsSummary, exportStageMessage, exportTimeLeftMessage, gifSettingsSummary, keepsExportPanelOpen, nextExportPace } = await import("./export-button");
@@ -738,6 +741,46 @@ describe("the check before export and the Done view (#1732)", () => {
 			link.mockRestore();
 			success.mockRestore();
 		}
+	});
+
+	test("the file is named after the version that was rendered, not one opened meanwhile", async () => {
+		setup({ isExporting: false });
+		const editor = EditorCore.getInstance();
+		const main = fixture()[0].tracks.main;
+		const root = scene("main", { overlay: [], main: { ...main, elements: [video("a", 0, 4)] }, audio: [] });
+		editor.scenes.setScenes({ scenes: [root, scene("short", root.tracks, { name: "Short", isMain: false } as never)], activeSceneId: "short" });
+		editor.project.export = (async () => {
+			trigger().click();
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			await editor.scenes.switchToScene({ sceneId: "main" });
+			return { success: true, file: new Blob(["video"]) };
+		}) as never;
+		const success = spyOn(toast, "success").mockImplementation((() => "") as never);
+		try {
+			await withPanel(async () => {
+				await act(async () => { buttonNamed("Export")!.click(); });
+				await settle();
+				expect(editor.scenes.getActiveSceneOrNull()?.id).toBe("main");
+				expect(String(success.mock.calls[0][0])).toContain("p - Short 1080p.mp4");
+			});
+		} finally {
+			success.mockRestore();
+		}
+	});
+
+	test("inside a compound clip the panel says the length of the whole timeline it exports", async () => {
+		setup({ isExporting: false });
+		const editor = EditorCore.getInstance();
+		const host = fixture()[0];
+		const inside = scene("inside", { overlay: [], main: { ...host.tracks.main, elements: [video("a", 0, 3)] }, audio: [] });
+		const scenes = [host, inside];
+		const whole = calculateTotalDuration({ tracks: scenes[0].tracks });
+		editor.scenes.setScenes({ scenes, activeSceneId: inside.id });
+		editor.scenes.getCompoundPath = () => [{ sceneId: "main", name: "main" }, { sceneId: inside.id, name: inside.name }] as never;
+		await withPanel(async () => {
+			await act(async () => { useExportChoicesStore.getState().choose({ format: "wav" }); });
+			expect(dom.document.querySelector("[data-export-summary]")?.textContent).toContain(formatTime(whole / TICKS_PER_SECOND));
+		});
 	});
 
 	test("Make another clip starts an empty scene with the exported one's frame; one Undo takes it away", async () => {

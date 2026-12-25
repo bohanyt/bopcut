@@ -25,6 +25,20 @@ export const workspaceFontDirectory = () =>
 /** What each file said about itself, kept while the file is unchanged (the list is read on each open). */
 const known = new Map<string, { stamp: string; font: CustomFont | null }>();
 
+/** What a font file says about itself: its family (else the one its name suggests), weight and style. */
+async function describeFont(file: string, format: FontFileFormat, read: ReadAt): Promise<Pick<CustomFont, "family" | "weight" | "style"> | null> {
+	const info = await readFontFileInfo(read, (data) => inflateAsync(data));
+	return info && info.format === format
+		? { family: info.family ?? familyFromFileName(file), weight: info.weight, style: info.italic ? "italic" : "normal" }
+		: null;
+}
+
+/** The same of a file that is not saved yet, under the name it would get. */
+export async function describeFontBytes(file: string, bytes: Uint8Array) {
+	const format = fontFileFormatOfName(file);
+	return format ? describeFont(file, format, async (offset, length) => bytes.subarray(offset, offset + Math.max(0, length))) : null;
+}
+
 async function describe(directory: string, file: string, format: FontFileFormat, followLinks: boolean): Promise<CustomFont | null> {
 	const full = path.join(directory, file);
 	// A linked file is not a file here when links are not followed (a pack's fonts).
@@ -41,17 +55,8 @@ async function describe(directory: string, file: string, format: FontFileFormat,
 			const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
 			return buffer.subarray(0, bytesRead);
 		};
-		const info = await readFontFileInfo(read, (data) => inflateAsync(data));
-		const font: CustomFont | null =
-			info && info.format === format
-				? {
-						family: info.family ?? familyFromFileName(file),
-						weight: info.weight,
-						style: info.italic ? "italic" : "normal",
-						file,
-						version: Math.round(stat.mtimeMs),
-					}
-				: null;
+		const described = await describeFont(file, format, read);
+		const font: CustomFont | null = described && { ...described, file, version: Math.round(stat.mtimeMs) };
 		known.set(full, { stamp, font });
 		return font;
 	} finally {
