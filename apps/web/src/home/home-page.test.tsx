@@ -593,6 +593,23 @@ test("a page opened in a window without focus reads the list again when the wind
 	expect(text()).toContain("Made elsewhere");
 });
 
+test("a project whose file is damaged says so, and goes back to its latest version when asked", async () => {
+	inbox = { bundle: null, drafts: [] };
+	let damaged = [{ id: "p2", name: "Wedding", versionAt: "2026-12-01T10:00:00.000Z" }, { id: "p3", name: "Old trip", versionAt: null as string | null }];
+	spy(projectListStorage, "damagedProjects", () => damaged);
+	const repair = spy(projectListStorage, "repairProject", async () => { damaged = damaged.slice(1); return true; });
+	await show("http://127.0.0.1:3000/");
+	expect(text()).toContain('"Wedding" cannot be opened');
+	expect(text()).toContain("Dec 1, 2026");
+	expect(text()).toContain("Its media are still in projects/p3");
+	expect([...dom.document.querySelectorAll("button")].filter((node) => node.textContent === en["projects.repair"])).toHaveLength(1);
+	await act(async () => { button(en["projects.repair"])?.click(); });
+	await settle();
+	expect(repair).toHaveBeenCalledWith("p2");
+	expect(text()).not.toContain("Wedding");
+	expect(text()).toContain("Old trip");
+});
+
 test("a selected project archived in another tab leaves the selection when the list is read again (#1164)", async () => {
 	inbox = { bundle: null, drafts: [] };
 	await show("http://127.0.0.1:3000/", { projects: [project, { ...project, id: "p2", name: "Second" }] });

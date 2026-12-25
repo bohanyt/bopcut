@@ -1,8 +1,8 @@
 import { isProjectMode, type TProjectMetadata } from "@/project/types";
 import { TICKS_PER_SECOND, roundMediaTime } from "@/wasm/ticks";
-import { fetchProjectSummaries } from "./disk-adapter";
+import { fetchProjects, repairProject } from "./disk-adapter";
 import { CURRENT_PROJECT_VERSION } from "./migrations/version";
-import type { ProjectSummary } from "./types";
+import type { DamagedProject, ProjectSummary } from "./types";
 
 /**
  * The project list's reads and writes, kept apart from `storageService` so the home page lists
@@ -68,10 +68,14 @@ async function copyBrowserProjects(): Promise<void> {
 	await storageService.ensureMigrations();
 }
 
+let damaged: DamagedProject[] = [];
+
 /** The stored projects, newest first. */
 async function loadProjectSummaries(): Promise<TProjectMetadata[]> {
 	await copyBrowserProjects();
-	return (await fetchProjectSummaries()).map(deserializeSummary)
+	const stored = await fetchProjects();
+	damaged = stored.damaged;
+	return stored.projects.map(deserializeSummary)
 		.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 }
 
@@ -99,6 +103,9 @@ async function setProjectsArchived({ ids, archived }: { ids: string[]; archived:
 /** One object, so tests can replace a read or a write. */
 export const projectListStorage = {
 	loadProjectSummaries,
+	/** The projects that the last read found and could not open. */
+	damagedProjects: () => damaged,
+	repairProject,
 	loadArchivedProjectIds,
 	setProjectsArchived,
 };
