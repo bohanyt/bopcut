@@ -18,6 +18,7 @@ import { resolve } from "node:path";
 const out = ".next/standalone/apps/web";
 await mkdir(out, { recursive: true });
 await writeFile(out + "/.env.production", "SECRET=1");
+const version = (await readFile("VERSION", "utf8")).trim();
 const modules = ".next/standalone/node_modules";
 await mkdir(modules + "/next", { recursive: true });
 await writeFile(modules + "/next/package.json", JSON.stringify({ name: "next" }));
@@ -25,8 +26,8 @@ await cp(process.env.TEST_NEXT_ENV, modules + "/@next/env", { recursive: true })
 // Next's name for a package that stays outside its bundles: a link. A relative one needs special rights on Windows.
 await mkdir(out + "/.next/node_modules", { recursive: true });
 await symlink(process.platform === "win32" ? resolve(modules + "/next") : "../../../../node_modules/next", out + "/.next/node_modules/next-1a2b", "junction");
-await writeFile(out + "/server.js", \`const server = require("node:http").createServer((req, res) => {
- res.end(\${JSON.stringify((await readFile("VERSION", "utf8")).trim())});
+await writeFile(out + "/server.js", version === "broken" ? "process.exit(1);" : \`const server = require("node:http").createServer((req, res) => {
+ res.end(\${JSON.stringify(version)});
  if (req.url !== "/stop") return;
  res.on("close", () => process.exit(0));
  setTimeout(() => process.exit(0), 500);
@@ -81,9 +82,10 @@ test("a published build is downloaded instead of built, and an update waits unti
 	const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
 	const { port } = probe;
 	await probe.stop(true);
+	let flags = ["--update-now"];
 	/** Starts the clone until it serves, and answers what it serves and said. `open`: while it is open. */
 	const start = async (open?: () => Promise<void>) => {
-		const { child, output, done } = run(clone, `--port=${port}`);
+		const { child, output, done } = run(clone, `--port=${port}`, ...flags);
 		for (let attempt = 0; attempt < 1000 && child.exitCode === null && !output.log.includes("Open http"); attempt++) await Bun.sleep(20);
 		if (!output.log.includes("Open http")) {
 			child.kill();
@@ -132,6 +134,31 @@ test("a published build is downloaded instead of built, and an update waits unti
 		await commit("fourth");
 		expect(await start()).toMatchObject({ version: "third" });
 		expect(git(clone, "rev-parse", "HEAD")).toBe(third);
+
+		// Without --update-now nobody waits for a download: it comes while the editor is open, for the next start.
+		flags = [];
+		env.BOPCUT_PREPARE_AFTER_MS = "0";
+		const next = path.join(clone, ".git", "bopencut-local", "next-build");
+		const prepared = (commit: string) => async () => {
+			for (let attempt = 0; attempt < 1000 && await fs.readFile(next, "utf8").catch(() => "") !== commit; attempt++) await Bun.sleep(20);
+			expect(await fs.readFile(next, "utf8")).toBe(commit);
+		};
+		await publish();
+		const fourth = git(origin, "rev-parse", "HEAD");
+		expect(await start(prepared(fourth))).toMatchObject({ version: "third" });
+		expect(git(clone, "rev-parse", "HEAD")).toBe(third);
+		expect(await start()).toMatchObject({ version: "fourth", log: expect.stringContaining("Updated bopcut") });
+		expect(git(clone, "rev-parse", "HEAD")).toBe(fourth);
+
+		// A version whose editor does not start is tried once.
+		const broken = await commit("broken");
+		await publish();
+		await start(prepared(broken));
+		expect(await start()).toMatchObject({ version: "fourth", log: expect.stringContaining("Update skipped: The editor did not start") });
+		const after = await start();
+		expect(after.version).toBe("fourth");
+		expect(after.log).not.toContain("Update skipped");
+		flags = ["--update-now"];
 
 		// A value that is built in makes this checkout's build its own.
 		await fs.writeFile(path.join(clone, "apps", "web", ".env.local"), "NEXT_PUBLIC_SITE_URL=https://cut.example\n");
