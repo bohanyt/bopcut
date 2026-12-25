@@ -85,6 +85,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L071 | A cut meant for the music took the time out of every track. | #2226 | `apps/web/src/agent/quiet-mistakes.test.ts` › cut and animate refuse what they do not take: a cut meant for one clip does not cut every track (L071) |
 | L072 | Making an animation or a story deleted another one whose name was in the same letters an id cannot have, or began with the same 40. | #2227 | `apps/web/src/agent/acting/make.test.ts` › two names never share an id, so making one does not take the other away (L072) |
 | L073 | In one of two scenes of the same name, a thing that was no longer in the acting stayed in the hand. | #2227 | `apps/web/src/agent/acting/act.test.ts` › in one of two scenes of the same name, acting anew takes its own things away (L073) |
+| L074 | After a `cut`, later captions still belonged to the voice's part before the cut, so deleting that part took them along, and a cut word stayed on screen. | #2233 | `apps/web/src/timeline/__tests__/caption-link.test.ts` › the words cut out go from the caption, and what comes after belongs to the voice's part after the cut (L074) |
 
 ## Scorecard
 

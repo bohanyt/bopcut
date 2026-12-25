@@ -30,6 +30,47 @@ function indexById(tracks: SceneTracks): Map<string, Located> {
 export const isLinkedCaption = (element: TimelineElement): element is TextElement & { captionOf: string } =>
 	element.type === "text" && typeof element.captionOf === "string";
 
+/**
+ * A piece of a caption cut together with the voice it belongs to: only the words it still covers (by their
+ * middle), and their text. Null when none is left. A text without word times stays as it is.
+ */
+function withItsWords<T extends TimelineElement>(piece: T): T | null {
+	if (piece.type !== "text" || !piece.caption?.words.length) return piece;
+	const from = piece.trimStart / TICKS_PER_SECOND;
+	const to = (piece.trimStart + piece.duration) / TICKS_PER_SECOND;
+	const words = piece.caption.words.filter(({ start, end }) => (start + end) / 2 >= from && (start + end) / 2 < to);
+	if (words.length === piece.caption.words.length) return piece;
+	if (words.length === 0) return null;
+	return { ...piece, params: { ...piece.params, content: words.map(({ text }) => text).join(" ") }, caption: { ...piece.caption, words } };
+}
+
+/**
+ * The tracks after one edit cut captions and the voice they belong to at the same place (`changedByEdit`, so
+ * followCaptionSources leaves them alone): each piece of a caption keeps the words it covers, and what comes
+ * after the cut belongs to the voice's part after it. `after`: that part's id by the id of the voice clip;
+ * `cut`: the pieces of captions; `later`: every caption at or after the end of the cut.
+ */
+export function shareOutCutCaptions({ tracks, voices, after, cut, later }: {
+	tracks: SceneTracks;
+	/** Ids of the voice clips the edit cut or moved. */
+	voices: ReadonlySet<string>;
+	after: ReadonlyMap<string, string>;
+	cut: ReadonlySet<string>;
+	later: ReadonlySet<string>;
+}): SceneTracks {
+	const share = <T extends { elements: TimelineElement[] }>(track: T): T => {
+		if (!track.elements.some(isLinkedCaption)) return track;
+		return { ...track, elements: track.elements.flatMap((element): TimelineElement[] => {
+			if (!isLinkedCaption(element) || !voices.has(element.captionOf)) return [element];
+			const piece = cut.has(element.id) ? withItsWords(element) : element;
+			if (!piece) return [];
+			const voice = later.has(element.id) ? after.get(element.captionOf) : undefined;
+			return [voice ? { ...piece, captionOf: voice } : piece];
+		}) };
+	};
+	return { ...tracks, main: share(tracks.main), overlay: tracks.overlay.map(share) };
+}
+
 /** Whether the caption itself was changed by the edit (moved, trimmed, retyped): then it is left as the edit made it. */
 function changedByEdit(before: TimelineElement, after: TimelineElement): boolean {
 	return before.startTime !== after.startTime || before.duration !== after.duration || before.trimStart !== after.trimStart
