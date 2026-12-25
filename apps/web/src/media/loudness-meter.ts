@@ -1,7 +1,7 @@
 // Integrated loudness (LUFS) of a stereo mix, as ITU-R BS.1770-4 measures it: K-weighting (a high
 // shelf, then a high pass), mean square over 400 ms blocks that overlap by 75%, an absolute gate at
 // -70 LUFS and a relative gate 10 LU under the loudness of the blocks above it. Streaming: blocks of
-// any length go in one after another.
+// any length go in one after another. A sound too short for one block is measured as a whole.
 import { createBlockMastering } from "@/media/audio-mastering";
 import { yieldAudioTask } from "@/media/audio-window";
 
@@ -36,6 +36,9 @@ export function createLoudnessMeter(sampleRate: number) {
 	const step = Math.round(sampleRate / 10);
 	let stepEnergy = 0;
 	let stepFill = 0;
+	/** Everything so far, for a sound shorter than a block. */
+	let wholeEnergy = 0;
+	let wholeFill = 0;
 	const recent: number[] = [];
 	const blocks: number[] = [];
 	const weigh = (sample: number, s: Float64Array) => {
@@ -56,6 +59,8 @@ export function createLoudnessMeter(sampleRate: number) {
 				const r = weigh(right[i], state[1]);
 				stepEnergy += l * l + r * r;
 				if (++stepFill === step) {
+					wholeEnergy += stepEnergy;
+					wholeFill += step;
 					recent.push(stepEnergy / step);
 					if (recent.length > 4) recent.shift();
 					if (recent.length === 4) blocks.push((recent[0] + recent[1] + recent[2] + recent[3]) / 4);
@@ -66,7 +71,8 @@ export function createLoudnessMeter(sampleRate: number) {
 		},
 		/** Integrated loudness in LUFS of everything added so far; -Infinity when no block passes the gates. */
 		integrated(): number {
-			const audible = blocks.filter((energy) => energy > 0 && loudnessOf(energy) > ABSOLUTE_GATE);
+			const samples = wholeFill + stepFill;
+			const audible = (blocks.length || !samples ? blocks : [(wholeEnergy + stepEnergy) / samples]).filter((energy) => energy > 0 && loudnessOf(energy) > ABSOLUTE_GATE);
 			if (!audible.length) return -Infinity;
 			const threshold = loudnessOf(audible.reduce((sum, energy) => sum + energy, 0) / audible.length) + RELATIVE_GATE;
 			const gated = audible.filter((energy) => loudnessOf(energy) > threshold);

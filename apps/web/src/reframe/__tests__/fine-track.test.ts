@@ -49,6 +49,20 @@ describe("a point followed from frame to frame", () => {
 		for (let i = 1; i <= 12; i++) expect(away(tracker.next(shot(view(i), size)), placeOf(THING, view(i), size))).toBeLessThan(0.35);
 	});
 
+	test("near the edge of the picture, on each side", () => {
+		for (const [x, y] of [[3, 90], [316, 90], [160, 3], [160, 176], [4, 4]]) {
+			const view = (i: number): View => ({ x: 500 + 0.4 * Math.sin(i), y: 400 + 0.4 * Math.cos(i) });
+			const at = { x: view(0).x + x - 160, y: view(0).y + y - 90 };
+			const tracker = new FineTracker(shot(view(0)), { x, y });
+			expect(tracker.canFollow).toBe(true);
+			for (let i = 1; i <= 8; i++) {
+				const found = tracker.next(shot(view(i)));
+				expect(found.lost).toBe(false);
+				expect(away(found, placeOf(at, view(i)))).toBeLessThan(1);
+			}
+		}
+	});
+
 	test("a plain spot cannot be followed", () => {
 		const plain: GrayFrame = { time: 0, width: 320, height: 180, data: new Uint8Array(320 * 180).fill(120) };
 		expect(new FineTracker(plain, { x: 160, y: 90 }).canFollow).toBe(false);

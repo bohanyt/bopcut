@@ -61,6 +61,19 @@ test("the face it had goes, whatever its parts are called, and the new mouth lie
 	expect(named("Mouth_Smile")!.translation![2]).toBeCloseTo(named("EyeR")!.translation![2], 5);
 });
 
+test("the new eyes lie where the old ones were, also with lids and lashes in front of them", async () => {
+	const file = new GlbWriter(), plate = (w: number, h: number) => { const shape = emptyGeometry(); for (const [x, y] of [[-w, -h], [w, -h], [w, h], [-w, h]]) { shape.pos.push(x, y, 0); shape.normal.push(0, 0, 1); shape.uv.push(0, 0); } shape.idx.push(0, 1, 2, 0, 2, 3); return { primitives: [file.primitive(shape, 0)] }; };
+	const meshes = [plate(0.3, 0.3), plate(0.04, 0.03)], parts = [["EyeR", -0.17, 0.21], ["EyeL", 0.17, 0.21], ["EyelidR", -0.17, 0.22], ["Eye_lashR", -0.17, 0.23]] as const;
+	const nodes = [{ name: "Head", translation: [0, 1.5, 0], children: [3, 4, 5, 6, 7] }, { name: "ArmR", translation: [-0.3, 1.4, 0] }, { name: "ArmL", translation: [0.3, 1.4, 0] }, { mesh: 0, translation: [0, 0.3, 0.2] }, ...parts.map(([name, x, z]) => ({ name, mesh: 1, translation: [x, 0.4, z] }))];
+	const own = readOwnCharacter(file.finish({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0, 1, 2] }], nodes, meshes, materials: [{}] })), made = nodesOf(maskFace(own.build(), (await readFacePack("basic", root)).pack).glb);
+	// Measured in the file's own size, which the reader changes.
+	const at = (name: string) => made.find((node) => node.name === name)!.translation!, placed = (name: string) => at(name).map((value) => (value / at("ArmL")[0]) * 0.3);
+	for (const [name, x] of [["EyeR", -0.17], ["EyeL", 0.17]] as const) {
+		expect(placed(name)[0]).toBeCloseTo(x, 3);
+		expect(placed(name)[1]).toBeCloseTo(0.4, 3);
+	}
+});
+
 test("a pack of one's own is a folder with pictures; what it lacks comes from the built-in one", async () => {
 	await packed("mine", { stickers: [{ file: "a.png", slot: "eye", look: "open", side: "R", style: "dad", size: [0.8, 0.4], pupil: false }, { file: "b.png", slot: "eye", look: "open", size: [0.8, 0.4] }, { file: "b.png", slot: "mouth", look: "smile", size: [0.9, 0.3] }] });
 	const { pack, style } = await readFacePack("mine/dad", root), chosen = stickersOf(pack, style), eye = (side: string) => chosen.find((each) => each.slot === "eye" && each.look === "open" && each.side === side)!;
