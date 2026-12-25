@@ -100,6 +100,8 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L086 | Turning on a clip's own sound was refused, and the advice for it lost the clip's trim, size and keyframes. | #2247 | `apps/web/src/agent/op-fields.test.ts` › set turns a clip's own sound on and changes nothing else; its sound as a clip of its own is told (L086) |
 | L087 | A mix asked for as `shape: tall` kept the wide frame. | #2247 | `apps/web/src/agent/op-fields.test.ts` › a mix takes a shape, as create_project does (L087) |
 | L088 | The advice for a gap on Main cut the voice over it out too. | #2247 | `apps/web/src/agent/after-draft-checks.test.ts` › a gap on Main under a voice is not answered with the cut alone, which would take the voice out too (L088) |
+| L089 | A character attached to a clip that had carried it elsewhere acted with what it holds beside it, not in its hand. | #2254 | `apps/web/src/agent/acting/act.test.ts` › somebody carried elsewhere by what they are attached to does not act there, and says how to let them go; a thing is where it is seen (L089) |
+| L090 | An animation made again listed an attached clip as kept, but it had lost what it was attached to. | #2254 | `apps/web/src/agent/acting/kept.test.ts` › a clip somebody added and attached goes with the same character again (L090) |
 
 ## Scorecard
 

@@ -7,6 +7,7 @@ import type { Digit } from "@/model3d/closing";
 import { JOINT_NAMES, type OwnCharacter, readStanding } from "@/model3d/own-character";
 import { grownTrunk } from "@/model3d/trunk";
 import { CANVAS_UNITS, fittedModelScale, START_DISTANCE } from "@/space3d/units";
+import { letGo } from "@/attach/links";
 import type { TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
 import type { Box } from "@/model3d/named-parts";
@@ -27,6 +28,25 @@ const startOf = ({ startTime }: Clip) => seconds(startTime), endOf = ({ startTim
 const level = ([x, , z]: Vec3): Vec3 => [x, 0, z];
 const headingOf = ([x, , z]: Vec3) => (Math.atan2(x, z) * 180) / Math.PI;
 
+const POSE = ["transform.positionX", "transform.positionY", "transform.positionZ", "transform.rotate", "transform.rotateX", "transform.rotateY", "transform.scaleX", "transform.scaleY"];
+/**
+ * The clips of a 3D scene where they are seen: one that is attached to another is where that carried it
+ * (`carried`, when that is not where its own numbers say).
+ */
+function seenClips(scene: TScene): Clip[] {
+	const { clips } = contentOf(scene.tracks);
+	if (!clips.some(({ goes }) => goes)) return clips;
+	const free = new Map(contentOf(letGo({ tracks: scene.tracks, space: true })).clips.map((clip) => [clip.id, clip]));
+	return clips.map((clip) => {
+		const seen = clip.goes ? free.get(clip.id) : undefined;
+		if (!seen) return clip;
+		const [own, there] = [clip, seen].map(numbers), rest = (path: string) => (path.includes("scale") ? 1 : 0);
+		const times = Array.from({ length: Math.ceil((endOf(clip) - startOf(clip)) * 10) + 1 }, (_, i) => Math.min(endOf(clip), startOf(clip) + i / 10));
+		const moved = POSE.some((path) => times.some((time) => Math.abs(own(path, rest(path))(time) - there(path, rest(path))(time)) > (path.includes("scale") ? 0.005 : 0.5)));
+		return moved ? { ...seen, carried: true as const } : clip;
+	});
+}
+
 /** The 3D scenes of a timeline; `fast`: those that play at another speed, in which nobody can act on a word. */
 export function stagesOf(root: TScene, scenes: readonly TScene[]): { stages: Stage3d[]; fast: string[] } {
 	const { clips } = contentOf(root.tracks), fast: string[] = [];
@@ -34,10 +54,10 @@ export function stagesOf(root: TScene, scenes: readonly TScene[]): { stages: Sta
 		const inside = clip.sceneId ? scenes.find(({ id }) => id === clip.sceneId) : undefined;
 		if (inside?.space !== "3d") return [];
 		if (clip.retime) { fast.push(clip.name); return []; }
-		const own = contentOf(inside.tracks).clips;
+		const own = seenClips(inside);
 		return [{ clip, name: clip.name, clips: own, zero: startOf(clip) - seconds(clip.trimStart), from: startOf(clip), to: endOf(clip), length: Math.max(0, ...own.map(endOf)) }];
 	});
-	if (root.space === "3d") { const length = Math.max(0, ...clips.map(endOf)); stages.unshift({ name: root.name, clips, zero: 0, from: 0, to: length, length }); }
+	if (root.space === "3d") { const length = Math.max(0, ...clips.map(endOf)); stages.unshift({ name: root.name, clips: seenClips(root), zero: 0, from: 0, to: length, length }); }
 	return { stages: stages.sort((a, b) => a.from - b.from), fast };
 }
 

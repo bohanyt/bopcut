@@ -444,6 +444,13 @@ describe("a 3D scene's own clips", () => {
 			expect(lights.map(({ params }) => params.lightShadow === true)).toEqual(lights.map((_, i) => i === 0));
 			expect(made.tracks.overlay[0].name).toBe("Camera");
 		}
+		// A lamp carried by a light goes on where that light took it, by itself.
+		const lamp = { ...rect("lamp", 0, 6), params: { "transform.positionX": 100 }, attachedTo: { to: ["sun"], rest: { x: 0, y: 0, z: 0, rotate: 0, rotateX: 0, rotateY: 0, scaleX: 1, scaleY: 1 } } } as unknown as GraphicElement;
+		const sun = { ...rect("sun", 0, 6), definitionId: LIGHT_3D_ID, params: {}, animations: { "transform.positionX": { keys: keys([0, 0], [6, 300]).keys.map((key) => ({ ...key, segmentToNext: "linear" })) } } } as unknown as GraphicElement;
+		const scene3d = { ...project([track("graphic", "lamps", lamp), track("graphic", "suns", sun)])[0], space: "3d" } as TScene;
+		const relit = clipsOf(withLights(scene3d, presetLights(LIGHT_PRESETS[0], canvas, (key) => key))).find(({ id }) => id === "lamp")!;
+		expect(relit.attachedTo).toBeUndefined();
+		expect([0, 3, 6].map((seconds) => Math.round(at(relit, seconds).position.x))).toEqual([100, 250, 400]);
 		expect((clipsOf(made).find(({ type }) => type === "compound") as CompoundElement | undefined)).toBeUndefined();
 	});
 });

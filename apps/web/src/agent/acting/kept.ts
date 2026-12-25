@@ -9,6 +9,7 @@ import { isLeafChannelData } from "@/animation/channel-data";
 import { getNormalizedCubicBezierForScalarSegment } from "@/animation/curve-bridge";
 import { getNormalizedScalarValueAtTime, normalizeScalarChannel } from "@/animation/interpolation";
 import type { PropertyRule, ScalarAnimationChannel, ScalarAnimationKey } from "@/animation/types";
+import type { Attachment } from "@/attach/follow";
 import { atomicWrite, projectDir } from "@/services/storage/server/files";
 import type { SceneTracks, TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
@@ -16,12 +17,18 @@ import type { AgentElement, AgentKeyframe } from "../elements";
 
 type Key = { time: number; value: number | string | boolean } & Partial<ScalarAnimationKey>;
 type Channel = { keys: Key[]; rule?: PropertyRule; follow?: unknown };
+/** What a clip goes along with: other clips, or a point in their picture. */
+type Goes = { with: string[]; point?: true };
 /** A clip as the project stores it, with the name of its track. */
 export type Clip = {
 	id: string; agentId?: string; type: string; name: string; track: string; startTime: number; duration: number; trimStart: number;
 	params: Record<string, unknown>; animations: Record<string, Channel>;
 	mediaId?: string; sceneId?: string; definitionId?: string; caption?: { words: unknown[] }; retime?: unknown; hidden?: boolean;
 	effects?: { id: string; type: string; params: Record<string, unknown>; enabled?: boolean }[]; masks?: { id: string; type: string; mode?: string; params: Record<string, unknown> }[];
+	/** null: with nothing. Not there: from before this was kept. */
+	goes?: Goes | null;
+	/** The numbers here are where it was carried to by what it is attached to, not its own (see stage.ts). */
+	carried?: true;
 };
 type Content = { clips: Clip[]; off: string[] };
 /** An animation on the timeline: its own clips, and the content of its scenes by the id of each scene's clip. */
@@ -44,9 +51,10 @@ export function contentOf(tracks: SceneTracks): Content {
 	return {
 		off: all.filter((track) => ("hidden" in track && track.hidden) || ("muted" in track && track.muted)).map(({ name }) => name),
 		clips: all.flatMap((track) => track.elements.map((element): Clip => {
-			const { id, agentId, type, name, startTime, duration, trimStart, params, animations, mediaId, sceneId, definitionId, caption, retime, hidden, effects, masks } = element as unknown as Clip & { animations?: object };
+			const { id, agentId, type, name, startTime, duration, trimStart, params, animations, mediaId, sceneId, definitionId, caption, retime, hidden, effects, masks, attachedTo } = element as unknown as Clip & { animations?: object; attachedTo?: Attachment };
 			return {
 				id, agentId, type, name, track: track.name, startTime, duration, trimStart, params: params ?? {}, mediaId, sceneId, definitionId, caption, retime, ...(hidden && { hidden }), ...(effects?.length && { effects }), ...(masks?.length && { masks }),
+				goes: attachedTo ? { with: [...attachedTo.to], ...(attachedTo.offset && { point: true as const }) } : null,
 				animations: Object.fromEntries(Object.entries(animations ?? {}).flatMap(([key, channel]) => (isLeafChannelData(channel as never) && (channel as Channel).keys.length ? [[key, slim(channel as Channel)]] : []))),
 			};
 		})),
@@ -168,6 +176,7 @@ function redo(made: Clip, now: Clip, next: Clip): { op: Op; about: string[]; fro
 	if (made.mediaId !== now.mediaId) lost.push("its other file");
 	if (!same(made.retime, now.retime)) lost.push("its speed");
 	if (!!made.hidden !== !!now.hidden) lost.push(now.hidden ? "that it was hidden" : "that it was shown");
+	if (made.goes !== undefined && now.goes !== undefined && !same(made.goes, now.goes)) lost.push(now.goes ? "what it was attached to" : "that it was let go");
 	if (Object.keys(params).length) op.params = params;
 	if (Object.keys(rules).length) op.rules = rules;
 	if (keyframes.length) Object.assign(op, { keyframes, keyframesMode: "window" });
@@ -255,11 +264,16 @@ export function redoEdits({ made, now, next }: { made: Made; now: Made; next: Ma
 			continue;
 		}
 		content(before.clips, theirs.clips, next.scenes[is.id].clips, `${label}, `, is.startTime, () => true);
+		const pair = pairs(before.clips, next.scenes[is.id].clips), paired = new Map([...pair].map(([old, fresh]) => [old.id, fresh]));
 		for (const clip of extra) {
 			const element = added(clip);
 			if (!element) { lost.push(`${label}: ${clip.name}, which was added`); continue; }
-			ops.push({ op: "add", element, track: { name: clip.track, compound: { agentId: is.agentId } } });
-			kept.push(`${label}: ${clip.name}, which was added`);
+			// What it was attached to is in the new version under the same name; the moment it was attached at is not known.
+			const holder = clip.goes?.with.length === 1 && !clip.goes.point ? paired.get(clip.goes.with[0]) : undefined;
+			ops.push({ op: "add", element: { ...element, ...(holder?.agentId && { attachTo: holder.agentId }) }, track: { name: clip.track, compound: { agentId: is.agentId } } });
+			kept.push(`${label}: ${clip.name}, which was added${holder?.agentId ? ` and goes with ${holder.name}` : ""}`);
+			if (clip.goes && !holder?.agentId) lost.push(`${label}: what ${clip.name} was attached to`);
+			if (clip.hidden) lost.push(`${label}: that ${clip.name} was hidden`);
 		}
 		for (const track of theirs.off.filter((name) => !before.off.includes(name))) lost.push(`${label}: that its track ${track} was turned off`);
 	}

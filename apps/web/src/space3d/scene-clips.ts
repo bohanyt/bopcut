@@ -1,5 +1,6 @@
 // The clips a 3D scene is seen and lit with, as the editor adds them: its camera, its lights and its ground,
 // each on a track of its own over the others.
+import { letGo } from "@/attach/links";
 import { calculateTotalDuration, type GraphicElement, type GraphicTrack, type OverlayTrack, type TScene } from "@/timeline";
 import { buildGraphicElement } from "@/timeline/element-utils";
 import { buildEmptyTrack } from "@/timeline/placement/track-factory";
@@ -34,12 +35,17 @@ export function addSceneClip(scene: TScene, clip: SceneClip, canvas: Size, start
 	return { scene: on(scene, [track]), added: { trackId: track.id, elementId: track.elements[0].id } };
 }
 
-/** The scene with these lights, from its start to its end, in place of the ones it has. */
-export function withLights(scene: TScene, lights: readonly SceneClip[]): TScene {
+/**
+ * The scene with these lights, from its start to its end, in place of the ones it has. A clip attached to one of
+ * those goes on as it was seen, with keyframes of its own.
+ */
+export function withLights(given: TScene, lights: readonly SceneClip[]): TScene {
+	const gone = new Set(given.tracks.overlay.flatMap((track) => (track.type === "graphic" ? track.elements.filter((element) => element.type === "graphic" && element.definitionId === LIGHT_3D_ID).map(({ id }) => id) : [])));
+	const scene = { ...given, tracks: letGo({ tracks: given.tracks, space: given.space === "3d", staysWith: (_, holder) => !gone.has(holder) }) };
 	const length = calculateTotalDuration({ tracks: scene.tracks });
 	const overlay = scene.tracks.overlay.flatMap((track): OverlayTrack[] => {
 		if (track.type !== "graphic") return [track];
-		const elements = track.elements.filter((element) => !(element.type === "graphic" && element.definitionId === LIGHT_3D_ID));
+		const elements = track.elements.filter(({ id }) => !gone.has(id));
 		return elements.length === track.elements.length ? [track] : elements.length > 0 ? [{ ...track, elements }] : [];
 	});
 	// Over everything but the cameras, so the scene's tracks stay in the order they are read in.

@@ -96,6 +96,22 @@ test("made again as it was, the animation has every change by hand, and the next
 	check(third.scenes);
 });
 
+test("a clip somebody added and attached goes with the same character again (L090)", () => {
+	const first = placed(), BEN = "a-scene-1-2-ben", sign = (scenes: TScene[]) => scenes.flatMap(({ tracks }) => tracks.overlay).find(({ name }) => name === "Sign")!.elements[0] as TimelineElement;
+	const now = draft(first.scenes, [{ op: "add", element: { name: "Sign", text: "SALE", start: 0.5, duration: 1, attachTo: BEN }, track: { name: "Sign", type: "text", compound: { agentId: "a-scene-1" } } }]);
+	const kept = again(first.made, now, placed());
+	expect(kept.lost).toEqual([]);
+	expect(kept.kept).toEqual(["scene 1 room: Sign, which was added and goes with Ben"]);
+	expect(sign(kept.scenes).attachedTo?.to).toEqual([clipOf(kept.scenes, BEN).id]);
+	// Attached to what is not in the new version, and hidden: it is there, and what is not kept is told.
+	const other = byHand(now, (clip) => (clip.name === "Sign" ? { ...clip, hidden: true, attachedTo: { ...clip.attachedTo, to: ["elsewhere"] } } : clip)), told = again(first.made, other, placed());
+	expect(told.lost).toEqual(["scene 1 room: what Sign was attached to", "scene 1 room: that Sign was hidden"]);
+	expect(sign(told.scenes).attachedTo).toBeUndefined();
+	// One of its own clips that was attached since.
+	const tied = draft(first.scenes, [{ op: "set", match: { agentId: ANN }, attachTo: BEN }]);
+	expect(again(first.made, tied, placed()).lost).toEqual(["scene 1 room, Ann: what it was attached to"]);
+});
+
 test("on another gesture, a turned joint is turned as much more, and only where it was", () => {
 	const first = placed(), now = byHand(first.scenes, armUp), next = placed({ scenes: [{ ...SCENE, actions: [{ who: "Ann", do: "point", when: 0.9, until: 2 }] }] }), { scenes, lost } = again(first.made, now, next);
 	expect(lost).toEqual([]);

@@ -28,7 +28,10 @@ export function ModelMotionButtons({ element, trackId }: { element: ImageElement
 		const given: AgentMotion = { motion, start };
 		try {
 			const { moveClip } = await import("@/agent/motion-clip");
-			const { animations } = moveClip(element, { motions: [given], label: element.name }, "", { scenes: [], rootSceneId: "", wordsFor: () => undefined });
+			// As the clip is now: another motion may have been put on it while this was loading.
+			const now = editor.timeline.getElementsWithTracks({ elements: [{ trackId, elementId: element.id }] })[0]?.element;
+			if (now?.type !== "image") return;
+			const { animations } = moveClip(now, { motions: [given], label: element.name }, "", { scenes: [], rootSceneId: "", wordsFor: () => undefined });
 			editor.timeline.updateElements({ updates: [{ trackId, elementId: element.id, patch: { animations } }] });
 		} catch {
 			toast.error(t("properties.motionNoRoom"));
