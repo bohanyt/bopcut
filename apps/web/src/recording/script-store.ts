@@ -8,6 +8,22 @@ export const useScriptPanel = create<{ open: boolean; current: number; currentCo
 	open: false, current: 0, currentCode: null, speed: 40, size: 28,
 }));
 
+/** A script text being typed: `from` is the text it started from, `base` that script's version. */
+export type ScriptEdit = { text: string; from: string; base: string | null };
+
+/** The unsaved script text of each project. It outlives the panel, so closing that loses nothing. */
+export const useScriptEdits = create<Record<string, ScriptEdit | undefined>>(() => ({}));
+
+const askBeforeLeaving = (event: Event) => event.preventDefault();
+
+/** Keeps the script text being typed (null once it is saved or cancelled). While any is unsaved, closing the page asks first. */
+export function setScriptEdit(projectId: string, edit: ScriptEdit | null): void {
+	useScriptEdits.setState({ [projectId]: edit ?? undefined });
+	const unsaved = Object.values(useScriptEdits.getState()).some((kept) => kept && kept.text !== kept.from);
+	if (unsaved) window.addEventListener("beforeunload", askBeforeLeaving);
+	else window.removeEventListener("beforeunload", askBeforeLeaving);
+}
+
 /** The code of the script line on screen, when the Script panel is open and the script has codes. */
 export function scriptLineInView(): string | null {
 	const { open, currentCode } = useScriptPanel.getState();

@@ -3002,6 +3002,8 @@ export const id = {
 	"editingElsewhere.title": "Proyek ini sedang diedit di tempat lain",
 	"editingElsewhere.detail": "Proyek ini terbuka untuk diedit di tab, jendela, atau perangkat lain. Hanya satu yang mengedit pada satu waktu, supaya keduanya tidak saling menimpa. Edit di sini menyimpan dulu pekerjaan di sana, lalu lanjut di tab ini.",
 	"editingElsewhere.take": "Edit di sini",
+	"editingElsewhere.unsaved": "Di tempat lain itu ada editan yang gagal tersimpan, jadi belum ada yang diambil alih. Simpan dulu di sana, atau edit di sini tanpa editan itu.",
+	"editingElsewhere.takeAnyway": "Edit di sini tanpa editan itu",
 	"editingElsewhere.taking": "Mengambil alih...",
 	"editingElsewhere.failed": "Server editor tidak bisa dihubungi. Coba lagi.",
 	"aiIndicator.title": "AI kamu",

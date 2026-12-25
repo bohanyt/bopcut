@@ -128,6 +128,22 @@ describe("one editor per project: the server", () => {
 		await Promise.all([first.close(), viewer.close(), again.close()]);
 	});
 
+	test("a tab with edits it cannot save keeps the project, unless the person takes it without them", async () => {
+		const first = openTab("p1", "a1", "editor");
+		const viewer = openTab("p1", "b1", "viewer");
+		const taking = takeEditing({ projectId: "p1", tab: "b1" });
+		expect(await until(() => first.events.includes("release"))).toBe(true);
+		editingReleased({ projectId: "p1", tab: "a1", saved: false });
+		expect(await taking).toEqual({ released: false, unsaved: true });
+		expect(editingTab("p1")).toBe("a1");
+		const forced = takeEditing({ projectId: "p1", tab: "b1", force: true });
+		expect(await until(() => first.events.filter((event) => event === "release").length === 2)).toBe(true);
+		editingReleased({ projectId: "p1", tab: "a1" });
+		expect(await forced).toEqual({ released: true });
+		expect(editingTab("p1")).toBeNull();
+		await Promise.all([first.close(), viewer.close()]);
+	});
+
 	test("Edit here does not wait for a tab that is gone, and gives up on one that does not answer", async () => {
 		const first = openTab("p1", "a1", "editor");
 		const viewer = openTab("p1", "b1", "viewer");
@@ -405,6 +421,26 @@ describe("one editor per project: the tab", () => {
 		tab.stop();
 	});
 
+	test("the editing tab keeps edits it cannot save, and lets go of them only when told to", async () => {
+		const fake = fakeEditor();
+		fake.editor.save.settleProject = async (id) => { fake.calls.push(`fail ${id}`); return "The disk is full"; };
+		const sent: unknown[] = [];
+		const tab = startEditingTab({
+			editor: fake.editor, streamTab: "a1", agentPage: false,
+			fetchImpl: async (url, init) => { if (init?.method === "POST") sent.push(JSON.parse(String(init.body))); return Response.json({ editor: null }); },
+		});
+		fake.edit();
+		tabStreamMessage("p1", "release", {});
+		expect(await until(() => sent.length === 1)).toBe(true);
+		expect(sent).toEqual([{ action: "released", projectId: "p1", tab: "a1", saved: false }]);
+		expect([fake.calls, isViewOnly()]).toEqual([["fail p1", "fail p1"], false]);
+		tabStreamMessage("p1", "release", { force: true });
+		expect(await until(() => sent.length === 2)).toBe(true);
+		expect(sent[1]).toEqual({ action: "released", projectId: "p1", tab: "a1" });
+		expect([fake.calls.at(-1), isViewOnly()]).toEqual(["discard p1", true]);
+		tab.stop();
+	});
+
 	test("the hidden editor is never held off and never lets go", async () => {
 		const fake = fakeEditor();
 		const asked: string[] = [];
@@ -424,12 +460,15 @@ describe("one editor per project: the tab", () => {
 		const tab = startEditingTab({ editor: fake.editor, streamTab: "b1", fetchImpl: noServer, agentPage: false });
 		const sent: unknown[] = [];
 		let reloads = 0;
-		expect(await editHere({ projectId: "p1", reload: () => { reloads++; }, fetchImpl: async (_url, init) => { sent.push(JSON.parse(String(init?.body))); return Response.json({ released: true }); } })).toBe(true);
+		expect(await editHere({ projectId: "p1", reload: () => { reloads++; }, fetchImpl: async (_url, init) => { sent.push(JSON.parse(String(init?.body))); return Response.json({ released: true }); } })).toBe("taken");
 		expect(sent).toEqual([{ action: "take", projectId: "p1", tab: "b1" }]);
 		expect(reloads).toBe(1);
-		expect(await editHere({ projectId: "p1", reload: () => { reloads++; }, fetchImpl: noServer })).toBe(false);
-		expect(await editHere({ projectId: "p1", reload: () => { reloads++; }, fetchImpl: async () => { throw new Error("offline"); } })).toBe(false);
+		expect(await editHere({ projectId: "p1", reload: () => { reloads++; }, fetchImpl: noServer })).toBe("unreachable");
+		expect(await editHere({ projectId: "p1", reload: () => { reloads++; }, fetchImpl: async () => { throw new Error("offline"); } })).toBe("unreachable");
+		expect(await editHere({ projectId: "p1", reload: () => { reloads++; }, fetchImpl: async () => Response.json({ released: false, unsaved: true }) })).toBe("unsaved");
 		expect(reloads).toBe(1);
+		expect(await editHere({ projectId: "p1", force: true, reload: () => { reloads++; }, fetchImpl: async (_url, init) => { sent.push(JSON.parse(String(init?.body))); return Response.json({ released: true }); } })).toBe("taken");
+		expect([sent.at(-1), reloads]).toEqual([{ action: "take", projectId: "p1", tab: "b1", force: true }, 2]);
 		tab.stop();
 	});
 });

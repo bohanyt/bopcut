@@ -64,6 +64,9 @@ export interface MigrationState {
 	projectName: string | null;
 }
 
+/** The metadata with this mode, or without one (null). */
+const withMode = ({ mode: _previous, ...rest }: TProjectMetadata, mode: ProjectMode | null): TProjectMetadata => (mode ? { ...rest, mode } : rest);
+
 export class ProjectManager {
 	private active: TProject | null = null;
 	/** Identifies the explicit frame-rate edit currently applied by history. */
@@ -635,7 +638,11 @@ export class ProjectManager {
 	 * were based on the copy it replaced, they go on from the renamed copy, so the next save is not refused
 	 * as a change made elsewhere; a save of this tab that lands on that copy later does the same.
 	 */
-	renamedElsewhere({ id, name, was, revision, previous, nameOnly }: { id: string; name: string; was: string | null; revision: string; previous: string; nameOnly: boolean }): void {
+	renamedElsewhere({ id, name, was, revision, previous, nameOnly, mode, modeWas = null }: {
+		id: string; name: string; was: string | null; revision: string; previous: string; nameOnly: boolean;
+		/** Its new mode (null for none), when that changed too or instead, and the one it had. */
+		mode?: ProjectMode | null; modeWas?: ProjectMode | null;
+	}): void {
 		if (this.active?.metadata.id !== id) return;
 		if (nameOnly) {
 			this.renamedCopies = [...this.renamedCopies.filter((copy) => copy.projectId === id).slice(-7), { projectId: id, previous, revision }];
@@ -643,6 +650,12 @@ export class ProjectManager {
 			if (session?.projectId === id) this.followRenamedCopy(id, session.storageRevision);
 		}
 		this.showStoredName({ id, name, was });
+		// Changed here since: this tab's own stands.
+		if (mode !== undefined && mode !== modeWas && (this.active.metadata.mode ?? null) === modeWas) {
+			this.active = { ...this.active, metadata: withMode(this.active.metadata, mode) };
+			this.updateMetadata(this.active);
+			this.notify();
+		}
 	}
 
 	/** Name-only renames made elsewhere of the open project: the stored revision each replaced, and the one it wrote. */
@@ -695,6 +708,11 @@ export class ProjectManager {
 		if (uniqueIds.length === 0) return [];
 
 		try {
+			// The copy is made of what is stored: the last edits get there first.
+			for (const id of uniqueIds) {
+				const unsaved = await this.editor.save.settleProject(id);
+				if (unsaved) throw new Error(`Earlier changes of this project are not saved yet: ${unsaved}`);
+			}
 			const getDuplicateBaseName = ({ name }: { name: string }) => {
 				const match = name.match(/^\((\d+)\)\s+(.+)$/);
 				const number = match ? Number.parseInt(match[1], 10) : null;
@@ -915,10 +933,7 @@ export class ProjectManager {
 	 * session saves it; a closed one is changed on its stored copy, like a rename.
 	 */
 	async setProjectMode({ id, mode }: { id: string; mode: ProjectMode | null }): Promise<boolean> {
-		const change = (metadata: TProjectMetadata): TProjectMetadata => {
-			const { mode: _previous, ...rest } = metadata;
-			return mode ? { ...rest, mode } : rest;
-		};
+		const change = (metadata: TProjectMetadata) => withMode(metadata, mode);
 		try {
 			if (this.changeActiveMetadata({ id, change })) {
 				if (!(await this.editor.save.flush())) throw new Error(this.editor.save.getLastError(id) ?? "The change is not saved yet");

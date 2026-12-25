@@ -2999,6 +2999,8 @@ export const en = {
 	"editingElsewhere.title": "This project is being edited somewhere else",
 	"editingElsewhere.detail": "It is open for editing in another tab, window or device. Only one edits at a time, so the two do not overwrite each other. Edit here saves the work done there first, then continues in this tab.",
 	"editingElsewhere.take": "Edit here",
+	"editingElsewhere.unsaved": "The other place has edits it could not save, so nothing was taken over. Go there to save them, or edit here without them.",
+	"editingElsewhere.takeAnyway": "Edit here without them",
 	"editingElsewhere.taking": "Taking over...",
 	"editingElsewhere.failed": "Could not reach the editor's server. Try again.",
 	"aiIndicator.title": "Your AI",

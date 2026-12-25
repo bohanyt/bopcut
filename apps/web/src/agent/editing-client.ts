@@ -109,8 +109,12 @@ export function startEditingTab({ editor, streamTab, fetchImpl = pageFetch, agen
 	const offProject = editor.project.subscribe(onProject);
 	onProject();
 
-	/** Another tab pressed **Edit here**: what is unsaved is written, then this tab only shows the project. */
-	const release = async (projectId: string) => {
+	/**
+	 * Another tab pressed **Edit here**: what is unsaved is written, then this tab only shows the project. When it
+	 * cannot be written (the disk is full, a conflict waits for an answer), this tab keeps the project and its edits
+	 * and says so, unless the person there chose to go on without them (`force`).
+	 */
+	const release = async (projectId: string, { force }: { force: boolean }) => {
 		if (useOpenTabs.getState().viewOnly !== projectId) {
 			try {
 				if (activeId() === projectId) {
@@ -123,6 +127,10 @@ export function startEditingTab({ editor, streamTab, fetchImpl = pageFetch, agen
 				}
 			} catch (error) {
 				console.error("Could not save before another tab took over editing:", error);
+			}
+			if (!force && editor.save.hasUnsavedChangesOf(projectId)) {
+				await post({ fetchImpl, body: { action: "released", projectId, tab: streamTab, saved: false } }).catch(() => {});
+				return;
 			}
 			if (activeId() === projectId) showOnly(projectId);
 		}
@@ -139,8 +147,8 @@ export function startEditingTab({ editor, streamTab, fetchImpl = pageFetch, agen
 			void ask(id);
 		}
 	});
-	const offStream = agentPage ? () => {} : onTabStreamMessage((projectId, event) => {
-		if (event === "release") void release(projectId);
+	const offStream = agentPage ? () => {} : onTabStreamMessage((projectId, event, data) => {
+		if (event === "release") void release(projectId, { force: (data as { force?: unknown } | null)?.force === true });
 	});
 
 	return {
@@ -166,18 +174,20 @@ export function startEditingTab({ editor, streamTab, fetchImpl = pageFetch, agen
 
 /**
  * **Edit here**: the tab that edits the project saves and lets go, then this page loads the saved
- * project again and edits it. False when the editor's server could not be asked (nothing changed).
+ * project again and edits it. "unreachable" when the editor's server could not be asked, and "unsaved" when
+ * that tab has edits it cannot save: nothing changed then, and `force` goes on without those edits.
  */
-export async function editHere({ projectId, fetchImpl = pageFetch, reload = () => window.location.reload() }: {
-	projectId: string; fetchImpl?: Fetch; reload?: () => void;
-}): Promise<boolean> {
-	if (!ownTab) return false;
+export async function editHere({ projectId, force = false, fetchImpl = pageFetch, reload = () => window.location.reload() }: {
+	projectId: string; force?: boolean; fetchImpl?: Fetch; reload?: () => void;
+}): Promise<"taken" | "unsaved" | "unreachable"> {
+	if (!ownTab) return "unreachable";
 	try {
-		const res = await post({ fetchImpl, body: { action: "take", projectId, tab: ownTab } });
-		if (!res.ok) return false;
+		const res = await post({ fetchImpl, body: { action: "take", projectId, tab: ownTab, ...(force && { force }) } });
+		if (!res.ok) return "unreachable";
+		if ((await res.json().catch(() => null) as { unsaved?: unknown } | null)?.unsaved === true) return "unsaved";
 	} catch {
-		return false;
+		return "unreachable";
 	}
 	reload();
-	return true;
+	return "taken";
 }

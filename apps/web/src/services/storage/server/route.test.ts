@@ -196,6 +196,25 @@ describe("project adapter", () => {
 		}
 	});
 
+	test("open tabs hear a change of mode, which is no other change than that", async () => {
+		const id = "told-mode";
+		const heard: unknown[] = [];
+		const removeTab = addWakeTab(path.join(root, "no-workspace"), { projectId: id, wake: () => {}, send: (_event, data) => heard.push(data) });
+		try {
+			const stored = { metadata: { id, name: "one" }, currentSceneId: "main", scenes: [{ id: "main" }] };
+			const save = async (revision: string, value: object) => (await PUT(request(id, "PUT", { "if-match": revision }, value), ctx(id))).headers.get("etag")!;
+			const first = await save("new", stored);
+			const second = await save(first, { ...stored, metadata: { id, name: "one", mode: "creating" } });
+			const third = await save(second, { ...stored, scenes: [], metadata: { id, name: "one" } });
+			expect(heard).toEqual([
+				{ name: "one", was: "one", revision: second, previous: first, nameOnly: true, mode: "creating", modeWas: null },
+				{ name: "one", was: "one", revision: third, previous: second, nameOnly: false, mode: null, modeWas: "creating" },
+			]);
+		} finally {
+			removeTab();
+		}
+	});
+
 	test("a rename that clears the placeholder mark of a new project is still only a rename", async () => {
 		const id = "auto-named";
 		const heard: unknown[] = [];

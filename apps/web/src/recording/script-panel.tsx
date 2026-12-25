@@ -15,7 +15,7 @@ import { ScriptRecordControls } from "./voice-over-control";
 import { offerNewVoice } from "@/revoice/new-voice";
 import { cn } from "@/utils/ui";
 import { scriptGoesBeside, SCRIPT_SHARE } from "./script-place";
-import { useScriptPanel } from "./script-store";
+import { setScriptEdit, useScriptEdits, useScriptPanel } from "./script-store";
 
 export { useScriptPanel };
 
@@ -146,11 +146,13 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 	useEffect(() => () => clearTimeout(copiedTimer.current), []);
 	const { current, speed, size } = useScriptPanel();
 	const lines = useMemo(() => (text ? scriptLines(text) : []), [text]);
-	const [editing, setEditing] = useState<string | null>(null);
+	const edit = useScriptEdits((edits) => edits[projectId]);
+	const editing = edit?.text ?? null;
+	const stopEditing = () => setScriptEdit(projectId, null);
 	// The script version the edit started from. When the AI saves another one meanwhile (seen on
 	// returning to the window, or when Save is refused), the panel says so before anything is lost.
-	const [editBase, setEditBase] = useState<string | null>(null);
-	const startEditing = (value: string) => { setEditing(value); setEditBase(version); };
+	const editBase = edit?.base ?? null;
+	const startEditing = (value: string) => setScriptEdit(projectId, { text: value, from: value, base: version });
 	const changedMeanwhile = editing !== null && editBase !== null && version !== null && version !== editBase;
 	// Takes and assemble go by the codes: a code used twice is shown (in the stored script) and not saved (in an edit).
 	const repeated = useMemo(() => duplicateCodes(lines), [lines]);
@@ -279,7 +281,7 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 						// After the person saw the AI's change, Save keeps their text on purpose.
 						const result = await save(editing ?? "", changedMeanwhile ? null : editBase);
 						setSaveFailed(result === "failed");
-						if (result === "saved") setEditing(null);
+						if (result === "saved") stopEditing();
 					}}
 				>
 					{editing === null && (
@@ -314,7 +316,7 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 						className="bg-background border-input min-h-40 flex-1 rounded-md border p-2 text-sm"
 						placeholder={t("script.placeholder")}
 						value={editing ?? ""}
-						onChange={(event) => setEditing(event.target.value)}
+						onChange={(event) => setScriptEdit(projectId, { ...(edit ?? { from: "", base: version }), text: event.target.value })}
 						onFocus={() => { if (editing === null) startEditing(""); }}
 					/>
 					{saveFailed && <p role="alert" className="text-destructive text-sm">{t("script.saveFailed")}</p>}
@@ -322,7 +324,7 @@ export function ScriptPanel({ projectId }: { projectId: string }) {
 					{editRepeated.length > 0 && <p role="alert" className="text-destructive text-sm">{t("script.duplicateCodes", { codes: editRepeated.join(", ") })}</p>}
 					<div className="flex flex-wrap justify-end gap-2">
 						{changedMeanwhile && <Button type="button" size="sm" variant="outline" onClick={() => startEditing(text ?? "")}>{t("script.openNew")}</Button>}
-						{editing !== null && lines.length > 0 && <Button type="button" size="sm" variant="outline" onClick={() => setEditing(null)}>{t("common.cancel")}</Button>}
+						{editing !== null && lines.length > 0 && <Button type="button" size="sm" variant="outline" onClick={stopEditing}>{t("common.cancel")}</Button>}
 						<Button type="submit" size="sm" disabled={!(editing ?? "").trim() || editRepeated.length > 0}>{changedMeanwhile ? t("script.saveMine") : t("script.save")}</Button>
 					</div>
 				</form>

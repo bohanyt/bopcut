@@ -3,6 +3,8 @@
 // its tabs, so other features do not open streams of their own: the server sends them named events on
 // this one, finding it by the project and the stream's tab id (see agent/wake-server.ts `tabChannel`).
 
+import { isProjectMode, type ProjectMode } from "@/project/types";
+
 /** The stream that is open now: the project it is for and the tab id the server knows it by. */
 export type TabStream = { projectId: string; tab: string };
 
@@ -60,14 +62,14 @@ export const TAB_STREAM_EVENTS = ["proxies", "project", "release", "blender", "c
 
 /**
  * The open project changed on disk elsewhere (another tab or device, the project list, an agent):
- * deleted, or renamed. A rename says the stored name it replaced (`was`: a tab renamed since keeps its
- * own), the stored revision it replaced and the one it wrote, and whether it changed nothing else
+ * deleted, or renamed, or given another mode (`mode`, null for none, in place of `modeWas`). A rename says the stored name it replaced (`was`: a tab renamed since keeps its
+ * own), the stored revision it replaced and the one it wrote, and whether the name and mode are all that changed
  * (`nameOnly`), so a tab whose saves were based on the replaced copy goes on from the renamed one
  * instead of meeting a conflict.
  */
 export type ProjectStreamEvent =
 	| { deleted: true }
-	| { name: string; was: string | null; revision: string; previous: string; nameOnly: boolean };
+	| { name: string; was: string | null; revision: string; previous: string; nameOnly: boolean; mode?: ProjectMode | null; modeWas?: ProjectMode | null };
 
 /** The `project` event's data, or null when it is not one. */
 export function readProjectStreamEvent(data: unknown): ProjectStreamEvent | null {
@@ -81,6 +83,7 @@ export function readProjectStreamEvent(data: unknown): ProjectStreamEvent | null
 		revision: event.revision,
 		previous: event.previous,
 		nameOnly: event.nameOnly === true,
+		...("mode" in event && { mode: isProjectMode(event.mode) ? event.mode : null, modeWas: isProjectMode(event.modeWas) ? event.modeWas : null }),
 	};
 }
 

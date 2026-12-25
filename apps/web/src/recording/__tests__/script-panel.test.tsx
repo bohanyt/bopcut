@@ -9,6 +9,7 @@ mock.module("@/services/renderer/gpu-renderer", () => ({
 }));
 const { LocaleProvider } = await import("@/i18n/provider");
 const { ScriptPanel, useScriptPanel } = await import("../script-panel");
+const { setScriptEdit } = await import("../script-store");
 
 const dom = new Window();
 const globals = {
@@ -42,6 +43,7 @@ afterEach(async () => {
 	dom.document.body.innerHTML = "";
 	globalThis.fetch = realFetch;
 	useScriptPanel.setState({ open: false, current: 0 });
+	setScriptEdit("p1", null);
 });
 
 /** The panel with the server answered in the test: the script text, then 304s until it changes. */
@@ -195,6 +197,26 @@ test("a Save refused because the AI changed the script shows the change; Save mi
 	await settle();
 	expect(saved).toEqual(["A01. Mine."]);
 	expect(lines()).toEqual(["A01Mine."]);
+});
+
+test("text that was not saved is still there when the panel opens again, and closing the page asks first", async () => {
+	const asks = () => { const event = new dom.Event("beforeunload", { cancelable: true }); dom.window.dispatchEvent(event as never); return event.defaultPrevented; };
+	const saved: string[] = [];
+	await show({ text: "A01. Original." }, saved);
+	await act(async () => { button("Edit")?.click(); });
+	expect(asks()).toBe(false);
+	await type("A01. Half a new line");
+	expect(asks()).toBe(true);
+	await act(async () => { root?.unmount(); });
+	await show({ text: "A01. Original." }, saved);
+	expect(dom.document.querySelector("textarea")?.value).toBe("A01. Half a new line");
+	await act(async () => { button("Cancel")?.click(); });
+	expect([lines(), asks()]).toEqual([["A01Original."], false]);
+	await act(async () => { button("Edit")?.click(); });
+	await type("A01. Done.");
+	await act(async () => { (dom.document.querySelector('button[type="submit"]') as unknown as HTMLButtonElement).click(); });
+	await settle();
+	expect([saved, asks()]).toEqual([["A01. Done."], false]);
 });
 
 test("a code used twice is pointed out in the script, and an edit that repeats one cannot be saved", async () => {

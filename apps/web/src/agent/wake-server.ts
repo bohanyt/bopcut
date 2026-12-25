@@ -56,7 +56,7 @@ type WakeState = {
 	/** The tab that edits each project: its stream id. It keeps the project while its stream reconnects. */
 	editors?: Map<string, string>;
 	/** What waits for the editing tab of a project to say it saved and let go. */
-	releases?: Map<string, Set<(tab: string) => void>>;
+	releases?: Map<string, Set<(tab: string, saved: boolean) => void>>;
 	/** When a tab last said it is opening each project, until its stream opens. */
 	opening?: Map<string, number>;
 	/** An export runs in the hidden browser. */
@@ -265,13 +265,13 @@ export async function handleEditing(req: Request, { handOver }: { handOver?: Han
 	// Three short fields.
 	const read = await readJsonLimited(req, 64 * 1024);
 	const body: unknown = read === TOO_LARGE ? null : read;
-	const { action, projectId, tab } = (body && typeof body === "object" ? body : {}) as { action?: unknown; projectId?: unknown; tab?: unknown };
+	const { action, projectId, tab, force, saved } = (body && typeof body === "object" ? body : {}) as { action?: unknown; projectId?: unknown; tab?: unknown; force?: unknown; saved?: unknown };
 	if (typeof projectId !== "string" || !PROJECT_ID.test(projectId) || typeof tab !== "string" || !STREAM_TAB.test(tab)) {
 		return Response.json({ error: "Pass a valid projectId and tab" }, { status: 400 });
 	}
-	if (action === "take") return Response.json(await takeEditing({ projectId, tab }), { headers });
+	if (action === "take") return Response.json(await takeEditing({ projectId, tab, force: force === true }), { headers });
 	if (action === "released") {
-		editingReleased({ projectId, tab });
+		editingReleased({ projectId, tab, saved: saved !== false });
 		return Response.json({ ok: true }, { headers });
 	}
 	return Response.json({ error: "Pass action take or released" }, { status: 400 });
@@ -281,13 +281,14 @@ export async function handleEditing(req: Request, { handOver }: { handOver?: Han
  * **Edit here**: the tab that edits the project is asked to save and let go (`release` on its stream),
  * and once it has (or its stream is gone, or it did not answer in time) nobody edits the project. The
  * tab that asked then loads the saved project again and, as the next editor's stream to open, edits it.
- * `released` is false when the editing tab did not answer: its last edits may not be on disk.
+ * `released` is false when the editing tab did not answer: its last edits may not be on disk. `unsaved`: it
+ * answered that it has edits it cannot save, and goes on editing; `force` takes the project all the same.
  */
-export async function takeEditing({ projectId, tab, waitMs = RELEASE_WAIT_MS }: { projectId: string; tab: string; waitMs?: number }): Promise<{ released: boolean }> {
+export async function takeEditing({ projectId, tab, force = false, waitMs = RELEASE_WAIT_MS }: { projectId: string; tab: string; force?: boolean; waitMs?: number }): Promise<{ released: boolean; unsaved?: true }> {
 	const editors = (state.editors ??= new Map());
 	const editor = editors.get(projectId);
 	if (!editor || editor === tab) return { released: true };
-	let released = true;
+	let released = true, unsaved = false;
 	const channel = hasEditorStream({ projectId, editor }) ? tabChannel(editor, projectId) : null;
 	if (channel) {
 		released = await new Promise<boolean>((resolve) => {
@@ -302,22 +303,27 @@ export async function takeEditing({ projectId, tab, waitMs = RELEASE_WAIT_MS }: 
 				list.delete(onReleased);
 				resolve(value);
 			};
-			const onReleased = (from: string) => { if (from === editor) done(true); };
+			const onReleased = (from: string, saved: boolean) => {
+				if (from !== editor) return;
+				unsaved = !saved;
+				done(saved);
+			};
 			list.add(onReleased);
 			const timer = setTimeout(() => done(false), waitMs);
 			// A tab that was closed meanwhile saved as it left.
 			offClose = channel.onClose(() => done(true));
-			channel.send("release", {});
+			channel.send("release", force ? { force } : {});
 		});
 	}
+	if (unsaved && !force) return { released: false, unsaved };
 	if (editors.get(projectId) === editor) editors.delete(projectId);
 	announceTabs(projectId);
 	return { released };
 }
 
-/** The editing tab saved and let go (its answer to `release`). */
-export function editingReleased({ projectId, tab }: { projectId: string; tab: string }): void {
-	for (const listener of [...(state.releases?.get(projectId) ?? [])]) listener(tab);
+/** The editing tab saved and let go, or could not save and did not (its answer to `release`). */
+export function editingReleased({ projectId, tab, saved = true }: { projectId: string; tab: string; saved?: boolean }): void {
+	for (const listener of [...(state.releases?.get(projectId) ?? [])]) listener(tab, saved);
 }
 
 /** Whether a tab of the project holds its wake stream open. */
