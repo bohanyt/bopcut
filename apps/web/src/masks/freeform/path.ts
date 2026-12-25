@@ -629,7 +629,21 @@ export function getFreeformLocalBounds({
 	return {
 		width: localBounds.width,
 		height: localBounds.height,
+		/** Its middle, from the point its place, turn and scale go by: a dragged or deleted point moves the one and not the other. */
+		centerX: localBounds.centerX,
+		centerY: localBounds.centerY,
 	};
+}
+
+/** How far the middle of a path (getFreeformLocalBounds) lies from its own centre, turned and scaled. */
+export function freeformMiddleOffset({ middle, rotation, scale }: {
+	middle: { centerX: number; centerY: number };
+	rotation: number;
+	scale: number;
+}): { x: number; y: number } {
+	const radians = (rotation * Math.PI) / 180;
+	const x = middle.centerX * scale, y = middle.centerY * scale;
+	return { x: x * Math.cos(radians) - y * Math.sin(radians), y: x * Math.sin(radians) + y * Math.cos(radians) };
 }
 
 /** The same shape in the same place, with its points about another middle (`to`) than they are now (`from`). */

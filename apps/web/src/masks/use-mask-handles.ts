@@ -10,7 +10,7 @@ import { activeMaskOf } from "@/masks/active-mask";
 import { maskAt, maskPatch } from "@/masks/at-time";
 import { appendPointToFreeformPathMask } from "@/masks/freeform/definition";
 import { isCanvasLocked, maskInElementSpace, paramsLockedToCanvas } from "@/masks/canvas-lock";
-import { canvasToFrame, elementFrame, handleToCanvas, overlayToCanvas, uprightBounds } from "@/masks/element-frame";
+import { canvasToFrame, elementFrame, handleToCanvas, overlayToCanvas, snapLinesToCanvas, uprightBounds } from "@/masks/element-frame";
 import { drawnMasks } from "@/masks/modes";
 import type { RectangleMaskParams } from "@/masks/types";
 import {
@@ -50,6 +50,7 @@ interface PendingSegmentInsertState {
 	startCanvasX: number;
 	startCanvasY: number;
 	startParams: Mask["params"];
+	canvasPoint: { x: number; y: number };
 	bounds: ElementBounds;
 }
 
@@ -92,10 +93,10 @@ function otherMaskUnder(event: React.PointerEvent): string | null {
 
 /** The clip's update when its mask, shown as `storedMask` at `localTime`, gets these settings there. */
 function patchOf(
-	{ element, storedMask, localTime, bounds }: { element: MaskableElement; storedMask: Mask; localTime: MediaTime; bounds: ElementBounds },
+	{ element, storedMask, localTime, handleBounds }: { element: MaskableElement; storedMask: Mask; localTime: MediaTime; handleBounds: ElementBounds },
 	params: object,
 ): Partial<MaskableElement> {
-	return maskPatch({ masks: element.masks ?? [], animations: element.animations, maskId: storedMask.id, from: storedMask.params, to: params, localTime, bounds });
+	return maskPatch({ masks: element.masks ?? [], animations: element.animations, maskId: storedMask.id, from: storedMask.params, to: params, localTime, bounds: handleBounds });
 }
 
 /** A locked clip keeps its masks: its handles say so instead of editing. */
@@ -175,10 +176,8 @@ export function useMaskHandles({
 						const storedMask = maskAt(candidate, element.animations, localTime);
 						// Handles work in the element's space: a canvas-locked box is shown there and stored back in canvas fractions.
 						const mask = maskInElementSpace({ mask: storedMask, frame: entry.bounds, canvas: canvasSize });
-						// A box mask turns and flips with its clip: its handles are worked out upright, then mapped like the render.
-						const sizeMode = getMaskDefinition(mask.type).features.sizeMode;
-						const inFrame = (sizeMode === "width-height" || sizeMode === "height-only") && !frame.upright;
-						return { mask, storedMask, frame: inFrame ? frame : null, handleBounds: inFrame ? uprightBounds(entry.bounds) : entry.bounds };
+						// A mask turns and flips with its clip: its handles are worked out upright, then mapped like the render.
+						return { mask, storedMask, frame: frame.upright ? null : frame, handleBounds: uprightBounds(entry.bounds) };
 					};
 					// One that is Off or has no shape yet leaves no trace in the picture, so it shows only while it is worked on.
 					const others = drawnMasks(masks).filter(({ mask }) => mask !== active).map(({ mask }) => shown(mask));
@@ -424,7 +423,9 @@ export function useMaskHandles({
 					startCanvasX: pos.x,
 					startCanvasY: pos.y,
 					startParams: { ...selectedWithMask.mask.params },
-					bounds: selectedWithMask.bounds,
+					// In the clip's upright frame, like the mask.
+					canvasPoint: selectedWithMask.frame ? canvasToFrame(selectedWithMask.frame, pos) : pos,
+					bounds: selectedWithMask.handleBounds,
 				};
 				return;
 			}
@@ -495,8 +496,8 @@ export function useMaskHandles({
 
 			const nextParams = appendPointToFreeformPathMask({
 				params: selectedWithMask.mask.params,
-				canvasPoint: pos,
-				bounds: selectedWithMask.bounds,
+				canvasPoint: selectedWithMask.frame ? canvasToFrame(selectedWithMask.frame, pos) : pos,
+				bounds: selectedWithMask.handleBounds,
 			});
 
 			editor.timeline.updateElements({
@@ -569,19 +570,19 @@ export function useMaskHandles({
 			const snapThreshold = viewport.screenPixelsToLogicalThreshold({
 				screenPixels: SNAP_THRESHOLD_SCREEN_PIXELS,
 			});
-			// Snapping lines are along the canvas; on a turned or flipped clip they would pull along the wrong axes.
-			const { params: nextParams, activeLines } = isShiftHeldRef.current || frame
+			// Snapping lines are along the canvas; on a turned clip they would pull along the wrong axes.
+			const { params: nextParams, activeLines } = isShiftHeldRef.current || frame?.turned
 				? { params: proposedParams, activeLines: [] as SnapLine[] }
 				: (def.interaction.snap?.({
 						handleId: drag.handleId,
 						startParams: drag.startParams,
 						proposedParams,
-						bounds: selectedWithMask.bounds,
+						bounds: selectedWithMask.handleBounds,
 						canvasSize,
 						snapThreshold,
 					}) ?? { params: proposedParams, activeLines: [] as SnapLine[] });
 
-			onSnapLinesChange?.(activeLines);
+			onSnapLinesChange?.(frame ? snapLinesToCanvas(frame, activeLines, canvasSize) : activeLines);
 
 			const params = isCanvasLocked(selectedWithMask.storedMask)
 				? paramsLockedToCanvas({ params: nextParams as RectangleMaskParams, frame: selectedWithMask.bounds, canvas: canvasSize })
@@ -645,10 +646,7 @@ export function useMaskHandles({
 				elementId: pendingSegmentInsert.elementId,
 				maskId: pendingSegmentInsert.maskId,
 				segmentIndex: pendingSegmentInsert.segmentIndex,
-				canvasPoint: {
-					x: pendingSegmentInsert.startCanvasX,
-					y: pendingSegmentInsert.startCanvasY,
-				},
+				canvasPoint: pendingSegmentInsert.canvasPoint,
 				bounds: pendingSegmentInsert.bounds,
 			});
 		} else if (wasDragging) {

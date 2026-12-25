@@ -19,6 +19,7 @@ import {
 	getFreeformCanvasGeometry,
 	getFreeformLocalBounds,
 	getFreeformSegmentCount,
+	freeformMiddleOffset,
 	insertPointIntoFreeformSegment,
 	recenterFreeformPath,
 	type FreeformPathPoint,
@@ -149,10 +150,11 @@ function getFreeformDisplayHandles({
 
 	const localBounds = getFreeformLocalBounds({ points, bounds });
 	if (params.closed && localBounds) {
+		const middle = freeformMiddleOffset({ middle: localBounds, rotation: params.rotation, scale: params.scale });
 		handles.push(
 			...getBoxMaskHandlePositions({
-				centerX: params.centerX,
-				centerY: params.centerY,
+				centerX: params.centerX + middle.x / bounds.width,
+				centerY: params.centerY + middle.y / bounds.height,
 				width: (localBounds.width * params.scale) / bounds.width,
 				height: (localBounds.height * params.scale) / bounds.height,
 				rotation: params.rotation,
@@ -333,8 +335,9 @@ export const freeformMaskDefinition: MaskDefinition<"freeform"> = {
 			};
 
 			if (handleId.kind === "position") {
+				const middle = freeformMiddleOffset({ middle: localBounds, rotation: proposedParams.rotation, scale: proposedParams.scale });
 				const { snappedPosition, activeLines } = snapPosition({
-					proposedPosition: position,
+					proposedPosition: { x: position.x + middle.x, y: position.y + middle.y },
 					canvasSize: bounds,
 					elementSize: {
 						width: localBounds.width * proposedParams.scale,
@@ -348,7 +351,7 @@ export const freeformMaskDefinition: MaskDefinition<"freeform"> = {
 					params: {
 						...proposedParams,
 						...setMaskLocalCenter({
-							center: snappedPosition,
+							center: { x: snappedPosition.x - middle.x, y: snappedPosition.y - middle.y },
 							bounds,
 						}),
 					},

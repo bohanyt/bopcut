@@ -435,12 +435,32 @@ describe("mask snapping", () => {
 			snapThreshold,
 		});
 
+		// The shape goes from -0.1 to 0.2 of the height: its middle, not its centre, meets the clip's.
 		expect(result?.params.centerX).toBe(0);
-		expect(result?.params.centerY).toBe(0);
+		expect(result?.params.centerY).toBeCloseTo(-0.05, 9);
 		expect(result?.activeLines).toEqual([
 			{ type: "vertical", position: 0 },
 			{ type: "horizontal", position: 0 },
 		]);
+	});
+
+	test("a pen mask whose side was dragged out snaps and holds its handles by the shape it has now", () => {
+		const [a, b, c] = buildFreeformPathMaskParams().path;
+		// From -0.1 to 0.35 of the clip's width: its middle is not its centre any more.
+		const path = [{ ...a, x: -0.1 }, { ...b, x: 0.35 }, { ...c, x: 0.35 }];
+		const at = (centerX: number) => {
+			const params = buildFreeformPathMaskParams({ path, centerX, centerY: 0.02 });
+			return freeformMaskDefinition.interaction.snap!({ handleId: { kind: "position" }, startParams: params, proposedParams: params, bounds, canvasSize, snapThreshold });
+		};
+		// Its left edge 4 px from the clip's left edge.
+		const near = at(-0.38);
+		expect(near.params.centerX).toBeCloseTo(-0.4, 9);
+		expect(near.activeLines).toContainEqual({ type: "vertical", position: -100 });
+		// Where a shape about its centre would have met that edge.
+		expect(at(-0.27).activeLines.filter(({ type }) => type === "vertical")).toEqual([]);
+		const { handles } = freeformMaskDefinition.interaction.getInteraction({ params: buildFreeformPathMaskParams({ path }), bounds, displayScale: 1, scaleX: 1, scaleY: 1 });
+		const rotate = handles.find(({ id }) => id.kind === "rotation")!;
+		expect(rotate.x).toBeCloseTo(bounds.cx + 0.125 * bounds.width, 6);
 	});
 
 	test("marks blank text masks inactive", () => {
