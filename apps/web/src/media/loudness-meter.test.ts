@@ -41,6 +41,12 @@ describe("loudness meter (ITU BS.1770, EBU Tech 3341 cases)", () => {
 		expect(measure([silence])).toBe(-Infinity);
 	});
 
+	test("a sound shorter than a block (a click, a pop) reads as loud as it is, and a short silence as silence", () => {
+		for (const seconds of [0.05, 0.1, 0.25, 0.39]) expect(measure([sine(-20, seconds)])).toBeCloseTo(-20, 0);
+		expect(measure([new Float32Array(RATE / 5)])).toBe(-Infinity);
+		expect(createLoudnessMeter(RATE).integrated()).toBe(-Infinity);
+	});
+
 	test("a mono part counts in both channels", () => {
 		const meter = createLoudnessMeter(RATE);
 		meter.add([sine(-23, 20)]);

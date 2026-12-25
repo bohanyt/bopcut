@@ -211,19 +211,22 @@ function halved({ time, data, width, height }: GrayFrame): GrayFrame {
 
 /**
  * The places in a small frame most like `values` (a square of it, around its mean, `norm` long) within `reach` of
- * one, whole pixels, best first and apart from each other; of two as good, the nearer one comes first.
+ * one, whole pixels, best first and apart from each other; of two as good, the nearer one comes first. Beyond the
+ * edge of the frame its last pixels go on, as they did where `values` was taken.
  */
 function search({ data, width, height }: GrayFrame, { values, norm, half }: { values: Float32Array; norm: number; half: number }, at: { x: number; y: number }, reach: number): { x: number; y: number }[] {
 	const size = half * 2 + 1;
 	const cx = Math.round(at.x), cy = Math.round(at.y);
 	const seen: { x: number; y: number; worth: number }[] = [];
-	for (let y = Math.max(half, cy - reach); y <= Math.min(height - 1 - half, cy + reach); y++) {
-		for (let x = Math.max(half, cx - reach); x <= Math.min(width - 1 - half, cx + reach); x++) {
+	const within = (at: number, length: number) => Math.max(0, Math.min(length - 1, at));
+	for (let y = Math.max(0, cy - reach); y <= Math.min(height - 1, cy + reach); y++) {
+		for (let x = Math.max(0, cx - reach); x <= Math.min(width - 1, cx + reach); x++) {
+			const isWhole = x >= half && x < width - half;
 			let sum = 0, squares = 0, cross = 0;
 			for (let v = 0, i = 0; v < size; v++) {
-				const row = (y - half + v) * width + x - half;
+				const row = within(y - half + v, height) * width;
 				for (let u = 0; u < size; u++) {
-					const value = data[row + u];
+					const value = data[row + (isWhole ? x - half + u : within(x - half + u, width))];
 					sum += value;
 					squares += value * value;
 					cross += value * values[i++];
