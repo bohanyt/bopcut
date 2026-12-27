@@ -138,6 +138,8 @@ function ToolbarLeftSection() {
 		e.scenes.isBookmarked({ time: e.playback.getCurrentTime() }),
 	);
 	const hasSelection = selectedElements.length > 0;
+	// Delete also takes selected keys and mask points away.
+	const canDelete = useEditor((e) => e.selection.getActiveSelectionKind() !== null);
 	// Premiere Pro's layout has these tools in a strip beside the timeline.
 	const phone = useIsMobile();
 	const hasToolStrip = usePanelStore((state) => state.layout === "monitors") && !phone;
@@ -194,6 +196,7 @@ function ToolbarLeftSection() {
 				icon={<HugeiconsIcon icon={Copy01Icon} />}
 				tooltip={t("timeline.duplicateElement")}
 				action="duplicate-selected"
+				disabled={!hasSelection}
 				onClick={({ event }) =>
 					handleAction({ action: "duplicate-selected", event })
 				}
@@ -258,6 +261,7 @@ function ToolbarLeftSection() {
 					icon={<HugeiconsIcon icon={Delete02Icon} />}
 					tooltip={t("timeline.deleteElement")}
 					action="delete-selected"
+					disabled={!canDelete}
 					onClick={({ event }) =>
 						handleAction({ action: "delete-selected", event })
 					}

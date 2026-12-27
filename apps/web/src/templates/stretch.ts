@@ -4,7 +4,7 @@ import { mapAnimationTimes } from "@/animation";
 import { MIN_PRESET_SECONDS, PRESET_PARAM, readPresetSettings } from "@/animation/presets";
 import { calculateTotalDuration } from "@/timeline";
 import { followersUpToDate } from "@/timeline/property-follow";
-import type { CompoundElement, TimelineElement, TScene } from "@/timeline";
+import type { CompoundElement, SceneTracks, TimelineElement, TScene } from "@/timeline";
 import { type MediaTime, roundMediaTime, ZERO_MEDIA_TIME } from "@/wasm";
 import { clipList, mapClips } from "./tracks";
 
@@ -47,10 +47,19 @@ function presetLengths(element: TimelineElement, share: { in: number; out: numbe
 	};
 }
 
-/** The content of a template at another length, or with a start and an end of another length (`edges`). */
+/** The content that stretched content was made from, with the start and end it was made with. */
+const madeFrom = new WeakMap<SceneTracks, { tracks: SceneTracks; in: number; out: number }>();
+
+/**
+ * The content of a template at another length, or with a start and an end of another length (`edges`). A very short
+ * one has lost what it was (times are whole, a preset has a least length), so content that was stretched before and
+ * not changed since is stretched from what it was made from: back at its length, it is that again.
+ */
 export function stretchTemplate(scene: TScene, duration: MediaTime, edges?: { in: MediaTime; out: MediaTime }): TScene {
 	const { template } = scene;
 	if (!template) return scene;
+	const source = edges ? undefined : madeFrom.get(scene.tracks);
+	if (source && source.in === template.in && source.out === template.out) scene = { ...scene, tracks: source.tracks };
 	const from = calculateTotalDuration({ tracks: scene.tracks });
 	const wanted = { ...template, ...edges };
 	if (from <= 0 || duration <= 0) return scene;
@@ -73,7 +82,9 @@ export function stretchTemplate(scene: TScene, duration: MediaTime, edges?: { in
 			...(element.animations && { animations: mapAnimationTimes({ animations: element.animations, map: (time) => at(element.startTime + time) - startTime }) }),
 		};
 	};
-	return { ...next, tracks: followersUpToDate(mapClips(scene.tracks, change)) };
+	const tracks = followersUpToDate(mapClips(scene.tracks, change));
+	if (!edges) madeFrom.set(tracks, { tracks: scene.tracks, in: template.in, out: template.out });
+	return { ...next, tracks };
 }
 
 const clipsOf = (scenes: readonly TScene[], sceneId: string): CompoundElement[] =>

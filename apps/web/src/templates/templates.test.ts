@@ -169,6 +169,27 @@ test("pulling either edge stretches the content, shown while dragging, in one Un
 	}
 });
 
+test("made very short and longer again, or undone, a template is as it was", () => {
+	const { editor, clip, content, resize } = placed();
+	const before = content().tracks;
+	for (const by of [-4.99, -4.97, -4.8]) {
+		editor.timeline.updateElements({ updates: resize("right", by) });
+		editor.command.undo();
+		expect(content().tracks).toEqual(before);
+		// Twice in a row, and back by hand.
+		editor.timeline.updateElements({ updates: resize("right", -3) });
+		editor.timeline.updateElements({ updates: resize("right", by + 3) });
+		editor.command.undo();
+		editor.command.undo();
+		expect(content().tracks).toEqual(before);
+		editor.timeline.updateElements({ updates: resize("right", by) });
+		editor.timeline.updateElements({ updates: resize("right", 5 - clip().duration / TICKS_PER_SECOND) });
+		expect(content().tracks).toEqual(before);
+		editor.command.undo();
+		editor.command.undo();
+	}
+});
+
 test("a template that was cut is trimmed as any clip, and both halves are filled in together", () => {
 	const { editor, ref, tracks, clip, content } = placed();
 	const before = content().tracks;

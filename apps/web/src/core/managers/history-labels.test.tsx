@@ -155,6 +155,18 @@ test("the toolbar's Undo and Redo say the step, in the style's words", async () 
 			for (const side of ["timeline.splitLeft", "timeline.splitRight"] as const) {
 				expect(shown.includes(tr(side))).toBe(style === "capcut");
 			}
+			// Duplicate and Delete have nothing to work on yet either. Delete also takes selected keys away.
+			const off = () => (["timeline.duplicateElement", "timeline.deleteElement"] as const).map((key) =>
+				[...dom.document.querySelectorAll("button[aria-label]")].find((button) => button.getAttribute("aria-label") === tr(key))?.hasAttribute("disabled"));
+			expect(off()).toEqual([true, true]);
+			await act(async () => { editor.selection.setSelectedElements({ elements: [bg] }); });
+			expect(off()).toEqual([false, false]);
+			await act(async () => {
+				editor.selection.setSelectedElements({ elements: [] });
+				editor.selection.setSelectedKeyframes({ keyframes: [{ ...bg, propertyPath: "opacity", keyframeId: "k" }] });
+			});
+			expect(off()).toEqual([true, false]);
+			await act(async () => { editor.selection.clearSelection(); });
 		}
 		// What the arrow's menu holds: CapCut's has no second Delete left and right.
 		expect(splitMenuActions("bopcut")).toEqual(["split-left", "split-right", "split-left-close", "close-gap", "freeze-frame"]);
