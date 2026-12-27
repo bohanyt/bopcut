@@ -129,7 +129,7 @@ export function mediaNamed<T extends { id: string; name: string }>(media: readon
 
 type Stored = Awaited<ReturnType<typeof readReviewableProject>>;
 /** The file of a media record in the project's folder, or null when it is not stored there. */
-const fileOf = async (dir: string, { id, diskFile }: Stored["media"][number]) =>
+export const fileOf = async (dir: string, { id, diskFile }: Stored["media"][number]) =>
 	(diskFile && /^[\w-]+\.[a-z0-9]{1,10}$/.test(diskFile) && diskFile.startsWith(`${id}.`) ? await fileInside(dir, "media", diskFile) : null);
 
 /** What is heard in clips where no word is stored: silence, laughs and voices, in the seconds the clips are read in. Each file is listened to once, only as far as it is used. */
