@@ -6,12 +6,11 @@ import type { Span } from "./heard-spans";
 import type { TranscriptionSegment } from "./types";
 
 /**
- * From this chance of "nobody speaks" in a piece, nobody does. In 2 seconds of music alone the small model gave
- * 0.81 to 0.94; with one word of 0.9 s under music twice as loud at most 0.62, and for live speech over a game
- * at most 0.66, but for its pauses.
+ * From this chance of "nobody speaks" in a piece, nobody does. In 2 seconds of music alone the small and tiny
+ * models gave 0.81 to 0.95. Speech gave the small one at most 0.66, over a game or under music twice as loud too.
  */
 export const NOBODY = 0.7;
-/** Below this chance a window has speech for sure; from it on, its pieces decide. Music alone gave 0.5 to 0.85, one word 0.45 at most, and busy speech up to 0.81. */
+/** Below this chance a window has speech for sure; from it on, its pieces decide. Music alone mostly gave 0.5 to 0.85, one word under it 0.45 at most, and busy speech up to 0.81. */
 export const UNSURE = 0.49;
 /** Seconds asked about at once. The model takes as long for 1 second as for 30. */
 export const WINDOW = 10;
@@ -135,6 +134,17 @@ export function segmentsAt(segments: readonly TranscriptionSegment[], { start, e
 		const at = { ...segment, start: start + segment.start, end: Math.min(end, start + segment.end) };
 		return at.start < end ? [at] : [];
 	});
+}
+
+/** `<|notimestamps|>` in the version 3 models, which have one language more than those before. */
+const NO_TIMES_V3 = 50364;
+
+/**
+ * The token that says nobody speaks: the one before `<|notimestamps|>` in every Whisper model. Null for the
+ * version 3 models, which give it no chance over any sound, music included.
+ */
+export function nobodyToken(noTimestamps: number | null | undefined): number | null {
+	return noTimestamps && noTimestamps !== NO_TIMES_V3 ? noTimestamps - 1 : null;
 }
 
 /** The chance of one token among all of a model's first answer. */
