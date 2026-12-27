@@ -1,0 +1,82 @@
+name: Basics
+
+# The basic edit in a real browser on a built editor: import, cut, caption, effect, save, reload, export, and the
+# file that comes out. Also missing media, a mask taken off again, a phone's text presets and a full disk.
+# Run it by hand from the Actions tab before calling a version good; pull requests run it only when they change it.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Only the checks whose names hold one of these, separated by commas (empty: all)"
+        default: ""
+  pull_request:
+    branches: [main]
+    paths: [".github/workflows/basics.yml", ".github/scripts/basics.mjs"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: basics-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  basics:
+    name: basic edit on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76
+        with:
+          bun-version: 1.2.18
+
+      - name: Build and pack the editor
+        run: bun script/start-local.mjs --pack=ready
+
+      - name: Get ffmpeg and the browser driver
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          npm install --silent --prefix "$RUNNER_TEMP/driver" playwright-core@1.56.1
+          google-chrome --version
+
+      # One with room, and one whose projects are on a disk of 48 MB.
+      - name: Start two editors
+        run: |
+          mkdir -p "$RUNNER_TEMP"/{editor,data,small,files,ws1,ws2}
+          tar -xzf ready/*.tar.gz -C "$RUNNER_TEMP/editor"
+          sudo mount -t tmpfs -o size=48m,uid=$(id -u) tmpfs "$RUNNER_TEMP/small"
+          server=$(find "$RUNNER_TEMP/editor" -name server.js -path "*apps/web/server.js" | head -1)
+          start() {
+            PORT=$1 HOSTNAME=127.0.0.1 BOPENCUT_DATA=$2 AGENT_WORKSPACE=$3 AGENT_FILES_ROOT=$RUNNER_TEMP/files nohup node "$server" > "$RUNNER_TEMP/server-$1.log" 2>&1 &
+            for attempt in $(seq 1 60); do curl -fs -o /dev/null "http://127.0.0.1:$1/" && return; sleep 1; done
+            cat "$RUNNER_TEMP/server-$1.log"; return 1
+          }
+          start 3111 "$RUNNER_TEMP/data" "$RUNNER_TEMP/ws1"
+          start 3112 "$RUNNER_TEMP/small" "$RUNNER_TEMP/ws2"
+
+      - name: Edit and check
+        env:
+          ONLY: ${{ inputs.only }}
+          SMALL_BASE: http://127.0.0.1:3112
+          SMALL_DATA: ${{ runner.temp }}/small
+          OUT: basics-out
+        run: node .github/scripts/basics.mjs "$RUNNER_TEMP/driver" http://127.0.0.1:3111 "$RUNNER_TEMP/data" "$RUNNER_TEMP/files"
+
+      - name: What the servers said
+        if: failure()
+        run: tail -n 40 "$RUNNER_TEMP"/server-*.log
+
+      - name: Keep the pictures and videos
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: basics
+          path: basics-out
+          if-no-files-found: ignore
+          retention-days: 3
