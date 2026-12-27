@@ -10,10 +10,12 @@ import { renameWithRetry, retryTransient } from "./files";
 /** Smaller files are not looked for in other projects: they cost less than the look. */
 export const SHARED_FROM_BYTES = 4 * 1024 * 1024;
 const CHUNK = 1024 * 1024;
-const PROJECT = /^[a-zA-Z0-9_-]{1,128}$/;
-const MEDIA_FILE = /^[a-zA-Z0-9_-]{1,128}\.[a-z0-9]{1,10}$/;
+/** A project's folder. One being opened or moved starts with a dot: it is half written. */
+export const PROJECT = /^[a-zA-Z0-9_-]{1,128}$/;
+export const MEDIA_FILE = /^[a-zA-Z0-9_-]{1,128}\.[a-z0-9]{1,10}$/;
 
-async function sameBytes(one: string, other: string): Promise<boolean> {
+/** Whether two files have the same bytes, all of them read until one differs. */
+export async function sameBytes(one: string, other: string): Promise<boolean> {
 	const a = await fs.open(one, "r");
 	try {
 		const b = await fs.open(other, "r");

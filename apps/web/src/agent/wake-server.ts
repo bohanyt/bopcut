@@ -327,9 +327,9 @@ export function editingReleased({ projectId, tab, saved = true }: { projectId: s
 }
 
 /** Whether a tab of the project holds its wake stream open. */
-export function hasWakeStream(projectId: string): boolean {
+export function hasWakeStream(projectId: string, { viewers = false } = {}): boolean {
 	// A tab that only shows "being edited elsewhere" does no agent work: it does not count as open.
-	for (const tab of state.tabs) if (tab.projectId === projectId && tab.mode !== "viewer") return true;
+	for (const tab of state.tabs) if (tab.projectId === projectId && (viewers || tab.mode !== "viewer")) return true;
 	return false;
 }
 

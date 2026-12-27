@@ -91,3 +91,16 @@ bun apps/web/scripts/project-move.ts --from DATA_A --to DATA_B --projects ID1,ID
   - A project already in the target is refused, and nothing is overwritten.
 - **Move or copy:** without `--move` the source stays (a copy). With `--move`, once the copy is checked, the source is retired the way deleting a project does: a `deleted` marker first, so a tab still open on the old server cannot save it back, then the folder into that data folder's `trash/`. Close the project's tabs first.
 - **Output:** stdout is one JSON object, `copied` or `moved`, with each project's `files`, `bytes`, `media` (files the timeline uses), `archived`, `workspaceFiles`, `target` and, for a move, `retired`, plus `failed` with a reason per project. The exit code is 1 when any project failed.
+
+### Media stored more than once
+
+Projects share media they have in common: one file on the disk, with a name in each project. Projects from before that, and media imported at the same moment, can still hold copies. The person merges them with **Merge** in **Storage** on the Setup tab. From a command line:
+
+```sh
+bun apps/web/scripts/same-media.ts --data DATA [--merge | --separate [--projects ID1,ID2]]
+```
+
+- **Count:** without `--merge` or `--separate` nothing is written. It compares whole files (4 MB and more) and answers how many names would be replaced (`files`) and what that frees (`bytes`). Files that are one already do not count, and a file that also has a name outside the projects frees nothing.
+- **Merge:** each file is linked, compared byte by byte and put in place in one step. Files that are in use stay as they are (`left`). **Merge** in the editor also leaves out projects that are open or being rendered (`open`). The script does not know which are, so stop the server of that folder first; it refuses when it sees one running.
+- **Separate:** the way back. Every project, or those named, gets a file of its own again. That needs the room.
+- **Afterwards:** bopcut replaces media whole and never writes into a stored file, so changing or deleting media in one project does not reach another. Do not write into files under `projects/` yourself.

@@ -127,6 +127,15 @@ export const isPresenceSettled = (uptimeMs = process.uptime() * 1000) => uptimeM
 export const isProjectOpen = (projectId: string) =>
 	hasWakeStream(projectId) || isTabOpening(projectId) || Date.now() - (presence.get(projectId) ?? -Infinity) < presenceMs;
 
+/** What each copy of this module knows: the server gives every route its own, and renders run in the agents' one. */
+type Use = { open(projectId: string): boolean; busy(): boolean };
+const uses: Set<Use> = ((globalThis as { __bopcutProjectUse?: Set<Use> }).__bopcutProjectUse ??= new Set());
+uses.add({ open: (projectId) => isProjectOpen(projectId) || active?.projectId === projectId, busy: () => reserved || isReviewRunning() });
+/** Whether something reads the project's media now: a tab, one that only shows it too, or the hidden page that renders it. */
+export const isProjectInUse = (projectId: string) => hasWakeStream(projectId, { viewers: true }) || [...uses].some((use) => use.open(projectId));
+/** Whether it is known which projects are in use: not while a render starts or waits, nor while tabs connect again after a restart. */
+export const isUseKnown = () => isPresenceSettled() && ![...uses].some((use) => use.busy());
+
 export function renderPresence(req: Request) {
 	const job = active;
 	const projectId = req.headers.get("x-bopencut-project");
