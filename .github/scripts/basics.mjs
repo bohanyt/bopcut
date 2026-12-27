@@ -33,7 +33,8 @@ const check = (what, ok, seen) => {
 	if (!ok) throw new Error(`${what}: ${typeof seen === "string" ? seen : JSON.stringify(seen)}`);
 	console.log("    ok:", what);
 };
-const browser = await chromium.launch({ channel: process.env.CHANNEL ?? "chrome" });
+// The runner has no graphics card: WebGL2 is drawn on the processor.
+const browser = await chromium.launch({ channel: process.env.CHANNEL ?? "chrome", args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 
 async function open(at = base, options = {}) {
 	const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", acceptDownloads: true, ...options });
@@ -103,7 +104,9 @@ async function ended(page, before = page.downloads.length) {
 			return { file };
 		}
 		const { isExporting, result } = await exportState(page);
-		if (!isExporting && result && !result.success) return { error: result.error ?? "failed", missing: result.missingMedia?.length ?? 0, said: (await panel(page).innerText().catch(() => "(panel closed)")).replace(/\s+/g, " ") };
+		// While Retry reads the media again, the panel still holds the failure from before.
+		const retrying = await panel(page).getByRole("button", { name: "Retrying…" }).isVisible().catch(() => false);
+		if (!isExporting && !retrying && result && !result.success) return { error: result.error ?? "failed", missing: result.missingMedia?.length ?? 0, said: (await panel(page).innerText().catch(() => "(panel closed)")).replace(/\s+/g, " ") };
 		await page.waitForTimeout(250);
 	}
 	return { error: "nothing: no file and no message after 2 minutes", state: await exportState(page) };
