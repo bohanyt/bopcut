@@ -1,0 +1,320 @@
+// The basic edit, done in a real browser on a built editor and checked in the file that comes out:
+// import, cut, caption, effect, save, reload, export. Then the cases where work or a video could be lost:
+// media that is missing at export, a mask taken off again, a phone's text presets, and a full disk.
+//
+//   node basics.mjs <folder with playwright-core> <editor address> <its data folder> <its files folder>
+//   SMALL_BASE and SMALL_DATA: a second editor whose data folder is on a small disk of its own.
+//
+// It runs on demand (the Basics workflow), not on every pull request.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+
+const [modules, base, dataRoot, filesRoot] = process.argv.slice(2);
+const { chromium } = createRequire(path.resolve(modules, "index.js"))("playwright-core");
+const OUT = path.resolve(process.env.OUT ?? "basics-out");
+fs.mkdirSync(OUT, { recursive: true });
+const TICKS = 120_000;
+const results = [];
+const only = process.env.ONLY ? process.env.ONLY.split(",") : null;
+
+const ffmpeg = (...args) => execFileSync("ffmpeg", ["-v", "error", "-y", ...args], { maxBuffer: 1 << 28 });
+/** A one-colour clip with a tone, so every second of the export says which clip it is from. */
+const clip = (name, color, tone, seconds = 4) => {
+	const file = path.join(filesRoot, name);
+	ffmpeg("-f", "lavfi", "-i", `color=${color}:s=640x360:r=30:d=${seconds}`, "-f", "lavfi", "-i", `sine=${tone}:d=${seconds}:r=48000`, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", file);
+	return file;
+};
+const red = clip("red.mp4", "0xd02020", 440);
+const blue = clip("blue.mp4", "0x2020d0", 880);
+
+const check = (what, ok, seen) => {
+	if (!ok) throw new Error(`${what}: ${typeof seen === "string" ? seen : JSON.stringify(seen)}`);
+	console.log("    ok:", what);
+};
+const browser = await chromium.launch({ channel: process.env.CHANNEL ?? "chrome" });
+
+async function open(at = base, options = {}) {
+	const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", acceptDownloads: true, ...options });
+	await context.addInitScript(() => localStorage.setItem("bopcut.setupSkipped", "1"));
+	const page = await context.newPage();
+	page.setDefaultTimeout(20_000);
+	const errors = [];
+	page.on("pageerror", (error) => errors.push(error.message));
+	page.on("console", (message) => { if (message.type() === "error") errors.push(message.text().slice(0, 300)); });
+	page.downloads = [];
+	page.on("download", (download) => page.downloads.push(download));
+	const ready = () => page.waitForFunction(() => window.agent?.ready?.().ready, null, { timeout: 90_000 });
+	return { at, page, errors, ready, close: () => context.close() };
+}
+/** A new Editing project, made on the projects page. */
+async function newProject(o) {
+	await o.page.goto(o.at);
+	await o.page.getByRole("button", { name: /^(New|New project|Create your first project)$/ }).first().click();
+	await o.page.getByRole("button", { name: /^Editing/ }).first().click();
+	await o.ready();
+	return o.page.evaluate(() => window.agent.editor.project.getActive().metadata.id);
+}
+const draft = async (page, ops) => {
+	const answer = await page.evaluate((ops) => window.agent.applyDraft({ schema: "opencut-agent-draft-1", rev: `basics-${Math.random()}`, label: "basics", atomic: true, ops }), ops);
+	if (!answer.applied) throw new Error(`draft: ${JSON.stringify(answer).slice(0, 900)}`);
+};
+const redOnMain = { op: "add", track: { name: "Main", type: "video" }, element: { agent_id: "red", name: "red", asset: { path: "red.mp4", type: "video", name: "red" }, start: 0, duration: 3 } };
+const clips = (page) => page.evaluate((ticks) => {
+	const { overlay, main, audio } = window.agent.editor.scenes.getActiveScene().tracks;
+	return [...overlay, main, ...audio].flatMap((track) => track.elements.map((c) => `${track.type} ${c.name} ${(c.startTime / ticks).toFixed(2)}+${(c.duration / ticks).toFixed(2)} fx${c.effects?.length ?? 0} m${c.masks?.length ?? 0}`));
+}, TICKS);
+const seek = (page, seconds) => page.evaluate((time) => window.agent.editor.playback.seek({ time }), seconds * TICKS);
+/** What the preview shows, read from its canvas (the handles over it are not in it). */
+const shown = (page) => page.evaluate(() => {
+	const canvas = [...document.querySelectorAll("canvas")].filter((c) => !c.closest("[data-timeline-element-id]")).sort((a, b) => {
+		const [x, y] = [a.getBoundingClientRect(), b.getBoundingClientRect()];
+		return y.width * y.height - x.width * x.height;
+	})[0];
+	const small = document.createElement("canvas");
+	[small.width, small.height] = [32, 18];
+	const context = small.getContext("2d");
+	context.drawImage(canvas, 0, 0, 32, 18);
+	return [...context.getImageData(0, 0, 32, 18).data];
+});
+const difference = (a, b) => Math.max(...a.map((value, index) => Math.abs(value - b[index])));
+const exportState = (page) => page.evaluate(() => window.agent.editor.project.getExportState());
+const panel = (page) => page.getByRole("dialog", { name: "Export project" });
+async function openExport(page) {
+	await page.locator("button:visible").filter({ hasText: /^Export$/ }).first().click();
+	await panel(page).waitFor();
+}
+const pressExport = (page) => panel(page).getByRole("button", { name: /^(Export|Export anyway)$/ }).last().click();
+/** Waits for the export to end: its file, or what the panel says about it. */
+async function ended(page, before = page.downloads.length) {
+	for (let i = 0; i < 480; i++) {
+		if (page.downloads.length > before) {
+			const file = path.join(OUT, `export-${Date.now()}.mp4`);
+			await page.downloads.at(-1).saveAs(file);
+			return { file };
+		}
+		const { isExporting, result } = await exportState(page);
+		if (!isExporting && result && !result.success) return { error: result.error ?? "failed", missing: result.missingMedia?.length ?? 0, said: (await panel(page).innerText().catch(() => "(panel closed)")).replace(/\s+/g, " ") };
+		await page.waitForTimeout(250);
+	}
+	return { error: "nothing: no file and no message after 2 minutes", state: await exportState(page) };
+}
+const seconds = (file) => Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]));
+/** The mean colour of a part of the frame at a moment. */
+const color = (file, at, crop = "iw:ih/3:0:0") => [...ffmpeg("-ss", String(at), "-i", file, "-frames:v", "1", "-vf", `crop=${crop},scale=1:1:flags=area,format=rgb24`, "-f", "rawvideo", "-")];
+/** The brightest level in the lower part of the frame, where captions are. */
+const brightest = (file, at) => Math.max(...ffmpeg("-ss", String(at), "-i", file, "-frames:v", "1", "-vf", "crop=iw:ih/2:0:ih/2,format=gray", "-f", "rawvideo", "-"));
+/** How loud a tone is in a second of the file, against everything else in it. */
+const loudness = (file, at, tone) => {
+	const raw = ffmpeg("-ss", String(at), "-t", "0.5", "-i", file, "-vn", "-ac", "1", "-ar", "48000", "-f", "f32le", "-");
+	const samples = new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length - (raw.length % 4)));
+	let [sin, cos, all] = [0, 0, 0];
+	samples.forEach((value, i) => { const angle = (2 * Math.PI * tone * i) / 48000; sin += value * Math.sin(angle); cos += value * Math.cos(angle); all += value * value; });
+	return all === 0 ? 0 : (2 * (sin * sin + cos * cos)) / (samples.length * all);
+};
+
+async function run(name, body) {
+	if (only && !only.some((part) => name.includes(part))) return;
+	console.log(`\n${name}`);
+	const began = Date.now();
+	const opened = [];
+	try {
+		await body(async (...args) => { const o = await open(...args); opened.push(o); return o; });
+		results.push({ name, ok: true });
+	} catch (error) {
+		console.log("    FAILED:", error.message.split("\n").slice(0, 6).join("\n      "));
+		results.push({ name, ok: false, error: error.message });
+		for (const { page } of opened) await page.screenshot({ path: path.join(OUT, `${name.replace(/\W+/g, "-").slice(0, 50)}.png`) }).catch(() => {});
+	}
+	for (const o of opened) {
+		if (o.errors.length) console.log("    page errors:", JSON.stringify([...new Set(o.errors)].slice(0, 8)));
+		await o.close().catch(() => {});
+	}
+	console.log(`    ${((Date.now() - began) / 1000).toFixed(0)} s`);
+}
+
+await run("basic edit", async (start) => {
+	const o = await start(); const { page } = o;
+	await newProject(o);
+	const chooser = page.waitForEvent("filechooser");
+	await page.getByRole("button", { name: "Import" }).first().click();
+	await (await chooser).setFiles([red, blue]);
+	await page.waitForFunction(() => window.agent.editor.media.getAssets().length === 2);
+	await page.waitForTimeout(1500);
+	for (const name of ["red.mp4", "blue.mp4"]) {
+		const card = page.locator("[draggable=true]").filter({ has: page.locator(`:scope:has-text("${name}"), [alt="${name}"]`) }).first();
+		if (await card.count()) await card.hover(); else await page.getByText(name).first().hover();
+		await page.locator("button[aria-label='Add to timeline']:visible").nth(name === "red.mp4" ? 0 : 1).click();
+		await page.waitForTimeout(600);
+	}
+	const added = await clips(page);
+	check("two clips after each other", added.length === 2 && added.some((c) => c.includes("0.00+4.00")) && added.some((c) => c.includes("4.00+4.00")), added);
+	const first = added.find((c) => c.includes("0.00+4.00")).includes("red") ? "red" : "blue";
+	check("the first one is the one added first", first === "red", added);
+
+	await seek(page, 2);
+	await page.keyboard.press("s");
+	await page.waitForTimeout(300);
+	check("the first clip is split at 2 s", (await clips(page)).length === 3, await clips(page));
+	await page.evaluate((time) => {
+		const { editor } = window.agent; const { main } = editor.scenes.getActiveScene().tracks;
+		const part = main.elements.find((c) => c.startTime === time);
+		editor.selection.setSelectedElements({ elements: [{ trackId: main.id, elementId: part.id }] });
+	}, 2 * TICKS);
+	await page.keyboard.press("Delete");
+	await page.waitForTimeout(400);
+	const cut = await clips(page);
+	check("its second half is gone and the next clip follows at once", cut.length === 2 && cut.some((c) => c.includes("blue") && c.includes("2.00+4.00")), cut);
+	const blueId = await page.evaluate(() => window.agent.editor.scenes.getActiveScene().tracks.main.elements.find((c) => c.name.includes("blue")).id);
+	await draft(page, [
+		{ op: "add", track: { name: "Captions", type: "text" }, element: { agent_id: "words", start: 0.5, duration: 1, caption: { text: "Halo dunia" } } },
+		{ op: "set", match: { id: blueId }, effects: [{ type: "black-white" }] },
+	]);
+	await page.keyboard.press("Control+z"); await page.waitForTimeout(300);
+	check("Undo takes the caption and the effect back", (await clips(page)).join() === cut.join(), await clips(page));
+	await page.keyboard.press("Control+Shift+z"); await page.waitForTimeout(300);
+	const edited = await clips(page);
+	check("Redo brings them again", edited.length === 3 && edited.some((c) => c.includes("fx1")), edited);
+
+	await page.waitForTimeout(2500);
+	await page.reload(); await o.ready(); await page.waitForTimeout(1500);
+	check("a reload opens the same timeline", (await clips(page)).join() === edited.join(), await clips(page));
+
+	await openExport(page); await pressExport(page);
+	const { file, ...failed } = await ended(page);
+	check("the export gives a file", file, failed);
+	check("it is 6 s long", Math.abs(seconds(file) - 6) < 0.1, seconds(file));
+	const [early, late] = [color(file, 1), color(file, 4)];
+	check("red at 1 s", early[0] > 150 && early[1] < 90 && early[2] < 90, early);
+	check("the blue clip in black and white at 4 s", Math.max(...late) - Math.min(...late) < 12, late);
+	const [caption, none] = [brightest(file, 1), brightest(file, 1.8)];
+	check("the caption shows at 1 s and not at 1.8 s", caption > 200 && none < 150, [caption, none]);
+	const tones = [loudness(file, 1, 440), loudness(file, 4, 880), loudness(file, 4, 440)];
+	check("each clip's own sound", tones[0] > 0.8 && tones[1] > 0.8 && tones[2] < 0.05, tones);
+});
+
+const missingClip = async (o, phone) => {
+	const { page } = o;
+	const id = await newProject(o);
+	await draft(page, [redOnMain]);
+	await page.waitForFunction(() => window.agent.ready().mediaLoaded);
+	await page.waitForTimeout(2500);
+	const folder = path.join(dataRoot, "projects", id, "media");
+	const stored = path.join(folder, fs.readdirSync(folder).find((name) => name.endsWith(".mp4")));
+	const bytes = fs.readFileSync(stored);
+	fs.unlinkSync(stored);
+	await page.reload(); await o.ready();
+	await page.waitForFunction(() => window.agent.ready().missingMedia.length > 0);
+	await openExport(page); await pressExport(page);
+	const first = await ended(page);
+	check("the export says which media is missing", first.missing === 1 && /unavailable/.test(first.said) && /red/.test(first.said), first);
+	const press = async (name) => { const button = panel(page).getByRole("button", { name }); await (phone ? button.tap() : button.click()); };
+	return { press, putBack: () => fs.writeFileSync(stored, bytes) };
+};
+const phone = { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true };
+for (const [on, options] of [["phone", phone], ["desktop", {}]]) {
+	await run(`export without missing media, ${on}`, async (start) => {
+		const o = await start(base, options);
+		const { press } = await missingClip(o, on === "phone");
+		await press("Export without missing media");
+		const { file, ...failed } = await ended(o.page);
+		check("a file comes", file, failed);
+		check("as long as the timeline", Math.abs(seconds(file) - 3) < 0.1, seconds(file));
+	});
+	await run(`retry once the media is back, ${on}`, async (start) => {
+		const o = await start(base, options);
+		const { press, putBack } = await missingClip(o, on === "phone");
+		putBack();
+		await press("Retry");
+		const { file, ...failed } = await ended(o.page);
+		check("a file comes", file, failed);
+		const seen = color(file, 1);
+		check("with the clip in it", seen[0] > 150 && seen[1] < 90, seen);
+	});
+}
+
+await run("a mask taken off again", async (start) => {
+	const o = await start(); const { page } = o;
+	await newProject(o);
+	await draft(page, [{ op: "add", track: { name: "Shapes", type: "graphic" }, element: { agent_id: "box", name: "box", graphic: { definitionId: "rectangle" }, start: 0, duration: 4, params: { fill: "#ff5a36" } } }]);
+	await page.evaluate(() => { const { editor } = window.agent; const track = editor.scenes.getActiveScene().tracks.overlay[0]; editor.selection.setSelectedElements({ elements: [{ trackId: track.id, elementId: track.elements[0].id }] }); });
+	await page.waitForTimeout(1500);
+	const before = await shown(page);
+	await page.locator("button[aria-label='Masks']").first().click();
+	const addMask = async () => {
+		await page.getByRole("button", { name: "Add mask" }).first().click();
+		await page.getByRole("menuitem", { name: "Rectangle", exact: true }).click();
+		await page.waitForTimeout(1000);
+		check("the mask changes the picture", difference(before, await shown(page)) > 60, difference(before, await shown(page)));
+	};
+	await addMask();
+	await page.getByRole("button", { name: "Remove Rectangle mask" }).click(); await page.waitForTimeout(1000);
+	check("Remove brings the whole picture back", difference(before, await shown(page)) <= 2, difference(before, await shown(page)));
+	await addMask();
+	await page.keyboard.press("Control+z"); await page.waitForTimeout(1000);
+	check("so does Undo", difference(before, await shown(page)) <= 2, difference(before, await shown(page)));
+});
+
+await run("text presets on a phone", async (start) => {
+	const o = await start(base, phone); const { page } = o;
+	await newProject(o);
+	await draft(page, [{ op: "add", track: { name: "Captions", type: "text" }, element: { agent_id: "t1", start: 0, duration: 2, caption: { text: "Preset clip test" } } }]);
+	await page.evaluate(() => { const { editor } = window.agent; const track = editor.scenes.getActiveScene().tracks.overlay[0]; editor.selection.setSelectedElements({ elements: [{ trackId: track.id, elementId: track.elements[0].id }] }); });
+	await page.waitForTimeout(500);
+	await page.getByRole("button", { name: "Properties", exact: true }).first().tap(); await page.waitForTimeout(700);
+	await page.getByRole("button", { name: "Text", exact: true }).first().tap().catch(() => {});
+	const name = page.getByLabel("Preset name");
+	if (!(await name.isVisible().catch(() => false))) await page.getByRole("button", { name: "Text style presets" }).first().tap();
+	await name.evaluate((field) => field.scrollIntoView({ block: "end" })); await page.waitForTimeout(400);
+	const box = await name.boundingBox();
+	await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+	check("a tap takes the field", await name.evaluate((field) => document.activeElement === field), await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 200)));
+	await page.keyboard.type("Mine");
+	const save = page.getByRole("button", { name: "Save", exact: true }).last();
+	check("Save turns on", await save.isEnabled(), "off");
+	await save.tap(); await page.waitForTimeout(800);
+	const apply = page.getByRole("button", { name: /Apply to selected/ }).first();
+	await apply.evaluate((button) => { let up = button.parentElement; while (up && up.scrollHeight <= up.clientHeight + 1) up = up.parentElement; if (up) up.scrollTop = up.scrollHeight; }); await page.waitForTimeout(400);
+	const reach = await apply.evaluate((button) => { const { x, y, width, height } = button.getBoundingClientRect(); const top = document.elementFromPoint(x + width / 2, y + height / 2); return { y, height, bottom: y + height, screen: innerHeight, on: button.contains(top) }; });
+	check("at the end of the sheet, Apply can be tapped", reach.on && reach.bottom <= reach.screen, reach);
+});
+
+if (process.env.SMALL_BASE) await run("a full disk", async (start) => {
+	const small = process.env.SMALL_DATA;
+	const o = await start(process.env.SMALL_BASE); const { page } = o;
+	const id = await newProject(o);
+	await draft(page, [redOnMain]);
+	await page.waitForFunction(() => window.agent.ready().mediaLoaded); await page.waitForTimeout(2500);
+	const saved = path.join(small, "projects", id, "project.json");
+	const whole = fs.readFileSync(saved, "utf8");
+	const filler = path.join(small, "filler");
+	const fill = () => { const file = fs.openSync(filler, "a"); try { for (let size = 1 << 20; size >= 1; size = Math.floor(size / 2)) try { for (;;) if (fs.writeSync(file, Buffer.alloc(size)) < size) break; } catch (error) { if (error.code !== "ENOSPC") throw error; } } finally { fs.closeSync(file); } };
+	fill();
+	console.log("    free on the small disk:", fs.statfsSync(small).bavail * fs.statfsSync(small).bsize, "bytes");
+	await draft(page, [{ op: "add", track: { name: "Captions", type: "text" }, element: { agent_id: "late", start: 0, duration: 2, caption: { text: "Made on a full disk" } } }]).catch((error) => console.log("    the draft said:", error.message.slice(0, 300)));
+	if (!(await clips(page)).some((c) => c.startsWith("text"))) check("the caption is on the timeline", false, await clips(page));
+	await page.waitForTimeout(4000);
+	const told = await page.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
+	await page.screenshot({ path: path.join(OUT, "full-disk.png") });
+	const word = await page.evaluate(() => [...document.querySelectorAll("[aria-label], [title], [role=status], [role=alert], li")].map((e) => `${e.getAttribute("aria-label") ?? ""} ${e.getAttribute("title") ?? ""} ${e.getAttribute("role") ? e.textContent : ""}`).filter((text) => /not saved|disk|failed to save/i.test(text)).slice(0, 5));
+	check("the editor says it is not saved", /not saved|failed to save|disk is full/i.test(told) || word.length > 0, told.slice(0, 400));
+	console.log("    it says:", JSON.stringify(word), /[^.·]*(?:not saved|disk is full|failed to save)[^.]*/i.exec(told)?.[0]);
+	check("the project on disk is the one from before, whole", (() => { const now = fs.readFileSync(saved, "utf8"); return now === whole || JSON.parse(now).metadata.id === id; })(), fs.statSync(saved).size);
+	await openExport(page); await pressExport(page);
+	const { file, ...failed } = await ended(page);
+	check("an export gives a file or says why not", file ? Math.abs(seconds(file) - 3) < 0.1 : /disk|space/i.test(`${failed.error} ${failed.said}`), failed);
+	console.log("    export:", file ? "a file" : JSON.stringify(failed).slice(0, 300));
+	fs.unlinkSync(filler);
+	let kept = false;
+	for (let i = 0; i < 90 && !kept; i++) { await page.waitForTimeout(1000); kept = fs.readFileSync(saved, "utf8").includes("Made on a full disk"); }
+	check("with room again it is saved by itself", kept, "not after 90 s");
+	await page.reload(); await o.ready(); await page.waitForTimeout(1000);
+	check("and there after a reload", (await clips(page)).some((c) => c.startsWith("text")), await clips(page));
+});
+
+await browser.close();
+const failed = results.filter(({ ok }) => !ok);
+console.log(`\n${results.length - failed.length} of ${results.length} passed`);
+for (const { name, error } of failed) console.log(`::error title=${name}::${error.replace(/\s+/g, " ").slice(0, 900)}`);
+process.exitCode = failed.length ? 1 : 0;
