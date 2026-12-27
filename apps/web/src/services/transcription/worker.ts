@@ -146,17 +146,22 @@ async function firstAnswer(heard: AutomaticSpeechRecognitionPipeline, sound: Flo
 
 /** How much of the progress is finding where somebody speaks, in percent. */
 const LISTENING = 20;
+/** It may take this share of the recording's length, or this many seconds for a short one: without a graphics card each question takes a second or more. */
+const LISTENING_TIME = { share: 1 / 4, atLeast: 60 };
 
 /** Where somebody speaks; the whole recording if the model cannot say. */
 async function speechIn(heard: AutomaticSpeechRecognitionPipeline, audio: Float32Array, onWindow: (share: number) => void): Promise<Span[]> {
 	const everything = [{ start: 0, end: audio.length / DEFAULT_TRANSCRIPTION_SAMPLE_RATE }];
 	const token = nobodyToken((heard.model as unknown as AskedModel).generation_config.no_timestamps_token_id);
 	if (token === null) return everything;
+	const until = performance.now() + Math.max(LISTENING_TIME.atLeast, everything[0].end * LISTENING_TIME.share) * 1000;
 	try {
 		return await speechSpans({
 			audio,
 			nobody: async (sound) => {
 				if (cancelled) throw new Error("Cancelled");
+				// Out of time: the rest counts as speech and is all written down.
+				if (performance.now() > until) return 0;
 				return chanceOf(await firstAnswer(heard, sound), token);
 			},
 			onWindow,
@@ -167,26 +172,15 @@ async function speechIn(heard: AutomaticSpeechRecognitionPipeline, audio: Float3
 	}
 }
 
-function joined(parts: Float32Array[]): Float32Array {
-	if (parts.length === 1) return parts[0];
-	const all = new Float32Array(parts.reduce((total, { length }) => total + length, 0));
-	let at = 0;
-	for (const part of parts) {
-		all.set(part, at);
-		at += part.length;
-	}
-	return all;
-}
-
 /**
  * The language spoken, from the model itself: after "start of transcript", its next token names one. The library
  * takes English when no language is given, which writes down other languages as made-up English.
  */
-async function detectLanguage(heard: AutomaticSpeechRecognitionPipeline, audio: Float32Array, own?: string): Promise<string | null> {
+async function detectLanguage(heard: AutomaticSpeechRecognitionPipeline, parts: readonly Float32Array[], own?: string): Promise<string | null> {
 	const { lang_to_id: languages } = (heard.model as unknown as AskedModel).generation_config;
 	if (!languages) return null; // A model for English only.
 	const logits: Float32Array[] = [];
-	for (const window of loudestWindows(audio)) {
+	for (const window of loudestWindows(parts)) {
 		if (cancelled) return null;
 		logits.push(await firstAnswer(heard, window));
 	}
@@ -221,7 +215,7 @@ async function handleTranscribe({
 		const spans = await speechIn(heard, audio, (share) => report(Math.floor(share * LISTENING)));
 		if (cancelled) return;
 		const parts = spans.map(({ start, end }) => audio.subarray(Math.round(start * DEFAULT_TRANSCRIPTION_SAMPLE_RATE), Math.round(end * DEFAULT_TRANSCRIPTION_SAMPLE_RATE)));
-		const language = asked === "auto" ? await (parts.length ? detectLanguage(heard, joined(parts), own) : Promise.resolve(null)).catch((error) => {
+		const language = asked === "auto" ? await (parts.length ? detectLanguage(heard, parts, own) : Promise.resolve(null)).catch((error) => {
 			console.warn("Could not find the language spoken", error);
 			return null;
 		}) ?? own ?? "en" : asked;

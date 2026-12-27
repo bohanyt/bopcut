@@ -116,7 +116,10 @@ function piecesOf({ start, end }: Span): Span[] {
 	return Array.from({ length: count }, (_, i) => ({ start: start + i * PIECE, end: i === count - 1 ? end : start + (i + 1) * PIECE }));
 }
 
-/** Where speech is first heard in a window, from its start or, `backwards`, from its end. */
+/**
+ * Where speech is first heard in a window, from its start or, `backwards`, from its end. A short word cut in two by
+ * the pieces, seconds away from the other speech, is lost here.
+ */
 async function speechEdge(window: Window, spokenIn: (piece: Span) => Promise<boolean>, backwards = false): Promise<number> {
 	const edge = (span: Span) => (backwards ? span.end : span.start);
 	const pieces = window.alone ? [] : piecesOf(window);
