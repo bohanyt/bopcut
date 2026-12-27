@@ -31,7 +31,7 @@ const MODEL_FILE = new RegExp(`\\.(${MODEL_EXTENSIONS.join("|")})$`, "i");
 export const isModelFile = (file: { name: string }): boolean => MODEL_FILE.test(file.name);
 
 /** What a building saved in Minecraft ends in: Litematica's, WorldEdit's (newer and older) and the structure block's. */
-const BUILDING_FILE = /\.(?:litematic|schem|schematic|nbt)$/i, BUILDING_PLACE = /\.(?:litematic|schem|schematic|nbt)(?= |$)/i;
+const BUILDING_FILE = /\.(?:litematic|schem|schematic|nbt)$/i, BUILDING_PLACE = /\.(?:litematic|schem|schematic|nbt)(?=(?: [^ .\\/]+)?$)/i;
 /** A building saved in Minecraft: it becomes a GLB when it is imported (see processing). */
 export const isBuildingFile = (file: { name: string }): boolean => BUILDING_FILE.test(file.name);
 /** Whether the place of a scene is a building: its file, or its file and an area (`house.schem inside`). */

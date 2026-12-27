@@ -62,6 +62,11 @@ test("a building that cannot be read says why: other data, cut short, blocks tha
 	expect(() => readBuilding(changed(madeSchem(small, { version: 2 }), "\u0000\u0005Width\u0000\u0002", "\u0000\u0005Width\u0000\u0009"))).toThrow("This building is damaged: its blocks do not fill it.");
 	expect(() => readBuilding(changed(madeStructure(small), "\u0000\u0005state\u0000\u0000\u0000\u0000", "\u0000\u0005state\u0000\u0000\u0000\u0009"))).toThrow("its blocks do not fill it");
 	expect(() => readBuilding(madeSchem(small, { version: 0 }))).toThrow("This building is from before Minecraft 1.13");
+	// Version 3 without its list of blocks is damaged, not old.
+	expect(() => readBuilding(changed(madeSchem(small), "Palette", "Pilette"))).toThrow("its blocks do not fill it");
+	// A small file that says it is huge is refused before room is made for it.
+	const huge = changed(madeSchem(small, { version: 2 }), "\u0000\u0006Height\u0000\u0002", "\u0000\u0006Height\u0070\u0000");
+	expect(() => readBuilding(huge)).toThrow("its blocks do not fill it");
 });
 
 test("a block's looks come from its state: a turned slab, parts that hold, a picture over another", () => {

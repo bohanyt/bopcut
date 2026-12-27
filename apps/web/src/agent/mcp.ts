@@ -84,7 +84,7 @@ export const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's 
 	"upscale_clip, when it has an upscaling command, makes a low-resolution video or picture larger, " +
 	"remove_area takes a still logo or timestamp out of a video or picture, reverse_clip writes a video's range backwards, stabilize_clip steadies shaky footage, " +
 	"image_to_3d, when it has an image to 3D command, makes a 3D model of a picture to go on the timeline as a 3D clip, " +
-	"make_story makes a whole narrated video from its script, make_animation makes a whole blocky (Minecraft-style) animation from names of characters, places, gestures and shots, act makes characters act that are in a 3D scene of the timeline already, make_character one character for your own 3D scene, make_building a building saved in Minecraft as its set (make_animation takes its .litematic as a place), " +
+	"make_story makes a whole narrated video from its script, make_animation makes a whole blocky (Minecraft-style) animation from names of characters, places, gestures and shots, act makes characters act that are in a 3D scene of the timeline already, make_character one character for your own 3D scene, make_building a building saved in Minecraft as its set (make_animation takes its file as a place), " +
 	"and rig_model, when it has a rigging command, gives a 3D model without bones a skeleton to pose and keyframe. " +
 	"convert_video converts a video the browser cannot play (an NDI recording, ProRes, HEVC) before a draft adds it, and join_recording joins a recording split into many files.";
 const LIVE_INSTRUCTIONS = " With live sync on the server, apply_ops changes the stored timeline with small ops (each carries the value it replaces, from read_timeline); " +

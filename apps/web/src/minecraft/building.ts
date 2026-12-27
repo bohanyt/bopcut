@@ -71,11 +71,12 @@ export function readBuilding(file: Uint8Array): ReadBuilding {
 /** WorldEdit's .schem (the Sponge format, versions 1 to 3): blocks are written `minecraft:oak_door[half=lower]` and numbered in the file. */
 function readSchem(root: Nbt): ReadBuilding {
 	const inside = root.Blocks !== undefined && isNbt(root.Blocks) ? root.Blocks : undefined, palette = inside?.Palette ?? root.Palette, data = inside?.Data ?? root.BlockData;
-	if (palette === undefined && root.Blocks !== undefined) throw new Error("This building is from before Minecraft 1.13, whose blocks were only numbers. Load it with WorldEdit in a newer Minecraft and save it again.");
+	if (palette === undefined && root.Blocks instanceof Uint8Array) throw new Error("This building is from before Minecraft 1.13, whose blocks were only numbers. Load it with WorldEdit in a newer Minecraft and save it again.");
 	// Sides are written as 16 bits without a sign.
-	const size = [root.Width, root.Height, root.Length].map((side) => (typeof side === "number" ? side & 0xffff : 0)) as [number, number, number], cells = cellsOf(size);
-	if (palette === undefined || !isNbt(palette) || !(data instanceof Uint8Array)) throw new Error(DAMAGED);
-	const { blocks, numberOf } = blockList(), numbers = new Map<number, number>();
+	const size = [root.Width, root.Height, root.Length].map((side) => (typeof side === "number" ? side & 0xffff : 0)) as [number, number, number];
+	// Each block takes a byte at least: a small file cannot ask for room it does not fill.
+	if (palette === undefined || !isNbt(palette) || !(data instanceof Uint8Array) || data.length < size[0] * size[1] * size[2]) throw new Error(DAMAGED);
+	const cells = cellsOf(size), { blocks, numberOf } = blockList(), numbers = new Map<number, number>();
 	for (const [state, number] of Object.entries(palette)) {
 		const [, name, rest] = /^([^[]+)(?:\[(.*)\])?$/.exec(state) ?? [];
 		if (!name || typeof number !== "number") throw new Error(DAMAGED);
