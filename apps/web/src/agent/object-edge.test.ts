@@ -31,6 +31,16 @@ test("the edge of a coarse shape goes to where the colours change", () => {
 	}
 });
 
+test("only the part near the shape is worked out, and it is as in the whole picture", () => {
+	const { colors, shape } = scene(5);
+	// A trace in two corners, far too little to see, has the whole picture worked out.
+	const whole = shape.slice();
+	whole[0] = whole[whole.length - 1] = 1e-9;
+	const [near, all] = [objectMask(colors, shape, SIDE, 6), objectMask(colors, whole, SIDE, 6)];
+	expect(Math.max(...near.map((value, i) => Math.abs(value - all[i])))).toBeLessThan(1e-3);
+	expect(objectMask(colors, new Float32Array(SIDE * SIDE), SIDE, 6).every((value) => value === 0)).toBe(true);
+});
+
 test("where the colours do not tell it apart, the coarse edge stays", () => {
 	const { colors, truth, shape } = scene(0, { ball: [90, 90, 90], wall: [90, 90, 90] });
 	expect(wrong(objectMask(colors.fill(90), shape, SIDE, CELL * 1.5), truth)).toBeLessThan(1.3 * wrong(shape, truth));

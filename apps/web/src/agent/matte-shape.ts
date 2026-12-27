@@ -22,20 +22,19 @@ const AT_EDGE = 0.004;
 
 /** The pixels of each connected patch of `value` in `inside`, one list after another. */
 export function patches(inside: Uint8Array, value: 0 | 1, side: number, visit: (pixels: Int32Array, edge: boolean) => void) {
-	const seen = new Uint8Array(inside.length), queue = new Int32Array(inside.length);
-	for (let from = 0; from < inside.length; from++) {
-		if (seen[from] || inside[from] !== value) continue;
-		let end = 0, edge = false;
-		queue[end++] = from;
-		seen[from] = 1;
+	// Millions of pixels for each frame: nothing is made for a single one. What is still to be found is 1 in `open`.
+	const count = inside.length, open = new Uint8Array(count), queue = new Int32Array(count), last = count - side;
+	for (let i = 0; i < count; i++) if (inside[i] === value) open[i] = 1;
+	for (let from = open.indexOf(1); from >= 0; from = open.indexOf(1, from + 1)) {
+		let end = 1, edge = false;
+		queue[0] = from;
+		open[from] = 0;
 		for (let at = 0; at < end; at++) {
 			const pixel = queue[at], x = pixel % side;
-			if (x === 0 || x === side - 1 || pixel < side || pixel >= side * (side - 1)) edge = true;
-			for (const next of [x > 0 ? pixel - 1 : -1, x < side - 1 ? pixel + 1 : -1, pixel - side, pixel + side]) {
-				if (next < 0 || next >= inside.length || seen[next] || inside[next] !== value) continue;
-				seen[next] = 1;
-				queue[end++] = next;
-			}
+			if (x > 0) { if (open[pixel - 1]) { open[pixel - 1] = 0; queue[end++] = pixel - 1; } } else edge = true;
+			if (x < side - 1) { if (open[pixel + 1]) { open[pixel + 1] = 0; queue[end++] = pixel + 1; } } else edge = true;
+			if (pixel >= side) { if (open[pixel - side]) { open[pixel - side] = 0; queue[end++] = pixel - side; } } else edge = true;
+			if (pixel < last) { if (open[pixel + side]) { open[pixel + side] = 0; queue[end++] = pixel + side; } } else edge = true;
 		}
 		visit(queue.subarray(0, end), edge);
 	}
@@ -53,11 +52,17 @@ export function cleanMask(mask: Float32Array, side = MASK_SIDE): Float32Array {
 	return dropSpecks(mask, side, inside);
 }
 
+/** Where a mask is at least half there. */
+function firm(mask: Float32Array): Uint8Array {
+	const inside = new Uint8Array(mask.length);
+	for (let i = 0; i < mask.length; i++) if (mask[i] >= 0.5) inside[i] = 1;
+	return inside;
+}
+
 /** Takes away what is too small to be the character, with the faint rim around it. Changes the mask in place. */
-export function dropSpecks(mask: Float32Array, side = MASK_SIDE, inside = Uint8Array.from(mask, (value) => (value >= 0.5 ? 1 : 0))): Float32Array {
-	const least = SPECK * mask.length, specks = new Uint8Array(mask.length);
-	patches(inside, 1, side, (pixels) => { if (pixels.length < least) for (const pixel of pixels) specks[pixel] = 1; });
-	const kept = inside.map((value, i) => (specks[i] ? 0 : value));
+export function dropSpecks(mask: Float32Array, side = MASK_SIDE, inside = firm(mask)): Float32Array {
+	const least = SPECK * mask.length, specks = new Uint8Array(mask.length), kept = inside.slice();
+	patches(inside, 1, side, (pixels) => { if (pixels.length < least) for (const pixel of pixels) { specks[pixel] = 1; kept[pixel] = 0; } });
 	// The faint rim of a speck goes with it: what is not inside keeps its opacity only beside something that stays.
 	for (let i = 0; i < mask.length; i++) if (specks[i] || (!inside[i] && mask[i] > 0 && !near(kept, i, side))) mask[i] = 0;
 	return mask;
