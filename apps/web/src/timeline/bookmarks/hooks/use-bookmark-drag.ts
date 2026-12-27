@@ -70,6 +70,8 @@ export function useBookmarkDrag({
 	const dragPointerRef = useRef<number | null>(null);
 	const lastMouseXRef = useRef(0);
 	const releaseGesture = useRef<(() => void) | undefined>(undefined);
+	/** What a drag snaps to besides the playhead, put together once a drag: an hour has thousands of words. */
+	const restingPoints = useRef<{ tracks: typeof tracks; excludeBookmarkTime: MediaTime; points: SnapPoint[] } | null>(null);
 	const release = useCallback(() => {
 		releaseGesture.current?.();
 		releaseGesture.current = undefined;
@@ -96,6 +98,7 @@ export function useBookmarkDrag({
 
 	const endDrag = useCallback(() => {
 		release();
+		restingPoints.current = null;
 		pendingDragRef.current = null;
 		setIsPendingDrag(false);
 		setDragState({
@@ -134,15 +137,21 @@ export function useBookmarkDrag({
 				return { snappedTime: rawTime, snapPoint: null };
 			}
 
-			const snapPoints = buildTimelineSnapPoints({
-				sources: [
-					() => getElementEdgeSnapPoints({ tracks }),
-					() => getPlayheadSnapPoints({ playheadTime: editor.playback.getCurrentTime() }),
-					() => getBookmarkSnapPoints({ bookmarks, excludeBookmarkTime }),
-					() => getAnimationKeyframeSnapPointsForTimeline({ tracks }),
-					() => getHeard(),
-				],
-			});
+			let resting = restingPoints.current;
+			if (resting?.tracks !== tracks || resting.excludeBookmarkTime !== excludeBookmarkTime) {
+				resting = restingPoints.current = {
+					tracks, excludeBookmarkTime,
+					points: buildTimelineSnapPoints({
+						sources: [
+							() => getElementEdgeSnapPoints({ tracks }),
+							() => getBookmarkSnapPoints({ bookmarks, excludeBookmarkTime }),
+							() => getAnimationKeyframeSnapPointsForTimeline({ tracks }),
+							() => getHeard(),
+						],
+					}),
+				};
+			}
+			const snapPoints = [...resting.points, ...getPlayheadSnapPoints({ playheadTime: editor.playback.getCurrentTime() })];
 			const result = resolveTimelineSnap({
 				targetTime: rawTime,
 				snapPoints,
@@ -332,6 +341,7 @@ export function useBookmarkDrag({
 		({ event, bookmark }: { event: React.PointerEvent; bookmark: Bookmark }) => {
 			if (event.button !== 0) return;
 			dragPointerRef.current = event.pointerId;
+			restingPoints.current = null;
 
 			finishFocusedField(event.currentTarget);
 			event.preventDefault();

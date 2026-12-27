@@ -32,11 +32,17 @@ test("words that move with the edit, are hidden, or have no heard times are none
 	const spread = caption("c", 0, 1, [0, 0.5]);
 	const guessed = { ...spread, caption: { ...spread.caption!, approximate: true } };
 	expect(times(scene([guessed]))).toEqual([]);
+	// One word typed in later: only that one has no time of its own.
+	const fixed = { ...spread, caption: { approximate: true, words: spread.caption!.words.map((word, index) => (index ? word : { ...word, approximate: true })) } };
+	expect(times(scene([fixed]))).toEqual([0.5]);
+	expect(hasTimedWords(scene([fixed]).overlay[0])).toBe(true);
 	expect([linked, guessed].map((element) => hasTimedWords(scene([element]).overlay[0]))).toEqual([true, false]);
 });
 
 test("between two words there is room to stop, however far the timeline is zoomed out", () => {
-	const points = getWordSnapPoints({ tracks: scene([caption("a", 0, 2, [0, 0.4, 0.8])]), fps });
+	// The same words in a second language, at the same moments, change nothing.
+	const points = getWordSnapPoints({ tracks: scene([caption("a", 0, 2, [0, 0.4, 0.8]), caption("b", 0, 2, [0, 0.4, 0.8])]), fps });
+	expect(points).toHaveLength(3);
 	const at = (seconds: number) => {
 		const reach = { targetTime: s(seconds), maxSnapDistance: s(5) };
 		const found = resolveIndexedSnap({ ...reach, index: buildSnapIndex({ points }) });
