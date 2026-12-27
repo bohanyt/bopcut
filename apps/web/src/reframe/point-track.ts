@@ -24,6 +24,8 @@ export interface TrackSample {
 	score: number;
 	/** No good match: the point stayed where it was. */
 	lost: boolean;
+	/** The face was found again somewhere else than in the sample before: there is no way between the two. */
+	apart?: true;
 }
 
 export interface TrackOptions {
@@ -104,6 +106,14 @@ const FACE = 2.5;
 const FACE_PIXELS = 4, FACE_STEPS = 3;
 /** From this on it is the face; on real recordings other places stay under 0.5. */
 const IS_FACE = 0.58;
+/** While the face stays away, it is looked for in every so many frames: the whole picture takes longer than the rest together. */
+const GONE_EVERY = 3;
+/** After so much work (ms) the page gets a turn. */
+const TURN = 50;
+/** With a match for the nose this good, the face is not looked for elsewhere: a turned head is not left for another face. */
+const SURE_NOSE = 0.75;
+/** With a match for the nose, the face is only looked for elsewhere when it is less alike than this where the nose is. */
+const NO_FACE = 0.45;
 /** How much more alike another place has to be than where the point is: around a face that turns, the best match is near it. */
 const MORE_ALIKE = 0.15;
 /** How alike the nose itself has to be there: what stands still behind a small face looks the same without it. */
@@ -117,9 +127,10 @@ class FaceFinder {
 	private readonly half: number;
 	private readonly offsets: { x: number; y: number }[] = [];
 	private readonly face: Float32Array;
+	private wide = new Float32Array(0);
 
 	constructor(start: GrayFrame, x: number, y: number, private readonly nose: Patch) {
-		this.half = Math.round(((nose.size - 1) / 2) * FACE);
+		this.half = FACE_PIXELS * Math.round((((nose.size - 1) / 2) * FACE) / FACE_PIXELS);
 		for (let dy = -this.half; dy <= this.half; dy += FACE_PIXELS) for (let dx = -this.half; dx <= this.half; dx += FACE_PIXELS) this.offsets.push({ x: dx, y: dy });
 		this.face = new Float32Array(this.offsets.length);
 		const wide = this.widened(start);
@@ -131,7 +142,9 @@ class FaceFinder {
 
 	/** The frame with its last pixels going on past its edges: a facecam often cuts the face off. */
 	private widened({ width, height, data }: GrayFrame): { width: number; data: Float32Array } {
-		const wide = width + 2 * this.half, result = new Float32Array(wide * (height + 2 * this.half));
+		const wide = width + 2 * this.half, size = wide * (height + 2 * this.half);
+		if (this.wide.length !== size) this.wide = new Float32Array(size);
+		const result = this.wide;
 		for (let y = 0, i = 0; y < height + 2 * this.half; y++) {
 			const row = Math.min(height - 1, Math.max(0, y - this.half)) * width;
 			for (let x = 0; x < wide; x++, i++) result[i] = data[row + Math.min(width - 1, Math.max(0, x - this.half))];
@@ -164,12 +177,12 @@ class FaceFinder {
 		return { score, x, y };
 	}
 
-	/** Where the nose is when the face is clearly somewhere else than within `near` pixels of (x, y); null otherwise. */
-	elsewhere(frame: GrayFrame, x: number, y: number, near: number): { x: number; y: number; score: number } | null {
+	/** Where the nose is when the face is clearly somewhere else than within `near` pixels of (x, y), where `found` tells that a nose is; null otherwise. */
+	elsewhere(frame: GrayFrame, x: number, y: number, near: number, found: boolean): { x: number; y: number; score: number } | null {
 		const wide = this.widened(frame), places = this.offsets.map((offset) => offset.y * wide.width + offset.x);
 		const { width, height } = frame, within = (value: number, most: number) => Math.min(most, Math.max(0, value));
 		const here = this.best(wide, places, [within(x - near, width - 1), within(y - near, height - 1), within(x + near, width - 1), within(y + near, height - 1)]);
-		if (here.score >= IS_FACE) return null;
+		if (here.score >= (found ? NO_FACE : IS_FACE)) return null;
 		const there = this.best(wide, places, [0, 0, width - 1, height - 1]);
 		if (there.score < IS_FACE || there.score < here.score + MORE_ALIKE || Math.max(Math.abs(there.x - x), Math.abs(there.y - y)) <= near) return null;
 		let score = -1, noseX = there.x, noseY = there.y;
@@ -194,11 +207,12 @@ export function patchDetail({ frame, x, y, half = DEFAULTS.patch }: { frame: Gra
 }
 
 /** Tracks from `seed` (in `frames[seed.index]`) forwards and backwards; one sample per frame, in time order. */
-export function trackPoint({ frames, seed, options = {} }: {
+export async function trackPoint({ frames, seed, options = {}, signal }: {
 	frames: GrayFrame[];
 	seed: { index: number; x: number; y: number };
 	options?: TrackOptions;
-}): TrackSample[] {
+	signal?: AbortSignal;
+}): Promise<TrackSample[]> {
 	const { patch, search, minScore, adapt, keep, jump } = { ...DEFAULTS, ...options };
 	const start = frames[seed.index];
 	const seedX = Math.round(seed.x), seedY = Math.round(seed.y);
@@ -217,13 +231,19 @@ export function trackPoint({ frames, seed, options = {} }: {
 		return { ...now, values, norm: 1 };
 	};
 
-	const finder = new FaceFinder(start, seedX, seedY, first);
+	const finder = new FaceFinder(start, seedX, seedY, first), apart = new Set<number>();
 	const samples: TrackSample[] = new Array(frames.length);
 	samples[seed.index] = { time: start.time, x: seedX, y: seedY, score: 1, lost: false };
-	const run = (step: 1 | -1) => {
+	let turn = performance.now();
+	const run = async (step: 1 | -1) => {
 		let template = { ...first, values: first.values.slice() };
-		let x = seedX, y = seedY;
+		let x = seedX, y = seedY, gone = 0;
 		for (let index = seed.index + step; index >= 0 && index < frames.length; index += step) {
+			if (performance.now() - turn > TURN) {
+				await new Promise((resolve) => setTimeout(resolve));
+				signal?.throwIfAborted();
+				turn = performance.now();
+			}
 			const frame = frames[index];
 			const look = mixed(template);
 			let best = -Infinity, worth = -Infinity, bestX = x, bestY = y;
@@ -233,12 +253,17 @@ export function trackPoint({ frames, seed, options = {} }: {
 				const score = correlate(frame, look, x + dx, y + dy);
 				if (score !== null && score - far > worth) [worth, best, bestX, bestY] = [score - far, score, x + dx, y + dy];
 			}
-			const again = finder.elsewhere(frame, best >= minScore ? bestX : x, best >= minScore ? bestY : y, search);
+			const near = best >= minScore;
+			const again = best >= SURE_NOSE || (!near && gone % GONE_EVERY) ? null : finder.elsewhere(frame, near ? bestX : x, near ? bestY : y, search, near);
 			if (again) {
 				[best, bestX, bestY] = [Math.max(minScore, again.score), again.x, again.y];
 				template = { ...first, values: first.values.slice() };
+				// In time order; backwards the way ends at the sample that comes after.
+				if (step === 1) apart.add(index);
+				else apart.add(index + 1);
 			}
 			const found = best >= minScore;
+			gone = found ? 0 : gone + 1;
 			if (found) {
 				[x, y] = [bestX, bestY];
 				const current = readPatch(frame, x, y, patch);
@@ -254,19 +279,23 @@ export function trackPoint({ frames, seed, options = {} }: {
 			samples[index] = { time: frame.time, x, y, score: Number.isFinite(best) ? best : 0, lost: !found };
 		}
 	};
-	run(1);
-	run(-1);
+	await run(1);
+	await run(-1);
+	for (const index of apart) if (samples[index]) samples[index].apart = true;
 	return samples;
 }
 
 /**
  * Smooths a track over a window of `radius` samples on each side, leaving lost samples out of the
- * average, so a jittery match does not make the picture shake.
+ * average, so a jittery match does not make the picture shake. A place found apart from the one before is not mixed with it.
  */
 export function smoothTrack(samples: TrackSample[], radius = 2): TrackSample[] {
 	return samples.map((sample, index) => {
 		let x = 0, y = 0, weight = 0;
-		for (let offset = -radius; offset <= radius; offset++) {
+		let from = 0, to = 0;
+		while (from > -radius && samples[index + from] && !samples[index + from].apart) from--;
+		while (to < radius && samples[index + to + 1] && !samples[index + to + 1].apart) to++;
+		for (let offset = from; offset <= to; offset++) {
 			const other = samples[index + offset];
 			if (!other || other.lost) continue;
 			const w = radius + 1 - Math.abs(offset);
