@@ -66,6 +66,13 @@ async function staleLock(file: string, now: number) {
 	catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
 }
 
+/** Whether a running program holds the scrub copies in `dir`: the sign of a bopcut server on that data folder. */
+export async function isProxyWriterAlive(dir: string): Promise<boolean> {
+	const values = await generations(dir) ?? [];
+	const last = values.find((lock) => lock.generation === highest(values));
+	return !!last && !await staleLock(path.join(dir, last.name), Date.now());
+}
+
 export async function ownsProxyWriter(dir: string) {
 	const claim = claims.get(dir);
 	if (!claim || await readLock(path.join(dir, claim.name)) !== claim.record) return false;

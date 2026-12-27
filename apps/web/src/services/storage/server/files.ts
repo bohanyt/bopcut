@@ -744,7 +744,8 @@ export async function sweepLeftBehind(now = Date.now(), last = leftBehind.last):
 		for (const each of await fs.readdir(dir).catch(() => [] as string[])) {
 			if (!name.test(each)) continue;
 			const left = path.join(dir, each), stat = await fs.lstat(left).catch(() => null);
-			if (!stat || stat.isDirectory() !== folder || now - stat.mtimeMs < LEFT_BEHIND_MS) continue;
+			// Its change time too: a link to stored media has that media's date, however new the link is.
+			if (!stat || stat.isDirectory() !== folder || now - Math.max(stat.mtimeMs, stat.ctimeMs) < LEFT_BEHIND_MS) continue;
 			await fs.rm(left, { recursive: folder, force: true }).catch((error) => console.warn(`Could not delete what was left of an upload (${each}):`, error));
 		}
 	}

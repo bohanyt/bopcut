@@ -127,6 +127,11 @@ export const isPresenceSettled = (uptimeMs = process.uptime() * 1000) => uptimeM
 export const isProjectOpen = (projectId: string) =>
 	hasWakeStream(projectId) || isTabOpening(projectId) || Date.now() - (presence.get(projectId) ?? -Infinity) < presenceMs;
 
+/** Whether something reads the project's media now: a tab, one that only shows it too, or the hidden page that renders it. */
+export const isProjectInUse = (projectId: string) => isProjectOpen(projectId) || hasWakeStream(projectId, { viewers: true }) || active?.projectId === projectId;
+/** Whether it is known which projects are in use: not while a render starts or waits, nor while tabs connect again after a restart. */
+export const isUseKnown = () => !reserved && !isReviewRunning() && isPresenceSettled();
+
 export function renderPresence(req: Request) {
 	const job = active;
 	const projectId = req.headers.get("x-bopencut-project");

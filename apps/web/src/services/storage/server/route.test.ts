@@ -30,6 +30,29 @@ afterAll(async () => {
 	else process.env.BOPENCUT_DATA = previous;
 	await fs.rm(root, { recursive: true, force: true });
 });
+test("Merge in Storage is refused while it is not known which projects are in use, and leaves out one a tab has open", async () => {
+	const media = (id: string) => path.join(root, "projects", id, "media", "a.mp4"), ids = ["merge-one", "merge-two", "merge-open"];
+	for (const id of ids) {
+		await fs.mkdir(path.dirname(media(id)), { recursive: true });
+		await fs.writeFile(media(id), Buffer.alloc(5 * 1024 * 1024, 1));
+	}
+	const merge = () => POST(new Request("http://localhost:3000/api/storage/usage/merge", { method: "POST" }), { params: Promise.resolve({ slug: ["usage", "merge"] }) });
+	const { ino } = await fs.stat(media("merge-open"), { bigint: true });
+	const uptime = spyOn(process, "uptime").mockReturnValue(5);
+	const close = addWakeTab(root, { projectId: "merge-open", mode: "viewer", wake: () => {} } as Parameters<typeof addWakeTab>[1]);
+	try {
+		expect((await merge()).status).toBe(409);
+		uptime.mockReturnValue(60);
+		expect(await (await merge()).json()).toEqual({ files: 2, bytes: 10 * 1024 * 1024, open: [], left: 0 });
+	} finally {
+		close();
+		uptime.mockRestore();
+	}
+	// The open project's file is the one that stays.
+	expect(await Promise.all(ids.map(async (id) => (await fs.stat(media(id))).nlink))).toEqual([3, 3, 3]);
+	expect((await fs.stat(media("merge-open"), { bigint: true })).ino).toBe(ino);
+	for (const id of ids) await fs.rm(path.join(root, "projects", id), { recursive: true });
+});
 const ctx = (id: string) => ({
 	params: Promise.resolve({ slug: ["projects", id] }),
 });

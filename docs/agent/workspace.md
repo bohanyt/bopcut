@@ -101,6 +101,6 @@ bun apps/web/scripts/same-media.ts --data DATA [--merge | --separate [--projects
 ```
 
 - **Count:** without `--merge` or `--separate` nothing is written. It compares whole files (4 MB and more) and answers how many names would be replaced (`files`) and what that frees (`bytes`). Files that are one already do not count, and a file that also has a name outside the projects frees nothing.
-- **Merge:** each file is linked, compared byte by byte and put in place in one step. Files that are in use stay as they are (`left`). **Merge** in the editor also leaves out projects that are open (`open`); the script does not know which are, so stop the server of that folder first.
+- **Merge:** each file is linked, compared byte by byte and put in place in one step. Files that are in use stay as they are (`left`). **Merge** in the editor also leaves out projects that are open or being rendered (`open`). The script does not know which are, so stop the server of that folder first; it refuses when it sees one running.
 - **Separate:** the way back. Every project, or those named, gets a file of its own again. That needs the room.
 - **Afterwards:** bopcut replaces media whole and never writes into a stored file, so changing or deleting media in one project does not reach another. Do not write into files under `projects/` yourself.

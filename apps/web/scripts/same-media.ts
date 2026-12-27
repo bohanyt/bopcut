@@ -9,6 +9,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { isProxyWriterAlive, proxyDirectory } from "../src/services/proxies/cache-files";
 import { mergeSameMedia, separateMedia } from "../src/services/storage/server/same-media";
 
 if (import.meta.main) {
@@ -21,6 +22,8 @@ if (import.meta.main) {
 		if (values.merge && values.separate) throw new Error("Give --merge or --separate, not both.");
 		if (values.projects !== undefined && !values.separate) throw new Error("--projects goes with --separate.");
 		process.env.BOPENCUT_DATA = path.resolve(values.data);
+		const scrubs = await proxyDirectory();
+		if ((values.merge || values.separate) && scrubs && (await isProxyWriterAlive(scrubs))) throw new Error("A bopcut server runs on this data folder. Stop it first, or use Merge in Setup > Storage there.");
 		const only = values.projects?.split(",").map((id) => id.trim()).filter(Boolean);
 		const report = values.separate ? await separateMedia({ only }) : await mergeSameMedia({ merge: values.merge === true });
 		console.log(JSON.stringify({ did: values.separate ? "separated" : values.merge ? "merged" : "counted", ...report }, null, 2));

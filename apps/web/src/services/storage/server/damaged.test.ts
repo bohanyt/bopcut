@@ -71,16 +71,21 @@ test("an earlier version that cannot be written leaves the project listed as dam
 });
 
 test("what a stopped server left half arrived goes a day later, and nothing else", async () => {
-	const uploads = path.join(root, "uploads"), projects = path.join(root, "projects"), now = Date.now(), old = new Date(now - 25 * 60 * 60 * 1000);
+	const uploads = path.join(root, "uploads"), projects = path.join(root, "projects"), now = Date.now() + 25 * 60 * 60 * 1000, fresh = new Date(now);
 	const upload = (name: string) => path.join(uploads, name), left = [upload(`p.m.${randomUUID()}.tmp`), path.join(projects, `.opening-${randomUUID()}`)];
 	const stays = [upload(`p.n.${randomUUID()}.tmp`), upload("notes.txt"), path.join(projects, `.opening-${randomUUID()}`), path.join(projects, "whole")];
 	await fs.mkdir(uploads, { recursive: true });
 	for (const each of [...left, ...stays]) if (each.startsWith(uploads)) await fs.writeFile(each, "half"); else await fs.mkdir(each, { recursive: true });
-	for (const each of [...left, stays[1], stays[3]]) await fs.utimes(each, old, old);
+	for (const each of [stays[0], stays[2]]) await fs.utimes(each, fresh, fresh);
+	// A link to stored media has that media's old date: it is as new as the link itself.
+	const linked = upload(`p.o.${randomUUID()}.tmp`), old = new Date(2020, 0, 1);
+	await fs.writeFile(linked, "whole");
+	await fs.utimes(linked, old, old);
+	await sweepLeftBehind(Date.now(), 0);
 	const there = async (files: string[]) => Promise.all(files.map((each) => fs.stat(each).then(() => true, () => false)));
 	await sweepLeftBehind(now, now - 60_000);
-	expect(await there(left)).toEqual([true, true]);
+	expect(await there([linked, ...left])).toEqual([true, true, true]);
 	await sweepLeftBehind(now, 0);
-	expect(await there(left)).toEqual([false, false]);
+	expect(await there([linked, ...left])).toEqual([false, false, false]);
 	expect(await there(stays)).toEqual([true, true, true, true]);
 });

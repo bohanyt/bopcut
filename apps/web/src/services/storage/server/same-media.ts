@@ -22,7 +22,9 @@ export type SameMediaReport = {
 	left: number;
 };
 
-const never = () => false;
+/** Whether something reads a project's media now. */
+type IsOpen = (project: string) => boolean;
+const never: IsOpen = () => false;
 
 /** Every media file of `SHARED_FROM_BYTES` and more in the projects, each file once. */
 async function storedFiles(projects: string): Promise<Stored[]> {
@@ -65,12 +67,12 @@ const isStill = async (file: string, { key, size, modified }: Stored) => {
 	return !!now && `${now.dev}:${now.ino}` === key && Number(now.size) === size && now.mtimeNs === modified;
 };
 
-/** Puts `temp` in the place of a project's media file, unless that file changed since it was looked at. */
-function takePlace(temp: string, { project, file }: Name, stored: Stored): Promise<boolean> {
+/** Puts `temp` in the place of a project's media file, unless that file changed or the project was opened since it was looked at. */
+function takePlace(temp: string, { project, file }: Name, stored: Stored, isOpen: IsOpen): Promise<boolean> {
 	return withProjectLock(project, async () => {
-		if (!(await isStill(file, stored))) return false;
+		if (!(await isStill(file, stored)) || isOpen(project)) return false;
 		await renameWithRetry(temp, file);
-		await restoreMediaWaveforms(project, path.basename(file, path.extname(file)), await fs.stat(file));
+		await restoreMediaWaveforms(project, path.basename(file, path.extname(file)), await retryTransient(() => fs.stat(file)));
 		return true;
 	});
 }
@@ -85,12 +87,12 @@ async function tempName({ project, file }: Name): Promise<string> {
 const drop = (temp: string) => retryTransient(() => fs.rm(temp, { force: true })).catch((error) => console.warn("Could not remove a link to other media:", error));
 
 /** Makes one name of `from` a name of `keeper`, once all their bytes are found to be the same. */
-async function shareOne(keeper: Stored, from: Stored, name: Name): Promise<boolean> {
+async function shareOne(keeper: Stored, from: Stored, name: Name, isOpen: IsOpen): Promise<boolean> {
 	const temp = await tempName(name);
 	try {
 		// Linked first, then compared: what was compared is what the project gets, whatever happens to the other name.
 		if (!(await linkFile(keeper.names[0].file, temp)) || !(await sameBytes(temp, name.file))) return false;
-		return await takePlace(temp, name, from);
+		return await takePlace(temp, name, from, isOpen);
 	} catch (error) {
 		console.warn("Could not share a media file:", error);
 		return false;
@@ -104,7 +106,7 @@ async function shareOne(keeper: Stored, from: Stored, name: Name): Promise<boole
  * one file; without it nothing is written. Projects that are open keep their files: an open editor would take its media
  * for changed.
  */
-export async function mergeSameMedia({ merge, isOpen = never, signal }: { merge: boolean; isOpen?: (project: string) => boolean; signal?: AbortSignal }): Promise<SameMediaReport> {
+export async function mergeSameMedia({ merge, isOpen = never, signal }: { merge: boolean; isOpen?: IsOpen; signal?: AbortSignal }): Promise<SameMediaReport> {
 	const report: SameMediaReport = { files: 0, bytes: 0, open: [], left: 0 };
 	const open = new Set<string>();
 	const held = (file: Stored) => file.names.some(({ project }) => isOpen(project));
@@ -123,7 +125,7 @@ export async function mergeSameMedia({ merge, isOpen = never, signal }: { merge:
 			let replaced = 0;
 			for (const name of file.names) {
 				if (isOpen(name.project)) open.add(name.project);
-				else if (!merge || (await shareOne(keeper, file, name))) replaced++;
+				else if (!merge || (await shareOne(keeper, file, name, isOpen))) replaced++;
 				else report.left++;
 			}
 			report.files += replaced;
@@ -135,7 +137,7 @@ export async function mergeSameMedia({ merge, isOpen = never, signal }: { merge:
 }
 
 /** The way back: gives every media file of these projects (all without `only`) bytes of its own again. */
-export async function separateMedia({ only, isOpen = never, signal }: { only?: string[]; isOpen?: (project: string) => boolean; signal?: AbortSignal } = {}): Promise<SameMediaReport> {
+export async function separateMedia({ only, isOpen = never, signal }: { only?: string[]; isOpen?: IsOpen; signal?: AbortSignal } = {}): Promise<SameMediaReport> {
 	const report: SameMediaReport = { files: 0, bytes: 0, open: [], left: 0 };
 	const open = new Set<string>();
 	for (const stored of await storedFiles(path.join(dataRoot(), "projects"))) {
@@ -152,8 +154,12 @@ export async function separateMedia({ only, isOpen = never, signal }: { only?: s
 				await fs.utimes(temp, atime, mtime);
 				await toDisk(temp);
 				if (!(await sameBytes(name.file, temp))) throw new Error("The copy is not the same");
-				if (await takePlace(temp, name, stored)) { links--; report.files++; report.bytes += stored.size; }
+				if (await takePlace(temp, name, stored, isOpen)) { links--; report.files++; report.bytes += stored.size; }
 				else report.left++;
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException)?.code === "ENOSPC") throw error;
+				console.warn("Could not separate a media file:", error);
+				report.left++;
 			} finally {
 				await drop(temp);
 			}

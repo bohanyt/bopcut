@@ -891,6 +891,7 @@ export const id = {
 	"storageCard.sameNone": "Tidak ada yang perlu digabung",
 	"storageCard.sameOpen": "Proyek yang sedang terbuka dilewati. Tutup dulu, lalu gabungkan lagi.",
 	"storageCard.sameLeft": "Beberapa file sedang dipakai. Gabungkan lagi nanti.",
+	"storageCard.sameLater": "Ada video yang sedang dibuat, atau bopcut baru dinyalakan. Coba lagi sebentar.",
 	"storageCard.sameFailed": "Medianya tidak bisa digabung",
 	"storageCard.other": "Disimpan",
 	"storageCard.exports": "Video jadi (folder ekspor)",

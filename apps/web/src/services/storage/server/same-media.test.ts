@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -78,6 +78,32 @@ test("a project that is open keeps its file, and the others share that one", asy
 	expect(await mergeSameMedia({ merge: true, isOpen: (project) => project !== "one" })).toEqual({ files: 1, bytes: SIZE, open: ["too"], left: 0 });
 	expect(await Promise.all([open, also].map(inode))).toEqual(before);
 	expect(await inode(one)).toBe(before[0]);
+});
+
+test("a project opened while its file is compared keeps it", async () => {
+	await video("one");
+	const two = await video("two", bytes(), { day: 1 }), before = await inode(two);
+	let asked = 0;
+	// Closed when the merge starts, open when the file would be replaced.
+	expect(await mergeSameMedia({ merge: true, isOpen: (project) => project === "two" && ++asked > 2 })).toEqual({ ...nothing, left: 1 });
+	expect(await inode(two)).toBe(before);
+	expect(await fs.readdir(path.join(root, "data", "uploads"))).toEqual([]);
+});
+
+test("a file that cannot be separated now is left, and the others go on", async () => {
+	const files = [await video("one"), await video("two"), await video("three")];
+	await mergeSameMedia({ merge: true });
+	const { copyFile } = fs;
+	const locked = spyOn(fs, "copyFile").mockImplementation(async (from, to, mode) => {
+		if (String(from).includes("one")) throw Object.assign(new Error("in use"), { code: "EBUSY" });
+		return copyFile(from, to, mode);
+	});
+	try {
+		expect(await separateMedia()).toEqual({ ...nothing, files: 2, bytes: 2 * SIZE, left: 1 });
+	} finally {
+		locked.mockRestore();
+	}
+	expect(await Promise.all(files.map(async (file) => (await fs.stat(file)).nlink))).toEqual([1, 1, 1]);
 });
 
 test("the way back gives every project a file of its own, with the same bytes and date", async () => {

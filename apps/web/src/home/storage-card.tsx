@@ -85,6 +85,7 @@ export function StorageCard() {
 		try {
 			const response = await fetch("/api/storage/usage/merge", { method: "POST" });
 			const report = await response.json().catch(() => null) as SameMediaReport & { error?: string } | null;
+			if (response.status === 409) throw new Error(t("storageCard.sameLater"));
 			if (!response.ok || !report) throw new Error(report?.error ?? `request failed (${response.status})`);
 			toast.success(report.files ? t("storageCard.cleared", { size: size(report.bytes) }) : t("storageCard.sameNone"), {
 				description: report.open.length ? t("storageCard.sameOpen") : report.left ? t("storageCard.sameLeft") : undefined,

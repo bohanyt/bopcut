@@ -888,6 +888,7 @@ export const en = {
 	"storageCard.sameNone": "Nothing to merge",
 	"storageCard.sameOpen": "Projects that are open were left out. Close them and merge again.",
 	"storageCard.sameLeft": "Some files were in use. Merge again later.",
+	"storageCard.sameLater": "A video is being made, or bopcut has just started. Try again in a moment.",
 	"storageCard.sameFailed": "Could not merge the media",
 	"storageCard.other": "Kept",
 	"storageCard.exports": "Finished videos (exports folder)",
