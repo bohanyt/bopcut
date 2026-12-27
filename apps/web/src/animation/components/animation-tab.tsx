@@ -39,7 +39,10 @@ import {
 import { getPresetDurationRange } from "@/animation/duration-control";
 import { is3dText } from "@/text3d/params";
 import { WhileShownField } from "@/components/editor/panels/properties/rules/while-shown-field";
+import { Button } from "@/components/ui/button";
+import { addTypingSound, useTypingSound } from "@/editing/typing-sound";
 import type { TimelineElement } from "@/timeline";
+import type { ElementRef } from "@/timeline/types";
 import { useElementPreview } from "@/timeline/hooks/use-element-preview";
 
 export const PRESET_LABELS: Partial<Record<string, StaticMessageKey>> = {
@@ -267,6 +270,18 @@ function PresetDuration({
 const SHOWN_PARAMS = [...Object.values(PRESET_PARAM), "typewriter", "typewriterCaret", "transform.scaleX", "transform.scaleY"];
 const shows = (element: TimelineElement) => [element.duration, element.animations, ...SHOWN_PARAMS.map((key) => element.params?.[key])];
 
+/** Lays a click for each letter under a typed text, as a sound clip of its own. */
+function TypingSoundButton({ clip }: { clip: ElementRef }) {
+	const { t } = useI18n();
+	const editor = useEditor();
+	const running = useTypingSound((state) => state.running);
+	return (
+		<Button variant="outline" size="sm" className="w-full" disabled={running} onClick={() => void addTypingSound({ editor, clip })}>
+			{t("typingSound.add")}
+		</Button>
+	);
+}
+
 export function AnimationTab({
 	element,
 	trackId,
@@ -319,6 +334,7 @@ export function AnimationTab({
 							/>
 						</SectionField>
 					)}
+					{typing && !is3dText(element) && <TypingSoundButton clip={{ trackId, elementId: element.id }} />}
 					<p className="text-muted-foreground text-xs">
 						{t("properties.animationHint")}
 					</p>
