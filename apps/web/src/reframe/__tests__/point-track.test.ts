@@ -94,12 +94,14 @@ test("a face that left the picture is found again where it comes back, far from 
 	for (const [index, { x, y, lost }] of samples.entries()) {
 		// Back, it may take two samples: the mouth is wide open in the first.
 		if (index === 18 || index === 19) continue;
-		// After that a blink may hold it for a moment, in its place.
 		if (index < 18) expect(lost).toBe(gone(index));
+		// Held for a moment by a blink, while the face goes on by a few pixels.
+		else if (lost) continue;
 		// Gone, it stays where it was last seen.
 		const place = gone(index) ? at(11) : at(index);
 		expect(Math.hypot(x - place.x, y - place.y)).toBeLessThanOrEqual(2);
 	}
+	expect(samples.slice(20).filter(({ lost }) => !lost).length).toBeGreaterThan(15);
 });
 
 test("a small face that walks away is not looked for where it started: the background there looks as before", () => {
