@@ -77,6 +77,7 @@ import type { FollowedClip } from "@/reframe/follow-trace";
 import { deleteNoteOp, noteOp, replyNoteOp, resolveNoteOp } from "./draft-ops/notes";
 import { mixOp } from "./draft-ops/mix";
 import { trackSoundOp, type TrackSoundOp } from "./draft-ops/track-sound";
+import { typingSoundOp, type TypingSoundOp, type TypingSounds } from "./draft-ops/typing-sound";
 import { coverOp } from "./draft-ops/cover";
 import { cutOp, freezeOp } from "./draft-ops/cut";
 import { deleteOp, groupOp, ungroupOp } from "./draft-ops/structure";
@@ -159,6 +160,8 @@ export type DraftOp = { onConflict?: ConflictPolicy; take?: string[]; force?: bo
 	| { op: "audio-track"; mediaId: string; track: number }
 	/** The sound effects all clips of a track go through together (see draft-ops/track-sound). */
 	| TrackSoundOp
+	/** The clicks of a typed text as a sound under it (see draft-ops/typing-sound). */
+	| TypingSoundOp
 	/** Cuts [start, end) (root timeline seconds) out of every track; everything after moves up. */
 	| { op: "cut"; start: number; end: number }
 	/** A screenshot zoomed to each box in turn, with a highlighter stroke across it (see agent/evidence). */
@@ -366,7 +369,7 @@ function keepUntouchedElements(before: SceneTracks, tracks: SceneTracks): void {
 	}
 }
 
-export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, scriptWordsOf, onConflict, sizeOf: projectSizeOf, isModel = () => false, mediaType = () => undefined, groundUnder, bannedOf, followOf, pointOf, shotsOf, coverOf, captionsOf, lineUpOf, templateOf, models, hasSound = () => true }: {
+export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf, canvas, fps, ripple, atomic = false, results: initial = [], base, wordsOf, scriptWordsOf, onConflict, sizeOf: projectSizeOf, isModel = () => false, mediaType = () => undefined, groundUnder, bannedOf, followOf, pointOf, shotsOf, coverOf, captionsOf, typing, lineUpOf, templateOf, models, hasSound = () => true }: {
 	scenes: TScene[]; rootSceneId: string; ops: DraftOp[]; mediaFor: (e: AgentElement) => LoadedMedia | undefined;
 	/** What following the face of each `face-follow` op found (the editor reads the frames first), or why it could not. */
 	followOf?: (op: DraftOp) => FollowedClip[] | string | undefined;
@@ -376,6 +379,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 	shotsOf?: (op: DraftOp) => ShotPlan | string | undefined;
 	/** The frame and cut-out subject of each `cover` op (the editor makes them first), or why they could not be made. */
 	coverOf?: (op: DraftOp) => CoverParts | string | undefined;
+	/** The sounds of `typing-sound` ops, which the editor makes; none elsewhere. */
+	typing?: TypingSounds;
 	/** The text preset and the glossary for each `captions` op (the editor reads them first), or why it has none. */
 	captionsOf?: DraftContext["captionsOf"];
 	/** How the recordings of each `line-up` op line up (the server compares their sound first), or why it could not be found. */
@@ -673,7 +678,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 	let operation: { keep: boolean; hit?: ElementHit; fixedStartId?: string; releases: { id: string; fields: ReadonlySet<string> }[] };
 	// What the op handlers in draft-ops read and change.
 	const ctx: DraftContext = {
-		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, isModel, mediaType, groundUnder, followOf, pointOf, shotsOf, coverOf, captionsOf, lineUpOf, templateOf, hasSound, touched, pieces, finish, draftWords,
+		rootSceneId, canvas, fps, ripple, base, now, mediaFor, sizeOf, isModel, mediaType, groundUnder, followOf, pointOf, shotsOf, coverOf, captionsOf, typing, lineUpOf, templateOf, hasSound, touched, pieces, finish, draftWords,
 		before: scenes,
 		get list() { return list; },
 		set list(next) { list = next; },
@@ -1021,6 +1026,8 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 				return audioTrackOp(ctx, op, result);
 			case "track-sound":
 				return trackSoundOp(ctx, op, result);
+			case "typing-sound":
+				return typingSoundOp(ctx, op, result);
 			case "replace": {
 				const hit = find(op.match);
 				const old = hit.element;

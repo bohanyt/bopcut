@@ -427,6 +427,17 @@ Sound effects for a whole track: every clip on it goes through them together, af
 {"op":"track-sound","track":"Voice","params":{"compOn":true,"compThreshold":-20,"compRatio":3}}
 ```
 
+### `typing-sound`
+
+The clicks of a typed text (typewriter), one per letter, as a sound clip under it. Again after the text changed: the sound at the same moment is replaced.
+
+- Fields: match: the text (it may be added earlier in the draft); volume? dB; track? {name}, agent_id?.
+- More: [audio](audio.md)
+
+```json
+{"op":"typing-sound","match":{"agentId":"title"},"volume":-4}
+```
+
 ### `evidence`
 
 A screenshot that zooms to one box after another, with a marker stroke over each.

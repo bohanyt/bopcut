@@ -198,6 +198,12 @@ export const OP_CARDS: Record<OpName, OpCard> = {
 		example: { op: "track-sound", track: "Voice", params: { compOn: true, compThreshold: -20, compRatio: 3 } },
 		page: "audio",
 	},
+	"typing-sound": {
+		does: "The clicks of a typed text (typewriter), one per letter, as a sound clip under it. Again after the text changed: the sound at the same moment is replaced.",
+		fields: "match: the text (it may be added earlier in the draft); volume? dB; track? {name}, agent_id?.",
+		example: { op: "typing-sound", match: { agentId: "title" }, volume: -4 },
+		page: "audio",
+	},
 	evidence: {
 		does: "A screenshot that zooms to one box after another, with a marker stroke over each.",
 		fields: "image: a file, or mediaId; start, duration; boxes [{x, y, w, h: shares of the picture from its top left, at: second into the clip, hold?}]; agent_id?, track?, style?.",

@@ -138,6 +138,20 @@ A track with sound takes the same effect settings as a clip, for all its clips t
 
 Use it when several clips are one voice or one song: a compressor then hears them as one recording and does not start afresh at every cut, one change sets them all, and an echo or reverb rings on past a clip's end. Settings for one clip alone stay on the clip. The snapshot shows a track's effects as `audioFx`; `Normalize loudness` measures a clip without them.
 
+## Typing sound
+
+A text that types itself (`animate: {in: "typewriter"}`, or keyframes on `typewriter`) gets a click for each letter with one op, also when the text is new in the same draft:
+
+```json
+{"op": "typing-sound", "match": {"agentId": "title"}, "volume": -4}
+```
+
+- It lays the sound the Animation tab's **Add typing sound** does: one clip from the first letter, or several where nothing is typed for 2 s or more. They go on the sound track `Typing` (`Typing 2` when something plays there at that time), or on the one you name (`"track": {"name": "SFX"}`). With `agent_id` they are named so, the second one `<agent_id>-2`.
+- `volume` is in dB. Without it the loudest click is at about -10 dB.
+- Call it again when the text or its animation changed: a sound that starts at the same moment is replaced and keeps its volume. When another text of the same name starts with it, only a sound with the same `agent_id` is. One that starts at another moment stays: delete it.
+- The result has `elements` (the sound clips), `keys` (how many clicks) and `replaced`. A text of which nothing is typed fails the op.
+- An editor makes the sound, so a draft with this op opens the project in one.
+
 ## Line up by sound
 
 Two cameras, or a camera and a separate microphone, that recorded the same moment can be put in place by what they heard. In the editor the person selects the clips and picks **Line up by sound** in the clip menu. An agent does the same with one op:
