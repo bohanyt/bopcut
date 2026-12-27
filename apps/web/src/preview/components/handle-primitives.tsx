@@ -33,6 +33,25 @@ export function pressAreaShift({ toward, box, rotation, coarse }: {
 	return { x: x * Math.cos(angle) - y * Math.sin(angle), y: x * Math.sin(angle) + y * Math.cos(angle) };
 }
 
+/** The farthest the turn handle moves from its place to stay in view, in screen pixels. */
+const TURN_HANDLE_REACH = 48;
+
+/**
+ * Where a clip's turn handle goes when its place is just outside the preview: to the edge, wholly in view. A clip
+ * that fills the frame has no room above it at Fit, so the handle was out of reach there. One that is farther
+ * away stays where it is: its box is zoomed or moved out of view.
+ */
+export function turnHandlePlace({ screen, view, coarse }: {
+	screen: { x: number; y: number };
+	view: { width: number; height: number };
+	coarse: boolean;
+}): { x: number; y: number } {
+	const radius = coarse ? COARSE_HIT_AREA_SIZE / 2 : ICON_HANDLE_RADIUS;
+	const inside = (value: number, size: number) => Math.max(radius, Math.min(size - radius, value));
+	const place = { x: inside(screen.x, view.width), y: inside(screen.y, view.height) };
+	return Math.hypot(place.x - screen.x, place.y - screen.y) <= TURN_HANDLE_REACH ? place : screen;
+}
+
 export function getResizeCursor({ angleDeg }: { angleDeg: number }): string {
 	const normalized = ((angleDeg % 180) + 180) % 180;
 	if (normalized < 22.5 || normalized >= 157.5) return "ew-resize";

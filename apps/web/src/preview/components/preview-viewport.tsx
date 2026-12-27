@@ -37,6 +37,8 @@ interface PreviewViewportContextValue {
 	sceneTop: number;
 	sceneWidth: number;
 	zoomPercent: number;
+	/** The area the preview is shown in, in screen pixels. */
+	viewSize: { width: number; height: number };
 	canvasToOverlay: ({
 		canvasX,
 		canvasY,
@@ -522,6 +524,7 @@ export function usePreviewViewportState({
 			sceneTop,
 			sceneWidth,
 			zoomPercent,
+			viewSize: { width: viewportWidth, height: viewportHeight },
 			canvasToOverlay: canvasToOverlayWithViewport,
 			fitToScreen,
 			getDisplayScale: getDisplayScaleWithViewport,
@@ -551,6 +554,8 @@ export function usePreviewViewportState({
 			sceneLeft,
 			sceneTop,
 			sceneWidth,
+			viewportWidth,
+			viewportHeight,
 			zoomPercent,
 			canvasToOverlayWithViewport,
 			fitToScreen,

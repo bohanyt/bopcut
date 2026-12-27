@@ -165,6 +165,7 @@ test("with Masks chosen, a clip that has a mask shows the mask's handles and one
 		pointerCapture: new PreviewPointerCapture(),
 		canvasToOverlay: ({ canvasX, canvasY }: { canvasX: number; canvasY: number }) => ({ x: canvasX, y: canvasY }),
 		getDisplayScale: () => ({ x: 1, y: 1 }),
+		viewSize: { width: 1920, height: 1080 },
 	};
 	await act(async () => { root.render(<PreviewViewportProvider value={viewport as never}><PreviewInteractionOverlay /></PreviewViewportProvider>); });
 	const shown = () => [...dom.document.querySelectorAll("button")].map((button) => (button.closest("[data-mask-handles]") ? "mask" : "clip"));
