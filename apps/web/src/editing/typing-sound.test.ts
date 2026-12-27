@@ -37,19 +37,22 @@ function setup(params: Record<string, unknown>) {
 	host.tracks.audio = [];
 	editor.project.setActiveProject({ project: { metadata: { id: "p", name: "p", createdAt: new Date(0), updatedAt: new Date(0) }, scenes, currentSceneId: "main", settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 } } } as never });
 	editor.scenes.setScenes({ scenes, activeSceneId: "main" });
-	const files: File[] = [];
-	editor.media.importFile = (async ({ file }: { file: File }) => {
+	const files: File[] = [], words: unknown[] = [];
+	editor.media.importFile = (async ({ file, words: given }: { file: File; words?: unknown }) => {
 		files.push(file);
+		words.push(given);
 		return { id: `sound-${files.length}`, duration: 1 } as MediaAsset;
 	}) as unknown as typeof editor.media.importFile;
-	return { editor, files };
+	return { editor, files, words };
 }
 const sounds = () => EditorCore.getInstance().scenes.getActiveScene().tracks.audio.flatMap(({ elements }) => elements) as UploadAudioElement[];
 const places = () => sounds().map(({ mediaId, name, startTime }) => ({ mediaId, name, startTime }));
 
 test("a typed text gets one sound clip from its first letter, and Undo takes it away in one step", async () => {
-	const { editor, files } = setup({ "animation.in": "typewriter", "animation.inDuration": 1 });
+	const { editor, files, words } = setup({ "animation.in": "typewriter", "animation.inDuration": 1 });
 	await addTypingSound({ editor, clip });
+	// Read for words, and none in it: so captions do not listen to it.
+	expect(words).toEqual([[]]);
 	// Ten letters in a second: the first at 0.1 s.
 	expect(places()).toEqual([{ mediaId: "sound-1", name: "Hook · typing", startTime: t(2.1) }]);
 	expect(files.map(({ name, type }) => `${name} | ${type}`)).toEqual(["Hook · typing.wav | audio/wav"]);
