@@ -61,21 +61,23 @@ export function withSlideInKept({ now, ...was }: SlidInto & { now: TimelineEleme
 /**
  * How the part and the clip it leads into slide on a canvas of this size: as far as it is wide (or high). Their
  * keys travel as far as the canvas was when the slide was made. Undefined when that is as far, for another kind,
- * and when a person moved the keys of one of the two.
+ * and when a person moved the keys of one of the two or put one between them.
  */
 export function slideOnCanvas({ element, part, type, canvas }: SlidInto & { canvas: Canvas }): { element: TimelineElement; part: TimelineElement } | undefined {
 	const slide = slideInOf({ element, part, type });
 	if (!slide || !type) return undefined;
-	const leaving = keysOf(part, slide.path), here = leaving[0].value, travel = leaving[leaving.length - 1].value - here;
+	const leaving = keysOf(part, slide.path), [first, second] = slide.keys;
+	if (leaving.length !== 2 || keysOf(element, slide.path)[1].id !== second.id) return undefined;
+	const here = leaving[0].value, travel = leaving[1].value - here;
 	const wanted = -SLIDE_IN[type]!.from(canvas);
 	// Another way than the kind goes, or no way at all: not the slide as it was made.
 	if (travel * wanted <= 0 || Math.abs(travel - wanted) <= 0.5) return undefined;
-	const by = wanted / travel, [first, second] = slide.keys, next = keysOf(element, slide.path)[1];
+	const by = wanted / travel;
 	const slid = (key: ScalarAnimationKey, from: number) => ({ ...key, value: from + (key.value - from) * by, ...(key.rightHandle && { rightHandle: bent(key.rightHandle, by) }), ...(key.leftHandle && { leftHandle: bent(key.leftHandle, by) }) });
 	return {
 		part: withKeys(part, slide.path, (key) => slid(key, here)),
 		element: withKeys(element, slide.path, (key) =>
-			key.id === first.id ? slid(key, second.value) : key.id === second.id && next.id === second.id && key.leftHandle ? { ...key, leftHandle: bent(key.leftHandle, by) } : key),
+			key.id === first.id ? slid(key, second.value) : key.id === second.id && key.leftHandle ? { ...key, leftHandle: bent(key.leftHandle, by) } : key),
 	};
 }
 

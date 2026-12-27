@@ -194,6 +194,10 @@ describe("transitions from the editor", () => {
 		const nearer = upsertAgentKeyframe(slid.main.elements[1], { propertyPath: "transform.positionX", time: 0, value: 300 });
 		const own2 = { ...slid, main: { ...slid.main, elements: [slid.main.elements[0], nearer] } } as SceneTracks;
 		expect(drawnOn(own2, { width: 1920, height: 1080 })[0]).toEqual([0, 300]);
+		// Nor is one with a key of the person's own on the way.
+		const between = upsertAgentKeyframe(slid.main.elements[1], { propertyPath: "transform.positionX", time: 0.25, value: 700 });
+		const own3 = { ...slid, main: { ...slid.main, elements: [slid.main.elements[0], between] } } as SceneTracks;
+		expect(drawnOn(own3, { width: 1920, height: 1080 })).toEqual(drawnOn(own3, canvas));
 	});
 
 	test("a position key the person added after the slide stays", () => {
