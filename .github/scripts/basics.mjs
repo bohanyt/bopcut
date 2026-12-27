@@ -56,8 +56,16 @@ async function newProject(o) {
 	await o.ready();
 	return o.page.evaluate(() => window.agent.editor.project.getActive().metadata.id);
 }
-const draft = async (page, ops) => {
-	const answer = await page.evaluate((ops) => window.agent.applyDraft({ schema: "opencut-agent-draft-1", rev: `basics-${Math.random()}`, label: "basics", atomic: true, ops }), ops);
+/** Sends an edit as an AI does, over MCP, and waits until the open editor has made it. */
+const draft = async ({ at, page }, ops) => {
+	const projectId = await page.evaluate(() => window.agent.editor.project.getActive().metadata.id);
+	const call = async (name, args) => {
+		const response = await fetch(`${at}/api/mcp`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
+		const answer = await response.json();
+		return answer.result?.structuredContent ?? answer;
+	};
+	let answer = await call("submit_draft", { projectId, label: "basics", ops });
+	for (let i = 0; i < 4 && answer.answered === false; i++) answer = await call("get_draft_result", { projectId, rev: answer.rev, waitSeconds: 20 });
 	if (!answer.applied) throw new Error(`draft: ${JSON.stringify(answer).slice(0, 900)}`);
 };
 const redOnMain = { op: "add", track: { name: "Main", type: "video" }, element: { agent_id: "red", name: "red", asset: { path: "red.mp4", type: "video", name: "red" }, start: 0, duration: 3 } };
@@ -143,9 +151,13 @@ await run("basic edit", async (start) => {
 	await page.waitForFunction(() => window.agent.editor.media.getAssets().length === 2);
 	await page.waitForTimeout(1500);
 	for (const name of ["red.mp4", "blue.mp4"]) {
-		const card = page.locator("[draggable=true]").filter({ has: page.locator(`:scope:has-text("${name}"), [alt="${name}"]`) }).first();
-		if (await card.count()) await card.hover(); else await page.getByText(name).first().hover();
-		await page.locator("button[aria-label='Add to timeline']:visible").nth(name === "red.mp4" ? 0 : 1).click();
+		const at = await page.locator("button[aria-label='Add to timeline']").evaluateAll((buttons, name) => {
+			const own = buttons.findIndex((button) => { let up = button; while (up && !/\.mp4/.test(up.textContent)) up = up.parentElement; return up?.textContent.includes(name); });
+			return own;
+		}, name);
+		const button = page.locator("button[aria-label='Add to timeline']").nth(at);
+		await button.locator("xpath=..").hover();
+		await button.click();
 		await page.waitForTimeout(600);
 	}
 	const added = await clips(page);
@@ -167,7 +179,7 @@ await run("basic edit", async (start) => {
 	const cut = await clips(page);
 	check("its second half is gone and the next clip follows at once", cut.length === 2 && cut.some((c) => c.includes("blue") && c.includes("2.00+4.00")), cut);
 	const blueId = await page.evaluate(() => window.agent.editor.scenes.getActiveScene().tracks.main.elements.find((c) => c.name.includes("blue")).id);
-	await draft(page, [
+	await draft(o, [
 		{ op: "add", track: { name: "Captions", type: "text" }, element: { agent_id: "words", start: 0.5, duration: 1, caption: { text: "Halo dunia" } } },
 		{ op: "set", match: { id: blueId }, effects: [{ type: "black-white" }] },
 	]);
@@ -197,7 +209,7 @@ await run("basic edit", async (start) => {
 const missingClip = async (o, phone) => {
 	const { page } = o;
 	const id = await newProject(o);
-	await draft(page, [redOnMain]);
+	await draft(o, [redOnMain]);
 	await page.waitForFunction(() => window.agent.ready().mediaLoaded);
 	await page.waitForTimeout(2500);
 	const folder = path.join(dataRoot, "projects", id, "media");
@@ -237,7 +249,7 @@ for (const [on, options] of [["phone", phone], ["desktop", {}]]) {
 await run("a mask taken off again", async (start) => {
 	const o = await start(); const { page } = o;
 	await newProject(o);
-	await draft(page, [{ op: "add", track: { name: "Shapes", type: "graphic" }, element: { agent_id: "box", name: "box", graphic: { definitionId: "rectangle" }, start: 0, duration: 4, params: { fill: "#ff5a36" } } }]);
+	await draft(o, [{ op: "add", track: { name: "Shapes", type: "graphic" }, element: { agent_id: "box", name: "box", graphic: { definitionId: "rectangle" }, start: 0, duration: 4, params: { fill: "#ff5a36" } } }]);
 	await page.evaluate(() => { const { editor } = window.agent; const track = editor.scenes.getActiveScene().tracks.overlay[0]; editor.selection.setSelectedElements({ elements: [{ trackId: track.id, elementId: track.elements[0].id }] }); });
 	await page.waitForTimeout(1500);
 	const before = await shown(page);
@@ -259,7 +271,7 @@ await run("a mask taken off again", async (start) => {
 await run("text presets on a phone", async (start) => {
 	const o = await start(base, phone); const { page } = o;
 	await newProject(o);
-	await draft(page, [{ op: "add", track: { name: "Captions", type: "text" }, element: { agent_id: "t1", start: 0, duration: 2, caption: { text: "Preset clip test" } } }]);
+	await draft(o, [{ op: "add", track: { name: "Captions", type: "text" }, element: { agent_id: "t1", start: 0, duration: 2, caption: { text: "Preset clip test" } } }]);
 	await page.evaluate(() => { const { editor } = window.agent; const track = editor.scenes.getActiveScene().tracks.overlay[0]; editor.selection.setSelectedElements({ elements: [{ trackId: track.id, elementId: track.elements[0].id }] }); });
 	await page.waitForTimeout(500);
 	await page.getByRole("button", { name: "Properties", exact: true }).first().tap(); await page.waitForTimeout(700);
@@ -284,7 +296,7 @@ if (process.env.SMALL_BASE) await run("a full disk", async (start) => {
 	const small = process.env.SMALL_DATA;
 	const o = await start(process.env.SMALL_BASE); const { page } = o;
 	const id = await newProject(o);
-	await draft(page, [redOnMain]);
+	await draft(o, [redOnMain]);
 	await page.waitForFunction(() => window.agent.ready().mediaLoaded); await page.waitForTimeout(2500);
 	const saved = path.join(small, "projects", id, "project.json");
 	const whole = fs.readFileSync(saved, "utf8");
@@ -292,7 +304,7 @@ if (process.env.SMALL_BASE) await run("a full disk", async (start) => {
 	const fill = () => { const file = fs.openSync(filler, "a"); try { for (let size = 1 << 20; size >= 1; size = Math.floor(size / 2)) try { for (;;) if (fs.writeSync(file, Buffer.alloc(size)) < size) break; } catch (error) { if (error.code !== "ENOSPC") throw error; } } finally { fs.closeSync(file); } };
 	fill();
 	console.log("    free on the small disk:", fs.statfsSync(small).bavail * fs.statfsSync(small).bsize, "bytes");
-	await draft(page, [{ op: "add", track: { name: "Captions", type: "text" }, element: { agent_id: "late", start: 0, duration: 2, caption: { text: "Made on a full disk" } } }]).catch((error) => console.log("    the draft said:", error.message.slice(0, 300)));
+	await draft(o, [{ op: "add", track: { name: "Captions", type: "text" }, element: { agent_id: "late", start: 0, duration: 2, caption: { text: "Made on a full disk" } } }]).catch((error) => console.log("    the draft said:", error.message.slice(0, 300)));
 	if (!(await clips(page)).some((c) => c.startsWith("text"))) check("the caption is on the timeline", false, await clips(page));
 	await page.waitForTimeout(4000);
 	const told = await page.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
