@@ -1,5 +1,7 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import { toast } from "sonner";
+import type { ElementAnimations } from "@/animation/types";
+import { resolveNumberAtTime } from "@/animation/values";
 import type { SceneTracks, TScene, TimelineElement } from "@/timeline";
 import { type MediaTime, TICKS_PER_SECOND } from "@/wasm";
 
@@ -7,6 +9,7 @@ mock.module("@/services/renderer/compositor/wasm-compositor", () => ({ wasmCompo
 mock.module("@/services/renderer/gpu-renderer", () => ({ gpuRenderer: {}, initializeGpuRenderer: async () => {}, isGpuAvailable: () => false }));
 const { buildScene } = await import("@/services/renderer/scene-builder");
 const { GraphicNode } = await import("@/services/renderer/nodes/graphic-node");
+const { nodeElementId } = await import("@/services/renderer/transition-mix");
 const { LOCKED_TRANSITION_ERROR, lockedTransitionParts, readClipTransition, setClipTransition, withoutClipTransition } = await import("./clip-transition");
 const { upsertAgentKeyframe } = await import("./compound-content");
 const { clipTransitionOf, nextTransition, transitionSpansByTrack } = await import("@/timeline/transition-link");
@@ -169,6 +172,32 @@ describe("transitions from the editor", () => {
 		expect(scaleOn({ width: 1920, height: 1080 })).toEqual([1920 / 1080, 1]);
 		const small = { ...tracks, overlay: tracks.overlay.map((track) => ({ ...track, elements: track.elements.map((element) => ({ ...element, params: { ...element.params, "transform.scaleX": 0.5, "transform.scaleY": 0.5 } })) })) } as SceneTracks;
 		expect(scaleOn({ width: 1920, height: 1080 }, small)).toEqual([0.5, 0.5]);
+	});
+
+	test("a slide goes as far as the picture is wide now, with its easing; one a person made shorter stays so", () => {
+		const drawnOn = (tracks: SceneTracks, canvasSize: { width: number; height: number }) => {
+			const root = buildScene({ tracks, mediaAssets: ["m-A", "m-B"].map((id) => ({ id, type: "video", name: id, file: new File([], "m.mp4"), url: "blob:m", duration: 60, width: 1080, height: 1920 }) as never), duration: T(4), canvasSize, background: { type: "color", color: "#000000" }, scenes: withTracks(tracks) });
+			const at = (id: string, time: number) => {
+				const node = root.children.find((child) => nodeElementId(child as never) === id) as unknown as { params: { animations: ElementAnimations; timeOffset: number } };
+				return Math.round(resolveNumberAtTime({ baseValue: 0, animations: node.params.animations, propertyPath: "transform.positionX", localTime: T(time) - node.params.timeOffset }));
+			};
+			const part = tracks.overlay[0].elements[0].id;
+			return [2, 2.1, 2.5].map((time) => [at(part, time), at("B", time)]);
+		};
+		const slid = tracksOf(set(scenesWith([video("A", 0, 2), video("B", 2, 2)]), "slide-left", 0.5, "ease-in-out"));
+		const own = drawnOn(slid, canvas), wide = drawnOn(slid, { width: 1920, height: 1080 });
+		expect([own[0], own[2]]).toEqual([[0, canvas.width], [-canvas.width, 0]]);
+		expect([wide[0], wide[2]]).toEqual([[0, 1920], [-1920, 0]]);
+		expect(wide[1][0] / own[1][0]).toBeCloseTo(1920 / canvas.width, 1);
+		// The two pictures stay side by side all the way.
+		expect(wide.map(([left, right]) => right - left)).toEqual([1920, 1920, 1920]);
+		const nearer = upsertAgentKeyframe(slid.main.elements[1], { propertyPath: "transform.positionX", time: 0, value: 300 });
+		const own2 = { ...slid, main: { ...slid.main, elements: [slid.main.elements[0], nearer] } } as SceneTracks;
+		expect(drawnOn(own2, { width: 1920, height: 1080 })[0]).toEqual([0, 300]);
+		// Nor is one with a key of the person's own on the way.
+		const between = upsertAgentKeyframe(slid.main.elements[1], { propertyPath: "transform.positionX", time: 0.25, value: 700 });
+		const own3 = { ...slid, main: { ...slid.main, elements: [slid.main.elements[0], between] } } as SceneTracks;
+		expect(drawnOn(own3, { width: 1920, height: 1080 })).toEqual(drawnOn(own3, canvas));
 	});
 
 	test("a position key the person added after the slide stays", () => {

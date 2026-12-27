@@ -10,7 +10,7 @@ import {
 	expandCompoundMainTrackMedia,
 } from "@/timeline/compound";
 import { tracksShownBy } from "@/multicam/angles";
-import { transitionPartType } from "@/timeline/transition-link";
+import { slidesOnCanvas, transitionPartType } from "@/timeline/transition-link";
 import { drawsMedia, getVisualTracksBottomToTop } from "@/timeline/visual-tracks";
 import { CompoundNode } from "./nodes/compound-node";
 import type { MediaAsset } from "@/media/types";
@@ -208,8 +208,8 @@ function buildCompoundNode({
 
 	const content = new RootNode({ duration: element.sourceDuration ?? element.duration });
 	for (const node of buildTrackNodes({
-		tracks: getVisualTracksBottomToTop(tracksShownBy(scene, element)),
-		context: { ...context, sceneStack: [...context.sceneStack, scene.id], space: scene.space, view: undefined, scene: scene.tracks },
+		tracks: getVisualTracksBottomToTop(slidesOnCanvas(tracksShownBy(scene, element), context.canvasSize)),
+		context: { ...context, sceneStack: [...context.sceneStack, scene.id], space: scene.space, view: undefined, scene: slidesOnCanvas(scene.tracks, context.canvasSize) },
 	})) {
 		content.add(node);
 	}
@@ -521,9 +521,10 @@ export function buildScene({
 	const mediaMap = new Map(mediaAssets.map((m) => [m.id, m]));
 	const mainTrack = tracks.main.hidden ? undefined : tracks.main;
 
+	const slid = slidesOnCanvas(tracks, canvasSize);
 	const allNodes = buildTrackNodes({
-		tracks: getVisualTracksBottomToTop(tracks),
-		context: { mediaMap, canvasSize, isPreview, scenes, sceneStack: [], space, view, scene: tracks, shutterAngle: shutterAngleOf({ shutterAngle }) },
+		tracks: getVisualTracksBottomToTop(slid),
+		context: { mediaMap, canvasSize, isPreview, scenes, sceneStack: [], space, view, scene: slid, shutterAngle: shutterAngleOf({ shutterAngle }) },
 	});
 
 	if (background.type === "blur") {

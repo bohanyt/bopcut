@@ -23,7 +23,7 @@ export type ContinuationType = Exclude<TransitionType, "flash" | "dip">;
 /** Whether the kind continues the clip before the cut. */
 export const isContinuationType = (type: unknown): type is ContinuationType => isTransitionType(type) && type !== "flash" && type !== "dip";
 
-type Canvas = { width: number; height: number };
+export type Canvas = { width: number; height: number };
 
 /**
  * How a continuation leaves over the transition, from how the clip before looked as it ended: its

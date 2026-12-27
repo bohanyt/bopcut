@@ -18,7 +18,7 @@ import { type Attachment, attachmentOfCopy } from "@/attach/follow";
 import { getNormalizedCubicBezierForScalarSegment } from "@/animation/curve-bridge";
 import { applyElementUpdates, type ElementUpdate } from "@/timeline/update-pipeline";
 import { isElementSilent } from "@/timeline/audio-state";
-import { withoutSlideIn, withSlideInKept } from "@/timeline/slide-in";
+import { slideOnCanvas, withoutSlideIn, withSlideInKept } from "@/timeline/slide-in";
 import { looksChanged, looksFollowed } from "@/timeline/transition-looks";
 import { isTrackSilent } from "@/timeline/track-capabilities";
 import { trackHasEffects } from "@/media/track-sound";
@@ -439,6 +439,25 @@ function withSlidesInPlace({ before, after }: { before: SceneTracks; after: Scen
 	const swap = <TTrack extends TimelineTrack>(track: TTrack): TTrack => track.elements.some(({ id }) => cleared.has(id))
 		? { ...track, elements: track.elements.map((element) => cleared.get(element.id) ?? element) } as TTrack : track;
 	return { ...after, main: swap(after.main), overlay: after.overlay.map(swap) };
+}
+
+/**
+ * The tracks with their slides as far as this canvas is wide or high, to draw them: a slide keeps the distance of
+ * the canvas it was made on, which may have got another size since, or be that of another Mix.
+ */
+export function slidesOnCanvas(tracks: SceneTracks, canvas: { width: number; height: number }): SceneTracks {
+	const parts = tracksOf(tracks).flatMap((track) => (track.elements as TimelineElement[]).filter((element) => isPart(element) && SLIDE_IN[transitionPartType(element)!]));
+	if (parts.length === 0) return tracks;
+	const byId = indexById(tracks), changed = new Map<string, TimelineElement>();
+	for (const part of parts) {
+		const into = sourceOf({ part, byId });
+		const slid = into && slideOnCanvas({ element: changed.get(into.element.id) ?? into.element, part, type: transitionPartType(part), canvas });
+		if (slid) for (const element of [slid.part, slid.element]) changed.set(element.id, element);
+	}
+	if (changed.size === 0) return tracks;
+	const swap = <TTrack extends TimelineTrack>(track: TTrack): TTrack => track.elements.some(({ id }) => changed.has(id))
+		? { ...track, elements: track.elements.map((element) => changed.get(element.id) ?? element) } as TTrack : track;
+	return { ...tracks, main: swap(tracks.main), overlay: tracks.overlay.map(swap) };
 }
 
 function followParts({ before, after }: { before: SceneTracks; after: SceneTracks }): SceneTracks {
