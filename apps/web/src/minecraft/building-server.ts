@@ -1,16 +1,16 @@
-// `POST /api/agent/building`: a building saved with the Litematica mod as a GLB, for one that is dropped into Media.
+// `POST /api/agent/building`: a building saved in Minecraft (see building) as a GLB, for one that is dropped into Media.
 // The looks come from the game on this computer (see jar). The MCP tool make_building does the same for an agent.
 import { promises as fs } from "node:fs";
 import { bodyReader, UPLOAD_IDLE_MS, UploadStalled } from "@/media/gif-server";
-import { type Building, readLitematic } from "./building";
+import { type ReadBuilding, readBuilding } from "./building";
 import { buildingGlb } from "./building-glb";
 import { findMinecraft, type Looks, looksOf, NO_MINECRAFT, readPack } from "./jar";
 
 export const MAX_BUILDING_BYTES = 64 * 1024 * 1024;
 
 /** A building's blocks, and how the game on this computer draws them. Throws why it cannot be shown. */
-export async function dressBuilding(bytes: Uint8Array, env: Record<string, string | undefined> = process.env): Promise<{ building: Building & { name: string; mobs: number }; looks: Looks }> {
-	const building = readLitematic(bytes), game = await findMinecraft({ env });
+export async function dressBuilding(bytes: Uint8Array, env: Record<string, string | undefined> = process.env): Promise<{ building: ReadBuilding; looks: Looks }> {
+	const building = readBuilding(bytes), game = await findMinecraft({ env });
 	if (!game) throw new Error(NO_MINECRAFT);
 	return { building, looks: looksOf(`Minecraft ${game.version}`, [readPack(new Uint8Array(await fs.readFile(game.file)))]) };
 }

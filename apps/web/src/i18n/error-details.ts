@@ -217,7 +217,8 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 	if ((match = /^the link's host could not be resolved: (.+)$/.exec(detail))) {
 		return t("retrieval.host", { host: match[1] });
 	}
-	if (/^This (?:is no building from Litematica|building is damaged)\b/.test(detail)) return t("media.buildingDamaged");
+	if (/^This (?:is no building from Minecraft|building is damaged)\b/.test(detail)) return t("media.buildingDamaged");
+	if (/^This building is from before Minecraft 1\.13\b/.test(detail)) return t("media.buildingOld");
 	if (/^This building (?:is too large|has more than)\b/.test(detail)) return t("media.buildingTooLarge");
 	if ((match = /^the file is larger than (\d+) MB$/.exec(detail))) {
 		return t("retrieval.fileSize", { size: match[1] });

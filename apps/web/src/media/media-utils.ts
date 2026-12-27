@@ -25,13 +25,19 @@ export const MODEL_EXTENSIONS = ["glb", "gltf", "vrm", "fbx", "obj", "dae", "stl
 /** How a model file is read: a VRM is a GLB. */
 export type ModelFormat = "glb" | "gltf" | "fbx" | "obj" | "dae" | "stl" | "ply";
 /** The model extensions for a file picker, with the buildings that become models. */
-export const MODEL_ACCEPT = MODEL_EXTENSIONS.map((extension) => `.${extension}`).join(",") + ",.litematic";
+export const MODEL_ACCEPT = MODEL_EXTENSIONS.map((extension) => `.${extension}`).join(",") + ",.litematic,.schem,.schematic,.nbt";
 const MODEL_FILE = new RegExp(`\\.(${MODEL_EXTENSIONS.join("|")})$`, "i");
 
 export const isModelFile = (file: { name: string }): boolean => MODEL_FILE.test(file.name);
 
-/** A Minecraft building saved with the Litematica mod: it becomes a GLB when it is imported (see processing). */
-export const isBuildingFile = (file: { name: string }): boolean => /\.litematic$/i.test(file.name);
+/** What a building saved in Minecraft ends in: Litematica's, WorldEdit's (newer and older) and the structure block's. */
+const BUILDING_FILE = /\.(?:litematic|schem|schematic|nbt)$/i, BUILDING_PLACE = /\.(?:litematic|schem|schematic|nbt)(?=(?: [^ .\\/]+)?$)/i;
+/** A building saved in Minecraft: it becomes a GLB when it is imported (see processing). */
+export const isBuildingFile = (file: { name: string }): boolean => BUILDING_FILE.test(file.name);
+/** Whether the place of a scene is a building: its file, or its file and an area (`house.schem inside`). */
+export const isBuildingPlace = (place: string): boolean => BUILDING_PLACE.test(place);
+/** What such a place is called: without the folder and the ending. */
+export const placeTitle = (place: string): string => place.replace(/^.*[\\/]/, "").replace(BUILDING_PLACE, "");
 
 /** How a model file is read, by its name; null for a file that is not a model. */
 export function modelFormat(name: string): ModelFormat | null {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { extractMediaFilesFromClipboard, getMediaTypeFromFile, isModelCube } from "./media-utils";
+import { extractMediaFilesFromClipboard, getMediaTypeFromFile, isBuildingPlace, isModelCube, placeTitle } from "./media-utils";
 
 test("only an SVG kept for a 3D model is the cube of older versions", () => {
 	const svg = "data:image/svg+xml,%3Csvg/%3E";
@@ -7,6 +7,13 @@ test("only an SVG kept for a 3D model is the cube of older versions", () => {
 		{ name: "a.glb", thumbnailUrl: svg }, { name: "a.glb", thumbnailUrl: "data:image/jpeg;base64,AA==" }, { name: "a.glb" },
 		{ name: "a.svg", thumbnailUrl: svg }, { name: "a.lottie", thumbnailUrl: svg },
 	].map(isModelCube)).toEqual([true, false, false, false, false]);
+});
+
+test("a place is a building by the ending of its file, with or without an area", () => {
+	expect(["house.schem", "sets/Old House.nbt inside-2", "house.schem v2.schem front"].map((place) => [isBuildingPlace(place), placeTitle(place)])).toEqual([
+		[true, "house"], [true, "Old House inside-2"], [true, "house.schem v2 front"],
+	]);
+	expect(["my.nbt builds/street", "street", "house.glb"].map(isBuildingPlace)).toEqual([false, false, false]);
 });
 
 test.each([
