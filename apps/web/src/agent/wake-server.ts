@@ -236,6 +236,11 @@ export function isPersonsTabOpen(projectId: string): boolean {
 	return isTabOpening(projectId);
 }
 
+/** Whether any tab, a hidden editor of an agent too, has the project open now or is opening it. */
+export function isProjectOpen(projectId: string): boolean {
+	return [...state.tabs].some((tab) => tab.projectId === projectId) || isTabOpening(projectId);
+}
+
 /**
  * What a tab that has the project (again) hears about a hidden editor: `agentWorking` while that one
  * finishes a draft (the tab asks `again`, and that answer may take longer), else the `revision` of the saved project. The tab reads the

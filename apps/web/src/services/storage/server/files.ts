@@ -63,7 +63,7 @@ export const renameWithRetry = (from: string, to: string, signal?: AbortSignal) 
 		return fs.rename(from, to);
 	});
 
-async function toDisk(file: string): Promise<void> {
+export async function toDisk(file: string): Promise<void> {
 	// Windows wants a handle that can write.
 	const handle = await retryTransient(() => fs.open(file, "r+"));
 	try {
@@ -247,8 +247,9 @@ export async function removeMediaWaveforms(projectId: string, mediaId: string) {
 /**
  * Undo of a removal uploads the same file again, under a new revision: the summaries kept while the
  * removal could be undone are of it, so they are saved under that revision (any of another size is dropped).
+ * So are those of a file that takes the place of one with the same bytes (same-media.ts).
  */
-async function restoreMediaWaveforms(projectId: string, mediaId: string, source: import("node:fs").Stats) {
+export async function restoreMediaWaveforms(projectId: string, mediaId: string, source: import("node:fs").Stats) {
 	try {
 		for (const file of await mediaWaveformFiles(projectId, mediaId)) {
 			const entry = await fs.lstat(file);

@@ -10,6 +10,7 @@ import { useI18n } from "@/i18n/provider";
 import type { Locale } from "@/i18n/locale";
 import { DeleteProjectDialog } from "@/project/components/delete-project-dialog";
 import { projectList } from "@/project/project-list";
+import type { SameMediaReport } from "@/services/storage/server/same-media";
 import type { StorageUsage } from "@/services/storage/server/usage";
 import { deleteProjects } from "./projects-tab";
 
@@ -79,6 +80,22 @@ export function StorageCard() {
 			setBusy(null);
 		}
 	};
+	const merge = async () => {
+		setBusy("same");
+		try {
+			const response = await fetch("/api/storage/usage/merge", { method: "POST" });
+			const report = await response.json().catch(() => null) as SameMediaReport & { error?: string } | null;
+			if (!response.ok || !report) throw new Error(report?.error ?? `request failed (${response.status})`);
+			toast.success(report.files ? t("storageCard.cleared", { size: size(report.bytes) }) : t("storageCard.sameNone"), {
+				description: report.open.length ? t("storageCard.sameOpen") : report.left ? t("storageCard.sameLeft") : undefined,
+			});
+			await measure();
+		} catch (error) {
+			toast.error(t("storageCard.sameFailed"), { description: error instanceof Error ? localizeErrorDetail(error.message, t) : undefined });
+		} finally {
+			setBusy(null);
+		}
+	};
 	const remove = async (project: { id: string; name: string }) => {
 		setDeleting(null);
 		setBusy(project.id);
@@ -126,6 +143,15 @@ export function StorageCard() {
 								</div>
 							))}
 						</section>
+						{usage.same > 0 && (
+							<div data-storage-part="same" className="flex items-center gap-2 text-sm">
+								<span className="min-w-0 flex-1" title={t("storageCard.sameHint")}>{t("storageCard.same")}</span>
+								<span className="shrink-0 text-right tabular-nums">{t("storageCard.upTo", { size: size(usage.same) })}</span>
+								<Button variant="outline" size="sm" disabled={busy !== null} onClick={() => void merge()} data-storage-merge>
+									{t(busy === "same" ? "storageCard.merging" : "storageCard.merge")}
+								</Button>
+							</div>
+						)}
 						<section className="flex flex-col gap-1" aria-label={t("storageCard.remakeable")}>
 							<h4 className="text-muted-foreground text-xs font-medium uppercase">{t("storageCard.remakeable")}</h4>
 							{remakeable?.map(([what, label, hint, bytes]) => (

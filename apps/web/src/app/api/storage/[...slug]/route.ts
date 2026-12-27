@@ -64,8 +64,9 @@ import { versionsResponse } from "@/services/storage/server/versions-route";
 import { takesZip, TakeFilesError } from "@/recording/take-files-server";
 import { isEditorTarget } from "@/export/editor-targets";
 import { openProjectFile, ProjectFileError, projectFileStream } from "@/services/storage/server/project-file";
+import { mergeSameMedia } from "@/services/storage/server/same-media";
 import { clearRemakeable, storageUsage } from "@/services/storage/server/usage";
-import { tellProjectTabs } from "@/agent/wake-server";
+import { isProjectOpen, tellProjectTabs } from "@/agent/wake-server";
 import { insidePath } from "@/agent/inside";
 import { isDiskFull } from "@/media/convert-disk";
 import { contains, realPathOf, servedFile } from "@/retrieval/tool-scratch";
@@ -225,6 +226,9 @@ async function handle(
 			if (what !== "frames" && what !== "trash") return Response.json({ error: "what must be frames or trash" }, { status: 400 });
 			return Response.json({ freed: await clearRemakeable(what, { workspace: WORKSPACE }) });
 		}
+		// Media stored more than once becomes one file; every project keeps its own name of it (#419).
+		if (s[0] === "usage" && s[1] === "merge" && s.length === 2 && method === "POST")
+			return Response.json(await mergeSameMedia({ merge: true, isOpen: isProjectOpen, signal: req.signal }));
 		// A project as one file (#1990): GET .../projects/<id>/file saves it, POST project-file opens one.
 		if (s[0] === "project-file" && s.length === 1 && method === "POST") {
 			if (!req.body) return Response.json({ error: "Send the project file as the body." }, { status: 400 });

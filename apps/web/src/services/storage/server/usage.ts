@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { dataRoot, isRetiredProjectName } from "./files";
 import { readProjectSummary } from "./projects";
+import { likelySameBytes } from "./same-media";
 
 /** A folder's size; `whole` false when the walk stopped at its time limit (the size is then at least this). */
 export type FolderSize = { bytes: number; whole: boolean };
@@ -23,6 +24,8 @@ export type StorageUsage = {
 	app: FolderSize | null;
 	/** Bytes counted more than once above: media that several projects share (see shared-media.ts). */
 	shared: number;
+	/** What merging media stored more than once frees at most (see same-media.ts). */
+	same: number;
 	/** Every size is whole (no walk stopped at its time limit). */
 	whole: boolean;
 };
@@ -88,7 +91,7 @@ export async function storageUsage({ workspace, timeLimitMs = 20_000, from }: { 
 	const app = await appFolder(from);
 	const sized = (folder: string, skip?: string[]) => folderSize(folder, { skip, deadline });
 	const shared: SharedFiles = { seen: new Set(), bytes: 0 };
-	const [projects, proxies, frames, exports, trash, appSize] = await Promise.all([
+	const [projects, proxies, frames, exports, trash, appSize, same] = await Promise.all([
 		Promise.all(ids.map(async (id) => {
 			const folder = path.join(data, "projects", id);
 			// The name first: reading it can write the project's summary file, which then counts.
@@ -101,6 +104,7 @@ export async function storageUsage({ workspace, timeLimitMs = 20_000, from }: { 
 		sized(path.join(workspace, "exports")),
 		sized(path.join(data, "trash")),
 		app ? sized(app, [data, workspace]) : Promise.resolve(null),
+		likelySameBytes(),
 	]);
 	const parts = [...projects, proxies, frames, exports, trash, ...(appSize ? [appSize] : [])];
 	return {
@@ -111,6 +115,7 @@ export async function storageUsage({ workspace, timeLimitMs = 20_000, from }: { 
 		trash: trash.bytes,
 		app: appSize,
 		shared: shared.bytes,
+		same,
 		whole: parts.every((part) => part.whole),
 	};
 }
