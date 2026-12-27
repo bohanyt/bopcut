@@ -75,6 +75,8 @@ export interface FollowSample {
 	x: number;
 	y: number;
 	lost: boolean;
+	/** Found somewhere else than in the sample before (see TrackSample). */
+	apart?: true;
 }
 
 /**
