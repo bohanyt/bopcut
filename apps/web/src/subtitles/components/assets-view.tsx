@@ -30,7 +30,7 @@ import {
 import { decodeAudioToFloat32 } from "@/media/audio";
 import { buildCaptionChunks } from "@/transcription/caption";
 import { useCaptionChoicesStore, useCaptionSoundsStore, WORDS_PER_CAPTION_CHOICES } from "@/subtitles/caption-choices-store";
-import { canChooseSounds, heardSounds, onlyHeardSounds } from "../heard-sounds";
+import { heardClips, heardSounds, onlyHeardSounds } from "../heard-sounds";
 import { fixText, fixWords } from "@/transcription/glossary";
 import { encodeWav16, requestTimelineWords, serviceAvailable, wordsToCues } from "@/transcription/service-captions";
 import { WORDS_LANGUAGES, wordsLanguageName } from "@/accounts/types";
@@ -40,7 +40,7 @@ import { CaptionStyleTiles, chosenCaptionPreset } from "./caption-style-tiles";
 import { useTextPresets } from "@/text/use-text-presets";
 import { highlightCueKeywords } from "../glossary-captions";
 import { wordsFromScript } from "@/revoice/script-words";
-import { heardScriptTakes, heardWords, markGuessed, storedTimelineWords, storedWordsCover, withoutWords } from "../stored-words";
+import { heardScriptTakes, heardWords, markGuessed, scriptTakesOf, storedTimelineWords, withoutWords } from "../stored-words";
 import { audibleClips } from "@/agent/packed-transcript";
 import type { SourceWord } from "@/media/words";
 import { captionsAlreadyOnTimeline, insertCaptionChunksAsTextTrack, loadSubtitleFonts } from "@/subtitles/insert";
@@ -191,16 +191,16 @@ export function Captions() {
 	const scenes = useEditor((e) => e.scenes.getScenes());
 	const mediaAssets = useEditor((e) => e.media.getAssets());
 	// Music stays out of what captions listen to, and the person can leave out or tick any sound.
-	const soundChoices = useCaptionSoundsStore((state) => state.choices);
+	const soundChoices = useCaptionSoundsStore((state) => (projectId ? state.choices[projectId] : undefined));
 	const hear = useCaptionSoundsStore((state) => state.hear);
-	const sounds = useMemo(() => (activeScene ? heardSounds(activeScene, scenes, mediaAssets, soundChoices) : []), [activeScene, scenes, mediaAssets, soundChoices]);
-	const choosesSounds = useMemo(() => !!activeScene && canChooseSounds(activeScene, scenes, mediaAssets), [activeScene, scenes, mediaAssets]);
-	const heardOnly = useMemo(() => activeScene && onlyHeardSounds(activeScene, scenes, sounds), [activeScene, scenes, sounds]);
+	const audible = useMemo(() => (activeScene ? audibleClips(activeScene, scenes, mediaAssets) : []), [activeScene, scenes, mediaAssets]);
+	const { sounds, choose: choosesSounds } = useMemo(() => heardSounds(audible, soundChoices), [audible, soundChoices]);
+	const heardNow = useMemo(() => heardClips(audible, sounds), [audible, sounds]);
 	const nothingHeard = sounds.length > 0 && !sounds.some(({ heard }) => heard);
-	const usesStoredWords = useMemo(() => !!heardOnly && storedWordsCover(heardOnly.root, heardOnly.scenes, mediaAssets), [heardOnly, mediaAssets]);
+	const usesStoredWords = useMemo(() => heardWords(heardNow, false) !== null, [heardNow]);
 
 	// Takes recorded from the Script panel: the script has what they say, so nothing has to listen to them either.
-	const hasScriptTakes = useMemo(() => !usesStoredWords && !!heardOnly && heardScriptTakes(heardOnly.root, heardOnly.scenes, mediaAssets).length > 0, [usesStoredWords, heardOnly, mediaAssets]);
+	const hasScriptTakes = useMemo(() => !usesStoredWords && scriptTakesOf(heardNow).length > 0, [usesStoredWords, heardNow]);
 	const recognizers: Recognizer[] = [...(service ? ["service" as const] : []), ...(hasScriptTakes ? ["script" as const] : []), "browser"];
 	const uses = recognizer && recognizers.includes(recognizer) ? recognizer : recognizers[0];
 
@@ -267,7 +267,7 @@ export function Captions() {
 		// Cancel already brought the panel back to the start (see cancelGenerate): what still finishes is dropped.
 		const cancelled = () => cancel.signal.aborted && !session.aborted;
 		const listened = editor.scenes.getActiveScene(), allMedia = editor.media.getAssets(), allScenes = editor.scenes.getScenes();
-		const { root: scene, scenes: heardScenes } = onlyHeardSounds(listened, allScenes, heardSounds(listened, allScenes, allMedia, useCaptionSoundsStore.getState().choices));
+		const { root: scene, scenes: heardScenes } = onlyHeardSounds(listened, allScenes, heardSounds(audibleClips(listened, allScenes, allMedia), projectId ? useCaptionSoundsStore.getState().choices[projectId] : undefined).sounds);
 		const heard = { tracks: scene.tracks, mediaAssets: allMedia, scenes: heardScenes };
 		// The timeline's sound as samples for listening; null once cancelled.
 		const heardSamples = async (): Promise<Float32Array | null> => {
@@ -614,13 +614,13 @@ export function Captions() {
 								</SelectContent>
 							</Select>
 						</SectionField>
-						{choosesSounds && (
+						{choosesSounds && projectId && (
 							<SectionField label={t("captions.listenTo")}>
 								<ul aria-label={t("captions.listenTo")} className="flex max-h-32 flex-col gap-2 overflow-y-auto">
 									{sounds.map(({ id, name, heard }) => (
 										<li key={id}>
 											<label className="flex min-w-0 items-center gap-2 text-sm">
-												<Checkbox checked={heard} disabled={isProcessing} onCheckedChange={(checked) => hear(id, checked === true)} />
+												<Checkbox checked={heard} disabled={isProcessing} onCheckedChange={(checked) => hear(projectId, id, checked === true)} />
 												<span className="truncate" title={name}>{name}</span>
 											</label>
 										</li>

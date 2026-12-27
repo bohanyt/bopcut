@@ -62,8 +62,8 @@ export const createCaptionChoicesStore = (
 
 export const useCaptionChoicesStore = createCaptionChoicesStore();
 
-/** The sounds the person ticked or left out for captions, by media ID, until the page is reloaded. */
-export const useCaptionSoundsStore = create<{ choices: Record<string, boolean>; hear: (id: string, heard: boolean) => void }>()((set) => ({
+/** The sounds the person ticked or left out for captions, by project and media ID (a copy of a project has the same media), until the page is reloaded. */
+export const useCaptionSoundsStore = create<{ choices: Record<string, Record<string, boolean> | undefined>; hear: (projectId: string, id: string, heard: boolean) => void }>()((set) => ({
 	choices: {},
-	hear: (id, heard) => set(({ choices }) => ({ choices: { ...choices, [id]: heard } })),
+	hear: (projectId, id, heard) => set(({ choices }) => ({ choices: { ...choices, [projectId]: { ...choices[projectId], [id]: heard } } })),
 }));

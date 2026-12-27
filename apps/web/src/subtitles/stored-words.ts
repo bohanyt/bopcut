@@ -119,10 +119,9 @@ export function withoutWords(clips: readonly AudibleClip[]): AudibleClip["elemen
 
 /** The recordings heard on `root` that have no words but are named after lines of the script, which has them. */
 export function heardScriptTakes<M extends TranscriptMedia>(root: TScene, scenes: TScene[], media: readonly M[]): M[] {
-	return [...new Set(audibleClips(root, scenes, media).flatMap(({ asset }) => (asset && !Array.isArray(asset.words) && linesOfTake(asset.name) ? [asset] : [])))];
+	return scriptTakesOf(audibleClips(root, scenes, media));
 }
 
-/** Whether captions of `root` are made from stored words alone (what Make captions does: see storedTimelineWords). */
-export function storedWordsCover(root: TScene, scenes: TScene[], media: readonly TranscriptMedia[]): boolean {
-	return storedTimelineWords(root, scenes, media) !== null;
-}
+/** heardScriptTakes of these clips. */
+export const scriptTakesOf = <M extends TranscriptMedia>(clips: readonly AudibleClip<M>[]): M[] =>
+	[...new Set(clips.flatMap(({ asset }) => (asset && !Array.isArray(asset.words) && linesOfTake(asset.name) ? [asset] : [])))];
