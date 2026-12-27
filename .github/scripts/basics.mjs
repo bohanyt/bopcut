@@ -112,8 +112,8 @@ async function ended(page, before = page.downloads.length) {
 	return { error: "nothing: no file and no message after 2 minutes", state: await exportState(page) };
 }
 const seconds = (file) => Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]));
-/** The mean colour in the middle of the frame at a moment (the frame may be taller than the clip). */
-const color = (file, at, crop = "iw/4:ih/20") => [...ffmpeg("-ss", String(at), "-i", file, "-frames:v", "1", "-vf", `crop=${crop},scale=1:1:flags=area,format=rgb24`, "-f", "rawvideo", "-")];
+/** The mean colour above the middle of the frame at a moment: inside the clip when the frame is taller, and clear of the caption. */
+const color = (file, at, crop = "iw/4:ih/20:iw*3/8:ih*0.37") => [...ffmpeg("-ss", String(at), "-i", file, "-frames:v", "1", "-vf", `crop=${crop},scale=1:1:flags=area,format=rgb24`, "-f", "rawvideo", "-")];
 /** The brightest level in the lower part of the frame, where captions are. */
 const brightest = (file, at) => Math.max(...ffmpeg("-ss", String(at), "-i", file, "-frames:v", "1", "-vf", "crop=iw:ih/2:0:ih/2,format=gray", "-f", "rawvideo", "-"));
 /** How loud a tone is in a second of the file, against everything else in it. */
@@ -290,9 +290,19 @@ await run("text presets on a phone", async (start) => {
 	check("Save turns on", await save.isEnabled(), "off");
 	await save.tap(); await page.waitForTimeout(800);
 	const apply = page.locator("button[title^='Apply “Mine”']").first();
-	await apply.evaluate((button) => { let up = button.parentElement; while (up && up.scrollHeight <= up.clientHeight + 1) up = up.parentElement; if (up) up.scrollTop = up.scrollHeight; }); await page.waitForTimeout(400);
-	const reach = await apply.evaluate((button) => { const { x, y, width, height } = button.getBoundingClientRect(); const top = document.elementFromPoint(x + width / 2, y + height / 2); return { y, height, bottom: y + height, screen: innerHeight, on: button.contains(top) }; });
-	check("at the end of the sheet, the saved style can be tapped", reach.on && reach.bottom <= reach.screen, reach);
+	await apply.evaluate((button) => button.scrollIntoView({ block: "end" })); await page.waitForTimeout(400);
+	/** Whether a finger in the middle of a button meets that button, and all of it is on the screen. */
+	const reach = (button) => { const { x, y, width, height } = button.getBoundingClientRect(); const top = document.elementFromPoint(x + width / 2, y + height / 2); return { name: button.title || button.textContent, y, height, screen: innerHeight, on: button.contains(top) && y >= 0 && y + height <= innerHeight }; };
+	const saved = await apply.evaluate(reach);
+	check("the saved style can be tapped", saved.on, saved);
+	const last = await apply.evaluateHandle((button) => {
+		let sheet = button.parentElement; while (sheet && !/auto|scroll/.test(getComputedStyle(sheet).overflowY)) sheet = sheet.parentElement;
+		sheet.scrollTop = sheet.scrollHeight;
+		return [...sheet.querySelectorAll("button")].filter((b) => b.checkVisibility() && b.getBoundingClientRect().height > 0).pop();
+	});
+	await page.waitForTimeout(400);
+	const end = await last.evaluate(reach);
+	check("so can the last button of the sheet", end.on, end);
 });
 
 if (process.env.SMALL_BASE) await run("a full disk", async (start) => {
