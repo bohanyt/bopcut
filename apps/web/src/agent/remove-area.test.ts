@@ -251,13 +251,18 @@ test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))("ffmpeg itself: a log
 	// The same video as cut from a stream: its first frame is at 5 s by the file's own times, which are the editor's.
 	await runProcess("ffmpeg", ["-nostdin", "-hide_banner", "-loglevel", "error", "-i", path.join(root, "slides.mp4"), "-c", "copy", "-output_ts_offset", "5", "-y", path.join(root, "late.mkv")]);
 	const area = { x: 100, y: 70 + 20 * Math.sin(2), width: 60, height: 40 };
-	for (const [file, begins] of [["slides.mp4", 0], ["late.mkv", 5]] as const) {
-		const result = await removeAreaCommand({ name: `slid-${begins}`, file, area, follow: begins + 1, replace: true },
+	for (const [file, begins, range] of [["slides.mp4", 0, {}], ["late.mkv", 5, {}], ["late.mkv", 5, { end: 7 }]] as const) {
+		const result = await removeAreaCommand({ name: `slid-${begins}`, file, area, follow: begins + 1, ...range, replace: true },
 			root, AbortSignal.timeout(60_000), { runner: runProcess, ffmpeg: ["ffmpeg"], ffprobe: ["ffprobe"] });
-		expect(result).toMatchObject({ followed: true, lost: 0, width: 320, height: 180, start: begins });
+		expect(result).toMatchObject({ followed: true, lost: 0, width: 320, height: 180, start: begins, end: "end" in range ? range.end : begins + 3 });
 		const { stderr } = await runProcess("ffmpeg", ["-nostdin", "-hide_banner", "-i", path.join(root, result.cleaned), "-i", path.join(root, "bare.mp4"), "-lavfi", "psnr", "-f", "null", "-"]);
 		expect(Number(/min:([\d.]+)/.exec(stderr)![1])).toBeGreaterThan(38);
 	}
+	// A range from before the first picture keeps the file's times, and a moment outside the file is refused.
+	const run = (range: { start?: number; end?: number; follow: number }) => removeAreaCommand({ name: "slid-early", file: "late.mkv", area, ...range, replace: true },
+		root, AbortSignal.timeout(60_000), { runner: runProcess, ffmpeg: ["ffmpeg"], ffprobe: ["ffprobe"] });
+	expect(await run({ start: 2, end: 7, follow: 6 })).toMatchObject({ start: 2, end: 7, lost: 0 });
+	await expect(run({ end: 4, follow: 3 })).rejects.toThrow("--follow 3 is not in late.mkv, which goes from 5 to 4.");
 }, 60_000);
 
 test("what follows: a video, inside its range, for ten minutes, and not with the fill background", async () => {

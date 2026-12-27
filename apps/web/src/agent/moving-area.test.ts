@@ -52,7 +52,7 @@ test("what slides out of the picture is covered until all of it is out, and noth
 	expect(found.away).toHaveLength(1);
 	expect(found.away[0].from).toBeGreaterThan(1.33);
 	expect(found.away[0].from).toBeLessThan(1.55);
-	expect(found.away[0].to).toBe(2);
+	expect(found.away[0].to).toBe(Number.POSITIVE_INFINITY);
 	expect(found.lost).toBe(0);
 	// While part of it is out, delogo has nothing to fill from on that side: it is blurred there.
 	const filter = movingFilter(found, "delogo");
@@ -85,6 +85,28 @@ test("something small is covered up to the edge of the picture, and again when i
 		expect(cover.x).toBeLessThanOrEqual(x + 2);
 		expect(Math.min(picture.width, cover.x + found.width)).toBeGreaterThanOrEqual(Math.min(picture.width, x + small.width) - 2);
 	}
+}, 30_000);
+
+test("what comes back in and stands still at once is covered again", async () => {
+	const corner = (time: number) => ({ x: time < 1.17 ? 180 + 120 * time : time < 1.6 ? 330 : 286, y: 60 });
+	const found = (await follow(corner, { at: 0, end: 2.5, fill: "blur", area: { width: 24, height: 20 } }))!;
+	for (const time of [1.65, 2, 2.4]) {
+		expect(coverAt(found, time).on).toBe(true);
+		expect(Math.abs(coverAt(found, time).x + found.width / 2 - 298)).toBeLessThan(4);
+	}
+}, 30_000);
+
+test("drawn on the last picture of the range, just as it comes in, it is covered there", async () => {
+	const found = (await follow((time) => ({ x: time < 1.99 ? -60 : 100, y: 60 }), { at: 2, fill: "blur" }))!;
+	expect(found.away.every(({ to }) => to <= 2)).toBe(true);
+	expect(coverAt(found, 2).on).toBe(true);
+}, 30_000);
+
+test("before the file's first picture there is nothing to miss", async () => {
+	const at = { file: "sign.mp4", picture, fill: "blur" as const, at: 1.5, start: 0, end: 2, area: { x: 60, y: 70, ...size }, signal: new AbortController().signal };
+	const late = (): GraySource => { const all = video(() => ({ x: 60, y: 70 })); return { ...all, async *frames(times) { for await (const frame of all.frames(times)) yield frame.time < 1 ? { ...frame, data: new Uint8Array(frame.data.length) } : frame; } }; };
+	expect((await followArea({ ...at, begins: 1, source: late() }))!.lost).toBe(0);
+	expect((await followArea({ ...at, source: late() }))!.lost).toBe(1);
 }, 30_000);
 
 test("what stops at the edge of the picture stays covered", async () => {

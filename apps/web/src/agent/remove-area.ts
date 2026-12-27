@@ -184,8 +184,9 @@ export async function removeAreaCommand(input: RemoveAreaInput, filesRoot: strin
 		// What is followed is found by the file's own times, so the range is taken by them too.
 		const from = follow !== undefined && input.start === undefined ? original.begins : start;
 		const until = Math.min(input.end ?? Infinity, original.ends);
-		if (follow !== undefined && !(until - from <= MAX_FOLLOW_SECONDS)) throw new Error(`An area is followed for at most ${MAX_FOLLOW_SECONDS / 60} minutes at a time: pass --start and --end.`);
-		if (follow !== undefined && follow > until) throw new Error(`--follow ${follow} is after the end of ${source.label}.`);
+		if (follow !== undefined && until === Number.POSITIVE_INFINITY) throw new Error(`How long ${source.label} is does not stand in it: pass --end.`);
+		if (follow !== undefined && !(until - Math.max(from, original.begins) <= MAX_FOLLOW_SECONDS)) throw new Error(`An area is followed for at most ${MAX_FOLLOW_SECONDS / 60} minutes at a time: pass --start and --end.`);
+		if (follow !== undefined && (follow > until || follow < original.begins)) throw new Error(`--follow ${follow} is not in ${source.label}, which goes from ${original.begins} to ${until}.`);
 		const ext = original.still || input.preview ? "png" : "mp4";
 		const target = path.join(folder, `${input.name}.${ext}`);
 		if (!input.replace && await exists(target)) {
@@ -194,7 +195,7 @@ export async function removeAreaCommand(input: RemoveAreaInput, filesRoot: strin
 		const out = path.join(scratch, `cleaned.${ext}`);
 		const plate = fill === "background" ? await backgroundOf(fitted) : null;
 		const raw = (size: { width: number; height: number }) => ["-f", "rawvideo", "-pix_fmt", "yuva420p", "-video_size", `${size.width}x${size.height}`];
-		const moving = follow === undefined ? null : await followArea({ file: source.file, picture: original, area: fitted, fill, at: follow, start: from, end: until, ffmpeg, signal: active, ...(gray && { source: gray(source.file) }) });
+		const moving = follow === undefined ? null : await followArea({ file: source.file, picture: original, area: fitted, fill, at: follow, start: from, begins: original.begins, end: until, ffmpeg, signal: active, ...(gray && { source: gray(source.file) }) });
 		if (follow !== undefined && !moving) throw new Error("There is too little detail in the area to follow it by. Draw it around something with edges or corners, or leave out --follow.");
 		const filter = fill === "background" ? "" : moving ? movingFilter(moving, fill) : removeFilter(fitted, fill);
 		if (plate && input.preview) {
@@ -205,7 +206,7 @@ export async function removeAreaCommand(input: RemoveAreaInput, filesRoot: strin
 				"ffmpeg run that removes the area", "BOPENCUT_FFMPEG");
 		} else {
 			// Until the end of the file when no end is given (it was checked to fit above).
-			const span = input.end === undefined ? MAX_REMOVE_SECONDS : input.end - start;
+			const span = input.end === undefined ? MAX_REMOVE_SECONDS : input.end - from;
 			await run(ffmpeg, [...quiet, ...(moving ? ["-seek_timestamp", "1"] : []), "-ss", String(from), "-i", source.file,
 				// The background lies over every frame; its one picture stays to the end. Without the source's colours on
 				// it, FFmpeg changes those of the whole video to put the two together.
@@ -236,7 +237,7 @@ export async function removeAreaCommand(input: RemoveAreaInput, filesRoot: strin
 			// Seconds in which it was not found, so the cover may be in the wrong place then.
 			...(moving && { followed: true, lost: moving.lost }),
 			// A video's range in the source; a picture has none.
-			...(saved.seconds !== null && { start: round(from), end: round(from + saved.seconds), duration: round(saved.seconds) }),
+			...(saved.seconds !== null && { start: round(from), end: round(from + saved.ends), duration: round(saved.seconds) }),
 			asset: { path: cleaned, type: ext === "png" ? "image" as const : "video" as const, name: `${input.name} cleaned` },
 		};
 	});

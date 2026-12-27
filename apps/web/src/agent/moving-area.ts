@@ -33,6 +33,7 @@ const DELOGO_MARGIN = 2;
 /** So many places tell how fast it goes as it leaves the picture. */
 const PACE = 5;
 
+/** What lasts until the range ends has no end: its last frame can be a little after it. */
 export type Span = { from: number; to: number };
 /** Where the area's top left corner is at `time` seconds into the range. */
 type Corner = { time: number; x: number; y: number };
@@ -41,8 +42,6 @@ export type MovingArea = {
 	width: number; height: number;
 	/** The picture it is in; the area may be partly out of it. */
 	picture: Size;
-	/** How long the range is, in seconds. */
-	seconds: number;
 	way: Corner[];
 	/** While it is out of the picture, in seconds into the range: nothing is covered then. */
 	away: Span[];
@@ -54,19 +53,19 @@ export type MovingArea = {
 
 /**
  * Marks as lost what is not it, from the place it was picked at (first) on: as it leaves the picture, something that
- * looks a little like it further inside can be taken for it. That stands still where it is found; what is followed
- * and comes back in moves.
+ * looks a little like it further inside can be taken for it, from one look to the next, and that stands still. What
+ * really comes back in was not found for a while, or moves.
  */
 function loseLookalikes(places: { x: number; y: number; lost: boolean }[], { width, height }: Size): void {
 	const longest = Math.max(width, height);
 	const apart = (one: { x: number; y: number }, other: { x: number; y: number }) => ({ x: (other.x - one.x) * width, y: (other.y - one.y) * height });
 	const isElsewhere = (one: { x: number; y: number }, other: { x: number; y: number }) => Math.hypot(...Object.values(apart(one, other))) > ELSEWHERE * longest;
-	let step = { x: 0, y: 0 }, last = places[0];
+	let step = { x: 0, y: 0 }, last = places[0], isNext = true;
 	for (let index = 1; index < places.length; index++) {
 		const place = places[index];
-		if (place.lost) continue;
+		if (place.lost) { isNext = false; continue; }
 		const next = apart(last, place);
-		if (nearEdge(last, { width, height }) && isElsewhere(last, place) && next.x * step.x + next.y * step.y < 0) {
+		if (isNext && nearEdge(last, { width, height }) && isElsewhere(last, place) && next.x * step.x + next.y * step.y < 0) {
 			let end = index;
 			while (end + 1 < places.length && !places[end + 1].lost) end++;
 			const run = places.slice(index, end + 1);
@@ -76,7 +75,7 @@ function loseLookalikes(places: { x: number; y: number; lost: boolean }[], { wid
 				continue;
 			}
 		}
-		[step, last] = [next, place];
+		[step, last, isNext] = [next, place, true];
 	}
 }
 
@@ -95,8 +94,8 @@ const even = (value: number) => 2 * Math.ceil(value / 2);
  * Follows `area` (pixels of the `picture`), drawn at `at` seconds of the source, through `start` to `end`.
  * Null when there is nothing in it to follow it by.
  */
-export async function followArea({ file, picture, area, fill, at, start, end, ffmpeg, signal, source = fileGray({ file, media: picture, ffmpeg }) }: {
-	file: string; picture: Size; area: RemoveArea; fill: RemoveFill; at: number; start: number; end: number; ffmpeg?: string[]; signal: AbortSignal; source?: GraySource;
+export async function followArea({ file, picture, area, fill, at, start, begins = start, end, ffmpeg, signal, source = fileGray({ file, media: picture, ffmpeg }) }: {
+	file: string; picture: Size; area: RemoveArea; fill: RemoveFill; at: number; start: number; /** The file's first picture, when that is after `start`. */ begins?: number; end: number; ffmpeg?: string[]; signal: AbortSignal; source?: GraySource;
 }): Promise<MovingArea | null> {
 	const margin = fill === "delogo" ? DELOGO_MARGIN : 0, seconds = end - start;
 	const count = Math.max(1, Math.round((end - start) * PLACES_A_SECOND));
@@ -129,18 +128,19 @@ export async function followArea({ file, picture, area, fill, at, start, end, ff
 				if (!corners[from].lost) continue;
 				let to = from;
 				while (to + 1 < corners.length && corners[to + 1].lost) to++;
-				const until = corners[to + 1]?.time ?? seconds;
+				// Before the file's first picture there is nothing to find.
+				const missed = Math.max(0, (corners[to + 1]?.time ?? seconds) - Math.max(corners[from].time, begins - start));
 				const left = from > 0 ? corners[from - 1] : undefined, back = corners.at(to + 1 < corners.length ? to + 1 : corners.length);
 				const leaves = !!left && atEdge(from - 1), comes = !!back && atEdge(to + 1);
 				if (!(left ? leaves : comes)) {
 					// Lost inside the picture: the cover stays where it was last.
-					lost += until - corners[from].time;
+					lost += missed;
 					const { x, y } = (left ?? back)!;
 					for (let index = from; index <= to; index++) Object.assign(corners[index], { x, y });
 				} else {
 					// Lost at the edge of the picture: it goes on out of it as fast as it went (and comes in as fast as it
 					// comes), and is out once all of it is. Meanwhile the cover waits where it was last.
-					if (back && !comes) lost += until - corners[from].time;
+					if (back && !comes) lost += missed;
 					const goingOut = left && pace(corners.slice(0, from)), comingIn = back && pace(corners.slice(to + 1, to + 1 + PACE).reverse());
 					let waits = left ?? back!;
 					for (let index = from; index <= to; index++) {
@@ -163,7 +163,7 @@ export async function followArea({ file, picture, area, fill, at, start, end, ff
 				const spans: Span[] = [];
 				for (const [index, corner] of placed.entries()) {
 					if (!holds(corner)) continue;
-					const to = placed[index + 1]?.time ?? seconds;
+					const to = placed[index + 1]?.time ?? Number.POSITIVE_INFINITY;
 					if (index > 0 && holds(placed[index - 1])) spans.at(-1)!.to = to;
 					else spans.push({ from: corner.time, to });
 				}
@@ -173,7 +173,7 @@ export async function followArea({ file, picture, area, fill, at, start, end, ff
 			const away = spansOf(({ out }) => out).sort((a, b) => b.to - b.from - (a.to - a.from)).slice(0, MOST_SPANS).sort((a, b) => a.from - b.from);
 			const over = joined(spansOf(({ x, y, out }) => out || x < margin || y < margin || x > picture.width - margin - width || y > picture.height - margin - height));
 			return {
-				width, height, picture, seconds, away, over, lost: Math.round(lost * 10) / 10,
+				width, height, picture, away, over, lost: Math.round(lost * 10) / 10,
 				way: way.map(({ time, x, y }) => ({ time, x: x - more.x / 2, y: y - more.y / 2 })),
 			};
 		}
@@ -215,20 +215,19 @@ export function wayExpression(way: readonly Corner[], side: "x" | "y", least: nu
 	return `clip(2*round((${all})/2),${least},${most})`;
 }
 
-/** What lasts until the range ends has no end: the last frame can be a little after it. */
-const during = (spans: readonly Span[], seconds: number) =>
-	spans.map(({ from, to }) => (to > seconds - 1e-3 ? `gte(t,${short(from)})` : `gte(t,${short(from)})*lt(t,${short(to)})`)).join("+");
+const during = (spans: readonly Span[]) =>
+	spans.map(({ from, to }) => (to === Number.POSITIVE_INFINITY ? `gte(t,${short(from)})` : `gte(t,${short(from)})*lt(t,${short(to)})`)).join("+");
 /**
  * The FFmpeg filters that cover it: with `fill` wherever it goes, and not while it is out of the picture. Where part
  * of it is out, delogo would draw stripes from what is left of it, so it is blurred there.
  */
-export function movingFilter({ width, height, picture, seconds, way, away, over }: MovingArea, fill: Exclude<RemoveFill, "background">): string {
+export function movingFilter({ width, height, picture, way, away, over }: MovingArea, fill: Exclude<RemoveFill, "background">): string {
 	const cover = (each: Exclude<RemoveFill, "background">, enable: string) => {
 		const margin = each === "delogo" ? DELOGO_MARGIN : 0;
 		return removeFilter({ width, height, enable, x: wayExpression(way, "x", margin, picture.width - margin - width), y: wayExpression(way, "y", margin, picture.height - margin - height) }, each);
 	};
-	const without = (spans: readonly Span[]) => (spans.length ? `not(${during(spans, seconds)})` : "");
+	const without = (spans: readonly Span[]) => (spans.length ? `not(${during(spans)})` : "");
 	if (fill !== "delogo" || !over.length) return cover(fill, without(away));
-	const part = `(${during(over, seconds)})${away.length ? `*${without(away)}` : ""}`;
+	const part = `(${during(over)})${away.length ? `*${without(away)}` : ""}`;
 	return `${cover("delogo", without(over))},${cover("blur", part)}`;
 }
