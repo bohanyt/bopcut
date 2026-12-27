@@ -62,6 +62,8 @@ export async function addTypingSound({ editor, clip }: { editor: EditorCore; cli
 		for (const { samples, startTime, duration } of sounds) {
 			const asset = await editor.media.importFile({
 				session: { projectId, signal }, name,
+				// Nobody speaks in it: captions leave it out (heard-sounds.ts), and nothing listens to it for words.
+				words: [],
 				file: new File([encodeWav16(samples, TYPING_RATE)], `${safeFileName(name)}.wav`, { type: "audio/wav" }),
 			});
 			signal.throwIfAborted();
