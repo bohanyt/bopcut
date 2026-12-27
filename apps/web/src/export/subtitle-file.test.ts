@@ -41,6 +41,25 @@ test("only captions go in: in time order, also from compound clips at the times 
 	expect(lines[2].end).toBeCloseTo(9.7, 9);
 });
 
+test("where words come in as they are spoken, a trimmed caption says only the words it still shows", () => {
+	const words = ["one", "two", "three", "four"].map((word, i) => ({ text: word, start: i, end: i + 1 }));
+	const spoken = (from: number, length: number, reveal: boolean) => {
+		const root = scene("main", {
+			overlay: [{ id: "captions", name: "Captions", type: "text", hidden: false, elements: [caption("c", 0, length, " one two\nthree four", { trimStart: t(from), caption: { words, approximate: false }, params: { content: " one two\nthree four", "caption.reveal": reveal } })] }],
+			main: { id: "t-main", name: "Main", type: "video", muted: false, hidden: false, elements: [] }, audio: [],
+		});
+		return captionLines(root, [root]).map(({ text }) => text);
+	};
+	expect(spoken(0, 4, true)).toEqual(["one two\nthree four"]);
+	expect(spoken(1, 2, true)).toEqual(["two\nthree"]);
+	expect(spoken(2, 2, true)).toEqual(["three four"]);
+	// A word cut in half is still shown.
+	expect(spoken(0.5, 1, true)).toEqual(["one two"]);
+	expect(spoken(5, 1, true)).toEqual([]);
+	// All its words are in the picture the whole time.
+	expect(spoken(1, 2, false)).toEqual(["one two\nthree four"]);
+});
+
 test("an exported .srt or .vtt read into an empty project puts every line on the same frame", () => {
 	const { root, scenes } = timeline();
 	const lines = captionLines(root, scenes);

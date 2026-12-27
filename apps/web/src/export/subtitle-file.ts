@@ -2,7 +2,8 @@
 // the exported timeline, and the chapter lines for its description from `Chapter: Title` notes. Data only.
 import { chapterLines, chapterNotes } from "@/agent/series";
 import { visibleRangeElements } from "@/agent/range-view-project";
-import { calculateTotalDuration, type TimelineElement, type TScene } from "@/timeline";
+import { wordsCutByTrim } from "@/text/style";
+import { calculateTotalDuration, type TextElement, type TimelineElement, type TScene } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm/ticks";
 import { linesInPart, type ExportRange } from "./range";
 import type { SubtitleFormat } from "./subtitle-format";
@@ -11,7 +12,19 @@ export { SUBTITLE_FORMATS, type SubtitleFormat } from "./subtitle-format";
 export type SubtitleLine = { start: number; end: number; text: string };
 
 /** Captions are text clips with words (made from speech or read from a subtitle file) or tied to a voice clip. */
-const isCaption = (element: TimelineElement) => element.type === "text" && (element.caption !== undefined || element.captionOf !== undefined);
+const isCaption = (element: TimelineElement): element is TextElement => element.type === "text" && (element.caption !== undefined || element.captionOf !== undefined);
+
+/**
+ * What a caption says, line by line: its words, without those a trim cut off where words come in as they are spoken.
+ * Those are never drawn (measure-element); a caption that shows whole keeps all of its text.
+ */
+function captionText({ params, caption, trimStart, duration }: TextElement): string {
+	const cut = caption && params["caption.reveal"] === true ? wordsCutByTrim(caption.words, trimStart / TICKS_PER_SECOND, (trimStart + duration) / TICKS_PER_SECOND) : [];
+	let word = 0;
+	return String(params.content ?? "").split(/\r\n?|\n/)
+		.map((line) => (cut.includes(true) ? line.split(/\s+/).filter((each) => each && !cut[word++]).join(" ") : line.trim()))
+		.filter(Boolean).join("\n");
+}
 
 /**
  * Every caption shown on `root` (also inside compound clips), in seconds of the exported video, earliest first; of a
@@ -23,7 +36,7 @@ export function captionLines(root: TScene, scenes: TScene[], part: ExportRange |
 	const lines: SubtitleLine[] = [];
 	for (const { element, start, end } of visibleRangeElements(root, scenes, { from: 0, to: duration, rows: 1 })) {
 		if (!isCaption(element)) continue;
-		const text = String(element.params.content ?? "").split(/\r\n?|\n/).map((line) => line.trim()).filter(Boolean).join("\n");
+		const text = captionText(element);
 		if (text) lines.push({ start: Math.max(0, start), end: Math.min(end, duration), text });
 	}
 	return linesInPart(lines.sort((a, b) => a.start - b.start || a.end - b.end), part);
