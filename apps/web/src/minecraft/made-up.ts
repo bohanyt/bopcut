@@ -2,19 +2,28 @@
 import { deflateRawSync, gzipSync } from "node:zlib";
 import { encodePng } from "@/model3d/png";
 
-type Value = { int: number } | { string: string } | { longs: Uint32Array } | { list: Record<string, Value>[] } | { all: Record<string, Value> };
+type Value = { int: number } | { short: number } | { bytes: Uint8Array } | { ints: number[] } | { string: string } | { longs: Uint32Array } | { list: Record<string, Value>[] } | { all: Record<string, Value> };
 
 const bytesOf = (size: number, set: (view: DataView) => void) => { const bytes = new Uint8Array(size); set(new DataView(bytes.buffer)); return bytes; };
 const short = (value: number) => bytesOf(2, (view) => view.setUint16(0, value)), int = (value: number) => bytesOf(4, (view) => view.setInt32(0, value));
 const text = (value: string) => { const bytes = new TextEncoder().encode(value); return Buffer.concat([short(bytes.length), bytes]); };
-const kindOf = (value: Value) => ("int" in value ? 3 : "string" in value ? 8 : "longs" in value ? 12 : "list" in value ? 9 : 10);
+const kindOf = (value: Value) => ("int" in value ? 3 : "short" in value ? 2 : "bytes" in value ? 7 : "ints" in value ? 9 : "string" in value ? 8 : "longs" in value ? 12 : "list" in value ? 9 : 10);
 const written = (value: Value): Uint8Array => {
 	if ("int" in value) return int(value.int);
+	if ("short" in value) return short(value.short);
+	if ("bytes" in value) return Buffer.concat([int(value.bytes.length), value.bytes]);
+	if ("ints" in value) return Buffer.concat([new Uint8Array([3]), int(value.ints.length), ...value.ints.map(int)]);
 	if ("string" in value) return text(value.string);
 	if ("longs" in value) return Buffer.concat([int(value.longs.length / 2), ...Array.from(value.longs, (_, i) => bytesOf(4, (view) => view.setUint32(0, value.longs[i ^ 1])))]);
 	if ("list" in value) return Buffer.concat([new Uint8Array([10]), int(value.list.length), ...value.list.map((all) => written({ all }))]);
 	return Buffer.concat([...Object.entries(value.all).flatMap(([name, each]) => [new Uint8Array([kindOf(each)]), text(name), written(each)]), new Uint8Array([0])]);
 };
+
+const stateOf = (it: string): Record<string, Value> => {
+	const [, id, props] = /^([^[]+)(?:\[(.*)\])?$/.exec(it)!;
+	return { Name: { string: id }, ...(props && { Properties: { all: Object.fromEntries(props.split(",").map((each) => each.split("=")).map(([key, value]) => [key, { string: value }])) } }) };
+};
+const nbtFile = (all: Record<string, Value>, name = "") => gzipSync(Buffer.concat([new Uint8Array([10]), text(name), written({ all })]));
 
 export type MadeRegion = { at?: [number, number, number]; /** Below 0: drawn towards the west, down or north. */ size: [number, number, number]; /** A block by its place in the region, such as `made:brick[lit=true]`; null for air. */ block: (x: number, y: number, z: number) => string | null; entities?: number };
 
@@ -26,13 +35,37 @@ export function madeLitematic(regions: Record<string, MadeRegion>, name = "Made 
 		for (let y = 0; y < high; y++) for (let z = 0; z < deep; z++) for (let x = 0; x < wide; x++) { const it = block(x, y, z) ?? palette[0]; if (!palette.includes(it)) palette.push(it); cells.push(palette.indexOf(it)); }
 		const bits = Math.max(2, (palette.length - 1).toString(2).length), words = new Uint32Array(Math.ceil((cells.length * bits) / 64) * 2);
 		cells.forEach((cell, i) => { for (let bit = 0; bit < bits; bit++) if ((cell >> bit) & 1) words[Math.floor((i * bits + bit) / 32)] |= 1 << ((i * bits + bit) % 32); });
-		const states = palette.map((it): Record<string, Value> => {
-			const [, id, props] = /^([^[]+)(?:\[(.*)\])?$/.exec(it)!;
-			return { Name: { string: id }, ...(props && { Properties: { all: Object.fromEntries(props.split(",").map((each) => each.split("=")).map(([key, value]) => [key, { string: value }])) } }) };
-		});
-		return [key, { all: { Position: xyz(at), Size: xyz(size), BlockStatePalette: { list: states }, BlockStates: { longs: words }, Entities: { list: Array.from({ length: entities }, () => ({})) } } } satisfies Value];
+		return [key, { all: { Position: xyz(at), Size: xyz(size), BlockStatePalette: { list: palette.map(stateOf) }, BlockStates: { longs: words }, Entities: { list: Array.from({ length: entities }, () => ({})) } } } satisfies Value];
 	}));
-	return gzipSync(Buffer.concat([new Uint8Array([10]), text(""), written({ all: { Metadata: { all: { Name: { string: name } } }, Regions: { all } } })]));
+	return nbtFile({ Metadata: { all: { Name: { string: name } } }, Regions: { all } });
+}
+
+type Made = Pick<MadeRegion, "size" | "block" | "entities">;
+/** Every cell in the order the files have: east, then south, then up. */
+const cellsIn = ({ size: [wide, high, deep], block }: Made) => Array.from({ length: wide * high * deep }, (_, i) => { const pos = [i % wide, Math.floor(i / (wide * deep)), Math.floor(i / wide) % deep]; return { pos, it: block(pos[0], pos[1], pos[2]) }; });
+
+/** A .schem of WorldEdit, as version 2 or 3 of the format has it; 0: as before Minecraft 1.13, with numbers for blocks. `first`: the number the first block gets, so that some take two bytes. */
+export function madeSchem(made: Made, { version = 3, first = 0, name = "Made up" } = {}): Uint8Array {
+	const cells = cellsIn(made).map(({ it }) => it ?? "minecraft:air"), palette = [...new Set(cells)], numbers = cells.map((it) => palette.indexOf(it) + first);
+	const Palette: Value = { all: Object.fromEntries(palette.map((it, i) => [it, { int: i + first }])) }, data: Value = { bytes: new Uint8Array(numbers.flatMap((it) => (it > 127 ? [(it & 127) | 128, it >> 7] : [it]))) };
+	const all: Record<string, Value> = {
+		Version: { int: version }, DataVersion: { int: 4000 }, Width: { short: made.size[0] }, Height: { short: made.size[1] }, Length: { short: made.size[2] }, Metadata: { all: { Name: { string: name } } },
+		Entities: { list: Array.from({ length: made.entities ?? 0 }, () => ({})) }, ...(version < 3 ? { Palette, BlockData: data } : { Blocks: { all: { Palette, Data: data } } }),
+	};
+	if (!version) return nbtFile({ Width: all.Width, Height: all.Height, Length: all.Length, Materials: { string: "Alpha" }, Blocks: data, Data: data }, "Schematic");
+	return version < 3 ? nbtFile(all, "Schematic") : nbtFile({ Schematic: { all } });
+}
+
+/** What a structure block saves: places without a block (null) are not in it. `looks`: more than one list of blocks, as a few of the game's own have. */
+export function madeStructure(made: Made, looks = 1): Uint8Array {
+	const cells = cellsIn(made).flatMap(({ pos, it }) => (it === null ? [] : [{ pos, it }])), palette = [...new Set(cells.map(({ it }) => it))], states = palette.map(stateOf);
+	// A list of lists is written as they are.
+	const lists = Buffer.concat([new Uint8Array([9]), int(looks), ...Array.from({ length: looks }, () => written({ list: states }))]);
+	const body = Buffer.concat([
+		written({ all: { DataVersion: { int: 4000 }, size: { ints: made.size }, blocks: { list: cells.map(({ pos, it }) => ({ pos: { ints: pos }, state: { int: palette.indexOf(it) } })) }, entities: { list: Array.from({ length: made.entities ?? 0 }, () => ({})) }, ...(looks === 1 && { palette: { list: states } }) } }).slice(0, -1),
+		...(looks > 1 ? [new Uint8Array([9]), text("palettes"), lists] : []), new Uint8Array([0]),
+	]);
+	return gzipSync(Buffer.concat([new Uint8Array([10]), text(""), body]));
 }
 
 /** A picture of one color, or of what `at` says for each pixel (four bytes). */

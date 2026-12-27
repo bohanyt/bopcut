@@ -7,7 +7,7 @@ import type { Dirent } from "node:fs";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { ALL_FORMATS, FilePathSource, Input } from "mediabunny";
-import { isLutFile, isModelFile, modelFormat } from "@/media/media-utils";
+import { isBuildingFile, isLutFile, isModelFile, modelFormat } from "@/media/media-utils";
 import { glbJsonRange, gltfNames } from "@/model3d/bones";
 import { type CandidateType, candidateType } from "./candidates";
 
@@ -129,7 +129,7 @@ async function noteBeside(file: string): Promise<Note> {
 type Entry = { path: string; type: FoundType; size: number; mtimeMs: number; name: string[]; folders: string[]; note?: Note };
 
 /** The type of a file by its name; null for one that is not looked for. */
-const foundType = (name: string): FoundType | null => candidateType(name) ?? (isModelFile({ name }) ? "model" : isLutFile({ name }) ? "lut" : /\.litematic$/i.test(name) ? "building" : null);
+const foundType = (name: string): FoundType | null => candidateType(name) ?? (isModelFile({ name }) ? "model" : isLutFile({ name }) ? "lut" : isBuildingFile({ name }) ? "building" : null);
 
 /** The files of a folder and the folders in it, those `typeOf` knows. Hidden files, links and the agent workspace's own folders are left out. */
 async function walk<Type extends string>(root: string, start: string, skip: Set<string>, typeOf: (name: string) => Type | null): Promise<{ entries: (Omit<Entry, "type"> & { type: Type })[]; truncated: boolean }> {

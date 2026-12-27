@@ -1,6 +1,7 @@
 // An animation described in names (who, where, which light, which gesture, which shot, at which words), and the
 // timeline made of it: one 3D scene per scene with characters, lights and cameras, plus captions. Everything wrong with
 // a description is told at once, each with what to pick instead.
+import { isBuildingPlace, placeTitle } from "@/media/media-utils";
 import { PLACE_NAMES, type PlaceName, type Setting, type SkyName, placeOf } from "@/model3d/blocky-place";
 import { handleIn } from "@/model3d/closing";
 import { PROPS, type PropName, propSpace, solidsIn } from "@/model3d/blocky-props";
@@ -213,7 +214,7 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 		// A scene whose time is wrong is told already; the rest of it is checked all the same.
 		const to = next > from ? next : Math.max(end, from + 1);
 		const areas = typeof raw.place === "string" ? buildings?.get(raw.place) : undefined, given = areas === undefined ? pick(raw.place, PLACE_NAMES, `${label}.place`) : raw.place as string;
-		if (areas === undefined && raw.area !== undefined) problems.push(`${label}.area: only for a building from Minecraft (place: a .litematic); leave it out`);
+		if (areas === undefined && raw.area !== undefined) problems.push(`${label}.area: only for a building from Minecraft (place: its .litematic, .schem or .nbt); leave it out`);
 		const area = areas && (raw.area === undefined ? areas[0].name : pick(raw.area, areas.map(({ name }) => name), `${label}.area`)), place = areas === null || (areas && !area) ? undefined : area ? `${given} ${area}` : given;
 		const set: Setting | undefined = place === undefined ? undefined : areas ? areas.find(({ name }) => name === area) : placeOf(place as PlaceName), spots: Ground["spots"] = within?.ground.spots ?? set?.spots ?? {};
 		const light = raw.light === undefined ? set?.light as LightName | undefined : pick(raw.light, LIGHT_NAMES, `${label}.light`);
@@ -762,10 +763,10 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		}
 		const sky = LIGHTS[scene.light].sky;
 		return {
-			agent_id: key, name: `${index + 1} ${scene.place.replace(/^.*[\\/]|\.litematic/gi, "")}`, start: start + scene.from, duration: length,
+			agent_id: key, name: `${index + 1} ${placeTitle(scene.place)}`, start: start + scene.from, duration: length,
 			compound: { space: "3d", elements: [
 				...cameraClips(shots.length ? shots : [{ shot: "wide", on: [], from: 0, to: length, move: "still" }], people.length ? people : [{ name: "", at: () => ({ x: 0, z: 0 }), facing: () => 0, low: () => false }], { canvas, pixels, id: key, seed: index * 3.1, walls: place.walls, solids, rises: place.rises }).map((clip) => track(clip, "Camera")),
-				...lightClips(scene.light, { id: key, length, pixels, full: /\.litematic/i.test(scene.place) }).map((clip) => track(clip, `Light ${clip.name}`)),
+				...lightClips(scene.light, { id: key, length, pixels, full: isBuildingPlace(scene.place) }).map((clip) => track(clip, `Light ${clip.name}`)),
 				...acting,
 				...scene.things.map(({ what, at, faces }) => { const { own, shape: _, ...source } = assets.thing!(what), { place: [x, y, z], turn } = asClip(own, standing(own, spotOf(at), headingOf({ faces }))), turned = anglesOf(turn); return model(`thing-${what.toLowerCase()}`, what, source, { model3d: { params: { modelPlacement: "file", modelScale: own.scale, rotationX: turned[0], rotationY: turned[1], rotationZ: turned[2] } }, params: { "transform.positionX": Math.round(x * pixels), "transform.positionY": Math.round(-y * pixels), "transform.positionZ": Math.round(z * pixels), "transform.castShadow": true } }); }),
 				model("place", "Place", (({ shape: _, ...source }) => source)(assets.place(scene.place, scene.light)), { params: { "transform.castShadow": true } }),

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Bake, type BakeLamp, type BakeRoom, waysOut } from "./bake";
 import { areasOf, inBuilding } from "./areas";
-import { readLitematic } from "./building";
+import { readBuilding } from "./building";
 import { buildingGlb } from "./building-glb";
 import { looksOf, readPack } from "./jar";
 import { MADE_GAME, madeHouse, madeJar, madeLitematic } from "./made-up";
@@ -51,7 +51,7 @@ function read(glb: Uint8Array): Read {
 }
 
 test("a place to act in brings its light along: every corner, and the air where the people are", () => {
-	const house = readLitematic(madeHouse()), [front, inside] = areasOf(house, looks);
+	const house = readBuilding(madeHouse()), [front, inside] = areasOf(house, looks);
 	const { json, bytes } = read(buildingGlb(house, looks, inside, [2, 8, 7]).glb);
 	for (const { attributes } of json.meshes[0].primitives) {
 		for (const name of ["_AROUND", "_LAMPS", "_KEY"]) expect(json.accessors[attributes[name]].count).toBe(json.accessors[attributes.POSITION].count);
@@ -72,7 +72,7 @@ test("a place to act in brings its light along: every corner, and the air where 
 });
 
 test("a floor near a lamp is cut finer, as the light on it changes much there", () => {
-	const field = (lit: boolean) => readLitematic(madeLitematic({ all: { size: [9, 4, 9], block: (x, y, z) => (y === 0 ? "minecraft:brick" : lit && x === 4 && y === 1 && z === 4 ? "minecraft:redstone_lamp[lit=true]" : null) } }));
+	const field = (lit: boolean) => readBuilding(madeLitematic({ all: { size: [9, 4, 9], block: (x, y, z) => (y === 0 ? "minecraft:brick" : lit && x === 4 && y === 1 && z === 4 ? "minecraft:redstone_lamp[lit=true]" : null) } }));
 	const area = areasOf(field(false), looks)[0], count = (lit: boolean) => buildingGlb(field(lit), looks, { ...area, at: [4.5, 1, 6.5] }).faces;
 	expect(inBuilding({ ...area, at: [4.5, 1, 6.5] }, [0, 0, 0])).toEqual([4.5, 1, 6.5]);
 	expect(count(true)).toBeGreaterThan(count(false) + 100);

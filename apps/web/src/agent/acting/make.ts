@@ -6,6 +6,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createCanvas } from "@napi-rs/canvas";
 import { findMedia, pathWords } from "@/candidates/find-media";
+import { isBuildingFile, placeTitle } from "@/media/media-utils";
 import { parseSourceWords } from "@/media/words";
 import { buildBlockyCharacter, skinOfCharacter } from "@/model3d/blocky-character";
 import { buildingGlb } from "@/minecraft/building-glb";
@@ -126,7 +127,7 @@ async function buildingsOf(scenes: unknown, filesRoot: string, problems: string[
 	const found = new Map<string, OpenBuilding | null>();
 	for (const [i, scene] of (Array.isArray(scenes) ? scenes as unknown[] : []).entries()) {
 		const file = (scene as Args | null)?.place;
-		if (typeof file !== "string" || !/\.litematic$/i.test(file) || found.has(file)) continue;
+		if (typeof file !== "string" || !isBuildingFile({ name: file }) || found.has(file)) continue;
 		found.set(file, await openBuilding(file, filesRoot).catch((error: Error) => { problems.push(`scenes[${i}].place: ${error.message}`); return null; }));
 	}
 	return found;
@@ -312,7 +313,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		signal.throwIfAborted();
 		const [file, found] = [...opened].find(([file]) => place.startsWith(`${file} `))!, { building, looks, areas } = found!, made = buildingGlb(building, looks, areas.find(({ name }) => place === `${file} ${name}`), LIGHTS[light].lamps[0].at);
 		solids.set(key, made.solids);
-		await add(`place ${key}`, `Place ${path.basename(place).replace(/\.litematic/i, "")} ${light}`, made.glb);
+		await add(`place ${key}`, `Place ${placeTitle(place)} ${light}`, made.glb);
 		const left = Object.keys(made.left);
 		const without = `${file}: the looks of ${few(left)} are not known, so ${left.length > 1 ? "they are" : "it is"} left out.`;
 		if (left.length && !notes.includes(without)) notes.push(without);

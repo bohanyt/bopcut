@@ -5,15 +5,16 @@ import path from "node:path";
 import { makeBuilding } from "@/agent/building";
 import { glbJsonRange } from "@/model3d/bones";
 import { areasOf, onStage, setOf } from "./areas";
-import { readLitematic } from "./building";
+import { readBuilding } from "./building";
 import { brightest, buildingGlb } from "./building-glb";
 import { findMinecraft, looksOf, readPack } from "./jar";
-import { MADE_GAME, madeHouse, madeJar, madeLitematic, madePicture } from "./made-up";
+import { MADE_GAME, madeHouse, madeJar, madeLitematic, madePicture, madeSchem, madeStructure } from "./made-up";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { blockFaces } from "./shapes";
 
 const looks = looksOf("made up", [readPack(madeJar(MADE_GAME))]);
 const block = (name: string, props: Record<string, string> = {}) => ({ name, props, key: name });
-const one = (it: string) => readLitematic(madeLitematic({ all: { size: [1, 1, 1], block: () => it } }));
+const one = (it: string) => readBuilding(madeLitematic({ all: { size: [1, 1, 1], block: () => it } }));
 let folder = "";
 beforeAll(async () => { folder = await fs.mkdtemp(path.join(tmpdir(), "made-up-")); });
 afterAll(() => fs.rm(folder, { recursive: true, force: true }));
@@ -21,7 +22,7 @@ afterAll(() => fs.rm(folder, { recursive: true, force: true }));
 test("a Litematica file is read block by block, regions put together, numbers that lie over the end of a word too", () => {
 	// Seven kinds of blocks and air take three bits each, so every 21st or 22nd lies over the end of a word.
 	const kinds = Array.from({ length: 6 }, (_, i) => `minecraft:kind_${i}`);
-	const building = readLitematic(madeLitematic({
+	const building = readBuilding(madeLitematic({
 		main: { at: [10, 5, 10], size: [7, 3, 5], block: (x, y, z) => ((x + y + z) % 7 ? kinds[(x + y + z) % 7 - 1] : null), entities: 2 },
 		// Drawn towards the west and north from its corner: it lies from 7 to 9 and from 8 to 9.
 		annex: { at: [9, 5, 9], size: [-3, 1, -2], block: (x, _, z) => (x === 0 && z === 0 ? "minecraft:brick[facing=east,lit=true]" : null) },
@@ -33,10 +34,34 @@ test("a Litematica file is read block by block, regions put together, numbers th
 	let seen = 0;
 	building.each(() => { seen++; });
 	expect(seen).toBe(building.count);
-	expect(() => readLitematic(new TextEncoder().encode("a letter"))).toThrow("This is no building from Litematica");
+	expect(() => readBuilding(new TextEncoder().encode("a letter"))).toThrow("This is no building from Minecraft");
 	const small = { size: [1, 1, 1] as [number, number, number], block: () => "minecraft:brick" };
-	expect(() => readLitematic(madeLitematic({ all: small }).subarray(0, 40))).toThrow("This is no building from Litematica");
-	expect(() => readLitematic(madeLitematic({ here: small, there: { ...small, at: [2000, 300, 2000] } }))).toThrow("too large: 2001 × 301 × 2001 blocks");
+	expect(() => readBuilding(madeLitematic({ all: small }).subarray(0, 40))).toThrow("This is no building from Minecraft");
+	expect(() => readBuilding(madeLitematic({ here: small, there: { ...small, at: [2000, 300, 2000] } }))).toThrow("too large: 2001 × 301 × 2001 blocks");
+});
+
+test("WorldEdit's .schem and the structure block's .nbt give the same building as Litematica's file", () => {
+	// 150 kinds, so that some numbers take two bytes; a corner of air, and a block with a state.
+	const made = { size: [6, 5, 7] as [number, number, number], entities: 3, block: (x: number, y: number, z: number) => (x + y + z === 0 ? null : x === 5 && y === 4 ? "minecraft:oak_door[facing=east,half=lower]" : `minecraft:kind_${(x + 6 * (z + 7 * y)) % 150}`) };
+	const blocksOf = (bytes: Uint8Array) => { const building = readBuilding(bytes), all: string[] = []; building.each(({ key }, x, y, z) => all.push(`${x} ${y} ${z} ${key}`)); return { size: building.size, count: building.count, mobs: building.mobs, all }; };
+	const wanted = blocksOf(madeLitematic({ all: made }));
+	expect(wanted).toMatchObject({ size: [6, 5, 7], count: 209, mobs: 3 });
+	expect(wanted.all).toContain("5 4 0 oak_door[facing=east,half=lower]");
+	for (const bytes of [madeSchem(made), madeSchem(made, { version: 2 }), madeStructure(made), madeStructure(made, 2)]) expect(blocksOf(bytes)).toEqual(wanted);
+	expect(readBuilding(madeSchem(made, { name: "Tower" })).name).toBe("Tower");
+	// Not every file numbers its blocks from 0.
+	expect(blocksOf(madeSchem(made, { first: 5000 }))).toEqual(wanted);
+});
+
+test("a building that cannot be read says why: other data, cut short, blocks that do not fill it, one from an old game", () => {
+	const small = { size: [2, 2, 2] as [number, number, number], block: () => "minecraft:brick" };
+	const changed = (file: Uint8Array, from: string, to: string) => { const bytes = gunzipSync(file); bytes.write(to, bytes.indexOf(from), "latin1"); return gzipSync(bytes); };
+	expect(() => readBuilding(changed(madeStructure(small), "size", "sise"))).toThrow("This is no building from Minecraft: it holds no blocks.");
+	expect(() => readBuilding(madeSchem(small).subarray(0, 60))).toThrow("This is no building from Minecraft");
+	expect(() => readBuilding(madeSchem({ ...small, size: [0, 2, 2] }))).toThrow("This building is damaged: it has no size.");
+	expect(() => readBuilding(changed(madeSchem(small, { version: 2 }), "\u0000\u0005Width\u0000\u0002", "\u0000\u0005Width\u0000\u0009"))).toThrow("This building is damaged: its blocks do not fill it.");
+	expect(() => readBuilding(changed(madeStructure(small), "\u0000\u0005state\u0000\u0000\u0000\u0000", "\u0000\u0005state\u0000\u0000\u0000\u0009"))).toThrow("its blocks do not fill it");
+	expect(() => readBuilding(madeSchem(small, { version: 0 }))).toThrow("This building is from before Minecraft 1.13");
 });
 
 test("a block's looks come from its state: a turned slab, parts that hold, a picture over another", () => {
@@ -54,7 +79,7 @@ test("a block's looks come from its state: a turned slab, parts that hold, a pic
 });
 
 test("only faces that can be seen are in the model, glass beside glass is one pane, and a lamp shines", () => {
-	const made = (size: [number, number, number], at: (x: number, y: number, z: number) => string | null) => buildingGlb(readLitematic(madeLitematic({ all: { size, block: at } })), looks);
+	const made = (size: [number, number, number], at: (x: number, y: number, z: number) => string | null) => buildingGlb(readBuilding(madeLitematic({ all: { size, block: at } })), looks);
 	expect(made([1, 1, 1], () => "minecraft:brick").faces).toBe(6);
 	expect(made([3, 3, 3], () => "minecraft:brick").faces).toBe(54);
 	expect(made([2, 1, 1], () => "minecraft:gem_glass").faces).toBe(10);
@@ -75,7 +100,7 @@ test("only faces that can be seen are in the model, glass beside glass is one pa
 });
 
 test("people can act before the door of a building and in its room, with nothing between them and the camera", () => {
-	const house = readLitematic(madeHouse()), [front, inside, ...more] = areasOf(house, looks);
+	const house = readBuilding(madeHouse()), [front, inside, ...more] = areasOf(house, looks);
 	expect(more).toHaveLength(0);
 	// Before the door, which is behind them, on the field.
 	expect(front).toMatchObject({ name: "front", inside: false, faces: "south", ground: { y: 1, block: { name: "brick" } } });

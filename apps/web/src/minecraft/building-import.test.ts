@@ -9,7 +9,7 @@ import { releaseMediaAssetUrls } from "@/media/url-release";
 import { storageService } from "@/services/storage/service";
 import { handleBuilding } from "./building-server";
 import { NO_MINECRAFT } from "./jar";
-import { MADE_GAME, madeHouse, madeJar } from "./made-up";
+import { MADE_GAME, madeHouse, madeJar, madeSchem } from "./made-up";
 
 const undo: (() => unknown)[] = [];
 afterEach(async () => { for (const each of undo.splice(0)) await each(); });
@@ -46,8 +46,13 @@ test("a building dropped into Media becomes a 3D model that remembers its file",
 test("why a building does not come in is said: no game here, a damaged or too large file", async () => {
 	const { add, env, failures, errors } = await computer();
 	expect(await add(house(new Uint8Array([1, 2, 3])))).toBeNull();
-	expect(failures.pop()).toContain("This is no building from Litematica");
-	expect((errors.mock.calls.pop() as unknown[])[1]).toEqual({ description: "This building could not be read. Save it again with Litematica." });
+	expect(failures.pop()).toContain("This is no building from Minecraft");
+	expect((errors.mock.calls.pop() as unknown[])[1]).toEqual({ description: "This building could not be read. Save it again in Minecraft." });
+	const small = { size: [2, 1, 1] as [number, number, number], block: () => "minecraft:brick" };
+	expect(await add(new File([madeSchem(small, { version: 0 }) as BlobPart], "old.schematic"))).toBeNull();
+	expect((errors.mock.calls.pop() as unknown[])[1]).toEqual({ description: "This building is from before Minecraft 1.13. Load it with WorldEdit in a newer Minecraft and save it again." });
+	expect((await add(new File([madeSchem(small) as BlobPart], "Hut.schem")))?.name).toBe("Hut.glb");
+	failures.splice(0);
 	env.BOPENCUT_MINECRAFT = "gone.jar";
 	expect(await add(house())).toBeNull();
 	expect(failures.pop()).toBe(NO_MINECRAFT);
