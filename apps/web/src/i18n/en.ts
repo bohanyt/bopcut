@@ -2867,6 +2867,8 @@ export const en = {
 	"timeline.mixMeter": "Loudness of everything together",
 	"timeline.mixMeterHint": "How loud everything is together. YouTube and TikTok: about −14. Red: too loud.",
 	"timeline.snapping": "Auto snapping",
+	"timeline.wordSnappingOn": "Snap to words",
+	"timeline.wordSnappingOff": "Do not snap to words",
 	"timeline.split": "Split",
 	"timeline.splitElement": "Split element",
 	"timeline.moreSplits": "More cuts: remove a side, close the gap, freeze frame",

@@ -15,7 +15,7 @@ export function resolveTimelineSnap({
 
 	for (const snapPoint of snapPoints) {
 		const distance = Math.abs(targetTime - snapPoint.time);
-		if (distance <= maxSnapDistance && distance < closestDistance) {
+		if (distance <= Math.min(maxSnapDistance, snapPoint.reach ?? Infinity) && distance < closestDistance) {
 			closestDistance = distance;
 			closestSnapPoint = snapPoint;
 		}

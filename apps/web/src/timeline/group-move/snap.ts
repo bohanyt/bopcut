@@ -13,18 +13,18 @@ import { getAnimationKeyframeSnapPointsForTimeline } from "@/timeline/animation-
 import type { MoveGroup } from "./types";
 import { addMediaTime, type MediaTime, subMediaTime } from "@/wasm";
 
-/** What the group's edges can snap to: other clips' edges, the playhead, keyframes and shown beats. Reusable while they do not change. */
+/** What the group's edges can snap to: other clips' edges, the playhead, keyframes, shown beats and the words of captions. Reusable while they do not change. */
 export function buildGroupSnapIndex({
 	group,
 	tracks,
 	playheadTime,
-	getBeats,
+	getHeard,
 }: {
 	group: MoveGroup;
 	tracks: SceneTracks;
 	playheadTime: MediaTime;
-	/** Beats that are shown, but those of the moving clips. */
-	getBeats?: (excludeElementIds: ReadonlySet<string>) => SnapPoint[];
+	/** What is heard (shown beats, words of captions), but not that of the moving clips. */
+	getHeard?: (excludeElementIds: ReadonlySet<string>) => SnapPoint[];
 }): SnapIndex {
 	const excludeElementIds = new Set(
 		group.members.map((member) => member.elementId),
@@ -39,7 +39,7 @@ export function buildGroupSnapIndex({
 						tracks,
 						excludeElementIds,
 					}),
-				() => getBeats?.(excludeElementIds) ?? [],
+				() => getHeard?.(excludeElementIds) ?? [],
 			],
 		}),
 	});

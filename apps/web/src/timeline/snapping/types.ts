@@ -7,6 +7,7 @@ export type SnapPointType =
 	| "bookmark"
 	| "keyframe"
 	| "word"
+	| "word-start"
 	| "silence"
 	| "beat";
 
@@ -15,6 +16,8 @@ export interface SnapPoint {
 	type: SnapPointType;
 	elementId?: string;
 	trackId?: string;
+	/** The farthest it pulls, when that is less than the zoom's snap distance. */
+	reach?: number;
 }
 
 export interface SnapResult {

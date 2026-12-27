@@ -2870,6 +2870,8 @@ export const id = {
 	"timeline.mixMeter": "Kerasnya semua suara digabung",
 	"timeline.mixMeterHint": "Kerasnya semua suara digabung. YouTube dan TikTok: sekitar −14. Merah: terlalu keras.",
 	"timeline.snapping": "Snapping otomatis",
+	"timeline.wordSnappingOn": "Snap ke awal kata",
+	"timeline.wordSnappingOff": "Jangan snap ke awal kata",
 	"timeline.split": "Bagi",
 	"timeline.splitElement": "Bagi elemen",
 	"timeline.moreSplits": "Potongan lain: buang satu sisi, tutup celah, bekukan frame",
