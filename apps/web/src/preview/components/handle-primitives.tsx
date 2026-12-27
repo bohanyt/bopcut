@@ -3,7 +3,8 @@
 import { cn } from "@/utils/ui";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { IconSvgElement } from "@hugeicons/react";
-import { usePreviewCaptureTarget } from "./preview-viewport";
+import { isCoarsePointer } from "@/utils/platform";
+import { usePreviewCaptureTarget, usePreviewViewport } from "./preview-viewport";
 
 export const HANDLE_SIZE = 10;
 export const HANDLE_HIT_AREA_SIZE = 18;
@@ -31,6 +32,24 @@ export function pressAreaShift({ toward, box, rotation, coarse }: {
 	const y = Math.sign(toward.y) * Math.max(0, radius - box.height / 4);
 	const angle = (rotation * Math.PI) / 180;
 	return { x: x * Math.cos(angle) - y * Math.sin(angle), y: x * Math.sin(angle) + y * Math.cos(angle) };
+}
+
+/** The farthest an icon handle moves from its place to stay in view, in screen pixels. */
+const ICON_HANDLE_REACH = 48;
+
+/**
+ * Where an icon handle (turn, feather) goes when its place is just outside the preview: to the edge, wholly in
+ * view. A clip that fills the frame has no room above it at Fit, so its turn handle was out of reach there.
+ * One that is farther away stays where it is: its box is zoomed or moved out of view.
+ */
+export function iconHandlePlace({ screen, view, radius }: {
+	screen: { x: number; y: number };
+	view: { width: number; height: number };
+	radius: number;
+}): { x: number; y: number } {
+	const inside = (value: number, size: number) => Math.max(radius, Math.min(size - radius, value));
+	const place = { x: inside(screen.x, view.width), y: inside(screen.y, view.height) };
+	return Math.hypot(place.x - screen.x, place.y - screen.y) <= ICON_HANDLE_REACH ? place : screen;
 }
 
 export function getResizeCursor({ angleDeg }: { angleDeg: number }): string {
@@ -226,9 +245,10 @@ export function IconHandle({
 	onPointerMove: (event: React.PointerEvent) => void;
 	onPointerUp: (event: React.PointerEvent) => void;
 }) {
+	const { viewSize } = usePreviewViewport();
 	return (
 		<HandleButton
-			screen={screen}
+			screen={iconHandlePlace({ screen, view: viewSize, radius: isCoarsePointer() ? COARSE_HIT_AREA_SIZE / 2 : ICON_HANDLE_RADIUS })}
 			hitAreaSize={ICON_HANDLE_RADIUS * 2}
 			onPointerDown={onPointerDown}
 			onPointerMove={onPointerMove}

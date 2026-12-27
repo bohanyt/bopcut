@@ -38,7 +38,7 @@ afterEach(async () => {
 });
 
 /** A selected 1920 × 1080 clip in the middle of its frame, shown at `scale`: its box and its handles' press areas, from the middle. */
-async function shown(scale: number, params: VideoElement["params"] = {}) {
+async function shown(scale: number, params: VideoElement["params"] = {}, viewSize = { width: 10_000, height: 10_000 }) {
 	EditorCore.reset();
 	const editor = EditorCore.getInstance();
 	editor.save.stop();
@@ -57,8 +57,9 @@ async function shown(scale: number, params: VideoElement["params"] = {}) {
 	editor.selection.setSelectedElements({ elements: [{ trackId: "t-main", elementId: "clip" }] });
 	const viewport = {
 		pointerCapture: new PreviewPointerCapture(),
-		canvasToOverlay: ({ canvasX, canvasY }: { canvasX: number; canvasY: number }) => ({ x: (canvasX - 960) * scale, y: (canvasY - 540) * scale }),
+		canvasToOverlay: ({ canvasX, canvasY }: { canvasX: number; canvasY: number }) => ({ x: viewSize.width / 2 + (canvasX - 960) * scale, y: viewSize.height / 2 + (canvasY - 540) * scale }),
 		getDisplayScale: () => ({ x: scale, y: scale }),
+		viewSize,
 	};
 	const { createRoot } = await import("react-dom/client");
 	root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
@@ -68,7 +69,7 @@ async function shown(scale: number, params: VideoElement["params"] = {}) {
 	const handles = [...dom.document.querySelectorAll("button")].map((button) => {
 		const { style } = button as unknown as HTMLElement;
 		const drawn = /translate\((-?[\d.e-]+)px, (-?[\d.e-]+)px\)/.exec((button.firstElementChild as unknown as HTMLElement).style.transform);
-		const [x, y, size] = [Number.parseFloat(style.left), Number.parseFloat(style.top), Math.max(Number.parseFloat(style.width), coarse ? 32 : 0)];
+		const [x, y, size] = [Number.parseFloat(style.left) - viewSize.width / 2, Number.parseFloat(style.top) - viewSize.height / 2, Math.max(Number.parseFloat(style.width), coarse ? 32 : 0)];
 		return { x, y, size, drawnX: x + Number(drawn?.[1] ?? 0), drawnY: y + Number(drawn?.[2] ?? 0) };
 	});
 	/** Whether a press this far from the middle lands on a handle. */
@@ -97,6 +98,25 @@ test("the middle of a small box stays free of its handles, so a press there move
 	// A box with room keeps them centred on its edge.
 	const { handles } = await shown(0.2);
 	expect(handles.every(({ x, y, drawnX, drawnY }) => x === drawnX && y === drawnY)).toBe(true);
+});
+
+test("a clip that fills the frame at Fit has its turn handle inside the preview", async () => {
+	// The frame with 9 px of room above and below, as Fit leaves it.
+	const view = { width: 1100, height: 558 };
+	for (coarse of [false, true]) {
+		const radius = coarse ? 16 : 10;
+		const { handles } = await shown(0.5, {}, view);
+		const turn = handles.at(-1);
+		expect([turn?.x, turn?.y]).toEqual([0, radius - view.height / 2]);
+		await act(async () => { root.unmount(); });
+		dom.document.body.innerHTML = "";
+	}
+	coarse = false;
+	// With room it stands above the box; far out of view (zoomed in) it stays with its box.
+	expect((await shown(0.2, {}, view)).handles.at(-1)?.y).toBe(-108 - 24);
+	await act(async () => { root.unmount(); });
+	dom.document.body.innerHTML = "";
+	expect((await shown(2, {}, view)).handles.at(-1)?.y).toBe(-1080 - 24);
 });
 
 test("a turned box moves them along its own sides", () => {
