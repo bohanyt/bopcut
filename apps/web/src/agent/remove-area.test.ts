@@ -248,11 +248,16 @@ test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))("ffmpeg itself: a log
 	const make = (name: string, logo: boolean) => runProcess("ffmpeg", ["-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "gradients=size=320x180:rate=25:duration=3:c0=0x305070:c1=0x90a0b0:x0=0:y0=0:x1=319:y1=179:speed=0.00001",
 		"-f", "lavfi", "-i", "testsrc=size=60x40:rate=25:duration=3", "-filter_complex", `[1]select='eq(n,0)',loop=-1:1,setpts=N/25/TB,trim=duration=3[logo];[0][logo]overlay=x='${logo ? "40+60*t" : "-100"}':y='70+20*sin(t*2)',format=yuv420p[out]`, "-map", "[out]", "-t", "3", "-c:v", "libx264", "-crf", "10", "-y", path.join(root, name)]);
 	await Promise.all([make("slides.mp4", true), make("bare.mp4", false)]);
-	const result = await removeAreaCommand({ name: "slid", file: "slides.mp4", area: { x: 100, y: 70 + 20 * Math.sin(2), width: 60, height: 40 }, follow: 1, replace: true },
-		root, AbortSignal.timeout(60_000), { runner: runProcess, ffmpeg: ["ffmpeg"], ffprobe: ["ffprobe"] });
-	expect(result).toMatchObject({ followed: true, lost: 0, width: 320, height: 180 });
-	const { stderr } = await runProcess("ffmpeg", ["-nostdin", "-hide_banner", "-i", path.join(root, result.cleaned), "-i", path.join(root, "bare.mp4"), "-lavfi", "psnr", "-f", "null", "-"]);
-	expect(Number(/min:([\d.]+)/.exec(stderr)![1])).toBeGreaterThan(38);
+	// The same video as cut from a stream: its first frame is at 5 s by the file's own times, which are the editor's.
+	await runProcess("ffmpeg", ["-nostdin", "-hide_banner", "-loglevel", "error", "-i", path.join(root, "slides.mp4"), "-c", "copy", "-output_ts_offset", "5", "-y", path.join(root, "late.mkv")]);
+	const area = { x: 100, y: 70 + 20 * Math.sin(2), width: 60, height: 40 };
+	for (const [file, begins] of [["slides.mp4", 0], ["late.mkv", 5]] as const) {
+		const result = await removeAreaCommand({ name: `slid-${begins}`, file, area, follow: begins + 1, replace: true },
+			root, AbortSignal.timeout(60_000), { runner: runProcess, ffmpeg: ["ffmpeg"], ffprobe: ["ffprobe"] });
+		expect(result).toMatchObject({ followed: true, lost: 0, width: 320, height: 180, start: begins });
+		const { stderr } = await runProcess("ffmpeg", ["-nostdin", "-hide_banner", "-i", path.join(root, result.cleaned), "-i", path.join(root, "bare.mp4"), "-lavfi", "psnr", "-f", "null", "-"]);
+		expect(Number(/min:([\d.]+)/.exec(stderr)![1])).toBeGreaterThan(38);
+	}
 }, 60_000);
 
 test("what follows: a video, inside its range, for ten minutes, and not with the fill background", async () => {

@@ -1,17 +1,18 @@
 import { expect, test } from "bun:test";
 import type { GraySource } from "@/reframe/track-through";
-import { followArea, movingFilter, wayExpression } from "./moving-area";
+import type { RemoveFill } from "@/editing/remove-area-fill";
+import { followArea, type MovingArea, movingFilter, wayExpression } from "./moving-area";
 
 const picture = { width: 320, height: 180 };
 const size = { width: 40, height: 30 };
 /** A video of a patterned sign whose top left corner is at `corner(time)`, before a softly shaded wall. */
-const video = (corner: (time: number) => { x: number; y: number }): GraySource => ({
+const video = (corner: (time: number) => { x: number; y: number }, { width, height } = size): GraySource => ({
 	async *frames(times) {
 		for (const time of times) {
 			const { x: left, y: top } = corner(time), data = new Uint8Array(picture.width * picture.height);
 			for (let y = 0; y < picture.height; y++) for (let x = 0; x < picture.width; x++) {
 				const u = Math.floor(x - left), v = Math.floor(y - top);
-				const sign = u >= 0 && u < size.width && v >= 0 && v < size.height;
+				const sign = u >= 0 && u < width && v >= 0 && v < height;
 				data[y * picture.width + x] = sign ? ((u * 7 + v * 13 + ((u >> 2) * (v >> 2) * 29)) % 200) + 30 : 90 + Math.round(x / 8 + y / 12);
 			}
 			yield { time, ...picture, data };
@@ -19,9 +20,9 @@ const video = (corner: (time: number) => { x: number; y: number }): GraySource =
 	},
 	close() {},
 });
-const follow = (corner: (time: number) => { x: number; y: number }, { at = 1, start = 0, end = 2 } = {}) => {
+const follow = (corner: (time: number) => { x: number; y: number }, { at = 1, start = 0, end = 2, fill = "delogo" as RemoveFill, area = size } = {}) => {
 	const { x, y } = corner(at);
-	return followArea({ file: "sign.mp4", picture, area: { x, y, ...size }, at, start, end, signal: new AbortController().signal, source: video(corner) });
+	return followArea({ file: "sign.mp4", picture, area: { x, y, ...area }, fill, at, start, end, signal: new AbortController().signal, source: video(corner, area) });
 };
 /** What FFmpeg works out for an expression at `t`. */
 const worth = (expression: string, t: number): number => new Function("t", "iff", "lt", "gte", "not", "clip", "round", `return ${expression.replaceAll("if(", "iff(")}`)(
@@ -56,14 +57,61 @@ test("what slides out of the picture is covered until all of it is out, and noth
 	// While part of it is out, delogo has nothing to fill from on that side: it is blurred there.
 	const filter = movingFilter(found, "delogo");
 	expect(filter).toMatch(/^delogo=.*:enable='not\(.*\)',split\[whole\]\[part\].*gblur=.*:enable='\(.*\)\*not\(.*\)'$/);
+	const [line, blur] = [...filter.matchAll(/:enable='([^']+)'/g)].map((match) => match[1]);
+	expect([0.5, 1.3, 1.7, 2].map((time) => [worth(line, time), worth(blur, time)])).toEqual([[1, 0], [0, 1], [0, 0], [0, 0]]);
 	expect(movingFilter(found, "pixelate")).not.toContain("delogo");
 	const enable = /:enable='([^']+)'$/.exec(movingFilter(found, "blur"))![1];
-	expect([0.5, 1.2, 1.7].map((time) => worth(enable, time))).toEqual([1, 1, 0]);
+	// Also on a last frame a little after the end of the range.
+	expect([0.5, 1.2, 1.7, 2, 2.01].map((time) => worth(enable, time))).toEqual([1, 1, 0, 0, 0]);
 }, 30_000);
+
+/** Where the cover is at `time`, and whether it is on. */
+const coverAt = (found: MovingArea, time: number) => {
+	const on = /:enable='([^']+)'$/.exec(movingFilter(found, "blur"))?.[1];
+	return { x: worth(wayExpression(found.way, "x", 0, picture.width - found.width), time), on: on ? worth(on, time) === 1 : true };
+};
+
+test("something small is covered up to the edge of the picture, and again when it comes back in", async () => {
+	// Out at 1.17 s, back in from 2.17 s on.
+	const corner = (time: number) => ({ x: time < 1.67 ? 180 + 120 * time : 580.8 - 120 * time, y: 60 });
+	const small = { width: 16, height: 14 };
+	const found = (await follow(corner, { at: 0, end: 3.5, fill: "blur", area: small }))!;
+	expect([found.lost, found.away.length]).toEqual([0, 1]);
+	for (let time = 0; time < 3.5; time += 1 / 30) {
+		const { x } = corner(time), cover = coverAt(found, time);
+		if (x > picture.width + 4) { expect(cover.on).toBe(false); continue; }
+		if (x > picture.width - 4) continue;
+		expect(cover.on).toBe(true);
+		expect(cover.x).toBeLessThanOrEqual(x + 2);
+		expect(Math.min(picture.width, cover.x + found.width)).toBeGreaterThanOrEqual(Math.min(picture.width, x + small.width) - 2);
+	}
+}, 30_000);
+
+test("what stops at the edge of the picture stays covered", async () => {
+	const corner = (time: number) => ({ x: Math.min(286, 180 + 120 * time), y: 60 });
+	const found = (await follow(corner, { at: 0, fill: "blur" }))!;
+	expect(found).toMatchObject({ away: [], lost: 0 });
+	expect(coverAt(found, 1.9).x + found.width).toBe(picture.width);
+}, 30_000);
+
+test("a cover over the whole width of the picture keeps it; only delogo needs pixels beside it", async () => {
+	const across = { x: 0, y: 60, width: 320, height: 40 };
+	const widths = await Promise.all((["blur", "delogo"] as const).map(async (fill) =>
+		(await followArea({ file: "sign.mp4", picture, area: across, fill, at: 0, start: 0, end: 0.2, signal: new AbortController().signal, source: video(() => ({ x: 140, y: 65 })) }))!.width));
+	expect(widths).toEqual([320, 316]);
+}, 30_000);
+
+test("the longest way, in and out of the picture all the time, fits in a Windows command line", async () => {
+	const corner = (time: number) => ({ x: 292 + 36 * Math.sin(time * 5), y: 60 + 40 * Math.sin(time * 7.3) });
+	const found = (await follow(corner, { at: 0, end: 60 }))!;
+	expect(found.way.length).toBeLessThanOrEqual(80);
+	expect(found.over.length).toBeLessThanOrEqual(20);
+	expect(movingFilter(found, "delogo").length).toBeLessThan(27_000);
+}, 60_000);
 
 test("an area with nothing in it to know it by cannot be followed", async () => {
 	const wall = { x: 20, y: 20, width: 60, height: 40 };
-	expect(await followArea({ file: "wall.mp4", picture, area: wall, at: 0, start: 0, end: 1, signal: new AbortController().signal, source: video(() => ({ x: 240, y: 120 })) })).toBeNull();
+	expect(await followArea({ file: "wall.mp4", picture, area: wall, fill: "blur", at: 0, start: 0, end: 1, signal: new AbortController().signal, source: video(() => ({ x: 240, y: 120 })) })).toBeNull();
 }, 30_000);
 
 test("a way of a hundred turns stays a short expression that is quick to work out", () => {
