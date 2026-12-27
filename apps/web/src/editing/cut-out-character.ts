@@ -1,4 +1,4 @@
-// Cut out character in the editor: an anime character or a VTuber out of a video clip or a picture, with no green
+// Cut out character in the editor: an anime character or a VTuber, or anything that is picked, out of a video clip or a picture, with no green
 // screen and nothing to set up. The server cuts it out of the clip's source range in a hidden browser on the graphics
 // card (agent/character-cutout), and the cutout is laid above the clip as Cut out subject lays its own.
 import { CutOutSubjectCommand } from "@/commands/timeline";
@@ -46,13 +46,13 @@ export function framedArea(element: TimelineElement) {
 }
 
 /**
- * Cuts the character out of a video clip or a picture and lays the cutout above it. `picked`: only the one that `area` (in
+ * Cuts the character out of a video clip or a picture and lays the cutout above it. `picked`: only the character or thing that `area` (in
  * fractions of the picture) is around at the second `at` of the file, wherever they go in the clip.
  */
 export function cutOutClipCharacter({ editor, clip, picked, fetchImpl = fetch, everyMs = 1500 }: {
 	editor: EditorCore; clip: ElementRef; picked?: { area: SourceRect; at: number }; fetchImpl?: typeof fetch; everyMs?: number;
 }) {
-	const t = getBrowserTranslator(), run = generateUUID();
+	const t = getBrowserTranslator(), run = generateUUID(), part = t(picked ? "character.pickPart" : "character.part");
 	return runClipTool<CharacterAnswer>({
 		editor, clip, tool: "character", t, fetchImpl, accepts: hasSubject, options: (element) => {
 			if (picked) {
@@ -66,8 +66,8 @@ export function cutOutClipCharacter({ editor, clip, picked, fetchImpl = fetch, e
 		files: (answer, name) => {
 			const picture = answer.cutout.endsWith(".png");
 			return [{
-				path: answer.cutout, name: `${name} · ${t("character.part")}`,
-				fileName: `${safeFileName(name)} ${t("character.part")}.${picture ? "png" : "webm"}`, type: picture ? "image/png" : "video/webm",
+				path: answer.cutout, name: `${name} · ${part}`,
+				fileName: `${safeFileName(name)} ${part}.${picture ? "png" : "webm"}`, type: picture ? "image/png" : "video/webm",
 			}];
 		},
 		command: ([cutout]) => new CutOutSubjectCommand({ ...clip, cutout }),

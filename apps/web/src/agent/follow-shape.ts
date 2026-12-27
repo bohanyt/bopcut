@@ -52,6 +52,15 @@ export function shapesAt({ from, shapes }: Followed, time: number): { near: Int8
 	return { near: shapes.slice(before, after + 1), wide: shapes.slice(Math.max(0, before - 1), after + 2) };
 }
 
+/** The shape at a moment, from the looks on both sides of it, as greys that can be drawn larger: 128 is the edge, and white is surely the thing. */
+export function shapeGreys({ from, shapes }: Followed, time: number, rgba: Uint8ClampedArray) {
+	const at = Math.min(shapes.length - 1, Math.max(0, (time - from) * FOLLOW_RATE)), before = shapes[Math.floor(at)], after = shapes[Math.ceil(at)], part = at - Math.floor(at);
+	for (let i = 0; i < before.length; i++) {
+		rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = 128 + ((before[i] + (after[i] - before[i]) * part) / SURE) * 64;
+		rgba[i * 4 + 3] = 255;
+	}
+}
+
 /** Where the shape is, in the picture's pixels; null when the character is out of sight. */
 export function shapeBox(shape: Int8Array, width: number, height: number): Box | null {
 	const inside = shape.map((value) => (value > 0 ? 1 : 0)), found: { box: Box; size: number }[] = [];
@@ -126,7 +135,7 @@ const GAP = 0.04;
  * Keeps of a fine mask what belongs to the followed shape, given as `shapeColors` drawn at the mask's size. The model is
  * sure that a character beside it is another one, and unsure at loose hair, so those edges stay the fine mask's. Where it is
  * sure of the character, what is half there is made whole, and small gaps (a shoe as dark as the floor) are filled. Changes the mask in place, and gives
- * how much of the shape the mask had, from 0 to 1.
+ * how much of the shape the mask had, from 0 to 1; 1 when the character is out of sight.
  */
 export function keepFollowed(mask: Float32Array, colors: ArrayLike<number>, side: number): number {
 	const sure = (i: number) => Math.min(1, ((colors[i * 4 + 1] - 128) / SURE - 2) / 2), missing = new Uint8Array(mask.length), gaps = new Uint8Array(mask.length);
@@ -144,7 +153,7 @@ export function keepFollowed(mask: Float32Array, colors: ArrayLike<number>, side
 	}
 	patches(missing, 1, side, (pixels) => { if (pixels.length <= GAP * shape) for (const pixel of pixels) gaps[pixel] = 1; });
 	for (let i = 0; i < mask.length; i++) if (sure(i) > mask[i] && near(gaps, i, side)) mask[i] = sure(i);
-	return shape ? both / shape : 0;
+	return shape ? both / shape : 1;
 }
 
 /** The corners of the person's box in the model's picture, `side` pixels square. */
