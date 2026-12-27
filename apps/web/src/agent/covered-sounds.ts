@@ -89,18 +89,21 @@ type FileOf = (mediaId: string) => Promise<{ file: string; track: number } | nul
 /** Its volume at a moment of the timeline, as a factor: its own, that of the compound clips it is in, and its fades. */
 const gainAt = (sound: AudibleSound, time: number) => sound.minimumGain(time - sound.from, time - sound.from);
 
-/** The energy of `sound` in each band and step from `from` on, as it plays there: its place in the file, its speed, its volume and fades. */
-async function energies(sound: AudibleSound, from: number, steps: number, fileOf: FileOf, read: ReadSound, signal: AbortSignal): Promise<Cells | null> {
+/** How many steps there are from `from` to `to`; the last can be a part of one. */
+const stepsIn = (from: number, to: number) => Math.ceil((to - from) / STEP - 1e-6);
+
+/** The energy of `sound` in each band and step from `from` to `to`, as it plays there: its place in the file, its speed, its volume and fades. */
+async function energies(sound: AudibleSound, from: number, to: number, fileOf: FileOf, read: ReadSound, signal: AbortSignal): Promise<Cells | null> {
 	const source = await fileOf(sound.mediaId);
 	if (!source) return null;
 	const inFile = (time: number) => sound.src + sound.speed.sourceAt(Math.min(sound.to, Math.max(sound.from, time)) - sound.from);
-	const start = Math.max(0, inFile(from)), end = inFile(from + steps * STEP);
+	const start = Math.max(0, inFile(from)), end = inFile(to), steps = stepsIn(from, to);
 	if (!(end > start)) return null;
 	const bands = bandEnergy(await read({ ...source, start, duration: end - start }, signal));
 	const at = (time: number) => Math.min(bands[0].length - 1, Math.max(0, Math.round((inFile(time) - start) * RATE)));
 	return bands.flatMap((sums) => Array.from({ length: steps }, (_, i) => {
 		// The part of the step in which it plays.
-		const begin = Math.max(sound.from, from + i * STEP), stop = Math.min(sound.to, from + (i + 1) * STEP), a = at(begin), b = at(stop);
+		const begin = Math.max(sound.from, from + i * STEP), stop = Math.min(sound.to, to, from + (i + 1) * STEP), a = at(begin), b = at(stop);
 		if (b <= a) return 0;
 		return ((sums[b] - sums[a]) / (b - a)) * ((stop - begin) / STEP) * gainAt(sound, (begin + stop) / 2) ** 2;
 	}));
@@ -124,18 +127,18 @@ export async function lostSounds({ root, scenes, media, from, to, fileOf, read =
 	const next = async () => {
 		for (let sound = left.shift(); sound; sound = left.shift()) {
 			signal.throwIfAborted();
-			const { from: start, to: end } = sound, steps = Math.ceil((end - start) / STEP - 1e-6);
+			const { from: start, to: end } = sound;
 			const others = sounds.filter((other) => !same(other, sound) && other.from < end && other.to > start);
 			if (!others.length) continue;
 			try {
-				const own = await energies(sound, start, steps, fileOf, read, signal);
+				const own = await energies(sound, start, end, fileOf, read, signal);
 				if (!own) continue;
 				const rest = own.map(() => 0);
-				for (const other of others) (await energies(other, start, steps, fileOf, read, signal).catch(() => { signal.throwIfAborted(); return null; }))?.forEach((value, i) => { rest[i] += value; });
+				for (const other of others) (await energies(other, start, end, fileOf, read, signal).catch(() => { signal.throwIfAborted(); return null; }))?.forEach((value, i) => { rest[i] += value; });
 				if (Math.max(...own) < SILENT || heardShare(own, rest) >= LOST) continue;
 				let raise = 1;
 				while (raise < MAX_RAISE && heardShare(own, rest, 10 ** (raise / 10)) < HEARD) raise++;
-				const loudest = Math.max(...Array.from({ length: steps }, (_, i) => gainAt(sound, Math.min(end, start + (i + 0.5) * STEP))));
+				const loudest = Math.max(...Array.from({ length: stepsIn(start, end) }, (_, i) => gainAt(sound, (start + i * STEP + Math.min(end, start + (i + 1) * STEP)) / 2)));
 				found.push({ element: clips.get(sound.element.id.split("/").at(-1)!) ?? sound.element, at: start, raise, fits: 20 * Math.log10(loudest) + raise <= VOLUME_DB_MAX + 0.05 });
 			} catch {
 				// A file that cannot be read is told where it is used, not here.

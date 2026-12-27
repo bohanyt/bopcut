@@ -85,7 +85,12 @@ test("the volume it can still get counts the compound clip's, and its keyframes"
 test("a sound over the edge of the asked part is judged by all of it, a click of 20 ms is heard, and too many are said", async () => {
 	const split = scene(sound("one", "voice", 0, 9.9), sound("boom", "boom", 9, 2), sound("two", "voice", 10, 10));
 	expect(await look(split, undefined, undefined, 20, 10)).toHaveLength(1);
-	expect(await look(scene(sound("talk", "voice", 0, 30), sound("click", "boom", 4, 0.02)))).toHaveLength(1);
+	const click = (volume: number, more = {}) => look(scene(sound("talk", "voice", 0, 30), sound("click", "boom", 4, 0.02, { volume, ...more })));
+	expect(await click(0)).toMatchObject([{ raise: 13, fits: true }]);
+	expect(await click(13)).toEqual([]);
+	// At its loudest already, also where it fades out.
+	const loud = await look(scene(sound("talk", "voice", 0, 30, { volume: 20 }), sound("click", "boom", 4, 0.02, { volume: 20, fadeOut: 0.005 })));
+	expect(loud).toMatchObject([{ fits: false }]);
 	const many = await listen(scene(...Array.from({ length: 101 }, (_, i) => sound(`b${i}`, "boom", i * 0.5, 0.2))));
 	expect(lostSoundLines(many)).toEqual(["Only the first 100 short sounds were listened to: check again with from 50 for the others."]);
 });
