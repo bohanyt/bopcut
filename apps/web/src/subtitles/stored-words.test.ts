@@ -3,8 +3,9 @@ import { audio, fixture, getHost, t, video } from "@/timeline/__tests__/compound
 import type { AudioElement, TScene } from "@/timeline";
 import type { TranscriptMedia } from "@/agent/packed-transcript";
 import type { SourceWord } from "@/media/words";
-import { heardScriptTakes, storedTimelineWords, storedWordsCover, wordAt } from "./stored-words";
+import { heardScriptTakes, storedTimelineWords, wordAt } from "./stored-words";
 
+const storedWordsCover = (...timeline: Parameters<typeof storedTimelineWords>) => storedTimelineWords(...timeline) !== null;
 const speech = [{ text: "before", start: 0.2, end: 0.6 }, { text: "Halo", start: 1.2, end: 1.5 }, { text: "semua", start: 1.6, end: 2 }];
 
 /** A take trimmed 1 s in and placed at 2 s, under a music bed. */

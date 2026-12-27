@@ -1500,6 +1500,7 @@ export const en = {
 	"captions.language": "Language",
 	"captions.recognizer": "Recognizer",
 	"captions.wordsPerCaption": "Words per caption",
+	"captions.listenTo": "Listen to",
 	"captions.style": "Caption style",
 	"captions.recognizerService": "Speech-to-text service (Setup)",
 	"captions.recognizerBrowser": "Model in this browser",
