@@ -6,7 +6,7 @@ import { ALL_FORMATS, BlobSource, BufferTarget, CanvasSource, getFirstEncodableV
 import { followCharacter } from "./character-follow";
 import { type Followed, type FollowFile, followViews, keepFollowed, SHAPE_SIDE, shapeColors, shapeGreys, shapesAt } from "./follow-shape";
 import { loadGraph, needGraphicsCard } from "./hidden-model";
-import { objectMask } from "./object-edge";
+import { hasMost, objectMask } from "./object-edge";
 import { type Area, areaBox, characterView, cleanMask, dropSpecks, evenPooling, MASK_SIDE, maskBoxes, overlaidBoxes, type Square, squareAround, steadyMask, wholeView, within } from "./matte-shape";
 
 /** The longest side of the matte: ffmpeg scales it to the picture. */
@@ -15,8 +15,10 @@ const MATTE_SIDE = 1920;
 const LOOKS = [6, 12] as const, LOOK_EVERY = 5;
 /** Above this many frames a second, every second frame keeps the mask before it. */
 const MOST_FPS = 31;
-/** The fine model has at least this share of a picked character that is drawn; anything else is cut along its own colours. */
-const LEAST_DRAWN = 0.3;
+/** A picked thing is a drawn character when the fine model has at least this share of it at each of so many moments; anything else is cut along its own colours. */
+const LEAST_DRAWN = 0.7, DRAWN_LOOKS = 10;
+/** A frame in which the fine model has less than this of a drawn character is cut as anything else is. */
+const LEAST_KEPT = 0.2;
 /** How far the coarse shape's edge may be off, in its own pixels. */
 const COARSE = 1.5;
 
@@ -120,20 +122,23 @@ export async function characterMatte({ video, modelUrl, followUrl, still, area, 
 	report({ stage: "looking for the character" });
 	const picked = area && at !== null ? (still ? first : first + Math.min(Math.max(0, at), Math.max(0, end - first - 0.001))) : null;
 	// A look of the model that follows takes about twice as long as a mask.
-	let ahead = 0, isDrawn = true as boolean;
+	let ahead = 0;
 	const followed = area && picked !== null
 		? await followCharacter({ sink, first, end: still ? first : end, at: picked, box: area, url: followUrl, report: (done, looks) => { ahead = 2 * looks; report({ done: 2 * done, total: ahead + total }); }, check: async (shape) => {
-			const one = { from: picked, shapes: [shape] }, view = followViews(one, width, height)?.at(picked);
-			if (!view) throw new Error("Nothing to cut out was found in this box. Draw it around one whole character or thing.");
-			// The fine model knows drawn characters only.
-			const sample = await sink.getSample(picked);
-			sample?.draw(onFrame, 0, 0, width, height);
-			sample?.close();
-			const mask = await maskOf((context) => drawView(context, frame, view, width, height, true));
-			isDrawn = shapeKeeper(one, width, height)(mask, view, picked) >= LEAST_DRAWN;
+			// Told now, before minutes of work.
+			if (!followViews({ from: picked, shapes: [shape] }, width, height)) throw new Error("Nothing to cut out was found in this box. Draw it around one whole character or thing.");
 		} })
 		: null;
-	const keep = followed && isDrawn && shapeKeeper(followed, width, height), thing = followed && !isDrawn && objectKeeper(followed, frame, width, height), views = followed && followViews(followed, width, height);
+	const views = followed && followViews(followed, width, height), thing = followed && objectKeeper(followed, frame, width, height);
+	// The fine model knows drawn characters only, and can take a rock for one in some frames and not in others.
+	let isDrawn = true;
+	for (let look = 0; views && thing && isDrawn && look < (still ? 1 : DRAWN_LOOKS); look++) {
+		const time = still ? first : first + ((look + 0.5) / DRAWN_LOOKS) * (end - first), view = views.at(time), sample = await sink.getSample(time);
+		sample?.draw(onFrame, 0, 0, width, height);
+		sample?.close();
+		isDrawn = hasMost(await maskOf((context) => drawView(context, frame, view, width, height, true)), thing(view, time), LEAST_DRAWN);
+	}
+	const keep = followed && isDrawn && shapeKeeper(followed, width, height);
 	const part = area && !followed ? areaBox(area, width, height) : null;
 	let viewAt: (time: number) => Square;
 	if (views) {
@@ -196,8 +201,8 @@ export async function characterMatte({ video, modelUrl, followUrl, still, area, 
 		if (still ? !held : timestamp - masked > 1 / MOST_FPS) {
 			masked = timestamp;
 			sample.draw(onFrame, 0, 0, width, height);
-			const view = viewAt(timestamp), mask: Float32Array = thing ? thing(view, timestamp) : await maskOf((context) => drawView(context, frame, view, width, height, true));
-			if (keep) keep(mask, view, timestamp);
+			const view = viewAt(timestamp), fine = thing && !keep ? null : await maskOf((context) => drawView(context, frame, view, width, height, true));
+			const mask: Float32Array = !fine || (thing && keep && keep(fine, view, timestamp) < LEAST_KEPT) ? thing!(view, timestamp) : fine;
 			if (held) {
 				// Masks of a square that moves do not line up.
 				if (before && !views?.moves) steadyMask(before, held.mask, mask);

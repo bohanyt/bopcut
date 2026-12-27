@@ -27,6 +27,13 @@ function around(values: Float32Array, side: number, reach: number): Float32Array
 	return result;
 }
 
+/** Whether a mask has at least the share `least` of a followed thing; also when the thing is out of sight. */
+export function hasMost(mask: Float32Array, thing: Float32Array, least: number): boolean {
+	let whole = 0, both = 0;
+	for (let i = 0; i < thing.length; i++) if (thing[i] >= 0.5) { whole++; if (mask[i] >= 0.5) both++; }
+	return both >= least * whole;
+}
+
 /**
  * The mask of a followed thing. `colors` is the picture as RGBA and `shape` how much each pixel is the thing by the coarse
  * shape, from 0 to 1, both `side` pixels square (an even number). `reach` is how many pixels the coarse edge may be off.

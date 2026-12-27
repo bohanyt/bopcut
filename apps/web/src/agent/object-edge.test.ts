@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { objectMask } from "./object-edge";
+import { hasMost, objectMask } from "./object-edge";
 
 const SIDE = 256, CELL = 12;
 /** A ball of one colour with a shaded side, before a wall with stripes; `off` moves the coarse shape beside it. */
@@ -34,4 +34,10 @@ test("the edge of a coarse shape goes to where the colours change", () => {
 test("where the colours do not tell it apart, the coarse edge stays", () => {
 	const { colors, truth, shape } = scene(0, { ball: [90, 90, 90], wall: [90, 90, 90] });
 	expect(wrong(objectMask(colors.fill(90), shape, SIDE, CELL * 1.5), truth)).toBeLessThan(1.3 * wrong(shape, truth));
+});
+
+test("a mask has most of a thing by the share of it that it has; more around it does not matter", () => {
+	const thing = new Float32Array(100).fill(1, 0, 10), mask = (from: number, to: number) => new Float32Array(100).fill(1, from, to);
+	expect([mask(3, 100), mask(4, 100), mask(0, 10)].map((each) => hasMost(each, thing, 0.7))).toEqual([true, false, true]);
+	expect(hasMost(mask(0, 0), new Float32Array(100), 0.7)).toBe(true);
 });
