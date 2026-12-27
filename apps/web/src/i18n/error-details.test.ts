@@ -34,6 +34,10 @@ test("preserves interpolation values and unknown diagnostics", () => {
 	expect(localizeErrorDetail("the live stream no longer goes back to 1:08:10.5; it can give 2:08:20 to 3:08:20 now, and the rest once its replay is available", t))
 		.toBe("Siaran langsungnya sudah tidak bisa mundur ke 1:08:10.5. Sekarang yang bisa diambil 2:08:20 sampai 3:08:20, sisanya setelah rekamannya tersedia.");
 	expect(localizeErrorDetail("Storage failed (500): EBUSY", t)).toBe("Penyimpanan gagal (HTTP 500): EBUSY");
+	expect(localizeErrorDetail('Storage failed (400): {"error":"Error: Invalid id"}', t)).toBe("Penyimpanan gagal (HTTP 400): Error: Invalid id");
+	// A full disk is said in words, for a save and for an import.
+	for (const [status, error] of [[400, "Error: ENOSPC: no space left on device, write"], [507, "The disk with the projects folder is full (0 MB free): /data. Free some space, then import the file again."]])
+		expect(localizeErrorDetail(`Storage failed (${status}): ${JSON.stringify({ error })}`, t)).toBe(t("storage.diskFull"));
 	expect(localizeErrorDetail("EIO", t)).toBe("EIO");
 	// Said under a refused import's name (#1434).
 	expect(localizeErrorDetail("The file does not have a finite audio duration", t)).toBe("Durasi audio dalam file ini tidak valid");

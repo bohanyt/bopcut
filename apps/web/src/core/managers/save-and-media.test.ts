@@ -855,6 +855,12 @@ describe("failed saves", () => {
 		expect(agentReadiness()).toMatchObject({ ready: true, saveError: null });
 	});
 
+	test("are retried while the disk is full, until it has room", async () => {
+		const { editor, calls } = await dirty(6, 'Storage failed (400): {"error":"Error: ENOSPC: no space left on device, write"}');
+		await until(() => !editor.save.getIsDirty());
+		expect(calls()).toBe(7);
+	});
+
 	test("of a closed project are retried while the server does not answer, until it does", async () => {
 		const { editor, calls } = await dirty(6, SERVER_AWAY);
 		editor.project.closeProject();

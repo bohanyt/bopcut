@@ -3,6 +3,7 @@ import { getBrowserTranslator } from "@/i18n/browser";
 import type { EditorCore } from "@/core";
 import type { TProject } from "@/project/types";
 import { ProjectSaveConflict, SERVER_AWAY, SYNC_RELOAD, type ProjectSaveRevision } from "@/services/storage/disk-adapter";
+import { saysDiskFull } from "@/services/storage/disk-full";
 import { isTimelineGestureActive, subscribeTimelineGestures } from "@/timeline/gesture-state";
 import { isPageWorkActive, subscribePageWork } from "@/core/page-work";
 import { toast } from "sonner";
@@ -406,8 +407,9 @@ export class SaveSession {
 				const delays = this.host.retryDelaysMs();
 				const last = this.failures >= delays.length;
 				// The editor's server is away (an update, a restart): the project is saved when it is back, also
-				// one switched away from meanwhile (its edits exist only in this page).
-				retryIn = delays[this.failures] ?? (error === SERVER_AWAY ? this.host.outageDelayMs() : null);
+				// one switched away from meanwhile (its edits exist only in this page). So it is once a full disk
+				// has room again.
+				retryIn = delays[this.failures] ?? (error === SERVER_AWAY || saysDiskFull(error) ? this.host.outageDelayMs() : null);
 				this.failures++;
 				for (const fail of [...this.failureWaiters]) fail();
 				const t = getBrowserTranslator();
