@@ -70,8 +70,8 @@ export interface PlayheadConfig {
 	getPlayheadEl: () => HTMLDivElement | null;
 	getSceneTracks: () => SceneTracks;
 	getSceneBookmarks: () => Bookmark[];
-	/** Beats that are shown on clips. */
-	getBeats?: () => SnapPoint[];
+	/** What is heard on the timeline: shown beats and the words of captions. */
+	getHeard?: () => SnapPoint[];
 	seek: (time: MediaTime) => void;
 	pause: () => void;
 	setScrubbing: (isScrubbing: boolean) => void;
@@ -363,7 +363,7 @@ export class PlayheadController {
 								() => getElementEdgeSnapPoints({ tracks }),
 								() => getBookmarkSnapPoints({ bookmarks }),
 								() => getAnimationKeyframeSnapPointsForTimeline({ tracks }),
-								() => this.config.getBeats?.() ?? [],
+								() => this.config.getHeard?.() ?? [],
 							],
 						}),
 					}),

@@ -42,7 +42,7 @@ export function resolveIndexedSnap({
 		const point = points[pointIndex];
 		if (point.time > targetTime + maxSnapDistance) break;
 		const distance = Math.abs(targetTime - point.time);
-		if (distance > maxSnapDistance) continue;
+		if (distance > Math.min(maxSnapDistance, point.reach ?? Infinity)) continue;
 		if (distance < closestDistance || (distance === closestDistance && pointIndex < closest)) {
 			closestDistance = distance;
 			closest = pointIndex;

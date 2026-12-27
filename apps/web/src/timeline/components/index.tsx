@@ -17,6 +17,7 @@ import {
 	SlidersVerticalIcon,
 	VolumeHighIcon,
 	VolumeOffIcon,
+	MagnetIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import { openTrackSound, trackEffectNames } from "@/components/editor/panels/properties/components/track-sound-panel";
@@ -105,6 +106,7 @@ import { useEdgeScrollDrag } from "@/timeline/edge-scroll-drag";
 import { useInitialTrackScroll } from "@/timeline/hooks/use-initial-track-scroll";
 import { useTimelineResize } from "@/timeline/hooks/use-timeline-resize";
 import { useTimelineStore } from "@/timeline/timeline-store";
+import { hasTimedWords } from "@/timeline/word-snap-points";
 import { useEditor } from "@/editor/use-editor";
 import { useClipWindow } from "./use-clip-window";
 import { createTrackClipIndexCache, type TrackClipIndexes } from "./track-clip-index";
@@ -1223,6 +1225,7 @@ function TimelineTrackRows({
 								{t("trackSound.menu")}
 							</ContextMenuItem>
 						)}
+						{hasTimedWords(track) && <WordSnappingItem />}
 						{canTrackBeHidden(track) && (
 							<ContextMenuItem
 								icon={<HugeiconsIcon icon={ViewIcon} />}
@@ -1323,6 +1326,24 @@ export function GapMenuItems({ track, menuTime }: { track: TimelineTrack; menuTi
 				{t("timeline.closeAllGaps")}
 			</ContextMenuItem>
 		</>
+	);
+}
+
+/** The switch for snapping to the words of captions, in the menu of a row that has them. */
+function WordSnappingItem() {
+	const { t } = useI18n();
+	const on = useTimelineStore((state) => state.wordSnappingEnabled);
+	return (
+		<ContextMenuItem
+			data-word-snapping
+			icon={<HugeiconsIcon icon={MagnetIcon} />}
+			onClick={(event: React.MouseEvent) => {
+				event.stopPropagation();
+				useTimelineStore.getState().toggleWordSnapping();
+			}}
+		>
+			{t(on ? "timeline.wordSnappingOff" : "timeline.wordSnappingOn")}
+		</ContextMenuItem>
 	);
 }
 

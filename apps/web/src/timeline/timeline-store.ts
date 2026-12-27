@@ -9,6 +9,9 @@ import { persist } from "zustand/middleware";
 interface TimelineStore {
 	snappingEnabled: boolean;
 	toggleSnapping: () => void;
+	/** The words of captions are snap points too (only while snapping is on). */
+	wordSnappingEnabled: boolean;
+	toggleWordSnapping: () => void;
 	/** Edits close the gap they leave on any track. */
 	rippleEditingEnabled: boolean;
 	toggleRippleEditing: () => void;
@@ -28,6 +31,12 @@ export const useTimelineStore = create<TimelineStore>()(
 
 			toggleSnapping: () => {
 				set((state) => ({ snappingEnabled: !state.snappingEnabled }));
+			},
+
+			wordSnappingEnabled: true,
+
+			toggleWordSnapping: () => {
+				set((state) => ({ wordSnappingEnabled: !state.wordSnappingEnabled }));
 			},
 
 			rippleEditingEnabled: false,
@@ -73,6 +82,7 @@ export const useTimelineStore = create<TimelineStore>()(
 			name: "timeline-store",
 			partialize: (state) => ({
 				snappingEnabled: state.snappingEnabled,
+				wordSnappingEnabled: state.wordSnappingEnabled,
 				rippleEditingEnabled: state.rippleEditingEnabled,
 				mainRippleEnabled: state.mainRippleEnabled,
 			}),
