@@ -7,7 +7,8 @@ import type { Runner } from "@/retrieval/server";
 import { parseArgs } from "../../scripts/agent";
 import { fitArea } from "@/editing/remove-area-fill";
 import { handleToolGet, handleToolPost } from "./tool-route";
-import { MAX_REMOVE_SECONDS, removeAreaCommand, type RemoveAreaInput, removeFilter } from "./remove-area";
+import { MAX_REMOVE_SECONDS, removeAreaCommand, type RemoveAreaInput } from "./remove-area";
+import { removeFilter } from "./remove-filter";
 
 // A stand-in for ffmpeg and ffprobe (CI has no ffmpeg): ffprobe answers from `files` (by name, or the
 // output ffmpeg wrote), and ffmpeg logs its arguments and writes its output as the range it was asked for.
