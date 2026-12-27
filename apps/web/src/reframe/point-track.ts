@@ -4,7 +4,8 @@
  * frame (normalised cross-correlation), so lighting changes do not throw it off. A place further off has
  * to look more alike, and what it looks for keeps a share of the first frame's look: a plain drawn face has
  * two eyes that look the same, and a nose must not wander off to one of them. Where the best match is weak
- * (a hand in front, a cut) the point holds its last place and the sample is marked lost.
+ * (a hand in front, a cut) the point holds its last place and the sample is marked lost. A face that left
+ * the picture or moved too fast is looked for in the whole picture, by all of the face (FaceFinder).
  */
 
 /** One frame of grey values (0–255), row by row, at `time` seconds into the clip. */
@@ -97,6 +98,92 @@ function correlate(frame: GrayFrame, template: Patch, cx: number, cy: number): n
 	return denominator > 1e-6 ? cross / denominator : 0;
 }
 
+/** Half the side of what is known of the face, against the patch around the nose: eyes, hair and chin. */
+const FACE = 2.5;
+/** The face is looked at in every so many pixels, and looked for in steps of so many. */
+const FACE_PIXELS = 4, FACE_STEPS = 3;
+/** From this on it is the face; on real recordings other places stay under 0.5. */
+const IS_FACE = 0.58;
+/** How much more alike another place has to be than where the point is: around a face that turns, the best match is near it. */
+const MORE_ALIKE = 0.15;
+/** How alike the nose itself has to be there: what stands still behind a small face looks the same without it. */
+const NOSE_TOO = 0.45;
+
+/**
+ * Finds the face again anywhere in the picture. The nose alone is too small to be told from the rest of a picture;
+ * all of the face as it was in the first frame is not.
+ */
+class FaceFinder {
+	private readonly half: number;
+	private readonly offsets: { x: number; y: number }[] = [];
+	private readonly face: Float32Array;
+
+	constructor(start: GrayFrame, x: number, y: number, private readonly nose: Patch) {
+		this.half = Math.round(((nose.size - 1) / 2) * FACE);
+		for (let dy = -this.half; dy <= this.half; dy += FACE_PIXELS) for (let dx = -this.half; dx <= this.half; dx += FACE_PIXELS) this.offsets.push({ x: dx, y: dy });
+		this.face = new Float32Array(this.offsets.length);
+		const wide = this.widened(start);
+		for (const [i, offset] of this.offsets.entries()) this.face[i] = wide.data[(y + this.half + offset.y) * wide.width + x + this.half + offset.x];
+		const mean = this.face.reduce((sum, value) => sum + value, 0) / this.face.length;
+		const norm = Math.hypot(...this.face.map((value) => value - mean));
+		for (let i = 0; i < this.face.length; i++) this.face[i] = norm > 1e-6 ? (this.face[i] - mean) / norm : 0;
+	}
+
+	/** The frame with its last pixels going on past its edges: a facecam often cuts the face off. */
+	private widened({ width, height, data }: GrayFrame): { width: number; data: Float32Array } {
+		const wide = width + 2 * this.half, result = new Float32Array(wide * (height + 2 * this.half));
+		for (let y = 0, i = 0; y < height + 2 * this.half; y++) {
+			const row = Math.min(height - 1, Math.max(0, y - this.half)) * width;
+			for (let x = 0; x < wide; x++, i++) result[i] = data[row + Math.min(width - 1, Math.max(0, x - this.half))];
+		}
+		return { width: wide, data: result };
+	}
+
+	/** The most alike place from (left, top) to (right, bottom). */
+	private best(wide: { width: number; data: Float32Array }, places: number[], [left, top, right, bottom]: number[]) {
+		let score = -1, x = left, y = top;
+		const look = (fromX: number, fromY: number, toX: number, toY: number, step: number) => {
+			for (let cy = fromY; cy <= toY; cy += step) for (let cx = fromX; cx <= toX; cx += step) {
+				const at = (cy + this.half) * wide.width + cx + this.half;
+				let sum = 0, squares = 0, cross = 0;
+				for (let i = 0; i < places.length; i++) {
+					const value = wide.data[at + places[i]];
+					sum += value;
+					squares += value * value;
+					cross += value * this.face[i];
+				}
+				const spread = squares - (sum * sum) / places.length;
+				const alike = spread > 1 ? cross / Math.sqrt(spread) : 0;
+				if (alike > score) [score, x, y] = [alike, cx, cy];
+			}
+		};
+		look(left, top, right, bottom, FACE_STEPS);
+		// Between the steps.
+		const beside = FACE_STEPS - 1;
+		look(Math.max(left, x - beside), Math.max(top, y - beside), Math.min(right, x + beside), Math.min(bottom, y + beside), 1);
+		return { score, x, y };
+	}
+
+	/** Where the nose is when the face is clearly somewhere else than within `near` pixels of (x, y); null otherwise. */
+	elsewhere(frame: GrayFrame, x: number, y: number, near: number): { x: number; y: number; score: number } | null {
+		const wide = this.widened(frame), places = this.offsets.map((offset) => offset.y * wide.width + offset.x);
+		const { width, height } = frame, within = (value: number, most: number) => Math.min(most, Math.max(0, value));
+		const here = this.best(wide, places, [within(x - near, width - 1), within(y - near, height - 1), within(x + near, width - 1), within(y + near, height - 1)]);
+		if (here.score >= IS_FACE) return null;
+		const there = this.best(wide, places, [0, 0, width - 1, height - 1]);
+		if (there.score < IS_FACE || there.score < here.score + MORE_ALIKE || Math.max(Math.abs(there.x - x), Math.abs(there.y - y)) <= near) return null;
+		let score = -1, noseX = there.x, noseY = there.y;
+		const reach = 2 * FACE_STEPS;
+		for (let cy = there.y - reach; cy <= there.y + reach; cy++) {
+			for (let cx = there.x - reach; cx <= there.x + reach; cx++) {
+				const alike = correlate(frame, this.nose, cx, cy);
+				if (alike !== null && alike > score) [score, noseX, noseY] = [alike, cx, cy];
+			}
+		}
+		return score >= NOSE_TOO ? { x: noseX, y: noseY, score } : null;
+	}
+}
+
 /**
  * How much detail the patch around a point has (the standard deviation of its grey values): a flat
  * patch (a wall, a colour bar) cannot be followed.
@@ -130,10 +217,11 @@ export function trackPoint({ frames, seed, options = {} }: {
 		return { ...now, values, norm: 1 };
 	};
 
+	const finder = new FaceFinder(start, seedX, seedY, first);
 	const samples: TrackSample[] = new Array(frames.length);
 	samples[seed.index] = { time: start.time, x: seedX, y: seedY, score: 1, lost: false };
 	const run = (step: 1 | -1) => {
-		const template = { ...first, values: first.values.slice() };
+		let template = { ...first, values: first.values.slice() };
 		let x = seedX, y = seedY;
 		for (let index = seed.index + step; index >= 0 && index < frames.length; index += step) {
 			const frame = frames[index];
@@ -144,6 +232,11 @@ export function trackPoint({ frames, seed, options = {} }: {
 				if (1 - far <= worth) break;
 				const score = correlate(frame, look, x + dx, y + dy);
 				if (score !== null && score - far > worth) [worth, best, bestX, bestY] = [score - far, score, x + dx, y + dy];
+			}
+			const again = finder.elsewhere(frame, best >= minScore ? bestX : x, best >= minScore ? bestY : y, search);
+			if (again) {
+				[best, bestX, bestY] = [Math.max(minScore, again.score), again.x, again.y];
+				template = { ...first, values: first.values.slice() };
 			}
 			const found = best >= minScore;
 			if (found) {

@@ -86,6 +86,28 @@ test("the nose of a plain drawn face stays the nose: it does not wander off to a
 	}
 });
 
+test("a face that left the picture is found again where it comes back, far from where it was lost", () => {
+	const at = (index: number) => (index < 12 ? { x: 35, y: 45 + Math.round(2 * Math.sin(index)) } : { x: 88, y: 40 + Math.round(2 * Math.sin(index)) });
+	const gone = (index: number) => index >= 12 && index < 18;
+	const frames = Array.from({ length: 40 }, (_, index) => drawn(index, gone(index) ? { x: -60, y: 45 } : at(index)));
+	const samples = trackPoint({ frames, seed: { index: 0, ...at(0) }, options: { patch: 12, search: 8 } });
+	for (const [index, { x, y, lost }] of samples.entries()) {
+		// Back, it may take two samples: the mouth is wide open in the first.
+		if (index === 18 || index === 19) continue;
+		// After that a blink may hold it for a moment, in its place.
+		if (index < 18) expect(lost).toBe(gone(index));
+		// Gone, it stays where it was last seen.
+		const place = gone(index) ? at(11) : at(index);
+		expect(Math.hypot(x - place.x, y - place.y)).toBeLessThanOrEqual(2);
+	}
+});
+
+test("a small face that walks away is not looked for where it started: the background there looks as before", () => {
+	const frames = Array.from({ length: 40 }, (_, index) => frame(index / 10, { x: 25 + index * 1.8, y: 45 }));
+	const samples = trackPoint({ frames, seed: { index: 0, x: 25, y: 45 }, options: { patch: 6, search: 8 } });
+	for (const [index, { x, lost }] of samples.entries()) expect([lost, Math.abs(x - Math.round(25 + index * 1.8)) <= 1]).toEqual([false, true]);
+});
+
 test("a face in the corner of the picture is followed", () => {
 	const at = (index: number) => ({ x: W - 9 + Math.round(2 * Math.sin(index / 4)), y: H - 8 + Math.round(Math.sin(index / 3)) });
 	const frames = Array.from({ length: 30 }, (_, index) => drawn(index, at(index)));
