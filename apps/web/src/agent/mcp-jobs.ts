@@ -549,15 +549,16 @@ export const upscaleClip = (args: Args, context: JobContext) => {
 /** remove_area: FFmpeg's own filters, so it needs no setting. */
 export const removeArea = (args: Args, context: JobContext) => {
 	const input = rangeInput(args);
-	const { x, y, width, height, fill, preview } = args;
+	const { x, y, width, height, fill, preview, follow } = args;
 	const area = { x, y, width, height };
 	for (const [key, value] of Object.entries(area)) {
 		if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`Pass ${key} in pixels of the picture as it shows.`);
 	}
 	if (fill !== undefined && !isRemoveFill(fill)) throw new Error(`Pass fill as ${FILL_NAMES}.`);
 	if (preview !== undefined && typeof preview !== "boolean") throw new Error("Pass preview as true or false.");
+	if (follow !== undefined && (typeof follow !== "number" || !(follow >= 0))) throw new Error("Pass follow in seconds of the source.");
 	return rangeJob("remove", input, "removing the area", "removing the area",
-		(signal) => removeAreaCommand({ ...input, area: area as { x: number; y: number; width: number; height: number }, ...(fill !== undefined && { fill }), ...(preview === true && { preview }) }, context.filesRoot, signal),
+		(signal) => removeAreaCommand({ ...input, area: area as { x: number; y: number; width: number; height: number }, ...(fill !== undefined && { fill }), ...(preview === true && { preview }), ...(follow !== undefined && { follow }) }, context.filesRoot, signal),
 		context, REMOVE_TIMEOUT_MS);
 };
 

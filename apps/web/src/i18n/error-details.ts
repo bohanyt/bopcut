@@ -44,6 +44,8 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["This needs a graphics card that Chrome or Edge can use, and the hidden browser found none.", "character.noGraphicsCard"],
 	["Cut a character out of at most 5 minutes at a time: pass start and end.", "character.tooLong"],
 	["Follow a character through at most 2 minutes at a time: pass start and end.", "character.pickTooLong"],
+	["There is too little detail in the area to follow it by. Draw it around something with edges or corners, or leave out --follow.", "removeArea.nothingToFollow"],
+	["An area is followed for at most 10 minutes at a time: pass --start and --end.", "removeArea.followTooLong"],
 	["The check was cancelled.", "accounts.checkCancelled"],
 	["yt-dlp did not read any cookies from this browser.", "accounts.noCookiesRead"],
 	["the fetched file could not be read", "retrieval.unreadable"],

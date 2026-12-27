@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useEditor } from "@/editor/use-editor";
 import { useI18n } from "@/i18n/provider";
@@ -31,21 +32,21 @@ export function RemoveAreaHost({ read = readClipPicture }: { read?: typeof readC
 	const { t } = useI18n();
 	const find = useCallback((area: RemoveArea, signal: AbortSignal) => findBackground({ editor, clip: clip!, area, signal }), [editor, clip]);
 	const close = () => useRemoveAreaRequest.setState({ clip: null });
-	const picture = useClipPicture({ editor, clip, read, failed: () => {
+	const shown = useClipPicture({ editor, clip, read, failed: () => {
 		close();
 		toast.error(t("removeArea.noPicture"));
-	} })?.picture;
-	if (!clip || !picture) return null;
+	} });
+	if (!clip || !shown) return null;
 	return (
 		<RemoveAreaDialog
 			key={`${clip.trackId}:${clip.elementId}`}
-			picture={picture}
+			picture={shown.picture}
 			// A picture has no other moments.
 			findBackground={editor.timeline.getElementsWithTracks({ elements: [clip] })[0]?.element.type === "video" ? find : undefined}
 			onCancel={close}
-			onConfirm={({ area, fill }) => {
+			onConfirm={({ area, fill, follow }) => {
 				close();
-				void removeAreaFromClip({ editor, clip, area, fill });
+				void removeAreaFromClip({ editor, clip, area, fill, ...(follow && { follow: shown.at }) });
 			}}
 		/>
 	);
@@ -57,17 +58,22 @@ export function RemoveAreaDialog({ picture, findBackground, onCancel, onConfirm 
 	/** Reads what is behind an area at other moments; without it that fill is not offered. */
 	findBackground?: (area: RemoveArea, signal: AbortSignal) => Promise<FoundBackground>;
 	onCancel: () => void;
-	onConfirm: (choice: { area: RemoveArea; fill: RemoveFill }) => void;
+	/** `follow`: the box goes along with what is in it. */
+	onConfirm: (choice: { area: RemoveArea; fill: RemoveFill; follow: boolean }) => void;
 }) {
 	const { t } = useI18n();
 	const [box, setBox] = useState<SourceRect | null>(null);
 	const [fill, setFill] = useState<RemoveFill>("delogo");
+	const [moves, setMoves] = useState(false);
 	const [dragging, setDragging] = useState(false);
 	const [found, setFound] = useState<FoundBackground | "failed" | null>(null);
 	const { width, height } = picture;
 	const scale = Math.min(1, LONGEST / Math.max(width, height));
 	const area = useMemo(() => box && { x: box.x * width, y: box.y * height, width: box.width * width, height: box.height * height }, [box, width, height]);
 	const usable = area && fitArea(area, width, height, fill) ? area : null;
+	// A picture has no other moments, and the background is taken from around the whole way.
+	const canFollow = !!findBackground && fill !== "background";
+	const follow = canFollow && moves;
 	const wanted = fill === "background" && !dragging ? usable : null;
 
 	useEffect(() => {
@@ -112,7 +118,13 @@ export function RemoveAreaDialog({ picture, findBackground, onCancel, onConfirm 
 							</Button>
 						))}
 					</div>
-					<p className="text-muted-foreground text-xs">{t(fill === "background" ? "removeArea.backgroundNote" : "removeArea.note")}</p>
+					{canFollow && (
+						<label className="flex w-fit items-center gap-2 text-sm">
+							<Checkbox checked={moves} onCheckedChange={(checked) => setMoves(checked === true)} />
+							{t("removeArea.follow")}
+						</label>
+					)}
+					<p className="text-muted-foreground text-xs">{t(fill === "background" ? "removeArea.backgroundNote" : follow ? "removeArea.followNote" : "removeArea.note")}</p>
 					{/* Its place is kept, so the picture does not move under a drag when the words come and go. */}
 					{fill === "background" && (
 						<p role="status" className={cn("min-h-8 text-xs sm:min-h-4", (found === "failed" || background?.steady === false) && "text-caution")}>
@@ -122,7 +134,7 @@ export function RemoveAreaDialog({ picture, findBackground, onCancel, onConfirm 
 				</DialogBody>
 				<DialogFooter>
 					<Button variant="outline" onClick={onCancel}>{t("common.cancel")}</Button>
-					<Button disabled={!usable} onClick={() => usable && onConfirm({ area: usable, fill })}>{t("removeArea.apply")}</Button>
+					<Button disabled={!usable} onClick={() => usable && onConfirm({ area: usable, fill, follow })}>{t("removeArea.apply")}</Button>
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>

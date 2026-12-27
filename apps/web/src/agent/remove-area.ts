@@ -4,16 +4,19 @@
 // area, from other moments of a shot whose camera stands still (clean-plate). The result is AGENT_FILES_ROOT/cleaned/<name>.mp4,
 // with the range's sound and second 0 at the range's start, or cleaned/<name>.png for a picture. The area
 // is in pixels of the picture as it shows (square pixels, as the editor draws it). Meant for footage the
-// person owns.
+// person owns. With `follow`, the area moves with what is under it (moving-area).
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Cancelled } from "@/retrieval/jobs";
 import { runHeavyTool, withToolScratch } from "@/retrieval/process";
-import { blurOf, FILL_NAMES, fitArea, isRemoveFill, MIN_AREA_SIDE, type RemoveArea, type RemoveFill, squaresOf } from "@/editing/remove-area-fill";
+import { FILL_NAMES, fitArea, isRemoveFill, MIN_AREA_SIDE, type RemoveArea } from "@/editing/remove-area-fill";
 import { fileProbeCommand, type Runner, toolsFromEnv } from "@/retrieval/server";
 import { renameWithRetry } from "@/services/storage/server/files";
 import { cleanPlate, momentsFor, pictureBytes, plateStretches, readMomentsArgs, withSurroundings } from "./clean-plate";
+import type { GraySource } from "@/reframe/track-through";
+import { followArea, MAX_FOLLOW_SECONDS, movingFilter } from "./moving-area";
+import { removeFilter } from "./remove-filter";
 import { exists, hasOneSource, type ToolSource, toolFailure, toolSourceFile } from "./tool-source";
 import { agentFilesFolder, relativeOut } from "./voice";
 
@@ -28,27 +31,13 @@ export type RemoveAreaInput = ToolSource & {
 	fill?: string;
 	/** For the fill background: only make cleaned/<name>.png, the background it would put there. */
 	preview?: boolean;
+	/** The second of the source the area was drawn at: it follows what is under it from there, through the range. */
+	follow?: number;
 	/** Source seconds of a video's range (default: the whole file). A picture has none. */
 	start?: number;
 	end?: number;
 	replace: boolean;
 };
-
-/** The FFmpeg filters that remove `area` from a picture whose pixels are already square. */
-export function removeFilter(area: RemoveArea, fill: Exclude<RemoveFill, "background">): string {
-	const { x, y, width, height } = area;
-	if (fill === "delogo") return `delogo=x=${x}:y=${y}:w=${width}:h=${height}`;
-	const crop = `crop=${width}:${height}:${x}:${y}`;
-	const smaller = Math.min(width, height);
-	const covered = fill === "blur"
-		// Three steps: FFmpeg's single one is no real Gaussian, and leaves text readable.
-		? `gblur=sigma=${blurOf(smaller)}:steps=3`
-		: (() => {
-			const block = squaresOf(smaller);
-			return `scale=${Math.max(1, Math.round(width / block))}:${Math.max(1, Math.round(height / block))}:flags=area,scale=${width}:${height}:flags=neighbor`;
-		})();
-	return `split[whole][part];[part]${crop},${covered}[covered];[whole][covered]overlay=${x}:${y}`;
-}
 
 /** Square pixels at the size they show; a video also gets even sides for H.264. */
 const SQUARE_PICTURE = "scale=round(iw*sar):ih,setsar=1";
@@ -56,6 +45,8 @@ const SQUARE_VIDEO = "scale=trunc(iw*sar/2)*2:trunc(ih/2)*2,setsar=1";
 
 type Probed = {
 	width: number; height: number; seconds: number | null; still: boolean;
+	/** By the file's own times, as the editor counts: a recording cut from a stream may start later than 0. Its first moment, and the end of its picture. */
+	begins: number; ends: number;
 	/** How its colours are written, as a browser takes them: an HD video that does not say is BT.709. */
 	matrix: "bt709" | "bt601"; range: "full" | "limited";
 	/** The same as the file says it, for a picture put together of two ("" when it says nothing). */
@@ -72,15 +63,15 @@ async function probe(ffprobe: string[], file: string, runner: Runner, signal: Ab
 	let stdout: string;
 	try {
 		({ stdout } = await runner(ffprobe[0], [...ffprobe.slice(1), "-v", "error", "-select_streams", "v:0",
-			"-show_entries", "stream=width,height,sample_aspect_ratio,duration,color_space,color_range,color_primaries,color_transfer:stream_side_data=rotation:stream_tags=rotate:format=duration,format_name",
+			"-show_entries", "stream=width,height,sample_aspect_ratio,start_time,duration,color_space,color_range,color_primaries,color_transfer:stream_side_data=rotation:stream_tags=rotate:format=start_time,duration,format_name",
 			"-of", "json", file], signal, filesRoot));
 	} catch (error) {
 		if (error instanceof Cancelled || signal.aborted) throw error;
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") throw toolFailure(ffprobe[0], error, "ffprobe", "BOPENCUT_FFPROBE");
 		return null;
 	}
-	type Stream = { width?: number; height?: number; sample_aspect_ratio?: string; duration?: string; color_space?: string; color_range?: string; color_primaries?: string; color_transfer?: string; side_data_list?: { rotation?: number }[]; tags?: { rotate?: string } };
-	let info: { streams?: Stream[]; format?: { duration?: string; format_name?: string } };
+	type Stream = { width?: number; height?: number; sample_aspect_ratio?: string; start_time?: string; duration?: string; color_space?: string; color_range?: string; color_primaries?: string; color_transfer?: string; side_data_list?: { rotation?: number }[]; tags?: { rotate?: string } };
+	let info: { streams?: Stream[]; format?: { start_time?: string; duration?: string; format_name?: string } };
 	try {
 		info = JSON.parse(stdout);
 	} catch {
@@ -97,7 +88,9 @@ async function probe(ffprobe: string[], file: string, runner: Runner, signal: Ab
 	const turned = Math.abs(Math.round(rotation / 90)) % 2 === 1;
 	const [wide, high, sar] = turned ? [stream.height, stream.width, 1 / stored] : [stream.width, stream.height, stored];
 	const seconds = Number(stream.duration ?? info.format?.duration);
+	const begins = Math.max(0, Number(info.format?.start_time) || 0);
 	return {
+		begins, ends: seconds > 0 ? (Number(stream.start_time) || begins) + seconds : Infinity,
 		// As SQUARE_PICTURE and SQUARE_VIDEO size it.
 		width: still ? Math.round(wide * sar) : 2 * Math.trunc(wide * sar / 2),
 		height: still ? high : 2 * Math.trunc(high / 2),
@@ -115,7 +108,8 @@ async function probe(ffprobe: string[], file: string, runner: Runner, signal: Ab
  */
 export async function removeAreaCommand(input: RemoveAreaInput, filesRoot: string, signal: AbortSignal, {
 	runner = runHeavyTool, ffmpeg = toolsFromEnv().ffmpeg, ffprobe = fileProbeCommand(ffmpeg[0]),
-}: { runner?: Runner; ffmpeg?: string[]; ffprobe?: string[] } = {}) {
+	gray,
+}: { runner?: Runner; ffmpeg?: string[]; ffprobe?: string[]; gray?: (file: string) => GraySource } = {}) {
 	if (!cleanedName.test(input.name)) throw new Error("Pass --name with 1-64 letters, digits, - or _.");
 	if (!hasOneSource(input)) throw new Error("Pass a file under AGENT_FILES_ROOT (--file), or a project's media (--project-id with --media).");
 	const fill = input.fill ?? "delogo";
@@ -129,6 +123,11 @@ export async function removeAreaCommand(input: RemoveAreaInput, filesRoot: strin
 	const start = input.start ?? 0;
 	if (!(Number.isFinite(start) && start >= 0) || (input.end !== undefined && !(Number.isFinite(input.end) && input.end > start))) {
 		throw new Error("Pass --start from 0 and an --end after it, in seconds of the source.");
+	}
+	const { follow } = input;
+	if (follow !== undefined) {
+		if (fill === "background") throw new Error("--follow goes with --fill delogo, blur or pixelate. For the background, pass an area over the whole way it goes.");
+		if (!(Number.isFinite(follow) && follow >= start && follow <= (input.end ?? Infinity))) throw new Error("Pass --follow as the second of the source the area is drawn at, inside the range.");
 	}
 	const tooLong = `Remove an area from at most ${MAX_REMOVE_SECONDS / 60} minutes at a time: pass --start and --end.`;
 	if (input.end !== undefined && input.end - start > MAX_REMOVE_SECONDS) throw new Error(tooLong);
@@ -181,6 +180,13 @@ export async function removeAreaCommand(input: RemoveAreaInput, filesRoot: strin
 			throw new Error(`The area ${area.x},${area.y},${area.width},${area.height} is not inside the ${original.width}x${original.height} picture` +
 				` by at least ${MIN_AREA_SIDE} pixels a side${fill === "delogo" ? ", 2 pixels from its edges" : ""}.`);
 		}
+		if (follow !== undefined && original.still) throw new Error(`${source.label} is a picture: nothing moves in it. Leave out --follow.`);
+		// What is followed is found by the file's own times, so the range is taken by them too.
+		const from = follow !== undefined && input.start === undefined ? original.begins : start;
+		const until = Math.min(input.end ?? Infinity, original.ends);
+		if (follow !== undefined && until === Number.POSITIVE_INFINITY) throw new Error(`How long ${source.label} is does not stand in it: pass --end.`);
+		if (follow !== undefined && !(until - Math.max(from, original.begins) <= MAX_FOLLOW_SECONDS)) throw new Error(`An area is followed for at most ${MAX_FOLLOW_SECONDS / 60} minutes at a time: pass --start and --end.`);
+		if (follow !== undefined && (follow > until || follow < original.begins)) throw new Error(`--follow ${follow} is not in ${source.label}, which goes from ${original.begins} to ${until}.`);
 		const ext = original.still || input.preview ? "png" : "mp4";
 		const target = path.join(folder, `${input.name}.${ext}`);
 		if (!input.replace && await exists(target)) {
@@ -189,7 +195,9 @@ export async function removeAreaCommand(input: RemoveAreaInput, filesRoot: strin
 		const out = path.join(scratch, `cleaned.${ext}`);
 		const plate = fill === "background" ? await backgroundOf(fitted) : null;
 		const raw = (size: { width: number; height: number }) => ["-f", "rawvideo", "-pix_fmt", "yuva420p", "-video_size", `${size.width}x${size.height}`];
-		const filter = fill === "background" ? "" : removeFilter(fitted, fill);
+		const moving = follow === undefined ? null : await followArea({ file: source.file, picture: original, area: fitted, fill, at: follow, start: from, begins: original.begins, end: until, ffmpeg, signal: active, ...(gray && { source: gray(source.file) }) });
+		if (follow !== undefined && !moving) throw new Error("There is too little detail in the area to follow it by. Draw it around something with edges or corners, or leave out --follow.");
+		const filter = fill === "background" ? "" : moving ? movingFilter(moving, fill) : removeFilter(fitted, fill);
 		if (plate && input.preview) {
 			await run(ffmpeg, [...quiet, ...raw(fitted), "-i", plate.file, "-frames:v", "1", "-vf", `scale=in_color_matrix=${original.matrix}:in_range=${original.range},format=rgba`, "-y", out],
 				"ffmpeg run that writes the background", "BOPENCUT_FFMPEG");
@@ -198,8 +206,8 @@ export async function removeAreaCommand(input: RemoveAreaInput, filesRoot: strin
 				"ffmpeg run that removes the area", "BOPENCUT_FFMPEG");
 		} else {
 			// Until the end of the file when no end is given (it was checked to fit above).
-			const span = input.end === undefined ? MAX_REMOVE_SECONDS : input.end - start;
-			await run(ffmpeg, [...quiet, "-ss", String(start), "-i", source.file,
+			const span = input.end === undefined ? MAX_REMOVE_SECONDS : input.end - from;
+			await run(ffmpeg, [...quiet, ...(moving ? ["-seek_timestamp", "1"] : []), "-ss", String(from), "-i", source.file,
 				// The background lies over every frame; its one picture stays to the end. Without the source's colours on
 				// it, FFmpeg changes those of the whole video to put the two together.
 				...(plate ? [...raw(fitted), "-framerate", "25", "-i", plate.file] : []), "-t", String(span),
@@ -226,8 +234,10 @@ export async function removeAreaCommand(input: RemoveAreaInput, filesRoot: strin
 		const round = (value: number) => Math.round(value * 1000) / 1000;
 		return {
 			cleaned, source: source.label, fill, area: fitted, width: saved.width, height: saved.height, ...(plate && { steady: plate.steady }), ...(input.preview && { preview: true }),
+			// Seconds in which it was not found, so the cover may be in the wrong place then.
+			...(moving && { followed: true, lost: moving.lost }),
 			// A video's range in the source; a picture has none.
-			...(saved.seconds !== null && { start: round(start), end: round(start + saved.seconds), duration: round(saved.seconds) }),
+			...(saved.seconds !== null && { start: round(from), end: round(from + saved.ends), duration: round(saved.seconds) }),
 			asset: { path: cleaned, type: ext === "png" ? "image" as const : "video" as const, name: `${input.name} cleaned` },
 		};
 	});

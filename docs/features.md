@@ -90,6 +90,7 @@
 - **Cut to the music.** **Show beats** on a song (in its menu or the quick tools) marks each beat on the clip, a bigger dot where a bar starts. Clips, trims and the playhead snap to them, and they stay on the beat when the song is trimmed, moved or sped up. Select clips that follow each other, right-click and pick **Edit > Cut on the beats**: they play one after another, each for one, two, four or eight beats, in one Undo step.
 - **Snap to the words.** Clips, trims, markers and the playhead also snap to where each word of a caption starts, so a cut, a sticker or an effect lands right on the word. A word pulls over a quarter of the way to its neighbour, so there is room to stop between two; Shift moves without snapping. Right-click the empty part of a caption track to turn it off or on.
 - **A voice apart from music or game sound.** Right-click a clip with captions and choose **AI > Separate voice**. It works on your computer without a model; some music stays under the voice. A separation tool you install makes it cleaner. [How to install it](setup.md)
+- **Remove a logo, a text or a passer-by.** Right-click a clip, choose **Picture > Remove a logo, text or passer-by…** and draw a box: it is filled from around it, from the background behind it, blurred or pixelated. Tick **It moves: follow it** and the box goes along with a sliding logo, a face or a number plate. For footage of your own.
 
 ## Editor
 
