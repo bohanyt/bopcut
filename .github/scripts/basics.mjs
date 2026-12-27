@@ -289,7 +289,7 @@ await run("text presets on a phone", async (start) => {
 	const save = page.getByRole("button", { name: "Save", exact: true }).last();
 	check("Save turns on", await save.isEnabled(), "off");
 	await save.tap(); await page.waitForTimeout(800);
-	const apply = page.getByRole("button", { name: /^Apply “Mine”/ }).first();
+	const apply = page.locator("button[title^='Apply “Mine”']").first();
 	await apply.evaluate((button) => { let up = button.parentElement; while (up && up.scrollHeight <= up.clientHeight + 1) up = up.parentElement; if (up) up.scrollTop = up.scrollHeight; }); await page.waitForTimeout(400);
 	const reach = await apply.evaluate((button) => { const { x, y, width, height } = button.getBoundingClientRect(); const top = document.elementFromPoint(x + width / 2, y + height / 2); return { y, height, bottom: y + height, screen: innerHeight, on: button.contains(top) }; });
 	check("at the end of the sheet, the saved style can be tapped", reach.on && reach.bottom <= reach.screen, reach);
