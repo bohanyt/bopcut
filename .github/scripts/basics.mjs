@@ -115,7 +115,7 @@ const seconds = (file) => Number(execFileSync("ffprobe", ["-v", "error", "-show_
 /** The mean colour above the middle of the frame at a moment: inside the clip when the frame is taller, and clear of the caption. */
 const color = (file, at, crop = "iw/4:ih/20:iw*3/8:ih*0.37") => [...ffmpeg("-ss", String(at), "-i", file, "-frames:v", "1", "-vf", `crop=${crop},scale=1:1:flags=area,format=rgb24`, "-f", "rawvideo", "-")];
 /** The brightest level in the lower part of the frame, where captions are. */
-const brightest = (file, at) => Math.max(...ffmpeg("-ss", String(at), "-i", file, "-frames:v", "1", "-vf", "crop=iw:ih/2:0:ih/2,format=gray", "-f", "rawvideo", "-"));
+const brightest = (file, at) => ffmpeg("-ss", String(at), "-i", file, "-frames:v", "1", "-vf", "crop=iw:ih/2:0:ih/2,format=gray", "-f", "rawvideo", "-").reduce((most, level) => Math.max(most, level), 0);
 /** How loud a tone is in a second of the file, against everything else in it. */
 const loudness = (file, at, tone) => {
 	const raw = ffmpeg("-ss", String(at), "-t", "0.5", "-i", file, "-vn", "-ac", "1", "-ar", "48000", "-f", "f32le", "-");
@@ -292,7 +292,7 @@ await run("text presets on a phone", async (start) => {
 	const apply = page.locator("button[title^='Apply “Mine”']").first();
 	await apply.evaluate((button) => button.scrollIntoView({ block: "end" })); await page.waitForTimeout(400);
 	/** Whether a finger in the middle of a button meets that button, and all of it is on the screen. */
-	const reach = (button) => { const { x, y, width, height } = button.getBoundingClientRect(); const top = document.elementFromPoint(x + width / 2, y + height / 2); return { name: button.title || button.textContent, y, height, screen: innerHeight, on: button.contains(top) && y >= 0 && y + height <= innerHeight }; };
+	const reach = (button) => { const { x, y, width, height } = button.getBoundingClientRect(); const top = document.elementFromPoint(x + width / 2, y + height / 2); return { name: button.title || button.textContent, y, height, screen: innerHeight, on: button.contains(top) && y >= 0 && y + height <= innerHeight, over: button.contains(top) ? undefined : top?.outerHTML.slice(0, 200) }; };
 	const saved = await apply.evaluate(reach);
 	check("the saved style can be tapped", saved.on, saved);
 	const last = await apply.evaluateHandle((button) => {
