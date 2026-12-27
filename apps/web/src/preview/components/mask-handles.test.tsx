@@ -72,7 +72,6 @@ async function show(...list: { type: MaskType; mode?: MaskMode }[]) {
 		canvasToOverlay: ({ canvasX, canvasY }: { canvasX: number; canvasY: number }) => ({ x: canvasX, y: canvasY }),
 		screenToCanvas: ({ clientX, clientY }: { clientX: number; clientY: number }) => ({ x: clientX, y: clientY }),
 		getDisplayScale: () => ({ x: 1, y: 1 }),
-		viewSize: { width: 1920, height: 1080 },
 		screenPixelsToLogicalThreshold: () => ({ x: 0, y: 0 }),
 		handlePanPointerDown: () => false,
 	};

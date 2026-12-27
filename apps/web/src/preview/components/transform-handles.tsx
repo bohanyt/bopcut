@@ -22,6 +22,7 @@ import {
 	IconHandle,
 	getResizeCursor,
 	pressAreaShift,
+	turnHandlePlace,
 } from "./handle-primitives";
 import { Rotate01Icon } from "@hugeicons/core-free-icons";
 
@@ -172,7 +173,7 @@ export function TransformHandles({
 			})}
 			<IconHandle
 				icon={Rotate01Icon}
-				screen={rotationHandleScreen}
+				screen={turnHandlePlace({ screen: rotationHandleScreen, view: viewport.viewSize, coarse })}
 				onPointerDown={(event) => handleRotationPointerDown({ event })}
 				onPointerMove={onPointerMove}
 				onPointerUp={onPointerUp}
