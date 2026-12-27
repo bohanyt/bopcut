@@ -48,6 +48,7 @@ import { ACTING_LINES } from "./acting/check-timeline";
 import { HAND_NAMES } from "./acting/hands";
 import { MOVE_JOINTS } from "./acting/moves";
 import { CHECK_LINES, checkProject } from "./check-server";
+import { LOST_LINES } from "./covered-sounds";
 import { PROJECT_MODES } from "@/project/types";
 import { HAIR_STYLES, LOOK_FIELDS, PATTERNS, SKIN_TONES, SLEEVES } from "@/model3d/draw-skin";
 import { JOINT_NAMES } from "@/model3d/own-character";
@@ -542,7 +543,7 @@ export const MCP_TOOLS = [
 	{
 		name: "check", title: "Check a part of the timeline",
 		description: "Looks a saved timeline over as the Export panel does, without drawing frames: text outside the frame or at its edge, words cut at an edit, flashes of a frame or two, and gaps on Main. It also listens: short sounds that nobody hears, because what plays over them is louder. In 3D scenes with characters also the acting: feet that slide, joints that bend wrong or jump, a thing away from its hand, somebody still as a statue, a face out of the picture or under a text. " +
-			`Answers at most ${CHECK_LINES} lines, and ${ACTING_LINES} on the acting, each with what fixes it; checks is empty when all is right. A draft's result already has checks for the part it changed: use this for a part the person names, or before exporting.`,
+			`Answers at most ${CHECK_LINES} lines, ${LOST_LINES} on sounds and ${ACTING_LINES} on the acting, each with what fixes it; checks is empty when all is right. A draft's result already has checks for the part it changed: use this for a part the person names, or before exporting.`,
 		inputSchema: { type: "object", properties: {
 			projectId,
 			from: { type: "number", description: "Seconds on the timeline (default 0)." },

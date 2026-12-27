@@ -3,6 +3,7 @@
 // measures them. A sound is heard where it is louder than all the rest in its own part of the scale: a deep boom comes
 // through a voice that is louder as a whole, so it is compared band by band and moment by moment.
 import { execFile } from "node:child_process";
+import { isPathAnimated } from "@/animation/rule-edits";
 import { ffmpegAudioMap } from "@/media/audio-track";
 import { toolsFromEnv } from "@/retrieval/server";
 import { inBackground } from "@/services/jobs/background";
@@ -27,7 +28,9 @@ const EDGES = [60, 200, 500, 1200, 2800, 7000];
 const SILENT = 1e-6;
 /** Never more than this is asked for, in dB. */
 const MAX_RAISE = 40;
-const MAX_LINES = 6;
+export const LOST_LINES = 6;
+/** How many short sounds one check listens to: each is read with all that plays with it. */
+const MAX_SOUNDS = 100;
 /** How many files are read at a time. */
 const AT_ONCE = 4;
 
@@ -79,7 +82,12 @@ function heardShare(own: Cells, rest: Cells, gain = 1): number {
 	return all > 0 ? over / all : 1;
 }
 
+const same = (a: AudibleSound, b: AudibleSound) => a.element.id === b.element.id && a.from === b.from;
+
 type FileOf = (mediaId: string) => Promise<{ file: string; track: number } | null>;
+
+/** Its volume at a moment of the timeline, as a factor: its own, that of the compound clips it is in, and its fades. */
+const gainAt = (sound: AudibleSound, time: number) => sound.minimumGain(time - sound.from, time - sound.from);
 
 /** The energy of `sound` in each band and step from `from` on, as it plays there: its place in the file, its speed, its volume and fades. */
 async function energies(sound: AudibleSound, from: number, steps: number, fileOf: FileOf, read: ReadSound, signal: AbortSignal): Promise<Cells | null> {
@@ -91,28 +99,33 @@ async function energies(sound: AudibleSound, from: number, steps: number, fileOf
 	const bands = bandEnergy(await read({ ...source, start, duration: end - start }, signal));
 	const at = (time: number) => Math.min(bands[0].length - 1, Math.max(0, Math.round((inFile(time) - start) * RATE)));
 	return bands.flatMap((sums) => Array.from({ length: steps }, (_, i) => {
-		const a = at(from + i * STEP), b = at(from + (i + 1) * STEP), middle = from + (i + 0.5) * STEP;
-		if (b <= a || middle < sound.from || middle > sound.to) return 0;
-		return ((sums[b] - sums[a]) / (b - a)) * sound.minimumGain(middle - sound.from, middle - sound.from) ** 2;
+		// The part of the step in which it plays.
+		const begin = Math.max(sound.from, from + i * STEP), stop = Math.min(sound.to, from + (i + 1) * STEP), a = at(begin), b = at(stop);
+		if (b <= a) return 0;
+		return ((sums[b] - sums[a]) / (b - a)) * ((stop - begin) / STEP) * gainAt(sound, (begin + stop) / 2) ** 2;
 	}));
 }
 
-export type LostSound = { element: TimelineElement; at: number; /** How much louder (dB) it has to be to be heard. */ raise: number };
+export type LostSound = { element: TimelineElement; at: number; /** How much louder (dB) it has to be to be heard. */ raise: number; /** Its volume can go up that far. */ fits: boolean };
 
 /** The short sounds from `from` to `to` (seconds) that what plays with them covers. */
 export async function lostSounds({ root, scenes, media, from, to, fileOf, read = readSound, signal }: {
 	root: TScene; scenes: TScene[]; media: readonly ReviewMedia[]; from: number; to: number; fileOf: FileOf; read?: ReadSound; signal: AbortSignal;
-}): Promise<LostSound[]> {
-	const sounds = audibleSounds(root, scenes, [...media], from, to), lengths = new Map(media.map(({ id, duration }) => [id, duration]));
-	const short = sounds.filter(({ element, mediaId, from: start, to: end }) => element.type === "audio" && end - start <= SHORT && (lengths.get(mediaId) ?? Infinity) <= SHORT_FILE);
+}): Promise<{ lost: LostSound[]; /** From here on nothing was listened to: there were too many. */ until?: number }> {
+	const lengths = new Map(media.map(({ id, duration }) => [id, duration]));
+	const all = audibleSounds(root, scenes, [...media], from, to).filter(({ element, mediaId, from: start, to: end }) => element.type === "audio" && end - start <= SHORT && (lengths.get(mediaId) ?? Infinity) <= SHORT_FILE).sort((a, b) => a.from - b.from);
+	const short = all.slice(0, MAX_SOUNDS);
+	if (!short.length) return { lost: [] };
+	// One that begins before the asked part, or ends after it, is judged by all of it.
+	const sounds = audibleSounds(root, scenes, [...media], Math.min(from, short[0].from), Math.max(to, ...short.map((sound) => sound.to)));
 	// A clip inside a compound clip comes with the compound's volume added and its id before its own: the draft changes the clip itself.
 	const clips = new Map([...scenes, root].flatMap(({ tracks }) => orderedTracks(tracks).flatMap((track) => track.elements.map((element: TimelineElement) => [element.id, element] as const))));
 	const found: LostSound[] = [], left = [...short];
 	const next = async () => {
 		for (let sound = left.shift(); sound; sound = left.shift()) {
 			signal.throwIfAborted();
-			const { from: start, to: end } = sound, steps = Math.max(1, Math.round((end - start) / STEP));
-			const others = sounds.filter((other) => other !== sound && other.from < end && other.to > start);
+			const { from: start, to: end } = sound, steps = Math.ceil((end - start) / STEP - 1e-6);
+			const others = sounds.filter((other) => !same(other, sound) && other.from < end && other.to > start);
 			if (!others.length) continue;
 			try {
 				const own = await energies(sound, start, steps, fileOf, read, signal);
@@ -122,7 +135,8 @@ export async function lostSounds({ root, scenes, media, from, to, fileOf, read =
 				if (Math.max(...own) < SILENT || heardShare(own, rest) >= LOST) continue;
 				let raise = 1;
 				while (raise < MAX_RAISE && heardShare(own, rest, 10 ** (raise / 10)) < HEARD) raise++;
-				found.push({ element: clips.get(sound.element.id.split("/").at(-1)!) ?? sound.element, at: start, raise });
+				const loudest = Math.max(...Array.from({ length: steps }, (_, i) => gainAt(sound, Math.min(end, start + (i + 0.5) * STEP))));
+				found.push({ element: clips.get(sound.element.id.split("/").at(-1)!) ?? sound.element, at: start, raise, fits: 20 * Math.log10(loudest) + raise <= VOLUME_DB_MAX + 0.05 });
 			} catch {
 				// A file that cannot be read is told where it is used, not here.
 				signal.throwIfAborted();
@@ -130,16 +144,18 @@ export async function lostSounds({ root, scenes, media, from, to, fileOf, read =
 		}
 	};
 	await Promise.all(Array.from({ length: AT_ONCE }, next));
-	return found.sort((a, b) => a.at - b.at);
+	return { lost: found.sort((a, b) => a.at - b.at), ...(all.length > MAX_SOUNDS && { until: all[MAX_SOUNDS].from }) };
 }
 
 /** What to do about them, a line each. */
-export function lostSoundLines(lost: readonly LostSound[]): string[] {
-	const lines = lost.map(({ element, at, raise }) => {
+export function lostSoundLines({ lost, until }: { lost: readonly LostSound[]; until?: number }): string[] {
+	const lines = lost.map(({ element, at, raise, fits }) => {
 		const volume = typeof element.params.volume === "number" ? element.params.volume : 0, set = Math.round((volume + raise) * 10) / 10;
 		const match = element.agentId ? `{agentId: ${JSON.stringify(element.agentId)}}` : `{id: ${JSON.stringify(element.id)}}`;
-		const fix = element.animations?.volume ? `raise its volume keyframes by ${raise} dB` : set > VOLUME_DB_MAX ? `lower what plays with it there by ${raise} dB` : `set params.volume ${set}`;
+		const moves = isPathAnimated({ animations: element.animations, propertyPath: "volume" });
+		const fix = !fits || (!moves && set > VOLUME_DB_MAX) ? `lower what plays with it there by ${raise} dB` : moves ? `raise its volume keyframes by ${raise} dB` : `set params.volume ${set}`;
 		return `The sound ${JSON.stringify(element.name)} ${match} at ${Math.round(at * 100) / 100} s is hardly heard under what plays with it: ${fix}, unless it is meant to stay in the background.`;
 	});
-	return lines.length <= MAX_LINES ? lines : [...lines.slice(0, MAX_LINES - 1), `${lines.length - MAX_LINES + 1} more sounds are covered like that, the next at ${Math.round(lost[MAX_LINES - 1].at * 100) / 100} s.`];
+	const said = lines.length <= LOST_LINES ? lines : [...lines.slice(0, LOST_LINES - 1), `${lines.length - LOST_LINES + 1} more sounds are covered like that, the next at ${Math.round(lost[LOST_LINES - 1].at * 100) / 100} s.`];
+	return until === undefined ? said : [...said, `Only the first ${MAX_SOUNDS} short sounds were listened to: check again with from ${Math.floor(until * 100) / 100} for the others.`];
 }
