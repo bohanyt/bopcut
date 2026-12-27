@@ -202,12 +202,13 @@ test("the CLI takes an area, a fill and an hour", () => {
 			area: { x: 10, y: 20, width: 64, height: 32 }, fill: "blur" },
 	});
 	expect(parseArgs(["remove-area", "--name", "clean", "--file", "talk.mp4", "--area", "10,20,64,32", "--fill", "background", "--preview"])).toMatchObject({ input: { fill: "background", preview: true } });
+	expect(parseArgs(["remove-area", "--name", "clean", "--file", "talk.mp4", "--area", "10,20,64,32", "--follow", "3.5"])).toMatchObject({ input: { follow: 3.5 } });
 	// An area that starts left of the picture is a value, not a flag.
 	expect(parseArgs(["remove-area", "--name", "clean", "--file", "talk.mp4", "--area", "-4,10,30,20"]))
 		.toMatchObject({ input: { area: { x: -4, y: 10, width: 30, height: 20 } } });
 	for (const area of [undefined, "10,20,64", "10,,64,32", "a,b,c,d"]) {
 		expect(() => parseArgs(["remove-area", "--name", "clean", "--file", "talk.mp4", ...(area === undefined ? [] : ["--area", area])]))
-			.toThrow("Use remove-area --name NAME (--file PATH | --project-id ID --media NAME) --area X,Y,WIDTH,HEIGHT [--start SECONDS] [--end SECONDS] [--fill delogo|background|blur|pixelate] [--preview]");
+			.toThrow("Use remove-area --name NAME (--file PATH | --project-id ID --media NAME) --area X,Y,WIDTH,HEIGHT [--start SECONDS] [--end SECONDS] [--fill delogo|background|blur|pixelate] [--preview] [--follow SECONDS]");
 	}
 });
 
@@ -242,6 +243,26 @@ test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))("ffmpeg itself: what 
 	for (const plane of ["y", "u", "v"]) expect(Number(new RegExp(`PSNR y:.*?\\b${plane}:([\\d.]+)|PSNR ${plane}:([\\d.]+)`).exec(stderr)?.slice(1).find(Boolean))).toBeGreaterThan(46);
 });
 
+test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))("ffmpeg itself: a logo that moves is gone wherever it goes, and the rest of the picture stays", async () => {
+	// One still picture of a logo, sliding over a soft gradient.
+	const make = (name: string, logo: boolean) => runProcess("ffmpeg", ["-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "gradients=size=320x180:rate=25:duration=3:c0=0x305070:c1=0x90a0b0:x0=0:y0=0:x1=319:y1=179:speed=0.00001",
+		"-f", "lavfi", "-i", "testsrc=size=60x40:rate=25:duration=3", "-filter_complex", `[1]select='eq(n,0)',loop=-1:1,setpts=N/25/TB,trim=duration=3[logo];[0][logo]overlay=x='${logo ? "40+60*t" : "-100"}':y='70+20*sin(t*2)',format=yuv420p[out]`, "-map", "[out]", "-t", "3", "-c:v", "libx264", "-crf", "10", "-y", path.join(root, name)]);
+	await Promise.all([make("slides.mp4", true), make("bare.mp4", false)]);
+	const result = await removeAreaCommand({ name: "slid", file: "slides.mp4", area: { x: 100, y: 70 + 20 * Math.sin(2), width: 60, height: 40 }, follow: 1, replace: true },
+		root, AbortSignal.timeout(60_000), { runner: runProcess, ffmpeg: ["ffmpeg"], ffprobe: ["ffprobe"] });
+	expect(result).toMatchObject({ followed: true, lost: 0, width: 320, height: 180 });
+	const { stderr } = await runProcess("ffmpeg", ["-nostdin", "-hide_banner", "-i", path.join(root, result.cleaned), "-i", path.join(root, "bare.mp4"), "-lavfi", "psnr", "-f", "null", "-"]);
+	expect(Number(/min:([\d.]+)/.exec(stderr)![1])).toBeGreaterThan(38);
+}, 60_000);
+
+test("what follows: a video, inside its range, for ten minutes, and not with the fill background", async () => {
+	await expect(remove({ file: "talk.mp4", follow: 2, fill: "background" })).rejects.toThrow("--follow goes with --fill delogo, blur or pixelate.");
+	await expect(remove({ file: "talk.mp4", follow: 1, start: 2, end: 4 })).rejects.toThrow("inside the range");
+	await expect(remove({ follow: 1, file: "meme.png" })).rejects.toThrow("is a picture: nothing moves in it");
+	await expect(remove({ follow: 1, file: "long.mp4", end: 601 })).rejects.toThrow("An area is followed for at most 10 minutes at a time: pass --start and --end.");
+	expect(runs).toEqual([]);
+});
+
 test("the editor's route: the area and a fill are checked, and each area is its own file", async () => {
 	const media = path.join(root, "stored");
 	const post = (body: Record<string, unknown>, tool: "remove-area" | "upscale" = "remove-area") => handleToolPost(
@@ -255,6 +276,7 @@ test("the editor's route: the area and a fill are checked, and each area is its 
 	for (const body of [{ fill: "blur", preview: true }, { fill: "background", preview: "yes" }]) {
 		expect(await (await post({ ...logo, ...body })).json()).toEqual({ error: "Pass preview as true or false with the fill background only." });
 	}
+	expect(await (await post({ ...logo, fill: "blur", follow: "2" })).json()).toEqual({ error: "Pass follow in seconds of the source, for Remove a logo or text of a video only." });
 	expect(await (await post({ scale: 2, ...logo }, "upscale")).json()).toEqual({ error: wrong });
 	expect(await (await post({ ...logo, fill: "blur", end: MAX_REMOVE_SECONDS + 2 })).json()).toEqual({ error: "This runs on at most 60 minutes at a time: split the clip first." });
 	// Always there: FFmpeg does it.

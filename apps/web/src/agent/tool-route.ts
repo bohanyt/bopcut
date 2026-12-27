@@ -76,7 +76,7 @@ export async function handleToolPost(req: Request, tool: EditorTool, { filesRoot
 	// A few short fields.
 	const read = await readJsonLimited(req, 64 * 1024);
 	const body: unknown = read === TOO_LARGE ? null : read;
-	const { projectId, mediaId, start, end, strength, scale, x, y, width, height, fill, preview, crop } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+	const { projectId, mediaId, start, end, strength, scale, x, y, width, height, fill, preview, follow, crop } = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
 	// A picture has no range to cut out, to upscale or to make a model of, and a 3D model none to give a skeleton.
 	const picture = (tool === "cutout" || tool === "upscale" || tool === "remove-area" || tool === "model3d" || tool === "rig") && start === undefined && end === undefined;
 	if (tool === "model3d" && !picture) return Response.json({ error: "Pass projectId and mediaId of a picture, with no range." }, { status: 400 });
@@ -105,20 +105,23 @@ export async function handleToolPost(req: Request, tool: EditorTool, { filesRoot
 	if (preview !== undefined && !(typeof preview === "boolean" && fill === "background")) {
 		return Response.json({ error: "Pass preview as true or false with the fill background only." }, { status: 400 });
 	}
+	if (follow !== undefined && !(removes && !picture && typeof follow === "number" && follow >= 0)) {
+		return Response.json({ error: "Pass follow in seconds of the source, for Remove a logo or text of a video only." }, { status: 400 });
+	}
 	if (tool === "denoise" && strength === DENOISE_AI && !setting?.trim()) {
 		return Response.json({ error: "Set BOPENCUT_DENOISE_AI to a voice noise reduction command first (see AGENT.md, noise reduction)." }, { status: 400 });
 	}
 	// Each strength, scale or area is its own file, so trying another does not replace the one on the timeline. A
 	// preview is looked at once: the next one of the clip takes its place.
 	const name = clipOutputName(projectId, mediaId, picture ? -1 : start as number, picture ? -1 : end as number) +
-		(tool === "denoise" ? `-${strength as string}` : tool === "stabilize" ? `-${strength as string}${crop === false ? "-edges" : ""}` : tool === "upscale" ? `-x${scale as number}` : preview ? "-background" : removes ? `-${fill as string}-${sides.map((side) => Math.round(side as number)).join("-")}` : "");
+		(tool === "denoise" ? `-${strength as string}` : tool === "stabilize" ? `-${strength as string}${crop === false ? "-edges" : ""}` : tool === "upscale" ? `-x${scale as number}` : preview ? "-background" : removes ? `-${fill as string}-${sides.map((side) => Math.round(side as number)).join("-")}${follow === undefined ? "" : `-from-${Math.round((follow as number) * 1000)}`}` : "");
 	const background: Runner = (command, args, signal, root) => runBackgroundProcess(command, args, signal ?? req.signal, root ?? filesRoot);
 	try {
 		const result = await run({
 			name, projectId, media: mediaId, ...(!picture && { start: start as number, end: end as number }), replace: true,
 			// Checked above for the tool that reads it: Reduce noise's strengths, or Stabilize's (the same, without ai).
 			...(isDenoiseChoice(strength) && { strength: strength as Extract<DenoiseChoice, StabilizeStrength> }), ...(tool === "upscale" && { scale: scale as number }), ...(crop === false && { crop }),
-			area: { x: x as number, y: y as number, width: width as number, height: height as number }, ...(isRemoveFill(fill) && { fill }), ...(preview === true && { preview }),
+			area: { x: x as number, y: y as number, width: width as number, height: height as number }, ...(isRemoveFill(fill) && { fill }), ...(preview === true && { preview }), ...(follow !== undefined && { follow: follow as number }),
 		}, filesRoot, req.signal, { setting, runner: runner ?? background, ...(ffmpeg && { ffmpeg }), ...(ffprobe && { ffprobe }) });
 		return Response.json(result, { headers: { "Cache-Control": "no-store" } });
 	} catch (error) {

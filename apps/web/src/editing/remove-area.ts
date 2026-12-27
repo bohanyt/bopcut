@@ -1,4 +1,4 @@
-// Take a logo, a timestamp or other still text out of a video clip or a picture in the editor: the person
+// Take a logo, a timestamp or other other text out of a video clip or a picture in the editor: the person
 // draws a box over it (components/remove-area-dialog), the server takes the area out of the clip's source
 // range (with a second to spare on each side) or of the picture with FFmpeg, the result comes into Media, and
 // one Undo step makes the clip play it in place of its source.
@@ -34,14 +34,17 @@ export async function findBackground({ editor, clip, area, signal, fetchImpl }: 
 }
 
 /** Takes `area` (pixels of the clip's own picture) out of the clip's file, and makes the clip play the result. */
-export function removeAreaFromClip({ editor, clip, area, fill, fetchImpl }: {
+export function removeAreaFromClip({ editor, clip, area, fill, follow, fetchImpl }: {
 	editor: EditorCore; clip: ElementRef; area: RemoveArea; fill: RemoveFill; fetchImpl?: typeof fetch;
+	/** The second of the source the area was drawn at, when it goes along with what is in it. */
+	follow?: number;
 }) {
 	const t = getBrowserTranslator();
 	const label = t("removeArea.label");
-	return runClipTool<{ cleaned: string; duration?: number }>({
+	return runClipTool<{ cleaned: string; duration?: number; lost?: number }>({
 		editor, clip, tool: "remove-area", t, fetchImpl, accepts: hasPicture, handles: HANDLES,
-		options: { x: area.x, y: area.y, width: area.width, height: area.height, fill },
+		options: { x: area.x, y: area.y, width: area.width, height: area.height, fill, ...(follow !== undefined && { follow }) },
+		detail: ({ lost }) => (lost ? t("removeArea.lost", { seconds: lost }) : null),
 		files: (answer, name) => {
 			const picture = answer.cleaned.endsWith(".png");
 			return [{

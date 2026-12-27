@@ -100,7 +100,7 @@ export function sentRange(element: SeparableClip | ImageElement, handles = 0): S
  * its answer into Media, and executes `command` with them if the clip still plays the same range of the
  * same media. `command` may give null: the files hold nothing to put in.
  */
-export async function runClipTool<Answer extends { duration?: number }>({ editor, clip, sceneId, tool, t, accepts, files, command, fetchImpl = fetch, texts, options, handles = 0, follow }: {
+export async function runClipTool<Answer extends { duration?: number }>({ editor, clip, sceneId, tool, t, accepts, files, command, fetchImpl = fetch, texts, detail, options, handles = 0, follow }: {
 	editor: EditorCore; clip: ElementRef; tool: ClipToolRoute; t: Translate; fetchImpl?: typeof fetch;
 	/** The clip's scene, when the person may open another one meanwhile and `command` still changes this one. */
 	sceneId?: string;
@@ -112,6 +112,8 @@ export async function runClipTool<Answer extends { duration?: number }>({ editor
 	files: (answer: Answer, clipName: string) => ClipToolFile[];
 	command: (parts: ImportedPart[], answer: Answer, sent: SentRange) => Command | null | Promise<Command | null>;
 	texts: (name: string) => ClipToolTexts;
+	/** What the person should look at in this answer, below the notice that it is done. */
+	detail?: (answer: Answer) => string | null;
 	/** For a run of minutes: what it is doing now, read this often while the server works; null leaves the notice as it is. */
 	follow?: { everyMs: number; read: (name: string, signal: AbortSignal) => Promise<string | null> };
 }) {
@@ -178,7 +180,8 @@ export async function runClipTool<Answer extends { duration?: number }>({ editor
 			return;
 		}
 		editor.command.execute({ command: change });
-		toast.success(say.done, { id, duration: 6000, action: undefined });
+		const look = detail?.(answer);
+		toast.success(say.done, { id, duration: look ? 12_000 : 6000, action: undefined, ...(look && { description: look }) });
 	} catch (error) {
 		if (signal.aborted) {
 			if (sessionSignal.aborted) dismissToast(id);

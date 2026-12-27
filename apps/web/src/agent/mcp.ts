@@ -734,11 +734,12 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "remove_area", title: "Remove a logo, a timestamp or a passer-by",
-		description: "Takes a still rectangle (a logo, a timestamp, a channel bug, what passes through it) out of a video, a range of it, or a picture with FFmpeg's own filters: " +
+		description: "Takes a rectangle (a logo, a timestamp, a channel bug, what passes through it) out of a video, a range of it, or a picture with FFmpeg's own filters: " +
 			"fill \"delogo\" (default) fills it from the pixels around it, \"blur\" blurs it and \"pixelate\" turns it into large squares. " +
 			"\"background\" is for someone or something that passes through a video whose camera stands still: it puts there what the same place looks like at other moments. " +
 			"Draw the area around its whole way. What is there for more than half of the time stays, and `steady` false in the result means the camera moves and the background does not fit: " +
 			"look at it first with preview. " +
+			"What moves (a logo that slides, a face or a number plate to blur) is followed with `follow`: the source second at which the area lies over it; `lost` in the result is how many seconds it was not found. " +
 			"The area is in pixels of the picture as it shows (square pixels; a part outside it is left out). It saves cleaned/<name>.mp4 (with the range's sound) " +
 			"or cleaned/<name>.png under the agent files folder. Second 0 is `start` of the source, so a clip that played the source from trimStart T plays the result from T minus start. " +
 			"The result's asset goes into a submit_draft add op as it is. Meant for the person's own footage. Runs as a job like export_video.",
@@ -754,6 +755,7 @@ export const MCP_TOOLS = [
 				width: { type: "number", exclusiveMinimum: 0, description: "The area's width in pixels." },
 				height: { type: "number", exclusiveMinimum: 0, description: "The area's height in pixels." },
 				fill: { type: "string", enum: [...REMOVE_FILLS], description: "How the area is filled (default delogo)." },
+				follow: { type: "number", minimum: 0, description: "The area moves with what is in it, from this source second both ways through the range (at most 10 minutes). Not with fill background." },
 				preview: { type: "boolean", description: "With fill background: only save that background, as cleaned/<name>.png, in a few seconds." },
 				start: { type: "number", minimum: 0, description: "Source seconds where a video's range starts (default 0). A picture takes no range." },
 				end: { type: "number", minimum: 0, description: "Source seconds where it ends (default: the end of the file, at most 60 minutes)." },
