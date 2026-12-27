@@ -5,6 +5,7 @@ import {
 	checkedMediaWaveformFile,
 	decodeMediaWaveform,
 	encodeMediaWaveform,
+	isMediaRevision,
 	isWaveformShape,
 	mediaRevision,
 	projectDir,
@@ -35,10 +36,10 @@ export async function readMediaWaveform(projectId: string, mediaId: string, trac
 	if (index === undefined || !expected) return missing();
 	try {
 		const source = await sourceOf(projectId, mediaId);
-		if (!source || mediaRevision(source) !== expected) return missing();
+		if (!source || !isMediaRevision(expected, mediaRevision(source))) return missing();
 		const file = await checkedMediaWaveformFile(projectId, mediaId, index);
 		const saved = file ? decodeMediaWaveform(await fs.readFile(file)) : null;
-		if (!saved || saved.header.revision !== expected) return missing();
+		if (!saved || !isMediaRevision(saved.header.revision, mediaRevision(source))) return missing();
 		const { sampleRate, totalSamples, bucketSize } = saved.header;
 		return new Response(new Uint8Array(saved.peaks), {
 			headers: {
@@ -94,11 +95,11 @@ export async function storeMediaWaveform(projectId: string, mediaId: string, tra
 	return withProjectLock(projectId, async () => {
 		if (req.signal.aborted) return new Response(null, { status: 499 });
 		const source = await sourceOf(projectId, mediaId);
-		if (!source || mediaRevision(source) !== expected) return new Response(null, { status: 409 });
+		if (!source || !isMediaRevision(expected, mediaRevision(source))) return new Response(null, { status: 409 });
 		const file = await checkedMediaWaveformFile(projectId, mediaId, index, true);
 		if (!file) return new Response(null, { status: 409 });
 		const existing = await fs.readFile(file).then(decodeMediaWaveform, () => null);
-		if (existing?.header.revision !== expected) {
+		if (!isMediaRevision(existing?.header.revision, mediaRevision(source))) {
 			await atomicWrite(file, encodeMediaWaveform({ revision: expected, size: source.size, ...shape }, peaks!), req.signal);
 		}
 		return new Response(null, { status: 204 });

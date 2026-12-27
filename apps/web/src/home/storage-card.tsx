@@ -96,7 +96,7 @@ export function StorageCard() {
 		["frames", t("storageCard.frames"), t("storageCard.framesHint"), usage.frames],
 		["trash", t("storageCard.trash"), t("storageCard.trashHint"), usage.trash],
 	] as const).filter(([what, , , bytes]) => bytes > 0 || what === "proxies");
-	const total = usage ? usage.projects.reduce((sum, { bytes }) => sum + bytes, 0) + usage.proxies + usage.frames + usage.trash + usage.exports + (usage.app?.bytes ?? 0) : 0;
+	const total = usage ? usage.projects.reduce((sum, { bytes }) => sum + bytes, 0) + usage.proxies + usage.frames + usage.trash + usage.exports + (usage.app?.bytes ?? 0) - usage.shared : 0;
 
 	return (
 		<Card data-storage-card>

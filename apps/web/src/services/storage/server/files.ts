@@ -4,6 +4,7 @@ import { audioTrackOf } from "@/media/audio-track";
 import { randomUUID, createHash } from "node:crypto";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { linkFile, linkStoredTwin } from "./shared-media";
 
 export function safeId(id: string): string {
 	if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new Error("Invalid ID");
@@ -137,7 +138,15 @@ export function textRevision(text: string): string {
 }
 
 export function mediaRevision(stat: import("node:fs").Stats): string {
-	return `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+	return `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
+}
+
+/**
+ * Whether what was kept for revision `kept` is still of the file at `now`. Not by the file's change time, which
+ * earlier versions added at the end: it also moves when another project shares the file (shared-media.ts).
+ */
+export function isMediaRevision(kept: unknown, now: string): boolean {
+	return typeof kept === "string" && (kept === now || kept.startsWith(`${now}:`));
 }
 
 export function repairedThumbnailFile(projectId: string, mediaId: string): string {
@@ -365,6 +374,10 @@ export async function receiveMedia(
 		);
 		if (expectedBytes !== undefined && bytes !== expectedBytes)
 			throw new UploadIncomplete(`The upload ended after ${bytes} of ${expectedBytes} bytes`);
+		// Stored in another project already: the room of these bytes is given back.
+		const twin = path.join(path.dirname(temp), `${path.basename(temp).slice(0, -".tmp".length - 36)}${randomUUID()}.tmp`);
+		if (await linkStoredTwin({ projects: path.join(dataRoot(), "projects"), source: temp, target: twin }))
+			await renameWithRetry(twin, temp).catch(() => fs.rm(twin, { force: true }));
 	});
 }
 
@@ -373,13 +386,14 @@ export class SourceChanged extends Error {}
 
 /**
  * Copies a file of this computer in the place of an upload, as receiveMedia. `size` and `modified` (ms)
- * are what the editor read of it: a file changed since, or while it is copied, is refused.
+ * are what the editor read of it: a file changed since, or while it is copied, is refused. `kept`: a file bopcut
+ * keeps (another project's media, a fetched part of an online video), which nothing writes over, so a second name of it is enough.
  */
 export async function receiveMediaCopy(
 	id: string,
 	mediaId: string,
 	metadata: any,
-	{ file, size, modified }: { file: string; size: number; modified: number },
+	{ file, size, modified, kept = false }: { file: string; size: number; modified: number; kept?: boolean },
 ): Promise<ReceivedMedia> {
 	const checkSource = async () => {
 		const stat = await statFile(file);
@@ -388,8 +402,9 @@ export async function receiveMediaCopy(
 	};
 	return receiveInto(id, mediaId, metadata, async (temp) => {
 		await checkSource();
-		// Not a second name of the file (a hard link): writing over it later would change the project's media.
-		await retryTransient(() => fs.copyFile(file, temp, constants.COPYFILE_FICLONE));
+		// Never a second name of a file of the person or an agent (a hard link): writing over it later would change the project's media.
+		const shared = (kept && (await linkFile(file, temp))) || (await linkStoredTwin({ projects: path.join(dataRoot(), "projects"), source: file, target: temp }));
+		if (!shared) await retryTransient(() => fs.copyFile(file, temp, constants.COPYFILE_FICLONE));
 		await checkSource();
 	});
 }

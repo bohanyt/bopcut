@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { isModelCube } from "@/media/media-utils";
-import { atomicWrite, checkedRepairedThumbnailFile, mediaRevision, projectDir, readJson, statFile, withProjectLock } from "./files";
+import { atomicWrite, checkedRepairedThumbnailFile, isMediaRevision, mediaRevision, projectDir, readJson, statFile, withProjectLock } from "./files";
 
 const inlinePattern = /^data:(image\/[a-z0-9][a-z0-9.+-]{0,63})(?:;[a-z0-9-]+=[^;,]*)*(;base64)?,/i;
 const metadataFile = (projectId: string, mediaId: string) =>
@@ -37,7 +37,7 @@ async function readRepairedThumbnail(projectId: string, mediaId: string, metadat
 	const repaired = await readJson(file).catch(() => null);
 	if (!repaired || typeof repaired.thumbnail !== "string") return;
 	const current = revision ?? await sourceRevision(projectId, mediaId, metadata);
-	if (current && repaired.revision === current) return repaired.thumbnail as string;
+	if (current && isMediaRevision(repaired.revision, current)) return repaired.thumbnail as string;
 }
 
 export async function resolveMediaThumbnailReference(projectId: string, mediaId: string, metadata: ThumbnailMetadata) {

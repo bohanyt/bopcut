@@ -67,7 +67,7 @@ let projectFileAnswer = () => Response.json({ id: "p9", name: "Trip", media: fal
 const MB = 1024 * 1024;
 let usage = {
 	projects: [{ id: "big", name: "Big trip", bytes: 1536 * MB, versions: 3 * MB }, { id: "p1", name: "Podcast 12", bytes: 20 * MB, versions: 0 }],
-	proxies: 700 * MB, frames: 40 * MB, exports: 2048 * MB, trash: 0, app: { bytes: 410 * MB, whole: true }, whole: true,
+	proxies: 700 * MB, frames: 40 * MB, exports: 2048 * MB, trash: 0, app: { bytes: 410 * MB, whole: true }, shared: 0, whole: true,
 };
 const usageReads: string[] = [];
 

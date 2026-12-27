@@ -564,20 +564,21 @@ async function handle(
 const agentFilesRoot = () => path.resolve(process.env.AGENT_FILES_ROOT ?? WORKSPACE);
 
 /** The file an import names in X-Media-Agent-File (see DiskAdapter.copyAgentFile): one `/api/agent/file` serves too. */
-async function agentFile(header: string): Promise<{ file: string; size: number; modified: number }> {
+async function agentFile(header: string): Promise<{ file: string; size: number; modified: number; kept: boolean }> {
 	const { path: named, size, modified } = JSON.parse(decodeURIComponent(header)) as Record<string, unknown>;
 	if (typeof named !== "string" || typeof size !== "number" || typeof modified !== "number") throw new Error("Invalid file");
 	const file = await servedFile(insidePath(agentFilesRoot(), named));
 	if (!file) throw new Error("Invalid file");
-	return { file, size, modified };
+	// What bopcut fetched is named by its link and part, and never written over (see full-version.ts).
+	return { file, size, modified, kept: /^retrieved[\\/]/.test(named) };
 }
 
 /** The file another project has under this media id (see DiskAdapter.copyProjectFile). */
-async function projectMediaFile(projectId: string, mediaId: string): Promise<{ file: string; size: number; modified: number }> {
+async function projectMediaFile(projectId: string, mediaId: string): Promise<{ file: string; size: number; modified: number; kept: true }> {
 	const stored = await storedMediaFile(projectId, mediaId);
 	const stat = stored && await statFile(stored.file);
 	if (!stat) throw new Error("The file to copy is missing");
-	return { file: stored.file, size: stat.size, modified: Math.floor(stat.mtimeMs) };
+	return { file: stored.file, size: stat.size, modified: Math.floor(stat.mtimeMs), kept: true };
 }
 
 /** Says which disk is full, and what is left on it. */
