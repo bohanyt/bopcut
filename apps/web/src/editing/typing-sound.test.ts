@@ -53,8 +53,8 @@ test("a typed text gets one sound clip from its first letter, and Undo takes it 
 	// Ten letters in a second: the first at 0.1 s.
 	expect(places()).toEqual([{ mediaId: "sound-1", name: "Hook · typing", startTime: t(2.1) }]);
 	expect(files.map(({ name, type }) => `${name} | ${type}`)).toEqual(["Hook · typing.wav | audio/wav"]);
-	expect(sounds()[0].duration).toBe(t(0.9 + 0.09));
-	expect(files[0].size).toBe(44 + 0.99 * 48_000 * 2);
+	expect(sounds()[0].duration).toBe(t(0.9 + 0.13));
+	expect(files[0].size).toBe(44 + 1.03 * 48_000 * 2);
 	expect(useTypingSound.getState().running).toBe(false);
 	editor.command.undo();
 	expect(sounds()).toEqual([]);

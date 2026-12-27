@@ -1,9 +1,9 @@
-// The sound of typing, made here from noise and a few falling tones: no recorded samples, so nothing to license.
+// The sound of typing, made here from noise: no recorded samples, so nothing to license.
 import type { TypedKey } from "@/text/typing-times";
 
 export const TYPING_RATE = 48_000;
 /** A key rings this long, in seconds. */
-export const KEY_SECONDS = 0.09;
+export const KEY_SECONDS = 0.13;
 /** The loudest a key gets (about -10 dB), so typing stays under a voice. */
 const PEAK = 0.32;
 
@@ -19,38 +19,44 @@ function numbers(seed: number) {
 }
 
 const KINDS = {
-	letter: { pitch: 1, body: 0.55, level: 0.85 },
+	letter: { pitch: 1, body: 1, level: 0.8 },
 	// A wide key: deeper and rounder.
-	space: { pitch: 0.68, body: 0.85, level: 0.95 },
-	back: { pitch: 1.12, body: 0.45, level: 0.75 },
+	space: { pitch: 0.74, body: 1.5, level: 1 },
+	back: { pitch: 1.1, body: 0.85, level: 0.75 },
 } as const;
 
-/** One key at `from`: the tick of the key going down, its low body, and the lighter tick as it comes up. */
+/** Noise rung through a resonance at `hertz`: `sharp` is how much it sings (a key's plastic: hardly). */
+function resonance(hertz: number, sharp: number) {
+	const turn = 2 * Math.PI * hertz / TYPING_RATE, alpha = Math.sin(turn) / (2 * sharp), whole = 1 + alpha;
+	let [in1, in2, out1, out2] = [0, 0, 0, 0];
+	return (value: number) => {
+		const out = (alpha * (value - in2) + 2 * Math.cos(turn) * out1 - (1 - alpha) * out2) / whole;
+		[in2, in1, out2, out1] = [in1, value, out1, out];
+		return out;
+	};
+}
+
+/**
+ * One key at `from`: the key landing (a short knock with a low body under it), and the lighter tick as it comes up.
+ * All of it is noise through broad resonances, never a tone: a tone in each key makes a tune of the typing.
+ */
 function addKey(samples: Float32Array, from: number, kind: TypedKey["kind"], next: () => number) {
 	const { pitch, body, level } = KINDS[kind];
-	const tune = pitch * (0.9 + next() * 0.2);
-	const loud = level * (0.75 + next() * 0.25);
-	const low = 2 * Math.PI * 210 * tune / TYPING_RATE;
-	const mid = 2 * Math.PI * 1150 * tune / TYPING_RATE;
-	const up = Math.round(TYPING_RATE * (0.045 + next() * 0.012));
+	// Fingers differ: each key has a place, a weight and a pace of its own.
+	const tune = pitch * (0.8 + next() * 0.4);
+	const loud = level * (0.45 + next() * 0.55);
+	const weight = body * (0.7 + next() * 0.6);
+	const [low, middle, high] = [resonance(150 * tune, 1.4), resonance(1100 * tune, 0.9), resonance(3200 * tune, 0.8)];
+	const up = Math.round(TYPING_RATE * (0.06 + next() * 0.03)), release = 0.18 + next() * 0.16;
 	const length = Math.min(Math.round(KEY_SECONDS * TYPING_RATE), samples.length - from);
-	let before = 0;
-	let smooth = 0;
 	for (let i = 0; i < length; i++) {
 		const noise = next() * 2 - 1;
-		// Noise without its lowest and highest parts: a tick, not a hiss.
-		smooth += (noise - smooth) * 0.55;
-		const tick = smooth - before;
-		before = smooth;
-		const at = i / TYPING_RATE;
-		const attack = Math.min(1, i / 24);
-		const released = i < up ? 0 : Math.exp(-(i - up) / (TYPING_RATE * 0.0025)) * 0.28;
+		const at = i / TYPING_RATE, risen = (i - up) / TYPING_RATE;
+		// Down, and up again: how hard the key knocks at this moment.
+		const knock = Math.min(1, i / 20) * Math.exp(-at / 0.005) + (risen < 0 ? 0 : release * Math.exp(-risen / 0.003));
+		const thump = Math.min(1, i / 40) * Math.exp(-at / 0.02);
 		const end = Math.min(1, (length - i) / 240);
-		samples[from + i] += loud * end * (
-			tick * (Math.exp(-at / 0.0035) * attack + released) * 0.9
-			+ Math.sin(low * i) * Math.exp(-at / 0.016) * body * attack
-			+ Math.sin(mid * i) * Math.exp(-at / 0.006) * 0.3 * attack
-		);
+		samples[from + i] += loud * end * (middle(noise * knock) + 0.3 * high(noise * knock) + 5 * weight * low(noise * thump));
 	}
 }
 

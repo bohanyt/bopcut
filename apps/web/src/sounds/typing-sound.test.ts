@@ -7,8 +7,8 @@ const loudest = (samples: Float32Array, from: number, to: number) =>
 test("each key is heard at its moment, with quiet between, and no key is louder than -10 dB", () => {
 	const samples = typingSound([{ at: 1.1, kind: "letter" }, { at: 1.4, kind: "space" }, { at: 1.8, kind: "back" }], 1);
 	expect(samples.length / TYPING_RATE).toBeCloseTo(0.8 + KEY_SECONDS, 3);
-	for (const at of [0.1, 0.4, 0.8]) expect(loudest(samples, at, at + 0.01)).toBeGreaterThan(0.1);
-	for (const [from, to] of [[0, 0.099], [0.2, 0.399], [0.5, 0.799]]) expect(loudest(samples, from, to)).toBe(0);
+	for (const at of [0.1, 0.4, 0.8]) expect(loudest(samples, at, at + 0.02)).toBeGreaterThan(0.1);
+	for (const [from, to] of [[0, 0.099], [0.231, 0.399], [0.531, 0.799]]) expect(loudest(samples, from, to)).toBe(0);
 	expect(loudest(samples, 0, 1)).toBeCloseTo(0.32, 3);
 	// It ends without a click.
 	expect(Math.abs(samples[samples.length - 1])).toBeLessThan(0.001);

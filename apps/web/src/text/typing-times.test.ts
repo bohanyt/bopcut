@@ -22,11 +22,11 @@ describe("the keys of a typed text", () => {
 		]);
 	});
 
-	test("letters typed faster than a hand can make fewer keys, never two within 45 ms", () => {
+	test("letters typed faster than a hand can make fewer keys, never two within 80 ms", () => {
 		const keys = typedKeys(text({ "animation.in": "typewriter", "animation.inDuration": 1 }), letters("x".repeat(100)));
-		expect(keys.length).toBeGreaterThan(15);
-		expect(keys.length).toBeLessThan(24);
-		expect(keys.slice(1).every(({ at }, i) => at - keys[i].at >= 0.045)).toBe(true);
+		expect(keys.length).toBeGreaterThan(9);
+		expect(keys.length).toBeLessThan(13);
+		expect(keys.slice(1).every(({ at }, i) => at - keys[i].at >= 0.08)).toBe(true);
 	});
 
 	test("keyframes of the typewriter setting are followed, and a text that is not typed has no keys", () => {

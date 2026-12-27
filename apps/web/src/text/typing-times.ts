@@ -7,8 +7,8 @@ import { textNumber } from "./style";
 /** A key pressed `at` seconds from the clip's start: a letter, a space, or a letter deleted. */
 export type TypedKey = { at: number; kind: "letter" | "space" | "back" };
 
-/** Letters nearer than this sound like one key: nobody types faster, and more clicks a second are a buzz. */
-export const FASTEST_KEY = 0.045;
+/** Letters nearer than this sound like one key: hardly anybody types faster, and more clicks a second are a rattle. */
+export const FASTEST_KEY = 0.08;
 /** How finely the text is looked at, in looks per second: finer than a frame, so clicks do not fall into step with frames. */
 const LOOKS = 240;
 
