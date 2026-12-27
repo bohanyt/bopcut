@@ -541,7 +541,7 @@ export const MCP_TOOLS = [
 	},
 	{
 		name: "check", title: "Check a part of the timeline",
-		description: "Looks a saved timeline over as the Export panel does, without drawing frames: text outside the frame or at its edge, words cut at an edit, flashes of a frame or two, and gaps on Main. In 3D scenes with characters also the acting: feet that slide, joints that bend wrong or jump, a thing away from its hand, somebody still as a statue, a face out of the picture or under a text. " +
+		description: "Looks a saved timeline over as the Export panel does, without drawing frames: text outside the frame or at its edge, words cut at an edit, flashes of a frame or two, and gaps on Main. It also listens: short sounds that nobody hears, because what plays over them is louder. In 3D scenes with characters also the acting: feet that slide, joints that bend wrong or jump, a thing away from its hand, somebody still as a statue, a face out of the picture or under a text. " +
 			`Answers at most ${CHECK_LINES} lines, and ${ACTING_LINES} on the acting, each with what fixes it; checks is empty when all is right. A draft's result already has checks for the part it changed: use this for a part the person names, or before exporting.`,
 		inputSchema: { type: "object", properties: {
 			projectId,
