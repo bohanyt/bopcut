@@ -572,14 +572,14 @@ export function renderText3d({ id, state, transform, moments, canvas, width, hei
 	const isMirrored = ({ scaleX, scaleY }: Transform) => scaleX * scaleY < 0;
 	const mirrored = isMirrored(transform);
 	const side = mirrored ? -1 : 1;
-	// On the picture, from -1 to 1 each way and y up: the text is turned, then scaled, then moved.
+	// On the picture, from -1 to 1 each way and y up: the text is scaled, then turned, then moved, as the flat one is.
 	const poseOf = ({ state, transform: { position, scaleX, scaleY, rotate } }: { state: Model3dState; transform: Transform }): Pose => {
 		const [cos, sin] = [Math.cos((rotate * Math.PI) / 180), Math.sin((rotate * Math.PI) / 180)];
 		return {
 			state, time: 0,
 			moved: new THREE.Matrix4().set(
-				side * scaleX * cos, (side * scaleX * sin * down) / across, 0, (side * position.x) / across,
-				(-scaleY * sin * across) / down, scaleY * cos, 0, -position.y / down,
+				side * scaleX * cos, (side * scaleY * sin * down) / across, 0, (side * position.x) / across,
+				(-scaleX * sin * across) / down, scaleY * cos, 0, -position.y / down,
 				0, 0, 1, 0,
 				0, 0, 0, 1,
 			),

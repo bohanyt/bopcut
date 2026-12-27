@@ -1069,6 +1069,23 @@ test("a text's texture covers only the part of the output it draws on, with the 
 		const largest = got.reduce((most, value, i) => Math.max(most, Math.abs(value - expected[i])), 0);
 		expect(largest).toBeLessThanOrEqual(2);
 	}
+	// Turned, flipped and stretched, its letters fill its box, as a picture fills its own.
+	const { textBox } = await import("./text-box");
+	for (const transform of [{ rotate: 33, scaleX: -2, scaleY: 0.8 }, { rotate: 90, scaleX: 1, scaleY: 2.5 }]) {
+		const { node } = await frameOf({ params: { ...plain, content: "HHHHHH" }, transform });
+		const canvas = createCanvas(640, 360);
+		renderTextToContext({ node, ctx: canvas.getContext("2d") as unknown as CanvasRenderingContext2D });
+		const { cx, cy, width, height, rotation } = textBox({ text: node.resolved!.measuredText, transform: node.resolved!.transform, canvas: renderer });
+		const [cos, sin] = [Math.cos((rotation * Math.PI) / 180), Math.sin((rotation * Math.PI) / 180)], drawn = pixels(canvas);
+		let [across, down] = [0, 0];
+		for (let i = 3; i < drawn.length; i += 4) {
+			if (drawn[i] < 128) continue;
+			const [x, y] = [((i >> 2) % 640) + 0.5 - cx, Math.floor((i >> 2) / 640) + 0.5 - cy];
+			[across, down] = [Math.max(across, Math.abs(x * cos + y * sin)), Math.max(down, Math.abs(y * cos - x * sin))];
+		}
+		expect(across).toBeWithin(0.85 * Math.abs(width / 2), Math.abs(width / 2) + 2);
+		expect(down).toBeWithin(0.4 * Math.abs(height / 2), Math.abs(height / 2) + 2);
+	}
 	// Nothing of it on the output: no texture to draw and no layer.
 	const gone = await frameOf({ transform: { position: { x: 2000, y: 0 } } });
 	expect(gone.texture).toBeUndefined();

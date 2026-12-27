@@ -375,7 +375,7 @@ function resolveVisualState(options: VisualStateOptions): ResolvedVisualNodeStat
 	const contain = Math.min(canvasWidth / sourceWidth, canvasHeight / sourceHeight);
 	const [width, height] = [sourceWidth * contain, sourceHeight * contain];
 	const moments = resolveMoments({
-		clip: { ...params, start: params.timeOffset }, timeAt, filtered: state.effectPasses.length > 0, context, kind: "picture",
+		clip: { ...params, start: params.timeOffset }, timeAt, filtered: state.effectPasses.length > 0, context,
 		box: { left: -width / 2, top: -height / 2, width, height },
 		transformAt: (time) => resolveVisualPlacement(params, { ...context, time })?.transform,
 		momentAt: (time) => visualStateAt({ params, context: { ...context, time }, sourceWidth, sourceHeight, clock: state.localTime }),
@@ -392,13 +392,12 @@ function shutterOf({ shutterAngle: angle, start, duration }: { shutterAngle?: nu
  * A clip with motion blur at the moments of this frame it is drawn at; undefined when it stands still in it.
  * Looking whether it moves only takes its transform; the rest is worked out for a moment that is drawn.
  */
-function resolveMoments({ clip, timeAt, filtered, context, kind, box, transformAt, momentAt, pose }: {
+function resolveMoments({ clip, timeAt, filtered, context, box, transformAt, momentAt, pose }: {
 	clip: { start: number } & Pick<VisualNodeParams, "masks" | "animations" | "effects">;
 	timeAt: (share: number) => number;
 	/** It has effects at the frame's time, its own or the blur of an animation preset. */
 	filtered: boolean;
 	context: ResolveContext;
-	kind: Parameters<typeof placeOnOutput>[1];
 	box: Parameters<typeof travel>[0];
 	transformAt: (time: number) => Transform | undefined;
 	momentAt: (time: number) => ClipMoment | null;
@@ -409,7 +408,7 @@ function resolveMoments({ clip, timeAt, filtered, context, kind, box, transformA
 	const { masks, animations, effects, start } = clip;
 	const places = PROBE_SHARES.flatMap((share) => {
 		const transform = transformAt(timeAt(share));
-		return transform ? [placeOnOutput(transform, kind, renderer)] : [];
+		return transform ? [placeOnOutput(transform, renderer)] : [];
 	});
 	const { shares, reduced } = momentShares({
 		travelled: travel(box, places) + (pose ? poseTravel(PROBE_SHARES.map((share) => pose.at(timeAt(share))), pose.radius) : 0), quick,
@@ -964,7 +963,7 @@ function resolveTextNode({
 	const timeAt = shutterOf({ shutterAngle: node.params.shutterAngle, start, duration }, context);
 	const moments = timeAt && !place
 		? resolveMoments({
-			clip: { ...node.params, start }, timeAt, filtered: effectPasses.length > 0, context, kind: "text", box: measuredText.visualRect,
+			clip: { ...node.params, start }, timeAt, filtered: effectPasses.length > 0, context, box: measuredText.visualRect,
 			transformAt: (time) => stateAt(time).transform,
 			momentAt: (time) => {
 				const { at, then, transform } = stateAt(time);
