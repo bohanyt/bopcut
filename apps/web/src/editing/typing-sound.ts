@@ -39,13 +39,13 @@ export async function addTypingSound({ editor, clip }: { editor: EditorCore; cli
 	useTypingSound.setState({ running: true });
 	try {
 		const name = typingName(found.name);
-		const { canvasSize, fps } = editor.project.getActive().settings;
-		const sounds = textTyping({ element: found, canvasHeight: canvasSize.height, fps });
+		const { fps } = editor.project.getActive().settings;
+		const sounds = textTyping({ element: found, canvasHeight: editor.project.getCanvasSize().height, fps });
 		if (!sounds.length) {
 			toast.info(t("typingSound.nothing"), { duration: 5000 });
 			return;
 		}
-		const laid = typingLaid({ tracks: editor.scenes.getActiveScene().tracks, name, starts: sounds.map((typing) => typingStart(found, typing)) });
+		const laid = typingLaid({ tracks: editor.scenes.getActiveScene().tracks, text: found, name, starts: sounds.map((typing) => typingStart(found, typing)) });
 		const commands: Command[] = laid.length ? [new DeleteElementsCommand({ elements: laid.map(({ trackId, element }) => ({ trackId, elementId: element.id })) })] : [];
 		for (const typing of sounds) {
 			const startTime = typingStart(found, typing), duration = mediaTimeFromSeconds({ seconds: typingSeconds(typing) });

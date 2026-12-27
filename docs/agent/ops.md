@@ -431,7 +431,7 @@ Sound effects for a whole track: every clip on it goes through them together, af
 
 The clicks of a typed text (typewriter), one per letter, as a sound clip under it. Again after the text changed: the sound at the same moment is replaced.
 
-- Fields: match: the text (it may be added earlier in the draft); volume? dB; track?, agent_id?.
+- Fields: match: the text (it may be added earlier in the draft); volume? dB; track? {name}, agent_id?.
 - More: [audio](audio.md)
 
 ```json

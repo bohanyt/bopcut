@@ -23,9 +23,16 @@ export const typingSeconds = ({ keys, from }: TextTyping): number => Math.ceil((
 /** Where its sound starts on the text's timeline. */
 export const typingStart = (element: TextElement, { from }: TextTyping): MediaTime => addMediaTime({ a: element.startTime, b: mediaTimeFromSeconds({ seconds: from }) });
 
-/** The sounds of this name that were laid at the same moments before: they make way for the new ones. Not on a locked track, nor a locked clip. */
-export function typingLaid({ tracks, name, starts }: { tracks: SceneTracks; name: string; starts: readonly number[] }): { trackId: string; element: AudioElement }[] {
+/**
+ * The sounds of this name that were laid at the same moments before: they make way for the new ones. Not on a locked
+ * track, nor a locked clip. When another text of the same name starts with this one, they may be its sounds: only one
+ * with the agent id of the new ones goes.
+ */
+export function typingLaid({ tracks, text, name, starts, agentIds = [] }: {
+	tracks: SceneTracks; text: TextElement; name: string; starts: readonly number[]; agentIds?: readonly string[];
+}): { trackId: string; element: AudioElement }[] {
+	const twin = [...tracks.overlay, tracks.main].some((track) => track.elements.some((other) => other.type === "text" && other.id !== text.id && other.name === text.name && other.startTime === text.startTime));
 	return tracks.audio.flatMap((track) => (track.locked ? [] : track.elements)
-		.filter((element): element is AudioElement => element.type === "audio" && element.name === name && !element.locked && starts.includes(element.startTime))
+		.filter((element): element is AudioElement => element.type === "audio" && element.name === name && !element.locked && starts.includes(element.startTime) && (!twin || (!!element.agentId && agentIds.includes(element.agentId))))
 		.map((element) => ({ trackId: track.id, element })));
 }

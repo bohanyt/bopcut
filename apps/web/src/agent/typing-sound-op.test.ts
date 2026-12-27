@@ -70,6 +70,26 @@ test("a text inside a compound clip has its sound in there", () => {
 	expect(heard(scenes.find(({ id }) => id === (card as unknown as { sceneId: string }).sceneId)!.tracks)).toEqual([["Typing", "Hook · typing", t(0.1), undefined, 0]]);
 });
 
+test("another text of the same name that starts with it keeps its own sound", () => {
+	const twin = { ...hook(2, "Other"), element: { ...hook(2, "Other").element, name: "Hook" } };
+	const both = run([hook(), twin, typing({ agent_id: "clicks" }), typing({ match: { agentId: "other" }, agent_id: "clicks-b" })]);
+	expect(heard(both.scenes[0].tracks).map(([track, , , id]) => [track, id])).toEqual([["Typing", "clicks"], ["Typing 2", "clicks-b"]]);
+	const again = run([typing({ agent_id: "clicks", volume: -9 })], { scenes: both.scenes });
+	expect(again.results[0]).toMatchObject({ ok: true, replaced: 1 });
+	expect(heard(again.scenes[0].tracks).map(([, , , id, volume]) => [id, volume]).sort()).toEqual([["clicks", -9], ["clicks-b", 0]]);
+});
+
+test("a locked text gets its sound, a muted Typing track is passed over, and a text of another timeline is refused", () => {
+	const [{ tracks }] = run([hook()]).scenes;
+	const locked = { ...tracks, overlay: tracks.overlay.map((track) => ({ ...track, locked: true })), audio: [{ id: "quiet", name: "Typing", type: "audio", muted: true, elements: [] }] } as unknown as SceneTracks;
+	const { scenes, results } = run([typing()], { scenes: [scene("main", locked)] });
+	expect(results[0]).toMatchObject({ ok: true, keys: 10 });
+	expect(heard(scenes[0].tracks).map(([track]) => track)).toEqual(["Typing 2"]);
+	const other = run([typing({ match: { agentId: "hook", sceneId: "short" } })], { scenes: [scene("main", empty()), scene("short", tracks)] });
+	expect(other.results[0].error).toContain("another timeline");
+	expect(other.scenes.map((each) => heard(each.tracks))).toEqual([[], []]);
+});
+
 test("it says why there is no typing sound", () => {
 	const error = (ops: object[], sounds: TypingSounds | null = made) => run(ops, { sounds }).results.at(-1).error;
 	const still = { ...hook(), element: { ...hook().element, animate: undefined } };

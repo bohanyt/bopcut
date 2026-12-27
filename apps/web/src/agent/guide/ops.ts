@@ -200,7 +200,7 @@ export const OP_CARDS: Record<OpName, OpCard> = {
 	},
 	"typing-sound": {
 		does: "The clicks of a typed text (typewriter), one per letter, as a sound clip under it. Again after the text changed: the sound at the same moment is replaced.",
-		fields: "match: the text (it may be added earlier in the draft); volume? dB; track?, agent_id?.",
+		fields: "match: the text (it may be added earlier in the draft); volume? dB; track? {name}, agent_id?.",
 		example: { op: "typing-sound", match: { agentId: "title" }, volume: -4 },
 		page: "audio",
 	},
