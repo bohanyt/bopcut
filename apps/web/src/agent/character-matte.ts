@@ -6,7 +6,7 @@ import { ALL_FORMATS, BlobSource, BufferTarget, CanvasSource, getFirstEncodableV
 import { followCharacter } from "./character-follow";
 import { type Followed, type FollowFile, followViews, keepFollowed, SHAPE_SIDE, shapeColors, shapeGreys, shapesAt } from "./follow-shape";
 import { loadGraph, needGraphicsCard } from "./hidden-model";
-import { hasMost, objectMask } from "./object-edge";
+import { drawnTimes, hasMost, objectMask } from "./object-edge";
 import { type Area, areaBox, characterView, cleanMask, dropSpecks, evenPooling, MASK_SIDE, maskBoxes, overlaidBoxes, type Square, squareAround, steadyMask, wholeView, within } from "./matte-shape";
 
 /** The longest side of the matte: ffmpeg scales it to the picture. */
@@ -15,8 +15,8 @@ const MATTE_SIDE = 1920;
 const LOOKS = [6, 12] as const, LOOK_EVERY = 5;
 /** Above this many frames a second, every second frame keeps the mask before it. */
 const MOST_FPS = 31;
-/** A picked thing is a drawn character when the fine model has at least this share of it at each of so many moments; anything else is cut along its own colours. */
-const LEAST_DRAWN = 0.7, DRAWN_LOOKS = 10;
+/** A picked thing is a drawn character when the fine model has at least this share of it at each of some moments (`drawnTimes`); anything else is cut along its own colours. */
+const LEAST_DRAWN = 0.7;
 /** A frame in which the fine model has less than this of a drawn character is cut as anything else is. */
 const LEAST_KEPT = 0.2;
 /** How far the coarse shape's edge may be off, in its own pixels. */
@@ -132,10 +132,12 @@ export async function characterMatte({ video, modelUrl, followUrl, still, area, 
 	const views = followed && followViews(followed, width, height), thing = followed && objectKeeper(followed, frame, width, height);
 	// The fine model knows drawn characters only, and can take a rock for one in some frames and not in others.
 	let isDrawn = true;
-	for (let look = 0; views && thing && isDrawn && look < (still ? 1 : DRAWN_LOOKS); look++) {
-		const time = still ? first : first + ((look + 0.5) / DRAWN_LOOKS) * (end - first), view = views.at(time), sample = await sink.getSample(time);
-		sample?.draw(onFrame, 0, 0, width, height);
-		sample?.close();
+	for (const time of picked === null ? [] : drawnTimes(picked, first, still ? first : end)) {
+		if (!views || !thing || !isDrawn) break;
+		const view = views.at(time), sample = await sink.getSample(time);
+		if (!sample) continue;
+		sample.draw(onFrame, 0, 0, width, height);
+		sample.close();
 		isDrawn = hasMost(await maskOf((context) => drawView(context, frame, view, width, height, true)), thing(view, time), LEAST_DRAWN);
 	}
 	const keep = followed && isDrawn && shapeKeeper(followed, width, height);

@@ -27,6 +27,12 @@ function around(values: Float32Array, side: number, reach: number): Float32Array
 	return result;
 }
 
+/** How many moments over the range tell whether a picked thing is a drawn character. */
+const DRAWN_LOOKS = 10;
+/** Those moments, and before them the one it was picked at: then it is in sight, also when it is so for a second only. */
+export const drawnTimes = (picked: number, first: number, end: number): number[] =>
+	[picked, ...(end > first ? Array.from({ length: DRAWN_LOOKS }, (_, look) => first + ((look + 0.5) / DRAWN_LOOKS) * (end - first)) : [])];
+
 /** Whether a mask has at least the share `least` of a followed thing; also when the thing is out of sight. */
 export function hasMost(mask: Float32Array, thing: Float32Array, least: number): boolean {
 	let whole = 0, both = 0;

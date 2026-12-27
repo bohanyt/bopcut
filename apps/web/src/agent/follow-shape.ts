@@ -135,7 +135,7 @@ const GAP = 0.04;
  * Keeps of a fine mask what belongs to the followed shape, given as `shapeColors` drawn at the mask's size. The model is
  * sure that a character beside it is another one, and unsure at loose hair, so those edges stay the fine mask's. Where it is
  * sure of the character, what is half there is made whole, and small gaps (a shoe as dark as the floor) are filled. Changes the mask in place, and gives
- * how much of the shape the mask had, from 0 to 1.
+ * how much of the shape the mask had, from 0 to 1; 1 when the character is out of sight.
  */
 export function keepFollowed(mask: Float32Array, colors: ArrayLike<number>, side: number): number {
 	const sure = (i: number) => Math.min(1, ((colors[i * 4 + 1] - 128) / SURE - 2) / 2), missing = new Uint8Array(mask.length), gaps = new Uint8Array(mask.length);
@@ -153,7 +153,7 @@ export function keepFollowed(mask: Float32Array, colors: ArrayLike<number>, side
 	}
 	patches(missing, 1, side, (pixels) => { if (pixels.length <= GAP * shape) for (const pixel of pixels) gaps[pixel] = 1; });
 	for (let i = 0; i < mask.length; i++) if (sure(i) > mask[i] && near(gaps, i, side)) mask[i] = sure(i);
-	return shape ? both / shape : 0;
+	return shape ? both / shape : 1;
 }
 
 /** The corners of the person's box in the model's picture, `side` pixels square. */

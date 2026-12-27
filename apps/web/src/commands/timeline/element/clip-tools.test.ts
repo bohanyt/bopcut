@@ -427,7 +427,7 @@ describe("Cut out character from the editor", () => {
 	test("the notice says how far the download and the cutout are, in the person's language", () => {
 		const id = createTranslator("id");
 		expect(characterStage("downloading the model, once (42 of 176 MB)", "cam", id)).toBe("Mengunduh model pemotong, sekali ini saja: 42 dari 176 MB");
-		expect(characterStage("cutting out (40%)", "cam", id)).toBe("Memotong karakter dari cam: 40%");
+		expect(characterStage("cutting out (40%)", "cam", id)).toBe("Memotong dari cam: 40%");
 		expect(characterStage("putting the cutout together", "cam", id)).toStartWith("Hampir selesai");
 		expect(characterStage("opening the hidden browser", "cam", id)).toBeNull();
 	});

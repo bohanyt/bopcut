@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { hasMost, objectMask } from "./object-edge";
+import { drawnTimes, hasMost, objectMask } from "./object-edge";
 
 const SIDE = 256, CELL = 12;
 /** A ball of one colour with a shaded side, before a wall with stripes; `off` moves the coarse shape beside it. */
@@ -40,4 +40,25 @@ test("a mask has most of a thing by the share of it that it has; more around it 
 	const thing = new Float32Array(100).fill(1, 0, 10), mask = (from: number, to: number) => new Float32Array(100).fill(1, from, to);
 	expect([mask(3, 100), mask(4, 100), mask(0, 10)].map((each) => hasMost(each, thing, 0.7))).toEqual([true, false, true]);
 	expect(hasMost(mask(0, 0), new Float32Array(100), 0.7)).toBe(true);
+});
+
+test("the more an edge is blurred in the picture, the softer it is in the mask", () => {
+	const soft = [1, 8, 16, 24].map((blur) => {
+		const colors = new Uint8ClampedArray(SIDE * SIDE * 4), shape = new Float32Array(SIDE * SIDE);
+		for (let i = 0; i < SIDE * SIDE; i++) {
+			const x = i % SIDE, part = Math.min(1, Math.max(0, (128 + blur / 2 - x) / blur));
+			for (let c = 0; c < 3; c++) colors[i * 4 + c] = [200, 90, 60][c] * part + [60, 90, 140][c] * (1 - part);
+			shape[i] = Math.min(1, Math.max(0, (134 - x) / 12));
+		}
+		const row = objectMask(colors, shape, SIDE, CELL * 1.5).slice(100 * SIDE, 101 * SIDE);
+		expect([row[110], row[146]]).toEqual([1, 0]);
+		return row.filter((value) => value > 0.05 && value < 0.95).length;
+	});
+	expect(soft).toEqual([1, 3, 5, 7]);
+});
+
+test("whether a thing is a drawn character is looked at first where it was picked, then all over the range", () => {
+	// In sight for less than a second around 1 s of 10: none of the ten moments would see it.
+	expect(drawnTimes(1, 0, 10)).toEqual([1, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5]);
+	expect(drawnTimes(5, 5, 5)).toEqual([5]);
 });
