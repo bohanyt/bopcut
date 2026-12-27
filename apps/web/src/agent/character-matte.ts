@@ -23,28 +23,48 @@ const LEAST_KEPT = 0.2;
 const COARSE = 1.5;
 
 type Report = (body: { stage: string } | { done: number; total: number }) => void;
-type Mask = (draw: (context: OffscreenCanvasRenderingContext2D) => void) => Promise<Float32Array>;
+type Draw = (context: OffscreenCanvasRenderingContext2D) => void;
+type Model = {
+	/** Reads what `draw` puts on the model's canvas. While one picture is on the graphics card, the next one can be read. */
+	read(draw: Draw): Read;
+	/** The model's own mask of what was read; the same mask when the picture has not changed since the last one. One at a time. */
+	run(read: Read): Promise<Float32Array>;
+	/** A picture's mask, ready to cut with. */
+	maskOf(draw: Draw): Promise<Float32Array>;
+};
+type Read = { pixels: Float32Array; same: boolean };
 
 /** The model, ready on the graphics card. */
-async function loadModel(modelUrl: string): Promise<Mask> {
+async function loadModel(modelUrl: string): Promise<Model> {
 	const model = await loadGraph("fine", { url: modelUrl, change: evenPooling });
 	const side = MASK_SIDE, count = side * side;
 	const context = new OffscreenCanvas(side, side).getContext("2d", { willReadFrequently: true })!;
-	const pixels = new Float32Array(3 * count);
-	return async (draw) => {
+	// Two, for the one on the graphics card and the one that is read.
+	const rooms = [new Float32Array(3 * count), new Float32Array(3 * count)];
+	let last: Uint32Array | null = null, mask: Float32Array | null = null;
+	const read = (draw: Draw): Read => {
 		context.setTransform(1, 0, 0, 1, 0, 0);
 		context.fillStyle = "#000";
 		context.fillRect(0, 0, side, side);
 		draw(context);
-		const { data } = context.getImageData(0, 0, side, side);
+		const { data } = context.getImageData(0, 0, side, side), colors = new Uint32Array(data.buffer), before = last;
+		last = colors;
+		// A recording often shows a picture twice.
+		if (before?.every((color, i) => color === colors[i])) return { pixels: rooms[0], same: true };
+		const pixels = rooms.reverse()[0];
 		for (let i = 0; i < count; i++) {
 			pixels[i] = data[i * 4] / 255;
 			pixels[i + count] = data[i * 4 + 1] / 255;
 			pixels[i + 2 * count] = data[i * 4 + 2] / 255;
 		}
-		const result = await model({ img: new Tensor("float32", pixels, [1, 3, side, side]) });
-		return cleanMask(Float32Array.from(result.mask.data as Float32Array));
+		return { pixels, same: false };
 	};
+	const run = async ({ pixels, same }: Read) => {
+		if (same && mask) return mask;
+		const result = await model({ img: new Tensor("float32", pixels, [1, 3, side, side]) });
+		return mask = Float32Array.from(result.mask.data as Float32Array);
+	};
+	return { read, run, maskOf: async (draw) => cleanMask((await run(read(draw))).slice()) };
 }
 
 /**
@@ -84,12 +104,12 @@ function shapeKeeper(followed: Followed, width: number, height: number) {
 }
 
 /** The mask of a followed thing that is not drawn: its coarse shape, with the edge where the picture's colours change. */
-function objectKeeper(followed: Followed, picture: CanvasImageSource, width: number, height: number) {
+function objectKeeper(followed: Followed, width: number, height: number) {
 	const small = new OffscreenCanvas(SHAPE_SIDE, SHAPE_SIDE), onSmall = small.getContext("2d")!, greys = onSmall.createImageData(SHAPE_SIDE, SHAPE_SIDE);
 	const large = new OffscreenCanvas(MASK_SIDE, MASK_SIDE).getContext("2d", { willReadFrequently: true })!;
 	large.imageSmoothingQuality = "high";
 	const shape = new Float32Array(MASK_SIDE * MASK_SIDE);
-	return (view: Square, time: number) => {
+	return (picture: CanvasImageSource, view: Square, time: number) => {
 		shapeGreys(followed, time, greys.data);
 		onSmall.putImageData(greys, 0, 0);
 		drawView(large, small, view, width, height, true);
@@ -110,14 +130,14 @@ export async function characterMatte({ video, modelUrl, followUrl, still, area, 
 }): Promise<Uint8Array> {
 	await needGraphicsCard();
 	report({ stage: "loading the model" });
-	const maskOf = await loadModel(modelUrl);
+	const { read, run, maskOf } = await loadModel(modelUrl);
 	const input = new Input({ source: new BlobSource(video), formats: ALL_FORMATS });
 	const track = await input.getPrimaryVideoTrack();
 	if (!track) throw new Error("No picture to cut out.");
 	const width = track.displayWidth, height = track.displayHeight, sink = new VideoSampleSink(track);
 	const total = (await track.computePacketStats()).packetCount, end = await track.computeDuration(), first = await track.getFirstTimestamp();
-	// One canvas holds each frame, so the model can draw it more than once.
-	const frame = new OffscreenCanvas(width, height), onFrame = frame.getContext("2d", { alpha: false })!;
+	// Canvases hold each frame, so it can be drawn more than once: one frame is on the graphics card while the next is read.
+	const frames = Array.from({ length: 2 }, () => new OffscreenCanvas(width, height).getContext("2d", { alpha: false })!), onFrame = frames[0], frame = onFrame.canvas;
 
 	report({ stage: "looking for the character" });
 	const picked = area && at !== null ? (still ? first : first + Math.min(Math.max(0, at), Math.max(0, end - first - 0.001))) : null;
@@ -129,7 +149,7 @@ export async function characterMatte({ video, modelUrl, followUrl, still, area, 
 			if (!followViews({ from: picked, shapes: [shape] }, width, height)) throw new Error("Nothing to cut out was found in this box. Draw it around one whole character or thing.");
 		} })
 		: null;
-	const views = followed && followViews(followed, width, height), thing = followed && objectKeeper(followed, frame, width, height);
+	const views = followed && followViews(followed, width, height), thing = followed && objectKeeper(followed, width, height);
 	// The fine model knows drawn characters only, and can take a rock for one in some frames and not in others.
 	let isDrawn = true;
 	for (const time of picked === null ? [] : drawnTimes(picked, first, still ? first : end)) {
@@ -138,7 +158,7 @@ export async function characterMatte({ video, modelUrl, followUrl, still, area, 
 		if (!sample) continue;
 		sample.draw(onFrame, 0, 0, width, height);
 		sample.close();
-		isDrawn = hasMost(await maskOf((context) => drawView(context, frame, view, width, height, true)), thing(view, time), LEAST_DRAWN);
+		isDrawn = hasMost(await maskOf((context) => drawView(context, frame, view, width, height, true)), thing(frame, view, time), LEAST_DRAWN);
 	}
 	const keep = followed && isDrawn && shapeKeeper(followed, width, height);
 	const part = area && !followed ? areaBox(area, width, height) : null;
@@ -198,24 +218,38 @@ export async function characterMatte({ video, modelUrl, followUrl, still, area, 
 			if (done % 5 === 0 || done === total) report({ done: ahead + done, total: ahead + total });
 		}
 	};
+	/** A frame whose mask is being made: `made` is the model's own, null when the thing's colours make it. */
+	type Next = { picture: OffscreenCanvas; timestamp: number; view: Square; times: Held["times"]; made: Promise<Float32Array> | null };
+	const finish = async ({ picture, timestamp, view, times }: Next, made: Float32Array | null) => {
+		const fine = made && cleanMask(made.slice());
+		const mask: Float32Array = !fine || (thing && keep && keep(fine, view, timestamp) < LEAST_KEPT) ? thing!(picture, view, timestamp) : fine;
+		if (held) {
+			// Masks of a square that moves do not line up.
+			if (before && !views?.moves) steadyMask(before, held.mask, mask);
+			await write(held);
+			before = held.mask;
+		}
+		held = { mask, view, times };
+	};
+	let next: Next | null = null;
 	for await (const sample of sink.samples()) {
 		const { timestamp, duration } = sample;
-		if (still ? !held : timestamp - masked > 1 / MOST_FPS) {
+		if (still ? !next : timestamp - masked > 1 / MOST_FPS) {
 			masked = timestamp;
-			sample.draw(onFrame, 0, 0, width, height);
-			const view = viewAt(timestamp), fine = thing && !keep ? null : await maskOf((context) => drawView(context, frame, view, width, height, true));
-			const mask: Float32Array = !fine || (thing && keep && keep(fine, view, timestamp) < LEAST_KEPT) ? thing!(view, timestamp) : fine;
-			if (held) {
-				// Masks of a square that moves do not line up.
-				if (before && !views?.moves) steadyMask(before, held.mask, mask);
-				await write(held);
-				before = held.mask;
-			}
-			held = { mask, view, times: [] };
+			const onPicture = frames.reverse()[0], picture = onPicture.canvas, view = viewAt(timestamp);
+			sample.draw(onPicture, 0, 0, width, height);
+			const colors = thing && !keep ? null : read((context) => drawView(context, picture, view, width, height, true));
+			// The graphics card goes on with this frame while the mask of the one before is finished here.
+			const past: Next | null = next, made: Float32Array | null = past && await past.made;
+			next = { picture, timestamp, view, times: [], made: colors && run(colors) };
+			next.made?.catch(() => {});
+			if (colors) await new Promise((resolve) => setTimeout(resolve));
+			if (past) await finish(past, made);
 		}
 		sample.close();
-		held?.times.push({ timestamp, duration });
+		next?.times.push({ timestamp, duration });
 	}
+	if (next) await finish(next, await next.made);
 	if (held) await write(held);
 	await output.finalize();
 	return new Uint8Array(target.buffer!);

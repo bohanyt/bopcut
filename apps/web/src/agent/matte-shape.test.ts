@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { areaBox, characterView, cleanMask, dropSpecks, evenPooling, maskBoxes, overlaidBoxes, squareAround, steadyMask, wholeView, within } from "./matte-shape";
+import { areaBox, characterView, cleanMask, dropSpecks, evenPooling, maskBoxes, overlaidBoxes, patches, squareAround, steadyMask, wholeView, within } from "./matte-shape";
 
 const SIDE = 100;
 function mask(draw: (set: (x: number, y: number, value: number) => void) => void) {
@@ -27,6 +27,14 @@ test("a mask is firm with a soft edge, and loses specks and pinholes but no real
 	expect(at(cleaned, 42, 42)).toBe(0);
 	expect(at(cleaned, 81, 81)).toBe(0);
 	expect(at(cleaned, 83, 81)).toBe(0);
+});
+
+test("connected pixels are one patch, and a patch at any side of the picture is known to be there", () => {
+	// Two lone pixels that touch at a corner only, one patch down the right side, and one in the bottom row.
+	const inside = new Uint8Array(36), found: [number[], boolean][] = [];
+	for (const pixel of [7, 14, 11, 17, 23, 32, 33]) inside[pixel] = 1;
+	patches(inside, 1, 6, (pixels, edge) => found.push([[...pixels].sort((a, b) => a - b), edge]));
+	expect(found).toEqual([[[7], false], [[11, 17, 23], true], [[14], false], [[32, 33], true]]);
 });
 
 test("a thin line left of another character goes, and the character stays", () => {
