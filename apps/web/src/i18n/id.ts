@@ -3531,6 +3531,7 @@ export const id = {
 	"projects.idNotFound": "Proyek dengan ID {id} tidak ditemukan",
 	"projects.earlierChangesUnsaved": "Perubahan proyek sebelumnya belum tersimpan: {detail}",
 	"storage.requestFailed": "Penyimpanan gagal (HTTP {status}): {detail}",
+	"storage.diskFull": "Disk tempat folder proyek penuh. Kosongkan sebagian dulu",
 	"sounds.downloadFailed": "Audio gagal diunduh: {detail}",
 	"agentToast.historySceneGone": "{action} draf agen gagal karena scene yang diubah sudah tidak ada",
 	"agentToast.historyScenesGone": "{action} draf agen gagal karena {count} scene yang diubah sudah tidak ada",

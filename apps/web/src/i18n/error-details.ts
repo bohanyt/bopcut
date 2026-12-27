@@ -1,3 +1,4 @@
+import { saysDiskFull } from "@/services/storage/disk-full";
 import { getCanvasIssueMessage } from "./canvas-messages";
 import type { createTranslator, StaticMessageKey } from "./translate";
 
@@ -170,6 +171,16 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["restore-version needs the id of a version (list_versions)", "agentToast.draftDetails"],
 ]);
 
+/** A storage route's own words, taken out of the JSON it answers with. */
+function storageError(body: string): string {
+	try {
+		const { error } = JSON.parse(body) as { error?: unknown };
+		return typeof error === "string" ? error : body;
+	} catch {
+		return body;
+	}
+}
+
 export function localizeErrorDetail(detail: string, t: ReturnType<typeof createTranslator>): string {
 	const key = messageKeys.get(detail);
 	if (key) return t(key);
@@ -266,7 +277,10 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 		return t("projects.earlierChangesUnsaved", { detail: localizeErrorDetail(match[1], t) });
 	}
 	if ((match = /^Storage failed \((\d+)\): ([\s\S]*)$/.exec(detail))) {
-		return t("storage.requestFailed", { status: match[1], detail: match[2] });
+		// The route answers {"error": "..."}: show the words, not the JSON around them.
+		const said = storageError(match[2]);
+		if (saysDiskFull(said)) return t("storage.diskFull");
+		return t("storage.requestFailed", { status: match[1], detail: said });
 	}
 	if ((match = /^Failed to download audio: (.+)$/.exec(detail))) {
 		return t("sounds.downloadFailed", { detail: match[1] });

@@ -3528,6 +3528,7 @@ export const en = {
 	"projects.idNotFound": "Project with ID {id} not found",
 	"projects.earlierChangesUnsaved": "Earlier changes to this project are not saved yet: {detail}",
 	"storage.requestFailed": "Storage failed (HTTP {status}): {detail}",
+	"storage.diskFull": "The disk with the projects folder is full. Free some space on it",
 	"sounds.downloadFailed": "Failed to download audio: {detail}",
 	"agentToast.historySceneGone": "Cannot {action} the agent draft: a scene it changed no longer exists",
 	"agentToast.historyScenesGone": "Cannot {action} the agent draft: {count} scenes it changed no longer exist",
