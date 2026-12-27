@@ -680,6 +680,12 @@ function typedRuns<T extends { text: string; index: number }>(
 	return shown;
 }
 
+/** A text's characters in the order the typewriter types them (caption words a trim cut off are never typed). */
+export const typedCharacters = (layout: MeasuredTextElement): string[] =>
+	(layout.wordRuns ?? lineRuns(layout, false))
+		.filter((run) => !(run.index >= 0 && layout.wordCut?.[run.index]))
+		.flatMap((run) => revealCharacters(run.text));
+
 /** Rasterize the combined glyph alpha once, so overlapping rings cast one shadow. */
 export function drawStyledText({
 	ctx,

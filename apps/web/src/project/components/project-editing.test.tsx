@@ -860,7 +860,7 @@ test("animation preset length accepts a decimal comma and restores the value aft
 	}
 });
 
-test("a typewriter text offers a typing cursor in the Animation tab; other animations do not", () => {
+test("a typewriter text offers a typing cursor and a typing sound in the Animation tab; other animations do not", () => {
 	const editor = setupEditingProject();
 	editor.save.stop();
 	const title = (id: string, inType: "typewriter" | "fade") =>
@@ -870,10 +870,13 @@ test("a typewriter text offers a typing cursor in the Animation tab; other anima
 	editor.timeline.updateTracks({ ...scene.tracks, main: { ...scene.tracks.main, elements: [typed as unknown as (typeof scene.tracks.main.elements)[number]] } });
 	try {
 		render(<AnimationTab element={title("faded", "fade")} trackId={scene.tracks.main.id} />);
+		const soundButton = () => [...document.querySelectorAll("button")].find(({ textContent }) => textContent === "Add typing sound");
 		expect(document.querySelector('[role="switch"][aria-label="Typing cursor"]')).toBeNull();
+		expect(soundButton()).toBeUndefined();
 		render(<AnimationTab element={typed} trackId={scene.tracks.main.id} />);
 		const cursor = document.querySelector<HTMLButtonElement>('[role="switch"][aria-label="Typing cursor"]')!;
 		expect(cursor.getAttribute("aria-checked")).toBe("false");
+		expect(soundButton()).toBeDefined();
 		act(() => cursor.click());
 		const [updated] = editor.scenes.getActiveScene().tracks.main.elements;
 		expect(updated.params.typewriterCaret).toBe(true);
