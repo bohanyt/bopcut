@@ -68,7 +68,7 @@ import { clearRemakeable, storageUsage } from "@/services/storage/server/usage";
 import { tellProjectTabs } from "@/agent/wake-server";
 import { insidePath } from "@/agent/inside";
 import { isDiskFull } from "@/media/convert-disk";
-import { servedFile } from "@/retrieval/tool-scratch";
+import { contains, realPathOf, servedFile } from "@/retrieval/tool-scratch";
 
 /** The largest project (or sound list) saved: generous, but a body is never held in memory without end. */
 const MAX_PROJECT_BYTES = 256 * 1024 * 1024;
@@ -570,7 +570,7 @@ async function agentFile(header: string): Promise<{ file: string; size: number; 
 	const file = await servedFile(insidePath(agentFilesRoot(), named));
 	if (!file) throw new Error("Invalid file");
 	// What bopcut fetched is named by its link and part, and never written over (see full-version.ts).
-	return { file, size, modified, kept: /^retrieved[\\/]/.test(named) };
+	return { file, size, modified, kept: contains(await realPathOf(path.join(agentFilesRoot(), "retrieved")), file) };
 }
 
 /** The file another project has under this media id (see DiskAdapter.copyProjectFile). */

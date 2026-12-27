@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -49,6 +49,31 @@ test("other bytes of the same size, and small files, are stored by themselves", 
 	await upload("one", "c", video(3, 100));
 	await upload("two", "d", video(3, 100));
 	expect(await names(stored("two", "d"))).toBe(1);
+});
+
+test("a link that cannot be removed at once is never written over: the other project keeps its video", async () => {
+	await upload("one", "a", video(1));
+	const own = path.join(root, "other.mp4");
+	await fs.writeFile(own, video(2));
+	const { rm } = fs;
+	const locked = spyOn(fs, "rm").mockImplementation(async (file, options) => {
+		if (String(file).includes("uploads")) throw Object.assign(new Error("in use"), { code: "EBUSY" });
+		return rm(file, options);
+	});
+	try {
+		await copy("two", "b", own);
+	} finally {
+		locked.mockRestore();
+	}
+	expect(await fs.readFile(stored("one", "a"))).toEqual(video(1));
+	expect(await fs.readFile(stored("two", "b"))).toEqual(video(2));
+});
+
+test("a project that is still being opened, in its dotted folder, is not shared", async () => {
+	await fs.mkdir(path.join(root, "data", "projects", ".opening-x", "media"), { recursive: true });
+	await fs.writeFile(path.join(root, "data", "projects", ".opening-x", "media", "a.mp4"), video());
+	await upload("two", "b", video());
+	expect(await names(stored("two", "b"))).toBe(1);
 });
 
 test("a duplicated project shares its media whatever their size", async () => {

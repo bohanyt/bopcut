@@ -136,6 +136,8 @@ test("a fetched part of an online video is not stored a second time (#419)", asy
 	await fs.copyFile(path.join(files, "long.wav"), path.join(files, "retrieved", "part.wav"));
 	await save("fetched", await prepare("retrieved/part.wav"));
 	expect((await fs.stat(path.join(files, "retrieved", "part.wav"))).nlink).toBeGreaterThan(1);
+	// Through that folder, but not in it: a file of the person is still copied.
+	await save("around", await prepare("retrieved/../long.wav"));
 	expect((await fs.stat(path.join(files, "long.wav"))).nlink).toBe(1);
 });
 
