@@ -103,8 +103,8 @@ test("a published build is downloaded instead of built, and an update waits unti
 		await publish();
 		git(root, "clone", origin, clone);
 		git(clone, "config", "bopcut.prebuilt", "true");
-		// As the installer leaves it: the defaults are no reason to build.
-		await fs.writeFile(path.join(clone, "apps", "web", ".env.local"), 'NEXT_PUBLIC_SITE_URL="http://localhost:3000"\nFREESOUND_API_KEY=x\n');
+		// As the installer leaves it: the defaults are no reason to build, nor is a name that .env.example no longer has.
+		await fs.writeFile(path.join(clone, "apps", "web", ".env.local"), 'NEXT_PUBLIC_SITE_URL="http://localhost:3000"\nNEXT_PUBLIC_OLD_API_URL=https://old.example\nFREESOUND_API_KEY=x\n');
 		expect(await start()).toMatchObject({ version: "first" });
 		// Nothing was installed or built, no archive stays, and the packed build had no env file.
 		expect(await fs.readdir(path.join(clone, ".git", "bopencut-local"))).not.toContain("source");
@@ -199,7 +199,7 @@ test("a published build is downloaded instead of built, and an update waits unti
 		await fs.writeFile(path.join(clone, "apps", "web", ".env.local"), "NEXT_PUBLIC_SITE_URL=https://cut.example\n");
 		await commit("fifth");
 		asked.length = 0;
-		expect(await start()).toMatchObject({ version: "fifth" });
+		expect(await start()).toMatchObject({ version: "fifth", log: expect.stringContaining("NEXT_PUBLIC_SITE_URL in your .env file is built into the editor") });
 		expect(asked).toEqual([]);
 
 		// Back to downloads: the checkout and packages of that build are cleared while the editor is open. A link in

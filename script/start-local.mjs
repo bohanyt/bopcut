@@ -496,14 +496,15 @@ function buildsUrl() {
 }
 
 /**
- * Whether the person's env files change what is built in (NEXT_PUBLIC_ values): a build made elsewhere lacks that.
- * The installer starts them as a copy of .env.example, whose values are the defaults.
+ * The first name in the person's env files that changes what is built in (NEXT_PUBLIC_ values): a build made elsewhere
+ * lacks that. The installer starts them as a copy of .env.example, which lists every such name with its default. One it
+ * does not list is left from an older copy: the editor no longer reads it.
  */
-async function changesBuild() {
+async function changedBuiltIn() {
 	const read = (name) => fs.readFile(path.join(repo, web, name), "utf8").catch(() => "");
-	const builtIn = (text) => [...text.matchAll(/^\s*(?:export\s+)?(NEXT_PUBLIC_\w+)\s*=\s*["']?(.*?)["']?\s*$/gm)].map(([, key, value]) => `${key}=${value}`);
-	const defaults = new Set(builtIn(await read(".env.example")));
-	return (await Promise.all(envFiles.map(read))).some((text) => builtIn(text).some((line) => !defaults.has(line)));
+	const builtIn = (text) => [...text.matchAll(/^\s*(?:export\s+)?(NEXT_PUBLIC_\w+)\s*=\s*["']?(.*?)["']?\s*$/gm)].map(([, key, value]) => [key, value]);
+	const defaults = new Map(builtIn(await read(".env.example")));
+	return (await Promise.all(envFiles.map(read))).flatMap(builtIn).find(([key, value]) => defaults.has(key) && defaults.get(key) !== value)?.[0];
 }
 
 /**
@@ -512,7 +513,12 @@ async function changesBuild() {
  */
 async function readySource() {
 	const asked = process.env.BOPCUT_PREBUILT || settings.prebuilt;
-	return (asked === "1" || asked === "true") && !packOption && !await changesBuild() ? buildsUrl() : null;
+	if (packOption || (asked !== "1" && asked !== "true")) return null;
+	const changed = await changedBuiltIn();
+	if (!changed) return buildsUrl();
+	console.log(words(`${changed} in your .env file is built into the editor, so this copy builds its own instead of downloading it.`,
+		`${changed} di file .env kamu ikut dibangun ke dalam editor, jadi salinan ini membangun editornya sendiri, bukan mengunduhnya.`));
+	return null;
 }
 
 /** A small text published beside the builds that has to match `pattern`, or null when it is not there (yet). */
