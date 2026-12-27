@@ -100,6 +100,16 @@ test("every tool the server starts gives way to the editor (services/jobs/backgr
 const NODE_ONLY = /^(node:|bun:|(fs|fs\/promises|path|path\/posix|os|child_process|crypto|stream|stream\/web|net|http|https|zlib|worker_threads|url|util)$)/;
 const SERVER_MODULE = /(^|\/)server(\/|$)|-server$/;
 
+test("every NEXT_PUBLIC_ name the editor reads is in .env.example: the launcher ignores any other in a person's env files", () => {
+	const listed = new Set(readFileSync(path.join(repository, "apps", "web", ".env.example"), "utf8").match(/^NEXT_PUBLIC_\w+/gm));
+	// The build sets this one itself.
+	listed.add("NEXT_PUBLIC_BOPCUT_VERSION");
+	const files = readdirSync(source, { recursive: true, encoding: "utf8" }).filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name));
+	const read = files.flatMap((name) => readFileSync(path.join(source, name), "utf8").match(/\bNEXT_PUBLIC_\w+/g) ?? []);
+	expect(read).toContain("NEXT_PUBLIC_SITE_URL");
+	expect([...new Set(read)].filter((name) => !listed.has(name))).toEqual([]);
+});
+
 test("browser code ('use client') loads no Node-only or server modules (a type import is fine)", () => {
 	const found: string[] = [];
 	for (const file of codeFiles(source)) {
