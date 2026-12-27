@@ -25,8 +25,10 @@ test("a long recording is heard at its loudest windows, a short one whole", () =
 	const audio = new Float32Array(40);
 	audio.fill(0.5, 10, 20);
 	audio.fill(0.9, 30, 40);
-	const heard = loudestWindows(audio, { count: 2, size: 10 });
+	const heard = loudestWindows([audio], { count: 2, size: 10 });
 	expect(heard.map((window) => [window.byteOffset / 4, window.length])).toEqual([[30, 10], [10, 10]]);
-	expect(loudestWindows(audio.subarray(0, 5), { count: 3, size: 10 }).map(({ length }) => length)).toEqual([5]);
-	expect(loudestWindows(new Float32Array(0)).map(({ length }) => length)).toEqual([0]);
+	// Over several parts, the loudest of them all.
+	expect(loudestWindows([audio.subarray(0, 12), audio.subarray(25, 40)], { count: 1, size: 10 }).map((window) => [window.byteOffset / 4, window.length])).toEqual([[25, 10]]);
+	expect(loudestWindows([audio.subarray(0, 5)], { count: 3, size: 10 }).map(({ length }) => length)).toEqual([5]);
+	expect(loudestWindows([new Float32Array(0)]).map(({ length }) => length)).toEqual([0]);
 });
