@@ -12,6 +12,7 @@ import {
 } from "@/transcription/audio";
 import { likeliestLanguage, loudestWindows } from "@/transcription/detect-language";
 import { chunkProgressStreamer, transcriptionChunkCount } from "@/transcription/progress";
+import { chanceOf, segmentsAt, speechSpans } from "@/transcription/speech-map";
 
 export type WorkerMessage =
 	| { type: "init"; modelId: string }
@@ -123,23 +124,33 @@ async function handleInit({ modelId }: { modelId: string }) {
 	}
 }
 
+/** Whisper as the pipeline holds it, asked for one answer instead of a text. */
+type AskedModel = {
+	(inputs: Record<string, unknown>): Promise<{ logits: { data: Float32Array; dims: number[]; dispose?: () => void } }>;
+	generation_config: { lang_to_id?: Record<string, number> | null; decoder_start_token_id: number; no_timestamps_token_id?: number | null };
+};
+
+/** The model's first answer to a sound, right after "start of transcript": a number per token. */
+async function firstAnswer(heard: AutomaticSpeechRecognitionPipeline, sound: Float32Array): Promise<Float32Array> {
+	const model = heard.model as unknown as AskedModel;
+	const { input_features } = await heard.processor(sound);
+	const { logits } = await model({ input_features, decoder_input_ids: new Tensor("int64", [BigInt(model.generation_config.decoder_start_token_id)], [1, 1]) });
+	const answer = logits.data.slice(-logits.dims[2]);
+	logits.dispose?.();
+	return answer;
+}
+
 /**
  * The language spoken, from the model itself: after "start of transcript", its next token names one. The library
  * takes English when no language is given, which writes down other languages as made-up English.
  */
 async function detectLanguage(heard: AutomaticSpeechRecognitionPipeline, audio: Float32Array, own?: string): Promise<string | null> {
-	const model = heard.model as unknown as {
-		(inputs: Record<string, unknown>): Promise<{ logits: { data: Float32Array; dims: number[]; dispose?: () => void } }>;
-		generation_config: { lang_to_id?: Record<string, number> | null; decoder_start_token_id: number };
-	};
-	const { lang_to_id: languages, decoder_start_token_id: start } = model.generation_config;
+	const { lang_to_id: languages } = (heard.model as unknown as AskedModel).generation_config;
 	if (!languages) return null; // A model for English only.
 	const logits: Float32Array[] = [];
 	for (const window of loudestWindows(audio)) {
 		if (cancelled) return null;
-		const { input_features } = await heard.processor(window);
-		const answer = await model({ input_features, decoder_input_ids: new Tensor("int64", [BigInt(start)], [1, 1]) });
-		logits.push(answer.logits.data.slice(-answer.logits.dims[2]));
+		logits.push(await firstAnswer(heard, window));
 	}
 	return likeliestLanguage({ logits, languages, own });
 }
