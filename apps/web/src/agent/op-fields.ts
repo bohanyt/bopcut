@@ -8,7 +8,7 @@ type Fields = Record<string, unknown>;
 
 /** Ops on one clip, which `match` names. */
 const ON_ONE_CLIP: ReadonlySet<string> = new Set([
-	"set", "delete", "replace", "animate", "ungroup", "roll", "slip", "slide", "freeze", "motion", "transition", "split-layout", "face-follow", "follow-point", "split-shots", "angles",
+	"set", "delete", "replace", "animate", "ungroup", "roll", "slip", "slide", "freeze", "motion", "transition", "split-layout", "face-follow", "follow-point", "split-shots", "angles", "typing-sound",
 ]);
 const ON_A_NOTE: ReadonlySet<string> = new Set(["reply-note", "resolve-note", "delete-note"]);
 /** What every op takes (see DraftOp). */
@@ -20,6 +20,7 @@ const TAKES: Partial<Record<DraftOp["op"], readonly string[]>> = {
 	delete: ["match"],
 	group: ["match", "agent_id", "name", "space"],
 	ungroup: ["match"],
+	"typing-sound": ["match", "volume", "track", "agent_id"],
 	mix: ["name", "from", "shape", "width", "height", "empty"],
 };
 const RANGE = "it removes the whole clip; to take out only some seconds, use cut {start, end}, or set duration and trimStart";

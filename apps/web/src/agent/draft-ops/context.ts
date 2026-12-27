@@ -15,6 +15,7 @@ import type { PointSeen } from "../point-follow-prep";
 import type { ShotPlan } from "../split-shots-prep";
 import type { CoverParts } from "../cover-prep";
 import type { CaptionsPrep } from "./captions";
+import type { TypingSounds } from "./typing-sound";
 import type { LinedRecording } from "@/multicam/line-up-answer";
 
 /** The draft op with this `op` name. */
@@ -46,6 +47,8 @@ export type DraftContext = {
 	readonly coverOf: ((op: DraftOp) => CoverParts | string | undefined) | undefined;
 	/** The text preset and the glossary for a `captions` op, read before the draft ran (why not, as a message). */
 	readonly captionsOf?: (op: DraftOp) => CaptionsPrep | string | undefined;
+	/** The sounds for `typing-sound` ops, where they are made (the editor). */
+	readonly typing?: TypingSounds;
 	/** How the recordings of a `line-up` or `multicam` op line up, compared before the draft ran (why not, as a message). */
 	readonly lineUpOf: ((op: DraftOp) => LinedRecording[] | string | undefined) | undefined;
 	/** One of the person's own templates, read before the draft ran. */

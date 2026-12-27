@@ -8,33 +8,22 @@ import type { EditorCore } from "@/core";
 import { getBrowserTranslator } from "@/i18n/browser";
 import { localizeErrorDetail } from "@/i18n/error-details";
 import { TYPING_RATE, typingSound } from "@/sounds/typing-sound";
-import { typedCharacters } from "@/text/draw-styled";
-import { getTextMeasurementContext, measureTextElement } from "@/text/measure-element";
-import { typedKeys, typingParts } from "@/text/typing-times";
+import { type TextTyping, textTyping, typingLaid, typingSeconds, typingStart } from "@/sounds/text-typing";
 import { buildElementFromMedia } from "@/timeline/element-utils";
-import type { ElementRef, TextElement } from "@/timeline/types";
+import type { ElementRef } from "@/timeline/types";
 import { encodeWav16 } from "@/transcription/service-captions";
-import { addMediaTime, type MediaTime, mediaTimeFromSeconds } from "@/wasm";
+import { mediaTimeFromSeconds } from "@/wasm";
 import { safeFileName } from "./clip-tool";
 
 /** Whether a typing sound is being added: one at a time. */
 export const useTypingSound = create<{ running: boolean }>(() => ({ running: false }));
 
-/** The sounds of a text's typing: each from a frame at or just before its first key, on the timeline. */
-function soundsOf(editor: EditorCore, element: TextElement): { samples: Float32Array; startTime: MediaTime; duration: MediaTime }[] {
-	const { canvasSize, fps } = editor.project.getActive().settings;
-	const layout = measureTextElement({ element, canvasHeight: canvasSize.height, localTime: 0, ctx: getTextMeasurementContext() });
-	const rate = fps.numerator / fps.denominator;
-	return typingParts(typedKeys(element, typedCharacters(layout))).map((keys) => {
-		const from = Math.floor(keys[0].at * rate + 1e-6) / rate;
-		const samples = typingSound(keys, from);
-		return {
-			samples,
-			startTime: addMediaTime({ a: element.startTime, b: mediaTimeFromSeconds({ seconds: from }) }),
-			duration: mediaTimeFromSeconds({ seconds: samples.length / TYPING_RATE }),
-		};
-	});
-}
+/** The sound of some typing as a file. */
+export const typingFile = ({ keys, from }: TextTyping, name: string): File =>
+	new File([encodeWav16(typingSound(keys, from), TYPING_RATE)], `${safeFileName(name)}.wav`, { type: "audio/wav" });
+
+/** What the sound of a text's typing is called: a sound of that name at the same moment is replaced. */
+export const typingName = (text: string): string => `${text} · ${getBrowserTranslator()("typingSound.part")}`;
 
 /**
  * Lays the typing sound of a text under it, one Undo step. Pressed again after the text or its animation
@@ -49,22 +38,22 @@ export async function addTypingSound({ editor, clip }: { editor: EditorCore; cli
 	const signal = editor.project.getSessionSignal();
 	useTypingSound.setState({ running: true });
 	try {
-		const name = `${found.name} · ${t("typingSound.part")}`;
-		const sounds = soundsOf(editor, found);
+		const name = typingName(found.name);
+		const { canvasSize, fps } = editor.project.getActive().settings;
+		const sounds = textTyping({ element: found, canvasHeight: canvasSize.height, fps });
 		if (!sounds.length) {
 			toast.info(t("typingSound.nothing"), { duration: 5000 });
 			return;
 		}
-		const laid = editor.scenes.getActiveScene().tracks.audio.flatMap((track) => track.elements
-			.filter((element) => element.name === name && !track.locked && !element.locked && sounds.some(({ startTime }) => startTime === element.startTime))
-			.map((element) => ({ trackId: track.id, elementId: element.id, element })));
-		const commands: Command[] = laid.length ? [new DeleteElementsCommand({ elements: laid.map(({ trackId, elementId }) => ({ trackId, elementId })) })] : [];
-		for (const { samples, startTime, duration } of sounds) {
+		const laid = typingLaid({ tracks: editor.scenes.getActiveScene().tracks, name, starts: sounds.map((typing) => typingStart(found, typing)) });
+		const commands: Command[] = laid.length ? [new DeleteElementsCommand({ elements: laid.map(({ trackId, element }) => ({ trackId, elementId: element.id })) })] : [];
+		for (const typing of sounds) {
+			const startTime = typingStart(found, typing), duration = mediaTimeFromSeconds({ seconds: typingSeconds(typing) });
 			const asset = await editor.media.importFile({
 				session: { projectId, signal }, name,
 				// Nobody speaks in it: captions leave it out (heard-sounds.ts), and nothing listens to it for words.
 				words: [],
-				file: new File([encodeWav16(samples, TYPING_RATE)], `${safeFileName(name)}.wav`, { type: "audio/wav" }),
+				file: typingFile(typing, name),
 			});
 			signal.throwIfAborted();
 			if (!asset) throw new Error(t("typingSound.failedImport"));

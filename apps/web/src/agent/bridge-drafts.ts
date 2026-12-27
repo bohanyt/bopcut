@@ -9,7 +9,6 @@ import { evidenceImage } from "./evidence";
 import { replacementOf } from "./replace-media-op";
 import type { BannedMedia } from "./asset-facts-server";
 import { freezePoint, freezeStill } from "./freeze";
-import type { TimelineElement } from "@/timeline";
 import { getFontsForElements } from "@/timeline/element-utils";
 import { readFrameImage } from "@/timeline/freeze-frame-action";
 import { stillFileName } from "@/timeline/freeze-frame";
@@ -53,6 +52,10 @@ import { AssetLoadError, checkExistingMediaReadable, existingAgentMedia, loadAge
 import { assetFailureReport, type UndecodableVideo } from "./asset-failures";
 import { walkAgentElements } from "./compound-content";
 import { type Draft, type DraftOp, computeAgentDraft } from "./draft";
+import type { TypingSounds } from "./draft-ops/typing-sound";
+import { typingFile, typingName } from "@/editing/typing-sound";
+import { type TextTyping, typingSeconds } from "@/sounds/text-typing";
+import type { TimelineElement, TScene } from "@/timeline";
 import { AgentDraftCommand } from "./draft-command";
 import { cutsIn } from "./draft-cuts";
 import { checksOrNone } from "./after-draft-checks";
@@ -815,6 +818,51 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		return;
 	}
 
+	const loadedWords = new Map<string, SourceWord[]>();
+	for (const loaded of media.values()) if (loaded.words) loadedWords.set(loaded.id, loaded.words);
+	// The sound of each typing a typing-sound op asked for (why there is none, as a message).
+	const typings = new Map<string, LoadedMedia | string>();
+	const typedMedia = (id: unknown) => [...typings.values()].find((sound): sound is LoadedMedia => typeof sound !== "string" && sound.id === id);
+	const typingKey = (typing: TextTyping) => JSON.stringify(typing);
+	const compute = (root: TScene, before: TScene[], typing: TypingSounds) => computeAgentDraft({
+		scenes: before, rootSceneId: root.id, ops, mediaFor: (e) => media.get(e) ?? typedMedia(e.mediaId), atomic: draft.atomic === true, onConflict: draft.onConflict,
+		sizeOf: (mediaId) => {
+			const asset = editor.media.getAssets().find(({ id }) => id === mediaId);
+			return asset?.width && asset.height ? { width: asset.width, height: asset.height } : undefined;
+		},
+		isModel: (mediaId) => [...media.values()].some(({ id, type }) => id === mediaId && type === "model") || editor.media.getAssets().some(({ id, file }) => id === mediaId && isModelFile(file)),
+		mediaType: (mediaId) => {
+			const asset = editor.media.getAssets().find(({ id }) => id === mediaId);
+			return asset ? templateMediaType({ type: asset.type, name: asset.file.name }) : staged.includes(mediaId) ? pictures.get(mediaId) : undefined;
+		},
+		groundUnder: (mediaId, params) => loadedGroundHeight(mediaId, editor.media.getAssets().find(({ id }) => id === mediaId)?.file, params),
+		canvas: mixCanvas(root, project.settings.canvasSize), fps: project.settings.fps, ripple: editor.command.rippleScope === "all", base,
+		// Also the words of media this draft imports (a later set can cut by them).
+		wordsOf: ((project) => (id: string) => loadedWords.get(id) ?? project(id))(mediaWords()),
+		scriptWordsOf: (id) => scriptWords?.get(id),
+		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
+		followOf: (op) => follows.get(op), pointOf: (op) => points.get(op),
+		shotsOf: (op) => shots.get(op), coverOf: (op) => covers.get(op), captionsOf: (op) => captionPreps?.get(op),
+		lineUpOf: (op) => lineUps.get(op), templateOf, models, hasSound, typing,
+	});
+	if (ops.some((op) => op?.op === "typing-sound")) {
+		// The text may be new in this draft: it runs once to say which sounds it needs, and again below with them.
+		const asked = new Map<string, { typing: TextTyping; name: string }>();
+		compute(ready, editor.scenes.getScenes(), { nameOf: typingName, mediaOf: (typing, name) => {
+			const id = typingKey(typing), sound: LoadedMedia = { id, type: "audio", duration: typingSeconds(typing), hasAudio: true };
+			asked.set(id, { typing, name });
+			typings.set(id, sound);
+			return sound;
+		} });
+		typings.clear();
+		for (const [key, { typing, name }] of asked) {
+			// No words: captions leave it out, and nothing listens to it for them.
+			const sound = await editor.media.importFile({ session: importSession, file: typingFile(typing, name), name, words: [], ratchetFps: false, stagedIds: staged }).catch(() => null);
+			if (switched()) return stopSwitched();
+			typings.set(key, sound ? { id: sound.id, type: "audio", duration: sound.duration, hasAudio: true } : "the sound could not be saved");
+		}
+	}
+
 	// The project as it was can be gone back to once Undo no longer reaches it (the tab was closed). A copy
 	// that could not be kept never stops the draft.
 	const kept = await keepVersion({ editor, kind: "draft", label: draft.label }).catch((error) => {
@@ -834,32 +882,10 @@ async function applyDraftNow(draft: Draft, session: DraftSession | null, rootSce
 		return;
 	}
 
-	const loadedWords = new Map<string, SourceWord[]>();
-	for (const loaded of media.values()) if (loaded.words) loadedWords.set(loaded.id, loaded.words);
 	// Read the scenes after loading: the human may have edited meanwhile.
 	const before = editor.scenes.getScenes();
 	const openScene = editor.scenes.getActiveScene(), ripple = editor.command.rippleScope === "all";
-	const outcome = computeAgentDraft({
-		scenes: before, rootSceneId: root.id, ops, mediaFor: (e) => media.get(e), atomic: draft.atomic === true, onConflict: draft.onConflict,
-		sizeOf: (mediaId) => {
-			const asset = editor.media.getAssets().find(({ id }) => id === mediaId);
-			return asset?.width && asset.height ? { width: asset.width, height: asset.height } : undefined;
-		},
-		isModel: (mediaId) => [...media.values()].some(({ id, type }) => id === mediaId && type === "model") || editor.media.getAssets().some(({ id, file }) => id === mediaId && isModelFile(file)),
-		mediaType: (mediaId) => {
-			const asset = editor.media.getAssets().find(({ id }) => id === mediaId);
-			return asset ? templateMediaType({ type: asset.type, name: asset.file.name }) : staged.includes(mediaId) ? pictures.get(mediaId) : undefined;
-		},
-		groundUnder: (mediaId, params) => loadedGroundHeight(mediaId, editor.media.getAssets().find(({ id }) => id === mediaId)?.file, params),
-		canvas: mixCanvas(root, project.settings.canvasSize), fps: project.settings.fps, ripple, base,
-		// Also the words of media this draft imports (a later set can cut by them).
-		wordsOf: ((project) => (id: string) => loadedWords.get(id) ?? project(id))(mediaWords()),
-		scriptWordsOf: (id) => scriptWords?.get(id),
-		bannedOf: bannedMedia ? (id) => bannedMedia[id] : undefined,
-		followOf: (op) => follows.get(op), pointOf: (op) => points.get(op),
-		shotsOf: (op) => shots.get(op), coverOf: (op) => covers.get(op), captionsOf: (op) => captionPreps?.get(op),
-		lineUpOf: (op) => lineUps.get(op), templateOf, models, hasSound,
-	});
+	const outcome = compute(root, before, { nameOf: typingName, mediaOf: (typing) => typings.get(typingKey(typing)) ?? "the text changed while its sound was made; send the draft again" });
 	// The open scene stays open unless the draft removed the compound being edited: then the root opens.
 	// A draft for another Mix than the open one leaves the editor where it is.
 	const stillOpen = typeof draft.sceneId === "string" && draft.sceneId !== agentRootScene()?.id

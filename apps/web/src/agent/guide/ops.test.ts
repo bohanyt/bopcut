@@ -58,6 +58,7 @@ const BEFORE: Partial<Record<DraftOp["op"], DraftOp[]>> = {
 	ungroup: [{ ...OP_CARDS.group.example, agent_id: "badge" } as DraftOp],
 	angles: [OP_CARDS.multicam.example],
 	"words-per-caption": [OP_CARDS.captions.example],
+	"typing-sound": [{ op: "animate", match: { agentId: "title" }, in: "typewriter" }],
 	motion: [{ op: "add", track: { name: "Cast", type: "video" }, element: { agent_id: "hero", name: "Hero", asset: { path: "models/hero.glb", type: "model", name: "Hero" }, start: 0, duration: 6 } }],
 };
 
@@ -76,6 +77,7 @@ function run(ops: DraftOp[]) {
 		pointOf: () => ({ at: t(1), point: { x: 0.5, y: 0.4 }, seen: { get: () => ({ x: 0.5, y: 0.4, lost: false }) } as never, timing: videoTiming(talk1), media: SIZE["media-talk"] }),
 		shotsOf: () => ({ cuts: [t(4)], found: 1, read: talk1 as never }),
 		coverOf: () => ({ canvas: { width: 1080, height: 1920 }, picture: { mediaId: "frame", name: "frame", width: 1920, height: 1080 }, seconds: 4, noSubject: "test" }),
+		typing: { nameOf: (name) => `${name} · typing`, mediaOf: () => ({ id: "media-vo-1", type: "audio", duration: 40 }) },
 		lineUpOf: () => [{ id: "media-talk", group: 0, at: 0 }, { id: "media-cam-b", group: 0, at: 1 }, { id: "media-vo-1", group: 0, at: 0.5 }],
 	});
 }
