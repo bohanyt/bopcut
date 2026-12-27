@@ -300,7 +300,8 @@ await run("text presets on a phone", async (start) => {
 		sheet.scrollTop = sheet.scrollHeight;
 		return [...sheet.querySelectorAll("button")].filter((b) => b.checkVisibility() && b.getBoundingClientRect().height > 0).pop();
 	});
-	await page.waitForTimeout(400);
+	// A notice lies over the bottom of the screen for a few seconds.
+	await page.waitForFunction(() => !document.querySelector("[data-sonner-toast]"), null, { timeout: 20_000 });
 	const end = await last.evaluate(reach);
 	check("so can the last button of the sheet", end.on, end);
 });
