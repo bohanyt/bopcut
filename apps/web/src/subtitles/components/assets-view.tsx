@@ -2,6 +2,7 @@ import { localizeErrorDetail } from "@/i18n/error-details";
 import { useI18n } from "@/i18n/provider";
 import type { StaticMessageKey } from "@/i18n/translate";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { PanelView } from "@/components/editor/panels/assets/views/base-panel";
 import {
 	Select,
@@ -28,7 +29,8 @@ import {
 } from "@/services/transcription/service";
 import { decodeAudioToFloat32 } from "@/media/audio";
 import { buildCaptionChunks } from "@/transcription/caption";
-import { useCaptionChoicesStore, WORDS_PER_CAPTION_CHOICES } from "@/subtitles/caption-choices-store";
+import { useCaptionChoicesStore, useCaptionSoundsStore, WORDS_PER_CAPTION_CHOICES } from "@/subtitles/caption-choices-store";
+import { canChooseSounds, heardSounds, onlyHeardSounds } from "../heard-sounds";
 import { fixText, fixWords } from "@/transcription/glossary";
 import { encodeWav16, requestTimelineWords, serviceAvailable, wordsToCues } from "@/transcription/service-captions";
 import { WORDS_LANGUAGES, wordsLanguageName } from "@/accounts/types";
@@ -188,10 +190,17 @@ export function Captions() {
 	const activeScene = useEditor((e) => e.scenes.getActiveSceneOrNull());
 	const scenes = useEditor((e) => e.scenes.getScenes());
 	const mediaAssets = useEditor((e) => e.media.getAssets());
-	const usesStoredWords = useMemo(() => !!activeScene && storedWordsCover(activeScene, scenes, mediaAssets), [activeScene, scenes, mediaAssets]);
+	// Music stays out of what captions listen to, and the person can leave out or tick any sound.
+	const soundChoices = useCaptionSoundsStore((state) => state.choices);
+	const hear = useCaptionSoundsStore((state) => state.hear);
+	const sounds = useMemo(() => (activeScene ? heardSounds(activeScene, scenes, mediaAssets, soundChoices) : []), [activeScene, scenes, mediaAssets, soundChoices]);
+	const choosesSounds = useMemo(() => !!activeScene && canChooseSounds(activeScene, scenes, mediaAssets), [activeScene, scenes, mediaAssets]);
+	const heardOnly = useMemo(() => activeScene && onlyHeardSounds(activeScene, scenes, sounds), [activeScene, scenes, sounds]);
+	const nothingHeard = sounds.length > 0 && !sounds.some(({ heard }) => heard);
+	const usesStoredWords = useMemo(() => !!heardOnly && storedWordsCover(heardOnly.root, heardOnly.scenes, mediaAssets), [heardOnly, mediaAssets]);
 
 	// Takes recorded from the Script panel: the script has what they say, so nothing has to listen to them either.
-	const hasScriptTakes = useMemo(() => !usesStoredWords && !!activeScene && heardScriptTakes(activeScene, scenes, mediaAssets).length > 0, [usesStoredWords, activeScene, scenes, mediaAssets]);
+	const hasScriptTakes = useMemo(() => !usesStoredWords && !!heardOnly && heardScriptTakes(heardOnly.root, heardOnly.scenes, mediaAssets).length > 0, [usesStoredWords, heardOnly, mediaAssets]);
 	const recognizers: Recognizer[] = [...(service ? ["service" as const] : []), ...(hasScriptTakes ? ["script" as const] : []), "browser"];
 	const uses = recognizer && recognizers.includes(recognizer) ? recognizer : recognizers[0];
 
@@ -257,7 +266,9 @@ export function Captions() {
 		const signal = AbortSignal.any([session, cancel.signal]);
 		// Cancel already brought the panel back to the start (see cancelGenerate): what still finishes is dropped.
 		const cancelled = () => cancel.signal.aborted && !session.aborted;
-		const heard = { tracks: editor.scenes.getActiveScene().tracks, mediaAssets: editor.media.getAssets(), scenes: editor.scenes.getScenes() };
+		const listened = editor.scenes.getActiveScene(), allMedia = editor.media.getAssets(), allScenes = editor.scenes.getScenes();
+		const { root: scene, scenes: heardScenes } = onlyHeardSounds(listened, allScenes, heardSounds(listened, allScenes, allMedia, useCaptionSoundsStore.getState().choices));
+		const heard = { tracks: scene.tracks, mediaAssets: allMedia, scenes: heardScenes };
 		// The timeline's sound as samples for listening; null once cancelled.
 		const heardSamples = async (): Promise<Float32Array | null> => {
 			const audioBlob = await extractTimelineAudio({ ...heard, totalDuration: editor.timeline.getTotalDuration() });
@@ -269,7 +280,7 @@ export function Captions() {
 		// The words the clips heard already have, when each has them: nothing to listen to.
 		let stored: SourceWord[] | null = null;
 		try {
-			stored = storedTimelineWords(editor.scenes.getActiveScene(), heard.scenes, heard.mediaAssets);
+			stored = storedTimelineWords(scene, heard.scenes, heard.mediaAssets);
 		} catch (error) {
 			// Words that cannot be read are not a reason to stop: the sound is listened to instead.
 			console.warn("Stored words could not be used for captions", error);
@@ -282,7 +293,7 @@ export function Captions() {
 			const warnings: PanelMessage[] = [];
 			if (!stored && uses === "script" && projectId) {
 				dispatch({ type: "update_step", step: "captions.generating" });
-				const scene = editor.scenes.getActiveScene(), takes = heardScriptTakes(scene, heard.scenes, heard.mediaAssets);
+				const takes = heardScriptTakes(scene, heard.scenes, heard.mediaAssets);
 				const said = await wordsFromScript({ projectId, assets: takes, mustRead: true }).catch((error: unknown) => {
 					console.warn("The script could not be read for captions", error);
 					return null;
@@ -349,7 +360,7 @@ export function Captions() {
 				captionChunks = buildCaptionChunks({ segments, wordsPerChunk: useCaptionChoicesStore.getState().wordsPerCaption });
 			}
 			// Each caption follows the clip that speaks it, if the timeline is still the one that was heard.
-			if (editor.scenes.getActiveScene().tracks === heard.tracks) captionChunks = linkCuesToSpeakers(captionChunks, speakerAt(heard));
+			if (editor.scenes.getActiveScene().tracks === listened.tracks) captionChunks = linkCuesToSpeakers(captionChunks, speakerAt(heard));
 			// Then the emphasis words: the even word times they give a caption must not split it between speakers.
 			captionChunks = highlightCueKeywords({ cues: captionChunks, keywords: (await glossaryRead).keywords });
 			// The chosen caption style's font (else the default text preset's): the captions are placed by measuring their lines in it.
@@ -603,6 +614,20 @@ export function Captions() {
 								</SelectContent>
 							</Select>
 						</SectionField>
+						{choosesSounds && (
+							<SectionField label={t("captions.listenTo")}>
+								<ul aria-label={t("captions.listenTo")} className="flex max-h-32 flex-col gap-2 overflow-y-auto">
+									{sounds.map(({ id, name, heard }) => (
+										<li key={id}>
+											<label className="flex min-w-0 items-center gap-2 text-sm">
+												<Checkbox checked={heard} disabled={isProcessing} onCheckedChange={(checked) => hear(id, checked === true)} />
+												<span className="truncate" title={name}>{name}</span>
+											</label>
+										</li>
+									))}
+								</ul>
+							</SectionField>
+						)}
 						<CaptionStyleTiles presets={textPresets} />
 					</SectionFields>
 					{projectId && <GlossaryField key={projectId} projectId={projectId} />}
@@ -611,7 +636,7 @@ export function Captions() {
 						type="button"
 						className="mt-auto w-full"
 						onClick={handleGenerateTranscript}
-						disabled={isProcessing || activeDiagnostics.length > 0}
+						disabled={isProcessing || nothingHeard || activeDiagnostics.length > 0}
 						aria-describedby={!isProcessing && activeDiagnostics.length > 0 ? diagnosticsId : undefined}
 					>
 						{isProcessing && <Spinner className="mr-1" />}

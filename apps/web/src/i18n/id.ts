@@ -1502,6 +1502,7 @@ export const id = {
 	"captions.language": "Bahasa",
 	"captions.recognizer": "Pengenal suara",
 	"captions.wordsPerCaption": "Kata per caption",
+	"captions.listenTo": "Dengarkan",
 	"captions.style": "Gaya caption",
 	"captions.recognizerService": "Layanan speech-to-text (Persiapan)",
 	"captions.recognizerBrowser": "Model di browser ini",

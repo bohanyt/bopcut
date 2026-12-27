@@ -657,3 +657,35 @@ test("Make captions builds the captions from words the recording already has, wi
 		transcribe.mockRestore();
 	}
 });
+
+test("a song unticked under Listen to stays out of the sound captions are made from (#5)", async () => {
+	const [media, audioFile, transcription, { Captions }] = await Promise.all([
+		import("@/media/mediabunny"), import("@/media/audio"), import("@/services/transcription/service"), import("@/subtitles/components/assets-view"),
+	]);
+	const { useCaptionSoundsStore } = await import("@/subtitles/caption-choices-store");
+	await act(async () => {
+		editor.media.setAssets({ assets: [{ id: "media-video", name: "video.mp4", type: "video", hasAudio: true } as never, { id: "media-music", name: "song.mp3", type: "audio" } as never] });
+		editor.timeline.updateTracks({ ...tracks(), audio: [{ id: "music", name: "Music", type: "audio", muted: false, elements: [audio("music", 0, 4, 0.5)] }] } as never);
+	});
+	const extract = spyOn(media, "extractTimelineAudio").mockResolvedValue(new Blob());
+	const decode = spyOn(audioFile, "decodeAudioToFloat32").mockResolvedValue({ samples: new Float32Array(16), sampleRate: 16000 });
+	const transcribe = spyOn(transcription.transcriptionService, "transcribe").mockResolvedValue({ text: "", segments: [], language: "en" } as TranscriptionResult);
+	try {
+		await act(async () => root.render(<Captions />));
+		const boxes = () => [...document.querySelectorAll('ul[aria-label="Listen to"] li')].map((row) => [row.textContent, row.querySelector("[role=checkbox]")?.getAttribute("aria-checked")]);
+		expect(boxes()).toEqual([["video.mp4", "true"], ["song.mp3", "true"]]);
+		const song = document.querySelectorAll('ul[aria-label="Listen to"] [role=checkbox]')[1];
+		await click(song);
+		expect(boxes()[1]).toEqual(["song.mp3", "false"]);
+		await click([...document.querySelectorAll("button")].find((button) => button.textContent === "Make captions")!);
+		const muted = extract.mock.calls[0][0].tracks.audio.flatMap(({ elements }) => elements.map(({ name, params }) => [name, params.muted === true]));
+		expect(muted).toEqual([["music", true]]);
+		// The song on the timeline still plays.
+		expect(tracks().audio.flatMap(({ elements }) => elements.map(({ params }) => params.muted === true))).toEqual([false]);
+	} finally {
+		useCaptionSoundsStore.setState({ choices: {} });
+		extract.mockRestore();
+		decode.mockRestore();
+		transcribe.mockRestore();
+	}
+});

@@ -61,3 +61,9 @@ export const createCaptionChoicesStore = (
 );
 
 export const useCaptionChoicesStore = createCaptionChoicesStore();
+
+/** The sounds the person ticked or left out for captions, by media ID, until the page is reloaded. */
+export const useCaptionSoundsStore = create<{ choices: Record<string, boolean>; hear: (id: string, heard: boolean) => void }>()((set) => ({
+	choices: {},
+	hear: (id, heard) => set(({ choices }) => ({ choices: { ...choices, [id]: heard } })),
+}));
