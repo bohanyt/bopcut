@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { followTables } from "./follow-constants";
-import { boxPoints, FOLLOW_RATE, followTimes, followViews, keepFollowed, type Memory, packShape, recalled, SHAPE_SIDE, shapeBox, shapeColors, shapesAt } from "./follow-shape";
+import { boxPoints, FOLLOW_RATE, followTimes, followViews, keepFollowed, type Memory, packShape, recalled, SHAPE_SIDE, shapeBox, shapeColors, shapeGreys, shapesAt } from "./follow-shape";
 
 /** A shape that is surely the character inside the block, and surely not outside. */
 function shape(left: number, top: number, size: number) {
@@ -81,4 +81,14 @@ test("of a fine mask only what the followed shape allows is kept, and a small ga
 
 test("the box's corners are in the model's picture", () => {
 	expect([...boxPoints({ x: 0.25, y: 0.5, width: 0.25, height: 0.5 }, 1024)]).toEqual([256, 512, 512, 1024]);
+});
+
+test("between two looks the shape is between them, and its edge is half grey", () => {
+	const one = new Int8Array(SHAPE_SIDE * SHAPE_SIDE).fill(-127), two = one.slice(), greys = new Uint8ClampedArray(one.length * 4);
+	[one[0], two[0], one[1], two[1]] = [40, 0, 127, 127];
+	const followed = { from: 2, shapes: [one, two] }, first = (time: number) => { shapeGreys(followed, time, greys); return [greys[0], greys[4], greys[8], greys[3]]; };
+	// 40 is two steps of the model: surely the thing.
+	expect(first(2)).toEqual([255, 255, 0, 255]);
+	expect(first(2 + 0.5 / FOLLOW_RATE)).toEqual([192, 255, 0, 255]);
+	expect(first(9)).toEqual([128, 255, 0, 255]);
 });
