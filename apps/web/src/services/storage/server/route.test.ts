@@ -10,6 +10,7 @@ import { StorageService } from "../service";
 import { RemovedMediaGone } from "../removed-media-gone";
 import { RemoteMediaFile, wholeMediaFile } from "@/media/media-file";
 import { addWakeTab } from "@/agent/wake-server";
+import { isUseKnown } from "@/agent/render-server";
 import { DiskAdapter, type ProjectSaveRevision } from "../disk-adapter";
 import type { SerializedProject } from "../types";
 import { projectFile, readStoredProject } from "./projects";
@@ -43,6 +44,14 @@ test("Merge in Storage is refused while it is not known which projects are in us
 	try {
 		expect((await merge()).status).toBe(409);
 		uptime.mockReturnValue(60);
+		// A render that runs in the agents' route, which has its own copy of the render code.
+		const agents = await import(`${"../../../agent/render-server.ts?agents"}`) as typeof import("@/agent/render-server");
+		expect(agents.isUseKnown).not.toBe(isUseKnown);
+		const project = Promise.withResolvers<string>();
+		const render = agents.startRender(new Request("http://localhost:3000/api/agent/cli/render", { method: "POST", body: JSON.stringify({ command: "frames", request: {}, timeoutMs: 1000 }) }), root, () => project.promise);
+		expect((await merge()).status).toBe(409);
+		project.reject(new Error("no project"));
+		expect((await render).ok).toBe(false);
 		expect(await (await merge()).json()).toEqual({ files: 2, bytes: 10 * 1024 * 1024, open: [], left: 0 });
 	} finally {
 		close();
