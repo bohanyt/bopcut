@@ -119,12 +119,26 @@ test("a file changed since it was read is refused, and nothing of it is kept", a
 
 test("a full disk is named, with what is left on it", async () => {
 	const asset = await prepare("long.wav");
-	const copy = spyOn(fs, "copyFile").mockImplementation(async () => { throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" }); });
+	const full = async () => { throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" }); };
+	const copy = spyOn(fs, "copyFile").mockImplementation(full);
+	// Another project has it already: sharing that one would take no room.
+	const link = spyOn(fs, "link").mockImplementation(full);
 	try {
 		await expect(save("full", asset)).rejects.toThrow(/The disk with the projects folder is full \(\d+ MB free\): .*Free some space/);
 	} finally {
 		copy.mockRestore();
+		link.mockRestore();
 	}
+});
+
+test("a fetched part of an online video is not stored a second time (#419)", async () => {
+	await fs.mkdir(path.join(files, "retrieved"), { recursive: true });
+	await fs.copyFile(path.join(files, "long.wav"), path.join(files, "retrieved", "part.wav"));
+	await save("fetched", await prepare("retrieved/part.wav"));
+	expect((await fs.stat(path.join(files, "retrieved", "part.wav"))).nlink).toBeGreaterThan(1);
+	// Through that folder, but not in it: a file of the person is still copied.
+	await save("around", await prepare("retrieved/../long.wav"));
+	expect((await fs.stat(path.join(files, "long.wav"))).nlink).toBe(1);
 });
 
 test("a file that is not there is said to be missing, and where it was looked for", async () => {

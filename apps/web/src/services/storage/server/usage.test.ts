@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { appFolder, clearRemakeable, folderSize, FRAMES_IN_USE_MS, storageUsage } from "./usage";
@@ -53,7 +53,16 @@ test("each project's size, biggest first, and what bopcut makes again, measured 
 	// The folder as Explorer counts it: every file in it, the summary bopcut keeps beside the timeline too.
 	for (const project of usage.projects) expect(project.bytes).toBe((await folderSize(path.join(data, "projects", project.id))).bytes);
 	expect(usage.projects[0].bytes).toBeGreaterThan(50_300);
-	expect(usage).toMatchObject({ proxies: 7000, frames: 6000, exports: 9000, trash: 3010, app: { bytes: 520, whole: true }, whole: true });
+	expect(usage).toMatchObject({ proxies: 7000, frames: 6000, exports: 9000, trash: 3010, app: { bytes: 520, whole: true }, shared: 0, whole: true });
+});
+
+test("media that two projects share counts for each, and once too often is told (#419)", async () => {
+	const second = path.join(data, "projects", "small", "media", "shared.mp4");
+	await link(path.join(data, "projects", "big", "media", "m.mp4"), second);
+	const usage = await storageUsage({ workspace, from: root });
+	expect(usage.projects.every(({ bytes }) => bytes > 50_000)).toBe(true);
+	expect(usage.shared).toBe(50_000);
+	await rm(second);
 });
 
 test("Clear takes pictures for agents older than a few minutes, and deleted projects; nothing else", async () => {

@@ -4,6 +4,7 @@ import { audioTrackOf } from "@/media/audio-track";
 import { randomUUID, createHash } from "node:crypto";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { linkFile, linkStoredTwin } from "./shared-media";
 
 export function safeId(id: string): string {
 	if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new Error("Invalid ID");
@@ -137,7 +138,15 @@ export function textRevision(text: string): string {
 }
 
 export function mediaRevision(stat: import("node:fs").Stats): string {
-	return `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+	return `${stat.ino}:${stat.size}:${stat.mtimeMs}`;
+}
+
+/**
+ * Whether what was kept for revision `kept` is still of the file at `now`. Not by the file's change time, which
+ * earlier versions added at the end: it also moves when another project shares the file (shared-media.ts).
+ */
+export function isMediaRevision(kept: unknown, now: string): boolean {
+	return typeof kept === "string" && (kept === now || kept.startsWith(`${now}:`));
 }
 
 export function repairedThumbnailFile(projectId: string, mediaId: string): string {
@@ -365,6 +374,8 @@ export async function receiveMedia(
 		);
 		if (expectedBytes !== undefined && bytes !== expectedBytes)
 			throw new UploadIncomplete(`The upload ended after ${bytes} of ${expectedBytes} bytes`);
+		// Stored in another project already: that one takes the place of these bytes.
+		return linkStoredTwin({ projects: path.join(dataRoot(), "projects"), source: temp, target: temp });
 	});
 }
 
@@ -373,13 +384,14 @@ export class SourceChanged extends Error {}
 
 /**
  * Copies a file of this computer in the place of an upload, as receiveMedia. `size` and `modified` (ms)
- * are what the editor read of it: a file changed since, or while it is copied, is refused.
+ * are what the editor read of it: a file changed since, or while it is copied, is refused. `kept`: a file bopcut
+ * keeps (another project's media, a fetched part of an online video), which nothing writes over, so a second name of it is enough.
  */
 export async function receiveMediaCopy(
 	id: string,
 	mediaId: string,
 	metadata: any,
-	{ file, size, modified }: { file: string; size: number; modified: number },
+	{ file, size, modified, kept = false }: { file: string; size: number; modified: number; kept?: boolean },
 ): Promise<ReceivedMedia> {
 	const checkSource = async () => {
 		const stat = await statFile(file);
@@ -388,14 +400,16 @@ export async function receiveMediaCopy(
 	};
 	return receiveInto(id, mediaId, metadata, async (temp) => {
 		await checkSource();
-		// Not a second name of the file (a hard link): writing over it later would change the project's media.
-		await retryTransient(() => fs.copyFile(file, temp, constants.COPYFILE_FICLONE));
+		// Never a second name of a file of the person or an agent (a hard link): writing over it later would change the project's media.
+		const shared = (kept && (await linkFile(file, temp))) || (await linkStoredTwin({ projects: path.join(dataRoot(), "projects"), source: file, target: temp }));
+		if (!shared) await retryTransient(() => fs.copyFile(file, temp, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE));
 		await checkSource();
+		return shared;
 	});
 }
 
-/** Has `write` make the received file, unless the media is stored already; a failed write leaves nothing. */
-async function receiveInto(id: string, mediaId: string, metadata: any, write: (temp: string) => Promise<void>): Promise<ReceivedMedia> {
+/** Has `write` make the received file (true: as a second name of a stored one), unless the media is stored already; a failed write leaves nothing. */
+async function receiveInto(id: string, mediaId: string, metadata: any, write: (temp: string) => Promise<boolean>): Promise<ReceivedMedia> {
 	const paths = mediaPaths(id, mediaId, metadata);
 	if (await isMediaStored(paths, mediaId, metadata, await readJson(paths.metaFile))) return { ...paths, temp: null };
 	// Same volume as the projects, so the commit is a rename; never inside a project that may be deleted meanwhile.
@@ -403,9 +417,8 @@ async function receiveInto(id: string, mediaId: string, metadata: any, write: (t
 	await fs.mkdir(uploads, { recursive: true });
 	const temp = path.join(uploads, `${safeId(id)}.${mediaId}.${randomUUID()}.tmp`);
 	try {
-		await write(temp);
-		// On the disk before it counts as stored: a recording may exist nowhere else.
-		await toDisk(temp);
+		// On the disk before it counts as stored: a recording may exist nowhere else. A shared file is there, and is not opened to write.
+		if (!(await write(temp))) await toDisk(temp);
 	} catch (error) {
 		await fs.rm(temp, { force: true });
 		throw error;

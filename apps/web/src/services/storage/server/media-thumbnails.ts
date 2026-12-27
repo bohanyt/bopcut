@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { isModelCube } from "@/media/media-utils";
-import { atomicWrite, checkedRepairedThumbnailFile, mediaRevision, projectDir, readJson, statFile, withProjectLock } from "./files";
+import { atomicWrite, checkedRepairedThumbnailFile, isMediaRevision, mediaRevision, projectDir, readJson, statFile, withProjectLock } from "./files";
 
 const inlinePattern = /^data:(image\/[a-z0-9][a-z0-9.+-]{0,63})(?:;[a-z0-9-]+=[^;,]*)*(;base64)?,/i;
 const metadataFile = (projectId: string, mediaId: string) =>
@@ -37,7 +37,7 @@ async function readRepairedThumbnail(projectId: string, mediaId: string, metadat
 	const repaired = await readJson(file).catch(() => null);
 	if (!repaired || typeof repaired.thumbnail !== "string") return;
 	const current = revision ?? await sourceRevision(projectId, mediaId, metadata);
-	if (current && repaired.revision === current) return repaired.thumbnail as string;
+	if (current && isMediaRevision(repaired.revision, current)) return repaired.thumbnail as string;
 }
 
 export async function resolveMediaThumbnailReference(projectId: string, mediaId: string, metadata: ThumbnailMetadata) {
@@ -146,14 +146,15 @@ export async function storeMissingMediaThumbnail(projectId: string, mediaId: str
 		if (signal.aborted) return new Response(null, { status: 499 });
 		const metadata = await readJson(metadataFile(projectId, mediaId));
 		if (!metadata) return new Response(null, { status: 404 });
-		if (await sourceRevision(projectId, mediaId, metadata) !== expected) return new Response(null, { status: 409 });
+		const revision = await sourceRevision(projectId, mediaId, metadata);
+		if (!revision || !isMediaRevision(expected, revision)) return new Response(null, { status: 409 });
 		const existing = mediaThumbnailReference(projectId, mediaId, storedThumbnail(metadata)) ??
-			mediaThumbnailReference(projectId, mediaId, await readRepairedThumbnail(projectId, mediaId, metadata, expected));
+			mediaThumbnailReference(projectId, mediaId, await readRepairedThumbnail(projectId, mediaId, metadata, revision));
 		if (existing) return Response.json({ url: existing });
 		signal.throwIfAborted();
 		const file = await checkedRepairedThumbnailFile(projectId, mediaId, true);
 		if (!file) return new Response(null, { status: 409 });
-		await atomicWrite(file, JSON.stringify({ revision: expected, thumbnail }), signal);
+		await atomicWrite(file, JSON.stringify({ revision, thumbnail }), signal);
 		return Response.json({ url: mediaThumbnailReference(projectId, mediaId, thumbnail) });
 	});
 }

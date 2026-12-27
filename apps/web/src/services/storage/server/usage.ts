@@ -21,6 +21,8 @@ export type StorageUsage = {
 	trash: number;
 	/** bopcut's own folder, without the data and workspace folders above; null when it is not found. */
 	app: FolderSize | null;
+	/** Bytes counted more than once above: media that several projects share (see shared-media.ts). */
+	shared: number;
 	/** Every size is whole (no walk stopped at its time limit). */
 	whole: boolean;
 };
@@ -29,8 +31,11 @@ const PROJECT_ID = /^[a-zA-Z0-9_-]{1,128}$/;
 /** Pictures for agents younger than this may be in use by an agent that is looking at them now. */
 export const FRAMES_IN_USE_MS = 10 * 60_000;
 
+/** Files with several names seen so far, and the bytes of each further name met. */
+type SharedFiles = { seen: Set<string>; bytes: number };
+
 /** The size of every file under `root` (links not followed), `skip`ping these folders; 0 when it is not there. */
-export async function folderSize(root: string, { skip = [], deadline = Infinity }: { skip?: string[]; deadline?: number } = {}): Promise<FolderSize> {
+export async function folderSize(root: string, { skip = [], deadline = Infinity, shared }: { skip?: string[]; deadline?: number; shared?: SharedFiles } = {}): Promise<FolderSize> {
 	const skipped = new Set(skip.map((folder) => path.resolve(folder).toLowerCase()));
 	let bytes = 0;
 	let whole = true;
@@ -48,7 +53,13 @@ export async function folderSize(root: string, { skip = [], deadline = Infinity 
 				if (entry.isDirectory()) {
 					if (!skipped.has(path.resolve(full).toLowerCase())) queue.push(full);
 				} else if (entry.isFile()) {
-					bytes += await fs.lstat(full).then(({ size }) => size, () => 0);
+					const stat = await fs.lstat(full, { bigint: true }).catch(() => null);
+					if (!stat) continue;
+					bytes += Number(stat.size);
+					if (!shared || Number(stat.nlink) < 2) continue;
+					const file = `${stat.dev}:${stat.ino}`;
+					if (shared.seen.has(file)) shared.bytes += Number(stat.size);
+					shared.seen.add(file);
 				}
 			}
 		}
@@ -76,12 +87,13 @@ export async function storageUsage({ workspace, timeLimitMs = 20_000, from }: { 
 	const ids = (await fs.readdir(path.join(data, "projects")).catch(() => [] as string[])).filter((id) => PROJECT_ID.test(id));
 	const app = await appFolder(from);
 	const sized = (folder: string, skip?: string[]) => folderSize(folder, { skip, deadline });
+	const shared: SharedFiles = { seen: new Set(), bytes: 0 };
 	const [projects, proxies, frames, exports, trash, appSize] = await Promise.all([
 		Promise.all(ids.map(async (id) => {
 			const folder = path.join(data, "projects", id);
 			// The name first: reading it can write the project's summary file, which then counts.
 			const summary = await readProjectSummary(id).catch(() => null);
-			const [all, versions] = await Promise.all([sized(folder), sized(path.join(folder, "versions"))]);
+			const [all, versions] = await Promise.all([folderSize(folder, { deadline, shared }), sized(path.join(folder, "versions"))]);
 			return { id, name: summary?.metadata.name || id, bytes: all.bytes, versions: versions.bytes, whole: all.whole };
 		})),
 		sized(path.join(data, "proxies")),
@@ -98,6 +110,7 @@ export async function storageUsage({ workspace, timeLimitMs = 20_000, from }: { 
 		exports: exports.bytes,
 		trash: trash.bytes,
 		app: appSize,
+		shared: shared.bytes,
 		whole: parts.every((part) => part.whole),
 	};
 }
