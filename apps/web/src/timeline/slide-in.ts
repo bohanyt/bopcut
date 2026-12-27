@@ -2,9 +2,9 @@
 // belong to the transition and go with it (pure).
 import { isScalarChannel } from "@/animation/interpolation";
 import { getChannel, removeElementKeyframe } from "@/animation/keyframes";
-import type { ScalarChannel } from "@/animation/types";
+import type { CurveHandle, ScalarAnimationKey, ScalarChannel } from "@/animation/types";
 import type { TimelineElement } from "@/timeline";
-import { SLIDE_IN, type TransitionType } from "@/timeline/transition-types";
+import { type Canvas, SLIDE_IN, type TransitionType } from "@/timeline/transition-types";
 
 /** The keys of one position of an element, in time order. */
 function keysOf(element: TimelineElement, path: string) {
@@ -56,4 +56,32 @@ export function withSlideInKept({ now, ...was }: SlidInto & { now: TimelineEleme
 	const keys = [...slide.keys, ...rest].sort((a, b) => a.time - b.time);
 	if (keys.length === channel.keys.length && keys.every((key, i) => key.id === channel.keys[i].id && key.time === channel.keys[i].time)) return now;
 	return { ...now, animations: { ...now.animations, [slide.path]: { ...channel, keys } } } as TimelineElement;
+}
+
+/**
+ * How the part and the clip it leads into slide on a canvas of this size: as far as it is wide (or high). Their
+ * keys travel as far as the canvas was when the slide was made. Undefined when that is as far, for another kind,
+ * and when a person moved the keys of one of the two.
+ */
+export function slideOnCanvas({ element, part, type, canvas }: SlidInto & { canvas: Canvas }): { element: TimelineElement; part: TimelineElement } | undefined {
+	const slide = slideInOf({ element, part, type });
+	if (!slide || !type) return undefined;
+	const leaving = keysOf(part, slide.path), here = leaving[0].value, travel = leaving[leaving.length - 1].value - here;
+	const wanted = -SLIDE_IN[type]!.from(canvas);
+	// Another way than the kind goes, or no way at all: not the slide as it was made.
+	if (travel * wanted <= 0 || Math.abs(travel - wanted) <= 0.5) return undefined;
+	const by = wanted / travel, [first, second] = slide.keys, next = keysOf(element, slide.path)[1];
+	const slid = (key: ScalarAnimationKey, from: number) => ({ ...key, value: from + (key.value - from) * by, ...(key.rightHandle && { rightHandle: bent(key.rightHandle, by) }), ...(key.leftHandle && { leftHandle: bent(key.leftHandle, by) }) });
+	return {
+		part: withKeys(part, slide.path, (key) => slid(key, here)),
+		element: withKeys(element, slide.path, (key) =>
+			key.id === first.id ? slid(key, second.value) : key.id === second.id && next.id === second.id && key.leftHandle ? { ...key, leftHandle: bent(key.leftHandle, by) } : key),
+	};
+}
+
+const bent = (handle: CurveHandle, by: number): CurveHandle => ({ ...handle, dv: handle.dv * by });
+
+function withKeys(element: TimelineElement, path: string, change: (key: ScalarAnimationKey) => ScalarAnimationKey): TimelineElement {
+	const channel = element.animations?.[path] as ScalarChannel;
+	return { ...element, animations: { ...element.animations, [path]: { ...channel, keys: channel.keys.map(change) } } } as TimelineElement;
 }
