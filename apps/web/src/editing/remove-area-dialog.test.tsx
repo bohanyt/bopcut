@@ -68,12 +68,13 @@ test("the background behind it is looked for when the box is let go, and the dia
 	const { createRoot } = await import("react-dom/client");
 	const root = createRoot(dom.document.body.appendChild(dom.document.createElement("div")) as never);
 	const asked: { area: number[]; signal: AbortSignal; answer: (steady: boolean) => void; fail: () => void }[] = [];
+	const chosen: unknown[] = [];
 	let closed = 0;
 	const find = (area: { x: number; y: number; width: number; height: number }, signal: AbortSignal) => new Promise<{ picture: ImageBitmap; steady: boolean }>((resolve, reject) => {
 		asked.push({ area: Object.values(area).map(Math.round), signal, fail: () => reject(new Error("no")), answer: (steady) => resolve({ steady, picture: { close: () => { closed++; } } as ImageBitmap }) });
 	});
 	await act(async () => {
-		root.render(<LocaleProvider initialLocale="en"><RemoveAreaDialog picture={{ width: 1920, height: 1080 } as ImageBitmap} findBackground={find} onCancel={() => {}} onConfirm={() => {}} /></LocaleProvider>);
+		root.render(<LocaleProvider initialLocale="en"><RemoveAreaDialog picture={{ width: 1920, height: 1080 } as ImageBitmap} findBackground={find} onCancel={() => {}} onConfirm={(choice) => chosen.push(choice)} /></LocaleProvider>);
 	});
 	const picture = dom.document.querySelector("[role='application']") as unknown as HTMLElement;
 	picture.getBoundingClientRect = () => ({ left: 0, top: 0, width: 480, height: 270, right: 480, bottom: 270, x: 0, y: 0, toJSON() {} });
@@ -109,6 +110,14 @@ test("the background behind it is looked for when the box is let go, and the dia
 	await settle();
 	await act(async () => { asked[2].fail(); });
 	expect(says()).toContain("could not be read");
+	// The box around the whole way needs no following; with the other fills it can.
+	const follow = () => dom.document.querySelector("[role='checkbox']") as unknown as HTMLButtonElement | null;
+	expect(follow()).toBeNull();
+	await act(async () => { (dom.document.querySelector("[data-remove-fill='blur']") as unknown as HTMLButtonElement).click(); });
+	await act(async () => { follow()!.click(); });
+	expect(dom.document.body.textContent).toContain("The box goes along with what is in it");
+	await act(async () => { ([...dom.document.querySelectorAll("button")].find((button) => button.textContent === "Remove") as unknown as HTMLButtonElement).click(); });
+	expect(chosen).toMatchObject([{ fill: "blur", follow: true }]);
 	await act(async () => root.unmount());
 	expect(asked[2].signal.aborted).toBe(true);
 });
@@ -120,6 +129,7 @@ test("a picture has no other moments, so that fill is not offered", async () => 
 		root.render(<LocaleProvider initialLocale="en"><RemoveAreaDialog picture={{ width: 300, height: 200 } as ImageBitmap} onCancel={() => {}} onConfirm={() => {}} /></LocaleProvider>);
 	});
 	expect([...dom.document.querySelectorAll("[data-remove-fill]")].map((each) => each.getAttribute("data-remove-fill"))).toEqual(["delogo", "blur", "pixelate"]);
+	expect(dom.document.querySelector("[role='checkbox']")).toBeNull();
 	await act(async () => root.unmount());
 });
 

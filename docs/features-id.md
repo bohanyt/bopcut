@@ -90,6 +90,7 @@
 - **Potong ikut musik:** **Tampilkan ketukan** di sebuah lagu (di menu klipnya atau di alat cepat) menandai tiap ketukan di klip itu, dengan titik lebih besar di awal birama. Klip, trim, dan playhead menempel ke situ, dan tandanya tetap pas waktu lagunya ditrim, digeser, atau dipercepat. Pilih beberapa klip yang berurutan, klik kanan, lalu **Edit > Potong di ketukan**: klipnya diputar bergantian, masing-masing satu, dua, empat, atau delapan ketukan, dalam satu Undo.
 - **Snap ke awal kata.** Klip, trim, marker, dan playhead juga menempel ke awal tiap kata caption, jadi potongan, stiker, atau efek jatuh pas di katanya. Tiap kata menarik sejauh seperempat jarak ke kata sebelahnya, jadi masih ada tempat berhenti di antaranya. Tahan Shift untuk menggeser tanpa snapping. Klik kanan bagian kosong trek caption untuk mematikan atau menyalakannya.
 - **Pisahkan suara dari musik atau game:** klik kanan klip yang punya caption, lalu **AI > Pisahkan suara**. Jalannya di komputermu tanpa model; sebagian musik masih terdengar di bawah suaranya. Alat pemisah yang kamu pasang sendiri membuatnya lebih bersih. [Cara memasangnya](setup-id.md)
+- **Hapus logo, teks, atau orang lewat:** klik kanan klip, pilih **Gambar > Hapus logo, teks, atau orang lewat…**, lalu gambar kotaknya. Isinya diganti dari sekitarnya, dari latar di belakangnya, di-blur, atau dibuat kotak-kotak. Centang **Bergerak: ikuti**, dan kotaknya ikut bergerak dengan logo yang bergeser, wajah, atau pelat nomor. Untuk rekamanmu sendiri.
 
 ## Editor
 
