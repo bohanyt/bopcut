@@ -275,6 +275,22 @@ test("the words of a recording: kept beside the project, read as lines, and give
 	assert.equal(outside.kept("my-files", "media").files[0].words, undefined);
 });
 
+test("captions of a compound clip need only its id: the words of the files inside are given", TIME, async (t) => {
+	const { agents } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "Box" }, { do: "media.add", path: "take 1.mp4" }, { do: "place", media: "take-1", duration: 10, id: "take" }] });
+	const { results } = await agents.tool("do", { ops: [{ do: "compound", clips: ["take"], name: "Shore, both takes" }] });
+	assert.equal(results[0].ok, true, results[0].why);
+	const [, clip] = /(\S+) compound /.exec(await one(agents, { do: "read" }));
+	assert.match(await one(agents, { do: "text.caption", clip }), /The file "take-1", which plays in ".+", has no words yet\. Send them once with .*or send text\.hear/);
+	await one(agents, { do: "media.words", media: "take-1", words: [], heard: [[0, 5]] });
+	assert.match(await one(agents, { do: "text.caption", clip }), /Nobody speaks in what was heard of the files in ".+": take-1\./);
+	await one(agents, { do: "media.words", media: "take-1", words: [["Under", 6, 6.4], ["water", 6.4, 6.9]] });
+	const { fields } = await agents.givenTo("box", "text.caption", { clip });
+	assert.deepEqual(fields.words, { "take-1": [{ text: "Under", start: 6, end: 6.4 }, { text: "water", start: 6.4, end: 6.9 }] });
+	assert.match(await one(agents, { do: "text.caption", clip }), /^1 text\.caption: ok /);
+	assert.match(await one(agents, { do: "text.list" }), /water/);
+});
+
 test("words of a part of a recording join those that are there, and who asks learns which seconds were heard", TIME, async (t) => {
 	const { agents, outside } = await start(t);
 	await agents.tool("do", { ops: [{ do: "new", name: "My files" }, { do: "media.add", path: "take 1.mp4" }, { do: "place", media: "take-1", duration: 10, id: "take" }] });

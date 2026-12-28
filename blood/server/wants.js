@@ -10,7 +10,9 @@
 //   file     what is in the 3D model file that "media" names or the clip in "clip" shows, as
 //            {"parts":["Head"],"animations":[{"name","seconds"}],"height"} (model-file.js)
 //   words    the words of that file, as [{"text","start","end"}] in seconds of the file. A message
-//            that names a clip in "voice" gets the words of what that clip plays; a 3D model has none
+//            that names a clip in "voice" gets the words of what that clip plays; a 3D model has none.
+//            For a compound clip in "clip" a message of text gets those of the files that sound
+//            inside, by their ids: {"take-1":[…]}
 //   gone     the ids of the project's files that are not where they were
 //   opened   what lies in the folders the person opened and is not in the project yet, as
 //            [{"folder","files":["take 1.mp4"],"more"}]: only for a project without files, or when the

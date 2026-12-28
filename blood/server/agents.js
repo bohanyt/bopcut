@@ -891,6 +891,12 @@ export class Agents {
 		if (of.length || played.length) return [...new Set([...of, ...played.slice(0, 200).map((one) => this.#fileOf(seat, { clip: one, ...(scene !== undefined && { scene }) })).filter(Boolean)])];
 		if (name !== "moments.tighten") return [];
 		const project = JSON.parse(decoder.decode(seat.host.save().text));
+		return this.#heardIn(project, scene ?? project.currentSceneId);
+	}
+
+	/** The files that sound in a scene of a project, also inside its compound clips. */
+	#heardIn(project, scene) {
+		const text = (value) => typeof value === "string" && value;
 		const out = new Set();
 		const seen = new Set();
 		const look = (id) => {
@@ -906,8 +912,22 @@ export class Agents {
 				}
 			}
 		};
-		look(scene ?? project.currentSceneId);
+		look(scene);
 		return [...out];
+	}
+
+	/** The files that sound inside a compound clip, or null when `clip` is none. */
+	#heardInside(seat, { clip, scene }) {
+		if (typeof clip !== "string" || !clip) return null;
+		const project = JSON.parse(decoder.decode(seat.host.save().text));
+		for (const { id, tracks: { overlay = [], main, audio = [] } = {} } of project.scenes ?? []) {
+			if (typeof scene === "string" && scene && id !== scene) continue;
+			for (const track of [...overlay, main, ...audio]) {
+				const one = track?.elements?.find((element) => element.id === clip);
+				if (one) return one.type === "compound" ? this.#heardIn(project, one.sceneId) : null;
+			}
+		}
+		return null;
 	}
 
 	/** Measures how loud these files are, those that nobody measured yet, and keeps it beside the project. */
@@ -1486,6 +1506,8 @@ export class Agents {
 		}
 		if (things.has("files")) filled.files = (bin.files ?? []).filter((one) => one.width > 0 && one.height > 0).map(({ id, width, height }) => ({ id, width, height }));
 		const lacks = things.has("words") && sent.words === undefined;
+		const noWords = (id, more = "") =>
+			`The file "${id}"${more} has no words yet. Send them once with {"do":"media.words","media":"${id}","words":[{"text":"so","start":0.5,"end":0.8}]}${this.wants.of("text.hear").size ? ", or send text.hear and the open editor hears it" : ""}, then send this again.`;
 		if (things.has("facts") || things.has("file") || lacks) {
 			const id = this.#fileOf(seat, sent);
 			const file = (bin.files ?? []).find((one) => one.id === id);
@@ -1506,9 +1528,18 @@ export class Agents {
 			} else if (lacks && id && file?.kind !== "model") {
 				const words = this.outside.words(project, id);
 				if (!words && file?.heard) return { why: `Nobody speaks in what was heard of "${id}", ${file.heard.map((part) => part.join("-")).join(", ")} s.` };
-				if (!words)
-					return { why: `The file "${id}" has no words yet. Send them once with {"do":"media.words","media":"${id}","words":[{"text":"so","start":0.5,"end":0.8}]}${this.wants.of("text.hear").size ? ", or send text.hear and the open editor hears it" : ""}, then send this again.` };
+				if (!words) return { why: noWords(id) };
 				filled.words = words;
+			} else if (lacks && !id && pack === "text") {
+				// A compound clip plays no file: the words of those that sound inside, by their ids.
+				const inside = this.#heardInside(seat, sent) ?? [];
+				const said = inside.map((one) => [one, this.outside.words(project, one)]).filter(([, words]) => words);
+				if (said.length) filled.words = Object.fromEntries(said);
+				else if (inside.length) {
+					const by = inside.find((one) => !(bin.files ?? []).find(({ id: other }) => other === one)?.heard);
+					if (!by) return { why: `Nobody speaks in what was heard of the files in "${sent.clip}": ${some(inside, 5)}.` };
+					return { why: noWords(by, `, which plays in "${sent.clip}",`) };
+				}
 			}
 		}
 		return { things, body, fields: { ...filled, ...sent, ...own } };
