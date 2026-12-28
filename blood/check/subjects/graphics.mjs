@@ -39,11 +39,11 @@ export default async function (page, check) {
 		const width = () =>
 			tab.evaluate(() => document.getElementById("back").width);
 		await page.setSharpness(2);
-		await tab.mouse.move(500, 200);
+		await tab.mouse.move(500, 600);
 		await page.wait();
 		equal(await width(), 2200, "pixels across");
 		await page.setSharpness(1);
-		await tab.mouse.move(600, 200);
+		await tab.mouse.move(600, 600);
 		await page.wait();
 		equal(await width(), 1100, "pixels across");
 	});

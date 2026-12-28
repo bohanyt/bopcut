@@ -68,15 +68,17 @@ scrollQuick(surface);
 acceptDrops(surface);
 
 // The host looks at the size of the window only, and not whether it moved to a finer screen.
-const watchSharpness = () =>
-	matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
-		"change",
-		() => {
-			window.dispatchEvent(new Event("resize"));
-			watchSharpness();
-		},
-		{ once: true },
-	);
+let sharpness = devicePixelRatio;
+const lookSharp = () => {
+	if (devicePixelRatio === sharpness) return;
+	sharpness = devicePixelRatio;
+	window.dispatchEvent(new Event("resize"));
+};
+onFrame(lookSharp);
+const watchSharpness = () => {
+	lookSharp();
+	matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener("change", watchSharpness, { once: true });
+};
 watchSharpness();
 
 // For the console and the checks in blood/check. `texts` is every text on the screen with its box:

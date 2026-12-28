@@ -189,6 +189,8 @@ export default async function (first, check, { steps }) {
 	await check("a file that is brought in goes to the server, and to everybody", async () => {
 		const other = await first.another({ project: null });
 		await other.tab.evaluate((id) => editor.openShared(id), id);
+		const there = () => tab.evaluate(async (id) => (await (await fetch(`/media/${id}`)).json()).files, id);
+		const before = await there();
 		await page.press("Media", "#tabs");
 		const chooser = tab.waitForEvent("filechooser");
 		await page.press("Import", "#bin");
@@ -199,9 +201,9 @@ export default async function (first, check, { steps }) {
 				`the file in the ${one === page ? "first" : "other"} tab`,
 				10000,
 			);
-		const { files } = await tab.evaluate(async (id) => (await fetch(`/media/${id}`)).json(), id);
+		const files = await there();
 		const kept = files.find((file) => file.name.startsWith("third"));
-		equal(files.length, 5, "files at the server");
+		equal(files.length, before.length + 1, "files at the server");
 		equal(kept.missing ?? false, false, "missing");
 		await other.close();
 	});

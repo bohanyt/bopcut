@@ -43,7 +43,7 @@ export default async function (page, check) {
 		await tab.locator('#settings select[aria-label="In"]').selectOption("fade");
 		await page.wait();
 		equal((await one("c4")).params["animation.in"], "fade", `how it comes (${await note()})`);
-		equal(await tab.locator('#settings input[type="range"][aria-label="In takes"]').count(), 1, "the slider for how long");
+		equal(await tab.locator('#settings input[type="range"][aria-label="In duration"]').count(), 1, "the slider for how long");
 		await page.look("animation");
 	});
 

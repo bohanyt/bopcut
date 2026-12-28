@@ -186,7 +186,8 @@ async function take(event) {
 async function colorAt({ name, time }, [x, y]) {
 	const file = media.get(name);
 	if (!file) throw Error(say("the file is gone", "filenya tidak ada"));
-	const { width, height } = file;
+	// A project from a folder may not say how large its files are.
+	const { width = 640, height = 360 } = file;
 	const ink = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true });
 	await withFrame(file, (time ?? 0) / SECOND, (paint) => paint(ink, width, height));
 	const [left, top] = [cut(Math.floor(x * width) - 1, 0, width - 3), cut(Math.floor(y * height) - 1, 0, height - 3)];
