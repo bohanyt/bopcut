@@ -63,6 +63,7 @@ fn Editor.start_project(mut s: Editor) {
     s.files = Map.new()
     s.waiting = []
     s.wishes = []
+    s.marks = timeline.Marks {}
     // Its clips play files of the other project.
     s.copied = .None
     s.opened += 1
@@ -73,7 +74,9 @@ fn Editor.start_project(mut s: Editor) {
 
 /// Where the person is, as the news that brings an editor that started again back there.
 pub fn Editor.way_back(s: Editor) -> News {
-    .Back { scene: s.scene().id.clone(), playhead: s.playhead, scroll: s.scroll, down: s.down, zoom: s.zoom, picked: s.picked.items() }
+    let from = if s.marks.from is .Some(at) { at.ticks } else { -1i64 }
+    let to = if s.marks.to is .Some(at) { at.ticks } else { -1i64 }
+    .Back { scene: s.scene().id.clone(), playhead: s.playhead, scroll: s.scroll, down: s.down, zoom: s.zoom, picked: s.picked.items(), marked: s.marks.scene.clone(), from, to }
 }
 
 /// Goes back to where the person was before the editor started again. The page's host has played its

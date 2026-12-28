@@ -16,16 +16,18 @@ pub enum News {
     Done { key: str }
     /// Files of the project that clips can show now.
     Media { list: Vec<Media> }
-    /// Where the person was, for an editor that started again: `Editor.way_back` made it.
-    Back { scene: str, playhead: i64, scroll: i64, down: f32, zoom: u64, picked: Vec<str> }
+    /// Where the person was, for an editor that started again: `Editor.way_back` made it. In and Out are on
+    /// the scene `marked`, and -1 when not set.
+    Back { scene: str, playhead: i64, scroll: i64, down: f32, zoom: u64, picked: Vec<str>, marked: str, from: i64, to: i64 }
     /// Something random for the ids of new clips.
     Ids { start: str }
     /// What the window before this one counted for the page, see `Editor.report`: this one counts on from there.
     Counts { saves: u64, asked: u64, laid: u64 }
     /// Something to tell the user.
     Note { text: str }
-    /// A file was dropped at this point of the window. `ticket` names it until it is open.
-    Dropped { ticket: u64, name: str, x: f32, y: f32 }
+    /// A file was dropped at this point of the window. `ticket` names it until it is open. `drop` is the
+    /// same for files that were dropped together, and 0 for one alone.
+    Dropped { ticket: u64, name: str, x: f32, y: f32, drop: u64 }
     Opened { ticket: u64, what: FileKind, media: Media }
     Failed { ticket: u64, why: str }
     /// The backwards copy that a `Wish` asked for, or why there is none.

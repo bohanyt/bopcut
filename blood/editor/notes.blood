@@ -65,18 +65,22 @@ fn Editor.pick_note(mut s: Editor, id: str) {
     s.noted = .Some(id.clone())
 }
 
-/// Puts a note at the playhead and goes to its text. When there is one already, it is that one.
+/// Puts a note at the playhead and selects it, or takes away the notes that are on that frame. The text
+/// is not asked for: a key that marks moments while the video plays must stay that key.
 fn Editor.add_note(mut s: Editor) {
-    let there = ""
-    for n in s.scene().notes { if n.time.ticks == s.playhead { there = n.key.clone() } }
-    if there.is_empty() {
-        let edits = timeline.add_note(s.work.project.scenes[s.here], mut s.ids, project.Note { time: time(s.playhead), author: .Some("user") })
-        if !s.run("Add note", move edits) { return }
-        let last = s.scene().notes.len() - 1
-        there = s.scene().notes[last].key.clone()
+    let at = s.on_frame(s.playhead)
+    let there = s.scene().notes.any({ n => s.on_frame(n.time.ticks) == at })
+    let edits = timeline.toggle_note(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, project.Note { time: time(at), author: .Some("user") })
+    if edits.is_empty() {
+        if there { s.note = "This note waits for an answer" }
+        return
     }
-    s.pick_note(there)
-    s.ask_focus("note $there")
+    if !s.run(if there { "Remove note" } else { "Add note" }, move edits) { return }
+    s.noted = .None
+    if there { return }
+    let new = ""
+    for n in s.scene().notes { if s.on_frame(n.time.ticks) == at { new = n.key.clone() } }
+    if !new.is_empty() { s.pick_note(new) }
 }
 
 /// One undo step covers the whole text, however many letters it takes.

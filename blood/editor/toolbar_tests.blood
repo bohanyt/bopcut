@@ -6,13 +6,13 @@ test "split works from the button and the S key" {
     p.press(clip(1, 2))
     p.seek(5500)
     p.key(115, 0)
-    // The selected clip is cut, not the text and the sound there.
-    assert p.app.clips == 11 && p.spot(2) == (3000, 2500) && p.new_one().1 == 5500
+    // All that plays there is cut. Of the selected clip the part after the cut is selected.
+    assert p.app.clips == 13 && p.spot(2) == (3000, 2500) && p.new_one().1 == 5500
     p.tool("undo")
     assert p.app.clips == 10
     p.app.picked = Set.new()
     p.tool("split")
-    assert p.app.clips == 13
+    assert p.app.clips == 13 && p.app.picked.is_empty()
 }
 
 test "delete works from the button and the Delete key" {

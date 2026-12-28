@@ -143,6 +143,10 @@ pub struct Editor {
     pub opened: u64 = 0
     /// News for the user, such as a file that did not open. Gone with the next press on the tracks.
     pub note: str = ""
+    /// The last step left a hint in `note`, which says more than that it was done.
+    hinted: bool = false
+    /// In and Out. They are the person's, not the project's.
+    pub marks: timeline.Marks = timeline.Marks {}
 }
 
 pub fn Editor.open(width: f32, height: f32) -> Editor {
@@ -231,7 +235,10 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
             for m in list { s.files.insert(m.id.clone(), m.clone()) }
             s.stale = true
         }
-        .Back { scene, playhead, scroll, down, zoom, picked } => s.come_back(scene, playhead, scroll, down, zoom, picked)
+        .Back { scene, playhead, scroll, down, zoom, picked, marked, from, to } => {
+            s.come_back(scene, playhead, scroll, down, zoom, picked)
+            s.marks = timeline.Marks { scene: marked.clone(), from: if from < 0 { .None } else { .Some(time(from)) }, to: if to < 0 { .None } else { .Some(time(to)) } }
+        }
         .Ids { start } => s.ids = timeline.Ids.new("$FIRST_IDS$start-")
         .Counts { saves, asked, laid } => {
             s.saves = std.num.max(s.saves, saves)
@@ -240,7 +247,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
             s.laid_rev = std.num.max(s.laid_rev, laid) + 1
         }
         .Note { text } => s.note = move text
-        .Dropped { ticket, name, x, y } => s.wait_for(ticket, move name, x, y)
+        .Dropped { ticket, name, x, y, drop } => s.wait_for(ticket, move name, x, y, drop)
         .Opened { ticket, what, media } => s.place_file(ticket, what, move media)
         .Failed { ticket, why } => s.failed(ticket, why)
         .Reversed { ticket, media } => s.play_reversed(ticket, move media)
@@ -283,7 +290,7 @@ impl ui.App<Msg> for Editor {
         // An open dialog has all of the keyboard: nothing behind it is done meanwhile.
         if s.dialog.is_some() && !for_dialog(msg) { return }
         match msg {
-            .Split => s.split()
+            .Split => s.split(false)
             .Delete => { if s.noted.is_some() { s.delete_note() } else { s.delete() } }
             .Undo => s.undo()
             .Redo => s.redo()

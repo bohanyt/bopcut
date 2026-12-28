@@ -3,8 +3,10 @@ namespace editor.window_tests
 
 const TRIP: str = "{\"id\":\"m9\",\"name\":\"trip.webm\",\"len\":480000,\"first\":50,\"count\":4}"
 
-fn Page.drop_file(mut p: Page, ticket: u64, name: str, x: f32, y: f32) {
-    p.tell("{\"kind\":\"dropped\",\"ticket\":$ticket,\"name\":\"$name\",\"x\":$x,\"y\":$y}")
+fn Page.drop_file(mut p: Page, ticket: u64, name: str, x: f32, y: f32) { p.drop_with(ticket, name, x, y, 0) }
+/// One of the files of the drop with this number.
+fn Page.drop_with(mut p: Page, ticket: u64, name: str, x: f32, y: f32, drop: u64) {
+    p.tell("{\"kind\":\"dropped\",\"ticket\":$ticket,\"name\":\"$name\",\"x\":$x,\"y\":$y,\"drop\":$drop}")
 }
 fn Page.opened(mut p: Page, ticket: u64, what: str, media: str) {
     p.tell("{\"kind\":\"opened\",\"ticket\":$ticket,\"what\":\"$what\",\"media\":$media}")
@@ -62,6 +64,25 @@ test "a dropped file becomes a clip where it was dropped, once it is open" {
     p.drop_file(8, "a.txt", 500.0, 350.0)
     p.tell("{\"kind\":\"failed\",\"ticket\":8,\"why\":\"not a video\"}")
     assert p.app.note == "Can't open a.txt: not a video" && p.app.clips == 10
+}
+
+test "files dropped together go in one after another, as one step" {
+    let p = open()
+    p.seek(2000)
+    for (ticket, name) in [(7u64, "a.webm"), (8u64, "song.wav"), (9u64, "notes.txt"), (10u64, "b.webm")] { p.drop_with(ticket, name, SIDE + 300.0, DOWN + 45.0, 3) }
+    p.opened(8, "sound", "{\"id\":\"s9\",\"name\":\"song.wav\",\"len\":480000,\"first\":0,\"count\":0}")
+    p.opened(10, "video", TRIP)
+    p.tell("{\"kind\":\"failed\",\"ticket\":9,\"why\":\"not a video\"}")
+    // The first one is still being opened.
+    assert p.app.clips == 10 && p.app.note == "Can't open notes.txt: not a video"
+    p.opened(7, "video", TRIP)
+    assert p.app.clips == 13 && p.app.picked.len() == 3 && p.app.note == "Added 3 files"
+    // The videos after the end of the main track, the sound from the playhead on.
+    let starts: Vec<i64> = []
+    for id in p.app.picked.items() { if p.app.scene().clip(id) is .Some(c) { starts.push(c.start.ticks / 120) } }
+    assert starts.contains(16000) && starts.contains(20000) && starts.contains(2000)
+    p.tool("undo")
+    assert p.app.clips == 10
 }
 
 test "a file dropped on a track for other clips finds one of its own" {

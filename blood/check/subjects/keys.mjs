@@ -1,5 +1,5 @@
 import { equal } from "../lib/checks.mjs";
-import { FILM } from "../lib/page.mjs";
+import { FILM, TITLES } from "../lib/page.mjs";
 
 export default async function (page, check) {
 	const { tab } = page;
@@ -20,6 +20,56 @@ export default async function (page, check) {
 		await page.wait();
 	};
 
+	const span = async (name) =>
+		(await page.clip(name)).says.slice(name.length + 2);
+	const playhead = async () => (await page.report()).playhead / 120;
+
+	await check("Down and Up go from cut to cut", async () => {
+		await page.seek(0);
+		await page.key("ArrowDown");
+		equal(await playhead(), 1000, "playhead after Down");
+		await page.key("ArrowDown");
+		equal(await playhead(), 2800, "playhead after Down again");
+		await page.key("ArrowUp");
+		equal(await playhead(), 1000, "playhead after Up");
+	});
+	await check("Alt with an arrow moves the selected clip by frames", async () => {
+		await page.click(416, TITLES);
+		// Five frames of 30 a second, three times.
+		for (let i = 0; i < 3; i++) await page.key("Alt+Shift+ArrowRight");
+		equal(await span("Meme"), "0:05.5 to 0:07.7", "after Alt+Shift+Right");
+		for (let i = 0; i < 15; i++) await page.key("Alt+ArrowLeft");
+		equal(await span("Meme"), "0:05.0 to 0:07.2", "after Alt+Left");
+		for (let i = 0; i < 18; i++) await page.key("Control+z");
+		equal(await page.offers("Undo"), false, "Undo can be pressed");
+	});
+	await check("Q and W take away one side of the playhead, I, O and Shift+Delete the part between", async () => {
+		await page.click(700, FILM);
+		await page.seek(13000);
+		await page.key("q");
+		equal(await span("Reaction"), "0:11.0 to 0:14.0", "after Q");
+		await page.key("Control+z");
+		await page.key("w");
+		equal(await span("Reaction"), "0:11.0 to 0:13.0", "after W");
+		await page.key("Control+z");
+		// On a Russian keyboard too.
+		await press("й", "KeyQ");
+		equal(await span("Reaction"), "0:11.0 to 0:14.0", "after Q on a Russian keyboard");
+		await page.key("Control+z");
+		const { length } = await page.report();
+		await page.seek(12000);
+		await page.key("i");
+		await page.seek(13000);
+		await page.key("o");
+		await page.look("in-and-out");
+		await page.key("Shift+Delete");
+		equal((await page.report()).length, length - 120_000, "length after Shift+Delete");
+		equal(await playhead(), 12000, "playhead");
+		await page.key("Control+z");
+		equal((await page.report()).length, length, "length after undo");
+		equal(await page.offers("Undo"), false, "Undo can be pressed");
+		await page.key("Escape");
+	});
 	await check("Backspace deletes too, but not in the name field", async () => {
 		await page.click(700, FILM);
 		await page.key("Backspace");
@@ -55,8 +105,11 @@ export default async function (page, check) {
 		await press("я", "KeyZ", { ctrlKey });
 		await press("ь", "KeyM");
 		await page.until(
-			() => document.activeElement?.ariaLabel === "Note text",
-			"the field of the note",
+			() =>
+				[...document.querySelectorAll("#access button")].some((button) =>
+					button.ariaLabel.startsWith("Note "),
+				),
+			"the note",
 		);
 		await page.key("Escape");
 		await press("я", "KeyZ", { ctrlKey });

@@ -137,6 +137,8 @@ pub fn project_text(handle: u64, mut out: [u8]) -> u32 {
 pub fn call(handle: u64, data: [u8]) -> u32 {
     let p = std.hot.box_take<Page>(handle)
     let n = p.app.host_call(data)
+    // The project changed outside a message: the next frame has to be drawn anew.
+    p.surface.win.invalidate()
     std.hot.box_put<Page>(handle, move p)
     n.to_u32()
 }

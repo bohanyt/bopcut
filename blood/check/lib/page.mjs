@@ -422,15 +422,20 @@ export class EditorPage {
 	}
 
 	/** Drops a file made of a text on the timeline, or the one in `window.recording`. */
-	async drop(x, y, { name, type, text }) {
+	async drop(x, y, { name, type, text, copies = 1 }) {
 		await this.tab.evaluate(
-			([x, y, name, type, text]) => {
+			([x, y, name, type, text, copies]) => {
 				const dataTransfer = new DataTransfer();
 				const file =
 					text === undefined
 						? window.recording
 						: new File([text], name, { type });
 				dataTransfer.items.add(file);
+				// More files in the same drop, with the same content.
+				for (let i = 2; i <= copies; i++)
+					dataTransfer.items.add(
+						new File([file], `${i} ${file.name}`, { type: file.type }),
+					);
 				const surface = document.getElementById("surface");
 				const where = {
 					clientX: x,
@@ -443,7 +448,7 @@ export class EditorPage {
 						new DragEvent(kind, { ...where, dataTransfer }),
 					);
 			},
-			[x, y, name, type, text],
+			[x, y, name, type, text, copies],
 		);
 	}
 

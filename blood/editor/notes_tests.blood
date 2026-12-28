@@ -7,23 +7,26 @@ fn Page.note_at(p: Page, i: u64) -> i64 { p.app.scene().notes[i].time.ticks / 12
 /// The id of the selected note.
 fn Page.noted(p: Page) -> str { if p.app.picked_note() is .Some(n) { n.id.clone() ?? "" } else { "none" } }
 
-test "M puts a note at the playhead, and its text is one step" {
+test "M puts a note at the playhead and takes it away again, and its text is one step" {
     let p = open()
     p.press(clip(1, 1))
     p.seek(5000)
     p.letter('m', 0)
     let id = p.noted()
     assert p.app.scene().notes.len() == 1 && p.note_at(0) == 5000 && p.picked() == ""
-    assert p.app.lay_out().focus == "note $id"
+    // The keys stay the timeline's: M at another moment is another note.
+    assert p.app.lay_out().focus == ""
     assert p.type_in("note $id", "look ") && p.type_in("note $id", "here")
     assert p.app.picked_note() is .Some(n) && n.text == .Some("look here") && n.author == .Some("user")
     p.tool("undo")
     assert p.app.picked_note() is .Some(n) && n.text.is_none()
-    // A second one at the same time is the first.
     p.tool("note")
-    assert p.app.scene().notes.len() == 1
+    assert p.app.scene().notes.is_empty() && p.app.picked_note().is_none() && p.app.work.undo_label() == .Some("Remove note")
     p.tool("undo")
-    assert p.app.scene().notes.is_empty() && p.app.picked_note().is_none()
+    assert p.app.scene().notes.len() == 1
+    p.seek(9000)
+    p.letter('m', 0)
+    assert p.app.scene().notes.len() == 2
 }
 
 test "a note is dragged along the ruler as one step, and Escape puts it back" {

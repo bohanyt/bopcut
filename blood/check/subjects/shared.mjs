@@ -30,7 +30,7 @@ export default async function (page, check, { steps }) {
 				[...document.querySelectorAll("#access button")].some(
 					(button) => button.ariaLabel.startsWith(says),
 				),
-			`a clip that says "${says}"`,
+			`a clip that says "${says}" in the ${tab === page ? "first" : tab === other ? "second" : "third"} tab`,
 			10000,
 			says,
 		);

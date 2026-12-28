@@ -67,6 +67,9 @@ pub struct Theme {
     pub tick: u32 = 0x4a4f5a
     /// The marks of notes on the ruler.
     pub note: u32 = 0x4fc3a1
+    /// The part between In and Out on the ruler, and how much of the ruler shows through it.
+    pub marked: u32 = 0x6fa8ff
+    pub marked_fill: f32 = 0.3
 
     // Heights from top to bottom, in points. The tracks get what is left.
     /// The part of the window that is preview, and the least it gets.
