@@ -69,6 +69,7 @@ export function readTimeline(text) {
 	const read = (scene) => {
 		const track = (medium) => (t) => ({
 			on: words(t, "enabled") !== "FALSE",
+			side: words(t, "outputchannelindex"),
 			clips: kids(t, "clipitem").map((c) => {
 				const [start, end, from, to] = ["start", "end", "in", "out"].map((name) => number(c, name));
 				const at = (id, usual, more) => {

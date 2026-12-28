@@ -93,6 +93,12 @@ export const allowed = [
 		why: "a clip plays its own file backwards and shows the same part; the first editor writes a new file of the part first",
 	},
 
+	{
+		script: "ramps", action: "none again", at: at("/(duration|trimEnd)"), when: (d) => Math.abs(d.now - d.old) < 4000,
+		why: "a clip that gets another speed ends on a frame; the first editor leaves it a part of a frame after one",
+	},
+	{ script: "ramps", action: "another ramp", at: at("/retime/rate"), why: "the speed a clip had before its ramp stays with it, for when the ramp is taken away; nothing plays at it" },
+
 	// Cuts and cameras
 	{ at: /\/params\/transform\.scale[XY]$/, when: (d) => Math.abs(d.now - d.old) < 6e-5, why: "a size has four places after the point" },
 	{

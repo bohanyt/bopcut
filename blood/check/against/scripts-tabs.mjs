@@ -73,7 +73,7 @@ export const tabScripts = [
 		name: "steady",
 		start: [film("one", 0, 4, { sourceAudio: true, params: { "transform.scaleX": 0.8, "transform.scaleY": 0.8 } }), second("next", 4, 3)],
 		actions: [
-			person("a video that was filmed by hand", async (o) => { await o.menu("film", "Picture", "Stabilize", "Medium"); }, { ...place("stabilize", "one"), strength: "medium", shake: still(0, 6) }),
+			person("a video that was filmed by hand", async (o) => { await o.menu("film", "Picture", "Medium"); }, { ...place("stabilize", "one"), strength: "medium", shake: still(0, 6) }),
 		],
 	},
 	{
