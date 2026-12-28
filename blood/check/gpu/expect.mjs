@@ -754,6 +754,16 @@ define({
 			for (let k = 0; k < 4; k++) o[k] *= cover;
 		});
 	},
+	// What is kept lies over the whole picture of the file, of which `part` shows.
+	cutout: (p, s, unit, seconds, scale, part) => {
+		const kept = source(s.mask);
+		const one = [0, 0, 0, 0];
+		return eachPixel(p, (x, y, o, i) => {
+			between(kept, (part[0] + ((x + 0.5) / p.width) * part[2]) * kept.width, (part[1] + ((y + 0.5) / p.height) * part[3]) * kept.height, one);
+			const share = 0.2126 * one[0] + 0.7152 * one[1] + 0.0722 * one[2];
+			for (let c = 0; c < 4; c++) o[c] = p.d[i + c] * share;
+		});
+	},
 	// A box, in shares of the whole picture of the file, is filled from what lies around it, or with its own means.
 	erase: (p, s, unit, seconds, scale, part) => {
 		const side = (at, whole, from, share, n) => Math.round(((at + whole / 2 - from) / share) * n);

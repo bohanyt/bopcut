@@ -15,6 +15,7 @@ const LOOK = 4;
 
 export class LeanSink extends VideoSampleSink {
 	#start = 0;
+	#end = Infinity;
 	/** Packets the decoder got whose frames are not back, and frames that are back and not taken. */
 	#inside = 0;
 	#ready = 0;
@@ -24,6 +25,7 @@ export class LeanSink extends VideoSampleSink {
 
 	samples(start = 0, end = Infinity) {
 		this.#start = start;
+		this.#end = end;
 		return super.samples(start, end);
 	}
 
@@ -41,8 +43,9 @@ export class LeanSink extends VideoSampleSink {
 	async _createDecoder(came, failed) {
 		this.#decoder = await super._createDecoder((frame) => {
 			this.#inside = Math.max(0, this.#inside - 1);
-			// Those before the start are only decoded on the way there.
-			if (frame.timestamp >= this.#start) this.#ready++;
+			// Those before the start are only decoded on the way there. One at the end is not handed on, and is the last.
+			if (frame.timestamp >= this.#end) this.#isOver = true;
+			else if (frame.timestamp >= this.#start) this.#ready++;
 			came(frame);
 			this.#wake();
 		}, failed);
@@ -51,9 +54,30 @@ export class LeanSink extends VideoSampleSink {
 
 	_createPacketSink() {
 		const sink = super._createPacketSink();
+		// When a file is closed or fails in the middle of a read, the reader leaves its decoder open.
+		const closing = async (work) => {
+			try {
+				return await work;
+			} catch (e) {
+				this.#close();
+				throw e;
+			}
+		};
+		for (const name of ["getKeyPacket", "getFirstKeyPacket"]) {
+			const get = sink[name].bind(sink);
+			sink[name] = (...from) => closing(get(...from));
+		}
 		const packets = sink.packets.bind(sink);
 		sink.packets = (...from) => this.#asWanted(packets(...from));
 		return sink;
+	}
+
+	#close() {
+		try {
+			this.#decoder?.close();
+		} catch {
+			// It is closed already.
+		}
 	}
 
 	async *#asWanted(packets) {
@@ -73,6 +97,9 @@ export class LeanSink extends VideoSampleSink {
 				this.#inside++;
 				yield packet;
 			}
+		} catch (e) {
+			this.#close();
+			throw e;
 		} finally {
 			packets.return();
 		}

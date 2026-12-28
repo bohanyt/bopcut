@@ -110,6 +110,27 @@ test("an image in a box is cut to it, or stands whole in its middle", () => {
 	assert.equal(one().source.crop, undefined);
 });
 
+test("a cutout is asked for with the picture of its layer, and stands with the effect", () => {
+	const settings = { get: (name, rest) => ({ mask: "kept", time: 1.5 })[name] ?? rest, has: () => true, all: () => ({}) };
+	const look = { x: 0, y: 0, turn: 0, scaleX: 1, scaleY: 1, opacity: 1, effects: [{ kind: "cutout", settings, seconds: 0 }], masks: [] };
+	const layer = { source: "video", name: "film", width: 300, height: 300, blend: "normal", look, motion: [{ ...look, effects: [{ kind: "cutout", settings, seconds: 0 }] }], settings };
+	const read = { width: 640, height: 360, isSpace: false, background: null, items: [{ kind: "layer", layer }] };
+	const [now, kept, mask] = [{ image: "now" }, { image: "kept" }, { image: "mask" }];
+	let answer = { source: kept, mask };
+	const heard = [];
+	const cut = new Join({ layer: () => now, cutout: (...given) => (heard.push(given), answer) });
+	let got = cut.frame(read).items[0].layer;
+	assert.deepEqual(heard, [[layer, settings, now]]);
+	assert.equal(got.source, kept);
+	assert.deepEqual(got.looks.map((one) => one.effects[0].source), [mask, mask]);
+	answer = { source: now, mask: null };
+	got = cut.frame(read).items[0].layer;
+	assert.deepEqual([got.source, got.looks[0].effects[0].source], [now, null]);
+	answer = null;
+	assert.equal(cut.frame(read).items.length, 0);
+	assert.equal(cut.left.sources, 1);
+});
+
 test("a layer without a picture is left out, and counted", () => {
 	const [memory, at] = inMemory(all[0].cells);
 	const none = new Join({ layer: () => null, picture: () => null });

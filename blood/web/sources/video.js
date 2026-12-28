@@ -13,7 +13,7 @@
 // A large file may have a light copy, `address("light", name)`: the same frames at the same times, smaller. While the
 // picture moves that one shows, and where it stands still the file itself. With `exact` there is only the file.
 
-import { EncodedPacketSink, VideoSampleSink } from "mediabunny";
+import { EncodedPacketSink } from "mediabunny";
 import { openInput } from "./files.js";
 import { LeanSink, WAITING } from "./lean.js";
 
@@ -310,6 +310,11 @@ export class Videos {
 		}
 	}
 
+	/** Whether a file that was asked for cannot be read. */
+	isBroken(media) {
+		return this.#files.get(media)?.state === "broken";
+	}
+
 	/** What a file is like, for who lays out the project: `{ width, height, seconds, turned }`, or null. */
 	async describe(media) {
 		const file = this.#file(media);
@@ -494,6 +499,11 @@ export class Videos {
 			reader.at = 0;
 			if (!reader.pump && !reader.ended && reader.badUntil === null) this.#pump(reader, newest, newest);
 		}
+		// Which stretch of the file the frame that shows stands for, as far as that is known.
+		const next = reader.have[reader.at + 1];
+		reader.source.from = reader.shown;
+		reader.source.isFirst = i === 0 && isFirstOfAll;
+		reader.source.to = next ? next.timestamp : reader.ended ? Infinity : null;
 		reader.wake?.();
 	}
 
@@ -521,11 +531,12 @@ export class Videos {
 
 	/** What a decoder brought is looked at: maybe the frame that is wanted is there now. */
 	#arrived(reader) {
-		const before = reader.shown;
+		const { shown: before, source } = reader;
+		const { to } = source;
 		this.#serve(reader);
 		const isThere = reader.leans && reader.exactFor === reader.want;
 		if (isThere) reader.leans = false;
-		if (reader.shown !== before || isThere) this.#changed();
+		if (reader.shown !== before || isThere || (source.isEndWanted && to === null && source.to !== null)) this.#changed();
 	}
 
 	#stop(reader) {
@@ -596,9 +607,10 @@ export class Videos {
 		reader.fetching = true;
 		this.stats.lookups++;
 		const list = [];
+		const sink = new LeanSink(file.track);
 		try {
-			reader.sink ??= new VideoSampleSink(file.track);
-			for await (const sample of reader.sink.samples(from, until)) {
+			for await (const sample of sink.samples(from, until)) {
+				sink.took(sample);
 				this.stats.decoded++;
 				if (reader.epoch !== epoch || sample.timestamp >= until - EPS) {
 					sample.close();
@@ -613,6 +625,8 @@ export class Videos {
 			reader.fetching = false;
 			if (reader.epoch === epoch) this.#failed(reader, e);
 			return;
+		} finally {
+			sink.stop();
 		}
 		reader.fetching = false;
 		if (reader.epoch !== epoch) {
@@ -640,6 +654,7 @@ export class Videos {
 		reader.epoch++;
 		reader.badFrom = at;
 		reader.badUntil = Infinity;
+		reader.source.to = Infinity;
 		this.#note(file.name, `This video is damaged near ${clock(at)} (${error?.message ?? error}). The picture before it stays until the file can be read again.`);
 		this.#answered(reader);
 		this.#changed();
@@ -665,7 +680,7 @@ export class Videos {
 				if (player.readyState < 2 || player.seeking) return;
 				reader.source.image = player;
 				reader.source.version++;
-				reader.shown = player.currentTime;
+				reader.source.from = reader.shown = player.currentTime;
 				if (reader.goal !== null && Math.abs(reader.goal - reader.want) < EPS) this.#answered(reader);
 				reader.moving = false;
 				this.#changed();
@@ -733,7 +748,6 @@ function holds({ have, ended }, t) {
 function newReader(file) {
 	const reader = {
 		file,
-		sink: null,
 		/** Decoded frames in the order of their times, none missing between them; `at` is the one that shows. */
 		have: [],
 		at: 0,
@@ -768,7 +782,7 @@ function newReader(file) {
 		goal: null,
 		moving: false,
 		broken: false,
-		source: { image: null, slot: null, version: 0 },
+		source: { image: null, slot: null, version: 0, from: null, to: null, isFirst: false, isEndWanted: false },
 	};
 	reader.source.slot = reader;
 	return reader;

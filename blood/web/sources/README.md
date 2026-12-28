@@ -15,6 +15,7 @@ Plain modules, no build step. A page needs `show.js` only.
 | `gif.js`, `gif-write.js`, `gif-worker.js` | `exportGif`: pictures as a GIF, packed in a worker |
 | `wav.js`, `level.js` | `exportSound`: the mix alone; `leveled`: a mix as loud as it is asked for, with a limiter |
 | `target.js` | Where an export writes: a file, a stream or the memory, and never half of it |
+| `cutout.js` | `Cutouts`: a picture and what is kept of it, always of one moment |
 | `look.js` | `lookThrough`: a finished file beside its timeline |
 | `frame.js`, `quality.js` | a moment as a file; how many pixels the preview draws |
 
@@ -158,6 +159,8 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 
 **Light copies.** A picture of 3840 by 2160 costs four times what one of 1920 by 1080 does. For a video with more pixels than that the preview asks `address("light", id)`, and `null` says there is none. A light copy has the same frames at the same times, fewer pixels and the same colours: H.264 with a longer side of 1280, a key frame at least each half a second and no B-frames is right. It shows while the film plays or somebody drags along the timeline; 0.2 seconds after the last jump, and when the film stops, the file itself takes its place, and a step to the next frame shows the file at once. **Exports, stills, saved frames and measuring always take the file.** Tell `show.light(id)` when a copy is there now, or gone. One that is missing, cannot be read or is no smaller changes nothing and is no note.
 
+**Cutouts.** The effect `cutout` names a second file, `mask`, which says what is kept of the clip's picture: grey, white stays, black goes. It lies over the file's whole picture, whatever its size. `time` is the second in that file, for a video; its frames have the times of the video's, or every second one of them. Without `time` it is one picture. A picture and its cutout only change together: until both are there, the last two stay. Only while it plays may a cutout be up to 0.15 seconds off, when the computer does not keep up. A cutout that cannot be read is a note, and the whole picture shows.
+
 **Sound.** Effects, pitch and speed at a kept pitch are those of [`web/sound`](../sound/README.md): one chain for each strip a sound goes through, with tails that ring on after the clip. An export begins its strips early enough that a piece from the middle of a film sounds as it does in the whole. Speed, ramps and playing backwards are read from the points of `reel`, sample by sample. The mix for an export is the one that plays. Of a file with several sound tracks the first is heard.
 
 ## A source of its own: 3D
@@ -211,7 +214,7 @@ A page has one `GPUDevice` for everything that draws: give it to each `Show` wit
 
 In [`blood/check/sources`](../../check/sources), all in Chrome with made-up media, by the workflow `blood-sources`: texts, pictures and shapes, video, sound, export, and with real projects through the real module
 
-- `colours`, `h265`: the colours of videos that say how they were written, or do not, beside the browser's own player; H.265 on a Mac, where GitHub's Chrome has a decoder for it
+- `colours`, `h265`: the colours of videos that say how they were written, or do not, beside the browser's own player; H.265 on a Mac, where GitHub's Chrome may have a decoder for it, only when that part is asked for
 - `formats`: each kind of file read again by the browser and by ffmpeg, the colours of a GIF, how loud a film is, the limiter
 - `look`: files with faults made on purpose, and films with black, still and silent stretches that were meant so
 - `show`: played, stopped, changed, written to a file; boxes, and a 3D scene with a made-up drawer
@@ -220,5 +223,6 @@ In [`blood/check/sources`](../../check/sources), all in Chrome with made-up medi
 - `keeps`: opened and closed 20 times, and a project of 100 files and 1,000 clips
 - `process`: what the process of the page gains in 240 rounds, beside the browser alone with the same requests
 - `long`: an export of three minutes, every frame read again, with the time each part takes
+- `cutout`: a video and its cutout belong together in an export, after jumps and while it plays; one that is missing
 - `light`: large pictures without light copies and with them: which one shows when, the same frame in both, memory
 - `hour`: a film of an hour with 600 clips and 2,000 captions beside one of a minute: opening, jumps, playing, an edit, two minutes of its export, memory

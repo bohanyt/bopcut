@@ -49,6 +49,8 @@ export class Join {
 	#of = new WeakMap();
 	/** The frame of the reader whose layers are joined now. */
 	#within = null;
+	/** What is kept of the picture of the layer that is joined now. */
+	#cut = null;
 
 	/**
 	 * `sources` says where pictures come from. Each answers a source of the drawer (`{ image, slot, version }`,
@@ -60,6 +62,8 @@ export class Join {
 	 *                    A source that says a size is drawn at that size in any case
 	 *   picture(picture) for a picture of a blurred background: `kind`, `name`, `time`
 	 *   space(frame, layer)  for a frame whose layers stand in one 3D space; `layer` is the compound clip it is, or null
+	 *   cutout(layer, settings, source)  for a layer with the effect `cutout`: `{ source, mask }`, its picture and what
+	 *                    is kept of it, of one moment; `mask` null when it cannot be read; nothing while they are not there
 	 *   lut(mediaId)     is told each colour table an effect names
 	 */
 	constructor(sources = {}) {
@@ -167,6 +171,7 @@ export class Join {
 	#layer(read, always) {
 		const layer = this.#kept(read, newLayer);
 		let source = null;
+		let mask = null;
 		if (read.source === "scene" && read.frame && !read.frame.isSpace) {
 			layer.inner.frame = this.#frame(read.frame, read);
 			source = layer.inner;
@@ -175,6 +180,12 @@ export class Join {
 			if (!source) this.left.spaces++;
 		} else {
 			source = this.#sources.layer?.(read, this.#within) ?? null;
+			const cut = this.#sources.cutout && read.look.effects.find((effect) => effect.kind === "cutout");
+			if (cut) {
+				const pair = this.#sources.cutout(read, cut.settings, source);
+				source = pair?.source ?? null;
+				mask = pair?.mask ?? null;
+			}
 			if (!source) this.left.sources++;
 		}
 		if (!source && !always) return null;
@@ -193,6 +204,7 @@ export class Join {
 		layer.blend = read.blend ?? "normal";
 		layer.kind = read.source === "text" ? "text" : undefined;
 		// The look now, and after it those of a motion blur, which the drawer averages in its place.
+		this.#cut = mask;
 		layer.looks.length = 0;
 		layer.looks.push(this.#look(read.look));
 		for (const look of read.motion) layer.looks.push(this.#look(look));
@@ -246,6 +258,7 @@ export class Join {
 		const effect = this.#kept(read, newEffect);
 		effect.kind = read.kind;
 		effect.seconds = read.seconds ?? 0;
+		effect.source = read.kind === "cutout" ? this.#cut : null;
 		if (read.kind === "lut" && this.#sources.lut) {
 			const id = effect.settings.mediaId;
 			if (id) this.#sources.lut(id);
@@ -270,5 +283,5 @@ function newFrame() {
 const newItem = () => ({ layer: null, adjust: null, transition: null, mix: { kind: "", numbers: null, share: 0, from: null, to: null } });
 const newLayer = () => ({ source: null, size: undefined, blend: "normal", kind: undefined, looks: [], box: [0, 0], inner: { frame: null } });
 const newLook = () => ({ x: 0, y: 0, turn: 0, scaleX: 1, scaleY: 1, opacity: 1, effects: [], masks: [] });
-const newEffect = (join, read) => ({ kind: "", settings: fields(join, read.settings), seconds: 0 });
+const newEffect = (join, read) => ({ kind: "", settings: fields(join, read.settings), seconds: 0, source: null });
 const newMask = (join, read) => ({ kind: "", mode: "add", settings: fields(join, read.settings) });
