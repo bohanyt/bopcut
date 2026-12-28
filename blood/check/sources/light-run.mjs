@@ -79,6 +79,8 @@ async function run(name, hasCopies) {
 			const gone = await ask("jumps", [1, 7, 13, 19].map((second) => film.at(second * FPS)));
 			const notes = await ask("notes");
 			t.check(gone.every((one) => one.right && !one.last.isLight) && !notes.length, "a light copy that is missing, not a video or no smaller changes nothing and is no note", `${gone.map((one) => round(one.ms)).join(", ")} ms ${JSON.stringify(notes)}`);
+			const asked = await ask("asked");
+			t.check(asked < 40, "and is not asked for over and over", `${asked} times so far`);
 			await ask("light", copies);
 			const back = await ask("drag", { places: Array.from({ length: 50 }, (_, i) => 5 + i * 0.35) });
 			t.check(back.light > 0, "one that is there later is used from then on", `${back.light} of ${back.all}`);

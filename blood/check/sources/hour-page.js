@@ -301,6 +301,7 @@ report.late = ({ file, copy, times }) =>
 			return out;
 		})(),
 	);
+report.asked = () => light.asked;
 report.notes = () => show.notes;
 
 report.end = async () => {

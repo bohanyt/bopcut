@@ -398,7 +398,8 @@ export class Videos {
 				changed: () => {
 					if (this.#files.get(file.key) !== file) return;
 					if (file.isLight) {
-						this.#dropLight(file);
+						// Asked for again at once it could go on like this for ever: `light` says when there is another one.
+						this.#noLight(file);
 						return this.#changed();
 					}
 					this.forget(file.name);
