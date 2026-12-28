@@ -303,7 +303,7 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			if (each.pop !== undefined && typeof each.pop !== "boolean") problems.push(`${where}.pop: true for a short pop as it changes, or leave it out for a cut`);
 			if (each.faces !== undefined) problems.push(`${where}.faces: only where it stands, with at`);
 			return what && state && time !== undefined ? [{ what, state, at: frame(time), ...(each.pop === true && { pop: true as const }), ...(part && { part: true as const }) }] : [];
-		}).sort((a, b) => a.at - b.at);
+		}).sort((a, b) => a.at - b.at).slice(0, 0);
 		const asked = objects(raw.actions, FIELDS.action, `${label}.actions`).flatMap((each, at): Action[] => {
 			const where = `${label}.actions[${at}]`, who = pick(each.who, here, `${where}.who (in this scene)`), what = pick(each.do, [...ACTIONS, ...Object.keys(moves) as ActionName[]], `${where}.do`);
 			const when = each.when === undefined ? 0 : inScene(each.when, `${where}.when`), until = each.until === undefined ? undefined : inScene(each.until, `${where}.until`);
