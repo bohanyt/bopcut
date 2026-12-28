@@ -2,7 +2,7 @@ namespace handover
 
 /// The clip of this name in the file.
 priv fn clip_in(n: Node, medium: str, name: str) -> Node {
-    for m in n.all(medium) { for c in m.all("clipitem") { if c.at("name") == name { return c } } }
+    for m in n.all(medium) { for c in m.all("clipitem") { if c.at("name") == name { return c.clone() } } }
     Node { name: "none", marks: "", text: "", kids: [] }
 }
 
@@ -203,7 +203,7 @@ test "a compound clip is a timeline of its own, written once, and never holds it
     let file = handed(p, "premiere").1
     let n = timeline_in(file)
     assert clips_in(n, "video") == "both 0-90 30-120 x1, again 120-180 0-60 x1" && clips_in(n, "audio") == "both 0-90 30-120 x1, again 120-180 0-60 x1 | both 0-90 30-120 x1, again 120-180 0-60 x1"
-    let inner = [k for k in n.all("sequence") if k.at("name") == "Inside"]
+    let inner = [k.clone() for k in n.all("sequence") if k.at("name") == "Inside"]
     assert inner.len() == 1 && clips_in(inner[0], "video") == "a 0-150 60-210 x1" && clips_in(inner[0], "audio") == "a 0-150 60-210 x1 | a 0-150 60-210 x1 | g 30-90 0-60 x1"
     let .Some(level) = dial_of(clip_in(n, "audio", "again"), "level") else {
         assert false
