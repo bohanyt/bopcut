@@ -1,0 +1,44 @@
+name: Blood sound
+
+# The effects, the pitch and the measuring of sound (blood/web/sound): made-up tones through each effect against
+# the level they promise, the test tones of the loudness standard, and the same effects as nodes in Chrome.
+on:
+  workflow_dispatch:
+  push:
+    branches: [sound-play, blood]
+    paths: ['blood/web/sound/**', 'blood/check/sound/**', 'blood/sound/kinds.blood', '.github/workflows/blood-sound.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-sound-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: blood/check/sound
+
+jobs:
+  sound:
+    name: effects and measuring of sound
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Effects
+        run: node effects.mjs
+
+      - name: Loudness
+        if: always()
+        run: node loudness.mjs
+
+      - name: As nodes in Chrome
+        if: always()
+        run: |
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+          PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" node page-run.mjs
