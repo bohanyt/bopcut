@@ -131,3 +131,12 @@ test "the list shows a text in a line" {
     assert send(mut c, "list", r#"{"from":1.6}"#) == "{\"texts\":2}\ncap-2 1.5-2.6: kabar hari ini?\ncap-3 4-4.8: Oke."
     assert send(mut c, "list", r#"{"track":"Captions","to":1}"#) == "{\"texts\":1}\ncap-1 0.5-1.5: Halo semua, apa"
 }
+
+test "what goes with a caption that goes is let go" {
+    let c = captioned()
+    let _ = send(mut c, "title", r#"{"text":"WAIT","id":"hook","start":5,"duration":2}"#)
+    assert act(mut c, [project.Edit.set_clip("s", "hook", .Attached(.Some(project.Attachment { to: ["cap-2"] })))])
+    assert send(mut c, "merge", r#"{"clip":"cap-1"}"#) == r#"ok {"clip":"cap-1","gone":"cap-2"}"#
+    let free = c.project.scenes[0].clip("hook") is .Some(x) && x.links.attached.is_none()
+    assert free && texts(c.project).starts_with("0.5-2.6 Halo semua, apa kabar hari ini? | 4-4.8 Oke.")
+}

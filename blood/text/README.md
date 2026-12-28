@@ -42,7 +42,7 @@ Every message may name a `scene`. `"over":true` changes what a person set, `"per
 
 **Words** are `[{"text","start","end","highlight"}]` or `[["Hello",0.5,0.8]]`, in seconds of the file, so they stay right for a clip that is trimmed, cut or played faster. With `timeline` they are seconds of the timeline. They may come after the first line of the message instead. This package reads no files: who has the words sends them.
 
-**Captions** end after `count` words, at the end of a sentence and at a pause of half a second. One that nothing follows stays at least 0.8 s. They belong to their recording and follow it. Their lower edge is 0.45 of the frame's height below its middle, 0.3 in a tall frame, however many lines they have, until somebody gives them a `y`. How many lines that is, is worked out from about how wide bold letters are (`low.blood`), since nobody measures letters here: near the edge of a line it can be one off.
+**Captions** end after `count` words, at the end of a sentence, at a pause of half a second, and where a recording goes on with another part of its file, so that a pause that was cut out counts too. No word is taken to last longer than 1.5 s, so one that lasts up to the next hides no pause. A list of phrases ("okay so today" as one item) keeps each as a caption of its own; one longer than `count` becomes a few of about the same length. With `timeline` and `replace` the new captions take the place of all captions of their track in that time, with `clip` or `media` of those of that recording and of no recording. Something else there refuses it by name. One that nothing follows stays at least 0.8 s. They belong to their recording and follow it. Their lower edge is 0.45 of the frame's height below its middle, 0.3 in a tall frame, however many lines they have, until somebody gives them a `y`. How many lines that is, is worked out from about how wide bold letters are (`low.blood`), since nobody measures letters here: near the edge of a line it can be one off.
 
 **Saved styles** are in the project, on a text (`text.saved.NAME`), and go when that text goes. The project has no place of its own for the data of a package.
 
@@ -61,7 +61,10 @@ Every message may name a `scene`. `"over":true` changes what a person set, `"per
 | Words to captions, breaks, the look for the frame | `caption_tests` "a recording is captioned", "without a style", "a caption has at most count words" |
 | Words of a trimmed or faster clip | `caption_tests` "times are seconds of the file" |
 | Captions follow a move, a cut and a speed | `caption_tests` "captions follow their recording" |
-| Not captioned twice | `caption_tests` "the same words" |
+| Not captioned twice; new ones for old ones, whose they are | `caption_tests` "the same words", "captions with times of the timeline" |
+| Pauses that were cut out, or that a long word hides | `caption_tests` "a pause that was cut out" |
+| Phrases stay whole | `caption_tests` "phrases are captions of their own" |
+| What goes with a caption that goes is let go | `retime_tests` "what goes with a caption" |
 | Words per caption, and back | `retime_tests` "words are shared out again", "the last caption is as long as before" |
 | Low in the frame, the lower edge in one place | `caption_tests` "captions keep their lower edge", "the lower edge stays" |
 | A misheard word everywhere | `retime_tests` "a word is fixed" |

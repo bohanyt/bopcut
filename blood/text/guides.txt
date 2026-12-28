@@ -4,7 +4,8 @@ Captions from the words said. "words" is [{"text","start","end"}] or [["text",st
 {"do":"text.caption","clip":"take","words":[{"text":"Nobody","start":0.5,"end":0.9},{"text":"saw","start":0.9,"end":1.1},{"text":"that.","start":1.1,"end":1.6}]}
 With "timeline":true and no clip, the times are seconds of the timeline:
 {"do":"text.caption","timeline":true,"words":[["Wait",3,3.4],["here.",3.4,4]]}
-"count": most words in a caption (3). "style": see text.styles. "replace":true makes them anew.
+"count": most words in a caption (3). A phrase stays a caption of its own. "replace":true makes them anew.
+The look goes in the same message: "style" (see text.styles), "size", "color", "y".
 == text.mark
 Colours single words that matter, in all captions, or with "clip" or "track" only there:
 {"do":"text.mark","words":["saw","that"],"color":"#ff3b30"}
