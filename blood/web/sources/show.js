@@ -106,20 +106,23 @@ class Exact {
 		};
 		if (filled(film, room, framesAt(film, tickOf(film, seconds))) === null) throw Error("The film has no such scene.");
 		// What a picture needs is known when it is asked for; a video can want a second round, a text its font.
-		for (let round = 0; ; round++) {
-			player.prepare(film.wasm.memory.buffer, room.at);
-			spent("asking");
-			if (!sources.waiting || round > 20) break;
-			await sources.settled();
-			spent("waiting");
-		}
+		const ask = async () => {
+			for (let round = 0; ; round++) {
+				player.prepare(film.wasm.memory.buffer, room.at);
+				spent("asking");
+				if (!sources.waiting || round > 20) break;
+				await sources.settled();
+				spent("waiting");
+			}
+		};
+		await ask();
 		const draw = () => {
 			if (player.lost || !player.again(this.isRead ? this.context.getCurrentTexture() : undefined)) throw Error("The graphics card was lost.");
 		};
 		draw();
 		if (await player.drawer.sure()) {
 			// Who draws a space has its flat clips from before the card refused: they are asked for once more, too.
-			player.prepare(film.wasm.memory.buffer, room.at);
+			await ask();
 			draw();
 		}
 		spent("drawing");

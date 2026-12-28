@@ -1,0 +1,352 @@
+// Who draws 3D for the player: `Show.open({ …, space: space3d })`. It draws the 3D models that stand alone, and whole
+// spaces with models and flat clips in them. What is asked of it, and what it gets, is in web/sources/README.md, "A
+// source of its own: 3D". three.js, and all that draws with it, is loaded when the first model or space is asked for.
+//
+// A picture depends on the files, the settings and the clocks of its clips and on nothing else: not on what was drawn
+// before. The same moment is the same picture in a preview of that size and in an export.
+
+import { Flats, Shelf, contentOf } from "./flats.js";
+import { atMoment, depthOf, nearness, sceneOf, unitsPerPixel } from "./scene.js";
+import { animationClock, animationTime, modelOf, shownOf, sizeOf } from "./settings.js";
+
+/** No side of the picture of a model alone has more pixels than this, and none of a flat clip more than that. */
+const MOST = 2048;
+const MOST_FLAT = 8192;
+/** The picture of a model alone is drawn in steps of this size: a clip that grows is not another size in each frame. */
+const LADDER = 2 ** 0.25;
+/** A flat clip near the camera is drawn larger, up to so many times, so that it stays sharp. */
+const LARGEST = 4;
+/** A graphics card that is lost this often is not asked again. */
+const TRIES = 3;
+
+export const space3d = (given) => new Space3d(given);
+
+const isModel = (layer) => layer.source === "image" && layer.settings.has("modelPlacement");
+const isText = (layer) => layer.source === "text" && layer.settings.get("text3d.enabled", false) === true;
+const isSolid = (layer) => isModel(layer) || isText(layer);
+const newLook = () => ({ x: 0, y: 0, z: 0, turn: 0, turnX: 0, turnY: 0, scaleX: 1, scaleY: 1, opacity: 1, effects: [], masks: [] });
+
+export class Space3d {
+	/** What could not be shown and why, in plain words: `{ name, problem }`. */
+	notes = [];
+	/** How many pictures were drawn: of models alone, and of spaces. */
+	drawn = { models: 0, spaces: 0 };
+	#given;
+	#device = null;
+	#flats;
+	#shelf = new Shelf((entry) => entry.answer.texture?.destroy());
+	#files = new Map();
+	#nth = 0;
+	#waits = new Set();
+	#painter = null;
+	#starting = null;
+	#lost = 0;
+	/** Stand-ins for layers: a model in a space by itself, for its effects; two clips at a cut. Each is made once. */
+	#standIns = new Map();
+	/** The picture of each stand-in that is a model by itself. */
+	#pictures = new WeakMap();
+	#isClosed = false;
+
+	/** `given`: see web/sources/README.md. */
+	constructor(given) {
+		this.#given = { address: () => null, changed: () => {}, exact: false, flat: () => null, arrived: () => 0, ...given };
+		this.#flats = new Flats(this.#given);
+	}
+
+	/** The device of WebGPU to answer textures of. */
+	use(device) {
+		this.#device = device;
+		this.#shelf.clear();
+		this.#standIns.clear();
+		if (this.#painter) this.#flats.use(device, !this.#painter.takes(device));
+	}
+
+	begin() {
+		this.#shelf.begin();
+		this.#flats.begin();
+	}
+
+	/** `make(entry)` writes the canvas of an entry; an entry that has `key` already is answered as it is. */
+	#answer(name, key, make) {
+		const entry = this.#shelf.take(name, key, () => ({ key: null, stamp: 0, canvas: null, answer: { texture: null, size: undefined } }));
+		if (entry.key === key && entry.answer.texture) return entry.answer;
+		entry.key = null;
+		const made = make(entry);
+		if (!made) return null;
+		const { canvas, size, isWhole = true } = made;
+		const { width, height } = canvas;
+		const before = entry.answer.texture;
+		if (before?.width !== width || before.height !== height) {
+			before?.destroy();
+			entry.answer.texture = this.#device.createTexture({ size: [width, height], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
+		}
+		this.#device.queue.copyExternalImageToTexture({ source: canvas }, { texture: entry.answer.texture, premultipliedAlpha: true }, [width, height]);
+		entry.answer.size = size;
+		if (isWhole) entry.key = key;
+		return entry.answer;
+	}
+
+	/**
+	 * The picture of a layer that stands alone: `{ texture, size }`, `size` in pixels of the frame. Nothing while its file
+	 * is on its way. `scale`: pixels that are drawn for one pixel of the frame.
+	 */
+	layer(layer, frame, scale = 1) {
+		if (this.#pictures.has(layer)) return this.#pictures.get(layer);
+		if (!isModel(layer)) {
+			this.#note("3D text", "A text with a thickness is not drawn yet.");
+			return null;
+		}
+		const file = this.#file(layer.name);
+		if (!file.model || !this.#painter || !this.#device) return null;
+		const settings = modelOf(layer.settings.all());
+		const size = sizeOf(settings.placement, frame);
+		const { look } = layer;
+		const seen = scale * Math.max(Math.abs(look?.scaleX ?? 1), Math.abs(look?.scaleY ?? 1), 0.05);
+		const sharp = Math.min(LADDER ** Math.ceil(Math.log(seen) / Math.log(LADDER) - 1e-9), MOST / Math.max(...size));
+		const [width, height] = size.map((side) => Math.max(1, Math.round(side * sharp)));
+		const clock = animationClock(settings, layer.seconds ?? 0);
+		const key = JSON.stringify([file.nth, width, height, sharp, momentsOf(file.model, settings, clock), settings]);
+		return this.#answer(`model ${layer.clip}`, key, (entry) => {
+			entry.canvas ??= new OffscreenCanvas(width, height);
+			const isDrawn = this.#drawn(layer.name, "This 3D model", () => this.#painter.draw(file.model, settings, clock, { width, height, sharp, canvas: entry.canvas }));
+			if (!isDrawn) return null;
+			this.drawn.models++;
+			return { canvas: entry.canvas, size };
+		});
+	}
+
+	/** Has something drawn, and answers what it did; null when it cannot be, or the card is gone. */
+	#drawn(name, what, draw) {
+		let done = null;
+		try {
+			done = draw();
+		} catch (e) {
+			this.#note(name, `${what} cannot be drawn: ${e?.message ?? e}.`);
+			return null;
+		}
+		// The files are asked for again at once, so that an export waits for them.
+		if (!done) {
+			const names = [...this.#files.keys()];
+			this.#again();
+			if (this.#lost < TRIES) for (const each of names) this.#file(each);
+		}
+		return done;
+	}
+
+	/** The picture of a whole space: `layer` is the compound clip it is, or null. */
+	space(frame, layer, scale = 1) {
+		if (!this.#painter || !this.#device) {
+			this.#start().catch((e) => this.#note("3D", `3D scenes cannot be shown: ${e?.message ?? e}.`));
+			return null;
+		}
+		const [width, height] = [frame.width, frame.height].map((side) => Math.max(1, Math.min(MOST_FLAT, Math.round(side * scale))));
+		const space = sceneOf(frame, isSolid);
+		const unit = unitsPerPixel(frame.height);
+		const within = layer?.clip ?? "";
+		let isWhole = true;
+		const said = [];
+		const pictures = [];
+		const counts = new Map();
+		for (const [order, thing] of space.things.entries()) {
+			const { layer: read } = thing;
+			counts.set(read.clip, (counts.get(read.clip) ?? 0) + 1);
+			thing.name = `${within}/${read.clip}/${counts.get(read.clip)}`;
+			if (isText(read)) {
+				this.#note("3D text", "A text with a thickness is not drawn yet.");
+				continue;
+			}
+			if (isModel(read)) {
+				const file = this.#file(read.name);
+				if (!file.model) {
+					isWhole = false;
+					continue;
+				}
+				thing.model = file.model;
+				thing.settings = modelOf(read.settings.all());
+				thing.clock = animationClock(thing.settings, read.seconds ?? 0);
+				thing.hasFinish = read.look.effects.length > 0 || read.look.masks.length > 0;
+				said.push([order, file.nth, momentsOf(file.model, thing.settings, thing.clock), thing.settings, thing.hasFinish && contentOf(read).key]);
+				continue;
+			}
+			const shown = thing.cut ? this.#cut(thing, frame) : read;
+			const hasExtra = thing.cut || read.look.effects.length > 0 || read.look.masks.length > 0;
+			// Effects, masks and cuts are worked out at the frame's own size.
+			const near = hasExtra ? 1 : Math.max(1, Math.min(LARGEST, Math.ceil(nearness(space.cameras[0], depthOf(space.cameras[0], atMoment(thing.places, 0, 1), unit)) / 1.2)));
+			const most = Math.max(1, Math.floor(MOST_FLAT / (Math.max(read.width ?? frame.width, read.height ?? frame.height) * Math.max(Math.abs(read.look.scaleX), Math.abs(read.look.scaleY), 1) * scale)));
+			const { key, hasVideo } = contentOf(shown);
+			const sharp = scale * Math.min(near, most);
+			const picture = this.#flats.picture(thing.name, shown, frame, sharp, `${sharp} ${key}`, hasVideo);
+			if (!picture) {
+				isWhole = false;
+				continue;
+			}
+			thing.picture = picture;
+			thing.size = picture.size;
+			pictures.push(picture);
+			said.push([order, picture.version]);
+		}
+		// Until all of it is there an export waits. What cannot come at all is left out.
+		if (!isWhole && this.#given.exact && this.waiting) return null;
+		const key = JSON.stringify([width, height, frame.width, frame.height, space.cameras, space.lights, space.ground, space.things.map(({ blend, casts, receives, places, drawnAt }) => [blend, casts, receives, places, drawnAt]), said]);
+		const answer = this.#answer(`space ${within}`, key, () => {
+			for (const thing of space.things) if (thing.hasFinish) thing.finish = (moment, canvas) => this.#finished(thing, frame, scale, moment, canvas, key);
+			const done = this.#drawn("3D", "This 3D scene", () => this.#painter.space(space, { width, height, canvas: { width: frame.width, height: frame.height } }));
+			if (!done || (!done.isWhole && this.#given.exact)) return null;
+			this.drawn.spaces++;
+			return done;
+		});
+		if (answer) for (const picture of pictures) picture.used();
+		return answer;
+	}
+
+	/** One object for each name, so that who draws it can keep things by it. */
+	#standIn(name, values) {
+		if (!this.#standIns.has(name)) this.#standIns.set(name, {});
+		return Object.assign(this.#standIns.get(name), values);
+	}
+
+	/** Two flat clips at a cut as one: a compound clip as large as the frame with the transition in it. */
+	#cut({ name, layer, cut }, frame) {
+		const middle = (which, read) => this.#standIn(`${name} ${which}`, { ...read, look: this.#standIn(`${name} ${which} look`, { ...read.look, x: 0, y: 0, turn: 0 }), motion: [] });
+		const item = this.#standIn(`${name} item`, { ...cut, kind: "transition", layer: null, from: middle("from", cut.from), to: middle("to", cut.to) });
+		const inner = this.#standIn(`${name} frame`, { width: frame.width, height: frame.height, isSpace: false, background: null, items: [item] });
+		return this.#standIn(name, { ...layer, source: "scene", name: `${name} cut`, time: null, seconds: null, width: frame.width, height: frame.height, frame: inner, look: this.#standIn(`${name} look`, newLook()), motion: [], letters: null, words: [], settings: NONE });
+	}
+
+	/** The picture of a model by itself with its effects and masks, which the drawer puts on it: they are as large as the frame. */
+	#finished({ name, layer }, frame, scale, moment, canvas, spaceKey) {
+		const own = `${name} alone ${moment}`;
+		const key = `${moment} ${spaceKey}`;
+		const answer = this.#answer(own, key, () => ({ canvas }));
+		const { effects, masks } = layer.look;
+		const read = this.#standIn(own, { ...layer, width: frame.width, height: frame.height, look: this.#standIn(`${own} look`, { ...newLook(), effects, masks }), motion: [] });
+		this.#pictures.set(read, { texture: answer.texture, size: [frame.width, frame.height] });
+		const picture = this.#flats.picture(own, read, frame, scale, key, false);
+		if (!picture) return null;
+		// A glow reaches out of the frame.
+		const [w, h] = [frame.width / picture.size[0], frame.height / picture.size[1]];
+		return { take: picture.take, version: picture.version, part: [(1 - w) / 2, (1 - h) / 2, w, h] };
+	}
+
+	/** Has the files of a layer that shows soon read. */
+	warm(layer) {
+		if (isModel(layer)) this.#file(layer.name);
+		if (!layer.frame) return;
+		if (layer.frame.isSpace) this.#start().catch(() => {});
+		for (const { layer: one, from, to } of layer.frame.items) for (const each of [one, from, to]) if (each) this.warm(each);
+	}
+
+	/** The names of a model's animations, each once, and of its parts, as the file has them; null while it is not read. */
+	names(name) {
+		const { model } = this.#file(name);
+		return model ? { animations: [...new Set(model.animations.map((a) => a.name))], parts: [...model.parts.keys()] } : null;
+	}
+
+	get waiting() {
+		return this.#waits.size > 0 || this.#flats.waiting;
+	}
+
+	async settled() {
+		while (this.waiting) await Promise.all([...this.#waits, ...this.#flats.waits]);
+	}
+
+	/** A file has other bytes, or is there now. */
+	forget(name) {
+		this.notes = this.notes.filter((n) => n.name !== name);
+		const file = this.#files.get(name);
+		if (!file) return;
+		this.#files.delete(name);
+		if (file.model) this.#painter?.release(file.model);
+	}
+
+	/** Lets go of the models, the textures and the graphics card. */
+	close() {
+		this.#isClosed = true;
+		this.#files.clear();
+		this.#shelf.clear();
+		this.#flats.close();
+		this.#standIns.clear();
+		this.#painter?.close();
+		this.#painter = null;
+	}
+
+	#file(name) {
+		let file = this.#files.get(name);
+		if (!file) {
+			file = { nth: ++this.#nth, model: null };
+			this.#files.set(name, file);
+			this.#wait(this.#load(file, name));
+		}
+		return file;
+	}
+
+	#wait(work) {
+		const wait = work.finally(() => this.#waits.delete(wait));
+		this.#waits.add(wait);
+		return wait;
+	}
+
+	async #load(file, name) {
+		try {
+			const [painter, bytes] = await Promise.all([this.#start(), this.#bytes(name)]);
+			const model = await painter.read(bytes);
+			// Another file has come in its place, the card was lost or all is closed.
+			if (this.#files.get(name) !== file || this.#painter !== painter) painter.release(model);
+			else file.model = model;
+		} catch (e) {
+			if (this.#files.get(name) === file) this.#note(name, `This 3D model cannot be shown: ${e?.message ?? e}.`);
+		}
+		if (!this.#isClosed) this.#given.changed();
+	}
+
+	async #bytes(name) {
+		const address = await this.#given.address("media", name);
+		if (!address) throw Error("it has no address");
+		const response = await fetch(address);
+		if (!response.ok) throw Error(`the server answers ${response.status}`);
+		return response.arrayBuffer();
+	}
+
+	#start() {
+		if (this.#starting) return this.#starting;
+		const starting = (async () => {
+			const { Painter } = await import("./draw.js");
+			if (this.#isClosed) throw Error("the film was closed");
+			this.#painter = new Painter({ onLost: () => this.#again() });
+			if (this.#device) this.#flats.use(this.#device, !this.#painter.takes(this.#device));
+			return this.#painter;
+		})();
+		this.#starting = starting;
+		// A space has no file whose arrival tells the page to look again.
+		this.#wait(starting.then(() => this.#isClosed || this.#given.changed(), () => this.#starting === starting && (this.#starting = null)));
+		return starting;
+	}
+
+	/** The card was lost: what it held is gone, so the models are read anew. */
+	#again() {
+		this.#painter?.close();
+		this.#painter = this.#starting = null;
+		if (this.#isClosed) return;
+		if (++this.#lost >= TRIES) {
+			this.#starting = Promise.reject(Error("the graphics card was lost too often"));
+			this.#starting.catch(() => {});
+			for (const [name, file] of this.#files) {
+				file.model = null;
+				this.#note(name, "This 3D model cannot be shown: the graphics card was lost too often.");
+			}
+			return;
+		}
+		this.#files.clear();
+		this.#given.changed();
+	}
+
+	#note(name, problem) {
+		if (!this.notes.some((n) => n.name === name && n.problem === problem)) this.notes.push({ name, problem });
+	}
+}
+
+/** Settings of a stand-in, which has none. */
+const NONE = { has: () => false, get: (_, otherwise) => otherwise, all: () => ({}), number: (_, otherwise = 0) => otherwise, color: (_, otherwise = 0) => otherwise };
+
+/** Where the animations of a model are, not its clock: one that is over shows the same from there on. */
+const momentsOf = ({ animations }, settings, clock) => shownOf(animations, settings.animationName).map(({ length }) => animationTime(clock, length, settings.loop));

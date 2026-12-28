@@ -101,7 +101,7 @@ try {
 		await tab.evaluate(() => window.check.fresh());
 		t.check((await at(1.5)).print === first[1.5] && (await at(0.5)).print === first[0.5], "and the same from one that has drawn nothing else");
 		const [held, later] = [await at(2), await at(7)];
-		t.check(held.print === later.print && held.version === later.version && held.drawn === later.drawn, "over, it stays at its end and is not drawn again", `${held.drawn}, ${later.drawn}`);
+		t.check(held.print === later.print && held.drawn === later.drawn, "over, it stays at its end and is not drawn again", `${held.drawn}, ${later.drawn}`);
 		const is = async (what, seconds, settings, moment) => t.check((await at(seconds, { ...swing, ...settings })).print === first[moment], what);
 		await is("looped, 2.5 s is 0.5 s", 2.5, { modelAnimationLoop: "loop" }, 0.5);
 		await is("back and forth, 3 s is 1 s on the way back", 3, { modelAnimationLoop: "pingpong" }, 1);

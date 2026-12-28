@@ -1,21 +1,22 @@
-// Draws a 3D model at a moment into a canvas, with three.js. `models.js` loads this file when a project has a model.
+// Draws a 3D model at a moment into a canvas, or a whole space, with three.js. `source.js` loads this file when a film
+// shows the first of them.
 
 import * as THREE from "three";
+import { dispose, fitLamps, pose, prepare } from "./model.js";
 import { Outline } from "./outline.js";
 import { parse } from "./parse.js";
-import { animationTime, shownOf } from "./settings.js";
-import { applyShading, releaseShading } from "./shading.js";
+import { applyShading } from "./shading.js";
 import { softened } from "./soft-edge.js";
-import { Stage, restShape, standingBox } from "./stage.js";
+import { SpaceDrawing } from "./space.js";
+import { Stage, standingBox } from "./stage.js";
 import { sampleTextures } from "./textures.js";
-
-const vector = new THREE.Vector3();
 
 /** One graphics context, and the models that were read for it. */
 export class Painter {
 	#gl;
 	#stage = new Stage();
 	#outline = new Outline();
+	#space = null;
 	#models = new Set();
 	#onLost;
 
@@ -99,6 +100,41 @@ export class Painter {
 		}
 	}
 
+	/**
+	 * Draws a space (see space.js) and answers the canvas it is on, which holds it until the end of the task. `{ canvas,
+	 * isWhole }`, or null when the graphics card is gone.
+	 */
+	space(scene, size) {
+		const gl = this.#gl;
+		if (gl.getContext().isContextLost()) return null;
+		gl.setSize(size.width, size.height, false);
+		this.#space ??= new SpaceDrawing(gl, { cameraOf, outline: this.#outline });
+		const isWhole = this.#space.draw(scene, size);
+		return gl.getContext().isContextLost() ? null : { canvas: gl.domElement, isWhole };
+	}
+
+	/** Whether what `device` drew on a canvas arrives here when it is taken from there: with some cards it does not. */
+	takes(device) {
+		const canvas = new OffscreenCanvas(4, 4);
+		const context = canvas.getContext("webgpu");
+		context.configure({ device, format: "rgba8unorm", alphaMode: "premultiplied" });
+		const encoder = device.createCommandEncoder();
+		encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), clearValue: { r: 0, g: 1, b: 0, a: 1 }, loadOp: "clear", storeOp: "store" }] }).end();
+		device.queue.submit([encoder.finish()]);
+		const ink = this.#gl.getContext();
+		const [texture, frame, pixel] = [ink.createTexture(), ink.createFramebuffer(), new Uint8Array(4)];
+		ink.bindTexture(ink.TEXTURE_2D, texture);
+		ink.texImage2D(ink.TEXTURE_2D, 0, ink.RGBA, ink.RGBA, ink.UNSIGNED_BYTE, canvas);
+		ink.bindFramebuffer(ink.FRAMEBUFFER, frame);
+		ink.framebufferTexture2D(ink.FRAMEBUFFER, ink.COLOR_ATTACHMENT0, ink.TEXTURE_2D, texture, 0);
+		ink.readPixels(2, 2, 1, 1, ink.RGBA, ink.UNSIGNED_BYTE, pixel);
+		ink.deleteFramebuffer(frame);
+		ink.deleteTexture(texture);
+		this.#gl.resetState();
+		context.unconfigure();
+		return pixel[1] > 250;
+	}
+
 	/** Lets go of a model. */
 	release(model) {
 		if (this.#models.delete(model)) dispose(model);
@@ -108,6 +144,7 @@ export class Painter {
 		for (const model of this.#models) dispose(model);
 		this.#models.clear();
 		this.#stage.close();
+		this.#space?.close();
 		this.#outline.close();
 		this.#gl.domElement.removeEventListener("webglcontextlost", this.#isGone);
 		this.#gl.dispose();
@@ -115,138 +152,13 @@ export class Painter {
 	}
 }
 
-/**
- * A model made ready: a holder that brings it to the middle and to 2 units, one that leaves it as it is, its animations
- * and its parts. `isNode` tells the nodes of the file from what the reader adds: a node with several surfaces gets a
- * child for each.
- */
-function prepare(root, clips, isNode) {
-	const box = new THREE.Box3().setFromObject(root);
-	const size = box.getSize(new THREE.Vector3());
-	const extent = Math.max(size.x, size.y, size.z);
-	if (!(extent > 0 && extent < Infinity)) throw Error("there is nothing in it to see");
-	const centred = new THREE.Group();
-	centred.position.copy(box.getCenter(new THREE.Vector3())).negate();
-	const sized = new THREE.Group().add(centred);
-	sized.scale.setScalar(2 / extent);
-	const fitted = new THREE.Group().add(sized);
-	centred.add(root);
-	// The settings turn the one node at the top, so that a file with a turn of its own turns around its own axes.
-	const object = root.children.length === 1 ? root.children[0] : root;
-	const node = { object, quaternion: object.quaternion.clone(), scale: object.scale.clone() };
-	const rest = restShape(root, object);
-	const parts = new Map();
-	root.traverse((each) => {
-		// three.js keeps where a rigged mesh was when it was first drawn, and would leave it out once its bones moved it.
-		if (each.isSkinnedMesh) each.frustumCulled = false;
-		if (each !== root && each.name && !parts.has(each.name) && isNode(each))
-			parts.set(each.name, { object: each, position: each.position.clone(), quaternion: each.quaternion.clone(), scale: each.scale.clone(), visible: each.visible });
-	});
-	const mixer = clips.length ? new THREE.AnimationMixer(root) : null;
-	const animations = clips.map((clip, i) => ({ name: clip.name || `animation_${i}`, length: clip.duration, action: mixer.clipAction(clip) }));
-	return { root, centred, fitted, asFile: new THREE.Group(), node, rest, parts, moved: new Set(), mixer, animations, playing: new Set(), scene: new THREE.Scene() };
-}
-
-/**
- * Puts a model as it is at a moment and answers what stands in the scene: first as stored, then the animations of its
- * file, then what the settings change on top. Nothing is left of the moment before.
- */
-function pose(model, settings, clock) {
-	const { parts, moved, node } = model;
-	for (const name of moved) {
-		const { object, position, quaternion, scale, visible } = parts.get(name);
-		object.position.copy(position);
-		object.quaternion.copy(quaternion);
-		object.scale.copy(scale);
-		object.visible = visible;
-	}
-	moved.clear();
-	node.object.quaternion.copy(node.quaternion);
-	node.object.scale.copy(node.scale);
-	animate(model, settings, clock);
-	for (const [name, change] of settings.parts) {
-		const object = parts.get(name)?.object;
-		if (!object) continue;
-		object.position.add(vector.set(...change.position));
-		object.quaternion.multiply(turnOf(change.rotation));
-		object.scale.multiplyScalar(change.scale);
-		if (change.isHidden) object.visible = false;
-		moved.add(name);
-	}
-	const turn = turnOf(settings.rotation);
-	if (settings.placement === "file") {
-		model.asFile.add(model.root);
-		node.object.quaternion.multiply(turn);
-		node.object.scale.multiplyScalar(settings.scale);
-		return model.asFile;
-	}
-	model.centred.add(model.root);
-	model.fitted.quaternion.copy(turn);
-	model.fitted.scale.setScalar(settings.scale);
-	return model.fitted;
-}
-
-const turnOf = (angles) => new THREE.Quaternion().setFromEuler(new THREE.Euler(...angles));
-
-/**
- * Sets each animation that shows to its second. They are never stepped from the moment before: that would make a
- * picture depend on the ones drawn earlier, and leaves an animation stuck once it was over.
- */
-function animate({ mixer, animations, playing }, settings, clock) {
-	if (!mixer) return;
-	// One that is stopped puts what it moved back. Those that go on are stopped too: the mixer writes only what
-	// differs from what it wrote last, and the parts were put back since.
-	for (const { action } of playing) action.stop();
-	playing.clear();
-	for (const animation of shownOf(animations, settings.animationName)) {
-		animation.action.play();
-		animation.action.time = animationTime(clock, animation.length, settings.loop);
-		playing.add(animation);
-	}
-	mixer.update(0);
-}
-
 /** A camera `distance` from what it looks at, turned around it and raised above it, then rolled. */
 function cameraOf({ orbit, elevation, roll, distance, fov, target }, aspect) {
 	const camera = new THREE.PerspectiveCamera(fov, aspect, 0.01, 1000);
-	camera.position.setFromSphericalCoords(distance, Math.PI / 2 - elevation, orbit).add(vector.set(...target));
+	camera.position.setFromSphericalCoords(distance, Math.PI / 2 - elevation, orbit).add(new THREE.Vector3(...target));
 	camera.lookAt(...target);
 	camera.rotateZ(roll);
 	camera.updateMatrixWorld();
 	return camera;
 }
 
-/**
- * Lamps in a file that say `perBlock` light as many blocks around them at any size. Else a building that is seen small
- * would burn out in lamps made for its real size.
- */
-function fitLamps(posed) {
-	posed.traverse((lamp) => {
-		if (!lamp.isPointLight || !lamp.userData.perBlock) return;
-		const own = (lamp.userData.own ??= { intensity: lamp.intensity, distance: lamp.distance });
-		lamp.updateWorldMatrix(true, false);
-		lamp.getWorldScale(vector);
-		const scale = Math.cbrt(Math.abs(vector.x * vector.y * vector.z));
-		lamp.intensity = own.intensity * scale * scale;
-		lamp.distance = own.distance * scale;
-	});
-}
-
-function dispose({ root }) {
-	const [materials, textures, others] = [new Set(releaseShading(root)), new Set(), new Set()];
-	root.traverse((object) => {
-		if (object.isSkinnedMesh) others.add(object.skeleton);
-		if (!object.isMesh && !object.isLine && !object.isPoints) return;
-		others.add(object.geometry);
-		for (const material of [object.material].flat()) materials.add(material);
-	});
-	for (const material of materials) {
-		for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
-		material.dispose();
-	}
-	for (const texture of textures) {
-		texture.image?.close?.();
-		texture.dispose();
-	}
-	for (const other of others) other.dispose();
-}

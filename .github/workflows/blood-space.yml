@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [blood-space, blood]
-    paths: ['blood/web/space/**', 'blood/check/space/**', 'blood/web/sources/sources.js', '.github/workflows/blood-space.yml']
+    paths: ['blood/web/space/**', 'blood/check/space/**', 'blood/web/sources/**', 'blood/web/player/**', '.github/workflows/blood-space.yml']
 
 permissions:
   contents: read
@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [model, film]
+        part: [model, film, space, film3d]
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -50,7 +50,7 @@ jobs:
 
       # A whole project goes through the module of `reel`, as it will in the page.
       - name: Build the module
-        if: matrix.part == 'film'
+        if: matrix.part != 'model'
         run: |
           sh ../install-compiler.sh "$RUNNER_TEMP/blood"
           export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"
@@ -72,5 +72,6 @@ jobs:
           path: |
             ${{ runner.temp }}/space/*.txt
             ${{ runner.temp }}/space/sources
+            ${{ runner.temp }}/space/out
           retention-days: 5
           if-no-files-found: ignore

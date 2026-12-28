@@ -42,8 +42,8 @@ function ball(radius, rings = 24) {
 	return { places, normals, corners };
 }
 
-/** A small picture as PNG: rows of colours. */
-function png(rows) {
+/** A small picture as PNG: rows of colours, with an opacity or without. */
+export function png(rows) {
 	const chunk = (name, data) => {
 		const body = Buffer.concat([Buffer.from(name), data]);
 		const out = Buffer.alloc(body.length + 8);
@@ -55,7 +55,7 @@ function png(rows) {
 	const head = Buffer.alloc(13);
 	head.writeUInt32BE(rows[0].length, 0);
 	head.writeUInt32BE(rows.length, 4);
-	head.set([8, 2, 0, 0, 0], 8);
+	head.set([8, rows[0][0].length === 4 ? 6 : 2, 0, 0, 0], 8);
 	const data = Buffer.concat(rows.map((row) => Buffer.from([0, ...row.flat()])));
 	return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", head), chunk("IDAT", zlib.deflateSync(data)), chunk("IEND", Buffer.alloc(0))]);
 }

@@ -84,26 +84,36 @@ const partsOf = (color) => new THREE.Vector3(...[1, 3, 5].map((i) => Number.pars
 const KINDS = {
 	flat: {
 		shader: flatShader,
-		uniforms: ({ flat, light, ambient }) => ({ ambientColor: partsOf(ambient.color), flatTint: partsOf(flat.tint), flatAmbient: flat.ambient, flatDiffuse: flat.diffuse, flatGain: flat.gain, flatTintAmount: flat.tintAmount }),
+		uniforms: ({ flat, light, ambient }) => ({ lightTint: partsOf(light.color).multiplyScalar(light.share ?? 1), ambientColor: ambient.parts ? new THREE.Vector3(...ambient.parts) : partsOf(ambient.color), flatTint: partsOf(flat.tint), flatAmbient: flat.ambient, flatDiffuse: flat.diffuse, flatGain: flat.gain, flatTintAmount: flat.tintAmount }),
 	},
 	toon: {
 		shader: toonShader,
-		// Never quite hard: the step has to stay a step the card can work out.
-		uniforms: ({ toon }) => ({ toonShade: partsOf(toon.shade), toonSteps: toon.steps, toonSoft: Math.max(1e-4, (toon.softness * 0.5) / toon.steps), toonHighlight: toon.highlight }),
+		uniforms: ({ toon, light, ambient }) => {
+			const [shade, tint, share] = [partsOf(toon.shade), partsOf(light.color), light.share ?? 1];
+			// In a space the dark side is as bright as the even light there, and a light weaker than the usual one leaves the
+			// bright side nearer to it.
+			if (ambient.parts) shade.multiply(new THREE.Vector3(...ambient.parts));
+			if (light.share !== undefined) tint.multiplyScalar(Math.max(1, share)).lerp(shade, 1 - Math.min(1, share));
+			// Never quite hard: the step has to stay a step the card can work out.
+			return { lightTint: tint, toonShade: shade, toonSteps: toon.steps, toonSoft: Math.max(1e-4, (toon.softness * 0.5) / toon.steps), toonHighlight: toon.highlight * Math.min(1, share) };
+		},
 	},
 };
 
 /** What was made for a model: the material each mesh had, and of each kind the values and the copies. */
 const made = new WeakMap();
 
-/** Puts a model on the shading of its settings, or back on its own materials. */
+/**
+ * Puts a model on the shading of its settings, or back on its own materials. In a space the light has a `share`, how
+ * strong it is next to the usual one, and the even light its `parts`, red, green and blue as numbers.
+ */
 export function applyShading(root, settings) {
 	const kind = KINDS[settings.shading];
 	if (!kind) return ownMaterials(root);
 	if (!made.has(root)) made.set(root, { own: new Map(), of: {} });
 	const { own, of } = made.get(root);
 	const { uniforms, copies } = (of[settings.shading] ??= { uniforms: {}, copies: new Map() });
-	const values = { lightWay: new THREE.Vector3(...settings.light.from).normalize(), lightTint: partsOf(settings.light.color), ...kind.uniforms(settings) };
+	const values = { lightWay: new THREE.Vector3(...settings.light.from).normalize(), ...kind.uniforms(settings) };
 	for (const name in values) (uniforms[name] ??= { value: null }).value = values[name];
 	const copyOf = (material) => {
 		if (material.userData?.flatLight === false) return material;
@@ -131,7 +141,8 @@ function copy(material, name, change, uniforms) {
 	return plain;
 }
 
-function ownMaterials(root) {
+/** Puts a model back on its own materials. What was made for it is kept. */
+export function ownMaterials(root) {
 	for (const [mesh, material] of made.get(root)?.own ?? []) mesh.material = material;
 }
 

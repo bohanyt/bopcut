@@ -4,7 +4,7 @@ Plain modules, no build step. three.js is the library; it is loaded when a proje
 
 | file | holds |
 |---|---|
-| `models.js` | `Models`: the picture of a clip that is a 3D model, as a source of the drawer. All a caller needs |
+| `source.js` | `Models`: the picture of a clip that is a 3D model, as a source of the drawer. All a caller needs |
 | `settings.js` | what a model's settings say, as numbers; the clock of its animations. No three.js |
 | `draw.js` | `Painter`: one graphics context, the models read for it, a model posed and drawn at a moment |
 | `parse.js` | reads `.glb` and `.gltf` |

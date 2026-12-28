@@ -37,7 +37,11 @@ const project = JSON.stringify({
 const t = tally();
 const { server } = await serve();
 const { chrome, tab, said } = await open("../space/model.html", { gpu: true });
-const stills = (times, more) => tab.evaluate(([a, b]) => window.check.stills(a, b), [times, more]);
+const stills = async (times, more) => {
+	const pictures = [];
+	for (const seconds of times) pictures.push({ seconds, ...(await tab.evaluate((x) => window.check.still(x), { name: "still", seconds, png: true, ...more })) });
+	return { pictures, notes: pictures.flatMap((p) => p.notes) };
+};
 try {
 	await tab.evaluate((x) => window.check.open(x), { text: project, files: [{ id: "crane.glb", model: true, silent: true }] });
 	const times = [0, 0.8, 1.6, 2.4, 3.2, 3.95];

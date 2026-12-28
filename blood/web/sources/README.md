@@ -125,6 +125,7 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 
 - `address(kind, name)`, as above, and `changed()`: call it when something arrived and the same moment looks different now.
 - `exact`: true for a still or an export. Then answer nothing until everything of the moment is there.
+- `arrived()`: a number that is another one when a picture, a font or a file has come: a flat clip whose settings are the same can look different then.
 - `flat(layer, frame, scale, keep)`: the picture of a flat clip in the space (video, text, sticker, compound clip) with its effects and masks: `{ texture, width, height }`, or nothing yet. `width` and `height` are how large it stands, in pixels of the frame, with its `scale x` and `scale y` in it and the room a glow takes. Place, turns, opacity and mirroring (a scale below 0) are yours. `scale` is how many pixels you want for one of the frame. Hand the last answer in as `keep`, one for each layer and frame: its texture is used again, or destroyed and replaced. Destroy it when the clip is gone.
 
 | the source has | |
@@ -162,7 +163,7 @@ A page has one `GPUDevice` for everything that draws: give it to each `Show` wit
 
 ## Not yet
 
-- 3D spaces and 3D models: left empty until someone gives `space`.
+- 3D spaces and 3D models without `space`: give `space3d` of [`web/space`](../space/README.md). It loads three.js when a film shows the first of them.
 
 ## Checks
 

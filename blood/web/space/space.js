@@ -1,0 +1,294 @@
+// Draws a space: its models and flat cards, hidden by each other where they are behind, as its camera sees them. One
+// drawing has what is solid, with its depth; then come the lines of cartoons, and last all that is see-through, from
+// far to near.
+
+import * as THREE from "three";
+import { Around } from "./around.js";
+import { Average } from "./average.js";
+import { Cards } from "./cards.js";
+import { Ground, Lamps, ballsOf, fadedCaster } from "./lamps.js";
+import { Lens } from "./lens.js";
+import { copyOf, fitLamps, pose } from "./model.js";
+import { lightByPlace, lightWithFiles } from "./own-light.js";
+import { atMoment, depthOf, fittedScale, shadingLight, unitsPerPixel } from "./scene.js";
+import { applyShading } from "./shading.js";
+import { softened } from "./soft-edge.js";
+import { casts } from "./stage.js";
+import { sampleTextures } from "./textures.js";
+
+// What a thing is drawn with: three.js skips an object that shares no layer with the camera.
+const SOLID = 0;
+const SEE_THROUGH = 1;
+const OUTLINED = 2;
+const ALONE = 3;
+const CASTER = 4;
+
+/** Nothing nearer to the camera than this share of its distance is drawn: depth is finest when it begins far out. */
+const NEAR = 0.02;
+const FAR = 5000;
+const DEGREES = Math.PI / 180;
+const TONES = { none: THREE.LinearToneMapping, natural: THREE.NeutralToneMapping, film: THREE.ACESFilmicToneMapping };
+const FRONT = new THREE.Vector3(0, 0, 1);
+
+/** Stands an object at its place: turned around z first, then x, then y. */
+function stand(object, { x, y, z, turn, turnX, turnY, facesCamera }, unit, camera) {
+	object.position.set(x * unit, -y * unit, z * unit);
+	if (facesCamera) object.quaternion.copy(camera.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(FRONT, -turn * DEGREES));
+	else object.rotation.set(-turnX * DEGREES, turnY * DEGREES, -turn * DEGREES, "YXZ");
+}
+
+/** The settings of a model with the light of the space in place of its own, and nothing behind it. */
+const inSpace = (settings, light) => ({ ...settings, light: { from: light.from, color: light.color, share: light.strength }, ambient: { parts: light.even } });
+
+const isDrawn = (object) => object.isMesh || object.isLine || object.isPoints;
+const isSeeThrough = ({ material }) => [material].flat().every((each) => each.transparent);
+
+export class SpaceDrawing {
+	#gl;
+	#cameraOf;
+	#outline;
+	/** Every space is put together in this one, empty in between: in a new one three.js works out each material again. */
+	#scene = new THREE.Scene();
+	#around = new Around();
+	#average = new Average();
+	#cards = new Cards();
+	#lamps = new Lamps();
+	#ground = new Ground();
+	#lens = new Lens();
+	#alone = 0;
+
+	/** `cameraOf` makes three.js's camera of ours, `outline` draws the line around a cartoon. */
+	constructor(gl, { cameraOf, outline }) {
+		this.#gl = gl;
+		this.#cameraOf = cameraOf;
+		this.#outline = outline;
+	}
+
+	/**
+	 * Draws into the renderer's own canvas, `width` by `height`. `scene` is that of `sceneOf`; each of its things is
+	 * drawn with `what`, which the caller adds: a `model` with its `settings` and `clock`, or a `picture` for a card with
+	 * the `size` it has on the canvas at a scale of 1. `finish(thing, moment, canvas)` answers the picture of a model
+	 * with its effects and masks, or null while it is on its way. False when one was.
+	 */
+	draw(scene, { width, height, canvas }) {
+		let isWhole = true;
+		this.#cards.begin();
+		try {
+			this.#average.draw(this.#gl, width, height, scene.moments, (moment) => {
+				if (!this.#draw(scene, moment, width, height, canvas)) isWhole = false;
+			});
+		} finally {
+			this.#cards.end();
+		}
+		return isWhole;
+	}
+
+	#draw(space, moment, width, height, canvas) {
+		const [gl, scene, cards] = [this.#gl, this.#scene, this.#cards];
+		const unit = unitsPerPixel(canvas.height);
+		const sharp = width / canvas.width;
+		const seen = atMoment(space.cameras, moment, space.moments);
+		const { target } = seen;
+		const camera = this.#cameraOf({ ...seen, target: [target.x * unit, -target.y * unit, target.z * unit] }, canvas.width / canvas.height);
+		camera.near = Math.min(1, Math.max(0.01, seen.distance * NEAR));
+		camera.far = FAR;
+		camera.updateProjectionMatrix();
+
+		const { lights, ground } = space;
+		const hasShadows = lights.lights.some(({ shadow }) => shadow);
+		const undo = [];
+		/** What is drawn last, far to near. */
+		const last = [];
+		const standing = [];
+		const alone = [];
+		const casting = [];
+		const taking = [];
+		const lamps = [];
+		let isWhole = true;
+		const render = (layer) => {
+			camera.layers.set(layer);
+			gl.render(scene, camera);
+		};
+		const line = ({ root, settings, meshes }) => {
+			if (settings.shading !== "toon" || !(settings.toon.outline > 0)) return;
+			for (const mesh of meshes) mesh.layers.enable(OUTLINED);
+			camera.layers.set(OUTLINED);
+			this.#outline.draw(gl, scene, camera, root, { width: settings.toon.outline * sharp, color: settings.toon.outlineColor, size: [width, height] });
+			for (const mesh of meshes) mesh.layers.disable(OUTLINED);
+		};
+		const addCard = (card, depth, order) => {
+			card.solid.layers.set(SOLID);
+			card.soft.layers.set(SEE_THROUGH);
+			card.caster.layers.set(CASTER);
+			scene.add(card.holder);
+			last.push({ depth, order, objects: [card.soft] });
+		};
+
+		const { toneMapping, toneMappingExposure } = gl;
+		gl.autoClear = true;
+		gl.shadowMap.autoUpdate = false;
+		if (lights.around?.strength > 0) this.#around.light(gl, scene, lights.around);
+		if (seen.tone) {
+			// Only of what the lights shine on: cards, flat faces and cartoons keep their colours, as their materials say.
+			gl.toneMapping = TONES[seen.tone.kind];
+			gl.toneMappingExposure = 2 ** seen.tone.exposure;
+		}
+		try {
+			// A model that several clips show has a copy for each, made before any is posed.
+			const clips = new Map();
+			for (const { model } of space.things) if (model) clips.set(model, (clips.get(model) ?? 0) + 1);
+			for (const [model, count] of clips) copyOf(model, count - 1);
+			clips.clear();
+
+			let fading = 0;
+			/** How the models that are drawn together read their textures: the clips of one model share them. */
+			const reads = new Map();
+			for (const [order, thing] of space.things.entries()) {
+				const place = atMoment(thing.places, moment, space.moments);
+				const { opacity } = place;
+				if (!(opacity > 0)) continue;
+				const depth = depthOf(seen, place, unit);
+				const throws = hasShadows && thing.blend === "normal" && thing.casts;
+				const takes = hasShadows && thing.receives;
+				if (thing.picture) {
+					const card = cards.card(thing.name, thing.picture, { opacity, blend: thing.blend, order, isShaded: takes, anisotropy: Math.min(8, gl.capabilities.getMaxAnisotropy()) });
+					stand(card.holder, place, unit, camera);
+					const now = thing.drawnAt;
+					// Its picture has the scale of the frame's own moment in it; within a motion blur it can be another one.
+					const [across, down] = [thing.size[0] * (place.scaleX / (now.scaleX || 1)), thing.size[1] * (place.scaleY / (now.scaleY || 1))];
+					const [flipX, flipY] = [now.scaleX < 0 ? -1 : 1, now.scaleY < 0 ? -1 : 1];
+					for (const mesh of [card.solid, card.soft, card.caster]) mesh.scale.set(across * unit * flipX, down * unit * flipY, 1);
+					addCard(card, depth, order);
+					card.caster.visible = throws;
+					if (throws) casting.push(card.caster);
+					if (takes) taking.push(card.soft);
+					continue;
+				}
+				if (!thing.model) continue;
+				const nth = clips.get(thing.model) ?? 0;
+				clips.set(thing.model, nth + 1);
+				const model = copyOf(thing.model, nth);
+				const settings = inSpace(thing.settings, shadingLight(lights, place, canvas.height));
+				const posed = pose(model, settings, thing.clock);
+				applyShading(model.root, settings);
+				const holder = new THREE.Group().add(posed);
+				stand(holder, { ...place, facesCamera: false }, unit, camera);
+				const size = settings.placement === "fit" ? fittedScale(canvas) : 1;
+				holder.scale.set(place.scaleX * size, place.scaleY * size, Math.sqrt(Math.abs(place.scaleX * place.scaleY)) * size);
+				scene.add(holder);
+				fitLamps(posed);
+				const meshes = [];
+				posed.traverse((part) => {
+					if (isDrawn(part)) meshes.push(part);
+					else if (part.isLight) lamps.push({ light: part, clip: order, node: model.node });
+				});
+				const nthFading = throws && opacity < 1 ? fading++ : -1;
+				for (const mesh of meshes) {
+					mesh.receiveShadow = takes;
+					mesh.castShadow = throws && mesh.isMesh && casts(mesh.material);
+					if (mesh.castShadow) casting.push(mesh);
+					else if (takes) taking.push(mesh);
+					if (mesh.castShadow && nthFading >= 0) mesh.customDepthMaterial = mesh.customDistanceMaterial = fadedCaster([mesh.material].flat()[0], nthFading, opacity);
+				}
+				undo.push(() => {
+					holder.remove(posed);
+					for (const mesh of meshes) {
+						mesh.layers.set(0);
+						mesh.renderOrder = 0;
+						mesh.customDepthMaterial = mesh.customDistanceMaterial = undefined;
+					}
+				});
+				const one = { thing, root: posed, settings, depth, order, meshes, place, opacity };
+				const readsOtherwise = (reads.get(thing.model) ?? settings.pixelTextures) !== settings.pixelTextures;
+				if (thing.hasFinish || opacity < 1 || thing.blend !== "normal" || settings.softEdge > 0 || readsOtherwise) {
+					// Drawn by itself, and its picture put in as deep as it is.
+					for (const mesh of meshes) mesh.layers.disableAll();
+					alone.push(one);
+					continue;
+				}
+				reads.set(thing.model, settings.pixelTextures);
+				standing.push(one);
+				const soft = meshes.filter(isSeeThrough);
+				for (const mesh of meshes) mesh.layers.set(soft.includes(mesh) ? SEE_THROUGH : SOLID);
+				if (soft.length) last.push({ depth, order, objects: soft });
+			}
+
+			const floor = ground?.opacity > 0 ? this.#ground.stand(ground, unit) : null;
+			if (floor?.solid) floor.solid.layers.set(SOLID);
+			if (floor) {
+				floor.soft.layers.set(SEE_THROUGH);
+				// The first of what is see-through, whatever was there before it.
+				floor.soft.renderOrder = 0;
+				scene.add(...[floor.solid, floor.soft].filter(Boolean));
+			}
+			scene.updateMatrixWorld(true);
+			const placeLight = lightByPlace([...standing, ...alone].map(({ meshes }) => meshes), ballsOf);
+			if (placeLight) {
+				undo.push(placeLight);
+				// The lamps of the building are in that light.
+				for (const { light } of lamps)
+					if (light.userData.perBlock) {
+						light.visible = false;
+						undo.push(() => (light.visible = true));
+					}
+			}
+			undo.push(lightWithFiles(lamps));
+			const within = (meshes) => meshes.map(ballsOf).filter((balls) => balls.length);
+			const isShadowed = this.#lamps.light(scene, lights, { casters: within(casting), takers: within(taking), floor: floor ? -ground.at.y * unit : null, unit });
+			if (isShadowed) {
+				for (const mesh of casting) mesh.layers.enable(CASTER);
+				this.#lamps.drawShadows(gl, scene, CASTER);
+				for (const mesh of casting) mesh.layers.disable(CASTER);
+			}
+
+			for (const one of alone) if (!this.#drawAlone(one, { moment, sharp, width, height, unit, camera, render, line, addCard })) isWhole = false;
+
+			// Things as far away as each other, such as cards in one plane, in the order of their tracks.
+			const step = unit / 2;
+			last.sort((a, b) => Math.round(b.depth / step) - Math.round(a.depth / step) || a.order - b.order);
+			for (const [rank, { objects }] of last.entries()) for (const object of objects) object.renderOrder = rank + 1;
+
+			for (const { root, settings } of standing) sampleTextures(root, settings.pixelTextures);
+			render(SOLID);
+			gl.autoClear = false;
+			for (const one of standing) line(one);
+			if (last.length || floor) render(SEE_THROUGH);
+			if (seen.look) this.#lens.draw(gl, seen.look, { camera, focus: seen.distance, width, height, drawDepth: () => render(SOLID) });
+		} finally {
+			gl.setRenderTarget(null);
+			Object.assign(gl, { toneMapping, toneMappingExposure, autoClear: true });
+			gl.shadowMap.autoUpdate = true;
+			scene.environment = null;
+			for (const each of undo) each();
+			scene.clear();
+		}
+		return isWhole;
+	}
+
+	/** A model that fades, blends, has a soft edge or has effects: its picture as the camera sees it, put in as deep as it is. */
+	#drawAlone({ thing, root, settings, depth, order, meshes, place, opacity }, { moment, sharp, width, height, unit, camera, render, line, addCard }) {
+		const [gl, cards] = [this.#gl, this.#cards];
+		for (const mesh of meshes) mesh.layers.set(ALONE);
+		sampleTextures(root, settings.pixelTextures);
+		render(ALONE);
+		line({ root, settings, meshes });
+		const canvas = new OffscreenCanvas(width, height);
+		softened(canvas.getContext("2d"), gl.domElement, (settings.softEdge / 2) * sharp);
+		const picture = thing.hasFinish ? thing.finish(moment, canvas) : { take: () => canvas, version: `alone ${++this.#alone}` };
+		if (picture) {
+			const card = cards.card(thing.name, picture, { opacity, blend: thing.blend, order, isScreen: true });
+			gl.setRenderTarget(cards.depthOf(card, width, height));
+			render(ALONE);
+			gl.setRenderTarget(null);
+			const middle = new THREE.Vector3(place.x * unit, -place.y * unit, place.z * unit).project(camera);
+			card.uniforms.restDepth.value = Math.min(1, Math.max(0, middle.z * 0.5 + 0.5));
+			addCard(card, depth, order);
+		}
+		for (const mesh of meshes) mesh.layers.disableAll();
+		return Boolean(picture);
+	}
+
+	close() {
+		for (const each of [this.#around, this.#average, this.#cards, this.#lamps, this.#ground, this.#lens]) each.close();
+	}
+}
