@@ -25,6 +25,7 @@ await part("opened and closed", async () => {
 	const seen = [];
 	let open = null;
 	let kinds = null;
+	let last = null;
 	for (let i = 0; i < 4; i++) {
 		const { during, after } = await ask("rounds", { ...film, times: 5 });
 		open ??= during;
@@ -33,7 +34,10 @@ await part("opened and closed", async () => {
 		const now = await reached(tab, KINDS);
 		console.log(`       still reached: ${told(now)}`);
 		kinds ??= now;
+		last = now;
 	}
+	const OURS = ["Show", "Player", "Drawer", "Sources", "Videos", "Mix", "Input", "AudioContext", "HTMLCanvasElement", "OffscreenCanvas", "GPUTexture"];
+	t.check(OURS.every((name) => last[name] <= kinds[name]) && last.Show <= 1 && last.Input <= 1, "and nothing of a closed film is reached any more, though the graphics device lives on", OURS.map((name) => `${name} ${last[name]}`).join(", "));
 	for (const [what, more] of Object.entries({ "never played": { plays: false }, "without a still": { stills: false }, "neither": { plays: false, stills: false } })) {
 		const before = await memoryOf(tab);
 		await ask("rounds", { ...film, times: 5, ...more });
@@ -41,9 +45,9 @@ await part("opened and closed", async () => {
 		console.log(`       5 times, ${what}: ${["heap", "bytes", "page", "card"].map((name) => `${name} ${(after[name] - before[name]).toFixed(2)}`).join(", ")} MB more`);
 	}
 	t.check(open.textures > 0 && open.buffers > 0 && open.frames > 0 && open.decoders > 0 && open.clocks === 1, "while a film plays the counters see what it holds", told(open));
-	const [first, last] = [seen[0], seen.at(-1)];
+	const [first, end] = [seen[0], seen.at(-1)];
 	t.check(seen.every((one) => ITEMS.every((name) => one[name] === 0)), "opened, played and closed 20 times: every texture, buffer, frame, sound, picture, decoder and clock is let go");
-	t.check(last.moduleMB === first.moduleMB && last.heap - first.heap < 1, "the memory of the module and of the page's objects stays flat", `module ${first.moduleMB.toFixed(1)} to ${last.moduleMB.toFixed(1)} MB, objects ${first.heap} to ${last.heap} MB`);
+	t.check(end.moduleMB === first.moduleMB && end.heap - first.heap < 0.5 && end.bytes - first.bytes < 0.5, "the memory of the module and of the page's objects stays flat", `module ${first.moduleMB.toFixed(1)} to ${end.moduleMB.toFixed(1)} MB, objects ${first.heap} to ${end.heap} MB, their arrays ${first.bytes} to ${end.bytes} MB, the whole process ${first.page} to ${end.page} MB`);
 	const { after } = await ask("rounds", { ...film, times: 3, own: true });
 	t.check(ITEMS.every((name) => after[name] === 0), "so it is with a graphics device of its own each time", told(after));
 });

@@ -31,7 +31,7 @@ async function opened(text) {
 	return { list, film, show: await Show.open({ canvas, film, address }) };
 }
 const inkOf = (image) => {
-	const ink = new OffscreenCanvas(image.width, image.height).getContext("2d", { willReadFrequently: true });
+	const ink = new OffscreenCanvas(image.displayWidth ?? image.width, image.displayHeight ?? image.height).getContext("2d", { willReadFrequently: true });
 	ink.drawImage(image, 0, 0);
 	return ink;
 };

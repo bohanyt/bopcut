@@ -38,13 +38,15 @@ const answers = {};
 const media = mediaHandler({ files, outside });
 const { server } = await serve({
 	before: (request, response) => {
-		const name = request.url.split("/").pop();
-		response.on("finish", () => {
-			if (!request.url.startsWith("/media/")) return;
-			const one = (answers[name] ??= { bytes: 0 });
-			one[response.statusCode] = (one[response.statusCode] ?? 0) + 1;
-			if (response.statusCode < 300) one.bytes += Number(response.getHeader("content-length") ?? 0);
-		});
+		if (request.url.startsWith("/media/")) {
+			const one = (answers[request.url.split("/").pop()] ??= { bytes: 0 });
+			const { write } = response;
+			response.write = (chunk, ...more) => {
+				one.bytes += chunk.length;
+				return write.call(response, chunk, ...more);
+			};
+			response.on("close", () => (one[response.statusCode] = (one[response.statusCode] ?? 0) + 1));
+		}
 		return media(request, response);
 	},
 });
@@ -72,7 +74,7 @@ await part("a film", async () => {
 	t.check(out.list.length === 6 && out.list.find((one) => one.id === "gone").missing === true, "the server lists the files of the project, and says which is not there", out.list.map((one) => `${one.id} ${one.kind}`).join(", "));
 	t.check(out.stills.join(" ") === "37 57 15" && out.photo === "red blue", "a project is drawn from the server's files", `${out.stills.join(" ")}, ${out.photo}`);
 	t.check(out.wrong === 0 && out.made.frames === 90 && Math.abs(out.rms - 0.125 / Math.SQRT2) < 0.004 && out.notes.length === 0, "and written to a file: every frame and the sound are right", `${out.wrong} wrong, level ${out.rms.toFixed(4)}, ${JSON.stringify(out.notes)}`);
-	t.check(answers.tone[206] > 0 && answers.tone.bytes < kept.find((one) => one.id === "tone").duration * 96000 * 0.8, "of the long sound only parts were read", JSON.stringify(answers.tone));
+	t.check(answers.tone[206] > 0 && answers.tone.bytes > 3 * 96000 && answers.tone.bytes < kept.find((one) => one.id === "tone").duration * 96000 * 0.8, "of the long sound only parts were read", JSON.stringify(answers.tone));
 });
 
 await part("changed files", async () => {
