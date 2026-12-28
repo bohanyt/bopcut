@@ -7,7 +7,7 @@ fn draw_scroll_bar(s: Editor, mut v: ui.View<Msg>) {
     let length = s.x_of(s.length + s.scroll)
     // One screen of empty room after the last clip.
     let (lead, thumb, per_pt) = thumb_of(th, w, length + w, s.length.to_f32(), s.scroll.to_f32())
-    v.row("scroll", ui.Box { h: px(th.scroll_h), align: .Center, pad: ui.Insets { left: th.side_w, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+    v.row("scroll", ui.Box { h: px(th.scroll_h), align: .Center, pad: ui.Insets { left: s.tracks_x(), top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.spacer("lead", px(lead), .Fill)
         v.rect("thumb", ui.Box { w: px(thumb), h: px(th.thumb_h), style: thumb_style(th, mut v) })
         v.decorative()

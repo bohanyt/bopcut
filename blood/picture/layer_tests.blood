@@ -156,6 +156,29 @@ test "a text that comes in by typing, letters or words" {
     }
 }
 
+/// The first layer of a scene with one image, `params` being its settings.
+priv fn image_with(params: str, media: Media) -> Option<Layer> {
+    let p = project_of(scene_of("s", clip_of("a", "image", 0, 100, ",\"mediaId\":\"a\",\"params\":{$params}"), "", "")) catch { _ => return .None }
+    if frame_at(p, "s", tempo.Time.ZERO, media)?.items[0] is .Layer(layer) { .Some(layer.clone()) } else { .None }
+}
+
+test "an image in a box is as large as the box, whatever its own shape is" {
+    let tall = Media {}
+    tall.by_id.insert("a", MediaFacts { size: .Some(project.Size { width: 100.0, height: 400.0 }) })
+    // The canvas is 1000 by 500. Without the size of the file the box is known too.
+    for media in [Media {}, tall.clone()] {
+        for (fit, wanted) in [("", "contain"), (",\"box.fit\":\"cover\"", "cover")] {
+            let .Some(l) = image_with("\"box.shape\":4$fit", media) else { return assert false }
+            assert l.size == .Some(project.Size { width: 1000.0, height: 250.0 })
+            assert l.settings.number("box.shape") == .Some(4.0) && l.settings.text("box.fit") == .Some(wanted.clone())
+        }
+    }
+    let .Some(free) = image_with("\"box.shape\":0,\"box.fit\":\"cover\"", tall) else { return assert false }
+    assert free.size == .Some(project.Size { width: 125.0, height: 500.0 }) && free.settings.number("box.shape").is_none() && free.settings.text("box.fit").is_none()
+    tall.by_id.insert("a", MediaFacts { is_model: true })
+    assert image_with("\"box.shape\":4", tall) is .Some(model) && model.size.is_none()
+}
+
 test "a compound clip has no speed: what is in it plays on as it was" {
     // As in the editor before this one, whatever its file says: 1 s into it, a trim of 1 s shows second 2.
     let inside = scene_of("in", clip_of("v", "video", 0, 1000, ",\"mediaId\":\"a\",\"params\":{}"), "", "")

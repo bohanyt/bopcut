@@ -35,7 +35,7 @@ pub fn Editor.clip_name(s: Editor, c: project.Clip) -> str {
         .Effect(effect) => plain(effect)
         _ => ""
     }
-    if shown.is_empty() { kind_name(c.content) } else { shown }
+    if shown.is_empty() { s.t(kind_name(c.content)) } else { shown }
 }
 
 pub fn track_name(t: project.Track) -> str {

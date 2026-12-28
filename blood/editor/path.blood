@@ -11,12 +11,12 @@ fn Editor.path_parts(s: Editor) -> Vec<Part> {
     for k in 0..=last {
         if k > 0 && k + fits <= last + 1 { continue }
         let scene = s.work.project.scene(s.path[k].scene) ?? continue
-        let name = scene_name(scene)
+        let name = s.t(scene_name(scene))
         if k > 0 { out.push(Part { kind: "mark", key: "then $k", label: "›", side: "quiet", on: true }) }
         if k == last {
             out.push(text_part("here", name, "plain"))
         } else {
-            out.push(Part { kind: "button", key: "$k", label: name.clone(), side: "", on: true, says: "Back to $name" })
+            out.push(Part { kind: "button", key: "$k", label: name.clone(), side: "", on: true, says: s.fill("Back to {1}", name) })
         }
     }
     out

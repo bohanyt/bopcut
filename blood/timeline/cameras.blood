@@ -51,10 +51,12 @@ pub fn make_multicam(p: project.Project, scene: str, how: How, mut ids: Ids, cli
     let end = last_end(w, seen).min(last_end(w, listened))
     if end <= first_start(w, seen).max(first_start(w, listened)) { fail .NeverTogether }
     let own_row = reels[0].row
-    for i in picked { w.pieces[i].gone = true }
+    for i in picked { take_away(how, mut w, i) }
     // Captions of the recordings stay as plain texts.
     for j in 0..w.old { if old_clip(s, w, j).links.caption_of is .Some(of) && find_piece(s, w, of) is .Some(k) && picked.contains(k) { w.pieces[j].touched = true } }
-    let on_main = own_row == main_row(w) && !has_clips(w, own_row)
+    // Where the main track closes its gaps the clip takes the place of the recording there, if it has room.
+    let fits = !has_clips(w, own_row) || (ripples(how, .Main) && is_free(w, own_row, from, end))
+    let on_main = own_row == main_row(w) && fits
     let alone = !w.pieces.any({ x => !x.gone })
     // On the main track with other clips above it, it starts where that did: nothing may shift.
     let start = how.fps.grid().ceil(if on_main && !alone { from } else { from.max(first_start(w, listened)) })

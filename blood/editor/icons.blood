@@ -16,6 +16,17 @@ fn draw_state(mut v: ui.View<Msg>, what: TrackState, on: bool, size: f32, ink: u
     }
 }
 
+/// Scissors, for the playhead of a style that cuts there.
+fn draw_sign_scissors(mut v: ui.View<Msg>, size: f32, ink: ui.Color) {
+    let pen = Pen { style: ui.canvas.StrokeStyle { ink, width: 1.4 }, scale: size / (GRID + 5.0) }
+    v.canvas_static("sign", ui.Size { w: size, h: size }) { mut c =>
+        arc(mut c, pen, 4.2, 4.4, 2.2, 0.0, 2.0)
+        arc(mut c, pen, 4.2, 11.6, 2.2, 0.0, 2.0)
+        line(mut c, pen, 6.0, 5.6, 14.2, 12.2)
+        line(mut c, pen, 6.0, 10.4, 14.2, 3.8)
+    }
+}
+
 priv fn at(pen: Pen, x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new((x + 2.5) * pen.scale, (y + 2.5) * pen.scale) }
 
 priv fn line(mut c: ui.canvas.Ctx, pen: Pen, x0: f32, y0: f32, x1: f32, y1: f32) { c.line(at(pen, x0, y0), at(pen, x1, y1), pen.style) }
