@@ -60,7 +60,7 @@ test "a camera that swings goes on, and no edge shows" {
     // Four seconds of film, and in the middle a swing over more than a whole picture.
     let steps = [Shook { time: i.to_f64() / 30.0, step: Pose { x: if i > 45 && i <= 75 { 0.045f64 } else { 0.0f64 } }, known: true } for i in 0..120]
     let way = way_of(steps, 1.5) ?? return assert false
-    for (like, most) in [("light", 1.08), ("medium", 1.14), ("strong", 1.25)] {
+    for (like, most) in [("light", 1.08f64), ("medium", 1.14f64), ("strong", 1.25f64)] {
         let found = steadier(way, like) ?? return assert false
         let moves = picture.track_from(found.0) ?? return assert false
         assert moves.count() == 120 && found.1 > 1.0 && found.1 <= most + 0.0002
