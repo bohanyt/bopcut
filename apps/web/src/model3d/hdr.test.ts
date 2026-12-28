@@ -111,7 +111,12 @@ test("what a photo of a place is like above and below, for things that mirror no
 	const rgba = Uint8Array.from([...sky, ...sky, ...street, ...street]);
 	expect(aboveAndBelow({ width: 2, height: 2, rgba, bright: false })).toEqual({ above: "#4678ff", below: "#282828" });
 	const kept = brightAsPicture(readHdr(hdr(2, [LAMP, LAMP, DARK, DARK])));
-	expect(aboveAndBelow({ ...kept, bright: true }).above).toBe("#ffffff");
+	// A lamp far brighter than white keeps its hue.
+	expect(aboveAndBelow({ ...kept, bright: true })).toEqual({ above: "#ffbb8a", below: "#262638" });
+	// One pixel on a lamp among 255 of night sky does not make the light from above white.
+	const night = [0.01, 0.012, 0.03], most = Array.from({ length: 256 }, (_, at) => (at === 0 ? LAMP : at < 128 ? night : DARK));
+	const { above } = aboveAndBelow({ ...brightAsPicture(readHdr(hdr(16, most))), bright: true });
+	expect(Number.parseInt(above.slice(1, 3), 16)).toBeLessThan(0x80);
 });
 
 test("an .hdr and the picture it is kept as are told by their names", () => {

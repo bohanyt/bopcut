@@ -192,11 +192,13 @@ export function lightAsHalves({ width, height, rgba, bright }: StoredPicture, wi
 	return { width: across, height: down, data };
 }
 
+const LAMP_COUNTS = 8;
 const hex = (light: number) => Math.round(toSrgb(Math.min(1, Math.max(0, light))) * 255).toString(16).padStart(2, "0");
 
 /**
- * The color a photo of a place has above the horizon and below it, each cut off at white: what things that mirror
- * nothing (flat and toon shading) are lit by. A few hundred pixels of it are looked at.
+ * The color a photo of a place has above the horizon and below it: what things that mirror nothing (flat and toon
+ * shading) are lit by. No brighter than white, with its hue kept. A few hundred pixels of it are looked at, each
+ * counted as `LAMP_COUNTS` times white at most, so that it does not matter whether one of them is on a lamp.
  */
 export function aboveAndBelow({ width, height, rgba, bright }: StoredPicture): { above: string; below: string } {
 	const rows = bright ? height >> 1 : height, under = width * rows * 4;
@@ -206,14 +208,17 @@ export function aboveAndBelow({ width, height, rgba, bright }: StoredPicture): {
 		for (let y = from; y < to; y += stepY) {
 			for (let x = 0; x < width; x += stepX) {
 				const pixel = (y * width + x) * 4;
-				const times = bright ? 2 ** ((rgba[under + pixel] / 255) * BRIGHT_STOPS) : 1;
-				red += LINEAR[rgba[pixel]] * times;
-				green += LINEAR[rgba[pixel + 1]] * times;
-				blue += LINEAR[rgba[pixel + 2]] * times;
+				const [r, g, b] = [LINEAR[rgba[pixel]], LINEAR[rgba[pixel + 1]], LINEAR[rgba[pixel + 2]]];
+				const stored = bright ? 2 ** ((rgba[under + pixel] / 255) * BRIGHT_STOPS) : 1;
+				const times = Math.min(stored, LAMP_COUNTS / Math.max(r, g, b, 1e-6));
+				red += r * times;
+				green += g * times;
+				blue += b * times;
 				count++;
 			}
 		}
-		return count ? `#${hex(red / count)}${hex(green / count)}${hex(blue / count)}` : "#000000";
+		const most = Math.max(red, green, blue, count);
+		return count ? `#${hex(red / most)}${hex(green / most)}${hex(blue / most)}` : "#000000";
 	};
 	return { above: mean(0, rows >> 1), below: mean(rows >> 1, rows) };
 }
