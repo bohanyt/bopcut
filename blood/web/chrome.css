@@ -450,6 +450,8 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #export .texts:not(:empty) { display: grid; gap: var(--dialog-pad); padding: 0 var(--dialog-pad) var(--dialog-pad); }
 #export .texts section > div { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--gap); }
 #export .texts h3 { font-size: inherit; }
+#export .texts :is(ul, p) { margin: 0; padding: 0; list-style: none; font: 400 var(--quiet-text) / 1.5 system-ui, sans-serif; }
+#export .texts p { color: var(--quiet); }
 #export .texts pre { max-height: 120px; margin: 0; padding: var(--gap) var(--edge); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font: 400 var(--quiet-text) system-ui, sans-serif; background: var(--button); border-radius: var(--radius); }
 #export .panel[inert] { opacity: var(--off); }
 #export footer { display: flex; align-items: center; flex: none; gap: var(--edge); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }
