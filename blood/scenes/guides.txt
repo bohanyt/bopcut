@@ -1,0 +1,43 @@
+Tall or wide cuts of one video, covers, several cameras.
+== scenes.read
+The cuts of the project and its compound clips, a line each: id, name, frame, length, and which one is open.
+{"do":"scenes.read"}
+== scenes.new
+Another cut of the same video in a size of its own. The first one stays. "size": 9:16, 16:9, 1:1 or 4:5, or "width" and "height" in pixels.
+{"do":"scenes.new","name":"Short","size":"9:16"}
+It is a copy of the open cut. "empty":true makes one without clips. Open it next: scenes.open.
+== scenes.open
+Opens a cut, by its name or id. An operation without "scene" is about the open one.
+{"do":"scenes.open","scene":"Short"}
+== scenes.size
+The frame of the open cut, or of "scene". "size": 9:16, 16:9, 1:1 or 4:5, or "width" and "height" in pixels.
+{"do":"scenes.size","size":"4:5"}
+== scenes.fill
+Videos and pictures of the main track cover the whole frame: no bars in a tall one. "sizes" has the pixels of each file, [width, height], under the id of the file, not of the clip.
+{"do":"scenes.fill","sizes":{"recording":[1920,1080]}}
+[media] "sizes" can be left out.
+"on":false shows them whole again. "clip" with a multicam clip fills all its cameras.
+== scenes.cover
+A cover as a cut of its own: the picture at "at" seconds, with one or two lines of large text of two to four words.
+{"do":"scenes.cover","at":4.2,"lines":["HE SAID NO"],"picture":{"media":"still","width":1920,"height":1080}}
+"picture" is that moment saved as a picture file, with its id and pixels. Without it the answer says which moment of which file to save. "name": the name of the cut (Cover).
+== scenes.subject
+Puts a person who was cut out of the picture in front, in a cover that is there. "box" is where they are in the picture: left, top, right, bottom, each from 0 to 1.
+{"do":"scenes.subject","scene":"Cover","subject":{"media":"person","width":1920,"height":1080,"box":[0.3,0.1,0.6,1]}}
+== scenes.rename
+{"do":"scenes.rename","scene":"Short","name":"Teaser"}
+== scenes.delete
+Takes a cut away. The main one stays.
+{"do":"scenes.delete","scene":"Teaser"}
+== scenes.cameras
+The cameras of a multicam clip with their numbers, who shows when, and who is heard. "multicam" makes such a clip.
+{"do":"scenes.cameras","clip":"talk"}
+== scenes.angles
+Who shows when, as one list: [second of the timeline, number of the camera], counted from 1. For one change: angle.
+{"do":"scenes.angles","clip":"talk","cuts":[[0,1],[12.4,2],[18,1]]}
+== scenes.camera
+One camera of a multicam clip: its "name", "heard" (true plays its sound), "to" (its new number).
+{"do":"scenes.camera","clip":"talk","angle":2,"name":"Guest","heard":true}
+== scenes.kinds
+What can be made here, and the sizes that have a name.
+{"do":"scenes.kinds"}

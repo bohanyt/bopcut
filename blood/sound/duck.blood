@@ -1,0 +1,160 @@
+/// Music that goes down while somebody speaks: keys on its volume.
+namespace sound
+
+/// A stretch of time, in seconds.
+@derive(Copy)
+priv struct Span { from: f64, to: f64 }
+
+/// How far down, how fast there, and how fast back.
+@derive(Copy)
+priv struct Duck { amount: f64, attack: f64, release: f64 }
+
+/// The shortest way between two volumes: two keys can't be at one time.
+priv const SHORTEST: f64 = 0.001
+
+@derive(Copy)
+priv struct Point { time: f64, db: f64 }
+
+/// The volume of a sound of `length` seconds that is at `rest` when nobody speaks. `speech` counts from its start.
+/// Empty when nobody speaks while it plays. Speech so close that the music would not get back up is one stretch.
+priv fn duck_points(speech: Vec<Span>, d: Duck, rest: f64, length: f64) -> Vec<Point> {
+    let attack = std.f64.max(d.attack, SHORTEST)
+    let release = std.f64.max(d.release, SHORTEST)
+    let low = within(rest + d.amount, QUIETEST, LOUDEST)
+    let spans = speech.clone()
+    spans.retain({ x => x.to > x.from })
+    spans.sort_by({ a, b => tempo.Time.seconds(a.from).cmp(tempo.Time.seconds(b.from)) })
+    let joined: Vec<Span> = []
+    for x in spans {
+        let n = joined.len()
+        // A hair less than the two ways counts as enough, so that sums of tenths do.
+        if n > 0 && x.from - joined[n - 1].to < attack + release - 0.0001 { joined[n - 1].to = std.f64.max(joined[n - 1].to, x.to) } else { joined.push(x) }
+    }
+    joined.retain({ x => x.from < length && x.to + release > 0.0 })
+    let out: Vec<Point> = []
+    for x in joined {
+        if x.to <= 0.0 {
+            // It is on its way back up when it starts.
+            add_point(mut out, 0.0, low + (rest - low) * ((0.0 - x.to) / release))
+        } else {
+            if x.from > 0.0 {
+                add_point(mut out, 0.0, rest)
+                add_point(mut out, std.f64.max(0.0, x.from - attack), rest)
+            }
+            add_point(mut out, std.f64.max(0.0, x.from), low)
+            add_point(mut out, std.f64.min(length, x.to), low)
+        }
+        add_point(mut out, std.f64.min(length, x.to + release), rest)
+    }
+    out
+}
+
+/// Points come in the order of time, and only the first at a time counts.
+priv fn add_point(mut out: Vec<Point>, time: f64, db: f64) {
+    if out.len() > 0 && time <= out[out.len() - 1].time + 0.00001 { return }
+    out.push(Point { time, db: fine(db) })
+}
+
+/// When somebody speaks, from the words of the captions in the scene: those that show, but the captions of `music`.
+priv fn spoken(s: project.Scene, music: Vec<str>) -> Vec<Span> {
+    let out: Vec<Span> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        if t.hidden { continue }
+        for c in t.clips {
+            let .Text(.Some(caption)) = c.content else { continue }
+            if c.hidden { continue }
+            if c.links.caption_of is .Some(of) { if music.contains(of) { continue } }
+            let zero = c.start.sub(c.trim_start).to_seconds()
+            for w in caption.words {
+                let from = std.f64.max(zero + w.start, c.start.to_seconds())
+                let to = std.f64.min(zero + w.end, c.end().to_seconds())
+                if to > from { out.push(Span { from, to }) }
+            }
+        }
+    }
+    out
+}
+
+/// `"speech"`: when somebody speaks, in seconds of the timeline.
+priv fn speech_in(ask: std.json.DocNode) -> Vec<Span> fails { No } {
+    let wrong = "\"speech\" is when somebody speaks, in seconds of the timeline, as {\"speech\":[[0.5,3.2],[4,7.1]]}."
+    let at = ask.get("speech") ?? fail no(wrong)
+    if !at.is_array() { fail no(wrong) }
+    let out: Vec<Span> = []
+    let items = at.elems()
+    while items.next(at) is .Some(item) {
+        let pair = numbers_of(item) ?? fail no(wrong)
+        if pair.len() != 2 || pair[1] < pair[0] { fail no(wrong) }
+        out.push(Span { from: pair[0], to: pair[1] })
+    }
+    out
+}
+
+/// The keys of a volume that ducking didn't make, for the line that says they are gone: "2 on a". Empty without any.
+priv fn own_keys(c: project.Clip) -> str {
+    for a in c.animations {
+        if a.path != "volume" { continue }
+        let .One(channel) = a.channels else { continue }
+        let count: u64 = 0
+        for k in channel.keys { if !k.id.contains("-duck-") { count += 1 } }
+        if count > 0 { return "${count} on \"${c.id}\"" }
+    }
+    ""
+}
+
+/// Says which keys somebody made by hand are gone.
+priv fn say_gone(mut v: feature.Values, gone: Vec<str>) {
+    if !gone.is_empty() { v.text("note", "Volume keys made by hand are gone: ${std.text.join(gone, ", ")}. undo brings them back.") }
+}
+
+/// `sound.duck`: turns music down while somebody speaks. `"off":true` takes the keys of its volume away.
+priv fn duck(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let picked = pick(ask, s)?
+    let v = feature.Values.new()
+    say_clips(mut v, picked)
+    let edits: Vec<project.Edit> = []
+    let gone: Vec<str> = []
+    if field_flag(ask, "off")? == Option.Some(true) {
+        for id in picked.ids {
+            let c = s.clip(id) ?? continue
+            if !own_keys(c).is_empty() { gone.push(own_keys(c)) }
+            if c.animations.any({ a => a.path == "volume" }) { edits.push(project.Edit.set_clip(s.id, id, .Animation(project.AnimationChange { path: "volume", channels: .None }))) }
+        }
+        say_gone(mut v, gone)
+        return answer(ask, p, "Stop ducking", move edits, v)?
+    }
+    let d = Duck {
+        amount: number_from(ask, "amount", -60.0, 0.0, " dB")? ?? -12.0
+        attack: number_from(ask, "attack", 0.0, 10.0, " seconds")? ?? 0.15
+        release: number_from(ask, "release", 0.0, 10.0, " seconds")? ?? 0.5
+    }
+    let speech = if feature.has(ask, "speech") { speech_in(ask)? } else { spoken(s, picked.ids) }
+    if speech.is_empty() { fail no("Nobody speaks here that this scene knows of. Send \"speech\" with the times in seconds, as {\"speech\":[[0.5,3.2],[4,7.1]]}.") }
+    let count: u64 = 0
+    for id in picked.ids {
+        let c = s.clip(id) ?? continue
+        let zero = c.start.to_seconds()
+        let points = duck_points([Span { from: x.from - zero, to: x.to - zero } for x in speech], d, c.params.number("volume") ?? 0.0, c.duration.to_seconds())
+        if points.is_empty() { continue }
+        count += points.len()
+        let channel = project.Channel {}
+        for x in points {
+            // The id says whose key it is: a key is on one clip only.
+            channel.keys.push(project.Keyframe { id: "${id}-duck-${channel.keys.len() + 1}", time: tempo.Time.seconds(x.time), value: .Number(x.db), segment: .Some("linear") })
+        }
+        if has_channel(c, channel) { continue }
+        if !own_keys(c).is_empty() { gone.push(own_keys(c)) }
+        edits.push(project.Edit.set_clip(s.id, id, .Animation(project.AnimationChange { path: "volume", channels: .Some(.One(move channel)) })))
+    }
+    if count == 0 { fail no("Nobody speaks while this plays. \"speech\" counts in seconds of the timeline, not of the clip.") }
+    v.count("keys", count)
+    say_gone(mut v, gone)
+    answer(ask, p, "Duck", move edits, v)?
+}
+
+priv fn has_channel(c: project.Clip, channel: project.Channel) -> bool {
+    for a in c.animations { if a.path == "volume" { return a.channels is .One(own) && own == channel } }
+    false
+}

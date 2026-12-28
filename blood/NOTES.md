@@ -235,6 +235,7 @@ Frozen. A change that an older reader can't ignore raises `STEP_FORMAT`; a reade
 | `removeScene` | `id` |
 | `replaceScene` | `id`, `value`, `keys` |
 | `setSettings` | `value` |
+| `openScene` | `id` |
 | `insertClip` | `scene`, `track`, `value`, `hint`, `home`: `{value, layer, before}` |
 | `removeClip` | `scene`, `id`, `andTrack` |
 | `replaceClip` | `scene`, `id`, `value` |
@@ -260,6 +261,7 @@ A change of a clip:
 A track's `set` is `name`, `muted`, `hidden`, `locked` or `audioFx`; a scene's is `name`, `kind`, `space`, `canvas`, `origin`, `angles` or `template`.
 
 - `value` is the record as the file writes it, with one addition: `"~tail":1` (or `0` for a record that was never in a file) stands before the fields the record's file does not have. So the reader holds the record with the layout its maker has, and both save the same bytes after any later edit. The marker never reaches a file.
+- `openScene` is never refused: a scene that is not there counts as none, and readers take the main one. Which scene was open before is left out when two edits are compared, so two writers may each open another.
 - `hint`, `before`, `at`, `home` and `andTrack` are wishes or help for undo. They are left out when two edits are compared.
 - `keys` and `key` carry the keys of notes that have no id. They are written only then.
 
