@@ -118,6 +118,33 @@ test "a clip played backwards shows the same part" {
     assert out.tracks.audio[0].clips[0].media() == .Some("backwards")
 }
 
+test "a clip plays its own file backwards with its sound, a still of it does not, and it goes forwards again" {
+    let s = apart()?
+    s.tracks.main.clips[0].source_duration = .None
+    assert (try turn_around(s, steady(), mut fresh(), "a")) is .Err(.NoLength)
+    s.tracks.main.clips[0].source_duration = .Some(sec(20.0))
+    let out = after(s, turn_around(s, steady(), mut fresh(), "a")?)?
+    let a = out.tracks.main.clips[0].clone()
+    assert look(out) == "main m: a 0-4 +15, b 4-6\naudio n2: n1 0-4 +15" && a.media() == s.tracks.main.clips[0].media()
+    assert back_of(a) == .Some(sec(20.0)) && back_of(out.tracks.audio[0].clips[0]) == .Some(sec(20.0))
+    assert file_time(a, sec(0.0)) == sec(5.0) && file_time(a, sec(3.0)) == sec(2.0) && shown_time(a, sec(2.0)) == sec(3.0)
+    let frozen = freeze(out, steady(), mut Ids.new("f"), "a", sec(1.0), sec(1.0), "still")?
+    let held = after(out, frozen.edits.clone())?
+    assert held.clip(frozen.still) is .Some(still) && !is_backwards(still)
+    assert held.clip(frozen.after) is .Some(rest) && is_backwards(rest) && file_time(rest, rest.start) == sec(4.0)
+    let home = after(out, turn_around(out, steady(), mut fresh(), "a")?)?
+    assert look(home) == look(s) && !is_backwards(home.tracks.main.clips[0]) && !is_backwards(home.tracks.audio[0].clips[0])
+    // The sound of one that goes backwards goes backwards too. One that goes the other way isn't its sound any more.
+    out.tracks.audio = []
+    out.tracks.main.clips[0].source_audio = true
+    let sound = after(out, take_out_sound(out, steady(), mut fresh(), ["a"])?)?
+    assert back_of(sound.tracks.audio[0].clips[0]) == .Some(sec(20.0))
+    let id = sound.tracks.audio[0].clips[0].id.clone()
+    let odd = after(sound, turn_around(sound, steady(), mut Ids.new("k"), id)?)?
+    assert is_backwards(odd.tracks.main.clips[0]) && !is_backwards(odd.tracks.audio[0].clips[0])
+    assert after(odd, put_sound_back(odd, steady(), mut fresh(), ["a"])?)?.tracks.audio.len() == 1
+}
+
 test "a ramp is played backwards too" {
     let ramps: Vec<Vec<project.SpeedPoint>> = [
         [point(0.0, 1.0, .None), point(4.0, 2.0, .Some("linear")), point(12.0, 0.5, .None)],

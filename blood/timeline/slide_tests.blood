@@ -66,12 +66,12 @@ test "a clip made shorter than its slide still comes all the way in, and the one
 
 test "the curve of a slide gets as much shorter as the slide" {
     let s = slid()
-    let .One(channel) = s.tracks.main.clips[1].animations[0].channels.clone() else { return }
+    let channel = slide_of_b(s)
     channel.keys[0].right = .Some(project.Handle { dt: sec(0.25), dv: 0.0 })
     channel.keys[1].left = .Some(project.Handle { dt: sec(-0.25), dv: 0.0 })
     s.tracks.main.clips[1].animations[0].channels = .One(channel)
     let out = after(s, trim_end(s, closing(.Main), mut fresh(), ["b"], sec(-1.7))?)?
-    let .One(now) = out.tracks.main.clips[1].animations[0].channels else { return }
+    let now = slide_of_b(out)
     assert now.keys[0].right is .Some(h) && show(h.dt) == "0.15"
     assert now.keys[1].left is .Some(h) && show(h.dt) == "-0.15"
 }
@@ -84,7 +84,7 @@ test "a key of a person after the slide stays, and a slide with one inside is le
     assert both_ways(after(inside, trim_end(inside, how, mut fresh(), ["b"], sec(-1.7))?)?) == "0:1080 0.25:300 0.5:0 / 0:0 0.5:-1080"
     // Moved by a person, it is no longer the slide that was made.
     let moved = slid()
-    let .One(channel) = moved.tracks.main.clips[1].animations[0].channels.clone() else { return }
+    let channel = slide_of_b(moved)
     channel.keys[0].value = .Number(300.0)
     moved.tracks.main.clips[1].animations[0].channels = .One(channel)
     assert both_ways(after(moved, trim_end(moved, how, mut fresh(), ["b"], sec(-1.7))?)?) == "0:300 0.5:0 / 0:0 0.5:-1080"
@@ -93,6 +93,11 @@ test "a key of a person after the slide stays, and a slide with one inside is le
         let gone = after(s, delete(s, how, mut fresh(), ["x"])?)?
         assert way_said(gone, "b").ends_with(if way_said(s, "b").contains("1.5") { "1.5:200" } else { "0.25:300" }) && !way_said(gone, "b").contains(" ")
     }
+}
+
+/// The keys that move "b".
+priv fn slide_of_b(s: project.Scene) -> project.Channel {
+    if s.tracks.main.clips[1].animations[0].channels is .One(channel) { channel.clone() } else { project.Channel { keys: [] } }
 }
 
 /// The moments of the keys of "b", in ticks.
