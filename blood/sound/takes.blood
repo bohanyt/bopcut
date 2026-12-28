@@ -98,6 +98,7 @@ priv fn swap_take(mut b: Bench, id: str, all: Vec<Take>, i: u64) fails { No } {
     let c = old.to_owned()
     let whole = tempo.Time.seconds(all[i].length)
     c.content = .Sound(all[i].media.clone())
+    timeline.forget_file(mut c)
     c.name = all[i].name.clone()
     c.duration = whole
     c.source_duration = .Some(whole)

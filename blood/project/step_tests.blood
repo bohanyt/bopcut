@@ -386,7 +386,7 @@ test "clips that lay on each other in the file can still be changed, but not put
 
 test "a clip that lay on another in the file is cut, deleted, and comes back with undo" {
     let old = open(samples.EVERYTHING)?
-    let _ = old.apply(start("c-video", 7))?
+    let _ = old.apply(start("c-image", 119990))?
     let r = room(save(old), 1)?
     r.log.keep_apart = true
     assert !all_apart(r.log.project, "t-main")

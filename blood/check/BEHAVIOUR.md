@@ -37,7 +37,7 @@
 | Quicker cutouts (#2274) | server | open: whoever adds the models that cut people out |
 | The same media takes its room once (#2273) | server | open: the server agent |
 | Captions only where somebody speaks (#2272) | server | open: whoever adds the model that writes down speech; `text` takes the words it gives |
-| Follow the face finds it again (#2271) | server, animation | open: the drawer agent writes what measures a point in a video; what it finds goes into `animation.follow` and `place.follow` |
+| Follow the face finds it again (#2271) | server, animation | `place/links_tests.blood` "the rows of the measuring page: up to thirty in a second of the file, five numbers each, and the time alone where it is not seen"; `place/links_tests.blood` "a clip waits where the point is lost, and jumps to it when it is back". `check/measure/files-run.mjs` "behind a post for a second"; `check/measure/files-run.mjs` "out of the picture and in again elsewhere". Open: no page calls `web/measure` yet when `place.follow` answers `needs`: the interface agent. How sure it has to be (0.58, 0.45) and that the picture stays still until then is its own rule |
 | Cut out anything picked (#2269) | server | open: whoever adds the models that cut people out |
 | Typing sound (#2268) | sound, text | open: the sound agent; the times of the letters come from `text`, the clicks are a file the page or the server makes |
 | Captions leave music out (#2266) | server | open: whoever adds the model that writes down speech |
