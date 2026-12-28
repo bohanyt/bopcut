@@ -6,23 +6,13 @@ import { openTarget } from "./target.js";
 const MOST = 2 ** 32 - 1;
 const HEAD = 44;
 
+/** What stands before the samples, one after the other: words of four letters, and numbers as `[value, bytes]`, low byte first. */
 function headOf(rate, bytes) {
-	const head = new DataView(new ArrayBuffer(HEAD));
-	const sign = (at, name) => [...name].forEach((letter, i) => head.setUint8(at + i, letter.charCodeAt(0)));
-	sign(0, "RIFF");
-	head.setUint32(4, HEAD - 8 + bytes, true);
-	sign(8, "WAVE");
-	sign(12, "fmt ");
-	head.setUint32(16, 16, true);
-	head.setUint16(20, 1, true);
-	head.setUint16(22, 2, true);
-	head.setUint32(24, rate, true);
-	head.setUint32(28, rate * 4, true);
-	head.setUint16(32, 4, true);
-	head.setUint16(34, 16, true);
-	sign(36, "data");
-	head.setUint32(40, bytes, true);
-	return new Uint8Array(head.buffer);
+	const [sides, deep] = [2, 2];
+	const kind = [[1, 2], [sides, 2], [rate, 4], [rate * sides * deep, 4], [sides * deep, 2], [8 * deep, 2]];
+	const long = kind.reduce((sum, [, size]) => sum + size, 0);
+	const fields = ["RIFF", [HEAD - 8 + bytes, 4], "WAVE", "fmt ", [long, 4], ...kind, "data", [bytes, 4]];
+	return Uint8Array.from(fields.flatMap((field) => (typeof field === "string" ? [...field].map((letter) => letter.charCodeAt(0)) : Array.from({ length: field[1] }, (_, i) => Math.floor(field[0] / 256 ** i) % 256))));
 }
 
 /** `mix` is a `Mix`, or what `leveled` made of one. Answers what `exportFilm` answers, without a picture. */
