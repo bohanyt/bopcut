@@ -24,8 +24,8 @@ import { add, anglesOf, inThere, minus, type RigJoint, type Side, size, turned, 
 import { legsOf } from "./feet";
 import { LIGHTS, LIGHT_NAMES, type LightName, lightClips } from "./lights";
 import { type Heard, type Line, type LineInput, momentOf, spreadWords, timeLines } from "./said";
-import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, cameraClips, inPicture, nearerShots, planShots, viewOf } from "./shots";
-import { meets, type Solid, solidOf } from "./sight";
+import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, type Sight, cameraClips, eyeOf, inFrame, inPicture, isOfThing, nearerShots, planShots, viewOf } from "./shots";
+import { between, meets, type Solid, solidOf } from "./sight";
 import { type Part, timeAfter } from "./tighten";
 import { actTogether, insertLength, SHOWS_BOTH, isProp, isTogether, placeOfTarget, type Player, pointAt, type Target, thickOf, roomFor, apartOf, turnOver, TOGETHER, TOGETHER_NAMES, hasScreen, typeOn, pinches, showThin } from "./together";
 import type { Reach } from "./body";
@@ -297,18 +297,44 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			}
 			return [done.action];
 		});
+		const there = stands.map(({ what }) => what), spotNames = Object.keys(spots).filter((name) => !name.startsWith("off-"));
 		const shots = objects(raw.shots, FIELDS.shot, `${label}.shots`).flatMap((each, at): Shot[] => {
-			const where = `${label}.shots[${at}]`, shot = pick(each.shot, SHOTS, `${where}.shot`), move = each.move === undefined ? "still" as MoveName : pick(each.move, MOVES, `${where}.move`);
-			const lens = each.lens === undefined ? undefined : pick(each.lens, Object.keys(LENSES) as LensName[], `${where}.lens`), angle = each.angle === undefined ? undefined : pick(each.angle, Object.keys(ANGLES) as AngleName[], `${where}.angle`);
-			const asked = each.on === undefined ? here : Array.isArray(each.on) ? each.on : [each.on];
-			const given = asked.flatMap((name) => pick(name, here, `${where}.on (in this scene)`) ?? []);
+			const where = `${label}.shots[${at}]`, kind = pick(each.shot, SHOTS, `${where}.shot`), move = each.move === undefined ? "still" as MoveName : pick(each.move, MOVES, `${where}.move`);
+			const angle = each.angle === undefined ? undefined : pick(each.angle, Object.keys(ANGLES) as AngleName[], `${where}.angle`);
+			const asked: unknown[] = each.on === undefined ? (kind && isOfThing(kind) ? [] : here) : Array.isArray(each.on) ? each.on : [each.on];
+			// Who is in it, and which things, parts of them and spots of the place.
+			const things: string[] = [], given = asked.flatMap((name) => {
+				if (here.includes(name as string)) return [name as string];
+				const text = String(name), [, base, part] = /^([^.]+)\.(.+)$/.exec(text) ?? [], thing = there.find((each) => each.toLowerCase() === (base ?? text).toLowerCase());
+				if (thing && part === undefined) things.push(thing);
+				else if (thing) {
+					const names = partsOf?.(thing) ?? [], found = partNamed(names, part);
+					if (found) things.push(`${thing}.${found}`);
+					else problems.push(`${where}.on: ${names.length ? `${thing} has no part ${JSON.stringify(part)}, or several. Pick one of ${names.slice(0, MOST_PARTS).map((each) => `${thing}.${each}`).join(", ")}${names.length > MOST_PARTS ? " …" : ""}` : `the file of ${thing} names no parts; use ${thing} alone`}`);
+				} else if (spotNames.includes(text)) things.push(text);
+				else if (holdable.some((each) => each.toLowerCase() === text.toLowerCase()) && kind && isOfThing(kind)) problems.push(`${where}.on: ${text} does not stand in this scene. A thing somebody holds is seen with {"shot": "hand", "on": who holds it}; one that stands is in the scene's things`);
+				else return pick(name, there.length || (kind && isOfThing(kind)) ? [...here, ...there, ...spotNames] : here, `${where}.on (in this scene)`) ?? [];
+				return [];
+			});
+			let shot = kind;
+			if (shot && things.length && !isOfThing(shot)) {
+				if (shot === "hand" || shot === "over-shoulder") { problems.push(`${where}: ${shot} is of people. Of ${things[0]}: "shot": "thing" (all of it), "detail" (near) or "inside" (from inside it)`); return []; }
+				shot = shot === "close" || shot === "face" ? "detail" : "thing";
+			}
+			if (shot && isOfThing(shot) && !things.length) {
+				// The only thing that stands there is meant.
+				if (each.on === undefined && there.length === 1) things.push(there[0]);
+				else if (!problems.some((problem) => problem.startsWith(`${where}.on`))) problems.push(`${where}.on: what the ${shot} shot is of. ${there.length ? `A thing that stands in this scene (${there.join(", ")}), a part of one (${there[0]}.Name), or a` : `Nothing stands in ${label}: give things at the top {name, model} and this scene things [{what, at}]. Or name a`} spot of the place (${spotNames.join(", ")})`);
+			}
+			if (shot === "inside" && things.length > 1) problems.push(`${where}.on: inside is from one thing or spot; the others are who is seen from it: ${JSON.stringify([things[0], ...here.slice(0, 1)])}`);
+			const lens = each.lens === undefined ? (shot === "inside" ? "wide" as const : undefined) : pick(each.lens, Object.keys(LENSES) as LensName[], `${where}.lens`);
 			// Over a shoulder, one name is the one who is seen.
 			const on = shot === "over-shoulder" && given.length === 1 && here.length > 1 ? [here.find((name) => name !== given[0])!, given[0]] : given;
 			const when = at === 0 && each.when === undefined ? 0 : each.when === undefined ? undefined : inScene(each.when, `${where}.when`);
 			if (each.when === undefined && at > 0) problems.push(`${where}.when: when this shot starts, in seconds or as the words said there`);
-			if (!shot || !move || when === undefined) return [];
-			if (!here.length && shot !== "wide" && shot !== "far") problems.push(`${where}: nobody is in this scene, so only wide`);
-			return [{ shot, on, move, ...(each.move !== undefined && { sure: true as const }), ...(lens && { lens }), ...(angle && { angle }), from: Math.max(0, when - (typeof each.when === "string" ? 0.05 : 0)), to: to - from }];
+			if (!shot || !move || when === undefined || (isOfThing(shot) && !things.length)) return [];
+			if (!here.length && !isOfThing(shot) && shot !== "wide" && shot !== "far") problems.push(`${where}: nobody is in this scene, so only wide${there.length ? `, or thing, detail and inside of ${there.join(", ")}` : ""}`);
+			return [{ shot, on, ...(things.length && { things }), move, ...(each.move !== undefined && { sure: true as const }), ...(lens && { lens }), ...(angle && { angle }), from: Math.max(0, when - (typeof each.when === "string" ? 0.05 : 0)), to: to - from }];
 		}).sort((a, b) => a.from - b.from);
 		if (shots.length) shots[0].from = 0;
 		shots.forEach((shot, at) => {
@@ -703,9 +729,31 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			...scene.things.flatMap((thing) => solidAt(scene, thing) ?? []),
 			...[assets.place(scene.place, scene.light).shape ?? []].flat().map((shape) => solidOf(shape)),
 		];
+		/** Where a thing that stands there is, a part of it, or a spot of the place: what a shot can be of. */
+		const sightOf = (name: string): Sight | undefined => {
+			const around = (corners: readonly Vec3[]) => ({ from: [0, 1, 2].map((i) => Math.min(...corners.map((corner) => corner[i]))) as Vec3, to: [0, 1, 2].map((i) => Math.max(...corners.map((corner) => corner[i]))) as Vec3 });
+			const [, base = name, part] = /^([^.]+)\.(.+)$/.exec(name) ?? [], thing = scene.things.find(({ what }) => what === base), spot = spots[name];
+			if (thing) {
+				const { own } = assets.thing!(base), at = spotOf(thing.at), level = turnOf(0, headingOf(thing), 0), front = turned(level, [0, 0, 1]), [wide, high, deep] = own.size, box = part === undefined ? undefined : own.parts?.get(part);
+				const whole = around([-1, 1].flatMap((x) => [0, 1].flatMap((y) => [-1, 1].map((z) => add([at.x, 0, at.z], turned(level, [(x * wide) / 2, y * high, (z * deep) / 2]))))));
+				if (!box) return { name, ...whole, front, own: base };
+				const { place: zero, turn } = standing(own, at, headingOf(thing));
+				return { name, ...around(Array.from({ length: 8 }, (_, corner) => add(zero, turned(turn, [0, 1, 2].map((i) => (corner >> i & 1 ? box.to : box.from)[i]) as Vec3), own.scale))), front, own: base, within: whole };
+			}
+			if (!spot) return undefined;
+			// What a spot is beside, or else where somebody would stand on it.
+			return spot.looks ? { name, from: [spot.looks.x - 0.45, Math.max(0, spot.looks.y - 0.45), spot.looks.z - 0.45], to: [spot.looks.x + 0.45, spot.looks.y + 0.45, spot.looks.z + 0.45] } : { name, from: [spot.x - 0.55, 0, spot.z - 0.55], to: [spot.x + 0.55, 1.8, spot.z + 0.55] };
+		};
 		const given = scene.shots && nearerShots(scene.shots, speaks);
 		if (given?.cuts.length) notes.push(`${scene.label}: at ${given.cuts.map((at) => (scene.from + at).toFixed(1)).join(" and ")} s the camera goes nearer, as one shot would stand still for several lines. To hold it, give that shot move: "still"`);
-		const tall = canvas.height > canvas.width, shots = (given?.shots ?? planShots({ length, people: people.map(({ name }) => name), lines: speaks, loud, first: index === 0, tall, opens: place.rises !== undefined && animation.scenes.findIndex((each) => each.place === scene.place) === index })).map((shot) => ({ ...shot }));
+		const tall = canvas.height > canvas.width, stood = scene.things.map(({ what }) => what);
+		// A thing the words name, the first time they do.
+		const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), heard = lines.flatMap(({ words }) => words).sort((a, b) => a.start - b.start);
+		const mentions = stood.flatMap((what) => { const want = plain(what), word = want.length > 2 ? heard.findIndex(({ text }) => plain(text) === want || plain(text) === `${want}s`) : -1; return word < 0 ? [] : [{ what, at: heard[word].start, words: heard.slice(word, word + 3).map(({ text }) => text).join(" ") }]; });
+		// With nobody there, the scene is of what stands in it.
+		const empty = (): Shot[] => [{ shot: stood.length ? "thing" : "wide", on: [], ...(stood.length && { things: stood }), from: 0, to: length, move: "still" }];
+		const shots = (given?.shots ?? (people.length ? planShots({ length, people: people.map(({ name }) => name), lines: speaks, loud, first: index === 0, tall, named: mentions, opens: place.rises !== undefined && animation.scenes.findIndex((each) => each.place === scene.place) === index }) : empty())).map((shot) => ({ ...shot }));
+		for (const shot of shots) if (shot.things) shot.sights = shot.things.flatMap((name) => sightOf(name) ?? []);
 		// Over the shoulder of a large head there is little left to see, and two of them fill a tall picture side by side.
 		const large = tall && people.some(({ head = 1 }) => head > 1.5), beside = (on: readonly string[]): ShotName => (tall && on.length === 2 && !large ? "over-shoulder" : "two");
 		if (!given && large) for (const shot of shots) if (shot.shot === "over-shoulder") shot.shot = "two";
@@ -751,12 +799,26 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 				const first = Math.ceil(Math.max(shot.to - TURNS_AWAY, shot.from + SHORTEST_SHOT) * RATE), last = Math.floor(shot.to * RATE), off = (frame: number) => Math.abs(((((me.facing(frame / RATE) - me.facing(first / RATE)) % 360) + 540) % 360) - 180);
 				if (first < last && off(last) > 35) for (let frame = first; frame < last; frame++) if (off(frame) > 12) { shot.to = next.from = frame / RATE; break; }
 			}
-			shown.push({ at: Math.round((scene.from + shot.from) * 100) / 100, shot: shot.shot, on: [...new Set([...shot.on, ...(shot.then ?? []).map(({ who }) => who)])] });
+			shown.push({ at: Math.round((scene.from + shot.from) * 100) / 100, shot: shot.shot, on: [...new Set([...(shot.things ?? []), ...shot.on, ...(shot.then ?? []).map(({ who }) => who)])] });
 			const idle = given && shot.shot === "hand" && shot.to - shot.from > 0.5 && !people.find(({ name }) => name === shot.on[0])?.busy?.some(({ from, to }) => from < shot.to && to > shot.from - 0.1);
 			if (idle) notes.push(`${scene.label}: at ${(scene.from + shot.from).toFixed(1)} s the hand shot shows a hand of ${shot.on[0]} that does nothing and holds nothing until ${(scene.from + shot.to).toFixed(1)} s. Give it something to do then, or another shot`);
-			const { blocked } = shot.on.length ? viewOf(shot, people, canvas, place.walls, solids, place.rises) : { blocked: false };
-			if (typeof blocked === "string") unseen.push(`${Math.round((start + scene.from + shot.from) * 100) / 100} s: ${blocked} hides ${shot.uses?.taps && shot.shot === "hand" ? `what ${shot.on[0]} taps` : shot.on.join(", ")} in the ${shot.shot} shot, from every side it was tried. ${blocked.startsWith("their own") ? `Turn them with "faces", or give that shot "shot": "close"` : `Give them or ${blocked} another place, or that shot "shot": "wide"`}.`);
+			const { blocked, cramped } = shot.on.length || shot.things ? viewOf(shot, people, canvas, place.walls, solids, place.rises) : { blocked: false, cramped: undefined };
+			const secs = Math.round((start + scene.from + shot.from) * 100) / 100;
+			if (shot.things && shot.shot === "inside") { if (typeof blocked === "string") unseen.push(`${secs} s: from inside ${shot.things[0]}, ${blocked === shot.things[0].split(".")[0] ? "its own walls are" : `${blocked} is`} between the camera and ${shot.on.length ? shot.on.join(" and ") : "what is outside"}. ${blocked === shot.things[0].split(".")[0] && (assets.thing?.(blocked).own.parts?.size ?? 0) > 1 ? `Name the part it looks out through, one of ${[...assets.thing!(blocked).own.parts!.keys()].slice(0, 8).map((part) => `${blocked}.${part}`).join(", ")}: "on": ${JSON.stringify(["that part", ...shot.on])}` : "Give one of them another place"}.`); }
+			else if (shot.things) {
+				if (typeof blocked === "string") unseen.push(`${secs} s: ${blocked} hides ${shot.things.join(", ")} in the ${shot.shot} shot, from every side it was tried. Give ${blocked === "the place" ? "it" : `it or ${blocked}`} another spot${shot.things[0].includes(".") ? `, turn ${shot.things[0].split(".")[0]} with faces` : ""}.`);
+				else if (cramped) notes.push(`${scene.label}: at ${(scene.from + shot.from).toFixed(1)} s the walls leave no room to see ${[...shot.things, ...shot.on].join(", ")} whole. Give that shot "lens": "wide", or "shot": "detail"`);
+			}
+			else if (typeof blocked === "string") unseen.push(`${Math.round((start + scene.from + shot.from) * 100) / 100} s: ${blocked} hides ${shot.uses?.taps && shot.shot === "hand" ? `what ${shot.on[0]} taps` : shot.on.join(", ")} in the ${shot.shot} shot, from every side it was tried. ${blocked.startsWith("their own") ? `Turn them with "faces", or give that shot "shot": "close"` : `Give them or ${blocked} another place, or that shot "shot": "wide"`}.`);
 			else if (blocked) notes.push(`${scene.label}: at ${(scene.from + shot.from).toFixed(1)} s somebody stands in front of ${shot.on.join(", ")}; move one of them, or use two or wide`);
+		}
+		// A thing the words name is looked for in the picture at that word.
+		for (const { what, at, words } of given ? mentions : []) {
+			const shot = shots.findLast((each) => each.from <= at + 1e-6), sight = sightOf(what);
+			if (!shot || !sight || shot.things?.some((name) => name === what || name.startsWith(`${what}.`))) continue;
+			const view = viewOf(shot, people, canvas, place.walls, solids, place.rises), eye = eyeOf(view), middle: Vec3 = [(sight.from[0] + sight.to[0]) / 2, (sight.from[1] + sight.to[1]) / 2, (sight.from[2] + sight.to[2]) / 2];
+			if (inFrame(view, shot.lens, canvas, middle) && !between(solids.filter(({ name }) => name !== what), middle, eye)) continue;
+			unseen.push(`${Math.round((start + scene.from + at) * 100) / 100} s: ${JSON.stringify(words.split(" ")[0])} is said, and ${what} is not in the picture of the ${shot.shot} shot from ${Math.round((start + scene.from + shot.from) * 100) / 100} s. In ${scene.label}.shots add {"shot":"thing","on":${JSON.stringify(what)},"when":${JSON.stringify(words)}}.`);
 		}
 		for (const { shot, from, to } of scene.shots ?? []) {
 			if (shot === "two" && tall && !large && to - from > 1.5) notes.push(`${scene.label}: two from ${(scene.from + from).toFixed(1)} to ${(scene.from + to).toFixed(1)} s makes them small on a tall picture; over-shoulder or close shows the faces`);

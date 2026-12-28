@@ -57,6 +57,18 @@ const LISTS = {
 			"Ready-made ones, simpler: topic animations.",
 		].join("\n"),
 	},
+	shots: {
+		what: "the camera of make_animation: shots of people and of things",
+		text: async () => [
+			"shots of a scene in make_animation: [{shot, on, when, move, lens, angle}]. when: the words said as it starts; the first one needs none.",
+			"People: far, wide, two, close, face, over-shoulder, hand. on: who.",
+			"A thing: thing (all of it), detail (near it), inside (from inside it, looking out). on: what, then who is seen with it. What: one of the scene's things, a part of its model (Tower.Door) or a spot of the place (back).",
+			JSON.stringify([{ shot: "thing", on: "Tower", angle: "low", when: "the tower" }, { shot: "thing", on: ["Car", "Ann"], when: "my car" }, { shot: "inside", on: ["Car.Window", "Ann"], when: "get in" }]),
+			"The last one: from in the car, Ann seen through its window.",
+			"angle: low looks up from the floor, high looks down. lens: wide, long. move: in, out, orbit-left, orbit-right, handheld, jolt.",
+			"check in the answer names what hides a thing, and a thing that is said and not shown.",
+		].join("\n"),
+	},
 	masks: { what: "the shapes of a mask", text: async () => `In masks of set or add: [{type, params?, mode?: add|subtract|intersect}]: params over the shape's own (centerX, centerY, width, height, rotation, feather, inverted), as get_status shows them on a clip. type: ${(await import("../masks")).MASK_TYPES.join(", ")}.` },
 };
 
@@ -65,6 +77,7 @@ const ALSO: Record<string, string> = Object.fromEntries(Object.entries({
 	animation: "animate-3d animated cartoon character characters minecraft skin skins blocky litematic litematica schem schematic worldedit nbt building buildings 3d scene scenes light3d camera3d light lights lighting camera cameras gesture gestures pose poses walk roblox make_animation make_character",
 	narrated: "make_story story storytelling narration narrator narrate recap explainer documentary script voiceover voice-over",
 	act: "acting perform gesturing own-scene character-acting",
+	shots: "shot thing-shot detail inside-shot camera-shots",
 	keyframes: "keyframe key keys ease easing easings ease-in ease-out ease-in-out smooth motion-path",
 }).flatMap(([topic, words]) => words.split(" ").map((word) => [word, topic])));
 

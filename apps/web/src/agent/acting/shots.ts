@@ -1,5 +1,6 @@
 // The camera of an animated scene by name: which shot of whom, and how it moves. Places, distances and angles come from
-// where people stand and face; nobody else stands in the way, and the camera stays inside the walls.
+// where people stand and face; nobody else stands in the way, and the camera stays inside the walls. A shot can also be
+// of a thing that stands there, of a part of it or of a spot of the place, or be taken from inside one.
 import type { Setting } from "@/model3d/blocky-place";
 import { NECK, type Vec3 } from "@/model3d/own-character";
 import type { AgentElement } from "../elements";
@@ -7,7 +8,7 @@ import { thin } from "./body";
 import type { Line } from "./said";
 import { between, type Solid } from "./sight";
 
-export const SHOTS = ["far", "wide", "two", "close", "face", "over-shoulder", "hand"] as const;
+export const SHOTS = ["far", "wide", "two", "close", "face", "over-shoulder", "hand", "thing", "detail", "inside"] as const;
 export type ShotName = (typeof SHOTS)[number];
 export const MOVES = ["still", "in", "out", "orbit-left", "orbit-right", "handheld", "jolt"] as const;
 export type MoveName = (typeof MOVES)[number];
@@ -17,8 +18,14 @@ export type LensName = keyof typeof LENSES;
 /** low looks up at somebody strong, high down on somebody small; in degrees added to the height of the shot. */
 export const ANGLES = { level: 0, low: -10, high: 20 } as const;
 export type AngleName = keyof typeof ANGLES;
+/** Something a shot is of that is no person: a thing that stands there, a part of it, or a spot of the place. In units of the scene. */
+export type Sight = { name: string; from: Vec3; to: Vec3; /** Which way its front looks, level and one unit long. */ front?: Vec3; /** The name of the solid of the thing it is, or is a part of. */ own?: string; /** Of a part: the space of all of the thing it is a part of. */ within?: { from: Vec3; to: Vec3 } };
+/** All of a thing, whose own solid does not hide it; a part of it may well be hidden by the rest. */
+const isWhole = (sight: Sight) => !!sight.own && !sight.within;
+/** The shots that are of a thing or a place; `on` names the people who are in them too. */
+export const isOfThing = (shot: ShotName): shot is "thing" | "detail" | "inside" => shot === "thing" || shot === "detail" || shot === "inside";
 /** Times in seconds of the scene. */
-export type Shot = { shot: ShotName; on: string[]; from: number; to: number; move: MoveName; lens?: LensName; angle?: AngleName; /** Its move was asked for: it stays as it is. */ sure?: true; /** What the one it is on uses meanwhile, such as a machine: seen from the side, with it. */ uses?: { x: number; y?: number; z: number; /** A finger taps it: that place itself has to be seen. */ taps?: boolean; /** Which way its front looks. */ front?: readonly number[]; /** From when to when their hand is at it. */ from?: number; to?: number }; /** Of a hand: whose hand it is of from then on, as what the one before held is in it. */ then?: { who: string; at: number }[]; /** Of a hand: they read what is in it, and so does the viewer. */ reads?: boolean };
+export type Shot = { shot: ShotName; on: string[]; /** What a shot of a thing is of, as it was named, and where that is. */ things?: string[]; sights?: Sight[]; from: number; to: number; move: MoveName; lens?: LensName; angle?: AngleName; /** Its move was asked for: it stays as it is. */ sure?: true; /** What the one it is on uses meanwhile, such as a machine: seen from the side, with it. */ uses?: { x: number; y?: number; z: number; /** A finger taps it: that place itself has to be seen. */ taps?: boolean; /** Which way its front looks. */ front?: readonly number[]; /** From when to when their hand is at it. */ from?: number; to?: number }; /** Of a hand: whose hand it is of from then on, as what the one before held is in it. */ then?: { who: string; at: number }[]; /** Of a hand: they read what is in it, and so does the viewer. */ reads?: boolean };
 /** Somebody in the scene: where they are at a time, where they look (degrees, 0: the camera's side), whether they sit, and, when it is no blocky character, how high the neck is (units) and how large the head (1: as a blocky one). */
 export type Person = { name: string; at: (time: number) => { x: number; z: number }; facing: (time: number) => number; low: (time: number) => boolean; neck?: number; head?: number; /** The hand that does something then. */ hand?: (time: number) => { x: number; y: number; z: number }; /** The arm of that hand: its shoulder, its elbow and its wrist. */ arm?: (time: number) => readonly Vec3[]; /** When that hand does something or holds something, one after another. */ busy?: { from: number; to: number }[]; /** How long what it holds is, in units. */ holds?: (time: number) => number };
 
@@ -33,6 +40,9 @@ const FRAMES = {
 	face: { pad: 0.75, near: [2.1, 1.75], y: 1.56, elevation: 3, blur: 45 },
 	"over-shoulder": { pad: 0, near: [0, 0], y: 1.43, elevation: 8, blur: 25 },
 	hand: { pad: 0, near: [1.1, 0.85], y: 1, elevation: 16, blur: 45 },
+	thing: { pad: 0, near: [0, 0], y: 1, elevation: 5, blur: 0 },
+	detail: { pad: 0, near: [0, 0], y: 1, elevation: 5, blur: 24 },
+	inside: { pad: 0, near: [0, 0], y: 1, elevation: 0, blur: 12 },
 } as const satisfies Record<ShotName, object>;
 const SITS = 0.3;
 /** The shortest shot, in seconds. */
@@ -42,10 +52,10 @@ const radians = (degrees: number) => (degrees * Math.PI) / 180;
 const degrees = (value: number) => (value * 180) / Math.PI;
 const upright = (value: number) => ((((value + 180) % 360) + 360) % 360) - 180;
 
-type View = { x: number; y: number; z: number; distance: number; orbit: number; elevation: number };
+export type View = { x: number; y: number; z: number; distance: number; orbit: number; elevation: number };
 
 /** `blocked`: wherever it was tried, somebody else is in front, or what is named. */
-type Stood = View & { blocked: boolean | string };
+type Stood = View & { blocked: boolean | string; /** Of a thing: the walls leave no room to see all of it. */ cramped?: true };
 /** Where the camera stands, seen from what it looks at. */
 type Stand = Pick<View, "distance" | "orbit" | "elevation">;
 /** A place a camera looks at, and who stands around it then. */
@@ -118,10 +128,12 @@ function wholeOf(rises: number, aspect: number): { y: number; distance: number }
 }
 
 /** Where the camera of a shot looks and stands. `solids`: what stands there and may hide one person. */
-export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "level", uses, then, reads }: Shot, people: readonly Person[], canvas: { width: number; height: number }, walls?: Walls, solids: readonly Solid[] = [], rises?: number): Stood {
+export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "level", uses, then, reads, sights = [] }: Shot, people: readonly Person[], canvas: { width: number; height: number }, walls?: Walls, solids: readonly Solid[] = [], rises?: number): Stood {
 	const time = (from + to) / 2, aspect = canvas.width / canvas.height, { pad, near } = FRAMES[shot], elevation = FRAMES[shot].elevation + ANGLES[angle];
 	// Another lens stands nearer or further, so the people stay as large.
 	const lensed = HALF / Math.tan((LENSES[lens] * Math.PI) / 360);
+	if (shot === "inside") return viewFromInside({ on, from, to, sights }, people, solids);
+	if (shot === "thing" || shot === "detail") return viewOfSights({ shot, on, from, to, lens, angle, sights }, people, canvas, walls, solids);
 	if (shot === "far") {
 		if (rises !== undefined) { const { y, distance } = wholeOf(rises, aspect); return { x: 0, z: 0, y, distance: distance * lensed, orbit: 0, elevation, blocked: false }; }
 		// Of a place that is no more than what is around them.
@@ -131,6 +143,8 @@ export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "le
 	// Somebody who walks during a shot of several is in the picture from its first moment to its last, unless they come from outside.
 	const wholly = shot === "wide" || on.length > 1 ? seen.flatMap((person) => [from + 0.05, to - 0.05].map((at) => person.at(at))).filter(({ x }) => Math.abs(x) < 4) : [];
 	const xs = [...places, ...wholly].map(({ x }) => x), zs = places.map(({ z }) => z), across = Math.max(...xs) - Math.min(...xs);
+	// Nobody is there: the middle of the place.
+	if (!seen.length) return { x: 0, z: 0, y: FRAMES[shot].y, distance: near[aspect > 1 ? 1 : 0] * lensed, orbit: 0, elevation, blocked: false };
 	const x = (Math.max(...xs) + Math.min(...xs)) / 2, z = zs.reduce((sum, value) => sum + value, 0) / zs.length;
 	const low = seen.filter((person) => person.low(time)).length / seen.length * SITS;
 	// Seen from as far as their head is large, around the neck.
@@ -180,6 +194,137 @@ export function viewOf({ shot, on, from, to, move, lens = "natural", angle = "le
 	const found = clearest(stands, momentsOf(from, to).map((at) => ({ ...seen[0].at(at), y: plain.y })).filter((at) => Math.hypot(at.x - x, at.z - z) < 0.8), 0.3 * large, solids);
 	return found ? { ...plain, ...found.stand, blocked: found.blocked } : { ...plain, orbit: start, blocked: true };
 }
+
+type Box = { from: Vec3; to: Vec3 };
+const middleOf = ({ from, to }: Box): Vec3 => [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2];
+const cornersOf = ({ from, to }: Box): Vec3[] => Array.from({ length: 8 }, (_, corner) => [0, 1, 2].map((i) => (corner >> i & 1 ? to : from)[i]) as Vec3);
+/** From a place to the camera that looks at it, one unit long; and what is to the right and up in its picture. */
+const sidesOf = (orbit: number, elevation: number): { to: Vec3; right: Vec3; up: Vec3 } => {
+	const [so, co, se, ce] = [Math.sin(radians(orbit)), Math.cos(radians(orbit)), Math.sin(radians(elevation)), Math.cos(radians(elevation))];
+	return { to: [so * ce, se, co * ce], right: [co, 0, -so], up: [-so * se, ce, -co * se] };
+};
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const along = (a: Vec3, way: Vec3, by: number): Vec3 => [a[0] + way[0] * by, a[1] + way[1] * by, a[2] + way[2] * by];
+/** How far from a place inside a box its side is, going one way. */
+const outOf = ({ from, to }: Box, at: Vec3, way: Vec3): number => Math.max(0, Math.min(...[0, 1, 2].map((i) => (Math.abs(way[i]) < 1e-9 ? Infinity : ((way[i] > 0 ? to[i] : from[i]) - at[i]) / way[i]))));
+/** The space somebody takes then, or only their head and chest. */
+const bodyOf = (person: Person, time: number, chest = false): Box => {
+	const { x, z } = person.at(time), top = (person.neck ?? NECK) + 0.5 * (person.head ?? 1) - (person.low(time) ? SITS : 0);
+	return { from: [x - THICK, chest ? top - 0.95 : 0, z - THICK], to: [x + THICK, top, z + THICK] };
+};
+/** Everybody as something that can stand in the way. */
+const crowdOf = (people: readonly Person[], time: number) => people.map((person) => ({ name: person.name, ...person.at(time), high: (person.neck ?? NECK) + 0.5 * (person.head ?? 1) - (person.low(time) ? SITS : 0), ...((person.head ?? 1) > 1.2 && { head: { y: (person.neck ?? NECK) + 0.25 * person.head! - (person.low(time) ? SITS : 0), radius: 0.3 * person.head! } }) }));
+
+/** So much of the picture a thing fills that is seen whole, across and upward: the rest is room around it, and for the words under it. */
+const FILLS = { whole: [0.88, 0.72], near: [0.98, 0.94] } as const;
+/** How high over the floor a camera stands that looks up at something, and the lowest it ever stands. */
+const LOW_EYE = 0.22, FLOOR = 0.1;
+/** The nearest a camera comes to what it is of, from its middle and from its side. */
+const NEAREST = 0.7, CLEAR = 0.35;
+/** The sides a thing is looked at from, in degrees from its front, and how much further away each may be than the best one and still be taken: a little from the side shows its shape, its back says least. */
+const AROUND: readonly (readonly [number, number])[] = [[28, 0], [0, 0.5], [52, 0.1], [78, 0.3], [108, 0.6], [142, 0.8], [180, 0.9]];
+
+/** The part of a thing that a near shot is of: its upper middle, or all of a part or a spot. */
+const nearOf = (sight: Sight): Box => {
+	if (!isWhole(sight)) return sight;
+	const [wide, high, deep] = [0, 1, 2].map((i) => sight.to[i] - sight.from[i]), [x, , z] = middleOf(sight), y = sight.from[1] + 0.62 * high;
+	return { from: [x - 0.28 * wide, y - 0.28 * high, z - 0.28 * deep], to: [x + 0.28 * wide, y + 0.28 * high, z + 0.28 * deep] };
+};
+
+/**
+ * Where the camera of a shot of a thing stands: far enough to see all of it (or, near, its upper middle) with whoever is
+ * named beside it, from a side from which nobody and nothing hides it, inside the walls and over the floor.
+ */
+function viewOfSights({ shot, on, from, to, lens, angle, sights }: Pick<Shot, "shot" | "on" | "from" | "to"> & { lens: LensName; angle: AngleName; sights: readonly Sight[] }, people: readonly Person[], canvas: { width: number; height: number }, walls: Walls | undefined, solids: readonly Solid[]): Stood {
+	const time = (from + to) / 2, aspect = canvas.width / canvas.height, near = shot === "detail", [first] = sights;
+	if (!first) return { x: 0, y: 1, z: 0, distance: 6, orbit: 0, elevation: 5, blocked: false };
+	const beside = on.flatMap((name) => people.find((person) => person.name === name) ?? []), others = people.filter((person) => !beside.includes(person));
+	const seen = sights.map((sight) => (near ? nearOf(sight) : sight)), boxes = [...seen, ...beside.flatMap((person) => [from + 0.05, to - 0.05].map((at) => bodyOf(person, at, near)))];
+	const all: Box = { from: [0, 1, 2].map((i) => Math.min(...boxes.map((box) => box.from[i]))) as Vec3, to: [0, 1, 2].map((i) => Math.max(...boxes.map((box) => box.to[i]))) as Vec3 };
+	const at = middleOf(all), corners = cornersOf(all), [across, upward] = FILLS[near && !isWhole(first) ? "near" : "whole"], high = Math.tan((LENSES[lens] * Math.PI) / 360);
+	const front = first.front ?? [0, 0, 1], ahead = degrees(Math.atan2(front[0], front[2]));
+	const far = (orbit: number, elevation: number) => { const { to: way, right, up } = sidesOf(orbit, elevation); return Math.max(NEAREST, ...sights.map((sight) => outOf(sight.within ?? sight, at, way) + CLEAR), ...corners.map((corner) => { const off: Vec3 = [corner[0] - at[0], corner[1] - at[1], corner[2] - at[2]]; return dot(off, way) + Math.max(Math.abs(dot(off, right)) / (high * aspect * across), Math.abs(dot(off, up)) / (high * upward)); })); };
+	/** From below, the camera is near the floor, however high the thing is. */
+	const heights = (orbit: number): number[] => {
+		if (angle === "high") return [32, 22];
+		if (angle === "level") return [5, 14];
+		let elevation = -8;
+		for (let turn = 0; turn < 3; turn++) elevation = Math.max(-38, Math.min(0, degrees(Math.asin(Math.max(-1, Math.min(1, (LOW_EYE - at[1]) / far(orbit, elevation)))))));
+		return [elevation];
+	};
+	const moments = [from + 0.05, time, to - 0.05], crowds = moments.map((moment) => ({ others: crowdOf(others, moment), beside: crowdOf(beside, moment) }));
+	let best: (Stand & { share: number; by: string; cramped: boolean }) | undefined;
+	/** Who is named stands beside the thing in the picture, not before or behind it: how many of them do not, seen from a side. */
+	const inFront = (orbit: number): number => {
+		const { right } = sidesOf(orbit, 0), across = cornersOf(seen[0]).map((corner) => dot(corner, right)), [low, most] = [Math.min(...across), Math.max(...across)];
+		return beside.filter((person) => { const { x, z } = person.at(time); return Math.abs(dot([x, 0, z], right) - (low + most) / 2) < 0.8 * ((most - low) / 2) + THICK; }).length;
+	};
+	// From where it is largest in the picture: a long thing on a tall picture is seen along its length. Of two sides alike, the viewer's.
+	const tried = AROUND.flatMap(([turn, cost]) => (turn % 180 ? [turn, -turn] : [turn]).flatMap((turn) => { const orbit = upright(ahead + turn); return heights(orbit).map((elevation, nth) => { const distance = far(orbit, elevation); return { orbit, elevation, distance, cost: distance * (1 + cost + (nth ? 0.2 : 0) + inFront(orbit) + Math.abs(orbit) / 1e5) }; }); })).sort((a, b) => a.cost - b.cost);
+	// Nearer, with less of it in the picture, only when no side shows most of it from far enough.
+	search: for (const nearer of [1, 0.82, 0.68]) {
+		if (best && best.share <= 0.3) break;
+		for (const { orbit, elevation, distance: whole } of tried) {
+		const distance = whole * nearer, { to: way, right, up } = sidesOf(orbit, elevation), eye = along(at, way, distance);
+		if (eye[1] < FLOOR || !withinWalls(walls, eye[0], eye[2])) continue;
+		const by = new Map<string, number>();
+		let hidden = 0, looked = 0;
+		for (const [nth, sight] of sights.entries()) {
+			const box = seen[nth], middle = middleOf(box), wide = Math.max(...[0, 2].map((i) => box.to[i] - box.from[i])) / 2, tall = (box.to[1] - box.from[1]) / 2, blocks = solids.filter(({ name }) => !isWhole(sight) || name !== sight.own);
+			for (const [aside, above] of [[0, 0], [0.45, 0], [-0.45, 0], [0, 0.45], [0, -0.45], [0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]]) {
+				const inside = along(along(middle, right, aside * wide), up, above * tall), ray: Vec3 = [eye[0] - inside[0], eye[1] - inside[1], eye[2] - inside[2]], long = Math.hypot(...ray) || 1, toEye: Vec3 = [ray[0] / long, ray[1] / long, ray[2] / long];
+				// A part is looked at from just outside of it: the rest of its thing may well be in the way.
+				const start = isWhole(sight) ? inside : along(inside, toEye, Math.min(long * 0.5, outOf(box, inside, toEye) + 0.03));
+				for (const crowd of crowds) {
+					looked++;
+					const who = crowd.others.find((body) => hiddenBy(body, start, eye))?.name ?? (!aside && !above ? crowd.beside.find((body) => hiddenBy(body, start, eye))?.name : undefined) ?? between(blocks, start, eye);
+					if (who) { const name = typeof who === "string" ? who : who.name ?? "the place"; hidden++; by.set(name, (by.get(name) ?? 0) + 1); }
+				}
+			}
+		}
+		const share = hidden / (looked || 1), found = { distance, orbit, elevation, share, by: [...by].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "", cramped: nearer < 1 };
+		if (share <= HIDES) { best = found; break search; }
+		if (!best || share < best.share - 1e-9) best = found;
+		}
+	}
+	const stand = best ?? { distance: far(ahead, 5) * 0.68, orbit: upright(ahead), elevation: 5, share: 0, by: "", cramped: true };
+	return { x: at[0], y: at[1], z: at[2], distance: stand.distance, orbit: stand.orbit, elevation: Math.round(stand.elevation * 10) / 10, blocked: stand.share > GONE && stand.by ? stand.by : false, ...(stand.cramped && { cramped: true as const }) };
+}
+
+/** How high inside something a camera stands at most, in units over its floor: about the eyes of a person. */
+const EYES = 1.5;
+/**
+ * From inside a thing or at a spot of the place, looking out: at whoever is named (who looks in), or else out of its
+ * front. Named by a part, such as a window, it looks through the middle of that part.
+ */
+function viewFromInside({ on, from, to, sights = [] }: Pick<Shot, "on" | "from" | "to" | "sights">, people: readonly Person[], solids: readonly Solid[]): Stood {
+	const time = (from + to) / 2, [first] = sights;
+	if (!first) return { x: 0, y: 1.2, z: 0, distance: 3, orbit: 180, elevation: 0, blocked: false };
+	const whole: Box = first.within ?? first, part = first.within ? middleOf(first) : undefined, middle = middleOf(whole), front = first.front ?? [0, 0, 1];
+	const heads = on.flatMap((name) => people.find((person) => person.name === name) ?? []).map((person): Vec3 => { const { x, z } = person.at(time); return [x, (person.neck ?? NECK) + 0.25 * (person.head ?? 1) - (person.low(time) ? SITS : 0), z]; });
+	const flat = ([x, , z]: Vec3, rest: Vec3): Vec3 => { const long = Math.hypot(x, z); return long > 1e-6 ? [x / long, 0, z / long] : rest; };
+	const seen = heads.length ? heads.reduce<Vec3>((sum, head) => [sum[0] + head[0] / heads.length, sum[1] + head[1] / heads.length, sum[2] + head[2] / heads.length], [0, 0, 0]) : undefined;
+	const level = whole.from[1] + Math.min(EYES, 0.6 * (whole.to[1] - whole.from[1]));
+	// Through a part: on the line from what is seen through its middle, a little behind it.
+	const out = part ? flat([part[0] - middle[0], 0, part[2] - middle[2]], front) : seen ? flat([seen[0] - middle[0], 0, seen[2] - middle[2]], front) : front;
+	const at: Vec3 = seen ?? (part ? along(part, out, 3) : [middle[0] + out[0] * (outOf(whole, middle, out) + 3), level, middle[2] + out[2] * (outOf(whole, middle, out) + 3)]);
+	const back = (start: Vec3): Vec3 => { const way: Vec3 = [start[0] - at[0], start[1] - at[1], start[2] - at[2]], long = Math.hypot(...way) || 1, unit: Vec3 = [way[0] / long, way[1] / long, way[2] / long]; return along(start, unit, Math.min(0.6, 0.45 * outOf(whole, start, unit))); };
+	const stands = part ? back(part) : along([middle[0], level, middle[2]], out, -0.25 * outOf(whole, middle, [-out[0], 0, -out[2]]));
+	const eye = stands.map((value, i) => Math.min(whole.to[i] - Math.min(0.05, (whole.to[i] - whole.from[i]) / 4), Math.max(whole.from[i] + Math.min(0.05, (whole.to[i] - whole.from[i]) / 4), value))) as Vec3;
+	const way: Vec3 = [eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]], distance = Math.max(0.3, Math.hypot(...way));
+	// Its own walls count, unless it looks through a part of them.
+	const blocks = solids.filter(({ name }) => !part || !first.own || name !== first.own), hides = (heads.length ? heads : [at]).map((head) => between(blocks, along(eye, way, -0.05 / distance), along(head, way, 0.3 / distance)));
+	const blocked = hides.every(Boolean) && hides[0] ? hides[0].name ?? "the place" : false;
+	return { x: at[0], y: at[1], z: at[2], distance, orbit: degrees(Math.atan2(way[0], way[2])), elevation: Math.round(degrees(Math.asin(Math.max(-1, Math.min(1, way[1] / distance)))) * 10) / 10, blocked };
+}
+
+/** Whether a place is in the picture of a camera that stands so, with a little room to its edges. */
+export function inFrame({ x, y, z, distance, orbit, elevation }: View, lens: LensName | undefined, canvas: { width: number; height: number }, place: Vec3, most = 0.96): boolean {
+	const { to, right, up } = sidesOf(orbit, elevation), off: Vec3 = [place[0] - x, place[1] - y, place[2] - z], away = distance - dot(off, to), high = Math.tan((LENSES[lens ?? "natural"] * Math.PI) / 360);
+	return away > 0.2 && Math.abs(dot(off, right)) < most * away * high * (canvas.width / canvas.height) && Math.abs(dot(off, up)) < most * away * high;
+}
+/** Where the camera of a view stands. */
+export const eyeOf = ({ x, y, z, distance, orbit, elevation }: View): Vec3 => along([x, y, z], sidesOf(orbit, elevation).to, distance);
 
 /** So long before and after a handover the camera looks between both hands, in seconds. */
 const MEETS = 0.7;
@@ -283,7 +428,14 @@ export function cameraClips(shots: readonly Shot[], people: readonly Person[], {
 		}
 		if (shot.move === "in") glide("cameraDistance", view.distance, view.distance * 0.88);
 		if (shot.move === "out") glide("cameraDistance", view.distance, view.distance * 1.12);
-		if (shot.move === "orbit-left" || shot.move === "orbit-right") glide("cameraOrbit", view.orbit, view.orbit + (shot.move === "orbit-left" ? -14 : 14));
+		const turns = shot.move === "orbit-left" ? -14 : 14;
+		// From inside, the camera stays where it is and looks round.
+		if ((shot.move === "orbit-left" || shot.move === "orbit-right") && shot.shot === "inside") {
+			const eye = eyeOf(view), { to: way } = sidesOf(view.orbit + turns, view.elevation);
+			glide("transform.positionX", place["transform.positionX"], (eye[0] - way[0] * view.distance) * pixels);
+			glide("transform.positionZ", place["transform.positionZ"], (eye[2] - way[2] * view.distance) * pixels);
+			glide("cameraOrbit", view.orbit, view.orbit + turns);
+		} else if (shot.move === "orbit-left" || shot.move === "orbit-right") glide("cameraOrbit", view.orbit, view.orbit + turns);
 		if (shot.move === "jolt") [0, 1.6, -1.3, 0.9, -0.5, 0].forEach((value, at) => { if (0.02 + at * 0.05 < last) keyframes.push({ path: "cameraRoll", time: Math.round((0.02 + at * 0.05) * 1000) / 1000, value, easing: "ease-in-out" }); });
 		if (shot.move === "handheld") {
 			const wave = (time: number, speed: number, off: number) => Math.sin(time * speed) + 0.6 * Math.sin(time * speed * 2.3 + off) + 0.35 * Math.sin(time * speed * 4.1 + off * 2);
@@ -322,15 +474,16 @@ export function nearerShots(shots: readonly Shot[], lines: readonly Line[]): { s
 	return { shots: out, cuts };
 }
 
-/** How long a building is seen whole before anything else, in seconds. */
-const OPENING = 1.5;
+/** How long a building is seen whole before anything else, and a thing that the words name, in seconds. */
+const OPENING = 1.5, SHOWN = 1.4;
 /**
  * Shots for a scene nobody planned. Each has a reason: where we are, who speaks, a shout (near, wide and from below), and
  * slowly nearer on the last line. The camera stands still otherwise. On a tall picture two people side by side are too
  * small, so they are seen over a shoulder. `opens`: a building nobody has seen yet, which is shown whole first.
  */
-export function planShots({ length, people, lines, loud, first, tall, opens }: { opens?: boolean; length: number; people: readonly string[]; lines: readonly Line[]; loud: readonly { who: string; at: number }[]; first: boolean; tall: boolean }): Shot[] {
+export function planShots({ length, people, lines, loud, first, tall, opens, named = [] }: { /** When the words name a thing that stands there. */ named?: readonly { what: string; at: number }[]; opens?: boolean; length: number; people: readonly string[]; lines: readonly Line[]; loud: readonly { who: string; at: number }[]; first: boolean; tall: boolean }): Shot[] {
 	type Cut = Omit<Shot, "from" | "to"> & { at: number };
+	type Event = { at: number; who: string; loud: boolean; near: boolean; line?: Line; /** A thing the words name then. */ thing?: string };
 	const cuts: Cut[] = [], SHOUT = { shot: "face", move: "jolt", lens: "wide", angle: "low" } as const;
 	const speaking = lines.filter(({ who }) => people.includes(who)), opening = speaking[0], closing = speaking[speaking.length - 1];
 	const both = (who: string): Pick<Cut, "shot" | "on"> => (tall ? { shot: "over-shoulder", on: [people.find((name) => name !== who)!, who] } : { shot: "two", on: [...people] });
@@ -340,7 +493,7 @@ export function planShots({ length, people, lines, loud, first, tall, opens }: {
 	else if (tall && people.length === 2) cuts.push({ at: 0, ...both(opening?.who ?? people[0]), move: "still" });
 	else cuts.push({ at: 0, shot: people.length > 1 ? "wide" : "close", on: [...people], move: "still" });
 	let shownBoth = cuts[0].shot !== "close" || people.length !== 2;
-	const events = [
+	const events: Event[] = [
 		...speaking.flatMap((line) => {
 			const { who, from, to, words } = line, kept: number[] = [];
 			// A long line is cut nearer once at a phrase.
@@ -348,13 +501,25 @@ export function planShots({ length, people, lines, loud, first, tall, opens }: {
 			return [{ at: from - 0.06, who, loud: false, near: false, line }, ...kept.map((at) => ({ at: at - 0.04, who, loud: false, near: true, line }))];
 		}),
 		...loud.map(({ who, at }) => ({ at: at - 0.04, who, loud: true, near: true, line: undefined })),
+		...named.map(({ what, at }) => ({ at: at - 0.05, who: "", loud: false, near: false, line: undefined, thing: what })),
 	].sort((a, b) => a.at - b.at);
-	let loudAt = -9;
+	let loudAt = -9, back: Cut | undefined, shown = 0;
 	for (const event of events) {
+		// After a thing was shown, the camera is back on the people, unless something else was cut to meanwhile.
+		if (back && cuts.length > shown) back = undefined;
+		else if (back && event.at - back.at >= 0.7) { cuts.push(back); back = undefined; }
 		// A shout keeps its picture for a moment, whoever is shocked by it.
 		if (event.at - loudAt < 0.9) continue;
 		if (event.loud) loudAt = event.at;
 		const last = cuts[cuts.length - 1];
+		if (typeof event.thing === "string") {
+			if (event.at < 0.3 || event.at >= length - 0.9 || event.at - last.at < 0.7) continue;
+			const before = back ?? last;
+			cuts.push({ at: event.at, shot: "thing", on: [], things: [event.thing], move: "still" });
+			back = { ...before, at: event.at + SHOWN, move: before.move === "jolt" ? "still" : before.move };
+			shown = cuts.length;
+			continue;
+		}
 		if (event.at < 0.3 || event.at >= length - 0.7 || event.at - last.at < 0.7) {
 			// A loud moment just after a cut takes that cut over.
 			if (event.loud && event.at - last.at < 0.7) Object.assign(last, SHOUT, { on: [event.who] });
@@ -372,6 +537,7 @@ export function planShots({ length, people, lines, loud, first, tall, opens }: {
 		}
 		cuts.push({ at: event.at, shot: "close", on: [event.who], move: "still" });
 	}
+	if (back && cuts.length === shown && back.at < length - 0.7) cuts.push(back);
 	const shots = cuts.map(({ at, ...cut }, i): Shot => ({ ...cut, from: at, to: cuts[i + 1]?.at ?? length }));
 	if (!opens || shots[0].to < OPENING) return shots;
 	const until = shots[0].to < OPENING + 1 ? shots[0].to : OPENING;
