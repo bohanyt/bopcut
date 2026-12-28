@@ -63,6 +63,9 @@ test("the beats of a song, on any audio track of a file", { timeout: 60000, skip
 	assert.ok(at.length > 20 && at.every((time) => Math.abs(time * 2 - Math.round(time * 2)) < 0.1), String(at));
 	execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "sine=300:d=16", "-i", song, "-map", "0", "-map", "1", `${folder}/two.mka`], { windowsHide: true });
 	assert.deepEqual([await beatsOf(`${folder}/two.mka`), (await beatsOf(`${folder}/two.mka`, { track: 1 })).at.length], [null, at.length]);
+	assert.equal((await beatsOf(song)).drop, null);
+	const loud = await beatsOf(sound(`${folder}/drop.wav`, SONG, "volume='if(lt(t,6),0.25,1)':eval=frame"));
+	assert.ok(Math.abs(loud.drop - 6) < 0.05, String(loud.drop));
 	await assert.rejects(beatsOf(song, { ffmpeg: "no-such-program" }), /FFmpeg is not installed/);
 });
 

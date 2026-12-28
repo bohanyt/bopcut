@@ -178,6 +178,11 @@ priv fn beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     if new is .Some(b) {
         // For who puts clips on them: when each bar begins on the timeline.
         if !is_person(ask)? { v.json("bars", "[${std.text.join([sec(m.time) for m in marks_of(how_of(ask, p)?, c, b) if m.count % BEATS_IN_BAR == 0], ",")}]") }
+        // Where the song gets much louder, for who heard it says so.
+        if field_number(ask, "drop")? is .Some(second) {
+            let at = timeline.shown_time(c, tempo.Time.seconds(second))
+            if at >= c.start && at < c.end() { v.number("drop", how_of(ask, p)?.fps.grid().nearest(at).to_seconds()) }
+        }
     }
     answer(ask, p, if off { "Forget beats" } else { "Beats" }, move edits, v)?
 }

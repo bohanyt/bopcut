@@ -162,3 +162,9 @@ test "which clips can be cut to beats" {
     let quiet = project.Client.alone(project_with(three(), [clip_from("song", .Sound("tune"), 0.0, 20.0)]))
     assert send(mut quiet, "cut_to_beats", "{}") == "No song here has beats. Send sound.beats with the song's clip first."
 }
+
+test "where a song gets much louder is told by the clock of the timeline" {
+    let c = talk()
+    assert send(mut c, "beats", r#"{"clip":"song","at":[0.5,1,1.5],"bar":1,"drop":1.5}"#) == r#"ok {"clip":"song","beats":3,"bars":[1],"drop":1.5}"#
+    assert send(mut c, "beats", r#"{"clip":"song","at":[0.5,1,2.5],"bar":1,"drop":40}"#) == r#"ok {"clip":"song","beats":3,"bars":[1]}"#
+}

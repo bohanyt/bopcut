@@ -935,7 +935,7 @@ export class Agents {
 		const notes = [];
 		if (lacks.includes("beats")) {
 			const found = await this.#beatsIn(project, got.clips[0], fields.scene, text, until);
-			Object.assign(fields, { at: found.at, bar: found.bar });
+			Object.assign(fields, { at: found.at, bar: found.bar, ...(found.drop && { drop: found.drop }) });
 			if (found.strength < 0.3) notes.push("The beat is not clear, so this is a rough guess.");
 		}
 		if (lacks.includes("typing")) fields.typing = await this.#typed(project, got.sounds ?? []);

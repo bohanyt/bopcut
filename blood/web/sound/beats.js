@@ -153,8 +153,33 @@ function follow(row, period) {
 	return out.reverse();
 }
 
+/** So much louder a song has to get, in decibels, over so many beats before and after. */
+const DROP = 5;
+const AROUND = 8;
+
+/** The beat from which on a song is much louder than it was, the "drop": the largest such step, or null. */
+function dropOf(data, rate, at) {
+	const powers = at.slice(1).map((to, i) => {
+		// A hit that comes a moment before its beat belongs to it.
+		const [first, last] = [at[i], to].map((second) => Math.max(0, Math.min(data.length, Math.round((second - 0.03) * rate))));
+		let sum = 0;
+		for (let k = first; k < last; k++) sum += data[k] * data[k];
+		return sum / Math.max(1, last - first);
+	});
+	const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
+	const loudest = Math.max(...powers.map((_, i) => mean(powers.slice(i, i + AROUND))));
+	let [best, step] = [null, 10 ** (DROP / 10)];
+	for (let i = AROUND / 2; i + AROUND / 2 <= powers.length; i++) {
+		const [before, after] = [mean(powers.slice(Math.max(0, i - AROUND), i)), mean(powers.slice(i, i + AROUND))];
+		// Where it only comes back to half of what it was, nobody hears a drop.
+		if (after < loudest / 2 || after <= step * before) continue;
+		[best, step] = [at[i], after / Math.max(before, 1e-12)];
+	}
+	return best;
+}
+
 /**
- * `{ at, bar, bpm, strength }` of a song at `RATE` samples a second (or close to it), or null without a steady beat.
+ * `{ at, bar, bpm, strength, drop }` of a song at `RATE` samples a second (or close to it), or null without a steady beat.
  * `breathe` is awaited now and then.
  */
 export async function findBeats(data, rate, breathe = () => {}) {
@@ -181,5 +206,5 @@ export async function findBeats(data, rate, breathe = () => {}) {
 		const mine = found.filter((_, i) => i % BAR === phase);
 		return (0.5 * mean(mine.map((t) => strong(whole, t)))) / (mean(Array.from(whole)) || 1) + mean(mine.map((t) => strong(low, t))) / (mean(Array.from(low)) || 1);
 	});
-	return { at, bar: phases.indexOf(Math.max(...phases)), bpm: Math.round((60 * perSecond * 100) / period) / 100, strength: Math.round(strength * 100) / 100 };
+	return { at, bar: phases.indexOf(Math.max(...phases)), bpm: Math.round((60 * perSecond * 100) / period) / 100, strength: Math.round(strength * 100) / 100, drop: dropOf(data, rate, at) };
 }

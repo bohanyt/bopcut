@@ -39,7 +39,7 @@ Takes all effects off. Volume and fades stay.
 How clips sound now, a line each. Without "clip" all of them.
 {"do":"sound.read","clip":"take"}
 == sound.beats
-Finds the beats of a song and keeps them. It answers when its "bars" begin on the timeline, four beats each. Sent again, it answers every beat.
+Finds the beats of a song and keeps them. It answers when its "bars" begin on the timeline, four beats each, and "drop", where it gets much louder all at once. Sent again, it answers every beat.
 {"do":"sound.beats","clip":"song"}
 You know them better? "at" is every beat in seconds of the song's file, "bar" the number of the first that begins a bar, from 0.
 {"do":"sound.beats","clip":"song","at":[0.5,1,1.5,2,2.5,3,3.5,4,4.5,5],"bar":0}
