@@ -131,8 +131,35 @@ priv fn move_recording(mut b: Bench, r: Recording, by: tempo.Time) -> bool fails
         }
         moving = keep
     }
-    shift_on(mut b, moving, by)?
+    if !moving.is_empty() { shift_beside(mut b, moving, by)? }
     trimmed
+}
+
+/// Moves clips on their tracks, or where they have no room there, to others that have it.
+priv fn shift_beside(mut b: Bench, clips: Vec<str>, by: tempo.Time) fails { No } {
+    let s = b.p.scenes[0].clone()
+    let stay = timeline.move_clips(s, b.how, mut b.ids, clips, by, .None) catch {
+        why => {
+            if !(why is .NoRoom) { fail said(why, s) }
+            []
+        }
+    }
+    if !stay.is_empty() {
+        use_edits(mut b, move stay)?
+        return
+    }
+    // Pictures and sounds have tracks of their own. A sound that goes along with its picture has moved already.
+    for sounds in [false, true] {
+        let some = [id.clone() for id in clips if s.tracks.audio.any({ t => t.clips.any({ c => c.id == id }) }) == sounds]
+        if some.is_empty() { continue }
+        let left = start_on(b, some[0])
+        let was = if s.clip(some[0]) is .Some(c) { c.start } else { left }
+        let rest = by.sub(left.sub(was))
+        if rest == tempo.Time.ZERO { continue }
+        let now = b.p.scenes[0].clone()
+        let edits = timeline.move_clips(now, b.how, mut b.ids, some, rest, .Some(.Auto)) catch { why => fail said(why, now) }
+        use_edits(mut b, move edits)?
+    }
 }
 
 /// `sound.line_up`: puts recordings of one moment in place. The first on the main track stays, and the others move, each
