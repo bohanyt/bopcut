@@ -70,7 +70,7 @@ priv fn transition(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         if gone == 0 { return feature.says(v) }
         return animation.step(ask, p, "Remove transition", move edits, v)?
     }
-    if done.is_empty() { if first_why is .Some(why) { fail why } }
+    if done.is_empty() { if first_why is .Some(why) { fail why.clone() } }
     animation.put_clips(mut v, done)
     v.text("kind", kind)
     if last is .Some(m) && done.len() == 1 {

@@ -130,7 +130,7 @@ priv fn bridge(mut way: Vec<Mark>, width: f64, height: f64) -> Vec<(tempo.Time, 
                 }
             }
             // It waits. When it went out, or wasn't in yet, there is nothing to cover.
-            let rest = if k > 0 { way[k - 1].clone() } else { next ?? way[k].clone() }
+            let rest = if k > 0 { way[k - 1].clone() } else if next is .Some(b) { b.clone() } else { way[k].clone() }
             way[k].x = rest.x
             way[k].y = rest.y
             way[k].is_on = !(leaves.is_some() || (last.is_none() && comes.is_some()))

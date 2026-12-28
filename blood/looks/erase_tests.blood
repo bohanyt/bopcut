@@ -89,7 +89,8 @@ test "one that moves: the answer says what to measure, and the message with it l
     let way = a_way({ t => .Some((0.1 + t / 10.0, 0.15)) })
     let done = go(mut c, "0.1,0.1,0.2,0.1", "1", way)
     assert done == r#"ok {"clip":"one","effect":"one:erase","lost":[],"lostShare":0}"#
-    for t in [0.0, 0.5, 1.0, 2.7, 3.9] { assert near_to(seen_x(c, t), 0.1 + t / 10.0) }
+    let times: Vec<f64> = [0.0, 0.5, 1.0, 2.7, 3.9]
+    for t in times { assert near_to(seen_x(c, t), 0.1 + t / 10.0) }
     // Straight on is two keys, and the box is a little larger than the one that was drawn.
     for a in clip(c, "one").animations { if a.channels is .One(channel) { assert channel.keys.len() == 2 } }
     assert near_to(clip(c, "one").effects[0].params.number("width") ?? 0.0, 0.206)
@@ -102,7 +103,8 @@ test "a thing that turns gets a key where it turns, and one that grows a box as 
     let c = project.Client.alone(film())
     let way = a_way({ t => .Some((if t < 2.0 { 0.2 + t / 5.0 } else { 1.0 - t / 5.0 }, 0.5)) })
     let _ = go(mut c, "0.1,0.4,0.2,0.2", "0", way)
-    for t in [0.0, 1.3, 2.0, 3.1] { assert near_to(seen_x(c, t), if t < 2.0 { 0.2 + t / 5.0 } else { 1.0 - t / 5.0 }) }
+    let times: Vec<f64> = [0.0, 1.3, 2.0, 3.1]
+    for t in times { assert near_to(seen_x(c, t), if t < 2.0 { 0.2 + t / 5.0 } else { 1.0 - t / 5.0 }) }
     for a in clip(c, "one").animations { if a.path.ends_with(".x") && a.channels is .One(channel) { assert channel.keys.len() == 3 } }
     let d = project.Client.alone(film())
     let _ = go(mut d, "0.4,0.4,0.2,0.2", "0", "[10,0.5,0.5,1],[12,0.5,0.5,1.5],[14,0.5,0.5,1.2]")

@@ -159,7 +159,7 @@ priv fn users_of(p: project.Project, id: str) -> Vec<str> {
     for s in p.scenes {
         for place in s.track_places() {
             if s.track_at(place) is .Some(t) {
-                for c in t.clips { if c.media() == .Some(id) || c.effects.any({ e => e.params.text("mediaId") == .Some(id) }) { out.push(c.id.clone()) } }
+                for c in t.clips { if c.media() == .Some(id) || c.effects.any({ e => e.params.text("mediaId") == .Some(id.clone()) }) { out.push(c.id.clone()) } }
             }
         }
     }

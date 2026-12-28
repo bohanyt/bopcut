@@ -84,7 +84,7 @@ priv fn is_size(name: str) -> bool { name == "scale" || name == "scaleX" || name
 /// A number a person typed, held to what the setting can have, and to what a hand can still find again where it has no
 /// end of its own.
 pub fn kept_in(name: str, limits: picture.Limits, x: f64) -> f64 {
-    let (least, most) = match name {
+    let (least, most): (f64, f64) = match name {
         "scale" | "scaleX" | "scaleY" => (0.01, 100.0),
         "x" | "y" | "z" => (-100000.0, 100000.0),
         "turn" | "turnX" | "turnY" => (-36000.0, 36000.0),
