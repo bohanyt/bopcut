@@ -55,6 +55,7 @@ export function showTips(surface) {
 	function show(control, at) {
 		if (!control || saysItself(control.rect)) return;
 		shown = { id: control.id, name: control.name, at };
+		if (tip.previousSibling !== surface) surface.after(tip);
 		tip.textContent = control.name;
 		tip.hidden = false;
 		const box = surface.getBoundingClientRect();
@@ -91,9 +92,48 @@ export function showTips(surface) {
 		if (control?.name === target.ariaLabel) show(control, null);
 	});
 	surface.addEventListener("focusout", hide);
+	// A button of the page that shows a drawing says its words the same way.
+	const said = (target) => target.closest?.("[data-tip]");
+	function say(button) {
+		if (!button?.isConnected) return;
+		shown = { page: button };
+		// A dialog lies over everything that is not in it.
+		const home = button.closest("dialog");
+		if (home) home.append(tip);
+		else if (tip.previousSibling !== surface) surface.after(tip);
+		tip.textContent = button.dataset.tip;
+		tip.hidden = false;
+		const place = button.getBoundingClientRect();
+		const most = window.innerWidth - tip.offsetWidth - GAP;
+		const middle = place.left + place.width / 2 - tip.offsetWidth / 2;
+		const under = place.bottom + GAP;
+		const fits = under + tip.offsetHeight + GAP <= window.innerHeight;
+		tip.style.left = `${Math.round(Math.max(GAP, Math.min(middle, most)))}px`;
+		tip.style.top = `${Math.round(fits ? under : place.top - GAP - tip.offsetHeight)}px`;
+	}
+	document.addEventListener("pointerover", (event) => {
+		const button = said(event.target);
+		if (button && shown?.page === button) return;
+		if (shown?.page || button) hide();
+		if (!button || event.pointerType === "touch" || event.buttons) return;
+		timer = setTimeout(() => say(button), REST);
+	});
+	document.addEventListener("pointerdown", hide, true);
+	document.addEventListener("focusin", ({ target }) => {
+		const button = said(target);
+		if (button?.matches(":focus-visible")) say(button);
+	});
+	document.addEventListener("focusout", ({ target }) => {
+		if (said(target)) hide();
+	});
 	// What it is for went away or changed under it.
 	onFrame(() => {
 		if (!shown) return;
+		if (shown.page) {
+			if (!shown.page.isConnected || shown.page.dataset.tip !== tip.textContent)
+				hide();
+			return;
+		}
 		const { id, name, at } = shown;
 		const now = at
 			? buttonAt(...at)

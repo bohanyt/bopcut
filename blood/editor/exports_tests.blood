@@ -46,8 +46,9 @@ test "the browser surface publishes the clips and a drag as HTML controls, and r
     let app = editor.Editor.open(1000.0, 700.0)
     assert app.open_project(editor.window_tests.sample())
     let first = s.step(mut app, 1000, 0, 0, 0, 0)
-    // The preview, the toolbar and the row at the bottom.
-    assert first.quads > 10 && first.runs > 12 && first.images == 0 && first.surfaces == 3
+    // The preview, the toolbar and the row at the bottom, and five of the frame: the header, the tabs and
+    // the bin, the name of the settings and the settings.
+    assert first.quads > 10 && first.runs > 12 && first.images == 0 && first.surfaces == 8
     let buttons: u64 = 0
     for c in s.controls { if c.role == ui.engine.Role.Button.raw() && (c.flags & ui.SELECTABLE) != 0 { buttons += 1 } }
     assert buttons == 10

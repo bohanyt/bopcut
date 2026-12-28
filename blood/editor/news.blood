@@ -25,6 +25,10 @@ pub enum News {
     Counts { saves: u64, asked: u64, laid: u64 }
     /// Something to tell the user.
     Note { text: str }
+    /// The person's settings as the page kept them, see `shell.Settings.text`.
+    Settings { text: str }
+    /// The key that was pressed for the tool that waits for one, as `shell` writes keys.
+    Key { key: str }
     /// A file was dropped at this point of the window. `ticket` names it until it is open. `drop` is the
     /// same for files that were dropped together, and 0 for one alone.
     Dropped { ticket: u64, name: str, x: f32, y: f32, drop: u64 }

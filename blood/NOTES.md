@@ -46,6 +46,7 @@ node check/frame/module.mjs core.wasm             # frames and sounds out of tha
 node check/exports.mjs                            # the module has what the page calls
 node check/layout.mjs                             # the page reads a frame as the toolkit writes it
 node check/run.mjs                                # clicks through the page in Chrome; names of subjects run only those
+PART=1/3 node check/run.mjs                       # the first of three parts of the subjects, as the build server shares them
 CORE_WASM=core.wasm node check/run.mjs shared     # with the real server of the steps: two tabs and an agent on one project
 sh check/vm-tests.sh                              # the tests of editor/ without a C compiler
 ```
@@ -149,6 +150,19 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - What the page has to know: `Editor.report` after every frame, `plays` for the preview, `wishes` for files only the page can make. What it tells is `News`. A new number in the report goes in `REPORT` of `web/bridge.js` too.
 - `?project=<folder>` opens `project.json` of a folder on the same server, with its files as `media.json` lists them (`web/projects.js`). `?shared=<id>` opens a project of the server of the steps.
 - Every change of the project is a call through `Editor.session`: see "The interface on this host".
+
+## The frame: `shell` and `editor/frame.blood`
+
+- `shell` is data and rules without `ui`: the six editor styles (`styles.blood`: colours, sizes, where things stand, the order of the tools), the keys (`keys.blood`), the words (`words.blood`), the sizes of the places (`frame.blood`), the tabs of the bin (`panels.blood`) and a person's settings (`settings.blood`). `editor` applies it: `Editor.settle_in` makes the theme, the words and the keys from the settings.
+- A new style is a function in `styles.blood` and its line in `KINDS`, `key` and `name`; its keys are a list in `style_keys`, its own names for things lines in `style_names`. Nothing else knows a style by name, and the page knows none: it gets colours and sizes as variables (`Theme.vars`).
+- The own style leaves the timeline where it was before there was a frame, to the point: the header and the places come out of what was the preview's height. `DOWN` in the tests and `TRACKS` in the checks hold that.
+- A text a person reads goes through `s.t("...")`, or `s.fill` for one with `{1}` in it. The English text is the key of the table, so a text that is not in it yet stays English. Reasons why `timeline` refuses are not in the table.
+- Keys: `declare_keys` declares what `Editor.binds` lists, and the page passes on those of `Laid.keys` that the host does not (`web/keys.js`). A new tool with a key is a line in `own_keys`, its name in `tool_name` and in the table, and its message in `tool_msg` (`toolbar.blood`).
+- A person's settings (style, language, dragged lines, changed keys) are one JSON text, `Laid.kept`. The page keeps it in the browser and tells it to every new window (`News.Settings`). Nothing of it is in the project. Changed keys are kept as changes against the style's keys, so they stay on top in every style.
+- A place of the frame is a room the page fills, like the toolbar (`Room` in `parts.blood`, the slots in `frame.blood`). The lines between the places are on the canvas (`draw_hold`); what was dragged is kept as a part of the window, so it holds at any size.
+- When `Laid.acted` goes up the page does what only it can: `act` is "file" (ask for a project file) or "new" (the page in a new tab).
+- A drawing on a button is the page's own (`web/signs.js`). No file of another program is used.
+- Not there yet: the editor does not send `NAME.panel` (`contracts/features.md`), so a place shows the name of its tab and nothing else. The server has no list of its projects, so the page of projects shows the ones this browser opened. The CapCut style's Indonesian names other than "Urungkan" and "Ulangi" are not checked against that program. Its keys A, V, P and N have no tool yet.
 
 ## Text and controls are the page's
 
