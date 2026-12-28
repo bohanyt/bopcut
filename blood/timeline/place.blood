@@ -25,7 +25,7 @@ pub fn add(s: project.Scene, how: How, mut ids: Ids, move clip: project.Clip, to
     let w = work_on(s)
     if clip.id.is_empty() || is_taken(s, w, clip.id) { clip.id = new_clip_id(s, w, mut ids) }
     if shows(clip, s.id) { fail .InsideItself }
-    clip.start = clip.start.max(clock.MediaTime.ZERO)
+    clip.start = clip.start.max(tempo.Time.ZERO)
     let kind = home(clip.content) ?? fail .WrongTrack { clip: clip.content.kind().to_owned(), track: "" }
     let row = match to {
         .Auto => seat(s, mut w, mut ids, move kind, [Span { from: clip.start, to: clip.end() }]),
@@ -66,10 +66,10 @@ priv fn row_index(w: Work, at: Spot, kind: project.TrackKind) -> u64 fails { Ref
 /// Moves clips by the same time, no clip before 0. `to` says where the first of them goes; the others go as
 /// many tracks up or down, or stay on theirs where that is no track for them. Without `to` all stay on their
 /// tracks. The clips left behind stay where they are.
-pub fn move_clips(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by: clock.MediaTime, to: Option<Where>) -> Vec<project.Edit> fails { Refusal } {
+pub fn move_clips(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by: tempo.Time, to: Option<Where>) -> Vec<project.Edit> fails { Refusal } {
     let w = work_on(s)
     let moving = pick(s, w, clips)?
-    if moving.is_empty() || (to.is_none() && by == clock.MediaTime.ZERO) { return [] }
+    if moving.is_empty() || (to.is_none() && by == tempo.Time.ZERO) { return [] }
     let shift = by
     for i in moving { shift = shift.max(w.pieces[i].start.neg()) }
     for i in moving {
@@ -137,18 +137,18 @@ priv fn lead_from_start(mut w: Work, moving: Vec<u64>) {
 }
 
 /// What `insert_on_main` does, and the time of the line that shows where the clips go in.
-pub struct Inserted { pub edits: Vec<project.Edit>, pub line: clock.MediaTime }
+pub struct Inserted { pub edits: Vec<project.Edit>, pub line: tempo.Time }
 
 /// Puts clips on the main track between two others, for a drag there while it closes gaps: before the clip
 /// under the pointer on its first half, after it on its second. They go in together in the order of their
 /// starts, the clips after them make way, and the place they left closes.
-pub fn insert_on_main(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, pointer: clock.MediaTime) -> Inserted fails { Refusal } {
+pub fn insert_on_main(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, pointer: tempo.Time) -> Inserted fails { Refusal } {
     let w = work_on(s)
     let main = main_row(w)
     if w.rows[main].locked { fail .TrackLocked }
     let moving = pick(s, w, clips)?
     moving.sort_by({ a, b => w.pieces[a].start.cmp(w.pieces[b].start) })
-    let length = clock.MediaTime.ZERO
+    let length = tempo.Time.ZERO
     for i in moving {
         if kind_for(s, w, i) != w.rows[main].kind { fail .WrongTrack { clip: clip_of(s, w, i).content.kind().to_owned(), track: w.rows[main].kind.name().to_owned() } }
         length = length.add(w.pieces[i].duration)
@@ -156,11 +156,11 @@ pub fn insert_on_main(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>,
     let before = on_row(w, main)
     let rest = before.clone()
     rest.retain({ i => !moving.contains(i) })
-    let at = rest.find_index({ i => pointer.sub(w.pieces[i].start).ticks < w.pieces[i].duration.ticks / 2 }) ?? rest.len()
+    let at = rest.find_index({ i => pointer.sub(w.pieces[i].start) < w.pieces[i].duration.div(2) }) ?? rest.len()
     let after = at == rest.len() || pointer < w.pieces[rest[at]].start
     // The clips close up over the place that `moving` left, and make way from `at` on.
-    let line = clock.MediaTime.ZERO
-    let shift = clock.MediaTime.ZERO
+    let line = tempo.Time.ZERO
+    let shift = tempo.Time.ZERO
     let order: Vec<u64> = []
     let left: u64 = 0
     for k in 0..rest.len() {
@@ -175,7 +175,7 @@ pub fn insert_on_main(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>,
         }
         let by = if k >= at { shift.add(length) } else { shift }
         order.push(rest[k])
-        if by != clock.MediaTime.ZERO && w.pieces[rest[k]].locked { fail .LockedInTheWay }
+        if by != tempo.Time.ZERO && w.pieces[rest[k]].locked { fail .LockedInTheWay }
         carry(mut w, rest[k], by)
         if after && k + 1 == at { line = end_of(w.pieces[rest[k]]) }
     }

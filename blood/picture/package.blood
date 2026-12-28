@@ -3,5 +3,5 @@
 Package {
     name: "picture"
     caps: []
-    deps: [Dep { name: "clock" }, Dep { name: "project" }]
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }]
 }

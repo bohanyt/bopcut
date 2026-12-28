@@ -32,7 +32,7 @@ pub fn open(text: str) -> Project fails { Damage } {
     let n = doc.root()
     check_version(mut r, n)?
     need_fields(r, n, ["metadata"])?
-    let p = Project { metadata: Metadata { id: "" }, scenes: [], settings: Settings { fps: clock.FrameRate.FPS_30, canvas: DEFAULT_CANVAS } }
+    let p = Project { metadata: Metadata { id: "" }, scenes: [], settings: Settings { fps: tempo.Rate.AT_30, canvas: DEFAULT_CANVAS } }
     p.layout = read_fields(mut r, n, PROJECT_FIELDS) { r, key, at =>
         match key {
             "metadata" => p.metadata = read_metadata(mut r, at)?,

@@ -131,7 +131,7 @@ pub fn wishes(handle: u64, mut out: [u8]) -> u32 {
 @export("project_surface")
 pub fn project_text(handle: u64, mut out: [u8]) -> u32 {
     let p = std.hot.box_take<Page>(handle)
-    if out.is_empty() { p.text = project.save(p.app.p) }
+    if out.is_empty() { p.text = project.save(p.app.work.project) }
     let size = copy(p.text, mut out)
     if !out.is_empty() { p.text = "" }
     std.hot.box_put<Page>(handle, move p)

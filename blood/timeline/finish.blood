@@ -16,7 +16,7 @@ priv fn clear_spans(w: Work, freed: Vec<Span>, pieces: Vec<u64>) -> Vec<Span> {
     let spans = freed.clone()
     spans.sort_by({ a, b => a.from.cmp(b.from) })
     let out: Vec<Span> = []
-    let done = clock.MediaTime { ticks: std.i64.MIN }
+    let done = tempo.Time.LEAST
     for x in spans {
         let from = done.max(x.from)
         for i in pieces {
@@ -76,19 +76,19 @@ priv fn close_freed(s: project.Scene, mut w: Work) {
         if w.rows[row].freed.is_empty() { continue }
         let pieces = on_row(w, row)
         let clear = clear_spans(w, w.rows[row].freed, pieces)
-        let shift = clock.MediaTime.ZERO
+        let shift = tempo.Time.ZERO
         let next: u64 = 0
         for i in pieces {
             while next < clear.len() && clear[next].to <= w.pieces[i].start {
                 shift = shift.add(clear[next].to.sub(clear[next].from))
                 next += 1
             }
-            if is_wall(s, w, i) { shift = clock.MediaTime.ZERO } else { carry(mut w, i, shift.neg()) }
+            if is_wall(s, w, i) { shift = tempo.Time.ZERO } else { carry(mut w, i, shift.neg()) }
         }
     }
 }
 
-priv fn carry(mut w: Work, i: u64, by: clock.MediaTime) {
+priv fn carry(mut w: Work, i: u64, by: tempo.Time) {
     w.pieces[i].start = w.pieces[i].start.add(by)
     w.pieces[i].carried = w.pieces[i].carried.add(by)
 }
@@ -101,7 +101,7 @@ priv fn start_main(s: project.Scene, mut w: Work) {
     if pieces.is_empty() { return }
     let first = w.pieces[pieces[0]].start
     if w.pieces[pieces[0]].placed { return carry(mut w, pieces[0], first.neg()) }
-    let was: Option<clock.MediaTime> = .None
+    let was: Option<tempo.Time> = .None
     for c in s.tracks.main.clips { if was is .Some(x) { was = .Some(x.min(c.start)) } else { was = .Some(c.start) } }
     if was is .Some(x) && first <= x { return }
     for i in pieces {
@@ -127,7 +127,7 @@ priv fn met_before(s: project.Scene, w: Work, a: u64, b: u64) -> bool {
 /// The clip of the scene that a piece is, or was cut off from.
 priv fn first_piece(w: Work, i: u64) -> Option<u64> { if i < w.old { .Some(i) } else { w.pieces[i].cut_from } }
 
-priv fn shared_time(a: clock.MediaTime, a_end: clock.MediaTime, b: clock.MediaTime, b_end: clock.MediaTime) -> clock.MediaTime { a_end.min(b_end).sub(a.max(b)).max(clock.MediaTime.ZERO) }
+priv fn shared_time(a: tempo.Time, a_end: tempo.Time, b: tempo.Time, b_end: tempo.Time) -> tempo.Time { a_end.min(b_end).sub(a.max(b)).max(tempo.Time.ZERO) }
 
 /// Whether the piece is on another one that it wasn't on before.
 priv fn collides(s: project.Scene, w: Work, i: u64) -> bool {
@@ -192,12 +192,12 @@ priv fn edits_of(s: project.Scene, mut w: Work) -> Vec<project.Edit> {
         }
         below = .Some(row)
     }
-    for i in 0..w.old { if w.pieces[i].gone { emit_clip_gone(mut e, w.rows[w.pieces[i].was].id, w.pieces[i].id) } }
+    for i in 0..w.old { if w.pieces[i].gone { emit_clip_gone(mut e, w.pieces[i].id) } }
     for i in 0..w.pieces.len() {
         let p = w.pieces[i]
         if p.gone { continue }
         let track = w.rows[p.row].id
-        if i >= w.old { emit_clip(mut e, track, whole_clip(s, w, i)) } else if w.rows[w.pieces[i].was].id != track { emit_clip_move(mut e, p.id, w.rows[w.pieces[i].was].id, track) }
+        if i >= w.old { emit_clip(mut e, track, whole_clip(s, w, i)) } else if w.rows[w.pieces[i].was].id != track { emit_clip_move(mut e, p.id, track) }
     }
     for i in 0..w.old {
         let p = w.pieces[i]

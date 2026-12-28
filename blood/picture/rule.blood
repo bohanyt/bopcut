@@ -22,7 +22,7 @@ priv fn ruled(keys: [project.Keyframe], c: project.Channel, time: f64, rest: f64
 priv fn setting(rule: project.Params, key: str) -> f64 { rule.number(key) ?? 0.0 }
 
 /// Ticks in a second.
-priv const TICKS: f64 = 120000.0
+priv const TICKS: f64 = tempo.SECOND.to_f64()
 
 /// The moment within the keys that shows at `time`. Before the first key a loop hasn't begun.
 priv fn looped(keys: [project.Keyframe], time: f64, mirror: bool) -> f64 {

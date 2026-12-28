@@ -117,7 +117,7 @@ priv fn talk() -> project.Project {
     c.content = .Compound { scene: "talk", angle: .Some("one") }
     c.duration = sec(60.0)
     c.source_duration = .Some(sec(60.0))
-    c.trim_end = clock.MediaTime.ZERO
+    c.trim_end = tempo.Time.ZERO
     p.scenes[0].tracks.main.clips[0] = move c
     let inner = scene_of("video one: host 0-60\nvideo two: guest 4.5-54.5\nmain empty:\naudio mic: voice 0-60")
     inner.id = "talk"

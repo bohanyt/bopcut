@@ -7,7 +7,7 @@ pub enum Ripple { Off, Main, All }
 
 @derive(Copy)
 pub struct How {
-    pub fps: clock.FrameRate
+    pub fps: tempo.Rate
     pub ripple: Ripple = .Off
     /// Whose action it is: a person's leaves marks, see `Clip.human_fields`.
     pub by: By = .Person
@@ -19,9 +19,9 @@ pub fn How.of(p: project.Project) -> How {
 }
 
 /// The length of one frame. An impossible frame rate counts as 30.
-pub fn How.frame(how: How) -> clock.MediaTime { clock.MediaTime { ticks: std.num.max(how.fps.ticks_per_frame() ?? 4000, 1) } }
+pub fn How.frame(how: How) -> tempo.Time { how.fps.grid().frame() }
 
-priv fn on_frame(how: How, time: clock.MediaTime) -> clock.MediaTime { time.round_to_frame(how.fps) ?? time }
+priv fn on_frame(how: How, time: tempo.Time) -> tempo.Time { how.fps.grid().nearest(time) }
 
 priv fn ripples(how: How, layer: Layer) -> bool {
     match how.ripple { .Off => false, .Main => layer == .Main, .All => true }

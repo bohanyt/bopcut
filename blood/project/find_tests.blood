@@ -1,7 +1,7 @@
 /// Finding things in the project with everything.
 namespace project
 
-priv fn at(ticks: i64) -> clock.MediaTime { clock.MediaTime { ticks } }
+priv fn at(ticks: i64) -> tempo.Time { tempo.Time { ticks } }
 
 priv fn here(move from: ReferenceFrom) -> Reference { Reference { scene: "s-main", from } }
 
@@ -46,7 +46,7 @@ test "clips at a time" {
 test "how long a scene is" {
     let p = open(samples.EVERYTHING)?
     assert p.scenes[0].duration() == at(960_000) && p.scenes[1].duration() == at(360_000)
-    assert open(samples.EMPTY)?.scenes[0].duration() == clock.MediaTime.ZERO
+    assert open(samples.EMPTY)?.scenes[0].duration() == tempo.Time.ZERO
 }
 
 test "the media a project uses" {
@@ -60,7 +60,7 @@ test "what refers to a clip" {
     let p = open(samples.EVERYTHING)?
     assert p.references("s-main", "c-video") == [
         here(.Caption("c-caption")), here(.Attached("c-sticker")), here(.TransitionFrom("c-graphic"))
-        here(.Group("c-image")), here(.Setting { clip: "c-image", path: "opacity" }), here(.Note(1)),
+        here(.Group("c-image")), here(.Setting { clip: "c-image", path: "opacity" }), here(.Note("n1")),
     ]
     assert p.references("s-main", "c-image") == [here(.Attached("c-sticker")), here(.TransitionInto("c-graphic")), here(.Group("c-video"))]
     assert p.references("s-cam", "c-cam-1") == [here(.Compound("c-compound"))]
@@ -96,4 +96,26 @@ test "keyframes with the same content are equal" {
         }
     }
     assert found > 0
+}
+
+test "notes have a key: their id, or a name made for an old note without one" {
+    let p = open(samples.EVERYTHING)?
+    let s = p.scenes[0]
+    assert s.notes[0].key == "~0" && s.notes[1].key == "n1"
+    assert s.note_index("n1") == .Some(1) && s.note_index("~0") == .Some(0) && s.note("n9").is_none()
+    assert s.track_of("c-sticker") == .Some("t-graphic") && s.track_of("nobody").is_none()
+    // The key is not in the file.
+    let text = samples.compact(samples.EVERYTHING)
+    assert save(open(text)?) == text
+}
+
+test "the spot that puts a track at a place" {
+    let p = open(samples.EVERYTHING)?
+    let s = p.scenes[0]
+    assert s.spot_at(.Overlay(0), "") == .Some(TrackSpot { layer: .Overlay, before: .Some("t-text") })
+    assert s.spot_at(.Overlay(4), "") == .Some(TrackSpot { layer: .Overlay, before: .None })
+    // Counted without the track that moves.
+    assert s.spot_at(.Overlay(1), "t-text") == .Some(TrackSpot { layer: .Overlay, before: .Some("t-effect") })
+    assert s.spot_at(.Audio(0), "") == .Some(TrackSpot { layer: .Audio, before: .Some("t-audio") })
+    assert s.spot_at(.Main, "").is_none()
 }

@@ -6,12 +6,12 @@ pub struct Clip {
     pub content: Content
     pub name: str = ""
     /// Where it starts on the timeline, and how long it plays there.
-    pub start: clock.MediaTime = clock.MediaTime.ZERO
-    pub duration: clock.MediaTime = clock.MediaTime.ZERO
+    pub start: tempo.Time = tempo.Time.ZERO
+    pub duration: tempo.Time = tempo.Time.ZERO
     /// How much of its media is cut off at both ends, and how long that media is.
-    pub trim_start: clock.MediaTime = clock.MediaTime.ZERO
-    pub trim_end: clock.MediaTime = clock.MediaTime.ZERO
-    pub source_duration: Option<clock.MediaTime> = .None
+    pub trim_start: tempo.Time = tempo.Time.ZERO
+    pub trim_end: tempo.Time = tempo.Time.ZERO
+    pub source_duration: Option<tempo.Time> = .None
     pub params: Params = Params {}
     pub animations: Vec<Animation> = []
     pub effects: Vec<Effect> = []
@@ -60,10 +60,10 @@ pub enum Content {
     Other { kind: str }
 }
 
-pub fn Clip.end(c: Clip) -> clock.MediaTime { c.start.add(c.duration) }
+pub fn Clip.end(c: Clip) -> tempo.Time { c.start.add(c.duration) }
 
 /// Whether it plays at `time`: from its start up to, but not at, its end.
-pub fn Clip.is_at(c: Clip, time: clock.MediaTime) -> bool { c.start <= time && time < c.end() }
+pub fn Clip.is_at(c: Clip, time: tempo.Time) -> bool { c.start <= time && time < c.end() }
 
 /// The file it plays.
 pub fn Clip.media(c: Clip) -> Option<view str> { c.content.field("mediaId") }
@@ -193,8 +193,8 @@ priv fn write_clip(mut w: Writer, c: Clip) {
             "name" => if wants(w, !c.name.is_empty()) { write_text(mut w, c.name) },
             "startTime" => write_time(mut w, c.start),
             "duration" => write_time(mut w, c.duration),
-            "trimStart" => if wants(w, c.trim_start != clock.MediaTime.ZERO) { write_time(mut w, c.trim_start) },
-            "trimEnd" => if wants(w, c.trim_end != clock.MediaTime.ZERO) { write_time(mut w, c.trim_end) },
+            "trimStart" => if wants(w, c.trim_start != tempo.Time.ZERO) { write_time(mut w, c.trim_start) },
+            "trimEnd" => if wants(w, c.trim_end != tempo.Time.ZERO) { write_time(mut w, c.trim_end) },
             "sourceDuration" => write_time_opt(mut w, c.source_duration),
             "params" => if wants(w, !c.params.is_empty()) { write_params(mut w, c.params) },
             "animations" => if w.listed || !c.animations.is_empty() { write_animations(mut w, c.animations) },

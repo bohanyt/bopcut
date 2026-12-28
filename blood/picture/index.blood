@@ -62,7 +62,7 @@ priv fn follow_scene(mut ix: SceneIndex, s: project.Scene) {
 }
 
 /// The clips that play at `time`, by their places in the track's list, in the order they start.
-priv fn playing(ix: TrackIndex, clips: [project.Clip], time: clock.MediaTime) -> Vec<u64> { playing_in(ix, clips, time.ticks, time.ticks + 1) }
+priv fn playing(ix: TrackIndex, clips: [project.Clip], time: tempo.Time) -> Vec<u64> { playing_in(ix, clips, time.ticks, time.ticks + 1) }
 
 /// The clips that play anywhere from `from` up to, but not at, `to`.
 priv fn playing_in(ix: TrackIndex, clips: [project.Clip], from: i64, to: i64) -> Vec<u64> {

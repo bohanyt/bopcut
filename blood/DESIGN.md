@@ -32,28 +32,33 @@ Proof 2 ran five cases on the package as committed, in Blood's VM. All five end 
 | A person adds an effect, an agent adds another to the same clip, Undo | Both effects go. Effects change as one whole list. |
 | An edit made for an older state arrives late | It applies with no sign that anything changed in between. |
 
-### Decision: change `project` now
+### Decision: change `project` now (built: `step.blood`, `log.blood`, `client.blood`)
 
-- **Ids, not places.** An edit names its track, clip, note, effect, mask and keyframe by id. Where order matters (tracks, effects), a new item says which id it goes before, or the end. A clip's index in its track is storage only (the file keeps clips in any order): a new clip goes to the end, and the reverse edit carries the old index as a hint, used when it still fits. So undo is still byte-exact when nobody interfered, and still works when somebody did.
-- **Notes without an id** get one in memory when the file opens. It is written only when that note changes.
-- **Lists change one item at a time:** add, remove or change one effect, mask, keyframe or link. Settings already do (`Param` by key).
-- **`was` on every edit that sets a value:** the value the writer saw. A reverse edit gets it for free: it is the value just set. Applying is `strict` (refused with `Changed` when `was` no longer matches) or `forced`.
-- **`Step { id, writer, base, label, edits }`** is the unit: all or none. `writer` is a tab or an agent; `base` is the revision it was made for.
-- **JSON for `Edit` and `Step`**, derived, with a test that every edit survives the round trip. This is the line format of the log, the wire and the journal.
-- **Undo is per writer.** `History` keeps each step with its reverse. Undo makes a new step from the reverse of that writer's newest step that is not undone, applied `strict`. When it is refused, the step stays in the history and the person is told what changed. One writer alone behaves exactly as now. Rejecting one agent edit is the same call with another writer's step.
-- **A drag stays in its tab** until the pointer lets go; then it is one step. `History.again` keeps its job.
+- **Ids, not places.** An edit names its track, clip, note, effect, mask and keyframe by id. Where a new thing goes in its list is a wish (the id it goes before, or an index as a hint); when that place is gone it goes to the end and is never refused for it. The file keeps clips in any order, so this loses nothing.
+- **Notes without an id** get a key in memory when the file opens. The file is not changed for it.
+- **Lists change one item at a time:** one effect, mask, keyframe or link. Settings already do.
+- **A step says what it replaces.** `Step { writer, seq, base, label, mode, origin, edits, back }`: `back` holds, for each edit, the edit that takes it back as the writer saw it (the old name, the removed clip). That is the `was` of the first draft, with no second vocabulary: the log applies an edit, gets its own reverse, and compares the two without their place wishes.
+- **Conflicts are judged per field or per thing that is gone, never by revision.** `base` only helps to say who changed something since. A writer is never stopped because another one edits something else.
+- **Strict or forced.** Strict: a field that is not what `back` says refuses the step, with the field's name, the writer in the way and the value there now. Forced: the step is applied and the answer names what it wrote over. A thing that is gone refuses the step in both modes, and a step is applied whole or not at all in both: the page takes its own version back and tells the person. Two tabs of one person are two forced writers: the last one wins and is told.
+- **Undo is a step of its writer** that does `back` and says it replaces the step's edits. So another writer's later change makes a strict undo refuse, with the reason, and the step stays in the history. The person can undo by force, or pass over it: older steps are then reachable, and the passed step stays done and can be taken up again. After a forced step wrote over somebody's change, undoing it puts that change back, and that writer's own undo is exact again.
+- **A removed clip returns with its track.** The reverse of a removal carries the track without its clips and where it was. When the track is gone the undo brings it back; taking that back takes the track too.
+- **A drag is an open step:** it stays in its tab, follows other writers' steps while it is open, and is sent as one step when it ends. When its clip is deleted meanwhile it ends refused, and the person is told.
+- **JSON under a format number** (`"v":1`), frozen: `NOTES.md` has it field by field. A record inside an edit is written as the file writes it, plus one marker (`"~tail"`) before the fields its file does not have, so that every writer holds the record exactly as its maker does and saves the same bytes after any later edit.
+- **Every edit is read back from its JSON before it is applied,** also by its maker. So what a file can't hold (a time past 2^53 − 1, a setting that is no JSON, a scene with one clip id twice) is refused before it reaches the project, and no writer holds another form than the others.
 
-Cost: the edit types and their tests are written again, and `timeline` (about 1,000 lines so far) follows. Each day adds code that leans on places.
+Cost, measured in the VM on 3,000 clips: one edit and its undo take under 3,000 steps as before; written and read as JSON, 20,000 to 40,000, and at most 40 allocations either way. Neither grows with the project. Each step of another writer makes a page apply its unanswered steps again, so a page with many of those pays for each: bench that natively (see `NOTES.md`).
 
-Turned down: a CRDT (the file form and exact undo get hard, and the gain over a local server is nothing); a lock where only one writer edits (today's rule for tabs; agents would wait while a person works, which the feature list promises they do not); merging whole files on save (loses work, cannot undo).
+Turned down: a CRDT (the file form and exact undo get hard, and the gain over a local server is nothing); a lock where only one writer edits (today's rule for tabs; agents would wait while a person works, which the feature list promises they do not); merging whole files on save (loses work, cannot undo); a `was` value beside each edit (a second vocabulary, and nothing it says that the reverse edit does not).
 
 ### Decision: the server orders the steps
 
 The server keeps each open project in memory, in the same `core` wasm the page runs. A writer sends a step. The server applies it and answers its number, or the refusal. Accepted steps go to a log beside the project file and to the other writers. The server alone writes the file, whole, by rename.
 
 - **The person never waits.** The page applies its own step at once. When the answer differs (somebody was first), it takes its unanswered steps back, applies the server's, and applies its own again.
-- **A person's step is forced; an agent's is strict.** An agent that meets a field a person changed since its base is refused and told what changed. That is today's promise that an agent never pushes a person's edit away.
-- **Page and server must run the same build.** They compare the hash of `core.wasm` on connect; a page with another build reloads.
+- **A person's step is forced; an agent's is strict.** An agent that meets a field a person changed is refused and told what changed and what is there now. That is today's promise that an agent never pushes a person's edit away. A person who writes over an agent's change is told so.
+- **A step has an id: its writer and that writer's count.** A step that is sent twice is taken once, and a gap in the counts is asked for again. So sending again after a lost connection, a reload or a crash is always safe.
+- **The log and the journal shrink with every save, by number:** a save holds the project as of step N, and the steps up to N are let go.
+- **Page and server must run the same build.** They compare the hash of `core.wasm` on connect. A page with another build first puts its unanswered steps into the browser's storage, outside wasm, then reloads and sends them again. So an update while somebody edits loses nothing.
 
 Cost: a round trip to the local server for every step (under a millisecond), and one more copy of the open project in memory. Turned down: the page as the owner of the project, as today. Agents then need an open tab or a hidden browser to change anything, and two tabs need a lock.
 
@@ -63,20 +68,24 @@ Cost: a round trip to the local server for every step (under a millisecond), and
 
 | Module | Packages | Runs |
 |---|---|---|
-| `core.wasm` | `clock`, `project`, `timeline`, `picture`, later the agents' operations and checks | In the server; in the export worker |
+| `core.wasm` | `tempo`, `project`, `timeline`, `picture`, later the agents' operations and checks | In the server; in the export worker |
 | `editor.wasm` | all of `core`, plus `editor` and the toolkit | The page's main thread |
 
 `editor.wasm` links `core` in instead of talking to a second module: the timeline reads thousands of clips each frame, and two modules share no memory. The price is that a trap in drawing code ends the module that holds the project. The journal pays for that (below).
 
 **No imports.** Both trial modules import nothing; keep it so. A module takes bytes and answers bytes. Everything the browser does is asked for in the answer, never called.
 
-### The journal, and what a trap does
+### The journal, and what a trap does (built: `core/`, `web/host/`)
 
 Proof 1: after one trap inside a call, every later call on that project traps too (`unreachable`). The module itself still opens another project. Blood checks arithmetic and indexes, so a mistake that would be one failed handler in JavaScript ends the module here.
 
-- The page keeps the text of the last save and the steps since, as bytes, outside wasm.
-- On a trap: read the trap record (kind, expression, function), start a new module, open the text, play the steps except the one that trapped, and tell the person in one line. For 3,000 clips that is about 0.3 s.
-- The same record, with the build's hash and the journal, is a file that replays the crash in the VM. It stays on the person's computer.
+- **One way in.** A module takes a call as bytes and answers bytes, under a format number: one line of JSON, then bytes that pass as they are. The same calls serve the page (a writer), the server (the log) and a tool. Nothing a caller sends may trap, and the same calls in the same order give the same answers.
+- **The journal is the calls.** The host keeps the call that opened the project and every call since that changed it, as bytes, outside wasm. Played into a new module they give the project back with its undo history and the steps that wait for the server. The first draft kept "the text and the steps since"; calls are simpler and also bring back a drag that was open.
+- **It shrinks.** A page cuts its journal when none of its steps waits for the server: the text as it is, the counts and the history become the new start. The server cuts its journal by number with every stored save, as the log does.
+- **On a trap:** read the trap record (kind, expression, function), write the crash file, start a new module, play the journal, and tell the person in one line.
+- **What is left out.** A call of the person that trapped while it was applied, and only that one. A step the server accepted is never left out: when the page traps on one, it takes the server's text instead of its own, keeps its history, and its own unanswered steps wait again and are sent again under the same ids. A step that traps in the server is refused there and counts as answered. A trap in drawing or in a read leaves out nothing.
+- **One edge is left.** When the server refused a step while its page could not hear it (the page was loading again), the step stays in that page's history. Its undo is then refused with the reason, and the person can pass over it.
+- **The crash file** is the build's hash, the record, the journal and the call that trapped. A script turns it into a test that plays the same calls in the compiler's VM. It holds the person's project and stays on their computer.
 
 ### What stays in JavaScript
 
@@ -101,7 +110,7 @@ Workers: export (its own `core`, an offscreen canvas, the encoder); decode, thum
 ### Memory
 
 - Opening takes about 13 times the file in wasm memory at its peak: 4.7 MB of text made 69 MB, 15.8 MB made 219 MB, 49.7 MB made 723 MB. Wasm memory never shrinks, and 32-bit wasm ends at 4 GB.
-- The runtime grows memory in small steps, and the browser pays for each. A 15.8 MB file opened in 4.0 s; with the memory grown first by the page, in 0.34 s. **The host grows memory ahead**, by the file's size times 14 before an open and in steps of at least 16 MB after.
+- The runtime grows memory in small steps, and the browser pays for each. A 15.8 MB file opened in 4.0 s; with the memory grown first by the page, in 0.34 s. **The host grows memory ahead**, by the file's size times 16 before an open and in steps of at least 16 MB after. Sixteen, not fourteen: how much a file takes depends on how many clips are in a megabyte, and made-up files took between 11 and 16 times their size.
 - Over 40 rounds of open, 9,048 edits, undo, save and close, memory stayed at 69.2 MB. Over 300,000 interface steps with scrolling it stayed at 5.13 MB. Nothing leaks in what exists.
 
 ## 3. Drawing the interface
@@ -113,7 +122,9 @@ It was made for native windows; the browser host is its youngest part. Our trial
 ### Decision: canvas for the work surfaces, the page for text
 
 - **Canvas, from the toolkit's draw list:** timeline, ruler, waveforms, keyframe lanes, curves, meters, the handles over the preview. Dense, custom, pointer-heavy. This is where a canvas wins.
-- **Page elements, from the same Blood view tree:** every text, every field, menus, dialogs, lists, tooltips. Blood lays out boxes and says what text goes in which box in which style; the host puts real elements there. The browser shapes, falls back between fonts, draws emoji, cuts with "…", selects, zooms, translates and reads aloud.
+- **Page elements, from the same Blood view tree:** panels, menus, dialogs, fields, lists and tooltips, entirely. Blood lays out boxes and says what text goes in which box in which style; the host puts real elements there. The browser shapes, falls back between fonts, draws emoji, cuts with "…", selects, zooms, translates and reads aloud.
+- **Names on the timeline canvas** (a clip's name, a track's label) are drawn there by the browser as whole strings: measured whole, kept by text and style, and cut where the browser's own grapheme segments end. No page element per clip.
+- **One owner of focus: the page's.** The canvas takes focus as one element and says which clip is current; it never keeps a second focus of its own.
 - **Blood never adds letters up.** Where layout needs a width, the host measures the whole text once and answers it; until then Blood uses a guess and lays out again. Proof 3 is why:
 
 | Text | Letters added up, against the width drawn | Cuts that fall inside one character |
@@ -131,7 +142,7 @@ It was made for native windows; the browser host is its youngest part. Our trial
 - **Screen readers:** the timeline is a grid of rows and clips that take focus; every command has a key. Check: the accessibility tree has a name for every control, and a script edits a clip with keys alone.
 - **Styles:** one `Style` value holds the colours, sizes and shapes, the panel layout, the names (V1 or Main), the keys and a few behaviours (ripple, playing a transition). The six styles are six values of it. It gives the toolkit its tokens and the page its CSS variables from one table. No style is a branch in code.
 - **Phones:** native scrolling and the on-screen keyboard come with page elements. The phone layout is its own package and no gate for the desktop.
-- **No graphics card:** the toolkit's Canvas 2D path, which CI uses too, because its machines lose the device. After a lost device the page builds the renderer again, and stays on Canvas 2D after the second loss.
+- **No graphics card:** the toolkit's Canvas 2D path, which CI uses too, because its machines lose the device. After a lost device the page builds the renderer again, and stays on Canvas 2D after the third loss.
 
 ### Our changes to the toolkit
 
@@ -146,6 +157,9 @@ The first package of the interface settles how far the page layer goes: one pane
 ## 4. Drawing the video
 
 - **`picture` answers a frame as data:** the layers in order, each with its media id and source time, a transform, opacity, blend, crop, masks, its effects with their values, and for a transition both sides and how far it is. For sound: which clips, how loud, through which effects. It imports no interface and runs in the page, the worker and the server alike.
+- **The request for a frame says its quality:** preview or export. Export takes the exact source frame and all the moments of its motion blur; preview takes the nearest decoded frame and one moment. "The same bytes" is promised for export quality only.
+- **One rule from a time to a source frame:** the frame shown at media time `t` is the last one whose timestamp, rounded to ticks, is at or before `t`. Preview, export and the golden frames use this one rule.
+- **One working colour space:** layers are blended in their plain 8-bit display values, without conversion, as the old editor does. Changing that is its own decision, with new golden frames.
 - **One player** in JavaScript draws that answer with WebGPU. The preview gives it the page's canvas, the frames the decoder has, and a smaller size. The export gives it an offscreen canvas in a worker, waits for the exact frame, and encodes. Same code, same shaders.
 - **Shaders:** the old editor has 43 WGSL files with 2,126 lines: 20 for effects, 12 for transitions, 6 for layers and blending, 3 for mask distances, 2 helpers. Nine were there at the fork. All are written new from their maths (a separable blur, the standard blend modes, a LUT lookup, a distance by jump flooding): about a day for one package. The six Rust crates behind them (8,365 lines, all six from before the fork) go; `picture`, the player and the new shaders take their place.
 - **3D** stays with its library. `picture` gives the scene (models by id, poses at that time, camera, lights); the 3D code draws it into a texture, which is a layer like any other.
@@ -160,7 +174,7 @@ Cost: glyph edges differ between systems, so goldens need a tolerance. Turned do
 
 Facts from the history: all 31 converters, formats 0 to 31, were written before the fork. The fork's first day was at format 31, and projects moved from the browser to folders on disk the day after. So **no project on disk can be older than 31**; a file of format 1 to 30 exists only in the browser storage of the editor from before the fork. The 199 real files tried are all 31 or 32.
 
-**Decision: do not convert formats 1 to 30 now.** `open` keeps refusing them, with a message that names the last release that converts. A `scan` command counts the files in a data folder by format, on that computer, so the number is known before the switch. The converters are 4,887 lines of OpenCut's code, and a converter is defined by what the old code did: the one place where writing it new is hardest.
+**Decision: do not convert formats 1 to 30 now.** `open` keeps refusing them, with a message that names the last release that converts. A `scan` command counts the files in a data folder by format, on that computer, so the number is known before the switch. The converters are 4,936 lines of OpenCut's code (about 6,200 with the code around them, tests not counted), and a converter is defined by what the old code did: the one place where writing it new is hardest.
 
 If `scan` ever finds one: a package `old`, pure functions from JSON to JSON, written from a description of each step, and proven by feeding made-up old projects to the old converter as a black box in CI and comparing.
 
@@ -180,13 +194,16 @@ If `scan` ever finds one: a package `old`, pure functions from JSON to JSON, wri
 
 | Package | Border | Done when |
 |---|---|---|
-| F1 Steps | `project`: ids, `was`, item edits, `Step`, JSON, undo per writer | The five cases of proof 2 end right; random steps of three writers, in any order of arrival, give the same file on every side; every edit round-trips through JSON; the 199 files still save byte for byte |
-| F2 Host and journal | `web`: memory ahead, trap, replay, build hash | A trap forced at a random step, 10,000 times: no answered step is ever lost; a 16 MB file opens under 0.5 s |
+| F1 Steps (built) | `project`: ids, item edits, `Step`, its JSON, the log, the writer's side, undo per writer | The five cases of proof 2 end right; random steps of three writers, in any order of arrival, give the same file on every side; every edit round-trips through JSON; the 199 files still save byte for byte |
+| F1b Contracts | The frozen answer of `picture` for one frame; how a feature package adds its messages | F4 and the feature packages start from a written contract with samples, not from each other's code |
+| F2 Host and journal (built) | `core`: one project behind calls and answers. `web/host`: memory ahead, the journal, trap, replay, build hash, crash file | A trap forced at a random call, 10,000 times: no answered step is ever lost; a 16 MB file opens under 0.5 s; two hosts and a log end with the same text; 40 rounds of open and close leak nothing; a damaged file gives its reason |
 | F3 Server | `core.wasm` in the server: log, step API, file writes | The file on disk equals the log played from the start; an agent and two tabs edit one project in a test |
 | F4 Player | The frame format, the player, the golden harness | Ten sample timelines within tolerance of the old renderer; preview and export of one frame are the same bytes |
 | F5 Interface host | The own host; one panel, menu and dialog both ways | Arabic, Hindi and emoji in a field and a label match the browser's own drawing; every control named; scrolling 3,000 clips with pictures under 16.7 ms a frame |
 
-F1 comes first. F2, F4 and F5 can start beside it; F3 needs F1.
+F1 comes first. F2 and F5 can start beside it; F3 needs F1, and F4 needs the frame contract of F1b.
+
+A feature package adds no edit of its own: it builds steps from the edits of `project`, and keeps its data in a clip's settings. A new kind of edit is a change to `project` in five places (`NOTES.md`). Its messages go by its own prefix, and it is listed once, in a file a script writes from the workspace's members, so no feature touches another's file.
 
 ### Features, in parallel after the foundation
 
@@ -236,7 +253,7 @@ Likely and bad are my judgement. Each has the cheapest early test and the point 
 
 ### 7.1 The old editor grows faster than the new one catches up (likeliest)
 
-In the last 14 days `main` took 476 commits and 189,526 added lines: about 15,000 changed lines a day. It has 955 test files with about 7,000 tests, and 102 bullets on the features page, some of them very deep (characters that act, block buildings). "The old editor stays until the new one can do the same" chases a target that moves this fast, with every feature needed twice meanwhile.
+In the last 14 days `main` took 476 commits and 189,526 added lines: about 15,000 changed lines a day. It has about 945 test files with about 7,000 tests, and 102 bullets on the features page, some of them very deep (characters that act, block buildings). "The old editor stays until the new one can do the same" chases a target that moves this fast, with every feature needed twice meanwhile.
 
 - **Likely:** high. **Bad:** the rewrite never ships, and the effort is lost.
 - **Test:** each day, rows of the parity list closed against rows `main` added.

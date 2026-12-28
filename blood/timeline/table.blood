@@ -6,7 +6,7 @@ namespace timeline
 priv enum Layer { Overlay, Main, Audio }
 
 @derive(Copy)
-priv struct Span { from: clock.MediaTime, to: clock.MediaTime }
+priv struct Span { from: tempo.Time, to: tempo.Time }
 
 priv struct Row {
     /// Where it is in the scene. A new one isn't there yet.
@@ -35,10 +35,10 @@ priv struct Piece {
     row: u64
     /// The row it is on in the scene.
     was: u64
-    start: clock.MediaTime
-    duration: clock.MediaTime
-    trim_start: clock.MediaTime
-    trim_end: clock.MediaTime
+    start: tempo.Time
+    duration: tempo.Time
+    trim_start: tempo.Time
+    trim_end: tempo.Time
     locked: bool = false
     /// The piece it was cut off from.
     cut_from: Option<u64> = .None
@@ -52,7 +52,7 @@ priv struct Piece {
     /// It follows another clip and may need another track for that.
     follows: bool = false
     /// How far it moved to close up or to make way.
-    carried: clock.MediaTime = clock.MediaTime.ZERO
+    carried: tempo.Time = tempo.Time.ZERO
 }
 
 priv struct Work {
@@ -84,7 +84,7 @@ priv fn work_on(s: project.Scene) -> Work {
     w
 }
 
-priv fn end_of(p: Piece) -> clock.MediaTime { p.start.add(p.duration) }
+priv fn end_of(p: Piece) -> tempo.Time { p.start.add(p.duration) }
 
 /// The clip as the scene has it.
 priv fn old_clip(s: project.Scene, w: Work, i: u64) -> view project.Clip from { s } { clip_from(s, place_of(w, i)) }
@@ -164,7 +164,7 @@ priv fn kind_for(s: project.Scene, w: Work, i: u64) -> project.TrackKind {
 priv const NOWHERE: u64 = std.u64.MAX
 
 /// Whether nothing on the row is in the way from `from` to `to`.
-priv fn is_free(w: Work, row: u64, from: clock.MediaTime, to: clock.MediaTime) -> bool {
+priv fn is_free(w: Work, row: u64, from: tempo.Time, to: tempo.Time) -> bool {
     !w.pieces.any({ p => p.row == row && !p.gone && p.start < to && from < end_of(p) })
 }
 

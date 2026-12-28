@@ -18,7 +18,7 @@ Checked: the packages named here are what `editor/package.blood` and its depende
 
 | Part | From | Licence | Text of the licence |
 | --- | --- | --- | --- |
-| `clock`, `project`, `timeline`, `editor` | this repository | MIT | `LICENSE` at the root |
+| `tempo`, `project`, `timeline`, `editor` | this repository | MIT | `LICENSE` at the root |
 | `pkg/abi`, `pkg/color`, `pkg/gpu`, `pkg/motion`, `pkg/ui` with `ui.authority`, `ui.doc`, `ui.handoff`, `ui.render_plan`, `ui.tokens`, `ui.web` | [Blood](https://github.com/anomalyco/blood) v0.0.25, copied | MIT, Copyright (c) 2026 Anomaly | `pkg/LICENSE` |
 | Blood's standard library and runtime, linked by the compiler (0.0.25) | Blood | MIT, Copyright (c) 2026 Anomaly | `pkg/LICENSE` |
 

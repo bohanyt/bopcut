@@ -53,19 +53,19 @@ test "where a camera stops, the angle from before comes back, and it says so" {
 }
 
 /// Until when a choice for the piece at `time` lasts.
-priv fn lasts(text: str, time: f64) -> f64 {
+priv fn lasts(text: str, time: f64) -> f64 fails { Refusal } {
     let p = cut_into(text)
-    let end = try { choice_end(p, "s", steady(), piece_at(p, time))? } catch { _ => return -1.0 }
+    let end = choice_end(p, "s", steady(), piece_at(p, time))?
     end.to_seconds()
 }
 
 test "a choice lasts until the next cut that somebody made" {
-    assert lasts("0-10 one, 10-30 two, 30-60 one", 15.0) == 30.0
-    assert lasts("0-10 one, 10-54.5 two, 54.5-60 one", 15.0) == 60.0
-    assert lasts("0-10 two, 10-60 one", 5.0) == 10.0
-    assert lasts("0-10 one, 10-54.5 two, 54.5-60 one", 55.0) == 60.0
-    assert lasts("0-10 one, 10-50 two, 50-60 one", 15.0) == 50.0
-    assert lasts("5-54.5 two, 54.5-60 one", 10.0) == 60.0
+    assert lasts("0-10 one, 10-30 two, 30-60 one", 15.0)? == 30.0
+    assert lasts("0-10 one, 10-54.5 two, 54.5-60 one", 15.0)? == 60.0
+    assert lasts("0-10 two, 10-60 one", 5.0)? == 10.0
+    assert lasts("0-10 one, 10-54.5 two, 54.5-60 one", 55.0)? == 60.0
+    assert lasts("0-10 one, 10-50 two, 50-60 one", 15.0)? == 50.0
+    assert lasts("5-54.5 two, 54.5-60 one", 10.0)? == 60.0
     // A camera that stops and goes on again is one choice, with what stands in between.
     let p = cut_into("0-10 one, 10-20 two, 20-22 one, 22-40 two, 40-60 one")
     let guest = p.scenes[1].tracks.overlay[1].clips[0].clone()
@@ -117,11 +117,11 @@ test "a cut where a part was taken out stays, and names stay with their pieces" 
 }
 
 /// The number of clips when a piece is made to show what the one before it does, after `edit`.
-priv fn joined(edit: (mut project.Scene) -> ()) -> u64 {
+priv fn joined(edit: (mut project.Scene) -> ()) -> u64 fails { Refusal, project.Refused } {
     let p = cut_into("0-10 one, 10-30 two")
     edit(mut p.scenes[0])
-    let new = try { switch_angle(p, "s", steady(), mut fresh(), "p2", "one", sec(10.0), false)? } catch { _ => return 0 }
-    let _ = try { p.apply_all(new.edits.clone())? } catch { _ => return 0 }
+    let new = switch_angle(p, "s", steady(), mut fresh(), "p2", "one", sec(10.0), false)?
+    let _ = p.apply_all(new.edits.clone())?
     p.scenes[0].tracks.main.clips.len()
 }
 
@@ -134,11 +134,11 @@ priv fn linked(mut s: project.Scene, links: project.Links) {
 }
 
 test "pieces do not become one when somebody could tell" {
-    assert joined { mut s => s.name = "x" } == 1
-    assert joined { mut s => s.tracks.main.clips[1].params.set("volume", .Number(-6.0)) } == 2
-    assert joined { mut s => s.tracks.main.clips[1].animations = [moves("opacity", 0.0, 1.0)] } == 2
-    assert joined { mut s => linked(mut s, project.Links { transition_of: .Some("p2") }) } == 2
-    assert joined { mut s => linked(mut s, project.Links { attached: .Some(project.Attachment { to: ["p2"] }) }) } == 2
+    assert joined { mut s => s.name = "x" }? == 1
+    assert joined { mut s => s.tracks.main.clips[1].params.set("volume", .Number(-6.0)) }? == 2
+    assert joined { mut s => s.tracks.main.clips[1].animations = [moves("opacity", 0.0, 1.0)] }? == 2
+    assert joined { mut s => linked(mut s, project.Links { transition_of: .Some("p2") }) }? == 2
+    assert joined { mut s => linked(mut s, project.Links { attached: .Some(project.Attachment { to: ["p2"] }) }) }? == 2
 }
 
 test "a press marks what it changed on an agent's pieces" {
@@ -214,21 +214,21 @@ test "recordings become one clip with an angle for each camera" {
 }
 
 /// The timeline after the two cameras and the microphone became one clip.
-priv fn placed_on(s: project.Scene) -> str {
+priv fn placed_on(s: project.Scene) -> str fails { Refusal, project.Refused } {
     let p = project_of(s.clone())
-    let edits = try { make_multicam(p, "s", steady(), mut fresh(), ["host", "guest", "mic"], Cameras {}, "")? } catch { r => return r.message() }
-    let _ = try { p.apply_all(move edits)? } catch { _ => return "refused" }
+    let edits = make_multicam(p, "s", steady(), mut fresh(), ["host", "guest", "mic"], Cameras {}, "")?
+    let _ = p.apply_all(move edits)?
     look(p.scenes[0])
 }
 
 test "a multicam clip starts where the first camera and the sound run, but moves nothing" {
     let s = recordings()
     s.tracks.audio[0].clips[0].start = sec(3.0)
-    assert placed_on(s) == "main m: n6 0-12 +3"
+    assert placed_on(s)? == "main m: n6 0-12 +3"
     s.tracks.overlay.push(project.Track { id: "t", kind: .Text, clips: [project.Clip { id: "w", content: .Text(.None), start: sec(5.0), duration: sec(2.0), links: project.Links { caption_of: .Some("host") } }] })
-    assert placed_on(s) == "text t: w 5-7\nmain m: n6 0-15"
+    assert placed_on(s)? == "text t: w 5-7\nmain m: n6 0-15"
     let late = scene_of("video b: guest 9-15\nmain m: z 0-5, host 5-15\naudio x: mic 2-20")
-    assert placed_on(late) == "video n6: n7 5-15 +3\nmain m: z 0-5"
+    assert placed_on(late)? == "video n6: n7 5-15 +3\nmain m: z 0-5"
 }
 
 test "one file on two tracks gives two angles, and sound taken out of a camera comes along" {

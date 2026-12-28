@@ -40,7 +40,7 @@ test "a note is dragged along the ruler as one step, and Escape puts it back" {
     p.at(ui.engine.EV_MOVE, m.x + 90.0, m.y + 20.0)
     assert p.note_at(0) > 7000
     p.key(27, 0)
-    assert p.note_at(0) == 5000 && p.app.h.redo_label().is_none()
+    assert p.note_at(0) == 5000 && p.app.work.redo_label().is_none()
     p.at(ui.engine.EV_UP, m.x + 90.0, m.y + 20.0)
     // It never leaves the view, not even far outside the window.
     p.at(ui.engine.EV_DOWN, m.x + 4.0, m.y + 20.0)

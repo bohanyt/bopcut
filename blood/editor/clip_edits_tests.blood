@@ -124,7 +124,7 @@ test "tracks are added, moved and deleted from the menu of their name" {
 
 test "a compound clip knows at once how long its scene is now, in the same step" {
     let p = open_with(nested("s"))
-    let before: Option<clock.MediaTime> = if p.app.scene().clip("c2") is .Some(c) { c.source_duration } else { .None }
+    let before: Option<tempo.Time> = if p.app.scene().clip("c2") is .Some(c) { c.source_duration } else { .None }
     p.app.enter("c2")
     p.redraw()
     p.press(clip(1, 2))
@@ -134,7 +134,7 @@ test "a compound clip knows at once how long its scene is now, in the same step"
     p.redraw()
     assert p.app.scene().clip("c2") is .Some(c) && c.source_duration == .Some(inside) && inside.ticks == 600000
     p.press(tool("undo"))
-    assert p.app.scene().clip("c2") is .Some(c) && c.source_duration == before && p.app.h.undo_label().is_none()
+    assert p.app.scene().clip("c2") is .Some(c) && c.source_duration == before && p.app.work.undo_label().is_none()
 }
 
 test "the name of a compound clip is that of its scene" {
@@ -142,5 +142,5 @@ test "the name of a compound clip is that of its scene" {
     p.press(clip(0, 2))
     assert p.type_name(2, " two")
     assert p.app.scene().clip("c2") is .Some(c) && c.name == "Intro card two"
-    assert p.app.p.scene("inner") is .Some(inside) && inside.name == "Intro card two"
+    assert p.app.work.project.scene("inner") is .Some(inside) && inside.name == "Intro card two"
 }

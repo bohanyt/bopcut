@@ -4,36 +4,36 @@ namespace timeline
 /// Moves the start of all `clips` by the same whole frames, as far as each of them can: a frame stays, it ends
 /// at the clip before it, and at the start of its media when that has a known length. A text or an image grows
 /// without end.
-pub fn trim_start(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by: clock.MediaTime) -> Vec<project.Edit> fails { Refusal } { trim(s, how, mut ids, clips, .Start, by, [])? }
+pub fn trim_start(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by: tempo.Time) -> Vec<project.Edit> fails { Refusal } { trim(s, how, mut ids, clips, .Start, by, [])? }
 
 /// As `trim_start`, for the ends. A clip never pushes the one after it.
-pub fn trim_end(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by: clock.MediaTime) -> Vec<project.Edit> fails { Refusal } { trim(s, how, mut ids, clips, .End, by, [])? }
+pub fn trim_end(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by: tempo.Time) -> Vec<project.Edit> fails { Refusal } { trim(s, how, mut ids, clips, .End, by, [])? }
 
 /// `elastic` are the clips that show all they have at any length.
-priv fn trim(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, side: Side, by: clock.MediaTime, elastic: Vec<str>) -> Vec<project.Edit> fails { Refusal } {
+priv fn trim(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, side: Side, by: tempo.Time, elastic: Vec<str>) -> Vec<project.Edit> fails { Refusal } {
     let w = work_on(s)
     let picked = pick(s, w, clips)?
-    let least = clock.MediaTime { ticks: std.i64.MIN }
-    let most = clock.MediaTime { ticks: std.i64.MAX }
+    let least = tempo.Time.LEAST
+    let most = tempo.Time.MOST
     for i in picked {
         let p = w.pieces[i]
         let c = old_clip(s, w, i)
         let v = Speed.of(c.retime)
-        let all: Option<clock.MediaTime> = if elastic.contains(p.id) { .None } else { c.source_duration }
-        let shorter = p.duration.sub(how.frame()).max(clock.MediaTime.ZERO)
+        let all: Option<tempo.Time> = if elastic.contains(p.id) { .None } else { c.source_duration }
+        let shorter = p.duration.sub(how.frame()).max(tempo.Time.ZERO)
         if side == .Start {
-            least = least.max(p.start.neg().min(clock.MediaTime.ZERO))
-            for q in w.pieces { if q.row == p.row && q.id != p.id && q.start <= p.start { least = least.max(end_of(q).sub(p.start).min(clock.MediaTime.ZERO)) } }
-            if all.is_some() { least = least.max(v.time_between(clock.MediaTime.ZERO, p.trim_start).neg().min(clock.MediaTime.ZERO)) }
+            least = least.max(p.start.neg().min(tempo.Time.ZERO))
+            for q in w.pieces { if q.row == p.row && q.id != p.id && q.start <= p.start { least = least.max(end_of(q).sub(p.start).min(tempo.Time.ZERO)) } }
+            if all.is_some() { least = least.max(v.time_between(tempo.Time.ZERO, p.trim_start).neg().min(tempo.Time.ZERO)) }
             most = most.min(shorter)
         } else {
             least = least.max(shorter.neg())
-            for q in w.pieces { if q.row == p.row && q.id != p.id && q.start >= p.start { most = most.min(q.start.sub(end_of(p)).max(clock.MediaTime.ZERO)) } }
-            if all is .Some(end) { most = most.min(v.time_between(p.trim_start, end).sub(p.duration).max(clock.MediaTime.ZERO)) }
+            for q in w.pieces { if q.row == p.row && q.id != p.id && q.start >= p.start { most = most.min(q.start.sub(end_of(p)).max(tempo.Time.ZERO)) } }
+            if all is .Some(end) { most = most.min(v.time_between(p.trim_start, end).sub(p.duration).max(tempo.Time.ZERO)) }
         }
     }
     let shift = on_frame(how, by).max(least).min(most)
-    if picked.is_empty() || shift == clock.MediaTime.ZERO { return [] }
+    if picked.is_empty() || shift == tempo.Time.ZERO { return [] }
     for i in picked {
         if elastic.contains(w.pieces[i].id) { pull(s, how, mut w, i, side, shift) } else if side == .Start { cut_start(s, how, mut w, i, shift) } else { cut_end(s, how, mut w, i, shift) }
     }
@@ -41,7 +41,7 @@ priv fn trim(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, side: Si
 }
 
 /// Moves a side of a piece that shows all it has at any length.
-priv fn pull(s: project.Scene, how: How, mut w: Work, i: u64, side: Side, by: clock.MediaTime) {
+priv fn pull(s: project.Scene, how: How, mut w: Work, i: u64, side: Side, by: tempo.Time) {
     let start = w.pieces[i].start
     let end = end_of(w.pieces[i])
     let length = if side == .Start { w.pieces[i].duration.sub(by) } else { w.pieces[i].duration.add(by) }
@@ -55,46 +55,46 @@ priv fn pull(s: project.Scene, how: How, mut w: Work, i: u64, side: Side, by: cl
     change(s, mut w, i) { mut c => c.source_duration = .Some(length) }
     let row = w.pieces[i].row
     if !ripples(how, w.rows[row].layer) { return }
-    if side == .Start && by > clock.MediaTime.ZERO { w.rows[row].freed.push(Span { from: start, to: start.add(by) }) }
-    if side == .End && by < clock.MediaTime.ZERO { w.rows[row].freed.push(Span { from: end.add(by), to: end }) }
+    if side == .Start && by > tempo.Time.ZERO { w.rows[row].freed.push(Span { from: start, to: start.add(by) }) }
+    if side == .End && by < tempo.Time.ZERO { w.rows[row].freed.push(Span { from: end.add(by), to: end }) }
 }
 
 /// Moves the start of the piece by `by` in the timeline and in its media.
-priv fn cut_start(s: project.Scene, how: How, mut w: Work, i: u64, by: clock.MediaTime) {
+priv fn cut_start(s: project.Scene, how: How, mut w: Work, i: u64, by: tempo.Time) {
     let start = w.pieces[i].start
     let from = Speed.of(clip_of(s, w, i).retime).media_after(w.pieces[i].trim_start, by)
     w.pieces[i].start = start.add(by)
     w.pieces[i].duration = w.pieces[i].duration.sub(by)
-    w.pieces[i].trim_start = from.max(clock.MediaTime.ZERO)
+    w.pieces[i].trim_start = from.max(tempo.Time.ZERO)
     w.pieces[i].touched = true
     w.pieces[i].asked = true
     w.pieces[i].placed = true
-    let early = from.neg().max(clock.MediaTime.ZERO)
+    let early = from.neg().max(tempo.Time.ZERO)
     shift_footage_keys(s, mut w, i, by)
     // The clip now starts before its words were counted from.
-    if early > clock.MediaTime.ZERO { change(s, mut w, i) { mut c => shift_words(mut c, early.to_seconds()) } }
+    if early > tempo.Time.ZERO { change(s, mut w, i) { mut c => shift_words(mut c, early.to_seconds()) } }
     let row = w.pieces[i].row
-    if by > clock.MediaTime.ZERO && ripples(how, w.rows[row].layer) { w.rows[row].freed.push(Span { from: start, to: start.add(by) }) }
+    if by > tempo.Time.ZERO && ripples(how, w.rows[row].layer) { w.rows[row].freed.push(Span { from: start, to: start.add(by) }) }
 }
 
 /// Moves the end of the piece by `by`.
-priv fn cut_end(s: project.Scene, how: How, mut w: Work, i: u64, by: clock.MediaTime) {
+priv fn cut_end(s: project.Scene, how: How, mut w: Work, i: u64, by: tempo.Time) {
     let end = end_of(w.pieces[i])
     let was = piece_media_end(s, w, i)
     w.pieces[i].duration = w.pieces[i].duration.add(by)
     let left = if clip_of(s, w, i).source_duration is .Some(all) { all.sub(piece_media_end(s, w, i)) } else { w.pieces[i].trim_end.add(was).sub(piece_media_end(s, w, i)) }
-    w.pieces[i].trim_end = left.max(clock.MediaTime.ZERO)
+    w.pieces[i].trim_end = left.max(tempo.Time.ZERO)
     w.pieces[i].touched = true
     w.pieces[i].asked = true
     let row = w.pieces[i].row
-    if by < clock.MediaTime.ZERO && ripples(how, w.rows[row].layer) { w.rows[row].freed.push(Span { from: end.add(by), to: end }) }
+    if by < tempo.Time.ZERO && ripples(how, w.rows[row].layer) { w.rows[row].freed.push(Span { from: end.add(by), to: end }) }
 }
 
 /// Keeps the keys of the piece on their pictures when it starts `by` later in its media. Those of a slide into it
 /// stay at its start, as the transition does.
-priv fn shift_footage_keys(s: project.Scene, mut w: Work, i: u64, by: clock.MediaTime) {
+priv fn shift_footage_keys(s: project.Scene, mut w: Work, i: u64, by: tempo.Time) {
     if clip_of(s, w, i).animations.is_empty() { return }
-    let slides: Vec<clock.MediaTime> = []
+    let slides: Vec<tempo.Time> = []
     let id = w.pieces[i].id.clone()
     for j in 0..w.old { if old_clip(s, w, j).links.transition_of is .Some(into) && into == id { slides.push(move_length(old_clip(s, w, j))) } }
     change(s, mut w, i) { mut c =>
@@ -108,7 +108,7 @@ priv fn shift_footage_keys(s: project.Scene, mut w: Work, i: u64, by: clock.Medi
 
 /// Counts the keys of the clip from `by` later, so that they stay on their pictures. Keys outside the clip are
 /// kept for when it is made longer again.
-priv fn shift_keys(mut c: project.Clip, by: clock.MediaTime) {
+priv fn shift_keys(mut c: project.Clip, by: tempo.Time) {
     for a in mut c.animations {
         let channels = std.mem.replace(mut a.channels, .Json(""))
         a.channels = change_channels(move channels) { move channel => shift_channel(move channel, by) }
@@ -130,7 +130,7 @@ priv fn change_channels(move channels: project.Channels, f: (move project.Channe
     }
 }
 
-priv fn shift_channel(move channel: project.Channel, by: clock.MediaTime) -> project.Channel {
+priv fn shift_channel(move channel: project.Channel, by: tempo.Time) -> project.Channel {
     for key in mut channel.keys { key.time = key.time.sub(by) }
     if channel.rule is .Some(rule) {
         let kind = rule.text("kind") ?? ""
@@ -159,7 +159,7 @@ pub enum Keep { Both, Left, Right }
 
 /// Cuts the clips that play at `at` in two there. The left part keeps the id. With `keep` the other part goes,
 /// and the clip keeps its id either way.
-pub fn split(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, at: clock.MediaTime, keep: Keep) -> Vec<project.Edit> fails { Refusal } {
+pub fn split(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, at: tempo.Time, keep: Keep) -> Vec<project.Edit> fails { Refusal } {
     let w = work_on(s)
     let picked = pick(s, w, clips)?
     picked.retain({ i => w.pieces[i].start < at && at < end_of(w.pieces[i]) })
@@ -180,7 +180,7 @@ pub fn split(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, at: cloc
 }
 
 /// Cuts the piece at `at` and answers the part after it.
-priv fn cut_in_two(s: project.Scene, mut w: Work, mut ids: Ids, i: u64, at: clock.MediaTime) -> u64 {
+priv fn cut_in_two(s: project.Scene, mut w: Work, mut ids: Ids, i: u64, at: tempo.Time) -> u64 {
     let end = piece_media_end(s, w, i)
     let by = at.sub(w.pieces[i].start)
     let middle = Speed.of(clip_of(s, w, i).retime).media_after(w.pieces[i].trim_start, by)

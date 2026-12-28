@@ -67,7 +67,7 @@ pub struct Layer {
 pub enum Source {
     Image { media: str }
     /// `time` is in the media.
-    Video { media: str, time: clock.MediaTime }
+    Video { media: str, time: tempo.Time }
     Text
     Sticker { sticker: str }
     Graphic { definition: str }

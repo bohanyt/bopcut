@@ -1,0 +1,413 @@
+/// One writer's side: its copy of the project, its own steps that the log has not answered yet, and its
+/// history. It reads and writes nothing itself: a page or an agent's host sends on the texts.
+///
+/// A step is applied here at once and sent. The log's order wins: when another writer's step comes in
+/// first, the steps that wait are taken back, that step is applied, and they are applied again, each
+/// judged as the log will judge it. One that doesn't fit any more is set aside until the log answers.
+///
+/// Every writer applies a step as it reads it from the JSON, its own too. So all of them hold the same
+/// records, and save the same bytes.
+namespace project
+
+pub struct Client {
+    pub project: Project
+    pub history: History = History {}
+    priv writer: str
+    /// The count of the next step.
+    priv next: u64 = 1
+    /// The number of the last step of the log that is applied here.
+    priv seen: u64 = 0
+    /// The steps the log has not answered, oldest first.
+    priv waiting: Vec<Waiting> = []
+    priv open: Option<Open> = .None
+    /// There is no log: every step counts as taken.
+    priv alone: bool = false
+}
+
+priv struct Waiting {
+    seq: u64
+    label: str
+    mode: Mode
+    origin: Origin
+    base: u64
+    /// Its edits, and what it says it replaces, as JSON lists. They are sent as they are.
+    edits: str
+    wire_back: str
+    /// `wire_back` as bare texts, an edit each.
+    was: Vec<str>
+    /// What takes it back here. Empty while it is set aside.
+    back: Vec<Edit>
+    applied: bool
+}
+
+/// A step that is still being made: a drag, a name being typed. It is sent when it ends.
+priv struct Open {
+    label: str
+    mode: Mode
+    back: Vec<Edit> = []
+    /// Its edits, while it is taken back for another writer's step.
+    forth: Vec<Edit> = []
+    /// Why it can't go on: what it changed is gone.
+    dead: Option<Refused> = .None
+}
+
+/// Words for the person about one of their steps.
+@derive(Eq, Show)
+pub struct Told { pub label: str, pub why: str }
+
+/// What a step of the log, or its answer, did to this writer's own steps.
+@derive(Eq, Show)
+pub struct Outcome {
+    /// The log refused this step. It is taken back here and gone from the history.
+    pub refused: Option<Told> = .None
+    /// These don't fit any more after another writer's step. They are taken back and wait for the log's answer.
+    pub set_aside: Vec<Told> = []
+    /// The step that was being made can't go on.
+    pub open_lost: Option<Told> = .None
+}
+
+/// This copy can't follow the log any more. Load the project again.
+@derive(Eq, Show)
+pub struct Lost { pub why: str }
+
+/// A writer on a project that is at step `seen` of the log. `next` is the count of its next step: 1, or one
+/// more than its last when it comes back after a reload.
+pub fn Client.new(move project: Project, writer: str, seen: u64, next: u64) -> Client {
+    Client { project, writer: writer.clone(), seen, next: std.num.max(next, 1) }
+}
+
+/// A writer without a log: a tool, a test.
+pub fn Client.alone(move project: Project) -> Client { Client { project, writer: "alone", alone: true } }
+
+pub fn Client.writer(c: Client) -> view str { c.writer }
+pub fn Client.seen(c: Client) -> u64 { c.seen }
+
+/// How many steps the log has not answered.
+pub fn Client.waiting(c: Client) -> u64 { c.waiting.len() }
+
+/// Applies `edits` as one step, all or none. Answers its count, or nothing when there was no edit.
+pub fn Client.run(mut c: Client, label: str, move edits: Vec<Edit>, mode: Mode) -> Option<u64> fails { Refused } {
+    c.end_quietly()
+    if edits.is_empty() { return .None }
+    let text = edits_text(edits)
+    let read = read_edits_text(text) catch { damage => fail .Unwritable { why: damage.message() } }
+    let back = apply_all_read(mut c.project, move read)?
+    let was = was_of(back)
+    let wire_back = edits_text(back)
+    .Some(c.keep(label, mode, .Fresh, move text, move wire_back, move was, move back))
+}
+
+priv fn Client.keep(mut c: Client, label: str, mode: Mode, move origin: Origin, move edits: str, move wire_back: str, move was: Vec<str>, move back: Vec<Edit>) -> u64 {
+    let seq = c.next
+    c.next += 1
+    if origin is .Fresh { history_did(mut c.history, Kept { id: step_id(c.writer, seq), label: label.clone(), edits: edits.clone(), back: wire_back.clone() }) }
+    if c.alone { return seq }
+    c.waiting.push(Waiting { seq, label: label.clone(), mode, origin, base: c.seen, edits, wire_back, was, back, applied: true })
+    seq
+}
+
+/// The steps the log has not answered, as JSON, oldest first: to send, and to keep outside this memory so
+/// that a reload or a crash loses none. Sending one twice does no harm.
+pub fn Client.unanswered(c: Client) -> Vec<str> { [waiting_text(c.writer, w) for w in c.waiting] }
+
+/// The waiting steps from the count `seq` on, each with its count as `number`. Send by this, with the count
+/// after the last one sent: a call that makes a step may first have ended the open one, which waits too.
+pub fn Client.unanswered_from(c: Client, seq: u64) -> Vec<Sent> {
+    let out: Vec<Sent> = []
+    for w in c.waiting { if w.seq >= seq { out.push(Sent { number: w.seq, text: waiting_text(c.writer, w) }) } }
+    out
+}
+
+priv fn waiting_text(writer: str, w: Waiting) -> str {
+    step_text(Step { writer: writer.clone(), seq: w.seq, base: w.base, label: w.label.clone(), mode: w.mode, origin: w.origin.clone() }, w.edits, w.wire_back)
+}
+
+/// Takes the writer's last step back, as a new step. Nothing when there is none. When what the step made
+/// was changed by another writer since, a strict undo is refused and the step stays: undo it forced, or
+/// `history.skip()` it. A forced undo writes over the other writer's change.
+pub fn Client.undo(mut c: Client, mode: Mode) -> Option<u64> fails { StepRefused } {
+    c.end_quietly()
+    let kept = c.history.done.try_pop() ?? return .None
+    // The undo replaces what the step made: its edits. It does what took the step back.
+    let done = try c.again_as(kept.back, kept.edits, mode)
+    match move done {
+        .Ok(back) => {
+            let id = kept.id.clone()
+            let label = kept.label.clone()
+            let edits = kept.back.clone()
+            let wire_back = kept.edits.clone()
+            let was = match try read_edits_text(wire_back) { .Ok(forth) => was_of(forth), .Err(_) => [] }
+            c.history.undone.push(move kept)
+            .Some(c.keep(label, mode, .Undo(id), move edits, move wire_back, move was, move back))
+        }
+        .Err(why) => {
+            c.history.done.push(move kept)
+            fail why
+        }
+    }
+}
+
+/// Does the step again that was undone last, as a new step.
+pub fn Client.redo(mut c: Client, mode: Mode) -> Option<u64> fails { StepRefused } {
+    c.end_quietly()
+    let kept = c.history.undone.try_pop() ?? return .None
+    let done = try c.again_as(kept.edits, kept.back, mode)
+    match move done {
+        .Ok(back) => {
+            let id = kept.id.clone()
+            let label = kept.label.clone()
+            let edits = kept.edits.clone()
+            let wire_back = std.mem.replace(mut kept.back, edits_text(back))
+            let was = match try read_edits_text(wire_back) { .Ok(old) => was_of(old), .Err(_) => [] }
+            c.history.done.push(move kept)
+            .Some(c.keep(label, mode, .Redo(id), move edits, move wire_back, move was, move back))
+        }
+        .Err(why) => {
+            c.history.undone.push(move kept)
+            fail why
+        }
+    }
+}
+
+/// Applies the edits of the JSON list `edits` as a step that says it replaces those of the list `replaces`.
+priv fn Client.again_as(mut c: Client, edits: str, replaces: str, mode: Mode) -> Vec<Edit> fails { StepRefused } {
+    let was = was_of(read_edits_text(replaces) catch { damage => fail StepRefused { at: 0, why: .Unwritable { why: damage.message() } } })
+    let read = read_edits_text(edits) catch { damage => fail StepRefused { at: 0, why: .Unwritable { why: damage.message() } } }
+    let Applied { back, .. } = apply_step(mut c.project, move read, was, mode)?
+    back
+}
+
+/// Starts a step that is made over time. It is not sent before `end`. A step that was open ends first.
+pub fn Client.begin(mut c: Client, label: str, mode: Mode) {
+    c.end_quietly()
+    c.open = .Some(Open { label: label.clone(), mode })
+}
+
+/// What undo would take back now: the open step when it changed something, else the last one of the history.
+pub fn Client.undo_label(c: Client) -> Option<view str> {
+    if c.open is .Some(o) && !o.back.is_empty() { return .Some(o.label) }
+    c.history.undo_label()
+}
+
+/// What redo would do now. While an open step has changed something there is nothing to redo.
+pub fn Client.redo_label(c: Client) -> Option<view str> {
+    if c.open is .Some(o) && !o.back.is_empty() { return .None }
+    c.history.redo_label()
+}
+
+/// Whether a step is open.
+pub fn Client.is_open(c: Client) -> bool { c.open.is_some() }
+
+/// Applies `edits` in place of all the open step did so far. A drag gives all its edits again for each
+/// move of the pointer, worked out from where it started. When they are refused the step is as before.
+/// Without an open step it opens one without a label; no other step is ever touched.
+pub fn Client.again(mut c: Client, move edits: Vec<Edit>) fails { Refused } {
+    let o = std.mem.take(mut c.open) ?? Open { label: "", mode: .Strict }
+    if o.dead is .Some(why) {
+        let gone = why.clone()
+        c.open = .Some(move o)
+        fail gone
+    }
+    let forth = apply_all_read(mut c.project, std.mem.take(mut o.back)) catch {
+        why => {
+            o.dead = .Some(why.clone())
+            c.open = .Some(move o)
+            fail why
+        }
+    }
+    match try c.project.apply_all(move edits) {
+        .Ok(back) => {
+            o.back = move back
+            c.open = .Some(move o)
+        }
+        .Err(why) => {
+            match try apply_all_read(mut c.project, move forth) { .Ok(back) => o.back = move back, .Err(gone) => o.dead = .Some(move gone) }
+            c.open = .Some(move o)
+            fail why
+        }
+    }
+}
+
+/// Applies `edits` as more of the open step: what follows from it.
+pub fn Client.extend(mut c: Client, move edits: Vec<Edit>) fails { Refused } {
+    let o = std.mem.take(mut c.open) ?? Open { label: "", mode: .Strict }
+    if o.dead is .Some(why) {
+        let gone = why.clone()
+        c.open = .Some(move o)
+        fail gone
+    }
+    match try c.project.apply_all(move edits) {
+        .Ok(more) => {
+            let all = move more
+            all.append_move(std.mem.take(mut o.back))
+            o.back = move all
+            c.open = .Some(move o)
+        }
+        .Err(why) => {
+            c.open = .Some(move o)
+            fail why
+        }
+    }
+}
+
+/// Ends the open step and sends it as one. Nothing when none was open or it changed nothing. Refused when
+/// what it changed went away while it was open: the project is then without the step.
+pub fn Client.end(mut c: Client) -> Option<u64> fails { Refused } {
+    let o = std.mem.take(mut c.open) ?? return .None
+    let Open { label, mode, back, dead, .. } = move o
+    if move dead is .Some(why) { fail why }
+    if back.is_empty() { return .None }
+    let forth = apply_all_read(mut c.project, move back)?
+    c.run(label, move forth, mode)?
+}
+
+/// Takes the open step back and drops it.
+pub fn Client.cancel(mut c: Client) {
+    let o = std.mem.take(mut c.open) ?? return
+    let Open { back, .. } = move o
+    take_back(mut c.project, move back)
+}
+
+priv fn Client.end_quietly(mut c: Client) {
+    if c.open.is_none() { return }
+    let _ = try c.end()
+}
+
+/// Applies step `number` of the log. Steps come in their order; one that was applied already is passed over.
+pub fn Client.receive(mut c: Client, number: u64, text: str) -> Outcome fails { Lost } {
+    if number <= c.seen { return Outcome {} }
+    if number != c.seen + 1 { fail Lost { why: "step $number came, step ${c.seen + 1} is next" } }
+    let step = Step.parse(text) catch { bad => fail Lost { why: bad.why.clone() } }
+    let mine = step.writer == c.writer
+    if mine && !c.waiting.is_empty() {
+        if c.waiting[0].seq == step.seq && c.waiting[0].applied {
+            // The usual case: nothing came in between, so it is applied here as the log applied it.
+            c.seen = number
+            c.waiting.drop_front(1)
+            return Outcome {}
+        }
+    }
+    c.rewind(0)
+    let held: Option<u64> = if mine { c.waiting.find_index({ w => w.seq == step.seq }) } else { .None }
+    if held is .Some(i) { let _ = c.waiting.try_remove(i) }
+    let Step { seq, label, origin, edits, .. } = move step
+    let id = step_id(c.writer, seq)
+    let fresh_text = if mine && origin is .Fresh && !history_has(c.history, id) { edits_text(edits) } else { "" }
+    let back = apply_all_read(mut c.project, move edits) catch { why => fail Lost { why: "step $number doesn't fit here: ${why.message()}" } }
+    c.seen = number
+    if mine {
+        // A step of this writer that it didn't wait for: sent before a reload. It can be undone as any other.
+        if seq >= c.next { c.next = seq + 1 }
+        match origin {
+            .Fresh => if fresh_text.is_empty() { history_set_back(mut c.history, id, edits_text(back)) } else {
+                history_did(mut c.history, Kept { id, label, edits: move fresh_text, back: edits_text(back) })
+            },
+            .Redo(of) => history_set_back(mut c.history, of, edits_text(back)),
+            .Undo(_) => {}
+        }
+    }
+    c.replay(0)
+}
+
+/// The log's word that it refused the waiting step with this count: it is taken back, and the steps
+/// after it are judged again without it. Nothing happens when no such step waits.
+pub fn Client.refused(mut c: Client, seq: u64, why: str) -> Outcome {
+    let i = c.waiting.find_index({ w => w.seq == seq }) ?? return Outcome {}
+    c.rewind(i)
+    let gone = c.waiting.try_remove(i) ?? return Outcome {}
+    match gone.origin {
+        .Fresh => history_forget(mut c.history, step_id(c.writer, seq)),
+        .Undo(of) => history_not_undone(mut c.history, of),
+        .Redo(of) => history_not_redone(mut c.history, of),
+    }
+    let out = c.replay(i)
+    out.refused = .Some(Told { label: gone.label.clone(), why: why.clone() })
+    out
+}
+
+/// Takes up a step this writer made before its project was loaded again, and that the log has not
+/// answered: it waits again under its count, and is applied here when it still fits. Give the steps in
+/// their order. The host sends them again as they are; a second sending does no harm.
+pub fn Client.take_up(mut c: Client, text: str) -> Outcome fails { BadStep } {
+    c.end_quietly()
+    let doc = std.json.Doc.parse(text) catch { bad => fail BadStep { why: "this is not JSON (byte ${bad.at})" } }
+    let r = Reader { transit: true }
+    let n = doc.root()
+    let s = read_head(mut r, n) catch { damage => fail BadStep { why: damage.message() } }
+    read_lists(mut r, n, mut s) catch { damage => fail BadStep { why: damage.message() } }
+    if s.writer != c.writer { fail BadStep { why: "this step is of the writer \"${s.writer}\", not of \"${c.writer}\"" } }
+    if c.waiting.any({ w => w.seq == s.seq }) { return Outcome {} }
+    let edits = raw_json(n.get("edits") ?? n)
+    let wire_back = if opt_at(n, "back").is_some() { raw_json(n.get("back") ?? n) } else { "[]" }
+    let id = step_id(c.writer, s.seq)
+    if s.origin is .Fresh && !history_has(c.history, id) {
+        history_did(mut c.history, Kept { id, label: s.label.clone(), edits: edits.clone(), back: wire_back.clone() })
+    }
+    if s.seq >= c.next { c.next = s.seq + 1 }
+    let at = c.waiting.len()
+    c.waiting.push(Waiting {
+        seq: s.seq, label: s.label.clone(), mode: s.mode, origin: s.origin.clone(), base: s.base
+        edits, wire_back, was: was_of(s.back), back: [], applied: false
+    })
+    c.replay(at)
+}
+
+/// Takes back the open step and the waiting steps from the index `from` on, the last one first.
+priv fn Client.rewind(mut c: Client, from: u64) {
+    if std.mem.take(mut c.open) is .Some(open) {
+        let o = move open
+        if o.dead.is_none() {
+            match try apply_all_read(mut c.project, std.mem.take(mut o.back)) { .Ok(forth) => o.forth = move forth, .Err(why) => o.dead = .Some(move why) }
+        }
+        c.open = .Some(move o)
+    }
+    let i = c.waiting.len()
+    while i > from {
+        i -= 1
+        if !c.waiting[i].applied { continue }
+        let back = std.mem.take(mut c.waiting[i].back)
+        take_back(mut c.project, move back)
+    }
+}
+
+/// Applies the waiting steps from the index `from` on again, and the open step, each judged as the log
+/// will judge it.
+priv fn Client.replay(mut c: Client, from: u64) -> Outcome {
+    let out = Outcome {}
+    for i in from..c.waiting.len() {
+        let read = match try read_edits_text(c.waiting[i].edits) { .Ok(edits) => edits, .Err(_) => [] }
+        let was = c.waiting[i].was.clone()
+        let before = c.waiting[i].applied
+        match try apply_step(mut c.project, move read, was, c.waiting[i].mode) {
+            .Ok(applied) => {
+                let Applied { back, .. } = move applied
+                // The history holds what takes the step back as it is applied now.
+                match c.waiting[i].origin {
+                    .Fresh => history_set_back(mut c.history, step_id(c.writer, c.waiting[i].seq), edits_text(back)),
+                    .Redo(of) => history_set_back(mut c.history, of, edits_text(back)),
+                    .Undo(_) => {}
+                }
+                c.waiting[i].back = move back
+                c.waiting[i].applied = true
+            }
+            .Err(refused) => {
+                c.waiting[i].applied = false
+                if before { out.set_aside.push(Told { label: c.waiting[i].label.clone(), why: refused.message() }) }
+            }
+        }
+    }
+    if std.mem.take(mut c.open) is .Some(open) {
+        let o = move open
+        if o.dead.is_none() {
+            match try apply_all_read(mut c.project, std.mem.take(mut o.forth)) {
+                .Ok(back) => o.back = move back,
+                .Err(why) => {
+                    out.open_lost = .Some(Told { label: o.label.clone(), why: why.message() })
+                    o.dead = .Some(move why)
+                }
+            }
+        }
+        c.open = .Some(move o)
+    }
+    out
+}

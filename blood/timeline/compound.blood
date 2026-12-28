@@ -54,7 +54,7 @@ pub fn make_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
     c.params.set("opacity", .Number(1.0))
     c.params.set("volume", .Number(0.0))
     let _ = put_new(mut w, move c, row)
-    let edits = [new_scene_edit(p, move inside)]
+    let edits = [new_scene_edit(move inside)]
     edits.append_move(finish(s, how, mut ids, move w)?)
     edits
 }
@@ -107,7 +107,7 @@ priv fn suits(s: project.Scene, w: Work, row: u64, picked: Vec<u64>) -> bool {
 
 /// The new scene: a track for each one that clips come from, with the clips counted from `from`. The switches
 /// of the track the compound clip is on work on it from outside, so they are not repeated in here.
-priv fn inside_scene(s: project.Scene, w: Work, how: How, mut ids: Ids, picked: Vec<u64>, from: clock.MediaTime, on: u64, id: str, name: str, now: str) -> project.Scene {
+priv fn inside_scene(s: project.Scene, w: Work, how: How, mut ids: Ids, picked: Vec<u64>, from: tempo.Time, on: u64, id: str, name: str, now: str) -> project.Scene {
     let used: Vec<str> = []
     let origin = project.CompoundOrigin { host_tracks: [w.rows[row].id.clone() for row in w.order] }
     let main = project.Track { id: new_id(mut ids) { id => s.find_track(id).is_some() }, kind: .Video, name: "Main" }
@@ -231,7 +231,7 @@ pub fn open_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
 priv struct Switches { muted: bool, hidden: bool, fx: Option<project.Params> }
 
 /// The clip `k` of the inner scene as it is in the outer one, in the place of the compound clip `c`.
-priv fn outside_clip(inner: project.Scene, v: Work, k: u64, c: project.Clip, from: clock.MediaTime) -> project.Clip {
+priv fn outside_clip(inner: project.Scene, v: Work, k: u64, c: project.Clip, from: tempo.Time) -> project.Clip {
     let new = whole_clip(inner, v, k)
     new.start = c.start.add(new.start.sub(from))
     new.locked = false
@@ -286,12 +286,18 @@ priv fn back_row(s: project.Scene, mut w: Work, mut ids: Ids, came: Option<str>,
 /// The notes of the inner scene that are in the part that showed, at their times outside.
 priv fn notes_out(s: project.Scene, inner: project.Scene, mut ids: Ids, c: project.Clip, window: Span) -> Vec<project.Edit> {
     let e = emit_for(s)
-    for index in 0..inner.notes.len() {
-        let note = inner.notes[index].clone()
+    let taken: Set<str> = Set.new()
+    for n in s.notes { let _ = taken.insert(n.key.clone()) }
+    for old in inner.notes {
+        let note = old.clone()
         if note.time < window.from || note.time >= window.to { continue }
         note.time = c.start.add(note.time.sub(window.from))
-        if note.id.is_none() || s.notes.any({ old => old.id == note.id }) { note.id = .Some(new_id(mut ids) { id => s.notes.any({ n => n.id == Option.Some(id.clone()) }) }) }
-        emit_note(mut e, s, move note)
+        let id = note.id.clone() ?? ""
+        if id.is_empty() || taken.contains(id) { id = new_id(mut ids) { new => taken.contains(new) } }
+        let _ = taken.insert(id.clone())
+        note.key = id.clone()
+        note.id = .Some(move id)
+        emit_note(mut e, move note)
     }
     e.edits
 }
@@ -308,7 +314,7 @@ pub fn follow_inside(p: project.Project, scene: str) -> Vec<project.Edit> {
             let old = s.clip_at(at) ?? continue
             let new = old.to_owned()
             new.source_duration = .Some(length)
-            new.trim_end = length.sub(old.trim_start).sub(media_length(old)).max(clock.MediaTime.ZERO)
+            new.trim_end = length.sub(old.trim_start).sub(media_length(old)).max(tempo.Time.ZERO)
             emit_difference(mut e, old, new)
         }
         out.append_move(e.edits)
@@ -361,7 +367,7 @@ priv fn own_inside(p: project.Project, from: Insides, mut ids: Ids, mut c: proje
     for t in mut new.tracks.overlay { own_track(p, from, mut ids, mut t, mut copies, mut scenes) }
     own_track(p, from, mut ids, mut new.tracks.main, mut copies, mut scenes)
     for t in mut new.tracks.audio { own_track(p, from, mut ids, mut t, mut copies, mut scenes) }
-    scenes.push(new_scene_edit(p, move new))
+    scenes.push(new_scene_edit(move new))
 }
 
 /// Whether the scene is there and has the angle, when one is named.

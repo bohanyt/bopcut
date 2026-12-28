@@ -38,12 +38,17 @@ pub fn Scene.track(s: Scene, id: str) -> Option<view Track> { s.track_at(s.find_
 
 /// Where clips were when they came to their track. Only a hint for `find_clip`, which is never wrong
 /// without it, but slower.
-pub struct Spots { priv by_id: Map<str, ClipPlace> }
+pub struct Spots { priv by_id: Map<str, Spot> }
+
+/// The track by its id, so that a track that comes or goes leaves the hints of the others right.
+priv struct Spot { track: str, index: u64 }
 
 pub fn Scene.find_clip(s: Scene, id: str) -> Option<ClipPlace> {
     if s.spots.by_id.get_view(id) is .Some(spot) {
-        if s.track_at(spot.track) is .Some(t) {
-            if index_near(t.clips, id, spot.index) is .Some(index) { return .Some(ClipPlace { track: spot.track, index }) }
+        if s.find_track(spot.track) is .Some(place) {
+            if s.track_at(place) is .Some(t) {
+                if index_near(t.clips, id, spot.index) is .Some(index) { return .Some(ClipPlace { track: place, index }) }
+            }
         }
     }
     for place in s.track_places() {
@@ -70,12 +75,19 @@ priv fn index_near(clips: Vec<Clip>, id: str, spot: u64) -> Option<u64> {
     .None
 }
 
+/// A note by its `key`.
+pub fn Scene.note_index(s: Scene, key: str) -> Option<u64> { s.notes.find_index({ n => n.key == key }) }
+pub fn Scene.note(s: Scene, key: str) -> Option<view Note> { s.notes.get_view(s.note_index(key)?) }
+
+/// The id of the track a clip is on.
+pub fn Scene.track_of(s: Scene, clip: str) -> Option<view str> { .Some(s.track_at(s.find_clip(clip)?.track)?.id) }
+
 pub fn Scene.clip_at(s: Scene, place: ClipPlace) -> Option<view Clip> { s.track_at(place.track)?.clips.get_view(place.index) }
 
 pub fn Scene.clip(s: Scene, id: str) -> Option<view Clip> { s.clip_at(s.find_clip(id)?) }
 
 /// The clips that play at `time`, in the order of the tracks.
-pub fn Scene.clips_at(s: Scene, time: clock.MediaTime) -> Vec<ClipPlace> { s.clips_where({ c => c.is_at(time) }) }
+pub fn Scene.clips_at(s: Scene, time: tempo.Time) -> Vec<ClipPlace> { s.clips_where({ c => c.is_at(time) }) }
 
 pub fn Scene.group(s: Scene, id: str) -> Vec<ClipPlace> { s.clips_where({ c => c.group is .Some(group) && group == id }) }
 
@@ -90,8 +102,8 @@ pub fn Scene.clips_where(s: Scene, wanted: Clip -> bool) -> Vec<ClipPlace> {
 }
 
 /// The end of the last clip.
-pub fn Scene.duration(s: Scene) -> clock.MediaTime {
-    let last = clock.MediaTime.ZERO
+pub fn Scene.duration(s: Scene) -> tempo.Time {
+    let last = tempo.Time.ZERO
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         for c in t.clips { last = last.max(c.end()) }
@@ -141,8 +153,8 @@ pub enum ReferenceFrom {
     Group { clip: str }
     /// A compound clip that shows the scene the clip is in.
     Compound { clip: str }
-    /// A note, by its index in the scene.
-    Note { index: u64 }
+    /// A note, by its key.
+    Note { id: str }
     /// A field of the scene's template, by its id.
     Template { field: str }
 }
@@ -167,7 +179,7 @@ pub fn Project.references(p: Project, scene: str, id: str) -> Vec<Reference> {
         }
     }
     for i in 0..s.notes.len() {
-        if s.notes[i].clips is .Some(ids) && ids.contains(id) { out.push(Reference { scene: scene.clone(), from: .Note(i) }) }
+        if s.notes[i].clips is .Some(ids) && ids.contains(id) { out.push(Reference { scene: scene.clone(), from: .Note(s.notes[i].key.clone()) }) }
     }
     if s.template is .Some(template) {
         for f in template.fields {
@@ -206,7 +218,10 @@ priv fn channel_follows(c: Channel, id: str) -> bool { if c.follow is .Some(f) {
 
 priv fn remember_spots(mut s: Scene) {
     let places = s.clips_where({ _ => true })
-    let by_id: Map<str, ClipPlace> = Map.with_capacity(places.len())
-    for place in places { if s.clip_at(place) is .Some(c) { by_id.insert(c.id.clone(), place) } }
+    let by_id: Map<str, Spot> = Map.with_capacity(places.len())
+    for place in places {
+        let t = s.track_at(place.track) ?? continue
+        if t.clips.get_view(place.index) is .Some(c) { by_id.insert(c.id.clone(), Spot { track: t.id.clone(), index: place.index }) }
+    }
     s.spots = Spots { by_id }
 }

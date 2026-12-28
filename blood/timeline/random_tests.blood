@@ -19,16 +19,16 @@ priv fn busy() -> project.Scene {
     s.tracks.audio[1].clips[0].content = .Sound("media-b")
     s.tracks.main.clips[2].group = .Some("g")
     s.tracks.overlay[2].clips[1].group = .Some("g")
-    s.notes = [project.Note { time: sec(3.0), id: .Some("note"), duration: .Some(sec(2.0)) }, project.Note { time: sec(6.0) }]
+    s.notes = [project.Note { time: sec(3.0), id: .Some("note"), key: "note", duration: .Some(sec(2.0)) }, project.Note { time: sec(6.0), key: "~1" }]
     s
 }
 
 /// Mostly quarters of a second, sometimes any moment.
-priv fn any_time(mut t: std.Tape, most: u64) -> clock.MediaTime {
-    if t.pick(4) == 0 { clock.MediaTime { ticks: t.pick(most * 120_000).to_i64() } } else { sec(t.pick(most * 4).to_f64() / 4.0) }
+priv fn any_time(mut t: std.Tape, most: u64) -> tempo.Time {
+    if t.pick(4) == 0 { tempo.Time { ticks: t.pick(most * 120_000).to_i64() } } else { sec(t.pick(most * 4).to_f64() / 4.0) }
 }
 
-priv fn any_step(mut t: std.Tape, most: u64) -> clock.MediaTime { any_time(mut t, most * 2).sub(sec(most.to_f64())) }
+priv fn any_step(mut t: std.Tape, most: u64) -> tempo.Time { any_time(mut t, most * 2).sub(sec(most.to_f64())) }
 
 priv fn any_clips(mut t: std.Tape, s: project.Scene) -> Vec<str> {
     let w = work_on(s)
@@ -109,20 +109,20 @@ test "any actions leave the timeline in order, and undo gives the first file" (s
     let p = project_of(busy())
     let first = project.save(p)
     check_whole(p.scenes[0])
-    let h = project.History.new()
+    let writer = project.Client.alone(move p)
     let ids = Ids.new("n")
     let done: u64 = 0
     for _ in 0..12 {
-        let .Ok(edits) = move (try any_action(mut t, p.scenes[0], mut ids)) else { continue }
-        h.run(mut p, "step", move edits)?
-        check_whole(p.scenes[0])
+        let .Ok(edits) = move (try any_action(mut t, writer.project.scenes[0], mut ids)) else { continue }
+        let _ = writer.run("step", move edits, .Strict)?
+        check_whole(writer.project.scenes[0])
         done += 1
     }
     assert done > 0
-    let last = project.save(p)
+    let last = project.save(writer.project)
     assert project.save(project.open(last)?) == last
-    while h.undo(mut p)? {}
-    assert project.save(p) == first
+    while writer.undo(.Strict)?.is_some() {}
+    assert project.save(writer.project) == first
 }
 
 /// Makes or opens a compound clip, or does something else on the timeline.
@@ -148,23 +148,23 @@ priv fn any_deep_action(mut t: std.Tape, p: project.Project, mut ids: Ids) -> Ve
 test "any actions with compound clips leave every timeline in order, and undo gives the first file" (seed: u64, mut t: std.Tape) {
     let p = project_of(busy())
     let first = project.save(p)
-    let h = project.History.new()
+    let writer = project.Client.alone(move p)
     let ids = Ids.new("n")
     for _ in 0..8 {
-        let .Ok(edits) = move (try any_deep_action(mut t, p, mut ids)) else { continue }
-        h.run(mut p, "step", move edits)?
-        for s in p.scenes {
+        let .Ok(edits) = move (try any_deep_action(mut t, writer.project, mut ids)) else { continue }
+        let _ = writer.run("step", move edits, .Strict)?
+        for s in writer.project.scenes {
             check_whole(s)
             for place in s.track_places() {
                 let track = s.track_at(place) ?? continue
-                for c in track.clips { if c.content is .Compound { scene, .. } { assert p.scene(scene).is_some() } }
+                for c in track.clips { if c.content is .Compound { scene, .. } { assert writer.project.scene(scene).is_some() } }
             }
         }
     }
-    let last = project.save(p)
+    let last = project.save(writer.project)
     assert project.save(project.open(last)?) == last
-    while h.undo(mut p)? {}
-    assert project.save(p) == first
+    while writer.undo(.Strict)?.is_some() {}
+    assert project.save(writer.project) == first
 }
 
 /// How long clips of one track play at once, all pairs together.
@@ -180,14 +180,14 @@ priv fn overlap_in(s: project.Scene) -> i64 {
 test "in a file with clips that overlap, no action makes that worse" (seed: u64, mut t: std.Tape) {
     let p = project_of(scene_of("text t: w 1-3, x 2-4\nmain m: a 0-3, b 2-5, c 5-8\naudio y: s 0-6, r 5-9"))
     let first = project.save(p)
-    let h = project.History.new()
+    let writer = project.Client.alone(move p)
     let ids = Ids.new("n")
     for _ in 0..8 {
-        let was = overlap_in(p.scenes[0])
-        let .Ok(edits) = move (try any_action(mut t, p.scenes[0], mut ids)) else { continue }
-        h.run(mut p, "step", move edits)?
-        assert overlap_in(p.scenes[0]) <= was
+        let was = overlap_in(writer.project.scenes[0])
+        let .Ok(edits) = move (try any_action(mut t, writer.project.scenes[0], mut ids)) else { continue }
+        let _ = writer.run("step", move edits, .Strict)?
+        assert overlap_in(writer.project.scenes[0]) <= was
     }
-    while h.undo(mut p)? {}
-    assert project.save(p) == first
+    while writer.undo(.Strict)?.is_some() {}
+    assert project.save(writer.project) == first
 }

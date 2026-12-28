@@ -69,11 +69,11 @@ test "a setting changed by hand is marked, and undo takes the mark away" {
         project.Edit.set_param("s", "c", "content", .Some(.Text("one three"))), project.Edit.set_param("s", "c", "color", .Some(.Text("#000000")))
         project.Edit.set_clip("s", "b", .Name("other"))
     ])
-    let h = project.History.new()
-    h.run(mut p, "settings", move edits)?
-    assert marks(p.scenes[0]) == "c: caption params.color, a: params.opacity params.volume, b: keyframes.opacity"
-    let _ = h.undo(mut p)?
-    assert project.save(p) == first
+    let writer = project.Client.alone(move p)
+    let _ = writer.run("settings", move edits, .Strict)?
+    assert marks(writer.project.scenes[0]) == "c: caption params.color, a: params.opacity params.volume, b: keyframes.opacity"
+    let _ = writer.undo(.Strict)?
+    assert project.save(writer.project) == first
 }
 
 test "an agent's edits leave alone what is a person's, until it is let go" {

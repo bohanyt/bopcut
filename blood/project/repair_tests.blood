@@ -54,7 +54,7 @@ test "a length the file leaves out is that of the main scene, and stays out of t
     assert save(done.project) == text
     // Once it is another length, that is written.
     let p = done.project
-    p.metadata.duration = clock.MediaTime { ticks: 5 }
+    p.metadata.duration = tempo.Time { ticks: 5 }
     assert save(p).contains("\"updatedAt\":\"2026-01-02T03:04:05.678Z\",\"duration\":5}")
     assert repairs_of(text.replace("\"name\":\"Untitled\",", "\"name\":\"Untitled\",\"duration\":null,"))? == ["assumed metadata.duration:  -> 240000"]
 }
@@ -67,7 +67,7 @@ test "a file without settings gets the usual ones" {
     let done = repaired(open(text)?, fresh())
     let usual = r##"{"fps":{"numerator":30,"denominator":1},"canvasSize":{"width":1920,"height":1080},"background":{"type":"color","color":"#000000"}}"##
     assert [repair_line(r) for r in done.repairs] == ["assumed settings:  -> $usual"]
-    assert done.project.settings.fps == clock.FrameRate.FPS_30 && done.project.settings.canvas == DEFAULT_CANVAS
+    assert done.project.settings.fps == tempo.Rate.AT_30 && done.project.settings.canvas == DEFAULT_CANVAS
     assert done.project.settings.background.text("color") == .Some("#000000")
     assert save(done.project) == text
     let p = done.project
@@ -83,9 +83,9 @@ test "a frame rate or a frame that can't be used is the usual one" {
         "assumed settings.fps: {\"numerator\":30,\"denominator\":0} -> {\"numerator\":30,\"denominator\":1}",
         "assumed settings.canvasSize: {\"width\":-4,\"height\":1080} -> {\"width\":1920,\"height\":1080}",
     ]
-    assert done.project.settings.fps == clock.FrameRate.FPS_30 && done.project.settings.canvas == DEFAULT_CANVAS
+    assert done.project.settings.fps == tempo.Rate.AT_30 && done.project.settings.canvas == DEFAULT_CANVAS
     assert save(done.project) == text
-    assert open(empty_with("\"fps\":{\"numerator\":30,\"denominator\":1},", ""))?.settings.fps == clock.FrameRate.FPS_30
+    assert open(empty_with("\"fps\":{\"numerator\":30,\"denominator\":1},", ""))?.settings.fps == tempo.Rate.AT_30
     assert open(empty_with("{\"width\":1920,\"height\":1080}", "{\"width\":1280.5,\"height\":720}"))?.settings.canvas == DEFAULT_CANVAS
     assert damage_of(empty_with("\"numerator\":30", "\"numerator\":29.97")).starts_with("settings.fps: a frame rate in whole numbers is needed")
 }
@@ -199,7 +199,7 @@ test "a compound clip is as long as its scene" {
     let at = "scenes[0].tracks.main.elements[0]"
     assert [repair_line(r) for r in done.repairs] == ["assumed $at.sourceDuration: 7 -> 360000", "assumed $at.trimEnd: 600000 -> 120000"]
     let c = done.project.scenes[0].tracks.main.clips[0]
-    assert c.source_duration == .Some(clock.MediaTime { ticks: 360_000 }) && c.trim_end.ticks == 120_000
+    assert c.source_duration == .Some(tempo.Time { ticks: 360_000 }) && c.trim_end.ticks == 120_000
     assert save(done.project) == text
     // Left out, it is counted too. A scene that isn't there, or isn't a compound scene, says nothing.
     let bare = text.replace(",\"trimEnd\":600000,\"sourceDuration\":7", "")

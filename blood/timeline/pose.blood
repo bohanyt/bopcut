@@ -125,7 +125,7 @@ priv fn scaled(move channels: project.Channels, times: f64, plus: f64) -> projec
 /// `length` how long it plays.
 /// It gets the keys of the clip it followed where those say it all, else as few straight ways as give the same
 /// place on every frame.
-priv fn stand_alone(p: Poses, how: How, mut ids: Ids, mut c: project.Clip, begin: clock.MediaTime, length: clock.MediaTime) {
+priv fn stand_alone(p: Poses, how: How, mut ids: Ids, mut c: project.Clip, begin: tempo.Time, length: tempo.Time) {
     let from = begin.ticks.to_f64()
     if followed(p, c, from).is_none() {
         c.links.attached = .None
@@ -168,10 +168,10 @@ priv fn place_moves(c: project.Clip) -> bool { c.animations.any({ a => is_place(
 priv fn is_place(path: str) -> bool { WAYS.any({ w => w.path == path }) }
 
 /// The frames of a clip, from its start to its end.
-priv fn frames_of(how: How, duration: clock.MediaTime) -> Vec<f64> {
+priv fn frames_of(how: How, duration: tempo.Time) -> Vec<f64> {
     let out: Vec<f64> = []
     let frame = how.frame()
-    let at = clock.MediaTime.ZERO
+    let at = tempo.Time.ZERO
     while at < duration {
         out.push(at.ticks.to_f64())
         at = at.add(frame)
@@ -205,7 +205,7 @@ priv fn way_from(c: project.Clip, start: f64, begin: f64, kind: u64, times: Vec<
     let path = WAYS[kind].path
     let index = c.animations.find_index({ a => a.path == path })?
     let .One(channel) = c.animations[index].channels else { return .None }
-    let moved: project.Channels = .One(shift_channel(channel.clone(), whole(begin - start)))
+    let moved: project.Channels = .One(shift_channel(channel.clone(), tempo.Time.nearest(begin - start)))
     let rest = c.params.number(path) ?? WAYS[kind].usual
     let own: Vec<project.Animation> = [project.Animation { path: path.clone(), channels: move moved }]
     let was: Vec<f64> = [picture.number_of(own, path, t, rest) for t in times]
@@ -266,17 +266,17 @@ priv fn straight_ways(mut ids: Ids, times: Vec<f64>, goal: Vec<f64>, near: f64) 
     for i in 0..goal.len() {
         if !marks[i] { continue }
         let segment = if jumps[i] { "step" } else { "linear" }
-        out.push(project.Keyframe { id: new_id(mut ids) { _ => false }, time: whole(times[i]), value: .Number(tidy(goal[i])), segment: .Some(segment), tangent: .Some("flat") })
+        out.push(project.Keyframe { id: new_id(mut ids) { _ => false }, time: tempo.Time.nearest(times[i]), value: .Number(tidy(goal[i])), segment: .Some(segment), tangent: .Some("flat") })
     }
     out
 }
 
 /// Lets a clip follow others from the place it has at `time`: it stays there, and from then on it goes where they
 /// go. They are the pieces of one clip. A time outside of them counts as their nearest.
-pub fn attach_at(s: project.Scene, clip: str, to: Vec<str>, time: clock.MediaTime) -> Vec<project.Edit> fails { Refusal } {
+pub fn attach_at(s: project.Scene, clip: str, to: Vec<str>, time: tempo.Time) -> Vec<project.Edit> fails { Refusal } {
     can_follow(s, clip, to)?
     let c = s.clip(clip) ?? fail .NoClip { id: clip.clone() }
-    let local = time.sub(c.start).max(clock.MediaTime.ZERO).min(c.duration).ticks.to_f64()
+    let local = time.sub(c.start).max(tempo.Time.ZERO).min(c.duration).ticks.to_f64()
     let begin = c.start.ticks.to_f64()
     let deep = s.is_3d()
     let there = shown_place(poses_of(s, c), c, begin, local, 0)
@@ -303,12 +303,12 @@ pub fn detach(s: project.Scene, clip: str) -> Vec<project.Edit> fails { Refusal 
 }
 
 /// Lets a clip follow nothing. It stays where it is at `time`, and its own keys go on from there.
-pub fn detach_at(s: project.Scene, clip: str, time: clock.MediaTime) -> Vec<project.Edit> fails { Refusal } {
+pub fn detach_at(s: project.Scene, clip: str, time: tempo.Time) -> Vec<project.Edit> fails { Refusal } {
     let _ = unlocked(s, [clip.clone()])?
     let deep = s.is_3d()
     each_clip(s, [clip.clone()]) { mut c =>
         if c.links.attached.is_none() { return }
-        let local = time.sub(c.start).max(clock.MediaTime.ZERO).min(c.duration).ticks.to_f64()
+        let local = time.sub(c.start).max(tempo.Time.ZERO).min(c.duration).ticks.to_f64()
         let there = shown_place(poses_of(s, c), c, c.start.ticks.to_f64(), local, 0)
         let own = own_place(c, deep, local)
         c.links.attached = .None

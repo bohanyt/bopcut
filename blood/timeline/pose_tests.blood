@@ -27,7 +27,7 @@ priv fn way_of(s: project.Scene, id: str) -> Vec<picture.Place> {
     let p = poses_of(s, c)
     let out: Vec<picture.Place> = []
     let step = sec(0.1)
-    let at = clock.MediaTime.ZERO
+    let at = tempo.Time.ZERO
     while at < c.duration {
         out.push(shown_place(p, c, c.start.ticks.to_f64(), at.ticks.to_f64(), 0))
         at = at.add(step)

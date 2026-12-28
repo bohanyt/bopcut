@@ -11,7 +11,7 @@ pub struct Frozen {
 /// Cuts a video at `at` and puts a still of that moment in for `length`. `image` is the picture as media: the
 /// frame at `media_time(clip, at)`. The still looks as the clip did then, without sound and without the
 /// animations in and out. What comes later on the track moves back, on all tracks when all close gaps.
-pub fn freeze(s: project.Scene, how: How, mut ids: Ids, clip: str, at: clock.MediaTime, length: clock.MediaTime, image: str) -> Frozen fails { Refusal } {
+pub fn freeze(s: project.Scene, how: How, mut ids: Ids, clip: str, at: tempo.Time, length: tempo.Time, image: str) -> Frozen fails { Refusal } {
     let w = work_on(s)
     let i = pick(s, w, [clip.clone()])?[0]
     let c = old_clip(s, w, i).to_owned()
@@ -45,7 +45,7 @@ pub fn freeze(s: project.Scene, how: How, mut ids: Ids, clip: str, at: clock.Med
 }
 
 /// The clip `c` as a picture, with every setting as it is at `time` of the timeline.
-priv fn still_of(c: project.Clip, time: clock.MediaTime, image: str) -> project.Clip {
+priv fn still_of(c: project.Clip, time: tempo.Time, image: str) -> project.Clip {
     let local = time.sub(c.start).ticks.to_f64()
     let out = project.Clip { id: "", content: .Image(image.clone()), name: "${plain_name(c.name)} (freeze)", hidden: c.hidden, params: c.params.clone(), effects: c.effects.clone(), masks: c.masks.clone() }
     for a in c.animations {
