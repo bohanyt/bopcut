@@ -409,6 +409,10 @@ priv fn step_text(s: Step, edits: str, back: str) -> str {
     w.out.push_str("${s.seq}")
     put_key(mut w, "base")
     w.out.push_str("${s.base}")
+    if s.after > 0 {
+        put_key(mut w, "after")
+        w.out.push_str("${s.after}")
+    }
     put_text(mut w, "label", s.label)
     put_text(mut w, "mode", if s.mode is .Forced { "forced" } else { "strict" })
     match s.origin {
