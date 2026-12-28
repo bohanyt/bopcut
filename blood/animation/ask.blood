@@ -204,7 +204,7 @@ pub fn bound_in(c: project.Clip, seconds: f64) -> tempo.Time fails { Stop } {
 /// messages can have.
 pub fn others_in(ask: std.json.DocNode, known: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
-    let common: Vec<str> = ["v", "do", "mode", "scene", "clip", "clips", "over", "person"]
+    let common: Vec<str> = ["v", "do", "mode", "scene", "clip", "clips", "over", "person", "lang"]
     if !ask.is_object() { return out }
     let fields = ask.fields()
     while fields.next(ask) is .Some(at) {

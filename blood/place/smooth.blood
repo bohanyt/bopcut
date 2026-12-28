@@ -16,6 +16,8 @@ priv const NEW_SCENE: i64 = -32768
 priv const LEVELS: u64 = 16
 /// Seconds to each side over which the smoothing becomes another one.
 priv const EASES: f64 = 0.4
+/// Near an end the smoothing looks so many seconds farther to one side than to the other at most.
+priv const ONE_SIDED: f64 = 0.5
 /// A bell curve is over after so many times its width.
 priv const WIDE_ENOUGH: f64 = 2.5
 /// A little more than touches the corners, so that no edge shines in.
@@ -186,7 +188,7 @@ priv fn steadier(way: str, like: str) -> Option<(str, f64)> {
             poses.push(next)
             end += 1
         }
-        for p in steadied_shot(poses, t.shape, longest * t.rate, most, std.f64.round(EASES * t.rate).to_u64()) {
+        for p in steadied_shot(poses, t.shape, longest * t.rate, most, t.rate) {
             zoom = std.f64.max(zoom, zoom_for(p, t.shape))
             numbers.append_move(fine(p))
         }
@@ -197,10 +199,11 @@ priv fn steadier(way: str, like: str) -> Option<(str, f64)> {
 
 /// How each picture of a scene has to lie. Where the camera swings, all of the smoothing would push the picture out of
 /// its frame: there it is less.
-priv fn steadied_shot(way: Vec<Pose>, shape: f64, longest: f64, most: f64, ease: u64) -> Vec<Pose> {
+priv fn steadied_shot(way: Vec<Pose>, shape: f64, longest: f64, most: f64, rate: f64) -> Vec<Pose> {
+    let ease = std.f64.round(EASES * rate).to_u64()
     // The way smoothed more and more.
     let levels: Vec<Vec<Pose>> = [way.clone()]
-    for k in 1..LEVELS + 1 { levels.push(smoothed(way, longest * k.to_f64() / LEVELS.to_f64())) }
+    for k in 1..LEVELS + 1 { levels.push(smoothed(way, longest * k.to_f64() / LEVELS.to_f64(), ONE_SIDED * rate)) }
     // How much each picture can take, then no more than the pictures near it, and no sudden change.
     let much: Vec<f64> = []
     for i in 0..way.len() {
@@ -227,11 +230,15 @@ priv fn steadied_shot(way: Vec<Pose>, shape: f64, longest: f64, most: f64, ease:
 }
 
 /// Each number as a straight line through those around it has it, near ones counting more: at an end the line goes on.
-priv fn smoothed(way: Vec<Pose>, wide: f64) -> Vec<Pose> {
-    let reach = std.num.max(std.f64.ceil(WIDE_ENOUGH * wide).to_u64(), 1)
-    let weights: Vec<f64> = [std.f64.exp(-0.5 * i.to_f64() * i.to_f64() / (wide * wide)) for i in 0..reach + 1]
+/// There the curve is narrower, so that a swing shortly before the end doesn't carry the line past where it came to rest.
+priv fn smoothed(way: Vec<Pose>, widest: f64, spare: f64) -> Vec<Pose> {
+    // Away from the ends all pictures share these.
+    let weights: Vec<f64> = [std.f64.exp(-0.5 * i.to_f64() * i.to_f64() / (widest * widest)) for i in 0..std.f64.ceil(WIDE_ENOUGH * widest).to_u64() + 2]
     let out: Vec<Pose> = []
     for i in 0..way.len() {
+        let room = std.num.min(i, way.len() - 1 - i).to_f64() + spare
+        let wide = std.f64.min(widest, room / WIDE_ENOUGH)
+        let reach = std.num.max(std.f64.ceil(WIDE_ENOUGH * wide).to_u64(), 1)
         let n = 0.0
         let u = 0.0
         let uu = 0.0
@@ -239,7 +246,7 @@ priv fn smoothed(way: Vec<Pose>, wide: f64) -> Vec<Pose> {
         let along = Pose {}
         for k in i - std.num.min(i, reach)..std.num.min(i + reach + 1, way.len()) {
             let d = k.to_f64() - i.to_f64()
-            let w = weights[if k < i { i - k } else { k - i }]
+            let w = if wide == widest { weights[if k < i { i - k } else { k - i }] } else { std.f64.exp(-0.5 * d * d / (wide * wide)) }
             let p = way[k]
             n += w
             u += w * d
