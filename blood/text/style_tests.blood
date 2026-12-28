@@ -104,7 +104,7 @@ test "refusals of a look say what to send" {
 
 test "saved styles stay when the text they were saved from goes" {
     let c = tall()
-    let _ = send(mut c, "title", r#"{"text":"WAIT","id":"hook","start":0,"duration":2,"color":"#ff0000"}"#)
+    let _ = send(mut c, "title", r##"{"text":"WAIT","id":"hook","start":0,"duration":2,"color":"#ff0000"}"##)
     assert send(mut c, "save", r#"{"clip":"hook","name":"Mine","default":true}"#).starts_with("ok")
     assert act(mut c, [project.Edit.remove_clip("s", "hook")])
     assert send(mut c, "styles", "{}").contains(r#""saved":["Mine"]"#) && (chosen_style(c.project) ?? "") == "Mine"
