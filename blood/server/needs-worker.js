@@ -1,7 +1,7 @@
 // The thread of needs.js.
 
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
@@ -18,6 +18,13 @@ function pathOf(id) {
 	if (!Object.hasOwn(files, id)) throw Error(`The file "${id}" is not where it was. Find it again first.`);
 	return files[id];
 }
+
+/** What to say of a file that was there when the message was sent. The system's own words have a path in them. */
+const gone = (path) => Error(`"${basename(path)}" can't be read. It may have been moved or deleted: find it again first.`);
+const bytesOf = (id) => {
+	const path = pathOf(id);
+	return readFile(path).catch(() => Promise.reject(gone(path)));
+};
 
 /** Runs FFmpeg in `folder`. Answers what it wrote. */
 function ran(folder, args) {
@@ -39,6 +46,7 @@ function ran(folder, args) {
 /** How the camera of a video moved, picture by picture, as `answer` takes it. */
 async function motions(id, start, seconds) {
 	const path = pathOf(id);
+	await access(path).catch(() => Promise.reject(gone(path)));
 	const folder = await mkdtemp(join(tmpdir(), "held-"));
 	try {
 		const filter = "vidstabdetect=shakiness=10:accuracy=15:result=motions.txt";
@@ -74,7 +82,7 @@ try {
 		const lost = film.clips.find((clip) => asked.has(clip.id) && typeof clip.mediaId === "string" && !Object.hasOwn(files, clip.mediaId));
 		if (lost) throw Error(`The file of "${lost.name || lost.id}" is not where it was. Find it again first.`);
 	}
-	const { notes = [], ...fields } = await answer(got, { film, bytes: (id) => readFile(pathOf(id)), motions, message });
+	const { notes = [], ...fields } = await answer(got, { film, bytes: bytesOf, motions, message });
 	parentPort.postMessage({ fields, notes });
 } catch (error) {
 	parentPort.postMessage({ why: error.message });

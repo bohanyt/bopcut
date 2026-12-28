@@ -110,6 +110,8 @@ const unit = (2 * 3.5 * Math.tan(Math.PI / 8)) / 360;
 	check(off < 0.2, "it is the known shake, without the pan", `at most ${off.toFixed(3)} degrees off`);
 	check((await said(answer(reply, { motions: motions(true) }))).includes("does not shake"), "a camera on a stand has none");
 	check((await said(answer(reply, {}))).includes("FFmpeg"), "and without FFmpeg nobody can say");
+	const lost = async () => Promise.reject(Object.assign(Error('no such file or directory, open "/some/where/walk.mp4"'), { code: "ENOENT" }));
+	check((await said(answer({ ...reply, video: "/some/where/walk.mp4" }, { motions: lost }))) === `The video "walk.mp4" can't be read. It may have been moved or deleted: find it again first.`, "a video that is gone, without its folders");
 }
 {
 	const one = [model("a", "dice.glb"), image("flat", "dice.png")];
