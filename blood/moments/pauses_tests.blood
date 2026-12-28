@@ -73,10 +73,19 @@ test "cameras without sound beside the microphones hold no cut back" {
     let mic = clip_from("mic", .Sound("rec"), 0.0, 10.0, 0.0)
     let camera = clip_from("camera", .Video("film"), 0.0, 10.0, 0.0)
     let shot = project.Clip { id: "both", name: "both", content: .Compound { scene: "in", angle: .None }, start: at(0.0), duration: at(10.0) }
+    let rest = shot.clone()
     c.project.scenes[0].tracks.main.clips = [shot]
     c.project.scenes[0].tracks.audio[0].clips = [mic]
     c.project.scenes.push(project.Scene { id: "in", kind: .Some("compound"), tracks: project.Tracks { main: project.Track { id: "main", kind: .Video, clips: [camera] } } })
     assert send(mut c, "tighten", with(r#"{"try":true}"#, WORDS)).starts_with("The pauses are where both is heard")
+    // The second piece of one that was cut is heard as well.
+    rest.id = "rest"
+    rest.start = at(1.0)
+    rest.trim_start = at(1.0)
+    rest.duration = at(9.0)
+    c.project.scenes[0].tracks.main.clips[0].duration = at(1.0)
+    c.project.scenes[0].tracks.main.clips.push(rest)
+    assert send(mut c, "tighten", with(r#"{"try":true}"#, WORDS)).starts_with("The pauses are where both, rest is heard")
     c.project.scenes[1].tracks.main.clips[0].params.set("muted", .Flag(true))
     assert send(mut c, "tighten", with(r#"{"try":true}"#, WORDS)).starts_with("{\"cuts\":3,")
 }

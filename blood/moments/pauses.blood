@@ -42,9 +42,16 @@ priv fn on_timeline(c: project.Clip, x: Span) -> Option<Span> {
     if to > from { .Some(Span { from: from.to_seconds(), to: to.to_seconds() }) } else { .None }
 }
 
-/// Whether anything is heard of a compound clip.
+/// Whether anything is heard of a compound clip. The pieces of one that was cut are heard as one sound, under the id of
+/// the first.
 priv fn sounds_inside(p: project.Project, s: project.Scene, c: project.Clip) -> bool {
-    picture.sounds_in(p, s.id, c.start, c.end(), picture.Media {}).any({ x => !x.within.is_empty() && x.within[0] == c.id })
+    let .Compound { scene, .. } = c.content else { return false }
+    picture.sounds_in(p, s.id, c.start, c.end(), picture.Media {}).any({ x => !x.within.is_empty() && (x.within[0] == c.id || shows_scene(s, x.within[0], scene)) })
+}
+
+priv fn shows_scene(s: project.Scene, id: str, scene: str) -> bool {
+    let c = s.clip(id) ?? return false
+    if c.content is .Compound { scene: own, .. } { own == scene } else { false }
 }
 
 priv fn hear(ask: std.json.DocNode, p: project.Project, s: project.Scene, person: bool) -> Hearing fails { No } {
@@ -258,9 +265,9 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     }
     if !on_voice.is_empty() { v.json("onVoice", list_json(on_voice)) }
     let only_tries = field_flag(ask, "try")? ?? false
-    if only_tries && frames.is_empty() { return .Says { values: v.done(), text: "No pause is long enough." } }
     if frames.is_empty() {
         if !skipped.is_empty() { fail no("The pauses are where ${some_of(h.unknown_clips)} is heard, and nobody knows what is said in it. If it is music, send \"music\":${list_json(h.unknown_clips)}. If somebody speaks in it, send its words once with media.words.") }
+        if only_tries { return .Says { values: v.done(), text: "No pause is long enough." } }
         fail no("No pause here is as long as ${num(wish.shortest)} s, and nobody says \"eh\". Nothing changes.")
     }
 
