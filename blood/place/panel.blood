@@ -78,7 +78,7 @@ priv fn place_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: projec
             let side = x.0.clone()
             sheet.number("crop:${side}", x.1, x.2, animation.same_number(s, ids) { c => cut_now(c, side) }, SHARE)
         }
-        if ids.any({ id => if s.clip(id) is .Some(c) { crop_of(c).is_some() } else { false } }) { sheet.button("uncrop", "Reset crop", "Reset crop", true) }
+        if ids.any({ id => if s.clip(id) is .Some(c) { crop_of(c).is_some() } else { false } }) { sheet.button("uncrop", "Reset crop", "Lepas crop", true) }
     }
     slider(mut sheet, p, s, ids, "scaleX", at)
     slider(mut sheet, p, s, ids, "scaleY", at)
