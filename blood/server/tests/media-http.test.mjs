@@ -191,8 +191,8 @@ test("a file the page sends lies whole in the project's folder, and half of one 
 	const files = new Files({ root, outside });
 	const got = [];
 	// What agents.js does with a file that came.
-	const received = async (project, part, name, known) => {
-		got.push({ project, name, known, path: await files.settle(project, part, name) });
+	const received = async (project, part, name, known, role) => {
+		got.push({ project, name, known, role, path: await files.settle(project, part, name) });
 		return name === "bad.mp4" ? { ok: false, why: "No." } : { ok: true, got: { media: "take-1", name } };
 	};
 	const web = await serve(makeRooms(root), { also: [mediaHandler({ files, outside, received, rooms: { list: async () => ["p"] } })] });
@@ -202,6 +202,9 @@ test("a file the page sends lies whole in the project's folder, and half of one 
 	assert.deepEqual([sent.status, sent.json], [200, { ok: true, media: "take-1", name: "take 1.mp4" }]);
 	assert.deepEqual([got[0].project, got[0].known], ["p", { duration: 62.5 }]);
 	assert.ok((await readFile(got[0].path)).equals(BYTES));
+	assert.equal(got[0].role, "");
+	await ask(`${url}?name=take-mask.webm&for=mask`, { method: "PUT", body: BYTES });
+	assert.equal(got[1].role, "mask");
 	const no = await ask(`${url}?name=bad.mp4`, { method: "PUT", body: "x" });
 	assert.deepEqual([no.status, no.json], [422, { ok: false, kind: "call", why: "No." }]);
 	assert.equal((await ask(url, { method: "PUT", body: "x" })).status, 400);

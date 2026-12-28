@@ -282,10 +282,10 @@ export class Agents {
 
 	/**
 	 * A file a page sent lies in the project's folder as `part`: it gets a name there and comes into the
-	 * bin. `known` is what the page knows of it, for a computer without ffprobe. Answers what `media.add`
+	 * bin. `known` is what the page knows of it, for a computer without ffprobe, `role` what it is for, as `media.add` takes it. Answers what `media.add`
 	 * does, `{ ok, got }` or `{ ok: false, why }`; then the file is gone again.
 	 */
-	async received(project, part, name, known = {}, who = "page") {
+	async received(project, part, name, known = {}, role = "", who = "page") {
 		let path = null;
 		try {
 			path = await this.#at(project, who, async ({ seat }) => {
@@ -303,7 +303,7 @@ export class Agents {
 			const { unread } = await this.files.facts(path);
 			let result;
 			do {
-				const answer = await this.tool("do", { project, ops: [{ ...(unread && known), do: "media.add", path, name }] }, who);
+				const answer = await this.tool("do", { project, ops: [{ ...(unread && known), ...(role && { for: role }), do: "media.add", path, name }] }, who);
 				result = answer.results?.[0] ?? answer;
 				// What is made of it is not done yet: it is waited for, as the file goes when nothing plays it.
 			} while (result.fetching);

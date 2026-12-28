@@ -79,6 +79,11 @@ export class EveryCharacter {
 		return this.view;
 	}
 
+	/** About how many seconds of work a second of film is, when one look took `took`. */
+	async perSecond(took) {
+		return Math.min(LOOKS, await this.film.rate()) * took;
+	}
+
 	/** What the model says of a picture, and what it was asked with. */
 	start(frame, view, before) {
 		const colours = coloursOf(frame, view, DRAWN);
@@ -112,7 +117,10 @@ export class OneThing {
 	async find() {
 		const frame = await this.film.at(this.at);
 		try {
-			this.picked = await pick(this.follower, coloursOf(frame, this.#all(), SEEN), this.box);
+			const colours = coloursOf(frame, this.#all(), SEEN);
+			const began = performance.now();
+			this.picked = await pick(this.follower, colours, this.box);
+			this.took = (1.5 * (performance.now() - began)) / 1000;
 			this.first = { time: frame.time, shape: this.picked.shape };
 			if (!(this.picked.sure > 0) || !boxOf(this.picked.shape)) throw new Nothing("Nothing to cut out was found in the box. Draw it around one whole character or thing.");
 			this.looks = [this.first];
@@ -121,6 +129,12 @@ export class OneThing {
 		} finally {
 			frame.close();
 		}
+	}
+
+	/** As above. Following something that is no drawn character, the colours at its edge are most of the rest. */
+	async perSecond(took) {
+		const rate = await this.film.rate();
+		return Math.min(FOLLOWED, rate) * this.took + Math.min(LOOKS, rate) * took;
 	}
 
 	async #shareAt(frame) {

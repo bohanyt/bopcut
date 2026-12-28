@@ -4,6 +4,7 @@
 //      `wish` is what `cutout.make` says it needs: kind, what, box, at, from, to, look
 // Out: { id, told: { stage, share, left } }, then { id, ok: true, got } | { id, ok: false, why, code }
 import { Film, Still } from "./film.js";
+import { pick, SEEN } from "./follow.js";
 import { Characters, Follower } from "./models.js";
 import { cut, EveryCharacter, lookAt, OneThing } from "./tasks.js";
 
@@ -24,7 +25,11 @@ async function load({ from, reader, follow, device = "webgpu" }) {
 	media = await import(reader);
 	const file = (model) => (name) => new URL(`${model}/${name}`, from).href;
 	characters ??= await Characters.load(ort, file("characters"), device);
-	if (follow) follower ??= await Follower.load(ort, file("follow"), device);
+	if (follow && !follower) {
+		follower = await Follower.load(ort, file("follow"), device);
+		// The first look only gets the graphics card ready: from the second one on it is known how long one takes.
+		await pick(follower, new Uint8ClampedArray(4 * SEEN * SEEN), { left: 0.4, top: 0.4, width: 0.2, height: 0.2 });
+	}
 	return {};
 }
 
@@ -75,7 +80,8 @@ const does = {
 		const time = film.isStill ? 0 : Math.max(from, Math.min(wish.look ?? from, to - 0.001));
 		const began = performance.now();
 		const picture = await lookAt(task, film, wish.what === "box" ? (wish.at ?? 0) : time);
-		return { picture, drawn: wish.what === "box" ? task.drawn : true, took: (performance.now() - began) / 1000, width: film.width, height: film.height };
+		const took = (performance.now() - began) / 1000;
+		return { picture, drawn: wish.what === "box" ? task.drawn : true, took, about: film.isStill ? 0 : Math.round((to - from) * (await task.perSecond(took))), width: film.width, height: film.height };
 	},
 
 	/** The mask: `{ file, from, to, width, height }`. */

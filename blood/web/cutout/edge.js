@@ -5,9 +5,9 @@
 
 /** How unlike the colours have to be before they count, as a square of a share of full brightness. */
 const EVEN = 1e-4;
-/** What the filter answers between these is the soft edge. */
-const GONE = 0.3;
-const KEPT = 0.7;
+/** What the filter answers between these is the soft edge: when it looks for the edge, and when it looks closely at it. */
+const FAR = [0.3, 0.7];
+const CLOSE = [0.08, 0.8];
 
 /** Sums over windows of `2 r + 1` pixels a side, cut off at the edges, of `from` into `to`. `hold` is as large. */
 function sums(from, to, hold, width, height, r) {
@@ -35,8 +35,15 @@ function sums(from, to, hold, width, height, r) {
  * The shape `rough` (a mask, `{ data, width, height }`) with its edge where the colours of `colours` change, the picture
  * at the same size as red, green, blue and one more byte for each pixel. `r` is how far off the rough edge may be.
  * Answers a new mask.
+ *
+ * The first time the windows are as large as the shape may be off, and leave a thin veil along the edge where it was.
+ * The second time the edge is known, and small windows are enough.
  */
 export function onColours(rough, colours, r) {
+	return filtered(filtered(rough, colours, r, FAR), colours, Math.max(2, Math.round(r / 3)), CLOSE);
+}
+
+function filtered(rough, colours, r, [gone, kept]) {
 	const { data, width, height } = rough;
 	const out = Uint8Array.from(data, (v) => (v > 127 ? 255 : 0));
 	const box = unsure(rough, 3 * r);
@@ -105,7 +112,7 @@ export function onColours(rough, colours, r) {
 		for (let x = 0, at = (box.top + y) * width + box.left; x < w; x++, i++, at++) {
 			// Where all the windows around it are one, it is what they are.
 			const value = (ar[i] * red[i] + ag[i] * green[i] + ab[i] * blue[i] + more[i]) / count(x, y);
-			out[at] = Math.round(255 * Math.max(0, Math.min(1, (value - GONE) / (KEPT - GONE))));
+			out[at] = Math.round(255 * Math.max(0, Math.min(1, (value - gone) / (kept - gone))));
 		}
 	return { ...rough, data: out };
 }

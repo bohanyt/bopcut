@@ -1,0 +1,13 @@
+/* The card for cutouts (card.js). Its frame is that of speech/card.css, loaded before this. */
+.speech.cutout > footer { flex-wrap: wrap; }
+/* What goes is seen through: squares behind the picture. */
+.cutout img {
+	display: block;
+	flex: 0 1 auto;
+	min-height: 0;
+	max-width: 100%;
+	margin: 0 auto;
+	object-fit: contain;
+	border-radius: var(--radius);
+	background: repeating-conic-gradient(#8a8d93 0 25%, #b9bcc2 0 50%) 0 0 / 16px 16px;
+}

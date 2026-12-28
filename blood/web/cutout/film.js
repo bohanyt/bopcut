@@ -37,7 +37,7 @@ export class Film {
 		if (!track) throw Error("This file has no picture.");
 		if (typeof VideoDecoder !== "function" || !(await track.canDecode())) throw Error(`This browser cannot read the frames of this video${track.codec ? ` (${track.codec})` : ""}.`);
 		const film = new Film();
-		Object.assign(film, { input, width: track.displayWidth, height: track.displayHeight, first: await track.getFirstTimestamp(), end: await track.computeDuration(), sink: new VideoSampleSink(track), isStill: false });
+		Object.assign(film, { input, track, width: track.displayWidth, height: track.displayHeight, first: await track.getFirstTimestamp(), end: await track.computeDuration(), sink: new VideoSampleSink(track), isStill: false });
 		return film;
 	}
 
@@ -49,6 +49,11 @@ export class Film {
 			draw: (ink, view, w, h) => drawn(ink, view, w, h, (x, y, sx, sy) => sample.draw(ink, x, y, width * sx, height * sy)),
 			close: () => sample.close(),
 		};
+	}
+
+	/** About how many pictures a second it has. */
+	async rate() {
+		return (await this.track.computePacketStats(100)).averagePacketRate || 30;
 	}
 
 	/** The picture that shows at a second of the file. */

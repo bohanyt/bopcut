@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [blood-joined, blood-gabung]
-    paths: ['blood/web/cutout/**', 'blood/check/cutout/**', '.github/workflows/blood-cutout.yml']
+    paths: ['blood/web/cutout/**', 'blood/check/cutout/**', 'blood/check/cutout-card/**', 'blood/web/speech/card.css', '.github/workflows/blood-cutout.yml']
 
 permissions:
   contents: read
@@ -32,6 +32,32 @@ jobs:
 
       - name: Masks, edges and what is remembered
         run: node --test
+
+  card:
+    name: the card for cutouts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: blood/check/cutout-card
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Go through it, without the models
+        run: |
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+          PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" node run.mjs "$RUNNER_TEMP/pictures"
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cutout-card
+          path: ${{ runner.temp }}/pictures
+          retention-days: 14
 
   models:
     name: cutout, ${{ matrix.scenes }}

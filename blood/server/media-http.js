@@ -6,7 +6,8 @@
 //   GET, HEAD {prefix}/{project}/{id}    the bytes of one of them, whole (200) or a part (206)
 //   PUT       {prefix}/{project}?name=   the bytes of a file the page sends: { ok: true, media, name, … }.
 //                                        `duration`, `width` and `height` beside `name` are used
-//                                        where the server can't read the file itself (no ffprobe)
+//                                        where the server can't read the file itself (no ffprobe);
+//                                        `for=mask` says it is the mask of a cutout
 //   POST      {prefix}/{project}         a message of the package `media`, as {"do":"add","path":"…"}:
 //                                        add, found, rename, remove, list, words, said, link, fetch, search
 //                                        (media/README.md). What is still being fetched from a link is
@@ -224,7 +225,7 @@ async function takeFile(request, response, agents, project, asked) {
 	}
 	const known = {};
 	for (const key of ["duration", "width", "height"]) if (Number(asked.get(key)) > 0) known[key] = Number(asked.get(key));
-	const result = await agents.received(project, part, name, known);
+	const result = await agents.received(project, part, name, known, asked.get("for") ?? "");
 	if (result.ok) say(response, 200, { ok: true, ...result.got, ...(result.text && { text: result.text }) });
 	else refuse(response, 422, "call", result.why);
 }
