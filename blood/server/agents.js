@@ -262,7 +262,7 @@ export class Agents {
 			const failed = await within(place.ready, this.settleWithin);
 			if (failed) {
 				// The reason the seat was told, as another server that has the project.
-				const why = failed === "late" ? (place.tells.findLast((told) => told.why)?.why ?? "The project did not open in time. Call again.") : failed.message;
+				const why = failed === "late" ? (place.tells.findLast((told) => told.why && told.kind !== "online")?.why ?? "The project did not open in time. Call again.") : failed.message;
 				throw Object.assign(new Refusal(failed.kind ?? "again", why), { letGo: true });
 			}
 			// The steps of the others that are on their way are here after this.
@@ -439,7 +439,8 @@ export class Agents {
 			const { unread, ...known } = await this.files.facts(real);
 			const file = basename(real);
 			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture or sound.`);
-			if (unread && fields.duration === undefined && !PICTURE.test(file))
+			// A file found again is asked for its length by the package, which knows how long it was.
+			if (name === "media.add" && unread && fields.duration === undefined && !PICTURE.test(file))
 				throw new Refusal("call", `The server can't read "${file}": ffprobe of FFmpeg is not installed. Send "duration" in seconds too, and "width" and "height" for a video.`);
 			const own = this.outside.copies(project);
 			const there = (this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === real);

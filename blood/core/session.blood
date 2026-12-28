@@ -49,6 +49,20 @@ pub fn Session.call(mut s: Session, data: [u8]) -> u64 {
     s.reply.len()
 }
 
+/// The same for a writer that lives outside the session between calls: an interface holds its project
+/// where its drawing reads it, and lends it for one call. The answers are those of `call`. "open" and
+/// "close" change who holds the project and are not taken here: the holder sends them to `call` and takes
+/// the writer out of `writer` after it. Nothing here is a log.
+pub fn Session.call_with(mut s: Session, mut writer: project.Client, data: [u8]) -> u64 {
+    let cut = line_end(data)
+    let body: [u8] = if cut < data.len() { data[cut + 1..data.len()] } else { data[0..0] }
+    match try read_ask(data[0..cut]) {
+        .Ok(ask) => s.act_with(mut writer, ask, data[0..cut], body),
+        .Err(wrong) => s.put(failed("call", wrong.why)),
+    }
+    s.reply.len()
+}
+
 pub fn Session.answer_len(s: Session) -> u64 { s.reply.len() }
 
 /// Copies the last answer to `out`. 0 when `out` is too short for it.
@@ -247,6 +261,48 @@ priv fn Session.act(mut s: Session, ask: Ask, line: [u8], body: [u8]) {
     }
 }
 
+priv fn Session.act_with(mut s: Session, mut c: project.Client, ask: Ask, line: [u8], body: [u8]) {
+    match ask.name {
+        "open" => s.put(failed("call", "open is for a session that holds its project: this one was lent")),
+        "close" => s.put(failed("call", "close is for a session that holds its project: this one was lent")),
+        "state" => {
+            let h = head(true)
+            put_writer(mut h, c)
+            s.put(move h)
+        }
+        "save" => {
+            let h = head(true)
+            put_writer(mut h, c)
+            let text = project.save(c.project)
+            s.put_with(move h, text)
+        }
+        "propose" => s.put(failed("closed", "no project is open here as the log")),
+        "since" => s.put(failed("closed", "no project is open here as the log")),
+        "forget" => s.put(failed("closed", "no project is open here as the log")),
+        "pass" => s.put(failed("closed", "no project is open here as the log")),
+        "run" => s.writer_does(mut c, ask, body),
+        "undo" => s.writer_does(mut c, ask, body),
+        "redo" => s.writer_does(mut c, ask, body),
+        "skip" => s.writer_does(mut c, ask, body),
+        "unskip" => s.writer_does(mut c, ask, body),
+        "begin" => s.writer_does(mut c, ask, body),
+        "again" => s.writer_does(mut c, ask, body),
+        "extend" => s.writer_does(mut c, ask, body),
+        "end" => s.writer_does(mut c, ask, body),
+        "cancel" => s.writer_does(mut c, ask, body),
+        "receive" => s.writer_does(mut c, ask, body),
+        "refused" => s.writer_does(mut c, ask, body),
+        "takeUp" => s.writer_does(mut c, ask, body),
+        "history" => s.history_of(mut c, ask, body),
+        "setHistory" => s.history_of(mut c, ask, body),
+        "" => s.put(failed("call", "\"do\" is missing")),
+        _ => {
+            let parts = ask.name.split_once(".") catch { std.NotFound { .. } => { s.put(unknown(ask.name)); return } }
+            s.message_to(mut c, ask, parts.before, parts.after, line, body)
+        }
+    }
+}
+
 priv fn unknown(name: str) -> Head { failed("call", "this editor knows no \"$name\"") }
 
 /// A message of a feature package, "package.name". The package reads the project and answers what is to be
@@ -256,32 +312,37 @@ priv fn Session.message(mut s: Session, ask: Ask, line: [u8], body: [u8]) {
     let parts = ask.name.split_once(".") catch { std.NotFound { .. } => { s.put(unknown(ask.name)); return } }
     if std.mem.take(mut s.writer) is .Some(taken) {
         let c = move taken
-        let reply = reply_of(parts.before, parts.after, line, body, c.project)
-        match move reply {
-            .Says { values, text } => {
-                let h = head(true)
-                put_flag(mut h, "same", true)
-                put_json(mut h, "got", values)
-                s.put_with(move h, text)
-            }
-            .Does { label, edits, values } => {
-                let h = did(mut c, label, move edits, values, ask.mode)
-                s.hand_out(move h, c)
-            }
-            .Refuses { why } => {
-                let h = failed("refused", why)
-                put_flag(mut h, "same", true)
-                s.put(move h)
-            }
-            .Unknown => {
-                let h = unknown(ask.name)
-                put_flag(mut h, "same", true)
-                s.put(move h)
-            }
-        }
+        s.message_to(mut c, ask, parts.before, parts.after, line, body)
         s.writer = .Some(move c)
     } else {
         s.put(failed("closed", "no project is open here as a writer"))
+    }
+}
+
+/// The message `prefix.name` for the writer `c`.
+priv fn Session.message_to(mut s: Session, mut c: project.Client, ask: Ask, prefix: str, name: str, line: [u8], body: [u8]) {
+    let reply = reply_of(prefix, name, line, body, c.project)
+    match move reply {
+        .Says { values, text } => {
+            let h = head(true)
+            put_flag(mut h, "same", true)
+            put_json(mut h, "got", values)
+            s.put_with(move h, text)
+        }
+        .Does { label, edits, values } => {
+            let h = did(mut c, label, move edits, values, ask.mode)
+            s.hand_out(move h, c)
+        }
+        .Refuses { why } => {
+            let h = failed("refused", why)
+            put_flag(mut h, "same", true)
+            s.put(move h)
+        }
+        .Unknown => {
+            let h = unknown(ask.name)
+            put_flag(mut h, "same", true)
+            s.put(move h)
+        }
     }
 }
 
@@ -414,26 +475,30 @@ priv fn Session.save(mut s: Session) {
 priv fn Session.history(mut s: Session, ask: Ask, body: [u8]) {
     if std.mem.take(mut s.writer) is .Some(taken) {
         let c = move taken
-        if ask.name == "history" {
-            let h = head(true)
-            let text = c.history.json()
-            s.put_with(move h, text)
-        } else {
-            match try read_history(body) {
-                .Ok(read) => {
-                    let limit = c.history.limit
-                    c.history = move read
-                    c.history.limit = limit
-                    let h = head(true)
-                    put_writer(mut h, c)
-                    s.put(move h)
-                }
-                .Err(wrong) => s.put(failed("call", wrong.why)),
-            }
-        }
+        s.history_of(mut c, ask, body)
         s.writer = .Some(move c)
     } else {
         s.put(failed("closed", "no project is open here as a writer"))
+    }
+}
+
+priv fn Session.history_of(mut s: Session, mut c: project.Client, ask: Ask, body: [u8]) {
+    if ask.name == "history" {
+        let h = head(true)
+        let text = c.history.json()
+        s.put_with(move h, text)
+    } else {
+        match try read_history(body) {
+            .Ok(read) => {
+                let limit = c.history.limit
+                c.history = move read
+                c.history.limit = limit
+                let h = head(true)
+                put_writer(mut h, c)
+                s.put(move h)
+            }
+            .Err(wrong) => s.put(failed("call", wrong.why)),
+        }
     }
 }
 
@@ -445,12 +510,17 @@ priv fn read_history(body: [u8]) -> project.History fails { Wrong } {
 priv fn Session.at_writer(mut s: Session, ask: Ask, body: [u8]) {
     if std.mem.take(mut s.writer) is .Some(taken) {
         let c = move taken
-        let h = writer_call(mut c, ask, body)
-        s.hand_out(move h, c)
+        s.writer_does(mut c, ask, body)
         s.writer = .Some(move c)
     } else {
         s.put(failed("closed", "no project is open here as a writer"))
     }
+}
+
+/// A writer's call for the writer `c`, and the steps it made handed out.
+priv fn Session.writer_does(mut s: Session, mut c: project.Client, ask: Ask, body: [u8]) {
+    let h = writer_call(mut c, ask, body)
+    s.hand_out(move h, c)
 }
 
 /// Closes the answer of a writer's call. The steps the call made are handed out once, as they are sent.

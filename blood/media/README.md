@@ -14,7 +14,7 @@ The project's text knows a file by its id only. What else is known of it (its na
 |---|---|---|
 | `media.list` | | A line for each file: `take-1 video 62.5s 1920x1080 30fps 2 audio tracks "take 1.mp4"`. `MISSING` when it is not where it was, with the clips that play it |
 | `media.add` | `path`; `name`, `id`, `kind`, `copy` | Brings a file in. The id is made of the name (`Take 1.mp4` gives `take-1`, then `take-1-2`). The same file is not put in twice. With `copy` the server keeps a copy in the project's folder |
-| `media.found` | `media`, `path`; `over` | A missing file is somewhere else now. It has to be the same kind and as long to a tenth of a second, unless `over` |
+| `media.found` | `media`, `path`; `over` | A missing file is somewhere else now. It has to be the same kind and as long to a tenth of a second, unless `over`. Where the length can't be read, send `duration` or `over` |
 | `media.rename` | `media`, `name` | Another name in the list. The file on disk keeps its own |
 | `media.remove` | `media` | Takes a file out. Refused while clips play it; it names them. A copy in the project's folder goes with it |
 

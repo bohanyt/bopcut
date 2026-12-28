@@ -182,10 +182,10 @@ priv fn found_again(ask: std.json.DocNode) -> feature.Reply fails { feature.Wron
     let duration = feature.number(ask, "duration")?
     if !over {
         if kind != b.files[i].kind { return feature.refuses("The file there is ${kind}, and \"${name}\" was ${b.files[i].kind}. Send \"over\":true to take it anyway.") }
-        if duration is .Some(now) {
-            if b.files[i].duration is .Some(before) {
-                if std.f64.abs(now - before) > 0.1 { return feature.refuses("The file there is ${num(now)} s long, and \"${name}\" was ${num(before)} s: another recording. Send \"over\":true to take it anyway.") }
-            }
+        // A length that was known has to be known again: a file nobody could read is not taken for the same one.
+        if b.files[i].duration is .Some(before) {
+            let now = duration ?? return feature.refuses("The length of the file there is not known, and \"${name}\" was ${num(before)} s. Send \"duration\" in seconds, or \"over\":true to take it as it is.")
+            if std.f64.abs(now - before) > 0.1 { return feature.refuses("The file there is ${num(now)} s long, and \"${name}\" was ${num(before)} s: another recording. Send \"over\":true to take it anyway.") }
         }
     }
     b.files[i].path = path.clone()

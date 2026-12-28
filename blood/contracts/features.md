@@ -180,7 +180,7 @@ The project's text has no place for the data of a package, and the module reads 
 
 ```js
 host.message("example.nudge", { clip: "c2", by: 4000 });   // web/host/host.js
-seat.message("example.nudge", { clip: "c2", by: 4000 });   // server/seat.js: sends the step on by itself
+seat.message("example.nudge", { clip: "c2", by: 4000 });   // web/host/seat.js: sends the step on by itself
 ```
 
 Both answer the first line as an object. A read has what followed the first line as `text`.
