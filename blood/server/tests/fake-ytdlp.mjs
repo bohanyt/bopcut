@@ -1,6 +1,6 @@
 // Stands in for yt-dlp in the checks: it fetches nothing. The path of the link says what happens. Every
 // call is written, a line each, to the file FAKE_CALLS names.
-import { appendFileSync, copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
 const url = new URL(args.at(-1));
@@ -11,10 +11,10 @@ const fail = (why) => {
 	process.exit(1);
 };
 const what = url.pathname.slice(1);
-if (url.protocol === "ytsearch15:") {
+if (/^ytsearch\d+:$/.test(url.protocol)) {
 	const entries = [
-		{ url: "https://videos.test/song", title: "Rain song", channel: "Ann", duration: 2 },
-		{ url: "https://videos.test/album", title: "Rain, ten hours", channel: "Ann", duration: 36000 },
+		{ url: "https://videos.test/song", title: "Rain song", channel: "Ann", duration: 2, view_count: 1200, thumbnails: [{ url: "https://videos.test/small.jpg" }] },
+		{ url: "https://videos.test/album", title: "Rain, ten hours", channel: "Ann", duration: 36000, live_status: "was_live" },
 		{ url: "https://videos.test/now", title: "Rain now", live_status: "is_live" },
 	];
 	console.log(JSON.stringify({ _type: "playlist", entries }));
@@ -28,6 +28,7 @@ if (args.includes("-J")) {
 		long: about,
 		slow: { ...about, title: "Slow", duration: 30 },
 		clip: { ...about, title: "Clip", duration: 30, subtitles: {}, automatic_captions: {} },
+		big: { title: "Trip", duration: 30, formats: [{ vcodec: "none" }, { width: 640, height: 360, fps: 30 }, { width: 1920, height: 1080, fps: 60 }, { width: 3840, height: 2160 }] },
 		song: { title: "Rain song", channel: "Ann", duration: 2 },
 		list: { _type: "playlist", title: "Many" },
 		soon: { ...about, live_status: "is_upcoming" },
@@ -44,6 +45,13 @@ if (args.includes("--skip-download")) {
 		{ tStartMs: 9000, dDurationMs: 1000, segs: [{ utf8: language }] },
 	];
 	writeFileSync(`${after("-o")}.${language}.json3`, JSON.stringify({ events: lines }));
+	process.exit(0);
+}
+if (what === "big") {
+	// A small one is there at once, a large one when the check says so.
+	const asked = after("-S").split(",")[0];
+	while (asked !== "res:360" && !existsSync(process.env.FAKE_GO)) await new Promise((done) => setTimeout(done, 20));
+	writeFileSync(after("-o").replace("%(ext)s", "mp4"), asked);
 	process.exit(0);
 }
 if (what === "song") {
