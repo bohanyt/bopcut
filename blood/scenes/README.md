@@ -2,7 +2,7 @@
 
 Several cuts of the same media in one project, covers, compound clips and multicam, as messages. The rules of compound clips and multicam are in `timeline`.
 
-Every message is one step. Times are seconds. `"scene"` names a cut by its id or its name; without it the open one is meant. A person's interface sends `"by":"person"`: without it a message comes from an AI, which leaves alone what a person set unless it says `"over":true`. Without a clock of its own, a new cut gets its date from `"now"`.
+Every message is one step. Times are seconds. `"scene"` names a cut by its id or its name; without it the open one is meant. A person's interface sends `"person":true`: without it a message comes from an AI, which leaves alone what a person set unless it says `"over":true`. Without a clock of its own, a new cut gets its date from `"now"`.
 
 A field of the wrong kind is refused by its name. A number or a switch in quotes counts, and `null` is as if it were not there. `guides.txt` is what an agent reads: one line to copy for each job. `compound`, `uncompound`, `multicam` and `angle` are operations of `agent` too, with their guides there. `wants.txt` says what the server fills in: the date, and the pixels of the files.
 
@@ -43,14 +43,15 @@ A copied cut keeps the ids of its clips and tracks, which count in their own sce
 
 ## Own values
 
-The look of a cover is this package's own. A person should judge it by eye; all of it is in `cover.blood`.
+The letters and where they stand in 1920x1080 and 1080x1920 are as the first editor saves them. The rest is this package's own, and a person should judge it by eye. All of it is in `cover.blood`.
 
 | What | Value |
 |---|---|
-| Letters | 0.16 of the shorter side, bold, lines 1.065 letters apart |
-| Colours | first line white, second #ffd60a, black outline of 0.06 letters |
+| Letters | Anton in capitals, 0.16 of the shorter side; fitted to 0.46 of a wide frame, 0.88 of others |
+| Colours | first line white, second #ffd60a, black line of 0.12 along the letters, soft shadow below |
 | Wide frame | from 1.7 times as wide as high: text to the left, else in the middle |
-| Text in a tall frame | starts at 1/8 of the height, in others at 0.05 |
+| Text in a wide frame | the first line 0.12 of the height above the middle, the second 0.07 below it |
+| Text in other frames | starts at 0.14 of the height in a tall one, else at 0.05; lines 1.15 letters apart |
 | Room for the person | wide: 0.52 of the width and 0.92 of the height; else 0.92 of the width, below the text |
 | Outline of the person | white, 24 pixels where the shorter side is 1080 |
 | Picture behind a person | blur 25, brightness -25, 1.08 times as large |

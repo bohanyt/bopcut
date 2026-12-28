@@ -2,7 +2,7 @@
 
 The rules and the settings of sound. Playing and measuring it is JavaScript: it reads the settings here from the project (`picture` hands them on with every sound), and it sends what it measured with a message.
 
-Every message is one step. Times are seconds, loudness is decibels. `"clip"` names one clip, `"clips"` several or `"all"`. Locked clips stay and are named in the answer. A person's interface sends `"by":"person"`: without it a message comes from an AI, which leaves alone what a person set unless it says `"over":true`.
+Every message is one step. Times are seconds, loudness is decibels. `"clip"` names one clip, `"clips"` several or `"all"`. Locked clips stay and are named in the answer. A person's interface sends `"person":true`: without it a message comes from an AI, which leaves alone what a person set unless it says `"over":true`.
 
 | Message | Fields | Does |
 |---|---|---|

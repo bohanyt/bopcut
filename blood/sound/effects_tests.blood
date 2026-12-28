@@ -65,6 +65,12 @@ test "a voice is changed by its kind, and an equalizer cuts where it is told" {
     assert send(mut c, "effect", r#"{"clip":"a","effect":"eq","style":"clear voice"}"#) == r#"ok {"clip":"a","effects":"equalizer, radio"}"#
     assert settings(c.project, "a", "eqLowCut") == "eqLowCut true, eqLowCutHz 80, eqLowCutSlope 24"
     assert settings(c.project, "a", "eqMid1") == "eqMid1Hz 300, eqMid1Db -3, eqMid1Q 1" && settings(c.project, "a", "eqMid3Db") == "eqMid3Db 3"
+    // A slope is a text in a project file, from a style as from a message.
+    for style in ["clear voice", "telephone", "old radio"] {
+        let _ = send(mut c, "effect", "{\"clip\":\"a\",\"effect\":\"eq\",\"style\":\"${style}\"}")
+        let p = c.project.scenes[0].tracks.main.clips[0].params.clone()
+        assert p.text("eqLowCutSlope") == .Some("24") && p.number("eqLowCutSlope").is_none() && p.text("eqHighCutSlope").is_some()
+    }
 }
 
 test "the order can be changed, and an odd one is said" {
@@ -153,7 +159,7 @@ test "a field of the wrong kind is refused by its name, and one in quotes counts
     assert send(mut c, "cut_to_beats", r#"{"ripple":"no"}"#) == "\"ripple\" is true or false, as \"ripple\":true."
     assert send(mut c, "mute", r#"{"clip":"a","on":0}"#) == "\"on\" is true or false, as \"on\":true."
     assert send(mut c, "set", r#"{"clip":"a","volume":-3,"over":"yes"}"#) == "\"over\" is true or false, as \"over\":true."
-    assert send(mut c, "set", r#"{"clip":"a","volume":-3,"by":["person"]}"#) == "\"by\" is a text in quotes, as \"by\":\"a1\"."
+    assert send(mut c, "set", r#"{"clip":"a","volume":-3,"person":"me"}"#) == "\"person\" is true or false, as \"person\":true."
     assert send(mut c, "set", r#"{"clip":"a","volume":"loud"}"#).starts_with("\"volume\" is a number from -60 to 20 dB")
     assert send(mut c, "set", r#"{"clips":[1],"volume":-3}"#) == "\"clips\" is a list of texts, as \"clips\":[\"a1\",\"a2\"]."
     assert send(mut c, "effect", r#"{"clip":"a","effect":true}"#) == "\"effect\" is a text in quotes, as \"effect\":\"a1\"."
@@ -175,7 +181,7 @@ test "a locked clip stays, and what a person set stays unless the message says o
     assert send(mut c, "effect", r#"{"clips":"all","effect":"gate"}"#) == r#"ok {"clips":["a","song"],"locked":["b"]}"#
     assert send(mut c, "effect", r#"{"clip":"b","effect":"gate"}"#) == "Locked: b. Only a person unlocks a clip or its track. Leave it as it is."
     c.project.scenes[0].tracks.main.clips[0].agent_id = .Some("a")
-    assert send(mut c, "set", r#"{"clip":"a","volume":-4,"by":"person"}"#) == r#"ok {"clip":"a"}"#
+    assert send(mut c, "set", r#"{"clip":"a","volume":-4,"person":true}"#) == r#"ok {"clip":"a"}"#
     assert (c.project.scenes[0].tracks.main.clips[0].human_fields.clone() ?? []) == ["params.volume"]
     assert send(mut c, "set", r#"{"clip":"a","volume":-8}"#) == "A person set volume on the clip \"a\". Send the same with \"over\":true to change it anyway."
     assert send(mut c, "set", r#"{"clip":"a","volume":-8,"over":true}"#) == r#"ok {"clip":"a"}"#

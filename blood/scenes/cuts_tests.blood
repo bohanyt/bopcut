@@ -183,8 +183,8 @@ test "pictures fill the frame, mirrored ones stay so, and back" {
 test "a size that a person set stays, unless the agent says over" {
     let c = talk()
     c.project.scenes[0].tracks.main.clips[0].agent_id = .Some("intro")
-    assert send(mut c, "size", r#"{"size":"tall","by":"person"}"#).starts_with("ok ")
-    assert send(mut c, "fill", r#"{"by":"person","sizes":{"rec":[1920,1080]}}"#).starts_with("ok ")
+    assert send(mut c, "size", r#"{"size":"tall","person":true}"#).starts_with("ok ")
+    assert send(mut c, "fill", r#"{"person":true,"sizes":{"rec":[1920,1080]}}"#).starts_with("ok ")
     let a = clip_of(c.project, "s", "a")
     assert a.human_fields == .Some(["params.transform.scaleX", "params.transform.scaleY"])
     assert send(mut c, "fill", r#"{"on":false}"#) == "A person set transform.scaleX, transform.scaleY on the clip \"a\". Send the same with \"over\":true to change it anyway."

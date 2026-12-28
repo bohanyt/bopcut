@@ -51,9 +51,15 @@ test "of a video it asks for the frame first, then it makes a cut of its own" {
     assert tracks_line(c.project, "cover1") == "Line 1: line1 0-5; Line 2: line2 0-5; Main: picture 0-5"
     assert place(c.project, "cover1", "picture") == "" && clip_of(c.project, "cover1", "picture").effects.is_empty()
     let keys: Vec<str> = ["content", "fontSize", "color", "textAlign", "fit.width", "fit.lines", "transform.positionX", "transform.positionY"]
-    assert settings(c.project, "cover1", "line1", keys) == "content HE SAID, fontSize 14.4, color #ffffff, textAlign left, fit.width 883, fit.lines 1, transform.positionX -864, transform.positionY -108"
+    assert settings(c.project, "cover1", "line1", keys) == "content HE SAID, fontSize 14.4, color #ffffff, textAlign left, fit.width 883, fit.lines 1, transform.positionX -864, transform.positionY -130"
     assert settings(c.project, "cover1", "line2", keys) == "content NO, fontSize 14.4, color #ffd60a, textAlign left, fit.width 883, fit.lines 1, transform.positionX -864, transform.positionY 76"
-    let _ = try c.undo(.Strict)
+    assert settings(c.project, "cover1", "line2", ["fontFamily", "fontWeight", "textCase"]) == "fontFamily Anton, fontWeight normal, textCase upper"
+    assert settings(c.project, "cover1", "line2", ["stroke.inner.color", "stroke.inner.width", "stroke.outer.widthPx"]) == "stroke.inner.color #000000, stroke.inner.width 0.12"
+    assert settings(c.project, "cover1", "line2", ["shadow.color", "shadow.offsetY", "shadow.blur", "shadow.opacity"]) == "shadow.color #000000, shadow.offsetY 6, shadow.blur 12, shadow.opacity 0.6"
+    // One line stands where the first of two does.
+    assert send(mut c, "cover", r#"{"at":1.5,"lines":"NO","picture":{"media":"still","width":1920,"height":1080}}"#).starts_with("ok ")
+    assert settings(c.project, "cover2", "line1", ["transform.positionY"]) == "transform.positionY -130"
+    for i in 0..2 { let _ = try c.undo(.Strict) }
     assert project.save(c.project) == before
 }
 
@@ -61,7 +67,7 @@ test "a picture on the timeline is used as it is, and names count up" {
     let c = talk()
     c.project.scenes[0].tracks.main.clips[0].content = .Image("photo")
     assert send(mut c, "cover", r#"{"at":1}"#).contains(r#""name":"Cover","width":1920,"height":1080,"time":0,"clips":["picture"]"#)
-    assert send(mut c, "cover", r#"{"at":1,"by":"person"}"#).contains(r#""name":"Cover 2","width":1920,"height":1080,"time":0,"clips":["picture","line1","line2"]"#)
+    assert send(mut c, "cover", r#"{"at":1,"person":true}"#).contains(r#""name":"Cover 2","width":1920,"height":1080,"time":0,"clips":["picture","line1","line2"]"#)
     assert settings(c.project, "cover2", "line2", ["content"]) == "content GOES HERE"
     let used = clip_of(c.project, "cover1", "picture")
     assert used.media() == .Some("photo")
@@ -75,8 +81,8 @@ test "in a tall frame the text is in the middle under the buttons, and the pictu
     assert send(mut c, "size", r#"{"size":"tall"}"#).starts_with("ok ")
     assert send(mut c, "cover", r#"{"at":1,"lines":["ONE","TWO"],"picture":{"media":"still","width":1920,"height":1080}}"#).starts_with("ok ")
     assert place(c.project, "cover1", "picture") == "transform.scaleX 3.16, transform.scaleY 3.16"
-    assert settings(c.project, "cover1", "line1", ["textAlign", "fontSize", "transform.positionY"]) == "textAlign center, fontSize 8.1, transform.positionY -616"
-    assert settings(c.project, "cover1", "line2", ["transform.positionY"]) == "transform.positionY -432"
+    assert settings(c.project, "cover1", "line1", ["textAlign", "fontSize", "fit.width", "transform.positionY"]) == "textAlign center, fontSize 8.1, fit.width 950, transform.positionY -588"
+    assert settings(c.project, "cover1", "line2", ["transform.positionY"]) == "transform.positionY -389"
     assert send(mut c, "cover", r#"{"at":1,"frame":"16:9","picture":{"media":"still","width":1920,"height":1080}}"#).contains(r#""width":1920,"height":1080"#)
 }
 
@@ -96,8 +102,8 @@ test "a person stands on the bottom edge, beside or below the text, and never pa
         let wide = edges(1920.0, 1080.0, 2, sides)
         assert near(wide.bottom, 1080.0) && wide.left > 0.44 * 1920.0 && wide.right < 1921.0 && wide.top > 0.07 * 1080.0
         let tall = edges(1080.0, 1920.0, 2, sides)
-        // The second line ends 432 above the middle, and half a line further.
-        assert near(tall.bottom, 1920.0) && tall.top > 960.0 - 432.0 + 0.6 * 172.8 + 80.0 && tall.left > -1.0 && tall.right < 1081.0
+        // The second line stands 389 above the middle, and ends half a line further.
+        assert near(tall.bottom, 1920.0) && tall.top > 960.0 - 389.0 + 0.6 * 172.8 + 80.0 && tall.left > -1.0 && tall.right < 1081.0
         let square = edges(1080.0, 1080.0, 1, sides)
         assert near(square.bottom, 1080.0) && square.left > -1.0 && square.right < 1081.0
     }

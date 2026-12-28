@@ -110,8 +110,9 @@ test "a clean voice gets four effects among those it has, and its loudness, in o
     assert send(mut c, "clean", r#"{"clip":"a","try":true}"#).starts_with(r#"{"clip":"a","settings":{"a":{"audioEffect":"echo""#)
     assert send(mut c, "clean", r#"{"clip":"a","measured":{"a":-20},"once":true}"#) == r#"ok {"clip":"a","to":-16,"moved":{"a":4}}"#
     assert settings(c.project, "a", "audioChain") == "audioChain gate,eq,comp,deess,fx"
-    assert settings(c.project, "a", "gate") == "gateThreshold -50, gateReduction -12, gateAttack 1, gateHold 60, gateRelease 150, gateOn true"
-    assert settings(c.project, "a", "compR") == "compRatio 3, compRelease 100" && settings(c.project, "a", "deessA") == "deessAmount 3" && settings(c.project, "a", "volume") == "volume 4"
+    assert settings(c.project, "a", "gate") == "gateThreshold -50, gateReduction -12, gateAttack 1, gateHold 80, gateRelease 200, gateOn true"
+    assert settings(c.project, "a", "compR") == "compRatio 3, compRelease 100" && settings(c.project, "a", "deess") == "deessFrequency 6000, deessThreshold -26, deessAmount 3, deessOn true" && settings(c.project, "a", "volume") == "volume 4"
+    assert settings(c.project, "a", "eqMid3") == "eqMid3Hz 3500, eqMid3Db 3, eqMid3Q 0.8" && settings(c.project, "a", "eqHigh").starts_with("eqHighHz 10000, eqHighDb 2, ")
     let _ = try c.undo(.Strict)
     assert project.save(c.project) == before
     assert send(mut c, "clean", r#"{"clip":"b","measured":{"b":null}}"#) == r#"ok {"clip":"b","to":-16,"silent":["b"]}"#

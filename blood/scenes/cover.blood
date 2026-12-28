@@ -101,22 +101,21 @@ priv fn cutout_in(ask: std.json.DocNode) -> Option<Cutout> fails { No } {
 priv struct Plan { wide: bool, letter: f64, lines: Vec<f64>, room: f64 }
 
 priv const LETTER: f64 = 0.16
-/// From one line to the next, in letters.
-priv const LINE: f64 = 1.065
+/// From one line to the next in a frame that is not wide, in letters.
+priv const LINE: f64 = 1.15
 
 /// The height of every line, and from where down there is room for a person.
 priv fn plan_of(frame: project.Size, lines: u64) -> Plan {
     let wide = frame.width / frame.height >= 1.7
     let letter = LETTER * std.f64.min(frame.width, frame.height)
-    let step = std.f64.round(letter * LINE)
+    let step = letter * LINE
     let out = Plan { wide, letter, lines: [], room: 0.0 }
     if wide {
-        let first = if lines > 1 { 0.0 - std.f64.round(0.1 * frame.height) } else { 0.0 - std.f64.round(0.1 * frame.height - step / 2.0) }
-        for i in 0..lines { out.lines.push(first + i.to_f64() * step) }
+        for i in 0..lines { out.lines.push(std.f64.round((0.19 * i.to_f64() - 0.12) * frame.height)) }
         return out
     }
     // Above the lines of a tall frame an app has its own buttons.
-    let top = if frame.height / frame.width >= 1.7 { frame.height / 8.0 } else { 0.05 * frame.height }
+    let top = if frame.height / frame.width >= 1.7 { 0.14 * frame.height } else { 0.05 * frame.height }
     for i in 0..lines { out.lines.push(std.f64.round(top + 0.6 * letter + i.to_f64() * step - frame.height / 2.0)) }
     out.room = if lines == 0 { 0.08 * frame.height } else { top + 1.2 * letter + (lines - 1).to_f64() * step + 0.08 * std.f64.min(frame.width, frame.height) }
     out
@@ -259,13 +258,20 @@ priv fn line_clip(ask: std.json.DocNode, frame: project.Size, plan: Plan, i: u64
     c.params.set("content", .Text(text.clone()))
     // A text of size 90 is as high as the frame.
     c.params.set("fontSize", .Number(std.f64.round(plan.letter * 90.0 / frame.height * 100.0) / 100.0))
-    c.params.set("fontWeight", .Text("bold"))
+    c.params.set("fontFamily", .Text("Anton"))
+    // Anton is as heavy as it gets.
+    c.params.set("fontWeight", .Text("normal"))
+    c.params.set("textCase", .Text("upper"))
     c.params.set("color", .Text(if i == 0 { "#ffffff" } else { "#ffd60a" }))
     c.params.set("textAlign", .Text(if plan.wide { "left" } else { "center" }))
-    c.params.set("fit.width", .Number(std.f64.round((if plan.wide { 0.46 } else { 0.9 }) * frame.width)))
+    c.params.set("fit.width", .Number(std.f64.round((if plan.wide { 0.46 } else { 0.88 }) * frame.width)))
     c.params.set("fit.lines", .Number(1.0))
-    c.params.set("stroke.outer.color", .Text("#000000"))
-    c.params.set("stroke.outer.widthPx", .Number(std.f64.round(plan.letter * 0.06)))
+    c.params.set("stroke.inner.color", .Text("#000000"))
+    c.params.set("stroke.inner.width", .Number(0.12))
+    c.params.set("shadow.color", .Text("#000000"))
+    c.params.set("shadow.offsetY", .Number(6.0))
+    c.params.set("shadow.blur", .Number(12.0))
+    c.params.set("shadow.opacity", .Number(0.6))
     place_params(mut c, Put { x: if plan.wide { 0.0 - std.f64.round(0.45 * frame.width) } else { 0.0 }, y: plan.lines[i], scale: 1.0 })
     c
 }
