@@ -1,0 +1,74 @@
+/// The tab of the cuts: what it shows, and what each press does.
+namespace scenes
+
+/// The parts the page gets, as "kind key=side" each.
+priv fn shown(c: project.Client, line: str) -> str {
+    let said = match message(c.project, "panel", line) { .Says { values, .. } => values.clone(), .Refuses { why } => return why.clone(), _ => return "no panel" }
+    let doc = std.json.Doc.parse(said) catch { _bad => return "no JSON: ${said}" }
+    let list = doc.root().get("parts") ?? return "no parts"
+    let out: Vec<str> = []
+    let items = list.elems()
+    while items.next(list) is .Some(n) { out.push("${word_in(n, "kind")} ${word_in(n, "key")}=${word_in(n, "side")}") }
+    "|${std.text.join(out, "|")}|"
+}
+
+priv fn word_in(n: std.json.DocNode, key: str) -> str {
+    let read = feature.text(n, key) catch { _wrong => return "" }
+    read ?? ""
+}
+
+priv fn push(mut c: project.Client, key: str) -> str { send(mut c, "press", "{\"place\":\"bin\",\"clips\":[],\"at\":180000,\"lang\":\"en\",\"key\":\"${key}\"}") }
+
+priv fn wrote(mut c: project.Client, key: str, value: str) -> str {
+    let doc = std.json.Doc.parse("{\"place\":\"bin\",\"clips\":[],\"at\":0,\"key\":\"${key}\"}") catch { _bad => return "no JSON" }
+    match call("typed", doc.root(), value, c.project) {
+        .Does { label, edits, .. } => match try c.run(label, move edits, .Strict) { .Ok(_) => "ok", .Err(why) => why.message() },
+        .Says { values, .. } => "same${values}",
+        .Refuses { why } => why,
+        .Unknown => "unknown",
+    }
+}
+
+test "the tab lists the cuts, and what the open one can be" {
+    let c = talk()
+    let main = shown(c, r#"{"place":"bin","clips":["a"],"at":0,"lang":"en"}"#)
+    assert main == "|text cuts=title|button open:s=now|space made=|button new=|button empty=|field name=Main|text size=title|button size:9:16=|button size:16:9=now|button size:1:1=|button size:4:5=|number width=1920|number height=1080|button fill=|button whole=|text cover=title|button cover:same=|"
+    assert shown(c, r#"{"place":"settings","clips":["a"],"at":0}"#) == "||"
+    assert push(mut c, "new").starts_with("ok ") && push(mut c, "open:s").starts_with("ok ") && push(mut c, "open:cut1").starts_with("ok ")
+    let cut = shown(c, r#"{"place":"bin","clips":[],"at":0,"lang":"id"}"#)
+    assert cut.starts_with("|text cuts=title|button open:s=|button open:cut1=now|") && cut.contains("|button delete=|")
+    // The one that is open already.
+    assert push(mut c, "open:cut1") == ""
+}
+
+test "each press is one step of a person, and undo gives the bytes of before" {
+    let c = talk()
+    let before = project.save(c.project)
+    assert push(mut c, "empty").starts_with("ok ") && c.project.current_scene == "cut1"
+    assert wrote(mut c, "name", "Short") == "ok" && push(mut c, "size:9:16").starts_with("ok ") && wrote(mut c, "width", "1000") == "ok"
+    assert frame_of(c.project, scene_in(c.project, "cut1")) == project.Size { width: 1000.0, height: 1920.0 }
+    assert wrote(mut c, "width", "1000") == "same" && wrote(mut c, "width", "3.5").starts_with("Send \"width\"") && wrote(mut c, "other", "1") == "unknown"
+    assert push(mut c, "delete").starts_with("ok ") && c.project.scenes.len() == 1
+    for _i in 0..5 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}
+
+test "filling the frame needs the sizes of the files" {
+    let c = talk()
+    assert push(mut c, "size:1:1").starts_with("ok ") && push(mut c, "fill") == "It is not known how large the video is."
+    assert send(mut c, "press", r#"{"key":"fill","files":[{"id":"rec","width":1920,"height":1080}]}"#).starts_with("ok ")
+    assert (clip_of(c.project, "s", "a").params.number("transform.scaleX") ?? 1.0) > 1.7
+    assert push(mut c, "whole").starts_with("ok ")
+}
+
+test "a cover asks for the frame, with the message to send then" {
+    let c = talk()
+    let said = push(mut c, "cover:same")
+    assert said.starts_with(r#"{"needs":["picture"],"media":"rec","kind":"video","name":"a","time":1.5,"send":{"do":"scenes.cover","scene":"s","person":true,"at":1.5,"frame":"same""#)
+    let doc = std.json.Doc.parse(said) catch { _bad => return }
+    assert doc.root().get("send").is_some()
+    assert send(mut c, "cover", r#"{"scene":"s","person":true,"at":1.5,"frame":"same","now":"","picture":{"media":"still","width":1920,"height":1080}}"#).contains(r#""clips":["picture","line1","line2"]"#)
+    // Of a picture nothing has to be saved.
+    c.project.scenes[0].tracks.main.clips[0].content = .Image("photo")
+    assert push(mut c, "cover:same").starts_with("ok ")
+}

@@ -5,7 +5,7 @@ The cuts of the project and its compound clips, a line each: id, name, frame, le
 == scenes.new
 Another cut of the same video in a size of its own. The first one stays. "size": 9:16, 16:9, 1:1 or 4:5, or "width" and "height" in pixels.
 {"do":"scenes.new","name":"Short","size":"9:16"}
-It is a copy of the open cut. "empty":true makes one without clips. Open it next: scenes.open.
+It is a copy of the open cut. "empty":true makes one without clips. The old one stays open: open the new one next with scenes.open, or send "open":true here.
 == scenes.open
 Opens a cut, by its name or id. An operation without "scene" is about the open one.
 {"do":"scenes.open","scene":"Short"}
