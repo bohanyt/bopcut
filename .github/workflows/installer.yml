@@ -142,6 +142,7 @@ jobs:
           if ($LASTEXITCODE) { throw "assets.ts failed" }
 
           # The icon near the clock: one, also after a second start, back when something closes it, and gone with the launcher.
+          # @() around it at each use: Windows PowerShell gives a single process no Count.
           function Get-Part($program, $script) { @(Get-CimInstance Win32_Process -Filter "Name='$program'" | Where-Object { $_.CommandLine -like "*\place\bopcut\script\$script*" }) }
           function Wait-For($what, $condition) {
             for ($i = 0; $i -lt 60; $i++) { if (& $condition) { return }; Start-Sleep 1 }
@@ -149,16 +150,16 @@ jobs:
             throw $what
           }
           $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
-          Wait-For "no icon" { (Get-Part powershell.exe tray.ps1).Count -eq 1 }
-          $icon = (Get-Part powershell.exe tray.ps1)[0].ProcessId
+          Wait-For "no icon" { @(Get-Part powershell.exe tray.ps1).Count -eq 1 }
+          $icon = @(Get-Part powershell.exe tray.ps1)[0].ProcessId
           Start-Bopcut
           Start-Sleep 3
-          if ((Get-Part powershell.exe tray.ps1).ProcessId -ne $icon -or (Get-Part bun.exe start-local.mjs).Count -ne 1) { throw "a second start shows a second icon" }
+          if (@(Get-Part powershell.exe tray.ps1).ProcessId -ne $icon -or @(Get-Part bun.exe start-local.mjs).Count -ne 1) { throw "a second start shows a second icon" }
           Stop-Process -Id $icon -Force
-          Wait-For "the icon does not come back" { $now = Get-Part powershell.exe tray.ps1; $now.Count -eq 1 -and $now[0].ProcessId -ne $icon }
+          Wait-For "the icon does not come back" { $now = @(Get-Part powershell.exe tray.ps1); $now.Count -eq 1 -and $now[0].ProcessId -ne $icon }
           Start-Sleep 3
-          Stop-Process -Id (Get-Part bun.exe start-local.mjs)[0].ProcessId -Force
-          Wait-For "the icon stays without bopcut" { (Get-Part powershell.exe tray.ps1).Count -eq 0 }
+          Stop-Process -Id @(Get-Part bun.exe start-local.mjs)[0].ProcessId -Force
+          Wait-For "the icon stays without bopcut" { @(Get-Part powershell.exe tray.ps1).Count -eq 0 }
           Wait-For "the editor goes on without its launcher" { -not (Get-NetTCPConnection -LocalPort 3111 -State Listen -ErrorAction SilentlyContinue) }
 
           # A computer that does not let the script run gets the window.
@@ -191,10 +192,10 @@ jobs:
           $env:BOPCUT_TOOLS = "$place\tools"
           Start-Process "$place\bopcut\script\bopcut.cmd" -ArgumentList "--no-update --port=3111" -WindowStyle Minimized
           function Get-Icon { @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like "*\place\bopcut\script\tray.ps1*" }) }
-          for ($i = 0; $i -lt 60 -and -not ((Get-Icon).Count -and (Get-NetTCPConnection -LocalPort 3111 -State Listen -ErrorAction SilentlyContinue)); $i++) { Start-Sleep 1 }
-          if (-not (Get-Icon).Count) { throw "it does not run behind its icon" }
+          for ($i = 0; $i -lt 60 -and -not (@(Get-Icon).Count -and (Get-NetTCPConnection -LocalPort 3111 -State Listen -ErrorAction SilentlyContinue)); $i++) { Start-Sleep 1 }
+          if (-not @(Get-Icon).Count) { throw "it does not run behind its icon" }
           & script\uninstall.ps1 -Dir "$place\bopcut" -ToolsDir "$place\tools" -ShortcutDirs "$place\desktop" -BunCache "$place\cache" -TempDirs "$place\temp" -KeepIn "$place\documents" -KeepProjects -Yes
           foreach ($left in "bopcut", "tools", "desktop\bopcut.lnk", "desktop\bopcut (previous version).lnk") { if (Test-Path "$place\$left") { throw "$left is still there" } }
-          if ((Get-Icon).Count -or (Get-NetTCPConnection -LocalPort 3111 -State Listen -ErrorAction SilentlyContinue)) { throw "bopcut still runs" }
+          if (@(Get-Icon).Count -or (Get-NetTCPConnection -LocalPort 3111 -State Listen -ErrorAction SilentlyContinue)) { throw "bopcut still runs" }
           if (Test-Path HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\bopcut) { throw "still in the list of apps" }
           if (-not (Test-Path "$place\documents\bopcut-workspace\projects\kept\project.json")) { throw "the project was not kept" }
