@@ -21,6 +21,7 @@ export function fillNeeds() {
 		setTimeout(async () => {
 			try {
 				await fill(got);
+				if (got.needs?.some((what) => what !== "picture")) note("");
 			} catch (error) {
 				note(error.message);
 			}
@@ -54,7 +55,7 @@ async function fill({ needs = [], clips = [], settings, media: file, time, send:
 	for (const clip of clips) fields.measured[clip] = await loudnessOf(clip, { settings: settings?.[clip] });
 	for (let tries = 0; goOn(); tries++) {
 		const got = await post(name, fields);
-		if (!got?.measure || tries === TRIES) return note("");
+		if (!got?.measure || tries === TRIES) return;
 		for (const [clip, louder] of Object.entries(got.measure)) {
 			const again = await loudnessOf(clip, { settings: settings?.[clip], louder });
 			const known = (fields.measured[clip] ??= {});
