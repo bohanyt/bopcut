@@ -114,6 +114,7 @@ priv fn zoom(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     if number_in(ask, "y", 0.0, 100.0)? is .Some(x) { sent.push(("centerY", x)) }
     let v = feature.Values.new()
     if !feature.has(ask, "clip") && !feature.has(ask, "clips") { return zoom_part(ask, p, s, sent)? }
+    if feature.has(ask, "from") || feature.has(ask, "seconds") { return zoom_for_a_while(ask, p, s, sent, off)? }
     let ids = free_clips(ask, s)?
     let edits: Vec<project.Edit> = []
     for id in ids {
@@ -126,8 +127,13 @@ priv fn zoom(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             need_shown(old)?
             let found = new.effects.find_index({ e => e.kind == "zoom" })
             if off {
-                if found is .Some(i) { remove_effect(mut new, i) }
+                while new.effects.find_index({ e => e.kind == "zoom" }) is .Some(i) { remove_effect(mut new, i) }
             } else {
+                // One that came and went holds its size from now on.
+                if found is .Some(i) && feature.has(ask, "amount") {
+                    let path = amount_path(new.effects[i].id)
+                    new.animations.retain({ a => a.path != path })
+                }
                 let i = found ?? new.effects.len()
                 if found.is_none() { new.effects.push(project.Effect { id: new_effect_id(old, "zoom"), kind: "zoom" }) }
                 new.effects[i].enabled = true
@@ -157,6 +163,74 @@ pub fn remove_effect(mut c: project.Clip, i: u64) {
     let gone = c.effects.try_remove(i) ?? return
     let prefix = "effects.${gone.id}."
     c.animations.retain({ a => !a.path.starts_with(prefix) })
+}
+
+priv fn amount_path(effect: str) -> str { path_in("effects", effect, "amount") }
+
+/// Goes closer on clips for a part of the timeline, each within its own place in the frame. It gets there within "ease"
+/// and cuts back at the end, as a zoom of everything does. One that is there in that time goes.
+priv fn zoom_for_a_while(ask: std.json.DocNode, p: project.Project, s: project.Scene, sent: Vec<(str, f64)>, off: bool) -> feature.Reply fails { Stop } {
+    let ids = free_clips(ask, s)?
+    let from = tempo.Time.seconds(number_in(ask, "from", 0.0, 1000000.0)? ?? 0.0)
+    let seconds = number_in(ask, "seconds", 0.01, 1000000.0)?
+    let edits: Vec<project.Edit> = []
+    let grid = p.settings.fps.grid()
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        need_shown(old)?
+        // Without "from" it begins with the clip, without "seconds" it lasts to its end.
+        let first = if feature.has(ask, "from") { grid.nearest(from) } else { old.start }
+        let last = if seconds is .Some(x) { grid.nearest(first.add(tempo.Time.seconds(x))) } else { old.end() }
+        if first >= old.end() || last <= old.start { fail stop("\"${id}\" plays from ${sec(old.start)} to ${sec(old.end())} s of the timeline. Send \"from\" in it.") }
+        let start = first.sub(old.start).max(tempo.Time.ZERO)
+        let end = last.sub(old.start).min(old.duration)
+        let new = old.to_owned()
+        let gone: Vec<str> = [e.id.clone() for e in old.effects if e.kind == "zoom" && overlaps(old, e.id, start, end)]
+        for effect in gone { if new.effects.find_index({ e => e.id == effect }) is .Some(i) { remove_effect(mut new, i) } }
+        if !off {
+            let e = project.Effect { id: new_effect_id(new, "zoom"), kind: "zoom" }
+            picture.each_setting(.Effect, "zoom") { x => e.params.set(x.key, x.rest.clone()) }
+            for x in sent { e.params.set(x.0, .Number(x.1)) }
+            let amount = e.params.number("amount") ?? 120.0
+            let there = start.add(tempo.Time.seconds(e.params.number("ease") ?? 0.0)).min(end)
+            // The keyframes say when, so the effect itself takes no time.
+            e.params.set("ease", .Number(0.0))
+            let path = amount_path(e.id)
+            let channel = project.Channel {}
+            let ease: Ease = .Curve { x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0 }
+            if there > start || start > tempo.Time.ZERO {
+                let before = if there > start { start } else { start.sub(tempo.Time.TICK) }
+                channel.keys.push(plain_key(id, path, before, 100.0, "linear"))
+            }
+            channel.keys.push(plain_key(id, path, there, amount, "step"))
+            if there > start { shape(mut channel.keys, 0, ease, "") }
+            if end < old.duration { channel.keys.push(plain_key(id, path, end, 100.0, "linear")) }
+            new.effects.push(e)
+            new.animations.push(project.Animation { path, channels: .One(channel) })
+        }
+        add_changes(mut edits, s.id, old, new)
+    }
+    let v = feature.Values.new()
+    put_clips(mut v, ids)
+    step(ask, p, "Zoom", move edits, v)?
+}
+
+priv fn plain_key(clip: str, path: str, time: tempo.Time, x: f64, segment: str) -> project.Keyframe {
+    project.Keyframe { id: key_id(clip, path, "", time, []), time, value: .Number(x), segment: .Some(segment.clone()), tangent: .Some("flat") }
+}
+
+/// Whether a zoom of the clip is there between two times. One without keyframes always is.
+priv fn overlaps(c: project.Clip, effect: str, start: tempo.Time, end: tempo.Time) -> bool {
+    let path = amount_path(effect)
+    for a in c.animations {
+        if a.path != path { continue }
+        let .One(channel) = a.channels else { return true }
+        if channel.keys.is_empty() { return true }
+        let last = channel.keys[channel.keys.len() - 1]
+        let is_back = last.value.number() == .Some(100.0)
+        return channel.keys[0].time < end && (!is_back || last.time > start)
+    }
+    true
 }
 
 /// A layer that zooms everything under it, from "from" for "seconds".

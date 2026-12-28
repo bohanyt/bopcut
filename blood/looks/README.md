@@ -21,6 +21,24 @@ A setting that has keyframes is not overwritten: the answer names the message th
 
 A transition sent to a clip that has one changes it, and what is left out stays: the kind, the length, the curve, and for the same kind its settings. When the new one can't be made, the old one stays. With `all`, a cut that can't have one is left out, and `warning` says why.
 
+## The panels
+
+`looks.panel` answers the tabs Effects and Transitions of the bin (`"tab"` says which; without it both) and a tab of the settings. A press, a typed value and a tile let go over the timeline are made of the messages above, each as one step of a person. The keys of the settings are explained at the top of `panel.blood`; `names.blood` has what everything is called.
+
+| Part | What it does | Test |
+|---|---|---|
+| Bin: search, tiles for filters, `.cube` files, effects, transitions | On the selected clips. Without one an effect is a layer of 3 s at the playhead, a filter goes on the clip there, a transition to the nearest cut | the bin has tiles; a tile goes on the selected clips |
+| A tile let go over the timeline (`drop`) | On the clip under it, or at the nearest cut of the track | a tile let go over the timeline |
+| Filter, and the list of effects: settings, keyframes, on, earlier, later, remove | `look`, `effect`, `switch`, `order`, `remove`, and `animation` for keyframes. The effects of a filter are listed once somebody changed one | the effects of a clip; a look, and the sliders for colors |
+| Several clips | The effects and masks all of them have, by their kind; a slider is empty where they differ | several clips share the settings of one kind |
+| Adjust | Sliders that put the effect on when one moves | a look, and the sliders for colors |
+| Mask, more masks and how they combine | `mask`, `remove` | masks: one that is chosen, more that are combined |
+| Blend, chroma key, outline, LUT, curves | `blend`, `effect`, `remove` | chroma key, outline, colors of a file and curves |
+| The transition at a cut, its length and settings, to all cuts | `transition`. The cut is that of a selected transition, the one before a lone clip, or those between clips selected together | the transition at the selected cut |
+| An effect layer | Its settings | an effect layer shows its settings |
+
+A curve is typed as points ("0/0 0.5/0.6 1/1"), or chosen by a name: there is no part to draw one yet. The `.cube` files are those that the server lists in `"files"` with a `"name"`.
+
 ## Guides
 
 `guides.txt` has a short text for each topic, as an agent reads it, with lines that run as they stand (`guide_tests.blood` sends each of them). What people ask for most:

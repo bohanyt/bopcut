@@ -3,7 +3,7 @@
 namespace animation
 
 pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
-    let _ = body.len()
+    if name == "typed" { return typed(ask, body, p) catch { why => feature.refuses(why.why) } }
     answer(name, ask, p) catch { why => feature.refuses(why.why) }
 }
 
@@ -31,6 +31,8 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "zoom" => zoom(ask, p)?,
         "attach" => attach(ask, p)?,
         "detach" => detach(ask, p)?,
+        "panel" => panel(ask, p)?,
+        "press" => press(ask, p)?,
         _ => .Unknown,
     }
 }
@@ -52,7 +54,7 @@ priv const LINES: [str; 21] = [
     r#"stop {"clip":"a1","set":"y"}: ends sway, wiggle, loop, spring and follow; bake turns them into keyframes"#,
     r#"shake {"clip":"a1","at":1.2}: a hit; "kind":"hand-held" shakes softly all the time; "kind":"off" ends it"#,
     r#"blur {"clip":"a1"}: motion blur on what moves fast; "on":false ends it"#,
-    r#"zoom {"from":3,"seconds":2,"amount":150,"x":50,"y":30,"ease":0.5}: closer to a point of the picture, x and y from 0 to 100, smoothly over "ease" seconds; "clip" zooms one clip"#,
+    r#"zoom {"clip":"a1","from":3,"seconds":2,"amount":150,"ease":0.5}: goes closer on one clip in its place, "x" and "y" (0 to 100) are the point; without "clip" on everything under the texts"#,
     r#"attach {"clip":"title","to":"card"}: goes, turns and grows with another clip; detach {"clip":"title"} ends it"#,
     r#"read {"clip":"a1"}: what moves on a clip"#,
     r#"Several clips at once: "clips":["a1","a2"] in place of "clip"."#,

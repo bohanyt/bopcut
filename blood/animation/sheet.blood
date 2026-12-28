@@ -1,0 +1,383 @@
+/// A panel as the page draws it: a list of parts in the language of the page. And the settings in it, with their value
+/// and keyframe at the playhead. `looks` makes its panels with this too. `contracts/features.md` has the kinds of parts.
+namespace animation
+
+/// The parts of a panel, and the language of their labels.
+pub struct Sheet { rows: Vec<str>, id: bool }
+
+pub fn sheet_of(ask: std.json.DocNode) -> Sheet fails { Stop } { Sheet { rows: [], id: (field_text(ask, "lang")? ?? "en") == "id" } }
+
+/// The text in the language of the page.
+pub fn Sheet.say(sheet: Sheet, en: str, id: str) -> str { if sheet.id { id.clone() } else { en.clone() } }
+
+/// One part. `more` is what its kind has besides.
+pub fn Sheet.put(mut sheet: Sheet, kind: str, key: str, label: str, more: feature.Values) {
+    let v = feature.Values.new()
+    v.text("kind", kind)
+    v.text("key", key)
+    v.text("label", label)
+    let first = v.done()
+    let rest = more.done()
+    sheet.rows.push(if rest.is_empty() { first } else { "${first[0..first.len() - 1]},${rest[1..]}" })
+}
+
+priv fn sided(side: str) -> feature.Values {
+    let v = feature.Values.new()
+    if !side.is_empty() { v.text("side", side) }
+    v
+}
+
+pub fn Sheet.title(mut sheet: Sheet, key: str, en: str, id: str) {
+    let label = sheet.say(en, id)
+    sheet.put("text", key, label, sided("title"))
+}
+
+pub fn Sheet.hint(mut sheet: Sheet, key: str, en: str, id: str) {
+    let label = sheet.say(en, id)
+    sheet.put("text", key, label, sided("quiet"))
+}
+
+pub fn Sheet.button(mut sheet: Sheet, key: str, en: str, id: str, on: bool) {
+    let label = sheet.say(en, id)
+    let v = feature.Values.new()
+    if !on { v.flag("on", false) }
+    sheet.put("button", key, label, v)
+}
+
+pub fn Sheet.toggle(mut sheet: Sheet, key: str, en: str, id: str, on: bool) {
+    let label = sheet.say(en, id)
+    sheet.put("switch", key, label, sided(if on { "on" } else { "" }))
+}
+
+pub fn Sheet.field(mut sheet: Sheet, key: str, en: str, id: str, now: str) {
+    let label = sheet.say(en, id)
+    let v = feature.Values.new()
+    v.text("side", now)
+    sheet.put("field", key, label, v)
+}
+
+/// Folds what follows, up to the next one or `fold_ends`.
+pub fn Sheet.fold(mut sheet: Sheet, key: str, en: str, id: str, open: bool) {
+    let label = sheet.say(en, id)
+    sheet.put("more", key, label, sided(if open { "open" } else { "" }))
+}
+
+pub fn Sheet.fold_ends(mut sheet: Sheet) { sheet.put("end", "end", "", feature.Values.new()) }
+
+/// One of a list, with its name in both languages.
+pub struct Item { pub key: str, pub en: str, pub id: str }
+
+pub fn item(key: str, en: str, id: str) -> Item { Item { key: key.clone(), en: en.clone(), id: id.clone() } }
+
+/// A list to choose from. `now` is the key of the one in use, empty when the clips differ.
+pub fn Sheet.choice(mut sheet: Sheet, key: str, en: str, id: str, now: str, items: Vec<Item>) {
+    let label = sheet.say(en, id)
+    let rows: Vec<str> = []
+    for x in items {
+        let one = feature.Values.new()
+        one.text("key", x.key)
+        one.text("label", if sheet.id { x.id } else { x.en })
+        rows.push(one.done())
+    }
+    let v = feature.Values.new()
+    v.text("side", now)
+    v.json("items", "[${std.text.join(rows, ",")}]")
+    sheet.put("choice", key, label, v)
+}
+
+/// A color. `none`: it can be switched off, and an empty one is off.
+pub fn Sheet.color(mut sheet: Sheet, key: str, en: str, id: str, now: str, none: bool) {
+    let label = sheet.say(en, id)
+    let v = feature.Values.new()
+    v.text("side", now)
+    if none { v.flag("none", true) }
+    sheet.put("color", key, label, v)
+}
+
+/// What a slider goes through, in the numbers a person sees: `scale` of them are one of the setting. Without an end
+/// there is no slider, only the number.
+pub struct Slider { pub least: f64, pub most: f64, pub step: f64, pub unit: str = "", pub scale: f64 = 1.0 }
+
+/// A number, as the setting has it. None when the selected clips differ.
+pub fn Sheet.number(mut sheet: Sheet, key: str, en: str, id: str, now: Option<f64>, slider: Slider) {
+    let label = sheet.say(en, id)
+    let v = numbered(now, slider)
+    sheet.put("number", key, label, v)
+}
+
+priv fn numbered(now: Option<f64>, slider: Slider) -> feature.Values {
+    let v = feature.Values.new()
+    v.text("side", if now is .Some(x) { num(x * slider.scale) } else { "" })
+    if slider.least.is_finite() { v.number("least", slider.least) }
+    if slider.most.is_finite() { v.number("most", slider.most) }
+    v.number("step", slider.step)
+    if !slider.unit.is_empty() { v.text("unit", slider.unit) }
+    v
+}
+
+/// The answer to `panel`.
+pub fn Sheet.reply(sheet: Sheet) -> feature.Reply {
+    let v = feature.Values.new()
+    v.json("parts", "[${std.text.join(sheet.rows, ",")}]")
+    feature.says(v)
+}
+
+/// The number a person typed, in the numbers of the setting.
+pub fn Sheet.typed_number(sheet: Sheet, value: str, scale: f64) -> f64 fails { Stop } {
+    let wrong = sheet.say("Type a number here.", "Tulis angka di sini.")
+    let x = std.num.parse_f64(value.trim().replace(",", ".")) catch { std.Malformed { .. } => fail stop(wrong) }
+    if !x.is_finite() { fail stop(wrong) }
+    x / scale
+}
+
+/// Refuses in the language of the page when one of the clips is locked.
+pub fn Sheet.need_free(sheet: Sheet, s: project.Scene, ids: Vec<str>) fails { Stop } {
+    for id in ids { if is_locked(s, id) { fail stop(sheet.say("This clip is locked. Unlock it first.", "Klip ini dikunci. Buka kuncinya dulu.")) } }
+}
+
+/// The selected clips that are in the scene. One an agent took away in between is left out.
+pub fn picked(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop } {
+    let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
+    let out: Vec<str> = []
+    for id in read ?? [] { if s.clip(id).is_some() && !out.contains(id) { out.push(id.clone()) } }
+    out
+}
+
+/// Where the playhead is.
+pub fn playhead(ask: std.json.DocNode) -> tempo.Time fails { Stop } {
+    let at = field_number(ask, "at")? ?? 0.0
+    if !(at >= 0.0 && at < 9000000000000000.0) { return tempo.Time.ZERO }
+    tempo.Time.of(std.f64.round(at).to_i64())
+}
+
+/// A number with all its digits, so that a time stays on its tick.
+pub fn exact(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_shortest(mut out, x)
+    out
+}
+
+/// What a press does: messages, one after the other, as one step. Each works on what those before it left.
+pub struct Turn { pub now: project.Project, edits: Vec<project.Edit>, values: str = "" }
+
+pub fn turn_of(p: project.Project) -> Turn { Turn { now: p.clone(), edits: [] } }
+
+/// Takes the answer of one of them. One that changes nothing is fine here.
+pub fn Turn.take(mut t: Turn, reply: feature.Reply) fails { Stop } {
+    match reply {
+        .Does { edits, .. } => {
+            let applied = try t.now.apply_all(edits.clone())
+            if applied is .Err(why) { fail stop(why.message()) }
+            t.edits.append_cloned(edits)
+        }
+        .Refuses { why } => if why != SAME { fail stop(why) },
+        _ => {}
+    }
+}
+
+/// The step, under this name.
+pub fn Turn.done(t: Turn, label: str) -> feature.Reply {
+    if t.edits.is_empty() { return feature.says(feature.Values.new()) }
+    .Does { label: label.clone(), edits: t.edits.clone(), values: t.values.clone() }
+}
+
+/// Selects the clips the step makes, once it is made.
+pub fn Turn.select_new(mut t: Turn) {
+    let v = feature.Values.new()
+    v.json("select", names_json(timeline.new_clips(t.edits)))
+    t.values = v.done()
+}
+
+/// Sends a message of this package, as a person's.
+pub fn Turn.send(mut t: Turn, name: str, fields: feature.Values) fails { Stop } {
+    let doc = as_person(fields)?
+    let reply = call(name, doc.root(), "", t.now)
+    t.take(reply)?
+}
+
+/// The fields as the message they are, with the mark of a person's step.
+pub fn as_person(fields: feature.Values) -> std.json.Doc fails { Stop } {
+    let all = fields.clone()
+    all.flag("person", true)
+    let doc = std.json.Doc.parse(all.done()) catch { _bad => fail stop("This can't be read as a message.") }
+    doc
+}
+
+/// The fields every message for these clips has.
+pub fn for_clips(s: project.Scene, ids: Vec<str>) -> feature.Values {
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.json("clips", names_json(ids))
+    v
+}
+
+pub fn names_json(names: Vec<str>) -> str { "[${std.text.join([feature.quoted(x) for x in names], ",")}]" }
+
+/// What is the same for all these clips, or empty.
+pub fn same_of(s: project.Scene, ids: Vec<str>, f: project.Clip -> str) -> str {
+    let out: Option<str> = .None
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let x = f(c)
+        if out is .Some(was) { if was != x { return "" } }
+        out = .Some(x)
+    }
+    out ?? ""
+}
+
+/// The number all these clips have.
+pub fn same_number(s: project.Scene, ids: Vec<str>, f: project.Clip -> f64) -> Option<f64> {
+    let out: Option<f64> = .None
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let x = f(c)
+        if out is .Some(was) { if was != x { return .None } }
+        out = .Some(x)
+    }
+    out
+}
+
+/// The time from the start of the clip, while the playhead is over it.
+priv fn here(c: project.Clip, at: tempo.Time) -> Option<tempo.Time> { if at < c.start || at > c.end() { .None } else { .Some(at.sub(c.start)) } }
+
+/// The time of the key at `time`, or `time` when there is none: a key less than half a frame away is that key.
+priv fn key_time(p: project.Project, c: project.Clip, f: Found, time: tempo.Time) -> tempo.Time {
+    let near = nearly(p)
+    for k in lanes_of(c, f)[0].channel.keys { if k.time.sub(time).abs() <= near { return k.time } }
+    time
+}
+
+priv fn has_key(p: project.Project, c: project.Clip, f: Found, time: tempo.Time) -> bool {
+    let near = nearly(p)
+    lanes_of(c, f)[0].channel.keys.any({ k => k.time.sub(time).abs() <= near })
+}
+
+/// What a setting is at a time by its keyframes alone: what a sway adds is not to be set.
+priv fn plain_value(c: project.Clip, f: Found, time: tempo.Time) -> project.Value {
+    let lanes = lanes_of(c, f)
+    if lanes[0].channel.keys.is_empty() || f.is_choice { return f.rest.clone() }
+    let rests = lane_values(f, f.rest)
+    let out: Vec<f64> = []
+    for n in 0..lanes.len() {
+        let still = lanes[n].channel.clone()
+        still.rule = .None
+        out.push(picture.number_at(still, time.ticks.to_f64(), rests[n], f.limits))
+    }
+    if f.is_color { return .Text(picture.Color.write(picture.Color { r: out[0], g: out[1], b: out[2], a: out[3] })) }
+    .Number(out[0])
+}
+
+/// A setting of the selected clips as the panel shows it.
+pub struct Setting {
+    /// None when the clips differ.
+    pub value: Option<project.Value>
+    /// "on" with a keyframe at the playhead, "off" without; empty where there can be none.
+    pub mark: str
+    pub limits: picture.Limits
+    /// It goes as that of another clip does, so it is not set here.
+    pub follows: bool
+}
+
+/// None when one of the clips has no such setting.
+pub fn setting_now(p: project.Project, s: project.Scene, ids: Vec<str>, name: str, at: tempo.Time) -> Option<Setting> {
+    let out = Setting { value: .None, mark: "", limits: picture.Limits.NONE, follows: false }
+    let differs = false
+    let keyed: u64 = 0
+    let over: u64 = 0
+    for id in ids {
+        let c = s.clip(id)?
+        let found = settings_of(s, c, name) catch { _none => return .None }
+        let f = found[0]
+        out.limits = f.limits
+        if follows_other(lanes_of(c, f)) { out.follows = true }
+        let x = plain_value(c, f, at.sub(c.start).clamp(tempo.Time.ZERO, c.duration))
+        if out.value is .Some(was) { if was != x { differs = true } }
+        out.value = .Some(x)
+        if here(c, at) is .Some(time) {
+            over += 1
+            if has_key(p, c, f, time) { keyed += 1 }
+        }
+    }
+    if out.value.is_none() { return .None }
+    if differs { out.value = .None }
+    if over == ids.len() && !out.follows { out.mark = if keyed == over { "on" } else { "off" } }
+    .Some(out)
+}
+
+/// A slider or a color for the setting `name` of the clips, with its mark for a keyframe. The key is `name` itself.
+pub fn Sheet.setting(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, name: str, en: str, id: str, slider: Slider, at: tempo.Time) {
+    let now = setting_now(p, s, ids, name, at) ?? return
+    if now.follows { return }
+    let label = sheet.say(en, id)
+    let is_text = if now.value is .Some(x) { x.text().is_some() } else { is_color_name(name) }
+    let v = if is_text {
+        let color = feature.Values.new()
+        color.text("side", if now.value is .Some(x) { x.text() ?? "" } else { "" })
+        color
+    } else { numbered(if now.value is .Some(x) { x.number() } else { .None }, slider) }
+    if !now.mark.is_empty() { v.text("keyed", now.mark) }
+    sheet.put(if is_text { "color" } else { "number" }, name, label, v)
+}
+
+/// Whether a setting is a color by its name, for clips whose colors differ.
+priv fn is_color_name(name: str) -> bool { name.lower().ends_with("color") || name == "fill" || name == "stroke" || name == "accent" }
+
+/// A press on the mark of a setting: a keyframe at the playhead with the value it has there, or when every clip has
+/// one, none.
+pub fn Turn.mark(mut t: Turn, p: project.Project, s: project.Scene, ids: Vec<str>, name: str, at: tempo.Time) fails { Stop } {
+    let now = setting_now(p, s, ids, name, at) ?? return
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let time = here(c, at) ?? continue
+        let one: Vec<str> = [id.clone()]
+        let v = for_clips(s, one)
+        let found = settings_of(s, c, name)?
+        if now.mark == "on" {
+            v.json("set", names_json([f.path.clone() for f in found]))
+            v.json("at", exact(time.to_seconds()))
+            t.send("delete", v)?
+            continue
+        }
+        let keys: Vec<str> = []
+        for f in found { if !has_key(p, c, f, time) { keys.push(key_json(f, time, plain_value(c, f, time))) } }
+        if keys.is_empty() { continue }
+        v.json("keys", "[${std.text.join(keys, ",")}]")
+        t.send("keys", v)?
+    }
+}
+
+priv fn key_json(f: Found, time: tempo.Time, x: project.Value) -> str {
+    let v = feature.Values.new()
+    v.text("set", f.path)
+    v.json("time", exact(time.to_seconds()))
+    v.json("value", value_json(x))
+    v.done()
+}
+
+priv fn value_json(x: project.Value) -> str { if x is .Number(n) { exact(n) } else { said_as_json(x) } }
+
+/// Sets a setting of the clips. One with keyframes gets one at the playhead, so the playhead has to be over the clip.
+/// The two sides of a size keep their proportion.
+pub fn Turn.set(mut t: Turn, sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, name: str, at: tempo.Time, x: project.Value) fails { Stop } {
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let one: Vec<str> = [id.clone()]
+        let found = settings_of(s, c, name)?
+        let time = here(c, at)
+        let base = plain_value(c, found[0], time ?? tempo.Time.ZERO).number() ?? 0.0
+        for f in found {
+            let to = x.clone()
+            if found.len() > 1 && base != 0.0 { if x.number() is .Some(n) { to = .Number((plain_value(c, f, time ?? tempo.Time.ZERO).number() ?? base) * n / base) } }
+            let v = for_clips(s, one)
+            if lanes_of(c, f)[0].channel.keys.is_empty() {
+                v.text("set", f.path)
+                v.json("value", value_json(to))
+                t.send("set", v)?
+                continue
+            }
+            let there = time ?? fail stop(sheet.say("This has keyframes. Put the playhead over the clip to change it.", "Ini punya keyframe. Taruh playhead di atas klipnya untuk mengubahnya."))
+            v.json("keys", "[${key_json(f, key_time(p, c, f, there), to)}]")
+            t.send("keys", v)?
+        }
+    }
+}
