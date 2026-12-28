@@ -89,7 +89,7 @@ export async function hitSounds(animation: Pick<Animation, "scenes">, context: C
 		try { seconds.set(sound, await soundSeconds((await toolSourceFile({ file: sound }, context.filesRoot)).file, context)); } catch (error) {
 			context.signal.throwIfAborted();
 			seconds.set(sound, 0);
-			problems.push(`${label}.sound: ${(error as Error).message}`);
+			problems.push(`${label}.sound: ${(error as Error).message.replace(/\.$/, "")}. Give a sound file of the agent files folder (find_media type audio), or leave sound out`);
 		}
 	}
 	return { seconds, problems };

@@ -7,7 +7,7 @@ import { drawSkin } from "@/model3d/draw-skin";
 import { storyId } from "../story/make";
 import type { TimelineElement } from "@/timeline";
 import { TICKS_PER_SECOND } from "@/wasm";
-import { pausesOf, drawnInstead, freeVoiceStart, nameId } from "./make";
+import { pausesOf, drawnInstead, freeVoiceStart, hitSounds, nameId } from "./make";
 
 test("a character in the files is told about when one was drawn in its place (L050)", async () => {
 	const root = await fs.mkdtemp(path.join(os.tmpdir(), "drawn-")), look = { shirt: "red" } as const, character = buildBlockyCharacter(drawSkin({}));
@@ -20,6 +20,29 @@ test("a character in the files is told about when one was drawn in its place (L0
 		expect(await told({ name: "Joe", look })).toEqual(['Joe is a drawn, blocky character without fingers, and the files have people/uncle-joe.glb. Send {"name":"Joe","skin":"people/uncle-joe.glb"} in characters']);
 		// Its own file, another name, a model that cannot act, and what an earlier version drew.
 		expect(await told({ name: "Joe", skin: "people/uncle-joe.glb" }, { name: "AuntJoe" }, { name: "Ben" }, { name: "Ann" })).toEqual([]);
+	} finally {
+		await fs.rm(root, { recursive: true, force: true });
+	}
+});
+
+test("the sound of a hit is as long as its file is, read once; one that is not there is told with the action that asks for it", async () => {
+	const root = await fs.mkdtemp(path.join(os.tmpdir(), "hit-"));
+	try {
+		await fs.writeFile(path.join(root, "thud.wav"), "sound");
+		await fs.writeFile(path.join(root, "still.png"), "picture");
+		const asked: string[] = [];
+		const runner = async (_tool: string, args: string[]) => {
+			asked.push(path.basename(args.at(-1)!));
+			return { stdout: JSON.stringify(asked.at(-1) === "thud.wav" ? { streams: [{ codec_type: "audio" }], format: { duration: "0.42" } } : { streams: [], format: {} }), stderr: "" };
+		};
+		const actions = ["thud.wav", undefined, "gone.wav", "thud.wav", "still.png"].map((sound, i) => ({ sound, label: `scenes[0].actions[${i}]` }));
+		const heard = await hitSounds({ scenes: [{ actions }] } as never, { filesRoot: root, workspace: root, signal: new AbortController().signal, runner } as never);
+		expect([...heard.seconds]).toEqual([["thud.wav", 0.42], ["gone.wav", 0], ["still.png", 0]]);
+		expect(asked).toEqual(["thud.wav", "still.png"]);
+		expect(heard.problems).toEqual([
+			"scenes[0].actions[2].sound: No file at gone.wav under AGENT_FILES_ROOT. Give a sound file of the agent files folder (find_media type audio), or leave sound out",
+			"scenes[0].actions[4].sound: it has no sound. Give a sound file of the agent files folder (find_media type audio), or leave sound out",
+		]);
 	} finally {
 		await fs.rm(root, { recursive: true, force: true });
 	}

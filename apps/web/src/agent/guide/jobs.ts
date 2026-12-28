@@ -9,8 +9,8 @@ export const JOBS = {
 			"One make_animation makes it all: project, characters, places, light, camera, captions. Place no models or cameras yourself.",
 			"find_media {type: model} first: what acts is a skin, the rest things. {type: building}: a place.",
 			"With a voice, give its path. No words yet? Call make_animation with the voice, the characters and one scene: its answer lists the words heard. Then give lines: who says what. Key missing? Pass its message on, wait. Never guess seconds.",
-			"Cut before you animate: pauses go by themselves, but put repeats, half sentences and asides in voice.leaveOut. Aim for 20–40 s with one point and the punchline last.",
-			"One gesture on its word, none to fill time. Between two: offer, take, tap, look. side, strength, speed vary it; moves: your own. The mood changes? feel, with a face. A new scene when they retell another place or time. Leave shots out, or give each what the viewer must get: a feeling, a place, a thing (guide shots).",
+			"Cut first: pauses go by themselves; put repeats, half sentences and asides in voice.leaveOut. Aim for 20–40 s, one point, punchline last.",
+			"One gesture on its word, none to fill time. Between two: offer, take, tap, look, hit (text, sound). side, strength, speed vary it; moves, lights: your own. The mood changes? feel, with a face. A new scene when they retell another place or time. Leave shots out, or give each what the viewer must get: a feeling, a place, a thing (guide shots).",
 			`Example: ${JSON.stringify({
 				name: "Homework", voice: { path: "talk.mp3" }, characters: [{ name: "Ann", skin: "ann.png" }, { name: "Dad", look: { hair: "black", beard: true, shirt: "green" } }],
 				lines: [{ who: "Dad", says: "where is your homework" }, { who: "Ann", says: "the dog ate it" }, { who: "Dad", says: "we have no dog" }],
