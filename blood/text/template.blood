@@ -301,9 +301,15 @@ priv fn fitted(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: p
         let .Some(marks) = was.human_fields else { continue }
         // What was filled in stays, and stays a person's.
         let lost: Vec<str> = []
-        for mark in marks { if !old.fields.any({ f => f.targets.any({ t => t.clip == was.id && mark.replace("params.", "") == t.param }) }) { lost.push(mark.clone()) } }
+        for mark in marks { if !is_filled_in(old, was.id, mark.replace("params.", "")) { lost.push(mark.clone()) } }
         if !free && !lost.is_empty() { fail stop(persons_line(was.id, lost)) }
         for t in mut new.tracks.overlay { for x in mut t.clips { if x.id == was.id { x.human_fields = .Some(marks.clone()) } } }
     }
     .ReplaceScene { id: inner.id.clone(), scene: Box.new(move new) }
+}
+
+/// Whether a field of the template writes this setting of the clip.
+priv fn is_filled_in(t: project.Template, clip: str, param: str) -> bool {
+    for f in t.fields { for x in f.targets { if x.clip == clip && x.param == param { return true } } }
+    false
 }
