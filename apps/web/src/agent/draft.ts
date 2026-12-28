@@ -17,7 +17,7 @@ import { elementsById } from "@/attach/follow";
 import { hasPlace } from "@/attach/links";
 import { ZOOM_EFFECT } from "@/effects/definitions/looks";
 import { type AgentAttachTo, attachAgentClips, parseLink, type PendingAttachment } from "./attach";
-import { type AgentPlace, leftByZooms } from "./place";
+import { type AgentPlace, leftByZooms, mirroredBy } from "./place";
 import { followClipLinks } from "@/timeline/caption-link";
 import { scenesUpToDate } from "@/timeline/property-follow";
 import type { FrameRate } from "opencut-wasm";
@@ -880,7 +880,11 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 					const free = op.rules === undefined ? from : letGoByRules(from, op.rules, label);
 					for (const key of Object.keys(op.params ?? {})) refuseOnFollower({ element: free, paths: [key, buildGraphicParamPath({ paramKey: key })], given: "params", name: key, call: calledIn(around), label });
 					warn(result, paramWarnings(el, op.params as ParamValues | undefined, label));
-					if (op.params) patch.params = { ...free.params, ...(el.type === "effect" ? layerSettings(el.effectType, op.params, el.agentId ?? el.name) : op.params) };
+					// Beside a place that sets the size, a scale in params only says whether the clip is mirrored.
+					const sizing = op.place ? placePaths(op.place, is3d(hit.sceneId)) : [];
+					const { clip: own, params: given } = op.params && sizing.includes("transform.scaleX") && !sizing.some((path) => protectedFields.has(`params.${path}`) || protectedFields.has(`keyframes.${path}`))
+						? mirroredBy(free, op.params) : { clip: free, params: op.params };
+					if (given) patch.params = { ...own.params, ...(el.type === "effect" ? layerSettings(el.effectType, given as typeof op.params & object, el.agentId ?? el.name) : given) };
 					if (op.name !== undefined) patch.name = op.name.trim();
 					if (angle !== undefined) patch.angle = angle;
 					if (op.sourceAudio !== undefined) {
@@ -889,7 +893,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 						if (apart) warn(result, [`${label}: its sound is also a clip of its own (${apart.agentId ? `agentId: "${apart.agentId}"` : `id: "${apart.id}"`}), so both play now: delete that one, or leave sourceAudio off`]);
 					}
 					if (op.caption && el.type !== "text") throw new Error(`caption can only update a text element (${el.agentId ?? el.name})`);
-					let next = { ...free, ...patch };
+					let next = { ...own, ...patch };
 					if (masks?.length) next.masks = masks;
 					else if (masks) delete next.masks;
 					// A mask that goes takes its keyframes with it, as in the editor.

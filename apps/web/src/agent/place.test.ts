@@ -217,6 +217,8 @@ describe("place", () => {
 		expect(warnings(photo(), head({ point: FACE, width: 0.2 }, {}, { "transform.rotate": 5 }))).toBe("");
 	});
 
+	const EYES = { photo: [{ x: 0.62, y: 0.36 }, { x: 0.73, y: 0.4 }], head: [{ x: 0.4, y: 0.5 }, { x: 0.62, y: 0.48 }] };
+	const eyesOnEyes = (scenes: TScene[], seconds: number) => { for (const eye of [0, 1]) expect(apart(drawn(scenes, "head", EYES.head[eye], seconds), drawn(scenes, "photo", EYES.photo[eye], seconds))).toBeLessThan(0.5); };
 	/** How far the frame's corners are inside the picture that is seen, in pixels: below 0 there is a bar. */
 	const spare = (scenes: TScene[], agentId: string, seconds: number, seen: Point[] = [{ x: 0, y: 0 }, { x: 1, y: 1 }]) => {
 		const [topLeft, topRight, bottomLeft] = [[0, 0], [1, 0], [0, 1]].map(([x, y]) => drawn(scenes, agentId, { x: seen[x].x, y: seen[y].y }, seconds));
@@ -261,10 +263,12 @@ describe("place", () => {
 
 	test("fill covers all the time a photo that grows, and says when one pops in from nothing", () => {
 		const grow = (from: number, to: number) => ok(empty(), photo({}, { place: { fill: true, point: [1, 1] }, keyframes: [{ path: "scale", time: 0, value: from }, { path: "scale", time: 4, value: to }] }));
-		for (const [from, to] of [[1, 1.4], [1.4, 1]]) {
+		for (const [from, to] of [[1, 1.4], [1.4, 1], [1, 2], [2, 1], [1, 3.5], [4, 1]]) {
 			const { scenes, results } = grow(from, to);
 			for (const seconds of [0, 1, 2, 3, 3.99]) expect(spare(scenes, "photo", seconds)).toBeGreaterThan(-0.001);
 			expect(String(results[0].warnings)).not.toContain("keyframes");
+			// Just enough where it is smallest.
+			expect(spare(scenes, "photo", from < to ? 0 : 4)).toBeLessThan(0.02);
 		}
 		const pop = ok(empty(), photo({}, { place: { fill: true, point: FACE }, keyframes: [{ path: "scale", time: 0, value: 0 }, { path: "scale", time: 0.4, value: 1.1 }, { path: "scale", time: 0.6, value: 1 }] }));
 		expect(pop.results[0].warnings).toEqual([expect.stringContaining("the frame is not covered then")]);
@@ -273,6 +277,42 @@ describe("place", () => {
 		expect(Number(named(pop.scenes, "photo").params["transform.scaleX"] ?? 1)).toBeLessThan(2.4);
 		expect(drawn(pop.scenes, "photo", FACE, 0.4).x).toBeCloseTo(540, 0);
 		expect(ok(empty(), photo({}, { place: { fill: true }, masks: [{ type: "ellipse" }] })).results[0].warnings).toEqual([expect.stringContaining("has a mask")]);
+	});
+
+	test("a clip that pops in one way only, across or down, is measured whole too", () => {
+		for (const path of ["transform.scaleX", "transform.scaleY"]) {
+			const keyframes = [{ path, time: 0, value: 0 }, { path, time: 0.4, value: 1 }];
+			const { scenes, results } = ok(empty(), photo({}, { place: { fill: true, point: FACE }, keyframes }));
+			for (const seconds of [0.4, 2]) expect(spare(scenes, "photo", seconds)).toBeGreaterThan(-0.001);
+			expect(Number(named(scenes, "photo").params["transform.scaleX"])).toBeLessThan(2.4);
+			expect(results[0].placed).toMatchObject({ x: 0.5, y: 0.38 });
+			expect(results[0].warnings).toEqual([expect.stringContaining("the frame is not covered then")]);
+			for (const place of [{ width: 0.25, point: FACE, its: NOSE }, { point: EYES.photo, its: EYES.head }]) {
+				const on = ok(empty(), photo(), head({ on: "photo", ...place }, { keyframes })).scenes;
+				if ("width" in place) onFace(on, 2); else eyesOnEyes(on, 2);
+			}
+		}
+	});
+
+	test("params that mirror a clip beside a place that sizes it do not squash it, with size keys too", () => {
+		const pop = [{ path: "scale", time: 0, value: 0 }, { path: "scale", time: 0.4, value: 1 }];
+		const shape = (scenes: TScene[]) => { const box = getElementBounds({ element: named(scenes, "head"), canvasSize: canvas, mediaAsset: SIZES.head, localTime: T(2), tracks: scenes[0].tracks })!; return box.width / box.height; };
+		const swapped = { on: "photo", point: EYES.photo, its: [...EYES.head].reverse() };
+		for (const extra of [{}, { keyframes: pop }]) for (const place of [swapped, { on: "photo", point: FACE, its: NOSE, width: 0.2 }]) {
+			const { scenes } = ok(empty(), photo(), head(place, extra));
+			expect(shape(scenes)).toBeCloseTo(0.8, 4);
+			const mirrored = ok(scenes, set("head", { params: { "transform.scaleX": -1 }, place }));
+			expect(shape(mirrored.scenes)).toBeCloseTo(-0.8, 4);
+			expect(String(mirrored.results[0].warnings)).not.toContain("same order");
+			if (place === swapped) for (const eye of [0, 1]) expect(apart(drawn(mirrored.scenes, "head", swapped.its[eye], 2), drawn(mirrored.scenes, "photo", EYES.photo[eye], 2))).toBeLessThan(0.5);
+			else onFace(mirrored.scenes, 2);
+			// The same again keeps it, and 1 turns it back.
+			expect(shape(ok(mirrored.scenes, set("head", { params: { "transform.scaleX": -1 }, place })).scenes)).toBeCloseTo(-0.8, 4);
+			expect(shape(ok(mirrored.scenes, set("head", { params: { "transform.scaleX": 1 }, place })).scenes)).toBeCloseTo(0.8, 4);
+			expect(shape(ok(scenes, set("head", { params: { "transform.scaleX": -1, "transform.scaleY": 1 }, place })).scenes)).toBeCloseTo(-0.8, 4);
+		}
+		const photoAt = ok(empty(), photo({}, { place: { fill: true, point: FACE } })).scenes, flipped = ok(photoAt, set("photo", { params: { "transform.scaleX": -1 }, place: { fill: true, point: FACE } })).scenes;
+		expect(named(flipped, "photo").params["transform.scaleX"]).toBeCloseTo(-Number(named(flipped, "photo").params["transform.scaleY"]), 5);
 	});
 
 	test("fill says plainly what it cannot cover the frame with", () => {
@@ -310,8 +350,6 @@ describe("place", () => {
 		expect(group.results[0].placed.zoomIn).toBeUndefined();
 	});
 
-	const EYES = { photo: [{ x: 0.62, y: 0.36 }, { x: 0.73, y: 0.4 }], head: [{ x: 0.4, y: 0.5 }, { x: 0.62, y: 0.48 }] };
-	const eyesOnEyes = (scenes: TScene[], seconds: number) => { for (const eye of [0, 1]) expect(apart(drawn(scenes, "head", EYES.head[eye], seconds), drawn(scenes, "photo", EYES.photo[eye], seconds))).toBeLessThan(0.5); };
 
 	for (const [look, params] of Object.entries(LOOKS)) test(`two points on two points of a photo that is ${look} give place, size and turn`, () => {
 		for (const own of [{}, { "transform.rotate": 40, "transform.scaleX": -0.4, "transform.scaleY": 0.4 }, { "transform.scaleX": 1.3, "transform.scaleY": 0.8 }]) {

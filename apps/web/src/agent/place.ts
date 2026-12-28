@@ -54,6 +54,8 @@ const KEYS = ["on", "point", "its", "width", "at"];
 const SHARE_MOST = 5, PIXELS_LEAST = 10;
 /** Two points nearer to each other than this share of the picture say nothing about size or turn. */
 const APART_LEAST = 0.01;
+/** A clip smaller than this share of its largest size is one that appears or goes, not one that is zoomed. */
+const NOTHING = 0.05;
 const ZOOM_IN = 120, ZOOM_SECONDS_MOST = 60;
 
 export function parsePlace(value: unknown, label: string): Place {
@@ -136,18 +138,38 @@ function changed(clip: TimelineElement, path: string, { plus = 0, times = 1 }: {
 	} as TimelineElement;
 }
 
+/** The times of a clip's own size keys, across and down, in order. */
+const sizeTimes = (clip: TimelineElement): number[] => [...new Set([POSE_PATHS.scaleX, POSE_PATHS.scaleY].flatMap((propertyPath) => {
+	const channel = getChannel({ animations: clip.animations, propertyPath });
+	return channel && isScalarChannel(channel) ? channel.keys.map(({ time }) => Math.max(0, Math.min(time, clip.duration))) : [];
+}))].sort((one, other) => one - other);
+
 /** The moment of a clip (ticks from its start) at which it is largest by its own keyframes: one that pops in is measured whole. */
 function largestAt(clip: TimelineElement, localTime: number): number {
-	const channel = getChannel({ animations: clip.animations, propertyPath: POSE_PATHS.scaleX });
-	const times = channel && isScalarChannel(channel) ? channel.keys.map(({ time }) => Math.max(0, Math.min(time, clip.duration))) : [];
-	const size = (time: number) => Math.abs(ownPoseAt(clip, time).scaleX);
-	return times.reduce((best, time) => (size(time) > size(best) + 1e-9 ? time : best), localTime);
+	const size = (time: number) => { const { scaleX, scaleY } = ownPoseAt(clip, time); return Math.abs(scaleX * scaleY); };
+	return sizeTimes(clip).reduce((best, time) => (size(time) > size(best) + 1e-9 ? time : best), localTime);
 }
 
-/** The moment by which a clip that fills the frame is measured: this one, unless it is still popping in then. */
-function filledAt(clip: TimelineElement, localTime: number): number {
-	const largest = largestAt(clip, localTime), size = (time: number) => Math.abs(ownPoseAt(clip, time).scaleX);
-	return size(localTime) * 2 > size(largest) ? localTime : largest;
+/** Whether a clip is there at a moment, not appearing from nothing or going to nothing: a zoom, however far, is there all the time. */
+function isThere(clip: TimelineElement): (pose: Pose) => boolean {
+	const poses = [0, ...sizeTimes(clip)].map((time) => ownPoseAt(clip, time));
+	const [x, y] = [Math.max(...poses.map(({ scaleX }) => Math.abs(scaleX))), Math.max(...poses.map(({ scaleY }) => Math.abs(scaleY)))];
+	return ({ scaleX, scaleY }) => Math.abs(scaleX) > x * NOTHING && Math.abs(scaleY) > y * NOTHING;
+}
+
+/** The moment by which a clip that fills the frame is measured: this one, unless there is nothing of it yet. */
+const filledAt = (clip: TimelineElement, localTime: number): number => (isThere(clip)(ownPoseAt(clip, localTime)) ? localTime : largestAt(clip, localTime));
+
+/**
+ * What `params` beside a `place` that sets the size say of a mirrored clip. A scale given for one side alone is only a
+ * direction there, -1 or 1: as a size it would leave the other side as it was, and squash the picture. Its size keys turn along.
+ */
+export function mirroredBy(clip: TimelineElement, params: Record<string, unknown>): { clip: TimelineElement; params: Record<string, unknown> } {
+	const given = [POSE_PATHS.scaleX, POSE_PATHS.scaleY].filter((path) => typeof params[path] === "number");
+	const { scaleX, scaleY } = ownPoseAt(clip, largestAt(clip, 0)), rest = { ...params };
+	const next = given.reduce<TimelineElement>((turned, path) => ((Number(params[path]) < 0) === ((path === POSE_PATHS.scaleX ? scaleX : scaleY) < 0) ? turned : changed(turned, path, { times: -1 })), clip);
+	if (given.length === 1) delete rest[given[0]];
+	return { clip: next, params: rest };
 }
 
 /**
@@ -168,13 +190,12 @@ export function leftByZooms(tracks: SceneTracks, id: string): string[] {
 	}));
 }
 
-/** How large a clip is by its own settings at each of its size keys, and at 20 moments between two at which it is `whole`: not popping in or out. */
-function sizesOf(clip: TimelineElement, localTime: number): { pose: Pose; whole: boolean }[] {
-	const keys = [POSE_PATHS.scaleX, POSE_PATHS.scaleY].flatMap((propertyPath) => { const channel = getChannel({ animations: clip.animations, propertyPath }); return channel && isScalarChannel(channel) ? channel.keys.map(({ time }) => Math.max(0, Math.min(time, clip.duration))) : []; });
-	const times = keys.length ? [...new Set(keys)].sort((one, other) => one - other) : [localTime], sizes = times.map((time) => Math.abs(ownPoseAt(clip, time).scaleX)), half = Math.max(...sizes) / 2;
+/** How large a clip is by its own settings at each of its size keys, and at 20 moments between two at which it is there. */
+function sizesOf(clip: TimelineElement, localTime: number): { pose: Pose; there: boolean }[] {
+	const keys = sizeTimes(clip), times = keys.length ? keys : [localTime], isHere = isThere(clip), there = times.map((time) => isHere(ownPoseAt(clip, time)));
 	return times.flatMap((time, i) => {
-		const whole = sizes[i] > half, steps = whole && sizes[i + 1] > half ? 20 : 1;
-		return Array.from({ length: steps }, (_, step) => ({ pose: ownPoseAt(clip, time + (steps > 1 ? ((times[i + 1] - time) * step) / steps : 0)), whole }));
+		const steps = there[i] && there[i + 1] ? 20 : 1;
+		return Array.from({ length: steps }, (_, step) => ({ pose: ownPoseAt(clip, time + (steps > 1 ? ((times[i + 1] - time) * step) / steps : 0)), there: there[i] }));
 	});
 }
 
@@ -199,7 +220,7 @@ function filled({ clip, point, localTime, facts }: { clip: TimelineElement; poin
 	if (moving.length) throw new Error(`fill: ${label} has keyframes of ${moving.join(", ")}, which move the frame off it; send fill without them, or remove them first (keyframes: [], keyframesMode: "replace")`);
 	const picture = pictureOf(clip, localTime, facts), there = ownPoseAt(clip, filledAt(clip, localTime)), need = halfFrame(canvas, there.rotate);
 	// One that pops in from nothing covers the frame once it is there.
-	const sizes = sizesOf(clip, localTime).flatMap(({ pose, whole }) => (whole ? [halfSeen(picture, pose)] : []));
+	const sizes = sizesOf(clip, localTime).flatMap(({ pose, there: isHere }) => (isHere ? [halfSeen(picture, pose)] : []));
 	if (!sizes.length || sizes.some(({ x, y }) => !(x > 1e-6 && y > 1e-6))) throw new Error(`fill: ${label} is shrunk to nothing; set its transform.scaleX and transform.scaleY to 1 first`);
 	// A hair more than just enough, so that rounding leaves no line at the edge.
 	const times = Math.max(...sizes.map(({ x, y }) => Math.max(need.x / x, need.y / y))) * (1 + 3e-6);
@@ -311,7 +332,7 @@ export function placedAt({ tracks, id, holder, place, time, together, space, fac
 		const turn = poseAt(holder, tracks, time, false).rotate - pose.rotate;
 		if (place.pair) {
 			const against = Math.round(Math.abs(turn - 360 * Math.round(turn / 360)));
-			if (against > 120) warnings.push(`${label} stands turned by ${against}° against ${place.on}: are the two points in the same order on both? If it should be mirrored instead, send params {"transform.scaleX": -1} with the place`);
+			if (against > 120) warnings.push(`${label} stands turned by ${against}° against ${place.on}: are the two points in the same order on both? If it should be mirrored instead, send the same place again with params {"transform.scaleX": -1} in the op`);
 		} else if (Math.abs(turn % 360) > 1) warnings.push(`${place.on} is turned ${r(poseAt(holder, tracks, time, false).rotate)}° and ${label} ${r(pose.rotate)}°; to turn it along: params {"transform.rotate": ${r(poseAt(holder, tracks, time, false).rotate)}}`);
 		const layers = [...tracks.overlay, tracks.main], layer = (of: string) => layers.findIndex(({ elements }) => (elements as TimelineElement[]).some((element) => element.id === of));
 		if (layer(holder.id) < layer(id)) warnings.push(`${label} lies under ${place.on}, so it is hidden behind it; put it on a track above`);
