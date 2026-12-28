@@ -99,8 +99,8 @@ pub fn Sheet.color(mut sheet: Sheet, key: str, en: str, id: str, now: str, none:
 pub struct Drawn { pub key: str, pub en: str, pub id: str, pub color: str, pub side: str }
 
 /// Curves over each other, one for each of `lines`. A line that is changed comes back as `typed` with its own key and
-/// all its points.
-pub fn Sheet.curve(mut sheet: Sheet, key: str, en: str, id: str, lines: Vec<Drawn>, least: u64, most: u64) {
+/// all its points. With `level` there is a faint line at that height, and the line goes softly from point to point.
+pub fn Sheet.curve(mut sheet: Sheet, key: str, en: str, id: str, lines: Vec<Drawn>, least: u64, most: u64, level: Option<f64>) {
     let label = sheet.say(en, id)
     let rows: Vec<str> = []
     for x in lines {
@@ -115,6 +115,10 @@ pub fn Sheet.curve(mut sheet: Sheet, key: str, en: str, id: str, lines: Vec<Draw
     v.json("channels", "[${std.text.join(rows, ",")}]")
     v.count("least", least)
     v.count("most", most)
+    if level is .Some(y) {
+        v.number("level", y)
+        v.flag("soft", true)
+    }
     sheet.put("curve", key, label, v)
 }
 

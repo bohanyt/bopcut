@@ -275,6 +275,7 @@ priv fn clip_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project
             if kind == "green-screen" {
                 let v = feature.Values.new()
                 v.text("clip", ids[0])
+                v.flag("color", true)
                 let label = sheet.say("Click the background in the picture", "Klik latarnya di gambar")
                 sheet.put("pick", "keyColor:${name}", label, v)
             }
@@ -419,7 +420,7 @@ priv fn curve_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>)
         let color = match x.key { "red" => "#ff5a5a", "green" => "#4cd07d", "blue" => "#5a9bff", _ => "#ffffff" }
         lines.push(animation.Drawn { key: "${first}${x.key}", en: own, id: theirs, color: color.clone(), side: now })
     }
-    sheet.curve("curve", en, id, lines, FEWEST_POINTS, MOST_POINTS)
+    sheet.curve("curve", en, id, lines, FEWEST_POINTS, MOST_POINTS, .None)
     if !name.is_empty() { sheet.button("drop:${name}", "Reset", "Reset", true) }
 }
 
