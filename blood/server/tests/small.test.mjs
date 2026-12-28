@@ -10,7 +10,7 @@ import { Files } from "../files.js";
 import { serve } from "../http.js";
 import { mediaHandler } from "../media-http.js";
 import { Outside } from "../outside.js";
-import { copyOf, isLarge, sameTimes, Small, whyNone } from "../small.js";
+import { cardHere, copyOf, isLarge, sameTimes, Small, whyNone } from "../small.js";
 import { FFMPEG, make } from "./numbered.mjs";
 import { makeRooms, REAL, tempRoot, until } from "./setup.mjs";
 
@@ -61,6 +61,19 @@ test("a copy has every frame at its own time, a key frame every half second and 
 	}
 });
 
+test("where the encoder of a card fails, the processor makes the copy", FFMPEG, async (t) => {
+	const root = await tempRoot(t);
+	make(`${root}/film.mp4`, { seconds: 1 });
+	const card = await cardHere();
+	t.diagnostic(`the card here: ${card}`);
+	// A computer without a card has the name of an encoder and nothing behind it.
+	for (const one of ["h264_nvenc", card]) {
+		assert.equal(await copyOf(`${root}/film.mp4`, `${root}/copy.mp4`, { card: one }), null);
+		assert.deepEqual(numbers(`${root}/copy.mp4`), numbers(`${root}/film.mp4`));
+		assert.equal(read(`${root}/copy.mp4`).stream.pix_fmt, "yuv420p");
+	}
+});
+
 test("a copy stands upright with square pixels, and colors that could change get none", FFMPEG, async (t) => {
 	const root = await tempRoot(t);
 	make(`${root}/lying.mp4`, { seconds: 1 });
@@ -103,15 +116,18 @@ function byHand() {
 test("copies are made one at a time, not in a pause, and the oldest go when there are too many", async (t) => {
 	const root = await tempRoot(t);
 	const { maker, next, made, waiting } = byHand();
-	const small = new Small({ folder: `${root}/small`, most: 250, spare: 0, make: maker });
+	const small = new Small({ folder: `${root}/small`, most: 250, spare: 0, make: maker, card: async () => null, look: async (path) => (path.includes("5") ? { pix_fmt: "yuva420p" } : { pix_fmt: "yuv420p" }) });
 	t.after(() => small.close());
 	const path = (n) => `${root}/${n}.mp4`;
-	for (const n of [1, 2, 3, 4]) await writeFile(path(n), `film ${n}`);
+	for (const n of [1, 2, 3, 4, 5]) await writeFile(path(n), `film ${n}`);
 	const calls = [];
 	const want = (n) => small.want(path(n), () => calls.push(n));
 	// Off until it is turned on, and that is kept.
 	await want(1);
-	assert.deepEqual([small.on, waiting.length, await small.state()], [false, 0, { on: false, files: 0, bytes: 0, left: 0 }]);
+	assert.deepEqual([small.on, waiting.length, await small.state()], [false, 0, { on: false, chosen: false, files: 0, bytes: 0, left: 0 }]);
+	// What it would take, before anybody says yes: one that gets no copy isn't counted.
+	const film = (n) => ({ path: path(n), work: 3840 * 2160 * 30 * 60, seconds: 60 });
+	assert.deepEqual(await small.ahead([1, 2, 5].map(film)), { files: 2, seconds: 60, bytes: 250 });
 	small.set({ on: true });
 	assert.equal(new Small({ folder: `${root}/small` }).on, true);
 	await want(1);
@@ -149,18 +165,18 @@ test("copies are made one at a time, not in a pause, and the oldest go when ther
 	await want(4);
 	assert.equal((await small.state()).left, 1);
 	await small.clear();
-	assert.deepEqual([await small.state(), await readdir(`${root}/small`)], [{ on: true, files: 0, bytes: 0, left: 0 }, ["settings.json"]]);
+	assert.deepEqual([await small.state(), await readdir(`${root}/small`)], [{ on: true, chosen: true, files: 0, bytes: 0, left: 0 }, ["settings.json"]]);
 });
 
 test("without FFmpeg it says so, and tries no other file", async (t) => {
 	const root = await tempRoot(t);
 	await writeFile(`${root}/1.mp4`, "film");
-	const small = new Small({ folder: `${root}/small`, spare: 0, make: (path, to, how) => copyOf(path, to, { ...how, ffmpeg: "no-such-program", ffprobe: "no-such-program" }) });
+	const small = new Small({ folder: `${root}/small`, spare: 0, card: async () => null, make: (path, to, how) => copyOf(path, to, { ...how, ffmpeg: "no-such-program", ffprobe: "no-such-program" }) });
 	t.after(() => small.close());
 	small.set({ on: true });
 	await small.want(`${root}/1.mp4`, () => assert.fail("there is no copy"));
 	await until(async () => (await small.state()).why, "the reason");
-	assert.deepEqual(await small.state(), { on: true, files: 0, bytes: 0, left: 0, why: "FFmpeg is not installed." });
+	assert.deepEqual(await small.state(), { on: true, chosen: true, files: 0, bytes: 0, left: 0, why: "FFmpeg is not installed." });
 	assert.deepEqual(await readdir(`${root}/small`), ["settings.json"]);
 });
 
@@ -173,7 +189,7 @@ test("a page hears of the small copy of a large video, and reads it beside the o
 	const outside = new Outside({ root });
 	const large = { kind: "video", duration: 5, width: 3840, height: 2160, fps: 30 };
 	const files = new Files({ root, outside, folders: [footage], probe: async (path) => (path.includes("large") ? large : { ...large, width: 1920, height: 1080 }) });
-	const agents = new Agents({ rooms, outside, files, small: new Small({ folder: `${root}/.small`, spare: 0, make: maker }) });
+	const agents = new Agents({ rooms, outside, files, small: new Small({ folder: `${root}/.small`, spare: 0, make: maker, card: async () => null, look: async () => ({ pix_fmt: "yuv420p" }) }) });
 	t.after(() => agents.close());
 	await writeFile(`${footage}/large.mp4`, "the original");
 	await writeFile(`${footage}/usual.mp4`, "another");
@@ -185,7 +201,9 @@ test("a page hears of the small copy of a large video, and reads it beside the o
 	const post = async (body) => (await fetch(url, { method: "POST", body: JSON.stringify(body) })).json();
 	// While it is off nothing begins, and asking for the copy itself starts nothing either.
 	assert.deepEqual(await list(), [["large", undefined], ["usual", undefined]]);
-	assert.deepEqual(await post({ do: "small", on: true }), { ok: true, on: true, files: 0, bytes: 0, left: 0 });
+	const here = { files: 1, seconds: 3, bytes: 2500000 };
+	assert.deepEqual(await post({ do: "small" }), { ok: true, on: false, chosen: false, files: 0, bytes: 0, left: 0, here });
+	assert.deepEqual(await post({ do: "small", on: true }), { ok: true, on: true, chosen: true, files: 0, bytes: 0, left: 0, here });
 	const none = await fetch(`${url}/large?light=1`);
 	assert.deepEqual([none.status, (await none.json()).kind, waiting.length], [404, "none", 0]);
 	const told = [];
@@ -203,7 +221,7 @@ test("a page hears of the small copy of a large video, and reads it beside the o
 	assert.equal(await (await fetch(`${url}/large`)).text(), "the original");
 	assert.equal((await fetch(`${url}/usual?light=1`)).status, 404);
 	assert.equal((await post({ do: "small", pause: -1 })).ok, false);
-	assert.deepEqual(await post({ do: "small", on: false, clear: true }), { ok: true, on: false, files: 0, bytes: 0, left: 0 });
+	assert.deepEqual(await post({ do: "small", on: false, clear: true }), { ok: true, on: false, chosen: true, files: 0, bytes: 0, left: 0, here });
 	assert.deepEqual([told.length, await list()], [2, [["large", undefined], ["usual", undefined]]]);
 	assert.ok(isLarge({ kind: "video", width: 2160, height: 3840 }) && !isLarge({ kind: "video", width: 3840, height: 2160, light: { height: 360 } }));
 });

@@ -18,8 +18,11 @@
 //                                        message again waits on, with "stop":true it ends;
 //                                        or {"do":"still","media":ID,"second":6.5}: the picture a
 //                                        video shows then comes into the bin;
-//                                        or {"do":"small"}: { on, files, bytes, left, why } of the
-//                                        small copies of all projects. "on" turns the making on or
+//                                        or {"do":"small"}: { on, chosen, files, bytes, left, why } of
+//                                        the small copies of all projects, and `here`: { files, seconds,
+//                                        bytes }, how many videos of this one have none yet, how long
+//                                        that takes and how much space, about. `chosen` is false until
+//                                        a person said yes or no: then the page offers it. "on" turns the making on or
 //                                        off, "clear":true takes them away, "pause":60 makes none
 //                                        for so many seconds: a page that exports says it again
 //                                        before they are over, and "pause":0 at its end
@@ -157,13 +160,16 @@ async function smallOf(agents, project, all) {
 		const real = await files.find(project, file.path).catch(() => null);
 		if (!real) continue;
 		if (await small.ready(real)) out.add(file.id);
-		else await small.want(real, () => rooms.tell?.(project, { e: "files" }));
+		else await small.want(real, () => rooms.tell?.(project, { e: "files" }), workOf(file));
 	}
 	return out;
 }
 
-/** The small copies of all projects: how many there are, and whether they are made. */
-async function doSmall(response, { small, rooms }, project, { on, clear, pause }) {
+/** How many pixels a video has in all its frames. */
+const workOf = ({ width, height, duration = 0, fps }) => width * height * duration * (fps || 30);
+
+/** The small copies of all projects: how many there are, whether they are made, and what this project still lacks. */
+async function doSmall(response, { small, rooms, files, outside }, project, { on, clear, pause }) {
 	if ((on !== undefined && typeof on !== "boolean") || (clear !== undefined && typeof clear !== "boolean") || (pause !== undefined && !(pause >= 0 && pause <= 600)))
 		return refuse(response, 400, "call", '"on" and "clear" are true or false, and "pause" is a number of seconds, 600 at most.');
 	if (on !== undefined) small.set({ on });
@@ -171,7 +177,12 @@ async function doSmall(response, { small, rooms }, project, { on, clear, pause }
 	if (pause !== undefined) small.pause(pause);
 	// The page asks for the list again: that has the copies made, or tells it that there are none now.
 	if (on !== undefined || clear) rooms.tell?.(project, { e: "files" });
-	say(response, 200, { ok: true, ...(await small.state()) });
+	const large = [];
+	for (const file of (outside.kept(project, "media")?.files ?? []).filter(isLarge)) {
+		const path = await files.find(project, file.path).catch(() => null);
+		if (path) large.push({ path, work: workOf(file), seconds: file.duration });
+	}
+	say(response, 200, { ok: true, ...(await small.state()), here: await small.ahead(large) });
 }
 
 /** The name of a file's bytes: another one when they are others. */
