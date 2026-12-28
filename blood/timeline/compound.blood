@@ -1,0 +1,400 @@
+/// Compound clips: a scene of their own that shows as one clip. These work on the project, as they add and
+/// remove scenes.
+namespace timeline
+
+/// Whether the scene `shown` is `host` or has it inside, at any depth. A clip that shows it can't go into `host`.
+pub fn holds(p: project.Project, shown: str, host: str) -> bool {
+    let seen: Set<str> = Set.new()
+    let open: Vec<str> = [shown.clone()]
+    while open.try_pop() is .Some(id) {
+        if id == host { return true }
+        if !seen.insert(id.clone()) { continue }
+        let s = p.scene(id) ?? continue
+        for at in s.clips_where({ c => c.content is .Compound { .. } }) {
+            if s.clip_at(at) is .Some(c) { if c.content is .Compound { scene, .. } { open.push(scene.clone()) } }
+        }
+    }
+    false
+}
+
+/// "Compound clip 3" when there is one with the number 2.
+priv fn next_name(p: project.Project) -> str {
+    let last: u64 = 0
+    for s in p.scenes {
+        if s.name.starts_with("Compound clip ") { last = std.num.max(last, std.text.parse_u64(s.name.replace("Compound clip ", "")) ?? 0) }
+    }
+    "Compound clip ${last + 1}"
+}
+
+priv fn is_heard(c: project.Clip) -> bool { c.content is .Video(_) | .Sound(_) | .LibrarySound(_) | .Compound { .. } }
+
+/// Puts clips into one, with a new scene that has them as they were. Captions and the parts of a transition
+/// between them come along. It goes on a track the clips were on, or a new one where the top one was, always
+/// so that what is above and below them stays so. `now` is the date for the new scene.
+pub fn make_compound(p: project.Project, scene: str, how: How, mut ids: Ids, clips: Vec<str>, name: Option<str>, now: str) -> Vec<project.Edit> fails { Refusal } {
+    let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
+    let w = work_on(s)
+    let picked = pick(s, w, clips)?
+    if picked.is_empty() { return [] }
+    let wanted: Set<str> = Set.new()
+    for i in picked { let _ = wanted.insert(w.pieces[i].id.clone()) }
+    for i in 0..w.old { if !picked.contains(i) && !w.pieces[i].locked && goes_with(old_clip(s, w, i), wanted) { picked.push(i) } }
+    let from = w.pieces[picked[0]].start
+    let to = end_of(w.pieces[picked[0]])
+    for i in picked {
+        from = from.min(w.pieces[i].start)
+        to = to.max(end_of(w.pieces[i]))
+    }
+    for i in picked { w.pieces[i].gone = true }
+    let sound_only = !picked.any({ i => w.rows[w.pieces[i].row].layer != .Audio })
+    let row = compound_row(s, mut w, mut ids, picked, Span { from, to }, sound_only)?
+    let title = if name is .Some(text) && !text.trim().is_empty() { text.trim() } else { next_name(p) }
+    let id = new_id(mut ids) { id => p.scene(id).is_some() }
+    let inside = inside_scene(s, w, mut ids, picked, from, row, id, title, now)
+    let length = to.sub(from)
+    let c = project.Clip { id: new_clip_id(s, w, mut ids), content: .Compound { scene: id, angle: .None }, name: title, start: from, duration: length, source_duration: .Some(length) }
+    c.params.set("opacity", .Number(1.0))
+    c.params.set("volume", .Number(0.0))
+    let _ = put_new(mut w, move c, row)
+    let edits = [new_scene_edit(p, move inside)]
+    edits.append_move(finish(s, how, mut ids, move w)?)
+    edits
+}
+
+/// The row the compound clip goes on.
+priv fn compound_row(s: project.Scene, mut w: Work, mut ids: Ids, picked: Vec<u64>, span: Span, sound_only: bool) -> u64 fails { Refusal } {
+    // Rows whose clips have to stay above it, and below it: up to `above`, and from `below` on.
+    let above: u64 = 0
+    let below = w.order.len()
+    let top = below
+    for i in picked {
+        let row = w.pieces[i].row
+        if w.rows[row].layer == .Audio && !sound_only { continue }
+        top = std.num.min(top, order_of(w, row))
+        if sound_only || !is_seen(s, w, i) { continue }
+        for j in 0..w.old {
+            if w.pieces[j].gone || w.rows[w.pieces[j].row].layer == .Audio || !is_seen(s, w, j) || !meet(w.pieces[i], w.pieces[j]) { continue }
+            let at = order_of(w, w.pieces[j].row)
+            if at < order_of(w, row) { above = std.num.max(above, at + 1) } else { below = std.num.min(below, at) }
+        }
+    }
+    if above > below { fail .LayerOrder }
+    let choices: Vec<u64> = [main_row(w)]
+    for row in w.order { if row != main_row(w) { choices.push(row) } }
+    for row in choices {
+        let at = order_of(w, row)
+        if !picked.any({ i => w.pieces[i].row == row }) || w.rows[row].locked || at < above || at >= below { continue }
+        if w.rows[row].kind != (if sound_only { project.TrackKind.Audio } else { .Video }) || !is_free(w, row, span.from, span.to) { continue }
+        if suits(s, w, row, picked) { return row }
+    }
+    if sound_only { return put_row(s, mut w, mut ids, top, .Audio) }
+    put_row(s, mut w, mut ids, std.num.max(above, std.num.min(std.num.min(top, below), order_of(w, main_row(w)))), .Video)
+}
+
+/// The clip shows in the picture: neither it nor its track is hidden.
+priv fn is_seen(s: project.Scene, w: Work, i: u64) -> bool {
+    if old_clip(s, w, i).hidden { return false }
+    if s.track_at(place_of(w, i).track) is .Some(t) { !t.hidden } else { false }
+}
+
+/// What the track does to its clips, it may do to all of `picked`: it is hidden only when all seen clips are
+/// from it, and muted or with sound effects only when all heard ones are.
+priv fn suits(s: project.Scene, w: Work, row: u64, picked: Vec<u64>) -> bool {
+    let place = w.rows[row].at ?? return true
+    let .Some(t) = s.track_at(place) else { return true }
+    if t.hidden && picked.any({ i => w.pieces[i].row != row && w.rows[w.pieces[i].row].layer != .Audio }) { return false }
+    if (t.muted || t.audio_fx.is_some()) && picked.any({ i => w.pieces[i].row != row && is_heard(old_clip(s, w, i)) }) { return false }
+    true
+}
+
+/// The new scene: a track for each one that clips come from, with the clips counted from `from`. The switches
+/// of the track the compound clip is on work on it from outside, so they are not repeated in here.
+priv fn inside_scene(s: project.Scene, w: Work, mut ids: Ids, picked: Vec<u64>, from: clock.MediaTime, on: u64, id: str, name: str, now: str) -> project.Scene {
+    let used: Vec<str> = []
+    let origin = project.CompoundOrigin { host_tracks: [w.rows[row].id.clone() for row in w.order] }
+    let main = project.Track { id: new_id(mut ids) { id => s.find_track(id).is_some() }, kind: .Video, name: "Main" }
+    let out = project.Scene { id: id.clone(), name: name.clone(), kind: .Some("compound"), created_at: now.clone(), updated_at: now.clone(), tracks: project.Tracks { main: move main } }
+    for i in picked { used.push(w.pieces[i].id.clone()) }
+    for row in w.order {
+        let here = picked.clone()
+        here.retain({ i => w.pieces[i].row == row })
+        if here.is_empty() { continue }
+        let place = w.rows[row].at ?? continue
+        let old = s.track_at(place) ?? continue
+        let t = project.Track { id: new_id(mut ids) { id => s.find_track(id).is_some() }, kind: old.kind.clone(), name: old.name.clone() }
+        if row != on {
+            t.muted = old.muted
+            t.hidden = old.hidden
+            t.audio_fx = old.audio_fx.clone()
+        }
+        for i in here {
+            let c = old_clip(s, w, i).to_owned()
+            c.start = c.start.sub(from)
+            drop_links(mut c, { id => used.contains(id) })
+            t.clips.push(move c)
+        }
+        if place == .Main { t.id = out.tracks.main.id.clone() }
+        origin.sources.set(t.id, .Text(old.id.clone()))
+        match place {
+            .Overlay(_) => out.tracks.overlay.push(move t),
+            .Main => out.tracks.main = move t,
+            .Audio(_) => out.tracks.audio.push(move t),
+        }
+    }
+    out.origin = .Some(move origin)
+    out
+}
+
+/// Takes away all links to clips that aren't `there`.
+priv fn drop_links(mut c: project.Clip, there: str -> bool) {
+    if c.links.caption_of is .Some(id) && !there(id) { c.links.caption_of = .None }
+    let lost = (c.links.transition_of is .Some(id) && !there(id)) || (c.links.transition_from is .Some(id) && !there(id))
+    if lost {
+        c.links.transition_of = .None
+        c.links.transition_from = .None
+    }
+    drop_lost(mut c, there)
+}
+
+/// Takes a compound clip apart: what it shows of its scene comes back at the same times, on the tracks it came
+/// from where they have room and the same switches, else on new ones. Its volume, mute and speed go over to the
+/// clips; its place, size and masks don't. Its scene goes when nothing else shows it. Of a multicam clip the
+/// angle comes back that it shows, and the others only as sound where they are heard.
+pub fn open_compound(p: project.Project, scene: str, how: How, mut ids: Ids, clip: str) -> Vec<project.Edit> fails { Refusal } {
+    let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
+    let w = work_on(s)
+    let i = pick(s, w, [clip.clone()])?[0]
+    let c = old_clip(s, w, i).to_owned()
+    let .Compound { scene: shown, angle } = c.content else { fail .NotCompound }
+    let inner = p.scene(shown) ?? fail .NoScene { id: shown.clone() }
+    let speed = Speed.of(c.retime)
+    if !speed.steps.is_empty() { fail .SpeedInside }
+    let window = Span { from: c.trim_start, to: speed.media_after(c.trim_start, c.duration) }
+    let v = work_on(inner)
+    for k in 0..v.old {
+        v.pieces[k].locked = false
+        if end_of(v.pieces[k]) <= window.from || v.pieces[k].start >= window.to {
+            v.pieces[k].gone = true
+            continue
+        }
+        let still = How { fps: how.fps }
+        if v.pieces[k].start < window.from { cut_start(inner, still, mut v, k, window.from.sub(v.pieces[k].start)) }
+        if end_of(v.pieces[k]) > window.to { cut_end(inner, still, mut v, k, window.to.sub(end_of(v.pieces[k]))) }
+    }
+    let own = s.track_at(place_of(w, i).track) ?? s.tracks.main
+    let home_row = w.pieces[i].row
+    w.pieces[i].gone = true
+    // Captions of the compound clip itself stay as plain texts.
+    for j in 0..w.old { if old_clip(s, w, j).links.caption_of is .Some(id) && id == clip { w.pieces[j].touched = true } }
+    let now: Map<str, Vec<str>> = Map.new()
+    let there: Vec<str> = []
+    for k in 0..v.old {
+        if v.pieces[k].gone { continue }
+        let id = v.pieces[k].id
+        let new = if is_taken(s, w, id) || there.contains(id) { new_clip_id(s, w, mut ids) } else { id.clone() }
+        there.push(new.clone())
+        now.insert(id.clone(), [move new])
+    }
+    let angles: Vec<str> = if inner.angles is .Some(a) { a.tracks.clone() } else { [] }
+    let camera: Option<str> = if angles.is_empty() { .None } else { .Some(shown_angle(inner, angle)) }
+    // Where the next row of pictures has to be below, to keep their order.
+    let least: u64 = 0
+    for r in 0..v.rows.len() {
+        let here = on_row(v, r)
+        if here.is_empty() { continue }
+        let t = inner.track_at(v.rows[r].at ?? .Main) ?? continue
+        let is_angle = angles.contains(t.id)
+        let is_shown = camera == .Some(t.id.clone())
+        if is_angle && !is_shown && t.muted { continue }
+        let as_sound = is_angle && !is_shown
+        let state = Switches { muted: own.muted || (t.muted && !is_angle), hidden: own.hidden || (t.hidden && !is_angle), fx: if t.audio_fx.is_some() { t.audio_fx.clone() } else { own.audio_fx.clone() } }
+        let kind = if as_sound { project.TrackKind.Audio } else { t.kind.clone() }
+        let fresh: Vec<project.Clip> = []
+        for k in here {
+            let new = outside_clip(inner, v, k, c, speed.rate, window.from)?
+            if now.get_view(new.id) is .Some(names) { new.id = names[0].clone() }
+            relink_clip(mut new, now)
+            drop_links(mut new, { id => there.contains(id) })
+            if is_shown && t.muted { new.params.set("muted", .Flag(true)) }
+            if as_sound { if new.media() is .Some(media) { new.content = .Sound(media.to_owned()) } else { continue } }
+            fresh.push(move new)
+        }
+        let came: Option<str> = if is_shown { .Some(own.id.clone()) } else if inner.origin is .Some(o) { o.sources.text(t.id) } else { .None }
+        let row = back_row(s, mut w, mut ids, came, kind, fresh, state, least, home_row)
+        if kind != .Audio { least = order_of(w, row) + 1 }
+        for new in move fresh { let _ = put_new(mut w, move new, row) }
+    }
+    let edits = finish(s, how, mut ids, move w)?
+    edits.append_move(notes_out(s, inner, mut ids, c, speed.rate, window))
+    if p.shown_by(shown).len() == 1 { edits.push(remove_scene_edit(shown)) }
+    edits
+}
+
+priv struct Switches { muted: bool, hidden: bool, fx: Option<project.Params> }
+
+/// The clip `k` of the inner scene as it is in the outer one, at the speed of the compound clip `c`.
+priv fn outside_clip(inner: project.Scene, v: Work, k: u64, c: project.Clip, rate: f64, from: clock.MediaTime) -> project.Clip fails { Refusal } {
+    let new = whole_clip(inner, v, k)
+    new.start = c.start.add(new.start.sub(from))
+    new.locked = false
+    if rate != 1.0 {
+        let was = Speed.of(new.retime)
+        let faster = project.Retime { rate }
+        if new.retime is .Some(r) { faster = r.clone() }
+        if new.retime.is_some() { faster.rate = faster.rate * rate }
+        for p in mut faster.points { p.rate = p.rate * rate }
+        if faster.rate < SLOWEST || faster.rate > FASTEST || faster.points.any({ p => p.rate < SLOWEST || p.rate > FASTEST }) { fail .SpeedInside }
+        let plain = Speed { rate }
+        let start = c.start.add(plain.time_between(from, whole_clip(inner, v, k).start))
+        let end = c.start.add(plain.time_between(from, end_of(v.pieces[k])))
+        let first = new.trim_start
+        for a in mut new.animations {
+            let channels = std.mem.replace(mut a.channels, .Json(""))
+            a.channels = change_channels(move channels) { move channel => respace(move channel, was, Speed.of(.Some(faster.clone())), first) }
+        }
+        new.start = start
+        new.duration = end.sub(start)
+        if is_heard(new) { new.retime = .Some(move faster) }
+    }
+    if is_heard(new) {
+        let volume = c.params.number("volume") ?? 0.0
+        let own = new.params.number("volume") ?? 0.0
+        if volume != 0.0 { new.params.set("volume", .Number(own + volume)) }
+        // Keys for the volume go over to clips that have none of their own.
+        for a in c.animations {
+            if a.path != "volume" || new.animations.any({ mine => mine.path == "volume" }) { continue }
+            let copy = a.clone()
+            if copy.channels is .One(old) {
+                let channel = old.clone()
+                for key in mut channel.keys {
+                    key.time = key.time.sub(new.start.sub(c.start))
+                    if key.value is .Number(x) { key.value = .Number(x + own) }
+                }
+                copy.channels = .One(move channel)
+            }
+            new.animations.push(move copy)
+        }
+        if (c.params.flag("muted") ?? false) || (c.hidden && new.content is .Sound(_) | .LibrarySound(_)) { new.params.set("muted", .Flag(true)) }
+    }
+    if c.hidden && !(new.content is .Sound(_) | .LibrarySound(_)) { new.hidden = true }
+    new
+}
+
+/// The track `came` when it takes the clips as they were, else a new one at its place, or where the compound
+/// clip was.
+priv fn back_row(s: project.Scene, mut w: Work, mut ids: Ids, came: Option<str>, kind: project.TrackKind, clips: Vec<project.Clip>, state: Switches, least: u64, home_row: u64) -> u64 {
+    let sound = kind == .Audio
+    let old: Option<u64> = if came is .Some(id) { w.rows.find_index({ r => r.id == id && r.kind == kind }) } else { .None }
+    if old is .Some(row) {
+        let same = if w.rows[row].at is .Some(place) && s.track_at(place) is .Some(t) { t.muted == state.muted && (sound || t.hidden == state.hidden) && t.audio_fx == state.fx } else { false }
+        let above_all = sound || order_of(w, row) >= least
+        if same && above_all && !w.rows[row].locked && !clips.any({ c => !is_free(w, row, c.start, c.end()) }) { return row }
+    }
+    let main = order_of(w, main_row(w))
+    let near = if old is .Some(row) { order_of(w, row) } else { order_of(w, home_row) }
+    let index = if sound { std.num.max(near, main + 1) } else { std.num.min(std.num.max(near, least), main) }
+    let row = put_row(s, mut w, mut ids, index, kind.clone())
+    if std.mem.take(mut w.rows[row].track) is .Some(track) {
+        let t = track.take()
+        t.muted = state.muted
+        t.hidden = state.hidden && !sound
+        t.audio_fx = state.fx.clone()
+        w.rows[row].track = .Some(Box.new(move t))
+    }
+    row
+}
+
+/// The notes of the inner scene that are in the part that showed, at their times outside.
+priv fn notes_out(s: project.Scene, inner: project.Scene, mut ids: Ids, c: project.Clip, rate: f64, window: Span) -> Vec<project.Edit> {
+    let e = emit_for(s)
+    let plain = Speed { rate }
+    for index in 0..inner.notes.len() {
+        let note = inner.notes[index].clone()
+        if note.time < window.from || note.time >= window.to { continue }
+        note.time = c.start.add(plain.time_between(window.from, note.time))
+        if note.id.is_none() || s.notes.any({ old => old.id == note.id }) { note.id = .Some(new_id(mut ids) { id => s.notes.any({ n => n.id == Option.Some(id.clone()) }) }) }
+        emit_note(mut e, s, move note)
+    }
+    e.edits
+}
+
+/// The edits that keep compound clips as long as their scene: ask for them after a change inside `scene`, and
+/// add them to the same step. A clip keeps its place and length; what was added can be pulled out of its end.
+pub fn follow_inside(p: project.Project, scene: str) -> Vec<project.Edit> {
+    let inner = p.scene(scene) ?? return []
+    let length = inner.duration()
+    let out: Vec<project.Edit> = []
+    for s in p.scenes {
+        let e = emit_for(s)
+        for at in s.clips_where({ c => c.content is .Compound { scene: shown, .. } && shown == scene }) {
+            let old = s.clip_at(at) ?? continue
+            let new = old.to_owned()
+            new.source_duration = .Some(length)
+            new.trim_end = length.sub(old.trim_start).sub(media_length(old)).max(clock.MediaTime.ZERO)
+            emit_difference(mut e, old, new)
+        }
+        out.append_move(e.edits)
+    }
+    out
+}
+
+/// Gives the compound clips that `edits` put in a scene of their own, so that changing the copy leaves the
+/// original alone. For the edits of `duplicate` and `paste`. Copies of one scene share the new one, and pieces of
+/// a multicam clip go on showing the same recordings.
+pub fn with_own_insides(p: project.Project, mut ids: Ids, move edits: Vec<project.Edit>) -> Vec<project.Edit> {
+    let copies: Map<str, str> = Map.new()
+    let scenes: Vec<project.Edit> = []
+    let out = with_new_clips(move edits) { mut c => own_inside(p, mut ids, mut c, mut copies, mut scenes) }
+    scenes.append_move(move out)
+    scenes
+}
+
+priv fn own_inside(p: project.Project, mut ids: Ids, mut c: project.Clip, mut copies: Map<str, str>, mut scenes: Vec<project.Edit>) {
+    let .Compound { scene, angle } = c.content else { return }
+    let old = p.scene(scene) ?? return
+    if old.angles.is_some() { return }
+    if copies.get_cloned(scene) is .Some(id) {
+        c.content = .Compound { scene: id, angle: angle.clone() }
+        return
+    }
+    let new = old.to_owned()
+    new.id = new_id(mut ids) { id => p.scene(id).is_some() }
+    new.name = c.name.clone()
+    copies.insert(scene.clone(), new.id.clone())
+    c.content = .Compound { scene: new.id.clone(), angle: angle.clone() }
+    for t in mut new.tracks.overlay { own_track(p, mut ids, mut t, mut copies, mut scenes) }
+    own_track(p, mut ids, mut new.tracks.main, mut copies, mut scenes)
+    for t in mut new.tracks.audio { own_track(p, mut ids, mut t, mut copies, mut scenes) }
+    scenes.push(new_scene_edit(p, move new))
+}
+
+priv fn own_track(p: project.Project, mut ids: Ids, mut t: project.Track, mut copies: Map<str, str>, mut scenes: Vec<project.Edit>) {
+    for c in mut t.clips {
+        c.agent_id = .None
+        own_inside(p, mut ids, mut c, mut copies, mut scenes)
+    }
+}
+
+/// Names a compound clip: its scene, and every clip that shows it. A blank name changes nothing.
+pub fn rename_compound(p: project.Project, scene: str, name: str) -> Vec<project.Edit> fails { Refusal } {
+    let inner = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
+    let new = name.trim()
+    if new.is_empty() || new == inner.name { return [] }
+    let e = emit_for(inner)
+    emit_scene_change(mut e, .Name(new.clone()))
+    let out = e.edits
+    for s in p.scenes {
+        let clips: Vec<str> = []
+        for at in s.clips_where({ c => c.content is .Compound { scene: shown, .. } && shown == scene }) { if s.clip_at(at) is .Some(c) { clips.push(c.id.clone()) } }
+        out.append_move(each_clip(s, clips) { mut c => c.name = new.clone() })
+    }
+    out
+}
+
+/// Removes a scene that nothing shows.
+pub fn remove_scene(p: project.Project, scene: str) -> Vec<project.Edit> fails { Refusal } {
+    let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
+    if s.is_main { fail .MainStays }
+    if !p.shown_by(scene).is_empty() { fail .SceneInUse }
+    [remove_scene_edit(scene)]
+}

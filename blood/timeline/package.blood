@@ -1,0 +1,6 @@
+/// The rules of editing a timeline: every action as a function that reads a scene and answers the edits for it.
+Package {
+    name: "timeline"
+    caps: []
+    deps: [Dep { name: "clock" }, Dep { name: "project" }]
+}

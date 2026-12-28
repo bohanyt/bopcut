@@ -1,0 +1,54 @@
+/// Tracks and notes.
+namespace timeline
+
+test "tracks come and go" {
+    let s = scene_of("text t: w 1-2\nmain m: a 0-2\naudio x: s 0-1")
+    assert look(after(s, add_track(s, mut fresh(), .Graphic, .First)?)?) == "graphic n1:\n${look(s)}"
+    assert look(after(s, add_track(s, mut fresh(), .Audio, .First)?)?) == "text t: w 1-2\nmain m: a 0-2\naudio n1:\naudio x: s 0-1"
+    assert look(after(s, add_track(s, mut fresh(), .Video, .Before("m"))?)?) == "text t: w 1-2\nvideo n1:\nmain m: a 0-2\naudio x: s 0-1"
+    assert look(after(s, remove_track(s, steady(), mut fresh(), "t")?)?) == "main m: a 0-2\naudio x: s 0-1"
+    assert (try remove_track(s, steady(), mut fresh(), "m")) is .Err(.MainStays)
+}
+
+test "a track with something locked is not removed" {
+    let s = scene_of("text t: w! 1-2\ntext u!: v 1-2\nmain m: a 0-2")
+    assert (try remove_track(s, steady(), mut fresh(), "t")) is .Err(.Locked)
+    assert (try remove_track(s, steady(), mut fresh(), "u")) is .Err(.TrackLocked)
+}
+
+test "removing a track leaves no links to its clips" {
+    let s = scene_of("text t: c 1-2\nvideo v: a 1-2\ngraphic g: star 0-3\nmain m: b 0-2")
+    s.tracks.overlay[0].clips[0].links.caption_of = .Some("a")
+    s.tracks.overlay[2].clips[0].links.attached = .Some(project.Attachment { to: ["a"] })
+    let out = after(s, remove_track(s, steady(), mut fresh(), "v")?)?
+    assert look(out) == "graphic g: star 0-3\nmain m: b 0-2" && out.tracks.overlay[0].clips[0].links.attached.is_none()
+}
+
+test "tracks move among their own" {
+    let s = scene_of("text t: w 1-2\ntext u: v 1-2\nmain m: a 0-2\naudio x: s 0-1")
+    assert look(after(s, move_track(s, "t", .Last)?)?) == "text u: v 1-2\ntext t: w 1-2\nmain m: a 0-2\naudio x: s 0-1"
+    assert move_track(s, "x", .First)?.is_empty() && move_track(s, "t", .Before("u"))?.is_empty() && (try move_track(s, "m", .First)) is .Err(.MainStays)
+}
+
+test "names and switches of tracks" {
+    let s = scene_of("text t: w 1-2\nmain m: a 0-2")
+    assert after(s, rename_track(s, "t", " Titles ")?)?.tracks.overlay[0].name == "Titles" && rename_track(s, "t", " ")?.is_empty()
+    assert after(s, set_track_muted(s, "m", true)?)?.tracks.main.muted && after(s, set_track_hidden(s, "t", true)?)?.tracks.overlay[0].hidden
+    assert after(s, set_track_locked(s, "t", true)?)?.tracks.overlay[0].locked && set_track_locked(s, "t", false)?.is_empty()
+}
+
+test "notes" {
+    let s = scene_of("main m: a 0-2")
+    let one = after(s, add_note(s, mut fresh(), project.Note { time: sec(1.0) }))?
+    assert one.notes[0].id == .Some("n1")
+    let two = after(one, add_note(one, mut fresh(), project.Note { time: sec(2.0) }))?
+    assert two.notes[1].id == .Some("n2")
+    assert after(two, move_note(two, steady(), "n2", sec(0.51))?)?.notes[1].time == sec(0.5)
+    assert after(two, write_note(two, "n1", " Look here ")?)?.notes[0].text == .Some("Look here") && write_note(two, "n1", " ")?.is_empty()
+    assert after(two, stretch_note(two, steady(), "n1", .Some(sec(0.01)))?)?.notes[0].duration == .Some(steady().frame())
+    assert after(two, resolve_note(two, "n1", true)?)?.notes[0].resolved && after(two, remove_note(two, "n1")?)?.notes.len() == 1
+    assert (try remove_note(two, "n3")) is .Err(.NoNote(_))
+    let old = scene_of("main m: a 0-2")
+    old.notes = [project.Note { time: sec(1.0) }]
+    assert after(old, remove_note(old, "#0")?)?.notes.is_empty()
+}

@@ -1,0 +1,131 @@
+/// Small timelines in a line of text per track, to say in a test what there is before and after an action:
+///   text t1: w 1-2
+///   main m: a 0-2, b 2-5
+/// Times are seconds. The clips of a video or audio track have 20 s of media, cut at its end, and `a 0-2 +3`
+/// cuts 3 s off its start. `t1!` and `a!` are locked.
+namespace timeline
+
+priv fn sec(x: f64) -> clock.MediaTime { clock.MediaTime.from_seconds(x) ?? clock.MediaTime.ZERO }
+priv fn number_in(text: str) -> f64 { std.json.Value.as_f64(try { std.json.Value.parse(text)? } catch { std.json.Bad { .. } => return -1.0 }) ?? -1.0 }
+
+priv fn scene_of(text: str) -> project.Scene {
+    let s = project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: project.Track { id: "m", kind: .Video } } }
+    for line in std.text.split(text, "\n") {
+        let halves = std.text.split(line.trim(), ":")
+        let head = std.text.split_whitespace(halves[0])
+        if head.len() < 2 { continue }
+        let t = project.Track { id: head[1].replace("!", ""), kind: track_kind_in(head[0]), locked: head[1].contains("!") }
+        for item in std.text.split(halves[1], ",") { if !item.trim().is_empty() { t.clips.push(clip_in(item, t.kind)) } }
+        if head[0] == "main" { s.tracks.main = move t } else if t.kind == .Audio { s.tracks.audio.push(move t) } else { s.tracks.overlay.push(move t) }
+    }
+    s
+}
+
+priv fn track_kind_in(word: str) -> project.TrackKind {
+    match word { "text" => .Text, "audio" => .Audio, "graphic" => .Graphic, "effect" => .Effect, _ => .Video }
+}
+
+priv fn clip_in(item: str, kind: project.TrackKind) -> project.Clip {
+    let words = std.text.split_whitespace(item)
+    let times = std.text.split(words[1], "-")
+    let id = words[0].replace("!", "")
+    let content: project.Content = match kind {
+        .Video => .Video("media-$id"),
+        .Text => .Text(.None),
+        .Audio => .Sound("media-$id"),
+        .Graphic => .Graphic("star"),
+        .Effect => .Effect("blur"),
+        .Other(name) => .Other(name.clone()),
+    }
+    let c = project.Clip { id, content, name: words[0].clone(), start: sec(number_in(times[0])), duration: sec(number_in(times[1]) - number_in(times[0])), locked: words[0].contains("!") }
+    if words.len() > 2 { c.trim_start = sec(number_in(words[2].replace("+", ""))) }
+    if kind is .Video | .Audio {
+        c.source_duration = .Some(sec(20.0))
+        c.trim_end = sec(20.0).sub(c.trim_start).sub(c.duration)
+    }
+    c
+}
+
+priv fn show(time: clock.MediaTime) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, time.to_seconds(), 3)
+    out
+}
+
+/// The scene in the same words, the clips of a track in the order of time.
+priv fn look(s: project.Scene) -> str {
+    let lines: Vec<str> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        let spans: Vec<str> = []
+        let w = work_on(s)
+        let row = w.rows.find_index({ r => r.id == t.id }) ?? 0
+        for i in on_row(w, row) {
+            let c = old_clip(s, w, i)
+            let cut = if c.trim_start == clock.MediaTime.ZERO { "" } else { " +${show(c.trim_start)}" }
+            spans.push("${c.id} ${show(c.start)}-${show(c.end())}$cut")
+        }
+        let kind = if place == .Main { "main" } else { t.kind.name().to_owned() }
+        lines.push("$kind ${t.id}: ${std.text.join(spans, ", ")}".trim_end())
+    }
+    std.text.join(lines, "\n")
+}
+
+priv fn project_of(move s: project.Scene) -> project.Project {
+    let id = s.id.clone()
+    project.Project {
+        metadata: project.Metadata { id: "p" }, scenes: [move s], current_scene: id
+        settings: project.Settings { fps: clock.FrameRate.FPS_30, canvas: project.Size { width: 100.0, height: 100.0 } }
+    }
+}
+
+/// The lines without their indents.
+priv fn plain(text: str) -> str {
+    let lines: Vec<str> = []
+    for line in std.text.split(text.trim(), "\n") { lines.push(line.trim()) }
+    std.text.join(lines, "\n")
+}
+
+/// Applies the edits, looks at the result, and checks that undoing them gives the same file as before.
+priv fn after(s: project.Scene, move edits: Vec<project.Edit>) -> project.Scene needs { std.test.Asserts } fails { project.Refused } {
+    let p = project_of(s.clone())
+    let first = project.save(p)
+    let back = p.apply_all(move edits)?
+    check_whole(p.scenes[0])
+    let out = p.scenes[0].clone()
+    let _ = p.apply_all(move back)?
+    assert project.save(p) == first
+    out
+}
+
+/// What holds after every action on a timeline that was in order before.
+priv fn check_whole(s: project.Scene) needs { std.test.Asserts } {
+    let w = work_on(s)
+    for row in 0..w.rows.len() {
+        let end = clock.MediaTime.ZERO
+        for i in on_row(w, row) {
+            let p = w.pieces[i]
+            assert p.start >= end
+            assert p.duration > clock.MediaTime.ZERO && p.trim_start >= clock.MediaTime.ZERO && p.trim_end >= clock.MediaTime.ZERO
+            end = end_of(p)
+            let c = old_clip(s, w, i)
+            if c.source_duration is .Some(all) { assert media_time(c, c.end()).ticks <= all.ticks + 2 }
+            assert !points_at(c, { id => s.find_clip(id).is_none() })
+        }
+    }
+    // The clips in a compound clip keep their times to each other, so its main track can start later.
+    let main = on_row(w, main_row(w))
+    if !main.is_empty() && !s.is_compound() { assert w.pieces[main[0]].start == clock.MediaTime.ZERO || w.pieces[main[0]].locked }
+}
+
+priv fn steady() -> How { How { fps: clock.FrameRate.FPS_30 } }
+priv fn closing(ripple: Ripple) -> How { How { fps: clock.FrameRate.FPS_30, ripple } }
+/// New ids are n1, n2, ...
+priv fn fresh() -> Ids { Ids.new("n") }
+
+test "a scene reads and shows the same words" {
+    let text = "text t!: w 1-2.5\nmain m: a 0-2, b! 2-5 +1\naudio x: s 0-1"
+    let s = scene_of(text)
+    assert look(s) == text.replace("!", "")
+    assert s.tracks.overlay[0].locked && s.tracks.main.clips[1].locked && s.tracks.main.clips[1].trim_end == sec(16.0)
+}

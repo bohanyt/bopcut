@@ -1,0 +1,156 @@
+/// Random actions on a timeline with all kinds of links. After each one the timeline is in order, and undoing
+/// all of them gives the first file, byte for byte.
+namespace timeline
+
+/// Two videos with a crossfade, captions, sound taken out of a video, a follower and something locked.
+priv fn busy() -> project.Scene {
+    let s = scene_of("graphic g: star 0-4, moon 5-6\ntext t: c 0.5-3.5, w 5-6, z! 11-12\nvideo v: x 4-5 +4, p 9-11 +2\nmain m: a 0-4, b 4-8, d 8-10 +3, e 12-14\naudio y: song 0-14\naudio u: sb 4-8")
+    let words = spoken().tracks.overlay[0].clips[0]
+    s.tracks.overlay[1].clips[0].content = words.content.clone()
+    s.tracks.overlay[1].clips[0].links.caption_of = .Some("a")
+    s.tracks.overlay[1].clips[1].links.caption_of = .Some("b")
+    s.tracks.overlay[2].clips[0].content = .Video("media-a")
+    s.tracks.overlay[2].clips[0].links = project.Links { transition_of: .Some("b"), transition_from: .Some("a") }
+    s.tracks.overlay[0].clips[0].links.attached = .Some(project.Attachment { to: ["a", "b"] })
+    let follow = project.ParamFollow { to: ["star"], path: "opacity" }
+    let key = project.Keyframe { id: "k", time: sec(0.5), value: .Number(0.5) }
+    s.tracks.overlay[0].clips[1].animations = [project.Animation { path: "opacity", channels: .One(project.Channel { keys: [move key], follow: .Some(move follow) }) }]
+    s.tracks.main.clips[1].source_audio = false
+    s.tracks.audio[1].clips[0].content = .Sound("media-b")
+    s.tracks.main.clips[2].group = .Some("g")
+    s.tracks.overlay[2].clips[1].group = .Some("g")
+    s.notes = [project.Note { time: sec(3.0), id: .Some("note"), duration: .Some(sec(2.0)) }, project.Note { time: sec(6.0) }]
+    s
+}
+
+/// Mostly quarters of a second, sometimes any moment.
+priv fn any_time(mut t: std.Tape, most: u64) -> clock.MediaTime {
+    if t.pick(4) == 0 { clock.MediaTime { ticks: t.pick(most * 120_000).to_i64() } } else { sec(t.pick(most * 4).to_f64() / 4.0) }
+}
+
+priv fn any_step(mut t: std.Tape, most: u64) -> clock.MediaTime { any_time(mut t, most * 2).sub(sec(most.to_f64())) }
+
+priv fn any_clips(mut t: std.Tape, s: project.Scene) -> Vec<str> {
+    let w = work_on(s)
+    let out: Vec<str> = []
+    if w.old == 0 { return out }
+    for _ in 0..1 + t.pick(3) {
+        let id = w.pieces[t.pick(w.old)].id.clone()
+        if !out.contains(id) { out.push(id) }
+    }
+    if t.pick(2) == 0 { with_groups(s, out) } else { out }
+}
+
+priv fn any_track(mut t: std.Tape, s: project.Scene) -> str {
+    let w = work_on(s)
+    w.rows[t.pick(w.rows.len())].id.clone()
+}
+
+priv fn any_spot(mut t: std.Tape, s: project.Scene) -> Spot {
+    match t.pick(3) { 0 => .First, 1 => .Last, _ => .Before(any_track(mut t, s)) }
+}
+
+priv fn any_where(mut t: std.Tape, s: project.Scene) -> Where {
+    match t.pick(3) { 0 => .Auto, 1 => .On(any_track(mut t, s)), _ => .New(any_spot(mut t, s)) }
+}
+
+priv fn any_retime(mut t: std.Tape) -> Option<project.Retime> {
+    match t.pick(4) {
+        0 => .None,
+        1 => at_rate(0.25 + t.pick(12).to_f64() / 4.0),
+        2 => .Some(project.Retime { points: [point(t.pick(4).to_f64(), 0.5, .None), point(5.0, 1.0 + t.pick(8).to_f64() / 2.0, .Some("linear")), point(9.0, 1.5, .None)] }),
+        _ => .Some(project.Retime { points: [point(1.0, 2.0, .Some("hold")), point(3.0, 0.75, .None)] }),
+    }
+}
+
+priv fn any_action(mut t: std.Tape, s: project.Scene, mut ids: Ids) -> Vec<project.Edit> fails { Refusal } {
+    let ripple: Ripple = match t.pick(3) { 0 => .Off, 1 => .Main, _ => .All }
+    let how = closing(ripple)
+    let clips = any_clips(mut t, s)
+    match t.pick(30) {
+        0 => {
+            let from = any_time(mut t, 15)
+            let content: project.Content = match t.pick(4) { 0 => .Video("m"), 1 => .Text(.None), 2 => .Sound("m"), _ => .Graphic("star") }
+            let clip = project.Clip { id: "", content, start: from, duration: any_time(mut t, 4).add(how.frame()) }
+            add(s, how, mut ids, move clip, any_where(mut t, s))?
+        }
+        1 | 2 | 3 => move_clips(s, how, mut ids, clips, any_step(mut t, 6), .None)?,
+        4 | 5 => move_clips(s, how, mut ids, clips, any_step(mut t, 6), .Some(any_where(mut t, s)))?,
+        6 => insert_on_main(s, how, mut ids, clips, any_time(mut t, 15))?.edits,
+        7 | 8 => trim_start(s, how, mut ids, clips, any_step(mut t, 4))?,
+        9 | 10 => trim_end(s, how, mut ids, clips, any_step(mut t, 4))?,
+        11 | 12 | 13 => split(s, how, mut ids, clips, any_time(mut t, 15), match t.pick(4) { 0 => .Left, 1 => .Right, _ => .Both })?,
+        14 | 15 => delete(s, how, mut ids, clips)?,
+        16 => duplicate(s, how, mut ids, clips)?,
+        17 => paste(s, how, mut ids, copy(s, clips)?, any_time(mut t, 15))?,
+        18 => close_gaps(s, how, mut ids, gaps(s, .None))?,
+        19 => {
+            let from = any_time(mut t, 14)
+            cut_range(s, how, mut ids, from, from.add(any_time(mut t, 4)))?
+        }
+        20 | 21 | 22 => set_speed(s, how, mut ids, clips, any_retime(mut t))?,
+        23 => if clips.is_empty() { [] } else { reverse(s, how, mut ids, clips[0], "back-${t.pick(3)}")? },
+        24 => take_out_sound(s, how, mut ids, clips)?,
+        25 => put_sound_back(s, how, mut ids, clips)?,
+        26 => match t.pick(3) { 0 => add_track(s, mut ids, .Text, any_spot(mut t, s))?, 1 => move_track(s, any_track(mut t, s), any_spot(mut t, s))?, _ => remove_track(s, how, mut ids, any_track(mut t, s))? },
+        27 => if t.pick(2) == 0 { group(s, mut ids, clips)? } else { ungroup(s, clips)? },
+        28 => if t.pick(4) == 0 { set_clips_locked(s, clips, true)? } else { set_clips_locked(s, clips, false)? },
+        _ => if clips.is_empty() { [] } else { attach(s, clips[0], project.Attachment { to: any_clips(mut t, s) })? },
+    }
+}
+
+test "any actions leave the timeline in order, and undo gives the first file" (seed: u64, mut t: std.Tape) {
+    let p = project_of(busy())
+    let first = project.save(p)
+    check_whole(p.scenes[0])
+    let h = project.History.new()
+    let ids = Ids.new("n")
+    let done: u64 = 0
+    for _ in 0..12 {
+        let .Ok(edits) = move (try any_action(mut t, p.scenes[0], mut ids)) else { continue }
+        h.run(mut p, "step", move edits)?
+        check_whole(p.scenes[0])
+        done += 1
+    }
+    assert done > 0
+    let last = project.save(p)
+    assert project.save(project.open(last)?) == last
+    while h.undo(mut p)? {}
+    assert project.save(p) == first
+}
+
+/// Makes or opens a compound clip, or does something else on the timeline.
+priv fn any_deep_action(mut t: std.Tape, p: project.Project, mut ids: Ids) -> Vec<project.Edit> fails { Refusal } {
+    let s = p.scenes[0]
+    match t.pick(5) {
+        0 | 1 => make_compound(p, s.id, closing(.Main), mut ids, any_clips(mut t, s), .None, "")?,
+        2 => {
+            let w = work_on(s)
+            for i in 0..w.old { if old_clip(s, w, i).content is .Compound { .. } { return open_compound(p, s.id, closing(.Main), mut ids, w.pieces[i].id)? } }
+            []
+        }
+        _ => any_action(mut t, s, mut ids)?,
+    }
+}
+
+test "any actions with compound clips leave every timeline in order, and undo gives the first file" (seed: u64, mut t: std.Tape) {
+    let p = project_of(busy())
+    let first = project.save(p)
+    let h = project.History.new()
+    let ids = Ids.new("n")
+    for _ in 0..8 {
+        let .Ok(edits) = move (try any_deep_action(mut t, p, mut ids)) else { continue }
+        h.run(mut p, "step", move edits)?
+        for s in p.scenes {
+            check_whole(s)
+            for place in s.track_places() {
+                let track = s.track_at(place) ?? continue
+                for c in track.clips { if c.content is .Compound { scene, .. } { assert p.scene(scene).is_some() } }
+            }
+        }
+    }
+    let last = project.save(p)
+    assert project.save(project.open(last)?) == last
+    while h.undo(mut p)? {}
+    assert project.save(p) == first
+}

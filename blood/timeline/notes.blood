@@ -1,0 +1,46 @@
+/// Notes on the timeline, by their ids. An old one without an id goes by its number: "#0" is the first.
+namespace timeline
+
+/// Adds a note after the others. It gets an id when it has none.
+pub fn add_note(s: project.Scene, mut ids: Ids, move note: project.Note) -> Vec<project.Edit> {
+    note.time = note.time.max(clock.MediaTime.ZERO)
+    if note.id.is_none() { note.id = .Some(new_id(mut ids) { id => s.notes.any({ n => n.id is .Some(old) && old == id }) }) }
+    let e = emit_for(s)
+    emit_note(mut e, s, move note)
+    e.edits
+}
+
+pub fn remove_note(s: project.Scene, note: str) -> Vec<project.Edit> fails { Refusal } {
+    if find_note(s, note).is_none() { fail .NoNote { id: note.clone() } }
+    let e = emit_for(s)
+    emit_note_gone(mut e, s, note)
+    e.edits
+}
+
+/// Moves a note to a frame, not before 0. Its span comes along.
+pub fn move_note(s: project.Scene, how: How, note: str, time: clock.MediaTime) -> Vec<project.Edit> fails { Refusal } {
+    change_note(s, note) { mut n => n.time = on_frame(how, time).max(clock.MediaTime.ZERO) }?
+}
+
+/// Writes the text of a note. Without one it is a plain bookmark.
+pub fn write_note(s: project.Scene, note: str, text: str) -> Vec<project.Edit> fails { Refusal } {
+    let new = text.trim()
+    change_note(s, note) { mut n => n.text = if new.is_empty() { .None } else { .Some(new.clone()) } }?
+}
+
+/// Makes a note about a span, or about a moment with `.None`.
+pub fn stretch_note(s: project.Scene, how: How, note: str, duration: Option<clock.MediaTime>) -> Vec<project.Edit> fails { Refusal } {
+    change_note(s, note) { mut n => n.duration = if duration is .Some(length) && length > clock.MediaTime.ZERO { .Some(on_frame(how, length).max(how.frame())) } else { .None } }?
+}
+
+pub fn resolve_note(s: project.Scene, note: str, resolved: bool) -> Vec<project.Edit> fails { Refusal } { change_note(s, note) { mut n => n.resolved = resolved }? }
+
+priv fn change_note(s: project.Scene, note: str, f: (mut project.Note) -> ()) -> Vec<project.Edit> fails { Refusal } {
+    let old = s.notes[find_note(s, note) ?? fail .NoNote { id: note.clone() }]
+    let new = old.clone()
+    f(mut new)
+    if new.time == old.time && new.text == old.text && new.duration == old.duration && new.resolved == old.resolved { return [] }
+    let e = emit_for(s)
+    emit_note_change(mut e, s, note, move new)
+    e.edits
+}

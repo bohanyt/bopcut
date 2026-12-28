@@ -1,0 +1,117 @@
+/// Adding and moving clips.
+namespace timeline
+
+priv const TWO: str = "text t: w 1-2\nmain m: a 0-2, b 2-5\naudio x: s 0-5"
+
+priv fn new_clip(content: project.Content, from: f64, to: f64) -> project.Clip {
+    project.Clip { id: "", content: content.clone(), start: sec(from), duration: sec(to - from) }
+}
+
+test "a new clip goes to the first track with room" {
+    let s = scene_of(TWO)
+    let text = after(s, add(s, steady(), mut fresh(), new_clip(.Text(.None), 3.0, 4.0), .Auto)?)?
+    assert look(text) == "text t: w 1-2, n1 3-4\nmain m: a 0-2, b 2-5\naudio x: s 0-5"
+    // No room for a text at 1 s, for a video on the main track, nor for the sound.
+    let above = after(s, add(s, steady(), mut fresh(), new_clip(.Text(.None), 1.5, 4.0), .Auto)?)?
+    assert look(above) == "text n2: n1 1.5-4\ntext t: w 1-2\nmain m: a 0-2, b 2-5\naudio x: s 0-5"
+    let video = after(s, add(s, steady(), mut fresh(), new_clip(.Video("m"), 1.0, 3.0), .Auto)?)?
+    assert look(video) == "video n2: n1 1-3\ntext t: w 1-2\nmain m: a 0-2, b 2-5\naudio x: s 0-5"
+    let sound = after(s, add(s, steady(), mut fresh(), new_clip(.Sound("m"), 1.0, 3.0), .Auto)?)?
+    assert look(sound) == "text t: w 1-2\nmain m: a 0-2, b 2-5\naudio n2: n1 1-3\naudio x: s 0-5"
+    assert above.tracks.overlay[0].name == "Text track" && new_clips(add(s, steady(), mut fresh(), new_clip(.Sound("m"), 1.0, 3.0), .Auto)?) == ["n1"]
+}
+
+test "the first video starts the main track at 0" {
+    let s = scene_of("main m:")
+    assert look(after(s, add(s, steady(), mut fresh(), new_clip(.Video("m"), 3.0, 5.0), .Auto)?)?) == "main m: n1 0-2"
+    assert look(after(s, add(s, steady(), mut fresh(), new_clip(.Text(.None), 3.0, 5.0), .Auto)?)?) == "text n2: n1 3-5\nmain m:"
+}
+
+test "a clip only goes on a track of its kind that is free and not locked" {
+    let s = scene_of("text t!: w 1-2\ntext u: v 1-2\nmain m: a 0-2")
+    let text = new_clip(.Text(.None), 1.5, 3.0)
+    assert (try add(s, steady(), mut fresh(), text.clone(), .On("u"))) is .Err(.NoRoom)
+    assert (try add(s, steady(), mut fresh(), text.clone(), .On("t"))) is .Err(.TrackLocked)
+    assert (try add(s, steady(), mut fresh(), text.clone(), .On("no"))) is .Err(.NoTrack(_))
+    let wrong = try add(s, steady(), mut fresh(), text.clone(), .On("m"))
+    assert wrong is .Err(why) && why.message() == "A clip of the kind \"text\" can't be on a track of the kind \"video\"."
+    // Touching is fine, and a track a clip goes to by itself isn't a locked one.
+    assert look(after(s, add(s, steady(), mut fresh(), new_clip(.Text(.None), 2.0, 3.0), .On("u"))?)?) == "text t: w 1-2\ntext u: v 1-2, n1 2-3\nmain m: a 0-2"
+    assert look(after(s, add(s, steady(), mut fresh(), new_clip(.Text(.None), 3.0, 4.0), .Auto)?)?) == "text t: w 1-2\ntext u: v 1-2, n1 3-4\nmain m: a 0-2"
+}
+
+test "a new track is where it is asked for, sound below the main track" {
+    let s = scene_of(TWO)
+    let video = after(s, add(s, steady(), mut fresh(), new_clip(.Video("m"), 0.0, 1.0), .New(.Last))?)?
+    assert look(video) == "text t: w 1-2\nvideo n2: n1 0-1\nmain m: a 0-2, b 2-5\naudio x: s 0-5"
+    let sound = after(s, add(s, steady(), mut fresh(), new_clip(.Sound("m"), 0.0, 1.0), .New(.Last))?)?
+    assert look(sound) == "text t: w 1-2\nmain m: a 0-2, b 2-5\naudio x: s 0-5\naudio n2: n1 0-1"
+    let odd = after(s, add(s, steady(), mut fresh(), new_clip(.Sound("m"), 0.0, 1.0), .New(.First))?)?
+    assert look(odd) == "text t: w 1-2\nmain m: a 0-2, b 2-5\naudio n2: n1 0-1\naudio x: s 0-5"
+}
+
+test "clips move together and none goes before 0" {
+    let s = scene_of(TWO)
+    let on = move_clips(s, steady(), mut fresh(), ["w", "s"], sec(3.0), .None)?
+    assert look(after(s, move on)?) == "text t: w 4-5\nmain m: a 0-2, b 2-5\naudio x: s 3-8"
+    let back = try move_clips(s, steady(), mut fresh(), ["w", "b"], sec(-9.0), .None)
+    assert back is .Err(.NoRoom)
+    assert look(after(s, move_clips(s, steady(), mut fresh(), ["w", "s"], sec(-9.0), .None)?)?) == look(s)
+    assert (try move_clips(s, steady(), mut fresh(), ["b"], sec(-1.0), .None)) is .Err(.NoRoom)
+}
+
+test "a clip goes to another track, and an emptied track goes" {
+    let s = scene_of("text t: w 1-2\ntext u: v 1-2\nmain m: a 0-2, b 2-5")
+    let one = after(s, move_clips(s, steady(), mut fresh(), ["w"], sec(2.0), .Some(.On("u")))?)?
+    assert look(one) == "text u: v 1-2, w 3-4\nmain m: a 0-2, b 2-5"
+    assert (try move_clips(s, steady(), mut fresh(), ["w"], sec(0.5), .Some(.On("u")))) is .Err(.NoRoom)
+    assert (try move_clips(s, steady(), mut fresh(), ["w"], sec(0.5), .Some(.On("m")))) is .Err(.WrongTrack { .. })
+    let new = after(s, move_clips(s, steady(), mut fresh(), ["b"], sec(1.0), .Some(.New(.Before("u"))))?)?
+    assert look(new) == "text t: w 1-2\nvideo n1: b 3-6\ntext u: v 1-2\nmain m: a 0-2"
+}
+
+test "clips of several tracks keep their distance in tracks" {
+    let s = scene_of("text t: \ntext u: v 0-1\ntext x: w 0-1\nmain m: a 0-2")
+    let up = after(s, move_clips(s, steady(), mut fresh(), ["w", "v", "a"], sec(0.0), .Some(.On("u")))?)?
+    // The video stays: the track above its own is for texts.
+    assert look(up) == "text t: v 0-1\ntext u: w 0-1\nmain m: a 0-2"
+    let new = after(s, move_clips(s, steady(), mut fresh(), ["w", "v"], sec(1.0), .Some(.New(.Last)))?)?
+    assert look(new) == "text t:\ntext n1: v 1-2\ntext n2: w 1-2\nmain m: a 0-2"
+}
+
+test "the main track starts at 0 after every move" {
+    let s = scene_of("text t: w 1-2\nmain m: a 0-2, b 2-5")
+    assert look(after(s, move_clips(s, steady(), mut fresh(), ["a", "w"], sec(0.0).add(sec(-1.0)), .None)?)?) == look(s)
+    // The others move up when the first clip leaves, and one that comes first goes to 0 with its group.
+    assert look(after(s, move_clips(s, steady(), mut fresh(), ["a"], sec(6.0), .None)?)?) == "text t: w 1-2\nmain m: b 0-3, a 6-8"
+    let both = after(s, move_clips(s, steady(), mut fresh(), ["a", "b", "w"], sec(4.0), .None)?)?
+    assert look(both) == look(s)
+}
+
+test "locked clips stay, and a locked track takes none" {
+    let s = scene_of("text t: w! 1-2, v 3-4\ntext u!: z 1-2\nmain m: a 0-2")
+    assert look(after(s, move_clips(s, steady(), mut fresh(), ["w", "v"], sec(1.0), .None)?)?) == "text t: w 1-2, v 4-5\ntext u: z 1-2\nmain m: a 0-2"
+    assert (try move_clips(s, steady(), mut fresh(), ["w", "z"], sec(1.0), .None)) is .Err(.Locked)
+    assert (try move_clips(s, steady(), mut fresh(), ["v"], sec(1.0), .Some(.On("u")))) is .Err(.TrackLocked)
+    assert (try move_clips(s, steady(), mut fresh(), ["nobody"], sec(1.0), .None)) is .Err(.NoClip(_))
+}
+
+test "clips go in between two others of the main track" {
+    let s = scene_of("video v: c 1-2\nmain m: a 0-2, b 2-5, d 5-6, e 8-9")
+    let first = insert_on_main(s, steady(), mut fresh(), ["d"], sec(0.5))?
+    assert first.line == sec(0.0) && look(after(s, move first.edits)?) == "video v: c 1-2\nmain m: d 0-1, a 1-3, b 3-6, e 8-9"
+    // On the second half of a clip it goes after it, and the gap before the last clip stays.
+    let second = insert_on_main(s, steady(), mut fresh(), ["a"], sec(4.0))?
+    assert second.line == sec(3.0) && look(after(s, move second.edits)?) == "video v: c 1-2\nmain m: b 0-3, a 3-5, d 5-6, e 8-9"
+    let last = insert_on_main(s, steady(), mut fresh(), ["d", "a"], sec(30.0))?
+    assert last.line == sec(6.0) && look(after(s, move last.edits)?) == "video v: c 1-2\nmain m: b 0-3, e 5-6, a 6-8, d 8-9"
+    let new = insert_on_main(s, steady(), mut fresh(), ["c"], sec(2.5))?
+    assert look(after(s, move new.edits)?) == "main m: a 0-2, c 2-3, b 3-6, d 6-7, e 9-10"
+    assert insert_on_main(s, steady(), mut fresh(), ["b"], sec(2.1))?.edits.is_empty()
+}
+
+test "a locked clip doesn't make way" {
+    let s = scene_of("main m: a 0-2, b! 2-5, d 5-6")
+    assert (try insert_on_main(s, steady(), mut fresh(), ["d"], sec(0.5))) is .Err(.LockedInTheWay)
+    assert (try insert_on_main(s, steady(), mut fresh(), ["b"], sec(0.5))) is .Err(.Locked)
+}

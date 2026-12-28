@@ -1,0 +1,180 @@
+/// Compound and multicam clips.
+namespace timeline
+
+/// Runs the edits on the project and checks that they can be undone.
+priv fn done(p: project.Project, move edits: Vec<project.Edit>) -> project.Project needs { std.test.Asserts } fails { project.Refused } {
+    let out = p.clone()
+    let first = project.save(out)
+    let back = out.apply_all(move edits)?
+    for s in out.scenes { check_whole(s) }
+    let new = out.clone()
+    let _ = out.apply_all(move back)?
+    assert project.save(out) == first
+    new
+}
+
+priv fn layered() -> project.Project { project_of(scene_of("text t: w 1-3\ngraphic g: box 1-5\nmain m: a 0-5, b 5-8\naudio x: s 1.5-3.5")) }
+
+test "clips go into one, and come back as they were" {
+    let p = layered()
+    let made = done(p, make_compound(p, "s", steady(), mut fresh(), ["w", "box", "s"], .None, "")?)?
+    assert look(made.scenes[0]) == "video n1: n7 1-5\nmain m: a 0-5, b 5-8"
+    assert look(made.scenes[1]) == "text n4: w 0-2\ngraphic n5: box 0-4\nmain n3:\naudio n6: s 0.5-2.5"
+    assert made.scenes[1].is_compound() && made.scenes[1].name == "Compound clip 1" && made.scenes[0].clip("n7") is .Some(c) && c.source_duration == .Some(sec(4.0))
+    let back = done(made, open_compound(made, "s", steady(), mut Ids.new("k"), "n7")?)?
+    assert back.scenes.len() == 1 && look(back.scenes[0]) == "text k1: w 1-3\ngraphic k2: box 1-5\nmain m: a 0-5, b 5-8\naudio k3: s 1.5-3.5"
+}
+
+test "clips go back to tracks that are still there" {
+    let p = project_of(scene_of("text t: w 1-3, v 6-7\nmain m: a 0-5, b 5-8"))
+    let made = done(p, make_compound(p, "s", steady(), mut fresh(), ["w", "a"], .Some("Intro"), "")?)?
+    assert look(made.scenes[0]).starts_with("text t: v 6-7\nmain m: n") && made.scenes[0].tracks.main.clips.any({ c => c.name == "Intro" })
+    let id = made.scenes[0].tracks.main.clips.find_index({ c => c.name == "Intro" }) ?? 0
+    let back = done(made, open_compound(made, "s", steady(), mut Ids.new("k"), made.scenes[0].tracks.main.clips[id].id)?)?
+    assert look(back.scenes[0]) == look(p.scenes[0])
+}
+
+test "a trimmed compound clip gives back what it shows" {
+    let p = layered()
+    let made = done(p, make_compound(p, "s", steady(), mut fresh(), ["w", "box", "s"], .None, "")?)?
+    let short = done(made, trim_start(made.scenes[0], steady(), mut fresh(), ["n7"], sec(1.0))?)?
+    let back = done(short, open_compound(short, "s", steady(), mut Ids.new("k"), "n7")?)?
+    assert look(back.scenes[0]) == "text k1: w 2-3 +1\ngraphic k2: box 2-5 +1\nmain m: a 0-5, b 5-8\naudio k3: s 2-3.5 +0.5"
+}
+
+test "layers keep their order" {
+    let p = layered()
+    assert (try make_compound(p, "s", steady(), mut fresh(), ["w", "a"], .None, "")) is .Err(.LayerOrder)
+    let q = project_of(scene_of("text t: w 1-3\ngraphic g: box 1-5\nmain m: a 0-1, b 1-8"))
+    let top = done(q, make_compound(q, "s", steady(), mut fresh(), ["w", "a"], .None, "")?)?
+    assert top.scenes[0].tracks.overlay.len() == 2 && top.scenes[0].tracks.overlay[1].id == "g" && look(top.scenes[0]).ends_with("main m: b 0-7")
+    p.scenes[0].tracks.overlay[1].hidden = true
+    assert done(p, make_compound(p, "s", steady(), mut fresh(), ["w", "a"], .None, "")?)?.scenes[0].tracks.main.clips.len() == 2
+}
+
+test "a compound clip never comes under switches that were not for all of it" {
+    let p = project_of(scene_of("main m: a 0-5, b 5-8\naudio x: s 0-5"))
+    p.scenes[0].tracks.main.muted = true
+    let mixed = done(p, make_compound(p, "s", steady(), mut fresh(), ["a", "s"], .None, "")?)?
+    assert mixed.scenes[0].tracks.overlay.len() == 1 && !mixed.scenes[0].tracks.overlay[0].muted && mixed.scenes[1].tracks.main.muted
+    let own = done(p, make_compound(p, "s", steady(), mut fresh(), ["a", "b"], .None, "")?)?
+    assert own.scenes[0].tracks.overlay.is_empty() && own.scenes[0].tracks.main.muted && !own.scenes[1].tracks.main.muted
+    let sound = done(p, make_compound(p, "s", steady(), mut fresh(), ["s"], .None, "")?)?
+    assert look(sound.scenes[0]).starts_with("main m: a 0-5, b 5-8\naudio x: n")
+}
+
+test "volume, mute and speed go over to the clips" {
+    let p = project_of(scene_of("text t: w 0-4\nmain m: a 0-4"))
+    let made = done(p, make_compound(p, "s", steady(), mut fresh(), ["w", "a"], .None, "")?)?
+    let id = made.scenes[0].tracks.main.clips[0].id.clone()
+    made.scenes[0].tracks.main.clips[0].params.set("volume", .Number(-12.0))
+    made.scenes[0].tracks.main.clips[0].params.set("muted", .Flag(true))
+    let fast = done(made, set_speed(made.scenes[0], steady(), mut fresh(), [id.clone()], at_rate(2.0))?)?
+    let back = done(fast, open_compound(fast, "s", steady(), mut Ids.new("k"), id)?)?
+    assert look(back.scenes[0]) == "text k1: w 0-2\nmain m: a 0-2"
+    let a = back.scenes[0].tracks.main.clips[0]
+    assert a.params.number("volume") == .Some(-12.0) && a.params.flag("muted") == .Some(true) && same_speed(a.retime, at_rate(2.0))
+    assert back.scenes[0].tracks.overlay[0].clips[0].params.number("volume").is_none()
+}
+
+test "a compound clip is never inside itself, and follows its scene" {
+    let p = layered()
+    let made = done(p, make_compound(p, "s", steady(), mut fresh(), ["w", "box", "s"], .None, "")?)?
+    let inner = made.scenes[1].id.clone()
+    assert holds(made, "s", inner) && !holds(made, inner, "s")
+    let clip = project.Clip { id: "", content: .Compound { scene: inner.clone(), angle: .None }, duration: sec(1.0) }
+    assert (try add(made.scenes[1], steady(), mut fresh(), clip.clone(), .Auto)) is .Err(.InsideItself)
+    assert (try remove_scene(made, inner)) is .Err(.SceneInUse)
+    let longer = done(made, trim_end(made.scenes[1], steady(), mut fresh(), ["box"], sec(2.0))?)?
+    let edits = follow_inside(longer, inner)
+    let fit = done(longer, move edits)?
+    assert fit.scenes[0].clip("n7") is .Some(c) && c.source_duration == .Some(sec(6.0)) && c.trim_end == sec(2.0) && c.duration == sec(4.0)
+    let named = done(made, rename_compound(made, inner, " Title ")?)?
+    assert named.scenes[1].name == "Title" && named.scenes[0].clip("n7") is .Some(c) && c.name == "Title"
+}
+
+test "a copy of a compound clip has its own scene" {
+    let p = layered()
+    let made = done(p, make_compound(p, "s", steady(), mut fresh(), ["w", "box", "s"], .None, "")?)?
+    let cut = done(made, split(made.scenes[0], steady(), mut Ids.new("c"), ["n7"], sec(2.0), .Both)?)?
+    let ids = Ids.new("d")
+    let copies = duplicate(cut.scenes[0], steady(), mut ids, ["n7", "c1"])?
+    let edits = with_own_insides(cut, mut ids, move copies)
+    let out = done(cut, move edits)?
+    // Both halves share the one new scene.
+    assert out.scenes.len() == 3 && out.shown_by(out.scenes[2].id).len() == 2 && out.shown_by(made.scenes[1].id).len() == 2
+}
+
+priv fn give_media(mut c: project.Clip, length: f64) {
+    c.source_duration = .Some(sec(length))
+    c.trim_end = sec(length).sub(c.trim_start).sub(c.duration)
+}
+
+/// Two cameras and a microphone for 60 s. The second camera records from 4.5 to 54.5 s.
+priv fn talk() -> project.Project {
+    let p = project_of(scene_of("main m: e 0-20"))
+    let c = p.scenes[0].tracks.main.clips[0].clone()
+    c.content = .Compound { scene: "talk", angle: .Some("one") }
+    c.duration = sec(60.0)
+    c.source_duration = .Some(sec(60.0))
+    c.trim_end = clock.MediaTime.ZERO
+    p.scenes[0].tracks.main.clips[0] = move c
+    let inner = scene_of("video one: host 0-60\nvideo two: guest 4.5-54.5\nmain empty:\naudio mic: voice 0-60")
+    inner.id = "talk"
+    inner.is_main = false
+    inner.kind = .Some("compound")
+    inner.angles = .Some(project.Angles { tracks: ["one", "two"] })
+    for t in mut inner.tracks.overlay {
+        t.muted = true
+        for x in mut t.clips { give_media(mut x, 60.0) }
+    }
+    for x in mut inner.tracks.audio[0].clips { give_media(mut x, 60.0) }
+    p.scenes.push(move inner)
+    p
+}
+
+/// The pieces with the number of the angle each shows.
+priv fn pieces_of(p: project.Project) -> str {
+    let s = p.scenes[0]
+    let w = work_on(s)
+    let out: Vec<str> = []
+    for i in on_row(w, main_row(w)) {
+        let c = old_clip(s, w, i)
+        let angle = if c.content is .Compound { angle, .. } { shown_angle(p.scenes[1], angle) } else { "-" }
+        out.push("${show(c.start)}-${show(c.end())} $angle")
+    }
+    std.text.join(out, ", ")
+}
+
+test "an angle shows from the playhead on, and back joins the pieces" {
+    let p = talk()
+    let one = done(p, switch_angle(p, "s", steady(), mut fresh(), "e", "two", sec(8.0), false)?)?
+    // The camera stops at 54.5 s, and the first one shows again.
+    assert pieces_of(one) == "0-8 one, 8-54.5 two, 54.5-60 one"
+    let id = one.scenes[0].tracks.main.clips.find_index({ c => c.start == sec(8.0) }) ?? 0
+    let back = done(one, switch_angle(one, "s", steady(), mut Ids.new("k"), one.scenes[0].tracks.main.clips[id].id, "one", sec(8.0), false)?)?
+    assert pieces_of(back) == "0-60 one" && back.scenes[0].tracks.main.clips[0].id == "e"
+    assert pieces_of(done(p, switch_angle(p, "s", steady(), mut fresh(), "e", "two", sec(8.0), true)?)?) == "0-60 two"
+    assert switch_angle(p, "s", steady(), mut fresh(), "e", "one", sec(8.0), false)?.is_empty()
+    assert (try switch_angle(p, "s", steady(), mut fresh(), "e", "two", sec(2.0), false)) is .Err(.NotRecorded)
+    assert (try switch_angle(p, "s", steady(), mut fresh(), "e", "three", sec(8.0), false)) is .Err(.NoAngle(_))
+}
+
+test "a piece with another look stays apart" {
+    let p = talk()
+    let one = done(p, split(p.scenes[0], steady(), mut fresh(), ["e"], sec(10.0), .Both)?)?
+    let other = done(one, switch_angle(one, "s", steady(), mut fresh(), "n1", "two", sec(10.0), true)?)?
+    assert pieces_of(done(other, switch_angle(other, "s", steady(), mut fresh(), "n1", "one", sec(10.0), true)?)?) == "0-60 one"
+    let i = other.scenes[0].tracks.main.clips.find_index({ c => c.id == "n1" }) ?? 0
+    other.scenes[0].tracks.main.clips[i].params.set("opacity", .Number(0.5))
+    assert pieces_of(done(other, switch_angle(other, "s", steady(), mut fresh(), "n1", "one", sec(10.0), true)?)?) == "0-10 one, 10-60 one"
+}
+
+test "a multicam piece comes apart into its angle and the sound" {
+    let p = talk()
+    let cut = done(p, split(p.scenes[0], steady(), mut fresh(), ["e"], sec(10.0), .Both)?)?
+    let two = done(cut, switch_angle(cut, "s", steady(), mut fresh(), "n1", "two", sec(10.0), true)?)?
+    let out = done(two, open_compound(two, "s", steady(), mut Ids.new("k"), "n1")?)?
+    assert look(out.scenes[0]) == "main m: e 0-10, guest 10-54.5 +5.5\naudio k1: voice 10-60 +10" && out.scenes.len() == 2
+    assert out.scenes[0].clip("guest") is .Some(c) && c.params.flag("muted") == .Some(true)
+}

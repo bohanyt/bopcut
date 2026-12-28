@@ -1,0 +1,75 @@
+/// Gaps, cutting a span out, groups and links.
+namespace timeline
+
+test "gaps are between clips" {
+    let s = scene_of("text t: w 1-2, v 4-5\nmain m: a 0-2, b 3-5, d 8-9")
+    assert gaps(s, .None) == [Gap { track: "t", from: sec(2.0), to: sec(4.0) }, Gap { track: "m", from: sec(2.0), to: sec(3.0) }, Gap { track: "m", from: sec(5.0), to: sec(8.0) }]
+    assert gaps(s, .Some("t")).len() == 1
+}
+
+test "closing gaps moves what follows, with its captions" {
+    let s = scene_of("text t: c 3-4, v 8-9\nmain m: a 0-2, b 3-5, d 8-9")
+    s.tracks.overlay[0].clips[0].links.caption_of = .Some("b")
+    let one = after(s, close_gaps(s, steady(), mut fresh(), [gaps(s, .Some("m"))[0].clone()])?)?
+    assert look(one) == "text t: c 2-3, v 8-9\nmain m: a 0-2, b 2-4, d 7-8"
+    assert look(after(s, close_gaps(s, steady(), mut fresh(), gaps(s, .Some("m")))?)?) == "text t: c 2-3, v 8-9\nmain m: a 0-2, b 2-4, d 4-5"
+}
+
+test "a gap before a locked or a led clip stays" {
+    let s = scene_of("text t: w 0-1, c 3-4\nmain m: a 0-2, b! 3-5, d 8-9")
+    s.tracks.overlay[0].clips[1].links.caption_of = .Some("b")
+    assert (try close_gaps(s, steady(), mut fresh(), [gaps(s, .Some("m"))[0].clone()])) is .Err(.LockedInTheWay)
+    assert (try close_gaps(s, steady(), mut fresh(), gaps(s, .Some("t")))) is .Err(.HeldByAnother)
+    assert look(after(s, close_gaps(s, steady(), mut fresh(), gaps(s, .None))?)?) == "text t: w 0-1, c 3-4\nmain m: a 0-2, b 3-5, d 5-6"
+}
+
+test "a span is cut out of all tracks" {
+    let s = scene_of("text t: w 0-1, v 2-3, z 6-7\nmain m: a 0-4, b 4-6, d 6-9\naudio x: s 0-9")
+    s.notes = [project.Note { time: sec(1.0), duration: .Some(sec(4.0)) }, project.Note { time: sec(3.0) }, project.Note { time: sec(4.0) }, project.Note { time: sec(8.0) }]
+    let out = after(s, cut_range(s, steady(), mut fresh(), sec(2.0), sec(5.0))?)?
+    assert look(out) == "text t: w 0-1, z 3-4\nmain m: a 0-2, b 2-3 +1, d 3-6\naudio x: s 0-2, n1 2-6 +5"
+    assert std.text.join([show(n.time) for n in out.notes], " ") == "1 2 2.033 5" && out.notes[0].duration == .Some(sec(1.0))
+    // The ends go to frames inside the span.
+    assert look(after(s, cut_range(s, steady(), mut fresh(), sec(1.99), sec(5.01))?)?) == look(out)
+    assert (try cut_range(s, steady(), mut fresh(), sec(2.01), sec(2.05))) is .Err(.TooShort)
+}
+
+test "a caption keeps the words outside the cut" {
+    let s = spoken()
+    let out = after(s, cut_range(s, steady(), mut fresh(), sec(2.0), sec(3.0))?)?
+    assert look(out) == "text t: c 1-1.8, n2 2-4\nmain m: a 0-2, n1 2-5 +3, b 5-7"
+    assert words_said(out.tracks.overlay[0].clips[0]) == "one 1-1.8" && words_said(out.tracks.overlay[0].clips[1]) == "three 2-2.8, four 3-3.8"
+}
+
+test "a locked clip moves up with a cut, but is not cut" {
+    let s = scene_of("text t: w! 4-5\nmain m: a 0-3, b 3-6")
+    assert look(after(s, cut_range(s, steady(), mut fresh(), sec(1.0), sec(2.0))?)?) == "text t: w 3-4\nmain m: a 0-1, n1 1-2 +2, b 2-5"
+    assert (try cut_range(s, steady(), mut fresh(), sec(1.0), sec(4.5))) is .Err(.LockedInTheWay)
+}
+
+test "groups" {
+    let s = scene_of("text t: w 0-1\nmain m: a 0-4, b 4-6")
+    let made = after(s, group(s, mut fresh(), ["a", "w"])?)?
+    assert with_groups(made, ["w"]) == ["w", "a"] && with_groups(made, ["b"]) == ["b"]
+    assert with_groups(after(made, ungroup(made, ["w"])?)?, ["w"]) == ["w"]
+    assert group(s, mut fresh(), ["a"])?.is_empty()
+}
+
+test "switches skip locked clips" {
+    let s = scene_of("text t: w! 0-1\nmain m: a 0-4, b 4-6")
+    let off = after(s, set_clips_hidden(s, ["a", "w"], true)?)?
+    assert off.tracks.main.clips[0].hidden && !off.tracks.overlay[0].clips[0].hidden
+    assert after(s, set_clips_muted(s, ["a"], true)?)?.tracks.main.clips[0].params.flag("muted") == .Some(true)
+    assert !after(s, set_clips_locked(s, ["w"], false)?)?.tracks.overlay[0].clips[0].locked
+    assert (try set_clips_hidden(s, ["w"], true)) is .Err(.Locked) && set_clips_hidden(s, ["a"], false)?.is_empty()
+    assert after(s, rename_clip(s, "a", "  Hero ")?)?.tracks.main.clips[0].name == "Hero" && rename_clip(s, "a", "  ")?.is_empty()
+}
+
+test "a clip can't follow itself, nor a sound" {
+    let s = scene_of("graphic g: star 0-4, moon 4-5\nmain m: a 0-4\naudio x: s 0-4")
+    let one = after(s, attach(s, "star", project.Attachment { to: ["moon"] })?)?
+    assert (try attach(one, "moon", project.Attachment { to: ["star"] })) is .Err(.FollowsItself)
+    assert (try attach(one, "moon", project.Attachment { to: ["moon"] })) is .Err(.FollowsItself)
+    assert (try attach(one, "moon", project.Attachment { to: ["s"] })) is .Err(.NoPicture)
+    assert after(one, detach(one, "star")?)?.tracks.overlay[0].clips[0].links.attached.is_none()
+}

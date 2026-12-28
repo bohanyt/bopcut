@@ -1,0 +1,43 @@
+/// Snapping.
+namespace timeline
+
+priv fn say(points: Vec<SnapPoint>) -> str { std.text.join(["${p.kind} ${show(p.time)}".replace("SnapKind.", "") for p in points], ", ") }
+
+test "a drag can stick to the edges of other clips, the playhead, notes and beats" {
+    let s = scene_of("text t: w 1-2, c 3-4\nmain m: a 0-2, b 2-5")
+    s.tracks.overlay[0].clips[1].links.caption_of = .Some("b")
+    s.notes = [project.Note { time: sec(4.0), duration: .Some(sec(1.5)) }]
+    let all = snap_points(s, steady(), SnapTo { moving: ["b"], playhead: .Some(sec(7.0)), beats: [sec(0.5)] })
+    assert say(all) == "Start 1, End 2, Start 0, End 2, Playhead 7, Note 4, Note 5.5, Beat 0.5"
+    assert all[1].clip == .Some("w")
+}
+
+test "the nearest point in reach wins, and of two as near the first" {
+    let s = scene_of("text t: w 1-2\nmain m: a 0-2, b 2-5")
+    let points = snap_points(s, steady(), SnapTo {})
+    assert snap(points, sec(1.9), sec(0.2)) is .Some(p) && p.time == sec(2.0) && p.clip == .Some("w") && p.kind == .End
+    assert snap(points, sec(1.7), sec(0.2)).is_none()
+    assert snap_reach(7.0, 1.0) == clock.MediaTime { ticks: 16_800 } && snap_reach(7.0, 2.0) == clock.MediaTime { ticks: 8_400 }
+}
+
+test "a dragged clip sticks with the nearer end" {
+    let s = scene_of("main m: a 0-2, b 6-9")
+    let points = snap_points(s, steady(), SnapTo {})
+    let head = snap_clip(steady(), points, sec(2.1), sec(3.0), sec(0.2))
+    assert head.start == sec(2.0) && head.point is .Some(p) && p.time == sec(2.0)
+    let tail = snap_clip(steady(), points, sec(3.05), sec(3.0), sec(0.2))
+    assert tail.start == sec(3.0) && tail.point is .Some(p) && p.time == sec(6.0)
+    // Free of any point it still goes on a frame.
+    assert snap_clip(steady(), points, sec(4.51), sec(1.0), sec(0.2)) == Snapped { start: sec(4.5) }
+}
+
+test "words pull only from near, and not when they are guessed or hidden" {
+    let s = spoken()
+    let points = snap_points(s, steady(), SnapTo { clips: false })
+    assert say(points) == "Word 1, Word 2, Word 3, Word 4" && points[0].within == .Some(sec(0.25))
+    assert snap(points, sec(2.2), sec(1.0)) is .Some(p) && p.time == sec(2.0)
+    assert snap(points, sec(2.3), sec(1.0)).is_none()
+    assert snap_points(s, steady(), SnapTo { clips: false, moving: ["a"] }).is_empty()
+    s.tracks.overlay[0].hidden = true
+    assert snap_points(s, steady(), SnapTo { clips: false }).is_empty()
+}

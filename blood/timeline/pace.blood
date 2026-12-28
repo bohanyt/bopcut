@@ -1,0 +1,163 @@
+/// Changing the speed of clips, and playing them backwards.
+namespace timeline
+
+/// The speed as it is stored: rates the editor can play, points in the order of time and one for each time. A
+/// single point is no ramp. None for the plain speed of 1.
+pub fn stored_speed(wanted: project.Retime) -> Option<project.Retime> {
+    let points: Vec<project.SpeedPoint> = []
+    for p in wanted.points {
+        if !p.rate.is_finite() || p.rate <= 0.0 { continue }
+        let new = p.clone()
+        new.rate = valid_rate(p.rate)
+        points.retain({ old => old.time != p.time })
+        points.push(move new)
+    }
+    points.sort_by({ a, b => a.time.cmp(b.time) })
+    let rate = valid_rate(wanted.rate)
+    if points.len() == 1 {
+        rate = points[0].rate
+        points.clear()
+    }
+    if points.is_empty() && rate == 1.0 { return .None }
+    .Some(project.Retime { rate, points, ..wanted.clone() })
+}
+
+/// Plays the same part of the media at another speed: `.None` is the plain speed. The sound taken out of a video
+/// goes along, and keys stay on their pictures. Longer clips push the ones after them where gaps close by
+/// themselves, else they need the room.
+pub fn set_speed(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, speed: Option<project.Retime>) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let picked = pick(s, w, clips)?
+    let some = picked.is_empty()
+    picked.retain({ i => old_clip(s, w, i).content is .Video(_) | .Sound(_) | .LibrarySound(_) | .Compound { .. } })
+    if picked.is_empty() { if some { return [] } else { fail .NoSpeed } }
+    picked.sort_by({ a, b => w.pieces[a].start.cmp(w.pieces[b].start) })
+    let new: Option<project.Retime> = if speed is .Some(wanted) { stored_speed(wanted) } else { .None }
+    let done: Vec<u64> = []
+    for i in picked {
+        if done.contains(i) { continue }
+        done.push(i)
+        let with: Vec<u64> = []
+        for j in 0..w.old { if j != i && !done.contains(j) && sounds_for(s, w, j, i) { with.push(j) } }
+        let was = end_of(w.pieces[i])
+        let video = whole_clip(s, w, i)
+        play_at(s, how, mut w, i, new)
+        for j in with {
+            if w.pieces[j].locked { fail .SpeedMeetsLocked }
+            done.push(j)
+            let start = w.pieces[i].start.add(Speed.of(new).time_between(video.trim_start, media_time(video, old_clip(s, w, j).start.add(w.pieces[j].carried))))
+            play_at(s, how, mut w, j, new)
+            w.pieces[j].start = start.max(clock.MediaTime.ZERO)
+        }
+        push_after(s, how, mut w, i, was)?
+        for j in with { if collides(s, w, j) { fail .SpeedNeedsRoom } }
+    }
+    finish(s, how, mut ids, move w)?
+}
+
+/// Gives the piece a speed. It gets the length its part of the media has then, in whole frames: rounded up only
+/// while there is media for it.
+priv fn play_at(s: project.Scene, how: How, mut w: Work, i: u64, new: Option<project.Retime>) {
+    let was = Speed.of(clip_of(s, w, i).retime)
+    let now = Speed.of(new)
+    let from = w.pieces[i].trim_start
+    let end = was.media_after(from, w.pieces[i].duration)
+    let all = clip_of(s, w, i).source_duration
+    let exact = now.time_between(from, end)
+    let length = on_frame(how, exact)
+    if all is .Some(most) { if now.media_after(from, length) > most { length = exact.floor_to_frame(how.fps) ?? exact } }
+    length = length.max(how.frame())
+    let played = now.media_after(from, length)
+    w.pieces[i].duration = length
+    w.pieces[i].trim_end = (if all is .Some(most) { most.sub(played) } else { w.pieces[i].trim_end.add(end).sub(played) }).max(clock.MediaTime.ZERO)
+    w.pieces[i].touched = true
+    change(s, mut w, i) { mut c =>
+        for a in mut c.animations {
+            let channels = std.mem.replace(mut a.channels, .Json(""))
+            a.channels = change_channels(move channels) { move channel => respace(move channel, was, now, from) }
+        }
+        c.retime = new.clone()
+    }
+}
+
+/// Puts each key at the time its picture has at the new speed.
+priv fn respace(move channel: project.Channel, was: Speed, now: Speed, from: clock.MediaTime) -> project.Channel {
+    for key in mut channel.keys {
+        let old = key.time
+        key.time = moved_time(old, was, now, from)
+        if key.left is .Some(h) { key.left = .Some(project.Handle { dt: moved_time(old.add(h.dt), was, now, from).sub(key.time), dv: h.dv }) }
+        if key.right is .Some(h) { key.right = .Some(project.Handle { dt: moved_time(old.add(h.dt), was, now, from).sub(key.time), dv: h.dv }) }
+    }
+    channel
+}
+
+priv fn moved_time(time: clock.MediaTime, was: Speed, now: Speed, from: clock.MediaTime) -> clock.MediaTime { now.time_between(from, was.media_after(from, time)) }
+
+/// The clips after piece `i`, which ended at `was`, make way or close up.
+priv fn push_after(s: project.Scene, how: How, mut w: Work, i: u64, was: clock.MediaTime) fails { Refusal } {
+    let end = end_of(w.pieces[i])
+    let row = w.pieces[i].row
+    let after: Vec<u64> = []
+    for j in on_row(w, row) { if j != i && w.pieces[j].start >= was { after.push(j) } }
+    if after.is_empty() || end == was { return }
+    let by = end.sub(was)
+    if !ripples(how, w.rows[row].layer) {
+        if w.pieces[after[0]].start < end { fail .SpeedNeedsRoom }
+        return
+    }
+    let last = end
+    for j in after {
+        if is_wall(s, w, j) {
+            if w.pieces[j].start < last { fail .SpeedMeetsLocked }
+            return
+        }
+        carry(mut w, j, by)
+        last = end_of(w.pieces[j])
+    }
+}
+
+/// Lets a clip play `media` in place of its own: the same, backwards. It shows the same part of it, so what was
+/// cut off at its end is now cut off at its start. The sound taken out of the clip plays the new file too.
+pub fn reverse(s: project.Scene, how: How, mut ids: Ids, clip: str, media: str) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let i = pick(s, w, [clip.clone()])?[0]
+    if !(old_clip(s, w, i).content is .Video(_) | .Sound(_)) { fail .NoSpeed }
+    let all: Vec<u64> = [i]
+    for j in 0..w.old {
+        if j == i || !sounds_for(s, w, j, i) { continue }
+        if w.pieces[j].locked { fail .Locked }
+        all.push(j)
+    }
+    for j in all {
+        let from = w.pieces[j].trim_start
+        let end = piece_media_end(s, w, j)
+        let length = old_clip(s, w, j).source_duration ?? end.add(w.pieces[j].trim_end)
+        w.pieces[j].trim_start = length.sub(end).max(clock.MediaTime.ZERO)
+        w.pieces[j].trim_end = from
+        w.pieces[j].touched = true
+        change(s, mut w, j) { mut c =>
+            c.content = if c.content is .Video(_) { .Video(media.clone()) } else { .Sound(media.clone()) }
+            if c.retime is .Some(r) { c.retime = .Some(mirrored(r, length)) }
+        }
+    }
+    // The captions stay where they are: the words have no other time to go to.
+    for j in 0..w.old { if old_clip(s, w, j).links.caption_of is .Some(id) && id == clip { w.pieces[j].touched = true } }
+    finish(s, how, mut ids, move w)?
+}
+
+/// The ramp from its other end. The way between two points belongs to the point it starts at, so it moves over;
+/// a hold keeps the rate of its own point.
+priv fn mirrored(r: project.Retime, length: clock.MediaTime) -> project.Retime {
+    let points: Vec<project.SpeedPoint> = []
+    for k in 0..r.points.len() {
+        let i = r.points.len() - 1 - k
+        let time = length.sub(r.points[i].time)
+        let before: Option<project.SpeedPoint> = if i > 0 { .Some(r.points[i - 1].clone()) } else { .None }
+        let easing: Option<str> = if before is .Some(b) { b.easing.clone() } else { .None }
+        let holds = easing == .Some("hold")
+        if holds && (k == 0 || r.points[i].easing != .Some("hold")) { points.push(project.SpeedPoint { time: time.sub(clock.MediaTime.ONE_TICK), easing: .None, ..r.points[i].clone() }) }
+        let rate = if holds && before is .Some(b) { b.rate } else { r.points[i].rate }
+        points.push(project.SpeedPoint { time, rate, easing, ..r.points[i].clone() })
+    }
+    project.Retime { points, ..r.clone() }
+}

@@ -1,0 +1,49 @@
+/// Duplicates, and copies that are pasted.
+namespace timeline
+
+test "duplicates are above everything, sound right below the main track" {
+    let s = scene_of("text t: w 1-2\ntext u: v 1-2\nmain m: a 0-2, b 2-5\naudio x: s 0-5")
+    let fx = project.Params.new()
+    fx.set("gain", .Number(2.0))
+    s.tracks.audio[0].audio_fx = .Some(move fx)
+    let out = after(s, duplicate(s, steady(), mut fresh(), ["s", "v", "w", "a", "b"])?)?
+    assert look(out) == "text n6: n1 1-2\ntext n7: n2 1-2\nvideo n8: n3 0-2, n4 2-5\n${look(s).replace("\naudio x: s 0-5", "")}\naudio n9: n5 0-5\naudio x: s 0-5"
+    assert out.tracks.overlay[0].clips[0].name == "w (copy)" && out.tracks.audio[0].audio_fx is .Some(fx) && fx.number("gain") == .Some(2.0)
+}
+
+test "links of copies go to copies" {
+    let s = scene_of("text t: w 1-2\nvideo v: p 2-3\nmain m: a 0-2, b 2-5")
+    s.tracks.overlay[0].clips[0].links.caption_of = .Some("a")
+    s.tracks.overlay[1].clips[0].links.transition_of = .Some("b")
+    s.tracks.overlay[1].clips[0].links.transition_from = .Some("a")
+    s.tracks.main.clips[0].group = .Some("g")
+    s.tracks.main.clips[1].group = .Some("g")
+    let all = after(s, duplicate(s, steady(), mut fresh(), ["a", "b"])?)?
+    assert look(all) == "text n6: n1 1-2\nvideo n7: n2 2-3\nvideo n8: n3 0-2, n4 2-5\n${look(s)}"
+    let part = all.tracks.overlay[1].clips[0]
+    assert part.links.transition_of == .Some("n4") && part.links.transition_from == .Some("n3")
+    assert all.tracks.overlay[0].clips[0].links.caption_of == .Some("n3")
+    assert all.tracks.overlay[2].clips[0].group == .Some("n5") && all.tracks.overlay[2].clips[1].group == .Some("n5")
+    // Without its clips a part of a transition is a plain clip.
+    let one = after(s, duplicate(s, steady(), mut fresh(), ["p", "a"])?)?
+    assert one.tracks.overlay[1].clips[0].links.transition_of.is_none() && one.tracks.overlay[1].clips[0].links.transition_from.is_none()
+}
+
+test "pasted clips go back to their track, or above it" {
+    let s = scene_of("text t: w 1-2\nmain m: a 0-2, b 2-5\naudio x: s 0-5")
+    let taken = copy(s, ["w", "s"])?
+    assert look(after(s, paste(s, steady(), mut fresh(), taken, sec(6.0))?)?) == "text t: w 1-2, n1 7-8\nmain m: a 0-2, b 2-5\naudio x: s 0-5, n2 6-11"
+    assert look(after(s, paste(s, steady(), mut fresh(), taken, sec(0.5))?)?) == "text n3: n1 1.5-2.5\ntext t: w 1-2\nmain m: a 0-2, b 2-5\naudio n4: n2 0.5-5.5\naudio x: s 0-5"
+    assert (try paste(s, steady(), mut fresh(), Copied {}, sec(0.0))) is .Err(.NothingToPaste)
+}
+
+test "pasting on the main track" {
+    let s = scene_of("text t: w 1-2\nmain m: a 0-2, b 2-5")
+    let taken = copy(s, ["a", "w"])?
+    // A clip that is after the end goes to the end when the main track closes gaps, with what came along.
+    assert look(after(s, paste(s, steady(), mut fresh(), taken, sec(8.0))?)?) == "text t: w 1-2, n1 9-10\nmain m: a 0-2, b 2-5, n2 8-10"
+    assert look(after(s, paste(s, closing(.Main), mut fresh(), taken, sec(8.0))?)?) == "text t: w 1-2, n1 6-7\nmain m: a 0-2, b 2-5, n2 5-7"
+    assert look(after(s, paste(s, steady(), mut fresh(), taken, sec(2.5))?)?) == "video n3: n2 2.5-4.5\ntext t: w 1-2, n1 3.5-4.5\nmain m: a 0-2, b 2-5"
+    let empty = scene_of("main m:")
+    assert look(after(empty, paste(empty, steady(), mut fresh(), taken, sec(4.0))?)?) == "text n3: n1 1-2\nmain m: n2 0-2"
+}

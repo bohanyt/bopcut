@@ -1,0 +1,223 @@
+/// The table an action works on: the tracks and clips of a scene with only what an action moves. The action
+/// changes the table, `finish` brings everything else in line and turns the difference into edits.
+namespace timeline
+
+@derive(Copy, Eq)
+priv enum Layer { Overlay, Main, Audio }
+
+@derive(Copy)
+priv struct Span { from: clock.MediaTime, to: clock.MediaTime }
+
+priv struct Row {
+    /// Where it is in the scene. A new one isn't there yet.
+    at: Option<project.TrackPlace>
+    track: Option<Box<project.Track>> = .None
+    id: str
+    kind: project.TrackKind
+    layer: Layer
+    locked: bool = false
+    /// Its first clip among the pieces.
+    first: u64 = 0
+    /// It stays when it is empty: it was so before, or that is what was asked.
+    keeps: bool = false
+    gone: bool = false
+    /// The times that an action cleared, for the clips after them to close up.
+    freed: Vec<Span> = []
+}
+
+/// A clip, or a part of one after a cut.
+priv struct Piece {
+    /// The clip of the scene it was. A new one isn't there yet.
+    from: Option<project.ClipPlace> = .None
+    /// Which of `Work.clips` it is, when more than its times changed or when it is new.
+    clip: Option<u64> = .None
+    id: str
+    row: u64
+    /// The row it is on in the scene.
+    was: u64
+    start: clock.MediaTime
+    duration: clock.MediaTime
+    trim_start: clock.MediaTime
+    trim_end: clock.MediaTime
+    locked: bool = false
+    /// The piece it was cut off from.
+    cut_from: Option<u64> = .None
+    /// The action itself is about it, so it doesn't follow another clip now.
+    touched: bool = false
+    /// The action gave it a new start.
+    placed: bool = false
+    gone: bool = false
+    /// It follows another clip and may need another track for that.
+    follows: bool = false
+    /// How far it moved to close up or to make way.
+    carried: clock.MediaTime = clock.MediaTime.ZERO
+}
+
+priv struct Work {
+    rows: Vec<Row> = []
+    /// The rows from top to bottom.
+    order: Vec<u64> = []
+    /// First the clips of the scene in the order of the tracks, then the new ones.
+    pieces: Vec<Piece> = []
+    /// Clips as they will be, but for their times: those are with the pieces.
+    clips: Vec<project.Clip> = []
+    /// The number of clips the scene has.
+    old: u64 = 0
+}
+
+priv fn layer_of(place: project.TrackPlace) -> Layer { match place { .Overlay(_) => .Overlay, .Main => .Main, .Audio(_) => .Audio } }
+
+priv fn work_on(s: project.Scene) -> Work {
+    let w = Work {}
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        w.order.push(w.rows.len())
+        w.rows.push(Row { at: .Some(place), id: t.id.clone(), kind: t.kind.clone(), layer: layer_of(place), locked: t.locked, first: w.pieces.len(), keeps: t.clips.is_empty() || place == .Main })
+        for i in 0..t.clips.len() {
+            let c = t.clips[i]
+            w.pieces.push(Piece { from: .Some(project.ClipPlace { track: place, index: i }), id: c.id.clone(), row: w.rows.len() - 1, was: w.rows.len() - 1, start: c.start, duration: c.duration, trim_start: c.trim_start, trim_end: c.trim_end, locked: c.locked || t.locked })
+        }
+    }
+    w.old = w.pieces.len()
+    w
+}
+
+priv fn end_of(p: Piece) -> clock.MediaTime { p.start.add(p.duration) }
+
+/// The clip as the scene has it.
+priv fn old_clip(s: project.Scene, w: Work, i: u64) -> view project.Clip from { s } { clip_from(s, place_of(w, i)) }
+
+priv fn place_of(w: Work, i: u64) -> project.ClipPlace { w.pieces[i].from ?? project.ClipPlace { track: .Main, index: 0 } }
+
+/// Its own step for functions that go on to change the table: a view from `old_clip` counts as one into the table.
+priv fn clip_from(s: project.Scene, at: project.ClipPlace) -> view project.Clip { s.clip_at(at) ?? s.tracks.main.clips[at.index] }
+
+/// The clip as it will be, but for its times.
+priv fn clip_of(s: project.Scene, w: Work, i: u64) -> view project.Clip from { s, w } {
+    if w.pieces[i].clip is .Some(at) { w.clips[at] } else { old_clip(s, w, i) }
+}
+
+priv fn find_piece(s: project.Scene, w: Work, id: str) -> Option<u64> {
+    let at = s.find_clip(id)?
+    let row = w.rows.find_index({ r => r.at == Option.Some(at.track) })?
+    .Some(w.rows[row].first + at.index)
+}
+
+/// Changes the clip itself, with a copy of it.
+priv fn change(s: project.Scene, mut w: Work, i: u64, f: (mut project.Clip) -> ()) {
+    let at = w.pieces[i].clip ?? w.clips.len()
+    if at == w.clips.len() {
+        w.clips.push(old_clip(s, w, i).to_owned())
+        w.pieces[i].clip = .Some(at)
+    }
+    f(mut w.clips[at])
+}
+
+/// The pieces that `ids` name, each once, without the locked ones. Refuses when all are locked.
+priv fn pick(s: project.Scene, w: Work, ids: Vec<str>) -> Vec<u64> fails { Refusal } {
+    let out: Vec<u64> = []
+    let locked = false
+    for id in ids {
+        let i = find_piece(s, w, id) ?? fail .NoClip { id: id.clone() }
+        if w.pieces[i].locked { locked = true } else if !out.contains(i) { out.push(i) }
+    }
+    if out.is_empty() && locked { fail .Locked }
+    out
+}
+
+/// The other clips of the groups that the clips `ids` are in come along.
+pub fn with_groups(s: project.Scene, ids: Vec<str>) -> Vec<str> {
+    let groups: Set<str> = Set.new()
+    for id in ids { if s.clip(id) is .Some(c) { if c.group is .Some(g) { let _ = groups.insert(g.clone()) } } }
+    let out = ids.clone()
+    for at in s.clips_where({ c => c.group is .Some(g) && groups.contains(g) }) {
+        if s.clip_at(at) is .Some(c) { if !out.contains(c.id) { out.push(c.id.clone()) } }
+    }
+    out
+}
+
+/// The kind of track a clip goes on. None for a kind this version doesn't know.
+priv fn home(c: project.Content) -> Option<project.TrackKind> {
+    match c {
+        .Video(_) | .Image(_) | .Compound { .. } => .Some(.Video),
+        .Text(_) => .Some(.Text),
+        .Sound(_) | .LibrarySound(_) => .Some(.Audio),
+        .Graphic(_) | .Sticker { .. } => .Some(.Graphic),
+        .Effect(_) => .Some(.Effect),
+        .Other(_) => .None,
+    }
+}
+
+/// The kind of track the piece is on now, or goes on when it is on none.
+priv fn kind_for(s: project.Scene, w: Work, i: u64) -> project.TrackKind {
+    let own = w.pieces[i].from
+    // A compound clip of sounds only is on an audio track, and stays on such.
+    if own is .Some(at) && at.track is .Audio(_) && clip_of(s, w, i).content is .Compound { .. } { return .Audio }
+    if home(clip_of(s, w, i).content) is .Some(kind) { return kind }
+    if w.pieces[i].from is .Some(at) { if s.track_at(at.track) is .Some(t) { return t.kind.clone() } }
+    .Other { name: clip_of(s, w, i).content.kind().to_owned() }
+}
+
+/// Lifted from its row while a place for it is looked for.
+priv const NOWHERE: u64 = std.u64.MAX
+
+/// Whether nothing on the row is in the way from `from` to `to`.
+priv fn is_free(w: Work, row: u64, from: clock.MediaTime, to: clock.MediaTime) -> bool {
+    !w.pieces.any({ p => p.row == row && !p.gone && p.start < to && from < end_of(p) })
+}
+
+priv fn has_clips(w: Work, row: u64) -> bool { w.pieces.any({ p => p.row == row && !p.gone }) }
+
+/// The clips of the row, in the order of time.
+priv fn on_row(w: Work, row: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..w.pieces.len() { if w.pieces[i].row == row && !w.pieces[i].gone { out.push(i) } }
+    out.sort_by({ a, b => w.pieces[a].start.cmp(w.pieces[b].start) })
+    out
+}
+
+priv fn is_taken(s: project.Scene, w: Work, id: str) -> bool { s.find_clip(id).is_some() || w.pieces.any({ p => p.id == id }) }
+
+priv fn new_clip_id(s: project.Scene, w: Work, mut ids: Ids) -> str { new_id(mut ids) { id => is_taken(s, w, id) } }
+
+/// Adds a new clip, at its own times.
+priv fn put_new(mut w: Work, move c: project.Clip, row: u64) -> u64 {
+    w.pieces.push(Piece { id: c.id.clone(), row, was: row, start: c.start, duration: c.duration, trim_start: c.trim_start, trim_end: c.trim_end, touched: true, placed: true, clip: .Some(w.clips.len()) })
+    w.clips.push(move c)
+    w.pieces.len() - 1
+}
+
+priv fn track_name(kind: project.TrackKind) -> str {
+    match kind { .Video => "Video track", .Text => "Text track", .Audio => "Audio track", .Graphic => "Graphic track", .Effect => "Effect track", .Other(_) => "Track" }
+}
+
+/// Adds an empty row at `index` of the order.
+priv fn put_row(s: project.Scene, mut w: Work, mut ids: Ids, index: u64, move kind: project.TrackKind) -> u64 {
+    let id = new_id(mut ids) { id => s.find_track(id).is_some() || w.rows.any({ r => r.id == id }) }
+    let layer: Layer = if kind == .Audio { .Audio } else { .Overlay }
+    let track = project.Track { id: id.clone(), kind: kind.clone(), name: track_name(kind) }
+    w.rows.push(Row { at: .None, id, kind, layer, track: .Some(Box.new(move track)) })
+    w.order.insert(std.num.min(index, w.order.len()), w.rows.len() - 1) catch { NotFound => w.order.push(w.rows.len() - 1) }
+    w.rows.len() - 1
+}
+
+priv fn main_row(w: Work) -> u64 { w.rows.find_index({ r => r.layer == .Main }) ?? 0 }
+priv fn order_of(w: Work, row: u64) -> u64 { w.order.find_index({ r => r == row }) ?? 0 }
+
+/// A new row where new ones come: above all others, or right below the main track for sound.
+priv fn new_row(s: project.Scene, mut w: Work, mut ids: Ids, move kind: project.TrackKind) -> u64 {
+    let index = if kind == .Audio { order_of(w, main_row(w)) + 1 } else { 0 }
+    put_row(s, mut w, mut ids, index, move kind)
+}
+
+/// The first row for clips of `kind` with room for all `spans`, from top to bottom, or a new one. A video
+/// starts an empty main track.
+priv fn seat(s: project.Scene, mut w: Work, mut ids: Ids, move kind: project.TrackKind, spans: Vec<Span>) -> u64 {
+    let main = main_row(w)
+    if kind == w.rows[main].kind && !w.rows[main].locked && !has_clips(w, main) { return main }
+    for row in w.order {
+        if w.rows[row].gone || w.rows[row].locked || w.rows[row].kind != kind { continue }
+        if !spans.any({ x => !is_free(w, row, x.from, x.to) }) { return row }
+    }
+    new_row(s, mut w, mut ids, move kind)
+}
