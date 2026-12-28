@@ -187,7 +187,6 @@ function folderName(name) {
 	return plain || "project";
 }
 
-/** What an operation made, in a few words: `ok clip=take`, and what it read on the lines after. */
 /** A value of an answer as an agent reads it: plain words as they are, what has parts as JSON, and of a long list its start. */
 function shown(value) {
 	const isPlain = (one) => one === null || typeof one !== "object";
@@ -196,6 +195,7 @@ function shown(value) {
 	return `${JSON.stringify(value.slice(0, 12))} and ${value.length - 12} more`;
 }
 
+/** What an operation made, in a few words: `ok clip=take`, and what it read on the lines after. */
 function said(result) {
 	if (!result.ok) return result.why;
 	const got = Object.entries(result.got ?? {}).map(([key, value]) => `${key}=${shown(value)}`);
