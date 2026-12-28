@@ -191,7 +191,7 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 	const asksAgain = (error) =>
 		new Promise((done) => {
 			open(say("Captions from speech", "Caption dari ucapan"), () => done(false));
-			const why = make("p", { textContent: error.message });
+			const why = make("p", { textContent: say(error.message, error.indonesian ?? error.message) });
 			why.setAttribute("role", "alert");
 			body.append(why);
 			foot.append(button(say("Try again", "Coba lagi"), () => done(true), true));

@@ -15,22 +15,35 @@ export const SIZE_STEPS = 90;
 const MOST = 4096;
 /** A text is painted for the next of these sizes above the one it has on the screen: each is this much larger than the last. */
 const LADDER = Math.SQRT2;
-/** How many letters, or words, are on their way at once while a text comes in piece by piece. */
-const TOGETHER = { letters: 4, words: 2, scramble: 6, "write-on": 2 };
-/** A piece that rises starts this share of the letters' height lower; one that pops starts this small and passes this size. */
-const RISE = 0.45;
-const POP_FROM = 0.4;
-const POP_PAST = 1.15;
+/**
+ * A text that comes piece by piece: each letter, or word, takes the time of this many of them, but never a smaller or a
+ * larger share of the whole time than these. They start evenly spread over the rest. Measured in the first editor.
+ */
+const TOGETHER = { letters: 2, "write-on": 3 };
+const LEAST_SHARE = 0.2;
+const MOST_SHARE = 0.6;
+/** A piece that rises starts this share of the letters' height lower. */
+const RISE = 0.35;
+/** How large a piece that pops is at each eighth of its way, as measured in the first editor (the ends and the last but one are guessed). */
+const POP = [0.4, 0.685, 0.915, 1.02, 1.085, 1.11, 1.1, 1.06, 1];
+const POP_PAST = Math.max(...POP);
 /** A piece that comes into focus starts with a blur of this share of the letters' height. */
-const BLUR = 0.18;
+const BLUR = 0.2;
 /** The caret: its width, as a share of the letters' height. */
 const CARET = 0.07;
 /** A line under or through the letters: its thickness, and how far under the base line it lies, as shares of the letters' height. */
 const LINE = 0.065;
 const UNDER = 0.12;
-/** The pen of `write-on`: its width, and how long the outline of a letter is taken to be, as shares of the letters' height. */
+/**
+ * The pen of `write-on`: its width, and how long the outline of a letter is taken to be, as shares of the letters' height.
+ * It draws in the first part of a letter's way, faster and faster, and the letter fills in during the rest.
+ */
 const PEN = 0.035;
 const PEN_LENGTH = 9;
+const PEN_PART = 0.55;
+const PEN_POWER = 1.7;
+/** The room between a text and the edge of its box is given for a text of this `fontSize`, and grows with the size. */
+const PADDING_SIZE = 15;
 
 const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/;
 /** Scripts whose letters change shape with their neighbours: a word of them is drawn in one piece. */
@@ -291,7 +304,7 @@ export class Texts {
 	source(layer, frame, scale = 1) {
 		let entry = this.#of.get(layer);
 		if (!entry) {
-			entry = { a: -1, b: -1, style: {}, canvas: null, clip: null, source: { image: null, slot: null, version: 0, size: [1, 1], block: [0, 0] } };
+			entry = { a: -1, b: -1, style: {}, canvas: null, clip: null, source: { image: null, slot: null, version: 0, size: [1, 1], block: [0, 0, 0, 0] } };
 			entry.source.slot = entry;
 			this.#of.set(layer, entry);
 		}
@@ -354,7 +367,7 @@ export class Texts {
 			}
 		} else for (const row of content.split("\n")) paragraphs.push(row.split(" ").map((text) => ({ text, isKey: false, isSpoken: false, shown: 1, isCut: false, scale: 1 })));
 
-		const padX = style["background.enabled"] ? style["background.paddingX"] : 0;
+		const [padX] = paddingOf(style);
 		const fitWidth = !isCaption && style["fit.width"] > 0 ? Math.max(1, style["fit.width"] - 2 * padX) : 0;
 		const limit = isCaption ? style["caption.maxWidth"] : fitWidth;
 		const mostLines = !isCaption && fitWidth > 0 ? style["fit.lines"] : 0;
@@ -418,6 +431,10 @@ export class Texts {
 		const metrics = this.#ink.measureText("Hg");
 		const ascent = metrics.fontBoundingBoxAscent ?? metrics.actualBoundingBoxAscent ?? px * 0.8;
 		const descent = metrics.fontBoundingBoxDescent ?? metrics.actualBoundingBoxDescent ?? px * 0.2;
+		// A line stands with what the browser calls the middle of its letters in the middle of its room: so far below that is its base line.
+		this.#ink.textBaseline = "middle";
+		const drop = ascent - (this.#ink.measureText("Hg").fontBoundingBoxAscent ?? ascent - px * 0.28);
+		this.#ink.textBaseline = "alphabetic";
 
 		// Places. A line's words keep the places the browser gives them in the whole line, where that can be asked.
 		let width = 0;
@@ -447,18 +464,24 @@ export class Texts {
 				}
 			}
 			line.width = isEven && !line.isMixed ? this.#width(whole) : x;
+			// Marks, emoji and letters of another font can reach further up and down than this font says.
+			const reach = this.#ink.measureText(whole);
+			line.up = Math.max(ascent, reach.actualBoundingBoxAscent || 0) * line.grow;
+			line.down = Math.max(descent, reach.actualBoundingBoxDescent || 0) * line.grow;
 			if (line.isMixed) reorder(line, made.space);
 			line.pitch = style.lineHeight * px * line.grow;
 			line.top = height;
-			line.base = height + (line.pitch - (ascent + descent) * line.grow) / 2 + ascent * line.grow;
+			line.middle = height + line.pitch / 2;
 			height += line.pitch;
 			width = Math.max(width, line.width);
 		}
+		// The place of the clip is the left edge of a text aligned to the left, the right edge of one to the right, and else its middle.
+		const from = { left: 0, right: 1 }[style.textAlign] ?? 0.5;
 		for (const line of made.lines) {
-			const align = style.textAlign;
-			line.left = align === "left" ? -width / 2 : align === "right" ? width / 2 - line.width : -line.width / 2;
+			line.left = -line.width * from;
 			line.top -= height / 2;
-			line.base -= height / 2;
+			line.middle -= height / 2;
+			line.base = line.middle + drop * line.grow;
 			for (const word of line.words) {
 				// From the left edge of the block; a line from right to left counts from its right end.
 				word.x = line.isRight && !line.isMixed ? line.left + line.width - word.at - word.width : line.left + word.at;
@@ -468,7 +491,7 @@ export class Texts {
 		const one = style.lineHeight * px;
 		const grow = style["fit.grow"];
 		const shift = fitWidth > 0 && grow === "up" ? -(height - one) / 2 : fitWidth > 0 && grow === "down" ? (height - one) / 2 : 0;
-		return { lines: made.lines, px, ascent, descent, width, height, shift, isCaption, count: index };
+		return { lines: made.lines, px, ascent, descent, left: -width * from, width, height, shift, isCaption, count: index };
 	}
 
 	#paint(entry, style, layer, frame, sharp) {
@@ -480,13 +503,12 @@ export class Texts {
 		const ring = Math.max(outer, inner);
 		const hasBox = !!style["background.enabled"];
 		const shape = style["background.shape"];
-		const padX = hasBox ? style["background.paddingX"] : 0;
-		const padY = hasBox ? style["background.paddingY"] : 0;
+		const [padX, padY] = paddingOf(style);
 		const shadowOn = style["shadow.opacity"] > 0;
-		blockOf(made, hasBox ? shape : null, padX, padY, entry.source.block);
+		blockOf(made, padX, padY, entry.source.block);
 		const now = layer.letters;
 		// How far anything can reach out of the block: the picture is as much larger, the same on both sides, so
-		// that its middle stays the middle of the text.
+		// that its middle stays the place of the clip.
 		const widest = lines.reduce((m, l) => l.words.reduce((n, w) => Math.max(n, w.width), m), 0);
 		const swell = Math.max(style["caption.activeScale"] || 1, style["caption.revealPop"] || 1, now ? POP_PAST : 1) - 1;
 		const tall = (made.ascent + made.descent) * lines.reduce((m, l) => Math.max(m, l.grow), 1);
@@ -500,12 +522,14 @@ export class Texts {
 			reachX += Math.abs(style["shadow.offsetX"]) + style["shadow.blur"] * 1.5;
 			reachY += Math.abs(style["shadow.offsetY"]) + style["shadow.blur"] * 1.5;
 		}
-		const halfW = made.width / 2 + reachX + 2;
-		const halfH = made.height / 2 + Math.abs(made.shift) + reachY + 2;
+		const halfW = Math.max(-made.left, made.left + made.width) + reachX + 2;
+		const inkUp = lines.reduce((m, l) => Math.max(m, l.up - l.base, l.base + l.down), made.height / 2);
+		const halfH = inkUp + Math.abs(made.shift) + reachY + 2;
 		let q = sharp;
 		if (2 * halfW * q > MOST || 2 * halfH * q > MOST) q = Math.min(MOST / (2 * halfW), MOST / (2 * halfH));
-		const w = Math.max(1, Math.ceil(2 * halfW * q));
-		const h = Math.max(1, Math.ceil(2 * halfH * q));
+		// Even, so that the place of the clip lies between two pixels and an edge at it is sharp.
+		const w = 2 * Math.max(1, Math.min(MOST / 2, Math.ceil(halfW * q)));
+		const h = 2 * Math.max(1, Math.min(MOST / 2, Math.ceil(halfH * q)));
 		if (!entry.canvas) entry.canvas = makeCanvas(w, h);
 		const canvas = entry.canvas;
 		if (canvas.width !== w || canvas.height !== h) {
@@ -524,7 +548,7 @@ export class Texts {
 		main.clearRect(0, 0, w, h);
 		ink.setTransform(1, 0, 0, 1, 0, 0);
 		ink.clearRect(0, 0, scratch.width, scratch.height);
-		// Frame pixels from the middle of the block; the block itself may stand above or below the middle of the picture.
+		// Frame pixels from the place of the clip; the block may stand above or below it, or beside it.
 		const place = (c) => c.setTransform(q, 0, 0, q, w / 2, h / 2 + made.shift * q);
 		place(main);
 		place(ink);
@@ -538,7 +562,7 @@ export class Texts {
 		const pieces = this.#pieces(made, style, layer);
 		if (hasBox) this.#boxes(main, made, style, pieces, padX, padY);
 
-		const block = { left: -made.width / 2, top: -made.height / 2, width: made.width, height: made.height };
+		const block = { left: made.left, top: -made.height / 2, width: made.width, height: made.height };
 		const paintOf = (css) => {
 			if (!isGradient(css)) return css;
 			const picture = gradientCanvas(css, Math.max(1, Math.ceil(block.width)), Math.max(1, Math.ceil(block.height)));
@@ -573,19 +597,19 @@ export class Texts {
 						// The pen draws the outline; the letters fill in after it.
 						ink.strokeStyle = colour;
 						ink.lineWidth = px * PEN;
-						const drawn = clamp01(p.pen * 2) * px * PEN_LENGTH * p.size;
+						const drawn = Math.min(1, p.pen / PEN_PART) ** PEN_POWER * px * PEN_LENGTH * p.size;
 						ink.setLineDash([drawn, px * PEN_LENGTH * p.size * 2]);
-						ink.globalAlpha = p.alpha * (1 - clamp01(p.pen * 2 - 1));
+						ink.globalAlpha = p.alpha * (1 - filled(p.pen));
 						if (p.maxWidth) ink.strokeText(p.text, p.x, p.base, p.maxWidth);
 						else ink.strokeText(p.text, p.x, p.base);
 						ink.setLineDash([]);
-						ink.globalAlpha = p.alpha * clamp01(p.pen * 2 - 1);
+						ink.globalAlpha = p.alpha * filled(p.pen);
 					}
 					ink.fillStyle = colour;
 					if (p.maxWidth) ink.fillText(p.text, p.x, p.base, p.maxWidth);
 					else ink.fillText(p.text, p.x, p.base);
-				} else if (!(p.pen < 0.5)) {
-					ink.globalAlpha = p.alpha * (p.pen < 1 ? clamp01(p.pen * 2 - 1) : 1);
+				} else if (p.pen > PEN_PART) {
+					ink.globalAlpha = p.alpha * filled(p.pen);
 					ink.strokeStyle = style[`stroke.${pass}.color`];
 					ink.lineWidth = 2 * wide * (p.size === 1 ? 1 : p.size);
 					if (p.maxWidth) ink.strokeText(p.text, p.x, p.base, p.maxWidth);
@@ -683,16 +707,11 @@ export class Texts {
 				}
 			}
 		}
-		const together = now ? (TOGETHER[now.kind] ?? TOGETHER.letters) : 1;
-		const howFar = (unit) => {
-			// Piece `unit` of `units` starts when the share reaches its turn and takes as long as `together` pieces.
-			const span = together / (units + together - 1);
-			const start = unit / (units + together - 1);
-			return clamp01((now.share - start) / span);
-		};
+		const span = now ? Math.min(MOST_SHARE, Math.max(LEAST_SHARE, (TOGETHER[now.kind] ?? TOGETHER.letters) / Math.max(1, units))) : 1;
+		const howFar = (unit) => clamp01((now.share - (units > 1 ? (unit / (units - 1)) * (1 - span) : 0)) / span);
 		for (const line of lines) {
 			const base = line.base;
-			const middle = base - (made.ascent - made.descent) * 0.5 * line.grow;
+			const { middle } = line;
 			for (const word of line.words) {
 				if (word.isCut || word.text === "") continue;
 				const shown = clamp01(word.shown);
@@ -767,8 +786,9 @@ export class Texts {
 					} else if (now.kind === "write-on") {
 						piece.pen = here;
 					} else {
-						piece.alpha *= eased;
-						if (now.motion === "pop") piece.grow *= here >= 1 ? 1 : POP_FROM + (POP_PAST - POP_FROM) * easeOut(Math.min(1, here / 0.7)) - (POP_PAST - 1) * clamp01((here - 0.7) / 0.3);
+						// One that pops is all there long before it stands.
+						piece.alpha *= now.motion === "pop" ? easeOut(Math.min(1, here * 2.5)) : eased;
+						if (now.motion === "pop") piece.grow *= popped(here);
 						else if (now.motion === "blur") piece.blur = px * BLUR * (1 - eased);
 						else piece.dy = px * RISE * (1 - eased);
 					}
@@ -807,8 +827,8 @@ export class Texts {
 			for (const p of pieces) {
 				if (!(p.alpha > 0)) continue;
 				const line = p.word.line;
-				const top = line.base - made.ascent * line.grow;
-				const tall = (made.ascent + made.descent) * line.grow;
+				// As high as the room of its line, so the boxes of two lines touch.
+				const { top, pitch: tall } = line;
 				if (shape === "word") {
 					const g = p.grow;
 					const key = p.word;
@@ -828,7 +848,7 @@ export class Texts {
 				}
 			}
 			for (const [left, top, right, tall, alpha] of byLine.values()) rects.push([left - padX + dx, top - padY + dy, right - left + 2 * padX, tall + 2 * padY, alpha]);
-		} else rects.push([-made.width / 2 - padX + dx, -made.height / 2 - padY + dy, made.width + 2 * padX, made.height + 2 * padY, 1]);
+		} else rects.push([made.left - padX + dx, -made.height / 2 - padY + dy, made.width + 2 * padX, made.height + 2 * padY, 1]);
 
 		const border = style["background.borderWidth"];
 		const draw = (list, alpha) => {
@@ -859,6 +879,23 @@ export class Texts {
 		);
 		for (const r of rects) if (r[4] < 1) draw([r], r[4]);
 	}
+}
+
+/** How far the letters are filled in while `write-on` draws them. */
+const filled = (pen) => easeOut(clamp01((pen - PEN_PART) / (1 - PEN_PART)));
+
+/** How large a piece that pops is. */
+function popped(here) {
+	const at = clamp01(here) * (POP.length - 1);
+	const i = Math.min(POP.length - 2, Math.floor(at));
+	return POP[i] + (POP[i + 1] - POP[i]) * (at - i);
+}
+
+/** The room between a text and the edges of its box, in pixels of the frame: `[across, down]`. */
+function paddingOf(style) {
+	if (!style["background.enabled"]) return [0, 0];
+	const by = style.fontSize / PADDING_SIZE;
+	return [style["background.paddingX"] * by, style["background.paddingY"] * by];
 }
 
 function rounded(ink, x, y, w, h, r) {
@@ -924,13 +961,9 @@ function reorder(line, space) {
  * How large a text stands, in pixels of the frame, into `out`: the lines of its letters, or its box when it has one.
  * Rings and shadows reach further and do not count, nor how much of the text has come so far.
  */
-function blockOf(made, shape, padX, padY, out) {
-	let height = made.height;
-	if (shape === "line" || shape === "word") {
-		// These boxes lie around the letters of each line, not around the room between the lines.
-		const top = Math.min(...made.lines.map((line) => line.base - made.ascent * line.grow));
-		height = Math.max(...made.lines.map((line) => line.base + made.descent * line.grow)) - top;
-	}
+function blockOf(made, padX, padY, out) {
 	out[0] = made.width + 2 * padX;
-	out[1] = height + 2 * padY;
+	out[1] = made.height + 2 * padY;
+	out[2] = made.left + made.width / 2;
+	out[3] = made.shift;
 }

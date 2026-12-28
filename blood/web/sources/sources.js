@@ -98,7 +98,7 @@ export class Sources {
 		}
 	}
 
-	/** How large a text of the last frame stands, `[width, height]` before its own scale, or nothing when it is not in it. */
+	/** How large a text of the last frame stands and where its middle is from the place of its clip, `[width, height, x, y]` before its own scale, or nothing when it is not in it. */
 	block(clip) {
 		return this.#blocks.get(clip) ?? null;
 	}

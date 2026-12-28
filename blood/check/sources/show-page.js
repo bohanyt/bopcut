@@ -399,12 +399,13 @@ report.sizes = ({ text, files, clip, times, font, content }) =>
 			const made = openFilm(await module(), text, { files });
 			const second = await Show.open({ canvas, film: made, address });
 			const out = times.map((seconds) => (second.at(seconds), second.textSizes([clip, "nobody"])));
+			const middle = second.textMiddles([clip, "nobody"]);
 			second.close();
 			made.close();
 			const ink = new OffscreenCanvas(1, 1).getContext("2d");
 			ink.font = font;
 			const { width, fontBoundingBoxAscent, fontBoundingBoxDescent } = ink.measureText(content);
-			return { out, width, tall: fontBoundingBoxAscent + fontBoundingBoxDescent };
+			return { out, middle, width, tall: fontBoundingBoxAscent + fontBoundingBoxDescent };
 		})(),
 	);
 

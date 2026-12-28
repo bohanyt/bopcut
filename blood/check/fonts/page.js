@@ -2,6 +2,7 @@
 
 import { fonts } from "../../web/fonts/fonts.js";
 import { openFilm, Show } from "../../web/sources/show.js";
+import { Texts } from "../../web/sources/text.js";
 
 const report = { ready: false };
 window.check = report;
@@ -58,10 +59,24 @@ report.open = async (text) => {
 	show = await Show.open({ canvas, film, address: () => null, told });
 };
 report.at = (seconds) => show.at(seconds);
-report.edit = (text) => {
-	film.open(text);
-	shown = [];
-	show.changed();
+
+/**
+ * A text by itself that gets another font, as after an edit of its project: whether it has its old picture meanwhile
+ * (`kept`), what the text of another clip has (`other`), and whether a new one comes with the font (`then`).
+ */
+report.swap = async (content, before, after) => {
+	const texts = new Texts();
+	const now = { content, fontSize: 16, fontFamily: before };
+	const layer = { clip: "text", settings: { get: (name, rest) => now[name] ?? rest }, look: { scaleX: 1, scaleY: 1 }, typed: 1, letters: null, words: [] };
+	const paint = (one) => texts.source(one, { width: 640, height: 360 });
+	const { version } = paint(layer);
+	now.fontFamily = after;
+	const kept = paint(layer)?.version === version;
+	const other = paint({ ...layer, clip: "another" });
+	await texts.settled();
+	const then = paint(layer).version === version + 1;
+	texts.close();
+	return { kept, other, then };
 };
 report.own = (list) => fonts.own(list);
 report.here = () => fonts.here();

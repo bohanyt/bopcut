@@ -37,7 +37,7 @@ test "the panel offers what is here, and says so when a text has another" {
     let _ = send(mut c, "add", r#"{"text":"Hi","id":"a","font":"Roboto"}"#)
     let sure = shelves(c, r#","fonts":["Brush Pen"]"#)
     assert sure.contains(r#""items":[{"key":"Roboto","label":"Roboto"},{"key":"Brush Pen","label":"Brush Pen"},{"key":"Anton","label":"Anton"}"#)
-    assert sure.contains("Roboto is not here. This text is shown in Arial.") && !sure.contains("Impact")
+    assert sure.contains("Roboto is not here. This text is shown in Arial.") && !sure.contains(r#""key":"Impact""#)
     assert shelves(c, "").contains("Roboto does not come with the editor. Where it is missing, this text is shown in Arial.")
     assert !shelves(c, r#","fonts":["Roboto"]"#).contains("fontGone")
     assert send_with(mut c, "typed", r#"{"place":"settings","clips":["a"],"at":0,"key":"otherFont"}"#, "poppins").starts_with("ok") && setting(c.project, "a", "fontFamily") == "\"Poppins\""

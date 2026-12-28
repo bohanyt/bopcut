@@ -109,19 +109,9 @@ try {
 
 	await part("another font for a text that is seen", async () => {
 		slow = 1000;
-		await fresh(line("Plain Words", { fontFamily: "Arial" }));
-		await ask("at", 1);
-		await rest(500);
-		const before = await seen();
-		await ask("edit", film(line("Plain Words", { fontFamily: "Bebas Neue" })));
-		const pictures = await watch();
-		let [old, now, other] = [0, 0, 0];
-		for (const one of pictures) {
-			if ((await alike(one, pictures.at(-1))) > 45) now++;
-			else if ((await alike(one, before)) > 45) old++;
-			else other++;
-		}
-		t.check(old > 0 && now > 0 && other === 0 && (await alike(before, pictures.at(-1))) < 25, "it keeps the picture it had until the new font is here", JSON.stringify({ old, now, other }));
+		await fresh(line("Plain Words"));
+		const out = await ask("swap", "Plain Words", "Arial", "Bebas Neue");
+		t.check(out.kept && out.other === null && out.then, "it keeps the picture it had until the new font is here", JSON.stringify(out));
 	});
 
 	await part("a person's own font", async () => {

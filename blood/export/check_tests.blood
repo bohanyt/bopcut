@@ -162,7 +162,7 @@ test "edits that wait for an answer" {
 
 test "refusals of a check say what to send" {
     let p = film(640.0, 360.0, [video("a", 0.0, 4.0)], [], [])
-    assert send(p, "check", r#"{"start":1}"#) == "\"start\" means nothing here. Send one of: from, to, media, words, texts, list."
+    assert send(p, "check", r#"{"start":1}"#) == "\"start\" means nothing here. Send one of: from, to, media, words, texts, fonts, list."
     assert send(p, "check", r#"{"from":4}"#) == "The timeline ends at 4 s. Send a \"from\" before that."
     assert send(p, "check", r#"{"from":2,"to":1}"#) == "\"to\" has to be after \"from\". The timeline is 4 s long."
     assert send(p, "check", r#"{"from":1,"to":1.001}"#) == "That is less than a frame. Send \"from\" and \"to\" further apart; the timeline is 4 s long."

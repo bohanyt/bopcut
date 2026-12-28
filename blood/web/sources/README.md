@@ -47,6 +47,7 @@ show.close();
 | `changed()` | Asks the film for its picture and sounds once more. Call it after every change of the project; it costs one frame. Sound that is already on its way is mixed anew |
 | `forget(name)` | A file has other bytes or is back: it is read again |
 | `textSizes([clip, …])` | How large texts stand in the picture that is shown now, such as for lining them up: `{ clip: [width, height] }`, in pixels of the frame before the clip's own scale. It is the block of letters, or its box when it has one, without outline and shadow, and all of it also while its letters are still coming. A clip that is not in the picture is left out. When a font arrives sizes change: ask again after `"picture"` |
+| `textMiddles([clip, …])` | Where the middle of such a text is from the place of its clip, before its scale and its turn: `{ clip: [x, y] }`, y down. `[0, 0]` for most. The place is the left edge of a text aligned to the left and the right edge of one to the right, as in the first editor, and `fit.grow` moves it up or down |
 | `still({ seconds, width, height, notes })` | That moment as an `ImageBitmap`, with every frame of a video exact. For a cover or a picture for an agent. The canvas is not touched. `notes`, when it is given, is a list that gets what could not be shown |
 | `save({ seconds, type, width, height, times, quality, name })` | That moment as a file: `{ bytes, type, width, height, name, notes }`. `type` is `"png"` or `"jpeg"`, `quality` of a JPEG 0 to 1 (0.92). As large as the film, or `times` that, or with a `width` or a `height`; it keeps the shape of the film, and texts and shapes are painted for that size. `name` is the start of the file's name, such as that of the project: the answer has it with the moment, `My film 02-05-14.png` (minutes, seconds, picture), without signs a system refuses |
 | `export(…)` | See below |
@@ -117,9 +118,10 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 
 **Texts.** The browser sets the letters, so Arabic, Hindi and emoji come out as in any page. The rules are those of `docs/agent`; where they are silent, this is assumed:
 
-- `fontSize` is a share of the height: size × height / 90 pixels. Letter spacing, the padding and offsets of the box, outlines and the blur of a shadow are pixels of the film.
+- `fontSize` is a share of the height: size × height / 90 pixels. Letter spacing, the offsets of the box, outlines and the blur of a shadow are pixels of the film. The padding of the box is too, for a text of size 15, and grows with the size.
 - A corner radius of 100 is half the shorter side.
-- How far letters rise, how soft they start and how large a `pop` gets are of our own making.
+- A line stands with the middle the browser gives its letters in the middle of its room (size × `lineHeight`), and the boxes of lines and words are as high as that room.
+- Letters and words that come one by one: each takes 2/n of the time, between 0.2 and 0.6 (`write-on` 3/n), and they start evenly spread over the rest. That, how far they rise, how soft they start and how large a `pop` gets are measured from pictures of the first editor; `scramble` is of our own making.
 - A word that never comes keeps its room. There is no setting for a glow in the frame; a glow is a layer effect.
 - `texts.widths(list, style, height)` answers how wide each text is in one line, once `texts.ready([style])` has brought its font.
 
