@@ -1,0 +1,489 @@
+// One open project in the server: the module as the log, the project's folder, and who listens.
+//
+// What leaves a room is on the disk first. A step is proposed, the module takes or refuses it in
+// memory, the answer's record is added to steps.log, and only then the writer gets its answer and
+// the others get the step. So a server that stops at any moment has lost nothing it answered, and
+// a writer never holds a step the disk does not.
+//
+// There is one line of work for the disk (`#loop`): records are added in the order the module took
+// them, several at once when they come fast, and a save runs between them, never beside them.
+//
+// Timers exist only while something is owed: one after the last step until the text is saved, one
+// while a write failed until it works again, one while nobody listens until the project is closed.
+// A project that is open and quiet has none, and nothing is asked again and again.
+
+import { whoOf } from "../web/host/host.js";
+import { failure, toBytes } from "../web/host/message.js";
+import { disk as realDisk, whyNotWritten } from "./disk.js";
+import { Refusal, Store } from "./store.js";
+
+const HELD = "Your changes stay in this window and are written as soon as that works again.";
+const REFUSALS_KEPT = 32;
+
+const later = (run, after) => {
+	const timer = setTimeout(run, after);
+	timer.unref?.();
+	return timer;
+};
+
+export class Room {
+	listeners = new Set();
+	/** The number of the last step that is on the disk and went out. */
+	delivered = 0;
+	/** For each writer the count of its last step whose answer went out. */
+	heard = new Map();
+	/** The last refusals of each writer, for one that could not hear them. */
+	refusals = new Map();
+	/** Set while a write fails: `{ why, tries }`. */
+	trouble = null;
+	/** A promise from the moment the room starts to close. */
+	closing = null;
+	/** How often the text was stored. */
+	saves = 0;
+
+	#owed = [];
+	#working = null;
+	#wantSave = false;
+	#sinceSave = 0;
+	#savedPlace;
+	#failed = false;
+	#saveTimer = null;
+	#retryTimer = null;
+	#closeTimer = null;
+
+	constructor({ id, host, store, opened, place, build, options, onClose }) {
+		this.onClose = onClose;
+		this.id = id;
+		this.host = host;
+		this.store = store;
+		this.build = build;
+		this.line = opened.line;
+		this.notes = opened.notes;
+		this.options = options;
+		this.#savedPlace = place;
+		const state = host.state();
+		this.delivered = state.last;
+		this.heard = new Map(state.answered);
+		this.#sinceSave = opened.records.length;
+		this.touch();
+	}
+
+	/** Reads the folder, opens its text in a new module, and plays the steps the log has since. */
+	static async open({ id, store, makeHost, build, options, onClose }) {
+		const opened = await store.open();
+		const host = makeHost();
+		if (host.ready) await host.ready;
+		const at = host.open(opened.text, { as: "log", last: opened.last, answered: opened.answered });
+		if (!at.ok) {
+			host.dispose();
+			throw new Refusal(at.kind === "damage" ? "damage" : "broken", at.why ?? "This project can't be opened.");
+		}
+		const place = host.journal.place;
+		for (const record of opened.records) {
+			const done =
+				record.k === "step"
+					? host.propose(record.body)
+					: record.k === "pass"
+						? host.pass(record.writer, record.seq)
+						: { ok: true };
+			if (!done.ok) {
+				host.dispose();
+				throw new Refusal("broken", `The step log of this project can't be played: ${done.why}`);
+			}
+		}
+		return new Room({ id, host, store, opened, place, build, options, onClose });
+	}
+
+	get unsaved() {
+		return this.host.journal.place !== this.#savedPlace;
+	}
+
+	get held() {
+		return this.#owed.length;
+	}
+
+	/** The timers that are set now, by what they wait for. A quiet project has none. */
+	get waiting() {
+		const out = [];
+		if (this.#saveTimer) out.push("save");
+		if (this.#retryTimer) out.push("retry");
+		if (this.#closeTimer) out.push("close");
+		return out;
+	}
+
+	// What a writer asks
+
+	/**
+	 * Takes a step a writer proposes. The answer comes when the step is on the disk: "accepted"
+	 * with its number, "refused" with the reason, "known", "gap", "bad"; or "held" when the disk
+	 * can't take it now. A held step is not lost: it goes out when the disk works again, and its
+	 * writer keeps it until then.
+	 */
+	propose(step) {
+		if (this.closing) return Promise.resolve(failure("again", "This project is closing here: ask again."));
+		this.touch();
+		const bytes = toBytes(step);
+		const answer = this.host.propose(bytes);
+		if (this.host.broken) {
+			this.#fail();
+			return Promise.resolve(failure("again", "The project is loaded again here: ask again."));
+		}
+		if (!answer.ok || answer.answer === "known" || answer.answer === "gap") return Promise.resolve(answer);
+		const who = whoOf(bytes);
+		// A step nobody could read changed nothing.
+		if (!who) return Promise.resolve(answer);
+		// A step that made the module fail was left out there, and counts as answered.
+		const record = answer.trap
+			? { k: "pass", writer: who.writer, seq: who.seq }
+			: { k: "step", body: bytes };
+		return new Promise((resolve) => {
+			this.#owed.push({ record, answer, who, resolve });
+			this.#work();
+		});
+	}
+
+	/**
+	 * The text as of the last step that went out, for a writer that starts or starts again. It
+	 * waits for the steps that are on their way to the disk.
+	 */
+	async load() {
+		this.touch();
+		while (this.#owed.length) {
+			if (this.closing) throw new Refusal("again", "This project is closing here: ask again.");
+			if (this.trouble) throw new Refusal("trouble", `${this.trouble.why} The project can't be loaded until that works again.`);
+			await this.#work();
+		}
+		if (this.closing) throw new Refusal("again", "This project is closing here: ask again.");
+		const save = this.host.save();
+		if (!save.ok) {
+			if (this.host.broken) this.#fail();
+			throw new Refusal("again", "The project is loaded again here: ask again.");
+		}
+		return {
+			head: { v: 1, build: this.build, line: this.line, last: save.last, answered: save.answered },
+			text: save.text,
+		};
+	}
+
+	/**
+	 * A writer starts to listen. `send(head, body)` gets what happens, in its order:
+	 *   { e: "step", number }, with the step's bytes
+	 *   { e: "refused", seq, why, … }   this writer's own step was not taken
+	 *   { e: "ready", last, answered, refused, … }   it has every step up to `last` now
+	 *   { e: "load", why }     it can't follow from where it is: load the text, then listen again
+	 *   { e: "trouble", why } and { e: "fine" }   the disk
+	 *   { e: "again" }         the project closes here: listen again
+	 * `after` is the number of the last step the writer has, `line` the line of steps it follows.
+	 * Answers a function that ends the listening.
+	 */
+	join({ writer, after = 0, line, send }) {
+		if (this.closing) {
+			send({ e: "again" });
+			return () => {};
+		}
+		this.touch();
+		const since = line === this.line && after <= this.delivered ? this.host.since(after) : null;
+		if (!since?.ok || after < since.first) {
+			const changed = line !== this.line && this.notes.find((note) => note.kind === "changedOutside");
+			send({ e: "load", why: changed ? changed.why : "This window was away for too long to follow step by step." });
+			return () => {};
+		}
+		const listener = { writer, at: after, send };
+		for (const { number, step } of since.steps) {
+			if (number > this.delivered) break;
+			this.#sendStep(listener, number, step);
+		}
+		send({
+			e: "ready",
+			line: this.line,
+			last: listener.at,
+			answered: this.heard.get(writer) ?? 0,
+			refused: this.refusals.get(writer) ?? [],
+			...(this.trouble && { trouble: `${this.trouble.why} ${HELD}` }),
+			...(this.notes.length && { notes: this.notes }),
+		});
+		this.listeners.add(listener);
+		clearTimeout(this.#closeTimer);
+		this.#closeTimer = null;
+		return () => {
+			if (!this.listeners.delete(listener)) return;
+			this.touch();
+		};
+	}
+
+	/** Stores the text now, and answers when it is on the disk: `{ ok, last }`, or the trouble. */
+	async flush() {
+		for (let round = 0; round < 8; round += 1) {
+			if (this.closing) return failure("again", "This project is closing here.");
+			if (!this.#owed.length && !this.unsaved) return { ok: true, last: this.delivered };
+			this.#wantSave = true;
+			await this.#work();
+			if (this.trouble) return failure("trouble", this.trouble.why);
+		}
+		return failure("trouble", "The project keeps changing faster than it is stored.");
+	}
+
+	/** A sign of life: a project nobody listens to is closed some time after the last one. */
+	touch() {
+		clearTimeout(this.#closeTimer);
+		this.#closeTimer = null;
+		if (this.closing || this.listeners.size) return;
+		const { closeAfter } = this.options;
+		if (closeAfter === null || closeAfter === undefined || closeAfter === Infinity) return;
+		this.#closeTimer = later(() => {
+			this.#closeTimer = null;
+			if (!this.listeners.size) this.close();
+		}, closeAfter);
+	}
+
+	/**
+	 * Stores what is owed, tells the listeners to come again, and lets go of the module. What the
+	 * disk does not take now stays with its writers, who send it again.
+	 */
+	close() {
+		if (this.closing) return this.closing;
+		clearTimeout(this.#saveTimer);
+		clearTimeout(this.#retryTimer);
+		clearTimeout(this.#closeTimer);
+		this.#saveTimer = null;
+		this.#retryTimer = null;
+		this.#closeTimer = null;
+		let done;
+		this.closing = new Promise((resolve) => {
+			done = resolve;
+		});
+		(async () => {
+			try {
+				if (this.#working) await this.#working;
+				for (let round = 0; round < 4 && !this.#failed; round += 1) {
+					if (!this.#owed.length && !this.unsaved) break;
+					this.#wantSave = true;
+					await this.#run();
+					if (this.trouble) break;
+				}
+			} finally {
+				for (const entry of this.#owed.splice(0))
+					entry.resolve(failure("again", "This project closed here before the step was written: send it again."));
+				for (const listener of this.listeners) listener.send({ e: "again" });
+				this.listeners.clear();
+				this.host.dispose();
+				this.onClose?.(this);
+				done();
+			}
+		})();
+		return this.closing;
+	}
+
+	// The disk
+
+	#work() {
+		if (this.closing) return this.#working ?? Promise.resolve();
+		return this.#run();
+	}
+
+	#run() {
+		clearTimeout(this.#retryTimer);
+		this.#retryTimer = null;
+		if (!this.#working)
+			this.#working = this.#loop().finally(() => {
+				this.#working = null;
+				this.#after();
+			});
+		return this.#working;
+	}
+
+	async #loop() {
+		for (;;) {
+			if (this.#failed) return;
+			if (this.#owed.length) {
+				const batch = this.#owed.slice();
+				try {
+					await this.store.append(batch.map((entry) => entry.record));
+				} catch (error) {
+					this.#troubled(error, batch);
+					return;
+				}
+				this.#owed.splice(0, batch.length);
+				this.#fine();
+				for (const entry of batch) this.#deliver(entry);
+				continue;
+			}
+			if (!this.#wantSave) return;
+			// Nothing is owed: the module holds exactly what the disk has.
+			if (!this.unsaved) {
+				this.#wantSave = false;
+				continue;
+			}
+			const save = this.host.save();
+			if (!save.ok) {
+				this.#fail();
+				return;
+			}
+			try {
+				await this.store.save(save.text, { last: save.last, answered: save.answered });
+			} catch (error) {
+				this.#troubled(error, []);
+				return;
+			}
+			this.host.saved(save);
+			this.#savedPlace = save.place;
+			this.#sinceSave = 0;
+			this.#wantSave = false;
+			this.saves += 1;
+			clearTimeout(this.#saveTimer);
+			this.#saveTimer = null;
+			this.#fine();
+		}
+	}
+
+	#after() {
+		if (this.closing || this.#failed) return;
+		if (this.trouble) {
+			const waits = this.options.retry;
+			const wait = waits[Math.min(this.trouble.tries, waits.length) - 1];
+			this.#retryTimer = later(() => {
+				this.#retryTimer = null;
+				this.#work();
+			}, wait);
+		} else if (this.#owed.length || this.#wantSave) this.#work();
+	}
+
+	#deliver({ answer, who, resolve }) {
+		const { step, ...rest } = answer;
+		this.heard.set(who.writer, Math.max(this.heard.get(who.writer) ?? 0, who.seq));
+		if (answer.answer === "accepted") {
+			this.delivered = answer.number;
+			for (const listener of this.listeners) this.#sendStep(listener, answer.number, step);
+		} else {
+			const { v, ok, answer: said, trap, writer, ...why } = rest;
+			const told = { seq: who.seq, ...why };
+			const kept = this.refusals.get(who.writer) ?? [];
+			kept.push(told);
+			this.refusals.set(who.writer, kept.slice(-REFUSALS_KEPT));
+			for (const listener of this.listeners)
+				if (listener.writer === who.writer) listener.send({ e: "refused", ...told });
+		}
+		this.#sinceSave += 1;
+		if (this.#sinceSave >= this.options.saveEvery) this.#wantSave = true;
+		else this.#saveLater();
+		resolve(rest);
+	}
+
+	#sendStep(listener, number, step) {
+		if (number <= listener.at) return;
+		listener.at = number;
+		listener.send({ e: "step", number }, step);
+	}
+
+	#saveLater() {
+		const { saveAfter } = this.options;
+		clearTimeout(this.#saveTimer);
+		this.#saveTimer = null;
+		if (this.closing || saveAfter === null || saveAfter === undefined || saveAfter === Infinity) return;
+		this.#saveTimer = later(() => {
+			this.#saveTimer = null;
+			this.#wantSave = true;
+			this.#work();
+		}, saveAfter);
+	}
+
+	#troubled(error, batch) {
+		const why = whyNotWritten(error);
+		for (const entry of batch) {
+			if (entry.held) continue;
+			entry.held = true;
+			const { resolve } = entry;
+			entry.resolve = () => {};
+			resolve({ v: 1, ok: true, answer: "held", why: `${why} ${HELD}` });
+		}
+		const news = this.trouble?.why !== why;
+		this.trouble = { why, tries: (this.trouble?.tries ?? 0) + 1, error };
+		if (news) for (const listener of this.listeners) listener.send({ e: "trouble", why: `${why} ${HELD}` });
+	}
+
+	#fine() {
+		if (!this.trouble) return;
+		this.trouble = null;
+		for (const listener of this.listeners) listener.send({ e: "fine" });
+	}
+
+	/** The module can't go on with this project. Everything answered is on the disk: close, and the next call opens it from there. */
+	#fail() {
+		this.#failed = true;
+		this.close();
+	}
+}
+
+const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
+
+/** The open projects of a server, each in its folder under `root`. */
+export class Rooms {
+	#rooms = new Map();
+
+	/**
+	 * `makeHost()` answers a new host for one project (web/host/host.js); `build` is the hash of
+	 * its module. Times are in milliseconds:
+	 *   saveAfter   the text is stored this long after the last step (the steps themselves are on
+	 *               the disk at once), and at the latest after `saveEvery` steps
+	 *   closeAfter  a project nobody listens to is closed this long after its last call
+	 *   retry       the waits between tries while a write fails; the last one repeats
+	 * `disk` stands in for the files (disk.js), for checks.
+	 */
+	constructor({ root, makeHost, build, disk = realDisk, saveAfter = 1500, saveEvery = 512, closeAfter = 30000, retry = [250, 500, 1000, 2000, 5000, 10000] }) {
+		this.root = root.replace(/[\\/]+$/, "");
+		this.makeHost = makeHost;
+		this.build = build;
+		this.makeStore = (folder) => new Store(folder, { disk });
+		this.options = { saveAfter, saveEvery, closeAfter, retry };
+	}
+
+	folderOf(id) {
+		if (typeof id !== "string" || !ID.test(id)) throw new Refusal("call", "This is no name of a project.");
+		return `${this.root}/${id}`;
+	}
+
+	/** The room of a project, opened when it is not open. */
+	async open(id) {
+		const folder = this.folderOf(id);
+		for (;;) {
+			let pending = this.#rooms.get(id);
+			if (!pending) {
+				const forget = () => {
+					if (this.#rooms.get(id) === made) this.#rooms.delete(id);
+				};
+				const made = Room.open({
+					id,
+					store: this.makeStore(folder),
+					makeHost: this.makeHost,
+					build: this.build,
+					options: this.options,
+					onClose: forget,
+				});
+				pending = made;
+				this.#rooms.set(id, made);
+				made.catch(forget);
+			}
+			const room = await pending;
+			if (!room.closing) return room;
+			await room.closing;
+			if (this.#rooms.get(id) === pending) this.#rooms.delete(id);
+		}
+	}
+
+	/** How many projects are open. */
+	get size() {
+		return this.#rooms.size;
+	}
+
+	/** Stores and closes every open project. */
+	async close() {
+		const all = [...this.#rooms.values()];
+		this.#rooms.clear();
+		await Promise.all(
+			all.map(async (pending) => {
+				const room = await pending.catch(() => null);
+				await room?.close();
+			}),
+		);
+	}
+}

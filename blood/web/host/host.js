@@ -418,10 +418,7 @@ export class Host {
 		if (head.kind === "trap") {
 			// The step is left out. It counts as answered, so that its writer goes on after it.
 			const who = whoOf(toBytes(step));
-			if (who) {
-				const pass = encodeCall("pass", who);
-				if (this.#ask("pass", pass).head.ok) this.journal.add("pass", pass, true);
-			}
+			if (who) this.pass(who.writer, who.seq);
 			return {
 				v: head.v,
 				ok: true,
@@ -435,6 +432,18 @@ export class Host {
 		if (head.answer !== "known" && head.answer !== "gap")
 			this.journal.add("propose", bytes, true);
 		return head.answer === "accepted" ? { ...head, step: body } : head;
+	}
+
+	/**
+	 * The step `seq` of `writer` counts as answered without being taken, so that the writer goes on
+	 * after it. `propose` does this for a step that made the module trap; a server that plays its
+	 * stored steps again after a start does it for the same steps.
+	 */
+	pass(writer, seq) {
+		const bytes = encodeCall("pass", { writer, seq });
+		const { head } = this.#ask("pass", bytes);
+		if (head.ok) this.journal.add("pass", bytes, true);
+		return head;
 	}
 
 	/**

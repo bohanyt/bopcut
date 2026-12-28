@@ -1,0 +1,37 @@
+// The server's side of a project's steps. A server that already runs mounts this; nothing here
+// listens or runs by itself.
+//
+//   const rooms = await startRooms({ wasm, root });       // wasm: the bytes of core.wasm
+//   const steps = handler(rooms);                         // (request, response) => was it for the steps
+//   …on shutdown:  await rooms.close();
+//
+// Code in the server that changes a project (an agent's operations) takes a seat like any writer:
+//
+//   const seat = new Seat({ host: new Host(compiled), link: directLink(rooms, id), writer: "agent-1", mode: "strict" });
+//   await seat.join();
+
+import { Host } from "../web/host/host.js";
+import { compile } from "../web/host/module.js";
+import { Rooms } from "./room.js";
+
+export { whyNotWritten } from "./disk.js";
+export { handler, serve } from "./http.js";
+export { directLink, httpLink } from "./link.js";
+export { Room, Rooms } from "./room.js";
+export { Seat } from "./seat.js";
+export { adoptProject, makeProject, originalChanged, Refusal, Store } from "./store.js";
+
+/**
+ * The open projects of a server whose folders are under `root`, each in a module of its own made
+ * from `wasm`. The other options are those of `Rooms`.
+ */
+export async function startRooms({ wasm, root, ...options }) {
+	const compiled = await compile(wasm);
+	return new Rooms({
+		root,
+		build: compiled.hash,
+		// The log's journal is cut by its saves, not by a count of calls.
+		makeHost: () => new Host(compiled, { checkpointAfter: 0 }),
+		...options,
+	});
+}

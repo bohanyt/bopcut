@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the module and runs every check of the host against it:
+# Builds the module and runs every check of the host and of the server against it:
 #   sh blood/web/host/tests/run.sh
 # Needs the Blood compiler with Clang and wasm-ld (check/install-compiler.sh), and Node 20 or newer.
 # BLOOD_DB has to name a folder outside the repository. Every stage runs even when one before it
@@ -39,6 +39,8 @@ stage "what the two modules export" node web/host/tests/exports.mjs "$out/core.w
 stage "the host on the stand-in" env CORE_WASM= TRAPS=1000 node --test "web/host/tests/*.test.mjs"
 stage "the host on the module that ships" env CORE_WASM=$out/core.wasm node --test --test-name-pattern="$NO_TRAP" web/host/tests/host.test.mjs web/host/tests/memory.test.mjs
 stage "the host on the module of the checks" env CORE_WASM=$out/core-check.wasm node --test "web/host/tests/*.test.mjs"
+stage "the server on the stand-in" env CORE_WASM= node --test "server/tests/*.test.mjs"
+stage "the server on the module of the checks" env CORE_WASM=$out/core-check.wasm node --test "server/tests/*.test.mjs"
 stage "a crash file plays in the VM" crash_in_vm
 stage "the tests of core and project" blood test core project
 echo
