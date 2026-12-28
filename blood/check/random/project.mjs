@@ -35,12 +35,15 @@ export const FILES = [
 
 /** `random` makes one a little different from the next: what is locked, closes gaps, or lies in space. */
 export function busy(random) {
+	const closes = random.below(2) === 0;
+	// A project that closes gaps has none on its main track.
+	const last = closes ? 14 : 13;
 	const words = ["Wait", "what", "was", "that"].map((text, i) => ({ text, start: i * 0.4, end: i * 0.4 + 0.35, ...(i === 2 ? { highlight: true } : {}) }));
 	const main = track("main", "video", [
 		film("take", 0, 4, { effects: [{ id: "e1", type: "blur", params: { intensity: 12 }, enabled: true }, { id: "e2", type: "glow", params: {}, enabled: true }], params: { volume: -3 } }),
 		film("next", 4, 8, { isSourceAudioEnabled: false, masks: [{ id: "m1", type: "ellipse", params: { width: 0.5, height: 0.5 } }] }, 8),
 		clip("photo", "image", 8, 11, { mediaId: "photo", params: { "box.shape": 1, "box.fit": "cover" } }),
-		film("fast", 11, 13, { retime: { rate: 2 }, trimEnd: 25 * S }, 1, "phone"),
+		film("fast", 11, last, { retime: { rate: 2 }, trimEnd: (29 - 2 * (last - 11)) * S }, 1, "phone"),
 		clip("inside", "compound", 14, 17, { sceneId: "inner", sourceDuration: 4 * S, trimEnd: S }),
 		clip("cams", "compound", 17, 21, { sceneId: "cameras", angle: "cam-2", sourceDuration: 6 * S, trimEnd: 2 * S }),
 	]);
@@ -88,6 +91,6 @@ export function busy(random) {
 		metadata: { id: "p", name: "Made up", duration: 21 * S, createdAt: STAMP, updatedAt: STAMP },
 		scenes: [first, inner, cameras, other],
 		currentSceneId: "s",
-		settings: { fps: random.below(3) === 0 ? { numerator: 30000, denominator: 1001 } : { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 }, ripplesMain: random.below(2) === 0, background: { type: "color", color: "#000000" } },
+		settings: { fps: random.below(3) === 0 ? { numerator: 30000, denominator: 1001 } : { numerator: 30, denominator: 1 }, canvasSize: { width: 1920, height: 1080 }, ripplesMain: closes, background: { type: "color", color: "#000000" } },
 	});
 }

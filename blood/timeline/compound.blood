@@ -237,7 +237,7 @@ pub fn open_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
         // compound clip was.
         let is_main = is_shown || (camera.is_none() && inner.origin.is_none() && v.rows[r].layer == .Main)
         let came: Option<str> = if is_main { .Some(own.id.clone()) } else if inner.origin is .Some(o) { o.sources.text(t.id) } else { .None }
-        let row = back_row(s, mut w, mut ids, came, kind, fresh, state, least, home_row)
+        let row = back_row(s, mut w, mut ids, came, kind, if v.rows[r].layer == .Main { "" } else { t.name.clone() }, fresh, state, least, home_row)
         if kind != .Audio { least = order_of(w, row) + 1 }
         for new in move fresh {
             let k = put_new(mut w, move new, row)
@@ -282,8 +282,8 @@ priv fn outside_clip(inner: project.Scene, v: Work, k: u64, c: project.Clip, fro
 }
 
 /// The track `came` when it takes the clips as they were, else a new one at its place, or where the compound
-/// clip was.
-priv fn back_row(s: project.Scene, mut w: Work, mut ids: Ids, came: Option<str>, kind: project.TrackKind, clips: Vec<project.Clip>, state: Switches, least: u64, home_row: u64) -> u64 {
+/// clip was. One that comes back after its track went has the `name` of the track inside.
+priv fn back_row(s: project.Scene, mut w: Work, mut ids: Ids, came: Option<str>, kind: project.TrackKind, name: str, clips: Vec<project.Clip>, state: Switches, least: u64, home_row: u64) -> u64 {
     let sound = kind == .Audio
     let old: Option<u64> = if came is .Some(id) { w.rows.find_index({ r => r.id == id && r.kind == kind }) } else { .None }
     if old is .Some(row) {
@@ -300,6 +300,7 @@ priv fn back_row(s: project.Scene, mut w: Work, mut ids: Ids, came: Option<str>,
         t.muted = state.muted
         t.hidden = state.hidden && !sound
         t.audio_fx = state.fx.clone()
+        if old.is_none() && !name.is_empty() { t.name = name.clone() }
         w.rows[row].track = .Some(Box.new(move t))
     }
     row

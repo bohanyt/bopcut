@@ -109,7 +109,8 @@ priv fn row_index(w: Work, at: Spot, kind: project.TrackKind) -> u64 fails { Ref
 /// Moves clips by the same time, no clip before 0. `to` says where the first of them goes; the others go as
 /// many tracks up or down, or stay on theirs where that is no track for them. Without `to` all stay on their
 /// tracks. A track that closes up does so for a clip that leaves it; while all do, what comes after clips that
-/// go earlier on their track goes along as far as it can.
+/// go earlier on their track goes along as far as it can. While the main track closes gaps, clips that go behind
+/// all others there come right after them.
 pub fn move_clips(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by: tempo.Time, to: Option<Where>) -> Vec<project.Edit> fails { Refusal } {
     let w = work_on(s)
     let moving = pick(s, w, clips)?
@@ -131,6 +132,13 @@ pub fn move_clips(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by:
         }
         .Some(.Auto) => move_to_new(s, mut w, mut ids, moving, .None),
     }
+    if how.ripple == .Main && goes_behind(w, moving) {
+        let first = w.pieces[moving[0]].start
+        for i in moving { first = first.min(w.pieces[i].start) }
+        let put = insert_on_main(s, how, mut ids, clips, first)?
+        let Inserted { edits, .. } = move put
+        return edits
+    }
     if how.by == .Person || ripples(how, .Main) || s.tracks.main.clips.is_empty() { lead_from_start(mut w, moving) }
     for i in moving {
         let was = w.pieces[i].was
@@ -139,6 +147,19 @@ pub fn move_clips(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by:
     }
     if how.ripple == .All { close_behind(s, how, mut w, moving, w.pieces[moving[0]].start.sub(old_clip(s, w, moving[0]).start)) }
     finish(s, how, mut ids, move w)?
+}
+
+/// Whether all of `moving` are on the main track now, behind every other clip of it.
+priv fn goes_behind(w: Work, moving: Vec<u64>) -> bool {
+    let main = main_row(w)
+    let end = tempo.Time.ZERO
+    let has_others = false
+    for i in on_row(w, main) {
+        if moving.contains(i) { continue }
+        has_others = true
+        end = end.max(end_of(w.pieces[i]))
+    }
+    has_others && !moving.any({ i => w.pieces[i].row != main || w.pieces[i].start < end })
 }
 
 /// Moves what comes after `moving` on their tracks by as much, but not over the clip before it. A locked clip and

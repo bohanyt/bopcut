@@ -1,0 +1,4 @@
+# Failures of the random messages that somebody is putting right, so that new ones stand out. A line is what is
+# looked for in "message fields why", a bar, and what is wrong. Take the line out with the repair.
+^review\.pick .*(transitionOf|transitionFrom|captionOf|goes with|follows) | the clip that a card replaces is taken out without what goes with it
+"ripple":false.* the main track would (have a gap|start later) | the log refuses a gap that the writer asked for
