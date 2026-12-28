@@ -7,6 +7,11 @@ import fs from "node:fs";
 import { register } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { areasOf } from "../../server/blocks/areas.js";
+import { readBuilding } from "../../server/blocks/building.js";
+import { looksOf, readPack } from "../../server/blocks/looks.js";
+import { buildingGlb } from "../../server/blocks/model.js";
+import { MADE_GAME, madeHouse, madeJar } from "../../server/tests/made-blocks.mjs";
 import { dice, ODD_PARTS, person } from "./made-up.mjs";
 import { model, scene } from "./scenes.mjs";
 
@@ -23,7 +28,10 @@ const check = (isRight, what, more = "") => {
 	console.log(`${isRight ? "ok    " : "FAILS "} ${what}${more ? `: ${more}` : ""}`);
 };
 
-const files = { "plain.glb": person(), "odd.glb": person({ bones: "odd", size: 100 }), "caller.glb": person({ holds: ["Phone"] }), "dice.glb": dice() };
+const house = readBuilding(madeHouse());
+const looks = looksOf("made up", [readPack(madeJar(MADE_GAME))]);
+const inside = areasOf(house, looks).find(({ name }) => name === "inside");
+const files = { "room.glb": Buffer.from(buildingGlb(house, looks, inside).glb), "plain.glb": person(), "odd.glb": person({ bones: "odd", size: 100 }), "caller.glb": person({ holds: ["Phone"] }), "dice.glb": dice() };
 const list = Object.keys(files).map((id) => ({ id, model: true, silent: true }));
 const wasm = (await WebAssembly.instantiate(fs.readFileSync(path.join(scratch, "core.wasm")), {})).instance.exports;
 wasm._initialize?.();
@@ -91,6 +99,10 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 	const { acted: lateActed } = await act([late], [{ who: "ann", do: "wave", when: 1.5 }]);
 	const seconds = Object.values(lateActed.ann).flatMap((rows) => rows.map(([second]) => second));
 	check(Math.min(...seconds) === 0 && most(seconds) <= 3.001, "keyframes have the seconds of the clip", `${Math.min(...seconds)} to ${most(seconds)}`);
+	const { notes: unseen } = await act([late], [{ who: "ann", do: "wave", when: 0.5 }]);
+	check(/^actions\[0\]: wave takes [\d.]+ s, and the first 0\.5 s of it is not seen: the clip of ann is there from 1 to 4 s$/.test(unseen[0]) && unseen.length === 1, "what of a gesture is outside the clip is told", unseen[0]);
+	const { notes: seated } = await act([model("ann", "plain.glb", {}, { start: 3, seconds: 1 })], [{ who: "ann", do: "sit", when: 0 }]);
+	check(/^actions\[0\]: sit is over at .*: only how it leaves them is seen$/.test(seated[0]), "one who sat down before is seen sitting", seated[0]);
 	const lateHand = (await limbs(having([late], lateActed), ["ann.HandR"], 1))["ann.HandR"];
 	const raised = (moments) => moments.find(([, [, y]]) => y > head)[0];
 	check(Math.abs(raised([...lateHand]) - raised(hand) - 1) < 0.11, "a clip that begins later waves when the scene says", `up at ${raised([...lateHand])} s, a second earlier at ${raised(hand)} s`);
@@ -145,19 +157,65 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 	const { acted: talks } = await act([ann], [{ who: "ann", do: "nod", when: 2 }], { lines: [{ who: "ann", says: "hello there" }], words });
 	const mouth = Object.entries(talks.ann).filter(([setting]) => /^part\.Mouth\./.test(setting)).flatMap(([, rows]) => rows.map(([second]) => second)).filter((second) => second > 0);
 	check(mouth.length > 3 && Math.min(...mouth) > 0.2 && Math.min(...mouth) < 0.9, "a mouth moves with the words that were heard", `${mouth.length} keyframes from ${Math.min(...mouth)} s`);
+	// A scene that plays its kept script again is asked with the answer's lines, not the message's.
+	const kept = await ask([ann], { needs: ["acted"], people: ["ann"], actions: [{ who: "ann", do: "nod", when: 2 }], words, lines: [{ who: "ann", says: "hello there" }] }, { again: true });
+	check(JSON.stringify(kept.acted) === JSON.stringify(talks), "the script a scene has kept gives the same");
 	const caller = model("ann", "caller.glb", { x: -60 });
 	const { acted: calls } = await act([caller], [{ who: "ann", do: "take-out", what: "Phone", when: 1 }]);
 	const shown = calls.ann["part.Phone.visible"];
 	check(shown?.length === 2 && shown[0][1] === false && shown[1][1] === true && Math.abs(shown[1][0] - 1) < 0.4, "a thing its file has is seen from when it is taken out", JSON.stringify(shown));
 }
 {
+	// In a room of a building: its file says where the chest is. The room is moved, turned and made larger, and so is
+	// everybody in it.
+	const [turnY, size] = [25, 1.5];
+	const room = model("room", "room.glb", { modelPlacement: "file", modelScale: size, x: 40, z: -30, turnY });
+	const by = (turnY * Math.PI) / 180;
+	const placed = ({ x, z }) => [40 * unit + (x * Math.cos(by) + z * Math.sin(by)) * size, (-x * Math.sin(by) + z * Math.cos(by)) * size - 30 * unit];
+	const [x, z] = placed(inside.spots.middle);
+	const one = model("ann", "plain.glb", { modelPlacement: "file", modelScale: size, x: x / unit, z: z / unit, turnY });
+	const { acted, notes } = await act([room, one], [{ who: "ann", do: "walk", to: "chest", when: 0.3, until: 2 }, { who: "ann", do: "look", at: "chest", when: 2.4 }]);
+	const { "ann.ShinR": right, "ann.ShinL": left, "ann.Head": head } = await limbs(having([room, one], acted), ["ann.ShinR", "ann.ShinL", "ann.Head"]);
+	const feet = [0, 2].map((axis) => (at(right, 3.9)[axis] + at(left, 3.9)[axis]) / 2);
+	const wanted = placed(inside.spots.chest);
+	const off = Math.hypot(feet[0] - wanted[0], feet[1] - wanted[1]);
+	check(off < 0.2 * size && !acted.room && !notes.length, "in a room of a building one walks to its chest by name", `${off.toFixed(2)} units off, after ${Math.hypot(wanted[0] - x, wanted[1] - z).toFixed(2)}${notes.length ? `; ${notes}` : ""}`);
+	check(at(head, 3.9)[1] > 1, "and stands there");
+	const lost = await said(act([room, one], [{ who: "ann", do: "walk", to: "attic", when: 1 }]));
+	check(/attic/.test(lost) && /chest/.test(lost) && /door/.test(lost), "the places of the room are told", lost.slice(0, 200));
+}
+{
+	// A card goes from hand to hand. It is a clip of its own, and is where the hand is that has it.
+	const actions = [{ who: "ann", do: "take-out", what: "Card", when: 0.5 }, { who: "ann", do: "give", at: "ben", when: 1.6 }];
+	const things = [{ name: "Card", model: "dice.glb", size: 0.3 }];
+	const cards = (carried) => carried.map((each, i) => model(`card${i}`, each.media, each.params, { start: each.start, seconds: each.seconds, name: each.name }));
+	const { acted, carried, notes } = await act([ann, ben], actions, { odd: ["ben"], people: ["ann", "ben"], things });
+	check(carried.length === 1 && carried[0].start > 0.5 && carried[0].start + carried[0].seconds > 3.99 && !notes.length, "a thing in a hand is a clip from when it is taken out", `${carried[0].start} s, for ${carried[0].seconds} s`);
+	const clips = [...having([ann, ben], acted), ...having(cards(carried), { card0: carried[0].acted })];
+	const { points } = await ask(clips, { needs: ["points"], of: ["card0.dice", "ann.skin_of_HandR", "ben.skin_of_HandR"], from: 1, until: 3.9 });
+	const [card, hers, his] = Object.values(points).map((rows) => new Map(rows.map(([second, x, y, z]) => [second, [x * unit, y * unit, z * unit]])));
+	const off = (hand, from, until) => most([...card].filter(([second]) => second >= from && second <= until).map(([second, place]) => apart(place, hand.get(second))));
+	check(off(hers, 1, 1.6) < 0.3 && off(his, 2.8, 3.9) < 0.3, "it is in one hand, and then in the other", `at most ${off(hers, 1, 1.6).toFixed(2)} and ${off(his, 2.8, 3.9).toFixed(2)} units from its middle`);
+	const passing = [...card].filter(([second]) => second > 2.1 && second < 2.8).map(([, place]) => place);
+	const step = most(passing.slice(1).map((place, i) => apart(place, passing[i])));
+	check(step < 0.2, "from hand to hand without a jump", `${step.toFixed(2)} units in 0.05 s at most`);
+	// The clip of the last time is there when they act again: it goes away with that acting, and is no thing of the scene.
+	const again = await act(clips.map((clip) => (clip.id === "card0" ? { ...clip, params: { ...clip.params, "model.carried": true } } : clip)), actions, { odd: ["ben"], people: ["ann", "ben"], things });
+	check(JSON.stringify(again.carried) === JSON.stringify(carried), "acted again, it is carried again");
+	const idle = await act([ann], [{ who: "ann", do: "wave", when: 1 }], { things });
+	check(!idle.carried && /^Card is in nobody's hand/.test(idle.notes[0]), "a thing nobody takes is not shown, and that is said", idle.notes[0]);
+}
+{
 	const wave = [{ who: "ann", do: "wave", when: 0.5 }];
 	const reasons = [
+		["a wave before the clip is there", act([model("ann", "plain.glb", {}, { start: 3, seconds: 1 })], wave), /^This cannot be acted\. actions\[0\]: wave goes from 0\.5 to [\d.]+ s, and the clip of ann is there from 3 to 4 s\.$/],
+		["and one after it", act([model("ann", "plain.glb", {}, { start: 0, seconds: 1 }), ben], [{ ...wave[0], when: 2 }]), /wave begins at 2 s, and the clip of ann is there from 0 to 1 s/],
 		["one without joints", act([model("ann", "dice.glb")], wave), /^"ann" cannot act: /],
 		["one who lies", act([model("ann", "plain.glb", { turnX: 80 })], wave), /^"ann" leans or lies\. Stand them upright first\.$/],
 		["one who is attached to a clip", act([{ ...ann, attachedTo: { to: ["ben"] } }, ben], wave), /^"ann" is attached to another clip/],
 		["a thing the file has not", act([ann], [{ who: "ann", do: "take-out", what: "Phone", when: 1 }]), /has no Phone to hold/],
-		["things of one's own", act([ann], wave, { things: [{ name: "key", file: "key.glb" }] }), /^"things" cannot be put into hands here yet/],
+		["a thing with fields it has not", act([ann], wave, { things: [{ name: "Key", model: "dice.glb", hue: 3, grip: "teeth" }] }), /things\[0\] has no hue: .*things\[0\]\.grip: pinch /],
+		["a thing whose name is taken", act([ann], wave, { things: [{ name: "Ann", model: "dice.glb" }] }), /things\[0\]\.name: Ann is in this scene already/],
 		["somebody who is not there", act([ann], [{ who: "ann", do: "tap", at: "cid", when: 1 }]), /cid/],
 	];
 	for (const [what, work, wanted] of reasons) {

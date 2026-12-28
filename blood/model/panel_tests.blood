@@ -1,0 +1,149 @@
+namespace model
+
+/// The parts the page gets, as "kind key=side" each, with "+" or "-" for the mark of a keyframe.
+priv fn seen_of(reply: feature.Reply) -> str {
+    let said = match reply { .Says { values, .. } => values.clone(), .Refuses { why } => return why.clone(), _ => return "no panel" }
+    let doc = std.json.Doc.parse(said) catch { _bad => return "no JSON: ${said}" }
+    let list = doc.root().get("parts") ?? return "no parts"
+    let out: Vec<str> = []
+    for i in 0..list.len() {
+        let n = list.at(i) ?? continue
+        let mark = match said_of(n, "keyed") { "on" => "+", "off" => "-", _ => "" }
+        out.push("${said_of(n, "kind")} ${said_of(n, "key")}=${said_of(n, "side")}${mark}")
+    }
+    "|${std.text.join(out, "|")}|"
+}
+
+/// `scene`: 0 is the film, 1 the 3D scene in it. `at` is the playhead in seconds.
+priv fn asked(c: project.Client, scene: u64, clips: str, at: f64, key: str) -> str {
+    let v = feature.Values.new()
+    v.text("place", "settings")
+    v.text("scene", c.project.scenes[scene].id)
+    v.json("clips", "[${clips}]")
+    v.json("at", "${seconds(at).ticks}")
+    v.text("lang", "en")
+    v.text("key", key)
+    v.json("media", r#"[{"id":"m-bg","name":"street.mp4","kind":"video"},{"id":"m-ann","name":"ann.glb","kind":"model"}]"#)
+    v.done()
+}
+
+priv fn tab_of(c: project.Client, scene: u64, clips: str) -> str { seen_of(message(c.project, "panel", asked(c, scene, clips, 0.0, ""))) }
+
+priv fn carried_out(mut c: project.Client, reply: feature.Reply) -> str {
+    match reply {
+        .Does { label, edits, .. } => match try c.run(label, edits.clone(), .Strict) {
+            .Ok(_) => "ok ${label}",
+            .Err(why) => "project: ${why.message()}",
+        },
+        .Says { values, .. } => "says ${values}",
+        .Refuses { why } => why.clone(),
+        .Unknown => "unknown",
+    }
+}
+
+priv fn pressed(mut c: project.Client, scene: u64, clips: str, at: f64, key: str) -> str {
+    let reply = message(c.project, "press", asked(c, scene, clips, at, key))
+    carried_out(mut c, reply)
+}
+
+priv fn wrote(mut c: project.Client, scene: u64, clips: str, at: f64, key: str, value: str) -> str {
+    let doc = std.json.Doc.parse(asked(c, scene, clips, at, key)) catch { _bad => return "no JSON" }
+    let reply = call("typed", doc.root(), value, c.project)
+    carried_out(mut c, reply)
+}
+
+test "a model alone shows its place, its motions, its camera and its light" {
+    let c = film()
+    let all = tab_of(c, 0, "\"robot\"")
+    assert all.starts_with("|choice pick:modelPlacement=fit|number modelScale=1-|number rotationX=0-|number rotationY=0-|number rotationZ=0-|button into=|more motions=open|")
+    assert all.contains("|button move:wave=|") && all.contains("|more camera=|number cameraDistance=3.5-|") && all.contains("|more light=|number lightIntensity=2-|color lightColor=#ffffff-|")
+    assert all.contains("|choice pick:modelShadow=off|choice pick:modelBackground=none|number modelSoftEdge=0-|end end=|")
+    // Nobody read the file yet: its animations have no names here.
+    assert all.contains("|choice pick:modelAnimation=play|choice pick:modelAnimationLoop=once|number modelAnimationSpeed=1|number modelAnimationStart=0|")
+    // What is no 3D clip has nothing here, and neither have clips of two kinds.
+    assert tab_of(c, 0, "\"title\"") == "||" && tab_of(c, 0, "\"robot\",\"bg\"") == "||" && tab_of(c, 0, "") == "||"
+}
+
+test "a model in a 3D scene has the scene's camera and light, and only what its file has" {
+    let c = stage()
+    let ann = tab_of(c, 1, "\"ann\"")
+    assert ann.starts_with("|choice pick:modelPlacement=file|") && ann.contains("|switch flag:transform.castShadow=on|switch flag:transform.receiveShadow=on|text room=quiet|")
+    assert !ann.contains("more camera") && !ann.contains("button into") && ann.contains("|choice pick:modelAnimationName=all|") && ann.contains("|button move:idle=|")
+    let shape = r#"{"clip":"car","file":{"parts":["Wheel"],"animations":[]},"size":1}"#
+    assert send(mut c, "place", shape).starts_with("ok ")
+    let car = tab_of(c, 1, "\"car\"")
+    assert !car.contains("move:wave") && !car.contains("modelAnimation")
+}
+
+test "sliders, colors, lists and switches change the model, with keyframes where there are some" {
+    let c = film()
+    assert wrote(mut c, 0, "\"robot\"", 0.0, "rotationY", "30") == "ok Set rotation y" && number(c, "robot", "rotationY") == 30.0
+    assert pressed(mut c, 0, "\"robot\"", 1.0, "keyed rotationY") == "ok Keyframe"
+    assert wrote(mut c, 0, "\"robot\"", 2.0, "rotationY", "90") == "ok Set rotation y" && keys(c, "robot", "rotationY") == "1=30 2=90"
+    assert wrote(mut c, 0, "\"robot\"", 0.0, "lightColor", "#ff8800") == "ok Set color" && text(c, "robot", "lightColor") == "#ff8800"
+    // Past its end a number stops there.
+    assert wrote(mut c, 0, "\"robot\"", 0.0, "modelScale", "500") == "ok Set scale" && number(c, "robot", "modelScale") == 10.0
+    assert wrote(mut c, 0, "\"robot\"", 0.0, "pick:modelShading", "toon") == "ok Shading" && text(c, "robot", "modelShading") == "toon"
+    assert tab_of(c, 0, "\"robot\"").contains("|choice pick:modelShading=toon|number toonSteps=3-|number toonSoftness=10-|")
+    assert wrote(mut c, 0, "\"robot\"", 0.0, "pick:modelShadow", "ground") == "ok Shadow" && tab_of(c, 0, "\"robot\"").contains("|number modelShadowOpacity=45-|")
+    assert wrote(mut c, 0, "\"robot\"", 0.0, "modelAnimationSpeed", "2") == "ok Animation speed" && number(c, "robot", "modelAnimationSpeed") == 2.0
+    assert wrote(mut c, 0, "\"robot\"", 0.0, "pick:modelShading", "wood") == "unknown" && wrote(mut c, 0, "\"robot\"", 0.0, "fontSize", "3") == "unknown"
+    assert wrote(mut c, 0, "\"robot\"", 0.0, "rotationY", "far") == "Type a number here."
+    assert pressed(mut c, 0, "\"title\"", 0.0, "into") == "Select a 3D clip first."
+}
+
+test "a motion goes in at the playhead, and breathing over the whole clip" {
+    let c = stage()
+    assert pressed(mut c, 1, "\"ann\"", 1.0, "move:wave") == "ok Add motion"
+    assert keys(c, "ann", "part.ArmR.rotationZ").starts_with("1=0 ")
+    assert pressed(mut c, 1, "\"ann\"", 1.0, "move:idle") == "ok Add motion" && keys(c, "ann", "part.Chest.rotationX").starts_with("0=0 ")
+    assert pressed(mut c, 1, "\"ann\"", 5.0, "move:nod").starts_with("The motion has no room here.")
+    assert pressed(mut c, 1, "\"ann\"", 1.0, "move:fly") == "unknown"
+}
+
+test "a model goes into a 3D scene, and the scene is lit and held by hand from its clip" {
+    let c = film()
+    assert pressed(mut c, 0, "\"robot\"", 0.0, "into") == "ok Put in a 3D scene" && c.project.scenes[1].is_3d()
+    let id = ""
+    for at in c.project.scenes[0].clips_where({ x => x.content is .Compound { .. } }) { if c.project.scenes[0].clip_at(at) is .Some(x) { id = x.id.clone() } }
+    let one = "\"$id\""
+    let all = tab_of(c, 0, one)
+    assert all.starts_with("|text scene=title|text sceneHint=quiet|text lighting=title|button light:three-point=|") && all.ends_with("|text held=title|choice scene.held=none|")
+    assert pressed(mut c, 0, one, 0.0, "light:sunset") == "ok Light 3D scene" && lights_of(c.project.scenes[1]).len() == 2
+    assert wrote(mut c, 0, one, 0.0, "scene.held", "walk") == "ok Held by hand" && tab_of(c, 0, one).ends_with("|choice scene.held=walk|")
+    assert wrote(mut c, 0, one, 0.0, "scene.held", "none") == "ok Held by hand" && tab_of(c, 0, one).ends_with("|choice scene.held=none|")
+}
+
+test "a camera is held by hand, also as the camera of a video was" {
+    let c = stage()
+    let eye = "\"${clips_like(c, CAMERA)}\""
+    let all = tab_of(c, 1, eye)
+    assert all.starts_with("|number cameraDistance=") && all.contains("|number x=") && all.contains("|text held=title|choice pick:held.like=none|choice held.video=|more look=|")
+    assert wrote(mut c, 1, eye, 0.0, "pick:held.like", "calm") == "ok Movement"
+    assert tab_of(c, 1, eye).contains("|choice pick:held.like=calm|choice held.video=|number held.strength=100|number held.smooth=0|number held.start=0|")
+    assert wrote(mut c, 1, eye, 0.0, "held.strength", "60") == "ok Strength" && clip(c, clips_like(c, CAMERA)).params.number("held.strength") == .Some(0.6)
+    let said = wrote(mut c, 1, eye, 0.0, "held.video", "m-bg")
+    assert said.starts_with(r#"says {"needs":["curve"],"video":"m-bg","start":0,"seconds":6,"send":{"do":"model.camera","#) && said.ends_with(r#""held":{"video":"m-bg"},"person":true}}"#)
+    assert pressed(mut c, 1, eye, 0.0, "flag:motionBlur") == "ok Motion blur" && clip(c, clips_like(c, CAMERA)).params.flag("motionBlur") == .Some(true)
+}
+
+test "a light and a ground show what their kind has" {
+    let c = stage()
+    let lamp = "\"${clips_like(c, LIGHT)}\""
+    assert wrote(mut c, 1, lamp, 0.0, "pick:lightKind", "spot") == "ok Kind of light"
+    assert tab_of(c, 1, lamp).contains("|number lightTargetX=0-|") && tab_of(c, 1, lamp).contains("|number lightAngle=45-|number lightEdge=30-|switch flag:lightShadow=")
+    assert wrote(mut c, 1, lamp, 0.0, "pick:lightKind", "surroundings") == "ok Kind of light"
+    let around = tab_of(c, 1, lamp)
+    assert around.contains("|choice pick:lightRoom=sky|") && around.contains("|color lightGround=") && !around.contains("lightAngle") && !around.contains("lightShadow")
+    let floor = "\"${clips_like(c, GROUND)}\""
+    assert tab_of(c, 1, floor).starts_with("|choice pick:groundShow=shadow|number groundSize=")
+    assert wrote(mut c, 1, floor, 0.0, "pick:groundShow", "color") == "ok Show" && tab_of(c, 1, floor).contains("|number groundWet=0-|number groundPuddles=0-|")
+    assert wrote(mut c, 1, floor, 0.0, "groundWet", "70") == "ok Set wet" && number(c, clips_like(c, GROUND), "groundWet") == 0.7
+}
+
+/// The first camera, light or ground in the 3D scene.
+priv fn clips_like(c: project.Client, kind: str) -> str {
+    let s = c.project.scenes[1]
+    for at in s.clips_where({ x => is_graphic(x, kind) }) { if s.clip_at(at) is .Some(x) { return x.id.clone() } }
+    ""
+}

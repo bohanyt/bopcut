@@ -7,10 +7,10 @@
 | Row | Package | Held by |
 |---|---|---|
 | A camera held by hand (#2293) | picture, animation, server | `picture/held_tests.blood` "hands that are calm, that walk and run, and a jolt"; `picture/held_tests.blood` "a movement measured from a video goes through its moments and round again"; `picture/held_tests.blood` "the camera of a 3D scene says where it is turned, and not its curve"; `picture/hand_clip_tests.blood` "a clip goes the other way in the picture than the camera turns"; `picture/hand_clip_tests.blood` "a held clip sways on top of its own place, and a clip at strength 0 stays". Open: `animation` takes `held` in a message; the server measures a video |
-| A hit (`make_animation`, `act`) | model | open: the 3D agent |
-| A light of one's own (`make_animation`) | model | open: the 3D agent |
-| Wet floors in a 3D scene | the drawer of 3D | open: the 3D agent |
-| Light from a 360° photo (3D scene) | the drawer of 3D | open: the 3D agent |
+| A hit (`make_animation`, `act`) | model | `model/act_tests.blood` "a hit lands on a picture, and brings a word over the head and a sound that begin right there"; `model/act_tests.blood` "a hit needs time before and after it, and says what it takes"; `model/act_tests.blood` "a hit goes along with its word when pauses are cut, and lands 0.5 s into the scene at the earliest"; the bodies in `check/space/acted-run.mjs`: where they are when it lands, how still, how far whoever is hit goes. Another form: pauses are cut by the messages of sound and text, and then `model.act` with `"again":true` finds the words anew |
+| A light of one's own (`make_animation`) | model | `model/camera_tests.blood` "a light of one's own is a preset in other colors, and is kept by its name for every scene" |
+| Wet floors in a 3D scene | model, the drawer of 3D | `model/camera_tests.blood` "a floor is wet: a ground with a color, or a part of a model"; the picture in `check/space/space-run.mjs` "wet floors" and, pixel by pixel beside the first editor, in `check/space/beside-run.mjs` |
+| Light from a 360° photo (3D scene) | model, the drawer of 3D | `model/camera_tests.blood` "a photo of a place lights the scene, in place of the even light there is"; the picture in `check/space/space-run.mjs` "light from a photo" and beside the first editor in `check/space/beside-run.mjs`. Open: the 3D agent and the server agent: an `.hdr` that is brought in becomes the picture that is read |
 | A compound clip that comes apart leaves no transition to it (#2292) | timeline | `timeline/compound_tests.blood` "a transition into a compound clip leads into its first clip when that comes apart"; `timeline/compound_tests.blood` "a transition out of a compound clip goes on when that comes apart, and names no clip before"; `timeline/compound_tests.blood` "no part of a transition stays behind a compound clip that is taken apart" |
 | Another number of words per caption and back (#2292) | text | `text/retime_tests.blood` "words are shared out again, and going back gives the same captions"; `text/retime_tests.blood` "the last caption is as long as before when one of its words was alone for a while" |
 | A damaged picture cannot end the editor (#2289) | server | `server/tests/look.test.mjs` "files side by side: each as large as fits, where it is drawn, and a damaged one is left out" |
@@ -29,7 +29,7 @@
 | A template that was very short is whole again (#2281) | text | `text/template_tests.blood` "a short template is whole again when it gets its length back" |
 | Duplicate and Delete need something to work on (#2281) | editor | open: the interface agent |
 | A subtitle file without words that were trimmed off (#2280) | text | `text/subtitles_tests.blood` "plain titles, hidden captions and words that were cut off stay out" |
-| Buildings from WorldEdit and structure blocks (#2279) | model, server | open: the 3D agent |
+| Buildings from WorldEdit and structure blocks (#2279) | server, the drawer of 3D | `server/tests/blocks.test.mjs` "WorldEdit's .schem and the structure block's .nbt give the same building as Litematica's file"; `server/tests/blocks.test.mjs` "a building that cannot be read says why: other data, cut short, blocks that do not fill it, one from an old game"; the picture in `check/space/building-run.mjs`; open: the server agent, who takes these files in Media (`server/buildings.js` makes the model) |
 | Typing sound through the agent (#2278) | sound, server | open: the sound agent, with a file that the server makes |
 | Sounds that nobody hears are named (#2277) | export, sound | open: the sound agent; it is measured from the sounds themselves |
 | An old setting no longer turns downloads off (#2276) | the launcher | open: whoever starts the new server from the launcher |

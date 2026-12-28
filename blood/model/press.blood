@@ -1,0 +1,166 @@
+/// What a press in the tab "3D" does, and a value that is typed or chosen there: the same as the messages an agent
+/// sends, as one step of a person.
+namespace model
+
+/// Sends a message of this package, as a person's.
+priv fn tell(mut t: animation.Turn, name: str, fields: feature.Values) fails { animation.Stop } {
+    let line = animation.as_person(fields)
+    let doc = std.json.Doc.parse(line) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
+    let reply = call(name, doc.root(), "", t.now)
+    t.take(reply)?
+}
+
+/// Gives the clips a setting that is the same for the whole clip.
+priv fn set_all(mut t: animation.Turn, s: project.Scene, ids: Vec<str>, key: str, x: project.Value) fails { animation.Stop } {
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        if setting_for(c, key).is_none() { continue }
+        if c.params.get_view(key) is .Some(now) { if now.to_owned() == x { continue } }
+        edits.push(project.Edit.set_param(s.id, id, key, .Some(x.clone())))
+    }
+    if edits.is_empty() { return }
+    t.take(.Does { label: "", edits: move edits, values: "" })?
+}
+
+priv fn within(limits: picture.Limits, x: f64) -> f64 { std.f64.max(std.f64.min(x, limits.max), limits.min) }
+
+/// What the message is about: the scene, the clips, and what they are.
+priv struct Picked { ids: Vec<str>, kind: Kind }
+
+priv fn picked_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, sheet: animation.Sheet) -> Picked fails { animation.Stop } {
+    let ids = animation.picked(ask, s)?
+    let kind = kind_of(p, s, ids)
+    if kind == .Nothing { fail animation.stop(sheet.say("Select a 3D clip first.", "Pilih klip 3D dulu.")) }
+    sheet.need_free(s, ids)?
+    Picked { ids, kind }
+}
+
+priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let sheet = animation.sheet_of(ask)?
+    let key = animation.field_text(ask, "key")? ?? ""
+    let at = animation.playhead(ask)?
+    let Picked { ids, kind } = picked_in(ask, p, s, sheet)?
+    let t = animation.turn_of(p)
+    if animation.after_word(key, "keyed ") is .Some(name) {
+        let now = animation.setting_now(p, s, ids, name, at) ?? return .Unknown
+        if line_of(name).is_none() { return .Unknown }
+        t.mark(p, s, ids, name, at)?
+        return t.done(if now.mark == "on" { "Delete keyframe" } else { "Keyframe" })
+    }
+    if animation.after_word(key, "flag:") is .Some(name) {
+        let i = FLAGS.find_index({ x => x.0 == name }) ?? return .Unknown
+        let on = ids.all({ id => if s.clip(id) is .Some(c) { is_on(c, name) } else { false } })
+        set_all(mut t, s, ids, name, .Flag(!on))?
+        return t.done(FLAGS[i].1)
+    }
+    if animation.after_word(key, "move:") is .Some(name) {
+        if !MOTIONS.any({ x => x.0 == name }) || (kind != .Alone && kind != .Stands) { return .Unknown }
+        for id in ids {
+            let c = s.clip(id) ?? continue
+            let v = feature.Values.new()
+            v.text("scene", s.id)
+            v.text("clip", id)
+            v.text("move", name)
+            if name != "idle" {
+                // Without the playhead over it a move has no moment in the clip.
+                if at < c.start || at >= c.end().sub(tempo.Time.seconds(0.1)) { fail animation.stop(sheet.say("The motion has no room here. Put the playhead over the clip, further from its end.", "Tidak ada ruang untuk gerakan di sini. Taruh playhead di atas klipnya, lebih jauh dari akhirnya.")) }
+                v.json("at", animation.exact(at.sub(c.start).to_seconds()))
+            }
+            tell(mut t, "move", v)?
+        }
+        return t.done("Add motion")
+    }
+    if animation.after_word(key, "light:") is .Some(name) {
+        if !LIGHTINGS.any({ x => x.0 == name }) || kind != .Room { return .Unknown }
+        for id in ids {
+            let v = feature.Values.new()
+            v.text("scene", s.id)
+            v.text("clip", id)
+            v.text("preset", name)
+            tell(mut t, "light", v)?
+        }
+        return t.done("Light 3D scene")
+    }
+    if key == "into" && kind == .Alone {
+        let v = animation.for_clips(s, ids)
+        v.text("now", animation.field_text(ask, "now")? ?? "")
+        tell(mut t, "scene", v)?
+        t.select_new()
+        return t.done("Put in a 3D scene")
+    }
+    .Unknown
+}
+
+/// `model.typed`: a number, a color, or the item of a list. The value follows the first line of the message.
+priv fn typed(ask: std.json.DocNode, body: str, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let sheet = animation.sheet_of(ask)?
+    let key = animation.field_text(ask, "key")? ?? ""
+    let value = body.trim()
+    let at = animation.playhead(ask)?
+    let Picked { ids, kind } = picked_in(ask, p, s, sheet)?
+    let t = animation.turn_of(p)
+    if animation.after_word(key, "pick:") is .Some(name) {
+        if name == "modelAnimationName" {
+            if value != "all" && !animations_of(s, ids).any({ x => x.key == value }) { return .Unknown }
+            set_all(mut t, s, ids, name, .Text(if value == "all" { "" } else { value }))?
+            return t.done("Animation")
+        }
+        let (en, _, items) = list_of(name) ?? return .Unknown
+        // How a video moved stays when it is chosen again.
+        if name == "held.like" && value == "video" { return t.done(en) }
+        if !items.any({ x => x.key == value }) { return .Unknown }
+        if name == "held.like" { for id in ids { hold_so(mut t, s, id, value)? } } else { set_all(mut t, s, ids, name, .Text(value))? }
+        return t.done(en)
+    }
+    if key == "scene.held" {
+        if kind != .Room || value == "video" { return t.done("Held by hand") }
+        for id in ids { hold_so(mut t, s, id, value)? }
+        return t.done("Held by hand")
+    }
+    if key == "held.video" {
+        if kind != .Camera || value.is_empty() { return .Unknown }
+        return movement_of(ask, p, s, ids, value)?
+    }
+    let x = line_of(key) ?? return .Unknown
+    if still_lines().any({ y => y.key == key }) {
+        let number = sheet.typed_number(value, x.slider.scale)?
+        for id in ids {
+            let c = s.clip(id) ?? continue
+            let set = setting_for(c, key) ?? continue
+            set_all(mut t, s, [id.clone()], key, .Number(within(set.limits, number)))?
+        }
+        return t.done(x.en)
+    }
+    let now = animation.setting_now(p, s, ids, key, at) ?? return .Unknown
+    let to: project.Value = if picture.Color.read(value).is_some() && value.starts_with("#") { .Text(value) } else { .Number(within(now.limits, sheet.typed_number(value, x.slider.scale)?)) }
+    t.set(sheet, p, s, ids, key, at, to)?
+    t.done("Set ${x.en.lower()}")
+}
+
+/// Holds a camera, or all of the scene a clip shows.
+priv fn hold_so(mut t: animation.Turn, s: project.Scene, id: str, like: str) fails { animation.Stop } {
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.text("clip", id)
+    v.text("held", like)
+    tell(mut t, "camera", v)?
+}
+
+/// The camera moves as the one of a video did. The video has to be measured first: the answer has the message to send
+/// then, as `"send"`, which lacks only `"curve"`.
+priv fn movement_of(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>, video: str) -> feature.Reply fails { animation.Stop } {
+    if ids.len() != 1 { fail animation.stop(if (animation.field_text(ask, "lang")? ?? "en") == "id" { "Pilih satu kamera." } else { "Select one camera." }) }
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.text("clip", ids[0])
+    v.json("held", "{\"video\":${feature.quoted(video)}}")
+    let line = animation.as_person(v)
+    let doc = std.json.Doc.parse(line) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
+    let reply = camera(doc.root(), p)?
+    let .Says { values, .. } = reply else { return reply }
+    let end = "}"
+    .Says { values: "${values[0..values.len() - 1]},\"send\":{\"do\":\"model.camera\",${line[1..]}${end}", text: "" }
+}
