@@ -28,7 +28,10 @@ priv fn compound(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
     let s = p.scene(id) ?? fail no("There is no cut \"${id}\".")
     let clips = clips_in(ask, s)?
     let ids = timeline.Ids.new("set")
-    let edits = timeline.make_compound(p, id, how_of(ask, p)?, mut ids, clips, field_text(ask, "name")?, now_of(ask)?) catch { why => fail said(why, s) }
+    let how = how_of(ask, p)?
+    let name = field_text(ask, "name")?
+    let now = now_of(ask)?
+    let edits = timeline.make_compound(p, id, how, mut ids, clips, name, now) catch { why => fail said(why, s) }
     let (clip, inside) = made_clip(edits)
     let v = feature.Values.new()
     v.text("clip", clip)
@@ -43,7 +46,8 @@ priv fn uncompound(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let clip = clip_in(ask, s)?
     if s.clip(clip) is .Some(c) { if scene_shown(c).is_empty() { fail no("\"${clip}\" is no compound clip: it has nothing inside.") } }
     let ids = timeline.Ids.new("out")
-    let edits = timeline.open_compound(p, id, how_of(ask, p)?, mut ids, clip) catch { why => fail said(why, s) }
+    let how = how_of(ask, p)?
+    let edits = timeline.open_compound(p, id, how, mut ids, clip) catch { why => fail said(why, s) }
     let v = feature.Values.new()
     v.json("clips", list_json(timeline.new_clips(edits)))
     answer(ask, p, "Take apart", move edits, v)?
@@ -60,7 +64,9 @@ priv fn multicam(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
     if heard is .Some(list) { for one in list { if !clips.contains(one) { fail no("\"heard\" has \"${one}\", which is not one of \"clips\".") } } }
     let ids = timeline.Ids.new("cam")
     let cameras = timeline.Cameras { names: field_texts(ask, "names")?, heard, name: field_text(ask, "name")? }
-    let edits = timeline.make_multicam(p, id, how_of(ask, p)?, mut ids, clips, cameras, now_of(ask)?) catch { why => fail said(why, s) }
+    let how = how_of(ask, p)?
+    let now = now_of(ask)?
+    let edits = timeline.make_multicam(p, id, how, mut ids, clips, cameras, now) catch { why => fail said(why, s) }
     let (clip, inside) = made_clip(edits)
     let v = feature.Values.new()
     v.text("clip", clip)
@@ -139,7 +145,8 @@ priv fn switch_one(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         if blank.len() == 1 && blank[0].0 == tempo.Time.ZERO && blank[0].1 == c.duration { fail no("\"${track_name(inner, camera)}\" recorded nothing in all of \"${clip}\". Send another camera: ${cameras_line(inner)}.") }
     } else if !timeline.is_recorded(inner, c, camera, time) { fail no("\"${track_name(inner, camera)}\" was not recording at ${sec(time)}. Send another camera or another time.") }
     let ids = timeline.Ids.new("cut")
-    let out = timeline.switch_angle(p, id, how_of(ask, p)?, mut ids, clip, camera, time, whole) catch { why => fail said(why, s) }
+    let how = how_of(ask, p)?
+    let out = timeline.switch_angle(p, id, how, mut ids, clip, camera, time, whole) catch { why => fail said(why, s) }
     let v = feature.Values.new()
     v.text("angle", track_name(inner, camera))
     say_ended(mut v, inner, out.ended)

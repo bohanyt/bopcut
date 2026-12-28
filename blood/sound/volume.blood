@@ -105,7 +105,8 @@ priv fn mute(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     }
     let picked = pick(ask, s)?
     // The marks of a person are added by `answer`.
-    let edits = timeline.set_clips_muted(s, timeline.How { by: .Agent, ..how_of(ask, p)? }, picked.ids, on) catch { why => fail said(why, s) }
+    let how = how_of(ask, p)?
+    let edits = timeline.set_clips_muted(s, timeline.How { by: .Agent, ..how }, picked.ids, on) catch { why => fail said(why, s) }
     say_clips(mut v, picked)
     answer(ask, p, label, move edits, v)?
 }
@@ -118,7 +119,8 @@ priv fn apart(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     for id in picked.ids { if s.clip(id) is .Some(c) { if c.content is .Video(_) { videos.push(id.clone()) } } }
     if videos.is_empty() { fail no("Only the sound of a video can be a clip of its own. Send the id of a video.") }
     let ids = timeline.Ids.new("sound")
-    let edits = timeline.take_out_sound(s, how_of(ask, p)?, mut ids, videos) catch { why => fail said(why, s) }
+    let how = how_of(ask, p)?
+    let edits = timeline.take_out_sound(s, how, mut ids, videos) catch { why => fail said(why, s) }
     let more: Vec<project.Edit> = []
     let keys = effect_keys()
     keys.push("pitch")
@@ -149,7 +151,8 @@ priv fn together(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
     for id in field_texts(ask, "clip")? { wanted.push(id.clone()) }
     if wanted.is_empty() { fail no("\"clip\" is missing. Send the id of a video whose sound was taken out.") }
     let ids = timeline.Ids.new("sound")
-    let edits = timeline.put_sound_back(s, how_of(ask, p)?, mut ids, wanted) catch {
+    let how = how_of(ask, p)?
+    let edits = timeline.put_sound_back(s, how, mut ids, wanted) catch {
         timeline.Refusal.NoSound => fail no("The sound of these clips is not apart. Send the id of a video whose sound was taken out."),
         why => fail said(why, s),
     }

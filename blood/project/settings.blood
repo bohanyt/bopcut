@@ -159,7 +159,8 @@ priv fn write_settings(mut w: Writer, s: Settings) {
             "ripplesMain" => write_switch(mut w, s.ripples_main),
             "background" => if wants(w, !s.background.is_empty()) { write_params(mut w, s.background) },
             "shutterAngle" => write_number_opt(mut w, s.shutter_angle),
-            "audioTracks" => if wants(w, !s.audio_tracks.is_empty()) { write_params(mut w, s.audio_tracks) },
+            // Most projects have none, so a new file doesn't say so.
+            "audioTracks" => if w.listed || !s.audio_tracks.is_empty() { write_params(mut w, s.audio_tracks) },
             _ => {}
         }
     }
