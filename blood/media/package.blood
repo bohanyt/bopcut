@@ -1,0 +1,7 @@
+/// The files of a project: the bin, the names a file may have, a file found again and the words of a recording,
+/// as messages "media.NAME". `README.md` lists them.
+Package {
+    name: "media"
+    caps: []
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }]
+}

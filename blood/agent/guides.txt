@@ -1,13 +1,12 @@
 == start
-The editor holds a video as clips on tracks. Times are seconds. Every clip has an id.
-read shows the timeline. do changes it. check says what is wrong. guide with a topic explains one thing.
-do takes "ops" and runs them in order. It stops at the first refusal, and that says what to send instead.
+A video is clips on tracks. Times are seconds. Every clip has an id.
+read shows the timeline, do changes it, check says what is wrong, guide TOPIC explains one.
+do runs "ops" in order and stops at the first refusal, which says what to send. "one":true makes them one step for undo.
 {"ops":[{"do":"split","clip":"take","at":3},{"do":"delete","clip":"a1","ripple":true}]}
-With "one":true the whole list is one step for undo.
 == short
 A short from a recording:
 1. read. Without a project: {"do":"new","name":"My short","shape":"tall"}.
-2. place the part of the recording to keep. "from" is where it begins in the file.
+2. media.list shows the files. place the part of the recording to keep. "from" is where it begins in the file.
 3. cut the dull parts, the last one first. split, then delete what is not needed.
 4. place a text in the first 2 seconds as the hook.
 5. transform and volume where needed.
@@ -16,9 +15,10 @@ A short from a recording:
 Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (1920 x 1080) or square. It is the first of a list.
 {"do":"new","name":"My short","shape":"tall"}
 == place
-Puts a new clip in. A file: "media" (its id), "kind" (video, image or audio; video when left out), "duration". A text: "text", "duration".
-More: "start" (0 when left out), "from" (where in the file it begins), "length" (of the whole file), "track", "id", "name".
-A file lies in the middle, as large as fits in the frame. "fill":true with its "width" and "height" makes it cover the frame.
+A new clip. A file: "media" (its id in media.list; media.add brings one in), "duration". A text: "text", "duration".
+More: "start", "from" (where in the file it begins), "track", "id", "name".
+A file lies in the middle, as large as fits. "fill":true makes it cover the frame.
+A file that is not in media.list needs "length" (of the file), "kind" (image, audio), and for "fill" "width" and "height".
 {"do":"place","media":"recording","duration":20,"from":95,"length":3600,"id":"take"}
 {"do":"place","text":"NOBODY SAW IT COMING","duration":2.5,"id":"hook"}
 The answer names the clip: clip=take.
@@ -40,7 +40,7 @@ Moves a clip to "start", to the track "track", or both.
 == text
 The words of a text clip.
 [no text] Its size, font and colours have no operation yet.
-[text] Its look: "text.style" with "clip" and any of "style" (bold, outline, box, pop, title), "size", "color", "font", "y". A new title: "text.title". Captions from words: "text.caption".
+[text] Its size, font and colours: guide text.style. A title: text.title. Captions: text.caption.
 {"do":"text","clip":"hook","text":"WAIT FOR IT"}
 == volume
 How loud a clip is, as "db": 0 is as recorded, -60 is silent, 20 is the most.
@@ -56,6 +56,13 @@ Takes your last step back. "redo" does it again. Send each alone, not in a list 
 {"do":"undo"}
 == over
 What a person changed on a clip is theirs: an operation that would change it is refused, and names it. Send the same with "over":true only when the person asked for the change.
+== more
+Needed less often. guide NAME explains one.
+roll, slip, slide: move a cut, or what a clip shows, and leave no gap.
+freeze, speed, ramp: a held picture, faster, slower.
+group, ungroup, compound, uncompound: clips that go together.
+note, resolve_note, delete_note: notes for the person.
+multicam, angle: several cameras of one moment.
 == roll
 Moves the cut between a clip and the one that touches it: one gets longer, the other shorter. "by" in seconds, above 0 is later. "edge": start (when left out) or end.
 {"do":"roll","clip":"a2","by":0.5}

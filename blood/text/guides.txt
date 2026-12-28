@@ -1,3 +1,4 @@
+Captions, titles and other words on the picture.
 == text.caption
 Captions from the words said. "words" is [{"text","start","end"}] or [["text",start,end]], in seconds of the clip's file. They follow the clip.
 {"do":"text.caption","clip":"take","words":[{"text":"Nobody","start":0.5,"end":0.9},{"text":"saw","start":0.9,"end":1.1},{"text":"that.","start":1.1,"end":1.6}]}

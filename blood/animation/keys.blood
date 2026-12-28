@@ -85,8 +85,8 @@ priv fn pick_of(ask: std.json.DocNode, c: project.Clip) -> Pick fails { Stop } {
             p.at.push(time_in(c, at.as_f64() ?? fail stop(wrong))?)
         }
     }
-    if feature.has(ask, "from") { p.from = time_in(c, field_number(ask, "from")? ?? fail stop("\"from\" is a time in seconds."))? }
-    if feature.has(ask, "until") { p.until = time_in(c, field_number(ask, "until")? ?? fail stop("\"until\" is a time in seconds."))? }
+    if feature.has(ask, "from") { p.from = bound_in(c, field_number(ask, "from")? ?? fail stop("\"from\" is a time in seconds."))? }
+    if feature.has(ask, "until") { p.until = bound_in(c, field_number(ask, "until")? ?? fail stop("\"until\" is a time in seconds."))? }
     p
 }
 
