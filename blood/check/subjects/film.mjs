@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { equal, sameColor } from "../lib/checks.mjs";
 import { FILM, RULER } from "../lib/page.mjs";
 import { project, scene, track } from "../lib/project.mjs";
+import { crane } from "../space/made-up.mjs";
 
 export const seconds = 300;
 /** The pictures it looks at. */
@@ -343,6 +344,31 @@ export default async function (first, check, { steps }) {
 		await page.click(FILM, RULER);
 		await page.key("Home");
 		sameColor(await seen("other"), [0, 0, 255], "at the start of the other", 24);
+	});
+
+	await check("a 3D model goes on the timeline, is seen, and has settings of its own", async () => {
+		await page.press("Media", "#tabs");
+		const chooser = tab.waitForEvent("filechooser");
+		await page.press("Import", "#bin");
+		await (await chooser).setFiles({ name: "crane.glb", mimeType: "model/gltf-binary", buffer: crane() });
+		const tile = tab.locator('#bin .tile[aria-label^="crane.glb"]');
+		await tile.waitFor({ timeout: 15000 });
+		await tile.dblclick();
+		await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.length === 2, "the clip", 20000).catch(async (error) => {
+			throw Error(`${error.message}. The page says "${await tab.textContent("#note")}"`);
+		});
+		await page.seek(4000);
+		const colors = new Set();
+		await seen("model");
+		const at = await page.still("model");
+		for (let x = 0; x < WIDE; x += 8) for (let y = 0; y < HIGH; y += 8) colors.add((await at(x, y)).map((part) => part >> 5).join());
+		if (colors.size < 4) throw Error(`${colors.size} colors in the picture: ${[...colors].join(" ")}; ${JSON.stringify((await film()).notes)}`);
+		await page.press("3D", "#title");
+		await page.look("model-settings");
+		const names = await tab.locator('#settings [data-key="pick:modelAnimationName"] option').allTextContents();
+		if (!names.includes("swing")) throw Error(`its animations: ${names.join()}`);
+		await page.key("Control+z");
+		return `${colors.size} colors, animations ${names.join()}`;
 	});
 
 	await check("a folder is opened, a file of it goes on the timeline, gets a name and goes", async () => {

@@ -54,7 +54,7 @@ pub fn table() -> Vec<Word> {
         word("Add video track", "Tambah trek video"), word("Add text track", "Tambah trek teks"), word("Add sound track", "Tambah trek suara")
         word("Move track up", "Naikkan trek"), word("Move track down", "Turunkan trek"), word("Remove track", "Hapus trek")
         word("Rename track", "Ganti nama trek"), word("Ramp", "Ramp")
-        word("Transform", "Posisi"), word("Animation", "Animasi"), word("Import", "Impor"), word("Add", "Tambah")
+        word("Transform", "Posisi"), word("3D", "3D"), word("Animation", "Animasi"), word("Import", "Impor"), word("Add", "Tambah")
         word("No sound", "Tanpa suara"), word("Missing", "Tidak ada")
         // What is selected, and the dialog.
         word("Note text", "Teks catatan"), word("Open again", "Buka lagi"), word("Done", "Selesai"), word("Clip name", "Nama klip")

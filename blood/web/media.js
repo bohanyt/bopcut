@@ -20,6 +20,8 @@ export const SECOND = 120_000;
 const PICTURES = 1;
 /** A picture stays on the timeline this long, in seconds. */
 export const PICTURE = 3;
+/** And a 3D model this long. */
+const MODEL = 5;
 
 const files = new Map();
 /** Addresses of pictures a film needs that are no files of the project (tried.js). */
@@ -51,7 +53,7 @@ export const media = {
 	 * `words`: whether the server knows what is said in it.
 	 */
 	add({ id, name, what, seconds, url, paint, width, height, silent, credit, words }) {
-		const length = what === "image" ? seconds || PICTURE : Math.max(seconds || 0, 0.001);
+		const length = what === "image" ? seconds || PICTURE : what === "model" ? MODEL : Math.max(seconds || 0, 0.001);
 		const count = what === "image" ? 1 : what === "video" ? Math.max(1, Math.round(length * PICTURES)) : 0;
 		const file = { what, url, paint, seconds: length, width, height, silent, credit, words };
 		file.film = filmOf(file, count);
@@ -86,7 +88,7 @@ export const media = {
 		media.changes++;
 	},
 	/** What the film has to know of every file (`openFilm` in bridge.js). */
-	facts: () => [...files].map(([id, { width, height, silent }]) => ({ id, width, height, silent })),
+	facts: () => [...files].map(([id, { what, width, height, silent }]) => ({ id, width, height, silent, model: what === "model" })),
 	/** Forgets all files, before another project opens. */
 	clear() {
 		for (const { url, film } of files.values()) {

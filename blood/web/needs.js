@@ -6,7 +6,7 @@ import { onMade, openFilm, projectHost, report, send } from "./bridge.js";
 import { Reader, Room } from "./frame/read.js";
 import { withFrame } from "./frames.js";
 import { addressOf, media, SECOND } from "./media.js";
-import { post, takeIn } from "./projects.js";
+import { givenBy, post, sharedSeat, takeIn } from "./projects.js";
 import { wavOf } from "./wav.js";
 import { say } from "./words.js";
 
@@ -14,6 +14,9 @@ import { say } from "./words.js";
 const TRIES = 4;
 /** Samples a second of the sounds that are made here. */
 const RATE = 48000;
+
+/** What is worked out here. For anything else the server is asked. */
+const HERE = ["picture", "beats", "places", "path", "loud", "typing", "covered", "shake", "measured"];
 
 /** Only one at a time: a second press while it listens would do the same again. */
 let working = false;
@@ -63,6 +66,16 @@ async function fill(got) {
 	const { needs = [], clips = [], settings, media: file, time, send: message } = got;
 	const { v: _, do: name, mode: __, ...fields } = message;
 	const goOn = here();
+	const rest = needs.filter((what) => !HERE.includes(what));
+	if (rest.length) {
+		const seat = sharedSeat();
+		if (!seat) throw Error(say("Only a project on the server can do this.", "Ini cuma bisa untuk proyek di server."));
+		note(say("Working it out", "Menghitung"));
+		await seat.settled();
+		const { send: _, ...asked } = got;
+		Object.assign(fields, (await givenBy(name, { ...fields, asked: { ...asked, needs: rest } }, goOn)).fields);
+		delete fields.asked;
+	}
 	if (needs.includes("picture")) fields.picture = await pictureOf(file, time);
 	if (needs.includes("beats")) {
 		note(say("Listening", "Mendengarkan"));

@@ -156,7 +156,7 @@ test "every tab has a name in the table" {
     let all = table()
     for k in KINDS {
         for one in tabs(k) { assert all.any({ w => w.en == one.name }) && !one.feature.is_empty() }
-        assert tabs_in(k, .Settings).len() == 5 && tabs_in(k, .Bin).len() <= 6
+        assert tabs_in(k, .Settings).len() == 6 && tabs_in(k, .Bin).len() <= 6
     }
     assert tabs_in(.CapCut, .Bin).any({ one => one.feature == "transitions" }) && !tabs_in(.Own, .Bin).any({ one => one.feature == "transitions" })
     assert (guest_of(.Bin, "media") ?? "") == "moments" && guest_of(.Bin, "text").is_none() && is_feature("moments")

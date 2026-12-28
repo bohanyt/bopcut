@@ -116,6 +116,12 @@ export function trianglesOfEach(glb, nodes) {
 		? new Map([...found].map(([index, own]) => [index, Float32Array.from(own)]))
 		: new Map();
 }
+/** All triangles of a thing as its file has it, nine numbers each; null when they are stored in a way this does not read, or too many. */
+export function trianglesOf(glb) {
+	const all = [];
+	return trianglesInto(glb, () => all) && all.length ? Float32Array.from(all) : null;
+}
+
 function trianglesInto(glb, into) {
 	const { json, end } = jsonOf(glb);
 	for (const [index, world] of worldsOf(json)) {

@@ -10,6 +10,8 @@ priv fn wanted_by(message: str) -> Vec<str> {
     let out: Vec<str> = match message {
         "looks.panel" => ["media"],
         "looks.typed" => ["files"],
+        "model.panel" => ["media"],
+        "model.press" => ["now"],
         "moments.panel" => ["media"],
         "moments.press" => ["files", "media", "now", "words"],
         "moments.typed" => ["words"],

@@ -16,6 +16,7 @@ export async function openFile(file) {
 		if (!/^\s*LUT_[13]D_SIZE\s+\d+/im.test(await file.text())) throw Error("it has no table of colors");
 		return { id: crypto.randomUUID(), name: file.name, what: "lut", url: URL.createObjectURL(file) };
 	}
+	if (/\.glb$/i.test(file.name)) return { id: crypto.randomUUID(), name: file.name, what: "model", url: URL.createObjectURL(file) };
 	if (!["image", "video", "audio"].includes(kind))
 		throw Error("this kind of file is not supported");
 	const url = URL.createObjectURL(file);

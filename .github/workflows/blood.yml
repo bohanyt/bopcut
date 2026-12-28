@@ -56,13 +56,18 @@ jobs:
       - name: Check that the page reads a frame as the toolkit writes it
         run: node check/layout.mjs
 
-      - name: Put the reader of media files beside the page
+      - name: Put the reader of media files and three.js beside the page
         run: |
           version=$(node -p 'JSON.parse(fs.readFileSync("web/sources/package.json", "utf8")).dependencies.mediabunny')
-          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/reader" "mediabunny@$version"
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/reader" "mediabunny@$version" "three@$(node -p 'JSON.parse(fs.readFileSync("web/space/package.json", "utf8")).dependencies.three')"
           mkdir -p web/vendor
           cp "$RUNNER_TEMP/reader/node_modules/mediabunny/dist/bundles/mediabunny.mjs" web/vendor/
           cp "$RUNNER_TEMP/reader/node_modules/mediabunny/LICENSE" web/vendor/mediabunny-LICENSE
+          three="$RUNNER_TEMP/reader/node_modules/three"
+          mkdir -p web/vendor/three/build web/vendor/three/examples
+          cp "$three/LICENSE" web/vendor/three/
+          cp "$three"/build/three.module.js "$three"/build/three.core.js web/vendor/three/build/
+          cp -r "$three/examples/jsm" web/vendor/three/examples/
 
       - name: Keep the page
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

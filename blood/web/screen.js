@@ -6,6 +6,7 @@ import { addressOf, media, SECOND } from "./media.js";
 import { sendQuick } from "./quick.js";
 import { saveAs } from "./save-as.js";
 import * as drawer from "./sources/show.js";
+import { space3d } from "./space/source.js";
 import { tellSizes } from "./wants.js";
 
 /** Finer than this no screen of today needs the preview. */
@@ -149,7 +150,7 @@ export class Screen {
 		if (!film) return;
 		const canvas = document.createElement("canvas");
 		canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
-		Show.open({ canvas, film, address: addressOf, device: this.#device, quality: keptQuality(), output: (context) => this.#output(context), told: (what) => this.#hear(what) }).then(
+		Show.open({ canvas, film, address: addressOf, device: this.#device, space: space3d, quality: keptQuality(), output: (context) => this.#output(context), told: (what) => this.#hear(what) }).then(
 			(show) => {
 				if (film !== this.#film) {
 					close(show);

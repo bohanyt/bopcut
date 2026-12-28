@@ -48,6 +48,8 @@ pub enum News {
     Dropped { ticket: u64, name: str, x: f32, y: f32, drop: u64 }
     Opened { ticket: u64, what: FileKind, media: Media }
     Failed { ticket: u64, why: str }
+    /// What is in the file of a 3D model, which the package `model` keeps on its clips ("model.file").
+    Shape { media: str, json: str }
     /// Playing has to stop, as nobody sees the page.
     Pause
     /// The playhead goes to a time of this scene, if it is still open.
@@ -57,7 +59,7 @@ pub enum News {
 }
 
 @derive(Copy, Eq, Show, std.Json) @std.Json(rename_all: "lowercase")
-pub enum FileKind { Video, Image, Sound }
+pub enum FileKind { Video, Image, Sound, Model }
 
 pub fn read_news(data: [u8]) -> Option<News> {
     try { .Some(std.json.decode_bytes<News>(data)?) } catch { std.json.Bad { .. } => .None }

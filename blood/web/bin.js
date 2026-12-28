@@ -8,7 +8,7 @@ import { askMedia, isProjectFile, isShared, openProjectFile, takeIn } from "./pr
 import { findAgain } from "./tile-menu.js";
 import { say } from "./words.js";
 
-const TYPES = ["video/*", "audio/*", "image/*", ".cube", ".json", ".bopcut"];
+const TYPES = ["video/*", "audio/*", "image/*", ".cube", ".glb", ".json", ".bopcut"];
 /** What stands on the tile of a file that has no length. */
 const CORNERS = { image: "", lut: "LUT", model: "3D" };
 
@@ -38,8 +38,7 @@ export function binParts([bring, , hint, missing]) {
 		label: info.name,
 		side: CORNERS[what] ?? clock(info.len / SECOND),
 		media: info.id,
-		drag: what !== "model",
-		on: what !== "model",
+		drag: true,
 	}));
 	for (const { id, name } of media.gone)
 		tiles.push({ kind: "tile", key: id, label: name, side: missing, media: id, on: isShared() });
@@ -106,13 +105,19 @@ export async function placeFile(id, x, y, drop = 0) {
 		}
 	}
 	const file = media.get(id);
-	// A model stands in a 3D scene, not on a track.
-	if (!file || file.what === "model" || !ready()) return;
+	if (!file || !ready()) return;
 	if (file.what === "lut") {
 		send({ kind: "tile", feature: "looks", key: `lut:${id}`, x, y });
 		return;
 	}
 	const ticket = takeTicket();
 	send({ kind: "dropped", ticket, name: file.info.name, x, y, drop });
+	if (file.what === "model") {
+		const { shapeOf } = await import("./shape.js");
+		// Without it the clip only does not know the names in the file.
+		const shape = await shapeOf(file.url).catch((error) => console.info(`${file.info.name}: ${error.message}`));
+		if (media.get(id) !== file) return send({ kind: "failed", ticket, why: say("another project was opened", "proyek lain dibuka") });
+		if (shape) send({ kind: "shape", media: id, json: JSON.stringify(shape) });
+	}
 	send({ kind: "opened", ticket, what: file.what, media: file.info });
 }

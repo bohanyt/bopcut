@@ -56,7 +56,7 @@ function putTile({ feature, key }, [x, y]) {
 }
 
 async function take(file, x, y, drop) {
-	// What it is, is known when it is there. The light of a place is for a 3D scene.
+	// What it is, is known when it is there. A photo with its light is for a 3D scene.
 	if (isTable(file) || isForServer(file)) {
 		try {
 			const taken = await takeIn(file);

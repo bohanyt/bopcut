@@ -139,6 +139,8 @@ pub struct Editor {
     pub length: i64 = 0
     pub clips: u64 = 0
     pub files: Map<str, Media> = Map.new()
+    /// What is in the models among them, as JSON.
+    shapes: Map<str, str> = Map.new()
     /// The selected clips.
     pub picked: Set<str> = Set.new()
     pub playhead: i64 = 0
@@ -303,6 +305,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Dropped { ticket, name, x, y, drop } => s.wait_for(ticket, move name, x, y, drop)
         .Opened { ticket, what, media } => s.place_file(ticket, what, move media)
         .Failed { ticket, why } => s.failed(ticket, why)
+        .Shape { media, json } => s.shapes.insert(move media, move json)
         .Pause => { if s.playing { s.play() } }
         .Go { scene, at } => { if s.scene().id == scene { s.show_time(at) } }
         .PlayedTo { at } => s.played_to(at)
