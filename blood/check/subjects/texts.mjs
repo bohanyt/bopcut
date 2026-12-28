@@ -66,7 +66,9 @@ export default async function (page, check) {
 
 	await check("a size that is pulled is one step", async () => {
 		const before = (await one("x1")).params.fontSize;
-		const slider = await tab.locator('#settings input[type="range"]').first().boundingBox();
+		const size = tab.locator('#settings input[type="range"]').first();
+		await size.scrollIntoViewIfNeeded();
+		const slider = await size.boundingBox();
 		await tab.mouse.move(slider.x + slider.width / 4, slider.y + slider.height / 2);
 		await tab.mouse.down();
 		await tab.mouse.move(slider.x + slider.width / 2, slider.y + slider.height / 2, { steps: 6 });

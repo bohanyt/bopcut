@@ -172,11 +172,15 @@ export function pageTexts() {
 		":is(.room, #bar, #path, #menu, #dialog, #keys, #projects) :is(.label, .text, .side, .mark, .name, h2), #note",
 	);
 	return [...found]
-		.filter((element) => element.textContent && element.offsetParent)
+		.filter((element) => element.textContent && element.getClientRects().length)
 		.map((element) => {
 			const { x, y, width: w, height: h } = element.getBoundingClientRect();
+			// A panel is scrolled: what is above or below it is not on the screen.
+			const panel = element.closest(".panel")?.getBoundingClientRect();
+			if (panel && (y >= panel.bottom || y + h <= panel.top)) return null;
 			return { text: element.textContent, x, y, w, h, page: true };
-		});
+		})
+		.filter(Boolean);
 }
 
 const press = (part, key) => send({ kind: "press", part, key });

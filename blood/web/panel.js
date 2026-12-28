@@ -549,11 +549,11 @@ function drawSample(word, label, look) {
 	const mark = spoken ?? important;
 	const words = label.split(" ");
 	word.replaceChildren(
-		...words.map((text, i) => {
-			const part = make("span", { textContent: i ? ` ${text}` : text });
+		...words.flatMap((text, i) => {
+			const part = make("span", { textContent: text });
 			// The second word stands for the one that is being said.
 			if (i === 1 && mark) part.style.color = mark;
-			return part;
+			return i ? [" ", part] : [part];
 		}),
 	);
 	Object.assign(word.style, {

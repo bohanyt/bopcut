@@ -12,7 +12,7 @@
 	color-scheme: dark;
 	white-space: normal;
 }
-.panel :is(p, h3) { margin: 0; }
+:where(.panel) :where(p, h3) { margin: 0; }
 .panel [hidden] { display: none !important; }
 .panel :disabled, .panel [aria-disabled="true"] { opacity: var(--off); }
 /* Distances come from above, so that the first part stands at the top. */
@@ -51,11 +51,11 @@
 }
 .panel :is(input, textarea, select):focus-visible { outline: none; border-color: var(--accent); }
 .panel :is(input[type="text"], input[type="search"], textarea, select, .box):hover { border-color: var(--menu-line); }
-.panel textarea { display: block; height: auto; min-height: 58px; padding: 6px 8px; resize: vertical; line-height: 1.45; }
+.panel .lines textarea { display: block; height: auto; min-height: 58px; padding: 6px 8px; resize: vertical; line-height: 1.45; }
 .panel ::placeholder { color: var(--quiet); opacity: 0.7; }
 
 /* One line that opens a list. */
-.panel select {
+.panel .choice select {
 	appearance: none;
 	padding-right: 22px;
 	text-overflow: ellipsis;
@@ -148,8 +148,8 @@
 .panel button.sample { display: grid; place-items: center; height: 52px; padding: 4px; overflow: hidden; border-radius: var(--radius); background: var(--preview); }
 .panel button.sample:hover { background: color-mix(in srgb, var(--preview) 82%, #fff); }
 .panel button.sample[aria-current="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); }
-.panel .sample .word { max-width: 100%; padding: 0.08em 0.3em; font-size: 15px; line-height: 1.2; white-space: nowrap; paint-order: stroke fill; }
-.panel .sample .word span { white-space: pre; paint-order: stroke fill; }
+.panel .sample .word { max-width: 100%; padding: 0.08em 0.3em; font-size: 15px; line-height: 1.15; text-align: center; white-space: normal; overflow-wrap: anywhere; paint-order: stroke fill; }
+.panel .sample .word span { paint-order: stroke fill; }
 
 .panel .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px 8px; }
 .panel button.tile { display: block; height: auto; min-width: 0; padding: 0; background: none; text-align: start; cursor: grab; }
