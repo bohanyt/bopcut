@@ -38,7 +38,7 @@ A new clip. A file: "media" (its id in media.list), "duration" (or all of it). A
 More: "start", "from" (in the file), "track", "id", "name". "insert":true: into the main track, at "start" or the end.
 "fill":true covers the frame, "fill":"top" (bottom, left, right) half of it.
 "rate":2: twice as fast, "duration" on the timeline.
-A file not listed there needs "kind" (image, audio), "length", for "fill" also "width", "height".
+A file not listed needs "kind" (image, audio), "length", for "fill" also "width", "height".
 {"do":"place","media":"recording","duration":20,"from":95,"length":3600,"id":"take"}
 {"do":"place","text":"NOBODY SAW IT COMING","duration":2.5,"id":"hook"}
 The answer names it: clip=take.
