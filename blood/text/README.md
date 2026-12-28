@@ -77,6 +77,7 @@ Different from the first editor: it hears the mix of the timeline, here each fil
 |---|---|
 | A text, its words, size and place | `style_tests` "a title in one message" |
 | Font, color, alignment, background, outline, glow, shadow, line height | `style_tests` "every short name of a look" |
+| A second outline, boxes around lines and words, words that pop in, the size of the word being said, space between words, the widest line | `panel_tests` "a second outline", "an outline in pixels", "boxes around lines" |
 | A font that is not here is named, with what is drawn instead | `fonts_tests` |
 | Styles with a name | `style_tests` "a style by its name", "a look is saved under a name", "saved styles stay", "a style from before" |
 | What a person set stays | `style_tests` "what a person set", "a person's own change"; `retime_tests` "captions that are locked"; `template_tests` "what a person filled in" |

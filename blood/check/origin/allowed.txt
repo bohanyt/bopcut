@@ -160,3 +160,9 @@ text Animation
 
 # A font's name. The styles Bold and Keyword of saved projects use it, so new ones have to say the same.
 text Montserrat
+
+# Fonts that computers have, by the names they have there: the page looks which of them are here.
+text Courier New
+text Georgia
+text Times New Roman
+text Verdana

@@ -58,6 +58,11 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         "underline" => look.set("textDecoration", .Text(if word_of(c, "textDecoration") == "underline" { "none" } else { "underline" })),
         "upper" => look.set("textCase", .Text(if word_of(c, "textCase") == "upper" { "none" } else { "upper" })),
         "reveal" => look.set("caption.reveal", .Flag(!is_set(c, "caption.reveal"))),
+        "popIn" => {
+            let on = !pops(c)
+            look.set("caption.revealPop", .Number(if on { 0.6 } else { 1.0 }))
+            if on { look.set("caption.reveal", .Flag(true)) }
+        }
         "alone" => {
             let to: Option<project.Value> = if is_alone(c) { .None } else { .Some(.Flag(true)) }
             let edits: Vec<project.Edit> = []
@@ -112,6 +117,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let c = s.clip(first) ?? fail stop(NO_SCENE)
     free_only(s, ids, talk)?
     let look = project.Params.new()
+    let frame = frame_of(p, s)
     match key {
         "words" => {
             if value.is_empty() { fail stop(talk.say("A text needs words. Delete the clip to take it away.", "Teks harus ada katanya. Hapus klipnya kalau mau dihilangkan.")) }
@@ -144,10 +150,43 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
             let sent = feature.Values.new()
             if value.is_empty() { sent.flag(key, false) } else { sent.text(key, value) }
             // An outline keeps the width it has.
-            let wide = amount_of(c, "stroke.inner.width")
+            let wide = std.f64.min(ring_of(c, "inner", frame), 2.0)
             if key == "outline" && !value.is_empty() && wide > 0.0 { sent.number("outlineWidth", wide) }
             let doc = std.json.Doc.parse(sent.done()) catch { _bad => return .Unknown }
             look = look_of(doc.root(), false)?
+            if key == "outline" { in_shares(c, "inner", mut look) }
+        }
+        "outlineWidth" => {
+            let wide = typed_share(value, OUTLINE, talk)?
+            // The second one goes as far beyond it as before.
+            let more = second_of(c, frame)
+            look.set("stroke.inner.width", .Number(wide))
+            in_shares(c, "inner", mut look)
+            if more > 0.0 { look.set("stroke.outer.width", .Number(ring(wide + more))); in_shares(c, "outer", mut look) }
+        }
+        "second" => {
+            if !value.is_empty() && picture.Color.read(value).is_none() { fail stop(talk.say("This is no color. Write one as #ffd60a.", "Ini bukan warna. Tulis seperti #ffd60a.")) }
+            let more = second_of(c, frame)
+            if value.is_empty() && more <= 0.0 { return feature.says(feature.Values.new()) }
+            let wide = if more > 0.0 { more } else { 0.1 }
+            if !value.is_empty() { look.set("stroke.outer.color", .Text(value.clone())) }
+            look.set("stroke.outer.width", .Number(if value.is_empty() { 0.0 } else { ring(ring_of(c, "inner", frame) + wide) }))
+            in_shares(c, "outer", mut look)
+        }
+        "secondWidth" => {
+            let wide = typed_share(value, SECOND, talk)?
+            look.set("stroke.outer.width", .Number(if wide > 0.0 { ring(ring_of(c, "inner", frame) + wide) } else { 0.0 }))
+            in_shares(c, "outer", mut look)
+        }
+        "widest" => look.set(widest_key(c), .Number(std.f64.round(typed_share(value, WIDEST, talk)? * frame.width))),
+        "box" => {
+            if !choices_of("background.shape").contains(value) { return .Unknown }
+            look.set("background.shape", .Text(value.clone()))
+            // The room of one box around all is too much around each line or word.
+            if value != "block" && c.params.get_view("background.paddingX").is_none() && c.params.get_view("background.paddingY").is_none() {
+                look.set("background.paddingX", .Number(18.0))
+                look.set("background.paddingY", .Number(10.0))
+            }
         }
         _ => {
             let i = SLIDERS.find_index({ r => r.key == key }) ?? return .Unknown
@@ -156,6 +195,18 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         }
     }
     persons_step(p, "Style", dressed(p, s, others_of(s, ids), look, false))
+}
+
+/// What was typed for a slider that shows percents, as a share.
+priv fn typed_share(value: str, slider: Slider, talk: Talk) -> f64 fails { Stop } { std.f64.clamp(number_typed(value, talk)?, slider.least, slider.most) / slider.scale }
+
+/// A width an outline can have, without the last digits of a sum.
+priv fn ring(x: f64) -> f64 { std.f64.round(std.f64.min(x, 2.0) * 10000.0) / 10000.0 }
+
+/// An outline whose width was in pixels has it as a share of the letters from now on: pixels would count more.
+priv fn in_shares(c: project.Clip, name: str, mut look: project.Params) {
+    let key = "stroke.${name}.widthPx"
+    if amount_of(c, key) > 0.0 { look.set(key, .Number(0.0)) }
 }
 
 priv fn number_typed(value: str, talk: Talk) -> f64 fails { Stop } {
