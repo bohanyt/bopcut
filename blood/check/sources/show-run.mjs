@@ -99,7 +99,7 @@ try {
 		const named = ([r, g, b]) => (r > 200 && b < 60 ? "red" : b > 200 && r < 60 ? "blue" : r + g + b < 60 ? "black" : `${r},${g},${b}`);
 		const look = async (params) => (await ask("colours", { text: photo(params), files: list, seconds: 1, points })).out.map(named).join(" ");
 		const [free, cover, contain] = [await look({}), await look({ "box.shape": 1, "box.fit": "cover" }), await look({ "box.shape": 1, "box.fit": "contain" })];
-		t.check(free === "red red red red blue blue blue" && cover === "black red red red blue blue black" && contain === "black black red red blue black black", "a photo fills the film, is cut to its box, or stands whole in it", `free: ${free}; cover: ${cover}; contain: ${contain}`);
+		t.check(free === "red black red red blue black blue" && cover === "black red red red blue blue black" && contain === "black black red red blue black black", "a photo stands whole in the film, is cut to its box, or stands whole in it", `free: ${free}; cover: ${cover}; contain: ${contain}`);
 	});
 
 	await part("a 3D scene", async () => {

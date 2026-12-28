@@ -117,7 +117,11 @@ class Exact {
 			if (player.lost || !player.again(this.isRead ? this.context.getCurrentTexture() : undefined)) throw Error("The graphics card was lost.");
 		};
 		draw();
-		if (await player.drawer.sure()) draw();
+		if (await player.drawer.sure()) {
+			// Who draws a space has its flat clips from before the card refused: they are asked for once more, too.
+			player.prepare(film.wasm.memory.buffer, room.at);
+			draw();
+		}
 		spent("drawing");
 		if (!this.isRead) {
 			// The bytes are asked from the card and put on a canvas; what is see-through stands on black, as above.

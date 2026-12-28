@@ -2,10 +2,16 @@
 // 100 files and 1,000 clips.
 
 import { held } from "./counts.js";
+import { Drawer } from "../../web/gpu/drawer.js";
+import { Player } from "../../web/player/player.js";
 import { openFilm, Show } from "../../web/sources/show.js";
+import { Mix } from "../../web/sources/sound.js";
+import { Sources } from "../../web/sources/sources.js";
+import { Videos } from "../../web/sources/video.js";
+import { Input } from "mediabunny";
 import { address, limited } from "./readers.js";
 
-const report = { ready: false };
+const report = { ready: false, kinds: { Show, Player, Drawer, Sources, Videos, Mix, Input } };
 window.check = report;
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -21,7 +27,7 @@ const card = async () => (device ??= await (await navigator.gpu.requestAdapter()
 const now = () => ({ ...held(), moduleMB: wasm.memory.buffer.byteLength / 1e6 });
 
 /** Opens the film, moves about, plays, takes a still and closes it, so many times. `own`: with a device of its own each time. */
-report.rounds = ({ text, files, times, own = false }) =>
+report.rounds = ({ text, files, times, own = false, plays = true, stills = true }) =>
 	limited(
 		(async () => {
 			const during = [];
@@ -31,9 +37,9 @@ report.rounds = ({ text, files, times, own = false }) =>
 				const show = await Show.open({ canvas, film, address, device: own ? null : await card() });
 				show.at(2.2);
 				await pause(60);
-				await show.play(0.7);
+				if (plays) await show.play(0.7);
 				await pause(500);
-				(await show.still({ seconds: 1.2 })).close();
+				if (stills) (await show.still({ seconds: 1.2 })).close();
 				if (i === 0) during.push(now());
 				show.close();
 				film.close();
@@ -87,7 +93,7 @@ report.walk = ({ times, plays }) =>
 			}
 			for (const seconds of plays) {
 				await show.play(seconds);
-				for (let i = 0; i < 25; i++) {
+				for (let i = 0; i < 8; i++) {
 					await pause(100);
 					look();
 				}

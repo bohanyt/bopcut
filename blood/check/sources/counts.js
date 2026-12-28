@@ -33,7 +33,10 @@ const pruned = (kind) => {
 	for (const one of list) if (!isOpen(one)) list.delete(one);
 	return list.size;
 };
-const add = (kind, one) => {
+/** When and by what each thing was made, for `old`. */
+const births = new WeakMap();
+const add = (kind, one, by = "made") => {
+	births.set(one, [performance.now(), by]);
 	kinds[kind].list.add(one);
 	// Now and then those that are over are forgotten, so that counting does not keep them itself.
 	if (kinds[kind].list.size % 64 === 0) pruned(kind);
@@ -45,7 +48,7 @@ for (const [name, kind] of [["VideoDecoder", "frames"], ["AudioDecoder", "sounds
 	if (!Real) continue;
 	window[name] = class extends Real {
 		constructor({ output, error }) {
-			super({ output: (one) => output(add(kind, one)), error });
+			super({ output: (one) => output(add(kind, one, "decoded")), error });
 			add("decoders", this);
 		}
 	};
@@ -55,7 +58,7 @@ for (const [name, kind] of [["VideoFrame", "frames"], ["AudioData", "sounds"]]) 
 	if (!Real) continue;
 	const { clone } = Real.prototype;
 	Real.prototype.clone = function () {
-		return add(kind, clone.call(this));
+		return add(kind, clone.call(this), "copied");
 	};
 	window[name] = new Proxy(Real, { construct: (what, args) => add(kind, new what(...args)) });
 }
@@ -68,5 +71,16 @@ window.AudioContext = new Proxy(Clock, { construct: (what, args) => add("clocks"
 export function held() {
 	const out = { textures: live.textures.size, textureMB: Math.round([...live.textures.values()].reduce((sum, n) => sum + n, 0) / 1e5) / 10, buffers: live.buffers.size };
 	for (const kind of Object.keys(kinds)) out[kind] = pruned(kind);
+	return out;
+}
+
+/** The video frames that are open for more than so many seconds: how each was made, and the second of its file. */
+export function old(seconds = 8) {
+	pruned("frames");
+	const out = {};
+	for (const one of kinds.frames.list) {
+		const [at, by] = births.get(one);
+		if (performance.now() - at > seconds * 1000) (out[by] ??= []).push(Math.round(one.timestamp / 1e4) / 100);
+	}
 	return out;
 }

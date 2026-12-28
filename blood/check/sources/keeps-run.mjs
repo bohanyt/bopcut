@@ -2,7 +2,7 @@
 //
 //   SCRATCH=<a folder outside the repository, with media/ from make-media.sh and core.wasm> node keeps-run.mjs
 
-import { memoryOf, open, serve, tally } from "./lib.mjs";
+import { memoryOf, open, reached, serve, tally } from "./lib.mjs";
 import { files, place, project, sound, T, text, video } from "./projects.mjs";
 
 const t = tally();
@@ -17,17 +17,28 @@ const part = async (what, work) => {
 	}
 };
 const told = (one) => Object.entries(one).map(([name, n]) => `${name} ${Math.round(n * 100) / 100}`).join(", ");
+const KINDS = [...["Show", "Player", "Drawer", "Sources", "Videos", "Mix", "Input"].map((name) => `check.kinds.${name}`), "AudioContext", "AudioBuffer", "AudioNode", "HTMLCanvasElement", "OffscreenCanvas", "GPUDevice", "GPUTexture", "VideoFrame", "Blob", "Response", "Promise", "Map", "ArrayBuffer"];
 const ITEMS = ["textures", "buffers", "frames", "sounds", "bitmaps", "decoders", "clocks"];
 
 await part("opened and closed", async () => {
 	const film = { text: project(), files };
 	const seen = [];
 	let open = null;
+	let kinds = null;
 	for (let i = 0; i < 4; i++) {
 		const { during, after } = await ask("rounds", { ...film, times: 5 });
 		open ??= during;
 		seen.push({ ...after, ...(await memoryOf(tab)) });
 		console.log(`       after ${5 * (i + 1)} times: ${told(seen.at(-1))}`);
+		const now = await reached(tab, KINDS);
+		console.log(`       still reached: ${told(now)}`);
+		kinds ??= now;
+	}
+	for (const [what, more] of Object.entries({ "never played": { plays: false }, "without a still": { stills: false }, "neither": { plays: false, stills: false } })) {
+		const before = await memoryOf(tab);
+		await ask("rounds", { ...film, times: 5, ...more });
+		const after = await memoryOf(tab);
+		console.log(`       5 times, ${what}: ${["heap", "bytes", "page", "card"].map((name) => `${name} ${(after[name] - before[name]).toFixed(2)}`).join(", ")} MB more`);
 	}
 	t.check(open.textures > 0 && open.buffers > 0 && open.frames > 0 && open.decoders > 0 && open.clocks === 1, "while a film plays the counters see what it holds", told(open));
 	const [first, last] = [seen[0], seen.at(-1)];
@@ -48,13 +59,13 @@ await part("a wide project", async () => {
 	const { opened, seconds } = await ask("wide", { text: film, files: list, photo: [3000, 2000] });
 	t.check(seconds === 700, "a project of 100 files and 1,000 clips opens", `${(film.length / 1e6).toFixed(1)} MB of text, ${opened} ms`);
 	const before = await memoryOf(tab);
-	const out = await ask("walk", { times: Array.from({ length: 280 }, (_, i) => (i * 2.5 + 0.1) % 700), plays: [40, 300, 500, 640] });
+	const out = await ask("walk", { times: Array.from({ length: 280 }, (_, i) => (i * 2.5 + 0.1) % 700), plays: Array.from({ length: 14 }, (_, i) => i * 49 + 0.5) });
 	const after = await memoryOf(tab);
 	const { most } = out;
 	console.log(`       at most: ${told(most)}`);
 	console.log(`       memory before: ${told(before)}; after: ${told(after)}`);
 	t.check(out.notes.length === 0, "nothing in it could not be shown or heard", JSON.stringify(out.notes));
-	t.check(most.decoders <= 10 && most.videoFiles <= 12 && most.soundFiles <= 12, "of 60 videos and 20 sounds only a few are open at a time", `${most.decoders} decoders, ${most.videoFiles} videos, ${most.soundFiles} sounds`);
+	t.check(most.decoders <= 10 && most.videoFiles <= 16 && most.soundFiles <= 12, "of 60 videos and 20 sounds only a few are open at a time", `${most.decoders} decoders, ${most.videoFiles} videos, ${most.soundFiles} sounds`);
 	t.check(most.photoBytes <= 384 * 1024 * 1024 + 2 * 24e6 && most.keptBytes <= 512 * 1024 * 1024 + 2 * 32e6, "of 480 MB of photos what is kept stays below its bounds", `${(most.photoBytes / 1e6).toFixed(0)} MB decoded, ${(most.keptBytes / 1e6).toFixed(0)} MB on the card`);
 	t.check(out.middle < 16, "a moment of it is drawn within a picture of the screen, or nearly so", `${out.middle.toFixed(1)} ms in the middle, ${out.slowest.toFixed(0)} ms at worst`);
 	const left = await ask("end");

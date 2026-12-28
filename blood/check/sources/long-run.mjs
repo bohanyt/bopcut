@@ -58,6 +58,7 @@ try {
 		while (!isOver) {
 			const one = { ...(await tab.evaluate(() => window.check.now())), ...(await memoryOf(tab)) };
 			if (one.share > 0 && one.share < 1) samples.push(one);
+			if (samples.length % 8 === 7) console.log(`       open for long at ${one.share.toFixed(2)}: ${JSON.stringify(await tab.evaluate(() => window.check.old()))}`);
 			await new Promise((done) => setTimeout(done, 3000));
 		}
 	})();

@@ -121,14 +121,14 @@ export async function open(page, { gpu = false } = {}) {
 }
 
 /**
- * What Chrome holds now, in megabytes: `heap` of the page's objects after a clean-up, `page` and `card` the whole
+ * What Chrome holds now, in megabytes: `heap` of the page's objects after a clean-up, `bytes` of its arrays, `page` and `card` the whole
  * memory of the page's process and of the one that draws, where the system says so (Linux).
  */
 export async function memoryOf(tab) {
 	tab.gauge ??= await tab.context().newCDPSession(tab);
 	await tab.gauge.send("HeapProfiler.collectGarbage");
-	const { usedSize } = await tab.gauge.send("Runtime.getHeapUsage");
-	const out = { heap: Math.round(usedSize / 1e4) / 100, page: 0, card: 0 };
+	const { usedSize, backingStorageSize = 0 } = await tab.gauge.send("Runtime.getHeapUsage");
+	const out = { heap: Math.round(usedSize / 1e4) / 100, bytes: Math.round(backingStorageSize / 1e4) / 100, page: 0, card: 0 };
 	if (process.platform !== "linux") return out;
 	for (const pid of fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
 		try {
@@ -141,6 +141,25 @@ export async function memoryOf(tab) {
 		} catch {
 			// it ended meanwhile
 		}
+	}
+	return out;
+}
+
+/**
+ * How many objects of each kind the page still reaches, after a clean-up. `kinds` are expressions of the page, such
+ * as `AudioContext`. Of an ArrayBuffer it counts the megabytes.
+ */
+export async function reached(tab, kinds) {
+	tab.gauge ??= await tab.context().newCDPSession(tab);
+	const send = (what, x) => tab.gauge.send(what, x);
+	const out = {};
+	for (const kind of kinds) {
+		const { result, exceptionDetails } = await send("Runtime.evaluate", { expression: `(${kind}).prototype`, objectGroup: "count" });
+		if (exceptionDetails) throw Error(`no such kind: ${kind}`);
+		const { objects } = await send("Runtime.queryObjects", { prototypeObjectId: result.objectId, objectGroup: "count" });
+		const said = await send("Runtime.callFunctionOn", { objectId: objects.objectId, functionDeclaration: "function (isBytes) { return isBytes ? this.reduce((sum, one) => sum + one.byteLength, 0) / 1e6 : this.length; }", arguments: [{ value: kind === "ArrayBuffer" }], returnByValue: true });
+		out[kind.split(".").pop()] = said.result.value;
+		await send("Runtime.releaseObjectGroup", { objectGroup: "count" });
 	}
 	return out;
 }

@@ -1,7 +1,7 @@
 // The page of the long export: writes a film of minutes to a file of the browser, as a page writes to one of the
 // person's, and reads every frame of it again.
 
-import { held } from "./counts.js";
+import { held, old } from "./counts.js";
 import { openFilm, Show } from "../../web/sources/show.js";
 import { Videos } from "../../web/sources/video.js";
 import { address, BARS, kept, limited, soundOf, TICKS } from "./readers.js";
@@ -18,6 +18,8 @@ async function module() {
 }
 /** What is held now, and how far the export is. */
 report.now = () => ({ share: report.share, ...held(), moduleMB: wasm ? wasm.memory.buffer.byteLength / 1e6 : 0 });
+
+report.old = () => old();
 
 report.write = ({ text, files, name }) =>
 	limited(
