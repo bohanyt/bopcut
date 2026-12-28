@@ -6,7 +6,7 @@ priv fn podcast() -> project.Project { film(1920.0, 1080.0, [video("a", 0.0, 10.
 test "the usual export is an MP4 of the whole timeline, and the same message gives the same plan" {
     let p = podcast()
     let plan = send(p, "plan", "{}")
-    assert plan == r#"{"as":"mp4","scene":"s","from":0,"to":10,"ticks":[0,1200000],"width":1920,"height":1080,"scale":1,"fps":[30,1],"frames":300,"video":"avc","bitrate":12000000,"sound":{"as":"aac","rate":44100,"channels":2,"bitrate":192000},"media":[{"id":"m-a","picture":true,"sound":true}],"bytes":15240000,"file":"Podcast 1080p.mp4"}"# + "\nPodcast 1080p.mp4: 1920 x 1080, 30 fps, 0 to 10 s, about 15.2 MB"
+    assert plan == both(r#"{"as":"mp4","scene":"s","from":0,"to":10,"ticks":[0,1200000],"width":1920,"height":1080,"scale":1,"fps":[30,1],"frames":300,"video":"avc","bitrate":12000000,"sound":{"as":"aac","rate":44100,"channels":2,"bitrate":192000},"media":[{"id":"m-a","picture":true,"sound":true}],"bytes":15240000,"file":"Podcast 1080p.mp4"}"#, "Podcast 1080p.mp4: 1920 x 1080, 30 fps, 0 to 10 s, about 15.2 MB")
     assert send(p, "plan", "{}") == plan && send(p, "plan", r#"{"as":"mp4","quality":"very_high","sound":true}"#) == plan
 }
 
@@ -67,14 +67,14 @@ test "a GIF goes by its width, and has no sound" {
     assert gif_output(project.Size { width: 640.0, height: 360.0 }, 800.0) == Output { width: 640.0, height: 360.0, scale: 1.0 }
     let flat = gif_output(project.Size { width: 3840.0, height: 1080.0 }, 320.0)
     assert flat.width == 512.0 && flat.height == 144.0
-    assert send(podcast(), "plan", r#"{"as":"gif","to":2}"#) == r#"{"as":"gif","scene":"s","from":0,"to":2,"ticks":[0,240000],"width":480,"height":270,"scale":0.25,"fps":[15,1],"frames":30,"colors":"smaller","loop":true,"sound":false,"media":[{"id":"m-a","picture":true,"sound":true}],"bytes":1166400,"file":"Podcast - 0m00s-0m02s.gif"}"# + "\nPodcast - 0m00s-0m02s.gif: 480 x 270, 15 fps, 0 to 2 s, about 1.2 MB"
+    assert send(podcast(), "plan", r#"{"as":"gif","to":2}"#) == both(r#"{"as":"gif","scene":"s","from":0,"to":2,"ticks":[0,240000],"width":480,"height":270,"scale":0.25,"fps":[15,1],"frames":30,"colors":"smaller","loop":true,"sound":false,"media":[{"id":"m-a","picture":true,"sound":true}],"bytes":1166400,"file":"Podcast - 0m00s-0m02s.gif"}"#, "Podcast - 0m00s-0m02s.gif: 480 x 270, 15 fps, 0 to 2 s, about 1.2 MB")
     let better = send(podcast(), "plan", r#"{"as":"gif","width":320,"fps":12,"colors":"better","loop":false}"#)
     assert value(better, "width") == "320" && value(better, "fps") == "[12,1]" && value(better, "loop") == "false" && value(better, "colors") == "\"better\""
 }
 
 test "a WAV is only the sound" {
     let p = film(1081.0, 720.0, [], [], [sound("talk", 0.0, 4.0)])
-    assert send(p, "plan", r#"{"as":"wav","from":1,"to":3,"loudness":-16}"#) == r#"{"as":"wav","scene":"s","from":1,"to":3,"ticks":[120000,360000],"sound":{"as":"pcm","rate":44100,"channels":2,"loudness":-16,"ceiling":-1.5},"media":[{"id":"m-talk","sound":true}],"bytes":352800,"file":"Podcast - 0m01s-0m03s.wav"}"# + "\nPodcast - 0m01s-0m03s.wav: 1 to 3 s, about 353 kB"
+    assert send(p, "plan", r#"{"as":"wav","from":1,"to":3,"loudness":-16}"#) == both(r#"{"as":"wav","scene":"s","from":1,"to":3,"ticks":[120000,360000],"sound":{"as":"pcm","rate":44100,"channels":2,"loudness":-16,"ceiling":-1.5},"media":[{"id":"m-talk","sound":true}],"bytes":352800,"file":"Podcast - 0m01s-0m03s.wav"}"#, "Podcast - 0m01s-0m03s.wav: 1 to 3 s, about 353 kB")
     let silent = film(1920.0, 1080.0, [video("a", 0.0, 10.0)], [], [])
     assert send(silent, "plan", r#"{"as":"wav","media":[{"id":"m-a","silent":true}]}"#).starts_with("Nothing is heard from 0 to 10 s, so there is no WAV to make.")
     // Without anything to hear a video has no sound track.

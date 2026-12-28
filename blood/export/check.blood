@@ -21,7 +21,7 @@ priv struct Look {
 priv struct Measured { clip: str, width: f64, height: f64 }
 
 priv fn check(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
-    check_names(ask, "from to media words texts")?
+    check_names(ask, "from to media words texts list")?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let part = part_of(ask, s, p.settings.fps)?
     let facts = facts_in(ask)?
@@ -46,6 +46,7 @@ priv fn check(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let v = feature.Values.new()
     v.count("findings", all.len())
     if all.is_empty() { return .Says { values: v.done(), text: "Nothing to look at. Send export.plan." } }
+    if !(flag_in(ask, "list")? ?? false) { return .Says { values: v.done(), text: std.text.join(folded(all), "\n") } }
     let each: Vec<str> = []
     for f in all {
         if each.len() >= MOST_LISTED { break }

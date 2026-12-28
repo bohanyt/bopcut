@@ -54,9 +54,13 @@ priv fn send_with(p: project.Project, name: str, line: str, body: str) -> str {
     }
 }
 
+/// The first line of an answer and what follows it.
+priv fn both(values: str, text: str) -> str { "${values}\n${text}" }
+
 /// What a check found, as "gap 4-5, text-outside 6-7 title".
 priv fn found(p: project.Project, line: str) -> str {
-    let said = send(p, "check", line)
+    let asked = if line == "{}" { r#"{"list":true}"#.clone() } else { "{\"list\":true,${std.text.splitn(line, "{", 2)[1]}" }
+    let said = send(p, "check", asked)
     let doc = std.json.Doc.parse(std.text.splitn(said, "\n", 2)[0]) catch { _bad => return said }
     let root = doc.root()
     let list = root.get("list") ?? return "nothing"

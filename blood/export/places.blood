@@ -5,7 +5,7 @@ namespace export
 /// Where a text is on the frame, in pixels from the top left.
 priv struct Box { clip: str, words: str, from: tempo.Time, to: tempo.Time, left: f64, top: f64, right: f64, bottom: f64, size: f64, is_caption: bool }
 
-priv fn Box.area(b: Box) -> f64 { std.f64.max(b.right - b.left, 0.0) * std.f64.max(b.bottom - b.top, 0.0) }
+pub fn Box.area(b: Box) -> f64 { std.f64.max(b.right - b.left, 0.0) * std.f64.max(b.bottom - b.top, 0.0) }
 
 /// How wide a letter is for its size when nobody measured the text: what most fonts have.
 priv const LETTER: f64 = 0.5

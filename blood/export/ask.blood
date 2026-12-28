@@ -78,7 +78,7 @@ priv fn is_tall(frame: project.Size) -> bool { frame.height > frame.width }
 @derive(Copy, Eq, Show)
 priv struct Part { from: tempo.Time, to: tempo.Time, is_all: bool }
 
-priv fn Part.length(x: Part) -> tempo.Time { x.to.sub(x.from) }
+pub fn Part.length(x: Part) -> tempo.Time { x.to.sub(x.from) }
 
 /// The part from `"from"` to `"to"`, on the frames of `rate`. One left out is the start or the end of the timeline.
 priv fn part_of(ask: std.json.DocNode, s: project.Scene, rate: tempo.Rate) -> Part fails { Stop } {

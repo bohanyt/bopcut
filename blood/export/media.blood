@@ -62,7 +62,7 @@ priv struct Shown {
 }
 
 /// It is something to see: an effect alone is not.
-priv fn Shown.is_seen(x: Shown) -> bool { x.kind != "effect" }
+pub fn Shown.is_seen(x: Shown) -> bool { x.kind != "effect" }
 
 /// A compound clip that is looked into: where it is, and which part of its scene it plays.
 priv struct Window { scene: str, start: tempo.Time, end: tempo.Time, cut: tempo.Time, speed: timeline.Speed }
