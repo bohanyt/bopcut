@@ -132,7 +132,7 @@ pub fn move_clips(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by:
         }
         .Some(.Auto) => move_to_new(s, mut w, mut ids, moving, .None),
     }
-    if ripples(how, .Main) { join_end(s, mut w, moving) }
+    if how.ripple == .Main { join_end(s, mut w, moving) }
     if how.by == .Person || ripples(how, .Main) || s.tracks.main.clips.is_empty() { lead_from_start(mut w, moving) }
     for i in moving {
         let was = w.pieces[i].was
