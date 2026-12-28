@@ -61,7 +61,7 @@ priv fn who_stays(all: Vec<Recording>) -> u64 {
 @derive(Copy)
 priv struct Place { at: f64, sure: bool, agreement: f64, drift: f64, silent: bool }
 
-priv fn place_in(places: std.json.DocNode, id: str) -> Place {
+priv fn heard_place(places: std.json.DocNode, id: str) -> Place {
     let none = Place { at: 0.0, sure: false, agreement: 0.0, drift: 0.0, silent: false }
     let one = places.get(id) ?? return none
     if !one.is_object() { return none }
@@ -151,13 +151,13 @@ priv fn line_up(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let moves = field_flag(ask, "move")? ?? true
 
     let stays = who_stays(all)
-    let base = place_in(places, all[stays].clip)
+    let base = heard_place(places, all[stays].clip)
     let b = bench_for(ask, p, s, "line")?
     let out: Vec<Lined> = []
     let told: Vec<str> = []
     for i in 0..all.len() {
         if i == stays { continue }
-        let place = place_in(places, all[i].clip)
+        let place = heard_place(places, all[i].clip)
         let one = Lined { clip: all[i].clip.clone(), by: 0.0, why: all[i].why.clone(), trimmed: false, place }
         if place.silent { one.why = "no-sound" }
         else if !place.sure || !base.sure { one.why = "weak" }
