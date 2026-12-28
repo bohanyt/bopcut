@@ -1,10 +1,12 @@
 // Runs the scripts in the first editor, seen only from outside, and keeps its project after each action:
 //   EDITOR=http://127.0.0.1:3111 DATA=<BOPENCUT_DATA> node old.mjs OUT [names, separated by commas]
 // The editor is driven as an agent drives it (docs/agent/mcp.md): a new project, then a draft for each action.
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { FILES, scripts } from "./scripts.mjs";
+import { openPage } from "./person.mjs";
+import { FILES } from "./kit.mjs";
+import { scripts } from "./scripts.mjs";
 
 const { EDITOR = "http://127.0.0.1:3111", DATA } = process.env;
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -33,6 +35,33 @@ async function settled(file, isSaved) {
 		else if (Date.now() - since > 700) return JSON.parse(readFileSync(file, "utf8"));
 		await wait(100);
 	}
+}
+
+/** The project's file after something that writes it at its own time, as a person's step does. */
+async function changed(file, before) {
+	const until = Date.now() + 30_000;
+	while (statSync(file).mtimeMs === before && Date.now() < until) await wait(100);
+	return settled(file, false);
+}
+
+/** The keyframes that lower music under speech, asked of the server as docs/agent/audio.md says ("Ducking"). */
+async function duck({ music, voices, ...more }) {
+	const answer = await fetch(`${EDITOR}/api/agent/duck`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ music, voices, ...more }) });
+	const said = await answer.json();
+	if (!said.keyframes) throw Error(`duck: ${JSON.stringify(said).slice(0, 300)}`);
+	return said;
+}
+
+/** A question to the editor (an export, a check): its answer once the job is done, with the text of the files it wrote. */
+async function question(projectId, { tool: name, ...args }) {
+	let said = await tool(name, { projectId, ...args });
+	const { jobId } = said;
+	const until = Date.now() + 240_000;
+	while (jobId && !/done|failed|cancelled/.test(said.status ?? "") && Date.now() < until) said = await tool("get_job", { projectId, jobId, waitSeconds: 20 });
+	const subtitles = said.subtitles ?? said.result?.subtitles;
+	const at = typeof subtitles === "string" && [subtitles, join(process.env.WORK ?? "", subtitles), join(process.env.WORK ?? "", "exports", subtitles)].find((path) => existsSync(path));
+	if (at) said.subtitleText = readFileSync(at, "utf8");
+	return JSON.parse(JSON.stringify(said).replaceAll(process.env.WORK ?? "\0", "WORK"));
 }
 
 /** One draft. Answers what the editor said about each of its ops. */
@@ -69,10 +98,36 @@ async function record(script, out) {
 	const made = await tool("create_project", { name: script.name, shape: "wide", fps: 30, mode: "creating", ...script.project });
 	if (!made.projectId) throw Error(`no project: ${JSON.stringify(made)}`);
 	const file = join(DATA, "projects", made.projectId, "project.json");
-	const kept = { script: script.name, files: {}, states: [], said: [] };
+	const kept = { script: script.name, files: {}, states: [], said: [], answers: {} };
+	let opened = null;
 	const steps = [{ name: "(start)", old: script.start }, ...script.actions];
 	for (const step of steps) {
 		const begun = Date.now();
+		if (step.person || step.ask) {
+			const before = statSync(file).mtimeMs;
+			let wrong = null;
+			try {
+				if (step.ask) kept.answers[kept.states.length] = await question(made.projectId, withFiles(step.ask, kept.files));
+				else {
+					opened ??= await openPage(made.projectId);
+					await step.person(opened);
+				}
+			} catch (error) {
+				wrong = error.message.split("\n").slice(0, 4).join(" ").slice(0, 500);
+				failed += 1;
+				await opened?.page.screenshot({ path: join(out, `${script.name}-${kept.states.length}.png`) }).catch(() => {});
+			}
+			kept.states.push(step.ask || wrong ? JSON.parse(readFileSync(file, "utf8")) : await changed(file, before));
+			kept.said.push(wrong);
+			if (opened && !wrong) await opened.rest();
+			console.log(`${wrong ? "FAILED" : "done  "} ${script.name} / ${step.name} (${Date.now() - begun} ms) ${wrong ?? ""}`);
+			continue;
+		}
+		if (step.duck) {
+			const answer = await duck(step.duck);
+			kept.answers[kept.states.length] = answer;
+			step.old = [{ op: "set", match: { agentId: step.clip }, keyframes: answer.keyframes, keyframesMode: "replace" }];
+		}
 		const said = await draft(made.projectId, step.name, withFiles(step.old, kept.files));
 		const state = await settled(file, said.result?.saved === true);
 		const ok = said.applied === true || (said.ok ?? 0) > 0;
@@ -83,6 +138,7 @@ async function record(script, out) {
 		console.log(`${ok ? "done  " : step.no ? "no    " : "FAILED"} ${script.name} / ${step.name} (${Date.now() - begun} ms)${ok ? "" : ` ${why(said)}`}`);
 		if (!ok && step === steps[0]) break;
 	}
+	await opened?.close();
 	writeFileSync(join(out, `${script.name}.json`), `${JSON.stringify(kept)}\n`);
 }
 
