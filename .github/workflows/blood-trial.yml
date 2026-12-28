@@ -1,0 +1,55 @@
+name: Language trial
+
+on:
+  push:
+    branches: [blood-trial]
+
+permissions:
+  contents: read
+
+jobs:
+  time:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+          ref: main
+          path: app
+          sparse-checkout: rust/wasm
+      - name: Install the compiler
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 -o blood.tgz https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz
+          echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  blood.tgz" | sha256sum --check
+          mkdir blood && tar -xzf blood.tgz -C blood
+          dirname "$(find "$PWD/blood" -name blood -type f | head -1)" >> "$GITHUB_PATH"
+          ls /usr/bin | grep -E "^(clang|wasm-ld|lld|llc)" || true
+          if ! command -v wasm-ld; then
+            v=$(ls /usr/bin | grep -oE "^clang-[0-9]+$" | sort -t- -k2 -n | tail -1 | cut -d- -f2)
+            sudo apt-get update -qq && sudo apt-get install -y -qq "lld-$v"
+            echo "/usr/lib/llvm-$v/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Build and compare
+        run: |
+          blood --version; clang --version | head -1; wasm-ld --version
+          cd waktu/paket
+          export BLOOD_DB="$RUNNER_TEMP/db"
+          time blood check
+          time blood test --engine vm
+          time blood test || true
+          time blood build waktu.wasm.root --cdylib --target wasm32-unknown-unknown -o ../waktu.wasm
+          blood build waktu.wasm.root --cdylib --target wasm32-unknown-unknown --opt z -o ../waktu-z.wasm
+          cd .. && mkdir rust && tar -xzf "$(ls $GITHUB_WORKSPACE/app/rust/wasm/opencut-wasm-*.tgz)" -C rust
+          node --version
+          node banding/run.mjs waktu.wasm rust/package
+          node banding/run.mjs waktu-z.wasm rust/package
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: waktu
+          path: waktu/*.wasm

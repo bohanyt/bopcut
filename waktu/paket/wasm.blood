@@ -1,0 +1,141 @@
+/// The WebAssembly surface. Ticks and frame numbers are `i64` (`BigInt` in JavaScript), a frame
+/// rate is its two numbers, and text is UTF-8 in memory from `blood_alloc`. ../CATATAN.md has
+/// the table.
+namespace waktu.wasm
+
+/// Stands for `.None` wherever an export answers ticks or a frame number.
+pub const NONE: i64 = std.i64.MIN
+
+priv fn ticks_or_none(time: Option<waktu.MediaTime>) -> i64 {
+    match time { .Some(t) => t.ticks, .None => NONE }
+}
+
+priv fn media_time(ticks: i64) -> waktu.MediaTime { waktu.MediaTime { ticks } }
+
+/// 0 asks for the default, `HH:MM:SS:CS`. `.None` is a code nobody defined.
+priv fn style_from_code(code: u32) -> Option<waktu.timecode.Format> {
+    match code {
+        0 | 3 => .Some(.HhMmSsCs),
+        1 => .Some(.MmSs),
+        2 => .Some(.HhMmSs),
+        4 => .Some(.HhMmSsFf),
+        _ => .None,
+    }
+}
+
+priv fn code_of(style: waktu.timecode.Format) -> u32 {
+    match style { .MmSs => 1, .HhMmSs => 2, .HhMmSsCs => 3, .HhMmSsFf => 4 }
+}
+
+@export("waktu_ticks_per_second")
+pub fn ticks_per_second() -> f64 { waktu.TICKS_PER_SECOND.to_f64() }
+
+@export("waktu_from_seconds")
+pub fn from_seconds(seconds: f64) -> i64 { ticks_or_none(waktu.MediaTime.from_seconds(seconds)) }
+
+@export("waktu_to_seconds")
+pub fn to_seconds(ticks: i64) -> f64 { media_time(ticks).to_seconds() }
+
+@export("waktu_from_frame")
+pub fn from_frame(frame: i64, numerator: u32, denominator: u32) -> i64 {
+    ticks_or_none(waktu.MediaTime.from_frame(frame, .{ numerator, denominator }))
+}
+
+@export("waktu_to_frame")
+pub fn to_frame(ticks: i64, numerator: u32, denominator: u32) -> i64 {
+    media_time(ticks).to_frame_round(.{ numerator, denominator }) ?? NONE
+}
+
+@export("waktu_round_to_frame")
+pub fn round_to_frame(ticks: i64, numerator: u32, denominator: u32) -> i64 {
+    ticks_or_none(media_time(ticks).round_to_frame(.{ numerator, denominator }))
+}
+
+@export("waktu_floor_to_frame")
+pub fn floor_to_frame(ticks: i64, numerator: u32, denominator: u32) -> i64 {
+    ticks_or_none(media_time(ticks).floor_to_frame(.{ numerator, denominator }))
+}
+
+/// 1 or 0, and -1 for `.None`.
+@export("waktu_is_frame_aligned")
+pub fn is_frame_aligned(ticks: i64, numerator: u32, denominator: u32) -> i32 {
+    match media_time(ticks).is_frame_aligned(.{ numerator, denominator }) {
+        .Some(aligned) => if aligned { 1 } else { 0 },
+        .None => -1,
+    }
+}
+
+@export("waktu_last_frame_time")
+pub fn last_frame_time(duration: i64, numerator: u32, denominator: u32) -> i64 {
+    ticks_or_none(media_time(duration).last_frame_time(.{ numerator, denominator }))
+}
+
+@export("waktu_snapped_seek_time")
+pub fn snapped_seek_time(ticks: i64, duration: i64, numerator: u32, denominator: u32) -> i64 {
+    ticks_or_none(media_time(ticks).snapped_seek_time(media_time(duration), .{ numerator, denominator }))
+}
+
+@export("waktu_add")
+pub fn add(a: i64, b: i64) -> i64 { media_time(a).add(media_time(b)).ticks }
+
+@export("waktu_sub")
+pub fn sub(a: i64, b: i64) -> i64 { media_time(a).sub(media_time(b)).ticks }
+
+@export("waktu_min")
+pub fn min(a: i64, b: i64) -> i64 { media_time(a).min(media_time(b)).ticks }
+
+@export("waktu_max")
+pub fn max(a: i64, b: i64) -> i64 { media_time(a).max(media_time(b)).ticks }
+
+@export("waktu_clamp")
+pub fn clamp(ticks: i64, lo: i64, hi: i64) -> i64 { media_time(ticks).clamp(media_time(lo), media_time(hi)).ticks }
+
+/// Writes the timecode to the start of `out` and answers its length, or 0 for `.None`. The
+/// longest one takes 24 bytes; `out` too short traps. A missing frame rate is `0, 0`.
+@export("waktu_format_timecode")
+pub fn format_timecode(ticks: i64, style: u32, numerator: u32, denominator: u32, mut out: [u8]) -> u32 {
+    let .Some(known) = style_from_code(style) else { return 0 }
+    let .Some(text) = waktu.timecode.format(media_time(ticks), known, .Some(.{ numerator, denominator })) else { return 0 }
+    for at in 0..text.len() { out[at] = text.byte(at) }
+    text.len().to_u32()
+}
+
+/// A missing frame rate is `0, 0`. Bytes that aren't UTF-8 answer `NONE`.
+@export("waktu_parse_timecode")
+pub fn parse_timecode(text: [u8], style: u32, numerator: u32, denominator: u32) -> i64 {
+    let .Some(known) = style_from_code(style) else { return NONE }
+    let owned = std.text.from_utf8_slice(text) catch { std.Malformed { .. } => return NONE }
+    ticks_or_none(waktu.timecode.parse(owned, known, .Some(.{ numerator, denominator })))
+}
+
+/// The format's code, or 0 for `.None`.
+@export("waktu_guess_timecode_format")
+pub fn guess_timecode_format(text: [u8]) -> u32 {
+    let owned = std.text.from_utf8_slice(text) catch { std.Malformed { .. } => return 0 }
+    match waktu.timecode.guess_format(owned) { .Some(style) => code_of(style), .None => 0 }
+}
+
+/// The library's root. A build keeps only the exports its root reaches, so this calls each one.
+@export("waktu_root")
+pub fn root() -> u8 {
+    let _ = ticks_per_second()
+    let _ = from_seconds(1.0)
+    let _ = to_seconds(1)
+    let _ = from_frame(1, 30, 1)
+    let _ = to_frame(1, 30, 1)
+    let _ = round_to_frame(1, 30, 1)
+    let _ = floor_to_frame(1, 30, 1)
+    let _ = is_frame_aligned(1, 30, 1)
+    let _ = last_frame_time(1, 30, 1)
+    let _ = snapped_seek_time(1, 1, 30, 1)
+    let _ = add(1, 1)
+    let _ = sub(1, 1)
+    let _ = min(1, 1)
+    let _ = max(1, 1)
+    let _ = clamp(1, 0, 1)
+    let out: [u8; 32] = [0; 32]
+    let _ = format_timecode(1, 1, 30, 1, mut out)
+    let _ = parse_timecode("0:1", 1, 30, 1)
+    let _ = guess_timecode_format("0:1")
+    0
+}

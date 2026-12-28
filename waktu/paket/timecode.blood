@@ -1,0 +1,106 @@
+namespace waktu.timecode
+
+pub const TICKS_PER_CENTISECOND: u64 = 1_200
+
+/// How a timecode is written. The last part of `HhMmSsCs` is hundredths of a second, and that of
+/// `HhMmSsFf` is a frame number, so only that one needs a frame rate.
+@derive(Copy, Eq, Show)
+pub enum Format { MmSs, HhMmSs, HhMmSsCs, HhMmSsFf }
+
+/// `time` as text, a negative time counting as zero. `.None` when the format needs a frame rate
+/// and `rate` is missing or doesn't divide a second into whole ticks.
+pub fn format(time: waktu.MediaTime, style: Format, rate: Option<waktu.FrameRate>) -> Option<str> {
+    let ticks = std.num.max(time.ticks, 0).to_u64()
+    let per_second = waktu.TICKS_PER_SECOND.to_u64()
+    let total_seconds = ticks / per_second
+    let total_minutes = total_seconds / 60
+    let seconds = total_seconds % 60
+    let past_second = ticks % per_second
+    // `MM:SS` has no hours, so its minutes run past 59: 90 minutes and 5 seconds is `90:05`.
+    if style == .MmSs { return .Some(join_parts([total_minutes, seconds])) }
+
+    let hours = total_minutes / 60
+    let minutes = total_minutes % 60
+    match style {
+        .MmSs | .HhMmSs => .Some(join_parts([hours, minutes, seconds])),
+        .HhMmSsCs => .Some(join_parts([hours, minutes, seconds, past_second / TICKS_PER_CENTISECOND])),
+        .HhMmSsFf => {
+            let frame = past_second / rate?.ticks_per_frame()?.to_u64()
+            .Some(join_parts([hours, minutes, seconds, frame]))
+        }
+    }
+}
+
+/// The time `text` names, or `.None` when it doesn't fit `style`. Spaces around it are fine.
+pub fn parse(text: str, style: Format, rate: Option<waktu.FrameRate>) -> Option<waktu.MediaTime> {
+    let parts = numbers(trim_unicode(text))?
+    let whole_seconds = match style {
+        .MmSs if parts.len() == 2 => clock_seconds(0, parts[0], parts[1], false)?,
+        .HhMmSs if parts.len() == 3 => clock_seconds(parts[0], parts[1], parts[2], true)?,
+        .HhMmSsCs | .HhMmSsFf if parts.len() == 4 => clock_seconds(parts[0], parts[1], parts[2], true)?,
+        _ => return .None,
+    }
+    let start = waktu.MediaTime { ticks: whole_seconds * waktu.TICKS_PER_SECOND }
+    match style {
+        .MmSs | .HhMmSs => .Some(start),
+        .HhMmSsCs => {
+            if parts[3] >= 100 { return .None }
+            .Some(start.add(waktu.MediaTime { ticks: parts[3].to_i64() * TICKS_PER_CENTISECOND.to_i64() }))
+        }
+        .HhMmSsFf => {
+            let frame_rate = rate?
+            if parts[3] >= frame_rate.frame_number_upper_bound()? { return .None }
+            .Some(start.add(waktu.MediaTime.from_frame(parts[3].to_i64(), frame_rate)?))
+        }
+    }
+}
+
+/// The format `text` looks like, from how many numbers it has. Four could end in frames or in
+/// hundredths; frames win.
+pub fn guess_format(text: str) -> Option<Format> {
+    match numbers(trim_unicode(text))?.len() {
+        2 => .Some(.MmSs),
+        3 => .Some(.HhMmSs),
+        4 => .Some(.HhMmSsFf),
+        _ => .None,
+    }
+}
+
+/// Seconds since zero. `minutes` stays under 60 only when there are hours to carry into.
+priv fn clock_seconds(hours: u32, minutes: u32, seconds: u32, has_hours: bool) -> Option<i64> {
+    if seconds >= 60 || (has_hours && minutes >= 60) { return .None }
+    .Some((hours.to_i64() * 60 + minutes.to_i64()) * 60 + seconds.to_i64())
+}
+
+/// The numbers between the colons, or `.None` when any part isn't a `u32`.
+priv fn numbers(trimmed: str) -> Option<Vec<u32>> {
+    try { .Some([std.num.parse_u32(part)? for part in trimmed.split_views(":")]) } catch {
+        std.Malformed { .. } | std.Overflow { .. } => .None,
+    }
+}
+
+/// `std.text.trim_view` only knows ASCII spaces, and a pasted timecode can carry a no-break one.
+priv fn trim_unicode(text: str) -> view str {
+    let start = text.len()
+    let end: u64 = 0
+    let at: u64 = 0
+    for c in text.chars() {
+        let next = at + std.text.scalar_len(text.byte(at))
+        if !std.text.is_whitespace(c) {
+            start = std.num.min(start, at)
+            end = next
+        }
+        at = next
+    }
+    text[std.num.min(start, end)..end]
+}
+
+/// Each number with at least two digits, joined by colons.
+priv fn join_parts(parts: [u64]) -> str {
+    let out = ""
+    for part in parts {
+        if !out.is_empty() { out.push(":") }
+        out.push_u64_pad_start(part, 2, std.text.Char('0'))
+    }
+    out
+}

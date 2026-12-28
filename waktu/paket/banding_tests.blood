@@ -1,0 +1,141 @@
+/// Checks this package against today's opencut-wasm: harapan_tests.blood holds its answers, and
+/// ../banding/operasi.mjs explains the columns. Each row runs through the package itself and
+/// through the wasm surface. Rows that should trap would end a test here, so ../banding/run.mjs
+/// checks those.
+namespace waktu.banding
+
+/// The columns of one row.
+struct Row { cells: Vec<str> }
+
+fn Row.i64(row: Row, at: u64) -> i64 fails { std.Malformed, std.Overflow } { std.num.parse_i64(row.cells[at])? }
+fn Row.u32(row: Row, at: u64) -> u32 fails { std.Malformed, std.Overflow } { std.num.parse_u32(row.cells[at])? }
+fn Row.time(row: Row, at: u64) -> waktu.MediaTime fails { std.Malformed, std.Overflow } {
+    waktu.MediaTime { ticks: row.i64(at)? }
+}
+fn Row.rate(row: Row, at: u64) -> waktu.FrameRate fails { std.Malformed, std.Overflow } {
+    waktu.FrameRate { numerator: row.u32(at)?, denominator: row.u32(at + 1)? }
+}
+fn Row.f64(row: Row, at: u64) -> f64 fails { std.Malformed, std.Overflow } {
+    std.f64.from_bits(std.num.parse_u64(row.cells[at])?)
+}
+fn Row.text(row: Row, at: u64) -> str fails { std.Malformed } { std.text.from_utf8(std.enc.hex_decode_vec(row.cells[at])?)? }
+
+/// What one row gave: from the package, then through the wasm surface.
+struct Answers { direct: str, surface: str }
+
+fn show_ticks(time: Option<waktu.MediaTime>) -> str { match time { .Some(t) => "${t.ticks}", .None => "none" } }
+fn show_frame(frame: Option<i64>) -> str { match frame { .Some(n) => "$n", .None => "none" } }
+fn show_flag(flag: Option<bool>) -> str { match flag { .Some(yes) => if yes { "1" } else { "0" }, .None => "none" } }
+fn show_flag_code(code: i32) -> str { if code == -1 { "none" } else { "$code" } }
+fn show_code(code: i64) -> str { if code == waktu.wasm.NONE { "none" } else { "$code" } }
+fn show_style(style: Option<waktu.timecode.Format>) -> str {
+    match style { .Some(.MmSs) => "MM:SS", .Some(.HhMmSs) => "HH:MM:SS", .Some(.HhMmSsCs) => "HH:MM:SS:CS", .Some(.HhMmSsFf) => "HH:MM:SS:FF", .None => "none" }
+}
+fn style(code: u32) -> waktu.timecode.Format {
+    match code { 1 => .MmSs, 2 => .HhMmSs, 4 => .HhMmSsFf, _ => .HhMmSsCs }
+}
+
+/// Runs `answer` on every row that shouldn't trap, and fails naming the first wrong one.
+@inline
+fn check_rows(rows: str, count: u64, answer: Row -> Answers fails E) needs { std.test.Asserts } fails E {
+    let checked: u64 = 0
+    for line in rows.split("\n") {
+        let row = Row { cells: line.split("\t") }
+        let want = row.cells[row.cells.len() - 1].clone()
+        checked += 1
+        if want == "trap" { continue }
+        let got = answer(row)?
+        std.test.assert_msg(got.direct == want, "$line: got ${got.direct}")
+        // The one value the surface can't tell from `.None`.
+        let lowest = want == "-9223372036854775808" && got.surface == "none"
+        std.test.assert_msg(got.surface == want || lowest, "$line: the surface got ${got.surface}")
+    }
+    std.test.assert_eq("rows", checked, count)
+}
+
+test "from_seconds answers as opencut-wasm" {
+    check_rows(ROWS_FROM_SECONDS, COUNT_FROM_SECONDS) { r => Answers { direct: show_ticks(waktu.MediaTime.from_seconds(r.f64(0)?)), surface: show_code(waktu.wasm.from_seconds(r.f64(0)?)) } }
+}
+
+test "to_seconds answers as opencut-wasm" {
+    check_rows(ROWS_TO_SECONDS, COUNT_TO_SECONDS) { r => Answers { direct: "${r.time(0)?.to_seconds().to_bits()}", surface: "${waktu.wasm.to_seconds(r.i64(0)?).to_bits()}" } }
+}
+
+test "from_frame answers as opencut-wasm" {
+    check_rows(ROWS_FROM_FRAME, COUNT_FROM_FRAME) { r => Answers { direct: show_ticks(waktu.MediaTime.from_frame(r.i64(0)?, r.rate(1)?)), surface: show_code(waktu.wasm.from_frame(r.i64(0)?, r.u32(1)?, r.u32(2)?)) } }
+}
+
+test "to_frame answers as opencut-wasm" {
+    check_rows(ROWS_TO_FRAME, COUNT_TO_FRAME) { r => Answers { direct: show_frame(r.time(0)?.to_frame_round(r.rate(1)?)), surface: show_code(waktu.wasm.to_frame(r.i64(0)?, r.u32(1)?, r.u32(2)?)) } }
+}
+
+test "round_to_frame answers as opencut-wasm" {
+    check_rows(ROWS_ROUND_TO_FRAME, COUNT_ROUND_TO_FRAME) { r => Answers { direct: show_ticks(r.time(0)?.round_to_frame(r.rate(1)?)), surface: show_code(waktu.wasm.round_to_frame(r.i64(0)?, r.u32(1)?, r.u32(2)?)) } }
+}
+
+test "floor_to_frame answers as opencut-wasm" {
+    check_rows(ROWS_FLOOR_TO_FRAME, COUNT_FLOOR_TO_FRAME) { r => Answers { direct: show_ticks(r.time(0)?.floor_to_frame(r.rate(1)?)), surface: show_code(waktu.wasm.floor_to_frame(r.i64(0)?, r.u32(1)?, r.u32(2)?)) } }
+}
+
+test "last_frame_time answers as opencut-wasm" {
+    check_rows(ROWS_LAST_FRAME_TIME, COUNT_LAST_FRAME_TIME) { r => Answers { direct: show_ticks(r.time(0)?.last_frame_time(r.rate(1)?)), surface: show_code(waktu.wasm.last_frame_time(r.i64(0)?, r.u32(1)?, r.u32(2)?)) } }
+}
+
+test "is_frame_aligned answers as opencut-wasm" {
+    check_rows(ROWS_IS_FRAME_ALIGNED, COUNT_IS_FRAME_ALIGNED) { r => Answers { direct: show_flag(r.time(0)?.is_frame_aligned(r.rate(1)?)), surface: show_flag_code(waktu.wasm.is_frame_aligned(r.i64(0)?, r.u32(1)?, r.u32(2)?)) } }
+}
+
+test "snapped_seek_time answers as opencut-wasm" {
+    check_rows(ROWS_SNAPPED_SEEK_TIME, COUNT_SNAPPED_SEEK_TIME) { r => Answers { direct: show_ticks(r.time(0)?.snapped_seek_time(r.time(1)?, r.rate(2)?)), surface: show_code(waktu.wasm.snapped_seek_time(r.i64(0)?, r.i64(1)?, r.u32(2)?, r.u32(3)?)) } }
+}
+
+test "add answers as opencut-wasm" {
+    check_rows(ROWS_ADD, COUNT_ADD) { r => Answers { direct: "${r.time(0)?.add(r.time(1)?).ticks}", surface: show_code(waktu.wasm.add(r.i64(0)?, r.i64(1)?)) } }
+}
+
+test "sub answers as opencut-wasm" {
+    check_rows(ROWS_SUB, COUNT_SUB) { r => Answers { direct: "${r.time(0)?.sub(r.time(1)?).ticks}", surface: show_code(waktu.wasm.sub(r.i64(0)?, r.i64(1)?)) } }
+}
+
+test "min answers as opencut-wasm" {
+    check_rows(ROWS_MIN, COUNT_MIN) { r => Answers { direct: "${r.time(0)?.min(r.time(1)?).ticks}", surface: show_code(waktu.wasm.min(r.i64(0)?, r.i64(1)?)) } }
+}
+
+test "max answers as opencut-wasm" {
+    check_rows(ROWS_MAX, COUNT_MAX) { r => Answers { direct: "${r.time(0)?.max(r.time(1)?).ticks}", surface: show_code(waktu.wasm.max(r.i64(0)?, r.i64(1)?)) } }
+}
+
+test "clamp answers as opencut-wasm" {
+    check_rows(ROWS_CLAMP, COUNT_CLAMP) { r => Answers { direct: "${r.time(0)?.clamp(r.time(1)?, r.time(2)?).ticks}", surface: show_code(waktu.wasm.clamp(r.i64(0)?, r.i64(1)?, r.i64(2)?)) } }
+}
+
+test "format answers as opencut-wasm" {
+    check_rows(ROWS_FORMAT, COUNT_FORMAT) { r =>
+        let direct = waktu.timecode.format(r.time(0)?, style(r.u32(1)?), .Some(r.rate(2)?)) ?? "none"
+        let out: [u8; 32] = [0; 32]
+        let len = waktu.wasm.format_timecode(r.i64(0)?, r.u32(1)?, r.u32(2)?, r.u32(3)?, mut out)
+        let surface = if len == 0 { "none" } else { std.text.from_utf8_slice(out[0..len.to_u64()])? }
+        Answers { direct, surface }
+    }
+}
+
+test "parse answers as opencut-wasm" {
+    check_rows(ROWS_PARSE, COUNT_PARSE) { r =>
+        let text = r.text(0)?
+        Answers {
+            direct: show_ticks(waktu.timecode.parse(text, style(r.u32(1)?), .Some(r.rate(2)?)))
+            surface: show_code(waktu.wasm.parse_timecode(text, r.u32(1)?, r.u32(2)?, r.u32(3)?))
+        }
+    }
+}
+
+test "guess answers as opencut-wasm" {
+    check_rows(ROWS_GUESS, COUNT_GUESS) { r =>
+        let text = r.text(0)?
+        let code = waktu.wasm.guess_timecode_format(text)
+        Answers {
+            direct: show_style(waktu.timecode.guess_format(text))
+            surface: if code == 0 { "none" } else { show_style(.Some(style(code))) }
+        }
+    }
+}

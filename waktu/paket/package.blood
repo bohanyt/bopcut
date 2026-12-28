@@ -1,0 +1,9 @@
+/// The editor's time arithmetic: frame rates, media time in ticks, and timecodes.
+/// `waktu.wasm` exports it for JavaScript with no host imports.
+Package {
+    name: "waktu"
+    entry: "waktu.wasm.root"
+    caps: []
+    test_caps: [.Fs]
+    ffi: Ffi { symbols: ["waktu_*"] }
+}

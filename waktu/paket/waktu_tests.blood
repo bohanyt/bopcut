@@ -1,0 +1,117 @@
+/// Every test of the Rust `time` crate, under the same names, then what those tests leave out.
+namespace waktu
+
+priv fn seconds(value: f64) -> MediaTime { MediaTime.from_seconds(value).unwrap_or(MediaTime { ticks: std.i64.MIN }) }
+
+test "resolves ticks per standard frame rate" {
+    assert FrameRate.FPS_23_976.ticks_per_frame() == .Some(5_005)
+    assert FrameRate.FPS_24.ticks_per_frame() == .Some(5_000)
+    assert FrameRate.FPS_25.ticks_per_frame() == .Some(4_800)
+    assert FrameRate.FPS_29_97.ticks_per_frame() == .Some(4_004)
+    assert FrameRate.FPS_30.ticks_per_frame() == .Some(4_000)
+    assert FrameRate.FPS_48.ticks_per_frame() == .Some(2_500)
+    assert FrameRate.FPS_50.ticks_per_frame() == .Some(2_400)
+    assert FrameRate.FPS_59_94.ticks_per_frame() == .Some(2_002)
+    assert FrameRate.FPS_60.ticks_per_frame() == .Some(2_000)
+    assert FrameRate.FPS_120.ticks_per_frame() == .Some(1_000)
+}
+
+test "rejects invalid or unsupported rates" {
+    assert FrameRate { numerator: 0, denominator: 1 }.ticks_per_frame() == .None
+    assert FrameRate { numerator: 1, denominator: 0 }.ticks_per_frame() == .None
+    assert FrameRate { numerator: 7, denominator: 3 }.ticks_per_frame() == .None
+}
+
+test "converts between seconds and ticks" {
+    assert MediaTime.from_seconds(1.5) == .Some(MediaTime { ticks: 180_000 })
+    assert MediaTime { ticks: 180_000 }.to_seconds() == 1.5
+    assert TICKS_PER_SECOND == 120_000
+}
+
+test "rejects non-finite seconds" {
+    assert MediaTime.from_seconds(std.f64.NAN) == .None
+    assert MediaTime.from_seconds(std.f64.INFINITY) == .None
+    assert MediaTime.from_seconds(std.f64.NEG_INFINITY) == .None
+}
+
+test "snaps to the nearest frame" {
+    let time = seconds(1.26)
+    assert time.to_frame_round(FrameRate.FPS_30) == .Some(38)
+    assert time.round_to_frame(FrameRate.FPS_30) == .Some(MediaTime { ticks: 152_000 })
+}
+
+test "floors to frame" {
+    let rate = FrameRate.FPS_30
+    let time = MediaTime { ticks: 4_000 * 5 + 1 }
+    assert time.to_frame_floor(rate) == .Some(5)
+    assert time.to_frame_round(rate) == .Some(5)
+
+    let almost_next = MediaTime { ticks: 4_000 * 5 + 2_000 }
+    assert almost_next.to_frame_floor(rate) == .Some(5)
+    assert almost_next.to_frame_round(rate) == .Some(6)
+}
+
+test "computes last frame time and snapped seek time" {
+    let rate = FrameRate { numerator: 5 }
+    let duration = seconds(10.0)
+    assert duration.last_frame_time(rate) == .Some(seconds(9.8))
+    assert seconds(10.0).snapped_seek_time(duration, rate) == .Some(seconds(10.0))
+}
+
+test "formats default and frame timecodes" {
+    assert timecode.format(seconds(3723.45), .HhMmSsCs, .None) == .Some("01:02:03:45")
+    assert timecode.format(seconds(1.5), .HhMmSsFf, .Some(FrameRate.FPS_30)) == .Some("00:00:01:15")
+}
+
+test "formats minutes past an hour as total minutes" {
+    let time = seconds(5405.0)
+    assert timecode.format(time, .MmSs, .None) == .Some("90:05")
+    assert timecode.parse("90:05", .MmSs, .None) == .Some(time)
+    assert timecode.format(seconds(65.0), .MmSs, .None) == .Some("01:05")
+}
+
+test "parses timecodes" {
+    assert timecode.parse("01:05", .MmSs, .None) == .Some(seconds(65.0))
+    assert timecode.parse("00:00:01:15", .HhMmSsFf, .Some(FrameRate.FPS_30)) == .Some(seconds(1.5))
+    assert timecode.parse("00:00:01:30", .HhMmSsFf, .Some(FrameRate.FPS_30)) == .None
+}
+
+test "guesses timecode formats" {
+    assert timecode.guess_format("01:05") == .Some(.MmSs)
+    assert timecode.guess_format("00:00:01") == .Some(.HhMmSs)
+    assert timecode.guess_format("00:00:01:15") == .Some(.HhMmSsFf)
+}
+
+// The Rust crate has these too, but opencut-wasm doesn't export them, so ../banding can't compare.
+test "answers the rest of a frame rate" {
+    assert FrameRate.FPS_24.to_f64() == .Some(24.0)
+    assert FrameRate { numerator: 0 }.to_f64() == .None
+    assert FrameRate.FPS_29_97.frame_number_upper_bound() == .Some(30)
+    assert FrameRate.FPS_30.frame_number_upper_bound() == .Some(30)
+    assert FrameRate { numerator: std.u32.MAX }.frame_number_upper_bound() == .Some(std.u32.MAX)
+    assert FrameRate { numerator: 5, denominator: 0 }.frame_number_upper_bound() == .None
+}
+
+test "wraps negation and multiplication and truncates division" {
+    let lowest = MediaTime { ticks: std.i64.MIN }
+    assert lowest.neg() == lowest
+    assert MediaTime { ticks: 7 }.neg() == MediaTime { ticks: -7 }
+    assert MediaTime { ticks: std.i64.MAX }.mul(2) == MediaTime { ticks: -2 }
+    assert MediaTime { ticks: -7 }.div(2) == MediaTime { ticks: -3 }
+    assert MediaTime { ticks: -1 }.to_frame_floor(FrameRate.FPS_30) == .Some(-1)
+    assert MediaTime.ZERO.add(MediaTime.ONE_TICK) > MediaTime.ZERO
+}
+
+test "the wasm surface keeps None apart from zero" {
+    assert wasm.from_seconds(0.0) == 0
+    assert wasm.from_seconds(std.f64.NAN) == wasm.NONE
+    assert wasm.is_frame_aligned(1, 30, 1) == 0
+    assert wasm.is_frame_aligned(1, 7, 3) == -1
+    assert wasm.parse_timecode("00:00:01:15", 4, 0, 0) == wasm.NONE
+    assert wasm.parse_timecode([0xffu8], 1, 0, 0) == wasm.NONE
+    assert wasm.guess_timecode_format("x") == 0
+    let out: [u8; 32] = [0; 32]
+    let len = wasm.format_timecode(648_600_000, 1, 0, 0, mut out)
+    assert std.text.from_utf8_slice(out[0..len.to_u64()])? == "90:05"
+    assert wasm.format_timecode(0, 5, 30, 1, mut out) == 0
+}
