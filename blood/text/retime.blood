@@ -322,7 +322,7 @@ priv fn mark_words(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         let n = mark_in(mut new, wanted, on)
         if n == 0 { continue }
         count += n
-        let worn = new.to_owned()
+        let worn = new.clone()
         wear(mut worn.params, look, false)
         stay_low(c, mut worn, frame_of(p, s))
         if worn.params.number(DOWN) is .Some(y) { new.params.set(DOWN, .Number(y)) }
