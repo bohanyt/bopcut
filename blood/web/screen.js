@@ -14,6 +14,8 @@ import { say } from "./words.js";
 const SHARPEST = 3;
 /** A card lost more often than this within a minute is lost by what is drawn: another one helps no more. */
 const MOST_LOSSES = 5;
+/** The seconds it waits each time before it asks for another card: three minutes, as a browser may give none for two. */
+const WAITS = [0, 0.5, 1, 2, 4, 8, 15, 30, 60, 60];
 const { Show } = drawer;
 
 export class Screen {
@@ -192,8 +194,9 @@ export class Screen {
 		const now = performance.now();
 		this.#losses = [...this.#losses.filter((at) => now - at < 60000), now];
 		let why = "it was lost again and again";
-		for (let i = 0; i < 6 && this.#losses.length <= MOST_LOSSES; i++) {
-			await new Promise((done) => setTimeout(done, 500 * i));
+		for (const wait of this.#losses.length > MOST_LOSSES ? [] : WAITS) {
+			if (wait === 8) send({ kind: "note", text: say("The preview waits for the graphics card.", "Pratinjau menunggu kartu grafis.") });
+			await new Promise((done) => setTimeout(done, wait * 1000));
 			try {
 				this.#take(await newDevice());
 				this.#show?.use(this.#device);
