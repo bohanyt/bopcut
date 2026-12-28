@@ -111,22 +111,22 @@ function isRound(glb, turn, { from, to }) {
 }
 
 const NAME = /^[\p{L}\p{N}_-]{1,40}$/u;
-const FIELDS = ["name", "model", "size", "grip", "at", "front"];
+const FIELDS = ["name", "media", "size", "grip", "at", "front"];
 
 /** The `things` of a message, and what is wrong with them. `taken`: the names of everybody and everything there. */
 export function readThings(input, taken) {
 	if (input === undefined) return { things: [], problems: [] };
-	if (!Array.isArray(input)) return { things: [], problems: ["things: a list of {name, model, size?}"] };
+	if (!Array.isArray(input)) return { things: [], problems: ["things: a list of {name, media, size?}"] };
 	const problems = [];
 	const seen = new Set([...taken, ...PROPS].map((name) => name.toLowerCase()));
 	const things = input.flatMap((raw, i) => {
 		const label = `things[${i}]`;
 		if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-			problems.push(`${label}: an object {name, model, size?}`);
+			problems.push(`${label}: an object {name, media, size?}`);
 			return [];
 		}
-		for (const key of Object.keys(raw)) if (!FIELDS.includes(key)) problems.push(`${label} has no ${key}: it takes ${FIELDS.join(", ")}`);
-		const { name, model, size, grip, at, front } = raw;
+		for (const key of Object.keys(raw)) if (key !== "model" && !FIELDS.includes(key)) problems.push(`${label} has no ${key}: it takes ${FIELDS.join(", ")}`);
+		const { name, media, model = media, size, grip, at, front } = raw;
 		if (typeof name !== "string" || !NAME.test(name)) {
 			problems.push(`${label}.name: one word of letters, digits, - or _`);
 			return [];
@@ -137,7 +137,7 @@ export function readThings(input, taken) {
 			);
 		seen.add(name.toLowerCase());
 		if (typeof model !== "string" || !model) {
-			problems.push(`${label}.model: a 3D model of the project's files`);
+			problems.push(`${label}.media: a 3D model of the project's files`);
 			return [];
 		}
 		if (size !== undefined && !(typeof size === "number" && size >= 0.02 && size <= 30))

@@ -17,6 +17,7 @@ Plain modules, no build step. three.js is the library; it is loaded when a proje
 | `lens.js`, `average.js` | dark corners, glow, blur, tone; the mean of several pictures |
 | `stand.js` | where a thing of a space stands |
 | `letters/` | text in 3D. `place.js` says what the letters are and where, `shapes.js` and `trace.js` find their outlines in what the browser draws, `solid.js` gives them a thickness, `model.js` makes a model of them |
+| `sight.js` | how large a thing is, what hides a place from a camera, what a way of the camera goes through |
 | `answer.js` | what a message of `model` needs before it can be done, such as where a hand is |
 | `curve.js` | the shake of a camera, from what FFmpeg measured in a video |
 | `acted.js` | people who act: from who does what in a scene to the keyframes of their clips |
@@ -58,7 +59,13 @@ const more = await answer(reply, { film, message, bytes: async (name) => (await 
 
 **`spots`**: where one stands at a named part of a model, or at an empty of it: `{ "hall.Stage": [x, y, z] }` in pixels of the scene, as the clip stands at `from`.
 
-**`points`**: the middle of a part of a model, 20 times a second, in seconds and pixels of the scene, and of a part that is no hand also how wide and high it is.
+**`points`**: the middle of a part of a model, 20 times a second, in seconds and pixels of the scene, and of a part that is no hand also how wide, high and deep it is.
+
+**`boxes`**: how large a thing is as it stands at `from`: `{ "car": [x0, y0, z0, x1, y1, z1] }` in pixels of the scene.
+
+**`clear`**: what of the `marks` each of the `eyes` cannot see for the things of the scene, and what hides most: `[["0100", "crane"], …]`. People are left out: `model` knows where they stand.
+
+**`ways`**: how often each of the `ways` goes through a thing, and through which: `[[2, "crane"], [0, ""], …]`.
 
 **`curve`**: how the camera of a video shook, as `held.curve` keeps it. The page cannot measure that, so whoever has FFmpeg with vid.stab hands in `motions(video, start, seconds)`: `-vf vidstabdetect=shakiness=10:accuracy=15:result=FILE:fileformat=ascii`, and with it the video's size, its pictures a second and its name.
 

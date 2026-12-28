@@ -1,0 +1,371 @@
+/// From which side a shot is taken: one from which nobody and nothing hides what it is of, inside the walls and over the
+/// floor. How large a thing really is and what hides it only the engine knows: a shot that needs it answers with "needs".
+namespace model
+
+/// A box around something, in pixels: its middle, and half of its sizes.
+@derive(Copy)
+priv struct Space { at: Point, half: Point }
+
+/// A camera a shot may have. The less it costs, the better it shows the thing.
+priv struct Choice { view: View, cost: f64, cramped: bool = false }
+
+/// A place that has to be seen at a second of the scene. `own`: it is on a thing that does not hide it itself. With
+/// `roomy`, what is in `room` does not hide it. `middle`: whoever is seen along with the thing may not stand before it.
+@derive(Copy)
+priv struct Mark { t: f64, at: Point, own: bool = false, roomy: bool = false, middle: bool = false, room: Space }
+
+/// Who stands there at a second: `others` are not named, `beside` are seen along with a thing.
+priv struct Crowd { t: f64, others: Vec<Body>, beside: Vec<Body> }
+
+/// What the engine says of one camera: a 1 for each mark that is hidden, and by what most.
+priv struct Hidden { marks: str, by: str }
+
+/// The camera a shot gets. `share`: how much of what it is of is hidden, of 1.
+priv struct Best { view: View, share: f64, by: str, cramped: bool }
+
+priv const BOXES_FORM: str = "\"boxes\" is what the engine finds about the size of a thing, as {\"car\":[-300,-500,-400,300,0,400]}: the least and the most x, y and z in pixels. Leave it out."
+priv const CLEAR_FORM: str = "\"clear\" is what the engine finds about what hides a thing, as [[\"0100\",\"crane\"]], one for each place of the camera. Leave it out."
+
+/// The sides a thing is looked at from, in degrees from its front, and how much farther away each may be than the best one
+/// and still be taken: a little from the side shows its shape, its back says least.
+priv const AROUND: [(f64, f64); 7] = [(28.0, 0.0), (0.0, 0.5), (52.0, 0.1), (78.0, 0.3), (108.0, 0.6), (142.0, 0.8), (180.0, 0.9)]
+/// How far the camera goes round somebody, one after another.
+priv const ASIDE: [f64; 9] = [0.0, 18.0, -18.0, 32.0, -32.0, 46.0, -46.0, 60.0, -60.0]
+/// So much of what a shot is of may be hidden, of 1; and above this much nobody sees it.
+priv const HIDES: f64 = 0.12
+priv const GONE: f64 = 0.45
+/// How far from the middle of somebody their body goes, in units.
+priv const THICK: f64 = 0.36
+
+priv fn space_of(b: Body) -> Space {
+    Space { at: Point { x: b.x, y: (b.top + b.bottom) / 2.0, z: b.z }, half: Point { x: b.wide / 2.0, y: std.f64.max((b.bottom - b.top) / 2.0, 0.5), z: b.deep / 2.0 } }
+}
+
+/// The things of a shot, all of each, whose size only the engine knows.
+priv fn sizes_for(ask: std.json.DocNode, p: project.Project, s: project.Scene, shot: str, time: tempo.Time) -> Vec<str> fails { animation.Stop } {
+    let out: Vec<str> = []
+    if shot == "hand" || shot == "inside" { return out }
+    let on = named_on(ask, p, s)?
+    for x in on {
+        let c = s.clip(x.clip) ?? continue
+        if x.part.is_empty() && is_model(c) && c.is_at(time) && !body_of(p, s, c, time).person { out.push(x.clip.clone()) }
+    }
+    if on.is_empty() && there_at(p, s, time, true).is_empty() { out = there_at(p, s, time, false) }
+    out
+}
+
+/// A body with the size the engine found. Without it, it is taken to be as wide as models of its height often are.
+priv fn sized(ask: std.json.DocNode, b: Body) -> Body fails { animation.Stop } {
+    let all = ask.get("boxes") ?? return b.clone()
+    if !all.is_object() { fail animation.stop(BOXES_FORM) }
+    let row = all.get(b.id) ?? return b.clone()
+    let n = numbers_in(row, 6)
+    if n.len() != 6 || n[3] < n[0] || n[4] < n[1] || n[5] < n[2] { fail animation.stop(BOXES_FORM) }
+    Body { id: b.id.clone(), x: (n[0] + n[3]) / 2.0, z: (n[2] + n[5]) / 2.0, top: n[1], bottom: n[4], wide: n[3] - n[0], deep: n[5] - n[2], turn: b.turn, person: b.person }
+}
+
+/// The numbers of a list that has `count` of them, and none when it is another list.
+priv fn numbers_in(row: std.json.DocNode, count: u64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    if !row.is_array() || row.len() != count { return out }
+    for i in 0..count {
+        let x = row.at(i) ?? continue
+        let n = x.as_f64() ?? continue
+        if n.abs() <= 1000000.0 { out.push(n) }
+    }
+    if out.len() == count { out } else { [] }
+}
+
+/// From how far away, in units, a camera sees all of a box on these shares of the picture.
+priv fn away_from(b: Space, orbit: f64, up: f64, frame: project.Size, lens: f64, across: f64, upward: f64) -> f64 {
+    let (so, co) = (std.f64.sin(radians(orbit)), std.f64.cos(radians(orbit)))
+    let (se, ce) = (std.f64.sin(radians(up)), std.f64.cos(radians(up)))
+    let high = std.f64.tan(radians(lens) / 2.0)
+    let unit = unit_of(frame)
+    let far = 0.7 * unit
+    for i in 0..8 {
+        let x = b.half.x * if i % 2 == 0 { -1.0 } else { 1.0 }
+        let y = b.half.y * if (i / 2) % 2 == 0 { -1.0 } else { 1.0 }
+        let z = b.half.z * if i / 4 == 0 { -1.0 } else { 1.0 }
+        // How far this corner is toward the camera, to its right and up.
+        let ahead = x * so * ce - y * se + z * co * ce
+        let right = x * co - z * so
+        let high_up = 0.0 - x * so * se - y * ce - z * co * se
+        let need = std.f64.max(std.f64.abs(right) * frame.height / (high * frame.width * across), std.f64.abs(high_up) / (high * upward))
+        far = std.f64.max(far, ahead + std.f64.max(need, 0.35 * unit))
+    }
+    std.f64.min(far / unit, 190.0)
+}
+
+/// How wide a box looks from a side.
+priv fn looks_wide(b: Space, orbit: f64) -> f64 { 2.0 * (std.f64.abs(std.f64.cos(radians(orbit))) * b.half.x + std.f64.abs(std.f64.sin(radians(orbit))) * b.half.z) }
+
+/// How far to the right a place is for a camera on that side.
+priv fn to_right(at: Point, orbit: f64) -> f64 { at.x * std.f64.cos(radians(orbit)) - at.z * std.f64.sin(radians(orbit)) }
+
+/// The space a shot of a thing shows of a body: all of it, or near it the upper middle of a thing and the head and chest of
+/// somebody.
+priv fn space_shown(b: Body, near: bool, is_part: bool) -> Space {
+    let all = space_of(b)
+    if !near || is_part { return all }
+    if b.person { return Space { at: Point { x: all.at.x, y: b.top + all.half.y / 2.0, z: all.at.z }, half: Point { x: all.half.x, y: all.half.y / 2.0, z: all.half.z } } }
+    Space { at: Point { x: all.at.x, y: b.bottom - 1.24 * all.half.y, z: all.at.z }, half: Point { x: 0.56 * all.half.x, y: 0.56 * all.half.y, z: 0.56 * all.half.z } }
+}
+
+/// The box around all of these.
+priv fn around_all(all: Vec<Space>) -> Space {
+    let low = Point { x: all[0].at.x - all[0].half.x, y: all[0].at.y - all[0].half.y, z: all[0].at.z - all[0].half.z }
+    let high = Point { x: all[0].at.x + all[0].half.x, y: all[0].at.y + all[0].half.y, z: all[0].at.z + all[0].half.z }
+    for b in all {
+        low = Point { x: std.f64.min(low.x, b.at.x - b.half.x), y: std.f64.min(low.y, b.at.y - b.half.y), z: std.f64.min(low.z, b.at.z - b.half.z) }
+        high = Point { x: std.f64.max(high.x, b.at.x + b.half.x), y: std.f64.max(high.y, b.at.y + b.half.y), z: std.f64.max(high.z, b.at.z + b.half.z) }
+    }
+    Space { at: part_way(low, high, 0.5), half: Point { x: (high.x - low.x) / 2.0, y: (high.y - low.y) / 2.0, z: (high.z - low.z) / 2.0 } }
+}
+
+/// The cameras a shot of a thing may have, the best first: all of it is in the picture from each of the first ones, and
+/// whoever is named with it stands beside it, not before or behind it.
+priv fn around_thing(bodies: Vec<Body>, shot: str, is_part: bool, frame: project.Size, lens: f64, side: f64, ground: f64, angle: str) -> Vec<Choice> {
+    let near = shot != "thing"
+    let shown = [space_shown(b, near, is_part && b.id == bodies[0].id) for b in bodies]
+    let thing = shown[0]
+    let all = around_all(shown)
+    let (across, upward): (f64, f64) = if near && is_part { (0.98, 0.94) } else { (0.88, 0.72) }
+    let unit = unit_of(frame)
+    let ahead = bodies[0].turn
+    let turns: Vec<(f64, f64)> = []
+    for (turn, more) in AROUND {
+        turns.push((ahead + turn, more))
+        if turn > 0.0 && turn < 180.0 { turns.push((ahead - turn, more)) }
+    }
+    let widest: f64 = 1.0
+    for (orbit, _) in turns { widest = std.f64.max(widest, looks_wide(thing, orbit)) }
+    let out: Vec<Choice> = []
+    for (orbit, more) in turns {
+        let cover: f64 = 0.0
+        for b in bodies {
+            if !b.person || b.id == bodies[0].id { continue }
+            let off = to_right(Point { x: b.x - thing.at.x, y: 0.0, z: b.z - thing.at.z }, orbit)
+            if std.f64.abs(off) < 0.4 * looks_wide(thing, orbit) + THICK * unit { cover += 1.0 }
+        }
+        let ups: Vec<f64> = if angle == "high" { [32.0, 22.0] } else if angle == "low" { from_below(all, orbit, frame, lens, ground, across, upward) } else { [5.0, 14.0] }
+        for i in 0..ups.len() {
+            let far = away_from(all, orbit, ups[i], frame, lens, across, upward)
+            // Of two sides alike it is the viewer's.
+            let facing = std.f64.abs(nearest_turn(0.0, orbit)) / 100000.0
+            let steep: f64 = if i > 0 { 0.2 } else { 0.0 }
+            let cost = far * (1.0 + more + steep + 3.0 * cover + 2.0 * (1.0 - looks_wide(thing, orbit) / widest) + facing)
+            out.push(Choice { view: View { x: all.at.x, y: all.at.y, z: all.at.z, orbit: nearest_turn(side, orbit), up: ups[i], distance: far, lens }, cost })
+        }
+    }
+    out.sort_by_key { x => std.f64.round(x.cost * 100000.0).to_i64() }
+    // Nearer, with less of it in the picture, only when no side shows most of it from far enough.
+    let best = std.num.min(out.len(), 8)
+    let shares: Vec<f64> = [0.82, 0.68]
+    for share in shares {
+        for i in 0..best {
+            let x = out[i].clone()
+            x.view.distance = x.view.distance * share
+            x.cost += 1000.0 / share
+            x.cramped = true
+            out.push(x)
+        }
+    }
+    out
+}
+
+/// The heights a camera looks up from, in degrees: from right over the floor, and less when that is hidden.
+priv fn from_below(b: Space, orbit: f64, frame: project.Size, lens: f64, ground: f64, across: f64, upward: f64) -> Vec<f64> {
+    let up: f64 = -8.0
+    let over = (ground - b.at.y) / unit_of(frame)
+    for _ in 0..4 {
+        let far = away_from(b, orbit, up, frame, lens, across, upward)
+        up = std.f64.clamp(std.f64.asin(std.f64.clamp((0.22 - over) / far, -1.0, 1.0)) * 180.0 / std.f64.PI, -38.0, 0.0)
+    }
+    [up, up / 2.0]
+}
+
+/// The cameras a shot of people may have: the first one, and others round them and nearer.
+priv fn around_people(first: View, bodies: Vec<Body>, shot: str) -> Vec<Choice> {
+    let alone = shot == "close" || shot == "face" || shot == "hand"
+    let shares: Vec<f64> = if alone { [1.0, 0.8, 0.65] } else { [1.0] }
+    let out: Vec<Choice> = []
+    if shot == "over-shoulder" { return [Choice { view: first, cost: 0.0 }] }
+    for share in shares {
+        for turn in ASIDE {
+            let v = first
+            v.orbit = first.orbit + turn
+            v.distance = first.distance * share
+            // A face is not seen from behind.
+            if alone && turn != 0.0 && !bodies.is_empty() && bodies[0].person && std.f64.abs(nearest_turn(0.0, v.orbit - bodies[0].turn)) > 100.0 { continue }
+            if !alone && std.f64.abs(turn) > 46.0 { continue }
+            out.push(Choice { view: v, cost: out.len().to_f64() })
+        }
+    }
+    out
+}
+
+/// The seconds of a shot at which it is looked at: three, or one when nothing goes anywhere.
+priv fn moments_of(s: project.Scene, time: tempo.Time) -> Vec<f64> {
+    let (from, to) = (time.to_seconds(), next_camera(s, time).to_seconds())
+    let moves = s.clips_where({ c => is_model(c) && !c.hidden && c.animations.any({ a => a.path.starts_with("transform.position") }) }).len() > 0
+    if !moves || to - from < 0.2 { return [animation_round((from + to) / 2.0)] }
+    [animation_round(from + 0.05), animation_round((from + to) / 2.0), animation_round(to - 0.05)]
+}
+
+/// Who stands there at each of these seconds.
+priv fn crowds_at(p: project.Project, s: project.Scene, bodies: Vec<Body>, moments: Vec<f64>, things: bool) -> Vec<Crowd> {
+    let out: Vec<Crowd> = []
+    for t in moments {
+        let time = tempo.Time.seconds(t)
+        let crowd = Crowd { t, others: [], beside: [] }
+        for id in there_at(p, s, time, true) {
+            let c = s.clip(id) ?? continue
+            let b = body_of(p, s, c, time)
+            if !bodies.any({ x => x.id == id }) { crowd.others.push(b) } else if things { crowd.beside.push(b) }
+        }
+        out.push(move crowd)
+    }
+    out
+}
+
+/// The places of a shot that have to be seen. `first` is where its camera looks, for a shot of one alone.
+priv fn marks_of(p: project.Project, s: project.Scene, bodies: Vec<Body>, shot: str, is_part: bool, first: View, moments: Vec<f64>, crowds: Vec<Crowd>, course: Vec<Dot>) -> Vec<Mark> {
+    let unit = unit_of(frame_of(p, s))
+    let none = Space { at: Point { x: 0.0, y: 0.0, z: 0.0 }, half: Point { x: 0.0, y: 0.0, z: 0.0 } }
+    let out: Vec<Mark> = []
+    if shot == "hand" {
+        for t in moments {
+            let at = dot_at(course, t)
+            // What the hand holds, and the hand itself.
+            let room = Space { at, half: Point { x: 0.35 * unit, y: 0.35 * unit, z: 0.35 * unit } }
+            let heights: Vec<f64> = [0.0, 0.12, -0.12]
+            for off in heights { out.push(Mark { t, at: Point { x: at.x, y: at.y + off * unit, z: at.z }, roomy: true, room }) }
+        }
+        return out
+    }
+    for t in moments {
+        let time = tempo.Time.seconds(t)
+        for i in 0..bodies.len() {
+            let b = bodies[i].clone()
+            if b.person {
+                if s.clip(b.id) is .Some(c) { b = body_of(p, s, c, time) }
+                let tall = b.bottom - b.top
+                let alone = bodies.len() == 1 && (shot == "close" || shot == "face")
+                let y = if alone { first.y } else { b.top + tall * 0.12 }
+                let places: Vec<(f64, f64, f64)> = if alone { [(0.0, 0.0, 0.0), (0.3, 0.0, 0.0), (-0.3, 0.0, 0.0), (0.0, 0.3, 0.0), (0.0, -0.2, 0.0), (0.0, 0.0, 0.3), (0.0, 0.0, -0.3)] } else { [(0.0, 0.0, 0.0), (0.0, 0.5, 0.0)] }
+                for (x, down, z) in places { out.push(Mark { t, at: Point { x: b.x + x * unit, y: y + down * unit, z: b.z + z * unit }, room: none }) }
+                continue
+            }
+            let part = is_part && i == 0
+            let all = if shot == "thing" || shot == "detail" { space_shown(b, shot == "detail", part) } else { space_of(b) }
+            let places: Vec<(f64, f64, f64)> = [(0.0, 0.0, 0.0), (0.7, 0.0, 0.0), (-0.7, 0.0, 0.0), (0.0, 0.0, 0.7), (0.0, 0.0, -0.7), (0.0, 0.45, 0.0), (0.0, -0.45, 0.0), (0.0, 0.85, 0.0), (0.0, -0.85, 0.0)]
+            for (x, y, z) in places { out.push(Mark { t, at: Point { x: all.at.x + x * all.half.x, y: all.at.y + y * all.half.y, z: all.at.z + z * all.half.z }, own: !part, roomy: part, middle: x == 0.0 && y == 0.0 && z == 0.0, room: all }) }
+        }
+    }
+    out
+}
+
+/// Whether somebody stands between a place and the camera.
+priv fn is_between(b: Body, a: Point, eye: Point, unit: f64) -> bool {
+    let (dx, dz) = (eye.x - a.x, eye.z - a.z)
+    let long = dx * dx + dz * dz
+    if long < 1.0 { return false }
+    let part = std.f64.clamp(((b.x - a.x) * dx + (b.z - a.z) * dz) / long, 0.0, 1.0)
+    let (x, z) = (a.x + dx * part - b.x, a.z + dz * part - b.z)
+    part > 0.0 && std.f64.sqrt(x * x + z * z) < THICK * unit && a.y + (eye.y - a.y) * part > b.top
+}
+
+/// Whether somebody stands large before the camera, in the picture and well before what it looks at.
+priv fn is_in_front(b: Body, v: View, frame: project.Size) -> bool {
+    let unit = unit_of(frame)
+    let eye = eye_from(v, unit, v.orbit, 1.0)
+    let far = v.distance * unit
+    let high = std.f64.tan(radians(v.lens) / 2.0)
+    let heights: Vec<f64> = [0.05, 0.3, 0.6]
+    for down in heights {
+        let at = Point { x: b.x, y: b.top + down * unit, z: b.z }
+        let ahead = ((eye.x - at.x) * (eye.x - v.x) + (eye.y - at.y) * (eye.y - v.y) + (eye.z - at.z) * (eye.z - v.z)) / far
+        if ahead < 0.05 * unit || ahead > 0.6 * far { continue }
+        let off = std.f64.abs(to_right(Point { x: at.x - eye.x, y: 0.0, z: at.z - eye.z }, v.orbit)) - THICK * unit
+        if off < ahead * high * frame.width / frame.height { return true }
+    }
+    false
+}
+
+/// The answer that asks what hides these places from each camera. Nothing has changed yet.
+priv fn asks_clear(p: project.Project, s: project.Scene, choices: Vec<Choice>, marks: Vec<Mark>, own: Vec<str>, time: tempo.Time) -> feature.Reply {
+    let unit = unit_of(frame_of(p, s))
+    let v = feature.Values.new()
+    v.json("needs", "[\"clear\"]")
+    v.text("scene", s.id)
+    v.number("from", time.to_seconds())
+    v.json("eyes", "[${std.text.join(["[${place_said(eye_from(x.view, unit, x.view.orbit, 1.0))}]" for x in choices], ",")}]")
+    let rows: Vec<str> = []
+    for m in marks {
+        let room = if m.roomy { ",${place_said(m.room.at)},${place_said(m.room.half)}" } else { "" }
+        rows.push("[${animation.num(m.t)},${place_said(m.at)},${if m.own { "1" } else { "0" }}${room}]")
+    }
+    v.json("marks", "[${std.text.join(rows, ",")}]")
+    v.json("own", list_said(own))
+    v.json("people", list_said(there_at(p, s, time, true)))
+    feature.says(v)
+}
+
+priv fn place_said(at: Point) -> str { "${animation.num(at.x)},${animation.num(at.y)},${animation.num(at.z)}" }
+
+priv fn list_said(names: Vec<str>) -> str { "[${std.text.join([feature.quoted(x) for x in names], ",")}]" }
+
+/// What the message brings about what hides the places, one for each camera. An empty list: nothing does.
+priv fn clear_sent(ask: std.json.DocNode, count: u64) -> Vec<Hidden> fails { animation.Stop } {
+    let out: Vec<Hidden> = []
+    let all = ask.get("clear") ?? return out
+    if !all.is_array() || (all.len() != 0 && all.len() != count) { fail animation.stop(CLEAR_FORM) }
+    for i in 0..all.len() {
+        let row = all.at(i) ?? continue
+        if !row.is_array() || row.len() != 2 { fail animation.stop(CLEAR_FORM) }
+        let marks = row.at(0) ?? continue
+        let by = row.at(1) ?? continue
+        out.push(Hidden { marks: marks.as_str() ?? fail animation.stop(CLEAR_FORM), by: by.as_str() ?? fail animation.stop(CLEAR_FORM) })
+    }
+    out
+}
+
+/// The first of these cameras from which almost nothing is hidden, or the one from which least is.
+priv fn best_of(choices: Vec<Choice>, marks: Vec<Mark>, crowds: Vec<Crowd>, clear: Vec<Hidden>, frame: project.Size) -> Best {
+    let unit = unit_of(frame)
+    let best = Best { view: choices[0].view, share: 0.0, by: "", cramped: choices[0].cramped }
+    let least: f64 = 1000.0
+    for i in 0..choices.len() {
+        let v = choices[i].view
+        let eye = eye_from(v, unit, v.orbit, 1.0)
+        let hidden: u64 = 0
+        let who = ""
+        for k in 0..marks.len() {
+            let m = marks[k]
+            let found = ""
+            for crowd in crowds {
+                if crowd.t != m.t { continue }
+                for b in crowd.others { if found.is_empty() && is_between(b, m.at, eye, unit) { found = b.id.clone() } }
+                // Whoever is seen with a thing may not stand right before its middle.
+                if m.middle { for b in crowd.beside { if found.is_empty() && is_between(b, m.at, eye, unit) { found = b.id.clone() } } }
+            }
+            if found.is_empty() && i < clear.len() && k < clear[i].marks.len() { if clear[i].marks[k..k + 1] == "1" { found = clear[i].by.clone() } }
+            if !found.is_empty() {
+                hidden += 1
+                who = found
+            }
+        }
+        let share = if marks.is_empty() { 0.0 } else { hidden.to_f64() / marks.len().to_f64() }
+        let spoilt = share
+        let near: Vec<str> = []
+        for crowd in crowds { for b in crowd.others { if !near.contains(b.id) && is_in_front(b, v, frame) { near.push(b.id.clone()) } } }
+        spoilt += 0.15 * near.len().to_f64()
+        if spoilt < least - 0.000001 {
+            least = spoilt
+            best = Best { view: v, share, by: who, cramped: choices[i].cramped }
+        }
+        if spoilt <= HIDES { return best }
+    }
+    best
+}

@@ -153,14 +153,14 @@ test "a scene is held by hand: all its cameras, also those of later shots" {
     let c = stage()
     assert send(mut c, "camera", r#"{"scene":"stage","held":"walk","orbit":20}"#) == "ok {\"clip\":\"stage-camera\"}"
     assert text(c, "stage-camera", "held.like") == "walk" && number(c, "stage-camera", "cameraOrbit") == 20.0
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"close","on":"ann","at":2}"#)
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"close","on":"ann","at":2}"#)
     assert text(c, "camera-1", "held.like") == "walk"
     assert send(mut c, "camera", r#"{"scene":"stage","held":{"like":"run","strength":0.8,"smooth":0.5,"start":3}}"#) == "ok {\"cameras\":2}"
     assert number(c, "camera-1", "held.strength") == 0.8 && number(c, "camera-1", "held.smooth") == 0.5 && number(c, "stage-camera", "held.start") == 3.0
     // A jolt comes at one moment of the scene, whichever camera shows it.
     let _ = send(mut c, "camera", r#"{"scene":"stage","held":{"like":"jolt","at":3}}"#)
     assert number(c, "stage-camera", "held.start") == 3.0 && number(c, "camera-1", "held.start") == 1.0 && clip(c, "camera-1").params.get_view("held.strength").is_none()
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"wide","at":4}"#)
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"wide","at":4}"#)
     assert number(c, "camera-2", "held.start") == -1.0
     let _ = send(mut c, "camera", r#"{"scene":"stage","held":false}"#)
     assert clip(c, "camera-1").params.get_view("held.like").is_none() && clip(c, "stage-camera").params.get_view("held.start").is_none()
