@@ -80,7 +80,7 @@ function makeRoom() {
 		close: () => show(false, false),
 		progress(share) {
 			line.style.width = `${Math.round((share ?? 0) * 100)}%`;
-			words.textContent = share === null ? "Caption" : `Caption ${Math.floor(share * 100)}%`;
+			words.textContent = share === null ? "Caption" : `${Math.floor(share * 100)}% · Caption`;
 		},
 	};
 	room.progress(null);
