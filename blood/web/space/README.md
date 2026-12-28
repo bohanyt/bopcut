@@ -18,6 +18,9 @@ Plain modules, no build step. three.js is the library; it is loaded when a proje
 | `stand.js` | where a thing of a space stands |
 | `answer.js` | what a message of `model` needs before it can be done, such as where a hand is |
 | `curve.js` | the shake of a camera, from what FFmpeg measured in a video |
+| `acted.js` | people who act: from who does what in a scene to the keyframes of their clips |
+| `act/` | what acting is made of. `read.js` reads the script, `stage.js` says who stands where, `play.js` goes through it, `body.js` moves a body, `keys.js` tells that in the bones of a file |
+| `look.js` | the frames and models of a scene, for `answer.js` |
 | `model.js`, `parse.js` | a model posed at a moment; reads `.glb` and `.gltf` |
 | `stage.js`, `shading.js`, `outline.js`, `soft-edge.js`, `textures.js` | a model alone: light, ground, sky; flat and cartoon shading, the line around it, a soft edge, pixel art |
 
@@ -45,14 +48,23 @@ Some messages answer `{"needs":["points"],…}`: they are sent once more with wh
 ```js
 import { answer } from "../space/answer.js";
 const film = openFilm(wasm, text, { scene: reply.scene, files });
-const more = await answer(reply, { film, bytes: async (name) => (await fetch(await address("media", name))).arrayBuffer() });
+const more = await answer(reply, { film, message, bytes: async (name) => (await fetch(await address("media", name))).arrayBuffer() });
 ```
 
-It works out `points`: the middle of a part of a model, 20 times a second, in seconds and pixels of the scene, and of a part that is no hand also how wide and high it is. That takes no graphics card, so the server can do it too, when it finds `three`. 
+`message` is what was sent; only `acted` needs it. Everything here works without a graphics card and without a page, so the server can do it too, when it finds `three`.
 
-And `curve`: how the camera of a video shook, as `held.curve` keeps it. The page cannot measure that, so whoever has FFmpeg with vid.stab hands in `motions(video, start, seconds)`: `-vf vidstabdetect=shakiness=10:accuracy=15:result=FILE:fileformat=ascii`, and with it the video's size, its pictures a second and its name.
+**`points`**: the middle of a part of a model, 20 times a second, in seconds and pixels of the scene, and of a part that is no hand also how wide and high it is.
 
-`KNOWN` lists what it can do; it fails for the rest, and says why in plain words.
+**`curve`**: how the camera of a video shook, as `held.curve` keeps it. The page cannot measure that, so whoever has FFmpeg with vid.stab hands in `motions(video, start, seconds)`: `-vf vidstabdetect=shakiness=10:accuracy=15:result=FILE:fileformat=ascii`, and with it the video's size, its pictures a second and its name.
+
+**`acted`**: how everybody moves who has something to do or to say in `actions` and in the message's `lines`: `{ "acted": { "ann": { "part.ArmR.rotationX": [[0,0],[0.4,-80],[1,-80,"hold"]] } }, "notes": [ … ] }`, in seconds of the clip. `notes` are for whoever sent the message: what does not look as it was asked for.
+
+- The file of a model stays as it is. Its bones may be turned any way and have any size; joints whose names say nothing are named in `characters: [{ "name": "ann", "parts": { "ArmR": "Bone_12" } }]`.
+- Somebody begins where their clip has them, also when they acted before.
+- A line needs its words: the reply may have `"words": [["hello", 0.4, 0.8], … ]`, in seconds of the scene. Without them a line needs `from` and `to`.
+- In a hand comes only what the model has as a part: `Phone`, `Mic`, `Book`, `Paper`, `Cup`, `Sword`, `Shovel`.
+
+`answer` fails in plain words when something cannot be worked out.
 
 ## What holds
 
@@ -69,7 +81,7 @@ And `curve`: how the camera of a video shook, as `held.curve` keeps it. The page
 ## Not yet
 
 - Hands that hold a part (`hold.*`).
-- `acted` of the messages of `model`.
+- Acting with things that are files of their own (`things`): the hand that holds them moves a second clip, and `acted` has only people. Nor can a move be taken from another character; it is sent as a pose or as keys.
 - More than two wet heights in one scene: the ground and the first part of a model.
 - Raw `.hdr` files as a photo: only one an earlier editor already kept as a picture.
 - Texts with a thickness (`text3d.enabled`): a note says so.
@@ -83,5 +95,5 @@ And `curve`: how the camera of a video shook, as `held.curve` keeps it. The page
 - `model`: a model alone. Places, movement, light, shading, damaged files, a lost graphics card.
 - `space`: whole 3D scenes. Places, what hides what, light, shadow, the lens, cuts, compound clips.
 - `film`, `film3d`: whole projects through the module and the drawer; a 3D film as an MP4, every frame of it looked up.
-- `answer`: what `model` asks for, without a browser.
+- `answer`, `acted`: what `model` asks for, without a browser. Whoever acted is looked at again with the keyframes in the project.
 - `beside`: the same scenes in the first editor and in this one, and how far they are apart.

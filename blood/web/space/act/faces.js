@@ -107,7 +107,7 @@ function readParts(raw, { mouths, rest, stickers }, label) {
 		return found;
 	};
 	if (raw.feeling !== undefined) face.feeling = one("feeling", raw.feeling, FEELING_NAMES, "");
-	const bare = "their face has only one pair of eyes. make_character with path and face gives a GLB a face of stickers";
+	const bare = "their face has only one pair of eyes";
 	for (const side of ["R", "L"]) {
 		const eye = raw[`eye${side}`] !== undefined ? `eye${side}` : raw.eyes !== undefined ? "eyes" : undefined,
 			brow = raw[`brow${side}`] !== undefined ? `brow${side}` : raw.brows !== undefined ? "brows" : undefined;
@@ -118,7 +118,7 @@ function readParts(raw, { mouths, rest, stickers }, label) {
 	if (raw.mouth !== undefined) face.mouth = one("mouth", raw.mouth, all, "their model has no mouths to choose from");
 	if (raw.extra !== undefined)
 		face.extra = (Array.isArray(raw.extra) ? raw.extra : [raw.extra]).flatMap(
-			(each) => one("extra", each, stickers?.extras ?? [], "their face has none. make_character with path and face gives a GLB a face of stickers") ?? [],
+			(each) => one("extra", each, stickers?.extras ?? [], "their face has none") ?? [],
 		);
 	const { look } = raw;
 	if (look !== undefined) {

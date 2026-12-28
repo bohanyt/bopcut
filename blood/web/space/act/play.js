@@ -100,6 +100,8 @@ function move({ cast, actions, lines, length, alive }, { ground, figures, things
 			skull: own.skull,
 			alive,
 		});
+		// What they take out later is not seen before.
+		for (const prop of props.get(who) ?? []) body.set(`part.${prop}.visible`, -1, prop === holds);
 		stage.set(who, {
 			body,
 			head: own.head,

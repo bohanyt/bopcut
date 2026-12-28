@@ -164,9 +164,12 @@ export async function actedOf(reply, { film, look, message = {} }) {
 	return { acted: out, notes };
 }
 
+/** The clips a frame shows, also both of a cut. */
+const layersOf = ({ items }) => items.flatMap((item) => (item.kind === "transition" ? [item.from, item.to] : item.kind === "layer" ? [item.layer] : []));
+
 /** Where the camera of a frame is, in units. */
 function eyeOf(frame, unit) {
-	const layer = frame.layers.find((each) => isTool(each) && each.name === "camera3d");
+	const layer = layersOf(frame).find((each) => isTool(each) && each.name === "camera3d");
 	const camera = layer ? cameraOf(layer, layer.motion?.[0] ?? layer.look, unit) : REST_CAMERA;
 	const way = towardCamera(camera);
 	return [
@@ -179,7 +182,7 @@ function eyeOf(frame, unit) {
 /** What a clip shows as it begins and where that is; null when it is not seen. */
 async function seenAt(look, { id, startTime }) {
 	const frame = look.frame(startTime / SECOND);
-	const layer = frame.layers.find((each) => each.clip === id);
+	const layer = layersOf(frame).find((each) => each.clip === id);
 	if (!layer) return null;
 	const place = placeOf(layer.motion[0] ?? layer.look, false);
 	if (!isModel(layer)) return { place };

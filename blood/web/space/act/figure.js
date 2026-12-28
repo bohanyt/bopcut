@@ -158,7 +158,7 @@ export function readOwnCharacter(glb, parts = {}) {
 		throw new Error(
 			known.length > 1
 				? `none of its parts is called Head, ArmR or ArmL. Say which is which with parts, such as {"Head": "…", "ArmR": "…"} (${JOINT_NAMES.join(", ")}). Its names: ${list}`
-				: "the model is one piece without bones, so it cannot act. rig_model gives a model bones",
+				: "the model is one piece without bones, so it cannot act",
 		);
 	}
 

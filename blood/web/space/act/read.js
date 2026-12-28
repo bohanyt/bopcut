@@ -42,8 +42,7 @@ export function readScript(
 	{ actions, lines, characters, moves: ownMoves, alive = 1 },
 	{ names, heard = [], ground, length, figures, things = [], bySaid = () => false },
 ) {
-	const { moves, wanted, problems } = readMoves(ownMoves, ACTIONS);
-	for (const name of Object.keys(wanted)) problems.push(`moves ${name}: a move cannot be taken from another character here yet. Send its pose or its keys`);
+	const { moves, problems } = readMoves(ownMoves, ACTIONS);
 	const holdable = [...PROPS, ...things];
 	const spots = ground.spots;
 	const stands = Object.keys(ground.points);

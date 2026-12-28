@@ -91,8 +91,8 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 	const seconds = Object.values(lateActed.ann).flatMap((rows) => rows.map(([second]) => second));
 	check(Math.min(...seconds) === 0 && most(seconds) <= 3.001, "keyframes have the seconds of the clip", `${Math.min(...seconds)} to ${most(seconds)}`);
 	const lateHand = (await limbs(having([late], lateActed), ["ann.HandR"], 1))["ann.HandR"];
-	const lateTop = [...lateHand].reduce((best, [second, [, y]]) => (y > best[1] ? [second, y] : best), [0, -9]);
-	check(Math.abs(lateTop[1] - top) < 0.03 && Math.abs(lateTop[0] - when - 1) < 0.35, "a clip that begins later waves when the scene says", `${lateTop[0]} s`);
+	const raised = (moments) => moments.find(([, [, y]]) => y > head)[0];
+	check(Math.abs(raised([...lateHand]) - raised(hand) - 1) < 0.11, "a clip that begins later waves when the scene says", `up at ${raised([...lateHand])} s, a second earlier at ${raised(hand)} s`);
 }
 {
 	const actions = [{ who: "ann", do: "tap", at: "ben", when: 1 }];
@@ -101,7 +101,7 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 	const near = (second) => Math.min(...["ann.HandR", "ann.HandL"].flatMap((hand) => ["ben.ArmR", "ben.ArmL", "ben.Chest"].map((goal) => apart(at(places[hand], second), at(places[goal], second)))));
 	const seconds = [...places["ann.HandR"].keys()];
 	const least = seconds.reduce((best, second) => (near(second) < near(best) ? second : best));
-	check(near(least) < 0.3 && near(0) > near(least) + 0.1 && least > 0.8, "a tap gets to the other one", `${near(least).toFixed(2)} units at ${least} s, ${near(0).toFixed(2)} at first${notes.length ? `; ${notes}` : ""}`);
+	check(near(least) < 0.3 && near(0) > near(least) + 0.1 && Math.abs(least - 1) < 0.3, "a tap gets to the other one", `${near(least).toFixed(2)} units at ${least} s, ${near(0).toFixed(2)} at first${notes.length ? `; ${notes}` : ""}`);
 
 	// Once more, from where they stand now.
 	const again = await act(having([ann, ben], acted), actions, { odd: ["ben"], people: ["ann", "ben"] });
@@ -131,7 +131,7 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 	const caller = model("ann", "caller.glb", { x: -60 });
 	const { acted: calls } = await act([caller], [{ who: "ann", do: "take-out", what: "Phone", when: 1 }]);
 	const shown = calls.ann["part.Phone.visible"];
-	check(shown?.[0][1] === false && shown.some(([, value]) => value === true), "a thing its file has comes into the hand", JSON.stringify(shown));
+	check(shown?.length === 2 && shown[0][1] === false && shown[1][1] === true && Math.abs(shown[1][0] - 1) < 0.4, "a thing its file has is seen from when it is taken out", JSON.stringify(shown));
 }
 {
 	const wave = [{ who: "ann", do: "wave", when: 0.5 }];

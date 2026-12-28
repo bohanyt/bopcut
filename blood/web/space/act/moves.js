@@ -1,6 +1,5 @@
-// Moves of one's own: a pose or a few poses in time under a name, written as angles or taken from a character on the
-// timeline that somebody posed by hand. From then on they are asked for as any gesture is. And how a gesture is done:
-// how strongly, how fast, with which arm.
+// Moves of one's own: a pose or a few poses in time under a name, written as angles. From then on they are asked for as any
+// gesture is. And how a gesture is done: how strongly, how fast, with which arm.
 
 import { JOINT_KEYS } from "./body.js";
 
@@ -24,32 +23,31 @@ function poseProblems(raw, label) {
 	);
 }
 
-/** What `moves` of make_animation says. `wanted`: those that are taken from a timeline. */
+/** What `moves` of a message says. `taken`: names that are gestures already. */
 export function readMoves(input, taken) {
 	const moves = {},
-		wanted = {},
 		problems = [];
-	if (input === undefined) return { moves, wanted, problems };
-	if (!Array.isArray(input)) return { moves, wanted, problems: ["moves: a list of {name, pose} or {name, keys} or {name, from: {who, at, to?}}"] };
+	if (input === undefined) return { moves, problems };
+	if (!Array.isArray(input)) return { moves, problems: ["moves: a list of {name, pose} or {name, keys}"] };
 	input.forEach((raw, i) => {
 		const label = `moves[${i}]`,
 			before = problems.length;
 		if (!isRaw(raw)) {
-			problems.push(`${label}: an object {name, and pose, keys or from}`);
+			problems.push(`${label}: an object {name, and pose or keys}`);
 			return;
 		}
-		const { name, pose, keys, from, stays, repeat, ...rest } = raw;
-		for (const key of Object.keys(rest)) problems.push(`${label} has no ${key}: it takes name, pose, keys, from, stays, repeat`);
+		const { name, pose, keys, stays, repeat, ...rest } = raw;
+		for (const key of Object.keys(rest)) problems.push(`${label} has no ${key}: it takes name, pose, keys, stays, repeat`);
 		if (typeof name !== "string" || !MOVE_NAME.test(name)) problems.push(`${label}.name: small letters, digits and -, such as proud`);
 		else if (taken.includes(name)) problems.push(`${label}.name: ${name} is there already as a gesture. Take another name`);
-		else if (name in moves || name in wanted) problems.push(`${label}.name: ${name} is in moves twice`);
+		else if (name in moves) problems.push(`${label}.name: ${name} is in moves twice`);
 		for (const [key, value] of [
 			["stays", stays],
 			["repeat", repeat],
 		])
 			if (value !== undefined && typeof value !== "boolean") problems.push(`${label}.${key}: true or false`);
-		if ([pose, keys, from].filter((each) => each !== undefined).length !== 1) {
-			problems.push(`${label}: one of pose {ArmR: [x, y, z], …}, keys [{at: 0, ArmR: …}, …] or from {who, at, to?}`);
+		if ((pose === undefined) === (keys === undefined)) {
+			problems.push(`${label}: either pose {ArmR: [x, y, z], …} or keys [{at: 0, ArmR: …}, …]`);
 			return;
 		}
 		const how = { ...(typeof stays === "boolean" && { stays }), ...(repeat === true && { repeat }) };
@@ -57,7 +55,7 @@ export function readMoves(input, taken) {
 			if (!isRaw(pose)) problems.push(`${label}.pose: joints with their angles, {"ArmR": [-90, 0, 0]}`);
 			else problems.push(...poseProblems(pose, `${label}.pose`));
 			if (problems.length === before) moves[name] = { keys: [{ ...pose, at: 0 }], stays: true, ...how };
-		} else if (keys !== undefined) {
+		} else {
 			if (!Array.isArray(keys) || !keys.length || keys.length > MOST_KEYS) {
 				problems.push(`${label}.keys: 1 to ${MOST_KEYS} of {at: seconds from its start, and joints}`);
 				return;
@@ -72,18 +70,9 @@ export function readMoves(input, taken) {
 				problems.push(...poseProblems(key, where));
 			});
 			if (problems.length === before) moves[name] = { keys: [...keys].sort((a, b) => a.at - b.at), ...how };
-		} else {
-			const { projectId, who, at, to, ...other } = isRaw(from) ? from : {};
-			for (const key of Object.keys(other)) problems.push(`${label}.from has no ${key}: it takes who, at, to, projectId`);
-			if (typeof who !== "string" || !who || !isNumber(at) || at < 0)
-				problems.push(`${label}.from: {who: the name of a character's clip, at: seconds on the timeline, to?: for a movement}`);
-			else if (to !== undefined && !(isNumber(to) && to > at && to - at <= LONGEST)) problems.push(`${label}.from.to: after at, at most ${LONGEST} s`);
-			else if (projectId !== undefined && typeof projectId !== "string") problems.push(`${label}.from.projectId: from list_projects`);
-			if (problems.length === before)
-				wanted[name] = { who: who, at: at, ...(isNumber(to) && { to }), ...(typeof projectId === "string" && { projectId }), ...how };
 		}
 	});
-	return { moves, wanted, problems };
+	return { moves, problems };
 }
 
 /** A move as a gesture. */
