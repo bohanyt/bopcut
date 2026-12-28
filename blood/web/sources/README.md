@@ -223,6 +223,6 @@ In [`blood/check/sources`](../../check/sources), all in Chrome with made-up medi
 - `keeps`: opened and closed 20 times, and a project of 100 files and 1,000 clips
 - `process`: what the process of the page gains in 240 rounds, beside the browser alone with the same requests
 - `long`: an export of three minutes, every frame read again, with the time each part takes
-- `cutout`: a video and its cutout belong together in an export, after jumps and while it plays; one that is missing
+- `cutout`: a video and its cutout belong together in an export, after jumps and while it plays; one that is missing; and where the edge of a cutout lies, within a pixel of the edge in the picture: cropped, mirrored, kept steady, turned, all of that, and in the preview at half size
 - `light`: large pictures without light copies and with them: which one shows when, the same frame in both, memory
 - `hour`: a film of an hour with 600 clips and 2,000 captions beside one of a minute: opening, jumps, playing, an edit, two minutes of its export, memory
