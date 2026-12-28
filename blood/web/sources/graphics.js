@@ -1,8 +1,9 @@
-// Paints the graphics of a frame that are plain shapes: rectangle, ellipse, polygon, star, line, arrow, path
-// and icon. Each is painted on a 2D canvas when its settings change, at the size it has on the screen, and
+// Paints the graphics of a frame: rectangle, ellipse, polygon, star, line, arrow, path and icon here, and those
+// that move by themselves with moving.js. Each is painted on a 2D canvas when its settings change, at the size it has on the screen, and
 // kept until then, as texts are. README.md says what each setting does and what is taken for granted.
 
 import { gradientCanvas } from "../gpu/gradient.js";
+import { MOVING } from "./moving.js";
 import { makeCanvas, Signature } from "./text.js";
 
 const MOST = 4096;
@@ -29,8 +30,18 @@ const SETTINGS = {
 	path: ["stroke", "strokeWidth", "lineCap", "lineJoin", "dash", "drawProgress", "d", "viewBox"],
 	icon: ["color", "iconName", "svg"],
 };
+for (const kind in MOVING) SETTINGS[kind] = Object.keys(MOVING[kind].rest);
 const REST = { fill: "#ffffff", stroke: "#000000", strokeWidth: 0, strokeAlign: "center", cornerRadius: 0, morphTo: "none", morph: 1, sides: 5, points: 5, depth: 45, lineCap: "round", lineJoin: "round", dash: 0, drawProgress: 1, headSize: 16, headStyle: "open", d: "M 2 50 L 98 50", viewBox: "", color: "#ffffff", iconName: "", svg: "" };
 const LINE_REST = { stroke: "#ffffff", strokeWidth: 4 };
+
+/** The settings of a layer, each what it is without one. */
+function read(layer, kind, names, into) {
+	for (const name of names) {
+		const rest = MOVING[kind] ? MOVING[kind].rest[name] : OPEN[kind] && name in LINE_REST ? LINE_REST[name] : REST[name];
+		const value = layer.settings.get(name, rest);
+		into[name] = value === null || value === undefined ? rest : value;
+	}
+}
 
 const clamp = (x, low, high) => (x < low ? low : x > high ? high : x);
 
@@ -266,7 +277,7 @@ export class Graphics {
 		this.#changed = changed ?? (() => {});
 	}
 
-	/** Whether this kind of graphic is one of the shapes painted here. */
+	/** Whether this kind of graphic is one of those painted here. */
 	draws(kind) {
 		return kind in SETTINGS;
 	}
@@ -305,24 +316,27 @@ export class Graphics {
 		sign.number(h);
 		sign.number(sharp);
 		sign.number(this.#seen);
+		// What moves by itself is painted anew when its moment looks different, and not for every frame.
+		const moving = MOVING[kind];
+		const s = entry.values;
+		if (moving) {
+			read(layer, kind, names, s);
+			sign.number(moving.step(s, layer.seconds, layer.duration));
+		}
 		if (sign.a === entry.a && sign.b === entry.b && entry.canvas) return entry.source;
 		entry.a = sign.a;
 		entry.b = sign.b;
-		const s = entry.values;
-		for (const name of names) {
-			const rest = OPEN[kind] && name in LINE_REST ? LINE_REST[name] : REST[name];
-			const value = layer.settings.get(name, rest);
-			s[name] = value === null || value === undefined ? rest : value;
-		}
-		this.#paint(entry, kind, s, w, h, sharp);
+		if (!moving) read(layer, kind, names, s);
+		this.#paint(entry, kind, s, w, h, sharp, layer);
 		return entry.source;
 	}
 
-	#paint(entry, kind, s, w, h, sharp) {
+	#paint(entry, kind, s, w, h, sharp, layer) {
+		const moving = MOVING[kind];
 		const wide = Math.max(0, Number(s.strokeWidth) || 0);
 		const head = kind === "arrow" ? (clamp(s.headSize, 1, 48) / 100) * w : 0;
 		// How far a line can reach out of the box: its width, a sharp corner, the head of an arrow.
-		const reach = kind === "icon" ? 0 : Math.ceil((CLOSED[kind] ? (s.strokeAlign === "inside" ? 0 : s.strokeAlign === "outside" ? wide * SHARPEST : (wide / 2) * SHARPEST) : wide * (s.lineJoin === "miter" ? SHARPEST : 1) + head * Math.sin((HEAD_ANGLE * Math.PI) / 180)) + 2);
+		const reach = moving ? moving.reach(s, w, h) : kind === "icon" ? 0 : Math.ceil((CLOSED[kind] ? (s.strokeAlign === "inside" ? 0 : s.strokeAlign === "outside" ? wide * SHARPEST : (wide / 2) * SHARPEST) : wide * (s.lineJoin === "miter" ? SHARPEST : 1) + head * Math.sin((HEAD_ANGLE * Math.PI) / 180)) + 2);
 		const [fullW, fullH] = [w + 2 * reach, h + 2 * reach];
 		const q = Math.min(sharp, MOST / fullW, MOST / fullH);
 		const [cw, ch] = [Math.max(1, Math.ceil(fullW * q)), Math.max(1, Math.ceil(fullH * q))];
@@ -343,7 +357,11 @@ export class Graphics {
 			const picture = gradientCanvas(css, Math.max(1, Math.ceil(w)), Math.max(1, Math.ceil(h)));
 			return picture ? ink.createPattern(picture, "no-repeat") : "#ffffff";
 		};
-		if (CLOSED[kind]) this.#closed(ink, kind, s, w, h, wide, paintOf);
+		if (moving) {
+			ink.save();
+			moving.paint(ink, s, w, h, layer.seconds ?? 0, layer.duration ?? 0);
+			ink.restore();
+		} else if (CLOSED[kind]) this.#closed(ink, kind, s, w, h, wide, paintOf);
 		else if (kind === "icon") this.#icon(ink, s, w, h);
 		else this.#open(ink, kind, s, w, h, wide, head, paintOf);
 		entry.source.image = canvas;

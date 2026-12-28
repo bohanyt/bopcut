@@ -168,8 +168,11 @@ export class Join {
 		}
 		if (!source && !always) return null;
 		layer.source = source ?? NOTHING;
+		const shape = read.source === "image" && source?.image ? read.settings?.get("box.shape", null) : null;
+		const isBoxed = shape > 0 && read.width > 0 && read.height > 0;
+		if (isBoxed) layer.source = this.#boxed(layer, source, read);
 		// A source that says its size is drawn at that size: a text, or a shape whose line reaches out of its box.
-		if (source?.size) layer.size = source.size;
+		if (source?.size && !isBoxed) layer.size = source.size;
 		else if (read.width === null || read.height === null) layer.size = undefined;
 		else {
 			layer.box[0] = read.width;
@@ -183,6 +186,31 @@ export class Join {
 		layer.looks.push(this.#look(read.look));
 		for (const look of read.motion) layer.looks.push(this.#look(look));
 		return layer;
+	}
+
+	/** An image that stands in a box of another shape, in its middle: cut off at the edges, or whole. */
+	#boxed(layer, source, read) {
+		const { image } = source;
+		const own = (image.displayWidth ?? image.naturalWidth ?? image.width) / (image.displayHeight ?? image.naturalHeight ?? image.height);
+		const shape = read.width / read.height;
+		const boxed = (layer.boxed ??= { image: null, slot: null, version: 0, crop: [0, 0, 1, 1] });
+		boxed.image = image;
+		boxed.slot = source.slot ?? image;
+		boxed.version = source.version;
+		if (read.settings.get("box.fit", "cover") !== "contain") {
+			const [w, h] = own > shape ? [shape / own, 1] : [1, own / shape];
+			const crop = boxed.crop;
+			[crop[0], crop[1], crop[2], crop[3]] = [(1 - w) / 2, (1 - h) / 2, w, h];
+			return boxed;
+		}
+		// Whole, with nothing around it, but its effects and masks work on the box: so it is a frame of its own.
+		const inside = (layer.around ??= { frame: { width: 0, height: 0, background: null, items: [{ layer: { source, size: [0, 0], blend: "normal", kind: undefined, looks: [newLook()] }, adjust: null, transition: null }] } });
+		const { frame } = inside;
+		[frame.width, frame.height] = [read.width, read.height];
+		const whole = frame.items[0].layer;
+		whole.source = source;
+		[whole.size[0], whole.size[1]] = own > shape ? [read.width, read.width / own] : [read.height * own, read.height];
+		return inside;
 	}
 
 	#look(read) {

@@ -6,7 +6,7 @@ Plain modules, no build step. A page needs `show.js` only.
 |---|---|
 | `show.js` | `Show`: a film in a canvas, with its sound: a moment, playing, a still picture, an export. `openFilm`: a film from a project's text |
 | `sources.js` | `Sources`: what the player asks for, from the files below |
-| `text.js`, `graphics.js` | texts and shapes, painted when they change |
+| `text.js`, `graphics.js`, `moving.js` | texts, shapes, hit effects and marks drawn by hand, painted when they change |
 | `pictures.js`, `video.js` | pictures, moving pictures, stickers; frames of videos by time |
 | `sound.js` | `Mix`: the sounds, played or mixed without a loudspeaker, through the effects of `web/sound` |
 | `files.js` | reads a file in parts, all of them from one version of it |
@@ -108,6 +108,10 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 
 **Shapes.** Rectangle, ellipse, polygon, star, line, arrow, path, icon. Corner radius: a share of the shorter side. Depth of a star: how far its inner corners go in. Dash and line width: pixels of the film. Head of an arrow: a share of its length. A line may reach out of its box and is not cut.
 
+**Hit effects and marks drawn by hand** follow what `docs/agent/models.md` says of them. How the clouds, sparks and lines look in detail is of our own making. A moment always looks the same, since what is random comes from `seed`.
+
+**Boxes.** An image in a box (`box.shape`, `box.fit`) is cut to it or stands whole in its middle, as `reel/README.md` says.
+
 **Moving pictures** (GIF, WebP, PNG, AVIF) go round and round. A photo stands as its file says. Larger than 4096 pixels a side is made smaller once.
 
 **Videos.** The frame of a moment is the last one that has begun; one that begins within a millisecond counts, since WebM rounds to those. One file is opened once, each clip has a decoder of its own. While playing, the nearest decoded frame shows; `still` and `export` wait for the exact one. A damaged stretch keeps the last good picture. A format the browser cannot decode by frames goes through its own player: a frame may be off, and `notes` says so.
@@ -117,7 +121,6 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 ## Not yet
 
 - 3D spaces and 3D models: left empty.
-- The graphics that are hit effects or drawn by hand: left out, with a note.
 
 ## Checks
 

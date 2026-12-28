@@ -82,12 +82,50 @@ report.graphic = async (c) => {
 	return { png: await png(source.image, width, height), width, height, size: [...source.size], pixels: q, again: graphics.painted - before, area: area / (q * (height / source.size[1])), edge, colors };
 };
 
+/**
+ * A graphic that moves by itself, at these seconds: how much of its box is covered at each, whether it reaches the
+ * edge of its picture, whether another painter makes the very same picture, and how much of some places is covered.
+ */
+report.moving = async (c) => {
+	const out = [];
+	const at = (seconds) => ({ name: c.kind, width: c.width, height: c.height, seconds, duration: c.duration, look: { scaleX: 1, scaleY: 1 }, settings: { get: (name, otherwise) => (name in c.settings ? c.settings[name] : otherwise) } });
+	const layer = at(0);
+	for (const seconds of c.times) {
+		layer.seconds = seconds;
+		const source = graphics.source(layer, { width: 1920, height: 1080 }, 1);
+		if (!source) return { none: true };
+		const version = source.version;
+		const { width, height, data } = read(source.image);
+		const other = new Graphics().source(at(seconds), { width: 1920, height: 1080 }, 1);
+		const twin = read(other.image).data;
+		let isSame = twin.length === data.length;
+		for (let i = 0; i < data.length && isSame; i++) isSame = data[i] === twin[i];
+		let [area, edge] = [0, 0];
+		const reach = [(source.size[0] - c.width) / 2, (source.size[1] - c.height) / 2];
+		const parts = (c.parts ?? []).map(() => 0);
+		for (let y = 0; y < height; y++)
+			for (let x = 0; x < width; x++) {
+				const a = data[(y * width + x) * 4 + 3];
+				if (!a) continue;
+				area += a / 255;
+				if (a > 8 && (x === 0 || y === 0 || x === width - 1 || y === height - 1)) edge++;
+				// Shares of the box.
+				const [u, v] = [(x + 0.5 - reach[0]) / c.width, (y + 0.5 - reach[1]) / c.height];
+				(c.parts ?? []).forEach((p, i) => {
+					if (p.round ? Math.hypot(u * 2 - 1, v * 2 - 1) < p.round : u >= p[0] && u < p[2] && v >= p[1] && v < p[3]) parts[i] += a / 255;
+				});
+			}
+		out.push({ seconds, area, share: area / (c.width * c.height), edge, isSame, version, parts, reach: reach[0], png: c.keep?.includes(seconds) ? await png(source.image, width, height) : null });
+	}
+	return { out };
+};
+
 report.unknown = () => {
 	const values = {};
-	const layer = { name: "sparkles", width: 100, height: 100, look: { scaleX: 1, scaleY: 1 }, settings: { get: (name, otherwise) => (name in values ? values[name] : otherwise) } };
+	const layer = { name: "made-up", width: 100, height: 100, look: { scaleX: 1, scaleY: 1 }, settings: { get: (name, otherwise) => (name in values ? values[name] : otherwise) } };
 	const first = graphics.source(layer, { width: 1920, height: 1080 }, 1);
 	graphics.source(layer, { width: 1920, height: 1080 }, 1);
-	return { none: first === null, notes: graphics.notes.filter((n) => n.name === "sparkles").map((n) => n.problem) };
+	return { none: first === null, notes: graphics.notes.filter((n) => n.name === "made-up").map((n) => n.problem) };
 };
 
 report.path = (d) => flattened(d);

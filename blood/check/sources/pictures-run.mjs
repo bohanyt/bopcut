@@ -87,6 +87,51 @@ try {
 		});
 		t.check(isRight, c.name, notes.join(", "));
 	}
+	const moving = (what) => tab.evaluate((x) => window.check.moving(x), what);
+	const base = { width: 400, height: 300, duration: 1, settings: {} };
+	/** Most and least of the box each hit effect covers in its middle, and whether it is all gone at the end. */
+	const HITS = { "hit-burst": [0.08, 0.6], "speed-lines": [0.05, 0.5], sparkles: [0.004, 0.2], slash: [0.02, 0.2], "smoke-puff": [0.1, 0.6], "smoke-ring": [0.04, 0.5], splash: [0.01, 0.3] };
+	const kinds = Object.entries(HITS).map(async ([kind, [least, most]]) => {
+		const times = [0, 0.1, 0.25, 0.5, 0.75, 0.9, 1];
+		const [one, other, fast] = await Promise.all([moving({ ...base, kind, times, keep: times.slice(1, 6) }), moving({ ...base, kind, times: [0.25], settings: { seed: 7, angle: 50 } }), moving({ ...base, kind, duration: 0.5, times: [0.125] })]);
+		const out = one.out;
+		for (const o of out) if (o.png) keep("graphics", `${kind}-${o.seconds}.png`, o.png);
+		const middle = out[2];
+		const stays = kind === "speed-lines";
+		const isRight = out.every((o) => o.isSame && (stays || o.edge === 0)) && middle.share > least && middle.share < most && (stays || out.at(-1).area < 1) && (kind === "slash" || Math.abs(other.out[0].area - middle.area) > 1) && (kind === "slash" || kind === "sparkles" || kind === "splash" ? Math.abs(fast.out[0].area - middle.area) < 1 : true);
+		t.check(isRight, `${kind} plays once over its clip, the same each time, inside its box`, `covers ${out.map((o) => (o.share * 100).toFixed(1)).join(" ")} % at ${times.join(" ")} s; another seed or angle ${(other.out[0].share * 100).toFixed(1)}; in a clip half as long ${(fast.out[0].share * 100).toFixed(1)}; ${out.reduce((n, o) => n + o.edge, 0)} pixels at the edge`);
+	});
+	await Promise.all(kinds);
+	const lines = (await moving({ ...base, kind: "speed-lines", times: [0.5, 0.52, 0.57, 0.6], settings: { opening: 60 }, parts: [{ round: 0.59 }] })).out;
+	t.check(lines.every((o) => o.parts[0] === 0) && lines[0].version === lines[2].version && lines[3].version > lines[0].version, "speed lines leave their opening clear and change 12 times a second", lines.map((o) => `${o.seconds}: ${o.version}`).join(", "));
+	const flat = (await moving({ ...base, kind: "speed-lines", times: [0.5], settings: { kind: "straight", angle: 20 }, keep: [0.5] })).out[0];
+	keep("graphics", "speed-lines-straight.png", flat.png);
+	t.check(flat.share > 0.04 && flat.share < 0.5, "straight speed lines", `${(flat.share * 100).toFixed(1)} %`);
+
+	const HANDS = ["hand-circle", "hand-underline", "hand-box", "hand-arrow", "hand-brackets"];
+	for (const kind of HANDS) {
+		const times = [0, 0.2, 0.4, 0.8, 1.5];
+		const out = (await moving({ ...base, height: kind === "hand-underline" ? 60 : 300, kind, duration: 3, times, keep: [0.4, 1.5] })).out;
+		for (const o of out) if (o.png) keep("graphics", `${kind}-${o.seconds}.png`, o.png);
+		const areas = out.map((o) => o.area);
+		t.check(out.every((o) => o.isSame && o.edge === 0) && areas[0] === 0 && areas[1] > 0 && areas[2] >= areas[1] && areas[3] >= areas[2] && areas[4] === areas[3] && out[4].version === out[3].version, `${kind} draws itself on and then stays`, `area ${areas.map(Math.round).join(" ")} at ${times.join(" ")} s, ${out.reduce((n, o) => n + o.edge, 0)} pixels at the edge`);
+	}
+	const clean = { roughness: 0, passes: 1, strokeWidth: 10 };
+	const area = (length) => length * 10 + Math.PI * 25;
+	const line = (await moving({ ...base, height: 60, kind: "hand-underline", duration: 3, times: [0.4, 1], settings: clean })).out;
+	t.check(Math.abs(line[0].area - area(200)) < 20 && Math.abs(line[1].area - area(400)) < 20, "without roughness a line is clean, and half of it is there at half its time", `${line.map((o) => Math.round(o.area)).join(" ")} of ${Math.round(area(200))} ${Math.round(area(400))}`);
+	const quick = (await moving({ ...base, height: 60, kind: "hand-underline", duration: 0.4, times: [0.2], settings: clean })).out[0];
+	const held = (await moving({ ...base, height: 60, kind: "hand-underline", duration: 3, times: [2], settings: { ...clean, drawProgress: 0.5 } })).out[0];
+	const atOnce = (await moving({ ...base, height: 60, kind: "hand-underline", duration: 3, times: [0], settings: { ...clean, drawTime: 0 } })).out[0];
+	t.check([quick, held].every((o) => Math.abs(o.area - area(200)) < 20) && Math.abs(atOnce.area - area(400)) < 20, "in a short clip it is drawn over the clip; drawProgress holds it; without a drawing time it is there at once", [quick, held, atOnce].map((o) => Math.round(o.area)).join(" "));
+	const thrice = (await moving({ ...base, kind: "hand-circle", duration: 3, times: [2], settings: { ...clean, passes: 3 }, parts: [{ round: 0.93 }] })).out[0];
+	t.check(thrice.parts[0] === 0, "a clean loop is one ellipse however often it is traced", `area ${Math.round(thrice.area)}`);
+	const upper = [0, -1, 1, 0.45];
+	const lower = [0, 0.55, 1, 2];
+	const [bowed, sunk] = await Promise.all([0.8, -0.8].map(async (bend) => (await moving({ ...base, kind: "hand-arrow", duration: 3, times: [2], settings: { ...clean, bend, headSize: 4 }, parts: [upper, lower] })).out[0]));
+	t.check(bowed.parts[0] > 20 * bowed.parts[1] && sunk.parts[1] > 20 * sunk.parts[0], "an arrow bows toward the top, and the other way below 0", JSON.stringify([bowed.parts, sunk.parts].map((p) => p.map(Math.round))));
+	const half = (await moving({ ...base, kind: "hand-brackets", duration: 3, times: [2], settings: { sides: "left" }, parts: [[-1, -1, 0.5, 2], [0.5, -1, 2, 2]] })).out[0];
+	t.check(half.parts[0] > 1000 && half.parts[1] === 0, "a bracket on one side only");
 	const unknown = await tab.evaluate(() => window.check.unknown());
 	t.check(unknown.none && unknown.notes.length === 1, "a kind that is not painted yet is left out and named once", unknown.notes.join(" "));
 } catch (e) {
