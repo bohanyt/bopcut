@@ -9,7 +9,7 @@ import { sign } from "./signs.js";
 import { fileList } from "./wants.js";
 import { say } from "./words.js";
 
-const QUALITIES = { very_high: ["Best", "Terbaik"], high: ["High", "Tinggi"], medium: ["Medium", "Sedang"], low: ["Low", "Rendah"] };
+const QUALITIES = { very_high: ["Best", "Terbaik"], high: ["High", "Tinggi"], medium: ["Normal", "Sedang"], low: ["Low", "Rendah"] };
 const MB = 1e6;
 
 const make = (tag, properties = {}, ...inside) => {
@@ -79,9 +79,9 @@ export function exportDialog(surface, view) {
 			{
 				kind: "choice",
 				key: "fps",
-				label: say("Frame rate", "Frame rate"),
+				label: "FPS",
 				side: choice.fps || String(fps),
-				items: [...new Set([...presets.fps, fps])].sort((a, b) => a - b).map((rate) => ({ key: String(rate), label: `${Math.round(rate * 100) / 100} fps` })),
+				items: [...new Set([...presets.fps, fps])].sort((a, b) => a - b).map((rate) => ({ key: String(rate), label: `${Math.round(rate * 100) / 100}` })),
 			},
 			{
 				kind: "choice",

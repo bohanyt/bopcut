@@ -68,7 +68,7 @@ export default async function (first, check, { steps }) {
 
 	await check("a voice is cleaned, and the preview still draws and sounds", async () => {
 		await page.press("Clean voice", "#settings");
-		const { params } = await becomes("c1", (one) => one.params.audioChain, "no effects");
+		const { params } = await becomes("c1", (one) => one.params.audioChain, "nothing was cleaned");
 		await page.look("clean");
 		return params.audioChain;
 	});

@@ -251,6 +251,8 @@ jobs:
         run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
 
       - name: Run every test
+        # They take a minute or two: longer is a test that never ends.
+        timeout-minutes: 6
         run: blood test ${{ matrix.packages }}
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db
