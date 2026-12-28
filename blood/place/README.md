@@ -22,7 +22,8 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | `place.copy` | `to`, `what` (`all`, `place`, `effects`) |
 | `place.attach`, `place.detach` | `to` (a clip, or `controller`) |
 | `place.follow` | `video`; `point` (`[x, y]` at the second `at`) and `box` (`[width, height]`), or `points` (`[second, x, y, size, turn]`, or `[second]` where the point isn't seen); `on`, `size`, `turn`, `from` |
-| `place.reverse`, `place.stabilize` | `on`; `strength` (`light`, `medium`, `strong`), `edges` (zooms in to hide them) |
+| `place.reverse` | `on` |
+| `place.stabilize` | `on`, `strength` (`light`, `medium`, `strong`), `edges` (zooms in to hide them) |
 | `place.wanted`, `place.made` | For a host: the files to make, and putting one in with `media` and what `wanted` said |
 | `place.drag` | `dx`, `dy`, or the pointer's `from` and `to`; `line` for straight on |
 | `place.resize` | `handle` (`top-left`, `right`, ...), `from` and `to`, or `times` |
@@ -45,7 +46,11 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 
 `from`, `to` and `at` are seconds of the file `media`, `x`, `y`, `width` and `height` shares of its upright picture. Who measures it sends `send` again with `"path"`: rows as those of `points`, with the seconds of the file. The way from there to the timeline (trim, speed) is this package's.
 
-**Files that are made.** Playing backwards and keeping steady need another file. The clip only says so, in settings that begin with `place.`; `place.wanted` lists the files, each made from a part of the clip's own with a second more on both sides; `place.made` puts it in. A later wish is made from the clip's own file again, and taking all back needs none.
+**Backwards.** The clip plays its own file from the other end, so nothing is made or waited for. The setting `place.back` marks it (`timeline/back.blood`), and `picture` reads the file accordingly. The length of the file has to be known.
+
+**Files that are made.** Keeping steady needs another file. The clip only says so, in settings that begin with `place.`; `place.wanted` lists the files, each made from a part of the clip's own with a second more on both sides; `place.made` puts it in. A later wish is made from the clip's own file again, and taking it back needs none. All seconds are those of the file, also where the clip plays it backwards.
+
+**Refusals.** An agent gets the line that names the field and what to send. A press in a panel (or any message with `"lang"`) gets a few plain words in that language: `animation/plain.blood`, and `told` behind a refusal.
 
 `"over":true` changes what a person set on an agent's clip. `"person":true` is for the interface: the step leaves the marks of a person.
 
@@ -100,7 +105,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | Following a point, few keyframes, dragging it, letting go | a clip stays by a point of a video, with few keyframes; a point that is not measured yet, and its way in seconds of the file; on the point, growing and turning with it |
 | The point is covered | a clip waits where the point is lost, and jumps to it when it is back |
 | Pick the point again | a new pick goes on from a second and leaves what was before |
-| Reverse and stabilize | a clip plays backwards once its file is made, and forwards again without one; a steady file starts where its part does, and an old one is refused |
+| Reverse and stabilize | a clip plays its own file backwards, and forwards again; steady and backwards go together; a steady file starts where its part does, and an old one is refused |
 | Locked clips, a person's changes, settings that follow | a locked clip, and what a person set on an agent's clip; a setting that goes as that of another clip is not changed here |
 | Whatever is sent, nothing breaks, and undo gives the bytes of before | an odd message is answered with a line, and never with a step that can't be made; steps in any order can all be taken back |
 | The sizes of files that the server adds are enough | the sizes of the files that the server adds are enough, and those of the caller go first |

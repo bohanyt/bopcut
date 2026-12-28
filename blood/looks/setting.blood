@@ -71,6 +71,8 @@ priv fn value_for(x: Known, at: std.json.DocNode, kind: str) -> project.Value fa
     }
 }
 
+priv const FEWEST_POINTS: u64 = 2
+priv const MOST_POINTS: u64 = 16
 priv const POINTS: str = "is a list of 2 to 16 points [from, to] from dark to bright, each number 0 to 1, as [[0,0],[0.25,0.15],[1,1]]."
 
 /// A curve: a list of points, or the text the project has for one ("0/0 0.25/0.15 1/1"). It is saved as that text.
@@ -95,7 +97,7 @@ priv fn points_in(at: std.json.DocNode, key: str) -> str fails { animation.Stop 
             points.push((x.as_f64() ?? fail animation.stop(wrong), y.as_f64() ?? fail animation.stop(wrong)))
         }
     }
-    if points.len() < 2 || points.len() > 16 { fail animation.stop(wrong) }
+    if points.len() < FEWEST_POINTS || points.len() > MOST_POINTS { fail animation.stop(wrong) }
     let said: Vec<str> = []
     for i in 0..points.len() {
         let (x, y) = points[i]

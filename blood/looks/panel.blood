@@ -367,13 +367,17 @@ priv fn curve_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>)
     let name = special(s, ids, "curves") ?? return
     let (en, id) = called(EFFECT_NAMES, "curves")
     sheet.fold("is:curves", en, id, false)
+    let lines: Vec<animation.Drawn> = []
     let first = if name.is_empty() { "new:curves:" } else { "effects.${name}." }
     for x in settings_for(.Effect, "curves") {
         let now = if name.is_empty() { value_said(x.rest) } else { animation.same_of(s, ids) { c => value_said(value_under(c, "effects", name, x)) } }
         if x.key == "master" { sheet.choice("tone", "Light and dark", "Terang dan gelap", now, [item_of(TONES, t.key) for t in TONES]) }
         let (own, theirs) = animation.label_for(x.key)
-        sheet.field("${first}${x.key}", own, theirs, now)
+        let color = match x.key { "red" => "#ff5a5a", "green" => "#4cd07d", "blue" => "#5a9bff", _ => "#ffffff" }
+        lines.push(animation.Drawn { key: "${first}${x.key}", en: own, id: theirs, color: color.clone(), side: now })
     }
+    sheet.curve("curve", en, id, lines, FEWEST_POINTS, MOST_POINTS)
+    if !name.is_empty() { sheet.button("drop:${name}", "Reset", "Reset", true) }
 }
 
 /// The curves a transition is offered with: it can't jump or bounce.

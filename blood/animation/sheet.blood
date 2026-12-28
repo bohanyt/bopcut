@@ -94,6 +94,30 @@ pub fn Sheet.color(mut sheet: Sheet, key: str, en: str, id: str, now: str, none:
     sheet.put("color", key, label, v)
 }
 
+/// One line of a curve that is drawn by hand. `side` is its points from left to right, as "0/0 0.5/0.6 1/1"; empty when
+/// the clips differ.
+pub struct Drawn { pub key: str, pub en: str, pub id: str, pub color: str, pub side: str }
+
+/// Curves over each other, one for each of `lines`. A line that is changed comes back as `typed` with its own key and
+/// all its points.
+pub fn Sheet.curve(mut sheet: Sheet, key: str, en: str, id: str, lines: Vec<Drawn>, least: u64, most: u64) {
+    let label = sheet.say(en, id)
+    let rows: Vec<str> = []
+    for x in lines {
+        let one = feature.Values.new()
+        one.text("key", x.key)
+        one.text("label", if sheet.id { x.id } else { x.en })
+        one.text("color", x.color)
+        one.text("side", x.side)
+        rows.push(one.done())
+    }
+    let v = feature.Values.new()
+    v.json("channels", "[${std.text.join(rows, ",")}]")
+    v.count("least", least)
+    v.count("most", most)
+    sheet.put("curve", key, label, v)
+}
+
 /// What a slider goes through, in the numbers a person sees: `scale` of them are one of the setting. Without an end
 /// there is no slider, only the number.
 pub struct Slider { pub least: f64, pub most: f64, pub step: f64, pub unit: str = "", pub scale: f64 = 1.0 }

@@ -189,6 +189,17 @@ test "and where it jumps, dips shortly, and is silent while its speed changes" {
     assert apart.media <= PROMISED_MEDIA
 }
 
+test "a sound that goes backwards has points that run down, also with a ramp" {
+    let p = project.open(TWO_SOUNDS.replace("{\"fadeOut\":0.5}", "{\"place.back\":600000},\"retime\":{\"rate\":1,\"points\":[{\"time\":0,\"rate\":1,\"easing\":\"smooth\"},{\"time\":60000,\"rate\":3}]}"))?
+    let all = picture.sounds_in(p, "s", ticks(0), ticks(30000), picture.Media {})
+    assert all.len() == 1 && all[0].source_at(0.0) == 600000.0 && all[0].source_at(30000.0) < 580000.0
+    let r = Reel.new()
+    let _ = r.write_sounds(all, ticks(0), ticks(30000))
+    let apart = Apart {}
+    compare_lines(mut apart, r, all, 0, 30000, 7.0)
+    assert apart.gain <= PROMISED_GAIN && apart.media <= PROMISED_MEDIA
+}
+
 test "the same frame again is told, and is copied once" {
     let r = Reel.new()
     let f = sample_frame("rgb(51, 102, 153)", "#fff")

@@ -52,9 +52,9 @@ test "the tab shows place, size, layers and speed of a clip, and nothing without
     let parts = tab_of(c, r#""clip""#)
     assert parts.starts_with("|number scale=100-|number x=0-|number y=0-|number turn=0-|number opacity=100-|text size=title|button fit=|button part:whole=|button part:top=|")
     assert parts.contains("|button layer:front=|button layer:forward=|button layer:backward=!|button layer:back=!|space room=|button reset=|more placeMore=|number crop:left=0|")
-    assert parts.contains("|switch mirror=|switch flip=|") && parts.ends_with("|more pace=|number speed=1|choice ramp=none|end end=|")
+    assert parts.contains("|switch mirror=|switch flip=|") && parts.ends_with("|more pace=|number speed=1|choice ramp=none|switch backwards=|end end=|")
     // A sound has only its speed.
-    assert tab_of(c, r#""song""#) == "|text pace=title|number speed=1|choice ramp=none|end end=|"
+    assert tab_of(c, r#""song""#) == "|text pace=title|number speed=1|choice ramp=none|switch backwards=|end end=|"
     // A text covers no half of the frame. While nobody says how large it is, it lines up with the middle only.
     let words = parts_of(bare(c.project, "panel", asked(r#""hey""#, 0, "")))
     assert words.contains("|button fit=!|button part:whole=!|") && words.contains("|button align:left=!|button align:center-x=|button align:right=!|") && !words.contains("crop:")
@@ -117,7 +117,7 @@ test "layers: over and under the others, and never under the main track" {
 test "speed, a ramp, and the pitch" {
     let c = alone()
     assert wrote(mut c, r#""clip""#, "speed", "2") == "ok Speed" && clip(c, "clip").duration == seconds(2.0)
-    assert tab_of(c, r#""clip""#).contains("|number speed=2|choice ramp=none|switch pitch=|")
+    assert tab_of(c, r#""clip""#).contains("|number speed=2|choice ramp=none|switch backwards=|switch pitch=|")
     assert pressed(mut c, r#""clip""#, "pitch") == "ok Keep pitch" && retime_of(clip(c, "clip")).keeps_pitch == .Some(true)
     assert wrote(mut c, r#""next""#, "ramp", "slow-in") == "ok Speed ramp" && !retime_of(clip(c, "next")).points.is_empty()
     assert tab_of(c, r#""next""#).contains("|choice ramp=own|")
@@ -125,6 +125,51 @@ test "speed, a ramp, and the pitch" {
     assert wrote(mut c, r#""next""#, "ramp", "none") == "ok Speed ramp" && retime_of(clip(c, "next")).points.is_empty()
     assert wrote(mut c, r#""song""#, "speed", "0.5") == "ok Speed" && clip(c, "song").duration == seconds(16.0)
     assert wrote(mut c, r#""hey""#, "speed", "2") == "Select a clip first."
+}
+
+test "a switch plays it backwards" {
+    let c = alone()
+    assert pressed(mut c, r#""clip","next""#, "backwards") == "ok Play backwards" && timeline.is_backwards(clip(c, "clip")) && timeline.is_backwards(clip(c, "next"))
+    assert tab_of(c, r#""clip""#).contains("|switch backwards=on|")
+    assert pressed(mut c, r#""clip""#, "backwards") == "ok Play forwards" && tab_of(c, r#""clip","next""#).contains("|switch backwards=|")
+    // Nothing says how long the song is.
+    assert pressed(mut c, r#""song""#, "backwards") == "The length of this file isn't known. Put the file in from Media again."
+}
+
+test "a typed number is held to what the setting can have, and a size keeps its side" {
+    let c = alone()
+    assert wrote(mut c, r#""clip""#, "scale", "-500") == "ok Set size" && number(c, "clip", "transform.scaleX") == 0.01
+    assert wrote(mut c, r#""clip""#, "scale", "1e9") == "ok Set size" && number(c, "clip", "transform.scaleY") == 100.0
+    assert pressed(mut c, r#""head""#, "mirror") == "ok Mirror clips" && tab_of(c, r#""head""#).contains("|number scaleX=100-|")
+    assert wrote(mut c, r#""head""#, "scaleX", "50") == "ok Set width" && number(c, "head", "transform.scaleX") == -0.5
+    assert wrote(mut c, r#""head""#, "opacity", "-3") == "ok Set opacity" && number(c, "head", "opacity") == 0.0
+    assert wrote(mut c, r#""head""#, "x", "1e300") == "ok Set left and right" && number(c, "head", "transform.positionX") == 100000.0
+}
+
+test "a person is told in plain words what an agent gets as a line to send" {
+    let texts = ["hey", "box", "head", "photo", "clip", "next", "song"]
+    let keys = ["fit", "mirror", "flip", "reset", "uncrop", "backwards", "pitch", "part:left", "part:whole", "align:left", "align:center-x", "layer:front", "layer:back", "layer:backward", "spread:across"]
+    let moving = alone()
+    let _ = send(mut moving, "attach", r#"{"clip":"photo","to":"clip"}"#)
+    key(mut moving, "head", "transform.rotate", [(0.0, 0.0), (2.0, 90.0)])
+    key(mut moving, "clip", "transform.positionX", [(0.0, 0.0), (2.0, 4000.0)])
+    let pointed = alone()
+    let _ = send(mut pointed, "follow", r#"{"clip":"hey","video":"clip","points":[[0,0.2,0.2],[3,0.7,0.8]]}"#)
+    pointed.project.scenes[0].tracks.main.locked = true
+    for c in [alone(), moving, pointed] {
+        for id in texts {
+            for k in keys {
+                for lang in ["en", "id"] {
+                    // Without the sizes of the files too.
+                    for with_sizes in [true, false] {
+                        let line = asked("\"${id}\"", 0, k).replace("\"lang\":\"en\"", "\"lang\":\"${lang}\"")
+                        let reply = if with_sizes { message(c.project, "press", line) } else { bare(c.project, "press", line) }
+                        if reply is .Refuses { why } { assert !why.contains("Send ") && !why.contains("\"") && why.ends_with(".") }
+                    }
+                }
+            }
+        }
+    }
 }
 
 test "a press in the tab marks what a person set, and leaves locked clips alone" {

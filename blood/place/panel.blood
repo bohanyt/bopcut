@@ -168,9 +168,20 @@ priv fn pace_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>) 
     if has_ramp { list.push(animation.item("own", "The one it has", "Yang sekarang")) }
     let now = animation.same_of(s, ids) { c => if retime_of(c).points.is_empty() { "none" } else { "own" } }
     sheet.choice("ramp", "Change of speed", "Perubahan kecepatan", now, list)
+    let files = turning(s, ids)
+    if !files.is_empty() { sheet.toggle("backwards", "Play backwards", "Putar mundur", all_backwards(s, files)) }
     // At the speed of the recording there is no pitch to keep.
     if ids.any({ id => if s.clip(id) is .Some(c) { c.retime.is_some() } else { false } }) { sheet.toggle("pitch", "Keep the pitch", "Nada tetap", all_keep_pitch(s, ids)) }
 }
+
+/// The clips that can play their file from the other end.
+priv fn turning(s: project.Scene, ids: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in playing_of(s, ids) { if s.clip(id) is .Some(c) { if c.content is .Video(_) | .Sound(_) { out.push(id.clone()) } } }
+    out
+}
+
+priv fn all_backwards(s: project.Scene, ids: Vec<str>) -> bool { !ids.any({ id => if s.clip(id) is .Some(c) { !timeline.is_backwards(c) } else { false } }) }
 
 priv fn retime_of(c: project.Clip) -> project.Retime { c.retime.clone() ?? project.Retime {} }
 

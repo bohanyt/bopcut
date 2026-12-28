@@ -38,6 +38,16 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let chosen = animation.picked(ask, s)?
     let at = animation.playhead(ask)?
     let t = animation.turn_of(p)
+    if key == "backwards" {
+        let ids = turning(s, chosen)
+        if ids.is_empty() { fail sheet.nothing_picked() }
+        sheet.need_free(s, ids)?
+        let on = !all_backwards(s, ids)
+        let v = animation.for_clips(s, ids)
+        v.flag("on", on)
+        tell(mut t, ask, "reverse", v)?
+        return t.done(if on { "Play backwards" } else { "Play forwards" })
+    }
     if key == "pitch" {
         let ids = playing_of(s, chosen)
         if ids.is_empty() { fail sheet.nothing_picked() }
