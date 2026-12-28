@@ -6,6 +6,10 @@ test "missing files come first, then gaps, cut words and texts in the order of t
     let line = r#"{"media":[{"id":"m-a"},{"id":"m-b","name":"Talk.mp4","missing":true}],"words":{"m-voice":[["cut",0.8,1.3]]}}"#
     assert found(p, line) == "offline 5-8 b, text-at-edge 1-2 edge, cut-word 3 voice, gap 4-5, text-outside 6-7 out"
     assert told(p, line) == "The file \"Talk.mp4\" is missing: the clip \"b\" plays it at 5 s. Bring the file back, or take its clips away with agent.delete.\nThe text \"edge\" (Hello there) at 1 s touches the edge of the frame. Send {\"do\":\"text.style\",\"clip\":\"edge\",\"x\":0,\"y\":-151}.\nThe word \"cut\" is cut off at 3 s, where the clip \"voice\" ends. Send {\"do\":\"agent.trim\",\"clip\":\"voice\",\"end\":3.3}, or end before the word.\nThe main track is empty from 4 to 5 s. Send {\"do\":\"agent.cut\",\"from\":4,\"to\":5}, or put a picture there.\nThe text \"out\" (Hello there) at 6 s goes outside the frame. Send {\"do\":\"text.style\",\"clip\":\"out\",\"x\":228,\"y\":0}."
+    // Backwards nobody hears a word, so none is cut.
+    let turned = sound("voice", 2.0, 1.0)
+    turned.params.set(timeline.BACK, .Number(tempo.Time.seconds(5.0).ticks.to_f64()))
+    assert found(film(640.0, 360.0, [video("a", 0.0, 4.0)], [], [move turned]), line) == "nothing"
     // Only a part, and what is right.
     assert found(p, r#"{"from":0,"to":3.9}"#) == "text-at-edge 1-2 edge"
     let good = film(640.0, 360.0, [video("a", 0.0, 4.0)], [], [])

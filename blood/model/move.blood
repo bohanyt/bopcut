@@ -349,12 +349,13 @@ priv fn said_in(ask: std.json.DocNode, p: project.Project, at: Spot, c: project.
     let v = s.clip(voice.clip) ?? fail animation.stop(animation.NO_SCENE)
     let heard: Vec<(tempo.Time, tempo.Time, u64)> = []
     if !sent.is_empty() {
-        let speed = timeline.Speed.of(v.retime)
         for w in sent {
             let a = tempo.Time.seconds(w.start)
-            if a < v.trim_start { continue }
-            let from = v.start.add(speed.time_between(v.trim_start, a))
-            let to = v.start.add(speed.time_between(v.trim_start, tempo.Time.seconds(w.end).max(a)))
+            let from = timeline.shown_time(v, a)
+            let to = timeline.shown_time(v, tempo.Time.seconds(w.end).max(a))
+            // Backwards the end of a word comes first.
+            if to < from { let first = to; to = from; from = first }
+            if from < v.start { continue }
             if from < v.end() { heard.push((from, to.min(v.end()), w.text.len())) }
         }
     } else {

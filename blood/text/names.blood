@@ -1,0 +1,128 @@
+/// Names and special words of a project. A recogniser hears "bali" or "restu dios"; what the person wrote down once is
+/// how it stands in every caption.
+namespace text
+
+/// The list of a project, with a comma between two of them.
+priv const NAMES: str = "text.names"
+priv const MOST_NAMES: u64 = 300
+priv const NAMES_FORM: str = "\"names\" is a list of names and special words, each as it is to be written, as {\"names\":[\"Dewi Lestari\",\"Bali\"]}."
+
+/// Keeps the list for all captions that come: the one of the message takes the place of the old one.
+priv fn keep_names(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "names", false)?
+    let read = feature.texts(ask, "names") catch { _wrong => fail stop(NAMES_FORM) }
+    let given = read ?? fail stop("${NAMES_FORM} Now there are: ${if own_names(p).is_empty() { "none" } else { std.text.join(own_names(p), ", ") }}.")
+    let all = names_in(std.text.join(given, ","))
+    if all.len() > MOST_NAMES { fail stop("At most ${MOST_NAMES} names.") }
+    let v = feature.Values.new()
+    v.count("names", all.len())
+    step(ask, p, "Names", [names_edit(all)], v)?
+}
+
+priv fn names_edit(all: Vec<str>) -> project.Edit { project.Edit.set_data(NAMES, if all.is_empty() { .None } else { .Some(.Text(std.text.join(all, ", "))) }) }
+
+/// The names of a list with a comma or a new line between two of them, each once.
+priv fn names_in(list: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in std.text.split(list.replace("\n", ",").replace(";", ","), ",") {
+        let name = std.text.join(std.text.split_whitespace(part), " ")
+        if name.is_empty() || name.len() > 80 || out.contains(name) { continue }
+        out.push(name)
+    }
+    out
+}
+
+priv fn own_names(p: project.Project) -> Vec<str> { names_in(p.data.text(NAMES) ?? "") }
+
+/// What the engine is told before it listens: the list first, as it takes about 60 words of them, then the names in the
+/// other texts. Measured on 100 Indonesian sentences (`check/speech`): 148 of 170 names right with it, 105 without.
+priv fn names_known(p: project.Project) -> Vec<str> {
+    let out = own_names(p)
+    for name in names_written(p) { if !out.any({ x => key_of(x) == key_of(name) }) { out.push(name.clone()) } }
+    out
+}
+
+/// The names for these words: those of the message and of the project. Words without any capital get those of the
+/// other texts in the project as well.
+priv fn names_for(ask: std.json.DocNode, p: project.Project, words: Vec<project.Word>) -> Vec<str> fails { Stop } {
+    let read = feature.texts(ask, "names") catch { _wrong => fail stop(NAMES_FORM) }
+    let out = names_in(std.text.join(read ?? [], ","))
+    for name in own_names(p) { if !out.contains(name) { out.push(name.clone()) } }
+    if words.len() >= 12 && !words.any({ w => has_capital(w.text) }) {
+        for name in names_known(p) { if !out.any({ x => key_of(x) == key_of(name) }) { out.push(name.clone()) } }
+    }
+    out
+}
+
+priv fn has_capital(word: str) -> bool { word.lower() != word }
+
+/// Words with a capital inside the sentences of the texts, captions left out. One in capitals throughout, or with one on
+/// every word, tells nothing.
+priv fn names_written(p: project.Project) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in p.scenes {
+        for id in in_time(s, { c => is_text(c) && !is_caption(c) }) {
+            let c = s.clip(id) ?? continue
+            let words = std.text.split_whitespace(words_text(c))
+            let large: u64 = 0
+            for w in words { if has_capital(w) { large += 1 } }
+            if large * 2 > words.len() { continue }
+            for i in 1..std.num.max(words.len(), 1) {
+                if !has_capital(words[i]) || ends_sentence(words[i - 1]) || out.len() >= MOST_NAMES { continue }
+                let bare = core_of(words[i])
+                if !bare.is_empty() && !out.contains(bare) { out.push(bare) }
+            }
+        }
+    }
+    out
+}
+
+/// A word without the signs before and after it.
+priv fn core_of(word: str) -> str {
+    let (_, core, _) = around(word)
+    core
+}
+
+/// The signs before a word, the word, and the signs after it.
+priv fn around(word: str) -> (str, str, str) {
+    let before = ""
+    let core = ""
+    let after = ""
+    for c in word.chars() {
+        if std.text.is_alphanumeric(c) {
+            // A sign inside, as in "Al-Farabi", is a part of it.
+            if !after.is_empty() { core = "${core}${after}"; after = "" }
+            std.text.push_char(mut core, c)
+        } else if core.is_empty() { std.text.push_char(mut before, c) } else { std.text.push_char(mut after, c) }
+    }
+    (before, core, after)
+}
+
+/// The words with every name written as in the list. The longest name wins, signs around it stay.
+priv fn with_names(words: Vec<project.Word>, names: Vec<str>) -> Vec<project.Word> {
+    let all = [std.text.split_whitespace(name) for name in names]
+    all.sort_by({ a, b => b.len().cmp(a.len()) })
+    let sought: Vec<Vec<str>> = []
+    for name in all { sought.push([key_of(x) for x in name]) }
+    let keys = [key_of(w.text) for w in words]
+    let out = words.clone()
+    let i: u64 = 0
+    while i < words.len() {
+        let skip: u64 = 1
+        for n in 0..all.len() {
+            let long = sought[n].len()
+            if long == 0 || i + long > words.len() { continue }
+            let same = true
+            for k in 0..long { if keys[i + k] != sought[n][k] { same = false } }
+            if !same { continue }
+            for k in 0..long {
+                let (before, _, after) = around(words[i + k].text)
+                out[i + k].text = "${before}${core_of(all[n][k])}${after}"
+            }
+            skip = long
+            break
+        }
+        i += skip
+    }
+    out
+}

@@ -60,6 +60,22 @@ test "one camera goes on to the next shot and is there at the moment" {
     assert clip(c, "stage-camera").params.flag("motionBlur") == .Some(true)
 }
 
+test "a part of a thing fills the picture, seen from its side of the thing" {
+    let c = stage()
+    // The engine says where the part is.
+    let line = r#"{"scene":"stage","shot":"detail","on":"car.Door","at":2}"#
+    assert send(mut c, "shot", line).starts_with("{\"needs\":[\"points\"],\"scene\":") && send(mut c, "shot", line).contains("\"of\":[\"car.Door\"],\"from\":2,\"until\":5")
+    // The car is at 300, 300; its door on the right of it, 100 wide and 200 tall.
+    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"detail","on":"car.Door","at":2,"points":{"car.Door":[[2,700,-50,300,100,200]]}}"#)
+    let near_it = number(c, "camera-1", "cameraDistance")
+    assert number(c, "camera-1", "transform.positionX") == 700.0 && number(c, "camera-1", "transform.positionY") == -50.0 && number(c, "camera-1", "transform.positionZ") == 300.0
+    assert near(number(c, "camera-1", "cameraOrbit"), 90.0)
+    // With somebody beside it both are in the picture, so the camera is farther away.
+    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"thing","on":["car.Door","ann"],"at":2,"points":{"car.Door":[[2,700,-50,300,100,200]]}}"#)
+    assert number(c, "camera-1", "cameraDistance") > near_it * 1.5 && number(c, "camera-1", "transform.positionX") < 700.0
+    assert send(mut c, "shot", r#"{"scene":"stage","shot":"detail","on":"car.Door","at":2,"points":{"car.Roof":[[2,0,0,0]]}}"#).starts_with("\"points\" has nothing about \"car.Door\".")
+}
+
 test "refusals of a shot name what to send" {
     let c = stage()
     assert send(mut c, "shot", r#"{"scene":"stage","shot":"selfie"}"#).starts_with("There is no shot \"selfie\". Send \"shot\" with one of: far, wide,")

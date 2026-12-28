@@ -1,0 +1,270 @@
+/// Where somebody speaks in a recording, and in which parts it is written down. The engine measures how loud the sound is
+/// and asks the model how sure it is that nobody speaks; what follows from both is decided here, from the numbers alone.
+namespace text
+
+/// How loud a sound is, in dB below full, one number for every `step` seconds from `from` on.
+priv struct Levels { from: f64, step: f64, db: Vec<f64> }
+
+/// What the model said of some seconds: 1 when it is sure that nobody speaks there.
+@derive(Copy)
+priv struct Doubt { of: Stretch, nobody: f64 }
+
+/// The model is asked about so many seconds at once, and in doubt about pieces of them.
+priv const WINDOW: f64 = 10.0
+priv const PIECE: f64 = 2.0
+/// From this doubt on the pieces of a window are asked.
+priv const IN_DOUBT: f64 = 0.49
+/// A piece without speech.
+priv const NOBODY: f64 = 0.7
+/// Added before and after where speech was found, in seconds.
+priv const MARGIN: f64 = 0.5
+/// Quieter than this all the time is silence, in dB.
+priv const SILENT: f64 = -60.0
+/// Asking takes no longer than this share of the recording's length, or `ASKING_LEAST` seconds.
+priv const ASKING_SHARE: f64 = 0.25
+priv const ASKING_LEAST: f64 = 60.0
+/// So many seconds are asked about in one answer.
+priv const AT_ONCE: f64 = 60.0
+
+/// The model hears thirty seconds at once: a part of its own and a second on either side.
+priv const LONGEST_PART: f64 = 28.0
+/// A part ends at the longest pause of its last seconds.
+priv const LOOK_BACK: f64 = 10.0
+priv const BESIDE: f64 = 1.0
+
+priv const LEVELS_FORM: str = "\"levels\" is how loud the sound is in dB, a number for every \"step\" seconds from \"from\" on."
+
+priv fn levels_of(ask: std.json.DocNode) -> Levels fails { Stop } {
+    let from = field_number(ask, "from")? ?? 0.0
+    let step = field_number(ask, "step")? ?? 0.05
+    let list = ask.get("levels") ?? fail stop(LEVELS_FORM)
+    if !list.is_array() || list.len() == 0 || list.len() > 400000 || !(step >= 0.005 && step <= 0.5) || !(from >= 0.0 && from < FOREVER) { fail stop(LEVELS_FORM) }
+    let db: Vec<f64> = []
+    let items = list.elems()
+    // No number is the loudness of nothing at all.
+    while items.next(list) is .Some(n) { db.push(n.as_f64() ?? -120.0) }
+    Levels { from, step, db }
+}
+
+priv fn levels_end(l: Levels) -> f64 { l.from + l.step * l.db.len().to_f64() }
+
+/// The first and the last number of some seconds, the last one not included.
+fn Levels.span(l: Levels, x: Stretch) -> (u64, u64) {
+    let all = l.db.len()
+    let a = std.f64.clamp(std.f64.round((x.from - l.from) / l.step), 0.0, all.to_f64()).to_u64()
+    let b = std.f64.clamp(std.f64.round((x.to - l.from) / l.step), 0.0, all.to_f64()).to_u64()
+    (a, std.num.max(a, b))
+}
+
+fn Levels.loudest(l: Levels, x: Stretch) -> f64 {
+    let (a, b) = l.span(x)
+    let out = -200.0
+    for i in a..b { out = std.f64.max(out, l.db[i]) }
+    out
+}
+
+/// A voice with nothing under it: at least three times it is 35 dB below its loudest for a tenth of a second to a second.
+fn Levels.is_lone_voice(l: Levels, x: Stretch) -> bool {
+    let low = l.loudest(x) - 35.0
+    let (a, b) = l.span(x)
+    let pauses: u64 = 0
+    let first = a
+    for i in a..b + 1 {
+        if i < b { if l.db[i] <= low { continue } }
+        let long = (i - first).to_f64() * l.step
+        if long > 0.099 && long < 1.001 { pauses += 1 }
+        first = i + 1
+    }
+    pauses >= 3
+}
+
+/// Below this somebody pauses: -40 dB, or less in a quiet recording.
+priv fn pause_line(l: Levels) -> f64 {
+    let sorted: Vec<i64> = [std.f64.round(x * 100.0).to_i64() for x in l.db]
+    sorted.sort()
+    let loud = sorted[(sorted.len() - 1) * 19 / 20].to_f64() / 100.0
+    std.f64.min(-40.0, loud - 25.0)
+}
+
+/// Where it is below `line` for at least `least` seconds.
+priv fn pauses_in(l: Levels, line: f64, least: f64) -> Vec<Stretch> {
+    let out: Vec<Stretch> = []
+    let first: u64 = 0
+    let all = l.db.len()
+    for i in 0..all + 1 {
+        if i < all { if l.db[i] < line { continue } }
+        if (i - first).to_f64() * l.step >= least - 0.0001 && i > first { out.push(Stretch { from: l.from + first.to_f64() * l.step, to: l.from + i.to_f64() * l.step }) }
+        first = i + 1
+    }
+    out
+}
+
+priv fn doubts_of(ask: std.json.DocNode) -> Vec<Doubt> {
+    let out: Vec<Doubt> = []
+    let list = ask.get("doubts") ?? return out
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        if !n.is_array() { continue }
+        let from: Option<f64> = if n.at(0) is .Some(x) { x.as_f64() } else { .None }
+        let to: Option<f64> = if n.at(1) is .Some(x) { x.as_f64() } else { .None }
+        let nobody: Option<f64> = if n.at(2) is .Some(x) { x.as_f64() } else { .None }
+        // An answer that is no number says nothing against speech.
+        let a = from ?? continue
+        let b = to ?? continue
+        out.push(Doubt { of: Stretch { from: a, to: b }, nobody: nobody ?? 0.0 })
+    }
+    out
+}
+
+priv fn doubt_in(all: Vec<Doubt>, x: Stretch) -> Option<f64> {
+    for d in all { if std.f64.abs(d.of.from - x.from) < 0.001 && std.f64.abs(d.of.to - x.to) < 0.001 { return .Some(d.nobody) } }
+    .None
+}
+
+/// Pieces of `long` seconds, the last one as long as what is left.
+priv fn shared_out(x: Stretch, long: f64) -> Vec<Stretch> {
+    let out: Vec<Stretch> = []
+    let i = 0.0
+    while x.from + i * long < x.to - 0.001 {
+        out.push(Stretch { from: x.from + i * long, to: std.f64.min(x.from + (i + 1.0) * long, x.to) })
+        i += 1.0
+    }
+    out
+}
+
+/// For the engine. Answers `"ask"`: the seconds the model is to be asked about, and the same message comes again with
+/// what it said as `"doubts"`. Then `"write"`: the parts to write down, and what to hear for each.
+priv fn find_speech(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
+    let l = levels_of(ask)?
+    let whole = Stretch { from: l.from, to: field_number(ask, "until")? ?? levels_end(l) }
+    if !(whole.to >= whole.from && whole.to < FOREVER) { fail stop("\"until\" is the second of the file where these levels end.") }
+    let long = field_number(ask, "length")? ?? lasting(whole)
+    let spent = field_number(ask, "spent")? ?? 0.0
+    let asks = (field_flag(ask, "asks")? ?? true) && spent < std.f64.max(ASKING_LEAST, long * ASKING_SHARE)
+    let doubts = doubts_of(ask)
+    let want: Vec<Stretch> = []
+    let spans = spans_of(l, whole, doubts, asks, mut want)
+    let v = feature.Values.new()
+    if !want.is_empty() {
+        let rows: Vec<str> = []
+        let total = 0.0
+        for x in want { if total < AT_ONCE { rows.push("[${num(x.from)},${num(x.to)}]"); total += lasting(x) } }
+        v.json("ask", "[${std.text.join(rows, ",")}]")
+        return feature.says(v)
+    }
+    let rows: Vec<str> = []
+    for x in spans { for part in parts_in(l, x) {
+        let row = feature.Values.new()
+        row.json("from", num(part.from))
+        row.json("until", num(part.to))
+        // Heard a little further than it is written, so that a word at its edge is whole.
+        row.json("hear", "[${num(std.f64.max(part.from - BESIDE, x.from))},${num(std.f64.min(part.to + BESIDE, x.to))}]")
+        rows.push(row.done())
+    } }
+    v.json("write", "[${std.text.join(rows, ",")}]")
+    feature.says(v)
+}
+
+/// Where somebody speaks. What the model has to be asked first comes into `want`; what it can't be asked any more
+/// counts as speech.
+priv fn spans_of(l: Levels, whole: Stretch, doubts: Vec<Doubt>, asks: bool, mut want: Vec<Stretch>) -> Vec<Stretch> {
+    let windows = shared_out(whole, WINDOW)
+    let talk: Vec<bool> = []
+    let asked: Vec<bool> = []
+    for w in windows {
+        if l.loudest(w) <= SILENT { talk.push(false); asked.push(false); continue }
+        if l.is_lone_voice(w) { talk.push(true); asked.push(false); continue }
+        let doubt = doubt_in(doubts, w) ?? {
+            if asks { want.push(w) }
+            talk.push(true)
+            asked.push(false)
+            continue
+        }
+        asked.push(true)
+        if doubt < IN_DOUBT { talk.push(true); continue }
+        let said = false
+        let lacks: Vec<Stretch> = []
+        for q in shared_out(w, PIECE) { if doubt_in(doubts, q) is .Some(x) { if x < NOBODY { said = true } } else { lacks.push(q) } }
+        if !said && !lacks.is_empty() {
+            if asks { want.append_move(lacks) } else { said = true }
+        }
+        talk.push(said)
+    }
+    let out: Vec<Stretch> = []
+    if !want.is_empty() { return out }
+    let i: u64 = 0
+    while i < windows.len() {
+        if !talk[i] { i += 1; continue }
+        let j = i
+        while j + 1 < windows.len() && talk[j + 1] { j += 1 }
+        let from = windows[i].from
+        let to = windows[j].to
+        if asked[i] { if first_said(doubts, shared_out(windows[i], PIECE), asks, mut want) is .Some(q) { from = std.f64.max(q.from - MARGIN, whole.from) } }
+        if asked[j] {
+            let back = shared_out(windows[j], PIECE)
+            back.reverse()
+            if first_said(doubts, back, asks, mut want) is .Some(q) { to = std.f64.min(q.to + MARGIN, whole.to) }
+        }
+        out.push(Stretch { from, to })
+        i = j + 1
+    }
+    joined_up(out, 0.0)
+}
+
+/// The first of the pieces that has speech. None when they all have none: the pieces cut a word in two then, and the
+/// whole window stays.
+priv fn first_said(doubts: Vec<Doubt>, pieces: Vec<Stretch>, asks: bool, mut want: Vec<Stretch>) -> Option<Stretch> {
+    for q in pieces {
+        let nobody = doubt_in(doubts, q) ?? {
+            if asks && !want.any({ x => std.f64.abs(x.from - q.from) < 0.001 }) { want.push(q) }
+            return .None
+        }
+        if nobody < NOBODY { return .Some(q) }
+    }
+    .None
+}
+
+/// Speech in parts the model can hear at once, cut where it is quiet.
+priv fn parts_in(l: Levels, x: Stretch) -> Vec<Stretch> {
+    let out: Vec<Stretch> = []
+    let line = pause_line(l)
+    let at = x.from
+    while x.to - at > LONGEST_PART {
+        let cut = quiet_place(l, Stretch { from: at + LONGEST_PART - LOOK_BACK, to: at + LONGEST_PART }, line)
+        out.push(Stretch { from: at, to: cut })
+        at = cut
+    }
+    if x.to - at > 0.001 { out.push(Stretch { from: at, to: x.to }) }
+    out
+}
+
+/// The middle of the longest pause, or else the quietest quarter of a second.
+priv fn quiet_place(l: Levels, x: Stretch, line: f64) -> f64 {
+    let (a, b) = l.span(x)
+    if b <= a { return x.to }
+    let best: u64 = 0
+    let at = x.to
+    let first = a
+    for i in a..b + 1 {
+        if i < b { if l.db[i] < line { continue } }
+        if i - first > best {
+            best = i - first
+            at = l.from + (first + i).to_f64() / 2.0 * l.step
+        }
+        first = i + 1
+    }
+    if best > 0 { return at }
+    let wide = std.num.max(std.f64.round(0.25 / l.step).to_u64(), 1)
+    let least = 1000000.0
+    for i in a..b {
+        if i + wide > b { continue }
+        let sum = 0.0
+        for k in i..i + wide { sum += l.db[k] }
+        if sum < least {
+            least = sum
+            at = l.from + (i.to_f64() + wide.to_f64() / 2.0) * l.step
+        }
+    }
+    at
+}

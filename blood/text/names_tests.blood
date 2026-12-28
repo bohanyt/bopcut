@@ -1,0 +1,70 @@
+/// Words without full stops and capitals, and the names a project knows. All words are made up.
+namespace text
+
+/// Words of 0.3 s in a row, a pause of `pause` s after each one that has a "/" at its end.
+priv fn spoken_row(line: str, pause: f64) -> Vec<project.Word> {
+    let out: Vec<project.Word> = []
+    let at = 0.0
+    for x in std.text.split_whitespace(line) {
+        out.push(project.Word { text: x.replace("/", ""), start: at, end: at + 0.3 })
+        at += if x.ends_with("/") { 0.3 + pause } else { 0.3 }
+    }
+    out
+}
+
+priv fn shares_of(words: Vec<project.Word>, count: u64) -> str {
+    let none: Vec<bool> = [false for _w in words]
+    let rows: Vec<str> = []
+    for (first, last) in word_shares(words, count, none) { rows.push(joined([words[i].clone() for i in first..last + 1])) }
+    std.text.join(rows, " | ")
+}
+
+test "words without full stops end at shorter pauses, and none is left over alone" {
+    let line = "besok kita pergi ke bali naik kereta/ jangan lupa bawa jaket sama payung"
+    assert shares_of(spoken_row(line, 0.4), 3) == "besok kita pergi | ke bali | naik kereta | jangan lupa bawa | jaket sama payung"
+    // Less than a breath is no end.
+    assert shares_of(spoken_row(line, 0.2), 3) == "besok kita pergi | ke bali naik | kereta jangan | lupa bawa jaket | sama payung"
+    // With full stops nothing is different from before.
+    assert shares_of(spoken_row("besok kita pergi ke bali naik kereta/ jangan lupa bawa jaket sama payung.", 0.4), 3) == "besok kita pergi | ke bali naik | kereta jangan lupa | bawa jaket sama | payung."
+    // A few words may be one sentence.
+    assert shares_of(spoken_row("satu dua tiga empat", 0.0), 3) == "satu dua tiga | empat"
+}
+
+test "names are written as the person writes them, with the signs around them" {
+    let names: Vec<str> = ["Dewi Lestari", "Bali", "ReStudios", "Dewi"]
+    assert joined(with_names(spoken_row("kata dewi lestari, \"bali\" itu RESTUDIOS! dewi saja", 0.0), names)) == "kata Dewi Lestari, \"Bali\" itu ReStudios! Dewi saja"
+    let c = tall()
+    assert send(mut c, "names", r#"{"names":["Semua","  Hari   Ini ",""]}"#) == r#"ok {"names":2}"#
+    assert send_with(mut c, "caption", r#"{"clip":"take","names":["KABAR"]}"#, TALK).starts_with("ok") && texts(c.project).starts_with("0.5-1.5 Halo Semua, apa | 1.5-2.6 KABAR Hari Ini? | ")
+    assert send(mut c, "names", "{}").starts_with("\"names\" is a list") && send(mut c, "names", "{}").contains("Now there are: Semua, Hari Ini.")
+    assert send(mut c, "names", r#"{"names":[]}"#).starts_with("ok") && own_names(c.project).is_empty()
+}
+
+test "the engine is told the names of the list and of the other texts before it listens" {
+    let c = tall()
+    assert !send(mut c, "hear", "{}").contains("\"names\"")
+    let _ = send(mut c, "names", r#"{"names":["ReStudios","bali"]}"#)
+    let _ = send(mut c, "add", r#"{"text":"Kereta ke Bali dan Ubud sudah datang","start":6}"#)
+    assert send(mut c, "hear", "{}").contains(r#""names":"ReStudios, bali, Ubud""#)
+    assert send(mut c, "press", r#"{"key":"caption","clips":[],"at":0}"#).contains(r#""names":"ReStudios, bali, Ubud""#)
+    // Nothing left to hear, nothing to tell.
+    assert !send(mut c, "hear", r#"{"heard":{"rec":[[0,60]]}}"#).contains("\"names\"")
+}
+
+test "words without a capital get the names of the other texts" {
+    let c = tall()
+    let _ = send(mut c, "add", r#"{"text":"Kereta ke Bali sudah datang","start":6}"#)
+    let _ = send(mut c, "add", r#"{"text":"JANGAN Lupa Bawa","start":9}"#)
+    let rows = ["[\"${w.text}\",${num(w.start)},${num(w.end)}]" for w in spoken_row("besok kita pergi ke bali naik kereta/ jangan lupa bawa jaket sama payung", 0.4)]
+    let body = "[${std.text.join(rows, ",")}]"
+    assert send_with(mut c, "caption", r#"{"clip":"take"}"#, body).starts_with("ok") && texts(c.project).starts_with("0-0.9 besok kita pergi | 0.9-1.5 ke Bali | ")
+    // One capital somewhere: whoever wrote this knows where they belong.
+    assert send_with(mut c, "caption", r#"{"clip":"take","replace":true}"#, body.replace("besok", "Besok")).starts_with("ok") && texts(c.project).contains("ke bali")
+}
+
+test "the names stand in the panel" {
+    let c = tall()
+    assert send_with(mut c, "typed", r#"{"key":"names","clips":[],"at":0}"#, "Dewi Lestari,Bali\nReStudios").starts_with("ok")
+    assert shown(c, r#"{"clips":[],"at":0}"#).contains("|field names=Dewi Lestari, Bali, ReStudios|")
+    assert undone(mut c) == project.save(tall().project)
+}
