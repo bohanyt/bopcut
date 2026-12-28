@@ -154,16 +154,26 @@ priv fn ready_to_paste(s: project.Scene, w: Work, how: How, mut ids: Ids, from: 
         }
         relink_clip(mut c, now)
         drop_lost(mut c, { id => s.find_clip(id).is_some() || from.clips.any({ x => is_named_as(now, x.clip.id, id) }) })
-        if c.group is .Some(group) {
-            if groups.get_view(group).is_none() {
-                groups.insert(group.clone(), new_id(mut ids) { id => s.clips_where({ c => c.group is .Some(g) && g == id }).len() > 0 })
-            }
-            c.group = groups.get_cloned(group)
-        }
-        own_keys(mut c, mut ids)
+        own_group(mut c, s, mut ids, mut groups)
         out.push(move c)
     }
+    let keys: Map<str, str> = Map.new()
+    for c in mut out { renew_keys(mut c, mut ids, mut keys) }
+    let more = !keys.is_empty()
+    while more {
+        more = false
+        for c in mut out { if follow_keys(mut c, mut keys) { more = true } }
+    }
     out
+}
+
+/// Copies of clips of one group of `s` are a new group.
+priv fn own_group(mut c: project.Clip, s: project.Scene, mut ids: Ids, mut groups: Map<str, str>) {
+    let group = c.group.clone() ?? return
+    if groups.get_view(group).is_none() {
+        groups.insert(group.clone(), new_id(mut ids) { id => s.clips_where({ c => c.group is .Some(g) && g == id }).len() > 0 })
+    }
+    c.group = groups.get_cloned(group)
 }
 
 priv fn is_named(link: Option<str>, now: Map<str, Vec<str>>) -> bool { if link is .Some(id) { now.get_view_str(id).is_some() } else { false } }

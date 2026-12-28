@@ -76,22 +76,6 @@ async function backwards(file) {
 
 /** A WAV file of 16 bits with the first `length` samples of `channels`, the last one first. */
 function wav(channels, length) {
-	const frame = 2 * channels.length;
-	const header = new DataView(new ArrayBuffer(44));
-	const write = (at, letters) =>
-		[...letters].forEach((c, i) => header.setUint8(at + i, c.charCodeAt(0)));
-	write(0, "RIFF");
-	header.setUint32(4, 36 + length * frame, true);
-	write(8, "WAVEfmt ");
-	header.setUint32(16, 16, true);
-	header.setUint16(20, 1, true);
-	header.setUint16(22, channels.length, true);
-	header.setUint32(24, RATE, true);
-	header.setUint32(28, RATE * frame, true);
-	header.setUint16(32, frame, true);
-	header.setUint16(34, 16, true);
-	write(36, "data");
-	header.setUint32(40, length * frame, true);
 	const samples = new Int16Array(length * channels.length);
 	channels.forEach((from, c) => {
 		// A sound can be a little shorter than its file says.
@@ -100,5 +84,23 @@ function wav(channels, length) {
 			samples[i * channels.length + c] = Math.round(sample * 32767);
 		}
 	});
-	return new Blob([header, samples], { type: "audio/wav" });
+	const moment = channels.length * samples.BYTES_PER_ELEMENT;
+	const format = [
+		Uint16Array.of(PLAIN_SAMPLES, channels.length),
+		Uint32Array.of(RATE, RATE * moment),
+		Uint16Array.of(moment, 8 * samples.BYTES_PER_ELEMENT),
+	];
+	const inside = [...chunk("fmt ", format), ...chunk("data", [samples])];
+	return new Blob(chunk("RIFF", [letters("WAVE"), ...inside]), { type: "audio/wav" });
 }
+
+/** What a WAV file calls samples that are not packed. */
+const PLAIN_SAMPLES = 1;
+
+/** A part of a WAV file: its name of four letters, how many bytes it has, and those. */
+function chunk(name, parts) {
+	const bytes = parts.reduce((sum, part) => sum + part.byteLength, 0);
+	return [letters(name), Uint32Array.of(bytes), ...parts];
+}
+
+const letters = (text) => new TextEncoder().encode(text);

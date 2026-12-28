@@ -63,7 +63,7 @@ test "a compound clip can be pasted when it is gone, with a scene of its own" {
     let _ = p.apply_all(open_compound(p, "s", steady(), mut Ids.new("o"), id)?)?
     assert p.scenes.len() == 1
     let _ = p.apply_all(paste_into(p, "s", steady(), mut Ids.new("x"), taken, sec(8.0), Set.new())?)?
-    assert p.scenes.len() == 2 && p.scenes[1].id != box && look(p.scenes[1]).contains("a 0-3") && p.scenes[1].name == "Both"
+    assert p.scenes.len() == 2 && p.scenes[1].id != box && look(p.scenes[1]).ends_with(" 0-3") && !look(p.scenes[1]).contains("a 0-3") && p.scenes[1].name == "Both"
 }
 
 test "clips from another project need their media here" {

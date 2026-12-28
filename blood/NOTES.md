@@ -94,9 +94,10 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - Clips never overlap on a track. An action that would make them overlap picks another track, pushes the others, or is refused.
 - `How.by` says whose action it is. A person's leaves marks in `Clip.human_fields` on clips an agent made; an agent's action that would change what they name is refused with `Refusal.Persons`, unless `How.over` is set. `keep_persons(project, edits)` does the same for single settings: it takes them out of an agent's edits.
 - `with_looks(project, how, edits)` adds to edits of settings and keyframes what the part of a transition takes over: it starts from how the clip before it looks on its last frame. Call it, and `claimed` for a person, on edits made without an action. The actions do both themselves.
-- A key is on one clip only: a copy and the second part of a split get new key ids, but for the keys of a setting that follows another one.
+- A key is on one clip only: a copy and the second part of a split get new key ids. A setting that follows another clip has the keys of that with their ids, so a copy of both has the ids of the copy.
 - `pose.blood` knows where a clip is, with what it follows. A clip whose followed clip goes keeps its way: it gets keys that give the same place on every frame.
 - `copy_from` and `paste_into` take the scenes of compound clips along; `copy` and `paste` only the clips.
+- A copy of a compound clip has a copy of its scene (`insides.blood`), and in there everything has a new id. Whatever in a scene names a clip or a track has to be renamed in `copy_scene`.
 - `trim_in` stretches a template that shows as a whole. Keep the scene from before the first stretch and hand it in: times are whole ticks, so a very short template has lost its exact ones.
 
 ## How `picture` works
