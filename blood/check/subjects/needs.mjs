@@ -36,6 +36,8 @@ export default async function (first, check, { steps }) {
 		{ id: "a3", name: "camera.wav", kind: "audio", duration: 6, bytes: wav(6, talk()) },
 		// It was started this much later than the camera.
 		{ id: "a4", name: "microphone.wav", kind: "audio", duration: 5, bytes: wav(5, talk(0.75)) },
+		// Somebody shouts after 20 seconds.
+		{ id: "a5", name: "long.wav", kind: "audio", duration: 40, bytes: wav(40, (t) => tone(t > 20 && t < 23 ? 0.6 : 0.02)(t)) },
 	]);
 	const page = await first.another({ project: null });
 	const { tab } = page;
@@ -184,6 +186,38 @@ export default async function (first, check, { steps }) {
 		for (let i = 0; i < 50 && !JSON.stringify(await read()).includes("Nobody"); i++) await page.wait(100);
 		if (!JSON.stringify(await read()).includes("Nobody")) throw Error(`no caption. The page says "${await note()}"`);
 		await page.look("captions");
+	});
+
+	await check("a moment is found in a long recording, and plays by itself", async () => {
+		await page.press("Media", "#tabs");
+		await tab.locator('#bin [data-key="moments find:a5"]').click();
+		const found = tab.locator('#bin .plays:has([data-key^="moments m:"]), #bin .plays[data-key^="moments m:"]').first();
+		await found.waitFor({ timeout: 20000 }).catch(async () => {
+			throw Error(`no moment. The page says "${await note()}"`);
+		});
+		await found.scrollIntoViewIfNeeded();
+		await page.look("moment");
+		const heard = () => tab.evaluate(() => {
+			const player = document.querySelector("#watched");
+			return player && !player.paused ? player.currentTime : null;
+		});
+		await found.locator(".signed").click();
+		await page.until(() => document.querySelector("#watched")?.currentTime > 0 && !document.querySelector("#watched").paused, "the moment to play", 5000);
+		const at = await heard();
+		if (at < 5 || at > 23) throw Error(`it plays second ${at} of the file`);
+		await page.key("Escape");
+		equal(await heard(), null, "what plays after Escape");
+		return `second ${at.toFixed(1)}`;
+	});
+
+	await check("a quick tool over the settings fades a sound", async () => {
+		await select("Knocks");
+		equal(await tab.locator('#title [data-key="moments"]').count(), 0, "tabs of the quick tools");
+		await tab.locator('#settings [data-key="moments"]').click();
+		await page.look("quick-tools");
+		await tab.locator('#settings [data-key="moments tool:fade"]').click();
+		const { params } = await becomes("c2", (one) => /fade/i.test(JSON.stringify(one)), "no fade");
+		return JSON.stringify(params);
 	});
 
 	await check("a file that is brought in goes to the server, and to everybody", async () => {
