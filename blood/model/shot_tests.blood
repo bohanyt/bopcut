@@ -38,6 +38,31 @@ test "a closer shot is nearer, and a low one stays above the ground" {
     assert far[0] < far[1] && far[1] < far[2] && far[2] < far[3]
 }
 
+test "a tall thing is in the picture whole from low, level and high" {
+    let c = film()
+    let frame = project.Size { width: 1080.0, height: 1920.0 }
+    c.project.settings.canvas = frame
+    let _ = send(mut c, "scene", r#"{"start":6,"duration":5,"id":"stage","name":"Stage"}"#)
+    let _ = send(mut c, "add", r#"{"scene":"stage","media":"m-tower","id":"tower","on":"ground","file":{"parts":["Door"],"height":6.6}}"#)
+    let unit = unit_of(frame)
+    let base = number(c, "tower", "transform.positionY")
+    let high: Vec<f64> = []
+    for angle in ["low", "level", "high"] {
+        let _ = send(mut c, "shot", "{\"scene\":\"stage\",\"shot\":\"thing\",\"on\":\"tower\",\"angle\":\"${angle}\"}")
+        let eye = eye_of(cameras(c)[0], frame, tempo.Time.ZERO)
+        // The tower is 2 units wide and deep. All its corners are inside, with a tenth to spare.
+        let most: f64 = 0.0
+        for x in [0.0 - unit, unit] { for z in [0.0 - unit, unit] { for y in [base, base - 6.6 * unit] {
+            let corner = Point { x, y, z }
+            let seen = eye_seen(eye, corner, eye.zoom / eye_depth(eye, corner))
+            most = std.f64.max(most, std.f64.max(std.f64.abs(seen.x) / 540.0, std.f64.abs(seen.y) / 960.0))
+        } } }
+        assert most > 0.5 && most < 0.9
+        high.push((base - eye.at.y) / unit + eye.away / unit * std.f64.sin(eye.up))
+    }
+    assert high[0] > 0.1 && high[0] < 0.5 && high[1] > 2.0 && high[2] > 6.0
+}
+
 test "two people are seen from the side, and one of them over the other's shoulder" {
     let c = stage()
     let _ = send(mut c, "place", r#"{"clip":"car","x":600,"z":0}"#)

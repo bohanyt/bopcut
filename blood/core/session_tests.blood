@@ -77,6 +77,30 @@ test "a call and its answer are this, format 1" {
     assert line(s.ask(r#"{"v":1,"do":"undo"}"#)).contains("\"redo\":\"Rename\"") && saved(mut s) == text
 }
 
+test "one step out of the middle is taken back, and a later one that changed the same is named" {
+    let text = sample()
+    let a = writer("agent", text)
+    let _ = run(mut a, "First", "strict", rename("c0", "one"))
+    let _ = run(mut a, "Second", "strict", rename("c1", "two"))
+    let _ = run(mut a, "Third", "strict", rename("c2", "three"))
+    let _ = run(mut a, "Fourth", "strict", rename("c1", "four"))
+    let past = line(a.ask(r#"{"v":1,"do":"past"}"#))
+    assert past == r#"{"v":1,"ok":true,"done":[{"step":4,"label":"Fourth","about":["c1"]},{"step":3,"label":"Third","about":["c2"]},{"step":2,"label":"Second","about":["c1"]},{"step":1,"label":"First","about":["c0"]}],"undone":[]}"#
+    let before = saved(mut a)
+    let no = line(a.ask(r#"{"v":1,"do":"undo","step":2}"#))
+    assert no.contains("\"kind\":\"refused\"") && no.contains(r#""later":{"step":4,"label":"Fourth","about":["c1"]}"#) && saved(mut a) == before
+    // The refused one is where it was.
+    assert line(a.ask(r#"{"v":1,"do":"past"}"#)) == past
+    let one = line(a.ask(r#"{"v":1,"do":"undo","step":1}"#))
+    assert one.contains("\"seq\":5") && one.contains("\"undo\":\"Fourth\"") && one.contains("\"redo\":\"First\"")
+    assert saved(mut a) == before.replace("\"one\"", "\"clip 0\"")
+    let _ = a.ask(r#"{"v":1,"do":"redo"}"#)
+    assert saved(mut a) == before
+    // It is the newest now, and a step that is not there takes nothing back.
+    assert line(a.ask(r#"{"v":1,"do":"past"}"#)).starts_with(r#"{"v":1,"ok":true,"done":[{"step":1,"label":"First","about":["c0"]},{"step":4,"#)
+    assert !line(a.ask(r#"{"v":1,"do":"undo","step":9}"#)).contains("\"seq\"") && saved(mut a) == before
+}
+
 test "a call that makes no sense gets its reason, and nothing traps" {
     let s = Session.new()
     assert line(s.ask("")) == r#"{"v":1,"ok":false,"kind":"call","why":"the first line of the call is not JSON (byte 0)"}"#

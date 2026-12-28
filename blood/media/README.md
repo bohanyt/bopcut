@@ -17,7 +17,7 @@ The project's text knows a file by its id only. What else is known of it (its na
 | `media.found` | `media`; `path`, `over` | A missing file is somewhere else now. Without `path` the server looks for it in the opened folders: the same name and length in bytes, or the one file with that length and ending under another name. Where neither length is kept, it names what it found and asks for `path`. It has to be the same kind, as long to a tenth of a second, and long enough for the clips that play it, unless `over`. Where the length can't be read, send `duration` or `over`. A file that only the clips know (see "An old project") comes back the same way, under the id the clips have |
 | `media.fetch` | `url`; `start` with `end` or `duration`, or `last`; `audio`, `height`, `name`, `id`, `stop` | Fetches a video from a link into the project's folder and the bin: a part, the whole video, or the last seconds of a stream that still runs. See "From a link" |
 | `media.link` | `url` | What a link is, without fetching it: title, length, captions, and of a running stream the seconds it can give |
-| `media.words` | `media`, `words` | The words said in a recording: `[{"text","start","end","highlight"}]` or `[["so",0.5,0.8]]`, in seconds of the file. They are put in the order of their starts. An empty list takes them away |
+| `media.words` | `media`, `words` | The words said in a recording: `[{"text","start","end","highlight"}]` or `[["so",0.5,0.8]]`, in seconds of the file. They are put in the order of their starts. An empty list takes them away. `heard`, as `[[0,30],[60,90]]`: the list is what was said in those seconds; the words of the rest stay, and an empty list means that nobody speaks there |
 | `media.said` | `media`, `clip` or `url`; `from`, `to`, `find`, `language` | What is said, a line for each stretch of speech: `6-6.9 So this works.` A pause, the end of a sentence or 14 words end a line; 60 lines at most, then where to go on. A word counts when a part of it lies in `from` to `to`, and its line has its whole time |
 | `media.rename` | `media`, `name` | Another name in the list. The file on disk keeps its own |
 | `media.remove` | `media` | Takes a file out. Refused while clips play it; it names them. A copy in the project's folder goes with it |
@@ -42,7 +42,7 @@ The server asks four more itself: `media.plan` (what to fetch for a link, and wh
 
 **Facts.** The server reads them with `ffprobe` of FFmpeg: kind, length, picture size as shown (a turned phone video is tall), frames a second, audio tracks. A 3D model (.glb) needs no ffprobe and has no length; what is in it is read when a message asks (`server/model-file.js`). A color table (.cube, kind `lut`) has no length either, and its text has to say its size; `looks.lut` puts it on a clip, and while a clip wears it `media.remove` names that clip. Without ffprobe the caller sends `duration` (and `width`, `height`). The server fills them into the calls that ask for them (`agent/wants.txt`: `place` and `transform` get `kind`, `length`, `width`, `height`), so `"fill":true` needs nothing more.
 
-**The bin** is `<project>/kept/media.json`: `{"files":[{"id","name","path","kind","copied","duration","width","height","fps","audio","bytes","words","link","linkFrom","linkTo"}]}`. Every message gets it as `"kept"` and gives it back as a value `"kept"` (`contracts/features.md`, "What a package keeps outside the project"). It is not part of a step: bringing a file in is not undone by undo.
+**The bin** is `<project>/kept/media.json`: `{"files":[{"id","name","path","kind","copied","duration","width","height","fps","audio","bytes","words","heard","link","linkFrom","linkTo","origin","credit"}]}`. Every message gets it as `"kept"` and gives it back as a value `"kept"` (`contracts/features.md`, "What a package keeps outside the project"). It is not part of a step: bringing a file in is not undone by undo.
 
 ## What is held by a test
 
@@ -56,6 +56,7 @@ The server asks four more itself: `media.plan` (what to fetch for a link, and wh
 | A file found again is the same recording | `media_tests` "a file found again" |
 | The files of an old project: named, brought back under their ids, only ones that fit | `media_tests` "files that only the clips know"; `server/tests/media.test.mjs` "an old project" |
 | Words: checked, in order, given back; another recording's; what is said as lines | `media_tests` "the words of a recording", "what is said reads as lines" |
+| Words of a part of a file; files in the settings of a 3D scene | `media_tests` "words of a part", "a file in the settings" |
 | Paths: outside the folders, `..`, a link that leads out, the project's text | `server/tests/media.test.mjs` "a path leads to a file" |
 | ffprobe's answer: video, turned, picture, sound with a cover | the same file, "what ffprobe says" |
 | An agent brings a file in; `fill` and the length of the file; no ffprobe | the same file, "an agent brings a file in" |
@@ -74,7 +75,6 @@ The server asks four more itself: `media.plan` (what to fetch for a link, and wh
 | What | Why |
 |---|---|
 | A caption call gets all the words of its file; only those the clip plays would do | The journal holds the call: worth it for long recordings |
-| Hearing the words: a program outside does it and sends them with `media.words` | No such program is part of the server yet |
 | A light copy of a whole video first, and the full one in its place later | The editor has no other place for a second file of one id yet |
-| Pictures, sounds and music from outside; searching videos; the busiest moments of a chat | After the links |
+| Pictures from outside; searching videos; the busiest moments of a chat | After the links |
 | Hearing a stream that still runs, which has no captions | Needs a program or a service that hears |

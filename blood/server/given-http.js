@@ -5,7 +5,9 @@
 //                             { ok: true, fields: { clip, words: […] }, after }: the message with what
 //                             its package wants (wants.js), as an agent's message gets it. `after` is
 //                             the text that follows the first line, when there is one. 422 with the
-//                             reason when something is missing, as the words of a file.
+//                             reason when something is missing, as the words of a file. 202 with
+//                             { ok: true, fetching: {…} } while it is being fetched: the page sends
+//                             the same again
 //   POST {prefix}/{project}   {"do":"text.save","got":{"library":{…}}}
 //                             stores what the answer of the message gave back to be kept. The page
 //                             sends it after the message, and asks again before the next one
@@ -42,6 +44,7 @@ export function givenHandler(agents, { prefix = "/given" } = {}) {
 		} catch (error) {
 			if (response.headersSent) response.destroy();
 			else if (error instanceof URIError) refuse(response, 400, "call", "The address can't be read.");
+			else if (error?.fetching) say(response, 202, { ok: true, fetching: error.fetching });
 			else if (error?.name === "Refusal") refuse(response, error.status ?? 422, error.kind, error.message);
 			else refuse(response, 503, "trouble", `This did not work: ${error?.code ?? error?.message ?? error}`);
 		}

@@ -229,3 +229,31 @@ test "what a link is, in a line or two" {
     assert send("link", r#"{"link":{"title":"Now","live":true,"long":30}}"#) == "{\"live\":true}\n\"Now\", a stream that still runs. media.fetch takes \"last\":60 for its last minute, 30 at most."
     assert send("link", "{}") == r#""url" is missing: the link of the video, as "url":"https://example.com/watch?v=1"."#
 }
+
+test "words of a part: the rest stays, the seconds are kept, and nobody may speak there" {
+    let bin = r#""kept":{"files":[{"id":"a","name":"a.mp3","path":"/a.mp3","kind":"audio","duration":90,"words":2,"heard":[[0,30]]}]}"#
+    let had = r#""before":[["one",1,2],["old",25,26]]"#
+    let open = "{"
+    let close = "}"
+    let told = send("words", "${open}\"media\":\"a\",\"words\":[[\"new\",24,25],[\"two\",40,41]],\"heard\":[[20,30],[30,60]],${had},${bin}${close}")
+    assert told.starts_with(r#"{"media":"a","count":3,"words":[{"text":"one","start":1,"end":2},{"text":"new","start":24,"end":25},{"text":"two","start":40,"end":41}],"heard":[[0,60]],"kept":"#)
+    let quiet = send("words", "${open}\"media\":\"a\",\"words\":[],\"heard\":[[60,90]],${had},${bin}${close}")
+    assert quiet.contains(r#""count":2,"#) && quiet.contains(r#""heard":[[0,30],[60,90]],"kept""#)
+    assert send("words", "${open}\"media\":\"a\",\"words\":[[\"far\",80,81]],\"heard\":[[20,30]],${bin}${close}").starts_with(r#""far" at 80 s is not in the seconds of "heard"."#)
+    assert send("words", "${open}\"media\":\"a\",\"words\":[],\"heard\":[0,30],${bin}${close}") == r#""heard" is the stretches that were listened to, in seconds of the file, as "heard":[[0,30],[60,90]]."#
+    assert ask_of(empty(), "list", "${open}${bin}${close}") == "{\"files\":1}\na audio 90s words heard 0-30 \"a.mp3\""
+    // The list for the whole file takes its place.
+    assert !send("words", "${open}\"media\":\"a\",\"words\":[[\"all\",1,2]],${had},${bin}${close}").contains("heard")
+    let none = r#"{"kept":{"files":[{"id":"a","name":"a.mp3","path":"/a.mp3","kind":"audio","duration":90,"heard":[[0,90]]}]}}"#
+    assert ask_of(empty(), "list", none) == "{\"files\":1}\na audio 90s no words \"a.mp3\""
+}
+
+test "a file in the settings of a light or of an effect is used too" {
+    let p = one_clip()
+    let light = project.Clip { id: "sun", name: "Around light", content: .Graphic("stage-light"), start: tempo.Time { ticks: 100 }, duration: tempo.Time { ticks: 100 } }
+    light.params.set("mediaId", .Text("street"))
+    p.scenes[0].tracks.main.clips.push(light)
+    let bin = r#"{"media":"street","kept":{"files":[{"id":"street","name":"street.hdr","path":"/street.hdr","kind":"image"}]}}"#
+    assert ask_of(p, "remove", bin) == r#"The file "street" is played by sun. Delete those clips first, or leave the file."#
+    assert ask_of(p, "lost", "{}").contains(r#"{"id":"street","name":"Around light","kind":"image"}"#)
+}

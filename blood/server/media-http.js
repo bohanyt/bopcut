@@ -134,11 +134,12 @@ function goneOut(response) {
 
 /** What the page may know of a file of the bin. */
 function shown(file, gone) {
-	const { id, name, kind, duration, width, height, fps, audio, words } = file;
-	return { id, name, kind, duration, width, height, fps, audio, words, ...(gone.has(id) && { missing: true }) };
+	const { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit } = file;
+	return { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, ...(gone.has(id) && { missing: true }) };
 }
 
-async function sendFile(request, response, path) {
+/** Sends a file, whole or the part that is asked for. */
+export async function sendFile(request, response, path) {
 	const file = await open(path, "r");
 	try {
 		const about = await file.stat({ bigint: true });
