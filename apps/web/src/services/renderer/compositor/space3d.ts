@@ -40,7 +40,7 @@ function shownAs(children: readonly AnyBaseNode[], role: NonNullable<ReturnType<
 		if (!(node instanceof GraphicNode) || !node.resolved?.place3d || roleOf(node) !== role) return [];
 		const { place3d: place, resolvedParams: params, opacity, atShare } = node.resolved;
 		const then = share === undefined ? null : atShare?.(share);
-		return [{ place: then?.place3d ?? place, params: then?.params ?? params, opacity }];
+		return [{ place: then?.place3d ?? place, params: then?.params ?? params, opacity, picture: node.params.picture }];
 	}).reverse();
 }
 
@@ -57,8 +57,8 @@ export function cameraNow(children: readonly AnyBaseNode[], share?: number): Sce
 export function litNow(children: readonly AnyBaseNode[]): { lights: SceneLights; ground: SceneGround | null } {
 	const at = ({ x, y, z }: ResolvedPlace3d) => ({ x, y, z });
 	const [floor] = shownAs(children, "ground3d");
-	const ground = floor ? sceneGround(floor.params, at(floor.place), floor.opacity) : null;
-	return { ground, lights: lightsOf(shownAs(children, "light3d").map(({ place, params, opacity }) => sceneLight(params, at(place), opacity)), ground) };
+	const ground = floor ? sceneGround(floor.params, at(floor.place), floor.opacity, floor.picture) : null;
+	return { ground, lights: lightsOf(shownAs(children, "light3d").map(({ place, params, opacity, picture }) => sceneLight(params, at(place), opacity, picture)), ground) };
 }
 
 /** A text or shape is drawn larger the nearer it is, in whole steps, so it stays sharp in front of the camera. */

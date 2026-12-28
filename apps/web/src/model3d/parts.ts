@@ -2,7 +2,8 @@
 // shackle) takes `part.<node>.<channel>` params on the clip, keyframable like any other. They apply on
 // top of the file's own animation and pose: a position offset in the node's parent space, a turn in
 // degrees about the node's own axes, and a scale. A hidden part (`visible`: false) is not drawn and casts no
-// shadow, with everything below it. Node names are the file's, as three.js reads them
+// shadow, with everything below it. In a 3D scene a part can be wet (`wet`, `puddles`: a floor that mirrors what
+// stands on it, see SceneWet in space3d/lights.ts). Node names are the file's, as three.js reads them
 // (spaces become `_`; `.`, `:`, `/`, `[` and `]` are dropped; repeats get `_1`, `_2`), so a key never
 // has a dot inside the name.
 import type { ElementParamDefinition } from "@/params/registry";
@@ -10,10 +11,16 @@ import type { ParamValues } from "@/params";
 import { holdParamDefinition, parseHoldKey } from "./hold";
 
 export const PART_CHANNELS = ["visible", "positionX", "positionY", "positionZ", "rotationX", "rotationY", "rotationZ", "scale"] as const;
-export type PartChannel = (typeof PART_CHANNELS)[number];
-export type PartOffset = { position: [number, number, number]; rotation: [number, number, number]; scale: number; /** Not drawn, nor anything below it. */ hidden?: true };
+/** How wet a part's surface is, and how much of that is in puddles: each 0 to 1. Not for the letters of a 3D text. */
+export const PART_SURFACE = ["wet", "puddles"] as const;
+export type PartChannel = (typeof PART_CHANNELS)[number] | (typeof PART_SURFACE)[number];
+export type PartOffset = {
+	position: [number, number, number]; rotation: [number, number, number]; scale: number; /** Not drawn, nor anything below it. */ hidden?: true;
+	/** Wet, with everything below it: only a 3D scene draws that. */
+	wet?: number; puddles?: number;
+};
 
-const KEY = /^part\.(.+)\.(visible|positionX|positionY|positionZ|rotationX|rotationY|rotationZ|scale)$/;
+const KEY = /^part\.(.+)\.(visible|positionX|positionY|positionZ|rotationX|rotationY|rotationZ|scale|wet|puddles)$/;
 
 export const partParamKey = (name: string, channel: PartChannel) => `part.${name}.${channel}`;
 
@@ -40,12 +47,14 @@ const LABELS = {
 	visible: "params.partVisible",
 	positionX: "params.partPositionX", positionY: "params.partPositionY", positionZ: "params.partPositionZ",
 	rotationX: "params.rotationX", rotationY: "params.rotationY", rotationZ: "params.rotationZ", scale: "params.partScale",
+	wet: "params.groundWet", puddles: "params.groundPuddles",
 } as const;
 
 /** The param of one channel of a part: shown, 0 offsets and turns, a scale of 1. Shown or hidden has nothing in between: its keyframes hold. */
 export function partParamDefinition(name: string, channel: PartChannel): ElementParamDefinition {
 	const key = partParamKey(name, channel);
 	if (channel === "visible") return { key, labelKey: LABELS.visible, type: "boolean", default: true };
+	if (channel === "wet" || channel === "puddles") return { key, labelKey: LABELS[channel], type: "number", default: 0, min: 0, max: 1, step: 0.01, slider: {} };
 	if (channel === "scale") return { key, labelKey: LABELS.scale, type: "number", default: 1, min: 0, max: 20, step: 0.01, slider: { min: 0, max: 3, detent: 1 } };
 	if (channel.startsWith("rotation")) return { key, labelKey: LABELS[channel], type: "number", default: 0, min: -3600, max: 3600, step: 0.1, slider: { min: -180, max: 180, step: 1, detent: 0 } };
 	// A pupil goes 0.003 to the side, and a small file is not a unit high.
@@ -63,6 +72,10 @@ export function partOffsets(params: ParamValues): Map<string, PartOffset> {
 		if (!offset) parts.set(part.name, offset = { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 });
 		if (typeof value !== "number") {
 			offset.hidden = true;
+			continue;
+		}
+		if (part.channel === "wet" || part.channel === "puddles") {
+			offset[part.channel] = Math.max(0, Math.min(1, value));
 			continue;
 		}
 		const axis = part.channel.endsWith("X") ? 0 : part.channel.endsWith("Y") ? 1 : 2;

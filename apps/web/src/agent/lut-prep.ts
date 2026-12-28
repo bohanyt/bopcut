@@ -15,11 +15,13 @@ export type LutSources = {
 
 type Settings = Record<string, unknown> | undefined;
 
-function checkChosen(settings: Settings, { typeOf }: LutSources, where: string): void {
+function checkChosen(settings: Settings, { typeOf }: LutSources, where: string, orPicture = false): void {
 	const id = settings?.mediaId;
 	// Text only here; the settings' own check says what is wrong with anything else. "" takes the LUT off.
 	if (typeof id !== "string" || !id) return;
 	const type = typeOf(id);
+	// A picture is what a light or the ground of a 3D scene takes: the op checks that against the clip it changes (checkSetMedia).
+	if (orPicture && type === "image") return;
 	if (type !== "lut") throw new Error(`${where}: mediaId ${id} is ${type ? `${type} media, not a LUT` : "not in the project"}; give a .cube file as asset`);
 }
 
@@ -53,7 +55,7 @@ export async function fillLuts({ op, elements, ...sources }: { op: DraftOp; elem
 	await fillElementLuts(elements, sources);
 	if (op.op !== "set") return;
 	await fillEffects(op.effects, sources, "set");
-	checkChosen(op.params, sources, "set");
+	checkChosen(op.params, sources, "set", true);
 }
 
 /** Whether a list of effects names a LUT file that still has to be loaded. */

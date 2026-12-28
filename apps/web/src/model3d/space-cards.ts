@@ -28,7 +28,19 @@ type Uniforms = {
 	opacity: { value: number };
 	depthPicture: { value: THREE.Texture | null };
 	restDepth: { value: number };
+	asLight: { value: number };
 };
+
+/** One for every card: 1 while they are drawn into a picture that holds light, not colors (see cardsAsLight). */
+const AS_LIGHT = { value: 0 };
+
+/**
+ * Has the cards drawn as the light their colors show, for a picture that is itself lit with (the mirror picture of
+ * a wet floor); off again, they are drawn as they are shown.
+ */
+export function cardsAsLight(on: boolean): void {
+	AS_LIGHT.value = on ? 1 : 0;
+}
 
 export type SpaceCard3d = {
 	/** Holds both meshes: place and turn this. */
@@ -125,6 +137,7 @@ uniform sampler2D overWhite;
 uniform float opacity;
 uniform sampler2D depthPicture;
 uniform float restDepth;
+uniform float asLight;
 varying vec2 vUv;
 #ifdef SHADED
 	${SHADE}
@@ -149,6 +162,10 @@ void main() {
 	#ifdef SHADED
 		color.rgb *= shade();
 	#endif
+	if ( asLight > 0.5 && color.a > 0.0 ) {
+		vec3 shown = color.rgb / color.a;
+		color.rgb = mix( shown / 12.92, pow( ( shown + 0.055 ) / 1.055, vec3( 2.4 ) ), step( 0.04045, shown ) ) * color.a;
+	}
 	gl_FragColor = color;
 	#ifdef SCREEN
 		// As deep as the model at this pixel; its edge as the pixel beside it, and past it (a glow) as its middle.
@@ -222,7 +239,7 @@ export function spaceCard({ picture, opacity, blend, order, screen = false, anis
 		const uniforms: Uniforms = {
 			...(shaded && THREE.UniformsUtils.clone(THREE.UniformsLib.lights)),
 			picture: { value: texture(!screen, anisotropy) }, overWhite: { value: matte ? texture(!screen, anisotropy) : null },
-			opacity: { value: 1 }, depthPicture: { value: null }, restDepth: { value: 1 },
+			opacity: { value: 1 }, depthPicture: { value: null }, restDepth: { value: 1 }, asLight: AS_LIGHT,
 		};
 		const shape = { ...(screen && { SCREEN: "" }), ...(matte && { MATTE: "" }) };
 		const defines = { ...shape, ...(shaded && { SHADED: "" }) };

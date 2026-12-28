@@ -142,3 +142,16 @@ test("a part keeps a small move and a part of a degree (L042)", () => {
 	expect(coerceParamValue({ param: partParamDefinition("PupilR", "positionX"), value: 0.00312 })).toBe(0.0031);
 	expect(coerceParamValue({ param: partParamDefinition("ArmR", "rotationZ"), value: 12.34 })).toBe(12.3);
 });
+
+test("a part is wet, all of it or in puddles, between 0 and 1; a dry one is not counted", () => {
+	expect(parsePartKey("part.Road.wet")).toEqual({ name: "Road", channel: "wet" });
+	expect(parsePartKey("part.Road.puddles")).toEqual({ name: "Road", channel: "puddles" });
+	const parts = partOffsets({ "part.Road.wet": 0.7, "part.Road.puddles": 2, "part.Wall.wet": 0, "part.Wall.puddles": 0 });
+	expect([...parts.keys()]).toEqual(["Road"]);
+	expect(parts.get("Road")).toEqual({ position: [0, 0, 0], rotation: [0, 0, 0], scale: 1, wet: 0.7, puddles: 1 });
+	const wet = partParamDefinition("Road", "wet");
+	expect([wet.key, wet.type, wet.default, wet.type === "number" && wet.min, wet.type === "number" && wet.max]).toEqual(["part.Road.wet", "number", 0, 0, 1]);
+	// A model that is wet nowhere has the state it always had.
+	expect([...model3dState({ "part.Wall.wet": 0 }).parts]).toEqual([]);
+	expect(model3dState({ "part.Road.wet": 0.5 }).parts.get("Road")?.wet).toBe(0.5);
+});

@@ -15,6 +15,7 @@ import { applyShading, ownMaterials, releaseShading } from "./flat-light";
 import { releaseCards } from "./space-cards";
 import { releaseSpaceLights } from "./space-lights";
 import { releaseSurroundings } from "./surroundings";
+import { releaseMirror } from "./mirror";
 import { drawAverage, releaseAverage } from "./average";
 import { releaseCameraLook } from "./camera-look";
 import { drawOutlines } from "./outline";
@@ -189,6 +190,7 @@ export function releaseModels(): void {
 	releaseAverage();
 	releaseCameraLook();
 	releaseSurroundings();
+	releaseMirror();
 	releaseDecoders();
 	const released = renderer;
 	renderer = undefined;
@@ -205,6 +207,7 @@ onModelGraphicsRetry(() => {
 	releaseAverage();
 	releaseCameraLook();
 	releaseSurroundings();
+	releaseMirror();
 	renderer?.dispose();
 	renderer = undefined;
 });

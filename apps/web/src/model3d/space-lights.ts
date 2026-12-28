@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { MOST_SHADOWS, type SceneGround, type SceneLight, type SceneLights, towardLight } from "@/space3d/lights";
 import { CANVAS_UNITS } from "@/space3d/units";
+import { maskTexture, setWet, type WetUniforms, wetShader, wetUniforms } from "./mirror";
 
 /**
  * Texels a side of a shadow map. three.js blurs an edge with a few samples, which over many texels show as
@@ -290,26 +291,44 @@ const GROUND = {
 	#endif`],
 } as const;
 
-function groundMaterial(solid: boolean): THREE.MeshStandardMaterial {
+/** `wet`: a ground that mirrors what stands on it (mirror.ts), `masked`: wet where a picture says. */
+function groundMaterial(solid: boolean, wet?: WetUniforms, masked = false): THREE.MeshStandardMaterial {
 	const material = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, transparent: !solid, depthWrite: solid });
 	if (solid) material.defines = { ...material.defines, GROUND_SOLID: "" };
+	if (masked) material.defines = { ...material.defines, WET_MASK: "" };
 	material.onBeforeCompile = (shader) => {
 		for (const [source, chunk] of [[shader.vertexShader, GROUND.vertex[0]], [shader.fragmentShader, GROUND.fragment[0]]]) {
 			if (!source.includes(chunk)) throw new Error(`ground: three.js shader has no ${chunk}`);
 		}
 		shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vGround;").replace(...GROUND.vertex);
 		shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vGround;").replace(...GROUND.fragment);
+		if (wet) wetShader(shader, wet);
 	};
-	material.customProgramCacheKey = () => `bopcut-ground-${solid}`;
+	material.customProgramCacheKey = () => `bopcut-ground-${solid}${wet ? (masked ? "-masked" : "-wet") : ""}`;
 	return material;
 }
 
+type Surface = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
 type Ground = {
 	shadow: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial>;
-	solid: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
-	soft: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
+	solid: Surface;
+	soft: Surface;
 };
+type WetGround = { solid: Surface; soft: Surface; uniforms: WetUniforms[] };
 let kept: Ground | undefined;
+/** The wet ground, and the one that is wet where a picture says: made when a scene first has one. */
+const keptWet: { plain?: WetGround; masked?: WetGround } = {};
+
+function theWetGround(masked: boolean): WetGround {
+	const which = masked ? "masked" : "plain";
+	const made = keptWet[which];
+	if (made) return made;
+	const { geometry } = theGround().solid;
+	const uniforms = [wetUniforms(), wetUniforms()];
+	const ground = { solid: new THREE.Mesh(geometry, groundMaterial(true, uniforms[0], masked)), soft: new THREE.Mesh(geometry, groundMaterial(false, uniforms[1], masked)), uniforms };
+	ground.solid.receiveShadow = ground.soft.receiveShadow = true;
+	return (keptWet[which] = ground);
+}
 
 function theGround(): Ground {
 	if (kept) return kept;
@@ -322,10 +341,19 @@ function theGround(): Ground {
 	return (kept = ground);
 }
 
-/** The scene's ground: what of it is drawn with the solid things, and what is blended first of the see-through ones. */
-export function spaceGround({ at, show, color, shadowColor, size, opacity }: SceneGround, unit: number): { solid?: THREE.Mesh; soft?: THREE.Mesh } {
+/**
+ * The scene's ground: what of it is drawn with the solid things, and what is blended first of the see-through ones.
+ * `wet`: what a wet ground's materials are told, for whoever draws its mirror picture (see mirror.ts).
+ */
+export function spaceGround({ at, show, color, shadowColor, size, opacity, wet }: SceneGround, unit: number): { solid?: THREE.Mesh; soft?: THREE.Mesh; wet?: WetUniforms[] } {
 	const ground = theGround();
-	const meshes = show === "shadow" ? { soft: ground.shadow } : { solid: ground.solid, soft: ground.soft };
+	const wetGround = show === "color" && wet ? theWetGround(wet.mask?.pixels !== undefined) : undefined;
+	for (const uniforms of wetGround?.uniforms ?? []) {
+		setWet(uniforms, { ...wet!, puddleSize: wet!.puddleSize * unit });
+		uniforms.wetMask.value = wet!.mask?.pixels ? maskTexture(wet!.mask.pixels) : null;
+		uniforms.wetArea.value.set(at.x * unit, at.z * unit, 1 / (2 * size * unit), 0);
+	}
+	const meshes = show === "shadow" ? { soft: ground.shadow } : { solid: (wetGround ?? ground).solid, soft: (wetGround ?? ground).soft };
 	for (const { material, position, scale } of Object.values(meshes)) {
 		position.set(at.x * unit, -at.y * unit, at.z * unit);
 		// A ground that shows only shadows has no edge.
@@ -333,7 +361,7 @@ export function spaceGround({ at, show, color, shadowColor, size, opacity }: Sce
 		material.color.set(show === "shadow" ? shadowColor : color);
 		material.opacity = opacity;
 	}
-	return meshes;
+	return { ...meshes, ...(wetGround && { wet: wetGround.uniforms }) };
 }
 
 /** Lets go of the shadow maps and the ground (for a closed project or new graphics). */
@@ -343,5 +371,7 @@ export function releaseSpaceLights(): void {
 	if (!kept) return;
 	kept.shadow.geometry.dispose();
 	for (const { material } of Object.values(kept)) material.dispose();
+	for (const wet of [keptWet.plain, keptWet.masked]) for (const mesh of wet ? [wet.solid, wet.soft] : []) mesh.material.dispose();
+	keptWet.plain = keptWet.masked = undefined;
 	kept = undefined;
 }

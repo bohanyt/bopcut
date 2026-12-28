@@ -96,6 +96,8 @@ const messageKeys = new Map<string, StaticMessageKey>([
 	["The LUT holds both a 1D and a 3D table; export it as one of them", "media.lutTwoTables"],
 	["The LUT is damaged: its DOMAIN_MIN is not below its DOMAIN_MAX", "media.lutDomain"],
 	["The file is too large to be a LUT", "media.lutTooLarge"],
+	["This is not an .hdr picture (it does not start with #?RADIANCE).", "media.hdrNot"],
+	["This .hdr is empty or larger than 8192 by 4096.", "media.hdrTooLarge"],
 	["Not enough browser storage for the file", "media.reasonStorageFull"],
 	["Could not process the file", "media.reasonProcessFailed"],
 	["Could not process video", "media.videoProcessFailed"],

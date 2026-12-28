@@ -5,6 +5,7 @@ import {
 	registerDefaultGraphics,
 } from "@/graphics";
 import type { ParamValues } from "@/params";
+import type { ScenePicture } from "@/space3d/scene-picture";
 import {
 	VisualNode,
 	type ResolvedVisualNodeState,
@@ -14,6 +15,8 @@ import {
 export interface GraphicNodeParams extends VisualNodeParams {
 	definitionId: string;
 	params: ParamValues;
+	/** The picture its settings name (the 360° photo of a 3D scene's light, the mask of a wet ground), read before the frame that needs it. */
+	picture?: ScenePicture;
 }
 
 export interface ResolvedGraphicNodeState extends ResolvedVisualNodeState {

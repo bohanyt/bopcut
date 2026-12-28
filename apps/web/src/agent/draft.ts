@@ -73,6 +73,8 @@ import { askedAngle, multicamOp } from "./draft-ops/multicam";
 import type { LinedRecording } from "@/multicam/line-up-answer";
 import { fineTrimOp, type FineTrimOp } from "./draft-ops/fine-trim";
 import type { OwnTemplateOf } from "./own-templates";
+import { checkSetMedia } from "./picture-prep";
+import { takesPicture } from "@/space3d/lights";
 import type { FollowPointOp, PointSeen } from "./point-follow-prep";
 import type { ShotPlan } from "./split-shots-prep";
 import type { CoverOp, CoverParts } from "./cover-prep";
@@ -770,6 +772,7 @@ export function computeAgentDraft({ scenes, rootSceneId, ops, mediaFor: mediaOf,
 				const cutWords = checkCut(op.cut);
 				const hit = find(op.match);
 				checkSetFields(op, hit.element);
+				checkSetMedia({ params: op.params, element: hit.element, takesPicture: hit.element.type === "graphic" && takesPicture(hit.element.definitionId), typeOf: mediaType });
 				const keepSet = keep && !!hit.element.agentId;
 				activeKeep = keepSet;
 				if (keepSet) operation.hit = hit;
