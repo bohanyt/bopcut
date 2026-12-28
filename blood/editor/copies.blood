@@ -39,7 +39,7 @@ priv fn Editor.pasted(mut s: Editor, from: timeline.Copied) -> Vec<project.Edit>
     let scene = s.scene().id.clone()
     let media: Set<str> = Set.new()
     for file in s.files.entries() { let _ = media.insert(file.0.clone()) }
-    timeline.paste_into(s.work.project, scene, timeline.How.of(s.work.project), mut s.ids, from, time(s.playhead), media)
+    timeline.paste_into(s.work.project, scene, timeline.How.of(s.work.project), mut s.ids, from, time(s.playhead), media)?
 }
 
 fn Editor.duplicate(mut s: Editor) {
