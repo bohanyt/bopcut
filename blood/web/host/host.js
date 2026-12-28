@@ -484,6 +484,8 @@ export function semantics(access, accessOverlay, send, commit, getPointerMode = 
         }
       }
     } else b.type = 'button'
+    // Ours: a field that starts with Arabic or Hebrew letters is written from the right.
+    if (input) b.dir = 'auto'
     b.dataset.id = id.toString(16).padStart(16, '0')
     b.onfocus = () => {
       if (syncing) return

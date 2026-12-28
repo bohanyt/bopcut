@@ -42,7 +42,7 @@ Checked by reading every `import`, `src`, `href` and `url()` in `web/`: nothing 
 | Part | From | Licence | Text of the licence |
 | --- | --- | --- | --- |
 | `web/*.js`, `web/draw/`, `web/index.html` | this repository | MIT | `LICENSE` at the root |
-| `web/host/*.js`, `web/host/ui.wgsl` | Blood v0.0.25, the browser host of `pkg/ui`, copied | MIT, Copyright (c) 2026 Anomaly | `web/host/LICENSE` |
+| `web/host/*.js`, `web/host/ui.wgsl` | Blood v0.0.25, the browser host of `pkg/ui`, taken over and changed: `web/host/ORIGIN.md` | MIT, Copyright (c) 2026 Anomaly | `web/host/LICENSE` |
 
 - **Fonts:** none are shipped. The page asks the system for its own.
 - **Icons:** none are copied. The few signs are drawn by `editor/icons.blood`.

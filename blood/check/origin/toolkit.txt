@@ -2,7 +2,7 @@
 # upstream: https://github.com/anomalyco/blood v0.0.25 (commit 427981f4d5a53da52eaa1f70b75170bd23c2de46)
 # The ids are upstream's own: git ls-tree -r v0.0.25 -- pkg/abi pkg/color pkg/gpu pkg/motion pkg/ui LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt
 # A file under blood/pkg/ that differs fails the check, unless a "changed" line gives the id it has here.
-# A file under blood/web/host/ may differ: that host is being taken over, and the check then counts it as changed.
+# A file under blood/web/host/ may differ: that host is taken over (ORIGIN.md there), and the check then counts it as changed.
 # After copying a newer version: make this list again from that version's tree.
 
 # Changed here on purpose: the lines that name tests which were not copied are gone.

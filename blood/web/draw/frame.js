@@ -21,8 +21,8 @@ export const PICTURE = 1;
 export const LINE = 2;
 export const TEXT = 3;
 
-// `ImageInst` in pkg/ui/gpu/abi.blood; host/abi.js does not list it.
-const IMAGE = { rect: 0, clip: 16, uv: 32, alpha: 54, id: 56, flags: 60 };
+// `ImageInst` in pkg/ui/gpu/abi.blood; host/abi.js does not list it. `alpha` is the last part of its tint.
+export const IMAGE = { rect: 0, clip: 16, uv: 32, alpha: 54, id: 56, flags: 60 };
 
 /** `{ base, overlay }`: what to draw in each layer, lowest first. */
 export function readFrame(frame) {

@@ -10,7 +10,7 @@ The editor's new parts, written in [Blood](https://blood-lang.org) 0.0.25.
 | `picture/` | What one frame shows, and which sounds play: every value worked out, for preview and export alike |
 | `reel/` | A frame, or the sounds of a stretch of time, as flat numbers that JavaScript reads in place. The layout is in its `README.md` |
 | `editor/` | The interface: timeline, details, menu, theme. All looks are in `theme.blood` |
-| `web/` | The page around it: drawing, files, video, preview |
+| `web/` | The page around it: drawing, files, video, preview. `web/host/` is the toolkit's browser host, taken over as ours (`ORIGIN.md` in it) |
 | `check/` | Checks of the built page in a real browser |
 | `pkg/` | The toolkit, copied from Blood. Don't edit it |
 
@@ -40,7 +40,9 @@ blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o web/edi
 blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o core.wasm           # without an interface
 node check/frame/module.mjs core.wasm             # frames and sounds out of that module, against the editor before this one
 node check/exports.mjs                            # the module has what the page calls
+node check/layout.mjs                             # the page reads a frame as the toolkit writes it
 node check/run.mjs                                # clicks through the page in Chrome; names of subjects run only those
+CHROME_WAY=page node check/run.mjs                # the same, with the toolbar, menus and dialogs laid out by the page
 sh check/vm-tests.sh                              # the tests of editor/ without a C compiler
 ```
 
@@ -100,7 +102,8 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - `commands.blood` is the list of what the menus offer. A new command is a line there and one in `choose`; a key for it goes in `view.blood` and, with Ctrl, in `web/keys.js`.
 - `Editor.look` runs after every message and looks again only at tracks that changed.
 - A held clip or note is worked out from where it was at the press: the last move is taken back first. The toolkit sends the moves to the element of the press, so that one must stay declared (`draw_grip`).
-- The toolkit's host measures text badly. Use `say` for every text that shows, and `tell` for a name only a screen reader gets.
+- Blood never adds letters up for a text of the toolbar, a menu or a dialog: `write` marks it as text of the page, which draws it as an element, cuts it, and answers how wide the whole text is (`widths.blood`, `web/widths.js`, `web/page-text.js`). The rest still uses `say`, which cuts by letters, and `tell` for a name only a screen reader gets.
+- The toolbar, a menu and a dialog are lists of parts (`parts.blood`). With `?chrome=page` the page builds them as its own elements (`web/chrome.js`, `web/chrome.css`) and answers with `News.Press` and `News.Typed`; without it the toolkit lays the same lists out as boxes.
 - A switched-off button is not among the controls of the page. In a check, ask `page.offers(name)`.
 - What the page has to know: `Editor.report` after every frame, `plays` for the preview, `wishes` for files only the page can make. What it tells is `News`. A new number in the report goes in `REPORT` of `web/bridge.js` too.
 - `?project=<folder>` opens `project.json` of a folder on the same server, with its files as `media.json` lists them (`web/projects.js`).

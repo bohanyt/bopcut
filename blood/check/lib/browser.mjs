@@ -24,9 +24,13 @@ export async function openBrowser(address, pictures) {
 	const browser = {
 		/**
 		 * `sharpness` is the pixels per point of the screen, `project` what the page opens with, and
-		 * `prepare` runs in the page before anything else.
+		 * `prepare` runs in the page before anything else. `chrome` is who lays out the toolbar, menus
+		 * and dialogs: "page", or the toolkit.
 		 */
-		async newPage(name, { sharpness = 1, project, prepare } = {}) {
+		async newPage(
+			name,
+			{ sharpness = 1, project, prepare, chrome = process.env.CHROME_WAY } = {},
+		) {
 			const context = await chrome.newContext({
 				viewport: { width: 1100, height: 720 },
 				deviceScaleFactor: sharpness,
@@ -40,7 +44,7 @@ export async function openBrowser(address, pictures) {
 			if (prepare) await tab.addInitScript(prepare);
 			const page = new EditorPage(tab, eye, `${pictures}/${name}`);
 			page.another = (options) => browser.newPage(name, options);
-			await page.open(address, project);
+			await page.open(chrome ? `${address}?chrome=${chrome}` : address, project);
 			return page;
 		},
 		close: () => chrome.close(),

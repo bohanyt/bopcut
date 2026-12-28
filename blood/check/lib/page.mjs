@@ -19,6 +19,8 @@ export const FILM_W = 57;
 export const FLOOR = [0x1b, 0x1d, 0x22];
 export const MAIN_FLOOR = [0x22, 0x26, 0x2e];
 export const MENU = [0x2a, 0x2d, 0x34];
+/** Where the commands of an open menu are: laid out by the toolkit, or by the page. */
+export const MENUS = "#access-overlay, #menu";
 /** Points per second for every zoom step, from editor/app.blood. */
 const ZOOM = [0.2, 0.5, 1, 2, 5, 10, 20, 40, 80, 160, 320, 640, 1280, 2560];
 const TICKS = 120;
@@ -183,10 +185,14 @@ export class EditorPage {
 		return this.tab.evaluate(() => editor.texts().map((run) => run.text));
 	}
 
-	/** Takes a picture and answers a function that reads the colour of a pixel in it. */
-	async look(name) {
+	/**
+	 * Takes a picture and answers a function that reads the colour of a pixel in it. `clip` is the
+	 * part of the window to take, `{ x, y, width, height }`.
+	 */
+	async look(name, clip) {
 		const file = await this.tab.screenshot({
 			path: `${this.picture}-${name}.png`,
+			clip,
 		});
 		await this.eye.evaluate(
 			async ([name, data]) => {
@@ -287,7 +293,8 @@ export class EditorPage {
 				ink.font = cssFont(face, size);
 				return ink.measureText(text).width;
 			};
-			const runs = editor.texts();
+			// The page cuts its own texts.
+			const runs = editor.texts().filter((run) => !run.page);
 			const wide = runs.filter((run) => width(run) > run.w + 0.5);
 			return [
 				runs.length,
@@ -300,15 +307,21 @@ export class EditorPage {
 
 	// Doing --------------------------------------------------------------------------------------
 
-	async button(name, inside = "#surface") {
+	/** The box of a button that can be pressed: one of the toolkit's, or one the page laid out. */
+	async button(name, inside = "body") {
 		const box = await this.tab.evaluate(
 			([name, inside]) => {
-				const button = [...document.querySelectorAll(`${inside} button`)].find(
-					(button) => button.ariaLabel === name,
-				);
-				return button && !button.disabled
-					? button.getBoundingClientRect().toJSON()
-					: null;
+				const says = (button) =>
+					button.ariaLabel ??
+					button.querySelector(".label")?.textContent ??
+					button.textContent;
+				const off = (button) =>
+					button.disabled || button.ariaDisabled === "true";
+				for (const root of document.querySelectorAll(inside))
+					for (const button of root.querySelectorAll("button"))
+						if (says(button) === name && !off(button))
+							return button.getBoundingClientRect().toJSON();
+				return null;
 			},
 			[name, inside],
 		);
@@ -373,7 +386,7 @@ export class EditorPage {
 
 	async chooseInMenu(x, command, y = FILM) {
 		await this.openMenu(x, y);
-		await this.press(command, "#access-overlay");
+		await this.press(command, MENUS);
 	}
 
 	/** Drops a file made of a text on the timeline, or the one in `window.recording`. */
