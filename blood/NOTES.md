@@ -152,6 +152,7 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - What a panel's message wants from outside the project (`wants.txt`) is told by `web/wants.js` and goes in through `wants.blood`; `check/wants.mjs` compares. A press that has to hear a clip first or needs a picture out of a video answers `needs`, and `web/needs.js` does the rest.
 - A file that is brought into a server's project is sent there (`takeIn` in `web/projects.js`), and every page hears of it as `files`.
 - What holds until it is told anew goes through `tellLasting` (`web/wants.js`): what the recorder of a voice does, and what a search for sounds found (`web/finding.js`). A window that starts again hears it again, another project does not.
+- What a panel draws over the preview (the parts `area` and `pick`) is in `web/over.js`. `web/placed.js` reads from the frame where the picture of a clip stands, turned and scaled as it is.
 - `web/recording.js` gives the recorder (`web/voice`) this page. It ends a take when the playhead is not where the clock says, so a new way to move the playhead needs nothing.
 - `post` in `web/projects.js` sends a message of the page as the person's step, with what the server gives for it. It asks again as long as the server answers that it is still fetching. `error.refused`: the same comes the next time.
 - The sound of the preview goes to the meter first (`web/levels.js`) and then through its volume (`Screen.mute`). A bar has the meter where its list has the part `levels`.
