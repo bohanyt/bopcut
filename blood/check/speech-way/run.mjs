@@ -61,6 +61,10 @@ const tab = await (await chrome.newContext({ viewport: { width: 1280, height: 80
 const page = new EditorPage(tab, null, `${pictures}/way`);
 const asked = [];
 tab.on("request", (request) => request.method() === "POST" && request.url().includes("/models/speech") && asked.push(request.url()));
+/** What the server refused, with its reasons: the browser says only the number. */
+tab.on("response", async (answer) => {
+	if (answer.status() >= 400) console.log(`  ${answer.status()} ${answer.request().method()} ${new URL(answer.url()).pathname}: ${(await answer.text().catch(() => "")).slice(0, 300)}`);
+});
 const outside = [];
 tab.on("request", (request) => /^https?:/.test(request.url()) && !request.url().startsWith(at) && outside.push(request.url()));
 const picture = (name) => tab.screenshot({ path: `${pictures}/${name}.png` });
@@ -98,7 +102,8 @@ try {
 
 	const began = Date.now();
 	await fetches.click();
-	await card.locator(".words span").first().waitFor({ timeout: 600_000 });
+	await card.locator(".words span, [role=alert]").first().waitFor({ timeout: 600_000 });
+	assert.equal(await card.getByRole("alert").count(), 0, (await card.textContent()) ?? "");
 	console.log(`the first words after ${Math.round((Date.now() - began) / 1000)} s`);
 	await picture("2-words");
 	const word = card.locator("button.word");
