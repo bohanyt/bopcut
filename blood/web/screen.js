@@ -8,6 +8,7 @@ import { saveAs } from "./save-as.js";
 import * as drawer from "./sources/show.js";
 import { space3d } from "./space/source.js";
 import { tellSizes } from "./wants.js";
+import { say } from "./words.js";
 
 /** Finer than this no screen of today needs the preview. */
 const SHARPEST = 3;
@@ -43,7 +44,7 @@ export class Screen {
 
 	constructor(inside, device) {
 		this.#inside = inside;
-		this.#device = device;
+		this.#take(device);
 		showLevels().catch((error) => console.info(`No meter: ${error.message}`));
 	}
 
@@ -156,14 +157,17 @@ export class Screen {
 		this.#film = film;
 		if (!film) return;
 		const canvas = document.createElement("canvas");
+		const device = this.#device;
 		canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
-		Show.open({ canvas, film, address: addressOf, device: this.#device, space: space3d, quality: keptQuality(), output: (context) => this.#output(context), told: (what) => this.#hear(what) }).then(
+		Show.open({ canvas, film, address: addressOf, device, space: space3d, quality: keptQuality(), output: (context) => this.#output(context), told: (what) => this.#hear(what) }).then(
 			(show) => {
 				if (film !== this.#film) {
 					close(show);
 					return;
 				}
 				this.#show = show;
+				// Another card came while it opened.
+				if (device !== this.#device) show.use(this.#device);
 				this.#light.clear();
 				this.#inside.append(canvas);
 				this.show(...this.#asked);
@@ -172,27 +176,40 @@ export class Screen {
 		);
 	}
 
+	#take(device) {
+		this.#device = device;
+		device.lost.then((info) => this.#lost(info));
+	}
+
+	/** The card went away. A browser needs seconds until it gives one again when its own process for it stopped. */
+	async #lost({ reason, message }) {
+		console.info(`The preview lost the graphics card: ${reason}. ${message}`);
+		let why = "";
+		for (let i = 0; i < 6; i++) {
+			await new Promise((done) => setTimeout(done, 500 * i));
+			try {
+				this.#take(await newDevice());
+				this.#show?.use(this.#device);
+				return;
+			} catch (error) {
+				why = error.message;
+			}
+		}
+		console.info(`No other graphics card: ${why}`);
+		send({ kind: "note", text: say("The preview lost the graphics card. Restart the browser.", "Pratinjau kehilangan kartu grafis. Buka ulang browsernya.") });
+	}
+
 	#hear({ kind }) {
 		// It can be told in the middle of a frame of the interface.
-		const say = (text) => setTimeout(() => send({ kind: "note", text }));
+		const tell = (text) => setTimeout(() => send({ kind: "note", text }));
 		if (kind === "picture") this.#measure();
-		if (kind === "lost") {
-			const show = this.#show;
-			newDevice().then(
-				(device) => {
-					this.#device = device;
-					if (show === this.#show) show?.use(device);
-				},
-				() => say("The preview lost the graphics card. Reload the page."),
-			);
-		}
 		if (kind !== "note") return;
 		for (const { name, problem } of this.#show?.notes ?? []) {
 			const file = media.get(name) ?? media.gone.find((one) => one.id === name);
 			const text = `${file?.info?.name ?? file?.name ?? name}: ${problem}`;
 			if (this.#told.has(text)) continue;
 			this.#told.add(text);
-			say(text);
+			tell(text);
 		}
 	}
 

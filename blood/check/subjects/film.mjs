@@ -210,6 +210,17 @@ export default async function (first, check, { steps }) {
 		equal((await page.report()).playhead, 6 * S, "the playhead");
 	});
 
+	await check("the preview goes on after the graphics card went away", async () => {
+		await tab.locator("#preview canvas").evaluateAll(async (all) => {
+			const { device } = all.map((canvas) => canvas.getContext("webgpu")).find(Boolean).getConfiguration();
+			device.destroy();
+			await device.lost;
+		});
+		await page.wait(500);
+		await page.seek(3000);
+		sameColor(await seen("another-card"), [0, 255, 0], "at 3 s", 24);
+	});
+
 	/** The page looks through what it wrote, and has nothing to say. */
 	const lookedThrough = async () => {
 		await page.until(() => !/Looking through/.test(document.querySelector("#export footer .line")?.textContent), "the end of the look through the file", 60000);
