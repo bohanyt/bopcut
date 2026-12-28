@@ -191,7 +191,7 @@ test("an agent's four calls: a project, a list that stops at its first refusal, 
 	got = await agents.tool("do", { ops: [{ do: "fly", clip: "take" }] });
 	assert.match(got.text, /^1 fly: There is no operation "fly"\. The operations are: new, place, split, trim, cut, delete, move, text, volume, transform, undo[.,]/);
 	got = await agents.tool("do", { ops: [{ do: "check" }, { do: "new", name: "Late" }] });
-	assert.match(got.text, /^1 check: ok problems=0 duration=20\n2 new: "new" is the first operation of a list, and there is one\.\nStopped at 2 of 2\. 1 is done\.$/);
+	assert.match(got.text, /^1 check: ok problems=0 duration=20 findings=1\n.*\n.* is missing: .*\n2 new: "new" is the first operation of a list, and there is one\.\nStopped at 2 of 2\. 1 is done\.$/);
 	got = await agents.tool("do", {});
 	assert.match(got.why, /^Send "ops": a list of operations, as /);
 	got = await agents.tool("read", { project: "none" });
