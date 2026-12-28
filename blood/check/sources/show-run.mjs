@@ -102,6 +102,25 @@ try {
 		t.check(free === "red black red red blue black blue" && cover === "black red red red blue blue black" && contain === "black black red red blue black black", "a photo stands whole in the film, is cut to its box, or stands whole in it", `free: ${free}; cover: ${cover}; contain: ${contain}`);
 	});
 
+	await part("photos at their limit", async () => {
+		// Six photos of 24 MB, shown one after the other and then all once more, with room for two of them.
+		const names = ["#ff0000", "#00ff00", "#0000ff", "#ffff00", "#00ffff", "#ff00ff"];
+		const photos = names.map((left, i) => [left, names[(i + 2) % 6]]);
+		const list = photos.map((_, i) => ({ id: `photo-${i}`, width: 3000, height: 2000 }));
+		const main = Array.from({ length: 12 }, (_, i) => ({ type: "image", id: `p${i}`, name: `p${i}`, mediaId: `photo-${i % 6}`, startTime: i * T, duration: T, trimStart: 0, trimEnd: 0, hidden: false, params: place }));
+		// The first and last frame of each photo, and one in the middle.
+		const times = main.flatMap((_, i) => [i + 1 / 60, i + 0.5, i + 1 - 1 / 60]);
+		const out = await ask("photos", { text: project({ seconds: 12, main, overlay: [], audio: [] }), files: list, photos, size: [3000, 2000], photoBytes: 50e6, times });
+		const isRight = ([seconds, , both]) => both.every((colour, side) => names.indexOf(photos[Math.floor(seconds + 1e-4) % 6][side]) >= 0 && colour.every((n, k) => Math.abs(n - parseInt(photos[Math.floor(seconds + 1e-4) % 6][side].slice(1 + 2 * k, 3 + 2 * k), 16)) < 40));
+		const { seen, reads, most } = out.played;
+		const [missing, wrong] = [seen.filter((one) => one[1] > 0), seen.filter((one) => one[1] === 0 && !isRight(one))];
+		const twice = (all) => list.every(({ id }) => all[id] === 2);
+		t.check(most > 24e6 && most <= 75e6 && twice(reads), "with room for two photos of six, the others are thrown out and read again when they come back", `at most ${(most / 1e6).toFixed(0)} MB kept, read ${JSON.stringify(reads)}`);
+		t.check(seen.length > 100 && wrong.length === 0 && missing.length <= seen.length * 0.05, "and each picture that is played has the right one", `${seen.length} pictures, ${wrong.length} wrong ${JSON.stringify(wrong.slice(0, 3))}, ${missing.length} before the photo was there`);
+		const bad = out.written.filter((one) => !isRight(one));
+		t.check(bad.length === 0 && twice(out.reads) && out.notes.length === 0, "so does each of an export", `${bad.length} of ${out.written.length} wrong ${JSON.stringify(bad.slice(0, 3))}, read ${JSON.stringify(out.reads)}`);
+	});
+
 	await part("sizes of texts", async () => {
 		// Bold letters of 10 steps are 40 pixels high in a film of 360; they stand twice as large, which does not count.
 		const sizes = async (params) => {

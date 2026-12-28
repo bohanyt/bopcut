@@ -23,31 +23,23 @@ async function module() {
 	return (wasm = instance.exports);
 }
 let device = null;
-/** A clock of the sound for all films, as a page can have one. */
-let clock = null;
 const card = async () => (device ??= await (await navigator.gpu.requestAdapter()).requestDevice());
 const now = () => ({ ...held(), moduleMB: wasm.memory.buffer.byteLength / 1e6 });
 
 /** Opens the film, moves about, plays, takes a still and closes it, so many times. `own`: with a device of its own each time. */
-/** Ends the clock that films shared. */
-report.hush = async () => {
-	await clock?.close();
-	clock = null;
-};
-
-report.rounds = ({ text, files, times, own = false, plays = true, stills = true, shares = false }) =>
+report.rounds = ({ text, files, times, own = false }) =>
 	limited(
 		(async () => {
 			const during = [];
 			for (let i = 0; i < times; i++) {
 				const film = openFilm(await module(), text, { files });
 				const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 180 });
-				const show = await Show.open({ canvas, film, address, device: own ? null : await card(), context: shares ? (clock ??= new AudioContext({ sampleRate: 48000 })) : null });
+				const show = await Show.open({ canvas, film, address, device: own ? null : await card() });
 				show.at(2.2);
 				await pause(60);
-				if (plays) await show.play(0.7);
+				await show.play(0.7);
 				await pause(500);
-				if (stills) (await show.still({ seconds: 1.2 })).close();
+				(await show.still({ seconds: 1.2 })).close();
 				if (i === 0) during.push(now());
 				show.close();
 				film.close();
@@ -57,14 +49,17 @@ report.rounds = ({ text, files, times, own = false, plays = true, stills = true,
 		})(),
 	);
 
-/** The browser alone, without anything of ours: a file asked for as a whole and left after its first megabyte. */
-report.bare = ({ name, times }) =>
+/**
+ * The browser alone, without anything of ours: so many times a file is asked for from its start, to `end` or to its
+ * own end, and left when `enough` bytes of it were read, or read to the end.
+ */
+report.bare = ({ name, times, end = "", enough = Infinity }) =>
 	limited(
 		(async () => {
 			for (let i = 0; i < times; i++) {
 				const stop = new AbortController();
-				const reader = (await fetch(address("media", name), { headers: { Range: "bytes=0-" }, signal: stop.signal })).body.getReader();
-				for (let got = 0; got < 1e6; ) {
+				const reader = (await fetch(address("media", name), { headers: { Range: `bytes=0-${end}` }, signal: stop.signal })).body.getReader();
+				for (let got = 0; got < enough; ) {
 					const { done, value } = await reader.read();
 					if (done) break;
 					got += value.length;
