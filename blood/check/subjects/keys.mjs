@@ -94,7 +94,7 @@ export default async function (page, check) {
 		await page.click(700, FILM);
 		await page.seek(13000);
 		await press("ы", "KeyS");
-		equal(await clips(), 11, "clips after S");
+		equal(await clips(), 13, "clips after S");
 	});
 	await check("copy, paste and notes work on a Russian keyboard", async () => {
 		const ctrlKey = true;
@@ -121,6 +121,6 @@ export default async function (page, check) {
 		await press("z", "KeyY", { ctrlKey });
 		equal(await clips(), 10, "clips after undo");
 		await press("y", "KeyZ", { ctrlKey });
-		equal(await clips(), 11, "clips after redo");
+		equal(await clips(), 13, "clips after redo");
 	});
 }

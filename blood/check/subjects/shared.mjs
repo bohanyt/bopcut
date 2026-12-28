@@ -173,14 +173,15 @@ export default async function (page, check, { steps }) {
 		third = await page.another({ project: null, prepare: trapOnAMove });
 		await third.openShared(id);
 		const { tab } = third;
+		// S in the second tab cut it at 13 s.
 		const before = await span(third, "Sticker");
-		equal(before, "0:12.0 to 0:13.5", "before the drag");
+		equal(before, "0:12.0 to 0:13.0", "before the drag");
 		await tab.mouse.move(680, TITLES);
 		await tab.mouse.down();
 		await tab.mouse.move(660, TITLES);
 		await tab.mouse.move(640, TITLES);
 		await third.wait(300);
-		equal(await span(third, "Sticker"), "0:11.0 to 0:12.5", "while it is held");
+		equal(await span(third, "Sticker"), "0:11.0 to 0:12.0", "while it is held");
 		// Nobody else has heard of a step that is still open.
 		equal(await span(page, "Sticker"), before, "in the first tab meanwhile");
 		await tab.evaluate(() => {
@@ -194,14 +195,14 @@ export default async function (page, check, { steps }) {
 		await third.look("third-tab-started-again");
 		await tab.mouse.up();
 		equal(await tab.evaluate(() => editor.host().traps), 1, "traps");
-		equal(await span(third, "Sticker"), "0:11.0 to 0:12.5", "after it started again");
-		await shows(page, "Sticker, 0:11.0 to 0:12.5");
-		await shows(other, "Sticker, 0:11.0 to 0:12.5");
+		equal(await span(third, "Sticker"), "0:11.0 to 0:12.0", "after it started again");
+		await shows(page, "Sticker, 0:11.0 to 0:12.0");
+		await shows(other, "Sticker, 0:11.0 to 0:12.0");
 		// Its history came along: the step can be taken back, everywhere.
 		await third.key("Control+z");
 		await shows(page, `Sticker, ${before}`);
 		await third.key("Control+Shift+z");
-		await shows(other, "Sticker, 0:11.0 to 0:12.5");
+		await shows(other, "Sticker, 0:11.0 to 0:12.0");
 		return allTheSame([page, other, third]);
 	});
 	if (!third) return;

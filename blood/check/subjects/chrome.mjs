@@ -148,7 +148,8 @@ export default async function (page, check) {
 		await page.seek(4000);
 		await page.click((await page.clip("Stream start")).x + 30, FILM);
 		await page.press("Split");
-		equal(await clips(), 11, "clips after Split");
+		// The music under it is cut too.
+		equal(await clips(), 12, "clips after Split");
 		await page.press("Undo");
 		equal(await clips(), 10, "clips after Undo");
 		await page.key("Escape");

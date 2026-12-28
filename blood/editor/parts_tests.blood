@@ -48,7 +48,7 @@ test "the page gets the parts at once, and its presses do what they say" {
     p.press(clip(1, 2))
     p.seek(5500)
     p.says("bar", "split")
-    assert p.app.clips == 11 && p.app.report()[13] > first
+    assert p.app.clips == 13 && p.app.report()[13] > first
     p.says("bar", "undo")
     assert p.app.clips == 10
     // A part that is switched off, or not there, does nothing.
