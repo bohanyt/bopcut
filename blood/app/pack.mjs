@@ -28,7 +28,7 @@ const put = (from, to) => {
 const LOADED = new Set([".js", ".css", ".html", ".wgsl", ".wasm", ".ps1", ".vbs"]);
 const isLoaded = (path) => statSync(path).isDirectory() ? !["tests", "node_modules"].includes(basename(path)) : LOADED.has(extname(path)) || basename(path) === "LICENSE";
 for (const part of ["app", "server", "web"]) cpSync(join(blood, part), join(program, part), { recursive: true, filter: isLoaded });
-rmSync(join(program, "app", "start.vbs"));
+for (const name of ["start.vbs", "remove.vbs"]) rmSync(join(program, "app", name));
 writeFileSync(join(program, "package.json"), '{ "private": true, "type": "module" }\n');
 // The library that hears speech is fetched, each file by its sum: it is not in the repository.
 const speech = join(blood, "web", "speech", "lib");
@@ -119,10 +119,14 @@ put(join(blood, "app", "onnxruntime-LICENSE.txt"), join(notices, "onnxruntime-LI
 const node = windows ? "node.exe" : "node";
 put(join(asked.node, node), join(top, "app", node));
 put(join(blood, "app", "README.txt"), join(top, "README.txt"));
-if (windows) put(join(blood, "app", "start.vbs"), join(top, "Open the editor.vbs"));
-else {
-	put(join(blood, "app", "start.sh"), join(top, "open-the-editor.sh"));
-	chmodSync(join(top, "open-the-editor.sh"), 0o755);
+if (windows) {
+	put(join(blood, "app", "start.vbs"), join(top, "Open the editor.vbs"));
+	put(join(blood, "app", "remove.vbs"), join(top, "Remove the editor.vbs"));
+} else {
+	for (const [from, to] of [["start.sh", "open-the-editor.sh"], ["remove.sh", "remove-the-editor.sh"]]) {
+		put(join(blood, "app", from), join(top, to));
+		chmodSync(join(top, to), 0o755);
+	}
 	chmodSync(join(top, "app", node), 0o755);
 }
 

@@ -20,6 +20,7 @@
 // with one id), a few times, and then the agent is told to read and send again.
 
 import { createHash } from "node:crypto";
+import { rmSync } from "node:fs";
 import { readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { buildingModel } from "./buildings.js";
@@ -29,6 +30,7 @@ import { Links } from "./links.js";
 import { placesOfFiles } from "./places.js";
 import { loadGuides } from "./guides.js";
 import { hdrPicture } from "./hdr.js";
+import { heicPicture } from "./heic.js";
 import { lookAt, wantedIn } from "./look.js";
 import { modelOf } from "./model-file.js";
 import { needsOf } from "./needs.js";
@@ -57,11 +59,14 @@ const OUTSIDE = Symbol("outside");
 const SHEET = Symbol("sheet");
 /** What was said of the fields that were worked out for an operation. */
 const NOTES = Symbol("notes");
+/** The shorter side of a copy that comes first, in points: it is there in seconds. */
+const LIGHT = 360;
 /** The picture that was taken out of a video for an operation. */
 const STILL = Symbol("still");
 /**
  * What is brought in as one kind and kept as another. A GIF as a video has a length, so it can be trimmed and played
- * slower. A photo with real light becomes the picture a 3D scene reads it from. A building saved in Minecraft becomes a
+ * slower. A phone's photo becomes a JPEG, which every browser shows. A photo with real light becomes the picture a 3D
+ * scene reads it from. A building saved in Minecraft becomes a
  * model, of all of it or of one place in it. `make` answers what an agent should hear of it, as lines, or null when the
  * file stays what it is; `of` are the fields of the operation it depends on.
  */
@@ -71,14 +76,9 @@ const OTHERS = {
 		is: "hdr",
 		ending: /\.hdr$/i,
 		becomes: ".png",
-		make: (_, from, to) =>
-			hdrPicture(from, to).then(
-				() => [],
-				(error) => {
-					throw error.name === "Refusal" ? new Refusal("call", `"${basename(from)}": ${error.message}`) : error;
-				},
-			),
+		make: (_, from, to) => pictureOf(from, hdrPicture(from, to)),
 	},
+	heic: { is: "heic", ending: /\.hei[cf]$/i, becomes: ".jpg", make: ({ wait }, from, to) => pictureOf(from, wait((how) => heicPicture(from, to, how))) },
 	building: {
 		is: "building",
 		ending: /\.(litematic|schem|schematic|nbt)$/i,
@@ -92,6 +92,16 @@ const OTHERS = {
 	},
 };
 
+/** Nothing to say of a picture that was made, and which file it was when it was not. */
+async function pictureOf(from, made) {
+	try {
+		await made;
+		return [];
+	} catch (error) {
+		throw error.name === "Refusal" && !error.fetching ? new Refusal("call", `"${basename(from)}": ${error.message}`) : error;
+	}
+}
+
 /** What an agent hears of a building it brought in. */
 function aboutBuilding({ size, blocks, looks, left, mobs, area, areas }) {
 	const unknown = Object.entries(left).sort((a, b) => b[1] - a[1]);
@@ -103,7 +113,7 @@ function aboutBuilding({ size, blocks, looks, left, mobs, area, areas }) {
 		...(mobs ? [`${mobs} mob${mobs === 1 ? " is" : "s are"} left out`] : []),
 	];
 }
-const PICTURE = /\.(png|jpe?g|webp|gif|bmp|avif|heic|svg)$/i;
+const PICTURE = /\.(png|jpe?g|webp|gif|bmp|avif|hei[cf]|svg)$/i;
 
 const no = (why, more) => ({ ok: false, ...more, why });
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -197,6 +207,7 @@ export class Agents {
 		links = new Links({ root: rooms.root }),
 		sounds = new Sounds({ root: rooms.root, links }),
 		patience = 25000,
+		lingers = 20000,
 		reel,
 		needs = (got, asked, how) => needsOf(got, { ...asked, core: reel }, how),
 	}) {
@@ -222,6 +233,8 @@ export class Agents {
 		// Sounds and music by name (sounds.js).
 		this.sounds = sounds;
 		this.patience = patience;
+		// So long after it was read last, in milliseconds, a light copy whose full version is there goes away.
+		this.lingers = lingers;
 		// What an operation asks for before it can be done, as how a person's bones move, is worked out by
 		// `needs(got, { text, message, files }, { signal })` (needs.js): `{ fields, notes }`. `reel` is the path of
 		// the module that tells what a scene shows at a moment.
@@ -341,6 +354,11 @@ export class Agents {
 		this.sounds.close();
 		clearInterval(this.#sweep);
 		for (const key of [...this.#places.keys()]) this.#drop(key);
+		for (const { path, timer } of this.#leaving.values()) {
+			clearTimeout(timer);
+			rmSync(path, { force: true });
+		}
+		this.#leaving.clear();
 	}
 
 	// Which project
@@ -398,7 +416,7 @@ export class Agents {
 
 	/** Deletes a project: only the person asks for that. What is being fetched for it stops. */
 	async remove(project) {
-		for (const [key, job] of this.#jobs) if (key.startsWith(`fetch ${project} `)) job.end.abort();
+		for (const [key, job] of this.#jobs) if (key.startsWith(`fetch ${project} `) || key.startsWith(`full ${project} `)) job.end.abort();
 		await this.rooms.remove(project);
 		for (const key of [...this.#places.keys()]) if (key.startsWith(`${project}\n`)) this.#drop(key);
 	}
@@ -432,6 +450,8 @@ export class Agents {
 				(error) => error,
 			);
 			this.#places.set(key, place);
+			// What a server that ended was still fetching.
+			for (const file of this.outside.kept(id, "media")?.files ?? []) if (file.light && !file.light.stopped && file.link) this.#full(id, file.id).catch(() => {});
 		}
 		place.busy += 1;
 		const turn = place.queue.then(async () => {
@@ -760,10 +780,11 @@ export class Agents {
 		const name = typeof op?.do === "string" ? op.do.replaceAll("-", "_") : "";
 		if (name === "media.fetch" || name === "media.link" || (name === "media.said" && op.url !== undefined)) return this.#linked(seat, project, name, op, until);
 		if (!name) return op;
+		if (name === "media.full") return { do: name, [REFUSED]: "Only the server does that. Send media.fetch with the same \"url\" for the full version." };
 		if (name !== "media.add" && name !== "media.found") return this.#sought(seat, project, name, op, until);
 		try {
 			// Where a file was fetched from is the server's to say.
-			const { copy, area, sun, copied: _, origin: _o, credit: _c, link: _l, linkFrom: _f, linkTo: _t, ...fields } = op;
+			const { copy, area, sun, copied: _, origin: _o, credit: _c, link: _l, linkFrom: _f, linkTo: _t, light: _s, ...fields } = op;
 			let was = {};
 			if (name === "media.found" && fields.path === undefined) {
 				const bin = this.outside.kept(project, "media") ?? {};
@@ -777,14 +798,14 @@ export class Agents {
 			const real = await this.files.find(project, fields.path);
 			const { unread, ...known } = await this.files.facts(real);
 			const file = basename(real);
-			if (name === "media.found" && [OTHERS.building, OTHERS.hdr].some(({ ending }) => ending.test(file))) throw new Refusal("call", `"${file}" is kept as another file when it is brought in: media.add does that.`);
+			if (name === "media.found" && [OTHERS.building, OTHERS.hdr, OTHERS.heic].some(({ ending }) => ending.test(file))) throw new Refusal("call", `"${file}" is kept as another file when it is brought in: media.add does that.`);
 			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture, sound, 3D model or file of colors.`);
 			// A file found again is asked for its length by the package, which knows how long it was.
 			if (name === "media.add" && unread && fields.duration === undefined && !PICTURE.test(file))
 				throw new Refusal("call", `The server can't read "${file}": ffprobe of FFmpeg is not installed. Send "duration" in seconds too, and "width" and "height" for a video.`);
 			const own = await this.files.own(project);
 			const there = (this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === real);
-			const other = name !== "media.add" || there ? null : OTHERS.building.ending.test(file) ? OTHERS.building : /\.hdr$/i.test(file) ? OTHERS.hdr : fields.kind !== "image" && /\.gif$/i.test(file) ? OTHERS.gif : null;
+			const other = name !== "media.add" || there ? null : Object.values(OTHERS).find((one) => one.ending.test(file) && (one !== OTHERS.gif || fields.kind !== "image"));
 			if (other) {
 				const made = await this.#asOther(seat, project, real, other, { area, sun }, until);
 				if (made) return { ...fields, ...(typeof fields.name === "string" && { name: fields.name.replace(other.ending, other.becomes) }), ...made };
@@ -855,12 +876,25 @@ export class Agents {
 			}
 			first = seat.message("media.plan", { ...wish, kept });
 			if (!first.ok) throw new Refusal("call", first.why);
-			if (first.got.media) return { do: name, media: first.got.media };
+			const stops = stop === true || stop === "true";
+			if (first.got.media) {
+				const { media, light, small } = first.got;
+				if (small && stops) {
+					this.#jobs.get(`full ${project} ${media}`)?.end.abort();
+					await this.#at(project, "links", ({ seat: at }) => this.#send(at, project, { do: "media.full", media, stopped: true }, false));
+				} else if (small) {
+					// The light copy will do, and the full one goes on by itself; or that is what is waited for.
+					const full = this.#full(project, media, light ? 0 : until);
+					if (light) full.catch(() => {});
+					else await full;
+				}
+				return { do: name, media };
+			}
 			// The part as it was understood, with the moment the link itself said.
 			const { url: _u, name: _n, ...part } = first.got;
 			const { start: _s, end: _e, duration: _l, ...rest } = wish;
 			const key = `fetch ${project} ${url} ${JSON.stringify(part)}`;
-			if (stop === true || stop === "true") {
+			if (stops) {
 				this.#jobs.get(key)?.end.abort();
 				throw new Refusal("call", this.#jobs.has(key) ? "It is not fetched any further." : "This is not being fetched.");
 			}
@@ -880,7 +914,11 @@ export class Agents {
 		try {
 			const kind = op.kind ?? "effect";
 			// What is not as it should be is left to the package to refuse.
-			if (things.has("found") && text(op.query) && SOURCES[kind]) {
+			if (full === "media.search") {
+				// How many there may be is for the package to say.
+				const most = op.limit === undefined ? 10 : Number(op.limit);
+				if (text(op.query) && most >= 1 && most <= 30) out.found = await this.#inTime(`videos ${JSON.stringify([op.query, Math.floor(most)])}`, until, (how) => this.links.search(op.query.trim(), Math.floor(most), how), { holds: 600000, says: "being looked for" });
+			} else if (things.has("found") && text(op.query) && SOURCES[kind]) {
 				const sources = Array.isArray(op.sources) && op.sources.length ? op.sources.slice(0, 8).map(String) : undefined;
 				const key = `found ${JSON.stringify([kind, op.query, sources])}`;
 				out.found = await this.#inTime(key, until, (how) => this.sounds.find(kind, op.query, sources, how), { holds: 600000 });
@@ -995,27 +1033,114 @@ export class Agents {
 		const plan = await at((seat) => seat.message("media.plan", { ...wish, link, kept: this.outside.kept(project, "media") ?? {} }));
 		if (!plan.ok) throw new Refusal("call", plan.why);
 		if (plan.got.media) return plan.got.media;
-		const made = await this.links.fetch(plan.got, how);
+		// A small copy first, when the full one is larger and its size is known: clips are laid out for that size.
+		const large = plan.got.light ? await this.links.size(plan.got.url, plan.got.height) : null;
+		const light = large && Math.min(large.width, large.height) > LIGHT;
+		const made = await this.links.fetch(light ? { ...plan.got, height: LIGHT } : plan.got, how);
 		try {
 			const { unread, ...known } = await this.files.facts(made.path);
 			const kind = plan.got.audio ? "audio" : "video";
 			if (!unread && known.kind !== kind) throw new Refusal("call", `The site sent no ${kind}.`);
 			const long = made.end !== undefined ? made.end - made.start : (plan.got.last ?? link.duration);
-			return await at(async (seat) => {
+			const id = await at(async (seat) => {
 				const ending = extname(made.path);
 				const wanted = made.start !== undefined && plan.got.last ? plan.got.name.replace(/\.\w+$/, ` ${made.start}-${made.end}`) : plan.got.name.replace(/\.\w+$/, "");
-				const named = seat.message("media.name", { name: `${wanted}${ending}`, taken: await this.files.copies(project) });
+				const named = seat.message("media.name", { name: `${wanted}${light ? " light" : ""}${ending}`, taken: await this.files.copies(project) });
 				if (!named.ok) throw new Refusal("call", named.why);
 				const path = await this.files.settle(project, made.path, named.got.name);
 				const from = { link: plan.got.url, ...(made.start !== undefined && { linkFrom: made.start, linkTo: made.end }) };
-				const result = this.#send(seat, project, { do: "media.add", kind, duration: long, ...known, ...from, ...(wish.id !== undefined && { id: wish.id }), path, name: named.got.name, copied: true }, false);
+				const result = this.#send(seat, project, { do: "media.add", kind, duration: long, ...known, ...from, ...(wish.id !== undefined && { id: wish.id }), path, name: light ? `${wanted}${ending}` : named.got.name, copied: true, ...(light && { ...large, light: plan.got.height }) }, false);
 				if (result.ok) return result.got.media;
 				await this.files.drop(project, path).catch(() => {});
 				throw new Refusal("call", result.why);
 			});
+			if (light) this.#full(project, id).catch(() => {});
+			return id;
 		} finally {
 			await made.drop();
 		}
+	}
+
+	/** The light copies whose full version is there and that somebody may still read: `{ path, last, timer }` by project and id. */
+	#leaving = new Map();
+	/** The full version that is fetched now: one after the other. */
+	#turn = Promise.resolve();
+
+	/** Fetches the full version of a light copy, and waits for it until the moment `until`. */
+	#full(project, id, until = 0) {
+		return this.#inTime(`full ${project} ${id}`, until, async (how) => {
+			const before = this.#turn;
+			let done;
+			this.#turn = new Promise((resolve) => (done = resolve));
+			try {
+				await before;
+				if (how.signal.aborted) throw new Refusal("call", "It is not fetched any further.");
+				return await this.#filled(project, id, how);
+			} finally {
+				done();
+			}
+		});
+	}
+
+	async #filled(project, id, how) {
+		const small = () => (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === id && one.light);
+		const file = small();
+		if (!file) return id;
+		const send = (seat, more) => this.#send(seat, project, { do: "media.full", media: id, ...more }, false);
+		if (file.light.stopped) await this.#at(project, "links", ({ seat }) => send(seat, { stopped: false }));
+		const made = await this.links.fetch({ url: file.link, height: file.light.height }, how);
+		try {
+			const { unread, kind, ...known } = await this.files.facts(made.path);
+			if (!unread && kind !== "video") throw new Refusal("call", "The site sent no video.");
+			return await this.#at(project, "links", async ({ seat }) => {
+				// It may be gone from the project meanwhile.
+				const now = small();
+				if (!now) return id;
+				const named = seat.message("media.name", { name: `${now.name.replace(/\.\w+$/, "")}${extname(made.path)}`, taken: await this.files.copies(project) });
+				if (!named.ok) throw new Refusal("call", named.why);
+				const path = await this.files.settle(project, made.path, named.got.name);
+				const result = send(seat, { ...known, path });
+				if (!result.ok) {
+					await this.files.drop(project, path).catch(() => {});
+					throw new Refusal("call", result.why);
+				}
+				this.#leave(project, id, now.path);
+				return id;
+			});
+		} finally {
+			await made.drop();
+		}
+	}
+
+	/**
+	 * The light copy an open page began to read stays until nobody has read it for a while: what plays or is exported
+	 * goes on with it to the end, and what is opened anew is the full one.
+	 */
+	#leave(project, id, path) {
+		const key = `${project}\n${id}`;
+		const one = { path, last: Date.now(), timer: null };
+		const look = () => {
+			const left = one.last + this.lingers - Date.now();
+			if (left > 0) one.timer = setTimeout(look, left);
+			else {
+				this.#leaving.delete(key);
+				this.files.drop(project, path).catch(() => {});
+			}
+			one.timer?.unref?.();
+		};
+		this.#leaving.set(key, one);
+		look();
+	}
+
+	/** The path of the light copy that a reader may go on with, or null (media-http.js). */
+	leaving(project, id) {
+		return this.#leaving.get(`${project}\n${id}`)?.path ?? null;
+	}
+
+	/** Says that it was read just now. */
+	stillRead(project, id) {
+		const one = this.#leaving.get(`${project}\n${id}`);
+		if (one) one.last = Date.now();
 	}
 
 	/**
@@ -1148,6 +1273,7 @@ export class Agents {
 				...(one.width > 0 && one.height > 0 && { width: one.width, height: one.height }),
 				...(one.kind === "video" && one.audio === 0 && { silent: true }),
 				...(one.credit && { credit: one.credit }),
+				...(one.light && { light: true }),
 				...(one.heard && { heard: one.heard }),
 			}));
 			for (const { id, name, kind, duration } of this.#lost(seat, bin)) filled.media.push({ id, name, kind, ...(duration > 0 && { length: duration }), missing: true });

@@ -21,7 +21,7 @@ const FOLDERS = ".folders.json";
 const KINDS = {
 	video: ["mp4", "m4v", "mov", "webm", "mkv", "avi", "mts", "m2ts", "mpg", "mpeg", "ogv", "wmv", "flv", "3gp"],
 	audio: ["mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "wma", "aif", "aiff"],
-	image: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg", "heic", "hdr"],
+	image: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg", "heic", "heif", "hdr"],
 	model: ["glb", "litematic", "schem", "schematic", "nbt"],
 	lut: ["cube"],
 };

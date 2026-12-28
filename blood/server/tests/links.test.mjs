@@ -22,17 +22,18 @@ const TIME = { timeout: 120000, skip: REAL ? false : "needs the real module: set
 const COMMAND = [process.execPath, fileURLToPath(new URL("./fake-ytdlp.mjs", import.meta.url))];
 const SITE = "https://videos.test";
 
-async function start(t, { patience = 20000, ...more } = {}) {
+async function start(t, { patience = 20000, lingers, ...more } = {}) {
 	const root = await tempRoot(t);
 	process.env.FAKE_CALLS = `${root}/calls.txt`;
 	process.env.FAKE_LIVE = `${root}/live.json`;
+	process.env.FAKE_GO = `${root}/go`;
 	const calls = () => (existsSync(process.env.FAKE_CALLS) ? readFileSync(process.env.FAKE_CALLS, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []);
 	const links = new Links({ root, command: COMMAND, ...more });
 	const outside = new Outside({ root });
 	const probe = async (path) => ({ kind: path.endsWith(".m4a") ? "audio" : "video", duration: 20, width: 1920, height: 1080, fps: 30, audio: 1 });
 	const files = new Files({ root, outside, probe });
 	const rooms = makeRooms(root);
-	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files, links, patience });
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files, links, patience, lingers });
 	t.after(async () => {
 		agents.close();
 		await rooms.close();
@@ -194,6 +195,98 @@ test("a long one goes on while the agent does something else, and a page sees ho
 	await until(async () => !(await readdir(`${root}/.fetch`)).length, "the folder to go");
 	assert.match(await ask({ do: "media.fetch", url, start: 1, end: 9, stop: true }), /This is not being fetched|It is not fetched any further/);
 	assert.equal(bin().length, 1);
+});
+
+test("a whole video comes small at once, and the full one takes its place without cutting off who reads", TIME, async (t) => {
+	const { root, agents, rooms, ask, bin, calls } = await start(t, { patience: 1500, lingers: 700 });
+	await ask({ do: "new", name: "Film" });
+	const url = `${SITE}/big`;
+	assert.match(await ask({ do: "media.fetch", url, start: 1, end: 9, light: true }), /"light" is for a whole video/);
+	const first = await ask({ do: "media.fetch", url, light: true }, { do: "place", media: "trip", duration: 10, id: "trip" });
+	assert.equal(first, "1 media.fetch: ok media=trip name=Trip.mp4 kind=video duration=20 width=1920 height=1080 light=true\n2 place: ok clip=trip");
+	assert.deepEqual(await readdir(`${root}/film/media`), ["Trip light.mp4"]);
+	assert.deepEqual([bin()[0].fps, bin()[0].light], [60, { height: 1080 }]);
+	assert.match(await ask({ do: "media.list" }), /^1 media\.list: ok files=1\ntrip video 20s 1920x1080 60fps "Trip\.mp4" from \S+ LIGHT COPY, the full one is on its way$/);
+	const web = await serve(rooms, { also: [mediaHandler(agents)] });
+	t.after(() => web.close());
+	const read = async (tag) => {
+		const got = await fetch(`${web.at}/media/film/trip`, { headers: tag ? { "if-match": tag } : {} });
+		return { status: got.status, text: await got.text(), tag: got.headers.get("etag") };
+	};
+	const small = await read();
+	assert.equal(small.text, "res:360");
+	assert.equal((await (await fetch(`${web.at}/media/film`)).json()).files[0].light.height, 1080);
+	// Asked for without "light", the full one is waited for.
+	assert.match(await ask({ do: "media.fetch", url }), /It is still being fetched/);
+	await writeFile(`${root}/go`, "");
+	assert.equal(await ask({ do: "media.fetch", url }), "1 media.fetch: ok media=trip name=Trip.mp4 kind=video duration=20 width=1920 height=1080");
+	assert.deepEqual([bin().length, bin()[0].light, bin()[0].fps, bin()[0].path.endsWith("/Trip.mp4")], [1, undefined, 30, true]);
+	const count = calls().length;
+	// Who began with the small one goes on with it as long as it reads; who begins now gets the full one.
+	for (let i = 0; i < 6; i++) {
+		assert.deepEqual(await read(small.tag), small);
+		await new Promise((done) => setTimeout(done, 200));
+	}
+	const full = await read();
+	assert.deepEqual([full.status, full.text, full.tag !== small.tag], [200, "res:1080", true]);
+	await until(async () => (await readdir(`${root}/film/media`)).join() === "Trip.mp4", "the small one to go");
+	assert.equal((await read(small.tag)).status, 412);
+	assert.match(await ask({ do: "media.fetch", url, light: true }), /ok media=trip .* height=1080$/);
+	assert.equal(calls().length, count);
+	assert.match(await ask({ do: "media.full", media: "trip", path: "C:/other.mp4" }), /Only the server does that/);
+});
+
+test("the full version is stopped and asked for again", TIME, async (t) => {
+	const { root, ask, bin } = await start(t);
+	await ask({ do: "new", name: "Film" });
+	const url = `${SITE}/big`;
+	await ask({ do: "media.fetch", url, light: true });
+	assert.match(await ask({ do: "media.fetch", url, stop: true }), /ok media=trip .* light=true$/);
+	assert.deepEqual(bin()[0].light, { height: 1080, stopped: true });
+	assert.match(await ask({ do: "media.list" }), / LIGHT COPY$/);
+	await until(async () => !(await readdir(`${root}/.fetch`)).length, "the folder to go");
+	await writeFile(`${root}/go`, "");
+	assert.match(await ask({ do: "media.fetch", url }), /ok media=trip .* height=1080$/);
+	assert.equal(bin()[0].light, undefined);
+});
+
+test("the full version goes on after the server was started again", TIME, async (t) => {
+	const { root, agents, rooms, ask, bin } = await start(t);
+	await ask({ do: "new", name: "Film" });
+	await ask({ do: "media.fetch", url: `${SITE}/big`, light: true });
+	agents.close();
+	await rooms.close();
+	assert.equal(bin()[0].light.height, 1080);
+	const outside = new Outside({ root });
+	const files = new Files({ root, outside, probe: async () => ({ kind: "video", duration: 20, width: 1920, height: 1080, fps: 30, audio: 1 }) });
+	const after = makeRooms(root);
+	const next = new Agents({ rooms: after, makeHost, idleAfter: 0, outside, files, links: new Links({ root, command: COMMAND }) });
+	t.after(async () => {
+		next.close();
+		await after.close();
+	});
+	await writeFile(`${root}/go`, "");
+	// Whoever opens the project first is enough.
+	assert.equal((await next.tool("read", { project: "film" })).ok, true);
+	await until(() => !outside.kept("film", "media").files[0].light, "the full version");
+});
+
+test("videos by words: what they are and where, and nothing is fetched", TIME, async (t) => {
+	const { agents, rooms, ask, bin, calls } = await start(t);
+	await ask({ do: "new", name: "Film" });
+	assert.equal(await ask({ do: "media.search", query: " rain " }), `1 media.search: ok found=2 runningLeftOut=1\n"Rain song" by "Ann", 0:02, 1200 views ${SITE}/song\n"Rain, ten hours" by "Ann", 10:00:00, a stream that is over ${SITE}/album`);
+	await ask({ do: "media.search", query: "rain", limit: 25 });
+	assert.deepEqual(calls().map((args) => args.at(-1)), ["ytsearch10:rain", "ytsearch25:rain"]);
+	assert.match(await ask({ do: "media.search", query: "rain", limit: 200 }), /"limit" is how many videos to show, from 1 to 30/);
+	assert.match(await ask({ do: "media.search" }), /"query" is missing/);
+	// What a site has can't be made up.
+	assert.match(await ask({ do: "media.search", query: "rain", found: { results: [{ ref: "https://bad.test/", name: "Mine" }] } }), /Rain song/);
+	assert.equal(calls().length, 2);
+	assert.equal(bin().length, 0);
+	const web = await serve(rooms, { also: [mediaHandler(agents)] });
+	t.after(() => web.close());
+	const got = await (await fetch(`${web.at}/media/film`, { method: "POST", body: JSON.stringify({ do: "search", query: "rain", person: true }) })).json();
+	assert.deepEqual(got.finding.results[0], { url: `${SITE}/song`, name: "Rain song", seconds: 2, by: "Ann", views: 1200, preview: "https://videos.test/small.jpg" });
 });
 
 test("what can't be fetched says why, and can be tried again", TIME, async (t) => {

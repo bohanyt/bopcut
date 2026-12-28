@@ -17,13 +17,15 @@
 //            message has "folders":true
 //   files    the project's files with a picture, as [{"id","width","height"}]
 //   media    every file of the project as "media": [{"id","name","kind","length","missing","width","height","silent"}],
-//            "missing" for one that is not where it was, or that clips play and nobody brought, "silent" for a video without sound
+//            "missing" for one that is not where it was, or that clips play and nobody brought, "silent" for a video without sound,
+//            "light" for a small copy whose full version is not there yet
 //   versions the earlier versions of the project, as [{"id","at","kind","label","seconds","clips","draft"}]
 //   version  the text of the earlier version whose id is in "version", after the first line of the
 //            call; or of two, in "from" and "to", as {"from":…,"to":…}. Those fields are taken out
 //   found    what the sources of sounds have by the name in "query" (sounds.js), for a "kind" ("effect" or
 //            "music") and in "sources": {"results":[{"source","ref","name","tags","seconds","by","page",
-//            "preview","licence","licenceUrl"}],"errors":[{"source","why"}]}
+//            "preview","licence","licenceUrl"}],"errors":[{"source","why"}]}. For media.search the videos a site has
+//            (links.js): {"results":[{"ref","name","seconds","by","page","views","over","preview"}],"running":1}
 //   fetched  the sound that "source" and "ref" name, brought into the project's files:
 //            {"id","name","length","credit":{"licence","licenceUrl","by","title","page"}}
 //   places   where the files of the clips in "clips" belong beside each other, by what they heard:

@@ -1,14 +1,17 @@
 // Uses the packed editor as a person does, in a real browser, and as an agent:
 //   PLAYWRIGHT=…/index.mjs node check/app/page.mjs http://127.0.0.1:4870 PICTURES
+//   FILM         a video: it is put into a project of its own and played, and its picture has to move
+//   CHROME_ARGS  what the browser is started with, as the way to draw without a graphics card
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { person } from "../space/made-up.mjs";
 
 const [, , at, pictures] = process.argv;
 const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT).href);
 mkdirSync(pictures, { recursive: true });
-const chrome = await chromium.launch({ channel: "chrome", headless: true });
+const chrome = await chromium.launch({ channel: "chrome", headless: true, args: (process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean) });
 const page = await (await chrome.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
 const wrong = [];
 page.on("pageerror", (error) => wrong.push(String(error)));
@@ -44,6 +47,49 @@ function tone() {
 	wav.writeUInt32LE(wav.length - 44, 40);
 	for (let i = 0; i < rate * 2; i += 1) wav.writeInt16LE(Math.round(8000 * Math.sin(i / 5)), 44 + i * 2);
 	return wav;
+}
+
+/** What the preview shows now, as 64x36 points, and the whole window beside it as a picture. */
+async function shown(name) {
+	const place = await page.evaluate(() => {
+		const { x, y, width, height } = document.getElementById("preview").getBoundingClientRect();
+		return { x, y, width, height };
+	});
+	const whole = await page.screenshot({ path: `${pictures}/${name}.png` });
+	if (!(place.width > 0)) return Buffer.alloc(0);
+	const cut = `crop=${Math.floor(place.width)}:${Math.floor(place.height)}:${Math.ceil(place.x)}:${Math.ceil(place.y)},scale=64:36:flags=area`;
+	return execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-f", "png_pipe", "-i", "pipe:0", "-vf", cut, "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], { input: whole, windowsHide: true });
+}
+
+/** How many clearly different colours there are: a black preview has one. */
+const coloursOf = (points) => new Set(Array.from({ length: points.length / 3 }, (_, i) => [0, 1, 2].map((c) => points[i * 3 + c] >> 6).join())).size;
+
+async function playFilm(film) {
+	await page.goto(`${at}/`);
+	await page.click("#new");
+	await page.waitForFunction(() => window.editor?.seat()?.online, null, { timeout: 60000 });
+	const project = new URL(page.url()).searchParams.get("shared");
+	const sent = await (await fetch(`${at}/media/${project}?name=film.mp4`, { method: "PUT", body: film })).json();
+	assert.equal(sent.ok, true, JSON.stringify(sent));
+	console.log(await agent("do", { project, one: true, ops: [{ do: "place", media: sent.media, duration: sent.duration, id: "film" }] }));
+	await page.waitForFunction((media) => window.editor.projectText().includes(`"${media}"`), sent.media, { timeout: 10000 });
+	let still;
+	for (let tries = 0; ; tries++) {
+		still = await shown("film-still");
+		if (coloursOf(still) >= 8) break;
+		assert.ok(tries < 40, `the preview stays empty: ${coloursOf(still)} colours`);
+		await page.waitForTimeout(500);
+	}
+	const head = () => page.evaluate(() => ({ playing: Boolean(window.editor.report().playing), playhead: window.editor.report().playhead }));
+	const before = await head();
+	await page.keyboard.press("Space");
+	await page.waitForFunction((from) => window.editor.report().playing && window.editor.report().playhead > from, before.playhead, { timeout: 20000 });
+	await page.waitForTimeout(1200);
+	const playing = await shown("film-playing");
+	const now = await head();
+	const moved = playing.reduce((sum, value, i) => sum + Math.abs(value - still[i]), 0) / playing.length;
+	console.log(`a film plays in the preview: ${coloursOf(playing)} colours, ${moved.toFixed(1)} of 255 changed since it stood still, playhead ${before.playhead} to ${now.playhead}`);
+	assert.ok(now.playing && coloursOf(playing) >= 8 && moved > 2);
 }
 
 try {
@@ -127,6 +173,7 @@ try {
 	await page.goto(`${at}/`);
 	await page.click(`a[href*="${project}"]`);
 	await page.waitForFunction(() => window.editor?.projectText?.()?.includes("From the agent"), null, { timeout: 60000 });
+	if (process.env.FILM) await playFilm(readFileSync(process.env.FILM));
 	assert.deepEqual(wrong, []);
 	console.log("PASS  the page");
 } finally {

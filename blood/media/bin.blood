@@ -27,7 +27,13 @@ priv struct File {
     /// Of a found sound: its source and what it is called there, and who made it.
     origin: Option<str>
     credit: Option<Credit>
+    /// What is there is a small copy, and the size is that of the full one, which takes its place.
+    light: Option<Light>
 }
+
+/// The full version of a small copy: how many points its shorter side may have, and whether the person said to stay with
+/// the small one.
+priv struct Light { height: f64, stopped: bool }
 
 /// What has to be said of somebody else's sound, and the licence it is under.
 priv struct Credit { licence: str, url: str, by: str, title: str, page: str }
@@ -79,7 +85,20 @@ priv fn read_file(n: std.json.DocNode, mut out: Vec<File>) {
     let link_from = number_in(n, "linkFrom")
     let link_to = number_in(n, "linkTo")
     let origin = text_in(n, "origin")
-    out.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words, heard, link, link_from, link_to, origin, credit: credit_in(n) })
+    out.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words, heard, link, link_from, link_to, origin, credit: credit_in(n), light: light_in(n) })
+}
+
+priv fn light_in(n: std.json.DocNode) -> Option<Light> {
+    let l = n.get("light") ?? return .None
+    let height = number_in(l, "height") ?? return .None
+    .Some(Light { height, stopped: flag_in(l, "stopped") ?? false })
+}
+
+priv fn light_json(l: Light) -> str {
+    let v = feature.Values.new()
+    v.number("height", l.height)
+    if l.stopped { v.flag("stopped", true) }
+    v.done()
 }
 
 priv fn credit_in(n: std.json.DocNode) -> Option<Credit> {
@@ -130,6 +149,7 @@ priv fn file_json(f: File) -> str {
     if f.link_to is .Some(x) { v.number("linkTo", x) }
     if f.origin is .Some(from) { v.text("origin", from) }
     if f.credit is .Some(c) { v.json("credit", credit_json(c)) }
+    if f.light is .Some(l) { v.json("light", light_json(l)) }
     v.done()
 }
 
@@ -260,5 +280,6 @@ priv fn file_line(f: File, gone: bool, users: Vec<str>) -> str {
     let lost = if !gone { "" } else if users.is_empty() { " MISSING" } else { " MISSING, played by ${some_of(users)}" }
     let part = if f.link_from is .Some(a) && f.link_to is .Some(z) { " ${num(a)}-${num(z)}" } else { "" }
     let source = if f.link is .Some(url) { " from ${url}${part}" } else { "" }
-    "${f.id} ${f.kind}${long}${size}${rate}${tracks}${spoken} ${name}${source}${lost}"
+    let small = if f.light is .Some(l) { if l.stopped { " LIGHT COPY" } else { " LIGHT COPY, the full one is on its way" } } else { "" }
+    "${f.id} ${f.kind}${long}${size}${rate}${tracks}${spoken} ${name}${source}${small}${lost}"
 }
