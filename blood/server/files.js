@@ -384,6 +384,8 @@ export class Files {
 			const { width, height } = await headOf(path);
 			return { kind: "image", width, height, bytes: size };
 		}
+		// An FFmpeg of some years ago does not know such a photo. What it holds is read when its JPEG is made (heic.js).
+		if (/\.hei[cf]$/i.test(path)) return { kind: "image", bytes: size };
 		const read = await this.probe(path);
 		if (!read) return { bytes: size, unread: true };
 		// A picture that moves by itself is shown as a picture: a page plays no video out of it.

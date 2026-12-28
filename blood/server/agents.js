@@ -1034,7 +1034,10 @@ export class Agents {
 			if (full === "media.search") {
 				// How many there may be is for the package to say.
 				const most = op.limit === undefined ? 10 : Number(op.limit);
-				if (text(op.query) && most >= 1 && most <= 30) out.found = await this.#inTime(`videos ${JSON.stringify([op.query, Math.floor(most)])}`, until, (how) => this.links.search(op.query.trim(), Math.floor(most), how), { holds: 600000, says: "being looked for" });
+				if (text(op.query) && most >= 1 && most <= 30) {
+					const [words, count] = [op.query.trim(), Math.floor(most)];
+					out.found = await this.#inTime(`videos ${JSON.stringify([words, count])}`, until, (how) => this.links.search(words, count, how), { holds: 600000, says: "being looked for" });
+				}
 			} else if (things.has("found") && text(op.query) && SOURCES[kind]) {
 				const sources = Array.isArray(op.sources) && op.sources.length ? op.sources.slice(0, 8).map(String) : undefined;
 				const key = `found ${JSON.stringify([kind, op.query, sources])}`;
@@ -1122,7 +1125,8 @@ export class Agents {
 	 */
 	async #inTime(key, until, work, { holds = 0, says = "being fetched" } = {}) {
 		let job = this.#jobs.get(key);
-		if (!job) {
+		// One that was stopped and is still ending is not what is asked for now.
+		if (!job || job.end.signal.aborted) {
 			job = { end: new AbortController(), far: {}, over: null };
 			this.#jobs.set(key, job);
 			const told = (far) => Object.assign(job.far, far);
