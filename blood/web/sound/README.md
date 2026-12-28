@@ -8,9 +8,11 @@ What makes the settings of the package `sound` heard, and what measures. Plain m
 | `processor.js` | the `AudioWorklet` behind them; the page only loads it |
 | `chain.js` | `Chain`: the effects in their order, on arrays of samples. The same code runs in the worklet, in a Worker or in Node |
 | `stretch.js` | `Stretch`: a sound at another pitch, or at another speed with its pitch kept |
+| `meter.js`, `meter.css` | the loudness meter beside the preview |
 | `measure.js` | `loudness`, `beats`, `speech`, `covered` |
 | `settings.js` | the keys, limits and rests of the package `sound`, and the order of the effects. `check/sound` compares it with `sound/kinds.blood` |
 | `dynamics.js`, `voice.js`, `saturation.js`, `reverb.js`, `tools.js` | the effects themselves |
+| `align.js` | where two recordings of one moment belong beside each other |
 | `loudness.js`, `beats.js`, `spectrum.js` | the measuring itself |
 
 `settings` is always the settings of a clip or a track as the project has them (`sound.settings.all()`, `bus.settings.all()`). What is missing, of the wrong kind or out of range is read as the package `sound` reads it.
@@ -46,7 +48,20 @@ What a mix has to know, each from the settings alone:
 
 `meter(node, heard)` calls `heard({ gate: { level, down }, comp: … })` about 20 times a second, with the level that went into each effect and how far it is turned down, both in decibels. `meter(node, null)` stops it.
 
-`loudnessMeter(context, heard)` answers a node that hears how loud everything is together: `mix.connect(loudnessMeter(context, ({ lufs, peak }) => …))`, ten times a second. Give it the mix before the volume of the preview.
+`loudnessMeter(context, heard)` answers a node that hears how loud everything is together, ten times a second: `lufs` of the last 0.4 s, `short` of the last three seconds, `whole` of all since `afresh(node)`, the highest `peak`, and `sides`, how high each side went just now. Give it the mix before the volume of the preview.
+
+### The meter
+
+```js
+import { Meter } from "../sound/meter.js";
+
+const meter = new Meter(parent, { language });
+await meter.listen(context, mix); // the node that has everything, before the volume of the preview
+meter.play();                     // the film begins to play: what was heard before is forgotten
+meter.stop();                     // "Whole" and "Peak" stay, to be read
+```
+
+Two bars of 48 dB, the loudness of the last three seconds, of all that played, and the highest peak. The numbers change twice a second. A peak above 0 dB turns it red until somebody presses it.
 
 ## Pitch, and speed with the pitch kept
 
@@ -90,6 +105,20 @@ await covered(alone, rest);      // null when it is heard, or { raise: 13 }: the
 | `covered`: `alone` the clip, `rest` everything else while it plays, both as loud as they play there | `sound.set` with `"louder":13` |
 
 Which clips are asked about, how many and what is said when a volume can't go so far up is the caller's (`docs/behaviour.md`, #2277).
+
+### Lining up
+
+```js
+import { placesOf, printOf } from "../sound/align.js";
+
+const prints = {};
+for (const clip of clips) prints[clip] = await printOf(wholeFileOf(clip)); // its file from the start, not as it is cut
+const places = placesOf(prints); // { cam: { at: 0, sure: true, … }, mic: { why: "weak" } }
+```
+
+`places` goes into `sound.line_up` as it is. `printOf` takes pieces as the others do, at any rate, and at most four hours. A print is small: a minute of sound is 190 kB. `lineUp(one, other)` compares two of them.
+
+A place is sure when three things hold: it stands out seven times over chance, a quarter over the second best (so a song that repeats is not sure), and at least 45% of the sound that is shared agrees on it to 25 ms. The offset is measured to a few milliseconds. For recordings of hours, call `placesOf` in a Worker: it takes a second or two.
 
 `new Loudness(rate)` measures as the pieces come: `add(left, right)`, then `result()`.
 

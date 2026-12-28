@@ -68,6 +68,12 @@ class Effects extends AudioWorkletProcessor {
 
 registerProcessor("bopcut-effects", Effects);
 
+const top = (side) => {
+	let most = 0;
+	for (let i = 0; i < side.length; i++) most = Math.max(most, Math.abs(side[i]));
+	return most;
+};
+
 /** Hears what goes into it and says ten times a second how loud that is. */
 class Meter extends AudioWorkletProcessor {
 	constructor() {
@@ -75,16 +81,24 @@ class Meter extends AudioWorkletProcessor {
 		this.loudness = new Loudness(sampleRate);
 		this.since = 0;
 		this.going = true;
-		this.port.onmessage = () => (this.going = false);
 		this.none = new Float32Array(128);
+		this.sides = [0, 0];
+		this.port.onmessage = ({ data }) => {
+			if (data.stop) this.going = false;
+			if (data.afresh) this.loudness = new Loudness(sampleRate);
+		};
 	}
 
 	process([input]) {
 		if (!this.going) return false;
-		this.loudness.add(input[0] ?? this.none, input[1] ?? input[0] ?? this.none);
+		const [left, right] = [input[0] ?? this.none, input[1] ?? input[0] ?? this.none];
+		this.loudness.add(left, right);
+		this.sides = [Math.max(this.sides[0], top(left)), Math.max(this.sides[1], top(right))];
 		if ((this.since += 128) >= sampleRate / 10) {
 			this.since = 0;
-			this.port.postMessage({ lufs: this.loudness.now, peak: this.loudness.top });
+			const { now, short, whole, top: peak } = this.loudness;
+			this.port.postMessage({ lufs: now, short, whole, peak, sides: this.sides });
+			this.sides = [0, 0];
 		}
 		return true;
 	}

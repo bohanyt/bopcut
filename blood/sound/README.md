@@ -26,6 +26,7 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.takes` | `clip` | The voices that were recorded here, each with its takes |
 | `sound.choose_take` | `clip`, `take` | Another take plays, by its number from 1 or its file |
 | `sound.tighten` | `clip`; `pauses`, `longest`, `leave`, `whole`, `at` | Long silences inside a recording get short, and its parts move up. Without `pauses` they are between the words of the file. `"whole":true` with `at`: only when nobody changed the clip since |
+| `sound.line_up` | `clips`; `places`, `move` | Recordings of one moment in place by what they heard. `"move":false` only says how far each is off |
 | `sound.take_name` | `first`, `last`, `lang` | The name for the next take: "Voice 3", or "Voice 3 · A03–A05" with the codes of the lines of a script |
 | `sound.take_files` | `script` | Which takes to save as files, and under which names. `missing`: the lines of the script nobody recorded |
 
@@ -94,6 +95,19 @@ A press of these parts (`record:start`, `record:keep` and so on), and "Record it
 
 Another take only goes in place of a clip that nobody cut, trimmed, moved or locked. Otherwise it gets a clip of its own at the same time, and nothing is lost.
 
+## Lining up by sound
+
+Two cameras, or a camera and a recorder, that heard the same moment. The page listens to the whole files (`web/sound/align.js`), and `sound.line_up` moves the clips. Without `places` it answers `"needs":["places"]` with the clips to hear; `send` with the result is then the step.
+
+```json
+{"do":"sound.line_up","clips":["cam","mic"],"places":{"cam":{"at":0,"sure":true,"agreement":1},"mic":{"at":-1.234,"sure":true,"agreement":0.93,"drift":0.01}}}
+```
+
+- **`places`:** `at` is when the file of a clip began, in seconds on a clock they share. `{"why":"no-sound"}` for a silent one. One that is missing or not `sure` stays where it is: a place is never guessed.
+- **Who stays:** the first of them on the main track, else a locked one, else the longest.
+- **Every piece** of a file goes along, and sound that was taken out of a video. Clips land on whole frames; half a frame off counts as in place. What has no room on its track gets one beside it. What would begin before the timeline is trimmed there (`trimmed`).
+- **The answer:** `stays`, and `clips` with `by` (seconds), `confidence` (0 to 1), `drift` (how many seconds the two clocks run apart over what they share; the clip is right in the middle of it), and `why` for one that stayed: `weak`, `no-sound`, `cut` (its pieces no longer lie as they were recorded), `speed`, `locked`, `outside`, `kept` (a person placed it; `"over":true` moves it). Of one that is `locked` or `kept`, `by` is how far it is off. `told` says it for a person.
+
 ## Own values
 
 These are nobody's yet but this package's. A person should judge them by ear; each is one line in the file named.
@@ -132,6 +146,7 @@ These are nobody's yet but this package's. A person should judge them by ear; ea
 | Sound apart from its picture | `volume_tests`: "the sound of a video apart from it…" |
 | Several audio tracks of a recording; the choice stays with the file | "every clip of a recording plays the audio track…", `core`: "a clip that a message puts in…" |
 | Keys made by hand that ducking takes the place of are named | "ducking says which keys made by hand…" |
+| Lining up: who stays, what moves along, trimmed, not sure, in place already, only measured | `lineup_tests` |
 | Takes of a voice: where one goes, again, choosing, tightening, names, files for a script, the recorder's parts | `takes_tests` |
 | What a person set, locked clips | `effects_tests`: "a locked clip stays…" |
 | Fields of the wrong kind, numbers and switches in quotes, `null` | `effects_tests`: "a field of the wrong kind…" |

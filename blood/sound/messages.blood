@@ -34,6 +34,7 @@ priv fn reply_to(name: str, ask: std.json.DocNode, body: [u8], p: project.Projec
         "tighten" => tighten(ask, p)?,
         "take_name" => take_name(ask)?,
         "take_files" => take_files(ask, p)?,
+        "line_up" => line_up(ask, p)?,
         "panel" => panel(ask, p)?,
         "press" => press(ask, p)?,
         "typed" => typed(ask, body, p)?,

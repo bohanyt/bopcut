@@ -5,7 +5,7 @@ namespace sound
 /// The parts of a panel, and the language of their labels.
 priv struct Sheet { rows: Vec<str>, id: bool }
 
-priv fn Sheet.put(mut sheet: Sheet, kind: str, key: str, label: str, move more: feature.Values) {
+priv fn add_put(mut sheet: Sheet, kind: str, key: str, label: str, move more: feature.Values) {
     let v = feature.Values.new()
     v.text("kind", kind)
     v.text("key", key)
@@ -21,30 +21,30 @@ priv fn with_side(side: str) -> feature.Values {
     v
 }
 
-priv fn Sheet.title(mut sheet: Sheet, key: str, en: str) {
+priv fn add_title(mut sheet: Sheet, key: str, en: str) {
     let label = in_words(en, sheet.id)
-    sheet.put("text", key, label, with_side("title"))
+    add_put(mut sheet, "text", key, label, with_side("title"))
 }
 
-priv fn Sheet.hint(mut sheet: Sheet, key: str, en: str) {
+priv fn add_hint(mut sheet: Sheet, key: str, en: str) {
     let label = in_words(en, sheet.id)
-    sheet.put("text", key, label, with_side("quiet"))
+    add_put(mut sheet, "text", key, label, with_side("quiet"))
 }
 
-priv fn Sheet.button(mut sheet: Sheet, key: str, en: str, side: str, on: bool) {
+priv fn add_button(mut sheet: Sheet, key: str, en: str, side: str, on: bool) {
     let v = with_side(side)
     if !on { v.flag("on", false) }
     let label = in_words(en, sheet.id)
-    sheet.put("button", key, label, move v)
+    add_put(mut sheet, "button", key, label, move v)
 }
 
-priv fn Sheet.toggle(mut sheet: Sheet, key: str, en: str, on: bool) {
+priv fn add_toggle(mut sheet: Sheet, key: str, en: str, on: bool) {
     let label = in_words(en, sheet.id)
-    sheet.put("switch", key, label, with_side(if on { "on" } else { "" }))
+    add_put(mut sheet, "switch", key, label, with_side(if on { "on" } else { "" }))
 }
 
 /// A slider. Without a number the selected clips differ.
-priv fn Sheet.number(mut sheet: Sheet, key: str, en: str, now: Option<f64>, slider: Slider) {
+priv fn add_number(mut sheet: Sheet, key: str, en: str, now: Option<f64>, slider: Slider) {
     let v = feature.Values.new()
     v.text("side", if now is .Some(x) { num(x) } else { "" })
     v.number("least", slider.least)
@@ -52,11 +52,11 @@ priv fn Sheet.number(mut sheet: Sheet, key: str, en: str, now: Option<f64>, slid
     v.number("step", slider.step)
     if !slider.unit.is_empty() { v.text("unit", slider.unit) }
     let label = in_words(en, sheet.id)
-    sheet.put("number", key, label, move v)
+    add_put(mut sheet, "number", key, label, move v)
 }
 
 /// One of `keys`, each with its label.
-priv fn Sheet.choice(mut sheet: Sheet, key: str, en: str, now: str, keys: Vec<str>) {
+priv fn add_choice(mut sheet: Sheet, key: str, en: str, now: str, keys: Vec<str>) {
     let v = feature.Values.new()
     v.text("side", now)
     let rows: Vec<str> = []
@@ -68,7 +68,7 @@ priv fn Sheet.choice(mut sheet: Sheet, key: str, en: str, now: str, keys: Vec<st
     }
     v.json("items", "[${std.text.join(rows, ",")}]")
     let label = in_words(en, sheet.id)
-    sheet.put("choice", key, label, move v)
+    add_put(mut sheet, "choice", key, label, move v)
 }
 
 /// What a slider goes through, and by how much.
@@ -158,7 +158,7 @@ priv fn word_in(n: std.json.DocNode, key: str) -> str {
 
 priv fn bin_sheet(mut sheet: Sheet, files: Vec<File>) {
     if files.is_empty() {
-        sheet.hint("none", "No sounds yet. Drop a file here.")
+        add_hint(mut sheet, "none", "No sounds yet. Drop a file here.")
         return
     }
     for f in files {
@@ -166,7 +166,7 @@ priv fn bin_sheet(mut sheet: Sheet, files: Vec<File>) {
         v.text("media", f.id)
         let can = f.length.is_some() && !f.missing
         if can { v.flag("drag", true) } else { v.flag("on", false) }
-        sheet.put("tile", "file:${f.id}", if f.name.is_empty() { f.id.clone() } else { f.name.clone() }, move v)
+        add_put(mut sheet, "tile", "file:${f.id}", if f.name.is_empty() { f.id.clone() } else { f.name.clone() }, move v)
     }
 }
 
@@ -208,22 +208,23 @@ priv const LONGEST_FADE: f64 = 10.0
 
 priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, clips: Vec<project.Clip>) {
     let plain_clips = !clips.any({ c => is_compound(c) })
-    sheet.number("volume", "Volume", shared(clips, { c => level_of(c) }), Slider { least: QUIETEST, most: LOUDEST, step: 0.5, unit: "dB" })
-    sheet.toggle("muted", "No sound", clips.all({ c => is_muted(c) }))
+    add_number(mut sheet, "volume", "Volume", shared(clips, { c => level_of(c) }), Slider { least: QUIETEST, most: LOUDEST, step: 0.5, unit: "dB" })
+    add_toggle(mut sheet, "muted", "No sound", clips.all({ c => is_muted(c) }))
     if plain_clips {
         let most = LONGEST_FADE
         for c in clips { most = std.f64.min(most, c.duration.to_seconds()) }
         let fade = Slider { least: 0.0, most, step: 0.1, unit: "s" }
-        sheet.number("fadeIn", "Fade in", shared(clips, { c => c.params.number("fadeIn") ?? 0.0 }), fade)
-        sheet.number("fadeOut", "Fade out", shared(clips, { c => c.params.number("fadeOut") ?? 0.0 }), fade)
-        sheet.number("pitch", "Pitch", shared(clips, { c => c.params.number("pitch") ?? 0.0 }), Slider { least: -12.0, most: 12.0, step: 0.5 })
+        add_number(mut sheet, "fadeIn", "Fade in", shared(clips, { c => c.params.number("fadeIn") ?? 0.0 }), fade)
+        add_number(mut sheet, "fadeOut", "Fade out", shared(clips, { c => c.params.number("fadeOut") ?? 0.0 }), fade)
+        add_number(mut sheet, "pitch", "Pitch", shared(clips, { c => c.params.number("pitch") ?? 0.0 }), Slider { least: -12.0, most: 12.0, step: 0.5 })
     }
+    if clips.any({ c => source_of(c) != source_of(clips[0]) }) && plain_clips { add_button(mut sheet, "lineUp", "Line up by sound", "", true) }
     if clips.len() == 1 { take_parts(mut sheet, clips[0]) }
-    sheet.title("loudness", "Loudness")
-    if plain_clips { sheet.button("clean", "Clean voice", "", !clips.any({ c => is_library(c) })) }
-    sheet.button("loud:voice", "As loud as a voice", "", true)
-    sheet.button("loud:music", "As loud as music", "", true)
-    if clips.all({ c => c.content is .Sound(_) }) { sheet.toggle("duck", "Quieter while somebody speaks", clips.all({ c => is_ducked(c) })) }
+    add_title(mut sheet, "loudness", "Loudness")
+    if plain_clips { add_button(mut sheet, "clean", "Clean voice", "", !clips.any({ c => is_library(c) })) }
+    add_button(mut sheet, "loud:voice", "As loud as a voice", "", true)
+    add_button(mut sheet, "loud:music", "As loud as music", "", true)
+    if clips.all({ c => c.content is .Sound(_) }) { add_toggle(mut sheet, "duck", "Quieter while somebody speaks", clips.all({ c => is_ducked(c) })) }
     if plain_clips { effect_parts(mut sheet, s, clips) }
     if clips.len() == 1 && !source_of(clips[0]).is_empty() { beat_parts(mut sheet, p, clips[0]) }
 }
@@ -232,7 +233,7 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, c
 priv fn effect_parts(mut sheet: Sheet, s: project.Scene, clips: Vec<project.Clip>) {
     let c = clips[0].clone()
     let chain = chain_of(c.params)
-    sheet.title("effects", "Effects")
+    add_title(mut sheet, "effects", "Effects")
     for i in 0..chain.len() {
         let id = chain[i].clone()
         let e = effect_of(id)
@@ -240,24 +241,24 @@ priv fn effect_parts(mut sheet: Sheet, s: project.Scene, clips: Vec<project.Clip
         let off = is_off(c.params, id)
         let name = name_in_words(if id == "fx" { kind } else { e.title.clone() }, sheet.id)
         let said = in_words("off", sheet.id)
-        sheet.put("more", "fx:$id", if off { "$name ($said)" } else { name }, feature.Values.new())
-        sheet.toggle("on:$id", "On", !off)
-        if !e.styles.is_empty() { sheet.choice("style:$id", "Style", style_worn(c.params, e), [x.name.clone() for x in e.styles]) }
+        add_put(mut sheet, "more", "fx:$id", if off { "$name ($said)" } else { name }, feature.Values.new())
+        add_toggle(mut sheet, "on:$id", "On", !off)
+        if !e.styles.is_empty() { add_choice(mut sheet, "style:$id", "Style", style_worn(c.params, e), [x.name.clone() for x in e.styles]) }
         for k in e.knobs { knob_part(mut sheet, c.params, e, k) }
-        sheet.button("up:$id", "Earlier", "", i > 0)
-        sheet.button("down:$id", "Later", "", i + 1 < chain.len())
-        sheet.button("out:$id", "Take out", "", true)
+        add_button(mut sheet, "up:$id", "Earlier", "", i > 0)
+        add_button(mut sheet, "down:$id", "Later", "", i + 1 < chain.len())
+        add_button(mut sheet, "out:$id", "Take out", "", true)
     }
-    if !chain.is_empty() { sheet.put("end", "end", "", feature.Values.new()) }
+    if !chain.is_empty() { add_put(mut sheet, "end", "end", "", feature.Values.new()) }
     let more: Vec<str> = []
     for id in USUAL {
         if chain.contains(id) { continue }
         if id == "fx" { for kind in ["muffled", "echo", "radio", "robot"] { more.push(kind.clone()) } } else { more.push(effect_of(id).title.clone()) }
     }
-    if !more.is_empty() { sheet.choice("add", "Add an effect", "", more) }
+    if !more.is_empty() { add_choice(mut sheet, "add", "Add an effect", "", more) }
     if chain.is_empty() { return }
-    if clips.len() == 1 && has_neighbours(s, c.id) { sheet.button("copy", "Use on the track's other clips", "", true) }
-    sheet.button("clear", "Take out all effects", "", true)
+    if clips.len() == 1 && has_neighbours(s, c.id) { add_button(mut sheet, "copy", "Use on the track's other clips", "", true) }
+    add_button(mut sheet, "clear", "Take out all effects", "", true)
 }
 
 /// Whether another clip of its track can have its effects.
@@ -271,9 +272,9 @@ priv fn knob_part(mut sheet: Sheet, p: project.Params, e: Effect, k: Knob) {
     let key = "set:${e.name}:${k.name}"
     let label = knob_label(e.name, k.name)
     match k.shape {
-        .Number { low, high, rest, per } => sheet.number(key, label, .Some(p.number(k.key) ?? rest), Slider { least: low, most: high, step: 1.0 / per, unit: unit_of(k.says) }),
-        .Switch { rest } => sheet.toggle("flip:${e.name}:${k.name}", label, p.flag(k.key) ?? rest),
-        .Choice { names, .. } => sheet.choice(key, label, chosen(p, k), names.clone()),
+        .Number { low, high, rest, per } => add_number(mut sheet, key, label, .Some(p.number(k.key) ?? rest), Slider { least: low, most: high, step: 1.0 / per, unit: unit_of(k.says) }),
+        .Switch { rest } => add_toggle(mut sheet, "flip:${e.name}:${k.name}", label, p.flag(k.key) ?? rest),
+        .Choice { names, .. } => add_choice(mut sheet, key, label, chosen(p, k), names.clone()),
     }
 }
 
@@ -296,10 +297,10 @@ priv fn style_worn(p: project.Params, e: Effect) -> str {
 }
 
 priv fn beat_parts(mut sheet: Sheet, p: project.Project, c: project.Clip) {
-    sheet.title("rhythm", "Beats")
+    add_title(mut sheet, "rhythm", "Beats")
     let found = beats_for(p, c)
     if found is .Some(b) {
-        sheet.toggle("showBeats", "Show the beats", !b.hidden)
-        sheet.button("forgetBeats", "Forget the beats", "${b.at.len()}", true)
-    } else { sheet.button("findBeats", "Find the beats", "", true) }
+        add_toggle(mut sheet, "showBeats", "Show the beats", !b.hidden)
+        add_button(mut sheet, "forgetBeats", "Forget the beats", "${b.at.len()}", true)
+    } else { add_button(mut sheet, "findBeats", "Find the beats", "", true) }
 }

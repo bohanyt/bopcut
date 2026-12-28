@@ -37,45 +37,45 @@ priv fn told_line(told: str) -> str {
 priv fn recorder_sheet(mut sheet: Sheet, now: std.json.DocNode) {
     let phase = word_in(now, "phase")
     let told = word_in(now, "told")
-    sheet.title("voice", "Voice")
+    add_title(mut sheet, "voice", "Voice")
     match phase {
         "setup" => {
             device_choice(mut sheet, now)
             let count = word_in(now, "countIn")
-            sheet.choice("record:countIn", "Count down", if count == "0" { "none" } else { count }, ["none", "3", "5"])
-            sheet.toggle("record:quieter", "Less noise", flag_in(now, "quieter"))
-            sheet.hint("record:told", told_line(told))
-            sheet.button("record:start", "Record", "", flag_in(now, "ready"))
-            sheet.button("record:close", "Close", "", true)
+            add_choice(mut sheet, "record:countIn", "Count down", if count == "0" { "none" } else { count }, ["none", "3", "5"])
+            add_toggle(mut sheet, "record:quieter", "Less noise", flag_in(now, "quieter"))
+            add_hint(mut sheet, "record:told", told_line(told))
+            add_button(mut sheet, "record:start", "Record", "", flag_in(now, "ready"))
+            add_button(mut sheet, "record:close", "Close", "", true)
         }
         "count" => {
-            sheet.put("text", "record:count", word_in(now, "count"), with_side("title"))
-            sheet.button("record:stop", "Stop", "", true)
+            add_put(mut sheet, "text", "record:count", word_in(now, "count"), with_side("title"))
+            add_button(mut sheet, "record:stop", "Stop", "", true)
         }
         "recording" => {
-            sheet.hint("record:told", if told == "silent" || told == "loud" { told_line(told) } else { "Recording" })
-            sheet.button("record:stop", "Stop", clock(number_in(now, "seconds")), true)
+            add_hint(mut sheet, "record:told", if told == "silent" || told == "loud" { told_line(told) } else { "Recording" })
+            add_button(mut sheet, "record:stop", "Stop", clock(number_in(now, "seconds")), true)
         }
-        "starting" => sheet.hint("record:told", "Starting…"),
-        "saving" => sheet.hint("record:told", "Saving…"),
+        "starting" => add_hint(mut sheet, "record:told", "Starting…"),
+        "saving" => add_hint(mut sheet, "record:told", "Saving…"),
         "review" => {
-            if !told.is_empty() { sheet.hint("record:told", told_line(told)) }
-            if number_in(now, "saves") > 0.0 { sheet.toggle("record:tighten", "Tighten its pauses when I keep it", flag_in(now, "tighten")) }
-            sheet.button("record:keep", "Keep", "", true)
-            sheet.button("record:next", "Keep, and record the next", "", true)
-            sheet.button("record:again", "Record it again", "", true)
-            sheet.button("record:discard", "Throw away", "", true)
+            if !told.is_empty() { add_hint(mut sheet, "record:told", told_line(told)) }
+            if number_in(now, "saves") > 0.0 { add_toggle(mut sheet, "record:tighten", "Tighten its pauses when I keep it", flag_in(now, "tighten")) }
+            add_button(mut sheet, "record:keep", "Keep", "", true)
+            add_button(mut sheet, "record:next", "Keep, and record the next", "", true)
+            add_button(mut sheet, "record:again", "Record it again", "", true)
+            add_button(mut sheet, "record:discard", "Throw away", "", true)
         }
         "recovery" => {
-            sheet.hint("record:told", told_line(told))
-            if flag_in(now, "retry") { sheet.button("record:retry", "Try again", "", true) }
-            sheet.button("record:file", "Save as a file", "", true)
-            sheet.button("record:discard", "Throw away", "", true)
+            add_hint(mut sheet, "record:told", told_line(told))
+            if flag_in(now, "retry") { add_button(mut sheet, "record:retry", "Try again", "", true) }
+            add_button(mut sheet, "record:file", "Save as a file", "", true)
+            add_button(mut sheet, "record:discard", "Throw away", "", true)
         }
         _ => {
-            if !told.is_empty() { sheet.hint("record:told", told_line(told)) }
-            sheet.button("record:open", "Record a voice", "", true)
-            sheet.button("record:files", "Save all takes as files", "", true)
+            if !told.is_empty() { add_hint(mut sheet, "record:told", told_line(told)) }
+            add_button(mut sheet, "record:open", "Record a voice", "", true)
+            add_button(mut sheet, "record:files", "Save all takes as files", "", true)
         }
     }
 }
@@ -96,7 +96,7 @@ priv fn device_choice(mut sheet: Sheet, now: std.json.DocNode) {
     let v = with_side(word_in(now, "device"))
     v.json("items", "[${std.text.join(rows, ",")}]")
     let label = in_words("Microphone", sheet.id)
-    sheet.put("choice", "record:device", label, move v)
+    add_put(mut sheet, "choice", "record:device", label, move v)
 }
 
 priv fn flag_in(n: std.json.DocNode, key: str) -> bool {
@@ -114,10 +114,10 @@ priv fn take_parts(mut sheet: Sheet, c: project.Clip) {
     let all = takes_of(c)
     if all.is_empty() { return }
     let now = playing(c) ?? all.len()
-    sheet.title("takes", "Takes")
+    add_title(mut sheet, "takes", "Takes")
     for i in 0..all.len() {
         let v = with_side(if i == now { "now" } else { clock(all[i].length) })
-        sheet.put("button", "take:${i + 1}", if all[i].name.is_empty() { all[i].media.clone() } else { all[i].name.clone() }, move v)
+        add_put(mut sheet, "button", "take:${i + 1}", if all[i].name.is_empty() { all[i].media.clone() } else { all[i].name.clone() }, move v)
     }
-    sheet.button("takeAgain", "Record it again", "", true)
+    add_button(mut sheet, "takeAgain", "Record it again", "", true)
 }

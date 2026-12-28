@@ -7,7 +7,10 @@ import { Recorder } from "../../web/voice/recorder.js";
 const project = new URLSearchParams(location.search).get("project") ?? "p";
 const log = [];
 let played = 0;
-let clickAt = 0;
+/** The click: seconds of the clock of the context that makes it. And how far that clock is behind the computer's. */
+let clickAfter = 0;
+const made = [];
+const caught = [];
 
 const answer = async (response) => {
 	const value = await response.json();
@@ -45,15 +48,31 @@ const wired = {
 			const when = context.currentTime + inSeconds;
 			tone.start(when);
 			tone.stop(when + 0.05);
-			// Asked again when it sounds: the two clocks are read together then.
-			setTimeout(() => (clickAt = Date.now() - (context.currentTime - when) * 1000), (inSeconds + 0.1) * 1000);
+			clickAfter = when * 1000;
 		};
+		// Reads the clock of the sound and that of the computer together, where the sound is made.
+		const code = `registerProcessor("clock", class extends AudioWorkletProcessor { process() { this.port.postMessage(Date.now() - currentTime * 1000); return true; } });`;
+		await context.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+		const clock = new AudioWorkletNode(context, "clock");
+		clock.port.onmessage = ({ data }) => made.push(data);
+		clock.connect(context.destination);
 		wired.unplug = () => out.stream.getTracks()[0].dispatchEvent(new Event("ended"));
 		return out.stream;
 	},
 };
 let heardWired = false;
-const recorder = new Recorder(page, { open: (asked) => openMicrophone({ ...asked, ...(heardWired && { devices: wired }) }) });
+const recorder = new Recorder(page, {
+	async open(asked) {
+		let rate = 0;
+		const heard = (piece) => {
+			if (rate) caught.push(piece.ms - (piece.frame / rate) * 1000);
+			asked.heard(piece);
+		};
+		const microphone = await openMicrophone({ ...asked, heard, ...(heardWired && { devices: wired }) });
+		rate = microphone.rate;
+		return microphone;
+	},
+});
 
 window.check = {
 	log,
@@ -65,7 +84,9 @@ window.check = {
 	click: (inSeconds) => wired.click(inSeconds),
 	unplug: () => wired.unplug(),
 	/** When the click was heard, in seconds after the film began. */
-	clicked: () => (clickAt - played) / 1000,
+	clicked: () => (Math.min(...made) + clickAfter - played) / 1000,
+	/** How much the two clocks wandered while it was recorded, in milliseconds. */
+	wandered: () => [made, caught].map((all) => Math.round(Math.max(...all) - Math.min(...all))),
 };
 await recorder.look();
 window.check.ready = true;

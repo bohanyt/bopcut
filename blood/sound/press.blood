@@ -145,6 +145,10 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
             }
             needs([], ids, "", v)
         }
+        "lineUp" => {
+            let picked = selected(ask, s)?
+            needs(["places"], picked, "", order_for("line_up", s, picked))
+        }
         "clear" => again(p, "clear", order_for("clear", s, ids))?,
         "copy" => {
             let v = feature.Values.new()
