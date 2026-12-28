@@ -203,6 +203,7 @@ test("a page hears of the small copy of a large video, and reads it beside the o
 	assert.equal(await (await fetch(`${url}/large`)).text(), "the original");
 	assert.equal((await fetch(`${url}/usual?light=1`)).status, 404);
 	assert.equal((await post({ do: "small", pause: -1 })).ok, false);
-	assert.deepEqual(await post({ do: "small", clear: true }), { ok: true, on: true, files: 0, bytes: 0, left: 0 });
+	assert.deepEqual(await post({ do: "small", on: false, clear: true }), { ok: true, on: false, files: 0, bytes: 0, left: 0 });
+	assert.deepEqual([told.length, await list()], [2, [["large", undefined], ["usual", undefined]]]);
 	assert.ok(isLarge({ kind: "video", width: 2160, height: 3840 }) && !isLarge({ kind: "video", width: 3840, height: 2160, light: { height: 360 } }));
 });

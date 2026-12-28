@@ -163,12 +163,14 @@ async function smallOf(agents, project, all) {
 }
 
 /** The small copies of all projects: how many there are, and whether they are made. */
-async function doSmall(response, small, { on, clear, pause }) {
+async function doSmall(response, { small, rooms }, project, { on, clear, pause }) {
 	if ((on !== undefined && typeof on !== "boolean") || (clear !== undefined && typeof clear !== "boolean") || (pause !== undefined && !(pause >= 0 && pause <= 600)))
 		return refuse(response, 400, "call", '"on" and "clear" are true or false, and "pause" is a number of seconds, 600 at most.');
 	if (on !== undefined) small.set({ on });
 	if (clear) await small.clear();
 	if (pause !== undefined) small.pause(pause);
+	// The page asks for the list again: that has the copies made, or tells it that there are none now.
+	if (on !== undefined || clear) rooms.tell?.(project, { e: "files" });
 	say(response, 200, { ok: true, ...(await small.state()) });
 }
 
@@ -267,7 +269,7 @@ async function takeFile(request, response, agents, project, asked) {
 async function doMessage(request, response, agents, project) {
 	const { do: asked, ...fields } = await messageOf(request, response);
 	const name = String(asked ?? "").replace(/^media\./, "");
-	if (name === "small") return doSmall(response, agents.small, fields);
+	if (name === "small") return doSmall(response, agents, project, fields);
 	if (!MESSAGES.includes(name)) return refuse(response, 400, "call", `"do" is one of: ${[...MESSAGES, "small"].join(", ")}.`);
 	let result;
 	if (name === "still") result = await agents.still(project, fields.media, fields.second);
