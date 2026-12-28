@@ -714,7 +714,7 @@ test("an edit that waits is taken back for the person who rejects it, also when 
 		assert.ok(got.ok, got.text);
 	};
 	await agents.tool("do", { ops: [{ do: "new", name: "Wait" }] });
-	await make([{ do: "place", text: "Old", duration: 4, id: "title" }, { do: "place", text: "Other", at: 4, duration: 4, id: "other" }]);
+	await make([{ do: "place", text: "Old", duration: 4, id: "title" }, { do: "place", text: "Other", start: 4, duration: 4, id: "other" }]);
 	const person = makeSeat(rooms, "wait", "person");
 	t.after(() => person.leave());
 	person.join();
@@ -739,14 +739,14 @@ test("an edit that waits is taken back for the person who rejects it, also when 
 
 	// Only its own call: what an earlier one did stays.
 	await make([{ do: "text", clip: "other", text: "Earlier" }]);
-	await make([{ do: "text", clip: "title", text: "New" }, { do: "review.note", text: "Better?", clip: "title", review: true }]);
-	assert.deepEqual(await words(), { title: "New", other: "Earlier" });
+	await make([{ do: "text", clip: "title", text: "Better" }, { do: "review.note", text: "Better?", clip: "title", review: true }]);
+	assert.deepEqual(await words(), { title: "Better", other: "Earlier" });
 	assert.deepEqual(await without("n1"), { title: "Old", other: "Earlier" });
-	assert.deepEqual(await words(), { title: "New", other: "Earlier" }, "one undo has it again");
+	assert.deepEqual(await words(), { title: "Better", other: "Earlier" }, "one undo has it again");
 
 	// All of a call as one step, and a clip that was made goes again.
-	await make([{ do: "place", text: "Made", at: 8, duration: 2, id: "made" }, { do: "review.note", text: "An end", clip: "made", review: true }], { one: true });
-	assert.deepEqual(await without("n2"), { title: "New", other: "Earlier" });
+	await make([{ do: "place", text: "Made", start: 8, duration: 2, id: "made" }, { do: "review.note", text: "An end", clip: "made", review: true }], { one: true });
+	assert.deepEqual(await without("n2"), { title: "Better", other: "Earlier" });
 
 	// The agent is gone, and its steps are known all the same.
 	const later = new Agents({ rooms, makeHost, idleAfter: 0 });
