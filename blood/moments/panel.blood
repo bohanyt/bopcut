@@ -102,8 +102,10 @@ priv fn moment_parts(mut sheet: Sheet, ask: std.json.DocNode, p: project.Project
         sheet.text("none", hint, "quiet")
         return
     }
-    let find = sheet.say("Find moments", "Cari momen")
-    sheet.text("find", find, "title")
+    if !files.is_empty() {
+        let find = sheet.say("Find moments", "Cari momen")
+        sheet.text("find", find, "title")
+    }
     let shown = std.num.min(files.len(), MOST_FILES)
     for i in 0..shown { sheet.put("button", "find:${files[i].id}", files[i].name, feature.Values.new()) }
     if files.len() > shown {

@@ -45,7 +45,7 @@ It knows nothing of what is meant. A quiet sentence that turns everything around
 
 ## How loud a recording is
 
-`web/sound/loud.js` measures it, and it comes with a message by the file's id. The same shape is asked of the server, as the thing `loud`:
+`web/sound/loud.js` measures it, and it comes with a message by the file's id. The server measures a file when a message first asks for the thing `loud`, and gives the same shape:
 
 ```json
 {"loud":{"rec":{"step":0.5,"levels":[-41,-38,-12],"quiet":[[12.3,14.1]]}}}
