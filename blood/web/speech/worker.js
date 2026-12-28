@@ -1,7 +1,7 @@
 // The worker the speech model runs in, so that the page goes on meanwhile. Whoever stops it ends the
 // worker: nothing here has to be asked to stop.
 //
-// In:  { id, do: "load", from, name } | { id, do: "doubt", sound } | { id, do: "write", sound, language }
+// In:  { id, do: "load", from, name } | { id, do: "doubt", sound } | { id, do: "write", sound, language, names }
 // Out: { id, ok: true, got } | { id, ok: false, why }
 import { Model } from "./model.js";
 
@@ -22,7 +22,7 @@ const does = {
 		return { threads: wasm.numThreads };
 	},
 	doubt: ({ sound }) => model.doubt(sound),
-	write: ({ sound, language }) => model.write(sound, language),
+	write: ({ sound, language, names }) => model.write(sound, language, names),
 };
 
 /** One after the other, in the order they came. */

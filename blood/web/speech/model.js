@@ -8,8 +8,10 @@ export const RATE = 16_000;
 export const LONGEST = 30;
 /** The words come this late, measured on 400 sentences in two languages with both models (check/speech), in seconds. */
 const LATE = 0.12;
-/** A model that writes more than this is stuck. */
-const MOST_TOKENS = 440;
+/** The model has room for so many tokens, those it is given at the start among them. */
+const MOST_TOKENS = 444;
+/** So many of them are for names at most: about 60 words. The rest is for what is said. */
+const MOST_NAMES = 200;
 
 /** The share each of `scores` has of all of them, at the places `ids`. */
 export function shares(scores, ids) {
@@ -18,6 +20,25 @@ export function shares(scores, ids) {
 	let sum = 0;
 	for (const score of scores) sum += Math.exp(score - top);
 	return ids.map((id) => Math.exp(scores[id] - top) / sum);
+}
+
+/**
+ * The chance of each word: that of its least likely token. `letters` is `[[token, chance]]` in the order they were
+ * written, `decode` makes the text of some tokens. A letter of several tokens belongs to the word it ends in.
+ */
+export function chancesOf(words, letters, decode) {
+	const bare = (text) => text.replace(/\s+/g, "").length;
+	const ends = [];
+	for (const word of words) ends.push((ends.at(-1) ?? 0) + bare(word));
+	const out = words.map(() => 1);
+	const tokens = [];
+	let at = 0;
+	for (const [token, chance] of letters) {
+		tokens.push(token);
+		while (at < ends.length - 1 && ends[at] <= bare(decode(tokens.slice(0, -1)))) at += 1;
+		if (at < out.length) out[at] = Math.min(out[at], chance);
+	}
+	return out;
 }
 
 export class Model {
@@ -57,35 +78,46 @@ export class Model {
 		return { nobody: says ? nobody : null, languages: all.slice(0, 5) };
 	}
 
-	/** The words of `sound` in `language`: `{ words: [[text, start, end]], sure }`, `sure` the mean log of the chances of what it wrote. */
-	async write(sound, language) {
+	/**
+	 * The words of `sound` in `language`: `{ words: [[text, start, end, chance]], sure }`. `chance`, from 0 to 1, is
+	 * that of the least likely part of the word, `sure` the mean log of the chances of all it wrote. `names` is a
+	 * text with names and words that may be said, so that they are written like that.
+	 */
+	async write(sound, language, names = "") {
 		const { LogitsProcessor, LogitsProcessorList } = this.#lib;
-		let sum = 0;
-		let count = 0;
+		const { model, tokenizer } = this.#speaks;
+		const taken = [];
 		let last = null;
 		// Asked before each token, it learns then which one was taken the last time.
 		class Sure extends LogitsProcessor {
 			_call(ids, logits) {
-				const taken = Number(ids[0].at(-1));
-				if (last) {
-					sum += Math.log(Math.max(shares(last, [taken])[0], 1e-10));
-					count += 1;
-				}
+				const token = Number(ids[0].at(-1));
+				if (last) taken.push([token, Math.max(shares(last, [token])[0], 1e-10)]);
 				last = Float32Array.from(logits.data);
 				return logits;
 			}
 		}
 		const watch = new LogitsProcessorList();
 		watch.push(new Sure());
-		const { chunks = [] } = await this.#speaks(sound, { language: language === "jv" ? "jw" : language, task: "transcribe", return_timestamps: "word", logits_processor: watch, max_new_tokens: MOST_TOKENS });
+		const { decoder_start_token_id: start, lang_to_id, task_to_id } = model.generation_config;
+		const spoken = language === "jv" ? "jw" : language;
+		const first = [start, lang_to_id[`<|${spoken}|>`], task_to_id.transcribe];
+		if (names) {
+			const own = tokenizer.encode(` ${names.trim()}`, { add_special_tokens: false }).slice(0, MOST_NAMES);
+			first.unshift(...tokenizer.encode("<|startofprev|>", { add_special_tokens: false }), ...own);
+		}
+		const { chunks = [] } = await this.#speaks(sound, { language: spoken, task: "transcribe", return_timestamps: "word", logits_processor: watch, decoder_input_ids: first, max_new_tokens: MOST_TOKENS - first.length });
 		const long = sound.length / RATE;
+		// The marks for the time come after the letters, and are no words.
+		const letters = taken.filter(([token]) => token < start - 1);
+		const chances = chancesOf(chunks.map(({ text }) => text), letters, (tokens) => tokenizer.decode(tokens, { skip_special_tokens: true }));
 		const words = chunks
-			.map(({ text, timestamp: [start, end] }) => {
-				const from = Math.max(0, (start ?? 0) - LATE);
-				return [text.trim(), from, Math.max(from + 0.02, Math.min(end ?? long, long) - LATE)];
+			.map(({ text, timestamp: [from, to] }, i) => {
+				const begins = Math.max(0, (from ?? 0) - LATE);
+				return [text.trim(), begins, Math.max(begins + 0.02, Math.min(to ?? long, long) - LATE), chances[i]];
 			})
-			.filter(([text, start]) => text && start < long);
-		return { words, sure: count ? sum / count : 0 };
+			.filter(([text, from]) => text && from < long);
+		return { words, sure: taken.length ? taken.reduce((sum, [, chance]) => sum + Math.log(chance), 0) / taken.length : 0 };
 	}
 
 	async close() {

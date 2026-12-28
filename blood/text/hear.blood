@@ -59,6 +59,11 @@ priv fn ask_to_hear(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
         for i in 0..all.len() { if !out[i] { kept.push(all[i].clone()) } }
         all = move kept
     }
+    said_to_hear(ask, all, language)
+}
+
+/// The answer that names what lacks its words. With `"needs"` it is for the engine.
+priv fn said_to_hear(ask: std.json.DocNode, all: Vec<Source>, language: str) -> feature.Reply {
     let v = feature.Values.new()
     let rows: Vec<str> = []
     let gone: Vec<str> = []

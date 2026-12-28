@@ -58,7 +58,7 @@ Different from the first editor: it hears the mix of the timeline, here each fil
 
 ## The Text tab
 
-`panel.blood` says what stands in it, `press.blood` what a press does: the step of a message, as a person's. In the bin: a text, a title, captions, styles, templates. In the settings, while a text is selected: its words, font, size, color, place, styles, how it comes and goes, and the rest behind "more". What changes the look of a caption changes all captions of its track, but those a person switched to "Change only this caption" (`text.alone` on the clip). "Add captions" reads `"words"`, the words of each file by the file's id.
+`panel.blood` says what stands in it, `press.blood` what a press does: the step of a message, as a person's. In the bin: a text, a title, captions, styles, templates. In the settings, while a text is selected: its words, font, size, color, place, styles, how it comes and goes, and the rest behind "more". What changes the look of a caption changes all captions of its track, but those a person switched to "Change only this caption" (`text.alone` on the clip). "Add captions" reads `"words"`, the words of each file by the file's id, and `"heard"`. What is not heard yet comes back as `"needs":["heard"]` with `"hear"`, `"seconds"` and `"language"`, as from `text.hear`, and nothing changes. The page has the engine listen (`web/speech/README.md`) and sends the same press again, with the files that could not be heard in `"without"`. The panel has the spoken language (`text.language`) and, when a song or a second recording plays too, a switch for each file ("Listen to").
 
 ## What is held by a test
 
@@ -95,6 +95,7 @@ Different from the first editor: it hears the mix of the timeline, here each fil
 | A template that was very short is whole again (#2281) | `template_tests` "a short template is whole again" |
 | Another frame | `template_tests` "a template is laid out again" |
 | The Text tab: what it shows, and each press | `panel_tests` |
+| Captions in one press: the engine listens when words are missing; language and files that are listened to | `panel_tests` "captions are made of the words", "the language that is spoken" |
 | The guides for agents | `guide_tests` runs each of their lines |
 | Refusals in one line, and nothing stops the module | the tests "refusals of …", `template_tests` "no message stops the module" |
 

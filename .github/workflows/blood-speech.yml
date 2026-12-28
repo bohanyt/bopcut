@@ -21,17 +21,17 @@ defaults:
 
 jobs:
   measure:
-    name: speech, ${{ matrix.size }} on ${{ matrix.set }}${{ matrix.noise && ' with noise' }}
+    name: speech, ${{ matrix.size }} on ${{ matrix.set }}${{ matrix.way && format(' with {0}', matrix.way) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        size: [small, base]
-        set: [id_id, en_us]
-        noise: ['']
         include:
-          - { size: small, set: id_id, noise: noise }
+          # Measured before: base, en_us and the way noise. Put back what a change may touch.
+          - { size: small, set: id_id, way: '' }
+          - { size: small, set: id_id, way: names }
+          - { size: small, set: id_id, way: found }
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -64,13 +64,13 @@ jobs:
           PLAYWRIGHT: ${{ runner.temp }}/driver/node_modules/playwright-core/index.mjs
           SIZE: ${{ matrix.size }}
           SET: ${{ matrix.set }}
-          NOISE: ${{ matrix.noise }}
-        run: node measure.mjs "$RUNNER_TEMP/clips" "$RUNNER_TEMP/models" "$SIZE" "${SET%_*}" $NOISE
+          WAY: ${{ matrix.way }}
+        run: node measure.mjs "$RUNNER_TEMP/clips" "$RUNNER_TEMP/models" "$SIZE" "${SET%_*}" $WAY
 
       - name: Keep what was heard
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: heard-${{ matrix.size }}-${{ matrix.set }}${{ matrix.noise }}
+          name: heard-${{ matrix.size }}-${{ matrix.set }}${{ matrix.way }}
           path: ${{ runner.temp }}/clips/result.json
           retention-days: 14
