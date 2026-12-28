@@ -66,6 +66,8 @@ test "a short from a recording: place, split, delete, a title, volume, transform
     assert send(mut c, "delete", r#"{"clip":"a1"}"#) == r#"ok {"deleted":"a1"}"#
     assert send(mut c, "read", "{}") == "{\"scene\":\"s\",\"clips\":1,\"duration\":4}\nscene s: 1080 x 1920, 4 s, gaps on main close\ntrack main (main), clips: take video 0-4 of rec from 30"
     assert send(mut c, "place", r#"{"text":"WAIT FOR IT","duration":2,"id":"hook"}"#) == r#"ok {"clip":"hook"}"#
+    // It stays inside the frame, however long its words are.
+    assert c.project.scenes[0].clips_where({ k => k.params.number("fit.width") == .Some(810.0) && k.params.number("fit.lines") == .Some(3.0) }).len() == 1
     assert send(mut c, "volume", r#"{"clip":"take","db":-6}"#) == r#"ok {"clip":"take"}"#
     assert send(mut c, "transform", r#"{"clip":"take","scale":1.5,"y":-100}"#) == r#"ok {"clip":"take"}"#
     assert send(mut c, "trim", r#"{"clip":"take","end":3}"#) == r#"ok {"clip":"take"}"#

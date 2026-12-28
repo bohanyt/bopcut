@@ -352,7 +352,13 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
     c.name = if named is .Some(name) { name.clone() } else if shows_words { short(words) } else { "" }
     // The name an agent finds it by. It also says that an agent made it: what a person changes on it later is theirs.
     c.agent_id = .Some(if id.is_empty() { "agent" } else { id.clone() })
-    if shows_words { c.params.set("content", .Text(words.clone())) }
+    if shows_words {
+        c.params.set("content", .Text(words.clone()))
+        // Its letters have the usual size, and get smaller where the words would leave the frame.
+        let frame = s.canvas ?? p.settings.canvas
+        c.params.set("fit.width", .Number(std.f64.round(frame.width * if frame.height > frame.width { 0.75 } else { 0.8 })))
+        c.params.set("fit.lines", .Number(3.0))
+    }
     let fill = fill_in(ask)?
     if !(fill is .No) && (shows_words || is_sound(c)) { return feature.refuses("\"fill\" is for a video or an image. Leave it out.") }
     if fill is .Named { part } && part != .Whole { c = place.over_part(c, file_size(ask)?, s.canvas ?? p.settings.canvas, part, (0.5, 0.5)) } else if !(fill is .No) {

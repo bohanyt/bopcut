@@ -654,7 +654,7 @@ test("the protocol over a process's input and output, with the projects in that 
 	assert.match(got.content[0].text, /^project my-short\nscene s: 1080 x 1920, 17\.5 s, gaps on main close\n/);
 	assert.match(got.content[0].text, /hook text 0-2 "WAIT FOR IT"/);
 	got = await chat.tool("check");
-	assert.ok(got.content[0].text.startsWith(unbrought('2 clips play it, the first is "take"')) && !got.isError, got.content[0].text);
+	assert.deepEqual(got, { content: [{ type: "text", text: unbrought('2 clips play it, the first is "take"') }], isError: false });
 	// A line that is no message is told, and the next one is answered.
 	chat.write("this is no JSON\n");
 	const bad = JSON.parse(await chat.line((line) => line.includes("-32700")));
