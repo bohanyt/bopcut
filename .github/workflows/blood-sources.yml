@@ -51,13 +51,14 @@ jobs:
       - name: Install the browser driver, the file reader, fonts and a software Vulkan
         run: |
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0
-          # A mirror that hangs is given up and asked once more.
-          for try in 1 2; do
+          # A mirror that hangs is given up and asked again.
+          for try in 1 2 3; do
             sudo timeout 60 apt-get update > /dev/null || true
             sudo timeout 150 apt-get install -y --no-install-recommends fonts-liberation fonts-noto-core fonts-noto-color-emoji mesa-vulkan-drivers libvulkan1 ffmpeg > /dev/null && break || true
           done
           fc-cache -f > /dev/null || true
           google-chrome --version || true
+          command -v ffmpeg > /dev/null || { echo "::error::The packages could not be installed: their mirror did not answer."; exit 1; }
           ffmpeg -version | head -1 || true
 
       - name: Make the media

@@ -142,7 +142,62 @@ if (fs.existsSync(new URL("../../picture/cutout.blood", import.meta.url))) {
 	} finally {
 		await chrome.close();
 	}
+	await edges();
 } else console.log("       the module does not hand out cutouts yet: no project is drawn with one");
+
+/**
+ * Where the edge of a cutout lies: a white shape on black that jumps about, its cutout, and green behind. A clip that is
+ * cropped, mirrored, kept steady, turned, all of that; and the preview at half size against the picture of an export.
+ */
+async function edges() {
+	const [WIDE, HIGH] = [200, 150];
+	const jump = (n) => [12 * (n % 5), 9 * (n % 4)];
+	const shape = "format=gray,geq=lum='255*between(X,180+12*mod(N,5),379+12*mod(N,5))*between(Y,90+9*mod(N,4),239+9*mod(N,4))'";
+	make(["-f", "lavfi", "-i", `color=black:s=640x360:r=30:d=5,${shape}`, ...h264, "-crf", "12", "-g", "60", media("shape.mp4")]);
+	make(["-i", media("shape.mp4"), ...vp9, "-g", "30", media("shape-kept.webm")]);
+	make(["-i", media("shape.mp4"), "-vf", "scale=320:180:flags=area", ...vp9, "-g", "30", media("shape-half.webm")]);
+	// What keeps it steady: against its jumps, and all of it turned by 3 degrees and a tenth larger.
+	const [c, s] = [Math.cos(Math.PI / 60), Math.sin(Math.PI / 60)];
+	const back = ([x, y]) => [y * s - x * c, -x * s - y * c].map((by) => Math.round((by / 640) * 60000));
+	const moves = Int16Array.from(Array.from({ length: 150 }, (_, n) => [...back(jump(n)), 3 * 500, 0]).flat());
+	const steady = { "steady.like": "light", "steady.media": "shape.mp4", "steady.size": 1.1, "steady.moves": `s1:30:0:${16 / 9}:${Buffer.from(moves.buffer).toString("base64")}` };
+	const mirrored = { "transform.scaleX": -1, "transform.scaleY": -1 };
+	const turned = { "transform.rotate": 20, "transform.scaleX": 0.7, "transform.scaleY": 0.7, "transform.positionX": 40, "transform.positionY": -20 };
+	const crop = [{ id: "crop", type: "rectangle", params: { placeCrop: true, centerX: -0.15, centerY: 0.02, width: 0.4, height: 0.6, feather: 0, rotation: 0, inverted: false } }];
+	const cases = [["as it is", {}], ["cropped", {}, { masks: crop }], ["mirrored both ways", mirrored], ["kept steady", steady], ["turned and smaller", turned], ["all of that", { ...steady, ...turned, "transform.scaleX": -0.7 }, { masks: crop }], ["a cutout half as large", { "cutout.masks": "shape-half.webm 0 5" }]];
+	const FRAMES = [3, 10, 17];
+	const filmOf = (more) => {
+		const main = cases.map(([, params, rest = {}], i) => {
+			const made = video(`e${i}`, i, 1, 0, { mediaId: "shape.mp4", sourceDuration: 5 * T, ...rest });
+			return { ...made, params: { ...made.params, "cutout.media": "shape.mp4", "cutout.masks": "shape-kept.webm 0 5", ...params, ...more } };
+		});
+		return project({ seconds: cases.length, main, words: null, audio: [] }).replace('"#000000"', '"#00ff00"');
+	};
+	const { chrome, tab, said } = await open("edge.html", { gpu: true });
+	try {
+		const files = ["shape.mp4", "shape-kept.webm", "shape-half.webm"].map((id) => ({ id, width: id.includes("half") ? 320 : 640, height: id.includes("half") ? 180 : 360, silent: true }));
+		const times = cases.flatMap((_, i) => FRAMES.map((n) => i + (n + 0.5) / 30));
+		const { out, notes } = await tab.evaluate((x) => window.check.edges(x), { cut: filmOf({}), whole: filmOf({ "cutout.off": true }), files, times });
+		const of = (i) => out.slice(i * FRAMES.length, (i + 1) * FRAMES.length);
+		const most = (list, key) => Math.max(...list.map((one) => one[key].most));
+		const tell = (list, key) => `${most(list, key).toFixed(2)} (${(list.reduce((sum, one) => sum + one[key].mean, 0) / list.length).toFixed(2)} in the mean)`;
+		for (const [i, [name]] of cases.entries()) {
+			const list = of(i);
+			t.check(list.every((one) => one.exact.points > 300) && ["exact", "half", "preview"].every((key) => most(list, key) < 1), `the edge of a cutout, ${name}: within a pixel of the edge in the picture`, `at most ${tell(list, "exact")}; the preview at half size ${tell(list, "half")}, and ${tell(list, "preview")} from the export; ${list[0].exact.points} points, shape at ${list.map((one) => one.box?.map((x) => x.toFixed(1)).join(" ")).join(" | ")}`);
+		}
+		// That the clips are what their names say.
+		const near = (a, b) => a && b && a.every((x, k) => Math.abs(x - b[k]) < 1);
+		const [plain, cropped, flipped, held] = [0, 1, 2, 3].map((i) => of(i).map((one) => one.box));
+		const isRight = plain.every(([l, top, r, b], k) => near([l, top, r, b], [180 + jump(FRAMES[k])[0], 90 + jump(FRAMES[k])[1], 180 + WIDE + jump(FRAMES[k])[0], 90 + HIGH + jump(FRAMES[k])[1]]) && near(flipped[k], [640 - r, 360 - b, 640 - l, 360 - top]) && cropped[k][2] < r - 5 && near(held[k], held[0]));
+		t.check(isRight && !near(plain[0], plain[1]) && out.every((one) => one.size === 320) && !notes.length, "and each clip lies as it should", JSON.stringify(notes));
+		const bad = said.filter((line) => /Uncaught|Unhandled|invalid/i.test(line));
+		t.check(!bad.length, "the edges: nothing failed unseen", bad.slice(0, 3).join(" | "));
+	} catch (e) {
+		t.fail(`the edges: ${String(e?.stack ?? e).slice(0, 900)}`);
+	} finally {
+		await chrome.close();
+	}
+}
 server.close();
 console.log(t.failed ? `${t.failed} failed` : "all passed");
 process.exit(t.failed ? 1 : 0);
