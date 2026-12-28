@@ -1,0 +1,140 @@
+/// What the engine wrote down made into the words of the file: without what it made up, none twice where two parts meet,
+/// and each only as long as the voice.
+namespace text
+
+/// The model is this unsure of its words and this sure that nobody speaks: then it made them up.
+priv const MADE_UP: f64 = 0.6
+priv const UNSURE: f64 = -1.0
+/// A word this far from the voice on both sides is made up, in seconds.
+priv const FAR: f64 = 0.5
+/// Shorter than this is no pause.
+priv const LEAST_PAUSE: f64 = 0.18
+/// A model that is stuck says the same over and over: more often than this in a row nobody does.
+priv const OFTEN: u64 = 4
+
+/// For the engine: `"segments"` of what it heard, as `[{"nobody":0.1,"sure":-0.3,"words":[["so",0.5,0.8]]}]` in seconds
+/// of the file, and the part `"from"` to `"until"` they are kept of. Answers what `media.words` takes.
+priv fn clean_heard(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
+    let from = field_number(ask, "from")? ?? 0.0
+    let until = field_number(ask, "until")? ?? FOREVER
+    let list = ask.get("segments") ?? fail stop("\"segments\" is what was heard, as [{\"words\":[[\"so\",0.5,0.8]]}].")
+    let pauses: Vec<Stretch> = []
+    if feature.has(ask, "levels") {
+        let l = levels_from(ask)?
+        pauses = l.pauses(l.pause_line(), LEAST_PAUSE)
+        // Nobody was heard before the first number and after the last one either.
+        for q in mut pauses {
+            if q.from <= l.from + 0.0001 { q.from = 0.0 - FOREVER }
+            if q.to >= l.end() - 0.0001 { q.to = FOREVER }
+        }
+    }
+    let kept: Vec<project.Word> = []
+    let dropped: u64 = 0
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        if !n.is_object() { continue }
+        let raw = raw_words(n)
+        let nobody = field_number(n, "nobody")? ?? 0.0
+        let sure = field_number(n, "sure")? ?? 0.0
+        if (nobody > MADE_UP && sure < UNSURE) || is_noise(joined(raw)) { dropped += raw.len(); continue }
+        for w in raw {
+            let middle = (w.start + w.end) / 2.0
+            if middle < from || middle >= until || is_mark(w.text) { continue }
+            if fit_to_voice(w, pauses) is .Some(fitted) { kept.push(fitted.clone()) } else { dropped += 1 }
+        }
+    }
+    let words = tidied(kept)
+    let once = without_loops(words)
+    dropped += words.len() - once.len()
+    let v = feature.Values.new()
+    v.json("words", "[${std.text.join(["[${feature.quoted(w.text)},${num(w.start)},${num(w.end)}]" for w in once], ",")}]")
+    v.json("heard", "[[${num(from)},${num(until)}]]")
+    if dropped > 0 { v.count("dropped", dropped) }
+    feature.says(v)
+}
+
+/// The levels of what was heard, which begins before the part whose words are kept: `"hear"` says where.
+priv fn levels_from(ask: std.json.DocNode) -> Levels fails { Stop } {
+    let l = levels_of(ask)?
+    if ask.get("hear") is .Some(x) { if x.is_array() { if x.at(0) is .Some(a) { l.from = a.as_f64() ?? l.from } } }
+    l
+}
+
+priv fn raw_words(n: std.json.DocNode) -> Vec<project.Word> {
+    let out: Vec<project.Word> = []
+    let list = n.get("words") ?? return out
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(w) {
+        if !w.is_array() { continue }
+        let said: Option<str> = if w.at(0) is .Some(x) { x.as_str() } else { .None }
+        let start: Option<f64> = if w.at(1) is .Some(x) { x.as_f64() } else { .None }
+        let end: Option<f64> = if w.at(2) is .Some(x) { x.as_f64() } else { .None }
+        let text = said ?? continue
+        let a = start ?? continue
+        let b = end ?? continue
+        if text.trim().is_empty() || !(a >= 0.0 && a < FOREVER && b < FOREVER) { continue }
+        out.push(project.Word { text: "${text.trim()}", start: a, end: std.f64.max(a, b) })
+    }
+    out
+}
+
+/// What a recogniser writes for a sound that is no word: "[Music]", "(laughs)", "*sighs*".
+priv fn is_noise(text: str) -> bool {
+    let t = text.trim()
+    if t.len() < 3 { return false }
+    (t.starts_with("[") && t.ends_with("]")) || (t.starts_with("(") && t.ends_with(")")) || (t.starts_with("*") && t.ends_with("*")) || (t.starts_with("♪") && t.ends_with("♪"))
+}
+
+/// Only signs, such as a note or a dash.
+priv fn is_mark(text: str) -> bool {
+    let left = text.clone()
+    for sign in [".", ",", "!", "?", "-", "–", "—", "…", "♪", "♫", "*", "\"", "'", "(", ")", "[", "]", ":", ";"] { left = left.replace(sign, "") }
+    left.trim().is_empty()
+}
+
+/// The word without the pauses the model let it last over. None for one that lies in a pause, far from any voice.
+priv fn fit_to_voice(w: project.Word, pauses: Vec<Stretch>) -> Option<project.Word> {
+    let start = w.start
+    let end = w.end
+    for q in pauses {
+        if q.to <= start || q.from >= end { continue }
+        if start >= q.from + FAR && end <= q.to - FAR { return .None }
+        if start < q.from && end > q.to {
+            // Voice on both sides: the word is on the side where more of it is.
+            if q.from - start >= end - q.to { end = q.from } else { start = q.to }
+        } else if start < q.from { end = q.from } else if end > q.to { start = q.to }
+    }
+    .Some(project.Word { text: w.text.clone(), start, end: std.f64.max(end, start) })
+}
+
+/// Whether the `n` words from `a` on are those from `b` on.
+priv fn same_again(keys: Vec<str>, a: u64, b: u64, n: u64) -> bool {
+    if b + n > keys.len() { return false }
+    for k in 0..n { if keys[a + k] != keys[b + k] { return false } }
+    true
+}
+
+/// Without the rounds of a model that got stuck: a phrase said more than `OFTEN` times in a row stays once, a single word
+/// as often as somebody may say it.
+priv fn without_loops(words: Vec<project.Word>) -> Vec<project.Word> {
+    let keys = [key_of(w.text) for w in words]
+    let gone: Vec<bool> = [false for _w in words]
+    let i: u64 = 0
+    while i < words.len() {
+        let skip: u64 = 1
+        for n in 1..9 {
+            let times: u64 = 1
+            while same_again(keys, i, i + times * n, n) { times += 1 }
+            if times <= OFTEN { continue }
+            let stay = if n == 1 { OFTEN } else { n }
+            for k in i + stay..i + times * n { gone[k] = true }
+            skip = times * n
+            break
+        }
+        i += skip
+    }
+    let out: Vec<project.Word> = []
+    for k in 0..words.len() { if !gone[k] { out.push(words[k].clone()) } }
+    out
+}

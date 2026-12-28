@@ -20,6 +20,8 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | `text.save` | `clip`, `name`, `default` | Keeps the look of a text under a name. `default` chooses it for new texts and captions |
 | `text.forget` | `name` | Takes a saved style away |
 | `text.caption` | `words`; `clip`, `media` or `timeline`; `count` (3), `style`, `track`, `fillers`, `replace`, a look | Captions a recording |
+| `text.hear` | `clips`, or `file` with `from` and `to`; `language`, `without`, `again` | Which seconds of which files still have to be heard: `"hear":[{"media","name","from","until"}]`. With `"needs":["heard"]` the engine in the page hears them. `without` names files not to listen to |
+| `text.speech`, `text.heard` | see "Captions from speech" | For that engine, not for agents |
 | `text.count` | `count`, `clip`, `track` | Shares the words out again, at most so many in a caption |
 | `text.list` | `clip`, `track`, `from`, `to` | A line for each text: `cap-1 0.5-1.5: Hello there.`, words that matter in stars |
 | `text.fix` | `heard` and `written`, or `fixes`: `[["their","there"]]` | Writes a word another way wherever it was heard |
@@ -44,6 +46,14 @@ Every message may name a `scene`. `"over":true` changes what a person set, `"per
 
 **Captions** end after `count` words, at the end of a sentence, at a pause of half a second, and where a recording goes on with another part of its file, so that a pause that was cut out counts too. No word is taken to last longer than 1.5 s, so one that lasts up to the next hides no pause. A list of phrases ("okay so today" as one item) keeps each as a caption of its own; one longer than `count` becomes a few of about the same length. With `timeline` and `replace` the new captions take the place of all captions of their track in that time, with `clip` or `media` of those of that recording and of no recording. Something else there refuses it by name. One that nothing follows stays at least 0.8 s. They belong to their recording and follow it. Their lower edge is 0.45 of the frame's height below its middle, 0.3 in a tall frame, however many lines they have, until somebody gives them a `y`. How many lines that is, is worked out from about how wide bold letters are (`low.blood`), since nobody measures letters here: near the edge of a line it can be one off.
 
+**Captions from speech.** Three messages that change nothing hold the rules; the engine (`web/speech/`) only measures and runs the model.
+
+1. `text.hear` says what is to be heard: the parts of each file that clips play and half a second around them, without what was heard before (`"heard":{"take-1":[[0,60]]}`; words that came without it are those of the whole file). Left out: sounds of the library, what is muted or hidden, songs whose beats are known, files in which nobody spoke, and those a person said no to (`text.listen.FILE` in `Project.data`: `yes` or `no`). When nothing but music plays, it is heard. The language is that of the message, or `text.language` in `Project.data`, or it is found.
+2. `text.speech` with `from`, `step`, `levels` (dB, a number for every `step` seconds), `length` of the file and `spent` (seconds spent asking) answers `"ask":[[0,10]]`: the model is asked how sure it is that nobody speaks there. The same message comes again with `"doubts":[[0,10,0.6]]`, until it answers `"write":[{"from","until","hear":[a,b]}]`: parts of at most 28 s, cut where it is quiet, each heard a second further on both sides. `"asks":false` for a model that can't say it.
+3. `text.heard` with a part's `from`, `until` and `hear`, its `levels`, and `"segments":[{"nobody","sure","words":[["so",0.5,0.8]]}]` answers `"words"` and `"heard"` as `media.words` takes them. A word goes with the part its middle is in. Dropped: segments with `nobody` over 0.6 and `sure` under -1, a word in a pause half a second from the voice, marks for sounds ("[Music]"), and a phrase said more than four times in a row. A word that lasts over a pause ends where the voice does.
+
+Different from the first editor: it hears the mix of the timeline, here each file is heard by itself. So a file is heard once, its words follow its clips, and agents read the same words. Two voices in two files at once are written apart. In a quiet recording a pause is lower than -40 dB: 25 dB under its loud parts.
+
 **Saved styles** are in the data of the project (`text.saved.NAME`, and `text.default` for the one new texts get), so they stay when a text goes. A project from before has them on its texts: they are read there, and the next save or forget brings them over.
 
 ## The Text tab
@@ -61,6 +71,11 @@ Every message may name a `scene`. `"over":true` changes what a person set, `"per
 | Words to captions, breaks, the look for the frame | `caption_tests` "a recording is captioned", "without a style", "a caption has at most count words" |
 | Words of a trimmed or faster clip | `caption_tests` "times are seconds of the file" |
 | Captions follow a move, a cut and a speed | `caption_tests` "captions follow their recording" |
+| Only what clips play is heard, once; faster clips | `hear_tests` "only what the clips play", "a clip played faster" |
+| Captions leave music out (#2266), a person's choice | `hear_tests` "music with its beats found", "what is muted" |
+| Captions only where somebody speaks (#2272) | `speech_tests` "speech is found between music", "silence is not asked about", "what the model can't be asked", "a word that the pieces cut in two" |
+| Long recordings in parts, no word twice or cut | `speech_tests` "long speech is cut", "a word belongs to the part" |
+| Made-up words dropped, word edges at the pauses (L004) | `speech_tests` "what the model made up", "a word is as long as the voice" |
 | Not captioned twice; new ones for old ones, whose they are | `caption_tests` "the same words", "captions with times of the timeline" |
 | Pauses that were cut out, or that a long word hides | `caption_tests` "a pause that was cut out" |
 | Phrases stay whole | `caption_tests` "phrases are captions of their own" |
@@ -88,7 +103,9 @@ Not in this package:
 | Behaviour | Why |
 |---|---|
 | Typing sound (#2268, #2278) | It makes sound files. This package has no files |
-| Captions only where somebody speaks (#2272), music left out (#2266) | The recogniser decides that, before there are words |
+| Hearing itself, and where the model comes from | `web/speech/` and `server/models.js` |
+| Words that are said inside a compound clip | `text.caption` captions the clips of one scene; open the compound clip |
+| A list of names for the recogniser | `text.fix` puts them right after |
 | Snap to words (#2265) | `timeline` has it (`snap.blood`) |
 | Turned text (#2261), how letters look | `picture` and the player |
 | A full disk (#2264) | The server saves |

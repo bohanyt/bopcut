@@ -6,6 +6,10 @@ With "timeline":true and no clip, the times are seconds of the timeline:
 {"do":"text.caption","timeline":true,"words":[["Wait",3,3.4],["here.",3.4,4]]}
 "count": most words in a caption (3). A phrase stays a caption of its own. "replace":true makes them anew.
 The look goes in the same message: "style" (see text.styles), "size", "color", "y".
+== text.hear
+Which seconds of the recordings have no words yet. The editor hears them while the project is open in it; then send text.caption:
+{"do":"text.hear"}
+"language":"id" is what is spoken; left out, it is found. "clips" for some of them, or "file" with "from" and "to".
 == text.mark
 Colours single words that matter, in all captions, or with "clip" or "track" only there:
 {"do":"text.mark","words":["saw","that"],"color":"#ff3b30"}

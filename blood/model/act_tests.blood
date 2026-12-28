@@ -49,7 +49,7 @@ test "a saved pose and saved lights come back by their names" {
 
 test "a hit lands on a picture, and brings a word over the head and a sound that begin right there" {
     let c = two_of_them()
-    let line = r#"{"scene":"stage","media":[{"id":"m-thud","name":"thud.wav","seconds":0.4}],"actions":[{"who":"ann","do":"hit","at":"Ben","when":2.01,"text":"BAM","sound":"thud.wav"}]}"#
+    let line = r#"{"scene":"stage","media":[{"id":"m-thud","name":"thud.wav","length":0.4}],"actions":[{"who":"ann","do":"hit","at":"Ben","when":2.01,"text":"BAM","sound":"thud.wav"}]}"#
     let said = send(mut c, "act", line)
     assert said.contains(r#"{"who":"ann","do":"hit","at":"ben","when":2,"text":"BAM","sound":"m-thud"}"#) && said.contains("\"people\":[\"ann\",\"ben\"]")
     assert clip(c, "stage-hit-1").id == ""

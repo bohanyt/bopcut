@@ -1,0 +1,127 @@
+/// Where somebody speaks, with a stand-in for the model, and what is made of the words that were heard.
+namespace text
+
+/// A steady sound of `long` seconds, a number for every tenth of a second: music at -14 dB, speech at -8 dB in `spoken`.
+priv fn loudness(long: f64, spoken: Vec<(f64, f64)>) -> Vec<f64> {
+    let out: Vec<f64> = [-14.0 for _i in 0..(long * 10.0).to_u64()]
+    for (from, to) in spoken { for i in (from * 10.0).to_u64()..(to * 10.0).to_u64() { out[i] = -8.0 } }
+    out
+}
+
+priv fn as_row(all: Vec<f64>) -> str { std.text.join([num(x) for x in all], ",") }
+
+/// Asks and answers until it is known where somebody speaks. The stand-in hears speech where it lasts half a second in
+/// what it is given, and is a little unsure over long music. Answers the parts, and how often it was asked.
+priv fn spoken_in(db: Vec<f64>, more: str) -> (str, u64) {
+    let c = tall()
+    let doubts: Vec<str> = []
+    for _round in 0..100 {
+        let said = send(mut c, "speech", "{\"step\":0.1,\"levels\":[${as_row(db)}],\"doubts\":[${std.text.join(doubts, ",")}]${more}}")
+        let doc = std.json.Doc.parse(std.text.split(said, "\n")[0]) catch { _bad => return (said, 0) }
+        if doc.root().get("ask") is .Some(list) {
+            for x in stretches_in(list) {
+                let loud: u64 = 0
+                for i in std.f64.round(x.from * 10.0).to_u64()..std.f64.round(x.to * 10.0).to_u64() { if db[i] > -10.0 { loud += 1 } }
+                let nobody = if loud >= 5 { 0.1 } else if x.long() > 2.0 { 0.6 } else { 0.9 }
+                doubts.push("[${num(x.from)},${num(x.to)},${num(nobody)}]")
+            }
+            continue
+        }
+        let list = doc.root().get("write") ?? return (said, 0)
+        let out: Vec<str> = []
+        for i in 0..list.len() {
+            let one = list.at(i) ?? continue
+            let from = if one.get("from") is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
+            let until = if one.get("until") is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
+            out.push("${num(from)}-${num(until)}")
+        }
+        return (std.text.join(out, " "), doubts.len())
+    }
+    ("it asks for ever", 0)
+}
+
+test "speech is found between music, to the piece it starts and stops in" {
+    assert spoken_in(loudness(60.0, [(3.0, 5.0), (45.0, 46.0)]), "").0 == "1.5-6.5 43.5-46.5"
+    assert spoken_in(loudness(40.0, [(14.0, 32.0)]), "").0 == "13.5-32.5"
+    assert spoken_in(loudness(28.0, []), "").0 == ""
+}
+
+test "silence is not asked about, and neither is a voice with nothing under it" {
+    let nothing: Vec<f64> = [-90.0 for _i in 0..300]
+    let quiet = spoken_in(nothing, "")
+    assert quiet.0 == "" && quiet.1 == 0
+    let voice = loudness(26.0, [])
+    let at: u64 = 10
+    while at < 260 { for k in 0..3 { if at + k < 260 { voice[at + k] = -100.0 } }; at += 20 }
+    let alone = spoken_in(voice, "")
+    assert alone.0 == "0-26" && alone.1 == 0
+}
+
+test "what the model can't be asked any more counts as speech" {
+    let song = loudness(28.0, [])
+    assert spoken_in(song, ",\"spent\":61").0 == "0-28" && spoken_in(song, ",\"spent\":61,\"length\":400").0 == ""
+    assert spoken_in(song, ",\"asks\":false").0 == "0-28"
+}
+
+test "a word that the pieces cut in two keeps its whole window, and no answer keeps all" {
+    let c = tall()
+    let song = as_row(loudness(10.0, []))
+    let pieces = "[0,2,0.95],[2,4,0.95],[4,6,0.95],[6,8,0.95],[8,10,0.95]"
+    assert send(mut c, "speech", "{\"step\":0.1,\"levels\":[${song}],\"doubts\":[[0,10,0.3],${pieces}]}").starts_with(r#"{"write":[{"from":0,"until":10,"hear":[0,10]}]}"#)
+    // The model doubts the whole, but hears somebody in one piece.
+    assert send(mut c, "speech", "{\"step\":0.1,\"levels\":[${song}],\"doubts\":[[0,10,0.81],[0,2,0.9],[2,4,0.9],[4,6,0.6],[6,8,0.9],[8,10,0.9]]}").starts_with(r#"{"write":[{"from":3.5,"until":6.5,"hear":[3.5,6.5]}]}"#)
+    assert send(mut c, "speech", "{\"step\":0.1,\"levels\":[${song}],\"doubts\":[[0,10,null],[0,2,null],[8,10,null]]}").contains("\"from\":0,\"until\":10")
+}
+
+test "long speech is cut where it is quiet, and each part is heard a second further" {
+    let c = tall()
+    let long = loudness(50.0, [])
+    // Pauses at 20 s and, a longer one, at 24 s.
+    for i in 200..203 { long[i] = -70.0 }
+    for i in 240..246 { long[i] = -70.0 }
+    let said = send(mut c, "speech", "{\"from\":100,\"step\":0.1,\"levels\":[${as_row(long)}],\"asks\":false}")
+    assert said.starts_with(r#"{"write":[{"from":100,"until":124.3,"hear":[100,125.3]},{"from":124.3,"until":150,"hear":[123.3,150]}]}"#)
+    assert send(mut c, "speech", "{}").starts_with("\"levels\" is how loud the sound is")
+}
+
+/// What `text.heard` keeps, as "so 0.5-0.8, ...".
+priv fn kept_of(line: str) -> str {
+    let c = tall()
+    let said = send(mut c, "heard", line)
+    let doc = std.json.Doc.parse(std.text.split(said, "\n")[0]) catch { _bad => return said }
+    said_plainly(raw_words(doc.root()))
+}
+
+priv fn said_plainly(words: Vec<project.Word>) -> str { std.text.join(["${w.text} ${num(w.start)}-${num(w.end)}" for w in words], ", ") }
+
+test "a word belongs to the part its middle is in" {
+    let line = r#"{"from":10,"until":20,"segments":[{"words":[[" before",9.2,9.9],[" Halo",9.8,10.4],[" semua",19.5,20.2],[" next",20.3,20.6]]}]}"#
+    assert kept_of(line) == "Halo 9.8-10.4, semua 19.5-20.2"
+    let c = tall()
+    assert send(mut c, "heard", line).starts_with(r#"{"words":[["Halo",9.8,10.4],["semua",19.5,20.2]],"heard":[[10,20]]}"#)
+}
+
+test "what the model made up is left out" {
+    // Sure that nobody speaks, and unsure of its words. One of the two is not enough.
+    assert kept_of(r#"{"segments":[{"nobody":0.8,"sure":-1.4,"words":[["Thanks",1,2]]},{"nobody":0.8,"sure":-0.4,"words":[["Halo",3,3.4]]},{"nobody":0.2,"sure":-1.6,"words":[["ya",4,4.2]]}]}"#) == "Halo 3-3.4, ya 4-4.2"
+    assert kept_of(r#"{"segments":[{"words":[["[Tepuk",1,1.5],["tangan]",1.5,2]]},{"words":[["♪",2,3],["Oke",3,3.5],["-",3.5,3.6]]},{"words":[["(laughs)",4,5]]}]}"#) == "Oke 3-3.5"
+    // Stuck: the same six words over and over stay once. Nobody minds a few of one word.
+    let round: Vec<str> = []
+    for i in 0..20 { round.push("[\"terima\",${i}.0,${i}.3],[\"kasih\",${i}.4,${i}.8]") }
+    assert kept_of("{\"segments\":[{\"words\":[${std.text.join(round, ",")}]}]}") == "terima 0-0.3, kasih 0.4-0.8"
+    assert kept_of(r#"{"segments":[{"words":[["no",0,0.2],["no",0.3,0.5],["no",0.6,0.8]]}]}"#) == "no 0-0.2, no 0.3-0.5, no 0.6-0.8"
+}
+
+test "a word is as long as the voice, and one in a silence is none" {
+    // A voice from 1 to 2 s and from 4 to 5 s, a number for every tenth of a second.
+    let db: Vec<f64> = [-80.0 for _i in 0..80]
+    for i in 10..20 { db[i] = -12.0 }
+    for i in 40..50 { db[i] = -12.0 }
+    let heard = "\"step\":0.1,\"levels\":[${as_row(db)}],\"hear\":[0,8]"
+    assert kept_of("{${heard},\"segments\":[{\"words\":[[\"satu\",0.4,1.4],[\"dua\",1.4,3.2],[\"tiga\",3.8,5],[\"kasih\",6.5,7.2]]}]}") == "satu 1-1.4, dua 1.4-2, tiga 4-5"
+    // Close to the voice its time can be a little off, so it stays.
+    assert kept_of("{${heard},\"segments\":[{\"words\":[[\"eh\",2.1,2.4],[\"tidak\",2.7,3.2]]}]}") == "eh 2.1-2.4"
+    // A quiet recording has its pauses lower down.
+    let faint = [x - 35.0 for x in db]
+    assert kept_of("{\"step\":0.1,\"levels\":[${as_row(faint)}],\"segments\":[{\"words\":[[\"satu\",1,3]]}]}") == "satu 1-2"
+}

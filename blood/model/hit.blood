@@ -80,7 +80,7 @@ priv fn file_row(ask: std.json.DocNode, name: str) -> Option<(str, f64)> {
         let one = files.at(i) ?? continue
         if !one.is_object() { continue }
         let id = said_of(one, "id")
-        if id == name || said_of(one, "name").lower() == name.lower() { return .Some((id, figure_of(one, "seconds"))) }
+        if id == name || said_of(one, "name").lower() == name.lower() { return .Some((id, figure_of(one, "length"))) }
     }
     .None
 }

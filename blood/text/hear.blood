@@ -1,0 +1,269 @@
+/// Which seconds of which files have to be heard before there can be captions. Each file is heard by itself and only
+/// where clips play it, and its words are kept with it, so nothing is heard twice. The engine in the page listens
+/// (`web/speech/`): an answer with `"needs":["heard"]` is for it.
+namespace text
+
+/// Seconds of a file.
+@derive(Copy)
+priv struct Stretch { from: f64, to: f64 }
+
+fn Stretch.long(x: Stretch) -> f64 { x.to - x.from }
+
+/// A file that clips of the scene play.
+priv struct Source { file: str, plays: Vec<Stretch>, lacks: Vec<Stretch>, alone: bool, said: u64, beats: bool }
+
+/// Heard, or with its beats found, and no words in it.
+fn Source.is_music(x: Source) -> bool { x.said == 0 && (x.beats || (x.lacks.is_empty() && !x.plays.is_empty())) }
+
+/// What is heard around the part a clip plays, so that a word at its edge is whole, in seconds.
+priv const AROUND: f64 = 0.5
+/// Less than this says no word.
+priv const LEAST_HEARD: f64 = 0.3
+/// Later than the end of any file, in seconds.
+priv const FOREVER: f64 = 1000000.0
+
+/// A person's choice what is listened to, by the id of the file: "yes" or "no".
+priv const LISTEN: str = "text.listen."
+/// The language that is spoken, as "id". Without it the engine finds it.
+priv const SPOKEN_IN: str = "text.language"
+
+/// The languages the engine can write down.
+priv const LANGUAGES: [str; 99] = [
+    "en", "zh", "de", "es", "ru", "ko", "fr", "ja", "pt", "tr", "pl", "ca", "nl", "ar", "sv", "it", "id", "hi", "fi", "vi", "he", "uk", "el", "ms", "cs",
+    "ro", "da", "hu", "ta", "no", "th", "ur", "hr", "bg", "lt", "la", "mi", "ml", "cy", "sk", "te", "fa", "lv", "bn", "sr", "az", "sl", "kn", "et", "mk",
+    "br", "eu", "is", "hy", "ne", "mn", "bs", "kk", "sq", "sw", "gl", "mr", "pa", "si", "km", "sn", "yo", "so", "af", "oc", "ka", "be", "tg", "sd", "gu",
+    "am", "yi", "lo", "uz", "fo", "ht", "ps", "tk", "nn", "mt", "sa", "lb", "my", "bo", "tl", "mg", "as", "tt", "haw", "ln", "ha", "ba", "jv", "su",
+]
+
+/// Reads: what has to be heard, `"hear"` with the seconds of each file. Empty when all that is said has its words.
+priv fn ask_to_hear(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "clips file from to language again without media words heard", false)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let language = language_of(ask, p)?
+    let again = field_flag(ask, "again")? ?? false
+    let all: Vec<Source> = []
+    if field_text(ask, "file")? is .Some(file) {
+        all.push(one_file(ask, file, again)?)
+    } else {
+        let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
+        let wanted = read ?? []
+        for id in wanted {
+            let c = s.clip(id) ?? fail stop("There is no clip \"${id}\". ${voices_line(s)}")
+            if !is_heard(c) || c.media().is_none() { fail stop("The clip \"${id}\" plays no recording. ${voices_line(s)}") }
+        }
+        all = sources_of(ask, p, s, if wanted.is_empty() { sounding(s) } else { wanted }, again)
+        if all.is_empty() { fail stop("Nothing here plays a recording that can be heard. Place one first, or send \"file\" with the id of a file.") }
+        let without = feature.texts(ask, "without") catch { wrong => fail stop(wrong.why) }
+        let out = left_out(p, all, without ?? [])
+        let kept: Vec<Source> = []
+        for i in 0..all.len() { if !out[i] { kept.push(all[i].clone()) } }
+        all = move kept
+    }
+    let v = feature.Values.new()
+    let rows: Vec<str> = []
+    let gone: Vec<str> = []
+    let total = 0.0
+    for x in all {
+        let file = file_said(ask, x.file)
+        if file.gone { gone.push(feature.quoted(x.file)); continue }
+        for part in x.lacks {
+            let row = feature.Values.new()
+            row.text("media", x.file)
+            if !file.name.is_empty() { row.text("name", file.name) }
+            row.json("from", num(part.from))
+            row.json("until", num(part.to))
+            total += part.long()
+            rows.push(row.done())
+        }
+    }
+    if !rows.is_empty() { v.json("needs", "[\"heard\"]") }
+    v.json("hear", "[${std.text.join(rows, ",")}]")
+    if !rows.is_empty() {
+        v.json("seconds", num(total))
+        if !language.is_empty() { v.text("language", language) }
+    }
+    if !gone.is_empty() { v.json("missing", "[${std.text.join(gone, ",")}]") }
+    let next = if rows.is_empty() && !gone.is_empty() { "These files are not where they were: send media.found." } else if rows.is_empty() { "Nothing is left to hear. Read it with media.said, or send text.caption." } else { "The editor hears this while the project is open in it. Without that, send the words with media.words." }
+    .Says { values: v.done(), text: next }
+}
+
+/// The language of the message, or the one chosen for the project. Empty when the engine is to find it.
+priv fn language_of(ask: std.json.DocNode, p: project.Project) -> str fails { Stop } {
+    let asked = field_text(ask, "language")? ?? return p.data.text(SPOKEN_IN) ?? ""
+    let code = asked.trim().lower()
+    if code.is_empty() || code == "auto" { return "" }
+    if code == "jw" { return "jv" }
+    if !LANGUAGES.any({ x => x == code }) { fail stop("\"${asked}\" is no language that can be written down here. Send its short name, as {\"language\":\"id\"}, or leave it out: it is found.") }
+    code
+}
+
+/// What the list of files says of one.
+priv struct Told { name: str = "", kind: str = "", long: f64 = 0.0, gone: bool = false, silent: bool = false }
+
+priv fn file_said(ask: std.json.DocNode, file: str) -> Told {
+    let list = ask.get("media") ?? return Told {}
+    if !list.is_array() { return Told {} }
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        if !n.is_object() || word_in(n, "id") != file { continue }
+        let long = feature.number(n, "length") catch { _wrong => .None }
+        let gone = feature.flag(n, "missing") catch { _wrong => .None }
+        let silent = feature.flag(n, "silent") catch { _wrong => .None }
+        return Told { name: word_in(n, "name"), kind: word_in(n, "kind"), long: long ?? 0.0, gone: gone ?? false, silent: silent ?? false }
+    }
+    Told {}
+}
+
+priv fn word_in(n: std.json.DocNode, key: str) -> str {
+    let read = feature.text(n, key) catch { _wrong => .None }
+    read ?? ""
+}
+
+/// A file that is heard without a clip that plays it, or a part of it.
+priv fn one_file(ask: std.json.DocNode, file: str, again: bool) -> Source fails { Stop } {
+    let told = file_said(ask, file)
+    if ask.get("media") is .Some(list) { if list.is_array() && told.kind.is_empty() { fail stop("There is no file \"${file}\" in the project. media.list shows them.") } }
+    if told.kind == "image" || told.silent { fail stop("Nothing can be heard in \"${file}\".") }
+    let from = field_number(ask, "from")? ?? 0.0
+    let to = field_number(ask, "to")? ?? told.long
+    if !(from >= 0.0 && to > from && to < FOREVER) { fail stop("Send \"from\" and \"to\" in seconds of the file, as {\"file\":\"${file}\",\"from\":0,\"to\":60}.") }
+    if told.long > 0.0 { to = std.f64.min(to, told.long) }
+    let part = Stretch { from, to }
+    Source { file: file.clone(), plays: [part], lacks: if again { [part] } else { without_these([part], heard_of(ask, file)) }, alone: true, said: 0, beats: false }
+}
+
+/// The clips that can be heard on tracks that are not muted, in the order of time.
+priv fn sounding(s: project.Scene) -> Vec<str> {
+    let found: Vec<(i64, str)> = []
+    sounding_on(s.tracks.main, mut found)
+    for t in s.tracks.overlay { sounding_on(t, mut found) }
+    for t in s.tracks.audio { sounding_on(t, mut found) }
+    found.sort_by({ a, b => a.0.cmp(b.0) })
+    [x.1.clone() for x in found]
+}
+
+priv fn sounding_on(t: project.Track, mut found: Vec<(i64, str)>) {
+    if t.muted || t.hidden { return }
+    for c in t.clips { if is_heard(c) && !c.hidden && c.params.flag("muted") != Option.Some(true) { found.push((c.start.ticks, c.id.clone())) } }
+}
+
+/// The files these clips play, in the order they are first heard. Sounds of the library are none.
+priv fn sources_of(ask: std.json.DocNode, p: project.Project, s: project.Scene, clips: Vec<str>, again: bool) -> Vec<Source> {
+    let out: Vec<Source> = []
+    for id in clips {
+        let c = s.clip(id) ?? continue
+        let file = if c.media() is .Some(own) { "${own}" } else { continue }
+        let a = c.trim_start.to_seconds()
+        let b = timeline.media_time(c, c.end()).to_seconds()
+        let part = Stretch { from: std.f64.max(std.f64.min(a, b), 0.0), to: std.f64.max(a, b) }
+        let alone = c.content is .Sound(_)
+        if out.find_index({ x => x.file == file }) is .Some(i) {
+            out[i].plays.push(part)
+            if alone { out[i].alone = true }
+        } else {
+            if file_said(ask, file).silent { continue }
+            out.push(Source { file: file.clone(), plays: [part], lacks: [], alone, said: words_known(ask, file), beats: has_beats(p, file) })
+        }
+    }
+    for x in mut out {
+        x.plays = joined_up(x.plays, 0.0)
+        x.lacks = without_these(x.plays, if again { [] } else { heard_of(ask, x.file) })
+        let long = file_said(ask, x.file).long
+        for part in mut x.lacks {
+            part.from = std.f64.max(part.from - AROUND, 0.0)
+            part.to = if long > 0.0 { std.f64.min(part.to + AROUND, std.f64.max(long, part.to)) } else { part.to + AROUND }
+        }
+        x.lacks = joined_up(x.lacks, 1.0)
+    }
+    out
+}
+
+/// Whether the song's beats were found, on any clip that plays the file.
+priv fn has_beats(p: project.Project, file: str) -> bool {
+    for s in p.scenes {
+        for at in s.clips_where({ c => c.params.get_view("sound.beats").is_some() }) {
+            let c = s.clip_at(at) ?? continue
+            if c.media() != .Some(file) { continue }
+            let .Some(.Json(text)) = c.params.get_view("sound.beats") else { continue }
+            let doc = std.json.Doc.parse(text) catch { _bad => continue }
+            if doc.root().get("at") is .Some(list) { if list.is_array() && list.len() > 0 { return true } }
+        }
+    }
+    false
+}
+
+priv fn words_known(ask: std.json.DocNode, file: str) -> u64 {
+    let all = ask.get("words") ?? return 0
+    if !all.is_object() { return 0 }
+    let list = all.get(file) ?? return 0
+    if list.is_array() { list.len() } else { 0 }
+}
+
+/// The seconds of a file that were heard. A file that somebody sent the words of was heard as a whole.
+priv fn heard_of(ask: std.json.DocNode, file: str) -> Vec<Stretch> {
+    if ask.get("heard") is .Some(all) {
+        if all.is_object() { if all.get(file) is .Some(list) { return joined_up(stretches_in(list), 0.0) } }
+    }
+    if words_known(ask, file) > 0 { return [Stretch { from: 0.0, to: FOREVER }] }
+    []
+}
+
+/// A list of `[from, to]`.
+priv fn stretches_in(list: std.json.DocNode) -> Vec<Stretch> {
+    let out: Vec<Stretch> = []
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        if !n.is_array() { continue }
+        let from: Option<f64> = if n.at(0) is .Some(x) { x.as_f64() } else { .None }
+        let to: Option<f64> = if n.at(1) is .Some(x) { x.as_f64() } else { .None }
+        let a = from ?? continue
+        let b = to ?? continue
+        if b > a { out.push(Stretch { from: a, to: b }) }
+    }
+    out
+}
+
+/// In order, and as one where the gap between two is not more than `gap`.
+priv fn joined_up(all: Vec<Stretch>, gap: f64) -> Vec<Stretch> {
+    let rows = all.clone()
+    rows.sort_by({ a, b => ticks_of(a.from).cmp(ticks_of(b.from)) })
+    let out: Vec<Stretch> = []
+    for x in rows {
+        let n = out.len()
+        if n > 0 && x.from <= out[n - 1].to + gap { out[n - 1].to = std.f64.max(out[n - 1].to, x.to) } else { out.push(x) }
+    }
+    out
+}
+
+/// What is left of `all` without `done`, which is in order. What is too short for a word is left out.
+priv fn without_these(all: Vec<Stretch>, done: Vec<Stretch>) -> Vec<Stretch> {
+    let out: Vec<Stretch> = []
+    for x in all {
+        let at = x.from
+        for d in done {
+            if d.to <= at || d.from >= x.to { continue }
+            if d.from - at >= LEAST_HEARD { out.push(Stretch { from: at, to: d.from }) }
+            at = std.f64.max(at, d.to)
+        }
+        if x.to - at >= LEAST_HEARD { out.push(Stretch { from: at, to: x.to }) }
+    }
+    out
+}
+
+/// Whether there is something to choose: two files, one of which is only a sound, or music.
+priv fn has_choice(all: Vec<Source>) -> bool { all.len() > 1 && all.any({ x => x.alone || x.is_music() }) }
+
+/// For each file whether it is not listened to: music, what a person said no to, and the files in `without`. When nothing
+/// but music plays, it is heard.
+priv fn left_out(p: project.Project, all: Vec<Source>, without: Vec<str>) -> Vec<bool> {
+    let choice = has_choice(all)
+    let only_music = all.all({ x => x.is_music() })
+    let out: Vec<bool> = []
+    for x in all {
+        let guess = x.is_music() && !only_music
+        let said = if choice { p.data.text("${LISTEN}${x.file}") ?? "" } else { "" }
+        out.push(without.contains(x.file) || (if said.is_empty() { guess } else { said == "no" }))
+    }
+    out
+}
