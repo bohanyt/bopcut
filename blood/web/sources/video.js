@@ -77,9 +77,20 @@ export class Videos {
 	begin() {
 		this.#counts.clear();
 		this.#pass++;
+		this.#thin(2);
+		if (this.#files.size > FILES) this.#closeFiles();
+	}
+
+	/** The film stands still and is drawn: true while there are decoders its picture does not need. */
+	rest() {
+		return this.#thin(0) > 0;
+	}
+
+	/** Lets go of decoders that were not asked for in the last pictures, but for a few at hand. Answers how many are. */
+	#thin(pictures) {
 		const now = nowMs();
 		// Those that wait for their clip to begin are none. The oldest first: those asked for lately stand at the end.
-		const isSpare = (reader) => this.#pass - reader.pass > 2 && !reader.waiter && (!reader.isWarm || now - reader.asked > IDLE);
+		const isSpare = (reader) => this.#pass - reader.pass > pictures && !reader.waiter && (!reader.isWarm || now - reader.asked > IDLE);
 		let [spare, bytes] = [0, 0];
 		for (const reader of this.#readers.values())
 			if (isSpare(reader)) {
@@ -93,7 +104,7 @@ export class Videos {
 				this.#let(reader);
 				this.#readers.delete(key);
 			}
-		if (this.#files.size > FILES) this.#closeFiles();
+		return spare;
 	}
 
 	/** Closes files no decoder reads, but for the few that were used last. */

@@ -127,6 +127,11 @@ export class Sources {
 		return null;
 	}
 
+	/** The film stands still: true while more is open than its picture needs. */
+	rest() {
+		return this.videos.rest();
+	}
+
 	/** What was opened for later may be needed at another place of its file now. */
 	cool() {
 		this.videos.cool();

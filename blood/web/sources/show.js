@@ -23,6 +23,8 @@ const SECOND = 120000;
 /** While it plays, the clips that begin within so many seconds are opened; it looks for them this often. */
 const SOON = 0.8;
 const LOOK = 0.1;
+/** So many milliseconds after its last picture a film that stands still lets go of what that does not need. */
+const REST = 1000;
 
 /** The room of a film that was filled last: another one has to ask for a copy of its own. */
 const lastRoom = new WeakMap();
@@ -191,6 +193,7 @@ export class Show {
 	/** The last frame of the film whose clips were opened ahead of time. */
 	#lookedTo = -1;
 	#wants = 0;
+	#rests = 0;
 	#stale = true;
 	#noted = 0;
 	#isClosed = false;
@@ -370,6 +373,8 @@ export class Show {
 		this.#mix.stop();
 		// What was drawn smaller to keep up is drawn whole now.
 		if (this.#fit()) this.#draw(true);
+		clearTimeout(this.#rests);
+		if (!this.#isClosed) this.#rest();
 		return this.#seconds;
 	}
 
@@ -466,6 +471,7 @@ export class Show {
 		this.#isClosed = true;
 		this.stop();
 		cancelAnimationFrame(this.#wants);
+		clearTimeout(this.#rests);
 		this.#mix.close();
 		this.#sounds.close();
 		this.#sources.close();
@@ -502,10 +508,16 @@ export class Show {
 		this.#stale = false;
 		this.#player.show(film.wasm.memory.buffer, this.#room.at, this.#context.getCurrentTexture());
 		this.#told({ kind: "picture", seconds: this.#seconds });
+		clearTimeout(this.#rests);
+		if (!this.playing) this.#rest();
 		const count = this.notes.length;
 		if (count > this.#noted) this.#told({ kind: "note" });
 		this.#noted = count;
 		return true;
+	}
+
+	#rest() {
+		this.#rests = setTimeout(() => !this.playing && this.#sources.rest() && this.#rest(), REST);
 	}
 
 	/** Opens the files of the clips that come next. */

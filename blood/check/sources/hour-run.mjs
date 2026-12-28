@@ -112,11 +112,13 @@ await run("an hour", 600, 60);
 			jumps.push(...(await ask("jumps", [film.at(any(i + 100, film.seconds * FPS))])));
 			all.push({ when: `jump ${i + 1}`, ...(await memory()) });
 		}
+		await new Promise((done) => setTimeout(done, 1500));
+		all.push({ when: "at rest", ...(await memory()) });
 		const most = (key) => Math.max(...all.map((one) => one[key]));
 		const ms = jumps.map((one) => one.ms);
 		t.check(jumps.every((one) => one.right), "large pictures: each jump shows its frame", `${round(middle(ms))} ms in the middle, ${round(Math.max(...ms))} at most`);
-		// The one that shows and one that is warmed or was just left, each with 40 frames of 12.4 MB at most.
-		t.check(most("frameMB") < 1100, "large pictures: jumping about leaves few decoders with their frames", `at most ${most("decoders")} decoders and ${most("frames")} frames of ${round(most("frameMB"))} MB; page and card ${round(most("page") + most("card"))} MB, empty ${round(all[0].page + all[0].card)}; ${all.map((one) => `${one.when}: ${one.decoders}/${one.frames}`).join(", ")}`);
+		// The one that shows and one that was just left, each with 40 frames of 12.4 MB and those it is decoding.
+		t.check(most("decoders") <= 2 && most("frameMB") < 1300 && all.at(-1).decoders === 1, "large pictures: jumping about leaves few decoders with their frames", `at most ${most("decoders")} decoders and ${most("frames")} frames of ${round(most("frameMB"))} MB; page and card ${round(most("page") + most("card"))} MB, empty ${round(all[0].page + all[0].card)}; ${all.map((one) => `${one.when}: ${one.decoders}/${one.frames}`).join(", ")}`);
 		const left = await ask("end");
 		t.check(left.frames === 0 && left.decoders === 0, "large pictures: nothing is left when it is closed", JSON.stringify(left));
 	} catch (e) {
