@@ -22,13 +22,17 @@ function orientationIn(notes: Uint8Array): { at: number; little: boolean; value:
 	return null;
 }
 
-/** The part of a JPEG, PNG or WebP that holds its EXIF notes, from their TIFF header on. */
-function exifNotes(bytes: Uint8Array): Uint8Array | null {
+const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? (n >>> 1) ^ 0xedb88320 : n >>> 1; return n >>> 0; });
+/** The checksum a PNG keeps behind each of its parts, over the part's name and content. */
+export const pngChecksum = (bytes: Uint8Array) => { let sum = 0xffffffff; for (const byte of bytes) sum = CRC[(sum ^ byte) & 255] ^ (sum >>> 8); return ~sum >>> 0; };
+
+/** The part of a JPEG, PNG or WebP that holds its EXIF notes, from their TIFF header on; `sealed` is what a PNG has a checksum of. */
+function exifNotes(bytes: Uint8Array): { notes: Uint8Array; sealed?: Uint8Array } | null {
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	if (bytes[0] === 0xff && bytes[1] === 0xd8) {
 		for (let at = 2; at + 4 <= bytes.length && bytes[at] === 0xff && bytes[at + 1] !== 0xda;) {
 			const end = at + 2 + view.getUint16(at + 2);
-			if (bytes[at + 1] === 0xe1 && ascii(bytes, at + 4, 4) === "Exif") return bytes.subarray(at + 10, end);
+			if (bytes[at + 1] === 0xe1 && ascii(bytes, at + 4, 4) === "Exif") return { notes: bytes.subarray(at + 10, end) };
 			at = end;
 		}
 		return null;
@@ -39,7 +43,7 @@ function exifNotes(bytes: Uint8Array): Uint8Array | null {
 		const length = png ? view.getUint32(at) : view.getUint32(at + 4, true), name = ascii(bytes, png ? at + 4 : at, 4);
 		if (name === "eXIf" || name === "EXIF") {
 			const notes = bytes.subarray(at + 8, at + 8 + length);
-			return ascii(notes, 0, 4) === "Exif" ? notes.subarray(6) : notes;
+			return { notes: ascii(notes, 0, 4) === "Exif" ? notes.subarray(6) : notes, ...(png && { sealed: bytes.subarray(at + 4, at + 8 + length) }) };
 		}
 		at += png ? length + 12 : 8 + length + (length % 2);
 	}
@@ -53,10 +57,14 @@ function exifNotes(bytes: Uint8Array): Uint8Array | null {
 export function takeOrientation(bytes: Uint8Array): { orientation: number; bytes: Uint8Array } {
 	const none = { orientation: 1, bytes };
 	try {
-		const notes = bytes.length > 16 ? exifNotes(bytes) : null, noted = notes && orientationIn(notes);
-		if (!notes || !noted || noted.value === 1) return none;
-		const plain = new Uint8Array(bytes);
-		new DataView(plain.buffer).setUint16(notes.byteOffset - bytes.byteOffset + noted.at, 1, noted.little);
+		const found = bytes.length > 16 ? exifNotes(bytes) : null, noted = found && orientationIn(found.notes);
+		if (!found || !noted || noted.value === 1) return none;
+		const plain = new Uint8Array(bytes), view = new DataView(plain.buffer), { notes, sealed } = found;
+		view.setUint16(notes.byteOffset - bytes.byteOffset + noted.at, 1, noted.little);
+		if (sealed) {
+			const from = sealed.byteOffset - bytes.byteOffset, to = from + sealed.length;
+			view.setUint32(to, pngChecksum(plain.subarray(from, to)));
+		}
 		return { orientation: noted.value, bytes: plain };
 	} catch {
 		return none;

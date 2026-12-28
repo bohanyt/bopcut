@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createCanvas, type Canvas, loadImage, type SKRSContext2D } from "@napi-rs/canvas";
-import { takeOrientation, uprightTransform } from "@/media/exif-turn";
+import { pngChecksum, takeOrientation, uprightTransform } from "@/media/exif-turn";
 import { lookAtMedia, parseLook } from "./look-media-server";
 import { pictureSize } from "./picture-header";
 import { drawSheet, guideLines, layoutSheet, seeThrough, shortened } from "./media-sheet";
@@ -153,6 +153,21 @@ test("a picture that stops before its first pixels, as a download cut short does
 	expect(value.cells).toHaveLength(1);
 	expect(value.skipped!.map(({ file }) => file)).toEqual(Object.keys(files));
 	expect(value.skipped![1].why).toContain("cannot be read as a picture; it may be damaged");
+});
+
+test("a turned PNG is shown, and a file that only looks like a picture is left out by itself", async () => {
+	const png = picture(8, 4, fill("#ff0000")).toBuffer("image/png"), notes = turned(Buffer.from([0xff, 0xd8]), 6).subarray(12);
+	const part = Buffer.concat([Buffer.alloc(4), Buffer.from("eXIf", "latin1"), notes, Buffer.alloc(4)]);
+	part.writeUInt32BE(notes.length, 0);
+	part.writeUInt32BE(pngChecksum(part.subarray(4, -4)), part.length - 4);
+	// Its first part, the header, ends at byte 33.
+	await fs.writeFile(path.join(files, "turned.png"), Buffer.concat([png.subarray(0, 33), part, png.subarray(33)]));
+	await fs.writeFile(path.join(files, "odd.avif"), "ispeftyp00000000");
+	const { value } = await look({ files: ["turned.png", "odd.avif"] });
+	expect(value.cells).toMatchObject([{ file: "turned.png", width: 4, height: 8 }]);
+	expect(value.skipped).toMatchObject([{ file: "odd.avif" }]);
+	// The smallest lossless WebP: 2 by 2 in 26 bytes.
+	expect(pictureSize(Buffer.concat([Buffer.from("RIFF\x12\0\0\0WEBPVP8L\x06\0\0\0", "latin1"), Buffer.from([0x2f, 1, 0x40, 0, 0, 0])]))).toEqual({ width: 2, height: 2 });
 });
 
 /** Videos as FFmpeg would tell of them: what ffprobe says of each, and the picture ffmpeg writes. */

@@ -1,19 +1,18 @@
 // What a picture file says of itself before it is opened. The canvas crashes the whole server on a file that has a
 // size but ends (a download that stopped) or is damaged before its first pixels, so such a file must not reach it.
 
+import { pngChecksum } from "@/media/exif-turn";
+
 export type PictureSize = { width: number; height: number };
 
 const holds = (size: PictureSize): PictureSize | null => (size.width > 0 && size.height > 0 ? size : null);
-
-const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? (n >>> 1) ^ 0xedb88320 : n >>> 1; return n >>> 0; });
-const crc = (bytes: Uint8Array) => { let sum = 0xffffffff; for (const byte of bytes) sum = CRC[(sum ^ byte) & 255] ^ (sum >>> 8); return ~sum >>> 0; };
 
 function pngSize(file: Buffer): PictureSize | null {
 	if (file.length < 33 || file.toString("latin1", 12, 16) !== "IHDR") return null;
 	for (let at = 8; at + 12 <= file.length; ) {
 		const length = file.readUInt32BE(at), end = at + 8 + length, kind = file.toString("latin1", at + 4, at + 8);
 		if (kind !== "IDAT") {
-			if (end + 4 > file.length || crc(file.subarray(at + 4, end)) !== file.readUInt32BE(end)) return null;
+			if (end + 4 > file.length || pngChecksum(file.subarray(at + 4, end)) !== file.readUInt32BE(end)) return null;
 			at = end + 4;
 		} else return holds({ width: file.readUInt32BE(16), height: file.readUInt32BE(20) });
 	}
@@ -36,7 +35,7 @@ function jpegSize(file: Buffer): PictureSize | null {
 }
 
 function webpSize(file: Buffer): PictureSize | null {
-	if (file.length < 30 || file.readUInt32LE(4) + 8 > file.length) return null;
+	if (file.readUInt32LE(4) + 8 > file.length) return null;
 	let whole: PictureSize | null = null;
 	for (let at = 12, length = 0; at + 8 <= file.length; at += 8 + length + (length % 2)) {
 		const kind = file.toString("latin1", at, at + 4), body = at + 8;
@@ -75,7 +74,7 @@ function bmpSize(file: Buffer): PictureSize | null {
 /** Each part of an AVIF has its size, and a picture made of tiles its own: the largest is the whole. */
 function avifSize(file: Buffer): PictureSize | null {
 	let largest: PictureSize | null = null;
-	for (let at = file.indexOf("ispe", 0, "latin1"); at >= 0 && at + 16 <= file.length; at = file.indexOf("ispe", at + 4, "latin1")) {
+	for (let at = file.indexOf("ispe", 4, "latin1"); at >= 0 && at + 16 <= file.length; at = file.indexOf("ispe", at + 4, "latin1")) {
 		// The word can also turn up in the picture's data: there it has no length before it.
 		if (file.readUInt32BE(at - 4) !== 20) continue;
 		const size = { width: file.readUInt32BE(at + 8), height: file.readUInt32BE(at + 12) };
@@ -101,6 +100,7 @@ function svgSize(text: string): PictureSize | null {
 
 /** A picture's size as its file says it; null for a file that is no picture, or that stops or is damaged before its first pixels. */
 export function pictureSize(bytes: Uint8Array): PictureSize | null {
+	if (bytes.length < 12) return null;
 	const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), word = (at: number, size = 4) => file.toString("latin1", at, at + size);
 	if (word(0, 8) === "\x89PNG\r\n\x1a\n") return pngSize(file);
 	if (file[0] === 0xff && file[1] === 0xd8) return jpegSize(file);
