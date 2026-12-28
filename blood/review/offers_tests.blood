@@ -48,17 +48,71 @@ test "files proposed again keep what the person said about them" {
     assert send(mut c, "pass", r#"{"goal":"jump","item":"1"}"#) == SAME && send(mut c, "pass", r#"{"goal":"jump","item":"1","back":true}"#).starts_with("ok")
 }
 
-test "what is kept on a clip that is cut stays once" {
+/// Offers for the goal "g" as a project from before has it: on the clip `on`, and not in the project.
+priv fn as_before(mut c: project.Client, line: str, on: str) -> bool {
+    if !send(mut c, "offer", line).starts_with("ok") { return false }
+    let .Some(.Json(text)) = c.project.data.get_view("review.goal.g") else { return false }
+    let old = text.clone()
+    act(mut c, [project.Edit.set_data("review.goal.g", .None), project.Edit.set_param("s", on, "review.goal.g", .Some(.Json(old)))])
+}
+
+priv fn has_goal(p: project.Project, id: str) -> bool { if p.scenes[0].clip(id) is .Some(c) { c.params.get_view("review.goal.g").is_some() } else { false } }
+
+test "a goal from before is read on its clip, and the next change brings it over, also from both parts of a cut" {
     let c = studio()
-    assert send(mut c, "offer", r#"{"goal":"g","start":0,"replaces":"b","items":[{"media":"m1","title":"One","to":1}]}"#).starts_with("ok")
+    assert as_before(mut c, r#"{"goal":"g","start":0,"items":[{"media":"m1","title":"One","to":1}]}"#, "b")
     let ids = timeline.Ids.new("x")
     let how = timeline.How { fps: tempo.Rate.AT_30 }
     let cut = timeline.split(c.project.scenes[0], how, mut ids, ["b"], at(4.0), .Both) catch { _why => return assert false }
-    assert act(mut c, move cut)
+    let part = timeline.new_clips(cut)[0].clone()
+    assert act(mut c, move cut) && has_goal(c.project, "b") && has_goal(c.project, part)
+    assert told(send(mut c, "offers", "{}")).contains("One")
     assert send(mut c, "pass", r#"{"goal":"g","item":"1"}"#).starts_with("ok")
-    let count: u64 = 0
-    for x in c.project.scenes[0].tracks.main.clips { if x.params.get_view("review.goal.g").is_some() { count += 1 } }
-    assert count == 1 && told(send(mut c, "offers", "{}")).contains("One, passed")
+    assert !has_goal(c.project, "b") && !has_goal(c.project, part) && c.project.data.get_view("review.goal.g").is_some()
+    assert told(send(mut c, "offers", "{}")).contains("One, passed")
+}
+
+test "goals and moments need no clip, and stay when clips go" {
+    let c = project.Client.alone(project.Project { metadata: project.Metadata { id: "p" }, settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.DEFAULT_CANVAS }, scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: project.Track { id: "m", kind: .Video } } }] })
+    assert send(mut c, "offer", JUMP).starts_with("ok") && send(mut c, "propose", r#"{"media":"rec","items":[{"title":"x","start":1,"end":2}]}"#).starts_with("ok")
+    assert send(mut c, "pick", r#"{"goal":"jump","item":"1"}"#) == r#"ok {"clip":"candidate-jump"}"#
+    assert act(mut c, [project.Edit.remove_clip("s", "candidate-jump")]) && clips(c.project).is_empty()
+    assert told(send(mut c, "offers", "{}")).contains("picked 1") && send(mut c, "moments", "{}").starts_with("{\"moments\":1")
+    // The clip of the pick is gone, so the next one is new.
+    assert send(mut c, "pick", r#"{"goal":"jump","item":"2"}"#) == r#"ok {"clip":"candidate-jump"}"#
+}
+
+test "a held clip keeps its old copy of a goal, and what the project has counts" {
+    let c = studio()
+    assert as_before(mut c, r#"{"goal":"g","start":0,"items":[{"media":"m1","title":"One","to":1}]}"#, "b")
+    assert send(mut c, "note", r#"{"text":"B-roll","clip":"b","review":true}"#).starts_with("ok")
+    let was = c.project.clone()
+    assert send(mut c, "offer", r#"{"goal":"g","start":0,"items":[{"media":"m2","title":"Two","to":1}]}"#).starts_with("ok")
+    assert has_goal(c.project, "b") && held_after(was, c.project).why.is_empty()
+    let said = told(send(mut c, "offers", "{}"))
+    assert said.contains("Two") && !said.contains("One")
+}
+
+test "an earlier version keeps what the person chose since, and brings back what other packages keep" {
+    let c = studio()
+    assert as_before(mut c, r#"{"goal":"g","start":0,"items":[{"media":"m1","title":"One","to":1}]}"#, "b")
+    assert act(mut c, [project.Edit.set_data("looks.saved", .Some(.Json("[1]")))])
+    let text = project.save(c.project)
+    assert send(mut c, "pass", r#"{"goal":"g","item":"1"}"#).starts_with("ok")
+    assert act(mut c, [project.Edit.set_data("looks.saved", .Some(.Json("[2]"))), project.Edit.set_data("looks.new", .Some(.Json("1"))), project.Edit.set_clip("s", "a", .Name("Other"))])
+    let lines = told(send_with(mut c, "compare", "{}", text))
+    assert lines.contains("\"looks.saved\" of the project changed") && lines.contains("\"looks.new\" of the project new") && !lines.contains("review.")
+    assert send_with(mut c, "restore", r#"{"person":true}"#, text).starts_with("ok")
+    // The clip has its old copy again, and the project what the person said.
+    assert has_goal(c.project, "b") && told(send(mut c, "offers", "{}")).contains("One, passed")
+    let old_look = c.project.data.get_view("looks.saved") is .Some(.Json(x)) && x == "[1]"
+    assert old_look && c.project.data.get_view("looks.new").is_none()
+    assert send_with(mut c, "restore", r#"{"person":true}"#, text) == r#"{"unchanged":true}"#
+    // Also when nobody touched the old one: its clip goes, and the goal is still there.
+    let d = studio()
+    let empty = project.save(d.project)
+    assert as_before(mut d, r#"{"goal":"g","start":0,"items":[{"media":"m1","title":"One","to":1}]}"#, "b")
+    assert send_with(mut d, "restore", r#"{"person":true}"#, empty).starts_with("ok") && told(send(mut d, "offers", "{}")).contains("One")
 }
 
 test "refusals of an offer say what to send" {
@@ -71,8 +125,6 @@ test "refusals of an offer say what to send" {
     assert send(mut c, "pick", r#"{"goal":"g","item":"1"}"#) == "There is no goal \"g\": no files are offered. Send review.offer first."
     assert send(mut c, "offer", JUMP).starts_with("ok")
     assert send(mut c, "pick", r#"{"goal":"g","item":"1"}"#) == "There is no goal \"g\". Send one of: jump." && send(mut c, "pick", r#"{"goal":"jump","item":"7"}"#) == "The goal \"jump\" has no item \"7\". Send one of: 1, 2, 3."
-    let empty = project.Client.alone(project.Project { metadata: project.Metadata { id: "p" }, settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.DEFAULT_CANVAS }, scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: project.Track { id: "m", kind: .Video } } }] })
-    assert send(mut empty, "offer", JUMP) == "The project has no clip yet, and this is kept on one. Send agent.place with a clip first."
 }
 
 test "moments are proposed, kept, rejected and used, and are not proposed twice" {

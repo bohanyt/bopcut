@@ -57,9 +57,9 @@ priv fn gone(all: Vec<Version>) -> Vec<str> {
 /// How much a reason for a version says: one a person saved most.
 priv fn weight(kind: str) -> u64 { match kind { "saved" => 2, "export" => 1, _ => 0 } }
 
-/// The timelines and settings of a project, without what is only about the file or the view.
+/// The timelines, the settings and the data of other packages of a project, without what is only about the file or the view.
 priv fn timelines_text(p: project.Project) -> str {
-    project.save(project.Project { metadata: project.Metadata { id: "" }, settings: p.settings.clone(), scenes: p.scenes.clone() })
+    project.save(project.Project { metadata: project.Metadata { id: "" }, settings: p.settings.clone(), scenes: p.scenes.clone(), data: others_data(p) })
 }
 
 /// Whether a version of the project as it is now is to be kept, for `"kind"`: `draft` before an agent's edits,
@@ -132,7 +132,8 @@ priv fn list_versions(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
     .Says { values: v.done(), text: if lines.is_empty() { "There are no earlier versions." } else { std.text.join(lines, "\n") } }
 }
 
-/// Brings an earlier version back, as one step: every timeline and the settings. Scenes that are the same stay as
+/// Brings an earlier version back, as one step: every timeline, the settings, and what other packages keep in the
+/// project. What the person picked, passed on or rejected since then stays. Scenes that are the same stay as
 /// they are, those made since go; when one of them is open, the main one opens. The files a version shows that nothing uses now are in the answer as `media`.
 priv fn restore(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "label")?
@@ -172,10 +173,16 @@ priv fn restore(ask: std.json.DocNode, body: [u8], p: project.Project) -> featur
     }
     if settings_text(p) != settings_text(old) { edits.push(.SetSettings { settings: Box.new(old.settings.clone()) }) }
     let v = feature.Values.new()
+    for key in data_changes(p, old) {
+        let value: Option<project.Value> = if old.data.get_view(key) is .Some(x) { .Some(x.clone()) } else { .None }
+        edits.push(project.Edit.set_data(key, move value))
+    }
     if edits.is_empty() {
         v.flag("unchanged", true)
         return feature.says(v)
     }
+    // The clips of that time may still have what the person has answered since.
+    edits.append_move(brought_over(p))
     v.json("scenes", list_json(scenes))
     let used = p.media_used()
     let back: Vec<str> = []
