@@ -445,17 +445,19 @@ export function actTogether(stage: Stage, name: TogetherName, { who, from, to, a
 		case "hit": {
 			if (!person || person === who) return;
 			const them = stage.player(person), lands = hitLands(from), goes = lands + HIT_FROZEN / RATE, ends = Math.max(to, goes + 0.3);
-			// Within an arm's length, turned to them.
-			stepUp(me, stands, 0.95, from);
+			// Within an arm's length, turned to them, and there before the fist goes back: an arm that swings with a step winds up for nothing.
+			stepUp(me, stands, 0.95, Math.max(0, from - 0.3));
 			stage.face(who, Math.max(0, from - 0.1), stands);
-			// The fist goes back, out, and home; the chest turns into it.
-			body.pose(Math.max(0, from - 0.02), { armR: [36, 0, -12], foreR: [-118, 0, 0] });
-			body.pose(lands - 0.1, { armR: [-86, 0, 10], foreR: [-4, 0, 0] });
+			// The fist goes back, out, and home; the chest turns into it. An arm takes four frames from back to out, and starts
+			// three before the time of its pose: so it is out on the frame it lands on.
+			// Back twice: the end of what they say would let the arm sink in between.
+			for (const time of [Math.max(0, from - 0.02), lands - 0.22]) body.pose(time, { armR: [36, 0, -12], foreR: [-118, 0, 0] });
+			body.pose(lands - 1 / RATE, { armR: [-86, 0, 10], foreR: [-4, 0, 0] });
 			body.back(goes + 0.22, "armR", "foreR");
-			body.lean([[from, { chest: [-7, 16, 0] }], [lands - 0.1, { chest: [13, -22, 0] }], [goes + 0.25, { chest: [4, -6, 0] }], [ends, {}]]);
+			body.lean([[from, { chest: [-7, 16, 0] }], [lands - 1 / RATE, { chest: [13, -22, 0] }], [goes + 0.25, { chest: [4, -6, 0] }], [ends, {}]]);
 			if (!body.looksAt(from, ends)) body.look(Math.max(0, from - 0.05), ends, placeOfTarget({ who: person }, stage.player));
-			// Whoever is hit: the head and the chest go back as it lands, and they are pushed away from the fist.
-			them.body.lean([[lands - 1 / RATE, {}], [lands, { chest: [-20, 0, 0], head: [-16, 0, 0] }], [goes + 0.35, { chest: [-7, 0, 0], head: [-4, 0, 0] }], [goes + 0.8, {}]]);
+			// Whoever is hit has not moved until it lands: the head and the chest are back on the first frame after the still ones, and they are pushed away from the fist.
+			them.body.lean([[goes, {}], [goes + 1 / RATE, { chest: [-20, 0, 0], head: [-16, 0, 0] }], [goes + 0.35, { chest: [-7, 0, 0], head: [-4, 0, 0] }], [goes + 0.8, {}]]);
 			const apart = Math.hypot(them.body.x - body.x, them.body.z - body.z);
 			if (!them.sits(lands) && apart > 1e-6) them.body.go(goes, goes + 0.3, them.body.x + ((them.body.x - body.x) / apart) * KNOCKED_BACK, them.body.z + ((them.body.z - body.z) / apart) * KNOCKED_BACK, false);
 			body.freeze(lands, HIT_FROZEN);

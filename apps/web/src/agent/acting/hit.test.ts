@@ -44,8 +44,12 @@ test("a hit lands at its when: both stand still for two frames, and then whoever
 	expect(Math.abs(dadAt(LANDS) - dadAt(0.2))).toBeLessThan(12);
 	expect(dadAt(3.5) - dadAt(LANDS)).toBeGreaterThan(80);
 	expect(apart(3.5)).toBeGreaterThan(apart(LANDS) + 80);
-	// His chest goes back as it lands.
-	expect(valueAt(dad, "part.Chest.rotationX", LANDS) - valueAt(dad, "part.Chest.rotationX", LANDS - 0.2)).toBeLessThan(-6);
+	// He has not moved before it lands: his chest is back on the first frame after the still ones, not earlier than the fist is there.
+	expect(Math.abs(valueAt(dad, "part.Chest.rotationX", LANDS) - valueAt(dad, "part.Chest.rotationX", LANDS - 0.2))).toBeLessThan(3);
+	expect(valueAt(dad, "part.Chest.rotationX", GOES + 1 / RATE) - valueAt(dad, "part.Chest.rotationX", LANDS)).toBeLessThan(-10);
+	// The elbow is nearly straight as it lands, and was bent two frames before.
+	expect(valueAt(ann, "part.ForearmR.rotationX", LANDS)).toBeGreaterThan(-30);
+	expect(valueAt(ann, "part.ForearmR.rotationX", LANDS - 3 / RATE)).toBeLessThan(-80);
 });
 
 test("what is read and what is heard start on the frame the hit lands on", () => {
