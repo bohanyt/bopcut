@@ -52,14 +52,14 @@ priv fn slides_on(s: project.Scene, w: Work, i: u64) -> Vec<Slide> {
 
 /// Whether nobody changed the slide: the clip comes as far as the part goes, with no other key on the way.
 priv fn is_untouched(x: Slide, part: project.Clip, into: project.Clip) -> bool {
-    let far = way_of(part, x.path, 0, 1) ?? return false
+    let far = way_between(part, x.path, 0, 1) ?? return false
     for a in into.animations {
         if a.path != x.path { continue }
         let .One(channel) = a.channels else { return false }
         let first = channel.keys.find_index({ k => k.id == x.first }) ?? return false
         let last = channel.keys.find_index({ k => k.id == x.last }) ?? return false
         if channel.keys.any({ k => k.time > channel.keys[first].time && k.time < channel.keys[last].time }) { return false }
-        let came = way_of(into, x.path, first, last) ?? return false
+        let came = way_between(into, x.path, first, last) ?? return false
         return std.f64.abs(came - far) < 1.0
     }
     false
@@ -77,7 +77,7 @@ priv fn has_free_way(x: Slide, c: project.Clip, end: tempo.Time) -> bool {
 }
 
 /// How much more the setting is at the key `to` than at the key `from`.
-priv fn way_of(c: project.Clip, path: str, from: u64, to: u64) -> Option<f64> {
+priv fn way_between(c: project.Clip, path: str, from: u64, to: u64) -> Option<f64> {
     for a in c.animations {
         if a.path != path { continue }
         let .One(channel) = a.channels else { return .None }
