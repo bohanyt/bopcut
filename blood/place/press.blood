@@ -46,7 +46,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         let v = animation.for_clips(s, ids)
         v.flag("on", on)
         tell(mut t, ask, "reverse", v)?
-        return t.done(if on { "Play backwards" } else { "Play forwards" })
+        return t.done(if on { "Reverse" } else { "Play forwards" })
     }
     if key == "pitch" {
         let ids = playing_of(s, chosen)
@@ -102,7 +102,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         let v = animation.for_clips(s, ids)
         v.text("way", way)
         tell(mut t, ask, "spread", v)?
-        return t.done("Spread clips")
+        return t.done("Distribute clips")
     }
     match key {
         "fit" => {
@@ -134,7 +134,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         "reset" => {
             for id in ids { if s.clip(id) is .Some(c) { if c.links.attached is .Some(a) { if a.offset.is_some() { fail sheet.stop("This clip stays by a point of a video. Let it go first.", "Klip ini menempel pada titik di video. Lepaskan dulu.") } } } }
             tell(mut t, ask, "reset", animation.for_clips(s, ids))?
-            t.done("Reset place")
+            t.done("Reset clips")
         }
         "letGo" => {
             for id in ids {
@@ -246,8 +246,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     if !is_slider(key) || animation.setting_now(p, s, ids, key, at).is_none() { return .Unknown }
     let x = sheet.typed_number(value, slider_for(key).scale)?
     t.set(sheet, p, s, ids, key, at, .Number(x))?
-    let name = match key { "scaleX" => "width".clone(), "scaleY" => "height".clone(), _ => animation.label_for(key).0.lower() }
-    t.done("Set ${name}")
+    t.done(match key { "scaleX" => "Set scale width".clone(), "scaleY" => "Set scale height".clone(), _ => animation.step_for(key) })
 }
 
 /// Plays a clip at another speed; what is after it on the main track goes along where gaps close by themselves.

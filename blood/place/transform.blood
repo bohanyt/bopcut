@@ -166,7 +166,7 @@ priv fn spread(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     }
     let v = feature.Values.new()
     v.number("gap", room)
-    placed_step(ask, p, w, "Spread clips", seated(w, goals)?, v)?
+    placed_step(ask, p, w, "Distribute clips", seated(w, goals)?, v)?
 }
 
 /// The whole clip in the frame, as large as goes.

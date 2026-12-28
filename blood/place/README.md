@@ -36,7 +36,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 
 **Sizes.** A project doesn't say how large a file is, nor how large a text is drawn. The server adds the sizes of the files itself (`wants.txt`), so an agent sends none. Another host adds them to the message: `"sizes"` has the pixels of a file by the id of the media, or the size of a text at scale 1 by the id of its clip; `"areas"` the part `[left,top,right,bottom]` of a clip that has something in it, for a compound clip that is mostly empty. Where a size is needed and missing, the refusal says which one to send.
 
-**The tab.** `panel.blood` says what stands in the settings of a selected clip: size, place, turn and how solid, each with its keyframe at the playhead; fitting the frame, filling it or a half of it; lining up, mirror, layers, and behind "more" crop, width and height, and the speed. `press.blood` does a press with the messages above, as one step of a person; the speed goes by the rules of `timeline`, as `agent.speed` does. The page gets the sizes of the files from the server. For a text, whose size only the page knows, it can send `"sizes"` along; without it a text lines up with the middle only.
+**The tab.** `panel.blood` says what stands in the settings of a selected clip: scale, position, rotation and opacity, each with its keyframe at the playhead; fitting the frame, filling it or a half of it; lining up, mirror, layers, and behind "more" crop, width and height, and the speed. `press.blood` does a press with the messages above, as one step of a person; the speed goes by the rules of `timeline`, as `agent.speed` does. The page gets the sizes of the files from the server. For a text, whose size only the page knows, it can send `"sizes"` along; without it a text lines up with the middle only.
 
 **A point that has to be measured.** `place.follow` with a `point` and no `points` changes nothing yet. It answers
 
@@ -48,7 +48,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 
 **Backwards.** The clip plays its own file from the other end, so nothing is made or waited for. The setting `place.back` marks it (`timeline/back.blood`), and `picture` reads the file accordingly. The length of the file has to be known.
 
-**Follow a point.** For one selected clip with a video under it (or over it) at the playhead, `point.blood` offers the part `pick` with the id of that video in `clip`. A click comes back as `typed` with "x y" from 0 to 1, and the answer is that of `place.follow`: what to measure, and the message to send then. "Let it go" detaches it.
+**Follow a point.** For one selected clip with a video under it (or over it) at the playhead, `point.blood` offers the part `pick` with the id of that video in `clip`. A click comes back as `typed` with "x y" from 0 to 1, and the answer is that of `place.follow`: what to measure, and the message to send then. "Stop following" detaches it.
 
 **Files that are made.** Keeping steady needs another file. The clip only says so, in settings that begin with `place.`; `place.wanted` lists the files, each made from a part of the clip's own with a second more on both sides; `place.made` puts it in. A later wish is made from the clip's own file again, and taking it back needs none. All seconds are those of the file, also where the clip plays it backwards.
 

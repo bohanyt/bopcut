@@ -4,11 +4,11 @@ namespace animation
 
 /// The names of the in and out animations, as people know them.
 priv const WAYS: [(str, str, str); 17] = [
-    ("none", "None", "Tidak ada"), ("fade", "Fade", "Memudar"), ("pop", "Pop up", "Membal"), ("impact", "Impact", "Hentakan"),
-    ("push", "Slow zoom", "Zoom pelan"), ("blur", "Out of a blur", "Dari blur"), ("fall", "Fall", "Jatuh"), ("dissolve", "Dissolve", "Larut"),
-    ("typewriter", "Typewriter", "Mesin ketik"), ("letters", "Letters rise", "Huruf naik"), ("letters-pop", "Letters pop", "Huruf pop"),
+    ("none", "None", "Tidak ada"), ("fade", "Fade", "Fade"), ("pop", "Pop", "Pop"), ("impact", "Impact", "Hentakan"),
+    ("push", "Slow zoom", "Zoom pelan"), ("blur", "Blur", "Blur"), ("fall", "Fall", "Jatuh"), ("dissolve", "Dissolve", "Dissolve"),
+    ("typewriter", "Typewriter", "Mesin tik"), ("letters", "Letters rise", "Huruf naik"), ("letters-pop", "Letters pop", "Huruf pop"),
     ("letters-blur", "Letters blur", "Huruf blur"), ("words", "Words rise", "Kata naik"), ("words-pop", "Words pop", "Kata pop"),
-    ("words-blur", "Words blur", "Kata blur"), ("scramble", "Scramble", "Huruf acak"), ("write-on", "Handwriting", "Tulisan tangan"),
+    ("words-blur", "Words blur", "Kata blur"), ("scramble", "Scramble", "Huruf acak"), ("write-on", "Handwriting", "Tulis tangan"),
 ]
 
 /// An in and an out animation that go well together, chosen as one.
@@ -23,12 +23,12 @@ priv const COMBOS: [Combo; 6] = [
     Combo { key: "words", comes: "words", goes: "words", texts: true, en: "Word by word", id: "Kata demi kata" },
 ]
 
-priv const LOOPS: [(str, str, str); 4] = [("none", "None", "Tidak ada"), ("float", "Float", "Melayang"), ("rock", "Rock", "Bergoyang"), ("pulse", "Pulse", "Berdenyut")]
-priv const SHAKE_KINDS: [(str, str, str); 3] = [("off", "None", "Tidak ada"), ("hit", "Hit at the playhead", "Hentakan di playhead"), ("hand-held", "Held by hand", "Dipegang tangan")]
-priv const REPEATS: [(str, str, str); 3] = [("none", "Once", "Sekali"), ("loop", "Again and again", "Berulang"), ("mirror", "Back and forth", "Bolak-balik")]
+priv const LOOPS: [(str, str, str); 4] = [("none", "None", "Tidak ada"), ("float", "Float", "Mengambang"), ("rock", "Rock", "Berayun"), ("pulse", "Pulse", "Berdenyut")]
+priv const SHAKE_KINDS: [(str, str, str); 3] = [("off", "None", "Tidak ada"), ("hit", "One hit at the playhead", "Satu hentakan di playhead"), ("hand-held", "All the time", "Terus-menerus")]
+priv const REPEATS: [(str, str, str); 3] = [("none", "Once", "Sekali"), ("loop", "Loop", "Ulang"), ("mirror", "Back and forth", "Bolak-balik")]
 priv const CURVES: [(str, str, str); 8] = [
-    ("linear", "Even", "Rata"), ("ease-in-out", "Soft at both ends", "Halus di kedua ujung"), ("ease-in", "Slow start", "Mulai pelan"), ("ease-out", "Slow end", "Berhenti pelan"),
-    ("out-back", "A little past it", "Lewat sedikit"), ("bounce", "Bounce", "Memantul"), ("hold", "Jump", "Lompat"), ("ease", "Soft", "Halus"),
+    ("linear", "Linear", "Linear"), ("ease-in-out", "Ease in and out", "Ease in dan out"), ("ease-in", "Ease in (slow start)", "Ease in (mulai pelan)"), ("ease-out", "Ease out (slow end)", "Ease out (berhenti pelan)"),
+    ("out-back", "Overshoot", "Overshoot"), ("bounce", "Bounce", "Bounce"), ("hold", "Hold", "Hold"), ("ease", "Ease", "Ease"),
 ]
 
 priv const LENGTH: Slider = Slider { least: 0.1, most: 5.0, step: 0.1, unit: "s" }
@@ -99,9 +99,9 @@ priv fn come_and_go(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
     let first = way_now(s, ids, "in")
     let last = way_now(s, ids, "out")
     sheet.choice("in", "In", "Masuk", first, comes)
-    if first != "none" { sheet.number("inTime", "In takes", "Lama masuk", same_number(s, ids) { c => length_of(c, "in", false) }, LENGTH) }
+    if first != "none" { sheet.number("inTime", "In duration", "Durasi masuk", same_number(s, ids) { c => length_of(c, "in", false) }, LENGTH) }
     sheet.choice("out", "Out", "Keluar", last, goes)
-    if last != "none" { sheet.number("outTime", "Out takes", "Lama keluar", same_number(s, ids) { c => length_of(c, "out", true) }, LENGTH) }
+    if last != "none" { sheet.number("outTime", "Out duration", "Durasi keluar", same_number(s, ids) { c => length_of(c, "out", true) }, LENGTH) }
     let both: Vec<Item> = [item("none", "None", "Tidak ada")]
     let now = if first == "none" && last == "none" { "none" } else { "" }
     for x in COMBOS {
@@ -134,10 +134,10 @@ priv fn sway_slider(name: str) -> Slider {
 
 priv fn loop_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
     let now = same_of(s, ids) { c => if loop_now(s, c) is .Some(x) { x.0 } else { "none" } }
-    sheet.choice("loop", "Loop", "Loop", now, items_of(LOOPS))
+    sheet.choice("loop", "While it shows", "Selama tampil", now, items_of(LOOPS))
     if now == "none" || now.is_empty() { return }
-    sheet.number("loopTime", "One round takes", "Lama satu putaran", same_number(s, ids) { c => if loop_now(s, c) is .Some(x) { x.2 } else { 0.0 } }, ROUND)
-    sheet.number("loopFar", "How far it goes", "Seberapa jauh", same_number(s, ids) { c => if loop_now(s, c) is .Some(x) { x.1 } else { 0.0 } }, sway_slider(now))
+    sheet.number("loopTime", "Loop duration", "Durasi satu putaran", same_number(s, ids) { c => if loop_now(s, c) is .Some(x) { x.2 } else { 0.0 } }, ROUND)
+    sheet.number("loopFar", "Loop strength", "Kekuatan gerakan", same_number(s, ids) { c => if loop_now(s, c) is .Some(x) { x.1 } else { 0.0 } }, sway_slider(now))
 }
 
 /// Whether the playhead is over all of these clips.
@@ -210,9 +210,9 @@ priv fn more_keys(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: V
     if names.is_empty() && !has_keys { return }
     sheet.fold("keysMore", "More keyframes", "Keyframe lainnya", false)
     if has_keys {
-        if curve_now(p, s, ids, at) is .Some(now) { sheet.choice("curve", "On to the next keyframe", "Menuju keyframe berikutnya", now, items_of(CURVES)) }
+        if curve_now(p, s, ids, at) is .Some(now) { sheet.choice("curve", "Easing", "Easing", now, items_of(CURVES)) }
         if ids.any({ id => if s.clip(id) is .Some(c) { !loopable(s, c).is_empty() } else { false } }) {
-            sheet.choice("repeat", "Play the keyframes", "Mainkan keyframe", same_of(s, ids) { c => repeat_now(s, c) }, items_of(REPEATS))
+            sheet.choice("repeat", "Repeat keyframes", "Ulang keyframe", same_of(s, ids) { c => repeat_now(s, c) }, items_of(REPEATS))
         }
         sheet.button("clear", "Remove all keyframes", "Hapus semua keyframe", true)
     }
@@ -299,7 +299,7 @@ priv fn hit_times(c: project.Clip) -> Vec<tempo.Time> {
 priv fn shake_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
     sheet.title("moves", "Shake", "Guncangan")
     let now = same_of(s, ids) { c => shake_now(c).0 }
-    sheet.choice("shake", "Camera shake", "Guncangan kamera", now, items_of(SHAKE_KINDS))
+    sheet.choice("shake", "Camera shake", "Camera shake", now, items_of(SHAKE_KINDS))
     if now == "off" || now.is_empty() { return }
     if now == "hit" { sheet.button("hitHere", "One more at the playhead", "Tambah lagi di playhead", true) }
     sheet.number("shakeFar", "Shake strength", "Kekuatan guncangan", same_number(s, ids) { c => shake_now(c).1 }, Slider { least: 0.0, most: 100.0, step: 1.0, unit: "px" })
@@ -336,16 +336,16 @@ priv fn follow_parts(mut sheet: Sheet, p: project.Project, s: project.Scene, ids
     let all = leaders(s, ids)
     let now = same_of(s, ids) { c => leader_now(s, c) }
     let blurred = same_of(s, ids) { c => if c.params.flag("motionBlur") ?? false { "on" } else { "off" } }
-    sheet.fold("moveMore", "Follow and blur", "Ikuti dan blur", !(now == "none" && blurred != "on"))
-    sheet.toggle("blur", "Motion blur", "Blur gerakan", blurred == "on")
-    if blurred == "on" { sheet.number("shutter", "How long the trail is, for the whole project", "Panjang jejaknya, untuk satu project", .Some(p.settings.shutter_angle ?? 180.0), Slider { least: 10.0, most: 360.0, step: 10.0, unit: "°" }) }
+    sheet.fold("moveMore", "Follow, motion blur", "Ikuti, motion blur", !(now == "none" && blurred != "on"))
+    sheet.toggle("blur", "Motion blur", "Motion blur", blurred == "on")
+    if blurred == "on" { sheet.number("shutter", "Shutter angle (whole project)", "Sudut shutter (seluruh proyek)", .Some(p.settings.shutter_angle ?? 180.0), Slider { least: 10.0, most: 360.0, step: 10.0, unit: "°" }) }
     if all.len() < 2 { return }
-    sheet.choice("follow", "Go along with", "Ikut gerakan", now, all)
+    sheet.choice("follow", "Follow", "Ikuti", now, all)
     if now == "none" || now.is_empty() { return }
-    for (name, en, id) in [("x", "Left and right too", "Ikut kiri kanan"), ("y", "Up and down too", "Ikut atas bawah"), ("scale", "Size too", "Ikut ukuran"), ("turn", "Turns too", "Ikut berputar"), ("opacity", "Fades too", "Ikut memudar")] {
+    for (name, en, id) in [("x", "Position X", "Posisi X"), ("y", "Position Y", "Posisi Y"), ("scale", "Scale", "Skala"), ("turn", "Rotation", "Putaran"), ("opacity", "Opacity", "Opasitas")] {
         sheet.toggle("follow:${name}", en, id, same_of(s, ids) { c => if link_now(s, c, name).is_some() { "on" } else { "off" } } == "on")
     }
-    sheet.number("followLate", "Later by", "Telat", same_number(s, ids) { c => late_now(s, c) }, Slider { least: 0.0, most: 3.0, step: 0.05, unit: "s" })
+    sheet.number("followLate", "Delay", "Jeda", same_number(s, ids) { c => late_now(s, c) }, Slider { least: 0.0, most: 3.0, step: 0.05, unit: "s" })
 }
 
 priv fn late_now(s: project.Scene, c: project.Clip) -> f64 {

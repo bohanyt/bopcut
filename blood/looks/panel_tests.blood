@@ -54,7 +54,7 @@ test "the bin has tiles for looks, effects and transitions, by the tab" {
     let cuts = shown(c, r#"{"place":"bin","tab":"transitions","clips":[],"at":0,"lang":"id"}"#)
     assert cuts.starts_with("|search find=|tile cut:crossfade=|") && !cuts.contains("effect:")
     let id = match message(c.project, "panel", r#"{"place":"bin","clips":[],"at":0,"lang":"id"}"#) { .Says { values, .. } => values.clone(), _ => "" }
-    assert id.contains(r#""label":"Larut","drag":true,"hint":"yang satu memudar ke yang lain""#)
+    assert id.contains(r#""label":"Crossfade","drag":true,"hint":"yang satu memudar ke yang lain""#)
     for x in MOVERS { assert MOVER_NAMES.any({ n => n.key == x.name }) }
     for x in KINDS { assert EFFECT_NAMES.any({ n => n.key == x.name }) }
     for x in SHAPES { assert SHAPE_NAMES.any({ n => n.key == x.name }) }
@@ -108,7 +108,7 @@ test "the effects of a clip: settings, keyframes, order, off and away" {
     let parts = panel_of(c, r#""one""#)
     assert parts.contains("|more effects.one:blur=|switch on:one:blur=on|number effects.one:blur.intensity=15-|button up:one:blur=|") && parts.contains("|choice effects.one:mirror.side=left|number effects.one:mirror.position=50-|")
     assert wrote(mut c, r#""one""#, "effects.one:blur.intensity", "40") == "ok Set strength" && clip(c, "one").effects[0].params.number("intensity") == .Some(40.0)
-    assert wrote(mut c, r#""one""#, "effects.one:mirror.side", "top") == "ok Set which side" && clip(c, "one").effects[1].params.text("side") == .Some("top")
+    assert wrote(mut c, r#""one""#, "effects.one:mirror.side", "top") == "ok Set side" && clip(c, "one").effects[1].params.text("side") == .Some("top")
     // Past its end a setting stays at its end.
     assert wrote(mut c, r#""one""#, "effects.one:blur.intensity", "400") == "ok Set strength" && clip(c, "one").effects[0].params.number("intensity") == .Some(100.0)
     assert pressed(mut c, r#""one""#, "keyed effects.one:blur.intensity") == "ok Keyframe" && panel_of(c, r#""one""#).contains("|number effects.one:blur.intensity=100+|")
@@ -117,7 +117,7 @@ test "the effects of a clip: settings, keyframes, order, off and away" {
     assert pressed(mut c, r#""one""#, "down:one:blur") == "ok Order of effects" && clip(c, "one").effects[0].kind == "mirror"
     assert pressed(mut c, r#""one""#, "up:one:mirror") == "same"
     assert pressed(mut c, r#""one""#, "on:one:blur") == "ok Switch off" && !clip(c, "one").effects[1].enabled && pressed(mut c, r#""one""#, "on:one:blur") == "ok Switch on"
-    assert pressed(mut c, r#""one""#, "drop:one:mirror") == "ok Take off" && clip(c, "one").effects.len() == 1
+    assert pressed(mut c, r#""one""#, "drop:one:mirror") == "ok Remove" && clip(c, "one").effects.len() == 1
 }
 
 test "several clips share the settings of one kind" {
@@ -143,14 +143,14 @@ test "a look, and the sliders for colors that put their effect on when they move
     assert wrote(mut c, r#""one""#, "look", "none") == "ok Change look" && clip(c, "one").effects.is_empty()
     assert wrote(mut c, r#""one""#, "new:color-adjust:contrast", "0") == "same" && wrote(mut c, r#""one""#, "new:color-adjust:contrast", "20") == "ok Set contrast"
     assert panel_of(c, r#""one""#).contains("|number effects.one:color-adjust.contrast=20-|")
-    assert wrote(mut c, r#""one""#, "blend", "screen") == "ok Blend clips" && panel_of(c, r#""one""#).contains("|choice blend=screen|")
+    assert wrote(mut c, r#""one""#, "blend", "screen") == "ok Blend mode" && panel_of(c, r#""one""#).contains("|choice blend=screen|")
 }
 
 test "chroma key, outline, colors of a file and curves are there with a press" {
     let c = project.Client.alone(film())
     assert pressed(mut c, r#""one""#, "has:green-screen") == "ok Add effect" && panel_of(c, r#""one""#).contains("|switch has:green-screen=on|pick keyColor:one:green-screen=|color effects.one:green-screen.color=#00b140-|")
     assert pressed(mut c, r#""one""#, "effects.one:green-screen.showMask") == "ok Change effect"
-    assert pressed(mut c, r#""one""#, "has:green-screen") == "ok Take off" && clip(c, "one").effects.is_empty()
+    assert pressed(mut c, r#""one""#, "has:green-screen") == "ok Remove" && clip(c, "one").effects.is_empty()
     assert pressed(mut c, r#""hey""#, "has:outline") == "ok Add effect" && wrote(mut c, r#""hey""#, "effects.hey:outline.color", "#ff0000") == "ok Set color"
     assert clip(c, "hey").effects[0].params.text("color") == .Some("#ff0000")
     // Without a .cube file there is a line that says where to put one.
@@ -175,12 +175,12 @@ test "masks: one that is chosen, more that are combined" {
     assert pressed(mut c, r#""one""#, "masks.one:ellipse.inverted") == "ok Change mask" && clip(c, "one").masks[0].params.flag("inverted") == .Some(true)
     // Another shape takes its place, as one step.
     assert wrote(mut c, r#""one""#, "mask", "text") == "ok Change mask" && clip(c, "one").masks.len() == 1 && clip(c, "one").masks[0].params.text("content") == .Some("WORDS")
-    assert wrote(mut c, r#""one""#, "masks.one:text.content", "WOW") == "ok Set words" && clip(c, "one").masks[0].params.text("content") == .Some("WOW")
+    assert wrote(mut c, r#""one""#, "masks.one:text.content", "WOW") == "ok Set text" && clip(c, "one").masks[0].params.text("content") == .Some("WOW")
     assert wrote(mut c, r#""one""#, "maskMore", "star") == "ok Change mask" && clip(c, "one").masks.len() == 2
     let two = panel_of(c, r#""one""#)
     assert !two.contains("|choice mask=") && two.contains("|choice how:one:star=add|")
     assert wrote(mut c, r#""one""#, "how:one:star", "subtract") == "ok Change mask" && clip(c, "one").masks[1].mode == .Some("subtract")
-    assert pressed(mut c, r#""one""#, "unmask:one:text") == "ok Take off" && wrote(mut c, r#""one""#, "mask", "none") == "ok Take off" && clip(c, "one").masks.is_empty()
+    assert pressed(mut c, r#""one""#, "unmask:one:text") == "ok Remove" && wrote(mut c, r#""one""#, "mask", "none") == "ok Remove" && clip(c, "one").masks.is_empty()
 }
 
 test "the transition at the selected cut, and at all of them" {
@@ -210,7 +210,7 @@ test "an effect layer shows its settings" {
     assert wrote(mut c, sel, "wear", "10") == "ok Set dust and scratches" && clip(c, id).params.number("wear") == .Some(10.0)
     let _ = send(mut c, "effect", r#"{"effect":"mirror","from":6,"seconds":2}"#)
     for at in c.project.scenes[0].clips_where({ x => x.content is .Effect(k) && k == "mirror" }) { if c.project.scenes[0].clip_at(at) is .Some(x) { id = x.id.clone() } }
-    assert wrote(mut c, "\"${id}\"", "layer.mirror.side", "right") == "ok Set which side" && clip(c, id).params.text("side") == .Some("right")
+    assert wrote(mut c, "\"${id}\"", "layer.mirror.side", "right") == "ok Set side" && clip(c, id).params.text("side") == .Some("right")
 }
 
 /// The first press or value of these that a person is refused in the words of an agent, or "".
@@ -255,7 +255,7 @@ test "a person's press marks what it sets" {
     let p = film()
     p.scenes[0].tracks.main.clips[0].agent_id = .Some("one")
     let c = project.Client.alone(p.clone())
-    assert wrote(mut c, r#""one""#, "blend", "screen") == "ok Blend clips"
+    assert wrote(mut c, r#""one""#, "blend", "screen") == "ok Blend mode"
     assert send(mut c, "blend", r#"{"clip":"one","blend":"normal"}"#).starts_with("A person set ")
     p.scenes[0].tracks.main.locked = true
     let d = project.Client.alone(p)

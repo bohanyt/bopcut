@@ -45,15 +45,15 @@ For a thing that moves, `"follow":true` answers `"needs":["path"]` as `place.fol
 | This look for the whole track; same look as the first one | `copy`. Locked clips stay | the look of a clip goes to others |
 | Several clips | The effects and masks all of them have, by their kind; a slider is empty where they differ | several clips share the settings of one kind |
 | Adjust | Sliders that put the effect on when one moves | a look, and the sliders for colors |
-| Remove a mark: the box, what fills it, going along, more boxes | `erase`, `remove`. The part `area` is the box on the picture, "left top width height" from 0 to 1; a new box stands still | the box in the panel |
+| Remove a logo or text: the box, what fills it, going along, more boxes | `erase`, `remove`. The part `area` is the box on the picture, "left top width height" from 0 to 1; a new box stands still | the box in the panel |
 | Mask, more masks and how they combine | `mask`, `remove` | masks: one that is chosen, more that are combined |
 | A mask dragged on the picture | The part `area` with `"loose":true` (it can go outside), `"turn"` in degrees and `"shape"`. A mask that stays on the frame has none | a mask is dragged on the picture |
 | The color of the background, clicked in the picture | The part `pick`, back as "x y #rrggbb" | a click on the background |
-| Blend, chroma key, outline, LUT, curves | `blend`, `effect`, `remove` | chroma key, outline, colors of a file and curves |
+| Blend mode, green screen, outline, LUT, curves | `blend`, `effect`, `remove` | chroma key, outline, colors of a file and curves |
 | The transition at a cut, its length and settings, to all cuts | `transition`. The cut is that of a selected transition, the one before a lone clip, or those between clips selected together | the transition at the selected cut |
 | An effect layer | Its settings | an effect layer shows its settings |
 
-A curve is drawn: the part `curve` has a line for all colors and one each for red, green and blue, and a line that is changed comes back with all its points ("0/0 0.5/0.6 1/1"). The usual ones have a name in "Light and dark". The `.cube` files are those of `"media"`, by their name.
+A curve is drawn: the part `curve` has a line for all colors and one each for red, green and blue, and a line that is changed comes back with all its points ("0/0 0.5/0.6 1/1"). The usual ones have a name in "Preset". The `.cube` files are those of `"media"`, by their name.
 
 ## Guides
 

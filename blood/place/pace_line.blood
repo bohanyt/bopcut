@@ -81,5 +81,5 @@ priv fn pace_drawn(c: project.Clip, line: str) -> Option<project.Retime> {
 priv fn pace_parts_drawn(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>) {
     if ids.len() != 1 { return }
     let c = s.clip(ids[0]) ?? return
-    sheet.curve("paceLine", "Speed over the clip: up is faster", "Kecepatan sepanjang klip: ke atas makin cepat", [animation.Drawn { key: "paceLine", en: "Speed", id: "Kecepatan", color: "#ffffff", side: pace_side(c) }], 2, PACE_MOST, .Some(0.5))
+    sheet.curve("paceLine", "Speed curve: up is faster", "Kurva kecepatan: ke atas makin cepat", [animation.Drawn { key: "paceLine", en: "Speed", id: "Kecepatan", color: "#ffffff", side: pace_side(c) }], 2, PACE_MOST, .Some(0.5))
 }

@@ -168,18 +168,18 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         }
         "curve" => {
             let c = s.clip(ids[0]) ?? return .Unknown
-            let time = here(c, at) ?? return t.done("Ease")
+            let time = here(c, at) ?? return t.done("Easing")
             let paths: Vec<str> = []
             for a in c.animations {
                 let f = find_setting(s, c, a.path) ?? continue
                 if !f.is_choice && !follows_other(lanes_of(c, f)) && has_key(p, c, f, time) && !(f.is_color && value == "bounce") { paths.push(a.path.clone()) }
             }
-            if paths.is_empty() { return t.done("Ease") }
+            if paths.is_empty() { return t.done("Easing") }
             v.json("set", names_json(paths))
             v.json("at", exact(time.to_seconds()))
             v.text("ease", value)
             t.send("ease", v)?
-            return t.done("Ease")
+            return t.done("Easing")
         }
         "repeat" => {
             for id in ids {
@@ -217,7 +217,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         }
         "held" => {
             // "As in a video" is only there to show what it has.
-            if value == "video" { return t.done("Held by hand") }
+            if value == "video" { return t.done("Handheld camera") }
             for id in ids {
                 let c = s.clip(id) ?? continue
                 if held_now(c) == value { continue }
@@ -226,7 +226,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
                 if value == "jolt" { one.json("at", exact((here(c, at) ?? fail sheet.stop("Put the playhead over the clip.", "Taruh playhead di atas klipnya.")).to_seconds())) }
                 t.send("held", one)?
             }
-            return t.done("Held by hand")
+            return t.done("Handheld camera")
         }
         "heldFar" => {
             let x = std.f64.clamp(sheet.typed_number(value, HELD_STRENGTH.scale)?, 0.0, 2.0)
@@ -237,7 +237,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
                 one.json("strength", exact(x))
                 t.send("held", one)?
             }
-            return t.done("Held by hand")
+            return t.done("Handheld camera")
         }
         "shakeFar" | "shakeOften" => {
             for id in ids {
@@ -305,7 +305,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     }
     let now = setting_now(p, s, ids, key, at) ?? return .Unknown
     t.set(sheet, p, s, ids, key, at, typed_value(sheet, value, slider_of(key, now.limits, false).scale)?)?
-    t.done("Set ${label_for(key).0.lower()}")
+    t.done(step_for(key))
 }
 
 /// What was typed for a setting: a color, or a number as the page shows it.
