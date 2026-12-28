@@ -1,0 +1,78 @@
+/// A short film for the tests, and sending messages to it as `core` does.
+namespace motion
+
+priv fn seconds(x: f64) -> tempo.Time { tempo.Time.seconds(x) }
+
+priv fn a_clip(id: str, content: project.Content, start: f64, length: f64) -> project.Clip {
+    project.Clip { id: id.clone(), content: content.clone(), start: seconds(start), duration: seconds(length) }
+}
+
+priv fn a_track(id: str, kind: project.TrackKind, clips: Vec<project.Clip>) -> project.Track {
+    project.Track { id: id.clone(), kind: kind.clone(), clips: clips.clone() }
+}
+
+/// A video of ten seconds under two texts ("hook" from 1 to 3, "word" from 4 to 6), two boxes of four seconds and a song.
+priv fn film() -> project.Project {
+    let texts = a_track("texts", .Text, [a_clip("hook", .Text(.None), 1.0, 2.0), a_clip("word", .Text(.None), 4.0, 2.0)])
+    let front = a_track("front", .Graphic, [a_clip("box", .Graphic("rectangle"), 0.0, 4.0)])
+    let back = a_track("back", .Graphic, [a_clip("dot", .Graphic("ellipse"), 1.0, 4.0), a_clip("late", .Graphic("ellipse"), 6.0, 2.0)])
+    let main = a_track("main", .Video, [a_clip("take", .Video("rec"), 0.0, 10.0)])
+    let songs = a_track("songs", .Audio, [a_clip("song", .Sound("song"), 0.0, 10.0)])
+    project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1080.0, height: 1920.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { overlay: [texts, front, back], main, audio: [songs] } }]
+    }
+}
+
+priv fn message(p: project.Project, name: str, line: str) -> feature.Reply {
+    let doc = std.json.Doc.parse(line) catch { _bad => return .Unknown }
+    call(name, doc.root(), "", p)
+}
+
+/// Sends a message and does what `core` does with the answer. Answers "ok" and the values, what a read says, or the
+/// line of a refusal.
+priv fn send(mut c: project.Client, name: str, line: str) -> str {
+    let reply = message(c.project, name, line)
+    match move reply {
+        .Does { label, edits, values } => match try c.run(label, move edits, .Strict) {
+            .Ok(_) => "ok ${values}",
+            .Err(why) => "project: ${why.message()}",
+        },
+        .Says { values, text } => "${values}\n${text}",
+        .Refuses { why } => why,
+        .Unknown => "unknown",
+    }
+}
+
+/// The setting of the clip, `time` seconds after its start.
+priv fn at(c: project.Client, id: str, name: str, time: f64) -> f64 {
+    let s = c.project.scenes[0]
+    let .Some(k) = s.clip(id) else { return -9999.0 }
+    let .Some(f) = find_setting(s, k, name) else { return -9999.0 }
+    lane_at(lanes_of(k, f)[0], f, seconds(time).ticks.to_f64())
+}
+
+priv fn near(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 0.0005 }
+
+/// How many keyframes the setting has.
+priv fn count(c: project.Client, id: str, name: str) -> u64 {
+    let s = c.project.scenes[0]
+    let .Some(k) = s.clip(id) else { return 0 }
+    let .Some(f) = find_setting(s, k, name) else { return 0 }
+    lanes_of(k, f)[0].channel.keys.len()
+}
+
+priv fn number(c: project.Client, id: str, key: str) -> f64 {
+    match c.project.scenes[0].clip(id) {
+        .Some(k) => k.params.number(key) ?? -1.0,
+        .None => -9999.0,
+    }
+}
+
+priv fn text(c: project.Client, id: str, key: str) -> str {
+    match c.project.scenes[0].clip(id) {
+        .Some(k) => k.params.text(key) ?? "",
+        .None => "no such clip",
+    }
+}

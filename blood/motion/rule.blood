@@ -1,0 +1,325 @@
+/// Settings that move by themselves: loop, sway, wiggle and spring. `picture` works out what they do at a moment;
+/// here they are set, taken off, and turned into keyframes.
+namespace motion
+
+/// A sway by a name: what a clip does while it shows.
+priv struct Habit { name: str, set: str, amount: f64 }
+
+priv const HABITS: [Habit; 3] = [
+    Habit { name: "float", set: "y", amount: 10.0 },
+    Habit { name: "rock", set: "turn", amount: 3.0 },
+    Habit { name: "pulse", set: "scale", amount: 0.05 },
+]
+
+priv const NO_AMOUNT: str = "Send \"amount\" with how far it goes to each side: pixels for \"x\" and \"y\", degrees for \"turn\", 0.05 for a small \"scale\"."
+
+priv fn amount_in(ask: std.json.DocNode) -> f64 fails { Stop } { number_in(ask, "amount", -100000.0, 100000.0)? ?? fail stop(NO_AMOUNT) }
+
+priv fn rule_of(kind: str) -> project.Params {
+    let rule = project.Params.new()
+    rule.set("kind", .Text(kind.clone()))
+    rule
+}
+
+priv fn loop_keys(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let rule = rule_of("loop")
+    if flag_in(ask, "mirror")? ?? false { rule.set("mode", .Text("mirror")) }
+    give_rule(ask, p, "Loop", names_in(ask)?, rule)?
+}
+
+/// Swings evenly around the value. "how" names a usual one, and says the setting and the amount itself.
+priv fn sway(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let rule = rule_of("sway")
+    let names: Vec<str> = []
+    let amount = number_in(ask, "amount", -100000.0, 100000.0)?
+    if feature.has(ask, "how") {
+        let how = feature.text(ask, "how") ?? ""
+        for x in HABITS {
+            if x.name != how { continue }
+            names.push(x.set.clone())
+            if amount.is_none() { amount = .Some(x.amount) }
+        }
+        if names.is_empty() { fail stop("\"how\" is one of: float, rock, pulse. Or send \"set\" and \"amount\".") }
+    } else {
+        names = names_in(ask)?
+    }
+    rule.set("amount", .Number(amount ?? fail stop(NO_AMOUNT)))
+    rule.set("seconds", .Number(number_in(ask, "seconds", 0.1, 600.0)? ?? 3.0))
+    give_rule(ask, p, "Sway", names, rule)?
+}
+
+priv fn wiggle(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let rule = rule_of("wiggle")
+    rule.set("amount", .Number(amount_in(ask)?))
+    rule.set("perSecond", .Number(number_in(ask, "perSecond", 0.1, 30.0)? ?? 2.0))
+    if number_in(ask, "seed", 0.0, 4294967295.0)? is .Some(seed) { rule.set("seed", .Number(std.f64.floor(seed))) }
+    give_rule(ask, p, "Wiggle", names_in(ask)?, rule)?
+}
+
+priv fn spring(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let rule = rule_of("spring")
+    rule.set("past", .Number(number_in(ask, "past", 0.0, 2.0)? ?? 0.4))
+    rule.set("settle", .Number(number_in(ask, "settle", 0.05, 10.0)? ?? 0.45))
+    give_rule(ask, p, "Spring", names_in(ask)?, rule)?
+}
+
+/// Gives the settings of all clips the rule, or none of them.
+priv fn give_rule(ask: std.json.DocNode, p: project.Project, label: str, names: Vec<str>, rule: project.Params) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = free_clips(ask, s)?
+    let kind = rule.text("kind") ?? ""
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        let new = old.to_owned()
+        for name in names {
+            for f in settings_of(s, old, name)? {
+                if f.is_color && kind != "loop" { fail stop("\"${name}\" is a color, and only motion.loop works on one. Send another \"set\".") }
+                let lanes = take_lanes(mut new, f)
+                need_own(old, f, lanes)?
+                if (kind == "loop" || kind == "spring") && lanes[0].channel.keys.len() < 2 {
+                    fail stop("\"${name}\" of \"${id}\" has ${lanes[0].channel.keys.len()} keyframes, and a ${kind} needs two. Send motion.keys first, as {\"clip\":\"${id}\",\"set\":\"${name}\",\"keys\":[[0,0],[1,100]]}.")
+                }
+                let own = rule.clone()
+                if kind == "wiggle" && own.number("seed").is_none() { own.set("seed", .Number(seed_of("${id} ${name}"))) }
+                for lane in mut lanes { lane.channel.rule = .Some(own.clone()) }
+                put_lanes(mut new, f, move lanes)
+            }
+        }
+        add_changes(mut edits, s.id, old, new)
+    }
+    let v = feature.Values.new()
+    put_clips(mut v, ids)
+    step(ask, p, label, move edits, v)?
+}
+
+/// A number for a wiggle that has none of its own: every clip and setting its own way, the same on every machine.
+@overflow(wrap)
+priv fn seed_of(text: str) -> f64 {
+    let h: u32 = 2166136261
+    for b in std.bytes.of_str(text) { h = (h ^ b.to_u32()) * 16777619 }
+    (h % 1000000).to_f64()
+}
+
+/// Ends what moves settings by themselves. The keyframes play as before. One that followed another clip stays as it is
+/// at the start of its clip.
+priv fn stop_moving(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = free_clips(ask, s)?
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        let new = old.to_owned()
+        for f in named_or_keyed(ask, s, old)? {
+            let lanes = take_lanes(mut new, f)
+            if follows_other(lanes) {
+                put_rest(mut new, f, .Number(lane_at(lanes[0], f, 0.0)))
+                continue
+            }
+            for lane in mut lanes { lane.channel.rule = .None }
+            put_lanes(mut new, f, move lanes)
+        }
+        add_changes(mut edits, s.id, old, new)
+    }
+    if edits.is_empty() { fail stop("Nothing moves by itself here. To take keyframes away, send motion.clear.") }
+    let v = feature.Values.new()
+    put_clips(mut v, ids)
+    step(ask, p, "Stop", move edits, v)?
+}
+
+/// What the lane of a number is, `time` ticks after the start of the clip.
+priv fn lane_at(lane: Lane, f: Found, time: f64) -> f64 { picture.number_at(lane.channel, time, f.rest.number() ?? 0.0, f.limits) }
+
+/// Turns rules, and following another clip, into keyframes that play the same up to the end of the clip.
+priv fn bake(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = free_clips(ask, s)?
+    let edits: Vec<project.Edit> = []
+    let count: u64 = 0
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        let new = old.to_owned()
+        for f in named_or_keyed(ask, s, old)? {
+            let lanes = take_lanes(mut new, f)
+            for lane in mut lanes {
+                lane.channel.follow = .None
+                let kind = if lane.channel.rule is .Some(rule) { rule.text("kind") ?? "" } else { continue }
+                // A jump that is played backwards comes at its other end, which no key says.
+                let is_plain = kind == "loop" && !(is_mirrored(lane.channel) && lane.channel.keys.any({ k => k.segment == Option.Some("step") }))
+                let own = lane.channel.clone()
+                let keys = if is_plain { rounds_of(own, id, f.path, lane.part, old.duration)? } else {
+                    let rest = f.rest.number() ?? 0.0
+                    fitted_keys(id, f.path, lane.part, old.duration, p.settings.fps.grid()) { time => picture.number_at(own, time, rest, f.limits) }
+                }
+                count += keys.len()
+                lane.channel.keys = move keys
+                lane.channel.rule = .None
+                lane.channel.extrapolation = .None
+            }
+            put_lanes(mut new, f, move lanes)
+        }
+        add_changes(mut edits, s.id, old, new)
+    }
+    if edits.is_empty() { fail stop("Nothing moves by itself here, so it is keyframes already.") }
+    let v = feature.Values.new()
+    put_clips(mut v, ids)
+    if count > 0 { v.count("keys", count) }
+    step(ask, p, "To keyframes", move edits, v)?
+}
+
+priv fn is_mirrored(c: project.Channel) -> bool { if c.rule is .Some(rule) { rule.text("mode") == .Some("mirror") } else { false } }
+
+/// The most keys a baked setting gets.
+priv const MOST_KEYS: u64 = 5000
+
+/// The keys of a loop, written out for every round until `end`.
+priv fn rounds_of(channel: project.Channel, clip: str, path: str, part: str, end: tempo.Time) -> Vec<project.Keyframe> fails { Stop } {
+    let own = channel.clone()
+    in_order(mut own)
+    let n = own.keys.len()
+    if n < 2 { return own.keys.clone() }
+    let mirror = is_mirrored(own)
+    let start = own.keys[0].time
+    let length = own.keys[n - 1].time.sub(start)
+    let out: Vec<project.Keyframe> = own.keys.clone()
+    if length <= tempo.Time.ZERO { return out }
+    let round: i64 = 1
+    while start.add(length.times(round)) < end {
+        if out.len() + n > MOST_KEYS { fail stop("\"${short_name(path)}\" of \"${clip}\" would get more than ${MOST_KEYS} keyframes. Make its round longer, or keep the loop.") }
+        let from = start.add(length.times(round))
+        let back = mirror && round % 2 == 1
+        for i in 0..n {
+            if back {
+                // The last key of the round before is the first one of this one.
+                let k = own.keys[n - 1 - i]
+                if i > 0 { out.push(turned(k, from.add(own.keys[n - 1].time.sub(k.time)))) }
+                let at = out.len() - 1
+                if i + 1 < n {
+                    let before = own.keys[n - 2 - i]
+                    out[at].segment = before.segment.clone()
+                    out[at].right = if k.left is .Some(h) { .Some(project.Handle { dt: h.dt.neg(), dv: h.dv }) } else { .None }
+                }
+            } else if mirror && i == 0 {
+                let at = out.len() - 1
+                out[at].segment = own.keys[0].segment.clone()
+                out[at].right = own.keys[0].right
+            } else {
+                let key = own.keys[i].clone()
+                key.time = from.add(own.keys[i].time.sub(start))
+                // It jumps back to the first key, a tick after the last one.
+                if i == 0 {
+                    let at = out.len() - 1
+                    out[at].segment = .Some("step")
+                    out[at].right = .None
+                    key.time = key.time.add(tempo.Time.TICK)
+                    key.left = .None
+                }
+                out.push(move key)
+            }
+        }
+        round += 1
+    }
+    for i in n..out.len() { out[i].id = "${clip}:${path}${if part.is_empty() { "" } else { ".${part}" }}:r${i}" }
+    out
+}
+
+/// The key as it is when the round goes backwards.
+priv fn turned(k: project.Keyframe, time: tempo.Time) -> project.Keyframe {
+    let out = k.clone()
+    out.time = time
+    out.left = if k.right is .Some(h) { .Some(project.Handle { dt: h.dt.neg(), dv: h.dv }) } else { .None }
+    out
+}
+
+/// One moment of a movement: ticks from the start of the clip, and the value.
+@derive(Copy)
+priv struct Sample { time: f64, value: f64 }
+
+/// Keyframes that go as `value` does, frame by frame, to within a four hundredth of how far it goes.
+priv fn fitted_keys(clip: str, path: str, part: str, end: tempo.Time, grid: tempo.Grid, value: f64 -> f64) -> Vec<project.Keyframe> {
+    let frames = std.num.max(grid.frames_in(end), 0)
+    // A very long clip is looked at in larger steps.
+    let every = 1 + frames / 20000
+    let samples: Vec<Sample> = []
+    let frame: i64 = 0
+    while frame < frames {
+        let time = grid.length(frame).ticks.to_f64()
+        samples.push(Sample { time, value: value(time) })
+        frame += every
+    }
+    let last = end.ticks.to_f64()
+    if samples.is_empty() || samples[samples.len() - 1].time < last { samples.push(Sample { time: last, value: value(last) }) }
+    let least = samples[0].value
+    let most = samples[0].value
+    for x in samples {
+        least = std.f64.min(least, x.value)
+        most = std.f64.max(most, x.value)
+    }
+    let near = std.f64.max((most - least) / 400.0, 0.000001)
+    let out: Vec<project.Keyframe> = [key_at(samples[0], clip, path, part)]
+    let from: u64 = 0
+    while from + 1 < samples.len() {
+        let to = farthest(samples, from, near)
+        let next = key_at(samples[to], clip, path, part)
+        let i = out.len() - 1
+        if to > from + 1 {
+            let span = samples[to].time - samples[from].time
+            out[i].segment = .Some("bezier")
+            out[i].tangent = .Some("broken")
+            out[i].right = .Some(project.Handle { dt: tempo.Time.nearest(span / 3.0), dv: slope_at(samples, from) * span / 3.0 })
+            next.left = .Some(project.Handle { dt: tempo.Time.nearest(span / -3.0), dv: slope_at(samples, to) * span / -3.0 })
+        }
+        out.push(move next)
+        from = to
+    }
+    out
+}
+
+priv fn key_at(x: Sample, clip: str, path: str, part: str) -> project.Keyframe {
+    let time = tempo.Time.nearest(x.time)
+    project.Keyframe { id: key_id(clip, path, part, time, []), time, value: .Number(std.f64.round(x.value * 1000000.0) / 1000000.0), segment: .Some("linear"), tangent: .Some("flat") }
+}
+
+/// The last sample that one curve from `from` on still reaches with all between them near it.
+priv fn farthest(samples: Vec<Sample>, from: u64, near: f64) -> u64 {
+    let last = samples.len() - 1
+    let good = from + 1
+    let reach: u64 = 2
+    while good < last {
+        let to = std.num.min(from + reach, last)
+        if !fits(samples, from, to, near) {
+            // Between the last that fits and the first that doesn't.
+            let bad = to
+            while bad - good > 1 {
+                let middle = good + (bad - good) / 2
+                if fits(samples, from, middle, near) { good = middle } else { bad = middle }
+            }
+            return good
+        }
+        good = to
+        reach *= 2
+    }
+    good
+}
+
+priv fn fits(samples: Vec<Sample>, from: u64, to: u64, near: f64) -> bool {
+    let a = samples[from]
+    let b = samples[to]
+    let span = b.time - a.time
+    let out = slope_at(samples, from) * span
+    let into = slope_at(samples, to) * span
+    for i in from + 1..to {
+        let u = (samples[i].time - a.time) / span
+        let v = 1.0 - u
+        let there = a.value * (1.0 + 2.0 * u) * v * v + out * u * v * v + b.value * u * u * (3.0 - 2.0 * u) - into * u * u * v
+        if !(std.f64.abs(there - samples[i].value) <= near) { return false }
+    }
+    true
+}
+
+/// How fast the value changes there, in units per tick.
+priv fn slope_at(samples: Vec<Sample>, i: u64) -> f64 {
+    let a = samples[if i > 0 { i - 1 } else { 0 }]
+    let b = samples[std.num.min(i + 1, samples.len() - 1)]
+    if b.time <= a.time { 0.0 } else { (b.value - a.value) / (b.time - a.time) }
+}

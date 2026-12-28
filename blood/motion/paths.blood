@@ -1,0 +1,246 @@
+/// The settings of a clip that can change over time, by the names a message uses: "x", "scale", "opacity", a text's
+/// "fontSize", a shape's "drawProgress", "effects.blur.intensity", "masks.rectangle.centerX".
+namespace motion
+
+/// A setting of one clip.
+pub struct Found {
+    /// The name in the message.
+    pub name: str
+    /// Where its keyframes are.
+    pub path: str
+    /// Where its value is without keyframes.
+    pub home: Home
+    /// That value, or what it usually is.
+    pub rest: project.Value
+    pub limits: picture.Limits
+    /// A colour has keys for each of its parts.
+    pub is_color: bool = false
+    /// A key of "scale" is this many times as large: 1 is the size the clip has.
+    pub times: f64 = 1.0
+}
+
+pub enum Home {
+    Clip { key: str }
+    Effect { index: u64, key: str }
+    Mask { index: u64, key: str }
+}
+
+/// A setting that every clip in the picture has.
+priv struct Usual { path: str, short: str, rest: f64, deep: bool }
+
+priv const USUAL: [Usual; 9] = [
+    Usual { path: "transform.positionX", short: "x", rest: 0.0, deep: false },
+    Usual { path: "transform.positionY", short: "y", rest: 0.0, deep: false },
+    Usual { path: "transform.scaleX", short: "scaleX", rest: 1.0, deep: false },
+    Usual { path: "transform.scaleY", short: "scaleY", rest: 1.0, deep: false },
+    Usual { path: "transform.rotate", short: "turn", rest: 0.0, deep: false },
+    Usual { path: "opacity", short: "opacity", rest: 1.0, deep: false },
+    Usual { path: "transform.positionZ", short: "z", rest: 0.0, deep: true },
+    Usual { path: "transform.rotateX", short: "turnX", rest: 0.0, deep: true },
+    Usual { path: "transform.rotateY", short: "turnY", rest: 0.0, deep: true },
+]
+
+priv const SHAKE: str = "shake.intensity"
+
+/// The settings that `name` means for the clip: two for "scale", else one.
+pub fn settings_of(s: project.Scene, c: project.Clip, name: str) -> Vec<Found> fails { Stop } {
+    if name == "scale" && is_shown(c) {
+        let out: Vec<Found> = []
+        for path in ["transform.scaleX", "transform.scaleY"] {
+            let one = find_setting(s, c, path) ?? continue
+            one.name = "scale"
+            one.times = one.rest.number() ?? 1.0
+            out.push(move one)
+        }
+        return out
+    }
+    let one = find_setting(s, c, name) ?? fail stop("The clip \"${c.id}\" has no setting \"${name}\" that can move. Send one of: ${std.text.join(names_of(s, c), ", ")}.")
+    [one]
+}
+
+/// The names of all settings of the clip that can move, as a message can send them.
+pub fn names_of(s: project.Scene, c: project.Clip) -> Vec<str> {
+    let out: Vec<str> = []
+    if is_shown(c) {
+        for x in USUAL { if !x.deep || s.is_3d() { out.push(x.short.clone()) } }
+        out.push("scale")
+        out.push("shake")
+    }
+    if is_heard(c) { out.push("volume") }
+    match c.content {
+        .Text(_) => picture.each_setting(.Text, "") { x => if can_move(x.key, x.rest) { out.push(x.key.clone()) } },
+        .Graphic(kind) => picture.each_setting(.Graphic, kind) { x => if can_move(x.key, x.rest) { out.push(x.key.clone()) } },
+        .Effect(kind) => picture.each_setting(.Effect, kind) { x => if can_move(x.key, x.rest) { out.push(x.key.clone()) } },
+        _ => {}
+    }
+    for i in 0..c.effects.len() {
+        let called = if is_only_effect(c, i) { c.effects[i].kind.clone() } else { c.effects[i].id.clone() }
+        picture.each_setting(.Effect, c.effects[i].kind) { x => if can_move(x.key, x.rest) { out.push("effects.${called}.${x.key}") } }
+    }
+    for i in 0..c.masks.len() {
+        let called = if is_only_mask(c, i) { c.masks[i].kind.clone() } else { "${i}" }
+        picture.each_setting(.Mask, c.masks[i].kind) { x => if can_move(x.key, x.rest) { out.push("masks.${called}.${x.key}") } }
+    }
+    out
+}
+
+priv fn is_heard(c: project.Clip) -> bool {
+    match c.content {
+        .Video(_) => true,
+        .Sound(_) => true,
+        .LibrarySound(_) => true,
+        .Compound { .. } => true,
+        _ => false,
+    }
+}
+
+/// Numbers and colours move, but for the box a text is fitted into.
+priv fn can_move(key: str, rest: project.Value) -> bool {
+    if key.starts_with("fit.") { return false }
+    match rest {
+        .Number(_) => true,
+        .Text(text) => picture.Color.read(text).is_some(),
+        _ => false,
+    }
+}
+
+priv fn is_only_effect(c: project.Clip, i: u64) -> bool { c.effects.count({ e => e.kind == c.effects[i].kind }) == 1 }
+priv fn is_only_mask(c: project.Clip, i: u64) -> bool { c.masks.count({ m => m.kind == c.masks[i].kind }) == 1 }
+
+/// The long name of a setting that has a short one.
+priv fn long_name(name: str) -> str {
+    for x in USUAL { if x.short == name { return x.path.clone() } }
+    match name {
+        "rotate" | "rotation" => "transform.rotate",
+        "shake" => SHAKE.clone(),
+        "positionX" => "transform.positionX",
+        "positionY" => "transform.positionY",
+        _ => name.clone(),
+    }
+}
+
+/// One setting by its short or long name. None when the clip has none of this name that can move.
+priv fn find_setting(s: project.Scene, c: project.Clip, name: str) -> Option<Found> {
+    if name.starts_with("effects.") {
+        for i in 0..c.effects.len() {
+            let key = key_after(name, "effects", i, c.effects[i].id, if is_only_effect(c, i) { c.effects[i].kind.clone() } else { "" }) ?? continue
+            return found_in(.Effect, c.effects[i].kind, c.effects[i].params, name, key, "effects.${c.effects[i].id}.params.${key}", .Effect { index: i, key: key.clone() })
+        }
+        return .None
+    }
+    if name.starts_with("masks.") {
+        for i in 0..c.masks.len() {
+            let key = key_after(name, "masks", i, c.masks[i].id, if is_only_mask(c, i) { c.masks[i].kind.clone() } else { "" }) ?? continue
+            return found_in(.Mask, c.masks[i].kind, c.masks[i].params, name, key, "masks.${c.masks[i].id}.params.${key}", .Mask { index: i, key: key.clone() })
+        }
+        return .None
+    }
+    let path = long_name(name)
+    if is_shown(c) {
+        for x in USUAL { if x.path == path && (!x.deep || s.is_3d()) { return .Some(own_number(c, name, path, x.rest)) } }
+        if path == SHAKE { return .Some(own_number(c, name, path, 0.0)) }
+    }
+    if path == "volume" && is_heard(c) { return .Some(own_number(c, name, path, 0.0)) }
+    let key = std.text.strip_prefix(name, "params.") ?? name.clone()
+    match c.content {
+        .Graphic(kind) => found_in(.Graphic, kind, c.params, name, key, "params.${key}", .Clip(key.clone())),
+        .Effect(kind) => found_in(.Effect, kind, c.params, name, key, "params.${key}", .Clip(key.clone())),
+        .Text(_) => {
+            let one = found_in(.Text, "", c.params, name, key, key, .Clip(key.clone()))
+            if one.is_some() { one } else { found_in(.Model, "", c.params, name, key, key, .Clip(key.clone())) }
+        }
+        .Image(_) => found_in(.Model, "", c.params, name, key, key, .Clip(key.clone())),
+        .Video(_) => found_in(.Model, "", c.params, name, key, key, .Clip(key.clone())),
+        _ => .None,
+    }
+}
+
+priv fn own_number(c: project.Clip, name: str, path: str, usual: f64) -> Found {
+    Found { name: name.clone(), path: path.clone(), home: .Clip(path.clone()), rest: .Number(c.params.number(path) ?? usual), limits: picture.limits_of(path) }
+}
+
+/// The setting that "effects.blur.params.intensity" or "effects.blur.intensity" names on the item number `i` of a
+/// list: by the item's id, its number, or its kind when it is the only one of that kind.
+priv fn key_after(name: str, list: str, i: u64, id: str, kind: str) -> Option<str> {
+    for called in [id.clone(), kind.clone(), "${i}"] {
+        if called.is_empty() { continue }
+        let key = std.text.strip_prefix(name, "${list}.${called}.") catch { std.NotFound { .. } => continue }
+        return .Some(std.text.strip_prefix(key, "params.") ?? key.clone())
+    }
+    .None
+}
+
+priv fn found_in(owner: picture.Owner, kind: str, params: project.Params, name: str, key: str, path: str, move home: Home) -> Option<Found> {
+    let usual: Option<project.Value> = .None
+    let limits = picture.Limits.NONE
+    picture.each_setting(owner, kind) { x => if x.key == key && can_move(x.key, x.rest) {
+        usual = .Some(x.rest.clone())
+        limits = x.limits
+    } }
+    let rest = usual?
+    if params.get_view(key) is .Some(set) { rest = set.to_owned() }
+    let is_color = rest.number() is .None
+    .Some(Found { name: name.clone(), path: path.clone(), home: move home, rest, limits, is_color })
+}
+
+/// Sets the value the setting has without keyframes.
+pub fn put_rest(mut c: project.Clip, f: Found, move value: project.Value) {
+    match f.home {
+        .Clip(key) => c.params.set(key, move value),
+        .Effect { index, key } => c.effects[index].params.set(key, move value),
+        .Mask { index, key } => c.masks[index].params.set(key, move value),
+    }
+}
+
+/// `x` within what the setting takes.
+pub fn held(f: Found, x: f64) -> f64 { std.f64.min(std.f64.max(x, f.limits.min), f.limits.max) }
+
+/// The keyframes of a setting and what else moves it: one channel for a number, four for a colour.
+pub struct Lane { pub part: str, pub channel: project.Channel }
+
+/// Takes the lanes of the setting out of the clip. They are empty when nothing moves it.
+priv fn take_lanes(mut c: project.Clip, f: Found) -> Vec<Lane> {
+    let out: Vec<Lane> = if f.is_color { [Lane { part: part.clone(), channel: project.Channel {} } for part in ["r", "g", "b", "a"]] } else { [Lane { part: "", channel: project.Channel {} }] }
+    let at = c.animations.find_index({ a => a.path == f.path }) ?? return out
+    let was = c.animations.try_remove(at) ?? return out
+    match was.channels {
+        .One(channel) => if !f.is_color { out[0].channel = channel.clone() },
+        .Parts(parts) => for lane in mut out { for part in parts { if part.name == lane.part { lane.channel = part.channel.clone() } } },
+        .Json(_) => {}
+    }
+    out
+}
+
+/// Puts the lanes back. With nothing in them the setting stays still.
+priv fn put_lanes(mut c: project.Clip, f: Found, move lanes: Vec<Lane>) {
+    if lanes.all({ x => x.channel.keys.is_empty() && x.channel.rule.is_none() && x.channel.follow.is_none() }) { return }
+    let channels: project.Channels = if f.is_color {
+        .Parts([project.ChannelPart { name: x.part.clone(), channel: x.channel.clone() } for x in lanes])
+    } else {
+        .One(lanes[0].channel.clone())
+    }
+    c.animations.push(project.Animation { path: f.path.clone(), channels: move channels })
+}
+
+/// The same without taking them out, to look at.
+priv fn lanes_of(c: project.Clip, f: Found) -> Vec<Lane> {
+    let copy = c.to_owned()
+    take_lanes(mut copy, f)
+}
+
+/// What each lane of the setting is for the value `x`.
+priv fn lane_values(f: Found, x: project.Value) -> Vec<f64> {
+    if !f.is_color { return [x.number() ?? 0.0] }
+    let c = picture.Color.read(x.text() ?? "") ?? picture.Color { r: 0.0, g: 0.0, b: 0.0 }
+    [c.r, c.g, c.b, c.a]
+}
+
+/// Whether anything moves the setting.
+priv fn moves(c: project.Clip, f: Found) -> bool { c.animations.any({ a => a.path == f.path }) }
+
+priv fn follows_other(lanes: Vec<Lane>) -> bool { lanes.any({ x => x.channel.follow.is_some() }) }
+
+priv fn need_own(c: project.Clip, f: Found, lanes: Vec<Lane>) fails { Stop } {
+    let .Some(leader) = lanes[0].channel.follow else { return }
+    fail stop("\"${f.name}\" of \"${c.id}\" follows the clip \"${std.text.join(leader.to, ", ")}\". Change it there, or send motion.stop first.")
+}

@@ -1,0 +1,93 @@
+/// The edits that make one clip into another. A message changes a copy of the clip, and this says what is different.
+namespace motion
+
+/// Adds the edits that give the clip `old` of the scene the settings, keyframes, effects and masks of `new`.
+pub fn add_changes(mut edits: Vec<project.Edit>, scene: str, old: project.Clip, new: project.Clip) {
+    let id = old.id
+    for e in new.params.entries_view() {
+        if old.params.get_view(e.key) is .Some(was) && was == e.value { continue }
+        edits.push(project.Edit.set_param(scene, id, e.key, .Some(e.value.clone())))
+    }
+    for e in old.params.entries_view() {
+        if new.params.index_of(e.key).is_none() { edits.push(project.Edit.set_param(scene, id, e.key, .None)) }
+    }
+    for x in list_changes([e.id.clone() for e in old.effects], [e.id.clone() for e in new.effects], [!has_effect(old, e) for e in new.effects]) {
+        edits.push(project.Edit.set_clip(scene, id, .Effect(match x {
+            .Take(gone) => .Remove { id: gone.clone() },
+            .Put { index, before } => .Insert { item: new.effects[index].clone(), before: before.clone() },
+            .Swap(index) => .Replace { id: new.effects[index].id.clone(), item: new.effects[index].clone() },
+        })))
+    }
+    for x in list_changes([m.id.clone() for m in old.masks], [m.id.clone() for m in new.masks], [!has_mask(old, m) for m in new.masks]) {
+        edits.push(project.Edit.set_clip(scene, id, .Mask(match x {
+            .Take(gone) => .Remove { id: gone.clone() },
+            .Put { index, before } => .Insert { item: new.masks[index].clone(), before: before.clone() },
+            .Swap(index) => .Replace { id: new.masks[index].id.clone(), item: new.masks[index].clone() },
+        })))
+    }
+    for a in new.animations {
+        if old.animations.any({ was => was.path == a.path && same_channels(was.channels, a.channels) }) { continue }
+        edits.push(project.Edit.set_clip(scene, id, .Animation(project.AnimationChange { path: a.path.clone(), channels: .Some(a.channels.clone()) })))
+    }
+    for was in old.animations {
+        if !new.animations.any({ a => a.path == was.path }) { edits.push(project.Edit.set_clip(scene, id, .Animation(project.AnimationChange { path: was.path.clone(), channels: .None }))) }
+    }
+}
+
+priv fn has_effect(c: project.Clip, e: project.Effect) -> bool {
+    c.effects.any({ was => was.id == e.id && was.kind == e.kind && was.enabled == e.enabled && was.params == e.params })
+}
+
+priv fn has_mask(c: project.Clip, m: project.Mask) -> bool {
+    c.masks.any({ was => was.id == m.id && was.kind == m.kind && was.mode == m.mode && was.params == m.params })
+}
+
+priv fn same_channels(a: project.Channels, b: project.Channels) -> bool {
+    match a {
+        .One(x) => b is .One(y) && x == y,
+        .Parts(xs) => {
+            let .Parts(ys) = b else { return false }
+            if xs.len() != ys.len() { return false }
+            for i in 0..xs.len() { if xs[i].name != ys[i].name || xs[i].channel != ys[i].channel { return false } }
+            true
+        }
+        .Json(x) => b is .Json(y) && x == y,
+    }
+}
+
+/// One change of a list whose order counts. The indexes are those of the new list.
+priv enum ListChange {
+    Take { id: str }
+    Put { index: u64, before: Option<str> }
+    Swap { index: u64 }
+}
+
+/// What turns the list `old` into `new`, both by the ids of their items. `differs` says which items of `new` aren't
+/// as they were. An item in another place is taken out and put in again.
+priv fn list_changes(old: Vec<str>, new: Vec<str>, differs: Vec<bool>) -> Vec<ListChange> {
+    let out: Vec<ListChange> = []
+    let now: Vec<str> = []
+    for id in old { if new.contains(id) { now.push(id.clone()) } else { out.push(.Take(id.clone())) } }
+    for back in 0..new.len() {
+        let i = new.len() - 1 - back
+        let before: Option<str> = if i + 1 < new.len() { .Some(new[i + 1].clone()) } else { .None }
+        if now.find_index({ id => id == new[i] }) is .Some(at) {
+            let next: Option<str> = if at + 1 < now.len() { .Some(now[at + 1].clone()) } else { .None }
+            if next == before {
+                if differs[i] { out.push(.Swap(i)) }
+                continue
+            }
+            let _ = now.try_remove(at)
+            out.push(.Take(new[i].clone()))
+        }
+        let to = if before is .Some(next) { now.find_index({ id => id == next }) ?? now.len() } else { now.len() }
+        put_at(mut now, to, new[i].clone())
+        out.push(.Put { index: i, before })
+    }
+    out
+}
+
+/// Puts `x` before the item at `index`, or at the end when there is none.
+pub fn put_at<T>(mut items: Vec<T>, index: u64, move x: T) {
+    items.insert(std.num.min(index, items.len()), move x) catch { NotFound => { assert false } }
+}

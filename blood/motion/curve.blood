@@ -1,0 +1,127 @@
+/// The way from one keyframe to the next: straight, a jump, a curve as in CSS, or a bounce.
+namespace motion
+
+@derive(Copy, Eq, Show)
+pub enum Ease {
+    Line
+    /// Stays, and jumps at the next key.
+    Hold
+    /// The two handles of `cubic-bezier`: shares of the time and of the change.
+    Curve { x1: f64, y1: f64, x2: f64, y2: f64 }
+    Bounce
+}
+
+pub const EASES: str = "linear, ease, ease-in, ease-out, ease-in-out, out-back, bounce, hold, or [x1,y1,x2,y2] with x from 0 to 1"
+
+pub fn ease_named(name: str) -> Option<Ease> {
+    match name {
+        "linear" => .Some(.Line),
+        "hold" | "step" => .Some(.Hold),
+        "ease" => .Some(.Curve { x1: 0.25, y1: 0.1, x2: 0.25, y2: 1.0 }),
+        "ease-in" => .Some(.Curve { x1: 0.42, y1: 0.0, x2: 1.0, y2: 1.0 }),
+        "ease-out" => .Some(.Curve { x1: 0.0, y1: 0.0, x2: 0.58, y2: 1.0 }),
+        "ease-in-out" => .Some(.Curve { x1: 0.42, y1: 0.0, x2: 0.58, y2: 1.0 }),
+        "out-back" => .Some(.Curve { x1: 0.34, y1: 1.56, x2: 0.64, y2: 1.0 }),
+        "bounce" => .Some(.Bounce),
+        _ => .None,
+    }
+}
+
+/// The curve in a message: a name, or a list of the four numbers.
+pub fn ease_in(at: std.json.DocNode) -> Ease fails { Stop } {
+    if at.as_str() is .Some(name) { return ease_named(name) ?? fail stop("There is no curve \"${name}\". Send one of: ${EASES}.") }
+    let four: Vec<f64> = []
+    if at.is_array() { for i in 0..at.len() { if at.at(i) is .Some(item) { if item.as_f64() is .Some(x) { four.push(x) } } } }
+    let wrong = "A curve is one of: ${EASES}."
+    if four.len() != 4 { fail stop(wrong) }
+    let is_time = four[0] >= 0.0 && four[0] <= 1.0 && four[2] >= 0.0 && four[2] <= 1.0
+    if !is_time || !(std.f64.abs(four[1]) <= 100.0) || !(std.f64.abs(four[3]) <= 100.0) { fail stop(wrong) }
+    .Curve { x1: four[0], y1: four[1], x2: four[2], y2: four[3] }
+}
+
+/// The curve under "ease" or "easing" of the message.
+pub fn ease_of(ask: std.json.DocNode) -> Option<Ease> fails { Stop } {
+    for key in ["ease", "easing"] { if ask.get(key) is .Some(at) { return .Some(ease_in(at)?) } }
+    .None
+}
+
+/// Gives the way from key `i` to the next one its shape. A bounce puts six keys between them. `prefix` begins the ids
+/// of those.
+priv fn shape(mut keys: Vec<project.Keyframe>, i: u64, ease: Ease, prefix: str) {
+    if i + 1 >= keys.len() { return }
+    let from = keys[i].value.number() ?? 0.0
+    let change = (keys[i + 1].value.number() ?? 0.0) - from
+    let span = keys[i + 1].time.sub(keys[i].time)
+    match ease {
+        .Hold => straight(mut keys, i, "step"),
+        .Line => straight(mut keys, i, "linear"),
+        .Curve { x1, y1, x2, y2 } => {
+            keys[i].segment = .Some("bezier")
+            keys[i].tangent = .Some("broken")
+            keys[i].right = .Some(project.Handle { dt: span.scale(x1), dv: change * y1 })
+            keys[i + 1].left = .Some(project.Handle { dt: span.scale(x2 - 1.0), dv: change * (y2 - 1.0) })
+        }
+        .Bounce => bounce(mut keys, i, from, change, span, prefix),
+    }
+}
+
+priv fn straight(mut keys: Vec<project.Keyframe>, i: u64, segment: str) {
+    keys[i].segment = .Some(segment.clone())
+    keys[i].right = .None
+    keys[i + 1].left = .None
+}
+
+/// Where a dropped ball is, as shares of the time and of the way: on the ground, at a top, on the ground, and so on.
+priv const BALL: [(f64, f64); 6] = [(0.36363636, 1.0), (0.54545455, 0.75), (0.72727273, 1.0), (0.81818182, 0.9375), (0.90909091, 1.0), (0.95454545, 0.984375)]
+
+priv fn bounce(mut keys: Vec<project.Keyframe>, i: u64, from: f64, change: f64, span: tempo.Time, prefix: str) {
+    // Too short to come down on ticks of its own.
+    if span.ticks < 100 { return straight(mut keys, i, "linear") }
+    let start = keys[i].time
+    for n in 0..BALL.len() {
+        let key = project.Keyframe { id: "${prefix}b${n + 1}", time: start.add(span.scale(BALL[n].0)), value: .Number(from + change * BALL[n].1) }
+        put_at(mut keys, i + 1 + n, move key)
+    }
+    // Between the ground and a top the ball goes along a parabola: level at the top.
+    for n in i..i + 7 {
+        let falls = (n - i) % 2 == 0
+        let part = keys[n + 1].time.sub(keys[n].time)
+        let way = (keys[n + 1].value.number() ?? 0.0) - (keys[n].value.number() ?? 0.0)
+        keys[n].segment = .Some("bezier")
+        keys[n].tangent = .Some("broken")
+        keys[n].right = .Some(project.Handle { dt: part.scale(1.0 / 3.0), dv: if falls { 0.0 } else { way * 2.0 / 3.0 } })
+        keys[n + 1].left = .Some(project.Handle { dt: part.scale(-1.0 / 3.0), dv: if falls { way * -2.0 / 3.0 } else { 0.0 } })
+    }
+}
+
+/// The shape of the curve between two keys, without their times and values.
+priv struct Shape { from: str, to: str, right: Option<(f64, f64)>, left: Option<(f64, f64)> }
+
+priv fn shapes_of(keys: Vec<project.Keyframe>) -> Vec<Shape> {
+    let out: Vec<Shape> = []
+    for i in 1..keys.len() {
+        let a = keys[i - 1]
+        let b = keys[i]
+        if a.segment != Option.Some("bezier") { continue }
+        let span = b.time.sub(a.time).ticks.to_f64()
+        let change = (b.value.number() ?? 0.0) - (a.value.number() ?? 0.0)
+        if span <= 0.0 || change == 0.0 { continue }
+        let right: Option<(f64, f64)> = if a.right is .Some(h) { .Some((h.dt.ticks.to_f64() / span, h.dv / change)) } else { .None }
+        let left: Option<(f64, f64)> = if b.left is .Some(h) { .Some((h.dt.ticks.to_f64() / span, h.dv / change)) } else { .None }
+        out.push(Shape { from: a.id.clone(), to: b.id.clone(), right, left })
+    }
+    out
+}
+
+/// Gives two keys that still follow each other the curve they had, for the times and values they have now.
+priv fn reshape(mut keys: Vec<project.Keyframe>, shapes: Vec<Shape>) {
+    for i in 1..keys.len() {
+        let span = keys[i].time.sub(keys[i - 1].time)
+        let change = (keys[i].value.number() ?? 0.0) - (keys[i - 1].value.number() ?? 0.0)
+        for x in shapes {
+            if x.from != keys[i - 1].id || x.to != keys[i].id { continue }
+            if x.right is .Some(h) { keys[i - 1].right = .Some(project.Handle { dt: span.scale(h.0), dv: change * h.1 }) }
+            if x.left is .Some(h) { keys[i].left = .Some(project.Handle { dt: span.scale(h.0), dv: change * h.1 }) }
+        }
+    }
+}

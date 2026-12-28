@@ -1,0 +1,182 @@
+/// Reading a message: the clips it is about, its numbers and times, and the step it becomes.
+namespace motion
+
+/// Why a message is refused: one line that also says what to send instead.
+pub struct Stop { pub why: str }
+
+pub fn stop(why: str) -> Stop { Stop { why: why.clone() } }
+
+pub const NO_SCENE: str = "There is no such scene. Leave \"scene\" out for the one that is open."
+priv const NO_CLIP: str = "Send \"clip\" with the id of a clip, or \"clips\" with a list of them, as {\"clip\":\"a1\"}: agent.read lists them."
+priv const SAME: str = "Nothing changes: it is so already."
+
+/// Whose step it is. `"person":true` is for the interface: it leaves marks, and an agent's step stops at them unless
+/// it says `"over":true`.
+priv fn how_of(ask: std.json.DocNode, p: project.Project) -> timeline.How {
+    let by: timeline.By = if feature.flag(ask, "person") ?? false { .Person } else { .Agent }
+    timeline.How { fps: p.settings.fps, ripple: .Off, by, over: feature.flag(ask, "over") ?? false }
+}
+
+/// The step that `edits` are, with all that has to go along: parts of transitions start from how the clip before the
+/// cut looks now, and what follows a changed setting goes its way.
+pub fn step(ask: std.json.DocNode, p: project.Project, label: str, move edits: Vec<project.Edit>, v: feature.Values) -> feature.Reply fails { Stop } {
+    if edits.is_empty() { fail stop(SAME) }
+    let how = how_of(ask, p)
+    let own = edits
+    if how.by == .Person { own = timeline.claimed(p, move own) } else if !how.over { need_free(p, own)? }
+    let all = with_follows(p, timeline.with_looks(p, how, move own))
+    .Does { label: label.clone(), edits: all, values: v.done() }
+}
+
+/// Refuses what would change a setting that a person set on a clip an agent made. New keyframes hide a value, so that
+/// value counts too.
+priv fn need_free(p: project.Project, edits: Vec<project.Edit>) fails { Stop } {
+    let whose = ""
+    let fields: Vec<str> = []
+    for e in edits {
+        let .In { scene, edit: .SetClip { id, change } } = e else { continue }
+        let .Some(s) = p.scene(scene) else { continue }
+        let .Some(c) = s.clip(id) else { continue }
+        let path = match change {
+            .Param(x) => x.key.clone(),
+            .Animation(x) => x.path.clone(),
+            _ => continue,
+        }
+        let keyed = change is .Animation(_)
+        let marked = if keyed { timeline.is_persons(c, "keyframes.${path}") || timeline.is_persons(c, "params.${path}") } else { timeline.is_persons(c, "params.${path}") }
+        if !marked || fields.contains(path) || (!whose.is_empty() && whose != id) { continue }
+        whose = id.clone()
+        fields.push(move path)
+    }
+    if !fields.is_empty() { fail stop("A person set ${std.text.join(fields, ", ")} on the clip \"${whose}\". Send the same with \"over\":true to change it anyway.") }
+}
+
+/// The clips a message names with "clip" or "clips", each once and by its id. A clip an agent named goes by that name too.
+pub fn clips_of(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop } { clips_under(ask, s, if feature.has(ask, "clips") { "clips" } else { "clip" })? }
+
+/// The clips under the name `key` of the message: one id, or a list of them.
+pub fn clips_under(ask: std.json.DocNode, s: project.Scene, key: str) -> Vec<str> fails { Stop } {
+    let sent: Vec<str> = []
+    let at = ask.get(key) ?? fail stop(NO_CLIP)
+    if at.is_array() {
+        for i in 0..at.len() {
+            let item = at.at(i) ?? fail stop(NO_CLIP)
+            sent.push(item.as_str() ?? fail stop(NO_CLIP))
+        }
+    } else {
+        sent.push(at.as_str() ?? fail stop(NO_CLIP))
+    }
+    if sent.is_empty() { fail stop(NO_CLIP) }
+    let out: Vec<str> = []
+    for name in sent {
+        let id = id_of(s, name) ?? fail stop(no_clip(s, name))
+        if !out.contains(id) { out.push(move id) }
+    }
+    out
+}
+
+priv fn id_of(s: project.Scene, name: str) -> Option<str> {
+    if s.find_clip(name).is_some() { return .Some(name.clone()) }
+    for place in s.clips_where({ c => c.agent_id is .Some(given) && given == name }) {
+        if s.clip_at(place) is .Some(c) { return .Some(c.id.clone()) }
+    }
+    .None
+}
+
+/// The same for a message that changes them: none of them is locked.
+pub fn free_clips(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop } {
+    let ids = clips_of(ask, s)?
+    need_unlocked(s, ids)?
+    ids
+}
+
+pub fn need_unlocked(s: project.Scene, ids: Vec<str>) fails { Stop } {
+    for id in ids { if is_locked(s, id) { fail stop("The clip \"${id}\" is locked, and only a person unlocks it. Leave it out.") } }
+}
+
+pub fn is_locked(s: project.Scene, id: str) -> bool {
+    let .Some(at) = s.find_clip(id) else { return false }
+    let on_track = if s.track_at(at.track) is .Some(t) { t.locked } else { false }
+    on_track || (if s.clip_at(at) is .Some(c) { c.locked } else { false })
+}
+
+priv fn no_clip(s: project.Scene, id: str) -> str {
+    let ids: Vec<str> = []
+    let count: u64 = 0
+    for place in s.clips_where({ _ => true }) {
+        if count < 12 { if s.clip_at(place) is .Some(c) { ids.push(c.id.clone()) } }
+        count += 1
+    }
+    if ids.is_empty() { return "There is no clip \"${id}\": this scene has no clips. Send agent.place first." }
+    if count > 12 { ids.push("and ${count - 12} more") }
+    "There is no clip \"${id}\". Send one of: ${std.text.join(ids, ", ")}."
+}
+
+/// Whether it has a place in the picture.
+pub fn is_shown(c: project.Clip) -> bool {
+    match c.content {
+        .Sound(_) => false,
+        .LibrarySound(_) => false,
+        .Effect(_) => false,
+        .Other(_) => false,
+        _ => true,
+    }
+}
+
+pub fn need_shown(c: project.Clip) fails { Stop } {
+    if !is_shown(c) { fail stop("The clip \"${c.id}\" is a ${c.content.kind()} and has no place in the picture. Send the id of a video, an image, a text or a shape.") }
+}
+
+pub fn is_text(c: project.Clip) -> bool { c.content is .Text(_) }
+
+/// A number with at most three places after the point.
+pub fn num(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, 3)
+    out
+}
+
+pub fn sec(t: tempo.Time) -> str { num(t.to_seconds()) }
+
+/// The number `key` of the message, from `least` to `most`. None when it isn't sent.
+pub fn number_in(ask: std.json.DocNode, key: str, least: f64, most: f64) -> Option<f64> fails { Stop } {
+    if !feature.has(ask, key) { return .None }
+    let wanted = "\"${key}\" is a number from ${num(least)} to ${num(most)}."
+    let x = feature.number(ask, key) ?? fail stop(wanted)
+    if !(x >= least && x <= most) { fail stop(wanted) }
+    .Some(x)
+}
+
+/// The switch `key` of the message. None when it isn't sent.
+pub fn flag_in(ask: std.json.DocNode, key: str) -> Option<bool> fails { Stop } {
+    if !feature.has(ask, key) { return .None }
+    let on = feature.flag(ask, key) ?? fail stop("\"${key}\" is true or false.")
+    .Some(on)
+}
+
+/// `seconds` from the start of the clip as a time within it. A time that can only be one of the timeline is refused
+/// with the one to send.
+pub fn time_in(c: project.Clip, seconds: f64) -> tempo.Time fails { Stop } {
+    let t = tempo.Time.seconds(seconds)
+    if t > c.duration && t >= c.start && t <= c.end() {
+        fail stop("Times count from the start of the clip, and \"${c.id}\" is ${sec(c.duration)} s long. For ${sec(t)} s of the timeline send ${sec(t.sub(c.start))}.")
+    }
+    t.clamp(tempo.Time.ZERO, c.duration)
+}
+
+/// The ids as the value of an answer: `"clip"` for one, `"clips"` for more.
+pub fn put_clips(mut v: feature.Values, ids: Vec<str>) {
+    if ids.len() == 1 { v.text("clip", ids[0]) } else { v.json("clips", "[${std.text.join([feature.quoted(id) for id in ids], ",")}]") }
+}
+
+/// A refusal of `timeline`, with what to send instead.
+pub fn stopped(why: timeline.Refusal, s: project.Scene) -> Stop {
+    let line = match why {
+        .NoClip(id) => no_clip(s, id),
+        .Locked => "This clip is locked, and only a person unlocks it. Leave it out.",
+        .FollowsItself => "A clip can't be attached to itself, also not by way of others. Send another \"to\".",
+        .NothingToSee => "The clip to follow is too small to see then. Send \"at\" with a time at which it shows.",
+        _ => why.message(),
+    }
+    stop(line)
+}
