@@ -57,6 +57,11 @@ pub fn Editor.lay_out(s: Editor) -> Laid {
     Laid { look: s.theme.vars(), bar: s.bar_parts(), menu, about, x, y, dialog, title }
 }
 
+/// Reads what `Editor.laid` holds.
+pub fn read_laid(text: str) -> Option<Laid> {
+    try { .Some(std.json.decode_bytes<Laid>(std.bytes.of_str(text))?) } catch { std.json.Bad { .. } => .None }
+}
+
 /// Tells the page when what it lays out has changed. Runs after every message.
 fn Editor.lay(mut s: Editor) {
     if !(s.chrome == Chrome.Page) {

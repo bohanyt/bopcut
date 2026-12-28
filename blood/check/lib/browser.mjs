@@ -29,7 +29,7 @@ export async function openBrowser(address, pictures) {
 		 */
 		async newPage(
 			name,
-			{ sharpness = 1, project, prepare, chrome = process.env.CHROME_WAY } = {},
+			{ sharpness = 1, project, prepare, chrome: way = process.env.CHROME_WAY } = {},
 		) {
 			const context = await chrome.newContext({
 				viewport: { width: 1100, height: 720 },
@@ -44,7 +44,7 @@ export async function openBrowser(address, pictures) {
 			if (prepare) await tab.addInitScript(prepare);
 			const page = new EditorPage(tab, eye, `${pictures}/${name}`);
 			page.another = (options) => browser.newPage(name, options);
-			await page.open(chrome ? `${address}?chrome=${chrome}` : address, project);
+			await page.open(way ? `${address}?chrome=${way}` : address, project);
 			return page;
 		},
 		close: () => chrome.close(),
