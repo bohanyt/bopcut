@@ -75,11 +75,39 @@ function unknownIn(project, kinds) {
 	return [...found].sort();
 }
 
-/**
- * What the other editor kept beside the project's text of its files: `Map(id → { name, words })`.
- */
+/** What the other editor kept of each file, in `media/_metadata/<id>.json`: `Map(id → { file, name, kind, words … })`. */
 async function aboutFiles(folder) {
-	return new Map();
+	const out = new Map();
+	for (const one of await readdir(`${folder}/media/_metadata`).catch(() => [])) {
+		if (!one.endsWith(".json")) continue;
+		let about;
+		try {
+			about = JSON.parse(await readFile(`${folder}/media/_metadata/${one}`, "utf8"));
+		} catch {
+			// Half a file: what lies there is known by its own name still.
+			continue;
+		}
+		const number = (value) => (typeof value === "number" && value > 0 ? value : undefined);
+		const words = (Array.isArray(about?.words) ? about.words : [])
+			.filter((word) => typeof word?.text === "string" && word.text.trim() && word.start >= 0 && word.end >= word.start)
+			.map(({ text, start, end, highlight }) => ({ text, start, end, ...(highlight === true && { highlight }) }));
+		out.set(String(about?.id ?? one.slice(0, -5)), {
+			file: typeof about?.diskFile === "string" ? basename(about.diskFile) : null,
+			name: typeof about?.name === "string" ? about.name : undefined,
+			facts: Object.fromEntries(Object.entries({ duration: number(about?.duration), width: number(about?.width), height: number(about?.height), fps: number(about?.fps), audio: about?.hasAudio === false ? 0 : undefined }).filter(([, value]) => value !== undefined)),
+			words,
+		});
+	}
+	return out;
+}
+
+/** What of a project stays in the other editor: `["3 earlier versions", …]`. */
+async function leftBehind(folder) {
+	const out = [];
+	const { versions } = await readFile(`${folder}/versions/index.json`, "utf8").then(JSON.parse).catch(() => ({}));
+	if (versions?.length) out.push(versions.length === 1 ? "1 earlier version" : `${versions.length} earlier versions`);
+	if (await there(`${folder}/ops.jsonl`)) out.push("its undo");
+	return out;
 }
 
 /** What a video, a sound or a picture is called here: its own name, with the ending its file has. */
@@ -98,12 +126,13 @@ function nameOf(wanted, path) {
  *   missing                names of files that clips play and that are not there either
  *   changes                `[{ at, was, now }]`: where the project's text comes out another
  *   unknown                what is in it that this editor can't draw
+ *   left                   what stays in the other editor only
  *   text                   the project as it was read
  */
 export async function examine({ data, id, root, makeHost }) {
 	const folder = `${slashes(data)}/projects/${id}`;
 	const text = await readFile(`${folder}/project.json`);
-	const out = { id, name: id, changed: (await stat(`${folder}/project.json`)).mtime.toISOString(), refused: null, here: null, files: [], missing: [], changes: [], unknown: [], text };
+	const out = { id, name: id, changed: (await stat(`${folder}/project.json`)).mtime.toISOString(), refused: null, here: null, files: [], missing: [], changes: [], unknown: [], left: await leftBehind(folder), text };
 	if (await there(`${slashes(root)}/${id}`)) out.here = (await originalChanged(`${slashes(root)}/${id}`, `${folder}/project.json`)) ? "changed" : "same";
 	let project;
 	try {
@@ -133,7 +162,9 @@ export async function examine({ data, id, root, makeHost }) {
 		const wanted = new Map((lost.ok ? lost.got.lost : []).map((one) => [one.id, one]));
 		const names = [];
 		for (const file of new Set([...wanted.keys(), ...lying.keys()])) {
-			const { name, words = [], ...facts } = about.get(file) ?? {};
+			const { file: disk, name, words = [], facts = {} } = about.get(file) ?? {};
+			// Its name on the disk is its id, unless the other editor says otherwise.
+			if (!lying.has(file) && disk && kindOf(disk) && (await there(`${folder}/media/${disk}`))) lying.set(file, disk);
 			if (!lying.has(file)) {
 				if (wanted.has(file)) out.missing.push(name ?? wanted.get(file).name);
 				continue;
@@ -214,6 +245,7 @@ export function said(one) {
 	if (one.here) lines.push(one.here === "same" ? "  is here already, and the original did not change since" : "  is here already; the original changed since it was copied");
 	const worded = one.files.filter((file) => file.words.length).length;
 	lines.push(`  ${one.files.length} file(s), ${mb(one.files.reduce((sum, file) => sum + file.bytes, 0))}${worded ? `, ${worded} with their words` : ""}`);
+	if (one.left.length) lines.push(`  stays there only: ${one.left.join(", ")}`);
 	if (one.missing.length) lines.push(`  MISSING there too: ${one.missing.map((name) => `"${name}"`).join(", ")}`);
 	if (one.unknown.length) lines.push(`  NOT DRAWN here, but kept in the file: ${one.unknown.join(", ")}`);
 	for (const { at, was, now } of one.changes.slice(0, MOST)) lines.push(`  CHANGED ${at}: ${was} becomes ${now}`);

@@ -191,9 +191,10 @@ jobs:
           (cd "$(dirname "$server")" && PORT=3111 HOSTNAME=127.0.0.1 BOPENCUT_LIVE_SYNC=1 BOPENCUT_DATA="$RUNNER_TEMP/data" \
             AGENT_WORKSPACE="$RUNNER_TEMP/work" AGENT_FILES_ROOT="$RUNNER_TEMP/files" \
             exec node server.js > "$RUNNER_TEMP/editor.log" 2>&1) &
+          editor=$!
           for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:3111/ && break; sleep 1; done
           DATA="$RUNNER_TEMP/data" DRIVER="$RUNNER_TEMP/driver" node blood/check/app/present.mjs "$RUNNER_TEMP/given" || { tail -n 40 "$RUNNER_TEMP/editor.log"; exit 1; }
-          pkill -f "node server.js"
+          kill $editor; wait $editor || true
           # Without the profile of the browser it draws with.
           tar -czf "$RUNNER_TEMP/given/data.tar.gz" -C "$RUNNER_TEMP" --exclude=".*browser*" data
 

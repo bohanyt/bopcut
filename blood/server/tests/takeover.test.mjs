@@ -29,7 +29,14 @@ async function present(t, change = () => {}) {
 	await mkdir(`${data}/projects/${id}/media`, { recursive: true });
 	await mkdir(`${data}/projects/not-a-project`);
 	await writeFile(`${data}/projects/${id}/project.json`, JSON.stringify(project));
-	for (const file of Object.values(files)) await writeFile(`${data}/projects/${id}/media/${file}.mp4`, "film");
+	await mkdir(`${data}/projects/${id}/media/_metadata`);
+	for (const file of Object.values(files)) {
+		await writeFile(`${data}/projects/${id}/media/${file}.mp4`, "film");
+		const about = { id: file, fileName: "film.mp4", diskFile: `${file}.mp4`, name: "My film: part 1.mp4", type: "video", size: 4, width: 1280, height: 720, duration: 12, fps: 30, hasAudio: true, words: [{ text: "Good evening", start: 0.5, end: 0.9, approximate: true }, { text: " ", start: 1, end: 2 }] };
+		await writeFile(`${data}/projects/${id}/media/_metadata/${file}.json`, JSON.stringify(about));
+	}
+	await mkdir(`${data}/projects/${id}/versions`);
+	await writeFile(`${data}/projects/${id}/versions/index.json`, '{"versions":[{"id":"1"},{"id":"2"}]}');
 	return { data, id, project, file: Object.values(files)[0] };
 }
 
@@ -50,11 +57,14 @@ test("a project comes over with its files, and the original is as it was", TIME,
 	await assert.rejects(projectsIn(root), /it is not the data folder/);
 	const one = await examine({ data, id, root, makeHost });
 	assert.deepEqual([one.refused, one.here, one.missing, one.unknown, one.changes], [null, null, [], [], []], said(one).join("\n"));
-	assert.equal(one.files.length, 1);
+	assert.deepEqual(one.files.map(({ name, words, fps }) => [name, words, fps]), [["My film_ part 1.mp4", [{ text: "Good evening", start: 0.5, end: 0.9 }], 30]]);
+	assert.match(said(one).join("\n"), /1 file\(s\), 0\.0 MB, 1 with their words\n {2}stays there only: 2 earlier versions\n {2}nothing is lost or changed/);
 	assert.deepEqual(await readdir(root), [], "a look writes nothing");
 	await takeOver(one, { root, facts });
 	assert.deepEqual(await readdir(root), [id]);
 	const [film] = JSON.parse(await readFile(`${root}/${id}/kept/media.json`, "utf8")).files;
+	assert.deepEqual([film.name, film.words], ["My film_ part 1.mp4", 1]);
+	assert.deepEqual(JSON.parse(await readFile(`${root}/${id}/words/${file}.json`, "utf8")), [{ text: "Good evening", start: 0.5, end: 0.9 }]);
 	assert.deepEqual([film.id, film.copied, film.duration, film.path.startsWith(`${root}/${id}/media/`)], [file, true, 12, true], JSON.stringify(film));
 	assert.equal((await stat(film.path)).ino, (await stat(one.files[0].path)).ino, "one file with two names");
 	assert.equal(await fileText(root, id), await readFile(`${data}/projects/${id}/project.json`, "utf8"));

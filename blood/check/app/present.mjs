@@ -32,7 +32,7 @@ const first = await make("Holiday: the \"first\" day", [
 	text("title", "Hello there", 0, 3),
 	caption("said", 1, 3, WORDS.slice(0, 5).map(({ text: word, start, end }) => [word, start, end])),
 	{ op: "set", match: { agentId: "a" }, params: { opacity: 0.5 }, effects: [{ type: "blur", params: { intensity: 10 } }] },
-	{ op: "transition", match: { agentId: "b" }, type: "dissolve", duration: 0.5 },
+	{ op: "transition", match: { agentId: "b" }, type: "crossfade", duration: 0.5 },
 ]);
 await make("The same film again", [film("only", 0, 5)]);
 await make("Nothing in it", [text("title", "Only words", 0, 3)]);
