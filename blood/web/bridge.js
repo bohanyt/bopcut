@@ -26,10 +26,14 @@ const REPORT = [
 	"revision",
 	"saves",
 	"opened",
-	"wishes",
 	"chrome",
+	"width",
+	"height",
+	"fps",
 ];
 const BUFFER_BYTES = 256;
+/** Ticks of the timeline in a second. */
+const TICKS = 120_000;
 /** Keys that are held during another event, as the wire has them. */
 export const CTRL = 1;
 export const SHIFT = 2;
@@ -84,26 +88,39 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 /** Where the browser keeps the person's settings (`Kept` in shell/settings.blood), and what it has. */
 const SETTINGS = "editor.settings";
-let settings = stored();
+let settings = stored(SETTINGS);
+/** How sharp the preview is (sources/quality.js). */
+const QUALITY = "editor.quality";
+let quality = stored(QUALITY) ?? "automatic";
+export const keptQuality = () => quality;
 
-function stored() {
+function stored(name) {
 	try {
-		return localStorage.getItem(SETTINGS);
+		return localStorage.getItem(name);
 	} catch {
 		// No storage: the settings last as long as the page.
 		return null;
 	}
 }
 
+function store(name, text) {
+	try {
+		localStorage.setItem(name, text);
+	} catch {
+		// See `stored`.
+	}
+}
+
+export function keepQuality(name) {
+	quality = name;
+	store(QUALITY, name);
+}
+
 /** Keeps the person's settings for the next window and the next visit. */
 export function keepSettings(text) {
 	if (text === settings) return;
 	settings = text;
-	try {
-		localStorage.setItem(SETTINGS, text);
-	} catch {
-		// See `stored`.
-	}
+	store(SETTINGS, text);
 }
 
 export async function openWindow(bytes, width, height, reduced) {
@@ -220,12 +237,13 @@ function adopt() {
 	tell({ kind: "ids", start: crypto.randomUUID().slice(0, 8) });
 	// The editor style, the language, the sizes of the places and the keys.
 	if (settings) tell({ kind: "settings", text: settings });
+	tell({ kind: "quality", name: quality });
 }
 
 /** The host of the open project. */
 export const projectHost = () => host;
 
-/** Calls `listener(answer)` for every answer to a call the editor made itself, as the host gives its own. */
+/** Calls `listener(answer)` for every answer to a call the editor made itself, as the host gives its own, with the `name` of the call. */
 export function onMade(listener) {
 	onSent.add(listener);
 }
@@ -460,13 +478,16 @@ export function tell(news) {
 }
 
 /** Sends one `News` in the middle of another call. */
-function tellNow(news) {
+const tellNow = (news) => tellTo(wasm, handle, news);
+
+/** `own` are the exports of a window, `id` its handle. */
+function tellTo(own, id, news) {
 	const data = encoder.encode(JSON.stringify(news));
-	const at = wasm.blood_alloc(data.length, 16) >>> 0;
+	const at = own.blood_alloc(data.length, 16) >>> 0;
 	if (!at) throw Error("No room in the memory of the editor");
-	new Uint8Array(wasm.memory.buffer, at, data.length).set(data);
-	const answer = wasm.tell_surface(handle, at, data.length);
-	wasm.blood_free(at, data.length);
+	new Uint8Array(own.memory.buffer, at, data.length).set(data);
+	const answer = own.tell_surface(id, at, data.length);
+	own.blood_free(at, data.length);
 	return answer === 1;
 }
 
@@ -482,20 +503,118 @@ export function report() {
 		state[name] = words[i];
 	});
 	state.playing = state.playing === 1;
-	counted = { saves: state.saves, asked: state.wishes, laid: state.chrome };
+	counted = { saves: state.saves, laid: state.chrome };
 	// Every project has a window of its own, which only counts itself.
 	state.opened = projects;
 	return state;
 }
+
+/** Where the person is, as the news `Back` has it: the open scene, the playhead, the selected clips. */
+export const where = () => JSON.parse(guarded(() => readText(wasm.back_surface)) || "{}");
 
 /** What can be seen and heard at the playhead, see `Play` in editor/plays.blood. */
 export function plays() {
 	return JSON.parse(guarded(() => readText(wasm.plays_surface)) ?? "[]");
 }
 
-/** The files the interface waits for, see `Wish` in editor/clip_edits.blood. */
-export function wishes() {
-	return JSON.parse(guarded(() => readText(wasm.wishes_surface)) ?? "[]");
+/** What a film answers when it has nothing to show: no such scene (reel/README.md). */
+const NO_SCENE = 0xffffffff;
+let filmed = null;
+
+/**
+ * The open scene as a film for sources/show.js. Every window of the module has one of its own, and one whose
+ * window is gone shows nothing more. Null while there is no window.
+ */
+export function openFilm() {
+	if (!ready()) return filmed;
+	if (filmed?.window === inner) return filmed;
+	const [window, own, id] = [inner, wasm, handle];
+	filmed = filmIn(
+		window,
+		own,
+		id,
+		(call) => (window === inner ? (guarded(call) ?? NO_SCENE) : NO_SCENE),
+		(name) => (window === inner ? (report()?.[name] ?? 0) : 0),
+	);
+	return filmed;
+}
+
+/**
+ * The open scene as it is now, as a film that never changes, for an export: a window of its own with a copy of the
+ * project. `list` is what the project does not know of its files. The caller closes it.
+ */
+export const frozenFilm = (list) => trialFilm(projectText(), list);
+
+/**
+ * The film of a project in a window of its own. `tell` gives that window news, `now` reads a number of its report
+ * and `text` its project.
+ */
+export async function trialFilm(text, list) {
+	const alone = await newHost();
+	const { window } = alone.module;
+	const opened = alone.open(text, { as: "alone" });
+	if (!opened.ok) {
+		shut(window);
+		throw Error(opened.why);
+	}
+	const { exports: own, handle: id } = window;
+	const at = own.blood_alloc(BUFFER_BYTES, 16) >>> 0;
+	const read = (name) => {
+		own.report_surface(id, at, REPORT.length);
+		return new Float64Array(own.memory.buffer, at, REPORT.length)[REPORT.indexOf(name)];
+	};
+	const film = filmIn(window, own, id, (call) => call(), read);
+	film.files(list);
+	return Object.assign(film, {
+		now: read,
+		tell: (news) => tellTo(own, id, news),
+		text() {
+			const length = own.project_surface(id, 0, 0) >>> 0;
+			const place = own.blood_alloc(length, 16) >>> 0;
+			own.project_surface(id, place, length);
+			const words = decoder.decode(new Uint8Array(own.memory.buffer, place, length));
+			own.blood_free(place, length);
+			return words;
+		},
+		close: () => shut(window),
+	});
+}
+
+/** `ask` calls the module, `now` reads a number of its report. */
+function filmIn(window, own, id, ask, now) {
+	return {
+		window,
+		wasm: own,
+		// The module never counts anew while its window is there.
+		made: 0,
+		get width() {
+			return now("width");
+		},
+		get height() {
+			return now("height");
+		},
+		get fps() {
+			return now("fps");
+		},
+		get seconds() {
+			return now("length") / TICKS;
+		},
+		frame: (ticks, at, cells) => ask(() => own.frame_surface(id, ticks, at, cells)),
+		sounds: (from, to, at, cells) => ask(() => own.sounds_surface(id, from, to, at, cells)),
+		again: () => ask(() => own.again_surface(id)),
+		/** What the project does not know of its files, see `FileFacts` in editor/film.blood. */
+		files(list) {
+			const data = encoder.encode(JSON.stringify(list));
+			ask(() => {
+				const at = own.blood_alloc(data.length, 16) >>> 0;
+				if (!at) throw Error("No room in the memory of the editor");
+				new Uint8Array(own.memory.buffer, at, data.length).set(data);
+				const understood = own.facts_surface(id, at, data.length);
+				own.blood_free(at, data.length);
+				if (!understood) console.warn("The list of files made no sense to the editor");
+			});
+		},
+	};
 }
 
 /** The text of the project's file, or nothing when the editor stopped. */
@@ -525,7 +644,7 @@ export function wake() {
 }
 
 /** Asks for one new frame after whatever is going on now. */
-function wakeSoon() {
+export function wakeSoon() {
 	if (waking) return;
 	waking = true;
 	queueMicrotask(() => {

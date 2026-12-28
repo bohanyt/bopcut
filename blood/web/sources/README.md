@@ -15,6 +15,7 @@ Plain modules, no build step. A page needs `show.js` only.
 | `gif.js`, `gif-write.js`, `gif-worker.js` | `exportGif`: pictures as a GIF, packed in a worker |
 | `wav.js`, `level.js` | `exportSound`: the mix alone; `leveled`: a mix as loud as it is asked for, with a limiter |
 | `target.js` | Where an export writes: a file, a stream or the memory, and never half of it |
+| `look.js` | `lookThrough`: a finished file beside its timeline |
 | `frame.js`, `quality.js` | a moment as a file; how many pixels the preview draws |
 
 ## Use
@@ -87,6 +88,26 @@ It answers `{ bytes, type, size, frames, seconds, picture, sound, level, times, 
 
 H.264 and AAC where the browser has them. Else the next best, and `notes` says so: Chrome on Linux has no AAC and writes Opus.
 
+### Looking through the finished file
+
+```js
+const seen = await show.look({ file, film, as, from, to, fps, sound, signal, progress });   // the settings of the export
+```
+
+`file` is what was written: a handle, a `Blob`, `made.bytes`, or an address. It answers `{ ok, found, lines, … }`: `found` has `{ kind, from, to, text }` for each odd thing, in seconds of the timeline, and `lines` the texts alone, for a message.
+
+| `kind` | says |
+|---|---|
+| `black`, `frozen` | The picture is black, or stands still for a second or more, where the timeline has another one |
+| `silent`, `no-sound` | Nothing is heard for 0.3 seconds or more, or the file has no sound at all, where the timeline has some |
+| `first`, `last`, `other` | The first or the last picture, or one between them, is not the one of the timeline |
+| `short`, `long` | Pictures are missing at the end, or there are too many |
+| `damaged`, `no-picture` | The file cannot be read there, or has no picture |
+
+**What was meant so is no alarm.** Where the file looks odd, that moment is drawn or mixed once more from the timeline, and only a difference counts. So black footage, a fade, an empty stretch, a still picture and a muted clip pass. It does not say that a file is missing: `export.check` does that before the export.
+
+It is light: of the picture it reads the sizes of all packets, and decodes only the frames that stand alone (one in two seconds) and those around stretches where hardly anything changes. A single wrong frame between them is not seen. The sound is decoded once from end to end.
+
 ### The film
 
 What `Show` asks. `openFilm(wasm, text, { scene, files })` makes one from the module of `reel/core.blood`; `files` is the list `media_core` takes. `film.files(list)` tells it of new ones, `film.open(text)` gives it another text, `film.close()` ends it. An editor whose module already holds the project gives an object of its own, and saves reading the text after each edit:
@@ -105,7 +126,7 @@ What `Show` asks. `openFilm(wasm, text, { scene, files })` makes one from the mo
 
 ### What the page and the server have to give
 
-- **`address(kind, name)`**: a URL, or a promise of one. `media` is a file of the project by its id: videos, pictures, sounds, colour tables. `sticker` is a sticker by its id. `sound` is a sound of the library: its name in the frame is where it came from, usually a URL that can be answered as it is, or by a copy the server keeps. `null` when there is none: a note says so.
+- **`address(kind, name)`**: a URL, or a promise of one. `media` is a file of the project by its id: videos, pictures, sounds, colour tables. `sticker` is a sticker by its id. `sound` is a sound of the library: its name in the frame is where it came from, usually a URL that can be answered as it is, or by a copy the server keeps. `null` when there is none: a note says so. `light` is the light copy of a video, see "Light copies", or `null`.
 - **A route with ranges.** Videos and sounds are read in parts of 0.5 to 8 MB: `Range: bytes=a-b` has to answer 206 with `Content-Range`. Without it a file is loaded whole. `Accept-Ranges`, a `Content-Length` and a stable URL for the same bytes. With an `ETag`, each part is asked for with `If-Match`; a 412 means the file changed: it is opened again, and `notes` says so. The server's `/media/PROJECT/ID` does all of this.
 - **The size of each picture and video**, and whether it has sound (`silent`), for `files`. Without a size a picture is drawn at its own pixels instead of fitted into the film.
 - **The fonts** of the texts, in `document.fonts`. A text is painted again when its font comes; an export waits for it.
@@ -133,6 +154,8 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 
 **Videos.** The frame of a moment is the last one that has begun; one that begins within a millisecond counts, since WebM rounds to those. One file is opened once, each clip has a decoder of its own. Where a file does not say how its colours were written, one below 720 lines is read as Rec. 601 and others as Rec. 709, as the browser's own player does. While playing, the nearest decoded frame shows; `still` and `export` wait for the exact one. A damaged stretch keeps the last good picture. A format the browser cannot decode by frames goes through its own player: a frame may be off, and `notes` says so.
 
+**Light copies.** A picture of 3840 by 2160 costs four times what one of 1920 by 1080 does. For a video with more pixels than that the preview asks `address("light", id)`, and `null` says there is none. A light copy has the same frames at the same times, fewer pixels and the same colours: H.264 with a longer side of 1280, a key frame at least each half a second and no B-frames is right. It shows while the film plays or somebody drags along the timeline; 0.2 seconds after the last jump, and when the film stops, the file itself takes its place, and a step to the next frame shows the file at once. **Exports, stills, saved frames and measuring always take the file.** Tell `show.light(id)` when a copy is there now, or gone. One that is missing, cannot be read or is no smaller changes nothing and is no note.
+
 **Sound.** Effects, pitch and speed at a kept pitch are those of [`web/sound`](../sound/README.md): one chain for each strip a sound goes through, with tails that ring on after the clip. An export begins its strips early enough that a piece from the middle of a film sounds as it does in the whole. Speed, ramps and playing backwards are read from the points of `reel`, sample by sample. The mix for an export is the one that plays. Of a file with several sound tracks the first is heard.
 
 ## A source of its own: 3D
@@ -142,6 +165,7 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 - `address(kind, name)`, as above, and `changed()`: call it when something arrived and the same moment looks different now.
 - `exact`: true for a still or an export. Then answer nothing until everything of the moment is there.
 - `arrived()`: a number that is another one when a picture, a font or a file has come: a flat clip whose settings are the same can look different then.
+- `standing(layer, frame)`: where the letters of a text stand, for one with a thickness: see `Texts.standing` in `text.js`.
 - `flat(layer, frame, scale, keep)`: the picture of a flat clip in the space (video, text, sticker, compound clip) with its effects and masks: `{ texture, width, height }`, or nothing yet. `width` and `height` are how large it stands, in pixels of the frame, with its `scale x` and `scale y` in it and the room a glow takes. Place, turns, opacity and mirroring (a scale below 0) are yours. `scale` is how many pixels you want for one of the frame. Hand the last answer in as `keep`, one for each layer and frame: its texture is used again, or destroyed and replaced. Destroy it when the clip is gone.
 
 | the source has | |
@@ -166,7 +190,7 @@ A project may have any number of files and clips: what is kept has bounds, and w
 | | at most |
 |---|---|
 | video files that are open | those the decoders read, and the 6 used before them |
-| video decoders | those on screen or about to begin, and up to 6 more for 4 seconds, 2 of 1920 by 1080 and none of 3840 by 2160; each with some 8 frames while it plays, and up to 40 when nobody moves it on |
+| video decoders | those on screen or about to begin, and up to 6 more for 4 seconds, 2 of 1920 by 1080 and none of 3840 by 2160; each with 5 frames ahead and up to 8 on their way |
 | sound files that are open | those heard, and the 8 used last |
 | of each file, bytes as they lie on the disk | 24 MB of a video, 16 MB of a sound |
 | photos and moving pictures, decoded | `photoBytes`, else 384 MB; or what the last 8 pictures of the film and the one to come need |
@@ -185,11 +209,14 @@ A page has one `GPUDevice` for everything that draws: give it to each `Show` wit
 
 In [`blood/check/sources`](../../check/sources), all in Chrome with made-up media, by the workflow `blood-sources`: texts, pictures and shapes, video, sound, export, and with real projects through the real module
 
+- `colours`, `h265`: the colours of videos that say how they were written, or do not, beside the browser's own player; H.265 on a Mac, where GitHub's Chrome has a decoder for it
 - `formats`: each kind of file read again by the browser and by ffmpeg, the colours of a GIF, how loud a film is, the limiter
+- `look`: files with faults made on purpose, and films with black, still and silent stretches that were meant so
 - `show`: played, stopped, changed, written to a file; boxes, and a 3D scene with a made-up drawer
 - `letgo`: what is stopped, closed, changed or broken while something is on its way
 - `server`: the files come from [`blood/server`](../../server), and one changes while it is open
 - `keeps`: opened and closed 20 times, and a project of 100 files and 1,000 clips
 - `process`: what the process of the page gains in 240 rounds, beside the browser alone with the same requests
 - `long`: an export of three minutes, every frame read again, with the time each part takes
+- `light`: large pictures without light copies and with them: which one shows when, the same frame in both, memory
 - `hour`: a film of an hour with 600 clips and 2,000 captions beside one of a minute: opening, jumps, playing, an edit, two minutes of its export, memory

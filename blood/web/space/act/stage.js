@@ -50,7 +50,7 @@ export function standsOf({ figure, matrix, partAt, sits }) {
  * The stage for these people. `people`: each `{ name, stands }`; `around`: what else is in the scene, `{ name, box,
  * matrix, parts }` with the box of its file, or a flat clip with its `place` alone; `parts`: the boxes of its named
  * parts, when somebody does something to one; `spots`: places its file names for whoever acts there, `{ x, z, turned,
- * looks }` in its own units, as a building has them. `eyeAt(second)`: where the camera is, and `seen`, the second at which it
+ * looks }` in its own units, as a building has them; `read(grown)`: it as a place (`readPlace` in own-place.js). `eyeAt(second)`: where the camera is, and `seen`, the second at which it
  * says where the front is.
  */
 export function stageOf(people, around, { eyeAt, seen }) {
@@ -70,7 +70,9 @@ export function stageOf(people, around, { eyeAt, seen }) {
 		spots[name] = { x, y, z, turned: ((((stands.heading - front) % 360) + 540) % 360) - 180, ...(stands.sits && { sit: true }) };
 	});
 
-	const things = around.flatMap(({ name, box, matrix, parts, place }) => {
+	const places = [];
+	const things = around.flatMap((each) => {
+		const { name, box, matrix, parts, place } = each;
 		const cornersOf = ({ from, to }) =>
 			Array.from({ length: 8 }, (_, corner) =>
 				onStage(
@@ -85,7 +87,11 @@ export function stageOf(people, around, { eyeAt, seen }) {
 		const most = [0, 1, 2].map((i) => Math.max(...corners.map((corner) => corner[i])));
 		const holds = ([x, , z]) => x > least[0] && x < most[0] && z > least[2] && z < most[2];
 		// What all of them stand on or in is the place itself.
-		if (Math.max(...most.map((each, i) => each - least[i])) > LARGEST || feet.every(holds)) return [];
+		const isLarge = Math.max(...most.map((side, i) => side - least[i])) > LARGEST;
+		if (isLarge || feet.every(holds)) {
+			if (box && feet.some(holds)) places.push(each);
+			return [];
+		}
 		const [x, z] = [(least[0] + most[0]) / 2, (least[2] + most[2]) / 2];
 		const off = (foot) => Math.hypot(foot[0] - x, foot[2] - z);
 		const near = feet.filter((foot) => !holds(foot)).sort((a, b) => off(a) - off(b))[0];
@@ -119,18 +125,40 @@ export function stageOf(people, around, { eyeAt, seen }) {
 		spots[name] = { x: point.x + point.front[0] * BESIDE, z: point.z + point.front[2] * BESIDE };
 	}
 	for (const { matrix, spots: own } of around) for (const [name, spot] of Object.entries(own ?? {})) spots[name] ??= spotOf(spot, matrix, onStage, front);
+	const own = places.flatMap(({ name, matrix, spots: named, read }) => {
+		// A building says itself where people stand in it.
+		if (Object.keys(named ?? {}).length || !read) return [];
+		const found = read(matrix.getMaxScaleOnAxis() / scale);
+		for (const [spot, each] of Object.entries(found.spots)) spots[spot] ??= spotOf(each, matrix, onStage, front);
+		return [{ ...found, name, matrix, back: matrix.clone().invert() }];
+	});
+	/** A place on the stage as the file of a place has it, and the other way round. */
+	const within = ({ back }, [x, y, z]) => through(back, add(turned(turnOf(0, front, 0), [x * scale, y * scale, z * scale]), middle));
+	const ground = own.find(({ floorAt }) => floorAt);
+	/** How high the floor is at a place, for whoever comes from `level`. */
+	const floorAt =
+		ground &&
+		((x, z, level) => {
+			const [ownX, ownY, ownZ] = within(ground, [x, level, z]);
+			return onStage(through(ground.matrix, [ownX, ground.floorAt(ownX, ownZ, ownY), ownZ]))[1];
+		});
+	const isInside = (x, z) =>
+		own.every((each) => {
+			const [ownX, , ownZ] = within(each, [x, 0, z]);
+			return !each.walls || (Math.abs(ownX) < each.walls.side && ownZ > each.walls.back);
+		});
 	const centre = feet.reduce((sum, foot) => add(sum, foot, 1 / feet.length), [0, 0, 0]);
-	for (const [name, [x, z]] of Object.entries(WAYS)) spots[name] ??= { x: centre[0] + x, z: centre[2] + z };
+	for (const [name, [x, z]] of Object.entries(WAYS)) if (isInside(centre[0] + x, centre[2] + z)) spots[name] ??= { x: centre[0] + x, z: centre[2] + z };
 	const eye = (time) => {
 		const [x, y, z] = onStage(eyeAt(time));
 		return { x, y, z };
 	};
-	return { spots, points, where, scale, eye };
+	return { spots, points, where, scale, eye, ...(floorAt && { floorAt }), places: own.map(({ name, spots: named }) => ({ name, spots: Object.keys(named) })) };
 }
 
 /** A place that a file names, on the stage: where one stands there, which way one looks, and at what. */
-function spotOf({ x, z, turned: heading, looks }, matrix, onStage, front) {
-	const at = onStage(through(matrix, [x, 0, z]));
+function spotOf({ x, z, y, turned: heading, looks }, matrix, onStage, front) {
+	const at = onStage(through(matrix, [x, y ?? 0, z]));
 	const way = turned(turnIn(matrix.elements), turned(turnOf(0, heading ?? 0, 0), [0, 0, 1]));
 	const seen = looks && onStage(through(matrix, [looks.x, looks.y, looks.z]));
 	return {

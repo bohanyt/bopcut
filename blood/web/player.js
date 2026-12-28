@@ -55,6 +55,16 @@ export class Player {
 		for (const { timed, view } of this.#parts.values()) if (timed) view.pause();
 	}
 
+	/** Lets go of every file. */
+	close() {
+		this.#again = () => {};
+		for (const part of [...this.#parts.values(), ...this.#resting]) close(part);
+		this.#parts.clear();
+		this.#resting = [];
+		this.#shown = null;
+		this.#sound?.close();
+	}
+
 	/** What the picture shows now, for the checks: the file and its second. */
 	get picture() {
 		const part = this.#shown;

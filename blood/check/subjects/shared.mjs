@@ -1,5 +1,6 @@
 // A project of the server (blood/server), open in several tabs and edited by an agent besides:
 // every change is a step that goes to the server and comes to everybody else.
+import fs from "node:fs";
 import { equal } from "../lib/checks.mjs";
 import { FILM, SOUND, TITLES } from "../lib/page.mjs";
 import { SAMPLE } from "../lib/project.mjs";
@@ -75,7 +76,10 @@ export default async function (page, check, { steps }) {
 			`${count} clips`,
 			10000,
 			count,
-		);
+		).catch(async (error) => {
+			const { has, says } = await tab.tab.evaluate(() => ({ has: editor.report().clips, says: [...document.querySelectorAll("#note, #versions .line")].map((one) => one.textContent).join(" / ") }));
+			throw Error(`${error.message}: the ${[page, other, third].indexOf(tab) + 1}. tab has ${has} and says "${says}"`);
+		});
 	};
 	/** The project as a tab's module holds it: the bytes every writer has to end with. */
 	// As the server stores it: with the length of the project worked out.
@@ -143,7 +147,7 @@ export default async function (page, check, { steps }) {
 		equal(await tab.tab.evaluate((id) => editor.openShared(id), own), true, "opened");
 		await tab.settle();
 		const says = await tab.tab.locator("#bin .tile").evaluateAll((all) => all.map((one) => `${one.ariaLabel}${one.ariaDisabled ? " off" : ""}`));
-		equal(says.join("; "), "hush.wav, 0:02; red.bmp; lost.mp4, Missing off", "the bin");
+		equal(says.join("; "), "hush.wav, 0:02; red.bmp; lost.mp4, Missing", "the bin");
 		await tab.look("server-files");
 		const red = await tab.tab.evaluate(() => {
 			const picture = document.querySelector('#bin [data-key="f2"] canvas');
@@ -155,6 +159,43 @@ export default async function (page, check, { steps }) {
 		await tab.wait(250);
 		equal((await tab.report()).clips, 11, "clips after the plus");
 		tab.noErrors();
+		await tab.close();
+	});
+
+	await check("a large video: small copies are offered once, turned off again from the menu, and drawn from their own address", async () => {
+		const own = `${id}-large`;
+		await steps.make(own, JSON.stringify(SAMPLE));
+		steps.fill(own, [{ id: "f1", name: "wide.mp4", kind: "video", duration: 4, width: 3840, height: 2160, bytes: silence() }]);
+		const tab = await page.another({ project: null });
+		// The server as media/PROJECT answers, without FFmpeg.
+		const told = [];
+		let copies = { on: false, chosen: false, files: 0, bytes: 0, left: 0 };
+		await tab.tab.route(/\/media\/[^/]+$/, async (route) => {
+			const sent = route.request().method() === "POST" ? route.request().postDataJSON() : null;
+			if (sent?.do !== "small") return route.fallback();
+			const { do: _, ...fields } = sent;
+			if (Object.keys(fields).length) told.push(fields);
+			if (fields.on !== undefined) copies = fields.on ? { on: true, chosen: true, files: 1, bytes: 3.1e8, left: 0 } : { ...copies, on: false, chosen: true };
+			if (fields.clear) copies = { ...copies, files: 0, bytes: 0 };
+			const waits = copies.files ? 0 : 1;
+			return route.fulfill({ json: { ok: true, ...copies, here: { files: waits, seconds: waits * 240, bytes: waits * 3.1e8 } } });
+		});
+		equal(await tab.tab.evaluate((id) => editor.openShared(id), own), true, "opened");
+		const card = tab.tab.locator("#small");
+		await card.waitFor();
+		equal(await card.locator("p").textContent(), "Make small copies of 1 large video for smooth playing? About 4 minutes, 310 MB.", "the offer");
+		await tab.look("small-offer");
+		await tab.press("Make them", "#small");
+		await card.waitFor({ state: "hidden" });
+		await tab.press("Preview", "#bar");
+		await tab.press("Small copies", "#menu");
+		await card.waitFor();
+		equal(await card.locator("p").textContent(), "Small copies: 1, 310 MB.", "what there is");
+		await tab.look("small-on");
+		await tab.press("Delete them", "#small");
+		await tab.until(() => /^Make small/.test(document.querySelector("#small p").textContent), "the offer again", 5000);
+		await tab.press("Close", "#small");
+		equal(JSON.stringify(told), '[{"on":true},{"on":false,"clear":true}]', "what the server was told");
 		await tab.close();
 	});
 
@@ -313,6 +354,69 @@ export default async function (page, check, { steps }) {
 		});
 		await page.look("first-tab-back");
 		return result;
+	});
+
+	await check("an earlier version is kept, and comes back in one step for everybody", async () => {
+		const { tab } = page;
+		const open = async () => {
+			await page.press("Project", "#head");
+			await page.press("Earlier versions", "#menu");
+		};
+		const rows = tab.locator("#versions li button");
+		const { clips: before } = await page.report();
+		await open();
+		await page.press("Save this one", "#versions");
+		await rows.first().waitFor();
+		await page.look("versions");
+		await page.key("Escape");
+		equal(await tab.locator("#versions").isVisible(), false, "the window after Escape");
+		await page.click((await page.clip("Reaction")).x + 20, FILM);
+		await page.key("Delete");
+		await clips(page, before - 1);
+		await clips(other, before - 1);
+		await open();
+		await rows.first().click();
+		await clips(page, before);
+		await clips(other, before);
+		equal(await tab.locator("#versions").isVisible(), false, "the window");
+		await page.key("Control+z");
+		await clips(page, before - 1);
+		await page.key("Control+Shift+z");
+		await clips(page, before);
+		return allTheSame([page, other, third]);
+	});
+
+	await check("the page of projects has those of the server: one is saved as a file, deleted, and opened from its file", async () => {
+		const { tab } = page;
+		const text = JSON.parse(steps.stored(id));
+		text.metadata.name = "Old trip";
+		await steps.make(`${id}-old`, JSON.stringify(text));
+		await page.press("Project", "#head");
+		await page.press("Projects", "#menu");
+		const old = tab.locator("#projects li", { hasText: "Old trip" });
+		await old.waitFor();
+		equal(await tab.locator("#projects li:has([aria-current]) button").count(), 1, "buttons of the open project, which can't be deleted");
+		await old.hover();
+		await page.look("projects");
+		const download = tab.waitForEvent("download");
+		await old.locator(".signed").first().click();
+		const file = await (await download).path();
+		await old.locator(".signed").last().click();
+		await page.look("project-delete");
+		await old.locator(".bad").click();
+		await old.waitFor({ state: "detached" });
+		equal(fs.existsSync(`${steps.root}/${id}-old`), false, "its folder");
+		await page.key("Escape");
+		// In the third tab, which another project may take.
+		const buffer = fs.readFileSync(file);
+		await third.tab.bringToFront();
+		await third.press("Media", "#tabs");
+		const chooser = third.tab.waitForEvent("filechooser");
+		await third.press("Import", "#bin");
+		await (await chooser).setFiles({ name: "Old trip.bopcut", mimeType: "application/octet-stream", buffer });
+		await third.tab.waitForURL(/shared=/);
+		await third.until(() => window.editor?.report() && JSON.parse(editor.projectText() || "{}").metadata?.name === "Old trip", "the project from the file", 15000);
+		await tab.bringToFront();
 	});
 
 	agent.leave();

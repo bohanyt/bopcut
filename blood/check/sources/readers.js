@@ -7,7 +7,7 @@ import { Videos } from "../../web/sources/video.js";
 export const TICKS = 120000;
 export const RATE = 48000;
 export const BARS = 12;
-export const address = (kind, name) => `/scratch/${name.startsWith("out/") ? name : `media/${name}`}`;
+export const address = (kind, name) => kind === "light" ? null : `/scratch/${name.startsWith("out/") ? name : `media/${name}`}`;
 export const limited = (work, seconds = 90) => Promise.race([work, new Promise((_, fail) => setTimeout(() => fail(Error(`no answer after ${seconds} s`)), seconds * 1000))]);
 
 /** Points only inside the time asked for, as `reel` gives them. */

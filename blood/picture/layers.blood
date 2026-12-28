@@ -205,12 +205,31 @@ priv fn moves_by_itself(work: Work, c: project.Clip) -> bool {
     }
 }
 
+/// The parts of a model, or the letters of a text in 3D, can have keyframes without a setting.
+priv fn moving_parts(mut own: project.Params, c: project.Clip, owner: Owner) {
+    for a in c.animations {
+        let is_own = !a.path.starts_with("effects.") && !a.path.starts_with("masks.") && !is_said(a.path)
+        if is_own && own.index_of(a.path) is .None && default_of(owner, "", a.path) is .None && a.channels is .One(channel) && !channel.keys.is_empty() {
+            own.set(a.path, channel.keys[0].value.clone())
+        }
+    }
+}
+
 /// The settings of its kind. What the rest of the layer says already is not among them.
 priv fn kind_settings(work: Work, c: project.Clip, local: f64) -> project.Params {
     let own = project.Params.new()
     for e in c.params.entries_view() { if !is_said(e.key) { own.set(e.key, e.value.clone()) } }
     match c.content {
-        .Text(_) => settled(.Text, "", own, c.animations, "", local),
+        .Text(caption) => {
+            if own.flag("text3d.enabled") != .Some(true) { return settled(.Text, "", own, c.animations, "", local) }
+            if caption is .Some(_) {
+                // Captions stay flat: their words are timed and colored one by one.
+                own.set("text3d.enabled", .Flag(false))
+                return settled(.Text, "", own, c.animations, "", local)
+            }
+            moving_parts(mut own, c, .Solid)
+            settled(.Solid, "", own, c.animations, "", local)
+        }
         .Graphic(kind) => {
             let out = settled(.Graphic, kind, own, c.animations, "params.", local)
             // The camera of a 3D scene turns where it stands, which its look cannot say.
@@ -224,13 +243,7 @@ priv fn kind_settings(work: Work, c: project.Clip, local: f64) -> project.Params
             out
         }
         .Image(media) if work.media.by_id.get_view(media) is .Some(facts) && facts.is_model => {
-            // The parts of a model can have keyframes without a setting.
-            for a in c.animations {
-                let is_own = !a.path.starts_with("effects.") && !a.path.starts_with("masks.") && !is_said(a.path)
-                if is_own && own.index_of(a.path) is .None && default_of(.Model, "", a.path) is .None && a.channels is .One(channel) && !channel.keys.is_empty() {
-                    own.set(a.path, channel.keys[0].value.clone())
-                }
-            }
+            moving_parts(mut own, c, .Model)
             settled(.Model, "", own, c.animations, "", local)
         }
         _ => {

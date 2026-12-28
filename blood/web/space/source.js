@@ -6,6 +6,7 @@
 // before. The same moment is the same picture in a preview of that size and in an export.
 
 import { Flats, Shelf, contentOf } from "./flats.js";
+import { lettersOf } from "./letters/place.js";
 import { aboveAndBelow, pointsOf } from "./photo.js";
 import { atMoment, depthOf, isTool, nearness, sceneOf, unitsPerPixel, withPictures } from "./scene.js";
 import { animationClock, animationTime, isModel, modelOf, shownOf, sizeOf } from "./settings.js";
@@ -37,6 +38,8 @@ export class Space3d {
 	#shelf = new Shelf((entry) => entry.answer.texture?.destroy());
 	/** Models by the name of their file, and pictures whose points a space needs. */
 	#files = new Map();
+	/** Goes up with each frame. */
+	#frames = 0;
 	#pointed = new Map();
 	#nth = 0;
 	#waits = new Set();
@@ -51,7 +54,7 @@ export class Space3d {
 
 	/** `given`: see web/sources/README.md. */
 	constructor(given) {
-		this.#given = { address: () => null, changed: () => {}, exact: false, flat: () => null, arrived: () => 0, ...given };
+		this.#given = { address: () => null, changed: () => {}, exact: false, flat: () => null, standing: () => null, arrived: () => 0, ...given };
 		this.#flats = new Flats(this.#given);
 	}
 
@@ -64,6 +67,7 @@ export class Space3d {
 	}
 
 	begin() {
+		this.#frames++;
 		this.#shelf.begin();
 		this.#flats.begin();
 	}
@@ -94,27 +98,43 @@ export class Space3d {
 	 */
 	layer(layer, frame, scale = 1) {
 		if (this.#pictures.has(layer)) return this.#pictures.get(layer);
-		if (!isModel(layer)) {
-			this.#note("3D text", "A text with a thickness is not drawn yet.");
-			return null;
-		}
-		const file = this.#file(layer.name);
-		if (!file.model || !this.#painter || !this.#device) return null;
-		const settings = modelOf(layer.settings.all());
+		const { model, nth, settings, name } = isModel(layer) ? this.#modelIn(layer) : this.#textIn(layer, frame, layer.clip);
+		if (!model || !this.#painter || !this.#device) return null;
 		const size = sizeOf(settings.placement, frame);
 		const { look } = layer;
 		const seen = scale * Math.max(Math.abs(look?.scaleX ?? 1), Math.abs(look?.scaleY ?? 1), 0.05);
 		const sharp = Math.min(LADDER ** Math.ceil(Math.log(seen) / Math.log(LADDER) - 1e-9), MOST / Math.max(...size));
 		const [width, height] = size.map((side) => Math.max(1, Math.round(side * sharp)));
 		const clock = animationClock(settings, layer.seconds ?? 0);
-		const key = JSON.stringify([file.nth, width, height, sharp, momentsOf(file.model, settings, clock), settings]);
+		const key = JSON.stringify([nth, width, height, sharp, momentsOf(model, settings, clock), settings]);
 		return this.#answer(`model ${layer.clip}`, key, (entry) => {
 			entry.canvas ??= new OffscreenCanvas(width, height);
-			const isDrawn = this.#drawn(layer.name, "This 3D model", () => this.#painter.draw(file.model, settings, clock, { width, height, sharp, canvas: entry.canvas }));
+			const isDrawn = this.#drawn(name, isModel(layer) ? "This 3D model" : "This text", () => this.#painter.draw(model, settings, clock, { width, height, sharp, canvas: entry.canvas }));
 			if (!isDrawn) return null;
 			this.drawn.models++;
 			return { canvas: entry.canvas, size };
 		});
+	}
+
+	/** The model a layer shows, or none while its file is on its way: `{ model, nth, settings, name }`. */
+	#modelIn(layer) {
+		const { model, nth } = this.#file(layer.name);
+		return { model, nth, name: layer.name, settings: model && modelOf(layer.settings.all()) };
+	}
+
+	/** The same for a text in 3D, whose letters are its model. `own` is the name to keep them by. */
+	#textIn(layer, frame, own) {
+		const name = "3D text";
+		if (!this.#painter) {
+			this.#start().catch((e) => this.#note(name, `Text in 3D cannot be shown: ${e?.message ?? e}.`));
+			return { model: null };
+		}
+		const standing = this.#given.standing(layer, frame);
+		if (!standing) return { model: null };
+		const values = layer.settings.all();
+		// It stands in the frame as the flat text does: the camera sees just the frame.
+		const settings = { ...modelOf(values), placement: "file", letters: lettersOf(values, standing, frame.height) };
+		return { model: this.#painter.text(own, this.#frames, settings), nth: 0, name, settings };
 	}
 
 	/** Has something drawn, and answers what it did; null when it cannot be, or the card is gone. */
@@ -158,21 +178,17 @@ export class Space3d {
 			const { layer: read } = thing;
 			counts.set(read.clip, (counts.get(read.clip) ?? 0) + 1);
 			thing.name = `${within}/${read.clip}/${counts.get(read.clip)}`;
-			if (isText(read)) {
-				this.#note("3D text", "A text with a thickness is not drawn yet.");
-				continue;
-			}
-			if (isModel(read)) {
-				const file = this.#file(read.name);
-				if (!file.model) {
+			if (isSolid(read)) {
+				const { model, nth, settings } = isModel(read) ? this.#modelIn(read) : this.#textIn(read, frame, thing.name);
+				if (!model) {
 					isWhole = false;
 					continue;
 				}
-				thing.model = file.model;
-				thing.settings = modelOf(read.settings.all());
+				thing.model = model;
+				thing.settings = settings;
 				thing.clock = animationClock(thing.settings, read.seconds ?? 0);
 				thing.hasFinish = read.look.effects.length > 0 || read.look.masks.length > 0;
-				said.push([order, file.nth, momentsOf(file.model, thing.settings, thing.clock), thing.settings, thing.hasFinish && contentOf(read).key]);
+				said.push([order, nth, momentsOf(model, settings, thing.clock), thing.settings, thing.hasFinish && contentOf(read).key]);
 				continue;
 			}
 			const shown = thing.cut ? this.#cut(thing, frame) : read;
@@ -238,6 +254,7 @@ export class Space3d {
 	/** Has the files of a layer that shows soon read. */
 	warm(layer) {
 		if (isModel(layer)) this.#file(layer.name);
+		if (isText(layer)) this.#start().catch(() => {});
 		if (isTool(layer)) {
 			const picture = layer.settings.get("mediaId", "");
 			if (typeof picture === "string" && picture) this.#points(picture);

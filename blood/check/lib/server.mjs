@@ -6,6 +6,7 @@ const TYPES = {
 	".css": "text/css",
 	".html": "text/html",
 	".js": "text/javascript",
+	".mjs": "text/javascript",
 	".wasm": "application/wasm",
 	".wgsl": "text/plain",
 };

@@ -1,0 +1,146 @@
+/// How a thing looks from a moment on: whole and then broken, shut and then open, or another model in its place.
+namespace model
+
+priv const STATE_FORM: str = "\"state\" is how all of it looks from then on: {\"hide\":[\"Roof\"],\"show\":[\"Smoke\"]} by names of its parts, {\"media\":\"m2\"} for another model in its place, or \"there\" for how its clip begins."
+
+/// The part that a switch is for, and none for another setting.
+priv fn part_switched(key: str) -> str {
+    if !key.starts_with("part.") || !key.ends_with(".visible") || key.len() < 14 { return "" }
+    key[5..key.len() - 8].clone()
+}
+
+/// Whether a part of a clip is seen at a moment.
+priv fn is_part_seen(c: project.Clip, key: str, time: tempo.Time) -> bool {
+    let rest: project.Value = if c.params.get_view(key) is .Some(own) { own.to_owned() } else { .Flag(true) }
+    let out = rest.clone()
+    for a in c.animations {
+        if a.path != key { continue }
+        if a.channels is .One(channel) { out = worn_at(channel, rest, time) }
+    }
+    if out is .Flag(on) { on } else { true }
+}
+
+/// The names of parts that the state brings under `key`.
+priv fn parts_said(state: std.json.DocNode, key: str, c: project.Clip) -> Vec<str> fails { animation.Stop } {
+    let names = feature.texts(state, key) catch { _wrong => fail animation.stop(STATE_FORM) }
+    let out: Vec<str> = []
+    for x in names ?? [] { out.push(part_name(c, x)?) }
+    out
+}
+
+/// What comes is small for a moment and a little too large before it is itself. `size` is the setting for that.
+priv fn spring_up(mut c: project.Clip, size: str, start: tempo.Time) fails { animation.Stop } {
+    let set = setting_for(c, size) ?? fail animation.stop("\"pop\" is for a model or a part of one.")
+    let whole = now_of(c, size, start)
+    let end = start.add(tempo.Time.seconds(0.18)).min(c.duration)
+    let steps: Vec<(f64, f64)> = [(0.0, 0.3), (0.08, 1.18), (0.18, 1.0)]
+    for (after, share) in steps {
+        let time = start.add(tempo.Time.seconds(after)).min(end)
+        let before = if after == 0.0 { time } else { start.add(tempo.Time.seconds(if after == 0.08 { 0.0 } else { 0.08 })).min(end) }
+        put(mut c, set, .Number(animation_round(whole * share)), .Some(Span { at: before, end: time, ease: animation.Ease.Line }))?
+    }
+}
+
+/// `model.show` with a "state". A state is all of it: every part that it does not name is as the clip begins, so one state
+/// takes the place of the one before. What it shows was not there before.
+priv fn show_state(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "clip state at pop")?
+    let at = spot_of(ask, p, "clip")?
+    need_free(p, at)?
+    let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
+    let old = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
+    let new = old.to_owned()
+    take_file(ask, mut new)?
+    need_body(new)?
+    let start = animation.time_in(new, animation.number_in(ask, "at", 0.0, 1000000.0)? ?? 0.0)?
+    let pops = animation.flag_in(ask, "pop")? ?? false
+    let state = ask.get("state") ?? fail animation.stop(STATE_FORM)
+    let hide: Vec<str> = []
+    let show: Vec<str> = []
+    if state.is_object() {
+        if !animation.others_in(state, ["hide", "show", "media"]).is_empty() { fail animation.stop(STATE_FORM) }
+        if animation.field_text(state, "media")? is .Some(media) {
+            if feature.has(state, "hide") || feature.has(state, "show") || media.trim().is_empty() { fail animation.stop(STATE_FORM) }
+            return other_model(ask, p, s, old.to_owned(), media, start, pops)?
+        }
+        hide = parts_said(state, "hide", new)?
+        show = parts_said(state, "show", new)?
+        if hide.is_empty() && show.is_empty() { fail animation.stop(STATE_FORM) }
+        for x in show { if hide.contains(x) { fail animation.stop("\"${x}\" is in both \"hide\" and \"show\".") } }
+    } else if (state.as_str() ?? "") != "there" { fail animation.stop(STATE_FORM) }
+
+    // The switches somebody set, but not those of a face: that has its own message.
+    let keys: Vec<str> = []
+    for e in new.params.entries_view() { if !part_switched(e.key).is_empty() { keys.push(e.key.clone()) } }
+    for a in new.animations { if !part_switched(a.path).is_empty() && !keys.contains(a.path) { keys.push(a.path.clone()) } }
+    keys.retain({ key => !key.starts_with("part.Mouth_") && !key.starts_with("part.Eye") })
+    for x in show {
+        let key = "part.${x}.visible"
+        if keys.contains(key) { continue }
+        if start > tempo.Time.ZERO { new.params.set(key, .Flag(false)) }
+        keys.push(key)
+    }
+    for x in hide { if !keys.contains("part.${x}.visible") { keys.push("part.${x}.visible") } }
+    let steps: Vec<Worn> = []
+    for key in keys {
+        let part = part_switched(key)
+        let on = if show.contains(part) { true } else if hide.contains(part) { false } else { is_part_seen(new, key, tempo.Time.ZERO) }
+        steps.push(Worn { key: key.clone(), to: .Flag(on) })
+    }
+    let until = next_change(new, steps, start)
+    let come: Vec<str> = []
+    for x in steps {
+        let on = if x.to is .Flag(yes) { yes } else { true }
+        let was = is_part_seen(new, x.key, if start > tempo.Time.ZERO { start.sub(tempo.Time.TICK) } else { start })
+        if on && (!was || (start == tempo.Time.ZERO && show.contains(part_switched(x.key)))) { come.push(part_switched(x.key)) }
+        if start == tempo.Time.ZERO && !new.animations.any({ a => a.path == x.key }) {
+            if !on || new.params.get_view(x.key).is_some() { new.params.set(x.key, x.to.clone()) }
+        } else if is_part_seen(new, x.key, start) != on { wear(mut new, x, start, until)? }
+    }
+    if pops { for x in come { spring_up(mut new, "part.${x}.scale", start)? } }
+    changed(ask, p, "Change look", at.scene, old, new)?
+}
+
+/// Another model where the clip's own stands, from `start` on: the clip is cut there. Its parts are other ones, so what was
+/// set on those of the first goes.
+priv fn other_model(ask: std.json.DocNode, p: project.Project, s: project.Scene, old: project.Clip, media: str, start: tempo.Time, pops: bool) -> feature.Reply fails { animation.Stop } {
+    need_model(old)?
+    let edits: Vec<project.Edit> = []
+    let v = feature.Values.new()
+    if start == tempo.Time.ZERO {
+        let new = old.clone()
+        become(mut new, media, pops)?
+        v.text("clip", called(new))
+        edits.push(.In { scene: s.id.clone(), edit: .ReplaceClip { id: old.id.clone(), clip: Box.new(move new) } })
+        return animation.step(ask, p, "Change look", move edits, v)?
+    }
+    let how = animation.how_of(ask, p)?
+    let ids = timeline.Ids.new("${old.id}-")
+    let cut = timeline.split(s, how, mut ids, [old.id.clone()], old.start.add(start), .Both) catch { why => fail animation.stopped(why, s) }
+    let count: u64 = 0
+    for e in move cut {
+        if e is .In { scene, edit: .InsertClip { track, clip, hint, home } } {
+            let new = clip.view().to_owned()
+            become(mut new, media, pops)?
+            v.text("clip", called(new))
+            count += 1
+            edits.push(.In { scene: scene.clone(), edit: .InsertClip { track: track.clone(), clip: Box.new(move new), hint, home: home.clone() } })
+        } else { edits.push(move e) }
+    }
+    if count == 0 { fail animation.stop("\"${called(old)}\" can't be cut there: less than a picture of it would be left. Send another \"at\".") }
+    v.text("before", called(old))
+    animation.step(ask, p, "Change look", move edits, v)?
+}
+
+/// Whether a setting is about what one file has in it.
+priv fn is_of_file(key: str) -> bool { ["part.", "hold.", "model.", "modelAnimation"].any({ x => key.starts_with(x) }) }
+
+/// Lets a clip show another model, as large and in the same place.
+priv fn become(mut c: project.Clip, media: str, pops: bool) fails { animation.Stop } {
+    c.content = .Image(media.clone())
+    let kept = project.Params.new()
+    for e in c.params.entries_view() { if !is_of_file(e.key) { kept.set(e.key, e.value.clone()) } }
+    c.params = kept
+    c.animations.retain({ a => !is_of_file(a.path) })
+    if pops { spring_up(mut c, "modelScale", tempo.Time.ZERO)? }
+}

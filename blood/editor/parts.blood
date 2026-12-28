@@ -8,8 +8,8 @@ namespace editor
 pub const BAR_SLOT: u32 = 2
 pub const PATH_SLOT: u32 = 3
 
-/// One part. `kind` is "button", "tab", "text", "mark" (a text only for the eye), "field", "space" or "gap"
-/// (a little room). `side` is the key of a command, what is in a field, the look of a text ("quiet", "plain",
+/// One part. `kind` is "button", "tab", "text", "mark" (a text only for the eye), "field", "space", "gap"
+/// (a little room) or "levels" (how loud the film is). `side` is the key of a command, what is in a field, the look of a text ("quiet", "plain",
 /// "time", "title", or "empty" for the name of a place with nothing in it), or "open" for the open tab. A
 /// button that is not `on` can't be pressed. `says` is its name for a screen reader when that is not its
 /// label. A button with a `sign` shows that drawing (web/signs.js) and has its label as a tip.
@@ -39,6 +39,8 @@ pub struct Laid {
     /// What is selected, over the panels beside the preview, and the panels.
     pub details: Vec<Part>
     pub panels: Vec<Panel>
+    /// Where the selected clips are in the picture, for the handles: an answer of `place.read`, or nothing.
+    pub placed: str
     /// The features whose panels are open: of the bin, and beside the preview.
     pub open: str
     pub open_settings: str
@@ -77,6 +79,9 @@ pub struct Laid {
 
 fn press_part(key: str, label: str, on: bool) -> Part { Part { kind: "button", key: key.clone(), label: label.clone(), side: "", on } }
 fn text_part(key: str, text: str, look: str) -> Part { Part { kind: "text", key: key.clone(), label: text.clone(), side: look.clone(), on: true } }
+/// Where the page shows how loud the film is (`web/levels.js`).
+fn levels_part() -> Part { Part { kind: "levels", key: "levels", label: "", side: "", on: true } }
+fn Editor.view_part(s: Editor) -> Part { Part { kind: "button", key: "view", label: s.t("Preview"), side: "", on: true, sign: "view" } }
 fn space_part(key: str) -> Part { Part { kind: "space", key: key.clone(), label: "", side: "", on: true } }
 
 pub fn Editor.lay_out(s: Editor) -> Laid {
@@ -100,7 +105,7 @@ pub fn Editor.lay_out(s: Editor) -> Laid {
     let keys: Vec<KeyOf> = []
     for b in s.binds { for key in b.keys { keys.push(KeyOf { key: key.clone(), tool: b.tool.clone() }) } }
     Laid {
-        look: s.theme.vars(), bar: s.bar_parts(), path, details: s.details_parts(), panels: s.panels.clone(), open: s.open_bin(), open_settings: s.settings_open(), bin_words: s.bin_words(), note: s.t(s.note), focus: s.wish.clone(), asked: s.wished, menu, about, x, y, dialog, title
+        look: s.theme.vars(), bar: s.bar_parts(), path, details: s.details_parts(), panels: s.panels.clone(), placed: s.placed.clone(), open: s.open_bin(), open_settings: s.settings_open(), bin_words: s.bin_words(), note: s.t(s.note), focus: s.wish.clone(), asked: s.wished, menu, about, x, y, dialog, title
         rooms: s.rooms(), upright: s.style.stands.tools == .Beside, plain_numbers: s.style.stands.plain_numbers, keys, shortcuts: s.shortcut_rows(), shortcut_words: s.shortcut_words(), projects: s.projects_parts()
         kept: s.settings.text(), lang: s.settings.tongue.key(), act: s.act.clone(), acted: s.acted
     }
@@ -113,7 +118,7 @@ priv fn Editor.bin_words(s: Editor) -> Vec<str> {
 
 /// What a menu is about, for a screen reader.
 fn about_name(about: About) -> str {
-    match about { .Clip { .. } => "Clip", .Speed { .. } => "Speed", .Track { .. } => "Track", .Gear => "Settings", .Project => "Project" }
+    match about { .Clip { .. } => "Clip", .Speed { .. } => "Speed", .Track { .. } => "Track", .Gear => "Settings", .Project => "Project", .View => "Preview" }
 }
 
 /// Reads what `Editor.laid` holds.

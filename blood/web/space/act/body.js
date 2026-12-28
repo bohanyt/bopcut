@@ -135,6 +135,8 @@ const BODY_FASTEST = 480,
 const HEAD_ASIDE = 68,
 	HEAD_UP = 34;
 const NAMED = Object.fromEntries(Object.entries(JOINT_KEYS).map(([joint, name]) => [name, joint]));
+/** Over so many frames before and after it a step is taken. */
+const CLIMB = 4;
 const limit = (value, most) => Math.max(-most, Math.min(most, value));
 /** Of the two ways round, for as long as an elbow has to swing without a stop, the one that takes it less far. */
 function nearer(ways) {
@@ -201,6 +203,8 @@ export class Body {
 	legs;
 	/** How much of it moves without being asked: see alive.js. */
 	alive;
+	/** How high the floor is at `(x, z, level)`, where that is known (see stage.js). */
+	floorAt;
 	/** When the head turns quickly, in seconds. */
 	quick = [];
 	/** When the head sets off to look at something, and how far it turns (degrees; above 0 to its left). */
@@ -212,11 +216,12 @@ export class Body {
 	turned;
 
 	/** `seed` keeps characters side by side from moving in step. */
-	constructor(length, start, base, seed, { rig, legs = legsOf(), skull = SKULL, alive = 1 } = {}) {
+	constructor(length, start, base, seed, { rig, legs = legsOf(), skull = SKULL, alive = 1, floorAt } = {}) {
 		this.length = length;
 		this.start = start;
 		this.seed = seed;
 		this.alive = alive;
+		this.floorAt = floorAt;
 		this.rig = rig;
 		this.legs = legs;
 		this.skull = skull;
@@ -536,16 +541,37 @@ export class Body {
 				if (share >= 0 && share <= 1) up[i] += 4 * height * share * (1 - share);
 			});
 		const still = (values) => this.still(values);
+		const level = this.levels(x, z);
 		this.motion = {
 			times,
 			joints: this.frozen.length ? Object.fromEntries(Object.entries(moved).map(([joint, axes]) => [joint, axes.map(still)])) : moved,
 			heading: still(heading),
-			up: still(up.map((value) => value + (this.start.y ?? 0))),
+			up: still(up.map((value, i) => value + level[i])),
 			x: still(x.map((value, i) => value + turned(turnOf(0, heading[i], 0), [aside[i], 0, 0])[0])),
 			z: still(z.map((value, i) => value + turned(turnOf(0, heading[i], 0), [aside[i], 0, 0])[2])),
 			eased: new Map([...this.eased].map(([path, steps]) => [path, still(spring(held(steps), [3.6, 0.8, 1]))])),
 		};
 		return this.motion;
+	}
+
+	/** The height of the floor under somebody on every frame: over a step they go up or down in a moment, not at once. */
+	levels(x, z) {
+		const first = this.start.y ?? 0;
+		if (!this.floorAt || !this.places.length) return x.map(() => first);
+		// They stand as their clip has them, even when that is a little off the floor.
+		const begin = this.floorAt(x[0], z[0], first);
+		const off = first - begin;
+		let last = { x: x[0], z: z[0], level: begin };
+		const floor = x.map((_, i) => {
+			if (Math.hypot(x[i] - last.x, z[i] - last.z) > 1e-3) last = { x: x[i], z: z[i], level: this.floorAt(x[i], z[i], last.level) };
+			return last.level + off;
+		});
+		if (floor.every((level) => level === first)) return floor;
+		return floor.map((_, i) => {
+			let sum = 0;
+			for (let k = i - CLIMB; k <= i + CLIMB; k++) sum += floor[Math.max(0, Math.min(floor.length - 1, k))];
+			return sum / (2 * CLIMB + 1);
+		});
 	}
 
 	/** Turns the legs so that each foot is where it stands, with what the pose does to it on top. Answers how much higher or lower the hips are. */

@@ -6,6 +6,8 @@ import { address, kept, limited } from "./readers.js";
 const report = { ready: false, formats: FORMATS };
 window.check = report;
 let [wasm, show, film] = [null, null, null];
+/** The files that were written, by name. */
+const written = new Map();
 
 report.open = ({ text, files }) =>
 	limited(
@@ -44,6 +46,7 @@ report.write = ({ name, stopAt = null, into = "memory", ...how }) =>
 					for (const [at, data] of state.parts) bytes.set(data, at);
 				}
 				out.made = { ...out.made, bytes: bytes.length, inMemory: !!out.made.bytes };
+				written.set(name, bytes);
 				await kept(name, bytes);
 			} catch (e) {
 				out.failure = `${e?.name ?? "Error"}: ${e?.message ?? e}`;
@@ -98,6 +101,29 @@ report.gif = ({ name, width, height, from = 0 }) =>
 			}
 			decoder.close();
 			return { pictures: frameCount, again: repetitionCount, times, seconds: at, least: Math.min(...alike), mean: alike.reduce((a, b) => a + b, 0) / alike.length };
+		})(),
+	);
+
+/**
+ * Looks through a file that was written, beside the film as it is now. `file` is its name; `cut` leaves so many of its
+ * bytes; `far` reads it over its address; `stopAt` stops at that share.
+ */
+report.look = ({ file, cut = 1, far = false, stopAt = null, ...how }) =>
+	limited(
+		(async () => {
+			const bytes = written.get(file);
+			const stop = new AbortController();
+			const shares = [];
+			const progress = (share) => {
+				shares.push(share);
+				if (stopAt !== null && share >= stopAt) stop.abort();
+			};
+			try {
+				const out = await show.look({ ...how, file: far ? address("media", `out/${file}`) : bytes.slice(0, Math.round(bytes.length * cut)), signal: stop.signal, progress });
+				return { ...out, isRising: shares.every((share, i) => !i || share >= shares[i - 1] - 1e-9), last: shares.at(-1) };
+			} catch (e) {
+				return { failure: `${e?.name ?? "Error"}: ${e?.message ?? e}` };
+			}
 		})(),
 	);
 
