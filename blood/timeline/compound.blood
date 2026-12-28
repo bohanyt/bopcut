@@ -246,7 +246,11 @@ pub fn open_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
     }
     let edits = finish(s, how, mut ids, move w)?
     edits.append_move(notes_out(s, inner, mut ids, c, window))
-    if p.shown_by(shown).len() == 1 { edits.push(remove_scene_edit(shown)) }
+    if p.shown_by(shown).len() == 1 {
+        // Somebody may have it open.
+        if p.current_scene == shown { edits.push(.OpenScene { id: scene.clone() }) }
+        edits.push(remove_scene_edit(shown))
+    }
     edits
 }
 

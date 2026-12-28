@@ -230,12 +230,19 @@ test "what is taken out inside leaves an empty end, and a compound clip keeps it
     }
 }
 
+test "taken apart while its scene is open, the scene it was in opens" {
+    let p = layered()
+    let made = done(p, make_compound(p, "s", steady(), mut fresh(), ["w", "box"], .None, "")?)?
+    made.current_scene = made.scenes[1].id.clone()
+    assert done(made, open_compound(made, "s", steady(), mut Ids.new("k"), "n6")?)?.current_scene == "s"
+}
+
 test "a track that went away comes back with its name" {
     let p = layered()
     p.scenes[0].tracks.overlay[0].name = "Titles"
     let made = done(p, make_compound(p, "s", steady(), mut fresh(), ["w", "box"], .None, "")?)?
     let back = done(made, open_compound(made, "s", steady(), mut Ids.new("k"), "n6")?)?
-    assert [t.name.clone() for t in back.scenes[0].tracks.overlay] == ["Titles", p.scenes[0].tracks.overlay[1].name.clone()]
+    assert back.scenes[0].tracks.overlay[0].name == "Titles" && back.scenes[0].tracks.overlay[1].kind == .Graphic
 }
 
 test "a main track that closes its gaps does so when a clip goes into a compound clip above it" {

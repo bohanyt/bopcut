@@ -348,8 +348,8 @@ function fails(text, list) {
 
 /** What is on its way to be put right: `known.txt`. */
 const KNOWN = readFileSync(new URL("known.txt", import.meta.url), "utf8").split(/\r?\n/).filter((line) => line && !line.startsWith("#")).map((line) => {
-	const at = line.indexOf(" | ");
-	return { is: new RegExp(line.slice(0, at)), why: line.slice(at + 3) };
+	const [sent, says, why] = line.split(" | ");
+	return { sent: new RegExp(sent), says: new RegExp(says), why };
 });
 
 /** What a failure is about, without its ids and numbers. */
@@ -403,7 +403,7 @@ const rows = [...count_].sort();
 console.log(`${rows.reduce((n, [, c]) => n + c.sent, 0)} sent, ${rows.reduce((n, [, c]) => n + c.done, 0)} made a step, ${rows.reduce((n, [, c]) => n + c.said, 0)} only answered`);
 const never = messages.filter((m) => !(count_.get(m.name)?.done || count_.get(m.name)?.said));
 if (never.length) console.log(`Never got through:\n${never.map((m) => `  ${m.name} (${count_.get(m.name)?.sent ?? 0} sent) ${count_.get(m.name)?.why ?? ""}`).join("\n")}`);
-for (const one of found.values()) one.known = KNOWN.find((known) => known.is.test(`${one.least.at(-1)?.name} ${JSON.stringify(one.least.at(-1)?.fields)} ${one.why}`));
+for (const one of found.values()) one.known = KNOWN.find((known) => known.says.test(one.why) && one.least.some((m) => known.sent.test(`${m.name} ${JSON.stringify(m.fields)}`)));
 for (const { seeds, why, least, known } of [...found.values()].sort((a, b) => !b.known - !a.known)) {
 	console.log(`\n${known ? `known (${known.why}): ` : "FAILED "}seed ${seeds[0]}${seeds.length > 1 ? ` (and ${seeds.length - 1} more: ${seeds.slice(1, 6).join(" ")})` : ""}: ${why}`);
 	for (const m of least) console.log(`  ${m.writer}: ${m.name} ${JSON.stringify(m.fields)}`.slice(0, 500));
