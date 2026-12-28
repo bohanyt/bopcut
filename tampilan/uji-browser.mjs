@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const sini = path.dirname(fileURLToPath(import.meta.url))
 const akar = path.resolve(process.argv[2] ?? path.join(sini, 'web'))
@@ -36,9 +36,11 @@ async function uji(nama, fn) {
 const harus = (a, b, apa) => { if (a !== b) throw Error(`${apa}: ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`) }
 
 try {
-  browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--autoplay-policy=no-user-gesture-required', ...(process.env.CHROME_ARGS ?? '').split(' ').filter(Boolean)] })
+  browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--autoplay-policy=no-user-gesture-required'] })
   const p = await browser.newPage({ viewport: { width: 1100, height: 720 } })
   const mata = await browser.newPage()
+  // Without a graphics card (a build machine): the toolkit then draws with Canvas 2D.
+  if (process.env.NO_GPU) await p.addInitScript(() => Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined }))
   p.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') { console.log('console', m.type(), m.text().slice(0, 200)); if (m.type() === 'error' && !m.text().includes('404')) galat.push(m.text()) } })
   p.on('pageerror', e => { galat.push(String(e)); console.log('pageerror', String(e).slice(0, 300)) })
   await p.bringToFront()
@@ -224,6 +226,18 @@ try {
     await jeda()
     harus(await p.evaluate(() => document.querySelectorAll('#access-overlay button').length), 0, 'menu rows')
   })
+  await uji('every control has a name', async () => {
+    const semua = di => p.evaluate(di => [...document.querySelectorAll(`${di} button, ${di} input`)].map(b => b.ariaLabel), di)
+    const biasa = await semua('#access')
+    await p.mouse.click(230, ATAS + FILM, { button: 'right' })
+    await jeda()
+    const menu = await semua('#access-overlay')
+    await p.keyboard.press('Escape')
+    await jeda()
+    const kosong = [...biasa, ...menu].filter(n => !n).length
+    if (kosong) throw Error(`${kosong} of ${biasa.length + menu.length} have none`)
+    harus(String(menu), 'Split,Rename,Delete', 'menu')
+  })
   await uji('the menu splits, deletes and renames; Ctrl+Z and Delete work', async () => {
     await p.mouse.click(SAMPING + 160, ATAS - 14)
     const menu = async pilih => { await p.mouse.click(240, ATAS + FILM, { button: 'right' }); await jeda(); await tekan(pilih, '#access-overlay') }
@@ -253,7 +267,7 @@ try {
     await p.keyboard.press('Control+a')
     await p.keyboard.type('Nama baru 你好')
     await jeda(250)
-    await tombol('Nama baru 你好')
+    await tombol('Nama baru 你好, 0:03.0 to 0:07.2')
     await p.keyboard.press('Escape')
   })
   await uji('a video made in the page can be dropped on the timeline', async () => {
@@ -333,6 +347,23 @@ try {
     await jatuhkan(500, ATAS + FILM, { data: '{"version":9,"tracks":[]}', nama: 'rusak.json', jenis: 'application/json' })
     await jeda(250)
     harus((await lap()).klip, 3, 'clips after a broken project')
+  })
+  await uji('a project that changes the height closes an open menu completely', async () => {
+    const proyek = trek => p.evaluate(trek => tampilan.bukaProyek(JSON.stringify({
+      version: 1, tracks: trek.map((name, i) => ({ name, clips: i ? [] : [{ name: 'Klip', type: 'title', start: 0, length: 3000 }] })),
+    })), trek)
+    // Shrinking and growing: only shrinking showed the fault described in web/gambar.js.
+    for (const [dari, ke, tinggi] of [['ABC', 'AB', 506], ['AB', 'ABCD', 634], ['ABCD', 'A', 442]]) {
+      await proyek([...dari])
+      await jeda(250)
+      await p.mouse.click(100, ATAS + FILM, { button: 'right' })
+      await jeda()
+      mirip(await (await foto('4-menu'))(250, ATAS + FILM + 2), [0x2a, 0x2d, 0x34], 'menu', 20)
+      await proyek([...ke])
+      await jeda(250)
+      harus(await p.evaluate(() => document.getElementById('surface').clientHeight), tinggi, `height from ${dari} to ${ke}`)
+      mirip(await (await foto('4-menu-tutup'))(250, ATAS + FILM + 2), LANTAI, `where the menu was, ${dari} to ${ke}`)
+    }
   })
   await uji('3,000 clips open', async () => {
     const ms = await p.evaluate(() => { const t = performance.now(); tampilan.muatBanyak(3000); return performance.now() - t })

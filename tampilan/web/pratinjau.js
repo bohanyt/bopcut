@@ -20,11 +20,15 @@ export function pasangPratinjau(surface) {
   // Above the timeline's own canvases, below its menus.
   document.getElementById('labels').after(kotak)
 
-  let sekarang = null, tampil = '', jam = 0, dasar = null
+  let sekarang = null, tampil = '', jam = 0, dasar = null, tempat = '', ukuran = [0, 0]
 
   function letakkan(slot) {
-    if (!slot?.visible) { kotak.style.display = 'none'; return }
+    if (!slot?.visible) { kotak.style.display = 'none'; tempat = ''; return }
     const [x, y, w, h] = slot.rect, [cx, cy, cw, ch] = slot.clip
+    ukuran = [w, h]
+    const baru = `${slot.rect}/${slot.clip}`
+    if (baru === tempat) return
+    tempat = baru
     const potong = cw > 0 && ch > 0
       ? `inset(${Math.max(0, cy - y)}px ${Math.max(0, x + w - cx - cw)}px ${Math.max(0, y + h - cy - ch)}px ${Math.max(0, cx - x)}px)` : 'none'
     Object.assign(kotak.style, { display: '', left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`, clipPath: potong })
@@ -60,7 +64,8 @@ export function pasangPratinjau(surface) {
     if (media?.video) setel(media.video, l.sumber / 1000, l.main)
     if (!media?.lukis) { tampil = ''; return }
     const skala = Math.min(devicePixelRatio || 1, 3)
-    const w = Math.round(kotak.clientWidth * skala), h = Math.round(kotak.clientHeight * skala)
+    // From Blood, not from the page: asking the page would make it lay itself out in every frame.
+    const w = Math.round(ukuran[0] * skala), h = Math.round(ukuran[1] * skala)
     const baru = `${l.media}/${l.sumber}/${w}/${h}`
     if (baru === tampil || !w || !h) return
     if (kanvas.width !== w || kanvas.height !== h) { kanvas.width = w; kanvas.height = h }

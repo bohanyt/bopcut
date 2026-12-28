@@ -64,8 +64,8 @@ pub struct Editor {
     pub menu: Option<Menu> = .None
     pub playing: bool = false
     waiting: Vec<Waiting> = []
-    /// The last thing worth telling the user, shown while no clip is selected.
-    pub note: str = "Click a clip to select it"
+    /// News for the user, such as a file that did not open. Gone with the next press on the tracks.
+    pub note: str = ""
 }
 
 pub fn Editor.open() -> Editor { Editor { t: Timeline.sample() } }
@@ -169,9 +169,9 @@ impl ui.App<Msg> for Editor {
             .Redo => { let _ = s.t.redo_step() }
             .ZoomIn => { if s.zoom + 1 < ZOOM.len() { s.zoom_to(s.zoom + 1) } }
             .ZoomOut => { if s.zoom > 0 { s.zoom_to(s.zoom - 1) } }
-            .Deselect => s.t.select(.None)
+            .Deselect => { s.note = ""; s.t.select(.None) }
             .Select(id) => s.t.select(.Some(id))
-            .Grab { id, grip, x } => { s.hold_x = x; let _ = s.t.grab(id, grip) }
+            .Grab { id, grip, x } => { s.note = ""; s.hold_x = x; let _ = s.t.grab(id, grip) }
             .DragTo(x) => s.t.drag_by(s.ms(x - s.hold_x), s.ms(SNAP_PT))
             .Drop => s.t.drop_clip()
             .CancelDrag => s.t.cancel_drag()
@@ -188,7 +188,7 @@ impl ui.App<Msg> for Editor {
             .BarEnd => s.bar = .None
             .Rename(name) => { let _ = s.t.rename(name) }
             .Play => s.play()
-            .OpenMenu { id, x, y } => { s.t.select(.Some(id)); s.menu = .Some(Menu { id, x, y }) }
+            .OpenMenu { id, x, y } => { s.note = ""; s.t.select(.Some(id)); s.menu = .Some(Menu { id, x, y }) }
             .CloseMenu => s.menu = .None
             .MenuSplit => { s.menu = .None; let _ = s.t.split() }
             .MenuDelete => { s.menu = .None; let _ = s.t.delete_selected() }
@@ -324,6 +324,11 @@ priv fn draw_editor(s: Editor, mut v: ui.View<Msg>) {
                 }
                 let area = v.style(ui.Style { clip_children: true })
                 v.stack("area", ui.Box { w: px(w), h: .Fill, style: area }) { mut v =>
+                    // Takes what no clip takes. Anything with `on_input` becomes a button for screen
+                    // readers; `decorative` keeps this one, the ruler and the scroll bar out.
+                    v.rect("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+                    v.decorative()
+                    v.on_input({ move e => area_input(move e) })
                     v.col("rows", ui.Box { h: .Fill }) { mut v =>
                         draw_ruler(s, w, mut v)
                         for k in 0..s.t.tracks.len() { draw_track(s, k, w, mut v) }
@@ -336,7 +341,6 @@ priv fn draw_editor(s: Editor, mut v: ui.View<Msg>) {
                         }
                     }
                 }
-                v.on_input({ move e => area_input(move e) })
             }
             draw_scroll_bar(s, w, mut v)
             draw_details(s, mut v)
@@ -360,6 +364,7 @@ priv fn draw_ruler(s: Editor, w: f32, mut v: ui.View<Msg>) {
             k += 1
         }
     }
+    v.decorative()
     v.on_input({ move e => ruler_input(s, move e) })
 }
 
@@ -392,9 +397,13 @@ priv fn draw_track(s: Editor, track: u64, w: f32, mut v: ui.View<Msg>) {
             })
             v.col_at("clip", c.id, ui.Box { w: px(b - a), h: px(CLIP_H), style: st }) { mut v =>
                 v.on_click(.Select(c.id))
-                v.describe(if picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "${clock(c.at)} to ${clock(c.end())}")
-                v.row("title", ui.Box { h: px(TITLE_H), align: .End, pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
-                    let _ = say(s, mut v, "name", c.name, ui.FACE_MEDIUM, 12.0, 0xffffff, b - a - 12.0)
+                v.describe(if picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                v.row("title", ui.Box { h: px(TITLE_H), align: .End }) { mut v =>
+                    // A control is named after the text in it, but only without a value of its own.
+                    // So screen readers get this text, too small to draw, instead of the cut name.
+                    let unseen = v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), skip_text_measure: true })
+                    v.text_box("told", "${c.name}, ${clock(c.at)} to ${clock(c.end())}", px(6.0), px(TITLE_H), unseen)
+                    if say(s, mut v, "name", c.name, ui.FACE_MEDIUM, 12.0, 0xffffff, b - a - 12.0) > 0.0 { v.decorative() }
                 }
                 if c.kind is .Video && b - a > 8.0 { draw_film(s, c, from, a, b, mut v) }
             }
@@ -432,6 +441,7 @@ priv fn draw_scroll_bar(s: Editor, w: f32, mut v: ui.View<Msg>) {
     v.row("scroll", ui.Box { h: px(14.0), align: .Center, pad: ui.Insets { left: SIDE, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
         v.spacer("lead", px(x), .Fill)
         v.rect("thumb", ui.Box { w: px(thumb), h: px(8.0), style: st })
+        v.decorative()
         v.on_input({ move e => bar_input(s, ms_per_pt, move e) })
     }
 }
@@ -445,6 +455,7 @@ priv fn draw_menu(s: Editor, m: Menu, mut v: ui.View<Msg>) {
     v.stack("menu", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
         v.key(.Escape, ui.Mods {}, .CloseMenu)
         v.rect("behind", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+        v.decorative()
         // A press on a switched-off row lands here too, and must not close the menu.
         let panel = ui.Rect.new(x, y, MENU_W, tall)
         v.on_input({ move e => if e.kind is .Down { .. } && !panel.contains(e.x, e.y) { ui.Reply.Send(.CloseMenu) } else { ui.Reply.Pass } })
@@ -470,7 +481,8 @@ priv fn menu_row(s: Editor, mut v: ui.View<Msg>, key: str, label: str, shortcut:
         if enabled { v.on_click(msg.clone()) } else { v.describe(ui.DISABLED, "") }
         let _ = say(s, mut v, "label", label, ui.FACE_REGULAR, 13.0, 0xe8eaee, 110.0)
         v.space()
-        let _ = say(s, mut v, "shortcut", shortcut, ui.FACE_REGULAR, 12.0, MUTED, 40.0)
+        // Else the command would be called "Split S".
+        if say(s, mut v, "shortcut", shortcut, ui.FACE_REGULAR, 12.0, MUTED, 40.0) > 0.0 { v.decorative() }
     }
 }
 
@@ -479,16 +491,18 @@ priv fn draw_details(s: Editor, mut v: ui.View<Msg>) {
         let id = s.t.selected ?? {
             let room = v.width() - 24.0
             v.row("hint", ui.Box { h: px(30.0), align: .Center }) { mut v =>
-                let _ = say(s, mut v, "text", s.note, ui.FACE_REGULAR, 12.0, MUTED, room)
+                let _ = say(s, mut v, "text", if s.note.is_empty() { "Click a clip to select it" } else { s.note }, ui.FACE_REGULAR, 12.0, MUTED, room)
             }
             return
         }
         let i = s.t.index(id) ?? return
         let c = s.t.clips[i]
-        let _ = say(s, mut v, "label", "Name", ui.FACE_REGULAR, 12.0, MUTED, 60.0)
+        let room = v.width() - 24.0 - 220.0 - 3.0 * 12.0
+        room -= say(s, mut v, "label", "Name", ui.FACE_REGULAR, 12.0, MUTED, 60.0)
         let field = v.style(ui.Style { bg: .Some(rgb(0x23262c)), color: .Some(rgb(0xe8eaee)), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0) })
         // The clip is part of the key, so another clip starts with a fresh field.
         v.field("name$id", "Clip name", c.name, ui.FieldSpec { w: px(220.0), h: px(30.0), style: field }, { move name => Msg.Rename(name) })
-        let _ = say(s, mut v, "span", "${clock(c.at)} to ${clock(c.end())}", ui.FACE_REGULAR, 12.0, MUTED, 200.0)
+        room -= say(s, mut v, "span", "${clock(c.at)} to ${clock(c.end())}", ui.FACE_REGULAR, 12.0, MUTED, 200.0)
+        let _ = say(s, mut v, "note", s.note, ui.FACE_REGULAR, 12.0, 0xe8eaee, room)
     }
 }

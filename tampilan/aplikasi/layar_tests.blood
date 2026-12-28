@@ -273,6 +273,15 @@ test "clips and buttons have names and states for a screen reader" {
     assert names.contains("Boss fight") && names.contains("0:08.0 to 0:10.5")
 }
 
+priv fn Page.in_view(p: Page) -> u64 {
+    let n: u64 = 0
+    for c in p.app.t.clips {
+        // The time first: looking up all 3,000 is more than the VM allows one test.
+        if p.app.x_of(c.end()) > 0.0 && p.app.x_of(c.at) < 928.0 && p.shows(clip(c.track, c.id)) { n += 1 }
+    }
+    n
+}
+
 test "three thousand clips declare only the ones in view" {
     let p = open()
     let few = p.win.node_count()
@@ -283,7 +292,9 @@ test "three thousand clips declare only the ones in view" {
     p.app.scroll = 500000
     p.win.invalidate()
     p.step()
-    assert p.win.node_count() < 400
+    // 928 points at 40 a second: 24 clips of a second on each of three tracks, 5 nodes each.
+    assert p.in_view() >= 69 && p.in_view() <= 75
+    assert p.win.node_count() <= 100 + p.in_view() * 5
     p.drag(200.0, DOWN + 110.0, 6.0)
     assert p.app.t.selected is .Some(id) && id > 10
 }
@@ -418,7 +429,9 @@ test "a project with three thousand clips loads, draws only what is in view, and
     p.tell("{\"kind\":\"media\",\"media\":{\"id\":1,\"name\":\"a\",\"len\":5000,\"first\":1,\"count\":8}}")
     p.tell("{\"kind\":\"project\",\"text\":${std.json.encode(tampilan.garis_tests.big_project(1000))}}")
     assert p.app.t.clips.len() == 3000 && p.app.note == "Project opened, 3000 clips" && !p.app.t.can_undo()
-    assert p.win.node_count() < 500
+    assert p.in_view() >= 69 && p.in_view() <= 75
+    // Three more for the film strip of a video clip, which is every third one.
+    assert p.win.node_count() <= 100 + p.in_view() * 6
     p.press(clip(0, 5))
     p.press(tool("delete"))
     assert p.app.t.clips.len() == 2999
@@ -435,4 +448,46 @@ test "letter widths can come before the first frame" {
     assert p.app.letters.width("Tile", 0, 12.0) == 95.5
     // "Titles" no longer fits beside its track.
     assert p.shows(clip(0, 1))
+}
+
+test "every control has its full name, without the shortcut" {
+    let p = open()
+    // These take presses but have no name, so they must not be buttons for screen readers.
+    let root = ui.key("window").child("root")
+    for id in [area().child("ground"), area().child("rows").child("ruler"), root.child("scroll").child("thumb")] {
+        assert p.shows(id) && p.win.a11y.node(id) is .None
+    }
+    assert p.win.a11y.speak(area()) == "group"
+    assert p.win.a11y.speak(clip(0, 2)).starts_with("Stream start, 0:03.0 to 0:07.2, ")
+    assert p.win.a11y.speak(clip(2, 9)).starts_with("Boom, ") // Drawn as "Bo…"
+    assert p.win.a11y.speak(tool("in")).starts_with("Zoom in, ")
+    p.press(tool("out"))
+    p.press(tool("out")) // The clip of one second is 10 points wide and shows no name.
+    assert p.win.a11y.speak(clip(2, 9)).starts_with("Boom, ")
+    p.press(tool("in"))
+    p.press(tool("in"))
+    let r = p.rect(area())
+    p.at(ui.engine.EV_DOWN, r.x + 200.0, r.y + 10.0) // Split needs the playhead on the clip.
+    p.at(ui.engine.EV_UP, r.x + 200.0, r.y + 10.0)
+    p.right_click(clip(0, 2))
+    assert p.win.a11y.speak(menu("split")).starts_with("Split, ")
+    assert p.win.a11y.speak(menu("delete")).starts_with("Delete, ")
+    assert p.win.a11y.node(ui.key("window").child("menu").child("behind")) is .None
+}
+
+test "a message about a file shows beside a selected clip until the next press" {
+    let p = open()
+    let note = ui.key("window").child("root").child("details").child("note")
+    p.press(clip(0, 1))
+    assert !p.shows(note)
+    p.tell("{\"kind\":\"dropped\",\"ticket\":7,\"name\":\"trip.webm\",\"x\":496,\"y\":350}")
+    p.tell("{\"kind\":\"opened\",\"ticket\":7,\"media\":{\"id\":9,\"name\":\"trip.webm\",\"len\":4000,\"first\":50,\"count\":4}}")
+    assert p.app.t.selected == .Some(11) && p.app.note == "Opened trip.webm" && p.shows(note)
+    assert p.rect(note).right() <= 1000.0
+    p.tell("{\"kind\":\"dropped\",\"ticket\":8,\"name\":\"a.txt\",\"x\":500,\"y\":350}")
+    p.app.t.select(.Some(2))
+    p.tell("{\"kind\":\"failed\",\"ticket\":8,\"why\":\"not a video\"}")
+    assert p.app.note == "Can't open a.txt: not a video" && p.shows(note)
+    p.press(clip(0, 1))
+    assert p.app.note.is_empty() && !p.shows(note)
 }

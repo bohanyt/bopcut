@@ -45,18 +45,12 @@ jobs:
         run: |
           cd tampilan
           npm install --no-save --silent --ignore-scripts playwright-core@1.57.0
-          google-chrome --version
-          i=0
-          for args in "--use-webgpu-adapter=swiftshader" "--use-angle=swiftshader --use-webgpu-adapter=swiftshader --disable-vulkan-surface --enable-features=Vulkan" "--disable-features=WebGPU --disable-blink-features=WebGPU"; do
-            i=$((i+1)); echo "=== $args"
-            CHROME_ARGS="$args" node uji-browser.mjs || true
-            mv uji-browser "gambar-$i" || true
-          done
+          NO_GPU=1 node uji-browser.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: gambar
-          path: tampilan/gambar-*
+          path: tampilan/uji-browser
       - name: All tests
         if: always()
         run: |

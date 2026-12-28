@@ -28,6 +28,9 @@ export async function renderer(back, fail, overlay = null) {
   let terisi = false
 
   const draw = (frame, w, h, scale, targets = null) => {
+    // When the window shrinks in the frame that closes a menu, js/render.js clears the old
+    // overlay canvas and never draws on the new one, and Chrome keeps showing the closed menu.
+    document.getElementById('overlay').style.visibility = adaAtas(frame) ? '' : 'hidden'
     const semua = bacaGambar(frame)
     info.gambar = semua.length
     info.hilang = 0
@@ -103,6 +106,17 @@ function bacaGambar(frame) {
     hasil.push({ id: d.getUint32(p + 56, true), rect, uv: empat(d, p + 32), alpha, clip, kotak, pita: pita(flags) })
   }
   return hasil
+}
+
+/** Whether any box or line belongs to a menu or dialog. */
+function adaAtas(frame) {
+  const cari = (view, count, stride, at) => {
+    if (!count) return false
+    const d = lihat(view, count, stride)
+    for (let p = 0; p < count * stride; p += stride) if (d.getUint32(p + at, true) & QUAD_OVERLAY) return true
+    return false
+  }
+  return cari(frame.quads, frame.count, STRIDE.quad, QUAD.flags) || cari(frame.strokes, frame.strokeCount, STRIDE.stroke, STROKE.meta + 8)
 }
 
 /** The band and visible box of every box, line and text, to know what covers what. */
