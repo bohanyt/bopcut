@@ -86,6 +86,8 @@ test "the other language changes the words and nothing else" {
 
 test "the gear offers the six styles and marks the one in use" {
     let p = open()
+    p.press(clip(1, 2))
+    p.seek(5500)
     p.says("header", "gear")
     let l = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert l.menu.len() == 7 && l.menu[0].label == "bopcut" && l.menu[0].side == "now" && l.menu[5].label == "CapCut" && l.menu[6].key == "shortcuts"
@@ -93,8 +95,6 @@ test "the gear offers the six styles and marks the one in use" {
     let cap = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert p.app.settings.kind == .CapCut && cap.menu.is_empty() && cap.kept.contains("\"style\":\"capcut\"")
     // S is not CapCut's key for splitting, Ctrl+B is.
-    p.press(clip(1, 2))
-    p.seek(5500)
     p.key(115, 0)
     assert p.app.clips == 10
     p.key(98, 1)
