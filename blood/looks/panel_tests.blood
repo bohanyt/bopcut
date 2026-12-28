@@ -129,7 +129,8 @@ test "several clips share the settings of one kind" {
     assert wrote(mut c, r#""one","card""#, "effects.grain.size", "3") == "ok Set size" && clip(c, "card").effects[0].params.number("size") == .Some(3.0)
     assert pressed(mut c, r#""one","card""#, "effects.grain.colored") == "ok Change effect" && clip(c, "one").effects[0].params.flag("colored") == .Some(true)
     let _ = wrote(mut c, r#""card""#, "effects.card:grain.size", "5")
-    assert panel_of(c, r#""one","card""#).contains("|number effects.grain.size=-|") && panel_of(c, r#""one","card""#).contains("|switch effects.grain.colored=on|")
+    // They differ, and the playhead is over one of them only: no number and no mark.
+    assert panel_of(c, r#""one","card""#).contains("|number effects.grain.size=|") && panel_of(c, r#""one","card""#).contains("|switch effects.grain.colored=on|")
 }
 
 test "a look, and the sliders for colors that put their effect on when they move" {
@@ -210,7 +211,7 @@ test "an effect layer shows its settings" {
 test "a person's press marks what it sets" {
     let p = film()
     p.scenes[0].tracks.main.clips[0].agent_id = .Some("one")
-    let c = project.Client.alone(p)
+    let c = project.Client.alone(p.clone())
     assert wrote(mut c, r#""one""#, "blend", "screen") == "ok Blend clips"
     assert send(mut c, "blend", r#"{"clip":"one","blend":"normal"}"#).starts_with("A person set ")
     p.scenes[0].tracks.main.locked = true

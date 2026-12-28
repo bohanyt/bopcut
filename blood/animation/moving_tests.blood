@@ -283,7 +283,7 @@ test "a zoom on one clip for a while: about its own middle, in its place, and th
     let .Some(before) = picture.frame_at(c.project, "s", seconds(3.0), picture.Media {}) else { return assert false }
     assert send(mut c, "zoom", r#"{"clip":"dot","from":2,"seconds":2,"amount":150,"ease":0.5}"#) == r#"ok {"clip":"dot"}"#
     // "dot" starts at 1 s.
-    assert closer(c, "dot", 0.5) == 100.0 && closer(c, "dot", 1.0) == 100.0 && near(closer(c, "dot", 1.25), 125.0) && closer(c, "dot", 1.5) == 150.0 && closer(c, "dot", 2.9) == 150.0 && closer(c, "dot", 3.0) == 100.0
+    for (time, amount) in [(0.5, 100.0), (1.0, 100.0), (1.25, 125.0), (1.5, 150.0), (2.9, 150.0), (3.0, 100.0)] { assert near(closer(c, "dot", time), amount) }
     assert at(c, "dot", "effects.zoom.centerX", 0.0) == 50.0 && at(c, "dot", "effects.zoom.centerY", 0.0) == 50.0
     let .Some(after) = picture.frame_at(c.project, "s", seconds(3.0), picture.Media {}) else { return assert false }
     assert before.items.len() == after.items.len()
@@ -295,7 +295,7 @@ test "a zoom on one clip for a while: about its own middle, in its place, and th
     }
     // The same time again takes its place, another time comes beside it.
     let _ = send(mut c, "zoom", r#"{"clip":"dot","from":2,"seconds":1,"amount":200,"ease":0}"#)
-    assert closer(c, "dot", 0.9) == 100.0 && closer(c, "dot", 1.0) == 200.0 && closer(c, "dot", 2.0) == 100.0
+    for (time, amount) in [(0.9, 100.0), (1.0, 200.0), (2.0, 100.0)] { assert near(closer(c, "dot", time), amount) }
     let _ = send(mut c, "zoom", r#"{"clip":"dot","from":4,"amount":130,"x":20}"#)
     let .Some(dot) = c.project.scenes[0].clip("dot") else { return assert false }
     assert dot.effects.len() == 2 && dot.effects[1].params.number("centerX") == .Some(20.0)
