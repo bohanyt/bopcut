@@ -26,4 +26,3 @@ test "another theme moves and resizes everything without other changes" {
     p.opened(7, "video", TRIP)
     assert p.new_one() == ("trip.webm", 20000)
 }
-}
