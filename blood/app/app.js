@@ -149,6 +149,7 @@ export async function start({ data, port: asked, patience = PATIENCE, program = 
 	const models = modelsHandler({ root });
 	const also = [alive, mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), models, agentHandler(agents), pagesHandler(agents, { program, packages })];
 	const letGo = async () => {
+		await agents.finish();
 		agents.close();
 		models.close();
 		await rooms.close();

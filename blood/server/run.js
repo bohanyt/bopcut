@@ -127,6 +127,7 @@ if (asked.help !== undefined || asked._[0] === "help") {
 	const end = async () => {
 		if (ending) return;
 		ending = true;
+		await agents.finish();
 		agents.close();
 		models.close();
 		await web.close();

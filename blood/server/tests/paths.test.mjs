@@ -26,7 +26,8 @@ test("a text for another program has a name every system takes, by the rule of t
 	const root = await tempRoot(t);
 	const outside = new Outside({ root });
 	const names = { "Trip.xml": "Trip.xml", "CON.xml": "_CON.xml", "nul.srt": "_nul.srt", "com1": "_com1", "lpt9 .a.b": "_lpt9 .a.b", "console.xml": "console.xml", "../up: a\\b?.xml": ".._up_ a_b_.xml", "Rain. . ": "Rain", " . ": "file", "": "file" };
-	for (const [wanted, name] of Object.entries(names)) assert.equal(basename(outside.exported("film", wanted, wanted)), name, wanted);
+	// Each in a project of its own: two texts of one name would get a number.
+	for (const [i, [wanted, name]] of Object.entries(names).entries()) assert.equal(basename(outside.exported(`film-${i}`, wanted, wanted)), name, wanted);
 	// The package that names what comes into the bin says the same.
 	if (!REAL) return;
 	const host = makeHost();

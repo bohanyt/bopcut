@@ -38,6 +38,7 @@ import { lookAt, wantedIn } from "./look.js";
 import { modelOf } from "./model-file.js";
 import { needsOf } from "./needs.js";
 import { Outside } from "./outside.js";
+import { People } from "./people.js";
 import { Refusal } from "./refusal.js";
 import { Seat } from "./seat.js";
 import { Versions } from "./versions.js";
@@ -259,10 +260,57 @@ export class Agents {
 		// Measuring pictures (measure.js): the way of a point, the shake, scene changes.
 		this.measure = measure;
 		this.covered = covered;
+		// What people did, for the package that learns from how they correct agents (people.js).
+		this.people = new People();
+		if (wants.of("habits.gather").size) rooms.learnWith?.(this.people, (project) => this.#learn(project));
 		if (idleAfter) {
 			this.#sweep = setInterval(() => this.#letGo(), Math.min(idleAfter, 60000));
 			this.#sweep.unref?.();
 		}
+	}
+
+	/** Before the end: has what people did in the open projects learnt from. It takes `within` milliseconds at most. */
+	async finish(within = 3000) {
+		if (!this.people.projects.length) return;
+		let timer;
+		const late = new Promise((done) => {
+			timer = setTimeout(done, within);
+		});
+		await Promise.race([Promise.allSettled(this.people.projects.map((project) => this.#learn(project))), late]);
+		clearTimeout(timer);
+	}
+
+	/** Has what people did in a project learnt from, at a seat that is there only for that. */
+	async #learn(project) {
+		try {
+			await this.#at(project, "habits", ({ seat }) => this.#gather(seat, project));
+		} finally {
+			this.#drop(`${project}\nhabits`);
+		}
+	}
+
+	/** Gives the steps people did since the last time to the package that learns from them. */
+	#gather(seat, project) {
+		const steps = this.people.take(project);
+		if (!steps) return;
+		const name = "habits.gather";
+		const { fields, things } = this.#given(seat, project, name, {});
+		const answer = seat.message(name, fields, steps);
+		// What can't be learnt from is no reason to hold up anybody's work.
+		if (!answer.ok) return;
+		try {
+			this.#keep(project, name, things, { ...answer.got });
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+		}
+	}
+
+	/** The person's rules, once at each seat of an agent: small models never ask for them. */
+	#habits(place, project) {
+		if (place.told || !this.wants.of("habits.start").size) return "";
+		place.told = true;
+		const { ok, text } = this.#send(place.seat, project, { do: "habits.start" }, false);
+		return ok && text?.trim() ? `${text.trim()}\n\n` : "";
 	}
 
 	/** How many agents have a seat now. */
@@ -511,13 +559,14 @@ export class Agents {
 
 	async #look(what, args, who) {
 		const id = await this.#project(args);
-		return this.#at(id, who, ({ seat }) => {
+		return this.#at(id, who, (place) => {
+			const { seat } = place;
 			const given = this.#given(seat, id, `agent.${what}`, args.scene === undefined ? {} : { scene: args.scene });
 			const answer = seat.message(`agent.${what}`, given.fields);
 			if (!answer.ok) return no(answer.why);
 			const lines = answer.text ? decoder.decode(answer.text) : "";
 			if (what === "check") return { ok: true, project: id, ...answer.got, text: lines || "Nothing is wrong." };
-			return { ok: true, project: id, ...answer.got, text: `project ${id}\n${lines}` };
+			return { ok: true, project: id, ...answer.got, text: `project ${id}\n${this.#habits(place, id)}${lines}` };
 		});
 	}
 
@@ -607,6 +656,7 @@ export class Agents {
 		const goesOn = !named && place.draft && Date.now() - place.draft.since < this.draftLasts;
 		let before = null;
 		if (!goesOn) {
+			this.#gather(seat, project);
 			try {
 				before = this.#version(seat, project, { kind: "draft", ...(named && { label: named }) });
 			} catch (error) {
@@ -884,7 +934,9 @@ export class Agents {
 	}
 
 	/** The files whose loudness a message is about: those it names, or for a cut through all tracks those that sound in the scene. */
-	#soundsIn(seat, name, { media, clip, clips, scene }) {
+	#soundsIn(seat, name, { media, clip, clips, scene, tool }) {
+		// Of the quick tools only this one hears: "Fade" waits for nothing.
+		if (name === "moments.quick" && tool !== "tighten") return [];
 		const text = (value) => typeof value === "string" && value;
 		const of = [media].flat().filter(text);
 		const played = [clip, clips].flat().filter(text);
@@ -975,6 +1027,7 @@ export class Agents {
 		const name = typeof op?.do === "string" ? op.do.replaceAll("-", "_") : "";
 		if (name === "media.fetch" || name === "media.link" || (name === "media.said" && op.url !== undefined)) return this.#linked(seat, project, name, op, until);
 		if (!name) return op;
+		if (name === "habits.gather" || name === "habits.take_over") return { do: name, [REFUSED]: "Only the server does that. habits.list shows what is known." };
 		if (name === "media.full") return { do: name, [REFUSED]: "Only the server does that. Send media.fetch with the same \"url\" for the full version." };
 		if (name !== "media.add" && name !== "media.found") return this.#sought(seat, project, name, op, until);
 		try {
@@ -1439,6 +1492,7 @@ export class Agents {
 		const filled = {};
 		const own = {};
 		const notes = [];
+		if (name === "habits.list" || name === "habits.start") this.#gather(seat, project);
 		const { [OUTSIDE]: outside = {} } = sent;
 		for (const thing of ["found", "fetched", "look", "paths"]) {
 			if (!things.has(thing)) continue;

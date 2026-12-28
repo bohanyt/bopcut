@@ -180,13 +180,13 @@ test "a font has the family it calls itself, and stays while a text is written i
     assert send("add", r#"{"path":"/in/pen.woff2","family":"Brush Pen","weight":[100,900],"italic":true}"#) == r#"{"media":"pen","name":"pen.woff2","kind":"font","family":"Brush Pen","weight":[100,900],"italic":true,"kept":{"files":[{"id":"pen","name":"pen.woff2","path":"/in/pen.woff2","kind":"font","family":"Brush Pen","weight":[100,900],"italic":true}]}}"#
     assert send("add", r#"{"path":"/in/pen.otf"}"#) == r#""family" is missing: what the font calls itself, as "family":"Brush Pen"."#
     let away = r#""media":"pen","gone":["pen"]"#
-    assert send("list", with_pen(away)).ends_with("\npen font \"Brush Pen\" italic \"pen.woff2\" MISSING")
+    assert send("list", with_pen(away)).contains("\npen font \"Brush Pen\" italic \"pen.woff2\" MISSING\n")
     assert send("remove", with_pen(r#""media":"pen""#)) == r#"{"media":"pen","kept":{"files":[]}}"#
     // A family is the same in any letters, of a text or of the letters of a mask.
     let p = one_clip()
     p.scenes[0].tracks.main.clips[0].params.set("fontFamily", .Text("brush PEN"))
     assert ask_of(p, "remove", with_pen(r#""media":"pen""#)) == r#""pen" is the font of c0. Give those texts another one first, or leave the file."#
-    assert ask_of(p, "list", with_pen(away)).ends_with("MISSING, worn by c0")
+    assert ask_of(p, "list", with_pen(away)).contains("MISSING, worn by c0")
     // One that nobody brought is no lost file.
     assert !ask_of(p, "list", "{}").contains("PEN")
     let masked = one_clip()

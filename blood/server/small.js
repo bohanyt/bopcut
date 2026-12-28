@@ -326,10 +326,12 @@ export class Small {
 		for (const name of await readdir(this.folder)) if (/^[0-9a-f]{32}\.part$/.test(name)) await rm(`${this.folder}/${name}`, { force: true });
 		while (this.#queue.length && Date.now() >= this.#pausedTo) {
 			const one = this.#queue[0];
+			const stop = (this.#stop = new AbortController());
 			const { bavail, bsize } = await statfs(this.folder);
+			// Cleared, turned off or paused meanwhile: what is first now may be another one.
+			if (stop.signal.aborted) continue;
 			if (bavail * bsize < this.spare) throw Error("the disk is nearly full");
 			const part = `${this.folder}/${one.key}.part`;
-			const stop = (this.#stop = new AbortController());
 			let why;
 			try {
 				this.#card ??= this.card();

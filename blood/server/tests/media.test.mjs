@@ -548,7 +548,10 @@ test("a person's own templates are a file each, for every project: the list is s
 		const got = await fetch(`${web.at}/given/cards`, { method: "POST", body: JSON.stringify(body) });
 		return [got.status, await got.json()];
 	};
-	const given = async (body) => (await ask({ do: "agent.say", ...body }))[1].fields;
+	const given = async (body) => {
+		const { now, ...fields } = (await ask({ do: "agent.say", ...body }))[1].fields;
+		return fields;
+	};
 	const file = { about: { name: "Rain card", group: "cards", seconds: 4, fields: [{ id: "place", name: "Where it rains" }] }, clips: [{ id: "a" }] };
 	const listed = { id: "rain-card", name: "Rain card", group: "cards", seconds: 4, fields: [{ id: "place", name: "Where it rains" }] };
 	// Kept only where the package asked for it.

@@ -72,7 +72,7 @@ node app/pack.mjs --system windows --core core.wasm --editor editor.wasm --packa
 node --test server/tests/app.test.mjs             # with CORE_WASM
 ```
 
-Projects of the editor before this one: `app/takeover.js` looks into its data folder and says of each project what would be lost or changed; with `--do` it copies the ones that are named. Nothing is written there. The files get a second name (a hard link), or `--copy`, or `--use` where they are.
+Projects of the editor before this one: `app/takeover.js` looks into its data folder and says of each project what would be lost or changed; with `--do` it copies the ones that are named. Nothing is written there. The files get a second name (a hard link), or `--copy`, or `--use` where they are. The person's `PREFERENCES.md` (in that folder, in `AGENT_WORKSPACE` and `AGENT_PREFS`, or where `--rules` says) go to `habits.take_over`.
 
 ```sh
 node app/takeover.js --from FOLDER                # a look, writes nothing
@@ -429,6 +429,7 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `heic.js` | A photo as a phone writes it, as a JPEG |
 | `buildings.js`, `buildings-worker.js`, `blocks/`, `thread.js` | A building saved in Minecraft as a 3D model; `thread.js` runs what takes long beside the server |
 | `same.js` | Media that several projects have is stored once |
+| `people.js` | What people did since a package learnt from it last: the steps of writers that are no agents, in memory only, the latest 500 or 1 MB of a project. `habits.gather` gets them after its first line, one in a line with what each replaced: before a draft of an agent begins, before `habits.list` and `habits.start`, before a project closes and before the server ends. What `habits.start` answers stands above the first `read` of each conversation |
 | `takeover.js` | Projects of the editor before this one: what comes along, and the copy (`app/takeover.js`, and its `.bopcut` files in `bundle.js`) |
 | `versions.js`, `versions-http.js` | `Versions`: the earlier versions in a project's folder. `versionsHandler(agents)`: the same for the pages. When one is kept: `agents.js`; which stay: `review` |
 | `model-file.js` | `modelOf(path)`: the parts, animations and height of a .glb, without a 3D library |

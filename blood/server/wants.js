@@ -47,6 +47,7 @@
 //   chat     how much was written in the chat of the stream beside the files that "media", "clip" or "clips" name, for
 //            those that were fetched from a link and have one: {"day":{"step":5,"counts":[2,14],"people":[2,9],
 //            "said":[[5,"wow",6]]}}, by the seconds of the file (chat.js). People write some seconds after they saw it
+//            "press" gets what is known, as with "loud"
 //   paths    where the files that the project plays lie, for a program beside this one: [{"id","path","name","kind","length",
 //            "width","height","fps":[30000,1001],"channels":[2,1]}]. "path" is left out for a file that is not where it was,
 //            "fps" and "channels" (a number for each sound track) where nothing can read the file
