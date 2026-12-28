@@ -1,0 +1,168 @@
+// The page of the long film: how long a film of an hour takes to open, to jump about in, to play, to change and to write,
+// beside one of a minute that is as full.
+
+import { held } from "./counts.js";
+import { Room } from "../../web/frame/read.js";
+import { openFilm, Show } from "../../web/sources/show.js";
+import { address, BARS, limited, TICKS } from "./readers.js";
+
+const report = { ready: false };
+window.check = report;
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+let wasm = null;
+async function module() {
+	if (wasm) return wasm;
+	const { instance } = await WebAssembly.instantiateStreaming(fetch("/scratch/core.wasm"), {});
+	instance.exports._initialize?.();
+	return (wasm = instance.exports);
+}
+report.now = () => ({ ...held(), moduleMB: wasm ? wasm.memory.buffer.byteLength / 1e6 : 0 });
+
+// The canvas is read by copying its texture, right after it was drawn.
+let device = null;
+const { configure } = GPUCanvasContext.prototype;
+GPUCanvasContext.prototype.configure = function (settings) {
+	device = settings.device;
+	return configure.call(this, { ...settings, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+};
+const canvas = Object.assign(document.createElement("canvas"), { width: 640, height: 360 });
+/** The number the video carries and how many green points of a caption there are, in what the canvas shows now. */
+async function seen() {
+	const texture = canvas.getContext("webgpu").getCurrentTexture();
+	const { width, height, format } = texture;
+	const row = Math.ceil((width * 4) / 256) * 256;
+	const buffer = device.createBuffer({ size: row * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+	const encoder = device.createCommandEncoder();
+	encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: row }, [width, height]);
+	device.queue.submit([encoder.finish()]);
+	await buffer.mapAsync(GPUMapMode.READ);
+	const data = new Uint8Array(buffer.getMappedRange());
+	let n = 0;
+	for (let i = 0; i < BARS; i++) if (data[Math.floor(height * 0.3) * row + Math.floor(((i + 0.5) / BARS) * width) * 4] > 128) n += 1 << i;
+	const [red, blue] = format.startsWith("bgra") ? [2, 0] : [0, 2];
+	let green = 0;
+	for (let y = Math.floor(height * 0.75); y < height; y++) for (let x = 0; x < width; x++) if (data[y * row + x * 4 + 1] > 150 && data[y * row + x * 4 + red] < 110 && data[y * row + x * 4 + blue] < 110) green++;
+	buffer.destroy();
+	return { n, green };
+}
+
+let show = null;
+let film = null;
+let listen = () => {};
+
+/** Goes to a second and waits for the right picture: the frame `n` with a caption, or without. Milliseconds, or what it showed in the end. */
+async function goTo({ seconds, n, words }) {
+	const began = performance.now();
+	let [right, last, took] = [false, null, 0];
+	const looks = [];
+	listen = ({ kind }) => {
+		if (kind !== "picture") return;
+		const at = performance.now() - began;
+		looks.push(
+			seen().then((one) => {
+				last = one;
+				if (right || one.n !== n || one.green > 60 !== words) return;
+				[right, took] = [true, at];
+			}),
+		);
+	};
+	const before = performance.now();
+	show.at(seconds);
+	const held = performance.now() - before;
+	while (!right && performance.now() - began < 10000) await pause(5);
+	listen = () => {};
+	await Promise.all(looks);
+	return { seconds, right, ms: took, held, pictures: looks.length, last };
+}
+
+report.open = ({ text, files, first }) =>
+	limited(
+		(async () => {
+			await module();
+			const began = performance.now();
+			film = openFilm(wasm, text, { files });
+			const read = performance.now() - began;
+			show = await Show.open({ canvas, film, address, told: (one) => listen(one) });
+			const opened = performance.now() - began;
+			const picture = await goTo(first);
+			return { read, opened, picture, seconds: film.seconds, textMB: text.length / 1e6 };
+		})(),
+	);
+
+report.jumps = (places) =>
+	limited(
+		(async () => {
+			const out = [];
+			for (const one of places) out.push(await goTo(one));
+			return out;
+		})(),
+		300,
+	);
+
+/** Plays for so many seconds: pictures a second, and how long the page was held up at most. */
+report.play = ({ from, seconds }) =>
+	limited(
+		(async () => {
+			let pictures = 0;
+			await show.play(from);
+			listen = ({ kind }) => kind === "picture" && pictures++;
+			const began = performance.now();
+			let [last, worst] = [began, 0];
+			while (performance.now() - began < seconds * 1000) {
+				await pause(5);
+				const now = performance.now();
+				[worst, last] = [Math.max(worst, now - last), now];
+			}
+			const { late } = show.stats;
+			const reached = show.stop() - from;
+			listen = () => {};
+			return { pictures: pictures / seconds, worst, late, reached };
+		})(),
+		120,
+	);
+
+/** What the module alone takes for a frame, and for a second of sound, at these seconds: the mean in milliseconds. */
+report.module = (times) => {
+	const room = new Room(film.wasm);
+	const began = performance.now();
+	for (const seconds of times) room.fill((at, cells) => film.frame(Math.round(seconds * TICKS), at, cells));
+	const frames = performance.now();
+	for (const seconds of times) room.fill((at, cells) => film.sounds(Math.round(seconds * TICKS), Math.round((seconds + 1) * TICKS), at, cells));
+	const sounds = performance.now();
+	film.again();
+	return { frame: (frames - began) / times.length, sound: (sounds - frames) / times.length };
+};
+
+/** The project has another text, as after an edit: until the picture of it is there. */
+report.edit = ({ text, there }) =>
+	limited(
+		(async () => {
+			const began = performance.now();
+			film.open(text);
+			const read = performance.now() - began;
+			show.changed();
+			const picture = await goTo(there);
+			return { read, picture };
+		})(),
+	);
+
+report.write = ({ from, to }) =>
+	limited(
+		(async () => {
+			const began = performance.now();
+			let first = 0;
+			const made = await show.export({ from, to, progress: (share) => share > 0 && (first ||= performance.now() - began) });
+			return { ms: performance.now() - began, first, frames: made.frames, times: made.times, size: made.size, notes: made.notes };
+		})(),
+		400,
+	);
+
+report.end = async () => {
+	show.close();
+	film.close();
+	await pause(500);
+	return report.now();
+};
+
+report.ready = true;
