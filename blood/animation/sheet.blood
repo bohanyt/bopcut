@@ -190,18 +190,20 @@ pub fn Turn.select_new(mut t: Turn) {
 
 /// Sends a message of this package, as a person's.
 pub fn Turn.send(mut t: Turn, name: str, fields: feature.Values) fails { Stop } {
-    let doc = as_person(fields)?
+    let line = as_person(fields)
+    let doc = std.json.Doc.parse(line) catch { _bad => fail stop(NO_MESSAGE) }
     let reply = call(name, doc.root(), "", t.now)
     t.take(reply)?
 }
 
 /// The fields as the message they are, with the mark of a person's step.
-pub fn as_person(fields: feature.Values) -> std.json.Doc fails { Stop } {
+pub fn as_person(fields: feature.Values) -> str {
     let all = fields.clone()
     all.flag("person", true)
-    let doc = std.json.Doc.parse(all.done()) catch { _bad => fail stop("This can't be read as a message.") }
-    doc
+    all.done()
 }
+
+pub const NO_MESSAGE: str = "This can't be read as a message."
 
 /// The fields every message for these clips has.
 pub fn for_clips(s: project.Scene, ids: Vec<str>) -> feature.Values {

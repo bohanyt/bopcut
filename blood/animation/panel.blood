@@ -196,7 +196,7 @@ priv fn more_names(s: project.Scene, ids: Vec<str>) -> Vec<str> {
         if name == "content" || name == "shake" || name == "scaleX" || name == "scaleY" || name == "seed" { continue }
         // Of the many settings of a text only those a person knows by a name.
         if is_text(c) && label_of(name).is_none() { continue }
-        out.push(name)
+        out.push(name.clone())
     }
     out
 }

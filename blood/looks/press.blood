@@ -4,7 +4,8 @@ namespace looks
 
 /// Sends a message of this package, as a person's.
 priv fn send_to(mut t: animation.Turn, name: str, fields: feature.Values) fails { animation.Stop } {
-    let doc = animation.as_person(fields)?
+    let line = animation.as_person(fields)
+    let doc = std.json.Doc.parse(line) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
     let reply = call(name, doc.root(), "", t.now)
     t.take(reply)?
 }
