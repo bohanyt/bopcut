@@ -195,10 +195,14 @@ export default async function (first, check, { steps }) {
 		await tab.keyboard.type("-");
 		await page.wait(400);
 		await page.look("written");
+		// The box of before would not fit what is there now.
+		const boxes = () => tab.locator("#handles polygon.box").count();
+		equal(await boxes(), 0, "boxes while it is typed");
 		const typed = await wide("written-typed");
 		await page.key("Escape");
 		await page.wait(400);
 		const after = await wide("written-back");
+		equal(await boxes(), 1, "boxes afterwards");
 		if (typed >= before || after !== before) throw Error(`letters: ${before}, then ${typed}, then ${after}`);
 	});
 

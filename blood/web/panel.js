@@ -7,7 +7,7 @@ import { toEditor, typesIn } from "./keys.js";
 import { heard, listen } from "./listen.js";
 import { media } from "./media.js";
 import { pictures } from "./draw/pictures.js";
-import { pick, showArea, stopPicking } from "./over.js";
+import { pick, setChanging, showArea, stopPicking } from "./over.js";
 import { placeOf } from "./placed.js";
 import { sign } from "./signs.js";
 import { downPart } from "./sound/down.js";
@@ -58,6 +58,7 @@ export function panelIn(box, surface, act) {
 	/** A value on the way: told at most once a frame. `typed`: it is in a field, and stays held until that is left. */
 	function hold(key, text, typed = false) {
 		held = { key, text, typed };
+		setChanging(true);
 		waiting = held;
 		frame ||= requestAnimationFrame(() => {
 			frame = 0;
@@ -69,6 +70,7 @@ export function panelIn(box, surface, act) {
 	/** The value it ends with. */
 	function settle(key, text) {
 		held = null;
+		setChanging(false);
 		waiting = null;
 		act({ does: "typed", key, text, held: false });
 		// A refused value goes back to what the project has.
@@ -79,6 +81,7 @@ export function panelIn(box, surface, act) {
 		if (!held) return;
 		act({ does: "leave", key: held.key, text: "", held: false });
 		held = null;
+		setChanging(false);
 		waiting = null;
 	}
 	const press = (key) => {
