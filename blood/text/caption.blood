@@ -133,13 +133,13 @@ priv fn cut_short(voices: Vec<Voice>, runs: Vec<Speech>) -> Vec<str> {
     let out: Vec<str> = []
     for run in runs {
         for w in run.words {
-            let middle = (w.start + w.end) / 2.0
             let some = false
             let whole = false
             for v in voices {
                 if !run.file.is_empty() && run.file != file_of(v) { continue }
-                if middle >= v.part.from && middle < v.part.to { whole = true }
-                if std.f64.min(w.end, v.part.to) - std.f64.max(w.start, v.part.from) >= 0.04 { some = true }
+                if std.f64.min(w.end, v.part.to) - std.f64.max(w.start, v.part.from) < 0.04 { continue }
+                some = true
+                if !voice_said(v, [w.clone()]).is_empty() { whole = true }
             }
             if some && !whole && out.len() < 5 { out.push(w.text.clone()) }
         }

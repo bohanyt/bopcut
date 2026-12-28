@@ -162,7 +162,7 @@ priv const MOST_SIZE: f64 = 40.0
 /// Refuses a size that was meant in pixels, and says which one it is here.
 priv fn not_in_pixels(ask: std.json.DocNode, p: project.Project) fails { Stop } {
     let sent = ask.get("size")
-    if sent.is_none() { if ask.get("style") is .Some(n) { if n.is_object() { sent = n.get("size") } } }
+    if sent.is_none() { if ask.get("style") is .Some(n) { if n.is_object() { sent = if feature.has(n, "size") { n.get("size") } else { n.get("fontSize") } } } }
     let n = sent ?? return
     let size = n.as_f64() ?? return
     let s = feature.scene_of(ask, p) ?? return

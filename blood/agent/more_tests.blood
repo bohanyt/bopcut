@@ -93,6 +93,9 @@ test "a freeze frame holds a picture, and the video goes on after it" {
     assert line_of(c.project, "a2") == "a2 video 5.5-11.5 of rec from 34"
     assert send(mut c, "freeze", r#"{"clip":"take","at":2}"#) == "\"image\" is missing: the id of a picture of that moment among the project's files. The editor takes it itself when the clip plays one of the project's videos."
     assert send(mut c, "freeze", r#"{"clip":"take","at":9,"image":"still"}"#) == "The clip \"take\" plays from 0 to 4 s. Send \"at\" between them, in seconds. At 9 s it is \"a2\", from 5.5 to 11.5 s."
+    // A cut goes through a picture too, but not where a clip begins.
+    assert send(mut c, "split", r#"{"clip":"take","at":5}"#).ends_with(" At 5 s it is \"a1\", from 4 to 5.5 s.") && send(mut c, "split", r#"{"clip":"take","at":4}"#).ends_with("in seconds.")
+    assert send(mut c, "freeze", r#"{"clip":"take","at":5,"image":"still"}"#).ends_with("in seconds.")
     assert send(mut c, "freeze", r#"{"clip":"a1","at":4.5,"image":"still"}"#) == "This needs a video. Send the id of a video clip."
 }
 

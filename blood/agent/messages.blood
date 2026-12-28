@@ -463,13 +463,16 @@ priv fn inserts_on_main(s: project.Scene) -> str { "\"insert\" puts a clip on th
 
 priv fn inside_line(c: project.Clip) -> str { "The clip \"${c.id}\" plays from ${sec(c.start)} to ${sec(c.end())} s. Send \"at\" between them, in seconds." }
 
-/// Which clip of the track of `c` plays at `at`, for a message that names the wrong one, as after a split. Empty for none.
-priv fn plays_then(s: project.Scene, c: project.Clip, at: tempo.Time) -> str {
+/// Which clip of the track of `c` plays at `at`, for a message that names the wrong one, as after a split: with `held` a video, which can stand still at its first picture too. Empty for none.
+priv fn plays_then(s: project.Scene, c: project.Clip, at: tempo.Time, held: bool) -> str {
     let on = s.track_of(c.id) ?? return ""
     for t in s.track_places() {
         let track = s.track_at(t) ?? continue
         if track.id != on { continue }
-        for x in track.clips { if x.id != c.id && x.start <= at && at < x.end() && x.content.kind() == c.content.kind() { return " At ${sec(at)} s it is \"${x.id}\", from ${sec(x.start)} to ${sec(x.end())} s." } }
+        for x in track.clips {
+            let fits = if held { x.start <= at && x.content.kind() == "video" } else { x.start < at }
+            if x.id != c.id && fits && at < x.end() { return " At ${sec(at)} s it is \"${x.id}\", from ${sec(x.start)} to ${sec(x.end())} s." }
+        }
     }
     ""
 }
@@ -481,7 +484,7 @@ priv fn split(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
     let inside = inside_line(c)
     let at = time_of(ask, "at")? ?? return feature.refuses(inside)
-    if at <= c.start || at >= c.end() { return feature.refuses("${inside}${plays_then(s, c, at)}") }
+    if at <= c.start || at >= c.end() { return feature.refuses("${inside}${plays_then(s, c, at, false)}") }
     let ids = timeline.Ids.new("a")
     let how = how_of(ask, p)?
     let edits = timeline.split(s, how, mut ids, [id.clone()], at, .Both) catch { why => return refused(why, s) }

@@ -72,7 +72,7 @@ priv fn find_texts(s: project.Scene, look: Look, mut out: Vec<Finding>) {
             if box_of(look, c) is .Some(b) { boxes.push(b) }
         }
     }
-    find_misplaced(look, boxes, mut out)
+    find_misplaced(look, boxes, are_alike(s), mut out)
     find_over(look, mut boxes, mut out)
 }
 
@@ -162,16 +162,24 @@ priv fn misplaced_line(b: Box, m: Misplaced, more: u64) -> str {
     "${what}, and ${more} more caption${if more == 1 { "" } else { "s" }} like it. For all captions send {\"do\":\"text.style\",${to}}."
 }
 
+/// Whether a message for all captions of the scene changes each, and none that was fine with another size.
+priv fn are_alike(s: project.Scene) -> bool {
+    let size: Option<f64> = .None
+    let same = true
+    for t in s.tracks.overlay {
+        for c in t.clips {
+            if c.content.kind() != "text" || !is_caption(c) { continue }
+            let own = middle_of(c, "fontSize", 15.0)
+            if t.locked || c.locked || own != (size ?? own) { same = false }
+            size = .Some(own)
+        }
+    }
+    same
+}
+
 /// One line for captions that all have the same size and need a smaller one: a size each would put them right one after
 /// the other, and leave them different. `out` has the other findings, for each text its own.
-priv fn find_misplaced(look: Look, boxes: Vec<Box>, mut out: Vec<Finding>) {
-    let alike = true
-    let size: f64 = 0.0
-    for b in boxes {
-        if !b.is_caption { continue }
-        if size > 0.0 && b.size != size { alike = false }
-        size = b.size
-    }
+priv fn find_misplaced(look: Look, boxes: Vec<Box>, alike: bool, mut out: Vec<Finding>) {
     let least: Option<f64> = .None
     let first: Option<u64> = .None
     let count: u64 = 0
@@ -198,8 +206,11 @@ priv fn finding_of(look: Look, b: Box, kind: str, say: str) -> Finding {
     Finding { kind: kind.clone(), from: b.from.max(look.part.from), to: b.to.min(look.part.to), clip: b.clip.clone(), say: say.clone() }
 }
 
+/// The largest size `text.style` takes from a message.
+priv const MOST_SIZE: f64 = 40.0
+
 /// The size of its letters that makes a text this share as large.
-priv fn size_at(b: Box, share: f64) -> f64 { std.f64.max(std.f64.floor(b.size * share * 10.0) / 10.0, 1.0) }
+priv fn size_at(b: Box, share: f64) -> f64 { std.f64.clamp(std.f64.floor(b.size * share * 10.0) / 10.0, 1.0, MOST_SIZE) }
 
 priv fn clamped(x: f64, far: f64) -> f64 { std.f64.clamp(x, 0.0 - far, far) }
 
