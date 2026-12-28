@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { equal, sameColor } from "../lib/checks.mjs";
 import { FILM, RULER } from "../lib/page.mjs";
 import { project, scene, track } from "../lib/project.mjs";
+import { WINDOWS } from "../lib/windows.mjs";
 import { crane } from "../space/made-up.mjs";
 
 export const seconds = 300;
@@ -215,6 +216,32 @@ export default async function (first, check, { steps }) {
 		const wrong = await tab.evaluate(() => (document.querySelector("#export .looks h3")?.textContent === "In the finished file" ? document.querySelector("#export .looks").textContent : ""));
 		equal(wrong, "", "what is wrong in the file");
 	};
+
+	await check("the whole editor and its export window in the style that is used most", async () => {
+		const settle = (style, lang) =>
+			tab.evaluate((text) => editor.send({ kind: "settings", text }), JSON.stringify({ style, lang, upper: 0, bin: 0, settings: 0, given: [], taken: [] }));
+		const windows = WINDOWS.filter(({ style }) => style === "capcut");
+		await page.seek(4500);
+		for (const { style, lang, width, height, name } of windows) {
+			await tab.setViewportSize({ width, height });
+			await settle(style, lang);
+			await page.wait(400);
+			await page.look(name);
+			await page.press(lang === "id" ? "Ekspor" : "Export", "#head");
+			await page.until(() => document.querySelectorAll("#export .inside select").length > 3 && /\d/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 20000);
+			const out = await tab.evaluate(() => {
+				const box = document.querySelector("#export").getBoundingClientRect();
+				return [...document.querySelectorAll("#export :is(button, select, input)")].filter((one) => one.offsetParent && (one.getBoundingClientRect().right > box.right || one.getBoundingClientRect().bottom > box.bottom)).map((one) => one.ariaLabel || one.textContent);
+			});
+			if (out.length) throw Error(`${name}: ${out.join(", ")} go out of the window`);
+			await page.look(`${name}-export`);
+			await page.key("Escape");
+		}
+		await tab.setViewportSize({ width: 1100, height: 720 });
+		await settle("bopcut", "en");
+		await page.wait(250);
+		return `${2 * windows.length} pictures`;
+	});
 
 	await check("the film is exported as a video, and can be stopped", async () => {
 		// The window to choose a file is the browser's: without it the video is downloaded.

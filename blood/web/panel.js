@@ -415,11 +415,19 @@ const KINDS = {
 		};
 	},
 	tile,
-	search(_, { find }, feature) {
+	search(_, { find, back }, feature) {
 		const input = make("input", { type: "search", dir: "auto", autocomplete: "off", spellcheck: false });
 		input.value = looked.get(feature) ?? "";
 		input.addEventListener("input", () => {
 			looked.set(feature, input.value);
+			find();
+		});
+		input.addEventListener("keydown", (event) => {
+			if (event.key !== "Escape" || event.isComposing) return;
+			event.preventDefault();
+			if (!input.value) return back();
+			input.value = "";
+			looked.delete(feature);
 			find();
 		});
 		return {

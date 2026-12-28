@@ -2,10 +2,9 @@
 // person's hand: beside the preview for the selected clip, and the tiles of the bin.
 import { equal } from "../lib/checks.mjs";
 import { FILM } from "../lib/page.mjs";
+import { WINDOWS } from "../lib/windows.mjs";
 
-export const seconds = 120;
-
-const STYLES = ["bopcut", "premiere-pro", "after-effects", "davinci-resolve", "filmora", "capcut"];
+export const seconds = 180;
 
 export default async function (page, check) {
 	const { tab } = page;
@@ -93,21 +92,18 @@ export default async function (page, check) {
 		equal((await one("c4")).effects?.length ?? 0, 0, `effects (${await note()})`);
 	});
 
-	await check("both tabs in every style, at two sizes", async () => {
-		for (const [width, height] of [[1440, 900], [1100, 720]]) {
+	await check("both tabs in every style and size", async () => {
+		for (const { style, lang, width, height, name } of WINDOWS) {
 			await tab.setViewportSize({ width, height });
-			for (const style of STYLES)
-				for (const lang of style === "capcut" ? ["en", "id"] : ["en"]) {
-					await settle(style, lang);
-					await select("Reaction");
-					for (const feature of ["animation", "looks"]) {
-						await tab.locator(`#title button[data-key="${feature}"]`).click();
-						await page.wait(150);
-						const out = await wide();
-						if (out.length) throw Error(`${style} ${feature} at ${width}: ${out.slice(0, 4).join(", ")}`);
-						await page.look(`${style}-${lang}-${width}-${feature}`);
-					}
-				}
+			await settle(style, lang);
+			await select("Reaction");
+			for (const feature of ["animation", "looks"]) {
+				await tab.locator(`#title button[data-key="${feature}"]`).click();
+				await page.wait(150);
+				const out = await wide();
+				if (out.length) throw Error(`${name} ${feature}: ${out.slice(0, 4).join(", ")}`);
+				await page.look(`${name}-${feature}`);
+			}
 		}
 		await tab.setViewportSize({ width: 1100, height: 720 });
 		await settle("bopcut");
