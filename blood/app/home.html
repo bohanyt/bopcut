@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<link rel="icon" href="data:,">
+<title>Projects</title>
+<style>
+	body { margin: 0 auto; max-width: 640px; padding: 48px 24px; background: #16181c; color: #e8eaee; font: 15px/1.5 system-ui, sans-serif; }
+	header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+	h1 { font-size: 22px; margin: 0; }
+	a { color: inherit; text-decoration: none; }
+	#new { background: #e8eaee; color: #16181c; border-radius: 8px; padding: 8px 14px; font-weight: 600; }
+	ul { list-style: none; margin: 0; padding: 0; }
+	li a { display: flex; justify-content: space-between; gap: 16px; padding: 12px; border-radius: 8px; }
+	li a:hover, li a:focus-visible { background: #23262c; }
+	li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	time, #none { color: #a0a6b1; white-space: nowrap; }
+</style>
+<header><h1>Projects</h1><a id="new" href="web/">New project</a></header>
+<ul></ul>
+<p id="none" hidden>Nothing here yet.</p>
+<script type="module">
+	const words = navigator.language.startsWith("id") ? { title: "Proyek", make: "Proyek baru", none: "Belum ada apa-apa di sini." } : null;
+	if (words) {
+		document.documentElement.lang = "id";
+		document.title = document.querySelector("h1").textContent = words.title;
+		document.getElementById("new").textContent = words.make;
+		document.getElementById("none").textContent = words.none;
+	}
+	const list = document.querySelector("ul");
+	async function show() {
+		const { projects = [] } = await (await fetch("projects?names=1", { cache: "no-store" })).json();
+		document.getElementById("none").hidden = projects.length > 0;
+		list.replaceChildren(...projects.map(({ id, name, changed }) => {
+			const line = document.createElement("li");
+			const link = document.createElement("a");
+			link.href = `web/?shared=${encodeURIComponent(id)}`;
+			const [title, when] = [document.createElement("span"), document.createElement("time")];
+			title.textContent = name;
+			when.dateTime = changed;
+			when.textContent = new Date(changed).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+			link.append(title, when);
+			line.append(link);
+			return line;
+		}));
+	}
+	show();
+	// Who comes back from a project sees its new name.
+	window.addEventListener("pageshow", ({ persisted }) => persisted && show());
+	window.addEventListener("focus", show);
+</script>
+</html>

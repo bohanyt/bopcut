@@ -178,6 +178,12 @@ priv fn lost_files(b: Bin, p: project.Project) -> Vec<Lost> {
         for place in s.track_places() {
             if s.track_at(place) is .Some(t) {
                 for c in t.clips {
+                    for e in c.effects {
+                        // The colors of a clip are a file too.
+                        let id = if e.kind == "lut" { e.params.text("mediaId") ?? "" } else { "" }
+                        if id.is_empty() || place_of(b, id).is_some() { continue }
+                        if out.find_index({ x => x.id == id }) is .Some(i) { out[i].users.push(c.id.clone()) } else { out.push(Lost { id: id.clone(), name: "colors of ${c.name}", kind: "lut", long: .None, users: [c.id.clone()] }) }
+                    }
                     let own = file_in_settings(c)
                     let from_settings = own.is_some()
                     if c.media() is .Some(m) { own = .Some(m.to_owned()) }

@@ -1,0 +1,42 @@
+name: Blood speech card
+
+# The card for captions from speech in Chrome, without the model (blood/check/speech-card).
+on:
+  workflow_dispatch:
+  push:
+    branches: [blood-model]
+    paths: ['blood/check/speech-card/**', 'blood/web/speech/card.*', 'blood/web/speech/speech.js', 'blood/web/speech/stand-in.js', '.github/workflows/blood-speech-card.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-speech-card-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  card:
+    name: the card for captions from speech
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: blood/check/speech-card
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Go through it
+        run: |
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+          PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" node run.mjs "$RUNNER_TEMP/pictures"
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: speech-card
+          path: ${{ runner.temp }}/pictures
+          retention-days: 14

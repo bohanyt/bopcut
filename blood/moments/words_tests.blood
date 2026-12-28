@@ -1,0 +1,48 @@
+/// Words as they are compared, and passages that cut none of them.
+namespace moments
+
+test "one spoken word is one word, however it was written" {
+    let pairs: Vec<(str, str)> = [("Gilaaa!", "gila"), ("nggak", "gak"), ("enggak", "gak"), ("ga", "gak"), ("wkwkwkwk", "wkwk"), ("Haha,", "haha"), ("udah", "udah"), ("sudah", "udah"), ("Café", "cafe"), ("100", "100"), ("let's", "lets"), ("...", "")]
+    for x in pairs { assert fold(x.0) == x.1 }
+    assert is_laugh(fold("wkwkwk")) && is_laugh(fold("[Laughter]")) && is_laugh(fold("HAHAHA")) && !is_laugh(fold("have"))
+}
+
+test "who thinks says eh, and nobody else does" {
+    for word in ["eh", "Ehhh,", "umm", "uh", "hmm", "emm", "erm"] { assert is_filler(word) }
+    for word in ["em", "hm", "uh-huh", "he", "umur", "ehe"] { assert !is_filler(word) }
+}
+
+test "a letter off is alike, two are not" {
+    assert is_one_off("kabar", "mabar") && is_one_off("door", "doors") && is_one_off("lari", "lari")
+    assert !is_one_off("mabar", "mabra") && !is_one_off("lari", "larinya")
+}
+
+priv fn said_at(text: str, from: f64, to: f64) -> Said { Said { text: text.clone(), from, to } }
+priv fn is_near(a: Span, from: f64, to: f64) -> bool { std.f64.abs(a.from - from) < 0.001 && std.f64.abs(a.to - to) < 0.001 }
+
+test "a passage takes whole words, with a little air around them" {
+    let words: Vec<Said> = [said_at("a", 1.0, 2.0), said_at("b", 2.5, 3.5), said_at("c", 4.0, 5.0)]
+    // Both ends are inside a word.
+    assert is_near(whole_words(words, 1.5, 3.0, 60.0), 0.85, 3.65)
+    // Ends in silence stay where they are.
+    assert is_near(whole_words(words, 0.4, 3.8, 60.0), 0.4, 3.8)
+    // Never past the file.
+    assert is_near(whole_words(words, 4.0, 5.0, 5.05), 3.85, 5.05)
+    assert is_near(whole_words([], 4.0, 5.0, 0.0), 4.0, 5.0)
+}
+
+test "lines end with a sentence, a pause or enough words" {
+    let words: Vec<Said> = [said_at("One", 0.0, 0.2), said_at("two.", 0.3, 0.5), said_at("Three", 0.6, 0.8), said_at("four", 2.0, 2.2)]
+    let lines = lines_of(words)
+    assert lines.len() == 3 && lines[0].last == 1 && lines[1].last == 2 && lines[2].first == 3
+    assert text_of(words, 0, 3, 2) == "One two.…" && text_of(words, 0, 1, 5) == "One two."
+}
+
+test "long silences go out of a passage, but no word and no breath" {
+    let l = Loud { step: 1.0, levels: [-20.0], quiet: [Span { from: 2.0, to: 5.0 }, Span { from: 6.0, to: 6.5 }] }
+    let whole = Span { from: 0.0, to: 10.0 }
+    let parts = parts_of(whole, [], l)
+    assert parts.len() == 2 && is_near(parts[0], 0.0, 2.15) && is_near(parts[1], 4.85, 10.0)
+    assert parts_of(whole, [said_at("psst", 3.0, 3.5)], l).len() == 1
+    assert parts_of(whole, [], Loud {}).len() == 1
+}

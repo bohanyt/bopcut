@@ -146,5 +146,17 @@ text Linear
 text Pop
 text Medium
 
+# The same for a text: what every program that sets text calls these.
+text Font
+text Bold
+text Italic
+text Underline
+text Uppercase
+text Alignment
+text Left
+text Right
+text Line height
+text Animation
+
 # A font's name. The styles Bold and Keyword of saved projects use it, so new ones have to say the same.
 text Montserrat

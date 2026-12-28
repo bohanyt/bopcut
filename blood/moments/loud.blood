@@ -1,0 +1,95 @@
+/// How loud a recording is as it goes on, and where nothing is heard. JavaScript measures it (`web/sound/loud.js`), and
+/// it comes with a message as `"loud"`, by the id of the file.
+namespace moments
+
+/// `levels` has the loudness of each `step` seconds in decibels, `quiet` the stretches in which nothing stands out from
+/// the room. In a recording that is never quiet there are none.
+priv struct Loud { step: f64 = 0.0, levels: Vec<f64> = [], quiet: Vec<Span> = [] }
+
+priv fn is_measured(l: Loud) -> bool { !l.levels.is_empty() }
+
+/// More than a day in half seconds.
+priv const MOST_LEVELS: u64 = 200000
+/// Under this there is nothing to hear.
+priv const NOTHING: f64 = -70.0
+
+priv fn loud_of(ask: std.json.DocNode, media: str) -> Loud {
+    let out = Loud {}
+    let all = ask.get("loud") ?? return out
+    if !all.is_object() { return out }
+    let one = all.get(media) ?? return out
+    if !one.is_object() { return out }
+    out.step = number_in(one, "step")
+    if !(out.step >= 0.05 && out.step <= 10.0) { return Loud {} }
+    let levels = one.get("levels") ?? return Loud {}
+    if !levels.is_array() { return Loud {} }
+    let items = levels.elems()
+    while items.next(levels) is .Some(n) {
+        if out.levels.len() >= MOST_LEVELS { break }
+        out.levels.push(std.f64.clamp(n.as_f64() ?? -90.0, -90.0, 20.0))
+    }
+    let quiet = one.get("quiet") ?? return out
+    if !quiet.is_array() { return out }
+    let spans = quiet.elems()
+    while spans.next(quiet) is .Some(n) {
+        if !n.is_array() { continue }
+        let from = if n.at(0) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
+        let to = if n.at(1) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
+        if from >= 0.0 && to > from && to < 1000000.0 { out.quiet.push(Span { from, to }) }
+    }
+    out.quiet.sort_by({ a, b => tempo.Time.seconds(a.from).cmp(tempo.Time.seconds(b.from)) })
+    out
+}
+
+/// The level that a share of the numbers stays under. None when there are none.
+priv fn share_of(numbers: Vec<f64>, share: f64) -> Option<f64> {
+    if numbers.is_empty() { return .None }
+    let all = numbers.clone()
+    all.sort_by({ a, b => tempo.Time.seconds(a).cmp(tempo.Time.seconds(b)) })
+    let at = std.f64.floor(share * all.len().to_f64()).to_i64().to_u64()
+    .Some(all[std.num.min(at, all.len() - 1)])
+}
+
+/// What of a stretch is left when others are taken out of it. `out` is in the order of time.
+priv fn without_spans(whole: Span, taken: Vec<Span>) -> Vec<Span> {
+    let out: Vec<Span> = []
+    let at = whole.from
+    for x in taken {
+        if x.to <= at { continue }
+        if x.from >= whole.to { break }
+        if x.from > at { out.push(Span { from: at, to: x.from }) }
+        at = std.f64.max(at, x.to)
+    }
+    if at < whole.to { out.push(Span { from: at, to: whole.to }) }
+    out
+}
+
+priv fn overlap_of(a: Span, b: Span) -> f64 { std.f64.max(0.0, std.f64.min(a.to, b.to) - std.f64.max(a.from, b.from)) }
+
+/// A silence inside a passage is long from here on. So much of it stays on each side: a joke needs its breath.
+priv const LONG_SILENCE: f64 = 1.0
+priv const LEFT_OF_SILENCE: f64 = 0.15
+
+/// The parts of a passage without its long silences. Only what was measured as silent goes: where words are missing
+/// somebody may be laughing.
+priv fn parts_of(whole: Span, words: Vec<Said>, l: Loud) -> Vec<Span> {
+    let gone: Vec<Span> = []
+    for q in l.quiet {
+        if q.to <= whole.from { continue }
+        if q.from >= whole.to { break }
+        let cut = Span { from: std.f64.max(q.from, whole.from) + LEFT_OF_SILENCE, to: std.f64.min(q.to, whole.to) - LEFT_OF_SILENCE }
+        if cut.to - cut.from < LONG_SILENCE - 2.0 * LEFT_OF_SILENCE { continue }
+        // A word that a program heard there counts more than the meter.
+        if words_within(words, cut.from, cut.to).is_some() { continue }
+        gone.push(cut)
+    }
+    let out = without_spans(whole, gone)
+    out.retain({ x => x.to - x.from >= 0.1 })
+    if out.is_empty() { [whole] } else { out }
+}
+
+priv fn length_of(parts: Vec<Span>) -> f64 {
+    let all = 0.0f64
+    for x in parts { all += x.to - x.from }
+    all
+}

@@ -1,0 +1,74 @@
+/// The Moments tab, and the quick tools beside the settings.
+namespace moments
+
+priv const FILES: str = r#""media":[{"id":"rec","name":"Stream","kind":"video","length":120},{"id":"tune","name":"Song","kind":"audio","length":120},{"id":"boom","name":"Boom","kind":"audio","length":2},{"id":"mute","name":"Screen","kind":"video","length":90,"silent":true}]"#
+
+/// The parts the page gets, as "kind key=side" each.
+priv fn shown(c: project.Client, line: str) -> str {
+    let said = match message(c.project, "panel", line) { .Says { values, .. } => values.clone(), .Refuses { why } => return why.clone(), _ => return "no panel" }
+    let doc = std.json.Doc.parse(said) catch { _bad => return "no JSON: ${said}" }
+    let list = doc.root().get("parts") ?? return "no parts"
+    let out: Vec<str> = []
+    let items = list.elems()
+    while items.next(list) is .Some(n) { out.push("${word_in(n, "kind")} ${word_in(n, "key")}=${word_in(n, "side")}") }
+    "|${std.text.join(out, "|")}|"
+}
+
+priv fn pushed(mut c: project.Client, key: str, more: str) -> str { send(mut c, "press", with("{\"place\":\"bin\",\"clips\":[],\"at\":0,\"lang\":\"en\",\"key\":\"$key\"}", more)) }
+
+priv fn wrote(mut c: project.Client, key: str, value: str) -> str {
+    let doc = std.json.Doc.parse("{\"place\":\"bin\",\"lang\":\"en\",\"key\":\"$key\"}") catch { _bad => return "no JSON" }
+    let reply = call("typed", doc.root(), value, c.project)
+    done(mut c, move reply)
+}
+
+test "the tab lists the long recordings, then the moments with the best one first" {
+    let c = talk()
+    assert shown(c, with(r#"{"place":"bin","clips":[]}"#, FILES)) == "|text find=title|button find:rec=|button find:tune=|"
+    assert shown(c, with(r#"{"place":"bin","clips":["song"]}"#, FILES)).starts_with("|text find=title|button find:tune=|button find:rec=|")
+    assert shown(c, r#"{"place":"bin","clips":[]}"#) == "|text none=quiet|"
+    let _ = send(mut c, "find", with(r#"{"media":"rec","keep":true}"#, "$LAUGH,${loud_at(60, 63, "[]")}"))
+    let parts = shown(c, with(r#"{"place":"bin","clips":[]}"#, FILES))
+    assert parts.contains("|text moments=title|more m:m1=8.2 s|text why:m1=quiet|button take:m1=|button same:m1=|button add:m1=|button keep:m1=|button no:m1=|number from:m1=57.8|number to:m1=66|field title:m1=haha stop it.|end end:m1=|")
+    let _ = pushed(mut c, "no:m1", FILES)
+    assert shown(c, with(r#"{"place":"bin","clips":[]}"#, FILES)).ends_with("|more judged=1|text was:m1=quiet|button back:m1=|end judgedEnd=|")
+}
+
+test "a recording is measured before it is searched" {
+    let c = talk()
+    let first = pushed(mut c, "find:rec", "$FILES,$LAUGH")
+    assert first.starts_with("{\"needs\":[\"loud\"],\"media\":[\"rec\"],\"send\":{") && first.contains("\"do\":\"moments.find\"") && first.contains("\"keep\":true")
+    assert pushed(mut c, "find:rec", "$FILES,$LAUGH,${loud_at(60, 63, "[]")}").starts_with("ok ") && kept(c.project) == "m1 waiting haha stop it."
+    assert moments_of(c.project)[0].by_person
+}
+
+test "each press of a moment is a step" {
+    let c = talk()
+    let _ = send(mut c, "find", with(r#"{"media":"rec","keep":true}"#, LAUGH))
+    let before = project.save(c.project)
+    assert pushed(mut c, "add:m1", FILES).contains("\"select\":[")
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    assert pushed(mut c, "keep:m1", FILES).starts_with("ok ") && kept(c.project).starts_with("m1 kept ")
+    assert pushed(mut c, "no:m1", FILES).starts_with("ok ") && pushed(mut c, "back:m1", FILES).starts_with("ok ") && kept(c.project).starts_with("m1 waiting ")
+    assert pushed(mut c, "take:m1", r#""files":[{"id":"rec","width":1920,"height":1080}]"#).starts_with("ok ")
+    assert c.project.scenes[1].canvas == .Some(project.Size { width: 1080.0, height: 1920.0 }) && kept(c.project).starts_with("m1 taken ")
+    assert pushed(mut c, "take:m9", FILES).starts_with("There is no moment \"m9\".") && pushed(mut c, "what", FILES) == "unknown" && pushed(mut c, "what:m1", FILES) == "unknown"
+}
+
+test "the ends and the name are typed" {
+    let c = talk()
+    let _ = send(mut c, "find", with(r#"{"media":"rec","keep":true}"#, LAUGH))
+    assert wrote(mut c, "to:m1", "64,5").starts_with("ok ") && moments_of(c.project)[0].whole.to == 64.5
+    assert wrote(mut c, "to:m1", "64.5") == "" && wrote(mut c, "to:m1", "late") == "Type seconds of the file, as 62.5."
+    assert wrote(mut c, "title:m1", " Haha ").starts_with("ok ") && kept(c.project) == "m1 waiting Haha" && wrote(mut c, "title:m1", "Haha") == ""
+}
+
+test "the settings show the tools that fit, and a press uses one" {
+    let c = talk()
+    assert shown(c, with(r#"{"place":"settings","clips":["take"]}"#, WORDS)) == "|button tool:tighten=|button tool:clean=|button tool:captions=|"
+    assert shown(c, r#"{"place":"settings","clips":[]}"#) == "||"
+    assert send(mut c, "press", with(r#"{"place":"settings","clips":["song"],"key":"tool:fade"}"#, WORDS)).starts_with("ok ")
+    assert send(mut c, "press", with(r#"{"place":"settings","clips":["take"],"key":"tool:tighten"}"#, WORDS)).starts_with("ok {\"cuts\":3,")
+    assert send(mut c, "press", with(r#"{"place":"settings","clips":["take"],"key":"tool:captions","lang":"en"}"#, WORDS)).starts_with("ok ")
+}

@@ -3,3 +3,4 @@
 list: gone, opened
 said: words
 words: before
+look: look

@@ -254,7 +254,7 @@ priv fn find_cut_words(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         for c in t.clips {
-            if !is_heard(t, c) || c.end() <= look.part.from || c.start >= look.part.to { continue }
+            if !speaks(t, c) || c.end() <= look.part.from || c.start >= look.part.to { continue }
             let file = if c.media() is .Some(id) { "${id}" } else { continue }
             let index = look.recorded.find_index({ r => r.media == file }) ?? continue
             let opens = c.trim_start
@@ -283,6 +283,9 @@ priv fn find_cut_words(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     }
 }
 
+/// Whether words can be heard in it. Speech that plays backwards has none.
+priv fn speaks(t: project.Track, c: project.Clip) -> bool { is_heard(t, c) && !timeline.is_backwards(c) }
+
 /// Whether another clip of the file goes on at this time of the timeline and of the file: it starts there, or with
 /// `after` false ends there.
 priv fn goes_on(s: project.Scene, file: str, at: tempo.Time, media: tempo.Time, after: bool) -> bool {
@@ -290,7 +293,7 @@ priv fn goes_on(s: project.Scene, file: str, at: tempo.Time, media: tempo.Time, 
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         for c in t.clips {
-            if !is_heard(t, c) { continue }
+            if !speaks(t, c) { continue }
             let own = if c.media() is .Some(id) { "${id}" } else { "" }
             if own != file { continue }
             let there = if after { c.start } else { c.end() }
@@ -310,7 +313,7 @@ priv fn find_no_captions(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         for c in t.clips {
-            if !is_heard(t, c) { continue }
+            if !speaks(t, c) { continue }
             let file = if c.media() is .Some(id) { "${id}" } else { continue }
             let index = look.recorded.find_index({ r => r.media == file }) ?? continue
             let opens = c.trim_start

@@ -33,10 +33,17 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         v.text("name", name)
         return again(p, "forget", v)?
     }
+    if rest_after(key, "listen:") is .Some(file) { return turn_listening(p, s, file)? }
     match key {
         "add" | "title" => return new_text(ask, p, key, "", talk)?,
         "caption" => return caption_all(ask, p, s, talk)?,
         "fillers" => return again(p, "fillers", v)?,
+        "review" => {
+            // The page shows the words, plays them and has them put right (web/speech/).
+            v.json("needs", "[\"review\"]")
+            v.json("send", "{\"do\":\"text.review\",\"scene\":${feature.quoted(s.id)},\"all\":true}")
+            return feature.says(v)
+        }
         _ => {}
     }
     let first = ids.get_view(0) ?? fail stop(talk.say("Select a text first.", "Pilih teksnya dulu."))
@@ -84,6 +91,16 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let ids = picked(ask, s)?
     let v = feature.Values.new()
     v.text("scene", s.id)
+    if key == "language" {
+        if value != "auto" && !LANGUAGES.any({ x => x == value }) { return .Unknown }
+        let to: Option<project.Value> = if value == "auto" { .None } else { .Some(.Text(value.clone())) }
+        return persons_step(p, "Language", [project.Edit.set_data(SPOKEN_IN, to)])
+    }
+    if key == "names" {
+        let all = names_in(value)
+        if all == own_names(p) { return feature.says(feature.Values.new()) }
+        return persons_step(p, "Names", [names_edit(all)])
+    }
     if key == "count" {
         // In the bin it counts for all captions, in the settings for those of the track.
         let n = std.f64.round(number_typed(value, talk)?)
@@ -229,23 +246,57 @@ priv fn mark_one(p: project.Project, s: project.Scene, c: project.Clip, which: s
     persons_step(p, "Important words", caption_edits(s, c, new))
 }
 
+/// The files the selected recordings play, or all that are heard but for what is not to be listened to. `"without"` has
+/// those the engine could not hear.
+priv fn to_caption(ask: std.json.DocNode, p: project.Project, s: project.Scene, clips: Vec<str>, is_all: bool) -> Vec<Source> fails { Stop } {
+    let read = feature.texts(ask, "without") catch { wrong => fail stop(wrong.why) }
+    let without = read ?? []
+    let all = sources_of(ask, p, s, clips, false)
+    let out: Vec<bool> = if is_all { left_out(p, all, without) } else { [without.contains(x.file) for x in all] }
+    let kept: Vec<Source> = []
+    for i in 0..all.len() { if !out[i] { kept.push(all[i].clone()) } }
+    kept
+}
+
+/// Whether the file of a clip is listened to, turned round.
+priv fn turn_listening(p: project.Project, s: project.Scene, file: str) -> feature.Reply fails { Stop } {
+    let doc = std.json.Doc.parse("{}") catch { _bad => return .Unknown }
+    let all = sources_of(doc.root(), p, s, sounding(s), false)
+    let i = all.find_index({ x => x.file == file }) ?? return .Unknown
+    let to = if left_out(p, all, [])[i] { "yes" } else { "no" }
+    persons_step(p, "Listen to", [project.Edit.set_data("${LISTEN}${file}", .Some(.Text(to)))])
+}
+
+/// This press as a message, for the page to send once it has what the press needs.
+priv fn press_again(ask: std.json.DocNode) -> str {
+    let v = feature.Values.new()
+    v.text("do", "text.press")
+    for key in ["scene", "key", "clips", "at", "lang"] { if ask.get(key) is .Some(x) { v.json(key, std.text.from_utf8_lossy(x.raw_bytes())) } }
+    v.done()
+}
+
 /// Captions for the selected recordings, or for all that are heard. `"words"` has the words of each file by its id.
+/// What lacks its words is asked for first: the answer changes nothing, the engine listens, and the press comes again.
 priv fn caption_all(ask: std.json.DocNode, p: project.Project, s: project.Scene, talk: Talk) -> feature.Reply fails { Stop } {
     let none = talk.say("The words of this recording are not written down yet.", "Kata-kata rekaman ini belum ditranskripsi.")
-    let said = ask.get("words") ?? fail stop(none)
-    if !said.is_object() { fail stop(none) }
     let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
     let chosen = read ?? []
     let heard = in_time(s, { c => is_heard(c) && !c.hidden && chosen.contains(c.id) })
     let is_all = heard.is_empty()
-    if is_all { heard = in_time(s, { c => is_heard(c) && !c.hidden }) }
+    if is_all { heard = sounding(s) }
+    let files = to_caption(ask, p, s, heard, is_all)?
+    if files.any({ x => !x.lacks.is_empty() && !file_said(ask, x.file).gone }) { return said_to_hear(ask, p, files, language_of(ask, p)?, press_again(ask)) }
+    if files.is_empty() { fail stop(none) }
+    let silent = if files.any({ x => file_said(ask, x.file).gone }) { talk.say("The file of this recording is not where it was.", "File rekaman ini tidak ada di tempatnya.") } else { talk.say("Nobody speaks in this recording.", "Tidak ada yang bicara di rekaman ini.") }
+    let said = ask.get("words") ?? fail stop(silent)
+    if !said.is_object() { fail stop(silent) }
     let calls: Vec<str> = []
     let done: Vec<str> = []
     for id in heard {
         let c = s.clip(id) ?? continue
         let file = if c.media() is .Some(own) { "${own}" } else { continue }
         // One message for all clips of a file.
-        if is_all && done.contains(file) { continue }
+        if (is_all && done.contains(file)) || !files.any({ x => x.file == file }) { continue }
         let words = said.get(file) ?? continue
         done.push(file.clone())
         let v = feature.Values.new()
@@ -256,7 +307,7 @@ priv fn caption_all(ask: std.json.DocNode, p: project.Project, s: project.Scene,
         v.flag("person", true)
         calls.push(v.done())
     }
-    if calls.is_empty() { fail stop(none) }
+    if calls.is_empty() { fail stop(silent) }
     let last: Option<str> = .None
     let edits: Vec<project.Edit> = []
     // Each sees what the ones before it made, so that no name comes twice.

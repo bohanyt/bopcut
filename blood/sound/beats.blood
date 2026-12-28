@@ -94,13 +94,11 @@ priv fn beats_among(kept: Vec<Kept>, c: project.Clip) -> Option<Beats> {
 priv struct Mark { time: tempo.Time, count: i64 }
 
 priv fn marks_of(how: timeline.How, c: project.Clip, b: Beats) -> Vec<Mark> {
-    let speed = picture.Speed.new(c.retime, c.trim_start)
     let grid = how.fps.grid()
-    let length = c.duration.ticks.to_f64()
     let out: Vec<Mark> = []
     for i in 0..b.at.len() {
-        let at = speed.clip_at(b.at[i] * tempo.SECOND.to_f64())
-        if at >= 0.0 && at < length { out.push(Mark { time: grid.nearest(c.start.add(tempo.Time.nearest(at))), count: i.to_i64() - b.bar }) }
+        let at = timeline.shown_time(c, tempo.Time.seconds(b.at[i]))
+        if at >= c.start && at < c.end() { out.push(Mark { time: grid.nearest(at), count: i.to_i64() - b.bar }) }
     }
     out
 }
