@@ -1,0 +1,89 @@
+# Text and captions
+
+Texts, their look, captions from the words of a recording, subtitle files and templates. One message each, short enough for a small model: times in seconds, clips by their id, and a refusal in one line that says what to send instead.
+
+```json
+{"do":"text.caption","clip":"take","style":"Bold","words":[{"text":"Hello","start":0.5,"end":0.8},{"text":"there.","start":0.8,"end":1.2}]}
+{"do":"text.fix","heard":"their","written":"there"}
+{"do":"text.style","style":"Box","spoken":"#ffd60a"}
+{"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2}
+```
+
+## The messages
+
+| Message | Fields | Does |
+|---|---|---|
+| `text.add` | `text`, `start`, `duration` (3), `id`, `track`, `style`, a look | Puts a text in. Without a size it gets one that fits the frame |
+| `text.title` | the same | The same in the style Title, high in the frame |
+| `text.style` | `clip` or `track`, `style`, a look | A look for one text, a track, or all captions. A style with a name replaces the old look; size and place stay unless they are named |
+| `text.styles` | | The names there are, and the one chosen for what comes |
+| `text.save` | `clip`, `name`, `default` | Keeps the look of a text under a name. `default` chooses it for new texts and captions |
+| `text.forget` | `name` | Takes a saved style away |
+| `text.caption` | `words`; `clip`, `media` or `timeline`; `count` (3), `style`, `track`, `fillers`, `replace`, a look | Captions a recording |
+| `text.count` | `count`, `clip`, `track` | Shares the words out again, at most so many in a caption |
+| `text.list` | `clip`, `track`, `from`, `to` | A line for each text: `cap-1 0.5-1.5: Hello there.`, words that matter in stars |
+| `text.fix` | `heard` and `written`, or `fixes`: `[["their","there"]]` | Writes a word another way wherever it was heard |
+| `text.fix` | `clip`, `text`, `words` | Other words for one text. Words that stay keep their times |
+| `text.mark` | `words`, `on`, `color`, `size`, `clip`, `track` | Words that matter, with their own color and size |
+| `text.split` | `clip`, `word` or `at` | Two captions. The second starts with that word (2 is the second) |
+| `text.merge` | `clip` | One caption of this one and the next |
+| `text.fillers` | `cut`, `clip`, `track` | Takes "eh" and "umm" out of the captions; with `cut` out of the recording too |
+| `text.subtitles` | `as` (`srt`, `vtt`), `from`, `to` | The captions as a file, after the first line of the answer |
+| `text.import` | the file as `text` or after the first line of the message; `start`, `track`, `style`, a look | A `.srt` or `.vtt` file as captions |
+| `text.templates` | `group` | The templates and their fields |
+| `text.template` | `template`, `start`, `duration`, `id`, `track`, fields | Places one, filled in |
+| `text.fields` | `clip` | What a template says now |
+| `text.fill` | `clip`, fields, `duration`, `fit` | Fills it in, makes it longer or shorter, lays it out again for another frame |
+
+Every message may name a `scene`. `"over":true` changes what a person set, `"person":true` makes the step a person's.
+
+**A look** is any of `font`, `size`, `color`, `align`, `bold`, `italic`, `underline`, `case`, `lineHeight`, `spacing`, `background`, `box`, `radius`, `outline`, `outlineWidth`, `glow`, `shadow`, `x`, `y`, `opacity`, `in`, `out`, `spoken` (the word that is said now), `important`, `importantSize`, `reveal` (words come in as they are said). A color is `"#ffd60a"`, and `false` switches it off. The settings' own names go in `style`: `{"style":{"caption.wordSpacing":0.5}}`.
+
+**Words** are `[{"text","start","end","highlight"}]` or `[["Hello",0.5,0.8]]`, in seconds of the file, so they stay right for a clip that is trimmed, cut or played faster. With `timeline` they are seconds of the timeline. They may come after the first line of the message instead. This package reads no files: who has the words sends them.
+
+**Captions** end after `count` words, at the end of a sentence and at a pause of half a second. They belong to their recording and follow it.
+
+**Saved styles** are in the project, on a text (`text.saved.NAME`), and go when that text goes. The project has no place of its own for the data of a package.
+
+## What is held by a test
+
+| Behaviour | Test |
+|---|---|
+| A text, its words, size and place | `style_tests` "a title in one message" |
+| Font, color, alignment, background, outline, glow, shadow, line height | `style_tests` "every short name of a look" |
+| Styles with a name | `style_tests` "a style by its name", "a look is saved under a name" |
+| What a person set stays | `style_tests` "what a person set", "a person's own change"; `retime_tests` "captions that are locked"; `template_tests` "what a person filled in" |
+| Words to captions, breaks, the look for the frame | `caption_tests` "a recording is captioned", "without a style", "a caption has at most count words" |
+| Words of a trimmed or faster clip | `caption_tests` "times are seconds of the file" |
+| Captions follow a move, a cut and a speed | `caption_tests` "captions follow their recording" |
+| Not captioned twice | `caption_tests` "the same words" |
+| Words per caption, and back | `retime_tests` "words are shared out again" |
+| A misheard word everywhere | `retime_tests` "a word is fixed" |
+| Other words, times kept | `retime_tests` "one text gets other words", "words and their times", "times that don't fit" |
+| Words that matter | `retime_tests` "words that matter" |
+| In two and in one | `retime_tests` "a caption is cut in two" |
+| Filler words | `retime_tests` "filler words", "fillers are sounds" |
+| `.srt` and `.vtt` out, in compound clips too | `subtitles_tests` "captions go out", "times are written", "captions in a compound clip" |
+| A subtitle file without words that were trimmed off (#2280) | `subtitles_tests` "plain titles, hidden captions" |
+| `.srt` and `.vtt` in | `subtitles_tests` "a srt file", "a vtt file", "cues that start together", "what goes out" |
+| Templates, their fields and warnings | `template_tests` "a template goes above", "each design", "a color turns", "what the design still says" |
+| Longer and shorter, start and end kept | `template_tests` "a template gets longer" |
+| A template that was very short is whole again (#2281) | `template_tests` "a short template is whole again" |
+| Another frame | `template_tests` "a template is laid out again" |
+| Refusals in one line, and nothing stops the module | the tests "refusals of …", `template_tests` "no message stops the module" |
+
+Not in this package:
+
+| Behaviour | Why |
+|---|---|
+| Typing sound (#2268, #2278) | It makes sound files. This package has no files |
+| Captions only where somebody speaks (#2272), music left out (#2266) | The recogniser decides that, before there are words |
+| Snap to words (#2265) | `timeline` has it (`snap.blood`) |
+| Turned text (#2261), how letters look | `picture` and the player |
+| A full disk (#2264) | The server saves |
+| Style and template files, own templates | They are read from disk |
+| A size measured from the letters | No widths here: the size is worked out from the number of letters, and `fit.width` and `fit.lines` let the player make it fit |
+
+## Where the rules are from
+
+`docs/agent/captions.md`, `visuals.md`, `compounds.md` and `docs/behaviour.md`. Where they are silent, these tests of the first editor were read, and no other code of it: `transcription/` caption, service-captions, glossary; `subtitles/` rechunk, build-subtitle-text-element, srt, vtt-import, overlapping-cues, glossary-captions; `agent/` captions-op, words-per-caption-op, caption-highlight, captions, silence-plan, template-op; `text/` caption, caption-edit-match, starter-presets, fit-new-text, typing-times, text-case, caption-trimmed-edit; `export/` subtitle-file; `templates/` templates, renew.

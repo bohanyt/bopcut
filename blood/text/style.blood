@@ -1,0 +1,250 @@
+/// Styles with a name: the six there always are ("Bold" and so on), and those saved in the project. A saved one is kept as the setting
+/// "text.saved.NAME" of a clip that has it: a package's own data lives on clips.
+namespace text
+
+priv const STARTERS: [str; 6] = ["bold", "outline", "box", "keyword", "pop", "title"]
+priv const SAVED: str = "text.saved."
+/// On the clip with the saved style that new texts and captions get when the message names none.
+priv const FIRST_CHOICE: str = "text.default"
+/// The name of the style a clip was given last.
+priv const WORN: str = "text.style"
+
+/// A name with a large first letter, as a person reads it.
+priv fn titled(word: str) -> str {
+    if word.is_empty() || !word.is_char_boundary(1) { return word.clone() }
+    "${word[0..1].upper()}${word[1..]}"
+}
+
+/// The look of one that always is there. Its name counts in any letters.
+priv fn starter(name: str) -> Option<project.Params> {
+    let p = project.Params.new()
+    match name.lower() {
+        "bold" => {
+            p.set("fontWeight", .Text("bold"))
+            p.set("stroke.inner.width", .Number(0.12))
+            p.set("caption.activeEnabled", .Flag(true))
+            p.set("caption.activeColor", .Text("#ffd60a"))
+        }
+        "outline" => {
+            p.set("fontWeight", .Text("bold"))
+            p.set("stroke.inner.width", .Number(0.2))
+        }
+        "box" => {
+            p.set("color", .Text("#111111"))
+            p.set("background.enabled", .Flag(true))
+            p.set("background.shape", .Text("line"))
+            p.set("background.color", .Text("#ffffff"))
+            p.set("background.paddingX", .Number(18.0))
+            p.set("background.paddingY", .Number(10.0))
+            p.set("background.cornerRadius", .Number(16.0))
+        }
+        "keyword" => {
+            p.set("fontWeight", .Text("bold"))
+            p.set("caption.highlightColor", .Text("#37d67a"))
+            p.set("caption.highlightScale", .Number(1.2))
+            p.set("shadow.blur", .Number(10.0))
+            p.set("shadow.opacity", .Number(0.7))
+        }
+        "pop" => {
+            p.set("fontWeight", .Text("bold"))
+            p.set("stroke.inner.width", .Number(0.1))
+            p.set("caption.reveal", .Flag(true))
+            p.set("caption.revealFade", .Number(0.08))
+            p.set("caption.revealPop", .Number(0.6))
+        }
+        "title" => {
+            p.set("fontWeight", .Text("bold"))
+            p.set("textCase", .Text("upper"))
+            p.set("lineHeight", .Number(1.05))
+            p.set("shadow.offsetY", .Number(6.0))
+            p.set("shadow.blur", .Number(14.0))
+            p.set("shadow.opacity", .Number(0.65))
+        }
+        _ => return .None,
+    }
+    .Some(p)
+}
+
+/// Runs `f` on every clip of the project that keeps a saved style, with the style's name.
+priv fn each_saved(p: project.Project, f: (project.Scene, project.Clip, str) -> ()) {
+    for s in p.scenes {
+        for at in s.clips_where({ c => c.params.entries_view().any({ e => e.key.starts_with(SAVED) }) }) {
+            if s.clip_at(at) is .Some(c) {
+                for e in c.params.entries_view() { if e.key.starts_with(SAVED) { f(s, c, e.key.replace(SAVED, "")) } }
+            }
+        }
+    }
+}
+
+priv fn saved_names(p: project.Project) -> Vec<str> {
+    let names: Vec<str> = []
+    each_saved(p) { _, _, name => if !names.contains(name) { names.push(name.clone()) } }
+    names.sort()
+    names
+}
+
+priv fn saved_style(p: project.Project, name: str) -> Option<project.Params> {
+    let found: Option<str> = .None
+    each_saved(p) { _, c, other =>
+        if other == name && found.is_none() { if c.params.get_view("${SAVED}${name}") is .Some(.Json(text)) { found = .Some(text.clone()) } }
+    }
+    let text = found ?? return .None
+    let doc = std.json.Doc.parse(text) catch { _bad => return .None }
+    // What the file has, which another version may have written: a setting that is none any more is left out.
+    let out = project.Params.new()
+    let root = doc.root()
+    if !root.is_object() { return .None }
+    let fields = root.fields()
+    while fields.next(root) is .Some(x) { let _ = try put(mut out, x.key_str(), x.value, x.key_str()) }
+    .Some(out)
+}
+
+/// The style a person chose for what gets none.
+priv fn chosen_style(p: project.Project) -> Option<str> {
+    let found: Option<str> = .None
+    for s in p.scenes {
+        for at in s.clips_where({ c => c.params.text(FIRST_CHOICE).is_some() }) {
+            if s.clip_at(at) is .Some(c) { if found.is_none() { found = c.params.text(FIRST_CHOICE) } }
+        }
+    }
+    let name = found ?? return .None
+    if saved_style(p, name).is_some() || starter(name).is_some() { .Some(name) } else { .None }
+}
+
+priv fn style_named(p: project.Project, name: str) -> project.Params fails { Stop } {
+    if saved_style(p, name) is .Some(own) { return own.clone() }
+    if starter(name) is .Some(look) { return look.clone() }
+    fail stop("There is no style \"${name}\". Send one of: ${std.text.join(all_styles(p), ", ")}.")
+}
+
+priv fn all_styles(p: project.Project) -> Vec<str> {
+    let names = saved_names(p)
+    for name in STARTERS { if !names.contains(titled(name)) { names.push(titled(name)) } }
+    names
+}
+
+/// The look a message asks for: a style by its name, settings in `"style"`, and the short names, the later over the earlier.
+priv struct Asked { name: str, look: project.Params, own: project.Params }
+
+/// `usual` is the style when the message has none. With `"style":{…}` it has one of its own, and gets no other.
+priv fn asked_look(ask: std.json.DocNode, p: project.Project, usual: str) -> Asked fails { Stop } {
+    let name = usual.clone()
+    let own = project.Params.new()
+    if ask.get("style") is .Some(n) {
+        if n.as_str() is .Some(given) { name = given.clone() } else if n.is_object() {
+            name = ""
+            own = look_of(n, true)?
+        } else { fail stop("\"style\" is the name of a style, as \"Bold\", or settings, as {\"color\":\"#ffffff\"}. There are: ${std.text.join(all_styles(p), ", ")}.") }
+    }
+    let look = if name.is_empty() { project.Params.new() } else { style_named(p, name)? }
+    if saved_style(p, name).is_none() { name = titled(name.lower()) }
+    wear(mut own, look_of(ask, false)?, false)
+    Asked { name, look, own }
+}
+
+/// Changes how texts look: one with `"clip"`, all of a `"track"`, or all captions of the scene. A style by its name
+/// replaces the old look; settings change only themselves.
+priv fn restyle(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "clip track style", true)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = texts_of(ask, s)?
+    let asked = asked_look(ask, p, "")?
+    if asked.name.is_empty() && asked.own.is_empty() { fail stop("Send \"style\" with a name (${std.text.join(all_styles(p), ", ")}), or settings, as {\"size\":7,\"color\":\"#ffffff\"}.") }
+    let edits: Vec<project.Edit> = []
+    let look = asked.look.clone()
+    wear(mut look, asked.own, false)
+    if !asked.name.is_empty() { look.set(WORN, .Text(asked.name.clone())) }
+    for id in ids { if s.clip(id) is .Some(c) { edits.append_move(look_edits(s, c, look, !asked.name.is_empty())) } }
+    let v = feature.Values.new()
+    v.count("texts", ids.len())
+    if !asked.name.is_empty() { v.text("style", asked.name) }
+    if ids.len() == 1 { return step(ask, p, "Style", move edits, v)? }
+    step_where_free(ask, p, "Style", move edits, move v)?
+}
+
+/// The names there are, and the one new captions get.
+priv fn list_styles(p: project.Project) -> feature.Reply {
+    let v = feature.Values.new()
+    v.json("saved", "[${std.text.join([feature.quoted(n) for n in saved_names(p)], ",")}]")
+    v.json("starters", "[${std.text.join([feature.quoted(titled(n)) for n in STARTERS], ",")}]")
+    if chosen_style(p) is .Some(name) { v.text("default", name) }
+    feature.says(v)
+}
+
+/// Keeps the look of a text under a name, so that other texts can get it. A name that is there gets the new look.
+priv fn save_style(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "clip name default", false)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let id = one_text(ask, s)?
+    let name = (feature.text(ask, "name") ?? "").trim()
+    if name.is_empty() || name.char_count() > 40 || name.contains("\n") { fail stop("Send \"name\" with what the style is called, at most 40 characters, as {\"name\":\"My captions\"}.") }
+    let c = s.clip(id) ?? fail stop(no_text(s, id))
+    let look = feature.Values.new()
+    let count: u64 = 0
+    for e in c.params.entries_view() {
+        // Its size and font are part of a saved look. Its words, its width and its place are not.
+        if !is_worn(e.key) && e.key != "fontFamily" && e.key != "fontSize" && e.key != "textAlign" { continue }
+        count += 1
+        match e.value {
+            .Number(x) => {
+                let shown = ""
+                std.text.push_f64_shortest(mut shown, x)
+                look.json(e.key, shown)
+            }
+            .Text(text) => look.text(e.key, text),
+            .Flag(on) => look.flag(e.key, on),
+            .Json(text) => look.json(e.key, text),
+        }
+    }
+    if count == 0 { fail stop("The clip \"${id}\" has no look of its own to save. Send text.style for it first.") }
+    let edits = without_saved(p, name, id)
+    let key = "${SAVED}${name}"
+    let json = look.done()
+    let same = if c.params.get_view(key) is .Some(.Json(old)) { old == json } else { false }
+    if !same { edits.push(project.Edit.set_param(s.id, id, key, .Some(.Json(json)))) }
+    if feature.flag(ask, "default") is .Some(on) {
+        if on { edits.append_move(choose(p, s, id, name)) } else if chosen_style(p) == .Some(name) { edits.append_move(choose(p, s, "", "")) }
+    }
+    let v = feature.Values.new()
+    v.text("style", name)
+    step(ask, p, "Save style", move edits, v)?
+}
+
+/// Makes `name` the style that new texts get, noted on the clip `id`. Without a name there is none.
+priv fn choose(p: project.Project, on: project.Scene, id: str, name: str) -> Vec<project.Edit> {
+    let edits: Vec<project.Edit> = []
+    let there = false
+    for s in p.scenes {
+        for at in s.clips_where({ c => c.params.text(FIRST_CHOICE).is_some() }) {
+            let c = s.clip_at(at) ?? continue
+            if s.id == on.id && c.id == id && (c.params.text(FIRST_CHOICE) ?? "") == name { there = true } else if !(s.id == on.id && c.id == id) {
+                edits.push(project.Edit.set_param(s.id, c.id, FIRST_CHOICE, .None))
+            }
+        }
+    }
+    if !there && !id.is_empty() { edits.push(project.Edit.set_param(on.id, id, FIRST_CHOICE, .Some(.Text(name.clone())))) }
+    edits
+}
+
+/// The edits that take the saved style `name` off all clips but `keep`.
+priv fn without_saved(p: project.Project, name: str, keep: str) -> Vec<project.Edit> {
+    let edits: Vec<project.Edit> = []
+    each_saved(p) { s, c, other =>
+        if other == name && c.id != keep { edits.push(project.Edit.set_param(s.id, c.id, "${SAVED}${name}", .None)) }
+    }
+    edits
+}
+
+/// Takes a saved style away. The texts that have its look keep it.
+priv fn forget_style(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "name", false)?
+    let names = saved_names(p)
+    let have = if names.is_empty() { "There are no saved styles: text.save makes one." } else { "Send one of: ${std.text.join(names, ", ")}." }
+    let name = feature.text(ask, "name") ?? fail stop("\"name\" is missing. ${have}")
+    if !names.contains(name) { fail stop("There is no saved style \"${name}\". ${have}") }
+    let edits = without_saved(p, name, "")
+    if chosen_style(p) == .Some(name) { if p.scenes.get_view(0) is .Some(s) { edits.append_move(choose(p, s, "", "")) } }
+    let v = feature.Values.new()
+    v.text("forgotten", name)
+    step(ask, p, "Forget style", move edits, v)?
+}

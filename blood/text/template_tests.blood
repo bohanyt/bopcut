@@ -1,0 +1,148 @@
+/// Templates: placing one, filling it in, and its length.
+namespace text
+
+priv const GUEST: str = r#"{"template":"margin-name","start":2,"duration":4,"id":"guest","fields":{"title":"Budi Santoso","subtitle":"Chef"}}"#
+
+/// The texts inside a template with their times, by the name of the clip.
+priv fn inside(p: project.Project, id: str) -> str {
+    let .Some(s) = p.scene("${id}-scene") else { return "no such template" }
+    std.text.join([(if s.clip(x) is .Some(c) { "${c.id} ${sec(c.start)}-${sec(c.end())} ${words_text(c)}" } else { "" }) for x in in_time(s, { c => is_text(c) })], " | ")
+}
+
+priv fn inner_setting(p: project.Project, scene: str, id: str, key: str) -> str {
+    let .Some(s) = p.scene(scene) else { return "no such scene" }
+    if s.clip(id) is .Some(c) { shown_value(c, key) } else { "no such clip" }
+}
+
+test "a template goes above the pictures, filled in and as long as asked, and undo takes all of it away" {
+    let c = wide()
+    let before = project.save(c.project)
+    assert send(mut c, "template", GUEST) == r#"ok {"clip":"guest"}"#
+    assert inside(c.project, "guest") == "guest.title 0-4 Budi Santoso | guest.subtitle 0.3-4 Chef"
+    assert send(mut c, "fields", r#"{"clip":"guest"}"#) == "{\"clip\":\"guest\",\"template\":\"margin-name\",\"fields\":{\"title\":\"Budi Santoso\",\"subtitle\":\"Chef\",\"accent\":\"#C81D34\",\"paper\":\"#F2F3EF\"}}\n"
+    if c.project.scenes[0].clip("guest") is .Some(clip) { assert clip.start == tempo.Time.seconds(2.0) && clip.duration == tempo.Time.seconds(4.0) } else { assert false }
+    assert (c.project.scenes[0].track_of("guest") ?? "") == c.project.scenes[0].tracks.overlay[0].id
+    assert undone(mut c) == before
+}
+
+test "each design fits a wide and a tall frame, and each of its fields changes something" {
+    for d in DESIGNS {
+        for c in [wide(), tall()] {
+            let now = c
+            assert send(mut now, "template", "{\"template\":\"${d.id}\",\"start\":0,\"id\":\"x\"}").starts_with("ok {\"clip\":\"x\",\"warnings\":[")
+            for field in [d.first.field, d.second.field] {
+                assert send(mut now, "fill", "{\"clip\":\"x\",\"fields\":{\"${field}\":\"Else\"}}") == r#"ok {"clip":"x"}"#
+                assert send(mut now, "fields", r#"{"clip":"x"}"#).contains("\"${field}\":\"Else\"")
+            }
+            for field in ["accent", "paper"] {
+                assert send(mut now, "fill", "{\"clip\":\"x\",\"${field}\":\"#00aa55\"}") == r#"ok {"clip":"x"}"#
+                assert send(mut now, "fields", r#"{"clip":"x"}"#).contains("\"${field}\":\"#00aa55\"")
+            }
+        }
+    }
+}
+
+test "a color turns the letters on it black or white" {
+    let c = wide()
+    let _ = send(mut c, "template", GUEST)
+    assert inner_setting(c.project, "guest-scene", "guest.title", "color") == "\"#111111\"" && inner_setting(c.project, "guest-scene", "guest.subtitle", "color") == "\"#FFFFFF\""
+    let _ = send(mut c, "fill", r##"{"clip":"guest","fields":{"paper":"#101828","accent":"#FFE14D"}}"##)
+    assert inner_setting(c.project, "guest-scene", "guest.title", "color") == "\"#FFFFFF\"" && inner_setting(c.project, "guest-scene", "guest.subtitle", "color") == "\"#111111\""
+    assert ink_on("#FFC914") == "#111111" && ink_on("#2340FF") == "#FFFFFF" && ink_on("#FF9EC4") == "#111111" && ink_on("#C81D34") == "#FFFFFF"
+}
+
+test "a template gets longer in the middle, and is filled in again" {
+    let c = wide()
+    let _ = send(mut c, "template", GUEST)
+    assert send(mut c, "fill", r#"{"clip":"guest","duration":9,"fields":{"subtitle":"Head chef"}}"#) == r#"ok {"clip":"guest"}"#
+    assert inside(c.project, "guest") == "guest.title 0-9 Budi Santoso | guest.subtitle 0.3-9 Head chef"
+    assert send(mut c, "fill", r#"{"clip":"guest","duration":1}"#) == "\"duration\" has to be 1.3 s or more: its start and its end take that long."
+    assert send(mut c, "fill", r#"{"clip":"guest","fields":{"subtitle":"Head chef"}}"#) == SAME
+}
+
+test "a short template is whole again when it gets its length back" {
+    let c = wide()
+    let _ = send(mut c, "template", GUEST)
+    let whole = project.save(c.project)
+    let first = inside(c.project, "guest")
+    assert send(mut c, "fill", r#"{"clip":"guest","duration":1.5}"#) == r#"ok {"clip":"guest"}"#
+    assert inside(c.project, "guest") == "guest.title 0-1.5 Budi Santoso | guest.subtitle 0.3-1.5 Chef"
+    assert send(mut c, "fill", r#"{"clip":"guest","duration":4}"#) == r#"ok {"clip":"guest"}"# && inside(c.project, "guest") == first
+    let _ = try c.undo(.Strict)
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == whole
+}
+
+test "the next template shares the track when it is free, and goes on top when it is not" {
+    let c = wide()
+    let _ = send(mut c, "template", GUEST)
+    let _ = send(mut c, "template", r#"{"template":"margin-place","start":8,"id":"later","title":"Solo","subtitle":"Today"}"#)
+    let _ = send(mut c, "template", r#"{"template":"slab-hook","start":3,"id":"over","title":"Why?","subtitle":""}"#)
+    let s = c.project.scenes[0]
+    assert s.tracks.overlay.len() == 2 && (s.track_of("guest") ?? "") == (s.track_of("later") ?? "x") && (s.track_of("over") ?? "") == s.tracks.overlay[0].id
+}
+
+test "what the design still says, and what is too long, is told" {
+    let c = wide()
+    assert send(mut c, "template", r#"{"template":"ticket-follow","start":0,"id":"a","title":"Follow"}"#) == r#"ok {"clip":"a","warnings":["subtitle (Account) is not filled in: the video shows \"@yourname\". Send text.fill with it, or \"\" to leave it out"]}"#
+    assert send(mut c, "template", r#"{"template":"margin-name","start":9,"id":"b","title":"Professor Maria Wijayanti-Kusumaningrum","subtitle":""}"#).contains("title is 39 characters, about 25 fit at full size")
+}
+
+test "what a person filled in stays" {
+    let c = wide()
+    let _ = send(mut c, "template", GUEST)
+    assert send(mut c, "fill", r#"{"clip":"guest","title":"Budi S.","person":true}"#) == r#"ok {"clip":"guest"}"#
+    assert send(mut c, "fill", r#"{"clip":"guest","title":"Mr Santoso"}"#).starts_with("A person set params.content on the clip \"guest.title\".")
+    assert send(mut c, "fill", r#"{"clip":"guest","title":"Mr Santoso","over":true}"#) == r#"ok {"clip":"guest"}"#
+}
+
+test "a template is laid out again for another frame, with what is filled in" {
+    let c = wide()
+    let _ = send(mut c, "template", GUEST)
+    let settings = c.project.settings.clone()
+    settings.canvas = project.Size { width: 1080.0, height: 1920.0 }
+    assert act(mut c, [.SetSettings { settings: Box.new(move settings) }])
+    assert send(mut c, "fill", r#"{"clip":"guest","fit":true}"#) == r#"ok {"clip":"guest"}"#
+    assert inside(c.project, "guest") == "guest.title 0-4 Budi Santoso | guest.subtitle 0.3-4 Chef"
+    assert inner_setting(c.project, "guest-scene", "guest.title", "fit.width") == "810" && inner_setting(c.project, "guest-scene", "guest.title", "transform.positionX") == "0"
+}
+
+test "refusals of templates say what to send" {
+    let c = wide()
+    assert send(mut c, "template", r#"{"template":"lower-third","start":0}"#).starts_with("There is no template \"lower-third\". Send one of: margin-name, margin-place,")
+    assert send(mut c, "template", r#"{"template":"margin-name","start":0,"fields":{"name":"Budi"}}"#) == "There is no field \"name\". It has: title, subtitle, accent, paper."
+    assert send(mut c, "template", r#"{"template":"margin-name","start":0,"accent":"reddish"}"#) == r##"The field "accent" is a color, as {"accent":"#ffd60a"}."##
+    assert send(mut c, "template", r#"{"template":"margin-name"}"#) == r#""start" is missing. Send when it comes, in seconds, as {"start":2}."#
+    assert send(mut c, "template", r#"{"template":"margin-name","start":0,"title":4}"#) == "The field \"title\" can't be that. It is \"Full name\" now: send one like it."
+    assert send(mut c, "fill", r#"{"clip":"take","title":"x"}"#) == "The clip \"take\" is no template. There are no templates here: send text.template."
+    assert send(mut c, "templates", r#"{"group":"intros"}"#) == "\"group\" is names, titles or cards. Leave it out for all."
+    assert send(mut c, "templates", r#"{"group":"names"}"#) == "{\"templates\":2}\nmargin-name (names, 5 s): A person's name and role, when they first appear. Fields: title = Their name, subtitle = Role, accent, paper\nmargin-place (names, 4 s): Where and when this is. Fields: title = Place, subtitle = Date, accent, paper"
+}
+
+test "no message stops the module, whatever is in it" {
+    let names = ["add", "title", "style", "styles", "save", "forget", "caption", "count", "list", "fix", "mark", "split", "merge", "fillers", "subtitles", "import", "templates", "template", "fields", "fill"]
+    let lines = [
+        "{}", "[]", "7", r#"{"clip":"cap-1"}"#, r#"{"clip":"guest","fit":true}"#, r#"{"clip":7,"text":7,"style":7,"words":7,"start":"x","template":[]}"#,
+        r#"{"text":"x","start":1e300,"duration":1e300}"#, r#"{"text":"\n","start":-1e300}"#, r#"{"clip":"cap-2","word":1e300,"at":-1e300,"count":1e300}"#,
+        r#"{"clip":"take","words":[[],{},1,null]}"#, r#"{"clip":"take","words":[["a",1e300,-1e300]]}"#, r#"{"clip":"take","words":[["a",0,0],["b",0,0],["c",0,0]],"replace":true}"#,
+        r#"{"clip":"cap-1","words":["é","…",""],"on":false}"#, r#"{"heard":"…","written":" "}"#, r#"{"fixes":[[1,2],[]]}"#, r#"{"clip":"cap-1","text":"é ü …"}"#,
+        r#"{"from":1e300,"to":1e301}"#, r#"{"template":"slab-end","start":1e300,"duration":1e300,"fields":{"title":null}}"#, r#"{"scene":"none"}"#,
+        r#"{"clip":"cap-1","cut":true}"#, r#"{"style":{"fontSize":1e300,"color":"é"}}"#, r#"{"name":"é","clip":"cap-1"}"#,
+    ]
+    let bodies = ["", "\u{feff}WEBVTT\n\n-->\n99999999999999999999:00 --> 1:2:3:4\n<\n{\\\n", "1\n00:00:01,000 --> 00:00:01,001\n<é><00:00:01.0005>{\\é\n", "[[\"é\",1,2]]", "{\"words\":"]
+    let c = captioned()
+    let _ = send(mut c, "template", GUEST)
+    let count: u64 = 0
+    for name in names {
+        for line in lines {
+            for body in bodies {
+                let d = project.Client.alone(c.project.clone())
+                let said = send_with(mut d, name, line, body)
+                // A refusal is one line.
+                if !said.starts_with("ok") && !said.starts_with("{") { assert !said.is_empty() && !said.contains("\n") && !said.starts_with("project:") }
+                count += 1
+            }
+        }
+    }
+    assert count == names.len() * lines.len() * bodies.len()
+}
