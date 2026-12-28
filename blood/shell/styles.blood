@@ -1,0 +1,262 @@
+/// The six editor styles. A style is a value: its colours, its sizes, where things stand, and (in
+/// `keys.blood` and `words.blood`) its keys and its names. The project is the same in all of them.
+namespace shell
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Own, Premiere, AfterEffects, Resolve, Filmora, CapCut }
+
+/// In the order of the menu.
+pub const KINDS: [Kind; 6] = [Kind.Own, Kind.Premiere, Kind.AfterEffects, Kind.Resolve, Kind.Filmora, Kind.CapCut]
+
+/// What the settings keep.
+pub fn Kind.key(k: Kind) -> str {
+    match k { .Own => "bopcut", .Premiere => "premiere-pro", .AfterEffects => "after-effects", .Resolve => "davinci-resolve", .Filmora => "filmora", .CapCut => "capcut" }
+}
+
+/// On the menu. The name of a program is the same in every language.
+pub fn Kind.name(k: Kind) -> str {
+    match k { .Own => "bopcut", .Premiere => "Premiere Pro", .AfterEffects => "After Effects", .Resolve => "DaVinci Resolve", .Filmora => "Filmora", .CapCut => "CapCut" }
+}
+
+/// The style with this key, or the own one.
+pub fn kind_of(key: str) -> Kind {
+    for k in KINDS { if k.key() == key { return k } }
+    .Own
+}
+
+/// Colours, as 0xRRGGBB. What is not said is as in the own style.
+@derive(Copy, Eq, Show)
+pub struct Tones {
+    pub ink: u32 = 0xe8eaee
+    pub quiet: u32 = 0x9aa0ab
+    pub window: u32 = 0x16181c
+    pub preview: u32 = 0x0d0e10
+    /// The header, the ground of a place, and the line between two places.
+    pub header: u32 = 0x1e2025
+    pub panel: u32 = 0x1a1c21
+    pub line: u32 = 0x0d0e10
+    pub toolbar: u32 = 0x1e2025
+    pub ruler: u32 = 0x1a1c21
+    pub track_even: u32 = 0x1b1d22
+    pub track_odd: u32 = 0x181a1e
+    pub track_main: u32 = 0x22262e
+    pub field: u32 = 0x23262c
+    pub button: u32 = 0x2a2d34
+    pub button_hover: u32 = 0x383c45
+    pub button_pressed: u32 = 0x464b56
+    pub thumb: u32 = 0x3a3e47
+    pub thumb_hover: u32 = 0x565b67
+    pub menu: u32 = 0x2a2d34
+    pub menu_line: u32 = 0x4a4f5a
+    /// What is chosen: the line of a menu under the pointer, the open tab, a held divider.
+    pub accent: u32 = 0x3f6fb5
+    pub video: u32 = 0x3f6fb5
+    pub image: u32 = 0x2f7d92
+    pub words: u32 = 0x8a5cc2
+    pub sticker: u32 = 0xa84a80
+    pub graphic: u32 = 0x9c6229
+    pub effect: u32 = 0x67707f
+    pub sound: u32 = 0x2b8462
+    pub compound: u32 = 0x9a4a52
+    pub clip_ink: u32 = 0xffffff
+    pub picked: u32 = 0xffffff
+    pub playhead: u32 = 0xff4d5e
+    pub snap: u32 = 0xffd166
+    pub state_on: u32 = 0xffd166
+    pub state_off: u32 = 0x5d636f
+    pub tick: u32 = 0x4a4f5a
+    pub note: u32 = 0x4fc3a1
+    pub marked: u32 = 0x6fa8ff
+}
+
+/// Sizes in points. What is not said is as in the own style.
+@derive(Copy, Eq, Show)
+pub struct Sizes {
+    pub text: f32 = 13.0
+    pub small_text: f32 = 12.0
+    pub header_h: f32 = 40.0
+    /// The row of names over a place.
+    pub tabs_h: f32 = 32.0
+    /// The row under the preview, where a style has one.
+    pub player_h: f32 = 36.0
+    pub toolbar_h: f32 = 46.0
+    /// The tools as a column beside the timeline.
+    pub tools_w: f32 = 40.0
+    pub ruler_h: f32 = 28.0
+    pub side_w: f32 = 172.0
+    pub row_h: f32 = 32.0
+    pub film_row_h: f32 = 56.0
+    pub row_gap: f32 = 4.0
+    pub clip_title_h: f32 = 17.0
+    pub control_h: f32 = 30.0
+    pub radius: f32 = 6.0
+    pub clip_radius: f32 = 5.0
+    pub menu_radius: f32 = 8.0
+    pub playhead_w: f32 = 2.0
+}
+
+/// A place of the frame. A feature's panel stands in one of them, see `panels.blood`.
+@derive(Copy, Eq, Show)
+pub enum Place { Bin, Preview, Settings, Timeline }
+
+/// The tools of the timeline: a row above it, a column beside it, or a row right under the header.
+@derive(Copy, Eq, Show)
+pub enum Tools { Above, Beside, Top }
+
+/// A track without a name of its own is called after what it holds ("Video"), by a letter and its number
+/// from the main track outwards ("V1", "A1"), or by its number from the top.
+@derive(Copy, Eq, Show)
+pub enum TrackNames { ByKind, Lettered, Numbered }
+
+/// Where things stand.
+@derive(Eq, Show)
+pub struct Stands {
+    /// The places of the upper row, from left to right.
+    pub upper: Vec<Place> = [Place.Bin, Place.Preview, Place.Settings]
+    /// Whether the bin stands left of the timeline instead.
+    pub bin_below: bool = false
+    pub tools: Tools = .Above
+    /// The tools show a sign, with their name as a tip, or their name.
+    pub signs: bool = true
+    /// Play and the time stand under the preview, not among the tools.
+    pub player: bool = true
+    /// A bar under the preview to look through the whole video.
+    pub whole_bar: bool = false
+    /// How much of the window's height the header and the upper row take, and how much of the row's width
+    /// the bin and the settings take, until a person drags a line.
+    pub upper_part: f32 = 0.5
+    pub bin_part: f32 = 0.24
+    pub settings_part: f32 = 0.24
+    pub names: TrackNames = .ByKind
+    /// The name of a clip is under its pictures, not over them.
+    pub name_below: bool = false
+    /// How long a clip is stands beside its name.
+    pub lengths: bool = false
+    /// The main track has a place for the cover of the video.
+    pub cover: bool = false
+    /// The playhead has scissors that split there.
+    pub scissors: bool = false
+    /// A gap on the main track closes by itself in a new project.
+    pub closes_gaps: bool = true
+    /// The tools of the timeline in their order, by the names of `keys.blood`. "|" is room between two groups.
+    pub bar: Vec<str> = []
+}
+
+@derive(Eq, Show)
+pub struct Style { pub kind: Kind, pub tones: Tones, pub sizes: Sizes, pub stands: Stands }
+
+/// The tools every style shows, with those of one-sided cuts where the program has them.
+priv fn bar_with_sides() -> Vec<str> { ["undo", "redo", "|", "split", "delete-left", "delete-right", "delete", "|", "note", "~", "zoom-out", "zoom-in"] }
+priv fn bar_plain() -> Vec<str> { ["undo", "redo", "|", "split", "delete", "|", "note", "~", "zoom-out", "zoom-in"] }
+
+pub fn style(kind: Kind) -> Style {
+    match kind {
+        .Own => own(), .Premiere => premiere(), .AfterEffects => after_effects()
+        .Resolve => resolve(), .Filmora => filmora(), .CapCut => capcut()
+    }
+}
+
+/// As the editor was before it had a frame: the timeline is where it was, to the point.
+priv fn own() -> Style {
+    Style {
+        kind: .Own, tones: Tones {}, sizes: Sizes {}
+        stands: Stands {
+            signs: false, player: false, upper_part: 0.42
+            bar: ["split", "delete", "note", "undo", "redo", "~", "play", "time", "~", "zoom-out", "zoom-in"]
+        }
+    }
+}
+
+/// Neutral greys, a blue playhead, tools in a column, the bin beside the timeline, tracks by letter.
+priv fn premiere() -> Style {
+    Style {
+        kind: .Premiere
+        tones: Tones {
+            ink: 0xdcdcdc, quiet: 0x8f8f8f, window: 0x131313, preview: 0x0a0a0a, header: 0x1b1b1b, panel: 0x1d1d1d, line: 0x0a0a0a
+            toolbar: 0x1d1d1d, ruler: 0x1d1d1d, track_even: 0x202020, track_odd: 0x1c1c1c, track_main: 0x262626, field: 0x262626
+            button: 0x2b2b2b, button_hover: 0x3a3a3a, button_pressed: 0x474747, thumb: 0x3d3d3d, thumb_hover: 0x5a5a5a
+            menu: 0x262626, menu_line: 0x444444, accent: 0x2d7fe0
+            video: 0x7c78d8, image: 0xc264b8, words: 0xb9567a, sticker: 0xc264b8, graphic: 0xb9567a, effect: 0x8a6fd0
+            sound: 0x2f9a6c, compound: 0x4f8f4f, picked: 0xf2f2f2, playhead: 0x2d8ceb, snap: 0xf2f2f2
+            state_on: 0x2d8ceb, state_off: 0x5c5c5c, tick: 0x444444, note: 0x57b86a, marked: 0x6f9fd8
+        }
+        sizes: Sizes { text: 12.0, small_text: 11.0, header_h: 36.0, tabs_h: 28.0, player_h: 34.0, tools_w: 38.0, ruler_h: 26.0, side_w: 128.0, row_h: 30.0, film_row_h: 46.0, row_gap: 2.0, clip_title_h: 16.0, control_h: 26.0, radius: 3.0, clip_radius: 2.0, menu_radius: 4.0, playhead_w: 1.0 }
+        stands: Stands {
+            upper: [Place.Settings, Place.Preview], bin_below: true, tools: .Beside, whole_bar: true, upper_part: 0.5, bin_part: 0.26, settings_part: 0.44
+            names: .Lettered, closes_gaps: false
+            bar: ["split", "delete-left", "delete-right", "delete", "note", "|", "undo", "redo", "~", "zoom-in", "zoom-out"]
+        }
+    }
+}
+
+/// Greys, thin numbered layers, the tools under the header.
+priv fn after_effects() -> Style {
+    Style {
+        kind: .AfterEffects
+        tones: Tones {
+            ink: 0xd6d6d6, quiet: 0x8a8a8a, window: 0x161616, preview: 0x0c0c0c, header: 0x1f1f1f, panel: 0x232323, line: 0x0c0c0c
+            toolbar: 0x1f1f1f, ruler: 0x232323, track_even: 0x262626, track_odd: 0x222222, track_main: 0x2b2b2b, field: 0x2b2b2b
+            button: 0x2f2f2f, button_hover: 0x3e3e3e, button_pressed: 0x4b4b4b, thumb: 0x414141, thumb_hover: 0x5e5e5e
+            menu: 0x2a2a2a, menu_line: 0x484848, accent: 0x3a8ee6
+            video: 0x5f8fb0, image: 0x8f7fb8, words: 0xb5524f, sticker: 0xb38a4a, graphic: 0x9a8f4a, effect: 0x7f7f7f
+            sound: 0x5a9e88, compound: 0xb07a94, picked: 0xffffff, playhead: 0x3a8ee6, snap: 0xffffff
+            state_on: 0x3a8ee6, state_off: 0x606060, tick: 0x484848, note: 0x7fb85a, marked: 0x7fa6d8
+        }
+        sizes: Sizes { text: 12.0, small_text: 11.0, header_h: 34.0, tabs_h: 28.0, player_h: 32.0, toolbar_h: 36.0, ruler_h: 26.0, side_w: 188.0, row_h: 22.0, film_row_h: 22.0, row_gap: 2.0, clip_title_h: 16.0, control_h: 26.0, radius: 3.0, clip_radius: 1.0, menu_radius: 4.0, playhead_w: 1.0 }
+        stands: Stands { tools: .Top, upper_part: 0.56, bin_part: 0.2, settings_part: 0.22, names: .Numbered, closes_gaps: false, bar: bar_plain() }
+    }
+}
+
+/// Blue-greys, a red playhead, the name of a clip under its pictures.
+priv fn resolve() -> Style {
+    Style {
+        kind: .Resolve
+        tones: Tones {
+            ink: 0xd9dade, quiet: 0x8c8e96, window: 0x18181c, preview: 0x0b0b0d, header: 0x202024, panel: 0x26262b, line: 0x0b0b0d
+            toolbar: 0x202024, ruler: 0x202024, track_even: 0x232327, track_odd: 0x1f1f23, track_main: 0x2a2a30, field: 0x1b1b1f
+            button: 0x303036, button_hover: 0x3f3f47, button_pressed: 0x4c4c55, thumb: 0x43434b, thumb_hover: 0x5f5f6a
+            menu: 0x2b2b31, menu_line: 0x47474f, accent: 0xd6503c
+            video: 0x4f79a3, image: 0x6b6fb0, words: 0xc9a45c, sticker: 0xb07850, graphic: 0x9c7fb0, effect: 0x8a8f9a
+            sound: 0x3f9462, compound: 0x7a5fa8, picked: 0xe8503c, playhead: 0xe8483c, snap: 0xffffff
+            state_on: 0xe8503c, state_off: 0x5d5e66, tick: 0x47474f, note: 0x4fa6d8, marked: 0x9aa4b8
+        }
+        sizes: Sizes { text: 12.0, small_text: 11.0, header_h: 36.0, tabs_h: 30.0, player_h: 34.0, toolbar_h: 38.0, ruler_h: 28.0, side_w: 150.0, row_h: 30.0, film_row_h: 54.0, row_gap: 2.0, clip_title_h: 16.0, control_h: 26.0, radius: 4.0, clip_radius: 3.0, menu_radius: 5.0, playhead_w: 1.0 }
+        stands: Stands { whole_bar: true, upper_part: 0.52, bin_part: 0.26, settings_part: 0.22, name_below: true, closes_gaps: false, bar: bar_plain() }
+    }
+}
+
+/// Near black with mint, scissors on the playhead, a wide bin.
+priv fn filmora() -> Style {
+    Style {
+        kind: .Filmora
+        tones: Tones {
+            ink: 0xe6e8ea, quiet: 0x8d949c, window: 0x121417, preview: 0x08090a, header: 0x191c20, panel: 0x1c1f24, line: 0x08090a
+            toolbar: 0x191c20, ruler: 0x1c1f24, track_even: 0x1c1f24, track_odd: 0x181b1f, track_main: 0x22262c, field: 0x24282e
+            button: 0x282c33, button_hover: 0x363b44, button_pressed: 0x434953, thumb: 0x3a3f48, thumb_hover: 0x565c68
+            menu: 0x24282e, menu_line: 0x454b55, accent: 0x34c9a6
+            video: 0x2f8f86, image: 0x4f7fb8, words: 0x7c68c8, sticker: 0xc27a3a, graphic: 0xb8588a, effect: 0xb8a03a
+            sound: 0x3f72c2, compound: 0x8f5a9c, picked: 0x4fe0bd, playhead: 0xff6a4d, snap: 0x4fe0bd
+            state_on: 0x34c9a6, state_off: 0x5a616b, tick: 0x454b55, note: 0xf0b84a, marked: 0x5fd6bd
+        }
+        sizes: Sizes { text: 12.0, small_text: 11.0, header_h: 38.0, tabs_h: 34.0, player_h: 36.0, toolbar_h: 40.0, ruler_h: 26.0, side_w: 118.0, row_h: 30.0, film_row_h: 52.0, row_gap: 4.0, clip_title_h: 16.0, control_h: 28.0, radius: 6.0, clip_radius: 4.0, menu_radius: 8.0, playhead_w: 2.0 }
+        stands: Stands { whole_bar: true, upper_part: 0.54, bin_part: 0.34, settings_part: 0.22, scissors: true, bar: bar_plain() }
+    }
+}
+
+/// Black with a cool accent, a white playhead, short track heads, the cover on the main track.
+priv fn capcut() -> Style {
+    Style {
+        kind: .CapCut
+        tones: Tones {
+            ink: 0xe9eaec, quiet: 0x8b8e96, window: 0x0f0f10, preview: 0x070708, header: 0x18181a, panel: 0x1b1b1e, line: 0x070708
+            toolbar: 0x18181a, ruler: 0x18181a, track_even: 0x18181a, track_odd: 0x18181a, track_main: 0x202024, field: 0x26262a
+            button: 0x26262a, button_hover: 0x34343a, button_pressed: 0x404047, thumb: 0x38383e, thumb_hover: 0x54545c
+            menu: 0x242428, menu_line: 0x3e3e45, accent: 0x21b8c8
+            video: 0x1f6f78, image: 0x1f6f78, words: 0xb0603a, sticker: 0xc0863a, graphic: 0x8a5cb8, effect: 0x7a52b0
+            sound: 0x2a5fa8, compound: 0x2f7f6a, picked: 0xffffff, playhead: 0xffffff, snap: 0x21d0e0
+            state_on: 0x21b8c8, state_off: 0x5c5e66, tick: 0x3e3e45, note: 0x21b8c8, marked: 0x21b8c8
+        }
+        sizes: Sizes { text: 12.0, small_text: 11.0, header_h: 40.0, tabs_h: 36.0, player_h: 38.0, toolbar_h: 38.0, ruler_h: 24.0, side_w: 104.0, row_h: 30.0, film_row_h: 58.0, row_gap: 6.0, clip_title_h: 16.0, control_h: 28.0, radius: 6.0, clip_radius: 4.0, menu_radius: 8.0, playhead_w: 1.0 }
+        stands: Stands { upper_part: 0.56, bin_part: 0.3, settings_part: 0.24, lengths: true, cover: true, bar: bar_with_sides() }
+    }
+}

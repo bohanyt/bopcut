@@ -112,6 +112,6 @@ jobs:
         run: node check/origin/check.mjs --no-main
 
       - name: Run every test
-        run: blood test tempo project core timeline picture reel editor
+        run: blood test tempo project core timeline picture reel shell editor
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db

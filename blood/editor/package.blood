@@ -8,6 +8,7 @@ Package {
         Dep { name: "tempo" },
         Dep { name: "project" },
         Dep { name: "timeline" },
+        Dep { name: "shell" },
         Dep { name: "core", allow_ffi: true },
         Dep { name: "ui", allow_ffi: true },
         Dep { name: "ui.web", allow_ffi: true },
