@@ -42,6 +42,10 @@ What it cannot do: tell two things apart that look the same, follow what looks q
 
 `shakeOf(answer)` makes the short rows that `place.stabilize` takes back as `shake`: `[time, x, y, turn, scale]`, or `[time]` where nobody knows how the picture moved. The way is smoothed there, and the drawer lays each picture where the smooth way has it (`steady` in [`web/gpu`](../gpu/README.md)): no other file is written.
 
+## The colors of one picture
+
+`colorsText({ width, height, data })` of [`colors.js`](colors.js) writes a picture of at most 64 points a side as the text that a message takes as `colors` when it answered with `"needs":["colors"]`; `colorsOf(draw, width, height, size)` makes it small first. The package [`looks`](../../looks/README.md) finds the background of a green screen in it, and the tones of a picture. The picture is that of the file, without effects.
+
 ## How exact
 
 Checked by [`blood/check/measure`](../../check/measure) on made-up films of 640 by 360 whose true ways are known, with noise, written as files and read again (workflow `blood-measure`). The largest errors, in points of those films:

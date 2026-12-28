@@ -84,3 +84,34 @@ test("a message that lacks the colors of a file gets them, and nobody sees that 
 	assert.match(await ask("nothing"), /"nothing" is no file of this project/);
 	assert.deepEqual((await readdir(outside.copies("film"))).filter((name) => name.endsWith(".part")), []);
 });
+
+test("a green screen finds the color of its background in the file, and a histogram its tones", { timeout: 60000, skip: FFMPEG.skip || (REAL ? false : "needs the real module: set CORE_WASM") }, async (t) => {
+	const [root, footage] = [await tempRoot(t), await tempRoot(t)];
+	// Somebody in grey before a green wall: by Rec. 601 when small and by Rec. 709 when large, and neither says so.
+	const stage = (name, size, matrix) => ran("-f", "lavfi", "-i", `color=c=0x10C040:s=${size}:r=10:d=1`, "-vf", `drawbox=x=iw*0.35:y=ih*0.3:w=iw*0.3:h=ih*0.7:color=0x808080:t=fill,scale=out_color_matrix=${matrix}:out_range=tv,format=yuv420p,setparams=colorspace=unknown`, "-c:v", "libx264", `${footage}/${name}.mp4`);
+	stage("small", "640x360", "bt601");
+	stage("large", "1280x720", "bt709");
+	ran("-f", "lavfi", "-i", "color=c=0x808080:s=64x36", "-frames:v", "1", `${footage}/wall.png`);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [footage] }) });
+	t.after(async () => {
+		agents.close();
+		await rooms.close();
+	});
+	const ask = async (...ops) => {
+		const got = await agents.tool("do", { ops });
+		return got.text ?? got.why;
+	};
+	await ask({ do: "new", name: "Film" }, ...["small.mp4", "large.mp4", "wall.png"].map((path) => ({ do: "media.add", path })));
+	for (const [i, media] of ["small", "large", "wall"].entries()) await ask({ do: "place", media, start: i, duration: 1, id: `${media}-clip` });
+	for (const name of ["small", "large"]) {
+		const said = await ask({ do: "looks.greenscreen", clip: `${name}-clip`, find: true });
+		const color = /^1 looks\.greenscreen: ok .*color=#([0-9a-f]{6}) found=true/.exec(said)?.[1];
+		assert.ok(color, said);
+		near([0, 2, 4].map((at) => Number.parseInt(color.slice(at, at + 2), 16)), LEAF, name);
+	}
+	assert.match(await ask({ do: "looks.greenscreen", clip: "wall-clip", find: true }), /ok .*color=#00b140 found=false/);
+	const tones = await ask({ do: "looks.histogram", clip: "wall-clip" });
+	assert.match(tones, /ok .*middle=0\.5\d*/, tones);
+});

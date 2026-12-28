@@ -92,3 +92,36 @@ test("a timeline for another program gets where its files lie, and is written be
 	also = [{ do: "text.subtitles", as: "stone", save: "My film.txt" }];
 	assert.match(await ask(write), /"My film\.txt" was not written: ./);
 });
+
+test("the timeline for another program, as its package writes it, finds the files where they lie", { timeout: 60000, skip: FFMPEG.skip || (REAL ? false : "needs the real module: set CORE_WASM") }, async (t) => {
+	const root = await tempRoot(t);
+	const footage = (await realpath(await tempRoot(t))).replaceAll("\\", "/");
+	for (const name of ["take 1.mp4", "gone.mp4"]) execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=s=64x36:r=30000/1001:d=3", "-f", "lavfi", "-i", "sine=d=3", "-ac", "2", "-c:a", "aac", `${footage}/${name}`], { windowsHide: true });
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [footage] }) });
+	t.after(async () => {
+		agents.close();
+		await rooms.close();
+	});
+	const ask = async (...ops) => {
+		const got = await agents.tool("do", { ops });
+		return got.text ?? got.why;
+	};
+	await ask({ do: "new", name: "Film", fps: 25 }, { do: "media.add", path: "take 1.mp4" }, { do: "media.add", path: "gone.mp4" }, { do: "place", media: "take-1", from: 1, duration: 2 }, { do: "place", media: "gone", duration: 1, id: "lost" }, { do: "text.caption", timeline: true, words: [["Harbour", 0.1, 0.4], ["rain", 0.4, 0.9]] });
+	await rm(`${footage}/gone.mp4`);
+	const said = await ask({ do: "handover.write", for: "premiere" });
+	assert.match(said, /^1 handover\.write: ok .*file=.*\/film\/exports\/Film premiere\.xml/, said);
+	assert.match(said, /Beside it: .*\.srt/, said);
+	const file = readFileSync(`${root}/film/exports/Film premiere.xml`, "utf8");
+	const [first, second] = file.split("<clipitem ").slice(1, 3);
+	const at = (text, name) => new RegExp(`<${name}>([^<]*)</${name}>`).exec(text)?.[1];
+	// In frames of the timeline: a second in, and two long. The file has its own rate, and where it lies.
+	assert.deepEqual(["start", "end", "in", "out", "timebase", "ntsc"].map((name) => at(first, name)), ["0", "50", "25", "75", "25", "FALSE"]);
+	const own = first.slice(first.indexOf("<file "));
+	assert.deepEqual([at(own, "timebase"), at(own, "ntsc")], ["30", "TRUE"]);
+	const address = decodeURIComponent(at(own, "pathurl"));
+	assert.ok(address.startsWith("file://localhost/") && address.endsWith(`${footage.replace(/^\//, "")}/take 1.mp4`), address);
+	assert.equal(at(second, "pathurl"), undefined, "a file that is gone has no place");
+	assert.match(said, /left=\[\{"kind":"files",.*"clips":\["lost"\]/, said);
+});
