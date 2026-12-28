@@ -1,0 +1,105 @@
+// The worker the cutouts are made in, so that the page goes on meanwhile. Whoever stops it ends the worker.
+//
+// In:  { id, do: "load", from, reader, follow, device } | { id, do: "look" | "cut", address, wish }
+//      `wish` is what `cutout.make` says it needs: kind, what, box, at, from, to, look
+// Out: { id, told: { stage, share, left } }, then { id, ok: true, got } | { id, ok: false, why, code }
+import { Film, Still } from "./film.js";
+import { Characters, Follower } from "./models.js";
+import { cut, EveryCharacter, lookAt, OneThing } from "./tasks.js";
+
+/** Reading a film and writing the mask needs threads as well, and a person goes on editing. */
+const THREADS = 2;
+
+let media = null;
+let characters = null;
+let follower = null;
+/** The file and the thing of the last message: after the first look the rest goes on with them. */
+let now = null;
+
+async function load({ from, reader, follow, device = "webgpu" }) {
+	const ort = await import("./lib/ort.webgpu.min.mjs");
+	const at = (file) => new URL(`./lib/${file}`, import.meta.url).href;
+	ort.env.wasm.wasmPaths = { mjs: at("ort-wasm-simd-threaded.asyncify.mjs"), wasm: at("ort-wasm-simd-threaded.asyncify.wasm") };
+	ort.env.wasm.numThreads = self.crossOriginIsolated ? THREADS : 1;
+	media = await import(reader);
+	const file = (model) => (name) => new URL(`${model}/${name}`, from).href;
+	characters ??= await Characters.load(ort, file("characters"), device);
+	if (follow) follower ??= await Follower.load(ort, file("follow"), device);
+	return {};
+}
+
+async function taskOf(address, { kind, what, box, at = 0 }) {
+	const key = JSON.stringify([address, what, box, at]);
+	if (now?.key === key) return now;
+	now?.film.close();
+	now = null;
+	const film = kind === "image" ? await Still.open(address) : await Film.open(media, address);
+	const task = what === "box" ? new OneThing(characters, follower, film, { left: box[0], top: box[1], width: box[2], height: box[3] }, at) : new EveryCharacter(characters, film);
+	return (now = { key, film, task, isReady: false });
+}
+
+/** Tells how far a stage is, at most five times a second, and about how many seconds of it are left. */
+function teller(id, stage) {
+	const began = performance.now();
+	let told = -Infinity;
+	return (share) => {
+		const time = performance.now();
+		if (time - told < 200 && share < 1) return;
+		told = time;
+		const took = (time - began) / 1000;
+		self.postMessage({ id, told: { stage, share: Math.max(0, Math.min(1, share)), ...(share > 0.02 && took > 2 && { left: Math.round((took * (1 - share)) / share) }) } });
+	};
+}
+
+/** The part of a file that is asked for and is there. */
+function partOf(film, { from = 0, to = 0 }) {
+	if (film.isStill) return [0, 0];
+	const part = [Math.max(from, film.first), Math.min(to, film.end)];
+	if (!(part[1] > part[0])) throw Error("There is nothing to cut out: the file has no picture at that time.");
+	return part;
+}
+
+const does = {
+	load,
+
+	/** One picture with only what would stay: a PNG that is seen through elsewhere. */
+	async look({ id, address, wish }) {
+		const state = await taskOf(address, wish);
+		const { film, task } = state;
+		const [from, to] = partOf(film, wish);
+		if (wish.what === "box") await task.find();
+		else if (!state.isReady) {
+			await task.ready(from, to, teller(id, "find"));
+			state.isReady = true;
+		}
+		const time = film.isStill ? 0 : Math.max(from, Math.min(wish.look ?? from, to - 0.001));
+		const began = performance.now();
+		const picture = await lookAt(task, film, wish.what === "box" ? (wish.at ?? 0) : time);
+		return { picture, drawn: wish.what === "box" ? task.drawn : true, took: (performance.now() - began) / 1000, width: film.width, height: film.height };
+	},
+
+	/** The mask: `{ file, from, to, width, height }`. */
+	async cut({ id, address, wish }) {
+		const state = await taskOf(address, wish);
+		const { film, task } = state;
+		const [from, to] = partOf(film, wish);
+		if (!state.isReady) {
+			await task.ready(from, to, teller(id, wish.what === "box" ? "follow" : "find"));
+			state.isReady = true;
+		}
+		return cut(media, task, film, from, to, teller(id, "cut"));
+	},
+};
+
+/** One after the other, in the order they came. */
+let line = Promise.resolve();
+
+self.onmessage = ({ data }) => {
+	line = line.then(async () => {
+		try {
+			self.postMessage({ id: data.id, ok: true, got: await does[data.do](data) });
+		} catch (error) {
+			self.postMessage({ id: data.id, ok: false, why: String(error?.message ?? error), code: error?.code ?? "" });
+		}
+	});
+};

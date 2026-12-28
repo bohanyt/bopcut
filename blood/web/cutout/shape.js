@@ -290,22 +290,22 @@ export function between(a, b, share) {
 	return { ...a, data };
 }
 
-/** The part `view` of a mask that shows `from`, `size` pixels a side: outside of it is nothing. */
-export function moved({ data, width, height }, from, view, size = width) {
-	const out = new Uint8Array(size * size);
-	const [sx, sy] = [(view.width / size / from.width) * width, (view.height / size / from.height) * height];
+/** The part `view` of a mask that shows `from`, as a mask of `w` by `h`: outside of it is nothing. */
+export function moved({ data, width, height }, from, view, w = width, h = height) {
+	const out = new Uint8Array(w * h);
+	const [sx, sy] = [(view.width / w / from.width) * width, (view.height / h / from.height) * height];
 	const [x0, y0] = [((view.left - from.left) / from.width) * width, ((view.top - from.top) / from.height) * height];
 	const at = (x, y) => (x < 0 || y < 0 || x >= width || y >= height ? 0 : data[y * width + x]);
-	for (let y = 0, i = 0; y < size; y++) {
+	for (let y = 0, i = 0; y < h; y++) {
 		const v = y0 + (y + 0.5) * sy - 0.5;
 		const top = Math.floor(v);
 		const q = v - top;
-		for (let x = 0; x < size; x++, i++) {
+		for (let x = 0; x < w; x++, i++) {
 			const u = x0 + (x + 0.5) * sx - 0.5;
 			const left = Math.floor(u);
 			const p = u - left;
 			out[i] = Math.round((at(left, top) * (1 - p) + at(left + 1, top) * p) * (1 - q) + (at(left, top + 1) * (1 - p) + at(left + 1, top + 1) * p) * q);
 		}
 	}
-	return { data: out, width: size, height: size };
+	return { data: out, width: w, height: h };
 }

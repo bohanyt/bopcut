@@ -40,7 +40,7 @@ test "twice as fast the mask runs twice as fast, and backwards it runs backwards
     assert is_mask(mask_at(c, 1.0), "m1", 3.0) && is_mask(mask_at(c, 4.0), "m2", 3.5)
     // The first picture of a clip that plays backwards is the last one of its part.
     let back = cut_out()
-    back.params.set("reversed", .Flag(true))
+    back.params.set("place.back", .Number(20.0 * TICKS))
     let first = mask_at(back, 0.0)
     let later = mask_at(back, 6.0)
     assert first.0 == "m2" && first.1 < 5.5 && first.1 > 5.45

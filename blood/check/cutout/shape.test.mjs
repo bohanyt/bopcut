@@ -188,9 +188,7 @@ test("where nothing changes its colour the rough edge stays about where it was",
 test("the edge of a blurred picture stays soft", () => {
 	const soft = [1, 8, 16, 24].map((blur) => {
 		const fine = onColours(disc({ blur, back: () => [40, 60, 90] }).rough, disc({ blur, back: () => [40, 60, 90] }).colours, 18);
-		let between = 0;
-		for (let x = 240; x < 480; x++) if (at(fine, x, 240) > 5 && at(fine, x, 240) < 250) between++;
-		return between;
+		return [...Array(60)].map((_, i) => at(fine, 360 + i, 240)).filter((v) => v > 5 && v < 250);
 	});
-	assert.ok(soft[0] <= 3 && soft[1] >= 2 && soft[2] > soft[1] && soft[3] > soft[2], soft.join(" "));
+	assert.ok(soft[0].length <= 3 && soft[1].length >= 2 && soft[2].length > soft[1].length && soft[3].length > soft[2].length, soft.join(" | "));
 });

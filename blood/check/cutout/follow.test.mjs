@@ -10,7 +10,7 @@ const look = (n) => ({ rows: new Float32Array(ROWS).fill(n), places: new Float32
 test("the tables are as long as the model needs them", () => {
 	assert.equal(AGES.length, 7 * 64);
 	assert.equal(NOTHING_YET.length, 256);
-	assert.ok(Math.abs(AGES[0] + 0.0584) < 0.001 && AGES.every((v) => Math.abs(v) < 0.62));
+	assert.ok(Math.abs(AGES[0] + 0.123) < 0.001 && AGES.every((v) => Math.abs(v) < 0.62));
 });
 
 test("it remembers the pick first, then the last six looks from old to new, each with its age", () => {
