@@ -5,6 +5,41 @@ import { FILM, SOUND, TITLES } from "../lib/page.mjs";
 import { SAMPLE } from "../lib/project.mjs";
 import { trapOnAMove } from "../lib/trap.mjs";
 
+/** Two seconds of silence as a WAV file. */
+function silence() {
+	const samples = 16000;
+	const wav = Buffer.alloc(44 + samples, 128);
+	wav.write("RIFF", 0);
+	wav.writeUInt32LE(36 + samples, 4);
+	wav.write("WAVEfmt ", 8);
+	wav.writeUInt32LE(16, 16);
+	wav.writeUInt16LE(1, 20);
+	wav.writeUInt16LE(1, 22);
+	wav.writeUInt32LE(8000, 24);
+	wav.writeUInt32LE(8000, 28);
+	wav.writeUInt16LE(1, 32);
+	wav.writeUInt16LE(8, 34);
+	wav.write("data", 36);
+	wav.writeUInt32LE(samples, 40);
+	return wav;
+}
+
+/** A picture of one colour as a BMP file. */
+function plainPicture([red, green, blue]) {
+	const [w, h] = [32, 18];
+	const bmp = Buffer.alloc(54 + w * h * 4);
+	bmp.write("BM", 0);
+	bmp.writeUInt32LE(bmp.length, 2);
+	bmp.writeUInt32LE(54, 10);
+	bmp.writeUInt32LE(40, 14);
+	bmp.writeInt32LE(w, 18);
+	bmp.writeInt32LE(h, 22);
+	bmp.writeUInt16LE(1, 26);
+	bmp.writeUInt16LE(32, 28);
+	for (let i = 54; i < bmp.length; i += 4) bmp.set([blue, green, red, 255], i);
+	return bmp;
+}
+
 /** Three tabs, and a server that stops and starts. */
 export const seconds = 150;
 
@@ -43,8 +78,9 @@ export default async function (page, check, { steps }) {
 		);
 	};
 	/** The project as a tab's module holds it: the bytes every writer has to end with. */
+	// As the server stores it: with the length of the project worked out.
 	const textOf = (tab) =>
-		tab.tab.evaluate(() => new TextDecoder().decode(editor.host().save().text));
+		tab.tab.evaluate(() => new TextDecoder().decode(editor.host().save({ length: true }).text));
 	const seenBy = (tab) => tab.tab.evaluate(() => editor.host().seen);
 	const last = async () => {
 		const response = await fetch(`${steps.address()}/${id}`);
@@ -94,6 +130,33 @@ export default async function (page, check, { steps }) {
 		return `writers ${names.join(", ")} and agent`;
 	});
 	if (!agent) return;
+
+	await check("the files of the server's project are in the bin, and their bytes come from there", async () => {
+		const own = `${id}-files`;
+		await steps.make(own, JSON.stringify(SAMPLE));
+		steps.fill(own, [
+			{ id: "f1", name: "hush.wav", kind: "audio", duration: 2, bytes: silence() },
+			{ id: "f2", name: "red.bmp", kind: "image", bytes: plainPicture([200, 30, 20]) },
+			{ id: "f3", name: "lost.mp4", kind: "video", duration: 4 },
+		]);
+		const tab = await page.another({ project: null });
+		equal(await tab.tab.evaluate((id) => editor.openShared(id), own), true, "opened");
+		await tab.settle();
+		const says = await tab.tab.locator("#bin .tile").evaluateAll((all) => all.map((one) => `${one.ariaLabel}${one.ariaDisabled ? " off" : ""}`));
+		equal(says.join("; "), "hush.wav, 0:02; red.bmp; lost.mp4, Missing off", "the bin");
+		await tab.look("server-files");
+		const red = await tab.tab.evaluate(() => {
+			const picture = document.querySelector('#bin [data-key="f2"] canvas');
+			return [...picture.getContext("2d").getImageData(64, 36, 1, 1).data.slice(0, 3)];
+		});
+		if (Math.abs(red[0] - 200) > 6 || red[1] > 40) throw Error(`the picture's colour is ${red}`);
+		await tab.tab.locator('#bin [data-key="f1"] .face').hover();
+		await tab.tab.locator('#bin [data-key="f1"] .add').click();
+		await tab.wait(250);
+		equal((await tab.report()).clips, 11, "clips after the plus");
+		tab.noErrors();
+		await tab.close();
+	});
 
 	await check("what one tab does shows in the other", async () => {
 		await page.click(490, SOUND);

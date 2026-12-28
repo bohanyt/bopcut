@@ -111,7 +111,11 @@ const MEDIA = [
 	{ id: "photo", width: 800, height: 600 },
 ];
 const WIDTHS = [10, 7, 22, 13, 4, 4, 3, 1, 5, 3, 14, 5, 1, 3, 2];
-const [SCENE, TICKS] = ["s", 60000];
+const SCENE = "s";
+const MOMENTS = [
+	["frame.json", 60000],
+	["box.json", 270000],
+];
 
 function frame(file) {
 	const wasm = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(file)), {}).exports;
@@ -129,8 +133,16 @@ function frame(file) {
 	if (handed(JSON.stringify(MEDIA), (at, size) => wasm.media_core(handle, at, size)) !== 1)
 		return fail("the module of reel can't read the facts about the files");
 	const [room, reader] = [new Room(wasm), new Reader()];
+	for (const [sample, ticks] of MOMENTS) moment(wasm, handed, handle, room, reader, sample, ticks);
+	if (handed("no such scene", (at, size) => room.fill((to, cells) => wasm.frame_core(handle, at, size, 0, to, cells))) !== null)
+		fail("a scene that is not there is not answered as such");
+	room.free();
+	wasm.close_core(handle);
+}
+
+function moment(wasm, handed, handle, room, reader, sample, ticks) {
 	const fill = () =>
-		handed(SCENE, (at, size) => room.fill((to, cells) => wasm.frame_core(handle, at, size, TICKS, to, cells)));
+		handed(SCENE, (at, size) => room.fill((to, cells) => wasm.frame_core(handle, at, size, ticks, to, cells)));
 	if (fill() !== true) return fail("the module of reel has no frame for the sample");
 	const cells = new Float64Array(wasm.memory.buffer, room.at, 38);
 	const head = { mark: cells[0], format: cells[1], kind: cells[2] };
@@ -141,15 +153,11 @@ function frame(file) {
 		if (first + rows * WIDTHS[t] !== next) fail(`table ${t} has ${rows} rows from cell ${first}, and the next begins at ${next}: its width is not ${WIDTHS[t]}`);
 	}
 	const answer = `${JSON.stringify(plain(reader.read(wasm.memory.buffer, room.at)), null, "\t")}\n`;
-	keep("frame.json", answer);
-	const expected = readFileSync(join(here, "samples/frame.json"), "utf8");
-	if (answer !== expected) fail(`the frame is not samples/frame.json. The module answers:\n${answer}`);
+	keep(sample, answer);
+	const expected = readFileSync(join(here, "samples", sample), "utf8");
+	if (answer !== expected) fail(`the frame is not samples/${sample}. The module answers:\n${answer}`);
 	if (fill() !== false) fail("the same moment again is not answered as nothing new");
-	if (handed("no such scene", (at, size) => room.fill((to, cells) => wasm.frame_core(handle, at, size, 0, to, cells))) !== null)
-		fail("a scene that is not there is not answered as such");
-	room.free();
-	wasm.close_core(handle);
-	console.log(`the frame of the sample is read at tick ${TICKS}`);
+	console.log(`the frame of the sample is read at tick ${ticks}`);
 }
 
 if (process.env.CORE_WASM) features();

@@ -1,9 +1,11 @@
 Zooms, shakes, moves over time; how a clip comes and goes.
 == animation.zoom
-Zooms in smoothly at 4 s of the video, on all but the texts. "ease" is how long going closer takes; it ends "seconds" after "from".
+Goes closer on one clip, from 4 s of the video for 3 s. It keeps its place, also in a split layout, and the others stay:
+{"do":"animation.zoom","clip":"take","from":4,"seconds":3,"amount":140,"ease":1}
+Without "clip" on all but the texts:
 {"do":"animation.zoom","from":4,"seconds":3,"amount":140,"ease":1}
-"amount" is in percent, 100 to 400. "x" and "y" are the point, 0 to 100 from the left and the top.
-To stay closer until the clip ends, move its size instead, with seconds from the start of the clip:
+"amount" is 100 to 400 percent; "x" and "y" the point, 50 is the middle.
+To make the clip itself larger, in seconds from its start:
 {"do":"animation.keys","clip":"take","set":"scale","keys":[[4,1,"ease-in-out"],[5,1.4]]}
 == animation.keys
 Moves a setting: "keys" are [seconds from the start of the clip, value, curve to the next]. "set": x, y (pixels), scale (1 is as it is), turn, opacity, volume.
@@ -26,8 +28,6 @@ Moves a clip softly all the time it shows. "how": float, rock or pulse.
 At random instead, "amount" to each side:
 {"do":"animation.wiggle","clip":"hook","set":"turn","amount":3}
 {"do":"animation.stop","clip":"hook"}
-== animation.attach
-A clip goes, turns and grows with another one:
-{"do":"animation.attach","clip":"hook","to":"box"}
-Or one setting goes as that of another clip, "delay" seconds later:
+== animation.follow
+One setting goes as that of another clip, "delay" seconds later. For all of a clip there is place.attach.
 {"do":"animation.follow","clip":"dot","set":"x","to":"box","delay":0.1}

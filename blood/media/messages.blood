@@ -71,9 +71,9 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
     for f in b.files { names.push(f.name.clone()) }
     let name = free_name(safe_name(wanted), names)
     let kind = feature.text(ask, "kind")? ?? kind_by_name(name)
-    if kind != "video" && kind != "image" && kind != "audio" { return feature.refuses("\"kind\" is video, image or audio. Leave it out, and the ending of the name says it.") }
+    if kind != "video" && kind != "image" && kind != "audio" && kind != "model" { return feature.refuses("\"kind\" is video, image, audio or model (3D). Leave it out, and the ending of the name says it.") }
     let duration = feature.number(ask, "duration")?
-    if kind != "image" {
+    if kind != "image" && kind != "model" {
         let long = duration ?? 0.0
         if !(long > 0.0) { return feature.refuses("The length of \"${name}\" is not known. Send \"duration\" in seconds, as \"duration\":62.5.") }
     }
@@ -103,15 +103,27 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
     keeps(b, mut v)
 }
 
+/// The second of its file a clip shows at a moment of the timeline, on the picture that is shown there.
+priv fn second_of(c: project.Clip, at: f64, fps: tempo.Rate) -> Option<f64> {
+    if !at.is_finite() || std.f64.abs(at) > 1000000.0 { return .None }
+    let time = fps.grid().nearest(tempo.Time.seconds(at))
+    if time < c.start || time >= c.end() { return .None }
+    .Some(timeline.media_time(c, time).to_seconds())
+}
+
 /// The file a clip plays, and what is known of it. The clip is looked for in the scene that is open, then in
 /// every other one.
+/// With `"at"`, a moment of the timeline while the clip plays, `"second"` is the moment of the file it shows then.
 priv fn file_of(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let b = bin_of(ask)
     let id = feature.text(ask, "clip")? ?? return feature.refuses("\"clip\" is missing. Send the id of a clip, as \"clip\":\"a1\": agent.read lists them.")
+    let at = feature.number(ask, "at")?
     let played = ""
+    let second: Option<f64> = .None
     if feature.scene_of(ask, p) is .Some(s) {
         if s.clip(id) is .Some(c) {
             if c.media() is .Some(m) { played = m.to_owned() }
+            if at is .Some(moment) { second = second_of(c, moment, p.settings.fps) }
         }
     }
     if played.is_empty() {
@@ -126,6 +138,7 @@ priv fn file_of(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     if played.is_empty() { return feature.refuses("No clip \"${id}\" plays a file. Send the id of a video, an image or a sound: agent.read lists them.") }
     let v = feature.Values.new()
     v.text("media", played)
+    if second is .Some(moment) { v.number("second", moment) }
     if place_of(b, played) is .Some(i) {
         v.text("name", b.files[i].name)
         v.text("kind", b.files[i].kind)

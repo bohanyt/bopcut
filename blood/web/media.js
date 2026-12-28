@@ -12,6 +12,8 @@ const files = new Map();
 export const media = {
 	/** Goes up with every new file. */
 	changes: 0,
+	/** Files of the project that are not where they were, as `{ id, name }`. */
+	gone: [],
 	/** `{ info, what, url?, paint?, film }` of a file. */
 	get: (id) => files.get(id),
 	all: () => [...files.values()],
@@ -45,5 +47,7 @@ export const media = {
 			if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
 		}
 		files.clear();
+		media.gone = [];
+		media.changes++;
 	},
 };

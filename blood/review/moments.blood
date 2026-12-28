@@ -28,7 +28,7 @@ priv fn moments_json(all: Vec<Moment>) -> str {
 priv fn moments_of(p: project.Project, media: str) -> Vec<Moment> {
     let out: Vec<Moment> = []
     let k = kept(p, "${MOMENTS}${media}") ?? return out
-    let doc = std.json.Doc.parse(k.text) catch { _bad => return out }
+    let doc = std.json.Doc.parse(k) catch { _bad => return out }
     let list = doc.root()
     if !list.is_array() { return out }
     let items = list.elems()
@@ -74,7 +74,6 @@ priv fn length_of(ask: std.json.DocNode, p: project.Project, media: str) -> Opti
 /// person rejected, kept or used stays, and is not proposed again. A person's are kept for later.
 priv fn propose(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "media clip length items")?
-    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let media = file_in(ask, p)?
     let whole = length_of(ask, p, media)?
     let person = is_person(ask)?
@@ -119,13 +118,11 @@ priv fn propose(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     // The first that were rejected make room, never what the person kept or used.
     while all.len() > MOST_KEPT { if all.find_index({ m => m.state == "rejected" }) is .Some(k) { let _ = try all.remove(k) } else { break } }
     let key = "${MOMENTS}${media}"
-    let wish = ""
-    for id in clips_of(s) { if wish.is_empty() { if s.clip(id) is .Some(c) { if c.media() is .Some(m) { if m == media { wish = id.clone() } } } } }
     let v = feature.Values.new()
     v.json("moments", list_json(ids))
     if repeated > 0 { v.count("repeated", repeated) }
     if ids.is_empty() { fail stop("The person saw these moments before. Send others: review.moments lists what became of them.") }
-    step(if person { "Keep for later" } else { "Propose moments" }, keep_text(p, key, moments_json(all), home_for(p, s, wish)?), v)?
+    step(if person { "Keep for later" } else { "Propose moments" }, keep_text(p, key, moments_json(all)), v)?
 }
 
 /// The moments of a recording, or of all, a line each with what became of them.
@@ -185,7 +182,7 @@ priv fn mark_moment(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     let v = feature.Values.new()
     v.text("moment", m.id)
     v.text("as", to)
-    step("Mark moment", keep_text(p, "${MOMENTS}${f.media}", moments_json(f.all), ("", "")), v)?
+    step("Mark moment", keep_text(p, "${MOMENTS}${f.media}", moments_json(f.all)), v)?
 }
 
 /// Puts a moment on the timeline: at the end of the main track, or at `"at"`. `"start"` and `"end"` use other ends.
@@ -194,6 +191,7 @@ priv fn use_moment(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let f = moment_in(ask, p)?
     let m = f.all[f.index].clone()
+    if m.state == "rejected" && !is_person(ask)? { fail stop("The person rejected the moment \"${m.id}\" (${m.title}). Use another one: review.moments lists them.") }
     let whole = length_of(ask, p, f.media)?
     let start = number_in(ask, "start")? ?? m.start
     let end = number_in(ask, "end")? ?? m.end
@@ -224,7 +222,7 @@ priv fn use_moment(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let id = timeline.new_clips(edits)[0].clone()
     f.all[f.index].state = "added"
     f.all[f.index].used = if start == m.start && end == m.end { "" } else { "${num(start)}-${num(end)}" }
-    edits.append_move(keep_text(p, "${MOMENTS}${f.media}", moments_json(f.all), ("", "")))
+    edits.append_move(keep_text(p, "${MOMENTS}${f.media}", moments_json(f.all)))
     let v = feature.Values.new()
     v.text("clip", id)
     step("Add moment", edits, v)?

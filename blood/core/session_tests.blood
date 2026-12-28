@@ -344,6 +344,47 @@ test "messages between begin and end are one step: each sees the one before, and
     assert saved(mut s) == before
 }
 
+/// `sample`, with clips of a second each.
+priv fn in_seconds() -> str {
+    let p = project.open(sample()) catch { _bad => return "" }
+    for i in 0..3 {
+        p.scenes[0].tracks.main.clips[i].start = tempo.Time.seconds(i.to_i64().to_f64())
+        p.scenes[0].tracks.main.clips[i].duration = tempo.Time.seconds(1.0)
+    }
+    project.save(p)
+}
+
+test "an agent's step on a clip that waits for the person's review is refused, whatever package it is of" {
+    let a = writer("agent-first", in_seconds())
+    let note = line(a.ask(r#"{"v":1,"do":"review.note","text":"Too much?","clip":"c1","review":true}"#))
+    assert note.contains(r#""got":{"note":"n1","holds":"c1"}"#)
+    let before = saved(mut a)
+    let no = line(a.ask(r#"{"v":1,"do":"example.nudge","clip":"c1","by":4000}"#))
+    assert no.starts_with(r#"{"v":1,"ok":false,"kind":"refused","why":"\"c1\" is staged for the person's review (note n1)"#) && no.ends_with(r#""same":true}"#)
+    assert line(a.ask(r#"{"v":1,"do":"agent.delete","clip":"c1","over":true}"#)) == no
+    assert saved(mut a) == before
+    // In a list that is one step too, and the rest of the list stands.
+    let _ = a.ask(r#"{"v":1,"do":"begin","label":"Two"}"#)
+    assert line(a.ask(r#"{"v":1,"do":"example.nudge","clip":"c2","by":4000}"#)).contains(r#""ok":true"#)
+    assert line(a.ask(r#"{"v":1,"do":"example.nudge","clip":"c1","by":4000}"#)) == no
+    assert line(a.ask(r#"{"v":1,"do":"end"}"#)).contains(r#""ok":true"#)
+    let _ = a.ask(r#"{"v":1,"do":"undo"}"#)
+    // What is before it may go, and it goes along with its note.
+    assert rest(a.ask(r#"{"v":1,"do":"review.notes"}"#)).starts_with("n1 at 1-2 ")
+    assert line(a.ask(r#"{"v":1,"do":"agent.delete","clip":"c0","ripple":true}"#)).contains(r#""ok":true"#)
+    assert rest(a.ask(r#"{"v":1,"do":"review.notes"}"#)).starts_with("n1 at 0-1 ")
+    let _ = a.ask(r#"{"v":1,"do":"undo"}"#)
+    assert saved(mut a) == before
+    // A person's page, and what the person told the agent to do.
+    let page = writer("tab", before)
+    assert line(page.ask(r#"{"v":1,"do":"agent.delete","clip":"c1"}"#)).contains(r#""ok":true"#)
+    assert line(a.ask(r#"{"v":1,"do":"example.nudge","clip":"c1","by":4000,"person":true}"#)).contains(r#""ok":true"#)
+    let _ = a.ask(r#"{"v":1,"do":"undo"}"#)
+    // Once it is answered the clip is free.
+    assert line(a.ask(r#"{"v":1,"do":"review.keep","note":"n1","person":true}"#)).contains(r#""ok":true"#)
+    assert line(a.ask(r#"{"v":1,"do":"example.nudge","clip":"c1","by":4000}"#)).contains(r#""ok":true"#)
+}
+
 test "a feature package refuses in one line that says what to send, and a message nobody knows is no call" {
     let s = writer("tab", sample())
     let before = saved(mut s)

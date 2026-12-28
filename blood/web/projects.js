@@ -75,8 +75,45 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	shared = { id, base };
 	use(host);
 	media.clear();
+	await takeFiles();
 	return true;
 }
+
+/**
+ * Takes the files of the server's project that this tab does not have yet: their names and lengths.
+ * The bytes come when something shows or plays them. An older server has no list, and the bin is empty then.
+ */
+async function takeFiles() {
+	const from = shared;
+	if (!from) return;
+	const address = `${from.base.replace(/[^/]*$/, "media")}/${encodeURIComponent(from.id)}`;
+	let files = [];
+	try {
+		const response = await fetch(address, { cache: "no-store" });
+		if (response.ok) files = (await response.json()).files ?? [];
+	} catch {
+		// The seat says that the server can't be reached.
+	}
+	if (from !== shared) return;
+	const gone = files.filter((file) => file.missing);
+	if (String(gone.map((file) => file.id)) !== String(media.gone.map((file) => file.id))) {
+		media.gone = gone;
+		media.changes++;
+	}
+	addFiles(
+		files
+			.filter((file) => !file.missing && !media.get(file.id))
+			.map(({ id, name, kind, duration }) => ({
+				id,
+				name,
+				what: kind === "audio" ? "sound" : kind,
+				seconds: duration,
+				url: new URL(`${address}/${encodeURIComponent(id)}`, location.href).href,
+			})),
+	);
+}
+// An agent or another tab can have brought files in meanwhile.
+window.addEventListener("focus", takeFiles);
 
 /** This tab's name among the writers of a project. It stays the same when the page loads again. */
 function writerName(id) {

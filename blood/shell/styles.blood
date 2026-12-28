@@ -122,6 +122,8 @@ pub struct Stands {
     pub player: bool = true
     /// The preview has its name over it, like the other places.
     pub preview_name: bool = true
+    /// The numbers of a panel stand without a box, in the colour of what can be changed.
+    pub plain_numbers: bool = false
     /// A bar under the preview to look through the whole video.
     pub whole_bar: bool = false
     /// How much of the window's height the header and the upper row take, and how much of the row's width
@@ -184,7 +186,7 @@ priv fn premiere() -> Style {
         }
         sizes: Sizes { text: 12.0, small_text: 11.0, header_h: 36.0, tabs_h: 28.0, player_h: 34.0, tools_w: 38.0, ruler_h: 26.0, side_w: 128.0, row_h: 30.0, film_row_h: 46.0, row_gap: 2.0, clip_title_h: 16.0, control_h: 26.0, radius: 3.0, clip_radius: 2.0, menu_radius: 4.0, playhead_w: 1.0 }
         stands: Stands {
-            upper: [Place.Settings, Place.Preview], bin_below: true, tools: .Beside, whole_bar: true, upper_part: 0.5, bin_part: 0.26, settings_part: 0.44
+            upper: [Place.Settings, Place.Preview], bin_below: true, tools: .Beside, whole_bar: true, plain_numbers: true, upper_part: 0.5, bin_part: 0.26, settings_part: 0.44
             names: .Lettered, closes_gaps: false
             bar: ["split", "delete-left", "delete-right", "delete", "note", "|", "undo", "redo", "~", "zoom-in", "zoom-out"]
         }
@@ -205,7 +207,7 @@ priv fn after_effects() -> Style {
             state_on: 0x3a8ee6, state_off: 0x606060, tick: 0x484848, note: 0x7fb85a, marked: 0x7fa6d8
         }
         sizes: Sizes { text: 12.0, small_text: 11.0, header_h: 34.0, tabs_h: 28.0, player_h: 32.0, toolbar_h: 36.0, ruler_h: 26.0, side_w: 188.0, row_h: 22.0, film_row_h: 22.0, row_gap: 2.0, clip_title_h: 16.0, control_h: 26.0, radius: 3.0, clip_radius: 1.0, menu_radius: 4.0, playhead_w: 1.0 }
-        stands: Stands { tools: .Top, upper_part: 0.56, bin_part: 0.2, settings_part: 0.22, names: .Numbered, closes_gaps: false, bar: bar_plain() }
+        stands: Stands { tools: .Top, plain_numbers: true, upper_part: 0.56, bin_part: 0.2, settings_part: 0.22, names: .Numbered, closes_gaps: false, bar: bar_plain() }
     }
 }
 

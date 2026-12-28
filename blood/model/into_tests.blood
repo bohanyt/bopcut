@@ -1,0 +1,133 @@
+namespace model
+
+/// Where a flat clip's middle is in the picture of the scene, and how large it looks.
+priv fn pictured(c: project.Client, id: str, time: f64) -> Point {
+    for s in c.project.scenes {
+        if !s.is_3d() || s.clip(id).is_none() { continue }
+        let k = clip(c, id)
+        let frame = frame_of(c.project, s)
+        let view = shown_of(s, CAMERA, tempo.Time.ZERO) ?? continue
+        let e = eye_of(clip(c, view), frame, tempo.Time.ZERO)
+        let at = point_of(k, seconds(time))
+        let near = e.zoom / eye_depth(e, at)
+        let spot = eye_seen(e, at, near)
+        return Point { x: spot.x, y: spot.y, z: near * now_of(k, "transform.scaleX", seconds(time)) }
+    }
+    Point { x: -9999.0, y: 0.0, z: 0.0 }
+}
+
+priv fn close_to(a: Point, x: f64, y: f64, size: f64) -> bool { std.f64.abs(a.x - x) < 0.5 && std.f64.abs(a.y - y) < 0.5 && std.f64.abs(a.z - size) < 0.005 }
+
+/// The film with the title and the video moved, and the model seen from a side.
+priv fn staged() -> project.Client {
+    let c = film()
+    let _ = send(mut c, "camera", r#"{"clip":"robot","orbit":35,"up":20,"roll":12,"distance":5}"#)
+    let edits: Vec<project.Edit> = []
+    for (id, key, x) in placed() { edits.push(project.Edit.set_param("s", id, key, .Some(.Number(x)))) }
+    let _ = try c.run("Place", edits, .Strict)
+    c
+}
+
+priv fn placed() -> Vec<(str, str, f64)> { [("title", "transform.positionX", 300.0), ("title", "transform.positionY", -200.0), ("title", "transform.scaleX", 0.8), ("title", "transform.rotate", 25.0), ("bg", "transform.positionY", 40.0), ("robot", "transform.positionX", 250.0)] }
+
+test "a point of the picture and the point in the space are each other's" {
+    let e = new_eye(project.Size { width: 1920.0, height: 1080.0 }, Point { x: 30.0, y: -50.0, z: 20.0 }, 35.0, 20.0, 12.0, 5.0, 50.0)
+    let p = eye_spot(e, 250.0, -80.0, 1700.0)
+    assert near(eye_depth(e, p), 1700.0)
+    let back = eye_seen(e, p, e.zoom / 1700.0)
+    assert near(back.x, 250.0) && near(back.y, -80.0)
+}
+
+test "clips that go into a scene stay where they were in the picture, behind the model and in front of it" {
+    let c = staged()
+    assert send(mut c, "scene", r#"{"clips":["robot","title","bg"],"id":"stage"}"#).starts_with("ok ")
+    assert number(c, "stage-camera", "cameraOrbit") == 35.0 && number(c, "stage-camera", "cameraDistance") == 5.0
+    assert close_to(pictured(c, "title", 0.0), 300.0, -200.0, 0.8) && close_to(pictured(c, "bg", 0.0), 0.0, 40.0, 1.0)
+    let hero = pictured(c, "robot", 0.0)
+    assert std.f64.abs(hero.x - 250.0) < 0.5 && std.f64.abs(hero.y) < 0.5
+    assert number(c, "title", "transform.rotateY") == 35.0 && number(c, "title", "transform.rotateX") == 20.0 && number(c, "title", "transform.rotate") == 13.0
+    // Before the model and behind it, as the tracks were.
+    let e = eye_of(clip(c, "stage-camera"), project.Size { width: 1920.0, height: 1080.0 }, tempo.Time.ZERO)
+    let depth: Vec<f64> = [eye_depth(e, point_of(clip(c, x), tempo.Time.ZERO)) for x in ["title", "robot", "bg"]]
+    assert depth[0] < depth[1] && depth[1] < depth[2]
+}
+
+test "a clip that moves goes the same way in the scene" {
+    let c = staged()
+    let _ = send(mut c, "place", r#"{"clip":"robot","x":-100,"at":1,"seconds":2}"#)
+    let keyed = project.Channel { keys: [
+        project.Keyframe { id: "a", time: seconds(0.0), value: .Number(-400.0), segment: .Some("linear") },
+        project.Keyframe { id: "b", time: seconds(4.0), value: .Number(500.0), segment: .Some("linear") },
+    ] }
+    let _ = try c.run("Move", [project.Edit.set_clip("s", "bg", .Animation(project.AnimationChange { path: "transform.positionX", channels: .Some(.One(keyed)) }))], .Strict)
+    let _ = send(mut c, "scene", r#"{"clips":["robot","title","bg"],"id":"stage"}"#)
+    assert close_to(pictured(c, "bg", 0.0), -400.0, 40.0, 1.0) && close_to(pictured(c, "bg", 2.0), 50.0, 40.0, 1.0) && close_to(pictured(c, "bg", 4.0), 500.0, 40.0, 1.0)
+    assert std.f64.abs(pictured(c, "robot", 0.5).x - 250.0) < 0.5 && std.f64.abs(pictured(c, "robot", 3.5).x + 100.0) < 0.5
+    // In step still: as many keys as before.
+    for a in clip(c, "bg").animations { if a.channels is .One(channel) { assert channel.keys.len() == 2 } }
+}
+
+test "the light and the shadow of the first model come along" {
+    let c = film()
+    let _ = send(mut c, "light", r##"{"clip":"robot","shadow":"ground","color":"#ff8800","strength":3,"around":0.2}"##)
+    let _ = send(mut c, "scene", r#"{"clips":["robot","title","bg"],"id":"stage"}"#)
+    assert text(c, "stage-light", "lightColor") == "#ff8800" && number(c, "stage-light", "lightIntensity") == 3.0 && clip(c, "stage-light").params.flag("lightShadow") == .Some(true)
+    assert text(c, "stage-ambient", "lightKind") == "ambient" && number(c, "stage-ambient", "lightIntensity") == 0.2
+    assert text(c, "stage-ground", "groundShow") == "shadow" && clip(c, "bg").params.flag("transform.receiveShadow") == .Some(false)
+}
+
+test "without a model they stay as they are, with a camera that sees the canvas" {
+    let c = film()
+    let before = clip(c, "title")
+    let _ = send(mut c, "scene", r#"{"clips":["title","bg"],"id":"stage"}"#)
+    assert clip(c, "title").params == before.params && clip(c, "stage-camera").params.is_empty() && clip(c, "stage-light").id == ""
+}
+
+test "a scene laid flat as it was seen is what it was before" {
+    let c = staged()
+    let _ = send(mut c, "scene", r#"{"clips":["robot","title","bg"],"id":"stage"}"#)
+    assert send(mut c, "scene", r#"{"clip":"stage","space":"flat","seen":true}"#).starts_with("ok ")
+    assert clip(c, "stage-camera").id == "" && clip(c, "stage-light").id == ""
+    for (id, key, x) in placed() { assert std.f64.abs(number(c, id, key) - x) < 0.5 }
+    let k = clip(c, "title")
+    assert k.params.get_view("transform.positionZ").is_none() && k.params.get_view("transform.rotateY").is_none()
+    assert number(c, "robot", "cameraOrbit") == 35.0 && near(number(c, "robot", "cameraDistance"), 5.0)
+}
+
+test "letters in 3D that their own camera saw from the side turn as far, and back" {
+    let c = film()
+    let params: Vec<(str, f64)> = [("cameraOrbit", 35.0), ("cameraElevation", 20.0), ("cameraRoll", 12.0), ("transform.rotate", 15.0)]
+    let edits: Vec<project.Edit> = [project.Edit.set_param("s", "title", "text3d.enabled", .Some(.Flag(true)))]
+    for (key, x) in params { edits.push(project.Edit.set_param("s", "title", key, .Some(.Number(x)))) }
+    let _ = try c.run("Letters", edits, .Strict)
+    let _ = send(mut c, "scene", r#"{"clips":["title"],"id":"stage"}"#)
+    let k = clip(c, "title")
+    assert k.params.get_view("cameraOrbit").is_none() && k.params.number("transform.rotateY") != .Some(0.0)
+    // As its own camera saw it: the turn of the letters in the scene is that camera's, the other way round.
+    let stands = turn_of(radians(k.params.number("transform.rotateY") ?? 0.0), radians(k.params.number("transform.rotateX") ?? 0.0), 0.0 - radians(k.params.number("transform.rotate") ?? 0.0))
+    let was = turn_after(turn_of(0.0, 0.0, 0.0 - radians(15.0)), turn_back(turn_of(radians(35.0), radians(20.0), radians(12.0))))
+    for i in 0..9 { assert near(stands.m[i], was.m[i]) }
+    assert number(c, "stage-light", "lightIntensity") == 3.5 && number(c, "stage-ambient", "lightIntensity") == 1.2
+    let _ = send(mut c, "scene", r#"{"clip":"stage","space":"flat","seen":true}"#)
+    // The roll of the camera and the turn of the clip are one number.
+    assert near(number(c, "title", "cameraOrbit"), 35.0) && near(number(c, "title", "cameraElevation"), 20.0) && near(number(c, "title", "transform.rotate"), 27.0)
+}
+
+test "a place that jumps in one direction while it glides in the other does so in the scene" {
+    let c = staged()
+    let held = project.Channel { keys: [
+        project.Keyframe { id: "a", time: seconds(0.0), value: .Number(-200.0), segment: .Some("step") },
+        project.Keyframe { id: "b", time: seconds(1.0), value: .Number(100.0), segment: .Some("step") },
+    ] }
+    let glides = project.Channel { keys: [
+        project.Keyframe { id: "c", time: seconds(0.5), value: .Number(100.0), segment: .Some("linear") },
+        project.Keyframe { id: "d", time: seconds(3.4), value: .Number(-300.0), segment: .Some("linear") },
+    ] }
+    let _ = try c.run("Move", [
+        project.Edit.set_clip("s", "bg", .Animation(project.AnimationChange { path: "transform.positionX", channels: .Some(.One(held)) })),
+        project.Edit.set_clip("s", "bg", .Animation(project.AnimationChange { path: "transform.positionY", channels: .Some(.One(glides)) })),
+    ], .Strict)
+    let was = clip(c, "bg")
+    let _ = send(mut c, "scene", r#"{"clips":["robot","bg"],"id":"stage"}"#)
+    for time in [0.0f64, 0.4, 0.99, 1.0, 1.7, 3.2, 4.0] { assert close_to(pictured(c, "bg", time), now_of(was, "transform.positionX", seconds(time)), now_of(was, "transform.positionY", seconds(time)), 1.0) }
+}

@@ -96,6 +96,16 @@ priv fn write_edit(mut w: Writer, e: Edit) {
             // Which one was open before is no part of the judgement: two writers may each open another.
             if !w.bare { put_text(mut w, "id", id) }
         }
+        .SetData { to } => {
+            start_edit(mut w, "setData")
+            put_text(mut w, "key", to.key)
+            // As for a setting of a clip: no "to" takes it away.
+            if to.value is .Some(value) {
+                put_key(mut w, "to")
+                write_value(mut w, value)
+            }
+            put_index(mut w, "at", to.at)
+        }
         .In { scene, edit } => write_scene_edit(mut w, scene, edit),
     }
     w.out.push_byte('}')
@@ -399,6 +409,10 @@ priv fn step_text(s: Step, edits: str, back: str) -> str {
     w.out.push_str("${s.seq}")
     put_key(mut w, "base")
     w.out.push_str("${s.base}")
+    if s.after > 0 {
+        put_key(mut w, "after")
+        w.out.push_str("${s.after}")
+    }
     put_text(mut w, "label", s.label)
     put_text(mut w, "mode", if s.mode is .Forced { "forced" } else { "strict" })
     match s.origin {

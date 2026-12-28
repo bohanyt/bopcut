@@ -65,8 +65,9 @@ pub enum Msg {
     ShowAt { part: f32, start: bool }
     /// The menus of the header, and closing the list of shortcuts or the page of projects.
     OpenGear, OpenProject, CloseOverlay
-    /// A tab of the bin.
+    /// A tab of the bin, and one beside the preview by its feature.
     OpenTab(u64)
+    OpenSettings(str)
     News(News)
 }
 
@@ -92,6 +93,8 @@ pub struct Editor {
     pub work: project.Client
     /// Takes the calls. It holds the project only during one.
     session: core.Session = core.Session.new()
+    /// Takes the questions that change nothing, see `Editor.read`.
+    reader: core.Session = core.Session.new()
     /// What stands in `work` during a call.
     spare: Option<project.Client> = .None
     /// The calls the editor made that the page did not take yet.
@@ -108,6 +111,13 @@ pub struct Editor {
     /// page of projects are open, and the tool that waits for its new key.
     pub held_line: Option<shell.Line> = .None
     pub tab: str = "media"
+    /// What the open panels show, for whom they were asked, the features that have none, the tab beside the
+    /// preview that was opened last, and whether a slider of a panel is held.
+    pub panels: Vec<Panel> = []
+    panels_for: str = ""
+    silent: Vec<str> = []
+    settings_tab: str = ""
+    sliding: bool = false
     pub shortcuts: bool = false
     pub projects: bool = false
     key_for: str = ""
@@ -277,6 +287,8 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
             // Never the number the page saw last: it lays everything out again.
             s.laid_rev = std.num.max(s.laid_rev, laid) + 1
         }
+        .Panel { place, feature, does, key, text, held } => s.panel_did(Did { place, feature, does, key, text, held })
+        .Tile { feature, key, x, y } => s.panel_drop(feature, key, x, y)
         .Note { text } => s.note = move text
         .Settings { text } => s.settle_in(shell.read_settings(text))
         .Key { key } => s.take_key(key)
@@ -395,6 +407,7 @@ impl ui.App<Msg> for Editor {
             .OpenProject => s.menu = .Some(Menu { about: .Project, x: s.theme.menu_edge, y: s.theme.header_h })
             .CloseOverlay => s.close_overlay()
             .OpenTab(k) => { if k < shell.tabs_in(s.settings.kind, .Bin).len() { s.tab = shell.tabs_in(s.settings.kind, .Bin)[k].feature.clone() } }
+            .OpenSettings(feature) => s.settings_tab = feature.clone()
             .DialogText(text) => s.dialog_text(text)
             .DialogDone => s.name_track()
             .DialogClose => s.dialog = .None

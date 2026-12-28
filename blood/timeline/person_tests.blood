@@ -28,7 +28,8 @@ test "an action marks what it was asked to change, and nothing that follows or c
         let how = closing(ripple)
         assert marks(after(s, trim_end(s, how, mut fresh(), ["a"], sec(-1.0))?)?) == "a: duration"
         assert marks(after(s, trim_start(s, how, mut fresh(), ["d"], sec(0.5))?)?) == "d: duration start trimStart"
-        assert marks(after(s, move_clips(s, how, mut fresh(), ["d"], sec(8.0), .None)?)?) == "d: start"
+        // The last clip of a main track that closes gaps stays at its end.
+        assert marks(after(s, move_clips(s, how, mut fresh(), ["d"], sec(8.0), .None)?)?) == if ripple == .Main { "" } else { "d: start" }
         assert marks(after(s, move_clips(s, how, mut fresh(), ["p"], sec(0.0), .Some(.New { at: .First }))?)?) == "p: track"
         assert marks(after(s, delete(s, how, mut fresh(), ["a"])?)?) == ""
         assert marks(after(s, set_speed(s, how, mut fresh(), ["a"], at_rate(2.0))?)?) == "a: duration retime"

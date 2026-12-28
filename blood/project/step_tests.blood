@@ -150,6 +150,26 @@ test "a writer is not stopped because another one edits something else" {
     assert agree(r) && told(r.sides[1]) == ""
 }
 
+test "a writer that opens the project later meets a clip made since as the one it is" {
+    let r = room(samples.EVERYTHING, 1)?
+    let c = Clip { id: "new", content: .Sound("m"), start: tempo.Time { ticks: 9_000_000 }, duration: tempo.Time { ticks: 100 } }
+    assert act(mut r.sides[0], "Add", [Edit.insert_clip("s-main", "t-audio", c, .None)], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    assert act(mut r.sides[0], "Hide", [Edit.set_clip("s-main", "new", .Hidden(true))], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 2, overwrote: [] })
+    settle(mut r)
+    // It has the clip from the stored text, where nothing says any more how it was made.
+    r.sides.push(Side { c: Client.new(open(save(r.log.project))?, "late", 2, 1) })
+    let edits: Vec<Edit> = []
+    if r.sides[1].c.project.scene("s-main") is .Some(its) {
+        let whole = its.to_owned()
+        whole.name = "Again"
+        edits.push(.ReplaceScene { id: "s-main", scene: Box.new(move whole) })
+    }
+    assert act(mut r.sides[1], "Again", move edits, .Strict)
+    assert serve(mut r, 1) == .Some(.Accepted { number: 3, overwrote: [] })
+}
+
 test "a clip that went to another track: a change of a field lands, a move or a removal doesn't" {
     let r = room(samples.EVERYTHING, 4)?
     assert act(mut r.sides[0], "Move up", [Edit.move_clip("s-main", "c-effect", "t-graphic", .None)], .Strict)
@@ -470,13 +490,50 @@ test "one writer deletes a clip of the main track while another trims the next: 
     assert agree(q) && !main_closed(q.log.project)
 }
 
-test "the first clip of the main track goes and the rest stays: refused where gaps close, taken where they stay open" {
+test "a writer that nobody came between may leave a gap where gaps close, and an old gap is no new one" {
+    let r = room(samples.EVERYTHING, 2)?
+    closes_gaps(mut r)
+    assert act(mut r.sides[0], "Delete", [Edit.remove_clip("s-main", "c-image")], .Strict)
+    // Its second step is made before the log answered the first, and is as good.
+    assert act(mut r.sides[0], "Name", [rename("c-video", "One")], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    assert serve(mut r, 0) == .Some(.Accepted { number: 2, overwrote: [] })
+    settle(mut r)
+    assert agree(r) && !main_closed(r.log.project)
+    // The second writer changes something else meanwhile. What the first one does closes no less than before.
+    assert act(mut r.sides[1], "Name", [rename("c-video", "Two")], .Strict)
+    assert act(mut r.sides[0], "Trim", ripple_trim(r.sides[0].c.project, "c-video", at(20000)), .Strict)
+    assert serve(mut r, 1) == .Some(.Accepted { number: 3, overwrote: [] })
+    assert serve(mut r, 0) == .Some(.Accepted { number: 4, overwrote: [] })
+    settle(mut r)
+    assert agree(r)
+}
+
+test "a step built on one the log refused is judged as one that knows too little" {
+    let r = room(samples.EVERYTHING, 2)?
+    closes_gaps(mut r)
+    assert act(mut r.sides[1], "Delete", ripple_delete(r.sides[1].c.project, "c-video"), .Forced)
+    assert act(mut r.sides[0], "Delete", ripple_delete(r.sides[0].c.project, "c-video"), .Strict)
+    assert serve(mut r, 1) == .Some(.Accepted { number: 1, overwrote: [] })
+    let refused = why_refused(serve(mut r, 0))
+    assert refused != "not refused"
+    settle(mut r)
+    assert agree(r) && main_closed(r.log.project)
+    // It heard the answer: what it makes now it knows.
+    assert act(mut r.sides[0], "Delete", [Edit.remove_clip("s-main", "c-image")], .Strict)
+    assert why_refused(serve(mut r, 0)) == "not refused"
+    // By hand: a step that says it is built on a refused one, and leaves the track starting late.
+    let blind = Step { writer: "w0", seq: 3, base: 2, after: 1, mode: .Forced, edits: [Edit.set_clip("s-main", "c-compound", .Start(at(999000)))], back: [] }
+    assert why_refused(.Some(r.log.propose(blind.json()))) == "the main track would start later, at clip \"c-compound\""
+}
+
+test "the first clip of the main track goes and the rest stays, where gaps close and where they stay open" {
     let r = room(samples.EVERYTHING, 1)?
     closes_gaps(mut r)
     assert act(mut r.sides[0], "Delete", [Edit.remove_clip("s-main", "c-video")], .Strict)
-    assert why_refused(serve(mut r, 0)) == "the main track would start later, at clip \"c-image\""
+    assert serve(mut r, 0) == .Some(.Accepted { number: 1, overwrote: [] })
     settle(mut r)
-    assert agree(r) && name_of(r.log.project, "c-video") != "(gone)" && start_of(r.log.project, "c-video") == 0
+    assert agree(r) && name_of(r.log.project, "c-video") == "(gone)" && start_of(r.log.project, "c-image") == 120000
     // Where gaps stay open the same step is taken: the rest stays where it is, and the track starts with nothing.
     let q = room(samples.EVERYTHING, 1)?
     q.log.keep_apart = true

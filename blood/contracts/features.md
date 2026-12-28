@@ -17,7 +17,7 @@ A feature package holds the rules of one part of the editor: what a message does
 
 The scripts of the checks take the names from there, so every feature package is checked and tested on its own. After a merge, run `node check/features.mjs` again.
 
-A package keeps its own data in the settings of a clip (`project.Edit.set_param`), under names that begin with its prefix. It adds no kind of edit: that is a change of `project` (`NOTES.md`).
+What a package keeps about one clip goes in the settings of that clip (`project.Edit.set_param`), and what it keeps about the project in `Project.data` (`project.Edit.set_data`); both under names that begin with its prefix, as `review.goal.jump`. What lies on a clip goes and is copied with that clip; what lies in the project stays, also when no clip is left. It adds no kind of edit: that is a change of `project` (`NOTES.md`).
 
 ## A call
 
@@ -62,6 +62,8 @@ priv fn nudge(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
 ```
 
 The same call on the same project must give the same answer: no clock, no random numbers, nothing kept between calls. A host plays its journal again after a trap and has to arrive at the same project. Nothing a caller sends may trap: check a number before it is used as an index or added to a time.
+
+Every message is also sent at random: `check/random/run.mjs` takes the messages and their fields from the tables of the README of the package (those that begin with "Message" or "Operation"), its `guides.txt` and the refusals, and sends them as a person and two agents to one project with every kind of clip. No package has to say anything for it. What it finds names a seed: `CORE_WASM=core.wasm node check/random/run.mjs SEED`.
 
 Times are ticks, 120,000 a second.
 
@@ -141,6 +143,10 @@ Undo takes a feature's step back like any other:
 
 After these, and one more undo, the project saves to the bytes of `samples/project.json`. `check.mjs` checks that too.
 
+## Clips that wait for the person
+
+An agent can stage an edit for the person (`review.note` with `"review":true`). Until the person keeps or rejects it, `core` refuses each step of an agent's message that changes, moves or removes a clip the note holds, or the note itself: a package does not have to ask, and `"over"` does not help. A change before such a clip is free; the clip goes along and `core` moves its note with it, in the same step. An agent is a writer named `agent`, or `agent-` and more. What it sends with `"person":true` counts as the person's. Undo takes back only the writer's own last step and is not held.
+
 ## Several messages as one step
 
 Between `begin` and `end` of a writer, what a message does is more of the step that is open, and not a step of its own. Each message sees what the ones before it did. `end` sends them as one step, and one undo takes all of it back. The answer of such a message has `"got"` and no `"seq"`. A list of operations of an agent with `"one":true` is made this way (`server/agents.js`).
@@ -166,13 +172,17 @@ The project's text has no place for the data of a package, and the module reads 
 | `kept` | `"kept"`: what the package keeps beside this project, as the JSON it gave back last; `{}` at first |
 | `library` | `"library"`: what the package keeps for the person, for every project (styles, templates, presets); `{}` at first |
 | `facts` | `"kind"`, `"length"` (seconds), `"width"`, `"height"` of the file that `"media"` names, or that the clip in `"clip"` plays |
-| `words` | `"words"`: the words of that file, `[{"text","start","end","highlight"}]` in seconds of the file. When there are none the server refuses the call and says how to send them |
+| `file` | `"file"`: what is in the 3D model that `"media"` names or the clip in `"clip"` shows, `{"parts":["Head"],"animations":[{"name","seconds"}],"height":1.9}`; left out for any other file |
+| `words` | `"words"`: the words of that file, `[{"text","start","end","highlight"}]` in seconds of the file. When there are none the server refuses the call and says how to send them. With `"voice"` naming a clip they are the words of what that clip plays, left out when there are none; a 3D model has none |
 | `gone` | `"gone"`: the ids of the project's files that are not where they were |
 | `files` | `"files"`: the project's files with a picture, `[{"id","width","height"}]` |
 | `media` | `"media"`: every file of the project, `[{"id","name","kind","length","missing","width","height","silent"}]`; `kind` is video, image or audio, `length` in seconds, `missing` for one that is not where it was, `silent` for a video without sound |
 | `spoken` | `"words"`: the words of every file that has some, by its id: `{"take-1":[["so",0.5,0.8]]}` |
+| `versions` | `"versions"`: the earlier versions of the project, `[{"id","at","kind","label","seconds","clips","draft"}]` |
+| `version` | not a field: the text of the project as it was in the version the caller names (`"version":"v3"`) follows the first line, or `{"from":…,"to":…}` with two of them. The server takes those names out of the line |
 
 - **To keep something**, put it into the answer as a value of the same name: `v.json("kept", …)` or `v.json("library", …)`. The server stores it and takes it out of what the caller sees. Keep it small: it travels with every call that wants it.
+- **A message a page sends at its own seat** needs the same: the page asks the server for it (`POST /given/PROJECT`, NOTES.md), and sends back what is to be kept.
 - **Who wins.** A field the caller sends itself wins over a filled one. Not `"kept"` and `"library"`: those are the server's alone, and what a caller sends under these names is dropped.
 - **Not a step.** What is kept outside the project is not undone by undo. A change that has to be undone belongs into the project, as an edit.
 - **Nothing else is added** to a call: a package may refuse fields it does not know.
@@ -193,6 +203,7 @@ A feature shows itself in a place of the editor's frame. It draws nothing: it an
 | `"clips"` | The ids of the selected clips, none when nothing is selected |
 | `"at"` | The playhead, in ticks |
 | `"lang"` | `"en"` or `"id"`: the language of the labels to answer |
+| `"tab"` | Only for `looks` in the bin, in a style where transitions have a tab of their own: `"effects"` or `"transitions"`. Without it, both |
 
 The answer is `.Says` with one value, `"parts"`: a list in the order of reading. A part is `{"kind", "key", "label", "side", "on"}` and what its kind has more; `"side"` may be left out, and `"on"` is true when left out.
 
@@ -205,16 +216,21 @@ The answer is `.Says` with one value, `"parts"`: a list in the order of reading.
 | `"lines"` | A field of several lines. Enter makes a line; leaving it or Ctrl+Enter sends it | The text in it | | `typed` |
 | `"number"` | A number to type; a slider with it when it has both ends | The number as text. Empty: the selected clips differ | `least`, `most`, `step`, `unit` (shown after it). `keyed`: `"on"` with a keyframe at the playhead, `"off"` without; it shows a mark to press | `typed`; the mark as `press` with `keyed KEY` |
 | `"choice"` | One line that opens a list | The key of the item in use | `items`: `[{"key","label"}]`. `font`: true draws each label in the font it names | `typed` with the key of the item |
-| `"color"` | A swatch that opens a colour picker | The colour as `"#ffd60a"`, empty for none | `none`: true when it can be switched off | `typed` with the colour, or empty for none |
+| `"color"` | A swatch that opens a colour picker | The colour as `"#ffd60a"`, empty for none | `none`: true when it can be switched off. `keyed` as for a number | `typed` with the colour, or empty for none |
 | `"sample"` | A tile with its label drawn in a text style, beside others of its kind | `"now"` for the one in use | `look`: `font`, `color`, `bold`, `upper`, `outline`, `outlineWidth`, `background`, `radius`, `shadow`, `spoken`, `important`; what is missing is none. Widths are shares of the size of the letters, `radius` is percent. The second word is drawn in `spoken` or `important` | `press` |
-| `"tile"` | A tile with the picture of a file, and its name under it | What stands in its corner, as `"0:12"` | `media`: the file. `drag`: true when it can be dragged to the timeline | `press`; let go over the timeline as `drop` |
+| `"tile"` | A tile with the picture of a file, and its name under it | What stands in its corner, as `"0:12"` | `media`: the file, or nothing for something that has no picture. `hint`: a short line for the tip. `drag`: true when it can be dragged to the timeline | `press`, by its plus, a double click or Enter; let go over the timeline as `drop` |
 | `"more"` | A line that unfolds what follows, up to the next `"more"` or `"end"` | `"open"` when it is unfolded at first | | Nothing: the page keeps what a person folded, by its key |
 | `"end"` | The end of what a `"more"` folds | | | |
 | `"space"` | Room between two groups | | | |
+| `"search"` | A field that shows only the buttons, samples and tiles after it that have its letters in their label or hint, and unfolds them | | | Nothing: the page looks by itself |
 
-A kind the page does not have yet is added once, in `web/chrome.js` and in this table, not by a feature.
+A kind the page does not have yet is added once, in `web/panel.js` and in this table, not by a feature.
 
-**Presses.** A press on a button comes back as `NAME.press` with the `"key"` of the part and the fields above. A typed text comes as `NAME.typed` with the `"key"`, when the field is left or Enter is pressed; the text follows the first line. So do numbers, colours and choices, as text. While a slider or a colour is dragged, `typed` comes again and again, each time for the project as it was before the drag, and all of it is one step in the end: the editor takes the step back and opens it again, and a feature need not know. A tile let go over the timeline comes as `NAME.drop` with `"key"`, `"at"` in ticks and `"track"`, the id of the track under it or empty. When several clips are selected, a press is for all of them. Answer `.Does` to change the project: it is one step, and undo takes it back. Answer `.Says` when nothing is to change, and `.Refuses` with a line for the person: it shows in the row at the bottom.
+**Presses.** A press on a button comes back as `NAME.press` with the `"key"` of the part and the fields above. A typed text comes as `NAME.typed` with the `"key"`, when the field is left or Enter is pressed; the text follows the first line. So do numbers, colours and choices, as text. While a slider or a colour is dragged, `typed` comes again and again, each time for the project as it was before the drag, and all of it is one step in the end: the editor takes the step back and opens it again, and a feature need not know. A tile let go over the timeline comes as `NAME.drop` with `"key"`, `"at"` in ticks and `"track"`, the id of the track under it or empty. When several clips are selected, a press is for all of them. Answer `.Does` to change the project: it is one step, and undo takes it back. Answer `.Says` when nothing is to change, and `.Refuses` with a line for the person: it shows over the timeline for a while.
+
+The values of an answer to `press`, `typed` or `drop` can hold two more things for the page: `"select"`, a list of ids of clips to select, such as the ones it made, and `"at"`, a moment in ticks for the playhead.
+
+**The files.** The tab `media` of the bin is the page's own (`web/bin.js`): the files are the page's and the server's, not the project's.
 
 **Not written yet.** A feature without `panel` answers `.Unknown`. Its place shows the name of the tab and nothing else.
 

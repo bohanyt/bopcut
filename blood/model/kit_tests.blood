@@ -1,0 +1,86 @@
+/// A small film with models, and sending messages to it as `core` does.
+namespace model
+
+priv fn seconds(x: f64) -> tempo.Time { tempo.Time.seconds(x) }
+
+priv fn of(id: str, move content: project.Content, start: f64, length: f64) -> project.Clip {
+    project.Clip { id: id.clone(), content, name: id.clone(), start: seconds(start), duration: seconds(length) }
+}
+
+priv fn a_model(id: str, start: f64, length: f64) -> project.Clip {
+    let c = of(id, .Image("m-${id}"), start, length)
+    c.params.set("modelPlacement", .Text("fit"))
+    c
+}
+
+/// Over the video "bg": the title "title" and the model "robot", each for 4 s.
+priv fn film() -> project.Client {
+    let texts = project.Track { id: "t-text", kind: .Text, name: "Text", clips: [of("title", .Text(.None), 0.0, 4.0)] }
+    let models = project.Track { id: "t-model", kind: .Video, name: "Models", clips: [a_model("robot", 0.0, 4.0)] }
+    let main = project.Track { id: "t-main", kind: .Video, name: "Main", clips: [of("bg", .Video("m-bg"), 0.0, 6.0)] }
+    project.Client.alone(project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1920.0, height: 1080.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { overlay: [texts, models], main } }]
+    })
+}
+
+/// The film with a 3D scene "stage" of 5 s, and in it a character "ann" on the ground and a "car" beside her.
+priv fn stage() -> project.Client {
+    let c = film()
+    let _ = send(mut c, "scene", r#"{"start":6,"duration":5,"id":"stage","name":"Stage"}"#)
+    let _ = send(mut c, "add", r#"{"scene":"stage","media":"m-ann","id":"ann","on":"ground","file":{"parts":["Body","Chest","Head","ArmR","ArmL","ForearmR","ForearmL","LegR","LegL"],"animations":[{"name":"Walk","seconds":1.2}],"height":1.9}}"#)
+    let _ = send(mut c, "add", r#"{"scene":"stage","media":"m-car","id":"car","x":300,"z":300}"#)
+    c
+}
+
+priv fn message(p: project.Project, name: str, line: str) -> feature.Reply {
+    let doc = std.json.Doc.parse(line) catch { _bad => return .Unknown }
+    call(name, doc.root(), "", p)
+}
+
+/// Sends a message and does what `core` does with the answer. Answers "ok" and the values, what a read says, or the
+/// line of a refusal.
+priv fn send(mut c: project.Client, name: str, line: str) -> str {
+    let reply = message(c.project, name, line)
+    match move reply {
+        .Does { label, edits, values } => match try c.run(label, move edits, .Strict) {
+            .Ok(_) => "ok ${values}",
+            .Err(why) => "project: ${why.message()}",
+        },
+        .Says { values, text } => "${values}\n${text}",
+        .Refuses { why } => why,
+        .Unknown => "unknown",
+    }
+}
+
+/// A copy of the clip as it is now, wherever it is, by its id or its name in messages. One that isn't there is empty.
+priv fn clip(c: project.Client, id: str) -> project.Clip {
+    for s in c.project.scenes { if named_in(s, id) is .Some(found) { if s.clip(found) is .Some(k) { return k.to_owned() } } }
+    project.Clip { id: "", content: .Text(.None) }
+}
+
+priv fn near(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 0.001 }
+
+priv fn number(c: project.Client, id: str, key: str) -> f64 { clip(c, id).params.number(key) ?? -9999.0 }
+
+priv fn text(c: project.Client, id: str, key: str) -> str { clip(c, id).params.text(key) ?? "" }
+
+/// The keyframes of a setting: "0=1 0.5=0".
+priv fn keys(c: project.Client, id: str, path: str) -> str {
+    let out: Vec<str> = []
+    for a in clip(c, id).animations {
+        if a.path != path { continue }
+        if a.channels is .One(channel) { for key in channel.keys { out.push("${animation.sec(key.time)}=${plain(key.value)}") } }
+    }
+    std.text.join(out, " ")
+}
+
+/// Sends a message that wants the library, as the server does, and keeps what the answer gives back.
+priv fn send_kept(mut c: project.Client, mut library: str, name: str, line: str) -> str {
+    let full = "${line[0..line.len() - 1]},\"library\":${library}}"
+    let said = send(mut c, name, full)
+    let doc = std.json.Doc.parse(std.text.split(said, "\n")[0]) catch { _bad => return said }
+    if doc.root().is_object() { if doc.root().get("library") is .Some(own) { library = std.text.from_utf8_lossy(own.raw_bytes()) } }
+    said
+}

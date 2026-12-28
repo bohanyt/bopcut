@@ -79,6 +79,9 @@ test "the list says what a file is, and names what is missing with the clips tha
 test "the file of a clip, a new name, and a file that clips play stays in the bin" {
     assert send("of", with_two(r#""clip":"c0""#)) == r#"{"media":"take-1","name":"Take 1.mp4","kind":"video","duration":62.5,"width":1920,"height":1080}"#
     assert send("of", r#"{"clip":"c0"}"#) == r#"{"media":"take-1"}"#
+    // A moment of the timeline is a moment of the file; outside the clip there is none.
+    assert send("of", r#"{"clip":"c0","at":0}"#) == r#"{"media":"take-1","second":0}"#
+    assert send("of", r#"{"clip":"c0","at":7}"#) == r#"{"media":"take-1"}"#
     assert send("of", with_two(r#""clip":"c9""#)) == r#"No clip "c9" plays a file. Send the id of a video, an image or a sound: agent.read lists them."#
     assert send("rename", with_two(r#""media":"song","name":"Take 1.mp4""#)).starts_with(r#"{"media":"song","name":"Take 1 (2).mp4","kept":"#)
     assert send("rename", with_two(r#""media":"sing","name":"x""#)) == r#"There is no file "sing". Send one of: take-1, song."#

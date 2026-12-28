@@ -2,6 +2,7 @@
 //
 //   <project>/kept/<package>.json    what a feature package keeps beside the project (the bin of `media`)
 //   <project>/words/<file id>.json   the words of a recording
+//   <project>/versions/              the earlier versions (versions.js)
 //   .library/<package>.json          what a package keeps for the person, for every project
 //
 // A file is written whole beside its place and renamed into it, so a reader never sees half of
@@ -19,7 +20,8 @@ const FILE = /^[\p{L}\p{N}_-]{1,60}$/u;
 
 let writes = 0;
 
-function read(file) {
+/** The value in a small JSON file, or null. */
+export function read(file) {
 	if (!existsSync(file)) return null;
 	try {
 		return JSON.parse(readFileSync(file, "utf8"));
@@ -34,10 +36,15 @@ function write(file, value) {
 		rmSync(file, { force: true });
 		return;
 	}
+	put(file, JSON.stringify(value));
+}
+
+/** Writes a file whole beside its place and renames it into it. */
+export function put(file, text) {
 	mkdirSync(dirname(file), { recursive: true });
 	writes += 1;
 	const beside = `${file}.${process.pid}-${writes}.new`;
-	writeFileSync(beside, JSON.stringify(value));
+	writeFileSync(beside, text);
 	renameSync(beside, file);
 }
 

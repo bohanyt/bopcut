@@ -1,4 +1,4 @@
-/// What moves by itself: rules, following another clip, in and out animations, shakes, zooms and attached clips.
+/// What moves by itself: rules, following another clip, in and out animations, shakes and zooms.
 namespace animation
 
 test "a sway swings around the value, and around keyframes" {
@@ -271,16 +271,62 @@ test "a zoom to a point: on a clip, and as a layer under the texts" {
     assert project.save(c.project) == before
 }
 
-test "an attached clip goes with another one, and stays where it is when let go" {
+/// The amount of the only zoom of the clip, and none when it has no or more of them.
+priv fn closer(c: project.Client, id: str, time: f64) -> f64 { at(c, id, "effects.zoom.amount", time) }
+
+test "a zoom on one clip for a while: about its own middle, in its place, and the others stay" {
     let c = project.Client.alone(film())
-    let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","keys":[[0,0],[4,400]]}"#)
-    assert send(mut c, "attach", r#"{"clips":["hook","dot"],"to":"box"}"#) == r#"ok {"clips":["hook","dot"]}"#
-    assert send(mut c, "read", r#"{"clip":"hook"}"#).contains("  goes with box")
-    assert send(mut c, "attach", r#"{"clip":"box","to":"hook"}"#) == "A clip can't be attached to itself, also not by way of others. Send another \"to\"."
-    // Attached at 1 s, where it was in its own place; it is let go two seconds later.
-    assert send(mut c, "detach", r#"{"clip":"hook","at":3}"#) == r#"ok {"clip":"hook"}"#
-    assert near(at(c, "hook", "x", 0.0), 200.0)
-    assert send(mut c, "detach", r#"{"clip":"hook"}"#) == "\"hook\" is not attached to a clip. Leave it out."
+    // Two halves of a split layout.
+    let _ = send(mut c, "set", r#"{"clip":"box","set":"y","value":-480}"#)
+    let _ = send(mut c, "set", r#"{"clip":"box","set":"scale","value":0.5}"#)
+    let _ = send(mut c, "set", r#"{"clip":"dot","set":"y","value":480}"#)
+    let .Some(before) = picture.frame_at(c.project, "s", seconds(3.0), picture.Media {}) else { return assert false }
+    assert send(mut c, "zoom", r#"{"clip":"dot","from":2,"seconds":2,"amount":150,"ease":0.5}"#) == r#"ok {"clip":"dot"}"#
+    // "dot" starts at 1 s.
+    assert near(closer(c, "dot", 0.5), 100.0) && near(closer(c, "dot", 1.0), 100.0) && near(closer(c, "dot", 1.25), 125.0) && near(closer(c, "dot", 1.5), 150.0) && near(closer(c, "dot", 2.9), 150.0) && near(closer(c, "dot", 3.0), 100.0)
+    assert at(c, "dot", "effects.zoom.centerX", 0.0) == 50.0 && at(c, "dot", "effects.zoom.centerY", 0.0) == 50.0
+    let .Some(after) = picture.frame_at(c.project, "s", seconds(3.0), picture.Media {}) else { return assert false }
+    assert before.items.len() == after.items.len()
+    for i in 0..before.items.len() {
+        let .Layer(was) = before.items[i] else { continue }
+        let .Layer(now) = after.items[i] else { return assert false }
+        assert now.look.place == was.look.place
+        if now.clip == "dot" { assert now.look.effects.len() == 1 && now.look.effects[0].settings.number("amount") == .Some(150.0) } else { assert now.look.effects.is_empty() }
+    }
+    // The same time again takes its place, another time comes beside it.
+    let _ = send(mut c, "zoom", r#"{"clip":"dot","from":2,"seconds":1,"amount":200,"ease":0}"#)
+    assert near(closer(c, "dot", 0.9), 100.0) && near(closer(c, "dot", 1.0), 200.0) && near(closer(c, "dot", 2.0), 100.0)
+    let _ = send(mut c, "zoom", r#"{"clip":"dot","from":4,"amount":130,"x":20}"#)
+    let .Some(dot) = c.project.scenes[0].clip("dot") else { return assert false }
+    assert dot.effects.len() == 2 && dot.effects[1].params.number("centerX") == .Some(20.0)
+    assert send(mut c, "zoom", r#"{"clip":"dot","from":8,"seconds":1}"#) == "\"dot\" plays from 1 to 5 s of the timeline. Send \"from\" in it."
+    let _ = send(mut c, "zoom", r#"{"clip":"dot","off":true}"#)
+    let .Some(bare) = c.project.scenes[0].clip("dot") else { return assert false }
+    assert bare.effects.is_empty() && !bare.animations.any({ a => a.path.contains("zoom") })
+}
+
+test "an in and out animation keeps the size a clip has, set before it or after" {
+    for is_before in [true, false] {
+        for name in ["pop", "impact", "push", "fade"] {
+            let c = project.Client.alone(film())
+            if is_before { let _ = send(mut c, "set", r#"{"clip":"box","set":"scale","value":0.4}"#) }
+            let _ = send(mut c, "animate", "{\"clip\":\"box\",\"in\":\"${name}\",\"out\":\"fall\"}")
+            if !is_before { let _ = send(mut c, "set", r#"{"clip":"box","set":"scale","value":0.4}"#) }
+            assert number(c, "box", "transform.scaleX") == 0.4 && number(c, "box", "transform.scaleY") == 0.4
+            // Once it is there, it is as large as it was made.
+            let .Some(frame) = picture.frame_at(c.project, "s", seconds(2.0), picture.Media {}) else { return assert false }
+            let size = 0.0
+            for one in frame.items { if one is .Layer(layer) { if layer.clip == "box" { size = layer.look.place.scale_x } } }
+            assert near(size, 0.4)
+        }
+    }
+}
+
+test "attach and detach are messages of place" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "attach", r#"{"clips":["hook","dot"],"to":"box","at":1.5}"#) == r#"animation.attach is place.attach now. Send {"do":"place.attach","clips":["hook","dot"],"to":"box","at":1.5}."#
+    assert send(mut c, "detach", r#"{"clip":"hook"}"#) == r#"animation.detach is place.detach now. Send {"do":"place.detach","clip":"hook"}."#
+    assert send(mut c, "attach", "{}") == r#"animation.attach is place.attach now. Send {"do":"place.attach","clip":"a1","to":"b1"}."#
 }
 
 test "the list says what there is, and what a clip has" {

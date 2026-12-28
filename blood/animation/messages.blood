@@ -3,7 +3,7 @@
 namespace animation
 
 pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
-    let _ = body.len()
+    if name == "typed" { return typed(ask, body, p) catch { why => feature.refuses(why.why) } }
     answer(name, ask, p) catch { why => feature.refuses(why.why) }
 }
 
@@ -29,13 +29,14 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "shake" => shake(ask, p)?,
         "blur" => blur(ask, p)?,
         "zoom" => zoom(ask, p)?,
-        "attach" => attach(ask, p)?,
-        "detach" => detach(ask, p)?,
+        "panel" => panel(ask, p)?,
+        "press" => press(ask, p)?,
+        "attach" | "detach" => is_elsewhere(name, ask)?,
         _ => .Unknown,
     }
 }
 
-priv const LINES: [str; 21] = [
+priv const LINES: [str; 20] = [
     r#"keys {"clip":"a1","set":"x","keys":[[0,-500,"ease-out"],[0.5,0]]}: keyframes as [seconds, value, curve to the next]; "replace":true takes the old ones away first"#,
     r#"keys {"clip":"t1","set":"content","keys":[[0,"3"],[1,"2"],[2,"1"]]}: the words of a text, or a switch as true or false, from that second on"#,
     r#"set {"clip":"a1","set":"opacity","value":0.5}: a value; with keyframes, "at" says for which second"#,
@@ -48,12 +49,11 @@ priv const LINES: [str; 21] = [
     r#"wiggle {"clip":"a1","set":"turn","amount":2}: drifts at random; "perSecond" says how often"#,
     r#"loop {"clip":"a1","set":"y"}: plays its keyframes again and again; "mirror":true goes back and forth"#,
     r#"spring {"clip":"a1","set":"scale"}: goes past its keyframes and swings back"#,
-    r#"follow {"clip":"b2","set":"x","to":"b1","delay":0.1}: a setting goes as that of another clip"#,
+    r#"follow {"clip":"b2","set":"x","to":"b1","delay":0.1}: a setting goes as that of another clip; for a whole clip there is place.attach"#,
     r#"stop {"clip":"a1","set":"y"}: ends sway, wiggle, loop, spring and follow; bake turns them into keyframes"#,
     r#"shake {"clip":"a1","at":1.2}: a hit; "kind":"hand-held" shakes softly all the time; "kind":"off" ends it"#,
     r#"blur {"clip":"a1"}: motion blur on what moves fast; "on":false ends it"#,
-    r#"zoom {"from":3,"seconds":2,"amount":150,"x":50,"y":30,"ease":0.5}: closer to a point of the picture, x and y from 0 to 100, smoothly over "ease" seconds; "clip" zooms one clip"#,
-    r#"attach {"clip":"title","to":"card"}: goes, turns and grows with another clip; detach {"clip":"title"} ends it"#,
+    r#"zoom {"clip":"a1","from":3,"seconds":2,"amount":150,"ease":0.5}: goes closer on one clip in its place, "x" and "y" (0 to 100) are the point; without "clip" on everything under the texts"#,
     r#"read {"clip":"a1"}: what moves on a clip"#,
     r#"Several clips at once: "clips":["a1","a2"] in place of "clip"."#,
     r#"Settings: x, y, scale, turn, opacity, volume; animation.kinds {"clip":"a1"} lists those of a clip."#,

@@ -1,0 +1,107 @@
+namespace model
+
+test "a wave raises the arm of its side and comes back to how it was" {
+    let c = stage()
+    assert send(mut c, "move", r#"{"clip":"ann","move":"wave","at":1,"seconds":2}"#) == "ok {\"clip\":\"ann\",\"from\":1,\"until\":3}"
+    let own = range_of(c, "ann", "part.ArmR.rotationZ")
+    assert own.0 <= -150.0 && own.1 == 0.0
+    assert keys(c, "ann", "part.ArmR.rotationZ").starts_with("1=0 ") && keys(c, "ann", "part.ArmR.rotationZ").ends_with(" 3=0")
+    let _ = send(mut c, "move", r#"{"clip":"ann","move":"wave","side":"left"}"#)
+    assert range_of(c, "ann", "part.ArmL.rotationZ").1 >= 150.0
+}
+
+/// The least and the greatest value of the keyframes of a setting.
+priv fn range_of(c: project.Client, id: str, path: str) -> (f64, f64) {
+    let low = 100000.0
+    let high = -100000.0
+    for a in clip(c, id).animations {
+        if a.path != path { continue }
+        if a.channels is .One(channel) { for k in channel.keys {
+            let x = k.value.number() ?? 0.0
+            low = std.f64.min(low, x)
+            high = std.f64.max(high, x)
+        } }
+    }
+    (low, high)
+}
+
+test "a move starts and ends on the pose that is there, and done again it replaces itself" {
+    let c = stage()
+    let _ = send(mut c, "pose", r#"{"clip":"ann","parts":{"Head":{"tip":10}}}"#)
+    let _ = send(mut c, "move", r#"{"clip":"ann","move":"nod","at":1,"seconds":2}"#)
+    let first = keys(c, "ann", "part.Head.rotationX")
+    assert first.starts_with("1=10 ") && first.ends_with(" 3=10") && range_of(c, "ann", "part.Head.rotationX").1 == 26.0
+    let _ = send(mut c, "move", r#"{"clip":"ann","move":"nod","at":1,"seconds":2,"speed":0.5}"#)
+    let again = keys(c, "ann", "part.Head.rotationX")
+    assert again.len() < first.len() && again.starts_with("1=10 ") && again.ends_with(" 3=10")
+}
+
+test "a walk swings the legs against each other, goes to its place and turns the short way" {
+    let c = stage()
+    let _ = send(mut c, "place", r#"{"clip":"ann","x":400,"z":100,"turn":170}"#)
+    assert send(mut c, "move", r#"{"clip":"ann","move":"walk","to":{"x":-200},"at":1,"seconds":2}"#).starts_with("ok ")
+    assert keys(c, "ann", "transform.positionX") == "1=400 3=-200" && keys(c, "ann", "transform.positionZ") == ""
+    let turned = range_of(c, "ann", "rotationY")
+    assert near(turned.0, 170.0) && near(turned.1, 270.0)
+    let right = range_of(c, "ann", "part.LegR.rotationX")
+    assert right.0 == -28.0 && right.1 == 28.0 && keys(c, "ann", "part.LegL.rotationX") != keys(c, "ann", "part.LegR.rotationX")
+    // It stops before somebody it walks to.
+    let _ = send(mut c, "place", r#"{"clip":"ann","x":-900,"z":300,"turn":0}"#)
+    let _ = send(mut c, "move", r#"{"clip":"ann","move":"walk","to":"car","at":1,"seconds":2,"turn":false}"#)
+    assert keys(c, "ann", "transform.positionX") == "1=-900 3=-40" && keys(c, "ann", "rotationY") == ""
+}
+
+test "an arm that holds something up stays there while the rest walks" {
+    let c = stage()
+    let _ = send(mut c, "pose", r#"{"clip":"ann","parts":{"ArmR":{"tip":-80}}}"#)
+    let _ = send(mut c, "move", r#"{"clip":"ann","move":"walk"}"#)
+    assert keys(c, "ann", "part.ArmR.rotationX") == "" && keys(c, "ann", "part.ArmL.rotationX") != ""
+}
+
+test "breathing keeps every key that is there, and twice is once" {
+    let c = stage()
+    let _ = send(mut c, "move", r#"{"clip":"ann","move":"wave","at":2,"seconds":1}"#)
+    let waved = keys(c, "ann", "part.ArmR.rotationZ")
+    assert send(mut c, "move", r#"{"clip":"ann","move":"idle"}"#).starts_with("ok ")
+    let once = keys(c, "ann", "part.ArmR.rotationZ")
+    assert once.contains(waved) && once.starts_with("0=0 ") && once.contains("=-5 ") && once.ends_with(" 5=0")
+    let _ = send(mut c, "move", r#"{"clip":"ann","move":"idle"}"#)
+    assert keys(c, "ann", "part.ArmR.rotationZ") == once
+}
+
+test "talking nods on each word of the voice, still in the pause, and a hand opens each phrase" {
+    let c = stage()
+    let said = r#"{"clip":"ann","move":"talk","words":[["one",1,1.3],["two",1.35,1.8],["three",1.85,2.1],["four",3,3.4]]}"#
+    assert send(mut c, "move", said) == "ok {\"clip\":\"ann\",\"from\":0.9,\"until\":3.6}"
+    let head = keys(c, "ann", "part.Head.rotationX")
+    for word in [" 1=5.2", " 1.35=5.2", " 1.85=6", " 3=5.6"] { assert head.contains(word) }
+    assert head.contains(" 2.22=0")
+    let hand = keys(c, "ann", "part.ArmR.rotationX")
+    assert hand.contains(" 1.05=-30") && hand.contains(" 3.05=-30")
+}
+
+test "a voice beside the scene is heard through its captions" {
+    let c = stage()
+    // The scene is on from 6 s: a word at 7.5 s is 1.5 s into it.
+    let words = project.Caption { words: [project.Word { text: "But", start: 0.5, end: 0.8 }, project.Word { text: "why?", start: 0.9, end: 1.2 }] }
+    let cue = project.Clip { id: "cue", content: .Text(.Some(words)), start: seconds(7.0), duration: seconds(2.0) }
+    cue.links.caption_of = .Some("bg")
+    let lane = project.Track { id: "t-cue", kind: .Text, name: "Captions", clips: [cue] }
+    let _ = try c.run("Captions", [.In { scene: "s", edit: .InsertTrack { track: Box.new(move lane), to: project.TrackSpot { layer: .Overlay } } }], .Strict)
+    let head = send(mut c, "move", r#"{"clip":"ann","move":"talk","voice":"bg"}"#)
+    assert head.starts_with("ok ") && keys(c, "ann", "part.Head.rotationX").contains(" 1.5=5.2")
+    // The same words are a time for every message.
+    assert send(mut c, "place", r#"{"clip":"ann","x":100,"when":"why","seconds":0}"#).starts_with("ok ")
+    assert keys(c, "ann", "transform.positionX") == "0=0 1.9=100"
+    assert send(mut c, "place", r#"{"clip":"ann","x":100,"when":"because"}"#) == "Nobody says \"because\". The captions begin: but why."
+}
+
+test "refusals of a move name the right form" {
+    let c = stage()
+    assert send(mut c, "move", r#"{"clip":"ann","move":"dance"}"#).starts_with("There is no move \"dance\". Send \"move\" with one of: wave, nod,")
+    assert send(mut c, "move", r#"{"clip":"ann","move":"nod","to":{"x":1}}"#) == "\"to\" is for \"move\":\"walk\"."
+    assert send(mut c, "move", r#"{"clip":"ann","move":"nod","at":5}"#) == "The clip lasts 5 s, so a move has to begin before that."
+    assert send(mut c, "move", r#"{"clip":"car","move":"nod","file":{"parts":["Wheel"]}}"#).starts_with("The model of \"car\" has none of the parts this moves.")
+    assert send(mut c, "move", r#"{"clip":"car","move":"nod","parts":{"head":"Wheel"}}"#).starts_with("ok ")
+    assert send(mut c, "place", r#"{"clip":"ann","x":100,"when":"why"}"#).starts_with("\"when\" takes words of the captions, and there are none yet.")
+}

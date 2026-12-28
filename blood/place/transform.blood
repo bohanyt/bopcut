@@ -188,9 +188,10 @@ priv fn fit(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { 
 }
 
 /// A photo or video over the whole frame, just large enough, with "point" of its picture as near the middle as goes
-/// without a bar.
+/// without a bar. With "part" over a half of the frame, and cut off there; a clip that is over a half stays so.
 priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
-    need_names(ask, ["point"])?
+    need_names(ask, ["point", "part"])?
+    let named = word_in(ask, "part", ["whole", "top", "bottom", "left", "right"])?
     let w = work_of(ask, p)?
     w.at = .None
     need_flat(w, "Send place.set with \"scale\".")?
@@ -199,6 +200,7 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let v = feature.Values.new()
     let notes: Vec<str> = []
     let zooms: Vec<str> = []
+    let parts: Vec<str> = []
     for i in 0..w.ids.len() {
         let c = nth_clip(w, i)
         if !(c.content is .Video(_) | .Image(_)) { fail animation.stop("Only a photo or a video fills the frame, and \"${c.id}\" is a ${c.content.kind()}. Send place.set with \"width\" for it.") }
@@ -207,6 +209,14 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             if timeline.stilled(c).animations.any({ a => a.path == path && moves(a) }) { fail animation.stop("\"${c.id}\" has keyframes for \"${name}\", which would show a bar. Send animation.clear with \"set\":\"${name}\" first.") }
         }
         let body = need_body(w, c)?
+        let held = held_part(c, project.Size { width: body.whole_width, height: body.whole_height }, w.canvas)
+        let part = if named is .Some(name) { part_named(name) ?? held } else { held }
+        if part != .Whole || held != .Whole {
+            if timeline.stilled(c).animations.any({ a => a.path.starts_with("transform.") && moves(a) }) { fail animation.stop("\"${c.id}\" has keyframes for its place or size, so it can't stay in a half of the frame. Send animation.clear first.") }
+            new.push(over_part(c, project.Size { width: body.whole_width, height: body.whole_height }, w.canvas, part, (fx, fy)))
+            parts.push(name_of_part(part))
+            continue
+        }
         if body.shows.right <= body.shows.left || body.shows.bottom <= body.shows.top { fail animation.stop("Nothing of \"${c.id}\" shows. Send place.crop with \"off\":true first.") }
         let filled = filling(c, body, w.canvas, (fx - 0.5) * body.whole_width, (fy - 0.5) * body.whole_height)
         let now = timeline.own_at(w.s, at_largest(timeline.stilled(c), 0.0), c.start)
@@ -225,6 +235,7 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     }
     put_notes(mut v, notes)
     v.json("zoom", "[${std.text.join(zooms, ",")}]")
+    if !parts.is_empty() { v.text("part", std.text.join(parts, ",")) }
     placed_step(ask, p, w, "Fill frame", new, v)?
 }
 
@@ -348,15 +359,7 @@ priv fn crop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let new: Vec<project.Clip> = []
     for i in 0..w.ids.len() {
         let c = nth_clip(w, i)
-        if is_off {
-            if crop_of(c) is .Some(n) {
-                let prefix = "masks.${c.masks[n].id}."
-                let _ = c.masks.try_remove(n)
-                c.animations.retain({ a => !a.path.starts_with(prefix) })
-            }
-            animation.drop_param(mut c, "box.shape")
-            animation.drop_param(mut c, "box.fit")
-        }
+        if is_off { drop_crop(mut c) }
         if shape.is_some() || fits.is_some() {
             if !(c.content is .Image(_)) { fail animation.stop("Only an image has a box of its own, and \"${c.id}\" is a ${c.content.kind()}. Send \"left\", \"top\", \"right\" or \"bottom\".") }
             if shape is .Some(x) { c.params.set("box.shape", .Number(x)) }
@@ -379,6 +382,16 @@ priv fn cut_sides(ask: std.json.DocNode, mut c: project.Clip) fails { animation.
     let right = animation.number_in(ask, "right", 0.0, 0.99)? ?? (0.5 - was.right)
     let bottom = animation.number_in(ask, "bottom", 0.0, 0.99)? ?? (0.5 - was.bottom)
     if left + right > 0.99 || top + bottom > 0.99 { fail animation.stop("That leaves nothing of \"${c.id}\". \"left\" and \"right\" together, and \"top\" and \"bottom\" together, are at most 0.99.") }
+    if n is .Some(i) {
+        let prefix = "masks.${c.masks[i].id}."
+        if c.animations.any({ a => a.path.starts_with(prefix) }) { fail animation.stop("The crop of \"${c.id}\" has keyframes. Send animation.set with \"at\" for one of them, or place.crop with \"off\":true first.") }
+    }
+    set_crop(mut c, Box4 { left: left - 0.5, top: top - 0.5, right: 0.5 - right, bottom: 0.5 - bottom })
+}
+
+/// Leaves the part `b` of a clip, in shares of its box from the middle.
+priv fn set_crop(mut c: project.Clip, b: Box4) {
+    let n = crop_of(c)
     let at = n ?? c.masks.len()
     if n.is_none() {
         let id = "${c.id}:crop"
@@ -388,12 +401,21 @@ priv fn cut_sides(ask: std.json.DocNode, mut c: project.Clip) fails { animation.
         mask.params.set(CROP, .Flag(true))
         c.masks.push(move mask)
     }
-    let prefix = "masks.${c.masks[at].id}."
-    if c.animations.any({ a => a.path.starts_with(prefix) }) { fail animation.stop("The crop of \"${c.id}\" has keyframes. Send animation.set with \"at\" for one of them, or place.crop with \"off\":true first.") }
-    c.masks[at].params.set("centerX", .Number(tidied((left + 1.0 - right) / 2.0 - 0.5)))
-    c.masks[at].params.set("centerY", .Number(tidied((top + 1.0 - bottom) / 2.0 - 0.5)))
-    c.masks[at].params.set("width", .Number(tidied(1.0 - left - right)))
-    c.masks[at].params.set("height", .Number(tidied(1.0 - top - bottom)))
+    c.masks[at].params.set("centerX", .Number(tidied(middle_x(b))))
+    c.masks[at].params.set("centerY", .Number(tidied(middle_y(b))))
+    c.masks[at].params.set("width", .Number(tidied(b.right - b.left)))
+    c.masks[at].params.set("height", .Number(tidied(b.bottom - b.top)))
+}
+
+/// Takes the crop of a clip away, with its keys, and the box of an image.
+priv fn drop_crop(mut c: project.Clip) {
+    if crop_of(c) is .Some(n) {
+        let prefix = "masks.${c.masks[n].id}."
+        let _ = c.masks.try_remove(n)
+        c.animations.retain({ a => !a.path.starts_with(prefix) })
+    }
+    animation.drop_param(mut c, "box.shape")
+    animation.drop_param(mut c, "box.fit")
 }
 
 priv fn tidied(x: f64) -> f64 { std.f64.round(x * 1000000.0) / 1000000.0 + 0.0 }

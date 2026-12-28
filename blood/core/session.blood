@@ -107,6 +107,8 @@ priv struct Ask {
     answered: Vec<(str, u64)>
     /// `save`: the text with the length of the project worked out, for the one who stores the file.
     length: bool
+    /// A message says that a person asked for it, or does it.
+    person: bool
 }
 
 priv fn line_end(data: [u8]) -> u64 {
@@ -132,7 +134,7 @@ priv fn read_ask(line: [u8]) -> Ask fails { Wrong } {
         why: text_or(n, "why", ""), mode
         number: count_or(n, "number", 0), seq: count_or(n, "seq", 0), seen: count_or(n, "seen", 0), next: count_or(n, "next", 1)
         last: count_or(n, "last", 0), answered: pairs_of(n, "answered")
-        length: flag_or(n, "length")
+        length: flag_or(n, "length"), person: is_person(n)
     }
 }
 
@@ -144,6 +146,12 @@ priv fn text_or(n: std.json.DocNode, key: str, fallback: str) -> str {
 priv fn flag_or(n: std.json.DocNode, key: str) -> bool {
     let at = n.get(key) ?? return false
     at.as_bool() ?? false
+}
+
+/// `"person":true`, read as the packages read it.
+priv fn is_person(n: std.json.DocNode) -> bool {
+    let found = feature.flag(n, "person") catch { _wrong => return false }
+    found ?? false
 }
 
 /// The text of the file as `save` gives it: with `"length":true` the length of the project is worked out.
@@ -342,6 +350,14 @@ priv fn Session.message_to(mut s: Session, mut c: project.Client, ask: Ask, pref
         }
         .Does { label, edits, values } => {
             let all = whole_step(c.project, move edits)
+            let held = held_after(c, ask, all)
+            if !held.why.is_empty() {
+                let h = failed("refused", held.why)
+                put_flag(mut h, "same", true)
+                s.put(move h)
+                return
+            }
+            all.append_move(held.follow.clone())
             let h = did(mut c, label, move all, values, ask.mode)
             s.hand_out(move h, c)
         }
@@ -377,6 +393,20 @@ priv fn whole_step(p: project.Project, move edits: Vec<project.Edit>) -> Vec<pro
     if (try after.apply_all(out.clone())) is .Err(_) { return out }
     for scene in inside { out.append_move(timeline.follow_inside(after, scene)) }
     out
+}
+
+/// An agent's writer has the name "agent", or one that begins with "agent-" (server/agents.js).
+priv fn is_agents(writer: str) -> bool { writer == "agent" || writer.starts_with("agent-") }
+
+/// What the step of a message does to the edits that wait for the person's answer. Every message of every package
+/// comes by here, so no package has to ask. A person's own changes are free, and so is what an agent sends with
+/// `"person":true`: what the person told it.
+priv fn held_after(c: project.Client, ask: Ask, edits: Vec<project.Edit>) -> review.Held {
+    if ask.person || !is_agents(c.writer()) || !review.any_held(c.project) { return review.Held {} }
+    let after = c.project.clone()
+    // Edits that don't fit are refused when they are done, with their reason.
+    if (try after.apply_all(edits.clone())) is .Err(_) { return review.Held {} }
+    review.held_after(c.project, after)
 }
 
 /// What a message does: a step of its own, or more of the step that is open (`begin`). So a list of messages

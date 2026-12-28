@@ -20,8 +20,7 @@ How things move. Each message works on one `"clip"` or on a list of `"clips"`, a
 | `animation.stop`, `animation.bake` | Ends what moves by itself, or turns it into keyframes; `set` |
 | `animation.shake` | `kind` (`hit`, `hand-held`, `off`), `at`, `intensity`, `frequency`, `rotation`, `seconds`, `seed` |
 | `animation.blur` | `on`; `shutter` for the project, a person's |
-| `animation.zoom` | `clip`, or `from` and `seconds`; `amount` in percent, `x`, `y` in percent of the frame, `ease` in seconds; `off` |
-| `animation.attach`, `animation.detach` | `to`; `at` in seconds of the timeline |
+| `animation.zoom` | `clip`, `from` and `seconds` of the timeline, or both: one clip, everything below the texts, or one clip for a while in its own place; `amount` in percent, `x`, `y` in percent of the frame, `ease` in seconds; `off` |
 
 Settings go by short names (`x`, `y`, `scale`, `turn`, `opacity`, `volume`, `shake`), by those of the file (`transform.positionX`), and by the kind of an effect or a mask (`effects.blur.intensity`, `masks.rectangle.centerX`). A text or a switch (`content`, `background.enabled`) has keys too: each value holds until the next one. It takes no curve, sway, wiggle, loop, spring or follow. The choices of a shape don't move.
 
@@ -31,12 +30,28 @@ Settings go by short names (`x`, `y`, `scale`, `turn`, `opacity`, `volume`, `sha
 
 Other packages use what is `pub` here: `with_follows` has to see the edits of every action that changes or moves a clip, or the settings that follow it stay behind.
 
+## The panel
+
+`animation.panel` is the tab Animation of the settings; it is empty without a clip that can move. `press` and `typed` are made of the messages above (`Turn` in `sheet.blood`), so each is one step of a person. `labels.blood` has the names of settings in both languages, and what their sliders go through. `looks` builds its panels with `Sheet` and `Turn` too.
+
+| Part | What it does | Test |
+|---|---|---|
+| In, Out, Combo, and their length | `animate`; a combo sets both | in, out and both at once |
+| Loop, a round, how far | `sway` with `how` | a loop, how long and how far |
+| Size, place, turn, opacity, and behind "more" the clip's own settings | `set`, or a keyframe at the playhead when it has some; the mark adds or takes one | keyframes at the playhead; a size keeps its proportion |
+| Previous and next keyframe | Answers `"at"` in ticks: the page puts the playhead there | keyframes at the playhead |
+| Curve, repeat, remove all keyframes | `ease`, `loop`, `clear` | keyframes at the playhead |
+| Shake at the playhead, one more, strength, speed | `shake` | shakes at the playhead |
+| Motion blur, go along with a clip, with what, how much later | `blur`, `follow` with `keep` | a clip goes along with another one |
+| Nothing selected, locked, a sound | | the settings show what the selected clip can; a locked clip says so |
+
 ## Guides
 
 `guides.txt` has a short text for each topic, as an agent reads it, with lines that run as they stand (`guide_tests.blood` sends each of them). What people ask for most:
 
 | Wish | Message |
 |---|---|
+| Zoom in on one clip at 4 s, in its place in the frame | `{"do":"animation.zoom","clip":"take","from":4,"seconds":3,"amount":140,"ease":1}` |
 | Zoom in smoothly at 4 s, all but the texts | `{"do":"animation.zoom","from":4,"seconds":3,"amount":140,"ease":1}` |
 | The same on one clip, and stay there | `{"do":"animation.keys","clip":"take","set":"scale","keys":[[4,1,"ease-in-out"],[5,1.4]]}` |
 | Shake for a second | `{"do":"animation.shake","clip":"take","at":2,"seconds":1}` |
@@ -67,10 +82,13 @@ Other packages use what is `pub` here: `with_follows` has to see the edits of ev
 | Camera shake | a hit shakes and is gone |
 | Motion blur | motion blur is a switch on clips |
 | Zoom to a point | a zoom to a point |
-| Attached clips | an attached clip goes with another one |
+| Zoom on one clip for a while: its own middle, its place in a layout | a zoom on one clip for a while |
+| In and out animations keep the size a clip has | an in and out animation keeps the size a clip has |
+| The names that `place` has now | attach and detach are messages of place |
 
 Not here:
 
+- Clips that go with another one: `place.attach` and `place.detach`. The names these had here are refused with the message to send.
 - `replace` takes away the keys of the settings in the message only. The old operation took all keys of the clip: that is `animation.clear`.
 - Following a face or a point, and keeping still what moves in footage: they read the pictures of a file, which no package can.
 - The typing sound of a typewriter text: it makes a sound file.

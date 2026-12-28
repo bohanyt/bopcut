@@ -35,15 +35,20 @@ priv fn emit_clip_gone(mut e: Emit, id: str) { emit(mut e, .RemoveClip { id: id.
 
 priv fn emit_clip_move(mut e: Emit, id: str, to: str) { emit(mut e, .MoveClip { id: id.clone(), track: to.clone(), hint: .None }) }
 
+/// Only the times that are different.
+priv fn emit_times(mut e: Emit, old: project.Clip, start: tempo.Time, duration: tempo.Time, trim_start: tempo.Time, trim_end: tempo.Time) {
+    if start != old.start { emit_change(mut e, old.id, .Start(start)) }
+    if duration != old.duration { emit_change(mut e, old.id, .Duration(duration)) }
+    if trim_start != old.trim_start { emit_change(mut e, old.id, .TrimStart(trim_start)) }
+    if trim_end != old.trim_end { emit_change(mut e, old.id, .TrimEnd(trim_end)) }
+}
+
 /// What it takes to make the clip `old` into `new`: only what is different, setting by setting. It looks at what
 /// the rules here change; effects and masks are none of it.
 priv fn emit_difference(mut e: Emit, old: project.Clip, new: project.Clip) {
     let id = old.id
     if new.name != old.name { emit_change(mut e, id, .Name(new.name.clone())) }
-    if new.start != old.start { emit_change(mut e, id, .Start(new.start)) }
-    if new.duration != old.duration { emit_change(mut e, id, .Duration(new.duration)) }
-    if new.trim_start != old.trim_start { emit_change(mut e, id, .TrimStart(new.trim_start)) }
-    if new.trim_end != old.trim_end { emit_change(mut e, id, .TrimEnd(new.trim_end)) }
+    emit_times(mut e, old, new.start, new.duration, new.trim_start, new.trim_end)
     if new.source_duration != old.source_duration { emit_change(mut e, id, .SourceDuration(new.source_duration)) }
     if new.source_audio != old.source_audio { emit_change(mut e, id, .SourceAudio(new.source_audio)) }
     if new.human_fields != old.human_fields { emit_marks(mut e, id, new.human_fields.clone()) }

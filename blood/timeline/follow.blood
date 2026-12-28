@@ -324,12 +324,12 @@ priv fn is_slide(a: project.Animation, length: tempo.Time) -> bool {
 /// The sound taken out of a video goes along when the video closes up or makes way. It stays when it would
 /// land on another clip.
 priv fn follow_picture(s: project.Scene, mut w: Work) {
-    if !w.pieces.any({ p => p.carried != tempo.Time.ZERO }) { return }
+    if w.silent.is_empty() || !w.pieces.any({ p => p.carried != tempo.Time.ZERO }) { return }
     let moving: Vec<(u64, u64, tempo.Time)> = []
     for i in 0..w.old {
         let p = w.pieces[i]
         if p.gone || p.touched || p.locked || p.carried != tempo.Time.ZERO || !(old_clip(s, w, i).content is .Sound(_)) { continue }
-        for j in 0..w.old {
+        for j in w.silent {
             if w.pieces[j].carried == tempo.Time.ZERO || w.pieces[j].gone || !sounds_for(s, w, i, j) { continue }
             moving.push((i, p.row, w.pieces[j].carried))
             w.pieces[i].row = NOWHERE
