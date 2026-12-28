@@ -73,6 +73,9 @@ async function playFilm(film) {
 	assert.equal(sent.ok, true, JSON.stringify(sent));
 	console.log(await agent("do", { project, one: true, ops: [{ do: "place", media: sent.media, duration: sent.duration, id: "film" }] }));
 	await page.waitForFunction((media) => window.editor.projectText().includes(`"${media}"`), sent.media, { timeout: 10000 });
+	// As a person who comes back to the project: it is opened anew, with its file.
+	await page.reload();
+	await page.waitForFunction((media) => window.editor?.seat()?.online && window.editor.projectText().includes(`"${media}"`), sent.media, { timeout: 60000 });
 	let still;
 	for (let tries = 0; ; tries++) {
 		still = await shown("film-still");
