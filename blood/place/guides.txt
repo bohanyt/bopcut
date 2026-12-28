@@ -1,30 +1,45 @@
+Where things are in the picture: place, size, turn, layers.
 == place.set
 Where a clip is, in pixels from the middle of the frame, y down. A title near the top, a picture at half its size:
 {"do":"place.set","clip":"title","x":0,"y":-600}
 {"do":"place.set","clip":"photo","scale":0.5,"turn":-5}
-From where it is now: "dx", "dy", "times", "turnBy". With "at" (a second of the timeline) a setting that has keyframes gets one there. Where all clips are, mirroring one, and its place for others:
+From where it is now: "dx", "dy", "times", "turnBy". With "at" (a second of the timeline) a setting that has keyframes gets one there.
+== place.read
+Where all clips are: place, size, turn, and the box of each in shares of the frame.
 {"do":"place.read"}
-{"do":"place.mirror","clip":"photo"}
-{"do":"place.copy","clip":"photo","to":["hat"]}
 == place.align
 Lines up with the frame, or with "within":"safe" clear of the buttons of a phone's player:
 {"do":"place.align","clip":"title","to":["center-x","bottom"],"within":"safe"}
-The same room between three or more, "across" or "down":
+== place.spread
+The same room between three or more clips, "across" or "down". With "gap" that many pixels.
 {"do":"place.spread","clips":["title","photo","hat"],"way":"down"}
-A photo or video over the whole frame, with "point" of its picture near the middle, 0 to 1. place.fit shows all of it.
+== place.fill
+Covers the frame with a photo or video, with "point" of its picture near the middle, from 0 to 1. place.fit shows all of it instead.
 {"do":"place.fill","clip":"photo","point":[0.68,0.38]}
+== place.crop
 Cuts off shares of the sides. "off":true brings them back.
 {"do":"place.crop","clip":"photo","left":0.1,"right":0.1}
+== place.mirror
+Turns the picture over from left to right, or with "way":"down" from top to bottom.
+{"do":"place.mirror","clip":"photo"}
+== place.copy
+Gives other clips the place, size, turn and look of one. "what":"place" leaves the look out.
+{"do":"place.copy","clip":"photo","to":["hat"]}
 == place.put
-On a point of a picture, where it stays when that moves. The bottom of a hat on a head:
+Puts something on a point of a picture, where it stays when the picture moves. The bottom of a hat on a head:
 {"do":"place.put","clip":"hat","on":"photo","point":[0.4,0.2],"its":[0.5,0.9],"width":0.3}
-Two points on two give size and turn too: "point":[[0.3,0.4],[0.5,0.42]],"its":[[0.2,0.5],[0.8,0.5]]
+Two points on two give size and turn too, as eyes on eyes:
+{"do":"place.put","clip":"hat","on":"photo","point":[[0.3,0.4],[0.5,0.42]],"its":[[0.2,0.5],[0.8,0.5]]}
 {"do":"place.put","clip":"title","beside":"photo","side":"below","gap":20}
-Over the others: front, back, forward, backward, or "above" or "below" a clip.
+== place.order
+Which clip lies over which: front, back, forward, backward, or "above" or "below" another clip.
 {"do":"place.order","clip":"photo","to":"front"}
-Goes along from where it is. place.detach ends it.
+== place.attach
+Goes, turns and grows with another clip from now on. place.detach ends it.
 {"do":"place.attach","clip":"title","to":"photo"}
 == place.reverse
-Plays backwards. "on":false for forwards again. Steadies a shaky video: light, medium or strong.
+Plays backwards. "on":false for forwards again.
 {"do":"place.reverse","clip":"take"}
+== place.stabilize
+Steadies a shaky video: "strength" is light, medium or strong. "on":false ends it.
 {"do":"place.stabilize","clip":"take","strength":"medium"}

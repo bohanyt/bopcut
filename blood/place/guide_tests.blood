@@ -1,17 +1,18 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, and runs.
 namespace place
 
-priv const GUIDE: [str; 15] = [
+priv const GUIDE: [str; 16] = [
     r#"{"do":"place.set","clip":"title","x":0,"y":-600}"#,
     r#"{"do":"place.set","clip":"photo","scale":0.5,"turn":-5}"#,
     r#"{"do":"place.read"}"#,
-    r#"{"do":"place.mirror","clip":"photo"}"#,
-    r#"{"do":"place.copy","clip":"photo","to":["hat"]}"#,
     r#"{"do":"place.align","clip":"title","to":["center-x","bottom"],"within":"safe"}"#,
     r#"{"do":"place.spread","clips":["title","photo","hat"],"way":"down"}"#,
     r#"{"do":"place.fill","clip":"photo","point":[0.68,0.38]}"#,
     r#"{"do":"place.crop","clip":"photo","left":0.1,"right":0.1}"#,
+    r#"{"do":"place.mirror","clip":"photo"}"#,
+    r#"{"do":"place.copy","clip":"photo","to":["hat"]}"#,
     r#"{"do":"place.put","clip":"hat","on":"photo","point":[0.4,0.2],"its":[0.5,0.9],"width":0.3}"#,
+    r#"{"do":"place.put","clip":"hat","on":"photo","point":[[0.3,0.4],[0.5,0.42]],"its":[[0.2,0.5],[0.8,0.5]]}"#,
     r#"{"do":"place.put","clip":"title","beside":"photo","side":"below","gap":20}"#,
     r#"{"do":"place.order","clip":"photo","to":"front"}"#,
     r#"{"do":"place.attach","clip":"title","to":"photo"}"#,
@@ -35,5 +36,5 @@ test "every line of the guides runs" {
         assert said.starts_with("{") || line.contains("place.read")
     }
     assert layers(c).starts_with("photo") && clip(c, "hey").links.attached is .Some(a) && a.to == ["photo"]
-    assert apart(c, "head", (0.5, 0.9), "photo", (0.4, 0.2), 1.0) < 0.5 && wish_of(clip(c, "clip")) == "reverse medium"
+    assert apart(c, "head", (0.8, 0.5), "photo", (0.5, 0.42), 1.0) < 0.5 && wish_of(clip(c, "clip")) == "reverse medium"
 }

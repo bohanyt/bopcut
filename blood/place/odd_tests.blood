@@ -87,3 +87,14 @@ test "a field of the wrong kind is refused by its name, and never passed over" {
     let _ = send(mut c, "set", r#"{"clip":"box","x":"12.5","y":null,"over":"true","at":null}"#)
     assert number(c, "box", "transform.positionX") == 12.5
 }
+
+test "the sizes of the files that the server adds are enough, and those of the caller go first" {
+    let c = alone()
+    let files = r#""files":[{"id":"head","width":800,"height":1000},{"id":"photo","width":1600,"height":1200},{"id":4,"width":"wide"}]"#
+    let _ = ran(mut c, bare(c.project, "fill", "{\"clip\":\"photo\",${files}}"))
+    // The photo is 1080 by 810 in the frame, which is 1920 high.
+    assert near(number(c, "photo", "transform.scaleX"), 1920.0 / 810.0)
+    let _ = ran(mut c, bare(c.project, "fill", "{\"clip\":\"photo\",\"sizes\":{\"photo\":[1080,1920]},${files}}"))
+    assert near(number(c, "photo", "transform.scaleX"), 1.0)
+    assert bare(c.project, "fill", "{\"clip\":\"clip\",${files}}") is .Refuses(why) && why.starts_with("The size of \"film\" is not known here.")
+}

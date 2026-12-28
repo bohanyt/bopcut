@@ -11,7 +11,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | `place.kinds` | A line for each message |
 | `place.read` | Where clips are; without a clip, all that shows at `at` |
 | `place.set` | `x`, `y`, `scale`, `scaleX`, `scaleY`, `turn`; from where it is `dx`, `dy`, `times`, `turnBy`; `width`, `height` in pixels, or up to 5 as a share of the frame. In a 3D scene also `z`, `turnX`, `turnY` |
-| `place.reset` | |
+| `place.reset` | Only the clips: they go back to the middle, at their usual size and upright, without the keys that moved them |
 | `place.align` | `to` (`left`, `right`, `top`, `bottom`, `center`, `center-x`, `center-y`, or two of them), `within` (`frame`, `safe`, `clips`), `margin`, `safe` |
 | `place.spread` | `way` (`across`, `down`), `gap` |
 | `place.fit`, `place.fill` | `point` for `fill`. Its answer has the fields of an `animation.zoom` to that point |
@@ -32,7 +32,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 
 **A drag in a host.** Send every step of the drag with the project as it was when the drag began, and the whole way of the pointer. The edits of the answer replace those of the step before. An answer without edits (`Says`) means that nothing moves: the clips are back where they were.
 
-**Sizes.** A project doesn't say how large a file is, nor how large a text is drawn. A host adds them to the message: `"sizes"` has the pixels of a file by the id of the media, or the size of a text at scale 1 by the id of its clip; `"areas"` the part `[left,top,right,bottom]` of a clip that has something in it, for a compound clip that is mostly empty. Where a size is needed and missing, the refusal says which one to send.
+**Sizes.** A project doesn't say how large a file is, nor how large a text is drawn. The server adds the sizes of the files itself (`wants.txt`), so an agent sends none. Another host adds them to the message: `"sizes"` has the pixels of a file by the id of the media, or the size of a text at scale 1 by the id of its clip; `"areas"` the part `[left,top,right,bottom]` of a clip that has something in it, for a compound clip that is mostly empty. Where a size is needed and missing, the refusal says which one to send.
 
 **Files that are made.** Playing backwards and keeping steady need another file. The clip only says so, in settings that begin with `place.`; `place.wanted` lists the files, each made from a part of the clip's own with a second more on both sides; `place.made` puts it in. A later wish is made from the clip's own file again, and taking all back needs none.
 
@@ -91,6 +91,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | Reverse and stabilize | a clip plays backwards once its file is made, and forwards again without one; a steady file starts where its part does, and an old one is refused |
 | Locked clips, a person's changes, settings that follow | a locked clip, and what a person set on an agent's clip; a setting that goes as that of another clip is not changed here |
 | Whatever is sent, nothing breaks, and undo gives the bytes of before | an odd message is answered with a line, and never with a step that can't be made; steps in any order can all be taken back |
+| The sizes of files that the server adds are enough | the sizes of the files that the server adds are enough, and those of the caller go first |
 | A field of the wrong kind is refused, and never read as if it were absent | a field of the wrong kind is refused by its name, and never passed over |
 | Refusals say what to send | a wrong message is refused with one line that says what to send |
 

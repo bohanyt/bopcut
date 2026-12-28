@@ -32,11 +32,12 @@ priv fn overlap(a: Box4, b: Box4) -> Box4 {
 }
 
 /// The body of a clip. None when nobody said how large it is: the project doesn't have the sizes of files and texts,
-/// so they come with the message, in "sizes": those of a file by its id, and that of a text by the id of its clip.
+/// so they come with the message, in "sizes": those of a file by its id, and that of a text by the id of its clip. The
+/// server adds those of the files itself, in "files".
 priv fn body_of(ask: std.json.DocNode, p: project.Project, canvas: project.Size, c: project.Clip) -> Option<Body> fails { animation.Stop } {
     let file: Option<project.Size> = match c.content {
-        .Video(media) => sent_size(ask, media)?,
-        .Image(media) => sent_size(ask, media)?,
+        .Video(media) => size_of_file(ask, media)?,
+        .Image(media) => size_of_file(ask, media)?,
         .Sticker { width: .Some(width), height: .Some(height), .. } => .Some(project.Size { width, height }),
         .Graphic(_) => .Some(project.Size { width: 1.0, height: 1.0 }),
         .Compound { scene, .. } => .Some(if p.scene(scene) is .Some(inner) { inner.canvas ?? p.settings.canvas } else { canvas }),
@@ -85,6 +86,21 @@ priv fn sent_size(ask: std.json.DocNode, id: str) -> Option<project.Size> fails 
     let (width, height) = pair_of(at) ?? fail animation.stop("\"sizes\" has [width,height] for each id.")
     if !(width > 0.0 && height > 0.0 && width < 1000000.0 && height < 1000000.0) { fail animation.stop("\"sizes\" has [width,height] in pixels for each id.") }
     .Some(project.Size { width, height })
+}
+
+/// What the caller says goes before what the server knows.
+priv fn size_of_file(ask: std.json.DocNode, media: str) -> Option<project.Size> fails { animation.Stop } {
+    if sent_size(ask, media)? is .Some(size) { return .Some(size) }
+    let list = ask.get("files") ?? return .None
+    for i in 0..list.len() {
+        let item = list.at(i) ?? continue
+        let id = feature.text(item, "id") catch { _wrong => continue }
+        if id != Option.Some(media.clone()) { continue }
+        let width = feature.number(item, "width") catch { _wrong => continue }
+        let height = feature.number(item, "height") catch { _wrong => continue }
+        if width is .Some(w) && height is .Some(h) && w > 0.0 && h > 0.0 && w < 1000000.0 && h < 1000000.0 { return .Some(project.Size { width: w, height: h }) }
+    }
+    .None
 }
 
 /// The part of a clip that has something in it: [left, top, right, bottom] as shares of its box.

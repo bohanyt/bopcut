@@ -255,7 +255,7 @@ priv fn word_in(ask: std.json.DocNode, key: str, names: Vec<str>) -> Option<str>
 /// Refuses a name that the message doesn't have, so that a wrong guess is not lost in silence.
 priv fn need_names(ask: std.json.DocNode, known: Vec<str>) fails { animation.Stop } {
     let all = known.clone()
-    for x in ["at", "sizes", "areas"] { all.push(x.clone()) }
+    for x in ["at", "sizes", "areas", "files"] { all.push(x.clone()) }
     let odd = animation.others_in(ask, all)
     if !odd.is_empty() { fail animation.stop("There is no \"${odd[0]}\" here. Send one of: ${std.text.join(known, ", ")}.") }
 }
