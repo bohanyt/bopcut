@@ -72,8 +72,12 @@ priv fn set(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { 
         if is_compound(c) && (fade_in.is_some() || fade_out.is_some() || pitch.is_some()) { fail no("\"${id}\" is a compound clip, which has no fades and no pitch. Send \"volume\" only.") }
         let new = c.params.clone()
         if volume is .Some(x) {
-            if !volume_keys(c).is_empty() { fail no("The volume of \"${id}\" has keys. Send \"louder\" to move all of it, or sound.duck with \"off\":true to take the keys away.") }
-            new.set("volume", .Number(fine(x)))
+            let keys = volume_keys(c)
+            let rest = c.params.number("volume") ?? 0.0
+            // Music that goes down while somebody speaks: what is asked for is how loud it is the rest of the time.
+            let is_ducked = !keys.is_empty() && keys.all({ k => k <= rest + 0.01 }) && keys.any({ k => k >= rest - 0.01 })
+            if is_ducked { edits.append_move(louder(s.id, c, x - rest)) } else if !keys.is_empty() { fail no("The volume of \"${id}\" has keys. Send \"louder\" to move all of it, or sound.duck with \"off\":true to take the keys away.") }
+            if !is_ducked { new.set("volume", .Number(fine(x))) }
         }
         if by is .Some(x) {
             let room = room_of(c)

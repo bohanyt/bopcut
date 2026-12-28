@@ -39,6 +39,16 @@ test "louder moves the volume and all its keys alike, as far as they have room" 
     assert send(mut c, "set", r#"{"clip":"a","volume":0}"#).starts_with("The volume of \"a\" has keys. Send \"louder\"")
 }
 
+test "the volume of ducked music is how loud it is while nobody speaks" {
+    let c = keyed()
+    let _ = send(mut c, "set", r#"{"clip":"song","volume":-10}"#)
+    assert send(mut c, "duck", r#"{"clip":"song","speech":[[2,4]],"amount":-12}"#).starts_with("ok ")
+    let before = keys_line(c.project, "song")
+    assert send(mut c, "set", r#"{"clip":"song","volume":-20}"#) == r#"ok {"clip":"song"}"#
+    assert settings(c.project, "song", "volume") == "volume -20" && keys_line(c.project, "song").contains("2:-32")
+    assert send(mut c, "set", r#"{"clip":"song","volume":-10}"#) == r#"ok {"clip":"song"}"# && keys_line(c.project, "song") == before
+}
+
 test "ducking says which keys made by hand it takes the place of" {
     let c = keyed()
     let before = project.save(c.project)
