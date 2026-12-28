@@ -392,6 +392,8 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `link.js` | `directLink`: a link for code in the server itself. The writer's side that a page loads too is in `web/host/`: `frames.js` (the events as bytes), `link.js` (`httpLink`), `seat.js` (`Seat`, which stays connected and sends steps on); `server/` has their names still |
 | `http.js` | `handler(rooms)` for a server that has its own way of taking requests, and `serve` for a tool or a check |
 | `media-http.js` | `mediaHandler(agents)`: the files of a project's bin for the pages, whole or in parts, and the files a page sends |
+| `links.js`, `live.js`, `public.js` | Files from links: `Links` runs the program that fetches, `live.js` takes the last minutes of a stream, `public.js` keeps every address inside this network out |
+| `bundle.js`, `projects-http.js` | A project as one file, and what takes space. `projectsHandler(agents)`: the same for the pages |
 | `versions.js`, `versions-http.js` | `Versions`: the earlier versions in a project's folder. `versionsHandler(agents)`: the same for the pages. When one is kept: `agents.js`; which stay: `review` |
 | `model-file.js` | `modelOf(path)`: the parts, animations and height of a .glb, without a 3D library |
 | `given-http.js` | `givenHandler(agents)`: what a message of a page's own seat needs from outside |
@@ -414,11 +416,22 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `GET /folders?in=PATH` | what lies in an opened folder or below it: `{"ok":true,"path","entries":[{"name","path","kind","bytes"}],"more"}`, folders first. `kind` is `folder`, `video`, `audio`, `image` or `model` (.glb); other files are left out |
 | `POST /folders` | `{"choose":true}` shows this computer's own window to choose a folder, since a browser never tells a page a path; the answer comes when the person chose, with `opened` (`null`: they closed the window). `{"open":PATH}`, `{"close":PATH}` |
 
+| `GET /projects` | what takes space, the largest first: `{"ok":true,"projects":[{"id","bytes","media","versions","loose"}],"fetching"}`. `media` are the copies in the project's folder, `loose` those of them the bin does not have any more, `fetching` what lies there of links |
+| `POST /projects/PROJECT` | `{"clear":true}` takes the loose copies away: `{"ok":true,"bytes"}`. One of the last ten minutes stays |
+| `GET /projects/PROJECT/file` | the project as one file to download, `?media=0` without its videos, pictures and sounds |
+| `PUT /projects/file` | opens such a file, the body as it is: `{"ok":true,"id","name","media","missing"}`, `media` counted and `missing` by name. A project of that id is not replaced: 409, `taken` |
+
 When the bin changes, by a page or an agent, all who listen to the project get `{"e":"files"}` on the stream of the steps. A seat tells it as `{"kind":"files"}`, and once more after a lost connection. The page then asks for the list again. `{"e":"versions"}` says the same of the earlier versions.
 
 A reader of parts sends the `ETag` of its first answer as `If-Match` with each part: when the file changed in between it gets 412 and no bytes, and begins again. `If-Range` gives the whole file then (200), and `If-None-Match` answers 304 when nothing changed. A part past the end is 416, with the length in `Content-Range: bytes */N`. Several parts in one request get the whole file. Refusals are `{"ok":false,"kind","why"}`, with `kind` `gone` (no such file in the bin), `missing`, `closed` (outside the opened folders), `changed`, `call`, `full` (the disk), `trouble`, `again` (a window to choose a folder is open) or `none` (this computer has no such window).
 
 The path is the bin's, never the caller's, and it is followed to where it really is and compared with the opened folders at every request. Only this server's own pages on this computer are answered. Opening a folder also needs the `Origin` a browser puts on a request: it lets everything in that folder be brought in, so no agent's call leads there.
+
+### A project as one file
+
+A `.bopcut` file of this server is a tar archive, so any archive program reads it: `project/project.json`, `project/kept/`, `project/words/`, `project/media/`, and `bopcut-project.json` last, which lists all of them with their lengths and sums. Paths of the computer it was made on are not in it, nor the earlier versions: who gets it sees the project as it is now. A file that was missing, or was left out, has its name in the bin and is found again with `media.found`.
+
+Opening one trusts nothing. Only the places above count, each once and listed, with the length and the sum the list says; names become names of this computer (`media.name`), only videos, pictures, sounds and 3D models are taken, and the text has to open in the module. Until then it lies in `.opened-…` beside the projects, and a rename makes a project of it. What another edition of the editor saves as `.bopcut` is another format and is refused as such.
 
 ### A project's folder
 

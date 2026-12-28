@@ -97,7 +97,7 @@ export function say(response, status, value, headers) {
 export const refuse = (response, status, kind, why, headers) => say(response, status, { ok: false, kind, why }, headers);
 
 /** Reads and forgets what the caller still sends, so that it hears the refusal, but not for long. */
-function turnAway(request) {
+export function turnAway(request) {
 	if (request.complete) return;
 	const cut = setTimeout(() => request.destroy(), LINGER);
 	cut.unref?.();
