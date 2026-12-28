@@ -404,9 +404,16 @@ export function followTransitionSources({ before, after }: { before: SceneTracks
 	// The transition out of a clip starts from how the clip looks as it ends: with its slide in its place.
 	const was = indexById(followed);
 	const out = new Set(tracksOf(slid).flatMap((track) => (track.elements as TimelineElement[]).flatMap((part) => (isPart(part) && part.transitionFrom ? [part.transitionFrom] : []))));
-	const clips = new Map(slid.main.elements.filter((clip) => out.has(clip.id) && was.get(clip.id)?.element !== clip).map((clip) => [clip.id, clip]));
-	if (clips.size === 0) return slid;
-	return follow({ ...after, main: { ...after.main, elements: after.main.elements.map((clip) => clips.get(clip.id) ?? clip) } }).slid;
+	const clips = new Map<string, TimelineElement>();
+	for (const [id, { element }] of indexById(slid)) if (out.has(id) && was.get(id)?.element !== element) clips.set(id, element);
+	return clips.size === 0 ? slid : follow(withElements(after, clips)).slid;
+}
+
+/** The tracks with the elements of `changed` (by id) in the place of what they were. */
+function withElements(tracks: SceneTracks, changed: ReadonlyMap<string, TimelineElement>): SceneTracks {
+	const swap = <TTrack extends TimelineTrack>(track: TTrack): TTrack => track.elements.some(({ id }) => changed.has(id))
+		? { ...track, elements: track.elements.map((element) => changed.get(element.id) ?? element) } as TTrack : track;
+	return { ...tracks, main: swap(tracks.main), overlay: tracks.overlay.map(swap) };
 }
 
 /**
@@ -452,10 +459,7 @@ function withSlidesInPlace({ before, edited, after }: { before: SceneTracks; edi
 		const without = withoutSlideIn({ element: clip, part, type });
 		if (without !== clip) cleared.set(clip.id, without);
 	}
-	if (cleared.size === 0) return after;
-	const swap = <TTrack extends TimelineTrack>(track: TTrack): TTrack => track.elements.some(({ id }) => cleared.has(id))
-		? { ...track, elements: track.elements.map((element) => cleared.get(element.id) ?? element) } as TTrack : track;
-	return { ...after, main: swap(after.main), overlay: after.overlay.map(swap) };
+	return cleared.size === 0 ? after : withElements(after, cleared);
 }
 
 /**
@@ -471,10 +475,7 @@ export function slidesOnCanvas(tracks: SceneTracks, canvas: { width: number; hei
 		const slid = into && slideOnCanvas({ element: changed.get(into.element.id) ?? into.element, part, type: transitionPartType(part), canvas });
 		if (slid) for (const element of [slid.part, slid.element]) changed.set(element.id, element);
 	}
-	if (changed.size === 0) return tracks;
-	const swap = <TTrack extends TimelineTrack>(track: TTrack): TTrack => track.elements.some(({ id }) => changed.has(id))
-		? { ...track, elements: track.elements.map((element) => changed.get(element.id) ?? element) } as TTrack : track;
-	return { ...tracks, main: swap(tracks.main), overlay: tracks.overlay.map(swap) };
+	return changed.size === 0 ? tracks : withElements(tracks, changed);
 }
 
 function followParts({ before, after }: { before: SceneTracks; after: SceneTracks }): SceneTracks {

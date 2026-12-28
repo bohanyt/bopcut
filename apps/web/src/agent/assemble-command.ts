@@ -27,7 +27,7 @@ export type AssembleInput = {
 const relative = (root: string, file: string) => path.relative(root, file).split(path.sep).join("/");
 
 async function readInside(root: string, name: string, what: string) {
-	const file = await fileInside(root, name);
+	const file = await fileInside(root, name).catch(() => null);
 	if (!file) throw new Error(`${what} ${name} is not a file under AGENT_FILES_ROOT.`);
 	return file;
 }

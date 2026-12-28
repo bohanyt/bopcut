@@ -69,11 +69,12 @@ test("the arguments: names, seconds for videos only, and what is wrong with othe
 });
 
 test("a folder is told apart from a file outside the files folder", async () => {
-	const { value } = await look({ files: ["red.png", "art", "../workspace"] });
+	const { value } = await look({ files: ["red.png", "art", "../workspace", "../secret.png", "../not-there.png"] });
 	expect(value.cells.map(({ file }) => file)).toEqual(["red.png"]);
 	expect(value.skipped).toEqual([
 		{ file: "art", why: "It is a folder; find_media with it as folder lists its files." },
-		{ file: "../workspace", why: "It is outside AGENT_FILES_ROOT; find_media lists the files there are." },
+		// Nor does it say whether something is there.
+		...["../workspace", "../secret.png", "../not-there.png"].map((file) => ({ file, why: "It is outside AGENT_FILES_ROOT; find_media lists the files there are." })),
 	]);
 });
 
@@ -90,7 +91,7 @@ test("a sheet has every file with its number, name and real size, and leaves out
 	expect(why["song.mp3"]).toContain("It is a sound");
 	expect(why["chair.glb"]).toContain("It is a 3D model");
 	expect(why["gone.png"]).toContain("No such file under AGENT_FILES_ROOT");
-	expect(why["../secret.png"]).toMatch(/outside AGENT_FILES_ROOT|No such file/);
+	expect(why["../secret.png"]).toContain("outside AGENT_FILES_ROOT");
 	expect(why["red.png"]).toContain("leave at out");
 	expect(value.file).toMatch(/^views\/look-[\w-]+\.jpg$/);
 	expect(Buffer.from(data, "base64")).toEqual(await fs.readFile(path.join(workspace, value.file)));

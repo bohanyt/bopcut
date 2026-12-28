@@ -14,18 +14,23 @@ export function inside(root: string, rel: string): string {
 	return insidePath(root, rel);
 }
 
+const leadsOut = (base: string, file: string) => {
+	const relative = path.relative(base, file);
+	return relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
+};
+
 /**
- * The real path of a regular file under `root`, or null when either is missing. A link that leads out
- * of the root, or anything that is not a regular file, is refused, so these reads stay in their folder.
+ * The real path of a regular file under `root`, or null when either is missing. A path or link that leads out
+ * of the root, or anything that is not a regular file, is refused, so these reads stay in their folder. A path
+ * that leads out is refused before it is looked up: the answer does not tell what there is outside.
  */
 export async function fileInside(root: string, ...parts: string[]): Promise<string | null> {
 	try {
 		const base = await fs.realpath(root);
+		const refuse = () => { throw new Error("not a file inside its folder"); };
+		if (leadsOut(base, path.join(base, ...parts))) refuse();
 		const file = await fs.realpath(path.join(base, ...parts));
-		const relative = path.relative(base, file);
-		if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) || !(await fs.stat(file)).isFile()) {
-			throw new Error("not a file inside its folder");
-		}
+		if (leadsOut(base, file) || !(await fs.stat(file)).isFile()) refuse();
 		return file;
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
@@ -38,8 +43,7 @@ export async function isFolderInside(root: string, folder: string): Promise<bool
 	try {
 		const base = await fs.realpath(root);
 		const found = await fs.realpath(path.join(base, folder));
-		const relative = path.relative(base, found);
-		return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative) && (await fs.stat(found)).isDirectory();
+		return !leadsOut(base, found) && (await fs.stat(found)).isDirectory();
 	} catch {
 		return false;
 	}
