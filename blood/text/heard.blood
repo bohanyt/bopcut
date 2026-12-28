@@ -5,6 +5,11 @@ namespace text
 /// The model is this unsure of its words and this sure that nobody speaks: then it made them up.
 priv const MADE_UP: f64 = 0.6
 priv const UNSURE: f64 = -1.0
+/// What such a model says of music and noise, since videos end like that. Nothing but this in a part, and less sure or
+/// less certain of a voice than with real speech: measured, `check/speech`.
+priv const FAREWELLS: [str; 11] = ["terima kasih", "terima kasih kerana menonton", "terima kasih karena menonton", "terima kasih telah menonton", "terima kasih sudah menonton", "sampai jumpa di video selanjutnya", "thank you", "thank you for watching", "thank you so much for watching", "thanks for watching", "see you in the next video"]
+priv const LESS_SURE: f64 = -0.6
+priv const LESS_VOICE: f64 = 0.35
 /// A word this far from the voice on both sides is made up, in seconds.
 priv const FAR: f64 = 0.5
 /// Shorter than this is no pause.
@@ -37,6 +42,10 @@ priv fn clean_heard(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
         let nobody = field_number(n, "nobody")? ?? 0.0
         let sure = field_number(n, "sure")? ?? 0.0
         if (nobody > MADE_UP && sure < UNSURE) { dropped += raw.len(); continue }
+        if sure < LESS_SURE || nobody > LESS_VOICE {
+            let all = std.text.join([key_of(w.text) for w in raw], " ").trim().to_owned()
+            if FAREWELLS.any({ x => x == all }) { dropped += raw.len(); continue }
+        }
         let noises = noises_in(raw)
         for i in 0..raw.len() {
             let w = raw[i].clone()

@@ -77,3 +77,19 @@ test "a hit needs time before and after it, and says what it takes" {
     assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"hit","at":"tree","when":1}]}"#).starts_with("actions[0]: there is no \"tree\" in this scene to hit.")
     assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"hit","at":"ann","when":1}]}"#).starts_with("actions[0]: \"at\" is who gets hit")
 }
+
+test "who only speaks acts too, on the words that are heard, and what the engine says of it is passed on" {
+    let c = two_of_them()
+    let line = r#"{"scene":"stage","actions":[{"who":"ann","do":"nod","when":1}],"lines":[{"who":"Ben","text":"but why"}]}"#
+    assert send(mut c, "act", line).contains(r#""words":[]"#)
+    // Said in the scene itself, a second into it.
+    let words = project.Caption { words: [project.Word { text: "But", start: 0.5, end: 0.7 }, project.Word { text: "why?", start: 0.8, end: 1.25 }] }
+    let cue = project.Clip { id: "cue", content: .Text(.Some(words)), start: seconds(1.0), duration: seconds(2.0) }
+    let lane = project.Track { id: "t-cue", kind: .Text, name: "Captions", clips: [cue] }
+    let _ = try c.run("Captions", [.In { scene: "stage", edit: .InsertTrack { track: Box.new(move lane), to: project.TrackSpot { layer: .Overlay } } }], .Strict)
+    let needs = send(mut c, "act", line)
+    assert needs.contains(r#""people":["ann","ben"]"#) && needs.contains(r#""words":[["but",1.5,1.7],["why",1.8,2.25]]"#)
+    let done = send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"nod","when":1}],"lines":[{"who":"ben","text":"but why"}],"acted":{"ben":{"part.Head.rotationX":[[1.5,0],[1.6,8]]}},"notes":["ben has no mouth"]}"#)
+    assert done.contains(r#""notes":["ben has no mouth"]"#) && done.contains("\"keyframes\":2")
+    assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"nod"}],"lines":[{"who":"bob","text":"hi"}]}"#).starts_with("lines[0]: there is no \"bob\" in this scene.")
+}

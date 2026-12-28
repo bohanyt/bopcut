@@ -6,6 +6,8 @@
 export const RATE = 16_000;
 /** The longest sound it hears at once, in seconds. */
 export const LONGEST = 30;
+/** The words come this late, measured on 400 sentences in two languages with both models (check/speech), in seconds. */
+const LATE = 0.12;
 /** A model that writes more than this is stuck. */
 const MOST_TOKENS = 440;
 
@@ -78,7 +80,10 @@ export class Model {
 		const { chunks = [] } = await this.#speaks(sound, { language: language === "jv" ? "jw" : language, task: "transcribe", return_timestamps: "word", logits_processor: watch, max_new_tokens: MOST_TOKENS });
 		const long = sound.length / RATE;
 		const words = chunks
-			.map(({ text, timestamp: [start, end] }) => [text.trim(), start ?? 0, Math.min(end ?? long, long)])
+			.map(({ text, timestamp: [start, end] }) => {
+				const from = Math.max(0, (start ?? 0) - LATE);
+				return [text.trim(), from, Math.max(from + 0.02, Math.min(end ?? long, long) - LATE)];
+			})
 			.filter(([text, start]) => text && start < long);
 		return { words, sure: count ? sum / count : 0 };
 	}

@@ -105,6 +105,8 @@ test "what the model made up is left out" {
     // Sure that nobody speaks, and unsure of its words. One of the two is not enough.
     assert kept_of(r#"{"segments":[{"nobody":0.8,"sure":-1.4,"words":[["Thanks",1,2]]},{"nobody":0.8,"sure":-0.4,"words":[["Halo",3,3.4]]},{"nobody":0.2,"sure":-1.6,"words":[["ya",4,4.2]]}]}"#) == "Halo 3-3.4, ya 4-4.2"
     assert kept_of(r#"{"segments":[{"words":[["[Tepuk",1,1.5],["tangan]",1.5,2]]},{"words":[["♪",2,3],["Oke",3,3.5],["-",3.5,3.6]]},{"words":[["(laughs)",4,5]]}]}"#) == "Oke 3-3.5"
+    // Music heard as the end of a video goes, somebody who does say it stays.
+    assert kept_of(r#"{"segments":[{"nobody":0.44,"sure":-1,"words":[["Terima",0,1],["kasih",1,2],["kerana",2,3],["menonton!",3,4]]},{"sure":-0.69,"words":[["Thank",5,5.4],["you.",5.4,6]]},{"sure":-0.3,"words":[["Terima",7,7.4],["kasih.",7.4,8]]},{"sure":-0.8,"words":[["Terima",9,9.4],["kasih",9.4,9.8],["Bu",9.8,10]]}]}"#) == "Terima 7-7.4, kasih. 7.4-8, Terima 9-9.4, kasih 9.4-9.8, Bu 9.8-10"
     // Stuck: the same six words over and over stay once. Nobody minds a few of one word.
     let round: Vec<str> = []
     for i in 0..20 { round.push("[\"terima\",${i}.0,${i}.3],[\"kasih\",${i}.4,${i}.8]") }
