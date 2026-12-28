@@ -103,7 +103,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L089 | A character attached to a clip that had carried it elsewhere acted with what it holds beside it, not in its hand. | #2254 | `apps/web/src/agent/acting/act.test.ts` › somebody carried elsewhere by what they are attached to does not act there, and says how to let them go; a thing is where it is seen (L089) |
 | L090 | An animation made again listed an attached clip as kept, but it had lost what it was attached to. | #2254 | `apps/web/src/agent/acting/kept.test.ts` › a clip somebody added and attached goes with the same character again (L090) |
 | L091 | A sound effect was laid under a loud voice at a volume where nobody hears it. | #2277 | `apps/web/src/agent/covered-sounds.test.ts` › a short sound that a voice covers is found, with the volume that brings it out (L091) |
-| L092 | A cut-out head was sized by the width of its file, empty edges and hair included, so it lay too small and too high on the face. | #2285 | `apps/web/src/agent/place.test.ts` › two points go on two of the frame, and follow a photo with keyframes: the size comes from what is seen (L092) |
+| L092 | A cut-out head was sized by the width of its file, empty edges and hair included, so it lay too small and too high on the face. | #2286 | `apps/web/src/agent/place.test.ts` › two points go on two of the frame, and follow a photo with keyframes: the size comes from what is seen (L092) |
 
 ## Scorecard
 
