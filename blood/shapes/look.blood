@@ -174,8 +174,10 @@ priv fn no_setting(kind: str, key: str, known: Vec<str>) -> str {
     "\"${key}\" means nothing for ${kind}. Send one of: ${std.text.join(known, ", ")}, color, fill, line, or of its settings: ${std.text.join([said_key(x.key) for x in settings_for(kind)], ", ")}."
 }
 
-/// Where the project keeps the keyframes of a setting of a shape.
-priv fn keys_of(key: str) -> str { "params.${key}" }
+/// The file keeps the keyframes of a setting under its name with this before it.
+priv const SETTING: str = "params."
+
+priv fn keys_of(key: str) -> str { "${SETTING}${key}" }
 
 priv fn has_keys(c: project.Clip, key: str) -> bool { c.animations.any({ a => a.path == keys_of(key) }) }
 
