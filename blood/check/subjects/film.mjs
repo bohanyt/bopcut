@@ -256,6 +256,26 @@ export default async function (first, check, { steps }) {
 		sameColor(await seen("cover", 0.02, 0.02), [0, 255, 0], "the frame at 3 s", 40);
 	});
 
+	await check("the preview is drawn with fewer pixels, and a frame is saved as a file", async () => {
+		const wide = () => tab.evaluate(() => document.getElementById("preview").shadowRoot.querySelector("canvas").width);
+		const all = await wide();
+		await page.press("Preview", "#bar");
+		await page.look("quality");
+		await page.press("Quarter", "#menu");
+		await page.until((all) => document.getElementById("preview").shadowRoot.querySelector("canvas").width < all / 3, "a smaller canvas", 5000, all);
+		equal(await tab.evaluate(() => localStorage.getItem("editor.quality")), "quarter", "what the browser keeps");
+		await page.press("Preview", "#bar");
+		await page.press("Automatic", "#menu");
+		await page.until((all) => document.getElementById("preview").shadowRoot.querySelector("canvas").width === all, "the canvas as before", 5000, all);
+		await page.press("Preview", "#bar");
+		const download = tab.waitForEvent("download", { timeout: 30000 });
+		await page.press("Save frame", "#menu");
+		const file = await download;
+		const bytes = fs.readFileSync(await file.path());
+		equal(bytes.toString("latin1", 1, 4), "PNG", "what the file is");
+		return `${file.suggestedFilename()}, ${bytes.readUInt32BE(16)} by ${bytes.readUInt32BE(20)}`;
+	});
+
 	await check("the tiles of the effects show what they do", async () => {
 		const before = await tab.evaluate(() => editor.projectText());
 		await page.press("Effects", "#tabs");

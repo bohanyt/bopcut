@@ -88,7 +88,7 @@ export function showPageChrome(surface, player, recordKey) {
 	const settingsPanel = panelIn(inSettings, surface, did("settings"));
 	const showNews = newsIn(news);
 	const handles = showHandles(surface, player);
-	const showOver = showOverlays(surface, { export: exportDialog(surface, player), record: () => recordKey() });
+	const showOver = showOverlays(surface, { export: exportDialog(surface, player), record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name) });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);
@@ -502,8 +502,14 @@ function popup(menu, shade, surface) {
 		shade.hidden = false;
 		// Inside the window, as near to the press as it fits.
 		const box = surface.getBoundingClientRect();
-		const left = Math.min(box.left + x, innerWidth - menu.offsetWidth);
-		const top = Math.min(box.top + y, innerHeight - menu.offsetHeight);
+		let [left, top] = [box.left + x, box.top + y];
+		if (x < 0) {
+			// Over the button it came from.
+			const from = document.querySelector('[data-key="view"]')?.getBoundingClientRect() ?? box;
+			[left, top] = [from.right - menu.offsetWidth, from.top - menu.offsetHeight - 4];
+		}
+		left = Math.min(left, innerWidth - menu.offsetWidth);
+		top = Math.min(top, innerHeight - menu.offsetHeight);
 		menu.style.left = `${Math.max(0, left)}px`;
 		menu.style.top = `${Math.max(0, top)}px`;
 		if (!menu.contains(document.activeElement))

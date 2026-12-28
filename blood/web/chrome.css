@@ -154,6 +154,9 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 /* How loud the film is: two bars, green to -12 dB, yellow to -3 and red above, and a number. */
 .levels { flex: none; display: flex; justify-content: flex-end; }
 #player .levels { flex: 1 1 0; }
+/* Out of the row, so that play stands in the middle. */
+#player [data-key="view"] { position: absolute; right: var(--edge); }
+#player .levels .meter { margin-right: 36px; }
 .levels:is(#bar *, #player *) .meter { flex-direction: row; align-items: center; gap: 8px; height: 24px; padding: 0 2px; background: none; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .levels .meter-bars { flex-direction: column; gap: 2px; width: 76px; height: auto; }
 .levels .meter-side {

@@ -218,8 +218,9 @@ async function pathOf(asked, goOn) {
 	};
 	try {
 		told(0);
-		const { wayOf } = await import("./follow.js");
-		return await wayOf(url, asked, { told, signal: stop.signal });
+		const { follow, pathOf: rowsOf } = await import("./measure/measure.js");
+		const { at, x, y, width, height, from, to } = asked;
+		return rowsOf(await follow(url, { at, x, y, width, height, from, to, progress: told, signal: stop.signal }));
 	} catch (error) {
 		if (stop.signal.aborted) return null;
 		throw error;

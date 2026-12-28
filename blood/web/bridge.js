@@ -88,26 +88,39 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 /** Where the browser keeps the person's settings (`Kept` in shell/settings.blood), and what it has. */
 const SETTINGS = "editor.settings";
-let settings = stored();
+let settings = stored(SETTINGS);
+/** How sharp the preview is (sources/quality.js). */
+const QUALITY = "editor.quality";
+let quality = stored(QUALITY) ?? "automatic";
+export const keptQuality = () => quality;
 
-function stored() {
+function stored(name) {
 	try {
-		return localStorage.getItem(SETTINGS);
+		return localStorage.getItem(name);
 	} catch {
 		// No storage: the settings last as long as the page.
 		return null;
 	}
 }
 
+function store(name, text) {
+	try {
+		localStorage.setItem(name, text);
+	} catch {
+		// See `stored`.
+	}
+}
+
+export function keepQuality(name) {
+	quality = name;
+	store(QUALITY, name);
+}
+
 /** Keeps the person's settings for the next window and the next visit. */
 export function keepSettings(text) {
 	if (text === settings) return;
 	settings = text;
-	try {
-		localStorage.setItem(SETTINGS, text);
-	} catch {
-		// See `stored`.
-	}
+	store(SETTINGS, text);
 }
 
 export async function openWindow(bytes, width, height, reduced) {
@@ -224,6 +237,7 @@ function adopt() {
 	tell({ kind: "ids", start: crypto.randomUUID().slice(0, 8) });
 	// The editor style, the language, the sizes of the places and the keys.
 	if (settings) tell({ kind: "settings", text: settings });
+	tell({ kind: "quality", name: quality });
 }
 
 /** The host of the open project. */

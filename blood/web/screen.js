@@ -1,9 +1,10 @@
 // The picture and the sound of the film under the playhead, as it is exported: the open scene in a canvas
 // (sources/show.js). While it plays, the playhead follows the sound.
-import { openFilm, ready, send, where } from "./bridge.js";
+import { keptQuality, openFilm, projectText, ready, send, where } from "./bridge.js";
 import { hearLevels, levelsPlay, showLevels } from "./levels.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { sendQuick } from "./quick.js";
+import { saveAs } from "./save-as.js";
 import { Show } from "./sources/show.js";
 import { tellSizes } from "./wants.js";
 
@@ -147,7 +148,7 @@ export class Screen {
 		if (!film) return;
 		const canvas = document.createElement("canvas");
 		canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
-		Show.open({ canvas, film, address: addressOf, device: this.#device, output: (context) => this.#output(context), told: (what) => this.#hear(what) }).then(
+		Show.open({ canvas, film, address: addressOf, device: this.#device, quality: keptQuality(), output: (context) => this.#output(context), told: (what) => this.#hear(what) }).then(
 			(show) => {
 				if (film !== this.#film) {
 					close(show);
@@ -200,6 +201,17 @@ export class Screen {
 	export(how) {
 		if (!this.#show) throw Error("The preview is still opening. Try again in a moment.");
 		return this.#show.export(how);
+	}
+
+	set quality(name) {
+		if (this.#show) this.#show.quality = name;
+	}
+
+	/** Gives the person the picture under the playhead, as large as the film. */
+	async saveFrame() {
+		const { bytes, type, name, notes } = await this.#show.save({ name: JSON.parse(projectText()).metadata?.name });
+		saveAs(new Blob([bytes], { type }), name);
+		return [name, ...notes.map(({ problem }) => problem)].join("  ");
 	}
 
 	/** How large these texts are drawn, as `Show.textSizes` answers it. */

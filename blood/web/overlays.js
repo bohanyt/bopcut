@@ -273,7 +273,10 @@ export function showOverlays(surface, does) {
 		if (acted !== null && laid.acted > acted) {
 			if (laid.act === "file") askForFile();
 			else if (laid.act === "new") window.open(location.pathname, "_blank");
-			else does[laid.act]?.();
+			else {
+				const [what, ...how] = laid.act.split(" ");
+				does[what]?.(...how);
+			}
 		}
 		acted = laid.acted;
 	};

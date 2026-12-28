@@ -234,9 +234,6 @@ jobs:
       - name: Compare with the tree this was forked from
         run: node check/origin/check.mjs --no-main
 
-      - name: Follow a thing through made-up pictures
-        if: always()
-        run: node check/way.mjs
 
       - name: Try the small parts of the page
         if: always()

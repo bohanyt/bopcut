@@ -14,6 +14,7 @@ fn Editor.bar_parts(s: Editor) -> Vec<Part> {
         } else if tool == "time" {
             out.push(text_part("time", "${clock_text(s.playhead)} / ${clock_text(s.length)}", "time"))
             out.push(levels_part())
+            out.push(s.view_part())
         } else {
             out.push(s.tool_part(tool))
         }
@@ -21,7 +22,7 @@ fn Editor.bar_parts(s: Editor) -> Vec<Part> {
     out
 }
 
-fn bar_msg(key: str) -> Option<Msg> { tool_msg(key) }
+fn bar_msg(key: str) -> Option<Msg> { if key == "view" { .Some(Msg.OpenView) } else { tool_msg(key) } }
 
 /// What a tool does, by its name in `shell`.
 fn tool_msg(tool: str) -> Option<Msg> {

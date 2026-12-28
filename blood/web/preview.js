@@ -1,10 +1,11 @@
 // The preview: a plain HTML box in the place the interface keeps free for it (`PREVIEW_SLOT` in
 // editor/view.blood). The film is drawn there by screen.js. Where the browser has no WebGPU, the files are
 // played as they are (player.js): the picture on top and the sounds, without places, effects and texts.
-import { onFrame, plays, report, send } from "./bridge.js";
+import { keepQuality, onFrame, plays, report, send } from "./bridge.js";
 import { media, SECOND } from "./media.js";
 import { Player } from "./player.js";
 import { sendQuick } from "./quick.js";
+import { say } from "./words.js";
 
 const SLOT = 1;
 
@@ -50,6 +51,18 @@ export function addPreview(surface) {
 		mute(on) {
 			silent = on;
 			view.mute(on);
+		},
+		set quality(name) {
+			keepQuality(name);
+			view.quality = name;
+		},
+		async saveFrame() {
+			try {
+				if (!view.draws) throw Error(say("This needs a graphics card.", "Ini butuh kartu grafis."));
+				send({ kind: "note", text: await view.saveFrame() });
+			} catch (error) {
+				send({ kind: "note", text: error.message });
+			}
 		},
 		textSizes: (clips) => view.textSizes?.(clips) ?? {},
 		still: (how) => view.still(how),

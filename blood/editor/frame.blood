@@ -63,6 +63,7 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
             text_part("time", "${clock_text(s.playhead)} / ${clock_text(s.length)}", "time")
             s.tool_part("play")
             levels_part()
+            s.view_part()
         ] })
     }
     out
@@ -109,6 +110,7 @@ pub fn Editor.tool_part(s: Editor, tool: str) -> Part {
 
 /// What a press in a room of the frame sends.
 fn Editor.frame_msg(s: Editor, part: str, key: str) -> Option<Msg> {
+    if part == "player" && key == "view" { return .Some(Msg.OpenView) }
     if part == "player" { return if key == "play" && s.length > 0 { .Some(Msg.Play) } else { .None } }
     if part == "title" { return if shell.tabs_in(s.settings.kind, .Settings).any({ t => t.feature == key }) { .Some(Msg.OpenSettings(key.clone())) } else { .None } }
     if part == "tabs" {

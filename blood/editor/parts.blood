@@ -81,6 +81,7 @@ fn press_part(key: str, label: str, on: bool) -> Part { Part { kind: "button", k
 fn text_part(key: str, text: str, look: str) -> Part { Part { kind: "text", key: key.clone(), label: text.clone(), side: look.clone(), on: true } }
 /// Where the page shows how loud the film is (`web/levels.js`).
 fn levels_part() -> Part { Part { kind: "levels", key: "levels", label: "", side: "", on: true } }
+fn Editor.view_part(s: Editor) -> Part { Part { kind: "button", key: "view", label: s.t("Preview"), side: "", on: true, sign: "view" } }
 fn space_part(key: str) -> Part { Part { kind: "space", key: key.clone(), label: "", side: "", on: true } }
 
 pub fn Editor.lay_out(s: Editor) -> Laid {
@@ -117,7 +118,7 @@ priv fn Editor.bin_words(s: Editor) -> Vec<str> {
 
 /// What a menu is about, for a screen reader.
 fn about_name(about: About) -> str {
-    match about { .Clip { .. } => "Clip", .Speed { .. } => "Speed", .Track { .. } => "Track", .Gear => "Settings", .Project => "Project" }
+    match about { .Clip { .. } => "Clip", .Speed { .. } => "Speed", .Track { .. } => "Track", .Gear => "Settings", .Project => "Project", .View => "Preview" }
 }
 
 /// Reads what `Editor.laid` holds.

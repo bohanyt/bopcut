@@ -39,6 +39,8 @@ pub enum News {
     Note { text: str }
     /// The person's settings as the page kept them, see `shell.Settings.text`.
     Settings { text: str }
+    /// The quality of the preview as the page kept it.
+    Quality { name: str }
     /// The key that was pressed for the tool that waits for one, as `shell` writes keys.
     Key { key: str }
     /// A file was dropped at this point of the window. `ticket` names it until it is open. `drop` is the

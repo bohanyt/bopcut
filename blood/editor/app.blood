@@ -64,7 +64,7 @@ pub enum Msg {
     /// The bar of the whole video: the playhead goes to this part of it.
     ShowAt { part: f32, start: bool }
     /// The menus of the header, and closing the list of shortcuts or the page of projects.
-    OpenGear, OpenProject, CloseOverlay
+    OpenGear, OpenProject, OpenView, CloseOverlay
     /// A tab of the bin, and one beside the preview by its feature.
     OpenTab(u64)
     OpenSettings(str)
@@ -161,6 +161,7 @@ pub struct Editor {
     bar: Option<Held> = .None
     pub widths: Widths = Widths.none()
     pub menu: Option<Menu> = .None
+    pub quality: Sharpness = .Automatic
     pub dialog: Option<Dialog> = .None
     /// What the page lays out, as JSON (`Laid`); `laid_rev` goes up when that changes.
     pub laid: str = ""
@@ -297,6 +298,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Tile { feature, key, x, y } => s.panel_drop(feature, key, x, y)
         .Note { text } => s.note = move text
         .Settings { text } => s.settle_in(shell.read_settings(text))
+        .Quality { name } => { for of in SHARPNESSES { if of.key() == name { s.quality = of } } }
         .Key { key } => s.take_key(key)
         .Dropped { ticket, name, x, y, drop } => s.wait_for(ticket, move name, x, y, drop)
         .Opened { ticket, what, media } => s.place_file(ticket, what, move media)
@@ -410,6 +412,8 @@ impl ui.App<Msg> for Editor {
             }
             .OpenGear => s.menu = .Some(Menu { about: .Gear, x: std.num.max(s.width - s.theme.menu_w - s.theme.menu_edge, 0.0), y: s.theme.header_h })
             .OpenProject => s.menu = .Some(Menu { about: .Project, x: s.theme.menu_edge, y: s.theme.header_h })
+            // The page puts it at its button.
+            .OpenView => s.menu = .Some(Menu { about: .View, x: -1.0, y: -1.0 })
             .CloseOverlay => s.close_overlay()
             .OpenTab(k) => { if k < shell.tabs_in(s.settings.kind, .Bin).len() { s.tab = shell.tabs_in(s.settings.kind, .Bin)[k].feature.clone() } }
             .OpenSettings(feature) => s.settings_tab = feature.clone()
