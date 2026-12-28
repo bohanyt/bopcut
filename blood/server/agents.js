@@ -208,9 +208,9 @@ function said(result) {
 	return ["ok", ...got].join(" ") + (result.text ? `\n${result.text}` : "");
 }
 
-/** Which file a clip plays, and which audio track of it, from 0. `text` is the project. */
+/** Which file a clip plays, and which audio track of it, from 0. `text` is the project, also as its bytes. */
 function playsOf(text, scene, clip) {
-	const { scenes = [], currentSceneId } = JSON.parse(text);
+	const { scenes = [], currentSceneId } = JSON.parse(typeof text === "string" ? text : decoder.decode(text));
 	const { overlay = [], main, audio = [] } = (scenes.find(({ id }) => id === (scene ?? currentSceneId)) ?? {}).tracks ?? {};
 	for (const track of [main, ...audio, ...overlay])
 		for (const { id, mediaId, params } of track?.elements ?? []) if (id === clip) return { media: mediaId, track: Math.max(0, Math.floor(Number(params?.["sound.track"]) || 0)) };
