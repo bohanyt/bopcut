@@ -13,7 +13,7 @@
 //            that names a clip in "voice" gets the words of what that clip plays; a 3D model has none
 //   gone     the ids of the project's files that are not where they were
 //   files    the project's files with a picture, as [{"id","width","height"}]
-//   media    every file of the project as "media": [{"id","name","missing","width","height","silent"}],
+//   media    every file of the project as "media": [{"id","name","kind","length","missing","width","height","silent"}],
 //            "missing" for one that is not where it was, "silent" for a video without sound
 //   versions the earlier versions of the project, as [{"id","at","kind","label","seconds","clips","draft"}]
 //   version  the text of the earlier version whose id is in "version", after the first line of the

@@ -1,0 +1,77 @@
+/// A photo or video over the whole frame or a half of it, as the game above and the face below.
+namespace place
+
+@derive(Copy, Eq, Show)
+pub enum Part { Whole, Top, Bottom, Left, Right }
+
+pub fn part_named(name: str) -> Option<Part> {
+    match name {
+        "whole" => .Some(.Whole),
+        "top" => .Some(.Top),
+        "bottom" => .Some(.Bottom),
+        "left" => .Some(.Left),
+        "right" => .Some(.Right),
+        _ => .None,
+    }
+}
+
+pub fn name_of_part(part: Part) -> str {
+    match part { .Whole => "whole", .Top => "top", .Bottom => "bottom", .Left => "left", .Right => "right" }
+}
+
+/// The part of the frame, in its pixels from the middle.
+priv fn box_of_part(part: Part, canvas: project.Size) -> Box4 {
+    let b = around(canvas)
+    match part {
+        .Whole => {}
+        .Top => b.bottom = 0.0,
+        .Bottom => b.top = 0.0,
+        .Left => b.right = 0.0,
+        .Right => b.left = 0.0,
+    }
+    b
+}
+
+/// A photo or video just large enough to cover the part, cut off at its edges, with `point` of its picture (shares
+/// from its left top) as near the middle of the part as goes. `size` is that of its file, or of the same shape. It is
+/// not turned; mirrored it stays so.
+pub fn over_part(c: project.Clip, size: project.Size, canvas: project.Size, part: Part, point: (f64, f64)) -> project.Clip {
+    let out = c.clone()
+    let one = picture.fitted(size, canvas) ?? return out
+    let b = box_of_part(part, canvas)
+    let (width, height) = (b.right - b.left, b.bottom - b.top)
+    let times = std.f64.max(width / one.width, height / one.height)
+    // How much of the picture shows, and around which of its points.
+    let wide = std.f64.min(width / (one.width * times), 1.0)
+    let tall = std.f64.min(height / (one.height * times), 1.0)
+    let x = point.0.clamp(wide / 2.0, 1.0 - wide / 2.0) - 0.5
+    let y = point.1.clamp(tall / 2.0, 1.0 - tall / 2.0) - 0.5
+    let across = side(c.params.number("transform.scaleX") ?? 1.0) * times
+    let down = side(c.params.number("transform.scaleY") ?? 1.0) * times
+    out.params.set("transform.scaleX", .Number(tidied(across)))
+    out.params.set("transform.scaleY", .Number(tidied(down)))
+    out.params.set("transform.positionX", .Number(tidied(middle_x(b) - x * one.width * across)))
+    out.params.set("transform.positionY", .Number(tidied(middle_y(b) - y * one.height * down)))
+    out.params.set("transform.rotate", .Number(0.0))
+    drop_crop(mut out)
+    if part != .Whole { set_crop(mut out, Box4 { left: x - wide / 2.0, top: y - tall / 2.0, right: x + wide / 2.0, bottom: y + tall / 2.0 }) }
+    out
+}
+
+/// The half of the frame that what shows of the clip covers exactly, to a pixel. `.Whole` when it is none.
+pub fn held_part(c: project.Clip, size: project.Size, canvas: project.Size) -> Part {
+    let one = picture.fitted(size, canvas) ?? return .Whole
+    if (c.params.number("transform.rotate") ?? 0.0) != 0.0 || c.links.attached.is_some() || picture.box_of(c).is_some() { return .Whole }
+    let shows = if crop_of(c) is .Some(i) { overlap(around(one), crop_box(one, c.masks[i].params)) } else { around(one) }
+    let at = picture.Place { x: c.params.number("transform.positionX") ?? 0.0, y: c.params.number("transform.positionY") ?? 0.0, scale_x: c.params.number("transform.scaleX") ?? 1.0, scale_y: c.params.number("transform.scaleY") ?? 1.0 }
+    let b = bounds_of(at, Body { width: one.width, height: one.height, whole_width: one.width, whole_height: one.height, shows })
+    let halves: Vec<Part> = [.Top, .Bottom, .Left, .Right]
+    for part in halves {
+        let h = box_of_part(part, canvas)
+        if abs(b.left - h.left) < 1.0 && abs(b.right - h.right) < 1.0 && abs(b.top - h.top) < 1.0 && abs(b.bottom - h.bottom) < 1.0 { return part }
+    }
+    .Whole
+}
+
+/// The edits that make clips of the scene into these, with their settings and masks.
+pub fn edits_to(s: project.Scene, new: Vec<project.Clip>) -> Vec<project.Edit> { changes(Work { s: s.clone(), canvas: project.Size { width: 0.0, height: 0.0 }, ids: [], at: .None, bodies: [] }, new) }

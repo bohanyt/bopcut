@@ -17,6 +17,7 @@ import { failure, toBytes } from "../web/host/message.js";
 import { disk as realDisk, whyNotWritten } from "./disk.js";
 import { Refusal } from "./refusal.js";
 import { isProject, makeProject, Store } from "./store.js";
+import { Versions } from "./versions.js";
 
 const HELD = "Your changes stay in this window and are written as soon as that works again.";
 const REFUSALS_KEPT = 32;
@@ -76,13 +77,27 @@ export class Room {
 	}
 
 	/** Reads the folder, opens its text in a new module, and plays the steps the log has since. */
-	static async open({ id, store, makeHost, build, options, onClose }) {
+	static async open({ id, store, makeHost, build, options, onClose, versions, recovered }) {
 		const opened = await store.open();
+		if (recovered) opened.notes = [recovered];
 		const host = makeHost();
 		if (host.ready) await host.ready;
 		const at = host.open(opened.text, { as: "log", last: opened.last, answered: opened.answered });
 		if (!at.ok) {
+			const found = at.kind === "damage" && !isJson(opened.text) ? newestThatOpens(host, versions, id) : null;
 			host.dispose();
+			if (found) {
+				// Half a file, as after a power cut: the project goes on from its latest version.
+				try {
+					const aside = await store.replace(opened.text, found.text);
+					const note = { kind: "recovered", why: `The project's file was damaged. This is the version of ${found.at.slice(0, 16).replace("T", " ")} (UTC). The damaged file is kept as ${aside}.` };
+					return await Room.open({ id, store, makeHost, build, options, onClose, recovered: note });
+				} catch (error) {
+					await store.close();
+					if (error?.name === "Refusal") throw error;
+					throw new Refusal("trouble", `This project's file is damaged, and its latest version can't be stored now: ${error.message}`);
+				}
+			}
 			await store.close();
 			throw new Refusal(at.kind === "damage" ? "damage" : "broken", at.why ?? "This project can't be opened.");
 		}
@@ -214,7 +229,7 @@ export class Room {
 		this.touch();
 		const since = line === this.line && after <= this.delivered ? this.host.since(after) : null;
 		if (!since?.ok || after < since.first) {
-			const changed = line !== this.line && this.notes.find((note) => note.kind === "changedOutside");
+			const changed = line !== this.line && this.notes.find((note) => note.kind === "changedOutside" || note.kind === "recovered");
 			send({ e: "load", why: changed ? changed.why : "This window was away for too long to follow step by step." });
 			return () => {};
 		}
@@ -470,6 +485,28 @@ export class Room {
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 
+/** A file of a newer version, or with a wrong value in it, is JSON: it is told, and never replaced. */
+function isJson(bytes) {
+	try {
+		return typeof JSON.parse(new TextDecoder().decode(bytes)) === "object";
+	} catch {
+		return false;
+	}
+}
+
+/** The newest earlier version (versions.js) that opens: `{ at, text }`, or null. */
+function newestThatOpens(host, versions, id) {
+	for (const { id: version, at } of versions?.list(id) ?? []) {
+		try {
+			const text = new Uint8Array(versions.text(id, version));
+			if (host.open(text, { as: "log", last: 0, answered: [] }).ok) return { at: String(at), text };
+		} catch {
+			// This one is gone or damaged too.
+		}
+	}
+	return null;
+}
+
 /** The open projects of a server, each in its folder under `root`. */
 export class Rooms {
 	#rooms = new Map();
@@ -493,6 +530,7 @@ export class Rooms {
 		/** The builds whose steps this server takes: its own, and those of modules that have the same rules in them. */
 		this.builds = [...new Set([build, ...builds])];
 		this.disk = disk;
+		this.versions = new Versions({ root: this.root });
 		this.makeStore = (folder) => new Store(folder, { disk, owner });
 		this.options = { saveAfter, saveEvery, closeAfter, retry, builds: this.builds };
 	}
@@ -523,6 +561,7 @@ export class Rooms {
 					build: this.build,
 					options: this.options,
 					onClose: forget,
+					versions: this.versions,
 				});
 				pending = made;
 				this.#rooms.set(id, made);

@@ -161,3 +161,13 @@ test "a trim of several clips leaves out the locked ones" {
     assert look(after(s, trim_end(s, steady(), mut fresh(), ["b", "c"], sec(-1.0))?)?) == "main m: a 0-2, b 2-4, c 4-5"
     assert (try trim_end(s, steady(), mut fresh(), ["b"], sec(-1.0))) is .Err(.Locked)
 }
+
+test "an image gets as long as asked, whatever length it came with" {
+    let s = scene_of("video v: i 0-2\nmain m: a 0-2")
+    let i = s.tracks.overlay[0].clips[0].clone()
+    i.content = .Image("logo")
+    i.source_duration = .Some(sec(1.0))
+    i.trim_end = tempo.Time.ZERO
+    s.tracks.overlay[0].clips = [move i]
+    assert look(after(s, trim_end(s, steady(), mut fresh(), ["i"], sec(30.0))?)?) == "video v: i 0-32\nmain m: a 0-2"
+}

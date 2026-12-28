@@ -99,7 +99,7 @@ The numbers come from `docs/agent/audio.md`, `docs/behaviour.md` and the old edi
 
 | | |
 |---|---|
-| Changing settings | numbers glide in 10 to 20 ms; an effect fades in or out in 10; another order goes through 20 ms of quiet; another kind of voice, curve or equalizer is crossfaded |
+| Changing settings | numbers glide in 10 to 20 ms; an effect fades in or out in 10; another kind or size of room in 30; another order goes through 20 ms of quiet; another kind of voice, curve or equalizer is crossfaded |
 | Equalizer | filters of the RBJ cookbook, cuts are Butterworth filters |
 | Gate | hears a level fall in 5 ms |
 | Compressor | punchy lets go in 35% of its release after a short peak and in all of it after a long stretch; smooth lets half go in 30 ms and the rest in 0.5 to 5 s |

@@ -90,7 +90,7 @@ Not in this package:
 | Keeping and deleting the files of versions | The server: `server/tests/versions.test.mjs` |
 | A version after an export | Who exports tells the server: `POST /versions/PROJECT {"kind":"export"}` |
 | Files that left the bin come back with a version | The bin does not remember them yet. They are named, and are brought in again |
-| A damaged project goes on from its latest version | The server does not do it yet |
+| A damaged project goes on from its latest version | The server, when it opens the project: `server/tests/room.test.mjs` |
 | Pictures of a note, of a past state, or of two versions | The player and the server |
 | Finding moments in a recording | It needs its sound and its pictures |
 | Moving, stretching and rewriting a note by hand | `timeline` has it (`notes.blood`) |
