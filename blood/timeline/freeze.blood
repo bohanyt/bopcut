@@ -9,7 +9,7 @@ pub struct Frozen {
 }
 
 /// Cuts a video at `at` and puts a still of that moment in for `length`. `image` is the picture as media: the
-/// frame at `media_time(clip, at)`. The still looks as the clip did then, without sound and without the
+/// frame at `file_time(clip, at)`. The still looks as the clip did then, without sound and without the
 /// animations in and out. What comes later on the track moves back, on all tracks when all close gaps.
 pub fn freeze(s: project.Scene, how: How, mut ids: Ids, clip: str, at: tempo.Time, length: tempo.Time, image: str) -> Frozen fails { Refusal } {
     let w = work_on(s)
@@ -64,6 +64,7 @@ priv fn still_of(c: project.Clip, time: tempo.Time, image: str) -> project.Clip 
     let left = project.Params.new()
     for p in out.params.entries_view() { if !is_sound_setting(p.key) && !p.key.starts_with("animation.") { left.set(p.key, p.value.clone()) } }
     out.params = move left
+    set_back(mut out, .None)
     out
 }
 

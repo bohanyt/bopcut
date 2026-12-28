@@ -221,7 +221,14 @@ priv fn path_wanted(ask: std.json.DocNode, w: Work, video: project.Clip, c: proj
     send.text("scene", w.s.id)
     send.text("clip", c.id)
     send.text("video", video.id)
-    for key in ["at", "from"] { if animation.number_in(ask, key, 0.0, 1000000.0)? is .Some(x) { send.json(key, "$x") } }
+    for key in ["at", "from"] {
+        if animation.number_in(ask, key, 0.0, 1000000.0)? is .Some(x) {
+            // Not rounded: a moment on the edge of the clip stays inside of it.
+            let exact = ""
+            std.text.push_f64_trimmed(mut exact, x, 9)
+            send.json(key, exact)
+        }
+    }
     for key in ["on", "size", "turn", "person", "over"] { if animation.flag_in(ask, key)? is .Some(is_on) { send.flag(key, is_on) } }
     let v = feature.Values.new()
     v.json("needs", "[\"path\"]")

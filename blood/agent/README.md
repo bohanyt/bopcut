@@ -143,7 +143,7 @@ These need rules or data that are not behind a message yet. An agent that sends 
 | Captions from what is said | `text.caption` makes them; the words of a recording come with the next part of the media package |
 | Looking at a frame | The frames come from `reel` in the server (the player) |
 | Templates, and the size, font and colours of a text | The text package has them (`text.style`, `text.template`). Transitions, effects and masks are `looks`, keyframes and animations `animation`: `guide` lists their topics |
-| Speed points by hand, playing backwards | The rules are in `timeline` (`add_speed_point`, `reverse`); backwards needs a file made by the server |
+| Speed points by hand, playing backwards | The rules are in `timeline` (`add_speed_point`, `turn_around`); backwards is `place.reverse` |
 | An answer to a note | `timeline` has no rule that adds one |
 | Several angles in one message, lining recordings up by their sound | `timeline.switch_angles` takes a list; lining up needs the sound of the files |
 | Covers, sound of a track, replacing a file | Their feature packages |

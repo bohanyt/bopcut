@@ -122,7 +122,8 @@ priv fn push_after(s: project.Scene, how: How, mut w: Work, i: u64, was: tempo.T
     }
 }
 
-/// Lets a clip play `media` in place of its own: the same, backwards. It shows the same part of it, so what was
+/// Lets a clip play `media` in place of its own: a file with the same, backwards. Without such a file:
+/// [[turn_around]]. It shows the same part of it, so what was
 /// cut off at its end is now cut off at its start. The sound taken out of the clip plays the new file too.
 pub fn reverse(s: project.Scene, how: How, mut ids: Ids, clip: str, media: str) -> Vec<project.Edit> fails { Refusal } {
     play_remade(s, how, mut ids, clip, Remade { media: media.clone(), backwards: true })?
@@ -137,6 +138,8 @@ pub struct Remade {
     pub zero: Option<tempo.Time> = .None
     /// Without it as long as the other.
     pub length: Option<tempo.Time> = .None
+    /// The length of `media` when the clip then plays it backwards ([[back_of]]), and nothing when it plays it forwards.
+    pub back: Option<tempo.Time> = .None
 }
 
 /// Lets a clip show the same part of what it plays from another file, at the same place, length and speed. The sound
@@ -163,6 +166,7 @@ pub fn play_remade(s: project.Scene, how: How, mut ids: Ids, clip: str, to: Rema
         change(s, mut w, j) { mut c =>
             c.content = if c.content is .Video(_) { .Video(to.media.clone()) } else { .Sound(to.media.clone()) }
             if to.length.is_some() { c.source_duration = to.length }
+            set_back(mut c, to.back)
             if c.retime is .Some(r) { c.retime = .Some(if to.backwards { mirrored(r, zero) } else { sooner(r, zero) }) }
         }
     }
