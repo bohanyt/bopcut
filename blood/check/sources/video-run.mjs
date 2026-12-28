@@ -106,6 +106,8 @@ try {
 		["told.mp4", "320x180", "bt709", ...said709],
 		["told-inside.mp4", "320x180", "bt709", ...said709, "-movflags", "-write_colr"],
 		["untold-large.mp4", "1280x720", "bt709"],
+		["untold-tall.mp4", "360x640", "bt601"],
+		["untold-taller.mp4", "408x720", "bt709"],
 		["untold.webm", "320x180", "bt601", "-c:v", "libvpx-vp9"],
 	])
 		await part(name, async () => {

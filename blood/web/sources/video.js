@@ -321,6 +321,7 @@ export class Videos {
 			file.height = track.displayHeight;
 			file.turned = track.rotation !== 0;
 			const reads = !this.#without && typeof VideoDecoder === "function" && (await track.canDecode());
+			if (reads) await smallAsPlayed(track);
 			if (reads) file.state = "open";
 			else if (typeof document !== "undefined") {
 				file.state = "plain";
@@ -598,6 +599,19 @@ export class Videos {
 		if (reader.waiter) this.#answered(reader);
 		this.stats.open--;
 	}
+}
+
+/** The colours of a picture below this height that says nothing of them are those of Rec. 601. */
+const LARGE = 720;
+/**
+ * A file need not say how its colours were written. The browser's own player then takes a small picture for Rec. 601 and
+ * a large one for Rec. 709, a decoder alone every one for 709: it is told what the player would take. Where the picture
+ * itself says it, the decoder goes by that. The settings are those the file reader keeps and gives to each decoder.
+ */
+async function smallAsPlayed(track) {
+	if (!["avc", "hevc"].includes(track.codec) || track.codedHeight >= LARGE || (await track.getColorSpace()).matrix) return;
+	const settings = await track.getDecoderConfig();
+	settings.colorSpace = { primaries: "smpte170m", transfer: "smpte170m", matrix: "smpte170m", fullRange: false, ...settings.colorSpace };
 }
 
 function newReader(file) {
