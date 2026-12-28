@@ -63,10 +63,15 @@ priv fn style(name: str, sets: str) -> Style {
     for part in std.text.split(sets, ", ") {
         let words = std.text.split(part, " ")
         if words.len() < 2 { continue }
-        let value: project.Value = if words[1] == "on" { .Flag(true) } else { match std.num.parse_f64(words[1]) { .Some(x) => .Number(x), .None => .Text(words[1].clone()) } }
+        let value: project.Value = if words[1] == "on" { .Flag(true) } else { number_or_text(words[1]) }
         out.sets.push(Setting { knob: words[0].clone(), value })
     }
     out
+}
+
+priv fn number_or_text(word: str) -> project.Value {
+    let x = std.num.parse_f64(word) catch { std.Malformed { .. } => return .Text(word.clone()) }
+    .Number(x)
 }
 
 priv fn gate() -> Effect {

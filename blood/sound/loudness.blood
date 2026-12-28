@@ -172,7 +172,7 @@ priv fn normalize(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
 priv fn cleaned(p: project.Params) -> project.Params {
     let out = p.clone()
     for (id, style) in [("gate", "soften the room"), ("eq", "clear voice"), ("comp", "podcast voice"), ("deess", "gentle")] {
-        with_effect(mut out, Wish { id: id.to_owned(), style: style_named(effect_of(id), style), on: .Some(true) })
+        with_effect(mut out, Wish { id: id.clone(), style: style_named(effect_of(id), style), on: .Some(true) })
     }
     out
 }

@@ -122,8 +122,8 @@ priv fn apart(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let more: Vec<project.Edit> = []
     let keys = effect_keys()
     keys.push("pitch")
-    keys.push(BEATS.to_owned())
-    keys.push(STREAM.to_owned())
+    keys.push(BEATS.clone())
+    keys.push(STREAM.clone())
     let new: Vec<str> = []
     for e in edits {
         let .In { edit: .InsertClip { clip, .. }, .. } = e else { continue }
@@ -150,7 +150,7 @@ priv fn together(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
     if wanted.is_empty() { fail no("\"clip\" is missing. Send the id of a video whose sound was taken out.") }
     let ids = timeline.Ids.new("sound")
     let edits = timeline.put_sound_back(s, how_of(ask, p), mut ids, wanted) catch {
-        .NoSound => fail no("The sound of these clips is not apart. Send the id of a video whose sound was taken out."),
+        timeline.Refusal.NoSound => fail no("The sound of these clips is not apart. Send the id of a video whose sound was taken out."),
         why => fail said(why, s),
     }
     let v = feature.Values.new()
@@ -182,7 +182,7 @@ priv fn recording(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
             let new = c.params.clone()
             new.set(STREAM, .Number(number))
             // The first one is what plays when nobody chose.
-            if number == 0.0 { new = left_after(new, [STREAM.to_owned()]) }
+            if number == 0.0 { new = left_after(new, [STREAM.clone()]) }
             edits.append_move(param_edits(scene.id, c, new))
         }
     }

@@ -99,7 +99,7 @@ priv fn effect(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let fields = ask.fields()
     while fields.next(ask) is .Some(at) {
         let key = at.key_str()
-        if NOT_SETTINGS.contains(key) { continue }
+        if NOT_SETTINGS.any({ x => x == key }) { continue }
         let i = knob_named(e, key) ?? fail no("The ${e.title} has no setting \"${key}\". It has: ${knob_names(e)}.")
         wish.sets.push(Setting { knob: e.knobs[i].name.clone(), value: value_for(e.knobs[i], at.value)? })
     }
@@ -116,7 +116,7 @@ priv fn cut_with_its_numbers(mut wish: Wish) {
     for side in ["lowCut", "highCut"] {
         let named = wish.sets.any({ x => x.knob == side })
         let placed = wish.sets.any({ x => x.knob == "${side}Hz" || x.knob == "${side}Slope" })
-        if placed && !named { wish.sets.push(Setting { knob: side.to_owned(), value: .Flag(true) }) }
+        if placed && !named { wish.sets.push(Setting { knob: side.clone(), value: .Flag(true) }) }
     }
 }
 
