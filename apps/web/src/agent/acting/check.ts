@@ -285,7 +285,14 @@ export function checkScene({ clips, models, canvas, length, over = [] }: { clips
 	}
 	/** Whether the picture is of a hand, from near: then nobody looks for a face. */
 	const ofHand = (time: number) => people.some((actor) => time >= actor.from && time < actor.to && SIDES.some(([side]) => nearHand(actor, side, time)));
-	if (cameras.length && people.length) watch(0, last, 1.2, (time) => !ofHand(time) && !people.some((actor) => time >= actor.from && time < actor.to && faceSeen(actor, time)) && 1, () => "nobody's face is in the picture");
+	/** Whether the picture is of a thing or a place, as its camera is named, and looks at nobody's head: then nobody looks for a face either. */
+	const ofThing = (time: number) => {
+		const camera = cameras.find(({ from, to }) => time >= from - 1e-6 && time < to - 1e-6), shots = /^Camera \d+: (.+)$/.exec(camera?.clip.name ?? "")?.[1].split(" > ") ?? [], things = shots.filter((shot) => shot === "thing" || shot === "detail" || shot === "inside");
+		if (!camera || !things.length) return false;
+		const [x, y, z] = (["transform.positionX", "transform.positionY", "transform.positionZ"] as const).map((path) => camera.value(path, 0)(time)), looks: Vec3 = [x / pixels, -y / pixels, z / pixels];
+		return !people.some((actor) => time >= actor.from && time < actor.to && size(minus(actor.skull(time), looks)) < 0.6);
+	};
+	if (cameras.length && people.length) watch(0, last, 1.2, (time) => !ofHand(time) && !ofThing(time) && !people.some((actor) => time >= actor.from && time < actor.to && faceSeen(actor, time)) && 1, () => "nobody's face is in the picture");
 	/** Whether something is in or at something else that stands there, such as a key in its lock. */
 	const isIn = (thing: Actor, time: number) => {
 		const { place, turn } = thing.root(time), box = thing.model.box!, middle = add(place, turned(turn, box.from.map((each, i) => (each + box.to[i]) / 2) as Vec3));

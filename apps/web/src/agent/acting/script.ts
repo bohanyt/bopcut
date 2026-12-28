@@ -56,7 +56,7 @@ export type Stands = { what: string; at: string; faces?: string };
 type Point = { x: number; y: number; z: number; front: Vec3; /** How large the part is, when only a part is meant. */ size?: number };
 /** Where everybody stands in a scene that is there already (scene.ts), as the stage has it: the camera in front, in units of a person's size. */
 export type Ground = {
-	/** Each character, and a place beside each thing. */ spots: Record<string, { x: number; z: number; y?: number; turned?: number; sit?: boolean; looks?: { x: number; y: number; z: number } }>;
+	/** Each character, and a place beside each thing. */ spots: Record<string, { x: number; z: number; y?: number; turned?: number; sit?: boolean; looks?: { x: number; y: number; z: number }; shows?: readonly [readonly [number, number, number], readonly [number, number, number], (readonly [number, number, number])?] }>;
 	/** What stands there: where one looks at it and touches it. */ points: Record<string, Point & { /** The same of its named parts. */ parts?: Readonly<Record<string, Point>> }>;
 	/** Where the camera is, by the seconds of the timeline. */ eye: (time: number) => { x: number; y: number; z: number }; where: Where;
 	/** How large a unit of the stage is in the scene. */ scale: number;
@@ -747,6 +747,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			}
 			if (!spot) return undefined;
 			// What a spot is beside, or else where somebody would stand on it.
+			if (spot.shows) return { name, from: [...spot.shows[0]], to: [...spot.shows[1]], front: spot.shows[2] ? [...spot.shows[2]] : [0, 0, 1] };
 			return spot.looks ? { name, from: [spot.looks.x - 0.45, Math.max(0, spot.looks.y - 0.45), spot.looks.z - 0.45], to: [spot.looks.x + 0.45, spot.looks.y + 0.45, spot.looks.z + 0.45] } : { name, from: [spot.x - 0.55, 0, spot.z - 0.55], to: [spot.x + 0.55, 1.8, spot.z + 0.55] };
 		};
 		const given = scene.shots && nearerShots(scene.shots, speaks);
@@ -807,12 +808,13 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			shown.push({ at: Math.round((scene.from + shot.from) * 100) / 100, shot: shot.shot, on: [...new Set([...(shot.things ?? []), ...shot.on, ...(shot.then ?? []).map(({ who }) => who)])] });
 			const idle = given && shot.shot === "hand" && shot.to - shot.from > 0.5 && !people.find(({ name }) => name === shot.on[0])?.busy?.some(({ from, to }) => from < shot.to && to > shot.from - 0.1);
 			if (idle) notes.push(`${scene.label}: at ${(scene.from + shot.from).toFixed(1)} s the hand shot shows a hand of ${shot.on[0]} that does nothing and holds nothing until ${(scene.from + shot.to).toFixed(1)} s. Give it something to do then, or another shot`);
-			const { blocked, cramped } = shot.on.length || shot.things ? viewOf(shot, people, canvas, place.walls, solids, place.rises) : { blocked: false, cramped: undefined };
+			const { blocked, cramped, before } = shot.on.length || shot.things ? viewOf(shot, people, canvas, place.walls, solids, place.rises) : { blocked: false, cramped: undefined, before: undefined };
 			const secs = Math.round((start + scene.from + shot.from) * 100) / 100;
 			if (shot.things && shot.shot === "inside") { if (typeof blocked === "string") unseen.push(`${secs} s: from inside ${shot.things[0]}, ${blocked === shot.things[0].split(".")[0] ? "its own walls are" : `${blocked} is`} between the camera and ${shot.on.length ? shot.on.join(" and ") : "what is outside"}. ${blocked === shot.things[0].split(".")[0] && (assets.thing?.(blocked).own.parts?.size ?? 0) > 1 ? `Name the part it looks out through, one of ${[...assets.thing!(blocked).own.parts!.keys()].slice(0, 8).map((part) => `${blocked}.${part}`).join(", ")}: "on": ${JSON.stringify(["that part", ...shot.on])}` : "Give one of them another place"}.`); }
 			else if (shot.things) {
-				if (typeof blocked === "string") unseen.push(`${secs} s: ${blocked} hides ${shot.things.join(", ")} in the ${shot.shot} shot, from every side it was tried. Give ${blocked === "the place" ? "it" : `it or ${blocked}`} another spot${shot.things[0].includes(".") ? `, turn ${shot.things[0].split(".")[0]} with faces` : ""}.`);
+				if (typeof blocked === "string") unseen.push(`${secs} s: ${blocked} hides ${shot.on.length && shot.things.some((thing) => thing.split(".")[0] === blocked) ? shot.on.join(" and ") : shot.things.join(", ")} in the ${shot.shot} shot, from every side it was tried. Give ${blocked === "the place" ? "it" : `it or ${blocked}`} another spot${shot.things[0].includes(".") ? `, turn ${shot.things[0].split(".")[0]} with faces` : ""}.`);
 				else if (cramped) notes.push(`${scene.label}: at ${(scene.from + shot.from).toFixed(1)} s the walls leave no room to see ${[...shot.things, ...shot.on].join(", ")} whole. Give that shot "lens": "wide", or "shot": "detail"`);
+				if (before && typeof blocked !== "string") unseen.push(`${secs} s: ${before} stands near the camera in the ${shot.shot} shot of ${shot.things.join(", ")}, from every side it was tried. Give ${before} another spot, or name them in it: "on": ${JSON.stringify([...shot.things, ...shot.on, before])}.`);
 			}
 			else if (typeof blocked === "string") unseen.push(`${Math.round((start + scene.from + shot.from) * 100) / 100} s: ${blocked} hides ${shot.uses?.taps && shot.shot === "hand" ? `what ${shot.on[0]} taps` : shot.on.join(", ")} in the ${shot.shot} shot, from every side it was tried. ${blocked.startsWith("their own") ? `Turn them with "faces", or give that shot "shot": "close"` : `Give them or ${blocked} another place, or that shot "shot": "wide"`}.`);
 			else if (blocked) notes.push(`${scene.label}: at ${(scene.from + shot.from).toFixed(1)} s somebody stands in front of ${shot.on.join(", ")}; move one of them, or use two or wide`);

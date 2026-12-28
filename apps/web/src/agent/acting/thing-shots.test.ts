@@ -169,6 +169,28 @@ test("left alone, the camera shows a thing only when the words name it, and come
 	const { shots } = built(STANDS);
 	expect(shots.filter(({ shot }) => shot === "thing").map(({ on }) => on)).toEqual([["Tower"], ["Car"]]);
 	expect(built(STANDS, tall, "look at that over there it is so tall and mine is right beside it now").shots.some(({ shot }) => shot === "thing")).toBe(false);
+	// Named as the scene begins, it is shown as soon as the first picture has had its time; far too soon after a cut, not at all.
+	expect(plan([{ what: "Tower", at: 0.3 }]).find(({ shot }) => shot === "thing")!.from).toBeCloseTo(0.7, 5);
+});
+
+test("a spot shows what it is beside, a thin part its broad side, and nobody who is not named stands before the camera", () => {
+	// The desk of the room, all of it, with the screen on it.
+	const room = built({ place: "room", cast: [{ who: "Ann", at: "bed" }], shots: [{ shot: "thing", on: "desk" }] }), desk = pictureOf(room.cameras[0], tall);
+	expect(room.unseen).toEqual([]);
+	for (const corner of corners([-2.9, 0, -2.95], [-1.1, 1.8, -2])) expect(desk.inside(corner, 1)).toBe(true);
+	// A flag 0.6 wide and 0.05 thick on a tower: seen from before it, not along its edge, though from far below the tower's own top hides it.
+	const { cameras, unseen } = built({ things: [{ what: "Tower", at: "back" }], cast: [{ who: "Ann", at: "left" }], shots: [{ shot: "detail", on: "Tower.Flag", angle: "low" }] }), flag = pictureOf(cameras[0], tall);
+	expect(unseen).toEqual([]);
+	expect(Math.abs(flag.seen([0.6, 6.4, -1.9]).x - flag.seen([0, 6.4, -1.9]).x)).toBeGreaterThan(0.9);
+	expect(flag.eye[1]).toBeLessThan(6.4);
+	// Ann and Dad stand left and right before a door: the camera looks between them, not past the shoulder of one.
+	const scene = { things: [{ what: "Tower", at: "back" }], cast: [{ who: "Ann", at: "left" }, { who: "Dad", at: "right" }] };
+	const door = built({ ...scene, shots: [{ shot: "detail", on: "Tower.Door" }] }), eye = pictureOf(door.cameras[0], tall).eye;
+	expect(door.unseen).toEqual([]);
+	for (const x of [-0.95, 0.95]) expect(Math.hypot(eye[0] - x, eye[2])).toBeGreaterThan(0.75);
+	// Named with the thing, somebody is beside it in the picture, whole, not behind it.
+	const both = pictureOf(built({ things: [{ what: "Car", at: "middle" }], cast: [{ who: "Ann", at: "left" }], shots: [{ shot: "thing", on: ["Car", "Ann"] }] }).cameras[0], tall);
+	expect(Math.abs(both.seen([-0.95, 0.9, 0]).x - both.seen([0, 0.9, 0]).x)).toBeGreaterThan(0.45);
 });
 
 test("check tells when the words name a thing that the given shot does not show", () => {

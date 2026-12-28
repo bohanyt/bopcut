@@ -58,7 +58,7 @@ const upright = (value: number) => ((((value + 180) % 360) + 360) % 360) - 180;
 export type View = { x: number; y: number; z: number; distance: number; orbit: number; elevation: number };
 
 /** `blocked`: wherever it was tried, somebody else is in front, or what is named. */
-type Stood = View & { blocked: boolean | string; /** Of a thing: the walls leave no room to see all of it. */ cramped?: true };
+type Stood = View & { blocked: boolean | string; /** Of a thing: the walls leave no room to see all of it. */ cramped?: true; /** Of a thing: who is not named and stands near the camera in the picture, from wherever it was tried. */ before?: string };
 /** Where the camera stands, seen from what it looks at. */
 type Stand = Pick<View, "distance" | "orbit" | "elevation">;
 /** A place a camera looks at, and who stands around it then. */
@@ -225,6 +225,10 @@ const LOW_EYE = 0.22, FLOOR = 0.1;
 /** The nearest a camera comes to what it is of, from its middle and from its side. */
 const NEAREST = 0.7, CLEAR = 0.35;
 /** The sides a thing is looked at from, in degrees from its front, and how much further away each may be than the best one and still be taken: a little from the side shows its shape, its back says least. */
+/** What a side costs from which the thing looks narrow; how near the camera somebody not named spoils the picture, as a share of the way to the thing, and how much. */
+const NARROW = 2, NEAR_CAMERA = 0.6, SPOILS = 0.15;
+/** What a side costs from which somebody named is before or behind the thing: more than any other. */
+const BESIDE = 3;
 const AROUND: readonly (readonly [number, number])[] = [[28, 0], [0, 0.5], [52, 0.1], [78, 0.3], [108, 0.6], [142, 0.8], [180, 0.9]];
 
 /** The part of a thing that a near shot is of: its upper middle, or all of a part or a spot. */
@@ -253,20 +257,24 @@ function viewOfSights({ shot, on, from, to, lens, angle, sights }: Pick<Shot, "s
 		if (angle === "level") return [5, 14];
 		let elevation = -8;
 		for (let turn = 0; turn < 3; turn++) elevation = Math.max(-38, Math.min(0, degrees(Math.asin(Math.max(-1, Math.min(1, (LOW_EYE - at[1]) / far(orbit, elevation)))))));
-		return [elevation];
+		// Less from below when something of its own, such as a roof under a flag, is in the way from there.
+		return [...new Set([elevation, Math.round(elevation / 2), -4])];
 	};
 	const moments = [from + 0.05, time, to - 0.05], crowds = moments.map((moment) => ({ others: crowdOf(others, moment), beside: crowdOf(beside, moment) }));
-	let best: (Stand & { share: number; by: string; cramped: boolean }) | undefined;
+	let best: (Stand & { share: number; by: string; cramped: boolean; spoilt: number; before?: string }) | undefined;
+	/** How wide the thing looks from a side: a flag is not looked at along its edge. */
+	const looksWide = (orbit: number) => { const { right } = sidesOf(orbit, 0); return Math.abs(right[0]) * (seen[0].to[0] - seen[0].from[0]) + Math.abs(right[2]) * (seen[0].to[2] - seen[0].from[2]); };
+	const widest = Math.max(1e-6, ...AROUND.flatMap(([turn]) => [turn, -turn]).map((turn) => looksWide(ahead + turn)));
 	/** Who is named stands beside the thing in the picture, not before or behind it: how many of them do not, seen from a side. */
 	const inFront = (orbit: number): number => {
 		const { right } = sidesOf(orbit, 0), across = cornersOf(seen[0]).map((corner) => dot(corner, right)), [low, most] = [Math.min(...across), Math.max(...across)];
 		return beside.filter((person) => { const { x, z } = person.at(time); return Math.abs(dot([x, 0, z], right) - (low + most) / 2) < 0.8 * ((most - low) / 2) + THICK; }).length;
 	};
 	// From where it is largest in the picture: a long thing on a tall picture is seen along its length. Of two sides alike, the viewer's.
-	const tried = AROUND.flatMap(([turn, cost]) => (turn % 180 ? [turn, -turn] : [turn]).flatMap((turn) => { const orbit = upright(ahead + turn); return heights(orbit).map((elevation, nth) => { const distance = far(orbit, elevation); return { orbit, elevation, distance, cost: distance * (1 + cost + (nth ? 0.2 : 0) + inFront(orbit) + Math.abs(orbit) / 1e5) }; }); })).sort((a, b) => a.cost - b.cost);
+	const tried = AROUND.flatMap(([turn, cost]) => (turn % 180 ? [turn, -turn] : [turn]).flatMap((turn) => { const orbit = upright(ahead + turn); return heights(orbit).map((elevation, nth) => { const distance = far(orbit, elevation); return { orbit, elevation, distance, cost: distance * (1 + cost + (nth ? 0.2 : 0) + BESIDE * inFront(orbit) + NARROW * (1 - looksWide(orbit) / widest) + Math.abs(orbit) / 1e5) }; }); })).sort((a, b) => a.cost - b.cost);
 	// Nearer, with less of it in the picture, only when no side shows most of it from far enough.
 	search: for (const nearer of [1, 0.82, 0.68]) {
-		if (best && best.share <= 0.3) break;
+		if (best && best.spoilt <= 0.3) break;
 		for (const { orbit, elevation, distance: whole } of tried) {
 		const distance = whole * nearer, { to: way, right, up } = sidesOf(orbit, elevation), eye = along(at, way, distance);
 		if (eye[1] < FLOOR || !withinWalls(walls, eye[0], eye[2])) continue;
@@ -285,13 +293,24 @@ function viewOfSights({ shot, on, from, to, lens, angle, sights }: Pick<Shot, "s
 				}
 			}
 		}
-		const share = hidden / (looked || 1), found = { distance, orbit, elevation, share, by: [...by].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "", cramped: nearer < 1 };
-		if (share <= HIDES) { best = found; break search; }
-		if (!best || share < best.share - 1e-9) best = found;
+		// Who is named with the thing is seen too: a head or a chest behind it counts as much as two places of the thing.
+		for (const crowd of crowds) for (const body of crowd.beside) for (const y of [body.high - 0.15, body.high - 0.6]) {
+			looked += 2;
+			const behind = between(solids, [body.x, y, body.z], eye);
+			if (behind) { hidden += 2; by.set(behind.name ?? "the place", (by.get(behind.name ?? "the place") ?? 0) + 2); }
+		}
+		// Somebody who is not named, near the camera and in the picture, spoils it as if a part of the thing were hidden.
+		const inWay = [...new Set(crowds.flatMap((crowd) => crowd.others.filter((body) => [[0, body.high], [0, body.high - 0.6], [-0.3, body.high - 0.3], [0.3, body.high - 0.3], [-0.55, body.high - 0.5], [0.55, body.high - 0.5]].some(([aside, y]) => {
+			const off: Vec3 = [body.x + right[0] * aside - at[0], y - at[1], body.z + right[2] * aside - at[2]], away = distance - dot(off, way);
+			return away > 0.05 && away < NEAR_CAMERA * distance && Math.abs(dot(off, right)) < away * high * aspect * 1.05 && Math.abs(dot(off, up)) < away * high * 1.05;
+		})).map(({ name }) => name)))];
+		const share = hidden / (looked || 1), spoilt = share + SPOILS * inWay.length, found = { distance, orbit, elevation, share, spoilt, by: [...by].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "", cramped: nearer < 1, ...(inWay.length && { before: inWay[0] }) };
+		if (spoilt <= HIDES) { best = found; break search; }
+		if (!best || spoilt < best.spoilt - 1e-9) best = found;
 		}
 	}
 	const stand = best ?? { distance: far(ahead, 5) * 0.68, orbit: upright(ahead), elevation: 5, share: 0, by: "", cramped: true };
-	return { x: at[0], y: at[1], z: at[2], distance: stand.distance, orbit: stand.orbit, elevation: Math.round(stand.elevation * 10) / 10, blocked: stand.share > GONE && stand.by ? stand.by : false, ...(stand.cramped && { cramped: true as const }) };
+	return { x: at[0], y: at[1], z: at[2], distance: stand.distance, orbit: stand.orbit, elevation: Math.round(stand.elevation * 10) / 10, blocked: stand.share > GONE && stand.by ? stand.by : false, ...(stand.cramped && { cramped: true as const }), ...(best?.before && { before: best.before }) };
 }
 
 /** How high inside something a camera stands at most, in units over its floor: about the eyes of a person. */
@@ -666,10 +685,12 @@ export function planShots({ length, people, lines, loud, first, tall, opens, nam
 		if (event.loud) loudAt = event.at;
 		const last = cuts[cuts.length - 1];
 		if (typeof event.thing === "string") {
-			if (event.at < 0.3 || event.at >= length - 0.9 || event.at - last.at < 0.7) continue;
+			// Named just after a cut, it is shown a little later.
+			const at = Math.max(event.at, last.at + 0.7);
+			if (at - event.at > 0.8 || at >= length - 0.9) continue;
 			const before = back ?? last;
-			cuts.push({ at: event.at, shot: "thing", on: [], things: [event.thing], move: "still" });
-			back = { ...before, at: event.at + SHOWN, move: before.move === "jolt" ? "still" : before.move };
+			cuts.push({ at, shot: "thing", on: [], things: [event.thing], move: "still" });
+			back = { ...before, at: at + SHOWN, move: before.move === "jolt" ? "still" : before.move };
 			shown = cuts.length;
 			continue;
 		}
