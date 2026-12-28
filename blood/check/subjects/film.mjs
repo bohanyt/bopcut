@@ -1,5 +1,5 @@
 // The preview with the real drawer and the real sound (web/screen.js): a project of the server with a video
-// and a tone, whose bytes come from there. It needs WebGPU, and the video in FILM: see run.mjs.
+// and a tone, whose bytes come from there. It needs WebGPU, and the videos in FILM and THING: see blood.yml.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { equal, sameColor } from "../lib/checks.mjs";
@@ -196,6 +196,33 @@ export default async function (first, check, { steps }) {
 			throw Error(`${error.message}. The page says "${await tab.evaluate(() => document.querySelector("#note")?.textContent)}"`);
 		});
 		sameColor(await seen("cover", 0.02, 0.02), [0, 255, 0], "the frame at 3 s", 40);
+	});
+
+	await check("a text follows a thing in the video", async () => {
+		const other = JSON.parse(JSON.stringify(TALK));
+		await steps.make(`${id}-3`, JSON.stringify(other));
+		steps.fill(`${id}-3`, [{ id: "v1", name: "thing.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.THING) }]);
+		equal(await tab.evaluate((id) => editor.openShared(id), `${id}-3`), true, "opened");
+		await page.settle();
+		await page.readZoom();
+		await page.seek(5000);
+		const words = await page.clip("Words");
+		await page.click(words.x + 20, words.y + words.height / 2);
+		await page.press("Follow a point in the video", "#settings");
+		await page.press("Stay on it", "#settings");
+		const box = await tab.locator("#preview").boundingBox();
+		// The thing is 40 pixels wide, and goes 20 pixels a second.
+		await page.click(box.x + (box.width * 160) / 320, box.y + (box.height * 140) / 180);
+		const text = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay[0].elements[0]);
+		await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay[0].elements[0].attachedTo, "the text to follow it", 60000).catch(async (error) => {
+			throw Error(`${error.message}. The page says "${await tab.evaluate(() => document.querySelector("#note")?.textContent)}"`);
+		});
+		await page.look("followed");
+		const { keys } = (await text()).animations["transform.positionX"];
+		const { width } = await page.report();
+		const went = ((keys.at(-1).value - keys[0].value) / width) * 320;
+		if (Math.abs(went - 40) > 1.5) throw Error(`it went ${went.toFixed(1)} pixels of the video in 2 s, with ${keys.length} keyframes`);
+		return `${went.toFixed(1)} of 40 pixels, ${keys.length} keyframes`;
 	});
 
 	await check("another project takes the place of this one", async () => {

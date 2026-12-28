@@ -1,6 +1,6 @@
 /// The bridge from the page: finished jobs and other news from JavaScript, as messages.
 /// On the wire each one is JSON with a `kind`, for example `{"kind":"playedTo","at":120000}`.
-/// What the page reads back is `Editor.report`, `Editor.plays` and `Editor.wishes`. A project comes as a call
+/// What the page reads back is `Editor.report` and `Editor.plays`. A project comes as a call
 /// of the page's host, see `work.blood`.
 namespace editor
 
@@ -29,7 +29,7 @@ pub enum News {
     /// Something random for the ids of new clips.
     Ids { start: str }
     /// What the window before this one counted for the page, see `Editor.report`: this one counts on from there.
-    Counts { saves: u64, asked: u64, laid: u64 }
+    Counts { saves: u64, laid: u64 }
     /// Something to tell the user.
     Note { text: str }
     /// The person's settings as the page kept them, see `shell.Settings.text`.
@@ -41,9 +41,6 @@ pub enum News {
     Dropped { ticket: u64, name: str, x: f32, y: f32, drop: u64 }
     Opened { ticket: u64, what: FileKind, media: Media }
     Failed { ticket: u64, why: str }
-    /// The backwards copy that a `Wish` asked for, or why there is none.
-    Reversed { ticket: u64, media: Media }
-    NotReversed { ticket: u64, why: str }
     /// Playing has to stop, as nobody sees the page.
     Pause
     /// The playhead goes to a time of this scene, if it is still open.

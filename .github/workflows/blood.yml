@@ -182,6 +182,9 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends mesa-vulkan-drivers libvulkan1 ffmpeg > /dev/null
           of() { echo "-f lavfi -i color=$1:s=320x180:r=30:d=2"; }
           ffmpeg -hide_banner -loglevel error -y $(of red) $(of lime) $(of blue) -filter_complex concat=n=3 -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 30 -bf 2 "$RUNNER_TEMP/colors.mp4"
+          # The same with a small thing that goes across, for what follows a point.
+          thing='testsrc2=s=40x40:r=30:d=6,trim=end_frame=1,loop=loop=-1:size=1,setpts=N/30/TB'
+          ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/colors.mp4" -f lavfi -i "$thing" -filter_complex "[0][1]overlay=x='40+20*t':y=120:shortest=1" -t 6 -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 45 -bf 2 "$RUNNER_TEMP/thing.mp4"
 
       - name: Play it in Chrome
         run: |
@@ -189,6 +192,7 @@ jobs:
           node check/run.mjs film
         env:
           FILM: ${{ runner.temp }}/colors.mp4
+          THING: ${{ runner.temp }}/thing.mp4
           CHROME_ARGS: --enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist
           CORE_WASM: ${{ runner.temp }}/steps.wasm
           PLAYWRIGHT: ${{ runner.temp }}/driver/node_modules/playwright-core/index.mjs
@@ -229,6 +233,10 @@ jobs:
 
       - name: Compare with the tree this was forked from
         run: node check/origin/check.mjs --no-main
+
+      - name: Follow a thing through made-up pictures
+        if: always()
+        run: node check/way.mjs
 
       # A rule that is new on main has to be named in check/BEHAVIOUR.md.
       - name: Compare with the rules written down on main

@@ -170,9 +170,6 @@ pub struct Editor {
     waiting: Vec<Waiting> = []
     /// The clips that were taken along to paste.
     pub copied: Option<timeline.Copied> = .None
-    /// What the page still has to make, and how often it was asked for something.
-    pub wishes: Vec<Wish> = []
-    asked: u64 = 0
     /// Makes the ids of new clips.
     ids: timeline.Ids = timeline.Ids.new(FIRST_IDS)
     /// Goes up with every wish to save and every opened project, for the page.
@@ -208,14 +205,14 @@ fn Editor.ticks(s: Editor, pt: f32) -> i64 { tempo.Time.seconds(pt.to_f64() / s.
 fn Editor.can_zoom_in(s: Editor) -> bool { s.zoom + 1 < ZOOM.len() }
 
 /// What the page reads after every frame, see `web/bridge.js`. Times are in ticks.
-pub fn Editor.report(s: Editor) -> [f64; 17] {
+pub fn Editor.report(s: Editor) -> [f64; 16] {
     let canvas = s.scene().canvas ?? s.work.project.settings.canvas
     let fps = s.work.project.settings.fps
     [
         if s.playing { 1.0 } else { 0.0 }, s.playhead.to_f64(), s.length.to_f64(), s.scroll.to_f64()
         s.down.to_f64(), s.clips.to_f64(), s.rows.len().to_f64(), s.picked.len().to_f64()
         s.path.len().to_f64(), s.work.project.revision.to_f64(), s.saves.to_f64(), s.opened.to_f64()
-        s.asked.to_f64(), s.laid_rev.to_f64(), canvas.width, canvas.height, fps.per_second()
+        s.laid_rev.to_f64(), canvas.width, canvas.height, fps.per_second()
     ]
 }
 
@@ -285,9 +282,8 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
             s.marks = timeline.Marks { scene: marked.clone(), from: if from < 0 { .None } else { .Some(time(from)) }, to: if to < 0 { .None } else { .Some(time(to)) } }
         }
         .Ids { start } => s.ids = timeline.Ids.new("$FIRST_IDS$start-")
-        .Counts { saves, asked, laid } => {
+        .Counts { saves, laid } => {
             s.saves = std.num.max(s.saves, saves)
-            s.asked = std.num.max(s.asked, asked)
             // Never the number the page saw last: it lays everything out again.
             s.laid_rev = std.num.max(s.laid_rev, laid) + 1
         }
@@ -300,8 +296,6 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Dropped { ticket, name, x, y, drop } => s.wait_for(ticket, move name, x, y, drop)
         .Opened { ticket, what, media } => s.place_file(ticket, what, move media)
         .Failed { ticket, why } => s.failed(ticket, why)
-        .Reversed { ticket, media } => s.play_reversed(ticket, move media)
-        .NotReversed { ticket, why } => s.not_reversed(ticket, why)
         .Pause => { if s.playing { s.play() } }
         .Go { scene, at } => { if s.scene().id == scene { s.show_time(at) } }
         .PlayedTo { at } => s.played_to(at)

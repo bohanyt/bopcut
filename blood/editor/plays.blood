@@ -55,8 +55,8 @@ priv fn Editor.gather(s: Editor, mut out: Vec<Play>, move l: Listen) {
             if picture && wait == 0 && out.any({ p => p.picture && p.wait == 0.0 }) { picture = false }
             if !picture && loud == 0.0 { continue }
             let from = tempo.Time { ticks: l.at + wait }
-            let at = timeline.media_time(c, from).ticks
-            let later = timeline.media_time(c, from.add(tempo.Time { ticks: 1200 })).ticks
+            let at = timeline.file_time(c, from).ticks
+            let later = timeline.file_time(c, from.add(tempo.Time { ticks: 1200 })).ticks
             out.push(Play { key, media: m.id.clone(), at: seconds(at), rate: (later - at).to_f64() / 1200.0, gain: loud, wait: seconds(wait), picture })
         }
     }

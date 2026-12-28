@@ -74,8 +74,8 @@ pub fn table() -> Vec<Word> {
         word("1 clip on another track stayed in place", "1 klip di trek lain tetap di tempatnya")
         word("Opening {1}", "Membuka {1}"), word("Opened {1}", "{1} dibuka"), word("Added {1}", "{1} ditambahkan")
         word("Added {1} files", "{1} file ditambahkan"), word("Can't open {1}: {2}", "{1} tidak bisa dibuka: {2}")
-        word("Can't open the project. {1}", "Proyek tidak bisa dibuka. {1}"), word("Reversing {1}", "Membalik {1}")
-        word("Can't reverse this: {1}", "Ini tidak bisa dibalik: {1}"), word("Copied {1}", "{1} disalin"), word("Cut {1}", "{1} dipotong")
+        word("Can't open the project. {1}", "Proyek tidak bisa dibuka. {1}")
+        word("Copied {1}", "{1} disalin"), word("Cut {1}", "{1} dipotong")
         word("1 clip", "1 klip"), word("{1} clips", "{1} klip")
     ]
 }

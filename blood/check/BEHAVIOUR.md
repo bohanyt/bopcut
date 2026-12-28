@@ -27,7 +27,7 @@
 | An icon near the clock instead of a window (Windows, #2282) | the launcher | open: the launcher stays as it is and is no part of `blood/`; whoever starts the new server from it |
 | A slide is as long as the picture is wide now (#2281) | picture, looks | `looks/transition_tests.blood` "a slide moves both, as far as the picture is wide now" |
 | A template that was very short is whole again (#2281) | text | `text/template_tests.blood` "a short template is whole again when it gets its length back" |
-| Duplicate and Delete need something to work on (#2281) | editor | open: the interface agent |
+| Duplicate and Delete need something to work on (#2281) | editor | `editor/copies_tests.blood` "Duplicate and Delete are grey while nothing is selected" |
 | A subtitle file without words that were trimmed off (#2280) | text | `text/subtitles_tests.blood` "plain titles, hidden captions and words that were cut off stay out" |
 | Buildings from WorldEdit and structure blocks (#2279) | model, server | open: the 3D agent |
 | Typing sound through the agent (#2278) | sound, server | open: the sound agent, with a file that the server makes |

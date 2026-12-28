@@ -30,13 +30,11 @@ import {
 	sharedSeat,
 } from "./projects.js";
 import { scrollQuick } from "./quick.js";
-import { grantWishes } from "./reverse.js";
 import { tellFiles } from "./wants.js";
 
 const surface = document.getElementById("surface");
 const player = addPreview(surface);
 offerSaves();
-grantWishes();
 tellFiles();
 fillNeeds();
 keepFound();

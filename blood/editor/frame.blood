@@ -87,11 +87,12 @@ priv fn Editor.header_parts(s: Editor) -> Vec<Part> {
 }
 
 /// One tool as a button: with its sign and its key as a tip where the style shows signs, else with its name.
-fn Editor.tool_part(s: Editor, tool: str) -> Part {
+pub fn Editor.tool_part(s: Editor, tool: str) -> Part {
     let under = tool == "split" || tool == "delete-left" || tool == "delete-right"
     let on = if under { !s.under_playhead().is_empty() } else {
         match tool {
             "delete" => !s.picked.is_empty() || s.noted.is_some()
+            "duplicate" => !s.picked.is_empty()
             "note" => s.length > 0
             "undo" => s.work.undo_label().is_some()
             "redo" => s.work.redo_label().is_some()

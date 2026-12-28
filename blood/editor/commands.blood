@@ -65,8 +65,7 @@ priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
         out.push(if c.source_audio { Item { key: "sound", label: "Detach sound", does: .TakeSound } } else { Item { key: "sound", label: "Put sound back", does: .ReturnSound } })
     }
     if has_speed(c.content) { out.push(Item { key: "speed", label: "Speed", side: speed_name(c), does: .Speeds }) }
-    // The page can only make sounds backwards so far, see web/reverse.js.
-    if c.content is .Sound(_) { out.push(Item { key: "reverse", label: "Reverse", on: s.file_of(c).is_some(), does: .Reverse }) }
+    if c.content is .Video(_) | .Sound(_) { out.push(Item { key: "reverse", label: "Reverse", does: .Reverse }) }
     out.push(Item { key: "rename", label: "Rename", does: .Rename })
     out.push(Item { key: "delete", label: "Delete", side: s.key_of("delete"), does: .Delete })
     out
@@ -179,7 +178,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .ReturnSound => s.move_sound(false)
         .Speeds => {}
         .Speed { rate } => s.set_speed(clip, rate)
-        .Reverse => s.ask_reversed(clip)
+        .Reverse => s.turn_around(clip)
         .Rename => { s.pick(clip, false); s.ask_focus("name $clip") }
         .Delete => s.delete()
         .CloseGap => s.close_gap(track, at)

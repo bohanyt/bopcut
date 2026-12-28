@@ -102,15 +102,6 @@ pub fn plays(handle: u64, mut out: [u8]) -> u32 {
     copy(std.json.encode(list), mut out)
 }
 
-/// Copies `Editor.wishes` out as JSON, like `plays`.
-@export("wishes_surface")
-pub fn wishes(handle: u64, mut out: [u8]) -> u32 {
-    let p = std.hot.box_take<Page>(handle)
-    let list = std.json.encode(p.app.wishes)
-    std.hot.box_put<Page>(handle, move p)
-    copy(list, mut out)
-}
-
 /// Copies what the page lays out itself out as JSON, like `plays`: `editor.Laid`.
 @export("chrome_surface")
 pub fn chrome(handle: u64, mut out: [u8]) -> u32 {
@@ -220,8 +211,6 @@ pub fn root(keep: u32) -> u32 {
         let _ = report(h, mut no_report)
         let no_plays: Vec<u8> = []
         let _ = plays(h, mut no_plays)
-        let no_wishes: Vec<u8> = []
-        let _ = wishes(h, mut no_wishes)
         let no_chrome: Vec<u8> = []
         let _ = chrome(h, mut no_chrome)
         let no_project: Vec<u8> = []

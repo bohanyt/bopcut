@@ -26,7 +26,6 @@ const REPORT = [
 	"revision",
 	"saves",
 	"opened",
-	"wishes",
 	"chrome",
 	"width",
 	"height",
@@ -487,7 +486,7 @@ export function report() {
 		state[name] = words[i];
 	});
 	state.playing = state.playing === 1;
-	counted = { saves: state.saves, asked: state.wishes, laid: state.chrome };
+	counted = { saves: state.saves, laid: state.chrome };
 	// Every project has a window of its own, which only counts itself.
 	state.opened = projects;
 	return state;
@@ -582,11 +581,6 @@ function filmIn(window, own, id, ask, now) {
 			});
 		},
 	};
-}
-
-/** The files the interface waits for, see `Wish` in editor/clip_edits.blood. */
-export function wishes() {
-	return JSON.parse(guarded(() => readText(wasm.wishes_surface)) ?? "[]");
 }
 
 /** The text of the project's file, or nothing when the editor stopped. */
