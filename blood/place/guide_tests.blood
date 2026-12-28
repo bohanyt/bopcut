@@ -8,6 +8,7 @@ priv const GUIDE: [str; 16] = [
     r#"{"do":"place.align","clip":"title","to":["center-x","bottom"],"within":"safe"}"#,
     r#"{"do":"place.spread","clips":["title","photo","hat"],"way":"down"}"#,
     r#"{"do":"place.fill","clip":"photo","point":[0.68,0.38]}"#,
+    r#"{"do":"place.fill","clip":"photo","part":"top"}"#,
     r#"{"do":"place.crop","clip":"photo","left":0.1,"right":0.1}"#,
     r#"{"do":"place.mirror","clip":"photo"}"#,
     r#"{"do":"place.copy","clip":"photo","to":["hat"]}"#,

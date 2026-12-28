@@ -233,3 +233,12 @@ test "a selection that overlaps already moves as one, but not onto a clip that s
     assert look(p.scenes[0]) == "text t: c 0-1, d 0.75-2\nmain m: a 0-2.5, b 2.5-5.5\naudio x: s 0-0.5, r 0.25-1"
     assert (try move_clips(s, steady(), mut fresh(), ["s"], sec(0.25), .None)) is .Err(.NoRoom)
 }
+
+test "a new clip goes in between two others, and what comes after makes way with its captions" {
+    let s = scene_of("text t: c 3-4, v 5-6\nmain m: a 0-2, b 2-5")
+    s.tracks.overlay[0].clips[0].links.caption_of = .Some("b")
+    let made = insert_new(s, steady(), mut fresh(), clip_in("x 0-3", .Video), sec(2.0))?
+    assert made.line == sec(2.0) && look(after(s, move made.edits.clone())?) == "text t: v 5-6, c 6-7\nmain m: a 0-2, x 2-5, b 5-8"
+    let same = insert_new(s, steady(), mut fresh(), clip_in("a 0-1", .Video), sec(9.0))?
+    assert look(after(s, move same.edits.clone())?) == "text t: c 3-4, v 5-6\nmain m: a 0-2, b 2-5, n1 5-6"
+}

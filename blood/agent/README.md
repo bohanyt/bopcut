@@ -80,21 +80,21 @@ The guides an agent reads are in `guides.txt`: a topic for each operation, with 
 | Message | Fields | Does |
 |---|---|---|
 | `agent.read` | | The scene in a few lines, after the first line of the answer: one line for each track, its clips in their order as `id kind start-end` and what they show. A clip's part also names what is set on it and is not as usual (`x`, `y`, `scale`, `turn`, `opacity`, `volume`, `moves` for keyframes), its speed, its group, the scene a compound clip shows and the angle of a multicam clip. The notes that are open follow, a line each |
-| `agent.check` | | What is wrong, a line each with what to send: a main track that is empty, starts late or has a gap, clips on each other, an empty text. `got.problems` counts them |
-| `agent.place` | `duration`; `media` and `kind` (`video`, `image`, `audio`), or `text`; `start`, `from` (where in the file it begins), `length` (of the whole file), `track`, `id`, `name`; `fill` with `width`, `height` | Puts a new clip in. Without `track` it goes to the first track with room, or a new one; a video starts an empty main track. A file lies in the middle, as large as fits in the frame; `fill` makes it cover the frame, and needs the size of the file in pixels |
+| `agent.check` | | What is wrong, a line each with what to send: a timeline without clips, a main track that starts late or has a gap, clips on each other, an empty text. `got.problems` counts them |
+| `agent.place` | `duration`; `media` and `kind` (`video`, `image`, `audio`), or `text`; `start`, `from` (where in the file it begins), `length` (of the whole file), `track`, `id`, `name`; `insert`; `fill` (`top`, `bottom`, `left`, `right`) with `width`, `height` | Puts a new clip in. Without `track` it goes to the first track with room, or a new one; a video starts an empty main track. A file lies in the middle, as large as fits in the frame; `fill` makes it cover the frame, and needs the size of the file in pixels |
 | `agent.split` | `clip`, `at` | Cuts a clip in two. The left part keeps the id, `got.right` is the new one |
 | `agent.trim` | `clip`, and `start` or `end` | Moves one end to that time, as far as the clip, its file and its neighbours let it |
-| `agent.cut` | `from`, `to` | Takes that time out of every track and moves what comes after up. Send several from the last to the first |
+| `agent.cut` | `from`, `to`, `keep` | Takes that time out of every track but those of `keep` (as music) and moves what comes after up. Send several from the last to the first |
 | `agent.delete` | `clip`, `ripple` | Takes a clip away |
-| `agent.move` | `clip`, and `start`, `track` or both | Moves a clip in time or to another track |
+| `agent.move` | `clip`, and `start`, `track` or both; `insert` | Moves a clip in time or to another track. With `insert` it goes between two clips of the main track, and what comes after makes way |
 | `agent.text` | `clip`, `text` | The words of a text clip |
 | `agent.volume` | `clip`, `db` | How loud, from -60 (silent) to 20; 0 is as recorded |
-| `agent.transform` | `clip`, any of `x`, `y`, `scale`, `turn`, `opacity`; `fill` with `width`, `height` | Where it is in the picture: pixels from the middle with y down, 1 as large as fits in the frame, degrees, 0 to 1. `fill` is the scale at which the file covers the frame |
+| `agent.transform` | `clip`, any of `x`, `y`, `scale`, `turn`, `opacity`; `fill` (`top`, `bottom`, `left`, `right`, `whole`) with `width`, `height` | Where it is in the picture: pixels from the middle with y down, 1 as large as fits in the frame, degrees, 0 to 1. `fill` is the scale at which the file covers the frame, or a half of it, cut off there. A clip in a half stays there with `true`; `whole` takes it out |
 | `agent.roll` | `clip`, `by`, `edge` (`start` or `end`), `sound` | Moves the cut between the clip and the one that touches it at that edge, by seconds in whole frames. `got.by` is how far it went, `got.stopped` why not further |
 | `agent.slip` | `clip`, `by`, `sound` | Shows another part of the recording, at the same place and length |
 | `agent.slide` | `clip`, `by`, `sound` | Moves the clip between the two that touch it, which give and take the room |
 | `agent.freeze` | `clip`, `at`, `duration` (2), `image` | Holds the picture `image` (a file of the project, the frame of that moment) and plays the video on after it. `got.still` and `got.after` are the new clips |
-| `agent.speed` | `clip`, `rate` | Plays it faster or slower, from 0.01 to 5; 1 is as recorded. A ramp it had goes |
+| `agent.speed` | `clip`, `rate` | Plays it faster or slower, from 0.01 to 5; 1 is as recorded. The clip gets shorter or longer, and `ripple` closes the room after it or makes room. A ramp it had goes |
 | `agent.ramp` | `clip`, `kind` (`slow-in`, `slow-out`, `fast-middle`, `slow-moment`, `none`), `at` | A ready-made speed ramp around that moment of the timeline, or none |
 | `agent.group` | `clips` | Makes one group of the clips: they are picked and moved together |
 | `agent.ungroup` | `clips` or `clip` | Takes apart the groups the clips are in |
