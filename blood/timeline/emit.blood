@@ -56,6 +56,9 @@ priv fn emit_difference(mut e: Emit, old: project.Clip, new: project.Clip) {
     if !same_attached(new.links.attached, old.links.attached) { emit_change(mut e, id, .Attached(new.links.attached.clone())) }
     if !same_retime(new.retime, old.retime) { emit_change(mut e, id, .Retime(new.retime.clone())) }
     if !same_content(new.content, old.content) { emit_change(mut e, id, .Content(new.content.clone())) }
+    for p in old.params.entries_view() {
+        if new.params.get_view(p.key).is_none() { emit_change(mut e, id, .Param(project.ParamChange { key: p.key.clone(), value: .None })) }
+    }
     for p in new.params.entries_view() {
         if old.params.get_view(p.key) is .Some(was) && was == p.value { continue }
         emit_change(mut e, id, .Param(project.ParamChange { key: p.key.clone(), value: .Some(p.value.clone()) }))

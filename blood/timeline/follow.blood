@@ -278,11 +278,11 @@ priv fn move_last_keys(mut c: project.Clip, was: tempo.Time, now: tempo.Time, on
     }
 }
 
-priv struct Held { from: tempo.Time, speed: project.Retime }
+pub struct Held { pub from: tempo.Time, pub speed: project.Retime }
 
 /// The speed at which media from `from` to its end at `all` lasts for `duration`: as `v` goes there, and then its
 /// last picture as slowly as the editor can play. With less than a frame left it is the last picture only.
-priv fn hold_last(v: Speed, from: tempo.Time, all: tempo.Time, duration: tempo.Time, frame: tempo.Time) -> Held {
+pub fn hold_last(v: Speed, from: tempo.Time, all: tempo.Time, duration: tempo.Time, frame: tempo.Time) -> Held {
     let rate = rate_at(v, from.ticks.to_f64())
     let left = all.sub(from).ticks.to_f64()
     let slow = SLOWEST * duration.ticks.to_f64()
@@ -301,9 +301,11 @@ priv fn piece_media_end(s: project.Scene, w: Work, i: u64) -> tempo.Time {
 priv fn end_cut(s: project.Scene, mut w: Work, i: u64, into: Vec<u64>) {
     w.pieces[i].gone = true
     if into.is_empty() || w.pieces[into[0]].locked { return }
-    let length = move_length(old_clip(s, w, i))
-    if !clip_of(s, w, into[0]).animations.any({ a => is_slide(a, length) }) { return }
-    change(s, mut w, into[0]) { mut c => c.animations.retain({ a => !is_slide(a, length) }) }
+    let part = old_clip(s, w, i)
+    let length = move_length(part)
+    let paths: Vec<str> = [a.path.clone() for a in part.animations if is_slide(a, length)]
+    if !clip_of(s, w, into[0]).animations.any({ a => is_slide(a, length) && paths.contains(a.path) }) { return }
+    change(s, mut w, into[0]) { mut c => c.animations.retain({ a => !(is_slide(a, length) && paths.contains(a.path)) }) }
 }
 
 /// How long the part of a transition fades or slides: to its last key. It can be cut shorter than that.

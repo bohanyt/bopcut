@@ -1,0 +1,8 @@
+/// Preview and transform: where clips are in the picture, how large and how turned, what the handles in the preview
+/// do, layers, clips that go with others or with a point of a video. The messages are "place.NAME"; `README.md`
+/// lists them.
+Package {
+    name: "place"
+    caps: []
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }, Dep { name: "animation" }]
+}
