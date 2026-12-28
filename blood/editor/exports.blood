@@ -226,6 +226,7 @@ pub fn root(keep: u32) -> u32 {
         let _ = facts(h, [])
         let _ = frame(h, 0.0, mut no_cells)
         let _ = sounds(h, 0.0, 0.0, mut no_cells)
+        let _ = waves(h, mut no_cells)
         again(h)
         close(h)
     }

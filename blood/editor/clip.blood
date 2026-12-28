@@ -34,10 +34,15 @@ fn draw_clip(s: Editor, t: project.Track, c: project.Clip, at: Span, row_h: f32,
         v.describe(if picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
         // Thin layers have no room for pictures.
         let film = row_h >= th.film_row_h && th.film_h >= LEAST_FILM && w > 2.0 * th.bar_w && film_in(s.files, c).is_some()
-        let below = film && s.style.stands.name_below
-        if !below { draw_top(s, t, c, at, if film { th.clip_title_h } else { h }, mut v) }
-        if film { draw_film(s, c, at, mut v) }
-        if below { draw_top(s, t, c, at, th.clip_title_h, mut v) }
+        let wave = if bar { Option<Wave>.None } else { s.waves.lookup(c.id) }
+        if !film && wave is .Some(x) { draw_sounding(s, t, c, at, x, h, mut v) } else {
+            let low = if wave is .Some(x) { x.high } else { 0.0 }
+            let below = film && s.style.stands.name_below
+            if !below { draw_top(s, t, c, at, if film { th.clip_title_h } else { h }, mut v) }
+            if film { draw_film(s, c, at, low, mut v) }
+            if wave is .Some(x) { draw_wave(at, x, mut v) }
+            if below { draw_top(s, t, c, at, th.clip_title_h, mut v) }
+        }
     }
     v.on_input({ move e => clip_input(s, c, at.starts, at.ends, move e) })
 }
@@ -65,7 +70,7 @@ priv fn draw_top(s: Editor, t: project.Track, c: project.Clip, at: Span, h: f32,
 }
 
 /// `plays` is which audio track of its file the clip plays, as "1/2", or nothing.
-priv fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32, plays: str, mut v: ui.View<Msg>) {
+fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32, plays: str, mut v: ui.View<Msg>) {
     let th = s.theme
     let name = s.clip_name(c)
     v.row("title", ui.Box { h: px(h), align: if h > th.clip_title_h { ui.Align.Center } else { ui.Align.End } }) { mut v =>
@@ -99,11 +104,11 @@ priv fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32,
 
 /// The row of pictures from the clip's own file, side by side from where the clip starts, so they
 /// move with it. Only those in view are declared. The first can start left of the view: the row is laid
-/// out from its right edge, since a gap can't be negative.
-priv fn draw_film(s: Editor, c: project.Clip, at: Span, mut v: ui.View<Msg>) {
+/// out from its right edge, since a gap can't be negative. The sound takes the last `low` points.
+priv fn draw_film(s: Editor, c: project.Clip, at: Span, low: f32, mut v: ui.View<Msg>) {
     let m = s.file_of(c) ?? return
-    let w = s.theme.film_w
-    let h = s.theme.film_h
+    let h = s.theme.film_h - low
+    let w = if low > 0.0 { std.f32.round(h * 16.0 / 9.0) } else { s.theme.film_w }
     let speed = timeline.Speed.of(c.retime)
     let k = std.f32.floor((at.a - at.from) / w)
     let end = std.f32.ceil((at.b - at.from) / w)

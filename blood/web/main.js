@@ -13,6 +13,7 @@ import { pageTexts, showPageChrome, showSample } from "./chrome.js";
 import { rememberProject } from "./overlays.js";
 import { drawWhole, loseGraphics, stats } from "./draw/renderer.js";
 import { acceptDrops } from "./drop.js";
+import "./clip-waves.js";
 import { filmsReady } from "./film.js";
 import { fail, start } from "./ui/host.js";
 import { passKeys } from "./keys.js";
@@ -33,6 +34,7 @@ import {
 import { scrollQuick } from "./quick.js";
 import { triesWith } from "./tried.js";
 import { tellFiles } from "./wants.js";
+import { counted, wavesReady } from "./waves.js";
 
 const surface = document.getElementById("surface");
 const player = addPreview(surface);
@@ -98,7 +100,8 @@ window.editor = {
 	stats,
 	loseGraphics,
 	drawWhole,
-	filmsReady,
+	filmsReady: () => filmsReady() && wavesReady(),
+	waves: counted,
 	showSample,
 	texts: () => [...texts, ...pageTexts()],
 	firstFrameAt,

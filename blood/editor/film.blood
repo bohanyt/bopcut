@@ -8,6 +8,7 @@ struct Film {
     picture: picture.Picture = picture.Picture.new()
     frames: reel.Reel = reel.Reel.new()
     sounds: reel.Reel = reel.Reel.new()
+    waves: reel.Reel = reel.Reel.new()
 }
 
 /// What the project doesn't know of a file, as in `reel.core`.
@@ -56,6 +57,22 @@ pub fn sounds(handle: u64, from: f64, to: f64, mut out: [u64]) -> u32 {
     let list = p.film.picture.sounds(p.app.work.project, scene, first, last, p.film.files)
     let _ = p.film.sounds.write_sounds(list, first, last)
     let answer = p.film.sounds.copy_to(mut out).to_u32()
+    std.hot.box_put<Page>(handle, move p)
+    answer
+}
+
+/// The same for the drawings of sound on the timeline that are new, see `editor/waves.blood`. 0 without any.
+@export("waves_surface")
+pub fn waves(handle: u64, mut out: [u64]) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    let answer: u32 = 0
+    let list = p.app.wave_sounds(p.film.files)
+    if !list.is_empty() {
+        let _ = p.film.waves.write_sounds(list, tempo.Time.ZERO, tempo.Time { ticks: editor.FOREVER })
+        answer = p.film.waves.copy_to(mut out).to_u32()
+    }
+    // Without room it is asked again.
+    if answer.to_u64() <= out.len() { p.app.waves_heard() }
     std.hot.box_put<Page>(handle, move p)
     answer
 }

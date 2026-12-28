@@ -184,7 +184,7 @@ export async function openTrimmer(key) {
 	if (report()?.playing) send({ kind: "pause" });
 	const length = file.info.len / SECOND;
 	const [from, to] = kept.get(id) ?? [0, length];
-	now = { id, file, length, from, to, view: [0, length], words: [], project: report()?.opened, listening: new AbortController() };
+	now = { id, file, length, from, to, view: [0, length], words: [], project: report()?.opened };
 	const { box, title, close, markIn, markOut, add, bar, picture, search, lines, words } = made;
 	title.textContent = file.info.name;
 	close.ariaLabel = say("Back", "Kembali");
@@ -238,7 +238,6 @@ async function askWords(mine) {
 function leave() {
 	if (!now) return;
 	kept.set(now.id, [now.from, now.to]);
-	now.listening.abort();
 	now = null;
 	screen.pause();
 	screen.removeAttribute("src");
@@ -400,7 +399,7 @@ function drawStrip(canvas, wide, high) {
 		const share = (now.view[0] + (((i + 0.5) * tile) / wide) * (now.view[1] - now.view[0])) / now.length;
 		shown.push(film.first + clamp(Math.floor(share * film.count), 0, film.count - 1));
 	}
-	const wave = waveOf(now.id, { told: wake, signal: now.listening.signal });
+	const wave = waveOf("media", now.id);
 	const next = [now.id, wide, high, scale, pictures.changes, shown, wave?.count, wave?.whole, now.view].join();
 	if (next === stripped) return;
 	stripped = next;

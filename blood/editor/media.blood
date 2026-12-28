@@ -3,7 +3,7 @@ namespace editor
 
 /// `id` is the one the project has for it. Its small pictures are numbered from `first` on and spread
 /// evenly over its length; the page makes one when it is drawn for the first time. Sounds have none, and
-/// neither has a file the page can't draw.
+/// neither has a file the page can't draw. `sound` says that the page can read what is heard in it.
 @derive(Eq, Show, std.Json)
 pub struct Media {
     pub id: str
@@ -12,6 +12,7 @@ pub struct Media {
     pub len: i64
     pub first: u32
     pub count: u32
+    pub sound: Option<bool> = .None
 }
 
 /// The number of the picture closest to `at` in the file, or 0 when it has none.

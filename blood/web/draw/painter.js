@@ -100,7 +100,8 @@ class Painter {
 		const known = this.#atlas.get(source);
 		if (known) return known;
 		const place = this.#atlas.place(source, source.width, source.height);
-		if (place) this.#atlas.copy(place, source);
+		if (place && source.bytes) this.#atlas.write(place, source.bytes());
+		else if (place) this.#atlas.copy(place, source);
 		return place;
 	}
 
@@ -211,8 +212,11 @@ function pictureBox(
 	{ rect: [x, y, w, h], uv: [u0, v0, u1, v1], place },
 	scale,
 ) {
+	// One that has the size of its place is on whole pixels, and stays sharp.
+	const isSharp = Math.abs(w * scale - place.w) < 1 && Math.abs(h * scale - place.h) < 1;
+	const [left, top] = [Math.round(x * scale), Math.round(y * scale)];
 	return [
-		[x, y, x + w, y + h].map((v) => v * scale),
+		isSharp ? [left, top, left + place.w, top + place.h] : [x, y, x + w, y + h].map((v) => v * scale),
 		[
 			place.x + u0 * place.w,
 			place.y + v0 * place.h,

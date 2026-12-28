@@ -276,6 +276,9 @@ function step(now, kind = 0, mods = 0, a = 0, b = 0) {
 	try {
 		frame = whole(inner.step(now, kind, mods, a, b), now);
 		keep();
+		for (const look of lookers) look();
+		// The memory of the module may have grown and moved, and the frame went with the old one.
+		if (frame.count && !frame.quads.length) frame = whole(inner.step(now), now);
 	} catch (error) {
 		if (!isTrap(error)) throw error;
 		startAgain(error, kind !== 0 && kind !== EV.resize);
@@ -461,6 +464,12 @@ export function onFrame(listener) {
 	listeners.add(listener);
 }
 
+/** Calls `look()` after every step, before its frame is drawn: what that needs from the module can be fetched there. */
+export function beforeDraw(look) {
+	lookers.add(look);
+}
+const lookers = new Set();
+
 /** Sends one `News` (editor/news.blood) and draws the result. False when it made no sense. */
 export function send(news) {
 	const understood = tell(news);
@@ -602,6 +611,8 @@ function filmIn(window, own, id, ask, now) {
 		},
 		frame: (ticks, at, cells) => ask(() => own.frame_surface(id, ticks, at, cells)),
 		sounds: (from, to, at, cells) => ask(() => own.sounds_surface(id, from, to, at, cells)),
+		/** The drawings of sound on the timeline that are new, as sounds (editor/waves.blood). */
+		waves: (at, cells) => ask(() => own.waves_surface(id, at, cells)),
 		again: () => ask(() => own.again_surface(id)),
 		/** What the project does not know of its files, see `FileFacts` in editor/film.blood. */
 		files(list) {

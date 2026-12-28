@@ -27,6 +27,9 @@ const DAY = project("Day", [
 	),
 ]);
 
+/** The colour of a beat, `snap` in editor/theme.blood. */
+const BEAT = [0xff, 0xd1, 0x66];
+
 export default async function (first, check, { steps }) {
 	if (!steps) {
 		await check("the server of the steps runs", () => {
@@ -146,11 +149,12 @@ export default async function (first, check, { steps }) {
 		await page.key("Escape");
 		const { x, y, width, height } = await page.clip("Knocks");
 		const at = await page.look("beats");
+		const isLineAt = async (x, y) => (await at(x, y)).every((c, k) => Math.abs(c - BEAT[k]) < 24);
 		let lines = 0;
 		let was = false;
 		for (let i = 60; i < width - 4; i++) {
-			const [here, base] = [await at(x + i, y + height - 4), await at(x + i, y + 5)];
-			const isLine = here.some((c, k) => Math.abs(c - base[k]) > 24);
+			// They lie over the sound, in their own colour.
+			const isLine = await isLineAt(x + i, y + height - 4);
 			if (isLine && !was) lines++;
 			was = isLine;
 		}

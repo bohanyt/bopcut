@@ -62,6 +62,10 @@ priv fn play_at(s: project.Scene, how: How, mut w: Work, i: u64, new: Option<pro
     let from = w.pieces[i].trim_start
     let end = was.media_after(from, w.pieces[i].duration)
     let all = clip_of(s, w, i).source_duration
+    if all is .Some(most) && !was.steps.is_empty() && now.steps.is_empty() {
+        // The ramp left out the last bit of the media, less than one of its frames. Without the ramp it is back.
+        if was.media_after(from, w.pieces[i].duration.add(how.frame())) > most { end = end.max(most) }
+    }
     let exact = now.time_between(from, end)
     let length = on_frame(how, exact)
     if all is .Some(most) { if now.media_after(from, length) > most { length = how.fps.grid().floor(exact) } }

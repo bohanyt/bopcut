@@ -133,6 +133,11 @@ function drawPictures(ink, items, scale) {
 		const [u0, v0, u1, v1] = uv;
 		const { width: w, height: h } = source;
 		ink.globalAlpha = alpha;
+		if (source.canvas) {
+			// It has the size of its place, on whole pixels.
+			ink.drawImage(source.canvas, Math.round(rect[0] * scale) / scale, Math.round(rect[1] * scale) / scale, w / scale, h / scale);
+			continue;
+		}
 		ink.drawImage(
 			source,
 			u0 * w,

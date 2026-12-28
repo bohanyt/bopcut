@@ -66,6 +66,7 @@ export const media = {
 			len: Math.round(length * SECOND),
 			first: file.film.first,
 			count,
+			sound: !!url && !silent && (what === "video" || what === "sound"),
 		};
 		files.set(id, file);
 		media.changes++;

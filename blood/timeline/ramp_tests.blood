@@ -38,6 +38,24 @@ test "ready-made ramps" {
     assert ramp_in(after(fast, remove_ramp(fast, steady(), mut fresh(), "a")?)?) == "1"
 }
 
+test "a clip without its ramp is as long as it was before" {
+    let all: Vec<Ramp> = [.SlowIn, .SlowOut, .FastMiddle, .SlowMoment]
+    // All there is of the media, and a part of it.
+    for left in [0.0, 14.0] {
+        let s = long_clip { mut c =>
+            c.duration = sec(6.0)
+            c.source_duration = .Some(sec(16.0 + left))
+            c.trim_end = sec(left)
+        }
+        for ramp in all {
+            let there = after(s, set_ramp(s, steady(), mut fresh(), "a", ramp, .None)?)?
+            let back = after(there, remove_ramp(there, steady(), mut fresh(), "a")?)?
+            let c = back.tracks.main.clips[0]
+            assert there.tracks.main.clips[0].duration != sec(6.0) && c.duration == sec(6.0) && c.trim_start == sec(10.0) && c.trim_end == sec(left)
+        }
+    }
+}
+
 test "slowing down at a moment" {
     let s = long_clip { mut c =>
         c.retime = at_rate(2.0)
