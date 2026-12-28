@@ -26,7 +26,7 @@ page.on("console", (message) => console.log(`page: ${message.text()}`));
 page.on("pageerror", (error) => check("the page has no fault", false, String(error)));
 try {
 	await page.goto(`http://127.0.0.1:${server.address().port}/check/sound/page.html`);
-	await page.waitForFunction(() => window.check?.ready, null, { timeout: 30000 });
+	await page.waitForFunction(() => window.check?.ready, null, { timeout: 10000 });
 	const all = { gateOn: true, eqLowCut: true, eqMid1Db: -3, eqHighDb: 2, compOn: true, compThreshold: -30, compMakeup: 4, satOn: true, deessOn: true, audioEffect: "radio", audioEffectAmount: 30, revOn: true, limitOn: true };
 	const each = {
 		gate: { gateOn: true },

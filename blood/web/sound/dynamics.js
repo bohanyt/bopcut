@@ -2,7 +2,8 @@
 // the louder of the two channels and turn both down together. `level` and `down` are for a meter: the loudest
 // sample since it was read last, and the furthest it was turned down, in decibels.
 
-import { factor, Filters, Glide, keep, nearest, row, shape } from "./tools.js";
+import { nearest } from "./settings.js";
+import { factor, Filters, Glide, keep, row, shape } from "./tools.js";
 
 const DECIBELS = 20 / Math.LN10;
 

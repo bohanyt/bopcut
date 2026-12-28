@@ -35,7 +35,8 @@ const one = make(7, noise(0.2));
 const [small, large] = [await measure([one], { size: 777 }), await measure([one], { size: one.length })];
 within("pieces of any size measure the same", Math.abs(small.lufs - large.lufs) + Math.abs(small.peak - large.peak), 0, 1e-6);
 
-const top = async (hz, phase) => (await measure([make(1, (i) => 0.5 * Math.sin((2 * Math.PI * hz * i) / RATE + phase))])).peak;
+// It comes in slowly: a tone that starts at once does go over its top.
+const top = async (hz, phase) => (await measure([make(1, (i) => 0.5 * Math.min(1, i / 9600) * Math.sin((2 * Math.PI * hz * i) / RATE + phase))])).peak;
 within("a tone between whose samples the top lies", await top(12000, Math.PI / 4), db(0.5) - 0.2, db(0.5) + 0.2, " dB");
 within("a tone of a sixth of the rate", await top(8000, Math.PI / 3), db(0.5) - 0.4, db(0.5) + 0.2, " dB");
 within("a low tone", await top(997, 0), db(0.5) - 0.01, db(0.5) + 0.01, " dB");
