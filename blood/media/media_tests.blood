@@ -1,0 +1,94 @@
+/// The bin's rules, without a module and without a disk: a message in, an answer out. What comes back as
+/// "kept" is given to the next message, as the server does.
+namespace media
+
+/// One clip `c0` on the main track that plays the file `take-1`.
+priv fn one_clip() -> project.Project {
+    let main = project.Track { id: "t", kind: .Video }
+    main.clips.push(project.Clip { id: "c0", name: "clip", content: .Video("take-1"), start: tempo.Time { ticks: 0 }, duration: tempo.Time { ticks: 100 } })
+    project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1920.0, height: 1080.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: move main } }]
+    }
+}
+
+/// The first line of an answer and its text, or the refusal.
+priv fn send(name: str, line: str) -> str {
+    let doc = std.json.Doc.parse(line) catch { _bad => return "no JSON" }
+    let reply = call(name, doc.root(), "", one_clip())
+    match move reply {
+        .Says { values, text } => if text.is_empty() { values } else { "${values}\n${text}" },
+        .Does { values, .. } => "a step ${values}",
+        .Refuses { why } => why,
+        .Unknown => "unknown",
+    }
+}
+
+/// A bin of two files, as the server keeps it.
+priv const TWO: str = r#""kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"D:/in/Take 1.mp4","kind":"video","duration":62.5,"width":1920,"height":1080,"fps":30,"audio":2,"bytes":1000,"words":120},{"id":"song","name":"song.mp3","path":"D:/in/song.mp3","kind":"audio","duration":180}]}"#
+
+priv fn with_two(fields: str) -> str {
+    let open = "{"
+    let close = "}"
+    if fields.is_empty() { return "${open}${TWO}${close}" }
+    "${open}${fields},${TWO}${close}"
+}
+
+test "a file gets an id from its name, and what is known of it is kept" {
+    assert send("add", r#"{"path":"D:\\in\\Take 1.mp4","duration":62.5,"width":1920,"height":1080,"fps":30,"audio":2,"bytes":1000}"#) == r#"{"media":"take-1","name":"Take 1.mp4","kind":"video","duration":62.5,"width":1920,"height":1080,"kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"D:\\in\\Take 1.mp4","kind":"video","duration":62.5,"width":1920,"height":1080,"fps":30,"audio":2,"bytes":1000}]}}"#
+    // The ending of the name says what it is, and a picture needs no length.
+    assert send("add", r#"{"path":"/in/Logo.PNG","width":512,"height":512}"#).starts_with(r#"{"media":"logo","name":"Logo.PNG","kind":"image","width":512,"height":512,"kept":"#)
+    assert send("add", r#"{"path":"/in/voice.wav","duration":3}"#).starts_with(r#"{"media":"voice","name":"voice.wav","kind":"audio","duration":3,"kept":"#)
+    assert send("add", r#"{"path":"/in/Take 2.mp4"}"#) == r#"The length of "Take 2.mp4" is not known. Send "duration" in seconds, as "duration":62.5."#
+    assert send("add", "{}") == r#""path" is missing: where the file is, as "path":"D:/footage/take 1.mp4"."#
+    assert send("add", r#"{"path":"/in/a.mp4","duration":"long"}"#) == r#""duration" is a number, as "duration":3.5."#
+}
+
+test "the same file is not put in twice, and two files with one name are told apart" {
+    assert send("add", with_two(r#""path":"D:/in/Take 1.mp4","duration":62.5"#)) == r#"{"media":"take-1","already":true}"#
+    // Another file of the same name, whatever the case of its letters: its own id and its own name.
+    assert send("add", with_two(r#""path":"D:/other/take 1.MP4","duration":9"#)).starts_with(r#"{"media":"take-1-2","name":"take 1 (2).mp4","kind":"video","duration":9,"kept":"#)
+    assert send("add", with_two(r#""path":"D:/other/x.mp4","duration":9,"id":"song""#)) == r#"There is a file "song" already. Send another "id", or leave it out."#
+    assert send("add", with_two(r#""path":"D:/other/x.mp4","duration":9,"id":"my take""#)) == r#""id" is letters, digits and dashes, 40 at most, as "id":"take-1". Leave it out for one made of the name."#
+    assert send("add", with_two(r#""path":"D:/other/x.mp4","duration":9,"id":"b-roll_2""#)).starts_with(r#"{"media":"b-roll_2","#)
+}
+
+test "a name Windows refuses becomes one it takes" {
+    assert send("name", r#"{"name":"what? a <take>: 1*.mp4"}"#) == r#"{"name":"what_ a _take__ 1_.mp4"}"#
+    assert send("name", r#"{"name":"NUL.txt"}"#) == r#"{"name":"_NUL.txt"}"#
+    assert send("name", r#"{"name":"com1"}"#) == r#"{"name":"_com1"}"#
+    assert send("name", r#"{"name":"console.mp4"}"#) == r#"{"name":"console.mp4"}"#
+    assert send("name", r#"{"name":"take. . "}"#) == r#"{"name":"take"}"#
+    assert send("name", r#"{"name":"..."}"#) == r#"{"name":"file"}"#
+    assert send("name", r#"{"name":"a/b\\c.mp4"}"#) == r#"{"name":"a_b_c.mp4"}"#
+    assert send("name", r#"{"name":"Take.mp4","taken":["take.MP4","Take (2).mp4"]}"#) == r#"{"name":"Take (3).mp4"}"#
+    assert send("name", r#"{"name":"notes","taken":["Notes"]}"#) == r#"{"name":"notes (2)"}"#
+    assert send("name", "{}") == r#""name" is missing: the name the file has, as "name":"take 1.mp4"."#
+}
+
+test "the list says what a file is, and names what is missing with the clips that play it" {
+    assert send("list", "{}") == "{\"files\":0}\nThe project has no files yet. Add one with media.add and its \"path\"."
+    assert send("list", with_two("")) == "{\"files\":2}\ntake-1 video 62.5s 1920x1080 30fps 2 audio tracks words \"Take 1.mp4\"\nsong audio 180s \"song.mp3\""
+    assert send("list", with_two(r#""gone":["take-1","song"]"#)) == "{\"files\":2,\"missing\":2}\ntake-1 video 62.5s 1920x1080 30fps 2 audio tracks words \"Take 1.mp4\" MISSING, played by c0\nsong audio 180s \"song.mp3\" MISSING"
+}
+
+test "the file of a clip, a new name, and a file that clips play stays in the bin" {
+    assert send("of", with_two(r#""clip":"c0""#)) == r#"{"media":"take-1","name":"Take 1.mp4","kind":"video","duration":62.5,"width":1920,"height":1080}"#
+    assert send("of", r#"{"clip":"c0"}"#) == r#"{"media":"take-1"}"#
+    assert send("of", with_two(r#""clip":"c9""#)) == r#"No clip "c9" plays a file. Send the id of a video, an image or a sound: agent.read lists them."#
+    assert send("rename", with_two(r#""media":"song","name":"Take 1.mp4""#)).starts_with(r#"{"media":"song","name":"Take 1 (2).mp4","kept":"#)
+    assert send("rename", with_two(r#""media":"sing","name":"x""#)) == r#"There is no file "sing". Send one of: take-1, song."#
+    assert send("remove", with_two(r#""media":"take-1""#)) == r#"The file "take-1" is played by c0. Delete those clips first, or leave the file."#
+    assert send("remove", with_two(r#""media":"song""#)) == r#"{"media":"song","kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"D:/in/Take 1.mp4","kind":"video","duration":62.5,"width":1920,"height":1080,"fps":30,"audio":2,"bytes":1000,"words":120}]}}"#
+    assert send("remove", "{}") == r#""media" is missing. Send the id of a file, as "media":"take-1": media.list shows them."#
+}
+
+test "a file found again has to be the same recording" {
+    assert send("found", with_two(r#""media":"take-1","path":"E:/moved/Take 1.mp4","duration":62.52"#)).starts_with(r#"{"media":"take-1","name":"Take 1.mp4","kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"E:/moved/Take 1.mp4","kind":"video","duration":62.52,"#)
+    assert send("found", with_two(r#""media":"take-1","path":"E:/moved/other.mp4","duration":12.5"#)) == r#"The file there is 12.5 s long, and "Take 1.mp4" was 62.5 s: another recording. Send "over":true to take it anyway."#
+    assert send("found", with_two(r#""media":"take-1","path":"E:/moved/song.mp3","kind":"audio","duration":62.5"#)) == r#"The file there is audio, and "Take 1.mp4" was video. Send "over":true to take it anyway."#
+    assert send("found", with_two(r#""media":"take-1","path":"E:/moved/other.mp4","duration":12.5,"over":"true""#)).starts_with(r#"{"media":"take-1","name":"Take 1.mp4","kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"E:/moved/other.mp4","kind":"video","duration":12.5,"#)
+    assert send("found", with_two(r#""media":"take-1""#)) == r#""path" is missing: where the file is now, as "path":"D:/footage/take 1.mp4"."#
+    assert send("fly", "{}") == "unknown"
+}

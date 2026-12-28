@@ -1,0 +1,140 @@
+/// The bin: what is known of the files of a project. The project's text knows a file by its id only. The
+/// rest is kept beside the project by the server, which gives it to every message here as "kept" and takes it
+/// back from the answer.
+namespace media
+
+/// A file of the bin. `duration` is in seconds, `width` and `height` in pixels, `audio` counts its audio
+/// tracks, `bytes` is its length on disk, `words` how many words of it are known.
+priv struct File {
+    id: str
+    name: str
+    path: str
+    kind: str
+    copied: bool
+    duration: Option<f64>
+    width: Option<f64>
+    height: Option<f64>
+    fps: Option<f64>
+    audio: Option<f64>
+    bytes: Option<f64>
+    words: Option<f64>
+}
+
+priv struct Bin { files: Vec<File> = [] }
+
+priv fn text_in(n: std.json.DocNode, key: str) -> Option<str> {
+    let read = feature.text(n, key) catch { _wrong => return .None }
+    read
+}
+
+priv fn number_in(n: std.json.DocNode, key: str) -> Option<f64> {
+    let read = feature.number(n, key) catch { _wrong => return .None }
+    read
+}
+
+priv fn flag_in(n: std.json.DocNode, key: str) -> Option<bool> {
+    let read = feature.flag(n, key) catch { _wrong => return .None }
+    read
+}
+
+/// A number with at most three places after the point.
+priv fn num(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, 3)
+    out
+}
+
+/// Reads one file of what the server kept. One without an id is left out.
+priv fn read_file(n: std.json.DocNode, mut out: Vec<File>) {
+    if !n.is_object() { return }
+    let id = text_in(n, "id") ?? ""
+    if id.is_empty() { return }
+    let name = text_in(n, "name") ?? id.clone()
+    let path = text_in(n, "path") ?? ""
+    let kind = text_in(n, "kind") ?? "video"
+    let copied = flag_in(n, "copied") ?? false
+    let duration = number_in(n, "duration")
+    let width = number_in(n, "width")
+    let height = number_in(n, "height")
+    let fps = number_in(n, "fps")
+    let audio = number_in(n, "audio")
+    let bytes = number_in(n, "bytes")
+    let words = number_in(n, "words")
+    out.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words })
+}
+
+/// The bin a message got with it. Empty when the server kept none yet.
+priv fn bin_of(ask: std.json.DocNode) -> Bin {
+    let out = Bin {}
+    let kept = ask.get("kept") ?? return out
+    if !kept.is_object() { return out }
+    let list = kept.get("files") ?? return out
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(n) { read_file(n, mut out.files) }
+    out
+}
+
+priv fn file_json(f: File) -> str {
+    let v = feature.Values.new()
+    v.text("id", f.id)
+    v.text("name", f.name)
+    v.text("path", f.path)
+    v.text("kind", f.kind)
+    if f.copied { v.flag("copied", true) }
+    if f.duration is .Some(x) { v.number("duration", x) }
+    if f.width is .Some(x) { v.number("width", x) }
+    if f.height is .Some(x) { v.number("height", x) }
+    if f.fps is .Some(x) { v.number("fps", x) }
+    if f.audio is .Some(x) { v.number("audio", x) }
+    if f.bytes is .Some(x) { v.number("bytes", x) }
+    if f.words is .Some(x) { v.number("words", x) }
+    v.done()
+}
+
+/// The bin as the server keeps it.
+priv fn bin_json(b: Bin) -> str {
+    let parts: Vec<str> = []
+    for f in b.files { parts.push(file_json(f)) }
+    let inner = std.text.join(parts, ",")
+    let open = "{\"files\":["
+    let close = "]}"
+    "${open}${inner}${close}"
+}
+
+priv fn Bin.place(b: Bin, id: str) -> Option<u64> { b.files.find_index({ f => f.id == id }) }
+
+/// What to send when a message names a file that is not in the bin.
+priv fn no_file(b: Bin, id: str) -> str {
+    if b.files.is_empty() { return "There is no file \"${id}\": the project has no files yet. Add one with media.add and its \"path\"." }
+    let ids: Vec<str> = []
+    for f in b.files { if ids.len() < 12 { ids.push(f.id.clone()) } }
+    let more = if b.files.len() > 12 { ", and ${b.files.len() - 12} more (media.list shows all)" } else { "" }
+    "There is no file \"${id}\". Send one of: ${std.text.join(ids, ", ")}${more}."
+}
+
+/// The clips that play a file, in every scene.
+priv fn users_of(p: project.Project, id: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in p.scenes {
+        for place in s.track_places() {
+            if s.track_at(place) is .Some(t) {
+                for c in t.clips { if c.media() == .Some(id) { out.push(c.id.clone()) } }
+            }
+        }
+    }
+    out
+}
+
+/// A file in a line of `media.list`: its id, what it is, how long and how large, and its name.
+priv fn file_line(f: File, gone: bool, users: Vec<str>) -> str {
+    let long = if f.duration is .Some(d) { " ${num(d)}s" } else { "" }
+    let size = if f.width is .Some(w) && f.height is .Some(h) { " ${num(w)}x${num(h)}" } else { "" }
+    let rate = if f.fps is .Some(r) { " ${num(r)}fps" } else { "" }
+    let heard = f.audio ?? 1.0
+    let tracks = if heard > 1.0 { " ${num(heard)} audio tracks" } else if heard < 1.0 && f.kind == "video" { " silent" } else { "" }
+    let spoken = if (f.words ?? 0.0) > 0.0 { " words" } else { "" }
+    let name = feature.quoted(f.name)
+    let lost = if !gone { "" } else if users.is_empty() { " MISSING" } else { " MISSING, played by ${std.text.join(users, ", ")}" }
+    "${f.id} ${f.kind}${long}${size}${rate}${tracks}${spoken} ${name}${lost}"
+}
