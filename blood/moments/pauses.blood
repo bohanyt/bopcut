@@ -42,7 +42,12 @@ priv fn on_timeline(c: project.Clip, x: Span) -> Option<Span> {
     if to > from { .Some(Span { from: from.to_seconds(), to: to.to_seconds() }) } else { .None }
 }
 
-priv fn hear(ask: std.json.DocNode, s: project.Scene, person: bool) -> Hearing fails { No } {
+/// Whether anything is heard of a compound clip.
+priv fn sounds_inside(p: project.Project, s: project.Scene, c: project.Clip) -> bool {
+    picture.sounds_in(p, s.id, c.start, c.end(), picture.Media {}).any({ x => !x.within.is_empty() && x.within[0] == c.id })
+}
+
+priv fn hear(ask: std.json.DocNode, p: project.Project, s: project.Scene, person: bool) -> Hearing fails { No } {
     let out = Hearing {}
     let named = field_texts(ask, "music")?
     for place in s.track_places() {
@@ -52,8 +57,9 @@ priv fn hear(ask: std.json.DocNode, s: project.Scene, person: bool) -> Hearing f
         let any = false
         for c in t.clips {
             if !is_heard(c) {
-                // The sound of a compound clip is not looked into.
-                if c.content is .Compound { .. } && !c.hidden {
+                // The sound of a compound clip is not looked into. One that makes none, as cameras beside microphones, is
+                // a picture.
+                if c.content is .Compound { .. } && !c.hidden && sounds_inside(p, s, c) {
                     plays_on = false
                     any = true
                     let own = named.contains(c.id)
@@ -212,7 +218,7 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
         lead: field_flag(ask, "lead")? ?? true
         tail: field_flag(ask, "tail")? ?? false
     }
-    let h = hear(ask, s, person)?
+    let h = hear(ask, p, s, person)?
     if h.words.is_empty() {
         if h.unknown_clips.is_empty() { fail no("Nobody speaks here that this scene knows of. Send the words of the recording once with media.words, then this again.") }
         fail no("The words of ${some_of(h.unknown_clips)} are not known, so nobody can tell its pauses. Send them once with media.words, then this again.")

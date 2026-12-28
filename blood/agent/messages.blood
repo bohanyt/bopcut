@@ -306,6 +306,7 @@ priv fn problems(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
     let frame_width = if s.canvas is .Some(size) { size.width } else { p.settings.canvas.width }
     let frame_height = if s.canvas is .Some(size) { size.height } else { p.settings.canvas.height }
     borders(s, shapes_of(ask), frame_width, frame_height, mut lines)
+    sound_after(p, s, mut lines)
     let v = feature.Values.new()
     v.count("problems", lines.len())
     v.number("duration", s.duration().to_seconds())

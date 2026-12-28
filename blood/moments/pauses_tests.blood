@@ -67,3 +67,16 @@ test "trying says what stands in the way, as doing it does" {
         assert !tried.starts_with("{") && tried == send(mut c, "tighten", with(r#"{"music":["song"]}"#, WORDS))
     }
 }
+
+test "cameras without sound beside the microphones hold no cut back" {
+    let c = talk()
+    let mic = clip_from("mic", .Sound("rec"), 0.0, 10.0, 0.0)
+    let camera = clip_from("camera", .Video("film"), 0.0, 10.0, 0.0)
+    let shot = project.Clip { id: "both", name: "both", content: .Compound { scene: "in", angle: .None }, start: at(0.0), duration: at(10.0) }
+    c.project.scenes[0].tracks.main.clips = [shot]
+    c.project.scenes[0].tracks.audio[0].clips = [mic]
+    c.project.scenes.push(project.Scene { id: "in", kind: .Some("compound"), tracks: project.Tracks { main: project.Track { id: "main", kind: .Video, clips: [camera] } } })
+    assert send(mut c, "tighten", with(r#"{"try":true}"#, WORDS)).starts_with("The pauses are where both is heard")
+    c.project.scenes[1].tracks.main.clips[0].params.set("muted", .Flag(true))
+    assert send(mut c, "tighten", with(r#"{"try":true}"#, WORDS)).starts_with("{\"cuts\":3,")
+}

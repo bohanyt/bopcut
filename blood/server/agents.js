@@ -56,6 +56,10 @@ const NO_PROJECT = 'There is no project yet. Send do with {"ops":[{"do":"new","n
 const NO_OPS = 'Send "ops": a list of operations, as {"ops":[{"do":"split","clip":"a1","at":3}]}. guide lists them.';
 const MOST_OPS = 200;
 const decoder = new TextDecoder();
+/** How every package begins its refusal of an operation that finds everything as it asks for. */
+const SAME = "Nothing changes: it is so already.";
+/** An operation of the package `agent` under the name that an agent has for it: "Send trim", not "Send agent.trim". */
+const plainly = (text) => text?.replace(/("do":"|\b(?:send|with|or) |: )agent\.(?=[a-z])/gi, "$1");
 /** An operation that was refused before it reached the module, and why. */
 const REFUSED = Symbol("refused");
 /** On an operation whose file is still being fetched: how far it is. */
@@ -606,8 +610,10 @@ export class Agents {
 			const { seat } = place;
 			const given = this.#given(seat, id, `agent.${what}`, args.scene === undefined ? {} : { scene: args.scene });
 			const answer = seat.message(`agent.${what}`, given.fields);
-			if (!answer.ok) return no(answer.why);
-			const lines = answer.text ? decoder.decode(answer.text) : "";
+			if (!answer.ok) return no(plainly(answer.why));
+			const said = answer.text ? decoder.decode(answer.text) : "";
+			// What `read` shows are the person's own words.
+			const lines = what === "check" ? plainly(said) : said;
 			if (what === "check") return { ok: true, project: id, ...answer.got, text: lines || "Nothing is wrong." };
 			return { ok: true, project: id, ...answer.got, text: `project ${id}\n${this.#habits(place, id)}${lines}` };
 		});
@@ -1955,10 +1961,13 @@ export class Agents {
 					return no(error.message, { do: name });
 				}
 			}
-			const text = [answer.text && decoder.decode(answer.text), ...(op[NOTES] ?? []), ...given.notes].filter(Boolean).join("\n");
+			const told = answer.text && decoder.decode(answer.text);
+			const text = [/^(agent|export)\.check$/.test(full) ? plainly(told) : told, ...(op[NOTES] ?? []), ...given.notes].filter(Boolean).join("\n");
 			return { ok: true, do: name, seq: answer.seq, got, ...(text && { text }), ...(waits && { [KEEPING]: waits }) };
 		}
 		if (answer.kind === "call" && answer.same) return no(`There is no operation "${name}". ${known()}`, { do: name });
-		return no(answer.why ?? "The editor refused this.", { do: name });
+		// It is as asked: no reason to stop what comes after it.
+		if (answer.why === SAME) return { ok: true, do: name, got: { unchanged: true } };
+		return no(plainly(answer.why) ?? "The editor refused this.", { do: name });
 	}
 }

@@ -226,7 +226,7 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 	assert.match((await agents.tool("read")).text, /take video 0-10 of take-1 from 5\n|take video 0-10 of take-1 from 5$/);
 	let found = await agents.tool("check");
 	assert.equal(found.problems, 1);
-	assert.equal(found.text, 'The clip "take" leaves a part of the frame empty. Send agent.transform with "fill":true to cover it, or leave it so.');
+	assert.equal(found.text, 'The clip "take" leaves a part of the frame empty. Send transform with "fill":true to cover it, or leave it so.');
 	assert.equal(await one(agents, { do: "transform", clip: "take", fill: true }), "1 transform: ok clip=take");
 	assert.match((await agents.tool("read")).text, /take video 0-10 of take-1 from 5 scale 3\.16 fills the frame/);
 	// Moved so far that the frame shows past its edge, it fills the frame no longer.

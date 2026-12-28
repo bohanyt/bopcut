@@ -118,6 +118,25 @@ priv fn recordings_of(p: project.Project, s: project.Scene, clip: str) -> str fa
     shown
 }
 
+/// The multicam clip that a message without `"clip"` is about: its first piece, when there is one such clip here.
+priv fn only_multicam(p: project.Project, s: project.Scene) -> str fails { No } {
+    let found = ""
+    let shows = ""
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips {
+            let inside = scene_shown(c)
+            let inner = p.scene(inside) ?? continue
+            if inner.angles.is_none() || inside == shows { continue }
+            if !shows.is_empty() { fail no("There are several multicam clips here. Send one of them, as {\"clip\":\"${found}\"}.") }
+            found = c.id.clone()
+            shows = inside
+        }
+    }
+    if found.is_empty() { fail no("There is no multicam clip here. multicam makes one of recordings.") }
+    found
+}
+
 priv fn shown_camera(inner: project.Scene, c: project.Clip) -> str {
     if c.content is .Compound { angle, .. } { timeline.shown_angle(inner, angle) } else { "" }
 }
@@ -164,7 +183,7 @@ priv fn say_ended(mut v: feature.Values, inner: project.Scene, ended: Vec<timeli
 priv fn switch_all(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let id = scene_named(ask, p, "scene")?
     let s = p.scene(id) ?? fail no("There is no cut \"${id}\".")
-    let clip = clip_in(ask, s)?
+    let clip = if feature.has(ask, "clip") { clip_in(ask, s)? } else { only_multicam(p, s)? }
     let content = recordings_of(p, s, clip)?
     let inner = p.scene(content) ?? fail no("\"${clip}\" has nothing inside.")
     let wrong = "\"cuts\" is a list of [time, camera], as {\"cuts\":[[0,1],[12.4,2]]}."

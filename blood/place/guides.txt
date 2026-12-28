@@ -8,7 +8,7 @@ From where it is now: "dx", "dy", "times", "turnBy". With "at" (a second of the 
 Where all clips are: place, size, turn, and the box of each in shares of the frame.
 {"do":"place.read"}
 == place.align
-Lines up with the frame, or with "within":"safe" clear of the buttons of a phone's player:
+Lines up with the frame, or with "within":"safe" clear of the buttons of a phone's player. Set its size before:
 {"do":"place.align","clip":"title","to":["center-x","bottom"],"within":"safe"}
 == place.spread
 The same room between three or more clips, "across" or "down". With "gap" that many pixels.
