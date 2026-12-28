@@ -656,7 +656,7 @@ test("the server as run.js starts it, and the protocol passed on to it by anothe
 	assert.equal(told.content[0].text, "project served\nscene s: 1920 x 1080, 20 s, gaps on main close\ntrack main (main), clips: take video 0-20 of recording from 95");
 	told = await chat.tool("do", { ops: [{ do: "split", clip: "take", at: 3 }, { do: "undo" }] });
 	assert.equal(told.isError, false);
-	assert.match(told.content[0].text, /^1 split: ok left=take right=a1\n2 undo: ok\nTook back \d+ ".+": take, a1\./);
+	assert.match(told.content[0].text, /^1 split: ok left=take right=a1\n2 undo: ok\nTook back \d+ ".+": a1, take\./);
 	// The other program's step is not this one's to undo.
 	told = await chat.tool("do", { ops: [{ do: "undo" }] });
 	assert.equal(told.content[0].text, "1 undo: There is nothing to undo.");
