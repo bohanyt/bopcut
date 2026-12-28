@@ -34,10 +34,12 @@ function asked(count, shake, strength) {
 	};
 	const [opened] = ask({ do: "open", as: "writer", writer: "tab" }, project({ seconds, words: "", main: [video("take", 0, seconds, 0, { sourceDuration: seconds * T })] }));
 	if (!opened.ok) throw Error(`the project does not open: ${JSON.stringify(opened)}`);
-	const [first] = ask({ do: "place.stabilize", clip: "take", strength, sizes: { "steady.mp4": [W, H] } });
+	// Whoever hosts the module says how large the files are, with each message.
+	const sizes = { "steady.mp4": [W, H] };
+	const [first] = ask({ do: "place.stabilize", clip: "take", strength, sizes });
 	const said = first.got ?? first;
 	if (!said.needs?.includes("shake")) throw Error(`it does not ask for the shake: ${JSON.stringify(first).slice(0, 500)}`);
-	const [done] = ask({ ...said.send, do: said.send.do ?? "place.stabilize", shake });
+	const [done] = ask({ ...said.send, sizes, shake });
 	if (!done.ok) throw Error(`it does not take the shake: ${JSON.stringify(done).slice(0, 500)}`);
 	const [, text] = ask({ do: "save" });
 
