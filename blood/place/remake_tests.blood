@@ -1,27 +1,52 @@
 /// Playing backwards and keeping the picture steady, layers, and copied settings.
 namespace place
 
-test "a clip plays backwards once its file is made, and forwards again without one" {
+/// The second of the film that a clip shows at a second of the timeline, as the picture asks for it.
+priv fn film_at(c: project.Client, id: str, time: f64) -> f64 { picture.source_time(clip(c, id), seconds(time)).to_seconds() }
+
+test "a clip plays its own file backwards, and forwards again" {
     let c = alone()
     let before = clip(c, "clip")
-    assert send(mut c, "reverse", r#"{"clip":"clip"}"#) == r#"{"clip":"clip","waiting":["clip"]}"#
-    assert media(c, "clip") == .Some("film")
-    // It plays 5 to 9 s of the film, and a second more on both sides is made.
-    assert send(mut c, "wanted", "{}") == r#"says {"files":[{"scene":"s","clip":"clip","source":"film","from":4,"to":10,"reverse":true,"wish":"reverse"}]}"#
-    assert send(mut c, "made", r#"{"clip":"clip","media":"back","source":"film","from":4,"to":10,"reverse":true,"wish":"reverse"}"#) == r#"{"clip":"clip","media":"back"}"#
+    assert send(mut c, "reverse", r#"{"clip":"clip"}"#) == r#"{"clip":"clip","backwards":true}"#
+    // It played 5 to 9 s of the film, and now 9 to 5. The picture that is over at 9 s is the first.
     let back = clip(c, "clip")
-    assert back.media() == .Some("back") && back.trim_start == seconds(1.0) && back.trim_end == seconds(1.0) && back.duration == before.duration && back.source_duration == .Some(seconds(6.0))
-    assert send(mut c, "wanted", "{}") == r#"says {"files":[]}"#
-    // Steady too: the file is made from the clip's own again.
-    let _ = send(mut c, "stabilize", r#"{"clip":"clip","strength":"strong"}"#)
-    assert send(mut c, "wanted", "{}").contains(r#""source":"film","from":4,"to":10,"reverse":true,"steady":"strong","edges":true,"wish":"reverse strong""#)
-    let _ = send(mut c, "made", r#"{"clip":"clip","media":"both","from":4,"to":10,"wish":"reverse strong"}"#)
-    assert media(c, "clip") == .Some("both") && clip(c, "clip").trim_start == seconds(1.0)
-    let _ = send(mut c, "reverse", r#"{"clip":"clip","on":false}"#)
-    assert send(mut c, "wanted", "{}").contains(r#""reverse":false,"steady":"strong""#)
-    assert send(mut c, "stabilize", r#"{"clip":"clip","on":false}"#) == r#"{"clip":"clip","waiting":[]}"#
+    assert back.media() == .Some("film") && back.duration == before.duration && timeline.file_time(back, back.start) == seconds(9.0) && timeline.file_time(back, back.end()) == seconds(5.0)
+    assert near(film_at(c, "clip", 0.0), 8.998) && film_at(c, "clip", 0.0) < 9.0 && near(film_at(c, "clip", 3.0), 5.998)
+    assert send(mut c, "wanted", "{}") == r#"says {"files":[]}"# && send(mut c, "read", r#"{"clip":"clip"}"#).contains("plays backwards")
+    assert send(mut c, "reverse", r#"{"clip":"clip"}"#) == "Nothing changes: it is so already."
+    assert send(mut c, "reverse", r#"{"clip":"clip","on":false}"#) == r#"{"clip":"clip","backwards":false}"#
     let home = clip(c, "clip")
-    assert home.media() == .Some("film") && home.trim_start == before.trim_start && home.trim_end == before.trim_end && home.source_duration == before.source_duration && home.params == before.params
+    assert home.trim_start == before.trim_start && home.trim_end == before.trim_end && home.params == before.params
+    // The settings of another clip don't turn it around.
+    let _ = send(mut c, "reverse", r#"{"clip":"clip"}"#)
+    let _ = send(mut c, "copy", r#"{"clip":"clip","to":"next"}"#)
+    assert !timeline.is_backwards(clip(c, "next"))
+    assert send(mut c, "reverse", r#"{"clip":"photo"}"#) == "\"photo\" is a image and plays no file. Send the id of a video."
+}
+
+test "steady and backwards go together, in any order" {
+    let c = alone()
+    let before = clip(c, "clip")
+    let _ = send(mut c, "reverse", r#"{"clip":"clip"}"#)
+    assert send(mut c, "stabilize", r#"{"clip":"clip","strength":"strong"}"#) == r#"{"clip":"clip","waiting":["clip"]}"#
+    assert media(c, "clip") == .Some("film")
+    // A second more on both sides is made, in the seconds of the film.
+    assert send(mut c, "wanted", "{}") == r#"says {"files":[{"scene":"s","clip":"clip","source":"film","from":4,"to":10,"steady":"strong","edges":true,"wish":"strong"}]}"#
+    assert send(mut c, "made", r#"{"clip":"clip","media":"steady","source":"film","from":4,"to":10,"wish":"strong"}"#) == r#"{"clip":"clip","media":"steady"}"#
+    let there = clip(c, "clip")
+    assert there.media() == .Some("steady") && there.source_duration == .Some(seconds(6.0)) && timeline.file_time(there, there.start) == seconds(5.0) && timeline.file_time(there, there.end()) == seconds(1.0)
+    assert send(mut c, "wanted", "{}") == r#"says {"files":[]}"#
+    let _ = send(mut c, "reverse", r#"{"clip":"clip","on":false}"#)
+    assert media(c, "clip") == .Some("steady") && clip(c, "clip").trim_start == seconds(1.0)
+    // Another strength is made from the film again.
+    let _ = send(mut c, "stabilize", r#"{"clip":"clip","strength":"light"}"#)
+    assert send(mut c, "wanted", "{}").contains(r#""source":"film","from":4,"to":10,"steady":"light""#)
+    let _ = send(mut c, "reverse", r#"{"clip":"clip"}"#)
+    let _ = send(mut c, "stabilize", r#"{"clip":"clip","on":false}"#)
+    assert media(c, "clip") == .Some("film") && timeline.file_time(clip(c, "clip"), before.start) == seconds(9.0)
+    let _ = send(mut c, "reverse", r#"{"clip":"clip","on":false}"#)
+    let home = clip(c, "clip")
+    assert home.trim_start == before.trim_start && home.trim_end == before.trim_end && home.source_duration == before.source_duration && home.params == before.params
 }
 
 test "a steady file starts where its part does, and an old one is refused" {
@@ -29,11 +54,10 @@ test "a steady file starts where its part does, and an old one is refused" {
     let _ = send(mut c, "stabilize", r#"{"clip":"clip","edges":false}"#)
     let _ = send(mut c, "made", r#"{"clip":"clip","media":"steady","from":4,"to":10,"wish":"medium with edges"}"#)
     assert clip(c, "clip").trim_start == seconds(1.0) && send(mut c, "read", r#"{"clip":"clip"}"#).contains("medium with edges")
-    let _ = send(mut c, "reverse", r#"{"clip":"next"}"#)
-    assert send(mut c, "made", r#"{"clip":"next","media":"x","from":1,"to":5,"wish":"reverse"}"#).contains("this one has only 1 to 5")
-    let _ = send(mut c, "reverse", r#"{"clip":"next","on":false}"#)
-    assert send(mut c, "made", r#"{"clip":"next","media":"x","from":0,"to":5,"wish":"reverse"}"#).contains("doesn't ask for this file any more")
-    assert send(mut c, "reverse", r#"{"clip":"photo"}"#) == "\"photo\" is a image and plays no file. Send the id of a video."
+    let _ = send(mut c, "stabilize", r#"{"clip":"next"}"#)
+    assert send(mut c, "made", r#"{"clip":"next","media":"x","from":1,"to":5,"wish":"medium"}"#).contains("this one has only 1 to 5")
+    let _ = send(mut c, "stabilize", r#"{"clip":"next","on":false}"#)
+    assert send(mut c, "made", r#"{"clip":"next","media":"x","from":0,"to":5,"wish":"medium"}"#).contains("doesn't ask for this file any more")
     assert send(mut c, "stabilize", r#"{"clip":"song"}"#).contains("has no picture to keep steady")
 }
 

@@ -88,9 +88,10 @@ priv fn detach(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
 priv struct Spotted { time: tempo.Time, x: f64, y: f64, size: f64, turn: f64, is_seen: bool }
 
 /// Puts a clip on a point of a video, from what somebody measured: "points" has [seconds, x, y, size, turn] for each
-/// moment of the timeline, and [seconds] for one at which the point was not to be seen.
+/// moment of the timeline, and [seconds] for one at which the point was not to be seen. "path" is the same in seconds
+/// of the file. Without both the answer says what to measure.
 priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
-    need_names(ask, ["video", "points", "on", "size", "turn", "from"])?
+    need_names(ask, ["video", "points", "path", "point", "box", "on", "size", "turn", "from"])?
     let s = scene_in(ask, p)?
     let ids = animation.free_clips(ask, s)?
     if ids.len() != 1 { fail animation.stop("One \"clip\" follows a point at a time.") }
@@ -103,12 +104,13 @@ priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     need_flat(w, "Send place.attach.")?
     if ids[0] == video.id || is_led_by(w.s, video.id, ids[0]) { fail animation.stop("\"${video.id}\" goes with \"${ids[0]}\", so that can't stay by a point of it. Send place.detach for \"${video.id}\" first.") }
     let old = nth_clip(w, 0)
+    if !feature.has(ask, "points") && !feature.has(ask, "path") { return path_wanted(ask, w, video.to_owned(), old)? }
     let body = need_body(w, video.to_owned())?
     let grid = p.settings.fps.grid()
     let grows = animation.flag_in(ask, "size")? ?? false
     let turns = animation.flag_in(ask, "turn")? ?? false
     let from = moment_in(ask, "from")?
-    let points = believed(spots_in(ask, grid, old)?)
+    let points = believed(spots_in(ask, grid, old, video.to_owned())?)
     let first = points.find_index({ x => x.is_seen }) ?? fail animation.stop("The point is not seen at any of these moments. Pick it again at another one.")
     // At the pick the clip stays where it is; "on" puts its middle on the point.
     let pick = w.at ?? points[first].time
@@ -202,16 +204,66 @@ priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     animation.step(ask, p, "Follow a point", changes(w, [c]), v)?
 }
 
+/// What somebody has to measure before a clip can follow a point: the file, where to look in it, in its own seconds,
+/// and the message to send then with "path".
+priv fn path_wanted(ask: std.json.DocNode, w: Work, video: project.Clip, c: project.Clip) -> feature.Reply fails { animation.Stop } {
+    let point = pair_in(ask, "point")? ?? fail animation.stop("Send \"point\":[x,y], from 0 to 1 across and down the picture of \"${video.id}\", and \"at\" with the second it is there. Or \"points\", when you have measured it.")
+    need_share("point", point.0, point.1)?
+    let box = pair_in(ask, "box")?
+    if box is .Some(size) && !(size.0 > 0.0 && size.0 <= 1.0 && size.1 > 0.0 && size.1 <= 1.0) { fail animation.stop("\"box\" is how wide and high the thing is, as shares of the picture: [0.1,0.2].") }
+    let first = c.start.max(video.start).max(moment_in(ask, "from")? ?? tempo.Time.ZERO)
+    let last = c.end().min(video.end())
+    if first >= last { fail animation.stop("\"${c.id}\" and \"${video.id}\" don't show at the same time, so there is no point to follow.") }
+    let at = w.at ?? first
+    if at < first || at > last { fail animation.stop("\"at\" ${animation.sec(at)} is outside of ${animation.sec(first)} to ${animation.sec(last)}, when \"${c.id}\" and \"${video.id}\" both show.") }
+    let send = feature.Values.new()
+    send.text("do", "place.follow")
+    send.text("scene", w.s.id)
+    send.text("clip", c.id)
+    send.text("video", video.id)
+    for key in ["at", "from"] {
+        if animation.number_in(ask, key, 0.0, 1000000.0)? is .Some(x) {
+            // Not rounded: a moment on the edge of the clip stays inside of it.
+            let exact = ""
+            std.text.push_f64_trimmed(mut exact, x, 9)
+            send.json(key, exact)
+        }
+    }
+    for key in ["on", "size", "turn", "person", "over"] { if animation.flag_in(ask, key)? is .Some(is_on) { send.flag(key, is_on) } }
+    let v = feature.Values.new()
+    v.json("needs", "[\"path\"]")
+    v.text("clip", c.id)
+    v.text("video", video.id)
+    v.text("media", (video.media() ?? "").to_owned())
+    // A clip that plays its file backwards shows its first second last.
+    let one = timeline.file_time(video, first)
+    let two = timeline.file_time(video, last)
+    v.number("from", one.min(two).to_seconds())
+    v.number("to", one.max(two).to_seconds())
+    v.number("at", timeline.file_time(video, at).to_seconds())
+    v.json("x", animation.num(point.0))
+    v.json("y", animation.num(point.1))
+    if box is .Some(size) {
+        v.json("width", animation.num(size.0))
+        v.json("height", animation.num(size.1))
+    }
+    v.json("send", send.done())
+    feature.says(v)
+}
+
 /// One moment of the way: five numbers, and whether the point was seen.
 priv struct Step { time: tempo.Time, at: Vec<f64>, is_seen: bool }
 
 /// Where the point is on the canvas when the video is at `rest`.
 priv fn on_video(rest: picture.Place, body: Body, x: Spotted) -> (f64, f64) { point_at(rest, (x.x - 0.5) * body.whole_width, (x.y - 0.5) * body.whole_height) }
 
-/// The points of the message on whole frames within the clip, in their order.
-priv fn spots_in(ask: std.json.DocNode, grid: tempo.Grid, c: project.Clip) -> Vec<Spotted> fails { animation.Stop } {
-    let wanted = "\"points\" is a list of [seconds, x, y] with x and y from 0 to 1, then size and turn if you have them, and [seconds] where the point isn't seen."
-    let all = ask.get("points") ?? fail animation.stop(wanted)
+/// The points of the message on whole frames within the clip, in their order. Those of "path" are in seconds of the
+/// file that `video` plays.
+priv fn spots_in(ask: std.json.DocNode, grid: tempo.Grid, c: project.Clip, video: project.Clip) -> Vec<Spotted> fails { animation.Stop } {
+    let in_file = feature.has(ask, "path")
+    let key = if in_file { "path" } else { "points" }
+    let wanted = "\"${key}\" is a list of [seconds, x, y] with x and y from 0 to 1, then size and turn if you have them, and [seconds] where the point isn't seen."
+    let all = ask.get(key) ?? fail animation.stop(wanted)
     if !all.is_array() || all.len() == 0 { fail animation.stop(wanted) }
     let out: Vec<Spotted> = []
     for i in 0..all.len() {
@@ -219,11 +271,16 @@ priv fn spots_in(ask: std.json.DocNode, grid: tempo.Grid, c: project.Clip) -> Ve
         let numbers: Vec<f64> = []
         for k in 0..at.len() { numbers.push((at.at(k) ?? fail animation.stop(wanted)).as_f64() ?? fail animation.stop(wanted)) }
         if !at.is_array() || numbers.is_empty() || numbers.len() == 2 || numbers.len() > 5 || !(numbers[0] >= 0.0 && numbers[0] <= 1000000.0) { fail animation.stop(wanted) }
-        let time = grid.nearest(tempo.Time.seconds(numbers[0]))
+        let time = tempo.Time.seconds(numbers[0])
+        if in_file {
+            time = timeline.shown_time(video, time)
+        }
+        time = grid.nearest(time)
+        if in_file && (time < video.start || time > video.end()) { continue }
         if time < c.start || time > c.end() { continue }
         let x = Spotted { time, x: 0.5, y: 0.5, size: 1.0, turn: 0.0, is_seen: numbers.len() > 1 }
         if x.is_seen {
-            need_share("points", numbers[1], numbers[2])?
+            need_share(key, numbers[1], numbers[2])?
             x.x = numbers[1]
             x.y = numbers[2]
             if numbers.len() > 3 { x.size = numbers[3] }
@@ -232,7 +289,7 @@ priv fn spots_in(ask: std.json.DocNode, grid: tempo.Grid, c: project.Clip) -> Ve
         }
         out.push(x)
     }
-    if out.is_empty() { fail animation.stop("None of the \"points\" is while \"${c.id}\" shows, from ${animation.sec(c.start)} to ${animation.sec(c.end())} s.") }
+    if out.is_empty() { fail animation.stop("None of the \"${key}\" is while \"${c.id}\" shows, from ${animation.sec(c.start)} to ${animation.sec(c.end())} s.") }
     out.sort_by_key { x => x.time.ticks }
     // Two on one frame are one: the later.
     let apart: Vec<Spotted> = []

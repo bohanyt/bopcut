@@ -157,8 +157,13 @@ test "chroma key, outline, colors of a file and curves are there with a press" {
     assert panel_of(c, r#""one""#).contains("|more is:lut=|text lutHint=quiet|more")
     assert wrote(mut c, r#""one""#, "lut", "m7") == "ok Change effect" && panel_of(c, r#""one""#).contains("|choice lut=m7|number effects.one:lut.strength=100-|")
     assert wrote(mut c, r#""one""#, "lut", "none") == "ok Change effect" && clip(c, "one").effects.is_empty()
-    assert wrote(mut c, r#""one""#, "tone", "0/0.12 1/0.92") == "ok Change effect" && panel_of(c, r#""one""#).contains("|choice tone=0/0.12 1/0.92|field effects.one:curves.master=0/0.12 1/0.92|")
+    assert wrote(mut c, r#""one""#, "tone", "0/0.12 1/0.92") == "ok Change effect" && panel_of(c, r#""one""#).contains("|choice tone=0/0.12 1/0.92|curve curve=|button drop:one:curves=|")
     assert wrote(mut c, r#""one""#, "effects.one:curves.red", "0/0 0.5/0.6 1/1") == "ok Set red" && clip(c, "one").effects[0].params.text("red") == .Some("0/0 0.5/0.6 1/1")
+    let said = match message(c.project, "panel", asked(r#""one""#, 0, "")) { .Says { values, .. } => values.clone(), _ => "" }
+    assert said.contains(r##"{"key":"effects.one:curves.red","label":"Red","color":"#ff5a5a","side":"0/0 0.5/0.6 1/1"}"##) && said.contains(r#""least":2,"most":16"#)
+    // The first point that is moved puts the curves on, for each of the clips.
+    assert wrote(mut c, r#""two","card""#, "new:curves:blue", "0/0 0.333/0.2 1/1") == "ok Set blue" && clip(c, "card").effects[0].params.text("blue") == .Some("0/0 0.333/0.2 1/1")
+    assert wrote(mut c, r#""two","card""#, "effects.curves.blue", "0/0 0.5/0.1 0.5/0.2 1/1") == "Two points of the curve are on one spot. Move one to the side."
 }
 
 test "masks: one that is chosen, more that are combined" {
@@ -208,6 +213,44 @@ test "an effect layer shows its settings" {
     assert wrote(mut c, "\"${id}\"", "layer.mirror.side", "right") == "ok Set which side" && clip(c, id).params.text("side") == .Some("right")
 }
 
+/// The first press or value of these that a person is refused in the words of an agent, or "".
+priv fn odd_words(c: project.Client, clips: Vec<str>, keys: Vec<(str, str)>) -> str {
+    for id in clips {
+        for (k, value) in keys {
+            for lang in ["en", "id"] {
+                let line = asked("\"${id}\"", 480000, k).replace("\"lang\":\"en\"", "\"lang\":\"${lang}\"")
+                let doc = std.json.Doc.parse(line) catch { _bad => return "no JSON" }
+                let reply = call(if value.is_empty() { "press" } else { "typed" }, doc.root(), value, c.project)
+                if reply is .Refuses { why } { if why.contains("Send ") || why.contains("\"") || !why.ends_with(".") { return "${id} ${k} ${value}: ${why}" } }
+            }
+        }
+    }
+    ""
+}
+
+test "a person is told in plain words what an agent gets as a line to send" {
+    let moving = project.Client.alone(film())
+    let _ = send(mut moving, "transition", r#"{"clip":"two","kind":"crossfade"}"#)
+    let still = project.Client.alone(film())
+    still.project.scenes[0].tracks.main.clips[1].hidden = true
+    still.project.scenes[0].tracks.main.clips[4].locked = true
+    let doc = std.json.Doc.parse(r#"{"clip":"card","set":"x","keys":[[0,0],[1,50]]}"#) catch { _bad => return }
+    if animation.call("keys", doc.root(), "", still.project) is .Does { label, edits, .. } { let _ = try still.run(label, edits.clone(), .Strict) }
+    let keys: Vec<(str, str)> = [("cutAll", ""), ("has:green-screen", ""), ("has:outline", ""), ("erase", ""), ("goes:erase", ""), ("area:erase", "0 0 1 1"), ("cutTime", "9"), ("cutEase", "bounce"), ("cutEase", "hold"), ("cut.direction", "sideways"), ("cut.feather", "900"), ("mask", "text"), ("mask", "nothing"), ("blend", "nothing"), ("opacity", "x"), ("tone", "0/0 0/1"), ("lut", "none"), ("look", "nothing")]
+    for x in MOVERS { keys.push(("cut:${x.name}", "")) }
+    for x in MOVERS { keys.push(("cut", x.name.clone())) }
+    for x in KINDS { keys.push(("effect:${x.name}", "")) }
+    for c in [project.Client.alone(film()), moving, still] { assert odd_words(c, ["one", "two", "card", "inside", "last", "short", "blink", "alone", "hey", "you", "box", "two~crossfade", "gone"], keys) == "" }
+}
+
+test "to all cuts of a locked track says that the track is locked" {
+    let p = film()
+    let c = project.Client.alone(p)
+    let _ = send(mut c, "transition", r#"{"clip":"two","kind":"crossfade"}"#)
+    c.project.scenes[0].tracks.main.locked = true
+    assert pressed(mut c, r#""two""#, "cutAll") == "This track is locked. Unlock it first."
+}
+
 test "a person's press marks what it sets" {
     let p = film()
     p.scenes[0].tracks.main.clips[0].agent_id = .Some("one")
@@ -216,5 +259,5 @@ test "a person's press marks what it sets" {
     assert send(mut c, "blend", r#"{"clip":"one","blend":"normal"}"#).starts_with("A person set ")
     p.scenes[0].tracks.main.locked = true
     let d = project.Client.alone(p)
-    assert pressed(mut d, r#""one""#, "has:outline") == "This clip is locked. Unlock it first."
+    assert pressed(mut d, r#""one""#, "has:outline") == "This track is locked. Unlock it first."
 }

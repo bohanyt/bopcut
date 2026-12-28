@@ -10,6 +10,8 @@ pub struct Speed {
     /// Where the clip begins, in the clip's own time from the first point of the ramp.
     priv begins: f64
     priv trim: f64
+    /// For a clip that plays its file backwards, the moment of the file at which its own media time is 0.
+    priv back: Option<f64> = .None
 }
 
 @derive(Copy, Eq, Show)
@@ -46,14 +48,34 @@ pub fn Speed.new(retime: Option<project.Retime>, trim_start: tempo.Time) -> Spee
     s
 }
 
+/// The way of a clip through its file. One that plays backwards says so with `place.back`: the media time of all its
+/// other settings then counts from the end of the file.
+pub fn Speed.of(c: project.Clip) -> Speed {
+    let s = Speed.new(c.retime, c.trim_start)
+    if c.params.number(BACK) is .Some(back) { if back.is_finite() && back > 0.0 { s.back = .Some(back) } }
+    s
+}
+
+priv const BACK: str = "place.back"
+/// Going backwards, a picture is over at the moment it begins, so one is looked for this many ticks earlier: 2 ms,
+/// which is more than the readers of a video round by.
+priv const EARLIER: i64 = 240
+
+pub fn Speed.is_backwards(s: Speed) -> bool { s.back.is_some() }
+
+/// From a media time to a moment of the file, and the other way round.
+priv fn turned(s: Speed, media: f64) -> f64 { if s.back is .Some(back) { back - media } else { media } }
+
 /// The speed that takes as long as the way from `a` to the next point, which has `rate`.
 priv fn middle_rate(a: RampPoint, rate: f64) -> f64 { if a.ease == .Hold { a.rate } else { (a.rate + rate) / 2.0 } }
 
 /// Whether its speed changes on the way.
 pub fn Speed.is_ramp(s: Speed) -> bool { !s.points.is_empty() }
 
-/// Ticks from the start of the media, at `time` ticks from the start of the clip.
-pub fn Speed.source_at(s: Speed, time: f64) -> f64 {
+/// Ticks from the start of the file, at `time` ticks from the start of the clip.
+pub fn Speed.source_at(s: Speed, time: f64) -> f64 { turned(s, media_at(s, time)) }
+
+priv fn media_at(s: Speed, time: f64) -> f64 {
     let at = s.begins + time
     let .Some(i) = last_point(s.points, { p => p.clip <= at }) else { return s.trim + time * s.rate }
     let a = s.points[i]
@@ -63,13 +85,16 @@ pub fn Speed.source_at(s: Speed, time: f64) -> f64 {
     a.media + (b.clip - a.clip) * along(a, b, x / (b.clip - a.clip))
 }
 
-/// The other way round: where in the clip a moment of the media shows. Below 0 for what the trim cut off.
-pub fn Speed.clip_at(s: Speed, media: f64) -> f64 {
+/// The other way round: where in the clip a moment of the file shows. Below 0 for what the trim cut off.
+pub fn Speed.clip_at(s: Speed, file: f64) -> f64 {
+    let media = turned(s, file)
     if s.points.is_empty() { (media - s.trim) / s.rate } else { ramp_time(s.points, media) - s.begins }
 }
 
-/// How fast it plays at `time` ticks from the start of the clip.
-pub fn Speed.rate_at(s: Speed, time: f64) -> f64 {
+/// How fast it plays at `time` ticks from the start of the clip. Below 0 when it goes backwards.
+pub fn Speed.rate_at(s: Speed, time: f64) -> f64 { if s.is_backwards() { -pace_at(s, time) } else { pace_at(s, time) } }
+
+priv fn pace_at(s: Speed, time: f64) -> f64 {
     let at = s.begins + time
     let .Some(i) = last_point(s.points, { p => p.clip <= at }) else { return s.rate }
     let a = s.points[i]
@@ -130,8 +155,10 @@ priv fn along(a: RampPoint, b: RampPoint, u: f64) -> f64 {
     }
 }
 
-/// The moment of its media that clip `c` shows at `time` of the timeline, on a whole tick. The media can be
+/// The moment of its file that clip `c` shows at `time` of the timeline, on a whole tick. The file can be
 /// shorter: a renderer shows its last frame then.
 pub fn source_time(c: project.Clip, time: tempo.Time) -> tempo.Time {
-    tempo.Time.nearest(Speed.new(c.retime, c.trim_start).source_at((time.ticks - c.start.ticks).to_f64()))
+    let s = Speed.of(c)
+    let at = tempo.Time.nearest(s.source_at((time.ticks - c.start.ticks).to_f64()))
+    if s.is_backwards() { at.sub(tempo.Time { ticks: EARLIER }).max(tempo.Time.ZERO) } else { at }
 }

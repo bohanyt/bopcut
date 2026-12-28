@@ -35,7 +35,7 @@ priv fn same_part(s: project.Scene, w: Work, i: u64, j: u64) -> bool {
     if p.duration != c.duration || p.trim_start != c.trim_start { return false }
     if p.clip.is_none() { return true }
     let now = clip_of(s, w, i)
-    now.media() == c.media() && same_speed(now.retime, c.retime)
+    same_file(now, c) && same_speed(now.retime, c.retime)
 }
 
 /// Whether the clip `j` of the scene is still what and where it was.
@@ -210,15 +210,16 @@ priv fn follow_cut(s: project.Scene, how: How, mut w: Work, i: u64, j: u64) {
         let ends = piece_media_end(s, w, last)
         let ended = media_time(old_clip(s, w, k), old_clip(s, w, k).end())
         let speed_same = same_speed(clip_of(s, w, last).retime, old_clip(s, w, k).retime)
-        if ends != ended || !speed_same || clip_of(s, w, last).media() != old_clip(s, w, k).media() {
+        if ends != ended || !speed_same || !same_file(clip_of(s, w, last), old_clip(s, w, k)) {
             if end_of(w.pieces[last]) != now { return end_cut(s, mut w, i, into) }
             if c.content is .Video(_) | .Compound { .. } { trim_start = ends.add(start).sub(now).max(tempo.Time.ZERO) }
             // A part that held its last picture had another speed for that.
-            if !speed_same || clip_of(s, w, last).media() != old_clip(s, w, k).media() || !same_retime(c.retime, clip_of(s, w, last).retime) {
+            if !speed_same || !same_file(clip_of(s, w, last), old_clip(s, w, k)) || !same_retime(c.retime, clip_of(s, w, last).retime) {
                 let shown = clip_of(s, w, last).to_owned()
                 change(s, mut w, i) { mut c =>
                     c.retime = shown.retime.clone()
                     if c.media() is .Some(_) { c.content = shown.content.clone() }
+                    set_back(mut c, back_of(shown))
                 }
             }
         }

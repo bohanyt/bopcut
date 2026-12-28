@@ -1,0 +1,155 @@
+/// Marks that are taken out of a picture: the box, what it is filled with, and going along with one that moves.
+namespace looks
+
+priv const BOXED: str = r#"{"clip":"one","area":[0.1,0.1,0.2,0.1]}"#
+
+priv fn near_to(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 0.0011 }
+
+/// The box over the clip "one" as it is drawn at a time, as "x y width height", or "off".
+priv fn box_seen(c: project.Client, at: f64) -> str {
+    for e in effects_at(c.project, "one", at) {
+        if e.kind != "erase" { continue }
+        let all: Vec<str> = []
+        for key in ["x", "y", "width", "height"] { all.push(animation.num(e.settings.number(key) ?? 0.0)) }
+        return std.text.join(all, " ")
+    }
+    "off"
+}
+
+priv fn seen_x(c: project.Client, at: f64) -> f64 {
+    for e in effects_at(c.project, "one", at) { if e.kind == "erase" { return e.settings.number("x") ?? -9.0 } }
+    -9.0
+}
+
+/// "path" for the clip "one", which plays from 10 s of its file: a row every tenth of a second, for four seconds.
+priv fn a_way(f: f64 -> Option<(f64, f64)>) -> str {
+    let rows: Vec<str> = []
+    for n in 0..41u64 {
+        let t = n.to_f64() / 10.0
+        rows.push(if f(t) is .Some(p) { "[${animation.num(10.0 + t)},${digits(p.0)},${digits(p.1)}]" } else { "[${animation.num(10.0 + t)}]" })
+    }
+    std.text.join(rows, ",")
+}
+
+priv fn go(mut c: project.Client, area: str, at: str, path: str) -> str { send(mut c, "erase", "{\"clip\":\"one\",\"area\":[${area}],\"at\":${at},\"path\":[${path}]}") }
+
+test "a box over a mark: put on, filled another way, moved, taken off" {
+    let c = project.Client.alone(film())
+    let before = project.save(c.project)
+    assert send(mut c, "erase", BOXED) == r#"ok {"clip":"one","effect":"one:erase"}"#
+    assert box_seen(c, 1.0) == "0.2 0.15 0.2 0.1" && clip(c, "one").effects[0].params.text("fill") == .Some("around")
+    assert send(mut c, "erase", r#"{"clip":"one","fill":"blur"}"#).starts_with("ok ")
+    assert box_seen(c, 1.0) == "0.2 0.15 0.2 0.1" && clip(c, "one").effects[0].params.text("fill") == .Some("blur")
+    assert send(mut c, "erase", r#"{"clip":"one","area":[0.5,0.5,0.5,0.5]}"#).starts_with("ok ")
+    assert box_seen(c, 1.0) == "0.75 0.75 0.5 0.5" && clip(c, "one").effects.len() == 1
+    assert send(mut c, "erase", r#"{"clip":"one","new":true,"area":[0,0,0.1,0.1],"fill":"pixelate"}"#) == r#"ok {"clip":"one","effect":"one:erase-2"}"#
+    assert send(mut c, "remove", r#"{"clip":"one","effect":"one:erase"}"#).starts_with("ok ")
+    assert box_seen(c, 1.0) == "0.05 0.05 0.1 0.1"
+    for _ in 0..5 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}
+
+test "a box lies on the picture as it was filmed, before the other effects" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "effect", r#"{"clip":"one","effect":"mirror"}"#)
+    let _ = send(mut c, "greenscreen", r#"{"clip":"one"}"#)
+    let _ = send(mut c, "erase", BOXED)
+    let all = effects_at(c.project, "one", 1.0)
+    assert all.len() == 3 && all[0].kind == "erase" && all[1].kind == "green-screen" && all[2].kind == "mirror"
+}
+
+test "what a box refuses" {
+    let c = project.Client.alone(film())
+    let before = project.save(c.project)
+    for (line, why) in [
+        (r#"{"clip":"one"}"#, "has no such box yet"),
+        (r#"{"clip":"one","area":[0,0,0.1]}"#, "\"area\" is the box"),
+        (r#"{"clip":"one","area":[0,0,0,0.1]}"#, "\"area\" is the box"),
+        (r#"{"clip":"one","area":[10,10,200,40]}"#, "\"area\" is the box"),
+        (r#"{"clip":"one","area":[0,0,0.1,0.1],"fill":"gold"}"#, "\"fill\" is one of: around, blur, pixelate."),
+        (r#"{"clip":"one","box":[0,0,0.1,0.1]}"#, "looks.erase has no \"box\""),
+        (r#"{"clip":"hey","area":[0,0,0.1,0.1]}"#, "a video or an image"),
+        (r#"{"clip":"card","area":[0,0,0.1,0.1],"follow":true}"#, "in which nothing moves"),
+        (r#"{"clips":["one","two"],"area":[0,0,0.1,0.1],"follow":true}"#, "One \"clip\" at a time"),
+        (r#"{"clip":"one","area":[0,0,0.1,0.1],"follow":true,"at":7}"#, "is outside of \"one\""),
+        (r#"{"clip":"one","area":[0,0,0.1,0.1],"path":[]}"#, "\"path\" is a list"),
+        (r#"{"clip":"one","area":[0,0,0.1,0.1],"path":[[10],[11]]}"#, "not seen at any moment"),
+    ] { assert send(mut c, "erase", line).contains(why) }
+    assert send(mut c, "effect", r#"{"effect":"erase","from":1,"seconds":1}"#).contains("works on a clip only")
+    assert project.save(c.project) == before
+}
+
+test "one that moves: the answer says what to measure, and the message with it lets the box go along" {
+    let c = project.Client.alone(film())
+    let said = send(mut c, "erase", r#"{"clip":"one","area":[0.1,0.1,0.2,0.1],"fill":"blur","follow":true,"at":1}"#)
+    assert said.starts_with(r#"{"needs":["path"],"clip":"one","video":"one","media":"rec","from":10,"to":14,"at":11,"x":0.2,"y":0.15,"width":0.2,"height":0.1,"send":{"do":"looks.erase","scene":"#)
+    assert said.contains(r#""clip":"one","new":true,"area":[0.1,0.1,0.2,0.1],"fill":"blur","at":1}}"#)
+    assert clip(c, "one").effects.is_empty()
+    // Straight across, a tenth of the picture a second.
+    let way = a_way({ t => .Some((0.1 + t / 10.0, 0.15)) })
+    let done = go(mut c, "0.1,0.1,0.2,0.1", "1", way)
+    assert done == r#"ok {"clip":"one","effect":"one:erase","lost":[],"lostShare":0}"#
+    let times: Vec<f64> = [0.0, 0.5, 1.0, 2.7, 3.9]
+    for t in times { assert near_to(seen_x(c, t), 0.1 + t / 10.0) }
+    // Straight on is two keys, and the box is a little larger than the one that was drawn.
+    for a in clip(c, "one").animations { if a.channels is .One(channel) { assert channel.keys.len() == 2 } }
+    assert near_to(clip(c, "one").effects[0].params.number("width") ?? 0.0, 0.206)
+    // A box that is drawn anew stands still.
+    let _ = send(mut c, "erase", r#"{"clip":"one","follow":false,"at":3}"#)
+    assert clip(c, "one").animations.is_empty() && near_to(seen_x(c, 0.0), 0.4)
+}
+
+test "a thing that turns gets a key where it turns, and one that grows a box as large as it gets" {
+    let c = project.Client.alone(film())
+    let way = a_way({ t => .Some((if t < 2.0 { 0.2 + t / 5.0 } else { 1.0 - t / 5.0 }, 0.5)) })
+    let _ = go(mut c, "0.1,0.4,0.2,0.2", "0", way)
+    let times: Vec<f64> = [0.0, 1.3, 2.0, 3.1]
+    for t in times { assert near_to(seen_x(c, t), if t < 2.0 { 0.2 + t / 5.0 } else { 1.0 - t / 5.0 }) }
+    for a in clip(c, "one").animations { if a.path.ends_with(".x") && a.channels is .One(channel) { assert channel.keys.len() == 3 } }
+    let d = project.Client.alone(film())
+    let _ = go(mut d, "0.4,0.4,0.2,0.2", "0", "[10,0.5,0.5,1],[12,0.5,0.5,1.5],[14,0.5,0.5,1.2]")
+    assert near_to(clip(d, "one").effects[0].params.number("width") ?? 0.0, 0.306)
+}
+
+test "a thing that leaves over the edge is off while it is out, and comes back" {
+    let c = project.Client.alone(film())
+    // Goes out to the right at half the picture a second: at the edge after 1 s, all out after 1.4 s. Back from 3 s on.
+    let way = a_way({ t => if t <= 1.0 { .Some((0.4 + t / 2.0, 0.5)) } else if t >= 3.0 { .Some((0.9 - (t - 3.0) / 2.0, 0.5)) } else { .None } })
+    let said = go(mut c, "0.3,0.4,0.2,0.2", "0", way)
+    assert said.contains("\"lost\":[]")
+    assert near_to(seen_x(c, 1.2), 1.0) && box_seen(c, 1.7) == "off" && box_seen(c, 2.3) == "off" && near_to(seen_x(c, 2.8), 1.0) && near_to(seen_x(c, 3.5), 0.65)
+}
+
+test "a thing that is lost inside the picture leaves the box where it was, and says for how long" {
+    let c = project.Client.alone(film())
+    let way = a_way({ t => if t <= 1.0 { .Some((0.4, 0.5)) } else if t >= 3.0 { .Some((0.6, 0.5)) } else { .None } })
+    let said = go(mut c, "0.3,0.4,0.2,0.2", "0", way)
+    assert said.contains("\"lost\":[[1.1,3]],\"lostShare\":0.475")
+    assert near_to(seen_x(c, 2.5), 0.4) && near_to(seen_x(c, 3.0), 0.6)
+    // Lost for a blink, it goes straight on.
+    let d = project.Client.alone(film())
+    let blink = a_way({ t => if t > 1.05 && t < 1.15 { .None } else { .Some((0.3 + t / 10.0, 0.5)) } })
+    assert go(mut d, "0.2,0.4,0.2,0.2", "0", blink).contains("\"lost\":[]") && near_to(seen_x(d, 1.1), 0.41)
+}
+
+test "the box in the panel: put on, dragged, filled, going along, taken off" {
+    let c = project.Client.alone(film())
+    assert panel_of(c, r#""one""#).contains("|fold is:erase=|button erase=|") && !panel_of(c, r#""hey""#).contains("erase")
+    assert pressed(mut c, r#""one""#, "erase") == "ok Remove a mark"
+    assert panel_of(c, r#""one""#).contains("|fold is:erase=|area area:one:erase=0.4 0.4 0.2 0.2|choice fill:one:erase=around|")
+    assert wrote(mut c, r#""one""#, "area:one:erase", "0.8 0.05 0.15 0.1") == "ok Remove a mark" && box_seen(c, 0.0) == "0.875 0.1 0.15 0.1"
+    assert wrote(mut c, r#""one""#, "area:one:erase", "-1 2 9 0") == "Draw a box around the mark."
+    assert wrote(mut c, r#""one""#, "fill:one:erase", "pixelate") == "ok Remove a mark"
+    // To go along it has to be measured first: the page gets what an agent gets, and nothing changes.
+    let line = asked(r#""one""#, 0, "goes:one:erase")
+    let said = match message(c.project, "press", line) { .Says { values, .. } => values.clone(), _ => "" }
+    assert said.starts_with(r#"{"needs":["path"],"clip":"one""#) && said.contains(r#""send":{"do":"looks.erase""#) && said.contains(r#""effect":"one:erase","area":[0.8,0.05,0.15,0.1],"fill":"pixelate","at":0,"person":true}"#)
+    let _ = send(mut c, "erase", r#"{"clip":"one","path":[[10,0.5,0.5],[14,0.6,0.5]]}"#)
+    assert pressed(mut c, r#""one""#, "goes:one:erase") == "ok Remove a mark" && clip(c, "one").animations.is_empty()
+    assert pressed(mut c, r#""one""#, "erase") == "ok Remove a mark" && panel_of(c, r#""one""#).contains("|fold effects.one:erase-2=|area area:one:erase-2=")
+    assert pressed(mut c, r#""one""#, "drop:one:erase") == "ok Take off" && clip(c, "one").effects.len() == 1
+    // Several clips share it as long as each has one.
+    assert pressed(mut c, r#""one","two""#, "erase") == "ok Remove a mark" && clip(c, "one").effects.len() == 1
+    assert panel_of(c, r#""one","two""#).contains("|area area:erase=0.4 0.4 0.2 0.2|")
+    assert wrote(mut c, r#""one","two""#, "area:erase", "0 0 0.5 0.5") == "ok Remove a mark" && box_seen(c, 0.0) == "0.25 0.25 0.5 0.5"
+}

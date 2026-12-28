@@ -21,8 +21,9 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | `place.put` | `on` (a clip; without it the frame), `point`, `its`, `width` (up to 5 times the width of the other picture, or pixels), `attach`; or `beside`, `side`, `gap`. Two points in `point` and `its` set size and turn |
 | `place.copy` | `to`, `what` (`all`, `place`, `effects`) |
 | `place.attach`, `place.detach` | `to` (a clip, or `controller`) |
-| `place.follow` | `video`, `points` (`[second, x, y, size, turn]`, or `[second]` where the point isn't seen), `on`, `size`, `turn`, `from` |
-| `place.reverse`, `place.stabilize` | `on`; `strength` (`light`, `medium`, `strong`), `edges` (zooms in to hide them) |
+| `place.follow` | `video`; `point` (`[x, y]` at the second `at`) and `box` (`[width, height]`), or `points` (`[second, x, y, size, turn]`, or `[second]` where the point isn't seen); `on`, `size`, `turn`, `from` |
+| `place.reverse` | `on` |
+| `place.stabilize` | `on`, `strength` (`light`, `medium`, `strong`), `edges` (zooms in to hide them) |
 | `place.wanted`, `place.made` | For a host: the files to make, and putting one in with `media` and what `wanted` said |
 | `place.drag` | `dx`, `dy`, or the pointer's `from` and `to`; `line` for straight on |
 | `place.resize` | `handle` (`top-left`, `right`, ...), `from` and `to`, or `times` |
@@ -37,7 +38,21 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 
 **The tab.** `panel.blood` says what stands in the settings of a selected clip: size, place, turn and how solid, each with its keyframe at the playhead; fitting the frame, filling it or a half of it; lining up, mirror, layers, and behind "more" crop, width and height, and the speed. `press.blood` does a press with the messages above, as one step of a person; the speed goes by the rules of `timeline`, as `agent.speed` does. The page gets the sizes of the files from the server. For a text, whose size only the page knows, it can send `"sizes"` along; without it a text lines up with the middle only.
 
-**Files that are made.** Playing backwards and keeping steady need another file. The clip only says so, in settings that begin with `place.`; `place.wanted` lists the files, each made from a part of the clip's own with a second more on both sides; `place.made` puts it in. A later wish is made from the clip's own file again, and taking all back needs none.
+**A point that has to be measured.** `place.follow` with a `point` and no `points` changes nothing yet. It answers
+
+```json
+{"needs":["path"],"clip":"hat","video":"v1","media":"take-1","from":3,"to":9.5,"at":5,"x":0.4,"y":0.2,"width":0.1,"height":0.2,"send":{"do":"place.follow","scene":"s","clip":"hat","video":"v1","at":2}}
+```
+
+`from`, `to` and `at` are seconds of the file `media`, `x`, `y`, `width` and `height` shares of its upright picture. Who measures it sends `send` again with `"path"`: rows as those of `points`, with the seconds of the file. The way from there to the timeline (trim, speed) is this package's.
+
+**Backwards.** The clip plays its own file from the other end, so nothing is made or waited for. The setting `place.back` marks it (`timeline/back.blood`), and `picture` reads the file accordingly. The length of the file has to be known.
+
+**Follow a point.** For one selected clip with a video under it (or over it) at the playhead, `point.blood` offers the part `pick` with the id of that video in `clip`. A click comes back as `typed` with "x y" from 0 to 1, and the answer is that of `place.follow`: what to measure, and the message to send then. "Let it go" detaches it.
+
+**Files that are made.** Keeping steady needs another file. The clip only says so, in settings that begin with `place.`; `place.wanted` lists the files, each made from a part of the clip's own with a second more on both sides; `place.made` puts it in. A later wish is made from the clip's own file again, and taking it back needs none. All seconds are those of the file, also where the clip plays it backwards.
+
+**Refusals.** An agent gets the line that names the field and what to send. A press in a panel (or any message with `"lang"`) gets a few plain words in that language: `animation/plain.blood`, and `told` behind a refusal.
 
 `"over":true` changes what a person set on an agent's clip. `"person":true` is for the interface: the step leaves the marks of a person.
 
@@ -89,15 +104,16 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | A compound clip that is mostly empty | the middle of what shows stays, not that of an empty frame around it |
 | Handles on a clip that goes with another | a clip that goes with another one is dragged to where the pointer is |
 | Attach, detach, controller | an attached clip stays where it is seen, and goes along from then on; a controller moves the clips that go with it |
-| Following a point, few keyframes, dragging it, letting go | a clip stays by a point of a video, with few keyframes; on the point, growing and turning with it |
+| Following a point, few keyframes, dragging it, letting go | a clip stays by a point of a video, with few keyframes; a point that is not measured yet, and its way in seconds of the file; on the point, growing and turning with it |
 | The point is covered | a clip waits where the point is lost, and jumps to it when it is back |
 | Pick the point again | a new pick goes on from a second and leaves what was before |
-| Reverse and stabilize | a clip plays backwards once its file is made, and forwards again without one; a steady file starts where its part does, and an old one is refused |
+| Reverse and stabilize | a clip plays its own file backwards, and forwards again; steady and backwards go together; a steady file starts where its part does, and an old one is refused |
 | Locked clips, a person's changes, settings that follow | a locked clip, and what a person set on an agent's clip; a setting that goes as that of another clip is not changed here |
 | Whatever is sent, nothing breaks, and undo gives the bytes of before | an odd message is answered with a line, and never with a step that can't be made; steps in any order can all be taken back |
 | The sizes of files that the server adds are enough | the sizes of the files that the server adds are enough, and those of the caller go first |
 | A field of the wrong kind is refused, and never read as if it were absent | a field of the wrong kind is refused by its name, and never passed over |
 | The tab for place and size: what it shows, and each press | `panel_tests` |
+| Following a point from the tab | a click in the video asks for the way of that point |
 | Refusals say what to send | a wrong message is refused with one line that says what to send |
 
 In `timeline`: keyframes at the playhead, loops, sizes that never go through nothing, and clips by a point of a video, in `placing_tests.blood`.

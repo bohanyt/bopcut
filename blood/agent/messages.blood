@@ -198,7 +198,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
 priv fn span(c: project.Clip) -> str {
     let words = c.params.text("content") ?? ""
     let what = if is_text(c) { " \"${short(words)}\"" } else if c.media() is .Some(media) { " of ${media}" } else { inside_of(c) }
-    let from = if c.trim_start == tempo.Time.ZERO { "" } else { " from ${sec(c.trim_start)}" }
+    let from = if timeline.is_backwards(c) { " backwards from ${sec(timeline.file_time(c, c.start))}" } else if c.trim_start == tempo.Time.ZERO { "" } else { " from ${sec(c.trim_start)}" }
     let pace = pace_of(c)
     let set = set_of(c)
     let together = if c.group is .Some(g) { " in group ${g}" } else { "" }
@@ -333,6 +333,7 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
             "image" => .Image(media.clone()),
             "audio" => .Sound(media.clone()),
             "model" => return feature.refuses("\"${media}\" is a 3D model: model.add puts it on the timeline."),
+            "lut" => return feature.refuses("\"${media}\" is a color table: looks.lut puts it on a clip, as {\"clip\":\"a1\",\"media\":\"${media}\"}."),
             _ => return feature.refuses("\"kind\" is video, image or audio. Leave it out for a video."),
         }
     } else {

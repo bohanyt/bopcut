@@ -37,7 +37,7 @@ test "the settings show what the selected clip can, and nothing without one" {
     let c = project.Client.alone(film())
     assert shown(c, asked("", 0, "")) == "||" && shown(c, r#"{"place":"bin","clips":["box"],"at":0}"#) == "||"
     let parts = shown(c, asked(r#""box""#, 0, ""))
-    assert parts.starts_with("|choice in=none|choice out=none|choice combo=none|choice loop=none|text keys=title|number scale=100-|number x=0-|number y=0-|number turn=0-|number opacity=100-|text moves=title|choice shake=off|more keysMore=|")
+    assert parts.starts_with("|choice in=none|choice out=none|choice combo=none|choice loop=none|text keys=title|number scale=100-|number x=0-|number y=0-|number turn=0-|number opacity=100-|text moves=title|choice shake=off|choice held=none|more keysMore=|")
     assert parts.contains("|color fill=#ffffff-|") && parts.contains("|switch blur=|choice follow=none|") && parts.ends_with("|end end=|")
     // The playhead is past the clip: no mark, and a hint.
     let past = shown(c, asked(r#""box""#, 1200000, ""))
@@ -116,7 +116,7 @@ test "shakes at the playhead, and how strong they are" {
     assert wrote(mut c, r#""box""#, 0, "shakeFar", "12") == "ok Shake" && near(at(c, "box", "shake", 1.0), 12.0) && near(at(c, "box", "shake", 3.0), 12.0)
     assert wrote(mut c, r#""box""#, 0, "shakeOften", "5") == "ok Shake" && number(c, "box", "shake.frequency") == 5.0 && near(at(c, "box", "shake", 3.0), 12.0)
     assert wrote(mut c, r#""box""#, 0, "shake", "hand-held") == "ok Shake" && shown(c, asked(r#""box""#, 0, "")).contains("|choice shake=hand-held|number shakeFar=3|")
-    assert wrote(mut c, r#""box""#, 0, "shake", "off") == "ok Shake" && shown(c, asked(r#""box""#, 0, "")).contains("|choice shake=off|more")
+    assert wrote(mut c, r#""box""#, 0, "shake", "off") == "ok Shake" && shown(c, asked(r#""box""#, 0, "")).contains("|choice shake=off|choice held=none|more")
 }
 
 test "a clip goes along with another one from where it is" {
@@ -133,12 +133,53 @@ test "a clip goes along with another one from where it is" {
     assert pressed(mut c, r#""dot""#, 0, "blur").starts_with("ok") && shown(c, asked(r#""dot""#, 0, "")).contains("|switch blur=on|")
 }
 
+/// The first press or value of these that a person is refused in the words of an agent, or "".
+priv fn odd_words(c: project.Client, clips: Vec<str>, keys: Vec<(str, str)>, times: Vec<u64>) -> str {
+    for id in clips {
+        for (k, value) in keys {
+            for time in times {
+                for lang in ["en", "id"] {
+                    let line = asked("\"${id}\"", time, k).replace("\"lang\":\"en\"", "\"lang\":\"${lang}\"")
+                    let doc = std.json.Doc.parse(line) catch { _bad => return "no JSON" }
+                    let reply = call(if value.is_empty() { "press" } else { "typed" }, doc.root(), value, c.project)
+                    if reply is .Refuses { why } { if why.contains("Send ") || why.contains("\"") || !why.ends_with(".") { return "${id} ${k}: ${why}" } }
+                }
+            }
+        }
+    }
+    ""
+}
+
+test "a person is told in plain words what an agent gets as a line to send" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","keys":[[0,0],[1,100]]}"#)
+    let _ = send(mut c, "keys", r##"{"clip":"box","set":"fill","keys":[[0,"#ff0000"],[1,"#00ff00"]]}"##)
+    let _ = send(mut c, "follow", r#"{"clip":"dot","set":"x","to":"box"}"#)
+    let keys: Vec<(str, str)> = [
+        ("keyed x", ""), ("keyed scale", ""), ("keyed volume", ""), ("keyed fill", ""), ("blur", ""), ("on", ""), ("x:follow", ""),
+        ("in", "typewriter"), ("in", "pop"), ("in", "nothing"), ("combo", "pop"), ("inTime", "x"), ("loop", "float"), ("loop", "nothing"),
+        ("repeat", "loop"), ("repeat", "mirror"), ("curve", "bounce"), ("shake", "hit"), ("shake", "nothing"), ("held", "nothing"), ("held", "jolt"), ("heldFar", "900"), ("shakeFar", ""),
+        ("follow", "box"), ("follow", "dot"), ("follow", "take"), ("follow", "gone"), ("followLate", "3"), ("x", "40"), ("scale", "-5"), ("opacity", "abc"), ("volume", "3"), ("fill", "red"),
+    ]
+    assert odd_words(c, ["hook", "box", "dot", "late", "take", "song", "gone"], keys, [0, 60000, 9000000]) == ""
+    // The agent still gets the line that says what to send.
+    assert send(mut c, "animate", r#"{"clip":"box","in":"typewriter"}"#).contains("Send one of: ")
+}
+
+test "a typed number is held to what the setting can have" {
+    let c = project.Client.alone(film())
+    assert wrote(mut c, r#""box""#, 0, "scale", "-500") == "ok Set size" && number(c, "box", "transform.scaleX") == 0.01 && number(c, "box", "transform.scaleY") == 0.01
+    assert wrote(mut c, r#""box""#, 0, "opacity", "250") == "ok Set opacity" && number(c, "box", "opacity") == 1.0
+    assert wrote(mut c, r#""box""#, 0, "turn", "1e12") == "ok Set turn" && number(c, "box", "transform.rotate") == 36000.0
+    assert shown(c, asked(r#""box""#, 0, "")).contains("|number scale=1-|")
+}
+
 test "a locked clip says so in the language of the page, and a press is a person's" {
     let p = film()
     p.scenes[0].tracks.overlay[1].locked = true
     let c = project.Client.alone(p)
     let id = match message(c.project, "press", r#"{"clips":["box"],"at":0,"lang":"id","key":"keyed x"}"#) { .Refuses { why } => why.clone(), _ => "" }
-    assert id == "Klip ini dikunci. Buka kuncinya dulu."
+    assert id == "Track ini dikunci. Buka kuncinya dulu."
     assert pressed(mut c, "", 0, "keyed x") == "Select a clip first." && pressed(mut c, r#""dot""#, 120000, "nothing") == "unknown"
     // What a person set on an agent's clip, an agent leaves alone.
     let q = film()
@@ -146,4 +187,12 @@ test "a locked clip says so in the language of the page, and a press is a person
     let d = project.Client.alone(q)
     assert wrote(mut d, r#""dot""#, 120000, "x", "40") == "ok Set left and right"
     assert send(mut d, "set", r#"{"clip":"dot","set":"x","value":0}"#).starts_with("A person set ")
+}
+
+test "filmed by hand in the tab, and how much it moves" {
+    let c = project.Client.alone(film())
+    assert wrote(mut c, r#""box""#, 0, "held", "walk") == "ok Held by hand" && shown(c, asked(r#""box""#, 0, "")).contains("|choice held=walk|number heldFar=100|")
+    assert wrote(mut c, r#""box""#, 0, "heldFar", "900") == "ok Held by hand" && number(c, "box", "held.strength") == 2.0
+    assert wrote(mut c, r#""box""#, 120000, "held", "jolt") == "ok Held by hand" && number(c, "box", "held.start") == 1.0
+    assert wrote(mut c, r#""box""#, 0, "held", "none") == "ok Held by hand" && shown(c, asked(r#""box""#, 0, "")).contains("|choice held=none|more")
 }

@@ -4,7 +4,7 @@ namespace looks
 
 priv struct Named { key: str, en: str, id: str, does: str }
 
-priv const EFFECT_NAMES: [Named; 16] = [
+priv const EFFECT_NAMES: [Named; 17] = [
     Named { key: "blur", en: "Blur", id: "Blur", does: "tidak fokus" },
     Named { key: "color-adjust", en: "Adjust", id: "Penyesuaian", does: "kecerahan, kontras, saturasi, suhu warna" },
     Named { key: "curves", en: "Curves", id: "Kurva", does: "seterang apa tiap nada" },
@@ -21,6 +21,7 @@ priv const EFFECT_NAMES: [Named; 16] = [
     Named { key: "mirror", en: "Mirror", id: "Cermin", does: "satu sisi dipantulkan" },
     Named { key: "green-screen", en: "Chroma key", id: "Chroma key", does: "latar satu warna dihilangkan" },
     Named { key: "outline", en: "Outline", id: "Garis tepi", does: "garis di sekeliling potongan, teks atau bentuk" },
+    Named { key: "erase", en: "Remove a mark", id: "Hapus tanda", does: "logo atau tanda hilang dari gambar" },
 ]
 
 priv const LOOK_NAMES: [Named; 8] = [
@@ -69,6 +70,12 @@ priv const MOVER_NAMES: [Named; 22] = [
     Named { key: "ripple", en: "Ripple", id: "Riak", does: "gelombang air" },
     Named { key: "burn", en: "Burn away", id: "Hangus", does: "terbakar habis" },
     Named { key: "cube", en: "Cube", id: "Kubus", does: "berputar seperti kubus" },
+]
+
+priv const FILL_NAMES: [Named; 3] = [
+    Named { key: "around", en: "What is around it", id: "Warna di sekitarnya", does: "" },
+    Named { key: "blur", en: "Blur", id: "Blur", does: "" },
+    Named { key: "pixelate", en: "Pixels", id: "Piksel", does: "" },
 ]
 
 priv const HOW_NAMES: [Named; 4] = [

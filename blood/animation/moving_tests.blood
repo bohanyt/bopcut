@@ -337,3 +337,17 @@ test "the list says what there is, and what a clip has" {
     assert one.contains("box graphic, 4 s: x 0, y 0, scaleX 1") && one.contains("fill #ffffff")
     assert send(mut c, "read", r#"{"clip":"box"}"#) == "{\"clip\":\"box\",\"moving\":0}\nbox graphic, 4 s\n  nothing moves"
 }
+
+test "a clip is held by hand" {
+    let c = project.Client.alone(film())
+    let before = project.save(c.project)
+    assert send(mut c, "held", r#"{"clip":"take","like":"walk","strength":0.5}"#) == r#"ok {"clip":"take"}"#
+    let still = true
+    if c.project.scenes[0].clip("take") is .Some(k) { still = picture.hand_at(k.params, 1.3) == picture.Hand {} }
+    assert !still
+    assert send(mut c, "held", r#"{"clip":"take","smooth":1}"#).starts_with("ok ") && number(c, "take", "held.strength") == 0.5 && number(c, "take", "held.smooth") == 1.0
+    assert send(mut c, "held", r#"{"clip":"take","like":"jolt","at":1.5}"#).starts_with("ok ") && number(c, "take", "held.start") == 1.5
+    assert send(mut c, "held", r#"{"clip":"take","like":"fly"}"#).starts_with("Nobody holds a camera like") && send(mut c, "held", r#"{"clip":"take","like":"walk","at":1}"#).contains("a jolt comes at")
+    assert send(mut c, "held", r#"{"clip":"take","like":"none"}"#).starts_with("ok ") && project.save(c.project) == before
+    assert send(mut c, "held", r#"{"clip":"take","strength":1}"#).contains("isn't held by hand yet")
+}

@@ -140,11 +140,26 @@ priv fn seen_by(hand: Hand, place: Place, canvas: project.Size) -> Place {
 /// Puts the effects and masks of `c` on a look, with their keyframes at `local`.
 priv fn wear(mut look: Look, stage: Stage, c: project.Clip, local: f64, time: f64, quad: Option<Quad>) {
     let on = time - c.start.ticks.to_f64()
-    // One that has to see the colours as they were filmed goes first.
-    for first in [true, false] {
-        for e in c.effects { if e.enabled && (e.kind == "green-screen") == first { look.effects.push(effect_at(e.kind, e.params, c.animations, "effects.${e.id}.params.", local, on)) } }
+    // A box that covers a mark lies on the picture as it was filmed, so it goes before all that moves or colours it.
+    // Then the one that has to see the colours as they were filmed.
+    for turn in 0..3u64 {
+        for e in c.effects {
+            if !e.enabled || goes_nth(e.kind) != turn { continue }
+            let now = effect_at(e.kind, e.params, c.animations, "effects.${e.id}.params.", local, on)
+            if turn == 0 && (now.settings.number("amount") ?? 1.0) < 0.5 { continue }
+            look.effects.push(move now)
+        }
     }
     look.masks = masks_at(c, local, stage.canvas, quad)
+}
+
+/// When an effect has its turn, whatever its place among the others.
+priv fn goes_nth(kind: str) -> u64 {
+    match kind {
+        "erase" => 0,
+        "green-screen" => 1,
+        _ => 2,
+    }
 }
 
 /// The clip whose effects and masks `c` wears: the part of a transition goes on in the look of the clip before the

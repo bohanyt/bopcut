@@ -1,9 +1,9 @@
-/// Playing a clip backwards, or keeping its picture steady. Both need another file, which a host makes from a part of
-/// the clip's own: the clip says what it wants in its settings, `wanted` lists the files to make, and `made` puts one in.
-/// Taking it back needs no file.
+/// Playing a clip backwards, and keeping its picture steady. Backwards it plays its own file from the other end
+/// (`timeline.turn_around`). A steady picture needs another file, which a host makes from a part of the clip's own: the
+/// clip says what it wants in its settings, `wanted` lists the files to make, and `made` puts one in. Taking it back
+/// needs no file. All seconds of a file are those of the file, also for a clip that plays it backwards.
 namespace place
 
-priv const REVERSE: str = "place.reverse"
 priv const STEADY: str = "place.steady"
 priv const EDGES: str = "place.edges"
 /// What the file in use was made from, which part of it in ticks, how long that all is, and with which wish.
@@ -13,20 +13,35 @@ priv const TO: str = "place.to"
 priv const LENGTH: str = "place.length"
 priv const MADE: str = "place.made"
 
-/// What a clip asks for, as one word. Empty for its own file.
+/// The file a clip asks for, as one word. Empty for its own.
 priv fn wish_of(c: project.Clip) -> str {
-    let out: Vec<str> = []
-    if c.params.flag(REVERSE) ?? false { out.push("reverse") }
-    if c.params.text(STEADY) is .Some(strength) { out.push(if c.params.flag(EDGES) ?? true { strength.clone() } else { "${strength} with edges" }) }
-    std.text.join(out, " ")
+    let strength = c.params.text(STEADY) ?? return ""
+    if c.params.flag(EDGES) ?? true { strength } else { "${strength} with edges" }
 }
 
 priv fn reverse(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     need_names(ask, ["on"])?
     let on = animation.flag_in(ask, "on")? ?? true
-    wish(ask, p, if on { "Play backwards" } else { "Play forwards" }, 600.0) { mut c =>
-        if on { c.params.set(REVERSE, .Flag(true)) } else { animation.drop_param(mut c, REVERSE) }
-    }?
+    let s = scene_in(ask, p)?
+    let ids = animation.free_clips(ask, s)?
+    let how = animation.how_of(ask, p)?
+    let after = p.clone()
+    let edits: Vec<project.Edit> = []
+    let names = timeline.Ids.new("r")
+    for id in ids {
+        let now = after.scene(s.id) ?? break
+        let c = now.clip(id) ?? continue
+        if !(c.content is .Video(_) | .Sound(_)) { fail animation.stop("\"${id}\" is a ${c.content.kind()} and plays no file. Send the id of a video.").told("Only a video or a sound plays backwards. Select one of those.", "Hanya video atau suara yang bisa diputar mundur. Pilih salah satunya.") }
+        // The sound taken out of a video turns around with it.
+        if timeline.is_backwards(c) == on { continue }
+        let more = timeline.turn_around(now, how, mut names, id) catch { why => fail animation.stopped(why, now) }
+        let _ = try after.apply_all(more.clone())
+        edits.append_move(more)
+    }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, ids)
+    v.flag("backwards", on)
+    animation.step(ask, p, if on { "Play backwards" } else { "Play forwards" }, move edits, v)?
 }
 
 priv fn stabilize(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
@@ -34,17 +49,6 @@ priv fn stabilize(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     let on = animation.flag_in(ask, "on")? ?? true
     let strength = word_in(ask, "strength", ["light", "medium", "strong"])? ?? "medium"
     let edges = animation.flag_in(ask, "edges")? ?? true
-    wish(ask, p, if on { "Stabilize" } else { "Stop stabilizing" }, 3600.0) { mut c =>
-        animation.drop_param(mut c, EDGES)
-        if on {
-            c.params.set(STEADY, .Text(strength.clone()))
-            if !edges { c.params.set(EDGES, .Flag(false)) }
-        } else { animation.drop_param(mut c, STEADY) }
-    }?
-}
-
-/// Changes what clips ask for. One that asks for nothing any more plays its own file again at once.
-priv fn wish(ask: std.json.DocNode, p: project.Project, label: str, most: f64, f: (mut project.Clip) -> ()) -> feature.Reply fails { animation.Stop } {
     let s = scene_in(ask, p)?
     let ids = animation.free_clips(ask, s)?
     let after = p.clone()
@@ -52,13 +56,18 @@ priv fn wish(ask: std.json.DocNode, p: project.Project, label: str, most: f64, f
     let waits: Vec<str> = []
     for id in ids {
         let old = s.clip(id) ?? continue
-        if !(old.content is .Video(_) | .Sound(_)) { fail animation.stop("\"${id}\" is a ${old.content.kind()} and plays no file. Send the id of a video.") }
-        if old.content is .Sound(_) && label.starts_with("St") { fail animation.stop("\"${id}\" is a sound and has no picture to keep steady. Send the id of a video.") }
+        if old.content is .Sound(_) { fail animation.stop("\"${id}\" is a sound and has no picture to keep steady. Send the id of a video.").told("A sound has no picture to keep steady. Select a video.", "Suara tidak punya gambar. Pilih videonya.") }
+        if !(old.content is .Video(_)) { fail animation.stop("\"${id}\" is a ${old.content.kind()} and plays no file. Send the id of a video.").told("Only a video can be kept steady. Select one.", "Hanya video yang bisa distabilkan. Pilih videonya.") }
         let length = timeline.media_length(old).to_seconds()
-        if length > most { fail animation.stop("\"${id}\" plays ${animation.num(length)} s of its file, and at most ${animation.num(most)} s can be made anew. Split it first.") }
+        if length > LONGEST { fail animation.stop("\"${id}\" plays ${animation.num(length)} s of its file, and at most ${animation.num(LONGEST)} s can be made anew. Split it first.").told("This clip is longer than an hour. Split it first.", "Klip ini lebih dari satu jam. Potong dulu.") }
         let new = old.to_owned()
-        f(mut new)
+        animation.drop_param(mut new, EDGES)
+        if on {
+            new.params.set(STEADY, .Text(strength.clone()))
+            if !edges { new.params.set(EDGES, .Flag(false)) }
+        } else { animation.drop_param(mut new, STEADY) }
         let more: Vec<project.Edit> = []
+        // One that asks for nothing any more plays its own file again at once.
         if wish_of(new).is_empty() && new.params.text(MADE).is_some() {
             more = at_home(ask, p, s, new)?
             for key in [SOURCE, FROM, TO, LENGTH, MADE] { animation.drop_param(mut new, key) }
@@ -72,16 +81,23 @@ priv fn wish(ask: std.json.DocNode, p: project.Project, label: str, most: f64, f
     animation.put_clips(mut v, ids)
     // These still play what they did: place.wanted says which files are to be made.
     v.json("waiting", list_of(waits))
-    animation.step(ask, p, label, move edits, v)?
+    animation.step(ask, p, if on { "Stabilize" } else { "Stop stabilizing" }, move edits, v)?
 }
+
+/// The longest part of a file that is made anew, in seconds.
+priv const LONGEST: f64 = 3600.0
 
 priv fn ticks_of(c: project.Clip, key: str) -> tempo.Time { tempo.Time.nearest(c.params.number(key) ?? 0.0) }
 
 /// The edits that let a clip play its own file again where it plays a made one.
 priv fn at_home(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip) -> Vec<project.Edit> fails { animation.Stop } {
     let source = c.params.text(SOURCE) ?? return []
-    let is_back = (c.params.text(MADE) ?? "").starts_with("reverse")
-    let to = timeline.Remade { media: source, backwards: is_back, zero: .Some(if is_back { ticks_of(c, TO) } else { ticks_of(c, FROM).neg() }), length: .Some(ticks_of(c, LENGTH)) }
+    let from = ticks_of(c, FROM)
+    let all = ticks_of(c, LENGTH)
+    // A clip that goes backwards counts from the end of its file, and this one ends elsewhere.
+    let back = timeline.back_of(c)
+    let zero = if back is .Some(end) { end.add(from).sub(all) } else { from.neg() }
+    let to = timeline.Remade { media: source, backwards: false, zero: .Some(zero), length: .Some(all), back: if back.is_some() { .Some(all) } else { .None } }
     let ids = timeline.Ids.new("r")
     let how = animation.how_of(ask, p)?
     timeline.play_remade(s, how, mut ids, c.id, to) catch { why => fail animation.stopped(why, s) }
@@ -89,19 +105,19 @@ priv fn at_home(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: 
 
 /// The part of its own file that a clip plays, also while it plays a made one.
 priv fn own_span(c: project.Clip) -> (tempo.Time, tempo.Time) {
-    let from = c.trim_start
-    let to = from.add(timeline.media_length(c))
-    let .Some(made) = c.params.text(MADE) else { return (from, to) }
-    if made.starts_with("reverse") { (ticks_of(c, TO).sub(to), ticks_of(c, TO).sub(from)) } else { (from.add(ticks_of(c, FROM)), to.add(ticks_of(c, FROM))) }
+    let a = timeline.file_time(c, c.start)
+    let b = timeline.file_time(c, c.end())
+    let first = if c.params.text(MADE).is_some() { ticks_of(c, FROM) } else { tempo.Time.ZERO }
+    (a.min(b).add(first), a.max(b).add(first))
 }
 
 /// The files that clips wait for. Each is a part of a file, with a second more on both sides so that the clip can still be
-/// trimmed. Of one that goes backwards, second 0 is the end of that part.
+/// trimmed.
 priv fn wanted(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     need_names(ask, [])?
     let list: Vec<str> = []
     for s in p.scenes {
-        for at in s.clips_where({ c => c.params.flag(REVERSE).is_some() || c.params.text(STEADY).is_some() }) {
+        for at in s.clips_where({ c => c.params.text(STEADY).is_some() }) {
             let found = s.clip_at(at) ?? continue
             let c = found.to_owned()
             let asks = wish_of(c)
@@ -116,7 +132,6 @@ priv fn wanted(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
             v.text("source", source)
             v.number("from", from.sub(tempo.Time.seconds(1.0)).max(tempo.Time.ZERO).to_seconds())
             v.number("to", to.add(tempo.Time.seconds(1.0)).min(all).to_seconds())
-            v.flag("reverse", c.params.flag(REVERSE) ?? false)
             if c.params.text(STEADY) is .Some(strength) {
                 v.text("steady", strength)
                 v.flag("edges", c.params.flag(EDGES) ?? true)
@@ -132,7 +147,7 @@ priv fn wanted(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
 
 /// Puts a file in that was made for a clip: "media" is its id, and the rest is what `wanted` said.
 priv fn made(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
-    need_names(ask, ["media", "source", "from", "to", "reverse", "steady", "edges", "wish"])?
+    need_names(ask, ["media", "source", "from", "to", "steady", "edges", "wish"])?
     let s = scene_in(ask, p)?
     let ids = animation.free_clips(ask, s)?
     if ids.len() != 1 { fail animation.stop("A file is made for one \"clip\".") }
@@ -154,9 +169,12 @@ priv fn made(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let edits: Vec<project.Edit> = if was_made { at_home(ask, p, s, old)? } else { [] }
     let _ = try after.apply_all(edits.clone())
     let now = after.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
-    let is_back = old.params.flag(REVERSE) ?? false
     let names = timeline.Ids.new("r")
-    let file = timeline.Remade { media: media.clone(), backwards: is_back, zero: .Some(if is_back { to } else { from }), length: .Some(to.sub(from)) }
+    let long = to.sub(from)
+    let c = now.clip(old.id) ?? fail animation.stop(animation.NO_SCENE)
+    let back = timeline.back_of(c)
+    let zero = if back is .Some(ends) { ends.sub(to) } else { from }
+    let file = timeline.Remade { media: media.clone(), backwards: false, zero: .Some(zero), length: .Some(long), back: if back.is_some() { .Some(long) } else { .None } }
     let how = animation.how_of(ask, p)?
     edits.append_move(timeline.play_remade(now, how, mut names, old.id, file) catch { why => fail animation.stopped(why, s) })
     for (key, value) in [(FROM, from.ticks.to_f64()), (TO, to.ticks.to_f64()), (LENGTH, all.ticks.to_f64())] { edits.push(project.Edit.set_param(s.id, old.id, key, .Some(.Number(value)))) }
