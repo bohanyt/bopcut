@@ -104,8 +104,8 @@ export default async function (page, check, { steps }) {
 		const texts = await Promise.all(tabs.map(textOf));
 		const saved = await fetch(`${steps.address()}/${id}/save`, { method: "POST" });
 		equal(saved.ok, true, "the server stored it");
-		// The server works the length out when it stores; a writer's own text keeps the one it was opened with.
-		const less = (text) => text.replace(/("metadata":\{[^{}]*"duration":)[-+.\deE]+/, "$10");
+		// The server writes the length in when it stores; a writer's own text keeps the one it was opened with, or none.
+		const less = (text) => text.replace(/("metadata":\{[^{}]*?),"duration":[-+.\deE]+/, "$1");
 		const stored = less(steps.stored(id));
 		texts.forEach((text, i) => {
 			if (less(text) !== stored) throw Error(`tab ${i + 1} has another project than the server`);
