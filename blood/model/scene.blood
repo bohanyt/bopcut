@@ -5,7 +5,7 @@ priv const SCENE_FORM: str = "Send \"clips\" with the clips that go into it, as 
 
 /// Makes a 3D scene, or changes one: its space and its ground.
 priv fn scene(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
-    check_names(ask, "clips clip name id start duration space ground")?
+    check_names(ask, "clips clip name id start duration space seen ground")?
     if feature.has(ask, "clips") { return scene_of_clips(ask, p)? }
     if feature.has(ask, "start") || feature.has(ask, "duration") { return empty_scene(ask, p)? }
     if feature.has(ask, "space") { return turn_space(ask, p)? }
@@ -43,7 +43,7 @@ priv fn called_so(ask: std.json.DocNode, p: project.Project) -> Called fails { a
     Called { name: if name.is_empty() { next_scene_name(p) } else { name }, id }
 }
 
-/// Clips of the timeline go into one 3D scene. Each stays where it is, on a flat sheet in the space, at "z" 0.
+/// Clips of the timeline go into one 3D scene, and look there as they did.
 priv fn scene_of_clips(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     check_names(ask, "clips name id space ground")?
     if (animation.field_text(ask, "space")? ?? "3d") != "3d" { fail animation.stop("\"space\" is 3d here. For flat layers in one clip leave it out and send agent.group.") }
@@ -65,7 +65,18 @@ priv fn scene_of_clips(ask: std.json.DocNode, p: project.Project) -> feature.Rep
         long = scene.view().duration()
     } }
     if inside.is_empty() { fail animation.stop(SCENE_FORM) }
-    edits.push(.In { scene: inside.clone(), edit: .SetScene { change: .Space(.Some("3d")) } })
+    let dressed: Vec<project.Edit> = []
+    for e in edits {
+        if e is .InsertScene { scene, .. } {
+            if scene.view().id == inside {
+                let frame = frame_of(p, scene.view())
+                dressed.push(.InsertScene { scene: Box.new(with_look(scene.view(), frame, who.id, !feature.has(ask, "ground"))), before: .None })
+                continue
+            }
+        }
+        dressed.push(e.clone())
+    }
+    edits = dressed
     let made = timeline.new_clips(edits)
     if feature.has(ask, "ground") && !is_no(ask, "ground") {
         let floor = new_ground(frame_of(p, s), "${who.id}-ground", long)
@@ -133,7 +144,7 @@ priv fn row_of(id: str, move c: project.Clip) -> project.Track { project.Track {
 
 /// Makes the inside of a compound clip one space, or flat layers again. The places in the space stay stored.
 priv fn turn_space(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
-    check_names(ask, "clip space")?
+    check_names(ask, "clip space seen")?
     let to = animation.field_text(ask, "space")? ?? ""
     if to != "3d" && to != "flat" { fail animation.stop("\"space\" is 3d or flat.") }
     let id = ""
@@ -149,6 +160,10 @@ priv fn turn_space(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     if s.is_3d() == (to == "3d") { fail animation.stop("This scene is ${if s.is_3d() { "3D" } else { "flat" }} already.") }
     let v = feature.Values.new()
     v.text("scene", id)
+    if animation.flag_in(ask, "seen")? ?? false {
+        if to == "3d" { fail animation.stop("\"seen\" is for \"space\":\"flat\": each clip lies where the camera shows it. Leave it out here.") }
+        return animation.step(ask, p, "Flat layers", laid_flat(p, s), v)?
+    }
     let space: Option<str> = if to == "3d" { .Some("3d") } else { .None }
     animation.step(ask, p, if to == "3d" { "3D scene" } else { "Flat layers" }, [.In { scene: id.clone(), edit: .SetScene { change: .Space(space) } }], v)?
 }

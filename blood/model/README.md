@@ -37,7 +37,7 @@ Times are seconds: `"at"` from the start of the clip, over `"seconds"` (0.5; 0 f
 
 | Message | What it does |
 |---|---|
-| `model.scene` | Puts clips into a 3D scene, makes an empty one, turns a compound clip into one or back, gives it a ground |
+| `model.scene` | Puts clips into a 3D scene, makes an empty one, turns a compound clip into one or back, gives it a ground. Clips look as before |
 | `model.add` | Puts a model on the timeline or into a scene |
 | `model.place` | Moves, turns and sizes a clip; on the ground, toward a clip or the camera |
 | `model.play` | Plays an animation of the file, or holds one moment of it |
@@ -59,13 +59,19 @@ Times are seconds: `"at"` from the start of the clip, over `"seconds"` (0.5; 0 f
 
 `"when"` with words that are said takes the place of `"at"` in every message that has it. The words are those of the captions, in the scene or on the timeline that shows it.
 
-Not yet: when clips go into a scene they stay where they are, at z 0, as with a compound clip that is made 3D; a scene that takes over the camera and the light of its model is still to come. The moves `handheld` and `jolt` of a shot are effects of `animation` on the camera's clip.
+Clips that go into a scene look as before: the first model gives it its camera, light, shadow and ground, what lay under the model stands behind it, what lay over it in front, each as large as it looked. Places that move keep their keyframes; those a rule moves, or whose directions move at different times, get many short ones. A clip that is attached to another, or follows one, stays as it is. `"space":"flat"` keeps the places in the space for later; with `"seen":true` each clip lies where the camera showed it when it began, and camera, lights and ground go. A compound clip that is made 3D by `"space":"3d"` leaves every clip where it is, at z 0. The background of a model alone does not come along.
+
+Not yet: the moves `handheld` and `jolt` of a shot are effects of `animation` on the camera's clip.
 
 ## Behaviour and its tests
 
 | Behaviour | Test |
 |---|---|
-| Clips go into a space, each on the flat sheet at z 0; the ground is under a model fitted to the frame | `scene_tests` "clips go into one 3D scene" |
+| Clips go into a space; the ground is under a model fitted to the frame | `scene_tests` "clips go into one 3D scene" |
+| They stay where they were in the picture, also while they move or jump, behind and in front of the model | `into_tests` "clips that go into a scene", "a clip that moves", "a place that jumps" |
+| The camera, the light and the shadow of the first model come along; without one nothing changes | `into_tests` "the light and the shadow", "without a model" |
+| Letters in 3D turn as far as their own camera stood beside them | `into_tests` "letters in 3D" |
+| Laid flat as seen, everything is as it was | `into_tests` "a scene laid flat" |
 | Scenes are numbered after the highest | `scene_tests` "an empty scene" |
 | Flat again and back, the places stay | `scene_tests` "a scene becomes flat layers" |
 | Placed by the file, blocky, on the ground | `place_tests` "in a 3D scene it stands on the ground", "a model goes onto the timeline" |

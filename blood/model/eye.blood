@@ -1,0 +1,180 @@
+/// The geometry of a camera in a 3D scene, and settings that are worked out of others with their keyframes.
+namespace model
+
+/// A camera at one moment. Lengths are pixels, angles radians. `zoom` over the depth is how large a thing looks.
+@derive(Copy)
+priv struct Eye { at: Point, orbit: f64, up: f64, roll: f64, away: f64, zoom: f64 }
+
+priv fn radians(x: f64) -> f64 { x * std.f64.PI / 180.0 }
+
+priv fn new_eye(frame: project.Size, at: Point, orbit: f64, up: f64, roll: f64, distance: f64, lens: f64) -> Eye {
+    Eye { at, orbit: radians(orbit), up: radians(up), roll: radians(roll), away: distance * unit_of(frame), zoom: frame.height / (2.0 * std.f64.tan(radians(std.f64.clamp(lens, 1.0, 170.0)) / 2.0)) }
+}
+
+/// How many pixels a unit is by which a clip's own camera is aimed. Letters in 3D are always seen in their middle.
+priv fn own_unit(c: project.Clip, frame: project.Size) -> f64 {
+    if !is_model(c) { return 0.0 }
+    if (c.params.text("modelPlacement") ?? "fit") == "file" { unit_of(frame) } else { std.f64.min(frame.width, frame.height) / CANVAS_UNITS }
+}
+
+/// The camera a clip has: the camera of a scene, or a model its own one.
+priv fn eye_of(c: project.Clip, frame: project.Size, time: tempo.Time) -> Eye {
+    let at = if is_graphic(c, CAMERA) { point_of(c, time) } else {
+        let unit = own_unit(c, frame)
+        Point { x: now_of(c, "cameraTargetX", time) * unit, y: 0.0 - now_of(c, "cameraTargetY", time) * unit, z: now_of(c, "cameraTargetZ", time) * unit }
+    }
+    new_eye(frame, at, now_of(c, "cameraOrbit", time), now_of(c, "cameraElevation", time), now_of(c, "cameraRoll", time), now_of(c, "cameraDistance", time), now_of(c, "cameraFov", time))
+}
+
+/// How far a point is from the camera, along the way it looks.
+priv fn Eye.depth(e: Eye, p: Point) -> f64 {
+    let out = (p.x - e.at.x) * std.f64.sin(e.orbit) * std.f64.cos(e.up) - (p.y - e.at.y) * std.f64.sin(e.up) + (p.z - e.at.z) * std.f64.cos(e.orbit) * std.f64.cos(e.up)
+    std.f64.max(e.away - out, 1.0)
+}
+
+/// Where a point is in the picture when things there look `near` times as large, in pixels from its middle.
+priv fn Eye.seen(e: Eye, p: Point, near: f64) -> Point {
+    let dx = p.x - e.at.x
+    let dy = e.at.y - p.y
+    let dz = p.z - e.at.z
+    let right = dx * std.f64.cos(e.orbit) - dz * std.f64.sin(e.orbit)
+    let up = dy * std.f64.cos(e.up) - (dx * std.f64.sin(e.orbit) + dz * std.f64.cos(e.orbit)) * std.f64.sin(e.up)
+    Point { x: (right * std.f64.cos(e.roll) + up * std.f64.sin(e.roll)) * near, y: (right * std.f64.sin(e.roll) - up * std.f64.cos(e.roll)) * near, z: 0.0 }
+}
+
+/// The point that is seen at `x`, `y` of the picture and is this far away: the other way round.
+priv fn Eye.spot(e: Eye, x: f64, y: f64, depth: f64) -> Point {
+    let near = e.zoom / depth
+    let a = x / near
+    let b = 0.0 - y / near
+    let right = a * std.f64.cos(e.roll) - b * std.f64.sin(e.roll)
+    let up = a * std.f64.sin(e.roll) + b * std.f64.cos(e.roll)
+    let toward = e.away - depth
+    Point {
+        x: e.at.x + right * std.f64.cos(e.orbit) - up * std.f64.sin(e.orbit) * std.f64.sin(e.up) + toward * std.f64.sin(e.orbit) * std.f64.cos(e.up)
+        y: e.at.y - up * std.f64.cos(e.up) - toward * std.f64.sin(e.up)
+        z: e.at.z - right * std.f64.sin(e.orbit) - up * std.f64.cos(e.orbit) * std.f64.sin(e.up) + toward * std.f64.cos(e.orbit) * std.f64.cos(e.up)
+    }
+}
+
+/// A setting of the clip, taken `by` times into another one.
+priv struct Term { channel: project.Channel, rest: f64, limits: picture.Limits, by: f64 }
+
+priv fn term_of(c: project.Clip, key: str, by: f64) -> Term {
+    let set = setting_for(c, key) ?? return Term { channel: project.Channel {}, rest: 0.0, limits: picture.Limits.NONE, by }
+    let channel = project.Channel {}
+    for a in c.animations { if a.path == set.path { if a.channels is .One(own) { channel = own.clone() } } }
+    Term { channel, rest: c.params.number(key) ?? (set.rest.number() ?? 0.0), limits: set.limits, by }
+}
+
+priv fn is_alive(t: Term) -> bool { t.by != 0.0 && (!t.channel.keys.is_empty() || t.channel.rule.is_some()) }
+
+/// Whether the keys are at the same moments with the same shapes, so that they can be added up one by one.
+priv fn in_step(a: project.Channel, b: project.Channel) -> bool {
+    if a.keys.len() != b.keys.len() || a.extrapolation != b.extrapolation { return false }
+    for i in 0..a.keys.len() {
+        let x = a.keys[i]
+        let y = b.keys[i]
+        if x.time != y.time || x.segment != y.segment || handle_time(x.left) != handle_time(y.left) || handle_time(x.right) != handle_time(y.right) { return false }
+    }
+    true
+}
+
+priv fn handle_time(h: Option<project.Handle>) -> i64 { if h is .Some(x) { x.dt.ticks } else { 0 } }
+
+priv fn risen(h: Option<project.Handle>, dv: f64) -> Option<project.Handle> { if h is .Some(x) { .Some(project.Handle { dt: x.dt, dv }) } else { .None } }
+
+/// Gives the clip's setting the sum of the terms and `plus`, with keyframes where any of them moves.
+priv fn put_sum(mut c: project.Clip, key: str, terms: Vec<Term>, plus: f64) {
+    let set = setting_for(c, key) ?? return
+    let still = plus
+    for t in terms { if !is_alive(t) { still += t.by * t.rest } }
+    let live: Vec<Term> = []
+    for t in terms { if is_alive(t) { live.push(t.clone()) } }
+    c.animations.retain({ a => a.path != set.path })
+    let rest = still
+    for t in live { rest += t.by * t.rest }
+    c.params.set(key, .Number(animation_round(rest)))
+    if live.is_empty() { return }
+    let out = project.Channel {}
+    if live.all({ t => t.channel.rule.is_none() && t.channel.follow.is_none() && in_step(t.channel, live[0].channel) }) {
+        out = live[0].channel.clone()
+        for i in 0..out.keys.len() {
+            let x = still
+            let left = 0.0
+            let right = 0.0
+            for t in live {
+                let k = t.channel.keys[i]
+                x += t.by * (k.value.number() ?? t.rest)
+                if k.left is .Some(h) { left += t.by * h.dv }
+                if k.right is .Some(h) { right += t.by * h.dv }
+            }
+            out.keys[i].value = .Number(animation_round(x))
+            out.keys[i].left = risen(out.keys[i].left, left)
+            out.keys[i].right = risen(out.keys[i].right, right)
+        }
+    } else {
+        // Curves that are not in step have no curve as their sum: many short straight pieces.
+        let times: Vec<tempo.Time> = []
+        let step = tempo.Time.seconds(1.0 / 15.0)
+        let time = tempo.Time.ZERO
+        while time < c.duration && times.len() < 40000 {
+            times.push(time)
+            time = time.add(step)
+        }
+        times.push(c.duration)
+        for t in live { for k in t.channel.keys { if k.time >= tempo.Time.ZERO && k.time <= c.duration {
+            times.push(k.time)
+            if k.time > tempo.Time.ZERO { times.push(k.time.sub(tempo.Time.TICK)) }
+        } } }
+        times.sort_by_key { t => t.ticks }
+        let last = tempo.Time.of(-1)
+        for at in times {
+            if at == last { continue }
+            last = at
+            let x = still
+            for t in live { x += t.by * picture.number_at(t.channel, at.ticks.to_f64(), t.rest, t.limits) }
+            out.keys.push(project.Keyframe { id: "${c.id}:${set.path}:${at.ticks}", time: at, value: .Number(animation_round(x)), segment: .Some("linear"), tangent: .Some("flat") })
+        }
+    }
+    c.animations.push(project.Animation { path: set.path.clone(), channels: .One(move out) })
+}
+
+/// A turn, as the three directions of what is turned, in rows of x, y (up) and z.
+priv struct Turn { m: Vec<f64> }
+
+/// The turn of a camera on this side, this high and rolled so far.
+priv fn turn_of(orbit: f64, up: f64, roll: f64) -> Turn {
+    let (so, co): (f64, f64) = (std.f64.sin(orbit), std.f64.cos(orbit))
+    let (se, ce): (f64, f64) = (std.f64.sin(up), std.f64.cos(up))
+    let (sr, cr): (f64, f64) = (std.f64.sin(roll), std.f64.cos(roll))
+    let a: Vec<f64> = [co, 0.0 - so * se, so * ce, 0.0, ce, se, 0.0 - so, 0.0 - co * se, co * ce]
+    let out: Vec<f64> = []
+    for i in 0..3 {
+        out.push(a[i * 3] * cr + a[i * 3 + 1] * sr)
+        out.push(a[i * 3 + 1] * cr - a[i * 3] * sr)
+        out.push(a[i * 3 + 2])
+    }
+    Turn { m: move out }
+}
+
+/// First `b`, then `a`.
+priv fn Turn.after(a: Turn, b: Turn) -> Turn {
+    let out: Vec<f64> = []
+    for i in 0..3 { for k in 0..3 { out.push(a.m[i * 3] * b.m[k] + a.m[i * 3 + 1] * b.m[3 + k] + a.m[i * 3 + 2] * b.m[6 + k]) } }
+    Turn { m: move out }
+}
+
+priv fn Turn.back(a: Turn) -> Turn {
+    let out: Vec<f64> = []
+    for i in 0..3 { for k in 0..3 { out.push(a.m[k * 3 + i]) } }
+    Turn { m: move out }
+}
+
+/// The side, the height and the roll of it, in degrees: `turn_of` the other way round.
+priv fn Turn.angles(a: Turn) -> Point {
+    let degrees = 180.0 / std.f64.PI
+    let up = std.f64.asin(std.f64.clamp(a.m[5], -1.0, 1.0)) * degrees
+    if std.f64.abs(a.m[5]) > 0.9999999 { return Point { x: std.f64.atan2(0.0 - a.m[6], a.m[0]) * degrees, y: up, z: 0.0 } }
+    Point { x: std.f64.atan2(a.m[2], a.m[8]) * degrees, y: up, z: std.f64.atan2(a.m[3], a.m[4]) * degrees }
+}

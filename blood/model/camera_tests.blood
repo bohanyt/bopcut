@@ -29,6 +29,8 @@ test "the lens and the look of the picture" {
 test "a scene without a camera gets one, above everything" {
     let c = film()
     let _ = send(mut c, "scene", r#"{"clips":["robot","title"],"id":"stage"}"#)
+    let inside = if clip(c, "stage").content is .Compound { scene, .. } { scene.clone() } else { "" }
+    let _ = try c.run("No camera", [project.Edit.remove_clip(inside, "stage-camera")], .Strict)
     assert send(mut c, "camera", r#"{"clip":"stage","orbit":20}"#) == "ok {\"clip\":\"camera-1\"}"
     let k = clip(c, "camera-1")
     assert k.duration == seconds(4.0) && number(c, "camera-1", "cameraOrbit") == 20.0

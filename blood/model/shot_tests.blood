@@ -42,7 +42,9 @@ test "two people are seen from the side, and one of them over the other's should
     let c = stage()
     let _ = send(mut c, "place", r#"{"clip":"car","x":600,"z":0}"#)
     let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"two","on":["ann","car"]}"#)
-    assert near(cameras(c)[0].params.number("cameraOrbit") ?? 9.0, 0.0) && cameras(c)[0].params.number("transform.positionX") == .Some(300.0)
+    // In the middle of the two, the car being the wider one.
+    let middle = cameras(c)[0].params.number("transform.positionX") ?? 0.0
+    assert near(cameras(c)[0].params.number("cameraOrbit") ?? 9.0, 0.0) && middle > 300.0 && middle < 400.0
     let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"over-shoulder","on":["ann","car"]}"#)
     assert near(cameras(c)[0].params.number("cameraOrbit") ?? 9.0, 106.0) && cameras(c)[0].params.number("transform.positionX") == .Some(0.0)
 }
