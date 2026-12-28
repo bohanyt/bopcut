@@ -128,12 +128,7 @@ report.live = (c) =>
 	limited(
 		(async () => {
 			const context = new AudioContext({ sampleRate: RATE });
-			const code = `class Tap extends AudioWorkletProcessor { process(inputs) { const i = inputs[0]; if (i[0]) this.port.postMessage({ frame: currentFrame, left: i[0].slice(), right: (i[1] ?? i[0]).slice() }); return true; } } registerProcessor("tap", Tap);`;
-			await context.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
-			const tap = new AudioWorkletNode(context, "tap", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 2, channelCountMode: "explicit" });
-			tap.connect(context.destination);
-			const blocks = [];
-			tap.port.onmessage = (e) => blocks.push(e.data);
+			const [tap, blocks] = await tapOf(context);
 			const mix = mixOf(c, { context, output: () => tap });
 			await mix.play(c.from);
 			const started = mix.started;
@@ -160,12 +155,97 @@ report.live = (c) =>
 				}
 			// The clock of the mix against the clock of the context.
 			const drift = Math.max(...clock.filter(([, time]) => time !== null).map(([now, time]) => Math.abs(time - (c.from + Math.max(0, now - started - (context.outputLatency || 0))))));
-			const out = { worst, worstAt, lead: mix.lead, phase: first % 128, compared, loudest, late, drift, ran: clock.length ? clock[clock.length - 1][1] - c.from : 0, notes: mix.notes.map((n) => n.problem) };
+			const out = { apart: stretches(blocks, first, [want.left], want.left.length - RATE * 0.3), holes: holes(blocks), worst, worstAt, lead: mix.lead, phase: first % 128, compared, loudest, late, drift, ran: clock.length ? clock[clock.length - 1][1] - c.from : 0, notes: mix.notes.map((n) => n.problem) };
 			mix.close();
 			await context.close();
 			return out;
 		})(),
 	);
+
+/**
+ * Pieces of one tone, one behind the other, given to the browser with nothing of `web/sources` in between: what
+ * it makes of the edges. Answers the stretches that are not the tone, and by how many samples they are moved.
+ * `piece` samples each, the first starts `phase` samples into a block; `feed` hands them over while it plays.
+ */
+report.bare = ({ piece, phase, count, feed, withOffset, graph }) =>
+	limited(
+		(async () => {
+			const context = new AudioContext({ sampleRate: RATE });
+			const [tap, blocks] = await tapOf(context);
+			const wave = (i) => Math.fround(0.0625 * Math.sin((2 * Math.PI * 440 * i) / RATE));
+			await context.resume();
+			const base = (Math.ceil((context.currentTime + 0.1) * (RATE / 128)) * 128 + phase) / RATE;
+			const strip = graph ? context.createGain() : tap;
+			if (graph) strip.connect(tap);
+			const give = (n) => {
+				const buffer = context.createBuffer(2, piece, RATE);
+				const data = Float32Array.from({ length: piece }, (_, i) => wave(n * piece + i));
+				buffer.copyToChannel(data, 0);
+				buffer.copyToChannel(data, 1);
+				const node = context.createBufferSource();
+				node.buffer = buffer;
+				node.connect(strip);
+				if (withOffset) node.start(base + (n * piece) / RATE, 0);
+				else node.start(base + (n * piece) / RATE);
+			};
+			for (let n = 0; n < count; n++) {
+				if (feed) while (context.currentTime < base + (n * piece) / RATE - 0.8) await new Promise((done) => setTimeout(done, 20));
+				give(n);
+			}
+			while (context.currentTime < base + (count * piece) / RATE + 0.1) await new Promise((done) => setTimeout(done, 30));
+			const first = Math.round(base * RATE);
+			const total = count * piece;
+			const want = Float32Array.from({ length: total }, (_, i) => wave(i));
+			const out = { apart: stretches(blocks, first, [want], total), blocks: blocks.length, holes: holes(blocks) };
+			await context.close();
+			return out;
+		})(),
+	);
+
+/** A node that passes sound on and keeps every block of it, with the frame it began at. */
+async function tapOf(context) {
+	const code = `class Tap extends AudioWorkletProcessor { process(inputs) { const i = inputs[0]; if (i[0]) this.port.postMessage({ frame: currentFrame, left: i[0].slice(), right: (i[1] ?? i[0]).slice() }); return true; } } registerProcessor("tap", Tap);`;
+	await context.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+	const tap = new AudioWorkletNode(context, "tap", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 2, channelCountMode: "explicit" });
+	tap.connect(context.destination);
+	const blocks = [];
+	tap.port.onmessage = (e) => blocks.push(e.data);
+	return [tap, blocks];
+}
+
+/** Blocks that do not follow on the one before: `[frame, frames missing]`. */
+const holes = (blocks) => blocks.flatMap((b, i) => (i && b.frame !== blocks[i - 1].frame + 128 ? [[b.frame, b.frame - blocks[i - 1].frame - 128]] : []));
+
+/** Where the caught blocks are not `want`: `{ from, to, block, shift, rest }`, in samples from the start. */
+function stretches(blocks, first, [want], length) {
+	const got = new Float32Array(length);
+	for (const block of blocks)
+		for (let i = 0; i < block.left.length; i++) {
+			const at = block.frame + i - first;
+			if (at >= 0 && at < length) got[at] = block.left[i];
+		}
+	const out = [];
+	for (let i = 0; i < length; i++) {
+		if (Math.abs(got[i] - want[i]) < 1e-5) continue;
+		const last = out[out.length - 1];
+		if (last && i - last.to < 200) last.to = i;
+		else out.push({ from: i, to: i });
+	}
+	for (const one of out) {
+		let best = Infinity;
+		for (let shift = -300; shift <= 300; shift++) {
+			let worst = 0;
+			for (let i = one.from; i <= one.to; i++) worst = Math.max(worst, Math.abs(got[i] - (want[i - shift] ?? 0)));
+			if (worst < best - 1e-9) [best, one.shift] = [worst, shift];
+		}
+		let loud = 0;
+		for (let i = one.from; i <= one.to; i++) loud = Math.max(loud, Math.abs(got[i]));
+		one.rest = Number(best.toExponential(1));
+		one.loud = Number(loud.toExponential(1));
+		one.block = (first + one.from) % 128;
+	}
+	return out.slice(0, 8);
+}
 
 report.describe = async (kind, name) => {
 	const mix = new Mix({ address });
