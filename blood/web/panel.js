@@ -203,7 +203,7 @@ const shapeOf = (part) => [
 	!!part.unit,
 	!!part.keyed,
 	!!part.none,
-	part.kind === "tile" ? part.media : 0,
+	part.kind === "tile" ? (part.media ?? part.draws) : 0,
 	part.kind === "text" ? part.side : 0,
 ];
 
@@ -653,7 +653,7 @@ const watcher = new IntersectionObserver((seen) => {
 	wake();
 });
 
-function tile({ key, media: id, drag }, { press }, feature) {
+function tile({ key, media: id, drag, draws }, { press }, feature) {
 	const picture = make("canvas", { width: 128, height: 72 });
 	const corner = make("span", { className: "side" });
 	const add = make("span", { className: "add" }, sign("add"));
@@ -668,14 +668,18 @@ function tile({ key, media: id, drag }, { press }, feature) {
 		face.querySelector("svg.kind")?.remove();
 		picture.getContext("2d").drawImage(found, 0, 0, picture.width, picture.height);
 	};
-	if (!id && drag) watcher.observe(element);
+	if (!id && drag && !draws) watcher.observe(element);
 	const does = () => element.ariaDisabled === "true" || press(key);
+	// A folder opens with one press. The second of a double press would fall on what is in it.
+	const opens = !!draws && !drag;
+	element.classList.toggle("opens", opens);
 	element.addEventListener("click", (event) => {
+		if (opens) return void (event.detail < 2 && does());
 		// The plus, or the keyboard. A plain press only takes hold of the tile.
 		if (event.detail === 0 || event.target.closest(".add")) does();
 		else if (source()) listen(source());
 	});
-	element.addEventListener("dblclick", (event) => event.target.closest(".add") || does());
+	element.addEventListener("dblclick", (event) => opens || event.target.closest(".add") || does());
 	element.draggable = !!drag;
 	element.addEventListener("dragstart", (event) => {
 		event.dataTransfer.setData(TILE, JSON.stringify({ feature, key }));
@@ -697,14 +701,14 @@ function tile({ key, media: id, drag }, { press }, feature) {
 			const file = media.get(id);
 			const film = file?.film;
 			if (!film?.count) {
-				const found = !id && drag && !sound && (inView.has(element) || drawn === "tried") ? tried(feature, key) : null;
+				const found = !id && drag && !draws && !sound && (inView.has(element) || drawn === "tried") ? tried(feature, key) : null;
 				if (found) {
 					if (drawn !== "tried") show(found);
 					drawn = "tried";
 					return;
 				}
 				const plays = source() && source() === heard();
-				const drawing = plays ? "pause" : sound ? "sound" : id ? (DRAWINGS[file?.what] ?? "sound") : "effect";
+				const drawing = draws ?? (plays ? "pause" : sound ? "sound" : id ? (DRAWINGS[file?.what] ?? "sound") : "effect");
 				if (drawn !== drawing) {
 					drawn = drawing;
 					face.querySelector("svg.kind")?.remove();

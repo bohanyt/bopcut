@@ -96,14 +96,24 @@ async function takeFiles() {
 	if (!from) return;
 	const address = addressAt("media");
 	let files = [];
+	let isListed = false;
 	try {
 		const response = await fetch(address, { cache: "no-store" });
-		if (response.ok) files = (await response.json()).files ?? [];
+		isListed = response.ok;
+		if (isListed) files = (await response.json()).files ?? [];
 	} catch {
 		// The seat says that the server can't be reached.
 	}
 	if (from !== shared) return;
 	const gone = files.filter((file) => file.missing);
+	if (isListed) {
+		const there = new Map(files.filter((file) => !file.missing).map((file) => [file.id, file.name]));
+		const renamed = [];
+		for (const { info } of media.all())
+			if (!there.has(info.id)) media.remove(info.id);
+			else if (there.get(info.id) !== info.name) renamed.push(media.rename(info.id, there.get(info.id)));
+		if (renamed.length) send({ kind: "media", list: renamed });
+	}
 	if (String(gone.map((file) => file.id)) !== String(media.gone.map((file) => file.id))) {
 		media.gone = gone;
 		media.changes++;
@@ -140,6 +150,32 @@ const addressAt = (what) => `${shared.base.replace(/[^/]*$/, what)}/${encodeURIC
 
 /** The address of `rest` under it. Null for a project that is edited alone. */
 export const serverAddress = (what, rest) => (shared ? `${addressAt(what)}/${rest}` : null);
+
+export const isShared = () => !!shared;
+
+/** Where the server has the folders the person opened. */
+export const folderAddress = () => (shared ? new URL(shared.base.replace(/[^/]*$/, "folders"), location.href).href : null);
+
+/**
+ * Does a message of the package `media` for the open project, and answers what it gave. While the server still
+ * fetches from a link, it says how far that is and asks again.
+ */
+export async function askMedia(fields) {
+	const from = shared;
+	const address = addressAt("media");
+	for (;;) {
+		const response = await fetch(address, { method: "POST", body: JSON.stringify(fields) });
+		const answer = await response.json();
+		if (!answer.ok) throw refusal(answer.why);
+		if (from !== shared) return answer;
+		if (!answer.fetching) {
+			await takeFiles();
+			return answer;
+		}
+		const { part } = answer.fetching;
+		send({ kind: "note", text: `${say("Fetching", "Mengambil")}${part > 0 ? ` ${Math.floor(part * 100)}%` : ""}` });
+	}
+}
 
 /**
  * Takes a file of this computer into the open project, and answers it as `media.get` does. A server's project gets

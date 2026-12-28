@@ -57,6 +57,18 @@ export const media = {
 		media.changes++;
 		return file.info;
 	},
+	rename(id, name) {
+		const file = files.get(id);
+		file.info = { ...file.info, name };
+		media.changes++;
+		return file.info;
+	},
+	/** A file that is no longer in the project. */
+	remove(id) {
+		files.get(id)?.film.close();
+		files.delete(id);
+		media.changes++;
+	},
 	/** What the film has to know of every file (`openFilm` in bridge.js). */
 	facts: () => [...files].map(([id, { width, height, silent }]) => ({ id, width, height, silent })),
 	/** Forgets all files, before another project opens. */

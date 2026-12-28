@@ -344,6 +344,42 @@ export default async function (first, check, { steps }) {
 		sameColor(await seen("other"), [0, 0, 255], "at the start of the other", 24);
 	});
 
+	await check("a folder is opened, a file of it goes on the timeline, gets a name and goes", async () => {
+		steps.footage("Footage", { "talk.wav": tone(), "Day 1/walk.mp4": fs.readFileSync(process.env.FILM) });
+		await page.press("Media", "#tabs");
+		const tile = (name) => tab.locator("#bin .tile", { has: tab.locator(".label", { hasText: name }) }).first();
+		const names = () => tab.evaluate(() => [...document.querySelectorAll("#bin .tile .label, #bin .more .label")].map((one) => one.textContent).join());
+		const before = await names();
+		await page.press("Open folder", "#bin");
+		await tile("talk.wav").waitFor();
+		await page.look("folders");
+		await tile("Day 1").click();
+		await tile("walk.mp4").waitFor();
+		const count = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.length);
+		equal(await count(), 1, "clips on the main track");
+		await tile("walk.mp4").dblclick();
+		await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.length === 2, "the clip", 20000);
+		// The file of the project stands over the folder.
+		await tile("walk.mp4").click({ button: "right" });
+		await page.look("tile-menu");
+		await tab.locator("#tile-menu button", { hasText: "Remove" }).click();
+		await page.until(() => /still uses/.test(document.querySelector("#note")?.textContent), "why it stays", 5000);
+		await tile("walk.mp4").click({ button: "right" });
+		await tab.locator("#tile-menu button", { hasText: "Rename" }).click();
+		await tab.keyboard.type("evening");
+		await tab.keyboard.press("Enter");
+		await tile("evening.mp4").waitFor();
+		await page.key("Control+z");
+		equal(await count(), 1, "clips after undo");
+		await tile("evening.mp4").click({ button: "right" });
+		await tab.locator("#tile-menu button", { hasText: "Remove" }).click();
+		await tile("evening.mp4").waitFor({ state: "detached" });
+		await tab.locator("#bin .more", { hasText: "Footage" }).click({ button: "right" });
+		await tab.locator("#tile-menu button", { hasText: "Close folder" }).click();
+		await tab.locator("#bin .more", { hasText: "Footage" }).waitFor({ state: "detached" });
+		equal(await names(), before, "the bin as before");
+	});
+
 	await check("the export says what is worth a look, and goes there", async () => {
 		await page.press("Export", "#head");
 		const rows = () => tab.evaluate(() => [...document.querySelectorAll("#export .looks button")].map((one) => one.textContent).join("; "));

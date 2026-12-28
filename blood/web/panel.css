@@ -184,6 +184,8 @@
 .panel .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px 8px; }
 .panel button.tile { display: block; height: auto; min-width: 0; padding: 0; background: none; text-align: start; cursor: grab; }
 .panel button.tile:hover { background: none; }
+.panel button.tile.opens { cursor: pointer; }
+.panel button.tile.opens .add { display: none; }
 .panel .face { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius); background: var(--field); color: var(--quiet); }
 .panel .face canvas { grid-area: 1 / 1; width: 100%; height: 100%; }
 .panel .face svg.kind { grid-area: 1 / 1; width: 22px; height: 22px; }

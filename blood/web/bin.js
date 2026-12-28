@@ -1,8 +1,11 @@
 // The panel of the project's files. The page fills it by itself: the files are the page's and the
 // server's, not the project's. It is drawn like every panel (panel.js).
 import { ready, send } from "./bridge.js";
+import { bringFromFolder, canOpenFolders, folderParts, goInto, isInFolder, openFolderHere } from "./folders.js";
 import { media, SECOND } from "./media.js";
-import { openProject, takeIn } from "./projects.js";
+import { askMedia, isShared, openProject, takeIn } from "./projects.js";
+import { findAgain } from "./tile-menu.js";
+import { say } from "./words.js";
 
 const TYPES = "video/*,audio/*,image/*,.cube,.json";
 /** What stands on the tile of a file that has no length. */
@@ -12,6 +15,11 @@ let nextTicket = 1;
 /** Files that go in together have the same number, so that they go in one after another. */
 let nextDrop = 1;
 export const newDrop = () => nextDrop++;
+
+/** With more files than this there is a field to look for one. */
+const MANY = 12;
+
+const note = (text) => send({ kind: "note", text });
 
 const clock = (seconds) => {
 	const whole = Math.max(0, Math.round(seconds));
@@ -33,15 +41,26 @@ export function binParts([bring, , hint, missing]) {
 		on: what !== "model",
 	}));
 	for (const { id, name } of media.gone)
-		tiles.push({ kind: "tile", key: id, label: name, side: missing, media: id, on: false });
-	const add = { kind: "button", key: "import", label: bring };
-	return tiles.length ? [add, ...tiles] : [add, { kind: "text", key: "hint", label: hint, side: "empty" }];
+		tiles.push({ kind: "tile", key: id, label: name, side: missing, media: id, on: isShared() });
+	const parts = [{ kind: "button", key: "import", label: bring }];
+	if (canOpenFolders()) parts.push({ kind: "button", key: "folder", label: say("Open folder", "Buka folder") });
+	if (isShared()) parts.push({ kind: "field", key: "link", label: "Link", side: "" });
+	const inFolders = folderParts();
+	if (tiles.length + inFolders.length > MANY) parts.push({ kind: "search", key: "search" });
+	if (tiles.length) parts.push(...tiles);
+	else if (!inFolders.length) parts.push({ kind: "text", key: "hint", label: hint, side: "empty" });
+	return [...parts, ...inFolders];
 }
 
 /** What a person does in the bin. */
-export function binDid({ does, key }) {
+export async function binDid({ does, key, text }) {
+	if (does === "typed" && key === "link" && text.trim()) await askMedia({ do: "fetch", url: text.trim() }).then(({ name }) => note(name ?? ""), (error) => note(error.message));
 	if (does !== "press") return;
+	const gone = media.gone.find(({ id }) => id === key);
 	if (key === "import") chooseFiles();
+	else if (key === "folder") openFolderHere().catch((error) => note(error.message));
+	else if (gone) findAgain(gone);
+	else if (await goInto(key)) return;
 	// A table of colors goes on the selected clips, as a press in the panel of the looks does.
 	else if (media.get(key)?.what === "lut") send({ kind: "panel", place: "bin", feature: "looks", does: "press", key: `lut:${key}` });
 	// Pictures go after the end of the main track, sound to the playhead.
@@ -78,7 +97,15 @@ export async function bringIn(files) {
 export const takeTicket = () => nextTicket++;
 
 /** Puts a file of the bin on the timeline: at this point of the window, or with the others of `drop`. */
-export function placeFile(id, x, y, drop = 0) {
+export async function placeFile(id, x, y, drop = 0) {
+	if (isInFolder(id)) {
+		try {
+			id = await bringFromFolder(id);
+		} catch (error) {
+			note(error.message);
+			return;
+		}
+	}
 	const file = media.get(id);
 	if (!file || !ready()) return;
 	if (file.what === "lut") {

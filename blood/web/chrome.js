@@ -15,6 +15,8 @@ import { showOverlays } from "./overlays.js";
 import { inStyle } from "./names.js";
 import { panelIn } from "./panel.js";
 import { showHandles } from "./handles.js";
+import { lookInFolders } from "./folders.js";
+import { tileMenus } from "./tile-menu.js";
 import { sign } from "./signs.js";
 import { EV } from "./ui/abi.js";
 import { panelDid } from "./wants.js";
@@ -86,6 +88,7 @@ export function showPageChrome(surface, player, recordKey) {
 	};
 	const binPanel = panelIn(inBin, surface, did("bin"));
 	const settingsPanel = panelIn(inSettings, surface, did("settings"));
+	tileMenus(inBin);
 	const showNews = newsIn(news);
 	const handles = showHandles(surface, player);
 	const showOver = showOverlays(surface, { export: exportDialog(surface, player), record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name) });
@@ -153,7 +156,10 @@ export function showPageChrome(surface, player, recordKey) {
 		if (sample?.place === "settings") settingsPanel.show("sample", sample.parts);
 		else settingsPanel.show(laid.open_settings, partsOf("settings", laid.open_settings));
 	}
+	// Files come into a folder while the person is elsewhere.
+	window.addEventListener("focus", () => open.bin === "media" && lookInFolders());
 	let files = -1;
+	let project = -1;
 	function showFiles() {
 		files = media.changes;
 		binPanel.show("media", binParts(words));
@@ -171,6 +177,10 @@ export function showPageChrome(surface, player, recordKey) {
 		for (const room of rooms)
 			if (place(room.box, surface, slot(room.slot))) changed = true;
 		if (changed) for (const fit of fits) fit();
+		if (open.bin === "media" && project !== state.opened) {
+			project = state.opened;
+			lookInFolders();
+		}
 		if (open.bin === "media" && !sample && files !== media.changes) showFiles();
 		binPanel.drawTiles();
 		settingsPanel.drawTiles();

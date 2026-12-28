@@ -10,6 +10,7 @@ import { compile } from "../../web/host/module.js";
 import {
 	Agents,
 	Files,
+	foldersHandler,
 	givenHandler,
 	handler,
 	httpLink,
@@ -37,10 +38,27 @@ export async function startSteps(wasm) {
 	let agents = null;
 	/** Who answers for the files, and for what a message wants from outside. */
 	let others = [];
+	const opened = [];
+	/** What the window to choose a folder answers. */
+	let chosen = null;
 	const outside = () => {
 		const kept = new Outside({ root });
 		agents = new Agents({ rooms, outside: kept, files: new Files({ root, outside: kept, folders: [root] }) });
-		others = [mediaHandler(agents), givenHandler(agents)];
+		// The project's own folder is open for `fill`, and is not shown.
+		const { files } = agents;
+		const shown = {
+			folders: opened,
+			look: (path) => files.look(path),
+			async open(path) {
+				opened.push(await files.open(path));
+				return opened.at(-1);
+			},
+			async shut(path) {
+				await files.shut(path);
+				opened.splice(opened.indexOf(path), 1);
+			},
+		};
+		others = [mediaHandler(agents), givenHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen })];
 	};
 	outside();
 	/** The connections of who listens or sends, to cut them when the server stops. */
@@ -55,7 +73,7 @@ export async function startSteps(wasm) {
 		/** For lib/server.mjs. While the server is stopped, who asks is cut off. */
 		handle(request, response) {
 			const { pathname } = new URL(request.url, "http://localhost");
-			const other = ["/media/", "/given/"].findIndex((start) => pathname.startsWith(start));
+			const other = ["/media/", "/given/", "/folders"].findIndex((start) => pathname.startsWith(start));
 			if (other >= 0 && take) return others[other](request, response);
 			if (pathname !== PREFIX && !pathname.startsWith(`${PREFIX}/`))
 				return false;
@@ -78,6 +96,14 @@ export async function startSteps(wasm) {
 				return { ...file, path: at };
 			});
 			agents.outside.setKept(id, "media", { files: bin });
+		},
+		/** A folder with these files, as `{ "path in it": bytes }`: the one the person will choose. */
+		footage(name, files) {
+			chosen = `${root}/${name}`;
+			for (const [at, bytes] of Object.entries(files)) {
+				fs.mkdirSync(path.dirname(`${chosen}/${at}`), { recursive: true });
+				fs.writeFileSync(`${chosen}/${at}`, bytes);
+			}
 		},
 		/** The text of a project as it is on the disk. */
 		stored: (id) => fs.readFileSync(`${root}/${id}/project.json`, "utf8"),
