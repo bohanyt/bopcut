@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { makeHost } from "../../web/host/tests/setup.mjs";
 import { allowed } from "./allowed.mjs";
 import { differences, meaning } from "./meaning.mjs";
+import { unpack } from "./pack.mjs";
 import { scripts } from "./scripts.mjs";
 
 const [folder, out] = process.argv.slice(2);
@@ -66,7 +67,7 @@ function print(name, left) {
 
 for (const script of scripts) {
 	if (!names.has(script.name)) continue;
-	const { states, said, files } = JSON.parse(readFileSync(join(folder, `${script.name}.json`), "utf8"));
+	const { states, said, files } = unpack(JSON.parse(readFileSync(join(folder, `${script.name}.json`), "utf8")));
 	const host = makeHost();
 	const open = (text) => {
 		const opened = host.open(text, { as: "writer", writer: "agent" });
@@ -111,8 +112,9 @@ for (const script of scripts) {
 		}
 		if (refused) {
 			const waits = action.host && /no message|knows no/.test(refused);
-			count[waits ? "waiting" : "refused"] += 1;
-			tell(`${waits ? "wait" : "NO  "} ${name}: ${refused}`);
+			const entry = entryFor(script.name, action.name, { at: "/refused", now: refused });
+			count[waits ? "waiting" : entry?.open ? "open" : entry ? "allowed" : "refused"] += 1;
+			tell(`${waits ? "wait" : entry?.open ? "open" : entry ? "ok * " : "NO  "} ${name}: ${entry?.open ? `OPEN for ${entry.open}: ` : ""}${entry ? `${entry.why} | ` : ""}${refused}`);
 			return;
 		}
 		const now = saved();

@@ -42,6 +42,18 @@ export const allowed = [
 		why: "a key that gets another value keeps the curve it has, unless the message gives one",
 	},
 
+	// Masks
+	{
+		script: "masks", action: "bars", at: at("/masks/0/params/width"), when: (d) => d.now === undefined && Math.abs(d.old - Math.hypot(16, 9) / 16) < 1e-6,
+		why: "the bars go across the whole clip, so their width isn't seen; the first editor writes the clip's diagonal there",
+	},
+
+	// Compounds. Here the first editor is wrong.
+	{
+		script: "compound", action: "apart again", at: /^\/tracks\/over \d$/, when: (d) => /"Transitions"/.test(d.old ?? "") && d.now === undefined,
+		why: "the part of a transition goes with the clip before the cut (docs/agent/visuals.md, \"Transitions\"); the first editor leaves it there, pointing at the compound clip that is gone",
+	},
+
 	// New clips
 	{ script: "settings", action: "put a film after the last", at: at("/isSourceAudioEnabled"), when: (d) => d.now === true, why: "a video that is put in is heard; the first editor's op wants `sourceAudio` for that" },
 	{ script: "styles", action: "put a text in", at: at("/name"), why: "a text is named after its words" },
@@ -62,6 +74,22 @@ export const allowed = [
 	{
 		open: "timeline", script: ["transition-edits", "captions"], action: ["delete the clip before", "delete the recording"], at: at("/(start|transitionOf|transitionFrom|captionOf)"),
 		why: "without the first clip the main track moves up to 0, also with \"ripple\":false; titles and music stay, so they no longer fit",
+	},
+	{
+		open: "timeline", script: "captions-tall", action: "a recording that moves", at: /^\/refused$/,
+		why: "the first clip of the main track can't start later than 0, though gaps stay open in this project and a draft of the first editor puts it there; the answer says that nothing changes",
+	},
+	{
+		open: "timeline", script: "multicam", action: "two cameras in one clip", at: at("/inside/tracks/[^/]+/clips/[^/]+/isSourceAudioEnabled"), when: (d) => d.old === true && d.now === false,
+		why: "a camera whose sound was off keeps it off inside, so it stays silent when it is chosen to be heard; the first editor turns it on and mutes the track",
+	},
+	{
+		open: "text", script: /^captions/, action: /^captions /, at: at("/params/transform\\.positionY"),
+		why: "captions stand elsewhere: in the first editor their lower edge is 0.45 of the frame's height below its middle, 0.3 in a tall frame, however many lines they have",
+	},
+	{
+		open: "text", script: /^captions/, action: /^captions /, at: at("/params/(font(Family|Weight)|textCase|text\\.style|stroke\\.inner\\.width|shadow\\.(blur|opacity)|caption\\.(wordSpacing|active\\w+|highlight\\w+))"),
+		why: "the starter styles have other values, and plain captions are bold in the first editor",
 	},
 	{ open: "text", ...captions, action: "one text said another way", at: at("/caption/approximate"), when: (d) => d.old === true, why: "a word that was written another way has a guessed time, and the caption doesn't say so (docs/agent/captions.md)" },
 	{ open: "core", script: "masks", action: "a star on a photo", at: at("/masks/0/params/width"), why: "a new star, heart or diamond is as wide as high in pixels; the module doesn't know how large the file is" },

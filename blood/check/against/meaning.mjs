@@ -39,7 +39,7 @@ const same = (a, b) => (typeof a === "number" && typeof b === "number" ? Math.ab
 const without = (params = {}, rest) => Object.fromEntries(Object.entries(params).filter(([key, value]) => !(key in rest && same(value, rest[key]))));
 
 /** Fields that are told in another way below, or that mean nothing for the picture and the sound. */
-const TOLD = new Set(["id", "agentId", "type", "startTime", "params", "effects", "masks", "animations", "elements", "transitionOf", "transitionFrom", "captionOf", "attachedTo", "sceneId", "humanFields", "human"]);
+const TOLD = new Set(["id", "agentId", "type", "startTime", "params", "effects", "masks", "animations", "elements", "transitionOf", "transitionFrom", "captionOf", "attachedTo", "sceneId", "angle", "humanFields", "human"]);
 
 export function meaning(project) {
 	const scene = project.scenes.find((s) => s.isMain) ?? project.scenes[0];
@@ -57,7 +57,8 @@ function tracksOf(project, scene, depth) {
 	return rows
 		.filter(([place, track]) => place === "main" || track.elements.length)
 		.map(([place, track]) => ({
-			place: place.split(" ")[0], name: track.name, type: track.type, muted: !!track.muted, hidden: !!track.hidden, locked: !!track.locked,
+			// The main track is called by either of two names, which stand for each other (docs/agent/workspace.md).
+			place: place.split(" ")[0], ...(place !== "main" && { name: track.name }), type: track.type, muted: !!track.muted, hidden: !!track.hidden, locked: !!track.locked,
 			clips: [...track.elements].sort((a, b) => a.startTime - b.startTime).map((clip) => clipOf(project, clip, point, depth)),
 		}));
 }
@@ -107,6 +108,8 @@ function clipOf(project, clip, point, depth) {
 	told.captionOf = point(clip.captionOf);
 	if (clip.sceneId) {
 		const inner = project.scenes.find((s) => s.id === clip.sceneId);
+		// A camera goes by its number.
+		if (clip.angle !== undefined) told.angle = (inner?.multicam?.angles.indexOf(clip.angle) ?? -1) + 1 || "no such camera";
 		told.inside = inner ? { name: inner.name, tracks: tracksOf(project, inner, depth + 1) } : "no such scene";
 	}
 	return told;

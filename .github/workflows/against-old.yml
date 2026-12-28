@@ -2,8 +2,14 @@ name: Against the old editor
 
 # The second check of blood/DESIGN.md section 6: the same scripts of actions in the first editor (built from `main`)
 # and in the module of the new one, and their projects compared by what they mean (blood/check/against).
+# The first editor runs only when it is asked for, here or with [record] in the message of a commit; its recorded projects are in blood/check/against/samples.
 on:
   workflow_dispatch:
+    inputs:
+      record:
+        description: "Record the scripts in the first editor again"
+        type: boolean
+        default: false
   push:
     branches: [against-old]
 
@@ -17,6 +23,7 @@ concurrency:
 jobs:
   record:
     name: the scripts in the first editor
+    if: inputs.record || contains(github.event.head_commit.message, '[record]')
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -61,7 +68,7 @@ jobs:
       - name: Record
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
-          mkdir -p "$RUNNER_TEMP"/{data,work,files,recorded}
+          mkdir -p "$RUNNER_TEMP"/{data,work,files}
           sh blood/check/against/media.sh "$RUNNER_TEMP/files"
           server=$(find "$RUNNER_TEMP/editor" -name server.js -path "*apps/web/server.js" | head -1)
           cd "$(dirname "$server")"
@@ -70,7 +77,8 @@ jobs:
             node server.js > "$RUNNER_TEMP/editor.log" 2>&1 &
           for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:3111/ && break; sleep 1; done
           cd "$GITHUB_WORKSPACE"
-          GO_ON=1 DATA="$RUNNER_TEMP/data" node blood/check/against/old.mjs "$RUNNER_TEMP/recorded"
+          GO_ON=1 DATA="$RUNNER_TEMP/data" node blood/check/against/old.mjs "$RUNNER_TEMP/whole"
+          node blood/check/against/pack.mjs "$RUNNER_TEMP/whole" "$RUNNER_TEMP/recorded"
           tail -n 40 "$RUNNER_TEMP/editor.log"
 
       - name: Keep the projects
@@ -84,7 +92,7 @@ jobs:
   compare:
     name: the same in the new one
     needs: record
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -93,11 +101,16 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Get the projects
+      - name: Get the projects that were recorded now
+        if: needs.record.result != 'skipped'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: recorded
           path: ${{ runner.temp }}/recorded
+
+      - name: Or those of the repository
+        if: needs.record.result == 'skipped'
+        run: cp -r blood/check/against/samples "$RUNNER_TEMP/recorded"
 
       - name: Install the compiler
         run: sh blood/check/install-compiler.sh "$RUNNER_TEMP/blood"
