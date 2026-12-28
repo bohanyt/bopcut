@@ -55,6 +55,9 @@ test "words are found however they were written, and what looks alike comes afte
     assert send(mut c, "search", with(r#"{"media":"rec","query":"ga mungkin"}"#, words)) == "{\"found\":1,\"alike\":0}\n1.3-2 so [nggak mungkin] itu ma bar yuk"
     assert send(mut c, "search", with(r#"{"media":"rec","query":"mabar"}"#, words)) == "{\"found\":0,\"alike\":1}\nAlike:\n5-5.4 so nggak mungkin itu [ma bar] yuk"
     assert send(mut c, "search", with(r#"{"media":"rec","query":"mung"}"#, words)).contains("[mungkin]")
+    // A piece of a word is not taken for a word that is written so.
+    let pieces = r#""words":{"rec":[["hel",0.4,0.6],["lo",0.6,0.8],["there",1,1.5]]}"#
+    assert send(mut c, "search", with(r#"{"media":"rec","query":"hello"}"#, pieces)) == "{\"found\":0,\"alike\":1}\nAlike:\n0.4-0.8 [hel lo] there"
     assert send(mut c, "search", with(r#"{"media":"rec","query":"pintu"}"#, words)).contains("Nobody says \"pintu\" there.")
     assert send(mut c, "search", with(r#"{"media":"rec","query":"?!"}"#, words)).starts_with("\"query\" has no word.")
     assert send(mut c, "search", r#"{"media":"rec","query":"so"}"#).starts_with("\"rec\" has no words yet.")
