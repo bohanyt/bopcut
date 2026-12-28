@@ -10,7 +10,8 @@
 // While it plays, the answer is the nearest frame that is decoded, and the decoder runs ahead. With `exact` the
 // answer is that frame or nothing, and `settled()` waits until every frame asked for is there: for an export.
 
-import { ALL_FORMATS, EncodedPacketSink, Input, UrlSource, VideoSampleSink } from "mediabunny";
+import { EncodedPacketSink, VideoSampleSink } from "mediabunny";
+import { openInput } from "./files.js";
 
 /** A second, in the ticks of the timeline. */
 const SECOND = 120000;
@@ -232,8 +233,15 @@ export class Videos {
 		try {
 			file.address = await this.#address("media", file.name);
 			if (!file.address) throw Error("it has no address");
-			const source = new UrlSource(file.address, { maxCacheSize: CACHE, getRetryDelay: (tries) => (tries < 2 ? 0.3 : null) });
-			file.input = new Input({ formats: ALL_FORMATS, source });
+			file.input = openInput(file.address, {
+				cache: CACHE,
+				changed: () => {
+					if (this.#files.get(file.name) !== file) return;
+					this.forget(file.name);
+					this.#note(file.name, "This video changed while it was open. It was read again.");
+					this.#changed();
+				},
+			});
 			const track = await file.input.getPrimaryVideoTrack();
 			if (!track) throw Error("it has no picture");
 			file.track = track;
@@ -252,6 +260,8 @@ export class Videos {
 			file.state = "broken";
 			file.input?.dispose();
 			file.input = null;
+			// Opened anew meanwhile, or closed: nobody waits for this one.
+			if (this.#files.get(file.name) !== file) return;
 			this.#note(file.name, `This video cannot be read: ${e?.message ?? e}.`);
 		}
 	}

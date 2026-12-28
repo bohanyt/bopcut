@@ -10,20 +10,42 @@ export const BARS = 12;
 export const address = (kind, name) => `/scratch/${name.startsWith("out/") ? name : `media/${name}`}`;
 export const limited = (work, seconds = 90) => Promise.race([work, new Promise((_, fail) => setTimeout(() => fail(Error(`no answer after ${seconds} s`)), seconds * 1000))]);
 
-/** The list the reader would answer for a stretch: [second of the timeline, gain, second of the file]. */
+/** Points only inside the time asked for, as `reel` gives them. */
+export function inside(points, from, to) {
+	const at = (t) => {
+		let i = 1;
+		while (i < points.length - 1 && points[i][0] < t) i++;
+		const [a, b] = [points[i - 1], points[i]];
+		const share = (t - a[0]) / (b[0] - a[0]);
+		return [t, a[1] + (b[1] - a[1]) * share, a[2] + (b[2] - a[2]) * share];
+	};
+	const [start, end] = [Math.max(from, points[0][0]), Math.min(to, points[points.length - 1][0])];
+	return [at(start), ...points.filter(([t]) => t > start && t < end), at(end)];
+}
+
+/**
+ * The list the reader would answer for a stretch, from plain descriptions: a sound has its points, `[second of the
+ * timeline, gain, second of the file]`, and maybe `settings`, `buses`, `within`, `keepsPitch`, `library`.
+ */
 export const listOf = (sounds) => (from, to) =>
 	sounds
 		.filter((s) => s.points[0][0] * TICKS < to && s.points[s.points.length - 1][0] * TICKS > from)
-		.map((s) => ({
-			clip: s.clip,
-			source: "media",
-			name: s.name,
-			keepsPitch: false,
-			within: [],
-			settings: { all: () => ({}) },
-			buses: [],
-			points: { count: s.points.length, time: (i) => s.points[i][0] * TICKS, gain: (i) => s.points[i][1], media: (i) => s.points[i][2] * TICKS },
-		}));
+		.map((s) => {
+			const points = inside(s.points, from / TICKS, to / TICKS);
+			const [start, end] = [s.points[0][0], s.points[s.points.length - 1][0]].map((t) => Math.round(t * TICKS));
+			return {
+				clip: s.clip,
+				source: s.library ? "library" : "media",
+				name: s.name,
+				start,
+				duration: end - start,
+				keepsPitch: !!s.keepsPitch,
+				within: s.within ?? [],
+				settings: { all: () => ({ ...(s.settings ?? {}) }) },
+				buses: (s.buses ?? []).map((bus) => ({ track: bus.track, within: [], settings: { all: () => ({ ...bus.settings }) } })),
+				points: { count: points.length, time: (i) => points[i][0] * TICKS, gain: (i) => points[i][1], media: (i) => points[i][2] * TICKS },
+			};
+		});
 
 let eye = null;
 export function numberOf(source) {

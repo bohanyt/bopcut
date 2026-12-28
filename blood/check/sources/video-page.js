@@ -74,6 +74,26 @@ report.exact = ({ name, times, without = false }) =>
 		})(),
 	);
 
+/** A file that becomes another one while it is open: a frame of it before, and one after. */
+let changing = null;
+report.before = ({ name, time }) =>
+	limited(
+		(async () => {
+			changing = new Videos({ address, exact: true });
+			const [source] = await exactly(changing, [["a", name, time]]);
+			return !!source;
+		})(),
+	);
+report.after = ({ name, time }) =>
+	limited(
+		(async () => {
+			const [source] = await exactly(changing, [["a", name, time]]);
+			const out = { number: source ? number(source) : null, info: await changing.describe(name), notes: changing.notes.map((n) => n.problem) };
+			changing.close();
+			return out;
+		})(),
+	);
+
 /** Two clips of one file in every frame: one goes forward, the other backward. */
 report.two = ({ name, steps }) =>
 	limited(

@@ -9,11 +9,13 @@
 //
 // A sound is read from its file in blocks, by time. Its speed, a ramp of it and playing backwards are in the
 // points of `reel`: each sample of the mix is taken from the file where the points say, times the gain they say.
-// After that it goes through its effects and those of its tracks, which are nodes of Web Audio: the same graph
-// for playing and for an export. An effect has a place in `effects`; one that has none there is not heard, and
-// `notes` says so.
+// Another pitch, and another speed with the pitch kept, are made there too (`Stretch`). After that it goes through
+// its effects and those of its tracks, one node each (`web/sound`): the same graph for playing and for an export.
 
-import { ALL_FORMATS, AudioSampleSink, Input, UrlSource } from "mediabunny";
+import { AudioSampleSink } from "mediabunny";
+import * as effects from "../sound/sound.js";
+import { Stretch } from "../sound/stretch.js";
+import { openInput } from "./files.js";
 
 /** A second, in the ticks of the timeline. */
 const SECOND = 120000;
@@ -25,66 +27,17 @@ const WINDOW = 0.25;
 const AHEAD = 0.8;
 /** After a change, what plays within this many seconds stays as it was. */
 const SETTLED = 0.1;
-/** An export is mixed in pieces of this many seconds; each starts this much earlier, so that effects have their past. */
+/** An export is mixed in pieces of this many seconds. Behind effects each starts earlier, so that they have their past. */
 const PIECE = 30;
-const RUN_IN = 3;
+/** No effect remembers longer than this, in seconds. */
+const PAST = 30;
+/** Samples an effect may come late are taken off before it: a mix without a loudspeaker has this many before its start. */
+const EARLY = 128;
 const CACHE = 16 * 1024 * 1024;
-
-/** The effects of a clip or a track in the order they run, and when each is at work. */
-const CHAIN = ["gate", "eq", "comp", "sat", "deess", "fx", "rev", "limit"];
-const NAMES = { gate: "noise gate", eq: "equalizer", comp: "compressor", sat: "saturation", deess: "de-esser", fx: "audio effect", rev: "reverb", limit: "limiter", pitch: "pitch shift", stretch: "speed that keeps the pitch" };
-const on = (v) => v === true || v === 1 || v === "true";
-const AT_WORK = {
-	gate: (s) => on(s.gateOn),
-	eq: (s) => !on(s.eqBypass) && (on(s.eqLowCut) || on(s.eqHighCut) || ["eqLowDb", "eqMid1Db", "eqMid2Db", "eqMid3Db", "eqHighDb"].some((name) => Number(s[name]) !== 0 && s[name] !== undefined)),
-	comp: (s) => on(s.compOn),
-	sat: (s) => on(s.satOn),
-	deess: (s) => on(s.deessOn),
-	fx: (s) => !!s.audioEffect && s.audioEffect !== "none" && !on(s.audioEffectOff),
-	rev: (s) => on(s.revOn),
-	limit: (s) => on(s.limitOn),
-};
-
-/** Resonances of filters in a row that together fall 3 dB at their frequency and are flat before it. */
-const STEEP = { 12: [Math.SQRT1_2], 24: [0.5412, 1.3066], 48: [0.5098, 0.6013, 0.9, 2.5629] };
-
-/**
- * The equalizer, as docs/agent/audio.md describes it: a low cut, a low shelf, three bells, a high shelf and a
- * high cut. A band that changes nothing is not built.
- */
-export function equalizer(context, s) {
-	const nodes = [];
-	const filter = (type, frequency, gain, q) => {
-		const node = context.createBiquadFilter();
-		node.type = type;
-		node.frequency.value = Math.min(20000, Math.max(20, Number(frequency)));
-		if (gain !== null) node.gain.value = Math.min(24, Math.max(-24, Number(gain)));
-		if (q !== null) node.Q.value = q;
-		nodes.push(node);
-	};
-	// The resonance of a cut is given to the browser in decibels.
-	const cut = (type, frequency, slope) => {
-		for (const q of STEEP[Number(slope)] ?? STEEP[12]) filter(type, frequency, null, 20 * Math.log10(q));
-	};
-	if (on(s.eqLowCut)) cut("highpass", s.eqLowCutHz ?? 80, s.eqLowCutSlope ?? 12);
-	if (Number(s.eqLowDb)) filter("lowshelf", s.eqLowHz ?? 100, s.eqLowDb, null);
-	for (const [n, usual] of [[1, 300], [2, 1000], [3, 3500]]) if (Number(s[`eqMid${n}Db`])) filter("peaking", s[`eqMid${n}Hz`] ?? usual, s[`eqMid${n}Db`], Math.min(18, Math.max(0.1, Number(s[`eqMid${n}Q`] ?? 1))));
-	if (Number(s.eqHighDb)) filter("highshelf", s.eqHighHz ?? 8000, s.eqHighDb, null);
-	if (on(s.eqHighCut)) cut("lowpass", s.eqHighCutHz ?? 16000, s.eqHighCutSlope ?? 12);
-	if (!nodes.length) return null;
-	for (let i = 1; i < nodes.length; i++) nodes[i - 1].connect(nodes[i]);
-	return { input: nodes[0], output: nodes[nodes.length - 1] };
-}
 
 export class Mix {
 	/** What is not heard and why, in plain words: `{ name, problem }`. */
 	notes = [];
-	/**
-	 * The place of the effects: `effects.set("comp", (context, settings) => ({ input, output }))`, by the names
-	 * `gate`, `eq`, `comp`, `sat`, `deess`, `fx`, `rev`, `limit`. `settings` are those of the clip or the track,
-	 * as the project has them. Only the equalizer is here; the others come with the rules of the package `sound`.
-	 */
-	effects = new Map([["eq", equalizer]]);
 	/** For the checks: pieces that were ready too late while playing. */
 	late = 0;
 	/** The least time, in seconds, a piece was ready before it had to play: how near the mix came to a gap. */
@@ -94,6 +47,8 @@ export class Mix {
 	#sounds;
 	#output;
 	#files = new Map();
+	/** For each sound that needs one: the points of its whole clip, stretched. Null where it is read as it is. */
+	#stretches = new Map();
 	#context = null;
 	#owns = true;
 	#run = null;
@@ -128,6 +83,8 @@ export class Mix {
 				throw Error("The browser plays sound only after a click or a key on the page.");
 			}
 		}
+		this.#stretches.clear();
+		await this.#ready(run);
 		const frames = Math.round(WINDOW * this.rate);
 		const first = await this.#window(seconds, frames);
 		if (this.#run !== run) return;
@@ -151,6 +108,7 @@ export class Mix {
 				node.disconnect();
 				run.nodes.delete(node);
 			}
+		this.#stretches.clear();
 		run.next = first;
 		run.epoch++;
 		this.#feed(run);
@@ -194,7 +152,7 @@ export class Mix {
 			} catch {}
 			node.disconnect();
 		}
-		for (const strip of run.strips.values()) strip.output.disconnect();
+		for (const strip of run.strips.values()) take(strip);
 	}
 
 	/**
@@ -205,11 +163,15 @@ export class Mix {
 		const rate = this.rate;
 		const [first, last] = [Math.round(from * rate), Math.round(to * rate)];
 		const piece = Math.round(PIECE * rate);
+		this.#stretches.clear();
 		for (let begin = first; begin < last; begin += piece) {
 			const end = Math.min(last, begin + piece);
-			const lead = Math.min(Math.round(RUN_IN * rate), begin);
-			const context = new OfflineAudioContext(2, end - begin + lead, rate);
-			const run = { context, strips: new Map(), nodes: new Set(), out: context.destination, base: 0 };
+			const past = this.#past(begin / rate, end / rate);
+			const lead = Math.min(Math.round(past * rate), begin);
+			const before = lead + EARLY;
+			const context = new OfflineAudioContext(2, end - begin + before, rate);
+			const run = { context, from: (begin - lead) / rate, strips: new Map(), nodes: new Set(), out: context.destination, base: EARLY / rate };
+			if (past > 0) await this.#ready(run);
 			// A second at a time is taken from the files and put on its place in the piece.
 			for (let at = begin - lead; at < end; at += rate) {
 				if (signal?.aborted) throw signal.reason ?? new DOMException("Stopped", "AbortError");
@@ -219,9 +181,31 @@ export class Mix {
 			}
 			const whole = await context.startRendering();
 			const out = new AudioBuffer({ numberOfChannels: 2, length: end - begin, sampleRate: rate });
-			for (let c = 0; c < 2; c++) out.copyToChannel(whole.getChannelData(c).subarray(lead), c);
+			for (let c = 0; c < 2; c++) out.copyToChannel(whole.getChannelData(c).subarray(before), c);
 			progress?.((end - first) / (last - first));
 			yield out;
+		}
+	}
+
+	/** How many seconds before `from` a mix has to begin so that its effects sound as if it had begun at the start. */
+	#past(from, to) {
+		const start = Math.max(0, from - PAST);
+		let most = 0;
+		for (const sound of this.#sounds(Math.floor(start * SECOND), Math.ceil(to * SECOND)) ?? []) {
+			const chain = [sound.settings.all(), ...[...sound.buses].map((bus) => bus.settings.all())].filter((one) => effects.works(one));
+			if (chain.length) most = Math.max(most, chain.reduce((sum, one) => sum + effects.lead(one), 0));
+		}
+		return Math.min(PAST, most);
+	}
+
+	/** Gets a context ready for effects. Where that fails the sounds play without them, and `notes` says why. */
+	async #ready(run) {
+		try {
+			await effects.ready(run.context);
+			run.hasEffects = true;
+		} catch (e) {
+			run.hasEffects = false;
+			run.why = e?.message ?? String(e);
 		}
 	}
 
@@ -260,8 +244,8 @@ export class Mix {
 			// Tracks and clips that fell silent let go of their nodes.
 			const now = run.context.currentTime;
 			for (const [key, strip] of run.strips)
-				if (now - strip.used > 3) {
-					strip.output.disconnect();
+				if (now > strip.until + 1) {
+					take(strip);
 					run.strips.delete(key);
 				}
 		} finally {
@@ -272,11 +256,36 @@ export class Mix {
 	/** The sounds of `frames` samples from `seconds` on: for each its samples, with speed and gain in them. */
 	async #window(seconds, frames) {
 		const rate = this.rate;
-		const list = this.#sounds(Math.floor(seconds * SECOND), Math.ceil((seconds + frames / rate) * SECOND)) ?? [];
-		// The reader writes into the same objects next time: what is needed is taken out now.
+		const taken = this.#taken(Math.floor(seconds * SECOND), Math.ceil((seconds + frames / rate) * SECOND));
+		for (const sound of taken) sound.stretch = this.#stretch(sound);
+		const parts = [];
+		await Promise.all(
+			taken.map(async (sound) => {
+				const file = this.#file(sound.kind, sound.name);
+				const { points, stretch } = sound;
+				let [low, high] = [Infinity, -Infinity];
+				if (stretch) [low, high] = stretch.reach(seconds, frames);
+				else
+					for (let i = 2; i < points.length; i += 3) {
+						low = Math.min(low, points[i]);
+						high = Math.max(high, points[i]);
+					}
+				if (!(await this.#range(file, low - 0.02, high + 0.02))) return;
+				const left = new Float32Array(frames);
+				const right = new Float32Array(frames);
+				if (stretch) stretch.fill(seconds, frames, (first, count, l, r) => copied(file, first, count, rate, l, r), left, right);
+				else if (!fill(file, points, seconds, frames, rate, left, right)) return;
+				parts.push({ sound, left, right });
+			}),
+		);
+		return parts;
+	}
+
+	/** The sounds of a stretch, in ticks, as they are now: the reader writes into the same objects next time. */
+	#taken(from, to) {
 		const taken = [];
-		for (const sound of list) {
-			const count = sound.points.count;
+		for (const sound of this.#sounds(from, to) ?? []) {
+			const { count } = sound.points;
 			if (count < 2) continue;
 			const points = new Float64Array(count * 3);
 			for (let i = 0; i < count; i++) {
@@ -289,29 +298,27 @@ export class Mix {
 				clip: sound.clip,
 				kind: sound.source === "library" ? "sound" : "media",
 				name: sound.name,
+				start: sound.start,
+				end: sound.start + sound.duration,
 				keepsPitch: sound.keepsPitch,
 				settings: sound.settings.all(),
 				buses: [...sound.buses].map((bus) => ({ key: `${[...bus.within].join("/")}/${bus.track}`, settings: bus.settings.all() })),
 				points,
 			});
 		}
-		const parts = [];
-		await Promise.all(
-			taken.map(async (sound) => {
-				const file = this.#file(sound.kind, sound.name);
-				const { points } = sound;
-				let [low, high] = [Infinity, -Infinity];
-				for (let i = 2; i < points.length; i += 3) {
-					low = Math.min(low, points[i]);
-					high = Math.max(high, points[i]);
-				}
-				if (!(await this.#range(file, low - 0.02, high + 0.02))) return;
-				const left = new Float32Array(frames);
-				const right = new Float32Array(frames);
-				if (fill(file, points, seconds, frames, rate, left, right)) parts.push({ sound, left, right });
-			}),
-		);
-		return parts;
+		return taken;
+	}
+
+	/** What stretches a sound, or null. The points of a window are not enough for it: it gets those of the whole clip. */
+	#stretch({ key, start, end, keepsPitch, settings }) {
+		let kept = this.#stretches.get(key);
+		if (kept === undefined) {
+			const how = { pitch: settings.pitch ?? 0, keepsPitch };
+			const points = keepsPitch || Number(how.pitch) ? this.#taken(Math.floor(start), Math.ceil(end)).find((one) => one.key === key)?.points : null;
+			kept = points && Stretch.needed(points, how) ? new Stretch({ points, rate: this.rate, ...how }) : null;
+			this.#stretches.set(key, kept);
+		}
+		return kept;
 	}
 
 	/** Puts the parts of a window on their place in the context, each through the effects of its clip and tracks. */
@@ -324,8 +331,10 @@ export class Mix {
 			const node = context.createBufferSource();
 			node.buffer = buffer;
 			node.window = index;
-			node.connect(this.#strip(run, sound).input);
-			let when = run.base + at;
+			const { input, late } = this.#strip(run, sound, at + frames / this.rate);
+			node.connect(input);
+			// What the effects hold back is given to them that much earlier.
+			let when = Math.round((run.base + at) * this.rate - late) / this.rate;
 			let skip = 0;
 			const isLive = !(context instanceof OfflineAudioContext);
 			if (isLive) this.lead = Math.min(this.lead, when - context.currentTime);
@@ -344,40 +353,57 @@ export class Mix {
 		}
 	}
 
-	/** The nodes a clip's sound goes through: its own effects, then those of its tracks, then out. */
-	#strip(run, sound) {
+	/**
+	 * What a clip's sound goes into: its own effects, then those of its tracks, then out. A strip has one node for
+	 * all its effects, and none while they change nothing. `until` is when the sound ends that comes now.
+	 */
+	#strip(run, sound, until) {
 		const { context, strips } = run;
-		const made = (key, settings, who, next) => {
-			const signature = JSON.stringify(settings);
+		let late = 0;
+		const made = (key, settings, who, next, end) => {
 			let strip = strips.get(key);
-			if (strip && strip.signature === signature && strip.next === next) {
-				strip.used = context.currentTime;
-				return strip;
+			if (!strip) {
+				strip = { input: context.createGain(), node: null, next: null, signature: null, end: null, until: 0, tail: 0, late: 0 };
+				strips.set(key, strip);
 			}
-			// Other settings: new nodes, and the old ones play out what they hold.
-			const old = strip;
-			if (old) setTimeout(() => old.output.disconnect(), 400);
-			const input = context.createGain();
-			let output = input;
-			for (const name of orderOf(settings)) {
-				if (!AT_WORK[name](settings)) continue;
-				const build = this.effects.get(name);
-				const part = build?.(context, settings) ?? null;
-				if (!build) this.#note(who, `The ${NAMES[name]} of "${who}" is not heard yet.`);
-				if (!part) continue;
-				output.connect(part.input);
-				output = part.output;
+			const signature = JSON.stringify(settings);
+			if (strip.signature !== signature) {
+				strip.signature = signature;
+				if (strip.node) effects.change(strip.node, settings);
+				else if (effects.works(settings)) {
+					if (run.hasEffects) {
+						strip.node = effects.make(context, settings, { end });
+						strip.end = end;
+						strip.input.disconnect();
+						strip.input.connect(strip.node);
+						strip.next = null;
+					} else this.#note(who, `The effects of "${who}" are not heard: ${run.why ?? "this browser has no place for them"}`);
+				}
+				strip.tail = strip.node ? effects.tail(settings) : 0;
+				strip.late = strip.node ? effects.delay(settings) : 0;
 			}
-			output.connect(next);
-			strip = { input, output, signature, next, used: context.currentTime };
-			strips.set(key, strip);
+			if (strip.next !== next) {
+				const last = strip.node ?? strip.input;
+				if (strip.next) last.disconnect();
+				last.connect(next);
+				strip.next = next;
+			}
+			if (strip.node && strip.end !== end) effects.end(strip.node, (strip.end = end));
+			late += strip.late;
 			return strip;
 		};
+		const chain = [];
 		let next = run.out;
-		for (let i = sound.buses.length - 1; i >= 0; i--) next = made(`bus:${sound.buses[i].key}`, sound.buses[i].settings, `track ${sound.buses[i].key}`, next).input;
-		if (Number(sound.settings.pitch)) this.#note(sound.clip, `The ${NAMES.pitch} of "${sound.clip}" is not heard yet.`);
-		if (sound.keepsPitch && speeds(sound.points)) this.#note(sound.clip, `The ${NAMES.stretch} of "${sound.clip}" is not heard yet: its pitch moves with its speed.`);
-		return made(`clip:${sound.key}`, sound.settings, sound.clip, next);
+		for (let i = sound.buses.length - 1; i >= 0; i--) {
+			const bus = sound.buses[i];
+			chain.unshift(made(`bus:${bus.key}`, bus.settings, `track ${bus.key}`, next, null));
+			next = chain[0].input;
+		}
+		const clip = made(`clip:${sound.key}`, sound.settings, sound.clip, next, run.base + sound.end / SECOND - run.from);
+		// Each lives until what comes into it has ended and rung out.
+		let ends = run.base + until;
+		for (const strip of [clip, ...chain]) ends = strip.until = Math.max(strip.until, ends + strip.tail);
+		return { input: clip.input, late };
 	}
 
 	#file(kind, name) {
@@ -390,7 +416,15 @@ export class Mix {
 				try {
 					const address = await this.#address(kind, name);
 					if (!address) throw Error("it has no address");
-					file.input = new Input({ formats: ALL_FORMATS, source: new UrlSource(address, { maxCacheSize: CACHE, getRetryDelay: (tries) => (tries < 2 ? 0.3 : null) }) });
+					file.input = openInput(address, {
+						cache: CACHE,
+						changed: () => {
+							if (this.#files.get(key) !== file) return;
+							this.forget(name);
+							this.#note(name, "This sound changed while it was open. It was read again.");
+							this.changed();
+						},
+					});
 					const track = await file.input.getPrimaryAudioTrack();
 					if (!track) {
 						// A video without sound is no fault.
@@ -408,7 +442,7 @@ export class Mix {
 					file.state = "broken";
 					file.input?.dispose();
 					file.input = null;
-					this.#note(name, `This sound cannot be played: ${e?.message ?? e}.`);
+					if (this.#files.get(key) === file) this.#note(name, `This sound cannot be played: ${e?.message ?? e}.`);
 				}
 			})();
 		}
@@ -462,19 +496,10 @@ export class Mix {
 	}
 }
 
-/** The order the effects of a clip run in: as `audioChain` says, the others in their usual place after them. */
-function orderOf(settings) {
-	const asked = String(settings.audioChain ?? "").split(",").map((name) => name.trim()).filter((name) => CHAIN.includes(name));
-	return [...new Set([...asked, ...CHAIN])];
-}
-
-/** Whether a sound runs at another speed than its file anywhere between its points. */
-function speeds(points) {
-	for (let i = 3; i < points.length; i += 3) {
-		const [time, media] = [points[i] - points[i - 3], points[i + 2] - points[i - 1]];
-		if (time > 0 && Math.abs(media / time - 1) > 1e-3) return true;
-	}
-	return false;
+/** Takes a strip out of the mix. */
+function take(strip) {
+	strip.input.disconnect();
+	if (strip.node) effects.drop(strip.node);
 }
 
 /**
@@ -518,4 +543,9 @@ function fill(file, points, seconds, frames, rate, left, right) {
 		}
 	}
 	return wrote;
+}
+
+/** Writes `count` samples of a file as if it had `rate` a second, from sample `first` on; silence around the file. */
+function copied(file, first, count, rate, left, right) {
+	fill(file, [first / rate, 1, first / rate, (first + count) / rate, 1, (first + count) / rate], first / rate, count, rate, left, right);
 }

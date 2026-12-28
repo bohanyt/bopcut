@@ -8,7 +8,8 @@ Plain modules, no build step. A page needs `show.js` only.
 | `sources.js` | `Sources`: what the player asks for, from the files below |
 | `text.js`, `graphics.js` | texts and shapes, painted when they change |
 | `pictures.js`, `video.js` | pictures, moving pictures, stickers; frames of videos by time |
-| `sound.js` | `Mix`: the sounds, played or mixed without a loudspeaker |
+| `sound.js` | `Mix`: the sounds, played or mixed without a loudspeaker, through the effects of `web/sound` |
+| `files.js` | reads a file in parts, all of them from one version of it |
 | `export.js` | `exportFilm`: pictures and a mix as an MP4 |
 
 ## Use
@@ -17,7 +18,7 @@ Plain modules, no build step. A page needs `show.js` only.
 import { openFilm, Show } from "./sources/show.js";
 
 const film = openFilm(core, projectText, { files });   // or an object of your own: see "The film"
-const show = await Show.open({ canvas, film, address: (kind, name) => `/media/${name}`, told });
+const show = await Show.open({ canvas, film, address: (kind, name) => (kind === "media" ? `/media/${project}/${name}` : null), told });
 
 show.resize(960, 540);          // pixels of the canvas, not of the page
 show.at(12.5);                  // the picture of that second
@@ -43,7 +44,7 @@ show.close();
 | `export(…)` | See below |
 | `close()` | Lets go of everything. Not of a `device` or a `film` you gave |
 
-`show.time`, `show.playing`, `show.notes`. **`notes`** is a list of `{ name, problem }` in plain words: files that cannot be read, effects that are not heard, kinds that are not drawn. Show them; the film goes on without those parts.
+`show.time`, `show.playing`, `show.notes`. **`notes`** is a list of `{ name, problem }` in plain words: files that cannot be read, sound effects that could not be loaded, kinds that are not drawn. Show them; the film goes on without those parts.
 
 `told({ kind })` is called when something happened by itself: `"picture"` with its `seconds` each time the canvas has a new picture, so also when something arrived, `"ended"`, `"note"` when `notes` grew, `"lost"` when the graphics card could not be had again.
 
@@ -87,8 +88,8 @@ What `Show` asks. `openFilm(wasm, text, { scene, files })` makes one from the mo
 
 ### What the page and the server have to give
 
-- **`address(kind, name)`**: a URL, or a promise of one. `media` is a file of the project by its id: videos, pictures, sounds, colour tables. `sticker` is a sticker by its id, `sound` a sound of the library.
-- **A route with ranges.** Videos and sounds are read in parts: `Range: bytes=a-b` has to answer 206 with `Content-Range`. Without it a file is loaded whole. `Accept-Ranges`, a `Content-Length` and a stable URL for the same bytes.
+- **`address(kind, name)`**: a URL, or a promise of one. `media` is a file of the project by its id: videos, pictures, sounds, colour tables. `sticker` is a sticker by its id. `sound` is a sound of the library: its name in the frame is where it came from, usually a URL that can be answered as it is, or by a copy the server keeps. `null` when there is none: a note says so.
+- **A route with ranges.** Videos and sounds are read in parts: `Range: bytes=a-b` has to answer 206 with `Content-Range`. Without it a file is loaded whole. `Accept-Ranges`, a `Content-Length` and a stable URL for the same bytes. With an `ETag`, each part is asked for with `If-Match`; a 412 means the file changed: it is opened again, and `notes` says so. The server's `/media/PROJECT/ID` does all of this.
 - **The size of each picture and video**, and whether it has sound (`silent`), for `files`. Without a size a picture is drawn at its own pixels instead of fitted into the film.
 - **The fonts** of the texts, in `document.fonts`. A text is painted again when its font comes; an export waits for it.
 - **`mediabunny`** by its name, in an import map of the page: `{ "imports": { "mediabunny": "…/mediabunny/dist/bundles/mediabunny.mjs" } }`. The version is in `package.json` here.
@@ -111,7 +112,7 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 
 **Videos.** The frame of a moment is the last one that has begun; one that begins within a millisecond counts, since WebM rounds to those. One file is opened once, each clip has a decoder of its own. While playing, the nearest decoded frame shows; `still` and `export` wait for the exact one. A damaged stretch keeps the last good picture. A format the browser cannot decode by frames goes through its own player: a frame may be off, and `notes` says so.
 
-**Sound.** Speed, ramps and playing backwards are read from the points of `reel`, sample by sample. The mix for an export is the one that plays. Of a file with several sound tracks the first is heard.
+**Sound.** Effects, pitch and speed at a kept pitch are those of [`web/sound`](../sound/README.md): one chain for each strip a sound goes through, with tails that ring on after the clip. An export begins its strips early enough that a piece from the middle of a film sounds as it does in the whole. Speed, ramps and playing backwards are read from the points of `reel`, sample by sample. The mix for an export is the one that plays. Of a file with several sound tracks the first is heard.
 
 ## Not yet
 

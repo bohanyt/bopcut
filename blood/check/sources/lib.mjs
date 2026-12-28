@@ -57,8 +57,14 @@ export function serve() {
 			response.writeHead(404).end();
 			return;
 		}
-		const size = fs.statSync(file).size;
-		const head = { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream", "cache-control": "no-store", "accept-ranges": "bytes" };
+		const { size, mtimeMs } = fs.statSync(file);
+		// As the server of the editor does it: a part of other bytes than the first ones is refused.
+		const tag = `"${size}-${Math.round(mtimeMs)}"`;
+		if (request.headers["if-match"] && request.headers["if-match"] !== tag) {
+			response.writeHead(412).end();
+			return;
+		}
+		const head = { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream", "cache-control": "no-store", "accept-ranges": "bytes", etag: tag };
 		const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? "");
 		const count = asked.get(name) ?? { requests: 0, bytes: 0, size };
 		asked.set(name, count);

@@ -2,29 +2,10 @@
 // A sound is given as its points: [second of the timeline, gain, second of the file].
 
 import { Mix } from "../../web/sources/sound.js";
+import { address, limited, listOf, RATE } from "./readers.js";
 
 const report = { ready: false };
 window.check = report;
-
-const TICKS = 120000;
-const RATE = 48000;
-const address = (kind, name) => `/scratch/media/${name}`;
-const limited = (work, seconds = 90) => Promise.race([work, new Promise((_, fail) => setTimeout(() => fail(Error(`no answer after ${seconds} s`)), seconds * 1000))]);
-
-/** The list the reader would answer for a stretch, from plain descriptions. */
-const listOf = (sounds) => (from, to) =>
-	sounds
-		.filter((s) => s.points[0][0] * TICKS < to && s.points[s.points.length - 1][0] * TICKS > from)
-		.map((s) => ({
-			clip: s.clip,
-			source: s.library ? "library" : "media",
-			name: s.name,
-			keepsPitch: !!s.keepsPitch,
-			within: s.within ?? [],
-			settings: { all: () => ({ ...(s.settings ?? {}) }) },
-			buses: (s.buses ?? []).map((bus) => ({ track: bus.track, within: [], settings: { all: () => ({ ...bus.settings }) } })),
-			points: { count: s.points.length, time: (i) => s.points[i][0] * TICKS, gain: (i) => s.points[i][1], media: (i) => s.points[i][2] * TICKS },
-		}));
 
 /** Where a sound's points say it is at a second: its gain and its place in the file, or nothing outside them. */
 function along(points, t) {
@@ -58,6 +39,16 @@ function measure(left, right, from, what, sounds) {
 		for (let i = a; i < b; i++) sum += left[i] * left[i];
 		return Math.sqrt(sum / Math.max(1, b - a));
 	}
+	if (what.kind === "tone") {
+		// How strong a tone of `hz` is in it: its level as the root of its power.
+		let [re, im] = [0, 0];
+		for (let i = a; i < b; i++) {
+			const turn = (2 * Math.PI * what.hz * i) / RATE;
+			re += left[i] * Math.cos(turn);
+			im += left[i] * Math.sin(turn);
+		}
+		return (Math.SQRT2 * Math.hypot(re, im)) / (b - a);
+	}
 	if (what.kind === "peak") {
 		let peak = 0;
 		const data = what.right ? right : left;
@@ -85,14 +76,7 @@ function measure(left, right, from, what, sounds) {
 }
 
 function mixOf(c, more = {}) {
-	const mix = new Mix({ address, sounds: listOf(c.sounds), rate: RATE, ...more });
-	// A stand-in for an effect that comes later: it halves the level, so it can be seen that it has its place.
-	if (c.halving) mix.effects.set(c.halving, (context) => {
-		const node = context.createGain();
-		node.gain.value = 0.5;
-		return { input: node, output: node };
-	});
-	return mix;
+	return new Mix({ address, sounds: listOf(c.sounds), rate: RATE, ...more });
 }
 
 async function offline(mix, from, to) {
@@ -121,6 +105,22 @@ report.offline = (c) =>
 			return out;
 		})(),
 		150,
+	);
+
+/** How far a stretch from the middle is from the same stretch of the whole mix, and the loudest sample of it. */
+report.middle = (c) =>
+	limited(
+		(async () => {
+			const whole = await offline(mixOf(c), 0, c.to);
+			const part = await offline(mixOf(c), c.from, c.to);
+			const skip = Math.round(c.from * RATE);
+			let [worst, loudest] = [0, 0];
+			for (let i = 0; i < part.left.length; i++) {
+				worst = Math.max(worst, Math.abs(part.left[i] - whole.left[skip + i]), Math.abs(part.right[i] - whole.right[skip + i]));
+				loudest = Math.max(loudest, Math.abs(part.left[i]));
+			}
+			return { worst, loudest, pieces: whole.pieces };
+		})(),
 	);
 
 /** Plays for real and catches what goes to the loudspeaker: it is the mix an export would get, sample by sample. */

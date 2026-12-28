@@ -98,6 +98,14 @@ try {
 		t.check(Math.max(...off) <= 1 && plain.notes.some((n) => n.includes("cannot read the frames")), "without WebCodecs the browser's own player shows it, and it is said", `${plain.numbers.join(" ")} of 15 30 75 6; ${plain.notes.join(" ")}${told(plain)}`);
 	});
 
+	await part("a file that changes", async () => {
+		fs.copyFileSync(path.join(media, "long.mp4"), path.join(media, "changing.mp4"));
+		const came = await tab.evaluate((x) => window.check.before(x), { name: "changing.mp4", time: 1 });
+		fs.copyFileSync(path.join(media, "steady.mp4"), path.join(media, "changing.mp4"));
+		const then = await tab.evaluate((x) => window.check.after(x), { name: "changing.mp4", time: 30 });
+		t.check(came && then.number === 89 && then.info?.seconds === 3 && then.notes.length === 1 && then.notes[0].includes("changed while it was open"), "a file that becomes another one while it is open is opened anew, and that is said", JSON.stringify(then));
+	});
+
 	await part("long.mp4", async () => {
 		const before = asked.get("/scratch/media/long.mp4")?.bytes ?? 0;
 		const far = await exact({ name: "long.mp4", times: [20] });

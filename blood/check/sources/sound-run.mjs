@@ -43,8 +43,8 @@ try {
 	const off = packed.measures[0].map((at, i) => at - (12000 + 24000 * i));
 	t.check(packed.measures[0].length === 5 && off.every((n) => Math.abs(n) <= 48), "clicks of a compressed file land within a millisecond", `${off.join(" ")} samples off (${packed.measures[0].join(" ")}) ${packed.notes.join(" ")}`);
 
-	// Effects: the equalizer is built of the browser's filters, for a clip and for a track.
-	const level = async (more, sounds = null) => (await offline({ sounds: sounds ?? [tone([[0, 1, 0], [2, 1, 2]], more)], from: 0, to: 2, measures: [{ kind: "rms", from: 1, to: 2 }], halving: more.halving })).measures[0];
+	// Effects: one node for all of a clip, and one for all of a track.
+	const level = async (more, sounds = null) => (await offline({ sounds: sounds ?? [tone([[0, 1, 0], [2, 1, 2]], more)], from: 0, to: 2, measures: [{ kind: "rms", from: 1, to: 2 }] })).measures[0];
 	const dry = await level({});
 	t.check(Math.abs(db(dry / RMS)) < 0.05, "the level of a tone is the level of its file", `${db(dry).toFixed(2)} dB of full level, the file has ${db(RMS).toFixed(2)}`);
 	const bell = await level({ settings: { eqMid1Hz: 440, eqMid1Db: 12, eqMid1Q: 1 } });
@@ -58,10 +58,41 @@ try {
 	t.check(Math.abs(db(off48 / dry)) < 0.05, "an equalizer that is switched off changes nothing", `${db(off48 / dry).toFixed(2)} dB`);
 	const bus = await level({ buses: [{ track: "t1", settings: { eqMid1Hz: 440, eqMid1Db: -6, eqMid1Q: 1 } }] });
 	t.check(Math.abs(db(bus / dry) + 6) < 0.3, "the equalizer of a track works on the clips of the track", `${db(bus / dry).toFixed(2)} dB`);
-	const waiting = await offline({ sounds: [tone([[0, 1, 0], [2, 1, 2]], { settings: { compOn: true, pitch: 3 }, keepsPitch: false })], from: 0, to: 2, measures: [{ kind: "rms", from: 1, to: 2 }] });
-	t.check(Math.abs(db(waiting.measures[0] / dry)) < 0.05 && waiting.notes.length === 2, "an effect that has no place yet is not heard, and that is said", waiting.notes.join(" "));
-	const placed = await level({ settings: { compOn: true }, halving: "comp" });
-	t.check(Math.abs(db(placed / dry) + 6.02) < 0.05, "an effect that is given its place is heard", `${db(placed / dry).toFixed(2)} dB with a stand-in that halves`);
+	const pressed = await level({ settings: { compOn: true, compThreshold: -40, compRatio: 4 } });
+	t.check(db(pressed / dry) < -6, "a compressor turns a loud tone down", `${db(pressed / dry).toFixed(2)} dB`);
+
+	// Saturation comes out 37 samples late: it is put in that much earlier, so what is heard stays on its place.
+	const shaped = await offline({ sounds: [{ clip: "c1", name: "clicks.wav", points: [[0.25, 1, 0], [2.25, 1, 2]], settings: { satOn: true, satDrive: 0 }, buses: [{ track: "t1", settings: { satOn: true, satDrive: 0 } }] }], from: 0, to: 2.5, measures: [{ kind: "clicks", from: 0, to: 2.5, level: 0.4 }] });
+	const moved = shaped.measures[0].map((at, i) => at - (12000 + 24000 * i));
+	t.check(moved.length === 4 && moved.every((n) => Math.abs(n) <= 3), "behind the saturation of a clip and of its track, clicks stay on their place", `${moved.join(" ")} samples off`);
+
+	// Pitch and speed: which tone comes out.
+	const tones = async (points, more) => (await offline({ sounds: [tone(points, more)], from: 0, to: 2, measures: [220, 440, 880].map((hz) => ({ kind: "tone", from: 0.5, to: 1.5, hz })) })).measures;
+	const only = (measured, n) => measured.every((v, i) => (i === n ? Math.abs(db(v / RMS)) < 1.5 : db(v / RMS) < -20));
+	const say = (measured) => `220, 440 and 880 Hz: ${measured.map((v) => db(v / RMS).toFixed(1)).join(", ")} dB`;
+	const up = await tones([[0, 1, 0], [2, 1, 2]], { settings: { pitch: 12 } });
+	t.check(only(up, 2), "an octave up the tone is twice as high and lasts as long", say(up));
+	const kept = await tones([[0, 1, 0], [2, 1, 4]], { keepsPitch: true });
+	t.check(only(kept, 1), "twice as fast with its pitch kept it is the same tone", say(kept));
+	const slow = await tones([[0, 1, 0], [2, 1, 1]], { keepsPitch: true });
+	t.check(only(slow, 1), "half as fast with its pitch kept too", say(slow));
+	const free = await tones([[0, 1, 0], [2, 1, 4]], { keepsPitch: false });
+	t.check(only(free, 2), "twice as fast without that it is an octave higher", say(free));
+
+	// What goes on after a clip.
+	const after = async (settings) => (await offline({ sounds: [tone([[0, 1, 0], [1, 1, 1]], { settings })], from: 0, to: 3, measures: [{ kind: "rms", from: 1.05, to: 1.3 }, { kind: "peak", from: 2.8, to: 3 }] })).measures;
+	const [rings, ends] = await after({ revOn: true, revMix: 50, revDecay: 1 });
+	const [echo] = await after({ audioEffect: "echo", audioEffectAmount: 80 });
+	t.check(db(rings / RMS) > -40 && ends < 1e-3 && echo < 1e-4, "a reverb rings on after its clip and fades, an echo stops with it", `reverb ${db(rings / RMS).toFixed(1)} dB just after it, ${ends.toExponential(1)} at the end; echo ${echo.toExponential(1)}`);
+
+	// A stretch from the middle, and every piece of a long export, is as if it had begun at the start.
+	const chains = [
+		["a compressor and a reverb", { compOn: true, compThreshold: -40, revOn: true, revMix: 40, revDecay: 2 }],
+		["an equalizer, saturation and a limiter", { eqMid1Hz: 440, eqMid1Db: 6, satOn: true, satDrive: 12, limitOn: true, limitCeiling: -20 }],
+		["another pitch", { pitch: 5 }],
+	];
+	const middles = await Promise.all(chains.map(([, settings]) => tab.evaluate((x) => window.check.middle(x), { sounds: [{ clip: "c1", name: "long.wav", points: [[0, 0, 0], [10, 1, 10], [20, 0.3, 20], [36, 1, 36]], settings }], from: 28.4, to: 34 })));
+	chains.forEach(([what], i) => t.check(middles[i].worst < 1e-3 && middles[i].loudest > 0.01, `begun in the middle, ${what} sounds as in the whole, also where two pieces join`, `at most ${middles[i].worst.toExponential(1)} apart, the loudest is ${middles[i].loudest.toExponential(1)}`));
 
 	const gone = await offline({ sounds: [tone([[0, 1, 0], [1, 1, 1]]), { clip: "c2", name: "missing.wav", points: [[0, 1, 0], [1, 1, 1]] }, { clip: "c3", name: "steady.mp4", points: [[0, 1, 0], [1, 1, 1]] }], from: 0, to: 1, measures: [{ kind: "tones", from: 0, to: 1 }] });
 	t.check(gone.measures[0] < 3e-4 && gone.notes.length === 1 && gone.notes[0].startsWith("This sound cannot be played"), "a file that is gone is left out and named, a video without sound is no fault", gone.notes.join(" "));
@@ -81,6 +112,9 @@ try {
 		const live = await tab.evaluate((x) => window.check.live(x), { sounds: [{ clip: "c1", name: "clicks.wav", points: [[0, 1, 0], [4, 1, 4]] }, { ...tone([[0, 0.5, 0], [4, 0.5, 4]]), clip: "c2" }], from: 0.3, seconds: 1.6 });
 		t.check(live.worst < 1e-4 && live.compared > 40000 && live.loudest > 0.5 && live.late === 0 && live.drift < 0.005 && live.ran > 1.2, "played, it is the same samples as mixed without a loudspeaker", `${live.compared} samples compared, at most ${live.worst.toExponential(1)} apart (at ${live.worstAt.toFixed(4)} s), ${live.late} pieces late, ready ${(live.lead * 1000).toFixed(0)} ms ahead at least, the start ${live.phase} samples into a block, clock ${(live.drift * 1000).toFixed(2)} ms off, ran ${live.ran.toFixed(2)} s ${live.notes.join(" ")} ${live.apart.length ? JSON.stringify(live.apart) : ""} ${live.renumbered} blocks came with an old number, holes ${JSON.stringify(live.holes)}`);
 	}
+
+	const worked = await tab.evaluate((x) => window.check.live(x), { sounds: [{ clip: "c1", name: "clicks.wav", points: [[0, 1, 0], [4, 1, 4]], settings: { compOn: true, compThreshold: -30, satOn: true } }, { ...tone([[0, 0.5, 0], [4, 0.5, 6]], { keepsPitch: true }), clip: "c2" }], from: 0, seconds: 1.6 });
+	t.check(worked.worst < 1e-3 && worked.compared > 40000 && worked.late === 0 && worked.notes.length === 0, "played with effects and at another speed, it is the mix of an export too", `at most ${worked.worst.toExponential(1)} apart (at ${worked.worstAt.toFixed(4)} s), ${worked.late} pieces late, ready ${(worked.lead * 1000).toFixed(0)} ms ahead at least ${JSON.stringify(worked.apart)} ${worked.notes.join(" ")}`);
 
 	const info = await tab.evaluate(() => window.check.describe("media", "sound.mp4"));
 	t.check(info && info.channels >= 1 && Math.abs(info.seconds - 3) < 0.1, "what the sound of a file is like", JSON.stringify(info));
