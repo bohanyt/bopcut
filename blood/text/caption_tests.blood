@@ -94,6 +94,19 @@ test "the same words are not captioned twice, but new captions can take the plac
     assert send_with(mut d, "caption", r#"{"clip":"take","replace":true}"#, TALK).starts_with("A person set caption on the clip \"cap-1\".")
 }
 
+test "two people in one recording: each gets captions of a color, from when they speak" {
+    let c = tall()
+    let first = send_with(mut c, "caption", r##"{"clip":"take","said":[[0,3]],"color":"#7ec8e3"}"##, TALK)
+    assert first.starts_with("ok {\"captions\":2")
+    assert send_with(mut c, "caption", r##"{"clip":"take","said":[[3,9]],"color":"#ffb347"}"##, TALK).starts_with("ok {\"captions\":1")
+    assert texts(c.project) == "0.5-1.5 Halo semua, apa | 1.5-2.6 kabar hari ini? | 4-4.8 Oke."
+    // Anew for one of them: those of the other one stay.
+    assert send_with(mut c, "caption", r##"{"clip":"take","said":[[0,3]],"count":6,"replace":true}"##, TALK).starts_with("ok {\"captions\":1")
+    assert texts(c.project) == "0.5-2.6 Halo semua, apa kabar hari ini? | 4-4.8 Oke."
+    assert send_with(mut c, "caption", r#"{"clip":"take","said":[[3,3.5]]}"#, TALK).starts_with("No word lies in \"said\". Its times are those of the words, of the file, in seconds.")
+    for wrong in ["4", "[]", "[4]", "[[3,1]]", "[[1,2,3]]"] { assert send_with(mut c, "caption", "{\"clip\":\"take\",\"said\":${wrong}}", TALK).starts_with("\"said\" is when one person speaks") }
+}
+
 test "captions follow their recording when it moves, is cut, or gets another speed" {
     let how = timeline.How { fps: tempo.Rate.AT_30, by: .Agent }
     let moved = captioned()

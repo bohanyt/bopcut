@@ -111,7 +111,7 @@ test "a clip too short ends on the last beat it reaches, and one that reaches no
     short[1].trim_end = at(0.0)
     assert cut_to(short.clone(), r#"{"every":4}"#) == "a 0-0.767, b 0.767-1.067, c 1.067-3.267"
     let c = over_song(move short, 0.0, 20.0)
-    assert send(mut c, "cut_to_beats", r#"{"every":4}"#) == r#"ok {"on":2,"off":["b"]}"#
+    assert send(mut c, "cut_to_beats", r#"{"every":4}"#) == r#"ok {"on":2,"end":3.267,"off":["b"]}"#
 }
 
 test "a video shows from the same moment as before, at its speed" {
@@ -141,7 +141,7 @@ test "sound that was taken out of a video is cut with it" {
     let c = over_song([clip_from("a", .Video("x"), 0.0, 1.0), clip_from("b", .Video("y"), 1.0, 1.0)], 0.0, 20.0)
     assert send(mut c, "apart", r#"{"clips":["a","b"]}"#).starts_with("ok ")
     let before = project.save(c.project)
-    assert send(mut c, "cut_to_beats", r#"{"every":4}"#) == r#"ok {"on":2}"#
+    assert send(mut c, "cut_to_beats", r#"{"every":4}"#) == r#"ok {"on":2,"end":3.267}"#
     assert spans(c.project, "main") == "a 0-1.267, b 1.267-3.267"
     let sounds: Vec<str> = []
     for t in c.project.scenes[0].tracks.audio { for x in t.clips { if x.id != "song" { sounds.push("${sec(x.start)}-${sec(x.end())}") } } }

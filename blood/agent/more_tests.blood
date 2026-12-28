@@ -150,7 +150,7 @@ test "clips become one compound clip and come back out of it" {
 
 test "two cameras become one multicam clip, and an angle shows from a time on" {
     let c = with_take()
-    assert send(mut c, "place", r#"{"media":"cam2","duration":10,"from":5,"length":600,"id":"side"}"#) == r#"ok {"clip":"side"}"#
+    assert send(mut c, "place", r#"{"media":"cam2","duration":10,"from":5,"length":600,"id":"side"}"#).starts_with(r#"ok {"clip":"side","note":"It lies over the main track"#)
     let made = send(mut c, "multicam", r#"{"clips":["take","side"],"names":["Wide","Close"]}"#)
     let id = last_compound(c.project)
     assert !id.is_empty() && made.starts_with("ok ")
@@ -209,6 +209,11 @@ test "a clip that the main track takes at another time than it was sent for says
     assert send(mut c, "place", r#"{"media":"two","duration":4,"start":4.5,"id":"two"}"#) == r#"ok {"clip":"two","start":4,"note":"The main track has no gaps, so this starts at 4 s, not at 4.5. To keep your time, make the clip before it longer, or send \"track\" with another track."}"#
     assert send(mut c, "place", r#"{"media":"three","duration":4,"start":8.01,"id":"three"}"#) == r#"ok {"clip":"three"}"#
     assert send(mut c, "place", r#"{"text":"HI","duration":2,"start":20.5,"id":"hi"}"#) == r#"ok {"clip":"hi"}"#
+    // Sent without a time.
+    assert send(mut c, "place", r#"{"media":"four","duration":2,"id":"four"}"#) == r#"ok {"clip":"four","note":"It lies over the main track, from 0 s on. To play after it: \"track\":\"main\",\"start\":12."}"#
+    assert send(mut c, "place", r#"{"media":"over","duration":2,"start":0,"id":"over"}"#) == r#"ok {"clip":"over"}"#
+    assert send(mut c, "place", r#"{"media":"song","kind":"audio","duration":2,"id":"song"}"#) == r#"ok {"clip":"song"}"#
+    assert send(mut c, "place", r#"{"text":"HO","duration":2,"id":"ho"}"#) == r#"ok {"clip":"ho"}"#
 }
 
 test "an image shows as long as it is asked to" {

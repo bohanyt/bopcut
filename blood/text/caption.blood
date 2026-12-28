@@ -16,14 +16,40 @@ priv fn count_of(ask: std.json.DocNode) -> u64 fails { Stop } {
     n.to_u64()
 }
 
+/// The times in which one of several people speaks, from "said". Empty when it is not sent.
+priv fn said_asked(ask: std.json.DocNode) -> Vec<(f64, f64)> fails { Stop } {
+    let out: Vec<(f64, f64)> = []
+    if !feature.has(ask, "said") { return out }
+    let form = "\"said\" is when one person speaks, in seconds as those of the words: {\"said\":[[201,204],[212.3,213]]}."
+    let list = ask.get("said") ?? fail stop(form)
+    if !list.is_array() || list.len() == 0 || list.len() > 5000 { fail stop(form) }
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        if !n.is_array() || n.len() != 2 { fail stop(form) }
+        let from = if n.at(0) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
+        let to = if n.at(1) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
+        if !(from >= 0.0 && to > from) { fail stop(form) }
+        out.push((from, to))
+    }
+    out
+}
+
+/// The words whose middle lies in one of these times.
+priv fn only_said(one: Spoken, said: Vec<(f64, f64)>) -> Spoken {
+    Spoken { file: one.file.clone(), words: [w.clone() for w in one.words if said.any({ x => (w.start + w.end) / 2.0 >= x.0 && (w.start + w.end) / 2.0 <= x.1 })] }
+}
+
 /// The style captions get when nobody names one.
 priv fn usual_style(ask: std.json.DocNode, p: project.Project, frame: project.Size) -> str { chosen_of(wardrobe(ask, p)) ?? (if is_tall(frame) { "bold" } else { "keyword" }) }
 
 /// Makes captions of the words of a recording, all in one step.
 priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
-    check_names(ask, "words clip media timeline count track style fillers replace names", true)?
+    check_names(ask, "words clip media timeline count track style fillers replace names said", true)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let read = spoken_asked(ask, body)?
+    let said = said_asked(ask)?
+    if !said.is_empty() { read = [only_said(one, said) for one in read] }
+    if !said.is_empty() && read.all({ one => one.words.is_empty() }) { fail stop("No word lies in \"said\". Its times are those of the words, ${if field_flag(ask, "timeline")? ?? false { "of the timeline" } else { "of the file" }}, in seconds.") }
     let count = count_of(ask)?
     let voices = voices_of(ask, p, s)?
     let owners: Vec<str> = []
@@ -72,6 +98,8 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     let anew = field_flag(ask, "replace")? ?? false
     let gone: Vec<str> = []
     if anew {
+        // Those of the other times stay: somebody else says them.
+        if !said.is_empty() { old = in_time(s, { c => old.contains(c.id) && cues.any({ cue => c.start.ticks < ticks_of(cue.to) && c.end().ticks > ticks_of(cue.from) }) }) }
         let more = in_the_way(s, name, cues, voices.is_empty(), old)
         old.append_move(more)
         gone = replaced(ask, s, old)?

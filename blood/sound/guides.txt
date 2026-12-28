@@ -45,9 +45,9 @@ You know them better? "at" is every beat in seconds of the song's file, "bar" th
 {"do":"sound.beats","clip":"song","at":[0.5,1,1.5,2,2.5,3,3.5,4,4.5,5],"bar":0}
 "off":true forgets them.
 == sound.cut_to_beats
-Clips that follow each other on one track get shorter or longer, so that each cut is on a beat. The song needs its beats first: sound.beats.
+Each of the clips then plays "every" beats, one after the other, so that all cuts are on the beat. It gets shorter or longer for that: 8 clips and "every":2 at 120 a minute are 8 seconds. Place the clips on main first, one per piece. The song needs its beats: sound.beats.
 {"do":"sound.cut_to_beats","clips":["take","a2","a3"],"every":4,"ripple":true}
-"every": 1 for each beat, 2, 4 for each bar, or 8. "ripple":true moves what comes after along. Without "clips" it is all of the main track.
+"every": 1, 2, 4 (a bar) or 8. "ripple":true moves what comes after along. Without "clips" it is all of the main track.
 == sound.snap
 The beat or word nearest to a time, to put a clip or a cut there. "reach" is how far to look, in seconds (0.25 when left out).
 {"do":"sound.snap","at":2.4,"reach":0.5}
