@@ -240,19 +240,20 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 }
 {
 	const wave = [{ who: "ann", do: "wave", when: 0.5 }];
+	// Each begins in its turn: a refusal nobody waits for yet ends the run.
 	const reasons = [
-		["a wave before the clip is there", act([model("ann", "plain.glb", {}, { start: 3, seconds: 1 })], wave), /^This cannot be acted\. actions\[0\]: wave goes from 0\.5 to [\d.]+ s, and the clip of ann is there from 3 to 4 s\.$/],
-		["and one after it", act([model("ann", "plain.glb", {}, { start: 0, seconds: 1 }), ben], [{ ...wave[0], when: 2 }]), /wave begins at 2 s, and the clip of ann is there from 0 to 1 s/],
-		["one without joints", act([model("ann", "dice.glb")], wave), /^"ann" cannot act: /],
-		["one who lies", act([model("ann", "plain.glb", { turnX: 80 })], wave), /^"ann" leans or lies\. Stand them upright first\.$/],
-		["one who is attached to a clip", act([{ ...ann, attachedTo: { to: ["ben"] } }, ben], wave), /^"ann" is attached to another clip/],
-		["a thing the file has not", act([ann], [{ who: "ann", do: "take-out", what: "Phone", when: 1 }]), /has no Phone to hold/],
-		["a thing with fields it has not", act([ann], wave, { things: [{ name: "Key", model: "dice.glb", hue: 3, grip: "teeth" }] }), /things\[0\] has no hue: .*things\[0\]\.grip: pinch /],
-		["a thing whose name is taken", act([ann], wave, { things: [{ name: "Ann", model: "dice.glb" }] }), /things\[0\]\.name: Ann is in this scene already/],
-		["somebody who is not there", act([ann], [{ who: "ann", do: "tap", at: "cid", when: 1 }]), /cid/],
+		["a wave before the clip is there", () => act([model("ann", "plain.glb", {}, { start: 3, seconds: 1 })], wave), /^This cannot be acted\. actions\[0\]: wave goes from 0\.5 to [\d.]+ s, and the clip of ann is there from 3 to 4 s\.$/],
+		["and one after it", () => act([model("ann", "plain.glb", {}, { start: 0, seconds: 1 }), ben], [{ ...wave[0], when: 2 }]), /wave begins at 2 s, and the clip of ann is there from 0 to 1 s/],
+		["one without joints", () => act([model("ann", "dice.glb")], wave), /^"ann" cannot act: /],
+		["one who lies", () => act([model("ann", "plain.glb", { turnX: 80 })], wave), /^"ann" leans or lies\. Stand them upright first\.$/],
+		["one who is attached to a clip", () => act([{ ...ann, attachedTo: { to: ["ben"] } }, ben], wave), /^"ann" is attached to another clip/],
+		["a thing the file has not", () => act([ann], [{ who: "ann", do: "take-out", what: "Phone", when: 1 }]), /has no Phone to hold/],
+		["a thing with fields it has not", () => act([ann], wave, { things: [{ name: "Key", model: "dice.glb", hue: 3, grip: "teeth" }] }), /things\[0\] has no hue: .*things\[0\]\.grip: pinch /],
+		["a thing whose name is taken", () => act([ann], wave, { things: [{ name: "Ann", model: "dice.glb" }] }), /things\[0\]\.name: Ann is in this scene already/],
+		["somebody who is not there", () => act([ann], [{ who: "ann", do: "tap", at: "cid", when: 1 }]), /cid/],
 	];
 	for (const [what, work, wanted] of reasons) {
-		const reason = await said(work);
+		const reason = await said(work());
 		check(wanted.test(reason), what, reason);
 	}
 }
