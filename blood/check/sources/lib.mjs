@@ -24,7 +24,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/ja
 
 /**
  * Serves `blood/` at `/`, the folder SCRATCH at `/scratch/` and the file-reading package at `/packages/`.
- * A request with `Range` gets that part only. `asked` counts, for each path, the requests and the bytes read
+ * A request with `Range` gets that part only, and a `PUT` to `/scratch/out/<name>` writes that file. `asked` counts, for each path, the requests and the bytes read
  * for them until the asker hung up.
  */
 export function serve() {
@@ -41,6 +41,17 @@ export function serve() {
 		} else if (name.startsWith("/packages/") && packages) {
 			base = packages;
 			file = path.join(packages, name.slice(10));
+		}
+		// A check hands over a file it made: it is kept in SCRATCH/out, where the checks after it can read it.
+		if (request.method === "PUT" && /^\/scratch\/out\/[\w.-]+$/.test(name)) {
+			const parts = [];
+			request.on("data", (part) => parts.push(part));
+			request.on("end", () => {
+				fs.mkdirSync(path.join(scratch, "out"), { recursive: true });
+				fs.writeFileSync(file, Buffer.concat(parts));
+				response.writeHead(204).end();
+			});
+			return;
 		}
 		if (!path.resolve(file).startsWith(path.resolve(base) + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
 			response.writeHead(404).end();
