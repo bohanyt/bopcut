@@ -85,7 +85,7 @@ priv fn words_known() -> Vec<Word> {
         word("No sounds yet. Drop a file here.", "Belum ada suara. Taruh file di sini."), word("off", "mati")
         word("Volume", "Volume"), word("No sound", "Tanpa suara"), word("Fade in", "Masuk pelan"), word("Fade out", "Keluar pelan")
         word("Pitch", "Tinggi nada"), word("Loudness", "Keras suara"), word("Clean voice", "Jernihkan suara")
-        word("As loud as a voice", "Sekeras suara orang"), word("As loud as music", "Sekeras musik")
+        word("Quieter while somebody speaks", "Pelankan saat ada yang bicara"), word("As loud as a voice", "Sekeras suara orang"), word("As loud as music", "Sekeras musik")
         word("Effects", "Efek"), word("On", "Nyala"), word("Style", "Gaya"), word("Earlier", "Lebih awal"), word("Later", "Lebih akhir")
         word("Take out", "Buang"), word("Add an effect", "Tambah efek"), word("Take out all effects", "Buang semua efek")
         word("Use on the track's other clips", "Pakai di klip lain di trek ini")

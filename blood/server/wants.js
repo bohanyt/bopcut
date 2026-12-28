@@ -10,7 +10,7 @@
 //   words    the words of that file, as [{"text","start","end"}] in seconds of the file
 //   gone     the ids of the project's files that are not where they were
 //   files    the project's files with a picture, as [{"id","width","height"}]
-//   media    every file of the project as "media": [{"id","name","missing","width","height","silent"}],
+//   media    every file of the project as "media": [{"id","name","kind","length","missing","width","height","silent"}],
 //            "missing" for one that is not where it was, "silent" for a video without sound
 //   spoken   the words of every file that has some, as "words": {"take-1":[["so",0.5,0.8]]}
 //

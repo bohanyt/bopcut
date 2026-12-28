@@ -16,7 +16,7 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.copy` | `from`; clips | The effects of one clip for others, or for the rest of its track |
 | `sound.clean` | clips; `measured`, `try`, `once` | Gate, equalizer, compressor and de-esser for a voice, and its loudness, in one step |
 | `sound.normalize` | `measured`; clips, `to`, `once` | One loudness for several clips: `"voice"` (-16 LUFS, the usual), `"music"` (-14) or a number |
-| `sound.duck` | clips; `speech`, `amount`, `attack`, `release`, `off` | Music down while somebody speaks: at the times in `speech`, or at the words of the captions |
+| `sound.duck` | clips; `speech`, `amount`, `attack`, `release`, `off` | Music down while somebody speaks: at the times in `speech`, else at the words of the captions, else at the words of the recordings that are heard (`media.words`) |
 | `sound.beats` | `clip`; `at`, `bar`, `hidden`, `off` | Keeps the beats of a song; without them it says when they are |
 | `sound.cut_to_beats` | `clips`, `every`, `ripple` | Clips one after another, each until a beat |
 | `sound.snap` | `at`; `to`, `reach`, `clip` | The nearest beat, word, clip end or note |
@@ -54,7 +54,7 @@ A track has the same settings of effects in its `audioFx`. The project keeps the
 
 `sound.panel`, `sound.press`, `sound.typed` and `sound.drop` are for the page (`contracts/features.md`, "A panel"), not for agents. Every press is the step of a message above, as a person's.
 
-- **In the bin:** a tile for each sound of the project, to press or to drag onto the timeline. The files come as `"media"`: `[{"id","name","length","width","missing"}]`, where one with a `width` is no sound. Without that list it shows the sounds that clips play. A tile without a `length` is grey: a clip needs one.
+- **In the bin:** a tile for each sound of the project, to press or to drag onto the timeline. The server gives the files (`wants.txt`). Without them it shows the sounds that clips play. A tile without a `length` is grey: a clip needs one.
 - **In the settings,** while a selected clip has a sound: volume, no sound, fades, pitch, clean voice, loudness, each effect with its styles and settings, beats. The parts are those of the first selected clip; a change goes to all of them, and one of an effect to those that have it. The slider of a volume with keys moves all its keys.
 
 **What has to be heard first.** "Clean voice", the two of loudness and "Find the beats" change nothing yet. They answer
@@ -63,7 +63,7 @@ A track has the same settings of effects in its `audioFx`. The project keeps the
 {"needs":["measured"],"clips":["a"],"settings":{"a":{"gateOn":true}},"send":{"do":"sound.clean","scene":"s","clips":["a"],"person":true}}
 ```
 
-The page hears `clips` (`web/sound/README.md`: `measure.loudness`, `measure.beats`), with the effects of `settings` in place of their own when it is there, and sends `send` with the result: `"measured":{"a":-23.4}`, or for `"needs":["beats"]` the `"at"` and `"bar"`. When that answers `"measure"`, it measures again as under "Measuring" and sends once more.
+The page hears `clips` (`web/sound/README.md`: `measure.loudness`, `measure.beats`), with the effects of `settings` in place of their own when it is there, and sends `send` with the result: `"measured":{"a":-23.4}`, or for `"needs":["beats"]` the `"at"` and `"bar"`. With `"needs":[]` there is nothing to hear: `send` goes out as it is, and the server fills in what it lacks. When the answer has `"measure"`, it measures again as under "Measuring" and sends once more.
 
 ## Own values
 

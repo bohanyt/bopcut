@@ -136,6 +136,24 @@ test "music goes down before a voice and comes back after it" {
     assert ducked([Span { from: 12.0, to: 13.0 }], -12.0, 0.15, 0.5, 0.0, 10.0) == ""
 }
 
+test "without captions ducking takes the words of the recordings, where they are heard" {
+    let c = talk()
+    // `b` begins at 10 s of the timeline and at 0 of the file: a word at 2 is heard twice, one at 7 only in `a`.
+    let words = r#"{"clip":"song","words":{"rec":[["so",2,2.5],["this",2.5,3],["works",7,7.5]],"tune":[["la",0,1]]}}"#
+    assert send(mut c, "duck", words) == r#"ok {"clip":"song","keys":13}"#
+    assert keys_line(c.project, "song") == "0:0 1.85:0 2:-12 3:-12 3.5:0 6.85:0 7:-12 7.5:-12 8:0 11.85:0 12:-12 13:-12 13.5:0"
+    let _ = send(mut c, "mute", r#"{"clip":"a"}"#)
+    assert send(mut c, "duck", words) == r#"ok {"clip":"song","keys":5}"# && keys_line(c.project, "song") == "0:0 11.85:0 12:-12 13:-12 13.5:0"
+    // Twice as fast, a word is heard in half the time.
+    let fast = talk()
+    fast.project.scenes[0].tracks.main.clips[1].hidden = true
+    fast.project.scenes[0].tracks.main.clips[0].retime = .Some(project.Retime { rate: 2.0 })
+    assert send(mut fast, "duck", words).starts_with("ok ") && keys_line(fast.project, "song").contains("1:-12 1.5:-12")
+    // Who sends the times is right.
+    assert send(mut fast, "duck", r#"{"clip":"song","speech":[[4,5]],"words":{"rec":[["so",2,2.5]]}}"#).starts_with("ok ") && keys_line(fast.project, "song") == "0:0 3.85:0 4:-12 5:-12 5.5:0"
+    assert send(mut c, "duck", r#"{"clip":"song","words":{}}"#).ends_with("or the words of the recording once with media.words.")
+}
+
 test "ducking listens to the captions, or to the times it is sent, and can be taken away" {
     let c = talk()
     assert send(mut c, "duck", r#"{"clip":"song"}"#).starts_with("Nobody speaks here that this scene knows of. Send \"speech\"")

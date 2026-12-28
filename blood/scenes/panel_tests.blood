@@ -34,7 +34,7 @@ test "the tab lists the cuts, and what the open one can be" {
     let main = shown(c, r#"{"place":"bin","clips":["a"],"at":0,"lang":"en"}"#)
     assert main == "|text cuts=title|button open:s=now|space made=|button new=|button empty=|field name=Main|text size=title|button size:9:16=|button size:16:9=now|button size:1:1=|button size:4:5=|number width=1920|number height=1080|button fill=|button whole=|text cover=title|button cover:same=|"
     assert shown(c, r#"{"place":"settings","clips":["a"],"at":0}"#) == "||"
-    assert push(mut c, "new").starts_with("ok ") && push(mut c, "open:cut1").starts_with("ok ")
+    assert push(mut c, "new").starts_with("ok ") && push(mut c, "open:s").starts_with("ok ") && push(mut c, "open:cut1").starts_with("ok ")
     let cut = shown(c, r#"{"place":"bin","clips":[],"at":0,"lang":"id"}"#)
     assert cut.starts_with("|text cuts=title|button open:s=|button open:cut1=now|") && cut.contains("|button delete=|")
     // The one that is open already.
@@ -44,12 +44,12 @@ test "the tab lists the cuts, and what the open one can be" {
 test "each press is one step of a person, and undo gives the bytes of before" {
     let c = talk()
     let before = project.save(c.project)
-    assert push(mut c, "empty").starts_with("ok ") && push(mut c, "open:cut1").starts_with("ok ") && c.project.current_scene == "cut1"
+    assert push(mut c, "empty").starts_with("ok ") && c.project.current_scene == "cut1"
     assert wrote(mut c, "name", "Short") == "ok" && push(mut c, "size:9:16").starts_with("ok ") && wrote(mut c, "width", "1000") == "ok"
     assert frame_of(c.project, scene_in(c.project, "cut1")) == project.Size { width: 1000.0, height: 1920.0 }
     assert wrote(mut c, "width", "1000") == "same" && wrote(mut c, "width", "3.5").starts_with("Send \"width\"") && wrote(mut c, "other", "1") == "unknown"
     assert push(mut c, "delete").starts_with("ok ") && c.project.scenes.len() == 1
-    for _i in 0..6 { let _ = try c.undo(.Strict) }
+    for _i in 0..5 { let _ = try c.undo(.Strict) }
     assert project.save(c.project) == before
 }
 

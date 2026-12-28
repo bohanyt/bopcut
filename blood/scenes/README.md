@@ -11,12 +11,12 @@ A field of the wrong kind is refused by its name. A number or a switch in quotes
 | `scenes.kinds` | | What can be made, and the sizes with a name |
 | `scenes.read` | | Every cut and compound clip, a line each |
 | `scenes.open` | `scene` | The scene that messages without `scene` are about, and that an interface shows |
-| `scenes.new` | `name`, `from`, `size` or `width` and `height`, `empty` | Another cut: a copy of one, or empty |
+| `scenes.new` | `name`, `from`, `size` or `width` and `height`, `empty`, `open` | Another cut: a copy of one, or empty. A person is in it then. For an agent the open cut stays open, `"open"` in the answer says which, and `"open":true` opens the new one |
 | `scenes.size` | `scene`; `size` or `width` and `height` | The frame: `9:16` (`tall`), `16:9` (`wide`), `1:1` (`square`), `4:5` (`post`), or pixels |
 | `scenes.rename` | `scene`, `name` | Names a cut, or a compound clip and all that show it |
 | `scenes.delete` | `scene` | Takes a cut away, with the insides nothing else shows |
 | `scenes.fill` | `sizes` (width and height by file, `{"rec":[1920,1080]}`); `clip`, `on` | Pictures of the main track, or every camera of a multicam clip, cover the frame; `"on":false` shows them whole |
-| `scenes.cover` | `at`; `lines`, `frame`, `name`, `clip`, `picture`, `subject` | A cover as a cut of its own |
+| `scenes.cover` | `at`; `lines`, `frame`, `name`, `clip`, `picture`, `subject`, `open` | A cover as a cut of its own, opened as `scenes.new` does |
 | `scenes.cover_source` | `at`; `clip` | Which file a cover at this time takes its picture from, and where in it |
 | `scenes.subject` | `scene`, `subject` | Puts the person in a cover that is there already |
 | `scenes.compound` | `clips`; `name` | Several clips as one |

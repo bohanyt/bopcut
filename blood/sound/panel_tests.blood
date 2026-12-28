@@ -97,6 +97,15 @@ test "what has to be heard first comes back with the message to send then" {
     assert push(mut c, "song", "forgetBeats").starts_with("ok ") && shown(c, at_settings("song", "")).contains("|button findBeats=|")
 }
 
+test "music makes way with a switch: the page only sends the message, so that the server fills in the words" {
+    let c = talk()
+    assert shown(c, at_settings("song", "")).contains("|switch duck=|") && !shown(c, at_settings("a", "")).contains("duck")
+    assert push(mut c, "song", "duck") == r#"{"needs":[],"clips":["song"],"send":{"do":"sound.duck","scene":"s","clips":["song"],"person":true}}"#
+    assert send(mut c, "duck", r#"{"clips":["song"],"person":true,"words":{"rec":[["so",2,2.5]]}}"#).starts_with("ok ")
+    assert shown(c, at_settings("song", "")).contains("|switch duck=on|")
+    assert push(mut c, "song", "duck").starts_with("ok ") && keys_line(c.project, "song") == "no keys"
+}
+
 test "the volume of a clip with keys moves all of them" {
     let c = talk()
     assert send(mut c, "duck", r#"{"clip":"song","speech":[[2,4]],"amount":-12}"#).starts_with("ok ")

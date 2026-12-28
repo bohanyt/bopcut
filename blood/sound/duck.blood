@@ -76,6 +76,40 @@ priv fn spoken(s: project.Scene, music: Vec<str>) -> Vec<Span> {
     out
 }
 
+/// When somebody speaks, from the words of the recordings: `"words"`, which the server fills in (`wants.txt`), by the id
+/// of the file and in its seconds. Of the clips that are heard, but not of `music`.
+priv fn said_in(ask: std.json.DocNode, s: project.Scene, music: Vec<str>) -> Vec<Span> {
+    let out: Vec<Span> = []
+    let files = ask.get("words") ?? return out
+    if !files.is_object() { return out }
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        if t.muted || t.hidden { continue }
+        for c in t.clips {
+            if c.hidden || !is_heard(c) || music.contains(c.id) || c.params.flag("muted") == Option.Some(true) { continue }
+            let list = files.get(source_of(c)) ?? continue
+            if !list.is_array() { continue }
+            let speed = picture.Speed.new(c.retime, c.trim_start)
+            let items = list.elems()
+            while items.next(list) is .Some(item) {
+                // `["so",0.5,0.8]`
+                let word: Vec<f64> = []
+                let parts = item.elems()
+                while parts.next(item) is .Some(part) { if part.as_f64() is .Some(x) { word.push(x) } }
+                if word.len() != 2 { continue }
+                let first = speed.clip_at(word[0] * tempo.SECOND.to_f64())
+                let last = speed.clip_at(word[1] * tempo.SECOND.to_f64())
+                let length = c.duration.ticks.to_f64()
+                // Backwards the end of a word comes first.
+                let from = std.f64.max(std.f64.min(first, last), 0.0)
+                let to = std.f64.min(std.f64.max(first, last), length)
+                if to > from { out.push(Span { from: c.start.add(tempo.Time.nearest(from)).to_seconds(), to: c.start.add(tempo.Time.nearest(to)).to_seconds() }) }
+            }
+        }
+    }
+    out
+}
+
 /// `"speech"`: when somebody speaks, in seconds of the timeline.
 priv fn speech_in(ask: std.json.DocNode) -> Vec<Span> fails { No } {
     let wrong = "\"speech\" is when somebody speaks, in seconds of the timeline, as {\"speech\":[[0.5,3.2],[4,7.1]]}."
@@ -131,7 +165,8 @@ priv fn duck(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         release: number_from(ask, "release", 0.0, 10.0, " seconds")? ?? 0.5
     }
     let speech = if feature.has(ask, "speech") { speech_in(ask)? } else { spoken(s, picked.ids) }
-    if speech.is_empty() { fail no("Nobody speaks here that this scene knows of. Send \"speech\" with the times in seconds, as {\"speech\":[[0.5,3.2],[4,7.1]]}.") }
+    if speech.is_empty() && !feature.has(ask, "speech") { speech = said_in(ask, s, picked.ids) }
+    if speech.is_empty() { fail no("Nobody speaks here that this scene knows of. Send \"speech\" with the times in seconds, as {\"speech\":[[0.5,3.2],[4,7.1]]}, or the words of the recording once with media.words.") }
     let count: u64 = 0
     for id in picked.ids {
         let c = s.clip(id) ?? continue

@@ -185,6 +185,15 @@ priv fn level_of(c: project.Clip) -> f64 {
 
 priv fn is_muted(c: project.Clip) -> bool { c.params.flag("muted") ?? false }
 
+/// Whether `sound.duck` made the keys of its volume.
+priv fn is_ducked(c: project.Clip) -> bool {
+    for a in c.animations {
+        if a.path != "volume" { continue }
+        if a.channels is .One(channel) { return channel.keys.any({ k => k.id.contains("-duck-") }) }
+    }
+    false
+}
+
 /// The number all these clips have.
 priv fn shared(clips: Vec<project.Clip>, of: project.Clip -> f64) -> Option<f64> {
     let first = of(clips[0])
@@ -210,6 +219,7 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, c
     if plain_clips { sheet.button("clean", "Clean voice", "", !clips.any({ c => is_library(c) })) }
     sheet.button("loud:voice", "As loud as a voice", "", true)
     sheet.button("loud:music", "As loud as music", "", true)
+    if clips.all({ c => c.content is .Sound(_) }) { sheet.toggle("duck", "Quieter while somebody speaks", clips.all({ c => is_ducked(c) })) }
     if plain_clips { effect_parts(mut sheet, s, clips) }
     if clips.len() == 1 && !source_of(clips[0]).is_empty() { beat_parts(mut sheet, p, clips[0]) }
 }
@@ -238,7 +248,7 @@ priv fn effect_parts(mut sheet: Sheet, s: project.Scene, clips: Vec<project.Clip
     let more: Vec<str> = []
     for id in USUAL {
         if chain.contains(id) { continue }
-        if id == "fx" { for kind in ["muffled", "echo", "radio", "robot"] { more.push(kind.clone()) } } else { more.push(effect_of(id).title) }
+        if id == "fx" { for kind in ["muffled", "echo", "radio", "robot"] { more.push(kind.clone()) } } else { more.push(effect_of(id).title.clone()) }
     }
     if !more.is_empty() { sheet.choice("add", "Add an effect", "", more) }
     if chain.is_empty() { return }

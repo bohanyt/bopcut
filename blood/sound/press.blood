@@ -34,6 +34,7 @@ priv fn again(p: project.Project, name: str, v: feature.Values) -> feature.Reply
         "clear" => clear(doc.root(), p)?,
         "copy" => copy(doc.root(), p)?,
         "beats" => beats(doc.root(), p)?,
+        "duck" => duck(doc.root(), p)?,
         _ => .Unknown,
     }
     done
@@ -89,7 +90,7 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     if rest_after(key, "loud:") is .Some(level) {
         let v = order_for("normalize", s, ids)
         v.text("to", level)
-        return needs("measured", ids, "", v)
+        return needs(["measured"], ids, "", v)
     }
     if rest_after(key, "on:") is .Some(id) {
         let v = order_for("effect", s, having(s, ids, id))
@@ -124,7 +125,15 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
             // What the meter has to hear: the clip with its new effects.
             let new = feature.Values.new()
             for one in clips { new.json(one.id, params_json(cleaned(one.params))) }
-            needs("measured", ids, new.done(), order_for("clean", s, ids))
+            needs(["measured"], ids, new.done(), order_for("clean", s, ids))
+        }
+        "duck" => {
+            let v = order_for("duck", s, ids)
+            if clips.all({ one => is_ducked(one) }) {
+                v.flag("off", true)
+                return again(p, "duck", v)?
+            }
+            needs([], ids, "", v)
         }
         "clear" => again(p, "clear", order_for("clear", s, ids))?,
         "copy" => {
@@ -134,7 +143,7 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
             v.flag("person", true)
             again(p, "copy", v)?
         }
-        "findBeats" => needs("beats", [c.id.clone()], "", beats_order(s, c)),
+        "findBeats" => needs(["beats"], [c.id.clone()], "", beats_order(s, c)),
         "showBeats" => {
             let found = beats_for(p, c) ?? return .Unknown
             let v = beats_order(s, c)
@@ -159,10 +168,11 @@ priv fn beats_order(s: project.Scene, c: project.Clip) -> feature.Values {
     v
 }
 
-/// The page has to hear the clips first. `settings` are the ones to hear them with, when they are not their own.
-priv fn needs(what: str, ids: Vec<str>, settings: str, send: feature.Values) -> feature.Reply {
+/// The page has to hear the clips first, or with an empty list only to send the message: the server fills it in.
+/// `settings` are the ones to hear them with, when they are not their own.
+priv fn needs(what: Vec<str>, ids: Vec<str>, settings: str, send: feature.Values) -> feature.Reply {
     let v = feature.Values.new()
-    v.json("needs", list_json([what.clone()]))
+    v.json("needs", list_json(what))
     v.json("clips", list_json(ids))
     if !settings.is_empty() { v.json("settings", settings) }
     v.json("send", send.done())

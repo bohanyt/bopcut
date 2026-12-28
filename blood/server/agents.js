@@ -486,6 +486,8 @@ export class Agents {
 			filled.media = (bin.files ?? []).map((one) => ({
 				id: one.id,
 				name: one.name,
+				kind: one.kind,
+				...(one.duration > 0 && { length: one.duration }),
 				...(gone.includes(one.id) && { missing: true }),
 				...(one.width > 0 && one.height > 0 && { width: one.width, height: one.height }),
 				...(one.kind === "video" && one.audio === 0 && { silent: true }),

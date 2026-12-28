@@ -47,7 +47,7 @@ test "of a video it asks for the frame first, then it makes a cut of its own" {
     assert asked.starts_with(r#"{"needs":["picture"],"media":"rec","kind":"video","name":"a","time":13}"#) && c.project.scenes.len() == 1
     let before = project.save(c.project)
     let said = send(mut c, "cover", r#"{"at":1.5,"lines":["HE SAID","NO"],"picture":{"media":"still","width":1920,"height":1080}}"#)
-    assert said == r#"ok {"scene":"cover1","name":"Cover","width":1920,"height":1080,"time":13,"clips":["picture","line1","line2"]}"#
+    assert said.starts_with(r#"ok {"scene":"cover1","name":"Cover","width":1920,"height":1080,"time":13,"clips":["picture","line1","line2"],"open":"s","note":"Not opened:"#)
     assert tracks_line(c.project, "cover1") == "Line 1: line1 0-5; Line 2: line2 0-5; Main: picture 0-5"
     assert place(c.project, "cover1", "picture") == "" && clip_of(c.project, "cover1", "picture").effects.is_empty()
     let keys: Vec<str> = ["content", "fontSize", "color", "textAlign", "fit.width", "fit.lines", "transform.positionX", "transform.positionY"]

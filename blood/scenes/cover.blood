@@ -340,7 +340,9 @@ priv fn cover(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     v.number("height", frame.height)
     v.number("time", shot.time.to_seconds())
     v.json("clips", list_json(made))
-    answer(ask, p, "Cover", [.InsertScene { scene: Box.new(move out), before: .None }], v)?
+    let edits: Vec<project.Edit> = [.InsertScene { scene: Box.new(move out), before: .None }]
+    opened(ask, p, new_id, mut edits, mut v)?
+    answer(ask, p, "Cover", move edits, v)?
 }
 
 /// `scenes.subject`: puts the person that was cut out in a cover that is there already.
