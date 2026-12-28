@@ -1,4 +1,4 @@
-/// What moves by itself: rules, following another clip, in and out animations, shakes, zooms and attached clips.
+/// What moves by itself: rules, following another clip, in and out animations, shakes and zooms.
 namespace animation
 
 test "a sway swings around the value, and around keyframes" {
@@ -271,16 +271,11 @@ test "a zoom to a point: on a clip, and as a layer under the texts" {
     assert project.save(c.project) == before
 }
 
-test "an attached clip goes with another one, and stays where it is when let go" {
+test "attach and detach are messages of place" {
     let c = project.Client.alone(film())
-    let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","keys":[[0,0],[4,400]]}"#)
-    assert send(mut c, "attach", r#"{"clips":["hook","dot"],"to":"box"}"#) == r#"ok {"clips":["hook","dot"]}"#
-    assert send(mut c, "read", r#"{"clip":"hook"}"#).contains("  goes with box")
-    assert send(mut c, "attach", r#"{"clip":"box","to":"hook"}"#) == "A clip can't be attached to itself, also not by way of others. Send another \"to\"."
-    // Attached at 1 s, where it was in its own place; it is let go two seconds later.
-    assert send(mut c, "detach", r#"{"clip":"hook","at":3}"#) == r#"ok {"clip":"hook"}"#
-    assert near(at(c, "hook", "x", 0.0), 200.0)
-    assert send(mut c, "detach", r#"{"clip":"hook"}"#) == "\"hook\" is not attached to a clip. Leave it out."
+    assert send(mut c, "attach", r#"{"clips":["hook","dot"],"to":"box","at":1.5}"#) == r#"animation.attach is place.attach now. Send {"do":"place.attach","clips":["hook","dot"],"to":"box","at":1.5}."#
+    assert send(mut c, "detach", r#"{"clip":"hook"}"#) == r#"animation.detach is place.detach now. Send {"do":"place.detach","clip":"hook"}."#
+    assert send(mut c, "attach", "{}") == r#"animation.attach is place.attach now. Send {"do":"place.attach","clip":"a1","to":"b1"}."#
 }
 
 test "the list says what there is, and what a clip has" {

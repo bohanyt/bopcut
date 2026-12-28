@@ -63,6 +63,8 @@ priv fn nudge(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
 
 The same call on the same project must give the same answer: no clock, no random numbers, nothing kept between calls. A host plays its journal again after a trap and has to arrive at the same project. Nothing a caller sends may trap: check a number before it is used as an index or added to a time.
 
+Every message is also sent at random: `check/random/run.mjs` takes the messages and their fields from the tables of the README of the package (those that begin with "Message" or "Operation"), its `guides.txt` and the refusals, and sends them as a person and two agents to one project with every kind of clip. No package has to say anything for it. What it finds names a seed: `CORE_WASM=core.wasm node check/random/run.mjs SEED`.
+
 Times are ticks, 120,000 a second.
 
 ## The four answers
