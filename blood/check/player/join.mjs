@@ -78,6 +78,38 @@ test("a 3D space is left to who draws it, and counted", () => {
 	assert.equal(other.left.spaces, 0);
 });
 
+test("an image in a box is cut to it, or stands whole in its middle", () => {
+	const settings = (of) => ({ get: (name, rest) => of[name] ?? rest, has: (name) => name in of, all: () => of });
+	const look = { x: 5, y: 0, turn: 0, scaleX: 1, scaleY: 1, opacity: 1, effects: [], masks: [] };
+	const layer = { source: "image", name: "photo", width: 300, height: 300, blend: "normal", look, motion: [], settings: settings({ "box.shape": 1, "box.fit": "cover" }) };
+	const read = { width: 640, height: 360, isSpace: false, background: null, items: [{ kind: "layer", layer }] };
+	const image = { width: 600, height: 200 };
+	const boxes = new Join({ layer: () => ({ image, slot: "photo", version: 3 }) });
+	const one = () => boxes.frame(read).items[0].layer;
+	let got = one();
+	assert.deepEqual([...got.size], [300, 300]);
+	assert.deepEqual([got.source.image, got.source.slot, got.source.version], [image, "photo", 3]);
+	assert.deepEqual(got.source.crop.map((v) => Number(v.toFixed(6))), [0.333333, 0, 0.333333, 1]);
+	image.height = 1200;
+	assert.deepEqual(one().source.crop, [0, 0.25, 1, 0.5]);
+	image.height = 200;
+	layer.settings = settings({ "box.shape": 1, "box.fit": "contain" });
+	got = one();
+	assert.deepEqual([...got.size], [300, 300]);
+	const inside = got.source.frame;
+	assert.deepEqual([inside.width, inside.height, inside.background, inside.items.length], [300, 300, null, 1]);
+	assert.deepEqual([...inside.items[0].layer.size], [300, 100]);
+	assert.equal(inside.items[0].layer.source.image, image);
+	assert.equal(got.looks[0].x, 5);
+	assert.equal(inside.items[0].layer.looks[0].x, 0);
+	const before = boxes.made;
+	assert.equal(one().source.frame, inside);
+	assert.equal(boxes.made, before);
+	// Without a box it is as before.
+	layer.settings = settings({});
+	assert.equal(one().source.crop, undefined);
+});
+
 test("a layer without a picture is left out, and counted", () => {
 	const [memory, at] = inMemory(all[0].cells);
 	const none = new Join({ layer: () => null, picture: () => null });

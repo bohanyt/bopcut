@@ -47,11 +47,17 @@ export class Join {
 	left = { sources: 0, spaces: 0 };
 	#sources;
 	#of = new WeakMap();
+	/** The frame of the reader whose layers are joined now. */
+	#within = null;
 
 	/**
 	 * `sources` says where pictures come from. Each answers a source of the drawer (`{ image, slot, version }`,
 	 * `{ texture }`, `{ pixels }`, `{ color }`) or nothing when there is none yet:
-	 *   layer(layer)     for a layer of the reader: its `source`, `name`, `time`, `settings`, `typed`, `words` … say what
+	 *   begin()          is told that a frame begins, before anything of it is asked
+	 *   layer(layer, frame)  for a layer of the reader: its `source`, `name`, `time`, `settings`, `typed`, `words` … say
+	 *                    what; `frame` is the frame of the reader it stands in. Where the frame does not say how large
+	 *                    the layer is, as for a text, the source says it: `size`, in pixels of that frame.
+	 *                    A source that says a size is drawn at that size in any case
 	 *   picture(picture) for a picture of a blurred background: `kind`, `name`, `time`
 	 *   space(frame, layer)  for a frame whose layers stand in one 3D space; `layer` is the compound clip it is, or null
 	 *   lut(mediaId)     is told each colour table an effect names
@@ -65,6 +71,7 @@ export class Join {
 		this.stamp++;
 		this.left.sources = 0;
 		this.left.spaces = 0;
+		this.#sources.begin?.();
 		return this.#frame(read, null);
 	}
 
@@ -98,10 +105,14 @@ export class Join {
 			return f;
 		}
 		f.background = this.#background(read, f);
+		const outside = this.#within;
 		for (const item of read.items) {
+			// A compound clip among the items joins its own frame; after it this one goes on.
+			this.#within = read;
 			const out = this.#item(item);
 			if (out) f.items.push(out);
 		}
+		this.#within = outside;
 		return f;
 	}
 
@@ -152,12 +163,17 @@ export class Join {
 			source = this.#sources.space?.(read.frame, read) ?? null;
 			if (!source) this.left.spaces++;
 		} else {
-			source = this.#sources.layer?.(read) ?? null;
+			source = this.#sources.layer?.(read, this.#within) ?? null;
 			if (!source) this.left.sources++;
 		}
 		if (!source && !always) return null;
 		layer.source = source ?? NOTHING;
-		if (read.width === null || read.height === null) layer.size = undefined;
+		const shape = read.source === "image" && source?.image ? read.settings?.get("box.shape", null) : null;
+		const isBoxed = shape > 0 && read.width > 0 && read.height > 0;
+		if (isBoxed) layer.source = this.#boxed(layer, source, read);
+		// A source that says its size is drawn at that size: a text, or a shape whose line reaches out of its box.
+		if (source?.size && !isBoxed) layer.size = source.size;
+		else if (read.width === null || read.height === null) layer.size = undefined;
 		else {
 			layer.box[0] = read.width;
 			layer.box[1] = read.height;
@@ -170,6 +186,31 @@ export class Join {
 		layer.looks.push(this.#look(read.look));
 		for (const look of read.motion) layer.looks.push(this.#look(look));
 		return layer;
+	}
+
+	/** An image that stands in a box of another shape, in its middle: cut off at the edges, or whole. */
+	#boxed(layer, source, read) {
+		const { image } = source;
+		const own = (image.displayWidth ?? image.naturalWidth ?? image.width) / (image.displayHeight ?? image.naturalHeight ?? image.height);
+		const shape = read.width / read.height;
+		const boxed = (layer.boxed ??= { image: null, slot: null, version: 0, crop: [0, 0, 1, 1] });
+		boxed.image = image;
+		boxed.slot = source.slot ?? image;
+		boxed.version = source.version;
+		if (read.settings.get("box.fit", "cover") !== "contain") {
+			const [w, h] = own > shape ? [shape / own, 1] : [1, own / shape];
+			const crop = boxed.crop;
+			[crop[0], crop[1], crop[2], crop[3]] = [(1 - w) / 2, (1 - h) / 2, w, h];
+			return boxed;
+		}
+		// Whole, with nothing around it, but its effects and masks work on the box: so it is a frame of its own.
+		const inside = (layer.around ??= { frame: { width: 0, height: 0, background: null, items: [{ layer: { source, size: [0, 0], blend: "normal", kind: undefined, looks: [newLook()] }, adjust: null, transition: null }] } });
+		const { frame } = inside;
+		[frame.width, frame.height] = [read.width, read.height];
+		const whole = frame.items[0].layer;
+		whole.source = source;
+		[whole.size[0], whole.size[1]] = own > shape ? [read.width, read.width / own] : [read.height * own, read.height];
+		return inside;
 	}
 
 	#look(read) {

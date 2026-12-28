@@ -22,12 +22,14 @@ const ADDED = -1;
 export class Drawer {
 	/**
 	 * `width` and `height` are the pixels it draws: those of the canvas, or fewer for a preview. `onLost` is
-	 * called when the device is lost: make a new device and hand it to `rebuild`.
+	 * called when the device is lost: make a new device and hand it to `rebuild`. `onAgain` is called when the
+	 * frame drawn last lacks a picture that the card takes another way: draw it once more.
 	 */
-	constructor(device, { width, height, onLost } = {}) {
+	constructor(device, { width, height, onLost, onAgain } = {}) {
 		this.width = Math.max(1, Math.round(width));
 		this.height = Math.max(1, Math.round(height));
 		this.onLost = onLost;
+		this.onAgain = onAgain;
 		/** How wide a blur spreads past a layer's own edge, in sigmas. 0 cuts it at the edge. */
 		this.lost = null;
 		this.luts = new Map();
@@ -45,6 +47,10 @@ export class Drawer {
 	#color = new Float32Array(4);
 	#scratch = new Uint8Array(0);
 	#query = null;
+	/** Whether this card takes decoded frames of a video as they are: nothing while no answer came yet. */
+	#takes = null;
+	#asked = null;
+	#flat = null;
 
 	#start(device) {
 		this.device = device;
@@ -56,6 +62,8 @@ export class Drawer {
 		this.#kept.clear();
 		this.#last = null;
 		this.#query = null;
+		this.#takes = null;
+		this.#asked = null;
 		device.lost.then((info) => {
 			if (this.device !== device) return;
 			this.lost = info;
@@ -108,6 +116,14 @@ export class Drawer {
 		s.end();
 		if (s.frame % 256 === 0) this.#trim();
 		return true;
+	}
+
+	/**
+	 * Resolves when it is known whether the card took the video frames of the frame drawn last. True when it did
+	 * not, so that the frame has to be drawn again: an export waits for this before it uses the picture.
+	 */
+	async sure() {
+		return this.#asked ? this.#asked : false;
 	}
 
 	/** The frame drawn last as { width, height, data }: RGBA of 8 bits, not multiplied by the opacity. */
@@ -474,10 +490,54 @@ export class Drawer {
 		if (kept.of !== of || kept.version !== source.version) {
 			kept.of = of;
 			kept.version = source.version;
-			if (source.image) s.device.queue.copyExternalImageToTexture({ source: of }, { texture: kept.entry.texture, premultipliedAlpha: true }, [width, height]);
+			if (source.image) this.#send(of, kept.entry.texture, width, height);
 			else s.device.queue.writeTexture({ texture: kept.entry.texture }, this.#multiplied(of), { bytesPerRow: width * 4 }, [width, height]);
 		}
 		return kept.entry;
+	}
+
+	/**
+	 * Sends an image to the card. Some cards, software ones among them, refuse the decoded frames of a video and
+	 * leave the picture empty. That is only known a moment later, so the first ones are watched: once one is
+	 * refused, all go over a 2D canvas, and the frame is drawn again.
+	 */
+	#send(image, texture, width, height) {
+		const { device } = this;
+		const isFrame = typeof VideoFrame === "function" && image instanceof VideoFrame;
+		const put = (source) => device.queue.copyExternalImageToTexture({ source }, { texture, premultipliedAlpha: true }, [width, height]);
+		if (!isFrame || this.#takes === true) return put(image);
+		if (this.#takes === false) {
+			this.#flat ??= new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+			const { canvas } = this.#flat;
+			if (canvas.width !== width || canvas.height !== height) [canvas.width, canvas.height] = [width, height];
+			this.#flat.clearRect(0, 0, width, height);
+			this.#flat.drawImage(image, 0, 0, width, height);
+			return put(canvas);
+		}
+		device.pushErrorScope("validation");
+		let popped;
+		try {
+			put(image);
+		} finally {
+			popped = device.popErrorScope();
+		}
+		const answer = popped.then(
+			(error) => {
+				if (this.device !== device || this.#takes === false) return this.device === device;
+				this.#takes = !error;
+				if (!error) return false;
+				for (const kept of this.#kept.values()) kept.of = null;
+				this.onAgain?.();
+				return true;
+			},
+			() => false,
+		);
+		const before = this.#asked;
+		const all = Promise.all([before, answer]).then((said) => {
+			if (this.#asked === all) this.#asked = null;
+			return said.some(Boolean);
+		});
+		this.#asked = all;
 	}
 
 	/** The bytes of `pixels` multiplied by their opacity. */

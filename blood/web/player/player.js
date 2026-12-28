@@ -23,9 +23,10 @@ export class Player {
 	 * `width` and `height` are the pixels to draw: the frame's own for an export, fewer for a preview.
 	 * `sources` are those of `Join`; its `lut(mediaId)` answers the text of a `.cube` file, or nothing while it
 	 * is not there yet (`setLut` gives it later). `onLost` is told when the device is gone: `rebuild` goes on.
+	 * `onAgain` is told when the picture drawn last has to be drawn once more: see `Drawer`.
 	 */
-	constructor(device, { width, height, sources = {}, onLost } = {}) {
-		this.drawer = new Drawer(device, { width, height, onLost });
+	constructor(device, { width, height, sources = {}, onLost, onAgain } = {}) {
+		this.drawer = new Drawer(device, { width, height, onLost, onAgain });
 		this.#lutOf = sources.lut;
 		this.#join = new Join({ ...sources, lut: (id) => this.#lut(id) });
 	}
@@ -50,6 +51,21 @@ export class Player {
 	show(memory, at = 0, target) {
 		this.#frame = this.#join.frame(this.#reader.read(memory, at));
 		return this.drawer.draw(this.#frame, target);
+	}
+
+	/**
+	 * Reads the frame at `at` of `memory` and asks the sources for its pictures, without drawing: an export does so
+	 * until all of them are there, and draws with `again`. Answers what nobody could give, as `left`.
+	 */
+	prepare(memory, at = 0) {
+		this.#frame = this.#join.frame(this.#reader.read(memory, at));
+		return this.left;
+	}
+
+	/** What fills the room is another one than before, such as a project opened anew: its texts are read afresh. */
+	fresh() {
+		this.#reader = new Reader();
+		this.#frame = null;
 	}
 
 	/**
