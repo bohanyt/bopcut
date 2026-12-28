@@ -439,7 +439,7 @@ test("a file of colours comes into the bin, and is put on no track", TIME, async
 	await writeFile(`${at.footage}/bad.cube`, "colours, somehow");
 	assert.equal(await one(agents, { do: "media.add", path: "warm.cube" }), "1 media.add: ok media=warm name=warm.cube kind=lut");
 	assert.match(await one(agents, { do: "media.add", path: "bad.cube" }), /"bad\.cube" can't be read as a file of colors\./);
-	assert.match(await one(agents, { do: "place", media: "warm" }), /"warm" is a file of colors: looks\.lut puts it on a clip\./);
+	assert.match(await one(agents, { do: "place", media: "warm", duration: 2 }), /"warm" is a file of colors: looks\.lut puts it on a clip\./);
 });
 
 test("a page gets what a message needs, and does it at its own seat", TIME, async (t) => {

@@ -5,7 +5,14 @@ param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Out)
 $ErrorActionPreference = "Stop"
 
 function Test-That($what, $is) { if ($is) { "ok    $what" } else { throw "FAILED $what" } }
-function Get-Nodes { @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -like "*bopcut-next*" }) }
+function Get-Nodes { @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { "$($_.ExecutablePath) $($_.CommandLine)" -like "*bopcut-next*" }) }
+# All programs of the new account, for the log.
+function Show-Programs {
+	foreach ($one in Get-CimInstance Win32_Process) {
+		$owner = try { (Invoke-CimMethod -InputObject $one -MethodName GetOwner -ErrorAction Stop).User } catch { "" }
+		if ($owner -eq $name) { "  $($one.ProcessId) of $($one.ParentProcessId), since $($one.CreationDate.ToString('HH:mm:ss.f')): $($one.Name) $($one.CommandLine)" }
+	}
+}
 function Get-Icons { @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like "*tray.ps1*" }) }
 
 # Every window a person can see, with its program.
@@ -90,7 +97,7 @@ function Show-Trouble($first) {
 	"the script ended: $($first.HasExited) with $($first.ExitCode)"
 	"windows that came:"; $new.Keys | ForEach-Object { "  $_" }
 	"programs of ${name}:"
-	Get-CimInstance Win32_Process | Where-Object { try { (Invoke-CimMethod -InputObject $_ -MethodName GetOwner).User -eq $name } catch { $false } } | ForEach-Object { "  $($_.Name) $($_.CommandLine)" }
+	Show-Programs
 	"folders of people: $((Get-ChildItem C:\Users | ForEach-Object Name) -join ', ')"
 	Get-ChildItem -Recurse -Depth 1 $data -ErrorAction SilentlyContinue | ForEach-Object { "  $($_.FullName)" }
 	"the same without the script:"
@@ -109,6 +116,9 @@ $at = $Matches[1]
 # The icon, the browser and the first tool are started in these seconds.
 Watch-Windows 12 $null
 
+"its programs, $((Get-Date).ToString('HH:mm:ss')):"
+Show-Programs
+Read-Log
 $nodes = Get-Nodes
 Test-That "one program runs" ($nodes.Count -eq 1)
 $owner = (Invoke-CimMethod -InputObject $nodes[0] -MethodName GetOwner).User
