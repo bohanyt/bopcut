@@ -50,7 +50,6 @@ fn Editor.turn_around(mut s: Editor, id: str) {
     let _ = s.make("\"do\":\"place.reverse\",\"scene\":${scene},\"clip\":${std.json.encode(id)},\"on\":$on,\"lang\":\"${s.settings.tongue.key()}\"${given},\"mode\":\"forced\"", "") catch { no => { s.note = no.why.clone(); return } }
 }
 
-
 // Tracks ------------------------------------------------------------------------------------------
 
 fn Editor.close_gap(mut s: Editor, track: str, at: i64) {
