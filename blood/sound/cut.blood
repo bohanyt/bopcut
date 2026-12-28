@@ -85,7 +85,7 @@ priv fn with_sounds(s: project.Scene, clips: Vec<str>) -> Vec<str> {
 priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
     let every = field_number(ask, "every")? ?? 1.0
-    if !(every == 1.0 || every == 2.0 || every == 4.0 || every == 8.0) { fail no("\"every\" is 1 for every beat, 2, 4 for every bar, or 8.") }
+    if !(every >= 1.0 && every <= 32.0) || every != std.f64.round(every) { fail no("\"every\" is how many beats each clip plays: 1, 2, 4 for a bar, up to 32.") }
     let wanted = field_texts(ask, "clips")?
     if wanted.is_empty() || (wanted.len() == 1 && wanted[0] == "all") { wanted = [c.id.clone() for c in s.tracks.main.clips] }
     for id in wanted { if s.clip(id).is_none() { fail no("There is no clip \"${id}\". agent.read lists the clips.") } }

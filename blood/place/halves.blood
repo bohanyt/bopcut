@@ -35,12 +35,37 @@ priv fn box_of_part(part: Part, canvas: project.Size) -> Box4 {
 /// A photo or video just large enough to cover the part, cut off at its edges, with `point` of its picture (shares
 /// from its left top) as near the middle of the part as goes. `size` is that of its file, or of the same shape. It is
 /// not turned; mirrored it stays so.
-pub fn over_part(c: project.Clip, size: project.Size, canvas: project.Size, part: Part, point: (f64, f64)) -> project.Clip {
+pub fn over_part(c: project.Clip, size: project.Size, canvas: project.Size, part: Part, point: (f64, f64)) -> project.Clip { over_area(c, size, canvas, part, Area { point, only: (1.0, 1.0) }) }
+
+/// A box of a picture, as the face in the corner of a stream: its middle and its width and height, in shares.
+@derive(Copy)
+pub struct Area { pub point: (f64, f64), pub only: (f64, f64) }
+
+priv const AREA_WANTED: str = "\"area\" is a box of the picture as [left, top, width, height], each a share of it from 0 to 1: [0.75,0.65,0.23,0.3]."
+
+/// The box a message names, or None when it names none.
+pub fn area_in(ask: std.json.DocNode) -> Option<Area> fails { animation.Stop } {
+    let at = ask.get("area") ?? return .None
+    if at.is_null() { return .None }
+    if !at.is_array() || at.len() != 4 { fail animation.stop(AREA_WANTED) }
+    let n: Vec<f64> = []
+    for i in 0..4 {
+        let one = at.at(i) ?? fail animation.stop(AREA_WANTED)
+        n.push(one.as_f64() ?? fail animation.stop(AREA_WANTED))
+    }
+    // A little over the edge is a rounding.
+    if !(n[0] >= 0.0 && n[1] >= 0.0 && n[2] >= 0.01 && n[3] >= 0.01 && n[0] + n[2] <= 1.01 && n[1] + n[3] <= 1.01) { fail animation.stop(AREA_WANTED) }
+    .Some(Area { point: (n[0] + n[2] / 2.0, n[1] + n[3] / 2.0), only: (std.f64.min(n[2], 1.0), std.f64.min(n[3], 1.0)) })
+}
+
+/// As `over_part`, so large that nothing beside the box shows: as much of it as has the shape of the part.
+pub fn over_area(c: project.Clip, size: project.Size, canvas: project.Size, part: Part, area: Area) -> project.Clip {
+    let point = area.point
     let out = c.clone()
     let one = picture.fitted(size, canvas) ?? return out
     let b = box_of_part(part, canvas)
     let (width, height) = (b.right - b.left, b.bottom - b.top)
-    let times = std.f64.max(width / one.width, height / one.height)
+    let times = std.f64.max(width / (one.width * area.only.0), height / (one.height * area.only.1))
     // How much of the picture shows, and around which of its points.
     let wide = std.f64.min(width / (one.width * times), 1.0)
     let tall = std.f64.min(height / (one.height * times), 1.0)
@@ -112,6 +137,9 @@ priv fn turns_line(id: str) -> str { "\"${id}\" has keyframes for \"turn\", whic
 
 /// The mask stays where it is in the frame while its clip moves.
 priv const STAYS: str = "canvasLocked"
+
+/// Whether keyframes move the clip or change its size.
+priv fn has_way(c: project.Clip) -> bool { timeline.stilled(c).animations.any({ a => is_way(a.path) }) }
 
 priv fn is_way(path: str) -> bool { path == "transform.positionX" || path == "transform.positionY" || path == "transform.scaleX" || path == "transform.scaleY" }
 

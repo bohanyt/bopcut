@@ -61,6 +61,17 @@ test "the halves of a tall cut are halves of a wide one, around the same point o
     assert close_to(set_to(clip_of(c.project, "cut2", "title"), "transform.scaleX", 1.0), 0.3164)
 }
 
+test "a face cut out of the corner of a stream stays whole and large in another shape" {
+    let c = stacked()
+    let area = place.Area { point: (0.875, 0.8), only: (0.2, 0.3) }
+    c.project.scenes[0].tracks.main.clips[1] = place.over_area(c.project.scenes[0].tracks.main.clips[1], FILM, TALL, .Bottom, area)
+    assert copied(mut c, "16:9").starts_with("ok ")
+    let face = clip_of(c.project, "cut1", "b")
+    assert place.held_part(face, FILM, WIDE) == .Bottom
+    // The tall cut shows 0.3 of the height of the film. So does the lower half of the wide one, 540 of 324.
+    assert close_to(set_to(face, "transform.scaleX", 1.0), 540.0 / 324.0)
+}
+
 test "captions of a wide cut stay readable in a tall one, above the buttons of a phone's app" {
     let c = talk()
     c.project.settings.canvas = WIDE

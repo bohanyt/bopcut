@@ -222,7 +222,7 @@ export class Guides {
 			const rare = this.packages.filter((pack) => this.also.has(pack)).map((pack) => `${pack} (${this.also.get(pack)})`);
 			if (rare.length) packs.push(`Also: ${rare.join(", ")}.`);
 			const more = packs.length ? `\n${packs.join("\n")}\nguide NAME lists what one has.` : "";
-			return { ok: true, text: `${this.topics.get("start") ?? ""}\nTopics: ${this.first.join(", ")}.${more}`.trim() };
+			return { ok: true, text: `${this.topics.get("start") ?? ""}\nTopics: ${this.first.join(", ")}${this.own.includes("speed") ? " (speed, freeze, groups)" : ""}.${more}`.trim() };
 		}
 		const pack = name.includes(".") ? name.slice(0, name.indexOf(".")) : name;
 		const packed = this.packages.includes(pack);

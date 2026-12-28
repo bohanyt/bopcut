@@ -49,7 +49,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	assert.equal(first.ok, true);
 	assert.match(first.text, /^A video is clips on tracks/);
 	// The agent's own topics come first; other packages add theirs after them.
-	assert.match(first.text, /\nTopics: short, talk, new, place, split, trim, cut, delete, move, text, volume, transform, undo, over, more\.\n/);
+	assert.match(first.text, /\nTopics: short, talk, new, place, split, trim, cut, delete, move, text, volume, transform, undo, over, more \(speed, freeze, groups\)\.\n/);
 	// What is needed less often is named by "more", each of them there.
 	for (const topic of guides.own.slice(guides.own.indexOf("more") + 1)) assert.match(guides.get("more").text, new RegExp(`(^|[ ,])${topic}[,:]`, "m"), `"more" does not name "${topic}"`);
 	assert.equal(guides.get("angle").topic, "angle");

@@ -246,6 +246,30 @@ test "a photo covers a half of the frame, and stays there until another part is 
     assert send(mut c, "fill", r#"{"clip":"photo","part":"middle"}"#).starts_with("\"part\" is")
 }
 
+test "a half shows only a box of the picture, and is full of it" {
+    let c = alone()
+    let size = project.Size { width: 1600.0, height: 1200.0 }
+    let frame = project.Size { width: 1080.0, height: 1920.0 }
+    // The box is 270 by 202.5 where the photo fits the frame, and the half 1080 by 960.
+    let said = send(mut c, "fill", r#"{"clip":"photo","part":"bottom","area":[0.5,0.5,0.25,0.25]}"#)
+    assert said.starts_with("ok ") && said.contains(r#""part":"bottom""#)
+    assert near(number(c, "photo", "transform.scaleX"), 4.740741) && near(number(c, "photo", "transform.positionX"), -640.0) && near(number(c, "photo", "transform.positionY"), 0.0)
+    assert held_part(clip(c, "photo"), size, frame) == .Bottom
+    // The same by its sides: what an agent leaves of a clip that fills a half fills that half.
+    let _ = send(mut c, "fill", r#"{"clip":"photo","part":"bottom"}"#)
+    let cropped = send(mut c, "crop", r#"{"clip":"photo","left":0.5,"top":0.5,"right":0.25,"bottom":0.25}"#)
+    assert cropped.contains(r#""part":"bottom""#) && cropped.contains("fills its half")
+    assert near(number(c, "photo", "transform.scaleX"), 4.740741) && near(number(c, "photo", "transform.positionX"), -640.0)
+    assert held_part(clip(c, "photo"), size, frame) == .Bottom
+    assert send(mut c, "crop", r#"{"clip":"photo","left":0.8,"right":0.5}"#).starts_with("That leaves nothing")
+    // A person who drags a side sees that side cut off.
+    let _ = send(mut c, "crop", r#"{"clip":"photo","left":0.5,"person":true}"#)
+    assert near(number(c, "photo", "transform.scaleX"), 4.740741)
+    assert send(mut c, "fill", r#"{"clip":"photo","part":"top","area":[0.9,0,0.5,1]}"#).starts_with("\"area\" is a box of the picture")
+    assert send(mut c, "fill", r#"{"clip":"photo","area":[0,0,1,1],"point":[0.5,0.5]}"#).starts_with("Send \"area\" or \"point\"")
+    assert send(mut c, "fit", r#"{"clip":"photo","part":"top"}"#).contains("this takes only the clip")
+}
+
 /// The photo covers the box at every tenth of a second.
 priv fn covers_all_the_time(c: project.Client, b: Box4) -> bool {
     for n in 0..41 {
