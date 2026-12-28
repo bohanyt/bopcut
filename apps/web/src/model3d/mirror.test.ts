@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import * as THREE from "three";
-import { canBeWet, mirrorCamera, setWet, wetCopy, wetShader, wetUniforms } from "./mirror";
+import { canBeWet, mirrorCamera, releaseMirror, setWet, wetCopies, wetCopy, wetShader, wetUniforms } from "./mirror";
 
 /** A camera at `from` that looks at `at`, with its matrices worked out. */
 function cameraAt(from: [number, number, number], at: [number, number, number]): THREE.PerspectiveCamera {
@@ -57,7 +57,7 @@ test("the shader of three.js's own lit material takes the wet surface, and one w
 	const uniforms = wetUniforms();
 	const shader = { fragmentShader: THREE.ShaderLib.physical.fragmentShader, uniforms: {} as Record<string, THREE.IUniform> };
 	wetShader(shader, uniforms);
-	for (const part of ["uniform sampler2D wetMirror;", "wetness = wetHow.x * wetCover", "material.specularColor = mix( material.specularColor", "wetGloss = wetHow.x * smoothstep( 0.4, 0.6, wetCover );", "radiance = radiance * ( 1.0 - mirrored.a * wetGloss ) + mirrored.rgb * wetGloss;"]) expect(shader.fragmentShader).toContain(part);
+	for (const part of ["uniform sampler2D wetMirror;", "wetEdge = wetHow.x > 0.0 ? wetCover : 0.0;", "material.specularColor = mix( material.specularColor", "wetGloss = wetHow.x;", "radiance = radiance * ( 1.0 - mirrored.a * wetGloss ) + mirrored.rgb * wetGloss;"]) expect(shader.fragmentShader).toContain(part);
 	// What it works with is there in the material's own shader.
 	const lit = [THREE.ShaderLib.physical.fragmentShader, ...["lights_physical_fragment", "lights_fragment_begin", "normal_fragment_begin"].map((chunk) => THREE.ShaderChunk[chunk as keyof typeof THREE.ShaderChunk])].join("\n");
 	for (const name of ["vViewPosition", "roughnessFactor", "diffuseColor", "nonPerturbedNormal", "material.specularColorBlended", "metalnessFactor", "vec3 radiance"]) expect(lit).toContain(name);
@@ -67,12 +67,37 @@ test("the shader of three.js's own lit material takes the wet surface, and one w
 	expect(() => wetShader({ fragmentShader: "void main() {}", uniforms: {} }, uniforms)).toThrow("wet floor: three.js shader has no #include <common>");
 });
 
+test("at the edge of the water a dry and a wet surface are each lit whole and mixed: nothing is half rough there", () => {
+	// A building's light changes the lighting of its ground before the ground is made wet: both sides of the edge have it.
+	const own = THREE.ShaderLib.physical.fragmentShader.replace("#include <lights_fragment_begin>", "float ownLight = 1.0;\n#include <lights_fragment_begin>");
+	const shader = { fragmentShader: own, uniforms: {} as Record<string, THREE.IUniform> };
+	wetShader(shader, wetUniforms());
+	const text = shader.fragmentShader, lights = text.split("#include <lights_physical_fragment>");
+	expect(lights).toHaveLength(3);
+	const [before, dry, wet] = lights as [string, string, string];
+	// The dry side: the material's lighting as it was, in braces of its own, only where water ends.
+	expect(before.trimEnd().endsWith("if ( wetBand ) {\n\tReflectedLight wetBefore = reflectedLight;\n\t{")).toBe(true);
+	expect(dry.slice(0, dry.indexOf("wetDry = reflectedLight;"))).toBe(`${own.slice(own.indexOf("#include <lights_physical_fragment>") + 35, own.indexOf("#include <lights_fragment_end>") + 30)}\n\t}\n\t`);
+	expect(text.match(/float ownLight = 1\.0;/g)).toHaveLength(2);
+	// How much of a point is under water is asked in three places: where the edge is, where it is wet at all, and in the mix of the two finished surfaces.
+	expect(text).toContain("bool wetBand = wetEdge > 0.0 && wetEdge < 1.0;");
+	for (const part of ["directDiffuse", "directSpecular", "indirectDiffuse", "indirectSpecular"]) expect(wet).toContain(`reflectedLight.${part} = mix( wetDry.${part}, reflectedLight.${part}, wetEdge );`);
+	expect(wet).toContain("clearcoatSpecularDirect = mix( wetDry_clearcoatSpecularDirect, clearcoatSpecularDirect, wetEdge );");
+	// Nothing that makes the surface (its gloss, its color, its bumps, its mirror picture) goes by the edge: only by how wet the scene is.
+	const surface = `${dry.slice(dry.indexOf("wetDry = reflectedLight;"))}${wet.slice(0, wet.indexOf("if ( wetBand ) {"))}`;
+	expect(surface).toContain("roughnessFactor = mix( roughnessFactor, 0.03, wetGloss );");
+	expect(surface).not.toContain("wetCover");
+	expect(surface.match(/wetEdge/g)).toEqual(["wetEdge"]);
+	expect(surface).toContain("if ( wetEdge > 0.0 ) {\n\twetGloss = wetHow.x;");
+});
+
 test("a wet twin of a material keeps what the material is, also when that changes later", () => {
 	const road = new THREE.MeshStandardMaterial({ color: "#404040", roughness: 0.9 });
 	let patched = 0;
 	road.onBeforeCompile = () => { patched++; };
 	road.customProgramCacheKey = () => "road";
-	const { material: twin, uniforms } = wetCopy(road);
+	const part = {};
+	const { material: twin, uniforms } = wetCopy(road, part);
 	expect(twin).not.toBe(road);
 	expect([twin.color.getHexString(), twin.roughness]).toEqual(["404040", 0.9]);
 	expect(twin.customProgramCacheKey()).toBe("road bopcut-wet");
@@ -80,9 +105,33 @@ test("a wet twin of a material keeps what the material is, also when that change
 	twin.onBeforeCompile(shader as never, null as never);
 	expect([patched, shader.uniforms.wetHow]).toEqual([1, uniforms.wetHow]);
 	road.color.set("#ff0000");
-	const again = wetCopy(road);
+	const again = wetCopy(road, part);
 	expect([again.material, again.uniforms, again.material.color.getHexString(), again.material.version]).toEqual([twin, uniforms, "ff0000", twin.version]);
 	setWet(uniforms, { amount: 0.8, puddles: 0.5, puddleSize: 2 });
 	expect(uniforms.wetHow.value.toArray()).toEqual([0.8, 0.5, 2, 0]);
 	expect([canBeWet(road), canBeWet(new THREE.MeshPhysicalMaterial()), canBeWet(new THREE.MeshBasicMaterial())]).toEqual([true, true, false]);
+});
+
+test("two wet parts that share a material are each as wet as they are, and let go together", () => {
+	releaseMirror();
+	const stone = new THREE.MeshStandardMaterial({ color: "#808080" });
+	const [step, roof] = [{}, {}];
+	const low = wetCopy(stone, step), high = wetCopy(stone, roof);
+	expect(low.material).not.toBe(high.material);
+	setWet(low.uniforms, { amount: 1, puddles: 0, puddleSize: 1 });
+	setWet(high.uniforms, { amount: 0.4, puddles: 0.8, puddleSize: 1 });
+	low.uniforms.wetSize.value.set(640, 360);
+	expect([low.uniforms.wetHow.value.toArray(), high.uniforms.wetHow.value.toArray(), high.uniforms.wetSize.value.toArray()]).toEqual([[1, 0, 1, 0], [0.4, 0.8, 1, 0], [1, 1]]);
+	expect([wetCopy(stone, step).material, wetCopy(stone, roof).material]).toEqual([low.material, high.material]);
+	let gone = 0;
+	for (const { material } of [low, high]) material.addEventListener("dispose", () => { gone++; });
+	expect(wetCopies()).toBe(2);
+	releaseMirror();
+	// Let go once, and no longer in the list; taken up again when the part is drawn again.
+	releaseMirror();
+	expect([gone, wetCopies()]).toEqual([2, 0]);
+	wetCopy(stone, step);
+	expect(wetCopies()).toBe(1);
+	stone.dispose();
+	expect([gone, wetCopies()]).toEqual([4, 0]);
 });

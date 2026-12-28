@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Bone, BoxGeometry, DirectionalLight, Float32BufferAttribute, Group, InstancedMesh, type Light, Mesh, MeshDepthMaterial, MeshStandardMaterial, type Object3D, OrthographicCamera, PerspectiveCamera, PointLight, Scene, ShaderLib, Skeleton, SkinnedMesh, SpotLight, Uint16BufferAttribute, Vector3 } from "three";
 import { lightsOf, type ScenePoint, sceneGround, sceneLight } from "@/space3d/lights";
 import { CANVAS_UNITS } from "@/space3d/units";
-import { addSpaceLights, directionalFit, type Extent, fadedCaster, lampFit, meshExtents, releaseSpaceLights, softEdge, spaceGround } from "./space-lights";
+import { addSpaceLights, directionalFit, type Extent, fadedCaster, lampFit, meshExtents, releaseSpaceLights, softEdge, spaceGround, topOf } from "./space-lights";
 
 const point = (x: number, y: number, z: number, radius = 0): Extent => ({ center: new Vector3(x, y, z), radius });
 /** The corners of a box around a point. */
@@ -19,6 +19,17 @@ describe("where a shadow caster is", () => {
 		expect(meshExtents(new Group())).toEqual([]);
 		// Nothing to show: no place either.
 		expect(meshExtents(new InstancedMesh(new BoxGeometry(), new MeshStandardMaterial(), 0))).toEqual([]);
+	});
+
+	test("a thick part reaches as high as its top, where it is wet and mirrors, not its middle", () => {
+		const slab = new Mesh(new BoxGeometry(4, 0.6, 2));
+		slab.position.set(1, 2, 0);
+		const tipped = new Mesh(new BoxGeometry(2, 0.5, 2));
+		tipped.rotation.z = Math.PI / 2;
+		new Group().add(slab, tipped).updateMatrixWorld(true);
+		expect(topOf(slab)).toBeCloseTo(2.3, 5);
+		expect(topOf(tipped)).toBeCloseTo(1, 5);
+		expect(topOf(new Group())).toBe(-Infinity);
 	});
 
 	test("the bones of a mesh that a skeleton moves, not where it was stored", () => {

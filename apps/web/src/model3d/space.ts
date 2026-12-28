@@ -19,7 +19,7 @@ import { drawCameraLook } from "./camera-look";
 import { photoBehind, photoMap, surroundingsMap } from "./surroundings";
 import { canBeWet, mirrorCamera, mirrorTarget, MOST_MIRRORS, noMirror, setWet, wetCopy, type WetUniforms } from "./mirror";
 import { mirrorsFor } from "./wet";
-import { addSpaceLights, castsShadow, drawShadows, type Extent, fadedCaster, meshExtents, spaceGround } from "./space-lights";
+import { addSpaceLights, castsShadow, drawShadows, type Extent, fadedCaster, meshExtents, spaceGround, topOf } from "./space-lights";
 import { beginCards, cardDepth, cardsAsLight, endCards, spaceCard, type SpaceBlend, type SpaceCard3d, type SpacePicture } from "./space-cards";
 
 export type { SpaceBlend, SpacePicture } from "./space-cards";
@@ -367,12 +367,13 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 			for (const [name, { wet: amount = 0, puddles = 0 }] of state.parts) {
 				if (amount <= 0) continue;
 				const surface = { height: -Infinity, uniforms: [] as WetUniforms[], meshes: [] as THREE.Object3D[] };
-				root.getObjectByName(name)?.traverse((mesh) => {
+				const part = root.getObjectByName(name);
+				part?.traverse((mesh) => {
 					if (!(mesh instanceof THREE.Mesh) || !meshes.includes(mesh)) return;
 					const own: THREE.Material | THREE.Material[] = mesh.material;
 					const twin = (material: THREE.Material) => {
 						if (!canBeWet(material)) return material;
-						const copy = wetCopy(material);
+						const copy = wetCopy(material, part!);
 						// A puddle on a model is about a fifth of a canvas height across.
 						setWet(copy.uniforms, { amount, puddles, puddleSize: canvas.height * 0.2 * unit });
 						surface.uniforms.push(copy.uniforms);
@@ -382,7 +383,7 @@ function renderSpace(gl: THREE.WebGLRenderer, { objects, camera: look, lights, g
 					// Before what else changed the materials is undone.
 					undo.unshift(() => { mesh.material = own; });
 					surface.meshes.push(mesh);
-					for (const { center } of meshExtents(mesh)) surface.height = Math.max(surface.height, center.y);
+					surface.height = Math.max(surface.height, topOf(mesh));
 				});
 				if (surface.uniforms.length) wet.push(surface);
 			}
