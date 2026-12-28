@@ -41,6 +41,7 @@ import { Outside } from "./outside.js";
 import { Refusal } from "./refusal.js";
 import { Seat } from "./seat.js";
 import { Versions } from "./versions.js";
+import { Small } from "./small.js";
 import { SOURCES, Sounds } from "./sounds.js";
 import { loadWants } from "./wants.js";
 
@@ -213,6 +214,7 @@ export class Agents {
 		draftLasts = 600000,
 		links = new Links({ root: rooms.root }),
 		sounds = new Sounds({ root: rooms.root, links }),
+		small = new Small({ folder: `${rooms.root}/.small` }),
 		patience = 25000,
 		lingers = 20000,
 		reel,
@@ -242,6 +244,8 @@ export class Agents {
 		this.links = links;
 		// Sounds and music by name (sounds.js).
 		this.sounds = sounds;
+		// Small copies of large videos, for a preview that moves (small.js).
+		this.small = small;
 		this.patience = patience;
 		// So long after it was read last, in milliseconds, a light copy whose full version is there goes away.
 		this.lingers = lingers;
@@ -368,6 +372,7 @@ export class Agents {
 	close() {
 		this.links.close();
 		this.sounds.close();
+		this.small.close();
 		clearInterval(this.#sweep);
 		for (const key of [...this.#places.keys()]) this.#drop(key);
 		for (const { path, timer } of this.#leaving.values()) {

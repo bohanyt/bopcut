@@ -53,7 +53,9 @@ The server asks five more itself: `media.plan` (what to fetch for a link, and wh
 
 **Facts.** The server reads them with `ffprobe` of FFmpeg: kind, length, picture size as shown (a turned phone video is tall), frames a second, audio tracks. A 3D model (.glb) needs no ffprobe and has no length; what is in it is read when a message asks (`server/model-file.js`). A file of colors (.cube, kind `lut`) has no length either: `looks.lut` puts it on a clip. A font (.ttf, .otf, .woff, .woff2, kind `font`) has the `family` it calls itself, its `weight` (a number, or `[from,to]`) and `italic`; the texts of that family are its users. Without ffprobe the caller sends `duration` (and `width`, `height`). The server fills them into the calls that ask for them (`agent/wants.txt`: `place` and `transform` get `kind`, `length`, `width`, `height`), so `"fill":true` needs nothing more.
 
-**The bin** is `<project>/kept/media.json`: `{"files":[{"id","name","path","kind","copied","duration","width","height","fps","audio","bytes","words","heard","link","linkFrom","linkTo","origin","credit","light"}]}`. Every message gets it as `"kept"` and gives it back as a value `"kept"` (`contracts/features.md`, "What a package keeps outside the project"). It is not part of a step: bringing a file in is not undone by undo.
+**A small copy of a large video** (`server/small.js`) is for a preview that moves: H.264, 1280 pixels on the longer side, a key frame at least every half second, no sound, and every frame at its own time, which is compared with the original before a copy is kept. Only a video of more than 1920x1080 pixels gets one, none in HDR, in colors other than Rec. 709 or that one can see through. The bin knows nothing of it and an agent can't ask for it: the list a page gets says `"small":true`, and `/media/PROJECT/ID?light=1` is the copy. It is off until a person turns it on (`{"do":"small","on":true}` to `/media/PROJECT`). The copies lie in `.small` beside the projects, 8 GB at most, those used longest ago go first. One is made at a time, below normal priority, and none while a page that exports says `"pause"`.
+
+**The bin** is `<project>/kept/media.json`: `{"files":[{"id","name","path","kind","copied","duration","width","height","fps","audio","bytes","words","heard","link","linkFrom","linkTo","origin","credit","light","family","weight","italic"}]}`. Every message gets it as `"kept"` and gives it back as a value `"kept"` (`contracts/features.md`, "What a package keeps outside the project"). It is not part of a step: bringing a file in is not undone by undo.
 
 ## What is held by a test
 
@@ -62,6 +64,8 @@ The server asks five more itself: `media.plan` (what to fetch for a link, and wh
 | An id from the name, facts kept, a picture without a length | `media_tests` "a file gets an id from its name" |
 | The same file once, two files with one name | `media_tests` "the same file is not put in twice" |
 | A light copy and the full one after it | `media_tests` "a whole video may come small first", `links.test` "a whole video comes small at once" |
+| A font: its family, and the texts in it hold it | `media_tests` "a font has the family it calls itself", `media.test` "a font comes into the bin" |
+| A small copy of a large video | `small.test` |
 | Videos by words | `media_tests` "videos by words", `links.test` "videos by words" |
 | Names Windows refuses | `media_tests` "a name Windows refuses" |
 | The list, missing files with their clips | `media_tests` "the list says what a file is" |
