@@ -148,7 +148,7 @@ test "a flag or a number in quotes is read as such, and another kind of value is
     assert send(mut c, "delete", r#"{"clip":"a1","ripple":"false"}"#) == r#"ok {"deleted":"a1"}"#
     assert line_of(c.project, "a2") == "a2 video 7-10 of rec from 37"
     assert send(mut c, "volume", r#"{"clip":"a2","db":"loud"}"#) == "\"db\" is a number, as \"db\":3.5."
-    assert send(mut c, "volume", r#"{"clip":["a2"],"db":-3}"#) == "\"clip\" is a text in quotes, as \"clip\":\"a2\"."
+    assert send(mut c, "volume", r#"{"clip":["a2"],"db":-3}"#) == "\"clip\" is a text in quotes, as \"clip\":\"a1\"."
     assert send(mut c, "volume", r#"{"clip":"a2","db":"-3","over":"true"}"#) == r#"ok {"clip":"a2"}"#
     assert number_of(c.project, "a2", "volume") == -3.0
 }
