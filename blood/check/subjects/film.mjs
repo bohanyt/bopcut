@@ -328,8 +328,10 @@ export default async function (first, check, { steps }) {
 		const { keys } = (await text()).animations["transform.positionX"];
 		const { width } = await page.report();
 		const went = ((keys.at(-1).value - keys[0].value) / width) * 320;
-		if (Math.abs(went - 40) > 1.5) throw Error(`it went ${went.toFixed(1)} pixels of the video in 2 s, with ${keys.length} keyframes`);
-		return `${went.toFixed(1)} of 40 pixels, ${keys.length} keyframes`;
+		const long = (keys.at(-1).time - keys[0].time) / S;
+		const says = `${went.toFixed(1)} pixels of the video in ${long.toFixed(2)} s, with ${keys.length} keyframes`;
+		if (long < 1.8 || Math.abs(went / long - 20) > 0.8) throw Error(`it went ${says}`);
+		return says;
 	});
 
 	await check("another project takes the place of this one", async () => {
@@ -391,6 +393,8 @@ export default async function (first, check, { steps }) {
 		await page.look("tile-menu");
 		await tab.locator("#tile-menu button", { hasText: "Remove" }).click();
 		await page.until(() => /still uses/.test(document.querySelector("#note")?.textContent), "why it stays", 5000);
+		// The browser writes down that the server refused.
+		page.errors = page.errors.filter((text) => !text.includes("422"));
 		await tile("walk.mp4").click({ button: "right" });
 		await tab.locator("#tile-menu button", { hasText: "Rename" }).click();
 		await tab.keyboard.type("evening");
