@@ -208,7 +208,7 @@ async function saveShared() {
 		const line = (await response.text()).split("\n", 1)[0];
 		const head = JSON.parse(line);
 		if (response.ok && head.ok !== false) {
-			send({ kind: "note", text: "Saved" });
+			send({ kind: "note", text: "Stored on the server" });
 			return;
 		}
 		why = head.why ?? why;
