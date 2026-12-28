@@ -27,6 +27,8 @@ priv fn plain(name: str) -> str {
 /// Its own name on one line. A clip without one is called after what it shows.
 pub fn Editor.clip_name(s: Editor, c: project.Clip) -> str {
     let own = one_line(c.name)
+    // The name every face gets.
+    if own == "Face" && place.face_of(c).is_some() { return s.t("Face") }
     if !own.is_empty() { return own }
     let shown = match c.content {
         .Text(_) => one_line(c.params.text("content") ?? "")

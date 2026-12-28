@@ -17,7 +17,8 @@ fn draw_timeline(s: Editor, mut v: ui.View<Msg>) {
             v.col("rows", ui.Box { h: .Fill }) { mut v =>
                 draw_ruler(s, w, mut v)
                 v.col("lanes", ui.Box { h: px(h), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-                    for_rows_in_view(s) { k, shown => draw_track(s, k, shown, w, mut v) }
+                    let along = s.partner_id()
+                    for_rows_in_view(s) { k, shown => draw_track(s, k, shown, w, along, mut v) }
                     if s.drag is .Some(d) && !s.row_in_view(d.row) {
                         v.col_at("track", d.row, ui.Box { h: px(0.0) }) { mut v =>
                             v.row("clips", ui.Box { h: px(0.0) }) { mut v => draw_grip(s, d.id, mut v) }
@@ -88,7 +89,8 @@ fn lane_color(th: Theme, r: Row, k: u64) -> u32 { if r.place == .Main { th.track
 
 /// The clips of one track, in time order, with gaps between them. Only clips in view are declared.
 /// `shown` is how much of the row is in view, from its bottom up.
-priv fn draw_track(s: Editor, k: u64, shown: f32, w: f32, mut v: ui.View<Msg>) {
+/// `along` is the clip that belongs to the selected one.
+priv fn draw_track(s: Editor, k: u64, shown: f32, w: f32, along: str, mut v: ui.View<Msg>) {
     let th = s.theme
     let r = s.rows[k]
     let t = s.scene().track_at(r.place) ?? return
@@ -113,7 +115,7 @@ priv fn draw_track(s: Editor, k: u64, shown: f32, w: f32, mut v: ui.View<Msg>) {
                 if a > x { v.spacer("gap ${c.id}", px(a - x), .Fill) }
                 x = b
                 if s.drag is .Some(d) && d.id == c.id { grip = false }
-                draw_clip(s, t, c, Span { from, a, b, ends: to <= w && !covered, starts: from >= 0.0 }, r.height, mut v)
+                draw_clip(s, t, c, Span { from, a, b, ends: to <= w && !covered, starts: from >= 0.0 }, r.height, c.id == along, mut v)
             }
             if grip && s.drag is .Some(d) { draw_grip(s, d.id, mut v) }
         }

@@ -572,6 +572,37 @@ export default async function (first, check, { steps }) {
 		return says;
 	});
 
+	await check("a box around a thing in the video fills the half below with it, and the rest is above", async () => {
+		const other = JSON.parse(JSON.stringify(TALK));
+		other.settings.canvasSize = { width: 1080, height: 1920 };
+		other.scenes[0].tracks.overlay = [];
+		await steps.make(`${id}-5`, JSON.stringify(other));
+		steps.fill(`${id}-5`, [{ id: "v1", name: "thing.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.THING) }]);
+		equal(await tab.evaluate((id) => editor.openShared(id), `${id}-5`), true, "opened");
+		await page.settle();
+		await page.readZoom();
+		await page.seek(3000);
+		const colors = await page.clip("Colors");
+		await page.click(colors.x + 20, colors.y + colors.height / 2);
+		await page.press("Transform", "#title");
+		await page.press("Game and face", "#settings");
+		await tab.locator("#halves").waitFor();
+		await page.wait(1500);
+		await page.look("face-card");
+		// At 3 s the thing is from 100 to 140 across, and from 120 to 160 down.
+		const { x, y, width, height } = await tab.locator("#halves canvas").boundingBox();
+		await page.drag([x + (width * 100) / 320, y + (height * 120) / 180], [x + (width * 140) / 320, y + (height * 160) / 180]);
+		await page.press("Done", "#halves");
+		await page.wait(1500);
+		await page.look("face-done");
+		const at = await page.still("face-below", { width: 180, height: 320 });
+		sameColor(await at(90, 60), [0, 255, 0], "the middle of the half above", 40);
+		const below = new Set();
+		for (let x = 10; x < 180; x += 20) for (let y = 175; y < 320; y += 20) below.add((await at(x, y)).map((part) => part >> 6).join());
+		if (below.size < 4) throw Error(`${below.size} colors in the half below: ${[...below].join(" ")}`);
+		return `${below.size} colors in the half below`;
+	});
+
 	await check("a double press opens a file: In, Out and its words say which part goes on the timeline", async () => {
 		const other = JSON.parse(JSON.stringify(TALK));
 		await steps.make(`${id}-4`, JSON.stringify(other));

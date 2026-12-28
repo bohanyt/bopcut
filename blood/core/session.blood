@@ -368,6 +368,8 @@ priv fn Session.message_to(mut s: Session, mut c: project.Client, ask: Ask, pref
                 return
             }
             all.append_move(held.follow.clone())
+            // More of an open step: they follow at its end.
+            if !c.is_open() { all = with_faces(c.project, move all) }
             let h = did(mut c, label, move all, values, ask.mode)
             s.hand_out(move h, c)
         }
@@ -407,6 +409,25 @@ priv fn whole_step(p: project.Project, move edits: Vec<project.Edit>) -> Vec<pro
     if (try after.apply_all(out.clone())) is .Err(_) { return out }
     for scene in inside { out.append_move(timeline.follow_inside(after, scene)) }
     out
+}
+
+/// The faces below a game follow what the step does to their clips, so that one undo takes back both.
+priv fn with_faces(p: project.Project, move edits: Vec<project.Edit>) -> Vec<project.Edit> {
+    let out = move edits
+    if out.is_empty() || !place.has_faces(p) { return out }
+    let after = p.clone()
+    // Edits that don't fit are refused when they are done, with their reason.
+    if (try after.apply_all(out.clone())) is .Err(_) { return out }
+    out.append_move(place.follow_faces(p, after))
+    out
+}
+
+/// The same at the end of a step that was made over time.
+priv fn end_with_faces(mut c: project.Client) {
+    if !place.has_faces(c.project) { return }
+    let before = c.before_open() ?? return
+    let more = place.follow_faces(before, c.project)
+    if !more.is_empty() { let _ = try c.extend(move more) }
 }
 
 /// An agent's writer has the name "agent", or one that begins with "agent-" (server/agents.js).
@@ -699,7 +720,8 @@ priv fn writer_call(mut c: project.Client, ask: Ask, body: [u8]) -> Head {
     match ask.name {
         "run" => {
             let edits = read_edits(body) catch { wrong => return failed("refused", wrong.why) }
-            match try c.run(ask.label, move edits, ask.mode) { .Ok(seq) => done(seq), .Err(why) => refused(why) }
+            let all = with_faces(c.project, move edits)
+            match try c.run(ask.label, move all, ask.mode) { .Ok(seq) => done(seq), .Err(why) => refused(why) }
         }
         "undo" => if ask.step == 0 {
             match try c.undo(ask.mode) { .Ok(seq) => done(seq), .Err(why) => step_refused(why) }
@@ -740,7 +762,10 @@ priv fn writer_call(mut c: project.Client, ask: Ask, body: [u8]) -> Head {
             let edits = read_edits(body) catch { wrong => return failed("refused", wrong.why) }
             match try c.extend(move edits) { .Ok(_) => head(true), .Err(why) => refused(why) }
         }
-        "end" => match try c.end() { .Ok(seq) => done(seq), .Err(why) => refused(why) },
+        "end" => {
+            end_with_faces(mut c)
+            match try c.end() { .Ok(seq) => done(seq), .Err(why) => refused(why) }
+        }
         "cancel" => {
             c.cancel()
             head(true)

@@ -212,3 +212,27 @@ test "the speed is a line that is drawn, slow at the bottom and fast at the top"
     assert wrote(mut d, r#""next""#, "paceLine", side) == "same"
     assert wrote(mut d, r#""next""#, "paceLine", "0/2 1/0") == "Draw a line with 2 to 16 points."
 }
+
+test "a game and a face by hand: the box and the side are kept, and another box places the face again" {
+    let c = alone()
+    assert tab_of(c, r#""clip""#).contains("|text streams=title|face halves=|text halvesHint=quiet|") && !tab_of(c, r#""head""#).contains("|face ")
+    assert wrote(mut c, r#""clip""#, "halves", "0.75 0.6 0.25 0.4 bottom") == "ok Game and face"
+    for id in ["clip-face", "next-face"] { assert half_at(c, id) == .Bottom }
+    assert half_at(c, "clip") == .Top && half_at(c, "next") == .Top
+    // The box is where it was, also when the face is the one that is selected.
+    assert tab_of(c, r#""next""#).contains("|face halves=0.75 0.6 0.25 0.4 bottom|") && tab_of(c, r#""clip-face""#).contains("|face halves=0.75 0.6 0.25 0.4 bottom|")
+    let was = number(c, "clip-face", "transform.positionX")
+    assert wrote(mut c, r#""clip-face""#, "halves", "0 0.6 0.25 0.4 top") == "ok Game and face"
+    assert half_at(c, "clip") == .Bottom && half_at(c, "clip-face") == .Top && number(c, "clip-face", "transform.positionX") != was
+    assert c.project.scenes[0].clips_where({ x => face_of(x).is_some() }).len() == 2
+    let _ = try c.undo(.Strict)
+    assert half_at(c, "clip") == .Top && number(c, "clip-face", "transform.positionX") == was
+    assert wrote(mut c, r#""clip""#, "halves", "0 0.6 bottom") == "Draw a box around the face." && wrote(mut c, r#""head""#, "halves", "0 0.6 0.25 0.4 top") == "Select a clip first."
+}
+
+test "a clip that shows only a box stays so, unless it is the one that is selected" {
+    let c = alone()
+    let _ = send(mut c, "fill", r#"{"clip":"next","area":[0.75,0.6,0.25,0.4]}"#)
+    assert wrote(mut c, r#""clip""#, "halves", "0.75 0.6 0.25 0.4 bottom") == "ok Game and face" && c.project.scenes[0].clip("next-face").is_none()
+    assert wrote(mut c, r#""next""#, "halves", "0.75 0.6 0.25 0.4 bottom") == "ok Game and face" && half_at(c, "next") == .Top && half_at(c, "next-face") == .Bottom
+}

@@ -33,7 +33,15 @@ fn Editor.details_parts(s: Editor) -> Vec<Part> {
     if c.content is .Compound { .. } { out.push(press_part("open", s.t("Open"), true)) }
     let speed = if c.retime.is_some() { ", ${speed_name(c)}" } else { "" }
     out.push(text_part("span", "${s.fill_two("{1} to {2}", clock_text(c.start.ticks), clock_text(c.end().ticks))}$speed", "quiet"))
+    if place.partner_of(s.scene(), c) is .Some(other) { out.push(text_part("with", if place.face_of(c).is_some() { s.fill("Goes with {1}", s.clip_name(other)) } else { s.t("Has a face") }, "quiet")) }
     out
+}
+
+/// The clip that belongs to the one that is selected, a face or the clip of a face, or "".
+fn Editor.partner_id(s: Editor) -> str {
+    let c = s.only_picked() ?? return ""
+    let other = place.partner_of(s.scene(), c) ?? return ""
+    other.id.clone()
 }
 
 /// What a button of the row sends.

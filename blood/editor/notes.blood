@@ -12,7 +12,9 @@ fn draw_notes(s: Editor, w: f32, mut v: ui.View<Msg>) {
     let th = s.theme
     v.col("notes", ui.Box { h: .Fill }) { mut v =>
         v.stack("marks", ui.Box { h: px(th.ruler_h), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-            for n in s.scene().notes { draw_note(s, n, n.key, w, mut v) }
+            // A frame can have one that is done and an open one, which is then the one to press.
+            for n in s.scene().notes { if n.resolved { draw_note(s, n, n.key, w, mut v) } }
+            for n in s.scene().notes { if !n.resolved { draw_note(s, n, n.key, w, mut v) } }
         }
     }
 }

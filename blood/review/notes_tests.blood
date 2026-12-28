@@ -173,3 +173,15 @@ test "refusals of a note say what to send" {
     assert send(mut c, "keep", r#"{"note":"n1","person":true}"#) == "The note \"n1\" stages no edit. Send review.resolve when it is done."
     assert send(mut c, "notes", r#"{"scene":"zz"}"#) == NO_SCENE && send(mut c, "resolve", "{}").starts_with("\"note\" is missing.")
 }
+
+test "a new note goes on the frame of one that was answered or is done, and not of an open one" {
+    let c = studio()
+    assert send(mut c, "note", r#"{"text":"Cut the pause","start":2,"review":true}"#).starts_with("ok")
+    assert send(mut c, "note", r#"{"text":"Again","start":2}"#).starts_with("There is a note at 2 s already: \"n1\".")
+    assert send(mut c, "reject", r#"{"note":"n1","person":true}"#).starts_with("ok")
+    assert send(mut c, "note", r#"{"text":"Again","start":2}"#) == r#"ok {"note":"n2"}"#
+    assert send(mut c, "note", r#"{"text":"More","start":2}"#).starts_with("There is a note at 2 s already: \"n2\".")
+    assert send(mut c, "resolve", r#"{"note":"n2"}"#).starts_with("ok") && send(mut c, "note", r#"{"text":"More","start":2}"#) == r#"ok {"note":"n3"}"#
+    // A person gets the open one of the frame.
+    assert send(mut c, "note", r#"{"start":2,"person":true}"#) == r#"says {"note":"n3","there":true}"#
+}

@@ -55,6 +55,7 @@ priv fn place_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: projec
         sheet.button("fit", "Fit", "Pas di frame", sized)
         let held = half_of(ask, s, canvas, ids)
         for x in FILLS { one_of(mut sheet, "part:${x.0}", x.1, x.2, fills, fills && held == x.0) }
+        face_parts(mut sheet, s, ids, at)
         sheet.title("lines", "Align", "Ratakan")
         for x in LINES_UP { sheet.button("align:${x.0}", x.1, x.2, sized || is_middle(x.0)) }
     }

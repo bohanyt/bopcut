@@ -14,7 +14,7 @@ What a person and an agent tell each other about a timeline: notes and their ans
 
 | Message | Fields | Does |
 |---|---|---|
-| `review.note` | `text`, `start`, `end`, `clip`, `clips`, `area`, `review` | Leaves a note, one on a frame. A person's without text asks the agent to look; on a frame with a note it answers that one, with `there`. `area` is a part of the picture in shares of it |
+| `review.note` | `text`, `start`, `end`, `clip`, `clips`, `area`, `review` | Leaves a note, one open one on a frame: one that is done or was answered can stay beside it. A person's without text asks the agent to look; on a frame with a note it answers that one, with `there`. `area` is a part of the picture in shares of it |
 | `review.notes` | `all`, `media` | The open notes, the newest first, also those in compound clips. An outdated one says why. `media` is `[{"id","made"}]`, for files that are newer than a note |
 | `review.answer` | `note`, `text` | Writes an answer under it |
 | `review.resolve` | `note`, `resolved` | Marks it as done, or opens it again |

@@ -1,10 +1,35 @@
 /// A game above and the face of who plays it below, both out of one recording: `place.halves`. The story is cut on the
 /// main track first, with one clip for each part. This message then gives the clips a half each and puts the face of
-/// the same moment into the other one, without sound. Sent again after a cut, it follows it.
+/// the same moment into the other one, without sound. After a cut, a trim or a move the faces follow (`follow_faces`).
 namespace place
 
 /// On the clip of the other half: the id of the clip on the main track that it goes with.
 priv const HALF_OF: str = "half.of"
+/// On the same clip: the box of the face that was given and the side it went to, as "0.75 0.6 0.25 0.4 bottom".
+priv const HALF_BOX: str = "half.box"
+
+/// The clip that this one is the face of.
+pub fn face_of(c: project.Clip) -> Option<str> { c.params.text(HALF_OF) }
+
+/// The clip that belongs to this one: its face, or the clip it is the face of.
+pub fn partner_of(s: project.Scene, c: project.Clip) -> Option<project.Clip> {
+    let id = face_of(c) ?? return twin_of(s, c.id)
+    .Some(s.clip(id)?.to_owned())
+}
+
+/// Whether there is such a clip: without one nothing has to follow after a step.
+pub fn has_faces(p: project.Project) -> bool { p.scenes.any({ s => s.tracks.overlay.any({ t => t.clips.any({ c => c.params.get_view(HALF_OF).is_some() }) }) }) }
+
+/// What a step that made `after` out of `before` still has to do: the faces go along with their clips when those are
+/// cut, trimmed, moved, copied, hidden or taken away. A face that was given other times of its own stays as it is.
+pub fn follow_faces(before: project.Project, after: project.Project) -> Vec<project.Edit> {
+    let out: Vec<project.Edit> = []
+    for s in before.scenes {
+        // One that went into a compound clip is still there.
+        if after.scene(s.id) is .Some(now) { out.append_move(timeline.follow_twins(s, now, HALF_OF) { id => !after.scenes.any({ x => x.clip(id).is_some() }) }) }
+    }
+    out
+}
 
 priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     need_names(ask, ["media", "face", "game", "side"])?
@@ -62,6 +87,7 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
             n += 1
         }
         let twin = face_for(c, was, own_id, size, all.canvas, if under { .Bottom } else { .Top }, face)
+        twin.params.set(HALF_BOX, .Text(box_words(face, under)))
         // All on one track right above the main one, so that titles and pictures stay over them.
         let to: timeline.Where = if track is .Some(there) { .On(there.clone()) } else { .New(.Last) }
         let more = timeline.add(now, how, mut names, move twin, to) catch { why => fail animation.stopped(why, now) }
@@ -84,9 +110,64 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     if !stay.is_empty() { v.json("stay", "[${std.text.join([feature.quoted(id) for id in stay], ",")}]") }
     let notes = made.notes.clone()
     if !stay.is_empty() { notes.push("Those of \"stay\" show only a part of their picture and are as they were. Name them in \"clips\" for two halves too.") }
-    notes.push("After a cut or a move, send this again. Captions fit between the halves: text.style with \"y\":0.")
+    notes.push("After a cut, a trim or a move the faces follow. A clip that comes in later gets its face when you send this again. Captions fit between the halves: text.style with \"y\":0.")
     put_notes(mut v, notes)
     animation.step(ask, p, "Game and face", move edits, v)?
+}
+
+priv fn box_words(face: Area, under: bool) -> str {
+    let (x, y) = (face.point.0 - face.only.0 / 2.0, face.point.1 - face.only.1 / 2.0)
+    let sides = [animation.exact(tidied(n)) for n in [x, y, face.only.0, face.only.1]]
+    sides.push(if under { "bottom" } else { "top" })
+    std.text.join(sides, " ")
+}
+
+/// The clip on the main track that a person means for two halves: the one they picked, or that of the face they picked.
+priv fn film_picked(s: project.Scene, ids: Vec<str>) -> Option<project.Clip> {
+    for id in ids {
+        let one = s.clip(id) ?? continue
+        let c = s.clip(one.params.text(HALF_OF) ?? id.clone()) ?? continue
+        if c.content is .Video(_) && on_main(s, c.id) { return .Some(c.to_owned()) }
+    }
+    .None
+}
+
+/// The game and the face by hand: the box is drawn over the whole picture of the clip (`web/halves.js`).
+priv fn face_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    let c = film_picked(s, ids) ?? return
+    let media = c.media() ?? return
+    let frame = tempo.Rate.AT_30.grid().frame()
+    let moment = at.min(c.end().sub(frame)).max(c.start)
+    let v = feature.Values.new()
+    v.text("media", media)
+    v.text("second", animation.exact(tidied(timeline.file_time(c, moment).to_seconds())))
+    if twin_of(s, c.id) is .Some(face) { v.text("side", face.params.text(HALF_BOX) ?? "") }
+    if !can_fill(c) { v.flag("on", false) }
+    let name = sheet.say("Game and face", "Game dan muka")
+    sheet.title("streams", "Game and face", "Game dan muka")
+    sheet.put("face", "halves", name, v)
+    sheet.hint("halvesHint", "The game gets one half, the face the other, in all clips of this video. When you cut, trim or move one, its face goes along.", "Game dapat satu bagian, muka bagian lainnya, di semua klip video ini. Kalau klipnya dipotong atau digeser, mukanya ikut.")
+}
+
+/// What was drawn there: the four shares of the box and "bottom" or "top", for all clips of the recording but those
+/// that show only a box of it.
+priv fn face_drawn(mut t: animation.Turn, ask: std.json.DocNode, sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, value: str) fails { animation.Stop } {
+    let c = film_picked(s, ids) ?? fail sheet.nothing_picked()
+    let media = c.media() ?? fail sheet.nothing_picked()
+    let words = std.text.split_whitespace(value)
+    if words.len() != 5 { fail sheet.stop("Draw a box around the face.", "Gambar kotak di sekitar muka.") }
+    let all = parts_of_film(s, media)
+    let w = work_on(ask, t.now, s, all, [])?
+    let wanted: Vec<str> = []
+    for id in all { if id == c.id || twin_of(s, id).is_some() || !shows_a_box(w, id)? { wanted.push(id.clone()) } }
+    if !wanted.contains(c.id) { wanted.push(c.id.clone()) }
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.text("media", media)
+    v.json("clips", animation.names_json(wanted))
+    v.json("face", "[${words[0]},${words[1]},${words[2]},${words[3]}]")
+    v.text("side", words[4])
+    tell(mut t, ask, "halves", v)?
 }
 
 /// The one file whose video is on the main track.
@@ -162,7 +243,8 @@ priv fn face_for(c: project.Clip, was: Option<project.Clip>, own_id: str, size: 
         if c.params.get_view(timeline.BACK) is .Some(back) { out.params.set(timeline.BACK, back.to_owned()) } else { animation.drop_param(mut out, timeline.BACK) }
         // A zoom or a place that the face was given stays while it is in the same half.
         let by_hand = if old.human_fields is .Some(fields) { fields.any({ f => f.contains("transform.") || f.contains("mask") }) } else { false }
-        if held_part(old, size, canvas) == part && (goes_by_keys(old) || by_hand) { return out }
+        let same_box = if old.params.text(HALF_BOX) is .Some(text) { text == box_words(face, part == .Bottom) } else { true }
+        if same_box && held_part(old, size, canvas) == part && (goes_by_keys(old) || by_hand) { return out }
         out.animations.retain({ a => !a.path.starts_with("transform.") && !a.path.starts_with("masks.") })
     } else {
         // The look goes along. The way of the clip, its crop and its sound are its own.
