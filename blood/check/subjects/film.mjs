@@ -209,6 +209,13 @@ export default async function (first, check, { steps }) {
 		equal((await page.report()).playhead, 6 * S, "the playhead");
 	});
 
+	/** The page looks through what it wrote, and has nothing to say. */
+	const lookedThrough = async () => {
+		await page.until(() => !/Looking through/.test(document.querySelector("#export footer .line")?.textContent), "the end of the look through the file", 60000);
+		const wrong = await tab.evaluate(() => (document.querySelector("#export .looks h3")?.textContent === "In the finished file" ? document.querySelector("#export .looks").textContent : ""));
+		equal(wrong, "", "what is wrong in the file");
+	};
+
 	await check("the film is exported as a video, and can be stopped", async () => {
 		// The window to choose a file is the browser's: without it the video is downloaded.
 		await tab.evaluate(() => {
@@ -242,6 +249,7 @@ export default async function (first, check, { steps }) {
 		equal(said.streams.some((one) => one.codec_type === "audio"), true, "a sound in it");
 		if (Math.abs(said.format.duration - 6) > 0.1) throw Error(`${said.format.duration} s long`);
 		await page.look("exported");
+		await lookedThrough();
 		await page.key("Escape");
 		return `${said.streams.map((one) => one.codec_name).join(" and ")}, ${took} s for 6 s; the plan: ${planned}`;
 	});
@@ -271,6 +279,7 @@ export default async function (first, check, { steps }) {
 			});
 			await page.until(() => /^Done/.test(document.querySelector("#export footer .line")?.textContent), "the end of it", 5000);
 			await page.look(`exported-${how[0][1]}`);
+			await lookedThrough();
 			texts = await tab.evaluate(() => [...document.querySelectorAll("#export .texts pre")].map((one) => one.textContent).join("; "));
 			await page.key("Escape");
 			const said = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-of", "json", "-show_entries", "stream=codec_name,sample_rate,channels,width,nb_read_packets:format=duration", "-count_packets", await file.path()]));

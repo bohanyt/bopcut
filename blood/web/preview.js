@@ -44,6 +44,7 @@ export function addPreview(surface) {
 		get export() {
 			return view.export && ((how) => view.export(how));
 		},
+		look: async (how) => view.look?.(how),
 		/** The kinds of file it writes. */
 		get formats() {
 			return view.formats ?? ["mp4"];

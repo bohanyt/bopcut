@@ -2,7 +2,7 @@
 // `export.plan`) and what is worth a look before (`export.check`), and the drawer of the preview writes it
 // (sources/README.md). What is written is the project as it was when the export began, so the person can go on.
 import { frozenFilm, projectHost, report, send, wake, where } from "./bridge.js";
-import { findingRows } from "./look-first.js";
+import { findingRows, firstOf } from "./look-first.js";
 import { keepVersion } from "./versions.js";
 import { media, SECOND } from "./media.js";
 import { panelIn } from "./panel.js";
@@ -186,6 +186,33 @@ export function exportDialog(surface, view) {
 		},
 	};
 
+	const goIn = (scene) => (at) => {
+		shut();
+		send({ kind: "go", scene, at: Math.round(at * SECOND) });
+	};
+
+	/** What stops the look through the last file. */
+	let checking = null;
+	/** Looks through what was written, with the settings it was written with, while the person may go on. */
+	async function lookThrough(how, scene, name) {
+		const stop = new AbortController();
+		checking = stop;
+		const said = line.textContent;
+		const looking = `${said}. ${say("Looking through it", "Sedang dicek")}`;
+		line.textContent = looking;
+		const seen = await view.look({ ...how, signal: stop.signal }).catch((error) => {
+			if (!stop.signal.aborted) console.info(`No look through the file: ${error.message}`);
+			return null;
+		});
+		if (line.textContent === looking) line.textContent = said;
+		if (stop.signal.aborted) return;
+		checking = null;
+		if (!seen?.found?.length) return;
+		looked++;
+		looks.replaceChildren(...findingRows(seen.found, goIn(scene), say("In the finished file", "Di file yang sudah jadi")));
+		if (!dialog.open) note(`${name}: ${firstOf(seen.found)}`);
+	}
+
 	/** What is worth a look before. A later question wins. */
 	let looked = 0;
 	async function look() {
@@ -195,12 +222,7 @@ export function exportDialog(surface, view) {
 			return {};
 		});
 		if (mine !== looked) return;
-		looks.replaceChildren(
-			...findingRows(found.list ?? [], (at) => {
-				shut();
-				send({ kind: "go", scene: where().scene, at: Math.round(at * SECOND) });
-			}),
-		);
+		looks.replaceChildren(...findingRows(found.list ?? [], goIn(where().scene)));
 	}
 
 	/** The server knows its files itself. */
@@ -275,18 +297,21 @@ export function exportDialog(surface, view) {
 				return;
 			}
 		}
+		checking?.abort();
 		writing = new AbortController();
+		const { scene } = where();
 		bar.value = 0;
 		texts.replaceChildren();
 		line.textContent = say("Getting ready", "Bersiap");
 		draw();
 		const [top, under] = mine.fps ?? [30, 1];
 		let film = null;
+		let looking = null;
 		const goOn = pauseCopies();
 		try {
 			film = await frozenFilm(media.facts());
 			keepVersion("export").catch((error) => console.info(`No version kept: ${error.message}`));
-			const made = await view.export({
+			const how = {
 				film,
 				as: mine.as,
 				from: mine.from,
@@ -298,6 +323,9 @@ export function exportDialog(surface, view) {
 				sound: !!mine.sound,
 				loudness: mine.sound?.loudness,
 				ceiling: mine.sound?.ceiling,
+			};
+			const made = await view.export({
+				...how,
 				...(file && { file }),
 				signal: writing.signal,
 				progress(share) {
@@ -305,6 +333,7 @@ export function exportDialog(surface, view) {
 					line.textContent = `${Math.floor(share * 100)}%`;
 				},
 			});
+			looking = { ...how, file: file ?? new Blob([made.bytes], { type: TYPES[mine.as] }) };
 			if (made.bytes) saveAs(new Blob([made.bytes], { type: TYPES[mine.as] }), mine.file);
 			line.textContent = say(`Done: ${mine.file}, ${sizeOf(made.size)}`, `Selesai: ${mine.file}, ${sizeOf(made.size)}`);
 			showTexts(mine);
@@ -315,12 +344,13 @@ export function exportDialog(surface, view) {
 			line.textContent = writing.signal.aborted ? say("Stopped", "Dihentikan") : error.message;
 			if (!dialog.open) note(line.textContent);
 		}
-		goOn();
-		film?.close();
 		writing = null;
 		const said = line.textContent;
 		draw();
 		line.textContent = said;
+		if (looking) await lookThrough(looking, scene, mine.file);
+		goOn();
+		film?.close();
 	}
 
 	close.addEventListener("click", shut);

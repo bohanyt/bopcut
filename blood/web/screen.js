@@ -21,6 +21,8 @@ export class Screen {
 	/** The last frame of the interface that asked, with the size of the box: for a film that is still opening. */
 	#asked = null;
 	#files = -1;
+	/** The videos that had a small copy when it was told last. */
+	#light = new Set();
 	#seen = "";
 	#size = "";
 	#plays = false;
@@ -77,6 +79,11 @@ export class Screen {
 		if (this.#files !== media.changes) {
 			this.#files = media.changes;
 			film.files(media.facts());
+			for (const { info, light } of media.all())
+				if (!!light !== this.#light.has(info.id)) {
+					this.#light[light ? "add" : "delete"](info.id);
+					show.light?.(info.id);
+				}
 			// A clip can be there before its file is.
 			for (const name of new Set(show.notes.map((note) => note.name))) if (media.get(name)) show.forget(name);
 			this.#seen = "";
@@ -157,6 +164,7 @@ export class Screen {
 					return;
 				}
 				this.#show = show;
+				this.#light.clear();
 				this.#inside.append(canvas);
 				this.show(...this.#asked);
 			},
@@ -203,6 +211,11 @@ export class Screen {
 	export(how) {
 		if (!this.#show) throw Error("The preview is still opening. Try again in a moment.");
 		return this.#show.export(how);
+	}
+
+	/** Looks through a file that was written, with the settings it was written with. */
+	look(how) {
+		return this.#show?.look?.(how);
 	}
 
 	get formats() {

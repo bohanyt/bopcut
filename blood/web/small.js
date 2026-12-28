@@ -23,14 +23,16 @@ async function ask(fields = {}) {
 	return answer;
 }
 
-/** Nothing is made until the function this answers is called. */
+let rests = 0;
+/** Nothing is made until the function this answers is called, by everybody who asked. */
 export function pauseCopies() {
 	const tell = (pause) => ask({ pause }).catch(() => {});
+	rests++;
 	tell(PAUSE);
 	const timer = setInterval(tell, (PAUSE / 2) * 1000, PAUSE);
 	return () => {
 		clearInterval(timer);
-		tell(0);
+		if (!--rests) tell(0);
 	};
 }
 

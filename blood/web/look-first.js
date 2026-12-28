@@ -1,4 +1,5 @@
-// What `export.check` found, as rows in the export window: a press goes there. Its own lines are for an agent.
+// What `export.check` found before an export, and `Show.look` in the finished file, as rows in the export window: a press
+// goes there. Their own lines are for an agent.
 import { say } from "./words.js";
 
 const KINDS = {
@@ -17,6 +18,17 @@ const KINDS = {
 	"text-outside": ["Text outside the picture", "Teks keluar dari gambar"],
 	"text-at-edge": ["Text touches the edge", "Teks menempel ke tepi"],
 	"text-under-buttons": ["Text under an app's buttons", "Teks tertutup tombol aplikasi"],
+	black: ["Black, though something shows here", "Hitam, padahal ada gambarnya"],
+	frozen: ["Stands still, though it moves here", "Diam, padahal bergerak"],
+	silent: ["Silent, though something sounds here", "Tanpa suara, padahal ada suaranya"],
+	"no-sound": ["The file has no sound", "Filenya tidak ada suaranya"],
+	"no-picture": ["The file has no picture", "Filenya tidak ada gambarnya"],
+	first: ["The first picture is wrong", "Gambar pertama salah"],
+	last: ["The last picture is wrong", "Gambar terakhir salah"],
+	other: ["Another picture than here", "Gambarnya beda dari sini"],
+	short: ["The file is too short", "Filenya terlalu pendek"],
+	long: ["The file is too long", "Filenya terlalu panjang"],
+	damaged: ["The file is damaged", "Filenya rusak"],
 };
 /** So many of one kind are one row, at the first of them. */
 const MANY = 3;
@@ -33,12 +45,18 @@ export function folded(list) {
 		.sort((a, b) => a.from - b.from);
 }
 
+/** The first of the findings in a line. */
+export function firstOf(list) {
+	const [first] = folded(list);
+	return first ? `${say(...KINDS[first.kind])}, ${clock(first.from)}` : "";
+}
+
 /** The findings as rows under a heading. `from` is in seconds. */
-export function findingRows(list, go) {
+export function findingRows(list, go, title = say("Worth a look", "Coba lihat dulu")) {
 	const rows = folded(list);
 	if (!rows.length) return [];
 	const heading = document.createElement("h3");
-	heading.textContent = say("Worth a look", "Coba lihat dulu");
+	heading.textContent = title;
 	return [heading, ...rows.map((row) => rowOf(row, go))];
 }
 
