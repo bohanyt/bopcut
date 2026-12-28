@@ -82,7 +82,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | A note comes and goes with one key, but not one that waits for an answer | a press puts a note at the playhead, and another one takes it away |
 | Text, span, place, resolved | notes; a note stays when another one is on the frame it is moved to |
 | Snap to clips, playhead, notes and beats, the nearest first | a drag can stick to the edges of other clips, the playhead, notes and beats; the nearest point in reach wins, and of two as near the first; a dragged clip sticks with the nearer end |
-| Snap to words from near by | words pull only from near, and not when they are guessed or hidden; an end that is trimmed sticks to the words of its own clip |
+| Snap to words from near by | words pull only from near, and not when they are guessed or hidden; in a caption with one guessed word the others still pull; an end that is trimmed sticks to the words of its own clip |
 
 ## Tracks, groups, linked clips
 
