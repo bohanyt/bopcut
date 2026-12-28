@@ -288,27 +288,38 @@ describe("a compound clip", () => {
 		const main = [...host.tracks.main.elements.map((element) => ({ ...element, agentId: "X", duration: T(3), trimEnd: T(1) })), video({ id: "C", start: 3, duration: 2 })];
 		return { compound: made.compound, scenes: [{ ...host, tracks: { ...host.tracks, main: { ...host.tracks.main, elements: main } } }, ...rest] as TScene[] };
 	};
-	const linksNow = (tracks: SceneTracks) => {
+	/** A, and B in a compound clip after it, with a transition into that compound clip. */
+	const intoCompound = (type: TransitionType) => {
+		const made = buildCompoundFromElements({ scenes: root([video({ id: "A", start: 0, duration: 2 }), video({ id: "B", start: 2, duration: 2 })]), hostSceneId: "main", elements: [ref("B")] });
+		const [host, ...rest] = made.scenes;
+		const main = host.tracks.main.elements.map((element) => element.id === made.compound.elementId ? { ...element, agentId: "X" } : element);
+		const scenes = draft({ scenes: [{ ...host, tracks: { ...host.tracks, main: { ...host.tracks.main, elements: main } } }, ...rest], ops: [{ op: "transition", match: { agentId: "X" }, type }] });
+		return { scenes, compound: made.compound, sceneId: made.sceneId };
+	};
+	const only = (tracks: SceneTracks) => elementsOf(tracks).find(({ transitionOf }) => transitionOf !== undefined);
+	/** The ids links name that no clip has. */
+	const namesGone = (tracks: SceneTracks) => {
 		const ids = new Set(elementsOf(tracks).map(({ id }) => id));
 		return elementsOf(tracks).flatMap(({ transitionOf, transitionFrom }) => [transitionOf, transitionFrom]).filter((id) => id !== undefined && !ids.has(id));
 	};
 
 	test("a flash or dip into it, which starts before the cut, leads into its first clip when it comes apart", () => {
 		for (const type of ["flash", "dip"] as const) {
-			const made = buildCompoundFromElements({ scenes: withTransition(type), hostSceneId: "main", elements: [ref("B")] });
-			const before = part(made.scenes[0].tracks);
-			expect(before?.startTime).toBeLessThan(T(2));
+			const made = intoCompound(type);
+			const before = only(made.scenes[0].tracks)!;
+			expect(before.transitionOf).toBe(made.compound.elementId);
+			expect(before.startTime).toBeLessThan(T(2));
 			const apart = ungroupCompoundElement({ scenes: made.scenes, hostSceneId: "main", ref: made.compound }).scenes[0].tracks;
-			expect(part(apart)).toEqual({ ...before!, transitionOf: "B" });
+			expect(only(apart)).toEqual({ ...before, transitionOf: "B" });
 			// So it goes with that clip.
 			const without = { ...apart, main: { ...apart.main, elements: apart.main.elements.filter(({ id }) => id !== "B") } };
-			expect(part(followTransitionSources({ before: apart, after: without }))).toBeUndefined();
+			expect(only(followTransitionSources({ before: apart, after: without }))).toBeUndefined();
 		}
 	});
 
 	test("a transition into one that shows nothing as it starts goes when it comes apart, with its track", () => {
 		for (const type of ["crossfade", "flash"] as const) {
-			const made = buildCompoundFromElements({ scenes: withTransition(type), hostSceneId: "main", elements: [ref("B")] });
+			const made = intoCompound(type);
 			// Its clip comes in half a second after its start.
 			const scenes = made.scenes.map((scene) => scene.id !== made.sceneId ? scene
 				: { ...scene, tracks: { ...scene.tracks, main: { ...scene.tracks.main, elements: scene.tracks.main.elements.map((element) => ({ ...element, startTime: T(0.5) })) } } }) as TScene[];
@@ -328,7 +339,7 @@ describe("a compound clip", () => {
 		const after = ungroupCompoundElement({ scenes, hostSceneId: "main", ref: compound }).scenes;
 		expect(out(after[0].tracks)).toEqual(rest as TimelineElement);
 		expect(after.some(({ id }) => "sceneId" in before && id === before.sceneId)).toBe(true);
-		expect(linksNow(after[0].tracks)).toEqual([]);
+		expect(namesGone(after[0].tracks)).toEqual([]);
 	});
 
 	test("one shown twice comes apart with its captions and transitions on the clips that came out", () => {
