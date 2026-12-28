@@ -260,12 +260,12 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
         "findBeats" => needs(["beats"], [c.id.clone()], "", beats_order(s, c, true)),
         "showBeats" => {
             let found = beats_for(p, c) ?? return .Unknown
-            let v = beats_order(s, c)
+            let v = beats_order(s, c, true)
             v.flag("hidden", !found.hidden)
             again(p, "beats", v)?
         }
         "forgetBeats" => {
-            let v = beats_order(s, c)
+            let v = beats_order(s, c, true)
             v.flag("off", true)
             again(p, "beats", v)?
         }
