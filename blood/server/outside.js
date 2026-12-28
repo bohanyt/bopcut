@@ -3,6 +3,7 @@
 //   <project>/kept/<package>.json    what a feature package keeps beside the project (the bin of `media`)
 //   <project>/words/<file id>.json   the words of a recording
 //   <project>/loud/<file id>.json    how loud a recording is as it goes on (hear.js)
+//   <project>/measured/<file id>.json  the way of a point, the shake, scene changes: what was measured before (measure.js)
 //   <project>/chat/<file id>.json    how much was written beside it, for one of a stream (chat.js)
 //   <project>/versions/              the earlier versions (versions.js)
 //   .library/<package>.json          what a package keeps for the person, for every project
@@ -107,6 +108,15 @@ export class Outside {
 
 	setChat(project, file, value) {
 		write(this.#in(project, "chat", file, FILE), value);
+	}
+
+	/** What was measured in the pictures of a file (measure.js), the newest first, or null. */
+	measured(project, file) {
+		return read(this.#in(project, "measured", file, FILE));
+	}
+
+	setMeasured(project, file, list) {
+		write(this.#in(project, "measured", file, FILE), list);
 	}
 
 	/** The folder of the copies a project holds. */

@@ -31,6 +31,7 @@ import { placesOfFiles } from "./places.js";
 import { loadGuides } from "./guides.js";
 import { hdrPicture } from "./hdr.js";
 import { countChat } from "./chat.js";
+import { keep, known, MEASURES, rowsOf } from "./measure.js";
 import { clicksOf, coveredIn, loudOf } from "./hear.js";
 import { heicPicture } from "./heic.js";
 import { lookAt, wantedIn } from "./look.js";
@@ -64,7 +65,7 @@ const NOTES = Symbol("notes");
 /** The shorter side of a copy that comes first, in points: it is there in seconds. */
 const LIGHT = 360;
 /** What a message may need that is worked out by listening (hear.js). */
-const HEARS = new Set(["typing", "covered", "loud"]);
+const HEARS = new Set(["typing", "covered", "loud", "picture", ...MEASURES]);
 /** Messages of a page for each press of a key: nothing is measured for them. */
 const ONLY_KNOWN = new Set(["moments.press", "moments.typed"]);
 /** The picture that was taken out of a video for an operation. */
@@ -216,6 +217,7 @@ export class Agents {
 		lingers = 20000,
 		reel,
 		loud = loudOf,
+		measure = rowsOf,
 		covered = coveredIn,
 		needs = (got, asked, how) => needsOf(got, { ...asked, core: reel }, how),
 	}) {
@@ -250,6 +252,8 @@ export class Agents {
 		// Listening (hear.js): how loud a file is, and which sounds of a scene are lost under others.
 		this.reel = reel;
 		this.loud = loud;
+		// Measuring pictures (measure.js): the way of a point, the shake, scene changes.
+		this.measure = measure;
 		this.covered = covered;
 		if (idleAfter) {
 			this.#sweep = setInterval(() => this.#letGo(), Math.min(idleAfter, 60000));
@@ -775,13 +779,19 @@ export class Agents {
 		return { fields, notes };
 	}
 
-	/** What a message needs that is made of sound: the clicks of a text, what is lost under others, how loud files are. */
+	/** What a message needs that is in a file: the clicks of a text, what is lost under others, how loud it is, a picture, how it moves. */
 	async #heard(project, got, lacks, text, until) {
 		const { do: _, ...fields } = got.send ?? {};
 		if (lacks.includes("typing")) fields.typing = await this.#typed(project, got.sounds ?? []);
 		if (lacks.includes("loud")) {
 			await this.#measured(project, [got.media].flat(), until);
 			fields.loud = this.#loudness(project, [got.media].flat());
+		}
+		for (const what of lacks) if (MEASURES.has(what)) fields[what] = await this.#rows(project, what, got, until);
+		if (lacks.includes("picture")) {
+			const { got: made } = await this.#at(project, "sounds", ({ seat }) => this.#still(seat, project, got.media, got.time));
+			const { width, height } = this.outside.kept(project, "media").files.find((one) => one.id === made.media);
+			fields.picture = { media: made.media, width, height };
 		}
 		if (lacks.includes("covered")) {
 			const files = await this.#there(project);
@@ -790,6 +800,20 @@ export class Agents {
 			fields.covered = await this.#inTime(`covered ${project} ${key}`, until, (how) => this.covered({ text, scene, sounds, files, core: this.reel }, how), { holds: 600000, says: "being listened to" });
 		}
 		return fields;
+	}
+
+	/** The way of a point, the shake or the scene changes of a file: measured once, and kept beside the project. */
+	async #rows(project, what, { media, from, to, at, x, y, width, height }, until) {
+		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
+		if (!file) throw new Refusal("call", `"${media}" is no file of this project: media.list shows them.`);
+		const path = await this.files.find(project, file.path);
+		const { size, mtimeMs } = await stat(path);
+		const [stamp, wish] = [`${size} ${Math.round(mtimeMs)}`, { from, to, at, x, y, width, height }];
+		const before = known(this.outside.measured(project, media), what, wish, stamp);
+		if (before) return before;
+		const rows = await this.#inTime(`measure ${project} ${media} ${stamp} ${what} ${JSON.stringify(wish)}`, until, (how) => this.measure(what, path, wish, how), { holds: 60000, says: "being measured" });
+		this.outside.setMeasured(project, media, keep(this.outside.measured(project, media), what, wish, stamp, rows));
+		return rows;
 	}
 
 	/** Makes the sounds of keys as files of the project in which nobody speaks. The same keys are one file. */
