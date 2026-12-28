@@ -5,7 +5,7 @@
 //   const kept = take(sessionStorage, projectId)   in the new page, after `host.open` with `kept`
 //   host.takeUp(kept.steps)                    and send what it answers again
 //
-// A seat of the server does the last two by itself when it is given `kept` (server/seat.js).
+// A seat of the server does the last two by itself when it is given `kept` (seat.js).
 //
 // `storage` is anything with getItem, setItem and removeItem.
 
