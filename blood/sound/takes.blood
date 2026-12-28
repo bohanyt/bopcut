@@ -174,7 +174,7 @@ priv fn choose_take(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     if i == all.len() { fail no("\"take\" is a number from 1 to ${all.len()}, as \"take\":1. sound.takes lists them.") }
     if playing(c) == .Some(i) { fail no(SAME) }
     if is_locked(s, id) { fail no("Locked: ${id}. Only a person unlocks a clip or its track. Leave it as it is.") }
-    if !is_whole(c) { fail no("\"${id}\" was cut, trimmed or turned round since it was recorded, and another take has its words at other times. Place that one yourself: it is the file \"${all[i].media}\".") }
+    if !is_whole(c) { fail no("\"${id}\" was cut or trimmed since it was recorded, and another take has its words at other times. Place that one yourself: it is the file \"${all[i].media}\".") }
     let b = bench_for(ask, p, s, "take")?
     swap_take(mut b, id, all, i)?
     answer(ask, p, "Choose a take", std.mem.take(mut b.edits), take_answer(id, all, i))?

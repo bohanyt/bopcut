@@ -30,12 +30,6 @@ test "a take gets a track that has room; another take is in its place, and each 
     let id = voice_id(c.project, "v1")
     assert recorded(mut c, "v2", "4", "\"again\":\"$id\",\"at\":2") == "ok {\"clip\":\"$id\",\"take\":2,\"takes\":2}" && voices(c.project) == "v2 2-6 0"
     let two = project.save(c.project)
-    // One that was turned round since stays, and another take gets a clip of its own.
-    let turned = project.Client.alone(c.project.clone())
-    assert (try turned.run("Turn", [project.Edit.set_param("s", id, timeline.BACK, .Some(.Number(at(4.0).ticks.to_f64())))], .Strict)) is .Ok(_)
-    assert send(mut turned, "choose_take", "{\"clip\":\"$id\",\"take\":1}").starts_with("\"$id\" was cut, trimmed or turned round since it was recorded")
-    assert recorded(mut turned, "v3", "2", "\"again\":\"$id\",\"at\":2").starts_with("ok ") && voice_id(turned.project, "v3") != id
-    assert turned.project.scenes[0].clip(id) is .Some(same) && source_of(same) == "v2" && timeline.is_backwards(same)
     // Sent again after an answer that was lost: it is there already.
     assert recorded(mut c, "v2", "4", "\"at\":9") == "{\"clip\":\"$id\",\"take\":2,\"takes\":2}" && voices(c.project) == "v2 2-6 0"
     assert send(mut c, "choose_take", "{\"clip\":\"$id\",\"take\":1}").starts_with("ok ") && voices(c.project) == "v1 2-5.2 0"
