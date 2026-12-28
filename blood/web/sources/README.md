@@ -32,7 +32,7 @@ show.close();
 
 | call | does |
 |---|---|
-| `Show.open({ canvas, film, address, told, device, effects })` | Answers a `Show`. Fails in plain words where the browser has no WebGPU. `device` is a `GPUDevice` the page has already; else it asks for one, and for a new one when that is lost |
+| `Show.open({ canvas, film, address, told, device })` | Answers a `Show`. Fails in plain words where the browser has no WebGPU. `device` is a `GPUDevice` the page has already; else it asks for one, and for a new one when that is lost |
 | `resize(width, height)` | Sets the canvas and draws again. Keep the shape of the film. Fewer pixels are quicker: texts are painted for the size they are seen at |
 | `at(seconds)` | Shows that moment at once with what is there. What is still on its way comes into the picture when it arrives; nothing has to be called again. While playing it goes on from there |
 | `play(seconds)` | Plays, with the clock of the sound leading the picture. Resolves when the sound starts. Fails when the browser wants a click first |
@@ -45,7 +45,7 @@ show.close();
 
 `show.time`, `show.playing`, `show.notes`. **`notes`** is a list of `{ name, problem }` in plain words: files that cannot be read, effects that are not heard, kinds that are not drawn. Show them; the film goes on without those parts.
 
-`told({ kind })` is called when something happened by itself: `"time"` for each new picture while playing, `"ended"`, `"note"` when `notes` grew, `"lost"` when the graphics card could not be had again.
+`told({ kind })` is called when something happened by itself: `"picture"` with its `seconds` each time the canvas has a new picture, so also when something arrived, `"ended"`, `"note"` when `notes` grew, `"lost"` when the graphics card could not be had again.
 
 ### The export
 
@@ -80,6 +80,8 @@ What `Show` asks. `openFilm(wasm, text, { scene, files })` makes one from the mo
 	frame(ticks, at, cells),               // as frame_core answers, without handle and scene
 	sounds(from, to, at, cells),           // as sounds_core answers
 	again(),                               // as again_core
+	made,                                  // a number that changes when the module starts counting anew: another
+	                                       // handle, or a new window after it stopped
 }
 ```
 

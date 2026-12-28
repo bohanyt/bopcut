@@ -53,6 +53,21 @@ export class Player {
 	}
 
 	/**
+	 * Reads the frame at `at` of `memory` and asks the sources for its pictures, without drawing: an export does so
+	 * until all of them are there, and draws with `again`. Answers what nobody could give, as `left`.
+	 */
+	prepare(memory, at = 0) {
+		this.#frame = this.#join.frame(this.#reader.read(memory, at));
+		return this.left;
+	}
+
+	/** What fills the room is another one than before, such as a project opened anew: its texts are read afresh. */
+	fresh() {
+		this.#reader = new Reader();
+		this.#frame = null;
+	}
+
+	/**
 	 * The frame read last, drawn again: after `resize`, or when a source has a new picture and the frame is the same.
 	 * It must not be called after the memory it was read from has changed.
 	 */

@@ -23,6 +23,8 @@ const KEPT = 24;
 /** While it plays, the mix is made in pieces of this many seconds, this far ahead of what is heard. */
 const WINDOW = 0.25;
 const AHEAD = 0.8;
+/** After a change, what plays within this many seconds stays as it was. */
+const SETTLED = 0.1;
 /** An export is mixed in pieces of this many seconds; each starts this much earlier, so that effects have their past. */
 const PIECE = 30;
 const RUN_IN = 3;
@@ -116,9 +118,16 @@ export class Mix {
 		this.stop();
 		this.#context ??= new AudioContext({ sampleRate: this.rate, latencyHint: "interactive" });
 		const context = this.#context;
-		const run = { context, from: seconds, base: null, next: 0, feeding: false, strips: new Map(), nodes: new Set(), timer: null, out: this.#output(context) };
+		const run = { context, from: seconds, base: null, next: 0, epoch: 0, feeding: false, strips: new Map(), nodes: new Set(), timer: null, out: this.#output(context) };
 		this.#run = run;
-		if (context.state !== "running") await context.resume().catch(() => {});
+		if (context.state !== "running") {
+			// Without a click before it, this waits for one as long as it takes.
+			await Promise.race([context.resume().catch(() => {}), new Promise((done) => setTimeout(done, 1500))]);
+			if (context.state !== "running" && this.#run === run) {
+				this.stop();
+				throw Error("The browser plays sound only after a click or a key on the page.");
+			}
+		}
 		const frames = Math.round(WINDOW * this.rate);
 		const first = await this.#window(seconds, frames);
 		if (this.#run !== run) return;
@@ -128,6 +137,33 @@ export class Mix {
 		run.next = 1;
 		run.timer = setInterval(() => this.#feed(run), 80);
 		await this.#feed(run);
+	}
+
+	/** The sounds changed: what has not begun to play is mixed anew. */
+	changed() {
+		const run = this.#run;
+		if (!run || run.base === null) return;
+		const first = Math.max(0, Math.ceil((run.context.currentTime + SETTLED - run.base) / WINDOW));
+		if (first >= run.next) return;
+		for (const node of run.nodes)
+			if (node.window >= first) {
+				node.stop();
+				node.disconnect();
+				run.nodes.delete(node);
+			}
+		run.next = first;
+		run.epoch++;
+		this.#feed(run);
+	}
+
+	/** A file has other bytes, or is there now: it is read again. */
+	forget(name) {
+		this.notes = this.notes.filter((n) => n.name !== name);
+		for (const [key, file] of this.#files)
+			if (file.name === name) {
+				file.input?.dispose();
+				this.#files.delete(key);
+			}
 	}
 
 	/** The second of the timeline that is heard now, or null while nothing plays. The picture follows it. */
@@ -215,9 +251,11 @@ export class Mix {
 		try {
 			while (this.#run === run && run.next * WINDOW < run.context.currentTime - run.base + AHEAD) {
 				const index = run.next++;
+				const { epoch } = run;
 				const parts = await this.#window(run.from + index * WINDOW, frames);
 				if (this.#run !== run) return;
-				this.#schedule(run, parts, index * WINDOW, frames);
+				// Changed meanwhile: this piece is on the list once more.
+				if (run.epoch === epoch) this.#schedule(run, parts, index * WINDOW, frames, index);
 			}
 			// Tracks and clips that fell silent let go of their nodes.
 			const now = run.context.currentTime;
@@ -277,7 +315,7 @@ export class Mix {
 	}
 
 	/** Puts the parts of a window on their place in the context, each through the effects of its clip and tracks. */
-	#schedule(run, parts, at, frames) {
+	#schedule(run, parts, at, frames, index = 0) {
 		const { context } = run;
 		for (const { sound, left, right } of parts) {
 			const buffer = context.createBuffer(2, frames, this.rate);
@@ -285,6 +323,7 @@ export class Mix {
 			buffer.copyToChannel(right, 1);
 			const node = context.createBufferSource();
 			node.buffer = buffer;
+			node.window = index;
 			node.connect(this.#strip(run, sound).input);
 			let when = run.base + at;
 			let skip = 0;

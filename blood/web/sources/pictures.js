@@ -62,6 +62,21 @@ export class Pictures {
 		return null;
 	}
 
+	/** Whether a picture that was asked for is still on its way. */
+	get waiting() {
+		return this.#waits.size > 0;
+	}
+
+	/** A file has other bytes, or is there now: it is read again when it is asked for. */
+	forget(name) {
+		this.notes = this.notes.filter((n) => n.name !== name);
+		for (const [key, entry] of this.#of)
+			if (entry.name === name) {
+				this.#of.delete(key);
+				this.#let(entry);
+			}
+	}
+
 	/** Resolves when nothing is on its way any more: every picture asked for is there or cannot come. */
 	async settled() {
 		while (this.#waits.size) await Promise.all([...this.#waits]);
@@ -79,6 +94,7 @@ export class Pictures {
 			const response = await fetch(address);
 			if (!response.ok) throw Error(`the server answers ${response.status}`);
 			const bytes = new Uint8Array(await response.arrayBuffer());
+			if (bytes[0] === 0x67 && bytes[1] === 0x6c && bytes[2] === 0x54 && bytes[3] === 0x46) throw Error("3D models are not drawn yet");
 			const type = typeOf(bytes, address) || response.headers.get("content-type") || "";
 			const blob = new Blob([bytes], { type });
 			const moving = CAN_MOVE.test(type) ? await this.#opened(blob, type) : null;
@@ -175,15 +191,17 @@ export class Pictures {
 
 	/** Lets go of all pictures. */
 	close() {
-		for (const entry of this.#of.values()) {
-			entry.still?.close?.();
-			if (entry.moving) {
-				for (const frame of entry.moving.frames) frame?.close();
-				entry.moving.one?.close();
-				entry.moving.decoder?.close();
-			}
-		}
+		for (const entry of this.#of.values()) this.#let(entry);
 		this.#of.clear();
+	}
+
+	#let(entry) {
+		entry.still?.close?.();
+		if (entry.moving) {
+			for (const frame of entry.moving.frames) frame?.close();
+			entry.moving.one?.close();
+			entry.moving.decoder?.close();
+		}
 	}
 }
 

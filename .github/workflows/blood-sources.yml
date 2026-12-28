@@ -22,9 +22,14 @@ defaults:
 
 jobs:
   sources:
-    name: texts, pictures, video, sound, export
+    name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
+    # Each part has a machine of its own: they are done sooner, and what plays by the clock is not disturbed.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [text, pictures, video, sound, export, show]
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -48,45 +53,32 @@ jobs:
           ffmpeg -version | head -1 || true
 
       - name: Make the media
+        if: matrix.part != 'text'
         run: sh make-media.sh
 
-      - name: Texts
-        if: always()
+      # Frames and sounds of whole projects come from the module of `reel`, as they will in the page.
+      - name: Build the module
+        if: matrix.part == 'show'
         run: |
-          set -o pipefail
-          node text-run.mjs 2>&1 | tee "$SCRATCH/text.txt"
+          sh ../install-compiler.sh "$RUNNER_TEMP/blood"
+          export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"
+          cd ../..
+          blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o "$SCRATCH/core.wasm"
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
 
-      - name: Pictures and shapes
-        if: always()
+      - name: Check
         run: |
           set -o pipefail
-          node pictures-run.mjs 2>&1 | tee "$SCRATCH/pictures.txt"
-
-      - name: Video
-        if: always()
-        run: |
-          set -o pipefail
-          node video-run.mjs 2>&1 | tee "$SCRATCH/video.txt"
-
-      - name: Sound
-        if: always()
-        run: |
-          set -o pipefail
-          node sound-run.mjs 2>&1 | tee "$SCRATCH/sound.txt"
-
-      - name: Export
-        if: always()
-        run: |
-          set -o pipefail
-          node export-run.mjs 2>&1 | tee "$SCRATCH/export.txt"
+          node ${{ matrix.part }}-run.mjs 2>&1 | tee "$SCRATCH/${{ matrix.part }}.txt"
 
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: blood-sources
+          name: blood-sources-${{ matrix.part }}
           path: |
             ${{ runner.temp }}/sources/*.txt
             ${{ runner.temp }}/sources/sources
-          retention-days: 7
-          if-no-files-found: warn
+          retention-days: 5
+          if-no-files-found: ignore

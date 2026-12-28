@@ -106,6 +106,40 @@ export class Videos {
 	}
 
 	/**
+	 * Opens the decoder of a clip that comes soon, at `ticks` of its file, so that its first frame is there when
+	 * the clip begins. Nothing happens for a clip that has one.
+	 */
+	warm(clip, media, ticks) {
+		const key = `${clip}|${media}|0`;
+		if (this.#readers.has(key)) return;
+		const reader = newReader(this.#file(media));
+		this.#readers.set(key, reader);
+		this.stats.open++;
+		reader.want = Math.max(0, ticks / SECOND);
+		reader.asked = nowMs();
+		reader.pass = this.#pass;
+		if (reader.file.state === "open") this.#serve(reader);
+		else if (reader.file.state === "plain") this.#servePlain(reader);
+	}
+
+	/** A file has other bytes, or is there now: it is opened again when it is asked for. */
+	forget(media) {
+		this.notes = this.notes.filter((n) => n.name !== media);
+		for (const [key, reader] of this.#readers)
+			if (reader.file.name === media) {
+				this.#let(reader);
+				this.#readers.delete(key);
+			}
+		this.#files.get(media)?.input?.dispose();
+		this.#files.delete(media);
+	}
+
+	/** Whether a frame asked for with `exact` is still on its way. */
+	get waiting() {
+		return this.#waits.size > 0;
+	}
+
+	/**
 	 * Resolves when every frame asked for with `exact` is there, or cannot come. A decoder that says nothing for
 	 * `patience` milliseconds is taken for broken, so an export never hangs on a damaged file.
 	 */

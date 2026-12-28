@@ -249,6 +249,17 @@ export class Graphics {
 	#seen = 0;
 	#changed;
 	#named = new Set();
+	#waits = new Set();
+
+	/** Whether the picture of an icon is still on its way. */
+	get waiting() {
+		return this.#waits.size > 0;
+	}
+
+	/** Resolves when no icon is on its way any more. */
+	async settled() {
+		while (this.#waits.size) await Promise.all([...this.#waits]);
+	}
 
 	/** `changed()` is called when the picture of an icon has arrived. */
 	constructor({ changed } = {}) {
@@ -460,12 +471,21 @@ export class Graphics {
 			if (!/\sxmlns=/.test(text)) text = text.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
 			if (!/<svg[^>]*\swidth=/.test(text)) text = text.replace("<svg", '<svg width="512" height="512"');
 			const blob = new Blob([text], { type: "image/svg+xml" });
+			let done;
+			const wait = new Promise((resolve) => (done = resolve));
+			this.#waits.add(wait);
+			const over = () => {
+				this.#waits.delete(wait);
+				done();
+			};
 			const arrived = (picture) => {
+				over();
 				icon.picture = picture;
 				this.#seen++;
 				this.#changed();
 			};
 			const failed = () => {
+				over();
 				if (this.#named.has(key)) return;
 				this.#named.add(key);
 				this.notes.push({ name: String(s.iconName || "icon"), problem: "This icon cannot be drawn here: the browser does not read its drawing." });

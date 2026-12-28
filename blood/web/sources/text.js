@@ -177,12 +177,32 @@ export class Texts {
 	#sign = new Signature();
 	#asked = new Set();
 	#fonts = typeof document !== "undefined" ? document.fonts : typeof self !== "undefined" ? self.fonts : null;
+	#waits = new Set();
+	#changed;
+	#arrived = () => {
+		this.fontsSeen++;
+		this.#widths.clear();
+		this.#changed();
+	};
 
-	constructor() {
-		this.#fonts?.addEventListener?.("loadingdone", () => {
-			this.fontsSeen++;
-			this.#widths.clear();
-		});
+	/** `changed()` is called when a font has arrived and the texts look different. */
+	constructor({ changed } = {}) {
+		this.#changed = changed ?? (() => {});
+		this.#fonts?.addEventListener?.("loadingdone", this.#arrived);
+	}
+
+	/** Whether a font of a text that was painted is still on its way. */
+	get waiting() {
+		return this.#waits.size > 0;
+	}
+
+	/** Resolves when no font is on its way: each is there or cannot come. */
+	async settled() {
+		while (this.#waits.size) await Promise.all([...this.#waits]);
+	}
+
+	close() {
+		this.#fonts?.removeEventListener?.("loadingdone", this.#arrived);
 	}
 
 	/**
@@ -219,7 +239,16 @@ export class Texts {
 		if (this.#fonts && !this.#asked.has(font)) {
 			// A font that is not there yet is asked for; when it comes, `loadingdone` paints the texts again.
 			this.#asked.add(font);
-			if (!this.#fonts.check(font)) this.#fonts.load(font).catch(() => {});
+			if (!this.#fonts.check(font)) {
+				const wait = this.#fonts.load(font).then(
+					(faces) => {
+						this.#waits.delete(wait);
+						if (faces.length) this.#arrived();
+					},
+					() => this.#waits.delete(wait),
+				);
+				this.#waits.add(wait);
+			}
 		}
 	}
 
