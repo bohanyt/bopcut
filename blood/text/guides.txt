@@ -1,0 +1,70 @@
+Captions, titles and other words on the picture.
+== text.caption
+Captions from the words said. "words" is [{"text","start","end"}] or [["text",start,end]], in seconds of the clip's file. They follow the clip.
+{"do":"text.caption","clip":"take","words":[{"text":"Nobody","start":0.5,"end":0.9},{"text":"saw","start":0.9,"end":1.1},{"text":"that.","start":1.1,"end":1.6}]}
+With "timeline":true and no clip, the times are seconds of the timeline:
+{"do":"text.caption","timeline":true,"words":[["Wait",3,3.4],["here.",3.4,4]]}
+"count": most words in a caption (3). "style": see text.styles. "replace":true makes them anew.
+== text.mark
+Colours single words that matter, in all captions, or with "clip" or "track" only there:
+{"do":"text.mark","words":["saw","that"],"color":"#ff3b30"}
+{"do":"text.mark","words":["Nobody"],"clip":"cap-1","size":1.3}
+"on":false takes it back.
+== text.split
+Makes two captions of one: the second starts with that word.
+{"do":"text.split","clip":"cap-1","word":2}
+== text.merge
+Makes one caption of this one and the next.
+{"do":"text.merge","clip":"cap-1"}
+== text.count
+Shares the words of all captions out again, at most so many in one:
+{"do":"text.count","count":2}
+== text.fillers
+Takes sounds as "umm" out of the captions. With "cut":true out of the recording too.
+#{"do":"text.caption","timeline":true,"words":[["Well",5,5.3],["umm",5.3,5.6],["yes.",5.6,6]]}
+{"do":"text.fillers"}
+== text.list
+The texts and captions with their ids, times and words. Marked words are in stars.
+{"do":"text.list"}
+== text.fix
+Writes a word that was heard wrong the right way, in all captions:
+{"do":"text.fix","heard":"nobody","written":"Somebody"}
+Other words for one text:
+{"do":"text.fix","clip":"hook","text":"LOOK AT THIS"}
+== text.title
+A text above the picture, in the upper part of the frame. "size", "color", "y" (pixels from the middle, down) and "id" can come along.
+{"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2}
+== text.add
+A text in the middle. It takes the same as text.title.
+{"do":"text.add","text":"Part two","start":2.5,"duration":2}
+== text.style
+The look of all captions, or of one text with "clip". "spoken" is the colour of the word that is said now. For single words that matter: text.mark.
+{"do":"text.style","style":"Box","spoken":"#ffd60a"}
+{"do":"text.style","clip":"hook","size":9,"color":"#ffffff","outline":"#000000","y":-500}
+More: font, bold, case (upper), background, glow, shadow, opacity, in, out. false switches one off.
+== text.styles
+The names of the styles, for "style" of a text or captions.
+{"do":"text.styles"}
+== text.save
+Keeps the look of a text under a name. "default":true makes it the look of new ones.
+{"do":"text.save","clip":"hook","name":"Mine"}
+== text.forget
+{"do":"text.forget","name":"Mine"}
+== text.subtitles
+The captions as a file, after the first line of the answer. "as": srt or vtt. "from" and "to" for a part.
+{"do":"text.subtitles","as":"srt"}
+== text.import
+Captions from the text of a .srt or .vtt file.
+{"do":"text.import","text":"1\n00:00:07,000 --> 00:00:08,000\nThe end"}
+== text.templates
+The designs that can be filled in, with their fields.
+{"do":"text.templates"}
+== text.template
+Puts one in. text.templates lists them.
+{"do":"text.template","template":"margin-name","start":3,"duration":4,"id":"card","fields":{"title":"Dewi Lestari","subtitle":"Baker"}}
+== text.fields
+What a template says now.
+{"do":"text.fields","clip":"card"}
+== text.fill
+Changes what it says, or its "duration".
+{"do":"text.fill","clip":"card","fields":{"subtitle":"Head baker"}}

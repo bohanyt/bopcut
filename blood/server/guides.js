@@ -3,7 +3,8 @@
 // operation that runs as it stands (the checks run every one, in the order of the topics, in one
 // project). A line that starts with `#{` is an operation the checks run before the ones of its
 // topic, to make what they need; an agent never reads it. The package `agent` has the topic
-// `start`, which an agent gets when it names none.
+// `start`, which an agent gets when it names none. Its topic `more` names the topics after it, which
+// are needed less often: the first guide lists the topics up to `more`, so it stays short.
 //
 // A line `[animation] ...` is read only while there is a feature package of that name, and a line
 // `[no text] ...` only while there is none: what another package will do is said in one line until
@@ -79,7 +80,8 @@ const closed = (text) => (/[.!?:]$/.test(text) ? text : `${text}.`);
 
 /**
  * The messages of the package `name` that its README lists in a table, as `[topic, text]`. A row
- * is "| `name.message` | fields | what it does |". A paragraph that starts with a word in bold
+ * is "| `name.message` | fields | what it does |", or "| `name.message` | what to send |" in a table
+ * of two columns; a row that names several messages is the text of each. A paragraph that starts with a word in bold
  * ("**A look** is any of ...") explains that word: its first sentence follows the rows whose
  * fields use the word.
  */
@@ -95,12 +97,12 @@ export function rowsOf(readme, name) {
 	const out = new Map();
 	for (const line of lines) {
 		const cells = line.split("|").map((cell) => cell.trim());
-		const topic = /^`([a-z][a-z0-9]*\.\w+)`$/.exec(cells[1] ?? "")?.[1];
-		if (cells.length < 5 || !topic?.startsWith(`${name}.`)) continue;
+		const named = (cells[1] ?? "").split(/,\s*/).map((one) => /^`([a-z][a-z0-9]*\.\w+)`$/.exec(one)?.[1]);
+		if (cells.length < 4 || !cells[2] || named.some((topic) => !topic?.startsWith(`${name}.`))) continue;
 		const fields = plain(cells[2]);
-		const row = [closed(plain(cells[3])), fields && `Fields: ${closed(fields)}`].filter(Boolean).join(" ");
+		const row = cells.length < 5 ? closed(fields) : [closed(plain(cells[3])), fields && `Fields: ${closed(fields)}`].filter(Boolean).join(" ");
 		const more = words.filter(([word]) => new RegExp(`(^|[^a-z])${word}([^a-z]|$)`).test(fields.toLowerCase())).map(([, text]) => text);
-		out.set(topic, [...(out.get(topic) ?? []), row, ...more.filter((text) => !(out.get(topic) ?? []).includes(text))]);
+		for (const topic of named) out.set(topic, [...(out.get(topic) ?? []), row, ...more.filter((text) => !(out.get(topic) ?? []).includes(text))]);
 	}
 	return [...out].map(([topic, texts]) => [topic, texts.join("\n")]);
 }
@@ -166,6 +168,13 @@ export class Guides {
 		return this.names.filter((name) => !name.includes("."));
 	}
 
+	/** The agents' topics the first guide lists: those up to `more`, which names the others. */
+	get first() {
+		const own = this.own;
+		const more = own.indexOf("more");
+		return more < 0 ? own : own.slice(0, more + 1);
+	}
+
 	/** The topics in one line, for a refusal: the agents' own, and the packages by name. */
 	get listed() {
 		const packs = this.packages;
@@ -190,8 +199,8 @@ export class Guides {
 		const name = String(topic ?? "").trim().toLowerCase().replace(/^agent\./, "");
 		if (!name || name === "start") {
 			const packs = this.packages.map((pack) => `${pack}: ${this.about.get(pack) ?? "more operations."}`);
-			const more = packs.length ? `\n${packs.join("\n")}\nguide NAME lists what one of these has.` : "";
-			return { ok: true, text: `${this.topics.get("start") ?? ""}\nTopics: ${this.own.join(", ")}.${more}`.trim() };
+			const more = packs.length ? `\n${packs.join("\n")}\nguide NAME lists what one has.` : "";
+			return { ok: true, text: `${this.topics.get("start") ?? ""}\nTopics: ${this.first.join(", ")}.${more}`.trim() };
 		}
 		const pack = name.includes(".") ? name.slice(0, name.indexOf(".")) : name;
 		const packed = this.packages.includes(pack);

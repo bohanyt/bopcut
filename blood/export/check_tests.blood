@@ -1,0 +1,163 @@
+/// What a check names before an export, and what it leaves alone.
+namespace export
+
+test "missing files come first, then gaps, cut words and texts in the order of time" {
+    let p = film(640.0, 360.0, [video("a", 0.0, 4.0), video("b", 5.0, 3.0)], [words("out", "Hello there", 6.0, 1.0, 700.0, 0.0), words("edge", "Hello there", 1.0, 1.0, 0.0, -165.0), words("fine", "Hello there", 3.0, 1.0, 0.0, 0.0)], [sound("voice", 2.0, 1.0)])
+    let line = r#"{"media":[{"id":"m-a"},{"id":"m-b","name":"Talk.mp4","missing":true}],"words":{"m-voice":[["cut",0.8,1.3]]}}"#
+    assert found(p, line) == "offline 5-8 b, text-at-edge 1-2 edge, cut-word 3 voice, gap 4-5, text-outside 6-7 out"
+    assert told(p, line) == "The file \"Talk.mp4\" is missing: the clip \"b\" plays it at 5 s. Bring the file back, or take its clips away with agent.delete.\nThe text \"edge\" (Hello there) at 1 s touches the edge of the frame. Send {\"do\":\"text.style\",\"clip\":\"edge\",\"x\":0,\"y\":-151}.\nThe word \"cut\" is cut off at 3 s, where the clip \"voice\" ends. Send {\"do\":\"agent.trim\",\"clip\":\"voice\",\"end\":3.3}, or end before the word.\nThe main track is empty from 4 to 5 s. Send {\"do\":\"agent.cut\",\"from\":4,\"to\":5}, or put a picture there.\nThe text \"out\" (Hello there) at 6 s goes outside the frame. Send {\"do\":\"text.style\",\"clip\":\"out\",\"x\":228,\"y\":0}."
+    // Only a part, and what is right.
+    assert found(p, r#"{"from":0,"to":3.9}"#) == "text-at-edge 1-2 edge"
+    let good = film(640.0, 360.0, [video("a", 0.0, 4.0)], [], [])
+    assert send(good, "check", "{}") == "{\"findings\":0}\nNothing to look at. Send export.plan."
+}
+
+test "a file that is here as a small copy is named once" {
+    let again = video("a2", 2.0, 2.0)
+    again.content = .Video("m-a")
+    let p = film(640.0, 360.0, [video("a", 0.0, 2.0), move again, video("b", 4.0, 2.0)], [], [])
+    assert found(p, r#"{"media":[{"id":"m-a","light":true},{"id":"m-b","missing":true}]}"#) == "offline 4-6 b, light 0-2 a"
+    assert told(p, r#"{"media":[{"id":"m-a","name":"Trip","light":true}]}"#) == "The file \"Trip\" is only here as a small copy: 2 clips play it, the first is \"a\" at 0 s. Fetch the whole file first, or it comes out soft."
+    assert found(p, r#"{"media":[{"id":"m-a","light":true,"missing":true}]}"#) == "offline 0-2 a"
+}
+
+test "what is wrong inside a compound clip names the compound clip" {
+    let box = of("parent", .Compound { scene: "nested", angle: .None }, 1.0, 5.0)
+    let p = film(640.0, 360.0, [video("a", 0.0, 1.0), move box], [], [])
+    let inner = project.Track { id: "in", kind: .Video, clips: [video("inner", 0.0, 10.0)] }
+    p.scenes.push(project.Scene { id: "nested", kind: .Some("compound"), tracks: project.Tracks { main: move inner } })
+    assert found(p, r#"{"media":[{"id":"m-inner","missing":true}]}"#) == "offline 1-6 parent"
+}
+
+test "an empty screen at the start" {
+    let late = film(640.0, 360.0, [video("b", 3.0, 3.0)], [], [])
+    assert told(late, "{}") == "Nothing shows from 0 to 3 s. Send {\"do\":\"agent.cut\",\"from\":0,\"to\":3}, or export with \"from\":3."
+    assert found(film(640.0, 360.0, [video("b", 3.0, 3.0)], [words("t", "Soon", 1.0, 2.0, 0.0, 0.0)], []), "{}") == "empty-start 0-1"
+    // The frame that shows it first.
+    assert found(film(640.0, 360.0, [video("b", 1.01, 3.0)], [], []), "{}") == "empty-start 0-1.033"
+    assert told(film(640.0, 360.0, [video("b", 3.0, 3.0)], [], [sound("song", 1.0, 4.0)]), "{}") == "Nothing shows from 0 to 3 s, while a sound plays. Put a picture there, or export with \"from\":3."
+    assert !told(film(640.0, 360.0, [video("b", 3.0, 3.0)], [], [sound("song", 3.0, 3.0)]), "{}").contains("while")
+    assert found(film(640.0, 360.0, [], [], [sound("song", 1.0, 4.0)]), "{}") == "nothing"
+}
+
+test "an end with only sound, or with nothing" {
+    let song = film(1080.0, 1920.0, [video("a", 0.0, 8.0), video("b", 8.0, 8.0)], [], [sound("song", 0.0, 60.0)])
+    assert told(song, "{}") == "Only sound plays from 16 to 60 s. Send {\"do\":\"agent.trim\",\"clip\":\"song\",\"end\":16}, or put a picture there."
+    assert found(film(1080.0, 1920.0, [video("a", 0.0, 16.0)], [words("end", "Thanks", 16.0, 44.0, 0.0, 0.0)], [sound("song", 0.0, 60.0)]), "{}") == "nothing"
+    let hidden = video("b", 4.0, 2.0)
+    hidden.hidden = true
+    assert found(film(640.0, 360.0, [video("a", 0.0, 4.0), move hidden], [], []), "{}") == "empty-end 4-6"
+}
+
+test "a gap under a voice is not answered with the cut alone, and one that a picture covers is none" {
+    let p = film(640.0, 360.0, [video("a", 0.0, 4.0), video("c", 8.0, 4.0)], [], [sound("voice", 0.0, 12.0)])
+    assert told(p, "{}") == "The main track is empty from 4 to 8 s. Put a picture there, or make the clip before it longer with agent.trim. {\"do\":\"agent.cut\",\"from\":4,\"to\":8} closes it too, but takes those seconds out of \"voice\"."
+    assert found(film(640.0, 360.0, [video("a", 0.0, 4.0), video("c", 8.0, 4.0)], [video("over", 3.0, 6.0)], []), "{}") == "nothing"
+}
+
+test "clips and gaps of a frame or two flash, a row of short clips is meant so" {
+    let frame = 1.0 / 30.0
+    assert found(film(640.0, 360.0, [video("a", 0.0, 4.0), video("b", 4.0 + frame, 4.0)], [], []), "{}") == "flash 4-4.033"
+    assert found(film(640.0, 360.0, [video("a", 0.0, 4.0), video("b", 4.0, frame), video("c", 4.0 + frame, 4.0)], [], []), "{}") == "flash 4-4.033 b"
+    assert found(film(640.0, 360.0, [video("a", 0.0, 4.0), video("b", 4.0, frame), video("c", 4.0 + frame, frame), video("d", 4.0 + frame * 2.0, 4.0)], [], []), "{}") == "nothing"
+}
+
+test "a word is only cut where the recording does not go on" {
+    let left = sound("left", 0.0, 1.0)
+    let right = sound("right", 1.0, 1.0)
+    left.content = .Sound("rec")
+    right.content = .Sound("rec")
+    right.trim_start = at(1.0)
+    let line = r#"{"words":{"rec":[["over",0.8,1.3],["late",1.9,2.4]]}}"#
+    let p = film(640.0, 360.0, [video("a", 0.0, 3.0)], [], [left.clone(), right.clone()])
+    assert found(p, line) == "cut-word 2 right"
+    // A pause taken out: the word before it lost its end, the one after it its start.
+    right.trim_start = at(2.1)
+    let q = film(640.0, 360.0, [video("a", 0.0, 3.0)], [], [move left, move right])
+    assert found(q, line) == "cut-word 1 left, cut-word 1 right"
+    assert send_with(q, "check", "{}", r#"{"words":{"rec":[{"text":"late","start":1.9,"end":2.4}]}}"#).contains("The word \"late\" is cut off at 1 s, where the clip \"right\" starts. Send {\"do\":\"agent.trim\",\"clip\":\"right\",\"start\":0.8}, or start after the word.")
+}
+
+/// A tall film with one text of this size.
+priv fn at_place(id: str, size: f64, x: f64, y: f64) -> project.Project {
+    let c = words(id, if size == 1.0 { "i" } else { "Hello there" }, 0.0, 2.0, x, y)
+    c.params.set("fontSize", .Number(size))
+    film(1080.0, 1920.0, [video("a", 0.0, 2.0)], [move c], [])
+}
+
+test "on a tall frame, texts under the buttons of an app" {
+    assert told(at_place("low", 3.0, 0.0, 650.0), "{}") == "The text \"low\" (Hello there) at 0 s is where a phone app covers the bottom of the video. Send {\"do\":\"text.style\",\"clip\":\"low\",\"y\":576}."
+    assert told(at_place("side", 1.0, 440.0, 200.0), "{}") == "The text \"side\" (i) at 0 s is where a phone app has its buttons, on the right. Send {\"do\":\"text.style\",\"clip\":\"side\",\"x\":383}."
+    assert found(at_place("side", 1.0, 440.0, -470.0), "{}") == "nothing"
+    assert told(at_place("side", 1.0, 440.0, -840.0), "{}").contains("covers the top of the video")
+    // Where captions are put by themselves.
+    assert found(at_place("cap", 5.0, 0.0, 538.0), "{}") == "nothing"
+}
+
+test "a text that is too large gets a size, and a measured one its real one" {
+    let p = film(640.0, 360.0, [video("a", 0.0, 2.0)], [words("big", "Everything about this", 0.0, 2.0, 0.0, 0.0)], [])
+    assert found(p, "{}") == "nothing"
+    assert told(p, r#"{"texts":{"big":[1280,40]}}"#) == "The text \"big\" (Everything about this) at 0 s is larger than the frame. Send {\"do\":\"text.style\",\"clip\":\"big\",\"size\":2.5}, or break its lines."
+    assert send(p, "check", r#"{"texts":[1]}"#) == "\"texts\" is how large texts are, in pixels of the frame: {\"texts\":{\"cap-1\":[820,120]}}."
+}
+
+test "captions on top of each other" {
+    let p = film(640.0, 360.0, [video("a", 0.0, 6.0)], [caption("one", "Hello there", 0.0, 3.0), caption("two", "General", 2.0, 2.0), words("title", "Part one", 0.0, 6.0, 0.0, -100.0)], [])
+    assert found(p, "{}") == "captions-over 2-3 two"
+    assert told(p, "{}") == "\"one\" (Hello there) and \"two\" (General) lie on each other from 2 to 3 s. Give one another \"y\" with text.style, or take it away with agent.delete."
+}
+
+test "three alike are one line" {
+    let texts = [words("t${i}", "Hello there", 1.0 + i.to_f64(), 1.0, 700.0, 0.0) for i in 0..4u64]
+    let p = film(640.0, 360.0, [video("a", 0.0, 8.0)], move texts, [])
+    assert found(p, "{}") == "text-outside 1-2 t0, text-outside 2-3 t1, text-outside 3-4 t2, text-outside 4-5 t3"
+    assert told(p, "{}").starts_with("4 like this, the first: The text \"t0\" (Hello there) at 1 s goes outside the frame.") && !told(p, "{}").contains("\n")
+}
+
+test "a wide recording in a tall frame, and an icon as large as the frame" {
+    let p = film(360.0, 640.0, [video("a", 0.0, 4.0)], [], [])
+    let line = r#"{"media":[{"id":"m-a","name":"Talk.mp4","width":640,"height":360}]}"#
+    assert told(p, line) == "\"Talk.mp4\" fills only 32% of the tall frame at 0 s, and the rest is empty. Send {\"do\":\"agent.transform\",\"clip\":\"a\",\"scale\":3.17}, with \"x\" to keep the face in it."
+    p.settings.background.set("type", .Text("blur"))
+    assert found(p, line) == "nothing"
+    let filled = video("a", 0.0, 4.0)
+    filled.params.set("transform.scaleX", .Number(3.2))
+    let icon = of("cat", .Graphic("icon"), 1.0, 2.0)
+    icon.params.set("transform.scaleX", .Number(0.9))
+    assert found(film(360.0, 640.0, [move filled], [move icon], []), line) == "large-icon 1-3 cat"
+}
+
+test "a tall video in which somebody talks wants captions" {
+    let line = r#"{"words":{"m-a":[["so",0,0.2],["my",0.25,0.45],["printer",0.5,0.7],["broke",0.75,0.9],["on",1,1.2],["monday",1.25,1.4],["and",1.5,1.7],["the",1.75,1.9],["cat",2,2.2]]}}"#
+    let hook = film(1080.0, 1920.0, [video("a", 0.0, 4.0)], [words("hook", "THE PRINTER", 0.0, 2.0, 0.0, 0.0)], [])
+    assert told(hook, line) == "9 words are spoken and no captions show them, and many people watch without sound. Send text.caption with \"clip\":\"a\" and the words."
+    assert found(film(1080.0, 1920.0, [video("a", 0.0, 4.0)], [words("hand", "so my printer\nbroke on", 0.0, 2.0, 0.0, 0.0)], []), line) == "nothing"
+    assert found(film(1080.0, 1920.0, [video("a", 0.0, 4.0)], [caption("cap", "so my", 0.0, 1.0)], []), line) == "nothing"
+    assert found(film(1920.0, 1080.0, [video("a", 0.0, 4.0)], [], []), line) == "nothing"
+    let silent = video("a", 0.0, 4.0)
+    silent.source_audio = false
+    assert found(film(1080.0, 1920.0, [move silent], [], []), line) == "nothing"
+}
+
+priv fn note(id: str, seconds: f64, review: str, resolved: bool) -> project.Note {
+    let state: Option<str> = if review.is_empty() { .None } else { .Some(review.clone()) }
+    project.Note { time: at(seconds), id: .Some(id.clone()), key: id.clone(), text: .Some("Cut here?"), author: .Some("agent"), review: state, resolved }
+}
+
+test "edits that wait for an answer" {
+    let p = film(640.0, 360.0, [video("a", 0.0, 4.0)], [], [])
+    p.scenes[0].notes = [note("n1", 1.0, "open", false), note("n2", 2.0, "rejected", false), note("n3", 3.0, "kept", true), note("n4", 3.5, "", false), note("n5", 9.0, "open", false)]
+    assert found(p, "{}") == "review 1, rejected 2, review 4"
+    assert told(p, r#"{"to":3}"#).contains("\"Cut here?\" at 2 s was rejected, and is not undone yet. Take the edit back, then send {\"do\":\"review.resolve\",\"note\":\"n2\"}.")
+}
+
+test "refusals of a check say what to send" {
+    let p = film(640.0, 360.0, [video("a", 0.0, 4.0)], [], [])
+    assert send(p, "check", r#"{"start":1}"#) == "\"start\" means nothing here. Send one of: from, to, media, words, texts, list."
+    assert send(p, "check", r#"{"from":4}"#) == "The timeline ends at 4 s. Send a \"from\" before that."
+    assert send(p, "check", r#"{"from":2,"to":1}"#) == "\"to\" has to be after \"from\". The timeline is 4 s long."
+    assert send(p, "check", r#"{"from":1,"to":1.001}"#) == "That is less than a frame. Send \"from\" and \"to\" further apart; the timeline is 4 s long."
+    assert send(p, "check", r#"{"media":["rec"]}"#) == MEDIA_FORM && send(p, "check", r#"{"words":[["a",1,2]]}"#) == WORDS_FORM
+    assert send(film(640.0, 360.0, [], [], []), "check", "{}") == "The timeline is empty. Send agent.place with a video first."
+    assert send(p, "check", r#"{"scene":"x"}"#) == NO_SCENE
+}

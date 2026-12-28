@@ -1,0 +1,206 @@
+/// What a message tells of the files and the letters, which a project doesn't know, and which clips show in a part.
+namespace export
+
+priv struct Fact { id: str, name: str, is_missing: bool, is_light: bool, width: f64, height: f64, is_silent: bool, moves: bool, is_model: bool }
+
+priv const MEDIA_FORM: str = "\"media\" is a list of what is known of the files: {\"media\":[{\"id\":\"rec\",\"name\":\"Talk.mp4\",\"missing\":true}]}."
+
+/// `"media"`: a file each, by the id its clips have.
+priv fn facts_in(ask: std.json.DocNode) -> Vec<Fact> fails { Stop } {
+    let out: Vec<Fact> = []
+    if !is_there(ask, "media") { return out }
+    let list = ask.get("media") ?? return out
+    if !list.is_array() { fail stop(MEDIA_FORM) }
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        if !n.is_object() { fail stop(MEDIA_FORM) }
+        let id = text_in(n, "id")? ?? fail stop("A file has no \"id\". ${MEDIA_FORM}")
+        let name = text_in(n, "name")? ?? id.clone()
+        let width = number_from(n, "width", 0.0, 100000.0, "a number of pixels")? ?? 0.0
+        let height = number_from(n, "height", 0.0, 100000.0, "a number of pixels")? ?? 0.0
+        let is_missing = flag_in(n, "missing")? ?? false
+        let is_light = flag_in(n, "light")? ?? false
+        let is_silent = flag_in(n, "silent")? ?? false
+        let moves = flag_in(n, "moves")? ?? false
+        let is_model = flag_in(n, "model")? ?? false
+        out.push(Fact { id, name, is_missing, is_light, width, height, is_silent, moves, is_model })
+    }
+    out
+}
+
+/// The same for `picture`.
+priv fn for_picture(facts: Vec<Fact>) -> picture.Media {
+    let out = picture.Media {}
+    for f in facts {
+        let size: Option<project.Size> = if f.width >= 1.0 && f.height >= 1.0 { .Some(project.Size { width: f.width, height: f.height }) } else { .None }
+        out.by_id.insert(f.id.clone(), picture.MediaFacts { size, moves: f.moves, is_model: f.is_model, is_silent: f.is_silent })
+    }
+    out
+}
+
+/// What a file is called for a person.
+priv fn name_of(facts: Vec<Fact>, id: str) -> str {
+    for f in facts { if f.id == id { return f.name.clone() } }
+    id.clone()
+}
+
+/// A clip that shows or a text, with the times it does in the scene that is exported.
+priv struct Shown {
+    /// The clip of that scene: itself, or the compound clip it is in.
+    outer: str
+    clip: str
+    /// "video", "image", "text", "sticker", "graphic", "effect" or another kind of the file.
+    kind: str
+    from: tempo.Time
+    to: tempo.Time
+    media: str = ""
+    /// Only of a text.
+    words: u64 = 0
+    is_caption: bool = false
+    /// Its place or its look changes while it shows.
+    changes: bool = false
+}
+
+/// It is something to see: an effect alone is not.
+priv fn is_seen(x: Shown) -> bool { x.kind != "effect" }
+
+/// A compound clip that is looked into: where it is, and which part of its scene it plays.
+priv struct Window { scene: str, start: tempo.Time, end: tempo.Time, cut: tempo.Time, speed: timeline.Speed }
+
+/// When a time of the innermost scene shows in the one that is exported, held to each clip around it.
+priv fn outside(around: Vec<Window>, time: tempo.Time) -> tempo.Time {
+    let at = time
+    for k in 0..around.len() {
+        let w = around[around.len() - 1 - k]
+        at = if at <= w.cut { w.start } else { w.start.add(w.speed.time_between(w.cut, at)).min(w.end) }
+    }
+    at
+}
+
+/// The clips that show from `part.from` to `part.to`, those in compound clips too, in the order of the tracks.
+priv fn shown_in(p: project.Project, s: project.Scene, part: Part) -> Vec<Shown> {
+    let out: Vec<Shown> = []
+    gather(p, s, .None, [], "", part.from, part.to, mut out)
+    out
+}
+
+priv fn gather(p: project.Project, s: project.Scene, angle: Option<str>, around: Vec<Window>, outer: str, from: tempo.Time, to: tempo.Time, mut out: Vec<Shown>) {
+    let shown = timeline.shown_angle(s, angle)
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        let is_angle = if s.angles is .Some(angles) { angles.tracks.contains(t.id) } else { false }
+        // Of the angles of a multicam clip only the chosen one shows, also when its track is hidden.
+        let is_away = if is_angle { t.id != shown } else { t.hidden }
+        if is_away { continue }
+        for c in t.clips {
+            if c.hidden { continue }
+            let opens = outside(around, c.start).max(from)
+            let closes = outside(around, c.end()).min(to)
+            if closes <= opens { continue }
+            let own = if outer.is_empty() { "${c.id}" } else { "${outer}" }
+            if c.content is .Compound { scene, angle: chosen } {
+                // A compound clip can't have itself inside, but a damaged file can say so.
+                if scene == s.id || around.any({ w => w.scene == scene }) { continue }
+                if p.scene(scene) is .Some(inner) {
+                    let deeper = around.clone()
+                    deeper.push(Window { scene: s.id.clone(), start: c.start, end: c.end(), cut: c.trim_start, speed: timeline.Speed.of(c.retime) })
+                    gather(p, inner, chosen, deeper, own, opens, closes, mut out)
+                }
+                continue
+            }
+            if !has_picture(c) { continue }
+            let words = c.params.text("content") ?? ""
+            let is_text = c.content.kind() == "text"
+            out.push(Shown {
+                outer: own, clip: c.id.clone(), kind: "${c.content.kind()}", from: opens, to: closes
+                media: if c.media() is .Some(id) { "${id}" } else { "" }
+                words: if is_text { std.text.split_whitespace(words).len() } else { 0 }
+                is_caption: is_caption(c)
+                changes: changes(c)
+            })
+        }
+    }
+}
+
+/// Whether the clip puts something in the picture: sounds, empty texts, cameras and lights don't.
+priv fn has_picture(c: project.Clip) -> bool {
+    match c.content {
+        .Sound(_) | .LibrarySound(_) => false,
+        .Text(_) => !(c.params.text("content") ?? "").trim().is_empty(),
+        .Graphic(definition) => definition != "camera3d" && definition != "light3d",
+        _ => true,
+    }
+}
+
+/// A text that shows spoken words: it has their times, or it goes with a recording.
+priv fn is_caption(c: project.Clip) -> bool {
+    match c.content {
+        .Text(.Some(_)) => true,
+        .Text(.None) => c.links.caption_of.is_some(),
+        _ => false,
+    }
+}
+
+/// Whether the clip looks different at different moments, as far as its settings say.
+priv fn changes(c: project.Clip) -> bool {
+    if !c.animations.is_empty() { return true }
+    for key in ["animation.in", "animation.out"] {
+        let how = c.params.text(key) ?? "none"
+        if how != "none" && !how.is_empty() { return true }
+    }
+    if (c.params.number("shake.intensity") ?? 0.0) > 0.0 { return true }
+    match c.content {
+        .Graphic(definition) => !STILL_GRAPHICS.any({ g => g == definition }),
+        _ => false,
+    }
+}
+
+/// The graphics that don't move by themselves.
+priv const STILL_GRAPHICS: [str; 8] = ["rectangle", "ellipse", "polygon", "star", "line", "arrow", "path", "icon"]
+
+/// The words spoken in a file.
+priv struct Recorded { media: str, words: Vec<Spoken> }
+priv struct Spoken { text: str, start: f64, end: f64 }
+
+priv const WORDS_FORM: str = "\"words\" is the words of each file, in seconds of the file: {\"words\":{\"rec\":[[\"hello\",0.1,0.4]]}}."
+/// More would take too long to look at.
+priv const MOST_WORDS: u64 = 200000
+
+/// `"words"`: by the id of a file, a list of words, each a list of the word, its start and its end, or an object.
+priv fn words_in(ask: std.json.DocNode, body: [u8]) -> Vec<Recorded> fails { Stop } {
+    if ask.get("words") is .Some(n) { return read_words(n)? }
+    if body.len() == 0 { return [] }
+    let doc = std.json.Doc.parse(std.text.from_utf8_lossy(body)) catch { _bad => fail stop("What follows the first line is no JSON. ${WORDS_FORM}") }
+    let root = doc.root()
+    if root.is_object() { if root.get("words") is .Some(n) { return read_words(n)? } }
+    read_words(root)?
+}
+
+priv fn read_words(all: std.json.DocNode) -> Vec<Recorded> fails { Stop } {
+    let out: Vec<Recorded> = []
+    if all.is_null() { return out }
+    if !all.is_object() { fail stop(WORDS_FORM) }
+    let count: u64 = 0
+    let files = all.fields()
+    while files.next(all) is .Some(file) {
+        let list = file.value
+        if !list.is_array() { fail stop(WORDS_FORM) }
+        let words: Vec<Spoken> = []
+        let items = list.elems()
+        while items.next(list) is .Some(n) {
+            count += 1
+            if count > MOST_WORDS { fail stop("These are more than ${MOST_WORDS} words. Send those of the files on this timeline only.") }
+            let text: Option<str> = if n.is_array() { if n.at(0) is .Some(x) { x.as_str() } else { .None } } else if n.is_object() { if n.get("text") is .Some(x) { x.as_str() } else { .None } } else { .None }
+            let from: Option<f64> = if n.is_array() { if n.at(1) is .Some(x) { x.as_f64() } else { .None } } else if n.is_object() { if n.get("start") is .Some(x) { x.as_f64() } else { .None } } else { .None }
+            let to: Option<f64> = if n.is_array() { if n.at(2) is .Some(x) { x.as_f64() } else { .None } } else if n.is_object() { if n.get("end") is .Some(x) { x.as_f64() } else { .None } } else { .None }
+            let start = from ?? -1.0
+            let end = to ?? -1.0
+            let word = text ?? ""
+            if word.is_empty() || !(start >= 0.0 && end >= start && end < 1000000.0) { fail stop("A word of \"${file.key_str()}\" lacks its text or its times. ${WORDS_FORM}") }
+            words.push(Spoken { text: word, start, end })
+        }
+        words.sort_by({ a, b => tempo.Time.seconds(a.start).cmp(tempo.Time.seconds(b.start)) })
+        out.push(Recorded { media: file.key_str(), words })
+    }
+    out
+}

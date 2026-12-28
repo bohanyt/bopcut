@@ -1,0 +1,35 @@
+/// Times are seconds of the timeline, those of a recording seconds of its file. A message that can't be done answers
+/// one line that says what to send instead. `"person":true` marks what a person does. `README.md` lists the messages.
+namespace review
+
+pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    answer(name, ask, body, p) catch { e => feature.refuses(e.why) }
+}
+
+priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
+    match name {
+        "note" => leave_note(ask, body, p)?,
+        "notes" => list_notes(ask, p)?,
+        "answer" => answer_note(ask, body, p)?,
+        "resolve" => resolve_note(ask, p)?,
+        "delete" => delete_note(ask, p)?,
+        "held" => list_held(ask, p)?,
+        "keep" => keep_edit(ask, p)?,
+        "reject" => reject_edit(ask, p)?,
+        "version" => new_version(ask, body, p)?,
+        "versions" => list_versions(ask)?,
+        "restore" => restore(ask, body, p)?,
+        "compare" => compare(ask, body, p, false)?,
+        "away" => compare(ask, body, p, true)?,
+        "since" => drafts_since(ask)?,
+        "offer" => offer(ask, p)?,
+        "offers" => list_offers(ask, p)?,
+        "pick" => pick(ask, p)?,
+        "pass" => pass(ask, p)?,
+        "propose" => propose(ask, p)?,
+        "moments" => list_moments(ask, p)?,
+        "mark" => mark_moment(ask, p)?,
+        "use" => use_moment(ask, p)?,
+        _ => .Unknown,
+    }
+}
