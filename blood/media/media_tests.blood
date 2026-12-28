@@ -296,3 +296,20 @@ test "videos by words: a line each, or as the page shows them" {
     assert send("search", r#"{"query":"cat","limit":31}"#) == r#""limit" is how many videos to show, from 1 to 30."#
     assert send("search", r#"{"query":"cat"}"#) == "This program can't look for videos."
 }
+
+test "the mask of a cutout stays out of the list, and in the bin as long as a clip has it" {
+    let added = send("add", r#"{"path":"D:/p/take-1-mask.webm","duration":5,"for":"mask"}"#)
+    assert added.starts_with(r#"{"media":"take-1-mask","#) && added.contains(r#""duration":5,"for":"mask"}]}"#)
+    assert send("add", r#"{"path":"D:/p/x.webm","duration":5,"for":"fun"}"#).starts_with("\"for\" is only \"mask\"")
+    let kept = r#""kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"D:/a.mp4","kind":"video","duration":20},{"id":"k1","name":"k1.webm","path":"D:/k1.webm","kind":"video","duration":5,"for":"mask"}]}"#
+    let p = one_clip()
+    p.scenes[0].tracks.main.clips[0].params.set("cutout.media", .Text("take-1"))
+    p.scenes[0].tracks.main.clips[0].params.set("cutout.masks", .Text("k1 0 5"))
+    assert ask_of(p, "list", "{${kept}}") == "{\"files\":1}\ntake-1 video 20s \"Take 1.mp4\""
+    // One that is gone is named with its clip, and so is one the bin doesn't know.
+    assert ask_of(p, "list", "{\"gone\":[\"k1\"],${kept}}").contains("k1 video 5s \"k1.webm\" MISSING, played by c0")
+    assert ask_of(p, "lost", with_two("")) == r#"{"lost":[{"id":"k1","name":"mask of clip","kind":"video","duration":5}]}"#
+    assert ask_of(p, "remove", "{\"media\":\"k1\",${kept}}").contains("is played by c0")
+    assert send("list", "{${kept}}").ends_with("Masks of cutouts that no clip has any more: k1. media.remove takes one away.")
+    assert send("remove", "{\"media\":\"k1\",${kept}}").starts_with(r#"{"media":"k1","kept":"#)
+}

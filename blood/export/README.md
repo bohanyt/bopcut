@@ -42,6 +42,7 @@ What the project doesn't hold comes with the message, from who has it:
 | Texts outside the frame, at its edge, under the buttons of an app | `check_tests` "on a tall frame", "a text that is too large" |
 | Captions over each other, and none at all | `check_tests` "captions on top of each other", "a tall video in which somebody talks" |
 | Bars beside the picture, an icon as large as the frame | `check_tests` "a wide recording in a tall frame" |
+| A cutout whose mask is gone, or that is cut out only in part | `check_tests` "a clip that is cut out" |
 | Edits that wait for the person's answer | `check_tests` "edits that wait for an answer" |
 | Three alike are one line | `check_tests` "three alike" |
 | Part of the timeline (#1987), on whole frames | `plan_tests` "a part is on whole frames" |

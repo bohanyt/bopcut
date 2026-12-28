@@ -170,3 +170,16 @@ test "refusals of a check say what to send" {
     assert send(film(640.0, 360.0, [], [], []), "check", "{}") == "The timeline is empty. Send agent.place with a video first."
     assert send(p, "check", r#"{"scene":"x"}"#) == NO_SCENE
 }
+
+test "a clip that is cut out is named where its background still shows" {
+    let cut = video("a", 0.0, 4.0)
+    cut.params.set("cutout.media", .Text("m-a"))
+    cut.params.set("cutout.masks", .Text("k1 0 4"))
+    assert found(film(640.0, 360.0, [cut.clone()], [], []), "{}") == "nothing"
+    assert told(film(640.0, 360.0, [cut.clone()], [], []), r#"{"media":[{"id":"k1","missing":true}]}"#) == "The mask of the cutout \"a\" at 0 s is missing, so its background shows. Send {\"do\":\"cutout.make\",\"clip\":\"a\"} for a new one."
+    cut.params.set("cutout.masks", .Text("k1 0 2"))
+    assert found(film(640.0, 360.0, [cut.clone()], [], []), "{}") == "cutout-part 0-4 a"
+    // A person who wants the background back has it.
+    cut.params.set("cutout.off", .Flag(true))
+    assert found(film(640.0, 360.0, [move cut], [], []), "{}") == "nothing"
+}

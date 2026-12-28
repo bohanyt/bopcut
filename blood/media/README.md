@@ -53,7 +53,7 @@ The server asks five more itself: `media.plan` (what to fetch for a link, and wh
 
 **Facts.** The server reads them with `ffprobe` of FFmpeg: kind, length, picture size as shown (a turned phone video is tall), frames a second, audio tracks. A 3D model (.glb) needs no ffprobe and has no length; what is in it is read when a message asks (`server/model-file.js`). A file of colors (.cube, kind `lut`) has no length either: `looks.lut` puts it on a clip. Without ffprobe the caller sends `duration` (and `width`, `height`). The server fills them into the calls that ask for them (`agent/wants.txt`: `place` and `transform` get `kind`, `length`, `width`, `height`), so `"fill":true` needs nothing more.
 
-**The bin** is `<project>/kept/media.json`: `{"files":[{"id","name","path","kind","copied","duration","width","height","fps","audio","bytes","words","heard","link","linkFrom","linkTo","origin","credit","light"}]}`. Every message gets it as `"kept"` and gives it back as a value `"kept"` (`contracts/features.md`, "What a package keeps outside the project"). It is not part of a step: bringing a file in is not undone by undo.
+**The bin** is `<project>/kept/media.json`: `{"files":[{"id","name","path","kind","copied","duration","width","height","fps","audio","bytes","words","heard","link","linkFrom","linkTo","origin","credit","light","for"}]}`. `"for":"mask"` is the mask of a cutout (`cutout/README.md`): `media.list` leaves it out while its file is there, and names those that no clip has any more. It is never taken away by itself. Every message gets it as `"kept"` and gives it back as a value `"kept"` (`contracts/features.md`, "What a package keeps outside the project"). It is not part of a step: bringing a file in is not undone by undo.
 
 ## What is held by a test
 
@@ -75,6 +75,7 @@ The server asks five more itself: `media.plan` (what to fetch for a link, and wh
 | An agent brings a file in; `fill` and the length of the file; no ffprobe | the same file, "an agent brings a file in" |
 | A copy, missing and found again, removal | the same file, "a copy with the project" |
 | Words kept beside the project, captions of a clip without sending them, the export's check | the same file, "the words of a recording" |
+| Masks of cutouts: not in the list, kept while a clip has them | `media_tests` "the mask of a cutout" |
 | Two agents at once | the same file, "two agents bring in files of one name" |
 | A page sends a file, brings one in from a folder; everybody hears of it | the same file, "a page sends a file" |
 | A copy whose file is refused goes again | the same file, "a copy for a file that is not taken" |

@@ -1,0 +1,165 @@
+/// What has to be made for a cutout, what a frame shows with it, and how it goes along when the clip is edited.
+namespace cutout
+
+test "a clip alone is enough: the answer says which seconds of the file need a mask, and with it the background is gone" {
+    let c = alone()
+    let before = clip(c, "one")
+    assert send(mut c, r#"{"clip":"one"}"#) == r#"{"needs":["mask"],"clip":"one","media":"rec","kind":"video","what":"characters","from":4.5,"to":9.5,"look":7,"send":{"do":"cutout.make","scene":"s","clip":"one","of":"rec","all":true}}"#
+    assert seen(c.project, "one", 1.0) == "whole"
+    assert send(mut c, r#"{"scene":"s","clip":"one","of":"rec","all":true,"mask":{"media":"m1","from":4.5,"to":9.5}}"#) == r#"ok {"clip":"one"}"#
+    // Second 1 of the clip is second 6 of its file, and that is 1.5 s into the mask.
+    assert seen(c.project, "one", 0.0) == "m1 0.5" && seen(c.project, "one", 1.0) == "m1 1.5" && seen(c.project, "two", 5.0) == "whole"
+    assert clip(c, "one").media() == before.media()
+    assert send(mut c, r#"{"clip":"one"}"#).starts_with("Nothing changes")
+    assert send(mut c, r#"{"clip":"one","on":false}"#) == r#"ok {"clip":"one"}"# && seen(c.project, "one", 1.0) == "whole"
+    // It is cut away again at once.
+    assert send(mut c, r#"{"clip":"one"}"#) == r#"ok {"clip":"one"}"# && seen(c.project, "one", 1.0) == "m1 1.5"
+}
+
+test "the mask stays on its picture when the clip is trimmed, split, sped up, copied and played backwards" {
+    let c = alone()
+    cut_one(mut c)
+    let ids = timeline.Ids.new("t")
+    does(mut c, timeline.trim_start(c.project.scenes[0], how(), mut ids, ["one"], seconds(1.0))?)
+    assert seen(c.project, "one", 1.0) == "m1 1.5"
+    does(mut c, timeline.split(c.project.scenes[0], how(), mut ids, ["one"], seconds(2.0), .Both)?)
+    let right = c.project.scenes[0].tracks.main.clips[1].id.clone()
+    assert seen(c.project, "one", 1.5) == "m1 2" && seen(c.project, right, 3.0) == "m1 3.5"
+    does(mut c, timeline.set_speed(c.project.scenes[0], how(), mut ids, [right], .Some(project.Retime { rate: 2.0 }))?)
+    assert seen(c.project, right, 2.5) == "m1 3.5"
+    let there = clip(c, right)
+    does(mut c, timeline.turn_around(c.project.scenes[0], how(), mut ids, right)?)
+    // Backwards it begins with the last picture: second 9 of the file, just before its end.
+    assert seen(c.project, right, 2.0) == "m1 4.498" && picture.unmasked(clip(c, right)).is_none() && picture.masks_kept(clip(c, right)) == picture.masks_kept(there)
+    let edits = timeline.duplicate(c.project.scenes[0], how(), mut ids, ["one"])?
+    let copies = timeline.new_clips(edits)
+    does(mut c, edits)
+    assert seen(c.project, copies[0], 1.5) == "m1 2"
+}
+
+test "of a longer clip only the seconds without a mask are asked for, and then two masks share it" {
+    let c = alone()
+    cut_one(mut c)
+    let longer = clip(c, "one")
+    longer.trim_start = seconds(5.0)
+    longer.duration = seconds(8.0)
+    longer.trim_end = seconds(7.0)
+    assert picture.unmasked(longer) is .Some(gap) && gap == (9.75, 13.0)
+    // The other half of the recording takes what is there, and asks for the rest.
+    let said = send(mut c, r#"{"clip":"two"}"#)
+    assert said.contains(r#""from":9.25,"to":13.5,"look":11.375"#)
+    assert send(mut c, r#"{"clip":"two","of":"rec","all":true,"mask":{"media":"m2","from":9.25,"to":13.5}}"#) == r#"ok {"clip":"two"}"#
+    // Where both have a second the later mask counts.
+    assert seen(c.project, "two", 4.0) == "m1 4.5" && seen(c.project, "two", 4.5) == "m2 0.25" && seen(c.project, "two", 7.0) == "m2 2.75"
+}
+
+test "a mask that ends early is kept, and the answer says what is left" {
+    let c = alone()
+    assert send(mut c, r#"{"clip":"one","mask":{"media":"m1","from":4.5,"to":7}}"#) == r#"ok {"clip":"one","left":[7.25,9]}"#
+    assert seen(c.project, "one", 2.2) == "m1 2.5" && seen(c.project, "one", 3.0) == "whole"
+    assert send(mut c, r#"{"clip":"one"}"#).contains(r#""from":6.75,"to":9.5"#)
+    // The new one covers the old one whole, which is let go.
+    let _ = send(mut c, r#"{"clip":"one","mask":{"media":"m2","from":4,"to":10}}"#)
+    assert picture.masks_kept(clip(c, "one")) == [picture.MaskPart { media: "m2", from: 4.0, to: 10.0 }]
+}
+
+test "one thing in a box: followed from its moment on, and another box needs another mask" {
+    let c = alone()
+    let said = send(mut c, r#"{"clip":"one","box":[0.3,0.1,0.2,0.8],"at":1,"person":true}"#)
+    assert said == r#"{"needs":["mask"],"clip":"one","media":"rec","kind":"video","what":"box","box":[0.3,0.1,0.2,0.8],"at":6,"from":4.5,"to":9.5,"look":6,"send":{"do":"cutout.make","scene":"s","clip":"one","of":"rec","pick":[0.3,0.1,0.2,0.8,6],"person":true}}"#
+    assert send(mut c, r#"{"clip":"one","of":"rec","pick":[0.3,0.1,0.2,0.8,6],"mask":{"media":"m1","from":4.5,"to":9.5}}"#).starts_with("ok ")
+    assert send(mut c, r#"{"clip":"one","box":[0.3,0.1,0.2,0.8],"at":1}"#).starts_with("Nothing changes")
+    // The same thing in the other half: followed on from the same moment.
+    assert send(mut c, r#"{"clip":"two","pick":[0.3,0.1,0.2,0.8,6]}"#).contains(r#""at":6,"from":9.25,"to":13.5"#)
+    assert send(mut c, r#"{"clip":"one","box":[0.6,0.1,0.2,0.8],"at":1}"#).starts_with(r#"{"needs":["mask"]"#)
+    assert send(mut c, r#"{"clip":"one","all":true}"#).contains(r#""what":"characters""#)
+    // Without "all" it goes on with what was picked.
+    assert send(mut c, r#"{"clip":"one"}"#).starts_with("Nothing changes")
+}
+
+test "a picture has one mask, and no seconds" {
+    let c = alone()
+    assert send(mut c, r#"{"clip":"photo","box":[0.2,0.2,0.5,0.5]}"#) == r#"{"needs":["mask"],"clip":"photo","media":"pic","kind":"image","what":"box","box":[0.2,0.2,0.5,0.5],"send":{"do":"cutout.make","scene":"s","clip":"photo","of":"pic","pick":[0.2,0.2,0.5,0.5,0]}}"#
+    assert send(mut c, r#"{"clip":"photo","mask":{"media":"p1"}}"#).starts_with("ok ") && seen(c.project, "photo", 9.0) == "p1"
+}
+
+test "kept whole under it: the cutout is a silent copy right above, and a title goes between" {
+    let c = alone()
+    let _ = send(mut c, r#"{"clip":"one","keep":true}"#)
+    assert send(mut c, r#"{"clip":"one","keep":true,"mask":{"media":"m1","from":4.5,"to":9.5}}"#) == r#"ok {"clip":"one","cutout":"one-cutout","select":["one-cutout"]}"#
+    assert seen(c.project, "one", 1.0) == "whole" && seen(c.project, "one-cutout", 1.0) == "m1 1.5"
+    let top = clip(c, "one-cutout")
+    assert !top.source_audio && clip(c, "one").source_audio && top.start == clip(c, "one").start && top.trim_start == clip(c, "one").trim_start
+    let rows = [std.text.join([k.id.clone() for k in t.clips], " ") for t in c.project.scenes[0].tracks.overlay]
+    assert rows == ["hey", "one-cutout"]
+    assert clip(c, "one").params.text(MASKS).is_none()
+    // A clip that is cut out already needs no other mask for it.
+    let _ = send(mut c, r#"{"clip":"one"}"#)
+    assert seen(c.project, "one", 1.0) == "m1 1.5"
+    assert send(mut c, r#"{"clip":"one","keep":true}"#).starts_with("ok ") && seen(c.project, "one", 1.0) == "whole"
+}
+
+test "a mask whose file is gone is made again, by the same short message" {
+    let c = alone()
+    cut_one(mut c)
+    let gone = r#""media":[{"id":"rec"},{"id":"m1","missing":true}]"#
+    assert send(mut c, "{\"clip\":\"one\",${gone}}").starts_with(r#"{"needs":["mask"],"clip":"one","media":"rec""#)
+    assert send(mut c, "{\"clip\":\"two\",${gone}}").contains(r#""from":8.5,"to":13.5"#)
+    let _ = send(mut c, "{\"clip\":\"one\",\"mask\":{\"media\":\"m2\",\"from\":4.5,\"to\":9.5},${gone}}")
+    assert picture.masks_kept(clip(c, "one")) == [picture.MaskPart { media: "m2", from: 4.5, to: 9.5 }]
+}
+
+test "a mask belongs to one file, and one that comes too late for it is refused" {
+    let c = alone()
+    cut_one(mut c)
+    let other = clip(c, "one")
+    other.content = .Video("other")
+    assert picture.masks_kept(other).is_empty()
+    timeline.forget_file(mut other)
+    assert other.params.text(MASKS).is_none()
+    assert send(mut c, r#"{"clip":"two","of":"other","mask":{"media":"m2","from":9,"to":13}}"#).contains("plays another file now")
+}
+
+test "refusals say what to send" {
+    let c = alone()
+    for (line, why) in [
+        (r#"{"clip":"hey"}"#, "\"hey\" is a text and has no background"),
+        (r#"{"clips":["one","two"]}"#, "One \"clip\" at a time"),
+        (r#"{"clip":"one","box":[0.3,0.1,0.2]}"#, "\"box\" is what to keep"),
+        (r#"{"clip":"one","box":[0.3,0.1,0.2,0.8]}"#, "\"at\" is missing"),
+        (r#"{"clip":"one","box":[0.3,0.1,0.2,0.8],"at":9}"#, "\"at\" 9 is outside of \"one\""),
+        (r#"{"clip":"one","subject":"person"}"#, "cutout.make has no \"subject\""),
+        (r#"{"clip":"one","mask":{"media":"m1"}}"#, "\"mask\" is the file that was made"),
+        (r#"{"clip":"one","mask":{"media":"rec","from":4,"to":9}}"#, "\"mask\" is the file that was made"),
+        (r#"{"clip":"one","mask":{"media":"m1","from":9,"to":4}}"#, "\"mask\" is the file that was made"),
+        (r#"{"clip":"one","on":false}"#, "Nothing changes"),
+    ] { assert send(mut c, line).contains(why) }
+    let long = alone()
+    long.project.scenes[0].tracks.main.clips.truncate(0)
+    let clip_long = project.Clip { id: "long", content: .Video("rec"), duration: seconds(301.0), source_duration: .Some(seconds(400.0)), trim_end: seconds(99.0) }
+    long.project.scenes[0].tracks.main.clips.push(clip_long.clone())
+    assert send(mut long, r#"{"clip":"long"}"#).contains("at most 300 s are cut out at a time")
+    long.project.scenes[0].tracks.main.clips[0].duration = seconds(121.0)
+    assert send(mut long, r#"{"clip":"long","box":[0,0,0.5,0.5],"at":60}"#).contains("at most 120 s")
+    assert send(mut long, r#"{"clip":"long"}"#).starts_with(r#"{"needs":["mask"]"#)
+}
+
+test "the panel: characters at once, a box that is drawn first, the rest, and a title behind" {
+    let c = alone()
+    assert tab_of(c, r#""hey""#) == "" && tab_of(c, r#""one","two""#) == "text background=title|text one=quiet"
+    assert tab_of(c, r#""one""#) == "text background=title|button cut=|text characters=quiet|button pick="
+    // The picture under the playhead is the first to see.
+    assert pressed(mut c, r#""one""#, "cut").contains(r#""look":6,"send":{"do":"cutout.make","scene":"s","clip":"one","of":"rec","all":true,"person":true,"lang":"en"}"#)
+    assert pressed(mut c, r#""one""#, "pick").starts_with("ok") && tab_of(c, r#""one""#) == "text background=title|area area=0.3 0.2 0.4 0.6|button cut=|button unpick="
+    assert ran(mut c, message(c.project, "typed", in_panel(r#""one""#, "area"), "0.5 0.1 0.25 0.8")).starts_with("ok")
+    assert pressed(mut c, r#""one""#, "cut").contains(r#""pick":[0.5,0.1,0.25,0.8,6]"#) && seen(c.project, "one", 1.0) == "whole"
+    assert pressed(mut c, r#""one""#, "unpick").starts_with("ok") && clip(c, "one").params.get_view(BOX).is_none()
+    cut_one(mut c)
+    let cut = "text background=title|switch away=on|button under=|text underHint=quiet|button pick="
+    assert tab_of(c, r#""one""#) == cut
+    assert pressed(mut c, r#""one""#, "away").starts_with("ok") && tab_of(c, r#""one""#) == cut.replace("away=on", "away=")
+    assert pressed(mut c, r#""one""#, "away").starts_with("ok") && seen(c.project, "one", 1.0) == "m1 1.5"
+    assert pressed(mut c, r#""one""#, "under").contains("one-cutout") && seen(c.project, "one", 1.0) == "whole"
+    let _ = send(mut c, r#"{"clip":"two","mask":{"media":"m2","from":9,"to":11}}"#)
+    assert tab_of(c, r#""two""#).contains("switch away=on|text left=quiet|button cut=")
+}

@@ -1,0 +1,11 @@
+Cuts the background away, without a green screen.
+== cutout.make
+Cuts the background away behind the drawn characters of a video or an image, as an anime character or a VTuber:
+{"do":"cutout.make","clip":"take"}
+It answers "needs":["mask"] the first time: the open editor makes it, which takes minutes, and sends "send" again.
+Anything else, as a person, a pet or a car: "box" is left, top, width, height around it, as shares of the picture from 0 to 1, and "at" the second of the timeline at which it is there. It is followed from there.
+{"do":"cutout.make","clip":"take","box":[0.3,0.1,0.2,0.8],"at":1}
+What stands behind is the clip on the track below. For a title behind the person, "keep" puts the cutout on a track above and leaves the clip whole; then place the title between the two.
+{"do":"cutout.make","clip":"take","keep":true}
+Background back, and "on":true to cut it away again at once:
+{"do":"cutout.make","clip":"take","on":false}

@@ -1,0 +1,30 @@
+/// The messages "cutout.NAME". `README.md` has them all.
+namespace cutout
+
+pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    answer(name, ask, body, p) catch { why => animation.refused(name, ask, why) }
+}
+
+priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { animation.Stop } {
+    match name {
+        "kinds" => kinds(),
+        "make" => make(ask, p)?,
+        "panel" => panel(ask, p)?,
+        "press" => press(ask, p)?,
+        "typed" => typed(ask, body, p)?,
+        _ => .Unknown,
+    }
+}
+
+priv const LINES: [str; 4] = [
+    r#"make {"clip":"a1"}: cuts the background away behind drawn characters, as an anime character or a VTuber"#,
+    r#"make {"clip":"a1","box":[0.3,0.1,0.2,0.8],"at":4}: only what is in the box [left, top, width, height] at that second, as a person, a pet or a car, wherever it goes"#,
+    r#"make {"clip":"a1","keep":true}: the cutout goes on a track above, and the clip stays whole under it, so that a title can stand between the two"#,
+    r#"make {"clip":"a1","on":false}: the background is back; "on":true cuts it away again at once"#,
+]
+
+priv fn kinds() -> feature.Reply {
+    let v = feature.Values.new()
+    v.count("messages", 1)
+    .Says { values: v.done(), text: std.text.join([x.clone() for x in LINES], "\n") }
+}

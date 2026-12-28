@@ -1,0 +1,99 @@
+/// A film with a recording in two pieces, a photo and a title, and sending messages to it as `core` does.
+namespace cutout
+
+priv fn seconds(x: f64) -> tempo.Time { tempo.Time.seconds(x) }
+
+/// `length` seconds of the recording "rec", which is 20 s long, from its second `from` on.
+priv fn piece(id: str, start: f64, length: f64, from: f64) -> project.Clip {
+    project.Clip { id: id.clone(), content: .Video("rec"), start: seconds(start), duration: seconds(length), trim_start: seconds(from), trim_end: seconds(20.0 - from - length), source_duration: .Some(seconds(20.0)) }
+}
+
+priv fn a_track(id: str, kind: project.TrackKind, clips: Vec<project.Clip>) -> project.Track { project.Track { id: id.clone(), kind: kind.clone(), clips: clips.clone() } }
+
+/// On the main track "one" (0 to 4 s, from second 5 of its file), "two" (4 to 8, from second 9) and "photo". Over them the
+/// title "hey", and below the sound "song".
+priv fn alone() -> project.Client {
+    let photo = project.Clip { id: "photo", content: .Image("pic"), start: seconds(8.0), duration: seconds(3.0) }
+    let hey = project.Clip { id: "hey", content: .Text(.None), duration: seconds(4.0) }
+    let song = project.Clip { id: "song", content: .Sound("song"), duration: seconds(4.0) }
+    project.Client.alone(project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1080.0, height: 1920.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks {
+            overlay: [a_track("texts", .Text, [hey])]
+            main: a_track("main", .Video, [piece("one", 0.0, 4.0, 5.0), piece("two", 4.0, 4.0, 9.0), photo])
+            audio: [a_track("sounds", .Audio, [song])]
+        } }]
+    })
+}
+
+priv fn message(p: project.Project, name: str, line: str, body: str) -> feature.Reply {
+    let doc = std.json.Doc.parse(line) catch { _bad => return .Unknown }
+    call(name, doc.root(), body, p)
+}
+
+/// Answers "ok" and the values, what a read says, or the line of a refusal.
+priv fn ran(mut c: project.Client, move reply: feature.Reply) -> str {
+    match move reply {
+        .Does { label, edits, values } => match try c.run(label, move edits, .Strict) {
+            .Ok(_) => "ok ${values}",
+            .Err(why) => "project: ${why.message()}",
+        },
+        .Says { values, .. } => values,
+        .Refuses { why } => why,
+        .Unknown => "unknown",
+    }
+}
+
+priv fn send(mut c: project.Client, line: str) -> str { ran(mut c, message(c.project, "make", line, "")) }
+
+/// Cuts "one" out with a mask of seconds 4.5 to 9.5 of its file.
+priv fn cut_one(mut c: project.Client) { let _ = send(mut c, r#"{"clip":"one","mask":{"media":"m1","from":4.5,"to":9.5}}"#) }
+
+priv fn in_panel(clips: str, key: str) -> str { "{\"place\":\"settings\",\"clips\":[${clips}],\"at\":120000,\"lang\":\"en\",\"key\":\"${key}\"}" }
+
+priv fn pressed(mut c: project.Client, clips: str, key: str) -> str { ran(mut c, message(c.project, "press", in_panel(clips, key), "")) }
+
+priv fn said_in(n: std.json.DocNode, key: str) -> str { if n.get(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+
+/// The parts of the panel, as "kind key=side" each.
+priv fn tab_of(c: project.Client, clips: str) -> str {
+    let said = match message(c.project, "panel", in_panel(clips, ""), "") { .Says { values, .. } => values.clone(), .Refuses { why } => return why.clone(), _ => return "no panel" }
+    let doc = std.json.Doc.parse(said) catch { _bad => return "no JSON: ${said}" }
+    let list = doc.root().get("parts") ?? return "no parts"
+    let out: Vec<str> = []
+    for i in 0..list.len() {
+        let n = list.at(i) ?? continue
+        out.push("${said_in(n, "kind")} ${said_in(n, "key")}=${said_in(n, "side")}")
+    }
+    std.text.join(out, "|")
+}
+
+/// A copy of the clip as it is now. One that isn't there is empty.
+priv fn clip(c: project.Client, id: str) -> project.Clip {
+    match c.project.scenes[0].clip(id) {
+        .Some(k) => k.to_owned(),
+        .None => project.Clip { id: "", content: .Text(.None) },
+    }
+}
+
+/// What the frame at `time` says of the cutout of a clip: "m1 1.5", or "whole".
+priv fn seen(p: project.Project, id: str, time: f64) -> str {
+    let .Some(frame) = picture.frame_at(p, "s", seconds(time), picture.Media {}) else { return "no frame" }
+    for item in frame.items {
+        let .Layer(layer) = item else { continue }
+        if layer.clip != id { continue }
+        for e in layer.look.effects {
+            if e.kind != "cutout" { continue }
+            let mask = (e.settings.text("mask") ?? "?").to_owned()
+            return if e.settings.number("time") is .Some(second) { "${mask} ${animation.num(second)}" } else { mask }
+        }
+        return "whole"
+    }
+    "not there"
+}
+
+/// The step `timeline` answers, done.
+priv fn does(mut c: project.Client, move edits: Vec<project.Edit>) { let _ = try c.run("Edit", move edits, .Strict) }
+
+priv fn how() -> timeline.How { timeline.How { fps: tempo.Rate.AT_30, ripple: .Off, by: .Person, over: false } }

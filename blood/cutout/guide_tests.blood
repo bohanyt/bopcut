@@ -1,0 +1,18 @@
+/// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, and runs.
+namespace cutout
+
+priv const GUIDE: [str; 4] = [
+    r#"{"do":"cutout.make","clip":"take"}"#,
+    r#"{"do":"cutout.make","clip":"take","box":[0.3,0.1,0.2,0.8],"at":1}"#,
+    r#"{"do":"cutout.make","clip":"take","keep":true}"#,
+    r#"{"do":"cutout.make","clip":"take","on":false}"#,
+]
+
+test "every line of the guides runs" {
+    let c = alone()
+    cut_one(mut c)
+    for line in GUIDE {
+        let said = send(mut c, line.replace("\"take\"", if line.contains("keep") { "\"two\"" } else { "\"one\"" }))
+        assert said.starts_with("ok") || said.starts_with(r#"{"needs":["mask"]"#) || said.starts_with("Nothing changes")
+    }
+}
