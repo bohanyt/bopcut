@@ -2,7 +2,6 @@
 // and a tone, whose bytes come from there. It needs WebGPU, and the videos in FILM and THING: see blood.yml.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import { pathToFileURL } from "node:url";
 import { equal, sameColor } from "../lib/checks.mjs";
 import { FILM, RULER } from "../lib/page.mjs";
 import { project, scene, track } from "../lib/project.mjs";
@@ -100,45 +99,11 @@ export default async function (first, check, { steps }) {
 		sameColor(await seen("red"), [255, 0, 0], "at 1 s", 24);
 		await page.seek(3000);
 		sameColor(await seen("green"), [0, 255, 0], "at 3 s", 24);
+		// What the drawer made is also what stands in the window.
+		const box = await tab.locator("#preview").boundingBox();
+		const at = await page.look("window");
+		sameColor(await at(box.x + box.width / 2, box.y + box.height / 4), [0, 255, 0], "in the window at 3 s", 24);
 		equal(JSON.stringify((await film()).notes), "[]", "what is not as it should be");
-	});
-
-	// TO GO AGAIN: which way of starting the browser leaves the preview white in a picture of the window.
-	await check("the preview in the picture of the window, by how the browser starts", async () => {
-		const { chromium } = await import(process.env.PLAYWRIGHT ? pathToFileURL(process.env.PLAYWRIGHT).href : "playwright-core");
-		const plain = ["--enable-unsafe-webgpu", ...process.env.CHROME_ARGS.split(" ")];
-		const ways = {
-			plain: [[], false],
-			text: [["--disable-lcd-text"], false],
-			"second page": [[], true],
-			// As in the check of the packed app, whose pictures show the film: this job installs a second program that draws.
-			"no second driver": [[], false, { VK_DRIVER_FILES: "/none", VK_ICD_FILENAMES: "/none" }],
-			"no Vulkan": [["--disable-features=Vulkan"], false],
-			sound: [["--autoplay-policy=no-user-gesture-required", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"], false],
-		};
-		const out = await Promise.all(
-			Object.entries(ways).map(async ([name, [more, two, env]]) => {
-				const chrome = await chromium.launch({ channel: "chrome", headless: true, args: [...plain, ...more], env: { ...process.env, ...env } });
-				try {
-					const context = await chrome.newContext({ viewport: { width: 1100, height: 720 } });
-					if (two) await context.newPage();
-					const one = await context.newPage();
-					await one.goto(tab.url());
-					await one.waitForFunction(() => window.editor?.report(), null, { timeout: 30000 });
-					await one.evaluate((id) => editor.openShared(id), id);
-					await one.waitForFunction(() => editor.picture()?.left?.sources === 0, null, { timeout: 30000 });
-					await one.waitForTimeout(1500);
-					const box = await one.locator("#preview").boundingBox();
-					const color = execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-f", "png_pipe", "-i", "pipe:0", "-vf", `crop=1:1:${Math.round(box.x + box.width / 2)}:${Math.round(box.y + 40)}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], { input: await one.screenshot() });
-					return `${name}: ${[...color].join(",")}`;
-				} catch (error) {
-					return `${name}: ${error.message.split("\n")[0]}`;
-				} finally {
-					await chrome.close();
-				}
-			}),
-		);
-		return out.join(" | ");
 	});
 
 	await check("a text stands in it, and goes with its clip", async () => {
