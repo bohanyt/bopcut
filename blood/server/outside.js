@@ -16,6 +16,7 @@
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { isDevice, safeName } from "./names.js";
 import { Refusal } from "./refusal.js";
 
 const PACKAGE = /^[a-z][a-z0-9]*$/;
@@ -23,8 +24,7 @@ const PROJECT = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 /** An id of a file: letters and digits of any writing, dashes and lines below. */
 const FILE = /^[\p{L}\p{N}_-]{1,60}$/u;
 
-/** An id of a template. Windows keeps a few names for its devices. */
-const TEMPLATE = /^(?!(con|prn|aux|nul|com\d|lpt\d)$)[a-z0-9-]{1,60}$/;
+const isTemplate = (id) => /^[a-z0-9-]{1,60}$/.test(String(id)) && !isDevice(id);
 /** It travels with the call that places it, into the journal: so large it may be, in bytes. */
 const LARGEST_TEMPLATE = 256 << 10;
 /** So many are listed. */
@@ -109,7 +109,7 @@ export class Outside {
 		const out = [];
 		for (const file of existsSync(folder) ? readdirSync(folder).sort() : []) {
 			const id = file.replace(/\.json$/, "");
-			if (id === file || !TEMPLATE.test(id)) continue;
+			if (id === file || !isTemplate(id)) continue;
 			const { size, mtimeMs } = statSync(`${folder}/${file}`, { throwIfNoEntry: false }) ?? {};
 			if (!(size <= LARGEST_TEMPLATE)) continue;
 			const stamp = `${size} ${mtimeMs}`;
@@ -124,13 +124,13 @@ export class Outside {
 	/** One of them whole, or null. */
 	template(id) {
 		const path = `${this.root}/.library/templates/${id}.json`;
-		if (!TEMPLATE.test(String(id)) || !(statSync(path, { throwIfNoEntry: false })?.size <= LARGEST_TEMPLATE)) return null;
+		if (!isTemplate(id) || !(statSync(path, { throwIfNoEntry: false })?.size <= LARGEST_TEMPLATE)) return null;
 		return read(path);
 	}
 
 	/** Keeps a template, or with null takes it away. */
 	setTemplate(id, file) {
-		if (typeof id !== "string" || !TEMPLATE.test(id)) throw new Refusal("call", `A template can't be kept as "${String(id).slice(0, 60)}". Send another name.`);
+		if (typeof id !== "string" || !isTemplate(id)) throw new Refusal("call", `A template can't be kept as "${String(id).slice(0, 60)}". Send another name.`);
 		if (file && Buffer.byteLength(JSON.stringify(file)) > LARGEST_TEMPLATE) throw new Refusal("call", `This template is larger than ${LARGEST_TEMPLATE >> 10} kB. Save fewer clips.`);
 		write(`${this.root}/.library/templates/${id}.json`, file);
 	}
@@ -178,7 +178,7 @@ export class Outside {
 	 */
 	exported(project, name, text) {
 		const folder = `${this.copies(project).replace(/media$/, "")}exports`;
-		const plain = String(name).replace(/[\\/:*?"<>|\u0000-\u001f\s]+/g, " ").replace(/^[. ]+|[. ]+$/g, "").slice(-120) || "file.txt";
+		const plain = safeName(String(name).slice(-120));
 		const at = plain.lastIndexOf(".") > 0 ? plain.lastIndexOf(".") : plain.length;
 		mkdirSync(folder, { recursive: true });
 		for (let count = 1; ; count++) {

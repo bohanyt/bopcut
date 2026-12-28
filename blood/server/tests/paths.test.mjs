@@ -5,8 +5,9 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { realpath, rm } from "node:fs/promises";
+import { basename } from "node:path";
 import { test } from "node:test";
-import { Agents } from "../agents.js";
+import { Agents, emptyProject } from "../agents.js";
 import { Files, tracksOf } from "../files.js";
 import { Outside } from "../outside.js";
 import { FFMPEG } from "./numbered.mjs";
@@ -19,6 +20,19 @@ test("the rate of a film is a fraction, and each sound track says its channels",
 	assert.deepEqual(film("1000/41", "120/1"), { fps: [1000, 41], channels: [] }, "a phone's, now slower, now faster");
 	assert.deepEqual(film("0/0", "25/1", 6), { fps: [25, 1], channels: [6] });
 	assert.deepEqual(tracksOf({ streams: [{ codec_type: "video", disposition: { attached_pic: 1 }, avg_frame_rate: "0/0" }, { codec_type: "audio", channels: 1 }] }), { channels: [1] });
+});
+
+test("a text for another program has a name every system takes, by the rule of the files in the bin", async (t) => {
+	const root = await tempRoot(t);
+	const outside = new Outside({ root });
+	const names = { "Trip.xml": "Trip.xml", "CON.xml": "_CON.xml", "nul.srt": "_nul.srt", "com1": "_com1", "lpt9 .a.b": "_lpt9 .a.b", "console.xml": "console.xml", "../up: a\\b?.xml": ".._up_ a_b_.xml", "Rain. . ": "Rain", " . ": "file", "": "file" };
+	for (const [wanted, name] of Object.entries(names)) assert.equal(basename(outside.exported("film", wanted, wanted)), name, wanted);
+	// The package that names what comes into the bin says the same.
+	if (!REAL) return;
+	const host = makeHost();
+	t.after(() => host.dispose());
+	host.open(new TextEncoder().encode(emptyProject({ id: "p", name: "P", width: 1920, height: 1080, now: "2026-01-02T03:04:05.000Z" })));
+	for (const [wanted, name] of Object.entries(names)) assert.equal(host.message("media.name", { name: wanted }).got.name, name, wanted);
 });
 
 test("a timeline for another program gets where its files lie, and is written beside the project", { timeout: 60000, skip: FFMPEG.skip || (REAL ? false : "needs the real module: set CORE_WASM") }, async (t) => {
@@ -39,7 +53,7 @@ test("a timeline for another program gets where its files lie, and is written be
 		host.message = (name, fields, ...rest) => {
 			if (name !== "handover.write") return message(name, fields, ...rest);
 			heard.push(fields);
-			return { ok: true, seq: null, got: { save: "../My: film.xml", clips: 2, also }, text: new TextEncoder().encode(`<xmeml>${fields.for}</xmeml>`) };
+			return { ok: true, seq: null, got: { save: "My film.xml", clips: 2, also }, text: new TextEncoder().encode(`<xmeml>${fields.for}</xmeml>`) };
 		};
 		return host;
 	};
