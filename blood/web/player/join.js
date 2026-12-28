@@ -56,7 +56,8 @@ export class Join {
 	 *   begin()          is told that a frame begins, before anything of it is asked
 	 *   layer(layer, frame)  for a layer of the reader: its `source`, `name`, `time`, `settings`, `typed`, `words` … say
 	 *                    what; `frame` is the frame of the reader it stands in. Where the frame does not say how large
-	 *                    the layer is, as for a text, the source says it: `size`, in pixels of that frame
+	 *                    the layer is, as for a text, the source says it: `size`, in pixels of that frame.
+	 *                    A source that says a size is drawn at that size in any case
 	 *   picture(picture) for a picture of a blurred background: `kind`, `name`, `time`
 	 *   space(frame, layer)  for a frame whose layers stand in one 3D space; `layer` is the compound clip it is, or null
 	 *   lut(mediaId)     is told each colour table an effect names
@@ -167,7 +168,9 @@ export class Join {
 		}
 		if (!source && !always) return null;
 		layer.source = source ?? NOTHING;
-		if (read.width === null || read.height === null) layer.size = source?.size;
+		// A source that says its size is drawn at that size: a text, or a shape whose line reaches out of its box.
+		if (source?.size) layer.size = source.size;
+		else if (read.width === null || read.height === null) layer.size = undefined;
 		else {
 			layer.box[0] = read.width;
 			layer.box[1] = read.height;

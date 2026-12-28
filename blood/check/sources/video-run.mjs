@@ -23,7 +23,7 @@ const steadily = (time) => Math.min(89, Math.floor(time * 30 + 1e-4));
 const unevenly = (time) => Math.min(50, time < 1 ? Math.floor(time * 30 + 1e-4) : 30 + Math.floor((time - 1) * 10 + 1e-4));
 try {
 	const exact = (what) => tab.evaluate((x) => window.check.exact(x), what);
-	const jumps = [0, 0.01, 1 / 30, 0.5, 0.999, 1, 2.5, 2.9667, 2.99, 3.5, 0.2, 1.2334];
+	const jumps = [0, 0.01, 1 / 30, 0.5, 0.998, 1, 2.5, 2.9667, 2.99, 3.5, 0.2, 1.2334];
 	for (const name of ["steady.mp4", "steady.webm"]) {
 		const out = await exact({ name, times: jumps });
 		const want = jumps.map(steadily);

@@ -1,7 +1,7 @@
 // Frames of video files by time, as sources of the drawer. A file is read in ranges over HTTP and decoded with
 // WebCodecs; one file is opened once and each clip that shows it has a decoder of its own, so two clips of one
-// file play side by side. The rule from a time to a frame is one: the last frame that starts at or before it,
-// and before the first frame the first.
+// file play side by side. The rule from a time to a frame is one: the last frame that starts at or before it
+// (a millisecond early still counts), and before the first frame the first.
 //
 //   const videos = new Videos({ address, changed });
 //   videos.begin();                                   // a frame of the timeline begins
@@ -26,6 +26,11 @@ const IDLE = 4000;
 /** Bytes of a file kept in memory. */
 const CACHE = 24 * 1024 * 1024;
 const EPS = 1e-6;
+/**
+ * A frame counts as begun this many seconds before the time its file gives it: files round the times of their
+ * frames, WebM to whole milliseconds, and a frame of the timeline must not get the frame before for that.
+ */
+const SOON = 0.001;
 
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -228,7 +233,7 @@ export class Videos {
 		}
 		if (t > newest + JUMP && !reader.ended) return this.#restart(reader, t);
 		let i = 0;
-		while (i + 1 < have.length && have[i + 1].timestamp <= t + EPS) i++;
+		while (i + 1 < have.length && have[i + 1].timestamp <= t + SOON) i++;
 		this.#show(reader, have[i]);
 		// It is the frame of that time for sure when the one after it is known, or there is none.
 		if (i + 1 < have.length || reader.ended) this.#answered(reader);

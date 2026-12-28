@@ -24,7 +24,8 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/ja
 
 /**
  * Serves `blood/` at `/`, the folder SCRATCH at `/scratch/` and the file-reading package at `/packages/`.
- * A request with `Range` gets that part only. `asked` counts, for each path, the requests and the bytes sent.
+ * A request with `Range` gets that part only. `asked` counts, for each path, the requests and the bytes read
+ * for them until the asker hung up.
  */
 export function serve() {
 	const asked = new Map();
@@ -58,20 +59,25 @@ export function serve() {
 				response.writeHead(416, { "content-range": `bytes */${size}` }).end();
 				return;
 			}
-			count.bytes += to - from + 1;
 			response.writeHead(206, { ...head, "content-range": `bytes ${from}-${to}/${size}`, "content-length": to - from + 1 });
 			if (request.method === "HEAD") response.end();
-			else fs.createReadStream(file, { start: from, end: to }).pipe(response);
+			else sent(fs.createReadStream(file, { start: from, end: to }), response, count);
 			return;
 		}
 		response.writeHead(200, { ...head, "content-length": size });
 		if (request.method === "HEAD") response.end();
-		else {
-			count.bytes += size;
-			fs.createReadStream(file).pipe(response);
-		}
+		else sent(fs.createReadStream(file), response, count);
 	});
 	return new Promise((done, fail) => server.once("error", fail).listen(port, "127.0.0.1", () => done({ server, asked, address: `http://127.0.0.1:${port}` })));
+}
+
+/** Sends a file, and counts the bytes that went out: who asks for "the rest" often hangs up after a part. */
+function sent(stream, response, count) {
+	stream.on("data", (chunk) => {
+		if (!response.destroyed) count.bytes += chunk.length;
+	});
+	response.on("close", () => stream.destroy());
+	stream.pipe(response);
 }
 
 /** Chrome with a page of the checks in it. `gpu` asks for the software graphics card the drawer's checks use. */
