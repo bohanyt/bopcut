@@ -287,10 +287,10 @@ test("words of a part of a recording join those that are there, and who asks lea
 	assert.match(await one(agents, { do: "media.words", media: "take-1", words: [], heard: [[0, 5]] }), /^1 media\.words: ok media=take-1 count=0/);
 	assert.deepEqual(await known(), [{}, { "take-1": [[0, 5]] }]);
 	assert.match(await one(agents, { do: "text.caption", clip: "take" }), /Nobody speaks in what was heard of "take-1", 0-5 s\./);
-	await one(agents, { do: "media.words", media: "take-1", words: [["So", 6, 6.2], ["this", 9, 9.4]], heard: [[5, 10]] });
+	await one(agents, { do: "media.words", media: "take-1", words: [["So", 6, 6.2, 0.41], ["this", 9, 9.4]], heard: [[5, 10]] });
 	// The same seconds once more: the word in them goes, the others stay. What a caller calls the earlier words is not taken.
 	await one(agents, { do: "media.words", media: "take-1", words: [["that", 9, 9.4]], heard: [[8, 12]], before: [["made up", 1, 2]] });
-	assert.deepEqual(await known(), [{ "take-1": [["So", 6, 6.2], ["that", 9, 9.4]] }, { "take-1": [[0, 12]] }]);
+	assert.deepEqual(await known(), [{ "take-1": [["So", 6, 6.2, 0.41], ["that", 9, 9.4]] }, { "take-1": [[0, 12]] }]);
 	assert.equal(outside.words("my-files", "take-1").length, 2);
 	await one(agents, { do: "media.words", media: "take-1", words: [["Whole", 1, 2]] });
 	assert.deepEqual(await known(), [{ "take-1": [["Whole", 1, 2]] }, {}]);

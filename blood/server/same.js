@@ -1,6 +1,7 @@
 // The same media takes its room once: a file that comes into a project gets the bytes of another project as a second
 // name (a hard link) when they are the same, and what is stored more than once can be merged.
 //
+// Merging is only done when the person asks. Nothing outside the folder of the projects is looked at or changed.
 // Nothing here writes into a file: a name is replaced as a whole. So a project that is deleted, or whose file is
 // replaced, takes nothing away from the others. On a drive without hard links everything stays a copy.
 

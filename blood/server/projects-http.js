@@ -8,7 +8,8 @@
 //   GET  {prefix}?repeated=1    media that projects store more than once, only counted: { ok: true, files, bytes, left }:
 //                               the names that can be replaced, what that frees, and how many stay because their
 //                               project is open (same.js). It reads whole files, so ask when the person asks
-//   POST {prefix}               {"merge":true} makes one file with several names of them. The same answer
+//   POST {prefix}               {"merge":true} makes one file with several names of them. The same answer.
+//                               Only when the person asks: it needs the `Origin` a browser sends
 //   GET  {prefix}/{project}/file          the project as one file, to download
 //   GET  {prefix}/{project}/file?media=0  the same without its videos, pictures and sounds
 //   PUT  {prefix}/file          opens such a file, sent as it is: { ok: true, id, name, media, missing }.
@@ -44,6 +45,7 @@ export function projectsHandler(agents, { prefix = "/projects" } = {}) {
 			else if (!first && method === "GET" && searchParams.has("names")) say(response, 200, { ok: true, projects: await named(root, await rooms.list()) });
 			else if (!first && ((method === "GET" && searchParams.has("repeated")) || method === "POST")) {
 				const merge = method === "POST";
+				if (merge && !request.headers.origin) return refuse(response, 403, "call", "Only the person merges files, in the editor."), true;
 				if (merge && (await messageOf(request, response)).merge !== true) return refuse(response, 400, "call", 'Send {"merge":true}.'), true;
 				say(response, 200, { ok: true, ...(await repeated(root, { merge, isOpen: (id) => rooms.isOpen(id) })) });
 			} else if (!first && method === "GET") say(response, 200, { ok: true, ...(await space(root, await rooms.list(), outside)) });

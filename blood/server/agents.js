@@ -1000,7 +1000,7 @@ export class Agents {
 			const spoken = {};
 			for (const one of bin.files ?? []) {
 				const words = one.words > 0 ? this.outside.words(project, one.id) : null;
-				if (words) spoken[one.id] = words.map((word) => [word.text, word.start, word.end]);
+				if (words) spoken[one.id] = words.map(({ text, start, end, sure }) => (sure === undefined ? [text, start, end] : [text, start, end, sure]));
 			}
 			filled.words = spoken;
 		}
