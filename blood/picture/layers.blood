@@ -12,7 +12,7 @@ pub struct Picture {
 pub fn Picture.new() -> Picture { Picture {} }
 
 /// The frame of `scene` at `time`, or nothing when there is no such scene.
-pub fn Picture.frame(mut pic: Picture, p: project.Project, scene: str, time: clock.MediaTime, media: Media) -> Option<Frame> {
+pub fn Picture.frame(mut pic: Picture, p: project.Project, scene: str, time: tempo.Time, media: Media) -> Option<Frame> {
     follow_project(mut pic, p)
     let s = p.scene(scene)?
     let canvas = s.canvas ?? p.settings.canvas
@@ -23,7 +23,7 @@ pub fn Picture.frame(mut pic: Picture, p: project.Project, scene: str, time: clo
 }
 
 /// One frame, for whoever needs no second one.
-pub fn frame_at(p: project.Project, scene: str, time: clock.MediaTime, media: Media) -> Option<Frame> {
+pub fn frame_at(p: project.Project, scene: str, time: tempo.Time, media: Media) -> Option<Frame> {
     let pic = Picture.new()
     pic.frame(p, scene, time, media)
 }
@@ -57,11 +57,11 @@ priv struct Work {
 priv const USUAL_SHUTTER: f64 = 180.0
 
 /// The time a frame lasts, in ticks.
-priv fn frame_ticks(s: project.Settings) -> f64 { TICKS / (s.fps.to_f64() ?? 30.0) }
+priv fn frame_ticks(s: project.Settings) -> f64 { TICKS / s.fps.per_second() }
 priv fn shutter_ticks(s: project.Settings) -> f64 { frame_ticks(s) * between(s.shutter_angle ?? USUAL_SHUTTER, 1.0, 360.0) / 360.0 }
 
 /// `above` are the scenes this one is shown in: it is not shown in itself.
-priv fn scene_frame(work: Work, s: project.Scene, angle: Option<str>, time: clock.MediaTime, canvas: project.Size, above: Vec<str>) -> Frame {
+priv fn scene_frame(work: Work, s: project.Scene, angle: Option<str>, time: tempo.Time, canvas: project.Size, above: Vec<str>) -> Frame {
     let out = Frame { canvas, is_space: s.is_3d() }
     let .Some(index) = index_in(work.pic, s.id) else { return out }
     let stage = Stage { scene: s, index, canvas }
@@ -80,7 +80,7 @@ priv fn scene_frame(work: Work, s: project.Scene, angle: Option<str>, time: cloc
 
 /// Puts a layer on top. The part of a mixed transition goes together with the clip it leads to, where that is;
 /// when nothing of that clip shows, the part fades out instead.
-priv fn add_layer(mut items: Vec<Item>, c: project.Clip, move layer: Layer, time: clock.MediaTime, frame: f64) {
+priv fn add_layer(mut items: Vec<Item>, c: project.Clip, move layer: Layer, time: tempo.Time, frame: f64) {
     if part_kind(c) is .Some(kind) && mix_settings(kind, c.params) is .Some(settings) && c.links.transition_of is .Some(into) {
         let share = mix_share(c, time.ticks.to_f64(), frame)
         for i in 0..items.len() {
@@ -128,7 +128,7 @@ priv fn is_away(s: project.Scene, id: str, shown: Option<str>) -> bool {
 }
 
 /// Nothing for a clip without a picture of its own, and for a compound clip in which nothing shows now.
-priv fn layer_of(work: Work, stage: Stage, c: project.Clip, time: clock.MediaTime, above: Vec<str>) -> Option<Layer> {
+priv fn layer_of(work: Work, stage: Stage, c: project.Clip, time: tempo.Time, above: Vec<str>) -> Option<Layer> {
     let local = (time.ticks - c.start.ticks).to_f64()
     let source = source_of(work, stage, c, time, above)?
     let size = natural_size(work, c, stage.canvas)
@@ -151,7 +151,7 @@ priv fn layer_of(work: Work, stage: Stage, c: project.Clip, time: clock.MediaTim
     .Some(layer)
 }
 
-priv fn source_of(work: Work, stage: Stage, c: project.Clip, time: clock.MediaTime, above: Vec<str>) -> Option<Source> {
+priv fn source_of(work: Work, stage: Stage, c: project.Clip, time: tempo.Time, above: Vec<str>) -> Option<Source> {
     match c.content {
         .Video(media) => .Some(.Video { media: media.clone(), time: source_time(c, time) }),
         .Image(media) => .Some(.Image(media.clone())),
@@ -249,7 +249,7 @@ priv fn caption_words(caption: project.Caption, c: project.Clip, local: f64) -> 
 
 /// How a layer that moves looks while the shutter is open: one moment for every two pixels it goes. A text counts as
 /// large as the canvas, since its size is not known here: it may get more moments than it needs, never fewer.
-priv fn moments_of(work: Work, stage: Stage, c: project.Clip, time: clock.MediaTime, size: Option<project.Size>) -> Vec<Look> {
+priv fn moments_of(work: Work, stage: Stage, c: project.Clip, time: tempo.Time, size: Option<project.Size>) -> Vec<Look> {
     let first = c.start.ticks.to_f64()
     let last = std.f64.max(first, c.end().ticks.to_f64() - 1.0)
     let opens = time.ticks.to_f64() - work.shutter / 2.0
@@ -273,7 +273,7 @@ priv fn moments_of(work: Work, stage: Stage, c: project.Clip, time: clock.MediaT
     let most = std.num.min(most, work.pic.most_moments)
     let n = if reshapes { most } else { std.num.min(most, std.num.max(2, std.f64.ceil(travel / 2.0).to_u64())) }
     let out: Vec<Look> = []
-    for i in 0..n { out.push(look_at(stage, c, whole_tick(between(opens + work.shutter * (i.to_f64() + 0.5) / n.to_f64(), first, last)).ticks.to_f64(), size)) }
+    for i in 0..n { out.push(look_at(stage, c, tempo.Time.nearest(between(opens + work.shutter * (i.to_f64() + 0.5) / n.to_f64(), first, last)).ticks.to_f64(), size)) }
     out
 }
 
@@ -287,7 +287,7 @@ priv fn way_of(corner: u64, a: Place, b: Place, size: project.Size) -> f64 {
 
 priv const USUAL_BLUR: f64 = 10.0
 
-priv fn background_of(work: Work, s: project.Scene, time: clock.MediaTime, canvas: project.Size) -> Option<Background> {
+priv fn background_of(work: Work, s: project.Scene, time: tempo.Time, canvas: project.Size) -> Option<Background> {
     let set = work.p.settings.background
     if set.text("type") != .Some("blur") { return .Some(.Color(set.text("color") ?? "#000000")) }
     let index = index_in(work.pic, s.id)?

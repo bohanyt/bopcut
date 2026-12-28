@@ -1,86 +1,39 @@
-/// The one place where edits are made. The rules name tracks, clips and notes by id; what an edit wants to know
-/// beyond that is worked out here.
+/// The one place where edits are made. The rules name tracks, clips and notes by id, and so do the edits.
 namespace timeline
 
 /// Edits for one scene, in the order they are applied in.
-priv struct Emit {
-    scene: str
-    /// The tracks as they are after the edits so far, and the number of clips on each.
-    overlay: Vec<str> = []
-    main: str
-    audio: Vec<str> = []
-    sizes: Map<str, u64> = Map.new()
-    edits: Vec<project.Edit> = []
-}
+priv struct Emit { scene: str, edits: Vec<project.Edit> = [] }
 
-priv fn emit_for(s: project.Scene) -> Emit {
-    let e = Emit { scene: s.id.clone(), main: s.tracks.main.id.clone(), overlay: [t.id.clone() for t in s.tracks.overlay], audio: [t.id.clone() for t in s.tracks.audio] }
-    for place in s.track_places() { if s.track_at(place) is .Some(t) { e.sizes.insert(t.id.clone(), t.clips.len()) } }
-    e
-}
+priv fn emit_for(s: project.Scene) -> Emit { Emit { scene: s.id.clone() } }
 
 priv fn emit(mut e: Emit, move edit: project.SceneEdit) { e.edits.push(.In { scene: e.scene.clone(), edit }) }
 
 priv fn emit_change(mut e: Emit, id: str, move change: project.ClipChange) { emit(mut e, .SetClip { id: id.clone(), change }) }
 
-/// A new track right above the track `before`, or the last of its layer: sound is below the main track.
+priv fn emit_marks(mut e: Emit, id: str, move marks: Option<Vec<str>>) { emit_change(mut e, id, .HumanFields(move marks)) }
+
+/// Right above the track `before`, or the last of its layer: sound is below the main track.
+priv fn spot_for(kind: project.TrackKind, before: Option<str>) -> project.TrackSpot {
+    project.TrackSpot { layer: if kind == .Audio { .Audio } else { .Overlay }, before: before.clone() }
+}
+
 priv fn emit_track(mut e: Emit, move track: project.Track, before: Option<str>) {
-    let sound = track.kind == .Audio
-    let id = track.id.clone()
-    let at = track_index(if sound { e.audio } else { e.overlay }, before)
-    e.sizes.insert(id.clone(), track.clips.len())
-    emit(mut e, .InsertTrack { at: if sound { .Audio(at) } else { .Overlay(at) }, track: Box.new(move track) })
-    if sound { insert_id(mut e.audio, at, id) } else { insert_id(mut e.overlay, at, id) }
+    let to = spot_for(track.kind, before)
+    emit(mut e, .InsertTrack { track: Box.new(move track), to })
 }
 
-priv fn emit_track_gone(mut e: Emit, id: str) {
-    e.overlay.retain({ t => t != id })
-    e.audio.retain({ t => t != id })
-    emit(mut e, .RemoveTrack { id: id.clone() })
-}
+priv fn emit_track_gone(mut e: Emit, id: str) { emit(mut e, .RemoveTrack { id: id.clone() }) }
 
-/// Moves a track right above `before`, or to the end of its layer.
-priv fn emit_track_move(mut e: Emit, id: str, before: Option<str>) {
-    let sound = e.audio.contains(id)
-    e.overlay.retain({ t => t != id })
-    e.audio.retain({ t => t != id })
-    let at = track_index(if sound { e.audio } else { e.overlay }, before)
-    emit(mut e, .MoveTrack { id: id.clone(), to: if sound { .Audio(at) } else { .Overlay(at) } })
-    if sound { insert_id(mut e.audio, at, id) } else { insert_id(mut e.overlay, at, id) }
-}
+priv fn emit_track_move(mut e: Emit, id: str, kind: project.TrackKind, before: Option<str>) { emit(mut e, .MoveTrack { id: id.clone(), to: spot_for(kind, before) }) }
 
 priv fn emit_track_change(mut e: Emit, id: str, move change: project.TrackChange) { emit(mut e, .SetTrack { id: id.clone(), change }) }
 
-priv fn track_index(ids: Vec<str>, before: Option<str>) -> u64 { if before is .Some(id) { ids.find_index({ t => t == id }) ?? ids.len() } else { ids.len() } }
+/// To the end of the track's list. Clips are there in any order.
+priv fn emit_clip(mut e: Emit, track: str, move clip: project.Clip) { emit(mut e, .InsertClip { track: track.clone(), clip: Box.new(move clip), hint: .None, home: .None }) }
 
-priv fn insert_id(mut ids: Vec<str>, at: u64, id: str) { ids.insert(std.num.min(at, ids.len()), id.clone()) catch { NotFound => ids.push(id.clone()) } }
+priv fn emit_clip_gone(mut e: Emit, id: str) { emit(mut e, .RemoveClip { id: id.clone(), and_track: false }) }
 
-priv fn track_place(e: Emit, id: str) -> project.TrackPlace {
-    if e.overlay.find_index({ t => t == id }) is .Some(i) { return .Overlay(i) }
-    if e.audio.find_index({ t => t == id }) is .Some(i) { return .Audio(i) }
-    .Main
-}
-
-/// The end of a track's list. Clips are there in any order.
-priv fn last_place(mut e: Emit, track: str) -> project.ClipPlace {
-    let index = e.sizes.get_cloned(track) ?? 0
-    e.sizes.insert(track.clone(), index + 1)
-    project.ClipPlace { track: track_place(e, track), index }
-}
-
-priv fn one_less(mut e: Emit, track: str) { e.sizes.insert(track.clone(), (e.sizes.get_cloned(track) ?? 1) - 1) }
-
-priv fn emit_clip(mut e: Emit, track: str, move clip: project.Clip) { emit(mut e, .InsertClip { at: last_place(mut e, track), clip: Box.new(move clip) }) }
-
-priv fn emit_clip_gone(mut e: Emit, track: str, id: str) {
-    one_less(mut e, track)
-    emit(mut e, .RemoveClip { id: id.clone() })
-}
-
-priv fn emit_clip_move(mut e: Emit, id: str, from: str, to: str) {
-    one_less(mut e, from)
-    emit(mut e, .MoveClip { id: id.clone(), to: last_place(mut e, to) })
-}
+priv fn emit_clip_move(mut e: Emit, id: str, to: str) { emit(mut e, .MoveClip { id: id.clone(), track: to.clone(), hint: .None }) }
 
 /// What it takes to make the clip `old` into `new`: only what is different, setting by setting. It looks at what
 /// the rules here change; effects and masks are none of it.
@@ -93,10 +46,14 @@ priv fn emit_difference(mut e: Emit, old: project.Clip, new: project.Clip) {
     if new.trim_end != old.trim_end { emit_change(mut e, id, .TrimEnd(new.trim_end)) }
     if new.source_duration != old.source_duration { emit_change(mut e, id, .SourceDuration(new.source_duration)) }
     if new.source_audio != old.source_audio { emit_change(mut e, id, .SourceAudio(new.source_audio)) }
+    if new.human_fields != old.human_fields { emit_marks(mut e, id, new.human_fields.clone()) }
     if new.hidden != old.hidden { emit_change(mut e, id, .Hidden(new.hidden)) }
     if new.locked != old.locked { emit_change(mut e, id, .Locked(new.locked)) }
     if new.group != old.group { emit_change(mut e, id, .Group(new.group.clone())) }
-    if !same_links(new.links, old.links) { emit_change(mut e, id, .Links(new.links.clone())) }
+    if new.links.transition_of != old.links.transition_of { emit_change(mut e, id, .TransitionOf(new.links.transition_of.clone())) }
+    if new.links.transition_from != old.links.transition_from { emit_change(mut e, id, .TransitionFrom(new.links.transition_from.clone())) }
+    if new.links.caption_of != old.links.caption_of { emit_change(mut e, id, .CaptionOf(new.links.caption_of.clone())) }
+    if !same_attached(new.links.attached, old.links.attached) { emit_change(mut e, id, .Attached(new.links.attached.clone())) }
     if !same_retime(new.retime, old.retime) { emit_change(mut e, id, .Retime(new.retime.clone())) }
     if !same_content(new.content, old.content) { emit_change(mut e, id, .Content(new.content.clone())) }
     for p in new.params.entries_view() {
@@ -112,11 +69,10 @@ priv fn emit_difference(mut e: Emit, old: project.Clip, new: project.Clip) {
     }
 }
 
-priv fn same_links(a: project.Links, b: project.Links) -> bool {
-    if a.transition_of != b.transition_of || a.transition_from != b.transition_from || a.caption_of != b.caption_of { return false }
-    match a.attached {
-        .Some(one) => b.attached is .Some(two) && one.to == two.to && one.rest == two.rest && one.offset == two.offset && one.size == two.size && one.turn == two.turn,
-        .None => b.attached.is_none(),
+priv fn same_attached(a: Option<project.Attachment>, b: Option<project.Attachment>) -> bool {
+    match a {
+        .Some(one) => b is .Some(two) && one.to == two.to && one.rest == two.rest && one.offset == two.offset && one.size == two.size && one.turn == two.turn,
+        .None => b.is_none(),
     }
 }
 
@@ -163,22 +119,14 @@ priv fn same_channel(a: project.Channel, b: project.Channel) -> bool {
     match a.follow { .Some(one) => b.follow is .Some(two) && one.to == two.to, .None => b.follow.is_none() }
 }
 
-/// The name of the note at `index`: its id, or for an old one without, its number.
-priv fn note_key(s: project.Scene, index: u64) -> str { if s.notes[index].id is .Some(id) { id.clone() } else { "#$index" } }
-
-priv fn find_note(s: project.Scene, id: str) -> Option<u64> {
-    for i in 0..s.notes.len() { if note_key(s, i) == id { return .Some(i) } }
-    .None
-}
-
-priv fn emit_note(mut e: Emit, s: project.Scene, move note: project.Note) { emit(mut e, .InsertNote { index: s.notes.len(), note: Box.new(move note) }) }
-priv fn emit_note_change(mut e: Emit, s: project.Scene, id: str, move note: project.Note) { if find_note(s, id) is .Some(index) { emit(mut e, .ReplaceNote { index, note: Box.new(move note) }) } }
-priv fn emit_note_gone(mut e: Emit, s: project.Scene, id: str) { if find_note(s, id) is .Some(index) { emit(mut e, .RemoveNote { index }) } }
+priv fn emit_note(mut e: Emit, move note: project.Note) { emit(mut e, .InsertNote { note: Box.new(move note), before: .None }) }
+priv fn emit_note_change(mut e: Emit, key: str, move note: project.Note) { emit(mut e, .ReplaceNote { id: key.clone(), note: Box.new(move note) }) }
+priv fn emit_note_gone(mut e: Emit, key: str) { emit(mut e, .RemoveNote { id: key.clone() }) }
 
 priv fn emit_scene_change(mut e: Emit, move change: project.SceneChange) { emit(mut e, .SetScene { change }) }
 
 /// A new scene, after the others.
-priv fn new_scene_edit(p: project.Project, move scene: project.Scene) -> project.Edit { .InsertScene { index: p.scenes.len(), scene: Box.new(move scene) } }
+priv fn new_scene_edit(move scene: project.Scene) -> project.Edit { .InsertScene { scene: Box.new(move scene), before: .None } }
 priv fn remove_scene_edit(id: str) -> project.Edit { .RemoveScene { id: id.clone() } }
 
 /// The ids of the clips that `edits` put in, to select them.
@@ -192,10 +140,10 @@ pub fn new_clips(edits: Vec<project.Edit>) -> Vec<str> {
 priv fn with_new_clips(move edits: Vec<project.Edit>, f: (mut project.Clip) -> ()) -> Vec<project.Edit> {
     let out: Vec<project.Edit> = []
     for e in move edits {
-        if e is .In { scene, edit: .InsertClip { at, clip } } {
+        if e is .In { scene, edit: .InsertClip { track, clip, hint, home } } {
             let c = clip.view().to_owned()
             f(mut c)
-            out.push(.In { scene: scene.clone(), edit: .InsertClip { at, clip: Box.new(move c) } })
+            out.push(.In { scene: scene.clone(), edit: .InsertClip { track: track.clone(), clip: Box.new(move c), hint, home: home.clone() } })
         } else { out.push(move e) }
     }
     out

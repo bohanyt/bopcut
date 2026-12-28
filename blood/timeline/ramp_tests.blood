@@ -1,0 +1,77 @@
+namespace timeline
+
+/// 20 s of media from 10 s on.
+priv fn long_clip(edit: (mut project.Clip) -> ()) -> project.Scene {
+    let s = scene_of("main m: a 0-20 +10")
+    s.tracks.main.clips[0].source_duration = .Some(sec(30.0))
+    s.tracks.main.clips[0].trim_end = tempo.Time.ZERO
+    edit(mut s.tracks.main.clips[0])
+    s
+}
+
+/// "14=1 18=4": the points of the ramp, in seconds of the media.
+priv fn ramp_in(s: project.Scene) -> str {
+    let r = s.tracks.main.clips[0].retime.clone() ?? return "1"
+    if r.points.is_empty() { return show_rate(r.rate) }
+    std.text.join(["${show(p.time)}=${show_rate(p.rate)}" for p in r.points], " ")
+}
+
+priv fn show_rate(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, 3)
+    out
+}
+
+test "ready-made ramps" {
+    let s = long_clip { _ => {} }
+    assert ramp_in(after(s, set_ramp(s, steady(), mut fresh(), "a", .SlowIn, .Some(sec(6.0)))?)?) == "15.74=1 16.26=0.3"
+    assert ramp_in(after(s, set_ramp(s, steady(), mut fresh(), "a", .SlowOut, .None)?)?) == "19.74=0.3 20.26=1"
+    assert ramp_in(after(s, set_ramp(s, steady(), mut fresh(), "a", .FastMiddle, .None)?)?) == "14=1 18=4 22=4 26=1"
+    assert ramp_in(after(s, set_ramp(s, steady(), mut fresh(), "a", .SlowMoment, .None)?)?) == "19.59=1 19.85=0.3 20.15=0.3 20.41=1"
+    // At an edge it moves inside, and outside the clip it is the middle.
+    assert ramp_in(after(s, set_ramp(s, steady(), mut fresh(), "a", .SlowIn, .Some(sec(0.1)))?)?) == "10=1 10.52=0.3"
+    assert ramp_in(after(s, set_ramp(s, steady(), mut fresh(), "a", .SlowIn, .Some(sec(25.0)))?)?) == "19.74=1 20.26=0.3"
+    // It takes the place of another ramp, over the same media.
+    let fast = after(s, set_ramp(s, steady(), mut fresh(), "a", .FastMiddle, .None)?)?
+    let slow = after(fast, set_ramp(fast, steady(), mut fresh(), "a", .SlowOut, .None)?)?
+    assert ramp_in(slow) == "19.74=0.3 20.26=1" && media_time(slow.tracks.main.clips[0], slow.tracks.main.clips[0].end()) <= sec(30.0)
+    assert ramp_in(after(fast, remove_ramp(fast, steady(), mut fresh(), "a")?)?) == "1"
+}
+
+test "slowing down at a moment" {
+    let s = long_clip { mut c =>
+        c.retime = at_rate(2.0)
+        c.duration = sec(10.0)
+    }
+    assert ramp_in(after(s, slow_down(s, steady(), mut fresh(), "a", sec(5.0))?)?) == "19.18=2 19.7=0.6 20.3=0.6 20.82=2"
+    assert ramp_in(after(s, slow_down(s, steady(), mut fresh(), "a", sec(0.0))?)?) == "9.48=2 10=0.6 10.6=0.6 11.12=2"
+    // On a ramp it takes its speeds from there and leaves the rest.
+    let plain = long_clip { _ => {} }
+    let fast = after(plain, set_ramp(plain, steady(), mut fresh(), "a", .FastMiddle, .None)?)?
+    let c = fast.tracks.main.clips[0].clone()
+    let at = Speed.of(c.retime).time_between(c.trim_start, sec(16.0))
+    assert ramp_in(after(fast, slow_down(fast, steady(), mut fresh(), "a", at)?)?) == "14=1 14.769=1.899 15.518=0.963 16.482=0.963 17.382=3.921 18=4 22=4 26=1"
+    let tiny = long_clip { mut c =>
+        c.duration = sec(0.2)
+        c.trim_end = sec(19.8)
+    }
+    assert ramp_in(after(tiny, slow_down(tiny, steady(), mut fresh(), "a", sec(0.1))?)?) == "9.79=1 10.05=0.3 10.15=0.3 10.41=1"
+}
+
+test "the points of a ramp by hand" {
+    let s = long_clip { _ => {} }
+    let three = after(s, add_speed_point(s, steady(), mut fresh(), "a", sec(5.0))?)?
+    assert ramp_in(three) == "10=1 15=1 30=1"
+    let fast = after(three, change_speed_point(three, steady(), mut fresh(), "a", sec(15.0), PointChange { time: .Some(sec(40.0)), rate: .Some(3.0) })?)?
+    assert ramp_in(fast) == "10=1 29.99=3 30=1"
+    assert ramp_in(after(three, change_speed_point(three, steady(), mut fresh(), "a", sec(15.0), PointChange { rate: .Some(9.0), easing: .Some("hold") })?)?) == "10=1 15=5 30=1"
+    // On another point it goes right after it, and between two that touch there is no room.
+    assert ramp_in(after(three, add_speed_point(three, steady(), mut fresh(), "a", sec(5.0))?)?) == "10=1 15=1 15.01=1 30=1"
+    let c = fast.tracks.main.clips[0].clone()
+    assert add_speed_point(fast, steady(), mut fresh(), "a", Speed.of(c.retime).time_between(sec(10.0), sec(29.995)))?.is_empty()
+    let two = after(three, remove_speed_point(three, steady(), mut fresh(), "a", sec(10.0))?)?
+    assert ramp_in(two) == "15=1 30=1" && ramp_in(after(two, remove_speed_point(two, steady(), mut fresh(), "a", sec(15.0))?)?) == "1"
+    assert (try remove_speed_point(two, steady(), mut fresh(), "a", sec(3.0))) is .Err(.NoPoint)
+    let words = scene_of("text t: w 0-2\nmain m:")
+    assert (try slow_down(words, steady(), mut fresh(), "w", sec(1.0))) is .Err(.NoSpeed)
+}

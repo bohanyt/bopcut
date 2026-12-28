@@ -1,0 +1,368 @@
+// node --test blood/web/host/tests/        (CORE_WASM=path/to/core-check.wasm for the real module)
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { toBloodTest } from "../crash.js";
+import { keep, take } from "../keep.js";
+import { decode, encodeCall, toText } from "../message.js";
+import { makeProject, random, rename } from "./made-up.mjs";
+import { audit, BYTES, loadAgain, makeHost, makeRoom, passOn, REAL, send, startModule, textOf, trapNext } from "./setup.mjs";
+
+const name = (text, id) =>
+	JSON.parse(text).scenes[0].tracks.main.elements.find((c) => c.id === id).name;
+
+test("a project opens, changes, undoes and saves alone", () => {
+	const host = makeHost();
+	const text = makeProject(3);
+	const opened = host.open(text, { as: "alone" });
+	assert.equal(opened.ok, true);
+	assert.equal(textOf(host), text, "nothing changed: the same bytes");
+	const did = host.run("Rename", [rename("c1", "B")]);
+	assert.equal(did.ok, true);
+	assert.equal(did.seq, 1);
+	assert.equal(did.undo, "Rename");
+	assert.equal(name(textOf(host), "c1"), "B");
+	const no = host.run("Rename", [rename("nobody", "B")]);
+	assert.equal(no.ok, false);
+	assert.equal(no.kind, "refused");
+	assert.match(no.why, /nobody/);
+	assert.equal(host.undo().ok, true);
+	assert.equal(textOf(host), text);
+	assert.equal(host.redo().redo, undefined);
+	assert.equal(name(textOf(host), "c1"), "B");
+	assert.equal(host.close().ok, true);
+	assert.equal(host.run("Rename", [rename("c1", "C")]).kind, "closed");
+});
+
+test("a damaged or too new file gives its reason, not a trap", () => {
+	const host = makeHost();
+	const good = makeProject(2);
+	const cases = [
+		["{", /./],
+		["", /./],
+		[good.slice(0, good.length - 9), /./],
+		[good.replace('"version":31', '"version":99'), /newer version of the editor \(format 99/],
+		[good.replace('"version":31', '"version":7'), /older version/],
+		[new Uint8Array([123, 255, 254, 125]), /./],
+		["[1,2,3]", /./],
+	];
+	for (const [text, why] of cases) {
+		const opened = host.open(text, { as: "alone" });
+		assert.equal(opened.ok, false);
+		assert.equal(opened.kind, "damage");
+		assert.match(opened.why, why);
+	}
+	assert.equal(host.traps, 0);
+	assert.equal(host.open(good, { as: "alone" }).ok, true, "and a good file still opens");
+});
+
+test("two hosts and a log exchange steps and end with the same text", () => {
+	const room = makeRoom(makeProject(8), ["tab", "agent"]);
+	const [tab, agent] = room.writers;
+	const pick = random(7);
+	let refused = 0;
+	agent.onTell = () => {};
+	for (let i = 0; i < 300; i++) {
+		// Both make a step before either hears of the other's: the tab forced, the agent strict.
+		const a = tab.run(`tab ${i}`, [rename(`c${pick.below(8)}`, `tab ${i}`)], "forced");
+		const b = agent.run(`agent ${i}`, [rename(`c${pick.below(8)}`, `agent ${i}`)], "strict");
+		assert.equal(a.ok && b.ok, true);
+		const first = pick.below(2) ? [tab, a, agent, b] : [agent, b, tab, a];
+		send(room, first[0], first[1]);
+		for (const step of first[3].send)
+			if (passOn(room, first[2], step).answer === "refused") refused += 1;
+		if (i % 50 === 49) assert.equal(send(room, tab, tab.undo("forced")).ok, true);
+	}
+	assert.ok(refused > 0, "the agent's strict step met the tab's change at least once");
+	assert.ok(room.taken.length > 300);
+	const end = audit(room);
+	assert.equal(end, textOf(tab));
+	assert.equal(tab.pending.size + agent.pending.size, 0);
+});
+
+test("a call that traps while it is applied is left out, and only that one", () => {
+	const lines = [];
+	const crashes = [];
+	const host = makeHost({ onTell: (line) => lines.push(line), onCrash: (crash) => crashes.push(crash) });
+	const text = makeProject(4);
+	host.open(text, { as: "alone" });
+	host.run("One", [rename("c0", "one")]);
+	host.run("Two", [rename("c1", "two")]);
+	for (const when of [0, 1]) {
+		trapNext(host, when);
+		const trapped = host.run("Three", [rename("c2", "three")]);
+		assert.equal(trapped.ok, false);
+		assert.equal(trapped.kind, "trap");
+		assert.equal(trapped.leftOut, true);
+		assert.equal(trapped.tell, '"Three" was left out: the editor failed on it. Nothing else is lost.');
+		const now = textOf(host);
+		assert.equal(name(now, "c0"), "one");
+		assert.equal(name(now, "c1"), "two");
+		assert.equal(name(now, "c2"), "clip 2", "the step that trapped is not there");
+	}
+	assert.equal(host.traps, 2);
+	assert.equal(lines.length, 2);
+	// The history came back with the project: both steps can be undone, in their order.
+	assert.equal(host.state().undo, "Two");
+	host.undo();
+	host.undo();
+	assert.equal(textOf(host), text);
+	// And the editor goes on.
+	assert.equal(host.run("Four", [rename("c3", "four")]).ok, true);
+	const crash = crashes[1];
+	assert.equal(crash.crash, 1);
+	assert.equal(crash.build, host.build);
+	assert.equal(crash.calls.length, 3, "the opening call and the two steps before the trap");
+	assert.match(crash.during, /"label":"Three"/);
+	assert.ok(crash.trap === null || crash.trap.kind > 0);
+});
+
+test("a trap in a step of the log: the writer loads the log's text, and its own steps wait again", () => {
+	const room = makeRoom(makeProject(4), ["tab", "agent"]);
+	const [tab, agent] = room.writers;
+	send(room, tab, tab.run("Before", [rename("c0", "before")], "forced"));
+	// The tab has two steps on their way when the agent's step reaches it and traps there.
+	const one = tab.run("One", [rename("c1", "one")], "forced");
+	const two = tab.run("Two", [rename("c2", "two")], "forced");
+	const theirs = agent.run("Theirs", [rename("c3", "theirs")], "strict");
+	const taken = room.log.propose(theirs.send[0]);
+	room.taken.push(taken.step);
+	agent.receive(taken.number, taken.step);
+	trapNext(tab, 1);
+	const got = tab.receive(taken.number, taken.step);
+	assert.equal(got.kind, "lost");
+	assert.equal(got.tell, "The editor loads the project again.");
+	// Its own text is still whole, without the step of the log.
+	assert.equal(name(textOf(tab), "c2"), "two");
+	assert.equal(name(textOf(tab), "c3"), "clip 3");
+	loadAgain(room, tab);
+	assert.equal(one.send.length + two.send.length, 2);
+	const end = audit(room);
+	assert.equal(name(end, "c1"), "one");
+	assert.equal(name(end, "c2"), "two");
+	assert.equal(name(end, "c3"), "theirs");
+	// The history went along: the last own step can be undone.
+	assert.equal(tab.state().undo, "Two");
+	send(room, tab, tab.undo("strict"));
+	assert.equal(name(audit(room), "c2"), "clip 2");
+});
+
+test("a step that traps in the log is answered bad, and its writer goes on", () => {
+	const room = makeRoom(makeProject(3), ["tab", "agent"]);
+	const [tab, agent] = room.writers;
+	send(room, agent, agent.run("Kept", [rename("c0", "kept")]));
+	const bad = tab.run("Bad", [rename("c1", "bad")], "forced");
+	trapNext(room.log, 1);
+	const answer = passOn(room, tab, bad.send[0]);
+	assert.equal(answer.answer, "bad");
+	assert.equal(answer.why, "this step made the editor fail and was left out");
+	assert.equal(room.log.traps, 1);
+	// The log lost nothing it took before, the writer took its step back, and its next one is taken.
+	assert.equal(name(textOf(room.log), "c0"), "kept");
+	assert.equal(name(textOf(tab), "c1"), "clip 1");
+	assert.equal(send(room, tab, tab.run("Next", [rename("c2", "next")], "forced")).ok, true);
+	assert.equal(name(audit(room), "c2"), "next");
+	assert.equal(room.log.propose(bad.send[0]).answer, "known");
+});
+
+test("a trap in a read, or outside the calls, leaves out nothing", () => {
+	const lines = [];
+	const host = makeHost({ onTell: (line) => lines.push(line) });
+	host.open(makeProject(3), { as: "alone" });
+	host.run("One", [rename("c0", "one")]);
+	const before = textOf(host);
+	trapNext(host, 0);
+	const read = host.save();
+	assert.equal(read.kind, "trap");
+	assert.equal(read.leftOut, false);
+	assert.equal(textOf(host), before);
+	// As when the drawing of an interface module trapped: the module is dead, nothing was being applied.
+	host.module.dead = true;
+	const again = host.recover(Error("unreachable"));
+	assert.equal(again.leftOut, false);
+	assert.equal(textOf(host), before);
+	assert.deepEqual(lines, ["The editor started again. Nothing is lost.", "The editor started again. Nothing is lost."]);
+	assert.equal(host.lastCrash.during, null);
+});
+
+test("where a module can't start at once, the host is busy until it is there, also after a trap", async () => {
+	// A page's main thread may refuse to start a large module at once.
+	const host = makeHost({ start: async () => startModule() });
+	const text = makeProject(3);
+	assert.equal(host.open(text, { as: "alone" }).kind, "busy");
+	await host.ready;
+	assert.equal(host.open(text, { as: "alone" }).ok, true);
+	host.run("One", [rename("c0", "one")]);
+	trapNext(host, 1);
+	const trapped = host.run("Trapped", [rename("c1", "trapped")]);
+	assert.equal(trapped.leftOut, true);
+	assert.equal(host.run("Meanwhile", [rename("c2", "meanwhile")]).kind, "busy");
+	assert.equal(await trapped.ready, null, "the journal played");
+	const now = textOf(host);
+	assert.equal(name(now, "c0"), "one");
+	assert.equal(name(now, "c1"), "clip 1");
+	assert.equal(host.run("After", [rename("c2", "after")]).ok, true);
+});
+
+test("a drag is one `again` in the journal, and a trap in the drag keeps the drag", () => {
+	const room = makeRoom(makeProject(3), ["tab"]);
+	const [tab] = room.writers;
+	tab.begin("Drag", "forced");
+	const before = tab.journal.calls.length;
+	for (let i = 0; i < 50; i++) assert.equal(tab.again([rename("c0", `at ${i}`)]).ok, true);
+	assert.equal(tab.journal.calls.length, before + 1);
+	trapNext(tab, 1);
+	const trapped = tab.again([rename("c0", "trapped")]);
+	assert.equal(trapped.leftOut, true);
+	assert.equal(trapped.tell, '"Drag" was left out: the editor failed on it. Nothing else is lost.');
+	assert.equal(name(textOf(tab), "c0"), "at 49", "the drag is where it was before the move that trapped");
+	assert.equal(tab.state().open, true);
+	tab.again([rename("c0", "dropped here")]);
+	const ended = send(room, tab, tab.end());
+	assert.equal(ended.send.length, 1, "the drag is sent as one step");
+	assert.equal(name(audit(room), "c0"), "dropped here");
+});
+
+test("a checkpoint cuts the journal, and the history survives a trap after it", () => {
+	const room = makeRoom(makeProject(3), ["tab"], { checkpointAfter: 0 });
+	const [tab] = room.writers;
+	for (let i = 0; i < 20; i++) send(room, tab, tab.run(`Step ${i}`, [rename("c0", `name ${i}`)], "forced"));
+	const waiting = tab.run("Waits", [rename("c1", "waits")], "forced");
+	assert.equal(tab.checkpoint(), false, "not while a step waits for the log");
+	send(room, tab, waiting);
+	const long = tab.journal.bytes;
+	assert.equal(tab.checkpoint(), true);
+	assert.equal(tab.journal.calls.length, 0);
+	assert.ok(tab.journal.bytes < long);
+	trapNext(tab, 0);
+	assert.equal(tab.run("Trapped", [rename("c2", "trapped")], "forced").leftOut, true);
+	assert.equal(tab.state().undo, "Waits");
+	send(room, tab, tab.undo("strict"));
+	send(room, tab, tab.undo("strict"));
+	const end = audit(room);
+	assert.equal(name(end, "c1"), "clip 1");
+	assert.equal(name(end, "c0"), "name 18");
+});
+
+test("the journal cuts itself when nothing waits for the log", () => {
+	const room = makeRoom(makeProject(3), ["tab"], { checkpointAfter: 10 });
+	const [tab] = room.writers;
+	for (let i = 0; i < 100; i++) send(room, tab, tab.run(`Step ${i}`, [rename("c0", `name ${i}`)], "forced"));
+	assert.ok(tab.journal.calls.length < 12, `${tab.journal.calls.length} calls kept`);
+	trapNext(tab, 1);
+	tab.run("Trapped", [rename("c2", "trapped")], "forced");
+	assert.equal(name(audit(room), "c0"), "name 99");
+});
+
+test("the log's journal shrinks with every stored save, by number", () => {
+	const room = makeRoom(makeProject(3), ["tab", "agent"]);
+	const [tab, agent] = room.writers;
+	for (let i = 0; i < 10; i++) send(room, tab, tab.run(`Step ${i}`, [rename("c0", `name ${i}`)], "forced"));
+	const save = room.log.save();
+	assert.equal(save.last, 10);
+	// Two more steps come in while the text is being stored.
+	send(room, agent, agent.run("Late", [rename("c1", "late")]));
+	send(room, tab, tab.run("Later", [rename("c2", "later")], "forced"));
+	assert.equal(room.log.journal.calls.length, 12);
+	assert.equal(room.log.saved(save).ok, true);
+	assert.equal(room.log.journal.calls.length, 2, "only the steps the stored text doesn't hold");
+	const since = room.log.since(10);
+	assert.equal(since.first, 10);
+	assert.deepEqual(since.steps.map((s) => s.number), [11, 12]);
+	trapNext(room.log, 0);
+	room.log.save();
+	assert.equal(room.log.traps, 1);
+	audit(room);
+	// A step that was answered before the save is still known after the trap.
+	assert.equal(room.log.propose(room.taken[3]).answer, "known");
+	assert.equal(room.log.propose(room.taken[11]).number, 12);
+});
+
+test("unanswered steps are kept while the page loads again, and sent again", () => {
+	const room = makeRoom(makeProject(4), ["tab", "agent"]);
+	const [tab, agent] = room.writers;
+	send(room, tab, tab.run("Sent", [rename("c0", "sent")], "forced"));
+	tab.run("One", [rename("c1", "one")], "forced");
+	tab.run("Two", [rename("c2", "two")], "forced");
+	const stored = new Map();
+	const storage = {
+		getItem: (key) => stored.get(key) ?? null,
+		setItem: (key, value) => void stored.set(key, value),
+		removeItem: (key) => void stored.delete(key),
+	};
+	assert.equal(keep(storage, "p", tab), true);
+	tab.dispose();
+	assert.equal(tab.run("Gone", [rename("c0", "gone")]).kind, "broken");
+	room.writers.shift();
+	send(room, agent, agent.run("Meanwhile", [rename("c3", "meanwhile")]));
+	// The new page: another host, the log's text, and what was kept.
+	const page = makeHost();
+	room.writers.unshift(page);
+	const kept = take(storage, "p");
+	assert.equal(take(storage, "p"), null, "it is taken once");
+	const save = room.log.save();
+	const opened = page.open(save.text, { as: "writer", writer: kept.writer, seen: save.last, next: kept.next, history: kept.history });
+	assert.equal(opened.ok, true);
+	const again = page.takeUp(kept.steps, save.answered.find(([who]) => who === "tab")[1]);
+	assert.equal(again.send.length, 2);
+	assert.equal(again.waiting, 2);
+	assert.equal(name(textOf(page), "c2"), "two");
+	for (const step of again.send) passOn(room, page, step);
+	// Sending one twice does no harm.
+	assert.equal(room.log.propose(again.send[0]).answer, "known");
+	const end = audit(room);
+	assert.equal(name(end, "c1"), "one");
+	assert.equal(name(end, "c3"), "meanwhile");
+	assert.equal(page.state().undo, "Two");
+});
+
+test("bytes pass as they are", () => {
+	const host = makeHost();
+	const bytes = Uint8Array.from({ length: 300 }, (_, i) => i % 256);
+	const { head, body } = decode(host.module.call(bytes, BYTES));
+	assert.equal(head.ok, true);
+	assert.equal(head.bytes, 300);
+	assert.deepEqual(body, bytes);
+});
+
+test("a call of a newer format, or one nobody knows, gets its reason", () => {
+	const host = makeHost();
+	const ask = (line) => decode(host.module.call(new TextEncoder().encode(line))).head;
+	assert.match(ask('{"v":2,"do":"save"}').why, /newer version of the editor \(format 2, up to 1/);
+	assert.equal(ask('{"v":1,"do":"fly"}').kind, "call");
+	assert.equal(ask("not json").kind, "call");
+	assert.equal(ask('{"v":1,"do":"save"}').kind, "closed");
+	assert.equal(decode(encodeCall("save")).head.do, "save");
+	assert.equal(decode(new TextEncoder().encode('{"v":9,"ok":true}\n')).head.kind, "call");
+});
+
+test("a crash file becomes a test for the VM", () => {
+	const host = makeHost();
+	host.open(makeProject(2), { as: "alone" });
+	host.run('A "#quote', [rename("c0", 'with "# and "## inside')]);
+	trapNext(host, 1);
+	host.run("Trapped", [rename("c1", "x")]);
+	const source = toBloodTest(JSON.parse(JSON.stringify(host.lastCrash)));
+	assert.match(source, /^namespace core$/m);
+	assert.match(source, /let said = s\.ask\(r#+"\{"v":1,"do":"run","label":"Trapped"/);
+	assert.match(source, /r###"\{"v":1,"do":"run","label":"A \\"#quote/);
+	assert.equal(source.split("\n").filter((line) => line.startsWith("        r#")).length, 2);
+});
+
+test("closing and opening 40 times leaks nothing", () => {
+	const host = makeHost();
+	const text = makeProject(REAL ? 2000 : 50);
+	const sizes = [];
+	for (let round = 0; round < 40; round++) {
+		assert.equal(host.open(text, { as: "writer", writer: "tab" }).ok, true);
+		for (let i = 0; i < 30; i++) host.run(`Step ${i}`, [rename(`c${i}`, `round ${round}`)], "forced");
+		for (let i = 0; i < 30; i++) host.undo("forced");
+		assert.equal(textOf(host), text);
+		host.close();
+		assert.equal(host.journal.all().length, 0);
+		assert.equal(host.pending.size, 0);
+		sizes.push(host.module.memoryBytes);
+	}
+	assert.equal(host.traps, 0);
+	console.log(`memory after rounds 1, 2, 3, 10 and 40: ${[0, 1, 2, 9, 39].map((i) => (sizes[i] / 1048576).toFixed(1)).join(", ")} MB`);
+	assert.equal(sizes[39], sizes[9], `memory after each round: ${sizes.map((s) => (s / 1048576).toFixed(1)).join(" ")}`);
+});

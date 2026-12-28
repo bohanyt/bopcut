@@ -1,0 +1,516 @@
+/// What happens when the steps of two writers meet. `w0` is mostly a person, `w1` an agent or a second tab.
+namespace project
+
+test "a step's JSON is this, format 1" {
+    let s = Step {
+        writer: "tab-1", seq: 3, base: 17, label: "Rename", mode: .Forced, origin: .Undo("tab-1#2")
+        edits: [rename("c-image", "B")], back: [rename("c-image", "Photo")]
+    }
+    let text = s.json()
+    assert text == r#"{"v":1,"writer":"tab-1","seq":3,"base":17,"label":"Rename","mode":"forced","undo":"tab-1#2","edits":[{"do":"setClip","scene":"s-main","id":"c-image","set":"name","to":"B"}],"back":[{"do":"setClip","scene":"s-main","id":"c-image","set":"name","to":"Photo"}]}"#
+    let read = Step.parse(text)?
+    assert read.json() == text && read.id() == "tab-1#3" && read.origin == Origin.Undo("tab-1#2")
+    let newer = try Step.parse(text.replace("\"v\":1", "\"v\":2"))
+    assert newer.err() == .Some(BadStep { why: "this step is from a newer version of the editor (format 2, up to 1 can be read)" })
+    let short = try Step.parse(r#"{"v":1,"writer":"a"}"#)
+    assert short.err() == .Some(BadStep { why: "\"seq\" is missing" })
+}
+
+test "a step that counts from 0, or whose count is not whole, is no step" {
+    let good = r#"{"v":1,"writer":"a","seq":1,"edits":[{"do":"setClip","scene":"s-main","id":"c-image","set":"name","to":"B"}],"back":[{"do":"setClip","scene":"s-main","id":"c-image","set":"name","to":"Photo"}]}"#
+    let zero = good.replace("\"seq\":1", "\"seq\":0")
+    assert (try Step.parse(zero)).err() == .Some(BadStep { why: "\"seq\" has to be 1 or more: a writer counts its steps from 1" })
+    assert (try Step.parse(good.replace("\"v\":1", "\"v\":1.5"))).err() == .Some(BadStep { why: "\"v\" has to be a whole number" })
+    assert (try Step.parse(good.replace("\"seq\":1", "\"seq\":1.5"))).err() == .Some(BadStep { why: "\"seq\" has to be a whole number" })
+    let l = Log.new(open(samples.EVERYTHING)?, 0)
+    assert l.propose(zero) == .Bad { why: "\"seq\" has to be 1 or more: a writer counts its steps from 1" }
+    assert l.last() == 0 && name_of(l.project, "c-image") == "Photo"
+    assert l.propose(good) == .Accepted { number: 1, overwrote: [] }
+}
+
+test "undo takes away one's own note, not the other writer's" {
+    let r = room(samples.EVERYTHING, 2)?
+    assert act(mut r.sides[0], "Add note", [note("n-mine", "mine")], .Strict)
+    assert act(mut r.sides[1], "Add note", [note("n-agent", "the agent's")], .Strict)
+    settle(mut r)
+    assert note_texts(r.log.project) == "mine|the agent's|-|lebih cepat|"
+    assert undo(mut r.sides[0], .Strict)
+    settle(mut r)
+    assert note_texts(r.log.project) == "the agent's|-|lebih cepat|" && agree(r)
+}
+
+test "a deleted clip comes back after the other writer made the track shorter, and the step can be redone" {
+    let r = room(samples.EVERYTHING, 2)?
+    assert act(mut r.sides[0], "Delete", [Edit.remove_clip("s-main", "c-compound")], .Strict)
+    assert act(mut r.sides[1], "Delete", [Edit.remove_clip("s-main", "c-video"), Edit.remove_clip("s-main", "c-image")], .Strict)
+    settle(mut r)
+    assert undo(mut r.sides[0], .Strict)
+    settle(mut r)
+    assert track_of(r.log.project, "c-compound") == "t-main" && agree(r)
+    assert r.sides[0].c.history.redo_label() == .Some("Delete") && told(r.sides[0]) == ""
+}
+
+test "a deleted clip comes back with its track when the other writer removed the track" {
+    let r = room(samples.EVERYTHING, 2)?
+    assert act(mut r.sides[0], "Delete", [Edit.remove_clip("s-main", "c-effect")], .Strict)
+    settle(mut r)
+    assert act(mut r.sides[1], "Remove track", [.In { scene: "s-main", edit: .RemoveTrack { id: "t-effect" } }], .Strict)
+    settle(mut r)
+    assert undo(mut r.sides[0], .Strict)
+    settle(mut r)
+    assert track_of(r.log.project, "c-effect") == "t-effect" && agree(r) && told(r.sides[0]) == ""
+    // The agent's undo of the track's removal now finds the track there: refused, with a reason, and kept.
+    assert !undo(mut r.sides[1], .Strict)
+    assert told(r.sides[1]) == "not undone: \"t-effect\" is there already\n"
+    assert r.sides[1].c.history.undo_label() == .Some("Remove track")
+}
+
+test "an edit made before a track was added lands on its track" {
+    let r = room(samples.EVERYTHING, 2)?
+    assert act(mut r.sides[1], "Draft", [Edit.insert_clip("s-main", "t-graphic", image("agent-clip"), .Some(0))], .Strict)
+    let top = TrackSpot { layer: .Overlay, before: .Some("t-text") }
+    assert act(mut r.sides[0], "Add track", [.In { scene: "s-main", edit: .InsertTrack { track: Box.new(Track { id: "person-track", kind: .Video }), to: top } }], .Strict)
+    // The person's step reaches the log first.
+    let _ = serve(mut r, 0)
+    settle(mut r)
+    assert track_of(r.log.project, "agent-clip") == "t-graphic" && agree(r)
+}
+
+test "undo of one effect leaves the effect the other writer added" {
+    let r = room(samples.EVERYTHING, 2)?
+    let mine = Edit.set_clip("s-main", "c-video", .Effect(.Insert { item: Effect { id: "mine", kind: "blur" }, before: .None }))
+    let theirs = Edit.set_clip("s-main", "c-video", .Effect(.Insert { item: Effect { id: "theirs", kind: "glow" }, before: .None }))
+    assert act(mut r.sides[0], "Add effect", [move mine], .Strict)
+    assert act(mut r.sides[1], "Add effect", [move theirs], .Strict)
+    settle(mut r)
+    assert effect_ids(r.log.project, "c-video") == "e1 e2 mine theirs "
+    assert undo(mut r.sides[0], .Strict)
+    settle(mut r)
+    assert effect_ids(r.log.project, "c-video") == "e1 e2 theirs " && agree(r)
+}
+
+test "a strict step that meets another writer's change is refused, and says what changed and who did it" {
+    let r = room(samples.EVERYTHING, 2)?
+    assert act(mut r.sides[0], "Move", [start("c-video", 7)], .Strict)
+    assert act(mut r.sides[1], "Move", [start("c-video", 99)], .Strict)
+    let _ = serve(mut r, 1)
+    let answer = serve(mut r, 0)
+    let now = r#"{"do":"setClip","scene":"s-main","id":"c-video","set":"start","to":99}"#
+    assert answer == .Some(.Refused { at: 0, why: .Changed("the start of clip \"c-video\" in \"s-main\""), by: .Some("w1"), now })
+    settle(mut r)
+    assert start_of(r.log.project, "c-video") == 99 && agree(r)
+    // The page took its own version back when the other step came, and the person hears it once the log has answered.
+    assert told(r.sides[0]) == "set aside: Move: the start of clip \"c-video\" in \"s-main\" changed in the meantime\nrefused: Move: the start of clip \"c-video\" in \"s-main\" changed in the meantime\n"
+    assert r.sides[0].c.history.undo_label().is_none()
+}
+
+test "a forced step writes over the other writer's change, and the answer names it" {
+    let r = room(samples.EVERYTHING, 2)?
+    assert act(mut r.sides[1], "Agent move", [start("c-video", 99)], .Strict)
+    assert act(mut r.sides[0], "Move", [start("c-video", 7)], .Forced)
+    let _ = serve(mut r, 1)
+    let answer = serve(mut r, 0)
+    assert answer == .Some(.Accepted { number: 2, overwrote: [Overwrote { what: "the start of clip \"c-video\" in \"s-main\"", by: .Some("w1") }] })
+    settle(mut r)
+    assert start_of(r.log.project, "c-video") == 7 && agree(r) && told(r.sides[0]) == ""
+    // The agent's undo is exact or refused: here refused, with the reason, and the step stays.
+    assert !undo(mut r.sides[1], .Strict)
+    assert told(r.sides[1]) == "not undone: the start of clip \"c-video\" in \"s-main\" changed in the meantime\n"
+    assert r.sides[1].c.history.undo_label() == .Some("Agent move")
+    // The person's undo puts back what the step replaced in the log's order: the agent's value.
+    assert undo(mut r.sides[0], .Strict)
+    settle(mut r)
+    assert start_of(r.log.project, "c-video") == 99 && agree(r)
+    // And now the agent's undo is exact.
+    assert undo(mut r.sides[1], .Strict)
+    settle(mut r)
+    assert start_of(r.log.project, "c-video") == 0 && agree(r)
+}
+
+test "two tabs of one person: the last one wins and is told what it wrote over" {
+    let r = room(samples.EVERYTHING, 2)?
+    assert act(mut r.sides[0], "Rename", [rename("c-image", "first tab")], .Forced)
+    assert act(mut r.sides[1], "Rename", [rename("c-image", "second tab")], .Forced)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    assert serve(mut r, 1) == .Some(.Accepted { number: 2, overwrote: [Overwrote { what: "the name of clip \"c-image\" in \"s-main\"", by: .Some("w0") }] })
+    settle(mut r)
+    assert name_of(r.log.project, "c-image") == "second tab" && agree(r)
+}
+
+test "a writer is not stopped because another one edits something else" {
+    let r = room(samples.EVERYTHING, 2)?
+    // The agent's step is made on the project as it was at the start.
+    assert act(mut r.sides[1], "Agent trim", [start("c-sound", 500), rename("c-sound", "Voice, tighter")], .Strict)
+    for i in 0..5 {
+        assert act(mut r.sides[0], "Edit", [rename("c-image", "take $i"), start("c-video", i.to_i64())], .Strict)
+        let _ = serve(mut r, 0)
+    }
+    assert serve(mut r, 1) == .Some(.Accepted { number: 6, overwrote: [] })
+    settle(mut r)
+    assert agree(r) && told(r.sides[1]) == ""
+}
+
+test "a clip that went to another track: a change of a field lands, a move or a removal doesn't" {
+    let r = room(samples.EVERYTHING, 4)?
+    assert act(mut r.sides[0], "Move up", [Edit.move_clip("s-main", "c-effect", "t-graphic", .None)], .Strict)
+    assert act(mut r.sides[1], "Rename", [rename("c-effect", "Glow")], .Strict)
+    assert act(mut r.sides[2], "Move down", [Edit.move_clip("s-main", "c-effect", "t-text", .None)], .Strict)
+    assert act(mut r.sides[3], "Delete", [Edit.remove_clip("s-main", "c-effect")], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    assert serve(mut r, 1) == .Some(.Accepted { number: 2, overwrote: [] })
+    assert why_refused(serve(mut r, 2)) == "the track of clip \"c-effect\" in \"s-main\" changed in the meantime"
+    assert why_refused(serve(mut r, 3)) == "clip \"c-effect\" in \"s-main\" changed in the meantime"
+    settle(mut r)
+    assert track_of(r.log.project, "c-effect") == "t-graphic" && name_of(r.log.project, "c-effect") == "Glow" && agree(r)
+}
+
+priv fn why_refused(move answer: Option<Answer>) -> str {
+    match answer {
+        .Some(.Refused { why, .. }) => why.message(),
+        .Some(_) => "not refused",
+        .None => "nothing was sent",
+    }
+}
+
+test "a forced step that meets a removed clip is refused, taken back, and the person is told" {
+    let r = room(samples.EVERYTHING, 2)?
+    assert act(mut r.sides[1], "Agent delete", [Edit.remove_clip("s-main", "c-image")], .Strict)
+    assert act(mut r.sides[0], "Rename", [rename("c-image", "mine")], .Forced)
+    assert act(mut r.sides[0], "Move", [start("c-video", 5)], .Forced)
+    let _ = serve(mut r, 1)
+    assert serve(mut r, 0) == .Some(.Refused { at: 0, why: .NoClip("c-image"), by: .Some("w1"), now: "" })
+    settle(mut r)
+    assert name_of(r.log.project, "c-image") == "(gone)" && start_of(r.log.project, "c-video") == 5 && agree(r)
+    assert told(r.sides[0]) == "set aside: Rename: there is no clip \"c-image\"\nrefused: Rename: there is no clip \"c-image\"\n"
+    // Only the step that didn't fit is gone from the history.
+    assert r.sides[0].c.history.undo_count() == 1 && r.sides[0].c.history.undo_label() == .Some("Move")
+}
+
+test "the refusal may arrive before the other writer's step: the step is taken back cleanly" {
+    let r = room(samples.EVERYTHING, 2)?
+    assert act(mut r.sides[1], "Agent delete", [Edit.remove_clip("s-main", "c-image")], .Strict)
+    assert act(mut r.sides[0], "Rename", [rename("c-image", "mine")], .Strict)
+    assert act(mut r.sides[0], "Move", [start("c-video", 5)], .Strict)
+    let _ = serve(mut r, 1)
+    let _ = serve(mut r, 0)
+    let _ = serve(mut r, 0)
+    // Refusal first, then the steps.
+    assert read_answer(mut r.sides[0])
+    assert name_of(r.sides[0].c.project, "c-image") == "Photo" && start_of(r.sides[0].c.project, "c-video") == 5
+    assert told(r.sides[0]) == "refused: Rename: there is no clip \"c-image\"\n"
+    settle(mut r)
+    assert agree(r)
+}
+
+test "one edit of a step that doesn't fit refuses all of it" {
+    let r = room(samples.EVERYTHING, 2)?
+    assert act(mut r.sides[1], "Agent delete", [Edit.remove_clip("s-main", "c-image")], .Strict)
+    assert act(mut r.sides[0], "Ripple", [start("c-video", 5), start("c-image", 50), start("c-compound", 500)], .Forced)
+    let _ = serve(mut r, 1)
+    assert serve(mut r, 0) == .Some(.Refused { at: 1, why: .NoClip("c-image"), by: .Some("w1"), now: "" })
+    settle(mut r)
+    assert start_of(r.log.project, "c-video") == 0 && start_of(r.log.project, "c-compound") == 240000 && agree(r)
+}
+
+test "a refused undo doesn't stand in the way of older ones" {
+    let r = room(samples.EVERYTHING, 2)?
+    assert act(mut r.sides[0], "Rename", [rename("c-video", "older")], .Strict)
+    assert act(mut r.sides[0], "Move", [start("c-image", 7)], .Strict)
+    settle(mut r)
+    assert act(mut r.sides[1], "Agent move", [start("c-image", 99)], .Forced)
+    settle(mut r)
+    assert !undo(mut r.sides[0], .Strict)
+    assert r.sides[0].c.history.undo_label() == .Some("Move")
+    // The person passes over it: it stays done, and the older step is undone.
+    assert r.sides[0].c.history.skip()
+    assert undo(mut r.sides[0], .Strict)
+    settle(mut r)
+    assert name_of(r.log.project, "c-video") == "Take 1" && start_of(r.log.project, "c-image") == 99 && agree(r)
+    assert r.sides[0].c.history.skipped_count() == 1
+    // It can be taken up again, and undone by force.
+    assert r.sides[0].c.history.unskip()
+    assert undo(mut r.sides[0], .Forced)
+    settle(mut r)
+    assert start_of(r.log.project, "c-image") == 120000 && agree(r)
+}
+
+test "an undo the log refuses leaves the step in the history" {
+    let r = room(samples.EVERYTHING, 2)?
+    assert act(mut r.sides[0], "Move", [start("c-image", 7)], .Strict)
+    settle(mut r)
+    // The agent's step is on its way when the person undoes.
+    assert act(mut r.sides[1], "Agent move", [start("c-image", 99)], .Forced)
+    let _ = serve(mut r, 1)
+    assert undo(mut r.sides[0], .Strict)
+    assert r.sides[0].c.history.undo_count() == 0 && r.sides[0].c.history.redo_count() == 1
+    settle(mut r)
+    assert start_of(r.log.project, "c-image") == 99 && agree(r)
+    assert r.sides[0].c.history.undo_label() == .Some("Move") && r.sides[0].c.history.redo_count() == 0
+}
+
+test "a drag that ends after the clip was deleted" {
+    let r = room(samples.EVERYTHING, 2)?
+    r.sides[0].c.begin("Move", .Forced)
+    r.sides[0].c.again([start("c-image", 10)])?
+    r.sides[0].c.again([start("c-image", 20)])?
+    assert start_of(r.sides[0].c.project, "c-image") == 20
+    assert act(mut r.sides[1], "Agent delete", [Edit.remove_clip("s-main", "c-image")], .Strict)
+    let _ = serve(mut r, 1)
+    assert read_step(mut r.sides[0])
+    assert told(r.sides[0]) == "open step lost: Move: there is no clip \"c-image\"\n"
+    let more = try r.sides[0].c.again([start("c-image", 30)])
+    assert more.err() == .Some(.NoClip("c-image"))
+    let ended = try r.sides[0].c.end()
+    assert ended.err() == .Some(.NoClip("c-image")) && !r.sides[0].c.is_open()
+    settle(mut r)
+    assert agree(r) && r.sides[0].c.history.undo_count() == 0
+}
+
+test "a drag goes on over another writer's step, and is one step in the end" {
+    let r = room(samples.EVERYTHING, 2)?
+    r.sides[0].c.begin("Move", .Strict)
+    r.sides[0].c.again([start("c-image", 10)])?
+    assert act(mut r.sides[1], "Agent rename", [rename("c-image", "agent's")], .Strict)
+    let _ = serve(mut r, 1)
+    assert read_step(mut r.sides[0])
+    assert start_of(r.sides[0].c.project, "c-image") == 10 && name_of(r.sides[0].c.project, "c-image") == "agent's"
+    r.sides[0].c.again([start("c-image", 20), start("c-compound", 300000)])?
+    assert r.sides[0].c.waiting() == 0
+    let ended = r.sides[0].c.end()?
+    assert post(mut r.sides[0], ended)
+    settle(mut r)
+    assert start_of(r.log.project, "c-image") == 20 && agree(r) && r.sides[0].c.history.undo_count() == 1
+    assert undo(mut r.sides[0], .Strict)
+    settle(mut r)
+    assert start_of(r.log.project, "c-image") == 120000 && start_of(r.log.project, "c-compound") == 240000 && agree(r)
+}
+
+/// Cuts a clip that plays from 0 to 120000 at `time`, as a tab does that sees it whole: the clip gets
+/// shorter, and a new one plays the rest.
+priv fn split(id: str, rest: str, time: i64) -> Vec<Edit> {
+    [
+        Edit.set_clip("s-main", id, .Duration(at(time))),
+        Edit.insert_clip("s-main", "t-main", Clip { id: rest.clone(), content: .Image("m"), start: at(time), duration: at(120000 - time) }, .None),
+    ]
+}
+
+priv fn length_of(p: Project, id: str) -> i64 {
+    let s = p.scene("s-main") ?? return -1
+    let c = s.clip(id) ?? return -1
+    c.duration.ticks
+}
+
+/// No clip of the track plays while another one of it does.
+priv fn all_apart(p: Project, track: str) -> bool {
+    let s = p.scene("s-main") ?? return false
+    let t = s.track(track) ?? return false
+    for a in t.clips {
+        for b in t.clips {
+            if a.id != b.id && a.start < b.end() && b.start < a.end() { return false }
+        }
+    }
+    true
+}
+
+test "two tabs cut one clip at different times: the second cut is refused, and no clip lies on another" {
+    let r = room(samples.EVERYTHING, 2)?
+    r.log.keep_apart = true
+    assert all_apart(r.log.project, "t-main")
+    assert act(mut r.sides[0], "Split", split("c-video", "rest-0", 40000), .Forced)
+    assert act(mut r.sides[1], "Split", split("c-video", "rest-1", 80000), .Forced)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    // Field by field the second cut fits: a forced step may write over the length. Then the clip would
+    // play to 80000 again, and on the rest the first tab cut off at 40000.
+    assert serve(mut r, 1) == .Some(.Refused { at: 0, why: .Over { clip: "c-video", other: "rest-0" }, by: .Some("w0"), now: "" })
+    settle(mut r)
+    assert agree(r) && all_apart(r.log.project, "t-main")
+    assert told(r.sides[1]).contains("refused: Split: clip \"c-video\" would lie on clip \"rest-0\" of its track") && told(r.sides[0]) == ""
+    assert name_of(r.log.project, "rest-1") == "(gone)" && length_of(r.log.project, "c-video") == 40000
+    // The second tab sees the cut of the first now, and cuts the rest.
+    assert act(mut r.sides[1], "Split", [Edit.set_clip("s-main", "rest-0", .Duration(at(40000))), Edit.insert_clip("s-main", "t-main", Clip { id: "rest-1", content: .Image("m"), start: at(80000), duration: at(40000) }, .None)], .Forced)
+    assert serve(mut r, 1) == .Some(.Accepted { number: 2, overwrote: [] })
+    settle(mut r)
+    assert agree(r) && all_apart(r.log.project, "t-main")
+}
+
+test "two writers move different clips to one free place: the second is refused and told whose clip is there" {
+    let r = room(samples.EVERYTHING, 2)?
+    r.log.keep_apart = true
+    assert act(mut r.sides[0], "Move", [start("c-stream", 400000)], .Forced)
+    assert act(mut r.sides[1], "Move", [start("c-library", 420000)], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    assert serve(mut r, 1) == .Some(.Refused { at: 0, why: .Over { clip: "c-library", other: "c-stream" }, by: .Some("w0"), now: "" })
+    settle(mut r)
+    assert agree(r) && all_apart(r.log.project, "t-audio") && start_of(r.log.project, "c-library") == 120000
+}
+
+test "clips that lay on each other in the file can still be changed, but not put on a third" {
+    let r = room(samples.EVERYTHING, 1)?
+    // A log that is fed by hand takes it: an older file can have it.
+    assert act(mut r.sides[0], "Move", [start("c-video", 7)], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    settle(mut r)
+    assert !all_apart(r.log.project, "t-main")
+    r.log.keep_apart = true
+    assert act(mut r.sides[0], "Move", [start("c-video", 9), rename("c-image", "under it")], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 2, overwrote: [] })
+    assert act(mut r.sides[0], "Move", [start("c-video", 130000)], .Strict)
+    assert serve(mut r, 0) == .Some(.Refused { at: 0, why: .Over { clip: "c-video", other: "c-compound" }, by: .None, now: "" })
+    settle(mut r)
+    // A step may pass through such a place: what counts is where it ends.
+    assert act(mut r.sides[0], "Swap", [start("c-video", 130000), start("c-video", 0)], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 3, overwrote: [] })
+    settle(mut r)
+    assert agree(r) && all_apart(r.log.project, "t-main") && start_of(r.log.project, "c-video") == 0
+}
+
+test "a step sent twice is taken once, and a gap is asked for again" {
+    let r = room(samples.EVERYTHING, 1)?
+    assert act(mut r.sides[0], "One", [rename("c-image", "1")], .Strict)
+    assert act(mut r.sides[0], "Two", [rename("c-image", "2")], .Strict)
+    assert act(mut r.sides[0], "Three", [rename("c-image", "3")], .Strict)
+    let texts = r.sides[0].c.unanswered()
+    assert texts.len() == 3
+    assert r.log.propose(texts[0]) == .Accepted { number: 1, overwrote: [] }
+    assert r.log.propose(texts[2]) == .Gap { want: 2 }
+    assert r.log.propose(texts[0]) == .Known { number: .Some(1) }
+    assert r.log.propose(texts[1]) == .Accepted { number: 2, overwrote: [] }
+    assert r.log.propose(texts[2]) == .Accepted { number: 3, overwrote: [] }
+    assert r.log.propose(texts[1]) == .Known { number: .Some(2) }
+    assert r.log.last() == 3 && name_of(r.log.project, "c-image") == "3"
+    assert r.log.propose("{") == .Bad { why: "this is not JSON (byte 1)" }
+}
+
+test "the log lets go of steps by number with each save, and still knows a step it took" {
+    let r = room(samples.EVERYTHING, 2)?
+    for i in 0..6 { assert act(mut r.sides[0], "Edit", [rename("c-image", "take $i")], .Strict) }
+    let texts = r.sides[0].c.unanswered()
+    settle(mut r)
+    assert r.log.kept() == 6 && r.log.first() == 0 && r.log.since(4).len() == 2
+    // A save holds the project as of step 4.
+    r.log.forget(4)
+    assert r.log.kept() == 2 && r.log.first() == 4 && r.log.since(4).len() == 2 && r.log.last() == 6
+    r.log.forget(6)
+    assert r.log.kept() == 0 && r.log.first() == 6
+    assert r.log.propose(texts[5]) == .Known { number: .None }
+    assert r.log.answered("w0") == .Some(6) && r.log.answered("w1").is_none()
+}
+
+test "steps that were not answered before a reload are sent again and can be undone" {
+    let r = room(samples.EVERYTHING, 2)?
+    assert act(mut r.sides[0], "One", [rename("c-image", "1")], .Strict)
+    assert act(mut r.sides[0], "Two", [start("c-image", 2)], .Strict)
+    // The log took the first one; then the page reloads. What it kept outside is these texts.
+    let _ = serve(mut r, 0)
+    let kept = r.sides[0].c.unanswered()
+    let page = Side { c: Client.new(open(save(r.log.project))?, "w0", r.log.last(), 3) }
+    assert r.log.propose(kept[0]) == .Known { number: .Some(1) }
+    assert r.log.propose(kept[1]) == .Accepted { number: 2, overwrote: [] }
+    let sent = r.log.since(page.c.seen())
+    for s in sent { let _ = page.c.receive(s.number, s.text)? }
+    assert save(page.c.project) == save(r.log.project) && start_of(page.c.project, "c-image") == 2
+    assert page.c.history.undo_label() == .Some("Two")
+    assert undo(mut page, .Strict)
+    assert r.log.propose(page.outbox[0].text) == .Accepted { number: 3, overwrote: [] }
+    assert start_of(r.log.project, "c-image") == 120000
+}
+
+test "a step out of its order, or one that doesn't fit, is caught" {
+    let r = room(samples.EVERYTHING, 2)?
+    assert act(mut r.sides[0], "One", [rename("c-image", "1")], .Strict)
+    assert act(mut r.sides[0], "Two", [Edit.remove_clip("s-main", "c-image")], .Strict)
+    settle(mut r)
+    let sent = r.log.since(0)
+    let late = Client.new(open(samples.EVERYTHING)?, "w9", 0, 1)
+    // The second step before the first.
+    let skipped = try late.receive(2, sent[1].text)
+    assert skipped.err() == .Some(Lost { why: "step 2 came, step 1 is next" })
+    // A copy that is not the project the log has: the step doesn't fit, and it says so.
+    let other = Client.new(open(samples.EMPTY)?, "w9", 0, 1)
+    let wrong = try other.receive(1, sent[0].text)
+    assert wrong.err() == .Some(Lost { why: "step 1 doesn't fit here: there is no scene \"s-main\"" })
+    // A writer that applies steps in the order it made them, not in the log's, ends with other bytes.
+    let a = room(samples.EVERYTHING, 2)?
+    assert act(mut a.sides[0], "Rename", [rename("c-image", "w0")], .Forced)
+    assert act(mut a.sides[1], "Rename", [rename("c-image", "w1")], .Forced)
+    let _ = serve(mut a, 1)
+    let _ = serve(mut a, 0)
+    let own_order = open(samples.EVERYTHING)?
+    let _ = own_order.apply(rename("c-image", "w0"))?
+    let _ = own_order.apply(rename("c-image", "w1"))?
+    assert save(own_order) != save(a.log.project)
+    settle(mut a)
+    assert agree(a)
+}
+
+test "again and extend touch only the open step" {
+    let c = Client.alone(open(samples.EVERYTHING)?)
+    let _ = c.run("Rename", [rename("c-image", "renamed")], .Strict)?
+    // A drag whose first move changes nothing, then one that does.
+    c.begin("Move", .Strict)
+    c.again([])?
+    c.again([start("c-image", 10)])?
+    let _ = c.end()?
+    assert name_of(c.project, "c-image") == "renamed" && c.history.undo_count() == 2
+    let _ = c.undo(.Strict)?
+    assert name_of(c.project, "c-image") == "renamed" && start_of(c.project, "c-image") == 120000
+    assert c.history.redo_label() == .Some("Move")
+    // After an undo, more edits are a step of their own.
+    c.extend([start("c-video", 3)])?
+    let _ = c.end()?
+    let _ = c.undo(.Strict)?
+    assert name_of(c.project, "c-image") == "renamed" && start_of(c.project, "c-video") == 0
+    // A step that changed nothing is no step.
+    let fresh = Client.alone(open(samples.EVERYTHING)?)
+    fresh.extend([])?
+    fresh.begin("Nothing", .Strict)
+    assert fresh.end()?.is_none() && fresh.history.undo_count() == 0 && fresh.undo(.Strict)?.is_none()
+    // Without an open step `again` opens one, and leaves the last step alone.
+    let _ = fresh.run("Rename", [rename("c-image", "kept")], .Strict)?
+    fresh.again([start("c-image", 10)])?
+    fresh.again([start("c-image", 20)])?
+    let _ = fresh.end()?
+    assert name_of(fresh.project, "c-image") == "kept" && fresh.history.undo_count() == 2
+    // A cancelled step leaves nothing.
+    fresh.begin("Move", .Strict)
+    fresh.again([start("c-image", 30)])?
+    fresh.cancel()
+    assert start_of(fresh.project, "c-image") == 20 && fresh.history.undo_count() == 2
+}
+
+test "undo and redo of every step give the same bytes back" {
+    let first = samples.compact(samples.EVERYTHING)
+    let c = Client.alone(open(first)?)
+    let _ = c.run("Rename", [rename("c-image", "x"), start("c-image", 5)], .Strict)?
+    let _ = c.run("Delete", [Edit.remove_clip("s-main", "c-effect"), .In { scene: "s-main", edit: .RemoveTrack { id: "t-effect" } }], .Strict)?
+    let _ = c.run("Note", [note("n9", "here")], .Strict)?
+    let last = save(c.project)
+    assert save(open(last)?) == last
+    while c.undo(.Strict)?.is_some() {}
+    assert save(c.project) == first
+    while c.redo(.Strict)?.is_some() {}
+    assert save(c.project) == last
+    assert c.history.limit == 200
+}
+
+test "a clip that crosses between writers keeps the layout of its file" {
+    let first = samples.compact(samples.EVERYTHING)
+    let r = room(first, 2)?
+    // The caption has no effects in its file. It gets one, is removed with it, and both are undone.
+    let glow = Edit.set_clip("s-main", "c-caption", .Effect(.Insert { item: Effect { id: "e9", kind: "glow" }, before: .None }))
+    assert act(mut r.sides[0], "Add effect", [move glow], .Strict)
+    assert act(mut r.sides[0], "Delete", [Edit.remove_clip("s-main", "c-caption")], .Strict)
+    settle(mut r)
+    assert undo(mut r.sides[0], .Strict)
+    assert undo(mut r.sides[0], .Strict)
+    settle(mut r)
+    assert save(r.log.project) == first
+    assert agree(r)
+    // A clip that was never in a file is saved by every writer as its maker saves it.
+    assert act(mut r.sides[1], "Add", [Edit.insert_clip("s-main", "t-main", image("fresh"), .None)], .Strict)
+    settle(mut r)
+    let plain = open(first)?
+    let _ = plain.apply(Edit.insert_clip("s-main", "t-main", image("fresh"), .None))?
+    assert save(r.log.project) == save(plain) && agree(r)
+    assert save(plain).contains(r#"{"type":"image","mediaId":"m","id":"fresh","name":"","startTime":0,"duration":0,"trimStart":0,"trimEnd":0,"params":{}}"#)
+}

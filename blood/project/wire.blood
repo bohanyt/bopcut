@@ -1,0 +1,411 @@
+/// Edits and steps as JSON: what one writer sends to the others, and what the journal keeps.
+///
+/// A record inside an edit (a clip, a track, a note) is written exactly as the project file writes it.
+/// The format is frozen under `STEP_FORMAT`; `blood/NOTES.md` has it field by field.
+namespace project
+
+/// The number of this format. It goes up when a reader of today would misread a step. A new optional field
+/// or a new kind of edit doesn't raise it: an old reader refuses the edit it doesn't know by its name.
+pub const STEP_FORMAT: i64 = 1
+
+/// The edit as JSON.
+pub fn Edit.json(e: Edit) -> str {
+    let w = new_writer()
+    w.transit = true
+    write_edit(mut w, e)
+    let Writer { out, .. } = move w
+    out.into_str_lossy()
+}
+
+/// The edits as a JSON list.
+priv fn edits_text(edits: Vec<Edit>) -> str {
+    let w = new_writer()
+    w.transit = true
+    write_list(mut w, edits) { w, e => write_edit(mut w, e) }
+    let Writer { out, .. } = move w
+    out.into_str_lossy()
+}
+
+/// The edit without its wishes for a place (`hint`, `before`, `at`, `home`): two edits that set the same
+/// thing to the same value have the same bare text. A step is checked with it.
+priv fn bare_text(e: Edit) -> str {
+    let w = new_writer()
+    w.transit = true
+    w.bare = true
+    write_edit(mut w, e)
+    let Writer { out, .. } = move w
+    out.into_str_lossy()
+}
+
+priv fn put_key(mut w: Writer, name: str) {
+    w.out.push_str(",\"")
+    w.out.push_str(name)
+    w.out.push_str("\":")
+}
+
+priv fn put_text(mut w: Writer, name: str, text: str) {
+    put_key(mut w, name)
+    write_text(mut w, text)
+}
+
+priv fn put_text_opt(mut w: Writer, name: str, text: Option<str>) { if text is .Some(t) { put_text(mut w, name, t) } }
+
+/// A wish for a place: not in the bare text.
+priv fn put_wish(mut w: Writer, name: str, text: Option<str>) { if !w.bare { put_text_opt(mut w, name, text) } }
+
+priv fn put_index(mut w: Writer, name: str, index: Option<u64>) {
+    if w.bare { return }
+    if index is .Some(i) {
+        put_key(mut w, name)
+        w.out.push_str("$i")
+    }
+}
+
+priv fn start_edit(mut w: Writer, name: str) {
+    w.out.push_str("{\"do\":\"")
+    w.out.push_str(name)
+    w.out.push_byte('"')
+}
+
+priv fn write_null(mut w: Writer) { w.out.push_str("null") }
+priv fn write_text_or_null(mut w: Writer, text: Option<str>) { if text is .Some(t) { write_text(mut w, t) } else { write_null(mut w) } }
+
+priv fn write_edit(mut w: Writer, e: Edit) {
+    match e {
+        .InsertScene { scene, before } => {
+            start_edit(mut w, "insertScene")
+            put_scene(mut w, scene.view())
+            put_wish(mut w, "before", before)
+        }
+        .RemoveScene { id } => {
+            start_edit(mut w, "removeScene")
+            put_text(mut w, "id", id)
+        }
+        .ReplaceScene { id, scene } => {
+            start_edit(mut w, "replaceScene")
+            put_text(mut w, "id", id)
+            put_scene(mut w, scene.view())
+        }
+        .SetSettings { settings } => {
+            start_edit(mut w, "setSettings")
+            put_key(mut w, "value")
+            write_settings(mut w, settings.view())
+        }
+        .In { scene, edit } => write_scene_edit(mut w, scene, edit),
+    }
+    w.out.push_byte('}')
+}
+
+/// The scene, and the keys of its notes when one of them is not its id.
+priv fn put_scene(mut w: Writer, s: Scene) {
+    put_key(mut w, "value")
+    write_scene(mut w, s)
+    if w.bare || !s.notes.any({ n => !key_is_id(n) }) { return }
+    put_key(mut w, "keys")
+    write_list(mut w, s.notes) { w, n => write_text(mut w, n.key) }
+}
+
+priv fn put_note(mut w: Writer, n: Note) {
+    put_key(mut w, "value")
+    write_note(mut w, n)
+    if !w.bare && !n.key.is_empty() && !key_is_id(n) { put_text(mut w, "key", n.key) }
+}
+
+priv fn key_is_id(n: Note) -> bool { if n.id is .Some(id) { id == n.key } else { false } }
+
+priv fn put_spot(mut w: Writer, to: TrackSpot) {
+    put_text(mut w, "layer", if to.layer is .Overlay { "overlay" } else { "audio" })
+    put_wish(mut w, "before", to.before)
+}
+
+priv fn scene_edit_name(e: SceneEdit) -> str {
+    match e {
+        .InsertClip { .. } => "insertClip",
+        .RemoveClip { .. } => "removeClip",
+        .ReplaceClip { .. } => "replaceClip",
+        .MoveClip { .. } => "moveClip",
+        .SetClip { .. } => "setClip",
+        .InsertTrack { .. } => "insertTrack",
+        .RemoveTrack { .. } => "removeTrack",
+        .ReplaceTrack { .. } => "replaceTrack",
+        .MoveTrack { .. } => "moveTrack",
+        .SetTrack { .. } => "setTrack",
+        .InsertNote { .. } => "insertNote",
+        .RemoveNote { .. } => "removeNote",
+        .ReplaceNote { .. } => "replaceNote",
+        .SetScene { .. } => "setScene",
+    }
+}
+
+priv fn write_scene_edit(mut w: Writer, scene: str, e: SceneEdit) {
+    start_edit(mut w, scene_edit_name(e))
+    put_text(mut w, "scene", scene)
+    match e {
+        .InsertClip { track, clip, hint, home } => {
+            put_text(mut w, "track", track)
+            put_key(mut w, "value")
+            write_clip(mut w, clip.view())
+            put_index(mut w, "hint", hint)
+            if !w.bare {
+                if home is .Some(kept) {
+                    let h = kept.view()
+                    put_key(mut w, "home")
+                    w.out.push_str("{\"value\":")
+                    write_track(mut w, h.track)
+                    put_spot(mut w, h.to)
+                    w.out.push_byte('}')
+                }
+            }
+        }
+        .RemoveClip { id, and_track } => {
+            put_text(mut w, "id", id)
+            if and_track && !w.bare {
+                put_key(mut w, "andTrack")
+                write_flag(mut w, true)
+            }
+        }
+        .ReplaceClip { id, clip } => {
+            put_text(mut w, "id", id)
+            put_key(mut w, "value")
+            write_clip(mut w, clip.view())
+        }
+        .MoveClip { id, track, hint } => {
+            put_text(mut w, "id", id)
+            put_text(mut w, "track", track)
+            put_index(mut w, "hint", hint)
+        }
+        .SetClip { id, change } => {
+            put_text(mut w, "id", id)
+            write_clip_change(mut w, change)
+        }
+        .InsertTrack { track, to } => {
+            put_key(mut w, "value")
+            write_track(mut w, track.view())
+            put_spot(mut w, to)
+        }
+        .RemoveTrack { id } => put_text(mut w, "id", id),
+        .ReplaceTrack { id, track } => {
+            put_text(mut w, "id", id)
+            put_key(mut w, "value")
+            write_track(mut w, track.view())
+        }
+        .MoveTrack { id, to } => {
+            put_text(mut w, "id", id)
+            put_spot(mut w, to)
+        }
+        .SetTrack { id, change } => {
+            put_text(mut w, "id", id)
+            write_track_change(mut w, change)
+        }
+        .InsertNote { note, before } => {
+            put_note(mut w, note.view())
+            put_wish(mut w, "before", before)
+        }
+        .RemoveNote { id } => put_text(mut w, "id", id),
+        .ReplaceNote { id, note } => {
+            put_text(mut w, "id", id)
+            put_note(mut w, note.view())
+        }
+        .SetScene { change } => write_scene_change(mut w, change),
+    }
+}
+
+/// Opens `"set":name,"to":`; the value follows.
+priv fn put_set(mut w: Writer, name: str) {
+    put_text(mut w, "set", name)
+    put_key(mut w, "to")
+}
+
+priv fn write_clip_change(mut w: Writer, c: ClipChange) {
+    match c {
+        .Name(to) => { put_set(mut w, "name"); write_text(mut w, to) }
+        .Start(to) => { put_set(mut w, "start"); write_time(mut w, to) }
+        .Duration(to) => { put_set(mut w, "duration"); write_time(mut w, to) }
+        .TrimStart(to) => { put_set(mut w, "trimStart"); write_time(mut w, to) }
+        .TrimEnd(to) => { put_set(mut w, "trimEnd"); write_time(mut w, to) }
+        .SourceDuration(to) => {
+            put_set(mut w, "sourceDuration")
+            if to is .Some(t) { write_time(mut w, t) } else { write_null(mut w) }
+        }
+        .Hidden(to) => { put_set(mut w, "hidden"); write_flag(mut w, to) }
+        .Locked(to) => { put_set(mut w, "locked"); write_flag(mut w, to) }
+        .SourceAudio(to) => { put_set(mut w, "sourceAudio"); write_flag(mut w, to) }
+        .Group(to) => { put_set(mut w, "group"); write_text_or_null(mut w, to) }
+        .AgentId(to) => { put_set(mut w, "agentId"); write_text_or_null(mut w, to) }
+        .HumanFields(to) => {
+            put_set(mut w, "humanFields")
+            if to is .Some(fields) { write_texts(mut w, fields) } else { write_null(mut w) }
+        }
+        .TransitionOf(to) => { put_set(mut w, "transitionOf"); write_text_or_null(mut w, to) }
+        .TransitionFrom(to) => { put_set(mut w, "transitionFrom"); write_text_or_null(mut w, to) }
+        .CaptionOf(to) => { put_set(mut w, "captionOf"); write_text_or_null(mut w, to) }
+        .Attached(to) => {
+            put_set(mut w, "attached")
+            if to is .Some(a) { write_attachment(mut w, a) } else { write_null(mut w) }
+        }
+        .Retime(to) => {
+            put_set(mut w, "retime")
+            if to is .Some(retime) { write_retime(mut w, retime) } else { write_null(mut w) }
+        }
+        .Content(to) => { put_set(mut w, "content"); write_content(mut w, to) }
+        .Param(to) => {
+            put_text(mut w, "set", "param")
+            put_text(mut w, "key", to.key)
+            // No "to" takes the setting away: `null` is a value a setting can have.
+            if to.value is .Some(value) {
+                put_key(mut w, "to")
+                write_value(mut w, value)
+            }
+            put_index(mut w, "at", to.at)
+        }
+        .Animation(to) => {
+            put_text(mut w, "set", "animation")
+            put_text(mut w, "path", to.path)
+            if to.channels is .Some(channels) {
+                put_key(mut w, "to")
+                write_channels(mut w, channels)
+            }
+            put_index(mut w, "at", to.at)
+        }
+        .Effect(edit) => {
+            put_text(mut w, "set", "effect")
+            write_item(mut w, edit) { w, e => write_effect(mut w, e) }
+        }
+        .Mask(edit) => {
+            put_text(mut w, "set", "mask")
+            write_item(mut w, edit) { w, m => write_mask(mut w, m) }
+        }
+        .Key { path, part, edit } => {
+            put_text(mut w, "set", "key")
+            put_text(mut w, "path", path)
+            put_text_opt(mut w, "part", part)
+            write_item(mut w, edit) { w, k => write_keyframe(mut w, k) }
+        }
+    }
+}
+
+priv fn write_item<T>(mut w: Writer, edit: ItemEdit<T>, item: (mut Writer, T) -> ()) {
+    match edit {
+        .Insert { item: new, before } => {
+            put_text(mut w, "item", "insert")
+            put_key(mut w, "value")
+            item(mut w, new)
+            put_wish(mut w, "before", before)
+        }
+        .Remove { id } => {
+            put_text(mut w, "item", "remove")
+            put_text(mut w, "itemId", id)
+        }
+        .Replace { id, item: new } => {
+            put_text(mut w, "item", "replace")
+            put_text(mut w, "itemId", id)
+            put_key(mut w, "value")
+            item(mut w, new)
+        }
+    }
+}
+
+/// What makes a clip its kind, with the names the clip has for it in the file.
+priv fn write_content(mut w: Writer, c: Content) {
+    w.out.push_str("{\"type\":")
+    write_text(mut w, c.kind())
+    match c {
+        .Video(media) => put_text(mut w, "mediaId", media),
+        .Image(media) => put_text(mut w, "mediaId", media),
+        .Text(caption) => {
+            if caption is .Some(words) {
+                put_key(mut w, "caption")
+                write_caption(mut w, words)
+            }
+        }
+        .Sticker { sticker, width, height } => {
+            put_text(mut w, "stickerId", sticker)
+            if width is .Some(x) {
+                put_key(mut w, "intrinsicWidth")
+                write_number(mut w, x)
+            }
+            if height is .Some(x) {
+                put_key(mut w, "intrinsicHeight")
+                write_number(mut w, x)
+            }
+        }
+        .Graphic(definition) => put_text(mut w, "definitionId", definition),
+        .Effect(effect) => put_text(mut w, "effectType", effect),
+        .Sound(media) => {
+            put_text(mut w, "sourceType", "upload")
+            put_text(mut w, "mediaId", media)
+        }
+        .LibrarySound(url) => {
+            put_text(mut w, "sourceType", "library")
+            put_text(mut w, "sourceUrl", url)
+        }
+        .Compound { scene, angle } => {
+            put_text(mut w, "sceneId", scene)
+            put_text_opt(mut w, "angle", angle)
+        }
+        .Other(_) => {}
+    }
+    w.out.push_byte('}')
+}
+
+priv fn write_track_change(mut w: Writer, c: TrackChange) {
+    match c {
+        .Name(to) => { put_set(mut w, "name"); write_text(mut w, to) }
+        .Muted(to) => { put_set(mut w, "muted"); write_flag(mut w, to) }
+        .Hidden(to) => { put_set(mut w, "hidden"); write_flag(mut w, to) }
+        .Locked(to) => { put_set(mut w, "locked"); write_flag(mut w, to) }
+        .AudioFx(to) => {
+            put_set(mut w, "audioFx")
+            if to is .Some(fx) { write_params(mut w, fx) } else { write_null(mut w) }
+        }
+    }
+}
+
+priv fn write_scene_change(mut w: Writer, c: SceneChange) {
+    match c {
+        .Name(to) => { put_set(mut w, "name"); write_text(mut w, to) }
+        .Kind(to) => { put_set(mut w, "kind"); write_text_or_null(mut w, to) }
+        .Space(to) => { put_set(mut w, "space"); write_text_or_null(mut w, to) }
+        .Canvas(to) => {
+            put_set(mut w, "canvas")
+            if to is .Some(size) { write_size(mut w, size) } else { write_null(mut w) }
+        }
+        .Origin(to) => {
+            put_set(mut w, "origin")
+            if to is .Some(origin) { write_origin(mut w, origin) } else { write_null(mut w) }
+        }
+        .Angles(to) => {
+            put_set(mut w, "angles")
+            if to is .Some(angles) { write_angles(mut w, angles) } else { write_null(mut w) }
+        }
+        .Template(to) => {
+            put_set(mut w, "template")
+            if to is .Some(template) { write_template(mut w, template) } else { write_null(mut w) }
+        }
+    }
+}
+
+/// A step as JSON, from its parts: the two lists are JSON already.
+priv fn step_text(s: Step, edits: str, back: str) -> str {
+    let w = new_writer()
+    w.out.push_str("{\"v\":$STEP_FORMAT")
+    put_text(mut w, "writer", s.writer)
+    put_key(mut w, "seq")
+    w.out.push_str("${s.seq}")
+    put_key(mut w, "base")
+    w.out.push_str("${s.base}")
+    put_text(mut w, "label", s.label)
+    put_text(mut w, "mode", if s.mode is .Forced { "forced" } else { "strict" })
+    match s.origin {
+        .Fresh => {}
+        .Undo(of) => put_text(mut w, "undo", of),
+        .Redo(of) => put_text(mut w, "redo", of),
+    }
+    put_key(mut w, "edits")
+    w.out.push_str(edits)
+    put_key(mut w, "back")
+    w.out.push_str(back)
+    w.out.push_byte('}')
+    let Writer { out, .. } = move w
+    out.into_str_lossy()
+}

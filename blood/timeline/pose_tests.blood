@@ -1,0 +1,193 @@
+namespace timeline
+
+/// A star over a video that is at 100, 50 and half its size. The star is at 10, 20.
+priv fn led(edit: (mut project.Clip) -> ()) -> project.Scene {
+    let s = scene_of("graphic g: star 1-5\nmain m: a 0-6")
+    place(mut s.tracks.main.clips[0], 100.0, 50.0)
+    place(mut s.tracks.overlay[0].clips[0], 10.0, 20.0)
+    edit(mut s.tracks.main.clips[0])
+    s
+}
+
+priv fn place(mut c: project.Clip, x: f64, y: f64) {
+    c.params.set("transform.positionX", .Number(x))
+    c.params.set("transform.positionY", .Number(y))
+}
+
+/// Keys at seconds, with straight ways.
+priv fn moving(path: str, keys: Vec<(f64, f64)>) -> project.Animation {
+    let list: Vec<project.Keyframe> = []
+    for (time, value) in keys { list.push(project.Keyframe { id: "k${list.len()}", time: sec(time), value: .Number(value), segment: .Some("linear") }) }
+    project.Animation { path: path.clone(), channels: .One(project.Channel { keys: list }) }
+}
+
+/// Where the clip shows on every tenth of a second it plays.
+priv fn way_of(s: project.Scene, id: str) -> Vec<picture.Place> {
+    let c = s.clip(id) ?? return []
+    let p = poses_of(s, c)
+    let out: Vec<picture.Place> = []
+    let step = sec(0.1)
+    let at = tempo.Time.ZERO
+    while at < c.duration {
+        out.push(shown_place(p, c, c.start.ticks.to_f64(), at.ticks.to_f64(), 0))
+        at = at.add(step)
+    }
+    out
+}
+
+/// Both go the same way, as far as anybody can see.
+priv fn same_ways(a: Vec<picture.Place>, b: Vec<picture.Place>) needs { std.test.Asserts } {
+    assert a.len() == b.len() && !a.is_empty()
+    for i in 0..a.len() {
+        for n in 0..8 {
+            let off = part(a[i], n) - part(b[i], n)
+            // A full round more is the same turn.
+            if n == 2 || n > 5 { off -= 360.0 * std.f64.round(off / 360.0) }
+            assert std.f64.abs(off) <= (if WAYS[n].usual == 1.0 { 0.002 } else { 0.3 })
+        }
+    }
+}
+
+priv fn keys_of(s: project.Scene, id: str, path: str) -> u64 {
+    let c = s.clip(id) ?? return 0
+    for a in c.animations { if a.path == path && a.channels is .One(channel) { return channel.keys.len() } }
+    0
+}
+
+test "a clip that starts to follow stays where it is seen, and goes along from then on" {
+    let s = led { mut a => a.animations = [moving("transform.positionX", [(0.0, 0.0), (4.0, 400.0)])] }
+    let out = after(s, attach_at(s, "star", ["a"], sec(2.0))?)?
+    let way = way_of(out, "star")
+    assert std.f64.abs(way[10].x - 10.0) < 0.001 && std.f64.abs(way[20].x - 110.0) < 0.001 && way[0].x < -89.0 && way[10].y == 20.0
+    // Turned and smaller, it still doesn't jump when it starts to follow.
+    let turned = led { mut a =>
+        a.params.set("transform.rotate", .Number(90.0))
+        a.params.set("transform.scaleX", .Number(0.5))
+        a.params.set("transform.scaleY", .Number(0.5))
+    }
+    same_ways(way_of(after(turned, attach_at(turned, "star", ["a"], sec(2.0))?)?, "star"), way_of(turned, "star"))
+    let gone = led { mut a => a.params.set("transform.scaleX", .Number(0.0)) }
+    assert (try attach_at(gone, "star", ["a"], sec(2.0))) is .Err(.NothingToSee)
+    assert (try attach_at(s, "star", ["star"], sec(2.0))) is .Err(.FollowsItself)
+    // On to another one: it stays where the first one brought it.
+    let two = scene_of("graphic g: star 1-5\nvideo v: x 0-6\nmain m: a 0-6")
+    two.tracks.main.clips[0].animations = [moving("transform.positionX", [(0.0, 0.0), (4.0, 400.0)])]
+    let first = after(two, attach_at(two, "star", ["a"], sec(1.0))?)?
+    let next = after(first, attach_at(first, "star", ["x"], sec(3.0))?)?
+    assert std.f64.abs(way_of(next, "star")[20].x - 200.0) < 0.001 && std.f64.abs(way_of(next, "star")[0].x - 200.0) < 0.001
+}
+
+test "a clip that stops following stays where it is then" {
+    let s = led { mut a => a.animations = [moving("transform.positionX", [(0.0, 0.0), (4.0, 400.0)])] }
+    s.tracks.overlay[0].clips[0].animations = [moving("transform.positionY", [(0.0, 20.0), (4.0, 60.0)])]
+    let on = after(s, attach_at(s, "star", ["a"], sec(1.0))?)?
+    let off = after(on, detach_at(on, "star", sec(3.0))?)?
+    assert off.clip("star") is .Some(c) && c.links.attached.is_none() && keys_of(off, "star", "transform.positionX") == 0
+    assert std.f64.abs(way_of(off, "star")[0].x - 210.0) < 0.001 && std.f64.abs(way_of(off, "star")[20].y - way_of(on, "star")[20].y) < 0.001
+    assert keys_of(off, "star", "transform.positionY") == 2
+    // Without a time it is the start of the clip.
+    assert std.f64.abs(way_of(after(on, detach(on, "star")?)?, "star")[30].x - 10.0) < 0.001
+    assert detach(s, "star")?.is_empty()
+}
+
+test "a clip keeps its way when the one it follows goes" {
+    // Standing still, it needs no keys.
+    let still = led { mut a => a.params.set("transform.rotate", .Number(30.0)) }
+    still.tracks.overlay[0].clips[0].links.attached = .Some(project.Attachment { to: ["a"] })
+    let out = after(still, delete(still, steady(), mut fresh(), ["a"])?)?
+    same_ways(way_of(out, "star"), way_of(still, "star"))
+    assert out.clip("star") is .Some(c) && c.animations.is_empty() && c.links.attached.is_none()
+    // It takes the keys of what it followed, at their times.
+    let slides = led { mut a => a.animations = [moving("transform.positionX", [(1.5, 0.0), (4.0, 400.0)])] }
+    let on = after(slides, attach_at(slides, "star", ["a"], sec(1.0))?)?
+    let off = after(on, delete(on, steady(), mut fresh(), ["a"])?)?
+    same_ways(way_of(off, "star"), way_of(on, "star"))
+    assert off.clip("star") is .Some(c) && c.animations.len() == 1 && c.animations[0].channels is .One(channel) && channel.keys.len() == 2 && channel.keys[0].time == sec(0.5)
+    // Turning around something else is a round way: more keys, the same places.
+    let turns = led { mut a => a.animations = [moving("transform.rotate", [(0.0, 0.0), (6.0, 180.0)]), moving("transform.scaleX", [(0.0, 1.0), (6.0, 2.0)])] }
+    turns.tracks.overlay[0].clips[0].links.attached = .Some(project.Attachment { to: ["a"] })
+    let round = after(turns, delete(turns, steady(), mut fresh(), ["a"])?)?
+    same_ways(way_of(round, "star"), way_of(turns, "star"))
+    assert keys_of(round, "star", "transform.positionX") > 3 && keys_of(round, "star", "transform.positionX") < 40 && keys_of(round, "star", "transform.rotate") == 2
+    // Two pieces of a clip, one here and one there: a jump stays a jump.
+    let jump = scene_of("graphic g: star 0-4\nmain m: a 0-2, b 2-4")
+    place(mut jump.tracks.main.clips[1], 300.0, 0.0)
+    jump.tracks.overlay[0].clips[0].links.attached = .Some(project.Attachment { to: ["a", "b"] })
+    let one = after(jump, delete(jump, steady(), mut fresh(), ["a", "b"])?)?
+    same_ways(way_of(one, "star"), way_of(jump, "star"))
+    assert keys_of(one, "star", "transform.positionX") == 4
+    // While one of them is there, it goes on following that.
+    let left = after(jump, delete(jump, steady(), mut fresh(), ["b"])?)?
+    assert left.clip("star") is .Some(c) && c.links.attached is .Some(a) && a.to == ["a"]
+}
+
+priv fn any_value(mut t: std.Tape, n: u64) -> f64 { if WAYS[n].usual == 1.0 { 0.2 + t.pick(200).to_f64() / 80.0 } else { t.pick(600).to_f64() - 300.0 } }
+
+/// Keys at any times, for some settings of a place.
+priv fn any_moves(mut t: std.Tape, mut c: project.Clip) {
+    for n in 0..8 {
+        if t.pick(3) > 0 { c.params.set(WAYS[n].path, .Number(any_value(mut t, n))) }
+        if t.pick(3) > 0 { continue }
+        let keys: Vec<project.Keyframe> = []
+        for k in 0..1 + t.pick(4) {
+            let way = match t.pick(3) { 0 => "step", 1 => "linear", _ => "bezier" }
+            keys.push(project.Keyframe { id: "k$k", time: sec((k * 40 + t.pick(40)).to_f64() / 30.0), value: .Number(any_value(mut t, n)), segment: .Some(way) })
+        }
+        c.animations.push(project.Animation { path: WAYS[n].path, channels: .One(project.Channel { keys }) })
+    }
+}
+
+test "whatever it followed, a clip keeps its way without it" (seed: u64, mut t: std.Tape) {
+    let s = scene_of("graphic g: star 1-5\nvideo v: x 0.5-4\nmain m: a 0-2, b 2-6")
+    if t.pick(3) == 0 { s.space = .Some("3d") }
+    any_moves(mut t, mut s.tracks.overlay[0].clips[0])
+    any_moves(mut t, mut s.tracks.overlay[1].clips[0])
+    any_moves(mut t, mut s.tracks.main.clips[0])
+    any_moves(mut t, mut s.tracks.main.clips[1])
+    let one = after(s, attach_at(s, "star", if t.pick(2) == 0 { ["x"] } else { ["a", "b"] }, any_time(mut t, 6))?)?
+    let two = after(one, attach_at(one, "x", ["a", "b"], any_time(mut t, 6))?)?
+    let out = after(two, delete(two, steady(), mut fresh(), ["a", "b", "x"])?)?
+    same_ways(way_of(out, "star"), way_of(two, "star"))
+}
+
+test "what is cut out or put into a compound clip leaves its followers on their way" {
+    let s = led { mut a => a.animations = [moving("transform.rotate", [(0.0, 0.0), (6.0, 60.0)])] }
+    s.tracks.overlay[0].clips[0].links.attached = .Some(project.Attachment { to: ["a"] })
+    let p = project_of(s.clone())
+    let _ = p.apply_all(make_compound(p, "s", steady(), mut fresh(), ["a"], .None, "")?)?
+    same_ways(way_of(p.scenes[0], "star"), way_of(s, "star"))
+    let q = project_of(s.clone())
+    let _ = q.apply_all(make_compound(q, "s", steady(), mut fresh(), ["star"], .None, "")?)?
+    let inside = q.scenes[1].clone()
+    same_ways(way_of(inside, "star"), way_of(s, "star"))
+    // Both together go on following.
+    let r = project_of(s.clone())
+    let _ = r.apply_all(make_compound(r, "s", steady(), mut fresh(), ["a", "star"], .None, "")?)?
+    assert r.scenes[1].clip("star") is .Some(c) && c.links.attached.is_some()
+}
+
+test "pasted where the followed clip is gone, a clip goes its way" {
+    let s = led { mut a => a.animations = [moving("transform.rotate", [(0.0, 0.0), (6.0, 60.0)])] }
+    s.tracks.overlay[0].clips[0].links.attached = .Some(project.Attachment { to: ["a"] })
+    let taken = copy(s, ["star"])?
+    let there = after(s, paste(s, steady(), mut fresh(), taken, sec(1.0))?)?
+    assert there.clip("n1") is .Some(c) && c.links.attached is .Some(a) && a.to == ["a"]
+    let empty = scene_of("graphic g:\nmain m:")
+    let out = after(empty, paste(empty, steady(), mut fresh(), taken, sec(7.0))?)?
+    same_ways(way_of(out, "n1"), way_of(s, "star"))
+}
+
+test "a clip goes on with the one it follows when that is trimmed from the left" {
+    let s = scene_of("graphic g: star 2-6\nmain m: z 0-1, a 1-7")
+    s.tracks.main.clips[1].animations = [moving("transform.positionX", [(0.0, 0.0), (4.0, 400.0)])]
+    let on = after(s, attach_at(s, "star", ["a"], sec(3.0))?)?
+    let trimmed = after(on, trim_start(on, steady(), mut fresh(), ["a"], sec(0.5))?)?
+    same_ways(way_of(trimmed, "star"), way_of(on, "star"))
+    // The first clip of the main track moves up to 0, so what follows it shows half a second earlier too.
+    let first = led { mut a => a.animations = [moving("transform.positionX", [(0.0, 0.0), (4.0, 400.0)])] }
+    let held = after(first, attach_at(first, "star", ["a"], sec(2.0))?)?
+    let now = way_of(after(held, trim_start(held, steady(), mut fresh(), ["a"], sec(0.5))?)?, "star")
+    let was = way_of(held, "star")
+    now.truncate(35)
+    same_ways(now, [was[i + 5] for i in 0..35])
+}

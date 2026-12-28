@@ -8,45 +8,243 @@ pub fn shown_angle(inner: project.Scene, angle: Option<str>) -> str {
     if angles.tracks.is_empty() { "" } else { angles.tracks[0].clone() }
 }
 
-/// How long the angle goes on recording from `time` on. None when it doesn't record then.
-priv fn recorded_until(inner: project.Scene, angle: str, time: clock.MediaTime) -> Option<clock.MediaTime> {
+/// How long before and after `time` the angle records without a stop. None when it doesn't record then.
+priv fn recorded_around(inner: project.Scene, angle: str, time: tempo.Time) -> Option<Span> {
     let t = inner.track(angle)?
-    let end = time
-    let clips = [c.clone() for c in t.clips]
-    clips.sort_by({ a, b => a.start.cmp(b.start) })
-    for c in clips { if c.start <= end && c.end() > end { end = c.end() } }
-    if end == time { .None } else { .Some(end) }
+    let spans = [Span { from: c.start, to: c.end() } for c in t.clips]
+    spans.sort_by({ a, b => a.from.cmp(b.from) })
+    let out = Span { from: time, to: time }
+    for x in spans { if x.from <= out.to && x.to > out.to { out.to = x.to } }
+    if out.to == time { return .None }
+    spans.reverse()
+    for x in spans { if x.to >= out.from && x.from < out.from { out.from = x.from } }
+    .Some(out)
 }
 
-/// Shows another angle from `at` to the end of the piece, or in all of it with `whole`. Where the camera stops
-/// before, the angle from before comes back. Pieces that go on from each other in the same way become one again.
-pub fn switch_angle(p: project.Project, scene: str, how: How, mut ids: Ids, clip: str, angle: str, at: clock.MediaTime, whole: bool) -> Vec<project.Edit> fails { Refusal } {
+/// Whether the angle has a picture at `time` of the timeline, in a piece of its multicam clip.
+pub fn is_recorded(inner: project.Scene, piece: project.Clip, angle: str, time: tempo.Time) -> bool { recorded_around(inner, angle, media_time(piece, time)).is_some() }
+
+/// The parts of a piece where the angle it shows was not recording, from its start.
+pub fn blank_parts(inner: project.Scene, piece: project.Clip) -> Vec<(tempo.Time, tempo.Time)> {
+    let out: Vec<(tempo.Time, tempo.Time)> = []
+    let .Compound { angle, .. } = piece.content else { return out }
+    let camera = shown_angle(inner, angle)
+    let end = piece.trim_start.add(piece.duration)
+    let time = piece.trim_start
+    while time < end {
+        if recorded_around(inner, camera, time) is .Some(x) { time = x.to } else {
+            let next = next_recorded(inner, camera, time) ?? end
+            out.push((time.sub(piece.trim_start), next.min(end).sub(piece.trim_start)))
+            time = next
+        }
+    }
+    out
+}
+
+/// When the angle starts recording again after `time`.
+priv fn next_recorded(inner: project.Scene, angle: str, time: tempo.Time) -> Option<tempo.Time> {
+    let out: Option<tempo.Time> = .None
+    for c in inner.track(angle)?.clips { if c.start > time { out = .Some((out ?? c.start).min(c.start)) } }
+    out
+}
+
+/// From `time` on this angle shows, until the next one.
+pub struct AngleCut { pub time: tempo.Time, pub angle: str }
+
+pub struct Switched {
+    pub edits: Vec<project.Edit>
+    /// Where a camera stops before the next cut, and what shows there instead.
+    pub ended: Vec<Ended> = []
+}
+
+pub struct Ended { pub time: tempo.Time, pub angle: str, pub back: str }
+
+/// Shows another angle from `at` to the next cut that somebody made, or in the whole piece.
+pub fn switch_angle(p: project.Project, scene: str, how: How, mut ids: Ids, clip: str, angle: str, at: tempo.Time, whole: bool) -> Switched fails { Refusal } {
+    let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
+    let c = s.clip(clip) ?? fail .NoClip { id: clip.clone() }
+    let inner = angles_of(p, c)?
+    if !has_angle(inner, angle) { fail .NoAngle { id: angle.clone() } }
+    let time = if whole { c.start } else { on_frame(how, at) }
+    if time < c.start || time >= c.end() || shown_in(inner, c) == angle { return Switched { edits: [] } }
+    if !whole && !is_recorded(inner, c, angle, time) { fail .NotRecorded }
+    let to = if whole { c.end() } else { choice_end(p, scene, how, clip)? }
+    show_angles(p, s, how, mut ids, clip, [AngleCut { time, angle: angle.clone() }], to, whole, [])?
+}
+
+/// Makes the pieces on the track of `clip` show `cuts`, from the first one until `to`, or to the end. Pieces are
+/// cut where the angle changes and joined where it doesn't; a cut where a part was taken out stays. Where a
+/// camera has no picture, the angle before it shows, or the first that has one. The pieces `keep` stay as they are.
+pub fn switch_angles(p: project.Project, scene: str, how: How, mut ids: Ids, clip: str, cuts: Vec<AngleCut>, to: Option<tempo.Time>, keep: Vec<str>) -> Switched fails { Refusal } {
+    let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
+    let c = s.clip(clip) ?? fail .NoClip { id: clip.clone() }
+    let inner = angles_of(p, c)?
+    for x in cuts { if !has_angle(inner, x.angle) { fail .NoAngle { id: x.angle.clone() } } }
+    if cuts.is_empty() { return Switched { edits: [] } }
+    let list = [AngleCut { time: on_frame(how, x.time), angle: x.angle.clone() } for x in cuts]
+    list.sort_by({ a, b => a.time.cmp(b.time) })
+    show_angles(p, s, how, mut ids, clip, list, to ?? tempo.Time.MOST, false, keep)?
+}
+
+priv fn angles_of(p: project.Project, c: project.Clip) -> view project.Scene from { p } fails { Refusal } {
+    let .Compound { scene, .. } = c.content else { fail .NotCompound }
+    p.scene(scene) ?? fail .NoScene { id: scene.clone() }
+}
+
+priv fn has_angle(inner: project.Scene, angle: str) -> bool { if inner.angles is .Some(a) { a.tracks.contains(angle) } else { false } }
+priv fn shown_in(inner: project.Scene, c: project.Clip) -> str { if c.content is .Compound { angle, .. } { shown_angle(inner, angle) } else { "" } }
+
+/// Whether `b` goes on right where `a` ends, in the same multicam clip.
+priv fn goes_on(a: project.Clip, b: project.Clip) -> bool {
+    let .Compound { scene, .. } = a.content else { return false }
+    a.end() == b.start && media_time(a, a.end()) == b.trim_start && shows(b, scene)
+}
+
+/// What shows at `media` when `angle` has no picture: the angle `before` it, or the first that has one.
+priv fn stand_in(inner: project.Scene, angle: str, before: str, media: tempo.Time) -> str {
+    if !before.is_empty() && recorded_around(inner, before, media).is_some() { return before.clone() }
+    if inner.angles is .Some(a) { for id in a.tracks { if recorded_around(inner, id, media).is_some() { return id.clone() } } }
+    angle.clone()
+}
+
+priv fn show_angles(p: project.Project, s: project.Scene, how: How, mut ids: Ids, clip: str, cuts: Vec<AngleCut>, to: tempo.Time, whole: bool, keep: Vec<str>) -> Switched fails { Refusal } {
+    let w = work_on(s)
+    let i = find_piece(s, w, clip) ?? fail .NoClip { id: clip.clone() }
+    let .Compound { scene: content, .. } = old_clip(s, w, i).content else { fail .NotCompound }
+    let inner = p.scene(content) ?? fail .NoScene { id: content.clone() }
+    let from = cuts[0].time
+    let row = w.pieces[i].row
+    let members = on_row(w, row)
+    members.retain({ k => shows(old_clip(s, w, k), content) })
+    let stays = keep.clone()
+    if is_guarded(how) { for k in members { if is_persons(old_clip(s, w, k), "angle") { stays.push(w.pieces[k].id.clone()) } } }
+    let out = Switched { edits: [] }
+    // What shows right before the first cut.
+    let before = ""
+    for n in 0..members.len() {
+        let c = clip_from(s, place_of(w, members[n]))
+        if c.start < from && c.end() > from { before = shown_in(inner, c) }
+        if c.start == from && n > 0 && goes_on(clip_from(s, place_of(w, members[n - 1])), c) { before = shown_in(inner, clip_from(s, place_of(w, members[n - 1]))) }
+    }
+    let changed: Vec<u64> = []
+    for k in members {
+        let c = clip_from(s, place_of(w, k))
+        if c.end() <= from || c.start >= to || stays.contains(c.id) { continue }
+        let was = shown_in(inner, c)
+        let shots: Vec<(tempo.Time, str)> = []
+        if c.start < from { shots.push((c.start, was.clone())) }
+        for n in 0..cuts.len() {
+            let start = cuts[n].time.max(c.start)
+            let end = (if n + 1 < cuts.len() { cuts[n + 1].time } else { to }).min(c.end())
+            if start >= end { continue }
+            if whole { shots.push((start, cuts[n].angle.clone())) } else {
+                fill_shots(inner, how, c, cuts[n].angle, if n > 0 { cuts[n - 1].angle } else { before }, Span { from: start, to: end }, mut shots, mut out.ended)
+            }
+        }
+        if c.end() > to { shots.push((to, was.clone())) }
+        shots.dedup_by({ a, b => a.1 == b.1 })
+        if shots.len() == 1 && shots[0].1 == was { continue }
+        if w.pieces[k].locked { fail .Locked }
+        // From the end, so that the first part keeps the id.
+        for back in 0..shots.len() {
+            let (start, angle) = shots[shots.len() - 1 - back].clone()
+            let part = if start > c.start { cut_in_two(s, mut w, mut ids, k, start) } else { k }
+            w.pieces[part].asked = true
+            changed.push(part)
+            if angle != was { change(s, mut w, part) { mut c => c.content = .Compound { scene: content.clone(), angle: .Some(angle.clone()) } } }
+        }
+    }
+    let row_now = on_row(w, row)
+    for back in 1..row_now.len() {
+        let (a, b) = (row_now[row_now.len() - 1 - back], row_now[row_now.len() - back])
+        let at = w.pieces[b].start
+        if at < from || at > to || stays.contains(w.pieces[a].id) || stays.contains(w.pieces[b].id) { continue }
+        if (at == from || at == to) && !changed.contains(a) && !changed.contains(b) { continue }
+        join(s, inner, mut w, a, b)
+    }
+    // A person's angles stayed. No clip moves here, and what plays is as long as before.
+    out.edits = finish(s, How { over: true, ..how }, mut ids, move w)?
+    out
+}
+
+/// What the piece `c` shows in `span` when `angle` is chosen there, as times and angles.
+priv fn fill_shots(inner: project.Scene, how: How, c: project.Clip, angle: str, before: str, span: Span, mut shots: Vec<(tempo.Time, str)>, mut ended: Vec<Ended>) {
+    let grid = how.fps.grid()
+    let time = span.from
+    while time < span.to {
+        let media = media_time(c, time)
+        let next = span.to
+        if recorded_around(inner, angle, media) is .Some(x) {
+            next = grid.floor(c.start.add(x.to.sub(c.trim_start)))
+            shots.push((time, angle.clone()))
+            if next > time && next < span.to {
+                let back = stand_in(inner, angle, before, media_time(c, next))
+                if back != angle { ended.push(Ended { time: next, angle: angle.clone(), back }) }
+            }
+        } else {
+            let other = stand_in(inner, angle, before, media)
+            if next_recorded(inner, angle, media) is .Some(again) { next = grid.ceil(c.start.add(again.sub(c.trim_start))) }
+            if recorded_around(inner, other, media) is .Some(x) { next = next.min(grid.ceil(c.start.add(x.to.sub(c.trim_start)))) }
+            shots.push((time, move other))
+        }
+        time = if next > time { next } else { grid.step(time, 1) }
+    }
+}
+
+/// Until when the angle of a piece was chosen: the end of the piece, or where its camera stopped and another one
+/// stood in, on to the next cut that somebody made.
+pub fn choice_end(p: project.Project, scene: str, how: How, clip: str) -> tempo.Time fails { Refusal } {
     let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
     let w = work_on(s)
-    let i = pick(s, w, [clip.clone()])?[0]
-    let c = old_clip(s, w, i).to_owned()
-    let .Compound { scene: shown, angle: was } = c.content else { fail .NotCompound }
-    let inner = p.scene(shown) ?? fail .NoScene { id: shown.clone() }
-    if !(inner.angles is .Some(angles) && angles.tracks.contains(angle)) { fail .NoAngle { id: angle.clone() } }
-    if shown_angle(inner, was) == angle { return [] }
-    let target = i
-    let last = i
-    if !whole {
-        if at < c.start || at >= c.end() { return [] }
-        let end = recorded_until(inner, angle, media_time(c, at)) ?? fail .NotRecorded
-        let stops = c.start.add(Speed.of(c.retime).time_between(c.trim_start, end)).round_to_frame(how.fps) ?? c.end()
-        if stops > at && stops < c.end() { last = cut_in_two(s, mut w, mut ids, i, stops) }
-        if at > c.start { target = cut_in_two(s, mut w, mut ids, i, at) }
-        if last == i { last = target }
-    }
-    change(s, mut w, target) { mut c => c.content = .Compound { scene: shown.clone(), angle: .Some(angle.clone()) } }
+    let i = find_piece(s, w, clip) ?? fail .NoClip { id: clip.clone() }
+    let inner = angles_of(p, clip_from(s, place_of(w, i)))?
     let row = on_row(w, w.pieces[i].row)
-    let first = row.find_index({ k => k == target }) ?? 0
-    let end = row.find_index({ k => k == last }) ?? 0
-    // From the end, so that the piece that stays is the first of them.
-    if end + 1 < row.len() { join(s, inner, mut w, row[end], row[end + 1]) }
-    if first > 0 { join(s, inner, mut w, row[first - 1], row[first]) }
-    finish(s, how, mut ids, move w)?
+    let at = row.find_index({ k => k == i }) ?? 0
+    let angle = shown_in(inner, old_clip(s, w, i))
+    let before = if at > 0 && goes_on(old_clip(s, w, row[at - 1]), old_clip(s, w, i)) { shown_in(inner, old_clip(s, w, row[at - 1])) } else { "" }
+    let last = at
+    loop {
+        let c = clip_from(s, place_of(w, row[last]))
+        let end = c.end()
+        // A cut where the camera still records, or stopped long ago, is somebody's.
+        if last + 1 >= row.len() || !stops_at(inner, how, angle, media_time(c, end)) { return end }
+        let next = clip_from(s, place_of(w, row[last + 1]))
+        if w.pieces[row[last + 1]].locked || !goes_on(c, next) || shown_in(inner, next) != stand_in(inner, angle, before, next.trim_start) { return end }
+        if last + 2 >= row.len() { return next.end() }
+        let again = clip_from(s, place_of(w, row[last + 2]))
+        let starts = next_recorded(inner, angle, next.trim_start) is .Some(time) && time.sub(again.trim_start).ticks.abs() < how.frame().ticks
+        if w.pieces[row[last + 2]].locked || !goes_on(next, again) || shown_in(inner, again) != angle || !starts { return next.end() }
+        last += 2
+    }
+}
+
+/// The camera stops at `media`, but for a part of a frame.
+priv fn stops_at(inner: project.Scene, how: How, angle: str, media: tempo.Time) -> bool {
+    let .Some(x) = recorded_around(inner, angle, media.sub(tempo.Time.TICK)) else { return false }
+    x.to.sub(media).ticks < how.frame().ticks
+}
+
+/// Puts an angle at another place in the order, from 0. The pieces go on showing what they showed.
+pub fn move_angle(p: project.Project, content: str, angle: str, to: u64) -> Vec<project.Edit> fails { Refusal } {
+    let inner = p.scene(content) ?? fail .NoScene { id: content.clone() }
+    let .Some(angles) = inner.angles else { fail .NotCompound }
+    let from = angles.tracks.find_index({ id => id == angle }) ?? fail .NoAngle { id: angle.clone() }
+    let place = std.num.min(to, angles.tracks.len() - 1)
+    if from == place { return [] }
+    let new = angles.clone()
+    new.tracks.retain({ id => id != angle })
+    new.tracks.insert(place, angle.clone()) catch { NotFound => new.tracks.push(angle.clone()) }
+    let first = angles.tracks[0].clone()
+    let e = emit_for(inner)
+    emit_scene_change(mut e, .Angles(.Some(move new)))
+    let out = e.edits
+    // A piece that names no angle shows the first one.
+    for s in p.scenes {
+        let clips: Vec<str> = []
+        for at in s.clips_where({ c => shows(c, content) && !(c.content is .Compound { angle: .Some(id), .. } && angles.tracks.contains(id)) }) { if s.clip_at(at) is .Some(c) { clips.push(c.id.clone()) } }
+        out.append_move(each_clip(s, clips) { mut c => c.content = .Compound { scene: content.clone(), angle: .Some(first.clone()) } })
+    }
+    out
 }
 
 /// Makes one piece of two when nobody could tell the difference: the second goes on right where the first ends,
@@ -64,5 +262,6 @@ priv fn join(s: project.Scene, inner: project.Scene, mut w: Work, a: u64, b: u64
     w.pieces[a].duration = one.duration.add(two.duration)
     w.pieces[a].trim_end = two.trim_end
     w.pieces[a].touched = true
+    w.pieces[a].asked = true
     w.pieces[b].gone = true
 }

@@ -91,6 +91,49 @@ test "a transition stays at its cut" {
     assert look(in_part) == "video v: x 4-5 +4\nmain m: a 0-4, b 4-4.5, n1 4.5-8 +0.5"
 }
 
+test "a transition that runs out of footage holds the last picture" {
+    let s = faded()
+    s.tracks.main.clips[0].trim_start = sec(0.2)
+    s.tracks.overlay[0].clips[0].trim_start = sec(4.2)
+    s.tracks.overlay[0].clips[0].trim_end = sec(14.8)
+    // Backwards it ends where the media ends, but for 0.2 s.
+    let out = after(s, reverse(s, steady(), mut fresh(), "a", "back")?)?
+    let x = out.tracks.overlay[0].clips[0].clone()
+    assert look(out) == "video v: x 4-5 +19.8\nmain m: a 0-4 +15.8, b 4-8" && x.trim_end == sec(0.0) && !x.source_audio && x.media() == Option.Some("back")
+    let r = x.retime.clone() ?? project.Retime {}
+    assert r.rate == 1.0 && r.points.len() == 2 && r.points[0].easing == .Some("hold")
+    assert r.points[0].time == sec(19.8) && r.points[1].time == sec(19.8).add(tempo.Time { ticks: 23030 }) && r.points[1].rate == SLOWEST
+    let again = after(out, reverse(out, steady(), mut fresh(), "a", "media-a")?)?
+    assert look(again) == look(s) && again.tracks.overlay[0].clips[0].retime is .None
+    // With nothing left it is that picture only.
+    s.tracks.main.clips[0].trim_start = sec(0.0)
+    s.tracks.overlay[0].clips[0].trim_start = sec(4.0)
+    s.tracks.overlay[0].clips[0].trim_end = sec(15.0)
+    let last = after(s, reverse(s, steady(), mut fresh(), "a", "back")?)?.tracks.overlay[0].clips[0].clone()
+    assert last.duration == sec(1.0) && last.trim_start == sec(19.99) && last.retime is .Some(slow) && slow.rate == SLOWEST && slow.points.is_empty()
+}
+
+test "a part of a compound clip gets shorter and still fades over all of it" {
+    let s = faded()
+    let fade: Vec<project.Keyframe> = [project.Keyframe { id: "k1", time: sec(0.0), value: .Number(1.0) }, project.Keyframe { id: "k2", time: sec(1.0), value: .Number(0.0) }]
+    s.tracks.overlay[0].clips[0].animations = [project.Animation { path: "opacity", channels: .One(project.Channel { keys: move fade }) }]
+    s.tracks.overlay[0].clips[0].content = .Compound { scene: "in", angle: .None }
+    s.tracks.main.clips[0].content = .Compound { scene: "in", angle: .None }
+    s.tracks.main.clips[0].trim_start = sec(15.0)
+    s.tracks.main.clips[0].trim_end = sec(1.0)
+    s.tracks.overlay[0].clips[0].trim_start = sec(19.0)
+    s.tracks.overlay[0].clips[0].trim_end = sec(0.0)
+    let slid = fine_trim(project_of(s.clone()), "s", steady(), mut fresh(), "a", .Slip, -1, true)?
+    assert slid.edits.len() > 0
+    s.tracks.overlay[0].clips[0].source_duration = .Some(sec(19.5))
+    let out = after(s, fine_trim(project_of(s.clone()), "s", steady(), mut fresh(), "a", .Slip, -6, true)?.edits.clone())?
+    let x = out.tracks.overlay[0].clips[0].clone()
+    assert x.duration == sec(0.7) && x.trim_start == sec(18.8)
+    let times: Vec<str> = []
+    for a in x.animations { a.each_channel { channel => for k in channel.keys { times.push(show(k.time)) } } }
+    assert times == ["0", "0.7"]
+}
+
 test "a slide stops when its transition goes" {
     let s = faded()
     let keys: Vec<project.Keyframe> = [project.Keyframe { id: "k1", time: sec(0.0), value: .Number(1920.0) }, project.Keyframe { id: "k2", time: sec(1.0), value: .Number(0.0) }]
@@ -124,4 +167,103 @@ test "a clip goes on following the parts of a split clip" {
     assert left.tracks.overlay[0].clips[0].animations[0].channels is .One(channel) && channel.follow is .Some(f) && f.to == ["n1"]
     let gone = after(out, delete(out, steady(), mut fresh(), ["a", "n1"])?)?
     assert gone.tracks.overlay[0].clips[0].links.attached.is_none()
+}
+
+/// A straight way from one value to another, for the whole clip or a part of it.
+priv fn way(path: str, from: f64, to: f64, seconds: f64) -> project.Animation {
+    let keys: Vec<project.Keyframe> = [
+        project.Keyframe { id: "k1", time: sec(0.0), value: .Number(from), segment: .Some("linear") }
+        project.Keyframe { id: "k2", time: sec(seconds), value: .Number(to), segment: .Some("linear") }
+    ]
+    project.Animation { path: path.clone(), channels: .One(project.Channel { keys: move keys }) }
+}
+
+/// The values of the keys of `path`, to 3 places.
+priv fn values(c: project.Clip, path: str) -> str {
+    let out: Vec<str> = []
+    for a in c.animations {
+        if a.path != path { continue }
+        a.each_channel { channel => for k in channel.keys { if k.value is .Number(x) { out.push(rounded(x)) } } }
+    }
+    std.text.join(out, " ")
+}
+
+priv fn setting(c: project.Clip, key: str) -> str { rounded(c.params.number(key) ?? -9.0) }
+
+priv fn rounded(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, 3)
+    out
+}
+
+test "a transition starts from how the clip before it looks at its new end" {
+    let s = faded()
+    // It grows to twice its size over its 4 s, goes to the right and fades to a half.
+    s.tracks.main.clips[0].animations = [way("transform.scaleX", 1.0, 2.0, 4.0), way("transform.positionX", 0.0, 1200.0, 4.0), way("opacity", 1.0, 0.0, 8.0)]
+    // The part zooms in, slides out and fades, from its last frame.
+    let x = s.tracks.overlay[0].clips[0].clone()
+    let at = 4.0 - 1.0 / 30.0
+    x.params.set("transform.scaleX", .Number(1.0 + at / 4.0))
+    x.params.set("transform.scaleY", .Number(3.0))
+    x.animations = [
+        way("transform.scaleX", 1.0 + at / 4.0, 2.0 * (1.0 + at / 4.0), 1.0), way("transform.positionX", 300.0 * at, 300.0 * at - 1920.0, 1.0)
+        way("opacity", 1.0 - at / 8.0, 0.0, 1.0)
+    ]
+    s.tracks.overlay[0].clips[0] = move x
+    let out = after(s, trim_end(s, closing(.Main), mut fresh(), ["a"], sec(-1.0))?)?
+    let part = out.tracks.overlay[0].clips[0].clone()
+    assert look(out) == "video v: x 3-4 +3\nmain m: a 0-3, b 3-7"
+    assert setting(part, "transform.scaleX") == "1.742" && values(part, "transform.scaleX") == "1.742 3.483"
+    assert setting(part, "transform.positionX") == "890" && values(part, "transform.positionX") == "890 -1030"
+    assert setting(part, "opacity") == "0.629" && values(part, "opacity") == "0.629 0"
+    // What the clip before says nothing new about stays.
+    assert setting(part, "transform.scaleY") == "3" && part.params.get_view("volume").is_none()
+    // The same end in two parts, or somewhere else, looks the same.
+    let cut = after(s, split(s, steady(), mut fresh(), ["a"], sec(2.0), .Both)?)?
+    assert cut.tracks.overlay[0].clips[0].params == s.tracks.overlay[0].clips[0].params
+    assert values(cut.tracks.overlay[0].clips[0], "opacity") == values(s.tracks.overlay[0].clips[0], "opacity")
+}
+
+priv fn set(id: str, key: str, move value: project.Value) -> project.Edit { project.Edit.set_param("s", id, key, .Some(move value)) }
+
+/// The part of the transition after the person or the agent of `how` made `edits`.
+priv fn part_after(s: project.Scene, how: How, move edits: Vec<project.Edit>) -> project.Clip needs { std.test.Asserts } fails { project.Refused } {
+    after(s, with_looks(project_of(s.clone()), how, move edits))?.tracks.overlay[0].clips[0].clone()
+}
+
+test "a setting of the clip before a cut goes on in the transition" {
+    let s = faded()
+    s.tracks.overlay[0].clips[0].animations = [way("opacity", 1.0, 0.0, 1.0)]
+    let half = part_after(s, steady(), [set("a", "opacity", .Number(0.5))])?
+    assert setting(half, "opacity") == "0.5" && values(half, "opacity") == "0.5 0"
+    // It showed nothing, and now it shows.
+    s.tracks.main.clips[0].params.set("opacity", .Number(0.0))
+    s.tracks.overlay[0].clips[0].animations = [way("opacity", 0.0, 0.0, 1.0)]
+    let shown = part_after(s, steady(), [set("a", "opacity", .Number(1.0))])?
+    assert setting(shown, "opacity") == "1" && values(shown, "opacity") == "1 0"
+    // Keyframes count by where they are on the last frame.
+    let keys = project.Edit.set_clip("s", "a", .Animation(project.AnimationChange { path: "opacity", channels: .Some(way("opacity", 0.0, 1.0, 2.0).channels.clone()) }))
+    assert values(part_after(s, steady(), [move keys])?, "opacity") == "1 0"
+    // Only the clip after the cut, or something a part doesn't take over.
+    assert with_looks(project_of(s.clone()), steady(), [set("b", "opacity", .Number(0.5)), set("a", "color", .Text("#ffffff"))]).len() == 2
+}
+
+test "motion blur goes on in the transition, unless the part has its own" {
+    let s = faded()
+    let blurs = part_after(s, steady(), [set("a", "motionBlur", .Flag(true))])?
+    assert blurs.params.flag("motionBlur") == .Some(true)
+    s.tracks.main.clips[0].params.set("motionBlur", .Flag(true))
+    s.tracks.overlay[0].clips[0].params.set("motionBlur", .Flag(true))
+    assert part_after(s, steady(), [set("a", "motionBlur", .Flag(false))])?.params.flag("motionBlur") == .Some(false)
+    // The same edits give the part itself a value, or the clip before keeps the one it has.
+    assert part_after(s, steady(), [set("a", "motionBlur", .Flag(false)), set("x", "motionBlur", .Flag(true))])?.params.flag("motionBlur") == .Some(true)
+    s.tracks.overlay[0].clips[0].params.set("motionBlur", .Flag(false))
+    assert part_after(s, steady(), [set("a", "opacity", .Number(0.5))])?.params.flag("motionBlur") == .Some(false)
+    // An agent leaves alone what a person set there, and nobody changes a locked part.
+    s.tracks.overlay[0].clips[0].agent_id = .Some("b~crossfade")
+    s.tracks.overlay[0].clips[0].human_fields = .Some(["params.opacity"])
+    let by_agent = part_after(s, How { by: .Agent, ..steady() }, [set("a", "opacity", .Number(0.5)), set("a", "motionBlur", .Flag(false))])?
+    assert setting(by_agent, "opacity") == "-9" && by_agent.params.flag("motionBlur") == .Some(false)
+    s.tracks.overlay[0].locked = true
+    assert with_looks(project_of(s.clone()), steady(), [set("a", "opacity", .Number(0.5))]).len() == 1
 }

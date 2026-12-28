@@ -22,7 +22,7 @@ test "the name field renames the selected clip in one step, with accents, Chines
     assert p.type_name(1, "剪辑🎬")
     assert p.app.scene().clip("c1") is .Some(c) && c.name == "Opening baru é剪辑🎬"
     p.press(tool("undo"))
-    assert p.app.scene().clip("c1") is .Some(c) && c.name == "Opening" && p.app.h.undo_label().is_none()
+    assert p.app.scene().clip("c1") is .Some(c) && c.name == "Opening" && p.app.work.undo_label().is_none()
 }
 
 test "a space at the end of a name stays while typing" {
@@ -57,7 +57,7 @@ test "a dropped file becomes a clip where it was dropped, once it is open" {
     p.opened(7, "video", TRIP)
     assert p.app.clips == 11 && p.new_one() == ("trip.webm", 17500)
     let id = p.picked()
-    assert p.app.scene().clip(id) is .Some(c) && c.duration.ticks == 480000 && c.source_duration == .Some(clock.MediaTime { ticks: 480000 })
+    assert p.app.scene().clip(id) is .Some(c) && c.duration.ticks == 480000 && c.source_duration == .Some(tempo.Time { ticks: 480000 })
     assert p.shows(lane(1).child("clips").child("clip $id").child("film").child("row").child("p0"))
     p.opened(7, "video", TRIP)
     assert p.app.clips == 11
@@ -82,7 +82,7 @@ test "a file that opens after another project was opened stays out" {
     p.drop_file(7, "trip.webm", SIDE + 700.0, DOWN + 45.0)
     p.tell_project(nested("s"))
     p.opened(7, "video", TRIP)
-    assert p.app.clips == 3 && p.app.h.undo_label().is_none()
+    assert p.app.clips == 3 && p.app.work.undo_label().is_none()
 }
 
 test "a file finds a place when its track is not there any more" {

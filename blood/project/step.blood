@@ -1,0 +1,198 @@
+/// A step: the edits one writer made as one thing, with what it saw them replace. Several writers (a
+/// person, a second tab, an agent) change one project by sending steps to one log, which puts them in
+/// an order (`log.blood`); each writer follows that order (`client.blood`).
+///
+/// What a step means when it meets another writer's change:
+///
+/// - `back` holds, for each edit, the edit that takes it back as the writer saw it: the old name, the
+///   clip that was removed. That is what the step says it replaces.
+/// - A step is judged by that alone, per field or per thing. Never by how many steps came in between:
+///   a writer is not stopped because another one changed something else.
+/// - `.Strict`: when an edit would replace something else than `back` says, the step is refused with
+///   `Refused.Changed`, which names the field. `.Forced`: it is applied, and the answer names what it wrote over.
+/// - A thing that is gone (the clip, track, note, scene, effect an edit names) refuses the step in both
+///   modes. So does an id that is taken.
+/// - A step is applied whole or not at all, in both modes: half of a split is worse than none.
+/// - Where a new thing goes in its list (`hint`, `before`, `at`) is no part of the judgement.
+namespace project
+
+@derive(Copy, Eq, Show)
+pub enum Mode { Strict, Forced }
+
+/// Why a writer made a step.
+@derive(Eq, Show)
+pub enum Origin {
+    Fresh
+    /// It takes back the writer's step with this id.
+    Undo { of: str }
+    /// It does the writer's step with this id again.
+    Redo { of: str }
+}
+
+pub struct Step {
+    /// Who made it: one name for each open page or agent, so two tabs of one person are two writers.
+    pub writer: str
+    /// The writer's own count, from 1 and without gaps. Writer and count are the step's id: a step that is
+    /// sent twice is taken once.
+    pub seq: u64
+    /// The number of the last step of the log the writer had seen. Only to tell it what happened since.
+    pub base: u64 = 0
+    /// For the person: "Trim clip".
+    pub label: str = ""
+    pub mode: Mode = .Strict
+    pub origin: Origin = .Fresh
+    pub edits: Vec<Edit> = []
+    /// The edits that take it back, in the order to apply them: the last edit's first.
+    pub back: Vec<Edit> = []
+}
+
+pub fn step_id(writer: str, seq: u64) -> str { "$writer#$seq" }
+
+pub fn Step.id(s: Step) -> str { step_id(s.writer, s.seq) }
+
+pub fn Step.json(s: Step) -> str { step_text(s, edits_text(s.edits), edits_text(s.back)) }
+
+/// Why a step was not applied: its edit number `at`. For `.Changed`, `now` is the JSON of the edit that
+/// would take that edit back today, so it holds what is there now.
+@derive(Eq, Show)
+pub struct StepRefused { pub at: u64, pub why: Refused, pub now: str = "" }
+
+pub fn StepRefused.message(r: StepRefused) -> str { r.why.message() }
+
+/// Something a forced step wrote over, or a strict one met: `what` for a person, `thing` to find who changed it.
+priv struct Met { what: str, thing: str }
+
+priv struct Applied { back: Vec<Edit>, over: Vec<Met> }
+
+/// What each edit is expected to replace, as bare text: `out[i]` is for the edit `i`. `back` is in the order to apply.
+priv fn was_of(back: Vec<Edit>) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = back.len()
+    for i in 0..n { out.push(bare_text(back[n - 1 - i])) }
+    out
+}
+
+/// Applies the edits as one step, all or none. `was[i]` is the bare text of what the edit `i` should replace;
+/// a forced step may leave `was` empty and is then told nothing of what it wrote over.
+priv fn apply_step(mut p: Project, move edits: Vec<Edit>, was: Vec<str>, mode: Mode) -> Applied fails { StepRefused } {
+    let back: Vec<Edit> = []
+    let over: Vec<Met> = []
+    let refused: Option<StepRefused> = .None
+    let i: u64 = 0
+    if mode is .Strict && was.len() != edits.len() { refused = .Some(StepRefused { at: 0, why: .NoWas }) }
+    for edit in move edits {
+        if refused.is_some() { continue }
+        match try apply_read(mut p, move edit) {
+            .Ok(undo) => {
+                if i < was.len() {
+                    if bare_text(undo) != was[i] {
+                        if mode is .Strict {
+                            refused = .Some(StepRefused { at: i, why: .Changed { what: undo.what() }, now: undo.json() })
+                        } else {
+                            over.push(Met { what: undo.what(), thing: undo.thing() })
+                        }
+                    }
+                }
+                back.push(move undo)
+            }
+            .Err(why) => refused = .Some(StepRefused { at: i, why }),
+        }
+        i += 1
+    }
+    back.reverse()
+    if move refused is .Some(why) {
+        take_back(mut p, move back)
+        fail why
+    }
+    Applied { back, over }
+}
+
+/// Applies edits that undo what was just done. They fit by how they were made.
+priv fn take_back(mut p: Project, move back: Vec<Edit>) {
+    for undo in move back {
+        match try apply_read(mut p, move undo) { .Ok(_) => {}, .Err(_) => { assert false } }
+    }
+}
+
+/// The thing an edit changes, to tell two edits of one thing: `clip "c1" in "s1"`.
+pub fn Edit.thing(e: Edit) -> str {
+    match e {
+        .InsertScene { scene, .. } => "scene \"${scene.view().id}\"",
+        .RemoveScene { id } => "scene \"$id\"",
+        .ReplaceScene { id, .. } => "scene \"$id\"",
+        .SetSettings { .. } => "the project's settings",
+        .In { scene, edit } => match edit {
+            .InsertClip { clip, .. } => "clip \"${clip.view().id}\" in \"$scene\"",
+            .RemoveClip { id, .. } => "clip \"$id\" in \"$scene\"",
+            .ReplaceClip { id, .. } => "clip \"$id\" in \"$scene\"",
+            .MoveClip { id, .. } => "clip \"$id\" in \"$scene\"",
+            .SetClip { id, .. } => "clip \"$id\" in \"$scene\"",
+            .InsertTrack { track, .. } => "track \"${track.view().id}\" in \"$scene\"",
+            .RemoveTrack { id } => "track \"$id\" in \"$scene\"",
+            .ReplaceTrack { id, .. } => "track \"$id\" in \"$scene\"",
+            .MoveTrack { id, .. } => "track \"$id\" in \"$scene\"",
+            .SetTrack { id, .. } => "track \"$id\" in \"$scene\"",
+            .InsertNote { note, .. } => "note \"${note.view().key}\" in \"$scene\"",
+            .RemoveNote { id } => "note \"$id\" in \"$scene\"",
+            .ReplaceNote { id, .. } => "note \"$id\" in \"$scene\"",
+            .SetScene { .. } => "scene \"$scene\"",
+        },
+    }
+}
+
+/// The part of the thing an edit changes: "name", `effect "e1"`. Empty when it is the whole thing.
+pub fn Edit.part(e: Edit) -> str {
+    let .In { edit, .. } = e else { return "" }
+    match edit {
+        .MoveClip { .. } => "track",
+        .MoveTrack { .. } => "place",
+        .SetClip { change, .. } => match change {
+            .Name(_) => "name",
+            .Start(_) => "start",
+            .Duration(_) => "duration",
+            .TrimStart(_) => "trim at the start",
+            .TrimEnd(_) => "trim at the end",
+            .SourceDuration(_) => "length of the media",
+            .Hidden(_) => "hidden",
+            .Locked(_) => "locked",
+            .SourceAudio(_) => "sound of the video",
+            .Group(_) => "group",
+            .AgentId(_) => "agent's name",
+            .HumanFields(_) => "list of a person's changes",
+            .TransitionOf(_) => "transition",
+            .TransitionFrom(_) => "transition",
+            .CaptionOf(_) => "caption link",
+            .Attached(_) => "attachment",
+            .Retime(_) => "speed",
+            .Content(_) => "content",
+            .Param(to) => "setting \"${to.key}\"",
+            .Animation(to) => "keyframes of \"${to.path}\"",
+            .Effect(_) => "effects",
+            .Mask(_) => "masks",
+            .Key { path, .. } => "keyframes of \"$path\"",
+        },
+        .SetTrack { change, .. } => match change {
+            .Name(_) => "name",
+            .Muted(_) => "muted",
+            .Hidden(_) => "hidden",
+            .Locked(_) => "locked",
+            .AudioFx(_) => "effects on the sound",
+        },
+        .SetScene { change } => match change {
+            .Name(_) => "name",
+            .Kind(_) => "kind",
+            .Space(_) => "space",
+            .Canvas(_) => "frame size",
+            .Origin(_) => "origin",
+            .Angles(_) => "angles",
+            .Template(_) => "template",
+        },
+        _ => "",
+    }
+}
+
+/// For a person: `the name of clip "c1" in "s1"`.
+pub fn Edit.what(e: Edit) -> str {
+    let part = e.part()
+    if part.is_empty() { e.thing() } else { "the $part of ${e.thing()}" }
+}

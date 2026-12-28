@@ -1,27 +1,43 @@
 /// Changes to the fields of a clip, a track and a scene. Setting one gives back the change that undoes it.
+/// A change names one field or one item of a list, so two writers who change different things of a clip
+/// don't meet.
 namespace project
 
 pub enum ClipChange {
     Name { to: str }
-    Start { to: clock.MediaTime }
-    Duration { to: clock.MediaTime }
-    TrimStart { to: clock.MediaTime }
-    TrimEnd { to: clock.MediaTime }
-    SourceDuration { to: Option<clock.MediaTime> }
+    Start { to: tempo.Time }
+    Duration { to: tempo.Time }
+    TrimStart { to: tempo.Time }
+    TrimEnd { to: tempo.Time }
+    SourceDuration { to: Option<tempo.Time> }
     Hidden { to: bool }
     Locked { to: bool }
     SourceAudio { to: bool }
     Group { to: Option<str> }
     AgentId { to: Option<str> }
     HumanFields { to: Option<Vec<str>> }
-    Links { to: Links }
+    TransitionOf { to: Option<str> }
+    TransitionFrom { to: Option<str> }
+    CaptionOf { to: Option<str> }
+    Attached { to: Option<Attachment> }
     Retime { to: Option<Retime> }
     Content { to: Content }
-    Effects { to: Vec<Effect> }
-    Masks { to: Vec<Mask> }
     Param { to: ParamChange }
-    /// The keyframes of one setting.
+    /// All keyframes of one setting.
     Animation { to: AnimationChange }
+    Effect { edit: ItemEdit<Effect> }
+    Mask { edit: ItemEdit<Mask> }
+    /// One keyframe of the setting `path`; `part` names the channel of a value with parts.
+    Key { path: str, part: Option<str>, edit: ItemEdit<Keyframe> }
+}
+
+/// One item of a list, by its id. A new one goes before the item `before`, or to the end when that is
+/// not there (any more).
+pub enum ItemEdit<T> {
+    Insert { item: T, before: Option<str> }
+    Remove { id: str }
+    /// The new item may have another id.
+    Replace { id: str, item: T }
 }
 
 /// `.None` takes the setting away. A new one goes to `at`, or to the end.
@@ -48,7 +64,7 @@ pub enum SceneChange {
     Template { to: Option<Template> }
 }
 
-priv fn change_clip(mut c: Clip, move change: ClipChange) -> ClipChange {
+priv fn change_clip(mut c: Clip, move change: ClipChange) -> ClipChange fails { Refused } {
     match move change {
         .Name(to) => .Name(std.mem.replace(mut c.name, move to)),
         .Start(to) => .Start(std.mem.replace(mut c.start, to)),
@@ -62,18 +78,104 @@ priv fn change_clip(mut c: Clip, move change: ClipChange) -> ClipChange {
         .Group(to) => .Group(std.mem.replace(mut c.group, move to)),
         .AgentId(to) => .AgentId(std.mem.replace(mut c.agent_id, move to)),
         .HumanFields(to) => .HumanFields(std.mem.replace(mut c.human_fields, move to)),
-        .Links(to) => .Links(std.mem.replace(mut c.links, move to)),
+        .TransitionOf(to) => .TransitionOf(std.mem.replace(mut c.links.transition_of, move to)),
+        .TransitionFrom(to) => .TransitionFrom(std.mem.replace(mut c.links.transition_from, move to)),
+        .CaptionOf(to) => .CaptionOf(std.mem.replace(mut c.links.caption_of, move to)),
+        .Attached(to) => .Attached(std.mem.replace(mut c.links.attached, move to)),
         .Retime(to) => .Retime(std.mem.replace(mut c.retime, move to)),
         .Content(to) => .Content(std.mem.replace(mut c.content, move to)),
-        .Effects(to) => .Effects(std.mem.replace(mut c.effects, move to)),
-        .Masks(to) => .Masks(std.mem.replace(mut c.masks, move to)),
         .Param(to) => {
             let ParamChange { key, value, at } = move to
             let (was, index) = swap_param(mut c.params, key, move value, at ?? std.u64.MAX)
-            .Param(ParamChange { key, value: move was, at: .Some(index) })
+            // Taking away a setting that isn't there leaves no place to put it back.
+            .Param(ParamChange { key, value: move was, at: if index == std.u64.MAX { .None } else { .Some(index) } })
         }
         .Animation(to) => .Animation(change_animation(mut c.animations, move to)),
+        .Effect(edit) => {
+            let ids: Vec<str> = [e.id.clone() for e in c.effects]
+            let new = effect_id(edit)
+            .Effect(change_item(mut c.effects, ids, move new, move edit)?)
+        }
+        .Mask(edit) => {
+            let ids: Vec<str> = [m.id.clone() for m in c.masks]
+            let new = mask_id(edit)
+            .Mask(change_item(mut c.masks, ids, move new, move edit)?)
+        }
+        .Key { path, part, edit } => {
+            let i = c.animations.find_index({ a => a.path == path }) ?? fail .NoItem { id: path }
+            let undo = change_key(mut c.animations[i], part, move edit)?
+            .Key { path, part, edit: move undo }
+        }
     }
+}
+
+priv fn effect_id(e: ItemEdit<Effect>) -> Option<str> {
+    match e { .Insert { item, .. } => .Some(item.id.clone()), .Replace { item, .. } => .Some(item.id.clone()), .Remove { .. } => .None }
+}
+priv fn mask_id(e: ItemEdit<Mask>) -> Option<str> {
+    match e { .Insert { item, .. } => .Some(item.id.clone()), .Replace { item, .. } => .Some(item.id.clone()), .Remove { .. } => .None }
+}
+priv fn key_id(e: ItemEdit<Keyframe>) -> Option<str> {
+    match e { .Insert { item, .. } => .Some(item.id.clone()), .Replace { item, .. } => .Some(item.id.clone()), .Remove { .. } => .None }
+}
+
+/// Changes one item of `items`, whose ids are `ids`. `new` is the id of the item that comes in.
+priv fn change_item<T: std.Storable>(mut items: Vec<T>, ids: Vec<str>, move new: Option<str>, move edit: ItemEdit<T>) -> ItemEdit<T> fails { Refused } {
+    match move edit {
+        .Insert { item, before } => {
+            let id = new ?? fail .NoId
+            if ids.contains(id) { fail .IdTaken { id } }
+            let at = if before is .Some(next) { ids.find_index({ x => x == next }) ?? ids.len() } else { ids.len() }
+            insert_at(mut items, at, move item)
+            .Remove { id }
+        }
+        .Remove { id } => {
+            let at = ids.find_index({ x => x == id }) ?? fail .NoItem { id }
+            let old = items.try_remove(at) ?? fail .NoItem { id }
+            .Insert { item: move old, before: if at + 1 < ids.len() { .Some(ids[at + 1].clone()) } else { .None } }
+        }
+        .Replace { id, item } => {
+            let at = ids.find_index({ x => x == id }) ?? fail .NoItem { id }
+            let now = new ?? fail .NoId
+            if now != id && ids.contains(now) { fail .IdTaken { id: now } }
+            .Replace { id: now, item: std.mem.replace(mut items[at], move item) }
+        }
+    }
+}
+
+/// Changes one keyframe of the animation. Its channels are taken out for that and put back.
+priv fn change_key(mut a: Animation, part: Option<str>, move edit: ItemEdit<Keyframe>) -> ItemEdit<Keyframe> fails { Refused } {
+    let channels = std.mem.replace(mut a.channels, .Json(""))
+    match move channels {
+        .One(channel) => {
+            let one = move channel
+            let done = if part.is_some() { try wrong_part(a.path, move edit) } else { try change_keys(mut one, move edit) }
+            a.channels = .One(move one)
+            match move done { .Ok(undo) => undo, .Err(why) => fail why }
+        }
+        .Parts(parts) => {
+            let all = move parts
+            let found: Option<u64> = if part is .Some(name) { all.find_index({ p => p.name == name }) } else { .None }
+            let done = if found is .Some(j) { try change_keys(mut all[j].channel, move edit) } else { try wrong_part(a.path, move edit) }
+            a.channels = .Parts(move all)
+            match move done { .Ok(undo) => undo, .Err(why) => fail why }
+        }
+        .Json(text) => {
+            a.channels = .Json(move text)
+            fail .NoItem { id: a.path.clone() }
+        }
+    }
+}
+
+priv fn wrong_part(path: str, move edit: ItemEdit<Keyframe>) -> ItemEdit<Keyframe> fails { Refused } {
+    let _ = move edit
+    fail .NoItem { id: path.clone() }
+}
+
+priv fn change_keys(mut c: Channel, move edit: ItemEdit<Keyframe>) -> ItemEdit<Keyframe> fails { Refused } {
+    let ids: Vec<str> = [k.id.clone() for k in c.keys]
+    let new = key_id(edit)
+    change_item(mut c.keys, ids, move new, move edit)?
 }
 
 priv fn change_animation(mut animations: Vec<Animation>, move change: AnimationChange) -> AnimationChange {

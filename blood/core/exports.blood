@@ -1,0 +1,47 @@
+/// The functions of `core.wasm`. The handle is a `std.hot` box holding one `Session`.
+///
+/// A host calls `core_call` with the bytes of a call, then `core_answer` with room for as many bytes
+/// as `core_call` said. `web/host/module.js` does that.
+namespace core.wasm
+
+@export("core_format")
+pub fn format() -> u32 { core.FORMAT.to_u32() }
+
+@export("core_open")
+pub fn open() -> u64 { std.hot.box_new<core.Session>(core.Session.new()) }
+
+@export("core_close")
+pub fn close(handle: u64) { std.hot.box_drop<core.Session>(handle) }
+
+/// Answers the length of the answer.
+@export("core_call")
+pub fn call(handle: u64, data: [u8]) -> u32 {
+    let s = std.hot.box_take<core.Session>(handle)
+    let n = s.call(data)
+    std.hot.box_put<core.Session>(handle, move s)
+    n.to_u32()
+}
+
+/// Copies the answer of the last call out. 0 when `out` is too short.
+@export("core_answer")
+pub fn answer(handle: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<core.Session>(handle)
+    let n = s.answer(mut out)
+    std.hot.box_put<core.Session>(handle, move s)
+    n.to_u32()
+}
+
+/// The entry. It runs every function once on a throwaway session when `keep` is 1. A function for
+/// checks only does not belong in this package: every `@export` of a package is in its module,
+/// whatever the entry reaches. The checks have `corecheck`.
+@export("core_root")
+pub fn root(keep: u32) -> u32 {
+    if keep == 1 {
+        let h = open()
+        let _ = call(h, "{}")
+        let out: Vec<u8> = []
+        let _ = answer(h, mut out)
+        close(h)
+    }
+    keep + format()
+}

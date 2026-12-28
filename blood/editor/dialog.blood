@@ -42,7 +42,7 @@ fn Editor.dialog_text(mut s: Editor, text: str) {
 /// Gives the track its new name and closes the dialog. A blank name changes nothing.
 fn Editor.name_track(mut s: Editor) {
     let d = std.mem.take(mut s.dialog) ?? return
-    let edits = try timeline.rename_track(s.p.scenes[s.here], d.track, d.text)
+    let edits = try timeline.rename_track(s.work.project.scenes[s.here], d.track, d.text)
     s.settle("Rename track", move edits)
 }
 

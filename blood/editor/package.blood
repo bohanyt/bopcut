@@ -5,7 +5,7 @@ Package {
     entry: "editor.wasm.root"
     caps: []
     deps: [
-        Dep { name: "clock" },
+        Dep { name: "tempo" },
         Dep { name: "project" },
         Dep { name: "timeline" },
         Dep { name: "ui", allow_ffi: true },

@@ -72,7 +72,7 @@ priv fn position_at(stage: Stage, c: project.Clip, path: str, local: f64) -> f64
 /// The slide that `c` is in: as the part that leaves, or as the clip that comes.
 priv fn slide_of(stage: Stage, c: project.Clip, path: str, local: f64) -> Option<Slide> {
     if c.links.transition_of is .Some(into) { return slide_in(c, stage.scene.clip(into)?, true, path, stage.canvas) }
-    let time = whole_tick(c.start.ticks.to_f64() + local)
+    let time = tempo.Time.nearest(c.start.ticks.to_f64() + local)
     let found: Option<Slide> = .None
     each_playing(stage, time) { _, part => if found is .None && part.links.transition_of is .Some(into) && into == c.id { found = slide_in(part, c, false, path, stage.canvas) } }
     found
@@ -80,7 +80,7 @@ priv fn slide_of(stage: Stage, c: project.Clip, path: str, local: f64) -> Option
 
 /// Runs `f` on the clips that play at `time`, in drawing order: main first, then from the lowest overlay up.
 /// Sounds are left out, hidden clips are not.
-priv fn each_playing(stage: Stage, time: clock.MediaTime, f: (project.TrackPlace, project.Clip) -> ()) {
+priv fn each_playing(stage: Stage, time: tempo.Time, f: (project.TrackPlace, project.Clip) -> ()) {
     let overlays = stage.scene.tracks.overlay.len()
     for n in 0..overlays + 1 {
         let place: project.TrackPlace = if n == 0 { .Main } else { .Overlay(overlays - n) }

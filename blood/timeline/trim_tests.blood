@@ -68,7 +68,7 @@ test "a split shares out the media" {
     assert b.trim_end == sec(18.0) && right.trim_end == sec(16.0)
     assert b.params.number("fadeIn") == .Some(0.5) && b.params.number("fadeOut") == .Some(0.0)
     assert right.params.number("fadeIn") == .Some(0.0) && right.params.number("fadeOut") == .Some(0.25)
-    assert b.agent_id.is_some() && right.agent_id.is_none() && right.group == .Some("g") && right.name == "b"
+    assert b.agent_id.is_some() && right.agent_id == .Some("n1") && right.group == .Some("g") && right.name == "b"
     assert split(s, steady(), mut fresh(), ["a", "b"], sec(2.0), .Both)?.is_empty()
 }
 

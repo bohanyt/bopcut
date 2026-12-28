@@ -58,13 +58,7 @@ pub fn Editor.wide_time(s: Editor, text: str, look: TextStyle) -> f32 {
 }
 
 /// A time as minutes, seconds and tenths, with hours when there are any.
-fn clock_text(at: i64) -> str {
-    let tenths = at * 10 / SECOND
-    let sec = tenths / 10
-    let hours = sec / 3600
-    let min = sec / 60 % 60
-    let start = if hours > 0 { "$hours:${two(min)}" } else { "$min" }
-    "$start:${two(sec % 60)}.${tenths % 10}"
-}
+fn clock_text(at: i64) -> str { time(at).text(.Tenths, tempo.Rate.USUAL) }
 
+/// With a zero before a number of one digit.
 priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }

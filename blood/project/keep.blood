@@ -1,0 +1,94 @@
+/// What a host keeps outside this memory, so that a writer or a log can start again where it was: the
+/// history as JSON, the counts of a writer, the counts a log answered.
+namespace project
+
+pub const HISTORY_FORMAT: i64 = 1
+
+/// The edits of a JSON list, as `Edit.json` writes each.
+pub fn Edit.parse_all(text: str) -> Vec<Edit> fails { BadStep } {
+    read_edits_text(text) catch { damage => fail BadStep { why: damage.message() } }
+}
+
+/// The count the writer's next step gets.
+pub fn Client.next(c: Client) -> u64 { c.next }
+
+/// A writer that starts again counts on from where it was, so that no two of its steps share an id.
+pub fn Client.count_from(mut c: Client, next: u64) { if next > c.next { c.next = next } }
+
+/// Nothing waits for the log and no step is open: the project is as the log has it at `seen`.
+pub fn Client.quiet(c: Client) -> bool { c.waiting.is_empty() && c.open.is_none() }
+
+/// Every writer the log answered, with the count of its last answered step, in the order of the names.
+pub fn Log.writers(l: Log) -> Vec<(str, u64)> {
+    let out = l.answered.entries()
+    out.sort_by({ a, b => std.text.cmp(a.0, b.0) })
+    out
+}
+
+/// The history as JSON. `History.parse` gives it back; steps apply as they did before.
+pub fn History.json(h: History) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"v\":$HISTORY_FORMAT")
+    kept_json(mut out, "done", h.done)
+    kept_json(mut out, "undone", h.undone)
+    kept_json(mut out, "skipped", h.skipped)
+    out.push_byte('}')
+    out.into_str_lossy()
+}
+
+priv fn kept_json(mut out: std.bytes.Bytes, name: str, list: Vec<Kept>) {
+    out.push_str(",\"$name\":[")
+    for i in 0..list.len() {
+        if i > 0 { out.push_byte(',') }
+        out.push_str("{\"id\":")
+        out.push_bytes(text_json(list[i].id))
+        out.push_str(",\"label\":")
+        out.push_bytes(text_json(list[i].label))
+        out.push_str(",\"edits\":")
+        out.push_str(list[i].edits)
+        out.push_str(",\"back\":")
+        out.push_str(list[i].back)
+        out.push_byte('}')
+    }
+    out.push_byte(']')
+}
+
+pub fn History.parse(text: str) -> History fails { BadStep } {
+    let doc = std.json.Doc.parse(text) catch { bad => fail BadStep { why: "this is not JSON (byte ${bad.at})" } }
+    let n = doc.root()
+    let v = whole_of(n, "v") ?? fail BadStep { why: "\"v\" is missing" }
+    if v > HISTORY_FORMAT { fail BadStep { why: "this history is from a newer version of the editor (format $v, up to $HISTORY_FORMAT can be read)" } }
+    let h = History {}
+    h.done = read_kept(n, "done")?
+    h.undone = read_kept(n, "undone")?
+    h.skipped = read_kept(n, "skipped")?
+    h
+}
+
+priv fn whole_of(n: std.json.DocNode, key: str) -> Option<i64> {
+    let at = n.get(key) ?? return .None
+    at.as_i64()
+}
+
+priv fn text_of(n: std.json.DocNode, key: str) -> str fails { BadStep } {
+    let at = n.get(key) ?? fail BadStep { why: "\"$key\" is missing" }
+    at.as_str() ?? fail BadStep { why: "\"$key\" has to be a text" }
+}
+
+/// The JSON list under `key`, as it stands there.
+priv fn list_of(n: std.json.DocNode, key: str) -> str fails { BadStep } {
+    let at = n.get(key) ?? fail BadStep { why: "\"$key\" is missing" }
+    if !at.is_array() { fail BadStep { why: "\"$key\" has to be a list" } }
+    raw_json(at)
+}
+
+priv fn read_kept(n: std.json.DocNode, name: str) -> Vec<Kept> fails { BadStep } {
+    let out: Vec<Kept> = []
+    let list = n.get(name) ?? return out
+    if !list.is_array() { fail BadStep { why: "\"$name\" has to be a list" } }
+    let items = list.elems()
+    while items.next(list) is .Some(at) {
+        out.push(Kept { id: text_of(at, "id")?, label: text_of(at, "label")?, edits: list_of(at, "edits")?, back: list_of(at, "back")? })
+    }
+    out
+}

@@ -3,12 +3,12 @@ namespace project
 /// A note on the timeline, or a plain bookmark when it has no text.
 pub struct Note {
     /// A note whose file names no time is dropped by `repaired`.
-    pub time: clock.MediaTime
+    pub time: tempo.Time
     /// Old bookmarks have none.
     pub id: Option<str> = .None
     pub text: Option<str> = .None
     pub color: Option<str> = .None
-    pub duration: Option<clock.MediaTime> = .None
+    pub duration: Option<tempo.Time> = .None
     /// "user" or "agent".
     pub author: Option<str> = .None
     pub resolved: bool = false
@@ -21,6 +21,22 @@ pub struct Note {
     pub area: Option<Params> = .None
     pub replies: Vec<Reply> = []
     pub layout: Layout = Layout {}
+    /// The name edits know it by: its id, or one made up for an old note without. Not in the file.
+    pub key: str = ""
+}
+
+/// Gives each note its `key`: its id, or `~` and its place in the file when it has none or shares it.
+priv fn name_notes(mut notes: Vec<Note>) {
+    let taken: Set<str> = Set.new()
+    for i in 0..notes.len() {
+        let key = if notes[i].id is .Some(id) { id.clone() } else { "" }
+        if key.is_empty() || taken.contains(key) {
+            key = "~$i"
+            while taken.contains(key) { key = "~$key" }
+        }
+        let _ = taken.insert(key.clone())
+        notes[i].key = move key
+    }
 }
 
 pub struct Reply { pub id: str, pub text: str, pub author: str, pub created_at: str, pub layout: Layout = Layout {} }
@@ -36,7 +52,7 @@ priv fn read_note(mut r: Reader, n: std.json.DocNode) -> Note fails { Damage } {
         r.odd = .None
         return Note { time }
     }
-    let note = Note { time: clock.MediaTime.ZERO }
+    let note = Note { time: tempo.Time.ZERO }
     note.layout = read_fields(mut r, n, NOTE_FIELDS) { r, key, at =>
         match key {
             "id" => note.id = .Some(read_text(mut r, at)?),
@@ -62,7 +78,7 @@ priv fn write_note(mut w: Writer, note: Note) {
     write_fields(mut w, note.layout, NOTE_FIELDS) { w, key =>
         match key {
             "id" => write_text_opt(mut w, note.id),
-            "time" => if wants(w, note.time != clock.MediaTime.ZERO) { write_time(mut w, note.time) },
+            "time" => if wants(w, note.time != tempo.Time.ZERO) { write_time(mut w, note.time) },
             "note" => write_text_opt(mut w, note.text),
             "color" => write_text_opt(mut w, note.color),
             "duration" => write_time_opt(mut w, note.duration),

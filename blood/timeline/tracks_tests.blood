@@ -49,6 +49,6 @@ test "notes" {
     assert after(two, resolve_note(two, "n1", true)?)?.notes[0].resolved && after(two, remove_note(two, "n1")?)?.notes.len() == 1
     assert (try remove_note(two, "n3")) is .Err(.NoNote(_))
     let old = scene_of("main m: a 0-2")
-    old.notes = [project.Note { time: sec(1.0) }]
-    assert after(old, remove_note(old, "#0")?)?.notes.is_empty()
+    old.notes = [project.Note { time: sec(1.0), key: "~0" }]
+    assert after(old, remove_note(old, "~0")?)?.notes.is_empty()
 }

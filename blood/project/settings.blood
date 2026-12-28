@@ -8,7 +8,7 @@ pub struct Size { pub width: f64, pub height: f64 }
 pub const DEFAULT_CANVAS: Size = Size { width: 1920.0, height: 1080.0 }
 
 pub struct Settings {
-    pub fps: clock.FrameRate
+    pub fps: tempo.Rate
     pub canvas: Size
     /// "preset" or "custom".
     pub canvas_mode: Option<str> = .None
@@ -34,7 +34,7 @@ pub struct Metadata {
     pub auto_named: bool = false
     pub thumbnail: Option<str> = .None
     /// How long the main scene was when the project was saved.
-    pub duration: clock.MediaTime = clock.MediaTime.ZERO
+    pub duration: tempo.Time = tempo.Time.ZERO
     /// Dates as the file has them: "2026-01-31T12:00:00.000Z".
     pub created_at: str = ""
     pub updated_at: str = ""
@@ -45,13 +45,13 @@ pub struct Metadata {
 pub struct ViewState {
     pub zoom: f64 = 1.0
     pub scroll_left: f64 = 0.0
-    pub playhead: clock.MediaTime = clock.MediaTime.ZERO
+    pub playhead: tempo.Time = tempo.Time.ZERO
     pub layout: Layout = Layout {}
 }
 
 /// Whether it says no more than a file without settings does.
 priv fn says_the_usual(s: Settings) -> bool {
-    s.fps == clock.FrameRate.FPS_30 && s.canvas == DEFAULT_CANVAS && s.canvas_mode.is_none() && s.last_custom_canvas.is_none()
+    s.fps == tempo.Rate.AT_30 && s.canvas == DEFAULT_CANVAS && s.canvas_mode.is_none() && s.last_custom_canvas.is_none()
         && s.original_canvas.is_none() && !s.canvas_chosen && !s.ripples_main && s.background.is_empty() && s.shutter_angle.is_none()
 }
 
@@ -96,11 +96,11 @@ priv fn fps_part(n: std.json.DocNode, key: str) -> Option<f64> {
 
 /// A rate with a part that isn't a number above zero is 30 frames a second, as the editor always read
 /// it. The file keeps its own text until the rate changes.
-priv fn read_fps(mut r: Reader, n: std.json.DocNode) -> clock.FrameRate fails { Damage } {
-    let rate = clock.FrameRate.FPS_30
+priv fn read_fps(mut r: Reader, n: std.json.DocNode) -> tempo.Rate fails { Damage } {
+    let rate = tempo.Rate.AT_30
     if fps_part(n, "numerator") is .Some(numerator) {
         if fps_part(n, "denominator") is .Some(denominator) {
-            rate = clock.FrameRate { numerator: numerator.to_u32(), denominator: denominator.to_u32() }
+            rate = tempo.Rate { numerator: numerator.to_u32(), denominator: denominator.to_u32() }
             if rate.numerator.to_f64() != numerator || rate.denominator.to_f64() != denominator { fail wrong(r, n, "a frame rate in whole numbers") }
         }
     }
@@ -111,7 +111,7 @@ priv fn read_fps(mut r: Reader, n: std.json.DocNode) -> clock.FrameRate fails { 
     rate
 }
 
-priv fn write_fps(mut w: Writer, rate: clock.FrameRate) {
+priv fn write_fps(mut w: Writer, rate: tempo.Rate) {
     write_pair(mut w, "numerator", rate.numerator.to_f64(), "denominator", rate.denominator.to_f64())
 }
 
@@ -121,7 +121,7 @@ priv const SETTINGS_FIELDS: [str; 9] = [
 ]
 
 priv fn read_settings(mut r: Reader, n: std.json.DocNode) -> Settings fails { Damage } {
-    let s = Settings { fps: clock.FrameRate.FPS_30, canvas: DEFAULT_CANVAS }
+    let s = Settings { fps: tempo.Rate.AT_30, canvas: DEFAULT_CANVAS }
     s.layout = read_fields(mut r, n, SETTINGS_FIELDS) { r, key, at =>
         match key {
             "fps" => s.fps = read_fps(mut r, at)?,
@@ -145,7 +145,7 @@ priv fn write_settings(mut w: Writer, s: Settings) {
     write_fields(mut w, s.layout, SETTINGS_FIELDS) { w, key =>
         match key {
             // A file that leaves these two out means the usual ones.
-            "fps" => if wants(w, s.fps != clock.FrameRate.FPS_30) { write_fps(mut w, s.fps) },
+            "fps" => if wants(w, s.fps != tempo.Rate.AT_30) { write_fps(mut w, s.fps) },
             "canvasSize" => if wants(w, s.canvas != DEFAULT_CANVAS) { write_size(mut w, s.canvas) },
             "canvasSizeMode" => write_text_opt(mut w, s.canvas_mode),
             "lastCustomCanvasSize" => write_size_opt(mut w, s.last_custom_canvas),
@@ -189,7 +189,7 @@ priv fn write_metadata(mut w: Writer, m: Metadata) {
             "mode" => write_text_opt(mut w, m.mode),
             "autoNamed" => write_switch(mut w, m.auto_named),
             "thumbnail" => write_text_opt(mut w, m.thumbnail),
-            "duration" => if wants(w, m.duration != clock.MediaTime.ZERO) { write_time(mut w, m.duration) },
+            "duration" => if wants(w, m.duration != tempo.Time.ZERO) { write_time(mut w, m.duration) },
             "createdAt" => if wants(w, !m.created_at.is_empty()) { write_text(mut w, m.created_at) },
             "updatedAt" => if wants(w, !m.updated_at.is_empty()) { write_text(mut w, m.updated_at) },
             _ => {}
@@ -217,7 +217,7 @@ priv fn write_view_state(mut w: Writer, v: ViewState) {
         match key {
             "zoomLevel" => if wants(w, v.zoom != 1.0) { write_number(mut w, v.zoom) },
             "scrollLeft" => if wants(w, v.scroll_left != 0.0) { write_number(mut w, v.scroll_left) },
-            _ => if wants(w, v.playhead != clock.MediaTime.ZERO) { write_time(mut w, v.playhead) },
+            _ => if wants(w, v.playhead != tempo.Time.ZERO) { write_time(mut w, v.playhead) },
         }
     }
 }

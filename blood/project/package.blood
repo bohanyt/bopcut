@@ -2,5 +2,5 @@
 Package {
     name: "project"
     caps: []
-    deps: [Dep { name: "clock" }]
+    deps: [Dep { name: "tempo" }]
 }

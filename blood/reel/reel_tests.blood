@@ -38,10 +38,10 @@ priv fn sample_frame(shade: str, fill: str) -> picture.Frame {
     let cam = layer("cam", .Graphic("camera3d"), .None)
     cam.settings = params([("fov", number(50.0))])
     let inner = picture.Frame { canvas: project.Size { width: 1080.0, height: 1920.0 }, is_space: true, items: [.Layer(cam), .Layer(robot)] }
-    let waves = clock.MediaTime { ticks: 361200 }
+    let waves = tempo.Time { ticks: 361200 }
     picture.Frame {
         canvas: project.Size { width: 1920.0, height: 1080.0 }
-        background: .Some(.Blur { pictures: [.Image("beach"), .Video { media: "waves", time: clock.MediaTime { ticks: 360000 } }], intensity: 12.5 })
+        background: .Some(.Blur { pictures: [.Image("beach"), .Video { media: "waves", time: tempo.Time { ticks: 360000 } }], intensity: 12.5 })
         items: [
             .Layer(one),
             .Adjust { clip: "shade", effect: picture.EffectNow { kind: "tint", settings: params([("color", text(shade))]) } },
@@ -86,7 +86,7 @@ test "a frame with every field in use" {
 }
 
 priv const TWO_SOUNDS: str = r##"{"version":32,"metadata":{"id":"p","name":"Sounds","duration":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"currentSceneId":"s","settings":{"fps":{"numerator":30,"denominator":1},"canvasSize":{"width":1000,"height":500},"background":{"type":"color","color":"#102030"}},"scenes":[{"id":"s","name":"s","isMain":true,"tracks":{"main":{"id":"m","name":"","type":"video","muted":false,"hidden":false,"elements":[{"id":"a","type":"video","mediaId":"waves","name":"","startTime":120000,"duration":240000,"trimStart":6000,"trimEnd":0,"params":{}}]},"overlay":[{"id":"o","name":"","type":"video","muted":false,"hidden":false,"elements":[{"id":"b","type":"video","mediaId":"waves","name":"","startTime":0,"duration":90000,"trimStart":0,"trimEnd":0,"params":{"fadeOut":0.5}}]}],"audio":[]},"bookmarks":[],"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}]}"##
-priv fn ticks(n: i64) -> clock.MediaTime { clock.MediaTime { ticks: n } }
+priv fn ticks(n: i64) -> tempo.Time { tempo.Time { ticks: n } }
 
 test "sounds with every field in use" {
     let p = project.open(TWO_SOUNDS.replace("{\"fadeOut\":0.5}", "{}"))?

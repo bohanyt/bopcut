@@ -26,15 +26,15 @@ test "sounds play with their loudness, and not when they are muted or hidden" {
     // The sound of the video, and the music.
     assert now.len() == 2 && now[0].media == "m2" && now[0].gain == 1.0 && now[1].media == "s1" && now[1].at == 6.0 && !now[1].picture
     let scene = "s"
-    p.app.p.apply(project.Edit.set_param(scene, "c8", "volume", .Some(.Number(-20.0))))?
+    p.app.work.project.apply(project.Edit.set_param(scene, "c8", "volume", .Some(.Number(-20.0))))?
     assert (p.app.plays()[1].gain - 0.1).abs() < 0.0001
-    p.app.p.apply(project.Edit.set_param(scene, "c8", "fadeIn", .Some(.Number(8.0))))?
+    p.app.work.project.apply(project.Edit.set_param(scene, "c8", "fadeIn", .Some(.Number(8.0))))?
     assert (p.app.plays()[1].gain - 0.05).abs() < 0.0001
-    p.app.p.apply(project.Edit.set_param(scene, "c8", "muted", .Some(.Flag(true))))?
+    p.app.work.project.apply(project.Edit.set_param(scene, "c8", "muted", .Some(.Flag(true))))?
     assert p.app.plays().len() == 1
-    p.app.p.apply(.In { scene: "s", edit: .SetTrack { id: "t2", change: .Muted(true) } })?
+    p.app.work.project.apply(.In { scene: "s", edit: .SetTrack { id: "t2", change: .Muted(true) } })?
     assert p.app.plays().len() == 1 && p.app.plays()[0].gain == 0.0 && p.app.plays()[0].picture
-    p.app.p.apply(project.Edit.set_clip(scene, "c2", .Hidden(true)))?
+    p.app.work.project.apply(project.Edit.set_clip(scene, "c2", .Hidden(true)))?
     assert p.app.plays().is_empty()
 }
 
@@ -44,7 +44,7 @@ test "a compound clip plays what is in it, at its own time and speed" {
     p.seek(5000) // 1 s into the compound clip: 3 s of its scene, 5 s of the one in that, 7 s of the file
     assert p.picture() == ("m1", 7.0)
     assert p.app.plays()[0].key == "c2/c1/c1"
-    p.app.p.apply(project.Edit.set_clip("s", "c2", .Retime(.Some(project.Retime { rate: 2.0 }))))?
+    p.app.work.project.apply(project.Edit.set_clip("s", "c2", .Retime(.Some(project.Retime { rate: 2.0 }))))?
     let one = p.app.plays()[0].clone()
     assert one.at == 8.0 && one.key == "c2/c1/c1"
 }

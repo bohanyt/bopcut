@@ -100,6 +100,6 @@ jobs:
         run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
 
       - name: Run every test
-        run: blood test clock tempo project timeline picture reel editor
+        run: blood test tempo project core timeline picture reel editor
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db
