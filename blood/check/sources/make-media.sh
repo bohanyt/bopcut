@@ -33,6 +33,16 @@ ffmpeg $q -f lavfi -i color=red:s=160x180:r=30:d=1 -f lavfi -i color=blue:s=160x
 ffmpeg $q -display_rotation 90 -i "$out/flat.mp4" -c copy "$out/side.mp4"
 # A larger file, to see that only parts of it are fetched.
 ffmpeg $q -f lavfi -i "testsrc2=s=640x360:r=30:d=40,noise=alls=30:allf=t" -c:v libx264 -preset ultrafast -b:v 3M -pix_fmt yuv420p -g 60 "$out/long.mp4"
+
+# Sound: a tone of 440 Hz an eighth of full level, and clicks every half second with a smaller one at 0.1 s.
+ffmpeg $q -f lavfi -i "aevalsrc='0.125*sin(2*PI*440*t)':s=48000:d=4" -c:a pcm_s16le "$out/tone.wav"
+ffmpeg $q -f lavfi -i "aevalsrc='0.125*sin(2*PI*440*t)':s=44100:d=4" -c:a pcm_s16le "$out/tone44.wav"
+ffmpeg $q -f lavfi -i "aevalsrc='0.125*sin(2*PI*440*t)':s=48000:d=70" -c:a pcm_s16le "$out/long.wav"
+ffmpeg $q -f lavfi -i "aevalsrc='0.8*lt(mod(t,0.5),0.002)+0.4*between(t,0.1,0.102)':s=48000:d=4" -c:a pcm_s16le "$out/clicks.wav"
+ffmpeg $q -i "$out/clicks.wav" -c:a aac -b:a 128k "$out/clicks.m4a"
+ffmpeg $q -f lavfi -i "aevalsrc='0.25*sin(2*PI*440*t)|0':s=48000:d=2" -c:a pcm_s16le "$out/left.wav"
+# A video with sound, for the export.
+ffmpeg $q -i "$out/steady.mp4" -i "$out/clicks.wav" -c:v copy -c:a aac -b:a 128k -shortest "$out/sound.mp4"
 ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames,start_time:stream_side_data=rotation -of compact "$out/steady.mp4" || true
 ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames,start_time:stream_side_data=rotation -of compact "$out/uneven.mp4" || true
 ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate,nb_frames,start_time:stream_side_data=rotation -of compact "$out/side.mp4" || true

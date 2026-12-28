@@ -68,6 +68,12 @@ jobs:
           set -o pipefail
           node video-run.mjs 2>&1 | tee "$SCRATCH/video.txt"
 
+      - name: Sound
+        if: always()
+        run: |
+          set -o pipefail
+          node sound-run.mjs 2>&1 | tee "$SCRATCH/sound.txt"
+
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

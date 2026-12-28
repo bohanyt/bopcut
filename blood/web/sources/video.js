@@ -235,6 +235,7 @@ export class Videos {
 		let i = 0;
 		while (i + 1 < have.length && have[i + 1].timestamp <= t + SOON) i++;
 		this.#show(reader, have[i]);
+		reader.at = i;
 		// It is the frame of that time for sure when the one after it is known, or there is none.
 		if (i + 1 < have.length || reader.ended) this.#answered(reader);
 		if (reader.back) {
@@ -245,8 +246,11 @@ export class Videos {
 				reader.ended = false;
 			}
 			if (i < 4 && !isFirstOfAll && !reader.fetching) this.#fetchBack(reader);
+			// The newest frame shows and nothing decodes the one after it: that one is still owed.
+			if (i + 1 >= have.length && !reader.ended && !reader.pump && reader.badUntil === null) this.#pump(reader, newest, newest);
 		} else {
 			for (const sample of have.splice(0, i)) sample.close();
+			reader.at = 0;
 			if (!reader.pump && !reader.ended && reader.badUntil === null) this.#pump(reader, newest, newest);
 		}
 		reader.wake?.();
@@ -291,6 +295,7 @@ export class Videos {
 		this.#stop(reader);
 		reader.epoch++;
 		for (const sample of reader.have.splice(0)) sample.close();
+		reader.at = 0;
 		reader.ended = false;
 		reader.seeking = true;
 		this.stats.lookups++;
@@ -305,7 +310,8 @@ export class Videos {
 		const alive = () => reader.pump === frames;
 		try {
 			for (;;) {
-				while (alive() && !reader.seeking && (reader.back ? reader.have.length >= 2 : reader.have.length > AHEAD)) await new Promise((done) => (reader.wake = done));
+				// Backwards one frame after the one that shows is enough: it proves which frame that is.
+				while (alive() && !reader.seeking && reader.have.length - reader.at > (reader.back ? 1 : AHEAD)) await new Promise((done) => (reader.wake = done));
 				if (!alive()) break;
 				const step = await frames.next();
 				if (!alive()) {
@@ -367,7 +373,10 @@ export class Videos {
 			for (const sample of list) sample.close();
 			return;
 		}
-		if (list.length) have.unshift(...list);
+		if (list.length) {
+			have.unshift(...list);
+			reader.at += list.length;
+		}
 		// Nothing before it: it is the first frame of the file after all.
 		else file.first = Math.max(file.first, until);
 		this.#arrived(reader);
@@ -457,8 +466,9 @@ function newReader(file) {
 	const reader = {
 		file,
 		sink: null,
-		/** Decoded frames in the order of their times, none missing between them. */
+		/** Decoded frames in the order of their times, none missing between them; `at` is the one that shows. */
 		have: [],
+		at: 0,
 		/** The last of `have` is the last of the file. */
 		ended: false,
 		/** The decoder that runs ahead; another one makes it stop. */
