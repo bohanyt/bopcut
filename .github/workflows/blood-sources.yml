@@ -66,7 +66,7 @@ jobs:
 
       # Frames and sounds of whole projects come from the module of `reel`, as they will in the page.
       - name: Build the module
-        if: contains(fromJSON('["formats","look","show","letgo","server","keeps","long","light","hour","process"]'), matrix.part)
+        if: contains(fromJSON('["cutout","formats","look","show","letgo","server","keeps","long","light","hour","process"]'), matrix.part)
         run: |
           sh ../install-compiler.sh "$RUNNER_TEMP/blood"
           export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"

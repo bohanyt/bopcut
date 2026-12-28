@@ -502,6 +502,7 @@ export class Videos {
 		// Which stretch of the file the frame that shows stands for, as far as that is known.
 		const next = reader.have[reader.at + 1];
 		reader.source.from = reader.shown;
+		reader.source.isFirst = i === 0 && isFirstOfAll;
 		reader.source.to = next ? next.timestamp : reader.ended ? Infinity : null;
 		reader.wake?.();
 	}
@@ -781,7 +782,7 @@ function newReader(file) {
 		goal: null,
 		moving: false,
 		broken: false,
-		source: { image: null, slot: null, version: 0, from: null, to: null, isEndWanted: false },
+		source: { image: null, slot: null, version: 0, from: null, to: null, isFirst: false, isEndWanted: false },
 	};
 	reader.source.slot = reader;
 	return reader;

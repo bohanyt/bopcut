@@ -63,13 +63,15 @@ export class Cutouts {
 		if (!mask && this.#videos.isBroken(name)) return this.#without(name, source);
 		if (this.#exact || typeof source?.from !== "number") return source && mask && { source, mask };
 
-		const key = `${read.clip}|${nth}|${name}`;
+		// Not by the name of the file: where one cutout ends and the next one begins, the last two stay as well.
+		const key = `${read.clip}|${nth}`;
 		let pair = this.#pairs.get(key);
 		if (mask) {
 			const late = early - (mask.from - time);
 			// Until it is known when the next frame begins, only one that begins with the picture is surely its own.
 			mask.isEndWanted = true;
-			const isOne = late >= -SAME && (mask.to === null ? late <= SAME : early < mask.to - time - SAME);
+			// Before a cutout begins its first picture is held.
+			const isOne = (late >= -SAME || mask.isFirst) && (mask.to === null ? late <= SAME : early < mask.to - time - SAME);
 			if (isOne || (this.#videos.pace === "play" && Math.abs(late) < NEAR)) {
 				if (!pair) this.#pairs.set(key, (pair = { pass: 0, source: newKept(), mask: newKept() }));
 				keep(pair.source, source);
