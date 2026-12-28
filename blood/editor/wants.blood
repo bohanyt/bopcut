@@ -3,13 +3,16 @@
 /// `check/wants.mjs` compares the list with the packages'.
 namespace editor
 
-/// The fields a message wants. "words" are those of every file ("spoken" in `wants.txt`). "sizes" are how large the
+/// The fields a message wants. "words" are those of every file ("spoken" in `wants.txt`), "heard" the seconds listened to. "sizes" are how large the
 /// selected texts are drawn, which only the page knows: `{"CLIP":[width,height]}` in pixels of the frame at scale 1.
 /// "recorder" is what the recorder of a voice does now, "finding" what a search for sounds found.
 priv fn wanted_by(message: str) -> Vec<str> {
     let out: Vec<str> = match message {
         "looks.panel" => ["media"],
         "looks.typed" => ["files"],
+        "moments.panel" => ["media"],
+        "moments.press" => ["files", "media", "now", "words"],
+        "moments.typed" => ["words"],
         "place.drag" => ["files", "sizes"],
         "place.drop" => ["files"],
         "place.panel" => ["files", "sizes"],
@@ -23,7 +26,7 @@ priv fn wanted_by(message: str) -> Vec<str> {
         "sound.panel" => ["media", "recorder", "finding"],
         "sound.press" => ["media", "recorder", "finding"],
         "sound.typed" => ["recorder", "finding"],
-        "text.press" => ["words"],
+        "text.press" => ["heard", "media", "words"],
         _ => [],
     }
     out
@@ -43,5 +46,5 @@ fn Editor.learn(mut s: Editor, field: str, json: str) {
     let _ = std.json.Doc.parse(json) catch { _bad => return }
     s.known.insert(field.clone(), json.clone())
     // The panels that show it are asked again.
-    if field != "now" && field != "words" { s.panels_for = "" }
+    if field != "now" && field != "words" && field != "heard" { s.panels_for = "" }
 }

@@ -126,11 +126,14 @@ async function takeFiles() {
 	if (from !== shared) return;
 	const gone = files.filter((file) => file.missing);
 	if (isListed) {
-		const there = new Map(files.filter((file) => !file.missing).map((file) => [file.id, file.name]));
+		const there = new Map(files.filter((file) => !file.missing).map((file) => [file.id, file]));
 		const renamed = [];
 		for (const { info } of media.all())
 			if (!there.has(info.id)) media.remove(info.id);
-			else if (there.get(info.id) !== info.name) renamed.push(media.rename(info.id, there.get(info.id)));
+			else {
+				media.learn(info.id, saysIn(there.get(info.id)));
+				if (there.get(info.id).name !== info.name) renamed.push(media.rename(info.id, there.get(info.id).name));
+			}
 		if (renamed.length) send({ kind: "media", list: renamed });
 	}
 	if (String(gone.map((file) => file.id)) !== String(media.gone.map((file) => file.id))) {
@@ -140,7 +143,8 @@ async function takeFiles() {
 	addFiles(
 		files
 			.filter((file) => !file.missing && !media.get(file.id))
-			.map(({ id, name, kind, duration, width, height, audio, credit }) => ({
+			.map(({ words, ...file }) => ({ ...file, words: saysIn({ ...file, words }) }))
+			.map(({ id, name, kind, duration, width, height, audio, credit, words }) => ({
 				id,
 				name,
 				what: kind === "audio" ? "sound" : kind,
@@ -149,10 +153,14 @@ async function takeFiles() {
 				height,
 				silent: kind === "video" && audio === 0,
 				credit,
+				words,
 				url: new URL(`${address}/${encodeURIComponent(id)}`, location.href).href,
 			})),
 	);
 }
+/** Whether the words of a file are known, for one that can have some. */
+const saysIn = ({ kind, words }) => (kind === "video" || kind === "audio" ? words !== undefined && words !== null && words !== false : undefined);
+
 /** The id of the open project: the server's, or that in its file. */
 export const openId = () => shared?.id ?? JSON.parse(projectText()).metadata?.id ?? "";
 

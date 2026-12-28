@@ -40,11 +40,12 @@ export const media = {
 	 * Adds a file, and answers its `info` for the interface. `what` is "video", "image", "sound", "lut" (a table of colors) or "model" (3D).
 	 * It is at `url`, or is made up: then `paint(ink, width, height, seconds)` draws it. The `width` and
 	 * `height` of its picture are as it is seen, and `silent` is a video without sound. `credit`: who made it, for the description.
+	 * `words`: whether the server knows what is said in it.
 	 */
-	add({ id, name, what, seconds, url, paint, width, height, silent, credit }) {
+	add({ id, name, what, seconds, url, paint, width, height, silent, credit, words }) {
 		const length = what === "image" ? seconds || PICTURE : Math.max(seconds || 0, 0.001);
 		const count = what === "image" ? 1 : what === "video" ? Math.max(1, Math.round(length * PICTURES)) : 0;
-		const file = { what, url, paint, seconds: length, width, height, silent, credit };
+		const file = { what, url, paint, seconds: length, width, height, silent, credit, words };
 		file.film = filmOf(file, count);
 		file.info = {
 			id,
@@ -62,6 +63,13 @@ export const media = {
 		file.info = { ...file.info, name };
 		media.changes++;
 		return file.info;
+	},
+	/** Somebody listened to it, or its words went. */
+	learn(id, words) {
+		const file = files.get(id);
+		if (file.words === words) return;
+		file.words = words;
+		media.changes++;
 	},
 	/** A file that is no longer in the project. */
 	remove(id) {

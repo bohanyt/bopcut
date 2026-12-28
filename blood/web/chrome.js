@@ -21,11 +21,15 @@ import { tileMenus } from "./tile-menu.js";
 import { sign } from "./signs.js";
 import { EV } from "./ui/abi.js";
 import { panelDid } from "./wants.js";
+import { say } from "./words.js";
 
 /** The rooms the interface keeps free, see editor/parts.blood. */
 const PREVIEW_SLOT = 1;
 const BAR_SLOT = 2;
 const PATH_SLOT = 3;
+/** The feature that stands in the panels of others (`guest_of` in shell/panels.blood). Its keys begin with this. */
+const GUEST = "moments";
+const isGuest = (key) => key?.startsWith(`${GUEST} `);
 /** News stays this long, in milliseconds. */
 const NEWS = 8000;
 const ESCAPE = 27;
@@ -83,9 +87,11 @@ export function showPageChrome(surface, player, recordKey) {
 	/** The features whose panels are open, and the words of the bin. */
 	const open = { bin: "", settings: "" };
 	let words = [];
+	let guests = [];
 	const did = (place) => (what) => {
 		if (sample?.place === place) return sample.act(what);
-		if (place === "bin" && open.bin === "media") binDid(what);
+		if (isGuest(what.key)) panelDid({ place, feature: GUEST, ...what, key: what.key.slice(GUEST.length + 1) });
+		else if (place === "bin" && open.bin === "media") binDid(what);
 		else panelDid({ place, feature: open[place], ...what });
 	};
 	const binPanel = panelIn(inBin, surface, did("bin"));
@@ -145,9 +151,15 @@ export function showPageChrome(surface, player, recordKey) {
 			return inStyle(style, lang, feature, found ? (JSON.parse(found.answer).got?.parts ?? []) : []);
 		};
 		showAgain = () => showPanels(laid);
+		/** What the guest has to do here; a hint alone is no reason to show it. */
+		const guestIn = (place) => {
+			const parts = partsOf(place, GUEST).map((part) => ({ ...part, key: `${GUEST} ${part.key}` }));
+			return parts.some(({ kind }) => kind !== "text") ? parts : [];
+		};
 		open.bin = laid.open;
 		open.settings = laid.open_settings;
 		words = laid.bin_words;
+		guests = guestIn("bin");
 		const inPlace = partsOf("bin", laid.open);
 		// A tab whose feature shows nothing yet has its name.
 		const name = laid.rooms.find((room) => room.key === "bin")?.name ?? "";
@@ -156,7 +168,11 @@ export function showPageChrome(surface, player, recordKey) {
 		else if (laid.open !== "media") binPanel.show(laid.open, inPlace.length ? inPlace : empty);
 		else showFiles();
 		if (sample?.place === "settings") settingsPanel.show("sample", sample.parts);
-		else settingsPanel.show(laid.open_settings, partsOf("settings", laid.open_settings));
+		else {
+			const quick = guestIn("settings");
+			const line = quick.length ? [{ kind: "more", key: GUEST, label: say("Quick tools", "Alat cepat") }, ...quick, { kind: "end", key: `${GUEST} end` }] : [];
+			settingsPanel.show(laid.open_settings, [...line, ...partsOf("settings", laid.open_settings)]);
+		}
 	}
 	// Files come into a folder while the person is elsewhere.
 	window.addEventListener("focus", () => open.bin === "media" && lookInFolders());
@@ -164,7 +180,7 @@ export function showPageChrome(surface, player, recordKey) {
 	let project = -1;
 	function showFiles() {
 		files = media.changes;
-		binPanel.show("media", binParts(words));
+		binPanel.show("media", [...binParts(words), ...guests]);
 	}
 	onFrame(({ state, surfaces }) => {
 		let changed = state.chrome !== seen;

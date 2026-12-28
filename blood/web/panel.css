@@ -147,7 +147,12 @@
 .panel button.more:hover { background: none; color: var(--ink); }
 .panel button.more svg { width: 12px; height: 12px; color: var(--quiet); transition: transform 0.12s; }
 .panel button.more[aria-expanded="true"] svg { transform: rotate(90deg); }
-.panel * + button.more { margin-top: 10px; padding-top: 0; }
+.panel * + :is(button.more, .plays) { margin-top: 10px; padding-top: 0; }
+.panel button.more .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.panel button.more .side { flex: none; color: var(--quiet); font-weight: 400; }
+.panel .plays { display: flex; align-items: center; gap: 4px; }
+.panel .plays button.more { flex: 1; min-width: 0; margin: 0; }
+.panel .plays .signed { flex: none; }
 
 .panel .search { position: sticky; top: calc(-1 * var(--edge)); z-index: 1; display: flex; align-items: center; margin: 0 0 8px; padding: 2px 0; background: var(--panel); }
 .panel .search svg { position: absolute; left: 8px; width: 13px; height: 13px; color: var(--quiet); }

@@ -77,9 +77,13 @@ fn Editor.ask_panels(mut s: Editor) {
     let out: Vec<Panel> = []
     let bin = shell.tabs_in(kind, .Bin)
     let open = shell.open_tab(bin, s.tab)
-    if open < bin.len() { if s.ask_panel("bin", bin[open].feature, about) is .Some(one) { out.push(one.clone()) } }
+    if open < bin.len() {
+        if s.ask_panel("bin", bin[open].feature, about) is .Some(one) { out.push(one.clone()) }
+        if shell.guest_of(.Bin, bin[open].feature) is .Some(guest) { if s.ask_panel("bin", guest, about) is .Some(one) { out.push(one.clone()) } }
+    }
     if !s.picked.is_empty() {
         for tab in s.tabs_beside() { if s.ask_panel("settings", tab.feature, about) is .Some(one) { out.push(one.clone()) } }
+        if shell.guest_of(.Settings, "") is .Some(guest) { if s.ask_panel("settings", guest, about) is .Some(one) { out.push(one.clone()) } }
     }
     s.panels = move out
     s.ask_placed()
@@ -89,8 +93,9 @@ fn Editor.ask_panels(mut s: Editor) {
 /// or the first.
 fn Editor.settings_open(s: Editor) -> str {
     let first = ""
+    let tabs = s.tabs_beside()
     for one in s.panels {
-        if one.place != "settings" { continue }
+        if one.place != "settings" || !tabs.any({ t => t.feature == one.feature }) { continue }
         if one.feature == s.settings_tab { return one.feature.clone() }
         if first.is_empty() { first = one.feature.clone() }
     }

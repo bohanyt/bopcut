@@ -29,6 +29,11 @@ test "beside the preview stands a tab for each feature with a panel, and the one
     p.says("title", "sound")
     let then = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert then.open_settings == "sound" && room(then, "title")[1].side == "open"
+    // The quick tools stand in every tab and are none.
+    p.app.panels = [panel("settings", "moments"), panel("settings", "place")]
+    p.app.lay()
+    let guest = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert guest.open_settings == "place" && room(guest, "title").len() == 1 && guest.panels.len() == 2
     // Its panel is gone: the first of the others, and the name of the place when there is none.
     p.app.panels = [panel("settings", "animation")]
     p.app.lay()

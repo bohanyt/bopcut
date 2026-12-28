@@ -11,6 +11,8 @@ import { pick, showArea, stopPicking } from "./over.js";
 import { placeOf } from "./placed.js";
 import { sign } from "./signs.js";
 import { tried } from "./tried.js";
+import { isWatched, watch } from "./watch.js";
+import { say } from "./words.js";
 
 /** What a dragged tile carries. */
 export const TILE = "application/x-editor-tile";
@@ -205,7 +207,28 @@ const shapeOf = (part) => [
 	!!part.none,
 	part.kind === "tile" ? (part.media ?? part.draws) : 0,
 	part.kind === "text" ? part.side : 0,
+	!!part.play,
 ];
+
+/** Plays a part of a recording by itself (watch.js). */
+function playButton() {
+	const element = make("button", { type: "button", className: "signed" }, sign("play"));
+	let what = null;
+	let on = false;
+	element.addEventListener("click", () => watch(what));
+	return {
+		element,
+		set(next, label) {
+			what = next;
+			element.ariaLabel = `${say("Play", "Putar")}: ${label}`;
+		},
+		draw() {
+			if (on === isWatched(what)) return;
+			on = !on;
+			element.replaceChildren(sign(on ? "pause" : "play"));
+		},
+	};
+}
 
 /** A label at the left and its controls at the right. */
 function row(kind, ...controls) {
@@ -407,9 +430,11 @@ const KINDS = {
 			},
 		};
 	},
-	more({ key, side }, _, feature) {
+	more({ key, side, play }, _, feature) {
 		const name = make("span", { className: "label" });
-		const element = make("button", { type: "button", className: "more" }, sign("next"), name);
+		const end = make("span", { className: "side" });
+		const element = make("button", { type: "button", className: "more" }, sign("next"), name, end);
+		const player = play && playButton();
 		const inside = make("div", { className: "inside" });
 		const id = `${feature} ${key}`;
 		const show = () => {
@@ -422,7 +447,17 @@ const KINDS = {
 			show();
 		});
 		show();
-		return { element, inside, fold: show, set: ({ label }) => setText(name, label) };
+		return {
+			element: player ? make("div", { className: "plays" }, element, player.element) : element,
+			inside,
+			fold: show,
+			set({ label, side: now, play: what }) {
+				setText(name, label);
+				setText(end, now === "open" ? "" : (now ?? ""));
+				player?.set(what, label);
+			},
+			draw: player?.draw,
+		};
 	},
 	curve: curvePart,
 	/** The box itself is over the preview. Here stands how large it is. */

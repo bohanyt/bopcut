@@ -176,3 +176,7 @@ text Stroke
 text Rotate
 text Curve
 text Adjustment
+text Format
+text All
+text Colors
+text Saved

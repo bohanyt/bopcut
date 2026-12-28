@@ -7,10 +7,13 @@ import { Reader, Room } from "./frame/read.js";
 import { withFrame } from "./frames.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { post, takeIn } from "./projects.js";
+import { wavOf } from "./wav.js";
 import { say } from "./words.js";
 
 /** A clip is measured so often at most, each time at the volume its answer asks for. */
 const TRIES = 4;
+/** Samples a second of the sounds that are made here. */
+const RATE = 48000;
 
 /** Only one at a time: a second press while it listens would do the same again. */
 let working = false;
@@ -75,6 +78,29 @@ async function fill(got) {
 		const { at, x, y, width, height, from, to } = got;
 		fields.path = await watched(file, goOn, say("Following", "Mengikuti"), async (url, more, { follow, pathOf }) => pathOf(await follow(url, { at, x, y, width, height, from, to, ...more })));
 		if (!fields.path) return;
+	}
+	if (needs.includes("loud")) {
+		fields.loud = {};
+		const { loud } = await import("./sound/loud.js");
+		for (const id of [file].flat()) {
+			const name = media.get(id)?.info.name ?? id;
+			fields.loud[id] = await stoppable(goOn, `${say("Listening to", "Mendengarkan")} ${name}`, (more) => soundOfFile("media", id, loud, more));
+			if (!fields.loud[id]) return;
+		}
+	}
+	if (needs.includes("typing")) {
+		const { typing } = await import("./sound/typing.js");
+		fields.typing = [];
+		for (const { name: called, keys } of got.sounds) {
+			const samples = typing(keys, RATE);
+			const made = await takeIn(new File([wavOf(samples, RATE)], `${called}.wav`, { type: "audio/wav" }));
+			if (!made) return;
+			fields.typing.push({ media: made.info.id, length: samples.length / RATE });
+		}
+	}
+	if (needs.includes("covered")) {
+		fields.covered = await stoppable(goOn, say("Listening", "Mendengarkan"), (more) => whatCovers(got.sounds, more));
+		if (!fields.covered) return;
 	}
 	if (needs.includes("shake")) {
 		const { from, to } = got;
@@ -191,26 +217,59 @@ async function wholeFile(clip, hear) {
 	const file = sound && { source: sound.source, name: sound.name };
 	sounds.close();
 	if (!file) return null;
-	const whole = { clip, ...file, start: 0, duration: 0, keepsPitch: false, settings: { all: () => ({}) }, within: [], buses: [] };
+	return soundOfFile(file.source, file.name, hear);
+}
+
+/** Gives `hear` the sound of a file. `more` is `signal` and `progress`, as `Mix.render` takes them. */
+async function soundOfFile(source, name, hear, more) {
+	const [{ Mix }] = await ears();
+	const whole = { clip: "", source, name, start: 0, duration: 0, keepsPitch: false, settings: { all: () => ({}) }, within: [], buses: [] };
 	const mix = new Mix({ address: addressOf, sounds: () => [whole] });
 	try {
-		const seconds = (await mix.describe(file.source === "library" ? "sound" : "media", file.name))?.seconds;
+		const seconds = (await mix.describe(source === "library" ? "sound" : "media", name))?.seconds;
 		if (!seconds) throw Error(mix.notes[0]?.problem ?? say("It can't be read.", "Filenya tidak bisa dibaca."));
 		whole.duration = seconds * SECOND;
 		whole.points = { count: 2, time: (i) => i * whole.duration, gain: () => 1, media: (i) => i * whole.duration };
-		return await hear(mix.render(0, seconds), { rate: mix.rate });
+		return await hear(mix.render(0, seconds, more), { rate: mix.rate });
 	} finally {
 		mix.close();
 	}
 }
 
-/**
- * What `measure` finds in the pictures of a file (measure/README.md), with a line that says how far it is. Null when the
- * person stopped it or went elsewhere.
- */
-async function watched(id, goOn, doing, measure) {
+/** For each of these sounds the decibels it lacks beside the others, or null when it is heard: `{ key, from, to }`. */
+async function whatCovers(list, { signal, progress }) {
+	const [{ Mix }, { covered }] = await ears();
+	const sounds = soundsOf(openFilm());
+	const keyOf = (sound) => [...sound.within, sound.clip].join("/");
+	const out = {};
+	const only = (takes) => new Mix({ address: addressOf, sounds: (from, to) => sounds.at(from, to).filter(takes) });
+	try {
+		for (const [i, { key, from, to }] of list.entries()) {
+			const alone = only((sound) => keyOf(sound) === key);
+			const rest = only((sound) => keyOf(sound) !== key);
+			try {
+				out[key] = (await covered(alone.render(from, to, { signal }), rest.render(from, to, { signal }), { rate: alone.rate }))?.raise ?? null;
+			} finally {
+				alone.close();
+				rest.close();
+			}
+			progress((i + 1) / list.length);
+		}
+		return out;
+	} finally {
+		sounds.close();
+	}
+}
+
+/** What `measure` finds in the pictures of a file (measure/README.md). */
+function watched(id, goOn, doing, measure) {
 	const url = media.get(id)?.url;
 	if (!url) throw Error(say("This file is gone.", "File ini sudah tidak ada."));
+	return stoppable(goOn, doing, async (more) => measure(url, more, await import("./measure/measure.js")));
+}
+
+/** Does long `work({ progress, signal })` with a line that says how far it is. Null when the person stopped it or went elsewhere. */
+async function stoppable(goOn, doing, work) {
 	const stop = new AbortController();
 	const onKey = (event) => {
 		if (event.key !== "Escape") return;
@@ -229,7 +288,7 @@ async function watched(id, goOn, doing, measure) {
 	};
 	try {
 		told(0);
-		return await measure(url, { progress: told, signal: stop.signal }, await import("./measure/measure.js"));
+		return await work({ progress: told, signal: stop.signal });
 	} catch (error) {
 		if (stop.signal.aborted) return null;
 		throw error;

@@ -4,21 +4,22 @@ import { onFrame, onStartedAgain, send, tell } from "./bridge.js";
 import { media, SECOND } from "./media.js";
 import { givenBy } from "./projects.js";
 
-/** The features whose presses want the words of every file. The server has them. */
-const WORDS = new Set(["text"]);
+/** The messages that want the words of every file. The server has them. */
+const WORDS = new Set(["text.press", "moments.press", "moments.typed"]);
 const KINDS = { video: "video", image: "image", sound: "audio", lut: "lut", model: "model" };
 
 const know = (field, value, by = tell) => by({ kind: "known", field, json: JSON.stringify(value) });
 
 /** The files of the project as the packages take them: `media` in `wants.txt`. */
 export const fileList = () => [
-	...media.all().map(({ what, info, seconds, width, height, silent, credit }) => ({
+	...media.all().map(({ what, info, seconds, width, height, silent, credit, words }) => ({
 		id: info.id,
 		name: info.name,
 		kind: KINDS[what],
 		...((what === "video" || what === "sound") && { length: info.len / SECOND || seconds }),
 		...(width > 0 && height > 0 && { width, height }),
 		...(silent && { silent }),
+		...(words !== undefined && { words }),
 		...(credit && { credit }),
 	})),
 	...media.gone.map(({ id, name, kind, credit }) => ({ id, name, kind, missing: true, ...(credit && { credit }) })),
@@ -72,12 +73,11 @@ export function tellSizes(now) {
 
 /** What a person did in the panel of a feature: `{ place, feature, does, key, text, held }`. */
 export async function panelDid(what) {
-	if (what.does === "press") {
-		know("now", new Date().toISOString());
-		if (WORDS.has(what.feature)) {
-			const given = await givenBy(`${what.feature}.press`).catch(() => null);
-			if (given?.fields.words) know("words", given.fields.words);
-		}
+	if (what.does === "press") know("now", new Date().toISOString());
+	const message = `${what.feature}.${what.does}`;
+	if (WORDS.has(message)) {
+		const given = await givenBy(message).catch(() => null);
+		for (const field of ["words", "heard"]) if (given?.fields[field]) know(field, given.fields[field]);
 	}
 	send({ kind: "panel", ...what });
 }
