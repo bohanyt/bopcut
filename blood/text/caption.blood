@@ -18,7 +18,7 @@ priv fn usual_style(p: project.Project, frame: project.Size) -> str { chosen_sty
 
 /// Makes captions of the words of a recording, all in one step.
 priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
-    check_names(ask, "words clip media timeline count track style fillers replace", true)?
+    check_names(ask, "words clip media timeline count track style fillers replace names", true)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let read = words_asked(ask, body)?
     // A phrase is a caption of its own, so each is shared out alone.
@@ -26,6 +26,8 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     let runs: Vec<Vec<project.Word>> = []
     if phrases { runs = phrase_words(read) } else { runs.push(tidied(read)) }
     if field_flag(ask, "fillers")? == .Some(false) { for run in mut runs { run.retain({ w => !is_filler(w.text) }) } }
+    let names = names_for(ask, p, read)?
+    if !names.is_empty() { for i in 0..runs.len() { runs[i] = with_names(runs[i], names) } }
     let all: u64 = 0
     for run in runs { all += run.len() }
     let count = count_of(ask)?
@@ -76,6 +78,7 @@ priv fn voices_of(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { S
     let of_file = field_text(ask, "media")?
     if of_clip is .Some(id) {
         let c = s.clip(id) ?? fail stop("There is no clip \"${id}\". ${voices_line(s)}")
+        if timeline.is_backwards(c) { fail stop("The clip \"${id}\" plays backwards, and nobody says words like that. ${voices_line(s)}") }
         if !is_heard(c) { fail stop("The clip \"${id}\" makes no sound. ${voices_line(s)}") }
         return [id.clone()]
     }
@@ -127,7 +130,7 @@ priv fn cues_in(words: Vec<project.Word>, count: u64, phrases: bool, joints: Vec
     let out: Vec<Cue> = []
     if words.is_empty() { return out }
     let cut = cut_at(words, joints)
-    let shares = if phrases { even_shares(words, count, cut) } else { cut_words(words, count, { _, j => cut[j] }) }
+    let shares = if phrases { even_shares(words, count, PAUSE, cut) } else { word_shares(words, count, cut) }
     for (first, last) in shares {
         let some = [words[i].clone() for i in first..last + 1]
         let from = words[first].start

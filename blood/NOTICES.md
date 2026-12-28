@@ -50,6 +50,24 @@ Checked by reading every `import`, `src`, `href` and `url()` in `web/`: nothing 
 - **Icons:** none are copied. The few signs are drawn by `editor/icons.blood`.
 - **Pictures, sounds:** none.
 
+The model for captions from speech runs with a library that `web/speech/get.mjs` puts into `web/speech/lib/`, each file by its SHA-256. It is not in the repository.
+
+| Part | From | Licence | Text of the licence |
+| --- | --- | --- | --- |
+| `transformers.min.js` 4.3.2 | [transformers.js](https://github.com/huggingface/transformers.js), by Hugging Face, not changed | Apache-2.0 | `web/speech/lib/transformers.LICENSE` |
+| `ort-wasm-simd-threaded.mjs` and `.wasm` 1.31.0-dev.20260914-8d85527a0 | [onnxruntime](https://github.com/microsoft/onnxruntime), not changed | MIT, Copyright (c) Microsoft Corporation | `LICENSE` in its repository. The package has none, so a release has to put it beside the files |
+
+## Fetched when a person asks for it
+
+Nothing of this is in the repository or in a build. The server fetches it after a person has pressed the button that says how much it is and from where (`server/models.js`), at one commit, each file by its SHA-256.
+
+| Part | From | Licence |
+| --- | --- | --- |
+| The speech model "small", 252 MB | [whisper-small_timestamped](https://huggingface.co/onnx-community/whisper-small_timestamped/tree/65caa70f294b46e1c33ff820aae6b16d048ab818) by onnx-community: the weights as ONNX, rounded to 8 bits | Apache-2.0, as the page of the original weights says. The page of the export names no licence, only the original |
+| The speech model "base", 80 MB | [whisper-base_timestamped](https://huggingface.co/onnx-community/whisper-base_timestamped/tree/608c49e61301901684bc36cac8f74b95ff6b5a8e) by onnx-community, made the same way | the same |
+
+The original weights of both are by Alec Radford, Jong Wook Kim, Tao Xu, Greg Brockman, Christine McLeavey and Ilya Sutskever ("Robust Speech Recognition via Large-Scale Weak Supervision", 2022).
+
 ## In the repository, not in the build
 
 - `pkg/ui/linux/` and `pkg/ui/mac/ui_types.h`: Blood's native host for Linux, MIT. Only native tests on Linux compile it. It has generated Wayland files that keep their own headers: `linux/third_party/` from wayland-protocols (MIT) and `linux/protocols/` from wlr-protocols (HPND-sell-variant, Copyright © 2017 Drew DeVault).

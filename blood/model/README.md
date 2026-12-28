@@ -30,13 +30,11 @@ A setting has one value for the whole clip or keyframes: those of a model and of
 | Blood asks for nothing and needs nothing | The engine hands over with the message |
 |---|---|
 | Places, turns, poses by name, single parts, cameras, lights, the look | `"file"`: parts, animations and height of the model. Without it every name of a part or an animation is taken as it is sent, and a character counts as 1.9 units tall |
-| Where a clip stands on the ground, who faces whom, where the camera stands, ready-made moves, faces, a head that turns, shots of people and things by their size | For `model.act`: `"acted"`, the keyframes of every body, `{"ann":{"part.ArmR.rotationX":[[0,0],[0.4,-80],[1,-80,"hold"]]}}`, as `sound` is handed `measured`. Without them the message changes nothing and answers `"needs":["acted"]` with the script: people as ids, times as seconds |
+| Where a clip stands on the ground, who faces whom, where the camera stands, ready-made moves, faces, a head that turns, shots of people and things by their size | For `model.act`: `"acted"`, the keyframes of every body, `{"ann":{"part.ArmR.rotationX":[[0,0],[0.4,-80],[1,-80,"hold"]]}}`, as `sound` is handed `measured`. Without them the message changes nothing and answers `"needs":["acted"]` with the script: people as ids (also who only speaks), times as seconds, and with `lines` the `"words"` heard in the scene, `[["hello",0.4,0.8]]`. `"notes"`, a list of sentences beside `"acted"`, comes back in the answer. `"carried"` is what is in the hands then, a clip each until the next acting: `[{"name","media","start","seconds","params","acted"}]`, in seconds of the scene, `acted` in those of the clip |
 | A hit: when it lands (a picture of 30 a second, 0.5 s or more into the scene), its word and its sound | In `"acted"`: the step up and the fist before that moment, both still on it and the two pictures after, then 0.55 back for whoever is hit |
-| Where the camera stands for the shots `hand` and `inside`, and how it goes along | For a hand, or a part of a thing it looks through: `"points"`, `{"ann.HandR":[[1,-200,150,30]]}`, the second of the scene and the place in pixels. Without them the answer is `"needs":["points"]`, with `"of"`, `"from"` and `"until"` |
+| Where the camera stands for the shot `hand`, how it goes along, and for any shot with a part of a thing in `on` (`Tower.Door`) | `"points"`, `{"ann.HandR":[[1,-200,150,30]]}`: the second of the scene and the place in pixels, and for a part after them its width and height (a third of the thing's height without them). Without them the answer is `"needs":["points"]`, with `"of"`, `"from"` and `"until"` |
 | Which movement of a hand a camera has, and how much | For the movement of a video: `"curve"`, `h1:RATE:MOMENTS:SECOND:NAME`. Without it the answer is `"needs":["curve"]`, with the video, `"start"` and `"seconds"` |
 | | Not asked for yet: what hides somebody from the camera, a camera that goes round things, and checks of how it looks |
-
-The settings of wet floors, of light from a photo and of `held` are listed in `setting.blood` for as long as `picture/defaults.blood` has no such lines.
 
 ## Messages
 
@@ -57,7 +55,7 @@ Times are seconds: `"at"` from the start of the clip, over `"seconds"` (0.5; 0 f
 | `model.hold` | A hand holds another part of the model, or lets go |
 | `model.show` | A clip or a part comes or goes at a moment |
 | `model.shot` | Cuts to a camera that shows somebody, or takes the camera there |
-| `model.act` | Characters act with each other, from a script; a hit brings its word and its sound |
+| `model.act` | Characters act with each other, from a script; a hit brings its word and its sound, and a thing in a hand is there as long as it is held |
 | `model.save` | Keeps a pose, or the lights of a scene, for every project |
 | `model.forget` | Forgets one of them |
 | `model.style` | Shading, outline, background, a part that is a wet floor, and any other setting of a model by its own name |
@@ -111,9 +109,12 @@ Not yet: `held` on a clip that is no camera has no message here; the settings ar
 | Shots by name, never under the ground; one camera through several shots, there on the moment | `shot_tests` |
 | A jolt at the start of a shot | `shot_tests` "a shot begins with a jolt" |
 | Near a hand: along with it, still when it stands still, not down with it; between two hands | `shot_tests` "the shot of a hand", "what one hands the other" |
+| `detail` and `thing` of a named part | `shot_tests` "a part of a thing fills the picture" |
 | Out of a thing, at somebody or out of its front, through a part of it | `shot_tests` "from inside a thing" |
 | A hit: when it lands, its word over the head, its sound; gone with the next acting | `act_tests` "a hit lands", "a hit needs time" |
 | A script with times by words; acting again replaces the last acting | `act_tests` "a script is checked", "what the engine worked out" |
+| Who speaks acts too, on the words that are heard; what the engine says of the result is passed on | `act_tests` "who only speaks" |
+| A thing in a hand is a clip until the next acting | `act_tests` "a thing in a hand", "what is carried" |
 | Poses and lights of one's own | `act_tests` "a saved pose" |
 | Refusals name the right form, and nothing stops the module | the tests "refusals of ...", `scene_tests` "no message stops the module" |
 | The guides | `guide_tests` runs each of their lines |

@@ -1,0 +1,231 @@
+name: Blood app
+
+# The new editor as a folder that a person starts with one file: packed for Windows and Linux, and started on both.
+# No release: the folders are kept for a few days under "Artifacts". On Windows an account without special rights
+# starts it.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['blood-host', 'blood-host-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE: v24.24.0
+  # Of https://nodejs.org/dist/v24.24.0/SHASUMS256.txt
+  NODE_WINDOWS: 48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e
+  NODE_LINUX: e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
+
+jobs:
+  pack:
+    name: build and pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Install the compiler
+        run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
+
+      # The compiler refuses a cache inside the repository, and two builds at once need one each.
+      - name: Build the modules
+        run: |
+          BLOOD_DB="$RUNNER_TEMP/db-core" blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/core.wasm" &
+          core=$!
+          BLOOD_DB="$RUNNER_TEMP/db-editor" blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/editor.wasm"
+          wait $core
+          BLOOD_DB="$RUNNER_TEMP/db-core" blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/reel.wasm"
+
+      - name: Fetch what is packed with it
+        run: |
+          wanted=$(node -p "
+            const pins = (name) => Object.entries(JSON.parse(fs.readFileSync('web/' + name + '/package.json', 'utf8')).dependencies);
+            [...pins('sources'), ...pins('space')].map((one) => one.join('@')).join(' ')")
+          cd "$RUNNER_TEMP"
+          mkdir -p windows linux packages
+          npm install --silent --ignore-scripts --prefix packages $wanted
+          curl -fsSL --retry 3 -o windows/node.exe "https://nodejs.org/dist/$NODE/win-x64/node.exe"
+          curl -fsSL --retry 3 -o linux.tar.xz "https://nodejs.org/dist/$NODE/node-$NODE-linux-x64.tar.xz"
+          printf '%s  windows/node.exe\n%s  linux.tar.xz\n' "$NODE_WINDOWS" "$NODE_LINUX" | sha256sum --check
+          tar -xJf linux.tar.xz --strip-components=1 -C linux "node-$NODE-linux-x64/LICENSE" "node-$NODE-linux-x64/bin/node"
+          mv linux/bin/node linux/node
+          cp linux/LICENSE windows/LICENSE
+
+      - name: Pack
+        run: |
+          for system in windows linux; do
+            echo "== $system"
+            node app/pack.mjs --system $system --core "$RUNNER_TEMP/core.wasm" --reel "$RUNNER_TEMP/reel.wasm" --editor "$RUNNER_TEMP/editor.wasm" \
+              --packages "$RUNNER_TEMP/packages/node_modules" --node "$RUNNER_TEMP/$system" --out "$RUNNER_TEMP/out-$system"
+          done
+          (cd "$RUNNER_TEMP/out-windows" && zip -qr9 "$RUNNER_TEMP/bopcut-next-windows-x64.zip" bopcut-next)
+          tar -czf "$RUNNER_TEMP/bopcut-next-linux-x64.tar.gz" -C "$RUNNER_TEMP/out-linux" bopcut-next
+          ls -l "$RUNNER_TEMP"/bopcut-next-*
+
+      # An artifact comes as a zip: the folder goes in as it is, so that nobody opens a zip in a zip.
+      - name: Keep the folder for Windows
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bopcut-next-windows-x64
+          path: ${{ runner.temp }}/out-windows
+          retention-days: 5
+          compression-level: 9
+
+      - name: Keep the folder for Linux
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bopcut-next-linux-x64
+          path: ${{ runner.temp }}/bopcut-next-linux-x64.tar.gz
+          retention-days: 5
+          compression-level: 0
+
+  linux:
+    name: start it on Linux
+    needs: pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the folder
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: bopcut-next-linux-x64
+          path: ${{ runner.temp }}
+
+      - name: Start it on Linux
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+          mkdir "$RUNNER_TEMP/a place" && tar -xzf "$RUNNER_TEMP/bopcut-next-linux-x64.tar.gz" -C "$RUNNER_TEMP/a place"
+          export BOPCUT_NEXT_DATA="$RUNNER_TEMP/data" BROWSER=none
+          sh "$RUNNER_TEMP/a place/bopcut-next/open-the-editor.sh" > "$RUNNER_TEMP/start.log" 2>&1 &
+          for i in $(seq 60); do grep -q "The editor is at" "$RUNNER_TEMP/start.log" && break; sleep 0.5; done
+          cat "$RUNNER_TEMP/start.log"
+          at=$(sed -n 's|.*The editor is at \(http://[0-9.:]*\)/.*|\1|p' "$RUNNER_TEMP/start.log")
+          PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" node blood/check/app/page.mjs "$at" "$RUNNER_TEMP/pictures"
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-app-pictures-linux
+          path: ${{ runner.temp }}/pictures
+          retention-days: 3
+          if-no-files-found: ignore
+
+  windows:
+    name: start it on Windows
+    needs: pack
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the folder
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: bopcut-next-windows-x64
+          path: ${{ runner.temp }}/packed
+
+      # The Windows PowerShell that every Windows has.
+      - name: Start it as a person without special rights
+        shell: powershell
+        run: |
+          npm install --silent --ignore-scripts --prefix "$env:RUNNER_TEMP\driver" playwright-core@1.57.0
+          $env:PLAYWRIGHT = "$env:RUNNER_TEMP\driver\node_modules\playwright-core\index.mjs"
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\pictures" | Out-Null
+          & blood\check\app\windows.ps1 -Folder "$env:RUNNER_TEMP\packed" -Out "$env:RUNNER_TEMP\pictures"
+
+      - name: Keep the pictures and the log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-app-pictures-windows
+          path: ${{ runner.temp }}/pictures
+          retention-days: 3
+          if-no-files-found: ignore
+
+  # Projects of the editor before this one, made in it.
+  present:
+    name: projects of the present editor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      # The newest build that is published for testers.
+      - name: Get the present editor
+        run: |
+          base=https://github.com/${{ github.repository }}/releases/download/editor-builds
+          mkdir -p "$RUNNER_TEMP/editor"
+          commit=$(curl -fsSL "$base/newest.txt" | grep -oE '[0-9a-f]{7,40}' | head -1)
+          curl -fsSL "$base/bopcut-$commit-linux-x64.tar.gz" | tar -xz -C "$RUNNER_TEMP/editor"
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+          mkdir -p "$RUNNER_TEMP"/{data,work,files}
+          sh blood/check/against/media.sh "$RUNNER_TEMP/files"
+
+      - name: Make projects in it
+        run: |
+          server=$(find "$RUNNER_TEMP/editor" -name server.js -path "*apps/web/server.js" | head -1)
+          (cd "$(dirname "$server")" && PORT=3111 HOSTNAME=127.0.0.1 BOPENCUT_LIVE_SYNC=1 BOPENCUT_DATA="$RUNNER_TEMP/data" \
+            AGENT_WORKSPACE="$RUNNER_TEMP/work" AGENT_FILES_ROOT="$RUNNER_TEMP/files" \
+            exec node server.js > "$RUNNER_TEMP/editor.log" 2>&1) &
+          editor=$!
+          for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:3111/ && break; sleep 1; done
+          DATA="$RUNNER_TEMP/data" DRIVER="$RUNNER_TEMP/driver" node blood/check/app/present.mjs "$RUNNER_TEMP/given" || { tail -n 40 "$RUNNER_TEMP/editor.log"; exit 1; }
+          kill $editor; wait $editor || true
+          # Without the profile of the browser it draws with.
+          tar -czf "$RUNNER_TEMP/given/data.tar.gz" -C "$RUNNER_TEMP" --exclude=".*browser*" data
+
+      - name: Keep them
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: present-projects
+          path: ${{ runner.temp }}/given
+          retention-days: 3
+
+  takeover:
+    name: take them over
+    needs: [pack, present]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the packed editor and the projects
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/taken
+
+      - name: Take them over
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          cd "$RUNNER_TEMP/taken"
+          tar -xzf bopcut-next-linux-x64/bopcut-next-linux-x64.tar.gz
+          tar -xzf present-projects/data.tar.gz
+          node "$GITHUB_WORKSPACE/blood/check/app/takeover.mjs" "$PWD/bopcut-next" "$PWD/data" "$PWD/new" "$PWD/present-projects/holiday.bopcut"

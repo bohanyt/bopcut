@@ -108,9 +108,10 @@ priv fn new_version(ask: std.json.DocNode, body: [u8], p: project.Project) -> fe
 
 priv fn list_json(ids: Vec<str>) -> str { "[${std.text.join([feature.quoted(id) for id in ids], ",")}]" }
 
+/// The version as it opens: one from before the first repair is put right like any project that is opened.
 priv fn open_text(text: str) -> project.Project fails { Stop } {
     if text.trim().is_empty() { fail stop("The text of the earlier version is missing. Send it after the first line of the message.") }
-    let p = project.open(text) catch { _bad => fail stop("What follows the first line is no project. Send the text of an earlier version there.") }
+    let p = project.open_first(text) catch { _bad => fail stop("What follows the first line is no project. Send the text of an earlier version there.") }
     p
 }
 
