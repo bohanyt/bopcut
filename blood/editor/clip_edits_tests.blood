@@ -55,31 +55,24 @@ test "Speed opens a second page, and plays the clip at what is chosen there" {
     assert !p.offers("speed") && !p.offers("sound") && !p.offers("reverse")
 }
 
-test "Reverse waits for the file of the page, and mirrors the cuts" {
+fn plays_back(p: Page, id: str) -> bool { if p.app.scene().clip(id) is .Some(c) { timeline.is_backwards(c) } else { false } }
+
+test "Reverse plays a sound or a video from the other end, and forwards again" {
     let p = open()
-    let file = "{\"id\":\"s2\",\"name\":\"boom.wav\",\"len\":600000,\"first\":0,\"count\":0}"
     p.right_click(clip(2, 9))
-    p.command("reverse") // its file is not open yet
-    assert p.app.wishes.is_empty() && p.app.menu is .Some(_)
-    p.key(27, 0)
-    p.tell("{\"kind\":\"media\",\"list\":[$file]}")
-    let r = p.rect(clip(2, 9))
-    p.drag(r.x + 3.0, r.y + 10.0, 20.0)
-    p.right_at(r.x + 25.0, r.y + 10.0) // half of it is left
     p.command("reverse")
-    assert p.app.report()[12] == 1.0 && p.app.wishes.len() == 1 && p.app.wishes[0].media == "s2" && p.app.note == "Reversing Boom"
-    let back = file.replace("s2", "s2r")
-    p.tell("{\"kind\":\"reversed\",\"ticket\":9,\"media\":$back}")
-    assert p.app.wishes.len() == 1
-    p.tell("{\"kind\":\"reversed\",\"ticket\":1,\"media\":$back}")
-    assert p.app.scene().clip("c9") is .Some(c) && c.media() == .Some("s2r") && c.trim_start.ticks == 240000 && c.trim_end.ticks == 300000
-    assert p.app.wishes.is_empty() && p.app.note == ""
+    assert p.app.note == "" && plays_back(p, "c9")
+    p.right_click(clip(2, 9))
+    p.command("reverse")
+    assert !plays_back(p, "c9")
     p.tool("undo")
-    assert p.app.scene().clip("c9") is .Some(c) && c.media() == .Some("s2") && c.trim_start.ticks == 300000
-    p.right_at(r.x + 25.0, r.y + 10.0)
+    assert plays_back(p, "c9")
+    p.right_click(clip(1, 1))
     p.command("reverse")
-    p.tell("{\"kind\":\"notReversed\",\"ticket\":2,\"why\":\"no\"}")
-    assert p.app.note == "Can't reverse this: no" && p.app.wishes.is_empty()
+    assert p.app.note == "" && plays_back(p, "c1")
+    // A title plays no file.
+    p.right_click(clip(0, 5))
+    assert !p.offers("reverse")
 }
 
 test "a gap closes from the menu where it is, or all of the track" {

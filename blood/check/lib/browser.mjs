@@ -15,8 +15,14 @@ export async function openBrowser(address, pictures) {
 	const { chromium } = await playwright();
 	fs.mkdirSync(pictures, { recursive: true });
 	// Text without coloured edges, so that the same text is the same pixels wherever it is drawn.
-	const args = ["--autoplay-policy=no-user-gesture-required", "--disable-lcd-text"];
-	if (!withoutGpu) args.push("--enable-unsafe-webgpu");
+	const args = [
+		"--autoplay-policy=no-user-gesture-required",
+		"--disable-lcd-text",
+		// A microphone that beeps every second.
+		"--use-fake-device-for-media-stream",
+		"--use-fake-ui-for-media-stream",
+	];
+	if (!withoutGpu) args.push("--enable-unsafe-webgpu", ...(process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean));
 	const chrome = await chromium.launch({
 		channel: "chrome",
 		headless: true,
@@ -25,9 +31,10 @@ export async function openBrowser(address, pictures) {
 	const browser = {
 		/**
 		 * `sharpness` is the pixels per point of the screen, `project` what the page opens with, and
-		 * `prepare` runs in the page before anything else.
+		 * `prepare` runs in the page before anything else. With `film` the preview draws the film; else it
+		 * plays the files, as made-up ones have no bytes to read.
 		 */
-		async newPage(name, { sharpness = 1, project, prepare } = {}) {
+		async newPage(name, { sharpness = 1, project, prepare, film = false } = {}) {
 			const context = await chrome.newContext({
 				viewport: { width: 1100, height: 720 },
 				deviceScaleFactor: sharpness,
@@ -38,6 +45,10 @@ export async function openBrowser(address, pictures) {
 				await tab.addInitScript(() =>
 					Object.defineProperty(navigator, "gpu", { value: undefined }),
 				);
+			if (!film)
+				await tab.addInitScript(() => {
+					window.plainPreview = true;
+				});
 			if (prepare) await tab.addInitScript(prepare);
 			const page = new EditorPage(tab, eye, `${pictures}/${name}`);
 			page.another = (options) => browser.newPage(name, options);

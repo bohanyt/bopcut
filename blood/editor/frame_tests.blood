@@ -28,19 +28,19 @@ test "a place nobody fills shows its name, and the tabs of the bin change it" {
     let p = open()
     let l = editor.read_laid(p.app.laid) ?? { assert false; return }
     let tabs = room(l, "tabs")
-    assert tabs.len() == 8 && tabs[0].label == "Media" && tabs[0].side == "open" && tabs[2].label == "Text" && tabs[2].side == ""
+    assert tabs.len() == 5 && tabs[0].label == "Media" && tabs[0].side == "open" && tabs[2].label == "Text" && tabs[2].side == ""
     assert room(l, "bin").len() == 1 && room(l, "bin")[0].label == "Media" && room(l, "bin")[0].side == "empty"
     assert room(l, "title")[0].label == "Properties"
     p.says("tabs", "2")
     let then = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert room(then, "tabs")[2].side == "open" && room(then, "bin")[0].label == "Text"
     // The same tab is open in a style that has one more.
-    p.says("tabs", "7")
+    p.says("tabs", "4")
     p.tell(kept("capcut", "en"))
     let cap = editor.read_laid(p.app.laid) ?? { assert false; return }
-    assert room(cap, "bin")[0].label == "Setup" && room(cap, "tabs")[8].side == "open"
+    assert room(cap, "bin")[0].label == "Scenes" && room(cap, "tabs")[5].side == "open"
     // Transitions are with the effects in the own style, and open again in this one.
-    p.says("tabs", "5")
+    p.says("tabs", "4")
     p.tell(kept("bopcut", "en"))
     let own = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert room(own, "bin")[0].label == "Effects"
@@ -82,7 +82,7 @@ test "the style changes where things stand and what they are called" {
     p.tell(kept("capcut", "id"))
     let cap = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert room(cap, "stage")[0].label == "Pemutar" && room(l, "stage")[0].label == "Program"
-    assert !cap.upright && cap.lang == "id" && room(cap, "player").len() == 3 && room(cap, "player")[1].sign == "play"
+    assert !cap.upright && cap.lang == "id" && room(cap, "player").len() == 4 && room(cap, "player")[1].sign == "play"
     // Its own names for Undo, in its own language.
     assert cap.bar[0].label == "Urungkan" && cap.bar[0].sign == "undo" && cap.bar[3].label == "Bagi" && cap.bar[3].side == "Ctrl+B"
 }
@@ -96,6 +96,18 @@ test "the other language changes the words and nothing else" {
     p.says("header", "lang")
     let back = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert back.lang == "en" && back.bar[0].label == "Split"
+}
+
+test "the menu of the preview has its quality and saves the frame" {
+    let p = open()
+    p.tell("{\"kind\":\"quality\",\"name\":\"half\"}")
+    p.says("bar", "view")
+    let l = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert l.menu.len() == 6 && l.menu[2].key == "quality half" && l.menu[2].side == "now" && l.menu[4].on
+    p.command("quality quarter")
+    assert p.app.quality == .Quarter && p.app.menu.is_none()
+    let then = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert then.act == "quality quarter" && then.acted == l.acted + 1
 }
 
 test "the gear offers the six styles and marks the one in use" {

@@ -90,7 +90,9 @@ priv fn draw_film(s: Editor, c: project.Clip, at: Span, mut v: ui.View<Msg>) {
         v.row("row", ui.Box { w: px(at.b - at.from - k * w), h: px(h) }) { mut v =>
             while k < end {
                 let into = tempo.Time { ticks: s.ticks((k + 0.5) * w) }
-                v.image("p${k.to_i64()}", ui.Size { w, h }, ui.ImageId { raw: m.picture(speed.media_after(c.trim_start, into).ticks) })
+                let shown = speed.media_after(c.trim_start, into)
+                if timeline.back_of(c) is .Some(all) { shown = all.sub(shown) }
+                v.image("p${k.to_i64()}", ui.Size { w, h }, ui.ImageId { raw: m.picture(shown.ticks) })
                 k += 1.0
             }
         }

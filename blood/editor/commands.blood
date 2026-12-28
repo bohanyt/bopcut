@@ -19,6 +19,8 @@ pub enum Command {
     /// The part between In and Out goes, or the selected clips with the room they took.
     CutOut, MarkIn, MarkOut
     NextCut, PreviousCut, NextNote, PreviousNote
+    /// The playhead by frames, and to either end of the film.
+    FrameBack, FrameOn, FrameFarBack, FrameFarOn, ToStart, ToEnd
     /// One frame, or five.
     NudgeBack, NudgeOn, NudgeFarBack, NudgeFarOn
     SelectTrack, SelectAfter, SelectBefore
@@ -26,7 +28,31 @@ pub enum Command {
     ShowAll
     /// From the menus of the header.
     Style { kind: shell.Kind }
-    Shortcuts, OtherLanguage, NewProject, OpenFile, SaveFile, Projects
+    Shortcuts, OtherLanguage, NewProject, OpenFile, SaveFile, Projects, Versions, SmallCopies, Export
+    /// How sharp the preview is, and the picture under the playhead as a file.
+    Quality { of: Sharpness }
+    SaveFrame
+    /// Records a voice: opens the microphone, starts, stops.
+    Record
+}
+
+/// How much of the preview's pixels are drawn. Automatic goes down only while the film plays too slowly. A setting of
+/// the page, never of the project.
+@derive(Copy, Eq, Show)
+pub enum Sharpness { Automatic, Full, Half, Quarter }
+
+const SHARPNESSES: [Sharpness; 4] = [Sharpness.Automatic, Sharpness.Full, Sharpness.Half, Sharpness.Quarter]
+
+/// As `web/sources/quality.js` calls it.
+fn Sharpness.key(q: Sharpness) -> str { match q { .Automatic => "automatic", .Full => "full", .Half => "half", .Quarter => "quarter" } }
+priv fn Sharpness.name(q: Sharpness) -> str { match q { .Automatic => "Automatic", .Full => "Full quality", .Half => "Half", .Quarter => "Quarter" } }
+
+priv fn Editor.view_items(s: Editor) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for of in SHARPNESSES { out.push(Item { key: "quality ${of.key()}", label: s.t(of.name()), side: if of == s.quality { "now" } else { "" }, does: .Quality { of } }) }
+    out.push(Item { key: "frame", label: s.t("Save frame"), on: s.length > 0, does: .SaveFrame })
+    out.push(Item { key: "small", label: s.t("Small copies"), does: .SmallCopies })
+    out
 }
 
 /// How many frames the far nudge goes.
@@ -35,7 +61,7 @@ const FAR_NUDGE: i64 = 5
 /// What a menu is about: a clip, its speed, or the track `id` at a time. A track without an id is the empty
 /// ground below them all.
 @derive(Eq, Show)
-pub enum About { Clip { id: str }, Speed { id: str }, Track { id: str, at: i64 }, Gear, Project }
+pub enum About { Clip { id: str }, Speed { id: str }, Track { id: str, at: i64 }, Gear, Project, View }
 
 /// One line of a menu. `side` is its key, or what holds now. A command that is not `on` is grey.
 struct Item { key: str, label: str, side: str = "", on: bool = true, does: Command }
@@ -43,7 +69,7 @@ struct Item { key: str, label: str, side: str = "", on: bool = true, does: Comma
 fn Editor.items(s: Editor, about: About) -> Vec<Item> {
     match about {
         .Clip(id) => s.clip_items(id), .Speed(id) => s.speed_items(id), .Track { id, at } => s.track_items(id, at)
-        .Gear => s.gear_items(), .Project => s.project_items()
+        .Gear => s.gear_items(), .Project => s.project_items(), .View => s.view_items()
     }
 }
 
@@ -63,8 +89,7 @@ priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
         out.push(if c.source_audio { Item { key: "sound", label: "Detach sound", does: .TakeSound } } else { Item { key: "sound", label: "Put sound back", does: .ReturnSound } })
     }
     if has_speed(c.content) { out.push(Item { key: "speed", label: "Speed", side: speed_name(c), does: .Speeds }) }
-    // The page can only make sounds backwards so far, see web/reverse.js.
-    if c.content is .Sound(_) { out.push(Item { key: "reverse", label: "Reverse", on: s.file_of(c).is_some(), does: .Reverse }) }
+    if c.content is .Video(_) | .Sound(_) { out.push(Item { key: "reverse", label: "Reverse", does: .Reverse }) }
     out.push(Item { key: "rename", label: "Rename", does: .Rename })
     out.push(Item { key: "delete", label: "Delete", side: s.key_of("delete"), does: .Delete })
     out
@@ -159,7 +184,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         match m.about {
             .Clip(id) | .Speed(id) => clip = id.clone()
             .Track { id, at: here } => { track = id.clone(); at = here }
-            .Gear | .Project => {}
+            .Gear | .Project | .View => {}
         }
         if c == .Speeds { s.menu = .Some(Menu { about: .Speed { id: clip }, x: m.x, y: m.y }); return }
     }
@@ -177,7 +202,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .ReturnSound => s.move_sound(false)
         .Speeds => {}
         .Speed { rate } => s.set_speed(clip, rate)
-        .Reverse => s.ask_reversed(clip)
+        .Reverse => s.turn_around(clip)
         .Rename => { s.pick(clip, false); s.ask_focus("name $clip") }
         .Delete => s.delete()
         .CloseGap => s.close_gap(track, at)
@@ -199,6 +224,12 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .PreviousCut => s.go(false, false)
         .NextNote => s.go(true, true)
         .PreviousNote => s.go(true, false)
+        .FrameBack => s.go_frames(-1)
+        .FrameOn => s.go_frames(1)
+        .FrameFarBack => s.go_frames(-FAR_NUDGE)
+        .FrameFarOn => s.go_frames(FAR_NUDGE)
+        .ToStart => s.show_time(0)
+        .ToEnd => s.show_time(s.length)
         .NudgeBack => s.nudge(-1)
         .NudgeOn => s.nudge(1)
         .NudgeFarBack => s.nudge(-FAR_NUDGE)
@@ -212,6 +243,16 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .OtherLanguage => s.other_language()
         .NewProject => s.ask_page("new")
         .OpenFile => s.ask_page("file")
+        .Export => s.ask_page("export")
+        .Versions => s.ask_page("versions")
+        .SmallCopies => s.ask_page("small")
+        .Quality { of } => { s.quality = of; s.ask_page("quality ${of.key()}") }
+        .SaveFrame => s.ask_page("frame")
+        .Record => {
+            // What the recorder does stands there.
+            s.tab = "sound"
+            s.ask_page("record")
+        }
         .SaveFile => s.save()
         .Projects => s.projects = true
     }

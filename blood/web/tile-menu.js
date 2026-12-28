@@ -1,0 +1,103 @@
+// The menu of a file in the bin: a new name, another place for a file that is gone, and out of the project.
+import { send } from "./bridge.js";
+import { closeFolder } from "./folders.js";
+import { media } from "./media.js";
+import { askMedia, isShared } from "./projects.js";
+import { say } from "./words.js";
+
+const note = (text) => send({ kind: "note", text });
+
+/** Opens it with the right button, or with the key for menus, on a tile in `bin`. */
+export function tileMenus(bin) {
+	const menu = Object.assign(document.createElement("div"), { id: "tile-menu", popover: "auto", role: "menu" });
+	document.body.append(menu);
+	bin.addEventListener("contextmenu", (event) => {
+		event.preventDefault();
+		const tile = event.target.closest(".tile, .more");
+		const items = tile && isShared() ? itemsOf(tile, tile.dataset.key) : [];
+		if (!items.length) return;
+		menu.replaceChildren(...items.map(([label, does]) => itemOf(menu, label, does)));
+		menu.showPopover();
+		// A key opens it at the tile.
+		const box = tile.getBoundingClientRect();
+		const [x, y] = event.clientX || event.clientY ? [event.clientX, event.clientY] : [box.left, box.bottom];
+		const { width, height } = menu.getBoundingClientRect();
+		menu.style.left = `${Math.max(0, Math.min(x, innerWidth - width))}px`;
+		menu.style.top = `${Math.max(0, Math.min(y, innerHeight - height))}px`;
+		menu.firstElementChild.focus();
+	});
+	menu.addEventListener("contextmenu", (event) => event.preventDefault());
+	menu.addEventListener("keydown", (event) => {
+		const all = [...menu.children];
+		const at = all.indexOf(document.activeElement);
+		const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: -1 }[event.key];
+		if (to === undefined) return;
+		event.preventDefault();
+		all.at(to % all.length).focus();
+	});
+}
+
+function itemsOf(tile, key) {
+	const folder = /^folder (.*)$/s.exec(key)?.[1];
+	if (folder) return [[say("Close folder", "Tutup folder"), () => closeFolder(folder).catch((error) => note(error.message))]];
+	const file = media.get(key)?.info ?? media.gone.find(({ id }) => id === key);
+	if (!file) return [];
+	return [
+		...(media.get(key) ? [] : [[say("Find", "Cari"), () => findAgain(file)]]),
+		[say("Rename", "Ganti nama"), () => rename(tile, file)],
+		[say("Remove", "Keluarkan"), () => remove(file)],
+	];
+}
+
+function itemOf(menu, label, does) {
+	const button = Object.assign(document.createElement("button"), { type: "button", role: "menuitem" });
+	button.append(Object.assign(document.createElement("span"), { className: "label", textContent: label }));
+	button.addEventListener("click", () => {
+		menu.hidePopover();
+		does();
+	});
+	return button;
+}
+
+/** The name on the tile becomes a field. */
+function rename(tile, { id, name }) {
+	const label = tile.querySelector(".label");
+	const box = label.getBoundingClientRect();
+	const input = Object.assign(document.createElement("input"), { type: "text", value: name, id: "tile-name", ariaLabel: say("Name", "Nama") });
+	Object.assign(input.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${Math.max(120, box.width)}px` });
+	document.body.append(input);
+	input.focus();
+	// The ending of the file stays unless it is typed over.
+	input.setSelectionRange(0, /\.\w{2,4}$/.test(name) ? name.lastIndexOf(".") : name.length);
+	let left = false;
+	const done = (takes) => {
+		if (left) return;
+		left = true;
+		const typed = input.value.trim();
+		input.remove();
+		if (takes && typed && typed !== name) askMedia({ do: "rename", media: id, name: typed }).catch((error) => note(error.message));
+	};
+	input.addEventListener("blur", () => done(true));
+	input.addEventListener("keydown", (event) => {
+		event.stopPropagation();
+		if (event.isComposing) return;
+		if (event.key === "Enter" || event.key === "Escape") done(event.key === "Enter");
+	});
+}
+
+async function remove({ id, name }) {
+	try {
+		await askMedia({ do: "remove", media: id });
+	} catch {
+		note(say(`A clip still uses ${name}. Delete that clip first.`, `${name} masih dipakai klip. Hapus klipnya dulu.`));
+	}
+}
+
+/** Looks for a file that is gone in the opened folders. */
+export async function findAgain({ id, name }) {
+	try {
+		await askMedia({ do: "found", media: id });
+	} catch {
+		note(say(`${name} is in none of the opened folders. Open its folder first.`, `${name} tidak ada di folder yang dibuka. Buka foldernya dulu.`));
+	}
+}

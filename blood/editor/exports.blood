@@ -6,6 +6,7 @@ struct Page {
     app: editor.Editor
     /// The text of the project between the two calls that fetch it.
     text: str = ""
+    film: Film = Film {}
 }
 
 @export("open_surface")
@@ -99,15 +100,6 @@ pub fn plays(handle: u64, mut out: [u8]) -> u32 {
     let list = p.app.plays()
     std.hot.box_put<Page>(handle, move p)
     copy(std.json.encode(list), mut out)
-}
-
-/// Copies `Editor.wishes` out as JSON, like `plays`.
-@export("wishes_surface")
-pub fn wishes(handle: u64, mut out: [u8]) -> u32 {
-    let p = std.hot.box_take<Page>(handle)
-    let list = std.json.encode(p.app.wishes)
-    std.hot.box_put<Page>(handle, move p)
-    copy(list, mut out)
 }
 
 /// Copies what the page lays out itself out as JSON, like `plays`: `editor.Laid`.
@@ -219,8 +211,6 @@ pub fn root(keep: u32) -> u32 {
         let _ = report(h, mut no_report)
         let no_plays: Vec<u8> = []
         let _ = plays(h, mut no_plays)
-        let no_wishes: Vec<u8> = []
-        let _ = wishes(h, mut no_wishes)
         let no_chrome: Vec<u8> = []
         let _ = chrome(h, mut no_chrome)
         let no_project: Vec<u8> = []
@@ -232,6 +222,11 @@ pub fn root(keep: u32) -> u32 {
         let _ = made(h, mut no_made)
         let no_back: Vec<u8> = []
         let _ = back(h, mut no_back)
+        let no_cells: Vec<u64> = []
+        let _ = facts(h, [])
+        let _ = frame(h, 0.0, mut no_cells)
+        let _ = sounds(h, 0.0, 0.0, mut no_cells)
+        again(h)
         close(h)
     }
     keep

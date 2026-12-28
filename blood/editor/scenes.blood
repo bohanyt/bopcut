@@ -62,7 +62,6 @@ fn Editor.start_project(mut s: Editor) {
     s.path = move way
     s.files = Map.new()
     s.waiting = []
-    s.wishes = []
     s.marks = timeline.Marks {}
     // Its clips play files of the other project.
     s.copied = .None

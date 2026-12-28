@@ -100,7 +100,7 @@ export default async function (page, check) {
 		if (bin.bottom > bar.y) throw Error("the bin reaches into the tools");
 		// A place nobody fills yet has its name, and nothing made up.
 		const texts = await page.texts();
-		for (const name of ["Trip", "Media", "Sounds", "Text", "Stickers", "Effects", "Setup", "Properties"])
+		for (const name of ["Trip", "Media", "Sounds", "Text", "Effects", "Scenes", "Properties"])
 			if (!texts.includes(name)) throw Error(`no "${name}"`);
 		equal(await tab.locator("#bin .tile").count(), 7, "files in the bin");
 		equal(await tab.textContent("#settings"), "Click a clip to select it", "the settings with nothing selected");
@@ -115,32 +115,50 @@ export default async function (page, check) {
 		equal(await tab.locator("#bin .tile").count(), 7, "files in the bin");
 	});
 
+	const last = () =>
+		tab.evaluate(() => {
+			const box = document.querySelector("#tabs").getBoundingClientRect();
+			const tab = [...document.querySelectorAll("#tabs button")].at(-1);
+			return tab.getBoundingClientRect().right <= box.right + 1;
+		});
+
+	await check("every tab of the bin is in view, in our style and in CapCut's", async () => {
+		for (const [width, height] of SIZES) {
+			await tab.setViewportSize({ width, height });
+			for (const style of ["bopcut", "capcut"])
+				for (const lang of ["en", "id"]) {
+					await settle({ style, lang });
+					const where = `${style}, ${lang}, ${width}`;
+					equal(await last(), true, `the last tab is in view: ${where}`);
+					if (await boxOf("#more-tabs")) throw Error(`an arrow: ${where}`);
+				}
+		}
+		await tab.setViewportSize({ width: 1100, height: 720 });
+		await settle({});
+	});
+
 	await check("an arrow brings the tabs that do not fit", async () => {
-		// At this size the last names of the bin have no room.
-		const last = () =>
-			tab.evaluate(() => {
-				const box = document.querySelector("#tabs").getBoundingClientRect();
-				const tab = [...document.querySelectorAll("#tabs button")].at(-1);
-				return tab.getBoundingClientRect().right <= box.right + 1;
-			});
+		// The narrowest bin of all styles.
+		await settle({ style: "after-effects" });
 		equal(await last(), false, "the last tab is in view");
 		const arrow = await boxOf("#more-tabs");
 		if (!arrow) throw Error("no arrow");
 		for (let i = 0; i < 4 && !(await last()); i++)
 			await page.click(arrow.x + arrow.width / 2, arrow.y + arrow.height / 2);
 		equal(await last(), true, "the last tab is in view after the arrow");
-		await page.press("Setup", "#tabs");
-		equal(await tab.textContent("#bin"), "Setup", "the bin");
+		const box = await tab.locator("#tabs button").last().boundingBox();
+		await page.click(box.x + box.width / 2, box.y + box.height / 2);
+		equal(await tab.getAttribute('#tabs [aria-selected="true"]', "data-key"), "4", "the open tab");
 		await page.look("last-tab");
 		// At the end the arrow leads back to the first.
 		await page.click(arrow.x + arrow.width / 2, arrow.y + arrow.height / 2);
-		await page.press("Media", "#tabs");
+		await tab.locator("#tabs button").first().click();
 		equal(await tab.locator("#bin .tile").count(), 7, "files in the bin after the way back");
 		await tab.setViewportSize({ width: 2200, height: 720 });
 		await page.wait(300);
 		if (await boxOf("#more-tabs")) throw Error("an arrow where every tab fits");
 		await tab.setViewportSize({ width: 1100, height: 720 });
-		await page.wait(300);
+		await settle({});
 	});
 
 	await check("every style fits the window at two sizes, and every control has a name", async () => {
@@ -189,7 +207,11 @@ export default async function (page, check) {
 		const names = await tab.locator('#title [role="tab"]').allTextContents();
 		if (!names.includes("Audio")) throw Error(`the tabs of the selected clip: ${names.join(", ")}, expected Audio among them`);
 		equal(await tab.textContent("#stage"), "Player", "the name of the preview");
-		if (!(await boxOf("#player"))) throw Error("no row under the preview");
+		const under = await boxOf("#player");
+		if (!under) throw Error("no row under the preview");
+		const play = await boxOf('#player [data-key="play"]');
+		const aside = Math.round(play.x + play.width / 2 - under.x - under.width / 2);
+		if (Math.abs(aside) > 2) throw Error(`the play button is ${aside} px beside the middle of the preview`);
 		// S is not CapCut's key for a split.
 		await page.key("s");
 		equal(await clips(), 10, "clips after S");
@@ -296,11 +318,11 @@ export default async function (page, check) {
 	await check("the page of projects starts a new one in a tab of its own", async () => {
 		await page.press("Project", "#head");
 		const items = await tab.locator("#menu .label").allTextContents();
-		equal(items.join(), "New project,Open a project file,Save,Projects", "the menu");
+		equal(items.join(), "New project,Open a project file,Save,Earlier versions,Projects", "the menu");
 		await page.press("Projects", "#menu");
 		if (!(await boxOf("#projects[open]"))) throw Error("no page of projects");
 		const texts = await page.texts();
-		for (const word of ["Projects", "New project", "Open a project file", "Nothing opened yet"])
+		for (const word of ["Projects", "New project", "Open a project file"])
 			if (!texts.includes(word)) throw Error(`no "${word}"`);
 		await page.look("projects");
 		const opened = tab.context().waitForEvent("page");

@@ -27,7 +27,7 @@
 | An icon near the clock instead of a window (Windows, #2282) | the launcher | open: the launcher stays as it is and is no part of `blood/`; whoever starts the new server from it |
 | A slide is as long as the picture is wide now (#2281) | picture, looks | `looks/transition_tests.blood` "a slide moves both, as far as the picture is wide now" |
 | A template that was very short is whole again (#2281) | text | `text/template_tests.blood` "a short template is whole again when it gets its length back" |
-| Duplicate and Delete need something to work on (#2281) | editor | `editor/toolbar_tests.blood` "delete works from the button and the Delete key" has the button. Open: Duplicate is never grey: the interface agent |
+| Duplicate and Delete need something to work on (#2281) | editor | `editor/copies_tests.blood` "Duplicate and Delete are grey while nothing is selected" |
 | A subtitle file without words that were trimmed off (#2280) | text | `text/subtitles_tests.blood` "plain titles, hidden captions and words that were cut off stay out" |
 | Buildings from WorldEdit and structure blocks (#2279) | server, the drawer of 3D | `server/tests/blocks.test.mjs` "WorldEdit's .schem and the structure block's .nbt give the same building as Litematica's file"; `server/tests/blocks.test.mjs` "a building that cannot be read says why: other data, cut short, blocks that do not fill it, one from an old game"; the picture in `check/space/building-run.mjs`; `server/tests/building-in.test.mjs` "a building comes in as a model, all of it or one area, and what is in it is told each time" |
 | Typing sound through the agent (#2278) | sound, server | `sound/typing_tests.blood` "it says what to make, and with the sounds it is one step"; `sound/typing_tests.blood` "typed in and deleted at the end are two sounds, and a busy or silent track is passed over"; `server/tests/hear.test.mjs` "an agent asks, and what is listened to comes by itself" |
@@ -44,6 +44,6 @@
 | Remove what moves (#2267) | server | open: whoever adds the models that change a video |
 | Snap to words (#2265) | timeline | `timeline/snap_tests.blood` "between two words there is room to stop, however far the timeline is zoomed out"; `timeline/snap_tests.blood` "a caption that lost its first words pulls to the later ones, on whole frames"; `timeline/snap_tests.blood` "words pull only from near, and not when they are guessed or hidden"; `timeline/snap_tests.blood` "in a caption with one guessed word the others still pull"; `timeline/snap_tests.blood` "an end that is trimmed sticks to the words of its own clip" |
 | Full disk (#2264) | server | `server/tests/room.test.mjs` "a full disk: steps are held and the reason is told, the write is tried again, nothing is lost" |
-| Turn handle in view (#2262) | editor | open: the interface agent; there are no handles on the picture yet. The turning itself is `place.turn` |
+| Turn handle in view (#2262) | web | `check/page.test.mjs` "the turn handle stays in view" |
 | Turned text, flipped or stretched (#2261) | picture, place | `place/transform_tests.blood` "a turned text is stretched and mirrored along its own box" |
 | Round gradients (#2260) | the drawer | `check/gpu/cases.mjs` "own-round-gradient" |

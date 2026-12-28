@@ -99,7 +99,7 @@ export default async function (page, check) {
 		await page.press("More settings", "#settings");
 	});
 
-	await check("words that can't be found are told in the language of the page", async () => {
+	await check("the card for captions speaks the language of the page", async () => {
 		await settle("capcut", "id");
 		await tab.locator('#tabs button[data-key]', { hasText: "Teks" }).first().click();
 		await page.wait();
@@ -107,8 +107,18 @@ export default async function (page, check) {
 		equal(await make.count(), 1, "the button for captions");
 		await make.click();
 		await page.wait(250);
-		if (!(await note())) throw Error("nothing is said");
-		return note();
+		const card = tab.locator("#speech");
+		await card.waitFor({ timeout: 8000 }).catch(async () => {
+			throw Error(`no card for captions. The page says "${await note()}"`);
+		});
+		await page.wait(300);
+		await page.look("speech-card");
+		const said = await card.innerText();
+		await card.locator(".close").click();
+		equal(await card.isVisible(), false, "the card after it was closed");
+		// This page has no server that knows the models for speech.
+		page.errors = page.errors.filter((text) => !text.includes("404"));
+		return said.replace(/\s+/g, " ").slice(0, 120);
 	});
 
 	await check("the Text tab in every style, at two sizes", async () => {
