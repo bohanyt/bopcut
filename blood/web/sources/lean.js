@@ -15,6 +15,7 @@ const LOOK = 4;
 
 export class LeanSink extends VideoSampleSink {
 	#start = 0;
+	#end = Infinity;
 	/** Packets the decoder got whose frames are not back, and frames that are back and not taken. */
 	#inside = 0;
 	#ready = 0;
@@ -24,6 +25,7 @@ export class LeanSink extends VideoSampleSink {
 
 	samples(start = 0, end = Infinity) {
 		this.#start = start;
+		this.#end = end;
 		return super.samples(start, end);
 	}
 
@@ -41,8 +43,9 @@ export class LeanSink extends VideoSampleSink {
 	async _createDecoder(came, failed) {
 		this.#decoder = await super._createDecoder((frame) => {
 			this.#inside = Math.max(0, this.#inside - 1);
-			// Those before the start are only decoded on the way there.
-			if (frame.timestamp >= this.#start) this.#ready++;
+			// Those before the start are only decoded on the way there. One at the end is not handed on, and is the last.
+			if (frame.timestamp >= this.#end) this.#isOver = true;
+			else if (frame.timestamp >= this.#start) this.#ready++;
 			came(frame);
 			this.#wake();
 		}, failed);
