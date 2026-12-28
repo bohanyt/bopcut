@@ -9,6 +9,9 @@ What makes the settings of the package `sound` heard, and what measures. Plain m
 | `chain.js` | `Chain`: the effects in their order, on arrays of samples. The same code runs in the worklet, in a Worker or in Node |
 | `stretch.js` | `Stretch`: a sound at another pitch, or at another speed with its pitch kept |
 | `measure.js` | `loudness`, `beats`, `speech`, `covered` |
+| `settings.js` | the keys, limits and rests of the package `sound`, and the order of the effects. `check/sound` compares it with `sound/kinds.blood` |
+| `dynamics.js`, `voice.js`, `saturation.js`, `reverb.js`, `tools.js` | the effects themselves |
+| `loudness.js`, `beats.js`, `spectrum.js` | the measuring itself |
 
 `settings` is always the settings of a clip or a track as the project has them (`sound.settings.all()`, `bus.settings.all()`). What is missing, of the wrong kind or out of range is read as the package `sound` reads it.
 
@@ -43,6 +46,8 @@ What a mix has to know, each from the settings alone:
 
 `meter(node, heard)` calls `heard({ gate: { level, down }, comp: … })` about 20 times a second, with the level that went into each effect and how far it is turned down, both in decibels. `meter(node, null)` stops it.
 
+`loudnessMeter(context, heard)` answers a node that hears how loud everything is together: `mix.connect(loudnessMeter(context, ({ lufs, peak }) => …))`, ten times a second. Give it the mix before the volume of the preview.
+
 ## Pitch, and speed with the pitch kept
 
 A pitch is not a node: another speed needs more or less of the file than time passes. So it stands where the samples are read from the file.
@@ -61,7 +66,8 @@ if (Stretch.needed(points, { pitch, keepsPitch })) {
 - `points` are triples in one flat list: second of the timeline, gain, second of the file. The gain is in what `fill` writes.
 - `read(first, count, left, right)` writes `count` samples of the file at the rate of the mix; sample `n` is second `n / rate` of the file. Before its start and after its end it writes zeros.
 - A window comes out the same whatever its size and wherever the reading begins. A clip cut in two goes on without a step.
-- With the pitch kept, `reach` answers up to a few seconds more than the window plays. After the first window it is only the window and a little around it.
+- For the first window, and near every fifth second, `reach` answers up to a few seconds more than the window plays; else only the window and a little around it.
+- `Stretch` keeps what it found about the grains, not the sound. Made again from the same points it finds the same.
 
 ## Measuring
 
@@ -81,6 +87,29 @@ await covered(alone, rest);      // null when it is heard, or { raise: 13 }: the
 | `loudness` of a clip alone, with its volume, fades and effects | `"measured":{"take":…}` of `sound.normalize` and `sound.clean`, as it is |
 | `beats` of the whole file of a song | `at` and `bar` of `sound.beats` |
 | `speech` of what plays over the music, `from` its second on the timeline | `speech` of `sound.duck` |
-| `covered`: `alone` the clip, `rest` everything else while it plays | `sound.set` with `"louder":13` |
+| `covered`: `alone` the clip, `rest` everything else while it plays, both as loud as they play there | `sound.set` with `"louder":13` |
+
+Which clips are asked about, how many and what is said when a volume can't go so far up is the caller's (`docs/behaviour.md`, #2277).
 
 `new Loudness(rate)` measures as the pieces come: `add(left, right)`, then `result()`.
+
+## What was chosen here
+
+The numbers come from `docs/agent/audio.md`, `docs/behaviour.md` and the old editor's tests of its effects. Where those are silent:
+
+| | |
+|---|---|
+| Changing settings | numbers glide in 10 to 20 ms; an effect fades in or out in 10; another order goes through 20 ms of quiet; another kind of voice, curve or equalizer is crossfaded |
+| Equalizer | filters of the RBJ cookbook, cuts are Butterworth filters |
+| Gate | hears a level fall in 5 ms |
+| Compressor | punchy lets go in 35% of its release after a short peak and in all of it after a long stretch; smooth lets half go in 30 ms and the rest in 0.5 to 5 s |
+| De-esser | the bend of its shelf is at 0.78 of the frequency, so that from the frequency on nearly all of the amount is there |
+| Muffled | a low pass at 2000 Hz (amount 0) down to 250 Hz (100) |
+| Radio | 250 to 5000 Hz (0), 500 to 2600 Hz (100) |
+| Echo | the first repeat is 0.8 of the amount, each next one 0.25 to 0.55 of the one before |
+| Robot | a wave of 50 Hz and repeats 10 ms apart |
+| Reverb | eight delays: 13 to 38 ms for a room, 34 to 88 for a hall, 7 to 27 for a plate, times 0.5 to 1.5 for the size |
+| Pitch | grains 20 ms apart, moved by at most 12.5 ms |
+| Speech | the line is at 40% between the quiet tenth and the loud twentieth of the sound; pauses under 0.35 s belong to it, sounds under 0.12 s are none |
+
+Known limits: a sound read much faster than its file is not filtered first, so the very highest tones can fold back. An echo in front of a reverb rings on as long as the reverb. A song's bar is always four beats, and one faster than about 170 a minute is counted at half its speed.

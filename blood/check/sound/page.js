@@ -1,6 +1,6 @@
 // The page of the check: the effects as nodes, in a graph that is mixed at once and in one that plays.
 
-import { change, drop, end, make, meter, ready, tail } from "../../web/sound/sound.js";
+import { change, drop, end, loudnessMeter, make, meter, ready, tail } from "../../web/sound/sound.js";
 import { Chain } from "../../web/sound/chain.js";
 
 const RATE = 48000;
@@ -80,6 +80,9 @@ async function live(settings, seconds) {
 	node.connect(tap);
 	const read = [];
 	meter(node, (now) => read.push(now));
+	const heardLoud = [];
+	const ear = loudnessMeter(context, (now) => heardLoud.push(now));
+	node.connect(ear);
 	const sound = voice(seconds);
 	const start = Math.ceil((context.currentTime + 0.2) * RATE);
 	play(context, node, sound, start / RATE);
@@ -113,8 +116,10 @@ async function live(settings, seconds) {
 	const silent = Math.max(...caught.at(-1)[1].map(Math.abs));
 	const meters = read.find((now) => now.comp?.down < -1) ?? null;
 	drop(node);
+	drop(ear);
 	await context.close();
-	return { worst, compared, heard, silent, meters };
+	const mostLoud = Math.max(...heardLoud.map(({ lufs }) => lufs ?? -100));
+	return { worst, compared, heard, silent, meters, loudness: [mostLoud, heardLoud.at(-1)?.peak ?? null, heardLoud[0]?.lufs ?? null] };
 }
 
 window.check = { offline, ends, live, ready: true };

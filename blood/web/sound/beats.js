@@ -8,7 +8,7 @@ export const RATE = 11025;
 const WINDOW = 256;
 const STEP = 64;
 /** A hit is seen before the middle of the window gets to it: by this many samples. Measured with clicks. */
-const EARLY = 64;
+const EARLY = 44;
 const SLOWEST = 50;
 const FASTEST = 210;
 /** How much a beat may be off the steady time: larger is stricter. */
@@ -18,7 +18,7 @@ const PULSE = 0.1;
 /** Four beats are taken as one bar. */
 const BAR = 4;
 
-/** For each look how much louder the bands got, all of them and only the lowest ones. */
+/** For each look how much louder the bands got, each by its ratio; and how much the lows and all of it got in plain level. */
 function hits(data) {
 	const spectrum = new Spectrum(WINDOW);
 	const looks = Math.max(0, Math.floor((data.length - WINDOW) / STEP) + 1);
@@ -27,6 +27,8 @@ function hits(data) {
 	for (let mel = 0; mel <= 24; mel++) edges.push(Math.max(mel ? edges[mel - 1] + 1 : 1, Math.round((700 * (10 ** ((mel * 2900) / 24 / 2595) - 1) * WINDOW) / RATE)));
 	const all = new Float64Array(looks);
 	const low = new Float64Array(looks);
+	const whole = new Float64Array(looks);
+	let [lowBefore, wholeBefore] = [0, 0];
 	let before = new Float64Array(24);
 	let now = new Float64Array(24);
 	for (let t = 0; t < looks; t++) {
@@ -38,11 +40,20 @@ function hits(data) {
 			now[band] = Math.log1p(100 * sum);
 			const more = t ? Math.max(0, now[band] - before[band]) : 0;
 			all[t] += more;
-			if (band < 3) low[t] += more;
 		}
+		let [lows, sum] = [0, 0];
+		for (let k = 1; k < tones.length; k++) {
+			sum += tones[k];
+			// Up to 130 Hz: a kick and a bass, not a snare.
+			if (k <= 3) lows += tones[k];
+		}
+		low[t] = Math.max(0, Math.sqrt(lows) - lowBefore);
+		whole[t] = Math.max(0, Math.sqrt(sum) - wholeBefore);
+		lowBefore = Math.sqrt(lows);
+		wholeBefore = Math.sqrt(sum);
 		[before, now] = [now, before];
 	}
-	return { all, low };
+	return { all, low, whole };
 }
 
 /** Less what is usual around it, so that a loud part counts no more than a quiet one, and never under 0. */
@@ -136,7 +147,7 @@ function follow(row, period) {
 export function findBeats(data, rate) {
 	const perSecond = rate / STEP;
 	if (data.length < 4 * rate) return null;
-	const { all, low } = hits(data);
+	const { all, low, whole } = hits(data);
 	const row = lifted(all, Math.round(perSecond / 2));
 	const { period, strength } = pulse(row, perSecond);
 	if (!period || strength < PULSE) return null;
@@ -154,7 +165,7 @@ export function findBeats(data, rate) {
 	const strong = (list, t) => Math.max(list[t - 1] ?? 0, list[t], list[t + 1] ?? 0);
 	const phases = Array.from({ length: BAR }, (_, phase) => {
 		const mine = found.filter((_, i) => i % BAR === phase);
-		return mean(mine.map((t) => strong(all, t))) / (mean(Array.from(all)) || 1) + mean(mine.map((t) => strong(low, t))) / (mean(Array.from(low)) || 1);
+		return (0.5 * mean(mine.map((t) => strong(whole, t)))) / (mean(Array.from(whole)) || 1) + mean(mine.map((t) => strong(low, t))) / (mean(Array.from(low)) || 1);
 	});
 	return { at, bar: phases.indexOf(Math.max(...phases)), bpm: Math.round((60 * perSecond * 100) / period) / 100, strength: Math.round(strength * 100) / 100 };
 }

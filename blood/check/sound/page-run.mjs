@@ -55,6 +55,7 @@ try {
 	const live = await page.evaluate(([s, seconds]) => window.check.live(s, seconds), [all, 3]);
 	check("played it is what is mixed at once", live.worst < 1e-6 && live.compared > 140000, `${live.compared} samples, ${live.worst.toExponential(1)} apart`);
 	check("the meter speaks while it plays", !!live.meters, JSON.stringify(live.meters));
+	check("the loudness of the mix while it plays", live.loudness[0] > -40 && live.loudness[0] < 0 && live.loudness[1] > -20 && live.loudness[1] < 6 && live.loudness[2] === null, JSON.stringify(live.loudness));
 	within("other settings are heard while it plays", live.heard, 0.5, 1.1);
 	check("a clip that ends while it plays is silent", live.silent === 0, String(live.silent));
 } catch (error) {

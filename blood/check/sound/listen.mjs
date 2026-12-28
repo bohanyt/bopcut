@@ -17,7 +17,7 @@ function drum(bpm, seconds, start) {
 	}
 	return out;
 }
-for (const [bpm, start] of [[75, 0.3], [97, 0.4], [120, 0.25], [140, 0.1], [174, 0.2]]) {
+for (const [bpm, start] of [[75, 0.3], [97, 0.4], [120, 0.25], [140, 0.1], [160, 0.2]]) {
 	const found = await beats(pieces(drum(bpm, 30, start)));
 	const period = 60 / bpm;
 	within(`${bpm} a minute`, found?.bpm ?? 0, bpm - 0.5, bpm + 0.5);

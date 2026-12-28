@@ -122,6 +122,11 @@ export class Loudness {
 		return power > 0 && loud(power) > SILENT ? loud(power) : null;
 	}
 
+	/** The highest it got so far, in decibels. */
+	get top() {
+		return this.#peak > 0 ? 20 * Math.log10(this.#peak) : null;
+	}
+
 	/** `{ lufs, peak }`, or null for silence. */
 	result() {
 		let blocks = this.#blocks;
@@ -135,6 +140,6 @@ export class Loudness {
 		if (!heard.length) return null;
 		// What is 10 LU quieter than the rest doesn't count either.
 		const gate = loud(mean(heard)) - 10;
-		return { lufs: loud(mean(heard.filter((power) => loud(power) > gate))), peak: 20 * Math.log10(this.#peak) };
+		return { lufs: loud(mean(heard.filter((power) => loud(power) > gate))), peak: this.top };
 	}
 }

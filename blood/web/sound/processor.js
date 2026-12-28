@@ -1,6 +1,7 @@
 // Loaded by `ready` of sound.js into the thread that makes the sound: a `Chain` as a node of Web Audio.
 
 import { Chain } from "./chain.js";
+import { Loudness } from "./loudness.js";
 
 /** After the sound has ended and faded, and so many seconds more, an effect is as good as new. */
 const FORGETS = 12;
@@ -66,3 +67,27 @@ class Effects extends AudioWorkletProcessor {
 }
 
 registerProcessor("bopcut-effects", Effects);
+
+/** Hears what goes into it and says ten times a second how loud that is. */
+class Meter extends AudioWorkletProcessor {
+	constructor() {
+		super();
+		this.loudness = new Loudness(sampleRate);
+		this.since = 0;
+		this.going = true;
+		this.port.onmessage = () => (this.going = false);
+		this.none = new Float32Array(128);
+	}
+
+	process([input]) {
+		if (!this.going) return false;
+		this.loudness.add(input[0] ?? this.none, input[1] ?? input[0] ?? this.none);
+		if ((this.since += 128) >= sampleRate / 10) {
+			this.since = 0;
+			this.port.postMessage({ lufs: this.loudness.now, peak: this.loudness.top });
+		}
+		return true;
+	}
+}
+
+registerProcessor("bopcut-loudness", Meter);

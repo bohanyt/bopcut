@@ -5,7 +5,7 @@ import { Compressor, Deesser, Gate, Limiter } from "./dynamics.js";
 import { Equalizer, Voice } from "./voice.js";
 import { Reverb } from "./reverb.js";
 import { Saturation } from "./saturation.js";
-import { ease, Glide } from "./tools.js";
+import { Glide } from "./tools.js";
 
 const EFFECTS = { gate: Gate, eq: Equalizer, comp: Compressor, sat: Saturation, deess: Deesser, fx: Voice, rev: Reverb, limit: Limiter };
 /** So many samples at a time go through all of them. */
@@ -89,7 +89,7 @@ export class Chain {
 			// A broken sample would stay in the filters for good.
 			const [a, b] = [left[at + i], right[at + i]];
 			this.#dip.step();
-			this.#open[i] = ease(this.#dip.now[0]);
+			this.#open[i] = this.#dip.now[0];
 			l[i] = Number.isFinite(a) ? a * this.#open[i] : 0;
 			r[i] = Number.isFinite(b) ? b * this.#open[i] : 0;
 		}

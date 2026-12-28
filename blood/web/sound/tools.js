@@ -6,16 +6,21 @@ export const factor = (db) => Math.pow(10, db / 20);
 /** What is left of a distance after one sample, for a way that is 63% done after `ms`. */
 export const keep = (ms, rate) => (ms > 0 ? Math.exp(-1000 / (ms * rate)) : 0);
 
-/** Numbers that run to new values in a straight line, so that a change makes no click. */
+/** A way from 0 to 1 that begins and ends slowly. */
+export const ease = (share) => share * share * (3 - 2 * share);
+
+/** Numbers that run to new values, slowly at first and at the end, so that a change makes no click. */
 export class Glide {
 	constructor(rate, ms, values) {
 		this.span = Math.max(1, Math.round((rate * ms) / 1000));
 		this.now = Float64Array.from(values);
+		this.from = Float64Array.from(values);
 		this.goal = Float64Array.from(values);
 		this.left = 0;
 	}
 
 	to(values) {
+		this.from.set(this.now);
 		this.goal.set(values);
 		this.left = this.span;
 	}
@@ -23,14 +28,12 @@ export class Glide {
 	/** One sample further. */
 	step() {
 		if (this.left === 0) return;
-		const { now, goal } = this;
-		for (let i = 0; i < now.length; i++) now[i] += (goal[i] - now[i]) / this.left;
-		if (--this.left === 0) now.set(goal);
+		const { now, from, goal } = this;
+		const share = ease(1 - --this.left / this.span);
+		for (let i = 0; i < now.length; i++) now[i] = from[i] + (goal[i] - from[i]) * share;
+		if (this.left === 0) now.set(goal);
 	}
 }
-
-/** A way from 0 to 1 that begins and ends slowly. */
-export const ease = (share) => share * share * (3 - 2 * share);
 
 /**
  * The five numbers of a filter of second order, after Robert Bristow-Johnson's "Cookbook formulae for audio EQ
@@ -173,7 +176,7 @@ export class Swap {
 		this.old.run(this.left, this.right, count);
 		this.now.run(left, right, count);
 		for (let i = 0; i < count; i++) {
-			const share = Math.min(1, ++this.done / this.span);
+			const share = ease(Math.min(1, ++this.done / this.span));
 			left[i] = this.left[i] + (left[i] - this.left[i]) * share;
 			right[i] = this.right[i] + (right[i] - this.right[i]) * share;
 		}
