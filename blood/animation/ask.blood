@@ -43,7 +43,7 @@ priv fn need_free(p: project.Project, edits: Vec<project.Edit>) fails { Stop } {
             _ => continue,
         }
         let keyed = change is .Animation(_)
-        let value_mark = std.text.join(["params", path], ".")
+        let value_mark = std.text.join(["params", path.clone()], ".")
         let marked = timeline.is_persons(c, value_mark) || (keyed && timeline.is_persons(c, "keyframes.${path}"))
         if !marked || fields.contains(path) || (!whose.is_empty() && whose != id) { continue }
         whose = id.clone()

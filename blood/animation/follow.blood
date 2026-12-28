@@ -122,7 +122,7 @@ pub fn with_follows(p: project.Project, move edits: Vec<project.Edit>) -> Vec<pr
     for scene in scenes {
         let all = if after.scene(scene) is .Some(s) { followers_of(s) } else { continue }
         for i in order_of(all) {
-            let edit = if after.scene(scene) is .Some(s) { remade(s, all[i], p.settings.fps.grid()) } else { .None }
+            let edit: Option<project.Edit> = if after.scene(scene) is .Some(s) { remade(s, all[i], p.settings.fps.grid()) } else { .None }
             if edit is .Some(change) {
                 let _ = try after.apply(change.clone())
                 out.push(change.clone())

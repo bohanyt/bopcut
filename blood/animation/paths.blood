@@ -143,8 +143,8 @@ priv fn find_setting(s: project.Scene, c: project.Clip, name: str) -> Option<Fou
     if path == "volume" && is_heard(c) { return .Some(own_number(c, name, path, 0.0)) }
     let key = std.text.strip_prefix(name, "params.") ?? name.clone()
     match c.content {
-        .Graphic(kind) => found_in(.Graphic, kind, c.params, name, key, std.text.join(["params", key], "."), .Clip(key.clone())),
-        .Effect(kind) => found_in(.Effect, kind, c.params, name, key, std.text.join(["params", key], "."), .Clip(key.clone())),
+        .Graphic(kind) => found_in(.Graphic, kind, c.params, name, key, std.text.join(["params", key.clone()], "."), .Clip(key.clone())),
+        .Effect(kind) => found_in(.Effect, kind, c.params, name, key, std.text.join(["params", key.clone()], "."), .Clip(key.clone())),
         .Text(_) => {
             let one = found_in(.Text, "", c.params, name, key, key, .Clip(key.clone()))
             if one.is_some() { one } else { found_in(.Model, "", c.params, name, key, key, .Clip(key.clone())) }
@@ -160,7 +160,7 @@ priv fn own_number(c: project.Clip, name: str, path: str, usual: f64) -> Found {
 }
 
 /// Where the file has the keys of a setting of an effect or a mask.
-priv fn path_in(list: str, id: str, key: str) -> str { std.text.join([list, id, "params", key], ".") }
+priv fn path_in(list: str, id: str, key: str) -> str { std.text.join([list.clone(), id.clone(), "params", key.clone()], ".") }
 
 /// The setting that "effects.blur.params.intensity" or "effects.blur.intensity" names on the item number `i` of a
 /// list: by the item's id, its number, or its kind when it is the only one of that kind.
@@ -227,7 +227,7 @@ priv fn put_lanes(mut c: project.Clip, f: Found, move lanes: Vec<Lane>) {
 
 /// The same without taking them out, to look at.
 priv fn lanes_of(c: project.Clip, f: Found) -> Vec<Lane> {
-    let copy = c.to_owned()
+    let copy = c.clone()
     take_lanes(mut copy, f)
 }
 

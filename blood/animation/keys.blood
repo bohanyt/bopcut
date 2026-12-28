@@ -28,13 +28,15 @@ priv fn put_key(mut lanes: Vec<Lane>, clip: str, f: Found, time: tempo.Time, x: 
     }
 }
 
+priv fn key_index(keys: Vec<project.Keyframe>, time: tempo.Time) -> Option<u64> { keys.find_index({ k => k.time == time }) }
+
 /// Shapes the way from the key at `time` to the next one.
 priv fn ease_from(mut lanes: Vec<Lane>, clip: str, f: Found, time: tempo.Time, ease: Ease) fails { Stop } {
     if ease == .Bounce && f.is_color { fail stop("A color can't bounce. Send another \"ease\" for \"${f.name}\": ${EASES}.") }
-    for lane in mut lanes {
-        let i = lane.channel.keys.find_index({ k => k.time == time }) ?? continue
-        let prefix = key_id(clip, f.path, lane.part, time, [])
-        shape(mut lane.channel.keys, i, ease, prefix)
+    for n in 0..lanes.len() {
+        let i = key_index(lanes[n].channel.keys, time) ?? continue
+        let prefix = key_id(clip, f.path, lanes[n].part, time, [])
+        shape(mut lanes[n].channel.keys, i, ease, prefix)
     }
 }
 

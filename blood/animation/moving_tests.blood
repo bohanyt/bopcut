@@ -65,7 +65,7 @@ test "a color can loop and nothing else" {
 priv fn farthest_off(a: project.Client, b: project.Client, id: str, name: str, length: f64) -> f64 {
     let most = 0.0
     let frame = 0.0
-    while frame / 30.0 <= length {
+    while frame <= length * 30.0 {
         most = std.f64.max(most, std.f64.abs(at(a, id, name, frame / 30.0) - at(b, id, name, frame / 30.0)))
         frame += 1.0
     }
