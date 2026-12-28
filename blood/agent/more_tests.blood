@@ -230,7 +230,7 @@ test "a clip that the main track takes at another time than it was sent for says
     assert send(mut c, "place", r#"{"media":"three","duration":4,"start":8.01,"id":"three"}"#) == r#"ok {"clip":"three"}"#
     assert send(mut c, "place", r#"{"text":"HI","duration":2,"start":20.5,"id":"hi"}"#) == r#"ok {"clip":"hi"}"#
     // Sent without a time.
-    assert send(mut c, "place", r#"{"media":"four","duration":2,"id":"four"}"#) == r#"ok {"clip":"four","note":"It lies over the main track, from 0 s on. To play after it: \"track\":\"main\",\"start\":12."}"#
+    assert send(mut c, "place", r#"{"media":"four","duration":2,"id":"four"}"#) == r#"ok {"clip":"four","note":"It lies over the main track, from 0 s on. To play after it: \"insert\":true and no \"start\"."}"#
     assert send(mut c, "place", r#"{"media":"over","duration":2,"start":0,"id":"over"}"#) == r#"ok {"clip":"over"}"#
     assert send(mut c, "place", r#"{"media":"song","kind":"audio","duration":2,"id":"song"}"#) == r#"ok {"clip":"song"}"#
     assert send(mut c, "place", r#"{"text":"HO","duration":2,"id":"ho"}"#) == r#"ok {"clip":"ho"}"#

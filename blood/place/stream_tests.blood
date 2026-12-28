@@ -1,0 +1,70 @@
+/// A game above and the face of who plays it below, out of one recording.
+namespace place
+
+priv const STREAM: str = r#"{"media":"film","face":[0.75,0.6,0.25,0.4]}"#
+
+priv fn half_at(c: project.Client, id: str) -> Part {
+    held_part(clip(c, id), project.Size { width: 1920.0, height: 1080.0 }, project.Size { width: 1080.0, height: 1920.0 })
+}
+
+test "the clips of a stream get the game above and the face of the same moment below" {
+    let c = alone()
+    let before = project.save(c.project)
+    let said = send(mut c, "halves", STREAM)
+    assert said.contains(r#""clips":["clip","next"],"faces":["clip-face","next-face"]"#) && said.contains("Captions fit between")
+    for (id, face) in [("clip", "clip-face"), ("next", "next-face")] {
+        let (one, other) = (clip(c, id), clip(c, face))
+        assert half_at(c, id) == .Top && half_at(c, face) == .Bottom
+        assert other.start == one.start && other.duration == one.duration && other.trim_start == one.trim_start && other.trim_end == one.trim_end
+        // Heard once.
+        assert one.source_audio && !other.source_audio
+    }
+    // The box is 270 wide where the film fits the frame, and the half 1080.
+    assert near(number(c, "next-face", "transform.scaleX"), 4.0)
+    // Right above the main track, below the photo and the texts.
+    let tracks = c.project.scenes[0].tracks.overlay.clone()
+    assert tracks.len() == 5 && tracks[4].clips.len() == 2 && tracks[3].id == "photos"
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "sent again after a cut, the faces follow it, and what a person did to one stays" {
+    let c = alone()
+    let _ = send(mut c, "halves", STREAM)
+    let mark = project.Edit.set_param("s", "next-face", "opacity", .Some(.Number(0.5)))
+    let _ = try c.run("look", [mark], .Strict)
+    // The first clip is a second shorter, and the next one follows it at once.
+    let s = c.project.scenes[0].clone()
+    let how = timeline.How.of(c.project)
+    let ids = timeline.Ids.new("t")
+    let _ = try c.run("trim", try timeline.trim_end(s, how, mut ids, ["clip"], seconds(-1.0)), .Strict)
+    let _ = send(mut c, "halves", STREAM)
+    assert near(clip(c, "clip-face").duration.to_seconds(), clip(c, "clip").duration.to_seconds()) && clip(c, "next-face").start == clip(c, "next").start
+    assert near(number(c, "next-face", "opacity"), 0.5) && half_at(c, "next-face") == .Bottom
+    assert c.project.scenes[0].clips_where({ x => x.params.text(HALF_OF).is_some() }).len() == 2
+}
+
+test "a clip that shows only the face stays, and the face can be above" {
+    let c = alone()
+    let _ = send(mut c, "fill", r#"{"clip":"next","area":[0.75,0.6,0.25,0.4]}"#)
+    let said = send(mut c, "halves", r#"{"face":[0.75,0.6,0.25,0.4],"side":"top","game":[0,0,0.7,1]}"#)
+    assert said.contains(r#""clips":["clip"],"faces":["clip-face"],"stay":["next"]"#)
+    assert half_at(c, "clip") == .Bottom && half_at(c, "clip-face") == .Top && half_at(c, "next") == .Whole
+    // Named, it gets two halves as well.
+    let _ = send(mut c, "halves", r#"{"clip":"next","face":[0.75,0.6,0.25,0.4],"side":"top"}"#)
+    assert half_at(c, "next") == .Bottom && half_at(c, "next-face") == .Top
+}
+
+test "what can't be laid out is said" {
+    let c = alone()
+    for (line, why) in [
+        ("{\"media\":\"film\"}", "\"face\" is missing"),
+        ("{\"media\":\"film\",\"face\":[1440,720,440,330]}", "\"face\" is a box of the picture"),
+        ("{\"media\":\"film\",\"face\":[0.7,0.6,0.2,0.2],\"game\":4}", "\"game\" is a box of the picture"),
+        ("{\"media\":\"other\",\"face\":[0.7,0.6,0.2,0.2]}", "No clip of \"other\" is on the main track"),
+        ("{\"media\":\"film\",\"face\":[0.7,0.6,0.2,0.2],\"side\":\"left\"}", "\"side\" is"),
+        ("{\"media\":\"film\",\"face\":[0.7,0.6,0.2,0.2],\"part\":\"top\"}", "There is no \"part\" here"),
+    ] { assert send(mut c, "halves", line).starts_with(why) }
+    c.project.scenes[0].tracks.main.clips[0].locked = true
+    assert send(mut c, "halves", STREAM).contains("is locked")
+}

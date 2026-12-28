@@ -421,7 +421,7 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
         // Half of the frame each is meant so.
         let is_half = if fill is .Named { part } { part != .Whole } else { false }
         if track != s.tracks.main.id && end > tempo.Time.ZERO && !is_only_heard && !is_half {
-            v.text("note", "It lies over the main track, from 0 s on. To play after it: \"track\":\"${s.tracks.main.id}\",\"start\":${sec(end)}.")
+            v.text("note", "It lies over the main track, from 0 s on. To play after it: \"insert\":true and no \"start\".")
         }
     }
     // A main track without gaps takes it at another time than it was sent for, and what is timed to a voice is then off.

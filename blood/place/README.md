@@ -16,6 +16,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | `place.spread` | `way` (`across`, `down`), `gap` |
 | `place.fit`, `place.fill` | For `fill`: `point`, and `part` (`top`, `bottom`, `left`, `right`, `whole`) for a half of the frame, cut off there; `area` (`[left, top, width, height]`, shares of the picture) in place of `point` shows no more than that box. A clip over a half stays so without `part`. Keyframes for place and size go along, so a zoom stays one. Its answer has the fields of an `animation.zoom` to that point |
 | `place.people` | `media`, `people` (each `name`, `point`, `said`), `shortest`: cuts the clips of a recording where another one begins to speak and fills the frame with who does. A turn shorter than `shortest` is cut too, but doesn't get the picture; a word while another one goes on is no turn |
+| `place.halves` | `face` (a box as `[left, top, width, height]`), `media`, `game` (a box), `side` (`bottom`, `top`), or `clips`: each clip of the recording on the main track gets one half and a second clip with the face of the same moment gets the other, right above the main track and without its sound. Sent again, the second clips take the times of the first ones and keep what was set on them. A clip that shows only a box of its picture stays, and is named in `stay` |
 | `place.mirror` | `way` (`across`, `down`) |
 | `place.crop` | `left`, `top`, `right`, `bottom` as shares; for an image `shape` (width by height) and `fit` (`cover`, `contain`); `off`. A still clip over a half of the frame stays over it when an agent sends the sides: what they leave of the picture fills the half |
 | `place.order` | `to` (`front`, `back`, `forward`, `backward`), or `above`, `below` with a clip |
@@ -72,6 +73,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 |---|---|
 | The title at the bottom, clear of the player's buttons | `{"do":"place.align","clip":"title","to":["center-x","bottom"],"within":"safe"}` |
 | The photo over the whole frame, around a face | `{"do":"place.fill","clip":"photo","point":[0.68,0.38]}` |
+| The game above, my face below | `{"do":"place.halves","media":"talk","face":[0.75,0.65,0.23,0.3]}` |
 | A hat on a head | `{"do":"place.put","clip":"hat","on":"photo","point":[0.4,0.2],"its":[0.5,0.9],"width":0.3}` |
 | Bring it to the front | `{"do":"place.order","clip":"photo","to":"front"}` |
 | Play it backwards | `{"do":"place.reverse","clip":"take"}` |
@@ -87,6 +89,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | Spreading | clips get the same room between them |
 | Fill (#2286): around a point, just large enough, no corner bare | a photo fills the frame around a point; no corner of the frame is bare, however the photo lies |
 | Fill with own keyframes for the size | a photo that grows covers the frame at its smallest |
+| Game above, face below, for a whole cut; again after a change | `stream_tests` |
 | A clip that zooms or moves takes its keyframes along, into a half too, and never shows a bar there | a photo that zooms goes to a half with its zoom |
 | Fill is refused for other kinds, clips that go with another, keyframes for the turn, 3D | what can't fill the frame; in a 3D scene a clip lies in the plane of the one it is on |
 | Fit | fit shows all of a clip |

@@ -20,6 +20,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "fit" => fit(ask, p)?,
         "fill" => fill(ask, p)?,
         "people" => people(ask, p)?,
+        "halves" => halves(ask, p)?,
         "mirror" => mirror(ask, p)?,
         "order" => order(ask, p)?,
         "put" => put(ask, p)?,
@@ -63,7 +64,7 @@ priv const LINES: [str; 20] = [
 
 priv fn kinds() -> feature.Reply {
     let v = feature.Values.new()
-    v.count("messages", 21)
+    v.count("messages", 22)
     .Says { values: v.done(), text: std.text.join([x.clone() for x in LINES], "\n") }
 }
 

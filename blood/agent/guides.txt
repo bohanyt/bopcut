@@ -18,6 +18,7 @@ A short from a recording: send these in order, with your names and times.
 [text] 9. The hook: {"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2}
 [no text] 9. The hook: {"do":"place","text":"WAIT FOR IT","duration":2}
 10. check, and send what it names.
+[place] A game with a face in the corner: place.halves, after 4.
 == talk
 People who talk, each with a camera and a microphone, all started together. In this order, with your names and times:
 1. {"do":"new","name":"Talk","shape":"tall"} and media.add for each file.
@@ -34,11 +35,11 @@ All of them in one file? place.people.
 Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (1920 x 1080) or square. It is the first of a list.
 {"do":"new","name":"My short","shape":"tall"}
 == place
-A new clip. A file: "media" (its id in media.list), "duration" (or all of the file). A text: "text", "duration".
+A new clip. A file: "media" (its id), "duration" (or all of it). A text: "text", "duration".
 More: "start", "from" (where in the file it begins), "track", "id", "name", "insert":true (between clips of the main track, or last).
 "fill":true covers the frame, "fill":"top" a half (bottom, left, right).
 "rate":2 is twice as fast; "duration" is on the timeline.
-A file not in media.list needs "kind" (image, audio), "length", and for "fill" "width" and "height".
+A file not in media.list needs "kind" (image, audio), "length", "width", "height".
 {"do":"place","media":"recording","duration":20,"from":95,"length":3600,"id":"take"}
 {"do":"place","text":"NOBODY SAW IT COMING","duration":2.5,"id":"hook"}
 == split
@@ -100,7 +101,7 @@ Moves a clip between the two that touch it. They give and take the room.
 #{"do":"split","clip":"a2","at":8}
 {"do":"slide","clip":"a2","by":0.5}
 == freeze
-Holds one picture of a video from "at" on, for "duration" seconds (2 when left out). The video goes on after it. The picture is taken for you; "image" is the id of another one.
+Holds one picture of a video from "at" on, a second of the timeline, for "duration" seconds (2 when left out). The video goes on after it. The picture is taken for you; "image" is the id of another one.
 {"do":"freeze","clip":"a2","at":6,"duration":1.5,"image":"still"}
 == speed
 Plays a clip faster or slower. "rate": 2 is twice as fast, 0.5 half as fast, 1 as recorded.

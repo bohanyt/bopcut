@@ -1,4 +1,4 @@
-Where things are: place, size, turn, layers.
+Place, size, turn, layers; game above, face below.
 == place.set
 Where a clip is, in pixels from the middle of the frame, y down. A title near the top, a picture at half its size:
 {"do":"place.set","clip":"title","x":0,"y":-600}
@@ -16,10 +16,15 @@ The same room between three or more clips, "across" or "down". With "gap" that m
 == place.fill
 Covers the frame with a photo or video, with "point" of its picture near the middle, from 0 to 1. place.fit shows all of it instead.
 {"do":"place.fill","clip":"photo","point":[0.68,0.38]}
-"part": top, bottom, left or right for a half of the frame, whole for all of it. The game above:
+"part": top, bottom, left or right for a half of the frame, whole for all of it.
 {"do":"place.fill","clip":"photo","part":"top"}
-"area": only a box of the picture, [left, top, width, height] as shares of it. The face in its corner, below:
+"area": only a box of the picture, [left, top, width, height] as shares of it.
 {"do":"place.fill","clip":"photo","part":"bottom","area":[0.75,0.65,0.23,0.3]}
+== place.halves
+A stream with the face in a corner: the game above and the face below, in all clips of the recording on the main track. First make the whole story there, one clip after another ("insert":true) with freeze and all; then send this once:
+{"do":"place.halves","media":"talk","face":[0.75,0.65,0.23,0.3]}
+"face": its box in the picture, [left, top, width, height] as shares. "game": a box for the other half. "side":"top" puts the face above. A clip that shows only the face (place.fill with "area") stays so.
+Each clip gets a second one, ID-face, without sound. After a cut or a move send it again: they follow.
 == place.people
 Several people in one recording: its clips are cut where another one begins to speak, and who speaks fills the frame. "point" is where they are in the picture, "said" when they speak, in seconds of the file.
 {"do":"place.people","media":"talk","people":[{"name":"Ana","point":[0.25,0.5],"said":[[201,204],[212.3,213]]},{"name":"Ben","point":[0.75,0.5],"said":[[207.4,212]]}]}

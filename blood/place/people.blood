@@ -80,7 +80,7 @@ priv fn people(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
 /// The clips that play this video in the picture and don't go with another clip.
 priv fn played_by(s: project.Scene, media: str) -> Vec<project.Clip> {
     let out: Vec<project.Clip> = []
-    for at in s.clips_where({ c => c.content is .Video(_) && c.links.attached.is_none() }) {
+    for at in s.clips_where({ c => c.content is .Video(_) && c.links.attached.is_none() && c.params.text(HALF_OF).is_none() }) {
         let c = s.clip_at(at) ?? continue
         if c.media() == .Some(media) { out.push(c.to_owned()) }
     }
