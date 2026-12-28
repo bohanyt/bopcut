@@ -75,9 +75,9 @@ export async function projectsCommand(origin: string, signal: AbortSignal): Prom
 	return value;
 }
 
-/** `guide`: a few lines on one op, job or list, in place of reading the whole guide. */
+/** `guide`: a few lines on one op, job or list, in place of reading the whole guide. It names tools as MCP clients have them, so the last line says how to run one here. */
 export async function guideCommand(origin: string, topic: string | undefined, signal: AbortSignal): Promise<string> {
 	const { text, error, failed } = await ask(origin, "guide", topic === undefined ? {} : { topic }, signal);
 	if (failed || !text) throw new Error(error ?? "The server has no guide.");
-	return text.endsWith("\n") ? text : `${text}\n`;
+	return `${text.trimEnd()}\nThe tools named here run in a terminal with: bun run agent call TOOL --file ARGS.json\n`;
 }
