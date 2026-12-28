@@ -64,7 +64,7 @@ Found while joining; `reel` was not changed.
 - **The path of a `freeform` mask** is "as the project has it": its shape is not written down. The drawer draws a closed line through `[{ x, y }, …]` or `[[x, y], …]`, each a share of the layer from its middle, or an SVG path in the same measure.
 - **The font settings of a `text` mask** by name. The drawer reads `content`, `fontSize`, `fontFamily`, `fontWeight` (`bold`) and `fontStyle` (`italic`), and needs the font in the page.
 - **A part of a source.** The drawer can show a part of a picture (`crop`); a layer row has no cell for it, so a source always shows whole.
-- **A frame that is a space** is not drawn by this drawer. Until someone draws spaces, such a frame or compound clip stays empty and is counted in `player.left.spaces`.
+- **A frame that is a space** is not drawn by this drawer. Who draws it gets the picture of each flat clip in it, with effects and masks, from `player.flat(layer, frame, scale, keep)`. Until someone draws spaces, such a frame or compound clip stays empty and is counted in `player.left.spaces`.
 - **Texts, stickers, graphics and 3D models** come as pictures from `sources`; a text without `width` and `height` is shown at its picture's own pixels, so who draws it has to draw it for the size on screen.
 
 ## Checks
