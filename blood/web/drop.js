@@ -7,13 +7,15 @@ import { positionIn } from "./pointer.js";
 import { openProject, takeIn } from "./projects.js";
 
 const onProjects = (event) => !!event.target.closest?.("#projects");
+/** On the timeline, or on the preview, over which the handles lie. */
+const isOn = (surface, event) => surface.contains(event.target) || !!event.target.closest?.("#handles");
 const onBin = (event) => !!event.target.closest?.("#bin");
 
 export function acceptDrops(surface) {
 	window.addEventListener("dragover", (event) => {
 		event.preventDefault();
 		const tile = event.dataTransfer.types.includes(TILE);
-		const over = surface.contains(event.target) || (!tile && (onProjects(event) || onBin(event)));
+		const over = isOn(surface, event) || (!tile && (onProjects(event) || onBin(event)));
 		event.dataTransfer.dropEffect = over ? "copy" : "none";
 	});
 	window.addEventListener("drop", (event) => {
@@ -21,7 +23,7 @@ export function acceptDrops(surface) {
 		if (!ready()) return;
 		const tile = event.dataTransfer.getData(TILE);
 		if (tile) {
-			if (surface.contains(event.target)) putTile(JSON.parse(tile), positionIn(surface, event));
+			if (isOn(surface, event)) putTile(JSON.parse(tile), positionIn(surface, event));
 			return;
 		}
 		const files = [...event.dataTransfer.files];
@@ -39,7 +41,7 @@ export function acceptDrops(surface) {
 			});
 			return;
 		}
-		if (!surface.contains(event.target)) return;
+		if (!isOn(surface, event)) return;
 		const [x, y] = positionIn(surface, event);
 		const others = files.filter((file) => !projects.includes(file));
 		for (const file of projects) file.text().then(openProject);

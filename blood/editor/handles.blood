@@ -1,0 +1,72 @@
+/// The handles over the picture (`web/handles.js`): where the selected clips are seen, and what dragging them does. The
+/// messages are those of the package `place`, whose answers also say where the clips are.
+namespace editor
+
+/// The selected clips a hand can take in the picture now.
+priv fn Editor.holdable(s: Editor) -> Vec<str> {
+    let now = time(s.playhead)
+    let out: Vec<str> = []
+    for id in s.picked.items() {
+        let at = s.scene().find_clip(id) ?? continue
+        let t = s.scene().track_at(at.track) ?? continue
+        let c = s.scene().clip_at(at) ?? continue
+        if c.is_at(now) && !(c.content is .Sound(_)) && !c.hidden && !t.hidden && !c.locked && !t.locked { out.push(id.clone()) }
+    }
+    out.sort()
+    out
+}
+
+/// What every message about these clips says. Their time is in seconds here.
+priv fn Editor.about_held(s: Editor, ids: Vec<str>, message: str) -> str {
+    let at = ""
+    std.text.push_f64_trimmed(mut at, time(s.playhead).to_seconds(), 9)
+    "\"scene\":${std.json.encode(s.scene().id)},\"clips\":${std.json.encode(ids)},\"at\":$at,\"lang\":\"${s.settings.tongue.key()}\"${s.given(message)}"
+}
+
+/// Asks where the selected clips are, for the page to draw the handles.
+fn Editor.ask_placed(mut s: Editor) {
+    let ids = s.holdable()
+    s.placed = ""
+    if ids.is_empty() { return }
+    let answer = first_line(s.read("{\"v\":${core.FORMAT},\"do\":\"place.read\",${s.about_held(ids, "place.read")}}"))
+    if went(answer) { s.placed = answer }
+}
+
+/// The selected clips are dragged in the picture. `does` is "drag", "resize" or "turn", and `fields` its fields as a JSON
+/// object. While they are `held`, each time takes the place of the one before, and all are one step in the end. Without
+/// a `does` they are back where they were.
+fn Editor.hold_picture(mut s: Editor, does: str, fields: str, held: bool) {
+    s.note = ""
+    if s.sliding { s.drop_step() }
+    s.sliding = false
+    s.panels_for = ""
+    let label = if does == "drag" { "Move in the picture" } else if does == "resize" { "Change size" } else if does == "turn" { "Turn" } else { return }
+    if !fields.starts_with("{") || !fields.ends_with("}") || fields.len() < 3 || fields.contains("\n") { return }
+    let ids = s.holdable()
+    if ids.is_empty() { return }
+    if held {
+        s.open_step(label)
+        s.sliding = true
+    }
+    let name = "place.${does}"
+    let first = "\"do\":\"${name}\",${s.about_held(ids, name)},${fields[1..fields.len() - 1]},\"person\":true,\"mode\":\"forced\""
+    s.make(first, "") catch { no => { s.note = no.why.clone(); return } }
+    if s.made.is_empty() { return }
+    let answer = first_line(s.made[s.made.len() - 1].answer)
+    if went(answer) { s.placed = answer }
+}
+
+/// A press on the picture: the first of these clips that is one of the open scene is selected. They stand from the
+/// highest layer down, and can be of a compound clip's own scene. Without any, nothing is.
+fn Editor.pick_in_picture(mut s: Editor, ids: Vec<str>, more: bool) {
+    s.note = ""
+    for id in ids {
+        if s.scene().clip(id).is_none() { continue }
+        s.pick(id, more)
+        return
+    }
+    if more { return }
+    s.picked.clear()
+    s.renaming = .None
+    s.noted = .None
+}

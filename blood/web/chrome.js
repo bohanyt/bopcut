@@ -13,11 +13,13 @@ import { media } from "./media.js";
 import { drawOver } from "./over.js";
 import { showOverlays } from "./overlays.js";
 import { panelIn } from "./panel.js";
+import { showHandles } from "./handles.js";
 import { sign } from "./signs.js";
 import { EV } from "./ui/abi.js";
 import { panelDid } from "./wants.js";
 
 /** The rooms the interface keeps free, see editor/parts.blood. */
+const PREVIEW_SLOT = 1;
 const BAR_SLOT = 2;
 const PATH_SLOT = 3;
 /** News stays this long, in milliseconds. */
@@ -84,6 +86,7 @@ export function showPageChrome(surface, player, recordKey) {
 	const binPanel = panelIn(inBin, surface, did("bin"));
 	const settingsPanel = panelIn(inSettings, surface, did("settings"));
 	const showNews = newsIn(news);
+	const handles = showHandles(surface, player);
 	const showOver = showOverlays(surface, { export: exportDialog(surface, player), record: () => recordKey() });
 
 	const showBar = strip(bar, "bar", surface);
@@ -108,6 +111,7 @@ export function showPageChrome(surface, player, recordKey) {
 			if (room.key !== "bin" && room.key !== "settings") room.show(now.parts);
 		}
 		showPanels(laid);
+		handles.show(laid.placed);
 		showNews(laid.note);
 		bar.classList.toggle("upright", laid.upright);
 		document.body.classList.toggle("plain-numbers", laid.plain_numbers);
@@ -169,6 +173,7 @@ export function showPageChrome(surface, player, recordKey) {
 		binPanel.drawTiles();
 		settingsPanel.drawTiles();
 		drawOver();
+		handles.draw(state, slot(PREVIEW_SLOT));
 	});
 }
 

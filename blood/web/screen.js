@@ -202,6 +202,11 @@ export class Screen {
 		return this.#show.export(how);
 	}
 
+	/** How large these texts are drawn, as `Show.textSizes` answers it. */
+	textSizes(clips) {
+		return this.#show?.textSizes(clips) ?? {};
+	}
+
 	/** The picture that is shown now, as large as asked. For the checks: a screenshot has none of a software card. */
 	still(how) {
 		return this.#show.still(how);

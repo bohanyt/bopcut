@@ -123,6 +123,57 @@ export default async function (first, check, { steps }) {
 		if (!((await white("words-back")) > 4)) throw Error("no letters after undo");
 	});
 
+	await check("clips are taken, moved, sized and turned in the picture", async () => {
+		const box = await tab.locator("#preview").boundingBox();
+		const on = (x, y) => [box.x + box.width * x, box.y + box.height * y];
+		const words = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay[0].elements[0].params);
+		const taken = () => tab.inputValue('#settings input[aria-label="Clip name"]');
+		const drag = async (from, to) => {
+			await tab.mouse.move(...from);
+			await tab.mouse.down();
+			await tab.mouse.move(...to, { steps: 5 });
+			await page.look("held");
+			await tab.mouse.up();
+			await page.wait(100);
+		};
+		const handle = async (name) => {
+			const at = await tab.locator(`#handles [data-handle="${name}"]`).boundingBox();
+			return [at.x + at.width / 2, at.y + at.height / 2];
+		};
+		const before = await words();
+		await page.click(...on(0.05, 0.9));
+		equal(await taken(), "Colors", "the clip under the pointer");
+		await page.look("handles-video");
+		await page.click(...on(0.5, 0.5));
+		equal(await taken(), "Words", "the clip on top");
+		await page.wait(200);
+		await drag(on(0.5, 0.5), on(0.6, 0.7));
+		const { width, height } = await page.report();
+		const moved = await words();
+		const [x, y] = [moved["transform.positionX"] - (before["transform.positionX"] ?? 0), moved["transform.positionY"] - (before["transform.positionY"] ?? 0)];
+		if (Math.abs(x - 0.1 * width) > 0.01 * width || Math.abs(y - 0.2 * height) > 0.02 * height) throw Error(`it moved by ${x}, ${y}`);
+		const corner = await handle("bottom-right");
+		await drag(corner, [corner[0] + 40, corner[1] + 12]);
+		const sized = await words();
+		if (!(sized["transform.scaleX"] > 1.1) || sized["transform.scaleX"] !== sized["transform.scaleY"]) throw Error(`its size is ${sized["transform.scaleX"]} by ${sized["transform.scaleY"]}`);
+		const turner = await handle("turn");
+		await drag(turner, [turner[0] + 30, turner[1] + 10]);
+		const { "transform.rotate": turn } = await words();
+		if (!(turn > 10 && turn < 80)) throw Error(`it is turned by ${turn}`);
+		await page.look("handles");
+		for (let i = 0; i < 3; i++) await page.key("Control+z");
+		equal(JSON.stringify(await words()), JSON.stringify(before), "the text after three times undo");
+		// Escape gives a drag up.
+		await tab.mouse.move(...on(0.5, 0.5));
+		await tab.mouse.down();
+		await tab.mouse.move(...on(0.7, 0.5), { steps: 3 });
+		await tab.keyboard.press("Escape");
+		await tab.mouse.up();
+		await page.wait(100);
+		equal(JSON.stringify(await words()), JSON.stringify(before), "the text after Escape");
+		return `sized to ${sized["transform.scaleX"].toFixed(2)}, turned by ${turn.toFixed(1)}°`;
+	});
+
 	await check("it plays with the sound as its clock, and stops", async () => {
 		await page.seek(1500);
 		const began = Date.now();

@@ -120,6 +120,8 @@ pub struct Editor {
     known: Map<str, str> = Map.new()
     settings_tab: str = ""
     sliding: bool = false
+    /// Where the selected clips are in the picture, as `place` said it. Empty when none can be held there.
+    pub placed: str = ""
     pub shortcuts: bool = false
     pub projects: bool = false
     key_for: str = ""
@@ -288,6 +290,8 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
             s.laid_rev = std.num.max(s.laid_rev, laid) + 1
         }
         .Panel { place, feature, does, key, text, held } => s.panel_did(Did { place, feature, does, key, text, held })
+        .Hold { does, fields, held } => s.hold_picture(does, fields, held)
+        .PickIn { clips, more } => s.pick_in_picture(clips, more)
         .Known { field, json } => s.learn(field, json)
         .Tile { feature, key, x, y } => s.panel_drop(feature, key, x, y)
         .Note { text } => s.note = move text

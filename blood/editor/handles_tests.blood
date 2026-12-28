@@ -1,0 +1,42 @@
+/// The handles over the picture: what a press there takes, and a drag as one step.
+namespace editor.window_tests
+
+fn Page.hold(mut p: Page, does: str, fields: str, held: bool) {
+    p.tell("{\"kind\":\"hold\",\"does\":\"$does\",\"fields\":${std.json.encode(fields)},\"held\":$held}")
+}
+
+fn Page.across(p: Page, id: str) -> f64 { if p.app.scene().clip(id) is .Some(c) { c.params.number("transform.positionX") ?? 0.0 } else { -1.0 } }
+
+test "a press in the picture takes the highest clip of the open scene, or none" {
+    let p = open()
+    p.tell("{\"kind\":\"pickIn\",\"clips\":[\"nobody\",\"c1\",\"c2\"],\"more\":false}")
+    assert p.picked() == "c1"
+    p.tell("{\"kind\":\"pickIn\",\"clips\":[],\"more\":true}")
+    assert p.picked() == "c1"
+    p.tell("{\"kind\":\"pickIn\",\"clips\":[],\"more\":false}")
+    assert p.picked() == "" && p.app.placed == ""
+}
+
+test "a drag in the picture is one step, and goes back when it is given up" {
+    let p = open()
+    let files = "[{\"id\":\"m1\",\"width\":1920,\"height\":1080}]"
+    p.tell("{\"kind\":\"known\",\"field\":\"files\",\"json\":${std.json.encode(files)}}")
+    p.tell("{\"kind\":\"pickIn\",\"clips\":[\"c1\"],\"more\":false}")
+    assert p.app.placed.contains("\"clip\":\"c1\"") && p.app.placed.contains("\"box\"")
+    let revision = p.app.work.project.revision
+    p.hold("drag", "{\"dx\":20,\"dy\":0}", true)
+    p.hold("drag", "{\"dx\":40,\"dy\":0}", true)
+    assert p.app.note == "" && p.across("c1") == 40.0 && p.app.work.is_open()
+    p.hold("", "", false)
+    assert p.across("c1") == 0.0 && !p.app.work.is_open()
+    p.hold("drag", "{\"dx\":30,\"dy\":0}", true)
+    p.hold("drag", "{\"dx\":60,\"dy\":0}", false)
+    assert p.across("c1") == 60.0 && !p.app.work.is_open() && p.app.placed.contains("\"x\":60")
+    p.tool("undo")
+    assert p.across("c1") == 0.0 && p.app.work.project.revision > revision
+    // What is no field of it is refused in words, and nothing stays open.
+    p.hold("drag", "{\"dx\":\"far\"}", true)
+    assert p.app.note != "" && p.across("c1") == 0.0
+    p.hold("dance", "{\"dx\":1}", true)
+    assert p.app.note == "" && p.across("c1") == 0.0
+}

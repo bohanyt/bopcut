@@ -44,6 +44,6 @@
 | Remove what moves (#2267) | server | open: whoever adds the models that change a video |
 | Snap to words (#2265) | timeline | `timeline/snap_tests.blood` "between two words there is room to stop, however far the timeline is zoomed out"; `timeline/snap_tests.blood` "a caption that lost its first words pulls to the later ones, on whole frames"; `timeline/snap_tests.blood` "words pull only from near, and not when they are guessed or hidden"; `timeline/snap_tests.blood` "in a caption with one guessed word the others still pull"; `timeline/snap_tests.blood` "an end that is trimmed sticks to the words of its own clip" |
 | Full disk (#2264) | server | `server/tests/room.test.mjs` "a full disk: steps are held and the reason is told, the write is tried again, nothing is lost" |
-| Turn handle in view (#2262) | editor | open: the interface agent, with the handles on the picture; the turning itself is `place.turn` |
+| Turn handle in view (#2262) | web | `check/page.test.mjs` "the turn handle stays in view" |
 | Turned text, flipped or stretched (#2261) | picture, place | `place/transform_tests.blood` "a turned text is stretched and mirrored along its own box" |
 | Round gradients (#2260) | the drawer | open: the drawer has the rule (`web/gpu/gradient.js`), and a check of its own is missing: the agent of the drawer |

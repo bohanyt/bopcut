@@ -30,6 +30,9 @@ pub enum News {
     Ids { start: str }
     /// What the window before this one counted for the page, see `Editor.report`: this one counts on from there.
     Counts { saves: u64, laid: u64 }
+    /// The selected clips are dragged in the picture, or one of these is pressed there: see `handles.blood`.
+    Hold { does: str, fields: str, held: bool }
+    PickIn { clips: Vec<str>, more: bool }
     /// Something to tell the user.
     Note { text: str }
     /// The person's settings as the page kept them, see `shell.Settings.text`.

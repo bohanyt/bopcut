@@ -10,9 +10,13 @@ priv fn wanted_by(message: str) -> Vec<str> {
     let out: Vec<str> = match message {
         "looks.panel" => ["media"],
         "looks.typed" => ["files"],
+        "place.drag" => ["files", "sizes"],
         "place.drop" => ["files"],
         "place.panel" => ["files", "sizes"],
         "place.press" => ["files", "sizes"],
+        "place.read" => ["files", "sizes"],
+        "place.resize" => ["files", "sizes"],
+        "place.turn" => ["files", "sizes"],
         "place.typed" => ["files", "sizes"],
         "scenes.press" => ["now", "files"],
         "sound.drop" => ["media", "finding"],

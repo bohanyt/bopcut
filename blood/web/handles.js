@@ -1,0 +1,243 @@
+// The handles over the preview: a press takes a clip where it is seen, and dragging moves, sizes and turns what is
+// selected. The package `place` does it (place/README.md, "A drag in a host"): it hears the whole way of the pointer each
+// time, and says where the clips are and which lines they stopped at (editor/handles.blood).
+import { report, send } from "./bridge.js";
+import { ABOVE, boxesOf, cursorOf, held, isIn, turned } from "./box.js";
+import { isBusy, onOver } from "./over.js";
+import { clipsAt, kindOf } from "./placed.js";
+
+const SVG = "http://www.w3.org/2000/svg";
+/** Points: how far the pointer goes before a press is a drag, how near a line pulls, and the same in degrees for a turn. */
+const SLACK = 3;
+const PULL = 7;
+const PULL_TURN = 4;
+/** So far around the preview a handle can still be seen and held. */
+const MARGIN = 7;
+const CORNERS = { "top-left": [-1, -1], "top-right": [1, -1], "bottom-right": [1, 1], "bottom-left": [-1, 1] };
+const SIDES = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] };
+
+const draw = (tag, given = {}) => {
+	const made = document.createElementNS(SVG, tag);
+	for (const [name, value] of Object.entries(given)) made.setAttribute(name, value);
+	return made;
+};
+
+/** `player` answers how large texts are drawn: `textSizes(clips)`. */
+export function showHandles(surface, player) {
+	const layer = draw("svg", { id: "handles", "aria-hidden": "true" });
+	const lines = draw("g");
+	const boxes = draw("g");
+	const stem = draw("line", { class: "stem" });
+	const sides = Object.keys(SIDES).map((name) => draw("rect", { class: "handle side", "data-handle": name, width: 14, height: 5, rx: 2.5 }));
+	const corners = Object.keys(CORNERS).map((name) => draw("circle", { class: "handle", "data-handle": name, r: 4.5 }));
+	const turner = draw("g", { class: "handle turner", "data-handle": "turn" });
+	turner.append(draw("circle", { r: 8.5 }), draw("path", { d: "M3.4-2.2A4 4 0 1 0 4 .6M3.6-4.6v2.6H1" }));
+	const ground = draw("rect", { class: "ground" });
+	layer.append(ground, lines, boxes, stem, ...sides, ...corners, turner);
+	layer.style.display = "none";
+	document.body.append(layer);
+
+	let answer = "";
+	let state = null;
+	/** Where the preview is: `[left, top, width, height]`, or null. */
+	let room = null;
+	let shown = null;
+	/** The press: `{ from, handle, start, isDrag, ids, more, touch }`. `start` is the box of the clip then. */
+	let press = null;
+	let next = 0;
+	let last = "";
+
+	const frameSize = () => {
+		const { width, height } = report();
+		return [width, height];
+	};
+	/** The place of the pointer in pixels of the frame, from its middle. */
+	const at = (event) => {
+		const [left, top, width, height] = room;
+		const [wide, high] = frameSize();
+		return [((event.clientX - left) / width - 0.5) * wide, ((event.clientY - top) / height - 0.5) * high];
+	};
+
+	/** Lays the box, the handles and the lines over the preview. */
+	function lay() {
+		const isOn = !!room && !isBusy();
+		const now = isOn ? [answer, room, state.width, state.height, state.playing, !!press?.isDrag].join() : "";
+		if (now === last) return;
+		last = now;
+		layer.style.display = isOn ? "" : "none";
+		if (!isOn) return;
+		const [left, top, width, height] = room;
+		const [wide, high] = [width + 2 * MARGIN, height + 2 * MARGIN];
+		Object.assign(layer.style, { left: `${left - MARGIN}px`, top: `${top - MARGIN}px`, width: `${wide}px`, height: `${high}px` });
+		layer.setAttribute("viewBox", `${-MARGIN} ${-MARGIN} ${wide} ${high}`);
+		ground.setAttribute("width", width);
+		ground.setAttribute("height", height);
+		const frame = [state.width, state.height];
+		const scale = width / frame[0];
+		const on = ([x, y]) => [width / 2 + x * scale, height / 2 + y * scale];
+		const list = state.playing ? [] : boxesOf(answer, frame);
+		const cornersOf = ({ x, y, width: w, height: h, turn }) =>
+			Object.values(CORNERS).map(([right, down]) => {
+				const [dx, dy] = turned([(right * w) / 2, (down * h) / 2], turn);
+				return on([x + dx, y + dy]);
+			});
+		boxes.replaceChildren(...list.map((one) => draw("polygon", { class: "box", points: cornersOf(one).map((point) => point.map((v) => v.toFixed(1)).join()).join(" ") })));
+		shown = list.length === 1 ? list[0] : around(list, cornersOf, on, scale);
+		const kind = list.length === 1 ? kindOf(list[0].clip) : null;
+		for (const one of [...sides, ...corners, turner, stem]) one.style.display = shown ? "" : "none";
+		lines.replaceChildren();
+		if (!shown) return;
+		const [halfWide, halfHigh] = [(shown.width * scale) / 2, (shown.height * scale) / 2];
+		const middle = on([shown.x, shown.y]);
+		const spot = (dx, dy) => {
+			const [x, y] = turned([dx, dy], shown.turn);
+			return [middle[0] + x, middle[1] + y];
+		};
+		const put = (element, [x, y], more = "") => element.setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)})${more}`);
+		corners.forEach((corner, i) => {
+			const [right, down] = Object.values(CORNERS)[i];
+			put(corner, spot(right * halfWide, down * halfHigh));
+			corner.style.cursor = cursorOf(right, down, shown.turn);
+		});
+		// The sides stretch. A text is made wider in its own settings, and a small box has room for its corners only.
+		sides.forEach((side, i) => {
+			const [right, down] = Object.values(SIDES)[i];
+			const room = right ? halfHigh : halfWide;
+			side.style.display = list.length === 1 && kind !== "text" && room > 20 ? "" : "none";
+			put(side, spot(right * halfWide, down * halfHigh), ` rotate(${(shown.turn + (right ? 90 : 0)).toFixed(2)}) translate(-7 -2.5)`);
+			side.style.cursor = cursorOf(right, down, shown.turn);
+		});
+		const edge = spot(0, -halfHigh);
+		const handle = held(spot(0, -halfHigh - ABOVE), [width, height], press?.touch);
+		put(turner, handle);
+		turner.style.display = press?.isDrag && press.handle !== "turn" ? "none" : "";
+		stem.style.display = turner.style.display;
+		for (const [name, value] of Object.entries({ x1: edge[0], y1: edge[1], x2: handle[0], y2: handle[1] })) stem.setAttribute(name, value.toFixed(1));
+		if (!press?.isDrag) return;
+		for (const { vertical, horizontal } of JSON.parse(answer || "{}").got?.lines ?? []) {
+			const [x, y] = on([vertical ?? 0, horizontal ?? 0]).map((v) => v.toFixed(1));
+			lines.append(draw("line", vertical === undefined ? { x1: 0, x2: width, y1: y, y2: y } : { x1: x, x2: x, y1: 0, y2: height }));
+		}
+	}
+
+	function drag(event, isHeld) {
+		const { from, handle, start } = press;
+		const to = at(event);
+		const reach = (PULL * frameSize()[0]) / room[2];
+		const near = event.ctrlKey || event.metaKey ? {} : { snap: Math.round(reach * 100) / 100, others: true };
+		let does = "drag";
+		let fields = { from, to, ...(event.shiftKey && { line: true }), ...near };
+		if (handle === "turn") {
+			does = "turn";
+			fields = { from, to, ...(near.snap && { snap: PULL_TURN }) };
+		} else if (handle) {
+			does = "resize";
+			// As if the pointer had taken the corner itself, else the size jumps when it lies on its middle.
+			const [right, down] = CORNERS[handle] ?? SIDES[handle];
+			const [dx, dy] = turned([(right * start.width) / 2, (down * start.height) / 2], start.turn);
+			const corner = [start.x + dx, start.y + dy];
+			fields = { handle, from: corner, to: [corner[0] + to[0] - from[0], corner[1] + to[1] - from[1]], ...near };
+		}
+		send({ kind: "hold", does, fields: JSON.stringify(fields), held: isHeld });
+	}
+	const stop = () => {
+		cancelAnimationFrame(next);
+		next = 0;
+	};
+
+	layer.addEventListener("pointerdown", (event) => {
+		if (event.button !== 0 || press || !room) return;
+		event.preventDefault();
+		surface.focus({ preventScroll: true });
+		const from = at(event);
+		const handle = event.target.closest(".handle")?.dataset.handle ?? "";
+		const more = event.shiftKey || event.ctrlKey || event.metaKey;
+		const ids = handle ? [] : clipsAt(from, player.textSizes);
+		// What is selected is taken, also when something else lies on top of it.
+		const isOwn = !handle && !more && boxesOf(answer, frameSize()).some((box) => isIn(from, box));
+		if (!handle && !isOwn) send({ kind: "pickIn", clips: ids, more });
+		press = { from, x: event.clientX, y: event.clientY, handle, ids, isOwn, more, isDrag: false, start: shown, touch: event.pointerType === "touch" };
+		layer.setPointerCapture(event.pointerId);
+	});
+	layer.addEventListener("pointermove", (event) => {
+		if (!press) return;
+		if (!press.isDrag) {
+			if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < SLACK) return;
+			// Nothing was there to be taken.
+			if (press.more || (!press.handle && !press.isOwn && !press.ids.length)) return;
+			if (report().playing) send({ kind: "pause" });
+			press.isDrag = true;
+		}
+		// No more than the screen shows.
+		press.now = event;
+		next ||= requestAnimationFrame(() => {
+			next = 0;
+			if (press?.isDrag) drag(press.now, true);
+		});
+	});
+	layer.addEventListener("pointerup", (event) => {
+		if (!press) return;
+		stop();
+		const was = press;
+		if (was.isDrag) drag(event, false);
+		press = null;
+		last = "";
+		// A press without a drag goes to what lies on top.
+		if (!was.isDrag && was.isOwn) send({ kind: "pickIn", clips: was.ids, more: false });
+		lay();
+	});
+	function giveUp() {
+		if (!press) return;
+		stop();
+		if (press.isDrag) send({ kind: "hold", does: "", fields: "", held: false });
+		press = null;
+		last = "";
+		lay();
+	}
+	layer.addEventListener("pointercancel", giveUp);
+	window.addEventListener(
+		"keydown",
+		(event) => {
+			if (event.key !== "Escape" || !press) return;
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			giveUp();
+		},
+		true,
+	);
+	// Twice on a text: its words, beside the preview.
+	layer.addEventListener("dblclick", (event) => {
+		const [id] = clipsAt(at(event), player.textSizes);
+		if (kindOf(id) !== "text") return;
+		send({ kind: "press", part: "title", key: "text" });
+		requestAnimationFrame(() => {
+			const field = document.querySelector("#settings textarea");
+			field?.focus();
+			field?.select();
+		});
+	});
+	layer.addEventListener("contextmenu", (event) => event.preventDefault());
+	onOver(lay);
+	return {
+		/** An answer of `place` that says where the selected clips are. */
+		show(now) {
+			answer = now;
+		},
+		/** After every frame, with the place the interface has for the preview. */
+		draw(now, slot) {
+			state = now;
+			room = slot?.visible && slot.rect[2] > 0 ? slot.rect : null;
+			lay();
+		},
+	};
+}
+
+/** The box around several clips, or null. */
+function around(list, cornersOf, on, scale) {
+	if (list.length < 2) return null;
+	const [zeroX, zeroY] = on([0, 0]);
+	const points = list.flatMap(cornersOf).map(([x, y]) => [(x - zeroX) / scale, (y - zeroY) / scale]);
+	const [xs, ys] = [points.map(([x]) => x), points.map(([, y]) => y)];
+	const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+	return { x: (left + right) / 2, y: (top + bottom) / 2, width: right - left, height: bottom - top, turn: 0 };
+}

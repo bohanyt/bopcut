@@ -137,7 +137,20 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #over.picks .outline { fill: transparent; stroke: #fff; stroke-width: 1; stroke-dasharray: 5 4; pointer-events: all; cursor: crosshair; }
 #over .box { fill: rgb(255 255 255 / 0.08); stroke: #fff; stroke-width: 1.5; paint-order: stroke; pointer-events: all; cursor: move; outline: none; filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.8)); }
 #over .box:focus-visible { stroke: var(--accent); }
+#over .shape { fill: none; stroke: #fff; stroke-width: 1.5; }
+#over .box:has(+ .shape:not([style*="none"])) { stroke-width: 1; stroke-dasharray: 4 3; }
 #over .handle { fill: #fff; stroke: rgb(0 0 0 / 0.55); stroke-width: 1; pointer-events: all; cursor: crosshair; }
+/* The box around what is selected, and what it is held by (handles.js). */
+#handles { position: fixed; z-index: 1; overflow: hidden; pointer-events: none; touch-action: none; user-select: none; }
+#handles .ground { fill: transparent; }
+#handles :is(.ground, .box, .handle) { pointer-events: all; }
+#handles .box { fill: transparent; stroke: #fff; stroke-width: 1.5; cursor: move; filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.8)); }
+#handles .stem { stroke: #fff; stroke-width: 1.5; }
+#handles .handle { fill: #fff; stroke: rgb(0 0 0 / 0.45); stroke-width: 1; }
+#handles .turner { cursor: grab; }
+#handles .turner:active { cursor: grabbing; }
+#handles .turner path { fill: none; stroke: #23262b; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+#handles g line { stroke: var(--accent); stroke-width: 1; }
 /* How loud the film is: two bars, green to -12 dB, yellow to -3 and red above, and a number. */
 .levels { flex: none; display: flex; justify-content: flex-end; }
 #player .levels { flex: 1 1 0; }

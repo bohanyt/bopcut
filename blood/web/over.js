@@ -1,5 +1,6 @@
 // What a panel draws over the preview: the box of a part "area", and the cross of a part "pick" (contracts/features.md,
 // "A panel"). Both are on one clip, and lie on its picture however that is placed, scaled and turned.
+import { inBox, LEAST, pulled } from "./box.js";
 import { withFrame } from "./frames.js";
 import { media, SECOND } from "./media.js";
 import { placeOf } from "./placed.js";
@@ -7,8 +8,6 @@ import { send } from "./bridge.js";
 import { say } from "./words.js";
 
 const SVG = "http://www.w3.org/2000/svg";
-/** No box is smaller, as a share of the picture. */
-const LEAST = 0.01;
 /** The handles, as the sides they pull: the corners after the edges, so that they lie on top. */
 const HANDLES = [[0, -1], [1, 0], [0, 1], [-1, 0], [-1, -1], [1, -1], [1, 1], [-1, 1]];
 const cut = (value, low = 0, high = 1) => Math.min(high, Math.max(low, value));
@@ -20,12 +19,18 @@ const draw = (tag, given = {}) => {
 
 const layer = draw("svg", { id: "over" });
 const outline = draw("polygon", { class: "outline" });
+/** What the box is around, when that is not the box itself: places in it from -1 to 1. */
+const SHAPES = {
+	diamond: [[0, -1], [1, 0], [0, 1], [-1, 0]],
+	ellipse: Array.from({ length: 60 }, (_, i) => [Math.cos((i / 30) * Math.PI), Math.sin((i / 30) * Math.PI)]),
+};
+const shape = draw("polygon", { class: "shape" });
 const box = draw("polygon", { class: "box", tabindex: 0, role: "group" });
 const handles = HANDLES.map(() => draw("circle", { class: "handle", r: 5 }));
-layer.append(outline, box, ...handles);
+layer.append(outline, box, shape, ...handles);
 layer.style.display = "none";
 
-/** The part "area" that is on the page: `{ element, clip, now(), hold(rect), settle(rect), label }`. */
+/** The part "area" that is on the page: `{ element, clip, now(), hold(rect), settle(rect), label, turn?, loose?, shape? }`. */
 let area = null;
 /** The press that waits for a click: `{ element, clip, color, done(text), ends() }`. */
 let picking = null;
@@ -33,6 +38,9 @@ let picking = null;
 let drag = null;
 
 const isShown = (element) => element.isConnected && element.getClientRects().length > 0;
+
+/** Whether a panel has something over the preview: the handles stay away then. */
+export const isBusy = () => !!(picking ?? area);
 
 /** The box of an area is there as long as its element is on the page. */
 export function showArea(given) {
@@ -52,8 +60,20 @@ export function stopPicking() {
 	drawOver();
 }
 
+/** Called when something came over the preview or went. */
+let told = () => {};
+export const onOver = (listener) => (told = listener);
+let was = false;
+
 /** Lays it over the preview. Called after every frame. */
 export function drawOver() {
+	layOver();
+	if (was === isBusy()) return;
+	was = isBusy();
+	told();
+}
+
+function layOver() {
 	if (picking && !isShown(picking.element)) return stopPicking();
 	if (area && !isShown(area.element)) area = null;
 	const one = picking ?? area;
@@ -68,17 +88,22 @@ export function drawOver() {
 		const [right, down] = place.at(x, y);
 		return [right * width, down * height];
 	};
-	const around = (x, y, w, h) => [on(x, y), on(x + w, y), on(x + w, y + h), on(x, y + h)].map((point) => point.map((v) => v.toFixed(1)).join()).join(" ");
+	const written = (points) => points.map((point) => on(...point).map((v) => v.toFixed(1)).join()).join(" ");
 	layer.classList.toggle("picks", !!picking);
-	outline.setAttribute("points", around(0, 0, 1, 1));
+	outline.setAttribute("points", written([[0, 0], [1, 0], [1, 1], [0, 1]]));
 	box.style.display = picking ? "none" : "";
 	for (const handle of handles) handle.style.display = picking ? "none" : "";
+	const inside = picking ? null : SHAPES[area.shape];
+	shape.style.display = inside ? "" : "none";
 	if (picking) return;
-	const [x, y, w, h] = drag?.rect ?? area.now();
-	box.setAttribute("points", around(x, y, w, h));
+	const rect = drag?.rect ?? area.now();
+	const how = { size: place.size, turn: area.turn };
+	const at = (spot) => inBox(rect, spot, how);
+	box.setAttribute("points", written([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(at)));
 	box.setAttribute("aria-label", area.label);
-	HANDLES.forEach(([right, down], i) => {
-		const [cx, cy] = on(x + (w * (right + 1)) / 2, y + (h * (down + 1)) / 2);
+	if (inside) shape.setAttribute("points", written(inside.map(at)));
+	HANDLES.forEach((side, i) => {
+		const [cx, cy] = on(...at(side));
 		handles[i].setAttribute("cx", cx.toFixed(1));
 		handles[i].setAttribute("cy", cy.toFixed(1));
 	});
@@ -90,16 +115,8 @@ function under(event, clip) {
 	return placeOf(clip)?.of((event.clientX - left) / width, (event.clientY - top) / height) ?? null;
 }
 
-const moved = ([x, y, w, h], dx, dy) => [cut(x + dx, 0, 1 - w), cut(y + dy, 0, 1 - h), w, h];
-function pulled([x, y, w, h], [right, down], dx, dy) {
-	let [from, to] = [x, x + w];
-	let [top, foot] = [y, y + h];
-	if (right < 0) from = cut(from + dx, 0, to - LEAST);
-	if (right > 0) to = cut(to + dx, from + LEAST, 1);
-	if (down < 0) top = cut(top + dy, 0, foot - LEAST);
-	if (down > 0) foot = cut(foot + dy, top + LEAST, 1);
-	return [from, top, to - from, foot - top];
-}
+/** The box after a way of the pointer or of the keys. */
+const pull = (rect, sides, way) => pulled(rect, sides, way, { size: placeOf(area.clip)?.size, turn: area.turn, loose: area.loose });
 
 layer.addEventListener("pointerdown", (event) => {
 	if (event.button !== 0) return;
@@ -120,8 +137,7 @@ layer.addEventListener("pointermove", (event) => {
 	if (!drag || !area) return;
 	const now = under(event, area.clip);
 	if (!now) return;
-	const [dx, dy] = [now[0] - drag.start[0], now[1] - drag.start[1]];
-	drag.rect = drag.sides ? pulled(drag.was, drag.sides, dx, dy) : moved(drag.was, dx, dy);
+	drag.rect = pull(drag.was, drag.sides, [now[0] - drag.start[0], now[1] - drag.start[1]]);
 	area.hold(drag.rect);
 	drawOver();
 });
@@ -137,8 +153,7 @@ box.addEventListener("keydown", (event) => {
 	if (!step || !area || event.ctrlKey || event.metaKey || event.altKey) return;
 	event.preventDefault();
 	event.stopPropagation();
-	const [dx, dy] = step.map((one) => one * LEAST);
-	area.settle(event.shiftKey ? pulled(area.now(), [1, 1], dx, dy) : moved(area.now(), dx, dy));
+	area.settle(pull(area.now(), event.shiftKey ? [1, 1] : null, step.map((one) => one * LEAST)));
 });
 window.addEventListener(
 	"keydown",

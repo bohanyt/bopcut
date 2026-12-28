@@ -427,6 +427,7 @@ const KINDS = {
 		const { element, name } = row("area", size);
 		const text = (rect) => rect.map((share) => Number(share.toFixed(4))).join(" ");
 		let now = [0, 0, 1, 1];
+		let differs = false;
 		const show = (rect) => {
 			now = rect;
 			setText(size, `${Math.round(rect[2] * 100)} × ${Math.round(rect[3] * 100)} %`);
@@ -445,15 +446,18 @@ const KINDS = {
 		};
 		return {
 			element,
-			set({ label, clip, side = "", on }) {
+			set({ label, clip, side = "", on, turn, loose, shape }) {
 				setText(name, label);
 				setOff(element, on);
-				Object.assign(given, { clip, label });
+				Object.assign(given, { clip, label, turn, loose, shape });
 				const read = side.split(" ").map(Number);
-				if (!isHeld(key) && read.length === 4 && read.every(Number.isFinite)) show(read);
+				// The clips that are selected have different ones.
+				differs = !side;
+				if (differs) setText(size, "–");
+				else if (!isHeld(key) && read.length === 4 && read.every(Number.isFinite)) show(read);
 			},
 			draw() {
-				if (element.ariaDisabled !== "true") showArea(given);
+				if (element.ariaDisabled !== "true" && !differs) showArea(given);
 			},
 		};
 	},

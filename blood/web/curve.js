@@ -1,5 +1,5 @@
 // The part "curve" of a panel: a curve that is drawn by hand, with a channel above it for each of its colours. The line
-// between the points is the one the drawer makes (gpu/color.js).
+// between the points is the one the drawer makes of colours (gpu/color.js), or a "soft" one.
 import { curve, curvePoints } from "./gpu/color.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -22,6 +22,17 @@ const draw = (tag, given = {}) => {
 	for (const [name, value] of Object.entries(given)) made.setAttribute(name, value);
 	return made;
 };
+/** From point to point, level at each of them. */
+function soft(points) {
+	return (x) => {
+		const i = points.findIndex((point) => point[0] >= x);
+		if (i < 0) return points.at(-1)[1];
+		if (i === 0) return points[0][1];
+		const [[fromX, fromY], [toX, toY]] = [points[i - 1], points[i]];
+		const share = (x - fromX) / Math.max(1e-9, toX - fromX);
+		return fromY + (toY - fromY) * share * share * (3 - 2 * share);
+	};
+}
 const written = (points) => points.map((point) => point.map((v) => Number(v.toFixed(3))).join("/")).join(" ");
 
 export function curvePart({ key }, { hold, settle, isHeld }, feature) {
@@ -49,6 +60,7 @@ export function curvePart({ key }, { hold, settle, isHeld }, feature) {
 
 	const channel = () => part.channels.find((one) => one.key === open.get(id)) ?? part.channels[0];
 	const least = () => part.least ?? 2;
+	const lineOf = (list) => (part.soft ? soft(list) : curve(list));
 	const at = (event) => {
 		const { left, top, width, height } = graph.getBoundingClientRect();
 		return [(event.clientX - left) / width, 1 - (event.clientY - top) / height];
@@ -58,7 +70,7 @@ export function curvePart({ key }, { hold, settle, isHeld }, feature) {
 		const now = channel();
 		graph.style.color = now.color ?? "";
 		graph.classList.toggle("differ", !now.side && !drag);
-		const high = curve(points);
+		const high = lineOf(points);
 		let path = "";
 		for (let i = 0; i <= 100; i++) path += `${i ? "L" : "M"}${(i / 100) * SIDE} ${((1 - cut(high(i / 100))) * SIDE).toFixed(1)}`;
 		line.setAttribute("d", path);
@@ -100,7 +112,7 @@ export function curvePart({ key }, { hold, settle, isHeld }, feature) {
 		const isNew = i < 0;
 		if (isNew) {
 			const [x, y] = at(event).map((v) => cut(v));
-			if (points.length >= (part.most ?? 16) || Math.abs(curve(points)(x) - y) * SIDE > NEAR) return;
+			if (points.length >= (part.most ?? 16) || Math.abs(lineOf(points)(x) - y) * SIDE > NEAR) return;
 			i = points.findIndex((point) => point[0] > x);
 			if (i < 0) i = points.length;
 			points = [...points.slice(0, i), [x, y], ...points.slice(i)];
@@ -178,6 +190,8 @@ export function curvePart({ key }, { hold, settle, isHeld }, feature) {
 		set(next) {
 			const before = JSON.stringify(part?.channels.map(({ key, label, color }) => [key, label, color]));
 			part = next;
+			// Straight up is only the usual line of a curve of colors.
+			straight.setAttribute("d", next.level === undefined ? `M0 ${SIDE}L${SIDE} 0` : `M0 ${(1 - next.level) * SIDE}H${SIDE}`);
 			if (name.textContent !== next.label) name.textContent = next.label;
 			element.ariaDisabled = next.on === false ? "true" : null;
 			if (before !== JSON.stringify(next.channels.map(({ key, label, color }) => [key, label, color]))) channels();

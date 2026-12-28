@@ -82,6 +82,7 @@ fn Editor.ask_panels(mut s: Editor) {
         for tab in shell.tabs_in(kind, .Settings) { if s.ask_panel("settings", tab.feature, about) is .Some(one) { out.push(one.clone()) } }
     }
     s.panels = move out
+    s.ask_placed()
 }
 
 /// The features with a panel beside the preview now, and the one that is open: the one the person opened last,

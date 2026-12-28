@@ -9,6 +9,7 @@
 //   NO_GPU=1     hides WebGPU from the page, for a computer without a graphics card. The subject `film` needs
 //                WebGPU, and only runs when it is named
 //   FILM         for `film`: a video of 6 seconds, red, green and blue for 2 seconds each
+//   THING        for `film`: the same with a small thing going across it
 //   CHROME_ARGS  more switches for Chrome, for example for WebGPU without a graphics card
 //   CORE_WASM    the module of `core`, for the server of the steps. Without it the subjects that
 //                need a server fail and say so.
