@@ -1,0 +1,53 @@
+Good moments in a long recording, short cuts, no dead air.
+== moments
+Times are seconds of the file, not of the timeline, but for moments.tighten. A long recording: find moments, let the person judge them, then take the good ones.
+== moments.find
+Where something happens in a recording: laughs, shouts, places much louder than before. The best first, with a score to 99 and why. "media" is a file, or "clip" one that plays it. It says so when nothing stands out.
+#{"do":"moments.find","media":"rec"}
+{"do":"moments.find","media":"rec","most":5}
+"keep":true puts them into the project for the person to judge. "from" and "to" look at a part.
+{"do":"moments.find","media":"rec","keep":true}
+== moments.search
+Where somebody says these words, also when they were written another way.
+{"do":"moments.search","media":"rec","query":"no way"}
+== moments.sounds
+What is heard where no word was written: long silences, laughs, shouts.
+{"do":"moments.sounds","media":"rec"}
+== moments.propose
+Passages you found yourself, up to 12, for the person to judge. Read media.said first. Begin before the setup, end right after the payoff. Words are never cut in half, and long silences go.
+{"do":"moments.propose","media":"rec","items":[{"title":"The door","from":62,"to":70,"why":"he screams"}]}
+== moments.list
+The moments that are kept, a line each, and what the person made of them. "state": waiting, kept, rejected, taken or added.
+{"do":"moments.list"}
+== moments.keep
+Marks a moment for later, by its id, or a passage nobody has.
+{"do":"moments.keep","media":"rec","from":10,"to":18,"title":"The plan"}
+== moments.change
+Other ends for a moment, or another title.
+{"do":"moments.change","moment":"m1","to":71.5,"title":"The door opens"}
+== moments.take
+Makes a scene of its own from a moment. "size" as in scenes.new.
+{"do":"moments.take","moment":"m1","size":"9:16"}
+== moments.add
+Puts a moment at the end of the open scene. "moment" can be a list. A passage nobody kept goes too:
+{"do":"moments.add","media":"rec","from":10,"to":14}
+== moments.reject
+Turns a moment down. It is not proposed again. moments.restore brings it back.
+{"do":"moments.reject","moment":"m2"}
+== moments.restore
+Brings back a moment that was turned down.
+{"do":"moments.restore","moment":"m2"}
+== moments.forget
+Takes a moment out of the project. What a person turned down stays.
+{"do":"moments.forget","moment":"m2"}
+== moments.tighten
+Cuts the pauses and every "eh" out of the open scene. Everything after a cut moves up, on all tracks. "try":true only says what would go. "music" names clips that play on.
+{"do":"moments.tighten","music":["song"],"try":true}
+{"do":"moments.tighten","music":["song"],"shortest":0.4}
+"clip" keeps to one clip, "from" and "to" to a part of the timeline. sound.tighten only makes the silences of one recorded voice shorter.
+== moments.tools
+Which quick tools fit a clip.
+{"do":"moments.tools","clip":"song"}
+== moments.quick
+One of them, as one step: tighten, clean, captions, duck, beats or fade.
+{"do":"moments.quick","tool":"fade","clip":"song"}

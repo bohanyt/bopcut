@@ -1,0 +1,318 @@
+/// Dead air out of a timeline: the pauses between words, and the sounds somebody makes who thinks. Everything after a
+/// cut moves up, on all tracks, so that pictures stay with what is said. All cuts are one step.
+namespace moments
+
+/// A pause from here on is cut, and so much stays beside each word.
+priv const SHORTEST: f64 = 0.4
+priv const PAD: f64 = 0.08
+/// A click this short in a pause is no voice, and so much stays beside a voice without words.
+priv const CLICK: f64 = 0.12
+priv const BESIDE: f64 = 0.03
+/// The cuts of one message. More would keep the page waiting; the answer says that some are left.
+priv const MOST_CUTS: u64 = 400
+
+/// A word on the timeline.
+priv struct Spoken { text: str, from: f64, to: f64, filler: bool }
+
+/// What plays while a scene goes on.
+priv struct Hearing {
+    /// All words, in the order of time.
+    words: Vec<Spoken> = []
+    /// Where a clip is heard whose words nobody knows: nothing is cut there.
+    unknown: Vec<Span> = []
+    unknown_clips: Vec<str> = []
+    /// Tracks that play on as they are, as music.
+    keep: Vec<str> = []
+    music: Vec<str> = []
+    /// What was measured as heard, for clips that were measured, and where that holds.
+    voices: Vec<Span> = []
+    checked: u64 = 0
+}
+
+/// A cut and what it is: "lead" before the first word, "gap", "filler" or "tail" after the last.
+priv struct Cut { from: f64, to: f64, kind: str, after: str, before: str }
+
+/// Where a stretch of a file lies on the timeline, as far as the clip plays it.
+priv fn on_timeline(c: project.Clip, speed: picture.Speed, x: Span) -> Option<Span> {
+    let a = speed.clip_at(x.from * tempo.SECOND.to_f64())
+    let b = speed.clip_at(x.to * tempo.SECOND.to_f64())
+    let length = c.duration.ticks.to_f64()
+    // Backwards the end of a word comes first.
+    let from = std.f64.clamp(std.f64.min(a, b), 0.0, length)
+    let to = std.f64.clamp(std.f64.max(a, b), 0.0, length)
+    if to <= from { return .None }
+    let zero = c.start.to_seconds()
+    .Some(Span { from: zero + from / tempo.SECOND.to_f64(), to: zero + to / tempo.SECOND.to_f64() })
+}
+
+priv fn hear(ask: std.json.DocNode, s: project.Scene, person: bool) -> Hearing fails { No } {
+    let out = Hearing {}
+    let named = field_texts(ask, "music")?
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        if t.muted || t.hidden { continue }
+        let plays_on = true
+        let any = false
+        for c in t.clips {
+            if !is_heard(c) {
+                // The sound of a compound clip is not looked into.
+                if c.content is .Compound { .. } && !c.hidden {
+                    plays_on = false
+                    any = true
+                    let own = named.contains(c.id)
+                    if !own { out.unknown.push(Span { from: c.start.to_seconds(), to: c.end().to_seconds() }); out.unknown_clips.push(c.id.clone()) }
+                }
+                continue
+            }
+            any = true
+            let file = file_of(c)
+            let speed = picture.Speed.new(c.retime, c.trim_start)
+            let words = words_of(ask, file)
+            let loud = loud_of(ask, file)
+            let is_music = named.contains(c.id) || named.contains(file)
+            // Under a person's hand a sound without words is the music. An agent has to say so: it may be a voice.
+            if !is_music && words.is_empty() && person && is_sound(c) && c.params.get_view("voice.takes").is_none() { is_music = true }
+            if is_music { out.music.push(c.id.clone()); continue }
+            plays_on = false
+            if words.is_empty() && loud.quiet.is_empty() {
+                out.unknown.push(Span { from: c.start.to_seconds(), to: c.end().to_seconds() })
+                out.unknown_clips.push(c.id.clone())
+                continue
+            }
+            for w in words {
+                if on_timeline(c, speed, Span { from: w.from, to: w.to }) is .Some(x) { out.words.push(Spoken { text: w.text.clone(), from: x.from, to: x.to, filler: is_filler(w.text) }) }
+            }
+            if loud.quiet.is_empty() { continue }
+            out.checked += 1
+            let whole = Span { from: 0.0, to: if c.source_duration is .Some(all) { all.to_seconds() } else { loud.levels.len().to_f64() * loud.step } }
+            for v in without_spans(whole, loud.quiet) {
+                if v.to - v.from < CLICK { continue }
+                let x = on_timeline(c, speed, v) ?? continue
+                // Without words what is heard stands for them.
+                if words.is_empty() { out.words.push(Spoken { text: "", from: x.from, to: x.to, filler: false }) } else { out.voices.push(x) }
+            }
+        }
+        if plays_on && any && place != .Main { out.keep.push(t.id.clone()) }
+    }
+    out.words.sort_by({ a, b => tempo.Time.seconds(a.from).cmp(tempo.Time.seconds(b.from)) })
+    out.voices.sort_by({ a, b => tempo.Time.seconds(a.from).cmp(tempo.Time.seconds(b.from)) })
+    out
+}
+
+/// What to cut, and what of it: how long a pause has to be, how much air stays, and which ends count.
+@derive(Copy)
+priv struct Wish { shortest: f64, pad: f64, fillers: bool, lead: bool, tail: bool }
+
+/// The cuts of a stretch of the timeline, in its order. A pause with a filler word in it goes at any length, and none
+/// of the filler stays, however near a word it is.
+priv fn cuts_in(words: Vec<Spoken>, range: Span, wish: Wish) -> Vec<Cut> {
+    let out: Vec<Cut> = []
+    let at = range.from
+    let after = ""
+    let is_first = true
+    let first_filler: Option<f64> = .None
+    let last_filler = 0.0f64
+    for w in words {
+        if w.to <= range.from { continue }
+        if w.from >= range.to { break }
+        if w.filler && wish.fillers {
+            // Said over somebody else's word it stays.
+            if w.to <= at { continue }
+            if first_filler.is_none() { first_filler = .Some(std.f64.max(w.from, at)) }
+            last_filler = std.f64.max(last_filler, w.to)
+            continue
+        }
+        if w.from > at && (!is_first || wish.lead) { add_cut(mut out, Span { from: at, to: w.from }, wish, first_filler, last_filler, is_first, false, after, w.text) }
+        if w.to > at || is_first {
+            at = std.f64.max(at, w.to)
+            after = w.text.clone()
+        }
+        is_first = false
+        first_filler = .None
+    }
+    if is_first || at >= range.to { return out }
+    // The end often holds music or a last picture, so it stays unless it is asked for. A filler there goes.
+    if wish.tail { add_cut(mut out, Span { from: at, to: range.to }, wish, first_filler, last_filler, false, true, after, "") } else if first_filler is .Some(x) {
+        out.push(Cut { from: x, to: std.f64.min(last_filler, range.to), kind: "filler", after: after.clone(), before: "" })
+    }
+    out
+}
+
+priv fn add_cut(mut out: Vec<Cut>, pause: Span, wish: Wish, first_filler: Option<f64>, last_filler: f64, is_first: bool, is_last: bool, after: str, before: str) {
+    if first_filler.is_none() && pause.to - pause.from < wish.shortest - 0.0001 { return }
+    let from = if is_first { pause.from } else { pause.from + wish.pad }
+    let to = if is_last { pause.to } else { pause.to - wish.pad }
+    if first_filler is .Some(x) {
+        from = std.f64.max(pause.from, std.f64.min(from, x))
+        to = std.f64.min(pause.to, std.f64.max(to, last_filler))
+    }
+    if to <= from { return }
+    let kind = if first_filler.is_some() { "filler" } else if is_first { "lead" } else if is_last { "tail" } else { "gap" }
+    out.push(Cut { from, to, kind: kind.clone(), after: after.clone(), before: before.clone() })
+}
+
+/// Keeps a cut off what is heard there and has no word: it gets shorter, falls into two, or goes. Fillers are heard, and
+/// go all the same.
+priv fn beside_voices(cuts: Vec<Cut>, h: Hearing, mut on_voice: Vec<str>) -> Vec<Cut> {
+    let out: Vec<Cut> = []
+    let next: u64 = 0
+    for c in cuts {
+        while next < h.voices.len() && h.voices[next].to + BESIDE <= c.from { next += 1 }
+        let taken: Vec<Span> = []
+        let k = next
+        while k < h.voices.len() && h.voices[k].from - BESIDE < c.to {
+            let v = h.voices[k]
+            k += 1
+            // What a filler word covers is not a voice that was missed.
+            let left: Vec<Span> = [v]
+            for w in h.words { if w.filler && c.kind == "filler" && w.to > v.from && w.from < v.to { left = cut_out(left, Span { from: w.from - 0.05, to: w.to + 0.05 }) } }
+            for x in left { if x.to - x.from >= 0.01 { taken.push(Span { from: x.from - BESIDE, to: x.to + BESIDE }) } }
+        }
+        let rest = without_spans(Span { from: c.from, to: c.to }, taken)
+        // A sound that only runs over from the word beside it is no word that was missed.
+        if taken.any({ x => x.from > c.from + 0.05 && x.to < c.to - 0.05 }) { on_voice.push("${num(c.from)}-${num(c.to)}") }
+        for x in rest { out.push(Cut { from: x.from, to: x.to, kind: c.kind.clone(), after: c.after.clone(), before: c.before.clone() }) }
+    }
+    out
+}
+
+priv fn cut_out(spans: Vec<Span>, taken: Span) -> Vec<Span> {
+    let out: Vec<Span> = []
+    for x in spans { for y in without_spans(x, [taken]) { out.push(y) } }
+    out
+}
+
+/// The stretches of the timeline a message is about: the clips it names, or the whole scene, within `"from"` and `"to"`.
+priv fn ranges_in(ask: std.json.DocNode, s: project.Scene, clips: Vec<str>) -> Vec<Span> fails { No } {
+    let end = s.duration().to_seconds()
+    let from = seconds_from(ask, "from")? ?? 0.0
+    let to = std.f64.min(seconds_from(ask, "to")? ?? end, end)
+    if to <= from { fail no("Nothing plays from ${num(from)} to ${num(to)}. \"from\" and \"to\" are seconds of the timeline, which ends at ${num(end)}.") }
+    if clips.is_empty() { return [Span { from, to }] }
+    let out: Vec<Span> = []
+    for id in clips { if s.clip(id) is .Some(c) { out.push(Span { from: std.f64.max(c.start.to_seconds(), from), to: std.f64.min(c.end().to_seconds(), to) }) } }
+    out.retain({ x => x.to > x.from })
+    out.sort_by({ a, b => tempo.Time.seconds(a.from).cmp(tempo.Time.seconds(b.from)) })
+    let joined: Vec<Span> = []
+    for x in out {
+        let n = joined.len()
+        if n > 0 && x.from <= joined[n - 1].to + 0.0001 { joined[n - 1].to = std.f64.max(joined[n - 1].to, x.to) } else { joined.push(x) }
+    }
+    if joined.is_empty() { fail no("These clips do not play from ${num(from)} to ${num(to)}.") }
+    joined
+}
+
+/// `moments.tighten`: cuts the pauses out. With `"try":true` it only says which.
+priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    if s.is_compound() { fail no("This is the inside of a compound clip. Cut in the scene that shows it.") }
+    let person = is_person(ask)?
+    let clips = clips_in(ask, s)?
+    let wish = Wish {
+        shortest: number_from(ask, "shortest", 0.1, 10.0, " seconds")? ?? SHORTEST
+        pad: number_from(ask, "pad", 0.0, 2.0, " seconds")? ?? PAD
+        fillers: field_flag(ask, "fillers")? ?? true
+        lead: field_flag(ask, "lead")? ?? true
+        tail: field_flag(ask, "tail")? ?? false
+    }
+    let h = hear(ask, s, person)?
+    if h.words.is_empty() {
+        if h.unknown_clips.is_empty() { fail no("Nobody speaks here that this scene knows of. Send the words of the recording once with media.words, then this again.") }
+        fail no("The words of ${some_of(h.unknown_clips)} are not known, so nobody can tell its pauses. Send them once with media.words, then this again.")
+    }
+    let planned: Vec<Cut> = []
+    for range in ranges_in(ask, s, clips)? { planned.append_move(cuts_in(h.words, range, wish)) }
+    let skipped: Vec<str> = []
+    let open: Vec<Cut> = []
+    for c in planned { if h.unknown.any({ x => x.from < c.to && x.to > c.from }) { skipped.push("${num(c.from)}-${num(c.to)}") } else { open.push(c.clone()) } }
+    let on_voice: Vec<str> = []
+    let cuts = beside_voices(open, h, mut on_voice)
+    // Only whole frames can go.
+    let grid = p.settings.fps.grid()
+    let frames: Vec<(tempo.Time, tempo.Time)> = []
+    let lines: Vec<str> = []
+    let removed = tempo.Time.ZERO
+    let more: u64 = 0
+    for c in cuts {
+        let first = grid.ceil(tempo.Time.seconds(c.from))
+        let last = grid.floor(tempo.Time.seconds(c.to))
+        if last <= first { continue }
+        if frames.len() >= MOST_CUTS { more += 1; continue }
+        frames.push((first, last))
+        removed = removed.add(last.sub(first))
+        let after = if c.after.is_empty() { "" } else { " after \"${c.after}\"" }
+        let before = if c.before.is_empty() { "" } else { " before \"${c.before}\"" }
+        lines.push("${num(first.to_seconds())}-${num(last.to_seconds())} ${c.kind}$after$before")
+    }
+    let v = feature.Values.new()
+    v.count("cuts", frames.len())
+    v.number("removed", removed.to_seconds())
+    if more > 0 { v.count("left", more) }
+    if !h.music.is_empty() { v.json("music", list_json(h.music)) }
+    if !skipped.is_empty() {
+        v.json("skipped", list_json(skipped))
+        v.json("unknown", list_json(h.unknown_clips))
+    }
+    if !on_voice.is_empty() { v.json("onVoice", list_json(on_voice)) }
+    if field_flag(ask, "try")? ?? false { return .Says { values: v.done(), text: if lines.is_empty() { "No pause is long enough." } else { std.text.join(lines, "\n") } } }
+    if frames.is_empty() {
+        if !skipped.is_empty() { fail no("The pauses are where ${some_of(h.unknown_clips)} is heard, and nobody knows what is said in it. If it is music, send \"music\":${list_json(h.unknown_clips)}. If somebody speaks in it, send its words once with media.words.") }
+        fail no("No pause here is as long as ${num(wish.shortest)} s, and nobody says \"eh\". Nothing changes.")
+    }
+
+    let how = how_of(ask, p)?
+    let work = project.Project { metadata: project.Metadata { id: "" }, settings: p.settings.clone(), scenes: [s.to_owned()] }
+    let ids = timeline.Ids.new("part")
+    // The last one first, so that the times of the others stay right.
+    for i in 0..frames.len() {
+        let from = frames[frames.len() - 1 - i].0
+        let to = frames[frames.len() - 1 - i].1
+        let now = work.scenes.get_view(0) ?? fail no(NO_SCENE)
+        let edits = timeline.cut_beside(now, how, mut ids, from, to, h.keep) catch { why => fail said(why, s) }
+        let _ = work.apply_all(move edits) catch { why => fail no(why.message()) }
+    }
+    let edits = difference(s, work.scenes[0])
+    if edits.is_empty() { fail no(SAME) }
+    if person { edits = timeline.claimed(p, move edits) }
+    .Does { label: "Tighten pauses", edits, values: v.done() }
+}
+
+/// What it takes to make the scene `old` into `new`, when clips were cut, moved and taken away. Many cuts move the same
+/// clip many times: only where it ends up counts.
+priv fn difference(old: project.Scene, new: project.Scene) -> Vec<project.Edit> {
+    let out: Vec<project.Edit> = []
+    let fresh: Vec<project.Edit> = []
+    // A track that was made is there before a clip goes on it.
+    for t in new.tracks.audio { if old.track(t.id).is_none() { out.push(new_track(old, t, .Audio)) } }
+    for t in new.tracks.overlay { if old.track(t.id).is_none() { out.push(new_track(old, t, .Overlay)) } }
+    for place in old.track_places() {
+        let t = old.track_at(place) ?? continue
+        for c in t.clips { if new.clip(c.id).is_none() { out.push(project.Edit.remove_clip(old.id, c.id)) } }
+    }
+    let changed: Vec<project.Clip> = []
+    for place in new.track_places() {
+        let t = new.track_at(place) ?? continue
+        for c in t.clips {
+            if old.clip(c.id).is_none() {
+                fresh.push(project.Edit.insert_clip(old.id, t.id, c.to_owned(), .None))
+                continue
+            }
+            if "${old.track_of(c.id) ?? ""}" != t.id { out.push(project.Edit.move_clip(old.id, c.id, t.id, .None)) }
+            changed.push(c.to_owned())
+        }
+    }
+    out.append_move(timeline.edits_to(old, changed))
+    out.append_move(fresh)
+    for n in new.notes {
+        for was in old.notes { if was.key == n.key && (was.time != n.time || was.duration != n.duration) { out.push(.In { scene: old.id.clone(), edit: .ReplaceNote { id: n.key.clone(), note: Box.new(n.clone()) } }) } }
+    }
+    for t in old.tracks.overlay { if new.track(t.id).is_none() { out.push(.In { scene: old.id.clone(), edit: .RemoveTrack { id: t.id.clone() } }) } }
+    for t in old.tracks.audio { if new.track(t.id).is_none() { out.push(.In { scene: old.id.clone(), edit: .RemoveTrack { id: t.id.clone() } }) } }
+    out
+}
+
+/// A new track without its clips: they come one by one.
+priv fn new_track(old: project.Scene, t: project.Track, layer: project.Layer) -> project.Edit {
+    let empty = project.Track { id: t.id.clone(), kind: t.kind.clone(), name: t.name.clone() }
+    .In { scene: old.id.clone(), edit: .InsertTrack { track: Box.new(move empty), to: project.TrackSpot { layer, before: .None } } }
+}

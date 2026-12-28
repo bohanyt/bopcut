@@ -1,0 +1,486 @@
+/// Finding where something happens in a long recording: by its words, and by how loud it is. Each sign says when and why.
+/// Signs near each other are one moment, and a moment with several kinds of them stands out more.
+namespace moments
+
+@derive(Copy, Eq)
+priv enum Kind { Louder, Laugh, Cry, Wordless, Fast, Again }
+
+priv struct Sign { from: f64, to: f64, kind: Kind, strength: f64, why: str }
+
+/// A part of a recording that stands out: from 1 to 99 how much, and why.
+priv struct Window { whole: Span, signs: Vec<Sign>, score: f64 }
+
+/// Signs this near are of one moment. It begins so long before the first, for what leads up to it, and ends so long
+/// after the last. No moment is longer than `LONGEST`.
+priv const NEAR: f64 = 6.0
+priv const BEFORE: f64 = 4.0
+priv const AFTER: f64 = 3.0
+priv const LONGEST: f64 = 45.0
+/// From this score on a moment stands out.
+priv const STANDS_OUT: f64 = 35.0
+
+/// How much a kind of sign says by itself, at its strongest.
+priv fn weight(kind: Kind) -> f64 {
+    match kind {
+        .Laugh => 0.6,
+        .Louder => 0.55,
+        .Wordless => 0.45,
+        .Cry => 0.4,
+        .Again => 0.35,
+        .Fast => 0.25,
+    }
+}
+
+/// Words that write out a laugh, folded.
+priv fn is_laugh(folded: str) -> bool {
+    for start in ["haha", "wkwk", "kwkw", "hihi", "hehe", "xixi", "ahaha", "bwaha", "laughter", "laughing", "laughs", "ngakak", "tertawa", "ketawa"] { if folded.starts_with(start) { return true } }
+    folded == "lol" || folded == "lmao"
+}
+
+/// Words of somebody who is surprised, folded. A name of several words is with spaces.
+priv const CRIES: [str; 32] = [
+    "anjir", "anjay", "anjrit", "anjing", "gila", "gokil", "buset", "busyet", "astaga", "astagfirulah", "waduh", "aduh"
+    "sumpah", "mampus", "tolong", "awas", "kabur", "demi apa", "ya ampun", "ya alah", "gak mungkin", "omg", "oh my god", "oh my gosh"
+    "no way", "what the hel", "what the fuck", "holy", "insane", "crazy", "lets go", "wtf"
+]
+
+priv fn round_of(x: f64) -> str { num(std.f64.round(x)) }
+
+/// Places that are much louder than the 20 seconds before them, and loud for this recording.
+priv fn louder_signs(l: Loud, mut out: Vec<Sign>) {
+    let audible: Vec<f64> = [x for x in l.levels if x > NOTHING]
+    let loud_here = share_of(audible, 0.75) ?? return
+    let back = std.f64.round(20.0 / l.step).to_i64().to_u64()
+    let least = std.num.max(std.f64.round(3.0 / l.step).to_i64().to_u64(), 1)
+    let start = out.len()
+    for i in 0..l.levels.len() {
+        let now = l.levels[i]
+        if now < loud_here || i < least { continue }
+        let past: Vec<f64> = []
+        let begins = if i > back { i - back } else { 0 }
+        for k in begins..i { past.push(l.levels[k]) }
+        let rise = now - std.f64.max(share_of(past, 0.5) ?? NOTHING, NOTHING)
+        if rise < LOUDER_BY { continue }
+        let from = i.to_f64() * l.step
+        let n = out.len()
+        let strength = std.f64.clamp((rise - 4.0) / 14.0, 0.2, 1.0)
+        let why = "${round_of(rise)} dB louder than before"
+        if n > start && from - out[n - 1].to <= 1.0 {
+            out[n - 1].to = from + l.step
+            if strength > out[n - 1].strength {
+                out[n - 1].strength = strength
+                out[n - 1].why = why
+            }
+        } else { out.push(Sign { from, to: from + l.step, kind: .Louder, strength, why }) }
+    }
+}
+
+priv const LOUDER_BY: f64 = 8.0
+
+/// Laughs that are written out, cries, and a word that somebody says again and again.
+priv fn word_signs(words: Vec<Said>, mut out: Vec<Sign>) {
+    let tokens = tokens_of(words)
+    let i: u64 = 0
+    while i < tokens.len() {
+        let w = tokens[i].word
+        let one = tokens[i].fold
+        if is_laugh(one) { out.push(Sign { from: words[w].from, to: words[w].to, kind: .Laugh, strength: 1.0, why: "somebody laughs" }) }
+        for cry in CRIES {
+            let parts = std.text.split(cry, " ")
+            let same = i + parts.len() <= tokens.len()
+            if same { for k in 0..parts.len() { if tokens[i + k].fold != parts[k] { same = false } } }
+            if same {
+                let last = tokens[i + parts.len() - 1].word
+                out.push(Sign { from: words[w].from, to: words[last].to, kind: .Cry, strength: 0.8, why: "\"${text_of(words, w, last, 4)}\"" })
+            }
+        }
+        let last = i
+        while last + 1 < tokens.len() && tokens[last + 1].fold == one && words[tokens[last + 1].word].from - words[tokens[last].word].to < 1.5 { last += 1 }
+        let times = last + 1 - i
+        if times >= 3 && one.len() >= 2 && !is_filler(words[w].text) && !is_laugh(one) {
+            out.push(Sign { from: words[w].from, to: words[tokens[last].word].to, kind: .Again, strength: std.f64.clamp(times.to_f64() / 5.0, 0.6, 1.0), why: "says \"${bare_word(words[w].text)}\" $times times" })
+        }
+        i = last + 1
+    }
+}
+
+/// A word without the signs around it.
+priv fn bare_word(word: str) -> str {
+    let out = ""
+    for c in word.chars() { if std.text.is_alphanumeric(c) || c == '\'' || c == '-' { std.text.push_char(mut out, c) } }
+    out
+}
+
+/// Stretches in which somebody speaks much faster than usual here.
+priv fn fast_signs(words: Vec<Said>, mut out: Vec<Sign>) {
+    if words.len() < 40 { return }
+    let counts: Vec<f64> = []
+    let end: u64 = 0
+    for i in 0..words.len() {
+        while end < words.len() && words[end].from < words[i].from + 3.0 { end += 1 }
+        counts.push((end - i).to_f64())
+    }
+    let usual = share_of(counts, 0.5) ?? return
+    let i: u64 = 0
+    while i < words.len() {
+        if counts[i] < 12.0 || counts[i] < usual * 1.6 { i += 1; continue }
+        let from = words[i].from
+        let most = counts[i]
+        while i + 1 < words.len() && counts[i + 1] >= 12.0 && counts[i + 1] >= usual * 1.6 { i += 1; most = std.f64.max(most, counts[i]) }
+        out.push(Sign { from, to: words[i].from + 3.0, kind: .Fast, strength: std.f64.clamp(most / usual / 3.0, 0.5, 1.0), why: "talks fast" })
+        i += 1
+    }
+}
+
+/// Somebody is loud and no word was written down there: a shout, a laugh, a gasp. Only told where words are known.
+priv fn wordless_signs(words: Vec<Said>, l: Loud, mut out: Vec<Sign>) {
+    for x in wordless(words, l) {
+        if x.over < SHOUT { continue }
+        out.push(Sign { from: x.at.from, to: x.at.to, kind: .Wordless, strength: std.f64.clamp(x.over / 10.0, 0.4, 1.0), why: "a shout or a laugh without words" })
+    }
+}
+
+/// So many decibels over the voices is a shout or a laugh.
+priv const SHOUT: f64 = 3.0
+
+/// A stretch that is heard and has no word, and how many decibels it is over what they speak at.
+@derive(Copy)
+priv struct Wordless { at: Span, over: f64 }
+
+priv fn wordless(words: Vec<Said>, l: Loud) -> Vec<Wordless> {
+    let out: Vec<Wordless> = []
+    if words.is_empty() || !l.is_known() { return out }
+    let spoken: Vec<bool> = [false for _x in l.levels]
+    for w in words {
+        let first = std.f64.floor(std.f64.max(w.from - 0.2, 0.0) / l.step).to_i64().to_u64()
+        let last = std.f64.floor((w.to + 0.2) / l.step).to_i64().to_u64()
+        for i in first..last + 1 { if i < spoken.len() { spoken[i] = true } }
+    }
+    let voices: Vec<f64> = []
+    for i in 0..spoken.len() { if spoken[i] && l.levels[i] > NOTHING { voices.push(l.levels[i]) } }
+    let voice = share_of(voices, 0.5) ?? return out
+    let silent: u64 = 0
+    for i in 0..spoken.len() {
+        let from = i.to_f64() * l.step
+        let to = from + l.step
+        while silent < l.quiet.len() && l.quiet[silent].to <= from { silent += 1 }
+        let is_quiet = silent < l.quiet.len() && l.quiet[silent].from <= from && l.quiet[silent].to >= to
+        // Ten decibels under a voice is a breath or the room.
+        if spoken[i] || is_quiet || l.levels[i] < voice - 10.0 || l.levels[i] <= NOTHING { continue }
+        let over = l.levels[i] - voice
+        let n = out.len()
+        // A shout is not one with the game that is heard before it.
+        if n > 0 && from - out[n - 1].at.to < 0.01 && (out[n - 1].over >= SHOUT) == (over >= SHOUT) {
+            out[n - 1].at.to = to
+            out[n - 1].over = std.f64.max(out[n - 1].over, over)
+        } else { out.push(Wordless { at: Span { from, to }, over }) }
+    }
+    out
+}
+
+priv fn signs_in(words: Vec<Said>, l: Loud) -> Vec<Sign> {
+    let out: Vec<Sign> = []
+    if l.is_known() {
+        louder_signs(l, mut out)
+        wordless_signs(words, l, mut out)
+    }
+    word_signs(words, mut out)
+    fast_signs(words, mut out)
+    out.sort_by({ a, b => tempo.Time.seconds(a.from).cmp(tempo.Time.seconds(b.from)) })
+    out
+}
+
+/// Each kind counts once, by its strongest sign. Two kinds that say the same are more than one alone.
+priv fn score_of(signs: Vec<Sign>) -> f64 {
+    let left = 1.0f64
+    let kinds: [Kind; 6] = [.Louder, .Laugh, .Cry, .Wordless, .Fast, .Again]
+    for kind in kinds {
+        let most = 0.0f64
+        for x in signs { if x.kind == kind { most = std.f64.max(most, x.strength) } }
+        left = left * (1.0 - weight(kind) * most)
+    }
+    std.f64.clamp(std.f64.round((1.0 - left) * 100.0), 1.0, 99.0)
+}
+
+/// The moments of a part of a recording, in the order of time.
+priv fn windows_in(words: Vec<Said>, l: Loud, part: Span, length: f64) -> Vec<Window> {
+    let out: Vec<Window> = []
+    for x in signs_in(words, l) {
+        if x.from < part.from || x.from >= part.to { continue }
+        let n = out.len()
+        let near = n > 0 && x.from - out[n - 1].whole.to <= NEAR && std.f64.max(x.to, out[n - 1].whole.to) - out[n - 1].whole.from <= LONGEST - BEFORE - AFTER
+        if near {
+            out[n - 1].whole.to = std.f64.max(out[n - 1].whole.to, x.to)
+            out[n - 1].signs.push(x.clone())
+        } else { out.push(Window { whole: Span { from: x.from, to: x.to }, signs: [x.clone()], score: 0.0 }) }
+    }
+    let lines = lines_of(words)
+    for w in mut out {
+        w.score = score_of(w.signs)
+        w.whole = edges_of(words, lines, w.whole, part, length)
+    }
+    // What two of them share belongs to the first.
+    for i in 1..out.len() { if out[i].whole.from < out[i - 1].whole.to { out[i].whole.from = out[i - 1].whole.to } }
+    out.retain({ w => w.whole.to - w.whole.from >= 1.0 })
+    out
+}
+
+/// Where a moment begins and ends: at the start of what somebody says before it, and at the end of what they say then.
+priv fn edges_of(words: Vec<Said>, lines: Vec<Line>, signs: Span, part: Span, length: f64) -> Span {
+    let from = signs.from - BEFORE
+    let to = signs.to + AFTER
+    let best = 3.0f64
+    let start = from
+    for x in lines {
+        if x.from > signs.from + 0.01 { break }
+        if std.f64.abs(x.from - from) < best { best = std.f64.abs(x.from - from); start = x.from }
+    }
+    let end = to
+    for x in lines { if x.to >= signs.to + 0.3 && x.to <= to + 2.0 && x.from < to { end = x.to } }
+    whole_words(words, std.f64.max(start, part.from), std.f64.min(end, part.to), length)
+}
+
+/// Why it stands out, each reason once, the strongest kinds first.
+priv fn why_of(signs: Vec<Sign>) -> str {
+    let all = signs.clone()
+    all.sort_by({ a, b => tempo.Time.seconds(weight(b.kind) * b.strength).cmp(tempo.Time.seconds(weight(a.kind) * a.strength)) })
+    let out: Vec<str> = []
+    let kinds: Vec<Kind> = []
+    for x in all {
+        if kinds.contains(x.kind) || out.len() >= 3 { continue }
+        kinds.push(x.kind)
+        out.push(x.why.clone())
+    }
+    std.text.join(out, ", ")
+}
+
+/// What is said where it is strongest, in a few words. Without words there, the reason.
+priv fn title_of(words: Vec<Said>, lines: Vec<Line>, w: Window) -> str {
+    let best: u64 = 0
+    for i in 0..w.signs.len() { if weight(w.signs[i].kind) * w.signs[i].strength > weight(w.signs[best].kind) * w.signs[best].strength { best = i } }
+    let ends = w.signs[best].to
+    let near: Option<u64> = .None
+    for i in 0..lines.len() {
+        if lines[i].from >= w.whole.to { break }
+        if lines[i].to < w.whole.from { continue }
+        if near.is_none() || lines[i].from <= ends { near = .Some(i) }
+    }
+    if near is .Some(i) { return text_of(words, lines[i].first, lines[i].last, 7) }
+    w.signs[best].why.clone()
+}
+
+/// Which file a message is about, what the server knows of it, and its words.
+priv struct Recording { media: str, kind: str, length: f64, words: Vec<Said>, loud: Loud }
+
+/// The file of `"media"`, or the one that `"clip"` plays.
+priv fn media_in(ask: std.json.DocNode, p: project.Project) -> str fails { No } {
+    if field_text(ask, "media")? is .Some(id) { if !id.trim().is_empty() { return id.trim() } }
+    if field_text(ask, "clip")? is .Some(id) {
+        let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+        let c = s.clip(id) ?? fail no_clip(s, id)
+        let file = file_of(c)
+        if file.is_empty() { fail no("\"${id}\" plays no file. Send the clip of a recording.") }
+        return file
+    }
+    fail no("\"media\" is missing: the id of the recording. media.list has them.")
+}
+
+priv fn recording_in(ask: std.json.DocNode, p: project.Project) -> Recording fails { No } {
+    let media = media_in(ask, p)?
+    let words = words_of(ask, media)
+    let loud = loud_of(ask, media)
+    let length = number_from(ask, "length", 0.0, 1000000.0, ", in seconds")? ?? 0.0
+    let kind = field_text(ask, "kind")? ?? ""
+    // What the server doesn't say, a clip of the file does.
+    for s in p.scenes {
+        if length > 0.0 && !kind.is_empty() { break }
+        for place in s.track_places() {
+            let t = s.track_at(place) ?? continue
+            for c in t.clips {
+                if file_of(c) != media { continue }
+                if kind.is_empty() { kind = if is_sound(c) { "audio" } else { "${c.content.kind()}" } }
+                if c.source_duration is .Some(all) { length = std.f64.max(length, all.to_seconds()) }
+            }
+        }
+    }
+    if kind.is_empty() { kind = "video" }
+    if kind != "video" && kind != "audio" { fail no("\"${media}\" is no recording, but of the kind ${kind}. Send a video or a sound.") }
+    Recording { media, kind, length, words, loud }
+}
+
+/// How long a recording is at least: where nobody says it, until its last word or its last measure.
+priv fn end_of(r: Recording) -> f64 {
+    if r.length > 0.0 { return r.length }
+    let end = r.loud.levels.len().to_f64() * r.loud.step
+    for w in r.words { end = std.f64.max(end, w.to) }
+    end
+}
+
+/// The part of the recording that `"from"` and `"to"` name.
+priv fn part_in(ask: std.json.DocNode, r: Recording) -> Span fails { No } {
+    let end = end_of(r)
+    let part = Span { from: seconds_from(ask, "from")? ?? 0.0, to: std.f64.min(seconds_from(ask, "to")? ?? end, end) }
+    if part.to <= part.from { fail no("There is nothing from ${num(part.from)} to ${num(part.to)}. \"from\" and \"to\" are seconds of the file, which ends at ${num(end)}.") }
+    part
+}
+
+priv fn need_something(r: Recording) fails { No } {
+    if r.words.is_empty() && !r.loud.is_known() { fail no("Nothing is known of what \"${r.media}\" sounds like. Send its words once with media.words, then this again.") }
+}
+
+/// The moments of a recording that stand out, the best first, as they are kept.
+priv fn found_in(ask: std.json.DocNode, r: Recording) -> Vec<Moment> fails { No } {
+    let part = part_in(ask, r)?
+    let most = (number_from(ask, "most", 1.0, 12.0, "")? ?? 5.0).to_i64().to_u64()
+    let least = number_from(ask, "least", 1.0, 99.0, "")? ?? STANDS_OUT
+    let tight = field_flag(ask, "tight")? ?? true
+    let all = windows_in(r.words, r.loud, part, end_of(r))
+    all.retain({ w => w.score >= least })
+    all.sort_by({ a, b => tempo.Time.seconds(b.score).cmp(tempo.Time.seconds(a.score)) })
+    all.truncate(most)
+    let lines = lines_of(r.words)
+    let out: Vec<Moment> = []
+    for w in all {
+        out.push(Moment {
+            media: r.media.clone(), kind: r.kind.clone(), length: end_of(r), whole: w.whole
+            parts: if tight { parts_of(w.whole, r.words, r.loud) } else { [w.whole] }
+            title: title_of(r.words, lines, w), why: why_of(w.signs), score: w.score
+        })
+    }
+    out
+}
+
+/// `moments.find`: the moments that stand out in a recording, the best first, a line each. `"keep":true` keeps them in
+/// the project for the person to judge.
+priv fn find(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let r = recording_in(ask, p)?
+    need_something(r)?
+    let found = found_in(ask, r)?
+    if !found.is_empty() && (field_flag(ask, "keep")? ?? false) { return offer(ask, p, r.media, found)? }
+    let v = feature.Values.new()
+    v.text("media", r.media)
+    v.json("moments", "[${std.text.join([moment_line(m) for m in found], ",")}]")
+    // It is said when a half of the signs was not there to look at.
+    if !r.loud.is_known() { v.text("note", "Only the words were read: how loud it is was not measured.") }
+    if r.words.is_empty() { v.text("note", "Only the loudness was read: this recording has no words yet. media.words takes them.") }
+    if found.is_empty() { return .Says { values: v.done(), text: nothing_line(ask, r)? } }
+    .Says { values: v.done(), text: std.text.join([spoken_line(m, r.words) for m in found], "\n") }
+}
+
+/// A moment as a value of an answer.
+priv fn moment_line(m: Moment) -> str {
+    let v = feature.Values.new()
+    v.number("from", m.whole.from)
+    v.number("to", m.whole.to)
+    v.number("score", m.score)
+    v.text("why", m.why)
+    v.done()
+}
+
+priv fn spoken_line(m: Moment, words: Vec<Said>) -> str {
+    let short = length_of(m.parts)
+    let whole = m.whole.to - m.whole.from
+    let left = if whole - short >= 0.1 { ", ${about(short)} s without its silences" } else { "" }
+    let quote = if words_within(words, m.whole.from, m.whole.to) is .Some(at) { ": ${text_of(words, at.0, at.1, 18)}" } else { "" }
+    "${num(m.whole.from)}-${num(m.whole.to)} (${about(whole)} s$left) score ${num(m.score)}, ${m.why}$quote"
+}
+
+/// Nothing stands out: that is an answer too, with what came nearest.
+priv fn nothing_line(ask: std.json.DocNode, r: Recording) -> str fails { No } {
+    let part = part_in(ask, r)?
+    let all = windows_in(r.words, r.loud, part, end_of(r))
+    all.sort_by({ a, b => tempo.Time.seconds(b.score).cmp(tempo.Time.seconds(a.score)) })
+    let least = "\"least\""
+    let .Some(b) = all.get_view(0) else { return "Nothing stands out from ${num(part.from)} to ${num(part.to)}: nobody laughs or shouts, and nothing is much louder than the rest. media.said has what is said." }
+    "Nothing stands out. The nearest is ${num(b.whole.from)}-${num(b.whole.to)} with a score of ${num(b.score)}, ${why_of(b.signs)}. Send $least with a lower score to get it."
+}
+
+/// `moments.sounds`: what is heard where nobody has written a word down, a line each: silence, laughs, voices.
+priv fn sounds(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let r = recording_in(ask, p)?
+    if !r.loud.is_known() { fail no("How loud \"${r.media}\" is was not measured. moments.find works with its words alone.") }
+    let part = part_in(ask, r)?
+    let rows: Vec<(f64, str)> = []
+    for q in r.loud.quiet {
+        if q.to - q.from < LONG_SILENCE || q.to <= part.from || q.from >= part.to { continue }
+        rows.push((q.from, "${num(q.from)}-${num(q.to)} silent${around(r.words, q)}"))
+    }
+    for w in r.words {
+        if w.to <= part.from || w.from >= part.to { continue }
+        if std.text.split_whitespace(w.text).any({ x => is_laugh(fold(x)) }) { rows.push((w.from, "${num(w.from)}-${num(w.to)} laugh \"${w.text}\"${around(r.words, Span { from: w.from, to: w.to })}")) }
+    }
+    for x in wordless(r.words, r.loud) {
+        if x.at.to <= part.from || x.at.from >= part.to { continue }
+        rows.push((x.at.from, "${num(x.at.from)}-${num(x.at.to)} ${if x.over >= SHOUT { "loud, " } else { "" }}no words${around(r.words, x.at)}"))
+    }
+    rows.sort_by({ a, b => tempo.Time.seconds(a.0).cmp(tempo.Time.seconds(b.0)) })
+    let v = feature.Values.new()
+    v.count("lines", rows.len())
+    let lines: Vec<str> = [x.1.clone() for x in rows]
+    if lines.is_empty() { lines.push("No silence of a second, no laugh, and nothing loud without words.") }
+    if lines.len() > MOST_LINES {
+        let next = rows[MOST_LINES].0
+        lines.truncate(MOST_LINES)
+        lines.push("More follows: send \"from\":${num(next)}.")
+    }
+    if r.words.is_empty() { lines.push("This recording has no words, so voices are not told from what is said.") }
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+/// So many lines an agent gets, and then where to go on.
+priv const MOST_LINES: u64 = 60
+
+/// The words before and after a place.
+priv fn around(words: Vec<Said>, at: Span) -> str {
+    let before: Option<str> = .None
+    let after: Option<str> = .None
+    for w in words {
+        if w.to <= at.from + 0.05 { before = .Some(w.text.clone()) } else if w.from >= at.to - 0.05 { after = .Some(w.text.clone()); break }
+    }
+    let first = if before is .Some(text) { ", after \"$text\"" } else { "" }
+    let last = if after is .Some(text) { ", before \"$text\"" } else { "" }
+    "$first$last"
+}
+
+/// `moments.search`: where words are said, also when they were written down another way, a line each with what is
+/// around them. What only looks alike comes after.
+priv fn search(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let r = recording_in(ask, p)?
+    let asked = field_text(ask, "query")? ?? fail no("\"query\" is missing: the words to look for, as \"query\":\"no way\".")
+    let query: Vec<str> = []
+    for part in std.text.split_whitespace(asked) {
+        let one = fold(part)
+        if !one.is_empty() { query.push(one) }
+    }
+    if query.is_empty() { fail no("\"query\" has no word. Send what somebody says, as \"query\":\"no way\".") }
+    if query.len() > 12 { fail no("These are too many words. Send the few that matter.") }
+    if r.words.is_empty() { fail no("\"${r.media}\" has no words yet. Send them once with media.words, then this again.") }
+    let part = part_in(ask, r)?
+    let tokens = tokens_of(r.words)
+    let hits: Vec<(u64, u64)> = []
+    for x in hits_of(tokens, query) { if r.words[x.0].from < part.to && r.words[x.1].to > part.from { hits.push((x.0, x.1)) } }
+    let near: Vec<(u64, u64)> = []
+    for x in similar_to(tokens, query) {
+        if hits.any({ y => y.0 <= x.0 && x.0 <= y.1 }) { continue }
+        if r.words[x.0].from < part.to && r.words[x.1].to > part.from { near.push((x.0, x.1)) }
+    }
+    let lines: Vec<str> = []
+    for x in hits { if lines.len() < MOST_LINES { lines.push(hit_line(r.words, x.0, x.1)) } }
+    if hits.len() > MOST_LINES { lines.push("${hits.len() - MOST_LINES} more: send \"from\":${num(r.words[hits[MOST_LINES].0].from)}.") }
+    if !near.is_empty() {
+        lines.push("Alike:")
+        for i in 0..std.num.min(near.len(), 10) { lines.push(hit_line(r.words, near[i].0, near[i].1)) }
+    }
+    let v = feature.Values.new()
+    v.count("found", hits.len())
+    v.count("alike", near.len())
+    if lines.is_empty() { lines.push("Nobody says \"${asked.trim()}\" there. Try one word of it.") }
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+/// "62.4-63.1 lari ayo [no way] itu dia".
+priv fn hit_line(words: Vec<Said>, first: u64, last: u64) -> str {
+    let before = if first > 0 { text_of(words, if first > 5 { first - 5 } else { 0 }, first - 1, 5) } else { "" }
+    let after = if last + 1 < words.len() { text_of(words, last + 1, std.num.min(last + 5, words.len() - 1), 5) } else { "" }
+    "${num(words[first].from)}-${num(words[last].to)} $before [${text_of(words, first, last, 12)}] $after".trim()
+}

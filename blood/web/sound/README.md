@@ -13,6 +13,7 @@ What makes the settings of the package `sound` heard, and what measures. Plain m
 | `settings.js` | the keys, limits and rests of the package `sound`, and the order of the effects. `check/sound` compares it with `sound/kinds.blood` |
 | `dynamics.js`, `voice.js`, `saturation.js`, `reverb.js`, `tools.js` | the effects themselves |
 | `align.js` | where two recordings of one moment belong beside each other |
+| `loud.js` | how loud a recording is as it goes on, and where it is silent, for the package `moments` |
 | `loudness.js`, `beats.js`, `spectrum.js` | the measuring itself |
 
 `settings` is always the settings of a clip or a track as the project has them (`sound.settings.all()`, `bus.settings.all()`). What is missing, of the wrong kind or out of range is read as the package `sound` reads it.
@@ -120,6 +121,16 @@ const places = placesOf(prints); // { cam: { at: 0, sure: true, … }, mic: { wh
 `places` goes into `sound.line_up` as it is. `printOf` takes pieces as the others do, at any rate, and at most four hours. A print is small: a minute of sound is 190 kB. `lineUp(one, other)` compares two of them.
 
 A place is sure when three things hold: it stands out seven times over chance, a quarter over the second best (so a song that repeats is not sure), and at least 45% of the sound that is shared agrees on it to 25 ms. The offset is measured to a few milliseconds. For recordings of hours, call `placesOf` in a Worker: it takes a second or two. Nothing in it needs a browser, so a server can hear for an agent with the same two functions.
+
+### A long recording
+
+```js
+import { loud } from "../sound/loud.js";
+
+await loud(pieces); // { step: 0.5, levels: [-41, -38, …], quiet: [[12.3, 14.1], …] }
+```
+
+It goes into the messages of `moments` as `"loud":{"FILE":…}`. `levels` is the power of each half second in whole decibels, without what is below 80 Hz. `quiet` are the silences of 0.18 s and more, in seconds of the file: what a person would hear as silent beside the rest of this recording. The sound itself is not kept, so hours are fine: an hour is about 35 kB of answer. A server can do it with `new Loudly(rate)`, `add(left, right)` and `result()`, at any rate from 8000 on.
 
 `new Loudness(rate)` measures as the pieces come: `add(left, right)`, then `result()`.
 
