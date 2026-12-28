@@ -2,7 +2,11 @@ namespace project
 
 /// Writes the file. `listed`: the field being written was in the file. `fresh`: its record wasn't
 /// read from a file, so what the format asks for is written even when it says nothing.
-priv struct Writer { out: std.bytes.Bytes, listed: bool = false, fresh: bool = true }
+///
+/// `bare`: an edit is written without its wishes for a place, to compare it with another (`wire.blood`).
+/// `transit`: the record goes to another writer inside an edit, not to a file: it says which of its
+/// fields its file didn't have (`TAIL` in `layout.blood`).
+priv struct Writer { out: std.bytes.Bytes, listed: bool = false, fresh: bool = true, bare: bool = false, transit: bool = false }
 
 /// Whether a field the format asks for is written: always, unless the file left it out and it still says nothing.
 priv fn wants(w: Writer, says_something: bool) -> bool { w.listed || w.fresh || says_something }

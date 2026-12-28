@@ -1,0 +1,296 @@
+/// Reads edits and steps from their JSON (`wire.blood` writes them).
+namespace project
+
+/// Why a text is no step this version can take.
+@derive(Eq, Show)
+pub struct BadStep { pub why: str }
+
+/// A step from its JSON.
+pub fn Step.parse(text: str) -> Step fails { BadStep } {
+    let doc = std.json.Doc.parse(text) catch { bad => fail BadStep { why: "this is not JSON (byte ${bad.at})" } }
+    let r = Reader { transit: true }
+    let n = doc.root()
+    let s = read_head(mut r, n) catch { damage => fail BadStep { why: damage.message() } }
+    read_lists(mut r, n, mut s) catch { damage => fail BadStep { why: damage.message() } }
+    s
+}
+
+/// An edit from its JSON.
+pub fn Edit.parse(text: str) -> Edit fails { BadStep } {
+    let doc = std.json.Doc.parse(text) catch { bad => fail BadStep { why: "this is not JSON (byte ${bad.at})" } }
+    let r = Reader { transit: true }
+    read_edit(mut r, doc.root()) catch { damage => fail BadStep { why: damage.message() } }
+}
+
+/// The edits of a JSON list.
+priv fn read_edits_text(text: str) -> Vec<Edit> fails { Damage } {
+    let doc = std.json.Doc.parse(text) catch { bad => fail Damage { place: "", why: "a value is not JSON (byte ${bad.at})" } }
+    let r = Reader { transit: true }
+    read_list(mut r, doc.root()) { r, item => read_edit(mut r, item)? }?
+}
+
+/// Everything of a step but its edits.
+priv fn read_head(mut r: Reader, n: std.json.DocNode) -> Step fails { Damage } {
+    need_fields(r, n, ["v", "writer", "seq", "edits"])?
+    let v = count_at(mut r, n, "v")?
+    if v.to_i64() > STEP_FORMAT {
+        fail damage_at(r, "this step is from a newer version of the editor (format $v, up to $STEP_FORMAT can be read)")
+    }
+    if v == 0 { fail damage_at(r, "\"v\" has to be 1 or more") }
+    let mode: Mode = match opt_text(mut r, n, "mode")? ?? "strict" {
+        "strict" => .Strict,
+        "forced" => .Forced,
+        other => fail damage_at(r, "mode: \"strict\" or \"forced\" is needed here, not \"$other\""),
+    }
+    let origin: Origin = if opt_text(mut r, n, "undo")? is .Some(of) { .Undo(move of) } else if opt_text(mut r, n, "redo")? is .Some(of) { .Redo(move of) } else { .Fresh }
+    Step {
+        writer: text_at(mut r, n, "writer")?, seq: count_at(mut r, n, "seq")?, base: opt_count(mut r, n, "base")? ?? 0
+        label: opt_text(mut r, n, "label")? ?? "", mode, origin
+    }
+}
+
+priv fn read_lists(mut r: Reader, n: std.json.DocNode, mut s: Step) fails { Damage } {
+    s.edits = read_edit_list(mut r, n, "edits")?
+    s.back = if opt_at(n, "back").is_some() { read_edit_list(mut r, n, "back")? } else { [] }
+}
+
+priv fn read_edit_list(mut r: Reader, n: std.json.DocNode, key: str) -> Vec<Edit> fails { Damage } {
+    need(r, n, key)?
+    enter_field(mut r, key)
+    let edits = read_list(mut r, n.get(key) ?? n) { r, item => read_edit(mut r, item)? }?
+    leave_field(mut r)
+    edits
+}
+
+/// The field `key`, when it is there and not `null`.
+priv fn opt_at(n: std.json.DocNode, key: str) -> Option<std.json.DocNode> from { n } {
+    let at = n.get(key)?
+    if at.is_null() { .None } else { .Some(at) }
+}
+
+/// Fails when the object `n` has no field `key`. After it `n.get(key) ?? n` is that field.
+priv fn need(r: Reader, n: std.json.DocNode, key: str) fails { Damage } { need_fields(r, n, [key.clone()])? }
+
+priv fn clip_value(mut r: Reader, n: std.json.DocNode) -> Clip fails { Damage } {
+    need(r, n, "value")?
+    read_clip(mut r, n.get("value") ?? n)?
+}
+
+priv fn track_value(mut r: Reader, n: std.json.DocNode) -> Track fails { Damage } {
+    need(r, n, "value")?
+    read_track(mut r, n.get("value") ?? n)?
+}
+
+priv fn settings_value(mut r: Reader, n: std.json.DocNode) -> Settings fails { Damage } {
+    need(r, n, "value")?
+    read_settings(mut r, n.get("value") ?? n)?
+}
+
+priv fn opt_text(mut r: Reader, n: std.json.DocNode, key: str) -> Option<str> fails { Damage } {
+    let at = opt_at(n, key) ?? return .None
+    enter_field(mut r, key)
+    let text = read_text(mut r, at)?
+    leave_field(mut r)
+    .Some(move text)
+}
+
+priv fn read_count(mut r: Reader, at: std.json.DocNode) -> u64 fails { Damage } {
+    let value = read_whole(mut r, at)?
+    if value < 0 { fail wrong(r, at, "a number from 0 up") }
+    value.to_u64()
+}
+
+priv fn opt_count(mut r: Reader, n: std.json.DocNode, key: str) -> Option<u64> fails { Damage } {
+    let at = opt_at(n, key) ?? return .None
+    enter_field(mut r, key)
+    let value = read_count(mut r, at)?
+    leave_field(mut r)
+    .Some(value)
+}
+
+priv fn count_at(mut r: Reader, n: std.json.DocNode, key: str) -> u64 fails { Damage } {
+    opt_count(mut r, n, key)? ?? fail damage_at(r, "\"$key\" is missing")
+}
+
+priv fn time_at(mut r: Reader, n: std.json.DocNode, key: str) -> clock.MediaTime fails { Damage } {
+    need(r, n, key)?
+    enter_field(mut r, key)
+    let time = read_time(mut r, n.get(key) ?? n)?
+    leave_field(mut r)
+    time
+}
+
+priv fn opt_time(mut r: Reader, n: std.json.DocNode, key: str) -> Option<clock.MediaTime> fails { Damage } {
+    let at = opt_at(n, key) ?? return .None
+    enter_field(mut r, key)
+    let time = read_time(mut r, at)?
+    leave_field(mut r)
+    .Some(time)
+}
+
+priv fn flag_at(mut r: Reader, n: std.json.DocNode, key: str) -> bool fails { Damage } {
+    need(r, n, key)?
+    enter_field(mut r, key)
+    let on = read_flag(r, n.get(key) ?? n)?
+    leave_field(mut r)
+    on
+}
+
+priv fn read_edit(mut r: Reader, n: std.json.DocNode) -> Edit fails { Damage } {
+    let name = text_at(mut r, n, "do")?
+    let edit: Edit = match name {
+        "insertScene" => .InsertScene { scene: Box.new(read_scene_value(mut r, n)?), before: opt_text(mut r, n, "before")? },
+        "removeScene" => .RemoveScene { id: text_at(mut r, n, "id")? },
+        "replaceScene" => .ReplaceScene { id: text_at(mut r, n, "id")?, scene: Box.new(read_scene_value(mut r, n)?) },
+        "setSettings" => .SetSettings { settings: Box.new(settings_value(mut r, n)?) },
+        _ => .In { scene: text_at(mut r, n, "scene")?, edit: read_scene_edit(mut r, n, name)? },
+    }
+    r.odd = .None
+    edit
+}
+
+/// The scene, with the keys of its notes when the edit names them.
+priv fn read_scene_value(mut r: Reader, n: std.json.DocNode) -> Scene fails { Damage } {
+    need(r, n, "value")?
+    let s = read_scene(mut r, n.get("value") ?? n)?
+    if opt_at(n, "keys") is .Some(at) {
+        let keys = read_texts(mut r, at)?
+        if keys.len() == s.notes.len() { for i in 0..keys.len() { s.notes[i].key = keys[i].clone() } }
+    }
+    s
+}
+
+/// The note with its key: the one the edit names, or its id. Without both it has none yet.
+priv fn read_note_value(mut r: Reader, n: std.json.DocNode) -> Note fails { Damage } {
+    need(r, n, "value")?
+    let note = read_note(mut r, n.get("value") ?? n)?
+    note.key = opt_text(mut r, n, "key")? ?? note.id.clone() ?? ""
+    note
+}
+
+priv fn read_spot(mut r: Reader, n: std.json.DocNode) -> TrackSpot fails { Damage } {
+    let layer: Layer = match text_at(mut r, n, "layer")? {
+        "overlay" => .Overlay,
+        "audio" => .Audio,
+        other => fail damage_at(r, "layer: \"overlay\" or \"audio\" is needed here, not \"$other\""),
+    }
+    TrackSpot { layer, before: opt_text(mut r, n, "before")? }
+}
+
+priv fn read_home(mut r: Reader, n: std.json.DocNode) -> Option<Box<Home>> fails { Damage } {
+    let at = opt_at(n, "home") ?? return .None
+    .Some(Box.new(Home { track: track_value(mut r, at)?, to: read_spot(mut r, at)? }))
+}
+
+priv fn read_scene_edit(mut r: Reader, n: std.json.DocNode, name: str) -> SceneEdit fails { Damage } {
+    match name {
+        "insertClip" => .InsertClip {
+            track: text_at(mut r, n, "track")?, clip: Box.new(clip_value(mut r, n)?)
+            hint: opt_count(mut r, n, "hint")?, home: read_home(mut r, n)?
+        },
+        "removeClip" => .RemoveClip { id: text_at(mut r, n, "id")?, and_track: if opt_at(n, "andTrack").is_some() { flag_at(mut r, n, "andTrack")? } else { false } },
+        "replaceClip" => .ReplaceClip { id: text_at(mut r, n, "id")?, clip: Box.new(clip_value(mut r, n)?) },
+        "moveClip" => .MoveClip { id: text_at(mut r, n, "id")?, track: text_at(mut r, n, "track")?, hint: opt_count(mut r, n, "hint")? },
+        "setClip" => .SetClip { id: text_at(mut r, n, "id")?, change: read_clip_change(mut r, n)? },
+        "insertTrack" => .InsertTrack { track: Box.new(track_value(mut r, n)?), to: read_spot(mut r, n)? },
+        "removeTrack" => .RemoveTrack { id: text_at(mut r, n, "id")? },
+        "replaceTrack" => .ReplaceTrack { id: text_at(mut r, n, "id")?, track: Box.new(track_value(mut r, n)?) },
+        "moveTrack" => .MoveTrack { id: text_at(mut r, n, "id")?, to: read_spot(mut r, n)? },
+        "setTrack" => .SetTrack { id: text_at(mut r, n, "id")?, change: read_track_change(mut r, n)? },
+        "insertNote" => .InsertNote { note: Box.new(read_note_value(mut r, n)?), before: opt_text(mut r, n, "before")? },
+        "removeNote" => .RemoveNote { id: text_at(mut r, n, "id")? },
+        "replaceNote" => .ReplaceNote { id: text_at(mut r, n, "id")?, note: Box.new(read_note_value(mut r, n)?) },
+        "setScene" => .SetScene { change: read_scene_change(mut r, n)? },
+        _ => fail damage_at(r, "\"$name\" is not an edit this version knows"),
+    }
+}
+
+priv fn read_clip_change(mut r: Reader, n: std.json.DocNode) -> ClipChange fails { Damage } {
+    let name = text_at(mut r, n, "set")?
+    match name {
+        "name" => .Name(text_at(mut r, n, "to")?),
+        "start" => .Start(time_at(mut r, n, "to")?),
+        "duration" => .Duration(time_at(mut r, n, "to")?),
+        "trimStart" => .TrimStart(time_at(mut r, n, "to")?),
+        "trimEnd" => .TrimEnd(time_at(mut r, n, "to")?),
+        "sourceDuration" => .SourceDuration(opt_time(mut r, n, "to")?),
+        "hidden" => .Hidden(flag_at(mut r, n, "to")?),
+        "locked" => .Locked(flag_at(mut r, n, "to")?),
+        "sourceAudio" => .SourceAudio(flag_at(mut r, n, "to")?),
+        "group" => .Group(opt_text(mut r, n, "to")?),
+        "agentId" => .AgentId(opt_text(mut r, n, "to")?),
+        "humanFields" => .HumanFields(if opt_at(n, "to") is .Some(at) { .Some(read_texts(mut r, at)?) } else { .None }),
+        "transitionOf" => .TransitionOf(opt_text(mut r, n, "to")?),
+        "transitionFrom" => .TransitionFrom(opt_text(mut r, n, "to")?),
+        "captionOf" => .CaptionOf(opt_text(mut r, n, "to")?),
+        "attached" => .Attached(if opt_at(n, "to") is .Some(at) { .Some(read_attachment(mut r, at)?) } else { .None }),
+        "retime" => .Retime(if opt_at(n, "to") is .Some(at) { .Some(read_retime(mut r, at)?) } else { .None }),
+        "content" => .Content(read_content_value(mut r, n)?),
+        "param" => .Param(ParamChange {
+            key: text_at(mut r, n, "key")?, value: if n.get("to") is .Some(at) { .Some(read_value(mut r, at)?) } else { .None }
+            at: opt_count(mut r, n, "at")?
+        }),
+        "animation" => .Animation(AnimationChange {
+            path: text_at(mut r, n, "path")?, channels: if opt_at(n, "to") is .Some(at) { .Some(read_channels(mut r, at)?) } else { .None }
+            at: opt_count(mut r, n, "at")?
+        }),
+        "effect" => .Effect(read_item(mut r, n) { r, at => read_effect(mut r, at)? }?),
+        "mask" => .Mask(read_item(mut r, n) { r, at => read_mask(mut r, at)? }?),
+        "key" => .Key {
+            path: text_at(mut r, n, "path")?, part: opt_text(mut r, n, "part")?
+            edit: read_item(mut r, n) { r, at => read_keyframe(mut r, at)? }?
+        },
+        _ => fail damage_at(r, "\"$name\" is not a field of a clip this version knows"),
+    }
+}
+
+@inline
+priv fn read_item<T>(mut r: Reader, n: std.json.DocNode, item: (mut Reader, std.json.DocNode) -> T fails E) -> ItemEdit<T> fails { Damage, E } {
+    let kind = text_at(mut r, n, "item")?
+    if kind == "remove" { return .Remove { id: text_at(mut r, n, "itemId")? } }
+    need(r, n, "value")?
+    let new = item(mut r, n.get("value") ?? n)?
+    match kind {
+        "insert" => .Insert { item: move new, before: opt_text(mut r, n, "before")? },
+        "replace" => .Replace { id: text_at(mut r, n, "itemId")?, item: move new },
+        _ => fail damage_at(r, "item: \"insert\", \"remove\" or \"replace\" is needed here, not \"$kind\""),
+    }
+}
+
+/// The content under "to".
+priv fn read_content_value(mut r: Reader, to: std.json.DocNode) -> Content fails { Damage } {
+    need(r, to, "to")?
+    let n = to.get("to") ?? to
+    let c = read_content(mut r, n)?
+    let more: [str; 4] = ["caption", "intrinsicWidth", "intrinsicHeight", "angle"]
+    for key in more {
+        if opt_at(n, key) is .Some(at) { let _ = read_content_field(mut r, mut c, key, at)? }
+    }
+    c
+}
+
+priv fn read_track_change(mut r: Reader, n: std.json.DocNode) -> TrackChange fails { Damage } {
+    let name = text_at(mut r, n, "set")?
+    match name {
+        "name" => .Name(text_at(mut r, n, "to")?),
+        "muted" => .Muted(flag_at(mut r, n, "to")?),
+        "hidden" => .Hidden(flag_at(mut r, n, "to")?),
+        "locked" => .Locked(flag_at(mut r, n, "to")?),
+        "audioFx" => .AudioFx(if opt_at(n, "to") is .Some(at) { .Some(read_params(mut r, at)?) } else { .None }),
+        _ => fail damage_at(r, "\"$name\" is not a field of a track this version knows"),
+    }
+}
+
+priv fn read_scene_change(mut r: Reader, n: std.json.DocNode) -> SceneChange fails { Damage } {
+    let name = text_at(mut r, n, "set")?
+    match name {
+        "name" => .Name(text_at(mut r, n, "to")?),
+        "kind" => .Kind(opt_text(mut r, n, "to")?),
+        "space" => .Space(opt_text(mut r, n, "to")?),
+        "canvas" => .Canvas(if opt_at(n, "to") is .Some(at) { .Some(read_size(mut r, at)?) } else { .None }),
+        "origin" => .Origin(if opt_at(n, "to") is .Some(at) { .Some(read_origin(mut r, at)?) } else { .None }),
+        "angles" => .Angles(if opt_at(n, "to") is .Some(at) { .Some(read_angles(mut r, at)?) } else { .None }),
+        "template" => .Template(if opt_at(n, "to") is .Some(at) { .Some(read_template(mut r, at)?) } else { .None }),
+        _ => fail damage_at(r, "\"$name\" is not a field of a scene this version knows"),
+    }
+}

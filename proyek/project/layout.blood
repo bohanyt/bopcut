@@ -11,6 +11,12 @@ pub struct Layout {
 
 priv const EXTRA: u32 = 256
 
+/// In a record that crosses between writers inside an edit, this name stands before the fields the
+/// record's file doesn't have: those that got a value since, or all of a record that was never in a file
+/// (then its value is 0). The reader so holds the layout the sender holds, and both save the same bytes
+/// now and after every later edit. A file never has it.
+priv const TAIL: str = "~tail"
+
 /// A field kept as it was. A field with a type is here too when its value is odd: `usual` is then what
 /// the writer writes for that value. As long as it still does, the value is as it was and `json` is written.
 priv struct Extra { key: str, json: str, name: Option<u32>, usual: str }
@@ -29,9 +35,15 @@ priv fn index_of_name(names: [str], key: str) -> Option<u32> {
 priv fn read_fields(mut r: Reader, n: std.json.DocNode, names: [str], field: (mut Reader, str, std.json.DocNode) -> bool fails E) -> Layout fails { Damage, E } {
     if !n.is_object() { fail wrong(r, n, "an object") }
     let layout = Layout { opened: true }
+    let tail = false
     let fields = n.fields()
     while fields.next(n) is .Some(at) {
         let key = at.key_str()
+        if r.transit && key == TAIL {
+            tail = true
+            layout.opened = at.value.as_i64() != .Some(0)
+            continue
+        }
         let name = index_of_name(names, key)
         r.odd = .None
         if name is .Some(i) {
@@ -41,7 +53,7 @@ priv fn read_fields(mut r: Reader, n: std.json.DocNode, names: [str], field: (mu
             if at.value.is_null() { r.odd = .Some("") } else if !field(mut r, names[i.to_u64()], at.value)? { name = .None }
             leave_field(mut r)
             if name.is_some() && r.odd.is_none() {
-                layout.order.push(i)
+                if !tail { layout.order.push(i) }
                 continue
             }
         }
@@ -95,6 +107,12 @@ priv fn write_fields(mut w: Writer, layout: Layout, names: [str], field: (mut Wr
             close_field(mut w, at, start)
         }
     }
+    let marked = !w.transit
+    if !marked && !layout.opened {
+        let _ = open_field(mut w, TAIL)
+        w.out.push_byte('0')
+        marked = true
+    }
     for i in 0..names.len() {
         if (seen >> i) & 1 == 1 { continue }
         let at = w.out.len()
@@ -105,6 +123,11 @@ priv fn write_fields(mut w: Writer, layout: Layout, names: [str], field: (mut Wr
         // Most of these write nothing, so the name comes after the value is known.
         let value = w.out.view_range(at, w.out.len()).to_vec()
         w.out.truncate(at)
+        if !marked {
+            let _ = open_field(mut w, TAIL)
+            w.out.push_byte('1')
+            marked = true
+        }
         let _ = open_field(mut w, names[i])
         w.out.push_bytes(value)
     }

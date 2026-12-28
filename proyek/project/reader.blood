@@ -5,7 +5,9 @@ namespace project
 /// `odd`: a value can be spelled in another way than the writer would (`1.0`, half an emoji, `null`
 /// for a field that isn't there). Then this holds what the writer would write, and the layout keeps
 /// the file's own text until the value changes.
-priv struct Reader { place: Vec<Level> = [], odd: Option<str> = .None }
+///
+/// `transit`: the text is an edit from another writer, whose records mark the fields their file didn't have.
+priv struct Reader { place: Vec<Level> = [], odd: Option<str> = .None, transit: bool = false }
 
 priv enum Level { Key { name: str }, Item { index: u64 } }
 

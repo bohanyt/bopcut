@@ -40,7 +40,7 @@ pub fn bench_change_one_of_3000(mut b: std.perf.Bencher) -> u64 {
 pub fn bench_remove_and_insert_one_of_3000(mut b: std.perf.Bencher) -> u64 {
     let p = opened()
     while b.step() {
-        match try p.apply(.In { scene: "s0", edit: .RemoveClip { id: "c10" } }) {
+        match try p.apply(Edit.remove_clip("s0", "c10")) {
             .Ok(back) => { let _ = (try p.apply(move back)).is_ok() }
             .Err(_) => { assert false }
         }

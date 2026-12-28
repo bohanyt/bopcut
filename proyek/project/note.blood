@@ -20,6 +20,22 @@ pub struct Note {
     pub area: Option<Params> = .None
     pub replies: Vec<Reply> = []
     pub layout: Layout = Layout {}
+    /// The name edits know it by: its id, or one made up for an old note without. Not in the file.
+    pub key: str = ""
+}
+
+/// Gives each note its `key`: its id, or `~` and its place in the file when it has none or shares it.
+priv fn name_notes(mut notes: Vec<Note>) {
+    let taken: Set<str> = Set.new()
+    for i in 0..notes.len() {
+        let key = if notes[i].id is .Some(id) { id.clone() } else { "" }
+        if key.is_empty() || taken.contains(key) {
+            key = "~$i"
+            while taken.contains(key) { key = "~$key" }
+        }
+        let _ = taken.insert(key.clone())
+        notes[i].key = move key
+    }
 }
 
 pub struct Reply { pub id: str, pub text: str, pub author: str, pub created_at: str, pub layout: Layout = Layout {} }

@@ -1,7 +1,7 @@
 namespace trial.wasm
 
-/// A project, its undo steps, and the last text for the caller.
-struct Desk { p: Option<project.Project>, h: project.History, out: str }
+/// A project with its own steps, and the last text for the caller.
+struct Desk { c: Option<project.Client>, out: str }
 
 priv fn with_desk(handle: u64, f: |mut Desk| -> u32) -> u32 {
     let d = std.hot.box_take<Desk>(handle)
@@ -14,9 +14,9 @@ priv fn with_desk(handle: u64, f: |mut Desk| -> u32) -> u32 {
 @export("trial_open")
 pub fn open(data: [u8]) -> u64 {
     let text = std.text.from_utf8_slice(data) catch { std.Malformed { .. } => return 0 }
-    let d = Desk { p: .None, h: project.History.new(), out: "" }
+    let d = Desk { c: .None, out: "" }
     match try project.open(text) {
-        .Ok(p) => d.p = .Some(move p),
+        .Ok(p) => d.c = .Some(project.Client.alone(move p)),
         .Err(bad) => d.out = bad.message(),
     }
     std.hot.box_new<Desk>(move d)
@@ -26,13 +26,13 @@ pub fn open(data: [u8]) -> u64 {
 pub fn close(handle: u64) { std.hot.box_drop<Desk>(handle) }
 
 @export("trial_is_open")
-pub fn is_open(handle: u64) -> u32 { with_desk(handle) { d => if d.p.is_some() { 1 } else { 0 } } }
+pub fn is_open(handle: u64) -> u32 { with_desk(handle) { d => if d.c.is_some() { 1 } else { 0 } } }
 
 /// Saves into the desk and answers the length.
 @export("trial_save")
 pub fn save(handle: u64) -> u32 {
     with_desk(handle) { d =>
-        if d.p is .Some(p) { d.out = project.save(p) }
+        if d.c is .Some(c) { d.out = project.save(c.project) }
         d.out.len().to_u32()
     }
 }
@@ -52,13 +52,13 @@ pub fn text(handle: u64, mut out: [u8]) -> u32 {
 @export("trial_change")
 pub fn change(handle: u64) -> u32 {
     with_desk(handle) { d =>
-        d.h.limit = 1000000
         let n: u32 = 0
-        let p = std.mem.replace(mut d.p, .None) ?? return 0
+        let c = std.mem.replace(mut d.c, .None) ?? return 0
+            c.history.limit = 1000000
             let ids: Vec<(str, str)> = []
-            for s in p.scenes {
+            for s in c.project.scenes {
                 for place in s.clips_where({ _c => true }) {
-                    if s.clip_at(place) is .Some(c) { ids.push((s.id.clone(), c.id.clone())) }
+                    if s.clip_at(place) is .Some(clip) { ids.push((s.id.clone(), clip.id.clone())) }
                 }
             }
             for (scene, id) in ids {
@@ -67,9 +67,9 @@ pub fn change(handle: u64) -> u32 {
                     project.Edit.set_clip(scene, id, .Start(clock.MediaTime { ticks: 7 })),
                     project.Edit.set_clip(scene, id, .Hidden(true)),
                 ]
-                match try d.h.run(mut p, "change", move edits) { .Ok(_) => n += 1, .Err(_) => return 4000000000 }
+                match try c.run("change", move edits, .Strict) { .Ok(_) => n += 1, .Err(_) => return 4000000000 }
             }
-        d.p = .Some(move p)
+        d.c = .Some(move c)
         n
     }
 }
@@ -78,9 +78,9 @@ pub fn change(handle: u64) -> u32 {
 pub fn undo(handle: u64) -> u32 {
     with_desk(handle) { d =>
         let n: u32 = 0
-        let p = std.mem.replace(mut d.p, .None) ?? return 0
-            while (try d.h.undo(mut p)) is .Ok(true) { n += 1 }
-        d.p = .Some(move p)
+        let c = std.mem.replace(mut d.c, .None) ?? return 0
+            while (try c.undo(.Strict)) is .Ok(.Some(_)) { n += 1 }
+        d.c = .Some(move c)
         n
     }
 }

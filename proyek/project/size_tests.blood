@@ -24,11 +24,19 @@ test "3,000 clips open and save byte for byte" {
     assert save(p) == text
 }
 
-/// The work of one edit and its undo. A copy of the project would take 3,000 allocations and more.
-@budget(max_steps: 3_000, max_heap_allocs: 40)
+/// The work of one edit and its undo, each written as JSON and read again first, as every edit is.
+/// A copy of the project would take 3,000 allocations and more.
+@budget(max_steps: 40_000, max_heap_allocs: 40)
 priv fn change_one(mut p: Project, move edit: Edit) fails { Refused } {
     let back = p.apply(move edit)?
     let _ = p.apply(move back)?
+}
+
+/// The same without the JSON: what the edit itself costs.
+@budget(max_steps: 3_000, max_heap_allocs: 40)
+priv fn change_one_read(mut p: Project, move edit: Edit) fails { Refused } {
+    let back = apply_read(mut p, move edit)?
+    let _ = apply_read(mut p, move back)?
 }
 
 test "one change costs the same whatever the number of clips" {
@@ -36,25 +44,47 @@ test "one change costs the same whatever the number of clips" {
     change_one(mut p, Edit.set_clip("s", "c2999", .Name("x")))?
     change_one(mut p, Edit.set_clip("s", "c0", .Start(clock.MediaTime { ticks: 5 })))?
     change_one(mut p, Edit.set_param("s", "c1500", "opacity", .Some(.Number(0.5))))?
-    assert p.revision == 6
+    change_one_read(mut p, Edit.set_clip("s", "c2999", .Name("x")))?
+    change_one_read(mut p, Edit.set_clip("s", "c0", .Start(clock.MediaTime { ticks: 5 })))?
+    assert p.revision == 10
 }
 
 test "moving all clips is one step" {
-    let p = large()
-    let h = History.new()
+    let c = Client.alone(large())
     let edits = [Edit.set_clip("s", "c$i", .Start(clock.MediaTime { ticks: i.to_i64() * 100 + 50 })) for i in 0..CLIPS]
-    h.run(mut p, "Move", move edits)?
-    assert p.scenes[0].duration().ticks == 300_050
-    let _ = h.undo(mut p)?
-    assert p.scenes[0].duration().ticks == 300_000
+    let _ = c.run("Move", move edits, .Strict)?
+    assert c.project.scenes[0].duration().ticks == 300_050
+    let _ = c.undo(.Strict)?
+    assert c.project.scenes[0].duration().ticks == 300_000
 }
 
 test "removing 100 clips and undo" {
+    let c = Client.alone(large())
+    let edits: Vec<Edit> = [Edit.remove_clip("s", "c${i * 2}") for i in 0..100]
+    let _ = c.run("Delete", move edits, .Strict)?
+    assert c.project.scenes[0].tracks.main.clips.len() == CLIPS - 100
+    let _ = c.undo(.Strict)?
+    assert c.project.scenes[0].tracks.main.clips.len() == CLIPS && c.project.scenes[0].find_clip("c234") == .Some(ClipPlace { track: .Main, index: 234 })
+}
+
+/// 3,000 clips on an overlay track, as titles are.
+priv fn large_overlay() -> Project {
     let p = large()
-    let h = History.new()
-    let edits: Vec<Edit> = [.In { scene: "s", edit: .RemoveClip { id: "c${i * 2}" } } for i in 0..100]
-    h.run(mut p, "Delete", move edits)?
-    assert p.scenes[0].tracks.main.clips.len() == CLIPS - 100
-    let _ = h.undo(mut p)?
-    assert p.scenes[0].tracks.main.clips.len() == CLIPS && p.scenes[0].find_clip("c234") == .Some(ClipPlace { track: .Main, index: 234 })
+    let row = Track { id: "o", kind: .Text }
+    std.mem.swap(mut row.clips, mut p.scenes[0].tracks.main.clips)
+    p.scenes[0].tracks.overlay.push(move row)
+    remember_spots(mut p.scenes[0])
+    p
+}
+
+test "one change costs the same after tracks came, went and moved" {
+    let p = large_overlay()
+    let _ = p.apply(.In { scene: "s", edit: .InsertTrack { track: Box.new(Track { id: "top", kind: .Video }), to: TrackSpot { layer: .Overlay, before: .Some("o") } } })?
+    change_one(mut p, Edit.set_clip("s", "c2999", .Name("x")))?
+    let _ = p.apply(.In { scene: "s", edit: .MoveTrack { id: "top", to: TrackSpot { layer: .Overlay } } })?
+    change_one(mut p, Edit.set_clip("s", "c0", .Name("x")))?
+    let _ = p.apply(.In { scene: "s", edit: .InsertTrack { track: Box.new(Track { id: "a", kind: .Video }), to: TrackSpot { layer: .Overlay, before: .Some("o") } } })?
+    let _ = p.apply(.In { scene: "s", edit: .RemoveTrack { id: "a" } })?
+    change_one(mut p, Edit.set_clip("s", "c1500", .Name("x")))?
+    change_one_read(mut p, Edit.set_clip("s", "c7", .Name("x")))?
 }

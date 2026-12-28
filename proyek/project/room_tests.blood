@@ -1,0 +1,188 @@
+/// A log and its writers in one test, with the mail between them held back so that a test chooses what
+/// arrives when.
+namespace project
+
+priv struct Room { log: Log, sides: Vec<Side> }
+
+priv struct Side {
+    c: Client
+    /// Steps made here that the log has not seen.
+    outbox: Vec<Mail> = []
+    /// Steps of the log, and the log's refusals, that have not arrived here. Each keeps its order; a test
+    /// chooses which of the two comes first.
+    steps: Vec<Mail> = []
+    answers: Vec<Mail> = []
+    /// What the person here was told.
+    told: Vec<str> = []
+    /// The count of the last step that was posted.
+    posted: u64 = 0
+}
+
+/// A step with its number of the log or its count of the writer, or a refusal with the count and the reason.
+priv struct Mail { number: u64, text: str }
+
+priv fn room(text: str, writers: u64) -> Room fails { Damage } {
+    let r = Room { log: Log.new(open(text)?, 0), sides: [] }
+    for i in 0..writers { r.sides.push(Side { c: Client.new(open(text)?, "w$i", 0, 1) }) }
+    r
+}
+
+/// Posts the steps that were made since the last call. Answers whether `seq` names a step.
+priv fn post(mut s: Side, seq: Option<u64>) -> bool {
+    for step in s.c.unanswered_from(s.posted + 1) {
+        s.posted = step.number
+        s.outbox.push(Mail { number: step.number, text: step.text.clone() })
+    }
+    seq.is_some()
+}
+
+/// The writer does `edits` as a step and posts it.
+priv fn act(mut s: Side, label: str, move edits: Vec<Edit>, mode: Mode) -> bool {
+    match try s.c.run(label, move edits, mode) {
+        .Ok(seq) => post(mut s, seq),
+        .Err(why) => {
+            s.told.push("not done: ${why.message()}")
+            false
+        }
+    }
+}
+
+priv fn undo(mut s: Side, mode: Mode) -> bool {
+    match try s.c.undo(mode) {
+        .Ok(seq) => post(mut s, seq),
+        .Err(why) => {
+            s.told.push("not undone: ${why.message()}")
+            false
+        }
+    }
+}
+
+priv fn redo(mut s: Side, mode: Mode) -> bool {
+    match try s.c.redo(mode) {
+        .Ok(seq) => post(mut s, seq),
+        .Err(why) => {
+            s.told.push("not redone: ${why.message()}")
+            false
+        }
+    }
+}
+
+/// The log takes the oldest step the writer `who` posted, and its answer goes into the mail.
+priv fn serve(mut r: Room, who: u64) -> Option<Answer> {
+    let mail = r.sides[who].outbox.try_remove(0) ?? return .None
+    let answer = r.log.propose(mail.text)
+    match answer {
+        .Accepted { number, .. } => {
+            let sent = r.log.since(number - 1)
+            for i in 0..r.sides.len() { r.sides[i].steps.push(Mail { number, text: sent[0].text.clone() }) }
+        }
+        .Refused { why, .. } => r.sides[who].answers.push(Mail { number: mail.number, text: why.message() }),
+        .Bad(why) => r.sides[who].answers.push(Mail { number: mail.number, text: why.clone() }),
+        _ => {}
+    }
+    .Some(move answer)
+}
+
+priv fn tell(mut s: Side, out: Outcome) {
+    if out.refused is .Some(t) { s.told.push("refused: ${t.label}: ${t.why}") }
+    for t in out.set_aside { s.told.push("set aside: ${t.label}: ${t.why}") }
+    if out.open_lost is .Some(t) { s.told.push("open step lost: ${t.label}: ${t.why}") }
+}
+
+/// The next step of the log arrives at the writer.
+priv fn read_step(mut s: Side) -> bool {
+    let mail = s.steps.try_remove(0) ?? return false
+    match try s.c.receive(mail.number, mail.text) {
+        .Ok(out) => tell(mut s, out),
+        .Err(lost) => s.told.push("LOST: ${lost.why}"),
+    }
+    true
+}
+
+/// The next refusal arrives at the writer.
+priv fn read_answer(mut s: Side) -> bool {
+    let mail = s.answers.try_remove(0) ?? return false
+    let out = s.c.refused(mail.number, mail.text)
+    tell(mut s, out)
+    true
+}
+
+/// Everything that was posted is taken and arrives.
+priv fn settle(mut r: Room) {
+    let busy = true
+    while busy {
+        busy = false
+        for i in 0..r.sides.len() {
+            while serve(mut r, i).is_some() { busy = true }
+        }
+        for i in 0..r.sides.len() {
+            while read_step(mut r.sides[i]) { busy = true }
+            while read_answer(mut r.sides[i]) { busy = true }
+        }
+    }
+}
+
+/// All writers would save the bytes the log would.
+priv fn agree(r: Room) -> bool {
+    let want = save(r.log.project)
+    for s in r.sides {
+        if save(s.c.project) != want { return false }
+        if s.c.waiting() != 0 { return false }
+    }
+    true
+}
+
+priv fn told(s: Side) -> str {
+    let out = ""
+    for line in s.told {
+        out.push(line)
+        out.push("\n")
+    }
+    out
+}
+
+priv fn name_of(p: Project, id: str) -> str {
+    let s = p.scene("s-main") ?? return "?"
+    let c = s.clip(id) ?? return "(gone)"
+    c.name.clone()
+}
+
+priv fn start_of(p: Project, id: str) -> i64 {
+    let s = p.scene("s-main") ?? return -1
+    let c = s.clip(id) ?? return -1
+    c.start.ticks
+}
+
+priv fn track_of(p: Project, id: str) -> str {
+    let s = p.scene("s-main") ?? return "?"
+    let t = s.track_of(id) ?? return "(gone)"
+    t.clone()
+}
+
+priv fn effect_ids(p: Project, id: str) -> str {
+    let out = ""
+    let s = p.scene("s-main") ?? return out
+    let c = s.clip(id) ?? return out
+    for e in c.effects {
+        out.push(e.id)
+        out.push(" ")
+    }
+    out
+}
+
+priv fn note_texts(p: Project) -> str {
+    let out = ""
+    let s = p.scene("s-main") ?? return out
+    for n in s.notes {
+        out.push(n.text ?? "-")
+        out.push("|")
+    }
+    out
+}
+
+priv fn rename(id: str, to: str) -> Edit { Edit.set_clip("s-main", id, .Name(to.clone())) }
+priv fn start(id: str, to: i64) -> Edit { Edit.set_clip("s-main", id, .Start(clock.MediaTime { ticks: to })) }
+priv fn image(id: str) -> Clip { Clip { id: id.clone(), content: .Image("m") } }
+priv fn note(id: str, text: str) -> Edit {
+    .In { scene: "s-main", edit: .InsertNote { note: Box.new(Note { time: clock.MediaTime { ticks: 5 }, id: .Some(id.clone()), text: .Some(text.clone()) }), before: .Some("~0") } }
+}
