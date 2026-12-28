@@ -255,12 +255,13 @@ export class Links {
 		const local = ["-protocol_whitelist", "file,crypto,data", "-allowed_extensions", "ALL"];
 		const missing = "The server can't cut a stream: FFmpeg is not installed.";
 		// The sound of a piece may begin a little before its picture, and FFmpeg counts from whichever is first.
-		const { out } = await this.#program([this.ffprobe], ["-v", "error", ...local, "-of", "json", "-show_entries", "stream=codec_type,start_time:format=start_time", file], { signal, missing });
+		// By the pictures themselves: of a list of pieces FFmpeg 9.1 says that they begin with the sound.
+		const { out } = await this.#program([this.ffprobe], ["-v", "error", ...local, "-of", "json", "-select_streams", "v:0", "-read_intervals", "%+1", "-show_entries", "packet=pts_time:format=start_time", file], { signal, missing });
 		const starts = JSON.parse(out);
-		const picture = starts.streams?.find((one) => one.codec_type === "video");
-		const later = Math.max(0, Number(picture?.start_time) - Number(starts.format?.start_time)) || 0;
+		const pictures = (starts.packets ?? []).map((one) => Number(one.pts_time)).filter(Number.isFinite);
+		const later = Math.max(0, Math.min(...pictures) - Number(starts.format?.start_time));
 		// A little before the picture that is meant, so that it is in for sure.
-		const cut = Math.max(0, skip + later - 0.004);
+		const cut = Math.max(0, skip + (Number.isFinite(later) ? later : 0) - 0.004);
 		const args = ["-v", "error", "-nostdin", "-y", ...local, "-i", file, "-ss", cut.toFixed(3), "-t", wanted.long.toFixed(3)];
 		if (plan.audio) args.push("-vn");
 		else args.push("-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p");
