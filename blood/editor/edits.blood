@@ -198,6 +198,8 @@ fn Editor.go_frames(mut s: Editor, frames: i64) {
 /// Moves the selected clips by whole frames, as one step.
 fn Editor.nudge(mut s: Editor, frames: i64) {
     if s.picked.is_empty() { return }
+    let hand = s.hand
+    if hand != .Select && s.picked.len() == 1 { s.fine_by(hand, frames); return }
     let ids = s.picked.items()
     let was = s.first_start(ids)
     let edits = timeline.nudge(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, ids, frames) catch { why => { s.note = why.message(); return } }
@@ -306,6 +308,10 @@ fn Editor.grab(mut s: Editor, id: str, grip: Grip, x: f32, y: f32) {
 /// rule refuses that place, they stay where the last move brought them.
 fn Editor.drag_to(mut s: Editor, x: f32, y: f32) {
     let d = std.mem.take(mut s.drag) ?? return
+    if d.fine is .Some(fine) {
+        s.drag_fine(move d, fine, x)
+        return
+    }
     if !d.open {
         s.open_step(if d.grip == .Body { "Move" } else { "Trim" })
         d.open = true
@@ -391,7 +397,9 @@ fn Editor.on_frame(s: Editor, at: i64) -> i64 { s.work.project.settings.fps.grid
 fn Editor.drop_drag(mut s: Editor) {
     let d = std.mem.take(mut s.drag) ?? return
     s.snap = .None
-    if d.open { s.close_step() catch { why => { s.note = why.message(); return } } }
+    if !d.open { return }
+    if s.once { s.hand = .Select; s.once = false }
+    s.close_step() catch { why => { s.note = why.message(); return } }
 }
 
 /// Puts the held clips back.

@@ -74,8 +74,11 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 
 /* The tools as a column beside the timeline. */
 #bar.upright { flex-direction: column; gap: 2px; padding: var(--gap) 0; }
-#bar.upright button.signed { width: 28px; height: 26px; }
-#bar.upright .gap { width: 16px; height: 1px; margin: var(--gap) 0; }
+#bar.upright button.signed { width: 28px; height: 24px; }
+#bar button.signed[aria-pressed="true"] { background: var(--button); box-shadow: inset 0 0 0 1px var(--accent); }
+body[data-hand="roll"] #surface { cursor: col-resize; }
+body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
+#bar.upright .gap { width: 16px; height: 1px; margin: 4px 0; }
 
 /* The frame: the header, a place with its tabs or its name, and the row under the preview. */
 .room button:not(.signed) { flex: none; height: var(--control); padding: 0 var(--gap); border-radius: var(--radius); background: none; }

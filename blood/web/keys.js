@@ -2,11 +2,9 @@
 // host passes a plain letter or sign on by itself; this passes on the rest: keys with Ctrl or Alt, keys
 // with a name, signs with Shift, and letters of keyboards without Latin letters. In a text field all but
 // saving are the browser's own work.
-import { CTRL, inject, ready, SHIFT } from "./bridge.js";
+import { ALT, CTRL, inject, ready, SHIFT } from "./bridge.js";
 import { EV } from "./ui/abi.js";
 
-/** Alt, as the wire has it. */
-const ALT = 4;
 /** What a key with a name is called in a shortcut, and its code on the wire (ui/window/core.blood). */
 const NAMES = {
 	" ": "space",

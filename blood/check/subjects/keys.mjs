@@ -57,6 +57,28 @@ export default async function (page, check) {
 		for (let i = 0; i < 18; i++) await page.key("Control+z");
 		equal(await page.offers("Undo"), false, "Undo can be pressed");
 	});
+	await check("Alt on the pointer slips a clip and rolls a cut, and lets go of the project as it was", async () => {
+		const from = (name) => tab.evaluate((name) => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.find((one) => one.name === name).trimStart / 120, name);
+		const pull = async (find, x, by) => {
+			const box = await page.clip(find);
+			const [at, y] = [box.x + (x < 0 ? box.width + x : x), box.y + box.height / 2];
+			await tab.keyboard.down("Alt");
+			await page.drag([at, y], [at + by, y]);
+			await tab.keyboard.up("Alt");
+		};
+		const first = await from("Stream start");
+		const spot = await span("Stream start");
+		await pull("Stream start", 60, 24);
+		equal(await from("Stream start"), first - 600, "where the footage starts");
+		equal(await span("Stream start"), spot, "where the clip is");
+		await page.key("Control+z");
+		await pull("Opening", -2, 24);
+		equal(await span("Opening"), "0:00.0 to 0:03.6", "the first clip");
+		equal(await span("Stream start"), "0:03.6 to 0:07.2", "the second clip");
+		await page.look("rolled");
+		await page.key("Control+z");
+		equal(await from("Stream start"), first, "after Undo");
+	});
 	await check("Q and W take away one side of the playhead, I, O and Shift+Delete the part between", async () => {
 		await page.click(700, FILM);
 		await page.seek(13000);

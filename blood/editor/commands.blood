@@ -11,6 +11,8 @@ pub enum Command {
     Open, Split, Cut, Copy, Paste, Duplicate, Group, Ungroup, TakeSound, ReturnSound
     /// The second page of the menu, and one of its speeds.
     Speeds, Speed { rate: f64 }
+    /// Another page: rolling, slipping and sliding, and taking one of them in hand.
+    Fines, Take { hand: Hand, once: bool }
     Reverse, Rename, Delete
     CloseGap, CloseGaps, AddVideo, AddText, AddSound, TrackUp, TrackDown, RenameTrack, RemoveTrack
     /// At the playhead: what is left or right of it goes, and what follows closes up. `CutStart` leaves the
@@ -58,17 +60,17 @@ priv fn Editor.view_items(s: Editor) -> Vec<Item> {
 /// How many frames the far nudge goes.
 const FAR_NUDGE: i64 = 5
 
-/// What a menu is about: a clip, its speed, or the track `id` at a time. A track without an id is the empty
+/// What a menu is about: a clip, its speed, its fine trims, or the track `id` at a time. A track without an id is the empty
 /// ground below them all.
 @derive(Eq, Show)
-pub enum About { Clip { id: str }, Speed { id: str }, Track { id: str, at: i64 }, Gear, Project, View }
+pub enum About { Clip { id: str }, Speed { id: str }, Fine { id: str }, Track { id: str, at: i64 }, Gear, Project, View }
 
 /// One line of a menu. `side` is its key, or what holds now. A command that is not `on` is grey.
 struct Item { key: str, label: str, side: str = "", on: bool = true, does: Command }
 
 fn Editor.items(s: Editor, about: About) -> Vec<Item> {
     match about {
-        .Clip(id) => s.clip_items(id), .Speed(id) => s.speed_items(id), .Track { id, at } => s.track_items(id, at)
+        .Clip(id) => s.clip_items(id), .Speed(id) => s.speed_items(id), .Fine(id) => s.fine_items(id), .Track { id, at } => s.track_items(id, at)
         .Gear => s.gear_items(), .Project => s.project_items(), .View => s.view_items()
     }
 }
@@ -90,6 +92,7 @@ priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     }
     if has_speed(c.content) { out.push(Item { key: "speed", label: "Speed", side: speed_name(c), does: .Speeds }) }
     if c.content is .Video(_) | .Sound(_) { out.push(Item { key: "reverse", label: "Reverse", does: .Reverse }) }
+    if s.can_fine(id, .Roll) || s.can_fine(id, .Slip) { out.push(Item { key: "fine", label: "Fine trim", does: .Fines }) }
     out.push(Item { key: "rename", label: "Rename", does: .Rename })
     out.push(Item { key: "delete", label: "Delete", side: s.key_of("delete"), does: .Delete })
     out
@@ -182,11 +185,12 @@ fn Editor.choose(mut s: Editor, c: Command) {
     let at: i64 = -1
     if menu is .Some(m) {
         match m.about {
-            .Clip(id) | .Speed(id) => clip = id.clone()
+            .Clip(id) | .Speed(id) | .Fine(id) => clip = id.clone()
             .Track { id, at: here } => { track = id.clone(); at = here }
             .Gear | .Project | .View => {}
         }
         if c == .Speeds { s.menu = .Some(Menu { about: .Speed { id: clip }, x: m.x, y: m.y }); return }
+        if c == .Fines { s.menu = .Some(Menu { about: .Fine { id: clip }, x: m.x, y: m.y }); return }
     }
     match c {
         .Open => s.enter(clip)
@@ -200,7 +204,11 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Ungroup => s.ungroup()
         .TakeSound => s.move_sound(true)
         .ReturnSound => s.move_sound(false)
-        .Speeds => {}
+        .Speeds | .Fines => {}
+        .Take { hand, once } => {
+            if once { s.pick(clip, false) }
+            s.take_hand(hand, once)
+        }
         .Speed { rate } => s.set_speed(clip, rate)
         .Reverse => s.turn_around(clip)
         .Rename => { s.pick(clip, false); s.ask_focus("name $clip") }

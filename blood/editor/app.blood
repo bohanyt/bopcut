@@ -23,6 +23,7 @@ pub enum Msg {
     /// `more` keeps what is selected already.
     Select { id: str, more: bool }
     Grab { id: str, grip: Grip, x: f32, y: f32, more: bool }
+    GrabFine { id: str, fine: timeline.Fine, x: f32, y: f32 }
     DragTo { x: f32, y: f32 }
     Drop
     CancelDrag
@@ -78,7 +79,7 @@ pub struct Menu { pub about: About, pub x: f32, pub y: f32 }
 /// A clip or an edge of it that the pointer holds. Every move is worked out from how the project was
 /// at the start: the open step of the `Client`, which each move does anew.
 /// `row` is where the press was: the pointer stays with the element of that row, see `draw_grip`.
-pub struct Drag { pub id: str, pub grip: Grip, x: f32, y: f32, ids: Vec<str>, row: u64, open: bool = false, done: Vec<project.Edit> = [] }
+pub struct Drag { pub id: str, pub grip: Grip, x: f32, y: f32, ids: Vec<str>, row: u64, fine: Option<timeline.Fine> = .None, open: bool = false, done: Vec<project.Edit> = [] }
 
 /// The name of a clip or the text of a note as it was typed, which can end in a space or be empty while what
 /// is kept can't. `step` tells that it is already a step of the history: one step covers the whole text.
@@ -152,6 +153,9 @@ pub struct Editor {
     width: f32 = 1000.0
     height: f32 = 700.0
     pub drag: Option<Drag> = .None
+    /// The tool a drag on a clip is done with, and whether it is for one drag only, see `fine.blood`.
+    pub hand: Hand = .Select
+    once: bool = false
     /// Where the held clip met something, for the line that shows it.
     pub snap: Option<i64> = .None
     /// The selected note. Only clips or a note are selected.
@@ -361,6 +365,7 @@ impl ui.App<Msg> for Editor {
                 s.note = ""
                 if more { s.pick(id, true) } else { s.pick_for_action(id); s.grab(id, grip, x, y) }
             }
+            .GrabFine { id, fine, x, y } => { s.note = ""; s.pick_for_action(id); s.grab_fine(id, fine, x, y) }
             .DragTo { x, y } => s.drag_to(x, y)
             .Drop => s.drop_drag()
             .CancelDrag => s.cancel_drag()

@@ -521,7 +521,7 @@ export default async function (first, check, { steps }) {
 	await check("a double press opens a file: In, Out and its words say which part goes on the timeline", async () => {
 		const other = JSON.parse(JSON.stringify(TALK));
 		await steps.make(`${id}-4`, JSON.stringify(other));
-		const said = "one two three and here is the green part of it all now blue and the end".split(" ").map((text, i) => ({ text, start: 0.3 + 0.35 * i + (i > 7 ? 0.8 : 0), end: 0.55 + 0.35 * i + (i > 7 ? 0.8 : 0) }));
+		const said = "one two three and here is the green part of it all now blue and the end".split(" ").map((text, i) => ({ text, start: 0.3 + 0.3 * i + (i > 7 ? 0.5 : 0), end: 0.55 + 0.3 * i + (i > 7 ? 0.5 : 0) }));
 		steps.fill(`${id}-4`, [
 			{ id: "v1", name: "colors.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.FILM), words: said },
 			{ id: "a1", name: "tone.wav", kind: "audio", duration: 6, bytes: tone() },

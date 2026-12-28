@@ -12,6 +12,10 @@ const SIGNS = {
 	split: { line: "M8 1.5v13M5.5 5H2.5v6h3M10.5 5h3v6h-3" },
 	"delete-left": { line: "M8 1.5v13M10.5 5h3v6h-3", dash: "M5.5 5H2.5v6h3" },
 	"delete-right": { line: "M8 1.5v13M5.5 5H2.5v6h3", dash: "M10.5 5h3v6h-3" },
+	select: { line: "M4.5 2.5v10l2.6-2.6 1.7 3.6 1.6-.8-1.7-3.5h3.6z" },
+	roll: { line: "M8 2v12M5.6 5.4 3 8l2.6 2.6M10.4 5.4 13 8l-2.6 2.6" },
+	slip: { line: "M2.5 3v10M13.5 3v10M6.6 5.9 4.6 8l2 2.1M9.4 5.9l2 2.1-2 2.1M4.8 8h6.4" },
+	slide: { line: "M5 4.5h6v7H5zM2.8 6.4 1.2 8l1.6 1.6M13.2 6.4 14.8 8l-1.6 1.6" },
 	delete: {
 		line: "M3 4.5h10M6.5 4.5V3h3v1.5M4.4 4.5l.6 8.5h6l.6-8.5M6.9 7v3.5M9.1 7v3.5",
 	},

@@ -1,0 +1,104 @@
+/// Rolling, slipping and sliding with the pointer and by keys.
+namespace editor.window_tests
+
+/// Three videos that touch. Each has two seconds more at both ends.
+fn open_touching() -> Page {
+    let videos: Vec<str> = [clip_json(1, "One", video("m1"), 0, 3000), clip_json(2, "Two", video("m2"), 3000, 4000), clip_json(3, "Three", video("m3"), 7000, 4000)]
+    open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [track_json("t", "", "text", [clip_json(5, "Title", TEXT, 0, 16000)])], track_json("m", "", "video", videos), [])]))
+}
+
+/// Drags from `at` points into a clip, with what is held at the press.
+fn Page.pull(mut p: Page, id: u64, at: f32, by: f32, mods: u32) {
+    let r = p.rect(clip(1, id))
+    let x = r.x + at
+    let y = r.y + r.h / 2.0
+    p.send(ui.engine.EV_DOWN, mods, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+    p.at(ui.engine.EV_MOVE, x + by / 2.0, y)
+    p.at(ui.engine.EV_MOVE, x + by, y)
+    p.at(ui.engine.EV_UP, x + by, y)
+}
+
+/// Where the clip starts in its file, in milliseconds.
+fn Page.shown_from(p: Page, id: u64) -> i64 { if p.app.scene().clip("c$id") is .Some(c) { c.trim_start.ticks / 120 } else { -1 } }
+
+test "Alt on an edge rolls the cut, on a clip it slips, and with Shift it slides" {
+    let p = open_touching()
+    assert p.app.pps() == 40.0
+    p.pull(1, 118.0, 24.0, ALT)
+    assert p.spot(1) == (0, 3600) && p.spot(2) == (3600, 3400) && p.shown_from(2) == 2600 && p.spot(3) == (7000, 4000)
+    assert p.app.work.undo_label() is .Some(label) && label == "Roll"
+    p.tool("undo")
+    assert p.spot(2) == (3000, 4000) && p.shown_from(2) == 2000
+    // The footage goes with the pointer.
+    p.pull(2, 80.0, 24.0, ALT)
+    assert p.spot(2) == (3000, 4000) && p.shown_from(2) == 1400 && p.app.note == "-18 frames"
+    p.tool("undo")
+    p.pull(2, 80.0, 24.0, ALT_SHIFT)
+    assert p.spot(1) == (0, 3600) && p.spot(2) == (3600, 4000) && p.shown_from(2) == 2000 && p.spot(3) == (7600, 3400) && p.shown_from(3) == 2600
+    p.tool("undo")
+    // Without Alt it is a plain move or trim.
+    p.pull(2, 80.0, 24.0, 0)
+    assert p.shown_from(2) == 2000 && p.app.hand == .Select
+}
+
+test "it stops where the footage ends, and says so" {
+    let p = open_touching()
+    p.pull(1, 118.0, 110.0, ALT)
+    assert p.spot(1) == (0, 5000) && p.app.note == "The footage ends here"
+    p.tool("undo")
+    p.pull(2, 80.0, 200.0, ALT)
+    assert p.shown_from(2) == 0 && p.app.note == "The footage ends here"
+    p.tool("undo")
+    // A text has nothing else to show, and nobody next to it.
+    let r = p.rect(clip(0, 5))
+    p.send(ui.engine.EV_DOWN, ALT, ((r.x + 200.0) * 16.0).to_i32(), ((r.y + 8.0) * 16.0).to_i32())
+    p.at(ui.engine.EV_MOVE, r.x + 240.0, r.y + 8.0)
+    assert p.app.note == "This clip has nothing more to show"
+    p.at(ui.engine.EV_UP, r.x + 240.0, r.y + 8.0)
+    assert p.spot(5) == (0, 16000) && !p.app.work.is_open()
+}
+
+test "in the Premiere style N, Y, U and V take a tool, and it stays in hand" {
+    let p = open_touching()
+    p.letter('y', 0)
+    assert p.app.hand == .Select
+    p.tell(kept("premiere-pro", "en"))
+    p.letter('y', 0)
+    let l = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert p.app.hand == .Slip && l.hand == "slip" && l.bar[2].key == "slip" && l.bar[2].held == "on" && l.bar[0].held == "off" && l.bar[4].held == ""
+    assert l.bar[2].label == "Slip" && l.bar[2].side == "Y" && l.bar[1].label == "Rolling Edit"
+    p.pull(2, 60.0, 24.0, 0)
+    p.pull(2, 60.0, 24.0, 0)
+    assert p.app.hand == .Slip && p.shown_from(2) == 800
+    // By keys too: a frame each, the footage with the arrow.
+    p.key(RIGHT, ALT)
+    assert p.app.note == "-1 frame" && p.shown_from(2) < 800 && p.spot(2) == (3000, 4000)
+    p.letter('n', 0)
+    assert p.app.hand == .Roll
+    p.key(27, 0)
+    assert p.app.hand == .Select && p.picked() == "c2"
+    p.tool("slide")
+    p.letter('v', 0)
+    assert p.app.hand == .Select
+    // Another style has no button that shows it.
+    p.tool("roll")
+    p.tell(kept("capcut", "id"))
+    assert p.app.hand == .Select
+}
+
+test "from the menu of a clip a fine trim is for one drag" {
+    let p = open_touching()
+    p.choose(clip(1, 2), "fine")
+    let laid = p.app.lay_out()
+    assert laid.about == "Fine trim" && laid.menu.len() == 3 && laid.menu[0].side == "Alt" && laid.menu[2].side == "Alt+Shift" && laid.menu[2].on
+    p.command("slide")
+    assert p.app.menu is .None && p.app.hand == .Slide && p.app.note == "Drag the clip"
+    // A press alone does not use it up.
+    p.press(clip(1, 2))
+    assert p.app.hand == .Slide
+    p.pull(2, 80.0, -24.0, 0)
+    assert p.spot(1) == (0, 2400) && p.spot(2) == (2400, 4000) && p.app.hand == .Select
+    // The first clip has nobody before it.
+    p.choose(clip(1, 1), "fine")
+    assert !p.app.lay_out().menu[2].on && p.app.lay_out().menu[0].on
+}

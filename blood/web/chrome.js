@@ -130,6 +130,7 @@ export function showPageChrome(surface, player, recordKey) {
 		handles.show(laid.placed);
 		showNews(laid.note);
 		bar.classList.toggle("upright", laid.upright);
+		document.body.dataset.hand = laid.hand;
 		document.body.classList.toggle("plain-numbers", laid.plain_numbers);
 		bar.ariaOrientation = laid.upright ? "vertical" : null;
 		showBar(laid.bar);
@@ -387,7 +388,7 @@ function fill(box, parts, role) {
 			}),
 		);
 	}
-	parts.forEach(({ kind, label, side, on, says, sign: drawn }, i) => {
+	parts.forEach(({ kind, label, side, on, says, sign: drawn, held }, i) => {
 		const element = box.children[i];
 		if (kind === "field") {
 			if (element.ariaLabel !== label) element.ariaLabel = label;
@@ -431,6 +432,9 @@ function fill(box, parts, role) {
 			element.lastChild.textContent = side;
 		const name = says || (signed ? label : null);
 		if (element.ariaLabel !== name) element.ariaLabel = name;
+		// One of several tools: whether it is in hand.
+		const pressed = held ? String(held === "on") : null;
+		if (element.ariaPressed !== pressed) element.ariaPressed = pressed;
 		// Not `disabled`: the focus would fall off a button that switches off under it.
 		const off = on ? null : "true";
 		if (element.ariaDisabled !== off) element.ariaDisabled = off;
