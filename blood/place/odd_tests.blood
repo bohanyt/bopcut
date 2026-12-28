@@ -1,0 +1,72 @@
+/// Whatever is sent, a message answers, and its step can be made, saved and taken back.
+namespace place
+
+priv const NAMES: [str; 24] = [
+    "kinds", "read", "set", "reset", "crop", "align", "spread", "fit", "fill", "mirror", "order", "put", "copy", "drag", "resize", "turn", "attach", "detach",
+    "follow", "reverse", "stabilize", "wanted", "made", "",
+]
+
+priv const ODD: [str; 20] = [
+    "{}", "[]", "4", "null",
+    r#"{"clip":null}"#, r#"{"clips":[]}"#, r#"{"clips":[4,{}]}"#, r#"{"scene":"none","clip":"box"}"#,
+    r#"{"clip":"photo","at":1e300,"x":1e300,"dx":-1e300,"times":1e300,"by":1e300,"width":1e300}"#,
+    r#"{"clip":"photo","at":-1,"left":2}"#,
+    r#"{"clip":"photo","sizes":4,"areas":4,"to":4,"on":4,"point":4,"its":"a","from":4,"points":4,"video":4}"#,
+    r#"{"clip":"photo","sizes":{"photo":4},"areas":{"photo":4}}"#,
+    r#"{"clip":"photo","sizes":{"photo":[0,-1]}}"#,
+    r#"{"clip":"photo","sizes":{"photo":[0.000001,999999]}}"#,
+    r#"{"clip":"photo","sizes":{"photo":[4,4]},"areas":{"photo":[1,1,0,0]}}"#,
+    r#"{"clip":"hey","sizes":{"hey":[1,1]},"to":["left",4],"way":"across"}"#,
+    r#"{"clip":"photo","on":"head","point":[[]],"its":[[],[],[]],"sizes":{"photo":[4,4],"head":[4,4]}}"#,
+    r#"{"clip":"box","video":"clip","points":[[],[4],["a"],[1,2,3,4,5,6]],"sizes":{"film":[4,4]}}"#,
+    r#"{"clip":"box","from":[0,0],"to":[0,0],"snap":8,"others":true,"safe":[2,2,2,2]}"#,
+    r#"{"clip":"song","on":true,"media":"","wish":"","from":0,"to":0}"#,
+]
+
+test "an odd message is answered with a line, and never with a step that can't be made" {
+    let p = film()
+    let before = project.save(p)
+    for name in NAMES { for line in ODD {
+        let c = project.Client.alone(p.clone())
+        let said = ran(mut c, bare(c.project, name, line))
+        assert !said.starts_with("project: ")
+        if project.save(c.project) != before { let _ = try c.undo(.Strict) }
+        assert project.save(c.project) == before
+    } }
+}
+
+test "steps in any order can all be taken back" {
+    let lines: Vec<(str, str)> = [
+        ("set", r#"{"clips":["photo","head"],"at":1,"dx":30,"turnBy":25,"times":1.3}"#)
+        ("put", r#"{"clip":"head","on":"photo","point":[0.3,0.3],"width":0.2}"#)
+        ("mirror", r#"{"clips":["photo","box"]}"#)
+        ("attach", r#"{"clip":"photo","to":"clip"}"#)
+        ("drag", r#"{"clips":["head","photo","hey"],"dx":17,"dy":-40,"snap":10,"others":true,"at":2}"#)
+        ("follow", r#"{"clip":"hey","video":"clip","size":true,"turn":true,"points":[[0,0.2,0.2,1,0],[1,0.4,0.2,1.5,20],[2],[3,0.7,0.8,1,0]]}"#)
+        ("resize", r#"{"clips":["hey","head","photo"],"times":0.4,"at":1}"#)
+        ("crop", r#"{"clip":"photo","left":0.2,"top":0.3}"#)
+        ("turn", r#"{"clips":["hey","photo"],"by":77,"snap":10}"#)
+        ("order", r#"{"clips":["photo","clip"],"to":"front"}"#)
+        ("reverse", r#"{"clip":"clip"}"#)
+        ("detach", r#"{"clip":"head","at":3}"#)
+        ("fill", r#"{"clip":"clip","point":[0.9,0.9]}"#)
+        ("align", r#"{"clips":["hey","head","box"],"to":["left","top"],"margin":20}"#)
+        ("reset", r#"{"clips":["head","box"]}"#)
+    ]
+    for shift in 0..lines.len() {
+        let c = alone()
+        let before = project.save(c.project)
+        let steps: u64 = 0
+        for i in 0..lines.len() {
+            // Each round takes them in another order.
+            let (name, line) = lines[(i * 7 + shift) % lines.len()]
+            let was = project.save(c.project)
+            let said = send(mut c, name, line)
+            assert !said.starts_with("project: ")
+            if project.save(c.project) != was { steps += 1 }
+        }
+        assert steps > 8
+        for _ in 0..steps { let _ = try c.undo(.Strict) }
+        assert project.save(c.project) == before
+    }
+}
