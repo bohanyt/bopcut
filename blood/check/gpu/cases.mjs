@@ -351,6 +351,7 @@ const OWN_LIMITS = [
 	["grain", null, 25, "each pixel shows the mean of the grains under it, then is cut off at black and white: the mean of cut-off pixels is not the cut-off mean"],
 	["old-film", null, null, "its dust and scratch are finer than a pixel of a small preview"],
 	["zoom", 45, 30, "enlarges the layer as large as it is on the target: a preview at half the size has half the detail to enlarge"],
+	["green-screen-mask-2", 45, 28, "a key this tight is all or nothing within a few steps of colour: a pixel of the half-size picture that mixes two colours falls on the other side"],
 	["green-screen-chart", 45, 30, "the chart's patches end between two pixels of the half-size picture, and the key of a mixed colour is not the mix of two keys"],
 	["green-screen-blue", 45, 30, "as green-screen-chart"],
 	["mix-pixelize", 45, 24, "reads one point for each block, as the editor before this one: on fine detail that point is another one at another size"],

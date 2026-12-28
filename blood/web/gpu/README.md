@@ -2,7 +2,7 @@
 
 Plain modules, no build step, no packages. A `Drawer` gets a WebGPU device and a size, and draws a frame given as plain JavaScript objects: layers in order, adjustments over what is under them, transitions between two layers.
 
-It draws what [`picture`](../../picture) can name and nothing else: the effects, masks, blend modes and transitions of [`reel/README.md`](../../reel/README.md). Reading a frame out of the module's memory is not here; see "Joining it to the frame reader".
+It draws what [`picture`](../../picture) can name and nothing else: the effects, masks, blend modes and transitions of [`reel/README.md`](../../reel/README.md). Reading a frame out of the module's memory is not here but in [`web/player`](../player).
 
 | file | holds |
 |---|---|
@@ -94,23 +94,7 @@ Kinds, modes and settings carry the names of `reel/README.md`. A kind the drawer
 
 ### Joining it to the frame reader
 
-The object above is the frame of `reel/README.md` with settings as objects and sources resolved. What is left for the joining function is to look up each source and to turn lists of settings into objects:
-
-```js
-function toDraw(frame, sourceOf) {          // frame: what the reader answers; sourceOf(layer) → a source above
-  const settings = (list) => Object.fromEntries(list.map((s) => [s.name, s.value]));
-  const effect = (e) => ({ kind: e.kind, settings: settings(e.settings), seconds: e.seconds });
-  const mask = (m) => ({ kind: m.kind, mode: ["add", "subtract", "intersect"][m.mode], settings: settings(m.settings) });
-  const look = (k) => ({ x: k.x, y: k.y, turn: k.turn, scaleX: k.scaleX, scaleY: k.scaleY, opacity: k.opacity, effects: k.effects.map(effect), masks: k.masks.map(mask) });
-  const layer = (l) => ({ source: sourceOf(l), size: l.width ? [l.width, l.height] : undefined, blend: l.blend, kind: l.source === 2 ? "text" : undefined, looks: l.looks.map(look) });
-  return { width: frame.width, height: frame.height, background: backgroundOf(frame), items: frame.items.map((i) =>
-    i.kind === 0 ? { layer: layer(i.layer) }
-    : i.kind === 1 ? { adjust: effect(i.effect) }
-    : { transition: { kind: i.name, numbers: i.numbers, share: i.share, from: layer(i.from), to: layer(i.to) } }) };
-}
-```
-
-The names on the reader's side are a guess at its shape; the cells they stand for are those of `reel/README.md`. A joining function that builds new objects for every frame gives up the "nothing new for a frame that changes nothing" below on its own side: keep the objects and write into them.
+[`web/player`](../player) does it: `join.js` turns what `web/frame/read.js` answers into the object above, with settings read as fields and sources handed over by the caller, and `player.js` reads, joins and draws. It keeps one object for each of the reader's and writes into it again, so the joining makes nothing new for a frame of the same shape either.
 
 A frame with "is space" is not drawn here. Who draws the space hands its picture over as a `{ texture }` source.
 
