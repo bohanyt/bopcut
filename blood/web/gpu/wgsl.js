@@ -182,9 +182,15 @@ fn layer_color(local: vec2f) -> vec4f {
 	}
 	return sum / f32(n * n) * (P.v[2].z * cover);
 }
-@fragment fn place(in: Placed) -> @location(0) vec4f { return layer_color(in.local); }
+/// Where a pixel lies in the layer's own frame, worked out from the pixel itself: what the card hands on from
+/// the corners is exact to a part of a pixel only, and the share of an edge pixel would be off by as much.
+fn local_of(at: vec2f) -> vec2f {
+	let d = at - P.v[0].xy;
+	return vec2f(d.x * P.v[1].x + d.y * P.v[1].y, d.y * P.v[1].x - d.x * P.v[1].y);
+}
+@fragment fn place(in: Placed) -> @location(0) vec4f { return layer_color(local_of(in.at.xy)); }
 @fragment fn place_blend(in: Placed) -> @location(0) vec4f {
-	return blended(i32(P.v[2].w), textureLoad(B, vec2i(in.at.xy), 0), layer_color(in.local));
+	return blended(i32(P.v[2].w), textureLoad(B, vec2i(in.at.xy), 0), layer_color(local_of(in.at.xy)));
 }
 `;
 
@@ -208,6 +214,7 @@ const COPY = /* wgsl */ `
 /// The one blur: a bell curve along one line. Two taps are read as one, between them.
 ///   v0  the step of one pixel of A; sigma in pixels; how many pixels to each side
 ///   v1  1 when A is see-through past its edges, 0 when its edge goes on
+///   v2  the part of A that is blurred: its size and its corner, as shares of A
 const BLUR = /* wgsl */ `
 fn bell(x: f32, sigma: f32) -> f32 { return exp(-0.5 * x * x / (sigma * sigma)); }
 fn tap(uv: vec2f) -> vec4f {
@@ -217,13 +224,14 @@ fn tap(uv: vec2f) -> vec4f {
 @fragment fn blur(in: Corner) -> @location(0) vec4f {
 	let sigma = P.v[0].z;
 	let reach = i32(P.v[0].w);
-	var sum = tap(in.uv);
+	let uv = in.uv * P.v[2].xy + P.v[2].zw;
+	var sum = tap(uv);
 	var weights = 1.0;
 	for (var i = 1; i <= reach; i += 2) {
 		let a = bell(f32(i), sigma);
 		let b = select(0.0, bell(f32(i + 1), sigma), i + 1 <= reach);
 		let at = (f32(i) * a + f32(i + 1) * b) / (a + b);
-		sum += (tap(in.uv + P.v[0].xy * at) + tap(in.uv - P.v[0].xy * at)) * (a + b);
+		sum += (tap(uv + P.v[0].xy * at) + tap(uv - P.v[0].xy * at)) * (a + b);
 		weights += 2 * (a + b);
 	}
 	return sum / weights;
@@ -307,28 +315,74 @@ fn box_distance(p: vec2f, half: vec2f) -> f32 {
 	return length(max(q, vec2f(0))) + min(max(q.x, q.y), 0.0);
 }
 fn ellipse_distance(p: vec2f, half: vec2f) -> f32 {
-	// Exact on the axes and near the edge: the level set divided by the length of its slope.
+	// The nearest point n of the ellipse has the line from it to the point upright on the ellipse:
+	// point - n = m * (n.x / a², n.y / b²) for one number m, so n = (a² x / (a² + m), b² y / (b² + m)), and m is
+	// where that n lies on the ellipse. With a the longer half axis, what is left of the ellipse's equation falls
+	// steadily for m above -b²: halved, then made exact by Newton's steps, which come from the left.
 	let h = max(half, vec2f(1e-4));
-	let k = length(p / h);
-	if (k < 1e-5) { return -min(h.x, h.y); }
-	return (k - 1) * k / length(p / (h * h));
+	let turned = h.x < h.y;
+	let a = select(h.x, h.y, turned);
+	let b = select(h.y, h.x, turned);
+	let x = abs(select(p.x, p.y, turned));
+	let y = max(abs(select(p.y, p.x, turned)), 1e-4 * b);
+	var lo = b * y - b * b;
+	var hi = length(vec2f(a * x, b * y)) - b * b;
+	for (var i = 0; i < 12; i++) {
+		let m = (lo + hi) * 0.5;
+		let u = a * x / (a * a + m);
+		let v = b * y / (b * b + m);
+		if (u * u + v * v > 1) { lo = m; } else { hi = m; }
+	}
+	var m = lo;
+	for (var i = 0; i < 3; i++) {
+		let u = a * x / (a * a + m);
+		let v = b * y / (b * b + m);
+		m += (u * u + v * v - 1) / (2 * (u * u / (a * a + m) + v * v / (b * b + m)));
+	}
+	let far = length(vec2f(x - a * a * x / (a * a + m), y - b * b * y / (b * b + m)));
+	return select(far, -far, dot(p / h, p / h) < 1);
 }
 /// The distance to a closed line of straight pieces through \`n\` points of the table SHAPES from \`first\` on,
 /// scaled to the box.
-fn outline_distance(p: vec2f, half: vec2f, first: i32, n: i32) -> f32 {
+///
+/// When pointed, a corner counts as the two straight lines that meet in it, not as a point: outside a corner
+/// that points outward the distance is the larger of the distances to those lines, inside one that points
+/// inward the smaller. A line drawn by this distance has pointed corners (a miter join), a soft edge by the
+/// plain one has round ones.
+fn outline_distance(p: vec2f, half: vec2f, first: i32, n: i32, pointed: bool) -> f32 {
 	var d = 1e12;
 	var is_in = false;
+	var corner = -1;
+	var area = 0.0;
 	var a = SHAPES[first + n - 1] * half;
 	for (var i = 0; i < n; i++) {
 		let b = SHAPES[first + i] * half;
 		let e = b - a;
 		let w = p - a;
-		let q = w - e * clamp(dot(w, e) / max(dot(e, e), 1e-12), 0.0, 1.0);
-		d = min(d, dot(q, q));
+		let t = dot(w, e) / max(dot(e, e), 1e-12);
+		let q = w - e * clamp(t, 0.0, 1.0);
+		if (dot(q, q) < d) {
+			d = dot(q, q);
+			// The corner the nearest place is: the piece's first point, its last, or none.
+			corner = select(select(-1, i, t >= 1), (i + n - 1) % n, t <= 0);
+		}
 		if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + e.x * (p.y - a.y) / e.y) { is_in = !is_in; }
+		area += a.x * b.y - a.y * b.x;
 		a = b;
 	}
-	return select(sqrt(d), -sqrt(d), is_in);
+	let plain = select(sqrt(d), -sqrt(d), is_in);
+	if (!pointed || corner < 0) { return plain; }
+	// The two lines through that corner; their distances count as above 0 on the outer side.
+	let at = SHAPES[first + corner] * half;
+	let before = normalize(at - SHAPES[first + (corner + n - 1) % n] * half);
+	let after = normalize(SHAPES[first + (corner + 1) % n] * half - at);
+	let side = select(1.0, -1.0, area > 0);
+	let w = p - at;
+	let one = side * (before.x * w.y - before.y * w.x);
+	let two = side * (after.x * w.y - after.y * w.x);
+	if (!is_in && one >= 0 && two >= 0) { return max(one, two); }
+	if (is_in && one <= 0 && two <= 0) { return min(one, two); }
+	return plain;
 }
 /// A drawn shape: its picture covers the box and holds the distance in its own pixels. The last number is the width of
 /// the box in pixels of the layer.
@@ -342,8 +396,8 @@ fn mask_distance(kind: i32, p: vec2f, half: vec2f) -> f32 {
 		case 0 { return box_distance(p, half); }
 		case 1 { return ellipse_distance(p, half); }
 		case 2 { return (abs(p.x) * half.y + abs(p.y) * half.x - half.x * half.y) / max(length(half), 1e-5); }
-		case 3 { return outline_distance(p, half, STAR_AT, STAR_N); }
-		case 4 { return outline_distance(p, half, HEART_AT, HEART_N); }
+		case 3 { return outline_distance(p, half, STAR_AT, STAR_N, false); }
+		case 4 { return outline_distance(p, half, HEART_AT, HEART_N, false); }
 		case 5 { return -p.x; }
 		case 6 { return box_distance(p, half); }
 		default {
@@ -351,6 +405,15 @@ fn mask_distance(kind: i32, p: vec2f, half: vec2f) -> f32 {
 			let uv = clamp(p / (2 * half) + 0.5, vec2f(0), vec2f(1));
 			return drawn_distance(kind - 7, uv, 2 * half.x) + max(box_distance(p, half), 0.0);
 		}
+	}
+}
+/// The distance a line along the shape is drawn by: the plain distance of the shape, but with pointed corners.
+fn line_distance(kind: i32, p: vec2f, half: vec2f, plain: f32) -> f32 {
+	switch kind {
+		case 0 { let q = abs(p) - half; return max(q.x, q.y); }
+		case 3 { return outline_distance(p, half, STAR_AT, STAR_N, true); }
+		case 4 { return outline_distance(p, half, HEART_AT, HEART_N, true); }
+		default { return plain; }
 	}
 }
 /// Bars: a box as wide as the layer. An end is an edge only where it lies inside the layer; on the layer's own
@@ -388,7 +451,7 @@ fn bars_distance(p: vec2f, half: vec2f, middle: vec2f, turn: vec2f, layer: vec2f
 		else if (m2.x == 1) { keep = keep * (1 - cover); }
 		else { keep = keep * cover; }
 		if (m2.z > 0) {
-			let middle = d - m2.w * m2.z * 0.5;
+			let middle = line_distance(i32(m1.w), p, m0.zw, d) - m2.w * m2.z * 0.5;
 			let stroke = clamp(m2.z * 0.5 + 0.5 - abs(middle), 0.0, 1.0);
 			lines = m3 * stroke + lines * (1 - m3.a * stroke);
 		}

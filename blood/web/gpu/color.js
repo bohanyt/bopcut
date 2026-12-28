@@ -42,31 +42,34 @@ export function curvePoints(text) {
 }
 
 /**
- * A function through the points that never goes past one of them: a cubic piece between two points with
- * slopes after Fritsch and Carlson (1980). It is level before the first point and after the last.
+ * A function through the points that never goes past one of them: a cubic piece between two points, with the
+ * slopes of Fritsch and Butland (1984). At a point between two others the slope is the harmonic mean of the two
+ * straight slopes beside it, the wider piece counting more, and level where they differ in sign. At an end it is
+ * the slope of the parabola through the three nearest points, held back so that the curve never turns. It is
+ * level before the first point and after the last.
  */
 export function curve(points) {
 	const n = points.length;
+	const wide = [];
 	const slope = [];
-	for (let i = 0; i < n - 1; i++) slope.push((points[i + 1][1] - points[i][1]) / Math.max(points[i + 1][0] - points[i][0], 1e-9));
-	const tangent = new Array(n).fill(0);
-	tangent[0] = slope[0];
-	tangent[n - 1] = slope[n - 2];
-	for (let i = 1; i < n - 1; i++) tangent[i] = slope[i - 1] * slope[i] <= 0 ? 0 : (slope[i - 1] + slope[i]) / 2;
 	for (let i = 0; i < n - 1; i++) {
-		if (slope[i] === 0) {
-			tangent[i] = tangent[i + 1] = 0;
-			continue;
-		}
-		const a = tangent[i] / slope[i];
-		const b = tangent[i + 1] / slope[i];
-		const far = a * a + b * b;
-		if (far > 9) {
-			const t = 3 / Math.sqrt(far);
-			tangent[i] = t * a * slope[i];
-			tangent[i + 1] = t * b * slope[i];
-		}
+		wide.push(Math.max(points[i + 1][0] - points[i][0], 1e-9));
+		slope.push((points[i + 1][1] - points[i][1]) / wide[i]);
 	}
+	const atEnd = (h0, h1, d0, d1) => {
+		const m = ((2 * h0 + h1) * d0 - h0 * d1) / (h0 + h1);
+		if (m * d0 <= 0) return 0;
+		return d0 * d1 <= 0 && Math.abs(m) > 3 * Math.abs(d0) ? 3 * d0 : m;
+	};
+	const tangent = new Array(n).fill(0);
+	for (let i = 1; i < n - 1; i++) {
+		if (slope[i - 1] * slope[i] <= 0) continue;
+		const before = 2 * wide[i] + wide[i - 1];
+		const after = wide[i] + 2 * wide[i - 1];
+		tangent[i] = (before + after) / (before / slope[i - 1] + after / slope[i]);
+	}
+	tangent[0] = n > 2 ? atEnd(wide[0], wide[1], slope[0], slope[1]) : slope[0];
+	tangent[n - 1] = n > 2 ? atEnd(wide[n - 2], wide[n - 3], slope[n - 2], slope[n - 3]) : slope[0];
 	return (x) => {
 		if (x <= points[0][0]) return points[0][1];
 		if (x >= points[n - 1][0]) return points[n - 1][1];

@@ -9,8 +9,8 @@
 // how well the formulas themselves agree with that editor, on a computer without a graphics card too.
 //
 // A figure is the PSNR in decibels over red, green and blue of all pixels, 99 when no pixel differs. It fails
-// when a case with a worked-out answer is under 40 dB (35 for cases marked `soft`), or a half-size picture is
-// under 35 dB.
+// when a case is under the limit of its group, or its own: `LIMITS` and `OWN_LIMITS` in cases.mjs say them, the
+// first for the drawer against the worked-out answer and the second for the picture at half the size.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -110,15 +110,16 @@ for (const c of CASES) {
 		old: ref && ref.width === mine.width ? psnr(mine, ref) : null,
 		half: half ? psnr(half, halved(mine)) : null,
 	};
-	const least = c.soft ? 35 : 40;
-	row.fails = (row.math && row.math.db < least ? "math " : "") + (row.half && row.half.db < 35 && !c.noisy ? "half" : "");
+	const [leastMath, leastHalf] = c.least;
+	row.least = c.least;
+	row.fails = (row.math && leastMath !== null && row.math.db < leastMath ? "math " : "") + (row.half && leastHalf !== null && row.half.db < leastHalf ? "half" : "");
 	if (row.fails) failed++;
 	rows.push(row);
 }
 
 if (asTable) {
 	console.log("| case | worked out | old editor | half size |\n|---|---|---|---|");
-	for (const r of rows) console.log(`| ${r.name} | ${show(r.math).trim()} | ${show(r.old).trim()} | ${show(r.half).trim()} |`);
+	for (const r of rows) console.log(`| ${r.name} | ${show(r.math).trim()} | ${show(r.old).trim()} | ${show(r.half).trim()} |${r.fails ? ` under ${r.least.join(" / ")}: ${r.fails}` : ""}`);
 } else {
 	console.log(`${"case".padEnd(34)} math   old  half  worst (math, old)`);
 	for (const r of rows) console.log(`${r.name.padEnd(34)}${show(r.math)} ${show(r.old)} ${show(r.half)}  ${r.math?.worst ?? "-"}, ${r.old?.worst ?? "-"}  ${r.fails}`);

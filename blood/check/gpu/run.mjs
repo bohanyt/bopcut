@@ -160,7 +160,7 @@ try {
 	}
 	if (commands.includes("steady")) {
 		const steady = await page.evaluate(([f]) => window.gpuCheck.steady(f, 1080, 1920, 60), [SPEED]);
-		console.log(`first frame made ${steady.first.made} pictures; the 60 after it made ${steady.made}; ${steady.pipelines} pipelines; holds ${steady.last.pictures} pictures, ${(steady.last.bytes / 1048576).toFixed(1)} MB`);
+		console.log(`first frame made ${steady.first.made} pictures, the second ${steady.second.made}; the 60 after them made ${steady.made}; ${steady.pipelines} pipelines; holds ${steady.last.pictures} pictures, ${(steady.last.bytes / 1048576).toFixed(1)} MB`);
 		if (steady.made !== 0) failed = true;
 		const rest = { ...SPEED, items: [{ layer: { ...SPEED.items[0].layer, looks: [{ ...SPEED.items[0].layer.looks[0], effects: [effect("blur", { intensity: 0 }), effect("color-adjust", {}), effect("zoom", { amount: 100 })] }] } }] };
 		const plain = await page.evaluate(([f]) => window.gpuCheck.steady(f, 1080, 1920, 2), [{ ...SPEED, items: SPEED.items.slice(0, 1) }]);

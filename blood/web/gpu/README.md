@@ -142,7 +142,7 @@ The checks draw every case at full and at half size and compare the half-size pi
 ## No steady cost
 
 - **Pipelines** are made on first use, one for each pass and target format, and kept.
-- **Pictures** between passes come from a store keyed by size and format, and go back to it after the frame. A second frame of the same shape makes none.
+- **Pictures** between passes come from a store keyed by size and format, and go back to it after the frame. The frame drawn last is kept until the next one is done, so that it can be read: the second frame of a shape makes one picture more, every frame after it none.
 - **Numbers** of all passes of a frame go into one buffer of 256 slots, written once a frame. Bind groups are kept by the pictures they name.
 - **Sources** are sent to the card only when new or changed.
 - **Curve strips and colour tables** are made once for their settings.
@@ -166,7 +166,7 @@ Three kinds of source. **Standard**: a published definition, named. **Definition
 | Motion blur | the mean of the layer at each of its moments | Definition |
 | `blur` | a bell curve, separable; sigma = 0.2 px × intensity × √(layer area / canvas area) | Bell curve: definition. 0.2 and the shrinking with the layer: measured |
 | `color-adjust` | colour × 2^brightness × (1 + 0.2 t, 1 − 0.2 tint, 1 − 0.2 t); then (c − 0.5)(1 + contrast) + 0.5; then away from its luma by (1 + saturation) | Measured (65 dB with all five set) |
-| `curves` | each colour through its curve, then the curve of all three; a curve is a smooth line through its points that never turns back | Definition; fits the old pictures at 35–72 dB |
+| `curves` | each colour through its curve, then the curve of all three; a curve is a cubic piece between two points whose slope at a point is the harmonic mean of the straight slopes beside it (level where they differ in sign), at an end the slope of the parabola through three points | Standard: Fritsch and Butland, *A method for constructing local monotone piecewise cubic interpolants* (1984). That the old editor uses this one was measured (58–69 dB; with the plain mean of the two slopes a curve with a nearly level stretch was 35 dB off) |
 | `lut` | `.cube` table, the colour between its eight nearest points | Standard: the `.cube` format; mixing by strength: definition |
 | `black-white` | luma with contrast, mixed in by intensity | Measured (63–70 dB) |
 | `sharpen` | c + intensity/50 × (c − blurred c), sigma = radius px | Unsharp masking: definition. The factor 1/50: measured |
@@ -176,10 +176,10 @@ Three kinds of source. **Standard**: a published definition, named. **Definition
 | `pixelate` | blocks of size px from the middle, each the mean of what it covers | Measured: block size, a block edge through the middle, the mean (59–66 dB; see below for large blocks) |
 | `mirror` | the kept side reflected at the line; past the edge the picture goes on as its mirror image | Definition; the mirrored edge: measured (the answer equals the old picture) |
 | `rgb-split` | red read `distance` px against the angle, blue with it; past the edge the last pixel | Measured (the answer equals the old picture) |
-| `green-screen` | see "The key" below | Measured, in part |
+| `green-screen` | see "The key" below | Measured |
 | `outline` | a line `width` px of the layer's short side at 1,080 around where the layer is a quarter opaque, under the layer; `softness` is the share of the width that fades, along smoothstep | Width, the quarter, the fade: measured. Distance: exact Euclidean (definition) |
 | `grain`, `old-film` | noise from whole-number hashing, a new pattern 24 (18) times a second; a warm tone, flicker, a scratch, dust | Own design. The old looks are random and were not copied |
-| Masks | shapes by their exact distance; a soft edge 2 px × feather wide, half on each side, along smoothstep (a split: a straight ramp); a line 2 px × width | Distances: definition (geometry). The numbers 2 and 2, the star's dent 0.45, the heart's outline (20 points), `scale` ignored for shapes that have width and height: measured. `cinematic-bars` are a box as wide as the layer whose end is an edge only where it lies inside the layer: measured (turned bars end at the layer's width with the same soft edge; bars straight across stay whole up to the layer's sides however soft they are) |
+| Masks | shapes by their exact distance; a soft edge 2 px × feather wide, half on each side, along smoothstep (a split: a straight ramp); a line 2 px × width, with pointed corners | Distances: definition (geometry); an ellipse's by the multiplier of its nearest point, halved and finished with Newton's steps. Pointed corners of a line (a miter join: the star's line ends 40 px past a point that is 14.5° wide): measured. The numbers 2 and 2, the star's dent 0.45, the heart's outline (20 points), `scale` ignored for shapes that have width and height: measured. `cinematic-bars` are a box as wide as the layer whose end is an edge only where it lies inside the layer: measured (turned bars end at the layer's width with the same soft edge; bars straight across stay whole up to the layer's sides however soft they are) |
 | Transition `fade` | a mix by the share | Definition |
 | `wipe`, `circle` | an edge at share × (1 + feather), smoothstep over the feather; the circle reaches the corners | Measured (56–99 dB) |
 | `cross-zoom` | a smear towards (0.25 + 0.5 share, 0.5), length number × sin²(π share) of the way there, weighted 4(t − t²) along it; the mix follows 2^(20 s − 10)/2 up to the middle and its mirror image after | Measured (46–60 dB; 36 dB at full strength half-way, where the old one shows its few taps as stripes) |
@@ -191,11 +191,29 @@ Three kinds of source. **Standard**: a published definition, named. **Definition
 
 ### The key
 
-`green-screen` was measured on a chart of 729 colours with two screen colours. In the plane of the two Rec. 709 colour differences, turned and scaled so that the screen's own colour lies at 1 on the first axis, a colour at (x, z) with luma Y is
+`green-screen` was measured on a chart of 729 colours with two screen colours, and on shapes before a screen at three settings. All of it is read off pictures; the numbers are fitted.
 
-    far = 2.5 × ((1 − x) + |z| / 2 + |k| (Y − Y of the screen))
+**How far a colour is from the screen.** In the plane of the two Rec. 709 colour differences, turned and scaled so that the screen's own colour lies at 1 on the first axis, a colour at (x, z) with luma Y is
 
-from the screen (|k| is the length of the screen's colour in that plane), and stays by `(far − similarity / 47.4) / (softness / 60)`, cut off at 0 and 1. This fits both charts with an error of 0.018 (root mean square, patch middles). Three things are not matched: how `softness` far from 60 changes the ramp (measured at three settings only), a change of the old mask within about a pixel of hard colour edges, and `spill`. The old `spill` moves all three colours; this one only holds green down to the brighter of red and blue.
+    far = (1 − x) + |z| / 2 + |k| (Y − Y of the screen)
+
+from the screen (|k| is the length of the screen's colour in that plane).
+
+**What stays.** A colour begins to stay at `begin = 0.0254 + similarity / 119.6` and stays whole `softness / 105.3` of the way from there to 1.045: `stays = (far − begin) / (softness × (1.045 − begin) / 105.3)`, cut off at 0 and 1. Fitted over five mask pictures at once (root mean square error 0.004 to 0.025 of patch middles).
+
+**Hard colour edges.** `far` is taken from a softened picture: each pixel with its eight neighbours, weights 1 2 1 across and down. So a thin line of another colour does not punch a hole, and a hard edge next to the screen keeps its outermost pixel at tight settings. Measured at 540 × 960 as one pixel; here it is one pixel where the short side has 540 and grows with the frame, so that a preview shows what the export will. The colour that stays is the pixel's own, not the softened one.
+
+**The colour that stays.** A pixel is taken as a mix of its own colour and the screen's. With `spill` at 0 the screen's share is what does not stay: `colour − (1 − stays) × screen`, cut off at 0 and at `stays` (the result is multiplied by its opacity). With `spill` at 100 the share is how much the colour itself leans to the screen's:
+
+    leans = (x + 0.4 × clamp(−z, 0, 0.275)) × clamp((x − |z| / 4.8) / 0.12, 0, 1)
+
+that is: all it has along the screen's colour, a little more on one side of it, and nothing outside a wedge of hues around the screen's. In between, the share is mixed by `spill`. What is left is brightened as if it were the whole pixel, but never from less than the smaller of `stays` and 0.55 of it:
+
+    out = stays × (colour − share × screen) / max(1 − share, min(stays, 0.55))
+
+The five numbers were fitted on 649 flat colours of the chart, whole and partly kept: 0.7 levels of 255 off (root mean square).
+
+Against the old pictures the shapes before a screen come to 51–58 dB (their masks 45–54 dB), the charts to 35–38 dB: the law of `far` is not exact for every hue. Not measured: other screen colours than one green and one blue, and whether the softening counts in pixels of the frame or of the source.
 
 ## Where it differs from the editor before it, and which side is right
 
@@ -204,8 +222,12 @@ from the screen (|k| is the length of the screen's colour in that plane), and st
 | `blur` on a layer that does not fill the canvas | sigma across = 0.2 × intensity × layer width / canvas **height**, down = layer height / canvas **width**: wider one way than the other on any canvas that is not square | round, the mean of both | This one: a blur has no direction |
 | `plus-lighter` | each colour min(1, under + over), mixed by opacity | the W3C operator: the sum of the multiplied colours | This one, by the standard |
 | `color-dodge` where under is 0 and over is 1 | 1 | 0 | This one, by the standard |
+| The edge of a layer that ends inside a pixel | all or nothing, by the pixel's middle | the share of the pixel it covers | This one: a layer that moves slowly would jump from pixel to pixel |
 | Hard mask edges | four samples a pixel | exact share of the pixel | This one |
+| A line along a mask's ellipse | up to 2 px off the line's width away from the axes | the exact distance | This one |
 | Soft mask edge | jumps a little where it meets the shape's hard edge | continuous | This one |
+| A soft mask edge on the layer's own border or past it | no fade at all: the layer stays whole up to its border, and fades in full as soon as the edge lies a pixel inside | the part of the fade that falls inside the layer | This one: a mask that slides over the border does not jump. `mask-two-add` and `mask-rectangle-inverted` differ from the old pictures only there (35 and 41 dB); where two masks overlap they agree |
+| `blur` and what follows it (`mask-after-blur`) | see the first row | | This one |
 | `pixelate` with large blocks | not quite the mean (26 dB at 50-pixel blocks over fine stripes) | the mean | This one: only the mean is the same at every preview size |
 | `outline` | counts from the middle of the last pixel inside: about a pixel wider at 540 × 960, hard steps | counts from the edge itself, smooth | This one; the difference shrinks with larger previews |
 | Turning-box and smear transitions | hard edges, 40-odd taps | four points a pixel, taps that begin at a different place in each pixel | This one |
@@ -218,7 +240,8 @@ from the screen (|k| is the length of the screen's colour in that plane), and st
 - `zoom` enlarges the layer as large as it is on the target: a half-size preview has half the detail to enlarge.
 - Effects counted in px (`sharpen`, `glow`, `pixelate`, `rgb-split`) do not shrink with a layer that is scaled down; only `blur` was measured to do so. Not measured for the others.
 - `cinematic-bars` were measured straight and turned by 10 and 25 degrees. Turned by less than a degree with a wide soft edge, the end's soft edge comes in along part of the layer's side at once; what the old editor does there was not measured.
-- A text mask takes its letters from the browser's canvas; a freeform mask was not compared with the old editor (its path format is not known to the checks).
+- A text mask takes its letters from the browser's canvas: the font has to be there, or the browser's own sans-serif stands in. One step of `fontSize` is a ninetieth of the layer's height (measured on one text: the old letters are 160 px high at size 15 on 960 px).
+- A freeform mask was not compared: in the old picture of that case the layer is not there at all, so its import did not take the path. Here the path is a closed line through points, each a share of the layer from its middle.
 
 ## Checks
 
@@ -232,4 +255,16 @@ They are in [`blood/check/gpu`](../../check/gpu); the head of each file says how
 | `references.mjs` | has the editor before this one draw every case. The pictures stay outside the repository |
 | `compare.mjs` | the drawer against the answers, against the old pictures and against itself at half size; `--answers` sets the answers against the old pictures without a graphics card |
 
-The bar is 40 dB against a worked-out answer, 35 dB for cases with soft edges and for the half-size picture.
+`compare.mjs` fails when a case is under the limit of its group (`LIMITS` in `cases.mjs`), in dB of PSNR:
+
+| Group | Drawer against the answer | Half size against the whole scaled down |
+| --- | --- | --- |
+| Places and turns | 50 | 45 |
+| Blend modes | 55 | 48 |
+| Effects | 45 | 34 |
+| Adjustment clips | 45 | 42 |
+| Masks | 45 | 45 |
+| Transitions | 45 | 34 |
+| Sources of a layer's own (crop, motion blur, backgrounds) | 45 | 38 |
+
+A few cases have a lower limit of their own, each with its reason next to it (`OWN_LIMITS`): noise, and looks that read single points of fine detail. The goal of the task, 40 dB and 35 dB at soft edges, is under every limit of the first column.

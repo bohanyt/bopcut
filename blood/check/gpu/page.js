@@ -104,6 +104,9 @@ async function start() {
 		const full = withPictures(frame);
 		d.draw(full);
 		const first = d.stats;
+		// The frame drawn last is kept until the next one is done, so the second frame makes one picture more.
+		d.draw(full);
+		const second = d.stats;
 		let made = 0;
 		let pipelines = 0;
 		for (let i = 0; i < rounds; i++) {
@@ -112,7 +115,7 @@ async function start() {
 			pipelines = d.stats.pipelines;
 		}
 		await device.queue.onSubmittedWorkDone();
-		return { first, made, pipelines, last: d.stats };
+		return { first, second, made, pipelines, last: d.stats };
 	};
 
 	/** Loses the device on purpose, builds the drawer again and draws: the picture before and after. */

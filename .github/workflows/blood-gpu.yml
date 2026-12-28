@@ -62,11 +62,15 @@ jobs:
           exit 1
 
       - name: Nothing new for a frame that changes nothing, effects at rest, a lost device
-        run: node run.mjs steady 2>&1 | tee "$SCRATCH/steady.log"
+        run: |
+          set -o pipefail
+          node run.mjs steady 2>&1 | tee "$SCRATCH/steady.log"
 
       - name: Compare with the answers
         if: always()
-        run: node compare.mjs --table | tee "$SCRATCH/table.txt"
+        run: |
+          set -o pipefail
+          node compare.mjs --table | tee "$SCRATCH/table.txt"
 
       - name: Keep the pictures
         if: always()

@@ -10,10 +10,30 @@ import { E, FLOAT } from "./passes.js";
 
 const color = new Float32Array(4);
 
-/** The key, measured: how steeply a colour's distance from the screen's counts, and the steps of `similarity` and `softness` that are 1 of it. */
-export const KEY_GAIN = 2.5;
-export const KEY_BEGIN = 47.4;
-export const KEY_RAMP = 60;
+/**
+ * The key, measured (README.md, "The key"): a colour begins to stay at KEY_BASE + similarity / KEY_BEGIN from the
+ * screen's colour, and stays whole softness / KEY_RAMP of the way from there to KEY_END.
+ */
+export const KEY_BASE = 0.0254;
+export const KEY_BEGIN = 119.6;
+export const KEY_END = 1.045;
+export const KEY_RAMP = 105.3;
+/**
+ * How much of the screen's colour is taken out of a colour, measured: all that the colour has along the screen's
+ * (and KEY_LEAN of what it has across, on the side of the hues before the screen's, up to KEY_LEAN_MOST across),
+ * less and less in the last KEY_EDGE before 1 / KEY_WEDGE across for each 1 along. What is left is brightened
+ * as if it were all of the pixel, but never from less than KEY_LEFT of it.
+ */
+export const KEY_LEAN = 0.4;
+export const KEY_LEAN_MOST = 0.275;
+export const KEY_WEDGE = 4.8;
+export const KEY_EDGE = 0.12;
+export const KEY_LEFT = 0.55;
+/** Where a colour begins to stay and how much further it stays whole, for the settings of a key. */
+export function keyRamp(s) {
+	const begin = KEY_BASE + s.similarity / KEY_BEGIN;
+	return [begin, Math.max((s.softness * (KEY_END - begin)) / KEY_RAMP, 1e-4)];
+}
 
 export const EFFECT_WGSL = /* wgsl */ `
 /// Brightness, contrast, saturation in \`bcs\`, temperature and tint in \`tt\`, each from -1 to 1.
@@ -38,12 +58,23 @@ fn feathered(d: f32, width: f32) -> f32 { return 1 - smoothstep(-0.5 * width, 0.
 	return multiplied(straight(a) + (straight(a) - straight(vec4f(b.rgb, max(b.a, 1e-4)))) * P.v[0].x, alpha);
 }
 /// v0: strength; the size of a grain in pixels; 1 when each colour has its own; the number of the picture.
+/// v1.x: how many places in a pixel are read, each way.
 @fragment fn grain(in: Corner) -> @location(0) vec4f {
 	let src = textureSampleLevel(A, soft, in.uv, 0);
-	let cell = in.at.xy / P.v[0].y;
 	let t = u32(P.v[0].w);
-	var n = vec3f(mixed2(cell, t));
-	if (P.v[0].z > 0) { n = vec3f(n.x, mixed2(cell, t + 7919u), mixed2(cell, t + 104729u)); }
+	// A pixel shows the mean of the grains under v1.x times v1.x places in it. At half the size the places are
+	// twice as many each way and so the same ones: the preview is the whole picture made smaller, not a new noise.
+	let per = i32(P.v[1].x);
+	var n = vec3f(0);
+	for (var j = 0; j < per; j++) {
+		for (var i = 0; i < per; i++) {
+			let cell = (floor(in.at.xy) + (vec2f(f32(i), f32(j)) + 0.5) / f32(per)) / P.v[0].y;
+			var one = vec3f(mixed2(cell, t));
+			if (P.v[0].z > 0) { one = vec3f(one.x, mixed2(cell, t + 7919u), mixed2(cell, t + 104729u)); }
+			n += one;
+		}
+	}
+	n /= f32(per * per);
 	return multiplied(straight(src) + (n - 0.5) * P.v[0].x, src.a);
 }
 /// What of A is brighter than v0.x: nothing at that brightness, all of it at white.
@@ -133,13 +164,17 @@ fn feathered(d: f32, width: f32) -> f32 { return 1 - smoothstep(-0.5 * width, 0.
 	return textureSampleLevel(A, soft, uv, 0);
 }
 /// v0: the colour of the screen; v1: how far from it a colour has to be to begin to stay, how much further to
-/// stay whole, how much of the screen's light is taken off, 1 to show what stays in white.
+/// stay whole, how much of the spill is taken out, 1 to show what stays in white; v2: half a step of the
+/// softening, as a share of the picture.
 @fragment fn key(in: Corner) -> @location(0) vec4f {
 	let src = textureSampleLevel(A, soft, in.uv, 0);
-	let c = straight(src);
-	let stays = key_stays(c, P.v[0].rgb, P.v[1].x, P.v[1].y);
+	// What stays is judged on a softened picture, weights 1 2 1 each way: four reads between the pixels.
+	let h = P.v[2].xy;
+	let near = (textureSampleLevel(A, soft, in.uv + h, 0) + textureSampleLevel(A, soft, in.uv - h, 0)
+		+ textureSampleLevel(A, soft, in.uv + vec2f(h.x, -h.y), 0) + textureSampleLevel(A, soft, in.uv + vec2f(-h.x, h.y), 0)) / 4;
+	let stays = key_stays(straight(near), P.v[0].rgb, P.v[1].x, P.v[1].y);
 	if (P.v[1].w > 0) { return vec4f(vec3f(stays) * src.a, src.a); }
-	return multiplied(key_clean(c, P.v[0].rgb, P.v[1].z), src.a * stays);
+	return vec4f(key_clean(straight(src), P.v[0].rgb, P.v[1].z, stays), stays) * src.a;
 }
 /// How far a colour is from the screen's: in the plane of the two colour differences, with the screen's own
 /// colour at 1 on the first axis, it is what the colour lacks along that axis plus half of what it has across
@@ -150,12 +185,23 @@ fn key_stays(c: vec3f, screen: vec3f, begin: f32, ramp: f32) -> f32 {
 	let p = to_ycc(c);
 	let along = dot(p.yz, k.yz) / n;
 	let across = (p.z * k.y - p.y * k.z) / n;
-	let far = ${KEY_GAIN} * (1 - along + sqrt(n) * (p.x - k.x) + abs(across) / 2);
+	let far = 1 - along + sqrt(n) * (p.x - k.x) + abs(across) / 2;
 	return clamp((far - begin) / max(ramp, 1e-4), 0.0, 1.0);
 }
-fn key_clean(c: vec3f, screen: vec3f, share: f32) -> vec3f {
-	let most = max(c.r, c.b);
-	return vec3f(c.r, min(c.g, mix(c.g, most, share)), c.b);
+/// The colour that stays, times how much of it stays. A pixel that stays in part is a mix of its own colour and
+/// the screen's, so the screen's part is taken out; with spill, as much of the screen's colour as the pixel's
+/// own colour leans to it.
+fn key_clean(c: vec3f, screen: vec3f, spill: f32, stays: f32) -> vec3f {
+	let k = to_ycc(screen);
+	let n = max(dot(k.yz, k.yz), 1e-6);
+	let p = to_ycc(c);
+	let along = dot(p.yz, k.yz) / n;
+	let across = (p.z * k.y - p.y * k.z) / n;
+	let leans = max(along + ${KEY_LEAN} * clamp(-across, 0.0, ${KEY_LEAN_MOST}), 0.0)
+		* clamp((along - abs(across) / ${KEY_WEDGE}) / ${KEY_EDGE}, 0.0, 1.0);
+	let out = clamp(mix(1 - stays, leans, spill), 0.0, 1.0);
+	let gain = stays / max(max(1 - out, min(stays, ${KEY_LEFT})), 1e-6);
+	return clamp(gain * (c - out * screen), vec3f(0), vec3f(stays));
 }
 /// A line around the shape of A, under it. B is its distance field. v0: the colour of the line; v1: its width
 /// in pixels, how much of that fades out, and the opacity at which the shape ends.
@@ -176,31 +222,81 @@ fn key_clean(c: vec3f, screen: vec3f, share: f32) -> vec3f {
 export const BLUR_SIGMA = 0.2;
 
 /**
+ * The sigma to give a bell curve that is read at whole pixels, so that what it spreads is `sigma`: below one
+ * pixel a curve read at its middle and its neighbours spreads less than its sigma says (at 0.4 only as much as
+ * 0.28), and a preview at half the size would be sharper than the picture it stands for.
+ */
+export function sampledSigma(sigma) {
+	if (sigma >= 1.2 || sigma <= 0) return sigma;
+	const want = sigma * sigma;
+	let low = sigma;
+	let high = 1.3;
+	for (let round = 0; round < 24; round++) {
+		const s = (low + high) / 2;
+		let weights = 1;
+		let spread = 0;
+		for (let i = 1; i <= 5; i++) {
+			const w = 2 * Math.exp((-0.5 * i * i) / (s * s));
+			weights += w;
+			spread += w * i * i;
+		}
+		if (spread / weights < want) low = s;
+		else high = s;
+	}
+	return (low + high) / 2;
+}
+
+/**
  * `input` blurred by `sigma` of its own pixels, as a new picture: smaller than `input` when the blur is wide,
  * since nobody can see the difference then. `open` says the picture is see-through past its edges.
  */
 export function blurred(stage, input, sigma, open) {
 	let by = 1;
 	while (sigma / by > 4 && by < 256 && Math.min(input.width, input.height) / by > 4) by *= 2;
-	let from = input;
-	for (let d = 1; d < by; d *= 2) {
-		stage.set(0, 1, 1, 0, 0);
-		stage.set(1, 0, open ? 1 : 0, 1);
-		const next = stage.to(E.copy, Math.ceil(from.width / 2), Math.ceil(from.height / 2), from);
-		if (from !== input) stage.give(from);
-		from = next;
+	if (by === 1) {
+		const curve = sampledSigma(sigma);
+		const reach = Math.min(32, Math.ceil(curve * 3));
+		stage.set(0, 1 / input.width, 0, curve, reach);
+		stage.set(1, open ? 1 : 0);
+		stage.set(2, 1, 1, 0, 0);
+		const across = stage.to(E.blur, input.width, input.height, input);
+		stage.set(0, 0, 1 / across.height, curve, reach);
+		stage.set(1, open ? 1 : 0);
+		stage.set(2, 1, 1, 0, 0);
+		const out = stage.to(E.blur, across.width, across.height, across);
+		stage.give(across);
+		return out;
 	}
 	// Halving averages squares of pixels, and reading the small picture stretches it between its pixels: both
 	// spread what they touch (by (by² - 1) / 12 and by² / 6), and the bell curve is that much narrower.
-	const left = by === 1 ? sigma : Math.sqrt(Math.max(sigma * sigma - (by * by - 1) / 12 - (by * by) / 6, 0.01)) / by;
+	const left = Math.sqrt(Math.max(sigma * sigma - (by * by - 1) / 12 - (by * by) / 6, 0.01)) / by;
 	const reach = Math.min(32, Math.ceil(left * 3));
-	stage.set(0, 1 / from.width, 0, left, reach);
-	stage.set(1, open ? 1 : 0);
-	const across = stage.to(E.blur, from.width, from.height, from);
-	if (from !== input) stage.give(from);
+	// The small picture gets room around it as far as the curve reaches, filled with what lies past the edge of
+	// `input`: its own last pixel, or nothing. Without it the last small pixel, a mean of many, would go on past
+	// the edge. The room makes every halving an exact one, too.
+	const room = by * reach;
+	const wide = by * Math.ceil((input.width + 2 * room) / by);
+	const high = by * Math.ceil((input.height + 2 * room) / by);
+	stage.set(0, wide / input.width, high / input.height, -room / input.width, -room / input.height);
+	stage.set(1, 0, open ? 1 : 0, 1);
+	let small = stage.to(E.copy, wide / 2, high / 2, input);
+	for (let d = 2; d < by; d *= 2) {
+		stage.set(0, 1, 1, 0, 0);
+		stage.set(1, 0, 0, 1);
+		const next = stage.to(E.copy, small.width / 2, small.height / 2, small);
+		stage.give(small);
+		small = next;
+	}
+	stage.set(0, 1 / small.width, 0, left, reach);
+	stage.set(1, 0);
+	stage.set(2, 1, 1, 0, 0);
+	const across = stage.to(E.blur, small.width, small.height, small);
+	stage.give(small);
+	// The second line leaves the room out again.
 	stage.set(0, 0, 1 / across.height, left, reach);
-	stage.set(1, open ? 1 : 0);
-	const out = stage.to(E.blur, across.width, across.height, across);
+	stage.set(1, 0);
+	stage.set(2, input.width / wide, input.height / high, room / wide, room / high);
+	const out = stage.to(E.blur, Math.ceil(input.width / by), Math.ceil(input.height / by), across);
 	stage.give(across);
 	return out;
 }
@@ -275,7 +371,12 @@ export const EFFECTS = {
 	grain: {
 		rest: (s) => !(s.intensity > 0),
 		run(stage, input, s, env) {
-			stage.set(0, s.intensity / 100, Math.max(s.size * env.unit, 1e-3), s.colored ? 1 : 0, Math.floor((env.seconds ?? 0) * 24));
+			const size = Math.max(s.size * env.unit, 1e-3);
+			// At least two places for each grain across a pixel, a power of two so that half the size doubles it.
+			let per = 1;
+			while (per < 2 / size && per < 8) per *= 2;
+			stage.set(0, s.intensity / 100, size, s.colored ? 1 : 0, Math.floor((env.seconds ?? 0) * 24));
+			stage.set(1, per);
 			return stage.to(E.grain, env.width, env.height, input);
 		},
 	},
@@ -369,7 +470,10 @@ export const EFFECTS = {
 		run(stage, input, s, env) {
 			colorInto(color, s.color, 0x00b140ff);
 			stage.set(0, color[0], color[1], color[2]);
-			stage.set(1, s.similarity / KEY_BEGIN, s.softness / KEY_RAMP, s.spill / 100, s.showMask ? 1 : 0);
+			const [begin, ramp] = keyRamp(s);
+			stage.set(1, begin, ramp, s.spill / 100, s.showMask ? 1 : 0);
+			// One step of the softening is a pixel where the short side has 540.
+			stage.set(2, env.unit / env.width, env.unit / env.height);
 			return stage.to(E.key, env.width, env.height, input);
 		},
 	},

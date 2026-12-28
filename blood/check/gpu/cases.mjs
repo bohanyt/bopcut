@@ -145,7 +145,7 @@ fx("lut-scene", "scene", [effect("lut", { mediaId: "turn", strength: 100 })]);
 	[30, 1.5, false],
 	[60, 4, false],
 	[100, 1.5, true],
-].forEach(([intensity, size, colored], i) => fx(`grain-${i + 1}`, "chart", [effect("grain", { intensity, size, colored })], { noisy: true }));
+].forEach(([intensity, size, colored], i) => fx(`grain-${i + 1}`, "chart", [effect("grain", { intensity, size, colored })]));
 
 [
 	[50, 15, 60],
@@ -331,6 +331,40 @@ add("own-crop", "own", [{ layer: layer("under") }, { layer: { source: { name: "o
 add("own-crop-blur", "own", [{ layer: layer("under") }, { layer: { source: { name: "over", crop: [0.25, 0.25, 0.5, 0.5] }, size: [270, 480], blend: "normal", looks: [look({ effects: [effect("blur", { intensity: 10 })] })] } }], { own: true });
 cases.push({ name: "own-gradient", group: "own", own: true, frame: { ...CANVAS, background: "linear-gradient(135deg, #ff0000 0%, #00ff00 50%, #0000ff 100%)", items: [{ layer: layer("shapes") }] } });
 cases.push({ name: "own-blurred-back", group: "own", own: true, frame: { ...CANVAS, background: { pictures: ["card"], intensity: 20 }, items: [{ layer: layer("card") }] } });
+
+/**
+ * The least PSNR in decibels a case may have, by its group: the drawer's picture against the worked-out answer,
+ * and the picture drawn at half the size against the whole one made half as large.
+ */
+export const LIMITS = {
+	place: [50, 45],
+	blend: [55, 48],
+	effect: [45, 34],
+	adjust: [45, 42],
+	mask: [45, 45],
+	transition: [45, 34],
+	own: [45, 38],
+};
+
+/** Cases with limits of their own, by the start of their name, and why. `null`: not compared. */
+const OWN_LIMITS = [
+	["grain", null, 25, "each pixel shows the mean of the grains under it, then is cut off at black and white: the mean of cut-off pixels is not the cut-off mean"],
+	["old-film", null, null, "its dust and scratch are finer than a pixel of a small preview"],
+	["zoom", 45, 30, "enlarges the layer as large as it is on the target: a preview at half the size has half the detail to enlarge"],
+	["green-screen-chart", 45, 30, "the chart's patches end between two pixels of the half-size picture, and the key of a mixed colour is not the mix of two keys"],
+	["green-screen-blue", 45, 30, "as green-screen-chart"],
+	["mix-pixelize", 45, 24, "reads one point for each block, as the editor before this one: on fine detail that point is another one at another size"],
+	["mix-warp", 45, 30, "squeezes the picture many times over at its edge and reads one point of it"],
+	["mix-cross-zoom-full", 35, 34, "the taps of the smear begin at another place in each pixel: fine noise in place of stripes"],
+	["mix-burn", null, 30, "its patches come from noise"],
+	["mix-glitch", null, 34, "strips jump by a made-up number"],
+	["mix-film-burn", null, 34, "its light is a look, not a formula"],
+];
+for (const c of cases) {
+	const own = OWN_LIMITS.find(([start]) => c.name.startsWith(start));
+	c.least = own ? [own[1], own[2]] : LIMITS[c.group];
+	if (own) c.why = own[3];
+}
 
 export const CASES = cases;
 

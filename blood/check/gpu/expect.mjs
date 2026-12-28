@@ -140,7 +140,8 @@ function composite(d, i, s, mode) {
 
 /**
  * A picture on the canvas at a place: for each pixel sixteen points, each taken back into the picture. A
- * point outside it counts as nothing, so an edge that crosses a pixel covers its share of it.
+ * point outside it counts as nothing, so an edge that crosses a pixel covers its share of it: to a sixteenth
+ * for a turned layer, exactly for one that is not.
  */
 function place(canvas, p, size, k, blend) {
 	const w = size[0] * Math.abs(k.scaleX);
@@ -179,7 +180,14 @@ function place(canvas, p, size, k, blend) {
 					hit++;
 				}
 			if (!hit) continue;
-			for (let c = 0; c < 4; c++) s[c] = (s[c] / 16) * k.opacity;
+			// A layer that is not turned covers an exact share of a pixel at its edge; sixteen points only say quarters.
+			let share = hit / 16;
+			if (k.turn === 0) {
+				const across = Math.min(x + 1, cx + w / 2) - Math.max(x, cx - w / 2);
+				const down = Math.min(y + 1, cy + h / 2) - Math.max(y, cy - h / 2);
+				share = clamp01(across) * clamp01(down);
+			}
+			for (let c = 0; c < 4; c++) s[c] = (s[c] / hit) * share * k.opacity;
 			composite(canvas.d, i, s, blend);
 		}
 	}
@@ -335,11 +343,37 @@ export { blank, between, clamp01, smoothstep, curve, curvePoints, cubeLookup, re
 
 // ---- Effects, masks and transitions, each from its definition in web/gpu/README.md ----
 
-import { BLUR_SIGMA, KEY_BEGIN, KEY_GAIN, KEY_RAMP } from "../../web/gpu/effects.js";
+import { BLUR_SIGMA, KEY_BASE, KEY_BEGIN, KEY_EDGE, KEY_END, KEY_LEAN, KEY_LEAN_MOST, KEY_LEFT, KEY_RAMP, KEY_WEDGE } from "../../web/gpu/effects.js";
 import { FEATHER, HEART, LINE, STAR } from "../../web/gpu/masks.js";
 
-/** A bell curve along one line, cut off at three sigmas. Past the picture its edge goes on. */
-function bellLine(p, sigma, across) {
+/** What a bell curve spreads when it is read at whole pixels only: the mean of the squared distance. */
+function spreadOf(s) {
+	let [weights, spread] = [1, 0];
+	for (let i = 1; i <= 6; i++) {
+		const w = 2 * Math.exp((-0.5 * i * i) / (s * s));
+		weights += w;
+		spread += w * i * i;
+	}
+	return spread / weights;
+}
+
+/**
+ * A bell curve along one line, cut off at three sigmas. Past the picture its edge goes on. Below 1.2 pixels the
+ * curve is one that spreads as much as `wanted` says when it is read at whole pixels: found by false position.
+ */
+function bellLine(p, wanted, across) {
+	let sigma = wanted;
+	if (wanted < 1.2) {
+		let [a, b] = [wanted, 1.3];
+		let [fa, fb] = [spreadOf(a) - wanted * wanted, spreadOf(b) - wanted * wanted];
+		for (let i = 0; i < 60 && Math.abs(b - a) > 1e-7; i++) {
+			const m = fa * fb < 0 && i % 2 ? b - (fb * (b - a)) / (fb - fa) : (a + b) / 2;
+			const fm = spreadOf(m) - wanted * wanted;
+			if (fa * fm <= 0) [b, fb] = [m, fm];
+			else [a, fa] = [m, fm];
+		}
+		sigma = (a + b) / 2;
+	}
 	const reach = Math.ceil(sigma * 3);
 	const weights = [];
 	let sum = 0;
@@ -431,6 +465,43 @@ const FAR = {
 	// Bars: a box as wide as the layer, whose end is an edge only where it lies inside the layer.
 	"cinematic-bars": (x, y, hw, hh, inLayer) => (inLayer(x < 0 ? -hw : hw, Math.min(hh, Math.max(-hh, y))) ? box(x, y, hw, hh) : Math.abs(y) - hh),
 };
+/**
+ * How far a point is from a closed line through points when a line is drawn along it: the corners are pointed.
+ * Where the nearest place is a corner, the two sides through it count as endless straight lines: outside, the
+ * further one; inside, the nearer one. Elsewhere it is the plain distance.
+ */
+function farFromCorners(points, x, y, hw, hh) {
+	const at = points.map(([px, py]) => [px * hw, py * hh]);
+	const n = at.length;
+	let turn = 0;
+	for (let i = 0; i < n; i++) turn += at[i][0] * at[(i + 1) % n][1] - at[i][1] * at[(i + 1) % n][0];
+	const isIn = insidePoints(points, x, y, hw, hh);
+	let [best, corner] = [Infinity, -1];
+	for (let i = 0; i < n; i++) {
+		const [a, b] = [at[i], at[(i + 1) % n]];
+		const [ex, ey] = [b[0] - a[0], b[1] - a[1]];
+		const t = ((x - a[0]) * ex + (y - a[1]) * ey) / (ex * ex + ey * ey || 1);
+		const far = Math.hypot(x - a[0] - ex * clamp01(t), y - a[1] - ey * clamp01(t));
+		if (far < best) [best, corner] = [far, t <= 0 ? i : t >= 1 ? (i + 1) % n : -1];
+	}
+	const plain = isIn ? -best : best;
+	if (corner < 0) return plain;
+	// Above 0 on the outer side of the line from `from` to `to`.
+	const off = (from, to) => {
+		const [ex, ey] = [to[0] - from[0], to[1] - from[1]];
+		return ((turn > 0 ? -1 : 1) * (ex * (y - from[1]) - ey * (x - from[0]))) / Math.hypot(ex, ey);
+	};
+	const [one, two] = [off(at[(corner + n - 1) % n], at[corner]), off(at[corner], at[(corner + 1) % n])];
+	if (!isIn && one >= 0 && two >= 0) return Math.max(one, two);
+	if (isIn && one <= 0 && two <= 0) return Math.min(one, two);
+	return plain;
+}
+/** The distance a line along a shape is drawn by. */
+const LINE_FAR = {
+	rectangle: (x, y, hw, hh) => Math.max(Math.abs(x) - hw, Math.abs(y) - hh),
+	star: (x, y, hw, hh) => farFromCorners(STAR, x, y, hw, hh),
+	heart: (x, y, hw, hh) => farFromCorners(HEART, x, y, hw, hh),
+};
 const ALIGN = { inside: -1, center: 0, outside: 1 };
 
 /**
@@ -480,7 +551,8 @@ define({}, (p, masks, unit) => {
 					else cover = 1 - smoothstep(-soft / 2, soft / 2, d);
 					const wide = (s.strokeWidth ?? 0) * LINE * unit;
 					if (wide > 0) {
-						const stroke = clamp01(wide / 2 + 0.5 - Math.abs(d - ((ALIGN[s.strokeAlign] ?? 0) * wide) / 2));
+						const along = LINE_FAR[m.kind] ? LINE_FAR[m.kind](lx, ly, hw, hh) : d;
+						const stroke = clamp01(wide / 2 + 0.5 - Math.abs(along - ((ALIGN[s.strokeAlign] ?? 0) * wide) / 2));
 						const c = [1, 3, 5].map((i) => parseInt(s.strokeColor.slice(i, i + 2), 16) / 255);
 						for (let k = 0; k < 3; k++) line[k] = c[k] * stroke + line[k] * (1 - stroke);
 						line[3] = stroke + line[3] * (1 - stroke);
@@ -810,29 +882,45 @@ const ycc = (c) => {
 
 define({
 	// What is far enough from the screen's colour stays: see the README for how far a colour is.
-	"green-screen": (p, s) => {
+	"green-screen": (p, s, unit) => {
 		const screen = hex(s.color);
 		const k = ycc(screen);
 		const n = Math.max(k[1] * k[1] + k[2] * k[2], 1e-6);
+		/** A colour's chroma along the screen's and across it, and its luma. */
+		const parts = (c) => {
+			const q = ycc(c);
+			return [(q[1] * k[1] + q[2] * k[2]) / n, (q[2] * k[1] - q[1] * k[2]) / n, q[0]];
+		};
+		const cut = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+		const near = [0, 0, 0, 0];
+		const tap = [0, 0, 0, 0];
+		const begin = KEY_BASE + s.similarity / KEY_BEGIN;
+		const ramp = Math.max((s.softness / KEY_RAMP) * (KEY_END - begin), 1e-4);
 		return eachPixel(p, (x, y, o, i) => {
 			const a = p.d[i + 3];
 			o[0] = o[1] = o[2] = o[3] = 0;
 			if (a <= 0) return;
-			const c = [p.d[i] / a, p.d[i + 1] / a, p.d[i + 2] / a];
-			const q = ycc(c);
-			const along = (q[1] * k[1] + q[2] * k[2]) / n;
-			const across = (q[2] * k[1] - q[1] * k[2]) / n;
-			const far = KEY_GAIN * (1 - along + Math.sqrt(n) * (q[0] - k[0]) + Math.abs(across) / 2);
-			const stays = clamp01((far - s.similarity / KEY_BEGIN) / Math.max(s.softness / KEY_RAMP, 1e-4));
+			// What stays is judged on the softened picture: the mean of four places half a step away.
+			near.fill(0);
+			for (const [dx, dy] of [[1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+				between(p, x + 0.5 + dx * unit, y + 0.5 + dy * unit, tap);
+				for (let ch = 0; ch < 4; ch++) near[ch] += tap[ch] / 4;
+			}
+			const soft = near[3] > 0 ? parts([near[0] / near[3], near[1] / near[3], near[2] / near[3]]) : parts([0, 0, 0]);
+			const far = 1 - soft[0] + Math.sqrt(n) * (soft[2] - k[0]) + Math.abs(soft[1]) / 2;
+			const stays = clamp01((far - begin) / ramp);
 			if (s.showMask) {
 				o[0] = o[1] = o[2] = stays * a;
 				o[3] = a;
 				return;
 			}
-			// Green no brighter than the brighter of red and blue, by the share of "spill".
-			const most = Math.max(c[0], c[2]);
-			c[1] = Math.min(c[1], c[1] + (most - c[1]) * (s.spill / 100));
-			for (let ch = 0; ch < 3; ch++) o[ch] = clamp01(c[ch]) * a * stays;
+			// The screen's part of the pixel is taken out; with spill, as much as the colour leans to the screen's.
+			const c = [p.d[i] / a, p.d[i + 1] / a, p.d[i + 2] / a];
+			const [along, across] = parts(c);
+			const leans = Math.max(along + KEY_LEAN * cut(-across, 0, KEY_LEAN_MOST), 0) * cut((along - Math.abs(across) / KEY_WEDGE) / KEY_EDGE, 0, 1);
+			const out = cut(1 - stays + (leans - (1 - stays)) * (s.spill / 100), 0, 1);
+			const gain = stays / Math.max(1 - out, Math.min(stays, KEY_LEFT), 1e-6);
+			for (let ch = 0; ch < 3; ch++) o[ch] = cut(gain * (c[ch] - out * screen[ch]), 0, stays) * a;
 			o[3] = a * stays;
 		});
 	},

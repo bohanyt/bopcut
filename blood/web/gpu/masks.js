@@ -159,13 +159,16 @@ export class Shapes {
 	}
 }
 
+/** How many steps of a text mask's `fontSize` make the layer's height. */
+export const TEXT_STEPS = 90;
+
 /** Room around a drawn shape, so that its distance is known past its own edge. */
 const ROOM = 4;
 
 const DRAWN = {
-	/** A text: `fontSize` is a share of the layer's height, as for a text on the canvas. */
+	/** A text: one step of `fontSize` is a ninetieth of the layer's height (measured). */
 	text(s, layerWidth, layerHeight) {
-		const size = Math.max(1, ((s.fontSize ?? 15) / 100) * layerHeight * (s.scale ?? 1));
+		const size = Math.max(1, ((s.fontSize ?? 15) / TEXT_STEPS) * layerHeight * (s.scale ?? 1));
 		// The CSS shorthand: style and weight where they are not the plain ones, the size, the family and a fallback.
 		const words = [`${size}px`, `${JSON.stringify(String(s.fontFamily ?? "Arial"))}, sans-serif`];
 		if (s.fontWeight === "bold") words.unshift("bold");
