@@ -78,7 +78,7 @@ priv fn Editor.track_items(s: Editor, id: str, at: i64) -> Vec<Item> {
     if known && s.scene().tracks.main.id != id {
         out.push(Item { key: "up", label: "Move track up", on: s.moves(id, true), does: .TrackUp })
         out.push(Item { key: "down", label: "Move track down", on: s.moves(id, false), does: .TrackDown })
-        out.push(Item { key: "remove", label: "Delete track", does: .RemoveTrack })
+        out.push(Item { key: "remove", label: "Remove track", does: .RemoveTrack })
     }
     out
 }

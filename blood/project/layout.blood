@@ -15,7 +15,7 @@ pub struct Layout {
 /// A field the file left out and `repaired` gave a value. `usual` is what the writer writes for that
 /// value: as long as it still does, the field stays out of the file.
 @derive(Eq, Show)
-priv struct Fill { name: u32, usual: str }
+priv struct Fill { name: u32, usual: str, derived: bool = false }
 
 priv const EXTRA: u32 = 256
 
@@ -28,7 +28,27 @@ priv const TAIL: str = "~tail"
 /// A field kept as it was. A field with a type is here too when its value is odd: `usual` is then what
 /// the writer writes for that value. As long as it still does, the value is as it was and `json` is written.
 @derive(Eq, Show)
-priv struct Extra { key: str, json: str, name: Option<u32>, usual: str }
+priv struct Extra {
+    key: str, json: str, name: Option<u32>, usual: str
+    /// `repaired` worked the value out from other places of the file.
+    derived: bool = false
+}
+
+/// From here on the values that `repaired` worked out are in the file, instead of what the file said there.
+priv fn write_down(mut layout: Layout) {
+    let order: Vec<u32> = []
+    for slot in layout.order {
+        let name = slot
+        if slot >= EXTRA {
+            let x = layout.extras[(slot - EXTRA).to_u64()]
+            if x.derived { name = x.name ?? slot }
+        }
+        order.push(name)
+    }
+    layout.order = move order
+    for x in mut layout.extras { if x.derived { x.name = .None; x.json = "" } }
+    layout.fills.retain({ f => !f.derived })
+}
 
 priv fn has_field(layout: Layout, name: u32) -> bool {
     layout.order.contains(name) || layout.extras.any({ x => x.name == .Some(name) })

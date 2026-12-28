@@ -320,3 +320,34 @@ test "the recorded projects are repaired as the old editor did" {
         std.test.assert_eq(pair.name, save(done.project), if pair.saved.is_empty() { pair.file } else { pair.saved })
     }
 }
+
+test "a file that needs nothing is opened as it is" {
+    for text in [samples.compact(samples.EMPTY), samples.long(3)] { assert save(open_first(text)?) == text }
+}
+
+test "a file is put right once" {
+    let files: Vec<str> = [with_clip("$CLIP,$CLIP"), empty_with("\"isMain\":true", "\"isMain\":false"), with_clip(CLIP).replace("\"duration\":0,", "")]
+    let twins = with_scene("{\"id\":\"s0\",\"isMain\":true,\"tracks\":{\"main\":{\"id\":\"t1\",\"type\":\"video\",\"elements\":[]}}}")
+    files.push(twins)
+    files.push(with_notes("{\"time\":5,\"author\":\"bot\",\"box\":{\"x\":1.5,\"y\":-0.1,\"width\":0.5,\"height\":0.5}},{\"note\":\"lost\"},7"))
+    files.push(with_clip(CLIP.replace("}", ",\"agentId\":\"a\",\"humanFields\":[\"start\",\"name\",\"start\"]}")))
+    for pair in samples.repair_pairs() { files.push(pair.file.clone()) }
+    for file in files {
+        let saved = save(open_first(file)?)
+        // The same file again, the saved one again, and the saved one as a writer opens it.
+        assert save(open_first(file)?) == saved && save(open_first(saved)?) == saved && save(open(saved)?) == saved
+        assert !repaired(open(saved)?, fresh()).changes_file()
+    }
+}
+
+test "a length that another scene decides is written, and what a field decides stays as it was" {
+    let inside = compound_scene("in", "{\"id\":\"n\",\"type\":\"image\",\"mediaId\":\"m\",\"startTime\":0,\"duration\":360000}")
+    let clip = "{\"id\":\"c\",\"type\":\"compound\",\"sceneId\":\"in\",\"startTime\":0,\"duration\":120000,\"trimStart\":120000,\"trimEnd\":600000,\"sourceDuration\":7}"
+    let text = with_scene(inside).replace("\"type\":\"video\",\"elements\":[],", "\"type\":\"video\",\"elements\":[$clip],")
+    let p = open_first(text)?
+    assert p.scenes[0].tracks.main.clips[0].trim_end.ticks == 120_000
+    assert save(p) == text.replace("\"trimEnd\":600000,\"sourceDuration\":7", "\"trimEnd\":120000,\"sourceDuration\":360000")
+    let bare = text.replace(",\"trimEnd\":600000,\"sourceDuration\":7", "")
+    assert save(open_first(bare)?) == text.replace("\"trimEnd\":600000,\"sourceDuration\":7", "\"trimEnd\":120000,\"sourceDuration\":360000")
+    for odd in [with_notes("{\"time\":1,\"author\":\"bot\"}"), with_clip(CLIP).replace("\"duration\":0,", "")] { assert save(open_first(odd)?) == odd }
+}

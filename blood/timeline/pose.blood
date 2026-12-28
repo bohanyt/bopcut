@@ -151,7 +151,8 @@ priv fn stand_alone(p: Poses, how: How, mut ids: Ids, mut c: project.Clip, begin
             if (c.params.number(path) ?? WAYS[n].usual) != x { c.params.set(path, .Number(x)) }
             continue
         }
-        let channels = same_way(p, old, from, n, times, goal) ?? .One(project.Channel { keys: straight_ways(mut ids, times, goal, WAYS[n].near) })
+        let same: Option<project.Channels> = if same_way(p, old, from, n, times, goal) is .Some(way) { .Some(own_channels(way.clone(), mut ids)) } else { .None }
+        let channels = same ?? .One(project.Channel { keys: straight_ways(mut ids, times, goal, WAYS[n].near) })
         if channels is .One(channel) { if !channel.keys.is_empty() && channel.keys[0].value is .Number(x) { c.params.set(path, .Number(x)) } }
         c.animations.push(project.Animation { path, channels: move channels })
     }

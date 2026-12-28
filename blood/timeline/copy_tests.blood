@@ -97,3 +97,47 @@ test "a piece of a multicam clip stays one on its own timeline" {
     let _ = p.apply_all(paste_into(p, "s", steady(), mut Ids.new("y"), taken, sec(8.0), Set.new())?)?
     assert p.scenes.len() == count + 1
 }
+
+test "clips that play at once on one track are copied to two" {
+    let s = scene_of("text t: w 1-3, v 2-4, u 4-5\nmain m: a 0-2")
+    let two = project_of(s.clone())
+    let _ = two.apply_all(duplicate(s, steady(), mut fresh(), ["w", "v", "u"])?)?
+    assert look(two.scenes[0]) == "text n4: n1 1-3, n3 4-5\ntext n5: n2 2-4\n${look(s)}"
+    let taken = copy(s, ["w", "v"])?
+    let later = project_of(s.clone())
+    let _ = later.apply_all(paste(s, steady(), mut fresh(), taken, sec(6.0))?)?
+    assert look(later.scenes[0]) == "text n3: n2 7-9\ntext t: w 1-3, v 2-4, u 4-5, n1 6-8\nmain m: a 0-2"
+}
+
+/// The ids of all keys of the scene.
+priv fn key_ids(s: project.Scene) -> Vec<str> {
+    let out: Vec<str> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips { for a in c.animations { a.each_channel { channel => for k in channel.keys { out.push(k.id.clone()) } } } }
+    }
+    out
+}
+
+priv fn all_different(ids: Vec<str>) -> bool {
+    let seen: Set<str> = Set.new()
+    for id in ids { if !seen.insert(id.clone()) { return false } }
+    true
+}
+
+test "a key is on one clip only" {
+    let s = scene_of("text t: w 1-2\nmain m: a 0-2, b 2-5")
+    let keys: Vec<project.Keyframe> = [project.Keyframe { id: "k1", time: sec(0.0), value: .Number(0.0) }, project.Keyframe { id: "k2", time: sec(2.0), value: .Number(-6.0) }]
+    s.tracks.main.clips[0].animations = [project.Animation { path: "volume", channels: .One(project.Channel { keys: move keys }) }]
+    for out in [
+        after(s, split(s, steady(), mut fresh(), ["a"], sec(1.0), .Both)?)?, after(s, duplicate(s, steady(), mut fresh(), ["a"])?)?
+        after(s, paste(s, steady(), mut fresh(), copy(s, ["a"])?, sec(8.0))?)?, after(s, take_out_sound(s, steady(), mut fresh(), ["a"])?)?
+    ] {
+        let ids = key_ids(out)
+        assert ids.len() == 4 && all_different(ids) && ids.contains("k1") && ids.contains("k2")
+    }
+    // The first part keeps its keys, and so does a clip that only gets shorter.
+    let cut = after(s, split(s, steady(), mut fresh(), ["a"], sec(1.0), .Both)?)?
+    assert cut.tracks.main.clips[0].animations[0].channels is .One(first) && first.keys[0].id == "k1" && first.keys[1].id == "k2"
+    assert key_ids(after(s, split(s, steady(), mut fresh(), ["a"], sec(1.0), .Right)?)?) == ["k1", "k2"]
+}

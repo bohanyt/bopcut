@@ -77,9 +77,9 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - An edit costs one clip, not a copy of the project. Inserting or removing also shifts the clips after it on that track. Adding, removing or moving a track costs nothing later: the place of a clip is kept by its track's id.
 - `changed` on a scene, track and clip is the `revision` of its last change. A view compares it to see what to draw again.
 - Edits don't check editing rules. Overlaps, snapping and ripple belong in a package on top.
-- `open_first(text)` opens a file no log has opened before. When `repaired` finds something, the file is written out with all of it and that text is opened. So the project is exactly what its text says, and a writer that loads the log's text has what the log has, without a repair of its own.
+- `open_first(text)` opens a file no log has opened before. When `repaired` finds something, the file is written out with it and that text is opened. So the project is exactly what its text says, and a writer that loads the log's text has what the log has, without a repair of its own.
 - `repaired(p, fresh)` works on what `open` gives and gives the project the editor always had after opening that file, with a list of what it did. `open` itself only reads.
-- A repair is `Assumed` when it fills in or reads differently what the file says (settings left out, a frame rate of 0, a length, a note's box pulled into the picture). The file keeps its own text there until that value changes, so opening and saving still writes the same bytes. `Changed`, `Removed` and `Added` repairs change the file: an id that is there twice, a note without a time, a link to a clip that is gone, keys of a followed setting made again, a main scene made. `Repaired.changes_file()` says which it was. `open_first` writes the assumed values too: the old editor also does when it saves.
+- A repair is `Assumed` when it fills in or reads differently what the file says (settings left out, a frame rate of 0, a length, a note's box pulled into the picture). The file keeps its own text there until that value changes, so opening and saving still writes the same bytes. `Changed`, `Removed` and `Added` repairs change the file: an id that is there twice, a note without a time, a link to a clip that is gone, keys of a followed setting made again, a main scene made. `Repaired.changes_file()` says which it was. `open_first` also writes the assumed values that other places of the file decide: the length of a compound clip, and that a second main scene is none.
 - The places in the list are those of the file as it was opened. `fresh` hands in what the package can't make by itself: an id for a new scene and track, and the time now.
 - `open` lets through what the editor let through: no settings or scenes, two things with one id, a clip without its source (kept as `.Other`), an old bookmark that is only a number. It still refuses a value of the wrong kind, with its place.
 
@@ -244,6 +244,8 @@ To measure natively (`speed_tests.blood` needs Clang): `Client.run` of a one-cli
 ## The module of one project: `core` and `web/host`
 
 `core.Session` holds one project as a writer (`project.Client`) or as the log (`project.Log`). A host outside wasm memory sends a call and reads the answer; it never reaches into the project. `core/exports.blood` is the module: `core_open`, `core_call(handle, bytes)`, `core_answer(handle, room)`, `core_close`, `core_format`.
+
+A log puts a file right once, when it opens it before any step (`project.open_first`), and so does a tool alone. A writer gets its text from the log and opens it as it is, and so does a log that opens its own save. A repair made later, in one copy only, would leave that copy with other lengths and keys than the rest.
 
 ### Calls and answers, format 1
 

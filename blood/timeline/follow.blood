@@ -88,6 +88,7 @@ priv fn follow_words(s: project.Scene, how: How, mut ids: Ids, mut w: Work, i: u
             copy.id = id.clone()
             copy.agent_id = .None
             copy.human_fields = .None
+            own_keys(mut copy, mut ids)
             at = put_new(mut w, move copy, w.pieces[i].row)
             w.pieces[at].cut_from = .Some(i)
             w.pieces[at].touched = false
@@ -196,6 +197,11 @@ priv fn follow_cut(s: project.Scene, how: How, mut w: Work, i: u64, j: u64) {
                 }
             }
         }
+    }
+    if before is .Some(k) && !before_same {
+        let was = old_clip(s, w, k).to_owned()
+        let shows = whole_clip(s, w, from[from.len() - 1])
+        change(s, mut w, i) { mut x => take_look(mut x, was, shows, how.frame()) { path => is_guarded(how) && is_set_by_person(c, path) } }
     }
     let speed = Speed.of(clip_of(s, w, i).retime)
     if start < tempo.Time.ZERO {

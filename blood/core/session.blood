@@ -249,11 +249,22 @@ priv fn body_text(body: [u8]) -> str fails { Wrong } {
     std.text.from_utf8_slice(body) catch { std.Malformed { .. } => fail Wrong { why: "what follows the first line is not UTF-8 text" } }
 }
 
+/// A file is put right once, by the log or by a tool alone, before its first step. Every other text comes
+/// from a log that did so, and is taken as it is: so all copies hold the same project.
+priv fn opened(ask: Ask, text: str) -> project.Project fails { project.Damage } {
+    let is_first = match ask.role {
+        "log" => ask.last == 0 && ask.answered.is_empty(),
+        "alone" => ask.next <= 1,
+        _ => false,
+    }
+    if is_first { project.open_first(text)? } else { project.open(text)? }
+}
+
 priv fn Session.open(mut s: Session, ask: Ask, body: [u8]) {
     s.writer = .None
     s.log = .None
     let text = body_text(body) catch { _wrong => { s.put(failed("damage", "this is not a project file: it is not UTF-8 text")); return } }
-    let p = project.open(text) catch { damage => { s.put(failed("damage", damage.message())); return } }
+    let p = opened(ask, text) catch { damage => { s.put(failed("damage", damage.message())); return } }
     match ask.role {
         "writer" => {
             if ask.writer.is_empty() { s.put(failed("call", "a writer needs a name: \"writer\" is missing")); return }

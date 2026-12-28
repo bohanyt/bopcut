@@ -106,5 +106,5 @@ fn Editor.move_track(mut s: Editor, track: str, up: bool) {
 
 fn Editor.remove_track(mut s: Editor, track: str) {
     let edits = try timeline.remove_track(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, track)
-    s.settle("Delete track", move edits)
+    s.settle("Remove track", move edits)
 }

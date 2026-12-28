@@ -137,3 +137,45 @@ test "an agent's edits leave a clip on the track a person chose, and locked clip
     s.tracks.main.clips[0].locked = true
     assert (try release(s, ["a"], .None)) is .Err(.Locked)
 }
+
+test "what a person set is still theirs when the file is opened again" {
+    let p = project_of(agents())
+    let ids = fresh()
+    let _ = p.apply_all(move_clips(p.scenes[0], steady(), mut ids, ["d"], sec(8.0), .None)?)?
+    let _ = p.apply_all(move_clips(p.scenes[0], steady(), mut ids, ["p"], sec(0.0), .Some(.New { at: .First }))?)?
+    let _ = p.apply_all(trim_end(p.scenes[0], steady(), mut ids, ["a"], sec(-1.0))?)?
+    let key = project.Keyframe { id: "k", time: sec(0.0), value: .Number(0.5) }
+    let fade: project.Channels = .One(project.Channel { keys: [move key] })
+    let settings = claimed(p, [
+        param("a", "opacity", 0.6), project.Edit.set_param("s", "c", "content", .Some(.Text("one three")))
+        project.Edit.set_clip("s", "b", .Animation(project.AnimationChange { path: "opacity", channels: .Some(move fade) }))
+    ])
+    let _ = p.apply_all(move settings)?
+    let theirs = marks(p.scenes[0])
+    for mark in ["d: start", "p: track", "a: duration params.opacity", "c: caption", "b: keyframes.opacity"] { assert theirs.contains(mark) }
+    let once = project.open_first(project.save(p))?
+    let twice = project.open_first(project.save(once))?
+    let agent = How { by: .Agent, ..steady() }
+    for q in [once, twice] {
+        let s = q.scenes[0].clone()
+        assert marks(s) == theirs
+        let moved = try move_clips(s, agent, mut fresh(), ["d"], sec(1.0), .None)
+        assert moved.err() == .Some(.Persons { clip: "d", fields: ["start"] })
+        let shorter = try trim_end(s, agent, mut fresh(), ["a"], sec(-0.5))
+        assert shorter.err() == .Some(.Persons { clip: "a", fields: ["duration"] })
+        let left = keep_persons(q, [
+            param("a", "opacity", 0.9), project.Edit.set_param("s", "c", "content", .Some(.Text("two")))
+            project.Edit.set_clip("s", "b", .Animation(project.AnimationChange { path: "opacity", channels: .None }))
+            project.Edit.move_clip("s", "p", "m", .None)
+        ])
+        assert left.edits.is_empty() && left.kept.len() == 4
+    }
+}
+
+test "every kind of mark stays in the file" {
+    let p = project_of(agents())
+    let all: Vec<str> = ["angle", "caption", "duration", "keyframes.opacity", "params.opacity", "retime", "start", "track", "trimStart"]
+    p.scenes[0].tracks.main.clips[0].human_fields = .Some(all.clone())
+    let q = project.open_first(project.save(p))?
+    assert q.scenes[0].tracks.main.clips[0].human_fields == .Some(all)
+}

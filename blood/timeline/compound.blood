@@ -215,6 +215,7 @@ pub fn open_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
             drop_links(mut new, { id => there.contains(id) })
             if is_shown && t.muted { new.params.set("muted", .Flag(true)) }
             if as_sound { if new.media() is .Some(media) { new.content = .Sound(media.to_owned()) } else { continue } }
+            own_keys(mut new, mut ids)
             fresh.push(move new)
         }
         let came: Option<str> = if is_shown { .Some(own.id.clone()) } else if inner.origin is .Some(o) { o.sources.text(t.id) } else { .None }
@@ -381,6 +382,7 @@ priv fn own_track(p: project.Project, from: Insides, mut ids: Ids, mut t: projec
     for c in mut t.clips {
         c.agent_id = .None
         c.human_fields = .None
+        own_keys(mut c, mut ids)
         own_inside(p, from, mut ids, mut c, mut copies, mut scenes)
     }
 }

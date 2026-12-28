@@ -115,6 +115,22 @@ priv fn shift_keys(mut c: project.Clip, by: tempo.Time) {
     }
 }
 
+/// New ids for the keys of a copy or a part of another clip: a key is on one clip only. A setting that follows
+/// another one has the keys of that, with their ids.
+priv fn own_keys(mut c: project.Clip, mut ids: Ids) {
+    for a in mut c.animations {
+        let channels = std.mem.replace(mut a.channels, .Json(""))
+        a.channels = own_channels(move channels, mut ids)
+    }
+}
+
+priv fn own_channels(move channels: project.Channels, mut ids: Ids) -> project.Channels {
+    change_channels(move channels) { move channel =>
+        if channel.follow.is_none() { for key in mut channel.keys { key.id = new_id(mut ids) { _ => false } } }
+        channel
+    }
+}
+
 priv fn change_channels(move channels: project.Channels, f: (move project.Channel) -> project.Channel) -> project.Channels {
     match move channels {
         .One(channel) => .One(f(move channel)),
@@ -193,6 +209,7 @@ priv fn cut_in_two(s: project.Scene, mut w: Work, mut ids: Ids, i: u64, at: temp
     right.trim_start = middle
     stop_fade(mut right, "fadeIn")
     shift_keys(mut right, by)
+    own_keys(mut right, mut ids)
     let new = put_new(mut w, move right, w.pieces[i].row)
     w.pieces[new].placed = false
     w.pieces[new].asked = true
