@@ -11,7 +11,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let sheet = sheet_of(ask)?
     let key = field_text(ask, "key")? ?? ""
     let ids = movable(s, picked(ask, s)?)
-    if ids.is_empty() { fail stop(sheet.say("Select a clip first.", "Pilih klipnya dulu.")) }
+    if ids.is_empty() { fail sheet.nothing_picked() }
     let at = playhead(ask)?
     if key == "before" || key == "after" {
         let v = feature.Values.new()
@@ -52,7 +52,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             for id in ids {
                 let c = s.clip(id) ?? continue
                 let times = hit_times(c)
-                times.push(here(c, at) ?? fail stop(sheet.say("Put the playhead over the clip.", "Taruh playhead di atas klipnya.")))
+                times.push(here(c, at) ?? fail sheet.stop("Put the playhead over the clip.", "Taruh playhead di atas klipnya."))
                 hits_at(mut t, s, c, times, shake_now(c).1)?
             }
             t.done("Shake")
@@ -105,7 +105,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let given = std.text.from_utf8_lossy(body)
     let value = given.trim().clone()
     let ids = movable(s, picked(ask, s)?)
-    if ids.is_empty() { fail stop(sheet.say("Select a clip first.", "Pilih klipnya dulu.")) }
+    if ids.is_empty() { fail sheet.nothing_picked() }
     let at = playhead(ask)?
     sheet.need_free(s, ids)?
     let t = turn_of(p)
@@ -160,7 +160,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
                 let (name, far, round) = loop_now(s, c) ?? continue
                 let one = for_clips(s, [id.clone()])
                 one.text("how", name)
-                one.json("amount", exact(if key == "loopFar" { sheet.typed_number(value, sway_slider(name).scale)? } else { far }))
+                one.json("amount", exact(if key == "loopFar" { std.f64.clamp(sheet.typed_number(value, 1.0)?, sway_slider(name).least, sway_slider(name).most * 10.0) / sway_slider(name).scale } else { far }))
                 one.json("seconds", exact(if key == "loopTime" { std.f64.clamp(sheet.typed_number(value, 1.0)?, 0.1, 600.0) } else { round }))
                 t.send("sway", one)?
             }
@@ -168,18 +168,18 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         }
         "curve" => {
             let c = s.clip(ids[0]) ?? return .Unknown
-            let time = here(c, at) ?? return t.done("Ease")
+            let time = here(c, at) ?? return t.done("Easing")
             let paths: Vec<str> = []
             for a in c.animations {
                 let f = find_setting(s, c, a.path) ?? continue
                 if !f.is_choice && !follows_other(lanes_of(c, f)) && has_key(p, c, f, time) && !(f.is_color && value == "bounce") { paths.push(a.path.clone()) }
             }
-            if paths.is_empty() { return t.done("Ease") }
+            if paths.is_empty() { return t.done("Easing") }
             v.json("set", names_json(paths))
             v.json("at", exact(time.to_seconds()))
             v.text("ease", value)
             t.send("ease", v)?
-            return t.done("Ease")
+            return t.done("Easing")
         }
         "repeat" => {
             for id in ids {
@@ -197,7 +197,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
             if value == "hit" {
                 for id in ids {
                     let c = s.clip(id) ?? continue
-                    let time = here(c, at) ?? fail stop(sheet.say("Put the playhead over the clip.", "Taruh playhead di atas klipnya."))
+                    let time = here(c, at) ?? fail sheet.stop("Put the playhead over the clip.", "Taruh playhead di atas klipnya.")
                     let one = for_clips(s, [id.clone()])
                     one.text("kind", "hit")
                     one.json("at", exact(time.to_seconds()))
@@ -208,6 +208,36 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
             v.text("kind", value)
             t.send("shake", v)?
             return t.done("Shake")
+        }
+        "shutter" => {
+            let one = feature.Values.new()
+            one.json("shutter", exact(std.f64.clamp(sheet.typed_number(value, 1.0)?, 1.0, 360.0)))
+            t.send("blur", one)?
+            return t.done("Motion blur")
+        }
+        "held" => {
+            // "As in a video" is only there to show what it has.
+            if value == "video" { return t.done("Handheld camera") }
+            for id in ids {
+                let c = s.clip(id) ?? continue
+                if held_now(c) == value { continue }
+                let one = for_clips(s, [id.clone()])
+                one.text("like", value)
+                if value == "jolt" { one.json("at", exact((here(c, at) ?? fail sheet.stop("Put the playhead over the clip.", "Taruh playhead di atas klipnya.")).to_seconds())) }
+                t.send("held", one)?
+            }
+            return t.done("Handheld camera")
+        }
+        "heldFar" => {
+            let x = std.f64.clamp(sheet.typed_number(value, HELD_STRENGTH.scale)?, 0.0, 2.0)
+            for id in ids {
+                let c = s.clip(id) ?? continue
+                if held_now(c) == "none" { continue }
+                let one = for_clips(s, [id.clone()])
+                one.json("strength", exact(x))
+                t.send("held", one)?
+            }
+            return t.done("Handheld camera")
         }
         "shakeFar" | "shakeOften" => {
             for id in ids {
@@ -275,7 +305,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     }
     let now = setting_now(p, s, ids, key, at) ?? return .Unknown
     t.set(sheet, p, s, ids, key, at, typed_value(sheet, value, slider_of(key, now.limits, false).scale)?)?
-    t.done("Set ${label_for(key).0.lower()}")
+    t.done(step_for(key))
 }
 
 /// What was typed for a setting: a color, or a number as the page shows it.

@@ -14,12 +14,10 @@ pub fn tabs(kind: Kind) -> Vec<Tab> {
         tab(.Bin, "media", "Media")
         tab(.Bin, "sound", "Sounds")
         tab(.Bin, "text", "Text")
-        tab(.Bin, "stickers", "Stickers")
         tab(.Bin, "looks", "Effects")
     ]
     if kind == .CapCut || kind == .Filmora { out.push(tab(.Bin, "transitions", "Transitions")) }
     out.push(tab(.Bin, "scenes", "Scenes"))
-    out.push(tab(.Bin, "setup", "Setup"))
     // Beside the preview a tab is only there while its panel has parts for what is selected.
     out.push(tab(.Settings, "text", "Text"))
     out.push(tab(.Settings, "place", "Transform"))
@@ -30,8 +28,14 @@ pub fn tabs(kind: Kind) -> Vec<Tab> {
     out
 }
 
-/// Whether some tab is of this feature.
-pub fn is_feature(feature: str) -> bool { tabs(.CapCut).any({ one => one.feature == feature }) }
+/// The feature that stands in the panel of another, for few tabs: moments are found under the files, and the quick
+/// tools for a clip are a folded line over its settings, whichever tab is open.
+pub fn guest_of(place: Place, feature: str) -> Option<str> {
+    if place == .Settings || (place == .Bin && feature == "media") { .Some("moments") } else { .None }
+}
+
+/// Whether this feature has a tab, or stands in one.
+pub fn is_feature(feature: str) -> bool { feature == "moments" || tabs(.CapCut).any({ one => one.feature == feature }) }
 
 /// Which of these tabs is the open one, by its feature: a style can have more tabs than another, so its number
 /// says nothing. Transitions are with the effects where they have no tab of their own.

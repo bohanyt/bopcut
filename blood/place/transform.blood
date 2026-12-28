@@ -30,6 +30,7 @@ priv fn set_place(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
         }
         if feature.has(ask, "width") || feature.has(ask, "height") {
             let body = need_body(w, c)?
+            need_size(c, to, time_for(w, c))?
             let across: Option<f64> = if length_in(ask, "width", w.canvas.width)? is .Some(x) { .Some(x / (body.width * abs(to.scale_x))) } else { .None }
             let down: Option<f64> = if length_in(ask, "height", w.canvas.height)? is .Some(x) { .Some(x / (body.height * abs(to.scale_y))) } else { .None }
             to.scale_x *= across ?? down ?? 1.0
@@ -83,7 +84,7 @@ priv fn reset(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
 }
 
 priv fn need_no_point(c: project.Clip) fails { animation.Stop } {
-    if c.links.attached is .Some(a) && a.offset.is_some() { fail animation.stop("\"${c.id}\" stays by a point of a video. Send place.detach for it first.") }
+    if c.links.attached is .Some(a) && a.offset.is_some() { fail animation.stop("\"${c.id}\" stays by a point of a video. Send place.detach for it first.").told("This clip stays by a point of a video. Let it go first.", "Klip ini menempel pada titik di video. Lepaskan dulu.") }
 }
 
 priv fn is_place(path: str) -> bool { path.starts_with("transform.") }
@@ -145,7 +146,7 @@ priv fn spread(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     need_flat(w, "Send place.set with \"x\", \"y\" and \"z\".")?
     let gap = far_in(ask, "gap")?
     let count = w.ids.len()
-    if count < 2 || (gap.is_none() && count < 3) { fail animation.stop(if gap.is_none() { "Send three \"clips\" or more, or two with \"gap\" in pixels." } else { "Send two \"clips\" or more." }) }
+    if count < 2 || (gap.is_none() && count < 3) { fail animation.stop(if gap.is_none() { "Send three \"clips\" or more, or two with \"gap\" in pixels." } else { "Send two \"clips\" or more." }).told("Select three clips or more.", "Pilih tiga klip atau lebih.") }
     let places: Vec<picture.Place> = [place_now(w, nth_clip(w, i)) for i in 0..count]
     let spans: Vec<(u64, f64, f64)> = []
     for i in 0..count {
@@ -166,7 +167,7 @@ priv fn spread(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     }
     let v = feature.Values.new()
     v.number("gap", room)
-    placed_step(ask, p, w, "Spread clips", seated(w, goals)?, v)?
+    placed_step(ask, p, w, "Distribute clips", seated(w, goals)?, v)?
 }
 
 /// The whole clip in the frame, as large as goes.
@@ -203,9 +204,9 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let parts: Vec<str> = []
     for i in 0..w.ids.len() {
         let c = nth_clip(w, i)
-        if !(c.content is .Video(_) | .Image(_)) { fail animation.stop("Only a photo or a video fills the frame, and \"${c.id}\" is a ${c.content.kind()}. Send place.set with \"width\" for it.") }
-        if c.links.attached is .Some(_) { fail animation.stop("\"${c.id}\" goes with another clip. Send place.detach first, or fill the frame with that clip.") }
-        if timeline.stilled(c).animations.any({ a => a.path == "transform.rotate" && moves(a) }) { fail animation.stop(turns_line(c.id)) }
+        if !(c.content is .Video(_) | .Image(_)) { fail animation.stop("Only a photo or a video fills the frame, and \"${c.id}\" is a ${c.content.kind()}. Send place.set with \"width\" for it.").told("Only a photo or a video fills the frame. Select one of those.", "Hanya foto atau video yang bisa memenuhi frame. Pilih salah satunya.") }
+        if c.links.attached is .Some(_) { fail animation.stop("\"${c.id}\" goes with another clip. Send place.detach first, or fill the frame with that clip.").told("This clip goes along with another one. Select that one, or let this one go first.", "Klip ini ikut klip lain. Pilih klip itu, atau lepaskan dulu yang ini.") }
+        if timeline.stilled(c).animations.any({ a => a.path == "transform.rotate" && moves(a) }) { fail animation.stop(turns_line(c.id)).told("This clip turns by keyframes, which would show a bar. Remove those of Turn first.", "Klip ini berputar dengan keyframe, jadi pinggirnya akan kosong. Hapus keyframe Putar dulu.") }
         let body = need_body(w, c)?
         let held = held_part(c, project.Size { width: body.whole_width, height: body.whole_height }, w.canvas)
         let part = if named is .Some(name) { part_named(name) ?? held } else { held }
@@ -218,7 +219,7 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             parts.push(name_of_part(part))
             continue
         }
-        if body.shows.right <= body.shows.left || body.shows.bottom <= body.shows.top { fail animation.stop("Nothing of \"${c.id}\" shows. Send place.crop with \"off\":true first.") }
+        if body.shows.right <= body.shows.left || body.shows.bottom <= body.shows.top { fail animation.stop("Nothing of \"${c.id}\" shows. Send place.crop with \"off\":true first.").told("Everything of this clip is cut off. Take its crop off first.", "Seluruh klip ini terpotong. Lepaskan crop-nya dulu.") }
         let filled = filling(c, body, w.canvas, (fx - 0.5) * body.whole_width, (fy - 0.5) * body.whole_height)
         let now = timeline.own_at(w.s, at_largest(timeline.stilled(c), 0.0), c.start)
         let to = picture.Place { x: filled.x, y: filled.y, scale_x: now.scale_x * filled.times, scale_y: now.scale_y * filled.times, turn: now.turn }
@@ -384,11 +385,11 @@ priv fn cut_sides(ask: std.json.DocNode, mut c: project.Clip) fails { animation.
     let top = animation.number_in(ask, "top", 0.0, 0.99)? ?? (was.top + 0.5)
     let right = animation.number_in(ask, "right", 0.0, 0.99)? ?? (0.5 - was.right)
     let bottom = animation.number_in(ask, "bottom", 0.0, 0.99)? ?? (0.5 - was.bottom)
-    if left + right > 0.99 || top + bottom > 0.99 { fail animation.stop("That leaves nothing of \"${c.id}\". \"left\" and \"right\" together, and \"top\" and \"bottom\" together, are at most 0.99.") }
+    if left + right > 0.99 || top + bottom > 0.99 { fail animation.stop("That leaves nothing of \"${c.id}\". \"left\" and \"right\" together, and \"top\" and \"bottom\" together, are at most 0.99.").told("This would cut everything off. Leave some of the picture.", "Ini memotong semuanya. Sisakan sebagian gambarnya.") }
     if n is .Some(i) {
-        if window_of(c).is_some() { fail animation.stop("\"${c.id}\" moves behind a half of the frame, so its sides are never the same. Send place.fill with \"part\":\"whole\" first, or place.crop with \"off\":true.") }
+        if window_of(c).is_some() { fail animation.stop("\"${c.id}\" moves behind a half of the frame, so its sides are never the same. Send place.fill with \"part\":\"whole\" first, or place.crop with \"off\":true.").told("This clip moves inside a half of the frame. Fill the whole frame first.", "Klip ini bergerak di setengah frame. Penuhi seluruh frame dulu.") }
         let prefix = "masks.${c.masks[i].id}."
-        if c.animations.any({ a => a.path.starts_with(prefix) }) { fail animation.stop("The crop of \"${c.id}\" has keyframes. Send animation.set with \"at\" for one of them, or place.crop with \"off\":true first.") }
+        if c.animations.any({ a => a.path.starts_with(prefix) }) { fail animation.stop("The crop of \"${c.id}\" has keyframes. Send animation.set with \"at\" for one of them, or place.crop with \"off\":true first.").told("The crop of this clip has keyframes. Take its crop off first.", "Crop klip ini punya keyframe. Lepaskan crop-nya dulu.") }
     }
     set_crop(mut c, Box4 { left: left - 0.5, top: top - 0.5, right: 0.5 - right, bottom: 0.5 - bottom })
 }

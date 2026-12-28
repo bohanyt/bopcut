@@ -35,7 +35,7 @@ priv fn names_in(list: str) -> Vec<str> {
 priv fn own_names(p: project.Project) -> Vec<str> { names_in(p.data.text(NAMES) ?? "") }
 
 /// What the engine is told before it listens: the list first, as it takes about 60 words of them, then the names in the
-/// other texts. Measured on 100 Indonesian sentences (`check/speech`): 148 of 170 names right with it, about 103 without.
+/// other texts. Measured on 100 Indonesian sentences (`check/speech`): 148 of 170 names right with it, 105 without.
 priv fn names_known(p: project.Project) -> Vec<str> {
     let out = own_names(p)
     for name in names_written(p) { if !out.any({ x => key_of(x) == key_of(name) }) { out.push(name.clone()) } }

@@ -1,0 +1,54 @@
+/// A clip as if somebody held the camera that films it: calm hands, walking, running, or one jolt. `picture` works the
+/// movement out; here it is only said which one.
+namespace animation
+
+priv const HELD_LIKE: [(str, str, str); 5] = [("none", "Not at all", "Tidak"), ("calm", "Calm hands", "Tangan tenang"), ("walk", "Walking", "Sambil jalan"), ("run", "Running", "Sambil lari"), ("jolt", "One jolt", "Satu sentakan")]
+priv const HELD_STRENGTH: Slider = Slider { least: 0.0, most: 200.0, step: 5.0, unit: "%", scale: 100.0 }
+
+/// How the clip is held now, "none" when it isn't. One that was measured from a video is "video".
+priv fn held_now(c: project.Clip) -> str { c.params.text("held.like") ?? "none" }
+
+priv fn hold(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    for key in others_in(ask, ["like", "strength", "smooth", "at"]) { fail stop("animation.held has no \"${key}\". It has: like, strength, smooth, at.") }
+    let ids = free_clips(ask, s)?
+    let like = field_text(ask, "like")?
+    if like is .Some(way) { if !HELD_LIKE.any({ x => x.0 == way }) { fail stop("Nobody holds a camera like \"${way}\". \"like\" is one of: calm, walk, run, jolt, none.") } }
+    let strength = number_in(ask, "strength", 0.0, 2.0)?
+    let smooth = number_in(ask, "smooth", 0.0, 1.0)?
+    let when = number_in(ask, "at", 0.0, 1000000.0)?
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        need_shown(old)?
+        if old.content is .Graphic(kind) { if kind == "camera3d" { fail stop("\"${id}\" is a camera of a 3D scene. Send model.camera with \"held\".").told("This is a camera of the 3D scene. Hold it in the 3D tab.", "Ini kamera adegan 3D. Aturnya di tab 3D.") } }
+        let now = like.clone() ?? held_now(old)
+        if now == "none" && like.is_none() { fail stop("\"${id}\" isn't held by hand yet. Send \"like\" with calm, walk, run or jolt.") }
+        if when.is_some() && now != "jolt" { fail stop("\"at\" is the second of the clip a jolt comes at. Send it with \"like\":\"jolt\".") }
+        let new = old.to_owned()
+        if now == "none" {
+            for key in ["held.like", "held.strength", "held.smooth", "held.start", "held.curve"] { drop_param(mut new, key) }
+        } else {
+            if like.is_some() && now != held_now(old) {
+                for key in ["held.start", "held.curve"] { drop_param(mut new, key) }
+                new.params.set("held.like", .Text(now))
+            }
+            if when is .Some(at) { new.params.set("held.start", .Number(time_in(old, at)?.to_seconds())) }
+            if strength is .Some(x) { new.params.set("held.strength", .Number(x)) }
+            if smooth is .Some(x) { new.params.set("held.smooth", .Number(x)) }
+        }
+        add_changes(mut edits, s.id, old, new)
+    }
+    let v = feature.Values.new()
+    put_clips(mut v, ids)
+    step(ask, p, "Held by hand", move edits, v)?
+}
+
+priv fn held_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
+    let now = same_of(s, ids) { c => held_now(c) }
+    let ways = items_of(HELD_LIKE)
+    if now == "video" { ways.push(item("video", "As in a video", "Seperti di video")) }
+    sheet.choice("held", "Handheld camera", "Kamera di tangan", now, ways)
+    if now == "none" || now.is_empty() { return }
+    sheet.number("heldFar", "Handheld strength", "Kekuatan goyangan", same_number(s, ids) { c => c.params.number("held.strength") ?? 1.0 }, HELD_STRENGTH)
+}

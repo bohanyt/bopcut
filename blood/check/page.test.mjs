@@ -1,0 +1,79 @@
+// Small parts of the page that need no browser. Run: node --test check/page.test.mjs
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { boxesOf, cursorOf, held, inBox, isIn, pulled, turned } from "../web/box.js";
+import { folded } from "../web/look-first.js";
+import { inStyle } from "../web/names.js";
+
+test("the settings have the names of the style, and keep their keys", () => {
+	const parts = [{ kind: "number", key: "opacity", label: "How solid" }, { kind: "text", key: "scale", label: "Size" }, { kind: "number", key: "speed", label: "Speed" }];
+	const labels = (style, lang) => inStyle(style, lang, "place", parts).map(({ key, label }) => `${key} ${label}`).join();
+	assert.equal(labels("capcut", "en"), "opacity Opacity,scale Size,speed Speed");
+	assert.equal(labels("capcut", "id"), "opacity Opasitas,scale Size,speed Speed");
+	assert.equal(labels("bopcut", "en"), "opacity How solid,scale Size,speed Speed");
+	// One piece of a key can be anything, and a list has names for its items.
+	const [soft, cut] = inStyle("premiere-pro", "id", "looks", [
+		{ kind: "number", key: "masks.a1.feather", label: "Soft edge" },
+		{ kind: "choice", key: "cut", label: "Transition", items: [{ key: "crossfade", label: "Crossfade" }, { key: "wipe", label: "Wipe" }] },
+	]);
+	assert.equal([soft.label, cut.label, ...cut.items.map(({ label }) => label)].join(), "Mask Feather,Transition,Cross Dissolve,Wipe");
+});
+
+test("the turn handle stays in view", () => {
+	const preview = [960, 558];
+	assert.deepEqual(held([480, 30], preview), [480, 30]);
+	// A clip over the whole height: 10 points under the top, for a finger 16.
+	assert.deepEqual(held([480, 9 - 24], preview), [480, 10]);
+	assert.deepEqual(held([480, -15], preview, true), [480, 16]);
+	assert.deepEqual(held([480, -48], preview), [480, 10]);
+	assert.deepEqual(held([480, -49], preview), [480, -49]);
+	assert.deepEqual(held([-20, 300], preview), [10, 300]);
+});
+
+test("the box of a clip that is turned, and of one that is cut off too", () => {
+	const frame = [1920, 1080];
+	/** As `place` says it: the part of the picture that shows, turned, and the box around it. */
+	const said = ({ x, y, turn, width, height }, shows = [width, height]) => {
+		const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([right, down]) => turned([(right * shows[0]) / 2, (down * shows[1]) / 2], turn));
+		const [xs, ys] = [corners.map(([dx]) => x + dx), corners.map(([, dy]) => y + dy)];
+		const box = [Math.min(...xs) / 1920 + 0.5, Math.min(...ys) / 1080 + 0.5, Math.max(...xs) / 1920 + 0.5, Math.max(...ys) / 1080 + 0.5];
+		return JSON.stringify({ v: 1, ok: true, got: { placed: [{ clip: "a", turn, width, height, box }] } });
+	};
+	for (const [turn, shows] of [[0, [400, 300]], [30, [400, 300]], [30, [250, 300]], [-100, [400, 120]], [45, [400, 300]]]) {
+		const [box] = boxesOf(said({ x: 100, y: -50, turn, width: 400, height: 300 }, shows), frame);
+		const now = [box.x, box.y, box.width, box.height].map(Math.round);
+		assert.deepEqual(now, [100, -50, ...shows], `turned by ${turn}`);
+	}
+	assert.deepEqual(boxesOf("", frame), []);
+	// A clip of which nobody knows the size.
+	assert.deepEqual(boxesOf('{"got":{"placed":[{"clip":"a","x":0,"y":0,"turn":0}]}}', frame), []);
+});
+
+test("a place in a turned box, and the pointer over its handles", () => {
+	const box = { x: 0, y: 0, width: 200, height: 20, turn: 90 };
+	assert.equal(isIn([0, 90], box), true);
+	assert.equal(isIn([90, 0], box), false);
+	assert.deepEqual([[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]].map(([right, down]) => cursorOf(right, down, 0)), ["ew-resize", "nwse-resize", "ns-resize", "nesw-resize", "ew-resize", "nwse-resize"]);
+	assert.equal(cursorOf(1, 0, 90), "ns-resize");
+	assert.equal(cursorOf(1, 0, -90), "ns-resize");
+});
+
+test("a box in a picture is moved and pulled, also turned and outside of it", () => {
+	const near = (now, wanted) => now.forEach((value, i) => assert.ok(Math.abs(value - wanted[i]) < 1e-9, `${now} for ${wanted}`));
+	near(pulled([0.6, 0.1, 0.2, 0.3], null, [-0.2, 0.2]), [0.4, 0.3, 0.2, 0.3]);
+	near(pulled([0.6, 0.1, 0.2, 0.3], null, [0.5, 0]), [0.8, 0.1, 0.2, 0.3]);
+	near(pulled([0.6, 0.1, 0.2, 0.3], null, [0.5, 0], { loose: true }), [1.1, 0.1, 0.2, 0.3]);
+	near(pulled([0.2, 0.2, 0.4, 0.4], [-1, 0], [0.9, 0]), [0.59, 0.2, 0.01, 0.4]);
+	// Turned upright in a wide picture: its right side points down, and the side across stays where it is.
+	const how = { size: [1600, 900], turn: 90 };
+	const was = [0.4, 0.4, 0.2, 0.2];
+	const now = pulled(was, [1, 0], [0, 0.1], how);
+	near([now[2] * 1600], [0.2 * 1600 + 0.1 * 900]);
+	near(inBox(now, [-1, 0], how), inBox(was, [-1, 0], how));
+	near(inBox(now, [1, 0], how), [0.5, inBox(was, [1, 0], how)[1] + 0.1]);
+});
+
+test("three findings of a kind are one row, at the first", () => {
+	const list = [{ kind: "gap", from: 4 }, { kind: "flash", from: 2 }, { kind: "gap", from: 6 }, { kind: "gap", from: 9 }, { kind: "nobody knows", from: 1 }, { kind: "flash", from: 5 }];
+	assert.deepEqual(folded(list), [{ kind: "flash", from: 2, count: 1 }, { kind: "gap", from: 4, count: 3 }, { kind: "flash", from: 5, count: 1 }]);
+});

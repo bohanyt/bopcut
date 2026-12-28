@@ -159,7 +159,7 @@ test("a path leads to a file in an opened folder, and nowhere else", async (t) =
 	assert.equal(await refused("../closed/take 9.mp4"), `"../closed/take 9.mp4" is outside the folders the person opened. ${opened}`);
 	assert.equal(await refused(`${at.closed}/take 9.mp4`), `"${at.closed}/take 9.mp4" is outside the folders the person opened. ${opened}`);
 	assert.equal(await refused("take 2.mp4"), `There is no file "take 2.mp4". ${opened}`);
-	assert.match(await refused(at.footage), /is outside the folders/, "a folder is no file");
+	assert.match(await refused(at.footage), /is a folder\. media\.list with "folders":true/, "a folder is no file");
 	assert.match(await refused(""), /^"path" is where the file is/);
 	assert.match(await refused("take\0 1.mp4"), /^"path" is where the file is/);
 	// A link in an opened folder that leads out of it is outside.
@@ -239,7 +239,7 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 	// What is not in an opened folder stays out, and what is no video, picture or sound too.
 	assert.match(await one(agents, { do: "media.add", path: `${at.closed}/take 9.mp4` }), /^1 media\.add: ".*take 9\.mp4" is outside the folders the person opened\. The opened folders are: /);
 	assert.match(await one(agents, { do: "media.add", path: `${root}/my-files/project.json` }), /is outside the folders the person opened/);
-	assert.equal(await one(agents, { do: "media.add", path: "notes.txt" }), '1 media.add: "notes.txt" is no video, picture, sound or 3D model.');
+	assert.equal(await one(agents, { do: "media.add", path: "notes.txt" }), '1 media.add: "notes.txt" is no video, picture, sound, 3D model or file of colors.');
 	assert.equal(await one(agents, { do: "media.add", path: "logo.png" }), "1 media.add: ok media=logo name=logo.png kind=image width=512 height=512");
 	// Without ffprobe the caller says how long it is.
 	assert.match(await one(agents, { do: "media.add", path: "voice.wav" }), /^1 media\.add: The server can't read "voice\.wav": ffprobe of FFmpeg is not installed\. Send "duration"/);
@@ -287,10 +287,10 @@ test("words of a part of a recording join those that are there, and who asks lea
 	assert.match(await one(agents, { do: "media.words", media: "take-1", words: [], heard: [[0, 5]] }), /^1 media\.words: ok media=take-1 count=0/);
 	assert.deepEqual(await known(), [{}, { "take-1": [[0, 5]] }]);
 	assert.match(await one(agents, { do: "text.caption", clip: "take" }), /Nobody speaks in what was heard of "take-1", 0-5 s\./);
-	await one(agents, { do: "media.words", media: "take-1", words: [["So", 6, 6.2], ["this", 9, 9.4]], heard: [[5, 10]] });
+	await one(agents, { do: "media.words", media: "take-1", words: [["So", 6, 6.2, 0.41], ["this", 9, 9.4]], heard: [[5, 10]] });
 	// The same seconds once more: the word in them goes, the others stay. What a caller calls the earlier words is not taken.
 	await one(agents, { do: "media.words", media: "take-1", words: [["that", 9, 9.4]], heard: [[8, 12]], before: [["made up", 1, 2]] });
-	assert.deepEqual(await known(), [{ "take-1": [["So", 6, 6.2], ["that", 9, 9.4]] }, { "take-1": [[0, 12]] }]);
+	assert.deepEqual(await known(), [{ "take-1": [["So", 6, 6.2, 0.41], ["that", 9, 9.4]] }, { "take-1": [[0, 12]] }]);
 	assert.equal(outside.words("my-files", "take-1").length, 2);
 	await one(agents, { do: "media.words", media: "take-1", words: [["Whole", 1, 2]] });
 	assert.deepEqual(await known(), [{ "take-1": [["Whole", 1, 2]] }, {}]);
@@ -358,7 +358,7 @@ test("a page sends a file, brings one in and takes it out, and everybody hears t
 	// What is no video, picture or sound is refused, and leaves nothing behind.
 	const notes = await send("PUT", "?name=notes.txt", "words");
 	assert.deepEqual([notes[0], notes[1].kind], [422, "call"]);
-	assert.match(notes[1].why, /is no video, picture, sound or 3D model/);
+	assert.match(notes[1].why, /is no video, picture, sound, 3D model or file of colors/);
 	assert.deepEqual((await readdir(`${root}/my-files/media`)).sort(), ["take 1 (2).mp4", "take 1.mp4"]);
 	// Without ffprobe the page says how long it is.
 	assert.equal((await send("PUT", "?name=voice.wav", "sound"))[0], 422);
@@ -430,6 +430,19 @@ test("a 3D model comes into the bin, and a message about it is told what is in i
 	agents.wants.add("agent", "say: file, words", "a check");
 	const { fields } = await agents.givenTo("my-files", "agent.say", { media: "hero", mood: "glad" });
 	assert.deepEqual([fields.media, fields.mood, fields.file, fields.words], ["hero", "glad", { parts: ["Left_Arm"], animations: [] }, undefined]);
+});
+
+test("a file of colours comes into the bin, and is put on no track", TIME, async (t) => {
+	const { at, agents } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "Colours" }] });
+	await writeFile(`${at.footage}/warm.cube`, `TITLE "warm"\nLUT_3D_SIZE 2\n${"0 0 0\n".repeat(8)}`);
+	await writeFile(`${at.footage}/bad.cube`, "colours, somehow");
+	assert.equal(await one(agents, { do: "media.add", path: "warm.cube" }), "1 media.add: ok media=warm name=warm.cube kind=lut");
+	assert.match(await one(agents, { do: "media.add", path: "bad.cube" }), /"bad\.cube" can't be read as a file of colors\./);
+	assert.match(await one(agents, { do: "place", media: "warm", duration: 2 }), /"warm" is a file of colors: looks\.lut puts it on a clip\./);
+	await agents.tool("do", { ops: [{ do: "media.add", path: "take 1.mp4" }, { do: "place", media: "take-1", duration: 10, id: "take" }] });
+	assert.match(await one(agents, { do: "looks.lut", clip: "take", media: "warm", strength: 60 }), /^1 looks\.lut: ok/);
+	assert.match(await one(agents, { do: "media.remove", media: "warm" }), /The file "warm" is played by take\./);
 });
 
 test("a page gets what a message needs, and does it at its own seat", TIME, async (t) => {

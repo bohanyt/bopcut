@@ -124,17 +124,17 @@ priv fn clip_before(s: project.Scene, c: project.Clip) -> Option<str> {
 
 /// The edits that put the transition into the clip `clip`. There must be none yet.
 priv fn made(p: project.Project, s: project.Scene, clip: str, wish: Wish) -> Made fails { animation.Stop } {
-    let c = s.clip(clip) ?? fail animation.stop("There is no clip \"${clip}\".")
-    let at = s.find_clip(clip) ?? fail animation.stop("There is no clip \"${clip}\".")
-    let track = s.track_at(at.track) ?? fail animation.stop("There is no clip \"${clip}\".")
+    let c = s.clip(clip) ?? fail animation.stop("There is no clip \"${clip}\".").told("This clip is gone. Select another one.", "Klip ini sudah tidak ada. Pilih klip lain.")
+    let at = s.find_clip(clip) ?? fail animation.stop("There is no clip \"${clip}\".").told("This clip is gone. Select another one.", "Klip ini sudah tidak ada. Pilih klip lain.")
+    let track = s.track_at(at.track) ?? fail animation.stop("There is no clip \"${clip}\".").told("This clip is gone. Select another one.", "Klip ini sudah tidak ada. Pilih klip lain.")
     animation.need_shown(c)?
-    if c.links.transition_of.is_some() { fail animation.stop("\"${clip}\" is itself the part of a transition. Send the clip after the cut.") }
-    if c.hidden || track.hidden { fail animation.stop("\"${clip}\" is hidden, so nothing would be seen. Send a clip that shows.") }
+    if c.links.transition_of.is_some() { fail animation.stop("\"${clip}\" is itself the part of a transition. Send the clip after the cut.").told("This is a part of a transition. Select the clip after the cut.", "Ini bagian dari transisi. Pilih klip sesudah potongannya.") }
+    if c.hidden || track.hidden { fail animation.stop("\"${clip}\" is hidden, so nothing would be seen. Send a clip that shows.").told("This clip is hidden. Show it first.", "Klip ini disembunyikan. Tampilkan dulu.") }
     let grid = p.settings.fps.grid()
     let asked = std.num.max(std.f64.round(std.f64.min(wish.seconds, 5.0) * p.settings.fps.per_second()).to_i64(), 2)
     let room = grid.frame_at(c.duration.add(tempo.Time.TICK))
     let frames = std.num.min(asked, room)
-    if frames < 2 { fail animation.stop("\"${clip}\" is ${animation.sec(c.duration)} s long, too short for a transition: it needs two frames.") }
+    if frames < 2 { fail animation.stop("\"${clip}\" is ${animation.sec(c.duration)} s long, too short for a transition: it needs two frames.").told("This clip is too short for a transition. Make it longer first.", "Klip ini terlalu pendek untuk transisi. Panjangkan dulu.") }
     let first = grid.nearest_frame(c.start)
     let length = grid.start_of(first + frames).sub(grid.start_of(first)).min(c.duration)
     let out = if is_flash(wish.kind) { flash(p, s, c, track, wish, length) } else { continued(p, s, c, track, wish, length)? }

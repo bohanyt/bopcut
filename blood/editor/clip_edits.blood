@@ -40,42 +40,14 @@ fn Editor.set_speed(mut s: Editor, clip: str, rate: f64) {
     s.settle("Speed ${rate_text(rate)}", move edits)
 }
 
-// Backwards ---------------------------------------------------------------------------------------
-
-/// A copy of file `media` that the page has to make: the same, backwards. `clip` plays it then. The page
-/// answers with the `ticket`.
-@derive(Eq, Show, std.Json)
-pub struct Wish { pub ticket: u64, pub media: str, scene: str, clip: str }
-
-fn Editor.ask_reversed(mut s: Editor, id: str) {
+/// Plays a clip backwards, or forwards again. The package `place` knows how, and turns the sound that was taken out of
+/// a video around with it.
+fn Editor.turn_around(mut s: Editor, id: str) {
     let c = s.scene().clip(id) ?? return
-    let media = (c.media() ?? return).to_owned()
-    let note = s.fill("Reversing {1}", s.clip_name(c))
-    if s.wishes.any({ w => w.clip == id }) { return }
-    s.asked += 1
-    s.wishes.push(Wish { ticket: s.asked, media, scene: s.scene().id.clone(), clip: id.clone() })
-    s.note = note
-}
-
-priv fn Editor.wish(mut s: Editor, ticket: u64) -> Option<Wish> {
-    let i = s.wishes.find_index({ w => w.ticket == ticket })?
-    s.wishes.try_remove(i)
-}
-
-/// The backwards file is there. The clip can be gone by then, or its scene not be the open one.
-fn Editor.play_reversed(mut s: Editor, ticket: u64, move media: Media) {
-    let wish = s.wish(ticket) ?? return
-    let k = s.work.project.scene_index(wish.scene) ?? return
-    let id = media.id.clone()
-    s.files.insert(media.id.clone(), move media)
-    s.stale = true
-    s.note = ""
-    let edits = timeline.reverse(s.work.project.scenes[k], timeline.How.of(s.work.project), mut s.ids, wish.clip, id) catch { why => { s.note = why.message(); return } }
-    s.step(wish.scene, "Reverse", move edits) catch { why => s.note = why.message() }
-}
-
-fn Editor.not_reversed(mut s: Editor, ticket: u64, why: str) {
-    if s.wish(ticket).is_some() { s.note = s.fill("Can't reverse this: {1}", why) }
+    let on = !timeline.is_backwards(c)
+    let given = s.given("place.reverse")
+    let scene = std.json.encode(s.scene().id)
+    let _ = s.make("\"do\":\"place.reverse\",\"scene\":${scene},\"clip\":${std.json.encode(id)},\"on\":$on,\"lang\":\"${s.settings.tongue.key()}\"${given},\"mode\":\"forced\"", "") catch { no => { s.note = no.why.clone(); return } }
 }
 
 // Tracks ------------------------------------------------------------------------------------------

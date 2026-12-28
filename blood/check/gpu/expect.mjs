@@ -34,10 +34,14 @@ function sourceOf(l, canvas) {
 	if (s.frame) return drawn(s.frame);
 	const whole = source(s.name);
 	if (!s.crop) return whole;
-	const [x, y, w, h] = [s.crop[0] * whole.width, s.crop[1] * whole.height, s.crop[2] * whole.width, s.crop[3] * whole.height].map(Math.round);
+	void canvas;
+	return cutOut(whole, s.crop);
+}
+
+function cutOut(whole, crop) {
+	const [x, y, w, h] = [crop[0] * whole.width, crop[1] * whole.height, crop[2] * whole.width, crop[3] * whole.height].map(Math.round);
 	const part = blank(w, h);
 	for (let j = 0; j < h; j++) part.d.set(whole.d.subarray(((y + j) * whole.width + x) * 4, ((y + j) * whole.width + x + w) * 4), j * w * 4);
-	void canvas;
 	return part;
 }
 
@@ -151,7 +155,10 @@ function place(canvas, p, size, k, blend) {
 	const turn = (k.turn * Math.PI) / 180;
 	const cos = Math.cos(turn);
 	const sin = Math.sin(turn);
-	const whole = k.turn === 0 && k.x === 0 && k.y === 0 && w === canvas.width && h === canvas.height && p.width === canvas.width && p.height === canvas.height && k.scaleX > 0 && k.scaleY > 0;
+	// A picture as large as it is drawn, on whole pixels, keeps its own.
+	const left = cx - w / 2;
+	const top = cy - h / 2;
+	const whole = k.turn === 0 && w === p.width && h === p.height && Number.isInteger(left) && Number.isInteger(top);
 	const far = Math.hypot(w, h) / 2 + 2;
 	const s = [0, 0, 0, 0];
 	const one = [0, 0, 0, 0];
@@ -159,7 +166,10 @@ function place(canvas, p, size, k, blend) {
 		for (let x = 0; x < canvas.width; x++) {
 			const i = (y * canvas.width + x) * 4;
 			if (whole) {
-				for (let c = 0; c < 4; c++) s[c] = p.d[i + c] * k.opacity;
+				if (x < left || y < top || x >= left + w || y >= top + h) continue;
+				const across = k.scaleX < 0 ? w - 1 - (x - left) : x - left;
+				const from = ((k.scaleY < 0 ? h - 1 - (y - top) : y - top) * w + across) * 4;
+				for (let c = 0; c < 4; c++) s[c] = p.d[from + c] * k.opacity;
 				composite(canvas.d, i, s, blend);
 				continue;
 			}
@@ -208,8 +218,15 @@ export function define(effects, cover, mixes) {
 
 /** A layer alone, after its effects and masks, as a picture as large as the layer is on the canvas. */
 function own(l, canvas) {
-	const k = l.looks[0];
-	let p = sourceOf(l, canvas);
+	let k = l.looks[0];
+	let p;
+	if (l.source.crop && k.effects[0]?.kind === "steady") {
+		// The whole picture is moved, and then its part is taken: what comes in lay outside of it.
+		const [, , cw, ch] = l.source.crop;
+		const whole = { ...l, source: { ...l.source, crop: undefined }, size: [l.size[0] / cw, l.size[1] / ch], looks: [{ ...k, effects: [k.effects[0]], masks: [] }] };
+		p = cutOut(own(whole, canvas), l.source.crop);
+		k = { ...k, effects: k.effects.slice(1) };
+	} else p = sourceOf(l, canvas);
 	if (!p || (!k.effects.length && !k.masks.length)) return p;
 	// Effects work on the layer as large as it is on the canvas.
 	const w = Math.round(l.size[0] * Math.abs(k.scaleX));
@@ -228,7 +245,7 @@ function own(l, canvas) {
 	for (const e of k.effects) {
 		const f = EFFECT[e.kind];
 		// An effect counted in px shrinks with its layer: by the root of the share of the canvas the layer fills.
-		p = f ? f(p, e.settings, unit, e.seconds, Math.sqrt((w * h) / (canvas.width * canvas.height))) : null;
+		p = f ? f(p, e.settings, unit, e.seconds, Math.sqrt((w * h) / (canvas.width * canvas.height)), l.source.crop ?? [0, 0, 1, 1]) : null;
 		if (!p) return null;
 	}
 	if (k.masks.length) {
@@ -295,12 +312,16 @@ function drawn(frame) {
 }
 
 /**
- * A CSS linear gradient of opaque colours, as "CSS Images Level 3" defines its line: through the middle, as
- * long as the box is wide along its angle, 0 degrees pointing up and turning clockwise.
+ * A CSS gradient of opaque colours, as "CSS Images Level 3" defines it. The line of a linear one goes through the
+ * middle, as long as the box is wide along its angle, 0 degrees pointing up and turning clockwise. A round one has
+ * the farthest corner on its ellipse: half axes of the distances to the farthest sides times the root of 2.
  */
 function gradient(canvas, css) {
 	const inner = css.slice(css.indexOf("(") + 1, css.lastIndexOf(")")).split(",").map((s) => s.trim());
-	const angle = (parseFloat(inner.shift()) * Math.PI) / 180;
+	const head = inner.shift();
+	const angle = (parseFloat(head) * Math.PI) / 180;
+	const [cx, cy] = (/at (\S+)% (\S+)%/.exec(head) ?? [0, 50, 50]).slice(1).map((share, i) => (share / 100) * [canvas.width, canvas.height][i]);
+	const far = [Math.max(cx, canvas.width - cx) * Math.SQRT2, Math.max(cy, canvas.height - cy) * Math.SQRT2];
 	const stops = inner.map((s) => {
 		const [hex, at] = s.split(/\s+/);
 		return { at: parseFloat(at) / 100, c: [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) };
@@ -309,7 +330,7 @@ function gradient(canvas, css) {
 	const length = Math.abs(canvas.width * sin) + Math.abs(canvas.height * cos);
 	for (let y = 0; y < canvas.height; y++)
 		for (let x = 0; x < canvas.width; x++) {
-			const t = ((x + 0.5 - canvas.width / 2) * sin - (y + 0.5 - canvas.height / 2) * cos) / length + 0.5;
+			const t = css.startsWith("radial") ? Math.hypot((x + 0.5 - cx) / far[0], (y + 0.5 - cy) / far[1]) : ((x + 0.5 - canvas.width / 2) * sin - (y + 0.5 - canvas.height / 2) * cos) / length + 0.5;
 			let n = 1;
 			while (n < stops.length - 1 && stops[n].at < t) n++;
 			const [a, b] = [stops[n - 1], stops[n]];
@@ -709,6 +730,72 @@ define({
 			if ((s.side === "top" || s.side === "quarter") && v > k) v = 2 * k - v;
 			if (s.side === "bottom" && v < k) v = 2 * k - v;
 			at(p, mirrored(u), mirrored(v), o);
+		});
+	},
+	// Turned and made larger about the middle of the whole picture, then moved; sixteen pixels by the Catmull-Rom curve.
+	steady: (p, { x: ax = 0, y: down = 0, turn = 0, scale: larger = 1 }) => {
+		const by = (turn * Math.PI) / 180;
+		const [cos, sin] = [Math.cos(by) / larger, Math.sin(by) / larger];
+		const weights = (t) => [t * (-0.5 + t * (1 - 0.5 * t)), 1 + t * t * (1.5 * t - 2.5), t * (0.5 + t * (2 - 1.5 * t)), t * t * (0.5 * t - 0.5)];
+		return eachPixel(p, (x, y, o) => {
+			const [dx, dy] = [x + 0.5 - p.width / 2 - ax * p.width, y + 0.5 - p.height / 2 - down * p.height];
+			const [u, v] = [p.width / 2 + dx * cos + dy * sin, p.height / 2 + dy * cos - dx * sin];
+			const cover = clamp01(Math.min(u, p.width - u) * larger + 0.5) * clamp01(Math.min(v, p.height - v) * larger + 0.5);
+			const [i, j] = [Math.floor(u - 0.5), Math.floor(v - 0.5)];
+			const [across, along] = [weights(u - 0.5 - i), weights(v - 0.5 - j)];
+			o.fill(0);
+			for (let b = 0; b < 4; b++)
+				for (let a = 0; a < 4; a++) {
+					const [c, r] = [Math.max(0, Math.min(p.width - 1, i - 1 + a)), Math.max(0, Math.min(p.height - 1, j - 1 + b))];
+					for (let k = 0; k < 4; k++) o[k] += across[a] * along[b] * p.d[(r * p.width + c) * 4 + k];
+				}
+			o[3] = clamp01(o[3]);
+			for (let k = 0; k < 3; k++) o[k] = Math.max(0, Math.min(o[3], o[k]));
+			for (let k = 0; k < 4; k++) o[k] *= cover;
+		});
+	},
+	// A box, in shares of the whole picture of the file, is filled from what lies around it, or with its own means.
+	erase: (p, s, unit, seconds, scale, part) => {
+		const side = (at, whole, from, share, n) => Math.round(((at + whole / 2 - from) / share) * n);
+		const [left, right] = [-s.width, s.width].map((w) => side(s.x, w, part[0], part[2], p.width));
+		const [top, bottom] = [-s.height, s.height].map((h) => side(s.y, h, part[1], part[3], p.height));
+		const isIn = (x, y) => x >= left && x < right && y >= top && y < bottom;
+		if (s.fill === "around")
+			return eachPixel(p, (x, y, o, i) => {
+				o.splice(0, 4, ...p.d.subarray(i, i + 4));
+				if (!isIn(x, y)) return;
+				const sum = [0, 0, 0, 0];
+				for (const [u, v] of [[left - 2, y], [right + 1, y], [x, top - 2], [x, bottom + 1]]) {
+					if (u < 0 || v < 0 || u >= p.width || v >= p.height) continue;
+					const near = 1 / Math.hypot(u - x, v - y);
+					for (let c = 0; c < 4; c++) sum[c] += near * p.d[(v * p.width + u) * 4 + c];
+				}
+				for (let c = 0; c < 3 && sum[3] > 0; c++) o[c] = (sum[c] / sum[3]) * o[3];
+			});
+		// The box by itself; what lies outside of the picture is nothing, and counts for nothing in a mean.
+		const box = eachPixel(blank(right - left, bottom - top), (x, y, o) => {
+			const is = x + left >= 0 && y + top >= 0 && x + left < p.width && y + top < p.height;
+			const from = ((y + top) * p.width + x + left) * 4;
+			o.splice(0, 4, ...(is ? p.d.subarray(from, from + 4) : [0, 0, 0, 0]));
+		});
+		const quarter = Math.min(box.width, box.height) / 4;
+		let fill;
+		if (s.fill === "pixelate") fill = EFFECT.pixelate(box, { size: quarter }, 1);
+		else {
+			// Room of nothing around it, so that the curve finds nothing there.
+			const room = Math.ceil(quarter * 3) + 1;
+			const wide = blank(box.width + 2 * room, box.height + 2 * room);
+			for (let y = 0; y < box.height; y++) wide.d.set(box.d.subarray(y * box.width * 4, (y + 1) * box.width * 4), ((y + room) * wide.width + room) * 4);
+			const soft = blurredBy(wide, quarter);
+			fill = eachPixel(box, (x, y, o) => {
+				const from = ((y + room) * wide.width + x + room) * 4;
+				o.splice(0, 4, ...soft.d.subarray(from, from + 4));
+			});
+		}
+		return eachPixel(p, (x, y, o, i) => {
+			o.splice(0, 4, ...p.d.subarray(i, i + 4));
+			const from = ((y - top) * box.width + x - left) * 4;
+			if (isIn(x, y) && fill.d[from + 3] > 0) for (let c = 0; c < 3; c++) o[c] = (fill.d[from + c] / fill.d[from + 3]) * o[3];
 		});
 	},
 	// Red from one side, blue from the other, green from here.

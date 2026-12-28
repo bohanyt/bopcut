@@ -6,12 +6,18 @@ import {
 	onMade,
 	onStartedAgain,
 	openText,
+	projectHost,
 	projectText,
+	report,
 	send,
 	shut,
 	use,
+	wake,
 } from "./bridge.js";
 import { media } from "./media.js";
+import { isForServer, openFile } from "./open-file.js";
+import { saveAs } from "./save-as.js";
+import { say } from "./words.js";
 
 /** Characters that no name of a file can have. */
 const NOT_IN_NAMES = /[\\/:*?"<>|\p{Cc}]+/gu;
@@ -44,6 +50,25 @@ export async function openProject(text, files = []) {
 	return true;
 }
 
+/** Files that hold a project: its text, or the project with its media, which the server opens. */
+export const isProjectFile = (file) => /\.(json|bopcut)$/i.test(file.name);
+
+/** Opens such a file in place of the open project. Answers whether it did. */
+export async function openProjectFile(file) {
+	if (!/\.bopcut$/i.test(file.name)) return openProject(await file.text());
+	try {
+		const { id } = await sendFile(`${projectsAddress()}/file`, file);
+		location.search = `?shared=${encodeURIComponent(id)}`;
+		return true;
+	} catch (error) {
+		send({ kind: "note", text: `Can't open ${file.name}: ${error.message}` });
+		return false;
+	}
+}
+
+/** Where this page's server has all of its projects. */
+export const projectsAddress = () => new URL("../projects", location.href).href;
+
 /**
  * Opens the project `id` of this page's server, with everybody else who has it open. The steps
  * are under `base`. The open project stays until the server's is there.
@@ -75,7 +100,9 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	shared = { id, base };
 	use(host);
 	media.clear();
-	await takeFiles();
+	media.coming = takeFiles();
+	await media.coming;
+	media.coming = null;
 	return true;
 }
 
@@ -86,16 +113,29 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 async function takeFiles() {
 	const from = shared;
 	if (!from) return;
-	const address = `${from.base.replace(/[^/]*$/, "media")}/${encodeURIComponent(from.id)}`;
+	const address = addressAt("media");
 	let files = [];
+	let isListed = false;
 	try {
 		const response = await fetch(address, { cache: "no-store" });
-		if (response.ok) files = (await response.json()).files ?? [];
+		isListed = response.ok;
+		if (isListed) files = (await response.json()).files ?? [];
 	} catch {
 		// The seat says that the server can't be reached.
 	}
 	if (from !== shared) return;
 	const gone = files.filter((file) => file.missing);
+	if (isListed) {
+		const there = new Map(files.filter((file) => !file.missing).map((file) => [file.id, file]));
+		const renamed = [];
+		for (const { info } of media.all())
+			if (!there.has(info.id)) media.remove(info.id);
+			else {
+				media.learn(info.id, saysIn(there.get(info.id)), !!there.get(info.id).small);
+				if (there.get(info.id).name !== info.name) renamed.push(media.rename(info.id, there.get(info.id).name));
+			}
+		if (renamed.length) send({ kind: "media", list: renamed });
+	}
 	if (String(gone.map((file) => file.id)) !== String(media.gone.map((file) => file.id))) {
 		media.gone = gone;
 		media.changes++;
@@ -103,17 +143,162 @@ async function takeFiles() {
 	addFiles(
 		files
 			.filter((file) => !file.missing && !media.get(file.id))
-			.map(({ id, name, kind, duration }) => ({
+			.map(({ words, ...file }) => ({ ...file, words: saysIn({ ...file, words }) }))
+			.map(({ id, name, kind, duration, width, height, audio, credit, words, small }) => ({
 				id,
 				name,
 				what: kind === "audio" ? "sound" : kind,
 				seconds: duration,
+				width,
+				height,
+				silent: kind === "video" && audio === 0,
+				credit,
+				words,
+				light: !!small,
 				url: new URL(`${address}/${encodeURIComponent(id)}`, location.href).href,
 			})),
 	);
 }
-// An agent or another tab can have brought files in meanwhile.
-window.addEventListener("focus", takeFiles);
+/** Whether the words of a file are known, for one that can have some. */
+const saysIn = ({ kind, words }) => (kind === "video" || kind === "audio" ? words !== undefined && words !== null && words !== false : undefined);
+
+/** The id of the open project: the server's, or that in its file. */
+export const openId = () => shared?.id ?? JSON.parse(projectText()).metadata?.id ?? "";
+
+/** The files of the open project as `{ id, name }`, as the server has them now. */
+export async function filesThere() {
+	if (!shared) return media.all().map(({ info }) => ({ id: info.id, name: info.name }));
+	const response = await fetch(addressAt("media"), { cache: "no-store" });
+	const { files } = await response.json();
+	return files.filter((file) => !file.missing);
+}
+
+/** Where the server has something of the open project: "media", "given". */
+const addressAt = (what) => `${shared.base.replace(/[^/]*$/, what)}/${encodeURIComponent(shared.id)}`;
+
+/** The address of what the server has of the project. Null for a project that is edited alone. */
+export const serverRoot = (what) => (shared ? addressAt(what) : null);
+
+/** The address of `rest` under it. Null for a project that is edited alone. */
+export const serverAddress = (what, rest) => (shared ? `${addressAt(what)}/${rest}` : null);
+
+export const isShared = () => !!shared;
+
+/** Where the server has the folders the person opened. */
+export const folderAddress = () => (shared ? new URL(shared.base.replace(/[^/]*$/, "folders"), location.href).href : null);
+
+/**
+ * Does a message of the package `media` for the open project, and answers what it gave. While the server still
+ * fetches from a link, it says how far that is and asks again.
+ */
+export async function askMedia(fields) {
+	const from = shared;
+	const address = addressAt("media");
+	for (;;) {
+		const response = await fetch(address, { method: "POST", body: JSON.stringify(fields) });
+		const answer = await response.json();
+		if (!answer.ok) throw refusal(answer.why);
+		if (from !== shared) return answer;
+		if (!answer.fetching) {
+			await takeFiles();
+			return answer;
+		}
+		const { part } = answer.fetching;
+		send({ kind: "note", text: `${say("Fetching", "Mengambil")}${part > 0 ? ` ${Math.floor(part * 100)}%` : ""}` });
+	}
+}
+
+/**
+ * Takes a file of this computer into the open project, and answers it as `media.get` does. A server's project gets
+ * a copy, and everybody who has it open the file; what came of it can be of another kind. Null when another project was opened meanwhile.
+ */
+export async function takeIn(file) {
+	const project = report()?.opened;
+	const opened = shared && isForServer(file) ? {} : await openFile(file);
+	const isSame = () => report()?.opened === project;
+	if (!shared) {
+		if (isSame()) addFiles([opened]);
+		else URL.revokeObjectURL(opened.url);
+		return isSame() ? media.get(opened.id) : null;
+	}
+	if (opened.url) URL.revokeObjectURL(opened.url);
+	const { width, height } = opened;
+	const duration = opened.what === "image" ? 0 : opened.seconds;
+	const facts = Object.entries({ name: file.name, duration, width, height }).filter(([, value]) => value);
+	const made = await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, file);
+	if (!isSame()) return null;
+	await takeFiles();
+	return media.get(made.media) ?? null;
+}
+
+/** Sends a file to the server. A large one says how far it is. */
+function sendFile(address, file) {
+	return new Promise((resolve, reject) => {
+		const request = new XMLHttpRequest();
+		let told = Date.now();
+		request.upload.onprogress = ({ loaded, total }) => {
+			if (Date.now() - told < 1000) return;
+			told = Date.now();
+			send({ kind: "note", text: `${file.name}: ${Math.floor((loaded / total) * 100)}%` });
+		};
+		request.onerror = () => reject(Error("the server can't be reached"));
+		request.onload = () => {
+			const answer = request.response;
+			if (answer?.ok) resolve(answer);
+			else reject(Error(answer?.why ?? `the server answered ${request.status}`));
+		};
+		request.open("PUT", address);
+		request.responseType = "json";
+		request.send(file);
+	});
+}
+
+/**
+ * What a message needs from outside the project, filled in by the server: `{ fields, after }` (`POST /given`).
+ * A project edited alone has only the date. Fails with the reason when something is missing. While the server
+ * still fetches something for it, it is asked again, as long as `goesOn` says so.
+ */
+export async function givenBy(name, fields = {}, goesOn = () => true) {
+	if (!shared) {
+		const now = name.startsWith("scenes.") ? { now: new Date().toISOString() } : {};
+		return { fields: { ...now, ...fields } };
+	}
+	const from = shared;
+	for (;;) {
+		const response = await fetch(addressAt("given"), { method: "POST", body: JSON.stringify({ do: name, ...fields }) });
+		const answer = await response.json();
+		if (!answer.ok) throw response.status < 500 ? refusal(answer.why) : Error(answer.why);
+		if (!answer.fetching) return answer;
+		const { part } = answer.fetching;
+		const far = part > 0 ? ` ${Math.floor(part * 100)}%` : "";
+		send({ kind: "note", text: say(`Fetching${far}`, `Mengambil${far}`) });
+		await new Promise((done) => setTimeout(done, 500));
+		if (from !== shared || !goesOn()) throw refusal("");
+	}
+}
+
+/** The same will be answered the next time. Anything else that fails may be a server that is away. */
+const refusal = (why) => Object.assign(Error(why), { refused: true });
+
+/**
+ * Sends a message as the person's step, with what it needs from outside, and answers what it gave. Fails with the
+ * reason when it is refused: `error.refused`. The files of a server's project are the server's: it does what is about them.
+ */
+export async function post(name, fields, goesOn) {
+	if (shared && name.startsWith("media.")) return askMedia({ do: name.slice("media.".length), ...fields });
+	const { fields: filled, after } = await givenBy(name, fields, goesOn);
+	const answer = seat ? seat.message(name, filled, after) : projectHost().message(name, filled, after, "forced");
+	wake();
+	if (!answer.ok) throw refusal(answer.why);
+	giveBack(name, answer.got);
+	return answer.got;
+}
+
+/** What a message gave back to be kept beside the project goes to the server. */
+export function giveBack(name, { kept, library } = {}) {
+	if (!shared || (kept === undefined && library === undefined)) return;
+	fetch(addressAt("given"), { method: "POST", body: JSON.stringify({ do: name, got: { kept, library } }) }).catch(() => {});
+}
 
 /** This tab's name among the writers of a project. It stays the same when the page loads again. */
 function writerName(id) {
@@ -142,6 +327,10 @@ function leave() {
 /** What a seat has to tell the person. */
 function hear(from, { kind, why, label }) {
 	if (seat && from !== seat) return;
+	// Somebody brought a file in, or took one out.
+	if (kind === "files") return void takeFiles();
+	// The window of the earlier versions asks when it opens, and the page says itself that it is connected again.
+	if (kind === "versions" || kind === "online") return;
 	if (kind === "offline" || kind === "trouble") {
 		setTrouble(why);
 		// The seat finds its way back by itself.
@@ -261,13 +450,6 @@ function save() {
 	const title = JSON.parse(text).metadata?.name ?? "";
 	const plain = title.replace(NOT_IN_NAMES, " ").replace(/\s+/g, " ").trim();
 	const name = `${plain || "project"}.json`;
-	const url = URL.createObjectURL(
-		new Blob([text], { type: "application/json" }),
-	);
-	const link = document.createElement("a");
-	link.href = url;
-	link.download = name;
-	link.click();
-	setTimeout(() => URL.revokeObjectURL(url), 10_000);
+	saveAs(new Blob([text], { type: "application/json" }), name);
 	send({ kind: "note", text: `Saved ${name}` });
 }

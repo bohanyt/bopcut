@@ -3,7 +3,7 @@
 // `three` has to be where web/space finds it: `npm install` in blood/web/space.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,7 +14,7 @@ import { Agents } from "../agents.js";
 import { Files } from "../files.js";
 import { needsOf } from "../needs.js";
 import { Outside } from "../outside.js";
-import { fileText, makeHost, makeRooms, REAL, tempRoot } from "./setup.mjs";
+import { makeHost, makeRooms, REAL, tempRoot } from "./setup.mjs";
 
 const REEL = process.env.REEL_WASM || "";
 const beside = await import("../../web/space/parse.js").then(() => true, () => false);
@@ -116,9 +116,10 @@ test("an agent sends a wave, and the keyframes are in the project", { ...TIME, s
 	const waved = await ask([{ do: "model.act", scene: "stage", actions: [{ who: "ann", do: "wave", when: 0.5 }] }]);
 	assert.match(waved, /^1 model\.act: ok/);
 	assert.doesNotMatch(waved, /needs/);
-	const keys = async () => ((await fileText(root, made.project)).match(/:act"/g) ?? []).length;
-	const project = existsSync(`${root}/${made.project}/project.json`) ? await keys() : 0;
-	assert.ok(project > 50, `${project} keyframes`);
+	// The text as a page gets it: the file is written later.
+	const { text } = await (await rooms.open(made.project)).load();
+	const keys = (new TextDecoder().decode(text).match(/:act"/g) ?? []).length;
+	assert.ok(keys > 50, `${keys} keyframes`);
 	// In one step with what comes before it.
 	const both = await ask([{ do: "model.place", clip: "ann", x: -100 }, { do: "model.act", scene: "stage", actions: [{ who: "ann", do: "nod", when: 1 }] }], { one: true });
 	assert.match(both, /2 model\.act: ok/);

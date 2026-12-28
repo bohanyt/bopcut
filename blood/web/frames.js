@@ -79,14 +79,13 @@ async function showFrame(opened, seconds) {
 	await Promise.race([shown, tooLong]);
 }
 
-/** Asked before the seek, as the frame can also come before `seeked`. */
+/** Asked before the seek, as the frame can also come before `seeked`. After it an older one can still come first. */
 function frameAt(opened, seconds) {
 	return new Promise((done) => {
 		if (!opened.requestVideoFrameCallback) return;
 		const look = () =>
 			opened.requestVideoFrameCallback((_, { mediaTime }) => {
-				const early = opened.seeking && Math.abs(mediaTime - seconds) > 0.1;
-				if (early) look();
+				if (Math.abs(mediaTime - seconds) > 0.1) look();
 				else done();
 			});
 		look();

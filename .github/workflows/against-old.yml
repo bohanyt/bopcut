@@ -87,7 +87,7 @@ jobs:
           cp blood/check/against/samples/*.json "$RUNNER_TEMP/recorded"
           GO_ON=1 node blood/check/against/old.mjs "$RUNNER_TEMP/whole" $names
           node blood/check/against/pack.mjs "$RUNNER_TEMP/whole" "$RUNNER_TEMP/recorded"
-          cp "$RUNNER_TEMP"/whole/*.png "$RUNNER_TEMP/recorded" 2>/dev/null || true
+          cp "$RUNNER_TEMP"/whole/*.{png,txt,bopcut} "$RUNNER_TEMP/recorded" 2>/dev/null || true
           tail -n 40 "$RUNNER_TEMP/editor.log"
 
       - name: Keep the projects

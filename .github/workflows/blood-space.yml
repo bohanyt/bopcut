@@ -5,7 +5,7 @@ name: Blood 3D
 on:
   workflow_dispatch:
   push:
-    branches: [blood-space, blood]
+    branches: [blood-space, blood-gabung]
     paths: ['blood/model/**', 'blood/web/space/**', 'blood/check/space/**', 'blood/web/sources/**', 'blood/web/player/**', 'blood/server/needs*', 'blood/server/tests/needs*', 'blood/server/blocks/**', 'blood/server/tests/made-blocks.mjs', '.github/workflows/blood-space.yml']
 
 permissions:

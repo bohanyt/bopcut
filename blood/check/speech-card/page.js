@@ -32,7 +32,7 @@ const speech = new Speech({
 	keep: async (_file, words) => kept.push(...words),
 	start: () => new Worker("/speech/stand-in.js", { type: "module" }),
 	fetch: async (_address, { method = "GET" } = {}) => {
-		if (method === "GET") return reply(200, { ok: true, models: [{ id: "small", bytes: 249e6, here: 0, ready, offered: true }, { id: "base", bytes: 77e6, here: 0, ready: false, offered: true }] });
+		if (method === "GET") return reply(200, { ok: true, models: [{ id: "small", bytes: 249e6, here: 0, ready, offered: true, site: "models.example" }, { id: "base", bytes: 77e6, here: 0, ready: false, offered: true, site: "models.example" }] });
 		const status = fetched.length > 1 ? fetched.shift() : fetched[0];
 		if (status === 200) ready = true;
 		return reply(status, status === 202 ? { ok: true, fetching: { part: 0.4, bytes: 100e6, of: 249e6, left: 130 } } : status === 200 ? { ok: true } : { ok: false, kind: "away", why: "There is no internet." });

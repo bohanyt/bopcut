@@ -8,7 +8,7 @@
 //                                        `duration`, `width` and `height` beside `name` are used
 //                                        where the server can't read the file itself (no ffprobe)
 //   POST      {prefix}/{project}         a message of the package `media`, as {"do":"add","path":"…"}:
-//                                        add, found, rename, remove, list, words, said, link, fetch
+//                                        add, found, rename, remove, list, words, said, link, fetch, search
 //                                        (media/README.md). What is still being fetched from a link is
 //                                        answered with 202 and { ok: true, fetching: { part, left, bytes } }:
 //                                        a share, seconds and bytes, each where it is known. The same
@@ -37,7 +37,7 @@
 // longer opened, or a link that was changed since, serves nothing.
 
 import { createWriteStream } from "node:fs";
-import { open, rm, statfs } from "node:fs/promises";
+import { open, rm, stat, statfs } from "node:fs/promises";
 import { notLocal } from "./agent-http.js";
 import { whyNotWritten } from "./disk.js";
 import { bodyOf, foreign } from "./http.js";
@@ -51,12 +51,13 @@ const SPARE = 256 * 1024 * 1024;
 const LARGEST = 32 * 1024 * 1024;
 /** How long the rest of a refused file is read before the connection is cut. */
 const LINGER = 3000;
-const MESSAGES = ["add", "found", "rename", "remove", "list", "words", "said", "still", "fetch", "link"];
+const MESSAGES = ["add", "found", "rename", "remove", "list", "words", "said", "still", "fetch", "link", "search"];
 const TYPES = {
 	mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm", mkv: "video/x-matroska",
 	mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/ogg", flac: "audio/flac",
 	png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", bmp: "image/bmp", avif: "image/avif", svg: "image/svg+xml",
 	glb: "model/gltf-binary",
+	cube: "text/plain; charset=utf-8",
 };
 const GUARDS = {
 	"x-content-type-options": "nosniff",
@@ -133,9 +134,12 @@ function goneOut(response) {
 
 /** What the page may know of a file of the bin. */
 function shown(file, gone) {
-	const { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit } = file;
-	return { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, ...(gone.has(id) && { missing: true }) };
+	const { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light } = file;
+	return { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, ...(gone.has(id) && { missing: true }) };
 }
+
+/** The name of a file's bytes: another one when they are others. */
+const tagOf = (about) => `"${about.ino.toString(36)}-${about.size.toString(36)}-${about.mtimeNs.toString(36)}"`;
 
 /** Sends a file, whole or the part that is asked for. */
 export async function sendFile(request, response, path) {
@@ -143,7 +147,7 @@ export async function sendFile(request, response, path) {
 	try {
 		const about = await file.stat({ bigint: true });
 		const size = Number(about.size);
-		const tag = `"${about.ino.toString(36)}-${about.size.toString(36)}-${about.mtimeNs.toString(36)}"`;
+		const tag = tagOf(about);
 		const { range, "if-match": match, "if-none-match": noneMatch, "if-range": ifRange } = request.headers;
 		const headers = { etag: tag, "accept-ranges": "bytes" };
 		if (match !== undefined && !names(match, tag, false)) return refuse(response, 412, "changed", "The file has changed since.", headers);
@@ -221,7 +225,7 @@ async function takeFile(request, response, agents, project, asked) {
 	const known = {};
 	for (const key of ["duration", "width", "height"]) if (Number(asked.get(key)) > 0) known[key] = Number(asked.get(key));
 	const result = await agents.received(project, part, name, known);
-	if (result.ok) say(response, 200, { ok: true, ...result.got });
+	if (result.ok) say(response, 200, { ok: true, ...result.got, ...(result.text && { text: result.text }) });
 	else refuse(response, 422, "call", result.why);
 }
 
@@ -281,6 +285,17 @@ export function mediaHandler(agents, { prefix = "/media" } = {}) {
 				const gone = new Set(files.gone(bin));
 				say(response, 200, { ok: true, files: all.map((file) => shown(file, gone)) });
 				return true;
+			}
+			// Who began to read a light copy goes on with it, though its full version is there.
+			const before = agents.leaving?.(project, id);
+			const wanted = request.headers["if-match"];
+			if (before && wanted !== undefined) {
+				const about = await stat(before, { bigint: true }).catch(() => null);
+				if (about && names(wanted, tagOf(about), false)) {
+					agents.stillRead(project, id);
+					await sendFile(request, response, before);
+					return true;
+				}
 			}
 			const file = all.find((one) => one.id === id);
 			if (!file) return no(404, "gone", "There is no such file in this project.");

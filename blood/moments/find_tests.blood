@@ -1,0 +1,64 @@
+/// What stands out in a recording, and why.
+namespace moments
+
+test "a laugh and a loud place are one moment, from the line before it" {
+    let c = talk()
+    let more = "$LAUGH,${loud_at(60, 63, "[]")}"
+    let said = send(mut c, "find", with(r#"{"media":"rec"}"#, more))
+    assert said.starts_with("{\"media\":\"rec\",\"moments\":[{\"from\":57.8,\"to\":66,\"score\":82,\"why\":\"somebody laughs, 25 dB louder than before\"}]}\n")
+    assert said.ends_with("57.8-66 (8.2 s) score 82, somebody laughs, 25 dB louder than before: so haha stop it.")
+    // The clip that plays the file names it too.
+    assert send(mut c, "find", with(r#"{"clip":"take"}"#, more)) == said
+    assert send(mut c, "find", with(r#"{"media":"rec","from":70}"#, more)).contains("Nothing stands out from 70 to 120")
+    assert send(mut c, "find", with(r#"{"media":"rec","least":90}"#, more)).contains("The nearest is 57.8-66 with a score of 82")
+}
+
+test "with half of the signs it says which half" {
+    let c = talk()
+    let loud = send(mut c, "find", with(r#"{"media":"rec"}"#, loud_at(60, 63, "[]")))
+    assert loud.contains("56-66 (10 s) score 55, 25 dB louder than before") && loud.contains("Only the loudness was read")
+    let words = send(mut c, "find", with(r#"{"media":"rec"}"#, LAUGH))
+    assert words.contains("score 60, somebody laughs: ") && words.contains("Only the words were read")
+    assert send(mut c, "find", r#"{"media":"rec"}"#).starts_with("Nothing is known of what \"rec\" sounds like.")
+    assert send(mut c, "find", r#"{"media":"photo","kind":"image","words":{"photo":[["a",0,1]]}}"#).starts_with("\"photo\" is no recording")
+}
+
+test "nothing stands out where all is the same" {
+    let c = talk()
+    assert send(mut c, "find", with(r#"{"media":"rec"}"#, loud_at(0, 0, "[]"))).contains("Nothing stands out from 0 to 120: nobody laughs or shouts")
+    assert send(mut c, "find", with(r#"{"media":"rec","keep":true}"#, WORDS)).contains("Nothing stands out") && kept(c.project).is_empty()
+}
+
+test "a shout without a word, a cry, and a word again and again" {
+    let c = talk()
+    let words = r#""words":{"rec":[["we",10,10.5],["walk",10.6,11],["on",11.2,11.5],["lari",30,30.3],["lari",30.4,30.7],["lari!",30.8,31],["no",50,50.2],["way",50.3,50.6]]}"#
+    let said = send(mut c, "find", with(r#"{"media":"rec","least":1}"#, "$words,${loud_at(80, 82, "[]")}"))
+    assert said.contains("says \"lari\" 3 times") && said.contains("\"no way\"") && said.contains("a shout or a laugh without words")
+    // Silences of the moment do not play.
+    let quiet = send(mut c, "find", with(r#"{"media":"rec"}"#, "$LAUGH,${loud_at(60, 63, "[[58.65,60.75]]")}"))
+    assert quiet.contains("57.8-66 (8.2 s, 6.4 s without its silences)")
+    assert send(mut c, "find", with(r#"{"media":"rec","tight":false}"#, "$LAUGH,${loud_at(60, 63, "[[58.65,60.75]]")}")).contains("57.8-66 (8.2 s) score")
+}
+
+test "what is heard without words" {
+    let c = talk()
+    let more = "$LAUGH,${loud_at(80, 82, "[[10,13],[20,20.5]]")}"
+    let said = send(mut c, "sounds", with(r#"{"media":"rec"}"#, more))
+    assert said.contains("10-13 silent, before \"so\"") && !said.contains("20-20.5 silent")
+    assert said.contains("61-61.6 laugh \"haha\", after \"so\", before \"stop\"") && said.contains("80-82 loud, no words, after \"it.\"")
+    assert send(mut c, "sounds", with(r#"{"media":"rec"}"#, LAUGH)).starts_with("How loud \"rec\" is was not measured.")
+}
+
+test "words are found however they were written, and what looks alike comes after" {
+    let c = talk()
+    let words = r#""words":{"rec":[["so",1,1.2],["nggak",1.3,1.6],["mungkin",1.7,2],["itu",2.1,2.3],["ma",5,5.2],["bar",5.2,5.4],["yuk",5.5,5.8]]}"#
+    assert send(mut c, "search", with(r#"{"media":"rec","query":"ga mungkin"}"#, words)) == "{\"found\":1,\"alike\":0}\n1.3-2 so [nggak mungkin] itu ma bar yuk"
+    assert send(mut c, "search", with(r#"{"media":"rec","query":"mabar"}"#, words)) == "{\"found\":0,\"alike\":1}\nAlike:\n5-5.4 so nggak mungkin itu [ma bar] yuk"
+    assert send(mut c, "search", with(r#"{"media":"rec","query":"mung"}"#, words)).contains("[mungkin]")
+    // A piece of a word is not taken for a word that is written so.
+    let pieces = r#""words":{"rec":[["hel",0.4,0.6],["lo",0.6,0.8],["there",1,1.5]]}"#
+    assert send(mut c, "search", with(r#"{"media":"rec","query":"hello"}"#, pieces)) == "{\"found\":0,\"alike\":1}\nAlike:\n0.4-0.8 [hel lo] there"
+    assert send(mut c, "search", with(r#"{"media":"rec","query":"pintu"}"#, words)).contains("Nobody says \"pintu\" there.")
+    assert send(mut c, "search", with(r#"{"media":"rec","query":"?!"}"#, words)).starts_with("\"query\" has no word.")
+    assert send(mut c, "search", r#"{"media":"rec","query":"so"}"#).starts_with("\"rec\" has no words yet.")
+}

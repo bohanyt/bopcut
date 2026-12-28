@@ -77,6 +77,22 @@ Don't wait for `hear` where nothing else may go on meanwhile: it ends when the p
 With `cross-origin-opener-policy: same-origin` and `cross-origin-embedder-policy: require-corp` on the page and
 on every file it loads, the model uses up to four threads. Without them it uses one and gives the same words.
 
+## The weights
+
+`SPEECH` in `server/models.js` has the address, length and SHA-256 of every file: an export others made, at one commit of
+its page. Whose it is stands in `NOTICES.md`. On 100 Indonesian sentences "small" has 83 of 100 words right, "base" 64
+to 65.
+
+If that page goes away, `.github/workflows/blood-speech-model.yml` makes the same from the original weights, with the licence
+and `SHA256SUMS` beside it. Measured, it is as good: 83.4 and 64.0. What it made on 28 December 2026:
+
+| file | bytes | SHA-256 |
+|---|---|---|
+| small, `onnx/encoder_model_quantized.onnx` | 92,169,280 | `51b3bbbc7fcbc70d30dddb4c6c3ede62df7b3f91f6e1d2d2fd29f3ce58ca9c2e` |
+| small, `onnx/decoder_model_merged_quantized.onnx` | 155,171,565 | `314bd9598c7af674c2a9d9b9e063a877b2d751f76c80a5230d6e7eeeec9bfffc` |
+| base, `onnx/encoder_model_quantized.onnx` | 23,123,021 | `2b3d863e8ab891e30e8e7e4d24849ac24f116a6ef1d270477c281f674a922ec4` |
+| base, `onnx/decoder_model_merged_quantized.onnx` | 52,731,187 | `326517fe5e0dcf77ae0daf60f06120685632ef64095786b78e04fee376de40eb` |
+
 ## Tests
 
 `server/tests/speech.test.mjs` runs all of it with the stand-in and the real rules, `server/tests/voice.test.mjs`

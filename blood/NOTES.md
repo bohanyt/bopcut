@@ -15,6 +15,7 @@ The editor's new parts, written in [Blood](https://blood-lang.org) 0.0.25.
 | `editor/` | The interface: timeline, details, menu, theme. All looks are in `theme.blood` |
 | `web/` | The page around it: drawing, files, video, preview. `web/ui/` is the toolkit's browser host, taken over as ours (`ORIGIN.md` in it) |
 | `web/host/` | The JavaScript that owns a module: memory, the journal, what happens after a trap |
+| `app/` | The editor as a person starts it: one file to open, the server with the pages, an icon near the clock, a data folder of its own; `pack.mjs` makes the folder |
 | `check/` | Checks of the built page in a real browser |
 | `pkg/` | The toolkit, copied from Blood. Don't edit it |
 
@@ -62,6 +63,23 @@ TRAPS=500 node --test web/host/tests/traps.test.mjs             # fewer forced t
 node --test "server/tests/*.test.mjs"                           # the server on the stand-in; with CORE_WASM as above, on the real module
 sh web/host/tests/run.sh                                        # all of it, as the Blood host workflow runs it
 ```
+
+The editor as a person starts it:
+
+```sh
+node app/app.js --data FOLDER --port 4870         # from the sources, with core.wasm in blood/ and web/editor.wasm built
+node app/pack.mjs --system windows --core core.wasm --editor editor.wasm --packages node_modules --node FOLDER --out OUT
+node --test server/tests/app.test.mjs             # with CORE_WASM
+```
+
+Projects of the editor before this one: `app/takeover.js` looks into its data folder and says of each project what would be lost or changed; with `--do` it copies the ones that are named. Nothing is written there. The files get a second name (a hard link), or `--copy`, or `--use` where they are.
+
+```sh
+node app/takeover.js --from FOLDER                # a look, writes nothing
+node app/takeover.js --from FOLDER --do ID        # or --do all
+```
+
+The **Blood app** workflow packs it for Windows and Linux, starts both and keeps the folders for five days. On Windows an account without special rights starts it (`check/app/windows.ps1`).
 
 The **Blood** workflow builds the module and runs all of this. Its `blood-page` artifact is the page with the module.
 
@@ -149,7 +167,20 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - Without a graphics card only the places where a frame differs from the one before are drawn again (`web/draw/changes.js`). `editor.drawWhole()` draws all of it, and a check compares the two pictures.
 - A control that shows no name, or only a part of it, says its name in a tip (`web/tips.js`).
 - A switched-off button is not among the controls of the page. In a check, ask `page.offers(name)`.
-- What the page has to know: `Editor.report` after every frame, `plays` for the preview, `wishes` for files only the page can make. What it tells is `News`. A new number in the report goes in `REPORT` of `web/bridge.js` too.
+- What a panel's message wants from outside the project (`wants.txt`) is told by `web/wants.js` and goes in through `wants.blood`; `check/wants.mjs` compares. A press that has to hear a clip first or needs a picture out of a video answers `needs`, and `web/needs.js` does the rest; a part with `play` is played by `web/watch.js`. 3D models lie on the timeline as clips the package `model` reads: `web/shape.js` tells what is in their file, `web/space` draws them (three.js comes with the first one), and what neither page nor package knows, as the shake of a video, the server works out (`asked` in `POST /given`). Moments have no tab: they stand in the panel of the files and over the settings (`guest_of`), and `web/chrome.js` puts "moments " before the keys of their parts there.
+- A file that is brought into a server's project is sent there (`takeIn` in `web/projects.js`), and every page hears of it as `files`.
+- What holds until it is told anew goes through `tellLasting` (`web/wants.js`): what the recorder of a voice does, and what a search for sounds found (`web/finding.js`). A window that starts again hears it again, another project does not.
+- What a panel draws over the preview (the parts `area` and `pick`) is in `web/over.js`. `web/placed.js` reads from the frame where the picture of a clip stands, turned and scaled as it is.
+- `web/recording.js` gives the recorder (`web/voice`) this page. It ends a take when the playhead is not where the clock says, so a new way to move the playhead needs nothing.
+- `post` in `web/projects.js` sends a message of the page as the person's step, with what the server gives for it. It asks again as long as the server answers that it is still fetching. `error.refused`: the same comes the next time.
+- The sound of the preview goes to the meter first (`web/levels.js`) and then through its volume (`Screen.mute`). A bar has the meter where its list has the part `levels`.
+- The export: `web/export.js` asks the package `export` for the plan and `Screen.export` writes the video, from a window of its own with the project as it was (`frozenFilm` in `web/bridge.js`), so that the person can go on. `web/look-first.js` has short words for each kind of finding of `export.check`: the lines of the package are for an agent. The window offers the formats that `web/sources/show.js` lists in `FORMATS`, and only MP4 while there is no list.
+- The bin: `web/bin.js` with the files, `web/folders.js` with the opened folders (`/folders`; the key of a file there is `at:PATH`, and it is brought in before it is placed), `web/tile-menu.js` with the menu of a file. All of it goes through `askMedia` in `web/projects.js`, and the list of the server decides afterwards what is there and what it is called.
+- The page of projects: `web/project-list.js` with those of the server (`/projects?names=1`), or what this browser opened when there is no server. The open project has no Delete. `openProjectFile` in `web/projects.js` takes a `.json` and a `.bopcut`; the second goes to the server.
+- What a browser can not read goes to the server unread (`FOR_SERVER` in `web/open-file.js`), and the bin shows the name and kind of the answer.
+- Earlier versions: `web/versions.js`. A page waits for `seat.settled()` before it asks to keep one, since the server keeps what it has.
+- What the page has to know: `Editor.report` after every frame, the frames and sounds of `film.blood` for the preview (`plays` where there is no WebGPU). What it tells is `News`. A new number in the report goes in `REPORT` of `web/bridge.js` too.
+- The preview: `web/screen.js` shows the open scene with `web/sources/show.js`, and the playhead follows the sound. Every window of the module has a `Show` and a canvas of its own (`openFilm` in `web/bridge.js`). Without WebGPU `web/player.js` plays the files as they are. The subject `film` of the checks is the only one with the real drawer.
 - `?project=<folder>` opens `project.json` of a folder on the same server, with its files as `media.json` lists them (`web/projects.js`). `?shared=<id>` opens a project of the server of the steps.
 - Every change of the project is a call through `Editor.session`: see "The interface on this host".
 
@@ -162,9 +193,9 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - Keys: `declare_keys` declares what `Editor.binds` lists, and the page passes on those of `Laid.keys` that the host does not (`web/keys.js`). A new tool with a key is a line in `own_keys`, its name in `tool_name` and in the table, and its message in `tool_msg` (`toolbar.blood`).
 - A person's settings (style, language, dragged lines, changed keys) are one JSON text, `Laid.kept`. The page keeps it in the browser and tells it to every new window (`News.Settings`). Nothing of it is in the project. Changed keys are kept as changes against the style's keys, so they stay on top in every style.
 - A place of the frame is a room the page fills, like the toolbar (`Room` in `parts.blood`, the slots in `frame.blood`). The lines between the places are on the canvas (`draw_hold`); what was dragged is kept as a part of the window, so it holds at any size.
-- When `Laid.acted` goes up the page does what only it can: `act` is "file" (ask for a project file) or "new" (the page in a new tab).
+- When `Laid.acted` goes up the page does what only it can: `act` is "file" (ask for a project file), "new" (the page in a new tab), "export" or "record" (the key of the recorder).
 - A drawing on a button is the page's own (`web/signs.js`). No file of another program is used.
-- Not there yet: the editor does not send `NAME.panel` (`contracts/features.md`), so a place shows the name of its tab and nothing else. The server has no list of its projects, so the page of projects shows the ones this browser opened. The CapCut style's Indonesian names other than "Urungkan" and "Ulangi" are not checked against that program. Its keys A, V, P and N have no tool yet.
+- Not there yet: a tab whose feature answers no panel shows its name and nothing else. The server has no list of its projects, so the page of projects shows the ones this browser opened. The CapCut style's Indonesian names other than "Urungkan" and "Ulangi" are not checked against that program. Its keys A, V, P and N have no tool yet.
 
 ## Text and controls are the page's
 
@@ -400,6 +431,14 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `bundle.js`, `projects-http.js` | A project as one file, and what takes space. `projectsHandler(agents)`: the same for the pages |
 | `sounds.js`, `sounds-http.js` | `Sounds`: sounds and songs by name, in the person's folders and on the sites, fetched once into `<root>/.library` with their loudness set and who made them beside. `soundsHandler(agents)`: hearing one first |
 | `places.js`, `places-worker.js` | Where recordings of one moment belong beside each other: `web/sound/align.js` in a thread of its own |
+| `hear.js`, `hear-worker.js`, `mix.js` | Listening for an agent: how loud a recording is as it goes on (kept in `<project>/loud/`), which short sounds of a timeline nobody hears, the clicks of a text that types itself. `mix.js` puts the sounds of `reel` together from FFmpeg with the modules of the page, for a few seconds at a time and not for an export |
+| `look.js` | `lookAt`: up to 12 pictures or moments of videos on one sheet, which an agent gets as a picture. Each file is opened by a program of its own |
+| `needs.js`, `needs-worker.js` | What a 3D operation asks for before it can be done (`"needs"` in its answer): how people act, where a hand is, how a camera shook. `agents.js` works it out and sends the operation once more, so an agent never sees it; `three` has to be where `web/space` finds it, and `reel.wasm` beside |
+| `hdr.js`, `hdr-worker.js` | A photo with real light (`.hdr`) as the picture a 3D scene reads |
+| `heic.js` | A photo as a phone writes it, as a JPEG |
+| `buildings.js`, `buildings-worker.js`, `blocks/`, `thread.js` | A building saved in Minecraft as a 3D model; `thread.js` runs what takes long beside the server |
+| `same.js` | Media that several projects have is stored once |
+| `takeover.js` | Projects of the editor before this one: what comes along, and the copy (`app/takeover.js`, and its `.bopcut` files in `bundle.js`) |
 | `versions.js`, `versions-http.js` | `Versions`: the earlier versions in a project's folder. `versionsHandler(agents)`: the same for the pages. When one is kept: `agents.js`; which stay: `review` |
 | `model-file.js` | `modelOf(path)`: the parts, animations and height of a .glb, without a 3D library |
 | `given-http.js` | `givenHandler(agents)`: what a message of a page's own seat needs from outside |
@@ -409,11 +448,11 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 
 | Call | Answer |
 | --- | --- |
-| `GET /media/PROJECT` | `{"ok":true,"files":[{"id","name","kind","duration","width","height","fps","audio","words","missing"}]}`: what is not known is left out; `audio` counts the audio tracks (0: silent), `words` the known words, `missing` says the file is not where it was. No paths |
+| `GET /media/PROJECT` | `{"ok":true,"files":[{"id","name","kind","duration","width","height","fps","audio","words","light","missing"}]}`: what is not known is left out; `audio` counts the audio tracks (0: silent), `words` the known words, `missing` says the file is not where it was. No paths |
 | `GET /media/PROJECT/ID` | the bytes: 200, or 206 with `Range: bytes=0-65535`, `bytes=65536-` or `bytes=-1024`; `ETag`, `Accept-Ranges`, `Content-Range`, `Content-Length` |
 | `HEAD /media/PROJECT/ID` | the same without the bytes: the length and the `ETag` |
 | `PUT /media/PROJECT?name=take%201.mp4` | the body is the file. It is written into the project's own folder as it comes and goes into the bin: `{"ok":true,"media","name","kind","duration","width","height"}`. `duration`, `width` and `height` beside `name` are used only where the server can't read the file itself |
-| `POST /media/PROJECT` | a message of `media`: `{"do":"add","path":PATH,"copy":true}`, `found`, `rename`, `remove`, `list`, `words`, `said` (`media/README.md`). `{"do":"still","media":ID,"second":6.5}` takes the picture a video shows at that second of the file into the bin and answers as `add`: for a freeze frame. `{"do":"link","url"}` says what a link is, `{"do":"fetch","url","start","end"}` brings it in: 202 with `{"ok":true,"fetching":{"part","left","bytes"}}` while it comes, and the page sends the same again |
+| `POST /media/PROJECT` | a message of `media`: `{"do":"add","path":PATH,"copy":true}`, `found`, `rename`, `remove`, `list`, `words`, `said` (`media/README.md`). `{"do":"still","media":ID,"second":6.5}` takes the picture a video shows at that second of the file into the bin and answers as `add`: for a freeze frame. `{"do":"link","url"}` says what a link is, `{"do":"fetch","url","start","end"}` brings it in (`"light":true`: small at once, the full one after it; the file has `light` until then), `{"do":"search","query","person":true}` looks for videos by words: 202 with `{"ok":true,"fetching":{"part","left","bytes"}}` while it comes, and the page sends the same again |
 | `GET /versions/PROJECT` | the earlier versions, the newest first: `{"ok":true,"versions":[{"id","at","kind","label","seconds","clips","draft":{"at","changes"}}]}`. `kind`: `draft` (before an agent's edits), `export`, `saved`, `restore` (before another came back) |
 | `GET /versions/PROJECT/ID` | the text of one, for `review.restore` and `review.compare`: a page sends it after the first line of the message at its own seat, so that undo takes it back |
 | `POST /versions/PROJECT` | `{"kind":"saved","label":"Before the music"}` keeps the project as the server has it now (wait for `seat.settled()` first): `{"ok":true,"version","made"}`. `made` is false when the newest one is the same. Also `export`, after an export, and `restore`, before the page brings one back |
@@ -424,6 +463,8 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `POST /folders` | `{"choose":true}` shows this computer's own window to choose a folder, since a browser never tells a page a path; the answer comes when the person chose, with `opened` (`null`: they closed the window). `{"open":PATH}`, `{"close":PATH}` |
 
 | `GET /projects` | what takes space, the largest first: `{"ok":true,"projects":[{"id","bytes","media","versions","loose"}],"fetching"}`. `media` are the copies in the project's folder, `loose` those of them the bin does not have any more, `fetching` what lies there of links |
+| `GET /projects?repeated=1` | media of 4 MB and more that projects store more than once, only counted: `{"ok":true,"files","bytes","left"}`. It reads whole files. `POST /projects` with `{"merge":true}` makes one file with several names of them; names in open projects stay (`left`). Only when the person asks, never by itself: it needs an `Origin`. A file with several names is never written into, only replaced |
+| `GET /projects?names=1` | the list for a page, the one changed last first: `{"ok":true,"projects":[{"id","name","changed","seconds","width","height"}]}` |
 | `POST /projects/PROJECT` | `{"clear":true}` takes the loose copies away: `{"ok":true,"bytes"}`. One of the last ten minutes stays |
 | `DELETE /projects/PROJECT` | deletes the project and all of its folder, for good; the page asks the person first. Files in opened folders stay. Who has it open hears `gone`. It needs an `Origin`, as opening a folder does. 409 when another server has it open, 503 when a file of it is in use; nothing is gone then |
 | `GET /projects/PROJECT/file` | the project as one file to download, `?media=0` without its videos, pictures and sounds |
@@ -439,7 +480,7 @@ The path is the bin's, never the caller's, and it is followed to where it really
 
 A `.bopcut` file of this server is a tar archive, so any archive program reads it: `project/project.json`, `project/kept/`, `project/words/`, `project/media/`, and `bopcut-project.json` last, which lists all of them with their lengths and sums. Paths of the computer it was made on are not in it, nor the earlier versions: who gets it sees the project as it is now. A file that was missing, or was left out, has its name in the bin and is found again with `media.found`.
 
-Opening one trusts nothing. Only the places above count, each once and listed, with the length and the sum the list says; names become names of this computer (`media.name`), only videos, pictures, sounds and 3D models are taken, and the text has to open in the module. Until then it lies in `.opened-…` beside the projects, and a rename makes a project of it. What another edition of the editor saves as `.bopcut` is another format and is refused as such.
+Opening one trusts nothing. Only the places above count, each once and listed, with the length and the sum the list says; names become names of this computer (`media.name`), only videos, pictures, sounds, 3D models and files of colors are taken, and the text has to open in the module. Until then it lies in `.opened-…` beside the projects, and a rename makes a project of it. What the editor before this one saves as `.bopcut` is another format (`bopcut-project`: its folder of the project) and opens too: its text, its files and their words come over as `app/takeover.js` takes them, its undo and its earlier versions do not.
 
 ### A project's folder
 
@@ -532,7 +573,7 @@ The interface module holds the project itself, so that it reads thousands of cli
 - **A drag is one call in the journal.** While it is open, every move is an `again`, and the journal keeps the last one of a row. A typed name is a step that ends when the field is left or something else is done.
 - **One host for each opened project,** each on a new window of the same compiled module. A file that does not open leaves the open project and its journal alone, and the note says why.
 - **A trap** anywhere in the module is given to `host.recover`. The host opens a new window and plays the journal. The page then takes that window, tells it the media and the place (scene, playhead, scroll, zoom, selection, In and Out; read with `back_surface` at most every 200 ms) and says in one line that the editor was started again.
-- **A new window counts on.** The page goes by numbers of `Editor.report` (saves, wishes, what it lays out). A new window gets the last numbers of the one before (`News.Counts`), so that no part of the page has to know that the window changed.
+- **A new window counts on.** The page goes by numbers of `Editor.report` (saves, what it lays out). A new window gets the last numbers of the one before (`News.Counts`), so that no part of the page has to know that the window changed.
 - **A host call is no message.** The toolkit draws again only after a message, so `call_surface` marks the window as changed itself. A drag that was open is still open in the journal and can go on. A journal that can't be played is told too, and the project opens as it was when opened.
 - **A project of the server** opens with `?shared=ID` or `openShared(id)`: a `Seat` of `server/seat.js` over `server/link.js`, mode `forced`. Steps of others arrive through `host.receive` and show after the next frame. A lost connection is a line at the top that stays until the seat is settled; then "Connected again." once. Save writes on the server.
 - **Saving a file.** The length in `metadata.duration` has no edit. `Editor.file_text()` writes it into the text for the person and leaves the project as it is. The text the server stores has the length of the file as it was opened.

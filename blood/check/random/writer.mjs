@@ -6,6 +6,9 @@ import { firstIn, learn, toldIn } from "./messages.mjs";
 import { busy, FILES } from "./project.mjs";
 import { clipsOf, tracksOf } from "./whole.mjs";
 
+/** The files of the project of this round. */
+let files = FILES;
+
 if (!REAL) throw Error("CORE_WASM names no module");
 const wants = loadWants();
 const decoder = new TextDecoder();
@@ -38,6 +41,12 @@ export const messages = learn((name) => {
 	return said.ok ? decoder.decode(said.body ?? said.text ?? new Uint8Array()) : "";
 });
 if (!messages.length) throw Error("no README names a message");
+/** With ONLY=moments,sound three of four messages are of these packages. */
+const ONLY = process.env.ONLY?.split(",") ?? [];
+const chosen = messages.filter((m) => ONLY.includes(packOf(m.name)));
+if (ONLY.length && !chosen.length) throw Error(`no message of ${ONLY}`);
+const oneOf = (r) => (chosen.length && r.below(4) ? r.pick(chosen) : r.pick(messages));
+
 /** What the samples use as the id of a clip: another clip of the project stands for it here. */
 const IDS = new Set(messages.flatMap((m) => ["clip", "clips"].flatMap((k) => m.fields.get(k) ?? [])).flat());
 // Fields nearly all messages know, and which of them each of these refuses.
@@ -65,7 +74,7 @@ function idsFor(name, project, scene) {
 	const clips = clipsOf(scene).map((c) => c.id);
 	if (/scene/.test(name)) return project.scenes.map((s) => s.id);
 	if (/track/.test(name)) return tracksOf(scene).map((t) => t.id);
-	if (/media|image|file/.test(name)) return FILES.map((f) => f.id);
+	if (/media|image|file/.test(name)) return files.map((f) => f.id);
 	if (/^note$/.test(name)) return (scene.bookmarks ?? []).map((n) => n.id ?? "n1");
 	if (/^(effect|mask)$/.test(name)) return clipsOf(scene).flatMap((c) => [...(c.effects ?? []), ...(c.masks ?? [])]).map((e) => e.id);
 	return clips;
@@ -135,7 +144,7 @@ export function better(r, { writer, name, fields, body, tries = 0 }, why, projec
 	if (field && JSON.stringify(next.fields[field]) === JSON.stringify(fields[field])) {
 		const place = { project, scene, fields: messages.find((m) => m.name === name).fields };
 		const seen = place.fields.get(field) ?? [];
-		next.fields[field] = /ids? of (a|an|the) (new )?(picture|file|song)/.test(why) ? r.pick(FILES).id : seen.length ? like(r, field, r.pick(seen), place) : /ids? of/.test(why) ? r.pick([...ids, "none"]) : guess(r, field, place);
+		next.fields[field] = /ids? of (a|an|the) (new )?(picture|file|song)/.test(why) ? r.pick(files)?.id ?? "none" : seen.length ? like(r, field, r.pick(seen), place) : /ids? of/.test(why) ? r.pick([...ids, "none"]) : guess(r, field, place);
 	}
 	// "x is no multicam clip": another clip.
 	else if (JSON.stringify(next.fields) === JSON.stringify(fields) && !first && fields.clip && ids.size && why.includes(`"${fields.clip}"`)) next.fields.clip = r.pick([...ids]);
@@ -148,7 +157,7 @@ export function better(r, { writer, name, fields, body, tries = 0 }, why, projec
 	return JSON.stringify(next.fields) === JSON.stringify(fields) && next.body === body ? [] : [next];
 }
 
-export function anyMessage(r, project, writer, what = r.pick(messages)) {
+export function anyMessage(r, project, writer, what = oneOf(r)) {
 	const scene = r.below(8) === 0 ? r.pick(project.scenes) : project.scenes.find((s) => s.id === project.currentSceneId) ?? project.scenes[0];
 	const place = { project, scene, fields: what.fields };
 	const base = what.samples.length && r.below(10) ? r.pick(what.samples) : {};
@@ -180,17 +189,25 @@ export function anyMessage(r, project, writer, what = r.pick(messages)) {
 	return { writer, name: what.name, fields };
 }
 
+/** What is said in the videos, and how loud they are: somebody laughs at 14 s, and it is quiet from 20 to 24 s. */
+const SAID = [["so", 0.5, 0.9], ["wait", 1, 1.4], ["ehm", 3, 3.3], ["look", 4.5, 5], ["haha", 14, 14.6], ["no", 15, 15.2], ["way", 15.3, 15.7], ["done", 25, 25.5]];
+const SPOKEN = { film: SAID, phone: SAID.slice(2) };
+const LOUD = { film: { step: 1, levels: Array.from({ length: 30 }, (_, i) => (i >= 14 && i < 16 ? -14 : i >= 20 && i < 24 ? -65 : -35)), quiet: [[20, 24]] } };
+
 /** What the server would add. */
 export function filled(name, fields, project, state) {
 	const out = {};
 	for (const thing of wants.of(name)) {
 		if (thing === "now") out.now = "2026-01-02T03:04:05.000Z";
-		if (thing === "files") out.files = FILES.filter((f) => f.width).map(({ id, width, height }) => ({ id, width, height }));
+		if (thing === "files") out.files = files.filter((f) => f.width).map(({ id, width, height }) => ({ id, width, height }));
 		if (thing === "gone") out.gone = [];
+		if (thing === "media") out.media = FILES.map(({ id, kind, width, height, length }) => ({ id, name: id, kind, ...(length && { length }), ...(width && { width, height }) }));
+		if (thing === "spoken") out.words = SPOKEN;
+		if (thing === "loud") out.loud = LOUD;
 		if (thing === "words") out.words = [{ text: "Nobody", start: 0.5, end: 0.9 }, { text: "saw", start: 0.9, end: 1.1 }];
 		if (thing === "facts") {
 			const clip = project.scenes.flatMap(clipsOf).find((c) => c.id === fields.clip);
-			const { id: _id, ...facts } = FILES.find((f) => f.id === (fields.media ?? clip?.mediaId)) ?? { kind: "video", width: 640, height: 480, length: 9, duration: 9 };
+			const { id: _id, ...facts } = files.find((f) => f.id === (fields.media ?? clip?.mediaId)) ?? { kind: "video", width: 640, height: 480, length: 9, duration: 9 };
 			Object.assign(out, facts);
 		}
 	}
@@ -200,7 +217,7 @@ export function filled(name, fields, project, state) {
 }
 
 /** What the server keeps for each package at the start: the files of the project. */
-export const startState = () => ({ media: { kept: { files: FILES.map(({ id, length, ...file }) => ({ id, name: id, path: `files/${id}`, ...file, ...(length ? { duration: length } : {}) })) } } });
+export const startState = (now = FILES) => ((files = now), { media: { kept: { files: files.map(({ id, length, ...file }) => ({ id, name: id, path: `files/${id}`, ...file, ...(length ? { duration: length } : {}) })) } } });
 export const keep = (state, name, got) => {
 	for (const thing of ["kept", "library"]) if (got?.[thing] !== undefined) (state[packOf(name)] ??= {})[thing] = got[thing];
 };

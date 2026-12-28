@@ -1,0 +1,85 @@
+/// The speed of a clip as a line that is drawn by hand: from left to right the part of its file it plays, from the
+/// bottom up its speed. In the middle it is as recorded, at the bottom five times slower, at the top five times faster.
+namespace place
+
+/// How much slower and faster the line goes.
+priv const PACE_FAR: f64 = 5.0
+priv const PACE_MOST: u64 = 16
+/// Two points nearer than this in the file are the same one, in ticks.
+priv const PACE_SAME: f64 = 1200.0
+/// So near an end of the line a point is its end: a clip is as long as whole frames, not as its points.
+priv const PACE_EDGE: f64 = 0.02
+
+priv fn height_of(rate: f64) -> f64 { std.f64.clamp(0.5 + 0.5 * std.f64.ln(rate) / std.f64.ln(PACE_FAR), 0.0, 1.0) }
+priv fn rate_of(height: f64) -> f64 { std.f64.exp((std.f64.clamp(height, 0.0, 1.0) - 0.5) * 2.0 * std.f64.ln(PACE_FAR)) }
+
+/// From where to where in its file the clip plays, in ticks.
+priv fn part_played(c: project.Clip) -> (f64, f64) { (c.trim_start.ticks.to_f64(), timeline.media_time(c, c.end()).ticks.to_f64()) }
+
+/// How fast the clip goes when its file is at `media`.
+priv fn rate_there(c: project.Clip, media: f64) -> f64 {
+    let from = tempo.Time.nearest(media)
+    timeline.Speed.of(c.retime).media_after(from, tempo.Time.nearest(PACE_SAME)).sub(from).ticks.to_f64() / PACE_SAME
+}
+
+/// The points of the line as "0/0.5 1/0.5". Those of a ramp that are cut off the clip are not seen, but the line
+/// begins and ends as fast as the clip goes there.
+priv fn pace_side(c: project.Clip) -> str {
+    let (low, high) = part_played(c)
+    if high <= low { return "" }
+    let out: Vec<str> = []
+    let first = 2.0
+    let last = -1.0
+    for p in retime_of(c).points {
+        let x = (p.time.ticks.to_f64() - low) / (high - low)
+        if x < 0.0 || x > 1.0 { continue }
+        first = std.f64.min(first, x)
+        last = x
+        out.push(pace_dot(x, height_of(p.rate)))
+    }
+    if first > PACE_EDGE { out.insert(0, pace_dot(0.0, height_of(rate_there(c, low)))) catch { NotFound => {} } }
+    if last < 1.0 - PACE_EDGE { out.push(pace_dot(1.0, height_of(rate_there(c, high)))) }
+    std.text.join(out, " ")
+}
+
+priv fn pace_dot(x: f64, y: f64) -> str { "${animation.num(x)}/${animation.num(y)}" }
+
+/// The speed that a line of these points means. Points of the ramp outside of what the clip plays stay. A line that is
+/// even all along is one speed.
+priv fn pace_drawn(c: project.Clip, line: str) -> Option<project.Retime> {
+    let (low, high) = part_played(c)
+    let was = retime_of(c)
+    let points: Vec<project.SpeedPoint> = [p.clone() for p in was.points if p.time.ticks.to_f64() < low - PACE_SAME || p.time.ticks.to_f64() > high + PACE_SAME]
+    let has_more = !points.is_empty()
+    let rates: Vec<f64> = []
+    for word in std.text.split(line, " ") {
+        if word.is_empty() { continue }
+        let pair = word.split_once("/") catch { std.NotFound { .. } => return .None }
+        let x = std.num.parse_f64(pair.before) catch { std.Malformed { .. } => return .None }
+        let y = std.num.parse_f64(pair.after) catch { std.Malformed { .. } => return .None }
+        if !(x >= 0.0 && x <= 1.0 && y >= 0.0 && y <= 1.0) || rates.len() >= PACE_MOST { return .None }
+        let at = low + (high - low) * x
+        let new = project.SpeedPoint { time: tempo.Time.nearest(at), rate: rate_of(y) }
+        for p in was.points {
+            // One that only went up or down keeps its place and how it goes on.
+            if std.f64.abs(p.time.ticks.to_f64() - at) > std.f64.max(PACE_SAME, (high - low) * 0.001) { continue }
+            new = p.clone()
+            // Its speed too where the line shows the same: the picture of it is rounded, and ends at the bottom.
+            if std.f64.abs(height_of(p.rate) - y) > 0.001 { new.rate = rate_of(y) }
+            break
+        }
+        rates.push(new.rate)
+        points.push(move new)
+    }
+    if rates.len() < 2 { return .None }
+    let is_even = !rates.any({ r => std.f64.abs(r / rates[0] - 1.0) > 0.005 })
+    if is_even && !has_more { return .Some(project.Retime { rate: if std.f64.abs(rates[0] - 1.0) < 0.005 { 1.0 } else { rates[0] }, points: [], mutes_ramp: false, ..was }) }
+    points.sort_by_key { p => p.time.ticks }
+    .Some(project.Retime { points, ..was })
+}
+
+priv fn pace_parts_drawn(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>) {
+    if ids.len() != 1 { return }
+    let c = s.clip(ids[0]) ?? return
+    sheet.curve("paceLine", "Speed curve: up is faster", "Kurva kecepatan: ke atas makin cepat", [animation.Drawn { key: "paceLine", en: "Speed", id: "Kecepatan", color: "#ffffff", side: pace_side(c) }], 2, PACE_MOST, .Some(0.5))
+}

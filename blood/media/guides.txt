@@ -5,12 +5,20 @@ The files of the project, a line each: id, kind, length, size, name. MISSING: th
 == media.add
 Brings a file into the project. "path" is one that media.list with "folders":true shows, or whole. The answer names its id ("media"): place takes that. "copy":true keeps a copy with the project.
 {"do":"media.add","path":"take 1.mp4"}
+A building saved in Minecraft (.litematic, .schem, .nbt) becomes a 3D model. The answer names its areas; one of them, lit and with room to act in:
+{"do":"media.add","path":"house.litematic","area":"inside"}
+== media.look
+Shows 1 to 12 pictures or moments of videos side by side, before they are placed. "path" shows one of the opened folders. "area":[left,top,width,height] is a part, "grid":true draws lines to read places from: fractions of the whole picture, as place.put takes them.
+{"do":"media.look","of":["logo",{"media":"take-1","at":12.5}],"grid":true}
 == media.found
 A file that is MISSING is looked for in the opened folders by its name, or send its "path". Only the same recording is taken; "over":true takes any.
 {"do":"media.found","media":"take-1"}
 == media.fetch
-Fetches a video from a link into the project: a part with "start" and "end" (seconds, or "1:02:03"), all of it without, or "last":60 of a stream that still runs. "audio":true takes the sound alone. The answer names its id ("media") for place; the file begins at "start". A long one says that it is still being fetched: send the same again.
+Fetches a video from a link into the project: a part with "start" and "end" (seconds, or "1:02:03"), all of it without, or "last":60 of a stream that still runs. "audio":true takes the sound alone. The answer names its id ("media") for place; the file begins at "start". A long one says that it is still being fetched: send the same again. "light":true with a whole video brings a small copy in seconds to cut with; the full one takes its place under the same id.
 {"do":"media.fetch","url":"https://example.com/watch?v=1","start":95,"end":115}
+== media.search
+Looks for videos by words, 10 or "limit" up to 30: title, who made it, length, views and the link. Nothing is fetched: media.said with a link shows what is said in it, media.fetch takes a part. Streams that still run are left out.
+{"do":"media.search","query":"cat falls off a table"}
 == media.link
 What a link is, without fetching it: title, length, captions; for a stream that still runs, which seconds it can give.
 {"do":"media.link","url":"https://example.com/watch?v=1"}

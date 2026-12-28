@@ -1,0 +1,48 @@
+/// What a frame says of a clip that is kept steady, and the texts it reads that from.
+namespace picture
+
+/// Ten pictures, 10 a second from second 2 on: picture `i` is moved by `i` hundredths of the width.
+priv fn ten() -> str {
+    let numbers: Vec<i64> = []
+    for i in 0..10i64 { numbers.append_move([i * 600, -300, i * 50, 0]) }
+    track_text(10.0, 2.0, 2.0, numbers)
+}
+
+test "the text of a track says what was written, and a part of it the same" {
+    let whole = track_from(ten()) ?? return assert false
+    assert whole.count() == 10 && whole.rate == 10.0 && whole.from == 2.0 && whole.shape == 2.0 && whole.end() == 3.0
+    for i in 0..10u64 { assert whole.number(i, 0) == i.to_i64() * 600 && whole.number(i, 1) == -300 && whole.number(i, 2) == i.to_i64() * 50 && whole.number(i, 3) == 0 }
+    let far = track_from(track_text(30.0, 0.0, 1.0, [40000, -40000, -1, 32767, -32768, 0, 1, 255])) ?? return assert false
+    assert far.number(0, 0) == 32767 && far.number(0, 1) == -32768 && far.number(0, 2) == -1 && far.number(0, 3) == 32767 && far.number(1, 0) == -32768 && far.number(1, 3) == 255
+    let some = track_from(track_part(ten(), 2.45, 2.7)) ?? return assert false
+    assert some.count() == 6 && std.f64.abs(some.from - 2.3) < 0.000001 && some.number(0, 0) == 1800 && some.number(5, 0) == 4800
+    assert track_part(ten(), 0.0, 9.0) == ten() && track_part("x", 0.0, 1.0) == "x"
+    for bad in ["", "s1", "s1:30:0:1:", "s1:30:0:1:AAA", "s1:0:0:1:AAAAAAAAAAAAAAAAAAAAAA==", "s2:30:0:1:AAAAAAAAAAAAAAAAAAAAAA=="] { assert track_from(bad).is_none() }
+}
+
+test "a steady clip moves the picture it shows, after a covered mark and before all other effects" {
+    let film = clip_of("a", "video", 0, 240000, ",\"mediaId\":\"a\",\"params\":{\"steady.like\":\"light\",\"steady.media\":\"a\",\"steady.size\":1.1,\"steady.moves\":\"${ten()}\"}")
+    let p = project_of(scene_of("s", film, "", ""))?
+    for (id, kind) in [("e1", "blur"), ("e2", "erase"), ("e3", "green-screen")] { p.scenes[0].tracks.main.clips[0].effects.push(project.Effect { id: id.clone(), kind: kind.clone() }) }
+    // Before the first picture that was measured it lies as that one.
+    let first = look_then(p, "a", 0)
+    assert kinds_worn(first) == "erase steady green-screen blur"
+    p.scenes[0].tracks.main.clips[0].trim_start = tempo.Time.seconds(2.0)
+    let look = look_then(p, "a", 60000)
+    // Half a second later picture 5 is shown: 5 hundredths to the right, half a hundredth of the width up.
+    let now = look.effects[1].settings
+    assert std.f64.abs((now.number("x") ?? 0.0) - 0.055) < 0.000001 && std.f64.abs((now.number("y") ?? 0.0) + 0.011) < 0.000001
+    assert std.f64.abs((now.number("turn") ?? 0.0) - 0.5) < 0.000001 && std.f64.abs((now.number("scale") ?? 0.0) - 1.1) < 0.000001
+    // Another file in the clip was held by other hands.
+    p.scenes[0].tracks.main.clips[0].params.set("steady.media", .Text("b"))
+    assert kinds_worn(look_then(p, "a", 60000)) == "erase green-screen blur"
+}
+
+test "where a point of a picture is that is turned, enlarged and moved" {
+    let quarter = Still { x: 0.1, y: 0.0, turn: 90.0, scale: 1.0, shape: 2.0 }
+    let (x, y) = quarter.moved(1.0, 0.5)
+    assert std.f64.abs(x - 0.6) < 0.000001 && std.f64.abs(y - 1.5) < 0.000001
+    let larger = Still { x: 0.0, y: -0.1, turn: 0.0, scale: 2.0, shape: 1.5 }
+    let there = larger.moved(0.75, 0.25)
+    assert std.f64.abs(there.0 - 1.0) < 0.000001 && std.f64.abs(there.1 + 0.1) < 0.000001
+}

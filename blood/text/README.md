@@ -53,7 +53,7 @@ A clip that plays backwards has no words: it is neither heard nor captioned.
 
 **Words without full stops**, as some recognisers write and some people paste: twelve or more with less than one end of a sentence in forty. Then a pause of 0.3 s ends a caption, and the words between two pauses are shared out evenly, 3, 2 and 2 rather than 3, 3 and 1.
 
-**Names.** `text.names` keeps a list in `Project.data`, with a comma between two of them, and the Text tab has a field for it. Every new caption writes them like that, whatever was heard as "bali" or "dewi lestari"; signs around a word stay. Words without any capital also get the names that stand inside the sentences of the other texts of the project. Before the engine listens, `text.hear` hands it both as `names`: on 100 Indonesian sentences 148 of 170 names were right with a list of 30 and about 103 without, and 85 instead of 83 of 100 words.
+**Names.** `text.names` keeps a list in `Project.data`, with a comma between two of them, and the Text tab has a field for it. Every new caption writes them like that, whatever was heard as "bali" or "dewi lestari"; signs around a word stay. Words without any capital also get the names that stand inside the sentences of the other texts of the project. Before the engine listens, `text.hear` hands it both as `names`: on 100 Indonesian sentences 148 of 170 names were right with a list of 30 and 105 without, and 85 instead of 83 of 100 words.
 
 **Captions from speech.** Three messages that change nothing hold the rules; the engine (`web/speech/`) only measures and runs the model.
 

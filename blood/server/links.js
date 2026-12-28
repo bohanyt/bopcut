@@ -135,8 +135,17 @@ export class Links {
 			const { long, start, end } = windowOf(list, this.#began(raw));
 			Object.assign(info, { long: Math.floor(long) }, start !== undefined && { from: Math.ceil(start), to: Math.floor(end) });
 		}
-		this.#known.set(url, { at: Date.now(), live, info });
+		const sizes = (raw.formats ?? []).filter((one) => one?.vcodec !== "none" && one?.width > 0 && one.height > 0).map(({ width, height, fps }) => ({ width, height, ...(fps > 0 && { fps }) }));
+		this.#known.set(url, { at: Date.now(), live, info, sizes });
 		return info;
+	}
+
+	/** The largest picture a video comes in, up to `height` on its shorter side: `{ width, height, fps }`, or null when the site does not say. */
+	async size(address, height) {
+		const short = (one) => Math.min(one.width, one.height);
+		await this.info(address);
+		const { sizes = [] } = this.#known.get(linkOf(address, this.anywhere).href) ?? {};
+		return sizes.filter((one) => short(one) <= height).sort((a, b) => short(b) - short(a) || (b.fps ?? 0) - (a.fps ?? 0))[0] ?? null;
 	}
 
 	/** The language a machine heard: the others in that list are translated from it. */
@@ -256,7 +265,10 @@ export class Links {
 		return { path, ...(start !== undefined && { start, end }) };
 	}
 
-	/** Videos by a few words: `[{ ref, name, seconds, by, page }]`, in the order of the site. Streams that run are left out. */
+	/**
+	 * Videos by a few words, in the order of the site: `{ results: [{ ref, name, seconds, by, page, views, over, preview }],
+	 * running }`. `over` marks a stream that has ended; those that run or have not begun are left out and counted.
+	 */
 	async search(words, most = 15, { signal } = {}) {
 		const { out } = await this.#run(["-J", "--flat-playlist"], `ytsearch${most}:${words}`, { signal, time: 60000 });
 		let entries;
@@ -265,9 +277,19 @@ export class Links {
 		} catch {
 			throw cant("The site's answer can't be read.");
 		}
-		return entries
-			.filter((one) => typeof one?.url === "string" && !["is_live", "is_upcoming"].includes(one.live_status))
-			.map((one) => ({ ref: one.url, name: String(one.title ?? "").slice(0, 200), seconds: Number(one.duration) || 0, by: String(one.channel ?? one.uploader ?? "").slice(0, 200), page: one.url }));
+		const videos = entries.filter((one) => /^https?:/.test(one?.url));
+		const there = videos.filter((one) => !["is_live", "is_upcoming"].includes(one.live_status));
+		const results = there.map((one) => ({
+			ref: one.url,
+			name: String(one.title ?? "").slice(0, 200),
+			seconds: Number(one.duration) || 0,
+			by: String(one.channel ?? one.uploader ?? "").slice(0, 200),
+			page: one.url,
+			...(one.view_count >= 0 && one.view_count !== null && { views: Number(one.view_count) }),
+			...(["was_live", "post_live"].includes(one.live_status) && { over: true }),
+			...(/^https:/.test(one.thumbnails?.[0]?.url) && { preview: one.thumbnails[0].url }),
+		}));
+		return { results, running: videos.length - there.length };
 	}
 
 	/** The words said in a video, by its captions: `{ language, auto, words }`. `language`: one of them, or the best there is. */

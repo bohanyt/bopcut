@@ -64,7 +64,7 @@ pub enum Msg {
     /// The bar of the whole video: the playhead goes to this part of it.
     ShowAt { part: f32, start: bool }
     /// The menus of the header, and closing the list of shortcuts or the page of projects.
-    OpenGear, OpenProject, CloseOverlay
+    OpenGear, OpenProject, OpenView, CloseOverlay
     /// A tab of the bin, and one beside the preview by its feature.
     OpenTab(u64)
     OpenSettings(str)
@@ -116,8 +116,12 @@ pub struct Editor {
     pub panels: Vec<Panel> = []
     panels_for: str = ""
     silent: Vec<str> = []
+    /// What the page told of the world outside the project, see `wants.blood`.
+    known: Map<str, str> = Map.new()
     settings_tab: str = ""
     sliding: bool = false
+    /// Where the selected clips are in the picture, as `place` said it. Empty when none can be held there.
+    pub placed: str = ""
     pub shortcuts: bool = false
     pub projects: bool = false
     key_for: str = ""
@@ -135,6 +139,8 @@ pub struct Editor {
     pub length: i64 = 0
     pub clips: u64 = 0
     pub files: Map<str, Media> = Map.new()
+    /// What is in the models among them, as JSON.
+    shapes: Map<str, str> = Map.new()
     /// The selected clips.
     pub picked: Set<str> = Set.new()
     pub playhead: i64 = 0
@@ -157,6 +163,7 @@ pub struct Editor {
     bar: Option<Held> = .None
     pub widths: Widths = Widths.none()
     pub menu: Option<Menu> = .None
+    pub quality: Sharpness = .Automatic
     pub dialog: Option<Dialog> = .None
     /// What the page lays out, as JSON (`Laid`); `laid_rev` goes up when that changes.
     pub laid: str = ""
@@ -168,9 +175,6 @@ pub struct Editor {
     waiting: Vec<Waiting> = []
     /// The clips that were taken along to paste.
     pub copied: Option<timeline.Copied> = .None
-    /// What the page still has to make, and how often it was asked for something.
-    pub wishes: Vec<Wish> = []
-    asked: u64 = 0
     /// Makes the ids of new clips.
     ids: timeline.Ids = timeline.Ids.new(FIRST_IDS)
     /// Goes up with every wish to save and every opened project, for the page.
@@ -206,12 +210,14 @@ fn Editor.ticks(s: Editor, pt: f32) -> i64 { tempo.Time.seconds(pt.to_f64() / s.
 fn Editor.can_zoom_in(s: Editor) -> bool { s.zoom + 1 < ZOOM.len() }
 
 /// What the page reads after every frame, see `web/bridge.js`. Times are in ticks.
-pub fn Editor.report(s: Editor) -> [f64; 14] {
+pub fn Editor.report(s: Editor) -> [f64; 16] {
+    let canvas = s.scene().canvas ?? s.work.project.settings.canvas
+    let fps = s.work.project.settings.fps
     [
         if s.playing { 1.0 } else { 0.0 }, s.playhead.to_f64(), s.length.to_f64(), s.scroll.to_f64()
         s.down.to_f64(), s.clips.to_f64(), s.rows.len().to_f64(), s.picked.len().to_f64()
         s.path.len().to_f64(), s.work.project.revision.to_f64(), s.saves.to_f64(), s.opened.to_f64()
-        s.asked.to_f64(), s.laid_rev.to_f64()
+        s.laid_rev.to_f64(), canvas.width, canvas.height, fps.per_second()
     ]
 }
 
@@ -281,23 +287,27 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
             s.marks = timeline.Marks { scene: marked.clone(), from: if from < 0 { .None } else { .Some(time(from)) }, to: if to < 0 { .None } else { .Some(time(to)) } }
         }
         .Ids { start } => s.ids = timeline.Ids.new("$FIRST_IDS$start-")
-        .Counts { saves, asked, laid } => {
+        .Counts { saves, laid } => {
             s.saves = std.num.max(s.saves, saves)
-            s.asked = std.num.max(s.asked, asked)
             // Never the number the page saw last: it lays everything out again.
             s.laid_rev = std.num.max(s.laid_rev, laid) + 1
         }
         .Panel { place, feature, does, key, text, held } => s.panel_did(Did { place, feature, does, key, text, held })
+        .Hold { does, fields, held } => s.hold_picture(does, fields, held)
+        .PickIn { clips, more } => s.pick_in_picture(clips, more)
+        .MenuIn { clips, x, y } => s.menu_in_picture(clips, x, y)
+        .Known { field, json } => s.learn(field, json)
         .Tile { feature, key, x, y } => s.panel_drop(feature, key, x, y)
         .Note { text } => s.note = move text
         .Settings { text } => s.settle_in(shell.read_settings(text))
+        .Quality { name } => { for of in SHARPNESSES { if of.key() == name { s.quality = of } } }
         .Key { key } => s.take_key(key)
         .Dropped { ticket, name, x, y, drop } => s.wait_for(ticket, move name, x, y, drop)
         .Opened { ticket, what, media } => s.place_file(ticket, what, move media)
         .Failed { ticket, why } => s.failed(ticket, why)
-        .Reversed { ticket, media } => s.play_reversed(ticket, move media)
-        .NotReversed { ticket, why } => s.not_reversed(ticket, why)
+        .Shape { media, json } => s.shapes.insert(move media, move json)
         .Pause => { if s.playing { s.play() } }
+        .Go { scene, at } => { if s.scene().id == scene { s.show_time(at) } }
         .PlayedTo { at } => s.played_to(at)
     }
 }
@@ -315,7 +325,7 @@ fn Editor.pick(mut s: Editor, id: str, more: bool) {
 }
 
 /// Selects a clip that a press or the menu is about, but keeps the others when it was one of them.
-priv fn Editor.pick_for_action(mut s: Editor, id: str) { if !s.picked.contains(id) { s.pick(id, false) } }
+fn Editor.pick_for_action(mut s: Editor, id: str) { if !s.picked.contains(id) { s.pick(id, false) } }
 
 /// What still gets through while a dialog is open.
 priv fn for_dialog(msg: Msg) -> bool {
@@ -405,6 +415,8 @@ impl ui.App<Msg> for Editor {
             }
             .OpenGear => s.menu = .Some(Menu { about: .Gear, x: std.num.max(s.width - s.theme.menu_w - s.theme.menu_edge, 0.0), y: s.theme.header_h })
             .OpenProject => s.menu = .Some(Menu { about: .Project, x: s.theme.menu_edge, y: s.theme.header_h })
+            // The page puts it at its button.
+            .OpenView => s.menu = .Some(Menu { about: .View, x: -1.0, y: -1.0 })
             .CloseOverlay => s.close_overlay()
             .OpenTab(k) => { if k < shell.tabs_in(s.settings.kind, .Bin).len() { s.tab = shell.tabs_in(s.settings.kind, .Bin)[k].feature.clone() } }
             .OpenSettings(feature) => s.settings_tab = feature.clone()

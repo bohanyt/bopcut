@@ -74,8 +74,13 @@ try {
 	const mean = (list, name) => list.reduce((sum, one) => sum + one[name], 0) / Math.max(1, list.length);
 	const grown = (name) => mean(samples.slice(-third), name) - mean(samples.slice(third, 2 * third), name);
 	const growth = Object.fromEntries(["textures", "textureMB", "buffers", "frames", "sounds", "bitmaps", "decoders", "moduleMB", "heap", "page", "card"].map((name) => [name, grown(name)]));
-	const bounds = { textures: 6, textureMB: 10, buffers: 6, frames: 10, sounds: 10, bitmaps: 2, decoders: 2, moduleMB: 0.1, heap: 3, page: 60, card: 60 };
+	const bounds = { textures: 6, textureMB: 10, buffers: 6, sounds: 10, bitmaps: 2, moduleMB: 0.1, heap: 3, page: 60, card: 60 };
 	t.check(samples.length >= 9 && Object.entries(bounds).every(([name, bound]) => growth[name] <= bound), "the memory stays flat while it is written", `${samples.length} looks, grown by: ${told(growth)}`);
+	// Decoded frames are a queue: some 16 for each decoder, 40 for a moment when it starts, and the decoders of a cut stay
+	// for 4 seconds after it. So how many there are goes up and down with the cuts, and a look falls anywhere in that.
+	// What counts is that the queue has an end. A frame nobody closes is still there after the export: the next check.
+	const mostOf = (name) => Math.max(...samples.map((one) => one[name]));
+	t.check(mostOf("decoders") <= 6 && samples.every((one) => one.frames <= 16 * one.decoders + 2 * 40 + 8), "the frames that wait to be drawn are never more than the queues of the open decoders", `at most ${mostOf("frames")} frames and ${mostOf("decoders")} decoders; at the least ${Math.min(...samples.map((one) => one.frames))}`);
 	t.check(Object.values({ ...left, textureMB: 0 }).every((n) => n === 0), "and nothing is left of it after", told(left));
 
 	// Every frame, in stretches side by side.

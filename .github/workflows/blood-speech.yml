@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [blood-model]
-    paths: ['blood/check/speech/**', 'blood/web/speech/model.js', 'blood/web/speech/worker.js', 'blood/web/speech/get.mjs', '.github/workflows/blood-speech.yml']
+    paths: ['blood/check/speech/**', 'blood/web/speech/model.js', 'blood/web/speech/worker.js', 'blood/web/speech/get.mjs', 'blood/server/models.js', '.github/workflows/blood-speech.yml']
 
 permissions:
   contents: read
@@ -28,10 +28,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Measured before: base, en_us and the way noise. Put back what a change may touch.
-          - { size: small, set: id_id, way: '' }
-          - { size: small, set: id_id, way: names }
-          - { size: small, set: id_id, way: found }
+          # Measured before: small and en_us, and the ways noise, names and found. Put back what a change may touch.
+          - { size: base, set: id_id, way: '' }
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -47,14 +45,10 @@ jobs:
           node ../../web/speech/get.mjs &
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 &
           pip install --quiet --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple torch==2.5.1+cpu torchaudio==2.5.1+cpu 'numpy<2.3' &
-          case $SIZE in small) at=65caa70f294b46e1c33ff820aae6b16d048ab818;; base) at=608c49e61301901684bc36cac8f74b95ff6b5a8e;; esac
-          to=$RUNNER_TEMP/models/$SIZE; mkdir -p "$to/onnx"
-          for file in config.json generation_config.json preprocessor_config.json tokenizer.json tokenizer_config.json onnx/encoder_model_quantized.onnx onnx/decoder_model_merged_quantized.onnx; do
-            curl -sSfL --retry 5 -o "$to/$file" "https://huggingface.co/onnx-community/whisper-${SIZE}_timestamped/resolve/$at/$file"
-          done
+          node fetch.mjs "$RUNNER_TEMP/models" small base &
           node clips.mjs "$RUNNER_TEMP/clips" "$SET" 100
-          wait
-          ls -l "$to" "$to/onnx" ../../web/speech/lib
+          for job in $(jobs -p); do wait "$job"; done
+          ls -l "$RUNNER_TEMP/models/$SIZE" "$RUNNER_TEMP/models/$SIZE/onnx" ../../web/speech/lib
 
       - name: The seconds of the words
         run: python3 times.py "$RUNNER_TEMP/clips"

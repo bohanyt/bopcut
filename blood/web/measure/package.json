@@ -1,0 +1,6 @@
+{
+	"name": "blood-measure",
+	"private": true,
+	"type": "module",
+	"description": "Measures the pictures of a file in a worker: scene changes, the way of a point, the shake of the camera."
+}

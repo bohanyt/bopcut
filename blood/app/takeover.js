@@ -1,0 +1,120 @@
+#!/usr/bin/env node
+// Copies projects of the editor before this one into this one:
+//
+//   node app/takeover.js --from FOLDER                    looks, writes nothing, and says of each project what comes
+//                                                         along and what would be lost or changed
+//   node app/takeover.js --from FOLDER --do ID ID …       copies these; --do all copies each that is not here yet
+//   --data FOLDER    the data folder of this editor, as app.js takes it
+//   --copy           copies the files of the projects; without it they get a second name, which takes no room
+//   --use            leaves the files where they are and uses them there
+//   --core FILE      the module of the editor; without it the one of this folder
+//   --help           this
+//
+// FOLDER is the data folder of the other editor, the one with "projects" in it. Nothing in it is written: it goes on
+// working as before, and the two editors never write one file.
+
+import { mkdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { Files } from "../server/files.js";
+import { Outside } from "../server/outside.js";
+import { examine, projectsIn, said, takeOver } from "../server/takeover.js";
+import { Host } from "../web/host/host.js";
+import { compile } from "../web/host/module.js";
+import { dataFolder } from "./app.js";
+import { usePaths } from "./tools.js";
+
+const blood = fileURLToPath(new URL("../", import.meta.url));
+/** More projects than this are summed up. */
+const MANY = 5;
+
+export async function run({ from, data, ids = [], all = false, how = "link", write = false, core = join(blood, "core.wasm"), say = console.log }) {
+	const root = join(data, "projects");
+	const compiled = await compile(readFileSync(core));
+	const makeHost = () => new Host(compiled);
+	const files = new Files({ root, outside: new Outside({ root }) });
+	const there = await projectsIn(from);
+	for (const id of ids) if (!there.includes(id)) throw Error(`There is no project "${id}" in ${from}.`);
+	const count = { looked: 0, clean: 0, done: 0, failed: 0 };
+	const asked = ids.length ? ids : there;
+	// Of many projects the sum comes first, those without a loss are one line, and only the others are told in full.
+	const [clean, others] = [[], []];
+	const many = asked.length > MANY;
+	for (const id of asked) {
+		const one = await examine({ data: from, id, root, makeHost });
+		const lines = said(one);
+		const isClean = !one.refused && !one.missing.length && !one.unknown.length && !one.changes.length;
+		count.looked += 1;
+		if (isClean) count.clean += 1;
+		const failed = count.failed;
+		await copy(id, one, lines);
+		if (!many) lines.forEach((line) => say(line));
+		else if (isClean && failed === count.failed) clean.push(`${one.name} (${id})`);
+		else others.push(...lines);
+	}
+	const sum = `${count.looked} project(s) looked at, ${count.clean} without a loss or a change${write ? `, ${count.done} copied, ${count.failed} not` : "; nothing was written"}`;
+	say(sum);
+	if (clean.length) say(`Nothing is lost or changed in ${clean.join(", ")}`);
+	others.forEach((line) => say(line));
+	return count;
+
+	async function copy(id, one, lines) {
+		if (!write || (all && (one.here || one.refused))) return;
+		try {
+			mkdirSync(root, { recursive: true });
+			await takeOver(one, { root, how, facts: async (path) => ({ ...(await files.facts(path)), unread: undefined }) });
+			if (how === "use" && one.files.length) await files.open(`${from}/projects/${id}/media`);
+			lines.push("  DONE: it is here now");
+			count.done += 1;
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			lines.push(`  NOT DONE: ${error.message}`);
+			count.failed += 1;
+		}
+	}
+}
+
+/** What stands at the head of this file. */
+function help() {
+	const lines = readFileSync(fileURLToPath(import.meta.url), "utf8").split(/\r?\n/).slice(1);
+	return lines.slice(0, lines.findIndex((line) => !line.startsWith("//"))).map((line) => line.slice(3)).join("\n");
+}
+
+/** What was written behind the name of this file, or the end with what is wrong in it. */
+function written() {
+	const text = { type: "string" };
+	const flag = { type: "boolean" };
+	try {
+		return parseArgs({ allowPositionals: true, options: { from: text, data: text, do: flag, copy: flag, use: flag, core: text, help: { ...flag, short: "h" } } });
+	} catch (error) {
+		console.error(`${error.message}\n\n${help()}`);
+		process.exit(2);
+	}
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+	const { values, positionals } = written();
+	if (values.help) {
+		console.log(help());
+		process.exit(0);
+	}
+	if (!values.from || (values.copy && values.use)) {
+		console.error(help());
+		process.exit(2);
+	}
+	const data = dataFolder(values.data);
+	usePaths(data);
+	const all = positionals.length === 1 && positionals[0] === "all";
+	if (values.do && !positionals.length) {
+		console.error("Which ones? --do all, or the ids that the look without --do names.");
+		process.exit(2);
+	}
+	try {
+		const { failed } = await run({ from: resolve(values.from), data, ids: all ? [] : positionals, all, write: Boolean(values.do), how: values.copy ? "copy" : values.use ? "use" : "link", ...(values.core && { core: resolve(values.core) }) });
+		process.exit(failed ? 1 : 0);
+	} catch (error) {
+		console.error(error.message);
+		process.exit(1);
+	}
+}

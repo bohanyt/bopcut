@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { OPEN_FACTOR } from "../module.js";
-import { makeProjectOfSize, rename } from "./made-up.mjs";
+import { fullClip, makeProject, makeProjectOfSize, rename } from "./made-up.mjs";
 import { makeHost, REAL, startModule, textOf, trapNext } from "./setup.mjs";
 
 const MB = 1024 * 1024;
@@ -66,4 +66,34 @@ test("a trap on a 16 MB project: the journal plays in under two seconds", { skip
 	assert.equal(textOf(host), before);
 	console.log(`new module and 101 calls played in ${took.toFixed(0)} ms`);
 	assert.ok(took < 2000, `${took.toFixed(0)} ms`);
+});
+
+test("a log opens a long project and takes its steps as fast when its clips lie on each other", { skip }, () => {
+	const CLIPS = 10000;
+	const least = (times) => Math.min(...times);
+	const cost = (overlap) => {
+		const text = new TextEncoder().encode(makeProject(CLIPS, (i) => ({ ...fullClip(i), duration: 120000 + overlap })));
+		const opens = (options) => {
+			const host = makeHost();
+			const from = performance.now();
+			assert.equal(host.open(text, options).ok, true);
+			return { host, ms: performance.now() - from };
+		};
+		const writers = [1, 2, 3].map(() => opens({ as: "writer", writer: "tab" }));
+		const logs = [1, 2, 3].map(() => opens({ as: "log" }));
+		const [writer, log] = [writers[0].host, logs[0].host];
+		const steps = [];
+		for (let i = 0; i < 20; i++) {
+			// It still lies on the next one, or leaves a gap.
+			const made = writer.run("Shorten", [{ do: "setClip", scene: "s", id: `c${5000 + i}`, set: "duration", to: 119990 + overlap }], "forced");
+			const from = performance.now();
+			assert.equal(log.propose(made.send[0]).answer, "accepted");
+			steps.push(performance.now() - from);
+		}
+		const [asWriter, asLog] = [writers, logs].map((all) => least(all.map((x) => x.ms)));
+		console.log(`${CLIPS} clips, each ${overlap} ticks on the next: a writer opened in ${asWriter.toFixed(0)} ms, a log in ${asLog.toFixed(0)} ms; a step ${least(steps).toFixed(2)} ms at least, ${steps.sort((a, b) => a - b)[10].toFixed(2)} ms in the middle`);
+		return { asWriter, asLog, step: least(steps) };
+	};
+	const [apart, over] = [cost(0), cost(20)];
+	assert.ok(over.asLog < apart.asLog * 2, `opened in ${over.asLog.toFixed(0)} ms, and in ${apart.asLog.toFixed(0)} ms when they are apart`);
 });

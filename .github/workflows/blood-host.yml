@@ -36,7 +36,11 @@ jobs:
 
       # For the stills of real videos (blood/server/tests/ffmpeg.test.mjs).
       - name: Install FFmpeg
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+        run: sh check/install.sh ffmpeg
+
+      # For what a 3D operation needs (blood/server/tests/needs.test.mjs).
+      - name: Fetch the package of 3D models
+        run: npm install --silent --ignore-scripts --no-package-lock --prefix web/space
 
       # The compiler refuses a cache inside the repository.
       - name: Build and check

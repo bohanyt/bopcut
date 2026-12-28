@@ -19,10 +19,34 @@ import { Refusal } from "./refusal.js";
 /**
  * The speech models: `{ NAME: { from, files: [{ name, bytes, sha256 }] } }`, `from` the address their
  * files are under, `name` with its folder there. Without `from` a model has no place yet it can be fetched from.
+ * The address names one commit of the page, never a branch, so that what is there can't become something else.
+ * Who made them and under which licence: NOTICES.md. Another model takes the place of one by its line here.
  */
 export const SPEECH = {
-	small: { from: null, files: [] },
-	base: { from: null, files: [] },
+	small: {
+		from: "https://huggingface.co/onnx-community/whisper-small_timestamped/resolve/65caa70f294b46e1c33ff820aae6b16d048ab818/",
+		files: [
+			{ name: "config.json", bytes: 2227, sha256: "457854d452f17661e197d74aee12b8e74fb75ba30ebfaa7426d0d61ea1e08a18" },
+			{ name: "generation_config.json", bytes: 3893, sha256: "f538b28220c6a6d6f1af1458d4141cacb4ef4963df3de98a19490440c412ddf0" },
+			{ name: "preprocessor_config.json", bytes: 339, sha256: "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d" },
+			{ name: "tokenizer.json", bytes: 2480466, sha256: "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566" },
+			{ name: "tokenizer_config.json", bytes: 282683, sha256: "2a4c4281cf9f51ac6ccc406fdc711a087afe6530f671fa7b80953edc498275ce" },
+			{ name: "onnx/encoder_model_quantized.onnx", bytes: 92240498, sha256: "9f5635b596e6084045c7426ca6f6f99db8ce606ea895397c3b4a3c0aa3f9b070" },
+			{ name: "onnx/decoder_model_merged_quantized.onnx", bytes: 156795750, sha256: "c831996a6d5a535cf17447b0d7ecc36da6b72696e6fb906852ba6136b9199abb" },
+		],
+	},
+	base: {
+		from: "https://huggingface.co/onnx-community/whisper-base_timestamped/resolve/608c49e61301901684bc36cac8f74b95ff6b5a8e/",
+		files: [
+			{ name: "config.json", bytes: 2243, sha256: "f4d0608f7d918166da7edb3e188de5ef1bfe70d9802e785d271fd88111e9cf4b" },
+			{ name: "generation_config.json", bytes: 3832, sha256: "61070cf8de25b1e9256e8e102ded49d8d24a8369ed36ef84fdf21549e68125a0" },
+			{ name: "preprocessor_config.json", bytes: 339, sha256: "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d" },
+			{ name: "tokenizer.json", bytes: 2480466, sha256: "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566" },
+			{ name: "tokenizer_config.json", bytes: 282682, sha256: "2e036e4dbacfdeb7242c7d4ec4149f4a16e86026048f94d1637e3a8ee9c6a573" },
+			{ name: "onnx/encoder_model_quantized.onnx", bytes: 23159167, sha256: "2714484ebe1bae7c1646e8eadb768bb9d415cf11763466d21f23039a29c62e6f" },
+			{ name: "onnx/decoder_model_merged_quantized.onnx", bytes: 53712708, sha256: "cf9a8d5bcddc0917a0078135b484cedcaf44f28909cd91910abd29dced9171db" },
+		],
+	},
 };
 
 /** So much stays free on the disk. */
@@ -64,7 +88,7 @@ export class Models {
 		return (await sizeOf(path)) === file.bytes ? { path, bytes: file.bytes, sha256: file.sha256 } : null;
 	}
 
-	/** What is known of a model: how large it is, how much of it is here, and what runs. */
+	/** What is known of a model: how large it is, how much of it is here, the site it comes from, and what runs. */
 	async state(id) {
 		const { files, from } = this.#model(id);
 		const bytes = files.reduce((sum, file) => sum + file.bytes, 0);
@@ -72,7 +96,7 @@ export class Models {
 		let here = 0;
 		for (const file of files) here += (await sizeOf(this.#path(file))) || (await sizeOf(`${this.#path(file)}.part`));
 		const ready = files.length > 0 && (await Promise.all(files.map(({ name }) => this.file(id, name)))).every(Boolean);
-		return { id, bytes, here, ready, offered: Boolean(from), files: files.map(({ name }) => name), ...(running && { fetching: running.progress() }) };
+		return { id, bytes, here, ready, offered: Boolean(from), site: from ? new URL(from).hostname : "", files: files.map(({ name }) => name), ...(running && { fetching: running.progress() }) };
 	}
 
 	/**

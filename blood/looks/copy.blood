@@ -1,0 +1,55 @@
+/// The look of one clip on others: its effects and filter, its blend mode, and how solid it is.
+namespace looks
+
+priv fn copy(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    for key in animation.others_in(ask, ["to"]) { fail animation.stop("looks.copy has no \"${key}\". Send \"clip\" and \"to\", the clips that get its look.") }
+    let from = animation.clips_of(ask, s)?
+    if from.len() != 1 { fail animation.stop("A look comes from one \"clip\", and goes \"to\" one or several.") }
+    if !feature.has(ask, "to") { fail animation.stop("Send \"to\" with the clips that get the look, as {\"clip\":\"a1\",\"to\":[\"b1\",\"b2\"]}.") }
+    let to = animation.clips_under(ask, s, "to")?
+    animation.need_unlocked(s, to)?
+    let source = s.clip(from[0]) ?? fail animation.stop(animation.NO_SCENE)
+    animation.need_shown(source)?
+    need_own_look(s, source)?
+    let edits: Vec<project.Edit> = []
+    let reached: Vec<str> = []
+    for id in to {
+        if id == source.id { continue }
+        let old = s.clip(id) ?? continue
+        animation.need_shown(old)?
+        need_own_look(s, old)?
+        let new = old.to_owned()
+        animation.copy_effects(source.to_owned(), mut new)
+        // What works on a picture only stays off a text.
+        while new.effects.find_index({ e => (e.kind == "green-screen" || e.kind == "erase") && !can_key(s, id) }) is .Some(i) { animation.remove_effect(mut new, i) }
+        for key in ["blendMode", "opacity"] {
+            let usual: project.Value = if key == "opacity" { .Number(1.0) } else { .Text("normal") }
+            if old.animations.any({ a => a.path == key }) || source.animations.any({ a => a.path == key }) { continue }
+            let given = if source.params.get_view(key) is .Some(set) { set.to_owned() } else { usual.clone() }
+            let now = if old.params.get_view(key) is .Some(set) { set.to_owned() } else { usual.clone() }
+            if given != now { new.params.set(key, given) }
+        }
+        animation.add_changes(mut edits, s.id, old, new)
+        reached.push(id.clone())
+    }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, reached)
+    animation.step(ask, p, "Copy look", move edits, v)?
+}
+
+/// Whether the clip has a look that is worth taking along.
+priv fn has_look(c: project.Clip) -> bool { !c.effects.is_empty() || (c.params.text("blendMode") ?? "normal") != "normal" }
+
+/// The other clips on the track of this one that can have its look, without those that are locked.
+priv fn track_mates(s: project.Scene, id: str) -> Vec<str> {
+    let t = s.track(s.track_of(id) ?? return []) ?? return []
+    [c.id.clone() for c in t.clips if c.id != id && c.links.transition_of.is_none() && animation.is_shown(c) && !animation.is_locked(s, c.id)]
+}
+
+/// One clip can give its look to its whole track. Of several the first gives it to the others.
+priv fn copy_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>) {
+    let c = s.clip(ids[0]) ?? return
+    if !has_look(c) { return }
+    if ids.len() > 1 { sheet.button("likeFirst", "Same look as the first one", "Samakan tampilan dengan klip pertama", true) } else if !track_mates(s, c.id).is_empty() { sheet.button("likeTrack", "This look for the whole track", "Tampilan ini untuk satu track", true) }
+}

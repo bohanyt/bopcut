@@ -1,0 +1,278 @@
+// The picture and the sound of the film under the playhead, as it is exported: the open scene in a canvas
+// (sources/show.js). While it plays, the playhead follows the sound.
+import { keptQuality, openFilm, projectText, ready, send, where } from "./bridge.js";
+import { hearLevels, levelsPlay, showLevels } from "./levels.js";
+import { addressOf, media, SECOND } from "./media.js";
+import { sendQuick } from "./quick.js";
+import { saveAs } from "./save-as.js";
+import * as drawer from "./sources/show.js";
+import { space3d } from "./space/source.js";
+import { tellSizes } from "./wants.js";
+
+/** Finer than this no screen of today needs the preview. */
+const SHARPEST = 3;
+const { Show } = drawer;
+
+export class Screen {
+	#inside;
+	#device;
+	#film = null;
+	#show = null;
+	/** The last frame of the interface that asked, with the size of the box: for a film that is still opening. */
+	#asked = null;
+	#files = -1;
+	/** The videos that had a small copy when it was told last. */
+	#light = new Set();
+	#seen = "";
+	#size = "";
+	#plays = false;
+	/** The playhead this told the interface, or was told by it. */
+	#at = -1;
+	#told = new Set();
+	/** The state of the parts when the selected texts were measured last, and whether that is to come. */
+	#chrome = -1;
+	#measures = false;
+	/** The context that plays, and the volume of the preview in it. */
+	#speaker = null;
+	#silent = false;
+
+	/** Answers a screen in this box. Fails where the browser has no graphics card to draw films with. */
+	static async open(inside) {
+		return new Screen(inside, await newDevice());
+	}
+
+	constructor(inside, device) {
+		this.#inside = inside;
+		this.#device = device;
+		showLevels().catch((error) => console.info(`No meter: ${error.message}`));
+	}
+
+	/** Where the sound goes: the meter hears it as it is, the loudspeaker as loud as the preview is. */
+	#output(context) {
+		if (this.#speaker?.context !== context) {
+			const all = new GainNode(context);
+			const loud = new GainNode(context, { gain: this.#silent ? 0 : 1 });
+			all.connect(loud).connect(context.destination);
+			this.#speaker = { context, all, loud };
+			hearLevels(context, all).catch((error) => console.info(`No meter: ${error.message}`));
+		}
+		return this.#speaker.all;
+	}
+
+	/** The preview is silent while somebody records a voice. */
+	mute(on) {
+		this.#silent = on;
+		if (this.#speaker) this.#speaker.loud.gain.value = on ? 0 : 1;
+	}
+
+	/** The second that is seen and heard now. */
+	get clock() {
+		return this.#show?.time ?? 0;
+	}
+
+	show(state, size) {
+		this.#asked = [state, size];
+		const film = openFilm();
+		if (film !== this.#film) this.#use(film);
+		const show = this.#show;
+		if (!show) return;
+		if (this.#files !== media.changes) {
+			this.#files = media.changes;
+			film.files(media.facts());
+			for (const { info, light } of media.all())
+				if (!!light !== this.#light.has(info.id)) {
+					this.#light[light ? "add" : "delete"](info.id);
+					show.light?.(info.id);
+				}
+			// A clip can be there before its file is.
+			for (const name of new Set(show.notes.map((note) => note.name))) if (media.get(name)) show.forget(name);
+			this.#seen = "";
+		}
+		const scale = Math.min(devicePixelRatio || 1, SHARPEST);
+		const pixels = size.map((v) => Math.round(v * scale));
+		if (String(pixels) !== this.#size && pixels.every(Boolean)) {
+			this.#size = String(pixels);
+			show.resize(...pixels);
+		}
+		// Somebody else moved the playhead: the person, or a step that made the film shorter.
+		const jumped = state.playhead !== this.#at;
+		this.#at = state.playhead;
+		const seconds = state.playhead / SECOND;
+		const stops = !state.playing && this.#plays;
+		if (stops) this.pause();
+		if (state.playing && !this.#plays) this.#play(show, seconds);
+		else if (jumped || stops) show.at(seconds);
+		const now = `${state.revision}/${state.path}`;
+		if (now !== this.#seen) {
+			this.#seen = now;
+			show.changed();
+		}
+		if (state.chrome !== this.#chrome) {
+			this.#chrome = state.chrome;
+			this.#measure();
+		}
+	}
+
+	/** Measures the selected texts, once for all that happens in a moment. */
+	#measure() {
+		if (this.#measures || this.#plays) return;
+		this.#measures = true;
+		setTimeout(() => {
+			this.#measures = false;
+			if (ready() && this.#show && !this.#plays) tellSizes(this.textSizes(where().picked ?? []));
+		}, 50);
+	}
+
+	#play(show, seconds) {
+		this.#plays = true;
+		levelsPlay(true);
+		show.play(seconds).catch((error) => {
+			if (show !== this.#show || !this.#plays) return;
+			send({ kind: "pause" });
+			send({ kind: "note", text: error.message });
+		});
+		const follow = () => {
+			if (!this.#plays || show !== this.#show) return;
+			const at = Math.round(show.time * SECOND);
+			if (at !== this.#at) {
+				this.#at = at;
+				sendQuick({ kind: "playedTo", at });
+			}
+			requestAnimationFrame(follow);
+		};
+		requestAnimationFrame(follow);
+	}
+
+	/** Stops at once, without waiting for the next frame. */
+	pause() {
+		if (this.#plays) levelsPlay(false);
+		this.#plays = false;
+		this.#show?.stop();
+	}
+
+	/** Every window of the module has a film of its own, with a canvas of its own. */
+	#use(film) {
+		this.#close();
+		this.#film = film;
+		if (!film) return;
+		const canvas = document.createElement("canvas");
+		canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
+		Show.open({ canvas, film, address: addressOf, device: this.#device, space: space3d, quality: keptQuality(), output: (context) => this.#output(context), told: (what) => this.#hear(what) }).then(
+			(show) => {
+				if (film !== this.#film) {
+					close(show);
+					return;
+				}
+				this.#show = show;
+				this.#light.clear();
+				this.#inside.append(canvas);
+				this.show(...this.#asked);
+			},
+			(error) => send({ kind: "note", text: error.message }),
+		);
+	}
+
+	#hear({ kind }) {
+		// It can be told in the middle of a frame of the interface.
+		const say = (text) => setTimeout(() => send({ kind: "note", text }));
+		if (kind === "picture") this.#measure();
+		if (kind === "lost") {
+			const show = this.#show;
+			newDevice().then(
+				(device) => {
+					this.#device = device;
+					if (show === this.#show) show?.use(device);
+				},
+				() => say("The preview lost the graphics card. Reload the page."),
+			);
+		}
+		if (kind !== "note") return;
+		for (const { name, problem } of this.#show?.notes ?? []) {
+			const file = media.get(name) ?? media.gone.find((one) => one.id === name);
+			const text = `${file?.info?.name ?? file?.name ?? name}: ${problem}`;
+			if (this.#told.has(text)) continue;
+			this.#told.add(text);
+			say(text);
+		}
+	}
+
+	#close() {
+		this.pause();
+		if (this.#show) close(this.#show);
+		this.#show = null;
+		this.#inside.replaceChildren();
+		this.#files = -1;
+		this.#at = -1;
+		this.#size = "";
+		this.#seen = "";
+	}
+
+	/** Writes a film as a video, with what `Show.export` takes. The preview goes on. */
+	export(how) {
+		if (!this.#show) throw Error("The preview is still opening. Try again in a moment.");
+		return this.#show.export(how);
+	}
+
+	/** Looks through a file that was written, with the settings it was written with. */
+	look(how) {
+		return this.#show?.look?.(how);
+	}
+
+	get formats() {
+		return drawer.FORMATS ?? ["mp4"];
+	}
+
+	set quality(name) {
+		if (this.#show) this.#show.quality = name;
+	}
+
+	/** Gives the person the picture under the playhead, as large as the film. */
+	async saveFrame() {
+		const { bytes, type, name, notes } = await this.#show.save({ name: JSON.parse(projectText()).metadata?.name });
+		saveAs(new Blob([bytes], { type }), name);
+		return [name, ...notes.map(({ problem }) => problem)].join("  ");
+	}
+
+	/** How large these texts are drawn, and where the middle of each is from the place of its clip: `{ clip: [width, height, x, y] }`. */
+	textSizes(clips) {
+		const sizes = this.#show?.textSizes(clips) ?? {};
+		const middles = this.#show?.textMiddles?.(clips) ?? {};
+		return Object.fromEntries(Object.entries(sizes).map(([clip, size]) => [clip, [...size, ...(middles[clip] ?? [0, 0])]]));
+	}
+
+	get draws() {
+		return !!this.#show;
+	}
+
+	/** The picture that is shown now or that of another film, as large as asked. */
+	still(how) {
+		return this.#show.still(how);
+	}
+
+	/** What it shows, for the checks. */
+	get picture() {
+		const show = this.#show;
+		return show && { seconds: show.time, moving: show.playing, left: show.stats.left, notes: show.notes };
+	}
+
+	get sounds() {
+		return [];
+	}
+}
+
+async function newDevice() {
+	const adapter =
+		(await navigator.gpu.requestAdapter({ powerPreference: "high-performance" })) ??
+		(await navigator.gpu.requestAdapter({ forceFallbackAdapter: true }));
+	if (!adapter) throw Error("no graphics card for WebGPU");
+	return adapter.requestDevice();
+}
+
+/** The memory of a module that trapped can't be given back. */
+function close(show) {
+	try {
+		show.close();
+	} catch (error) {
+		console.info(`A film closed badly: ${error.message}`);
+	}
+}

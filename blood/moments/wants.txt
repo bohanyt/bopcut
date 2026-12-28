@@ -1,0 +1,15 @@
+# What the server gives with a message of this package: see server/wants.js.
+# What is said in the recordings.
+find, search, sounds, propose, keep, change, take, add, tighten, quick: spoken
+# What kind of file it is, and how long.
+find, search, sounds, propose, keep, take, add: facts
+# The pixels of a picture that fills its frame, and the time of a new scene.
+take: files, now
+# Which files have words, for the tools: their words themselves would be much for every drawing of a tab.
+panel, tools: media
+# Whether the footage for a line of a script is in the project, and how long it is.
+footage, pick: media
+press: media, spoken, files, now
+typed: spoken
+# How loud the recordings are (README, "How loud a recording is").
+find, sounds, propose, keep, change, take, add, tighten, press, typed: loud

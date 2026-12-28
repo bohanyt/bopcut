@@ -50,7 +50,7 @@ priv fn is_whole(c: project.Clip) -> bool {
     let all = takes_of(c)
     let media = source_of(c)
     let i = all.find_index({ t => t.media == media }) ?? return false
-    c.trim_start == tempo.Time.ZERO && c.trim_end == tempo.Time.ZERO && c.retime.is_none() && c.duration == tempo.Time.seconds(all[i].length)
+    c.trim_start == tempo.Time.ZERO && c.trim_end == tempo.Time.ZERO && c.retime.is_none() && !timeline.is_backwards(c) && c.duration == tempo.Time.seconds(all[i].length)
 }
 
 /// The clip that has this recording among its takes.
@@ -174,7 +174,7 @@ priv fn choose_take(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     if i == all.len() { fail no("\"take\" is a number from 1 to ${all.len()}, as \"take\":1. sound.takes lists them.") }
     if playing(c) == .Some(i) { fail no(SAME) }
     if is_locked(s, id) { fail no("Locked: ${id}. Only a person unlocks a clip or its track. Leave it as it is.") }
-    if !is_whole(c) { fail no("\"${id}\" was cut or trimmed since it was recorded, and another take has its words at other times. Place that one yourself: it is the file \"${all[i].media}\".") }
+    if !is_whole(c) { fail no("\"${id}\" was cut, trimmed or turned round since it was recorded, and another take has its words at other times. Place that one yourself: it is the file \"${all[i].media}\".") }
     let b = bench_for(ask, p, s, "take")?
     swap_take(mut b, id, all, i)?
     answer(ask, p, "Choose a take", std.mem.take(mut b.edits), take_answer(id, all, i))?
@@ -253,19 +253,19 @@ priv fn pauses_in(ask: std.json.DocNode, c: project.Clip) -> Vec<(f64, f64)> fai
 
 /// The stretches of the timeline to take out of a clip, on whole frames, in the order of time.
 priv fn cuts_for(how: timeline.How, c: project.Clip, pauses: Vec<(f64, f64)>, longest: f64, leave: f64) -> Vec<(tempo.Time, tempo.Time)> {
-    let speed = picture.Speed.new(c.retime, c.trim_start)
     let grid = how.fps.grid()
     let out: Vec<(tempo.Time, tempo.Time)> = []
     for x in pauses {
         if x.1 - x.0 < longest { continue }
-        let one = speed.clip_at((x.0 + leave / 2.0) * tempo.SECOND.to_f64())
-        let two = speed.clip_at((x.1 - leave / 2.0) * tempo.SECOND.to_f64())
-        let from = grid.ceil(c.start.add(tempo.Time.nearest(std.f64.min(one, two))))
-        let to = grid.floor(c.start.add(tempo.Time.nearest(std.f64.max(one, two))))
+        // Backwards the end of a silence comes first.
+        let one = timeline.shown_time(c, tempo.Time.seconds(x.0 + leave / 2.0))
+        let two = timeline.shown_time(c, tempo.Time.seconds(x.1 - leave / 2.0))
+        let from = grid.ceil(one.min(two))
+        let to = grid.floor(one.max(two))
         // Silence at the ends of a clip stays: a trim takes it, and what was said keeps its place.
-        let begins = speed.clip_at(x.0 * tempo.SECOND.to_f64())
-        let ends = speed.clip_at(x.1 * tempo.SECOND.to_f64())
-        if std.f64.min(begins, ends) <= 0.0 || std.f64.max(begins, ends) >= c.duration.ticks.to_f64() { continue }
+        let begins = timeline.shown_time(c, tempo.Time.seconds(x.0))
+        let ends = timeline.shown_time(c, tempo.Time.seconds(x.1))
+        if begins.min(ends) <= c.start || begins.max(ends) >= c.end() { continue }
         if from <= c.start || to >= c.end() || to.sub(from) < how.frame() { continue }
         out.push((from, to))
     }

@@ -1,0 +1,53 @@
+/// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
+namespace moments
+
+priv const GUIDE: [str; 20] = [
+    r#"{"do":"moments.find","media":"rec","most":5}"#,
+    r#"{"do":"moments.find","media":"rec","keep":true}"#,
+    r#"{"do":"moments.search","media":"rec","query":"no way"}"#,
+    r#"{"do":"moments.sounds","media":"rec"}"#,
+    r#"{"do":"moments.propose","media":"rec","items":[{"title":"The door","from":62,"to":70,"why":"he screams"}]}"#,
+    r#"{"do":"moments.list"}"#,
+    r#"{"do":"moments.keep","media":"rec","from":10,"to":18,"title":"The plan"}"#,
+    r#"{"do":"moments.change","moment":"m1","to":71.5,"title":"The door opens"}"#,
+    r#"{"do":"moments.take","moment":"m1","size":"9:16"}"#,
+    r#"{"do":"moments.add","media":"rec","from":10,"to":14}"#,
+    r#"{"do":"moments.reject","moment":"m2"}"#,
+    r#"{"do":"moments.restore","moment":"m2"}"#,
+    r#"{"do":"moments.forget","moment":"m2"}"#,
+    r#"{"do":"moments.footage","goal":"A03","label":"The harbour","start":12,"duration":4,"items":[{"media":"rec","from":61,"to":66,"why":"he laughs"},{"media":"rec","from":10,"to":15,"why":"quiet"}]}"#,
+    r#"{"do":"moments.cards"}"#,
+    r#"{"do":"moments.pick","card":"f1"}"#,
+    r#"{"do":"moments.tighten","music":["song"],"try":true}"#,
+    r#"{"do":"moments.tighten","music":["song"],"shortest":0.4}"#,
+    r#"{"do":"moments.tools","clip":"song"}"#,
+    r#"{"do":"moments.quick","tool":"fade","clip":"song"}"#,
+]
+
+/// Sends a line as the server does: "do" names the message, and what it knows of the recording goes along.
+priv fn follow_guide(mut c: project.Client, line: str) -> str {
+    let full = with(line, "$LAUGH,${loud_at(60, 63, "[]")}")
+    let doc = std.json.Doc.parse(full) catch { _bad => return "no JSON" }
+    let name = doc.root().get("do") ?? return "no \"do\""
+    let sent = name.as_str() ?? return "no \"do\""
+    send(mut c, std.text.strip_prefix(sent, "moments.") ?? sent.clone(), full)
+}
+
+/// The recording from its second 50 on, over a song, and two moments that were kept.
+priv fn film() -> project.Client {
+    let c = project.Client.alone(project_with([clip_from("take", .Video("rec"), 0.0, 20.0, 50.0)], [clip_from("song", .Sound("tune"), 0.0, 20.0, 0.0)]))
+    let _ = send(mut c, "keep", r#"{"media":"rec","from":64,"to":70,"title":"First"}"#)
+    let _ = send(mut c, "keep", r#"{"media":"rec","from":100,"to":110,"title":"Second"}"#)
+    c
+}
+
+test "every line of the guides runs" {
+    let c = film()
+    for line in GUIDE {
+        let said = follow_guide(mut c, line)
+        // A read answers its values, everything else a step.
+        let reads = (line.contains("moments.find") && !line.contains("keep")) || line.contains("moments.search") || line.contains("moments.sounds") || line.contains("moments.list") || line.contains("moments.cards") || line.contains("moments.tools") || line.contains("try")
+        assert said.starts_with(if reads { "{" } else { "ok " })
+    }
+    assert c.project.scenes.len() == 2
+}

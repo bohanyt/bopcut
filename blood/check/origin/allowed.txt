@@ -81,6 +81,10 @@ text Name
 # The button that brings in files, and its translation in the list of words: every editor calls it this.
 text Import
 
+# A choice of every export: how good the file gets, and the middle one.
+text Quality
+text Normal
+
 # Kept on purpose: what the old editor writes into a project file, or takes for a field that is
 # missing. The new editor has to write and read the same file (format 31), so these are part of
 # the format like its field names: the name of the first scene, the names new tracks get, the
@@ -104,6 +108,9 @@ seen blood/picture/samples/pictures_tests.blood apps/web/src/masks/__tests__/sna
 # (0.1, 0.2) and a text 15 units high. The old editor's pictures of these cases were made with
 # exactly these numbers, so they stay.
 seen blood/check/gpu/cases.mjs apps/web/src/masks/__tests__/snap.test.ts
+
+# A font's name. The styles Bold and Keyword of saved projects use it, so new ones have to say the same.
+text Montserrat
 
 # Names of settings, shapes and effects in the panels of animation and looks: single words that every editor
 # has for them, and the words users of other programs look for.
@@ -165,3 +172,18 @@ text Depth
 
 # A font's name. The styles Bold and Keyword of saved projects use it, so new ones have to say the same.
 text Montserrat
+
+# The names other programs give these settings, for people who come from one (web/names.js).
+text Font Size
+text Font
+text Blend Mode
+text Stroke
+text Rotate
+text Curve
+text Adjustment
+text Format
+text All
+text Colors
+text Saved
+# A button of the first editor that blood/check/against presses: it is found by the name written on it.
+text Project menu

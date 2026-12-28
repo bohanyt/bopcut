@@ -3,16 +3,31 @@
 import { Reader, Room } from "../frame/read.js";
 import { Player } from "../player/player.js";
 import { exportFilm } from "./export.js";
+import { savedFrame } from "./frame.js";
+import { exportGif } from "./gif.js";
+import { leveled } from "./level.js";
+import { lookThrough } from "./look.js";
+import { Quality } from "./quality.js";
 import { Mix } from "./sound.js";
 import { Sources } from "./sources.js";
+import { openTarget } from "./target.js";
+import { exportSound } from "./wav.js";
 
 export { openFilm } from "./film.js";
+export { QUALITIES } from "./quality.js";
+
+/** What `export` can write: its setting `as`. */
+export const FORMATS = ["mp4", "webm", "wav", "gif"];
 
 /** A second, in the ticks of the timeline. */
 const SECOND = 120000;
 /** While it plays, the clips that begin within so many seconds are opened; it looks for them this often. */
 const SOON = 0.8;
 const LOOK = 0.1;
+/** So many milliseconds after its last picture a film that stands still lets go of what that does not need. */
+const REST = 1000;
+/** Milliseconds after a jump until the picture counts as standing still: a light copy gives way to the file then. */
+const CALM = 200;
 
 /** The room of a film that was filled last: another one has to ask for a copy of its own. */
 const lastRoom = new WeakMap();
@@ -178,19 +193,28 @@ export class Show {
 	#playing = 0;
 	#runs = 0;
 	#looked = -1;
+	/** The last frame of the film whose clips were opened ahead of time. */
+	#lookedTo = -1;
 	#wants = 0;
+	#rests = 0;
+	#calms = 0;
 	#stale = true;
 	#noted = 0;
 	#isClosed = false;
-	#exported = [];
+	#quality = new Quality();
+	/** The pixels there is room for; the canvas has a share of them. */
+	#place;
 
 	/** See README.md. */
 	static async open(options) {
 		return new Show(options, options.device ?? (await newDevice()));
 	}
 
-	constructor({ canvas, film, address, told, device, context, output, space, photoBytes }, card) {
+	constructor({ canvas, film, address, told, device, context, output, space, photoBytes, quality = "full" }, card) {
 		this.#canvas = canvas;
+		this.#place = [canvas.width, canvas.height];
+		this.#quality.name = quality;
+		[canvas.width, canvas.height] = this.#wanted();
 		this.#film = film;
 		this.#made = film.made;
 		this.#ownsDevice = !device;
@@ -269,17 +293,59 @@ export class Show {
 	}
 
 	resize(width, height) {
-		[this.#canvas.width, this.#canvas.height] = [width, height].map((side) => (Number.isFinite(side) ? Math.max(1, Math.round(side)) : 1));
-		this.#player.resize(this.#canvas.width, this.#canvas.height);
-		this.#sources.scale = this.#canvas.width / this.#film.width;
+		this.#place = [width, height].map((side) => (Number.isFinite(side) ? Math.max(1, Math.round(side)) : 1));
+		this.#fit();
 		this.#draw(true);
+	}
+
+	/** How many of the pixels it draws: "full", "half", "quarter" or "automatic". Of the preview alone. */
+	get quality() {
+		return this.#quality.name;
+	}
+
+	set quality(name) {
+		this.#quality.name = name;
+		if (this.#fit()) this.#draw(true);
+	}
+
+	/** The share of the width and the height that is drawn now. */
+	get share() {
+		return this.#quality.share(this.playing);
+	}
+
+	#wanted() {
+		return this.#place.map((side) => Math.max(1, Math.round(side * this.share)));
+	}
+
+	/** Gives the canvas the size it should have now. True when that is another one. */
+	#fit() {
+		const [width, height] = this.#wanted();
+		// The film may have another size than before.
+		this.#sources.scale = width / this.#film.width;
+		if (width === this.#canvas.width && height === this.#canvas.height) return false;
+		[this.#canvas.width, this.#canvas.height] = [width, height];
+		this.#player.resize(width, height);
+		return true;
 	}
 
 	/** Shows the picture of a second. While it plays, it goes on from there. */
 	at(seconds) {
 		this.#seconds = momentOf(seconds);
 		if (this.#playing) this.play(this.#seconds).catch(() => {});
-		else this.#draw();
+		else {
+			this.#pace("jump");
+			this.#draw();
+		}
+	}
+
+	/** How the picture moves, for the light copies of large videos: after a jump it is at rest once no other one follows. */
+	#pace(name) {
+		clearTimeout(this.#calms);
+		const { videos } = this.#sources;
+		videos.pace = name;
+		if (this.#isClosed) return;
+		if (name === "jump") this.#calms = setTimeout(() => this.#pace("still"), CALM);
+		else if (name === "still" && videos.hasLight) this.#again();
 	}
 
 	/** Plays from a second on, else from where it stands. Resolves when the sound starts. */
@@ -288,8 +354,10 @@ export class Show {
 		this.#mix.stop();
 		this.#playing = run;
 		this.#seconds = momentOf(seconds);
-		this.#looked = -1;
-		this.#draw();
+		this.#lookAnew();
+		this.#pace("play");
+		this.#quality.begin();
+		this.#draw(this.#fit());
 		this.#look(this.#seconds);
 		try {
 			await this.#mix.play(this.#seconds);
@@ -298,7 +366,7 @@ export class Show {
 			throw e;
 		}
 		if (this.#playing !== run) return;
-		const step = () => {
+		const step = (at) => {
 			if (this.#playing !== run) return;
 			const now = this.#mix.time ?? this.#seconds;
 			const end = this.#film.seconds;
@@ -309,7 +377,7 @@ export class Show {
 				return;
 			}
 			this.#seconds = now;
-			this.#draw();
+			this.#draw(this.#quality.tick(at, this.#film.fps || 30) && this.#fit());
 			if (Math.abs(now - this.#looked) >= LOOK) this.#look(now);
 			requestAnimationFrame(step);
 		};
@@ -319,8 +387,13 @@ export class Show {
 	/** Stops at once, and answers the second it stopped at. */
 	stop() {
 		if (this.#playing) this.#seconds = this.time;
+		if (this.#playing) this.#pace("still");
 		this.#playing = 0;
 		this.#mix.stop();
+		// What was drawn smaller to keep up is drawn whole now.
+		if (this.#fit()) this.#draw(true);
+		clearTimeout(this.#rests);
+		if (!this.#isClosed) this.#rest();
 		return this.#seconds;
 	}
 
@@ -338,6 +411,12 @@ export class Show {
 		this.changed();
 	}
 
+	/** The server made a light copy of a video, or took it away: see "Light copies" in README.md. */
+	light(name) {
+		this.#sources.videos.light(name);
+		this.#again();
+	}
+
 	/** How large these texts stand in the picture that is shown now: see README.md. */
 	textSizes(clips) {
 		const out = {};
@@ -346,6 +425,11 @@ export class Show {
 			if (block) out[clip] = [...block];
 		}
 		return out;
+	}
+
+	/** A moment as the bytes of a PNG or a JPEG, with a name for the file: see README.md. */
+	async save(options = {}) {
+		return savedFrame(this, this.#film, options, this.#device.limits.maxTextureDimension2D);
 	}
 
 	/** The picture of a second as an ImageBitmap, everything in it exact. `notes`: a list that gets what could not be shown. */
@@ -360,37 +444,93 @@ export class Show {
 		}
 	}
 
-	/** Writes the film as an MP4: see README.md. */
-	async export({ film = this.#film, from = 0, to = film.seconds, width = film.width, height = film.height, fps = film.fps, sound = true, ...rest } = {}) {
+	/** Writes the film, or its sound alone, as one of the `FORMATS`: see README.md. */
+	async export({ as = "mp4", film = this.#film, from = 0, to = film.seconds, width = film.width, height = film.height, fps = film.fps, sound = true, loudness = null, ceiling = null, signal = null, progress = null, ...rest } = {}) {
+		if (!FORMATS.includes(as)) throw Error(`A film is exported as ${FORMATS.join(", ")}, not as "${as}".`);
 		if (!(to > from)) throw Error("There is nothing to export: the film is empty there.");
-		const exact = new Exact(this.#device, film, { width, height, address: this.#address, space: this.#space, photoBytes: this.#photoBytes });
-		const sounds = sound ? soundsOf(film) : null;
-		const mix = sound ? new Mix({ address: this.#address, sounds }) : null;
+		const seconds = to - from;
+		const exact = as === "wav" ? null : new Exact(this.#device, film, { width, height, address: this.#address, space: this.#space, photoBytes: this.#photoBytes });
+		const isHeard = as === "wav" || (sound && as !== "gif");
+		const sounds = isHeard ? soundsOf(film) : null;
+		const mix = isHeard ? new Mix({ address: this.#address, sounds }) : null;
+		const notes = [];
 		try {
-			const made = await exportFilm({
+			let heard = mix && { rate: mix.rate, render: (start, end, more) => mix.render(from + start, from + end, more) };
+			// Listening to all of it first is half the work of a sound, and little of that of a film.
+			let done = 0;
+			const share = as === "wav" ? 0.5 : 0.1;
+			if (heard && (loudness !== null || ceiling !== null)) {
+				try {
+					heard = await leveled(heard, { seconds, loudness, ceiling: ceiling ?? undefined, signal, notes, progress: (part) => progress?.((done = share) * part) });
+				} catch (e) {
+					// The file was not begun, but it is over for it all the same.
+					await (await openTarget(rest)).giveUp(e);
+					throw e;
+				}
+			}
+			const settings = {
 				...rest,
 				width,
 				height,
 				fps,
-				seconds: to - from,
+				seconds,
+				signal,
+				progress: progress && ((part) => progress(done + (1 - done) * part)),
 				// Of the canvas a VideoFrame is made on the card: nothing is copied out and in again.
-				picture: async (seconds) => new VideoFrame(await exact.draw(from + seconds), { timestamp: 0, alpha: "discard" }),
-				mix: mix && { rate: mix.rate, render: (start, end, more) => mix.render(from + start, from + end, more) },
-			});
-			made.times = { ...exact.times, ...made.times };
-			made.notes = [...made.notes.map((problem) => ({ name: "", problem })), ...exact.sources.notes, ...(mix?.notes ?? [])];
+				picture: async (at) => new VideoFrame(await exact.draw(from + at), { timestamp: 0, alpha: "discard" }),
+				mix: heard,
+			};
+			const made = await (as === "wav" ? exportSound(settings) : as === "gif" ? exportGif(settings) : exportFilm({ ...settings, as }));
+			made.level = heard?.level ?? null;
+			made.times = { ...exact?.times, ...made.times };
+			made.notes = [...[...made.notes, ...notes].map((problem) => ({ name: "", problem })), ...(exact?.sources.notes ?? []), ...(mix?.notes ?? [])];
 			return made;
 		} finally {
-			exact.close();
+			exact?.close();
+			mix?.close();
+			sounds?.close();
+		}
+	}
+
+	/** Looks through a file that `export` wrote with the same settings: see README.md. */
+	async look({ file, as = "mp4", film = this.#film, from = 0, to = film.seconds, fps = film.fps, sound = true, signal = null, progress = null } = {}) {
+		if (!FORMATS.includes(as)) throw Error(`A film is exported as ${FORMATS.join(", ")}, not as "${as}".`);
+		if (!(to > from)) throw Error("There is nothing to look at: the film is empty there.");
+		// A card of its own: where the one of the export stopped drawing, this one still does.
+		const device = as === "wav" ? null : await newDevice();
+		const less = Math.min(1, 256 / Math.max(film.width, film.height));
+		const size = { width: Math.max(1, Math.round(film.width * less)), height: Math.max(1, Math.round(film.height * less)) };
+		const exact = device && new Exact(device, film, { ...size, address: this.#address, space: this.#space, photoBytes: this.#photoBytes });
+		const isHeard = as === "wav" || (sound && as !== "gif");
+		const sounds = isHeard ? soundsOf(film) : null;
+		const mix = isHeard ? new Mix({ address: this.#address, sounds }) : null;
+		try {
+			return await lookThrough({
+				file,
+				as,
+				from,
+				seconds: to - from,
+				fps,
+				signal,
+				progress,
+				drawn: (at) => exact.draw(from + at),
+				mixed: mix && ((start, end, more) => mix.render(from + start, from + end, more)),
+				isHeard: (start, end) => !!sounds && sounds(Math.floor((from + start) * SECOND), Math.ceil((from + end) * SECOND)).length > 0,
+			});
+		} finally {
+			exact?.close();
+			device?.destroy();
 			mix?.close();
 			sounds?.close();
 		}
 	}
 
 	close() {
-		this.stop();
 		this.#isClosed = true;
+		this.stop();
 		cancelAnimationFrame(this.#wants);
+		clearTimeout(this.#calms);
+		clearTimeout(this.#rests);
 		this.#mix.close();
 		this.#sounds.close();
 		this.#sources.close();
@@ -420,24 +560,43 @@ export class Show {
 			this.#player.fresh();
 			this.#aheadReader = new Reader();
 			lastRoom.delete(film);
+			this.#lookAnew();
 		}
 		const isNew = filled(film, this.#room, framesAt(film, tickOf(film, this.#seconds)));
 		if (isNew === null || (!isNew && !always && !this.#stale)) return false;
 		this.#stale = false;
 		this.#player.show(film.wasm.memory.buffer, this.#room.at, this.#context.getCurrentTexture());
 		this.#told({ kind: "picture", seconds: this.#seconds });
+		clearTimeout(this.#rests);
+		if (!this.playing) this.#rest();
 		const count = this.notes.length;
 		if (count > this.#noted) this.#told({ kind: "note" });
 		this.#noted = count;
 		return true;
 	}
 
+	#rest() {
+		this.#rests = setTimeout(() => !this.playing && this.#sources.rest() && this.#rest(), REST);
+	}
+
 	/** Opens the files of the clips that come next. */
 	#look(now) {
 		this.#looked = now;
 		const film = this.#film;
-		const at = now + SOON;
-		if (at >= film.seconds) return;
-		if (filled(film, this.#ahead, framesAt(film, tickOf(film, at)))) this.#sources.warm(this.#aheadReader.read(film.wasm.memory.buffer, this.#ahead.at), 2 * LOOK * SECOND);
+		const fps = film.fps || 30;
+		// Every frame up to there is looked at once: so a clip is met where it begins, also one that begins soon after
+		// the start or after an edit, and is opened at the frame it is going to show first.
+		const last = Math.min(Math.floor((now + SOON) * fps), Math.ceil(film.seconds * fps) - 1);
+		for (let i = Math.max(this.#lookedTo + 1, Math.ceil(now * fps)); i <= last; i++) {
+			this.#lookedTo = i;
+			if (filled(film, this.#ahead, framesAt(film, tickOf(film, i / fps)))) this.#sources.warm(this.#aheadReader.read(film.wasm.memory.buffer, this.#ahead.at), SECOND / fps);
+		}
+	}
+
+	/** Clips stand elsewhere now, or it goes on from elsewhere: what comes is looked for afresh. */
+	#lookAnew() {
+		this.#looked = -1;
+		this.#lookedTo = -1;
+		this.#sources.cool();
 	}
 }
