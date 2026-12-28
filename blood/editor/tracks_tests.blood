@@ -118,10 +118,19 @@ test "where the main track closes gaps, a clip or a file from elsewhere goes in 
     p.at(ui.engine.EV_MOVE, from.x + 40.0, from.y + 10.0)
     p.at(ui.engine.EV_MOVE, to.x + 20.0, to.y + 10.0)
     p.at(ui.engine.EV_UP, to.x + 20.0, to.y + 10.0)
-    assert p.app.scene().find_clip("c3") == .Some(project.ClipPlace { track: .Main, index: 1 }) && p.spot(3) == (4000, 2000) && p.spot(2) == (6000, 4000)
+    assert p.app.scene().find_clip("c3") is .Some(now) && now.track == .Main && p.spot(3) == (4000, 2000) && p.spot(2) == (6000, 4000)
     p.tool("undo")
     assert p.spot(3) == (1000, 2000) && p.spot(2) == (4000, 4000)
     p.drop_file(1, "trip.webm", to.x + 20.0, to.y + 10.0)
     p.opened(1, "video", TRIP)
     assert p.new_one() == ("trip.webm", 4000) && p.spot(2) == (8000, 4000)
+}
+
+test "a file let go above the main track, where there is no track yet, gets one of its own" {
+    let main = track_json("m", "", "video", [clip_json(1, "one", video("m1"), 0, 4000), clip_json(2, "two", video("m1"), 4000, 4000)])
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [], main, [])]))
+    p.app.work.project.settings.ripples_main = true
+    p.drop_file(1, "trip.webm", p.rect(clip(0, 1)).x + 20.0, DOWN - 6.0)
+    p.opened(1, "video", TRIP)
+    assert p.new_one() == ("trip.webm", 500) && p.spot(1) == (0, 4000) && p.app.scene().tracks.overlay.len() == 1
 }

@@ -435,11 +435,14 @@ fn Editor.wait_for(mut s: Editor, ticket: u64, move name: str, x: f32, y: f32, d
     s.waiting.push(Waiting { ticket, name, track, at, drop })
 }
 
-/// The time and the track at this point of the window, for what is let go there. No track below the last.
+/// The time and the track at this point of the window, for what is let go there. No track below the last, and none above
+/// the main one.
 fn Editor.spot_at(s: Editor, x: f32, y: f32) -> (i64, str) {
     let at = std.num.max(s.scroll + s.ticks(x - s.tracks_x()), 0)
     let down = y - s.tracks_y() + s.down
-    (s.on_frame(at), if down < s.rows_h() { s.rows[s.row_at(down)].id.clone() } else { "" })
+    let row = s.row_at(down)
+    let none = down >= s.rows_h() || (down < 0.0 && s.rows[row].place == .Main)
+    (s.on_frame(at), if none { "" } else { s.rows[row].id.clone() })
 }
 
 /// Answers the waiting file with this ticket and forgets it.

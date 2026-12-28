@@ -51,7 +51,7 @@ test "the tab shows place, size, layers and speed of a clip, and nothing without
     assert tab_of(c, "") == "||"
     let parts = tab_of(c, r#""clip""#)
     assert parts.starts_with("|number scale=100-|number x=0-|number y=0-|number turn=0-|number opacity=100-|text size=title|button fit=|button part:whole=|button part:top=|")
-    assert parts.contains("|button layer:front=|button layer:forward=|button layer:backward=!|button layer:back=!|space room=|button reset=|choice steady=none|more placeMore=|number crop:left=0|")
+    assert parts.contains("|button layer:front=|button layer:forward=|button layer:backward=!|button layer:back=!|space room=|button reset=|choice goesWith=none|choice steady=none|more placeMore=|number crop:left=0|")
     assert parts.contains("|switch mirror=|switch flip=|") && parts.ends_with("|more pace=|number speed=1|choice ramp=none|curve paceLine=|switch backwards=|end end=|")
     // A sound has only its speed.
     assert tab_of(c, r#""song""#) == "|text pace=title|number speed=1|choice ramp=none|curve paceLine=|switch backwards=|end end=|"
