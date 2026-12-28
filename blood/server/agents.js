@@ -449,7 +449,10 @@ export class Agents {
 		if (name === "new") return no('"new" is the first operation of a list, and there is one.', { do: name });
 		const known = () => `The operations are: ${this.guides.operations.join(", ")}.`;
 		if (!/^([a-z][a-z0-9]*\.)?\w+$/.test(name)) return no(`There is no operation "${name.slice(0, 40)}". ${known()}`, { do: name.slice(0, 40) });
-		const answer = seat.message(name.includes(".") ? name : `agent.${name}`, { ...fields, now: this.now() });
+		// The agents' own operations are told the date and time: the module has no clock. Another package
+		// gets only what it names, and may refuse a field it does not know.
+		const own = !name.includes(".") || name.startsWith("agent.");
+		const answer = seat.message(name.includes(".") ? name : `agent.${name}`, own ? { ...fields, now: this.now() } : fields);
 		if (answer.ok) return { ok: true, do: name, seq: answer.seq, got: answer.got ?? {}, ...(answer.text && { text: decoder.decode(answer.text) }) };
 		if (answer.kind === "call" && answer.same) return no(`There is no operation "${name}". ${known()}`, { do: name });
 		return no(answer.why ?? "The editor refused this.", { do: name });
