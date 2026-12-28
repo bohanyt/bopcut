@@ -138,6 +138,28 @@ test "a writer is not stopped because another one edits something else" {
     assert agree(r) && told(r.sides[1]) == ""
 }
 
+test "a clip that went to another track: a change of a field lands, a move or a removal doesn't" {
+    let r = room(samples.EVERYTHING, 4)?
+    assert act(mut r.sides[0], "Move up", [Edit.move_clip("s-main", "c-effect", "t-graphic", .None)], .Strict)
+    assert act(mut r.sides[1], "Rename", [rename("c-effect", "Glow")], .Strict)
+    assert act(mut r.sides[2], "Move down", [Edit.move_clip("s-main", "c-effect", "t-text", .None)], .Strict)
+    assert act(mut r.sides[3], "Delete", [Edit.remove_clip("s-main", "c-effect")], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    assert serve(mut r, 1) == .Some(.Accepted { number: 2, overwrote: [] })
+    assert why_refused(serve(mut r, 2)) == "the track of clip \"c-effect\" in \"s-main\" changed in the meantime"
+    assert why_refused(serve(mut r, 3)) == "clip \"c-effect\" in \"s-main\" changed in the meantime"
+    settle(mut r)
+    assert track_of(r.log.project, "c-effect") == "t-graphic" && name_of(r.log.project, "c-effect") == "Glow" && agree(r)
+}
+
+priv fn why_refused(move answer: Option<Answer>) -> str {
+    match answer {
+        .Some(.Refused { why, .. }) => why.message(),
+        .Some(_) => "not refused",
+        .None => "nothing was sent",
+    }
+}
+
 test "a forced step that meets a removed clip is refused, taken back, and the person is told" {
     let r = room(samples.EVERYTHING, 2)?
     assert act(mut r.sides[1], "Agent delete", [Edit.remove_clip("s-main", "c-image")], .Strict)
