@@ -1,5 +1,6 @@
 // The files of the open project: where each one is, and how the interface knows it (`Media` in
 // editor/media.blood).
+import { wakeSoon } from "./bridge.js";
 import { filmOf } from "./film.js";
 
 /**
@@ -24,9 +25,16 @@ const files = new Map();
 /** Addresses of pictures a film needs that are no files of the project (tried.js). */
 export const lent = new Map();
 
+let changes = 0;
 export const media = {
-	/** Goes up with every new file. */
-	changes: 0,
+	/** Goes up with every new file, and whoever shows the files is asked to look: a page at rest draws no frames. */
+	get changes() {
+		return changes;
+	},
+	set changes(count) {
+		changes = count;
+		wakeSoon();
+	},
 	/** Goes up when the files of another project come. */
 	emptied: 0,
 	/** Files of the project that are not where they were, as `{ id, name }`. */

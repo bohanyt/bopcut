@@ -644,7 +644,7 @@ export function wake() {
 }
 
 /** Asks for one new frame after whatever is going on now. */
-function wakeSoon() {
+export function wakeSoon() {
 	if (waking) return;
 	waking = true;
 	queueMicrotask(() => {
