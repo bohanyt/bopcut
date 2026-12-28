@@ -24,27 +24,45 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      SCRATCH: ${{ runner.temp }}/gpu
-      PLAYWRIGHT: ${{ runner.temp }}/driver/node_modules/playwright-core/index.mjs
-      CHROME_ARGS: --use-webgpu-adapter=swiftshader --enable-features=Vulkan --use-vulkan=swiftshader --enable-unsafe-swiftshader
+      # Which switches give Chrome a software WebGPU differs between its versions: the first set that works is kept.
+      CHROME_TRIES: >-
+        --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist
+        | --enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist
+        | --enable-features=Vulkan --use-vulkan=swiftshader --use-webgpu-adapter=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist
+        | --enable-features=Vulkan --use-angle=vulkan --disable-vulkan-surface --ignore-gpu-blocklist
+        | --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan --disable-vulkan-surface --ignore-gpu-blocklist
+        | --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist
+        |
+      DRAW_SECONDS: 900
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
         with:
           persist-credentials: false
 
-      - name: Install the browser driver
-        run: npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+      - name: Name the folders
+        run: |
+          echo "SCRATCH=$RUNNER_TEMP/gpu" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT=$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/gpu"
+
+      - name: Install the browser driver and a software Vulkan
+        run: |
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 > /dev/null || true
+          google-chrome --version || true
 
       - name: Draw
         run: |
-          mkdir -p "$SCRATCH"
           set -o pipefail
-          for round in $(seq 1 20); do
+          for round in 1 2 3; do
             node run.mjs draw 2>&1 | tee "$SCRATCH/draw.log"
             if grep -q '\b0 left' "$SCRATCH/draw.log"; then exit 0; fi
           done
           exit 1
+
+      - name: Nothing new for a frame that changes nothing, effects at rest, a lost device
+        run: node run.mjs steady 2>&1 | tee "$SCRATCH/steady.log"
 
       - name: Compare with the answers
         if: always()

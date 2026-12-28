@@ -4,14 +4,18 @@
 //     node run.mjs draw [name starts with] | speed | steady | speed steady
 //
 // CHROME_ARGS adds switches to Chrome, such as --force_high_performance_gpu on a laptop with two cards.
+// CHROME_TRIES is a list of such sets with | between them, for a computer where it is not known which one
+// gives WebGPU (a server without a card): they are tried in order, and the one that works is kept in
+// SCRATCH/chrome-args.txt for the next run. DRAW_SECONDS (75) is how long `draw` goes on before it stops.
 // `draw` writes each case as SCRATCH/mine/<case>.png, and at half the size as SCRATCH/half/<case>.png. It skips
-// a case whose picture is newer than the drawer's code, and stops after 75 seconds: run it again for the rest.
+// a case whose picture is newer than the drawer's code, and stops after DRAW_SECONDS: run it again for the rest.
 // `compare.mjs` then reads those pictures; it needs no browser.
 
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { CODE } from "../../web/gpu/shaders.js";
 import { CANVAS, CASES, effect, mask } from "./cases.mjs";
 import { encode } from "./png.mjs";
 
@@ -19,6 +23,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
 const scratch = process.env.SCRATCH;
 const port = Number(process.env.PORT ?? 3127);
+const drawFor = Number(process.env.DRAW_SECONDS ?? 75) * 1000;
 const started = Date.now();
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript" };
@@ -37,25 +42,44 @@ function serve() {
 	return new Promise((done, fail) => server.once("error", fail).listen(port, "127.0.0.1", () => done(server)));
 }
 
+/** The sets of switches to try, the one that worked last time alone. */
+function switches() {
+	const kept = path.join(scratch, "chrome-args.txt");
+	if (process.env.CHROME_TRIES && fs.existsSync(kept)) return [fs.readFileSync(kept, "utf8").trim()];
+	return (process.env.CHROME_TRIES ?? process.env.CHROME_ARGS ?? "").split("|").map((s) => s.trim());
+}
+
 async function open() {
 	const from = process.env.PLAYWRIGHT;
 	const { chromium } = await import(from ? pathToFileURL(from).href : "playwright-core");
-	const chrome = await chromium.launch({ channel: "chrome", headless: true, args: ["--enable-unsafe-webgpu", ...(process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean)] });
-	const page = await chrome.newPage();
-	const said = [];
-	page.on("console", (m) => said.push(m.text()));
-	page.on("pageerror", (e) => said.push(String(e)));
-	await page.goto(`http://127.0.0.1:${port}/check/gpu/page.html`);
-	await page.waitForFunction(() => window.gpuCheck?.ready, null, { timeout: 30000 });
-	const state = await page.evaluate(() => ({ error: window.gpuCheck.error, faults: window.gpuCheck.faults, card: window.gpuCheck.card, clock: window.gpuCheck.clock }));
-	console.log(`card: ${state.card}; clock on the card: ${state.clock}`);
-	if (state.error || state.faults) {
-		console.error(state.error ?? state.faults);
-		console.error(said.join("\n"));
-		await chrome.close();
-		process.exit(1);
+	const tries = switches();
+	for (const [at, extra] of tries.entries()) {
+		const chrome = await chromium.launch({ channel: "chrome", headless: true, args: ["--enable-unsafe-webgpu", ...extra.split(" ").filter(Boolean)] });
+		const page = await chrome.newPage();
+		const said = [];
+		page.on("console", (m) => said.push(m.text()));
+		page.on("pageerror", (e) => said.push(String(e)));
+		await page.goto(`http://127.0.0.1:${port}/check/gpu/page.html`);
+		await page.waitForFunction(() => window.gpuCheck?.ready, null, { timeout: 60000 });
+		const state = await page.evaluate(() => ({ error: window.gpuCheck.error, none: window.gpuCheck.none, faults: window.gpuCheck.faults, card: window.gpuCheck.card, clock: window.gpuCheck.clock }));
+		if (state.none && at < tries.length - 1) {
+			console.log(`no WebGPU with "${extra}"`);
+			await chrome.close();
+			continue;
+		}
+		console.log(`card: ${state.card}; clock on the card: ${state.clock}; switches: "${extra}"`);
+		if (state.error || state.faults) {
+			console.error(state.error ?? state.faults);
+			// The line of the shader text each fault names.
+			const lines = CODE.split("\n");
+			for (const m of String(state.faults ?? "").matchAll(/^(\d+):\d+ /gm)) console.error(`${m[1]}: ${lines[m[1] - 1]}`);
+			console.error(said.join("\n"));
+			await chrome.close();
+			process.exit(1);
+		}
+		if (process.env.CHROME_TRIES) fs.writeFileSync(path.join(scratch, "chrome-args.txt"), extra);
+		return { chrome, page, said };
 	}
-	return { chrome, page, said };
 }
 
 /** The newest change to what decides how a case looks. */
@@ -108,7 +132,7 @@ try {
 			if (!c.name.startsWith(prefix)) continue;
 			const file = path.join(scratch, "mine", `${c.name}.png`);
 			if (fs.existsSync(file) && fs.statSync(file).mtimeMs > newest) continue;
-			if (Date.now() - started > 75000) {
+			if (Date.now() - started > drawFor) {
 				left++;
 				continue;
 			}

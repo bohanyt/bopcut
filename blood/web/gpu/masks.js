@@ -166,7 +166,11 @@ const DRAWN = {
 	/** A text: `fontSize` is a share of the layer's height, as for a text on the canvas. */
 	text(s, layerWidth, layerHeight) {
 		const size = Math.max(1, ((s.fontSize ?? 15) / 100) * layerHeight * (s.scale ?? 1));
-		const font = `${s.fontStyle === "italic" ? "italic " : ""}${s.fontWeight === "bold" ? "bold " : ""}${size}px "${s.fontFamily ?? "Arial"}", sans-serif`;
+		// The CSS shorthand: style and weight where they are not the plain ones, the size, the family and a fallback.
+		const words = [`${size}px`, `${JSON.stringify(String(s.fontFamily ?? "Arial"))}, sans-serif`];
+		if (s.fontWeight === "bold") words.unshift("bold");
+		if (s.fontStyle === "italic") words.unshift("italic");
+		const font = words.join(" ");
 		const lines = String(s.content ?? "").split("\n");
 		const probe = new OffscreenCanvas(1, 1).getContext("2d");
 		probe.font = font;

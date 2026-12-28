@@ -51,9 +51,11 @@ function base64(bytes) {
 }
 
 async function start() {
-	const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
+	// The fast card where there are two; where there is none, the one that works it out in software.
+	const adapter = (await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" })) ?? (await navigator.gpu?.requestAdapter({ forceFallbackAdapter: true }));
 	if (!adapter) {
-		report.error = "no graphics card for WebGPU";
+		report.none = true;
+		report.error = navigator.gpu ? "no graphics card for WebGPU" : "this browser has no WebGPU here";
 		report.ready = true;
 		return;
 	}
@@ -127,7 +129,8 @@ async function start() {
 		await device.lost;
 		await new Promise((done) => setTimeout(done, 50));
 		const refused = d.draw(frame) === false;
-		device = await (await navigator.gpu.requestAdapter({ powerPreference: "high-performance" })).requestDevice({ requiredFeatures: features });
+		const again = (await navigator.gpu.requestAdapter({ powerPreference: "high-performance" })) ?? (await navigator.gpu.requestAdapter({ forceFallbackAdapter: true }));
+		device = await again.requestDevice({ requiredFeatures: features });
 		d.rebuild(device);
 		d.setLut("turn", cubeText(17));
 		d.draw(frame);

@@ -82,23 +82,29 @@ export const BLEND_MODES = [
 
 /// The one blend function: the modes of the W3C's "Compositing and Blending Level 1", and "plus-lighter" of its level 2.
 export const BLEND = /* wgsl */ `
-fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.3, 0.59, 0.11)); }
-fn clip_color(c: vec3f) -> vec3f {
-	let l = lum(c);
-	let lo = min(c.r, min(c.g, c.b));
-	let hi = max(c.r, max(c.g, c.b));
-	var o = c;
-	if (lo < 0.0) { o = l + (o - l) * l / (l - lo); }
-	if (hi > 1.0) { o = l + (o - l) * (1.0 - l) / (hi - l); }
-	return o;
+/// The four modes that trade hue, saturation and light (W3C Compositing and Blending 1, non-separable modes).
+/// The light of a colour, with that standard's weights.
+const LIGHT = vec3f(0.3, 0.59, 0.11);
+/// A colour brought to another light: every part moves by the same amount, and where that leaves the
+/// range from 0 to 1, all parts are pulled towards the light until they fit.
+fn lit(color: vec3f, light: f32) -> vec3f {
+	let moved = color + (light - dot(color, LIGHT));
+	let least = min(moved.r, min(moved.g, moved.b));
+	let most = max(moved.r, max(moved.g, moved.b));
+	var keep = 1.0;
+	if (least < 0.0) { keep *= light / (light - least); }
+	if (most > 1.0) { keep *= (1.0 - light) / (most - light); }
+	return light + (moved - light) * keep;
 }
-fn set_lum(c: vec3f, l: f32) -> vec3f { return clip_color(c + (l - lum(c))); }
-fn sat(c: vec3f) -> f32 { return max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)); }
-fn set_sat(c: vec3f, s: f32) -> vec3f {
-	let lo = min(c.r, min(c.g, c.b));
-	let hi = max(c.r, max(c.g, c.b));
-	if (hi <= lo) { return vec3f(0); }
-	return (c - lo) * s / (hi - lo);
+/// How far the largest part of a colour is from its smallest.
+fn spread_of(color: vec3f) -> f32 {
+	return max(color.r, max(color.g, color.b)) - min(color.r, min(color.g, color.b));
+}
+/// The colour with its smallest part at 0 and its largest at the width asked for; grey has no spread to stretch.
+fn spread_to(color: vec3f, wide: f32) -> vec3f {
+	let had = spread_of(color);
+	if (had <= 0.0) { return vec3f(0); }
+	return (color - min(color.r, min(color.g, color.b))) * (wide / had);
 }
 fn hard_light(b: vec3f, s: vec3f) -> vec3f {
 	return select(b + (2 * s - 1) - b * (2 * s - 1), b * 2 * s, s <= vec3f(0.5));
@@ -119,10 +125,10 @@ fn blend_colors(mode: i32, b: vec3f, s: vec3f) -> vec3f {
 		}
 		case 10 { return abs(b - s); }
 		case 11 { return b + s - 2 * b * s; }
-		case 12 { return set_lum(set_sat(s, sat(b)), lum(b)); }
-		case 13 { return set_lum(set_sat(b, sat(s)), lum(b)); }
-		case 14 { return set_lum(s, lum(b)); }
-		case 15 { return set_lum(b, lum(s)); }
+		case 12 { return lit(spread_to(s, spread_of(b)), dot(b, LIGHT)); }
+		case 13 { return lit(spread_to(b, spread_of(s)), dot(b, LIGHT)); }
+		case 14 { return lit(s, dot(b, LIGHT)); }
+		case 15 { return lit(b, dot(s, LIGHT)); }
 		default { return s; }
 	}
 }
