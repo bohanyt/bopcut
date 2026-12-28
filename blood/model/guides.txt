@@ -80,8 +80,10 @@ It counts until the next shot, or for "seconds": then the shot before goes on. T
 {"do":"model.shot","scene":"stage","shot":"wide","at":2.5,"via":"sweep"}
 "via" is also whip (fast) or through (straight on). "hand" goes along with a hand; "inside" looks out of a thing at somebody: "on":["car","hero"]. "move":"jolt" shakes it once.
 == model.act
-Characters act with each other: tap, give, take, offer, hit, look, laugh, sit and many more.
+Characters act with each other and with things: tap, give, take, offer, hit, look, laugh, sit, insert and many more.
 {"do":"model.act","scene":"stage","actions":[{"who":"hero","do":"wave","when":0.5}]}
+Files they hold are "things". Into a machine and out of it again, "at" with its part when it matters:
+{"do":"model.act","scene":"stage","things":[{"name":"Ticket","media":"m1","size":0.2}],"actions":[{"who":"hero","do":"take-out","what":"Ticket","when":0.5},{"who":"hero","do":"insert","at":"machine.Slot","when":1.6},{"who":"hero","do":"take","at":"machine","when":3}]}
 "at" is whom or what it is done to, "until" how long, "face" how they feel. A "hit" lands at "when", 0.5 or later, with "text":"BAM" and a "sound". "when" is a second of the scene or words that are said. Send all they do each time. An answer with "needs" has changed nothing yet: the engine still has to work out the bodies.
 After pauses are cut out of the voice send "again":true in place of "actions": the script the scene has, on its words where they are said now.
 == model.style

@@ -8,7 +8,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { person } from "../../check/space/made-up.mjs";
+import { hall, person } from "../../check/space/made-up.mjs";
 import { model, scene } from "../../check/space/scenes.mjs";
 import { Agents } from "../agents.js";
 import { Files } from "../files.js";
@@ -90,11 +90,14 @@ test("the movement of a camera comes out of a video", MEASURES, async (t) => {
 	await assert.rejects(needsOf(got, { text: "", message: {}, files: { v1: path } }, { ffmpeg: "no-such-program" }), refused(/FFmpeg is not installed/));
 });
 
-test("an agent sends a wave, and the keyframes are in the project", { ...TIME, skip: TIME.skip || (!REAL ? "needs the real module: set CORE_WASM" : isWired ? false : "the agents' way in does not ask needs.js yet") }, async (t) => {
+const SENDS = { ...TIME, skip: TIME.skip || (!REAL ? "needs the real module: set CORE_WASM" : isWired ? false : "the agents' way in does not ask needs.js yet") };
+
+/** Agents who find these files, and how they send operations. */
+async function agentsWith(t, files) {
 	const root = await tempRoot(t);
 	const footage = `${root}/footage`;
 	await mkdir(footage);
-	await writeFile(`${footage}/ann.glb`, person());
+	for (const [name, bytes] of Object.entries(files)) await writeFile(`${footage}/${name}`, bytes);
 	const rooms = makeRooms(root);
 	const outside = new Outside({ root });
 	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [footage] }), reel: REEL });
@@ -106,6 +109,11 @@ test("an agent sends a wave, and the keyframes are in the project", { ...TIME, s
 		const answer = await agents.tool("do", { ops, ...more }, "agent");
 		return answer.text ?? answer.why;
 	};
+	return { rooms, agents, ask };
+}
+
+test("an agent sends a wave, and the keyframes are in the project", SENDS, async (t) => {
+	const { rooms, agents, ask } = await agentsWith(t, { "ann.glb": person() });
 	const made = await agents.tool("do", { ops: [{ do: "new", name: "Stage", shape: "wide" }] }, "agent");
 	const placed = await ask([
 		{ do: "media.add", path: "ann.glb" },
@@ -123,4 +131,47 @@ test("an agent sends a wave, and the keyframes are in the project", { ...TIME, s
 	// In one step with what comes before it.
 	const both = await ask([{ do: "model.place", clip: "ann", x: -100 }, { do: "model.act", scene: "stage", actions: [{ who: "ann", do: "nod", when: 1 }] }], { one: true });
 	assert.match(both, /2 model\.act: ok/);
+});
+
+// What agents needed several tries for in the editor before this one (docs/mistake-ledger.md, L050 to L052), with the
+// shortest messages that do it here.
+test("a ticket goes into a machine and comes out again, and the camera sees the hand, each with one message", SENDS, async (t) => {
+	const machine = hall([["Body", [0.8, 1.6, 0.6], [0, 0.8, 0]], ["Slot", [0.3, 0.05, 0.04], [0, 1.2, 0.31]]], []);
+	const { rooms, agents, ask } = await agentsWith(t, { "ann.glb": person(), "machine.glb": machine, "ticket.glb": hall([["Front", [0.17, 0.107, 0.005], [0, 0, 0]]], []) });
+	const made = await agents.tool("do", { ops: [{ do: "new", name: "Stage", shape: "wide" }] }, "agent");
+	const placed = await ask([
+		{ do: "media.add", path: "ann.glb" },
+		{ do: "media.add", path: "machine.glb" },
+		{ do: "media.add", path: "ticket.glb" },
+		{ do: "model.scene", start: 0, duration: 8, id: "stage" },
+		{ do: "model.add", scene: "stage", media: "ann", id: "ann", on: "ground" },
+		{ do: "model.add", scene: "stage", media: "machine", id: "machine", on: "ground", x: 500 },
+	]);
+	assert.match(placed, /6 model\.add: ok/, placed);
+	const acted = await ask([
+		{
+			do: "model.act",
+			scene: "stage",
+			things: [{ name: "Ticket", media: "ticket", size: 0.2 }],
+			actions: [
+				{ who: "ann", do: "take-out", what: "Ticket", when: 0.5 },
+				{ who: "ann", do: "insert", at: "machine.Slot", when: 2.5 },
+				{ who: "ann", do: "take", at: "machine", when: 5 },
+			],
+		},
+	]);
+	assert.match(acted, /^1 model\.act: ok/, acted);
+	const text = async () => new TextDecoder().decode((await (await rooms.open(made.project)).load()).text);
+	// Once until it is in, and once from when it comes out.
+	assert.equal((await text()).match(/"name":\s*"Ticket"/g)?.length, 2, acted);
+	const seen = await ask([
+		{ do: "model.shot", scene: "stage", shot: "hand", on: "ann", at: 2 },
+		{ do: "model.shot", scene: "stage", shot: "thing", on: "machine", at: 4, seconds: 1 },
+		{ do: "model.shot", scene: "stage", shot: "close", on: "ann", at: 6, via: "sweep" },
+	]);
+	for (const line of [1, 2, 3]) assert.match(seen, new RegExp(`^${line} model\\.shot: ok`, "m"), seen);
+	assert.doesNotMatch(seen, /needs|hides most/, seen);
+	// Who is not there yet is told how they come in, and nobody is made up in their place.
+	const absent = await ask([{ do: "model.act", scene: "stage", actions: [{ who: "ben", do: "wave", when: 1 }] }]);
+	assert.match(absent, /there is no "ben" in this scene/);
 });
