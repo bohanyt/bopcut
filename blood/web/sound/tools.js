@@ -29,6 +29,9 @@ export class Glide {
 	}
 }
 
+/** A way from 0 to 1 that begins and ends slowly. */
+export const ease = (share) => share * share * (3 - 2 * share);
+
 /**
  * The five numbers of a filter of second order, after Robert Bristow-Johnson's "Cookbook formulae for audio EQ
  * biquad filter coefficients": `kind` is low (passes the lows), high, bell, lowShelf or highShelf. The shelves

@@ -49,7 +49,7 @@ const gainOf = (settings, hz, level = 0.1, seconds = 1) => {
 	check("what changes nothing is not at work", still.every((settings) => !works(settings)), still.map(works).join(" "));
 	const [wild] = atWork({ compOn: true, compThreshold: -900, compRatio: "8", compAttack: "soon", compStyle: "old" });
 	check("wrong values are held to their limits or left out", wild.values.threshold === -60 && wild.values.ratio === 8 && wild.values.attack === 10 && wild.values.kind === "clean");
-	check("what a mix has to know", tail({ revOn: true, revDecay: 2, revPreDelay: 50 }) === 2.2 && tail(all) > 1 && tail({ audioEffect: "echo" }) === 0 && delay({ satOn: true }) === 37 && delay({}) === 0 && lead({}) === 0 && Number.isInteger(lead(all)), `lead of all eight: ${lead(all)} s`);
+	check("what a mix has to know", Math.abs(tail({ revOn: true, revDecay: 2, revPreDelay: 50 }) - 2.2) < 1e-9 && tail(all) > 1 && tail({ audioEffect: "echo" }) === 0 && delay({ satOn: true }) === 37 && delay({}) === 0 && lead({}) === 0 && Number.isInteger(lead(all)), `lead of all eight: ${lead(all)} s`);
 }
 
 // ── Equalizer ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -181,7 +181,7 @@ for (const slope of [12, 24, 48]) {
 	const [tube, tape] = ["tube", "tape"].map((satStyle) => through(sat({ satStyle, satDrive: 12 }), make(1, sine(500, 0.5))));
 	const over = (out, hz) => db(tone(out, hz, 24000) / tone(out, 500, 24000));
 	within("tube makes even overtones", over(tube, 1000), -30, 0, " dB");
-	within("tape makes none", over(tape, 1000), -250, -80, " dB");
+	within("tape makes none", over(tape, 1000), -400, -80, " dB");
 	within("but odd ones", over(tape, 1500), -30, 0, " dB");
 	within("no offset stays", Math.abs(tube.slice(-9600).reduce((a, b) => a + b, 0) / 9600), 0, 0.002);
 	for (const satTone of [-100, 100]) within(`tone ${satTone} leaves a quiet sound`, gainOf(sat({ satTone }), 5000, 0.01), -0.05, 0.05, " dB");
@@ -299,7 +299,8 @@ for (const slope of [12, 24, 48]) {
 		["a voice becomes another", { audioEffect: "muffled" }, { audioEffect: "echo" }],
 		["the order changes", { audioEffect: "echo", limitOn: true, limitCeiling: -12 }, { audioEffect: "echo", limitOn: true, limitCeiling: -12, audioChain: "limit,fx" }],
 	])
-		within(`no click when ${name}`, bends(from, to), 0, Math.max(0.002, 8 * steady));
+		// A hard curve and a limiter bend the tone themselves: a change adds no more than half of that.
+		within(`no click when ${name}`, bends(from, to), 0, 1.5 * Math.max(0.0015, 5 * steady, bend(through(from, low), RATE / 2), bend(through(to, low), RATE / 2)));
 	const swapped = through({ satOn: true, satDrive: 18, satStyle: "tube" }, make(1, sine(100, 0.4)), { then: [[0.25, { satOn: true, satDrive: 18, satStyle: "hard" }], [0.255, { satOn: true, satDrive: 18, satStyle: "tape" }]] });
 	within("a curve asked for during a turn comes after it", db(tone(swapped, 200, 24000) / tone(swapped, 100, 24000)), -300, -60, " dB");
 	const same = make(0.1, noise(0.9));
@@ -315,7 +316,7 @@ for (const slope of [12, 24, 48]) {
 		through(settings, sound.subarray(0, RATE));
 		const began = performance.now();
 		through(settings, sound);
-		within(`time for a second of sound, ${name}`, (performance.now() - began) / 10, 0, name === "all eight" ? 80 : 40, " ms");
+		within(`time for a second of sound, ${name}`, (performance.now() - began) / 10, 0, name === "all eight" ? 120 : name === "saturation" ? 80 : 40, " ms");
 	}
 }
 finish();

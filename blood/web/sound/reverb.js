@@ -3,7 +3,7 @@
 // decay asks for in the time the delay lasts, and more of the highs. All-pass filters before them make many close
 // reflections out of one. A room and a hall have a few single reflections first.
 
-import { Glide, Past } from "./tools.js";
+import { ease, Glide, Past } from "./tools.js";
 
 const LINES = 8;
 /** Where the highs are measured: this many hertz fall by 60 dB in `highs` of the decay. */
@@ -46,11 +46,14 @@ class Spread {
 	constructor(rate, back) {
 		this.past = new Past(Math.ceil((16 * 1.5 * rate) / 1000));
 		this.wait = 1;
+		this.next = 1;
 		this.back = back;
 	}
 
-	one(x) {
-		const held = this.past.at(this.wait - 1);
+	/** `share` is how much of the next wait counts already. */
+	one(x, share) {
+		let held = this.past.at(this.wait - 1);
+		if (share > 0) held += (this.past.at(this.next - 1) - held) * share;
 		const into = x + this.back * held;
 		this.past.write(into);
 		return held - this.back * into;
@@ -67,38 +70,55 @@ function prime(n) {
 }
 
 export class Reverb {
-	constructor(rate, values) {
+	constructor(rate, values, clock = 0, joins = false) {
 		this.rate = rate;
+		// One that comes in later hears the sound from nothing, or a click would ring in it.
+		this.into = new Glide(rate, 10, [joins ? 0 : 1]);
+		if (joins) this.into.to([1]);
 		this.lines = Array.from({ length: LINES }, () => new Past(prime((LONGEST * rate) / 1000)));
 		this.ins = [new Past(Math.ceil(0.3 * rate)), new Past(Math.ceil(0.3 * rate))];
 		this.spreads = [0, 1].map(() => Array.from({ length: 4 }, () => new Spread(rate, 0)));
 		this.low = new Float64Array(LINES);
 		this.mixed = new Float64Array(LINES);
-		this.place(values);
+		this.out = new Float64Array(2);
+		this.#place(values);
+		this.#arrive();
 		this.glide = new Glide(rate, 20, this.#numbers(values));
-		// How open it is: another place comes in while it is shut, and what rings in the delays stays.
-		this.open = 1;
+		// Another place: each delay is read at its old and its new length, one leaving while the other comes in.
+		this.moves = 0;
+		this.move = 1 / (0.015 * rate);
 		this.values = values;
-		this.shut = 1 / (0.006 * rate);
 	}
 
-	/** The parts that can't glide: how long each delay is. */
-	place({ kind, size, preDelay }) {
+	/** How long each delay is going to be. */
+	#place({ kind, size, preDelay }) {
 		const place = PLACES[kind];
 		const [small, large] = place.sizes;
 		const scale = small + ((large - small) * size) / 100;
 		const samples = (ms) => Math.max(1, Math.round((ms * scale * this.rate) / 1000));
 		const [short, long] = place.lines;
-		this.waits = Array.from({ length: LINES }, (_, i) => prime(samples(short * (long / short) ** (i / (LINES - 1)))));
-		this.before = Math.round((preDelay * this.rate) / 1000);
-		this.first = place.first.map((times) => times.map((ms, k) => [this.before + samples(ms), place.loud * 0.8 ** k * (k % 2 ? -1 : 1)]));
+		this.nextWaits = Array.from({ length: LINES }, (_, i) => prime(samples(short * (long / short) ** (i / (LINES - 1)))));
+		this.nextBefore = Math.round((preDelay * this.rate) / 1000);
+		this.nextFirst = place.first.map((times) => times.map((ms, k) => [this.nextBefore + samples(ms), place.loud * 0.8 ** k * (k % 2 ? -1 : 1)]));
 		this.spreads.forEach((row, side) =>
 			row.forEach((spread, k) => {
-				spread.wait = prime(samples(place.spread[side][k]));
-				spread.back = place.back;
+				spread.next = prime(samples(place.spread[side][k]));
 			}),
 		);
+		this.back = place.back;
 		this.placed = `${kind} ${size} ${preDelay}`;
+	}
+
+	/** The move is done. */
+	#arrive() {
+		this.waits = this.nextWaits;
+		this.before = this.nextBefore;
+		this.first = this.nextFirst;
+		for (const row of this.spreads) for (const spread of row) spread.wait = spread.next;
+	}
+
+	#isElsewhere({ kind, size, preDelay }) {
+		return this.placed !== `${kind} ${size} ${preDelay}`;
 	}
 
 	/** Everything that glides: how loud the sound and the reverb are, then the gain and the pole of each delay. */
@@ -108,7 +128,7 @@ export class Reverb {
 		const gains = [];
 		const poles = [];
 		const c = Math.cos((2 * Math.PI * HIGH) / this.rate);
-		for (const wait of this.waits) {
+		for (const wait of this.nextWaits) {
 			const lasts = wait / this.rate;
 			gains.push(10 ** ((-3 * lasts) / decay));
 			// The pole that takes the highs down by `ratio` more than the lows.
@@ -125,67 +145,89 @@ export class Reverb {
 			for (let i = 0; i < LINES; i++) stays += (gains[i] * (1 - poles[i])) ** 2 / (1 + poles[i] ** 2 - 2 * poles[i] * w) / LINES;
 			power += ((LINES / 2) * stays) / (1 - stays) / steps;
 		}
-		for (const [, gain] of this.first[0]) power += gain * gain;
+		for (const [, gain] of this.nextFirst[0]) power += gain * gain;
 		const wet = Math.min(1, mix / 50) / Math.sqrt(power);
-		return [Math.min(1, (100 - mix) / 50), wet, ...gains, ...poles];
+		return [Math.min(1, (100 - mix) / 50), wet, ...gains, ...poles, place.back];
 	}
 
 	set(values) {
 		this.values = values;
-		// With other delays the new numbers come in when they do.
-		if (this.placed === `${values.kind} ${values.size} ${values.preDelay}`) this.glide.to(this.#numbers(values));
+		// A move that is on its way is finished first.
+		if (!this.moves) this.#go();
+	}
+
+	#go() {
+		if (this.#isElsewhere(this.values)) {
+			this.#place(this.values);
+			this.moves = this.move;
+		}
+		this.glide.to(this.#numbers(this.values));
+	}
+
+	/** One of the first reflections, on both sides. */
+	#early(list, share, out) {
+		for (let k = 0; k < list[0].length; k++) {
+			out[0] += share * list[0][k][1] * this.ins[0].at(list[0][k][0]);
+			out[1] += share * list[1][k][1] * this.ins[1].at(list[1][k][0]);
+		}
 	}
 
 	run(left, right, count) {
-		const { glide, waits, low, mixed, lines, ins, spreads } = this;
+		const { glide, low, mixed, lines, ins, spreads, out } = this;
 		const now = glide.now;
-		const { kind, size, preDelay } = this.values;
-		const moves = this.placed !== `${kind} ${size} ${preDelay}`;
+		const BACK = 2 + 2 * LINES;
 		for (let i = 0; i < count; i++) {
 			glide.step();
-			if (moves && this.placed !== `${kind} ${size} ${preDelay}`) {
-				this.open = Math.max(0, this.open - this.shut);
-				if (this.open === 0) {
-					this.place(this.values);
-					glide.now.set(this.#numbers(this.values));
-					glide.goal.set(glide.now);
-					glide.left = 0;
+			this.into.step();
+			let share = 0;
+			if (this.moves) {
+				share = ease(Math.min(1, this.moves));
+				this.moves += this.move;
+				if (share === 1) {
+					this.#arrive();
+					this.moves = 0;
+					share = 0;
+					this.#go();
 				}
-			} else if (this.open < 1) this.open = Math.min(1, this.open + this.shut);
-
-			ins[0].write(left[i]);
-			ins[1].write(right[i]);
-			let [a, b] = [ins[0].at(this.before), ins[1].at(this.before)];
-			for (let k = 0; k < 4; k++) {
-				a = spreads[0][k].one(a);
-				b = spreads[1][k].one(b);
 			}
-			let [outLeft, outRight] = [0, 0];
+			ins[0].write(this.into.now[0] * left[i]);
+			ins[1].write(this.into.now[0] * right[i]);
+			let a = ins[0].at(this.before);
+			let b = ins[1].at(this.before);
+			if (share > 0) {
+				a += (ins[0].at(this.nextBefore) - a) * share;
+				b += (ins[1].at(this.nextBefore) - b) * share;
+			}
+			for (let k = 0; k < 4; k++) {
+				spreads[0][k].back = now[BACK];
+				spreads[1][k].back = now[BACK];
+				a = spreads[0][k].one(a, share);
+				b = spreads[1][k].one(b, share);
+			}
+			out[0] = 0;
+			out[1] = 0;
 			for (let k = 0; k < LINES; k++) {
 				const pole = now[2 + LINES + k];
-				// `waits` is another list after a move.
-				low[k] = now[2 + k] * (1 - pole) * lines[k].at(this.waits[k] - 1) + pole * low[k];
-				const y = k & 2 ? -low[k] : low[k];
-				if (k & 1) outRight += y;
-				else outLeft += y;
+				let held = lines[k].at(this.waits[k] - 1);
+				if (share > 0) held += (lines[k].at(this.nextWaits[k] - 1) - held) * share;
+				low[k] = now[2 + k] * (1 - pole) * held + pole * low[k];
+				out[k & 1] += k & 2 ? -low[k] : low[k];
 				mixed[k] = low[k];
 			}
 			// A Hadamard matrix, in three rounds of sums and differences.
 			for (let wide = 1; wide < LINES; wide *= 2)
 				for (let k = 0; k < LINES; k++)
 					if (!(k & wide)) {
-						const [x, y] = [mixed[k], mixed[k + wide]];
+						const x = mixed[k];
+						const y = mixed[k + wide];
 						mixed[k] = x + y;
 						mixed[k + wide] = x - y;
 					}
 			for (let k = 0; k < LINES; k++) lines[k].write(mixed[k] / Math.sqrt(LINES) + (k & 1 ? b : a));
-			for (let k = 0; k < this.first[0].length; k++) {
-				outLeft += this.first[0][k][1] * ins[0].at(this.first[0][k][0]);
-				outRight += this.first[1][k][1] * ins[1].at(this.first[1][k][0]);
-			}
-			const wet = now[1] * this.open;
-			left[i] = now[0] * left[i] + wet * outLeft;
-			right[i] = now[0] * right[i] + wet * outRight;
+			this.#early(this.first, 1 - share, out);
+			if (share > 0) this.#early(this.nextFirst, share, out);
+			left[i] = now[0] * left[i] + now[1] * out[0];
+			right[i] = now[0] * right[i] + now[1] * out[1];
 		}
 	}
 }

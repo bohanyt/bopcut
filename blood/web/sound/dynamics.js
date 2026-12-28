@@ -155,7 +155,7 @@ export class Compressor extends Meter {
 			let down = this.quick + this.slow;
 			if (goal === 0 && down > -1e-5) down = this.quick = this.slow = 0;
 			if (down < this.down) this.down = down;
-			this.worked = down < -0.5 ? 1 - (1 - this.worked) * this.grows : this.worked * this.fades;
+			this.worked = goal < -0.5 ? 1 - (1 - this.worked) * this.grows : this.worked * this.fades;
 			const gain = down + now[3] === 0 ? 1 : factor(down + now[3]);
 			let l = left[i] * gain;
 			let r = right[i] * gain;

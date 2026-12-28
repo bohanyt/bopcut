@@ -5,7 +5,7 @@ import { Compressor, Deesser, Gate, Limiter } from "./dynamics.js";
 import { Equalizer, Voice } from "./voice.js";
 import { Reverb } from "./reverb.js";
 import { Saturation } from "./saturation.js";
-import { Glide } from "./tools.js";
+import { ease, Glide } from "./tools.js";
 
 const EFFECTS = { gate: Gate, eq: Equalizer, comp: Compressor, sat: Saturation, deess: Deesser, fx: Voice, rev: Reverb, limit: Limiter };
 /** So many samples at a time go through all of them. */
@@ -26,13 +26,13 @@ export class Chain {
 	constructor(rate, settings, clock = 0) {
 		this.#rate = rate;
 		this.#clock = clock;
-		this.#dip = new Glide(rate, 5, [1]);
+		this.#dip = new Glide(rate, 10, [1]);
 		for (const { name, values } of atWork(settings)) this.#slots.push(this.#slot(name, values, 1));
 		this.tail = tail(settings);
 	}
 
 	#slot(name, values, level) {
-		return { name, effect: new EFFECTS[name](this.#rate, values, this.#clock), level: new Glide(this.#rate, 10, [level]) };
+		return { name, effect: new EFFECTS[name](this.#rate, values, this.#clock, level === 0), level: new Glide(this.#rate, 10, [level]) };
 	}
 
 	/** Other settings from the next sample on. Everything glides there. */
@@ -107,14 +107,15 @@ export class Chain {
 		if (this.#slots.some(({ level }) => level.left === 0 && level.now[0] === 0)) this.#slots = this.#slots.filter(({ level }) => level.left > 0 || level.now[0] > 0);
 		for (let i = 0; i < count; i++) {
 			this.#dip.step();
-			left[at + i] = l[i] * this.#dip.now[0];
-			right[at + i] = r[i] * this.#dip.now[0];
+			const open = ease(this.#dip.now[0]);
+			left[at + i] = l[i] * open;
+			right[at + i] = r[i] * open;
 		}
 		if (this.#next && this.#dip.left === 0) {
 			const wanted = atWork(this.#next);
 			this.#next = null;
 			this.#slots = wanted.map(({ name }) => this.#slots.find((slot) => slot.name === name)).filter(Boolean);
-			this.#fit(wanted, 1);
+			this.#fit(wanted, 0);
 			this.#dip.to([1]);
 		}
 	}

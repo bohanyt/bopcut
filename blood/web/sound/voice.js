@@ -82,10 +82,18 @@ class Radio {
 	}
 }
 
+/** An effect that repeats what it hears hears it from nothing when it comes in later: else it repeats a click. */
+const arrival = (rate, joins) => {
+	const into = new Glide(rate, 10, [joins ? 0 : 1]);
+	if (joins) into.to([1]);
+	return into;
+};
+
 /** Repeats 0.22 seconds apart, each quieter than the one before. */
 class Echo {
-	constructor(rate, amount) {
+	constructor(rate, amount, at, joins) {
 		this.wait = Math.round(0.22 * rate);
+		this.into = arrival(rate, joins);
 		this.amount = new Glide(rate, 20, [amount]);
 		this.past = [new Past(this.wait), new Past(this.wait)];
 	}
@@ -94,12 +102,14 @@ class Echo {
 		const [l, r] = this.past;
 		for (let i = 0; i < count; i++) {
 			this.amount.step();
+			this.into.step();
+			const into = this.into.now[0];
 			const share = this.amount.now[0];
 			const again = 0.25 + 0.3 * share;
 			// One step back is the sample before this one.
 			const [a, b] = [l.at(this.wait - 1), r.at(this.wait - 1)];
-			l.write(left[i] + again * a);
-			r.write(right[i] + again * b);
+			l.write(into * left[i] + again * a);
+			r.write(into * right[i] + again * b);
 			left[i] += 0.8 * share * a;
 			right[i] += 0.8 * share * b;
 		}
@@ -114,8 +124,9 @@ class Echo {
 class Robot {
 	static BACK = 0.6;
 
-	constructor(rate, amount, at) {
+	constructor(rate, amount, at, joins) {
 		this.rate = rate;
+		this.into = arrival(rate, joins);
 		this.amount = new Glide(rate, 20, [amount]);
 		this.wait = Math.round(rate / 100);
 		this.past = [new Past(this.wait), new Past(this.wait)];
@@ -130,7 +141,8 @@ class Robot {
 			this.amount.step();
 			const share = (this.amount.now[0] * Math.PI) / 2;
 			const [voice, robot] = [this.amount.now[0] === 1 ? 0 : Math.cos(share), Math.sin(share)];
-			const wave = Math.sin((2 * Math.PI * this.at) / round);
+			this.into.step();
+			const wave = this.into.now[0] * Math.sin((2 * Math.PI * this.at) / round);
 			this.at = (this.at + 1) % round;
 			for (let side = 0; side < 2; side++) {
 				const data = side ? right : left;
@@ -147,8 +159,8 @@ const KINDS = { muffled: Muffled, radio: Radio, echo: Echo, robot: Robot };
 
 export class Voice extends Swap {
 	/** `clock` is the sample it begins with: the wave of the robot is in step in every piece of an export. */
-	constructor(rate, values, clock = 0) {
-		super(rate, 20, ({ kind, amount }, last, now) => Object.assign(new KINDS[kind](rate, amount / 100, now), { kind }), values, clock);
+	constructor(rate, values, clock = 0, joins = false) {
+		super(rate, 20, ({ kind, amount }, last, now) => Object.assign(new KINDS[kind](rate, amount / 100, now, joins || !!last), { kind }), values, clock);
 	}
 
 	set(values) {
