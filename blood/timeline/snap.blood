@@ -55,7 +55,8 @@ priv fn is_moving(c: project.Clip, moving: Vec<str>) -> bool {
     moving.contains(c.id) || (c.links.caption_of is .Some(id) && moving.contains(id))
 }
 
-/// The starts of the words that show and were heard, each on a frame.
+/// The starts of the words that show and were heard, each on a frame. A caption of which only some words are a guess
+/// marks those; one that marks none is a guess as a whole.
 priv fn word_points(s: project.Scene, how: How, to: SnapTo) -> Vec<SnapPoint> {
     let out: Vec<SnapPoint> = []
     for place in s.track_places() {
@@ -63,7 +64,7 @@ priv fn word_points(s: project.Scene, how: How, to: SnapTo) -> Vec<SnapPoint> {
         if t.hidden { continue }
         for c in t.clips {
             let .Text(.Some(caption)) = c.content else { continue }
-            if c.hidden || caption.approximate || (if to.trims { to.moving.contains(c.id) } else { is_moving(c, to.moving) }) { continue }
+            if c.hidden || (caption.approximate && !caption.words.any({ x => x.approximate })) || (if to.trims { to.moving.contains(c.id) } else { is_moving(c, to.moving) }) { continue }
             for word in caption.words {
                 let time = on_frame(how, c.start.sub(c.trim_start).add(tempo.Time.seconds(word.start)))
                 if !word.approximate && c.is_at(time) { out.push(SnapPoint { time, kind: .Word, clip: .Some(c.id.clone()) }) }

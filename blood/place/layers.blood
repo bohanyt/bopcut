@@ -1,0 +1,106 @@
+/// Which clip lies over which. A layer is a track, the topmost first, and the main track is the lowest.
+namespace place
+
+/// The layer of a clip, counted from the top. None for one that isn't seen.
+priv fn layer_of(s: project.Scene, clip: str) -> Option<u64> {
+    match s.find_clip(clip)?.track {
+        .Overlay { index } => .Some(index),
+        .Main => .Some(s.tracks.overlay.len()),
+        .Audio { .. } => .None,
+    }
+}
+
+priv fn order(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["to", "above", "below"])?
+    let s = scene_in(ask, p)?
+    let ids = animation.free_clips(ask, s)?
+    for id in ids { if layer_of(s, id).is_none() { fail animation.stop("\"${id}\" is a sound and lies on no layer. Leave it out.") } }
+    let ways: Vec<str> = ["to", "above", "below"]
+    let sent: Vec<str> = [x.clone() for x in ways if feature.has(ask, x)]
+    if sent.len() != 1 { fail animation.stop("Send one of: \"to\" with front, back, forward or backward; \"above\" or \"below\" with the id of a clip.") }
+    let way = if sent[0] == "to" { word_in(ask, "to", ["front", "back", "forward", "backward"])? ?? "front" } else { sent[0].clone() }
+    let other = ""
+    if sent[0] != "to" {
+        let named = animation.clips_under(ask, s, way)?
+        if named.len() != 1 || ids.contains(named[0]) || layer_of(s, named[0]).is_none() { fail animation.stop("\"${way}\" is one other clip that is seen.") }
+        other = named[0].clone()
+    }
+    // Several keep their order: those that go next to another clip start with the one that ends up furthest from it.
+    let is_top_first = way == "above" || way == "forward" || way == "back"
+    let sorted: Vec<str> = ids.clone()
+    sorted.sort_by_key { id => if is_top_first { layer_of(s, id) ?? 0 } else { 1000000 - (layer_of(s, id) ?? 0) } }
+    let how = timeline.How { ripple: timeline.How.of(p).ripple, ..animation.how_of(ask, p)? }
+    let after = p.clone()
+    let edits: Vec<project.Edit> = []
+    for id in sorted {
+        let now = after.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
+        let more = to_layer(now, how, id, way, other)?
+        let _ = try after.apply_all(more.clone())
+        edits.append_move(more)
+    }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, ids)
+    let layers: Vec<str> = []
+    if after.scene(s.id) is .Some(now) { for id in ids { layers.push("${layer_of(now, id) ?? 0}") } }
+    v.json("layers", "[${std.text.join(layers, ",")}]")
+    animation.step(ask, p, "Change order", move edits, v)?
+}
+
+/// The edits that bring one clip over or under others that show at the same time. It goes to the nearest layer with
+/// room for it, or to a new one.
+priv fn to_layer(s: project.Scene, how: timeline.How, id: str, way: str, other: str) -> Vec<project.Edit> fails { animation.Stop } {
+    let c = s.clip(id) ?? return []
+    let main = s.tracks.overlay.len().to_i64()
+    let mine = (layer_of(s, id) ?? 0).to_i64()
+    let taken: Vec<i64> = []
+    for i in 0..=s.tracks.overlay.len() {
+        let t = if i < s.tracks.overlay.len() { s.tracks.overlay[i] } else { s.tracks.main }
+        if i.to_i64() != mine && t.clips.any({ x => x.start < c.end() && c.start < x.end() }) { taken.push(i.to_i64()) }
+    }
+    // It has to come between these two layers: under `over`, and over `under`.
+    let over: i64 = -1
+    let under = main
+    match way {
+        "front" => {
+            if taken.is_empty() || mine < taken[0] { return [] }
+            under = taken[0]
+        }
+        "back" => {
+            if taken.is_empty() || mine > taken[taken.len() - 1] { return [] }
+            over = taken[taken.len() - 1]
+        }
+        "forward" => {
+            let above = [x for x in taken if x < mine]
+            if above.is_empty() { return [] }
+            under = above[above.len() - 1]
+            if above.len() > 1 { over = above[above.len() - 2] }
+        }
+        "backward" => {
+            let below = [x for x in taken if x > mine]
+            if below.is_empty() { return [] }
+            over = below[0]
+            if below.len() > 1 { under = below[1] }
+        }
+        "above" => {
+            under = (layer_of(s, other) ?? 0).to_i64()
+            for x in taken { if x < under { over = x } }
+        }
+        _ => {
+            over = (layer_of(s, other) ?? 0).to_i64()
+            for x in taken { if x > over && x < under { under = x } }
+        }
+    }
+    if over == main { fail animation.stop("Nothing lies under the main track. Send place.order for the clips over \"${id}\", with \"to\":\"front\", or put the clip that is on the main track over it.") }
+    if mine > over && mine < under { return [] }
+    let ids = timeline.Ids.new("l")
+    let room: Vec<i64> = [x for x in over + 1..under]
+    if way == "front" || way == "forward" || way == "above" { room.reverse() }
+    for i in room {
+        let t = s.tracks.overlay[i.to_u64()]
+        if t.locked || t.clips.any({ x => x.start < c.end() && c.start < x.end() }) { continue }
+        let moved = try timeline.move_clips(s, how, mut ids, [id.clone()], tempo.Time.ZERO, .Some(.On { track: t.id.clone() }))
+        if moved is .Ok(edits) { return edits.clone() }
+    }
+    let spot: timeline.Spot = if under >= main { .Last } else { .Before { track: s.tracks.overlay[under.to_u64()].id.clone() } }
+    timeline.move_clips(s, how, mut ids, [id.clone()], tempo.Time.ZERO, .Some(.New { at: spot })) catch { why => fail animation.stopped(why, s) }
+}

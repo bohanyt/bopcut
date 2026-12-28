@@ -15,10 +15,10 @@ pub fn take_out_sound(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>)
             start: video.start, duration: video.duration, trim_start: video.trim_start, trim_end: video.trim_end
             source_duration: video.source_duration, retime: video.retime.clone()
         }
-        sound.params.set("volume", .Number(video.params.number("volume") ?? 0.0))
+        sound.params.set("volume", .Number(0.0))
+        for x in video.params.entries_view() { if is_sound_setting(x.key) { sound.params.set(x.key, x.value.clone()) } }
         sound.params.set("muted", .Flag(false))
-        for key in ["fadeIn", "fadeOut"] { if video.params.number(key) is .Some(length) { sound.params.set(key, .Number(length)) } }
-        for a in video.animations { if a.path == "volume" { sound.animations.push(a.clone()) } }
+        for a in video.animations { if is_sound_setting(a.path) { sound.animations.push(a.clone()) } }
         own_keys(mut sound, mut ids)
         let fx: Option<project.Params> = .None
         if video_track(s, w, i) is .Some(t) { fx = t.audio_fx.clone() }

@@ -247,6 +247,20 @@ test "one file on two tracks gives two angles, and sound taken out of a camera c
     assert (try make_multicam(q, "s", steady(), mut fresh(), ["host", "guest"], Cameras {}, "")) is .Err(.Locked)
 }
 
+test "a camera whose own sound is off is heard when it is chosen" {
+    let s = scene_of("video b: guest 0-12\nmain m: host 0-15")
+    s.tracks.main.clips[0].source_audio = false
+    s.tracks.overlay[0].clips[0].source_audio = false
+    let p = together(s, ["host", "guest"], Cameras { heard: .Some(["guest"]) })?
+    let inside = p.scenes[1]
+    assert inside.tracks.overlay.len() == 2 && !inside.tracks.overlay.any({ t => !t.clips[0].source_audio })
+    assert angle_rows(inside) == "host: host 0-15, guest heard: guest 0-12"
+    // The sound that was taken out of a camera is the one that is heard.
+    s.tracks.audio = [project.Track { id: "x", kind: .Audio, clips: [project.Clip { id: "sound", content: .Sound("media-host"), duration: sec(15.0) }] }]
+    let q = together(s, ["host", "guest"], Cameras {})?
+    assert !q.scenes[1].tracks.overlay[0].clips[0].source_audio && q.scenes[1].tracks.overlay[1].clips[0].source_audio
+}
+
 test "a multicam clip has at most nine angles" {
     let p = project_of(scene_of("main m: a 0-2, b 2-4, c 4-6, d 6-8, e 8-10, f 10-12, g 12-14, h 14-16, i 16-18, j 18-20"))
     let all: Vec<str> = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]

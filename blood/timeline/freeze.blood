@@ -99,7 +99,14 @@ priv fn plain_name(name: str) -> str {
     std.text.join(words, " ")
 }
 
-/// Settings that only a clip with sound has.
+/// Settings that only a clip with sound has: its own, and those of its effects, as `revMix` of the reverb.
 priv fn is_sound_setting(key: str) -> bool {
-    key == "volume" || key == "muted" || key == "fadeIn" || key == "fadeOut" || key == "pitch" || key == "audioEffect" || ["eq", "comp", "gate", "deess"].any({ part => key.starts_with(part) })
+    if ["volume", "muted", "fadeIn", "fadeOut", "pitch", "audioChain"].any({ name => key == name }) || key.starts_with("audioEffect") || key.starts_with("sound.") { return true }
+    // A capital letter follows, which keeps `saturation` of a picture out.
+    ["gate", "eq", "comp", "sat", "deess", "rev", "limit"].any({ effect => starts_capital(std.text.strip_prefix(key, effect) ?? "") })
+}
+
+priv fn starts_capital(rest: str) -> bool {
+    for letter in rest.chars() { return letter >= 0x41 && letter <= 0x5a }
+    false
 }

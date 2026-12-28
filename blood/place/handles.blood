@@ -1,0 +1,295 @@
+/// What dragging in the preview does: moving, sizing by a corner or a side, and turning. Points are canvas pixels from
+/// the middle of the frame, y down. A host sends each step of a drag with the project as it was when the drag began.
+namespace place
+
+/// The clips under the pointer: those of the message and all they are grouped with, but none that is locked or hidden.
+priv fn held_by(ask: std.json.DocNode, p: project.Project) -> Work fails { animation.Stop } {
+    let s = scene_in(ask, p)?
+    let sent = animation.clips_of(ask, s)?
+    let all = if animation.flag_in(ask, "alone")? ?? false { sent.clone() } else { timeline.with_groups(s, sent) }
+    let ids: Vec<str> = []
+    for id in all {
+        let at = s.find_clip(id) ?? continue
+        let track = s.track_at(at.track) ?? continue
+        let c = s.clip_at(at) ?? continue
+        if !animation.is_locked(s, id) && !c.hidden && !track.hidden && animation.is_shown(c) { ids.push(id.clone()) }
+    }
+    if ids.is_empty() { fail animation.stop("None of these clips can be dragged: they are locked, hidden or not in the picture.") }
+    let w = work_on(ask, p, s, ids, [])?
+    need_flat(w, "Send place.set with \"x\", \"y\" and \"z\".")?
+    w
+}
+
+/// Where edges and middles stop: upright lines by their x, level ones by their y.
+priv struct Lines { xs: Vec<f64> = [], ys: Vec<f64> = [], reach: f64 = 0.0 }
+
+priv fn Lines.add(mut l: Lines, b: Box4) {
+    l.xs.append_move(edges_across(b))
+    l.ys.append_move(edges_down(b))
+}
+
+/// The two edges of a box and its middle.
+priv fn edges_across(b: Box4) -> Vec<f64> { [b.left, middle_x(b), b.right] }
+priv fn edges_down(b: Box4) -> Vec<f64> { [b.top, middle_y(b), b.bottom] }
+priv fn moved(b: Box4, dx: f64, dy: f64) -> Box4 { Box4 { left: b.left + dx, top: b.top + dy, right: b.right + dx, bottom: b.bottom + dy } }
+
+/// With "snap": how many pixels away a line still pulls. The lines are those of the frame, with "safe" those of its safe
+/// part, and with "others" those of the clips that show then.
+priv fn lines_in(ask: std.json.DocNode, p: project.Project, w: Work) -> Lines fails { animation.Stop } {
+    let l = Lines { reach: animation.number_in(ask, "snap", 0.0, 1000.0)? ?? 0.0 }
+    if l.reach <= 0.0 { return l }
+    l.add(around(w.canvas))
+    if wants_safe(ask)? {
+        let b = safe_box(ask, w.canvas)?
+        l.add(Box4 { left: b.left, top: b.top, right: b.right, bottom: b.bottom })
+    }
+    if !(animation.flag_in(ask, "others")? ?? false) { return l }
+    let s = scene_in(ask, p)?
+    let time = w.at ?? time_for(w, nth_clip(w, 0))
+    for at in s.clips_at(time) {
+        let c = s.clip_at(at) ?? continue
+        let track = s.track_at(at.track) ?? continue
+        if w.ids.contains(c.id) || c.hidden || track.hidden || !animation.is_shown(c) { continue }
+        let own = c.to_owned()
+        if body_of(ask, p, w.canvas, own)? is .Some(body) { l.add(bounds_of(timeline.seen_at(s, own, time), body)) }
+    }
+    l
+}
+
+/// "safe" is true, false, or the four sides of the safe part.
+priv fn wants_safe(ask: std.json.DocNode) -> bool fails { animation.Stop } {
+    let at = ask.get("safe") ?? return false
+    if at.is_array() { return true }
+    let read = feature.flag(ask, "safe") catch { _wrong => fail animation.stop("\"safe\" is true, or [left,top,right,bottom] in shares of the frame, as [0.05,0.1,0.85,0.8].") }
+    read ?? false
+}
+
+/// The way to the nearest line for any of `edges`. None when they are all too far.
+priv fn pull(edges: Vec<f64>, lines: Vec<f64>, reach: f64) -> Option<f64> {
+    let best: Option<f64> = .None
+    for edge in edges { for line in lines {
+        let way = line - edge
+        if abs(way) <= reach && (if best is .Some(was) { abs(way) < abs(was) } else { true }) { best = .Some(way) }
+    } }
+    best
+}
+
+/// The lines that the box touches with an edge or its middle, for a host to draw.
+priv fn put_lines(mut v: feature.Values, l: Lines, b: Box4) {
+    if l.reach <= 0.0 { return }
+    let out = touched("vertical", edges_across(b), l.xs)
+    out.append_move(touched("horizontal", edges_down(b), l.ys))
+    v.json("lines", "[${std.text.join(out, ",")}]")
+}
+
+priv fn touched(name: str, edges: Vec<f64>, lines: Vec<f64>) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in lines {
+        if !edges.any({ x => abs(x - line) < 0.01 }) { continue }
+        let v = feature.Values.new()
+        v.number(name, line)
+        let said = v.done()
+        if !out.contains(said) { out.push(move said) }
+    }
+    out
+}
+
+/// The box around the clips. One of unknown size counts as its middle.
+priv fn box_around(w: Work, places: Vec<picture.Place>) -> Box4 {
+    let out: Option<Box4> = .None
+    for i in 0..w.ids.len() {
+        let at = places[i]
+        let b = if body_for(w, w.ids[i]) is .Some(body) { bounds_of(at, body) } else { Box4 { left: at.x, top: at.y, right: at.x, bottom: at.y } }
+        out = .Some(if out is .Some(all) { both(all, b) } else { b })
+    }
+    out ?? around(w.canvas)
+}
+
+/// The step of a drag. One that leaves everything where it was answers so, and is no step.
+priv fn dragged(ask: std.json.DocNode, p: project.Project, w: Work, label: str, goals: Vec<Goal>, v: feature.Values) -> feature.Reply fails { animation.Stop } {
+    let new = seated(w, goals)?
+    if changes(w, new).is_empty() {
+        let all = v.clone()
+        put_places(mut all, w, new)
+        return .Says { values: all.done(), text: "" }
+    }
+    placed_step(ask, p, w, label, new, v)?
+}
+
+/// The two ends of a pointer's way.
+priv struct Pointer { from_x: f64, from_y: f64, to_x: f64, to_y: f64 }
+
+priv fn pointer_in(ask: std.json.DocNode) -> Option<Pointer> fails { animation.Stop } {
+    if !feature.has(ask, "from") && !feature.has(ask, "to") { return .None }
+    let wanted = "Send \"from\" and \"to\", both as [x,y] in pixels from the middle of the frame."
+    let (from_x, from_y) = pair_in(ask, "from")? ?? fail animation.stop(wanted)
+    let (to_x, to_y) = pair_in(ask, "to")? ?? fail animation.stop(wanted)
+    .Some(Pointer { from_x, from_y, to_x, to_y })
+}
+
+priv fn drag(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["dx", "dy", "from", "to", "line", "alone", "snap", "safe", "others"])?
+    let w = held_by(ask, p)?
+    let dx = far_in(ask, "dx")? ?? 0.0
+    let dy = far_in(ask, "dy")? ?? 0.0
+    if pointer_in(ask)? is .Some(way) {
+        dx = way.to_x - way.from_x
+        dy = way.to_y - way.from_y
+    } else if !feature.has(ask, "dx") && !feature.has(ask, "dy") { fail animation.stop("Send \"dx\" and \"dy\" in pixels, or \"from\" and \"to\".") }
+    // Straight on: only the side that went further.
+    let is_line = animation.flag_in(ask, "line")? ?? false
+    let is_across = abs(dx) >= abs(dy)
+    if is_line { if is_across { dy = 0.0 } else { dx = 0.0 } }
+    let places: Vec<picture.Place> = [place_now(w, nth_clip(w, i)) for i in 0..w.ids.len()]
+    let was = box_around(w, places)
+    let l = lines_in(ask, p, w)?
+    if !is_line || is_across { dx += pull(edges_across(moved(was, dx, dy)), l.xs, l.reach) ?? 0.0 }
+    if !is_line || !is_across { dy += pull(edges_down(moved(was, dx, dy)), l.ys, l.reach) ?? 0.0 }
+    let goals: Vec<Goal> = [Goal { clip: w.ids[i].clone(), to: picture.Place { x: places[i].x + dx, y: places[i].y + dy, ..places[i] } } for i in 0..w.ids.len()]
+    let v = feature.Values.new()
+    v.number("dx", dx)
+    v.number("dy", dy)
+    put_lines(mut v, l, moved(was, dx, dy))
+    dragged(ask, p, w, "Move in the picture", goals, v)?
+}
+
+/// Which sides a handle has: across -1 for left and 1 for right, down -1 for top and 1 for bottom.
+priv fn handle_in(ask: std.json.DocNode) -> (f64, f64) fails { animation.Stop } {
+    let names: Vec<str> = ["top-left", "top", "top-right", "right", "bottom-right", "bottom", "bottom-left", "left"]
+    let name = word_in(ask, "handle", names)? ?? "bottom-right"
+    let across: f64 = if name.ends_with("left") { -1.0 } else if name.ends_with("right") { 1.0 } else { 0.0 }
+    let down: f64 = if name.starts_with("top") { -1.0 } else if name.starts_with("bottom") { 1.0 } else { 0.0 }
+    (across, down)
+}
+
+/// A corner sizes both ways, a side one way. The middle of what shows stays where it is. Several clips are sized
+/// together, around the middle of them all.
+priv fn resize(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["handle", "from", "to", "times", "alone", "snap", "safe", "others"])?
+    let (across, down) = handle_in(ask)?
+    let w = held_by(ask, p)?
+    let places: Vec<picture.Place> = [place_now(w, nth_clip(w, i)) for i in 0..w.ids.len()]
+    for i in 0..w.ids.len() { let _ = need_body(w, nth_clip(w, i))? }
+    let b = box_around(w, places)
+    let is_one = w.ids.len() == 1
+    let (mx, my) = if is_one { middle_of(places[0], need_body(w, nth_clip(w, 0))?) } else { (middle_x(b), middle_y(b)) }
+    let is_side = is_one && (across == 0.0 || down == 0.0)
+    // The way the handle goes, seen on the canvas.
+    let (sin, cos) = std.f64.sin_cos(places[0].turn * std.f64.PI / 180.0)
+    let (ux, uy) = if !is_side { (across, down) } else if across != 0.0 { (across * side(places[0].scale_x) * cos, across * side(places[0].scale_x) * sin) } else { (-down * side(places[0].scale_y) * sin, down * side(places[0].scale_y) * cos) }
+    let times = animation.number_in(ask, "times", 0.0, 100000.0)?
+    if times.is_none() {
+        let way = pointer_in(ask)? ?? fail animation.stop("Send \"from\" and \"to\" of the pointer, or \"times\".")
+        let (fx, fy) = (way.from_x - mx, way.from_y - my)
+        let (tx, ty) = (way.to_x - mx, way.to_y - my)
+        let is_flat = is_side || across == 0.0 || down == 0.0
+        let all = if is_flat { fx * ux + fy * uy } else { fx * fx + fy * fy }
+        if abs(all) < 0.0001 { fail animation.stop("\"from\" is the middle of the clip. Send the point of its corner or side.") }
+        times = .Some(if is_flat { (tx * ux + ty * uy) / all } else { (tx * fx + ty * fy) / all })
+    }
+    let smallest = 1.0
+    for at in places { smallest = std.f64.min(smallest, std.f64.min(abs(at.scale_x), abs(at.scale_y))) }
+    let least = std.f64.min(1.0, LEAST / std.f64.max(smallest, 0.000001))
+    let wanted = std.f64.max(times ?? 1.0, least)
+    let l = lines_in(ask, p, w)?
+    // Half the box: a part that stays, and one that grows with the size.
+    let (half_x, half_y) = ((b.right - b.left) / 2.0, (b.bottom - b.top) / 2.0)
+    let (still_x, still_y, grows_x, grows_y, pointer) = (0.0f64, 0.0f64, half_x, half_y, 0.0f64)
+    if is_side {
+        let shows = need_body(w, nth_clip(w, 0))?.shows
+        let half_width = (shows.right - shows.left) / 2.0 * abs(places[0].scale_x)
+        let half_height = (shows.bottom - shows.top) / 2.0 * abs(places[0].scale_y)
+        if across != 0.0 {
+            still_x = half_height * abs(sin)
+            still_y = half_height * abs(cos)
+            grows_x = half_width * abs(cos)
+            grows_y = half_width * abs(sin)
+            pointer = half_width
+        } else {
+            still_x = half_width * abs(cos)
+            still_y = half_width * abs(sin)
+            grows_x = half_height * abs(sin)
+            grows_y = half_height * abs(cos)
+            pointer = half_height
+        }
+    }
+    let done = snapped(l, l.xs, mx, ux, still_x, grows_x, pointer, wanted, snapped(l, l.ys, my, uy, still_y, grows_y, pointer, wanted, .None))
+    let size = std.f64.max(done ?? wanted, least)
+    let goals: Vec<Goal> = []
+    for i in 0..w.ids.len() {
+        let to = places[i]
+        if !is_side || across != 0.0 { to.scale_x *= size }
+        if !is_side || down != 0.0 { to.scale_y *= size }
+        if is_one {
+            let (x, y) = middle_of(to, need_body(w, nth_clip(w, i))?)
+            to.x += mx - x
+            to.y += my - y
+        } else {
+            to.x = mx + (to.x - mx) * size
+            to.y = my + (to.y - my) * size
+        }
+        goals.push(Goal { clip: w.ids[i].clone(), to })
+    }
+    let v = feature.Values.new()
+    v.number("times", size)
+    let (now_x, now_y) = (still_x + grows_x * size, still_y + grows_y * size)
+    put_lines(mut v, l, Box4 { left: mx - now_x, top: my - now_y, right: mx + now_x, bottom: my + now_y })
+    dragged(ask, p, w, "Change size", goals, v)?
+}
+
+/// The size at which the edge that is dragged lies on a line, when that is nearer than `best` to the size `wanted`. The
+/// edge is `still` and `grows` times the size away from the middle `at`. A turned side goes at most twice the reach.
+priv fn snapped(l: Lines, lines: Vec<f64>, at: f64, way: f64, still: f64, grows: f64, pointer: f64, wanted: f64, best: Option<f64>) -> Option<f64> {
+    if abs(way) < 0.0001 || grows < 0.0001 { return best }
+    let out = best
+    for line in lines {
+        let size = ((line - at) * side(way) - still) / grows
+        if size <= 0.0 || abs(size - wanted) * grows > l.reach || abs(size - wanted) * pointer > 2.0 * l.reach { continue }
+        let is_nearer = if out is .Some(was) { abs(size - wanted) < abs(was - wanted) } else { true }
+        if is_nearer { out = .Some(size) }
+    }
+    out
+}
+
+/// Turns one clip around its middle, or several around that of them all.
+priv fn turn(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["by", "from", "to", "alone", "snap"])?
+    let w = held_by(ask, p)?
+    let places: Vec<picture.Place> = [place_now(w, nth_clip(w, i)) for i in 0..w.ids.len()]
+    let is_one = w.ids.len() == 1
+    let b = box_around(w, places)
+    let (mx, my) = (middle_x(b), middle_y(b))
+    let by = far_in(ask, "by")?
+    if by.is_none() {
+        let way = pointer_in(ask)? ?? fail animation.stop("Send \"by\" in degrees, or \"from\" and \"to\" of the pointer.")
+        by = .Some(short_turn((std.f64.atan2(way.to_y - my, way.to_x - mx) - std.f64.atan2(way.from_y - my, way.from_x - mx)) * 180.0 / std.f64.PI))
+    }
+    let turned = by ?? 0.0
+    if animation.number_in(ask, "snap", 0.0, 45.0)? is .Some(reach) {
+        // Upright and lying are where a turn stops.
+        let now = places[0].turn + turned
+        let near = 90.0 * std.f64.round(now / 90.0)
+        if abs(near - now) <= reach { turned = near - places[0].turn }
+    }
+    let goals: Vec<Goal> = []
+    for i in 0..w.ids.len() {
+        let to = places[i]
+        to.turn += turned
+        if is_one {
+            if body_for(w, w.ids[0]) is .Some(body) {
+                let (x, y) = middle_of(places[0], body)
+                let (nx, ny) = middle_of(to, body)
+                to.x += x - nx
+                to.y += y - ny
+            }
+        } else {
+            let (x, y) = point_at(picture.Place { x: mx, y: my, turn: turned }, to.x - mx, to.y - my)
+            to.x = x
+            to.y = y
+        }
+        goals.push(Goal { clip: w.ids[i].clone(), to })
+    }
+    let v = feature.Values.new()
+    v.number("by", turned)
+    dragged(ask, p, w, "Turn", goals, v)?
+}

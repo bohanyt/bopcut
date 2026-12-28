@@ -68,22 +68,6 @@ export const allowed = [
 
 	// Open
 	{
-		open: "timeline", script: "keys-and-edits", action: "split a clip that moves", at: at("/params/animation\\.(in|out)(Duration)?"), when: (d) => d.old === undefined,
-		why: "both parts of a split keep the in and the out animation: the left one has to keep the in, the right one the out (docs/agent/visuals.md, \"Animation presets\")",
-	},
-	{
-		open: "timeline", script: ["transition-edits", "captions"], action: ["delete the clip before", "delete the recording"], at: at("/(start|transitionOf|transitionFrom|captionOf)"),
-		why: "without the first clip the main track moves up to 0, also with \"ripple\":false; titles and music stay, so they no longer fit",
-	},
-	{
-		open: "timeline", script: "captions-tall", action: "a recording that moves", at: /^\/refused$/,
-		why: "the first clip of the main track can't start later than 0, though gaps stay open in this project and a draft of the first editor puts it there; the answer says that nothing changes",
-	},
-	{
-		open: "timeline", script: "multicam", action: "two cameras in one clip", at: at("/inside/tracks/[^/]+/clips/[^/]+/isSourceAudioEnabled"), when: (d) => d.old === true && d.now === false,
-		why: "a camera whose sound was off keeps it off inside, so it stays silent when it is chosen to be heard; the first editor turns it on and mutes the track",
-	},
-	{
 		open: "text", script: /^captions/, action: /^captions /, at: at("/params/transform\\.positionY"),
 		why: "captions stand elsewhere: in the first editor their lower edge is 0.45 of the frame's height below its middle, 0.3 in a tall frame, however many lines they have",
 	},
