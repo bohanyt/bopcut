@@ -1,37 +1,13 @@
 // The still of a real video: FFmpeg makes videos whose pictures carry their own number, and the still
-// has to have the number of the one that is shown then. FFMPEG_NEEDED=1 makes a missing FFmpeg a
-// failure; without it these checks are skipped where there is none.
+// has to have the number of the one that is shown then.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { Agents } from "../agents.js";
 import { ffmpegStill, Files, pictureAt } from "../files.js";
 import { Outside } from "../outside.js";
+import { FFMPEG, firstOf, make, numberOf } from "./numbered.mjs";
 import { makeRooms, REAL, tempRoot } from "./setup.mjs";
-
-const NEEDED = Boolean(process.env.FFMPEG_NEEDED);
-const there = ["ffmpeg", "ffprobe"].every((name) => spawnSync(name, ["-version"], { windowsHide: true }).status === 0);
-const FFMPEG = { timeout: 90000, skip: there || NEEDED ? false : "needs FFmpeg" };
-
-/** Eight bars, 20 pixels each: the bits of the picture's number, bright for one. */
-const NUMBERED = "geq=lum='if(mod(floor(N/pow(2,floor(X/20))),2),235,16)':cb=128:cr=128";
-const make = (to, { rate = "30", filter = "", more = [], seconds = 3 }) =>
-	execFileSync(
-		"ffmpeg",
-		["-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", `color=black:s=160x32:r=${rate}:d=${seconds}`, "-f", "lavfi", "-i", `sine=d=${seconds}`]
-			.concat(["-vf", `${NUMBERED}${filter}`, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "24", "-bf", "3", "-threads", "2", ...more, to]),
-		{ windowsHide: true, stdio: ["ignore", "ignore", "inherit"] },
-	);
-
-/** The number a still carries. */
-function numberOf(png) {
-	const gray = execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-i", png, "-pix_fmt", "gray", "-f", "rawvideo", "-"], { windowsHide: true });
-	assert.equal(gray.length, 160 * 32);
-	let number = 0;
-	for (let bit = 0; bit < 8; bit += 1) if (gray[160 * 16 + 20 * bit + 10] > 125) number += 2 ** bit;
-	return number;
-}
 
 test("which picture is shown at a moment, by what ffprobe says", () => {
 	const packets = [0, 0.1, 0.067, 0.033, 0.5].map((at) => ({ pts_time: String(at + 1.4), flags: at === 0 || at === 0.1 ? "K__" : "___" }));
@@ -52,17 +28,20 @@ test("the still is the picture that is shown then, in every kind of file", FFMPE
 		{ name: "30.mp4", rate: "30" },
 		{ name: "29.97.mp4", rate: "30000/1001" },
 		{ name: "23.976.mkv", rate: "24000/1001" },
+		// Moved so that nothing in it starts before zero: its first picture comes after the sound.
+		{ name: "moved.mkv", rate: "24000/1001", more: ["-avoid_negative_ts", "make_zero"] },
 		// Its clock does not start at zero, and a jump in it ends anywhere.
-		{ name: "25.ts", rate: "25", more: ["-output_ts_offset", "5"], late: 0.011 },
+		{ name: "25.ts", rate: "25", more: ["-output_ts_offset", "5"] },
 		// One keyframe at the start only, and pictures left out: some are shown for half a second.
 		{ name: "uneven.mp4", rate: "30", filter: ",select='not(between(mod(n,40),10,24))'", more: ["-fps_mode", "vfr", "-g", "1000"], shown: (n) => (n % 40 >= 10 && n % 40 <= 24 ? n - (n % 40) + 9 : n) },
 	];
 	await Promise.all(
-		kinds.map(async ({ name, rate, shown = (n) => n, late = 0, ...how }) => {
+		kinds.map(async ({ name, rate, shown = (n) => n, ...how }) => {
 			const video = `${root}/${name}`;
 			make(video, { rate, ...how });
 			const [over, under = 1] = rate.split("/").map(Number);
 			const fps = over / under;
+			const late = firstOf(video);
 			const last = Math.ceil(3 * fps) - 1;
 			for (const n of [0, 1, 23, 24, 25, 47, 60, last]) {
 				// Where it starts, in its middle, and just before the next one.

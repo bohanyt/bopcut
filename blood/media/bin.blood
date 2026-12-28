@@ -4,7 +4,8 @@
 namespace media
 
 /// A file of the bin. `duration` is in seconds, `width` and `height` in pixels, `audio` counts its audio
-/// tracks, `bytes` is its length on disk, `words` how many words of it are known.
+/// tracks, `bytes` is its length on disk, `words` how many words of it are known. One that was
+/// fetched has the `link` it is from, and of a part where that begins and ends in the video, in seconds.
 priv struct File {
     id: str
     name: str
@@ -18,6 +19,9 @@ priv struct File {
     audio: Option<f64>
     bytes: Option<f64>
     words: Option<f64>
+    link: Option<str>
+    link_from: Option<f64>
+    link_to: Option<f64>
 }
 
 priv struct Bin { files: Vec<File> = [] }
@@ -62,7 +66,10 @@ priv fn read_file(n: std.json.DocNode, mut out: Vec<File>) {
     let audio = number_in(n, "audio")
     let bytes = number_in(n, "bytes")
     let words = number_in(n, "words")
-    out.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words })
+    let link = text_in(n, "link")
+    let link_from = number_in(n, "linkFrom")
+    let link_to = number_in(n, "linkTo")
+    out.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words, link, link_from, link_to })
 }
 
 /// The bin a message got with it. Empty when the server kept none yet.
@@ -91,6 +98,9 @@ priv fn file_json(f: File) -> str {
     if f.audio is .Some(x) { v.number("audio", x) }
     if f.bytes is .Some(x) { v.number("bytes", x) }
     if f.words is .Some(x) { v.number("words", x) }
+    if f.link is .Some(url) { v.text("link", url) }
+    if f.link_from is .Some(x) { v.number("linkFrom", x) }
+    if f.link_to is .Some(x) { v.number("linkTo", x) }
     v.done()
 }
 
@@ -197,5 +207,7 @@ priv fn file_line(f: File, gone: bool, users: Vec<str>) -> str {
     let spoken = if (f.words ?? 0.0) > 0.0 { " words" } else { "" }
     let name = feature.quoted(f.name)
     let lost = if !gone { "" } else if users.is_empty() { " MISSING" } else { " MISSING, played by ${some_of(users)}" }
-    "${f.id} ${f.kind}${long}${size}${rate}${tracks}${spoken} ${name}${lost}"
+    let part = if f.link_from is .Some(a) && f.link_to is .Some(z) { " ${num(a)}-${num(z)}" } else { "" }
+    let source = if f.link is .Some(url) { " from ${url}${part}" } else { "" }
+    "${f.id} ${f.kind}${long}${size}${rate}${tracks}${spoken} ${name}${source}${lost}"
 }

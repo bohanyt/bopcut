@@ -1,0 +1,73 @@
+// The projects as a whole over HTTP, for the pages of this same server on this computer.
+//
+//   GET  {prefix}               what takes space, looked at now: { ok: true, projects: [{ id, bytes,
+//                               media, versions, loose }], fetching }, the largest first (bundle.js)
+//   GET  {prefix}/{project}/file          the project as one file, to download
+//   GET  {prefix}/{project}/file?media=0  the same without its videos, pictures and sounds
+//   PUT  {prefix}/file          opens such a file, sent as it is: { ok: true, id, name, media, missing }.
+//                               A project that is there is never replaced (409, `taken`)
+//   POST {prefix}/{project}     {"clear":true} takes away the copies in the project's folder that its bin
+//                               does not have any more: { ok: true, bytes }
+//
+// What is in the file is what the server has: a page waits for `seat.settled()` first.
+
+import { once } from "node:events";
+import { notLocal } from "./agent-http.js";
+import { clear, packed, space, unpacked } from "./bundle.js";
+import { foreign } from "./http.js";
+import { messageOf, refuse, say, turnAway } from "./media-http.js";
+
+/** Answers a function `(request, response)` that answers true when the request was for the projects as a whole. */
+export function projectsHandler(agents, { prefix = "/projects" } = {}) {
+	const base = prefix.replace(/\/+$/, "");
+	const { rooms, outside, files } = agents;
+	const { root } = outside;
+	return async function handle(request, response) {
+		const { pathname, searchParams } = new URL(request.url, "http://server");
+		if (pathname !== base && !pathname.startsWith(`${base}/`)) return false;
+		try {
+			const [first, second, ...more] = pathname.slice(base.length + 1).split("/").map(decodeURIComponent);
+			const { method } = request;
+			if (notLocal(request)) refuse(response, 403, "call", "Only programs on this computer may ask for this.");
+			else if (foreign(request)) refuse(response, 403, "call", "Only this editor's own pages may ask for this.");
+			else if (!first && method === "GET") say(response, 200, { ok: true, ...(await space(root, await rooms.list(), outside)) });
+			else if (first === "file" && second === undefined && method === "PUT") {
+				try {
+					say(response, 200, { ok: true, ...(await unpacked(request.iterator({ destroyOnReturn: false }), { root, makeHost: rooms.makeHost })) });
+				} catch (error) {
+					if (request.destroyed && !request.complete) return response.destroy(), true;
+					turnAway(request);
+					throw error;
+				}
+			} else if (!first || more.length || (second !== undefined && second !== "file") || !(await rooms.list()).includes(first)) refuse(response, 404, "gone", "There is no such project.");
+			else if (second === "file" && method === "GET") {
+				const { text } = await (await rooms.open(first)).load();
+				const { name, bytes, stream } = await packed(first, text, { outside, files, media: searchParams.get("media") !== "0" });
+				const plain = `${name.replace(/[^\p{L}\p{N} ._-]+/gu, "_").slice(0, 80)}.bopcut`;
+				response.writeHead(200, {
+					"content-type": "application/octet-stream", "content-length": bytes, "cache-control": "no-store", "x-content-type-options": "nosniff",
+					"content-disposition": `attachment; filename="${first}.bopcut"; filename*=UTF-8''${encodeURIComponent(plain)}`,
+				});
+				for await (const part of stream()) {
+					if (response.destroyed) break;
+					if (part.length && !response.write(part)) await Promise.race([once(response, "drain"), once(response, "close")]);
+				}
+				response.end();
+			} else if (second === undefined && method === "POST") {
+				const asked = await messageOf(request, response);
+				if (asked.clear !== true) refuse(response, 400, "call", 'Send {"clear":true}.');
+				else say(response, 200, { ok: true, bytes: await clear(root, first, outside) });
+			} else {
+				const allow = second === "file" ? "GET" : "POST";
+				refuse(response, 405, "call", `Send ${allow}.`, { allow });
+			}
+		} catch (error) {
+			if (response.headersSent) response.destroy();
+			else if (error instanceof URIError) refuse(response, 400, "call", "The address can't be read.");
+			else if (error?.name === "Refusal") refuse(response, error.status ?? (error.kind === "gone" ? 404 : 422), error.kind, error.message);
+			else if (error?.code === "ENOSPC") refuse(response, 507, "full", "The disk is full.");
+			else refuse(response, 503, "trouble", `This did not work: ${error?.code ?? error?.message ?? error}`);
+		}
+		return true;
+	};
+}

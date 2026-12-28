@@ -1,0 +1,228 @@
+/// Files from links: which part of a video is meant, whether it may be fetched, and what it is called here. The
+/// server asks `media.plan` for that, fetches, and puts the file into the bin; `media.fetch` then says which one it is.
+namespace media
+
+/// The longest part that is fetched at once, in seconds, and the longest video that is fetched whole.
+priv const LONGEST: f64 = 1800.0
+priv const NO_LINK: str = "\"url\" is missing: the link of the video, as \"url\":\"https://example.com/watch?v=1\"."
+
+priv fn wrong_link(why: str) -> feature.Wrong { feature.Wrong { why: why.clone() } }
+
+priv fn decimal_in(text: str) -> Option<f64> {
+    let x = std.num.parse_f64(text.trim()) catch { std.Malformed { .. } => return .None }
+    .Some(x)
+}
+
+/// The seconds a text says: "95", "1:35", "1:02:03", "1h2m3s", "1m35s".
+priv fn seconds_in(written: str) -> Option<f64> {
+    let text = written.trim().lower()
+    if text.is_empty() { return .None }
+    let all: f64 = 0.0
+    if text.contains(":") {
+        let parts = std.text.split(text, ":")
+        if parts.len() > 3 { return .None }
+        for part in parts { all = all * 60.0 + decimal_in(part)? }
+    } else {
+        let rest = text
+        for (unit, worth) in [("h", 3600.0), ("m", 60.0), ("s", 1.0)] {
+            if rest.contains(unit) {
+                let halves = std.text.splitn(rest, unit, 2)
+                all = all + decimal_in(halves[0])? * worth
+                rest = halves[1].clone()
+            }
+        }
+        if !rest.is_empty() { all = all + decimal_in(rest)? }
+    }
+    if !all.is_finite() || all < 0.0 || all > 1000000.0 { return .None }
+    .Some(all)
+}
+
+/// A field with a moment or a length, in seconds or as a clock shows it.
+priv fn moment(ask: std.json.DocNode, key: str) -> Option<f64> fails { feature.Wrong } {
+    let at = ask.get(key) ?? return .None
+    if at.is_null() { return .None }
+    let wrong = "\"${key}\" is a time in the video, as \"${key}\":95 or \"${key}\":\"1:02:03\"."
+    if at.as_str() is .Some(written) {
+        let found = seconds_in(written) ?? fail wrong_link(wrong)
+        return .Some(found)
+    }
+    let found = at.as_f64() ?? fail wrong_link(wrong)
+    if !(found >= 0.0 && found <= 1000000.0) { fail wrong_link(wrong) }
+    .Some(found)
+}
+
+/// A link without what only says where to begin or which list it is in, and the moment it says.
+priv struct Link { url: str, at: Option<f64> }
+
+priv fn link_in(written: str) -> Link {
+    let at: Option<f64> = .None
+    let halves = std.text.splitn(written.trim(), "#", 2)
+    if halves.len() > 1 {
+        let tail = halves[1].clone()
+        if tail.starts_with("t=") { at = seconds_in(tail.replace("t=", "")) }
+    }
+    let parts = std.text.splitn(halves[0], "?", 2)
+    if parts.len() < 2 { return Link { url: parts[0].clone(), at } }
+    let kept: Vec<str> = []
+    for one in std.text.split(parts[1], "&") {
+        if one.starts_with("t=") || one.starts_with("start=") {
+            at = seconds_in(std.text.splitn(one, "=", 2)[1])
+            continue
+        }
+        if one.is_empty() || one.starts_with("list=") || one.starts_with("index=") || one.starts_with("si=") { continue }
+        kept.push(one.clone())
+    }
+    let url = if kept.is_empty() { parts[0].clone() } else { "${parts[0]}?${std.text.join(kept, "&")}" }
+    Link { url, at }
+}
+
+/// Seconds as a clock shows them: 0:07, 3:02:11.
+priv fn clock(seconds: f64) -> str {
+    let all = std.f64.floor(seconds).to_i64()
+    if all >= 3600 { return "${all / 3600}:${two_digits((all / 60) % 60)}:${two_digits(all % 60)}" }
+    "${all / 60}:${two_digits(all % 60)}"
+}
+
+priv fn two_digits(n: i64) -> str { if n < 10 { "0${n}" } else { "${n}" } }
+
+/// The file of the bin that is this part of this video already.
+priv fn from_link(b: Bin, url: str, from: Option<f64>, to: Option<f64>, audio: bool) -> Option<str> {
+    for f in b.files {
+        if f.link != .Some(url.clone()) || (f.kind == "audio") != audio { continue }
+        if !same_moment(f.link_from, from) || !same_moment(f.link_to, to) { continue }
+        return .Some(f.id.clone())
+    }
+    .None
+}
+
+priv fn same_moment(a: Option<f64>, b: Option<f64>) -> bool {
+    if a is .Some(x) {
+        if b is .Some(y) { return std.f64.abs(x - y) < 0.05 }
+        return false
+    }
+    b.is_none()
+}
+
+/// What the server is to fetch for `media.fetch`. First without `"link"`, before anything is asked of the site;
+/// then with what the site says of the video, `{"title","duration","live","from","to","long"}`.
+priv fn plan(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
+    let b = bin_of(ask)
+    let written = feature.text(ask, "url")? ?? return feature.refuses(NO_LINK)
+    let link = link_in(written)
+    let audio = feature.flag(ask, "audio")? ?? false
+    let height = feature.number(ask, "height")? ?? 1080.0
+    if !(height >= 144.0 && height <= 4320.0) { return feature.refuses("\"height\" is the shorter side of the picture, from 144 to 4320, as \"height\":720. Leave it out for 1080.") }
+    let last = moment(ask, "last")?
+    let start = moment(ask, "start")?
+    let end = moment(ask, "end")?
+    let long = moment(ask, "duration")?
+    if last is .Some(x) {
+        if start.is_some() || end.is_some() || long.is_some() { return feature.refuses("\"last\" stands alone: the last so many seconds of a stream that runs. For a part send \"start\" and \"end\".") }
+        if !(x >= 1.0 && x <= LONGEST) { return feature.refuses("\"last\" is from 1 to ${num(LONGEST)} seconds, as \"last\":60.") }
+    }
+    if end.is_some() && long.is_some() { return feature.refuses("Send \"end\" or \"duration\", not both.") }
+    if last.is_none() && end.is_none() && long.is_none() && start.is_some() { return feature.refuses("Where does the part end? Send \"end\" or \"duration\" too, as \"start\":95,\"end\":115.") }
+    let part = end.is_some() || long.is_some()
+    let from = start ?? link.at ?? 0.0
+    let to = end ?? (from + (long ?? 0.0))
+    if part && to - from < 0.1 { return feature.refuses("\"end\" is not after \"start\". Send seconds of the video, as \"start\":95,\"end\":115.") }
+    if part && to - from > LONGEST { return feature.refuses("This part is ${clock(to - from)} long, and ${clock(LONGEST)} is the most at once. Send a shorter one.") }
+    let v = feature.Values.new()
+    v.text("url", link.url)
+    v.number("height", height)
+    if audio { v.flag("audio", true) }
+    let begins: Option<f64> = if part { .Some(from) } else { .None }
+    let ends: Option<f64> = if part { .Some(to) } else { .None }
+    let title = "video"
+    if ask.get("link") is .Some(site) {
+        title = feature.text(site, "title")? ?? title
+        let live = feature.flag(site, "live")? ?? false
+        let duration = feature.number(site, "duration")?
+        if live {
+            v.flag("live", true)
+            if !part && last.is_none() { return feature.refuses("This stream still runs. Send \"last\":60 for its last minute${window_of(site)?}.") }
+        } else {
+            if last.is_some() { return feature.refuses("\"last\" is for a stream that still runs, and this one is over. Send \"start\" and \"end\".") }
+            if duration is .Some(whole) {
+                if !part && whole > LONGEST { return feature.refuses("\"${title}\" is ${clock(whole)} long, and ${clock(LONGEST)} is the most at once. Send \"start\" and \"end\" of a part: media.said with this \"url\" shows what is said when.") }
+                if part && from >= whole { return feature.refuses("\"${title}\" is ${clock(whole)} long: there is nothing at ${clock(from)}.") }
+                if part && to > whole { ends = .Some(whole) }
+            }
+        }
+    }
+    if begins is .Some(x) { v.number("start", x) }
+    if ends is .Some(x) { v.number("end", x) }
+    if last is .Some(x) { v.number("last", x) }
+    if last.is_none() {
+        if from_link(b, link.url, begins, ends, audio) is .Some(id) { v.text("media", id) }
+    }
+    let short = if title.len() > 60 { cut_at(title, 60) } else { title.clone() }
+    let where_from = if begins is .Some(x) { " ${num(x)}-${num(ends ?? x)}" } else { "" }
+    let called = if feature.text(ask, "name")? is .Some(own) { stem_of(own) } else { "${short.trim()}${where_from}" }
+    v.text("name", "${called}${if audio { ".m4a" } else { ".mp4" }}")
+    feature.says(v)
+}
+
+/// The first `most` letters.
+priv fn cut_at(text: str, most: u64) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in text.chars() {
+        if n >= most { break }
+        std.text.push_char(mut out, c)
+        n += 1
+    }
+    out
+}
+
+/// What a stream that runs can give now, as the end of a sentence.
+priv fn window_of(site: std.json.DocNode) -> str fails { feature.Wrong } {
+    let from = feature.number(site, "from")?
+    let to = feature.number(site, "to")?
+    if from is .Some(a) {
+        if to is .Some(z) { return ", or \"start\" and \"end\" between ${num(a)} and ${num(z)} s of the stream" }
+    }
+    let long = feature.number(site, "long")? ?? return ""
+    ", ${num(long)} at most"
+}
+
+/// Which file came from the link: the server sends its id when it is in the bin.
+priv fn fetched(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
+    let b = bin_of(ask)
+    let id = feature.text(ask, "media")? ?? return feature.refuses("Only the server fetches a link: send \"url\", as {\"do\":\"media.fetch\",\"url\":\"https://example.com/watch?v=1\",\"start\":95,\"end\":115}.")
+    let i = place_of(b, id) ?? return feature.refuses(no_file(b, id))
+    let v = feature.Values.new()
+    v.text("media", id)
+    v.text("name", b.files[i].name)
+    v.text("kind", b.files[i].kind)
+    if b.files[i].duration is .Some(long) { v.number("duration", long) }
+    if b.files[i].width is .Some(w) { v.number("width", w) }
+    if b.files[i].height is .Some(h) { v.number("height", h) }
+    // A stream's last minutes: where they are in the whole of it.
+    if b.files[i].link_from is .Some(x) { v.number("start", x) }
+    if b.files[i].link_to is .Some(x) { v.number("end", x) }
+    feature.says(v)
+}
+
+/// What a link is, without fetching it. The server puts what the site says into `"link"`.
+priv fn about_link(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
+    let site = ask.get("link") ?? return feature.refuses(NO_LINK)
+    let title = feature.text(site, "title")? ?? ""
+    let by = if feature.text(site, "channel")? is .Some(who) { " by ${feature.quoted(who)}" } else { "" }
+    let v = feature.Values.new()
+    let lines: Vec<str> = []
+    let live = feature.flag(site, "live")? ?? false
+    if live {
+        v.flag("live", true)
+        lines.push("${feature.quoted(title)}${by}, a stream that still runs. media.fetch takes \"last\":60 for its last minute${window_of(site)?}.")
+    } else {
+        let long = feature.number(site, "duration")? ?? 0.0
+        if long > 0.0 { v.number("duration", long) }
+        let length = if long > 0.0 { ", ${clock(long)} long" } else { "" }
+        let whole = if long > LONGEST { " Fetch a part of it with \"start\" and \"end\", ${clock(LONGEST)} at most." } else { "" }
+        lines.push("${feature.quoted(title)}${by}${length}.${whole}")
+        let captions: Vec<str> = feature.texts(site, "captions")? ?? []
+        lines.push(if captions.is_empty() { "No captions: what is said is not known." } else { "Captions: ${std.text.join(captions, ", ")}. media.said with this \"url\" shows what is said, \"find\" looks for words." })
+    }
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}

@@ -1,0 +1,174 @@
+// A project as one file, and what takes space (bundle.js, projects-http.js):
+//   CORE_WASM=path/to/core-check.wasm node --test blood/server/tests/bundle.test.mjs
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, readdir, readFile, utimes, writeFile } from "node:fs/promises";
+import { Readable } from "node:stream";
+import { test } from "node:test";
+import { Agents } from "../agents.js";
+import { packed, unpacked } from "../bundle.js";
+import { Files } from "../files.js";
+import { serve } from "../http.js";
+import { Outside } from "../outside.js";
+import { projectsHandler } from "../projects-http.js";
+import { fileText, makeHost, makeRooms, REAL, tempRoot } from "./setup.mjs";
+
+const TIME = { timeout: 120000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
+
+async function server(t) {
+	const root = await tempRoot(t);
+	const footage = await tempRoot(t);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const probe = async (path) => ({ kind: /\.png$/.test(path) ? "image" : "video", ...(!/\.png$/.test(path) && { duration: 20 }), width: 1920, height: 1080 });
+	const files = new Files({ root, outside, folders: [footage], probe });
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files });
+	const web = await serve(rooms, { also: [projectsHandler(agents)] });
+	t.after(async () => {
+		agents.close();
+		await web.close();
+		await rooms.close();
+	});
+	const ask = (...ops) => agents.tool("do", { ops }).then((got) => got.text ?? got.why);
+	const put = async (body) => {
+		const got = await fetch(`${web.at}/projects/file`, { method: "PUT", body });
+		return [got.status, await got.json()];
+	};
+	return { root, footage, rooms, outside, files, agents, ask, put, at: `${web.at}/projects` };
+}
+
+/** A project with a video from a folder, a picture that was copied, words, a missing file and a style of its own. */
+async function film(t) {
+	const from = await server(t);
+	await writeFile(`${from.footage}/take 1.mp4`, "the take ".repeat(100000));
+	await writeFile(`${from.footage}/logo.png`, "a picture");
+	await writeFile(`${from.footage}/lost.mp4`, "gone soon");
+	await from.ask(
+		{ do: "new", name: "Größe: 1/2" }, { do: "media.add", path: "take 1.mp4" }, { do: "media.add", path: "logo.png", copy: true }, { do: "media.add", path: "lost.mp4" },
+		{ do: "media.words", media: "take-1", words: [["hello", 1, 1.5]] }, { do: "place", media: "take-1", duration: 10, id: "take" },
+	);
+	const [id] = await from.rooms.list();
+	const bin = from.outside.kept(id, "media");
+	from.outside.setKept(id, "media", { files: bin.files.map((file) => (file.id === "lost" ? { ...file, path: `${from.footage}/away/lost.mp4` } : file)) });
+	return { ...from, id };
+}
+
+test("a project becomes one file and opens on another computer, with its files and their words", TIME, async (t) => {
+	const from = await film(t);
+	const got = await fetch(`${from.at}/${from.id}/file`);
+	assert.equal(got.status, 200);
+	assert.match(got.headers.get("content-disposition"), new RegExp(`^attachment; filename="${from.id}\\.bopcut"; filename\\*=UTF-8''Gr%C3%B6%C3%9Fe_%201_2\\.bopcut$`));
+	const bytes = Buffer.from(await got.arrayBuffer());
+	assert.equal(bytes.length, Number(got.headers.get("content-length")));
+	assert.ok(!bytes.includes(from.footage) && !bytes.includes(from.root), "no path of this computer is told");
+	// Any archive program reads it.
+	const tar = spawnSync("tar", ["-tf", "-"], { input: bytes, windowsHide: true });
+	if (tar.status === 0) assert.match(String(tar.stdout).replaceAll("\r", ""), /^project\/project\.json\nproject\/words\/take-1\.json\nproject\/media\/1\.mp4\nproject\/media\/2\.png\nproject\/kept\/media\.json\nbopcut-project\.json\n$/);
+
+	const to = await server(t);
+	assert.deepEqual(await to.put(bytes), [200, { ok: true, id: from.id, name: "Größe: 1/2", media: 2, missing: ["lost.mp4"] }]);
+	assert.deepEqual(await to.rooms.list(), [from.id]);
+	assert.deepEqual((await readdir(to.root)).sort(), [from.id]);
+	assert.equal(await readFile(`${to.root}/${from.id}/media/take 1.mp4`, "utf8"), "the take ".repeat(100000));
+	assert.deepEqual(to.outside.words(from.id, "take-1"), from.outside.words(from.id, "take-1"));
+	assert.equal((await to.agents.tool("read")).text, (await from.agents.tool("read")).text);
+	assert.match(await to.ask({ do: "media.list" }), /ok files=3 missing=1\ntake-1 video 20s 1920x1080 words "take 1\.mp4"\nlogo image 1920x1080 "logo\.png"\nlost video 20s 1920x1080 "lost\.mp4" MISSING$/m);
+	assert.match(await to.ask({ do: "split", clip: "take", at: 3 }), /^1 split: ok/);
+	// It is there now, and is not replaced.
+	const before = await fileText(to.root, from.id);
+	const [status, again] = await to.put(bytes);
+	assert.deepEqual([status, again.kind], [409, "taken"]);
+	assert.equal(await fileText(to.root, from.id), before);
+	assert.deepEqual((await readdir(to.root)).sort(), [from.id]);
+
+	// Without the files it is small, and says of each what it was, so that it is found again.
+	const small = Buffer.from(await (await fetch(`${from.at}/${from.id}/file?media=0`)).arrayBuffer());
+	assert.ok(small.length < 20000 && !small.includes(from.footage));
+	const other = await server(t);
+	assert.deepEqual((await other.put(small))[1], { ok: true, id: from.id, name: "Größe: 1/2", media: 0, missing: [] });
+	await writeFile(`${other.footage}/take 1.mp4`, "the take ".repeat(100000));
+	assert.match(await other.ask({ do: "media.list" }), /files=3 missing=3/);
+	assert.equal(await other.ask({ do: "media.found", media: "take-1" }), "1 media.found: ok media=take-1 name=take 1.mp4");
+	// Another site can't ask for it, and there is no other project.
+	assert.equal((await fetch(`${from.at}/${from.id}/file`, { headers: { origin: "https://elsewhere.test" } })).status, 403);
+	assert.equal((await fetch(`${from.at}/no-such/file`)).status, 404);
+});
+
+test("a file that is cut off, changed or made up is refused, and leaves nothing behind", TIME, async (t) => {
+	const from = await film(t);
+	const bytes = Buffer.from(await (await fetch(`${from.at}/${from.id}/file`)).arrayBuffer());
+	const to = await server(t);
+	const why = async (body) => {
+		const [status, answer] = await to.put(body);
+		assert.equal(status, 422, JSON.stringify(answer));
+		return answer.why;
+	};
+	/** The same archive with other bytes of the same length, and the block's own sum put right. */
+	const changed = (was, now) => {
+		const out = Buffer.from(bytes);
+		const at = out.indexOf(was);
+		assert.ok(at >= 0, was);
+		out.write(now, at);
+		if (at % 512 === 0) {
+			const head = out.subarray(at, at + 512);
+			const sum = head.reduce((all, byte, i) => all + (i >= 148 && i < 156 ? 32 : byte), 0);
+			head.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148);
+		}
+		return out;
+	};
+	assert.match(await why(bytes.subarray(0, 300000)), /ends too early/);
+	assert.match(await why(bytes.subarray(0, bytes.length - 1024 - 512)), /ends too early/);
+	assert.match(await why(Buffer.from("words, and no archive".repeat(100))), /no project file, or it is damaged/);
+	assert.match(await why(changed("the take the", "the fake the")), /"project\/media\/1\.mp4" in it is not what its list says/);
+	assert.match(await why(changed("project/media/1.mp4", "project/../../x.mp4")), /has no place in it/);
+	assert.match(await why(changed("project/media/1.mp4", "project/media/1.exe")), /not the same|not what its list says/);
+	assert.match(await why(changed('"bopcut-steps-project"', '"bopcut-other-project"')), /another program made it/);
+	assert.match(await why(changed('"version":1,"id"', '"version":9,"id"')), /newer version/);
+	assert.match(await why(changed(`"version":1,"id":"${from.id}"`, `"version":1,"id":"..${from.id.slice(2)}"`)), /makes no sense/);
+	// Everything adds up, but the timeline is of a version that can't be read.
+	const text = Buffer.from('{"version":99}');
+	const list = { format: "bopcut-steps-project", version: 1, id: "p", name: "P", files: [{ path: "project/project.json", bytes: text.length, sha256: createHash("sha256").update(text).digest("hex") }] };
+	const head = (name, size) => {
+		const block = Buffer.from(bytes.subarray(0, 512)).fill(0, 0, 100);
+		block.write(name);
+		block.write(size.toString(8).padStart(11, "0"), 124);
+		const sum = block.reduce((all, byte, i) => all + (i >= 148 && i < 156 ? 32 : byte), 0);
+		block.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148);
+		return block;
+	};
+	const body = (value) => Buffer.concat([value, Buffer.alloc((512 - (value.length % 512)) % 512)]);
+	const said = Buffer.from(JSON.stringify(list));
+	assert.match(await why(Buffer.concat([head("project/project.json", text.length), body(text), head("bopcut-project.json", said.length), body(said), Buffer.alloc(1024)])), /newer version/);
+	assert.deepEqual(await readdir(to.root), []);
+	// A file that is shorter than it was when the reading began ends the download, and nobody opens that.
+	const { stream } = await packed(from.id, Buffer.from(await fileText(from.root, from.id)), from);
+	const parts = stream();
+	await parts.next();
+	await writeFile(`${from.footage}/take 1.mp4`, "short");
+	await assert.rejects(async () => {
+		for await (const _ of parts);
+	}, /changed while it was read/);
+	await assert.rejects(unpacked(Readable.from([Buffer.alloc(10)]), { root: to.root, makeHost }), /ends too early/);
+});
+
+test("what takes space, and the copies nothing knows of", TIME, async (t) => {
+	const from = await film(t);
+	const folder = `${from.root}/${from.id}/media`;
+	await mkdir(folder, { recursive: true });
+	await writeFile(`${folder}/left.mp4`, "x".repeat(5000));
+	await writeFile(`${folder}/new.mp4`, "x".repeat(300));
+	const old = new Date(Date.now() - 3600000);
+	await utimes(`${folder}/left.mp4`, old, old);
+	await from.agents.tool("do", { ops: [{ do: "new", name: "Small" }] });
+	const { projects, fetching } = await (await fetch(from.at)).json();
+	assert.deepEqual(projects.map((one) => one.id), [from.id, "small"]);
+	assert.deepEqual([projects[0].media, projects[0].loose, projects[1].media, fetching], [5309, 5300, 0, 0]);
+	assert.ok(projects[0].bytes > projects[0].media + projects[0].versions);
+	// Only what nothing knows of goes, and not what may just be coming in.
+	const clear = await fetch(`${from.at}/${from.id}`, { method: "POST", body: '{"clear":true}' });
+	assert.deepEqual(await clear.json(), { ok: true, bytes: 5000 });
+	assert.deepEqual((await readdir(folder)).sort(), ["logo.png", "new.mp4"]);
+	assert.ok(existsSync(`${from.footage}/take 1.mp4`));
+});
