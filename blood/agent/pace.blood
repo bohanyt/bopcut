@@ -75,9 +75,9 @@ priv fn freeze(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
     let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
     let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
-    let inside = "The clip \"${id}\" plays from ${sec(c.start)} to ${sec(c.end())} s. Send \"at\" between them, in seconds."
+    let inside = inside_line(c)
     let at = time_of(ask, "at")? ?? return feature.refuses(inside)
-    if at < c.start || at >= c.end() { return feature.refuses(inside) }
+    if at < c.start || at >= c.end() { return feature.refuses("${inside}${plays_then(s, c, at)}") }
     let length = time_of(ask, "duration")? ?? tempo.Time.seconds(2.0)
     if length <= tempo.Time.ZERO { return feature.refuses("\"duration\" has to be above 0: how many seconds the picture stands still.") }
     let image = feature.text(ask, "image")? ?? return feature.refuses("\"image\" is missing: the id of a picture of that moment among the project's files. The editor takes it itself when the clip plays one of the project's videos.")

@@ -18,7 +18,7 @@ A short from a recording: send these in order, with your names and times.
 [text] 9. The hook: {"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2}
 [no text] 9. The hook: {"do":"place","text":"WAIT FOR IT","duration":2}
 10. check, and send what it names.
-[place] A game with a face in the corner: place.halves, after 4.
+[place] A game with a face in the corner: place.halves, last, after all cuts.
 == talk
 People who talk, each with a camera and a microphone, all started together. In this order, with your names and times:
 1. {"do":"new","name":"Talk","shape":"tall"} and media.add for each file.

@@ -299,7 +299,7 @@ test "a zoom on one clip for a while: about its own middle, in its place, and th
     let _ = send(mut c, "zoom", r#"{"clip":"dot","from":4,"amount":130,"x":20}"#)
     let .Some(dot) = c.project.scenes[0].clip("dot") else { return assert false }
     assert dot.effects.len() == 2 && dot.effects[1].params.number("centerX") == .Some(20.0)
-    assert send(mut c, "zoom", r#"{"clip":"dot","from":8,"seconds":1}"#) == "\"dot\" plays from 1 to 5 s of the timeline. Send \"from\" in it."
+    assert send(mut c, "zoom", r#"{"clip":"dot","from":8,"seconds":1}"#) == "\"dot\" plays from 1 to 5 s of the timeline. Send \"from\" in it, or leave it out for the whole clip."
     let _ = send(mut c, "zoom", r#"{"clip":"dot","off":true}"#)
     let .Some(bare) = c.project.scenes[0].clip("dot") else { return assert false }
     assert bare.effects.is_empty() && !bare.animations.any({ a => a.path.contains("zoom") })

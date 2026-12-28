@@ -123,3 +123,11 @@ test "a style from before is read on its text, comes over with the next one, and
     assert chosen_style(c.project).is_none() && setting(c.project, "hook", "text.saved.Old") != "null"
     assert (try c.undo(.Strict)) is .Ok(_) && (try c.undo(.Strict)) is .Ok(_) && project.save(c.project) == before
 }
+
+test "a size in pixels is refused, and the answer says which one it is here" {
+    let c = tall()
+    assert send(mut c, "title", r#"{"text":"3 MINUTES EARLIER","start":0,"duration":2,"size":72}"#) == "\"size\" is no number of pixels: 1 is a 90th of the frame's height, so 72 would be letters 1536 pixels high. For 72 pixels send {\"size\":3.4}."
+    let _ = send(mut c, "add", r#"{"text":"Hi","id":"a","size":40}"#)
+    assert setting(c.project, "a", "fontSize") == "40"
+    assert send(mut c, "style", r#"{"clip":"a","style":{"size":48}}"#).ends_with("For 48 pixels send {\"size\":2.3}.") && setting(c.project, "a", "fontSize") == "40"
+}

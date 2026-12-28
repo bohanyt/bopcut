@@ -181,7 +181,7 @@ priv fn zoom_for_a_while(ask: std.json.DocNode, p: project.Project, s: project.S
         // Without "from" it begins with the clip, without "seconds" it lasts to its end.
         let first = if feature.has(ask, "from") { grid.nearest(from) } else { old.start }
         let last = if seconds is .Some(x) { grid.nearest(first.add(tempo.Time.seconds(x))).max(first.add(grid.frame())) } else { old.end() }
-        if first >= old.end() || last <= old.start { fail stop("\"${id}\" plays from ${sec(old.start)} to ${sec(old.end())} s of the timeline. Send \"from\" in it.") }
+        if first >= old.end() || last <= old.start { fail stop("\"${id}\" plays from ${sec(old.start)} to ${sec(old.end())} s of the timeline. Send \"from\" in it, or leave it out for the whole clip.") }
         let start = first.sub(old.start).max(tempo.Time.ZERO)
         let end = last.sub(old.start).min(old.duration)
         let new = old.to_owned()

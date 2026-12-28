@@ -116,6 +116,8 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     v.number("from", cues[0].from)
     v.number("to", cues[cues.len() - 1].to)
     if voices.len() > 0 && heard < all { v.count("notHeard", all - heard) }
+    let short = cut_short(voices, runs)
+    if !short.is_empty() { v.text("cutOff", std.text.join(short, ", ")) }
     if field_text(ask, "media")? is .Some(file) && !feature.has(ask, "clip") {
         let boxes = boxes_with(p, s, file)
         if !boxes.is_empty() { v.text("alsoIn", std.text.join(boxes, ", ")) }
@@ -124,6 +126,25 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     let edits = taken_off(p, s, gone)
     edits.append_move(place_cues(p, s, name, cues, asked, gone, .Some(anew))?)
     step(ask, p, "Make captions", move edits, v)?
+}
+
+/// The words that begin or end in a clip but have their middle in none, so that no caption has them: five at most.
+priv fn cut_short(voices: Vec<Voice>, runs: Vec<Speech>) -> Vec<str> {
+    let out: Vec<str> = []
+    for run in runs {
+        for w in run.words {
+            let middle = (w.start + w.end) / 2.0
+            let some = false
+            let whole = false
+            for v in voices {
+                if !run.file.is_empty() && run.file != file_of(v) { continue }
+                if middle >= v.part.from && middle < v.part.to { whole = true }
+                if std.f64.min(w.end, v.part.to) - std.f64.max(w.start, v.part.from) >= 0.04 { some = true }
+            }
+            if some && !whole && out.len() < 5 { out.push(w.text.clone()) }
+        }
+    }
+    out
 }
 
 /// Whose words these are, in the order of time. None when the times are those of the timeline.

@@ -211,3 +211,11 @@ test "phrases are captions of their own, and a long one becomes a few of about t
     let _ = send_with(mut d, "caption", r#"{"clip":"take","count":4}"#, words)
     assert texts(d.project) == "0-1.1 okay so today | 1.1-2.3 one screw left over | 2.3-3.1 wait"
 }
+
+test "a word that is only half heard has no caption, and the answer names it" {
+    let c = tall()
+    // It plays up to second 5.7 of its file.
+    assert act(mut c, [project.Edit.set_clip("s", "take", .Duration(tempo.Time.seconds(5.7)))])
+    let said = send_with(mut c, "caption", r#"{"clip":"take"}"#, r#"[["is",5.2,5.6],["easy",5.6,6],["then",6,6.4]]"#)
+    assert said.contains(r#""notHeard":2"#) && said.contains(r#""cutOff":"easy""#)
+}
