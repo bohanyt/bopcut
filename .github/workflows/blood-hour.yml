@@ -1,0 +1,135 @@
+name: Blood hour
+
+# The first hour of a person: a whole video by hand in the packed editor, with footage as long and as large as people
+# have it (blood/check/hour). The pictures of every step are kept for a few days under "Artifacts".
+on:
+  workflow_dispatch:
+  push:
+    branches: ['blood-gabung', 'blood-joined']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-hour-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pack:
+    name: pack the editor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the modules of an earlier run
+        id: modules
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/modules
+          key: blood-modules-${{ hashFiles('blood/**/*.blood', 'blood/check/install-compiler.sh') }}
+
+      - name: Build the modules
+        if: steps.modules.outputs.cache-hit != 'true'
+        run: |
+          sh check/install-compiler.sh "$RUNNER_TEMP/blood"
+          PATH="$(dirname "$(find "$RUNNER_TEMP/blood" -name blood -type f | head -1)"):$PATH"
+          mkdir -p "$RUNNER_TEMP/modules"
+          BLOOD_DB="$RUNNER_TEMP/db-core" blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/modules/core.wasm" &
+          core=$!
+          BLOOD_DB="$RUNNER_TEMP/db-editor" blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/modules/editor.wasm"
+          wait $core
+          BLOOD_DB="$RUNNER_TEMP/db-core" blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/modules/reel.wasm"
+
+      - name: Pack
+        run: |
+          wanted=$(node -p "
+            const pins = (name) => Object.entries(JSON.parse(fs.readFileSync('web/' + name + '/package.json', 'utf8')).dependencies);
+            [...pins('sources'), ...pins('space')].map((one) => one.join('@')).join(' ')")
+          (cd "$RUNNER_TEMP" && mkdir -p packages && npm install --silent --ignore-scripts --prefix packages $wanted)
+          node web/speech/get.mjs
+          mkdir -p "$RUNNER_TEMP/node"
+          cp "$(command -v node)" "$RUNNER_TEMP/node/node"
+          cp "$(dirname "$(command -v node)")/../LICENSE" "$RUNNER_TEMP/node/LICENSE" 2>/dev/null || touch "$RUNNER_TEMP/node/LICENSE"
+          node app/pack.mjs --system linux --core "$RUNNER_TEMP/modules/core.wasm" --reel "$RUNNER_TEMP/modules/reel.wasm" --editor "$RUNNER_TEMP/modules/editor.wasm" \
+            --packages "$RUNNER_TEMP/packages/node_modules" --node "$RUNNER_TEMP/node" --out "$RUNNER_TEMP/out"
+          tar -czf "$RUNNER_TEMP/editor.tar.gz" -C "$RUNNER_TEMP/out" bopcut-next
+
+      - name: Keep it for the next job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-hour-editor
+          path: ${{ runner.temp }}/editor.tar.gz
+          retention-days: 1
+          compression-level: 0
+
+  hour:
+    name: a whole video by hand (${{ matrix.tongue }})
+    needs: pack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { tongue: en, size: 1440x900 }
+          - { tongue: id, size: 1920x1080 }
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the editor
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: blood-hour-editor
+          path: ${{ runner.temp }}
+
+      - name: Take the footage of an earlier run
+        id: footage
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/footage
+          key: blood-hour-footage-${{ hashFiles('blood/check/hour/media.sh', 'blood/check/hour/voice.mjs') }}
+
+      - name: Install what plays and draws
+        run: |
+          sh blood/check/install.sh ffmpeg libvulkan1
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+
+      - name: Make the footage
+        if: steps.footage.outputs.cache-hit != 'true'
+        run: sh blood/check/hour/media.sh "$RUNNER_TEMP/footage"
+
+      - name: Make a video in it
+        run: |
+          tar -xzf "$RUNNER_TEMP/editor.tar.gz" -C "$RUNNER_TEMP"
+          export BOPCUT_NEXT_DATA="$RUNNER_TEMP/data" BROWSER=none
+          sh "$RUNNER_TEMP/bopcut-next/open-the-editor.sh" > "$RUNNER_TEMP/start.log" 2>&1 &
+          for i in $(seq 60); do grep -q "The editor is at" "$RUNNER_TEMP/start.log" && break; sleep 0.5; done
+          cat "$RUNNER_TEMP/start.log"
+          at=$(sed -n 's|.*The editor is at \(http://[0-9.:]*\)/.*|\1|p' "$RUNNER_TEMP/start.log")
+          # There is no graphics card: the browser draws with a program in its place, and it is the only driver there is.
+          export VK_DRIVER_FILES=/opt/google/chrome/vk_swiftshader_icd.json VK_ICD_FILENAMES=/opt/google/chrome/vk_swiftshader_icd.json
+          export PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs"
+          export CHROME_ARGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist"
+          node blood/check/hour/run.mjs "$at" "$RUNNER_TEMP/footage" "$RUNNER_TEMP/pictures" || { echo "The server said:"; tail -n 30 "$RUNNER_TEMP/start.log"; exit 1; }
+        env:
+          TONGUE: ${{ matrix.tongue }}
+          SIZE: ${{ matrix.size }}
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-hour-pictures-${{ matrix.tongue }}
+          path: ${{ runner.temp }}/pictures
+          retention-days: 3
+          if-no-files-found: ignore
