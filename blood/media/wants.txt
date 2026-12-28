@@ -2,3 +2,4 @@
 *: kept
 list: gone, opened
 said: words
+words: before

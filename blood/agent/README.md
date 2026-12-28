@@ -105,7 +105,7 @@ The guides an agent reads are in `guides.txt`: a topic for each operation, with 
 | `agent.note` | `text`, `start`, `end`, `clips` | Leaves the person a note at that time, or about the time up to `end`. `got.note` is its id |
 | `agent.resolve_note` | `note`, `resolved` | Marks a note as done, so that `read` no longer lists it |
 | `agent.delete_note` | `note` | Takes away a note an agent wrote that nobody answered. A person's note stays |
-| `undo`, `redo` | | Take the agent's last step back, or do it again |
+| `undo`, `redo` | `steps`: how many; for `undo` also `step`: one by its number, or `list` | Take the agent's last step back, or do it again, and say which it was and which is next. A step out of the middle goes alone when no later one changed the same; otherwise the refusal names that one. Several go all or not at all |
 
 Every message may name a `scene`; without it the open one is meant.
 
@@ -143,7 +143,7 @@ These need rules or data that are not behind a message yet. An agent that sends 
 | Captions from what is said | `text.caption` makes them; the words of a recording come with the next part of the media package |
 | Looking at a frame | The frames come from `reel` in the server (the player) |
 | Templates, and the size, font and colours of a text | The text package has them (`text.style`, `text.template`). Transitions, effects and masks are `looks`, keyframes and animations `animation`: `guide` lists their topics |
-| Speed points by hand, playing backwards | The rules are in `timeline` (`add_speed_point`, `reverse`); backwards needs a file made by the server |
+| Speed points by hand, playing backwards | The rules are in `timeline` (`add_speed_point`, `turn_around`); backwards is `place.reverse` |
 | An answer to a note | `timeline` has no rule that adds one |
 | Several angles in one message, lining recordings up by their sound | `timeline.switch_angles` takes a list; lining up needs the sound of the files |
 | Covers, sound of a track, replacing a file | Their feature packages |

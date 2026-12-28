@@ -295,7 +295,7 @@ async function sizeOf(folder, keep = () => true) {
 
 /**
  * What takes space, looked at when somebody asks: `projects` as `[{ id, bytes, media, versions, loose }]`, the
- * largest first, and `fetching`, what lies there of links. `loose` are copies in a project's folder that
+ * largest first, `fetching`, what lies there of links, `library`, the person's own sounds and styles, and `models`. `loose` are copies in a project's folder that
  * its bin does not have. Files in the folders a person opened are theirs, and not counted.
  */
 export async function space(root, ids, outside) {
@@ -306,7 +306,8 @@ export async function space(root, ids, outside) {
 		projects.push({ id, bytes, media, versions, loose });
 	}
 	projects.sort((a, b) => b.bytes - a.bytes || (a.id < b.id ? -1 : 1));
-	return { projects, fetching: await sizeOf(`${root}/.fetch`) };
+	const [fetching, library, models] = [await sizeOf(`${root}/.fetch`), await sizeOf(`${root}/.library`), await sizeOf(`${root}/.models`)];
+	return { projects, fetching, library, models };
 }
 
 /** Whether a file in a project's own folder is one nothing knows of. One that is just being sent is left alone. */

@@ -272,8 +272,14 @@ export class Host {
 		return this.#change("run", { label, mode }, editsBytes(edits), label);
 	}
 
-	undo(mode = "strict") {
-		return this.#change("undo", { mode }, undefined, "Undo");
+	/** Takes the last step back, or the one whose count is `step`: then `later` in a refusal is the step that changed the same since. */
+	undo(mode = "strict", step = undefined) {
+		return this.#change("undo", { mode, ...(step && { step }) }, undefined, "Undo");
+	}
+
+	/** The writer's own steps, the next one first: `{ done, undone }`, each `{ step, label, about }`. */
+	past() {
+		return this.#read("past").head;
 	}
 
 	redo(mode = "strict") {

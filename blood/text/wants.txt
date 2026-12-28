@@ -1,9 +1,9 @@
 # What the server gives with a message of this package: see server/wants.js.
 # The words of the recording a clip plays, so that a call that names only the clip is enough.
 caption: words
-# Which files there are, the words they have, and the seconds of them that were heard ("heard").
-hear: media, spoken
+# Which files there are, the words they have, and the seconds of them that were heard.
+hear: media, spoken, heard
 # "Add captions" in the Text tab. A recording without words is told there, not refused before.
-press: spoken
+press: media, spoken, heard
 # How sure the model was of each word is kept with them.
 review: spoken

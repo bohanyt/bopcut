@@ -55,6 +55,23 @@ test "a clip stays by a point of a video, with few keyframes" {
     assert where_is(c, "box", 0.0) == at && keys(c, "box", "transform.positionX") == ""
 }
 
+test "a point that is not measured yet, and its way in seconds of the file" {
+    let c = with_params("box", [("transform.scaleX", 0.1), ("transform.scaleY", 0.1)])
+    // "clip" begins 5 s into its file.
+    assert send(mut c, "follow", r#"{"clip":"box","video":"clip","at":1,"on":true,"point":[0.4,0.2],"box":[0.1,0.25]}"#) == r#"says {"needs":["path"],"clip":"box","video":"clip","media":"film","from":5,"to":9,"at":6,"x":0.4,"y":0.2,"width":0.1,"height":0.25,"send":{"do":"place.follow","scene":"s","clip":"box","video":"clip","at":1,"on":true}}"#
+    assert keys(c, "box", "transform.positionX") == ""
+    let said = send(mut c, "follow", r#"{"clip":"box","video":"clip","at":1,"on":true,"path":[[5,0.3,0.5],[6,0.4,0.5],[9,0.7,0.5],[12,0.1,0.5]]}"#)
+    assert said.starts_with(r#"{"clip":"box","keys":2,"range":[0,4]"#)
+    assert near(seen(c, "box", 0.0).x, -216.0) && near(seen(c, "box", 1.0).x, -108.0) && near(seen(c, "box", 4.0).x, 216.0)
+    // Twice as fast, the same file is over in half the time.
+    let fast = with_params("box", [("transform.scaleX", 0.1), ("transform.scaleY", 0.1)])
+    let at = fast.project.scenes[0].tracks.main.clips.find_index({ x => x.id == "clip" }) ?? 9
+    fast.project.scenes[0].tracks.main.clips[at].retime = .Some(project.Retime { rate: 2.0 })
+    assert send(mut fast, "follow", r#"{"clip":"box","video":"clip","from":1,"point":[0.4,0.2]}"#).contains(r#""from":7,"to":13,"at":7,"x":0.4"#)
+    let _ = send(mut fast, "follow", r#"{"clip":"box","video":"clip","on":true,"path":[[5,0.3,0.5],[9,0.7,0.5],[13,0.3,0.5]]}"#)
+    assert near(seen(fast, "box", 0.0).x, -216.0) && near(seen(fast, "box", 2.0).x, 216.0) && near(seen(fast, "box", 4.0).x, -216.0)
+}
+
 test "on the point, growing and turning with it" {
     let c = with_params("box", [("transform.scaleX", 0.1), ("transform.scaleY", 0.1), ("transform.positionX", 500.0)])
     let _ = send(mut c, "follow", r#"{"clip":"box","video":"clip","on":true,"size":true,"turn":true,"points":[[0,0.5,0.5,1,0],[2,0.5,0.5,2,45],[4,0.5,0.5,2,90]]}"#)
@@ -95,6 +112,12 @@ test "what can't be followed" {
         (r#"{"clip":"box","video":"clip","points":[[0],[1]]}"#, "The point is not seen"),
         (r#"{"clip":"box","video":"next","points":[[100,0.5,0.5]]}"#, "None of the \"points\""),
         (r#"{"clip":"box","video":"clip","at":9,"points":[[0,0.5,0.5]]}"#, "\"at\" 9 is outside"),
+        (r#"{"clip":"box","video":"clip"}"#, "Send \"point\":[x,y]"),
+        (r#"{"clip":"box","video":"clip","point":[400,200]}"#, "\"point\" goes from 0 to 1"),
+        (r#"{"clip":"box","video":"clip","point":[0.4,0.2],"box":[0,2]}"#, "\"box\" is how wide"),
+        (r#"{"clip":"box","video":"clip","at":5,"point":[0.4,0.2]}"#, "\"at\" 5 is outside of 0 to 4"),
+        (r#"{"clip":"hey","video":"next","point":[0.4,0.2]}"#, "\"hey\" and \"next\" don't show"),
+        (r#"{"clip":"box","video":"clip","path":[[0,0.5]]}"#, "\"path\" is a list of"),
         (r#"{"clips":["box","hey"],"video":"clip","points":[[0,0.5,0.5]]}"#, "One \"clip\" follows a point"),
     ] { assert send(mut c, "follow", line).starts_with(why) }
     let _ = send(mut c, "attach", r#"{"clip":"clip","to":"box"}"#)

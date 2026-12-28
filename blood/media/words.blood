@@ -53,8 +53,60 @@ priv fn words_json(words: Vec<Word>) -> str {
     "[${inner}]"
 }
 
+/// The stretches in `"heard"`, in order; those that touch are one.
+priv fn heard_in(ask: std.json.DocNode) -> Vec<(f64, f64)> fails { feature.Wrong } {
+    let out: Vec<(f64, f64)> = []
+    let list = ask.get("heard") ?? return out
+    if !list.is_array() { fail wrong_words(HEARD_FORM) }
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        if !n.is_array() { fail wrong_words(HEARD_FORM) }
+        let from: Option<f64> = if n.at(0) is .Some(x) { x.as_f64() } else { .None }
+        let to: Option<f64> = if n.at(1) is .Some(x) { x.as_f64() } else { .None }
+        let start = from ?? -1.0
+        let end = to ?? -1.0
+        if !(start >= 0.0 && end > start && end < 1000000.0) { fail wrong_words(HEARD_FORM) }
+        out.push((start, end))
+    }
+    joined(out)
+}
+
+priv const HEARD_FORM: str = "\"heard\" is the stretches that were listened to, in seconds of the file, as \"heard\":[[0,30],[60,90]]."
+
+priv fn joined(list: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    let all: Vec<(f64, f64)> = []
+    for x in list { all.push((x.0, x.1)) }
+    all.sort_by({ a, b => tempo.Time.seconds(a.0).cmp(tempo.Time.seconds(b.0)) })
+    let out: Vec<(f64, f64)> = []
+    for x in all {
+        let last = out.len()
+        if last > 0 && x.0 <= out[last - 1].1 + 0.05 {
+            if x.1 > out[last - 1].1 { out[last - 1] = (out[last - 1].0, x.1) }
+        } else { out.push((x.0, x.1)) }
+    }
+    out
+}
+
+priv fn heard_json(list: Vec<(f64, f64)>) -> str {
+    let parts: Vec<str> = []
+    for x in list { parts.push("[${num(x.0)},${num(x.1)}]") }
+    "[${std.text.join(parts, ",")}]"
+}
+
+/// What `media.list` says of a file that was not heard as a whole.
+priv fn heard_part(f: File) -> str {
+    if f.heard.is_empty() { return "" }
+    if f.duration is .Some(long) { if f.heard[0].0 <= 0.5 && f.heard[0].1 >= long - 0.5 { return "" } }
+    let parts: Vec<str> = []
+    for x in f.heard { if parts.len() < 6 { parts.push("${num(x.0)}-${num(x.1)}") } }
+    " heard ${std.text.join(parts, ",")}${if f.heard.len() > 6 { ",…" } else { "" }}"
+}
+
+priv fn in_one(list: Vec<(f64, f64)>, at: f64, more: f64) -> bool { list.any({ x => at >= x.0 - more && at < x.1 + more }) }
+
 /// Takes the words of a recording. The answer gives them back in their order, for the server to keep, and the
-/// bin with their count. An empty list takes them away.
+/// bin with their count. An empty list takes them away. With `"heard"` the list is what was said in those
+/// seconds: the words of the rest, which the server gives as `"before"`, stay.
 priv fn set_words(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
     let b = bin_of(ask)
     let id = feature.text(ask, "media")? ?? return feature.refuses(NO_FILE)
@@ -63,6 +115,23 @@ priv fn set_words(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong 
     if b.files[i].kind == "image" { return feature.refuses("\"${name}\" is a picture: nothing is said in it.") }
     let list = ask.get("words") ?? return feature.refuses("\"words\" is missing. ${WORDS_FORM}")
     let words = words_of(list)?
+    let now = heard_in(ask)?
+    if !now.is_empty() {
+        for w in words {
+            if !in_one(now, w.start, 1.0) { return feature.refuses("\"${w.text}\" at ${num(w.start)} s is not in the seconds of \"heard\". ${HEARD_FORM}") }
+        }
+        if ask.get("before") is .Some(there) {
+            let old = words_of(there)?
+            for w in old { if !in_one(now, w.start, 0.0) { words.push(Word { text: w.text.clone(), start: w.start, end: w.end, highlight: w.highlight }) } }
+        }
+        words.sort_by({ a, b => tempo.Time.seconds(a.start).cmp(tempo.Time.seconds(b.start)) })
+        // Words without a word of what was heard were heard as a whole.
+        let whole = b.files[i].heard.is_empty() && b.files[i].words.is_some()
+        let all: Vec<(f64, f64)> = if whole { [(0.0, b.files[i].duration ?? 999999.0)] } else { [] }
+        for x in b.files[i].heard { all.push((x.0, x.1)) }
+        for x in now { all.push((x.0, x.1)) }
+        b.files[i].heard = joined(all)
+    } else { b.files[i].heard = [] }
     let count = words.len()
     if count > 0 {
         if b.files[i].duration is .Some(long) {
@@ -75,6 +144,7 @@ priv fn set_words(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong 
     v.text("media", id)
     v.count("count", count)
     v.json("words", words_json(words))
+    if !b.files[i].heard.is_empty() { v.json("heard", heard_json(b.files[i].heard)) }
     keeps(b, mut v)
 }
 

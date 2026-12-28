@@ -71,7 +71,7 @@ priv fn review(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
         let .Text(.Some(caption)) = c.content else { continue }
         let which: Option<u64> = .None
         let owner: str = "${c.links.caption_of ?? ""}"
-        if s.clip(owner) is .Some(voice) { if voice.media() is .Some(file) { which = file_heard(ask, mut files, "${file}") } }
+        if s.clip(owner) is .Some(voice) { if !timeline.is_backwards(voice) && voice.media() is .Some(file) { which = file_heard(ask, mut files, "${file}") } }
         let zero = c.start.sub(c.trim_start)
         let said: Vec<str> = []
         let doubts: Vec<str> = []

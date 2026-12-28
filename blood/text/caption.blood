@@ -78,6 +78,7 @@ priv fn voices_of(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { S
     let of_file = field_text(ask, "media")?
     if of_clip is .Some(id) {
         let c = s.clip(id) ?? fail stop("There is no clip \"${id}\". ${voices_line(s)}")
+        if timeline.is_backwards(c) { fail stop("The clip \"${id}\" plays backwards, and nobody says words like that. ${voices_line(s)}") }
         if !is_heard(c) { fail stop("The clip \"${id}\" makes no sound. ${voices_line(s)}") }
         return [id.clone()]
     }
