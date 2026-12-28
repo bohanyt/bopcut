@@ -1,0 +1,97 @@
+/// The color of a background, and how dark and bright a picture is.
+namespace looks
+
+/// A picture of 64 by 36 points. In the middle stands somebody, from the 9th row down. The light comes from the right:
+/// each eighth of the picture is a little brighter than the one before.
+priv fn painted(kind: str) -> str {
+    let colors: Vec<u64> = []
+    for i in 0..2304u64 {
+        let (x, y) = (i % 64, i / 64)
+        let light = x / 8
+        let is_somebody = x >= 22 && x < 42 && y >= 8
+        let here: (u64, u64, u64) = match kind {
+            "green" => if is_somebody { (200, 150, 120) } else { (20 + light, 150 + light * 4, 50 + light) },
+            "blue" => if is_somebody { (200, 150, 120) } else { (30, 70 + light * 2, 200 + light * 5) },
+            "a green shirt in a room" => if x >= 26 && x < 38 && y >= 20 && y < 32 { (30, 160, 60) } else { (150, 120, 90) },
+            "steps" => (x * 4, x * 4, x * 4),
+            "a white sky" => if y < 18 { (255, 255, 255) } else { (100, 0, 0) },
+            _ => (128, 128, 128),
+        }
+        colors.push(here.0)
+        colors.push(here.1)
+        colors.push(here.2)
+    }
+    picture.small_text(64, 36, colors)
+}
+
+priv fn with_colors(line: str, kind: str) -> str { "${line[0..line.len() - 1]},\"colors\":\"${painted(kind)}\"${line[line.len() - 1..]}" }
+
+priv fn screen_in(kind: str) -> str {
+    let small = picture.small_from(painted(kind)) ?? return "unread"
+    if background_of(small) is .Some(b) { "${b.color} ${animation.num(std.f64.round(b.share * 100.0) / 100.0)}" } else { "none" }
+}
+
+test "a small picture is read as it was written, and nothing else is" {
+    let s = picture.small_from("c1:2:1:AQIDBAUG") ?? { assert false; return }
+    assert s.count() == 2 && s.color(0) == (1, 2, 3) && s.color(1) == (4, 5, 6)
+    let one = picture.small_from(picture.small_text(1, 1, [255, 0, 171])) ?? { assert false; return }
+    assert one.color(0) == (255, 0, 171)
+    for bad in ["", "c1:2:1", "c1:2:2:AQIDBAUG", "c1:0:1:", "c1:65:1:AQID", "c2:2:1:AQIDBAUG", "c1:2:1:AQID*AUG", "c1:x:1:AQID"] { assert picture.small_from(bad).is_none() }
+}
+
+test "the color of a screen is the one in the middle of its light and its shadow" {
+    // Somebody covers 560 of the points, none near an edge, where each counts for three.
+    assert screen_in("green") == "#17a235 0.86" && screen_in("blue") == "#1e4cd7 0.86"
+    // A room has none, whatever somebody wears in it.
+    for kind in ["a green shirt in a room", "grey", "steps", "a white sky"] { assert screen_in(kind) == "none" }
+}
+
+test "a green screen finds its color: first it says which picture to look at, then it is one step" {
+    let c = project.Client.alone(film())
+    let before = project.save(c.project)
+    assert send(mut c, "greenscreen", r#"{"clip":"one","find":true,"similarity":30}"#) == "{\"needs\":[\"colors\"],\"clip\":\"one\",\"media\":\"rec\",\"time\":2,\"size\":64,\"send\":{\"do\":\"looks.effect\",\"scene\":\"s\",\"effect\":\"green-screen\",\"clip\":\"one\",\"find\":true,\"similarity\":30}}\n"
+    assert send(mut c, "greenscreen", r#"{"clip":"two","find":true,"at":5}"#).contains(r#""media":"end","time":1,"#) && send(mut c, "greenscreen", r#"{"clip":"card","find":true,"at":9}"#).contains(r#""media":"a","time":0,"#)
+    assert send(mut c, "greenscreen", r#"{"clip":"two","find":true,"at":3}"#).starts_with("\"at\" 3 is outside of \"two\"")
+    assert project.save(c.project) == before
+    assert send(mut c, "greenscreen", with_colors(r#"{"clip":"one","find":true,"similarity":30}"#, "green")) == r##"ok {"clip":"one","color":"#17a235","found":true,"effect":"one:green-screen"}"##
+    let set = clip(c, "one").effects[0].params.clone()
+    assert set.text("color") == .Some("#17a235") && set.number("similarity") == .Some(30.0) && set.number("softness") == .Some(60.0)
+    // Looked for once more it changes the one that is there.
+    assert send(mut c, "greenscreen", with_colors(r#"{"clip":"one","find":true}"#, "blue")).contains(r#""found":true"#) && clip(c, "one").effects.len() == 1 && clip(c, "one").effects[0].params.text("color") == .Some("#1e4cd7")
+    for _i in 0..2 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}
+
+test "without a screen it is the usual green, and what does not fit is refused" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "greenscreen", with_colors(r#"{"clip":"card","find":true}"#, "grey")) == r##"ok {"clip":"card","color":"#00b140","found":false,"effect":"card:green-screen"}"##
+    assert send(mut c, "greenscreen", r#"{"clip":"hey","find":true}"#) == "A green screen works on a video or an image, and \"hey\" is a text."
+    assert send(mut c, "greenscreen", r##"{"clip":"one","find":true,"color":"#00ff00"}"##).starts_with("\"find\":true looks for the color")
+    assert send(mut c, "effect", with_colors(r#"{"clip":"one","effect":"blur","find":true}"#, "green")).starts_with("\"find\" looks for the background of a green screen")
+    assert send(mut c, "greenscreen", r#"{"clip":"one","find":true,"colors":"c1:9"}"#).starts_with("\"colors\" is one picture of the clip")
+}
+
+test "the tones of a picture" {
+    let c = project.Client.alone(film())
+    // 64 steps of 4, from 0 to 252, as many points in each.
+    assert send(mut c, "histogram", with_colors(r#"{"clip":"one"}"#, "steps")) == "{\"dark\":0.02,\"middle\":0.49,\"bright\":0.97,\"black\":0.02,\"white\":0}\n"
+    let bars = send(mut c, "histogram", with_colors(r#"{"clip":"one","bars":true}"#, "steps"))
+    let flat = std.text.join(["100" for _i in 0..64u64], ",")
+    for key in ["all", "red", "green", "blue"] { assert bars.contains("\"${key}\":[${flat}]") }
+    // Half is white, the rest a dark red: 21 of 255 for the eye. The white end is cut off at the highest of the others.
+    let sky = send(mut c, "histogram", with_colors(r#"{"clip":"one","bars":true}"#, "a white sky"))
+    assert sky.starts_with(r#"{"dark":0.08,"middle":0.08,"bright":1,"black":0,"white":0.5,"all":[0,0,0,0,0,100,0,"#) && sky.contains(r#",0,100],"red":["#)
+    assert send(mut c, "histogram", r#"{"clip":"two","at":6,"bars":true}"#) == "{\"needs\":[\"colors\"],\"clip\":\"two\",\"media\":\"end\",\"time\":2,\"size\":64,\"send\":{\"do\":\"looks.histogram\",\"scene\":\"s\",\"clip\":\"two\",\"bars\":true}}\n"
+    assert send(mut c, "histogram", r#"{"clip":"hey"}"#) == "\"hey\" is a text. A histogram is of a video or an image."
+}
+
+test "in the panel a press looks for the color, and the curves say whose tones to draw" {
+    let c = project.Client.alone(film())
+    let _ = pressed(mut c, r#""one""#, "has:green-screen")
+    let said = match message(c.project, "press", asked(r#""one""#, 120000, "findColor:one:green-screen")) { .Says { values, .. } => values.clone(), _ => "" }
+    assert said.contains(r#""needs":["colors"],"clip":"one","media":"rec","time":1,"#) && said.contains(r#""effect":"one:green-screen""#) && said.contains(r#""person":true"#)
+    let parts = match message(c.project, "panel", asked(r#""one""#, 0, "")) { .Says { values, .. } => values.clone(), _ => "" }
+    assert parts.contains(r#""behind":{"do":"looks.histogram","scene":"s","clip":"one","bars":true}"#)
+    let words = match message(c.project, "panel", asked(r#""hey""#, 0, "")) { .Says { values, .. } => values.clone(), _ => "" }
+    assert words.contains(r#""kind":"curve""#) && !words.contains("histogram")
+}

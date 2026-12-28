@@ -278,6 +278,7 @@ priv fn clip_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project
                 v.flag("color", true)
                 let label = sheet.say("Pick color: click the background", "Ambil warna: klik latarnya")
                 sheet.put("pick", "keyColor:${name}", label, v)
+                sheet.button("findColor:${name}", "Find the color by itself", "Cari warnanya sendiri", true)
             }
             setting_parts(mut sheet, p, s, ids, "effects", Own { name, kind: kind.clone() }, at)
         }
@@ -293,6 +294,12 @@ priv fn neighbour(s: project.Scene, ids: Vec<str>, name: str, is_before: bool) -
     let all = listed(s, ids)
     let i = all.find_index({ x => x.name == name })?
     if is_before { if i == 0 { .None } else { .Some(all[i - 1].name.clone()) } } else if i + 1 < all.len() { .Some(all[i + 1].name.clone()) } else { .None }
+}
+
+/// The first of the clips that is a video or an image.
+priv fn first_seen(s: project.Scene, ids: Vec<str>) -> Option<str> {
+    for id in ids { if can_key(s, id) { return .Some(id.clone()) } }
+    .None
 }
 
 /// Whether a background can be taken out of the clip.
@@ -420,7 +427,15 @@ priv fn curve_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>)
         let color = match x.key { "red" => "#ff5a5a", "green" => "#4cd07d", "blue" => "#5a9bff", _ => "#ffffff" }
         lines.push(animation.Drawn { key: "${first}${x.key}", en: own, id: theirs, color: color.clone(), side: now })
     }
-    sheet.curve("curve", en, id, lines, FEWEST_POINTS, MOST_POINTS, .None)
+    // Behind the lines stand the tones of the picture that is shown. The page asks for them with this message.
+    let tones = feature.Values.new()
+    if first_seen(s, ids) is .Some(clip) {
+        tones.text("do", "looks.histogram")
+        tones.text("scene", s.id)
+        tones.text("clip", clip)
+        tones.flag("bars", true)
+    }
+    sheet.curve("curve", en, id, lines, FEWEST_POINTS, MOST_POINTS, .None, tones.done())
     if !name.is_empty() { sheet.button("drop:${name}", "Reset", "Reset", true) }
 }
 

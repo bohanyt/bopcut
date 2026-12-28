@@ -1,4 +1,5 @@
 3D models and characters: pose, move, light and film them.
+also: 3D, characters
 == model
 A model stands alone on the timeline, or with others in a 3D scene: a clip whose inside is one space with a camera, lights and a ground. Name the scene with "scene", also by its clip. Places are pixels from the middle of the canvas: "x" right, "y" down, "z" to the viewer. To change over time send "at" (a second of the clip) and "seconds".
 == model.add
@@ -74,14 +75,18 @@ Light from a photo taken all around a place, "shown" behind the scene too:
 == model.shot
 Cuts to a camera that shows somebody: far, wide, two, close, face, over-shoulder, thing, detail, hand, inside.
 {"do":"model.shot","scene":"stage","shot":"close","on":"hero","at":1,"move":"in"}
-It counts until the next shot. "angle" is low or high. Without a cut, the same camera goes there:
+It counts until the next shot, or for "seconds": then the shot before goes on. That shows a thing when its name is said ("when":"tower" in place of "at"):
+{"do":"model.shot","scene":"stage","shot":"thing","on":"hero","at":1.6,"seconds":0.6}
+"angle" is low or high. Without a cut, the same camera goes there, round what is in its way:
 {"do":"model.shot","scene":"stage","shot":"wide","at":2.5,"via":"sweep"}
-"via" is also whip (fast) or through. "hand" goes along with a hand; "inside" looks out of a thing at somebody: "on":["car","hero"]. "move":"jolt" shakes it once.
+"via" is also whip (fast) or through (straight on). "hand" goes along with a hand; "inside" looks out of a thing at somebody: "on":["car","hero"]. "move":"jolt" shakes it once.
 == model.act
-Characters act with each other: tap, give, take, offer, hit, look, laugh, sit and many more.
+Characters act: tap, give, take, offer, hit, look, laugh, sit, insert and many more.
 {"do":"model.act","scene":"stage","actions":[{"who":"hero","do":"wave","when":0.5}]}
-"at" is whom or what it is done to, "until" how long, "face" how they feel. A "hit" lands at "when", 0.5 or later, with "text":"BAM" and a "sound". "when" is a second of the scene or words that are said. Send all they do each time. An answer with "needs" has changed nothing yet: the engine still has to work out the bodies.
-After pauses are cut out of the voice send "again":true in place of "actions": the script the scene has, on its words where they are said now.
+A file in a hand is a "thing"; into a machine and out again ("machine.Slot" is a part):
+{"do":"model.act","scene":"stage","things":[{"name":"Ticket","media":"m1","size":0.2}],"actions":[{"who":"hero","do":"insert","what":"Ticket","at":"machine","when":1.6},{"who":"hero","do":"take","at":"machine","when":3}]}
+"at" is whom or what it is for, "until" how long, "face" how they feel. A "hit" lands at "when", 0.5 or later, with "text":"BAM" and a "sound". "when" is a second or words that are said. Send all of it each time.
+After cutting pauses send "again":true, no "actions": the same script, on its words where they are now.
 == model.style
 How a model is drawn, here as a cartoon:
 {"do":"model.style","clip":"hero","shading":"toon","outline":4}

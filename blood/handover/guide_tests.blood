@@ -1,0 +1,12 @@
+/// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
+namespace handover
+
+priv const GUIDE: [str; 2] = [
+    r#"{"do":"handover.write","for":"premiere"}"#,
+    r#"{"do":"handover.write","for":"resolve"}"#,
+]
+
+test "every line of the guides runs" {
+    let p = trip([video("a", 0.0, 2.0, 0.0)], [], [])
+    for line in GUIDE { assert send(p, line).1.contains("<name>Trip</name>") }
+}

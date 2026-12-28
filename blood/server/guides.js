@@ -17,6 +17,10 @@
 // and then its own guide when it wrote one (`== media`). `guide media.add` answers that topic, and
 // "add" too where only one package has it.
 //
+// What is rarely wanted has a second line there, `also: ` and at most 24 characters: such packages
+// share one line at the end of the first guide, `Also: export (check, GIF), ...`, and their first
+// line is read with `guide export`. So the first guide has a line only for the work of every day.
+//
 // A message without a topic gets one from the package's README.md: the row of the table that names
 // it (`rowsOf`), so that no message is without a guide. A package without the first line is told by
 // the first sentence of its README.
@@ -27,15 +31,18 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const FIRST = "agent";
+/** The characters a package has in the line of what is rarely wanted. */
+const MOST_ALSO = 24;
 
 /**
  * The topics of one file, in their order, as `[topic, text, before]`. A line before the first topic
- * comes last, under the topic "": what the package is for.
+ * comes last, under the topic "": what the package is for. After it the line `also: ...`, under "also:".
  */
 export function topicsOf(text, where = "guides.txt", packages = []) {
 	const out = [];
 	let lines = null;
 	let about;
+	let also;
 	for (const written of text.replaceAll("\r", "").split("\n")) {
 		const only = /^\[(no )?([a-z][a-z0-9]*)\] (.*)$/.exec(written);
 		if (only && packages.includes(only[2]) === Boolean(only[1])) continue;
@@ -46,7 +53,13 @@ export function topicsOf(text, where = "guides.txt", packages = []) {
 			out.push([head[1].toLowerCase(), lines]);
 		} else if (lines) lines.push(line);
 		else if (line.trim()) {
-			// One line may stand before the first topic: what the package is for.
+			// Before the first topic: what the package is for, and in a few words when it is rarely wanted.
+			const hint = /^also:\s*(.+?)\s*$/.exec(line)?.[1];
+			if (hint && about !== undefined && also === undefined) {
+				if (hint.length > MOST_ALSO) throw Error(`${where}: "${hint}" is longer than ${MOST_ALSO} characters`);
+				also = hint;
+				continue;
+			}
 			if (about !== undefined) throw Error(`${where}: "${line}" stands before the first topic (a line "== topic")`);
 			about = line.trim();
 		}
@@ -58,7 +71,7 @@ export function topicsOf(text, where = "guides.txt", packages = []) {
 			.join("\n")
 			.trim(),
 		kept.filter((line) => line.startsWith("#{")).map((line) => JSON.parse(line.slice(1))),
-	]).concat(about ? [["", about, []]] : []);
+	]).concat(about ? [["", about, []]] : [], also ? [["also:", also, []]] : []);
 }
 
 /** What a package is for, in a line of at most `most` characters: the first sentence, cut at a word. */
@@ -114,11 +127,17 @@ export class Guides {
 	#before = new Map();
 	/** A package to what a person would want from it, in a line. */
 	about = new Map();
+	/** A package that is rarely wanted to what it is for, in a few words. */
+	also = new Map();
 	/** A package to its own guide: the topic of its file that has the package's name. */
 	#own = new Map();
 	/** The topics of one file. `pack` is the package it belongs to, when that is not the agents' own. */
 	add(text, where, packages = [], pack = "") {
 		for (const [topic, body, before] of topicsOf(text, where, packages)) {
+			if (topic === "also:") {
+				if (pack) this.also.set(pack, body);
+				continue;
+			}
 			if (topic === "" || (pack && topic === pack)) {
 				if (pack && topic === "") this.about.set(pack, aboutOf(body));
 				else if (pack) this.#own.set(pack, body);
@@ -199,7 +218,9 @@ export class Guides {
 	get(topic) {
 		const name = String(topic ?? "").trim().toLowerCase().replace(/^agent\./, "");
 		if (!name || name === "start") {
-			const packs = this.packages.map((pack) => `${pack}: ${this.about.get(pack) ?? "more operations."}`);
+			const packs = this.packages.filter((pack) => !this.also.has(pack)).map((pack) => `${pack}: ${this.about.get(pack) ?? "more operations."}`);
+			const rare = this.packages.filter((pack) => this.also.has(pack)).map((pack) => `${pack} (${this.also.get(pack)})`);
+			if (rare.length) packs.push(`Also: ${rare.join(", ")}.`);
 			const more = packs.length ? `\n${packs.join("\n")}\nguide NAME lists what one has.` : "";
 			return { ok: true, text: `${this.topics.get("start") ?? ""}\nTopics: ${this.first.join(", ")}.${more}`.trim() };
 		}

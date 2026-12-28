@@ -11,5 +11,7 @@ panel, tools: media
 footage, pick: media
 press: media, spoken, files, now
 typed: spoken
+# How much was written in the chat beside a part of a stream (README, "The chat of a stream").
+find, press: chat
 # How loud the recordings are (README, "How loud a recording is").
-find, sounds, propose, keep, change, take, add, tighten, press, typed: loud
+find, sounds, propose, keep, change, take, add, tighten, quick, press, typed: loud

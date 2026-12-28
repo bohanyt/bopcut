@@ -64,7 +64,8 @@ On a computer without a graphics card one picture takes 8 to 37 ms with followin
 | file | holds |
 |---|---|
 | `measure.js` | the calls of a page |
-| `worker.js` | reads the frames, and goes both ways from a pick |
+| `jobs.js` | the three kinds of measuring from the first picture to the last, and both ways from a pick; the server uses it too (`server/measure.js`, with pictures from FFmpeg) |
+| `worker.js` | reads the frames in a page |
 | `small.js` | a frame as a small grey picture |
 | `match.js` | finds a patch of one picture in another |
 | `follow.js`, `shake.js`, `cuts.js` | the three kinds of measuring |

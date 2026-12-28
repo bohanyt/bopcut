@@ -1,0 +1,45 @@
+/// A font that is here, a person's own, and one that nobody has.
+namespace text
+
+test "a font of the editor is written as it is called, and nothing is said of it" {
+    let c = tall()
+    assert send(mut c, "add", r#"{"text":"Hi","id":"a","font":"bebas neue"}"#) == r#"ok {"clip":"a"}"# && setting(c.project, "a", "fontFamily") == "\"Bebas Neue\""
+    assert send(mut c, "style", r#"{"clip":"a","font":"arial"}"#) == r#"ok {"texts":1}"# && setting(c.project, "a", "fontFamily") == "\"Arial\""
+}
+
+test "a font that does not come along is named, with what is drawn instead" {
+    let c = tall()
+    let line = r#"\"Roboto\" does not come with the editor. Unless the project or the computer has it, it is drawn in Arial. Always here: Anton, "#
+    let said = send(mut c, "title", r#"{"text":"Hi","id":"a","font":"Roboto"}"#)
+    assert said.starts_with(r#"ok {"clip":"a","style":"Title","font":""#) && said.contains(line) && setting(c.project, "a", "fontFamily") == "\"Roboto\""
+    let captions = send(mut c, "caption", r#"{"clip":"take","words":[["Halo",0.5,1]],"font":"Roboto"}"#)
+    assert captions.starts_with("ok") && captions.contains(line)
+    let brought = send(mut c, "import", r#"{"text":"1\n00:00:07,000 --> 00:00:08,000\nThe end","font":"Roboto","track":"More"}"#)
+    assert brought.starts_with("ok") && brought.contains(line)
+}
+
+test "a person's own font is one that is here" {
+    let c = tall()
+    assert send(mut c, "add", r#"{"text":"Hi","id":"a","font":"brush pen","fonts":["Brush Pen"]}"#) == r#"ok {"clip":"a"}"# && setting(c.project, "a", "fontFamily") == "\"Brush Pen\""
+    assert send(mut c, "styles", r#"{"fonts":["Brush Pen","Anton"]}"#).contains(r#""fonts":["Brush Pen","Anton","Archivo Narrow","#)
+}
+
+/// The settings of the text "a" with what the message says of the fonts.
+priv fn shelves(c: project.Client, fonts: str) -> str {
+    match reply_of(c.project, "panel", "{\"place\":\"settings\",\"clips\":[\"a\"],\"at\":0,\"lang\":\"en\"${fonts}}", "") {
+        .Says { values, .. } => values.clone(),
+        _ => "",
+    }
+}
+
+test "the panel offers what is here, and says so when a text has another" {
+    let c = tall()
+    let _ = send(mut c, "add", r#"{"text":"Hi","id":"a","font":"Roboto"}"#)
+    let sure = shelves(c, r#","fonts":["Brush Pen"]"#)
+    assert sure.contains(r#""items":[{"key":"Roboto","label":"Roboto"},{"key":"Brush Pen","label":"Brush Pen"},{"key":"Anton","label":"Anton"}"#)
+    assert sure.contains("Roboto is not here. This text is shown in Arial.") && !sure.contains(r#""key":"Impact""#)
+    assert shelves(c, "").contains("Roboto does not come with the editor. Where it is missing, this text is shown in Arial.")
+    assert !shelves(c, r#","fonts":["Roboto"]"#).contains("fontGone")
+    assert send_with(mut c, "typed", r#"{"place":"settings","clips":["a"],"at":0,"key":"otherFont"}"#, "poppins").starts_with("ok") && setting(c.project, "a", "fontFamily") == "\"Poppins\""
+    assert !shelves(c, "").contains("fontGone")
+}

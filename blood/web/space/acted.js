@@ -142,7 +142,7 @@ export async function actedOf(reply, { film, look, message = {} }) {
 		try {
 			things.set(name, readOwnThing((await look.file(model)).bytes, how));
 		} catch (error) {
-			given.problems.push(`things[${i}].model: ${error.message}`);
+			given.problems.push(`things[${i}].media: ${error.message}`);
 		}
 	}
 	const { script, problems } = readScript(
@@ -162,7 +162,7 @@ export async function actedOf(reply, { film, look, message = {} }) {
 		for (const [name, props] of propsUsed(script))
 			for (const prop of props)
 				if (!cast.find((each) => each.name === name).figure.file.nodes.some((node) => node.name === prop))
-					problems.push(`the model of ${name} has no ${prop} to hold. Send one in things: [{"name": "Own${prop}", "model": a 3D model of the project}]`);
+					problems.push(`the model of ${name} has no ${prop} to hold. Send one in things: [{"name": "Own${prop}", "media": a 3D model of the project}]`);
 	const cut = problems.length ? [] : unseen(script.actions, cast, problems);
 	if (problems.length) throw Error(`This cannot be acted. ${[...new Set(problems)].join(". ")}.`);
 

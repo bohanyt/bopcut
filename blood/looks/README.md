@@ -7,7 +7,8 @@ How things look: effects, masks, blending, and the transitions between clips. Ea
 | `looks.kinds` | A line for each message, effect, look, mask and transition. With `of`: the settings of one of them |
 | `looks.read` | What the clips have |
 | `looks.effect` | `effect` (a kind, or the id of one there is) and its settings, on the line or under `settings`. `new`: a second one of the kind. `on`. Without a clip: `from` and `seconds`, a layer |
-| `looks.lut`, `looks.curves`, `looks.greenscreen`, `looks.outline` | The same for one kind. `media` for a LUT; `master`, `red`, `green`, `blue` as lists of points |
+| `looks.lut`, `looks.curves`, `looks.greenscreen`, `looks.outline` | The same for one kind. `media` for a LUT; `master`, `red`, `green`, `blue` as lists of points. `"find":true` with a green screen looks for the color of the background (below) |
+| `looks.histogram` | How dark and bright one picture of a clip is, at `at` or in its middle: `dark`, `middle`, `bright` (2, 50 and 98 of 100 points are no brighter, from 0 to 1, as `master` of the curves counts), `black` and `white` (the share that has no detail left). With `"bars":true` also `all`, `red`, `green`, `blue`, 64 bars each from 0 to 100, to draw. It is the picture as the file has it |
 | `looks.erase` | A box over a logo, a mark or a passer-by of a video or an image. `area` `[left, top, width, height]` from 0 to 1; `fill`: `around`, `blur`, `pixelate`; `new`: one more; `effect`: which one. `follow` with `at`: it moves (below); `"follow":false`: it stands still |
 | `looks.look` | `look`: a few effects at once; `none` takes them off |
 | `looks.copy` | `to`: the clips that get the effects, the filter, the blend mode and the opacity of `clip`. What has keyframes stays; a box over a mark goes only to clips of the same file |
@@ -18,6 +19,8 @@ How things look: effects, masks, blending, and the transitions between clips. Ea
 | `looks.transition` | `clip` (the one after the cut) or `all` with an optional `track`; `kind`, `seconds`, `ease`, and the settings of the kind. `none` takes it away |
 
 The part of a transition wears the effects and masks of the clip before the cut, as that clip is now, so a message about its own is refused and names that clip.
+
+**One small picture.** No package reads files, so `find` and `looks.histogram` answer first with `"needs":["colors"]`, the `media`, the `time` in seconds of the file and the message to `send`. Whoever has the file makes one picture of that moment, at most 64 points a side ([`web/measure/colors.js`](../web/measure/colors.js) writes the text), and sends the message with it as `colors`. The screen is the hue most of the picture has, with the left, right and upper edge counting threefold, and its color the one in the middle of its light and its shadow. With several clips it is that of the first. When there is none it is the usual green, and the answer says `"found":false`.
 
 A setting that has keyframes is not overwritten: the answer names the message that moves it.
 
@@ -76,6 +79,8 @@ A curve is drawn: the part `curve` has a line for all colors and one each for re
 | Several clips at once, all or none | one message gives several clips an effect as one step |
 | An effect layer | an effect over a part of the timeline is a layer under the texts |
 | LUTs, curves, green screen, outline | LUTs, curves, green screen and outline have messages of their own |
+| The color of a screen | the color of a screen is the one in the middle of its light and its shadow; a green screen finds its color: first it says which picture to look at, then it is one step |
+| The tones of a picture | the tones of a picture |
 | Effect presets | a look is a few effects, and another one takes its place |
 | A box over a mark, and its place among the effects | a box over a mark; a box lies on the picture as it was filmed |
 | It goes along with what moves (#2267) | one that moves; a thing that turns; a thing that leaves over the edge; a thing that is lost inside the picture |
@@ -114,5 +119,5 @@ Not here:
 
 - Filling a box from the background behind the thing, from other moments of the video: somebody has to read many pictures of the file for that.
 - Keyframes for the points of a freeform mask: its place, turn, size and edge can move.
-- Finding the color of a green screen in the clip itself: it reads the pictures of a file. Send `color`.
+- Finding a black, white or gray background: only colored ones are found, from green to blue and magenta. Send `color` for the others.
 - Whether the media of a LUT is there: a project doesn't list its media.

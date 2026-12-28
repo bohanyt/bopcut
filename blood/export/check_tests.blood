@@ -162,11 +162,23 @@ test "edits that wait for an answer" {
 
 test "refusals of a check say what to send" {
     let p = film(640.0, 360.0, [video("a", 0.0, 4.0)], [], [])
-    assert send(p, "check", r#"{"start":1}"#) == "\"start\" means nothing here. Send one of: from, to, media, words, texts, list."
+    assert send(p, "check", r#"{"start":1}"#) == "\"start\" means nothing here. Send one of: from, to, media, words, texts, fonts, list."
     assert send(p, "check", r#"{"from":4}"#) == "The timeline ends at 4 s. Send a \"from\" before that."
     assert send(p, "check", r#"{"from":2,"to":1}"#) == "\"to\" has to be after \"from\". The timeline is 4 s long."
     assert send(p, "check", r#"{"from":1,"to":1.001}"#) == "That is less than a frame. Send \"from\" and \"to\" further apart; the timeline is 4 s long."
     assert send(p, "check", r#"{"media":["rec"]}"#) == MEDIA_FORM && send(p, "check", r#"{"words":[["a",1,2]]}"#) == WORDS_FORM
     assert send(film(640.0, 360.0, [], [], []), "check", "{}") == "The timeline is empty. Send agent.place with a video first."
     assert send(p, "check", r#"{"scene":"x"}"#) == NO_SCENE
+}
+
+test "a font that is not here is named once, with what is drawn instead" {
+    let odd = words("t", "Hello", 1.0, 1.0, 0.0, 0.0)
+    odd.params.set("fontFamily", .Text("Roboto"))
+    let again = words("u", "Hello", 2.0, 1.0, 0.0, 0.0)
+    again.params.set("fontFamily", .Text("roboto"))
+    let fine = words("v", "Hello", 3.0, 1.0, 0.0, 0.0)
+    fine.params.set("fontFamily", .Text("Anton"))
+    let p = film(640.0, 360.0, [video("a", 0.0, 4.0)], [move odd, move again, move fine], [])
+    assert told(p, "{}") == "The text \"t\" at 1 s is in \"Roboto\", which does not come with the editor. Unless the project or the computer has it, it is drawn in Arial. Send {\"do\":\"text.style\",\"clip\":\"t\",\"font\":\"Montserrat\"}, or bring the font's file."
+    assert found(p, r#"{"fonts":["Roboto"]}"#) == "nothing"
 }

@@ -2,7 +2,7 @@
 /// how it stands in every caption.
 namespace text
 
-/// The list of a project, with a comma between two of them.
+/// The list of a project, as a person types it (`name_line`).
 priv const NAMES: str = "text.names"
 priv const MOST_NAMES: u64 = 300
 priv const NAMES_FORM: str = "\"names\" is a list of names and special words, each as it is to be written, as {\"names\":[\"Dewi Lestari\",\"Bali\"]}."
@@ -11,21 +11,35 @@ priv const NAMES_FORM: str = "\"names\" is a list of names and special words, ea
 priv fn keep_names(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "names", false)?
     let read = feature.texts(ask, "names") catch { _wrong => fail stop(NAMES_FORM) }
-    let given = read ?? fail stop("${NAMES_FORM} Now there are: ${if own_names(p).is_empty() { "none" } else { std.text.join(own_names(p), ", ") }}.")
-    let all = names_in(std.text.join(given, ","))
+    let given = read ?? fail stop("${NAMES_FORM} Now there are: ${if own_names(p).is_empty() { "none" } else { name_line(own_names(p)) }}.")
+    let all = each_name(given)
     if all.len() > MOST_NAMES { fail stop("At most ${MOST_NAMES} names.") }
     let v = feature.Values.new()
     v.count("names", all.len())
     step(ask, p, "Names", [names_edit(all)], v)?
 }
 
-priv fn names_edit(all: Vec<str>) -> project.Edit { project.Edit.set_data(NAMES, if all.is_empty() { .None } else { .Some(.Text(std.text.join(all, ", "))) }) }
+priv fn names_edit(all: Vec<str>) -> project.Edit { project.Edit.set_data(NAMES, if all.is_empty() { .None } else { .Some(.Text(name_line(all))) }) }
 
-/// The names of a list with a comma or a new line between two of them, each once.
+/// The names of a list a person types: with a comma or a new line between two of them. With a semicolon anywhere,
+/// that is what stands between them, and a comma is part of the name: "Bali; Ana Lima, MD".
 priv fn names_in(list: str) -> Vec<str> {
+    let lines = if list.contains(";") { list.replace("\n", ";") } else { list.replace("\n", ";").replace(",", ";") }
+    each_name(std.text.split(lines, ";"))
+}
+
+/// The same the other way round.
+priv fn name_line(all: Vec<str>) -> str {
+    if !all.any({ x => x.contains(",") }) { return std.text.join(all, ", ") }
+    let out = std.text.join(all, "; ")
+    if all.len() == 1 { "${out};" } else { out }
+}
+
+/// Each of these as one name, once.
+priv fn each_name(parts: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
-    for part in std.text.split(list.replace("\n", ",").replace(";", ","), ",") {
-        let name = std.text.join(std.text.split_whitespace(part), " ")
+    for part in parts {
+        let name = std.text.join(std.text.split_whitespace(part.replace(";", " ")), " ")
         if name.is_empty() || name.len() > 80 || out.contains(name) { continue }
         out.push(name)
     }
@@ -46,7 +60,7 @@ priv fn names_known(p: project.Project) -> Vec<str> {
 /// other texts in the project as well.
 priv fn names_for(ask: std.json.DocNode, p: project.Project, words: Vec<project.Word>) -> Vec<str> fails { Stop } {
     let read = feature.texts(ask, "names") catch { _wrong => fail stop(NAMES_FORM) }
-    let out = names_in(std.text.join(read ?? [], ","))
+    let out = each_name(read ?? [])
     for name in own_names(p) { if !out.contains(name) { out.push(name.clone()) } }
     if words.len() >= 12 && !words.any({ w => has_capital(w.text) }) {
         for name in names_known(p) { if !out.any({ x => key_of(x) == key_of(name) }) { out.push(name.clone()) } }

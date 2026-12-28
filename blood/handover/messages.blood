@@ -1,0 +1,9 @@
+/// Nothing here changes the project: the file is the answer, and who asked saves it. `README.md` has a sample.
+namespace handover
+
+pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    match name {
+        "write" => write(ask, p) catch { no => refused(ask, no) },
+        _ => .Unknown,
+    }
+}

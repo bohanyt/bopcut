@@ -3,18 +3,21 @@
 /// `check/wants.mjs` compares the list with the packages'.
 namespace editor
 
-/// The fields a message wants. "words" are those of every file ("spoken" in `wants.txt`), "heard" the seconds listened to, "loud" how loud each file is. "sizes" are how large the
+/// The fields a message wants. "words" are those of every file ("spoken" in `wants.txt`), "heard" the seconds listened to, "loud" how loud each file is, "chat" how much was written beside it. "sizes" are how large the
 /// selected texts are drawn, which only the page knows: `{"CLIP":[width,height]}` in pixels of the frame at scale 1, and "areas" which part of that they fill.
 /// "library" is what the package keeps for the person beside all projects, told as "library.text".
 /// "recorder" is what the recorder of a voice does now, "finding" what a search for sounds found.
 priv fn wanted_by(message: str) -> Vec<str> {
     let out: Vec<str> = match message {
+        "habits.panel" => ["library"],
+        "habits.press" => ["library", "now"],
+        "habits.typed" => ["library", "now"],
         "looks.panel" => ["media"],
         "looks.typed" => ["files"],
         "model.panel" => ["media"],
         "model.press" => ["now"],
         "moments.panel" => ["media"],
-        "moments.press" => ["files", "loud", "media", "now", "words"],
+        "moments.press" => ["chat", "files", "loud", "media", "now", "words"],
         "moments.typed" => ["loud", "words"],
         "place.drag" => ["files", "sizes", "areas"],
         "place.drop" => ["files"],

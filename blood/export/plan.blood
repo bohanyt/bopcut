@@ -104,6 +104,8 @@ priv fn make_plan(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
         v.text("chapters", std.text.join(found.lines, "\n"))
         if !found.warnings.is_empty() { v.json("chapterWarnings", list_of(found.warnings)) }
     }
+    let credits = credit_lines(ask, files)
+    if !credits.is_empty() { v.text("credits", std.text.join(credits, "\n")) }
     v.number("bytes", std.f64.round(bytes))
     let own = text_in(ask, "name")? ?? ""
     let name = "${if own.trim().is_empty() { file_name(p, s, part, label) } else { safe_name(own) }}.${kind}"

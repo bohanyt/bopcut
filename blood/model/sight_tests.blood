@@ -1,0 +1,134 @@
+namespace model
+
+/// The largest share of the picture, across and upward, that the corners of a box reach from the camera of a clip.
+priv fn fills(c: project.Client, id: str, low: Point, high: Point) -> (f64, f64) {
+    let v = View { x: number(c, id, "transform.positionX"), y: number(c, id, "transform.positionY"), z: number(c, id, "transform.positionZ"), orbit: number(c, id, "cameraOrbit"), up: number(c, id, "cameraElevation"), distance: number(c, id, "cameraDistance"), lens: number(c, id, "cameraFov") }
+    let eye = eye_from(v, UNIT, v.orbit, 1.0)
+    let half = std.f64.tan(radians(v.lens) / 2.0)
+    let (across, upward): (f64, f64) = (0.0, 0.0)
+    for i in 0..8 {
+        let at = Point { x: if i % 2 == 0 { low.x } else { high.x }, y: if (i / 2) % 2 == 0 { low.y } else { high.y }, z: if i / 4 == 0 { low.z } else { high.z } }
+        let d = Point { x: at.x - eye.x, y: at.y - eye.y, z: at.z - eye.z }
+        let right = to_right(d, v.orbit)
+        let out = d.x * std.f64.sin(radians(v.orbit)) + d.z * std.f64.cos(radians(v.orbit))
+        let ahead = 0.0 - out * std.f64.cos(radians(v.up)) + d.y * std.f64.sin(radians(v.up))
+        let rise = 0.0 - d.y * std.f64.cos(radians(v.up)) - out * std.f64.sin(radians(v.up))
+        across = std.f64.max(across, std.f64.abs(right) / (ahead * half * 1920.0 / 1080.0))
+        upward = std.f64.max(upward, std.f64.abs(rise) / (ahead * half))
+    }
+    (across, upward)
+}
+
+/// What the engine says when from the first `count` of 40 cameras something hides all nine places of a thing.
+priv fn hidden_from(count: u64) -> str {
+    let rows: Vec<str> = []
+    for i in 0..40 { rows.push(if i < count { "[\"111111111\",\"crane\"]" } else { "[\"000000000\",\"\"]" }) }
+    "\"clear\":[${std.text.join(rows, ",")}]"
+}
+
+/// The camera of a clip, seen from above, and whether somebody stands between it and a place.
+priv fn stands_between(c: project.Client, who: str, at: Point, id: str) -> bool {
+    let (x, z) = stands_at(c, id)
+    let own = clip(c, who)
+    let b = Body { id: who.clone(), x: now_of(own, "transform.positionX", tempo.Time.ZERO), z: now_of(own, "transform.positionZ", tempo.Time.ZERO), top: -340.0, bottom: 373.0, wide: 300.0, deep: 300.0, turn: 0.0, person: true }
+    is_between(b, at, Point { x: x * UNIT, y: at.y, z: z * UNIT }, UNIT)
+}
+
+/// The stage with a crane behind it.
+priv fn with_a_crane() -> project.Client {
+    let c = stage()
+    let _ = send(mut c, "add", r#"{"scene":"stage","media":"m-crane","id":"crane","x":-900,"z":-900}"#)
+    c
+}
+
+test "a shot of a thing asks how large it is, and then what hides it" {
+    let c = with_a_crane()
+    let line = r#"{"scene":"stage","shot":"thing","on":"car""#
+    let first = send(mut c, "shot", "${line}}")
+    assert first.starts_with("{\"needs\":[\"boxes\"],\"scene\":") && first.contains("\"things\":[\"car\"]")
+    let boxes = r#""boxes":{"car":[0,-100,100,600,373,500]}"#
+    let second = send(mut c, "shot", "${line},${boxes}}")
+    assert second.starts_with("{\"needs\":[\"clear\"],\"scene\":") && second.contains("\"own\":[\"car\"]") && second.contains("\"people\":[\"ann\"]")
+    // The middle of the box is the first place that has to be seen.
+    assert second.contains("\"marks\":[[2.5,300,136.5,300,1],")
+    assert cameras(c).len() == 1 && clip(c, "stage-camera").params.number("cameraFov").is_none()
+    assert send(mut c, "shot", "${line},${boxes},${hidden_from(0)}}").starts_with("ok ")
+    // It shows all of the box: 88 % across or 72 % upward, whichever is full first.
+    let (across, upward) = fills(c, "stage-camera", Point { x: 0.0, y: -100.0, z: 100.0 }, Point { x: 600.0, y: 373.0, z: 500.0 })
+    assert across < 0.885 && upward < 0.725 && (across > 0.875 || upward > 0.715)
+    for bad in [r#""boxes":7"#, r#""boxes":{"car":[1,2]}"#, r#""boxes":{"car":[9,0,0,1,1,1]}"#] { assert send(mut c, "shot", "${line},${bad}}").starts_with("\"boxes\" is what the engine finds") }
+    for bad in [r#""clear":7"#, r#""clear":[["0",""]]"#] { assert send(mut c, "shot", "${line},${boxes},${bad}}").starts_with("\"clear\" is what the engine finds") }
+}
+
+test "a thing is seen from a side from which nothing hides it" {
+    let c = with_a_crane()
+    let line = r#"{"scene":"stage","shot":"thing","on":"car","boxes":{}"#
+    // The crane is in the way of the engine's places, and the car is not: it can't hide itself.
+    assert send(mut c, "shot", "${line}}").starts_with("{\"needs\":[\"clear\"]")
+    assert send(mut stage(), "shot", "${line}}").starts_with("ok ")
+    let _ = send(mut c, "shot", "${line},${hidden_from(0)}}")
+    // A little from the side of its front is the best.
+    let first = number(c, "stage-camera", "cameraOrbit")
+    assert near(std.f64.abs(first), 28.0)
+    let _ = send(mut c, "shot", "${line},${hidden_from(1)}}")
+    assert !near(number(c, "stage-camera", "cameraOrbit"), first)
+    // Hidden from everywhere, the answer says by what.
+    assert send(mut c, "shot", "${line},${hidden_from(40)}}").contains("\\\"crane\\\" hides most of it from every side.")
+}
+
+test "nobody stands between a thing and the camera, whoever is named with it stands beside it" {
+    let middle = Point { x: 300.0, y: 0.0, z: 300.0 }
+    let c = two_of_them()
+    let line = r#"{"scene":"stage","shot":"thing","on":"car","boxes":{},"clear":[]}"#
+    let _ = send(mut c, "place", r#"{"clip":"ben","x":-300,"z":-900}"#)
+    let _ = send(mut c, "shot", line)
+    let orbit = number(c, "stage-camera", "cameraOrbit")
+    let turn = radians(orbit)
+    let _ = send(mut c, "place", "{\"clip\":\"ben\",\"x\":${300.0 + 600.0 * std.f64.sin(turn)},\"z\":${300.0 + 600.0 * std.f64.cos(turn)}}")
+    assert stands_between(c, "ben", middle, "stage-camera")
+    let _ = send(mut c, "shot", line)
+    assert !near(number(c, "stage-camera", "cameraOrbit"), orbit) && !stands_between(c, "ben", middle, "stage-camera")
+    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"thing","on":["car","ben"],"boxes":{},"clear":[]}"#)
+    assert !stands_between(c, "ben", middle, "stage-camera")
+}
+
+test "a camera goes round somebody who stands before the one it shows" {
+    let c = two_of_them()
+    let line = r#"{"scene":"stage","shot":"close","on":"ann","clear":[]}"#
+    let _ = send(mut c, "place", r#"{"clip":"ben","x":-900,"z":-900}"#)
+    let _ = send(mut c, "shot", line)
+    let before = number(c, "stage-camera", "cameraOrbit")
+    let (x, z) = stands_at(c, "stage-camera")
+    let _ = send(mut c, "place", "{\"clip\":\"ben\",\"x\":${x * UNIT * 0.5},\"z\":${z * UNIT * 0.5}}")
+    let _ = send(mut c, "shot", line)
+    let after = number(c, "stage-camera", "cameraOrbit")
+    assert !near(after, before) && std.f64.abs(after) <= 100.0 && !stands_between(c, "ben", Point { x: 0.0, y: -200.0, z: 0.0 }, "stage-camera")
+}
+
+test "after some seconds the shot before goes on, as far as it had come" {
+    let c = stage()
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"wide","move":"orbit-left"}"#)
+    let whole = clip(c, "stage-camera")
+    let there = now_of(whole, "cameraOrbit", seconds(3.5))
+    assert shoot(mut c, r#"{"scene":"stage","shot":"thing","on":"car","at":2,"seconds":1.5}"#).starts_with("ok ")
+    let all = cameras(c)
+    assert all.len() == 3 && all[0].duration == seconds(2.0) && all[1].start == seconds(2.0) && all[1].duration == seconds(1.5)
+    assert all[2].start == seconds(3.5) && all[2].end() == seconds(5.0) && std.f64.abs(now_of(all[2], "cameraOrbit", tempo.Time.ZERO) - there) < 0.05
+    // Longer than the scene, nothing is left to go on.
+    let d = stage()
+    let _ = shoot(mut d, r#"{"scene":"stage","shot":"close","on":"ann","at":2,"seconds":9}"#)
+    assert cameras(d).len() == 2 && cameras(d)[1].duration == seconds(3.0)
+    assert shoot(mut d, r#"{"scene":"stage","shot":"wide","at":4,"seconds":1,"via":"whip"}"#).starts_with("\"seconds\" is for a cut")
+}
+
+test "a thing that is named and not in the picture is told, with the message that shows it" {
+    let c = two_of_them()
+    says_so(mut c, [project.Word { text: "Look,", start: 0.4, end: 0.6 }, project.Word { text: "car!", start: 1.5, end: 1.9 }])
+    let _ = send(mut c, "place", r#"{"clip":"car","x":6000,"z":300}"#)
+    let said = shoot(mut c, r#"{"scene":"stage","shot":"close","on":"ann"}"#)
+    assert said.contains("\\\"car\\\" is said at 1.5 s and is not in the picture.")
+    assert said.contains(r#"{\"do\":\"model.shot\",\"scene\":"#) && said.contains(r#"\"shot\":\"thing\",\"on\":\"car\",\"at\":1.5,\"seconds\":1.4}"#)
+    // The word is a time too, and with that shot nothing is left to tell.
+    assert !shoot(mut c, r#"{"scene":"stage","shot":"thing","on":"car","when":"car","seconds":1.4}"#).contains("notes")
+    assert cameras(c)[1].start == seconds(1.5) && cameras(c).len() == 3
+}

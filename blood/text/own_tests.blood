@@ -1,0 +1,47 @@
+/// Saved styles that every project has.
+namespace text
+
+/// Sends a message as the server does: with the library, and what the answer gives back is kept.
+priv fn send_kept(mut c: project.Client, mut library: str, name: str, line: str) -> str {
+    let end = "}"
+    let full = if line == "{}" { "{\"library\":${library}${end}" } else { "${line[0..line.len() - 1]},\"library\":${library}${end}" }
+    let said = send(mut c, name, full)
+    let first = std.text.split(std.text.strip_prefix(said, "ok ") ?? said, "\n")[0].clone()
+    let doc = std.json.Doc.parse(first) catch { _none => return said }
+    if doc.root().is_object() { if doc.root().get("library") is .Some(own) { library = std.text.from_utf8_lossy(own.raw_bytes()) } }
+    said
+}
+
+test "a style that is saved in one project is there in the next one" {
+    let library = "{}"
+    let one = tall()
+    let _ = send_kept(mut one, mut library, "add", r##"{"text":"Hi","id":"a","size":9,"color":"#ff8800"}"##)
+    assert send_kept(mut one, mut library, "save", r#"{"clip":"a","name":"Mine","default":true}"#).starts_with(r#"ok {"style":"Mine","library":{"styles":{"Mine":{"#)
+    assert library.ends_with(r#""default":"Mine"}"#)
+    // The project has it too, for a computer without this library.
+    assert send(mut one, "styles", "{}").contains(r#""saved":["Mine"]"#)
+
+    let two = tall()
+    assert send_kept(mut two, mut library, "styles", "{}").contains(r#""saved":["Mine"],"#) && send_kept(mut two, mut library, "styles", "{}").contains(r#""default":"Mine""#)
+    assert send_kept(mut two, mut library, "add", r#"{"text":"Two","id":"b"}"#) == r#"ok {"clip":"b","style":"Mine"}"#
+    assert setting(two.project, "b", "color") == "\"#ff8800\"" && setting(two.project, "b", "fontSize") == "9"
+    assert shown(two, "{\"clips\":[],\"at\":0,\"library\":${library}}").contains("|sample style:Mine=|") && !shown(two, r#"{"clips":[],"at":0}"#).contains("style:Mine")
+    assert send(mut two, "press", "{\"key\":\"style:Mine\",\"clips\":[],\"at\":5,\"library\":${library}}").starts_with("ok") && texts(two.project).ends_with("Your text")
+
+    // Taken away it is gone everywhere, but from a project that has it itself.
+    let said = send_kept(mut two, mut library, "forget", r#"{"name":"Mine"}"#)
+    assert said.starts_with(r#"{"forgotten":"Mine","library":{"styles":{}}}"#) && library == r#"{"styles":{}}"#
+    assert send_kept(mut two, mut library, "styles", "{}").contains(r#""saved":[],"#) && send_kept(mut one, mut library, "styles", "{}").contains(r#""saved":["Mine"]"#)
+}
+
+test "what the project says about a style counts there" {
+    let c = tall()
+    let library = r##"{"styles":{"Mine":{"color":"#0000ff"},"Other":{"color":"#00ff00"}},"default":"Other"}"##.clone()
+    assert act(mut c, [project.Edit.set_data("text.saved.Mine", .Some(.Json(r##"{"color":"#ff0000"}"##)))])
+    assert send_kept(mut c, mut library, "add", r#"{"text":"Hi","id":"a","style":"Mine"}"#).starts_with("ok") && setting(c.project, "a", "color") == "\"#ff0000\""
+    assert send_kept(mut c, mut library, "add", r#"{"text":"Hi","id":"b","start":4}"#).contains(r#""style":"Other""#)
+    assert act(mut c, [project.Edit.set_data("text.default", .Some(.Text("Mine")))])
+    assert send_kept(mut c, mut library, "add", r#"{"text":"Hi","id":"d","start":8}"#).contains(r#""style":"Mine""#)
+    // Saved again without a change here, it still comes to the other projects.
+    assert send_kept(mut c, mut library, "save", r#"{"clip":"b","name":"Third"}"#).starts_with("ok") && library.contains("\"Third\"")
+}

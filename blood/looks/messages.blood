@@ -15,6 +15,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "lut" => put_effect(ask, p, .Some("lut"))?,
         "curves" => put_effect(ask, p, .Some("curves"))?,
         "greenscreen" => put_effect(ask, p, .Some("green-screen"))?,
+        "histogram" => histogram(ask, p)?,
         "outline" => put_effect(ask, p, .Some("outline"))?,
         "erase" => erase(ask, p)?,
         "look" => put_look(ask, p)?,
@@ -33,13 +34,14 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
     }
 }
 
-priv const LINES: [str; 16] = [
+priv const LINES: [str; 17] = [
     r#"effect {"clip":"a1","effect":"blur","intensity":40}: an effect on a clip, or new settings for the one it has; "new":true adds a second one"#,
     r#"effect {"effect":"vignette","from":3,"seconds":2}: over everything under the texts for a part of the timeline"#,
     r#"look {"clip":"a1","look":"warm"}: a few effects at once; "none" takes them off"#,
     r#"lut {"clip":"a1","media":"m1","strength":60}: the colors of a .cube file of the project"#,
     r#"curves {"clip":"a1","master":[[0,0],[0.25,0.15],[1,1]]}: also "red", "green", "blue""#,
-    r##"greenscreen {"clip":"a1","color":"#00b140"}: takes the background out; "similarity" 0 to 100 for more of it"##,
+    r##"greenscreen {"clip":"a1","find":true}: takes the background out, whose color is looked for; or say it with "color":"#00b140"; "similarity" 0 to 100 for more of it"##,
+    r#"histogram {"clip":"a1","at":3}: how dark and bright its picture is there, from 0 to 1, for "master" of curves"#,
     r#"outline {"clip":"a1","width":12}: a line around a cutout, a text or a shape"#,
     r#"erase {"clip":"a1","area":[0.8,0.05,0.15,0.1]}: takes a logo or a mark out of a video or an image; "fill" around, blur or pixelate; "follow":true with "at" for one that moves"#,
     r#"mask {"clip":"a1","shape":"ellipse","width":0.5,"height":0.5,"feather":20}: shows only that part; "inverted":true the rest; "how" with "new":true combines a second one"#,

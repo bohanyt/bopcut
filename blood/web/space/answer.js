@@ -13,6 +13,7 @@ import { Look } from "./look.js";
 import { copyOf, pose } from "./model.js";
 import { atMoment, sceneOf } from "./scene.js";
 import { animationClock, isModel, modelOf } from "./settings.js";
+import { boxesIn, clearOf, waysOf } from "./sight.js";
 import { fileMatrix, standModel } from "./stand.js";
 
 /** Moments a second at which a part is looked for, and the most of them. */
@@ -20,7 +21,7 @@ const RATE = 20;
 const MOST = 12000;
 
 /** What can be worked out here so far. */
-export const KNOWN = ["points", "rooms", "spots", "curve", "acted"];
+export const KNOWN = ["points", "rooms", "spots", "boxes", "clear", "ways", "curve", "acted"];
 
 /**
  * The fields to send along with the message once more. `film` is `openFilm(wasm, text, { scene: reply.scene, files })`,
@@ -36,6 +37,9 @@ export async function answer(reply, { film, bytes, motions, message }) {
 	if (reply.needs.includes("points")) out.points = await pointsOf(reply, { film, bytes });
 	if (reply.needs.includes("rooms")) out.rooms = await roomsOf(reply, { film, bytes });
 	if (reply.needs.includes("spots")) out.spots = await spotsOf(reply, { film, bytes });
+	if (reply.needs.includes("boxes")) out.boxes = await boxesIn(reply, { film, bytes });
+	if (reply.needs.includes("clear")) out.clear = await clearOf(reply, { film, bytes });
+	if (reply.needs.includes("ways")) out.ways = await waysOf(reply, { film, bytes });
 	if (reply.needs.includes("curve")) {
 		if (!motions) throw Error("The movement of a video can only be measured where FFmpeg is.");
 		const { text, ...video } = await motions(reply.video, reply.start, reply.seconds).catch((error) => {
@@ -66,7 +70,7 @@ const HAND = /^(Hand|Forearm|Arm)[RL]$/;
 /**
  * `{ "ann.HandR": [[second, x, y, z], …] }`: the middle of each part, in seconds and pixels of the scene, y down and z
  * towards the viewer. Of other parts than hands it is the middle of the box around all of it as it stands in the scene,
- * and after it come how wide that is from whichever side it is wider, and how high.
+ * and after it come how wide that is along x, how high, and how deep along z.
  */
 async function pointsOf({ of, from, until }, { film, bytes }) {
 	if (!(until >= from)) throw Error(`"until" (${until} s) is before "from" (${from} s).`);
@@ -97,7 +101,7 @@ async function pointsOf({ of, from, until }, { film, bytes }) {
 					const hasBox = box && !box.isEmpty();
 					const { x, y, z } = hasBox ? box.getCenter(new THREE.Vector3()) : middleOf(part, model.parts);
 					const size = hasBox ? box.getSize(new THREE.Vector3()) : null;
-					out[name].push([second, x / unit, -y / unit, z / unit, ...(size ? [Math.max(size.x, size.z) / unit, size.y / unit] : [])].map((value) => Math.round(value * 1000) / 1000));
+					out[name].push([second, x / unit, -y / unit, z / unit, ...(size ? [size.x / unit, size.y / unit, size.z / unit] : [])].map((value) => Math.round(value * 1000) / 1000));
 				}
 				holder.clear();
 			}

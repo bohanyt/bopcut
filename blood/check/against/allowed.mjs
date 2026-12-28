@@ -83,6 +83,27 @@ export const allowed = [
 	},
 	{ script: "place-buttons", action: "fill with a turned one", at: at("/params/transform\\.scale[XY]"), when: (d) => d.now > d.old, why: "a turned clip fills the corners too (place/README.md); the first editor leaves them bare" },
 
+	{
+		script: "tabs-place", action: "over the whole frame", at: at("/params/transform\\.(position[XY]|scale[XY])"), when: (d) => d.now === undefined || Math.abs(d.now) > Math.abs(d.old),
+		why: "a clip that fills the frame is in its middle, and a turned one fills the corners too (place/README.md); the first editor leaves them bare",
+	},
+	{
+		// The first editor's new file is the seconds 0 to 6 (or 0 to 4.5) of the old one, so the same part is this much further on in the whole.
+		script: "backwards", at: at("/(mediaId|trimStart|sourceDuration|params/place\\.back)"), when: (d) => typeof d.now === "string" || d.old === undefined || [6, 1.5].includes((d.now - d.old) / 120000),
+		why: "a clip plays its own file backwards and shows the same part; the first editor writes a new file of the part first",
+	},
+
+	{
+		// The first editor's new file is the seconds 0 to 6 of the 12 of the old one.
+		script: "steady", at: at("/(mediaId|trimEnd|sourceDuration|params/steady\\..*)"), when: (d) => typeof d.now === "string" || d.old === undefined || (d.now - d.old) / 120000 === 6,
+		why: "a steady clip keeps its own file and says how each picture is moved; the first editor writes a new file first",
+	},
+	{
+		script: "ramps", action: "none again", at: at("/(duration|trimEnd)"), when: (d) => Math.abs(d.now - d.old) < 4000,
+		why: "a clip that gets another speed ends on a frame; the first editor leaves it a part of a frame after one",
+	},
+	{ script: "ramps", action: "another ramp", at: at("/retime/rate"), why: "the speed a clip had before its ramp stays with it, for when the ramp is taken away; nothing plays at it" },
+
 	// Cuts and cameras
 	{ at: /\/params\/transform\.scale[XY]$/, when: (d) => Math.abs(d.now - d.old) < 6e-5, why: "a size has four places after the point" },
 	{

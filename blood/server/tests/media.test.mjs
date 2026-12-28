@@ -239,7 +239,7 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 	// What is not in an opened folder stays out, and what is no video, picture or sound too.
 	assert.match(await one(agents, { do: "media.add", path: `${at.closed}/take 9.mp4` }), /^1 media\.add: ".*take 9\.mp4" is outside the folders the person opened\. The opened folders are: /);
 	assert.match(await one(agents, { do: "media.add", path: `${root}/my-files/project.json` }), /is outside the folders the person opened/);
-	assert.equal(await one(agents, { do: "media.add", path: "notes.txt" }), '1 media.add: "notes.txt" is no video, picture, sound, 3D model or file of colors.');
+	assert.equal(await one(agents, { do: "media.add", path: "notes.txt" }), '1 media.add: "notes.txt" is no video, picture, sound, 3D model, file of colors or font.');
 	assert.equal(await one(agents, { do: "media.add", path: "logo.png" }), "1 media.add: ok media=logo name=logo.png kind=image width=512 height=512");
 	// Without ffprobe the caller says how long it is.
 	assert.match(await one(agents, { do: "media.add", path: "voice.wav" }), /^1 media\.add: The server can't read "voice\.wav": ffprobe of FFmpeg is not installed\. Send "duration"/);
@@ -273,6 +273,31 @@ test("the words of a recording: kept beside the project, read as lines, and give
 	assert.equal(await one(agents, { do: "media.words", media: "take-1", words: [] }), "1 media.words: ok media=take-1 count=0");
 	assert.equal(outside.words("my-files", "take-1"), null);
 	assert.equal(outside.kept("my-files", "media").files[0].words, undefined);
+});
+
+test("captions of a compound clip need only its id: the words of the files inside are given", TIME, async (t) => {
+	const { at, agents } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "Box" }, { do: "media.add", path: "take 1.mp4" }, { do: "media.add", path: `${at.more}/take 1.mp4`, id: "guest" }, { do: "place", media: "take-1", duration: 10, id: "take" }, { do: "place", media: "guest", start: 10, duration: 5, id: "second" }] });
+	const { results } = await agents.tool("do", { ops: [{ do: "compound", clips: ["take", "second"], name: "Shore, both takes" }] });
+	assert.equal(results[0].ok, true, results[0].why);
+	const [, clip] = /(\S+) compound /.exec(await one(agents, { do: "read" }));
+	assert.match(await one(agents, { do: "text.caption", clip }), /The file "take-1", which plays in ".+", has no words yet\. Send them once with .*or send text\.hear/);
+	for (const media of ["take-1", "guest"]) await one(agents, { do: "media.words", media, words: [], heard: [[0, 5]] });
+	assert.match(await one(agents, { do: "text.caption", clip }), /Nobody speaks in what was heard of the files in ".+": take-1, guest\./);
+	await one(agents, { do: "media.words", media: "take-1", words: [["Under", 6, 6.4], ["water", 6.4, 6.9]] });
+	const { fields } = await agents.givenTo("box", "text.caption", { clip });
+	assert.deepEqual(fields.words, { "take-1": [{ text: "Under", start: 6, end: 6.4 }, { text: "water", start: 6.4, end: 6.9 }] });
+	// In one of them nobody speaks, and nothing is missing.
+	const whole = await one(agents, { do: "text.caption", clip });
+	assert.match(whole, /^1 text\.caption: ok /);
+	assert.doesNotMatch(whole, /Without captions/);
+	assert.match(await one(agents, { do: "text.list" }), /water/);
+	// One that nobody listened to yet is named, with the way to its words.
+	await agents.tool("do", { ops: [{ do: "undo" }, { do: "media.add", path: "voice.wav", duration: 4 }, { do: "place", media: "voice", kind: "audio", start: 20, duration: 4, id: "talk" }] });
+	await agents.tool("do", { ops: [{ do: "compound", clips: [clip, "talk"], name: "Shore and talk" }] });
+	const [, outer] = /(\S+) compound /.exec(await one(agents, { do: "read" }));
+	assert.match(await one(agents, { do: "text.caption", clip: outer }), /^1 text\.caption: ok .*\n(.*\n)*Without captions: voice, which has no words yet\. Send \{"do":"text\.hear","clips":\[".+"\]\} while the project is open in the editor, then this again with "replace":true\./);
+	assert.match((await agents.givenTo("box", "text.caption", { clip: outer })).notes[0], /^Without captions: voice,/);
 });
 
 test("words of a part of a recording join those that are there, and who asks learns which seconds were heard", TIME, async (t) => {
@@ -358,7 +383,7 @@ test("a page sends a file, brings one in and takes it out, and everybody hears t
 	// What is no video, picture or sound is refused, and leaves nothing behind.
 	const notes = await send("PUT", "?name=notes.txt", "words");
 	assert.deepEqual([notes[0], notes[1].kind], [422, "call"]);
-	assert.match(notes[1].why, /is no video, picture, sound, 3D model or file of colors/);
+	assert.match(notes[1].why, /is no video, picture, sound, 3D model, file of colors or font/);
 	assert.deepEqual((await readdir(`${root}/my-files/media`)).sort(), ["take 1 (2).mp4", "take 1.mp4"]);
 	// Without ffprobe the page says how long it is.
 	assert.equal((await send("PUT", "?name=voice.wav", "sound"))[0], 422);
@@ -440,9 +465,39 @@ test("a file of colours comes into the bin, and is put on no track", TIME, async
 	assert.equal(await one(agents, { do: "media.add", path: "warm.cube" }), "1 media.add: ok media=warm name=warm.cube kind=lut");
 	assert.match(await one(agents, { do: "media.add", path: "bad.cube" }), /"bad\.cube" can't be read as a file of colors\./);
 	assert.match(await one(agents, { do: "place", media: "warm", duration: 2 }), /"warm" is a file of colors: looks\.lut puts it on a clip\./);
-	await agents.tool("do", { ops: [{ do: "media.add", path: "take 1.mp4" }, { do: "place", media: "take-1", duration: 10, id: "take" }] });
-	assert.match(await one(agents, { do: "looks.lut", clip: "take", media: "warm", strength: 60 }), /^1 looks\.lut: ok/);
-	assert.match(await one(agents, { do: "media.remove", media: "warm" }), /The file "warm" is played by take\./);
+	// It stays while a clip wears it.
+	await agents.tool("do", { ops: [{ do: "media.add", path: "take 1.mp4" }, { do: "place", media: "take-1", duration: 10, id: "worn" }] });
+	assert.match(await one(agents, { do: "looks.lut", clip: "worn", media: "warm", strength: 60 }), /^1 looks\.lut: ok/);
+	assert.match(await one(agents, { do: "media.remove", media: "warm" }), /The file "warm" is played by worn\./);
+	assert.match(await one(agents, { do: "media.list" }), /warm lut/);
+});
+
+test("a font comes into the bin with its family, and the page and the texts are told of it", TIME, async (t) => {
+	const { rooms, at, agents } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "Fonts" }] });
+	const own = readFileSync(new URL("../../web/fonts/anton-400-latin.woff2", import.meta.url));
+	await writeFile(`${at.footage}/tall.woff2`, own);
+	await writeFile(`${at.footage}/tall 2.woff2`, own);
+	await writeFile(`${at.footage}/x.ttf`, "letters, somehow");
+	assert.equal(await one(agents, { do: "media.add", path: "x.ttf" }), '1 media.add: "x.ttf" can\'t be read as a font: it is no font.');
+	assert.match(await one(agents, { do: "media.add", path: "tall.woff2" }), /^1 media\.add: ok media=tall name=tall\.woff2 kind=font family=Anton weight=400/);
+	assert.match(await one(agents, { do: "media.add", path: "tall 2.woff2" }), /media=tall-2 /);
+	assert.match(await one(agents, { do: "place", media: "tall", duration: 2 }), /"tall" is a font: text\.style puts a text in it, as \{"font":"Anton"\}\./);
+	// Each family once, for whoever asks.
+	agents.wants.add("agent", "say: fonts", "a check");
+	const { fields } = await agents.givenTo("fonts", "agent.say", {});
+	assert.deepEqual(fields.fonts, ["Anton"]);
+	const web = await serve(rooms, { also: [mediaHandler(agents)] });
+	t.after(() => web.close());
+	const { files } = await (await fetch(`${web.at}/media/fonts`)).json();
+	const { family, weight, italic } = files.find(({ id }) => id === "tall");
+	assert.deepEqual([family, weight, italic ?? false], ["Anton", 400, false]);
+	const got = await fetch(`${web.at}/media/fonts/tall`);
+	assert.equal(got.headers.get("content-type"), "font/woff2");
+	assert.deepEqual(Buffer.from(await got.arrayBuffer()), own);
+	// A text in that family holds the file.
+	await agents.tool("do", { ops: [{ do: "text.add", text: "High up", id: "sign", font: "Anton" }] });
+	assert.match(await one(agents, { do: "media.remove", media: "tall" }), /"tall" is the font of sign\./);
 });
 
 test("a page gets what a message needs, and does it at its own seat", TIME, async (t) => {
@@ -465,7 +520,7 @@ test("a page gets what a message needs, and does it at its own seat", TIME, asyn
 	const words = [{ text: "It", start: 1, end: 1.2 }, { text: "works.", start: 1.2, end: 1.8 }];
 	outside.setWords("my-files", "take-1", words);
 	const [status, given] = await ask({ do: "text.caption", clip: "take" });
-	assert.deepEqual([status, given], [200, { ok: true, fields: { clip: "take", words } }]);
+	assert.deepEqual([status, given], [200, { ok: true, fields: { clip: "take", library: {}, words } }]);
 	const made = tab.message("text.caption", given.fields);
 	assert.equal(made.ok, true, made.why);
 	await soon(tab.settled(), "the captions");
@@ -482,6 +537,47 @@ test("a page gets what a message needs, and does it at its own seat", TIME, asyn
 	assert.equal(outside.kept("my-files", "agent"), null);
 	assert.equal((await ask({ do: "media.list" }))[0], 400);
 	assert.equal((await ask({ do: "agent.say" }, "no-such"))[0], 404);
+});
+
+test("a person's own templates are a file each, for every project: the list is short, the one that is named comes whole", TIME, async (t) => {
+	const { root, rooms, agents, outside } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "Cards" }] });
+	const web = await serve(rooms, { also: [givenHandler(agents)] });
+	t.after(() => web.close());
+	const ask = async (body) => {
+		const got = await fetch(`${web.at}/given/cards`, { method: "POST", body: JSON.stringify(body) });
+		return [got.status, await got.json()];
+	};
+	const given = async (body) => {
+		const { now, ...fields } = (await ask({ do: "agent.say", ...body }))[1].fields;
+		return fields;
+	};
+	const file = { about: { name: "Rain card", group: "cards", seconds: 4, fields: [{ id: "place", name: "Where it rains" }] }, clips: [{ id: "a" }] };
+	const listed = { id: "rain-card", name: "Rain card", group: "cards", seconds: 4, fields: [{ id: "place", name: "Where it rains" }] };
+	// Kept only where the package asked for it.
+	await ask({ do: "agent.say", got: { keep_template: { id: "rain-card", file } } });
+	assert.deepEqual(outside.templates(), []);
+	agents.wants.add("agent", "say: templates", "a check");
+	assert.equal((await ask({ do: "agent.say", got: { keep_template: { id: "rain-card", file } } }))[0], 200);
+	// Nobody outside can make one up, and the list says no more than it has to.
+	assert.deepEqual(await given({ templates: [{ id: "forged" }], template_file: { forged: true } }), { templates: [listed] });
+	assert.deepEqual(await given({ template: "own:rain-card", template_file: {} }), { template: "own:rain-card", template_file: file });
+	assert.deepEqual(await given({ key: "template:own:rain-card" }), { key: "template:own:rain-card", template_file: file });
+	for (const template of ["own:no-such", "own:../text", "own:nul"]) assert.deepEqual(await given({ template }), { template });
+	assert.deepEqual(await given({ template: "slab-title" }), { template: "slab-title", templates: [listed] });
+	// A file somebody put there counts, one that is damaged or too large does not.
+	const folder = `${root}/.library/templates`;
+	await writeFile(`${folder}/by-hand.json`, '{"clips":[]}');
+	await writeFile(`${folder}/half.json`, '{"about":');
+	await writeFile(`${folder}/Big Name.json`, "{}");
+	await writeFile(`${folder}/large.json`, JSON.stringify({ more: "x".repeat(300000) }));
+	assert.deepEqual((await given({})).templates, [{ id: "by-hand", name: "by-hand", fields: [] }, listed]);
+	// Changed, it is listed as it is now; taken away, it is gone.
+	outside.setTemplate("rain-card", { about: { name: "Snow card" } });
+	assert.deepEqual((await given({})).templates.map(({ name }) => name), ["by-hand", "Snow card"]);
+	for (const bad of [{ id: "../x", file }, { id: "nul", file }, { id: "big", file: { more: "x".repeat(300000) } }]) assert.equal((await ask({ do: "agent.say", got: { keep_template: bad } }))[0], 422);
+	await ask({ do: "agent.say", got: { keep_template: { id: "rain-card", file: null } } });
+	assert.deepEqual((await given({})).templates.map(({ id }) => id), ["by-hand"]);
 });
 
 /** The text of a project the editor before this one left: its clips know the files by their ids, and nothing else does. */

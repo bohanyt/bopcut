@@ -111,7 +111,7 @@ priv fn act_so(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     v.json("actions", "[${std.text.join(script.actions, ",")}]")
     if !script.said.is_empty() { v.json("said", "[${std.text.join(script.said, ",")}]") }
     // With "again" the message itself does not have them.
-    for name in KEPT { if ask.get(name) is .Some(x) { v.json(name, std.text.from_utf8_lossy(x.raw_bytes())) } }
+    for name in KEPT { if ask.get(name) is .Some(x) { v.json(name, if name == "things" { things_said(ask, x)? } else { std.text.from_utf8_lossy(x.raw_bytes()) }) } }
     // A line without seconds of its own is where its words are heard.
     if feature.has(ask, "lines") { v.json("words", "[${std.text.join(["[${feature.quoted(w.text)},${animation.num(w.start.to_seconds())},${animation.num(w.end.to_seconds())}]" for w in heard_in(p, scene)], ",")}]") }
     feature.says(v)
@@ -204,6 +204,30 @@ priv fn read_script(ask: std.json.DocNode, p: project.Project, s: project.Scene,
     out
 }
 
+priv const THINGS_FORM: str = "\"things\" are files of the project that somebody holds, as [{\"name\":\"Card\",\"media\":\"card\",\"size\":0.2}]: \"size\" is its longest side, and a person is 1.9 tall."
+
+/// The things of a message with the ids of their files. "media" may name a file, as everywhere; "model" is the same.
+priv fn things_said(ask: std.json.DocNode, all: std.json.DocNode) -> str fails { animation.Stop } {
+    if !all.is_array() { fail animation.stop(THINGS_FORM) }
+    let rows: Vec<str> = []
+    for i in 0..std.num.min(all.len(), 200) {
+        let one = all.at(i) ?? continue
+        if !one.is_object() { fail animation.stop(THINGS_FORM) }
+        let sent = if feature.has(one, "media") { said_of(one, "media") } else { said_of(one, "model") }
+        if sent.is_empty() { fail animation.stop("things[${i}] has no \"media\". ${THINGS_FORM}") }
+        let file = sound_of(ask, sent) ?? fail animation.stop("things[${i}]: there is no file \"${sent}\" in the project. media.list shows them.")
+        let row: Vec<str> = []
+        let fields = one.fields()
+        while fields.next(one) is .Some(x) {
+            let key = x.key_str()
+            if key != "media" && key != "model" { row.push("${feature.quoted(key)}:${std.text.from_utf8_lossy(x.value.raw_bytes())}") }
+        }
+        row.push("\"model\":${feature.quoted(file)}")
+        rows.push(braced(row))
+    }
+    "[${std.text.join(rows, ",")}]"
+}
+
 priv fn braced(fields: Vec<str>) -> str { std.text.join(["{", "}"], std.text.join(fields, ",")) }
 
 priv const ACTED_FORM: str = "\"acted\" is what the engine worked out: {\"ann\":{\"part.ArmR.rotationX\":[[0,0],[0.4,-80],[1,true,\"hold\"]]}}. Leave it out."
@@ -237,7 +261,7 @@ priv fn acted_step(ask: std.json.DocNode, p: project.Project, s: project.Scene, 
     let fields = ask.fields()
     while fields.next(ask) is .Some(at) {
         let key = at.key_str()
-        if KEPT.any({ x => x == key }) { kept.push("${feature.quoted(key)}:${std.text.from_utf8_lossy(at.value.raw_bytes())}") }
+        if KEPT.any({ x => x == key }) { kept.push("${feature.quoted(key)}:${if key == "things" { things_said(ask, at.value)? } else { std.text.from_utf8_lossy(at.value.raw_bytes()) }}") }
     }
     kept.push("\"actions\":[${std.text.join(script.actions, ",")}]")
     if !script.said.is_empty() { kept.push("\"said\":[${std.text.join(script.said, ",")}]") }

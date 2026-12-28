@@ -56,6 +56,7 @@ export { Versions } from "./versions.js";
 export { versionsHandler } from "./versions-http.js";
 export { voiceHandler } from "./voice-http.js";
 export { projectsHandler } from "./projects-http.js";
+export { Small } from "./small.js";
 export { Sounds } from "./sounds.js";
 export { soundsHandler } from "./sounds-http.js";
 export { chooseFolder, foldersHandler } from "./folders-http.js";

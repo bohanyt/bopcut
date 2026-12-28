@@ -132,6 +132,7 @@ try {
 
 	await part("sizes of texts", async () => {
 		// Bold letters of 10 steps are 40 pixels high in a film of 360; they stand twice as large, which does not count.
+		// The room in a box is given for 15 steps: here it is two thirds of that.
 		const sizes = async (params) => {
 			const words = text("words", 0.5, 1, "GREEN");
 			Object.assign(words.params, { "transform.scaleX": 2, "transform.scaleY": 2, lineHeight: 1.5, ...params });
@@ -140,7 +141,11 @@ try {
 		const box = { "background.enabled": true, "background.color": "#ff0000", "background.paddingX": 30, "background.paddingY": 20 };
 		const [bare, boxed, lined] = [await sizes({ "stroke.outer.width": 0.2 }), await sizes({ ...box, "background.shape": "block" }), await sizes({ ...box, "background.shape": "line" })];
 		const is = ({ out, width }, w, h) => Object.keys(out[0]).length === 0 && Object.keys(out[1]).join() === "words" && Math.abs(out[1].words[0] - width - w) < 0.1 && Math.abs(out[1].words[1] - h) < 0.1;
-		t.check(is(bare, 0, 60) && is(boxed, 60, 100) && is(lined, 60, lined.tall + 40), "it says how large a text of the picture stands, with its box, and leaves out one that is not in it", `${JSON.stringify(bare.out)} for ${bare.width.toFixed(2)} by 60, with a box ${JSON.stringify(boxed.out[1])}, a box for each line ${JSON.stringify(lined.out[1])}`);
+		t.check(is(bare, 0, 60) && is(boxed, 40, 60 + 80 / 3) && is(lined, 40, 60 + 80 / 3), "it says how large a text of the picture stands, with its box, and leaves out one that is not in it", `${JSON.stringify(bare.out)} for ${bare.width.toFixed(2)} by 60, with a box ${JSON.stringify(boxed.out[1])}, a box for each line ${JSON.stringify(lined.out[1])}`);
+		// The place of the clip is the left edge of a text aligned to the left, the right edge of one to the right.
+		const [left, right] = [await sizes({ textAlign: "left" }), await sizes({ ...box, "background.shape": "block", textAlign: "right" })];
+		const stands = ({ middle, width }, share) => Object.keys(middle).join() === "words" && Math.abs(middle.words[0] - width * share) < 0.1 && Math.abs(middle.words[1]) < 0.1;
+		t.check(stands(bare, 0) && stands(left, 0.5) && stands(right, -0.5), "and where its middle is from the place of its clip", JSON.stringify([bare.middle, left.middle, right.middle, bare.width]));
 	});
 
 	await part("the quality of the preview", async () => {
@@ -151,7 +156,7 @@ try {
 		const [full] = out;
 		// A place may be off by the edge of a point of the smaller picture.
 		const off = (one) => Math.max(...["red", "green"].flatMap((what) => one[what].map((share, i) => Math.abs(share - full[what][i]) * one.size[i % 2])));
-		t.check(out.map((one) => one.size.join("x")).join(" ") === "640x360 320x180 160x90 640x360" && out.every((one) => off(one) <= 1.5 && one.off < 6), "a text and its box stand in the same places at each quality", out.map((one) => `${one.name}: ${one.size.join(" by ")}, at most ${off(one).toFixed(2)} of its points off, ${one.off.toFixed(1)} of 255 from the full picture made as small`).join("; "));
+		t.check(out.map((one) => one.size.join("x")).join(" ") === "640x360 320x180 160x90 640x360" && out.every((one) => off(one) <= 1.5 + 1e-6 && one.off < 6), "a text and its box stand in the same places at each quality", out.map((one) => `${one.name}: ${one.size.join(" by ")}, at most ${off(one).toFixed(2)} of its points off, ${one.off.toFixed(1)} of 255 from the full picture made as small`).join("; "));
 		t.check(out.every((one) => JSON.stringify(one.sizes) === JSON.stringify(full.sizes)) && full.sizes.words[0] > 100, "and the text is as large as before for who asks", JSON.stringify(full.sizes));
 		t.check(rest.canvas.join() === "160,90" && rest.still.join() === "640,360" && rest.export.join() === "640,360" && /best/.test(rest.bad), "a still and an export stay full, and a quality that does not exist is refused", JSON.stringify(rest));
 		const slow = await ask("automatic", { text: project({}), files, slow: 130 });
