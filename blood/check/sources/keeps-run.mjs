@@ -46,6 +46,18 @@ await part("opened and closed", async () => {
 	t.check(ITEMS.every((name) => after[name] === 0), "so it is with a graphics device of its own each time", told(after));
 });
 
+await part("another graphics card", async () => {
+	const film = { text: project(), files };
+	for (const [what, wish, cards] of [
+		["a page that hands over its next card while the one before still works", { times: 4, lost: false }, 5],
+		["a card that is lost four times", { times: 4, lost: true }, 5],
+		["closed right when the card is lost", { times: 2, lost: true, midway: true }, 2],
+	]) {
+		const out = await ask("cards", { ...film, ...wish });
+		t.check(out.cards >= cards && Math.max(...out.most) <= 1.5 * out.most[0] && ITEMS.every((name) => out.after[name] === 0), `${what}: nothing stays of any of them`, `${out.cards} cards, ${out.most.join(", ")} textures while it was shown, after closing ${told(out.after)}`);
+	}
+});
+
 await part("a wide project", async () => {
 	const name = (kind, i) => `${kind}-${i}`;
 	const list = [...Array.from({ length: 60 }, (_, i) => ({ id: name("video", i), width: 320, height: 180, silent: true })), ...Array.from({ length: 20 }, (_, i) => ({ id: name("photo", i), width: 3000, height: 2000 })), ...Array.from({ length: 20 }, (_, i) => ({ id: name("sound", i) }))];

@@ -330,6 +330,17 @@ add("own-compound", "own", [{ layer: layer("under") }, { layer: { source: { fram
 add("own-compound-wide", "own", [{ layer: layer("under") }, { layer: { source: { frame: inner }, size: [WIDTH, HEIGHT / 2], blend: "normal", looks: [look({ y: 60, turn: 10, opacity: 0.9 })] } }], { own: true });
 add("own-colour", "own", [{ layer: layer("under") }, { layer: { source: { color: [1, 0.5, 0, 0.5] }, size: [300, 200], blend: "normal", looks: [look({ x: 30.5, y: -100, turn: 33 })] } }], { own: true });
 add("own-crop", "own", [{ layer: layer("under") }, { layer: { source: { name: "over", crop: [0.25, 0.25, 0.5, 0.5] }, size: [270, 480], blend: "normal", looks: [look({ turn: 10 })] } }], { own: true });
+// A mark taken out: the three fills, a box partly outside, one on a part of a picture, on a small turned layer, with others.
+const erase = (settings) => effect("erase", { x: 0.4, y: 0.35, width: 0.3, height: 0.12, fill: "around", ...settings });
+const gone = (name, picture, list, more = {}) => add(`own-erase-${name}`, "own", [{ layer: layer("under") }, { layer: layer(picture, { effects: list, ...more }) }], { own: true });
+for (const fill of ["around", "blur", "pixelate"]) {
+	gone(fill, "scene", [erase({ fill })]);
+	gone(`${fill}-corner`, "scene", [erase({ fill, x: 0.95, y: 0.03 })]);
+	gone(`${fill}-card`, "card", [erase({ fill })], { scaleX: 0.5, scaleY: 0.5, turn: 15 });
+}
+gone("then-grey", "scene", [erase({}), effect("black-white", {})]);
+gone("outside", "scene", [erase({ x: 1.4 })]);
+add("own-erase-crop", "own", [{ layer: layer("under") }, { layer: { source: { name: "over", crop: [0.25, 0.25, 0.5, 0.5] }, size: [270, 480], blend: "normal", looks: [look({ effects: [erase({ x: 0.5, y: 0.5, width: 0.2, height: 0.2 })] })] } }], { own: true });
 add("own-crop-blur", "own", [{ layer: layer("under") }, { layer: { source: { name: "over", crop: [0.25, 0.25, 0.5, 0.5] }, size: [270, 480], blend: "normal", looks: [look({ effects: [effect("blur", { intensity: 10 })] })] } }], { own: true });
 cases.push({ name: "own-gradient", group: "own", own: true, frame: { ...CANVAS, background: "linear-gradient(135deg, #ff0000 0%, #00ff00 50%, #0000ff 100%)", items: [{ layer: layer("shapes") }] } });
 cases.push({ name: "own-round-gradient", group: "own", own: true, frame: { ...CANVAS, background: "radial-gradient(ellipse at 25% 40%, #ff0000 0%, #00ff00 50%, #0000ff 100%)", items: [{ layer: layer("shapes") }] } });

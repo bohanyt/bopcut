@@ -408,6 +408,132 @@ report.sizes = ({ text, files, clip, times, font, content }) =>
 		})(),
 	);
 
+/** Where points of a colour lie in a picture, as shares of it: `[left, top, right, bottom]`. */
+function placeOf({ width, height, data }, isIt) {
+	const box = [width, height, 0, 0];
+	for (let y = 0; y < height; y++)
+		for (let x = 0; x < width; x++) {
+			const i = (y * width + x) * 4;
+			if (!isIt(data[i], data[i + 1], data[i + 2])) continue;
+			box[0] = Math.min(box[0], x);
+			box[1] = Math.min(box[1], y);
+			box[2] = Math.max(box[2], x + 1);
+			box[3] = Math.max(box[3], y + 1);
+		}
+	return [box[0] / width, box[1] / height, box[2] / width, box[3] / height];
+}
+
+/**
+ * One moment at each quality of the preview: the size of the canvas, where the red box and the green letters stand, how
+ * large the text is said to be, and how far the picture is from the full one, made as small. Then a still and an export.
+ */
+report.quality = ({ text, files, seconds, clip, names }) =>
+	limited(
+		(async () => {
+			const canvas = Object.assign(document.createElement("canvas"), { width: 640, height: 360 });
+			const made = openFilm(await module(), text, { files });
+			let last = null;
+			const second = await Show.open({ canvas, film: made, address, told: (one) => one.kind === "picture" && (last = pixels(canvas)) });
+			second.at(seconds);
+			await new Promise((done) => setTimeout(done, 800));
+			const out = [];
+			let whole = null;
+			for (const name of names) {
+				second.quality = name;
+				await new Promise((done) => setTimeout(done, 300));
+				const image = await last;
+				const { width, height, data } = image;
+				if (!whole) {
+					whole = new OffscreenCanvas(width, height);
+					whole.getContext("2d").putImageData(image, 0, 0);
+				}
+				const ink = new OffscreenCanvas(width, height).getContext("2d");
+				ink.imageSmoothingQuality = "high";
+				ink.drawImage(whole, 0, 0, width, height);
+				const same = ink.getImageData(0, 0, width, height).data;
+				let off = 0;
+				for (let i = 0; i < data.length; i++) off += Math.abs(data[i] - same[i]);
+				await kept(`quality-${name}.png`, await pngOf(await createImageBitmap(image)));
+				out.push({
+					name,
+					size: [canvas.width, canvas.height],
+					red: placeOf(image, (r, g, b) => r > 150 && g < 90 && b < 90),
+					green: placeOf(image, (r, g, b) => g > 150 && r < 100 && b < 100),
+					sizes: second.textSizes([clip]),
+					off: off / (width * height * 3),
+				});
+			}
+			let bad = "";
+			try {
+				second.quality = "best";
+			} catch (e) {
+				bad = e.message;
+			}
+			second.quality = "quarter";
+			const still = await second.still({ seconds });
+			const film = await second.export({ from: 0, to: 0.2, sound: false });
+			await kept("quality.mp4", film.bytes);
+			const { size } = await framesOf("out/quality.mp4", [0.05]);
+			const canvasSize = [canvas.width, canvas.height];
+			second.close();
+			made.close();
+			return { out, bad, still: [still.width, still.height], export: size, canvas: canvasSize };
+		})(),
+	);
+
+/** Plays with "automatic" while each picture costs `slow` milliseconds at the full size, and less with fewer pixels. */
+report.automatic = ({ text, files, slow }) =>
+	limited(
+		(async () => {
+			const canvas = Object.assign(document.createElement("canvas"), { width: 640, height: 360 });
+			const made = openFilm(await module(), text, { files });
+			const shares = [];
+			let second = null;
+			second = await Show.open({
+				canvas,
+				film: made,
+				address,
+				quality: "automatic",
+				told: ({ kind }) => {
+					if (kind !== "picture" || !second?.playing) return;
+					if (shares.at(-1) !== second.share) shares.push(second.share);
+					const until = performance.now() + slow * (canvas.width / 640) ** 2;
+					while (performance.now() < until);
+				},
+			});
+			second.at(0);
+			await new Promise((done) => setTimeout(done, 500));
+			const before = canvas.width;
+			await second.play(0);
+			while (second.time < 2.6) await new Promise((done) => setTimeout(done, 20));
+			const during = canvas.width;
+			second.stop();
+			const after = canvas.width;
+			second.close();
+			made.close();
+			return { shares, before, during, after };
+		})(),
+	);
+
+/** Frames saved as files, and what the browser finds in them. */
+report.save = ({ seconds, wishes }) =>
+	limited(
+		(async () => {
+			const out = [];
+			for (const wish of wishes) {
+				const { bytes, ...said } = await show.save({ seconds, ...wish });
+				const image = await createImageBitmap(new Blob([bytes], { type: said.type }));
+				const read = seen(image);
+				await kept(`saved-${out.length}.${said.type.slice(6)}`, bytes);
+				out.push({ ...said, head: [...bytes.subarray(0, 3)], found: [image.width, image.height], n: read.n, green: read.green / (image.width * image.height) });
+				image.close();
+			}
+			const refused = [];
+			for (const wrong of [{ type: "tiff" }, { width: 100000 }]) await show.save(wrong).catch((e) => refused.push(e.message));
+			return { out, refused };
+		})(),
+	);
+
 report.close = () => {
 	show.close();
 	film.close();
