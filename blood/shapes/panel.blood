@@ -62,7 +62,7 @@ priv fn settings_parts(mut sheet: animation.Sheet, p: project.Project, s: projec
     if kind.is_empty() { return }
     let deep = [x.key.clone() for x in settings_for(kind) if DEEP.any({ key => key == x.key })]
     if deep.is_empty() { return }
-    sheet.fold("more", "More", "Lainnya", false)
+    sheet.fold("more", "More settings", "Pengaturan lain", false)
     for x in settings_for(kind) { if deep.contains(x.key) { one_part(mut sheet, p, s, ids, kind, x, at) } }
     sheet.fold_ends()
 }
@@ -93,8 +93,8 @@ priv fn named(key: str) -> (str, str) {
     match key {
         "color" => ("Color", "Warna"),
         "dash" => ("Dashes", "Putus-putus"),
-        "sides" => ("Sides", "Jumlah sisi"),
-        "points" => ("Points", "Jumlah ujung"),
+        "sides" => ("Number of sides", "Jumlah sisi"),
+        "points" => ("Number of points", "Jumlah ujung"),
         "depth" => ("Depth", "Kedalaman"),
         "drawTime" => ("Draws itself on, seconds", "Tergambar sendiri, detik"),
         "roughness" => ("Roughness", "Kasar"),
@@ -114,26 +114,22 @@ priv fn named(key: str) -> (str, str) {
 
 priv fn choice_said(word: str) -> (str, str) {
     match word {
-        "inside" => ("Inside", "Di dalam"),
+        "inside" => ("Inside the edge", "Di dalam tepi"),
         "center" => ("On the edge", "Di tepi"),
-        "outside" => ("Outside", "Di luar"),
+        "outside" => ("Outside the edge", "Di luar tepi"),
         "round" => ("Round", "Bulat"),
         "butt" => ("Flat", "Datar"),
-        "square" => ("Square", "Kotak"),
+        "square" => ("Squared off", "Kotak"),
         "miter" => ("Sharp", "Tajam"),
         "bevel" => ("Cut", "Terpotong"),
         "open" => ("Open", "Terbuka"),
         "filled" => ("Filled", "Penuh"),
         "none" => ("None", "Tidak ada"),
-        "rectangle" => ("Rectangle", "Persegi"),
-        "ellipse" => ("Ellipse", "Elips"),
-        "polygon" => ("Polygon", "Segi banyak"),
-        "star" => ("Star", "Bintang"),
         "both" => ("Both", "Keduanya"),
         "left" => ("Left", "Kiri"),
         "right" => ("Right", "Kanan"),
         "focus" => ("To the middle", "Ke tengah"),
         "straight" => ("Straight", "Lurus"),
-        _ => (word.clone(), word.clone()),
+        _ => if form_named(word) is .Some(i) { (FORMS[i].en.clone(), FORMS[i].id.clone()) } else { (word.clone(), word.clone()) },
     }
 }

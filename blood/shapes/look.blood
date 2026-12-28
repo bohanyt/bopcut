@@ -112,7 +112,7 @@ priv fn line_of(kind: str, params: project.Params) -> f64 {
 /// How a new shape looks before the message says more.
 priv fn first_look(a: Asked, shorter: f64) -> project.Params {
     let out = project.Params.new()
-    let kind = a.kind()
+    let kind = kind_asked(a)
     let line = usual_line(shorter, a.by_hand)
     if is_closed(kind) {
         if FORMS[a.form].outline {

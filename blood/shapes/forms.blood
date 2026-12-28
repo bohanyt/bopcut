@@ -45,8 +45,8 @@ priv const ALSO: [(str, str); 8] = [("rect", "rectangle"), ("square", "rectangle
 priv struct Asked { form: u64, by_hand: bool }
 
 priv fn form_named(name: str) -> Option<u64> {
-    let word = name
-    for x in ALSO { if x.0 == name { word = x.1 } }
+    let word = name.clone()
+    for x in ALSO { if x.0 == name { word = x.1.clone() } }
     FORMS.find_index({ x => x.name == word })
 }
 
@@ -59,8 +59,8 @@ priv fn asked_form(ask: std.json.DocNode) -> Asked fails { animation.Stop } {
     let name = animation.field_text(ask, "kind")? ?? fail animation.stop("${ASK_KIND} There are: ${form_names()}.")
     let by_hand = animation.flag_in(ask, "hand")? ?? false
     let plain = name.trim().lower()
-    if std.text.strip_prefix(plain, "hand-") is .Some(rest) {
-        plain = rest.clone()
+    if animation.after_word(plain, "hand-") is .Some(rest) {
+        plain = rest
         by_hand = true
     }
     let form = form_named(plain) ?? fail animation.stop("There is no shape \"${name}\". Send one of: ${form_names()}.")
@@ -68,7 +68,8 @@ priv fn asked_form(ask: std.json.DocNode) -> Asked fails { animation.Stop } {
     Asked { form, by_hand: by_hand || FORMS[form].name == "brackets" }
 }
 
-priv fn Asked.kind(a: Asked) -> str { if a.by_hand { FORMS[a.form].hand.clone() } else { FORMS[a.form].kind.clone() } }
+/// What the project calls it.
+priv fn kind_asked(a: Asked) -> str { if a.by_hand { FORMS[a.form].hand.clone() } else { FORMS[a.form].kind.clone() } }
 
 /// The kinds of the project that go from one point to another.
 priv fn is_pointer(kind: str) -> bool { kind == "arrow" || kind == "hand-arrow" || kind == "line" }

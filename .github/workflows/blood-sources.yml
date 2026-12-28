@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["text","pictures","video","cutout","colours","sound","export","formats","look","show","letgo","server","keeps","long","light","hour","process"]') }}
+        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["text","pictures","video","cutout","colours","sound","export","formats","look","show","shapes","letgo","server","keeps","long","light","hour","process"]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -67,12 +67,14 @@ jobs:
 
       # Frames and sounds of whole projects come from the module of `reel`, as they will in the page.
       - name: Build the module
-        if: contains(fromJSON('["cutout","formats","look","show","letgo","server","keeps","long","light","hour","process"]'), matrix.part)
+        if: contains(fromJSON('["cutout","formats","look","show","shapes","letgo","server","keeps","long","light","hour","process"]'), matrix.part)
         run: |
           sh ../install-compiler.sh "$RUNNER_TEMP/blood"
           export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"
           cd ../..
           blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o "$SCRATCH/core.wasm"
+          # What the messages of an agent do to a project.
+          if [ "${{ matrix.part }}" = shapes ]; then blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o "$SCRATCH/project.wasm"; fi
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db
 

@@ -535,6 +535,65 @@ report.save = ({ seconds, wishes }) =>
 		})(),
 	);
 
+/**
+ * Where things of one colour are, as [left, top, right, bottom] in points of the picture, or null: in stills, on the
+ * canvas of the preview and in an exported film. The stills are kept as `<name>-<n>.png`.
+ */
+report.spots = ({ times, colours, name, exported = false }) =>
+	limited(
+		(async () => {
+			const boxes = ({ width, height, data }) =>
+				Object.fromEntries(
+					Object.entries(colours).map(([key, [r, g, b]]) => {
+						let box = null;
+						for (let y = 0; y < height; y++)
+							for (let x = 0; x < width; x++) {
+								const i = (y * width + x) * 4;
+								if (Math.abs(data[i] - r) > 60 || Math.abs(data[i + 1] - g) > 60 || Math.abs(data[i + 2] - b) > 60) continue;
+								box = box ? [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x + 1), Math.max(box[3], y + 1)] : [x, y, x + 1, y + 1];
+							}
+						return [key, box];
+					}),
+				);
+			const flat = (image) => {
+				const ink = new OffscreenCanvas(image.displayWidth ?? image.width, image.displayHeight ?? image.height).getContext("2d");
+				ink.drawImage(image, 0, 0);
+				return ink.getImageData(0, 0, ink.canvas.width, ink.canvas.height);
+			};
+			const out = { stills: [], canvas: [], film: [], notes: [] };
+			for (const seconds of times) {
+				const image = await show.still({ seconds });
+				await kept(`${name}-${out.stills.length + 1}.png`, await pngOf(image));
+				out.stills.push(boxes(flat(image)));
+				image.close();
+				let last = null;
+				listen = (one) => one.kind === "picture" && (last = pixels(canvas));
+				show.at(seconds);
+				const until = performance.now() + 400;
+				while (performance.now() < until) await new Promise((done) => setTimeout(done, 20));
+				listen = () => {};
+				out.canvas.push(last ? boxes(await last) : null);
+			}
+			if (exported) {
+				const made = await show.export({ sound: false });
+				await kept(`${name}.mp4`, made.bytes);
+				const videos = new Videos({ address, exact: true });
+				for (const seconds of times) {
+					let source = null;
+					for (let round = 0; round < 4 && !source; round++) {
+						videos.begin();
+						source = videos.frame("a", `out/${name}.mp4`, Math.round(seconds * TICKS));
+						if (!source) await videos.settled(8000);
+					}
+					out.film.push(source ? boxes(flat(source.image)) : null);
+				}
+				videos.close();
+			}
+			out.notes = show.notes;
+			return out;
+		})(),
+	);
+
 report.close = () => {
 	show.close();
 	film.close();

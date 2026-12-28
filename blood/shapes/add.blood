@@ -9,7 +9,7 @@ priv const HIT_TIME: f64 = 0.8
 
 priv fn add_shape(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     let asked = asked_form(ask)?
-    let kind = asked.kind()
+    let kind = kind_asked(asked)
     let form = asked.form
     let c = project.Clip { id: "", content: .Graphic(kind.clone()), name: FORMS[form].en.clone() }
     let frame = frame_in(ask, p)?
@@ -144,14 +144,15 @@ priv fn put_notes(mut v: feature.Values, notes: Vec<str>) { if !notes.is_empty()
 /// The track of shapes right above the clip, so that nothing it was under before covers the shape: one with room, or
 /// a new one.
 priv fn track_for(s: project.Scene, on: str, c: project.Clip) -> timeline.Where {
-    let own = s.track_of(on) ?? return .Auto
+    let its_track = s.track_of(on) ?? return .Auto
+    let own = its_track.to_owned()
     let above = s.tracks.overlay.find_index({ t => t.id == own }) ?? return .Auto
     for i in 0..above {
         let t = s.tracks.overlay[above - 1 - i]
         if t.kind != .Graphic || t.locked { continue }
         if !t.clips.any({ x => x.start < c.end() && c.start < x.end() }) { return .On(t.id.clone()) }
     }
-    .New(.Before(own.clone()))
+    .New(.Before(own))
 }
 
 /// The first of "shape-1", "shape-2" and so on that nobody has.
