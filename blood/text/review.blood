@@ -1,0 +1,166 @@
+/// The words of the captions for whoever puts them right: when each is said, and which ones may be misheard. How sure
+/// the model was is kept with the words of the file, so a word that was changed is no longer in question.
+namespace text
+
+/// A word the model was no surer of than this may be another one: measured, `check/speech`.
+priv const DOUBT: f64 = 0.5
+/// The word of a caption and that of the file are said this close to each other, in seconds.
+priv const NEARBY: f64 = 0.3
+/// So many words in question an agent gets in one answer.
+priv const MOST_DOUBTS: u64 = 60
+
+/// A word of a file as it was heard: when, in seconds of the file, and how sure the model was, from 0 to 1.
+priv struct Heard { key: str, start: f64, end: f64, sure: f64 }
+priv struct HeardFile { file: str, words: Vec<Heard> }
+
+/// The words of a list that say how sure the model was, as `["so",0.5,0.8,0.41]`, in the order of the list.
+priv fn sure_words(list: std.json.DocNode) -> Vec<Heard> {
+    let out: Vec<Heard> = []
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(w) {
+        if !w.is_array() { continue }
+        let said: Option<str> = if w.at(0) is .Some(x) { x.as_str() } else { .None }
+        let from: Option<f64> = if w.at(1) is .Some(x) { x.as_f64() } else { .None }
+        let to: Option<f64> = if w.at(2) is .Some(x) { x.as_f64() } else { .None }
+        let chance: Option<f64> = if w.at(3) is .Some(x) { x.as_f64() } else { .None }
+        let text = said ?? continue
+        let start = from ?? continue
+        let end = to ?? continue
+        let sure = chance ?? continue
+        out.push(Heard { key: key_of(text.trim()), start, end, sure })
+    }
+    out
+}
+
+/// How sure the model was of `key`, said around `from` to `to`. None when it did not say, or wrote another word there.
+priv fn sure_of(all: Vec<Heard>, key: str, from: f64, to: f64) -> Option<f64> {
+    // The first one that ends late enough: they are in the order of time.
+    let low: u64 = 0
+    let high = all.len()
+    while low < high {
+        let middle = (low + high) / 2
+        if all[middle].end < from - NEARBY { low = middle + 1 } else { high = middle }
+    }
+    let best: Option<f64> = .None
+    let far = NEARBY * 2.0
+    for i in low..all.len() {
+        if all[i].start > to + NEARBY { break }
+        if all[i].key != key { continue }
+        let off = std.f64.abs((all[i].start + all[i].end - from - to) / 2.0)
+        if off < far { far = off; best = .Some(all[i].sure) }
+    }
+    best
+}
+
+/// Reads: how many words the captions have and which may be misheard. With `"all":true` each word as
+/// `[number, text, start, end, in question]`, in seconds of the timeline: for the page.
+priv fn review(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "clip track all words", false)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let every = field_flag(ask, "all")? ?? false
+    let ids = texts_of(ask, s)?
+    let files: Vec<HeardFile> = []
+    let rows: Vec<str> = []
+    let lines: Vec<str> = []
+    let count: u64 = 0
+    let unsure: u64 = 0
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        if c.hidden { continue }
+        let .Text(.Some(caption)) = c.content else { continue }
+        let which: Option<u64> = .None
+        let owner: str = "${c.links.caption_of ?? ""}"
+        if s.clip(owner) is .Some(voice) { if !timeline.is_backwards(voice) && voice.media() is .Some(file) { which = file_heard(ask, mut files, "${file}") } }
+        let zero = c.start.sub(c.trim_start)
+        let said: Vec<str> = []
+        let doubts: Vec<str> = []
+        for i in 0..caption.words.len() {
+            let w = caption.words[i].clone()
+            let from = zero.add(tempo.Time.seconds(w.start))
+            let to = zero.add(tempo.Time.seconds(w.end))
+            if to <= c.start || from >= c.end() { continue }
+            count += 1
+            let sure: Option<f64> = .None
+            if which is .Some(k) {
+                if s.clip(owner) is .Some(voice) { sure = sure_of(files[k].words, key_of(w.text), timeline.media_time(voice, from).to_seconds(), timeline.media_time(voice, to).to_seconds()) }
+            }
+            let is_unsure = (sure ?? 1.0) <= DOUBT
+            if is_unsure {
+                unsure += 1
+                doubts.push("${i + 1} ${feature.quoted(w.text)}")
+            }
+            if every { said.push("[${i + 1},${feature.quoted(w.text)},${num(from.max(c.start).to_seconds())},${num(to.min(c.end()).to_seconds())},${if is_unsure { "1" } else { "0" }}]") }
+        }
+        if every {
+            let row = feature.Values.new()
+            row.text("clip", id)
+            row.json("words", "[${std.text.join(said, ",")}]")
+            rows.push(row.done())
+        }
+        if !doubts.is_empty() && lines.len() < MOST_DOUBTS { lines.push("${id} at ${sec(c.start)} s: ${std.text.join(doubts, ", ")} in ${feature.quoted(words_text(c))}") }
+    }
+    let v = feature.Values.new()
+    v.count("words", count)
+    v.count("unsure", unsure)
+    if every {
+        v.json("captions", "[${std.text.join(rows, ",")}]")
+        return feature.says(v)
+    }
+    if lines.is_empty() { return .Says { values: v.done(), text: "No word here is in question." } }
+    lines.push("Put one right with {\"do\":\"text.fix\",\"clip\":\"${ids[0]}\",\"word\":1,\"text\":\"…\"}.")
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+/// The place in `files` of the words of `file`, which are read once.
+priv fn file_heard(ask: std.json.DocNode, mut files: Vec<HeardFile>, file: str) -> Option<u64> {
+    if files.find_index({ x => x.file == file }) is .Some(i) { return .Some(i) }
+    let said = ask.get("words") ?? return .None
+    if !said.is_object() { return .None }
+    let list = said.get(file) ?? return .None
+    files.push(HeardFile { file: file.clone(), words: sure_words(list) })
+    .Some(files.len() - 1)
+}
+
+/// Another word for the one with this number in the text, counted from 1. It takes the time of the old one, two share it,
+/// and with none the word is gone.
+priv fn write_word(mut c: project.Clip, which: u64, given: str) -> bool {
+    let text = words_text(c)
+    let count: u64 = 0
+    let found = false
+    let lines: Vec<str> = []
+    for line in std.text.split(text, "\n") {
+        let row: Vec<str> = []
+        for word in std.text.split_whitespace(line) {
+            count += 1
+            if count != which { row.push(word.clone()); continue }
+            found = true
+            if !given.is_empty() { row.push(given.clone()) }
+        }
+        if !row.is_empty() { lines.push(std.text.join(row, " ")) }
+    }
+    if !found || lines.is_empty() { return false }
+    let after = std.text.join(lines, "\n")
+    let own: Option<project.Caption> = if c.content is .Text(.Some(caption)) { .Some(caption.clone()) } else { .None }
+    if own is .Some(caption) {
+        // A caption whose text was changed elsewhere has other words than it says.
+        if caption.words.len() != count { say(mut c, after); return true }
+        let out: Vec<project.Word> = []
+        for i in 0..caption.words.len() {
+            let w = caption.words[i].clone()
+            if i + 1 != which { out.push(w); continue }
+            let parts = std.text.split_whitespace(given)
+            let each = (w.end - w.start) / std.num.max(parts.len(), 1).to_f64()
+            for k in 0..parts.len() {
+                let start = w.start + each * k.to_f64()
+                out.push(project.Word { text: parts[k].clone(), start, end: start + each, highlight: w.highlight, approximate: w.approximate || parts.len() > 1 })
+            }
+        }
+        let new = caption.clone()
+        new.words = move out
+        new.approximate = caption.approximate || new.words.any({ w => w.approximate })
+        c.content = .Text(.Some(move new))
+    }
+    c.params.set("content", .Text(after))
+    true
+}

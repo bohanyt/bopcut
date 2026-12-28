@@ -17,7 +17,6 @@ priv struct Setting {
 priv fn setting_for(c: project.Clip, key: str) -> Option<Setting> {
     if key.starts_with("transform.") || key == "opacity" { return placing(key) }
     if key.starts_with("part.") || key.starts_with("hold.") { return part_setting(key) }
-    if key.starts_with("held.") { return held_setting(key) }
     if key == "motionBlur" { return .Some(Setting { name: key.clone(), key: key.clone(), path: key.clone(), rest: .Flag(false), moves: false }) }
     let found: Option<Setting> = .None
     match c.content {
@@ -25,38 +24,9 @@ priv fn setting_for(c: project.Clip, key: str) -> Option<Setting> {
         .Image(_) | .Text(_) | .Video(_) => picture.each_setting(.Model, "") { x => if x.key == key { found = .Some(Setting { name: key.clone(), key: key.clone(), path: key.clone(), rest: x.rest.clone(), limits: x.limits, moves: is_moving(x.rest) }) } },
         _ => {}
     }
-    if found.is_none() { if c.content is .Graphic(kind) { return newer_setting(kind, key) } }
+    // How it is held by hand: one value for the whole clip.
+    if found.is_none() { picture.each_setting(.Held, "") { x => if x.key == key { found = .Some(Setting { name: key.clone(), key: key.clone(), path: key.clone(), rest: x.rest.clone(), limits: x.limits, moves: false }) } } }
     found
-}
-
-/// Light from a photo and wet floors, for as long as `picture` does not list them.
-priv fn newer_setting(kind: str, key: str) -> Option<Setting> {
-    let share = picture.Limits { min: 0.0, max: 1.0 }
-    let limits = picture.Limits.NONE
-    let rest: project.Value = match key {
-        "mediaId" if kind == LIGHT || kind == GROUND => .Text(""),
-        "lightTurn" if kind == LIGHT => { limits = picture.Limits { min: -3600.0, max: 3600.0 }; .Number(0.0) }
-        "lightShown" if kind == LIGHT => .Flag(false),
-        "groundWet" | "groundPuddles" if kind == GROUND => { limits = share; .Number(0.0) }
-        "groundPuddleSize" if kind == GROUND => { limits = picture.Limits { min: 10.0, max: 100000.0 }; .Number(600.0) }
-        _ => return .None,
-    }
-    let moves = is_moving(rest)
-    .Some(Setting { name: key.clone(), key: key.clone(), path: std.text.join(["params", key.clone()], "."), rest: move rest, limits, moves })
-}
-
-/// How a camera, or anything else that is seen, is held by hand. One value for the whole clip.
-priv fn held_setting(key: str) -> Option<Setting> {
-    let limits = picture.Limits.NONE
-    let rest: project.Value = match key {
-        "held.like" => .Text("none"),
-        "held.curve" => .Text(""),
-        "held.start" => { limits = picture.Limits { min: -1000000.0, max: 1000000.0 }; .Number(0.0) }
-        "held.strength" => { limits = picture.Limits { min: 0.0, max: 2.0 }; .Number(1.0) }
-        "held.smooth" => { limits = picture.Limits { min: 0.0, max: 1.0 }; .Number(0.0) }
-        _ => return .None,
-    }
-    .Some(Setting { name: key.clone(), key: key.clone(), path: key.clone(), rest: move rest, limits, moves: false })
 }
 
 /// Numbers and colors move. A choice stays the same for the whole clip.

@@ -2,7 +2,7 @@
 namespace model
 
 /// A word that is heard, in seconds of a scene.
-priv struct Heard { text: str, start: tempo.Time }
+priv struct Heard { text: str, start: tempo.Time, end: tempo.Time }
 
 /// The words of the captions of a scene, and of the timelines that show it, in their order.
 priv fn heard_in(p: project.Project, scene: str) -> Vec<Heard> {
@@ -25,11 +25,13 @@ priv fn put_heard(mut out: Vec<Heard>, s: project.Scene, through: Option<project
         for w in caption.words {
             let time = zero.add(tempo.Time.seconds(w.start))
             if time < c.start || time >= c.end() { continue }
+            let end = zero.add(tempo.Time.seconds(w.end)).min(c.end()).max(time)
             if through is .Some(k) {
                 if time < k.start || time >= k.end() { continue }
+                end = picture.source_time(k, end.min(k.end()))
                 time = picture.source_time(k, time)
             }
-            out.push(Heard { text: bare(w.text), start: time })
+            out.push(Heard { text: bare(w.text), start: time, end })
         }
     }
 }

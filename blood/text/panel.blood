@@ -126,6 +126,11 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene) {
     let has = !in_time(s, { c => is_caption(c) }).is_empty()
     let make = if has { sheet.say("Make captions again", "Buat ulang caption") } else { sheet.say("Add captions", "Buat caption") }
     sheet.button("caption", make, !in_time(s, { c => is_heard(c) && !c.hidden }).is_empty())
+    if has {
+        let look = sheet.say("Check the words", "Cek kata-katanya")
+        sheet.button("review", look, true)
+    }
+    listen_parts(mut sheet, p, s)
     if has { count_part(mut sheet, s, in_time(s, { c => is_caption(c) })) }
     sheet.title("styles", "Text styles", "Gaya teks")
     style_parts(mut sheet, p, "")
@@ -141,6 +146,53 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene) {
         sheet.button("forget:${name}", label, true)
     }
     sheet.put("end", "end", "", feature.Values.new())
+}
+
+/// The languages of the list by their own names, those spoken most where this editor is used first. A project can have
+/// any other.
+priv const SPOKEN: [(str, str); 13] = [
+    ("id", "Bahasa Indonesia"),
+    ("en", "English (US, UK)"),
+    ("jv", "Basa Jawa"),
+    ("su", "Basa Sunda"),
+    ("ms", "Bahasa Melayu"),
+    ("tl", "Wikang Filipino"),
+    ("ja", "日本語"),
+    ("ko", "한국어"),
+    ("zh", "中文"),
+    ("es", "Español"),
+    ("pt", "Português"),
+    ("ar", "العربية"),
+    ("hi", "हिन्दी"),
+]
+
+/// The language that is spoken, names as they are to be written, and which files are listened to when there is something to choose.
+priv fn listen_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
+    let doc = std.json.Doc.parse("{}") catch { _bad => return }
+    let all = sources_of(doc.root(), p, s, sounding(s), false)
+    if all.is_empty() { return }
+    let now = p.data.text(SPOKEN_IN) ?? "auto"
+    let items: Vec<Item> = [Item { key: "auto", en: "Find it", id: "Cari sendiri" }]
+    for x in SPOKEN { items.push(Item { key: x.0.clone(), en: x.1.clone(), id: x.1.clone() }) }
+    if !items.any({ x => x.key == now }) { items.push(Item { key: now.clone(), en: now.clone(), id: now.clone() }) }
+    let label = sheet.say("Spoken language", "Bahasa ucapan")
+    sheet.choice("language", label, now, items, false)
+    let names = sheet.say("Names and special words", "Nama dan kata khusus")
+    sheet.put("field", "names", names, with_side(std.text.join(own_names(p), ", ")))
+    if !has_choice(all) { return }
+    let more = sheet.say("Listen to", "Dengarkan")
+    sheet.put("more", "listen", more, feature.Values.new())
+    let out = left_out(p, all, [])
+    for i in 0..std.num.min(all.len(), 40) { sheet.toggle("listen:${all[i].file}", played_name(s, all[i].file), !out[i]) }
+    sheet.put("end", "listened", "", feature.Values.new())
+}
+
+/// What a file is called on the timeline.
+priv fn played_name(s: project.Scene, file: str) -> str {
+    for id in in_time(s, { c => c.media() == .Some(file) }) {
+        if s.clip(id) is .Some(c) { if !c.name.is_empty() { return c.name.clone() } }
+    }
+    file.clone()
 }
 
 priv fn count_part(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {

@@ -57,7 +57,9 @@ priv fn is_caption(c: project.Clip) -> bool {
     }
 }
 
+/// Whether somebody can be heard speaking in this clip. Speech that plays backwards has no words.
 priv fn is_heard(c: project.Clip) -> bool {
+    if timeline.is_backwards(c) { return false }
     match c.content {
         .Video(_) => c.source_audio,
         .Sound(_) => true,
