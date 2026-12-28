@@ -27,12 +27,14 @@ priv fn look_at(t: project.Track, place: project.TrackPlace, files: Map<str, Med
     let until: Vec<i64> = []
     let last: i64 = 0
     let films = false
+    let sounds = false
     for i in order {
         last = std.num.max(last, t.clips[i].end().ticks)
         until.push(last)
         if film_in(files, t.clips[i]).is_some() { films = true }
+        if is_sounding(files, t.clips[i]) { sounds = true }
     }
-    Row { id: t.id.clone(), place, height: if films { th.film_row_h } else { th.row_h }, order, until, seen: t.changed }
+    Row { id: t.id.clone(), place, height: if films { th.film_row_h } else if sounds { th.sound_row_h } else { th.row_h }, order, until, seen: t.changed }
 }
 
 /// Brings the rows in line with the open scene. Only tracks that changed are looked at, or all when `all`.

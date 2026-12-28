@@ -122,6 +122,13 @@ pub struct Editor {
     /// What the sounds say for the timeline, and of which state of the project, see `heard.blood`.
     pub heard: Heard = Heard.none()
     heard_for: str = ""
+    /// The drawings of the sound of the clips in view, see `waves.blood`: by the clip, for which opened scene, and how
+    /// far the numbers of their pictures, the drawings and what the page knows of them have come.
+    pub waves: Map<str, Wave> = Map.new()
+    waves_of: str = ""
+    next_wave: u64 = 0
+    wave_serial: u64 = 0
+    waves_told: u64 = 0
     /// What the page told of the world outside the project, see `wants.blood`.
     known: Map<str, str> = Map.new()
     settings_tab: str = ""
@@ -213,6 +220,7 @@ pub fn Editor.resize(mut s: Editor, width: f32, height: f32) {
     s.width = width
     s.height = height
     s.down = std.num.clamp(s.down, 0.0, s.most_down())
+    s.follow_waves()
 }
 
 pub fn Editor.pps(s: Editor) -> f32 { ZOOM[s.zoom] }

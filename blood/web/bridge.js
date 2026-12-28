@@ -276,6 +276,7 @@ function step(now, kind = 0, mods = 0, a = 0, b = 0) {
 	try {
 		frame = whole(inner.step(now, kind, mods, a, b), now);
 		keep();
+		frame = lookFirst(frame, now);
 	} catch (error) {
 		if (!isTrap(error)) throw error;
 		startAgain(error, kind !== 0 && kind !== EV.resize);
@@ -286,6 +287,13 @@ function step(now, kind = 0, mods = 0, a = 0, b = 0) {
 	// After the host has painted: the frame's bytes are gone with the next call into the module.
 	queueMicrotask(() => tellListeners(frame));
 	return frame;
+}
+
+/** Lets everybody fetch what the frame needs (`beforeDraw`). */
+function lookFirst(frame, now) {
+	for (const look of lookers) look();
+	// The memory of the module may have grown and moved, and the frame went with the old one.
+	return frame.count && !frame.quads.length ? whole(inner.step(now), now) : frame;
 }
 
 /**
@@ -438,7 +446,7 @@ export function stepAlone(...event) {
 	const frame = guarded(() => {
 		const drawn = whole(inner.step(now, ...event), now);
 		keep();
-		return drawn;
+		return lookFirst(drawn, now);
 	}, true);
 	if (frame) queueMicrotask(() => tellListeners(frame));
 	return frame;
@@ -460,6 +468,12 @@ export const ready = () => !!inner && !inner.dead && !broken && !starting;
 export function onFrame(listener) {
 	listeners.add(listener);
 }
+
+/** Calls `look()` after every step, before its frame is drawn: what that needs from the module can be fetched there. */
+export function beforeDraw(look) {
+	lookers.add(look);
+}
+const lookers = new Set();
 
 /** Sends one `News` (editor/news.blood) and draws the result. False when it made no sense. */
 export function send(news) {
@@ -602,6 +616,8 @@ function filmIn(window, own, id, ask, now) {
 		},
 		frame: (ticks, at, cells) => ask(() => own.frame_surface(id, ticks, at, cells)),
 		sounds: (from, to, at, cells) => ask(() => own.sounds_surface(id, from, to, at, cells)),
+		/** The drawings of sound on the timeline that are new, as sounds (editor/waves.blood). */
+		waves: (at, cells) => ask(() => own.waves_surface(id, at, cells)),
 		again: () => ask(() => own.again_surface(id)),
 		/** What the project does not know of its files, see `FileFacts` in editor/film.blood. */
 		files(list) {

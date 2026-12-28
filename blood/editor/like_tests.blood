@@ -71,3 +71,35 @@ test "it says why nothing can be pasted" {
     p.gives("\"look\"")
     assert p.app.note.contains("locked") && p.number(2, "opacity") == -1.0
 }
+
+priv fn mask(id: str, kind: str) -> project.Mask { project.Mask { id: id.clone(), kind: kind.clone(), mode: .None, params: project.Params.new() } }
+
+/// The clip c1 with the masks m0 and m1 of which the second one moves, and c2 with these.
+fn masked(on_other: Vec<project.Mask>) -> Page {
+    let clips: Vec<str> = [clip_json(1, "A", video("m1"), 0, 4000), clip_json(2, "B", video("m2"), 4000, 4000)]
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [], track_json("m", "", "video", clips), [])]))
+    let keys: Vec<project.Keyframe> = [
+        project.Keyframe { id: "k1", time: tempo.Time.seconds(0.0), value: .Number(-0.4), segment: .Some("linear") },
+        project.Keyframe { id: "k2", time: tempo.Time.seconds(2.0), value: .Number(0.4), segment: .Some("linear") },
+    ]
+    p.app.work.project.scenes[0].tracks.main.clips[0].masks = [mask("m0", "rectangle"), mask("m1", "ellipse")]
+    p.app.work.project.scenes[0].tracks.main.clips[0].animations = [project.Animation { path: "masks.m1.params.centerX", channels: .One(project.Channel { keys: move keys }) }]
+    p.app.work.project.scenes[0].tracks.main.clips[1].masks = on_other.clone()
+    p.redraw()
+    p.press(clip(0, 1))
+    p.letter('c', CTRL)
+    p.press(clip(0, 2))
+    p.letter('v', CTRL_SHIFT)
+    p.tell(r#"{"kind":"like","what":["keys"]}"#)
+    p
+}
+
+test "the keyframes of a mask go to the mask of the same shape, and to no other" {
+    let p = masked([mask("x5", "ellipse"), mask("x6", "ellipse")])
+    let c = p.app.scene().clip("c2") ?? { assert false; return }
+    assert c.animations.len() == 1 && c.animations[0].path == "masks.x5.params.centerX" && c.masks.len() == 2
+    assert c.animations[0].channels is .One(one) && one.keys.len() == 2
+    let other = masked([mask("x5", "rectangle")])
+    let same = other.app.scene().clip("c2") ?? { assert false; return }
+    assert same.animations.is_empty() && same.masks.len() == 1
+}

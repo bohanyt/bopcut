@@ -137,7 +137,20 @@ export default async function (first, check, { steps }) {
 		await play();
 		await page.wait(1000);
 		equal(await part("meter:comp").getAttribute("aria-valuenow"), "0.0", "the silent one");
+		// The clip shows the one that plays.
+		const inks = async (name) => {
+			const at = await page.look(name);
+			const { x, y, width, height } = await page.clip("Recording");
+			const [low, high] = [await at(x + width * 0.7, y + height - 3), await at(x + width * 0.7, y + height - 9)];
+			return Math.max(...low.map((c, k) => Math.abs(c - high[k]))) < 12 ? "loud" : "silent";
+		};
+		equal(await inks("track-1"), "silent", "the drawing of the first");
 		await part("plays").locator("select").selectOption("2");
+		// No file is begun while it plays.
+		await page.key("Space");
+		await page.settle();
+		equal(await inks("track-2"), "loud", "the drawing of the second");
+		await play();
 		await shows("meter:comp", (now) => now > 12, "the second one is not heard");
 		await page.key("Space");
 		await shows("meter:comp", (now) => now === 0, "nothing plays, and it takes away");

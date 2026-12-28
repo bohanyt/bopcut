@@ -1,0 +1,184 @@
+/// The sound of a clip, drawn on it. Only the page can read the files, so it draws: here is where the drawing stands,
+/// as numbered pictures side by side from where the clip starts. The page asks what the numbers mean before it draws a
+/// frame with new ones (`Editor.wave_sounds`). A clip that changes gets other numbers, so one always shows the same.
+namespace editor
+
+/// How wide one of the pictures is, in points.
+const WAVE_W: f32 = 128.0
+/// Numbers from here on are drawings of sound, those below are pictures of films, see web/clip-waves.js.
+const FIRST_WAVE: u64 = 0x8000_0000
+const MOST_WAVES: u64 = 0x7000_0000
+/// Lower than this, or on a clip narrower than this, nothing can be seen of a sound.
+const LEAST_WAVE: f32 = 6.0
+const LEAST_WAVE_W: f64 = 10.0
+/// Longer than any project, in ticks.
+const FOREVER: i64 = 0x10_0000_0000_0000
+
+/// The drawing of one clip in view.
+@derive(Copy, Eq, Show)
+pub struct Wave {
+    /// The first of its numbers. It has some for every step of the zoom, so that zooming tells the page nothing new.
+    pub base: u32
+    /// Its first picture at the zoom of now.
+    pub first: u32
+    pub high: f32
+    pub ink: u32
+    /// `changed` of the clip when it got its numbers.
+    seen: u64
+    /// Its own number, see `waves_told`.
+    serial: u64
+    place: project.TrackPlace
+    index: u64
+}
+
+/// Whether the clip plays a sound that the page can read. The sound of a video that is a clip of its own is not one.
+fn is_sounding(files: Map<str, Media>, c: project.Clip) -> bool {
+    match c.content {
+        .LibrarySound(_) => true
+        .Video(_) | .Sound(_) => {
+            if !c.source_audio { return false }
+            let m = files.get_view(c.media() ?? return false) ?? return false
+            m.sound == .Some(true)
+        }
+        _ => false
+    }
+}
+
+/// The room for the sound at the foot of a clip in a row of `row_h` points, or 0 when it has none.
+fn Editor.wave_high(s: Editor, c: project.Clip, row_h: f32) -> f32 {
+    if !is_sounding(s.files, c) { return 0.0 }
+    let th = s.theme
+    let shows = row_h >= th.film_row_h && th.film_h >= LEAST_FILM && film_in(s.files, c).is_some()
+    let high = if shows {
+        if th.film_h - th.wave_h >= LEAST_FILM { th.wave_h } else { 0.0 }
+    } else {
+        // It reaches a little under the letters of the name.
+        row_h - th.row_gap - th.clip_border - th.clip_title_h + 4.0
+    }
+    if high < LEAST_WAVE { 0.0 } else { high }
+}
+
+/// How many pictures a clip of so many ticks has at all steps of the zoom before `zoom`. web/clip-waves.js counts the same.
+priv fn pictures_before(ticks: i64, zoom: u64) -> u64 {
+    let sum: u64 = 0
+    for z in 0..zoom { sum += (ticks.to_f64() * (ZOOM[z].to_f64() / SECOND.to_f64()) / WAVE_W.to_f64()).to_u64() + 1 }
+    sum
+}
+
+/// `part` of the way from a colour to white.
+priv fn whiter(hex: u32, part: f64) -> u32 {
+    let out: u32 = 0
+    for shift in [16u32, 8, 0] {
+        let one = ((hex >> shift) & 255).to_f64()
+        out = out | (std.f64.round(one + (255.0 - one) * part).to_u32() << shift)
+    }
+    out
+}
+
+/// What is not heard is pale.
+priv fn Editor.wave_ink(s: Editor, t: project.Track, c: project.Clip) -> u32 {
+    let quiet = t.muted || c.params.flag("muted") == .Some(true)
+    whiter(s.theme.clip(c.content), if quiet { 0.22 } else { 0.6 })
+}
+
+/// Gives the clips in view their drawings. Runs after every message: what did not change keeps its numbers.
+fn Editor.follow_waves(mut s: Editor) {
+    let here = "${s.opened} ${s.scene().id}"
+    if here != s.waves_of || s.next_wave > MOST_WAVES {
+        s.waves_of = here
+        s.waves = Map.new()
+        // After the last number come the first ones again.
+        if s.next_wave > MOST_WAVES { s.next_wave = 0 }
+    }
+    let new = s.waves_in_view()
+    s.next_wave = new.next
+    s.wave_serial = new.serial
+    s.waves = new.of
+}
+
+/// The drawings by their clip, and how far the numbers of their pictures and their own have come.
+priv struct InView { of: Map<str, Wave>, next: u64, serial: u64 }
+
+priv fn Editor.waves_in_view(s: Editor) -> InView {
+    let now: Map<str, Wave> = Map.new()
+    let next = s.next_wave
+    let serial = s.wave_serial
+    let w = tracks_w(s)
+    let end = s.down + s.tracks_h()
+    let a_tick = s.pps().to_f64() / SECOND.to_f64()
+    for k in s.row_at(s.down)..s.rows.len() {
+        let r = s.rows[k]
+        if r.top >= end { break }
+        let t = s.scene().track_at(r.place) ?? continue
+        for i in r.first_after(s.scroll)..r.order.len() {
+            let c = t.clips[r.order[i]]
+            if s.x_of(c.start.ticks) >= w { break }
+            let wide = c.duration.ticks.to_f64() * a_tick
+            if wide < LEAST_WAVE_W { continue }
+            let high = s.wave_high(c, r.height)
+            if high == 0.0 { continue }
+            let ink = s.wave_ink(t, c)
+            let before = pictures_before(c.duration.ticks, s.zoom)
+            if s.waves.lookup(c.id) is .Some(was) {
+                if was.seen == c.changed && was.high == high && was.ink == ink {
+                    now.insert(c.id.clone(), Wave { first: was.base + before.to_u32(), place: r.place, index: r.order[i], ..was })
+                    continue
+                }
+            }
+            serial += 1
+            now.insert(c.id.clone(), Wave { base: (FIRST_WAVE + next).to_u32(), first: (FIRST_WAVE + next + before).to_u32(), high, ink, seen: c.changed, serial, place: r.place, index: r.order[i] })
+            next += pictures_before(c.duration.ticks, ZOOM.len())
+        }
+    }
+    InView { of: now, next, serial }
+}
+
+/// The drawings the page has not heard of, each as the sound of its clip alone, also of one that is muted. What only the
+/// drawing needs stands among the settings.
+pub fn Editor.wave_sounds(s: Editor, files: picture.Media) -> Vec<picture.Sound> {
+    let out: Vec<picture.Sound> = []
+    if s.waves_told == s.wave_serial { return out }
+    for entry in s.waves.entries() {
+        let x = entry.1
+        if x.serial <= s.waves_told { continue }
+        let t = s.scene().track_at(x.place) ?? continue
+        let c = t.clips.get_view(x.index) ?? continue
+        let sound = picture.sound_alone(c, files) ?? continue
+        // The effects of a sound are not drawn.
+        let own = project.Params.new()
+        if sound.settings.number("sound.track") is .Some(track) { own.set("sound.track", .Number(track)) }
+        own.set("wave.first", .Number(x.base.to_f64()))
+        own.set("wave.high", .Number(x.high.to_f64()))
+        own.set("wave.ink", .Number(x.ink.to_f64()))
+        sound.settings = move own
+        out.push(move sound)
+    }
+    out
+}
+
+/// The page has them all now.
+pub fn Editor.waves_heard(mut s: Editor) { s.waves_told = s.wave_serial }
+
+/// Only the pictures in view are declared, laid out from the right like those of a film.
+priv fn draw_wave(at: Span, wave: Wave, mut v: ui.View<Msg>) {
+    let k = std.f32.floor((at.a - at.from) / WAVE_W)
+    let end = std.f32.ceil((at.b - at.from) / WAVE_W)
+    v.col("wave", ui.Box { h: px(wave.high), align: .End }) { mut v =>
+        v.row("row", ui.Box { w: px(at.b - at.from - k * WAVE_W), h: px(wave.high) }) { mut v =>
+            while k < end {
+                v.image("w${k.to_i64()}", ui.Size { w: WAVE_W, h: wave.high }, ui.ImageId { raw: wave.first + k.to_u32() })
+                k += 1.0
+            }
+        }
+    }
+}
+
+/// A clip that is only heard: its sound, the beats somebody found in it over that, and its name on top.
+priv fn draw_sounding(s: Editor, t: project.Track, c: project.Clip, at: Span, wave: Wave, h: f32, mut v: ui.View<Msg>) {
+    let heard = s.heard_of(c.id)
+    v.stack("sounding", ui.Box { h: px(h) }) { mut v =>
+        v.col("foot", ui.Box { h: px(h - s.theme.clip_border), justify: .End }) { mut v => draw_wave(at, wave, mut v) }
+        if heard is .Some(x) { if !x.beats.is_empty() { draw_beats(s, c, x, at, mut v) } }
+        draw_title(s, t, c, at.b - at.a, s.theme.clip_title_h, if heard is .Some(x) { x.plays.clone() } else { "" }, mut v)
+    }
+}

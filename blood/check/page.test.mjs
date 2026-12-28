@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { boxesOf, cursorOf, held, inBox, isIn, pulled, turned } from "../web/box.js";
 import { folded } from "../web/look-first.js";
 import { inStyle } from "../web/names.js";
+import { TOPS, Tops } from "../web/tops.js";
 
 test("the settings have the names of the style, and keep their keys", () => {
 	const parts = [{ kind: "number", key: "opacity", label: "How solid" }, { kind: "text", key: "scale", label: "Size" }, { kind: "number", key: "speed", label: "Speed" }];
@@ -17,6 +18,28 @@ test("the settings have the names of the style, and keep their keys", () => {
 		{ kind: "choice", key: "cut", label: "Transition", items: [{ key: "crossfade", label: "Crossfade" }, { key: "wipe", label: "Wipe" }] },
 	]);
 	assert.equal([soft.label, cut.label, ...cut.items.map(({ label }) => label)].join(), "Mask Feather,Transition,Cross Dissolve,Wipe");
+});
+
+test("the tops of a sound are the same however it is cut into pieces", () => {
+	const rate = 44_100;
+	const sound = Float32Array.from({ length: rate }, (_, i) => (i < rate / 2 ? 0.25 : -0.75) * (i % 7 === 0 ? 1 : 0.1));
+	const heard = (size) => {
+		const tops = new Tops();
+		const out = [];
+		for (let i = 0; i < sound.length; i += size) {
+			tops.add([sound.subarray(i, i + size)], i / rate, rate);
+			out.push(...tops.take());
+		}
+		return [...out, ...tops.take(true)];
+	};
+	const all = heard(rate);
+	assert.equal(all.length, TOPS);
+	assert.deepEqual([all[0], all[TOPS / 2 - 1], all[TOPS / 2], all.at(-1)], [64, 64, 191, 191]);
+	for (const size of [100, 220, 1024, 4801]) assert.deepEqual(heard(size), all, `pieces of ${size}`);
+	// A sound that begins late is silent before, and the louder channel counts.
+	const late = new Tops();
+	late.add([new Float32Array(441).fill(0.1), new Float32Array(441).fill(0.5)], 0.02, rate);
+	assert.deepEqual([...late.take(true)], [0, 0, 0, 0, 128, 128]);
 });
 
 test("the turn handle stays in view", () => {

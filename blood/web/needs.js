@@ -295,7 +295,7 @@ async function wholeFile(clip, hear) {
 }
 
 /** Gives `hear` the sound of a file. `more` is `signal` and `progress`, as `Mix.render` takes them. `settings`: which of its audio tracks. */
-export async function soundOfFile(source, name, hear, more, settings = {}) {
+async function soundOfFile(source, name, hear, more, settings = {}) {
 	const [{ Mix }] = await ears();
 	const whole = { clip: "", source, name, start: 0, duration: 0, keepsPitch: false, settings: { all: () => settings }, within: [], buses: [] };
 	const mix = new Mix({ address: addressOf, sounds: () => [whole] });

@@ -1,6 +1,6 @@
 import { equal, sameColor } from "../lib/checks.mjs";
 import { FILM, SIDE } from "../lib/page.mjs";
-import { big } from "../lib/project.mjs";
+import { big, clip, FILES, simple, sound, track } from "../lib/project.mjs";
 
 /** Turns the wheel once per frame, and measures the work per turn and the time between frames. */
 export async function scroll([x, y]) {
@@ -26,6 +26,33 @@ export async function scroll([x, y]) {
 	};
 	return `work ${sum(work)} ms, between frames ${sum(between)} ms (middle / 95% / worst)`;
 }
+
+/** Zooms in and out once per frame, and measures the same. */
+async function zoom() {
+	const button = (name) => [...document.querySelectorAll("button")].find((one) => (one.ariaLabel ?? one.textContent) === name);
+	const [work, between] = [[], []];
+	let last = 0;
+	for (let i = 0; i < 60; i++) {
+		const now = await new Promise(requestAnimationFrame);
+		if (i) between.push(now - last);
+		last = now;
+		const started = performance.now();
+		button(i % 2 ? "Zoom out" : "Zoom in").click();
+		work.push(performance.now() - started);
+	}
+	const sum = (list) => {
+		list.sort((a, b) => a - b);
+		return [0.5, 0.95, 1].map((part) => list[Math.floor((list.length - 1) * part)].toFixed(1)).join(" / ");
+	};
+	return `work ${sum(work)} ms, between frames ${sum(between)} ms`;
+}
+
+/** Six tracks full of sounds. About 300 of them are in view with 5 points a second. */
+const LOUD = simple(
+	[],
+	[],
+	Array.from({ length: 6 }, (_, k) => track(`a${k}`, `Audio ${k + 1}`, "audio", Array.from({ length: 300 }, (_, i) => clip(`a${k}-${i}`, `Sound ${k * 300 + i + 1}`, sound(`s${(i % 3) + 1}`), i * 3200, 3000)))),
+);
 
 export default async function (page, check) {
 	const { tab } = page;
@@ -91,5 +118,31 @@ export default async function (page, check) {
 		for (; page.zoom > 1; page.zoom--) await page.press("Zoom out");
 		return tab.evaluate(scroll, [600, FILM]);
 	});
+	for (const [what, isDrawn] of [["without their sound", false], ["with their sound drawn", true]])
+		await check(`300 sounds in view, ${what}: they scroll and zoom`, async () => {
+			await tab.evaluate(
+				([text, files, silent]) => editor.openProject(text, madeUpFiles(files).map((file) => ({ ...file, silent }))),
+				[JSON.stringify(LOUD), FILES, !isDrawn],
+			);
+			await page.settle();
+			await page.readZoom();
+			for (; page.zoom < 4; page.zoom++) await page.press("Zoom in");
+			for (; page.zoom > 4; page.zoom--) await page.press("Zoom out");
+			await page.settle();
+			await page.look(isDrawn ? "sounds" : "no-sounds");
+			const { heard } = await tab.evaluate(() => ({ ...editor.waves }));
+			const { pictures, missing } = await page.stats();
+			if (isDrawn ? pictures < 250 || missing : pictures) throw Error(`${pictures} pictures, ${missing} missing`);
+			await tab.mouse.move(600, FILM);
+			const result = await tab.evaluate(scroll, [600, FILM]);
+			await page.settle();
+			if (!(await page.report()).scroll) throw Error("it did not scroll");
+			equal((await page.stats()).missing, 0, "drawings missing after it scrolled");
+			const zoomed = await tab.evaluate(zoom);
+			await page.settle();
+			equal((await page.stats()).missing, 0, "drawings missing after it zoomed");
+			equal(await tab.evaluate(() => editor.waves.heard), heard, "files heard");
+			return `${pictures} drawings; scroll: ${result}; zoom: ${zoomed}`;
+		});
 	await check("no text is wider than its box", () => page.noTextTooWide());
 }

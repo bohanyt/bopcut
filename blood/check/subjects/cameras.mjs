@@ -81,10 +81,9 @@ export default async function (first, check, { steps }) {
 	/** Where the points of the graph are, as shares of it. */
 	const dots = () => graph.evaluate((element) => [...element.querySelectorAll("circle")].map((dot) => [dot.cx.baseVal.value / 200, 1 - dot.cy.baseVal.value / 200]));
 
-	/** A clip is as long as whole frames: a speed that is taken off can cost it one. */
 	const asLong = async (when) => {
 		const { duration } = await host();
-		if (Math.abs(duration - 6 * S) > S / 30) throw Error(`the length ${when}: ${duration / S} s`);
+		equal(duration, 6 * S, `the length ${when}`);
 	};
 
 	await check("the speed is a curve: a point is added, dragged and taken away, and the clip gets shorter", async () => {

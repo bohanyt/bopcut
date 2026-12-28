@@ -1,0 +1,66 @@
+/// The sound drawn on the clips: which clips have it, what the page hears of it, and when it asks again.
+namespace editor.window_tests
+
+const SOUNDS: str = r#"{"kind":"media","list":[{"id":"s1","name":"music.wav","len":1320000,"first":900,"count":0,"sound":true},{"id":"s3","name":"voice.wav","len":1440000,"first":900,"count":0,"sound":false}]}"#
+
+fn Page.sounds_told(mut p: Page) -> Vec<picture.Sound> {
+    let list = p.app.wave_sounds(picture.Media {})
+    p.app.waves_heard()
+    list
+}
+
+fn base_of(p: Page, clip: str) -> u32 { if p.app.waves.lookup(clip) is .Some(x) { x.base } else { 0 } }
+fn wave_of(p: Page, clip: str) -> u32 { if p.app.waves.lookup(clip) is .Some(x) { x.first } else { 0 } }
+
+test "a clip shows the sound of a file the page can read" {
+    let p = open()
+    assert p.app.waves.entries().is_empty()
+    p.tell(SOUNDS)
+    p.redraw()
+    assert p.app.waves.entries().len() == 1 && wave_of(p, "c8") >= 0x8000_0000
+    let c = p.rect(clip(2, 8))
+    let one = p.rect(clip(2, 8).child("sounding").child("foot").child("wave").child("row").child("w0"))
+    assert one.x == c.x && one.w == 128.0 && one.bottom() == c.bottom() - 2.0 && one.y > c.y + 8.0
+    // The page hears of it once.
+    let told = p.sounds_told()
+    assert told.len() == 1 && told[0].clip == "c8" && told[0].settings.number("wave.first") == .Some(base_of(p, "c8").to_f64())
+    assert told[0].source == .Media("s1") && p.sounds_told().is_empty()
+}
+
+test "the drawing stays while nothing about the clip changes" {
+    let p = open()
+    p.tell(SOUNDS)
+    p.redraw()
+    let first = wave_of(p, "c8")
+    let _ = p.sounds_told()
+    p.wheel(500.0, DOWN + 60.0, 100, 0)
+    p.press(clip(1, 3))
+    assert wave_of(p, "c8") == first && p.sounds_told().is_empty()
+    p.tool("in")
+    // It has other pictures from closer by, and the page knows them already.
+    let closer = wave_of(p, "c8")
+    assert closer > first && p.sounds_told().is_empty()
+    p.tool("out")
+    assert wave_of(p, "c8") == first && p.sounds_told().is_empty()
+    // A clip that is muted keeps its drawing, paler.
+    let ink = if p.app.waves.lookup("c8") is .Some(x) { x.ink } else { 0 }
+    p.app.work.project.apply(project.Edit.set_param("s", "c8", "muted", .Some(.Flag(true))))?
+    p.app.look()
+    p.app.follow_waves()
+    let told = p.sounds_told()
+    assert told.len() == 1 && p.app.waves.lookup("c8") is .Some(x) && x.ink != ink && told[0].settings.number("wave.ink") == .Some(x.ink.to_f64())
+}
+
+test "under the pictures of a video there is room for its sound" {
+    let p = open()
+    p.tell(FILE_2)
+    let whole = p.rect(film(1, 2).child("p0"))
+    p.tell(r#"{"kind":"media","list":[{"id":"m2","name":"b.webm","len":984000,"first":11,"count":8,"sound":true}]}"#)
+    p.redraw()
+    let one = p.rect(film(1, 2).child("p0"))
+    let wave = p.rect(clip(1, 2).child("wave").child("row").child("w0"))
+    assert whole.h == 32.0 && one.h == 20.0 && one.w == 36.0 && wave.y == one.bottom() && wave.h == 12.0
+    // Its sound went to a clip of its own.
+    p.choose(clip(1, 2), "sound")
+    assert p.app.waves.lookup("c2").is_none() && p.app.waves.entries().len() == 1
+}

@@ -108,6 +108,9 @@ pub struct Theme {
     /// One picture of a clip's film strip.
     pub film_w: f32 = 57.0
     pub film_h: f32 = 32.0
+    /// A track with sounds that can be seen, and the room for the sound under the pictures of a clip.
+    pub sound_row_h: f32 = 32.0
+    pub wave_h: f32 = 12.0
     /// A clip narrower than this is only a bar.
     pub bar_w: f32 = 5.0
     /// Buttons and the name field.
@@ -258,6 +261,8 @@ pub fn Theme.of(look: shell.Style) -> Theme {
     // The pictures of a clip fill what its name leaves.
     th.film_h = std.num.max(z.film_row_h - z.row_gap - z.clip_title_h - 3.0, 0.0)
     th.film_w = std.f32.round(th.film_h * 16.0 / 9.0)
+    th.sound_row_h = z.sound_row_h
+    th.wave_h = std.f32.round(std.num.clamp(th.film_h * 0.36, 9.0, 18.0))
     th.control_h = z.control_h
     th.radius = z.radius
     th.clip_radius = z.clip_radius

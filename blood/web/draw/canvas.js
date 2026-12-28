@@ -120,7 +120,15 @@ function drawPictures(ink, items, scale) {
 	if (!items.length) return;
 	ink.setTransform(scale, 0, 0, scale, 0, 0);
 	let current = null;
-	for (const { id, rect, uv, alpha, clip } of items) {
+	for (const { id, rect, uv, alpha, clip, box } of items) {
+		const source = pictures.get(id);
+		if (source.canvas) {
+			// The clip of the picture before it is not its own.
+			if (current !== null) ink.restore();
+			current = null;
+			drawSharp(ink, source, rect, box, clip, alpha, scale);
+			continue;
+		}
 		// Neighbours mostly share one clip, and setting one is what costs time.
 		const wanted = `${clip.rect}/${clip.radii}`;
 		if (wanted !== current) {
@@ -129,7 +137,6 @@ function drawPictures(ink, items, scale) {
 			current = wanted;
 			cut(ink, clip);
 		}
-		const source = pictures.get(id);
 		const [u0, v0, u1, v1] = uv;
 		const { width: w, height: h } = source;
 		ink.globalAlpha = alpha;
@@ -142,7 +149,27 @@ function drawPictures(ink, items, scale) {
 			...rect,
 		);
 	}
-	ink.restore();
+	if (current !== null) ink.restore();
+}
+
+/**
+ * A picture that has the size of its place, on whole pixels. Only the part of it that shows is taken: hundreds of these
+ * can be in view, each in a box of its own, and to clip to every box would cost more than to draw. Round corners cost it a
+ * column at the ends of the box.
+ */
+function drawSharp(ink, { canvas }, rect, box, { rect: around, radii }, alpha, scale) {
+	const [x, y] = [Math.round(rect[0] * scale), Math.round(rect[1] * scale)];
+	const round = radii ? Math.ceil(Math.max(...[radii].flat()) * 0.3 * scale) : 0;
+	const [start, end] = [Math.round(around[0] * scale) + round, Math.round((around[0] + around[2]) * scale) - round];
+	const isFree = around.every((v) => v === 0);
+	const left = Math.max(x, Math.round(box[0] * scale), isFree ? x : start);
+	const right = Math.min(x + canvas.width, Math.round(box[2] * scale), isFree ? Infinity : end);
+	const top = Math.max(y, Math.round(box[1] * scale));
+	const bottom = Math.min(y + canvas.height, Math.round(box[3] * scale));
+	if (right <= left || bottom <= top) return;
+	const [w, h] = [right - left, bottom - top];
+	ink.globalAlpha = alpha;
+	ink.drawImage(canvas, left - x, top - y, w, h, left / scale, top / scale, w / scale, h / scale);
 }
 
 function cut(ink, { rect, radii }) {

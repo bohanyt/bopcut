@@ -90,8 +90,7 @@ fn draw_beats(s: Editor, c: project.Clip, heard: HeardClip, at: Span, mut v: ui.
     let step = s.beat_step(heard.beats, BEAT_PT)
     if step == 0 { return }
     let w = at.b - at.a
-    let bar = v.style(ui.Style { bg: .Some(rgb(s.theme.snap)) })
-    let beat = v.style(ui.Style { bg: .Some(ui.Color.over_srgb(rgb(s.theme.clip(c.content)), rgb(0xffffff), 0.6)) })
+    let line = v.style(ui.Style { bg: .Some(rgb(s.theme.snap)) })
     v.col("beats", ui.Box { h: .Fill, justify: .End }) { mut v =>
         v.row("row", ui.Box { h: px(BEATS_H), align: .End }) { mut v =>
             let x: f32 = 0.0
@@ -102,7 +101,7 @@ fn draw_beats(s: Editor, c: project.Clip, heard: HeardClip, at: Span, mut v: ui.
                 if to < x { continue }
                 if to + 1.0 >= w { break }
                 if to > x { v.spacer("to $i", px(to - x), .Fill) }
-                v.rect("beat $i", ui.Box { w: px(1.0), h: px(if first { BEATS_H } else { BEATS_H * 0.55 }), style: if first { bar } else { beat } })
+                v.rect("beat $i", ui.Box { w: px(1.0), h: px(if first { BEATS_H } else { BEATS_H * 0.55 }), style: line })
                 x = to + 1.0
             }
         }
