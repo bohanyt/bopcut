@@ -9,9 +9,26 @@ priv fn stop(why: str) -> Stop { Stop { why: why.clone() } }
 priv const NO_SCENE: str = "There is no such scene. Leave \"scene\" out for the one that is open."
 priv const SAME: str = "Nothing changes: it is so already."
 
+// A field of the wrong kind stops the message with the line that names it and what to send.
+
+priv fn field_text(ask: std.json.DocNode, key: str) -> Option<str> fails { Stop } {
+    let read = feature.text(ask, key) catch { wrong => fail stop(wrong.why) }
+    read
+}
+
+priv fn field_number(ask: std.json.DocNode, key: str) -> Option<f64> fails { Stop } {
+    let read = feature.number(ask, key) catch { wrong => fail stop(wrong.why) }
+    read
+}
+
+priv fn field_flag(ask: std.json.DocNode, key: str) -> Option<bool> fails { Stop } {
+    let read = feature.flag(ask, key) catch { wrong => fail stop(wrong.why) }
+    read
+}
+
 /// A time of the message, given in seconds.
-priv fn time_of(ask: std.json.DocNode, key: str) -> Option<tempo.Time> {
-    let seconds = feature.number(ask, key) ?? return .None
+priv fn time_of(ask: std.json.DocNode, key: str) -> Option<tempo.Time> fails { Stop } {
+    let seconds = field_number(ask, key)? ?? return .None
     .Some(tempo.Time.seconds(seconds))
 }
 
@@ -79,7 +96,7 @@ priv fn no_text(s: project.Scene, id: str) -> str {
 
 /// The text clip that `"clip"` names, which nobody locked.
 priv fn one_text(ask: std.json.DocNode, s: project.Scene) -> str fails { Stop } {
-    let id = feature.text(ask, "clip") ?? fail stop("\"clip\" is missing. Send the id of a text, as {\"clip\":\"cap-1\"}: text.list shows them.")
+    let id = field_text(ask, "clip")? ?? fail stop("\"clip\" is missing. Send the id of a text, as {\"clip\":\"cap-1\"}: text.list shows them.")
     let c = s.clip(id) ?? fail stop(no_text(s, id))
     if !is_text(c) { fail stop(no_text(s, id)) }
     if is_shut(s, c) { fail stop(shut_line(id)) }
@@ -115,7 +132,8 @@ priv fn text_tracks(s: project.Scene) -> str {
 /// the scene. Locked ones are left out, but one that is named is refused.
 priv fn texts_of(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop } {
     if feature.has(ask, "clip") { return [one_text(ask, s)?] }
-    if feature.text(ask, "track") is .Some(name) {
+    let on_track = field_text(ask, "track")?
+    if on_track is .Some(name) {
         let t = named_track(s, name) ?? fail stop("There is no track \"${name}\". Send one of: ${text_tracks(s)}.")
         let on = t.id.clone()
         let ids = in_time(s, { c => is_text(c) && !is_shut(s, c) && (s.track_of(c.id) ?? "") == on })
@@ -145,15 +163,16 @@ priv fn check_names(ask: std.json.DocNode, known: str, looks: bool) fails { Stop
 priv const EVERYWHERE: [str; 6] = ["v", "do", "mode", "scene", "over", "person"]
 
 /// How the rules of `timeline` are to take the message: as an agent's, or with `"person":true` as a person's.
-priv fn how_of(ask: std.json.DocNode, p: project.Project) -> timeline.How {
+priv fn how_of(ask: std.json.DocNode, p: project.Project) -> timeline.How fails { Stop } {
     let ripple: timeline.Ripple = if p.settings.ripples_main { .Main } else { .Off }
-    let person = feature.flag(ask, "person") ?? false
-    timeline.How { fps: p.settings.fps, ripple, by: if person { .Person } else { .Agent }, over: feature.flag(ask, "over") ?? false }
+    let person = field_flag(ask, "person")? ?? false
+    let over = field_flag(ask, "over")? ?? false
+    timeline.How { fps: p.settings.fps, ripple, by: if person { .Person } else { .Agent }, over }
 }
 
 /// The step of a message, all of it or none. What a person set on a clip stays, unless the message says `"over"`.
 priv fn step(ask: std.json.DocNode, p: project.Project, label: str, move edits: Vec<project.Edit>, v: feature.Values) -> feature.Reply fails { Stop } {
-    let done = allowed(ask, p, move edits)
+    let done = allowed(ask, p, move edits)?
     if done.kept.len() > 0 {
         let first = done.kept[0].clip.clone()
         let fields: Vec<str> = []
@@ -173,7 +192,7 @@ priv fn made(label: str, move edits: Vec<project.Edit>, v: feature.Values) -> fe
 
 /// As `step`, but what a person set is left out, and the rest is done. `"kept"` in the answer names it.
 priv fn step_where_free(ask: std.json.DocNode, p: project.Project, label: str, move edits: Vec<project.Edit>, move v: feature.Values) -> feature.Reply fails { Stop } {
-    let done = allowed(ask, p, move edits)
+    let done = allowed(ask, p, move edits)?
     if done.edits.is_empty() {
         if done.kept.len() > 0 { fail stop(persons_line(done.kept[0].clip, [done.kept[0].field.clone()])) }
         fail stop(SAME)
@@ -186,9 +205,9 @@ priv fn step_where_free(ask: std.json.DocNode, p: project.Project, label: str, m
     .Does { label: label.clone(), edits: left, values: v.done() }
 }
 
-priv fn allowed(ask: std.json.DocNode, p: project.Project, move edits: Vec<project.Edit>) -> timeline.Kept {
-    if (feature.flag(ask, "person") ?? false) { return timeline.Kept { edits: timeline.claimed(p, move edits), kept: [] } }
-    if (feature.flag(ask, "over") ?? false) { return timeline.Kept { edits, kept: [] } }
+priv fn allowed(ask: std.json.DocNode, p: project.Project, move edits: Vec<project.Edit>) -> timeline.Kept fails { Stop } {
+    if (field_flag(ask, "person")? ?? false) { return timeline.Kept { edits: timeline.claimed(p, move edits), kept: [] } }
+    if (field_flag(ask, "over")? ?? false) { return timeline.Kept { edits, kept: [] } }
     timeline.keep_persons(p, move edits)
 }
 

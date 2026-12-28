@@ -1,0 +1,84 @@
+/// Notes on the timeline: what an agent leaves for the person to read, and what the person left for it.
+namespace agent
+
+priv const NO_NOTE: str = "\"note\" is missing. Send the id of a note, as \"note\":\"n1\": agent.read lists them."
+
+/// A note in a line of `read`: its id, when it is about, who wrote it, and its words.
+priv fn note_line(n: project.Note) -> str {
+    let when = if n.duration is .Some(long) { "${sec(n.time)}-${sec(n.time.add(long))}" } else { sec(n.time) }
+    let by = n.author.clone() ?? "user"
+    let words = n.text.clone() ?? ""
+    let said = words.replace("\n", " ")
+    "note ${n.key} at ${when} by ${by}: ${said}"
+}
+
+priv fn no_note(s: project.Scene, id: str) -> str {
+    let keys: Vec<str> = []
+    for n in s.notes { keys.push(n.key.clone()) }
+    if keys.is_empty() { return "There is no note \"${id}\": this scene has no notes." }
+    "There is no note \"${id}\". Send one of: ${std.text.join(keys, ", ")}."
+}
+
+/// An id no note of the scene has: n1, n2 and so on.
+priv fn free_note(s: project.Scene) -> str {
+    let i: u64 = 1
+    loop {
+        let id = "n${i}"
+        if s.note(id).is_none() { return id }
+        i += 1
+    }
+}
+
+/// Leaves the person a note at `"start"` of the timeline, or about the span up to `"end"`. `"text"` is what
+/// they read, or what follows the first line. `"clips"` names the clips it is about.
+priv fn note(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let sent = feature.text(ask, "text")?
+    let words = if sent is .Some(given) { given.clone() } else { std.text.from_utf8_lossy(body) }
+    let said = words.trim()
+    if said.is_empty() { return feature.refuses("Send \"text\" with what the person should read.") }
+    let start = time_of(ask, "start")? ?? return feature.refuses("\"start\" is missing: the second of the timeline the note is about, as \"start\":7.5.")
+    if start < tempo.Time.ZERO { return feature.refuses("\"start\" can't be below 0.") }
+    let end = time_of(ask, "end")?
+    let duration: Option<tempo.Time> = .None
+    if end is .Some(to) {
+        if to <= start { return feature.refuses("\"end\" comes after \"start\". Leave it out for a note about one moment.") }
+        duration = .Some(to.sub(start))
+    }
+    let about = clips_of(ask)?
+    for id in about { if s.clip(id).is_none() { return feature.refuses(no_clip(s, id)) } }
+    let clips: Option<Vec<str>> = if about.is_empty() { .None } else { .Some(about.clone()) }
+    let id = free_note(s)
+    let now = feature.text(ask, "now")?
+    let made = project.Note { time: start, id: .Some(id.clone()), text: .Some(said.clone()), duration, author: .Some("agent"), created_at: now, clips }
+    let ids = timeline.Ids.new("n")
+    let edits = timeline.add_note(s, mut ids, move made)
+    let v = feature.Values.new()
+    v.text("note", id)
+    step(p, "Note", move edits, v)
+}
+
+/// Marks a note as done, so that it is no longer listed. `"resolved":false` opens it again.
+priv fn resolve_note(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let id = feature.text(ask, "note")? ?? return feature.refuses(NO_NOTE)
+    if s.note(id).is_none() { return feature.refuses(no_note(s, id)) }
+    let done = feature.flag(ask, "resolved")? ?? true
+    let edits = timeline.resolve_note(s, id, done) catch { why => return refused(why, s) }
+    let v = feature.Values.new()
+    v.text("note", id)
+    step(p, "Resolve note", move edits, v)
+}
+
+/// Takes a note away: one an agent wrote and nobody answered. A person's note stays theirs.
+priv fn delete_note(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let id = feature.text(ask, "note")? ?? return feature.refuses(NO_NOTE)
+    let n = s.note(id) ?? return feature.refuses(no_note(s, id))
+    let own = n.author == .Some("agent")
+    if !own || !n.replies.is_empty() { return feature.refuses("The note \"${id}\" is a person's, or has an answer. Leave it, or send agent.resolve_note when it is done.") }
+    let edits = timeline.remove_note(s, id) catch { why => return refused(why, s) }
+    let v = feature.Values.new()
+    v.text("note", id)
+    step(p, "Delete note", move edits, v)
+}

@@ -20,7 +20,7 @@ priv fn recount(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let count = count_of(ask)?
     let ids = texts_of(ask, s)?
-    let free = (feature.flag(ask, "over") ?? false) || (feature.flag(ask, "person") ?? false)
+    let free = (field_flag(ask, "over")? ?? false) || (field_flag(ask, "person")? ?? false)
     let edits: Vec<project.Edit> = []
     let used = names_used(p)
     let before: u64 = 0
@@ -143,7 +143,7 @@ priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
     if fixes.is_empty() {
         let id = one_text(ask, s)?
         let c = s.clip(id) ?? fail stop(no_text(s, id))
-        let given = if feature.has(ask, "text") { feature.text(ask, "text") ?? "" } else { std.text.from_utf8_lossy(body) }
+        let given = if feature.has(ask, "text") { field_text(ask, "text")? ?? "" } else { std.text.from_utf8_lossy(body) }
         if given.trim().is_empty() && ask.get("words").is_none() { fail stop("Send \"text\" with all the words of this text, or \"heard\" and \"written\" for one word, as {\"heard\":\"rok star\",\"written\":\"Rockstar\"}.") }
         if given.trim().is_empty() { given = words_text(c) }
         let new = c.to_owned()
@@ -188,8 +188,8 @@ priv fn fixes_asked(ask: std.json.DocNode) -> Vec<Fix> fails { Stop } {
     let form = "Send \"heard\" and \"written\", as {\"heard\":\"rok star\",\"written\":\"Rockstar\"}, or \"fixes\" with a list of such pairs, as [[\"rok star\",\"Rockstar\"]]."
     let out: Vec<Fix> = []
     if feature.has(ask, "heard") || feature.has(ask, "written") {
-        let heard = feature.text(ask, "heard") ?? fail stop(form)
-        let written = feature.text(ask, "written") ?? fail stop(form)
+        let heard = field_text(ask, "heard")? ?? fail stop(form)
+        let written = field_text(ask, "written")? ?? fail stop(form)
         out.push(Fix { heard: keys_of(heard), written: written.trim() })
     }
     if ask.get("fixes") is .Some(list) {
@@ -306,7 +306,7 @@ priv fn mark_words(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     wanted.retain({ keys => !keys.is_empty() })
     if wanted.is_empty() || wanted.len() > 500 { fail stop(form) }
     wanted.sort_by({ a, b => b.len().cmp(a.len()) })
-    let on = feature.flag(ask, "on") ?? true
+    let on = field_flag(ask, "on")? ?? true
     let look = project.Params.new()
     if ask.get("color") is .Some(n) { put(mut look, "caption.highlightColor", n, "color")? }
     if ask.get("size") is .Some(n) { put(mut look, "caption.highlightScale", n, "size")? }
@@ -356,11 +356,12 @@ priv fn split_caption(ask: std.json.DocNode, p: project.Project) -> feature.Repl
     if !c.animations.is_empty() { fail stop("The caption \"${id}\" has keyframes. Send agent.split to cut it at a time.") }
     let form = "Send \"word\" from 2 to ${words.len()}: the second caption starts with it (\"${words[1].text}\" is 2)."
     let k: u64 = 0
-    if feature.number(ask, "word") is .Some(n) {
+    let nth_word = field_number(ask, "word")?
+    if nth_word is .Some(n) {
         if !(n >= 2.0 && n <= words.len().to_f64()) || n != std.f64.round(n) { fail stop(form) }
         k = n.to_u64() - 1
     } else {
-        let at = feature.number(ask, "at") ?? fail stop(form)
+        let at = field_number(ask, "at")? ?? fail stop(form)
         k = words.find_index({ w => (w.start + w.end) / 2.0 >= at }) ?? words.len()
         if k == 0 || k == words.len() { fail stop("The words of \"${id}\" are said from ${num(words[0].start)} to ${num(words[words.len() - 1].end)} s. Send \"at\" between them, or \"word\" from 2 to ${words.len()}.") }
     }
@@ -404,7 +405,7 @@ priv fn merge_captions(ask: std.json.DocNode, p: project.Project) -> feature.Rep
     let d = s.clip(next) ?? fail stop(no_text(s, next))
     if !is_caption(d) || d.links.caption_of != c.links.caption_of { fail stop("The next one, \"${next}\", is not a caption of the same recording. Send the id of another caption.") }
     if is_shut(s, d) { fail stop(shut_line(next)) }
-    let free = (feature.flag(ask, "over") ?? false) || (feature.flag(ask, "person") ?? false)
+    let free = (field_flag(ask, "over")? ?? false) || (field_flag(ask, "person")? ?? false)
     if !free && is_persons_caption(d) { fail stop(persons_line(next, ["the text"])) }
     let words = words_or_even(c)
     for w in words_or_even(d) { words.push(w.clone()) }
@@ -433,7 +434,7 @@ priv fn take_fillers(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     check_names(ask, "clip track cut", false)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let ids = texts_of(ask, s)?
-    if (feature.flag(ask, "cut") ?? false) { return cut_fillers(ask, p, s, ids)? }
+    if (field_flag(ask, "cut")? ?? false) { return cut_fillers(ask, p, s, ids)? }
     let edits: Vec<project.Edit> = []
     let count: u64 = 0
     for id in ids {
@@ -468,7 +469,7 @@ priv fn cut_fillers(ask: std.json.DocNode, p: project.Project, s: project.Scene,
     let words: Vec<project.Word> = []
     for id in ids { if s.clip(id) is .Some(c) { for w in shown_words(c) { words.push(w.clone()) } } }
     words.sort_by({ a, b => ticks_of(a.start).cmp(ticks_of(b.start)) })
-    let how = how_of(ask, p)
+    let how = how_of(ask, p)?
     let grid = how.fps.grid()
     let cuts: Vec<(tempo.Time, tempo.Time)> = []
     let count: u64 = 0

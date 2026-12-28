@@ -25,6 +25,8 @@ text Next
 text Cancel
 text Clip
 text Scenes
+text Volume
+text Transform
 
 # Key names of the browser (KeyboardEvent.key).
 text Backspace
@@ -44,9 +46,11 @@ text Unmute track
 text Show track
 text Hide track
 
-# Made-up data in tests that came out the same.
+# Made-up data in tests that came out the same. "Name" is the label a check of the server gives
+# a step that sets a clip's name.
 text no scene
 text Sound $n
+text Name
 
 # Kept on purpose: what the old editor writes into a project file, or takes for a field that is
 # missing. The new editor has to write and read the same file (format 31), so these are part of

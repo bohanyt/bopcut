@@ -479,7 +479,7 @@ Wanted from `core`, `web/host` and `server` (used as they are, with these ways a
 
 ### The main track in the log
 
-With `keep_apart`, the log also refuses a step that leaves the main track worse than it was: starting later than before (`MainLate`), or, where gaps on Main close by themselves (`ripplesMain`), with a gap that was not there (`MainGap`). A clip that stays where it is (locked, a caption, part of a transition) may have a gap before it. The rule holds for every step, not only for two at the same moment: a writer's later step can be built on an earlier one that the log refuses. Ripple edits of three writers in any order of arrival, 60 rounds: Main starts at 0 and has no gap and no overlap on every side. A writer that deletes on Main sends the delete and the moves that close the gap as one step.
+With `keep_apart`, and where gaps on Main close by themselves (`ripplesMain`), the log also refuses a step that leaves the main track worse than it was: starting later than before (`MainLate`), or with a gap that was not there (`MainGap`). Where gaps stay open neither is refused: the rest stays when the first clip goes, and the export asks about the empty start. A locked main track is passed over: nothing ripples on it, so nobody could keep the rule there. A clip that stays where it is (locked, a caption, part of a transition) may have a gap before it. The rule holds for every step, not only for two at the same moment: a writer's later step can be built on an earlier one that the log refuses. Ripple edits of three writers in any order of arrival, 60 rounds: Main starts at 0 and has no gap and no overlap on every side. A writer that deletes on Main sends the delete and the moves that close the gap as one step.
 
 ## Contracts and feature packages: `contracts/`, `feature/`, `example/`
 
@@ -496,6 +496,16 @@ With `keep_apart`, the log also refuses a step that leaves the main track worse 
 - What a person set on an agent's clip is refused with the name of the setting, and goes through with `"over":true`.
 - With `agent`, the module of `core` holds `timeline` and `picture` too.
 - `server/tests/agent.test.mjs` makes a short from a recording through the server, compares the project with `short.expected.json`, and undoes it to the bytes of the start.
+
+## How an agent gets in: `server/agents.js`
+
+- An AI program has four calls: read, do, check, guide. `server/agents.js` is all of them; `server/agent-http.js` puts them on HTTP, and `server/mcp.js` speaks the Model Context Protocol by hand (JSON-RPC, four requests), over HTTP and over a process's input and output. `server/run.js` starts the server, or that process. `agent/README.md` says how to connect.
+- An agent has a seat at the project, as a page has: a module of its own, steps in the log's order. `do` answers an operation when the log has answered its step.
+- When the log refuses an agent's step, another writer was first. The operation is made again on what that writer left, up to three times in all. So two agents that make a clip in the same moment get two ids.
+- A list with `"one":true` is one step. `begin` opens a step, each message between `begin` and `end` is more of it (`did` in `core/session.blood`), and `end` sends it.
+- A field of a message is read with `feature.text`, `feature.number` or `feature.flag`. They fail with `feature.Wrong` on a value of another kind, so a package can't read it as absent; a flag or a number in quotes counts.
+- The guides are `guides.txt` in a package, a topic for each operation with a line that runs. The checks run every line.
+- Only this computer calls: the caller's address and the name it called the server by are checked, and a request a browser sends for another site is refused. That is the guard of the steps, and the name on top of it.
 
 ## Rules
 
