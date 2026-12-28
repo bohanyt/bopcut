@@ -54,6 +54,27 @@ async function newDevice() {
 	return adapter.requestDevice();
 }
 
+const reads = new WeakMap();
+/**
+ * Whether what is drawn on a canvas by this device can be taken from it: an image of it, a frame for an encoder.
+ * With some cards, software ones among them, that is an empty picture without any error, so it is tried once.
+ */
+function canRead(device) {
+	if (!reads.has(device)) {
+		const canvas = new OffscreenCanvas(8, 8);
+		const context = canvas.getContext("webgpu");
+		context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: "opaque" });
+		const encoder = device.createCommandEncoder();
+		encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), clearValue: { r: 0, g: 1, b: 0, a: 1 }, loadOp: "clear", storeOp: "store" }] }).end();
+		device.queue.submit([encoder.finish()]);
+		const ink = new OffscreenCanvas(8, 8).getContext("2d");
+		ink.drawImage(canvas, 0, 0);
+		reads.set(device, ink.getImageData(4, 4, 1, 1).data[1] > 250);
+		context.unconfigure();
+	}
+	return reads.get(device);
+}
+
 /**
  * Draws moments of a film exactly, into a canvas of its own: each waits until every frame of a video, every font
  * and every picture is there. For a still picture and for an export.
@@ -62,8 +83,9 @@ class Exact {
 	constructor(device, film, { width, height, address }) {
 		this.film = film;
 		this.canvas = new OffscreenCanvas(width, height);
-		this.context = this.canvas.getContext("webgpu");
-		this.context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: "opaque" });
+		this.isRead = canRead(device);
+		this.context = this.canvas.getContext(this.isRead ? "webgpu" : "2d");
+		if (this.isRead) this.context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: "opaque" });
 		this.sources = new Sources({ address, exact: true });
 		this.sources.scale = width / film.width;
 		this.player = new Player(device, { width, height, sources: this.sources });
@@ -79,7 +101,19 @@ class Exact {
 			if (!sources.waiting || round > 20) break;
 			await sources.settled();
 		}
-		if (player.lost || !player.again(this.context.getCurrentTexture())) throw Error("The graphics card was lost.");
+		const draw = () => {
+			if (player.lost || !player.again(this.isRead ? this.context.getCurrentTexture() : undefined)) throw Error("The graphics card was lost.");
+		};
+		draw();
+		if (await player.drawer.sure()) draw();
+		if (!this.isRead) {
+			// The bytes are asked from the card and put on a canvas; what is see-through stands on black, as above.
+			const { width, height, data } = await player.drawer.read();
+			this.context.globalCompositeOperation = "source-over";
+			this.context.putImageData(new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, width * height * 4), width, height), 0, 0);
+			this.context.globalCompositeOperation = "destination-over";
+			this.context.fillRect(0, 0, width, height);
+		}
 		return this.canvas;
 	}
 
@@ -149,7 +183,7 @@ export class Show {
 		this.#context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: "opaque" });
 		const { width, height } = this.#canvas;
 		if (this.#player) this.#player.rebuild(device);
-		else this.#player = new Player(device, { width, height, sources: this.#sources, onLost: () => this.#lost() });
+		else this.#player = new Player(device, { width, height, sources: this.#sources, onLost: () => this.#lost(), onAgain: () => this.#again() });
 		this.#sources.scale = width / this.#film.width;
 	}
 
