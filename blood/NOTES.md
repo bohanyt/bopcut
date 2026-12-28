@@ -15,6 +15,7 @@ The editor's new parts, written in [Blood](https://blood-lang.org) 0.0.25.
 | `editor/` | The interface: timeline, details, menu, theme. All looks are in `theme.blood` |
 | `web/` | The page around it: drawing, files, video, preview. `web/ui/` is the toolkit's browser host, taken over as ours (`ORIGIN.md` in it) |
 | `web/host/` | The JavaScript that owns a module: memory, the journal, what happens after a trap |
+| `app/` | The editor as a person starts it: one file to open, the server with the pages, an icon near the clock, a data folder of its own; `pack.mjs` makes the folder |
 | `check/` | Checks of the built page in a real browser |
 | `pkg/` | The toolkit, copied from Blood. Don't edit it |
 
@@ -62,6 +63,16 @@ TRAPS=500 node --test web/host/tests/traps.test.mjs             # fewer forced t
 node --test "server/tests/*.test.mjs"                           # the server on the stand-in; with CORE_WASM as above, on the real module
 sh web/host/tests/run.sh                                        # all of it, as the Blood host workflow runs it
 ```
+
+The editor as a person starts it:
+
+```sh
+node app/app.js --data FOLDER --port 4870         # from the sources, with core.wasm in blood/ and web/editor.wasm built
+node app/pack.mjs --system windows --core core.wasm --editor editor.wasm --packages node_modules --node FOLDER --out OUT
+node --test server/tests/app.test.mjs             # with CORE_WASM
+```
+
+The **Blood app** workflow packs it for Windows and Linux, starts both and keeps the folders for five days. On Windows an account without special rights starts it (`check/app/windows.ps1`).
 
 The **Blood** workflow builds the module and runs all of this. Its `blood-page` artifact is the page with the module.
 
@@ -424,6 +435,7 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `POST /folders` | `{"choose":true}` shows this computer's own window to choose a folder, since a browser never tells a page a path; the answer comes when the person chose, with `opened` (`null`: they closed the window). `{"open":PATH}`, `{"close":PATH}` |
 
 | `GET /projects` | what takes space, the largest first: `{"ok":true,"projects":[{"id","bytes","media","versions","loose"}],"fetching"}`. `media` are the copies in the project's folder, `loose` those of them the bin does not have any more, `fetching` what lies there of links |
+| `GET /projects?names=1` | the list for a page, the one changed last first: `{"ok":true,"projects":[{"id","name","changed","seconds","width","height"}]}` |
 | `POST /projects/PROJECT` | `{"clear":true}` takes the loose copies away: `{"ok":true,"bytes"}`. One of the last ten minutes stays |
 | `DELETE /projects/PROJECT` | deletes the project and all of its folder, for good; the page asks the person first. Files in opened folders stay. Who has it open hears `gone`. It needs an `Origin`, as opening a folder does. 409 when another server has it open, 503 when a file of it is in use; nothing is gone then |
 | `GET /projects/PROJECT/file` | the project as one file to download, `?media=0` without its videos, pictures and sounds |

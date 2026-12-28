@@ -1,0 +1,88 @@
+// Uses the packed editor as a person does, in a real browser, and as an agent:
+//   PLAYWRIGHT=…/index.mjs node check/app/page.mjs http://127.0.0.1:4870 PICTURES
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+
+const [, , at, pictures] = process.argv;
+const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT).href);
+mkdirSync(pictures, { recursive: true });
+const chrome = await chromium.launch({ channel: "chrome", headless: true });
+const page = await (await chrome.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+const wrong = [];
+page.on("pageerror", (error) => wrong.push(String(error)));
+page.on("response", (answer) => answer.status() >= 400 && wrong.push(`${answer.status()} ${answer.url()}`));
+
+let calls = 0;
+async function agent(name, args) {
+	const answer = await fetch(`${at}/agent/mcp`, {
+		method: "POST",
+		headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+		body: JSON.stringify({ jsonrpc: "2.0", id: (calls += 1), method: "tools/call", params: { name, arguments: args } }),
+	});
+	const said = await answer.json();
+	assert.ok(said.result && !said.result.isError, JSON.stringify(said));
+	return said.result.content[0].text;
+}
+
+/** Two seconds of a tone, as a file. */
+function tone() {
+	const rate = 8000;
+	const wav = Buffer.alloc(44 + rate * 4);
+	wav.write("RIFF", 0);
+	wav.writeUInt32LE(wav.length - 8, 4);
+	wav.write("WAVEfmt ", 8);
+	wav.writeUInt32LE(16, 16);
+	wav.writeUInt16LE(1, 20);
+	wav.writeUInt16LE(1, 22);
+	wav.writeUInt32LE(rate, 24);
+	wav.writeUInt32LE(rate * 2, 28);
+	wav.writeUInt16LE(2, 32);
+	wav.writeUInt16LE(16, 34);
+	wav.write("data", 36);
+	wav.writeUInt32LE(wav.length - 44, 40);
+	for (let i = 0; i < rate * 2; i += 1) wav.writeInt16LE(Math.round(8000 * Math.sin(i / 5)), 44 + i * 2);
+	return wav;
+}
+
+try {
+	await page.goto(`${at}/`);
+	await page.screenshot({ path: `${pictures}/list.png` });
+	const began = Date.now();
+	await page.click("#new");
+	await page.waitForFunction(() => window.editor?.seat()?.online, null, { timeout: 60000 });
+	console.log(`a new project was open after ${((Date.now() - began) / 1000).toFixed(1)} s, at ${new URL(page.url()).search}`);
+	const project = new URL(page.url()).searchParams.get("shared");
+	assert.equal(await page.evaluate(() => crossOriginIsolated), true);
+
+	// The page asks for these by name when a project needs them.
+	const packages = await page.evaluate(async () => {
+		const { imports } = JSON.parse(document.querySelector('script[type="importmap"]').textContent);
+		const out = {};
+		for (const name of Object.keys(imports)) out[name] = Object.keys(await import(name)).length;
+		return out;
+	});
+	console.log(`packages: ${JSON.stringify(packages)}`);
+	assert.ok(packages.mediabunny && packages.three && Object.values(packages).every(Boolean));
+
+	// What an agent does is seen in the open page.
+	console.log(await agent("do", { project, ops: [{ do: "text", text: "From the agent", at: 0, duration: 3 }] }));
+	await page.waitForFunction(() => window.editor.projectText().includes("From the agent"), null, { timeout: 10000 });
+	await page.waitForTimeout(500);
+	await page.screenshot({ path: `${pictures}/project.png` });
+
+	// A file of the person: the tools read how long it is.
+	const sent = await (await fetch(`${at}/media/${project}?name=tone.wav`, { method: "PUT", body: tone() })).json();
+	assert.deepEqual([sent.ok, sent.kind, sent.duration], [true, "audio", 2], JSON.stringify(sent));
+
+	// The list has the project, and it comes back as it was.
+	await page.goto(`${at}/`);
+	await page.click(`a[href*="${project}"]`);
+	await page.waitForFunction(() => window.editor?.projectText?.()?.includes("From the agent"), null, { timeout: 60000 });
+	assert.deepEqual(wrong, []);
+	console.log("PASS  the page");
+} finally {
+	await page.screenshot({ path: `${pictures}/last.png` }).catch(() => {});
+	if (wrong.length) console.log(wrong.join("\n"));
+	await chrome.close();
+}

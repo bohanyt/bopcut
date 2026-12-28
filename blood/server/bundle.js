@@ -16,7 +16,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, open, readdir, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { kindOf } from "./files.js";
 import { Refusal } from "./refusal.js";
@@ -308,6 +308,33 @@ export async function space(root, ids, outside) {
 	projects.sort((a, b) => b.bytes - a.bytes || (a.id < b.id ? -1 : 1));
 	const [fetching, library, models] = [await sizeOf(`${root}/.fetch`), await sizeOf(`${root}/.library`), await sizeOf(`${root}/.models`)];
 	return { projects, fetching, library, models };
+}
+
+/**
+ * The projects for a list, the one changed last first: `[{ id, name, changed, seconds, width, height }]`. `changed` is
+ * when its folder was written last. One whose file can't be read is there by its id.
+ */
+export async function named(root, ids) {
+	const out = await Promise.all(
+		ids.map(async (id) => {
+			const [file, log] = await Promise.all(["project.json", "steps.log"].map((name) => stat(`${root}/${id}/${name}`).catch(() => null)));
+			const at = Math.max(file?.mtimeMs ?? 0, log?.mtimeMs ?? 0);
+			const key = `${root}/${id}`;
+			if (known.get(key)?.at !== at) known.set(key, { at, about: await aboutOf(`${key}/project.json`) });
+			return { id, changed: new Date(at).toISOString(), ...known.get(key).about, name: known.get(key).about.name || id };
+		}),
+	);
+	return out.sort((a, b) => (a.changed < b.changed ? 1 : a.changed > b.changed ? -1 : a.id < b.id ? -1 : 1));
+}
+const known = new Map();
+
+async function aboutOf(path) {
+	try {
+		const { metadata, settings } = JSON.parse(await readFile(path, "utf8"));
+		return { name: metadata?.name, seconds: Math.round((metadata?.duration ?? 0) / 120) / 1000, width: settings?.canvasSize?.width, height: settings?.canvasSize?.height };
+	} catch {
+		return {};
+	}
 }
 
 /** Whether a file in a project's own folder is one nothing knows of. One that is just being sent is left alone. */
