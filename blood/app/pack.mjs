@@ -26,7 +26,7 @@ const put = (from, to) => {
 
 /** What the browser and the server load. The rest of a folder is for who works on it. */
 const LOADED = new Set([".js", ".css", ".html", ".wgsl", ".wasm", ".ps1", ".vbs", ".woff2"]);
-const isLoaded = (path) => statSync(path).isDirectory() ? !["tests", "node_modules"].includes(basename(path)) : LOADED.has(extname(path)) || basename(path) === "LICENSE" || (extname(path) === ".txt" && basename(dirname(path)) === "fonts");
+const isLoaded = (path) => statSync(path).isDirectory() ? !["tests", "node_modules", "vendor"].includes(basename(path)) : LOADED.has(extname(path)) || basename(path) === "LICENSE" || (extname(path) === ".txt" && basename(dirname(path)) === "fonts");
 for (const part of ["app", "server", "web"]) cpSync(join(blood, part), join(program, part), { recursive: true, filter: isLoaded });
 for (const name of ["start.vbs", "remove.vbs"]) rmSync(join(program, "app", name));
 writeFileSync(join(program, "package.json"), '{ "private": true, "type": "module" }\n');
@@ -101,8 +101,9 @@ function reach(file) {
 }
 
 const page = join(program, "web", "index.html");
-const html = readFileSync(page, "utf8");
-if (html.includes("importmap")) throw Error("web/index.html has names for packages of its own now: change pack.mjs");
+// The page's own names are for a folder that only its checks fill: these take their place. A page can have one map.
+const html = readFileSync(page, "utf8").replace(/<script type="importmap">[^<]*<\/script>\s*/, "");
+if (html.includes("importmap")) throw Error("web/index.html says its names for packages in a way that pack.mjs can't take out");
 const first = html.indexOf("<script");
 if (first < 0) throw Error("web/index.html has no script");
 writeFileSync(page, `${html.slice(0, first)}<script type="importmap">${JSON.stringify({ imports })}</script>\n${html.slice(first)}`);
