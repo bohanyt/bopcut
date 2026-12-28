@@ -131,7 +131,7 @@ async function takeFiles() {
 		for (const { info } of media.all())
 			if (!there.has(info.id)) media.remove(info.id);
 			else {
-				media.learn(info.id, saysIn(there.get(info.id)));
+				media.learn(info.id, saysIn(there.get(info.id)), !!there.get(info.id).small);
 				if (there.get(info.id).name !== info.name) renamed.push(media.rename(info.id, there.get(info.id).name));
 			}
 		if (renamed.length) send({ kind: "media", list: renamed });
@@ -144,7 +144,7 @@ async function takeFiles() {
 		files
 			.filter((file) => !file.missing && !media.get(file.id))
 			.map(({ words, ...file }) => ({ ...file, words: saysIn({ ...file, words }) }))
-			.map(({ id, name, kind, duration, width, height, audio, credit, words }) => ({
+			.map(({ id, name, kind, duration, width, height, audio, credit, words, small }) => ({
 				id,
 				name,
 				what: kind === "audio" ? "sound" : kind,
@@ -154,6 +154,7 @@ async function takeFiles() {
 				silent: kind === "video" && audio === 0,
 				credit,
 				words,
+				light: !!small,
 				url: new URL(`${address}/${encodeURIComponent(id)}`, location.href).href,
 			})),
 	);

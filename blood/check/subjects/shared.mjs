@@ -162,6 +162,43 @@ export default async function (page, check, { steps }) {
 		await tab.close();
 	});
 
+	await check("a large video: small copies are offered once, turned off again from the menu, and drawn from their own address", async () => {
+		const own = `${id}-large`;
+		await steps.make(own, JSON.stringify(SAMPLE));
+		steps.fill(own, [{ id: "f1", name: "wide.mp4", kind: "video", duration: 4, width: 3840, height: 2160, bytes: silence() }]);
+		const tab = await page.another({ project: null });
+		// The server as media/PROJECT answers, without FFmpeg.
+		const told = [];
+		let copies = { on: false, chosen: false, files: 0, bytes: 0, left: 0 };
+		await tab.tab.route(/\/media\/[^/]+$/, async (route) => {
+			const sent = route.request().method() === "POST" ? route.request().postDataJSON() : null;
+			if (sent?.do !== "small") return route.fallback();
+			const { do: _, ...fields } = sent;
+			if (Object.keys(fields).length) told.push(fields);
+			if (fields.on !== undefined) copies = fields.on ? { on: true, chosen: true, files: 1, bytes: 3.1e8, left: 0 } : { ...copies, on: false, chosen: true };
+			if (fields.clear) copies = { ...copies, files: 0, bytes: 0 };
+			const waits = copies.files ? 0 : 1;
+			return route.fulfill({ json: { ok: true, ...copies, here: { files: waits, seconds: waits * 240, bytes: waits * 3.1e8 } } });
+		});
+		equal(await tab.tab.evaluate((id) => editor.openShared(id), own), true, "opened");
+		const card = tab.tab.locator("#small");
+		await card.waitFor();
+		equal(await card.locator("p").textContent(), "Make small copies of 1 large video for smooth playing? About 4 minutes, 310 MB.", "the offer");
+		await tab.look("small-offer");
+		await tab.press("Make them", "#small");
+		await card.waitFor({ state: "hidden" });
+		await tab.press("Preview", "#bar");
+		await tab.press("Small copies", "#menu");
+		await card.waitFor();
+		equal(await card.locator("p").textContent(), "Small copies: 1, 310 MB.", "what there is");
+		await tab.look("small-on");
+		await tab.press("Delete them", "#small");
+		await tab.until(() => /^Make small/.test(document.querySelector("#small p").textContent), "the offer again", 5000);
+		await tab.press("Close", "#small");
+		equal(JSON.stringify(told), '[{"on":true},{"on":false,"clear":true}]', "what the server was told");
+		await tab.close();
+	});
+
 	await check("what one tab does shows in the other", async () => {
 		await page.click(490, SOUND);
 		await page.key("Delete");

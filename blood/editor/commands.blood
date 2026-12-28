@@ -28,7 +28,7 @@ pub enum Command {
     ShowAll
     /// From the menus of the header.
     Style { kind: shell.Kind }
-    Shortcuts, OtherLanguage, NewProject, OpenFile, SaveFile, Projects, Versions, Export
+    Shortcuts, OtherLanguage, NewProject, OpenFile, SaveFile, Projects, Versions, SmallCopies, Export
     /// How sharp the preview is, and the picture under the playhead as a file.
     Quality { of: Sharpness }
     SaveFrame
@@ -51,6 +51,7 @@ priv fn Editor.view_items(s: Editor) -> Vec<Item> {
     let out: Vec<Item> = []
     for of in SHARPNESSES { out.push(Item { key: "quality ${of.key()}", label: s.t(of.name()), side: if of == s.quality { "now" } else { "" }, does: .Quality { of } }) }
     out.push(Item { key: "frame", label: s.t("Save frame"), on: s.length > 0, does: .SaveFrame })
+    out.push(Item { key: "small", label: s.t("Small copies"), does: .SmallCopies })
     out
 }
 
@@ -244,6 +245,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .OpenFile => s.ask_page("file")
         .Export => s.ask_page("export")
         .Versions => s.ask_page("versions")
+        .SmallCopies => s.ask_page("small")
         .Quality { of } => { s.quality = of; s.ask_page("quality ${of.key()}") }
         .SaveFrame => s.ask_page("frame")
         .Record => {

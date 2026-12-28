@@ -10,14 +10,14 @@ import { givenBy, sharedSeat } from "./projects.js";
 import { saveAs } from "./save-as.js";
 import { sign } from "./signs.js";
 import { fileList } from "./wants.js";
-import { say } from "./words.js";
+import { pauseCopies } from "./small.js";
+import { say, sizeOf } from "./words.js";
 
 const QUALITIES = { very_high: ["Best", "Terbaik"], high: ["High", "Tinggi"], medium: ["Normal", "Sedang"], low: ["Low", "Rendah"] };
 const FORMATS = { mp4: ["Video (MP4)", "Video (MP4)"], webm: ["Video (WebM)", "Video (WebM)"], gif: ["GIF", "GIF"], wav: ["Sound only (WAV)", "Suara saja (WAV)"] };
 const TYPES = { mp4: "video/mp4", webm: "video/webm", gif: "image/gif", wav: "audio/wav" };
 /** What each kind of file is asked with, besides its name and part. */
 const ASKED = { mp4: ["size", "fps", "quality", "loudness"], webm: ["size", "fps", "quality", "loudness"], gif: ["width", "colors"], wav: ["loudness"] };
-const MB = 1e6;
 
 const make = (tag, properties = {}, ...inside) => {
 	const made = Object.assign(document.createElement(tag), properties);
@@ -282,6 +282,7 @@ export function exportDialog(surface, view) {
 		draw();
 		const [top, under] = mine.fps ?? [30, 1];
 		let film = null;
+		const goOn = pauseCopies();
 		try {
 			film = await frozenFilm(media.facts());
 			keepVersion("export").catch((error) => console.info(`No version kept: ${error.message}`));
@@ -313,6 +314,7 @@ export function exportDialog(surface, view) {
 			line.textContent = writing.signal.aborted ? say("Stopped", "Dihentikan") : error.message;
 			if (!dialog.open) note(line.textContent);
 		}
+		goOn();
 		film?.close();
 		writing = null;
 		const said = line.textContent;
@@ -332,5 +334,3 @@ export function exportDialog(surface, view) {
 	});
 	return open;
 }
-
-const sizeOf = (bytes) => (bytes < MB ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${Math.round((bytes / MB) * 10) / 10} MB`);

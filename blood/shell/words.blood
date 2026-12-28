@@ -78,7 +78,7 @@ pub fn table() -> Vec<Word> {
         word("Opening {1}", "Membuka {1}"), word("Opened {1}", "{1} dibuka"), word("Added {1}", "{1} ditambahkan")
         word("Added {1} files", "{1} file ditambahkan"), word("Can't open {1}: {2}", "{1} tidak bisa dibuka: {2}")
         word("Can't open the project. {1}", "Proyek tidak bisa dibuka. {1}")
-        word("Automatic", "Otomatis"), word("Full quality", "Kualitas penuh"), word("Half", "Setengah"), word("Quarter", "Seperempat"), word("Save frame", "Simpan frame"), word("Earlier versions", "Versi sebelumnya")
+        word("Automatic", "Otomatis"), word("Full quality", "Kualitas penuh"), word("Half", "Setengah"), word("Quarter", "Seperempat"), word("Save frame", "Simpan frame"), word("Small copies", "Salinan kecil"), word("Earlier versions", "Versi sebelumnya")
         word("Copied {1}", "{1} disalin"), word("Cut {1}", "{1} dipotong")
         word("1 clip", "1 klip"), word("{1} clips", "{1} klip")
     ]

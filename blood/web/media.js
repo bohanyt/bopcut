@@ -8,6 +8,7 @@ import { filmOf } from "./film.js";
  * of the server's files is on its way, the answer waits for it.
  */
 export function addressOf(kind, name) {
+	if (kind === "light") return files.get(name)?.light ? `${files.get(name).url}?light=1` : null;
 	if (kind !== "media") return kind === "sound" ? name : null;
 	const now = () => files.get(name)?.url ?? null;
 	if (lent.has(name)) return lent.get(name);
@@ -50,12 +51,12 @@ export const media = {
 	 * Adds a file, and answers its `info` for the interface. `what` is "video", "image", "sound", "lut" (a table of colors) or "model" (3D).
 	 * It is at `url`, or is made up: then `paint(ink, width, height, seconds)` draws it. The `width` and
 	 * `height` of its picture are as it is seen, and `silent` is a video without sound. `credit`: who made it, for the description.
-	 * `words`: whether the server knows what is said in it.
+	 * `words`: whether the server knows what is said in it. `light`: whether it has a small copy.
 	 */
-	add({ id, name, what, seconds, url, paint, width, height, silent, credit, words }) {
+	add({ id, name, what, seconds, url, paint, width, height, silent, credit, words, light }) {
 		const length = what === "image" ? seconds || PICTURE : what === "model" ? MODEL : Math.max(seconds || 0, 0.001);
 		const count = what === "image" ? 1 : what === "video" ? Math.max(1, Math.round(length * PICTURES)) : 0;
-		const file = { what, url, paint, seconds: length, width, height, silent, credit, words };
+		const file = { what, url, paint, seconds: length, width, height, silent, credit, words, light };
 		file.film = filmOf(file, count);
 		file.info = {
 			id,
@@ -74,11 +75,11 @@ export const media = {
 		media.changes++;
 		return file.info;
 	},
-	/** Somebody listened to it, or its words went. */
-	learn(id, words) {
+	/** Somebody listened to it, its words went, or its small copy came or went. */
+	learn(id, words, light) {
 		const file = files.get(id);
-		if (file.words === words) return;
-		file.words = words;
+		if (file.words === words && file.light === light) return;
+		Object.assign(file, { words, light });
 		media.changes++;
 	},
 	/** A file that is no longer in the project. */

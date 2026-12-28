@@ -3,13 +3,13 @@
    theme of the interface as variables, see `Theme.vars` in editor/theme.blood: an editor style changes
    them, and nothing here. */
 
-.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions {
+.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions, #small {
 	color: var(--ink);
 	font: 500 var(--text) system-ui, sans-serif;
 	user-select: none;
 }
-:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions) button { font: inherit; color: inherit; border: 0; margin: 0; }
-:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions, #small) button { font: inherit; color: inherit; border: 0; margin: 0; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions, #small) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
 
 /* The rows, each in the room the interface keeps free for it. */
 :is(.room, #bar, #path)[hidden] { display: none; }
@@ -232,6 +232,17 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 	font: 400 var(--quiet-text) system-ui, sans-serif;
 }
 #note[hidden] { display: none; }
+
+/* Small copies of large videos (small.js). */
+#small { position: fixed; z-index: 1; right: 12px; bottom: 30px; display: grid; grid-template-columns: 1fr auto; gap: var(--edge); box-sizing: border-box; width: 320px; max-width: calc(100vw - 24px); padding: var(--edge); background: var(--menu); border: 1px solid var(--menu-line); border-radius: var(--menu-radius); box-shadow: 0 4px 14px rgb(0 0 0 / 0.45); }
+#small[hidden] { display: none; }
+#small p { margin: 0; font: 400 var(--quiet-text) / 1.45 system-ui, sans-serif; }
+#small button.signed { align-self: start; background: none; }
+#small .buttons { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--gap); }
+#small .buttons button { height: var(--control); padding: 0 var(--edge); border-radius: var(--radius); background: var(--button); }
+#small .buttons button:hover { background: var(--button-hover); }
+#small .buttons .go { background: var(--accent); font-weight: 600; }
+#small .buttons .go:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 
 /* Where captions from speech are made (captions.js), and what brings it back when it was made small. */
 #speech { position: fixed; z-index: 2; overflow: hidden; background: var(--panel); box-shadow: 0 0 0 1px var(--line); }

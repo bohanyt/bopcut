@@ -103,7 +103,7 @@ test "the menu of the preview has its quality and saves the frame" {
     p.tell("{\"kind\":\"quality\",\"name\":\"half\"}")
     p.says("bar", "view")
     let l = editor.read_laid(p.app.laid) ?? { assert false; return }
-    assert l.menu.len() == 5 && l.menu[2].key == "quality half" && l.menu[2].side == "now" && l.menu[4].on
+    assert l.menu.len() == 6 && l.menu[2].key == "quality half" && l.menu[2].side == "now" && l.menu[4].on
     p.command("quality quarter")
     assert p.app.quality == .Quarter && p.app.menu.is_none()
     let then = editor.read_laid(p.app.laid) ?? { assert false; return }
