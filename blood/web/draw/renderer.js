@@ -1,7 +1,8 @@
 // Draws the frames of the interface for host/host.js.
 //
 // Text and pictures are drawn by the graphics card, a frame that looks like the one before is
-// skipped, and losing the graphics card costs a frame and not the edit.
+// skipped, and losing the graphics card costs a frame and not the edit. Without a graphics card
+// only the places that changed are drawn (canvas.js).
 import { wake } from "../bridge.js";
 import { load as loadFile } from "../host/render.js";
 import { openCanvas } from "./canvas.js";
@@ -23,6 +24,9 @@ export const stats = {
 	pictures: 0,
 	missing: 0,
 	levels: 0,
+	/** Frames of which only the places that changed were drawn, and how much of the canvas the last frame was. */
+	partly: 0,
+	share: 1,
 };
 let machine = null;
 let drawAgain = () => {};
@@ -30,6 +34,12 @@ let drawAgain = () => {};
 export const redraw = (frame) => drawAgain(frame);
 /** For the checks: takes the graphics card away. */
 export const loseGraphics = () => machine?.lose?.();
+let wholeNext = () => {};
+/** For the checks: draws the last frame again, all of it. */
+export function drawWhole() {
+	wholeNext();
+	wake();
+}
 
 export const load = (path) =>
 	loadFile(path === "surface.wasm" ? "editor.wasm" : path);
@@ -73,13 +83,26 @@ export async function renderer() {
 		document.getElementById("overlay").style.visibility = overlay.length
 			? ""
 			: "hidden";
-		const layers = [levels(base), overlay.length ? levels(overlay) : null];
-		stats.missing = machine.draw(frame, layers, width, height, scale);
+		const lists = [base, overlay.length ? overlay : null];
+		if (machine.takesItems) {
+			const made = machine.draw(frame, lists, width, height, scale);
+			stats.missing = made.missing;
+			stats.levels = made.levels;
+			stats.share = made.share;
+			if (made.share < 1) stats.partly++;
+		} else {
+			const layers = lists.map((items) => items && levels(items));
+			stats.missing = machine.draw(frame, layers, width, height, scale);
+			stats.levels = layers[0].length;
+		}
 		stats.pictures = frame.imageCount;
-		stats.levels = layers[0].length;
 		stats.drawn++;
 		return false;
 	}
+	wholeNext = () => {
+		last.forget();
+		machine?.forget?.();
+	};
 
 	await open();
 	return [

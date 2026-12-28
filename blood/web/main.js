@@ -10,7 +10,7 @@ import {
 	wake,
 } from "./bridge.js";
 import { pageTexts, showPageChrome } from "./chrome.js";
-import { loseGraphics, stats } from "./draw/renderer.js";
+import { drawWhole, loseGraphics, stats } from "./draw/renderer.js";
 import { acceptDrops } from "./drop.js";
 import { filmsReady } from "./film.js";
 import { fail, start } from "./host/host.js";
@@ -68,6 +68,7 @@ window.editor = {
 	openProject,
 	stats,
 	loseGraphics,
+	drawWhole,
 	filmsReady,
 	texts: () => [...texts, ...pageTexts()],
 	firstFrameAt,

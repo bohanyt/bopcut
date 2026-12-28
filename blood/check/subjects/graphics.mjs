@@ -46,6 +46,40 @@ export default async function (page, check) {
 		await page.wait();
 		equal(await width(), 1100, "pixels across");
 	});
+	await check("only the places that changed are drawn again", async () => {
+		if ((await page.stats()).kind !== "Canvas 2D")
+			return "the graphics card draws every frame whole";
+		const picture = () =>
+			tab.evaluate(() => document.getElementById("back").toDataURL());
+		const acts = {
+			"the playhead moves": () => page.seek(9000),
+			"a clip is selected": async () => {
+				const box = await page.clip("Boss fight");
+				await page.click(box.x + box.width / 2, box.y + 6);
+			},
+			"it is cut": () => page.key("s"),
+			"that is undone": () => page.key("Control+z"),
+		};
+		let most = 0;
+		for (const [name, act] of Object.entries(acts)) {
+			const before = await page.stats();
+			await act();
+			await page.settle();
+			const after = await page.stats();
+			if (after.partly === before.partly)
+				throw Error(
+					`when ${name}, ${after.drawn === before.drawn ? "nothing" : "everything"} was drawn again`,
+				);
+			most = Math.max(most, after.share);
+			const partly = await picture();
+			await tab.evaluate(() => editor.drawWhole());
+			await page.wait();
+			equal((await page.stats()).share, 1, "drawn of the canvas");
+			if ((await picture()) !== partly)
+				throw Error(`when ${name}, the picture is not as if all was drawn`);
+		}
+		return `${(most * 100).toFixed(1)}% of the canvas at most`;
+	});
 	if ((await page.stats()).kind !== "WebGPU") return;
 
 	await check(

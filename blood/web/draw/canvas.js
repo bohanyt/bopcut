@@ -1,53 +1,92 @@
 // Drawing without a graphics card (Canvas 2D). The boxes and lines and the texts are drawn by the
-// toolkit's functions (host/render.js).
+// toolkit's functions (host/render.js). Only the places where a frame differs from the one before
+// are drawn again (changes.js).
 import { canvasShapes, labels } from "../host/render.js";
+import { Changes, touches } from "./changes.js";
 import { onlyShapes, PICTURE } from "./frame.js";
+import { levels } from "./levels.js";
 import { pictures } from "./pictures.js";
 
 export function openCanvas(canvases) {
 	const layers = canvases.map((canvas) => {
 		const ink = canvas.getContext("2d");
-		return { ink, drawShapes: canvasShapes(ink) };
+		return { ink, drawShapes: canvasShapes(ink), changes: new Changes() };
 	});
+	/** The levels of the first canvas when it was last drawn whole. */
+	let wholeLevels = 0;
 	return {
 		kind: "Canvas 2D",
+		/** `draw` takes the items of each canvas, and sorts them into levels itself. */
+		takesItems: true,
 		start() {},
-		draw(frame, all, width, height, scale) {
-			let missing = 0;
-			all.forEach((levels, i) => {
-				if (!levels) return;
-				const { ink, drawShapes } = layers[i];
+		/**
+		 * `lists` has the items for each canvas; null leaves that canvas as it is. Answers how
+		 * many pictures had no pixels, the levels of the first canvas, and how much of it was
+		 * drawn again, from 0 to 1.
+		 */
+		draw(frame, lists, width, height, scale) {
+			const made = { missing: 0, levels: 0, share: 1 };
+			lists.forEach((items, i) => {
+				const { ink, drawShapes, changes } = layers[i];
+				if (!items) return changes.forget();
+				const size = [ink.canvas.width, ink.canvas.height];
+				const places = changes.places(frame, items, scale, size, pictures.changes);
+				const again = places
+					? items.filter((item) => touches(item.box, places, scale))
+					: items;
+				ink.save();
 				ink.setTransform(1, 0, 0, 1, 0, 0);
-				ink.clearRect(0, 0, ink.canvas.width, ink.canvas.height);
-				for (const { shapes, ours } of levels) {
+				if (places) {
+					ink.beginPath();
+					for (const [left, top, right, bottom] of places)
+						ink.rect(left, top, right - left, bottom - top);
+					ink.clip();
+				}
+				ink.clearRect(0, 0, ...size);
+				const all = levels(again);
+				for (const { shapes, ours } of all) {
 					if (shapes.length)
 						drawShapes(onlyShapes(frame, shapes), width, height, scale);
-					missing += drawOurs(ink, ours, scale);
+					drawOurs(ink, ours, scale);
 				}
+				ink.restore();
+				for (const item of items)
+					if (item.kind === PICTURE && !pictures.get(item.id)) made.missing++;
+				if (i) return;
+				if (!places) wholeLevels = all.length;
+				made.levels = wholeLevels;
+				if (places)
+					made.share =
+						places.reduce((sum, [l, t, r, b]) => sum + (r - l) * (b - t), 0) /
+						(size[0] * size[1]);
 			});
-			return missing;
+			return made;
+		},
+		/** The next frame is drawn whole. */
+		forget() {
+			for (const { changes } of layers) changes.forget();
 		},
 		stop() {},
 	};
 }
 
-/** Draws pictures and texts in their order, and answers how many pictures had no pixels. */
+/** Draws pictures and texts in their order. */
 function drawOurs(ink, items, scale) {
-	let missing = 0;
 	for (let i = 0; i < items.length; ) {
 		const { kind } = items[i];
 		const group = [];
 		while (items[i]?.kind === kind) group.push(items[i++]);
 		if (kind === PICTURE) {
-			const known = group.filter((item) => pictures.get(item.id));
-			missing += group.length - known.length;
-			drawPictures(ink, known, scale);
+			drawPictures(
+				ink,
+				group.filter((item) => pictures.get(item.id)),
+				scale,
+			);
 		} else {
 			const runs = group.map((item) => item.run);
 			labels(ink, runs, 0, 0, scale, "all", false);
 		}
 	}
-	return missing;
 }
 
 function drawPictures(ink, items, scale) {

@@ -118,6 +118,7 @@ function readPictures(frame, add) {
 			kind: PICTURE,
 			order: band(flags) * 4 + PICTURE,
 			box: visible(rect, clip.rect),
+			index,
 			id: data.getUint32(at + IMAGE.id, true),
 			rect,
 			uv: four(data, at + IMAGE.uv),

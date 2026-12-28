@@ -39,9 +39,11 @@ export function scrollQuick(surface) {
 		quickStep(EV.scroll, 0, dx, dy);
 	};
 	surface.addEventListener("wheel", scroll, { capture: true, passive: false });
-	surface.addEventListener("pointermove", () => {
-		last = "";
-	});
+	// The interface forgets the pointer when it leaves, also for a part the page laid out.
+	for (const kind of ["pointermove", "pointerleave"])
+		surface.addEventListener(kind, () => {
+			last = "";
+		});
 }
 
 function quickStep(...event) {
