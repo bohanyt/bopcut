@@ -169,11 +169,20 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let new_id = free_scene(p, [], "cut")
     let now = now_of(ask)?
     let edits: Vec<project.Edit> = []
+    let was = frame_of(p, from)
+    let unknown: Vec<str> = []
     let out = if field_flag(ask, "empty")? == Option.Some(true) {
         project.Scene { id: new_id.clone(), tracks: project.Tracks { main: project.Track { id: "${new_id}-main", kind: .Video, name: "Main" } } }
     } else {
         let w = Copying { made: Map.new(), taken: [new_id.clone()], inside: [] }
         let copy = own_copy(p, mut w, from, new_id)
+        if was != size {
+            let sizes = sizes_known(ask)?
+            let f = Frames { old: was, new: size }
+            unknown = reshape(mut copy, sizes, f)
+            // The insides of compound clips have the frame of the cut.
+            for inner in mut w.inside { if inner.canvas.is_none() { let _ = reshape(mut inner, sizes, f) } }
+        }
         for inner in move w.inside { edits.push(.InsertScene { scene: Box.new(move inner), before: .None }) }
         copy
     }
@@ -191,6 +200,7 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     v.text("name", name)
     v.number("width", size.width)
     v.number("height", size.height)
+    if !unknown.is_empty() { v.text("look", "It is not known how large the pictures of ${std.text.join(unknown, ", ")} are, so they may not fill the new frame. Send place.fill for them.") }
     opened(ask, p, new_id, mut edits, mut v)?
     answer(ask, p, "New cut", move edits, v)?
 }
@@ -315,29 +325,8 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let s = p.scene(id) ?? fail no("There is no cut \"${id}\".")
     let on = field_flag(ask, "on")? ?? true
     let frame = frame_of(p, s)
-    let wrong = "\"sizes\" has the pixels of each file, as {\"sizes\":{\"cam1\":[1920,1080]}}."
-    let sizes: Map<str, project.Size> = Map.new()
-    // What the server knows of the files (`wants.txt`), for a message without `"sizes"`.
-    if on && ask.get("files") is .Some(known) && known.is_array() {
-        let files = known.elems()
-        while files.next(known) is .Some(file) {
-            if !file.is_object() { continue }
-            let width = field_number(file, "width")? ?? 0.0
-            let height = field_number(file, "height")? ?? 0.0
-            if width >= 1.0 && height >= 1.0 { sizes.insert(field_text(file, "id")? ?? "", project.Size { width, height }) }
-        }
-    }
-    if on && (feature.has(ask, "sizes") || sizes.is_empty()) {
-        let given = ask.get("sizes") ?? fail no(wrong)
-        if !given.is_object() { fail no(wrong) }
-        let fields = given.fields()
-        while fields.next(given) is .Some(at) {
-            let pair = numbers_of(at.value) ?? fail no(wrong)
-            if pair.len() != 2 || pair[0] < 1.0 || pair[1] < 1.0 { fail no(wrong) }
-            let media = at.key_str()
-            sizes.insert(media.clone(), project.Size { width: pair[0], height: pair[1] })
-        }
-    }
+    let sizes: Map<str, project.Size> = if on { sizes_known(ask)? } else { Map.new() }
+    if on && sizes.is_empty() { fail no("\"sizes\" has the pixels of each file, as {\"sizes\":{\"cam1\":[1920,1080]}}.") }
     let within = id.clone()
     let tracks: Vec<str> = [s.tracks.main.id.clone()]
     if field_text(ask, "clip")? is .Some(clip) {

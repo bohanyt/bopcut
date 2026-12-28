@@ -51,6 +51,7 @@ priv fn add_number(mut sheet: Sheet, key: str, en: str, now: Option<f64>, slider
     v.number("most", slider.most)
     v.number("step", slider.step)
     if !slider.unit.is_empty() { v.text("unit", slider.unit) }
+    if !slider.keyed.is_empty() { v.text("keyed", slider.keyed) }
     let label = in_words(en, sheet.id)
     add_put(mut sheet, "number", key, label, move v)
 }
@@ -71,8 +72,9 @@ priv fn add_choice(mut sheet: Sheet, key: str, en: str, now: str, keys: Vec<str>
     add_put(mut sheet, "choice", key, label, move v)
 }
 
-/// What a slider goes through, and by how much.
-priv struct Slider { least: f64, most: f64, step: f64, unit: str = "" }
+/// What a slider goes through, and by how much. `keyed` is "on" with a keyframe at the playhead and "off" without, for a
+/// slider that has a mark for it.
+priv struct Slider { least: f64, most: f64, step: f64, unit: str = "", keyed: str = "" }
 
 priv fn in_indonesian(ask: std.json.DocNode) -> bool fails { No } { (field_text(ask, "lang")? ?? "en") == "id" }
 
@@ -210,8 +212,7 @@ priv const LONGEST_FADE: f64 = 10.0
 
 priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, clips: Vec<project.Clip>, now: tempo.Time) {
     let plain_clips = !clips.any({ c => is_compound(c) })
-    add_number(mut sheet, "volume", "Volume", shared(clips, { c => level_of(c) }), Slider { least: QUIETEST, most: LOUDEST, step: 0.5, unit: "dB" })
-    if clips.len() == 1 { key_parts(mut sheet, p, clips[0], now) }
+    volume_parts(mut sheet, p, clips, now)
     add_toggle(mut sheet, "muted", "No sound", clips.all({ c => is_muted(c) }))
     if plain_clips {
         let most = LONGEST_FADE

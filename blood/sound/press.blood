@@ -187,7 +187,7 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let done = effect_pressed(p, s, key, c.params, Whom { ids: ids.clone(), track: "" })?
     if !(done is .Unknown) { return done }
     match key {
-        "volumeKey" => flip_key(ask, p, s, c)?,
+        "keyed volume" | "keyed volumeHere" => flip_key(ask, p, s, c)?,
         // Another take of what this clip says.
         "takeAgain" => for_recorder("again", .Some(c.id.clone())),
         "muted" => {

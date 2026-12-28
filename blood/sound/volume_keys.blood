@@ -29,11 +29,16 @@ priv fn volume_at(c: project.Clip, time: tempo.Time) -> f64 {
     fine(picture.number_at(keys, time.ticks.to_f64(), rest, picture.Limits { min: QUIETEST, max: LOUDEST }))
 }
 
-/// A switch for a key at the playhead, and with keys the volume there.
-priv fn key_parts(mut sheet: Sheet, p: project.Project, c: project.Clip, now: tempo.Time) {
-    let time = time_inside(c, now) ?? return
-    add_toggle(mut sheet, "volumeKey", "Keyframe at the playhead", key_near(p, c, time).is_some())
-    if !volume_keys(c).is_empty() { add_number(mut sheet, "volumeHere", "Volume at the playhead", .Some(volume_at(c, time)), Slider { least: QUIETEST, most: LOUDEST, step: 0.5, unit: "dB" }) }
+/// The volume, with a mark for a keyframe at the playhead. A clip that has keyframes shows two: the volume of all of it,
+/// which moves every key, and the one at the playhead.
+priv fn volume_parts(mut sheet: Sheet, p: project.Project, clips: Vec<project.Clip>, now: tempo.Time) {
+    let whole = Slider { least: QUIETEST, most: LOUDEST, step: 0.5, unit: "dB" }
+    let c = clips[0].clone()
+    let time: Option<tempo.Time> = if clips.len() == 1 { time_inside(c, now) } else { .None }
+    let keyed: str = if time is .Some(at) { if key_near(p, c, at).is_some() { "on" } else { "off" } } else { "" }
+    let has_keys = !volume_keys(c).is_empty()
+    add_number(mut sheet, "volume", "Volume", shared(clips, { one => level_of(one) }), if has_keys { whole.clone() } else { Slider { keyed: keyed.clone(), ..whole.clone() } })
+    if has_keys && time is .Some(at) { add_number(mut sheet, "volumeHere", "Volume at the playhead", .Some(volume_at(c, at)), Slider { keyed, ..whole }) }
 }
 
 /// What `animation` answers to a message about the volume of this clip, as a person's.
@@ -74,7 +79,7 @@ priv fn key_at(p: project.Project, s: project.Scene, c: project.Clip, time: temp
     ask_animation(p, "keys", move v)
 }
 
-/// A press on the switch: a key at the playhead with the volume it has there, or no key any more. The clip keeps the
+/// A press on the mark: a key at the playhead with the volume it has there, or no key any more. The clip keeps the
 /// volume of the last key that goes.
 priv fn flip_key(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip) -> feature.Reply fails { No } {
     let time = time_inside(c, playhead(ask)?) ?? fail no(in_words("The playhead is not on this clip.", in_indonesian(ask)?))

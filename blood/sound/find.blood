@@ -204,7 +204,9 @@ priv fn use_found(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     let c = project.Clip { id: "", name: if name.is_empty() { id.clone() } else { name }, content: .Sound(id.clone()), start: tempo.Time.seconds(at), duration: plays, trim_end: whole.sub(plays), source_duration: .Some(whole) }
     if volume is .Some(x) { c.params.set("volume", .Number(fine(x))) }
     let ids = timeline.Ids.new("sound")
-    let edits = timeline.add(s, how_of(ask, p)?, mut ids, move c, sound_track(s, field_text(ask, "track")? ?? "")) catch { why => fail said(why, s) }
+    let how = how_of(ask, p)?
+    let to = sound_track(s, field_text(ask, "track")? ?? "")
+    let edits = timeline.add(s, how, mut ids, move c, to) catch { why => fail said(why, s) }
     let v = feature.Values.new()
     let made = timeline.new_clips(edits)
     if !made.is_empty() { v.text("clip", made[0]) }

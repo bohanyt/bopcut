@@ -280,7 +280,8 @@ for (const slope of [12, 24, 48]) {
 	const clip = make(2, (i) => (i < RATE ? long[i] : 0));
 	const fades = (settings, ends) => {
 		const out = through(settings, clip, { ends });
-		return db(rms(out, 1.5 * RATE, 1.6 * RATE) / rms(out, 1.1 * RATE, 1.2 * RATE));
+		const tenth = RATE / 10;
+		return db(rms(out, 15 * tenth, 16 * tenth) / rms(out, 11 * tenth, 12 * tenth));
 	};
 	const small = { revOn: true, revMix: 60, revDecay: 0.6 };
 	const echo = { ...small, audioEffect: "echo", audioEffectAmount: 100 };

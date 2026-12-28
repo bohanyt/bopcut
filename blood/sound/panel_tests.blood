@@ -29,7 +29,7 @@ test "the settings show the selected clip, and nothing without a sound" {
     let c = talk()
     assert shown(c, r#"{"place":"settings","clips":[],"at":0,"lang":"en"}"#) == "||"
     let parts = shown(c, at_settings("a", ""))
-    assert parts.starts_with("|number volume=0|switch volumeKey=|switch muted=|number fadeIn=0|number fadeOut=0|number pitch=0|text loudness=title|button clean=|button loud:voice=|button loud:music=|text effects=title|choice add=|text rhythm=title|button findBeats=|")
+    assert parts.starts_with("|number volume=0|switch muted=|number fadeIn=0|number fadeOut=0|number pitch=0|text loudness=title|button clean=|button loud:voice=|button loud:music=|text effects=title|choice add=|text rhythm=title|button findBeats=|")
     let _ = send(mut c, "set", r#"{"clip":"a","volume":-6}"#)
     assert shown(c, r#"{"place":"settings","clips":["a","b"],"at":0}"#).starts_with("|number volume=|switch muted=|")
 }
@@ -149,22 +149,28 @@ test "a whole track has effects of its own in the tab, and the clips keep theirs
     assert wrote_there(mut c, both, "bus:add", 0.0, "reverb") == "It is locked. Unlock it first."
 }
 
+/// The mark for a keyframe of the volume, with the playhead `seconds` in.
+priv fn mark(c: project.Client, seconds: f64) -> str {
+    let .Says { values, .. } = message(c.project, "panel", there("\"song\"", "", seconds)) else { return "no panel" }
+    if values.contains("\"keyed\":\"on\"") { "on" } else if values.contains("\"keyed\":\"off\"") { "off" } else { "" }
+}
+
 test "the volume gets keyframes at the playhead" {
     let c = talk()
     let song = "\"song\""
     let before = project.save(c.project)
-    assert !shown(c, there(song, "", 2.0)).contains("volumeHere") && !shown(c, there(song, "", 20.0)).contains("volumeKey")
+    assert !shown(c, there(song, "", 2.0)).contains("volumeHere") && mark(c, 2.0) == "off" && mark(c, 20.0) == ""
     // A key of the volume it has, then others that are typed.
-    assert send(mut c, "press", there(song, "volumeKey", 2.0)).starts_with("ok") && shown(c, there(song, "", 2.0)).contains("|switch volumeKey=on|number volumeHere=0|")
-    assert wrote_there(mut c, song, "volumeHere", 4.0, "-12") == "ok" && shown(c, there(song, "", 3.0)).contains("|switch volumeKey=|number volumeHere=-6|")
+    assert send(mut c, "press", there(song, "keyed volume", 2.0)).starts_with("ok") && shown(c, there(song, "", 2.0)).contains("|number volumeHere=0|") && mark(c, 2.0) == "on"
+    assert wrote_there(mut c, song, "volumeHere", 4.0, "-12") == "ok" && shown(c, there(song, "", 3.0)).contains("|number volumeHere=-6|") && mark(c, 3.0) == "off"
     // Within half a frame it is the same key, and one that is there takes the new volume.
     assert wrote_there(mut c, song, "volumeHere", 4.01, "-20") == "ok" && keys_line(c.project, "song") == "2:0 4:-20"
     // A new key on the way changes nothing that is heard.
-    assert send(mut c, "press", there(song, "volumeKey", 3.0)).starts_with("ok") && keys_line(c.project, "song") == "2:0 3:-10 4:-20"
+    assert send(mut c, "press", there(song, "keyed volumeHere", 3.0)).starts_with("ok") && keys_line(c.project, "song") == "2:0 3:-10 4:-20"
     assert wrote_there(mut c, song, "volumeHere", 3.0, "loud") == "This is no number." && wrote_there(mut c, song, "volumeHere", 20.0, "-3") == "The playhead is not on this clip."
-    for t in [2.0f64, 3.0] { assert send(mut c, "press", there(song, "volumeKey", t)).starts_with("ok") }
+    for t in [2.0f64, 3.0] { assert send(mut c, "press", there(song, "keyed volumeHere", t)).starts_with("ok") }
     // The last one that goes leaves its volume.
-    assert send(mut c, "press", there(song, "volumeKey", 4.0)).starts_with("ok") && settings(c.project, "song", "volume") == "volume -20" && keys_line(c.project, "song") == "no keys"
+    assert send(mut c, "press", there(song, "keyed volumeHere", 4.0)).starts_with("ok") && settings(c.project, "song", "volume") == "volume -20" && keys_line(c.project, "song") == "no keys"
     for _i in 0..7 { let _ = try c.undo(.Strict) }
     assert project.save(c.project) == before
 }
