@@ -96,13 +96,13 @@ export default async function (first, check, { steps }) {
 		await page.readZoom();
 		await page.until(() => "left" in (editor.picture() ?? {}), "the drawer", 30000);
 		await page.seek(1000);
-		await page.wait(500);
-		// As a person sees it, before anything asked for a still picture.
-		await page.look("untouched");
 		sameColor(await seen("red"), [255, 0, 0], "at 1 s", 24);
 		await page.seek(3000);
 		sameColor(await seen("green"), [0, 255, 0], "at 3 s", 24);
-		await page.look("after-a-still");
+		// What the drawer made is also what stands in the window.
+		const box = await tab.locator("#preview").boundingBox();
+		const at = await page.look("window");
+		sameColor(await at(box.x + box.width / 2, box.y + box.height / 4), [0, 255, 0], "in the window at 3 s", 24);
 		equal(JSON.stringify((await film()).notes), "[]", "what is not as it should be");
 	});
 
