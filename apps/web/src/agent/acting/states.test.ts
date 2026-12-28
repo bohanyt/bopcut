@@ -101,3 +101,11 @@ test("a named part of a place of one's own goes and comes, and a thing without l
 	// Keys of a part that goes near the end of a clip stay inside it.
 	expect(partKeys([{ at: 0, hidden: new Set(["A B"]) }, { at: 0.9, hidden: new Set(), pop: true }], 1).map(({ path, time }) => [path, time])).toEqual([["part.A_B.visible", 0], ["part.A_B.visible", 0.9], ["part.A_B.scale", 0.9], ["part.A_B.scale", 0.98], ["part.A_B.scale", 1]]);
 });
+
+test("of two parts of the place that come at the same word, only the one that asks for it pops", () => {
+	const { clips } = built([{ place: "hall.glb", cast: [{ who: "Ann", at: "left" }], things: [{ what: "Sign", state: "gone" }, { what: "Crate", state: "gone" }, { what: "Sign", state: "there", from: "melts", pop: true }, { what: "Crate", state: "there", from: "melts" }] }]);
+	const place = clips[0].find(({ name }) => name === "Place")!;
+	expect([keysOf(place, "part.Sign.visible"), keysOf(place, "part.Crate.visible")]).toEqual([[[0, false], [3.1, true]], [[0, false], [3.1, true]]]);
+	expect(keysOf(place, "part.Sign.scale")).toEqual([[3.1, 0.3], [3.18, 1.18], [3.28, 1]]);
+	expect(keysOf(place, "part.Crate.scale")).toEqual([]);
+});

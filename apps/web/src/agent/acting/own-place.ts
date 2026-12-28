@@ -17,7 +17,7 @@ export type OwnPlace = {
 
 /** How far before a part somebody stands; how far a wall is looked for; from how high over a level its floor is looked for; the most spots. */
 const BEFORE = 0.55, REACH = 30, OVER = 1.2, MOST = 80;
-/** A part this low and this wide is stood on, as a stage or a carpet; one that takes this share of the whole is the place itself. */
+/** A part whose top is at most this high over the floor before it, and this wide, is stood on, as a stage or a carpet; one that takes this share of the whole is the place itself. */
 const LOW = 0.6, WIDE = 0.8, WHOLE = 0.7;
 /** So far before where a surface was roughly found it is looked for again. */
 const NEAR = 0.2;
@@ -46,11 +46,12 @@ export function readOwnPlace(glb: Uint8Array, name = "your model"): OwnPlace {
 	const spots: Setting["spots"] = {}, parts: string[] = [], empties: string[] = [];
 	const area = all ? (all.to[0] - all.from[0]) * (all.to[2] - all.from[2]) : 0;
 	for (const [part, { from, to }] of boxes) {
-		const [wide, high, deep] = [to[0] - from[0], to[1] - from[1], to[2] - from[2]], [x, z] = [(from[0] + to[0]) / 2, (from[2] + to[2]) / 2];
+		const [wide, deep] = [to[0] - from[0], to[2] - from[2]], [x, z] = [(from[0] + to[0]) / 2, (from[2] + to[2]) / 2];
 		if (parts.length >= MOST || (area > 0 && wide * deep >= WHOLE * area)) continue;
 		// Before it, on the side of the middle of the place.
 		const away = Math.hypot(x, z), [dx, dz] = away < 0.05 ? [0, 1] : [-x / away, -z / away], out = Math.min(dx ? wide / 2 / Math.abs(dx) : Infinity, dz ? deep / 2 / Math.abs(dz) : Infinity) + BEFORE;
-		const on = high <= LOW && wide >= WIDE && deep >= WIDE, [sx, sz] = on ? [x, z] : [x + dx * out, z + dz * out];
+		// Stood on when its top is a step up from the floor before it: a table top or a ceiling is as thin, and lies too high.
+		const on = to[1] - floorAt(x + dx * out, z + dz * out) <= LOW && wide >= WIDE && deep >= WIDE, [sx, sz] = on ? [x, z] : [x + dx * out, z + dz * out];
 		spots[part] = { x: round(sx), z: round(sz), y: on ? round(to[1]) : floorAt(sx, sz), looks: { x: round(x), y: round((from[1] + to[1]) / 2), z: round(z) }, shows: [[round(from[0]), round(from[1]), round(from[2])], [round(to[0]), round(to[1]), round(to[2])], [round(dx), 0, round(dz)]] };
 		parts.push(part);
 	}
