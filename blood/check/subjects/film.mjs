@@ -246,6 +246,38 @@ export default async function (first, check, { steps }) {
 		return `${said.streams.map((one) => one.codec_name).join(" and ")}, ${took} s for 6 s; the plan: ${planned}`;
 	});
 
+	await check("the sound alone is exported as loud as asked for, and the film as a GIF", async () => {
+		const choose = (label, value) => tab.locator(`#export select[aria-label="${label}"]`).selectOption(value);
+		const exported = async (how) => {
+			await page.press("Export", "#head");
+			await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 20000);
+			for (const [label, value] of how) await choose(label, value);
+			await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent) && !document.querySelector("#export .go").disabled, "the plan", 20000);
+			await page.wait(300);
+			await page.look(`export-${how[0][1]}`);
+			const download = tab.waitForEvent("download", { timeout: 90000 });
+			await tab.locator("#export .go").click();
+			const file = await download.catch(async () => {
+				throw Error(`no file. The dialog says "${await tab.textContent("#export footer .line")}"`);
+			});
+			await page.wait(200);
+			await page.key("Escape");
+			const said = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-of", "json", "-show_entries", "stream=codec_name,sample_rate,channels,width,nb_read_packets:format=duration", "-count_packets", await file.path()]));
+			return { name: file.suggestedFilename(), ...said.streams[0], long: Number(said.format.duration) };
+		};
+		const wav = await exported([["Format", "wav"], ["Loudness", "-14"]]);
+		equal(`${wav.name.split(".").at(-1)}, ${wav.codec_name}, ${wav.sample_rate}, ${wav.channels}`, "wav, pcm_s16le, 48000, 2", "the sound");
+		if (Math.abs(wav.long - 6) > 0.05) throw Error(`the sound is ${wav.long} s long`);
+		const gif = await exported([["Format", "gif"]]);
+		equal(`${gif.name.split(".").at(-1)}, ${gif.codec_name}`, "gif, gif", "the GIF");
+		if (Math.abs(gif.long - 6) > 0.3) throw Error(`the GIF is ${gif.long} s long`);
+		// As it was, for the next one.
+		await page.press("Export", "#head");
+		await choose("Format", "mp4");
+		await page.key("Escape");
+		return `${gif.width} pixels wide, ${gif.nb_read_packets} pictures`;
+	});
+
 	await check("a cover takes its picture out of the video", async () => {
 		await page.seek(3000);
 		await page.press("Scenes", "#tabs");
