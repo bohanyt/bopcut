@@ -17,7 +17,7 @@
 //            message has "folders":true
 //   files    the project's files with a picture, as [{"id","width","height"}]
 //   media    every file of the project as "media": [{"id","name","missing","width","height","silent"}],
-//            "missing" for one that is not where it was, "silent" for a video without sound
+//            "missing" for one that is not where it was, or that clips play and nobody brought, "silent" for a video without sound
 //   versions the earlier versions of the project, as [{"id","at","kind","label","seconds","clips","draft"}]
 //   version  the text of the earlier version whose id is in "version", after the first line of the
 //            call; or of two, in "from" and "to", as {"from":…,"to":…}. Those fields are taken out

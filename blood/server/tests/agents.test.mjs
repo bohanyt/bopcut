@@ -102,7 +102,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 	]);
 	if (guides.packages.includes("animation")) assert.match(guides.get("animation.set").text, /^"set", "value"; "at" when the setting has keys\.$/);
 	// No message of a package is without a guide, but those the server asks for itself.
-	const asked = ["media.of", "media.name"];
+	const asked = ["media.of", "media.name", "media.lost"];
 	for (const pack of guides.packages) {
 		const source = readFileSync(new URL(`../../${pack}/messages.blood`, import.meta.url), "utf8");
 		for (const [, name] of source.matchAll(/^ {8}"(\w+)" => /gm)) if (!asked.includes(`${pack}.${name}`)) assert.equal(guides.get(`${pack}.${name}`).topic, `${pack}.${name}`, `there is no guide for "${pack}.${name}"`);

@@ -8,14 +8,14 @@ import { mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { Agents } from "../agents.js";
+import { Agents, emptyProject } from "../agents.js";
 import { factsOf, Files } from "../files.js";
 import { serve } from "../http.js";
 import { mediaHandler } from "../media-http.js";
 import { Outside } from "../outside.js";
 import { givenHandler } from "../given-http.js";
 import { loadWants, Wants, wantsOf } from "../wants.js";
-import { glb, makeHost, makeRooms, makeSeat, REAL, soon, tempRoot, until } from "./setup.mjs";
+import { fileText, glb, makeHost, makeRooms, makeSeat, newProject, REAL, soon, tempRoot, until } from "./setup.mjs";
 
 const TIME = { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
 
@@ -448,4 +448,82 @@ test("a page gets what a message needs, and does it at its own seat", TIME, asyn
 	assert.equal(outside.kept("my-files", "agent"), null);
 	assert.equal((await ask({ do: "media.list" }))[0], 400);
 	assert.equal((await ask({ do: "agent.say" }, "no-such"))[0], 404);
+});
+
+/** The text of a project the editor before this one left: its clips know the files by their ids, and nothing else does. */
+function oldProject() {
+	const clip = (id, type, mediaId, name, more) => ({ id, type, mediaId, name, startTime: 0, duration: 240000, trimStart: 0, trimEnd: 0, params: {}, ...more });
+	const track = (id, type, elements) => ({ id, name: id, type, hidden: false, muted: false, elements });
+	const project = JSON.parse(emptyProject({ id: "old", name: "Old film", width: 1920, height: 1080, now: "2025-01-02T03:04:05.000Z" }));
+	project.madeBy = "a field nobody knows";
+	const { tracks } = project.scenes[0];
+	tracks.main.elements = [clip("a", "video", "5f1c", "Trip.mp4", { sourceDuration: 7500000 }), clip("b", "video", "5f1c", "Trip.mp4", { startTime: 240000, trimStart: 240000, sourceDuration: 7500000 })];
+	tracks.overlay = [track("things", "video", [clip("robot", "image", "3f2a", "robot.glb")]), track("later", "hologram", [clip("beam", "hologram", undefined, "Beam", { power: 9 })])];
+	tracks.audio = [track("sound", "audio", [clip("talk", "audio", "77aa", "talk.wav", { sourceType: "upload" })])];
+	return JSON.stringify(project, null, 1);
+}
+
+test("an old project: looking at it changes nothing, its files are named and come back under their ids", TIME, async (t) => {
+	const { root, at, rooms, agents } = await start(t);
+	const text = oldProject();
+	await newProject(root, "old", text);
+	const all = async () => (await readdir(`${root}/old`, { recursive: true })).filter((name) => !name.startsWith("lock")).sort();
+	const before = await all();
+	const missing = [
+		'3f2a image "robot.glb" MISSING, played by robot',
+		'5f1c video 62.5s "Trip.mp4" MISSING, played by a, b',
+		'77aa audio "talk.wav" MISSING, played by talk',
+		"The project came without its files. Bring each one back under its id with media.found, and its \"path\" when it is not found by its name.",
+	];
+	const listed = await one(agents, { do: "media.list" });
+	assert.ok(listed.startsWith(`1 media.list: ok files=0 missing=3\n${missing.join("\n")}\nIn the folders the person opened`), listed);
+	assert.match((await agents.tool("read")).text, /a video 0-2 of 5f1c/);
+	assert.match(await one(agents, { do: "export.check" }), /The file "Trip\.mp4" is missing: /);
+	// A name alone says nothing, and neither does a file that is not there or not in an opened folder.
+	await writeFile(`${at.more}/robot.glb`, glb({ scenes: [{ nodes: [0] }], nodes: [{ name: "Head" }] }));
+	assert.match(await one(agents, { do: "media.found", media: "3f2a" }), /^1 media\.found: Nothing is kept that tells "robot\.glb" from another file of that name\. Found: .*\/robot\.glb\. Send the right one as "path"\.$/);
+	assert.match(await one(agents, { do: "media.found", media: "5f1c" }), /^1 media\.found: "Trip\.mp4" is not in the opened folders\./);
+	await agents.tool("check");
+	await agents.close();
+	await rooms.close();
+	assert.equal(await fileText(root, "old"), text, "the file is as it was, to the letter");
+	assert.deepEqual(await all(), before);
+});
+
+test("the files of an old project come back, and the first edit keeps the project as it was", TIME, async (t) => {
+	const { root, at, agents, outside } = await start(t);
+	await newProject(root, "old", oldProject());
+	await writeFile(`${at.more}/robot.glb`, glb({ scenes: [{ nodes: [0] }], nodes: [{ name: "Head" }] }));
+	await writeFile(`${at.more}/Trip.mp4`, "the trip");
+	assert.equal(await one(agents, { do: "media.found", media: "5f1c" }), "1 media.found: ok media=5f1c name=Trip.mp4");
+	assert.match(await one(agents, { do: "media.found", media: "3f2a", path: `${at.more}/Trip.mp4` }), /The file there is video, and the clips that play "3f2a" need image\./);
+	assert.equal(await one(agents, { do: "media.found", media: "3f2a", path: `${at.more}/robot.glb` }), "1 media.found: ok media=3f2a name=robot.glb");
+	assert.equal(await one(agents, { do: "media.found", media: "77aa", path: "voice.wav", duration: 3 }), "1 media.found: ok media=77aa name=voice.wav");
+	assert.equal(await one(agents, { do: "media.list" }), '1 media.list: ok files=3\n5f1c video 62.5s 1920x1080 30fps 2 audio tracks "Trip.mp4"\n3f2a model "robot.glb"\n77aa audio 3s "voice.wav"');
+	assert.equal(outside.kept("old", "media").files[0].path, `${at.more}/Trip.mp4`);
+	assert.equal(await fileText(root, "old"), oldProject(), "bringing files back is no edit");
+	// The first edit. What nobody here knows stays, and the version before it is the old project.
+	assert.equal(await one(agents, { do: "split", clip: "a", at: 1 }), "1 split: ok clip=a-2");
+	assert.match(await one(agents, { do: "review.versions" }), /ok versions=1/);
+	assert.match(await one(agents, { do: "review.restore", version: "v1" }), /^1 review\.restore: ok/);
+	const now = JSON.parse((await agents.versions.text("old", "v1")).toString());
+	assert.equal(now.madeBy, "a field nobody knows");
+	assert.equal(now.scenes[0].tracks.overlay[1].elements[0].power, 9);
+	assert.doesNotMatch((await agents.tool("read")).text, /a-2/);
+	// Longer than what the clips play is enough, shorter is not.
+	const bin = outside.kept("old", "media");
+	outside.setKept("old", "media", { files: bin.files.map(({ id, name, kind }) => ({ id, name, kind, path: `${at.footage}/away/${name}` })) });
+	assert.match(await one(agents, { do: "media.found", media: "5f1c" }), /Nothing is kept that tells "Trip\.mp4" from another file/);
+	assert.match(await one(agents, { do: "media.found", media: "5f1c", path: `${at.more}/Trip.mp4`, duration: 3 }), /The file there is 3 s long, and the clip "b" plays it up to 4 s: another recording\./);
+	assert.equal(await one(agents, { do: "media.found", media: "5f1c", path: `${at.more}/Trip.mp4` }), "1 media.found: ok media=5f1c name=Trip.mp4");
+});
+
+test("a project of a version that can't be read is told so, and its file stays", TIME, async (t) => {
+	const { root, agents } = await start(t);
+	for (const [version, why] of [[12, /older version of the editor/], [99, /newer version of the editor/]]) {
+		const text = oldProject().replace(/"version": 31/, `"version": ${version}`);
+		await newProject(root, `v${version}`, text);
+		assert.match((await agents.tool("read", { project: `v${version}` })).why, why);
+		assert.equal(await fileText(root, `v${version}`), text);
+	}
 });

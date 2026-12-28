@@ -275,9 +275,9 @@ export class Files {
 
 	/**
 	 * Looks through the opened folders for a file that is not where it was: `name` as it was on the
-	 * disk, and its length in `bytes` where that is known. Answers `{ path }` when it is found: the same
+	 * disk, and its length in `bytes` where that is known; without it no file is taken for it. Answers `{ path }` when it is found: the same
 	 * name and length, or one file alone with that length and ending under another name. Otherwise
-	 * `{ path: null, named, whole }`: files with the name and another length, and whether all was seen.
+	 * `{ path: null, named, whole }`: files that have only the name, and whether all was seen.
 	 */
 	async search({ name, bytes }, { entries = SEARCH.entries, time = SEARCH.time } = {}) {
 		const until = Date.now() + time;
@@ -302,7 +302,7 @@ export class Files {
 				if (!same && (bytes === undefined || extname(one.name).toLowerCase() !== ending)) continue;
 				const size = (await stat(path).catch(() => null))?.size;
 				if (size === undefined) continue;
-				if (same && (bytes === undefined || size === bytes)) return { path };
+				if (same && size === bytes) return { path };
 				if (same) named.push(path);
 				else if (size === bytes) alike.push(path);
 			}
