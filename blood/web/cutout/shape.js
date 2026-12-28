@@ -349,7 +349,7 @@ export function between(a, b, share) {
 		}
 		from ??= toEdge(a);
 		to ??= toEdge(b);
-		const there = Math.min(255, Math.max(0, 127.5 + 127.5 * (from[i] + (to[i] - from[i]) * share)));
+		const there = Math.min(255, Math.max(0, 127.5 + 255 * (from[i] + (to[i] - from[i]) * share)));
 		data[i] = Math.round(half + (there - half) * Math.min(1, (apart - STILL) / (WENT - STILL)));
 	}
 	return { ...a, data };
