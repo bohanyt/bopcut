@@ -1,0 +1,291 @@
+/// What a press in the Animation tab does, and a value that is typed or chosen there. Each is made of the messages an
+/// agent sends, as one step of a person.
+namespace animation
+
+/// The part of a key after its first word: "x" of "follow:x".
+pub fn after_word(key: str, first: str) -> Option<str> { if key.starts_with(first) && key.len() > first.len() { .Some(key[first.len()..].clone()) } else { .None } }
+
+/// A press on a button, a switch or the mark of a setting.
+priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let sheet = sheet_of(ask)?
+    let key = field_text(ask, "key")? ?? ""
+    let ids = movable(s, picked(ask, s)?)
+    if ids.is_empty() { fail stop(sheet.say("Select a clip first.", "Pilih klipnya dulu.")) }
+    let at = playhead(ask)?
+    if key == "before" || key == "after" {
+        let v = feature.Values.new()
+        if next_key(p, s, ids, at, key == "before") is .Some(to) { v.whole("at", to.ticks) }
+        return feature.says(v)
+    }
+    sheet.need_free(s, ids)?
+    let t = turn_of(p)
+    if after_word(key, "keyed ") is .Some(name) {
+        let is_on = if setting_now(p, s, ids, name, at) is .Some(now) { now.mark == "on" } else { return .Unknown }
+        t.mark(p, s, ids, name, at)?
+        return t.done(if is_on { "Delete keyframe" } else { "Keyframe" })
+    }
+    if after_word(key, "follow:") is .Some(name) {
+        if !LINKS.any({ x => x == name }) { return .Unknown }
+        let on = !ids.any({ id => if s.clip(id) is .Some(c) { link_now(s, c, name).is_none() } else { false } })
+        for id in ids {
+            let c = s.clip(id) ?? continue
+            let leader = leader_now(s, c)
+            if leader == "none" || link_now(s, c, name).is_some() != on { continue }
+            if on { stop_links(mut t, s, id, [name.clone()])? } else { go_along(mut t, s, c, leader, name, at)? }
+        }
+        return t.done("Follow")
+    }
+    match key {
+        "clear" => {
+            for id in ids {
+                let c = s.clip(id) ?? continue
+                let paths: Vec<str> = [a.path.clone() for a in c.animations if a.path != SHAKE && find_setting(s, c, a.path).is_some()]
+                if paths.is_empty() { continue }
+                let v = for_clips(s, [id.clone()])
+                v.json("set", names_json(paths))
+                t.send("clear", v)?
+            }
+            t.done("Clear keyframes")
+        }
+        "hitHere" => {
+            for id in ids {
+                let c = s.clip(id) ?? continue
+                let times = hit_times(c)
+                times.push(here(c, at) ?? fail stop(sheet.say("Put the playhead over the clip.", "Taruh playhead di atas klipnya.")))
+                hits_at(mut t, s, c, times, shake_now(c).1)?
+            }
+            t.done("Shake")
+        }
+        "blur" => {
+            let on = !ids.any({ id => if s.clip(id) is .Some(c) { !(c.params.flag("motionBlur") ?? false) } else { false } })
+            let v = for_clips(s, ids)
+            v.flag("on", !on)
+            t.send("blur", v)?
+            t.done("Motion blur")
+        }
+        _ => .Unknown,
+    }
+}
+
+priv fn stop_links(mut t: Turn, s: project.Scene, id: str, names: Vec<str>) fails { Stop } {
+    let v = for_clips(s, [id.clone()])
+    v.json("set", names_json(names))
+    t.send("stop", v)?
+}
+
+/// Lets a setting of the clip go as the leader's does from where it is now, as late as the other settings do.
+priv fn go_along(mut t: Turn, s: project.Scene, c: project.Clip, leader: str, name: str, at: tempo.Time) fails { Stop } {
+    let v = for_clips(s, [c.id.clone()])
+    v.text("set", name)
+    v.text("to", leader)
+    v.flag("keep", true)
+    v.json("at", exact(at.clamp(c.start, c.end()).to_seconds()))
+    v.json("delay", exact(late_now(s, c)))
+    t.send("follow", v)?
+}
+
+/// Shakes the clip at these times, as fast as it does already.
+priv fn hits_at(mut t: Turn, s: project.Scene, c: project.Clip, times: Vec<tempo.Time>, far: f64) fails { Stop } {
+    let v = for_clips(s, [c.id.clone()])
+    v.text("kind", "hit")
+    v.json("at", "[${std.text.join([exact(x.to_seconds()) for x in times], ",")}]")
+    v.json("intensity", exact(far))
+    if c.params.number("shake.frequency") is .Some(often) { v.json("frequency", exact(often)) }
+    if c.params.number("shake.rotation") is .Some(turn) { v.json("rotation", exact(turn)) }
+    if c.params.number("shake.seed") is .Some(seed) { v.json("seed", exact(seed)) }
+    t.send("shake", v)?
+}
+
+/// A value from a slider, a list or a color. It follows the first line of the message.
+priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let sheet = sheet_of(ask)?
+    let key = field_text(ask, "key")? ?? ""
+    let given = std.text.from_utf8_lossy(body)
+    let value = given.trim().clone()
+    let ids = movable(s, picked(ask, s)?)
+    if ids.is_empty() { fail stop(sheet.say("Select a clip first.", "Pilih klipnya dulu.")) }
+    let at = playhead(ask)?
+    sheet.need_free(s, ids)?
+    let t = turn_of(p)
+    let v = for_clips(s, ids)
+    match key {
+        "in" | "out" => {
+            v.text(key, value)
+            t.send("animate", v)?
+            return t.done("Animation")
+        }
+        "combo" => {
+            let comes = "none"
+            let goes = "none"
+            if value != "none" {
+                let i = COMBOS.find_index({ x => x.key == value }) ?? return .Unknown
+                comes = COMBOS[i].comes.clone()
+                goes = COMBOS[i].goes.clone()
+            }
+            v.text("in", comes)
+            v.text("out", goes)
+            t.send("animate", v)?
+            return t.done("Animation")
+        }
+        "inTime" | "outTime" => {
+            let x = std.f64.clamp(sheet.typed_number(value, 1.0)?, 0.05, 10.0)
+            let side = if key == "inTime" { "in" } else { "out" }
+            // Clips without an animation on this side have no length to change.
+            let own: Vec<str> = []
+            for id in ids { if s.clip(id) is .Some(c) { if (c.params.text("animation.${side}") ?? "none") != "none" { own.push(id.clone()) } } }
+            if own.is_empty() { return t.done("Animation") }
+            let one = for_clips(s, own)
+            one.json("${side}Seconds", exact(x))
+            t.send("animate", one)?
+            return t.done("Animation")
+        }
+        "loop" => {
+            if !LOOPS.any({ x => x.0 == value }) { return .Unknown }
+            for id in ids {
+                let c = s.clip(id) ?? continue
+                let was = loop_now(s, c) ?? continue
+                if was.0 != value { stop_sway(mut t, s, id, was.0)? }
+            }
+            if value != "none" {
+                v.text("how", value)
+                t.send("sway", v)?
+            }
+            return t.done("Loop")
+        }
+        "loopTime" | "loopFar" => {
+            for id in ids {
+                let c = s.clip(id) ?? continue
+                let (name, far, round) = loop_now(s, c) ?? continue
+                let one = for_clips(s, [id.clone()])
+                one.text("how", name)
+                one.json("amount", exact(if key == "loopFar" { sheet.typed_number(value, sway_slider(name).scale)? } else { far }))
+                one.json("seconds", exact(if key == "loopTime" { std.f64.clamp(sheet.typed_number(value, 1.0)?, 0.1, 600.0) } else { round }))
+                t.send("sway", one)?
+            }
+            return t.done("Loop")
+        }
+        "curve" => {
+            let c = s.clip(ids[0]) ?? return .Unknown
+            let time = here(c, at) ?? return t.done("Ease")
+            let paths: Vec<str> = []
+            for a in c.animations {
+                let f = find_setting(s, c, a.path) ?? continue
+                if !f.is_choice && !follows_other(lanes_of(c, f)) && has_key(p, c, f, time) && !(f.is_color && value == "bounce") { paths.push(a.path.clone()) }
+            }
+            if paths.is_empty() { return t.done("Ease") }
+            v.json("set", names_json(paths))
+            v.json("at", exact(time.to_seconds()))
+            v.text("ease", value)
+            t.send("ease", v)?
+            return t.done("Ease")
+        }
+        "repeat" => {
+            for id in ids {
+                let c = s.clip(id) ?? continue
+                let paths = loopable(s, c)
+                if paths.is_empty() || repeat_now(s, c) == value { continue }
+                let one = for_clips(s, [id.clone()])
+                one.json("set", names_json(paths))
+                if value == "mirror" { one.flag("mirror", true) }
+                t.send(if value == "none" { "stop" } else { "loop" }, one)?
+            }
+            return t.done("Loop")
+        }
+        "shake" => {
+            if value == "hit" {
+                for id in ids {
+                    let c = s.clip(id) ?? continue
+                    let time = here(c, at) ?? fail stop(sheet.say("Put the playhead over the clip.", "Taruh playhead di atas klipnya."))
+                    let one = for_clips(s, [id.clone()])
+                    one.text("kind", "hit")
+                    one.json("at", exact(time.to_seconds()))
+                    t.send("shake", one)?
+                }
+                return t.done("Shake")
+            }
+            v.text("kind", value)
+            t.send("shake", v)?
+            return t.done("Shake")
+        }
+        "shakeFar" | "shakeOften" => {
+            for id in ids {
+                let c = s.clip(id) ?? continue
+                let (kind, far) = shake_now(c)
+                if kind == "off" { continue }
+                let x = sheet.typed_number(value, 1.0)?
+                if key == "shakeOften" {
+                    let one = for_clips(s, [id.clone()])
+                    one.text("kind", kind)
+                    if kind == "hit" { one.json("at", "[${std.text.join([exact(time.to_seconds()) for time in hit_times(c)], ",")}]") }
+                    one.json("intensity", exact(far))
+                    one.json("frequency", exact(std.f64.clamp(x, 0.1, 60.0)))
+                    one.json("rotation", exact(c.params.number("shake.rotation") ?? 0.0))
+                    if c.params.number("shake.seed") is .Some(seed) { one.json("seed", exact(seed)) }
+                    t.send("shake", one)?
+                    continue
+                }
+                // At 0 the shake would be off and its times gone, in the middle of a drag.
+                let to = std.f64.clamp(x, 1.0, 400.0)
+                if kind == "hit" { hits_at(mut t, s, c, hit_times(c), to)? } else {
+                    let one = for_clips(s, [id.clone()])
+                    one.text("set", "shake")
+                    one.json("value", exact(to))
+                    t.send("set", one)?
+                }
+            }
+            return t.done("Shake")
+        }
+        "follow" => {
+            for id in ids {
+                let c = s.clip(id) ?? continue
+                let there: Vec<str> = [name.clone() for name in LINKS if link_now(s, c, name).is_some()]
+                if value == "none" {
+                    if !there.is_empty() { stop_links(mut t, s, id, there)? }
+                    continue
+                }
+                if there.is_empty() { there = ["x", "y"] }
+                for name in there { go_along(mut t, s, c, value, name, at)? }
+            }
+            return t.done("Follow")
+        }
+        "followLate" => {
+            let late = std.f64.clamp(sheet.typed_number(value, 1.0)?, -10.0, 10.0)
+            for id in ids {
+                let c = s.clip(id) ?? continue
+                for name in LINKS {
+                    for f in settings_of(s, c, name)? {
+                        let link = lanes_of(c, f)[0].channel.follow.clone() ?? continue
+                        if link.to.is_empty() { continue }
+                        let one = for_clips(s, [id.clone()])
+                        one.text("set", f.path)
+                        one.text("to", link.to[0])
+                        one.text("their", link.path)
+                        one.json("amount", exact(link.amount))
+                        one.json("offset", exact(link.offset))
+                        one.json("delay", exact(late))
+                        t.send("follow", one)?
+                    }
+                }
+            }
+            return t.done("Follow")
+        }
+        _ => {}
+    }
+    let now = setting_now(p, s, ids, key, at) ?? return .Unknown
+    t.set(sheet, p, s, ids, key, at, typed_value(sheet, value, slider_of(key, now.limits, false).scale)?)?
+    t.done("Set ${label_for(key).0.lower()}")
+}
+
+/// What was typed for a setting: a color, or a number as the page shows it.
+pub fn typed_value(sheet: Sheet, value: str, scale: f64) -> project.Value fails { Stop } {
+    if picture.Color.read(value).is_some() { return .Text(value.clone()) }
+    .Number(sheet.typed_number(value, scale)?)
+}
+
+/// Ends the sway of this name.
+priv fn stop_sway(mut t: Turn, s: project.Scene, id: str, name: str) fails { Stop } {
+    let i = HABITS.find_index({ x => x.name == name }) ?? return
+    stop_links(mut t, s, id, [HABITS[i].set.clone()])?
+}

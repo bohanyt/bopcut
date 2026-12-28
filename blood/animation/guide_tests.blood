@@ -1,7 +1,8 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, and runs.
 namespace animation
 
-priv const GUIDE: [str; 12] = [
+priv const GUIDE: [str; 13] = [
+    r#"{"do":"animation.zoom","clip":"take","from":4,"seconds":3,"amount":140,"ease":1}"#,
     r#"{"do":"animation.zoom","from":4,"seconds":3,"amount":140,"ease":1}"#,
     r#"{"do":"animation.keys","clip":"take","set":"scale","keys":[[4,1,"ease-in-out"],[5,1.4]]}"#,
     r#"{"do":"animation.keys","clip":"hook","set":"y","keys":[[0,400,"ease-out"],[0.5,0]]}"#,
@@ -31,11 +32,11 @@ test "every line of the guides runs" {
 
 test "the wishes of the guides: a smooth zoom at 4 s, and a shake for a second" {
     let c = project.Client.alone(film())
-    let _ = follow_guide(mut c, GUIDE[1])
+    let _ = follow_guide(mut c, GUIDE[2])
     assert at(c, "take", "scaleX", 3.9) == 1.0 && near(at(c, "take", "scaleX", 4.5), 1.2) && at(c, "take", "scaleX", 9.0) == 1.4
-    let _ = follow_guide(mut c, GUIDE[5])
+    let _ = follow_guide(mut c, GUIDE[6])
     assert at(c, "take", "shake", 1.9) == 0.0 && at(c, "take", "shake", 2.0) == 30.0 && near(at(c, "take", "shake", 2.5), 15.0) && at(c, "take", "shake", 3.0) == 0.0
-    let _ = follow_guide(mut c, GUIDE[0])
+    let _ = follow_guide(mut c, GUIDE[1])
     let .Some(frame) = picture.frame_at(c.project, "s", seconds(6.0), picture.Media {}) else { return assert false }
     let closer = false
     for item in frame.items { if item is .Adjust { effect, .. } && effect.kind == "zoom" { closer = effect.settings.number("amount") == .Some(140.0) && effect.seconds == .Some(2.0) } }
