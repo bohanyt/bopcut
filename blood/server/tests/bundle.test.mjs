@@ -172,3 +172,35 @@ test("what takes space, and the copies nothing knows of", TIME, async (t) => {
 	assert.deepEqual((await readdir(folder)).sort(), ["logo.png", "new.mp4"]);
 	assert.ok(existsSync(`${from.footage}/take 1.mp4`));
 });
+
+test("a project is deleted whole or not at all, and who has it open hears of it", TIME, async (t) => {
+	const from = await film(t);
+	const heard = [];
+	const room = await from.rooms.open(from.id);
+	const { last, line } = (await room.load()).head;
+	room.join({ writer: "tab-1", after: last, line, send: (head) => heard.push(head.e) });
+	const { origin } = new URL(from.at);
+	const remove = (headers, id = from.id) => fetch(`${from.at}/${id}`, { method: "DELETE", headers }).then(async (got) => [got.status, (await got.json()).kind]);
+	assert.deepEqual(await remove({}), [403, "call"]);
+	assert.deepEqual(await remove({ origin: "https://elsewhere.test" }), [403, "call"]);
+	assert.deepEqual(await remove({ origin }, "no-such"), [404, "gone"]);
+	assert.deepEqual(await from.rooms.list(), [from.id]);
+	const [one, two] = await Promise.all([remove({ origin }), remove({ origin })]);
+	assert.deepEqual([one, two].map(([status]) => status).sort(), [200, 404]);
+	assert.ok(heard.includes("again"), heard.join());
+	assert.deepEqual((await readdir(from.root)).filter((name) => !name.startsWith(".")), []);
+	assert.deepEqual((await readdir(from.root)).filter((name) => name.startsWith(".deleted")), []);
+	assert.ok(existsSync(`${from.footage}/take 1.mp4`), "a file in an opened folder is the person's");
+	await assert.rejects(from.rooms.open(from.id), (error) => error.kind === "gone");
+	assert.match((await from.agents.tool("read", { project: from.id })).why ?? "", /project/);
+	// The name is free again.
+	assert.match(await from.ask({ do: "new", name: "Größe: 1/2" }), /^1 new: ok/);
+	assert.deepEqual(await from.rooms.list(), [from.id]);
+	// Another server has it open: nothing happens.
+	const other = makeRooms(from.root, { owner: { pid: 1, host: "elsewhere", alive: () => true } });
+	t.after(() => other.close());
+	await from.rooms.close();
+	await other.open(from.id);
+	assert.deepEqual(await remove({ origin }), [409, "elsewhere"]);
+	assert.deepEqual(await from.rooms.list(), [from.id]);
+});

@@ -12,9 +12,12 @@
 // while a write failed until it works again, one while nobody listens until the project is closed.
 // A project that is open and quiet has none, and nothing is asked again and again.
 
+import { randomUUID } from "node:crypto";
+import { rename, rm } from "node:fs/promises";
 import { whoOf } from "../web/host/host.js";
 import { failure, toBytes } from "../web/host/message.js";
 import { disk as realDisk, whyNotWritten } from "./disk.js";
+import { Lock } from "./lock.js";
 import { Refusal } from "./refusal.js";
 import { isProject, makeProject, Store } from "./store.js";
 import { Versions } from "./versions.js";
@@ -522,6 +525,8 @@ function newestThatOpens(host, versions, id) {
 /** The open projects of a server, each in its folder under `root`. */
 export class Rooms {
 	#rooms = new Map();
+	/** The projects that are being deleted right now. */
+	#going = new Set();
 
 	/**
 	 * `makeHost()` answers a new host for one project (web/host/host.js); `build` is the hash of
@@ -542,6 +547,7 @@ export class Rooms {
 		/** The builds whose steps this server takes: its own, and those of modules that have the same rules in them. */
 		this.builds = [...new Set([build, ...builds])];
 		this.disk = disk;
+		this.owner = owner;
 		this.versions = new Versions({ root: this.root });
 		this.makeStore = (folder) => new Store(folder, { disk, owner });
 		this.options = { saveAfter, saveEvery, closeAfter, retry, builds: this.builds };
@@ -561,6 +567,7 @@ export class Rooms {
 	async open(id) {
 		const folder = this.folderOf(id);
 		for (;;) {
+			if (this.#going.has(id)) throw new Refusal("gone", "This project was deleted.");
 			let pending = this.#rooms.get(id);
 			if (!pending) {
 				const forget = () => {
@@ -608,6 +615,31 @@ export class Rooms {
 	/** Makes the project `id` with `text` as its file. Refused when there is one of that name. */
 	async create(id, text) {
 		await makeProject(this.folderOf(id), typeof text === "string" ? new TextEncoder().encode(text) : text, { disk: this.disk });
+	}
+
+	/**
+	 * Deletes a project with everything in its folder. Its room is closed first, and who listens to it
+	 * hears that it is gone. The folder gets another name before anything in it goes, so that no half
+	 * of a project is ever left: refused when another server or program has it.
+	 */
+	async remove(id) {
+		const folder = this.folderOf(id);
+		if (this.#going.has(id)) throw new Refusal("gone", "This project was deleted.");
+		this.#going.add(id);
+		try {
+			await (await this.#rooms.get(id)?.catch(() => null))?.close();
+			const lock = await Lock.take(folder, { disk: this.disk, owner: this.owner });
+			const away = `${this.root}/.deleted-${randomUUID()}`;
+			await lock.free();
+			try {
+				await rename(folder, away);
+			} catch (error) {
+				throw new Refusal("trouble", `A file of this project is in use, so nothing was deleted (${error.code}). Close what plays it and try again.`);
+			}
+			await rm(away, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+		} finally {
+			this.#going.delete(id);
+		}
 	}
 
 	/** How many projects are open. */

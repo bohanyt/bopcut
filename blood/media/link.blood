@@ -24,7 +24,8 @@ priv fn seconds_in(written: str) -> Option<f64> {
         for part in parts { all = all * 60.0 + decimal_in(part)? }
     } else {
         let rest = text
-        for (unit, worth) in [("h", 3600.0), ("m", 60.0), ("s", 1.0)] {
+        let units: Vec<(str, f64)> = [("h", 3600.0), ("m", 60.0), ("s", 1.0)]
+        for (unit, worth) in units {
             if rest.contains(unit) {
                 let halves = std.text.splitn(rest, unit, 2)
                 all = all + decimal_in(halves[0])? * worth

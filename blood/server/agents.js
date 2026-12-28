@@ -323,6 +323,13 @@ export class Agents {
 		place.host.dispose();
 	}
 
+	/** Deletes a project: only the person asks for that. What is being fetched for it stops. */
+	async remove(project) {
+		for (const [key, job] of this.#jobs) if (key.startsWith(`fetch ${project} `)) job.end.abort();
+		await this.rooms.remove(project);
+		for (const key of [...this.#places.keys()]) if (key.startsWith(`${project}\n`)) this.#drop(key);
+	}
+
 	#letGo() {
 		const now = Date.now();
 		for (const [key, place] of this.#places) if (!place.busy && now - place.last > this.idleAfter) this.#drop(key);
