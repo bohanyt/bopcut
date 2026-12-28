@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { type Canvas, createCanvas } from "@napi-rs/canvas";
+import { inBackground } from "@/services/jobs/background";
 import type { PictureSize } from "./picture-header";
 
 /** How a picture is drawn on a canvas of `width` by `height`: scaled, moved, then turned by `matrix`. */
@@ -82,11 +83,11 @@ class Ended extends Error {}
 
 function startHelper({ signal, canvas = installedCanvas() }: Options) {
 	if (!canvas) throw new Error("Pictures cannot be opened: the canvas library is not installed.");
-	const child = spawn(process.execPath, ["-e", program(canvas)], {
+	const child = inBackground(spawn(process.execPath, ["-e", program(canvas)], {
 		windowsHide: true, stdio: ["pipe", "pipe", "ignore"],
 		// A helper that ends on a damaged file is no news for the makers of the runtime.
 		env: { ...process.env, BUN_ENABLE_CRASH_REPORTING: "0" },
-	});
+	}));
 	let parts: Buffer[] = [], have = 0, ended = false, wake = () => {};
 	const stop = () => { child.kill("SIGKILL"); };
 	const end = () => {
