@@ -7,6 +7,7 @@
 
 import * as THREE from "three";
 import { Reader, Room } from "../frame/read.js";
+import { curveOf } from "./curve.js";
 import { copyOf, dispose, pose, prepare } from "./model.js";
 import { parse, shapesOnly } from "./parse.js";
 import { atMoment, sceneOf, unitsPerPixel } from "./scene.js";
@@ -20,16 +21,25 @@ const RATE = 20;
 const MOST = 12000;
 
 /** What can be worked out here so far. */
-export const KNOWN = ["points"];
+export const KNOWN = ["points", "curve"];
 
 /**
  * The fields to send along with the message once more. `film` is `openFilm(wasm, text, { scene: reply.scene, files })`,
- * the scene the reply names; `bytes(name)` gives the bytes of a file of the project. Fails in plain words.
+ * the scene the reply names; `bytes(name)` gives the bytes of a file of the project. `motions(video, start, seconds)`
+ * measures that part of a video, which takes FFmpeg: `{ text, width, height, fps, name }`, `text` as its filter
+ * `vidstabdetect` writes it with `fileformat=ascii`. Fails in plain words.
  */
-export async function answer(reply, { film, bytes }) {
+export async function answer(reply, { film, bytes, motions }) {
 	const other = reply.needs.find((need) => !KNOWN.includes(need));
 	if (other) throw Error(`"${other}" cannot be worked out here yet.`);
-	return { points: await pointsOf(reply, { film, bytes }) };
+	const out = {};
+	if (reply.needs.includes("points")) out.points = await pointsOf(reply, { film, bytes });
+	if (reply.needs.includes("curve")) {
+		if (!motions) throw Error("The movement of a video can only be measured where FFmpeg is.");
+		const { text, ...video } = await motions(reply.video, reply.start, reply.seconds);
+		out.curve = curveOf(text, { ...video, start: reply.start });
+	}
+	return out;
 }
 
 /** Parts whose place is wanted for the hand of somebody. */

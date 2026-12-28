@@ -17,6 +17,7 @@ Plain modules, no build step. three.js is the library; it is loaded when a proje
 | `lens.js`, `average.js` | dark corners, glow, blur, tone; the mean of several pictures |
 | `stand.js` | where a thing of a space stands |
 | `answer.js` | what a message of `model` needs before it can be done, such as where a hand is |
+| `curve.js` | the shake of a camera, from what FFmpeg measured in a video |
 | `model.js`, `parse.js` | a model posed at a moment; reads `.glb` and `.gltf` |
 | `stage.js`, `shading.js`, `outline.js`, `soft-edge.js`, `textures.js` | a model alone: light, ground, sky; flat and cartoon shading, the line around it, a soft edge, pixel art |
 
@@ -47,7 +48,11 @@ const film = openFilm(wasm, text, { scene: reply.scene, files });
 const more = await answer(reply, { film, bytes: async (name) => (await fetch(await address("media", name))).arrayBuffer() });
 ```
 
-It works out `points`: the middle of a part of a model, 20 times a second, in seconds and pixels of the scene, and of a part that is no hand also how wide and high it is. That takes no graphics card, so the server can do it too, when it finds `three`. `KNOWN` lists what it can do; it fails for the rest, and says why in plain words.
+It works out `points`: the middle of a part of a model, 20 times a second, in seconds and pixels of the scene, and of a part that is no hand also how wide and high it is. That takes no graphics card, so the server can do it too, when it finds `three`. 
+
+And `curve`: how the camera of a video shook, as `held.curve` keeps it. The page cannot measure that, so whoever has FFmpeg with vid.stab hands in `motions(video, start, seconds)`: `-vf vidstabdetect=shakiness=10:accuracy=15:result=FILE:fileformat=ascii`, and with it the video's size, its pictures a second and its name.
+
+`KNOWN` lists what it can do; it fails for the rest, and says why in plain words.
 
 ## What holds
 
@@ -64,7 +69,7 @@ It works out `points`: the middle of a part of a model, 20 times a second, in se
 ## Not yet
 
 - Hands that hold a part (`hold.*`).
-- `curve` and `acted` of the messages of `model`.
+- `acted` of the messages of `model`.
 - More than two wet heights in one scene: the ground and the first part of a model.
 - Raw `.hdr` files as a photo: only one an earlier editor already kept as a picture.
 - Texts with a thickness (`text3d.enabled`): a note says so.

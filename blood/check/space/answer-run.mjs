@@ -86,6 +86,32 @@ const unit = (2 * 3.5 * Math.tan(Math.PI / 8)) / 360;
 	check(hand[0].length === 4, "of a hand only its place", String(hand[0]));
 }
 {
+	// 8 s of a camera that pans to the right all the time and shakes in a known way, as vid.stab writes it in whole pixels.
+	const [width, height, fps] = [1280, 720, 30];
+	const lens = Math.hypot(width, height) / 2 / Math.tan((39.5 * Math.PI) / 180);
+	const wave = (far, often, from, t) => far * Math.sin(2 * Math.PI * often * t + from);
+	const shake = (t) => [wave(0.9, 1.7, 0, t), wave(0.7, 2.3, 2, t), wave(0.8, 1.3, 0.5, t)];
+	const way = (t) => [150 * t + lens * Math.tan((shake(t)[0] * Math.PI) / 180), -lens * Math.tan((shake(t)[1] * Math.PI) / 180), (shake(t)[2] * Math.PI) / 180];
+	const line = (i, isStill) => {
+		const [x, y, roll] = i === 0 || isStill ? [0, 0, 0] : way(i / fps).map((now, k) => now - way((i - 1) / fps)[k]);
+		const fields = [];
+		for (let v = 60; v < height; v += 100) for (let u = 60; u < width; u += 100) fields.push(`(LM ${Math.round(x - roll * (v - 360))} ${Math.round(y + roll * (u - 660))} ${u} ${v} 32 0.61 0.02)`);
+		// In some pictures nothing is found.
+		return `Frame ${i + 1} (List ${fields.length} [${i % 50 === 49 || i === 0 ? "" : fields.join(",")}])`;
+	};
+	const motions = (isStill) => async (video) => ({ text: `VID.STAB 1\n${Array.from({ length: 240 }, (_, i) => line(i, isStill)).join("\n")}\n`, width, height, fps, name: `${video}.mp4` });
+	const reply = { needs: ["curve"], video: "walk", start: 2, seconds: 8 };
+	const { curve } = await answer(reply, { motions: motions(false) });
+	const [, rate, data, ...from] = curve.split(":");
+	const numbers = new Int16Array(new Uint8Array(Buffer.from(data, "base64")).buffer);
+	check(rate === "20" && numbers.length === 150 * 4 && from.join(":") === "2:walk.mp4", "the movement of a video as a clip keeps it", `${numbers.length / 4} moments, ${from.join(":")}`);
+	let off = 0;
+	for (let k = 30; k <= 130; k++) for (const [part, wanted] of shake(k / 20).entries()) off = Math.max(off, Math.abs(numbers[k * 4 + part] / 100 - wanted));
+	check(off < 0.2, "it is the known shake, without the pan", `at most ${off.toFixed(3)} degrees off`);
+	check((await said(answer(reply, { motions: motions(true) }))).includes("does not shake"), "a camera on a stand has none");
+	check((await said(answer(reply, {}))).includes("FFmpeg"), "and without FFmpeg nobody can say");
+}
+{
 	const one = [model("a", "dice.glb"), image("flat", "dice.png")];
 	check((await said(points(one, ["a.Hand"], 0, 1))) === 'The model of "a" has no part "Hand".', "a part that is not there");
 	check((await said(points(one, ["b.Hand"], 0, 1))).startsWith('"b.Hand" is not there between 0 and 1 s'), "a clip that is not there");
