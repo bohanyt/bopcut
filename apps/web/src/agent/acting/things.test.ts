@@ -502,7 +502,7 @@ test("a thing that stands there is on the floor of its spot, and a finger taps i
 test("what cannot be is told with what to do", () => {
 	expect(readThings([{ name: "Phone", model: "a.glb" }, { name: "Ann", model: "a.glb" }, { name: "Box" }, { name: "Bag", model: "b.glb", size: 90, colour: 1 }], ["Ann"]).problems).toEqual([
 		"things[0]: another name than Phone, which is a thing that is there already", "things[1]: another name than Ann, which is taken", "things[2]: model is a GLB under the agent files folder, or the name of a media of the project",
-		"things[3] has no colour: it takes name, model, size, grip, at, front", "things[3]: size is how long its longest side is, 0.02 to 30; a person is 1.9 tall, a phone 0.38",
+		"things[3] has no colour: it takes name, model, size, grip, at, front, states", "things[3]: size is how long its longest side is, 0.02 to 30; a person is 1.9 tall, a phone 0.38",
 	]);
 	const cast = [{ who: "Ann", at: "left", holds: "Ticket" }, { who: "Dad", at: "right" }], problem = (scene: object) => read({ cast, ...scene }).problems.join("\n");
 	expect(problem({ actions: [{ who: "Dad", do: "take-out", what: "Ticket", when: 1 }] })).toBe("scenes[0].actions[0]: there is one Ticket, and Ann has it at 1.0 s");

@@ -58,6 +58,30 @@ const LISTS = {
 			"Ready-made ones, simpler: topic animations.",
 		].join("\n"),
 	},
+	shots: {
+		what: "the camera of make_animation: shots of people and of things",
+		text: async () => [
+			"shots of a scene in make_animation: [{shot, on, when, move, lens, angle}]. when: the words said as it starts; the first one needs none.",
+			"People: far, wide, two, close, face, over-shoulder, hand. on: who.",
+			"A thing: thing (all of it), detail (near it), inside (from inside it, looking out). on: what, then who is seen with it. What: one of the scene's things, a part of its model (Tower.Door) or a spot of the place (back).",
+			JSON.stringify([{ shot: "thing", on: "Tower", angle: "low", when: "the tower" }, { shot: "thing", on: ["Car", "Ann"], when: "my car" }, { shot: "inside", on: ["Car.Window", "Ann"], when: "get in" }]),
+			"The last one: from in the car, Ann seen through its window.",
+			"angle: low looks up from the floor, high looks down. lens: wide, long. move: in, out, orbit-left, orbit-right, handheld, jolt.",
+			'No cut: a shot with via: whip (fast turn), sweep (slow) or through (straight on, as out of a window) is reached by the camera of the shot before, on the word: {"shot":"close","on":"Dad","when":"no","via":"whip"}.',
+			"check in the answer names what hides a thing, and a thing that is said and not shown.",
+		].join("\n"),
+	},
+	places: {
+		what: "the place of a scene in make_animation: ours, a building, your own model",
+		text: async () => [
+			`place of a scene: ${(await import("@/model3d/blocky-place")).PLACE_NAMES.join(", ")}; a Minecraft building's file; or a model of your own: "place": "hall.glb".`,
+			"Your own model: its origin is the middle, the floor there at 0, the viewer at +z, a person 1.9 tall.",
+			"Each named part is a spot before it (on it when it is low and wide, as a stage). Each named empty is a spot. left, middle, right, back, front are there too. notes in the answer lists them.",
+			'Use the names as any spot: cast at, to of a walk, at of look, point, tap, and on of a shot: {"shot":"thing","on":"Door"}.',
+			'A thing or a named part looks different from a moment on: in the things of a scene, without at: {"what":"Car","state":"broken","from":"it melts","pop":true}. It stays so in the scenes after. pop: it pops in; left out, a cut.',
+			'state: gone, there, or a look of yours, named in things at the top: {"name":"Car","model":"car.glb","states":{"broken":{"hide":["Roof"],"show":["Smoke"]}}}, or {"broken":{"model":"wreck.glb"}}. With at it is how the thing starts: {"what":"Sign","at":"left","state":"gone"} is not there yet.',
+		].join("\n"),
+	},
 	masks: { what: "the shapes of a mask", text: async () => `In masks of set or add: [{type, params?, mode?: add|subtract|intersect}]: params over the shape's own (centerX, centerY, width, height, rotation, feather, inverted), as get_status shows them on a clip. type: ${(await import("../masks")).MASK_TYPES.join(", ")}.` },
 };
 
@@ -66,6 +90,8 @@ const ALSO: Record<string, string> = Object.fromEntries(Object.entries({
 	animation: "animate-3d animated cartoon character characters minecraft skin skins blocky litematic litematica schem schematic worldedit nbt building buildings 3d scene scenes light3d camera3d light lights lighting camera cameras gesture gestures pose poses walk roblox make_animation make_character",
 	narrated: "make_story story storytelling narration narrator narrate recap explainer documentary script voiceover voice-over",
 	act: "acting perform gesturing own-scene character-acting",
+	shots: "shot thing-shot detail inside-shot camera-shots",
+	places: "places own-place hall set room-model stage-model glb-place states thing-state broken appear disappear",
 	"put-on": "place placing put paste face faces head heads hat sticker stickers cutout cut-out cutouts look_at_media look overlay fill fullscreen full-screen bars zoom-in",
 	keyframes: "keyframe key keys ease easing easings ease-in ease-out ease-in-out smooth motion-path",
 }).flatMap(([topic, words]) => words.split(" ").map((word) => [word, topic])));

@@ -111,12 +111,13 @@ const field = (b: Blocks) => b.box([-24, -1, -24], [24, 0, 12], { top: "grass", 
 const hills = (b: Blocks) => b.box([-24, 0, -24], [-9, 1, -14], { top: "grass", side: "grassSide" }).box([-20, 1, -24], [-12, 2, -17], { top: "grass", side: "grassSide" })
 	.box([8, 0, -24], [24, 1, -15], { top: "grass", side: "grassSide" }).box([13, 1, -24], [24, 3, -18], { top: "grass", side: "grassSide" });
 
-type Spots = Record<string, { x: number; z: number; sit?: boolean; /** Which way one looks there alone, in degrees; 0 is the camera. */ turned?: number; /** The thing it is beside, for whoever looks or points at it. */ looks?: { x: number; y: number; z: number } }>;
+type Spots = Record<string, { x: number; z: number; /** How high its floor is. */ y?: number; sit?: boolean; /** Which way one looks there alone, in degrees; 0 is the camera. */ turned?: number; /** The thing it is beside, for whoever looks or points at it. */ looks?: { x: number; y: number; z: number }; /** All of what it is beside, for a shot of it: two corners, and which way its front looks. */ shows?: readonly [readonly [number, number, number], readonly [number, number, number], (readonly [number, number, number])?] }>;
 /** `walls`: how far to the sides, and back, a camera can stand, and from where on it is open to the sides too. */
-export type Setting = { what: string; light: string; walls?: { side: number; back: number; open?: number }; /** How high what stands there rises over the people, in units (the shot far shows all of it). */ rises?: number; spots: Spots };
+export type Setting = { what: string; light: string; walls?: { side: number; back: number; open?: number }; /** How high what stands there rises over the people, in units (the shot far shows all of it). */ rises?: number; /** Of a model of one's own: its named parts, which can go and come. */ parts?: readonly string[]; spots: Spots };
 type Place = Setting & { build: (b: Blocks) => void };
 const OUT: Spots = { "off-left": { x: -5, z: 0 }, "off-right": { x: 5, z: 0 } };
-const OPEN: Spots = { left: { x: -0.95, z: 0 }, middle: { x: 0, z: 0 }, right: { x: 0.95, z: 0 }, "back-left": { x: -1.3, z: -1.7 }, back: { x: 0, z: -1.9 }, "back-right": { x: 1.3, z: -1.7 }, front: { x: 0, z: 1.4 }, ...OUT };
+/** Where people stand in a place that is open all round. */
+export const OPEN: Spots = { left: { x: -0.95, z: 0 }, middle: { x: 0, z: 0 }, right: { x: 0.95, z: 0 }, "back-left": { x: -1.3, z: -1.7 }, back: { x: 0, z: -1.9 }, "back-right": { x: 1.3, z: -1.7 }, front: { x: 0, z: 1.4 }, ...OUT };
 
 export const PLACES = {
 	yard: {
@@ -136,7 +137,7 @@ export const PLACES = {
 	},
 	house: {
 		what: "in front of a small wooden house", light: "day", walls: { side: 30, back: -1.3 },
-		spots: { ...OPEN, "back-left": { x: -1.6, z: -0.9 }, back: { x: 0, z: -1 }, "back-right": { x: 1.6, z: -0.9 }, door: { x: 0, z: -1.6 } },
+		spots: { ...OPEN, "back-left": { x: -1.6, z: -0.9 }, back: { x: 0, z: -1 }, "back-right": { x: 1.6, z: -0.9 }, door: { x: 0, z: -1.6, shows: [[-0.8, 0, -2.45], [0.8, 2.4, -2.25]] } },
 		build: (b) => {
 			field(b);
 			hills(b);
@@ -154,7 +155,7 @@ export const PLACES = {
 	},
 	room: {
 		what: "a bedroom with a desk, a bed, a window and a door", light: "room", walls: { side: 2.7, back: -2.6 },
-		spots: { left: { x: -0.9, z: 0.1 }, middle: { x: 0, z: 0.2 }, right: { x: 0.9, z: 0.1 }, desk: { x: -1.7, z: -1.1 }, bed: { x: 1.75, z: -0.9, sit: true }, door: { x: 0.45, z: -2 }, front: { x: 0, z: 1.4 }, "off-left": { x: -5, z: 1.5 }, "off-right": { x: 5, z: 1.5 } },
+		spots: { left: { x: -0.9, z: 0.1 }, middle: { x: 0, z: 0.2 }, right: { x: 0.9, z: 0.1 }, desk: { x: -1.7, z: -1.1, shows: [[-2.9, 0, -2.95], [-1.1, 1.8, -2]] }, bed: { x: 1.75, z: -0.9, sit: true, shows: [[1.4, 0, -2.6], [2.95, 0.66, 0.2]] }, door: { x: 0.45, z: -2, shows: [[0, 0, -3], [0.95, 2.1, -2.9]] }, front: { x: 0, z: 1.4 }, "off-left": { x: -5, z: 1.5 }, "off-right": { x: 5, z: 1.5 } },
 		build: (b) => {
 			b.box([-3, -1, -3], [3, 0, 7], "palePlanks").box([-3.3, 0, -3.3], [3.3, 8, -3], "blueWall").box([-3.3, 0, -3], [-3, 8, 3], "blueWall").box([3, 0, -3], [3.3, 8, 3], "blueWall");
 			b.box([-3, 0, -3], [3, 0.2, -2.94], "white").box([-1.4, 0, -1.2], [1.4, 0.03, 1.6], "maroon");
@@ -168,7 +169,7 @@ export const PLACES = {
 	},
 	studio: {
 		what: "a podcast studio: two seats at a table with microphones", light: "studio", walls: { side: 4.7, back: -2.5 },
-		spots: { "seat-left": { x: -1.25, z: -0.2, sit: true }, "seat-right": { x: 1.25, z: -0.2, sit: true }, left: { x: -0.95, z: 1 }, middle: { x: 0, z: 1.1 }, right: { x: 0.95, z: 1 }, back: { x: 0, z: -1.6 }, "off-left": { x: -5, z: 1 }, "off-right": { x: 5, z: 1 } },
+		spots: { "seat-left": { x: -1.25, z: -0.2, sit: true, shows: [[-1.77, 0, -0.55], [-0.9, 1.15, 0.2]] }, "seat-right": { x: 1.25, z: -0.2, sit: true, shows: [[0.9, 0, -0.55], [1.77, 1.15, 0.2]] }, left: { x: -0.95, z: 1 }, middle: { x: 0, z: 1.1 }, right: { x: 0.95, z: 1 }, back: { x: 0, z: -1.6 }, "off-left": { x: -5, z: 1 }, "off-right": { x: 5, z: 1 } },
 		build: (b) => {
 			b.box([-5, -1, -3], [5, 0, 8], "darkPlanks").box([-5.3, 0, -3.3], [5.3, 8, -3], "darkWall").box([-5.3, 0, -3], [-5, 8, 4], "darkWall").box([5, 0, -3], [5.3, 8, 4], "darkWall");
 			for (const x of [-3, -2, 1, 2]) for (const y of [1.2, 2.3]) b.box([x + 0.05, y, -3], [x + 0.95, y + 0.95, -2.88], "foam", { whole: true });

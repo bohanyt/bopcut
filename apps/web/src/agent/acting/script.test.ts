@@ -10,7 +10,7 @@ import { GESTURE_NAMES } from "./gestures";
 import { LIGHT_NAMES } from "./lights";
 import { ACTIONS, buildAnimation, propsUsed, readAnimation, readCharacters, silentScenes, squeezeAnimation } from "./script";
 import { doubtfulTimes, soundsBetween, tightenSilence, tightenVoice, timeAfter } from "./tighten";
-import { type Person, planShots, SHOTS, viewOf } from "./shots";
+import { isOfThing, type Person, planShots, SHOTS, viewOf } from "./shots";
 
 const heard = (text: string, step = 0.4): Heard[] => text.split(" ").map((word, i) => ({ text: word, start: 0.3 + i * step, end: 0.3 + i * step + step * 0.8 }));
 const canvas = { width: 1080, height: 1920 };
@@ -89,7 +89,8 @@ test("every place, light, gesture and shot builds, and nothing moves by a value 
 				place, light: LIGHT_NAMES[i % LIGHT_NAMES.length], cast: [{ who: "Ann", at: spots[0], ...(["offer", "give", "check", "show", "insert"].includes(name) && { holds: "Paper" }) }, { who: "Dad", at: spots[1], ...(!["offer", "give"].includes(name) && { holds: "Phone" }) }],
 				things: name === "insert" ? [{ what: "Box", at: spots[2 % spots.length] }] : [],
 				actions: [{ who: "Ann", do: name, when: 1, ...((name === "walk" || name === "run") && { to: spots[2 % spots.length] }), ...(name === "turn" && { faces: "camera" }), ...(name === "take-out" && { what: "Cup" }), ...(name === "feel" && { face: "happy" }) }],
-				shots: [{ shot: SHOTS[i % SHOTS.length], on: SHOTS[i % SHOTS.length] === "over-shoulder" ? ["Ann", "Dad"] : "Ann" }],
+				// A shot of a thing is of a spot here, with Ann beside it.
+				shots: [{ shot: SHOTS[i % SHOTS.length], on: SHOTS[i % SHOTS.length] === "over-shoulder" ? ["Ann", "Dad"] : isOfThing(SHOTS[i % SHOTS.length]) ? [spots[2 % spots.length], "Ann"] : "Ann" }],
 			}] }, undefined, { heard: words, length, things: ["Box"] });
 			expect([place, name, problems]).toEqual([place, name, []]);
 			for (const element of inside(buildAnimation(animation, { canvas, assets: { ...assets, thing: () => ({ mediaId: "box", own: box }) }, id: "a" }).scenes[0])) for (const { value, time } of element.keyframes ?? []) {

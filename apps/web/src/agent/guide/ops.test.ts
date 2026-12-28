@@ -123,6 +123,9 @@ test("the guide answers in a few lines: an index, an op, a job, a list", async (
 	for (const word of ["character", "minecraft", "3D", "skin", "camera3d"]) expect(await guideText(word)).toStartWith("animation: ");
 	for (const word of ["keyframes", "easing", "ease-in-out", "smooth"]) expect(await guideText(word)).toContain("1 leaves it as it was");
 	expect((await guideText("keyframes")).length).toBeLessThan(1200);
+	// How a thing looks from a moment on is on the page of places.
+	expect(await guideText("states")).toContain('{"what":"Car","state":"broken","from":"it melts","pop":true}');
+	for (const list of ["shots", "places"]) expect((await guideText(list)).length).toBeLessThan(1200);
 	for (const name of OP_NAMES) expect((await guideText(`op:${name}`)).length).toBeLessThan(1200);
 });
 
