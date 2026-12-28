@@ -10,7 +10,7 @@ The timeline as a file that Premiere Pro and DaVinci Resolve open: Final Cut Pro
 
 | Message | Fields | Answers |
 |---|---|---|
-| `handover.write` | `for` (`premiere`, `resolve`), `scene` | The file after the first line, and how it is to be called (`file`), how many `clips` it has, what is `left` behind, what to do `next`, and `subtitles`, the message of `text` that writes the captions |
+| `handover.write` | `for` (`premiere`, `resolve`), `scene` | The file after the first line, and how it is to be called (`save`), how many `clips` it has, what is `left` behind, what to do `next`, and `also`, the message of `text` whose answer is the file of captions, with its name |
 
 `left` is a list for a page and for an agent: `{"kind","what","count","clips"}`. `kind` is one of `files`, `texts`, `captions`, `shapes`, `effects`, `masks`, `blend`, `layers`, `transitions`, `ramps`, `steady`, `stretched`, `space`, `sounds`, `short`, `background`; `what` says it in words. With `lang` (`en`, `id`) from a page all words are in that language.
 

@@ -31,7 +31,7 @@ priv fn keyed(mut c: project.Clip, path: str, keys: [(f64, f64)]) {
     c.animations.push(project.Animation { path: path.clone(), channels: .One(project.Channel { keys: move list }) })
 }
 
-priv fn track(id: str, kind: project.TrackKind, move clips: Vec<project.Clip>) -> project.Track { project.Track { id: id.clone(), name: id.clone(), kind, clips: move clips } }
+priv fn track(id: str, kind: project.TrackKind, move clips: Vec<project.Clip>) -> project.Track { project.Track { id: id.clone(), name: id.clone(), kind: kind.clone(), clips: move clips } }
 
 /// The project "Trip", 1920 x 1080 at 30 frames a second, with these clips on the main track, on one above it and on one
 /// for sounds.
@@ -107,21 +107,21 @@ priv fn read_node(text: str, mut eye: Eye) -> Node {
         if raw[eye.at + 1] == '/' { break }
         node.kids.push(read_node(text, mut eye))
     }
-    if node.kids.is_empty() { node.text = text[start..eye.at].replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&") }
+    if node.kids.is_empty() { node.text = "${text[start..eye.at]}".replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&") }
     while raw[eye.at] != '>' { eye.at += 1 }
     eye.at += 1
     node
 }
 
 /// The text of what lies this way, as "media/video/format": the first of each name. Nothing when there is none.
-priv fn Node.at(n: Node, way: str) -> str {
+fn Node.at(n: Node, way: str) -> str {
     let names = std.text.splitn(way, "/", 2)
     for k in n.kids { if k.name == names[0] { return if names.len() > 1 { k.at(names[1]) } else { k.text.clone() } } }
     "none"
 }
 
 /// Every element of this name, however deep, in the order of the file.
-priv fn Node.all(n: Node, name: str) -> Vec<Node> {
+fn Node.all(n: Node, name: str) -> Vec<Node> {
     let out: Vec<Node> = []
     gather_nodes(n, name, mut out)
     out

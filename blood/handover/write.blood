@@ -44,7 +44,8 @@ priv fn write(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let lang = lang_of(ask)
     let v = feature.Values.new()
     v.text("for", if reader == .Premiere { "premiere" } else { "resolve" })
-    v.text("file", "${safe_name(name)} ${if reader == .Premiere { "premiere" } else { "resolve" }}.xml")
+    let called = "${safe_name(name)} ${if reader == .Premiere { "premiere" } else { "resolve" }}"
+    v.text("save", "${called}.xml")
     v.count("clips", out.clips)
     v.json("left", left_json(out.left, lang))
     if out.left.any({ x => x.kind == "captions" }) {
@@ -52,7 +53,8 @@ priv fn write(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         subtitles.text("do", "text.subtitles")
         subtitles.text("as", "srt")
         subtitles.text("scene", s.id)
-        v.json("subtitles", subtitles.done())
+        subtitles.text("save", "${called}.srt")
+        v.json("also", "[${subtitles.done()}]")
     }
     v.text("next", next_step(reader, lang))
     .Says { values: v.done(), text: std.text.from_utf8_lossy(out.xml.out.view_of()) }

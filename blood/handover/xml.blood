@@ -3,10 +3,10 @@ namespace handover
 
 priv struct Xml { out: std.bytes.Bytes = std.bytes.Bytes.new() }
 
-priv fn Xml.raw(mut x: Xml, text: str) { x.out.push_str(text) }
+fn Xml.raw(mut x: Xml, text: str) { x.out.push_str(text) }
 
 /// Letters that mean something in the format are written as their names, and signs it can't have are left out.
-priv fn Xml.letters(mut x: Xml, text: str) {
+fn Xml.letters(mut x: Xml, text: str) {
     let raw: [u8] = text
     for i in 0..raw.len() {
         let b = raw[i]
@@ -14,14 +14,14 @@ priv fn Xml.letters(mut x: Xml, text: str) {
     }
 }
 
-priv fn Xml.text(mut x: Xml, name: str, text: str) {
+fn Xml.text(mut x: Xml, name: str, text: str) {
     x.out.push_str("<${name}>")
     x.letters(text)
     x.out.push_str("</${name}>")
 }
 
-priv fn Xml.whole(mut x: Xml, name: str, n: i64) { x.out.push_str("<${name}>${n}</${name}>") }
-priv fn Xml.flag(mut x: Xml, name: str, on: bool) { x.out.push_str("<${name}>${if on { "TRUE" } else { "FALSE" }}</${name}>") }
+fn Xml.whole(mut x: Xml, name: str, n: i64) { x.out.push_str("<${name}>${n}</${name}>") }
+fn Xml.flag(mut x: Xml, name: str, on: bool) { x.out.push_str("<${name}>${if on { "TRUE" } else { "FALSE" }}</${name}>") }
 
 /// A number with at most four places after the point, or six when it is `fine`.
 priv fn figure(n: f64, fine: bool) -> str {
@@ -45,21 +45,21 @@ priv fn pace_of(rate: tempo.Rate) -> Pace {
     Pace { timebase, ntsc: false, grid: (tempo.Rate { numerator: timebase, denominator: 1 }).grid() }
 }
 
-priv fn Xml.rate(mut x: Xml, pace: Pace) {
+fn Xml.rate(mut x: Xml, pace: Pace) {
     x.raw("<rate><timebase>${pace.timebase}</timebase>")
     x.flag("ntsc", pace.ntsc)
     x.raw("</rate>")
 }
 
 /// All clocks begin at zero.
-priv fn Xml.clock(mut x: Xml, pace: Pace) {
+fn Xml.clock(mut x: Xml, pace: Pace) {
     x.raw("<timecode>")
     x.rate(pace)
     x.raw("<string>00:00:00:00</string><frame>0</frame><displayformat>NDF</displayformat></timecode>")
 }
 
 /// How large pictures are: those of a timeline or of a file.
-priv fn Xml.picture_size(mut x: Xml, pace: Pace, size: project.Size) {
+fn Xml.picture_size(mut x: Xml, pace: Pace, size: project.Size) {
     x.raw("<samplecharacteristics>")
     x.rate(pace)
     x.whole("width", std.f64.round(size.width).to_i64())
@@ -79,7 +79,7 @@ priv const LEVEL: Dial = Dial { key: "level", name: "Level", least: "0", most: "
 
 /// `first` is the frame of its media at which the clip begins: keys are counted there. `near` is how far a line may
 /// pass a value, `times` what the values are multiplied with for the file.
-priv fn Xml.dial(mut x: Xml, d: Dial, w: Way, near: f64, first: i64, times: (f64, f64)) {
+fn Xml.dial(mut x: Xml, d: Dial, w: Way, near: f64, first: i64, times: (f64, f64)) {
     x.raw("<parameter authoringApp=\"PremierePro\"><parameterid>${d.key}</parameterid><name>${d.name}</name>")
     if !d.least.is_empty() { x.raw("<valuemin>${d.least}</valuemin><valuemax>${d.most}</valuemax>") }
     let is_point = d.key == "center"
@@ -97,14 +97,14 @@ priv fn value_text(w: Way, i: u64, is_point: bool, times: (f64, f64)) -> str {
     "<horiz>${figure(w.x[i] * by_x, true)}</horiz><vert>${figure(w.y[i] * by_y, true)}</vert>"
 }
 
-priv fn Xml.open_effect(mut x: Xml, name: str, key: str, category: str, medium: str) {
+fn Xml.open_effect(mut x: Xml, name: str, key: str, category: str, medium: str) {
     x.raw("<filter><effect><name>${name}</name><effectid>${key}</effectid><effectcategory>${category}</effectcategory><effecttype>${category}</effecttype><mediatype>${medium}</mediatype>")
 }
 
-priv fn Xml.close_effect(mut x: Xml) { x.raw("</effect></filter>") }
+fn Xml.close_effect(mut x: Xml) { x.raw("</effect></filter>") }
 
 /// One speed for the whole clip.
-priv fn Xml.speed(mut x: Xml, by: f64, is_back: bool, medium: str) {
+fn Xml.speed(mut x: Xml, by: f64, is_back: bool, medium: str) {
     x.open_effect("Time Remap", "timeremap", "motion", medium)
     x.raw("<parameter><parameterid>variablespeed</parameterid><name>variablespeed</name><valuemin>0</valuemin><valuemax>1</valuemax><value>0</value></parameter>")
     x.raw("<parameter><parameterid>speed</parameterid><name>speed</name><valuemin>-100000</valuemin><valuemax>100000</valuemax><value>${figure(by * 100.0, false)}</value></parameter>")

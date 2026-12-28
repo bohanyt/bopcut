@@ -21,7 +21,7 @@ test "the file read back has every clip with its file, its part of it, its place
     for (key, x) in [("transform.scaleX", 0.5f64), ("transform.scaleY", 0.5), ("transform.positionX", 300.0), ("transform.positionY", -120.0), ("transform.rotate", 12.0), ("opacity", 0.8)] { card.params.set(key, .Number(x)) }
     let p = trip([video("a", 0.0, 4.0, 1.0), fast], [card], [voice("g", 0.5, 6.0, 1.0)])
     let (said, file) = handed(p, "premiere")
-    assert said == r#"{"for":"premiere","file":"Trip premiere.xml","clips":4,"left":[],"next":"In Premiere Pro, on this computer: File > Import."}"#
+    assert said == r#"{"for":"premiere","save":"Trip premiere.xml","clips":4,"left":[],"next":"In Premiere Pro, on this computer: File > Import."}"#
     let n = timeline_in(file)
     assert n.at("name") == "Trip" && n.at("duration") == "210" && n.at("rate/timebase") == "30" && n.at("rate/ntsc") == "FALSE"
     // Three seconds in, at 1.5 times the speed, is the 60th frame of the faster file.
@@ -181,7 +181,7 @@ test "what does not go along is told, with a marker where a text or a shape was;
     let kinds: Vec<str> = []
     for i in 1..parts.len() { kinds.push(std.text.splitn(parts[i], "\"", 2)[0].clone()) }
     assert std.text.join(kinds, " ") == "texts captions shapes effects blend stretched sounds background"
-    assert said.contains(r#""subtitles":{"do":"text.subtitles","as":"srt","scene":"s"}"#)
+    assert said.contains(r#""also":[{"do":"text.subtitles","as":"srt","scene":"s","save":"Trip premiere.srt"}]"#)
     let marks = ["${m.at("name")}: ${m.at("comment")} ${m.at("in")}-${m.at("out")}" for m in timeline_in(file).all("marker")]
     assert std.text.join(marks, " | ") == "Look here: Look here 60-90 | A moment: A moment 90--1 | title: Salt & <pepper> 30-90 | star: graphic 60-90"
     let (told, _) = send(p, r#"{"for":"resolve","lang":"id"}"#)
