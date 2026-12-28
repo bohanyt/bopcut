@@ -32,9 +32,11 @@ export default async function (page, check) {
 	});
 	await check("every control has a name", async () => {
 		const names = await page.tab.evaluate(() =>
-			[...document.querySelectorAll("#access :is(button, input)")].map(
-				(control) => control.ariaLabel,
-			),
+			[
+				...document.querySelectorAll(
+					":is(#access, #bar, #path, #details) :is(button, input)",
+				),
+			].map((control) => control.ariaLabel ?? control.textContent),
 		);
 		const without = names.filter((name) => !name).length;
 		if (without) throw Error(`${without} of ${names.length} have none`);

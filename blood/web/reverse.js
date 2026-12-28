@@ -1,6 +1,6 @@
 // Makes the backwards files the interface asks for (`Wish` in editor/clip_edits.blood). A browser can read
 // a sound whole and turn it around. A video would have to be encoded again, which it can't do yet.
-import { learn, onFrame, report, send, wishes } from "./bridge.js";
+import { onFrame, report, send, wishes } from "./bridge.js";
 import { media } from "./media.js";
 
 const RATE = 48_000;
@@ -39,7 +39,6 @@ async function grant({ ticket, media: id }) {
 		if (made) {
 			partners.set(id, made.id);
 			partners.set(made.id, id);
-			learn(made.name);
 		}
 		send({ kind: "reversed", ticket, media: known ?? media.add(made) });
 	} catch (error) {

@@ -13,7 +13,7 @@ The editor's new parts, written in [Blood](https://blood-lang.org) 0.0.25.
 | `picture/` | What one frame shows, and which sounds play: every value worked out, for preview and export alike |
 | `reel/` | A frame, or the sounds of a stretch of time, as flat numbers that JavaScript reads in place. The layout is in its `README.md` |
 | `editor/` | The interface: timeline, details, menu, theme. All looks are in `theme.blood` |
-| `web/` | The page around it: drawing, files, video, preview |
+| `web/` | The page around it: drawing, files, video, preview. `web/ui/` is the toolkit's browser host, taken over as ours (`ORIGIN.md` in it) |
 | `web/host/` | The JavaScript that owns a module: memory, the journal, what happens after a trap |
 | `check/` | Checks of the built page in a real browser |
 | `pkg/` | The toolkit, copied from Blood. Don't edit it |
@@ -44,7 +44,9 @@ blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o web/edi
 blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o core.wasm           # without an interface
 node check/frame/module.mjs core.wasm             # frames and sounds out of that module, against the editor before this one
 node check/exports.mjs                            # the module has what the page calls
+node check/layout.mjs                             # the page reads a frame as the toolkit writes it
 node check/run.mjs                                # clicks through the page in Chrome; names of subjects run only those
+CHROME_WAY=boxes node check/run.mjs               # the same, with the toolkit laying out what the page lays out itself
 sh check/vm-tests.sh                              # the tests of editor/ without a C compiler
 ```
 
@@ -125,10 +127,40 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - `commands.blood` is the list of what the menus offer. A new command is a line there and one in `choose`; a key for it goes in `view.blood` and, with Ctrl, in `web/keys.js`.
 - `Editor.look` runs after every message and looks again only at tracks that changed.
 - A held clip or note is worked out from where it was at the press: it is the open step of the `Client`, which each move does anew. So is a text that is typed. The toolkit sends the moves to the element of the press, so that one must stay declared (`draw_grip`).
-- The toolkit's host measures text badly. Use `say` for every text that shows, and `tell` for a name only a screen reader gets.
+- Blood never adds letters up. A text on the canvas goes through `say`: the page tells how wide the whole text is (`widths.blood`, `web/widths.js`) and cuts what does not fit (`web/draw/cut.js`). A time goes through `say_time`, measured once for every time of its form. `tell` is for a name only a screen reader gets.
+- The toolbar, the way back, the row at the bottom, a menu and a dialog are lists of parts (`parts.blood`). The page builds them as its own elements (`web/chrome.js`, `web/chrome.css`) and answers with `News.Press` and `News.Typed`. With `?chrome=boxes`, and in the tests of Blood, the toolkit lays the same lists out as boxes, and `write` marks their texts as texts of the page.
+- Without a graphics card only the places where a frame differs from the one before are drawn again (`web/draw/changes.js`). `editor.drawWhole()` draws all of it, and a check compares the two pictures.
+- A control that shows no name, or only a part of it, says its name in a tip (`web/tips.js`).
 - A switched-off button is not among the controls of the page. In a check, ask `page.offers(name)`.
 - What the page has to know: `Editor.report` after every frame, `plays` for the preview, `wishes` for files only the page can make. What it tells is `News`. A new number in the report goes in `REPORT` of `web/bridge.js` too.
 - `?project=<folder>` opens `project.json` of a folder on the same server, with its files as `media.json` lists them (`web/projects.js`).
+
+## The toolbar, a menu and a dialog, two ways
+
+The same lists of parts (`parts.blood`) get on the screen in two ways. `check/subjects/ways.mjs` and `ways-speed.mjs` run both; the numbers are from GitHub's machine, which has no graphics card.
+
+| | Boxes: the toolkit lays out, the page puts its text in | Page: the page builds its own elements (`?chrome=page`) |
+| --- | --- | --- |
+| Looks | the same picture, to a few pixels | the same picture, to a few pixels |
+| Text | an element of the page over the canvas, placed by Blood. Blood needs the width of every whole text first: a guess, the page's answer, then a second layout before anything shows | the browser lays it out. Blood never hears a width |
+| Arabic, Hindi, emoji | as the browser draws them | as the browser draws them |
+| A screen reader | buttons with names. A switched-off button is not there at all. A menu is not called a menu, a dialog is called "Dialog" | a toolbar, a menu called "Clip", a dialog called by its title. Switched-off buttons are there and say so |
+| Keys | Tab goes through the toolkit's order; the host moves the focus | Tab goes through the page's order, toolbar first; arrows move in a menu; a dialog keeps the focus by itself |
+| Typing with an input method | arrives right, through the host's own field code | arrives right, by a plain field of the browser |
+| Scrolling 3,000 clips | work 2.0 / 2.7 / 4.5 ms a frame (middle / 95% / worst) | 2.0 / 2.8 / 4.9 ms |
+| To the first frame | 37 files, 2.40 MB, 181 ms | the same files, 181 ms |
+| Tests in Blood | press the real boxes | say what the page would say (`News.Press`); where a button is, only the browser check sees |
+| Code | marks in the text sizes, a measuring round trip, a layer of text elements, the mirror buttons | one list as JSON, one style sheet, and elements the browser already knows how to work |
+
+The page wins for everything that is text and controls: it is less code on both sides, and names, states, the order of Tab and a real dialog come with the browser. Boxes stay right for what is drawn: clips, the ruler, handles. Texts on those stay on the canvas.
+
+What the page way costs: its looks are a style sheet (`web/chrome.css`), fed by `Theme.vars`, so a colour is in the theme but a distance can be in two places; and a test in Blood can't see where the page put a button.
+
+Since then the page is the usual way, and the way back and the row at the bottom are its too. `?chrome=boxes` (`CHROME_WAY=boxes` in the checks) still asks for the boxes, and the tests of Blood press them: about 90 lines in 15 test files have to say what the page says (`News.Press`) before the boxes can go.
+
+Texts inside the timeline (names of clips and tracks, times of the ruler) stay on the canvas: an element of the page can't lie between the things drawn there, over a clip and under the playhead. The browser still shapes them, and the page measures and cuts them whole.
+
+The numbers of two runs can't be compared: GitHub's machines differ by a factor of two. Both ways are measured in one run.
 
 ## Steps: several writers on one project
 
@@ -417,8 +449,8 @@ Code in the server that changes a project (an agent's operations) takes a seat w
 The interface module holds the project itself, so that it reads thousands of clips a frame without a call. It keeps doing that, and gets the journal by sending every change as a call:
 
 - `editor/exports.blood`: the window's `Page` gets a `core.Session` beside `app`. Two more exports with the forms of `core/exports.blood`, `core_call` and `core_answer`, take the window's handle and pass on to that session; `editor_root` runs them once, and `ffi.symbols` gets `"core_*"`. The interface reads the project at `page.core.writer`, and changes it only through `Session.call`, also for its own edits.
-- `web/bridge.js` today gets the module by standing in for `WebAssembly.instantiate` while the toolkit's window opens. It becomes the host's `start`: open the window, and answer `new Module({ exports }, { handle })` with the window's handle. Then `host.open`, `host.run`, `host.receive` work on the interface module as on `core.wasm`.
-- A trap in `step_surface` or `edit_surface` is given to `host.recover(error)`. It calls `start` again (a new window; fonts and letters are learned again) and plays the journal into it. Nothing is left out.
+- `web/bridge.js` today gets the module's exports and the window's handle from `web/ui/window.js`, which opens the toolkit's window. That becomes the host's `start`: open the window, and answer `new Module({ exports }, { handle })` with the window's handle. Then `host.open`, `host.run`, `host.receive` work on the interface module as on `core.wasm`.
+- A trap in `step_surface` or `edit_surface` is given to `host.recover(error)`. It calls `start` again (a new window; the widths of texts are learned again) and plays the journal into it. Nothing is left out.
 - `check/exports.mjs` then also reads `host/module.js` for the names the page calls.
 
 ## Rules
@@ -449,6 +481,7 @@ The interface module holds the project itself, so that it reads thousands of cli
 - The VM never frees memory. Run random tests a few seeds at a time.
 - A random test that fails first looks for a smaller case. In the VM that can run out of time or memory and hide the failure: `--shrink-probes 0` shows it.
 - In a function's signature, `from { … }` comes before `fails`.
+- A `view` into the state that reaches what a function returns is refused (`view_escapes`), also through a call that copies it, and `.clone()` on the result does not help. Make the copy first: `let name = "${c.name}"`.
 - `priv fn Type.method` is seen in its own file only. For a helper used by several files of a package, write a free `priv fn name(mut x: Type, …)`.
 - `.None` and `.Some(x)` as the two ends of an `if` need the type on the `let`.
 - A generic function that calls `std.mem.replace` needs `<T: std.Storable>`.

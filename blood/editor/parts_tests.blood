@@ -1,0 +1,124 @@
+/// The toolbar, a menu and a dialog as lists of parts: laid out by the toolkit, or handed to the page.
+namespace editor.window_tests
+
+fn Page.says(mut p: Page, part: str, key: str) { p.tell("{\"kind\":\"press\",\"part\":\"$part\",\"key\":\"$key\"}") }
+fn in_dialog(name: str) -> ui.Id { ui.key("window").child("dialog").child("center").child("middle").child("panel").child(name) }
+fn Page.titles(p: Page) -> str {
+    let t = p.app.scene().track("t1") ?? { assert false; return "" }
+    editor.track_name(t)
+}
+/// Opens the menu on the name of the first track.
+fn Page.ask_name(mut p: Page) { p.right_at(60.0, DOWN + 10.0) }
+
+test "the dialog names a track; Escape and a press beside it leave the name alone" {
+    let p = open()
+    p.press(clip(1, 2))
+    p.press(tool("delete"))
+    p.ask_name()
+    p.press(menu("name"))
+    assert p.app.menu is .None && p.win.focused() == in_dialog("name")
+    assert p.type_in(in_dialog("name"), " two")
+    // Nothing behind the dialog is done meanwhile: Undo would bring the clip back.
+    p.says("bar", "undo")
+    assert p.app.clips == 9 && p.app.dialog is .Some(_)
+    p.key(13, 0)
+    assert p.app.dialog is .None && p.titles() == "Titles two"
+    p.key(122, 1)
+    assert p.titles() == "Titles" && p.app.clips == 9
+    p.ask_name()
+    p.press(menu("name"))
+    assert p.type_in(in_dialog("name"), "x")
+    p.key(27, 0)
+    assert p.app.dialog is .None && p.titles() == "Titles"
+    p.ask_name()
+    p.press(menu("name"))
+    p.at(ui.engine.EV_DOWN, 20.0, 20.0)
+    p.at(ui.engine.EV_UP, 20.0, 20.0)
+    assert p.app.dialog is .None
+    p.ask_name()
+    p.press(menu("name"))
+    p.press(in_dialog("buttons").child("cancel"))
+    assert p.app.dialog is .None && p.titles() == "Titles"
+}
+
+test "the page gets the same parts, and its presses do what the boxes do" {
+    let p = open()
+    assert p.app.laid == "" && p.shows(tool("split"))
+    p.tell("{\"kind\":\"chrome\",\"page\":true}")
+    let first = p.app.report()[13]
+    assert !p.shows(tool("split")) && first > 0.0
+    let laid = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert laid.bar.len() == 11 && laid.bar[0].label == "Split" && !laid.bar[3].on && laid.menu.is_empty() && laid.dialog.is_empty()
+    p.press(clip(1, 2))
+    p.seek(5500)
+    p.says("bar", "split")
+    assert p.app.clips == 11 && p.app.report()[13] > first
+    p.says("bar", "undo")
+    assert p.app.clips == 10
+    // A part that is switched off, or not there, does nothing.
+    p.says("bar", "undo")
+    p.says("bar", "nothing")
+    p.says("menu", "delete")
+    assert p.app.clips == 10
+    p.right_click(clip(1, 2))
+    assert !p.shows(menu("split"))
+    let open_menu = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert open_menu.about == "Clip" && open_menu.menu.len() > 5 && open_menu.menu[0].side == "S"
+    p.says("menu", "delete")
+    assert p.app.clips == 9 && p.app.menu is .None
+    p.right_click(clip(1, 3))
+    p.says("menu", "close")
+    assert p.app.menu is .None && p.app.clips == 9
+}
+
+test "the page's own dialog types and names, and the toolkit draws none" {
+    let p = open()
+    p.tell("{\"kind\":\"chrome\",\"page\":true}")
+    p.ask_name()
+    p.says("menu", "name")
+    assert p.app.dialog is .Some(_) && !p.shows(in_dialog("name"))
+    let laid = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert laid.title == "Rename Titles" && laid.dialog.len() == 3 && laid.dialog[0].side == "Titles" && laid.dialog[2].on
+    p.tell("{\"kind\":\"typed\",\"key\":\"name\",\"text\":\" \"}")
+    let blank = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert !blank.dialog[2].on
+    p.tell("{\"kind\":\"typed\",\"key\":\"name\",\"text\":\"Words\"}")
+    p.says("dialog", "done")
+    assert p.app.dialog is .None && p.titles() == "Words"
+    p.ask_name()
+    p.says("menu", "name")
+    p.says("dialog", "close")
+    assert p.app.dialog is .None && p.titles() == "Words"
+}
+
+test "the row at the bottom is parts for the page too: its field types, and Rename asks for it" {
+    let p = open()
+    p.tell("{\"kind\":\"chrome\",\"page\":true}")
+    let hint = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert hint.path.is_empty() && hint.details.len() == 1 && hint.details[0].kind == "text"
+    p.press(clip(1, 2))
+    let laid = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert laid.details.len() == 4 && laid.details[1].key == "name c2" && laid.details[1].side == "Stream start"
+    p.tell("{\"kind\":\"typed\",\"key\":\"name c2\",\"text\":\"Start \"}")
+    let typed = editor.read_laid(p.app.laid) ?? { assert false; return }
+    // The field keeps what was typed, also a space at its end.
+    assert typed.details[1].side == "Start "
+    // A field that is not there any more changes nothing.
+    p.tell("{\"kind\":\"typed\",\"key\":\"name c3\",\"text\":\"No\"}")
+    let still = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert still.details[1].side == "Start "
+    p.right_click(clip(1, 3))
+    p.says("menu", "rename")
+    let asked = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert asked.focus == "name c3" && asked.asked == still.asked + 1 && asked.details[1].key == "name c3"
+}
+
+test "a whole text is as wide as the page says, and a guess until then" {
+    let w = editor.Widths.none()
+    let guess = w.of("Split", 1, 13.0)
+    assert guess > 40.2 && guess < 40.4
+    w.learn(1, 13.0, ["Split", "مرحبا"], [29.5, 31.0])
+    assert w.of("Split", 1, 13.0) == 29.5 && w.of("مرحبا", 1, 13.0) == 31.0
+    // Another size or face was not measured.
+    assert w.of("Split", 1, 12.0) > 37.0 && w.of("Split", 0, 13.0) == guess
+}

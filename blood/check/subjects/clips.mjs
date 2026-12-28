@@ -1,5 +1,5 @@
 import { equal, sameColor } from "../lib/checks.mjs";
-import { FILM, HIGH, SOUND } from "../lib/page.mjs";
+import { FILM, HIGH, MENUS, SOUND } from "../lib/page.mjs";
 
 /** The colour of a sound, from editor/theme.blood. */
 const GREEN = [0x2b, 0x84, 0x62];
@@ -44,7 +44,7 @@ export default async function (page, check) {
 	await check("Speed has a page of its own in the menu", async () => {
 		await page.chooseInMenu(boss(), "Speed");
 		await page.look("speeds");
-		await page.press("2x", "#access-overlay");
+		await page.press("2x", MENUS);
 		equal(
 			(await page.clip("Boss fight")).says,
 			"Boss fight, 0:08.0 to 0:09.2",

@@ -1,5 +1,5 @@
 // Files dropped on the page. The interface hears of a drop at once, and gets the file when it is open.
-import { learn, ready, report, send } from "./bridge.js";
+import { ready, report, send } from "./bridge.js";
 import { media } from "./media.js";
 import { openFile } from "./open-file.js";
 import { positionIn } from "./pointer.js";
@@ -24,7 +24,6 @@ export function acceptDrops(surface) {
 async function take(file, x, y) {
 	if (/\.json$/i.test(file.name)) return openProject(await file.text());
 	const ticket = nextTicket++;
-	learn(file.name);
 	send({ kind: "dropped", ticket, name: file.name, x, y });
 	try {
 		const project = report()?.opened;

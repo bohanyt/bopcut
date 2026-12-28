@@ -40,3 +40,13 @@ test "a time that doesn't fit at the end of the ruler is left out" {
     p.wheel(400.0, DOWN + 50.0, 60, 0)
     assert p.shows(at(11))
 }
+
+test "every time of one form is as wide as the page says that form is" {
+    let p = open()
+    let look = p.app.theme.quiet_text
+    assert p.app.wide_time("1:23.4", look) == p.app.wide_time("0:00.0", look)
+    p.tell("{\"kind\":\"widths\",\"face\":${look.face},\"size\":${look.size},\"texts\":[\"0:00.0\"],\"widths\":[31.2]}")
+    assert p.app.wide_time("1:23.4", look) == 33.0 && p.app.wide_time("12:23.4", look) > 33.0
+    // The time is in a box of that width, whatever its digits.
+    assert p.rect(at(9)).w == 33.0 && p.rect(at(3)).w == 33.0
+}

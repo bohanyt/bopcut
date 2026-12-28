@@ -49,7 +49,7 @@ function makeBox() {
 	// shadow root.
 	const inside = box.attachShadow({ mode: "open" });
 	// Above the canvas of the window, below the one of its menus.
-	document.getElementById("labels").after(box);
+	document.getElementById("back").after(box);
 	return { box, inside };
 }
 

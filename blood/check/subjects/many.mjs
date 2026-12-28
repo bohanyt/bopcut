@@ -3,7 +3,7 @@ import { FILM, SIDE } from "../lib/page.mjs";
 import { big } from "../lib/project.mjs";
 
 /** Turns the wheel once per frame, and measures the work per turn and the time between frames. */
-async function scroll([x, y]) {
+export async function scroll([x, y]) {
 	const surface = document.getElementById("surface");
 	const work = [];
 	const between = [];

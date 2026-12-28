@@ -1,7 +1,7 @@
 import { EV, A11Y_ACT, ROLE, A11Y_FLAG, CTRL_OVERLAY, EDIT_OP, STRIDE } from './abi.js'
 import { bindEditor } from './editor.js'
-import { openWindow } from './window.js'
-import { load, renderer } from './render.js'
+import { openWindow } from '../bridge.js'
+import { load, renderer } from '../draw/renderer.js'
 
 // Browsers wrap `setTimeout` delays past signed 32-bit int max to 1 ms.
 export const MAX_TIMEOUT_MS = 2_147_483_647
@@ -20,9 +20,9 @@ function applyOverlayBoxStyle(el) {
   el.style.pointerEvents = 'none'
 }
 
-// Mounts `#overlay`, `#overlay-labels`, and `#access-overlay` directly after `#access` so
-// opaque overlays paint above base HTML inputs while overlay-owned controls stay visible
-// above `#overlay-labels` and `pointer-events: none` keeps uncovered controls interactive.
+// Mounts `#overlay` and `#access-overlay` directly after `#access` so opaque overlays paint
+// above base HTML inputs while overlay-owned controls stay visible above them and
+// `pointer-events: none` keeps uncovered controls interactive.
 export function ensureOverlayCanvases(surface, access) {
   const createdIds = []
   const placeAfter = (id, tag, ariaHidden, after) => {
@@ -41,10 +41,10 @@ export function ensureOverlayCanvases(surface, access) {
     }
     return c
   }
+  // Ours: no canvases for text, which is drawn with the shapes or is text of the page.
   const overlayBack = placeAfter('overlay', 'canvas', true, access)
-  const overlayLabels = placeAfter('overlay-labels', 'canvas', true, overlayBack)
-  const accessOverlay = placeAfter('access-overlay', 'div', false, overlayLabels)
-  return { overlayBack, overlayLabels, accessOverlay, createdIds }
+  const accessOverlay = placeAfter('access-overlay', 'div', false, overlayBack)
+  return { overlayBack, accessOverlay, createdIds }
 }
 
 const HOST_STYLE_ID = 'blood-ui-host-style'
@@ -316,7 +316,8 @@ export function semantics(access, accessOverlay, send, commit, getPointerMode = 
   const pendingBlurDrops = new Map()
   const parked = new Set()
   let syncing = false, destroyed = false, lastFocus = 0n, syncedFocus = 0n, blurring = null
-  let lastSyncOwned = false, hadExternalBlur = false
+  // Ours: starts true. The page is the editor, so the focus is the surface's until it goes elsewhere.
+  let lastSyncOwned = true, hadExternalBlur = false
   let modalOpen = false, modalReturnId = 0n, modalReturnEl = null
   let prevAccessInert = false, prevAccessAriaHidden = null
   let prevOverlayRole = null, prevOverlayAriaModal = null, prevOverlayTabIndex = null, prevOverlayAriaLabel = null
@@ -483,6 +484,8 @@ export function semantics(access, accessOverlay, send, commit, getPointerMode = 
         }
       }
     } else b.type = 'button'
+    // Ours: a field that starts with Arabic or Hebrew letters is written from the right.
+    if (input) b.dir = 'auto'
     b.dataset.id = id.toString(16).padStart(16, '0')
     b.onfocus = () => {
       if (syncing) return
@@ -533,6 +536,11 @@ export function semantics(access, accessOverlay, send, commit, getPointerMode = 
         setClass('pointer-focus', false)
         if (wasPointer) send(ev.key, 0, 0)
       }
+      // Ours: Enter in the field of a dialog is the dialog's.
+      if (e.key === 'Enter' && modalOpen && !e.repeat) {
+        e.preventDefault()
+        send(ev.key, 0, 13)
+      }
       return
     }
     const code = keyCode(e.key)
@@ -562,7 +570,10 @@ export function semantics(access, accessOverlay, send, commit, getPointerMode = 
     const nextFocus = frame.focus ?? 0n
     const surfaceEl = access.parentNode
     const isSurfaceOwned = node => !!node && (inAccess(node) || (surfaceEl != null && node === surfaceEl))
-    const activeWasOwned = isSurfaceOwned(active)
+    // Ours: when the control in focus went away (its clip was deleted, say), the browser leaves the
+    // focus on the page. It still counts as the surface's, or the next field that asks would not get it.
+    const fellOff = node => node == null || node === document.body || node === document.documentElement
+    const activeWasOwned = isSurfaceOwned(active) || (lastSyncOwned && !hadExternalBlur && fellOff(active))
     const activeWasInBase = !!(active && access.contains(active))
     const activeWasInAccess = inAccess(active)
     const activeComposing = !!(activeWasInAccess && active.isComposing?.())
@@ -784,6 +795,7 @@ export function semantics(access, accessOverlay, send, commit, getPointerMode = 
         }
       }
       lastSyncOwned = isSurfaceOwned(document.activeElement)
+        || (activeWasOwned && !hadExternalBlur && fellOff(document.activeElement))
     } finally {
       syncing = prevSyncing
     }
@@ -811,12 +823,11 @@ export function semantics(access, accessOverlay, send, commit, getPointerMode = 
 }
 
 export async function start(opts = {}) {
-  const surface = el('surface'), access = el('access'), back = el('back'), labelsEl = el('labels')
+  const surface = el('surface'), access = el('access'), back = el('back')
   const missing = [
     ['#surface', surface],
     ['#access', access],
     ['#back', back],
-    ['#labels', labelsEl],
   ].filter(([, node]) => !node).map(([id]) => id)
   if (missing.length) {
     throw Error(`Missing required surface element: ${missing.join(', ')}`)
@@ -826,9 +837,7 @@ export async function start(opts = {}) {
   const fixedHeight = surface.dataset.height && surface.dataset.height !== 'auto'
     ? posFinite(Number(surface.dataset.height)) : 0
   if (fixedHeight > 0) surface.style.height = `${fixedHeight}px`
-  const ink = labelsEl.getContext('2d')
-  const { overlayBack, overlayLabels, accessOverlay, createdIds: createdOverlayIds } = ensureOverlayCanvases(surface, access)
-  const overlayInk = overlayLabels.getContext('2d')
+  const { overlayBack, accessOverlay, createdIds: createdOverlayIds } = ensureOverlayCanvases(surface, access)
   let releaseHostStyle = () => {}
   let createdLiveIds = []
   let announcer = createAnnouncer(null, null)
@@ -916,7 +925,7 @@ export async function start(opts = {}) {
   }
 
   function paint(frame) {
-    lastInterleaved = !!draw(frame, width, height, scale, { baseInk: ink, overlayInk, showShapes, showLabels })
+    lastInterleaved = !!draw(frame, width, height, scale)
   }
 
   function releasePointer() {
@@ -1073,7 +1082,6 @@ export async function start(opts = {}) {
       cleanups.push(() => surface.removeAttribute?.('tabindex'))
     }
     addAttrOnce(back, 'aria-hidden', 'true')
-    addAttrOnce(labelsEl, 'aria-hidden', 'true')
     for (const c of [access, accessOverlay]) {
       addAttrOnce(c, 'translate', 'no')
       if (c.classList && !c.classList.contains('notranslate')) {
@@ -1248,6 +1256,8 @@ export async function start(opts = {}) {
       accessOverlay.classList.toggle('inspect', e.target.checked)
     })
     teardown.announce = announcer.announce
+    // Ours: a step the page asks for, with an event or without, drawn and mirrored like any other.
+    teardown.send = (type = 0, mods = 0, a = 0, b = 0) => send(type, mods, a, b)
     if (!showShapes) applyShapesVis()
     if (!showLabels) applyLabelsVis()
     resize()
@@ -1258,7 +1268,7 @@ export async function start(opts = {}) {
   }
 }
 
-function fail(err) {
+export function fail(err) {
   setText('status', 'Preview unavailable')
   const errEl = el('error')
   if (errEl) {
@@ -1267,6 +1277,3 @@ function fail(err) {
   }
 }
 
-if (typeof document !== 'undefined' && document.getElementById('surface')) {
-  start().catch(fail)
-}

@@ -1,18 +1,46 @@
 /// Drawing text that never leaves its box.
 namespace editor
 
-/// Draws `text` in at most `max` points and answers how wide it became.
-///
-/// The browser host sizes text as 7 points per letter, whatever the font really does, and cuts what
-/// sticks out. So every text is measured with `Letters`, cut to `max` and given its own width.
+/// Draws `text` on the canvas in a box of at most `max` points and answers how wide the box is. The page
+/// tells how wide the whole text is, and cuts what does not fit (web/draw/cut.js): the toolkit sizes
+/// every text as 7 points a letter, whatever the font really does.
 fn say(s: Editor, mut v: ui.View<Msg>, key: str, text: str, look: TextStyle, max: f32) -> f32 {
-    let shown = s.letters.fit(text, look.face, look.size, max - 1.0)
-    if shown.is_empty() { return 0.0 }
-    let w = std.num.min(s.width_of(shown, look), std.num.max(max, 0.0))
-    let st = v.style(ui.Style { color: .Some(rgb(look.ink)), font: ui.Font.sized(look.size, look.face), skip_text_measure: true })
-    v.text_box(key, shown, px(w), px(look.size + 5.0), st)
+    if text.is_empty() || max < 1.0 { return 0.0 }
+    let w = std.num.min(s.wide(text, look), max)
+    let st = v.style(ui.Style { color: .Some(rgb(look.ink)), font: ui.Font.sized(look.size + MEASURED, look.face), skip_text_measure: true })
+    v.text_box(key, text, px(w), px(look.size + 5.0), st)
     w
 }
+
+/// Draws a time on the canvas. Times come and go while the ruler moves, so the page measures one
+/// for all of the same form, with its widest digit (`wide_time`).
+fn say_time(s: Editor, mut v: ui.View<Msg>, key: str, text: str, look: TextStyle, max: f32) {
+    let st = v.style(ui.Style { color: .Some(rgb(look.ink)), font: ui.Font.sized(look.size + TIMED, look.face), skip_text_measure: true })
+    v.text_box(key, text, px(std.num.min(s.wide_time(text, look), max)), px(look.size + 5.0), st)
+}
+
+/// Added to the size of a text that the page shows as an element of its own. Sizes go to the page in
+/// sixteenths of a point, and no font of the theme has such a size.
+const PAGE_TEXT: f32 = 0.0625
+/// Added when the box is as wide as the text: the page then answers how wide the whole text is.
+const MEASURED: f32 = 0.125
+/// Added to the size of a time: the page answers once for every time of that form.
+const TIMED: f32 = 0.25
+
+/// Shows `text` as text of the page in a box of at most `max` points, and answers how wide the box is.
+/// The page cuts what does not fit. With `hug` the box is as wide as the page says the whole text is
+/// (a guess until it has answered), otherwise `max`.
+fn write(s: Editor, mut v: ui.View<Msg>, key: str, text: str, look: TextStyle, max: f32, hug: bool) -> f32 {
+    if text.is_empty() || max <= 0.0 { return 0.0 }
+    let w = if hug { std.num.min(s.wide(text, look), max) } else { max }
+    let mark = if hug { PAGE_TEXT + MEASURED } else { PAGE_TEXT }
+    let st = v.style(ui.Style { color: .Some(rgb(look.ink)), font: ui.Font.sized(look.size + mark, look.face), skip_text_measure: true })
+    v.text_box(key, text, px(w), px(look.size + 5.0), st)
+    w
+}
+
+/// The width of the box for the whole text.
+pub fn Editor.wide(s: Editor, text: str, look: TextStyle) -> f32 { std.f32.ceil(s.widths.of(text, look.face, look.size)) + 1.0 }
 
 /// Names a control of `w` points for screen readers. The toolkit takes the text in a control for its name,
 /// also one that is too small to draw, but not when it is hidden: it must reach past the border, and its
@@ -22,8 +50,12 @@ fn tell(mut v: ui.View<Msg>, text: str, w: f32) {
     v.text_box("told", text, px(std.num.min(w, 4.0)), px(4.0), unseen)
 }
 
-/// The width of the box `say` needs for the whole text.
-fn Editor.width_of(s: Editor, text: str, look: TextStyle) -> f32 { std.f32.ceil(s.letters.width(text, look.face, look.size)) + 1.0 }
+/// The width of the box for a time, which is that of every time with as many digits.
+pub fn Editor.wide_time(s: Editor, text: str, look: TextStyle) -> f32 {
+    let form = ""
+    for c in text.chars() { std.text.push_scalar(mut form, if c >= 0x30 && c <= 0x39 { 0x30 } else { c }) }
+    s.wide(form, look)
+}
 
 /// A time as minutes, seconds and tenths, with hours when there are any.
 fn clock_text(at: i64) -> str { time(at).text(.Tenths, tempo.Rate.USUAL) }
