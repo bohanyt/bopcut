@@ -17,8 +17,8 @@ The project's text knows a file by its id only. What else is known of it (its na
 | `media.found` | `media`, `path`; `over` | A missing file is somewhere else now. It has to be the same kind and as long to a tenth of a second, unless `over` |
 | `media.rename` | `media`, `name` | Another name in the list. The file on disk keeps its own |
 | `media.remove` | `media` | Takes a file out. Refused while clips play it; it names them. A copy in the project's folder goes with it |
-| `media.of` | `clip` | The file a clip plays, and its facts. The server asks this to fill in facts and words |
-| `media.name` | `name`, `taken` | A name every system takes, and that none of `taken` has. The server asks this before it copies a file |
+
+The server asks two more itself: `media.of` with `clip` (the file a clip plays, and its facts), and `media.name` with `name` and `taken` (a name every system takes, and that none of `taken` has).
 
 **Names.** Windows refuses `< > : " / \ | ? *`, a point or a space at the end, and whole names such as `NUL` or `COM1` with any ending. Such a letter becomes `_`, the end is cut, and a kept name gets `_` before it. Two names that differ only in the case of their letters are one name there, so the second becomes `take (2).mp4`.
 

@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { agentHandler } from "../agent-http.js";
 import { Agents } from "../agents.js";
-import { Guides, loadGuides, topicsOf } from "../guides.js";
+import { Guides, loadGuides, rowsOf, topicsOf } from "../guides.js";
 import { serve } from "../http.js";
 import { TOOLS } from "../mcp.js";
 import { fileText, makeHost, makeRooms, REAL, soon, tempRoot, textOf } from "./setup.mjs";
@@ -40,14 +40,15 @@ test("the guides: every operation has a topic, every sample line is an operation
 	for (const name of messages) if (name !== "read" && name !== "check") assert.ok(guides.topics.has(name), `there is no guide for "${name}"`);
 	for (const topic of guides.names) {
 		for (const example of guides.examples(topic)) assert.equal(typeof example.do, "string", `${topic}: a sample line is an operation`);
-		assert.ok(guides.get(topic).text.length < 600, `the guide "${topic}" is long: a model pays for every word`);
+		// A topic made from a README's row may be longer, until its package writes a short one.
+		assert.ok(guides.get(topic).text.length < (topic.includes(".") ? 800 : 600), `the guide "${topic}" is long: a model pays for every word`);
 	}
 	const first = guides.get();
 	assert.equal(first.ok, true);
 	assert.match(first.text, /^The editor holds/);
 	// The agent's own topics come first; other packages add theirs after them.
 	assert.match(first.text, /\nTopics: short, new, place, split, trim, cut, delete, move, text, volume, transform, undo, over[.,]/);
-	assert.ok(first.text.length < 900, "the first guide is long");
+	assert.ok(first.text.length < 1100, "the first guide is long");
 	assert.deepEqual(guides.operations.slice(0, 11), ["new", "place", "split", "trim", "cut", "delete", "move", "text", "volume", "transform", "undo"]);
 	assert.equal(guides.get("agent.Split").topic, "split");
 	assert.equal(guides.get("fly").why, `There is no guide "fly". The topics are: ${guides.listed}`);
@@ -57,6 +58,26 @@ test("the guides: every operation has a topic, every sample line is an operation
 	assert.equal(other.get("list").topic, "media.list");
 	assert.equal(other.get("media.add").text, "Adds.");
 	assert.equal(other.get("add").ok, false);
+	// The name of a package, or a message of it without a guide, answers what the package has.
+	assert.equal(other.get("media").text, "media has: add, list. Ask for one as media.add.");
+	assert.equal(other.get("media.fly").text, 'There is no "media.fly". media has: add, list. Ask for one as media.add.');
+	assert.equal(other.get("cut.fly").text, "Cuts.");
+	// A message without a topic gets one from the row of its package's README.
+	const readme = [
+		"| Message | Fields | Does |",
+		"|---|---|---|",
+		"| `text.style` | `clip` or `track`, a look | A look for one text |",
+		'| `text.fix` | `fixes`: `[["their","there"]]` | Writes a word another way. |',
+		"| `text.fix` | `clip`, `text` | Other words for one text |",
+		"| `media.add` | `path` | Not of this package |",
+		"",
+		"**A look** is any of `font`, `size`. A color is `\"#ffd60a\"`.",
+	].join("\n");
+	assert.deepEqual(rowsOf(readme, "text"), [
+		["text.style", 'A look for one text. Fields: "clip" or "track", a look.\nA look is any of "font", "size".'],
+		["text.fix", 'Writes a word another way. Fields: "fixes": [["their","there"]].\nOther words for one text. Fields: "clip", "text".'],
+	]);
+	if (guides.topics.has("text.caption")) assert.match(guides.get("text.caption").text, /^Captions a recording\. Fields: "words"/);
 	// What another package will do is said in one line until that package is there.
 	const waits = (text, packages) => new Map(topicsOf(text, "sample", packages).map(([topic, body]) => [topic, body])).get("zoom");
 	const sample = "== zoom\nGrows.\n[motion] Over time: guide motion.\n[no motion] Over time has no operation yet.\n#{\"do\":\"new\"}";

@@ -41,7 +41,7 @@ Moves a clip to "start", to the track "track", or both.
 == text
 The words of a text clip.
 [no text] Its size, font and colours have no operation yet.
-[text] Its look: "text.style" with "clip" and any of "style" (bold, outline, box, pop, title), "size", "color", "font", "y". A new title: "text.title". Captions from words: "text.caption".
+[text] Its size, font and colours: guide text.style. A title: text.title. Captions: text.caption.
 {"do":"text","clip":"hook","text":"WAIT FOR IT"}
 == volume
 How loud a clip is, as "db": 0 is as recorded, -60 is silent, 20 is the most.
