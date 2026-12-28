@@ -88,7 +88,7 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - Whole ticks and whole frames come from `tempo` (`Time.nearest`, `Time.seconds`, `Rate.grid`). Don't round a time by hand.
 - Clips are found by id. The file keeps the clips of a track in any order, so sort by start where order matters.
 - Clips never overlap on a track. An action that would make them overlap picks another track, pushes the others, or is refused.
-- `How.by` says whose action it is. A person's leaves marks in `Clip.human_fields` on clips an agent made; `keep_persons(project, edits)` takes out of an agent's edits what would undo those.
+- `How.by` says whose action it is. A person's leaves marks in `Clip.human_fields` on clips an agent made; an agent's action that would change what they name is refused with `Refusal.Persons`, unless `How.over` is set. `keep_persons(project, edits)` does the same for single settings: it takes them out of an agent's edits.
 - `pose.blood` knows where a clip is, with what it follows. A clip whose followed clip goes keeps its way: it gets keys that give the same place on every frame.
 - `copy_from` and `paste_into` take the scenes of compound clips along; `copy` and `paste` only the clips.
 - `trim_in` stretches a template that shows as a whole. Keep the scene from before the first stretch and hand it in: times are whole ticks, so a very short template has lost its exact ones.

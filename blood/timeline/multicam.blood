@@ -116,6 +116,8 @@ priv fn show_angles(p: project.Project, s: project.Scene, how: How, mut ids: Ids
     let row = w.pieces[i].row
     let members = on_row(w, row)
     members.retain({ k => shows(old_clip(s, w, k), content) })
+    let stays = keep.clone()
+    if is_guarded(how) { for k in members { if is_persons(old_clip(s, w, k), "angle") { stays.push(w.pieces[k].id.clone()) } } }
     let out = Switched { edits: [] }
     // What shows right before the first cut.
     let before = ""
@@ -127,7 +129,7 @@ priv fn show_angles(p: project.Project, s: project.Scene, how: How, mut ids: Ids
     let changed: Vec<u64> = []
     for k in members {
         let c = clip_from(s, place_of(w, k))
-        if c.end() <= from || c.start >= to || keep.contains(c.id) { continue }
+        if c.end() <= from || c.start >= to || stays.contains(c.id) { continue }
         let was = shown_in(inner, c)
         let shots: Vec<(tempo.Time, str)> = []
         if c.start < from { shots.push((c.start, was.clone())) }
@@ -156,11 +158,12 @@ priv fn show_angles(p: project.Project, s: project.Scene, how: How, mut ids: Ids
     for back in 1..row_now.len() {
         let (a, b) = (row_now[row_now.len() - 1 - back], row_now[row_now.len() - back])
         let at = w.pieces[b].start
-        if at < from || at > to || keep.contains(w.pieces[a].id) || keep.contains(w.pieces[b].id) { continue }
+        if at < from || at > to || stays.contains(w.pieces[a].id) || stays.contains(w.pieces[b].id) { continue }
         if (at == from || at == to) && !changed.contains(a) && !changed.contains(b) { continue }
         join(s, inner, mut w, a, b)
     }
-    out.edits = finish(s, how, mut ids, move w)?
+    // A person's angles stayed. No clip moves here, and what plays is as long as before.
+    out.edits = finish(s, How { over: true, ..how }, mut ids, move w)?
     out
 }
 

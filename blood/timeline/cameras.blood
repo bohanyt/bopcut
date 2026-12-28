@@ -16,7 +16,8 @@ priv struct Reel { row: u64, media: str, clips: Vec<u64>, name: str, sound: bool
 
 /// Puts videos and sounds into one clip that shows one camera at a time. Each camera is an angle, from the main
 /// track upward. Sound taken out of one of the videos comes along. It starts where the first camera and what is
-/// heard both run, and ends where one of them has no more. `now` is the date for the new scene.
+/// heard both run, and ends where one of them has no more; it refuses when they never do. `now` is the date for
+/// the new scene.
 pub fn make_multicam(p: project.Project, scene: str, how: How, mut ids: Ids, clips: Vec<str>, with: Cameras, now: str) -> Vec<project.Edit> fails { Refusal } {
     let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
     let w = work_on(s)
@@ -48,6 +49,7 @@ pub fn make_multicam(p: project.Project, scene: str, how: How, mut ids: Ids, cli
     }
     if listened.is_empty() { listened = reels[0].clips.clone() }
     let end = last_end(w, seen).min(last_end(w, listened))
+    if end <= first_start(w, seen).max(first_start(w, listened)) { fail .NeverTogether }
     let own_row = reels[0].row
     for i in picked { w.pieces[i].gone = true }
     // Captions of the recordings stay as plain texts.

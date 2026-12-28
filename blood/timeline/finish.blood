@@ -2,12 +2,12 @@
 namespace timeline
 
 priv fn finish(s: project.Scene, how: How, mut ids: Ids, move w: Work) -> Vec<project.Edit> fails { Refusal } {
-    close_freed(s, mut w)
-    start_main(s, mut w)
+    close_freed(s, how, mut w)
+    start_main(s, how, mut w)
     follow(s, how, mut ids, mut w)
     make_room(s, mut ids, mut w)
     check_room(s, w)?
-    if how.by == .Person { claim(s, mut w) }
+    if how.by == .Person { claim(s, mut w) } else if is_guarded(how) { need_free(s, w)? }
     edits_of(s, mut w)
 }
 
@@ -31,8 +31,9 @@ priv fn clear_spans(w: Work, freed: Vec<Span>, pieces: Vec<u64>) -> Vec<Span> {
     out
 }
 
-/// It never closes up by itself: it is locked, or its place comes from another clip.
-priv fn is_wall(s: project.Scene, w: Work, i: u64) -> bool { w.pieces[i].locked || leader(s, w, i).is_some() }
+/// It never closes up by itself: it is locked, its place comes from another clip, or from a person when an agent
+/// is at work.
+priv fn is_wall(s: project.Scene, how: How, w: Work, i: u64) -> bool { w.pieces[i].locked || keeps_start(s, how, w, i) || leader(s, w, i).is_some() }
 
 /// The clip that says where this one goes: that of its words, its transition or its picture.
 priv fn leader(s: project.Scene, w: Work, i: u64) -> Option<u64> {
@@ -71,7 +72,7 @@ priv fn same_speed(a: Option<project.Retime>, b: Option<project.Retime>) -> bool
 }
 
 /// The clips after what went close up. Those behind a locked clip don't: they would run into it.
-priv fn close_freed(s: project.Scene, mut w: Work) {
+priv fn close_freed(s: project.Scene, how: How, mut w: Work) {
     for row in 0..w.rows.len() {
         if w.rows[row].freed.is_empty() { continue }
         let pieces = on_row(w, row)
@@ -83,7 +84,7 @@ priv fn close_freed(s: project.Scene, mut w: Work) {
                 shift = shift.add(clear[next].to.sub(clear[next].from))
                 next += 1
             }
-            if is_wall(s, w, i) { shift = tempo.Time.ZERO } else { carry(mut w, i, shift.neg()) }
+            if is_wall(s, how, w, i) { shift = tempo.Time.ZERO } else { carry(mut w, i, shift.neg()) }
         }
     }
 }
@@ -95,7 +96,7 @@ priv fn carry(mut w: Work, i: u64, by: tempo.Time) {
 
 /// The main track starts at 0. A clip that was put first goes there alone; when the first one left, the
 /// others move up together, as far as a clip that is locked or was put where it is. A gap the file came with stays.
-priv fn start_main(s: project.Scene, mut w: Work) {
+priv fn start_main(s: project.Scene, how: How, mut w: Work) {
     let row = main_row(w)
     let pieces = on_row(w, row)
     if pieces.is_empty() { return }
@@ -105,7 +106,7 @@ priv fn start_main(s: project.Scene, mut w: Work) {
     for c in s.tracks.main.clips { if was is .Some(x) { was = .Some(x.min(c.start)) } else { was = .Some(c.start) } }
     if was is .Some(x) && first <= x { return }
     for i in pieces {
-        if is_wall(s, w, i) || w.pieces[i].placed { return }
+        if is_wall(s, how, w, i) || w.pieces[i].placed { return }
         carry(mut w, i, first.neg())
     }
 }

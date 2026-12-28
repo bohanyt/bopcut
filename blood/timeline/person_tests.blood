@@ -87,3 +87,51 @@ test "an agent's edits leave alone what is a person's, until it is let go" {
     assert marks(after(s, release(s, ["a", "b"], .None)?)?) == ""
     assert release(s, ["b"], .None)?.is_empty()
 }
+
+test "an agent's action that changes what a person set is refused, unless it may" {
+    let s = agents()
+    s.tracks.main.clips[0].human_fields = .Some(["duration"])
+    s.tracks.main.clips[2].human_fields = .Some(["start", "trimStart"])
+    s.tracks.overlay[1].clips[0].agent_id = .Some("agent-p")
+    s.tracks.overlay[1].clips[0].human_fields = .Some(["track"])
+    let agent = How { by: .Agent, ..steady() }
+    let moved = try move_clips(s, agent, mut fresh(), ["d"], sec(9.0), .None)
+    assert moved.err() == .Some(.Persons { clip: "d", fields: ["start"] })
+    let cut = try trim_start(s, agent, mut fresh(), ["d"], sec(0.5))
+    assert cut.err() == .Some(.Persons { clip: "d", fields: ["start", "trimStart"] })
+    let shorter = try split(s, agent, mut fresh(), ["a"], sec(1.0), .Left)
+    assert shorter.err() == .Some(.Persons { clip: "a", fields: ["duration"] })
+    let faster = try set_speed(s, agent, mut fresh(), ["a"], at_rate(2.0))
+    assert faster.err() == .Some(.Persons { clip: "a", fields: ["duration"] })
+    let lifted = try move_clips(s, agent, mut fresh(), ["p"], sec(0.0), .Some(.New { at: .First }))
+    assert lifted.err() == .Some(.Persons { clip: "p", fields: ["track"] })
+    // What nobody set, a cut that takes nothing away, and all of it when it may.
+    assert after(s, trim_end(s, agent, mut fresh(), ["d"], sec(-1.0))?)?.clip("d") is .Some(d) && d.duration == sec(3.0)
+    assert marks(after(s, split(s, agent, mut fresh(), ["a"], sec(1.0), .Both)?)?) == "p: track, a: duration, d: start trimStart, n1: duration"
+    assert after(s, move_clips(s, agent, mut fresh(), ["p"], sec(1.0), .None)?)?.clip("p") is .Some(p) && p.start == sec(10.0)
+    assert after(s, move_clips(s, How { over: true, ..agent }, mut fresh(), ["d"], sec(9.0), .None)?)?.clip("d") is .Some(d) && d.start == sec(13.0)
+    assert after(s, move_clips(s, steady(), mut fresh(), ["d"], sec(9.0), .None)?)?.clip("d") is .Some(d) && d.start == sec(13.0)
+}
+
+/// Where the clips of the main track start.
+priv fn starts(s: project.Scene) -> str { std.text.join(["${c.id} ${show(c.start)}" for c in s.tracks.main.clips], ", ") }
+
+test "a clip whose start a person set doesn't close up for an agent" {
+    let s = agents()
+    s.tracks.main.clips[2].human_fields = .Some(["start"])
+    let agent = How { by: .Agent, ..closing(.Main) }
+    assert starts(after(s, trim_end(s, agent, mut fresh(), ["a"], sec(-1.0))?)?) == "a 0, b 1, d 4"
+    assert starts(after(s, trim_end(s, closing(.Main), mut fresh(), ["a"], sec(-1.0))?)?) == "a 0, b 1, d 3"
+    let slower = try set_speed(s, agent, mut fresh(), ["b"], at_rate(0.5))
+    assert slower.err() == .Some(.Persons { clip: "d", fields: ["start"] })
+}
+
+test "an agent's edits leave a clip on the track a person chose, and locked clips keep their marks" {
+    let p = project_of(agents())
+    p.scenes[0].tracks.main.clips[0].human_fields = .Some(["track"])
+    let up = keep_persons(p, [project.Edit.move_clip("s", "a", "v", .None), project.Edit.move_clip("s", "b", "v", .None), project.Edit.move_clip("s", "a", p.scenes[0].tracks.main.id, .None)])
+    assert up.edits.len() == 2 && up.kept.len() == 1 && up.kept[0].clip == "a" && up.kept[0].field == "track"
+    let s = p.scenes[0].clone()
+    s.tracks.main.clips[0].locked = true
+    assert (try release(s, ["a"], .None)) is .Err(.Locked)
+}

@@ -11,6 +11,8 @@ pub struct How {
     pub ripple: Ripple = .Off
     /// Whose action it is: a person's leaves marks, see `Clip.human_fields`.
     pub by: By = .Person
+    /// An agent's action may change what a person set. Without this it is refused.
+    pub over: bool = false
 }
 
 /// The project's frame rate, and its setting for the main track.
@@ -94,6 +96,10 @@ pub enum Refusal {
     NothingToPaste
     /// The copied clips use media that this project doesn't have.
     NoMedia { media: Vec<str> }
+    /// What is heard and the cameras have no moment in common.
+    NeverTogether
+    /// A person set these fields of the clip, see `Clip.human_fields`. Only an agent's action is refused so.
+    Persons { clip: str, fields: Vec<str> }
 }
 
 pub fn Refusal.message(r: Refusal) -> str {
@@ -130,6 +136,8 @@ pub fn Refusal.message(r: Refusal) -> str {
         .NoAngle(id) => "There is no angle \"$id\".",
         .TooManyAngles => "A multicam clip has at most $MOST_ANGLES angles.",
         .NoMedia(_) => "These clips use media that isn't in this project. Import it here first.",
+        .NeverTogether => "The cameras and what is heard never play at the same time.",
+        .Persons { clip, fields } => "A person set this on the clip \"$clip\": ${std.text.join(fields, ", ")}.",
         .NothingToPaste => "There is nothing to paste.",
     }
 }

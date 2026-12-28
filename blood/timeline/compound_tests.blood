@@ -186,3 +186,16 @@ test "the fastest clip goes into a compound clip and plays no further than its s
     assert made.scenes[1].clip("a") is .Some(c) && c.duration == sec(1.0) && media_time(c, c.end()) == sec(5.0)
     assert (try set_speed(made.scenes[0], steady(), mut fresh(), ["n1"], at_rate(2.0))) is .Err(_)
 }
+
+test "what is taken out inside leaves an empty end, and a compound clip keeps its place and length" {
+    let p = layered()
+    let made = done(p, make_compound(p, "s", steady(), mut fresh(), ["w", "box", "s"], .None, "")?)?
+    let inner = made.scenes[1].id.clone()
+    for (by, inside, more) in [(-2.0, 2.5, 0.0), (3.0, 5.0, 1.0)] {
+        let edits = trim_end(made.scenes[1], steady(), mut fresh(), ["box"], sec(by))?
+        let _ = made.apply_all(move edits)?
+        let fit = follow_inside(made, inner)
+        let _ = made.apply_all(move fit)?
+        assert made.scenes[0].clip("n7") is .Some(c) && c.start == sec(1.0) && c.duration == sec(4.0) && c.source_duration == .Some(sec(inside)) && c.trim_end == sec(more)
+    }
+}

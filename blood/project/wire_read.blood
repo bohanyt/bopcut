@@ -167,7 +167,20 @@ priv fn read_scene_value(mut r: Reader, n: std.json.DocNode) -> Scene fails { Da
         let keys = read_texts(mut r, at)?
         if keys.len() == s.notes.len() { for i in 0..keys.len() { s.notes[i].key = keys[i].clone() } }
     }
+    check_ids(r, s)?
     s
+}
+
+/// Edits name tracks and clips by id, so within a scene an id is there once. `repaired` sees to that in a
+/// file; a scene that comes in an edit is refused.
+priv fn check_ids(r: Reader, s: Scene) fails { Damage } {
+    let tracks: Set<str> = Set.new()
+    let clips: Set<str> = Set.new()
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        if !tracks.insert(t.id.clone()) { fail damage_at(r, "two tracks have the id \"${t.id}\"") }
+        for c in t.clips { if !clips.insert(c.id.clone()) { fail damage_at(r, "two clips have the id \"${c.id}\"") } }
+    }
 }
 
 /// The note with its key: the one the edit names, or its id. Without both it has none yet.

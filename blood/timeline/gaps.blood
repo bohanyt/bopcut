@@ -32,7 +32,7 @@ pub fn close_gaps(s: project.Scene, how: How, mut ids: Ids, gaps: Vec<Gap>) -> V
         w.rows[row].freed.push(Span { from: gap.from, to: gap.to })
         let next = on_row(w, row).find_index({ i => w.pieces[i].start >= gap.to }) ?? continue
         let i = on_row(w, row)[next]
-        if w.pieces[i].locked { why = .Some(.LockedInTheWay) } else if is_wall(s, w, i) { why = .Some(.HeldByAnother) } else { closes = true }
+        if w.pieces[i].locked { why = .Some(.LockedInTheWay) } else if keeps_start(s, how, w, i) { why = .Some(.Persons { clip: w.pieces[i].id.clone(), fields: ["start"] }) } else if is_wall(s, how, w, i) { why = .Some(.HeldByAnother) } else { closes = true }
     }
     if !closes { if why is .Some(refusal) { fail refusal.clone() } }
     finish(s, how, mut ids, move w)?
@@ -68,7 +68,8 @@ pub fn cut_range(s: project.Scene, how: How, mut ids: Ids, from: tempo.Time, to:
             w.pieces[after].placed = false
         }
     }
-    let edits = finish(s, how, mut ids, move w)?
+    // A person's length and start change with all else here: that is what was asked.
+    let edits = finish(s, How { over: true, ..how }, mut ids, move w)?
     edits.append_move(cut_notes(s, how, start, end))
     edits
 }

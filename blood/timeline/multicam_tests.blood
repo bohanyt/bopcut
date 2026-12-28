@@ -255,3 +255,20 @@ test "a multicam clip has at most nine angles" {
     assert make_multicam(p, "s", steady(), mut fresh(), all, Cameras {}, "")?.len() > 0
     assert (try make_multicam(p, "s", steady(), mut fresh(), [], Cameras {}, "")) is .Err(.NoVideo)
 }
+
+test "cameras and a sound that never play together don't become one clip" {
+    for text in ["video b: guest 20-25\nmain m: host 20-24\naudio x: mic 18-19", "video b: guest 20-25\nmain m: z 0-5, host 20-24\naudio x: mic 30-32"] {
+        let p = project_of(scene_of(text))
+        let made = try make_multicam(p, "s", steady(), mut fresh(), ["host", "guest", "mic"], Cameras { heard: .Some(["mic"]) }, "")
+        assert made is .Err(.NeverTogether)
+    }
+}
+
+test "an agent leaves the angle that a person chose" {
+    let p = talk()
+    p.scenes[0].tracks.main.clips[0].agent_id = .Some("pod")
+    p.scenes[0].tracks.main.clips[0].human_fields = .Some(["angle"])
+    let agent = How { by: .Agent, ..steady() }
+    assert switch_angle(p, "s", agent, mut fresh(), "e", "two", sec(8.0), false)?.edits.is_empty()
+    assert !switch_angle(p, "s", How { over: true, ..agent }, mut fresh(), "e", "two", sec(8.0), false)?.edits.is_empty()
+}

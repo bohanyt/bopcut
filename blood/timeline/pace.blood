@@ -114,7 +114,8 @@ priv fn push_after(s: project.Scene, how: How, mut w: Work, i: u64, was: tempo.T
     }
     let last = end
     for j in after {
-        if is_wall(s, w, j) {
+        if is_wall(s, how, w, j) {
+            if w.pieces[j].start < last && keeps_start(s, how, w, j) { fail .Persons { clip: w.pieces[j].id.clone(), fields: ["start"] } }
             if w.pieces[j].start < last { fail .SpeedMeetsLocked }
             return
         }

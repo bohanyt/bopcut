@@ -303,7 +303,8 @@ priv fn notes_out(s: project.Scene, inner: project.Scene, mut ids: Ids, c: proje
 }
 
 /// The edits that keep compound clips as long as their scene: ask for them after a change inside `scene`, and
-/// add them to the same step. A clip keeps its place and length; what was added can be pulled out of its end.
+/// add them to the same step. A clip keeps its place and length: what was added can be pulled out of its end, and
+/// where something was taken out its end is empty until the clip is made shorter.
 pub fn follow_inside(p: project.Project, scene: str) -> Vec<project.Edit> {
     let inner = p.scene(scene) ?? return []
     let length = inner.duration()
