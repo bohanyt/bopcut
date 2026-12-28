@@ -266,13 +266,13 @@ export class Texts {
 
 	/**
 	 * The picture of a text layer of the reader, as a source of the drawer: `{ image, slot, version, size }`.
-	 * `frame` is the frame it stands in, `scale` how many pixels of the target one pixel of that frame is.
+	 * `block` is how large its letters stand in the frame, with their box: see `blockOf`. `frame` is the frame it stands in, `scale` how many pixels of the target one pixel of that frame is.
 	 * The same object comes back while the text shows the same.
 	 */
 	source(layer, frame, scale = 1) {
 		let entry = this.#of.get(layer);
 		if (!entry) {
-			entry = { a: -1, b: -1, style: {}, canvas: null, source: { image: null, slot: null, version: 0, size: [1, 1] } };
+			entry = { a: -1, b: -1, style: {}, canvas: null, source: { image: null, slot: null, version: 0, size: [1, 1], block: [0, 0] } };
 			entry.source.slot = entry;
 			this.#of.set(layer, entry);
 		}
@@ -461,6 +461,7 @@ export class Texts {
 		const padX = hasBox ? style["background.paddingX"] : 0;
 		const padY = hasBox ? style["background.paddingY"] : 0;
 		const shadowOn = style["shadow.opacity"] > 0;
+		blockOf(made, hasBox ? shape : null, padX, padY, entry.source.block);
 		const now = layer.letters;
 		// How far anything can reach out of the block: the picture is as much larger, the same on both sides, so
 		// that its middle stays the middle of the text.
@@ -895,4 +896,19 @@ function reorder(line, space) {
 		x += word.width + (k < seen.length - 1 ? space * Math.max(word.scale, words[seen[k + 1]].scale) : 0);
 	}
 	line.width = x;
+}
+
+/**
+ * How large a text stands, in pixels of the frame, into `out`: the lines of its letters, or its box when it has one.
+ * Rings and shadows reach further and do not count, nor how much of the text has come so far.
+ */
+function blockOf(made, shape, padX, padY, out) {
+	let height = made.height;
+	if (shape === "line" || shape === "word") {
+		// These boxes lie around the letters of each line, not around the room between the lines.
+		const top = Math.min(...made.lines.map((line) => line.base - made.ascent * line.grow));
+		height = Math.max(...made.lines.map((line) => line.base + made.descent * line.grow)) - top;
+	}
+	out[0] = made.width + 2 * padX;
+	out[1] = height + 2 * padY;
 }

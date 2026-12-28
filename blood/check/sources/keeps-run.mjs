@@ -38,12 +38,24 @@ await part("opened and closed", async () => {
 	}
 	const OURS = ["Show", "Player", "Drawer", "Sources", "Videos", "Mix", "Input", "AudioContext", "HTMLCanvasElement", "OffscreenCanvas", "GPUTexture"];
 	t.check(OURS.every((name) => last[name] <= kinds[name]) && last.Show <= 1 && last.Input <= 1, "and nothing of a closed film is reached any more, though the graphics device lives on", OURS.map((name) => `${name} ${last[name]}`).join(", "));
-	for (const [what, more] of Object.entries({ "never played": { plays: false }, "without a still": { stills: false }, "neither": { plays: false, stills: false }, "all as at first": {}, "with one clock of the sound for all": { shares: true }, "and once more": { shares: true } })) {
-		const before = await memoryOf(tab);
+	const quiet = (audio) => project({ audio });
+	const short = { type: "audio", sourceType: "upload", id: "tone", name: "tone", mediaId: "tone.wav", startTime: 0, duration: 3 * T, trimStart: 0, trimEnd: T, sourceDuration: 4 * T, params: sound };
+	const shortFiles = [...files, { id: "tone.wav" }];
+	const ways = {
+		"never played": { plays: false },
+		"without a still": { stills: false },
+		"without sounds": { text: quiet([]) },
+		"with a short sound": { text: quiet([{ id: "t3", name: "Sound", type: "audio", muted: false, elements: [short] }]), files: shortFiles },
+		"with one clock of the sound for all": { shares: true },
+	};
+	for (const [what, more] of Object.entries(ways)) {
+		const before = await memoryOf(tab, { purged: true });
 		await ask("rounds", { ...film, times: 5, ...more });
 		const after = await memoryOf(tab);
-		console.log(`       5 times, ${what}: ${["heap", "bytes", "page", "card"].map((name) => `${name} ${(after[name] - before[name]).toFixed(2)}`).join(", ")} MB more`);
+		const purged = await memoryOf(tab, { purged: true });
+		console.log(`       5 times, ${what}: ${["heap", "bytes", "page", "card"].map((name) => `${name} ${(after[name] - before[name]).toFixed(2)}`).join(", ")} MB more; page ${purged.page - before.page} MB more when it had to save`);
 	}
+	await ask("hush");
 	t.check(open.textures > 0 && open.buffers > 0 && open.frames > 0 && open.decoders > 0 && open.clocks === 1, "while a film plays the counters see what it holds", told(open));
 	const [first, end] = [seen[0], seen.at(-1)];
 	t.check(seen.every((one) => ITEMS.every((name) => one[name] === 0)), "opened, played and closed 20 times: every texture, buffer, frame, sound, picture, decoder and clock is let go");
