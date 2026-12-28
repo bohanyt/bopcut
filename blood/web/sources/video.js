@@ -12,10 +12,11 @@
 
 import { EncodedPacketSink, VideoSampleSink } from "mediabunny";
 import { openInput } from "./files.js";
+import { LeanSink, WAITING } from "./lean.js";
 
 /** A second, in the ticks of the timeline. */
 const SECOND = 120000;
-/** So many frames are decoded ahead of the one that shows. The file reader decodes a few more by itself. */
+/** So many frames are decoded ahead of the one that shows. Behind it wait some more, see lean.js. */
 const AHEAD = 4;
 /** A time further than this ahead of what is decoded is looked up anew rather than decoded towards. */
 const JUMP = 1;
@@ -26,13 +27,9 @@ const KEPT_BACK = 16;
 const IDLE = 4000;
 /** At most so many decoders are open beside those the last frame showed or that were opened ahead of a cut. */
 const SPARE = 6;
-/**
- * And no more than this many bytes of frames. The file reader decodes so many ahead for one that nobody moves on: of a
- * picture of 3840 by 2160 those are half a gigabyte.
- */
+/** And no more than this many bytes of frames: of a picture of 3840 by 2160 one frame has 12 MB. */
 const SPARE_BYTES = 256 * 1024 * 1024;
-const RUNS_AHEAD = 40;
-const bytesOf = ({ file }) => RUNS_AHEAD * file.width * file.height * 1.5;
+const bytesOf = ({ file }) => (AHEAD + WAITING + 2) * file.width * file.height * 1.5;
 /** So many files stay open that no clip shows now; the others are opened again when they come back. */
 const FILES = 6;
 /** Bytes of a file kept in memory. */
@@ -443,8 +440,8 @@ export class Videos {
 
 	/** Decodes forward from `start`, a few frames ahead of the one that shows. Frames up to `after` are there already. */
 	async #pump(reader, start, after) {
-		reader.sink ??= new VideoSampleSink(reader.file.track);
-		const frames = reader.sink.samples(start);
+		const sink = new LeanSink(reader.file.track);
+		const frames = sink.samples(start);
 		reader.pump = frames;
 		const alive = () => reader.pump === frames;
 		try {
@@ -453,6 +450,7 @@ export class Videos {
 				while (alive() && !reader.seeking && reader.have.length - reader.at > (reader.back ? 1 : AHEAD)) await new Promise((done) => (reader.wake = done));
 				if (!alive()) break;
 				const step = await frames.next();
+				if (step.value) sink.took(step.value);
 				if (!alive()) {
 					step.value?.close();
 					break;
@@ -476,6 +474,7 @@ export class Videos {
 		} catch (e) {
 			if (alive()) this.#failed(reader, e);
 		} finally {
+			sink.stop();
 			frames.return?.().catch?.(() => {});
 		}
 	}
