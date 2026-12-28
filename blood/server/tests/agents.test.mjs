@@ -103,9 +103,11 @@ test("the guides: every operation has a topic, every sample line is an operation
 	if (guides.packages.includes("animation")) assert.match(guides.get("animation.set").text, /^"set", "value"; "at" when the setting has keys\.$/);
 	// No message of a package is without a guide, but those the server asks for itself.
 	const asked = ["media.of", "media.name"];
+	// Those of a panel are for the page (contracts/features.md, "A panel").
+	const page = ["panel", "press", "typed", "drop"];
 	for (const pack of guides.packages) {
 		const source = readFileSync(new URL(`../../${pack}/messages.blood`, import.meta.url), "utf8");
-		for (const [, name] of source.matchAll(/^ {8}"(\w+)" => /gm)) if (!asked.includes(`${pack}.${name}`)) assert.equal(guides.get(`${pack}.${name}`).topic, `${pack}.${name}`, `there is no guide for "${pack}.${name}"`);
+		for (const [, name] of source.matchAll(/^ {8}"(\w+)" => /gm)) if (!page.includes(name) && !asked.includes(`${pack}.${name}`)) assert.equal(guides.get(`${pack}.${name}`).topic, `${pack}.${name}`, `there is no guide for "${pack}.${name}"`);
 	}
 	// What another package will do is said in one line until that package is there.
 	const waits = (text, packages) => new Map(topicsOf(text, "sample", packages).map(([topic, body]) => [topic, body])).get("zoom");
