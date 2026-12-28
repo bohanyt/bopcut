@@ -402,7 +402,7 @@ export default async function (page, check, { steps }) {
 		equal(await faces(), before + 1, "fonts of that family in the page");
 		await tile.scrollIntoViewIfNeeded();
 		await page.look("font");
-		const text = await page.clip("Title");
+		const text = await page.clip("Meme");
 		await page.click(text.x + 10, text.y + text.height / 2);
 		await tile.dblclick();
 		await page.until(() => editor.projectText().includes('"fontFamily":"Anton"'), "the font on the text", 5000).catch(async (error) => {

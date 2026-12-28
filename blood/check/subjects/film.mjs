@@ -355,6 +355,28 @@ export default async function (first, check, { steps }) {
 		return `${gif.width} pixels wide, ${gif.nb_read_packets} pictures`;
 	});
 
+	await check("the timeline goes to another editor as a file, and what stays behind is told", async () => {
+		await page.press("Export", "#head");
+		const list = tab.locator('#export select[aria-label="Format"]');
+		await list.selectOption("premiere");
+		equal(await tab.locator("#export .inside select").count(), 1, "lists for such a file");
+		const coming = tab.waitForEvent("download", { timeout: 15000 });
+		await tab.locator("#export .go").click();
+		const file = await coming.catch(async () => {
+			throw Error(`no file. It says "${await tab.textContent("#export footer .line")}"`);
+		});
+		const text = fs.readFileSync(await file.path(), "utf8");
+		if (!text.startsWith("<?xml") || !text.includes("colors.mp4")) throw Error(`the file begins with "${text.slice(0, 80)}"`);
+		await page.wait(200);
+		const said = await tab.locator("#export .texts").innerText();
+		if (!said.trim()) throw Error("nothing says what to do next");
+		await page.look("handed-over");
+		await list.selectOption("mp4");
+		equal(await tab.locator("#export .texts").innerText(), "", "what is told of another format");
+		await page.key("Escape");
+		return `${file.suggestedFilename()}, ${text.length} letters`;
+	});
+
 	await check("a cover takes its picture out of the video", async () => {
 		await page.seek(3000);
 		await page.press("Scenes", "#tabs");
