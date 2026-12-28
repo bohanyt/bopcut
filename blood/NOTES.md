@@ -6,6 +6,10 @@ The editor's new parts, written in [Blood](https://blood-lang.org) 0.0.25.
 | --- | --- |
 | `clock/` | Frame rates, times in ticks (120,000 a second), timecodes |
 | `project/` | A project as typed data: open, save, find, change, undo |
+| `editor/` | The interface: timeline, details, menu, theme. All looks are in `theme.blood` |
+| `web/` | The page around it: drawing, files, video, preview |
+| `check/` | Checks of the built page in a real browser |
+| `pkg/` | The toolkit, copied from Blood. Don't edit it |
 
 ## Commands
 
@@ -20,6 +24,17 @@ blood test project/random_tests.blood --engine vm --seeds 100:60
 blood bench project                               # needs Clang
 blood map --sig project                           # what the package offers
 ```
+
+The page:
+
+```sh
+blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o web/editor.wasm   # needs Clang and wasm-ld
+node check/exports.mjs                            # the module has what the page calls
+node check/run.mjs                                # clicks through the page in Chrome; names of subjects run only those
+sh check/vm-tests.sh                              # the tests of editor/ without a C compiler
+```
+
+The **Blood** workflow builds the module and runs all of this. Its `blood-page` artifact is the page with the module.
 
 `--engine vm` needs no C compiler. Without it, tests are built with Clang.
 

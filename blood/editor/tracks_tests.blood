@@ -1,0 +1,66 @@
+/// Selecting and moving clips.
+namespace editor.window_tests
+
+test "the first frame shows ten clips at their times" {
+    let p = open()
+    let r = p.rect(clip(0, 2)) // 3.0 s to 7.2 s at 40 points per second, after the 72 point side
+    assert r.x == 192.0 && r.w == 168.0 && r.h == 56.0
+    let n: u64 = 0
+    for c in p.app.t.clips { if p.shows(clip(c.track, c.id)) { n += 1 } }
+    assert n == 10
+}
+
+test "a click selects a clip and a click on the empty track deselects it" {
+    let p = open()
+    p.press(clip(0, 3))
+    assert p.app.t.selected == .Some(3)
+    assert !p.app.t.can_undo()
+    let r = p.rect(clip(1, 7))
+    p.at(ui.engine.EV_DOWN, r.x + r.w + 60.0, r.y + 10.0)
+    p.at(ui.engine.EV_UP, r.x + r.w + 60.0, r.y + 10.0)
+    assert p.app.t.selected is .None
+}
+
+test "dragging a clip moves it, snaps it, and undo puts it back" {
+    let p = open()
+    let r = p.rect(clip(0, 4)) // 11.0 s; the boss fight ends at 10.5 s
+    p.drag(r.x + 60.0, r.y + 20.0, 80.0)
+    assert p.spot(4) == (13000, 5000)
+    assert p.rect(clip(0, 4)).x == r.x + 80.0
+    p.drag(r.x + 140.0, r.y + 20.0, -97.0)
+    assert p.spot(4).0 == 10500
+    p.press(tool("undo"))
+    p.press(tool("undo"))
+    assert p.spot(4).0 == 11000
+    p.press(tool("redo"))
+    assert p.spot(4).0 == 13000
+}
+
+test "a drag keeps going outside the window and Escape cancels it" {
+    let p = open()
+    let r = p.rect(clip(0, 4))
+    p.at(ui.engine.EV_DOWN, r.x + 60.0, r.y + 20.0)
+    p.at(ui.engine.EV_MOVE, r.x + 140.0, -400.0)
+    assert p.spot(4).0 == 13000
+    p.key(27, 0)
+    assert p.spot(4).0 == 11000 && p.app.t.drag is .None
+    p.at(ui.engine.EV_MOVE, r.x + 300.0, r.y + 20.0)
+    p.at(ui.engine.EV_UP, r.x + 300.0, r.y + 20.0)
+    assert p.spot(4).0 == 11000 && !p.app.t.can_undo()
+}
+
+test "the browser losing focus during a drag puts the clip back" {
+    let p = open()
+    let r = p.rect(clip(0, 4))
+    p.at(ui.engine.EV_DOWN, r.x + 60.0, r.y + 20.0)
+    p.at(ui.engine.EV_MOVE, r.x + 140.0, r.y + 20.0)
+    p.send(ui.engine.EV_BLUR, 0, 0, 0)
+    assert p.spot(4).0 == 11000 && p.app.t.drag is .None
+}
+
+test "resizing the window shows more of the timeline" {
+    let p = open()
+    p.send(ui.engine.EV_RESIZE, 0, 500 * 16, 570 * 16)
+    assert p.rect(area()).w == 428.0
+    assert !p.shows(clip(0, 4)) // starts at 440 points
+}

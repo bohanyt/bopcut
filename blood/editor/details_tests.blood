@@ -1,0 +1,60 @@
+/// The name field and news about files.
+namespace editor.window_tests
+
+test "the name field renames the selected clip, with accents, Chinese and emoji" {
+    let p = open()
+    p.press(clip(0, 1))
+    assert p.type_name(1, " baru é")
+    assert p.type_name(1, "剪辑🎬")
+    assert p.app.t.clips[0].name == "Opening baru é剪辑🎬"
+    p.press(tool("undo"))
+    assert p.app.t.clips[0].name == "Opening"
+}
+
+test "S and Delete typed in the name field don't edit the timeline" {
+    let p = open()
+    p.press(clip(0, 1))
+    let r = p.rect(area())
+    p.at(ui.engine.EV_DOWN, r.x + 40.0, r.y + 10.0)
+    p.at(ui.engine.EV_UP, r.x + 40.0, r.y + 10.0)
+    assert p.type_name(1, "x")
+    p.key(63272, 0)
+    p.key(115, 0)
+    assert p.app.t.clips.len() == 10
+}
+
+test "a dropped file becomes a clip where it was dropped, once it is open" {
+    let p = open()
+    // 10.6 s on the first track: the only room for 4 s is behind the last clip.
+    p.tell("{\"kind\":\"dropped\",\"ticket\":7,\"name\":\"trip.webm\",\"x\":496,\"y\":350}")
+    assert p.app.t.clips.len() == 10 && p.app.note == "Opening trip.webm"
+    p.tell("{\"kind\":\"opened\",\"ticket\":8,\"media\":{\"id\":9,\"name\":\"no\",\"len\":4000,\"first\":50,\"count\":4}}")
+    assert p.app.t.clips.len() == 10
+    p.tell("{\"kind\":\"opened\",\"ticket\":7,\"media\":{\"id\":9,\"name\":\"trip.webm\",\"len\":4000,\"first\":50,\"count\":4}}")
+    assert p.app.t.clips.len() == 11 && p.spot(11) == (16000, 4000)
+    assert p.app.t.clips[10].name == "trip.webm" && p.shows(film(0, 11).child("p0"))
+    p.tell("{\"kind\":\"opened\",\"ticket\":7,\"media\":{\"id\":9,\"name\":\"trip.webm\",\"len\":4000,\"first\":50,\"count\":4}}")
+    assert p.app.t.clips.len() == 11
+    p.press(tool("undo"))
+    assert p.app.t.clips.len() == 10
+    p.tell("{\"kind\":\"dropped\",\"ticket\":8,\"name\":\"a.txt\",\"x\":500,\"y\":350}")
+    p.tell("{\"kind\":\"failed\",\"ticket\":8,\"why\":\"not a video\"}")
+    assert p.app.note == "Can't open a.txt: not a video" && p.app.t.clips.len() == 10
+}
+
+test "a message about a file shows beside a selected clip until the next press" {
+    let p = open()
+    let note = ui.key("window").child("root").child("details").child("note")
+    p.press(clip(0, 1))
+    assert !p.shows(note)
+    p.tell("{\"kind\":\"dropped\",\"ticket\":7,\"name\":\"trip.webm\",\"x\":496,\"y\":350}")
+    p.tell("{\"kind\":\"opened\",\"ticket\":7,\"media\":{\"id\":9,\"name\":\"trip.webm\",\"len\":4000,\"first\":50,\"count\":4}}")
+    assert p.app.t.selected == .Some(11) && p.app.note == "Opened trip.webm" && p.shows(note)
+    assert p.rect(note).right() <= 1000.0
+    p.tell("{\"kind\":\"dropped\",\"ticket\":8,\"name\":\"a.txt\",\"x\":500,\"y\":350}")
+    p.app.t.select(.Some(2))
+    p.tell("{\"kind\":\"failed\",\"ticket\":8,\"why\":\"not a video\"}")
+    assert p.app.note == "Can't open a.txt: not a video" && p.shows(note)
+    p.press(clip(0, 1))
+    assert p.app.note.is_empty() && !p.shows(note)
+}

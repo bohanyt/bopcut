@@ -1,0 +1,46 @@
+/// The menu a right click on a clip opens.
+namespace editor
+
+const ROWS: f32 = 3.0
+
+/// Draws the menu above everything. A press outside closes it.
+fn draw_menu(s: Editor, m: Menu, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let tall = ROWS * th.menu_row + 2.0 * th.menu_pad
+    let x = std.num.clamp(m.x, 0.0, std.num.max(v.width() - th.menu_w, 0.0))
+    let y = std.num.clamp(m.y, 0.0, std.num.max(v.height() - tall, 0.0))
+    v.stack("menu", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .CloseMenu)
+        v.rect("behind", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+        v.decorative()
+        // A press on a switched-off row lands here too, and must not close the menu.
+        let panel = ui.Rect.new(x, y, th.menu_w, tall)
+        v.on_input({ move e => if e.kind is .Down { .. } && !panel.contains(e.x, e.y) { ui.Reply.Send(.CloseMenu) } else { ui.Reply.Pass } })
+        v.col("place", ui.Box { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+            let st = v.style(ui.Style {
+                overlay: true, bg: .Some(rgb(th.menu)), border_w: 1.0, border: .Some(rgb(th.menu_line)), radius: th.menu_radius
+                pad: ui.Insets.all(th.menu_pad), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.4
+            })
+            v.col("panel", ui.Box { w: px(th.menu_w), style: st }) { mut v =>
+                command(s, mut v, "split", "Split", "S", s.t.can_split_clip(m.id), .MenuSplit)
+                command(s, mut v, "rename", "Rename", "", true, .MenuRename)
+                command(s, mut v, "delete", "Delete", "Del", true, .MenuDelete)
+            }
+        }
+    }
+}
+
+priv fn command(s: Editor, mut v: ui.View<Msg>, key: str, label: str, shortcut: str, enabled: bool, move msg: Msg) {
+    let th = s.theme
+    let st = ui.Style { radius: th.menu_radius - 3.0 }
+    let live = ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(th.menu_hover)), pressed_bg: .Some(rgb(th.menu_hover)), ..st }
+    let style = v.style(if enabled { live } else { ui.Style { opacity: th.off, ..st } })
+    v.row(key, ui.Box { style, h: px(th.menu_row), align: .Center, pad: ui.Insets.xy(th.menu_edge, 0.0) }) { mut v =>
+        if enabled { v.on_click(msg.clone()) } else { v.describe(ui.DISABLED, "") }
+        let room = th.menu_w - 2.0 * (th.menu_pad + th.menu_edge)
+        let _ = say(s, mut v, "label", label, th.menu_text, room - 42.0)
+        v.space()
+        // Else the command would be called "Split S".
+        if say(s, mut v, "shortcut", shortcut, th.quiet_text, 40.0) > 0.0 { v.decorative() }
+    }
+}

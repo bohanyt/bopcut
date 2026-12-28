@@ -1,0 +1,35 @@
+/// The whole window from top to bottom, and the keys that work everywhere in it.
+namespace editor
+
+/// The page puts its video in the box with this number.
+pub const PREVIEW_SLOT: u32 = 1
+
+fn draw_window(s: Editor, mut v: ui.View<Msg>) {
+    let th = s.theme
+    declare_keys(s, mut v)
+    // One parent for both: a second node at the top level gets no size.
+    v.stack("window", ui.Box.fill()) { mut v =>
+        v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(th.window)) }) }) { mut v =>
+            v.row("top", ui.Box { h: px(th.preview_h), justify: .Center, style: v.style(ui.Style { bg: .Some(rgb(th.preview)) }) }) { mut v =>
+                v.surface("preview", PREVIEW_SLOT, px(th.preview_h * 16.0 / 9.0), px(th.preview_h))
+            }
+            draw_toolbar(s, mut v)
+            draw_timeline(s, mut v)
+            draw_scroll_bar(s, mut v)
+            draw_details(s, mut v)
+        }
+        if s.menu is .Some(m) { draw_menu(s, m, mut v) }
+    }
+}
+
+priv fn declare_keys(s: Editor, mut v: ui.View<Msg>) {
+    let undo = ui.Mods { cmd: true }
+    let redo = ui.Mods { cmd: true, shift: true }
+    v.key(.Char { ch: 's' }, ui.Mods {}, .Split)
+    v.key(.Delete, ui.Mods {}, .Delete)
+    v.key(.Char { ch: 'z' }, undo, .Undo)
+    v.key(.Char { ch: 'z' }, redo, .Redo)
+    v.key(.Char { ch: 'Z' }, redo, .Redo)
+    v.key(.Space, ui.Mods {}, .Play)
+    v.key(.Escape, ui.Mods {}, if s.menu is .Some(_) { Msg.CloseMenu } else if s.t.drag is .Some(_) { Msg.CancelDrag } else { Msg.Deselect })
+}

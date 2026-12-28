@@ -1,0 +1,118 @@
+/// A window without a screen for the interface tests: the engine's own decoder turns the wire events
+/// the browser sends into input, and `ui.FakeShell` takes the frames. `../check/vm-tests.sh` runs
+/// these tests on a computer without a C compiler.
+namespace editor.window_tests
+
+struct Page { win: ui.Scene<editor.Msg>, shell: ui.FakeShell, app: editor.Editor, now: u64 = 1000, x: f32 = 0.0, y: f32 = 0.0 }
+
+/// The tracks start this far below the top.
+const DOWN: f32 = 282.0
+
+fn open() -> Page {
+    let p = Page { win: ui.Scene.open<editor.Msg>(128, 1000.0, 570.0), shell: ui.FakeShell {}, app: editor.Editor.open() }
+    p.win.prefer(.Instant)
+    p.step()
+    p
+}
+
+fn Page.step(mut p: Page) { let _ = p.win.step(p.app, mut p.shell, ui.OutlineText {}) }
+
+/// One event as `host.js` puts it on the wire: positions in sixteenths of a point.
+fn Page.send(mut p: Page, kind: u32, mods: u32, a: i32, b: i32) {
+    p.now += 1000000
+    if kind == ui.engine.EV_MOVE || kind == ui.engine.EV_DOWN || kind == ui.engine.EV_UP {
+        p.x = a.to_f32() / 16.0
+        p.y = b.to_f32() / 16.0
+    }
+    p.win.input(mut p.app, .Tick { now_ns: p.now })
+    let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: p.now }
+    let _ = ui.engine.dispatch_host_event(ev, mut p.win, mut p.app)
+    p.step()
+}
+
+fn Page.at(mut p: Page, kind: u32, x: f32, y: f32) { p.send(kind, 0, (x * 16.0).to_i32(), (y * 16.0).to_i32()) }
+
+fn Page.drag(mut p: Page, x: f32, y: f32, by: f32) {
+    p.at(ui.engine.EV_DOWN, x, y)
+    p.at(ui.engine.EV_MOVE, x + by / 2.0, y)
+    p.at(ui.engine.EV_MOVE, x + by, y)
+    p.at(ui.engine.EV_UP, x + by, y)
+}
+
+/// One letter as `host.js` sends it, or a named key and modifiers as the engine's table takes them.
+fn Page.key(mut p: Page, code: i32, mods: u32) { p.send(ui.engine.EV_KEY, mods, code, 0) }
+
+fn area() -> ui.Id { ui.key("window").child("root").child("tl").child("area") }
+fn clip(track: u64, id: u64) -> ui.Id { area().child("rows").child("track").index(track).child("clip").index(id) }
+fn tool(name: str) -> ui.Id { ui.key("window").child("root").child("bar").child(name) }
+
+fn Page.rect(p: Page, id: ui.Id) -> ui.Rect {
+    p.win.rect_of(id) ?? { assert false; return ui.Rect.zero() }
+}
+
+fn Page.press(mut p: Page, id: ui.Id) {
+    let r = p.rect(id)
+    p.at(ui.engine.EV_DOWN, r.x + r.w / 2.0, r.y + r.h / 2.0)
+    p.at(ui.engine.EV_UP, r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+
+fn Page.shows(p: Page, id: ui.Id) -> bool { p.win.rect_of(id) is .Some(_) }
+fn Page.spot(p: Page, id: u64) -> (i64, i64) {
+    let i = p.app.t.index(id) ?? return (-1, -1)
+    (p.app.t.clips[i].at, p.app.t.clips[i].len)
+}
+
+/// Types `text` at the end of the name field, the way the browser's input does.
+fn Page.type_name(mut p: Page, clip_id: u64, text: str) -> bool {
+    let id = ui.key("window").child("root").child("details").child("name$clip_id")
+    p.send(ui.engine.EV_A11Y_ACTION, ui.engine.A11Y_ACT_FOCUS, id.bits.to_u32().to_i32(), (id.bits >> 32).to_u32().to_i32())
+    let rev: u64 = 0
+    let end: u64 = 0
+    for f in p.win.slab.v.fields { if f.id == id { rev = f.text_rev; end = f.value_len.to_u64() } }
+    let at = ui.FieldSelection { anchor: end, caret: end }
+    let ok = p.win.edit_field(mut p.app, id, ui.FieldChange { operation: .Type, text: text.clone(), time_ns: p.now, selection: at, basis: .Some(rev) })
+    p.step()
+    ok
+}
+
+fn Page.in_view(p: Page) -> u64 {
+    let n: u64 = 0
+    for c in p.app.t.clips {
+        // The time first: looking up all 3,000 is more than the VM allows one test.
+        if p.app.x_of(c.end()) > 0.0 && p.app.x_of(c.at) < 928.0 && p.shows(clip(c.track, c.id)) { n += 1 }
+    }
+    n
+}
+
+fn Page.tell(mut p: Page, news: str) {
+    let n = editor.read_news(std.bytes.of_str(news)) ?? { assert false; return }
+    ui.dispatch(mut p.win, mut p.app, .News(n))
+    p.step()
+}
+
+fn film(track: u64, id: u64) -> ui.Id { clip(track, id).child("film").child("row") }
+fn menu(name: str) -> ui.Id { ui.key("window").child("menu").child("place").child("panel").child(name) }
+fn Page.right_click(mut p: Page, id: ui.Id) {
+    let r = p.rect(id)
+    p.send(ui.engine.EV_DOWN, 65536, ((r.x + 30.0) * 16.0).to_i32(), ((r.y + 20.0) * 16.0).to_i32())
+    p.send(ui.engine.EV_UP, 65536, ((r.x + 30.0) * 16.0).to_i32(), ((r.y + 20.0) * 16.0).to_i32())
+}
+
+const FILE_2: str = "{\"kind\":\"media\",\"media\":{\"id\":2,\"name\":\"b\",\"len\":8200,\"first\":11,\"count\":8}}"
+
+/// Three tracks of `per_track` clips, 900 ms each and a second apart, as a project file.
+pub fn big_project(per_track: u64) -> str {
+    let out = "{\"version\":1,\"tracks\":["
+    let kinds: Vec<str> = ["video", "title", "audio"]
+    for k in 0..3u64 {
+        if k > 0 { out.push(",") }
+        out.push("{\"name\":\"${kinds[k]}\",\"clips\":[")
+        for i in 0..per_track {
+            if i > 0 { out.push(",") }
+            out.push("{\"name\":\"clip $i\",\"type\":\"${kinds[k]}\",\"start\":${i * 1000},\"length\":900,\"trim\":100,\"source\":5000,\"media\":${if k == 0 { 1u64 } else { 0u64 }}}")
+        }
+        out.push("]}")
+    }
+    out.push("]}")
+    out
+}

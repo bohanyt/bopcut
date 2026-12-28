@@ -1,0 +1,24 @@
+/// Cutting texts to their box.
+namespace editor.window_tests
+
+test "text is cut to its box with the page's letter widths" {
+    let l = editor.Letters.guess()
+    assert l.fit("Boss fight", 1, 12.0, 400.0) == "Boss fight"
+    l.learn(1, 12.0, "abc…剪", [10.0, 20.0, 30.0, 5.0, 12.0])
+    assert l.width("abc", 1, 12.0) == 60.0 && l.width("a剪", 1, 12.0) == 22.0
+    assert l.width("a", 1, 13.0) != 10.0
+    assert l.fit("abc", 1, 12.0, 60.0) == "abc"
+    assert l.fit("abc", 1, 12.0, 59.0) == "ab…"
+    assert l.fit("a剪c", 1, 12.0, 27.0) == "a剪…"
+    assert l.fit("abc", 1, 12.0, 4.0) == ""
+}
+
+
+test "letter widths can come before the first frame" {
+    let p = Page { win: ui.Scene.open<editor.Msg>(128, 1000.0, 570.0), shell: ui.FakeShell {}, app: editor.Editor.open() }
+    p.tell("{\"kind\":\"letters\",\"face\":0,\"size\":12,\"text\":\"Tiles\",\"widths\":[90,1.5,2,2,2]}")
+    p.step()
+    assert p.app.letters.width("Tile", 0, 12.0) == 95.5
+    // "Titles" no longer fits beside its track.
+    assert p.shows(clip(0, 1))
+}

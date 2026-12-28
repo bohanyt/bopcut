@@ -1,0 +1,76 @@
+/// The timeline: names of the tracks on the left, then the ruler, the tracks and the playhead.
+namespace editor
+
+/// How wide the part right of the names is.
+fn tracks_w(s: Editor, window_w: f32) -> f32 { std.num.max(window_w - s.theme.side_w, 1.0) }
+
+fn draw_timeline(s: Editor, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let w = tracks_w(s, v.width())
+    v.row("tl", ui.Box { h: px(th.ruler_h + th.track_h * s.t.tracks.len().to_f32()) }) { mut v =>
+        draw_names(s, mut v)
+        v.stack("area", ui.Box { w: px(w), h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            // Takes what no clip takes. Anything with `on_input` becomes a button for screen readers;
+            // `decorative` keeps this one, the ruler and the scroll bar out.
+            v.rect("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+            v.decorative()
+            v.on_input({ move e => ground_input(move e) })
+            v.col("rows", ui.Box { h: .Fill }) { mut v =>
+                draw_ruler(s, w, mut v)
+                for k in 0..s.t.tracks.len() { draw_track(s, k, w, mut v) }
+            }
+            let x = s.x_of(s.t.playhead)
+            if x >= 0.0 && x < w {
+                v.row("head", ui.Box { h: .Fill }) { mut v =>
+                    v.spacer("x", px(x), .Fill)
+                    v.rect("line", ui.Box { w: px(th.playhead_w), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(th.playhead)) }) })
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_names(s: Editor, mut v: ui.View<Msg>) {
+    let th = s.theme
+    v.col("side", ui.Box { w: px(th.side_w), pad: ui.Insets { left: th.edge, top: th.ruler_h, right: 0.0, bottom: 0.0 } }) { mut v =>
+        for k in 0..s.t.tracks.len() {
+            v.row_ix(k, ui.Box { h: px(th.track_h), align: .Center }) { mut v =>
+                let _ = say(s, mut v, "name", s.t.tracks[k], th.quiet_text, th.side_w - th.edge - 4.0)
+            }
+        }
+    }
+}
+
+/// The clips of one track, in time order, with gaps between them. Only clips in view are declared.
+priv fn draw_track(s: Editor, track: u64, w: f32, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let order: Vec<u64> = []
+    for i in 0..s.t.clips.len() {
+        let c = s.t.clips[i]
+        if c.track == track && s.x_of(c.end()) > 0.0 && s.x_of(c.at) < w { order.push(i) }
+    }
+    order.sort_by({ (a: u64, b: u64) -> Ordering => s.t.clips[a].at.cmp(s.t.clips[b].at) })
+    let lane = v.style(ui.Style { bg: .Some(rgb(if track % 2 == 0 { th.track_even } else { th.track_odd })) })
+    v.row_at("track", track, ui.Box { h: px(th.track_h), align: .Center, style: lane }) { mut v =>
+        let x: f32 = 0.0
+        for i in order {
+            let c = s.t.clips[i]
+            let from = std.num.max(s.x_of(c.at), 0.0)
+            v.spacer("gap${c.id}", px(from - x), .Fill)
+            x = std.num.min(s.x_of(c.end()), w)
+            draw_clip(s, c, from, x, w, mut v)
+        }
+    }
+}
+
+/// The wheel scrolls sideways; a plain mouse wheel only has `dy`. Only the innermost `on_input`
+/// under the pointer gets the wheel, even when it answers `.Pass`, so all of them call this.
+fn wheel(dx: f32, dy: f32) -> ui.Reply<Msg> { .Send(.Scroll(if dx == 0.0 { dy } else { dx })) }
+
+priv fn ground_input(move e: ui.InputEvent) -> ui.Reply<Msg> {
+    match e.kind {
+        .Wheel { dx, dy, .. } => wheel(dx, dy)
+        .Down { button, .. } if button == ui.Button.Left => .Send(.Deselect)
+        _ => .Pass
+    }
+}

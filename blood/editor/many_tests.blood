@@ -1,0 +1,36 @@
+/// Thousands of clips.
+namespace editor.window_tests
+
+test "three thousand clips declare only the ones in view" {
+    let p = open()
+    let few = p.win.node_count()
+    for i in 0..3000u64 { let _ = p.app.t.add(i % 3, 60000 + (i / 3).to_i64() * 1000, 900, "clip $i", .Video) }
+    p.win.invalidate()
+    p.step()
+    assert p.app.t.clips.len() == 3010 && p.win.node_count() == few
+    p.app.scroll = 500000
+    p.win.invalidate()
+    p.step()
+    // 928 points at 40 a second: 24 clips of a second on each of three tracks, 5 nodes each.
+    assert p.in_view() >= 69 && p.in_view() <= 75
+    assert p.win.node_count() <= 100 + p.in_view() * 5
+    p.drag(200.0, DOWN + 110.0, 6.0)
+    assert p.app.t.selected is .Some(id) && id > 10
+}
+
+test "a project with three thousand clips loads, draws only what is in view, and edits undo" {
+    let p = open()
+    p.tell("{\"kind\":\"media\",\"media\":{\"id\":1,\"name\":\"a\",\"len\":5000,\"first\":1,\"count\":8}}")
+    p.tell("{\"kind\":\"project\",\"text\":${std.json.encode(big_project(1000))}}")
+    assert p.app.t.clips.len() == 3000 && p.app.note == "Project opened, 3000 clips" && !p.app.t.can_undo()
+    assert p.in_view() >= 69 && p.in_view() <= 75
+    // Three more for the film strip of a video clip, which is every third one.
+    assert p.win.node_count() <= 100 + p.in_view() * 6
+    p.press(clip(0, 5))
+    p.press(tool("delete"))
+    assert p.app.t.clips.len() == 2999
+    p.press(tool("undo"))
+    assert p.app.t.clips.len() == 3000 && p.shows(clip(0, 5))
+    p.tell("{\"kind\":\"project\",\"text\":\"{}\"}")
+    assert p.app.note.starts_with("Can't open the project: ") && p.app.t.clips.len() == 3000
+}

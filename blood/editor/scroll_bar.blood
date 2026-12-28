@@ -1,0 +1,30 @@
+/// The bar under the tracks.
+namespace editor
+
+fn draw_scroll_bar(s: Editor, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let w = tracks_w(s, v.width())
+    // One screen of empty room after the last clip.
+    let total = s.t.duration().to_f32() * s.pps() / 1000.0 + w
+    let thumb = std.num.max(w * w / total, th.thumb_min)
+    let run = std.num.max(w - thumb, 1.0)
+    let ms_per_pt = s.t.duration().to_f32() / run
+    let x = if ms_per_pt > 0.0 { s.scroll.to_f32() / ms_per_pt } else { 0.0 }
+    let st = v.style(ui.Style { bg: .Some(rgb(th.thumb)), hover_bg: .Some(rgb(th.thumb_hover)), radius: th.thumb_h / 2.0 })
+    v.row("scroll", ui.Box { h: px(th.scroll_h), align: .Center, pad: ui.Insets { left: th.side_w, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.spacer("lead", px(x), .Fill)
+        v.rect("thumb", ui.Box { w: px(thumb), h: px(th.thumb_h), style: st })
+        v.decorative()
+        v.on_input({ move e => thumb_input(s, ms_per_pt, move e) })
+    }
+}
+
+priv fn thumb_input(s: Editor, ms_per_pt: f32, move e: ui.InputEvent) -> ui.Reply<Msg> {
+    let x = e.rect.x + e.x
+    match e.kind {
+        .Down { button, .. } if button == ui.Button.Left => .Send(.BarGrab(x))
+        .Move if s.bar is .Some(_) => .Send(.BarTo { x, ms_per_pt })
+        .Up { .. } | .Cancel if s.bar is .Some(_) => .Send(.BarEnd)
+        _ => .Pass
+    }
+}

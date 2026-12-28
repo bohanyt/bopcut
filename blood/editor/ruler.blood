@@ -1,0 +1,35 @@
+/// The times above the tracks. Pressing or dragging here moves the playhead.
+namespace editor
+
+/// Milliseconds between two times, for every zoom step.
+const TICKS: [i64; 6] = [10000, 5000, 2000, 1000, 500, 200]
+
+fn draw_ruler(s: Editor, w: f32, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let step = TICKS[s.zoom]
+    let wide = step.to_f32() * s.pps() / 1000.0
+    let line = v.style(ui.Style { bg: .Some(rgb(th.tick)) })
+    v.row("ruler", ui.Box { h: px(th.ruler_h), align: .Center, style: v.style(ui.Style { bg: .Some(rgb(th.ruler)), clip_children: true }) }) { mut v =>
+        let k = (s.scroll + step - 1) / step
+        v.spacer("lead", px(s.x_of(k * step)), .Fill)
+        while s.x_of(k * step) < w {
+            v.row_ix(k.to_u64(), ui.Box { w: px(wide), h: .Fill, gap: 5.0, align: .Center }) { mut v =>
+                v.rect("tick", ui.Box { w: px(1.0), h: .Fill, style: line })
+                let _ = say(s, mut v, "at", clock(k * step), th.quiet_text, wide - 6.0)
+            }
+            k += 1
+        }
+    }
+    v.decorative()
+    v.on_input({ move e => ruler_input(s, move e) })
+}
+
+priv fn ruler_input(s: Editor, move e: ui.InputEvent) -> ui.Reply<Msg> {
+    match e.kind {
+        .Down { button, .. } if button == ui.Button.Left => .Send(.Scrub { x: e.x, start: true })
+        .Move if s.scrubbing => .Send(.Scrub { x: e.x, start: false })
+        .Up { .. } | .Cancel if s.scrubbing => .Send(.ScrubEnd)
+        .Wheel { dx, dy, .. } => wheel(dx, dy)
+        _ => .Pass
+    }
+}

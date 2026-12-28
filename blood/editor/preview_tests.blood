@@ -1,0 +1,41 @@
+/// The preview and playing.
+namespace editor.window_tests
+
+test "the picture under the playhead follows a scrub" {
+    let p = open()
+    p.tell(FILE_2)
+    let r = p.rect(area())
+    p.at(ui.engine.EV_DOWN, r.x + 160.0, r.y + 10.0)
+    let first = p.app.report()
+    assert first[1] == 4000 && first[2] == 2 && first[3] == 3000
+    p.at(ui.engine.EV_MOVE, r.x + 300.0, r.y + 10.0) // between two video clips
+    assert p.app.report()[2] == 0
+}
+
+test "the preview has a 16 to 9 place in the middle of the top" {
+    let p = open()
+    let .Some(s) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
+    assert s.visible && s.rect.y == 0.0 && s.rect.h == 236.0
+    assert (s.rect.w - 236.0 * 16.0 / 9.0).abs() < 0.01 && (s.rect.x + s.rect.w / 2.0 - 500.0).abs() < 0.01
+}
+
+test "Space plays and pauses, and playing stops at the end" {
+    let p = open()
+    p.tell("{\"kind\":\"playedTo\",\"at\":900,\"width\":1000}")
+    assert p.app.t.playhead == 0 && !p.app.playing
+    p.key(32, 0)
+    assert p.app.playing && p.app.report()[0] == 1
+    p.tell("{\"kind\":\"playedTo\",\"at\":900,\"width\":1000}")
+    assert p.app.t.playhead == 900
+    p.key(32, 0)
+    assert !p.app.playing
+    p.key(32, 0)
+    p.tell("{\"kind\":\"playedTo\",\"at\":90000,\"width\":1000}")
+    assert !p.app.playing && p.app.t.playhead == 17000
+    p.key(32, 0)
+    assert p.app.playing && p.app.t.playhead == 0
+    // The view turns the page when the playhead leaves it.
+    p.app.zoom = 5
+    p.tell("{\"kind\":\"playedTo\",\"at\":5000,\"width\":1000}")
+    assert p.app.scroll == 5000
+}

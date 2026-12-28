@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<link rel="icon" href="data:,">
+<title>Editor</title>
+<!-- toolkit/host.js runs unchanged, but gets our two files instead of the toolkit's; they wrap the originals. -->
+<script type="importmap">
+{ "scopes": { "./toolkit/host.js": { "./toolkit/window.js": "./bridge.js", "./toolkit/render.js": "./draw/renderer.js" } } }
+</script>
+<style>
+	body { margin: 0; background: #16181c; color: #e8eaee; font: 13px system-ui, sans-serif; }
+	#surface { height: 570px; touch-action: none; outline: none; }
+	/* The toolkit's canvases for text. draw/renderer.js draws text on the canvas with the shapes. */
+	#labels, #overlay-labels { display: none; }
+	#error { margin: 12px; }
+</style>
+<div id="surface" data-capture-scroll="true">
+	<canvas id="back"></canvas>
+	<canvas id="labels"></canvas>
+	<div id="access"></div>
+</div>
+<p id="status" hidden></p>
+<p id="error" hidden></p>
+<script type="module" src="main.js"></script>
+</html>

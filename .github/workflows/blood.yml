@@ -1,0 +1,92 @@
+name: Blood
+
+# The editor's new parts in blood/: every test, the wasm module, and the page in a real browser.
+# The built page and pictures of it are kept for a few days under "Artifacts".
+on:
+  workflow_dispatch:
+  push:
+    branches: [blood]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: blood
+
+jobs:
+  page:
+    name: build and click through the page
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Install the compiler
+        run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
+
+      # The compiler refuses a cache inside the repository.
+      - name: Check every package
+        run: blood check
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
+
+      - name: Build the module
+        run: |
+          blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o web/editor.wasm
+          echo "$(wc -c < web/editor.wasm) bytes, $(gzip -9c web/editor.wasm | wc -c) compressed"
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
+
+      - name: Check that the module has what the page calls
+        run: node check/exports.mjs
+
+      - name: Keep the page
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-page
+          path: blood/web
+          retention-days: 7
+
+      # The runner has no graphics card.
+      - name: Click through it in Chrome
+        run: |
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+          node check/run.mjs
+        env:
+          NO_GPU: 1
+          PLAYWRIGHT: ${{ runner.temp }}/driver/node_modules/playwright-core/index.mjs
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-pictures
+          path: blood/check/pictures
+          retention-days: 3
+          if-no-files-found: ignore
+
+  tests:
+    name: native tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Install the compiler
+        run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
+
+      - name: Run every test
+        run: blood test clock project editor
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db

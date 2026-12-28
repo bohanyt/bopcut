@@ -1,0 +1,33 @@
+/// The theme decides the layout, and names every font the page has to measure.
+namespace editor.window_tests
+
+test "the window is as high as its theme says" {
+    let p = open()
+    let root = ui.key("window").child("root")
+    assert p.app.report()[8] == 570
+    assert p.rect(clip(0, 1)).y == p.app.theme.tracks_y() + 4.0
+    assert p.rect(root.child("details")).bottom() == 570.0 && p.rect(root.child("scroll")).bottom() == 516.0
+}
+
+test "another theme moves and resizes everything without other changes" {
+    let p = open()
+    p.app.theme = editor.Theme { preview_h: 180.0, toolbar_h: 40.0, track_h: 48.0, clip_h: 42.0, side_w: 100.0, ..editor.Theme {} }
+    p.win.invalidate()
+    p.step()
+    let r = p.rect(clip(0, 2))
+    assert r.x == 220.0 && r.y == 251.0 && r.h == 42.0
+    assert p.app.report()[8] == 460
+    // A file lands on the track under the pointer, and a drag goes as far as the pointer.
+    p.tell("{\"kind\":\"dropped\",\"ticket\":7,\"name\":\"a\",\"x\":900,\"y\":300}")
+    p.tell("{\"kind\":\"opened\",\"ticket\":7,\"media\":{\"id\":9,\"name\":\"a\",\"len\":500,\"first\":0,\"count\":0}}")
+    assert p.app.t.clips[10].track == 1 && p.app.t.clips[10].at == 20000
+    let q = p.rect(clip(0, 4))
+    p.drag(q.x + 60.0, q.y + 20.0, 80.0)
+    assert p.spot(4) == (13000, 5000)
+}
+
+test "the fonts of the theme are listed once each" {
+    let list = editor.Theme {}.fonts()
+    assert list.len() == 5
+    for i in 0..list.len() { for k in 0..i { assert list[i].0 != list[k].0 || list[i].1 != list[k].1 } }
+}

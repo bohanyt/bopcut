@@ -1,0 +1,51 @@
+/// The buttons and their keys.
+namespace editor.window_tests
+
+test "split works from the button and the S key" {
+    let p = open()
+    let r = p.rect(area())
+    p.press(clip(0, 2))
+    p.at(ui.engine.EV_DOWN, r.x + 200.0, r.y + 10.0)
+    p.at(ui.engine.EV_UP, r.x + 200.0, r.y + 10.0)
+    p.key(115, 0)
+    assert p.app.t.clips.len() == 11 && p.spot(2) == (3000, 2000) && p.spot(11) == (5000, 2200)
+    p.press(tool("undo"))
+    p.press(tool("split"))
+    assert p.app.t.clips.len() == 11
+}
+
+test "delete works from the button and the Delete key" {
+    let p = open()
+    p.press(clip(0, 2))
+    p.press(tool("delete"))
+    assert p.app.t.clips.len() == 9 && !p.shows(clip(0, 2))
+    p.press(clip(0, 3))
+    p.key(63272, 0)
+    assert p.app.t.clips.len() == 8
+}
+
+test "Ctrl+Z and Ctrl+Shift+Z undo and redo" {
+    let p = open()
+    p.press(clip(0, 2))
+    p.press(tool("delete"))
+    p.key(122, 1)
+    assert p.app.t.clips.len() == 10
+    p.key(122, 3)
+    assert p.app.t.clips.len() == 9
+    p.key(122, 1)
+    p.key(90, 3)
+    assert p.app.t.clips.len() == 9
+}
+
+test "zoom keeps the playhead in place, and off at both ends" {
+    let p = open()
+    let r = p.rect(area())
+    p.at(ui.engine.EV_DOWN, r.x + 400.0, r.y + 10.0)
+    p.at(ui.engine.EV_UP, r.x + 400.0, r.y + 10.0)
+    p.press(tool("in"))
+    assert p.app.pps() == 80.0 && p.app.x_of(p.app.t.playhead) == 400.0
+    for _ in 0..9u64 { p.press(tool("in")) }
+    assert p.app.pps() == 320.0
+    for _ in 0..9u64 { p.press(tool("out")) }
+    assert p.app.pps() == 10.0
+}

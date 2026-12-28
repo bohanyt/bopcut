@@ -1,0 +1,80 @@
+// Steps that go around the host. In every frame the host moves the HTML button of every control,
+// for screen readers and the keyboard. With 200 clips in view that is most of the cost of a frame,
+// and the pointer never uses those buttons. So scrolling and playing draw their frames here, and the
+// host gets its next frame as soon as that rests.
+import { hostFrame, ready, stepAlone, tell, wake } from "./bridge.js";
+import { redraw } from "./draw/renderer.js";
+import { positionIn } from "./pointer.js";
+import { EV, ROLE } from "./toolkit/abi.js";
+
+/** The buttons follow this long after the last movement, in milliseconds. */
+const REST = 100;
+/** During a long movement they follow this often. */
+const LONGEST = 500;
+/** What a browser means by a line and a page of scrolling, in points. As in toolkit/host.js. */
+const LINE = 24;
+
+let timer = 0;
+let animation = 0;
+
+/** As `send` in bridge.js, for news that comes with every frame. */
+export function sendQuick(news) {
+	if (tell(news)) quickStep();
+}
+
+export function scrollQuick(surface) {
+	let last = "";
+	const scroll = (event) => {
+		if (event.ctrlKey || event.metaKey || !ready()) return;
+		event.preventDefault();
+		const unit = [1, LINE, surface.clientHeight][event.deltaMode];
+		// The wire has sixteenths of a point, and says how the content moves, not the view.
+		const [dx, dy] = [event.deltaX, event.deltaY].map((delta) =>
+			Math.round(-delta * unit * 16),
+		);
+		if (!dx && !dy) return;
+		const point = positionIn(surface, event).map((v) => Math.round(v * 16));
+		if (String(point) !== last) stepAlone(EV.move, 0, ...point);
+		last = String(point);
+		quickStep(EV.scroll, 0, dx, dy);
+	};
+	surface.addEventListener("wheel", scroll, { capture: true, passive: false });
+	surface.addEventListener("pointermove", () => {
+		last = "";
+	});
+}
+
+function quickStep(...event) {
+	if (!ready()) return;
+	const { frame, time } = hostFrame();
+	const next = stepAlone(...event);
+	next.pointerFocus = frame.pointerFocus;
+	redraw(next);
+	clearTimeout(timer);
+	cancelAnimationFrame(animation);
+	if (needsHost(next, frame) || performance.now() - time > LONGEST) {
+		wake();
+		return;
+	}
+	timer = setTimeout(wake, REST);
+	// A colour that fades, for example of the clip under the pointer.
+	if (next.wakeup.kind === "now")
+		animation = requestAnimationFrame(() => quickStep());
+}
+
+/** Focus and text fields are really used through HTML, so they never lag. */
+function needsHost(next, last) {
+	return (
+		next.focus !== last.focus ||
+		next.modal !== last.modal ||
+		fields(next.controls) !== fields(last.controls)
+	);
+}
+
+const fields = (controls) =>
+	controls
+		.filter((control) => control.role === ROLE.textField)
+		.map(({ id, name, value, flags, rect }) =>
+			[id, name, value, flags, rect].join("|"),
+		)
+		.join("\n");

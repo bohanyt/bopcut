@@ -1,0 +1,36 @@
+/// The menu of a clip.
+namespace editor.window_tests
+
+test "a right click opens a menu on that clip, and its three commands work" {
+    let p = open()
+    let r = p.rect(area())
+    p.at(ui.engine.EV_DOWN, r.x + 200.0, r.y + 10.0)
+    p.at(ui.engine.EV_UP, r.x + 200.0, r.y + 10.0)
+    p.right_click(clip(0, 2))
+    let c = p.rect(clip(0, 2))
+    assert p.app.t.selected == .Some(2) && p.app.t.drag is .None
+    let panel = p.rect(ui.key("window").child("menu").child("place").child("panel"))
+    assert panel.x == c.x + 30.0 && panel.w == 180.0 && panel.bottom() <= 570.0
+    p.press(menu("split"))
+    assert p.app.t.clips.len() == 11 && p.app.menu is .None && !p.shows(menu("split"))
+    p.right_click(clip(0, 3))
+    p.press(menu("delete"))
+    assert p.app.t.clips.len() == 10 && p.app.t.index(3) is .None
+    p.right_click(clip(0, 1))
+    p.press(menu("rename"))
+    assert p.app.menu is .None
+    assert p.win.focused() == ui.key("window").child("root").child("details").child("name1")
+}
+
+test "the menu closes with Escape or a press outside, and Split is off away from the playhead" {
+    let p = open()
+    p.right_click(clip(0, 2))
+    p.press(menu("split"))
+    assert p.app.menu is .Some(_) && p.app.t.clips.len() == 10
+    p.key(27, 0)
+    assert p.app.menu is .None && p.app.t.selected == .Some(2)
+    p.right_click(clip(0, 2))
+    p.at(ui.engine.EV_DOWN, 900.0, 20.0)
+    p.at(ui.engine.EV_UP, 900.0, 20.0)
+    assert p.app.menu is .None
+}

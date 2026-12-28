@@ -1,0 +1,42 @@
+/// Trimming a clip, and its film strip.
+namespace editor.window_tests
+
+test "dragging either edge trims the clip" {
+    let p = open()
+    let r = p.rect(clip(1, 6)) // 5.0 s to 7.2 s
+    p.drag(r.x + 3.0, r.y + 20.0, 20.0)
+    assert p.spot(6) == (5500, 1700)
+    let q = p.rect(clip(1, 6))
+    assert q.x == r.x + 20.0
+    p.drag(q.x + q.w - 3.0, q.y + 20.0, 40.0)
+    assert p.spot(6) == (5500, 2500) // 8.2 s snapped to the boss fight at 8.0 s
+    p.drag(q.x + 97.0, q.y + 20.0, 40.0)
+    assert p.spot(6) == (5500, 3500)
+}
+
+test "a clip half out of view is trimmed only from the edge that shows" {
+    let p = open()
+    p.at(ui.engine.EV_MOVE, 500.0, DOWN + 100.0)
+    p.send(ui.engine.EV_SCROLL, 0, 0, -160 * 16) // 4 s, inside the clip from 3.0 to 7.2 s
+    let r = p.rect(clip(0, 2))
+    assert r.x == 72.0
+    p.drag(r.x + 2.0, r.y + 20.0, 24.0) // moves, doesn't trim
+    assert p.spot(2).1 == 4200
+}
+
+test "a clip shows its file's pictures, and they scroll and zoom with it" {
+    let p = open()
+    assert !p.shows(film(0, 2))
+    p.tell(FILE_2)
+    let c = p.rect(clip(0, 2)) // 168 points wide, starts 2 s into its file
+    let one = p.rect(film(0, 2).child("p0"))
+    assert one.x == c.x && one.w == 64.0 && one.h == 36.0 && one.y > c.y + 16.0 && one.bottom() < c.bottom()
+    assert p.rect(film(0, 2).child("p2")).x == c.x + 128.0 && !p.shows(film(0, 2).child("p3"))
+    // The clip starts 120 points in. Scrolled by 200, its first picture is out and the second is cut.
+    p.at(ui.engine.EV_MOVE, 500.0, DOWN + 60.0)
+    p.send(ui.engine.EV_SCROLL, 0, 0, -200 * 16)
+    assert p.rect(clip(0, 2)).x == 72.0 && !p.shows(film(0, 2).child("p0"))
+    assert p.rect(film(0, 2).child("p1")).x == 72.0 - 16.0
+    p.press(tool("in"))
+    assert p.shows(film(0, 2).child("p5"))
+}

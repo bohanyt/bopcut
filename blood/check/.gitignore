@@ -1,0 +1,4 @@
+# Pictures of the browser check, and the twin that vm-tests.sh makes.
+pictures/
+vm/
+node_modules/

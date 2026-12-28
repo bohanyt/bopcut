@@ -1,0 +1,27 @@
+/// The row at the bottom: the name of the selected clip, or a hint, and news for the user.
+namespace editor
+
+/// The field with the name of this clip. The clip is part of the key, so another clip starts with a
+/// fresh field.
+fn name_field(clip: u64) -> ui.Id { ui.key("window").child("root").child("details").child("name$clip") }
+
+fn draw_details(s: Editor, mut v: ui.View<Msg>) {
+    let th = s.theme
+    v.row("details", ui.Box { gap: th.edge, align: .Center, pad: ui.Insets.all(th.edge) }) { mut v =>
+        let room = v.width() - 2.0 * th.edge
+        let id = s.t.selected ?? {
+            v.row("hint", ui.Box { h: px(th.control_h), align: .Center }) { mut v =>
+                let _ = say(s, mut v, "text", if s.note.is_empty() { "Click a clip to select it" } else { s.note }, th.quiet_text, room)
+            }
+            return
+        }
+        let i = s.t.index(id) ?? return
+        let c = s.t.clips[i]
+        room -= th.field_w + 3.0 * th.edge
+        room -= say(s, mut v, "label", "Name", th.quiet_text, 60.0)
+        let field = v.style(ui.Style { bg: .Some(rgb(th.field)), color: .Some(rgb(th.field_ink)), radius: th.radius, pad: ui.Insets.xy(10.0, 0.0) })
+        v.field("name$id", "Clip name", c.name, ui.FieldSpec { w: px(th.field_w), h: px(th.control_h), style: field }, { move name => Msg.Rename(name) })
+        room -= say(s, mut v, "span", "${clock(c.at)} to ${clock(c.end())}", th.quiet_text, 200.0)
+        let _ = say(s, mut v, "note", s.note, th.note_text, room)
+    }
+}

@@ -1,0 +1,146 @@
+/// The functions `web/toolkit/window.js` calls. The handle is a `std.hot` box holding the whole window.
+namespace editor.wasm
+
+struct Page {
+    surface: ui.web.Surface<editor.Msg>
+    app: editor.Editor
+}
+
+@export("open_surface")
+pub fn open(width: f32, height: f32, reduced: u32) -> u64 {
+    std.hot.box_new<Page>(Page {
+        surface: ui.web.Surface.open<editor.Msg>(width, height, reduced != 0)
+        app: editor.Editor.open()
+    })
+}
+
+@export("close_surface")
+pub fn close(handle: u64) { std.hot.box_drop<Page>(handle) }
+
+@export("step_surface")
+pub fn step(handle: u64, now_ns: u64, kind: u32, mods: u32, a: i32, b: i32, mut header: [u32]) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    let h = p.surface.step(mut p.app, now_ns, kind, mods, a, b)
+    std.hot.box_put<Page>(handle, move p)
+    ui.web.write_header(h, mut header)
+}
+
+@export("edit_surface")
+pub fn edit(handle: u64, id: u64, now_ns: u64, basis: u64, command: u32, anchor: u32, caret: u32, data: [u8]) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    let ok = p.surface.edit(mut p.app, id, now_ns, basis, command, anchor, caret, data)
+    std.hot.box_put<Page>(handle, move p)
+    if ok { 1 } else { 0 }
+}
+
+/// Runs one of the surface's `copy_*` functions on the window behind `handle`.
+priv fn read(handle: u64, copy: |ui.web.Surface<editor.Msg>| -> u32) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    let n = copy(p.surface)
+    std.hot.box_put<Page>(handle, move p)
+    n
+}
+
+@export("read_surface_quads")
+pub fn quads(handle: u64, mut out: [ui.engine.QuadInst]) -> u32 { read(handle) { s => s.copy_quads(mut out) } }
+@export("read_surface_tris")
+pub fn tris(handle: u64, mut out: [ui.engine.TriInst]) -> u32 { read(handle) { s => s.copy_tris(mut out) } }
+@export("read_surface_icons")
+pub fn icons(handle: u64, mut out: [ui.engine.IconRun]) -> u32 { read(handle) { s => s.copy_icons(mut out) } }
+@export("read_surface_runs")
+pub fn runs(handle: u64, mut out: [ui.engine.TextRun]) -> u32 { read(handle) { s => s.copy_runs(mut out) } }
+@export("read_surface_glyphs")
+pub fn glyphs(handle: u64, mut out: [ui.engine.GlyphInst]) -> u32 { read(handle) { s => s.copy_glyphs(mut out) } }
+@export("read_surface_strokes")
+pub fn strokes(handle: u64, mut out: [ui.engine.StrokeInst]) -> u32 { read(handle) { s => s.copy_strokes(mut out) } }
+@export("read_surface_images")
+pub fn images(handle: u64, mut out: [ui.engine.ImageInst]) -> u32 { read(handle) { s => s.copy_images(mut out) } }
+@export("read_surface_clips")
+pub fn clips(handle: u64, mut out: [ui.engine.ClipRect]) -> u32 { read(handle) { s => s.copy_clips(mut out) } }
+@export("read_surface_text")
+pub fn text(handle: u64, mut out: [u8]) -> u32 { read(handle) { s => s.copy_text(mut out) } }
+@export("read_surface_controls")
+pub fn controls(handle: u64, mut out: [ui.engine.A11yNode]) -> u32 { read(handle) { s => s.copy_controls(mut out) } }
+@export("read_surface_names")
+pub fn names(handle: u64, mut out: [u8]) -> u32 { read(handle) { s => s.copy_names(mut out) } }
+@export("read_surface_surfaces")
+pub fn surfaces(handle: u64, mut out: [ui.web.SurfaceWire]) -> u32 { read(handle) { s => s.copy_surfaces(mut out) } }
+
+/// Takes one `News` as JSON. 0 when it makes no sense.
+@export("tell_surface")
+pub fn tell(handle: u64, data: [u8]) -> u32 {
+    let news = editor.read_news(data) ?? return 0
+    let p = std.hot.box_take<Page>(handle)
+    ui.dispatch(mut p.surface.win, mut p.app, .News(move news))
+    std.hot.box_put<Page>(handle, move p)
+    1
+}
+
+/// Copies `Editor.report` out, for the page's own parts such as the preview.
+@export("report_surface")
+pub fn report(handle: u64, mut out: [u32]) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    let r = p.app.report()
+    std.hot.box_put<Page>(handle, move p)
+    if out.len() < r.len() { return 0 }
+    for i in 0..r.len() { out[i] = r[i] }
+    1
+}
+
+/// Copies the fonts of the theme out as pairs of a face and a size, and answers how many numbers
+/// that are. The page measures the letters of these.
+@export("fonts_surface")
+pub fn fonts(handle: u64, mut out: [f32]) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    let list = p.app.theme.fonts()
+    std.hot.box_put<Page>(handle, move p)
+    if out.len() >= list.len() * 2 {
+        for i in 0..list.len() {
+            out[i * 2] = list[i].0.to_f32()
+            out[i * 2 + 1] = list[i].1
+        }
+    }
+    (list.len() * 2).to_u32()
+}
+
+/// The build only keeps exports that its entry calls, and says nothing about the ones it drops. So
+/// this is the entry, and it runs every export once on a throwaway window when `keep` is 1.
+@export("editor_root")
+pub fn root(keep: u32) -> u32 {
+    if keep == 1 {
+        let h = open(320.0, 160.0, 1)
+        let header: [u32; 32] = [0u32; 32]
+        let _ = step(h, 0, 0, 0, 0, 0, mut header)
+        let _ = edit(h, 0, 0, 0, 0, 0, 0, [])
+        let no_quads: Vec<ui.engine.QuadInst> = []
+        let _ = quads(h, mut no_quads)
+        let no_tris: Vec<ui.engine.TriInst> = []
+        let _ = tris(h, mut no_tris)
+        let no_icons: Vec<ui.engine.IconRun> = []
+        let _ = icons(h, mut no_icons)
+        let no_runs: Vec<ui.engine.TextRun> = []
+        let _ = runs(h, mut no_runs)
+        let no_glyphs: Vec<ui.engine.GlyphInst> = []
+        let _ = glyphs(h, mut no_glyphs)
+        let no_strokes: Vec<ui.engine.StrokeInst> = []
+        let _ = strokes(h, mut no_strokes)
+        let no_images: Vec<ui.engine.ImageInst> = []
+        let _ = images(h, mut no_images)
+        let no_clips: Vec<ui.engine.ClipRect> = []
+        let _ = clips(h, mut no_clips)
+        let no_text: Vec<u8> = []
+        let _ = text(h, mut no_text)
+        let no_controls: Vec<ui.engine.A11yNode> = []
+        let _ = controls(h, mut no_controls)
+        let no_names: Vec<u8> = []
+        let _ = names(h, mut no_names)
+        let no_surfaces: Vec<ui.web.SurfaceWire> = []
+        let _ = surfaces(h, mut no_surfaces)
+        let _ = tell(h, [])
+        let _ = report(h, mut header)
+        let no_fonts: Vec<f32> = []
+        let _ = fonts(h, mut no_fonts)
+        close(h)
+    }
+    keep
+}
