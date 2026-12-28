@@ -309,7 +309,7 @@ One line of JSON, a line break, then bytes that are passed on as they are. The a
 | --- | --- | --- | --- |
 | `open` | `as`: `writer` (`writer`, `seen`, `next`), `alone` (`next`) or `log` (`last`, `answered`) | the file's text | where the project stands |
 | `close`, `state` | | | |
-| `save` | | | the file's text after the first line |
+| `save` | `length` | | the file's text after the first line; with `"length":true` the length of the project is worked out in it, as the one who stores the file wants it: no edit keeps that length, so a writer's plain text says the one it was opened with |
 | `run` | `label`, `mode` | a list of edits | `seq` |
 | `undo`, `redo` | `mode` | | `seq` when there was a step |
 | `skip`, `unskip` | | | `done` |
