@@ -1,0 +1,30 @@
+.meter {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	align-items: stretch;
+	padding: 6px;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	font-variant-numeric: tabular-nums;
+}
+.meter-bars {
+	display: flex;
+	gap: 2px;
+	height: 120px;
+	justify-content: center;
+}
+.meter-side {
+	width: 5px;
+	background: linear-gradient(to top, currentColor calc(var(--level, 0) * 100%), color-mix(in srgb, currentColor 18%, transparent) 0);
+}
+.meter-row {
+	display: flex;
+	justify-content: space-between;
+	gap: 6px;
+}
+.meter.over {
+	color: #ff5a52;
+}
