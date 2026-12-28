@@ -176,6 +176,7 @@ export async function leveled(mix, { seconds, loudness = null, ceiling = -1, sig
 	if (loudness !== null) {
 		const before = new Loudness(mix.rate);
 		for await (const piece of mix.render(0, seconds, { signal, progress })) for await (const [left, right] of slices(piece)) before.add(left, right);
+		if (signal?.aborted) throw signal.reason;
 		was = before.result();
 	}
 	const out = { rate: mix.rate, level: null };

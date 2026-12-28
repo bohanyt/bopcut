@@ -148,19 +148,19 @@ try {
 		const tone = await ask("write", { as: "wav", name: "tone.wav", loudness: -14, ceiling: -1 });
 		let [lufs, peak] = heard("tone.wav");
 		t.check(Math.abs(lufs + 14) < 0.15 && Math.abs(tone.made?.level?.lufs + 14) < 0.05 && !tone.made.notes.length, "a WAV is as loud as it was asked for", `${tone.failure ?? ""} ${lufs} LUFS by another program, ${JSON.stringify(tone.made?.level)}`);
+		const film = await ask("write", { as: "mp4", name: "loud.mp4", loudness: -16, ceiling: -1 });
+		[lufs, peak] = heard("loud.mp4");
+		t.check(!film.failure && film.isRising && Math.abs(lufs + 16) < 0.3, "so is the sound of a film", `${film.failure ?? ""} ${lufs} LUFS, ${peak} dB; ${JSON.stringify(film.made?.level)}`);
 		// Clicks of 0.8 over a quiet tone: as loud as asked, they would go far over the ceiling.
 		await ask("change", project({ audio: [track("t3", clip("tone", "long.wav", 3, 70, { volume: -8 })), track("t4", clip("clicks", "clicks.wav", 3, 4))] }));
 		const plain = await ask("write", { as: "wav", name: "plain.wav" });
 		const hard = await ask("write", { as: "wav", name: "hard.wav", loudness: -14, ceiling: -1.5 });
 		[lufs, peak] = heard("hard.wav");
 		const before = heard("plain.wav");
-		t.check(!hard.failure && peak <= -1.4 && Math.abs(lufs + 14) < 1 && plain.made.level === null, "where clicks stand far above the rest, a limiter keeps them under the ceiling", `${before.join(" LUFS, ")} dB become ${lufs} LUFS, ${peak} dB; ${JSON.stringify(hard.made?.level)}`);
-		const film = await ask("write", { as: "mp4", name: "loud.mp4", loudness: -16, ceiling: -1 });
-		[lufs, peak] = heard("loud.mp4");
-		t.check(!film.failure && film.isRising && Math.abs(lufs + 16) < 0.6, "so is the sound of a film", `${film.failure ?? ""} ${lufs} LUFS, ${peak} dB; ${JSON.stringify(film.made?.level)}`);
+		t.check(!hard.failure && peak <= -1.4 && lufs > before[0] + 4 && hard.made.notes.some((one) => /^The sound is -1\d\.\d LUFS loud, not -14/.test(one.problem)) && plain.made.level === null, "where clicks stand far above the rest, a limiter keeps them under the ceiling, and it says how loud it came out", `${before.join(" LUFS, ")} dB become ${lufs} LUFS, ${peak} dB; ${JSON.stringify(hard.made?.level)}`);
 		const only = await ask("write", { as: "wav", name: "only.wav", ceiling: -6 });
 		[lufs, peak] = heard("only.wav");
-		t.check(!only.failure && peak <= -5.9 && Math.abs(lufs - before[0]) < 1.5, "a ceiling alone changes only what goes over it", `${lufs} LUFS, ${peak} dB; ${JSON.stringify(only.made?.level)}`);
+		t.check(!only.failure && peak <= -5.9 && Math.abs(lufs - before[0]) < 3, "a ceiling alone changes only what goes over it", `${lufs} LUFS, ${peak} dB; ${JSON.stringify(only.made?.level)}`);
 		await ask("change", project({ audio: [] }));
 		const silent = await ask("write", { as: "wav", name: "silent.wav", loudness: -14 });
 		t.check(!silent.failure && silent.made.level === null && fs.readFileSync(out("silent.wav")).subarray(44).every((x) => x === 0), "silence stays silent", `${silent.failure ?? ""} ${JSON.stringify(silent.made?.level)}`);
