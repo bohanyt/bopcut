@@ -1,7 +1,7 @@
 // The page of the long film: how long a film of an hour takes to open, to jump about in, to play, to change and to write,
 // beside one of a minute that is as full.
 
-import { held } from "./counts.js";
+import { decodedOf, held } from "./counts.js";
 import { Room } from "../../web/frame/read.js";
 import { openFilm, Show } from "../../web/sources/show.js";
 import { Videos } from "../../web/sources/video.js";
@@ -217,22 +217,45 @@ report.calm = ({ seconds, n }) =>
 			return { small: all.find((one) => one.right && one.isLight)?.ms ?? null, own: all.find((one) => one.right && !one.isLight)?.ms ?? null, last: all.at(-1) ?? null };
 		})(),
 	);
-/** Drags along the timeline, to another second every 40 ms: what the memory holds at most, and what the pictures were. */
-report.drag = ({ places }) =>
+/**
+ * Drags along the timeline, to another second every 40 ms: what the memory holds at most, and what the pictures were.
+ * `file` are those of the file itself, `large` how many of its frames were decoded meanwhile. With `slow`, each step
+ * takes so many milliseconds to draw, as on a slow computer.
+ */
+report.drag = ({ places, slow = 0 }) =>
 	limited(
 		(async () => {
 			const looks = [];
-			listen = ({ kind }) => kind === "picture" && looks.push(seen());
+			let [step, isStep] = [0, false];
+			listen = ({ kind }) => {
+				if (kind !== "picture") return;
+				const now = step;
+				looks.push(seen().then((one) => ({ ...one, step: now })));
+				for (const until = performance.now() + (isStep ? slow : 0); performance.now() < until; );
+			};
 			let [frameMB, decoders] = [0, 0];
+			// What was on its way before is not of the drag.
+			let before = -1;
+			while (before !== decodedOf(3840)) {
+				before = decodedOf(3840);
+				await pause(500);
+			}
+			const began = performance.now();
 			for (const seconds of places) {
+				step++;
+				isStep = true;
 				show.at(seconds);
+				isStep = false;
 				await pause(40);
 				const now = held();
 				[frameMB, decoders] = [Math.max(frameMB, now.frameMB), Math.max(decoders, now.decoders)];
 			}
 			listen = () => {};
+			const [large, seconds] = [decodedOf(3840) - before, (performance.now() - began) / 1000];
 			const all = await Promise.all(looks);
-			return { frameMB, decoders, pictures: new Set(all.map((one) => one.n)).size, light: all.filter((one) => one.isLight).length, all: all.length };
+			// A picture without a number is one before the first frame of a clip is there.
+			const file = all.filter((one) => !one.isLight && one.n).map((one) => `${one.n} at step ${one.step}`);
+			return { file, large, seconds, frameMB, decoders, pictures: new Set(all.map((one) => one.n)).size, light: all.filter((one) => one.isLight).length, all: all.length };
 		})(),
 	);
 /** Plays, and looks at every fifth picture: which ones were of the light copy. */

@@ -335,17 +335,25 @@ export class Show {
 		else {
 			this.#pace("jump");
 			this.#draw();
+			this.#calm();
 		}
 	}
 
-	/** How the picture moves, for the light copies of large videos: after a jump it is at rest once no other one follows. */
+	/**
+	 * After a jump the picture is at rest once no other one follows. That time begins when it is drawn: where drawing
+	 * takes longer than that, it would be over before the next jump could come.
+	 */
+	#calm() {
+		clearTimeout(this.#calms);
+		if (!this.#isClosed && this.#sources.videos.pace === "jump") this.#calms = setTimeout(() => this.#pace("still"), CALM);
+	}
+
+	/** How the picture moves, for the light copies of large videos. */
 	#pace(name) {
 		clearTimeout(this.#calms);
 		const { videos } = this.#sources;
 		videos.pace = name;
-		if (this.#isClosed) return;
-		if (name === "jump") this.#calms = setTimeout(() => this.#pace("still"), CALM);
-		else if (name === "still" && videos.hasLight) this.#again();
+		if (!this.#isClosed && name === "still" && videos.hasLight) this.#again();
 	}
 
 	/** Plays from a second on, else from where it stands. Resolves when the sound starts. */

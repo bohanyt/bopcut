@@ -200,6 +200,8 @@ export class Videos {
 			if (own.leans) this.#ask(lightOf(key), light, t);
 		} else if (this.pace === "jump" && own && holds(own, t)) this.#ask(key, file, t);
 		else {
+			// Where the file was on its way to is left again: it would only take the time of the light copy.
+			if (this.pace === "jump" && own && own.exactFor !== own.want) this.#stop(own);
 			small = this.#ask(lightOf(key), light, t);
 			if (this.pace === "play" && own) {
 				// It goes on until the copy has caught up, and then lets go: of a large picture it holds a lot.
@@ -543,6 +545,8 @@ export class Videos {
 		reader.pump = null;
 		reader.seeking = false;
 		reader.wake?.();
+		// It may be far from the frame it looks for: its decoder gets nothing more.
+		reader.sink?.stop();
 	}
 
 	#restart(reader, t) {
@@ -562,6 +566,7 @@ export class Videos {
 		const sink = new LeanSink(reader.file.track);
 		const frames = sink.samples(start);
 		reader.pump = frames;
+		reader.sink = sink;
 		const alive = () => reader.pump === frames;
 		try {
 			for (;;) {
@@ -755,6 +760,8 @@ function newReader(file) {
 		ended: false,
 		/** The decoder that runs ahead; another one makes it stop. */
 		pump: null,
+		/** Where that decoder's frames come from. */
+		sink: null,
 		/** A look-up is on its way and has not brought its first frame. */
 		seeking: false,
 		/** Opened or moved for a clip that has not begun yet. */
