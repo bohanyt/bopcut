@@ -49,3 +49,35 @@ fn Editor.turn_around(mut s: Editor, id: str) {
     let scene = std.json.encode(s.scene().id)
     let _ = s.make("\"do\":\"place.reverse\",\"scene\":${scene},\"clip\":${std.json.encode(id)},\"on\":$on,\"lang\":\"${s.settings.tongue.key()}\"${given},\"mode\":\"forced\"", "") catch { no => { s.note = no.why.clone(); return } }
 }
+
+
+// Tracks ------------------------------------------------------------------------------------------
+
+fn Editor.close_gap(mut s: Editor, track: str, at: i64) {
+    let gap = s.gap_at(track, at) ?? return
+    let edits = try timeline.close_gaps(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, [move gap])
+    s.settle("Close gap", move edits)
+}
+
+fn Editor.close_gaps(mut s: Editor, track: str) {
+    let gaps = timeline.gaps(s.scene(), .Some(track.clone()))
+    let edits = try timeline.close_gaps(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, gaps)
+    s.settle("Close gaps", move edits)
+}
+
+/// Adds a track right above `track`, or as near as its kind goes. Without one it goes to the end of its side.
+fn Editor.add_track(mut s: Editor, track: str, kind: project.TrackKind) {
+    let spot: timeline.Spot = if s.scene().track(track).is_some() { .Before { track: track.clone() } } else { .Last }
+    let edits = try timeline.add_track(s.work.project.scenes[s.here], mut s.ids, kind, spot)
+    s.settle("Add track", move edits)
+}
+
+fn Editor.move_track(mut s: Editor, track: str, up: bool) {
+    let edits = try s.track_step(track, up)
+    s.settle("Move track", move edits)
+}
+
+fn Editor.remove_track(mut s: Editor, track: str) {
+    let edits = try timeline.remove_track(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, track)
+    s.settle("Remove track", move edits)
+}

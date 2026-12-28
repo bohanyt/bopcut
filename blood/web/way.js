@@ -12,6 +12,8 @@ const HELD_LAST = 0.8;
 const FOUND = 0.8;
 /** The last look is taken anew when the thing is less like it than this. */
 const FRESH = 0.95;
+/** Where a quarter of the box is further than this from the last look, something came in front: that is not learned. */
+const COVERED = 0.4;
 /** So much of the box has to be in the picture. */
 const INSIDE = 0.6;
 /** From one picture to the next it grows, and turns, by this much at most. */
@@ -67,13 +69,38 @@ export class Follower {
 			this.#lost++;
 			return null;
 		}
-		const { at, like } = found;
+		const { at, last } = found;
 		this.#speed = this.#lost ? [0, 0] : [at[0] - this.#at[0], at[1] - this.#at[1]];
 		this.#at = at;
 		this.#lost = 0;
-		if (like < FRESH) this.#last = this.#look(picture, at) ?? this.#last;
+		if (last < FRESH) this.#learn(this.#look(picture, at));
 		const [x, y, s, t] = at;
 		return { x, y, size: Math.exp(s), turn: (t * 180) / Math.PI };
+	}
+
+	/** Takes a look for the last one, when all of the box changed a little and no part of it much. */
+	#learn(now) {
+		if (!now) return;
+		const known = this.#last;
+		const isIn = (i) => now.inside[i] && known.inside[i];
+		let [n, mean, own] = [0, 0, 0];
+		for (let i = 0; i < this.#u.length; i++)
+			if (isIn(i)) {
+				n++;
+				mean += now.values[i];
+				own += known.values[i];
+			}
+		mean /= n;
+		own /= n;
+		const [light, dark] = [now.contrast, known.contrast];
+		const parts = [[0, 0], [0, 0], [0, 0], [0, 0]];
+		for (let i = 0; i < this.#u.length; i++) {
+			if (!isIn(i)) continue;
+			const part = parts[(this.#u[i] > 0 ? 1 : 0) + (this.#v[i] > 0 ? 2 : 0)];
+			part[0]++;
+			part[1] += ((now.values[i] - mean) / light - (known.values[i] - own) / dark) ** 2;
+		}
+		if (parts.every(([count, sum]) => !count || Math.sqrt(sum / count) < COVERED)) this.#last = now;
 	}
 
 	#find(picture) {
@@ -92,8 +119,8 @@ export class Follower {
 	#hold(picture, start) {
 		const last = this.#fit(picture, this.#last, start);
 		const first = this.#fit(picture, this.#first, last?.at ?? start);
-		if (first && first.like >= HELD) return { at: first.at, like: Math.max(first.like, last?.like ?? 0) };
-		return last && last.like >= HELD_LAST ? last : null;
+		if (first && first.like >= HELD) return { at: first.at, like: Math.max(first.like, last?.like ?? 0), last: last?.like ?? 0 };
+		return last && last.like >= HELD_LAST ? { ...last, last: last.like } : null;
 	}
 
 	/** Looks at places all around, and holds on to the best of them that is like enough. */
