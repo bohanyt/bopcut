@@ -88,12 +88,12 @@ priv fn refilled(mut c: project.Clip, size: project.Size, f: Frames) -> bool {
         let py = 0.5 + (my * f.old.height - y) / (sy * was.height)
         // One that shows less than it could, as only the face of a stream, shows all of that in the new part, and
         // what is beside it where the part has another shape.
-        let share = (if mx == 0.0 { 1.0 } else { 0.5 }, if my == 0.0 { 1.0 } else { 0.5 })
-        let seen = (f.old.width * share.0 / (was.width * std.f64.abs(sx)), f.old.height * share.1 / (was.height * std.f64.abs(sy)))
+        let share: (f64, f64) = (if mx == 0.0 { 1.0 } else { 0.5 }, if my == 0.0 { 1.0 } else { 0.5 })
+        let seen: (f64, f64) = (f.old.width * share.0 / (was.width * std.f64.abs(sx)), f.old.height * share.1 / (was.height * std.f64.abs(sy)))
         let part_size = (f.new.width * share.0, f.new.height * share.1)
         let is_box = seen.0 < 0.99 && seen.1 < 0.99 && !c.animations.any({ a => a.path.starts_with("transform.") })
-        let times = if is_box { std.f64.min(part_size.0 / (one.width * seen.0), part_size.1 / (one.height * seen.1)) } else { 1.0 }
-        let only = (std.f64.min(1.0, part_size.0 / (one.width * times)), std.f64.min(1.0, part_size.1 / (one.height * times)))
+        let times: f64 = if is_box { std.f64.min(part_size.0 / (one.width * seen.0), part_size.1 / (one.height * seen.1)) } else { 1.0 }
+        let only: (f64, f64) = (std.f64.min(1.0, part_size.0 / (one.width * times)), std.f64.min(1.0, part_size.1 / (one.height * times)))
         let new = place.over_area(c, size, f.new, part, place.Area { point: (px, py), only: if is_box { only } else { (1.0, 1.0) } })
         k = std.f64.abs((new.params.number("transform.scaleX") ?? 1.0) / sx)
         c.masks = new.masks.clone()

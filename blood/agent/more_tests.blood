@@ -199,7 +199,7 @@ test "a clip goes in between the clips of the main track, and what comes after m
     assert send(mut c, "place", r#"{"media":"photo","kind":"image","start":3,"duration":2,"id":"still","insert":true}"#) == r#"ok {"clip":"still","start":3}"#
     assert line_of(c.project, "still") == "still image 3-5 of photo" && line_of(c.project, "take") == "take video 5-9 of rec from 30"
     // One in the middle of a clip goes before or after it, and says where that is.
-    assert send(mut c, "place", r#"{"media":"photo","kind":"image","start":5.5,"duration":1,"id":"mid","insert":true}"#).contains("not at 5.5 s")
+    assert send(mut c, "place", r#"{"media":"photo","kind":"image","start":5.5,"duration":1,"id":"mid","insert":true}"#).contains("It goes between two clips of the main track, so it starts at 5 s, not at 5.5 s")
     // A clip that is there takes other messages.
     assert send(mut c, "place", r#"{"clip":"take","rate":2}"#).contains("send speed")
     assert send(mut c, "place", r#"{"text":"HI","start":4,"duration":2,"insert":true}"#).starts_with("\"insert\" is for a video or an image")
@@ -208,6 +208,8 @@ test "a clip goes in between the clips of the main track, and what comes after m
 
 test "without a length a clip plays to the end of its file, and without a time the inserted ones follow each other" {
     let c = project.Client.alone(empty())
+    assert send(mut c, "place", r#"{"media":"rec","start":5,"duration":2,"insert":true}"#).contains("It goes first on the main track")
+    c = project.Client.alone(empty())
     assert send(mut c, "place", r#"{"media":"rec","from":2,"length":10,"id":"one","insert":true}"#) == r#"ok {"clip":"one","duration":8,"start":0}"#
     assert send(mut c, "place", r#"{"media":"rec","rate":3,"length":10,"id":"two","insert":true}"#).starts_with(r#"ok {"clip":"two","duration":3.333"#)
     assert send(mut c, "place", r#"{"media":"rec","duration":1,"length":10,"id":"three","insert":true}"#).starts_with(r#"ok {"clip":"three","start":11.333"#)

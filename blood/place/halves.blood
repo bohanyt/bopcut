@@ -54,7 +54,7 @@ pub fn area_in(ask: std.json.DocNode) -> Option<Area> fails { animation.Stop } {
         n.push(one.as_f64() ?? fail animation.stop(AREA_WANTED))
     }
     // A little over the edge is a rounding.
-    if !(n[0] >= 0.0 && n[1] >= 0.0 && n[2] >= 0.01 && n[3] >= 0.01 && n[0] + n[2] <= 1.01 && n[1] + n[3] <= 1.01) { fail animation.stop(AREA_WANTED) }
+    if !(n[0] >= 0.0 && n[1] >= 0.0 && n[0] <= 0.99 && n[1] <= 0.99 && n[2] >= 0.01 && n[3] >= 0.01 && n[0] + n[2] <= 1.01 && n[1] + n[3] <= 1.01) { fail animation.stop(AREA_WANTED) }
     .Some(Area { point: (n[0] + n[2] / 2.0, n[1] + n[3] / 2.0), only: (std.f64.min(n[2], 1.0), std.f64.min(n[3], 1.0)) })
 }
 

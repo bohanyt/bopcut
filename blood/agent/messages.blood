@@ -408,7 +408,8 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
         let put = timeline.insert_new(s, how, mut ids, move c, if feature.has(ask, "start") { start } else { last }) catch { why => return refused(why, s) }
         v.text("clip", std.text.join(timeline.new_clips(put.edits), ","))
         v.number("start", put.line.to_seconds())
-        if feature.has(ask, "start") && put.line.sub(start).abs() >= how.fps.grid().frame() { v.text("note", "It goes between two clips of the main track, so it starts at ${sec(put.line)} s, not at ${sec(start)}.") }
+        let where_to = if put.line == tempo.Time.ZERO { "first on" } else if put.line >= last { "last on" } else { "between two clips of" }
+        if feature.has(ask, "start") && put.line.sub(start).abs() >= how.fps.grid().frame() { v.text("note", "It goes ${where_to} the main track, so it starts at ${sec(put.line)} s, not at ${sec(start)}.") }
         return step(p, "Insert", put.edits.clone(), v)
     }
     let edits = timeline.add(s, how, mut ids, move c, to) catch { why => return refused(why, s) }

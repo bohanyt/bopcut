@@ -172,6 +172,7 @@ priv fn spread(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
 
 /// The whole clip in the frame, as large as goes.
 priv fn fit(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    if feature.has(ask, "part") || feature.has(ask, "point") || feature.has(ask, "area") || feature.has(ask, "fill") { fail animation.stop("place.fit shows all of the clip and takes only its id. To cover the frame or a half of it, with a point or a box of the picture, send place.fill.") }
     need_names(ask, [])?
     let w = work_of(ask, p)?
     need_flat(w, "Send place.set with \"scale\".")?
@@ -391,7 +392,7 @@ priv fn crop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             if fits is .Some(how) { c.params.set("box.fit", .Text(how.clone())) } else if c.params.text("box.fit").is_none() { c.params.set("box.fit", .Text("cover")) }
         }
         // The sides of one that fills a half are those of its picture for an agent: what is left of it fills the half.
-        let held = if cuts && !is_person { held_half(w, c) } else { .None }
+        let held: Option<(Part, project.Size)> = if cuts && !is_person { held_half(w, c) } else { .None }
         if held is .Some((part, size)) {
             let b = sides_of(ask, c.id, Box4 { left: -0.5, top: -0.5, right: 0.5, bottom: 0.5 })?
             c = over_area(c, size, w.canvas, part, Area { point: (middle_x(b) + 0.5, middle_y(b) + 0.5), only: (b.right - b.left, b.bottom - b.top) })
@@ -411,6 +412,8 @@ priv fn crop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
 /// The half that a clip without a way of its own fills, and the size of its picture.
 priv fn held_half(w: Work, c: project.Clip) -> Option<(Part, project.Size)> {
     if !(c.content is .Video(_) | .Image(_)) || window_of(c).is_some() || goes_by_keys(c) { return .None }
+    // One that turns leaves its half, and a crop with keyframes goes through several boxes.
+    if c.animations.any({ a => a.path == "transform.rotate" || a.path.starts_with("masks.") }) { return .None }
     let body = body_for(w, c.id) ?? return .None
     let size = project.Size { width: body.whole_width, height: body.whole_height }
     let part = held_part(c, size, w.canvas)
