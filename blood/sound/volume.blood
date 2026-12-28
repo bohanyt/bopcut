@@ -149,9 +149,9 @@ priv fn together(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
     for id in texts_in(ask, "clip")? { wanted.push(id.clone()) }
     if wanted.is_empty() { fail no("\"clip\" is missing. Send the id of a video whose sound was taken out.") }
     let ids = timeline.Ids.new("sound")
-    let edits = timeline.put_sound_back(s, how_of(ask, p), mut ids, wanted) catch { why =>
-        if why is .NoSound { fail no("The sound of these clips is not apart. Send the id of a video whose sound was taken out.") }
-        fail said(why, s)
+    let edits = timeline.put_sound_back(s, how_of(ask, p), mut ids, wanted) catch {
+        .NoSound => fail no("The sound of these clips is not apart. Send the id of a video whose sound was taken out."),
+        why => fail said(why, s),
     }
     let v = feature.Values.new()
     v.json("clips", list_json(wanted))
