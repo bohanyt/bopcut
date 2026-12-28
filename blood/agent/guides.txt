@@ -40,8 +40,8 @@ Moves a clip to "start", to the track "track", or both.
 {"do":"move","clip":"hook","start":0.5}
 "insert":true puts it between the clips of the main track, and what comes after moves later. A cold open, the best part first:
 {"do":"move","clip":"a2","start":0,"insert":true}
-#{"do":"move","clip":"take","start":0,"insert":true}
 == text
+#{"do":"move","clip":"take","start":0,"insert":true}
 The words of a text clip.
 [no text] Its size, font and colours have no operation yet.
 [text] Its size, font and colours: guide text.style. A title: text.title. Captions: text.caption.

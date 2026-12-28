@@ -51,11 +51,10 @@ priv fn covers(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_heig
 
 /// What `read` adds for a clip that was made larger or moved and now covers the frame.
 priv fn frame_of(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_height: f64) -> str {
-    let plain = (c.params.number("transform.scaleX") ?? 1.0) == 1.0 && (c.params.number("transform.scaleY") ?? 1.0) == 1.0
-    if plain { return "" }
-    if covers(c, shapes, frame_width, frame_height) == .Some(true) { return " fills the frame" }
     let half = half_of(c, shapes, frame_width, frame_height)
-    if half == .Whole { "" } else { " fills the ${place.name_of_part(half)} half" }
+    if half != .Whole { return " fills the ${place.name_of_part(half)} half" }
+    let plain = (c.params.number("transform.scaleX") ?? 1.0) == 1.0 && (c.params.number("transform.scaleY") ?? 1.0) == 1.0
+    if !plain && covers(c, shapes, frame_width, frame_height) == .Some(true) { " fills the frame" } else { "" }
 }
 
 /// The half of the frame that a clip was made to fill, or `.Whole` for none.
