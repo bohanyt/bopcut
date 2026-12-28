@@ -289,6 +289,29 @@ test("videos by words: what they are and where, and nothing is fetched", TIME, a
 	assert.deepEqual(got.finding.results[0], { url: `${SITE}/song`, name: "Rain song", seconds: 2, by: "Ann", views: 1200, preview: "https://videos.test/small.jpg" });
 });
 
+test("how much was written in the chat of a stream comes with a message that wants it, by the seconds of the file", TIME, async (t) => {
+	const { root, agents, ask, bin, calls } = await start(t);
+	agents.wants.add("moments", "find: chat");
+	await ask({ do: "new", name: "Film" });
+	await ask({ do: "media.fetch", url: `${SITE}/long`, start: 60, end: 80 });
+	await ask({ do: "media.fetch", url: `${SITE}/long`, start: 390, end: 410 });
+	await ask({ do: "media.fetch", url: `${SITE}/clip` });
+	const ids = bin().map((file) => file.id);
+	assert.equal(ids.length, 3);
+	const before = calls().length;
+	for (const media of [...ids, ids[0]]) await ask({ do: "moments.find", media });
+	const kept = (id) => JSON.parse(readFileSync(`${root}/film/chat/${id}.json`, "utf8"));
+	assert.deepEqual(kept(ids[0]), { step: 5, counts: [4, 0, 1, 0], people: [3, 0, 1, 0], said: [[0, "wow", 3]] });
+	assert.deepEqual(kept(ids[1]).counts, [0, 0, 1, 0]);
+	assert.deepEqual(kept(ids[2]), {}, "this one has no chat, and is not asked for again");
+	const asked = calls().slice(before);
+	assert.equal(asked.filter((args) => args.includes("live_chat")).length, 1, "two parts of one stream share it");
+	assert.ok(!readFileSync(`${root}/film/chat/${ids[0]}.json`, "utf8").includes("!"));
+	const { fields } = await agents.givenTo("film", "moments.find", { media: ids[0], chat: { made: "up" } });
+	assert.deepEqual(fields.chat, { [ids[0]]: kept(ids[0]) });
+	assert.deepEqual((await readdir(`${root}/.fetch`)).filter((name) => !name.startsWith(".")), []);
+});
+
 test("what can't be fetched says why, and can be tried again", TIME, async (t) => {
 	const { ask, bin } = await start(t);
 	await ask({ do: "new", name: "Film" });
