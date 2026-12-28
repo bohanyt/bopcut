@@ -35,8 +35,7 @@ export function readFrame(frame) {
 	readPictures(frame, add);
 	readLines(frame, add);
 	for (const run of frame.runs) {
-		// A text of the page is an element there, see page-text.js.
-		if (run.page || !run.text.trim()) continue;
+		if (!run.text.trim()) continue;
 		const box = visible([run.x, run.y, run.w, run.h], run.bounds);
 		const item = { kind: TEXT, order: run.band * 4 + TEXT, box, run };
 		add(item, run.overlay ? QUAD_OVERLAY : 0);

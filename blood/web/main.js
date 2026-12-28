@@ -2,8 +2,8 @@
 import {
 	hostedBy,
 	onFrame,
-	PAGE_CHROME,
 	plays,
+	projectHost,
 	projectText,
 	report,
 	send,
@@ -15,11 +15,17 @@ import { acceptDrops } from "./drop.js";
 import { filmsReady } from "./film.js";
 import { fail, start } from "./ui/host.js";
 import { passKeys } from "./keys.js";
-import { showPageTexts } from "./page-text.js";
 import { showTips } from "./tips.js";
 import { passRightClicks } from "./pointer.js";
 import { addPreview } from "./preview.js";
-import { offerSaves, openFolder, openProject } from "./projects.js";
+import {
+	addFiles,
+	offerSaves,
+	openFolder,
+	openProject,
+	openShared,
+	sharedSeat,
+} from "./projects.js";
 import { scrollQuick } from "./quick.js";
 import { grantWishes } from "./reverse.js";
 
@@ -43,8 +49,7 @@ await firstFrame;
 /** For the checks: how long it took from the address to the first frame, in milliseconds. */
 const firstFrameAt = performance.now();
 
-showPageTexts(surface);
-if (PAGE_CHROME) showPageChrome(surface);
+showPageChrome(surface);
 showTips(surface);
 
 passKeys();
@@ -68,6 +73,10 @@ window.editor = {
 	plays,
 	projectText,
 	openProject,
+	openShared,
+	addFiles,
+	host: projectHost,
+	seat: sharedSeat,
 	stats,
 	loseGraphics,
 	drawWhole,
@@ -79,8 +88,12 @@ window.editor = {
 };
 wake();
 
-const folder = new URLSearchParams(location.search).get("project");
-if (folder)
+// `?project=` names a folder with a project to edit alone, `?shared=` a project of this server.
+const asked = new URLSearchParams(location.search);
+const folder = asked.get("project");
+const shared = asked.get("shared");
+if (shared) openShared(shared);
+else if (folder)
 	openFolder(folder).catch((error) =>
 		send({ kind: "note", text: error.message }),
 	);

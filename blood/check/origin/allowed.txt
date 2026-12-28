@@ -22,6 +22,9 @@ text Speed
 text Note
 text Done
 text Next
+text Cancel
+text Clip
+text Scenes
 text Volume
 text Transform
 

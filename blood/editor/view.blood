@@ -1,7 +1,7 @@
 /// The whole window from top to bottom, and the keys that work everywhere in it.
 namespace editor
 
-/// The page puts its video in the box with this number.
+/// The page puts its video in the box with this number. The other rooms it fills are in `parts.blood`.
 pub const PREVIEW_SLOT: u32 = 1
 
 fn draw_window(s: Editor, mut v: ui.View<Msg>) {
@@ -9,18 +9,16 @@ fn draw_window(s: Editor, mut v: ui.View<Msg>) {
     // Asking for the size is what makes the toolkit draw again when it changes.
     let _ = v.width()
     declare_keys(s, mut v)
-    // One parent for both: a second node at the top level gets no size.
     v.stack("window", ui.Box.fill()) { mut v =>
         v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(th.window)) }) }) { mut v =>
             draw_preview(s, mut v)
-            draw_toolbar(s, mut v)
-            if s.path.len() > 1 { draw_path(s, mut v) }
+            // Rooms for the page's own rows. Its menus and dialogs lie above the window.
+            v.surface("bar", BAR_SLOT, .Fill, px(th.toolbar_h))
+            if s.path.len() > 1 { v.surface("path", PATH_SLOT, .Fill, px(th.path_h)) }
             draw_timeline(s, mut v)
             draw_scroll_bar(s, mut v)
-            draw_details(s, mut v)
+            v.surface("details", DETAILS_SLOT, .Fill, px(th.details_h))
         }
-        if s.menu is .Some(m) { draw_menu(s, m, mut v) }
-        if s.dialog is .Some(d) && s.chrome == Chrome.Boxes { draw_dialog(s, d, mut v) }
     }
 }
 
@@ -52,6 +50,23 @@ priv fn declare_keys(s: Editor, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'g' }, ctrl_shift, .Choose(.Ungroup))
     v.key(.Char { ch: 'G' }, ctrl_shift, .Choose(.Ungroup))
     v.key(.Char { ch: 'm' }, ui.Mods {}, .AddNote)
+    let shift = ui.Mods { shift: true }
+    let alt = ui.Mods { opt: true }
+    let alt_shift = ui.Mods { opt: true, shift: true }
+    // A letter with Shift comes as the capital from one keyboard and as the small one from another.
+    let alone: [(u32, Command); 4] = [('q', .DeleteLeft), ('w', .DeleteRight), ('i', .MarkIn), ('o', .MarkOut)]
+    for one in alone { v.key(.Char { ch: one.0 }, ui.Mods {}, .Choose(one.1)) }
+    let shifted: [(u32, Command); 4] = [('q', .CutStart), ('Q', .CutStart), ('m', .NextNote), ('M', .NextNote)]
+    for one in shifted { v.key(.Char { ch: one.0 }, shift, .Choose(one.1)) }
+    v.key(.Char { ch: 'm' }, ctrl_shift, .Choose(.PreviousNote))
+    v.key(.Char { ch: 'M' }, ctrl_shift, .Choose(.PreviousNote))
+    v.key(.Delete, shift, .Choose(.CutOut))
+    v.key(.Down, ui.Mods {}, .Choose(.NextCut))
+    v.key(.Up, ui.Mods {}, .Choose(.PreviousCut))
+    v.key(.Left, alt, .Choose(.NudgeBack))
+    v.key(.Right, alt, .Choose(.NudgeOn))
+    v.key(.Left, alt_shift, .Choose(.NudgeFarBack))
+    v.key(.Right, alt_shift, .Choose(.NudgeFarOn))
     v.key(.Space, ui.Mods {}, .Play)
     v.key(.Escape, ui.Mods {}, if s.dialog is .Some(_) { Msg.DialogClose } else if s.menu is .Some(_) { Msg.CloseMenu } else if s.drag is .Some(_) { Msg.CancelDrag } else if s.held_note is .Some(_) { Msg.LeaveNote } else { Msg.Deselect })
 }

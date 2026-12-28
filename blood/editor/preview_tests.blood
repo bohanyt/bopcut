@@ -90,7 +90,7 @@ test "Space plays and pauses, and playing stops at the end" {
     assert !p.app.playing
     p.key(32, 0)
     // The view turns the page when the playhead leaves it.
-    for _ in 0..3u64 { p.press(tool("in")) }
+    for _ in 0..3u64 { p.tool("in") }
     p.tell("{\"kind\":\"playedTo\",\"at\":600000}")
     assert p.app.scroll == 600000
 }

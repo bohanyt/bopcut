@@ -19,25 +19,11 @@ fn say_time(s: Editor, mut v: ui.View<Msg>, key: str, text: str, look: TextStyle
     v.text_box(key, text, px(std.num.min(s.wide_time(text, look), max)), px(look.size + 5.0), st)
 }
 
-/// Added to the size of a text that the page shows as an element of its own. Sizes go to the page in
-/// sixteenths of a point, and no font of the theme has such a size.
-const PAGE_TEXT: f32 = 0.0625
-/// Added when the box is as wide as the text: the page then answers how wide the whole text is.
+/// Added to the size of a text whose box is as wide as the text: the page then answers how wide the
+/// whole text is. Sizes go to the page in sixteenths of a point, and no font of the theme has such a size.
 const MEASURED: f32 = 0.125
 /// Added to the size of a time: the page answers once for every time of that form.
 const TIMED: f32 = 0.25
-
-/// Shows `text` as text of the page in a box of at most `max` points, and answers how wide the box is.
-/// The page cuts what does not fit. With `hug` the box is as wide as the page says the whole text is
-/// (a guess until it has answered), otherwise `max`.
-fn write(s: Editor, mut v: ui.View<Msg>, key: str, text: str, look: TextStyle, max: f32, hug: bool) -> f32 {
-    if text.is_empty() || max <= 0.0 { return 0.0 }
-    let w = if hug { std.num.min(s.wide(text, look), max) } else { max }
-    let mark = if hug { PAGE_TEXT + MEASURED } else { PAGE_TEXT }
-    let st = v.style(ui.Style { color: .Some(rgb(look.ink)), font: ui.Font.sized(look.size + mark, look.face), skip_text_measure: true })
-    v.text_box(key, text, px(w), px(look.size + 5.0), st)
-    w
-}
 
 /// The width of the box for the whole text.
 pub fn Editor.wide(s: Editor, text: str, look: TextStyle) -> f32 { std.f32.ceil(s.widths.of(text, look.face, look.size)) + 1.0 }
