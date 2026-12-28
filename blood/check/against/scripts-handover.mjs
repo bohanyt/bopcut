@@ -20,8 +20,8 @@ const kind = ({ what, count }) => `${/^(texts|captions|shapes|effects|masks|tran
 
 const forEditor = (name, editor) =>
 	asked(name, { tool: "save_editor_timeline", for: editor }, ({ files }) => ({ do: "handover.write", for: editor, paths: paths(files) }), (old, [now]) => [
-		["the name of the file", old.file.split("/").at(-1), now.save],
-		["what stays behind", old.left.map(kind).sort(), now.left.map((one) => `${one.kind} ${one.count}`).sort()],
+		["the name of the file", old.file.split("/").at(-1), now.got.save],
+		["what stays behind", old.left.map(kind).sort(), now.got.left.map((one) => `${one.kind} ${one.count}`).sort()],
 		...besides(readTimeline(old.fileText), readTimeline(typeof now.text === "string" ? now.text : new TextDecoder().decode(now.text))),
 	]);
 const both = [forEditor("for Premiere", "premiere"), forEditor("for Resolve", "resolve")];

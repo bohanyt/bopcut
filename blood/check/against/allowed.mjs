@@ -94,6 +94,11 @@ export const allowed = [
 	},
 
 	{
+		// The first editor's new file is the seconds 0 to 6 of the 12 of the old one.
+		script: "steady", at: at("/(mediaId|trimEnd|sourceDuration|params/steady\\..*)"), when: (d) => typeof d.now === "string" || d.old === undefined || (d.now - d.old) / 120000 === 6,
+		why: "a steady clip keeps its own file and says how each picture is moved; the first editor writes a new file first",
+	},
+	{
 		script: "ramps", action: "none again", at: at("/(duration|trimEnd)"), when: (d) => Math.abs(d.now - d.old) < 4000,
 		why: "a clip that gets another speed ends on a frame; the first editor leaves it a part of a frame after one",
 	},
