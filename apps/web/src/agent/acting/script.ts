@@ -78,7 +78,7 @@ const POP: readonly (readonly [number, number])[] = [[0, 0.3], [0.08, 1.18], [0.
  * Keyframes that hide and show named parts of a model: which are hidden from when on, in order of time. What comes back
  * with `pop` is small for a moment, a little too large, then as it is. `length`: of the clip.
  */
-export function partKeys(steps: readonly { at: number; hidden: ReadonlySet<string>; pop?: true }[], length: number): NonNullable<AgentElement["keyframes"]> {
+export function partKeys(steps: readonly { at: number; hidden: ReadonlySet<string>; /** All that comes back then, or only these parts. */ pop?: true | ReadonlySet<string> }[], length: number): NonNullable<AgentElement["keyframes"]> {
 	const keys: NonNullable<AgentElement["keyframes"]> = [];
 	for (const part of new Set(steps.flatMap(({ hidden }) => [...hidden]))) {
 		let seen = true;
@@ -86,7 +86,7 @@ export function partKeys(steps: readonly { at: number; hidden: ReadonlySet<strin
 			if (hidden.has(part) !== seen) continue;
 			seen = !seen;
 			keys.push({ path: `part.${partName(part)}.visible`, time: at, value: seen as unknown as number, interpolation: "hold" });
-			if (seen && pop) keys.push(...POP.map(([after, size]) => ({ path: `part.${partName(part)}.scale`, time: Math.round(Math.min(at + after, length) * 1e4) / 1e4, value: size, easing: "linear" as const })));
+			if (seen && (pop === true || pop?.has(part))) keys.push(...POP.map(([after, size]) => ({ path: `part.${partName(part)}.scale`, time: Math.round(Math.min(at + after, length) * 1e4) / 1e4, value: size, easing: "linear" as const })));
 		}
 	}
 	return keys;
@@ -805,7 +805,7 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			const [, base = name, part] = /^([^.]+)\.(.+)$/.exec(name) ?? [], thing = scene.things.find(({ what }) => what === base), spot = spots[name];
 			if (thing) {
 				const { own } = assets.thing!(base), at = spotOf(thing.at), level = turnOf(0, headingOf(thing), 0), front = turned(level, [0, 0, 1]), [wide, high, deep] = own.size, box = part === undefined ? undefined : own.parts?.get(part);
-				const whole = around([-1, 1].flatMap((x) => [0, 1].flatMap((y) => [-1, 1].map((z) => add([at.x, 0, at.z], turned(level, [(x * wide) / 2, y * high, (z * deep) / 2]))))));
+				const whole = around([-1, 1].flatMap((x) => [0, 1].flatMap((y) => [-1, 1].map((z) => add([at.x, at.y ?? 0, at.z], turned(level, [(x * wide) / 2, y * high, (z * deep) / 2]))))));
 				if (!box) return { name, ...whole, front, own: base };
 				const { place: zero, turn } = standing(own, at, headingOf(thing));
 				return { name, ...around(Array.from({ length: 8 }, (_, corner) => add(zero, turned(turn, [0, 1, 2].map((i) => (corner >> i & 1 ? box.to : box.from)[i]) as Vec3), own.scale))), front, own: base, within: whole };
@@ -813,12 +813,12 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			if (!spot) return undefined;
 			// What a spot is beside, or else where somebody would stand on it.
 			if (spot.shows) return { name, from: [...spot.shows[0]], to: [...spot.shows[1]], front: spot.shows[2] ? [...spot.shows[2]] : [0, 0, 1] };
-			return spot.looks ? { name, from: [spot.looks.x - 0.45, Math.max(0, spot.looks.y - 0.45), spot.looks.z - 0.45], to: [spot.looks.x + 0.45, spot.looks.y + 0.45, spot.looks.z + 0.45] } : { name, from: [spot.x - 0.55, 0, spot.z - 0.55], to: [spot.x + 0.55, 1.8, spot.z + 0.55] };
+			return spot.looks ? { name, from: [spot.looks.x - 0.45, Math.max(0, spot.looks.y - 0.45), spot.looks.z - 0.45], to: [spot.looks.x + 0.45, spot.looks.y + 0.45, spot.looks.z + 0.45] } : { name, from: [spot.x - 0.55, spot.y ?? 0, spot.z - 0.55], to: [spot.x + 0.55, (spot.y ?? 0) + 1.8, spot.z + 0.55] };
 		};
 		/** How a thing looks through the scene: from when, which look. */
 		const lookOf = (what: string, first: string) => { const steps: { at: number; state: string; pop?: true }[] = [{ at: 0, state: first }]; for (const change of scene.changes) if (!change.part && change.what === what) { if (change.at <= 0) steps[0] = { at: 0, state: change.state }; else if (change.state !== steps[steps.length - 1].state) steps.push(change); } return steps; };
 		// The parts of the place that go and come.
-		const partly = scene.changes.filter(({ part }) => part), placeKeys = partly.length ? partKeys([...new Set([0, ...partly.map(({ at }) => at)])].map((at) => ({ at, hidden: new Set(partly.filter((change) => change.at <= at).reduce((gone, { what, state }) => { if (state === "gone") gone.add(what); else gone.delete(what); return gone; }, new Set<string>())), ...(partly.some((change) => change.at === at && change.pop) && { pop: true as const }) })), length) : [];
+		const partly = scene.changes.filter(({ part }) => part), placeKeys = partly.length ? partKeys([...new Set([0, ...partly.map(({ at }) => at)])].map((at) => ({ at, hidden: new Set(partly.filter((change) => change.at <= at).reduce((gone, { what, state }) => { if (state === "gone") gone.add(what); else gone.delete(what); return gone; }, new Set<string>())), ...(partly.some((change) => change.at === at && change.pop) && { pop: new Set(partly.filter((change) => change.at === at && change.pop).map(({ what }) => what)) }) })), length) : [];
 		const given = scene.shots && nearerShots(scene.shots, speaks);
 		if (given?.cuts.length) notes.push(`${scene.label}: at ${given.cuts.map((at) => (scene.from + at).toFixed(1)).join(" and ")} s the camera goes nearer, as one shot would stand still for several lines. To hold it, give that shot move: "still"`);
 		const tall = canvas.height > canvas.width, stood = scene.things.map(({ what }) => what);

@@ -9,7 +9,10 @@ import type { Heard } from "./said";
 import { readOwnPlace } from "./own-place";
 import { buildAnimation, readAnimation } from "./script";
 import { between, solidOf } from "./sight";
-import { pictureOf } from "./__tests__/made-up";
+import { FILES, pictureOf } from "./__tests__/made-up";
+import { partsOf } from "@/model3d/named-parts";
+import { readOwnThing } from "@/model3d/own-thing";
+import { trianglesOf } from "@/model3d/surface";
 
 /** A file of boxes that are named parts, and of empties: named places with nothing to show. */
 function placeFile(parts: readonly { name: string; size: Vec3; middle: Vec3 }[], empties: readonly { name: string; at: Vec3 }[]): Uint8Array {
@@ -72,4 +75,35 @@ test("its names are where people stand, what they look at and what a shot is of,
 	const wrong = read({ cast: [{ who: "Ann", at: "Roof" }] }).problems.join("\n");
 	expect(wrong).toContain('scenes[0].cast[0].at (in hall.glb): no "Roof"');
 	expect(wrong).toContain("Door");
+});
+
+test("a part is stood on by how high its top lies, not by how thick it is: a table top and a thin roof are stood before", () => {
+	const { spots } = readOwnPlace(placeFile([
+		{ name: "Floor", size: [10, 0.2, 8], middle: [0, -0.1, 0] }, { name: "Step", size: [2, 0.2, 1], middle: [0, 0.1, -3] },
+		{ name: "Top", size: [1.6, 0.1, 0.9], middle: [-3, 0.85, -1] }, { name: "Awning", size: [2, 0.1, 1], middle: [3, 2.5, -2] }, { name: "Block", size: [3, 1, 2], middle: [0, 0.5, 2.5] },
+	], [{ name: "Up", at: [0, 1, 2.5] }]), "hall").setting;
+	expect(spots.Step).toMatchObject({ x: 0, z: -3, y: 0.2 });
+	// As thin as the step, and too high to step on: the spot is on the floor before them, on the side of the middle.
+	for (const [name, x, z] of [["Top", -3, -1], ["Awning", 3, -2], ["Block", 0, 2.5]] as const) expect([name, spots[name].y, Math.hypot(spots[name].x - x, spots[name].z - z) > 0.9, Math.hypot(spots[name].x, spots[name].z) < Math.hypot(x, z)]).toEqual([name, undefined, true, true]);
+	// An empty on something high is a spot up there.
+	expect(spots.Up).toEqual({ x: 0, z: 2.5, y: 1 });
+});
+
+test("a thing at a spot that lies higher stands on its floor, and a shot of it looks up there", () => {
+	const high = readOwnPlace(placeFile([{ name: "Floor", size: [12, 0.2, 12], middle: [0, -0.1, 0] }, { name: "Deck", size: [3, 2, 2], middle: [0, 1, -2.5] }], [{ name: "Up", at: [0, 2, -2.5] }, { name: "Down", at: [3, 0, 1] }]), "deck"), car = readOwnThing(FILES.Car, { stands: true });
+	expect(high.setting.spots.Up).toEqual({ x: 0, z: -2.5, y: 2 });
+	const made = (at: string) => {
+		const { animation, problems } = readAnimation({ lines: [{ who: "Ann", says: talk }], scenes: [{ place: "deck.glb", things: [{ what: "Car", at }], cast: [{ who: "Ann", at: "front" }], shots: [{ shot: "thing", on: "Car" }] }] }, ["Ann", "Dad"], { heard, length: heard.at(-1)!.end + 0.5, places: new Map([["deck.glb", high.setting]]), things: ["Car"], partsOf: () => [...partsOf(FILES.Car).keys()] });
+		expect(problems).toEqual([]);
+		const clips = buildAnimation(animation, { canvas: tall, assets: { ...assets, place: (name: string) => ({ mediaId: name, shape: high.triangles! }), thing: (name: string) => ({ mediaId: name, own: car, shape: trianglesOf(FILES.Car) }) }, id: "a" }).scenes[0].compound!.elements!;
+		return { thing: clips.find(({ name }) => name === "Car")!, camera: clips.find(({ graphic }) => graphic?.definitionId === "camera3d")! };
+	};
+	const [up, down] = [made("Up"), made("Down")], heightOf = ({ thing }: typeof up) => -Number(thing.params!["transform.positionY"] ?? 0) / pixels;
+	// Two units higher than the same car on the floor.
+	expect(heightOf(up) - heightOf(down)).toBeCloseTo(2, 1);
+	// All of it is in the picture where it stands, from its wheels on the deck to its roof.
+	const picture = pictureOf(up.camera, tall), [, tallness] = car.size;
+	for (const y of [2, 2 + tallness / 2, 2 + tallness]) expect([y, picture.inside([0, y, -2.5], 1)]).toEqual([y, true]);
+	// The camera looks at it up there: two units higher than at the same car on the floor.
+	expect(picture.looks[1] - pictureOf(down.camera, tall).looks[1]).toBeCloseTo(2, 0);
 });

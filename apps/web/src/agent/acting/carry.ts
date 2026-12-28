@@ -71,18 +71,18 @@ function into(put: Put, held: Placed, stands: OwnThing["turn"], frame: number): 
 	return { place: add(held.place, add(goes.place, held.place, -1), share), turn: between(held.turn, after(goes.turn, stands), share) };
 }
 
-/** A thing on the floor of a spot: where its file's own zero goes, and how it is turned. */
-export function standing({ foot, scale, turn }: OwnThing, spot: { x: number; z: number }, heading: number): Placed {
+/** A thing on the floor of a spot, as high as that floor is: where its file's own zero goes, and how it is turned. */
+export function standing({ foot, scale, turn }: OwnThing, spot: { x: number; z: number; y?: number }, heading: number): Placed {
 	const [x, , z] = turned(turnOf(0, heading, 0), [foot[0] * scale, 0, foot[2] * scale]);
-	return { place: [spot.x - x, -foot[1] * scale, spot.z - z], turn: after(turnOf(0, heading, 0), turn) };
+	return { place: [spot.x - x, (spot.y ?? 0) - foot[1] * scale, spot.z - z], turn: after(turnOf(0, heading, 0), turn) };
 }
 /** Where one taps or looks at a thing that stands there: its front, at the height of a chest or lower. */
-export function frontOf({ size: [, height, depth] }: OwnThing, spot: { x: number; z: number }, heading: number): { x: number; y: number; z: number; front: Vec3 } {
+export function frontOf({ size: [, height, depth] }: OwnThing, spot: { x: number; z: number; y?: number }, heading: number): { x: number; y: number; z: number; front: Vec3 } {
 	const front = turned(turnOf(0, heading, 0), [0, 0, 1]);
-	return { x: spot.x + (front[0] * depth) / 2, y: Math.min(1.15, height * 0.7), z: spot.z + (front[2] * depth) / 2, front };
+	return { x: spot.x + (front[0] * depth) / 2, y: (spot.y ?? 0) + Math.min(1.15, height * 0.7), z: spot.z + (front[2] * depth) / 2, front };
 }
 /** The front of a part of a thing that stands there: its middle, where a finger or a card gets to it. */
-export function partFront(own: OwnThing, { from, to }: Box, spot: { x: number; z: number }, heading: number): { x: number; y: number; z: number; front: Vec3 } {
+export function partFront(own: OwnThing, { from, to }: Box, spot: { x: number; z: number; y?: number }, heading: number): { x: number; y: number; z: number; front: Vec3 } {
 	const { place, turn } = standing(own, spot, heading);
 	return frontOfBox(Array.from({ length: 8 }, (_, corner) => add(place, turned(turn, [0, 1, 2].map((i) => (corner >> i & 1 ? to : from)[i]) as Vec3), own.scale)), turned(turnOf(0, heading, 0), [0, 0, 1]));
 }
