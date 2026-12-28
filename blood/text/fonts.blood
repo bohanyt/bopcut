@@ -17,7 +17,7 @@ priv fn shelf_in(ask: std.json.DocNode) -> Shelf fails { Stop } {
 }
 
 /// All of them by name: a person's own first, then those of the editor.
-priv fn Shelf.names(s: Shelf) -> Vec<str> {
+fn Shelf.names(s: Shelf) -> Vec<str> {
     let out: Vec<str> = []
     for name in s.more { if !out.any({ n => n.lower() == name.lower() }) { out.push(name.clone()) } }
     for name in SHIPPED { if !out.any({ n => n.lower() == name.lower() }) { out.push(name.clone()) } }
@@ -25,10 +25,10 @@ priv fn Shelf.names(s: Shelf) -> Vec<str> {
     out
 }
 
-priv fn Shelf.has(s: Shelf, family: str) -> bool { s.names().any({ n => n.lower() == family.lower() }) }
+fn Shelf.has(s: Shelf, family: str) -> bool { s.names().any({ n => n.lower() == family.lower() }) }
 
 /// A family as it is written: "bebas neue" is "Bebas Neue".
-priv fn Shelf.written(s: Shelf, family: str) -> str {
+fn Shelf.written(s: Shelf, family: str) -> str {
     let given = family.trim()
     for name in s.names() { if name.lower() == given.lower() { return name.clone() } }
     given.clone()

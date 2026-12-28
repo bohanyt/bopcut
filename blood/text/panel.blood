@@ -80,20 +80,26 @@ priv struct Item { key: str, en: str, id: str }
 priv struct Slider { key: str, least: f64, most: f64, step: f64, unit: str = "", scale: f64 = 1.0, setting: str }
 
 /// The sliders of a look. `scale` is how many of the panel's units one of the setting is.
-priv const SLIDERS: [Slider; 11] = [
+priv const SLIDERS: [Slider; 12] = [
     Slider { key: "size", least: 1.0, most: 40.0, step: 0.5, setting: "fontSize" },
-    Slider { key: "outlineWidth", least: 0.0, most: 50.0, step: 1.0, unit: "%", scale: 100.0, setting: "stroke.inner.width" },
     Slider { key: "radius", least: 0.0, most: 100.0, step: 1.0, unit: "%", setting: "background.cornerRadius" },
     Slider { key: "spacing", least: -20.0, most: 60.0, step: 1.0, setting: "letterSpacing" },
     Slider { key: "lineHeight", least: 0.6, most: 3.0, step: 0.05, setting: "lineHeight" },
     Slider { key: "opacity", least: 0.0, most: 100.0, step: 1.0, unit: "%", scale: 100.0, setting: "opacity" },
     Slider { key: "importantSize", least: 100.0, most: 300.0, step: 5.0, unit: "%", scale: 100.0, setting: "caption.highlightScale" },
+    Slider { key: "spokenSize", least: 100.0, most: 200.0, step: 5.0, unit: "%", scale: 100.0, setting: "caption.activeScale" },
+    Slider { key: "wordSpacing", least: 0.0, most: 150.0, step: 5.0, unit: "%", scale: 100.0, setting: "caption.wordSpacing" },
     Slider { key: "inTime", least: 0.0, most: 5.0, step: 0.1, unit: "s", setting: "animation.inDuration" },
     Slider { key: "outTime", least: 0.0, most: 5.0, step: 0.1, unit: "s", setting: "animation.outDuration" },
     Slider { key: "x", least: -2000.0, most: 2000.0, step: 1.0, unit: "px", setting: "transform.positionX" },
     Slider { key: "y", least: -2000.0, most: 2000.0, step: 1.0, unit: "px", setting: "transform.positionY" },
 ]
 
+/// Those that are more than one setting. A second outline is as wide as it goes beyond the first, and the widest line a
+/// share of the frame.
+priv const OUTLINE: Slider = Slider { key: "outlineWidth", least: 0.0, most: 50.0, step: 1.0, unit: "%", scale: 100.0, setting: "" }
+priv const SECOND: Slider = Slider { key: "secondWidth", least: 0.0, most: 50.0, step: 1.0, unit: "%", scale: 100.0, setting: "" }
+priv const WIDEST: Slider = Slider { key: "widest", least: 20.0, most: 100.0, step: 1.0, unit: "%", scale: 100.0, setting: "" }
 priv const COUNT: Slider = Slider { key: "count", least: 1.0, most: 12.0, step: 1.0, setting: "" }
 
 /// What the panel shows: the bin, or the settings of the selected texts. Those are empty when no text is selected.
@@ -122,7 +128,7 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene) {
     sheet.title("captions", "Captions from speech", "Caption dari ucapan")
     let has = !in_time(s, { c => is_caption(c) }).is_empty()
     let make = if has { sheet.say("Make captions again", "Buat ulang caption") } else { sheet.say("Add captions", "Buat caption") }
-    sheet.button("caption", make, !in_time(s, { c => is_heard(c) && !c.hidden }).is_empty())
+    sheet.button("caption", make, !in_time(s, { c => !c.hidden && has_voice(p, c) }).is_empty())
     if has {
         let look = sheet.say("Check the words", "Cek kata-katanya")
         sheet.button("review", look, true)
@@ -180,16 +186,26 @@ priv fn listen_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
     let more = sheet.say("Listen to", "Dengarkan")
     sheet.put("more", "listen", more, feature.Values.new())
     let out = left_out(p, all, [])
-    for i in 0..std.num.min(all.len(), 40) { sheet.toggle("listen:${all[i].file}", played_name(s, all[i].file), !out[i]) }
+    for i in 0..std.num.min(all.len(), 40) { sheet.toggle("listen:${all[i].file}", played_name(p, s, all[i].file), !out[i]) }
     sheet.put("end", "listened", "", feature.Values.new())
 }
 
-/// What a file is called on the timeline.
-priv fn played_name(s: project.Scene, file: str) -> str {
+/// What a file is called on the timeline, or else inside a compound clip.
+priv fn played_name(p: project.Project, s: project.Scene, file: str) -> str {
+    let here = name_there(s, file)
+    if !here.is_empty() { return here }
+    for one in p.scenes {
+        let name = name_there(one, file)
+        if !name.is_empty() { return name }
+    }
+    file.clone()
+}
+
+priv fn name_there(s: project.Scene, file: str) -> str {
     for id in in_time(s, { c => c.media() == .Some(file) }) {
         if s.clip(id) is .Some(c) { if !c.name.is_empty() { return c.name.clone() } }
     }
-    file.clone()
+    ""
 }
 
 priv fn count_part(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
@@ -245,12 +261,33 @@ priv fn word_of(c: project.Clip, key: str) -> str { value_of(c, key).text() ?? "
 priv fn is_set(c: project.Clip, key: str) -> bool { if value_of(c, key) is .Flag(on) { on } else { false } }
 priv fn amount_of(c: project.Clip, key: str) -> f64 { value_of(c, key).number() ?? 0.0 }
 
+/// How far an outline, "inner" or "outer", goes out from the letters, as a share of their size. One in pixels counts as well.
+priv fn ring_of(c: project.Clip, name: str, frame: project.Size) -> f64 {
+    let pixels = amount_of(c, "stroke.${name}.widthPx")
+    if pixels > 0.0 { pixels / (std.f64.max(amount_of(c, "fontSize"), 0.01) * frame.height / 90.0) } else { amount_of(c, "stroke.${name}.width") }
+}
+
+/// How far the second outline goes beyond the first. One behind the first is none.
+priv fn second_of(c: project.Clip, frame: project.Size) -> f64 { std.f64.max(ring_of(c, "outer", frame) - ring_of(c, "inner", frame), 0.0) }
+
+/// Where the widest line of a text is kept.
+priv fn widest_key(c: project.Clip) -> str { if is_caption(c) { "caption.maxWidth" } else { "fit.width" } }
+
+/// The widest a line may be, as a share of the frame.
+priv fn widest_of(c: project.Clip, frame: project.Size) -> f64 {
+    let wide = amount_of(c, widest_key(c))
+    if wide > 0.0 { std.f64.min(wide / frame.width, 1.0) } else { 1.0 }
+}
+
+/// Whether the words pop in as they are said.
+priv fn pops(c: project.Clip) -> bool { is_set(c, "caption.reveal") && amount_of(c, "caption.revealPop") != 1.0 }
+
 /// The number all these texts have.
-priv fn amount_in(s: project.Scene, ids: Vec<str>, key: str) -> Option<f64> {
+priv fn amount_in(s: project.Scene, ids: Vec<str>, amount: project.Clip -> f64) -> Option<f64> {
     let out: Option<f64> = .None
     for id in ids {
         let c = s.clip(id) ?? continue
-        let x = amount_of(c, key)
+        let x = amount(c)
         if out is .Some(was) { if was != x { return .None } }
         out = .Some(x)
     }
@@ -260,9 +297,15 @@ priv fn amount_in(s: project.Scene, ids: Vec<str>, key: str) -> Option<f64> {
 /// A slider of `SLIDERS` for these texts.
 priv fn slider_part(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, key: str, en: str, id: str) {
     let i = SLIDERS.find_index({ r => r.key == key }) ?? return
-    let now: Option<f64> = if amount_in(s, ids, SLIDERS[i].setting) is .Some(x) { .Some(x * SLIDERS[i].scale) } else { .None }
+    let setting = SLIDERS[i].setting
+    made_slider(mut sheet, SLIDERS[i], amount_in(s, ids, { c => amount_of(c, setting) }), en, id)
+}
+
+/// `now` as the setting has it. A share is shown in whole percents.
+priv fn made_slider(mut sheet: Sheet, slider: Slider, now: Option<f64>, en: str, id: str) {
     let label = sheet.say(en, id)
-    sheet.number(key, label, now, SLIDERS[i])
+    let shown: Option<f64> = if now is .Some(x) { .Some(if slider.setting.is_empty() { std.f64.round(x * slider.scale) } else { x * slider.scale }) } else { .None }
+    sheet.number(slider.key, label, shown, slider)
 }
 
 /// The shadow of a text is below it, a glow right behind it.
@@ -317,7 +360,7 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
     sheet.choice("out", goes, word_of(c, "animation.out"), ways("animation.out"), false)
     let more = sheet.say("More settings", "Setelan lainnya")
     sheet.put("more", "more", more, feature.Values.new())
-    more_parts(mut sheet, s, ids, c, spoken)
+    more_parts(mut sheet, s, ids, c, spoken, frame)
     sheet.put("end", "end", "", feature.Values.new())
 }
 
@@ -330,7 +373,7 @@ priv fn word_parts(mut sheet: Sheet, c: project.Clip) {
     for i in 0..caption.words.len() { sheet.pick("word:${i + 1}", caption.words[i].text, caption.words[i].highlight) }
 }
 
-priv fn more_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project.Clip, spoken: bool) {
+priv fn more_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project.Clip, spoken: bool, frame: project.Size) {
     let bold = sheet.say("Bold", "Tebal")
     let italic = sheet.say("Italic", "Miring")
     let line = sheet.say("Underline", "Garis bawah")
@@ -342,10 +385,18 @@ priv fn more_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project
     let align = sheet.say("Alignment", "Perataan")
     sheet.choice("align", align, word_of(c, "textAlign"), [Item { key: "left", en: "Left", id: "Rata kiri" }, Item { key: "center", en: "Center", id: "Rata tengah" }, Item { key: "right", en: "Right", id: "Rata kanan" }], false)
     let outline = sheet.say("Outline", "Garis tepi")
-    sheet.color("outline", outline, if amount_of(c, "stroke.inner.width") > 0.0 { word_of(c, "stroke.inner.color") } else { "" }, true)
-    slider_part(mut sheet, s, ids, "outlineWidth", "Outline width", "Tebal garis tepi")
+    sheet.color("outline", outline, if ring_of(c, "inner", frame) > 0.0 { word_of(c, "stroke.inner.color") } else { "" }, true)
+    made_slider(mut sheet, OUTLINE, amount_in(s, ids, { one => ring_of(one, "inner", frame) }), "Outline width", "Tebal garis tepi")
+    let second = sheet.say("Second outline", "Garis tepi kedua")
+    let has_second = second_of(c, frame) > 0.0
+    sheet.color("second", second, if has_second { word_of(c, "stroke.outer.color") } else { "" }, true)
+    if has_second { made_slider(mut sheet, SECOND, amount_in(s, ids, { one => second_of(one, frame) }), "Second outline width", "Tebal garis kedua") }
     let behind = sheet.say("Background", "Latar belakang")
     sheet.color("background", behind, if is_set(c, "background.enabled") { word_of(c, "background.color") } else { "" }, true)
+    if is_set(c, "background.enabled") {
+        let boxes: Vec<Item> = [Item { key: "block", en: "Around all of it", id: "Satu kotak" }, Item { key: "line", en: "Around each line", id: "Tiap baris" }, Item { key: "word", en: "Around each word", id: "Tiap kata" }]
+        sheet.choice("box", sheet.say("Box", "Kotak"), word_of(c, "background.shape"), boxes, false)
+    }
     slider_part(mut sheet, s, ids, "radius", "Corner radius", "Radius sudut")
     let shadow = sheet.say("Shadow", "Bayangan")
     sheet.color("shadow", shadow, if has_shadow(c, true) { word_of(c, "shadow.color") } else { "" }, true)
@@ -354,10 +405,15 @@ priv fn more_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project
     if spoken {
         let voiced = sheet.say("Word being said", "Kata yang diucapkan")
         sheet.color("spoken", voiced, if is_set(c, "caption.activeEnabled") { word_of(c, "caption.activeColor") } else { "" }, true)
+        if is_set(c, "caption.activeEnabled") { slider_part(mut sheet, s, ids, "spokenSize", "Size of the word being said", "Ukuran kata yang diucapkan") }
         slider_part(mut sheet, s, ids, "importantSize", "Size of important words", "Ukuran kata penting")
         let reveal = sheet.say("Words come in one by one", "Kata muncul satu per satu")
         sheet.toggle("reveal", reveal, is_set(c, "caption.reveal"))
+        let pop = sheet.say("Words pop in", "Kata muncul membal")
+        sheet.toggle("popIn", pop, pops(c))
+        slider_part(mut sheet, s, ids, "wordSpacing", "Space between words", "Jarak antarkata")
     }
+    made_slider(mut sheet, WIDEST, amount_in(s, ids, { one => widest_of(one, frame) }), "Widest line", "Lebar baris maksimal")
     slider_part(mut sheet, s, ids, "spacing", "Letter spacing", "Jarak huruf")
     slider_part(mut sheet, s, ids, "lineHeight", "Line height", "Tinggi baris")
     slider_part(mut sheet, s, ids, "opacity", "Opacity", "Opasitas")

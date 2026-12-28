@@ -48,8 +48,8 @@ priv fn ask_to_hear(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
         let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
         let wanted = read ?? []
         for id in wanted {
-            let c = s.clip(id) ?? fail stop("There is no clip \"${id}\". ${voices_line(s)}")
-            if !is_heard(c) || c.media().is_none() { fail stop("The clip \"${id}\" plays no recording. ${voices_line(s)}") }
+            let c = s.clip(id) ?? fail stop("There is no clip \"${id}\". ${voices_line(p, s)}")
+            if files_of(voices_in(p, c)).is_empty() { fail stop("The clip \"${id}\" plays no recording. ${voices_line(p, s)}") }
         }
         all = sources_of(ask, p, s, if wanted.is_empty() { sounding(s) } else { wanted }, again)
         if all.is_empty() { fail stop("Nothing here plays a recording that can be heard. Place one first, or send \"file\" with the id of a file.") }
@@ -141,37 +141,41 @@ priv fn one_file(ask: std.json.DocNode, file: str, again: bool) -> Source fails 
     Source { file: file.clone(), plays: [part], lacks: if again { [part] } else { without_these([part], heard_of(ask, file)) }, alone: true, said: 0, beats: false }
 }
 
-/// The clips that can be heard on tracks that are not muted, in the order of time.
+/// The clips that can be heard on tracks that are not muted, compound clips among them, in the order of time.
 priv fn sounding(s: project.Scene) -> Vec<str> {
     let found: Vec<(i64, str)> = []
-    sounding_on(s.tracks.main, mut found)
-    for t in s.tracks.overlay { sounding_on(t, mut found) }
-    for t in s.tracks.audio { sounding_on(t, mut found) }
+    // Which angle of a multicam clip shows says nothing about what is heard.
+    let hides = s.angles.is_none()
+    sounding_on(s.tracks.main, hides, mut found)
+    for t in s.tracks.overlay { sounding_on(t, hides, mut found) }
+    for t in s.tracks.audio { sounding_on(t, hides, mut found) }
     found.sort_by({ a, b => a.0.cmp(b.0) })
     [x.1.clone() for x in found]
 }
 
-priv fn sounding_on(t: project.Track, mut found: Vec<(i64, str)>) {
-    if t.muted || t.hidden { return }
-    for c in t.clips { if is_heard(c) && !c.hidden && c.params.flag("muted") != Option.Some(true) { found.push((c.start.ticks, c.id.clone())) } }
+priv fn sounding_on(t: project.Track, hides: bool, mut found: Vec<(i64, str)>) {
+    if t.muted || (t.hidden && hides) { return }
+    for c in t.clips { if (is_heard(c) || !scene_in(c).is_empty()) && !c.hidden && c.params.flag("muted") != Option.Some(true) { found.push((c.start.ticks, c.id.clone())) } }
 }
 
-/// The files these clips play, in the order they are first heard. Sounds of the library are none.
+/// The files these clips play, those inside compound clips too, in the order they are first heard. Sounds of the
+/// library are none.
 priv fn sources_of(ask: std.json.DocNode, p: project.Project, s: project.Scene, clips: Vec<str>, again: bool) -> Vec<Source> {
     let out: Vec<Source> = []
     for id in clips {
         let c = s.clip(id) ?? continue
-        let file = if c.media() is .Some(own) { "${own}" } else { continue }
-        let a = c.trim_start.to_seconds()
-        let b = timeline.media_time(c, c.end()).to_seconds()
-        let part = Stretch { from: std.f64.max(std.f64.min(a, b), 0.0), to: std.f64.max(a, b) }
-        let alone = c.content is .Sound(_)
-        if out.find_index({ x => x.file == file }) is .Some(i) {
-            out[i].plays.push(part)
-            if alone { out[i].alone = true }
-        } else {
-            if file_said(ask, file).silent { continue }
-            out.push(Source { file: file.clone(), plays: [part], lacks: [], alone, said: words_known(ask, file), beats: has_beats(p, file) })
+        for v in voices_in(p, c) {
+            let file = v.file()
+            if file.is_empty() { continue }
+            let part = Stretch { from: std.f64.max(v.part.from, 0.0), to: std.f64.max(v.part.to, 0.0) }
+            let alone = v.clip.content is .Sound(_)
+            if out.find_index({ x => x.file == file }) is .Some(i) {
+                out[i].plays.push(part)
+                if alone { out[i].alone = true }
+            } else {
+                if file_said(ask, file).silent { continue }
+                out.push(Source { file: file.clone(), plays: [part], lacks: [], alone, said: words_known(ask, file), beats: has_beats(p, file) })
+            }
         }
     }
     for x in mut out {

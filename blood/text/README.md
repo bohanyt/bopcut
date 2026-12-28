@@ -19,7 +19,7 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | `text.styles` | | The names there are, the one chosen for what comes, and the `fonts` that are here |
 | `text.save` | `clip`, `name`, `default` | Keeps the look of a text under a name. `default` chooses it for new texts and captions |
 | `text.forget` | `name` | Takes a saved style away |
-| `text.caption` | `words`; `clip`, `media` or `timeline`; `count` (3), `style`, `track`, `fillers`, `replace`, `names`, a look | Captions a recording |
+| `text.caption` | `words`, or a list for each file; `clip`, `media` or `timeline`; `count` (3), `style`, `track`, `fillers`, `replace`, `names`, a look | Captions a recording |
 | `text.hear` | `clips`, or `file` with `from` and `to`; `language`, `without`, `again` | Which seconds of which files still have to be heard: `"hear":[{"media","name","from","until"}]`. With `"needs":["heard"]` the engine in the page hears them. `without` names files not to listen to |
 | `text.names` | `names`: `["Dewi Lestari","Bali"]` | How names and special words are written in every caption made from now on. The list takes the place of the old one |
 | `text.speech`, `text.heard` | see "Captions from speech" | For that engine, not for agents |
@@ -51,6 +51,8 @@ Every message may name a `scene`. `"over":true` changes what a person set, `"per
 
 A clip that plays backwards has no words: it is neither heard nor captioned.
 
+**Inside compound clips** (`voice.blood`) is heard and captioned what plays there and is not muted or hidden. The captions are in the scene the clip is in and belong to the compound clip. When two recordings speak in it, `"words"` has a list for each file: `{"clip":"box","words":{"rec":[["so",0.5,0.8]],"guest":[["yes",20.5,21]]}}`. `"media"` means only clips of the scene itself: `"alsoIn"` in the answer names compound clips that play the file too.
+
 **Words without full stops**, as some recognisers write and some people paste: twelve or more with less than one end of a sentence in forty. Then a pause of 0.3 s ends a caption, and the words between two pauses are shared out evenly, 3, 2 and 2 rather than 3, 3 and 1.
 
 **Names.** `text.names` keeps a list in `Project.data`, with a comma between two of them, and the Text tab has a field for it. Every new caption writes them like that, whatever was heard as "bali" or "dewi lestari"; signs around a word stay. Words without any capital also get the names that stand inside the sentences of the other texts of the project. Before the engine listens, `text.hear` hands it both as `names`: on 100 Indonesian sentences 148 of 170 names were right with a list of 30 and 105 without, and 85 instead of 83 of 100 words.
@@ -77,6 +79,7 @@ Different from the first editor: it hears the mix of the timeline, here each fil
 |---|---|
 | A text, its words, size and place | `style_tests` "a title in one message" |
 | Font, color, alignment, background, outline, glow, shadow, line height | `style_tests` "every short name of a look" |
+| A second outline, boxes around lines and words, words that pop in, the size of the word being said, space between words, the widest line | `panel_tests` "a second outline", "an outline in pixels", "boxes around lines" |
 | A font that is not here is named, with what is drawn instead | `fonts_tests` |
 | Styles with a name | `style_tests` "a style by its name", "a look is saved under a name", "saved styles stay", "a style from before" |
 | What a person set stays | `style_tests` "what a person set", "a person's own change"; `retime_tests` "captions that are locked"; `template_tests` "what a person filled in" |
@@ -84,6 +87,7 @@ Different from the first editor: it hears the mix of the timeline, here each fil
 | Words of a trimmed or faster clip | `caption_tests` "times are seconds of the file" |
 | Captions follow a move, a cut and a speed | `caption_tests` "captions follow their recording" |
 | Only what clips play is heard, once; faster clips | `hear_tests` "only what the clips play", "a clip played faster" |
+| What is said inside compound clips: heard, captioned where it shows, one press | `voice_tests` |
 | Captions leave music out (#2266), a person's choice | `hear_tests` "music with its beats found", "what is muted" |
 | Captions only where somebody speaks (#2272) | `speech_tests` "speech is found between music", "silence is not asked about", "what the model can't be asked", "a word that the pieces cut in two" |
 | Long recordings in parts, no word twice or cut | `speech_tests` "long speech is cut", "a word belongs to the part" |
@@ -120,7 +124,6 @@ Not in this package:
 |---|---|
 | Typing sound (#2268, #2278) | It makes sound files. This package has no files |
 | Hearing itself, and where the model comes from | `web/speech/` and `server/models.js` |
-| Words that are said inside a compound clip | `text.caption` captions the clips of one scene; open the compound clip |
 | A list of names for the recogniser | `text.fix` puts them right after |
 | Snap to words (#2265) | `timeline` has it (`snap.blood`) |
 | Turned text (#2261), how letters look | `picture` and the player |

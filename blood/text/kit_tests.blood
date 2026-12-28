@@ -88,6 +88,27 @@ priv fn persons(mut c: project.Client, id: str, field: str) -> bool { act(mut c,
 
 priv const TALK: str = r#"[{"text":"Halo","start":0.5,"end":0.8},{"text":"semua,","start":0.8,"end":1.2},{"text":"apa","start":1.3,"end":1.5},{"text":"kabar","start":1.5,"end":1.9},{"text":"hari","start":1.9,"end":2.2},{"text":"ini?","start":2.2,"end":2.6},{"text":"Oke.","start":4,"end":4.2}]"#
 
+/// The compound clip "box", from 10 to 14 s, plays its scene "inside" from 1 to 5 s. There "a" says the first 3 s of
+/// the file "rec", and "b" says the file "guest" from 20 s on after that.
+priv fn boxed() -> project.Client {
+    let a = project.Clip { id: "a", content: .Sound("rec"), start: tempo.Time.ZERO, duration: tempo.Time.seconds(3.0) }
+    let b = project.Clip { id: "b", content: .Sound("guest"), start: tempo.Time.seconds(3.0), duration: tempo.Time.seconds(5.0), trim_start: tempo.Time.seconds(20.0) }
+    let first = project.Track { id: "host", kind: .Audio, clips: [move a] }
+    let second = project.Track { id: "other", kind: .Audio, clips: [move b] }
+    let empty = project.Track { id: "inner", kind: .Video }
+    let inside = project.Scene { id: "inside", is_main: false, kind: .Some("compound"), tracks: project.Tracks { main: move empty, audio: [move first, move second] } }
+    let held = project.Clip { id: "box", content: .Compound { scene: "inside", angle: .None }, start: tempo.Time.seconds(10.0), duration: tempo.Time.seconds(4.0), trim_start: tempo.Time.seconds(1.0) }
+    let main = project.Track { id: "main", kind: .Video, clips: [move held] }
+    project.Client.alone(project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1080.0, height: 1920.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: move main } }, move inside]
+    })
+}
+
+/// What is said in the two files of `boxed`.
+priv const TWO_VOICES: str = r#""words":{"rec":[["Halo",0.5,0.8,0.9],["semua,",1.2,1.6,0.3],["apa?",2,2.4,0.9]],"guest":[["Baik.",20.5,21,0.2],["Jauh.",30,31,0.9]],"else":[["no",1,2]]}"#
+
 /// A tall project with the captions of `TALK`: cap-1, cap-2 and cap-3.
 priv fn captioned() -> project.Client {
     let c = tall()
