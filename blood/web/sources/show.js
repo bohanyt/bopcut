@@ -181,6 +181,8 @@ export class Show {
 	#playing = 0;
 	#runs = 0;
 	#looked = -1;
+	/** The last frame of the film whose clips were opened ahead of time. */
+	#lookedTo = -1;
 	#wants = 0;
 	#stale = true;
 	#noted = 0;
@@ -325,7 +327,7 @@ export class Show {
 		this.#mix.stop();
 		this.#playing = run;
 		this.#seconds = momentOf(seconds);
-		this.#looked = -1;
+		this.#lookAnew();
 		this.#quality.begin();
 		this.#draw(this.#fit());
 		this.#look(this.#seconds);
@@ -465,6 +467,7 @@ export class Show {
 			this.#player.fresh();
 			this.#aheadReader = new Reader();
 			lastRoom.delete(film);
+			this.#lookAnew();
 		}
 		const isNew = filled(film, this.#room, framesAt(film, tickOf(film, this.#seconds)));
 		if (isNew === null || (!isNew && !always && !this.#stale)) return false;
@@ -481,8 +484,20 @@ export class Show {
 	#look(now) {
 		this.#looked = now;
 		const film = this.#film;
-		const at = now + SOON;
-		if (at >= film.seconds) return;
-		if (filled(film, this.#ahead, framesAt(film, tickOf(film, at)))) this.#sources.warm(this.#aheadReader.read(film.wasm.memory.buffer, this.#ahead.at), 2 * LOOK * SECOND);
+		const fps = film.fps || 30;
+		// Every frame up to there is looked at once: so a clip is met where it begins, also one that begins soon after
+		// the start or after an edit, and is opened at the frame it is going to show first.
+		const last = Math.min(Math.floor((now + SOON) * fps), Math.ceil(film.seconds * fps) - 1);
+		for (let i = Math.max(this.#lookedTo + 1, Math.ceil(now * fps)); i <= last; i++) {
+			this.#lookedTo = i;
+			if (filled(film, this.#ahead, framesAt(film, tickOf(film, i / fps)))) this.#sources.warm(this.#aheadReader.read(film.wasm.memory.buffer, this.#ahead.at), SECOND / fps);
+		}
+	}
+
+	/** Clips stand elsewhere now, or it goes on from elsewhere: what comes is looked for afresh. */
+	#lookAnew() {
+		this.#looked = -1;
+		this.#lookedTo = -1;
+		this.#sources.cool();
 	}
 }

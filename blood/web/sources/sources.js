@@ -127,6 +127,11 @@ export class Sources {
 		return null;
 	}
 
+	/** What was opened for later may be needed at another place of its file now. */
+	cool() {
+		this.videos.cool();
+	}
+
 	/**
 	 * Opens what a frame of a moment ahead shows, so that a cut does not wait for its video. `early` are the ticks
 	 * its clips may already have run by then.

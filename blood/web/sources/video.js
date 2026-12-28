@@ -146,7 +146,7 @@ export class Videos {
 		const t = Math.max(0, ticks / SECOND);
 		let reader = this.#readers.get(key);
 		if (reader) {
-			if (reader.isWarm || this.#pass - reader.pass < 2 || (t >= reader.want && t < reader.want + JUMP / 2)) return;
+			if (reader.isWarm || reader.pass === this.#pass || (t >= reader.want && t < reader.want + JUMP / 2)) return;
 			reader.back = false;
 			reader.last = null;
 		} else {
@@ -160,6 +160,11 @@ export class Videos {
 		reader.pass = this.#pass;
 		if (reader.file.state === "open") this.#serve(reader);
 		else if (reader.file.state === "plain") this.#servePlain(reader);
+	}
+
+	/** Clips were moved: a decoder that was opened for one that comes soon may have to go elsewhere. */
+	cool() {
+		for (const reader of this.#readers.values()) reader.isWarm = false;
 	}
 
 	/** A file has other bytes, or is there now: it is opened again when it is asked for. */
