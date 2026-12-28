@@ -1,0 +1,189 @@
+/// The face of a character: mouths, brows and eyes that wait inside its head and come out. Each part is out when its z is
+/// `OUT`, and holds until the next change.
+namespace model
+
+priv const OUT: f64 = 0.0625
+
+/// The parts of the face of a blocky character, for a model nobody has looked into.
+priv const BLOCKY: [str; 7] = ["Mouth", "Mouth_Happy", "Mouth_Sad", "Mouth_O", "Eyelids", "BrowR", "BrowL"]
+
+/// A feeling: the mouths and eyes it can have, the first that is there, and how its brows are turned (the right one).
+priv struct Feeling { name: str, mouths: str, eyes: str, brow: f64 }
+
+priv const FEELINGS: [Feeling; 7] = [
+    Feeling { name: "neutral", mouths: "", eyes: "", brow: 0.0 },
+    Feeling { name: "happy", mouths: "Happy Laugh Grin Smile", eyes: "happy", brow: 4.0 },
+    Feeling { name: "sad", mouths: "Sad Frown", eyes: "sad", brow: 15.0 },
+    Feeling { name: "angry", mouths: "Angry Sad Frown", eyes: "angry", brow: -18.0 },
+    Feeling { name: "surprised", mouths: "O Open Gasp", eyes: "wide", brow: 6.0 },
+    Feeling { name: "worried", mouths: "Worried Sad Wavy", eyes: "sad", brow: 11.0 },
+    Feeling { name: "smug", mouths: "Smirk Grin Happy Smile", eyes: "sleepy", brow: -7.0 },
+]
+
+priv const FACE_FORM: str = "Send \"face\" with one of: neutral, happy, sad, angry, surprised, worried, smug."
+
+priv fn face_parts(c: project.Clip) -> Vec<str> {
+    if file_of(c) is .Some(f) { return f.parts.clone() }
+    [x.clone() for x in BLOCKY]
+}
+
+/// What comes after "Mouth_" or "EyeR_" in the names of the parts.
+priv fn looks_after(parts: Vec<str>, start: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in parts { if x.starts_with(start) && x.len() > start.len() { out.push(x[start.len()..].clone()) } }
+    out
+}
+
+/// What one part of the face is to be: a number or a switch.
+priv struct Worn { key: str, to: project.Value }
+
+/// The settings of a whole face as it is to be worn, those too that go back to how they were made.
+priv fn worn(ask: std.json.DocNode, c: project.Clip) -> Vec<Worn> fails { animation.Stop } {
+    let parts = face_parts(c)
+    let name = (animation.field_text(ask, "face")? ?? "").lower()
+    let mouths = looks_after(parts, "Mouth_")
+    // One that always smiles has this mouth on it, and the others wait.
+    let rest = if mouths.contains("Smile") && parts.contains("EyeR") { "Smile" } else { "" }
+    let mouth: Option<str> = .None
+    let eyes = [".", "."]
+    let brow: Option<f64> = .None
+    if !name.is_empty() {
+        if FEELINGS.find_index({ x => x.name == name }) is .Some(i) {
+            let f = FEELINGS[i].clone()
+            mouth = .Some(rest.clone())
+            for x in std.text.split_whitespace(f.mouths) {
+                if !mouths.contains(x) { continue }
+                mouth = .Some(x.clone())
+                break
+            }
+            for side in 0..2 {
+                eyes[side] = ""
+                if !f.eyes.is_empty() && parts.contains("Eye${SIDES[side]}_${f.eyes}") { eyes[side] = f.eyes.clone() }
+            }
+            brow = .Some(f.brow)
+        } else {
+            mouth = .Some(one_of(name, mouths) ?? fail animation.stop("There is no face \"${name}\". ${FACE_FORM}${if mouths.is_empty() { "" } else { " Or a mouth of this model: ${std.text.join(mouths, ", ")}." }}"))
+        }
+    }
+    if animation.field_text(ask, "mouth")? is .Some(sent) { mouth = .Some(one_of(sent, mouths) ?? fail animation.stop("\"${called(c)}\" has no mouth \"${sent}\". It has: ${if mouths.is_empty() { "none that can change" } else { std.text.join(mouths, ", ") }}.")) }
+    let fields: Vec<(str, u64)> = [("eyes", 2), ("eyeR", 0), ("eyeL", 1)]
+    for (field, side) in fields {
+        let sent = animation.field_text(ask, field)? ?? continue
+        for n in 0..2 {
+            if side != 2 && side != n { continue }
+            let have = looks_after(parts, "Eye${SIDES[n]}_")
+            if sent == "open" { eyes[n] = "" } else { eyes[n] = one_of(sent, have) ?? fail animation.stop("\"${called(c)}\" has no eyes \"${sent}\". It has: ${if have.is_empty() { "one pair that stays as it is" } else { "open, ${std.text.join(have, ", ")}" }}.") }
+        }
+    }
+    let out: Vec<Worn> = []
+    if mouth is .Some(m) {
+        for x in mouths {
+            if x == rest && !rest.is_empty() { out.push(Worn { key: "part.Mouth_${x}.visible", to: .Flag(x == m) }) } else { out.push(Worn { key: "part.Mouth_${x}.positionZ", to: .Number(if x == m { OUT } else { 0.0 }) }) }
+        }
+    }
+    for n in 0..2 {
+        if eyes[n] == "." { continue }
+        let side = SIDES[n]
+        let have = looks_after(parts, "Eye${side}_")
+        if have.is_empty() { continue }
+        out.push(Worn { key: "part.Eye${side}.visible", to: .Flag(eyes[n].is_empty()) })
+        if parts.contains("Pupil${side}") { out.push(Worn { key: "part.Pupil${side}.visible", to: .Flag(eyes[n].is_empty()) }) }
+        for x in have {
+            out.push(Worn { key: "part.Eye${side}_${x}.positionZ", to: .Number(if x == eyes[n] { OUT } else { 0.0 }) })
+            if parts.contains("Pupil${side}_${x}") {
+                out.push(Worn { key: "part.Pupil${side}_${x}.positionZ", to: .Number(if x == eyes[n] { OUT } else { 0.0 }) })
+                out.push(Worn { key: "part.Pupil${side}_${x}.visible", to: .Flag(x == eyes[n]) })
+            }
+        }
+    }
+    if brow is .Some(turn) {
+        for n in 0..2 {
+            let own = if n == 0 { turn } else { 0.0 - turn }
+            // Brows of a blocky head wait inside it as well.
+            if parts.contains("Brow${SIDES[n]}") {
+                out.push(Worn { key: "part.Brow${SIDES[n]}.positionZ", to: .Number(if turn == 0.0 { 0.0 } else { OUT }) })
+                out.push(Worn { key: "part.Brow${SIDES[n]}.rotationZ", to: .Number(own) })
+            }
+            if parts.contains("Eyebrow${SIDES[n]}") { out.push(Worn { key: "part.Eyebrow${SIDES[n]}.rotationZ", to: .Number(own) }) }
+        }
+    }
+    if animation.field_text(ask, "extra")? is .Some(sent) {
+        let have = looks_after(parts, "Extra_")
+        let x = one_of(sent, have) ?? fail animation.stop("\"${called(c)}\" has no extra \"${sent}\". It has: ${if have.is_empty() { "none" } else { std.text.join(have, ", ") }}.")
+        out.push(Worn { key: "part.Extra_${x}.positionZ", to: .Number(if animation.flag_in(ask, "on")? ?? true { OUT } else { 0.0 }) })
+    }
+    out
+}
+
+priv const SIDES: [str; 2] = ["R", "L"]
+
+/// The name as it is spelled in the list, however it was sent.
+priv fn one_of(sent: str, have: Vec<str>) -> Option<str> {
+    let name = std.text.strip_prefix(sent, "Mouth_") ?? sent.clone()
+    for x in have { if x.lower() == name.lower() { return .Some(x.clone()) } }
+    .None
+}
+
+/// Changes the face from a moment on, until the next change of it, or for "seconds".
+priv fn face(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "clip face mouth eyes eyeR eyeL extra on at seconds")?
+    let at = spot_of(ask, p, "clip")?
+    need_free(p, at)?
+    let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
+    let old = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
+    need_model(old)?
+    let new = old.to_owned()
+    take_file(ask, mut new)?
+    let all = worn(ask, new)?
+    if all.is_empty() {
+        if feature.has(ask, "face") || feature.has(ask, "mouth") { fail animation.stop("The model of \"${called(new)}\" has no face that can change: no part \"Mouth_...\", \"BrowR\" or \"EyeR_...\". model.read lists its parts.") }
+        fail animation.stop("${FACE_FORM} Or \"mouth\", \"eyes\", \"eyeR\", \"eyeL\", \"extra\" one by one.")
+    }
+    let from = animation.number_in(ask, "at", 0.0, 1000000.0)?
+    let long = animation.number_in(ask, "seconds", 0.02, 1000000.0)?
+    if from.is_none() && long.is_none() {
+        for x in all {
+            new.animations.retain({ a => a.path != x.key })
+            new.params.set(x.key, x.to.clone())
+        }
+        return changed(ask, p, "Face", at.scene, old, new)?
+    }
+    let start = animation.time_in(new, from ?? 0.0)?
+    let end: Option<tempo.Time> = if long is .Some(x) { .Some(start.add(tempo.Time.seconds(x))) } else { next_change(new, all, start) }
+    for x in all { wear(mut new, x, start, end)? }
+    changed(ask, p, "Face", at.scene, old, new)?
+}
+
+/// When any of these settings changes next after `start`.
+priv fn next_change(c: project.Clip, all: Vec<Worn>, start: tempo.Time) -> Option<tempo.Time> {
+    let out: Option<tempo.Time> = .None
+    for a in c.animations {
+        if !all.any({ x => x.key == a.path }) { continue }
+        let .One(channel) = a.channels else { continue }
+        for k in channel.keys { if k.time > start && (out.is_none() || k.time < (out ?? start)) { out = .Some(k.time) } }
+    }
+    out
+}
+
+/// Gives the setting a value from `start` to `end`, and after that the one it had there. It jumps at both.
+priv fn wear(mut c: project.Clip, x: Worn, start: tempo.Time, end: Option<tempo.Time>) fails { animation.Stop } {
+    let set = setting_for(c, x.key) ?? return
+    let rest = if c.params.get_view(x.key) is .Some(own) { own.to_owned() } else { set.rest.clone() }
+    let rows = take_rows(mut c, set, rest)
+    let channel = rows[0].channel.clone()
+    let after = worn_at(channel, rest, end ?? start)
+    if start > tempo.Time.ZERO && !channel.keys.any({ k => k.time < start }) { put_key(mut channel.keys, c.id, set.path, tempo.Time.ZERO, worn_at(channel, rest, tempo.Time.ZERO)) }
+    channel.keys.retain({ k => k.time < start || (if end is .Some(e) { k.time >= e } else { false }) })
+    put_key(mut channel.keys, c.id, set.path, start, x.to)
+    if end is .Some(e) { if e < c.duration { put_key(mut channel.keys, c.id, set.path, e, after) } }
+    if set.rest is .Number(_) { for i in 0..channel.keys.len() { straight(mut channel.keys, i, "step") } }
+    c.animations.push(project.Animation { path: set.path.clone(), channels: .One(move channel) })
+}
+
+/// The value of a setting that jumps.
+priv fn worn_at(channel: project.Channel, rest: project.Value, time: tempo.Time) -> project.Value {
+    let out = rest.clone()
+    if !channel.keys.is_empty() { out = channel.keys[0].value.clone() }
+    for k in channel.keys { if k.time <= time { out = k.value.clone() } }
+    out
+}

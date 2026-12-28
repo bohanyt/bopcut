@@ -1,0 +1,370 @@
+/// The Text tab: what stands in it, in the order of reading. In the bin it makes texts and captions, in the settings it
+/// shows the selected ones. `press.blood` does what a press or a typed value asks for.
+namespace text
+
+/// The parts of a panel, and the language of their labels.
+priv struct Sheet { rows: Vec<str>, id: bool }
+
+/// The label in the language of the page.
+fn Sheet.say(sheet: Sheet, en: str, id: str) -> str { if sheet.id { id.clone() } else { en.clone() } }
+
+fn Sheet.put(mut sheet: Sheet, kind: str, key: str, label: str, move more: feature.Values) {
+    let v = feature.Values.new()
+    v.text("kind", kind)
+    v.text("key", key)
+    v.text("label", label)
+    let rest = more.done()
+    let first = v.done()
+    sheet.rows.push(if rest.is_empty() { first } else { "${first[0..first.len() - 1]},${rest[1..]}" })
+}
+
+priv fn with_side(side: str) -> feature.Values {
+    let v = feature.Values.new()
+    if !side.is_empty() { v.text("side", side) }
+    v
+}
+
+fn Sheet.title(mut sheet: Sheet, key: str, en: str, id: str) {
+    let label = sheet.say(en, id)
+    sheet.put("text", key, label, with_side("title"))
+}
+
+fn Sheet.button(mut sheet: Sheet, key: str, label: str, on: bool) {
+    let v = feature.Values.new()
+    if !on { v.flag("on", false) }
+    sheet.put("button", key, label, move v)
+}
+
+/// One of several of which some hold.
+fn Sheet.pick(mut sheet: Sheet, key: str, label: str, holds: bool) { sheet.put("button", key, label, with_side(if holds { "now" } else { "" })) }
+
+fn Sheet.toggle(mut sheet: Sheet, key: str, label: str, on: bool) { sheet.put("switch", key, label, with_side(if on { "on" } else { "" })) }
+
+/// `none`: it can be switched off, and an empty color is off.
+fn Sheet.color(mut sheet: Sheet, key: str, label: str, now: str, none: bool) {
+    let v = feature.Values.new()
+    v.text("side", now)
+    if none { v.flag("none", true) }
+    sheet.put("color", key, label, move v)
+}
+
+/// A slider. Without a number the selected texts differ.
+fn Sheet.number(mut sheet: Sheet, key: str, label: str, now: Option<f64>, slider: Slider) {
+    let v = feature.Values.new()
+    v.text("side", if now is .Some(x) { num(x) } else { "" })
+    v.number("least", slider.least)
+    v.number("most", slider.most)
+    v.number("step", slider.step)
+    if !slider.unit.is_empty() { v.text("unit", slider.unit) }
+    sheet.put("number", key, label, move v)
+}
+
+fn Sheet.choice(mut sheet: Sheet, key: str, label: str, now: str, items: Vec<Item>, fonts: bool) {
+    let v = feature.Values.new()
+    v.text("side", now)
+    if fonts { v.flag("font", true) }
+    let rows: Vec<str> = []
+    for x in items {
+        let one = feature.Values.new()
+        one.text("key", x.key)
+        one.text("label", if sheet.id { x.id } else { x.en })
+        rows.push(one.done())
+    }
+    v.json("items", "[${std.text.join(rows, ",")}]")
+    sheet.put("choice", key, label, move v)
+}
+
+priv struct Item { key: str, en: str, id: str }
+
+/// What a slider goes through, and by how much. Typed numbers are held to it.
+priv struct Slider { key: str, least: f64, most: f64, step: f64, unit: str = "", scale: f64 = 1.0, setting: str }
+
+/// The sliders of a look. `scale` is how many of the panel's units one of the setting is.
+priv const SLIDERS: [Slider; 11] = [
+    Slider { key: "size", least: 1.0, most: 40.0, step: 0.5, setting: "fontSize" },
+    Slider { key: "outlineWidth", least: 0.0, most: 50.0, step: 1.0, unit: "%", scale: 100.0, setting: "stroke.inner.width" },
+    Slider { key: "radius", least: 0.0, most: 100.0, step: 1.0, unit: "%", setting: "background.cornerRadius" },
+    Slider { key: "spacing", least: -20.0, most: 60.0, step: 1.0, setting: "letterSpacing" },
+    Slider { key: "lineHeight", least: 0.6, most: 3.0, step: 0.05, setting: "lineHeight" },
+    Slider { key: "opacity", least: 0.0, most: 100.0, step: 1.0, unit: "%", scale: 100.0, setting: "opacity" },
+    Slider { key: "importantSize", least: 100.0, most: 300.0, step: 5.0, unit: "%", scale: 100.0, setting: "caption.highlightScale" },
+    Slider { key: "inTime", least: 0.0, most: 5.0, step: 0.1, unit: "s", setting: "animation.inDuration" },
+    Slider { key: "outTime", least: 0.0, most: 5.0, step: 0.1, unit: "s", setting: "animation.outDuration" },
+    Slider { key: "x", least: -2000.0, most: 2000.0, step: 1.0, unit: "px", setting: "transform.positionX" },
+    Slider { key: "y", least: -2000.0, most: 2000.0, step: 1.0, unit: "px", setting: "transform.positionY" },
+]
+
+priv const COUNT: Slider = Slider { key: "count", least: 1.0, most: 12.0, step: 1.0, setting: "" }
+
+/// The fonts of the list. A text can have any other: the panel takes its name as well.
+priv const FONTS: [str; 10] = ["Montserrat", "Anton", "Bebas Neue", "Poppins", "Roboto", "Oswald", "Bangers", "Arial", "Impact", "Comic Sans MS"]
+
+/// What the panel shows: the bin, or the settings of the selected texts. Those are empty when no text is selected.
+priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let sheet = Sheet { rows: [], id: (field_text(ask, "lang")? ?? "en") == "id" }
+    let ids = picked(ask, s)?
+    if (field_text(ask, "place")? ?? "bin") == "settings" { if !ids.is_empty() { settings_sheet(mut sheet, p, s, ids) } } else { bin_sheet(mut sheet, p, s) }
+    let v = feature.Values.new()
+    v.json("parts", "[${std.text.join(sheet.rows, ",")}]")
+    feature.says(v)
+}
+
+/// The selected clips that are texts, in the order of time.
+priv fn picked(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop } {
+    let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
+    let ids = read ?? []
+    in_time(s, { c => is_text(c) && ids.contains(c.id) })
+}
+
+priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene) {
+    let add = sheet.say("Add text", "Tambah teks")
+    let title = sheet.say("Add title", "Tambah judul")
+    sheet.button("add", add, true)
+    sheet.button("title", title, true)
+    sheet.title("captions", "Captions from speech", "Caption dari ucapan")
+    let has = !in_time(s, { c => is_caption(c) }).is_empty()
+    let make = if has { sheet.say("Make captions again", "Buat ulang caption") } else { sheet.say("Add captions", "Buat caption") }
+    sheet.button("caption", make, !in_time(s, { c => is_heard(c) && !c.hidden }).is_empty())
+    if has { count_part(mut sheet, s, in_time(s, { c => is_caption(c) })) }
+    sheet.title("styles", "Text styles", "Gaya teks")
+    style_parts(mut sheet, p, "")
+    let more = sheet.say("Templates and more", "Template dan lainnya")
+    sheet.put("more", "more", more, feature.Values.new())
+    for d in DESIGNS { sheet.button("template:${d.id}", titled(d.id.replace("-", " ")), true) }
+    if has {
+        let fillers = sheet.say("Take out \"umm\"", "Buang kata \"eh\"")
+        sheet.button("fillers", fillers, true)
+    }
+    for name in saved_names(p) {
+        let label = sheet.say("Delete style ${name}", "Hapus gaya ${name}")
+        sheet.button("forget:${name}", label, true)
+    }
+    sheet.put("end", "end", "", feature.Values.new())
+}
+
+priv fn count_part(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
+    let most: u64 = 0
+    for id in ids { if s.clip(id) is .Some(c) { most = std.num.max(most, shown_words(c).len()) } }
+    if most == 0 { return }
+    let label = sheet.say("Words per caption", "Kata per caption")
+    sheet.number("count", label, .Some(most.to_f64()), COUNT)
+}
+
+/// A tile for each style, those of the person first. `worn` is the one the text has.
+priv fn style_parts(mut sheet: Sheet, p: project.Project, worn: str) {
+    for name in all_styles(p) {
+        let look = if saved_style(p, name) is .Some(own) { own } else { starter(name) ?? project.Params.new() }
+        let v = with_side(if worn == name { "now" } else { "" })
+        v.json("look", look_drawn(look))
+        // Two words, since the second one is drawn as the one that is said.
+        let label = if name.trim().contains(" ") { name.clone() } else { sheet.say("${name} text", "Teks ${name}") }
+        sheet.put("sample", "style:${name}", label, move v)
+    }
+}
+
+/// A look as the page draws a line in it. What it has not is left out.
+priv fn look_drawn(look: project.Params) -> str {
+    let v = feature.Values.new()
+    if look.text("fontFamily") is .Some(font) { v.text("font", font) }
+    v.text("color", look.text("color") ?? "#ffffff")
+    if (look.text("fontWeight") ?? "") == "bold" { v.flag("bold", true) }
+    if (look.text("textCase") ?? "") == "upper" { v.flag("upper", true) }
+    let wide = look.number("stroke.inner.width") ?? 0.0
+    if wide > 0.0 {
+        v.text("outline", look.text("stroke.inner.color") ?? "#000000")
+        v.number("outlineWidth", wide)
+    }
+    if look.flag("background.enabled") ?? false {
+        v.text("background", look.text("background.color") ?? "#000000")
+        v.number("radius", look.number("background.cornerRadius") ?? 0.0)
+    }
+    if (look.number("shadow.opacity") ?? 0.0) > 0.0 { v.text("shadow", look.text("shadow.color") ?? "#000000") }
+    if look.flag("caption.activeEnabled") ?? false { v.text("spoken", look.text("caption.activeColor") ?? "#ffff00") }
+    if look.text("caption.highlightColor") is .Some(color) { v.text("important", color) }
+    v.done()
+}
+
+/// The value a text has for a setting, also when nobody set it.
+priv fn value_of(c: project.Clip, key: str) -> project.Value {
+    if c.params.get_view(key) is .Some(own) { return own.to_owned() }
+    let setting = setting_of(key) ?? return .Text("")
+    setting.rest.clone()
+}
+
+priv fn word_of(c: project.Clip, key: str) -> str { value_of(c, key).text() ?? "" }
+priv fn is_set(c: project.Clip, key: str) -> bool { if value_of(c, key) is .Flag(on) { on } else { false } }
+priv fn amount_of(c: project.Clip, key: str) -> f64 { value_of(c, key).number() ?? 0.0 }
+
+/// The number all these texts have.
+priv fn amount_in(s: project.Scene, ids: Vec<str>, key: str) -> Option<f64> {
+    let out: Option<f64> = .None
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let x = amount_of(c, key)
+        if out is .Some(was) { if was != x { return .None } }
+        out = .Some(x)
+    }
+    out
+}
+
+/// A slider of `SLIDERS` for these texts.
+priv fn slider_part(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, key: str, en: str, id: str) {
+    let i = SLIDERS.find_index({ r => r.key == key }) ?? return
+    let now: Option<f64> = if amount_in(s, ids, SLIDERS[i].setting) is .Some(x) { .Some(x * SLIDERS[i].scale) } else { .None }
+    let label = sheet.say(en, id)
+    sheet.number(key, label, now, SLIDERS[i])
+}
+
+/// The shadow of a text is below it, a glow right behind it.
+priv fn has_shadow(c: project.Clip, below: bool) -> bool {
+    let down = amount_of(c, "shadow.offsetY") != 0.0 || amount_of(c, "shadow.offsetX") != 0.0
+    amount_of(c, "shadow.opacity") > 0.0 && down == below
+}
+
+priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>) {
+    let c = s.clip(ids[0]) ?? return
+    let spoken = is_caption(c)
+    let frame = frame_of(p, s)
+    if ids.len() == 1 {
+        let label = sheet.say("Text", "Teks")
+        let v = feature.Values.new()
+        v.text("side", words_text(c))
+        sheet.put("lines", "words", label, move v)
+        word_parts(mut sheet, c)
+    }
+    if spoken && !is_alone(c) && others_of(s, ids).len() > ids.len() {
+        let hint = sheet.say("The look counts for all captions", "Tampilan berlaku untuk semua caption")
+        sheet.put("text", "reach", hint, with_side("quiet"))
+    }
+    let font = word_of(c, "fontFamily")
+    let fonts = [Item { key: name.clone(), en: name.clone(), id: name.clone() } for name in FONTS]
+    if !FONTS.any({ name => name == font }) { fonts.insert(0, Item { key: font.clone(), en: font.clone(), id: font.clone() }) catch { NotFound => {} } }
+    sheet.choice("font", sheet.say("Text font", "Font teks"), font, fonts, true)
+    slider_part(mut sheet, s, ids, "size", "Text size", "Ukuran teks")
+    let color = sheet.say("Text color", "Warna teks")
+    sheet.color("color", color, word_of(c, "color"), false)
+    if spoken {
+        let important = sheet.say("Important words", "Kata penting")
+        sheet.color("important", important, word_of(c, "caption.highlightColor"), false)
+        count_part(mut sheet, s, others_of(s, ids))
+    }
+    sheet.title("place", "Place in the frame", "Posisi di layar")
+    let y = amount_of(c, DOWN)
+    for spot in SPOTS {
+        let label = if sheet.id { spot.id } else { spot.en }
+        sheet.pick("place:${spot.key}", label, (y - spot_down(c, spot.key, frame)).abs() <= 1.0)
+    }
+    sheet.title("styles", "Text styles", "Gaya teks")
+    style_parts(mut sheet, p, c.params.text(WORN) ?? "")
+    sheet.title("animation", "How it comes and goes", "Cara muncul dan hilang")
+    let comes = sheet.say("In", "Masuk")
+    sheet.choice("in", comes, word_of(c, "animation.in"), ways("animation.in"), false)
+    let goes = sheet.say("Out", "Keluar")
+    sheet.choice("out", goes, word_of(c, "animation.out"), ways("animation.out"), false)
+    let more = sheet.say("More settings", "Setelan lainnya")
+    sheet.put("more", "more", more, feature.Values.new())
+    more_parts(mut sheet, s, ids, c, spoken)
+    sheet.put("end", "end", "", feature.Values.new())
+}
+
+/// The words of a caption, each to be marked as one that matters.
+priv fn word_parts(mut sheet: Sheet, c: project.Clip) {
+    let .Text(.Some(caption)) = c.content else { return }
+    if caption.words.is_empty() || caption.words.len() > 40 { return }
+    let hint = sheet.say("Press the words that matter", "Tekan kata yang penting")
+    sheet.put("text", "mark", hint, with_side("quiet"))
+    for i in 0..caption.words.len() { sheet.pick("word:${i + 1}", caption.words[i].text, caption.words[i].highlight) }
+}
+
+priv fn more_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project.Clip, spoken: bool) {
+    let bold = sheet.say("Bold letters", "Huruf tebal")
+    let italic = sheet.say("Italic letters", "Huruf miring")
+    let line = sheet.say("Underlined", "Garis bawah")
+    let upper = sheet.say("Capitals", "Huruf besar")
+    sheet.toggle("bold", bold, word_of(c, "fontWeight") == "bold")
+    sheet.toggle("italic", italic, word_of(c, "fontStyle") == "italic")
+    sheet.toggle("underline", line, word_of(c, "textDecoration") == "underline")
+    sheet.toggle("upper", upper, word_of(c, "textCase") == "upper")
+    let align = sheet.say("Lines are", "Perataan")
+    sheet.choice("align", align, word_of(c, "textAlign"), [Item { key: "left", en: "To the left", id: "Rata kiri" }, Item { key: "center", en: "In the middle", id: "Rata tengah" }, Item { key: "right", en: "To the right", id: "Rata kanan" }], false)
+    let outline = sheet.say("Outline", "Garis tepi")
+    sheet.color("outline", outline, if amount_of(c, "stroke.inner.width") > 0.0 { word_of(c, "stroke.inner.color") } else { "" }, true)
+    slider_part(mut sheet, s, ids, "outlineWidth", "Outline width", "Tebal garis tepi")
+    let behind = sheet.say("Box behind", "Kotak di belakang")
+    sheet.color("background", behind, if is_set(c, "background.enabled") { word_of(c, "background.color") } else { "" }, true)
+    slider_part(mut sheet, s, ids, "radius", "Round corners", "Sudut bulat")
+    let shadow = sheet.say("Shadow", "Bayangan")
+    sheet.color("shadow", shadow, if has_shadow(c, true) { word_of(c, "shadow.color") } else { "" }, true)
+    let glow = sheet.say("Glow", "Cahaya")
+    sheet.color("glow", glow, if has_shadow(c, false) { word_of(c, "shadow.color") } else { "" }, true)
+    if spoken {
+        let voiced = sheet.say("Word being said", "Kata yang diucapkan")
+        sheet.color("spoken", voiced, if is_set(c, "caption.activeEnabled") { word_of(c, "caption.activeColor") } else { "" }, true)
+        slider_part(mut sheet, s, ids, "importantSize", "Size of important words", "Ukuran kata penting")
+        let reveal = sheet.say("Words come in one by one", "Kata muncul satu per satu")
+        sheet.toggle("reveal", reveal, is_set(c, "caption.reveal"))
+    }
+    slider_part(mut sheet, s, ids, "spacing", "Space between letters", "Jarak huruf")
+    slider_part(mut sheet, s, ids, "lineHeight", "Space between lines", "Jarak baris")
+    slider_part(mut sheet, s, ids, "opacity", "How solid", "Kepekatan")
+    slider_part(mut sheet, s, ids, "x", "Left and right", "Kiri kanan")
+    slider_part(mut sheet, s, ids, "y", "Up and down", "Atas bawah")
+    if word_of(c, "animation.in") != "none" { slider_part(mut sheet, s, ids, "inTime", "In takes", "Lama masuk") }
+    if word_of(c, "animation.out") != "none" { slider_part(mut sheet, s, ids, "outTime", "Out takes", "Lama keluar") }
+    let other = sheet.say("Another font", "Font lain")
+    let v = feature.Values.new()
+    v.text("side", "")
+    sheet.put("field", "otherFont", other, move v)
+    if spoken {
+        let alone = sheet.say("Change only this caption", "Ubah caption ini saja")
+        sheet.toggle("alone", alone, is_alone(c))
+    }
+    if ids.len() == 1 {
+        if spoken {
+            let split = sheet.say("Split at the playhead", "Bagi di playhead")
+            let merge = sheet.say("Join with the next", "Gabung dengan berikutnya")
+            sheet.button("split", split, shown_words(c).len() > 1)
+            sheet.button("merge", merge, true)
+        }
+        let save = sheet.say("Save style as", "Simpan gaya sebagai")
+        let v = feature.Values.new()
+        v.text("side", "")
+        sheet.put("field", "save", save, move v)
+    }
+}
+
+/// Set on a caption that a person changes by itself. The others don't change with it, nor it with them.
+priv const ALONE: str = "text.alone"
+
+priv fn is_alone(c: project.Clip) -> bool { c.params.flag(ALONE) ?? false }
+
+/// The texts a look goes to: those that are selected, and with a caption all captions of its track.
+priv fn others_of(s: project.Scene, ids: Vec<str>) -> Vec<str> {
+    let rows: Vec<str> = []
+    for id in ids { if s.clip(id) is .Some(c) { if is_caption(c) && !is_alone(c) { rows.push("${s.track_of(id) ?? ""}") } } }
+    in_time(s, { c => ids.contains(c.id) || (is_caption(c) && !is_alone(c) && !is_shut(s, c) && rows.contains(s.track_of(c.id) ?? "-")) })
+}
+
+priv const SPOTS: [Item; 3] = [Item { key: "top", en: "Top", id: "Atas" }, Item { key: "middle", en: "Middle", id: "Tengah" }, Item { key: "bottom", en: "Bottom", id: "Bawah" }]
+
+/// How far below the middle of the frame a text stands that is at the top, in the middle or at the bottom.
+priv fn spot_down(c: project.Clip, spot: str, frame: project.Size) -> f64 {
+    match spot { "top" => 0.0 - low_place(c, frame), "bottom" => low_place(c, frame), _ => 0.0 }
+}
+
+/// The ways to come and go, by the names people know.
+priv fn ways(key: str) -> Vec<Item> {
+    let names: Vec<(str, str, str)> = [
+        ("none", "No animation", "Tanpa animasi"), ("fade", "Fade", "Memudar"), ("pop", "Pop up", "Membal"), ("impact", "Impact", "Hentakan"), ("push", "Slow zoom", "Zoom pelan")
+        ("blur", "Out of a blur", "Dari blur"), ("fall", "Fall", "Jatuh"), ("dissolve", "Dissolve", "Larut"), ("typewriter", "Typewriter", "Mesin ketik"), ("letters", "Letters rise", "Huruf naik")
+        ("letters-pop", "Letters pop", "Huruf pop"), ("letters-blur", "Letters blur", "Huruf blur"), ("scramble", "Scramble", "Huruf acak"), ("words", "Words rise", "Kata naik")
+        ("words-pop", "Words pop", "Kata pop"), ("words-blur", "Words blur", "Kata blur"), ("write-on", "Handwriting", "Tulisan tangan")
+    ]
+    let out: Vec<Item> = []
+    for way in choices_of(key) {
+        let i = names.find_index({ x => x.0 == way }) ?? continue
+        out.push(Item { key: way.clone(), en: names[i].1.clone(), id: names[i].2.clone() })
+    }
+    out
+}

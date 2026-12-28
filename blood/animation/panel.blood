@@ -1,0 +1,350 @@
+/// The Animation tab of the settings: how the selected clips come and go, what they do all the time, their keyframes
+/// at the playhead, shake and following. `press.blood` does what a press or a typed value asks for.
+namespace animation
+
+/// The names of the in and out animations, as people know them.
+priv const WAYS: [(str, str, str); 17] = [
+    ("none", "None", "Tidak ada"), ("fade", "Fade", "Memudar"), ("pop", "Pop up", "Membal"), ("impact", "Impact", "Hentakan"),
+    ("push", "Slow zoom", "Zoom pelan"), ("blur", "Out of a blur", "Dari blur"), ("fall", "Fall", "Jatuh"), ("dissolve", "Dissolve", "Larut"),
+    ("typewriter", "Typewriter", "Mesin ketik"), ("letters", "Letters rise", "Huruf naik"), ("letters-pop", "Letters pop", "Huruf pop"),
+    ("letters-blur", "Letters blur", "Huruf blur"), ("words", "Words rise", "Kata naik"), ("words-pop", "Words pop", "Kata pop"),
+    ("words-blur", "Words blur", "Kata blur"), ("scramble", "Scramble", "Huruf acak"), ("write-on", "Handwriting", "Tulisan tangan"),
+]
+
+/// An in and an out animation that go well together, chosen as one.
+priv struct Combo { key: str, comes: str, goes: str, texts: bool, en: str, id: str }
+
+priv const COMBOS: [Combo; 6] = [
+    Combo { key: "fades", comes: "fade", goes: "fade", texts: false, en: "Fade in and out", id: "Memudar masuk dan keluar" },
+    Combo { key: "pop-fade", comes: "pop", goes: "fade", texts: false, en: "Pop up, then fade", id: "Membal lalu memudar" },
+    Combo { key: "land-fall", comes: "impact", goes: "fall", texts: false, en: "Land, then fall", id: "Menghentak lalu jatuh" },
+    Combo { key: "blurs", comes: "blur", goes: "dissolve", texts: false, en: "Blur in and out", id: "Blur masuk dan keluar" },
+    Combo { key: "typed", comes: "typewriter", goes: "typewriter", texts: true, en: "Typed and taken back", id: "Diketik lalu dihapus" },
+    Combo { key: "words", comes: "words", goes: "words", texts: true, en: "Word by word", id: "Kata demi kata" },
+]
+
+priv const LOOPS: [(str, str, str); 4] = [("none", "None", "Tidak ada"), ("float", "Float", "Melayang"), ("rock", "Rock", "Bergoyang"), ("pulse", "Pulse", "Berdenyut")]
+priv const SHAKE_KINDS: [(str, str, str); 3] = [("off", "None", "Tidak ada"), ("hit", "Hit at the playhead", "Hentakan di playhead"), ("hand-held", "Held by hand", "Dipegang tangan")]
+priv const REPEATS: [(str, str, str); 3] = [("none", "Once", "Sekali"), ("loop", "Again and again", "Berulang"), ("mirror", "Back and forth", "Bolak-balik")]
+priv const CURVES: [(str, str, str); 8] = [
+    ("linear", "Even", "Rata"), ("ease-in-out", "Soft at both ends", "Halus di kedua ujung"), ("ease-in", "Slow start", "Mulai pelan"), ("ease-out", "Slow end", "Berhenti pelan"),
+    ("out-back", "A little past it", "Lewat sedikit"), ("bounce", "Bounce", "Memantul"), ("hold", "Jump", "Lompat"), ("ease", "Soft", "Halus"),
+]
+
+priv const LENGTH: Slider = Slider { least: 0.1, most: 5.0, step: 0.1, unit: "s" }
+priv const ROUND: Slider = Slider { least: 0.2, most: 10.0, step: 0.1, unit: "s" }
+
+/// The settings with a line of their own. The rest of a clip's settings are behind "more".
+priv const FIRST: [str; 5] = ["scale", "x", "y", "turn", "opacity"]
+/// What follows another clip besides its place.
+priv const LINKS: [str; 5] = ["x", "y", "scale", "turn", "opacity"]
+
+priv fn items_of(list: [(str, str, str)]) -> Vec<Item> { [item(x.0, x.1, x.2) for x in list] }
+
+/// The parts for the selected clips. None when nothing of them can move.
+priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let sheet = sheet_of(ask)?
+    if (field_text(ask, "place")? ?? "settings") != "settings" { return sheet.reply() }
+    let ids = movable(s, picked(ask, s)?)
+    if ids.is_empty() { return sheet.reply() }
+    let at = playhead(ask)?
+    let all_shown = !ids.any({ id => if s.clip(id) is .Some(c) { !is_shown(c) } else { true } })
+    if all_shown {
+        come_and_go(mut sheet, s, ids)
+        loop_parts(mut sheet, s, ids)
+    }
+    key_parts(mut sheet, p, s, ids, at)
+    if all_shown { shake_parts(mut sheet, s, ids) }
+    more_keys(mut sheet, p, s, ids, at)
+    if all_shown { follow_parts(mut sheet, s, ids) }
+    sheet.fold_ends()
+    sheet.reply()
+}
+
+/// The clips this tab is for: all but the parts of transitions, which go as their cut does, effect layers, whose
+/// settings are in the tab of the effects, and what nothing moves on.
+priv fn movable(s: project.Scene, ids: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        if c.links.transition_of.is_none() && !(c.content is .Effect(_)) && !names_of(s, c).is_empty() { out.push(id.clone()) }
+    }
+    out
+}
+
+priv fn all_texts(s: project.Scene, ids: Vec<str>) -> bool { !ids.any({ id => if s.clip(id) is .Some(c) { !is_text(c) } else { true } }) }
+
+priv fn way_now(s: project.Scene, ids: Vec<str>, key: str) -> str { same_of(s, ids) { c => c.params.text("animation.${key}") ?? "none" } }
+
+priv fn come_and_go(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
+    let texts = all_texts(s, ids)
+    let comes: Vec<Item> = []
+    let goes: Vec<Item> = []
+    for x in PRESETS {
+        if x.texts && !texts { continue }
+        let i = WAYS.find_index({ w => w.0 == x.name }) ?? continue
+        let one = item(x.name, WAYS[i].1, WAYS[i].2)
+        if x.name == "none" {
+            comes.insert(0, one.clone()) catch { NotFound => {} }
+            goes.insert(0, one) catch { NotFound => {} }
+            continue
+        }
+        if x.comes > 0.0 { comes.push(one.clone()) }
+        if x.goes > 0.0 { goes.push(one) }
+    }
+    let first = way_now(s, ids, "in")
+    let last = way_now(s, ids, "out")
+    sheet.choice("in", "In", "Masuk", first, comes)
+    if first != "none" { sheet.number("inTime", "In takes", "Lama masuk", same_number(s, ids) { c => length_of(c, "in", false) }, LENGTH) }
+    sheet.choice("out", "Out", "Keluar", last, goes)
+    if last != "none" { sheet.number("outTime", "Out takes", "Lama keluar", same_number(s, ids) { c => length_of(c, "out", true) }, LENGTH) }
+    let both: Vec<Item> = [item("none", "None", "Tidak ada")]
+    let now = if first == "none" && last == "none" { "none" } else { "" }
+    for x in COMBOS {
+        if x.texts && !texts { continue }
+        both.push(item(x.key, x.en, x.id))
+        if x.comes == first && x.goes == last { now = x.key.clone() }
+    }
+    sheet.choice("combo", "Combo", "Kombo", now, both)
+}
+
+/// The sway among the usual ones that the clip has: its name, how far, and the seconds of a round.
+priv fn loop_now(s: project.Scene, c: project.Clip) -> Option<(str, f64, f64)> {
+    for x in HABITS {
+        let found = settings_of(s, c, x.set) catch { _none => continue }
+        let lanes = lanes_of(c, found[0])
+        let .Some(rule) = lanes[0].channel.rule else { continue }
+        if rule.text("kind") == .Some("sway") { return .Some((x.name.clone(), rule.number("amount") ?? x.amount, rule.number("seconds") ?? 3.0)) }
+    }
+    .None
+}
+
+/// How far a sway goes, as a person sets it: pixels, degrees, or percent of the size.
+priv fn sway_slider(name: str) -> Slider {
+    match name {
+        "rock" => Slider { least: 0.0, most: 45.0, step: 0.5, unit: "°" },
+        "pulse" => Slider { least: 0.0, most: 50.0, step: 1.0, unit: "%", scale: 100.0 },
+        _ => Slider { least: 0.0, most: 200.0, step: 1.0, unit: "px" },
+    }
+}
+
+priv fn loop_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
+    let now = same_of(s, ids) { c => if loop_now(s, c) is .Some(x) { x.0 } else { "none" } }
+    sheet.choice("loop", "Loop", "Loop", now, items_of(LOOPS))
+    if now == "none" || now.is_empty() { return }
+    sheet.number("loopTime", "One round takes", "Lama satu putaran", same_number(s, ids) { c => if loop_now(s, c) is .Some(x) { x.2 } else { 0.0 } }, ROUND)
+    sheet.number("loopFar", "How far it goes", "Seberapa jauh", same_number(s, ids) { c => if loop_now(s, c) is .Some(x) { x.1 } else { 0.0 } }, sway_slider(now))
+}
+
+/// Whether the playhead is over all of these clips.
+priv fn over_all(s: project.Scene, ids: Vec<str>, at: tempo.Time) -> bool { !ids.any({ id => if s.clip(id) is .Some(c) { here(c, at).is_none() } else { true } }) }
+
+/// The times of all keyframes of the clips, on the timeline, in order.
+priv fn key_times(s: project.Scene, ids: Vec<str>) -> Vec<tempo.Time> {
+    let out: Vec<tempo.Time> = []
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        for a in c.animations {
+            let f = find_setting(s, c, a.path) ?? continue
+            for k in lanes_of(c, f)[0].channel.keys { if k.time <= c.duration { out.push(c.start.add(k.time)) } }
+        }
+    }
+    out.sort_by_key { t => t.ticks }
+    out
+}
+
+/// The keyframe before or after the playhead.
+priv fn next_key(p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time, is_back: bool) -> Option<tempo.Time> {
+    let near = nearly(p)
+    let out: Option<tempo.Time> = .None
+    for t in key_times(s, ids) {
+        if is_back { if t < at.sub(near) { out = .Some(t) } } else if t > at.add(near) { return .Some(t) }
+    }
+    out
+}
+
+priv fn key_parts(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    sheet.title("keys", "Keyframes", "Keyframe")
+    if !over_all(s, ids, at) { sheet.hint("over", "Put the playhead over the clip to set keyframes", "Taruh playhead di atas klip untuk memasang keyframe") }
+    let shown: u64 = 0
+    for name in first_names(s, ids) {
+        let (en, id) = label_for(name)
+        let limits = if setting_now(p, s, ids, name, at) is .Some(x) { x.limits } else { continue }
+        sheet.setting(p, s, ids, name, en, id, slider_of(name, limits, false), at)
+        shown += 1
+    }
+    if key_times(s, ids).is_empty() { return }
+    sheet.button("before", "Previous keyframe", "Keyframe sebelumnya", next_key(p, s, ids, at, true).is_some())
+    sheet.button("after", "Next keyframe", "Keyframe berikutnya", next_key(p, s, ids, at, false).is_some())
+}
+
+/// What has a line at once: the place and size of a picture, the loudness of a sound.
+priv fn first_names(s: project.Scene, ids: Vec<str>) -> Vec<str> {
+    let c = s.clip(ids[0]) ?? return []
+    if is_shown(c) { return [x.clone() for x in FIRST] }
+    names_of(s, c)
+}
+
+/// The settings that are the clip's own kind's: those of a text or a shape, and of a clip in a 3D scene.
+priv fn more_names(s: project.Scene, ids: Vec<str>) -> Vec<str> {
+    let first = first_names(s, ids)
+    let out: Vec<str> = []
+    let c = s.clip(ids[0]) ?? return out
+    for name in names_of(s, c) {
+        if first.contains(name) || out.contains(name) || name.starts_with("effects.") || name.starts_with("masks.") { continue }
+        if name == "content" || name == "shake" || name == "scaleX" || name == "scaleY" || name == "seed" { continue }
+        // Of the many settings of a text only those a person knows by a name.
+        if is_text(c) && label_of(name).is_none() { continue }
+        out.push(name.clone())
+    }
+    out
+}
+
+priv fn more_keys(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    let has_keys = !key_times(s, ids).is_empty()
+    let names = more_names(s, ids)
+    if names.is_empty() && !has_keys { return }
+    sheet.fold("keysMore", "More keyframes", "Keyframe lainnya", false)
+    if has_keys {
+        if curve_now(p, s, ids, at) is .Some(now) { sheet.choice("curve", "On to the next keyframe", "Menuju keyframe berikutnya", now, items_of(CURVES)) }
+        if ids.any({ id => if s.clip(id) is .Some(c) { !loopable(s, c).is_empty() } else { false } }) {
+            sheet.choice("repeat", "Play the keyframes", "Mainkan keyframe", same_of(s, ids) { c => repeat_now(s, c) }, items_of(REPEATS))
+        }
+        sheet.button("clear", "Remove all keyframes", "Hapus semua keyframe", true)
+    }
+    for name in names {
+        let (en, id) = label_for(name)
+        let limits = if setting_now(p, s, ids, name, at) is .Some(x) { x.limits } else { continue }
+        sheet.setting(p, s, ids, name, en, id, slider_of(name, limits, false), at)
+    }
+}
+
+/// The curve from the keyframes at the playhead on. None without one there, or for more clips.
+priv fn curve_now(p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) -> Option<str> {
+    if ids.len() != 1 { return .None }
+    let c = s.clip(ids[0])?
+    let time = here(c, at)?
+    let near = nearly(p)
+    for a in c.animations {
+        let f = find_setting(s, c, a.path) ?? continue
+        let keys = lanes_of(c, f)[0].channel.keys.clone()
+        if f.is_choice { continue }
+        let i = keys.find_index({ k => k.time.sub(time).abs() <= near }) ?? continue
+        if i + 1 >= keys.len() { continue }
+        let ease = ease_from_keys(keys, i)
+        for x in CURVES { if is_ease(ease, x.0) { return .Some(x.0.clone()) } }
+        return .Some("")
+    }
+    .None
+}
+
+/// Whether the curve is the one of this name. Handles lie on whole ticks, so they are a little off.
+pub fn is_ease(ease: Ease, name: str) -> bool {
+    let .Some(named) = ease_named(name) else { return false }
+    let .Curve { x1: a, y1: b, x2: c, y2: d } = ease else { return ease == named }
+    let .Curve { x1, y1, x2, y2 } = named else { return false }
+    std.f64.abs(a - x1) < 0.005 && std.f64.abs(b - y1) < 0.005 && std.f64.abs(c - x2) < 0.005 && std.f64.abs(d - y2) < 0.005
+}
+
+/// The settings with two keys or more, but for the shake and what follows another clip.
+priv fn loopable(s: project.Scene, c: project.Clip) -> Vec<str> {
+    let out: Vec<str> = []
+    for a in c.animations {
+        if a.path == SHAKE { continue }
+        let f = find_setting(s, c, a.path) ?? continue
+        let lanes = lanes_of(c, f)
+        if !f.is_choice && !follows_other(lanes) && lanes[0].channel.keys.len() > 1 { out.push(a.path.clone()) }
+    }
+    out
+}
+
+priv fn repeat_now(s: project.Scene, c: project.Clip) -> str {
+    for path in loopable(s, c) {
+        let f = find_setting(s, c, path) ?? continue
+        let own = lanes_of(c, f)[0].channel
+        let .Some(rule) = own.rule else { continue }
+        if rule.text("kind") == .Some("loop") { return if is_mirrored(own) { "mirror" } else { "loop" } }
+    }
+    "none"
+}
+
+/// The shake of the clip: "off", "hit" or "hand-held", and how far it goes.
+priv fn shake_now(c: project.Clip) -> (str, f64) {
+    let still = c.params.number(INTENSITY) ?? 0.0
+    for a in c.animations {
+        if a.path != INTENSITY { continue }
+        let .One(channel) = a.channels else { continue }
+        let far = 0.0
+        for k in channel.keys { far = std.f64.max(far, k.value.number() ?? 0.0) }
+        if !channel.keys.is_empty() { return ("hit", far) }
+    }
+    if still > 0.0 { ("hand-held", still) } else { ("off", 0.0) }
+}
+
+/// The moments a shake begins, from the start of the clip.
+priv fn hit_times(c: project.Clip) -> Vec<tempo.Time> {
+    let out: Vec<tempo.Time> = []
+    for a in c.animations {
+        if a.path != INTENSITY { continue }
+        let .One(channel) = a.channels else { continue }
+        for k in channel.keys { if k.segment == Option.Some("linear") { out.push(k.time) } }
+    }
+    out
+}
+
+priv fn shake_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
+    sheet.title("moves", "Shake", "Guncangan")
+    let now = same_of(s, ids) { c => shake_now(c).0 }
+    sheet.choice("shake", "Camera shake", "Guncangan kamera", now, items_of(SHAKE_KINDS))
+    if now == "off" || now.is_empty() { return }
+    if now == "hit" { sheet.button("hitHere", "One more at the playhead", "Tambah lagi di playhead", true) }
+    sheet.number("shakeFar", "Shake strength", "Kekuatan guncangan", same_number(s, ids) { c => shake_now(c).1 }, Slider { least: 0.0, most: 100.0, step: 1.0, unit: "px" })
+    sheet.number("shakeOften", "Shake speed", "Kecepatan guncangan", same_number(s, ids) { c => c.params.number("shake.frequency") ?? 12.0 }, Slider { least: 0.5, most: 30.0, step: 0.5 })
+}
+
+/// The link of a setting to another clip.
+priv fn link_now(s: project.Scene, c: project.Clip, name: str) -> Option<project.ParamFollow> {
+    let found = settings_of(s, c, name) catch { _none => return .None }
+    lanes_of(c, found[0])[0].channel.follow.clone()
+}
+
+priv fn leader_now(s: project.Scene, c: project.Clip) -> str {
+    for name in LINKS { if link_now(s, c, name) is .Some(link) { return if link.to.is_empty() { "none" } else { link.to[0].clone() } } }
+    "none"
+}
+
+/// Clips that can be followed: those seen while the first selected one is, up to 40.
+priv fn leaders(s: project.Scene, ids: Vec<str>) -> Vec<Item> {
+    let out: Vec<Item> = [item("none", "None", "Tidak ada")]
+    let c = s.clip(ids[0]) ?? return out
+    let now = leader_now(s, c)
+    for place in s.clips_where({ x => is_shown(x) && !ids.contains(x.id) && x.links.transition_of.is_none() && (x.id == now || (x.start < c.end() && x.end() > c.start)) }) {
+        let x = s.clip_at(place) ?? continue
+        if out.len() > 40 { break }
+        let words = if is_text(x) { x.params.text("content") ?? "" } else { "" }
+        let called = if !words.is_empty() { words } else if !x.name.is_empty() { x.name.clone() } else { x.id.clone() }
+        out.push(item(x.id, called, called))
+    }
+    out
+}
+
+priv fn follow_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
+    let all = leaders(s, ids)
+    let now = same_of(s, ids) { c => leader_now(s, c) }
+    let blurred = same_of(s, ids) { c => if c.params.flag("motionBlur") ?? false { "on" } else { "off" } }
+    sheet.fold("moveMore", "Follow and blur", "Ikuti dan blur", !(now == "none" && blurred != "on"))
+    sheet.toggle("blur", "Motion blur", "Blur gerakan", blurred == "on")
+    if all.len() < 2 { return }
+    sheet.choice("follow", "Go along with", "Ikut gerakan", now, all)
+    if now == "none" || now.is_empty() { return }
+    for (name, en, id) in [("x", "Left and right too", "Ikut kiri kanan"), ("y", "Up and down too", "Ikut atas bawah"), ("scale", "Size too", "Ikut ukuran"), ("turn", "Turns too", "Ikut berputar"), ("opacity", "Fades too", "Ikut memudar")] {
+        sheet.toggle("follow:${name}", en, id, same_of(s, ids) { c => if link_now(s, c, name).is_some() { "on" } else { "off" } } == "on")
+    }
+    sheet.number("followLate", "Later by", "Telat", same_number(s, ids) { c => late_now(s, c) }, Slider { least: 0.0, most: 3.0, step: 0.05, unit: "s" })
+}
+
+priv fn late_now(s: project.Scene, c: project.Clip) -> f64 {
+    for name in LINKS { if link_now(s, c, name) is .Some(link) { return link.delay } }
+    0.0
+}

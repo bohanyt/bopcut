@@ -1,0 +1,32 @@
+namespace model
+
+test "a pose turns the joints of a character, and the next one puts them back" {
+    let c = stage()
+    assert send(mut c, "pose", r#"{"clip":"ann","pose":"wave"}"#).starts_with("ok ")
+    assert number(c, "ann", "part.ArmR.rotationZ") == -155.0 && number(c, "ann", "part.ForearmR.rotationX") == -25.0
+    assert send(mut c, "pose", r#"{"clip":"ann","pose":"stand","at":1}"#).starts_with("ok ")
+    assert keys(c, "ann", "part.ArmR.rotationZ") == "1=-155 1.5=0" && keys(c, "ann", "part.Head.rotationX") == ""
+}
+
+test "the other hand does it with \"side\"" {
+    let c = stage()
+    let _ = send(mut c, "pose", r#"{"clip":"ann","pose":"wave","side":"left","at":0.5,"seconds":0.3}"#)
+    assert keys(c, "ann", "part.ArmL.rotationZ") == "0.5=0 0.8=155" && keys(c, "ann", "part.ArmR.rotationZ") == ""
+}
+
+test "single parts move and the others stay" {
+    let c = stage()
+    let _ = send(mut c, "pose", r#"{"clip":"ann","pose":"wave"}"#)
+    assert send(mut c, "pose", r#"{"clip":"ann","parts":{"head":{"turn":25},"ArmL":{"tip":-90,"show":false}}}"#).starts_with("ok ")
+    assert number(c, "ann", "part.Head.rotationY") == 25.0 && number(c, "ann", "part.ArmL.rotationX") == -90.0 && number(c, "ann", "part.ArmR.rotationZ") == -155.0
+    assert clip(c, "ann").params.flag("part.ArmL.visible") == .Some(false)
+}
+
+test "refusals of a pose name the poses and the parts there are" {
+    let c = stage()
+    assert send(mut c, "pose", r#"{"clip":"ann","pose":"moonwalk"}"#).starts_with("There is no pose \"moonwalk\". Send one of: stand, wave,")
+    assert send(mut c, "pose", r#"{"clip":"ann","parts":{"Tail":{"turn":5}}}"#).starts_with("The model of \"ann\" has no part \"Tail\". It has: Body, Chest,")
+    assert send(mut c, "pose", r#"{"clip":"ann","parts":{"Head":{"spin":5}}}"#).starts_with("\"spin\" is nothing a part does.")
+    assert send(mut c, "pose", r#"{"clip":"ann"}"#).starts_with("Send \"pose\" with one of:")
+    assert send(mut c, "pose", r#"{"clip":"car","pose":"wave","file":{"parts":["Wheel"]}}"#).starts_with("The model of \"car\" has no \"ArmR\", which the pose needs.")
+}

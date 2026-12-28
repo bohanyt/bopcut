@@ -42,7 +42,7 @@ priv fn leader(s: project.Scene, w: Work, i: u64) -> Option<u64> {
     if c.links.caption_of is .Some(id) { return find_piece(s, w, id) }
     if c.links.transition_of is .Some(id) { return find_piece(s, w, id) }
     if w.pieces[i].touched || i >= w.old || !(c.content is .Sound(_)) { return .None }
-    for j in 0..w.old { if sounds_for(s, w, i, j) { return .Some(j) } }
+    for j in w.silent { if sounds_for(s, w, i, j) { return .Some(j) } }
     .None
 }
 
@@ -56,8 +56,8 @@ priv fn sounds_for(s: project.Scene, w: Work, i: u64, j: u64) -> bool {
 
 /// The same moment of the same media at the same time, at the same speed.
 priv fn plays_along(sound: project.Clip, video: project.Clip) -> bool {
-    if video.media() != sound.media() || !same_speed(video.retime, sound.retime) { return false }
     if sound.start >= video.end() || video.start >= sound.end() { return false }
+    if video.media() != sound.media() || !same_speed(video.retime, sound.retime) { return false }
     let apart = media_time(video, sound.start).sub(sound.trim_start).ticks
     apart.abs() <= 120
 }
@@ -152,10 +152,31 @@ priv fn collides(s: project.Scene, w: Work, i: u64) -> bool {
     false
 }
 
+/// For each piece, whether another one of its row plays at the same time.
+priv fn who_meets(w: Work) -> Vec<bool> {
+    let out: Vec<bool> = [false for _ in 0..w.pieces.len()]
+    for row in 0..w.rows.len() {
+        let open: Vec<u64> = []
+        for i in on_row(w, row) {
+            let start = w.pieces[i].start
+            open.retain({ j => end_of(w.pieces[j]) > start })
+            for j in open {
+                out[i] = true
+                out[j] = true
+            }
+            open.push(i)
+        }
+    }
+    out
+}
+
 /// What follows another clip goes to a track with room for it, the nearest or a new one.
 priv fn make_room(s: project.Scene, mut ids: Ids, mut w: Work) {
+    if !w.pieces.any({ p => p.follows }) { return }
+    // A clip goes only where it is free, so no other one gets to meet another here.
+    let meets = who_meets(w)
     for i in 0..w.pieces.len() {
-        if w.pieces[i].gone || !w.pieces[i].follows || !collides(s, w, i) { continue }
+        if !meets[i] || w.pieces[i].gone || !w.pieces[i].follows || !collides(s, w, i) { continue }
         let row = w.pieces[i].row
         w.pieces[i].row = NOWHERE
         let here = order_of(w, row)
@@ -177,8 +198,12 @@ priv fn make_room(s: project.Scene, mut ids: Ids, mut w: Work) {
 
 priv fn new_index(w: Work, kind: project.TrackKind) -> u64 { if kind == .Audio { order_of(w, main_row(w)) + 1 } else { order_of(w, main_row(w)) } }
 
-/// Refuses when two clips would play at once on a track.
+/// Refuses when two clips would play at once on a track, or one would play on after the last time there is: such times
+/// are all the same.
 priv fn check_room(s: project.Scene, w: Work) fails { Refusal } {
+    for i in 0..w.pieces.len() {
+        if !w.pieces[i].gone && end_of(w.pieces[i]) >= tempo.Time.MOST && (i >= w.old || old_clip(s, w, i).end() < tempo.Time.MOST) { fail .TooLate }
+    }
     for row in 0..w.rows.len() {
         let open: Vec<u64> = []
         for i in on_row(w, row) {
@@ -215,8 +240,8 @@ priv fn edits_of(s: project.Scene, mut w: Work) -> Vec<project.Edit> {
     for i in 0..w.old {
         let p = w.pieces[i]
         let c = old_clip(s, w, i)
-        if p.gone || (p.clip.is_none() && p.start == c.start && p.duration == c.duration && p.trim_start == c.trim_start && p.trim_end == c.trim_end) { continue }
-        emit_difference(mut e, c, whole_clip(s, w, i))
+        if p.gone { continue }
+        if p.clip.is_none() { emit_times(mut e, c, p.start, p.duration, p.trim_start, p.trim_end) } else { emit_difference(mut e, c, whole_clip(s, w, i)) }
     }
     for r in w.rows { if r.gone && r.at.is_some() { emit_track_gone(mut e, r.id) } }
     if s.angles is .Some(angles) {

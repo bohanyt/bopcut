@@ -1,0 +1,90 @@
+namespace model
+
+test "a model goes onto the timeline, by the name it is given" {
+    let c = film()
+    assert send(mut c, "add", r#"{"media":"m9","start":6,"duration":3,"id":"dog","turn":20,"pixel":true}"#) == "ok {\"clip\":\"dog\"}"
+    let k = clip(c, "dog")
+    assert k.start == seconds(6.0) && k.duration == seconds(3.0) && k.agent_id == .Some("dog")
+    assert text(c, "dog", "modelPlacement") == "fit" && text(c, "dog", "modelTexture") == "pixel" && number(c, "dog", "rotationY") == 20.0
+    assert send(mut c, "add", r#"{"media":"m9","start":10}"#) == "ok {\"clip\":\"model-1\"}"
+    assert clip(c, "model-1").duration == seconds(5.0)
+    assert send(mut c, "add", r#"{"media":"m9","id":"dog"}"#).starts_with("There is a clip \"dog\" already.")
+    assert send(mut c, "add", r#"{"start":1}"#).starts_with("Send \"media\" with the id")
+}
+
+test "in a 3D scene it stands on the ground, a character as large as its file has it" {
+    let c = stage()
+    assert text(c, "ann", "modelPlacement") == "file" && number(c, "ann", "transform.positionY") == 373.0
+    assert clip(c, "ann").duration == seconds(5.0)
+    // A model fitted to the frame stands with its lower edge on the ground.
+    assert send(mut c, "place", r#"{"clip":"car","on":"ground","size":0.5}"#).starts_with("ok ")
+    assert number(c, "car", "transform.positionY") == 187.0 && number(c, "car", "modelScale") == 0.5
+}
+
+test "a place is set at once, or over time from where it is" {
+    let c = stage()
+    assert send(mut c, "place", r#"{"clip":"ann","x":-300,"z":-200,"turn":30,"size":1.2}"#) == "ok {\"clip\":\"ann\"}"
+    assert number(c, "ann", "transform.positionX") == -300.0 && number(c, "ann", "transform.positionZ") == -200.0 && number(c, "ann", "rotationY") == 30.0 && number(c, "ann", "modelScale") == 1.2
+    let _ = send(mut c, "place", r#"{"clip":"ann","x":300,"at":1,"seconds":2}"#)
+    assert keys(c, "ann", "transform.positionX") == "1=-300 3=300"
+    // A jump holds until then.
+    let _ = send(mut c, "place", r#"{"clip":"ann","turn":90,"at":2,"seconds":0}"#)
+    assert keys(c, "ann", "rotationY") == "0=30 2=90"
+    // A new value for the whole clip takes the keys away.
+    let _ = send(mut c, "place", r#"{"clip":"ann","x":0}"#)
+    assert keys(c, "ann", "transform.positionX") == "" && number(c, "ann", "transform.positionX") == 0.0
+}
+
+test "it turns to another clip or to the camera, the short way" {
+    let c = stage()
+    let _ = send(mut c, "place", r#"{"clip":"ann","toward":"car"}"#)
+    assert near(number(c, "ann", "rotationY"), 45.0)
+    let _ = send(mut c, "camera", r#"{"scene":"stage","orbit":90}"#)
+    let _ = send(mut c, "place", r#"{"clip":"ann","toward":"camera"}"#)
+    assert near(number(c, "ann", "rotationY"), 90.0)
+    let _ = send(mut c, "place", r#"{"clip":"ann","turn":350}"#)
+    let _ = send(mut c, "place", r#"{"clip":"ann","toward":"car"}"#)
+    assert near(number(c, "ann", "rotationY"), 405.0)
+}
+
+test "a flat clip in a 3D scene has a place there too" {
+    let c = film()
+    let _ = send(mut c, "scene", r#"{"clips":["robot","title"],"id":"stage"}"#)
+    assert send(mut c, "place", r#"{"clip":"title","z":-400,"turn":20,"facing":true,"size":1.5}"#).starts_with("ok ")
+    let k = clip(c, "title")
+    assert k.params.number("transform.rotateY") == .Some(20.0) && k.params.number("transform.scaleY") == .Some(1.5) && k.params.flag("transform.faceCamera") == .Some(true)
+}
+
+test "refusals of a place name the right form" {
+    let c = film()
+    assert send(mut c, "place", r#"{"clip":"robot","z":5}"#) == "\"z\" is for a clip in a 3D scene. Send model.scene with \"clips\":[\"robot\"] first."
+    assert send(mut c, "place", r#"{"clip":"title","x":5}"#).starts_with("\"title\" is no 3D clip here: agent.transform moves it.")
+    assert send(mut c, "place", r#"{"clip":"robot"}"#).starts_with("Send where it goes:")
+    assert send(mut c, "place", r#"{"clip":"robot","size":40}"#) == "\"size\" is a number from 0.01 to 10, as \"size\":1."
+    assert send(mut c, "place", r#"{"clip":"robot","height":2,"wide":3}"#).starts_with("\"wide\" means nothing here.")
+    assert send(mut c, "place", r#"{"clip":"nobody","x":1}"#) == "There is no clip \"nobody\". Send one of: robot."
+    let there = stage()
+    assert send(mut there, "place", r#"{"clip":"stage-camera","x":5}"#) == "\"stage-camera\" is a camera: model.camera moves it."
+}
+
+test "an animation of the file plays; the engine's word on the file is kept" {
+    let c = stage()
+    assert send(mut c, "play", r#"{"clip":"ann","animation":"walk","loop":true,"speed":1.5}"#).starts_with("ok ")
+    assert text(c, "ann", "modelAnimationName") == "Walk" && text(c, "ann", "modelAnimationLoop") == "loop" && number(c, "ann", "modelAnimationSpeed") == 1.5
+    assert send(mut c, "play", r#"{"clip":"ann","still":0.4}"#).starts_with("ok ")
+    assert text(c, "ann", "modelAnimation") == "still" && number(c, "ann", "modelAnimationStart") == 0.4
+    assert send(mut c, "play", r#"{"clip":"ann","animation":"Run"}"#) == "The model of \"ann\" has no animation \"Run\". It has: Walk, or \"all\"."
+    // Nobody said what is in this file: any name goes.
+    assert send(mut c, "play", r#"{"clip":"car","animation":"Run"}"#).starts_with("ok ")
+    assert send(mut c, "play", r#"{"clip":"ann"}"#).starts_with("Send \"animation\" with a name (Walk)")
+    assert send(mut c, "play", r#"{"clip":"title","animation":"Run"}"#).starts_with("\"title\" is text, not a 3D model.")
+}
+
+test "a style, and a setting by its own name" {
+    let c = film()
+    assert send(mut c, "style", r##"{"clip":"robot","shading":"toon","outline":4,"background":"#112233","set":{"flatGain":1.2}}"##).starts_with("ok ")
+    assert text(c, "robot", "modelShading") == "toon" && number(c, "robot", "toonOutline") == 4.0 && number(c, "robot", "flatGain") == 1.2
+    assert text(c, "robot", "modelBackground") == "color" && text(c, "robot", "modelBackgroundColor") == "#112233"
+    assert send(mut c, "style", r#"{"clip":"robot","shading":"clay"}"#) == "\"shading\" is one of: file, flat, toon."
+    assert send(mut c, "style", r#"{"clip":"robot","set":{"hat":1}}"#) == "A model has no setting \"hat\". model.kinds lists them."
+}

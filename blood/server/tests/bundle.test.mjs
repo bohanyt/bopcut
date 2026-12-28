@@ -161,9 +161,9 @@ test("what takes space, and the copies nothing knows of", TIME, async (t) => {
 	await writeFile(`${folder}/new.mp4`, "x".repeat(300));
 	const old = new Date(Date.now() - 3600000);
 	await utimes(`${folder}/left.mp4`, old, old);
-	await from.agents.tool("do", { ops: [{ do: "new", name: "Small" }] });
+	await from.agents.tool("do", { ops: [{ do: "new", name: "Tiny film" }] });
 	const { projects, fetching } = await (await fetch(from.at)).json();
-	assert.deepEqual(projects.map((one) => one.id), [from.id, "small"]);
+	assert.deepEqual(projects.map((one) => one.id), [from.id, "tiny-film"]);
 	assert.deepEqual([projects[0].media, projects[0].loose, projects[1].media, fetching], [5309, 5300, 0, 0]);
 	assert.ok(projects[0].bytes > projects[0].media + projects[0].versions);
 	// Only what nothing knows of goes, and not what may just be coming in.

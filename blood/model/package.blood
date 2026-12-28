@@ -1,0 +1,7 @@
+/// 3D clips: models and characters, what they do, the camera, the lights and the scenes they stand in. The messages are
+/// "model.NAME"; `README.md` lists them, and says what the engine works out.
+Package {
+    name: "model"
+    caps: []
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }, Dep { name: "animation" }]
+}

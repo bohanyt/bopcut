@@ -1,0 +1,87 @@
+// Pitch, and speed with the pitch kept, on made-up tones:
+//   node blood/check/sound/stretch.mjs
+// The levels are those of the old editor's test of its pitch.
+
+import { Stretch } from "../../web/sound/stretch.js";
+import { apart, bend, check, finish, make, noise, peak, RATE, rms, tone, within } from "./lib.mjs";
+
+/** Four seconds of 200 Hz with an overtone, silent from 1 to 1.5. */
+const tones = (i) => (i < 0 || i >= 4 * RATE || (i >= RATE && i < 1.5 * RATE) ? 0 : 0.3 * Math.sin((2 * Math.PI * 200 * i) / RATE) + 0.1 * Math.sin((2 * Math.PI * 600 * i) / RATE));
+const from = (sound) => (first, count, left, right) => {
+	for (let i = 0; i < count; i++) {
+		left[i] = sound(first + i);
+		right[i] = 0.5 * left[i];
+	}
+};
+
+/** `points` as `[second, gain, second of the file]`. */
+function play(points, more, { sound = tones, seconds = points.at(-1)[0] - points[0][0], start = points[0][0], window = 12000 } = {}) {
+	const held = new Stretch({ points: Float64Array.from(points.flat()), rate: RATE, ...more });
+	const frames = Math.round(seconds * RATE);
+	const out = new Float32Array(frames);
+	out.right = new Float32Array(frames);
+	let outside = 0;
+	for (let at = 0; at < frames; at += window) {
+		const count = Math.min(window, frames - at);
+		const [low, high] = held.reach(start + at / RATE, count);
+		held.fill(start + at / RATE, count, (first, many, left, right) => {
+			if (first < low * RATE - 16 || first + many > high * RATE + 16) outside++;
+			from(sound)(first, many, left, right);
+		}, out.subarray(at, at + count), out.right.subarray(at, at + count));
+	}
+	out.outside = outside;
+	return out;
+}
+const at = (data, hz, second) => tone(data, hz, second * RATE, (second + 0.25) * RATE);
+
+for (const pitch of [12, 7, -5, -12]) {
+	const out = play([[0, 1, 0], [4, 1, 4]], { pitch });
+	const ratio = 2 ** (pitch / 12);
+	for (const second of [0.25, 2, 3.5]) {
+		within(`${pitch} semitones, ${second} s: the tone is there`, at(out, 200 * ratio, second), 0.26, 0.33);
+		within(`${pitch} semitones, ${second} s: its overtone`, at(out, 600 * ratio, second), 0.07, 0.12);
+		within(`${pitch} semitones, ${second} s: the old tone is not`, at(out, 200, second), 0, 0.03);
+	}
+	within(`${pitch} semitones: the silence stays where it was`, peak(out, 1.03 * RATE, 1.47 * RATE), 0, 0.01);
+	check(`${pitch} semitones: and the sound around it`, peak(out, 0.9 * RATE, 0.97 * RATE) > 0.25 && peak(out, 1.53 * RATE, 1.6 * RATE) > 0.25);
+	check(`${pitch} semitones: it reads what it said`, out.outside === 0 && apart(out, out.right.map((x) => 2 * x)) < 1e-6);
+}
+
+const ramp = [[0, 1, 0]];
+for (let i = 1; i <= 20; i++) ramp.push([i / 10, 1, i / 10 + (i / 10) ** 2 / 4]);
+for (const [name, points, second] of [["twice as fast", [[0, 1, 0], [2, 1, 4]], 1], ["half as fast", [[0, 1, 1.5], [4, 1, 3.5]], 1], ["faster and faster", ramp, 1.5], ["backwards at half speed", [[0, 1, 3.9], [4, 1, 1.9]], 1]])
+	for (const pitch of [0, 12, -12])
+		within(`${name}, the pitch kept and ${pitch} semitones on top`, at(play(points, { pitch, keepsPitch: true }), 200 * 2 ** (pitch / 12), second), 0.26, 0.33);
+within("twice as fast as a tape, an octave up", at(play([[0, 1, 0], [2, 1, 4]], { pitch: 12 }), 800, 1), 0.26, 0.33);
+within("twice as fast as a tape, an octave down", at(play([[0, 1, 0], [2, 1, 4]], { pitch: -12 }), 200, 1), 0.26, 0.33);
+
+const long = (i) => (i < 0 ? 0 : (0.6 + 0.4 * Math.sin(i / 9000)) * (0.2 * Math.sin(i / 38) + 0.1 * Math.sin(i / 11)));
+const points = [[0, 1, 2], [23, 0.5, 2 + 23 * 1.3]];
+const whole = play(points, { pitch: 3, keepsPitch: true }, { sound: long, window: 23 * RATE });
+check("windows of any size are the same sound", apart(whole, play(points, { pitch: 3, keepsPitch: true }, { sound: long, window: 12000 })) < 1e-6 && apart(whole, play(points, { pitch: 3, keepsPitch: true }, { sound: long, window: 30011 })) < 1e-6);
+const middle = play(points, { pitch: 3, keepsPitch: true }, { sound: long, start: 13.25, seconds: 2 });
+check("begun in the middle too", apart(middle, whole.subarray(13.25 * RATE, 15.25 * RATE)) < 1e-6);
+within("the gain of the points is in it", rms(play([[0, 0, 0], [4, 1, 4]], { pitch: 3 }, { sound: (i) => long(i) }), 0, 4800) / rms(long.length ? make(1, long) : [], 0, 4800), 0, 0.05);
+check("outside its points it is silent", peak(play([[0, 1, 0], [1, 1, 1]], { pitch: 3 }, { start: 1, seconds: 1 })) === 0);
+
+for (const [name, speed, more] of [["1.5 times as fast", 1.5, { keepsPitch: true }], ["0.8 times as fast", 0.8, { keepsPitch: true }], ["5 semitones down", 1, { pitch: -5 }], ["3 up", 1, { pitch: 3 }]])
+	for (const cut of [0.2, 0.313, 0.401]) {
+		const before = play([[0, 1, 1.6], [cut, 1, 1.6 + cut * speed]], more);
+		const after = play([[cut, 1, 1.6 + cut * speed], [cut + 0.2, 1, 1.6 + (cut + 0.2) * speed]], more);
+		let step = 0;
+		for (let i = 2000; i < before.length - 2000; i++) step = Math.max(step, Math.abs(before[i] - before[i - 1]));
+		within(`${name}, cut at ${cut} s: no step`, Math.abs(after[0] - before.at(-1)) / step, 0, 2);
+	}
+const steady = play([[0, 1, 1.6], [2, 1, 3.6]], { pitch: 4 });
+within("no click where two rows of grains meet", bend(steady) / (0.3 * (0.0333 ** 2) + 0.1 * (0.0989 ** 2)), 0, 3);
+
+const flat = (list) => Float64Array.from(list.flat());
+check("who needs it", !Stretch.needed(flat([[0, 1, 0], [1, 1, 1]]), { keepsPitch: true }) && !Stretch.needed(flat([[0, 1, 0], [1, 1, 2]]), {}) && !Stretch.needed(flat([[0, 1, 0], [1, 1, 1]]), { pitch: "up" }) && Stretch.needed(flat([[0, 1, 0], [1, 1, 2]]), { keepsPitch: true }) && Stretch.needed(flat([[0, 1, 0], [1, 1, 1]]), { pitch: 0.1 }));
+
+const hiss = make(30, noise(0.2));
+const read = (i) => hiss[i] ?? 0;
+play([[0, 1, 0], [1, 1, 1.5]], { keepsPitch: true }, { sound: read });
+const began = performance.now();
+play([[0, 1, 0], [10, 1, 15]], { keepsPitch: true }, { sound: read });
+within("time for a second of sound", (performance.now() - began) / 10, 0, 40, " ms");
+finish();
