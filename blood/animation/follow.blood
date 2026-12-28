@@ -29,7 +29,7 @@ priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
         if !(std.f64.abs(late) <= 10.0) { fail stop("With \"step\" the delay of \"${id}\" is ${num(late)} s, and it goes from -10 to 10. Send a smaller \"step\".") }
         for name in names_in(ask)? {
             let mine = settings_of(s, old, name)?
-            let their_name = feature.text(ask, "their") ?? feature.text(ask, "path") ?? kind_or_name(old, mine[0], name)
+            let their_name = field_text(ask, "their")? ?? field_text(ask, "path")? ?? kind_or_name(old, mine[0], name)
             let theirs = settings_of(s, leader, their_name)?
             for i in 0..mine.len() {
                 let f = mine[i]
@@ -59,7 +59,7 @@ priv fn kind_or_name(c: project.Clip, f: Found, name: str) -> str { if f.home is
 /// Works out the distance to the clip followed as it is now, at "at" of the timeline or the start of the clip. A size
 /// keeps its proportion instead.
 priv fn keep_distance(ask: std.json.DocNode, c: project.Clip, f: Found, leader: project.Clip, there: Found, has_amount: bool, mut link: project.ParamFollow) fails { Stop } {
-    let time = tempo.Time.seconds(feature.number(ask, "at") ?? c.start.to_seconds())
+    let time = tempo.Time.seconds(field_number(ask, "at")? ?? c.start.to_seconds())
     let mine = value_at_time(c, f, time)
     let theirs = value_at_time(leader, there, time)
     if f.limits.away > 0.0 && !has_amount {

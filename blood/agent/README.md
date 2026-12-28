@@ -22,11 +22,13 @@ node blood/server/run.js --root FOLDER --wasm core.wasm --port 3127
 
 ```sh
 curl http://127.0.0.1:3127/agent                       # where to start, and the topics
-curl "http://127.0.0.1:3127/agent/guide?topic=split"
+curl http://127.0.0.1:3127/agent/guide/split
 curl -X POST http://127.0.0.1:3127/agent/do -d '{"ops":[{"do":"new","name":"My short","shape":"tall"},{"do":"place","media":"recording","duration":20,"from":95,"length":3600,"id":"take"}]}'
 curl http://127.0.0.1:3127/agent/read
 curl http://127.0.0.1:3127/agent/check
 ```
+
+The first guide over HTTP ends with these addresses. Operations posted to `/agent` itself are done, as if posted to `/agent/do`.
 
 An answer is `{"ok":true,"text":…}`, or `{"ok":false,"why":…}` with one line. `text` is what a model reads; `do` also has `results`, one for each operation. `?agent=NAME` tells two programs apart: each has its own undo.
 
@@ -77,9 +79,9 @@ The guides an agent reads are in `guides.txt`: a topic for each operation, with 
 
 | Message | Fields | Does |
 |---|---|---|
-| `agent.read` | | The scene in a few lines, after the first line of the answer: one line for each track, its clips in their order as `id kind start-end` and what they show |
+| `agent.read` | | The scene in a few lines, after the first line of the answer: one line for each track, its clips in their order as `id kind start-end` and what they show. A clip's part also names what is set on it and is not as usual (`x`, `y`, `scale`, `turn`, `opacity`, `volume`, `moves` for keyframes), its speed, its group, the scene a compound clip shows and the angle of a multicam clip. The notes that are open follow, a line each |
 | `agent.check` | | What is wrong, a line each with what to send: a main track that is empty, starts late or has a gap, clips on each other, an empty text. `got.problems` counts them |
-| `agent.place` | `duration`; `media` and `kind` (`video`, `image`, `audio`), or `text`; `start`, `from` (where in the file it begins), `length` (of the whole file), `track`, `id`, `name` | Puts a new clip in. Without `track` it goes to the first track with room, or a new one; a video starts an empty main track |
+| `agent.place` | `duration`; `media` and `kind` (`video`, `image`, `audio`), or `text`; `start`, `from` (where in the file it begins), `length` (of the whole file), `track`, `id`, `name`; `fill` with `width`, `height` | Puts a new clip in. Without `track` it goes to the first track with room, or a new one; a video starts an empty main track. A file lies in the middle, as large as fits in the frame; `fill` makes it cover the frame, and needs the size of the file in pixels |
 | `agent.split` | `clip`, `at` | Cuts a clip in two. The left part keeps the id, `got.right` is the new one |
 | `agent.trim` | `clip`, and `start` or `end` | Moves one end to that time, as far as the clip, its file and its neighbours let it |
 | `agent.cut` | `from`, `to` | Takes that time out of every track and moves what comes after up. Send several from the last to the first |
@@ -87,7 +89,22 @@ The guides an agent reads are in `guides.txt`: a topic for each operation, with 
 | `agent.move` | `clip`, and `start`, `track` or both | Moves a clip in time or to another track |
 | `agent.text` | `clip`, `text` | The words of a text clip |
 | `agent.volume` | `clip`, `db` | How loud, from -60 (silent) to 20; 0 is as recorded |
-| `agent.transform` | `clip`, any of `x`, `y`, `scale`, `turn`, `opacity` | Where it is in the picture: pixels from the middle with y down, 1 as it is, degrees, 0 to 1 |
+| `agent.transform` | `clip`, any of `x`, `y`, `scale`, `turn`, `opacity`; `fill` with `width`, `height` | Where it is in the picture: pixels from the middle with y down, 1 as large as fits in the frame, degrees, 0 to 1. `fill` is the scale at which the file covers the frame |
+| `agent.roll` | `clip`, `by`, `edge` (`start` or `end`), `sound` | Moves the cut between the clip and the one that touches it at that edge, by seconds in whole frames. `got.by` is how far it went, `got.stopped` why not further |
+| `agent.slip` | `clip`, `by`, `sound` | Shows another part of the recording, at the same place and length |
+| `agent.slide` | `clip`, `by`, `sound` | Moves the clip between the two that touch it, which give and take the room |
+| `agent.freeze` | `clip`, `at`, `duration` (2), `image` | Holds the picture `image` (a file of the project, the frame of that moment) and plays the video on after it. `got.still` and `got.after` are the new clips |
+| `agent.speed` | `clip`, `rate` | Plays it faster or slower, from 0.01 to 5; 1 is as recorded. A ramp it had goes |
+| `agent.ramp` | `clip`, `kind` (`slow-in`, `slow-out`, `fast-middle`, `slow-moment`, `none`), `at` | A ready-made speed ramp around that moment of the timeline, or none |
+| `agent.group` | `clips` | Makes one group of the clips: they are picked and moved together |
+| `agent.ungroup` | `clips` or `clip` | Takes apart the groups the clips are in |
+| `agent.compound` | `clips`, `name` | Puts the clips into one compound clip with a scene of its own. `got.clip` is the new clip |
+| `agent.uncompound` | `clip` | Takes a compound clip apart: its clips come back where they were |
+| `agent.multicam` | `clips`, `names`, `heard`, `name` | Makes one multicam clip of recordings that are lined up; each camera is an angle, counted from the main track up |
+| `agent.angle` | `angle` (from 1), `at`, `clip` | Shows that camera from `at` on up to the next cut, or in the whole clip without `at`. Without `clip` it is the multicam clip that plays at `at` |
+| `agent.note` | `text`, `start`, `end`, `clips` | Leaves the person a note at that time, or about the time up to `end`. `got.note` is its id |
+| `agent.resolve_note` | `note`, `resolved` | Marks a note as done, so that `read` no longer lists it |
+| `agent.delete_note` | `note` | Takes away a note an agent wrote that nobody answered. A person's note stays |
 | `undo`, `redo` | | Take the agent's last step back, or do it again |
 
 Every message may name a `scene`; without it the open one is meant.
@@ -96,6 +113,10 @@ A flag or a number in quotes counts (`"ripple":"false"`, `"at":"3.5"`). Any othe
 
 - **`ripple`:** `true` closes the gap an operation leaves on its track, `false` leaves it. Without it the project's own setting counts: where gaps on the main track close by themselves, they close for an agent too. In such a project the server refuses a step that leaves a gap on the main track.
 - **`over`:** an operation that would change what a person set on an agent's clip is refused, and the line names the setting. Send the same message with `"over":true` to change it anyway.
+- **`clips`:** a list of ids, one id, or ids with commas in one text. `clip` names one.
+- **`now`:** the server adds the date and time to every message, for what gets a date (a new scene, a note). The module has no clock.
+- **Names:** `resolve-note` is read as `resolve_note`. An operation of another package goes by its full name, as `animation.zoom`; `guide` with the package's name lists its operations.
+- **What follows:** every step goes through `animation.with_follows`, so that a clip that follows another one comes along.
 - **Ids:** a new clip gets the `id` of the message, or `a1`, `a2` and so on. An id that is taken gets the next free one, and the answer says which. A new track is numbered the same way, so a track and a clip can both be `a1`: `track` always names a track, `clip` a clip.
 
 ## A short from a recording
@@ -121,8 +142,10 @@ These need rules or data that are not behind a message yet. An agent that sends 
 |---|---|
 | Captions from what is said, words per caption, words | The words of a recording reach the module with the media package; `picture` has the caption rules |
 | Looking at a frame | The frames come from `reel` in the server (the player) |
-| Transitions, templates, animations, keyframes, effects, masks | Their feature packages: Looks, Motion, Text |
-| Speed, freeze, roll, slip, slide | The rules are in `timeline`; the messages are not written |
-| Compound clips, multicam, angles, groups | The rules are in `timeline`; the messages are not written |
-| Notes, covers, sound of a track, replacing a file | Their feature packages |
+| Templates, and the size, font and colours of a text | The text package. Transitions, effects and masks are `looks`, keyframes and animations `animation`: `guide` with the package's name |
+| The picture of a freeze frame made by the server | `agent.freeze` takes the picture as a file of the project; cutting it out of the video comes with the media package |
+| Speed points by hand, playing backwards | The rules are in `timeline` (`add_speed_point`, `reverse`); backwards needs a file made by the server |
+| An answer to a note | `timeline` has no rule that adds one |
+| Several angles in one message, lining recordings up by their sound | `timeline.switch_angles` takes a list; lining up needs the sound of the files |
+| Covers, sound of a track, replacing a file | Their feature packages |
 | Export | The export worker |

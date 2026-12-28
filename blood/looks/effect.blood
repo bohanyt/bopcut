@@ -43,7 +43,7 @@ priv fn effect_words() -> Vec<str> { ["effect", "new", "on", "from", "seconds", 
 /// Puts an effect on clips, or changes the one they have. Without a clip it is a layer over a part of the timeline.
 priv fn put_effect(ask: std.json.DocNode, p: project.Project, named: Option<str>) -> feature.Reply fails { animation.Stop } {
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
-    let sent = named ?? feature.text(ask, "effect") ?? fail animation.stop("Send \"effect\" with one of: ${kind_names()}.")
+    let sent = named ?? animation.field_text(ask, "effect")? ?? fail animation.stop("Send \"effect\" with one of: ${kind_names()}.")
     if !feature.has(ask, "clip") && !feature.has(ask, "clips") { return effect_layer(ask, p, s, sent)? }
     let ids = animation.free_clips(ask, s)?
     let on = animation.flag_in(ask, "on")?
@@ -86,7 +86,10 @@ priv fn put_effect(ask: std.json.DocNode, p: project.Project, named: Option<str>
 
 priv fn settings_sent(ask: std.json.DocNode, kind: str) -> project.Params fails { animation.Stop } {
     let out = sent_settings(ask, .Effect, kind, effect_words())?
-    if kind == "lut" { if feature.text(ask, "media") is .Some(media) { out.set("mediaId", .Text(if media == "none" { "" } else { media.clone() })) } }
+    if kind == "lut" {
+        let file = animation.field_text(ask, "media")?
+        if file is .Some(media) { out.set("mediaId", .Text(if media == "none" { "" } else { media.clone() })) }
+    }
     out
 }
 
@@ -132,7 +135,7 @@ priv fn effect_layer(ask: std.json.DocNode, p: project.Project, s: project.Scene
     for x in settings_for(.Effect, kind) { c.params.set(x.key, x.rest.clone()) }
     let given = settings_sent(ask, kind)?
     for x in given.entries_view() { c.params.set(x.key, x.value.clone()) }
-    let edits = animation.add_layer(p, s, animation.how_of(ask, p), c)?
+    let edits = animation.add_layer(p, s, animation.how_of(ask, p)?, c)?
     let v = feature.Values.new()
     animation.put_clips(mut v, timeline.new_clips(edits))
     animation.step(ask, p, "Change effect", move edits, v)?
@@ -149,7 +152,7 @@ priv fn remove(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
         let old = s.clip(id) ?? continue
         let new = old.to_owned()
         if feature.has(ask, "effect") {
-            let name = feature.text(ask, "effect") ?? fail animation.stop(wrong)
+            let name = animation.field_text(ask, "effect")? ?? fail animation.stop(wrong)
             if name == "all" {
                 while !new.effects.is_empty() { animation.remove_effect(mut new, 0) }
             } else {
@@ -157,7 +160,7 @@ priv fn remove(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
             }
         }
         if feature.has(ask, "mask") {
-            if feature.text(ask, "mask") == .Some("all") {
+            if animation.field_text(ask, "mask")? == .Some("all") {
                 while !new.masks.is_empty() { remove_mask(mut new, 0) }
             } else {
                 remove_mask(mut new, need_mask(ask, old)?)
@@ -174,7 +177,7 @@ priv fn remove(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
 priv fn switch_effect(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
     let ids = animation.free_clips(ask, s)?
-    let name = feature.text(ask, "effect") ?? fail animation.stop("Send \"effect\" with the effect, and \"on\":false or true.")
+    let name = animation.field_text(ask, "effect")? ?? fail animation.stop("Send \"effect\" with the effect, and \"on\":false or true.")
     let on = animation.flag_in(ask, "on")? ?? fail animation.stop("Send \"on\":false to switch it off, or true to switch it on.")
     let edits: Vec<project.Edit> = []
     for id in ids {
@@ -261,7 +264,7 @@ priv fn put_look(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
     let ids = animation.free_clips(ask, s)?
     let names = std.text.join([x.name.clone() for x in LOOKS], ", ")
-    let look = feature.text(ask, "look") ?? fail animation.stop("Send \"look\" with one of: ${names}.")
+    let look = animation.field_text(ask, "look")? ?? fail animation.stop("Send \"look\" with one of: ${names}.")
     if !LOOKS.any({ x => x.name == look }) { fail animation.stop("There is no look \"${look}\". Send one of: ${names}.") }
     let edits: Vec<project.Edit> = []
     for id in ids {

@@ -31,7 +31,7 @@ pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) ->
 
 ### Reading a field
 
-Read every field with `feature.text`, `feature.number` or `feature.flag`; `feature.has` says whether it is there. They are the only way in, so that every message of every package reads a field the same way:
+Read every field with `feature.text`, `feature.number`, `feature.flag` or `feature.texts` (a list of texts; one text, or texts with commas in one, count as a list); `feature.has` says whether it is there. They are the only way in, so that every message of every package reads a field the same way:
 
 | The field holds | The reader gives |
 |---|---|
@@ -150,6 +150,12 @@ Between `begin` and `end` of a writer, what a message does is more of the step t
 An AI program reaches every message of every feature package through the server's `do` (`agent/README.md`): `{"do":"NAME.message", ...}`. Nothing is to be added to the server for it.
 
 What the agent reads about your messages is `NAME/guides.txt`. A line `== topic` starts a topic; name it after the message, as `== NAME.message`. Say in two or three lines what it takes, and show one call that runs, on a line of its own that starts with `{`. A small model pays for every word, each time it asks. The check of the server lists the topics and reads every sample line as JSON.
+
+- **The samples run.** The check of the server runs every sample line of every package, in the order of the topics, in one project: yours come after the ones of `agent`, which leave a recording `take` and a text `hook`. What your sample needs and that is not there yet, a line `#{"do":…}` before it makes: the check runs it, an agent never reads it.
+- **What another package does.** A line `[animation] …` is read only while there is a feature package of that name, a line `[no text] …` only while there is none. Say in one line what has no operation yet, so that a model does not search for it.
+- **Without the file.** A package with a message `kinds` that needs no fields explains itself: its name is a topic of `guide`, and the text is what `NAME.kinds` says, with the first word of a line as the name of an operation.
+- **The time.** The server adds `"now"` to every message, the date and time as text (`2026-01-02T03:04:05.000Z`). The module has no clock: what gets a date takes it from there.
+- **What follows.** Pass the edits of a step that moves a clip or changes its settings through `animation.with_follows`, or clips that follow others fall behind.
 
 ## From JavaScript
 

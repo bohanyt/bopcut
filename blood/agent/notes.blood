@@ -55,7 +55,7 @@ priv fn note(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.R
     let edits = timeline.add_note(s, mut ids, move made)
     let v = feature.Values.new()
     v.text("note", id)
-    step("Note", move edits, v)
+    step(p, "Note", move edits, v)
 }
 
 /// Marks a note as done, so that it is no longer listed. `"resolved":false` opens it again.
@@ -67,7 +67,7 @@ priv fn resolve_note(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     let edits = timeline.resolve_note(s, id, done) catch { why => return refused(why, s) }
     let v = feature.Values.new()
     v.text("note", id)
-    step("Resolve note", move edits, v)
+    step(p, "Resolve note", move edits, v)
 }
 
 /// Takes a note away: one an agent wrote and nobody answered. A person's note stays theirs.
@@ -80,5 +80,5 @@ priv fn delete_note(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     let edits = timeline.remove_note(s, id) catch { why => return refused(why, s) }
     let v = feature.Values.new()
     v.text("note", id)
-    step("Delete note", move edits, v)
+    step(p, "Delete note", move edits, v)
 }

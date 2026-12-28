@@ -97,6 +97,8 @@ export class Agents {
 	again = 0;
 
 	#places = new Map();
+	/** What the feature packages say about themselves, by name. */
+	#said = new Map();
 	#sweep = null;
 
 	/**
@@ -142,7 +144,10 @@ export class Agents {
 		try {
 			if (!args || typeof args !== "object" || Array.isArray(args)) return no(`Send what ${name} takes as an object, as {}.`);
 			if (!NAME.test(who)) return no("The name of an agent is letters, digits and dashes, 32 at most.");
-			if (name === "guide") return this.guides.get(args.topic);
+			if (name === "guide") {
+				const guide = this.guides.get(args.topic);
+				return guide.package ? this.#packageGuide(guide.package) : guide;
+			}
 			if (name === "read") return await this.#look("read", args, who);
 			if (name === "check") return await this.#look("check", args, who);
 			if (name === "do") return await this.#do(args, who);
@@ -151,6 +156,28 @@ export class Agents {
 			if (error?.name === "Refusal" || error?.name === "LinkError" || error?.kind) return no(error.message);
 			return no(`The editor failed: ${error?.message ?? error}`);
 		}
+	}
+
+	/**
+	 * What a feature package says about itself: the text of its message `kinds`, asked once of a
+	 * module with an empty project. The first word of a line is the operation's name.
+	 */
+	#packageGuide(name) {
+		let text = this.#said.get(name);
+		if (text === undefined) {
+			const host = this.makeHost();
+			try {
+				const opened = host.open(emptyProject({ id: "guide", name: "Guide", width: 1920, height: 1080 }), { as: "alone" });
+				if (opened.ok === false) return no(opened.why ?? `The editor could not ask "${name}".`);
+				const answer = host.message(`${name}.kinds`, {});
+				if (!answer.ok) return no(answer.why ?? `The editor has no guide for "${name}".`);
+				text = `Send each as {"do":"${name}.NAME", and its fields}. NAME is the first word of a line:\n${decoder.decode(answer.text ?? new Uint8Array(0))}`;
+			} finally {
+				host.close?.();
+			}
+			this.#said.set(name, text);
+		}
+		return { ok: true, topic: name, text };
 	}
 
 	/** Lets every agent go. */

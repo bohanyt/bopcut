@@ -16,8 +16,9 @@ A short from a recording:
 Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (1920 x 1080) or square. It is the first of a list.
 {"do":"new","name":"My short","shape":"tall"}
 == place
-Puts a new clip in. A file: "media" (its id), "kind" (video, image or audio; a video when left out) and "duration". A text: "text" and "duration".
-More: "start" (on the timeline; 0 when left out), "from" (where in the file it begins), "length" (of the whole file), "track", "id", "name".
+Puts a new clip in. A file: "media" (its id), "kind" (video, image or audio; video when left out), "duration". A text: "text", "duration".
+More: "start" (0 when left out), "from" (where in the file it begins), "length" (of the whole file), "track", "id", "name".
+A file lies in the middle, as large as fits in the frame. "fill":true with its "width" and "height" makes it cover the frame.
 {"do":"place","media":"recording","duration":20,"from":95,"length":3600,"id":"take"}
 {"do":"place","text":"NOBODY SAW IT COMING","duration":2.5,"id":"hook"}
 The answer names the clip: clip=take.
@@ -38,15 +39,66 @@ Moves a clip to "start", to the track "track", or both.
 {"do":"move","clip":"hook","start":0.5}
 == text
 The words of a text clip.
+[no text] Its size, font and colours have no operation yet.
 {"do":"text","clip":"hook","text":"WAIT FOR IT"}
 == volume
 How loud a clip is, as "db": 0 is as recorded, -60 is silent, 20 is the most.
 {"do":"volume","clip":"take","db":-4.5}
 == transform
-Where a clip is in the picture. Any of "x" and "y" (pixels from the middle, y down), "scale" (1 is as it is), "turn" (degrees), "opacity" (0 to 1).
+Where a clip is in the picture. Any of "x" and "y" (pixels from the middle, y down), "scale", "turn" (degrees), "opacity" (0 to 1).
+At scale 1 a file is as large as fits in the frame. "fill":true with its "width" and "height" makes it cover the frame.
+[animation] A zoom or a move over time: guide animation.
+[no animation] A zoom or a move over time has no operation yet.
 {"do":"transform","clip":"take","scale":1.2,"y":-160}
 == undo
 Takes your last step back. "redo" does it again. Send each alone, not in a list with "one".
 {"do":"undo"}
 == over
 What a person changed on a clip is theirs: an operation that would change it is refused, and names it. Send the same with "over":true only when the person asked for the change.
+== roll
+Moves the cut between a clip and the one that touches it: one gets longer, the other shorter. "by" in seconds, above 0 is later. "edge": start (when left out) or end.
+{"do":"roll","clip":"a2","by":0.5}
+== slip
+Shows another part of the recording, in the same place and length. "by" above 0 shows a later part.
+{"do":"slip","clip":"a2","by":-1}
+== slide
+Moves a clip between the two that touch it. They give and take the room.
+#{"do":"split","clip":"a2","at":8}
+{"do":"slide","clip":"a2","by":0.5}
+== freeze
+Holds one picture of a video from "at" on, for "duration" seconds (2 when left out). The video goes on after it. "image": the id of a picture of that moment.
+{"do":"freeze","clip":"a2","at":6,"duration":1.5,"image":"still"}
+== speed
+Plays a clip faster or slower, so it gets shorter or longer. "rate": 2 is twice as fast, 0.5 half as fast, 1 as recorded.
+{"do":"speed","clip":"a2","rate":2}
+== ramp
+A speed that changes inside a clip. "kind": slow-in, slow-out, fast-middle or slow-moment; none takes it away. "at": the moment on the timeline (the middle when left out).
+{"do":"ramp","clip":"a2","kind":"slow-in"}
+== group
+Clips of a group are picked and moved together.
+{"do":"group","clips":["take","hook"]}
+== ungroup
+Takes apart the group a clip is in.
+{"do":"ungroup","clip":"take"}
+== compound
+Puts clips into one clip that shows a scene of its own. read with "scene" looks inside.
+{"do":"compound","clips":["take","a2"],"name":"Intro"}
+== uncompound
+Takes a compound clip apart: its clips come back.
+{"do":"uncompound","clip":"a5"}
+== note
+Leaves the person a note at "start", or about the time up to "end". read lists the open notes, the person's for you too.
+{"do":"note","text":"Is this pause meant?","start":7.5,"end":8}
+== resolve_note
+Marks a note as done: it is no longer listed.
+{"do":"resolve_note","note":"n1"}
+== delete_note
+Takes away a note you wrote that nobody answered.
+{"do":"delete_note","note":"n1"}
+== multicam
+Makes one clip of recordings of one moment that lie above each other. Each is an angle, counted from the main track up. "names" names the angles, "heard" the clips whose sound plays.
+#{"do":"place","media":"camera2","duration":4,"length":600,"id":"cam2"}
+{"do":"multicam","clips":["take","cam2"]}
+== angle
+Shows another camera of a multicam clip from "at" on, up to the next cut. Without "at" the whole clip shows it. Without "clip" it is the multicam clip that plays at "at".
+{"do":"angle","angle":2,"at":2}

@@ -30,7 +30,7 @@ priv fn fine(ask: std.json.DocNode, p: project.Project, name: str) -> feature.Re
     v.number("by", frame.times(went.frames).to_seconds())
     if !stop.is_empty() { v.text("stopped", stop) }
     let label = if name == "roll" { "Roll" } else if name == "slip" { "Slip" } else { "Slide" }
-    step(label, std.mem.take(mut went.edits), v)
+    step(p, label, std.mem.take(mut went.edits), v)
 }
 
 /// Which fine trim a message asks for. None when its `"edge"` is neither start nor end.

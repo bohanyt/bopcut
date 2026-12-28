@@ -17,7 +17,7 @@ priv fn speed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let edits = timeline.set_speed(s, how, mut ids, [id.clone()], plain) catch { why => return refused(why, s) }
     let v = feature.Values.new()
     v.text("clip", id)
-    step("Speed", move edits, v)
+    step(p, "Speed", move edits, v)
 }
 
 /// A ready-made speed ramp in place of the one the clip has: `"kind"` slow-in, slow-out, fast-middle or
@@ -42,7 +42,7 @@ priv fn ramp(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let edits = ramp_edits(s, how, mut ids, id, shape, at) catch { why => return refused(why, s) }
     let v = feature.Values.new()
     v.text("clip", id)
-    step("Speed ramp", move edits, v)
+    step(p, "Speed ramp", move edits, v)
 }
 
 priv fn ramp_edits(s: project.Scene, how: timeline.How, mut ids: timeline.Ids, clip: str, shape: Option<timeline.Ramp>, at: Option<tempo.Time>) -> Vec<project.Edit> fails { timeline.Refusal } {
@@ -68,5 +68,5 @@ priv fn freeze(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let v = feature.Values.new()
     v.text("still", frozen.still)
     v.text("after", frozen.after)
-    step("Freeze", std.mem.take(mut frozen.edits), v)
+    step(p, "Freeze", std.mem.take(mut frozen.edits), v)
 }

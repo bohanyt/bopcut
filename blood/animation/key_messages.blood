@@ -35,7 +35,7 @@ priv fn sent_keys(ask: std.json.DocNode) -> Vec<Sent> fails { Stop } {
             } else {
                 let value = item.get("value") ?? fail stop(KEYS)
                 let own = ease_of(item)?
-                out.push(Sent { set: name.clone(), seconds: feature.number(item, "time") ?? fail stop(KEYS), value: value_in(value)?, ease: if own.is_some() { own } else { all } })
+                out.push(Sent { set: name.clone(), seconds: field_number(item, "time")? ?? fail stop(KEYS), value: value_in(value)?, ease: if own.is_some() { own } else { all } })
             }
         }
     }
@@ -151,9 +151,9 @@ priv fn move_keys(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
         let by = tempo.Time.ZERO
         if feature.has(ask, "to") {
             if first != last { fail stop("\"to\" moves the keys of one moment. Send \"at\" with it, or \"by\" with the seconds to move all by.") }
-            by = time_in(old, feature.number(ask, "to") ?? fail stop("\"to\" is a time in seconds."))?.sub(first)
+            by = time_in(old, field_number(ask, "to")? ?? fail stop("\"to\" is a time in seconds."))?.sub(first)
         } else {
-            by = tempo.Time.seconds(feature.number(ask, "by") ?? fail stop("Send \"to\" with the new time, or \"by\" with the seconds to move by, as {\"by\":-0.2}."))
+            by = tempo.Time.seconds(field_number(ask, "by")? ?? fail stop("Send \"to\" with the new time, or \"by\" with the seconds to move by, as {\"by\":-0.2}."))
         }
         // They stay in the clip, as far from each other as they were.
         by = by.clamp(first.neg(), old.duration.sub(last).max(first.neg()))
@@ -195,8 +195,8 @@ priv fn copy_keys(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     let to = if feature.has(ask, "to") { clips_under(ask, s, "to")? } else { from.clone() }
     need_unlocked(s, to)?
     let pick = Pick {}
-    if feature.has(ask, "from") { pick.from = time_in(source, feature.number(ask, "from") ?? fail stop("\"from\" is a time in seconds."))? }
-    if feature.has(ask, "until") { pick.until = time_in(source, feature.number(ask, "until") ?? fail stop("\"until\" is a time in seconds."))? }
+    if feature.has(ask, "from") { pick.from = time_in(source, field_number(ask, "from")? ?? fail stop("\"from\" is a time in seconds."))? }
+    if feature.has(ask, "until") { pick.until = time_in(source, field_number(ask, "until")? ?? fail stop("\"until\" is a time in seconds."))? }
     let found = named_or_keyed(ask, s, source)?
     let first = tempo.Time.MOST
     for f in found { for k in lanes_of(source, f)[0].channel.keys { if is_picked(pick, k.time, tempo.Time.ZERO) { first = first.min(k.time) } } }
@@ -207,7 +207,7 @@ priv fn copy_keys(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
         let old = s.clip(id) ?? continue
         let new = old.to_owned()
         let start = first
-        if feature.has(ask, "at") { start = time_in(old, feature.number(ask, "at") ?? fail stop("\"at\" is a time in seconds."))? }
+        if feature.has(ask, "at") { start = time_in(old, field_number(ask, "at")? ?? fail stop("\"at\" is a time in seconds."))? }
         let by = start.sub(first)
         if id == source.id && by == tempo.Time.ZERO { fail stop("Send \"to\" with other clips, or \"at\" with another time.") }
         for f in found {
@@ -375,7 +375,7 @@ priv fn set_value(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
                     put_rest(mut new, plain, fitting(plain, value)?)
                     continue
                 }
-                let seconds = feature.number(ask, "at") ?? fail stop("\"${f.name}\" of \"${id}\" has ${lanes[0].channel.keys.len()} keyframes, which show instead of its value. Send \"at\" with the seconds from the clip's start to set a key there, or animation.clear first.")
+                let seconds = field_number(ask, "at")? ?? fail stop("\"${f.name}\" of \"${id}\" has ${lanes[0].channel.keys.len()} keyframes, which show instead of its value. Send \"at\" with the seconds from the clip's start to set a key there, or animation.clear first.")
                 let own = take_lanes(mut new, f)
                 put_key(mut own, id, f, time_in(old, seconds)?, fitting(plain, value)?)
                 put_lanes(mut new, f, move own)

@@ -33,7 +33,7 @@ priv fn sway(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let names: Vec<str> = []
     let amount = number_in(ask, "amount", -100000.0, 100000.0)?
     if feature.has(ask, "how") {
-        let how = feature.text(ask, "how") ?? ""
+        let how = field_text(ask, "how")? ?? ""
         for x in HABITS {
             if x.name != how { continue }
             names.push(x.set.clone())

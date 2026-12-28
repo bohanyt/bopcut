@@ -34,7 +34,7 @@ priv fn put_mask(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
     let ids = animation.free_clips(ask, s)?
     let is_new = animation.flag_in(ask, "new")? ?? false
     if !feature.has(ask, "shape") && !feature.has(ask, "mask") { fail animation.stop("Send \"shape\" with one of: ${shape_names()}. Or \"mask\" with one the clip has, to change it.") }
-    let how = feature.text(ask, "how")
+    let how = animation.field_text(ask, "how")?
     let hows: Vec<str> = ["add", "subtract", "intersect", "none"]
     if feature.has(ask, "how") && !hows.contains(how ?? "") { fail animation.stop("\"how\" is one of: ${HOWS}.") }
     let edits: Vec<project.Edit> = []
@@ -46,12 +46,12 @@ priv fn put_mask(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
         let new = old.to_owned()
         let there: Option<u64> = if feature.has(ask, "mask") { .Some(need_mask(ask, old)?) } else { .None }
         if there.is_none() {
-            let sent = feature.text(ask, "shape") ?? ""
+            let sent = animation.field_text(ask, "shape")? ?? ""
             let shape = shape_of(sent) ?? fail animation.stop("There is no shape \"${sent}\". Send one of: ${shape_names()}.")
             if !is_new { there = same_shape(old, shape)? }
             if there.is_none() {
                 if shape == "freeform" { fail animation.stop("A freeform mask is drawn by hand in the editor. Send another \"shape\".") }
-                if shape == "text" && (feature.text(ask, "content") ?? "").is_empty() { fail animation.stop("Send \"content\" with the words of the mask, as {\"shape\":\"text\",\"content\":\"WOW\"}.") }
+                if shape == "text" && (animation.field_text(ask, "content")? ?? "").is_empty() { fail animation.stop("Send \"content\" with the words of the mask, as {\"shape\":\"text\",\"content\":\"WOW\"}.") }
                 new.masks.push(new_mask(old, shape))
             }
         }
@@ -94,11 +94,13 @@ priv fn same_shape(c: project.Clip, shape: str) -> Option<u64> fails { animation
 /// The mask under "mask": its id, its shape, or its place, counted from 0.
 priv fn need_mask(ask: std.json.DocNode, c: project.Clip) -> u64 fails { animation.Stop } {
     if c.masks.is_empty() { fail animation.stop("\"${c.id}\" has no masks. Send looks.mask with \"shape\" to give it one.") }
-    if feature.number(ask, "mask") is .Some(n) {
+    // A shape or an id is no number, and is looked up by its name below.
+    let place: Option<f64> = feature.number(ask, "mask") catch { _wrong => .None }
+    if place is .Some(n) {
         for i in 0..c.masks.len() { if n == i.to_f64() { return i } }
         fail animation.stop("\"mask\" counts from 0, and \"${c.id}\" has ${c.masks.len()}.")
     }
-    let name = feature.text(ask, "mask") ?? fail animation.stop("\"mask\" is the id of a mask, its shape, or its place counted from 0.")
+    let name = animation.field_text(ask, "mask")? ?? fail animation.stop("\"mask\" is the id of a mask, its shape, or its place counted from 0.")
     if c.masks.find_index({ m => m.id == name }) is .Some(i) { return i }
     let there = std.text.join([m.kind.clone() for m in c.masks], ", ")
     let shape = shape_of(name) ?? fail animation.stop("\"${c.id}\" has no mask \"${name}\". It has: ${there}.")
@@ -117,7 +119,7 @@ priv const BLENDS: [str; 17] = ["normal", "multiply", "screen", "overlay", "dark
 
 priv fn blend(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     let names = std.text.join([x.clone() for x in BLENDS], ", ")
-    let sent = feature.text(ask, "blend") ?? fail animation.stop("Send \"blend\" with one of: ${names}.")
+    let sent = animation.field_text(ask, "blend")? ?? fail animation.stop("Send \"blend\" with one of: ${names}.")
     let mode = if sent == "add" || sent == "linear-dodge" { "plus-lighter" } else { sent.clone() }
     if !BLENDS.any({ x => x == mode }) { fail animation.stop("There is no blend mode \"${sent}\". Send one of: ${names}.") }
     set_own(ask, p, "Blend clips", "blendMode", .Text(mode), .Text("normal"))?

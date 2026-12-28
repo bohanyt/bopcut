@@ -1,7 +1,8 @@
 // The agents' four calls (agents.js) over HTTP, for an AI program on this computer.
 //
-//   GET  {prefix}                       where to start: the guide without a topic
-//   GET  {prefix}/guide?topic=split     a guide
+//   GET  {prefix}                       where to start: the guide without a topic, and these addresses
+//   POST {prefix}                       with "ops" it is `do`: a model that posts there is not sent away
+//   GET  {prefix}/guide/split           a guide (also ?topic=split)
 //   GET  {prefix}/read?project=         the timeline          (also POST with {"project":…,"scene":…})
 //   GET  {prefix}/check?project=        what is wrong
 //   POST {prefix}/do                    {"ops":[{"do":"split","clip":"a1","at":3}],"one":false,"project":…}
@@ -96,7 +97,16 @@ export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = 
 		const url = new URL(request.url, "http://server");
 		if (url.pathname !== base && !url.pathname.startsWith(`${base}/`)) return false;
 		try {
-			const what = url.pathname.slice(base.length + 1) || "guide";
+			let what = url.pathname.slice(base.length + 1) || "guide";
+			let topic = null;
+			if (what.startsWith("guide/")) {
+				try {
+					topic = decodeURIComponent(what.slice(6));
+				} catch {
+					topic = what.slice(6);
+				}
+				what = "guide";
+			}
 			if (notLocal(request)) send(response, 403, { ok: false, why: "Only programs on this computer may ask for this." });
 			else if (foreign(request)) send(response, 403, { ok: false, why: "Only this editor's own pages may ask for this." });
 			else if (what === "mcp") await speak(request, response);
@@ -107,7 +117,14 @@ export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = 
 				const sent = request.method === "POST" ? await json(request, response) : {};
 				// A bare list is a list of operations.
 				const args = Array.isArray(sent) ? { ...asked, ops: sent } : sent && typeof sent === "object" ? { ...asked, ...sent } : sent;
-				send(response, 200, await agents.tool(what, args, agent));
+				if (topic !== null && args && typeof args === "object") args.topic = topic;
+				// Operations posted to the first address are meant to be done.
+				if (url.pathname === base && request.method === "POST" && args?.ops !== undefined) what = "do";
+				const answer = await agents.tool(what, args, agent);
+				// Where the four calls are: only a program that came over HTTP needs to hear it.
+				if (what === "guide" && answer.ok && !answer.topic)
+					answer.text = `${answer.text}\nOver HTTP: GET ${base}/read, POST ${base}/do with {"ops":[...]}, GET ${base}/check, GET ${base}/guide/TOPIC.`;
+				send(response, 200, answer);
 			}
 		} catch (error) {
 			if (response.headersSent) response.end();
