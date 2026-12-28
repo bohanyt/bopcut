@@ -18,6 +18,17 @@ make(["-f", "lavfi", "-i", `color=black:s=320x180:r=${FPS}:d=${LARGE},format=gra
 make(["-i", media("large-0.mp4"), "-vf", "scale=1280:720,drawbox=x=0:y=648:w=64:h=72:color=red:t=fill", "-fps_mode", "passthrough", "-preset", "veryfast", "-g", "15", "-bf", "0", ...h264, media("small-0.mp4")]);
 // A recording that begins at 5 seconds, with a copy that does. Clips of it are counted from its own clock.
 for (const name of ["large", "small"]) make(["-i", media(`${name}-0.mp4`), "-c", "copy", "-t", "12", "-output_ts_offset", "5", "-avoid_negative_ts", "disabled", "-movflags", "+faststart", media(`${name}-late.mp4`)]);
+const maker = new URL("../../server/small.js", import.meta.url);
+const made = [];
+if (fs.existsSync(maker)) {
+	const { copyOf } = await import(maker);
+	for (const kind of ["mp4", "mkv", "ts"]) {
+		make(["-i", media("large-0.mp4"), "-c", "copy", "-t", "3", "-output_ts_offset", "5", "-avoid_negative_ts", "disabled", "-muxdelay", "0", "-muxpreload", "0", media(`late.${kind}`)]);
+		const why = await copyOf(media(`late.${kind}`), media(`late-small-${kind}.mp4`));
+		if (why) throw Error(`The server makes no copy of late.${kind}: ${why}`);
+		made.push([kind, `late-small-${kind}.mp4`]);
+	}
+} else console.log("       the server that makes light copies is not here yet: its own are not read");
 for (const i of [1, 2]) for (const name of ["large", "small"]) fs.linkSync(media(`${name}-0.mp4`), media(`${name}-${i}.mp4`));
 
 const files = [...[0, 1, 2].map((i) => ({ id: `large-${i}.mp4`, width: 3840, height: 2160 })), { id: "long.wav" }];
@@ -88,6 +99,12 @@ async function run(name, hasCopies) {
 		if (hasCopies) {
 			const late = await ask("late", { file: "large-late.mp4", copy: "small-late.mp4", times: [5, 5.5, 7.2, 11, 16.9] });
 			t.check(late.every((one) => one.own.n !== null && one.own.n === one.light.n && one.light.width === 1280 && one.own.width === 3840) && late[1].own.n === 15, "a file that begins at 5 seconds and its copy show the same frames", JSON.stringify(late.map((one) => [one.own.n, one.light.n])));
+			// Copies as the server makes them, of files that keep a late beginning in different ways.
+			for (const [kind, copy] of made) {
+				const seen = await ask("late", { file: `late.${kind}`, copy, times: [5.2, 5.7, 6.2, 7.7] });
+				// Where B-frames come first, a .ts begins some frames after 5 seconds.
+				t.check(seen.every((one, i) => one.own.n !== null && Math.abs(one.own.n - [6, 21, 36, 81][i]) <= 6 && one.light.n === one.own.n && one.light.width === 1280), `a copy that the server made of a .${kind} that begins at 5 seconds shows the same frames`, JSON.stringify(seen.map((one) => [one.own.n, one.light.n])));
+			}
 			// The copies are thrown away while they play.
 			await ask("light", copies);
 			const playing = ask("playLight", { from: 2, seconds: 8 });
