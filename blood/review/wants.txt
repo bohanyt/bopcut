@@ -1,0 +1,2 @@
+# What the server gives with a message of this package: see server/wants.js.
+note, answer, version: now

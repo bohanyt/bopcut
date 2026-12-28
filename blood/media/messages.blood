@@ -17,6 +17,8 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "remove" => remove_file(ask, p)?,
         "found" => found_again(ask)?,
         "name" => name_for(ask)?,
+        "words" => set_words(ask)?,
+        "said" => said(ask)?,
         _ => .Unknown,
     }
 }
