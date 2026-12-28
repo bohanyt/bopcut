@@ -165,7 +165,7 @@ function fitted(pairs, weights) {
 const offOf = ([dx, dy, a, b], [x, y, u, v]) => Math.hypot(dx + a * x - b * y - u, dy + b * x + a * y - v);
 
 /** How well a move says where the spots went. Close counts twice. */
-function heard(move, pairs) {
+export function heard(move, pairs) {
 	let sum = 0;
 	for (const pair of pairs) {
 		const off = offOf(move, pair);
@@ -179,31 +179,37 @@ export function agreed(pairs) {
 	if (pairs.length < 4) return { move: [0, 0, 1, 0], share: 0 };
 	let seed = 1;
 	const any = () => (seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) % pairs.length;
-	let [move, most] = [null, -1];
+	// Two spots say a move, not exactly: the best of these are laid on all spots that are close to them, and then judged.
+	const guesses = [];
 	for (let guess = 0; guess < GUESSES; guess++) {
 		const [i, k] = [any(), any()];
-		if (i === k || Math.hypot(pairs[i][0] - pairs[k][0], pairs[i][1] - pairs[k][1]) < 20) continue;
+		if (i === k || Math.hypot(pairs[i][0] - pairs[k][0], pairs[i][1] - pairs[k][1]) < 40) continue;
 		const one = fitted([pairs[i], pairs[k]], [1, 1]);
-		if (!one || Math.abs(Math.hypot(one[2], one[3]) - 1) > 0.25) continue;
+		if (one && Math.abs(Math.hypot(one[2], one[3]) - 1) <= 0.25) guesses.push([heard(one, pairs), one]);
+	}
+	guesses.sort((a, b) => b[0] - a[0]);
+	let [move, most] = [null, -1];
+	for (const [, guess] of guesses.slice(0, 12)) {
+		let one = guess;
+		for (const limit of [0.9, 0.7, 0.5, 0.5, 0.5]) one = fitted(pairs, nearTo(one, pairs, limit)) ?? one;
 		const sum = heard(one, pairs);
 		if (sum > most) [move, most] = [one, sum];
 	}
 	if (!move) return { move: [0, 0, 1, 0], share: 0 };
-	let limit = OFF;
-	for (let round = 0; round < 8; round++) {
-		const offs = pairs.map((pair) => offOf(move, pair));
-		const near = offs.filter((off) => off < limit).sort((a, b) => a - b);
-		if (near.length < 4) break;
-		// Some times as far off as is usual is far; a spot is never better than a fiftieth of a point.
-		limit = Math.min(OFF, Math.max(0.05, 2.5 * near[near.length >> 1]));
-		const next = fitted(pairs, offs.map((off) => (off < limit ? (1 - (off / limit) ** 2) ** 2 : 0)));
-		const sum = next ? heard(next, pairs) : -1;
-		// It must not slide to a place between the camera and somebody who goes nearly the same way.
-		if (sum < most - 1e-6) break;
-		[move, most] = [next, sum];
+	// And as exactly as the spots themselves are.
+	for (let round = 0; round < 4; round++) {
+		const offs = pairs.map((pair) => offOf(move, pair)).filter((off) => off < 0.5).sort((a, b) => a - b);
+		if (offs.length < 4) break;
+		move = fitted(pairs, nearTo(move, pairs, Math.min(0.5, Math.max(0.05, 3.5 * offs[offs.length >> 1])))) ?? move;
 	}
 	return { move, share: pairs.filter((pair) => offOf(move, pair) < OFF / 2).length / pairs.length };
 }
+/** How much each pair counts for a move: less the farther off it is, and nothing past `limit`. */
+const nearTo = (move, pairs, limit) =>
+	pairs.map((pair) => {
+		const off = offOf(move, pair) / limit;
+		return off < 1 ? (1 - off * off) ** 2 : 0;
+	});
 
 /** Goes through the pictures of a film: `next` answers how the picture moved since the one before, about its middle. */
 export class Shake {

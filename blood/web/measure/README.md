@@ -46,7 +46,20 @@ To steady a clip: add up the steps to the way of the camera, smooth that way, an
 
 Checked by [`blood/check/measure`](../../check/measure) on made-up films of 640 by 360 whose true ways are known, with noise, written as files and read again (workflow `blood-measure`). The largest errors, in points of those films:
 
-ERRORS
+| | the largest error | on average |
+|---|---|---|
+| a sign that goes, grows and turns (MP4, WebM, a file that is turned) | 0.4 points, 2 % of its size, 0.8 degrees | 0.15 |
+| the same in a film twice as large | 0.2 | 0.07 |
+| it gets darker and paler, with much noise | 0.4 | 0.09 |
+| it goes behind a post for a second | 0.3 while it is seen, and it is said when it isn't | 0.1 |
+| it leaves the picture and comes in elsewhere | 0.4 | 0.1 |
+| something like it passes in front | 0.3; 2.4 while half of it is hidden | 0.05 |
+| its look becomes another one within 3 seconds | 3.0 | 1.6 |
+| the shake, from one picture to the next | SHAKE | 0.1 |
+| the way the steps add up to, over 2 to 3 seconds | 1 held by hand; 3.2 over a swing of 800 points | |
+| scene changes: 4 cuts, a slow change, one through black | the picture itself; 2 pictures; 8 pictures | none missing, none too many |
+
+On a computer without a graphics card one picture takes 6 to 18 ms with following, 15 ms with the shake, 5 ms with scene changes, most of it for reading the film. The page is not held up.
 
 | file | holds |
 |---|---|

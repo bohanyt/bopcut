@@ -5,7 +5,7 @@
 
 import { Cuts, CUTS_SIZE, differ } from "../../web/measure/cuts.js";
 import { Follower, pick, sureOf } from "../../web/measure/follow.js";
-import { Shake } from "../../web/measure/shake.js";
+import { heard, Shake } from "../../web/measure/shake.js";
 import { shrunk, smallSize } from "../../web/measure/small.js";
 import { between, followed, FPS, frameOf, H, scenes, shaken, W } from "./films.mjs";
 import { cutErrors, cutText, followErrors, followText, n, shakeErrors, shakeText } from "./judge.mjs";
@@ -74,7 +74,8 @@ if (kind === "shake")
 				return Math.hypot(0.75 * x + cos * u - sin * v - p, 0.75 * y + sin * u + cos * v - q);
 			};
 			const said = { ...steps[i], x: steps[i].x * W, y: steps[i].y * H };
-			console.log(`${i}: true ${JSON.stringify(true_)} said ${JSON.stringify(said)}: ${(all[i] ?? []).map((pair) => `${n(off(true_, pair))}/${n(off(said, pair))}`).join(" ")}`);
+			const moveOf = ({ x, y, turn, scale }) => [0.75 * x, 0.75 * y, Math.cos((turn * Math.PI) / 180) * scale, Math.sin((turn * Math.PI) / 180) * scale];
+			console.log(`${i}: heard ${[true_, said].map((one) => n(heard(moveOf(one), all[i] ?? []))).join(" and ")}, true ${JSON.stringify(true_)} said ${JSON.stringify(said)}: ${(all[i] ?? []).map((pair) => `${n(off(true_, pair))}/${n(off(said, pair))}`).join(" ")}`);
 		}
 		check(LIMITS.shake(errors), `${name}: ${shakeText(errors)}; ${n((performance.now() - began) / film.count, 1)} ms a picture`);
 	}
