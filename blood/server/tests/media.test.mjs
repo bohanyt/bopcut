@@ -77,6 +77,9 @@ test("a package says what it wants with a message, a line each", () => {
 	assert.ok(here.of("agent.place").has("facts"));
 	assert.ok(here.of("media.list").has("gone") && here.of("media.add").has("kept"));
 	assert.equal(here.of("text.style").has("now"), false, "nothing is added to a call of a package that did not ask");
+	assert.ok(here.of("text.caption").has("words") && here.of("media.said").has("words"));
+	assert.ok(here.of("review.note").has("now") && !here.of("review.notes").has("now"));
+	assert.ok(here.of("export.check").has("media") && here.of("export.check").has("spoken") && !here.of("export.plan").has("spoken"));
 });
 
 test("what ffprobe says of a file: a video, a turned one, a picture, a sound with a cover", () => {
@@ -199,6 +202,35 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 	// Without ffprobe the caller says how long it is.
 	assert.match(await one(agents, { do: "media.add", path: "voice.wav" }), /^1 media\.add: The server can't read "voice\.wav": ffprobe of FFmpeg is not installed\. Send "duration"/);
 	assert.equal(await one(agents, { do: "media.add", path: "voice.wav", duration: 3 }), "1 media.add: ok media=voice name=voice.wav kind=audio duration=3");
+});
+
+test("the words of a recording: kept beside the project, read as lines, and given to the captions of a clip", TIME, async (t) => {
+	const { agents, outside } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "My files", shape: "tall" }] });
+	await one(agents, { do: "media.add", path: "take 1.mp4" });
+	assert.equal(await one(agents, { do: "place", media: "take-1", duration: 10, from: 5, id: "take", fill: true }), "1 place: ok clip=take");
+	// No words yet: who needs them is told how to send them.
+	assert.match(await one(agents, { do: "media.said", media: "take-1" }), /^1 media\.said: The file "take-1" has no words yet\. Send them once with \{"do":"media\.words"/);
+	assert.match(await one(agents, { do: "text.caption", clip: "take" }), /^1 text\.caption: The file "take-1" has no words yet\./);
+	// In any order, as objects or as lists: they are kept in the order of their starts.
+	const words = [["Then", 7, 7.3], ["wait", 7.3, 7.6], { text: "So", start: 6, end: 6.2 }, ["this", 6.2, 6.4], ["works.", 6.4, 6.9]];
+	assert.equal(await one(agents, { do: "media.words", media: "take-1", words }), "1 media.words: ok media=take-1 count=5");
+	assert.deepEqual(outside.words("my-files", "take-1")[0], { text: "So", start: 6, end: 6.2 });
+	assert.equal(outside.words("my-files", "take-1").length, 5);
+	assert.equal(outside.kept("my-files", "media").files[0].words, 5);
+	assert.match(await one(agents, { do: "media.list" }), /2 audio tracks words "take 1\.mp4"/);
+	assert.equal(await one(agents, { do: "media.said", media: "take-1" }), "1 media.said: ok lines=2\n6-6.9 So this works.\n7-7.6 Then wait");
+	assert.equal(await one(agents, { do: "media.said", clip: "take", from: 7 }), "1 media.said: ok lines=1\n7-7.6 Then wait");
+	// Captions of the clip: the call names only the clip, and the server gives the words.
+	assert.match(await one(agents, { do: "text.caption", clip: "take" }), /^1 text\.caption: ok /);
+	assert.match(await one(agents, { do: "text.list" }), /works/);
+	// The check before an export is told of the files and the words, and takes them.
+	assert.match(await one(agents, { do: "export.check" }), /^1 export\.check: ok/);
+	// Words of another recording, and none: they go.
+	assert.match(await one(agents, { do: "media.words", media: "take-1", words: [["late", 70, 71]] }), /^1 media\.words: The last word ends at 71 s, and "take 1\.mp4" is 62\.5 s long\./);
+	assert.equal(await one(agents, { do: "media.words", media: "take-1", words: [] }), "1 media.words: ok media=take-1 count=0");
+	assert.equal(outside.words("my-files", "take-1"), null);
+	assert.equal(outside.kept("my-files", "media").files[0].words, undefined);
 });
 
 test("a copy with the project, a file that is missing and found again, and one that clips play stays", TIME, async (t) => {

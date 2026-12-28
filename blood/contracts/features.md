@@ -169,6 +169,8 @@ The project's text has no place for the data of a package, and the module reads 
 | `words` | `"words"`: the words of that file, `[{"text","start","end","highlight"}]` in seconds of the file. When there are none the server refuses the call and says how to send them |
 | `gone` | `"gone"`: the ids of the project's files that are not where they were |
 | `files` | `"files"`: the project's files with a picture, `[{"id","width","height"}]` |
+| `media` | `"media"`: every file of the project, `[{"id","name","missing","width","height","silent"}]`; `missing` for one that is not where it was, `silent` for a video without sound |
+| `spoken` | `"words"`: the words of every file that has some, by its id: `{"take-1":[["so",0.5,0.8]]}` |
 
 - **To keep something**, put it into the answer as a value of the same name: `v.json("kept", …)` or `v.json("library", …)`. The server stores it and takes it out of what the caller sees. Keep it small: it travels with every call that wants it.
 - **Who wins.** A field the caller sends itself wins over a filled one. Not `"kept"` and `"library"`: those are the server's alone, and what a caller sends under these names is dropped.
@@ -279,7 +281,7 @@ The press answers like every message that changes, and the frame asks `example.p
 
 ```js
 host.message("example.nudge", { clip: "c2", by: 4000 });   // web/host/host.js
-seat.message("example.nudge", { clip: "c2", by: 4000 });   // server/seat.js: sends the step on by itself
+seat.message("example.nudge", { clip: "c2", by: 4000 });   // web/host/seat.js: sends the step on by itself
 ```
 
 Both answer the first line as an object. A read has what followed the first line as `text`.

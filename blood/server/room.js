@@ -106,7 +106,7 @@ export class Room {
 		if (!repaired) return new Room({ id, host, store, opened, place, build, options, onClose });
 		// It is stored before the first step is taken: the text on the disk is then the one every
 		// stored step was made on, also for a later version that puts such a file right another way.
-		const now = host.save();
+		const now = host.save({ length: true });
 		try {
 			await store.save(now.text, { last: now.last, answered: now.answered });
 		} catch (error) {
@@ -188,7 +188,7 @@ export class Room {
 			throw new Refusal("again", "The project is loaded again here: ask again.");
 		}
 		return {
-			head: { v: 1, build: this.build, line: this.line, last: save.last, answered: save.answered },
+			head: { v: 1, build: this.build, ...(this.options.builds?.length > 1 && { builds: this.options.builds }), line: this.line, last: save.last, answered: save.answered },
 			text: save.text,
 		};
 	}
@@ -353,7 +353,8 @@ export class Room {
 					this.#wantSave = false;
 					continue;
 				}
-				const save = this.host.save();
+				// The stored file says how long the project is now, for the list of projects.
+				const save = this.host.save({ length: true });
 				if (!save.ok) {
 					this.#fail();
 					return;
@@ -468,7 +469,9 @@ export class Rooms {
 
 	/**
 	 * `makeHost()` answers a new host for one project (web/host/host.js); `build` is the hash of
-	 * its module. Times are in milliseconds:
+	 * its module. `builds`: the hashes of other modules made from the same rules, as an interface
+	 * module that has this one in it; a writer that runs one of them is let in too. Times are in
+	 * milliseconds:
 	 *   saveAfter   the text is stored this long after the last step (the steps themselves are on
 	 *               the disk at once), and at the latest after `saveEvery` steps
 	 *   closeAfter  a project nobody listens to is closed this long after its last call
@@ -476,13 +479,20 @@ export class Rooms {
 	 * `disk` stands in for the files (disk.js), and `owner` for this process as the holder of the
 	 * folders' locks (lock.js), for checks.
 	 */
-	constructor({ root, makeHost, build, disk = realDisk, owner, saveAfter = 1500, saveEvery = 512, closeAfter = 30000, retry = [250, 500, 1000, 2000, 5000, 10000] }) {
+	constructor({ root, makeHost, build, builds = [], disk = realDisk, owner, saveAfter = 1500, saveEvery = 512, closeAfter = 30000, retry = [250, 500, 1000, 2000, 5000, 10000] }) {
 		this.root = root.replace(/[\\/]+$/, "");
 		this.makeHost = makeHost;
 		this.build = build;
+		/** The builds whose steps this server takes: its own, and those of modules that have the same rules in them. */
+		this.builds = [...new Set([build, ...builds])];
 		this.disk = disk;
 		this.makeStore = (folder) => new Store(folder, { disk, owner });
-		this.options = { saveAfter, saveEvery, closeAfter, retry };
+		this.options = { saveAfter, saveEvery, closeAfter, retry, builds: this.builds };
+	}
+
+	/** Whether a writer with this build of the module may send steps. */
+	knows(build) {
+		return this.builds.includes(build);
 	}
 
 	folderOf(id) {

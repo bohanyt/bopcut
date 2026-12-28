@@ -66,7 +66,7 @@ The protocol's messages are written by hand in `server/mcp.js` (JSON-RPC, four r
 ## From code in the server
 
 ```js
-const did = seat.message("agent.split", { clip: "take", at: 4 });   // server/seat.js
+const did = seat.message("agent.split", { clip: "take", at: 4 });   // web/host/seat.js
 // { ok: true, seq: 2, got: { left: "take", right: "a1" }, ... }
 // { ok: false, kind: "refused", why: "The clip \"take\" plays from 0 to 10 s. Send \"at\" between them, in seconds." }
 ```
