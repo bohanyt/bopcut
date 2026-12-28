@@ -1,13 +1,14 @@
 // Takes the projects of the editor before this one over into the packed one, and uses them there:
-//   node check/app/takeover.mjs PROGRAM FROM NEW
-// PROGRAM is the packed folder, FROM the data folder of the other editor, NEW an empty one.
+//   node check/app/takeover.mjs PROGRAM FROM NEW [FILE]
+// PROGRAM is the packed folder, FROM the data folder of the other editor, NEW an empty one. FILE is a
+// project the other editor saved as one file.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-const [, , program, from, data] = process.argv;
+const [, , program, from, data, file] = process.argv;
 const node = join(program, "app", process.platform === "win32" ? "node.exe" : "node");
 const app = (name) => join(program, "app", "blood", "app", name);
 const env = { ...process.env, BOPCUT_NEXT_DATA: data, BROWSER: "none" };
@@ -66,6 +67,17 @@ try {
 		assert.doesNotMatch(files, /MISSING/);
 		const { files: list } = await (await fetch(`${at}/media/${id}`)).json();
 		for (const file of list) assert.equal((await fetch(`${at}/media/${id}/${file.id}`, { headers: { range: "bytes=0-99" } })).status, 206, file.name);
+	}
+	if (file) {
+		// The same project as a file: the one that is here is not replaced; when that is gone it opens.
+		const open = async () => (await fetch(`${at}/projects/file`, { method: "PUT", body: readFileSync(file) })).json();
+		const there = await open();
+		assert.equal(there.kind, "taken", JSON.stringify(there));
+		const { id } = projects.find((one) => looked.includes(one.id) && there.why.includes(one.id));
+		assert.equal((await fetch(`${at}/projects/${id}`, { method: "DELETE", headers: { origin: at } })).status, 200);
+		const opened = await open();
+		console.log(JSON.stringify(opened));
+		assert.deepEqual([opened.ok, opened.id, opened.missing], [true, id, []]);
 	}
 	console.log(`PASS  ${many} projects came over`);
 } finally {

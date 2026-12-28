@@ -51,7 +51,7 @@ export function projectsHandler(agents, { prefix = "/projects" } = {}) {
 			} else if (!first && method === "GET") say(response, 200, { ok: true, ...(await space(root, await rooms.list(), outside)) });
 			else if (first === "file" && second === undefined && method === "PUT") {
 				try {
-					say(response, 200, { ok: true, ...(await unpacked(request.iterator({ destroyOnReturn: false }), { root, makeHost: rooms.makeHost })) });
+					say(response, 200, { ok: true, ...(await unpacked(request.iterator({ destroyOnReturn: false }), { root, makeHost: rooms.makeHost, facts: (path) => agents.files.facts(path) })) });
 				} catch (error) {
 					if (request.destroyed && !request.complete) return response.destroy(), true;
 					turnAway(request);

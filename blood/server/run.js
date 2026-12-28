@@ -84,10 +84,13 @@ async function rooms(asked) {
 	return startRooms({ wasm: await readFile(module), root: asked.root.replaceAll("\\", "/"), with: others });
 }
 
+/** The module that tells what a scene shows at a moment, when it lies beside this file as core.wasm may. */
+const REEL = fileURLToPath(new URL("./reel.wasm", import.meta.url));
+
 /** The agents of the open projects, with the folders of files that were opened. */
 function agentsOf(open, folders) {
 	const outside = new Outside({ root: open.root });
-	return new Agents({ rooms: open, outside, files: new Files({ root: open.root, outside, folders }) });
+	return new Agents({ rooms: open, outside, files: new Files({ root: open.root, outside, folders }), reel: existsSync(REEL) ? REEL : undefined });
 }
 
 const asked = options(process.argv.slice(2));

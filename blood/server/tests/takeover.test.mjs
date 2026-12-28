@@ -1,8 +1,11 @@
 // Projects of the editor before this one, copied into this one (takeover.js, app/takeover.js), on made-up folders:
 //   CORE_WASM=path/to/core-check.wasm node --test blood/server/tests/takeover.test.mjs
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { Readable } from "node:stream";
 import { test } from "node:test";
+import { unpacked } from "../bundle.js";
 import { differences, examine, projectsIn, said, takeOver } from "../takeover.js";
 import { fileText, makeHost, REAL, tempRoot } from "./setup.mjs";
 
@@ -96,4 +99,48 @@ test("what would be lost is said before: a missing file, an effect nobody draws 
 	assert.equal(broken.refused, "its file is damaged");
 	await assert.rejects(takeOver(broken, { root, facts }), /can't come over: its file is damaged/);
 	assert.deepEqual(await readdir(root), []);
+});
+
+/** A folder as the file the other editor saves of it: a tar archive with its list last. */
+async function saved(folder, id, change = (list) => list) {
+	const parts = [];
+	const files = [];
+	const put = (path, body) => {
+		const head = Buffer.alloc(512);
+		for (const [at, text] of [[0, path], [100, "0000644\0"], [124, `${body.length.toString(8).padStart(11, "0")}\0`], [148, "        "], [156, "0"], [257, "ustar\0" + "00"]]) head.write(text, at);
+		head.write(`${head.reduce((sum, byte) => sum + byte, 0).toString(8).padStart(6, "0")}\0 `, 148);
+		parts.push(head, body, Buffer.alloc((512 - (body.length % 512)) % 512));
+	};
+	for (const one of (await readdir(folder, { recursive: true, withFileTypes: true })).filter((one) => one.isFile())) {
+		const path = `${one.parentPath}/${one.name}`.replaceAll("\\", "/");
+		const body = await readFile(path);
+		const inside = `project${path.slice(folder.length)}`;
+		put(inside, body);
+		files.push({ path: inside, size: body.length, sha256: createHash("sha256").update(body).digest("hex") });
+	}
+	put("bopcut-project.json", Buffer.from(JSON.stringify(change({ format: "bopcut-project", version: 1, id, name: "A day", media: true, savedAt: "2026-01-02T03:04:05.000Z", files }))));
+	return Readable.from([Buffer.concat([...parts, Buffer.alloc(1024)])]);
+}
+
+test("the file the other editor saves of a project opens here", TIME, async (t) => {
+	const { data, id, file } = await present(t);
+	const root = (await tempRoot(t)).replaceAll("\\", "/");
+	const folder = `${data}/projects/${id}`;
+	assert.deepEqual(await unpacked(await saved(folder, id), { root, makeHost, facts }), { id, name: 'A day: "one"', media: 1, missing: [] });
+	assert.deepEqual(await readdir(root), [id]);
+	assert.deepEqual((await readdir(`${root}/${id}`)).sort(), ["kept", "media", "owner.json", "project.json", "words"]);
+	assert.equal(await readFile(`${root}/${id}/media/My film_ part 1.mp4`, "utf8"), "film");
+	const [kept] = JSON.parse(await readFile(`${root}/${id}/kept/media.json`, "utf8")).files;
+	assert.deepEqual([kept.id, kept.path, kept.words, kept.copied], [file, `${root}/${id}/media/My film_ part 1.mp4`, 1, true]);
+	assert.deepEqual(differences(JSON.parse(await readFile(`${folder}/project.json`, "utf8")), JSON.parse(await fileText(root, id))), []);
+	const refused = async (change, why) => {
+		await assert.rejects(async () => unpacked(await saved(folder, id, change), { root, makeHost, facts }), why);
+		assert.deepEqual(await readdir(root), [id]);
+	};
+	await refused((list) => list, /here already, and it is not replaced/);
+	const other = (more) => (list) => ({ ...list, id: "another", ...more(list) });
+	await refused(other(() => ({ version: 2 })), /from a newer version/);
+	await refused(other(({ files }) => ({ files: files.slice(1) })), /are not the same/);
+	await refused(other(({ files }) => ({ files: files.map((one) => ({ ...one, sha256: "0" })) })), /is not what its list says/);
+	await refused(other(() => ({ format: "bopcut-steps-project" })), /has no place in it/);
 });

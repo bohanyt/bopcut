@@ -418,6 +418,11 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `bundle.js`, `projects-http.js` | A project as one file, and what takes space. `projectsHandler(agents)`: the same for the pages |
 | `sounds.js`, `sounds-http.js` | `Sounds`: sounds and songs by name, in the person's folders and on the sites, fetched once into `<root>/.library` with their loudness set and who made them beside. `soundsHandler(agents)`: hearing one first |
 | `places.js`, `places-worker.js` | Where recordings of one moment belong beside each other: `web/sound/align.js` in a thread of its own |
+| `look.js` | `lookAt`: up to 12 pictures or moments of videos on one sheet, which an agent gets as a picture. Each file is opened by a program of its own |
+| `needs.js`, `needs-worker.js` | What a 3D operation asks for before it can be done (`"needs"` in its answer): how people act, where a hand is, how a camera shook. `agents.js` works it out and sends the operation once more, so an agent never sees it; `three` has to be where `web/space` finds it, and `reel.wasm` beside |
+| `hdr.js`, `hdr-worker.js` | A photo with real light (`.hdr`) as the picture a 3D scene reads |
+| `same.js` | Media that several projects have is stored once |
+| `takeover.js` | Projects of the editor before this one: what comes along, and the copy (`app/takeover.js`, and its `.bopcut` files in `bundle.js`) |
 | `versions.js`, `versions-http.js` | `Versions`: the earlier versions in a project's folder. `versionsHandler(agents)`: the same for the pages. When one is kept: `agents.js`; which stay: `review` |
 | `model-file.js` | `modelOf(path)`: the parts, animations and height of a .glb, without a 3D library |
 | `given-http.js` | `givenHandler(agents)`: what a message of a page's own seat needs from outside |
@@ -459,7 +464,7 @@ The path is the bin's, never the caller's, and it is followed to where it really
 
 A `.bopcut` file of this server is a tar archive, so any archive program reads it: `project/project.json`, `project/kept/`, `project/words/`, `project/media/`, and `bopcut-project.json` last, which lists all of them with their lengths and sums. Paths of the computer it was made on are not in it, nor the earlier versions: who gets it sees the project as it is now. A file that was missing, or was left out, has its name in the bin and is found again with `media.found`.
 
-Opening one trusts nothing. Only the places above count, each once and listed, with the length and the sum the list says; names become names of this computer (`media.name`), only videos, pictures, sounds and 3D models are taken, and the text has to open in the module. Until then it lies in `.opened-…` beside the projects, and a rename makes a project of it. What another edition of the editor saves as `.bopcut` is another format and is refused as such.
+Opening one trusts nothing. Only the places above count, each once and listed, with the length and the sum the list says; names become names of this computer (`media.name`), only videos, pictures, sounds, 3D models and files of colors are taken, and the text has to open in the module. Until then it lies in `.opened-…` beside the projects, and a rename makes a project of it. What the editor before this one saves as `.bopcut` is another format (`bopcut-project`: its folder of the project) and opens too: its text, its files and their words come over as `app/takeover.js` takes them, its undo and its earlier versions do not.
 
 ### A project's folder
 

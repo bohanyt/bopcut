@@ -45,6 +45,7 @@ jobs:
           core=$!
           BLOOD_DB="$RUNNER_TEMP/db-editor" blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/editor.wasm"
           wait $core
+          BLOOD_DB="$RUNNER_TEMP/db-core" blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/reel.wasm"
 
       - name: Fetch what is packed with it
         run: |
@@ -65,7 +66,7 @@ jobs:
         run: |
           for system in windows linux; do
             echo "== $system"
-            node app/pack.mjs --system $system --core "$RUNNER_TEMP/core.wasm" --editor "$RUNNER_TEMP/editor.wasm" \
+            node app/pack.mjs --system $system --core "$RUNNER_TEMP/core.wasm" --reel "$RUNNER_TEMP/reel.wasm" --editor "$RUNNER_TEMP/editor.wasm" \
               --packages "$RUNNER_TEMP/packages/node_modules" --node "$RUNNER_TEMP/$system" --out "$RUNNER_TEMP/out-$system"
           done
           (cd "$RUNNER_TEMP/out-windows" && zip -qr9 "$RUNNER_TEMP/bopcut-next-windows-x64.zip" bopcut-next)
@@ -227,4 +228,4 @@ jobs:
           cd "$RUNNER_TEMP/taken"
           tar -xzf bopcut-next-linux-x64/bopcut-next-linux-x64.tar.gz
           tar -xzf present-projects/data.tar.gz
-          node "$GITHUB_WORKSPACE/blood/check/app/takeover.mjs" "$PWD/bopcut-next" "$PWD/data" "$PWD/new"
+          node "$GITHUB_WORKSPACE/blood/check/app/takeover.mjs" "$PWD/bopcut-next" "$PWD/data" "$PWD/new" "$PWD/present-projects/holiday.bopcut"

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { person } from "../space/made-up.mjs";
 
 const [, , at, pictures] = process.argv;
 const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT).href);
@@ -74,6 +75,14 @@ try {
 	// A file of the person: the tools read how long it is.
 	const sent = await (await fetch(`${at}/media/${project}?name=tone.wav`, { method: "PUT", body: tone() })).json();
 	assert.deepEqual([sent.ok, sent.kind, sent.duration], [true, "audio", 2], JSON.stringify(sent));
+
+	// A character waves: the server works out how, with the packages the page has too.
+	const ann = await (await fetch(`${at}/media/${project}?name=ann.glb`, { method: "PUT", body: person() })).json();
+	assert.equal(ann.ok, true, JSON.stringify(ann));
+	const waved = await agent("do", { project, one: true, ops: [{ do: "model.add", media: ann.media, start: 0, duration: 3, id: "ann" }, { do: "model.scene", clips: ["ann"], name: "Stage", id: "stage" }, { do: "model.act", scene: "stage", actions: [{ who: "ann", do: "wave", when: 0.5 }] }] });
+	console.log(waved);
+	assert.match(waved, /^3 model\.act: ok/m);
+	await page.waitForFunction(() => /part\.\w*ArmR/.test(window.editor.projectText()), null, { timeout: 10000 });
 
 	// The list has the project, and it comes back as it was.
 	await page.goto(`${at}/`);

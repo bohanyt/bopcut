@@ -13,6 +13,9 @@
 // project: who gets the file sees the project as it is now. A file that is opened is not trusted: only
 // these places, each named in the list, with its length and its sum, and a project the editor opens.
 // Until all of that is looked at it lies beside the projects, and a project that is there is never replaced.
+//
+// The files of the editor before this one have the same ending and are opened too: they hold its folder of the
+// project, which is then taken over as from its data folder (takeover.js).
 
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
@@ -21,9 +24,12 @@ import { basename, extname } from "node:path";
 import { kindOf } from "./files.js";
 import { Refusal } from "./refusal.js";
 import { makeProject } from "./store.js";
+import { examine, takeOver } from "./takeover.js";
 
 const FORMAT = "bopcut-steps-project";
 const VERSION = 1;
+/** The file of the editor before this one, and the newest of its versions that is known. */
+const [BEFORE, BEFORE_VERSION] = ["bopcut-project", 1];
 const LIST = "bopcut-project.json";
 const BLOCK = 512;
 /** The most a list, a text or what is kept may take: they are held in memory. */
@@ -32,6 +38,11 @@ const SMALL = 512 * 1048576;
 const SPARE = 256 * 1048576;
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/;
 const PLACES = /^project\/(project\.json|kept\/[a-z][a-z0-9]*\.json|words\/[\p{L}\p{N}_-]{1,60}\.json|media\/\d{1,6}\.[a-z0-9]{1,5})$/u;
+
+/** What is read of a file of the editor before this one: the text, the files, and what is known of them. */
+const PLACES_BEFORE = /^project\/(project\.json|media\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.[A-Za-z0-9]{1,5}|media\/_metadata\/[A-Za-z0-9][A-Za-z0-9_-]{0,79}\.json)$/;
+/** What else it holds, as its undo and its earlier versions, is left where it is. */
+const LEFT_BEFORE = /^project\/[\w.-]+(\/[\w.-]+)?$/;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -181,9 +192,10 @@ class Reader {
 
 /**
  * Opens the file of a project that comes in as `stream`, and makes a project of it under `root`. `makeHost()`
- * answers a host to look at its text with. Answers `{ id, name, media, missing }`.
+ * answers a host to look at its text with, and `facts(path)` what a file is (files.js). Answers
+ * `{ id, name, media, missing }`.
  */
-export async function unpacked(stream, { root, makeHost }) {
+export async function unpacked(stream, { root, makeHost, facts = async () => ({}) }) {
 	const beside = `${root}/.opened-${randomUUID()}`;
 	const reader = new Reader(stream);
 	const got = new Map();
@@ -198,13 +210,17 @@ export async function unpacked(stream, { root, makeHost }) {
 			const block = await reader.whole(BLOCK);
 			if (block.every((byte) => byte === 0)) break;
 			const { path, size } = readHead(block);
-			if (list || got.has(path) || (path !== LIST && !PLACES.test(path))) throw damaged(`it holds "${path.slice(0, 80)}", which has no place in it`);
-			const small = !path.startsWith("project/media/");
+			const isKept = path === LIST || PLACES.test(path) || PLACES_BEFORE.test(path);
+			if (list || got.has(path) || (!isKept && !LEFT_BEFORE.test(path))) throw damaged(`it holds "${path.slice(0, 80)}", which has no place in it`);
+			const small = !path.startsWith("project/media/") || path.startsWith("project/media/_metadata/");
 			if (small && size > SMALL) throw damaged("a part of it is too large");
 			const { bavail, bsize } = await statfs(root);
 			if (size > bavail * bsize - SPARE) throw Object.assign(new Refusal("full", "There is not enough room on the disk for this project."), { status: 507 });
 			const sum = createHash("sha256");
-			if (small) {
+			if (!isKept) {
+				if ((await reader.pass(size, (part) => void sum.update(part))) < size) throw damaged("it ends too early: it was not copied or downloaded whole");
+				got.set(path, { size, sum: sum.digest("hex") });
+			} else if (small) {
 				const body = await reader.whole(size);
 				if (path === LIST) list = JSON.parse(decoder.decode(body));
 				else got.set(path, { size, sum: sum.update(body).digest("hex"), body });
@@ -223,7 +239,7 @@ export async function unpacked(stream, { root, makeHost }) {
 			}
 			await reader.whole(padded(size) - size);
 		}
-		return await checked(list, got, { root, beside, makeHost });
+		return await checked(list, got, { root, beside, makeHost, facts });
 	} catch (error) {
 		if (error instanceof SyntaxError || error?.code === "ERR_ENCODING_INVALID_ENCODED_DATA") throw damaged("what it says of itself can't be read");
 		throw error;
@@ -233,20 +249,24 @@ export async function unpacked(stream, { root, makeHost }) {
 	}
 }
 
-async function checked(list, got, { root, beside, makeHost }) {
-	if (list?.format !== FORMAT) throw damaged(list ? "another program made it" : "its list is missing");
-	if (!(list.version <= VERSION)) throw damaged("it is from a newer version of the editor");
+async function checked(list, got, { root, beside, makeHost, facts }) {
+	const isBefore = list?.format === BEFORE;
+	if (list?.format !== FORMAT && !isBefore) throw damaged(list ? "another program made it" : "its list is missing");
+	const strange = isBefore ? undefined : [...got.keys()].find((path) => !PLACES.test(path));
+	if (strange) throw damaged(`it holds "${strange.slice(0, 80)}", which has no place in it`);
+	if (!(list.version <= (isBefore ? BEFORE_VERSION : VERSION))) throw damaged("it is from a newer version of the editor");
 	const { id, files } = list;
 	if (!ID.test(String(id)) || !Array.isArray(files)) throw damaged("its list makes no sense");
 	const text = got.get("project/project.json")?.body;
 	if (!text || files.length !== got.size || new Set(files.map((one) => one?.path)).size !== got.size) throw damaged("its list and what is in it are not the same");
-	for (const { path, bytes, sha256 } of files) {
+	for (const { path, bytes, size = bytes, sha256 } of files) {
 		const one = got.get(path);
-		if (!one || one.size !== bytes || one.sum !== sha256) throw damaged(`"${String(path).slice(0, 80)}" in it is not what its list says`);
+		if (!one || one.size !== size || one.sum !== sha256) throw damaged(`"${String(path).slice(0, 80)}" in it is not what its list says`);
 	}
 	const taken = () => stat(`${root}/${id}`).then(() => true, () => false);
 	const there = () => Object.assign(new Refusal("taken", `There is a project "${id}" here already, and it is not replaced.`), { status: 409 });
 	if (await taken()) throw there();
+	if (isBefore) return await before(id, got, { root, beside, makeHost, facts });
 	const host = makeHost();
 	const names = [];
 	const told = new Map();
@@ -280,6 +300,23 @@ async function checked(list, got, { root, beside, makeHost }) {
 	if (await taken()) throw there();
 	await rename(beside, `${root}/${id}`);
 	return { id, name: String(list.name ?? id), media: told.size, missing: (Array.isArray(list.missing) ? list.missing : []).map(String) };
+}
+
+/** Lays the folder of the editor before this one out again, and takes the project over from there. */
+async function before(id, got, { root, beside, makeHost, facts }) {
+	const folder = `${beside}/projects/${id}`;
+	await mkdir(folder, { recursive: true });
+	await rename(`${beside}/media`, `${folder}/media`);
+	await mkdir(`${folder}/media/_metadata`);
+	for (const [path, { body }] of got) if (body) await writeFile(`${folder}/${path.slice(8)}`, body);
+	const one = await examine({ data: beside, id, root, makeHost });
+	if (one.refused) throw damaged(one.refused);
+	const known = async (path) => ({ ...(await facts(path)), unread: undefined });
+	await takeOver(one, { root, how: "link", facts: known }).catch((error) => {
+		if (error?.kind !== "drive") throw error;
+		return takeOver(one, { root, how: "copy", facts: known });
+	});
+	return { id, name: one.name, media: one.files.length, missing: one.missing };
 }
 
 /** The bytes of all files in a folder and the folders in it. */

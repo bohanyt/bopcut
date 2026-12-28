@@ -108,13 +108,13 @@ function portsOf(data, asked) {
  * Starts the editor with its data in `data`. Answers `{ at, stop() }`, or `{ at, there: true }` when it runs already.
  * `modules` are the built modules; `program` is the folder of this program.
  */
-export async function start({ data, port: asked, program = blood, modules = { core: join(program, "core.wasm"), editor: join(program, "web", "editor.wasm") }, packages = join(program, "node_modules") }) {
+export async function start({ data, port: asked, program = blood, modules = { core: join(program, "core.wasm"), reel: join(program, "reel.wasm"), editor: join(program, "web", "editor.wasm") }, packages = join(program, "node_modules") }) {
 	const root = join(data, "projects").replaceAll("\\", "/");
 	mkdirSync(root, { recursive: true });
 	const mark = markOf(data);
 	const rooms = await startRooms({ wasm: readFileSync(modules.core), root, with: [readFileSync(modules.editor)] });
 	const outside = new Outside({ root });
-	const agents = new Agents({ rooms, outside, files: new Files({ root, outside }) });
+	const agents = new Agents({ rooms, outside, files: new Files({ root, outside }), reel: modules.reel });
 	const alive = async (request, response) => {
 		if (request.url !== "/alive") return false;
 		response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });

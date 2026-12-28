@@ -30,6 +30,7 @@ import { loadGuides } from "./guides.js";
 import { hdrPicture } from "./hdr.js";
 import { lookAt, wantedIn } from "./look.js";
 import { modelOf } from "./model-file.js";
+import { needsOf } from "./needs.js";
 import { Outside } from "./outside.js";
 import { Refusal } from "./refusal.js";
 import { Seat } from "./seat.js";
@@ -170,7 +171,8 @@ export class Agents {
 		links = new Links({ root: rooms.root }),
 		sounds = new Sounds({ root: rooms.root, links }),
 		patience = 25000,
-		needs = null,
+		reel,
+		needs = (got, asked, how) => needsOf(got, { ...asked, core: reel }, how),
 	}) {
 		this.rooms = rooms;
 		this.makeHost = makeHost;
@@ -195,7 +197,8 @@ export class Agents {
 		this.sounds = sounds;
 		this.patience = patience;
 		// What an operation asks for before it can be done, as how a person's bones move, is worked out by
-		// `needs(got, { text, message, files }, { signal })` (needs.js): `{ fields, notes }`.
+		// `needs(got, { text, message, files }, { signal })` (needs.js): `{ fields, notes }`. `reel` is the path of
+		// the module that tells what a scene shows at a moment.
 		this.needs = needs;
 		if (idleAfter) {
 			this.#sweep = setInterval(() => this.#letGo(), Math.min(idleAfter, 60000));
@@ -1066,7 +1069,7 @@ export class Agents {
 		const filled = {};
 		const own = {};
 		const { [OUTSIDE]: outside = {} } = sent;
-		for (const thing of ["found", "fetched"]) {
+		for (const thing of ["found", "fetched", "look"]) {
 			if (!things.has(thing)) continue;
 			delete sent[thing];
 			if (outside[thing]) own[thing] = outside[thing];

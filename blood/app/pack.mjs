@@ -1,7 +1,7 @@
 // Puts the editor into a folder that a person can start on a computer that has nothing for it:
 //
-//   node app/pack.mjs --system windows|linux --core core.wasm --editor editor.wasm --packages node_modules
-//                     --node FOLDER --out OUT
+//   node app/pack.mjs --system windows|linux --core core.wasm --reel reel.wasm --editor editor.wasm
+//                     --packages node_modules --node FOLDER --out OUT
 //
 // `--node` has the program of Node.js for that system (node.exe or node) and its LICENSE. Makes OUT/bopcut-next and
 // says how large it is, with its ten largest parts.
@@ -12,8 +12,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const blood = join(dirname(fileURLToPath(import.meta.url)), "..");
-const { values: asked } = parseArgs({ options: Object.fromEntries(["system", "core", "editor", "packages", "node", "out"].map((name) => [name, { type: "string" }])) });
-for (const name of ["system", "core", "editor", "packages", "node", "out"]) if (!asked[name]) throw Error(`--${name} is missing`);
+const { values: asked } = parseArgs({ options: Object.fromEntries(["system", "core", "reel", "editor", "packages", "node", "out"].map((name) => [name, { type: "string" }])) });
+for (const name of ["system", "core", "reel", "editor", "packages", "node", "out"]) if (!asked[name]) throw Error(`--${name} is missing`);
 const windows = asked.system === "windows";
 
 const top = join(asked.out, "bopcut-next");
@@ -31,6 +31,7 @@ for (const part of ["app", "server", "web"]) cpSync(join(blood, part), join(prog
 rmSync(join(program, "app", "start.vbs"));
 writeFileSync(join(program, "package.json"), '{ "private": true, "type": "module" }\n');
 put(asked.core, join(program, "core.wasm"));
+put(asked.reel, join(program, "reel.wasm"));
 put(asked.editor, join(program, "web", "editor.wasm"));
 
 // What a feature package tells agents, and what it wants of the server.
