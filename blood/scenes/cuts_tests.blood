@@ -199,7 +199,7 @@ test "it says what there is to make, a line each" {
 
 test "a cut that an agent makes is not opened, and the answer says where the next operations go" {
     let c = talk()
-    let said = send(mut c, "new", r#"{"name":"Short","size":"9:16"}"#)
+    let said = send(mut c, "new", r#"{"name":"Short","size":"9:16","files":[{"id":"rec","width":1920,"height":1080}]}"#)
     assert said == r#"ok {"scene":"cut1","name":"Short","width":1080,"height":1920,"open":"s","note":"Not opened: the next operations still go to \"s\". To work on the new one send {\"do\":\"scenes.open\",\"scene\":\"cut1\"} first."}"#
     assert c.project.current_scene == "s"
     let before = project.save(c.project)
