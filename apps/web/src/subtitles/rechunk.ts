@@ -6,6 +6,7 @@ import { captionTokens, fittedCaption } from "@/text/caption";
 import type { SceneTracks, TextElement, TimelineElement } from "@/timeline";
 import { followClipLinks } from "@/timeline/caption-link";
 import { changedHumanFields, withHumanFields } from "@/timeline/human-fields";
+import { MIN_CAPTION_DURATION_SECONDS } from "@/transcription/caption-defaults";
 import { wordsToCues } from "@/transcription/service-captions";
 import { generateUUID } from "@/utils/id";
 import { mediaTimeFromSeconds, TICKS_PER_SECOND } from "@/wasm";
@@ -41,6 +42,17 @@ function shownWords(caption: TextElement): Word[] {
 				...(word.highlight ? { highlight: true } : {}), ...(all || word.approximate ? { approximate: true } : {}), from: caption,
 			}));
 		});
+}
+
+/**
+ * Where a caption ends, in timeline seconds; for one that lasts past its last word only because it would be too
+ * short otherwise (wordsToCues), where that word ends.
+ */
+function ownEnd(caption: TextElement): number {
+	const end = (caption.startTime + caption.duration) / TICKS_PER_SECOND;
+	const words = shownWords(caption);
+	const spoken = Math.max(...words.map((word) => word.end));
+	return end > spoken && Math.abs(end - words[0].start - MIN_CAPTION_DURATION_SECONDS) < 0.002 ? spoken : end;
 }
 
 /**
@@ -100,8 +112,9 @@ export function rechunkCaptions({ captions, track, wordsPerCue, canvasHeight, ct
 		const words = group.flatMap(shownWords);
 		const cues = wordsToCues(words, { wordsPerCue });
 		// The run's own lead-in and tail stay: its first caption starts, and its last ends, where they did.
+		// The time a short last caption got to be readable is no tail: with more words it may not need it.
 		const runStart = group[0].startTime / TICKS_PER_SECOND;
-		const runEnd = Math.max(...group.map(({ startTime, duration }) => (startTime + duration) / TICKS_PER_SECOND));
+		const runEnd = Math.max(...group.map(ownEnd));
 		let next = 0;
 		const made: TextElement[] = [];
 		for (const [index, cue] of cues.entries()) {
