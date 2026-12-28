@@ -1,7 +1,7 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
 namespace sound
 
-priv const GUIDE: [str; 28] = [
+priv const GUIDE: [str; 29] = [
     r#"{"do":"sound.set","clip":"take","louder":6}"#,
     r#"{"do":"sound.set","clip":"song","volume":-18,"fadeIn":1,"fadeOut":2}"#,
     r#"{"do":"sound.duck","clip":"song","speech":[[0.5,3.2],[4,7.1]],"amount":-12}"#,
@@ -21,6 +21,7 @@ priv const GUIDE: [str; 28] = [
     r#"{"do":"sound.apart","clip":"take"}"#,
     r#"{"do":"sound.together","clip":"take"}"#,
     r#"{"do":"sound.recording","clip":"take","number":1}"#,
+    r#"{"do":"sound.split_tracks","clip":"a3","count":2}"#,
     r#"{"do":"sound.takes"}"#,
     r#"{"do":"sound.choose_take","clip":"voice","take":1}"#,
     r#"{"do":"sound.tighten","clip":"take","pauses":[[0.9,2.1]]}"#,

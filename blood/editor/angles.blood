@@ -99,19 +99,6 @@ fn Editor.show_angle(mut s: Editor, angle: str, whole: bool) {
     }
 }
 
-/// Several recordings are selected, and one of them has a picture.
-fn Editor.can_multicam(s: Editor) -> bool {
-    let files: Set<str> = Set.new()
-    let videos: u64 = 0
-    for id in s.picked.items() {
-        let c = s.scene().clip(id) ?? continue
-        if !(c.content is .Video(_) | .Sound(_)) { return false }
-        if c.content is .Video(_) { videos += 1 }
-        if c.media() is .Some(media) { let _ = files.insert(media.to_owned()) }
-    }
-    videos > 0 && files.len() > 1
-}
-
 /// Makes one clip of recordings of one moment, as one step. `places` is where each file belongs beside the others, as
 /// `sound.line_up` takes it, or empty when that is not known: then they stay as they stand.
 fn Editor.make_multicam(mut s: Editor, clips: Vec<str>, places: str, now: str) {

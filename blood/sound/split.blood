@@ -1,0 +1,75 @@
+/// A recording with several audio tracks, as a screen recorder makes them: the game on one, the microphone on another.
+/// Each as a clip of its own.
+namespace sound
+
+/// The clip that sounds for the one that was named: itself, or what was taken out of a video and plays along.
+priv fn sounding(s: project.Scene, c: project.Clip) -> Option<str> {
+    if is_heard(c) { return .Some(c.id.clone()) }
+    for id in with_sounds(s, [c.id.clone()]) { if id != c.id { return .Some(id.clone()) } }
+    .None
+}
+
+/// Whether two clips play the same moment of one file at the same time.
+priv fn is_beside(a: project.Clip, b: project.Clip) -> bool { a.id != b.id && a.media() == b.media() && a.start == b.start && a.duration == b.duration && a.trim_start == b.trim_start }
+
+/// The audio tracks of the file that already play beside this clip, its own first.
+priv fn played_beside(s: project.Scene, c: project.Clip) -> Vec<u64> {
+    let out: Vec<u64> = [audio_played(c)]
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for other in t.clips { if is_heard(other) && is_beside(c, other) && !out.contains(audio_played(other)) { out.push(audio_played(other)) } }
+    }
+    out
+}
+
+/// `sound.split_tracks`: every audio track of a recording as a clip of its own, each on an audio track with room. The sound
+/// that plays already stays as it is, with its volume and effects; a video gives its sound away for that.
+priv fn split_tracks(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let id = field_text(ask, "clip")? ?? fail no("\"clip\" is missing. Send the id of a clip of a recording with several audio tracks.")
+    let named = s.clip(id) ?? fail no_clip(s, id)
+    if !(named.content is .Video(_) | .Sound(_)) { fail no("\"${id}\" is no recording. Send the clip of a video or a sound.") }
+    let count = audio_of(tracked_files(ask), named)
+    if field_number(ask, "count")? is .Some(x) {
+        if !(x >= 1.0 && x <= 64.0) || x != std.f64.round(x) { fail no("\"count\" is how many audio tracks the file has, from 1 to 64.") }
+        count = x.to_u64()
+    }
+    if count < 2 { fail no("The file of \"${id}\" has one audio track: there is nothing to split.") }
+    if is_locked(s, id) { fail no("The clip \"${id}\" is locked, and only a person unlocks it.") }
+    let b = Bench {
+        p: project.Project { metadata: project.Metadata { id: "" }, settings: p.settings.clone(), scenes: [s.to_owned()] }
+        how: timeline.How { fps: p.settings.fps, by: .Agent, over: is_person(ask)? || may_change_all(ask)? }
+        ids: timeline.Ids.new("audio")
+    }
+    let from = sounding(s, named)
+    if named.content is .Video(_) && named.source_audio {
+        let edits = timeline.take_out_sound(b.p.scenes[0], b.how, mut b.ids, [id.clone()]) catch { why => fail said(why, s) }
+        let new = timeline.new_clips(edits)
+        use_edits(mut b, move edits)?
+        from = if new.is_empty() { .None } else { .Some(new[0].clone()) }
+    }
+    let sound = from ?? fail no("\"${id}\" is silent, and its sound is nowhere beside it. sound.together puts it back first.")
+    let first = if b.p.scenes[0].clip(sound) is .Some(c) { c.to_owned() } else { fail no_clip(s, sound) }
+    let there = played_beside(b.p.scenes[0], first)
+    let all: Vec<str> = [sound.clone()]
+    for k in 0..count {
+        if there.contains(k) { continue }
+        let c = first.clone()
+        c.id = ""
+        c.agent_id = .None
+        c.group = .None
+        c.animations = []
+        c.name = "${first.name} (${k + 1})"
+        // Written also for the first: the project may have another one for new clips of this file.
+        c.params.set(project.AUDIO_TRACK, .Number(k.to_f64()))
+        let edits = timeline.add(b.p.scenes[0], b.how, mut b.ids, move c, .Auto) catch { why => fail said(why, s) }
+        for new in timeline.new_clips(edits) { all.push(new.clone()) }
+        use_edits(mut b, move edits)?
+    }
+    if all.len() == 1 { fail no("Every audio track of \"${id}\" plays beside it already.") }
+    let v = feature.Values.new()
+    v.json("clips", list_json(all))
+    // The page selects them, so that a person sees what came.
+    if is_person(ask)? { v.json("select", list_json(all)) }
+    answer(ask, p, "Split audio tracks", std.mem.take(mut b.edits), v)?
+}

@@ -1,0 +1,78 @@
+/// What the timeline shows of the sounds of a scene, as `sound.panel` with `"place":"timeline"`: the beats on each clip,
+/// which audio track of its file a clip plays, and the tracks that have effects.
+namespace sound
+
+/// A file with more than one audio track, and how many.
+priv struct Tracked { media: str, count: u64 }
+
+/// More than this no file here has.
+priv const MOST_AUDIO: u64 = 64
+
+/// Those among the files that the page or the server tells as `"media"`.
+priv fn tracked_files(ask: std.json.DocNode) -> Vec<Tracked> {
+    let out: Vec<Tracked> = []
+    let list = ask.get("media") ?? return out
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(item) {
+        let count = number_in(item, "audio")
+        if count > 1.0 { out.push(Tracked { media: word_in(item, "id"), count: std.num.min(count.to_u64(), MOST_AUDIO) }) }
+    }
+    out
+}
+
+/// How many audio tracks the file of a clip has, as far as somebody told more than one.
+priv fn audio_of(all: Vec<Tracked>, c: project.Clip) -> u64 {
+    let media = c.media() ?? return 1
+    for x in all { if x.media == media { return x.count } }
+    1
+}
+
+/// Which of them the clip plays, from 0.
+priv fn audio_played(c: project.Clip) -> u64 {
+    let number = c.params.number(project.AUDIO_TRACK) ?? 0.0
+    if number > 0.0 { number.to_u64() } else { 0 }
+}
+
+/// `{"clips":[{"clip":"song","beats":[60000,120000],"bar":0,"plays":"1/2"}],"tracks":["music"]}`. The beats are ticks from
+/// the start of the clip, `bar` the first of them that begins a bar. Of clips without any of this nothing is said.
+priv fn on_timeline(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> feature.Reply {
+    let how = timeline.How.of(p)
+    let kept = beats_kept(p)
+    let files = tracked_files(ask)
+    let clips: Vec<str> = []
+    let tracks: Vec<str> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        if t.audio_fx is .Some(fx) { if !chain_of(fx).is_empty() && !t.clips.is_empty() { tracks.push(t.id.clone()) } }
+        if kept.is_empty() && files.is_empty() { continue }
+        for c in t.clips {
+            if !is_heard(c) { continue }
+            let v = feature.Values.new()
+            let says = false
+            if beats_among(kept, c) is .Some(b) {
+                let there = marks_of(how, c, b)
+                // Backwards the last beat comes first.
+                there.sort_by({ x, y => x.time.cmp(y.time) })
+                if !b.hidden && !there.is_empty() {
+                    let times: Vec<str> = ["${m.time.sub(c.start).ticks}" for m in there]
+                    v.json("beats", "[${std.text.join(times, ",")}]")
+                    v.count("bar", there.find_index({ m => m.count % BEATS_IN_BAR == 0 }) ?? there.len())
+                    says = true
+                }
+            }
+            let count = audio_of(files, c)
+            if count > 1 {
+                v.text("plays", "${audio_played(c) + 1}/$count")
+                says = true
+            }
+            if !says { continue }
+            v.text("clip", c.id)
+            clips.push(v.done())
+        }
+    }
+    let v = feature.Values.new()
+    v.json("clips", "[${std.text.join(clips, ",")}]")
+    v.json("tracks", list_json(tracks))
+    feature.says(v)
+}

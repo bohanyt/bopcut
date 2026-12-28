@@ -121,7 +121,8 @@ priv fn Editor.fine_frames(mut s: Editor, id: str, fine: timeline.Fine, by: i64)
     let c = s.scene().clip(id) ?? return 0
     let start = c.start.ticks
     let end = c.end().ticks
-    let points = timeline.snap_points(s.work.project.scenes[s.here], how, timeline.SnapTo { moving: s.with_touching(id), trims: fine != .Slide, playhead: .Some(time(s.playhead)) })
+    let near = s.with_touching(id)
+    let points = timeline.snap_points(s.work.project.scenes[s.here], how, timeline.SnapTo { moving: near.clone(), trims: fine != .Slide, playhead: .Some(time(s.playhead)), beats: s.beat_times(near) })
     let reach = time(s.ticks(SNAP_PT))
     let go = by
     if fine is .Roll { side } {

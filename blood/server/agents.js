@@ -1701,6 +1701,7 @@ export class Agents {
 				...(gone.includes(one.id) && { missing: true }),
 				...(one.width > 0 && one.height > 0 && { width: one.width, height: one.height }),
 				...(one.kind === "video" && one.audio === 0 && { silent: true }),
+				...(one.audio > 1 && { audio: one.audio }),
 				...(one.credit && { credit: one.credit }),
 				...(one.light && { light: true }),
 				...((one.kind === "video" || one.kind === "audio") && { words: one.words > 0 }),

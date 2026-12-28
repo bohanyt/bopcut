@@ -53,7 +53,7 @@ test "an effect is added, set, moved, switched off and taken out" {
     let c = talk()
     assert wrote(mut c, "a", "add", "compressor") == "ok" && wrote(mut c, "a", "add", "robot") == "ok"
     let parts = shown(c, at_settings("a", ""))
-    assert parts.contains("|more fx:comp=|switch on:comp=on|choice style:comp=|choice set:comp:kind=clean|switch flip:comp:all=|number set:comp:threshold=-18|")
+    assert parts.contains("|text effects=title|switch dry=|more fx:comp=|switch on:comp=on|meter meter:comp=|choice style:comp=|choice set:comp:kind=clean|switch flip:comp:all=|number set:comp:threshold=-18|")
     assert parts.contains("|more fx:fx=|switch on:fx=on|choice set:fx:kind=robot|number set:fx:amount=50|button up:fx=|button down:fx=|button out:fx=|end end=|choice add=|button clear=|button copy=|")
     assert wrote(mut c, "a", "style:comp", "podcast voice") == "ok" && shown(c, at_settings("a", "")).contains("|choice style:comp=podcast voice|")
     assert wrote(mut c, "a", "set:comp:ratio", "6") == "ok" && settings(c.project, "a", "compR") == "compRatio 6, compRelease 100"
@@ -134,7 +134,7 @@ test "a whole track has effects of its own in the tab, and the clips keep theirs
     assert shown(c, there(both, "", 0.0)).ends_with("|text bus=title|choice bus:add=|") && !shown(c, there("\"a\",\"song\"", "", 0.0)).contains("bus")
     assert wrote_there(mut c, both, "bus:add", 0.0, "compressor") == "ok" && wrote_there(mut c, both, "bus:add", 0.0, "reverb") == "ok"
     let parts = shown(c, there(both, "", 0.0))
-    assert parts.contains("|text effects=title|choice add=|") && parts.contains("|more bus:fx:comp=|switch bus:on:comp=on|choice bus:style:comp=|") && parts.contains("|end bus:end=|choice bus:add=|button bus:clear=|")
+    assert parts.contains("|text effects=title|choice add=|") && parts.contains("|switch bus:dry=|more bus:fx:comp=|switch bus:on:comp=on|meter bus:meter:comp=|choice bus:style:comp=|") && parts.contains("|end bus:end=|choice bus:add=|button bus:clear=|")
     let fx = c.project.scenes[0].tracks.main.audio_fx.clone() ?? project.Params.new()
     assert params_line(fx, "audioChain") == "audioChain comp,rev" && settings(c.project, "a", "") == ""
     assert send(mut c, "press", there(both, "bus:up:rev", 0.0)).starts_with("ok ") && send(mut c, "press", there(both, "bus:on:comp", 0.0)).starts_with("ok ")

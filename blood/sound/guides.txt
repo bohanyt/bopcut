@@ -59,6 +59,9 @@ Puts it back into its video, which "clip" names.
 == sound.recording
 Which audio track of a recording plays, counted from 0: the second is often the microphone. It counts for every clip of that file, also for new ones.
 {"do":"sound.recording","clip":"take","number":1}
+== sound.split_tracks
+A recording with several audio tracks, such as game and microphone: each as a clip of its own, on a track with room. The one that plays keeps its volume and effects. "count" is how many the file has: leave it out for a file of the project.
+{"do":"sound.split_tracks","clip":"a3","count":2}
 == sound.takes
 The voices that a person recorded here, a line each, with every take of them and which one plays.
 {"do":"sound.takes"}

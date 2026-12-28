@@ -242,7 +242,7 @@ export default async function (first, check, { steps }) {
 		await tab.keyboard.up("Control");
 		await press("Wide", { button: "right" });
 		await page.look("multicam-menu");
-		await page.press("Create multicam clip", "#menu");
+		await page.press("Make a multicam clip", "#menu");
 		for (let i = 0; i < 200 && !(await pieces()).length; i++) await page.wait(100);
 		equal((await open()).map((one) => one.type).join(), "compound", `the clips (${await note()})`);
 		await row.waitFor();

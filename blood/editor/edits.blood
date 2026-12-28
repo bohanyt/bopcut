@@ -345,7 +345,7 @@ priv fn Editor.dragged(mut s: Editor, d: Drag, x: f32, y: f32) -> Vec<project.Ed
     let c = s.scene().clip_at(at) ?? fail .NoClip { id: d.id.clone() }
     let start = c.start.ticks
     let end = c.end().ticks
-    let points = timeline.snap_points(s.work.project.scenes[s.here], how, timeline.SnapTo { moving: d.ids.clone(), trims: d.grip != .Body, playhead: .Some(time(s.playhead)) })
+    let points = timeline.snap_points(s.work.project.scenes[s.here], how, timeline.SnapTo { moving: d.ids.clone(), trims: d.grip != .Body, playhead: .Some(time(s.playhead)), beats: s.beat_times(d.ids) })
     let reach = time(s.ticks(SNAP_PT))
     if d.grip == .Body {
         let to = timeline.snap_clip(how, points, time(start + by), time(end - start), reach)

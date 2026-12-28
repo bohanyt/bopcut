@@ -1,11 +1,9 @@
 // The cameras of a multicam clip, in a row under the preview: a small picture of what each saw at the playhead. A press on one,
-// or its number, shows it from the playhead on; with Alt in the whole piece (editor/angles.blood). And making such a
-// clip: the recordings are heard first, so that they can be lined up.
+// or its number, shows it from the playhead on; with Alt in the whole piece (editor/angles.blood).
 import { send } from "./bridge.js";
 import { pictures } from "./draw/pictures.js";
 import { typesIn } from "./keys.js";
 import { media, SECOND } from "./media.js";
-import { placesFor } from "./needs.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
 
@@ -89,17 +87,4 @@ export function anglesRow(surface) {
 			});
 		},
 	};
-}
-
-/** Makes one clip of these recordings. Where their sound says how they belong together, they are lined up by it. */
-export async function makeMulticam(...clips) {
-	send({ kind: "note", text: say("Listening", "Mendengarkan") });
-	let places = "";
-	try {
-		const found = await placesFor(clips);
-		if (clips.every((clip) => found[clip]?.sure)) places = JSON.stringify(found);
-	} catch (error) {
-		console.info(`Not lined up by sound: ${error.message}`);
-	}
-	send({ kind: "multicam", clips, places, now: new Date().toISOString() });
 }

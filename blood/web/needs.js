@@ -99,6 +99,7 @@ function here() {
 async function fill(got) {
 	const { needs = [], clips = [], settings, media: file, time, send: message } = got;
 	const { v: _, do: name, mode: __, ...fields } = message;
+	if (name === "scenes.multicam") return makeMulticam(clips, goOn);
 	const goOn = here();
 	const rest = needs.filter((what) => !HERE.includes(what));
 	if (rest.length) {
@@ -169,8 +170,9 @@ async function fill(got) {
 		if (width) fields.sizes = { ...fields.sizes, [file]: [width, height] };
 	}
 	if (!needs.includes("measured")) {
-		if (goOn()) await post(name, fields);
-		return left;
+		if (!goOn()) return left;
+		const made = await post(name, fields);
+		return left ?? made?.told;
 	}
 	note(say("Listening", "Mendengarkan"));
 	fields.measured = {};
@@ -245,7 +247,7 @@ async function loudnessOf(clip, { settings, louder = 0 } = {}) {
 const beatsOf = async (clip) => wholeFile(clip, (await ears())[1].beats);
 
 /** Where the files of these clips began, on a clock they share. */
-export async function placesFor(clips) {
+async function placesFor(clips) {
 	const { printOf } = await import("./sound/align.js");
 	const prints = {};
 	const places = {};
@@ -267,22 +269,35 @@ export async function placesFor(clips) {
 	}
 }
 
+/** Makes one clip of these recordings. Where their sound says how they belong together, they are lined up by it. */
+async function makeMulticam(clips, goOn) {
+	note(say("Listening", "Mendengarkan"));
+	let places = "";
+	try {
+		const found = await placesFor(clips);
+		if (clips.every((clip) => found[clip]?.sure)) places = JSON.stringify(found);
+	} catch (error) {
+		console.info(`Not lined up by sound: ${error.message}`);
+	}
+	if (goOn()) send({ kind: "multicam", clips, places, now: new Date().toISOString() });
+}
+
 /** Gives `hear` the sound of the file a clip plays, from its start and piece by piece. Null when it plays none. */
 async function wholeFile(clip, hear) {
 	const [{ Mix }] = await ears();
 	const film = openFilm();
 	const sounds = soundsOf(film);
 	const sound = sounds.at(0, Math.ceil(film.seconds * SECOND)).find((one) => one.clip === clip);
-	const file = sound && { source: sound.source, name: sound.name };
+	const file = sound && { source: sound.source, name: sound.name, settings: { "sound.track": sound.settings.all()["sound.track"] } };
 	sounds.close();
 	if (!file) return null;
-	return soundOfFile(file.source, file.name, hear);
+	return soundOfFile(file.source, file.name, hear, {}, file.settings);
 }
 
-/** Gives `hear` the sound of a file. `more` is `signal` and `progress`, as `Mix.render` takes them. */
-export async function soundOfFile(source, name, hear, more) {
+/** Gives `hear` the sound of a file. `more` is `signal` and `progress`, as `Mix.render` takes them. `settings`: which of its audio tracks. */
+export async function soundOfFile(source, name, hear, more, settings = {}) {
 	const [{ Mix }] = await ears();
-	const whole = { clip: "", source, name, start: 0, duration: 0, keepsPitch: false, settings: { all: () => ({}) }, within: [], buses: [] };
+	const whole = { clip: "", source, name, start: 0, duration: 0, keepsPitch: false, settings: { all: () => settings }, within: [], buses: [] };
 	const mix = new Mix({ address: addressOf, sounds: () => [whole] });
 	try {
 		const seconds = (await mix.describe(source === "library" ? "sound" : "media", name))?.seconds;

@@ -20,6 +20,7 @@ import { showTips } from "./tips.js";
 import { passRightClicks } from "./pointer.js";
 import { keepFound } from "./finding.js";
 import { fillNeeds } from "./needs.js";
+import { keepEar } from "./sound/ear.js";
 import { addPreview } from "./preview.js";
 import {
 	addFiles,
@@ -40,6 +41,7 @@ triesWith(player);
 tellFiles();
 fillNeeds();
 keepFound();
+keepEar();
 
 let texts = [];
 onFrame(({ runs }) => {

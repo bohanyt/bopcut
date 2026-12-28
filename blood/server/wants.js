@@ -28,7 +28,7 @@
 //            message has "folders":true
 //   fonts    the families of the project's font files, each once: ["Brush Pen"]
 //   files    the project's files with a picture, as [{"id","width","height"}]
-//   media    every file of the project as "media": [{"id","name","kind","length","missing","width","height","silent"}],
+//   media    every file of the project as "media": [{"id","name","kind","length","missing","width","height","silent","audio"}],
 //            "missing" for one that is not where it was, or that clips play and nobody brought, "silent" for a video without sound,
 //            "light" for a small copy whose full version is not there yet, "words" true or false for one that can have some
 //   versions the earlier versions of the project, as [{"id","at","kind","label","seconds","clips","draft"}]

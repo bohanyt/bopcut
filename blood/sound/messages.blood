@@ -28,6 +28,7 @@ priv fn reply_to(name: str, ask: std.json.DocNode, body: [u8], p: project.Projec
         "apart" => apart(ask, p)?,
         "together" => together(ask, p)?,
         "recording" => recording(ask, p)?,
+        "split_tracks" => split_tracks(ask, p)?,
         "take" => take(ask, p)?,
         "choose_take" => choose_take(ask, p)?,
         "takes" => list_takes(ask, p)?,

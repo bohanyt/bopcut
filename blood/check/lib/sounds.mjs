@@ -22,9 +22,8 @@ export function wav(seconds, at, rate = 16000) {
 export const tone = (loud, hertz = 440) => (t) => loud * Math.sin(t * hertz * 2 * Math.PI);
 /** Two short knocks a second. */
 export const knocks = (t) => 0.7 * Math.exp(-(t % 0.5) * 60) * Math.sin((t % 0.5) * 180 * 2 * Math.PI);
-/** Something like talk: bursts of many lengths and pitches that never repeat, heard from second `from` on. */
-export function talk(from = 0) {
-	let seed = 7;
+/** Something like talk: bursts of many lengths and pitches that never repeat, heard from second `from` on. Another `seed`, other talk. */
+export function talk(from = 0, seed = 7) {
 	const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
 	const bursts = Array.from({ length: 48 }, () => ({ at: random() * 12, long: 0.05 + random() * 0.25, hertz: 200 + random() * 1800 }));
 	return (t) => {

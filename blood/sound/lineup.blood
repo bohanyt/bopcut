@@ -94,7 +94,7 @@ priv fn lined_json(all: Vec<Lined>) -> str {
 
 priv fn why_line(why: str) -> str {
     match why {
-        "weak" => "its sound has no clear match, so it stays where it is.",
+        "weak" => "it has no sound in common with the others, so it stays where it is.",
         "no-sound" => "it has no sound.",
         "cut" => "it was cut and its pieces were moved. Line up first, then cut.",
         "speed" => "it plays at another speed.",
@@ -178,6 +178,8 @@ priv fn line_up(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let places = ask.get("places") ?? return needs(["places"], [r.clip.clone() for r in all], "", line_up_order(ask, s, [r.clip.clone() for r in all])?)
     if !places.is_object() { fail no("\"places\" is when each recording began, in seconds on one clock, as \"places\":{\"${all[0].clip}\":{\"at\":0,\"sure\":true}}.") }
     let moves = field_flag(ask, "move")? ?? true
+    let id = in_indonesian(ask)?
+    let by_person = is_person(ask)?
 
     let stays = who_stays(all)
     let base = heard_place(places, all[stays].clip)
@@ -204,14 +206,16 @@ priv fn line_up(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
         }
         if !one.why.is_empty() {
             let name = if s.clip(one.clip) is .Some(c) { c.name.clone() } else { one.clip.clone() }
-            told.push("${name}: ${why_line(one.why)}")
+            told.push("${name}: ${in_words(why_line(one.why), id)}")
         }
         out.push(move one)
     }
     let v = feature.Values.new()
     v.text("stays", all[stays].clip)
     v.json("clips", lined_json(out))
-    if !told.is_empty() { v.text("told", std.text.join(told, "\n")) }
+    // A person pressed a button, and nothing moved: that needs a word too.
+    if by_person && told.is_empty() && b.edits.is_empty() && moves { told.push(in_words("They are in place already.", id)) }
+    if !told.is_empty() { v.text("told", std.text.join(told, if by_person { " " } else { "\n" })) }
     // Nothing to move is an answer too: they are in place, or it says why not.
     if b.edits.is_empty() { return feature.says(v) }
     answer(ask, p, "Line up by sound", std.mem.take(mut b.edits), v)?

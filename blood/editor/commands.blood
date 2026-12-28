@@ -9,13 +9,15 @@ const RATES: [f64; 7] = [0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0]
 @derive(Copy, Eq, Show)
 pub enum Command {
     Open, Split, Cut, Copy, Paste, PasteSettings, Duplicate, Group, Ungroup, TakeSound, ReturnSound
+    /// Recordings of one moment: in place by what they heard, and as the cameras of one clip.
+    LineUp, Multicam
     /// The second page of the menu, and one of its speeds.
     Speeds, Speed { rate: f64 }
     /// Another page: rolling, slipping and sliding, and taking one of them in hand.
     Fines, Take { hand: Hand, once: bool }
     Reverse, Rename, Delete
-    /// Several recordings of one moment as one clip, and the row of its cameras.
-    Multicam, Angles
+    /// The row of the cameras of a multicam clip.
+    Angles
     CloseGap, CloseGaps, AddVideo, AddText, AddSound, TrackUp, TrackDown, RenameTrack, RemoveTrack
     /// At the playhead: what is left or right of it goes, and what follows closes up. `CutStart` leaves the
     /// rest of the clip where the clip began.
@@ -90,12 +92,13 @@ priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     out.push(Item { key: "duplicate", label: "Duplicate", side: s.key_of("duplicate"), does: .Duplicate })
     if s.can_group() { out.push(Item { key: "group", label: "Group", side: s.key_of("group"), does: .Group }) }
     if c.group.is_some() { out.push(Item { key: "ungroup", label: "Ungroup", side: s.key_of("ungroup"), does: .Ungroup }) }
+    if s.can_line_up() { out.push(Item { key: "line up", label: "Line up by sound", does: .LineUp }) }
+    if s.can_be_cameras() { out.push(Item { key: "multicam", label: "Make a multicam clip", does: .Multicam }) }
     if c.content is .Video(_) {
         out.push(if c.source_audio { Item { key: "sound", label: "Detach sound", does: .TakeSound } } else { Item { key: "sound", label: "Put sound back", does: .ReturnSound } })
     }
     if has_speed(c.content) { out.push(Item { key: "speed", label: "Speed", side: speed_name(c), does: .Speeds }) }
     if c.content is .Video(_) | .Sound(_) { out.push(Item { key: "reverse", label: "Reverse", does: .Reverse }) }
-    if s.can_multicam() { out.push(Item { key: "multicam", label: "Create multicam clip", does: .Multicam }) }
     if s.is_piece(id) { out.push(Item { key: "angles", label: "Angles", side: if s.angles_shut { "" } else { "now" }, does: .Angles }) }
     if s.can_fine(id, .Roll) || s.can_fine(id, .Slip) { out.push(Item { key: "fine", label: "Fine trim", does: .Fines }) }
     out.push(Item { key: "rename", label: "Rename", does: .Rename })
@@ -209,6 +212,8 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Group => s.group()
         .Ungroup => s.ungroup()
         .TakeSound => s.move_sound(true)
+        .LineUp => s.press_sound("lineUp")
+        .Multicam => s.press_sound("multicam")
         .ReturnSound => s.move_sound(false)
         .Speeds | .Fines => {}
         .Take { hand, once } => {
@@ -219,7 +224,6 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Reverse => s.turn_around(clip)
         .Rename => { s.pick(clip, false); s.ask_focus("name $clip") }
         .Delete => s.delete()
-        .Multicam => s.ask_page("multicam ${std.text.join(s.picked.items(), " ")}")
         .Angles => s.angles_shut = !s.angles_shut
         .CloseGap => s.close_gap(track, at)
         .CloseGaps => s.close_gaps(track)

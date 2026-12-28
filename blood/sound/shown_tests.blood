@@ -1,0 +1,110 @@
+/// What the timeline shows of the sounds, and the presses for several clips: splitting audio tracks, hearing without
+/// effects, cutting to the beats, a multicam clip.
+namespace sound
+
+priv const TWO: str = r#""media":[{"id":"rec","name":"Rec","kind":"video","length":60,"audio":2},{"id":"tune","name":"Tune","kind":"audio","length":60,"audio":1}]"#
+
+priv fn on_line(c: project.Client, media: str) -> str {
+    let line = if media.is_empty() { "{\"place\":\"timeline\"}" } else { "{\"place\":\"timeline\",${media}}" }
+    match message(c.project, "panel", line) { .Says { values, .. } => values.clone(), .Refuses { why } => why.clone(), _ => "no panel" }
+}
+
+/// A press with these clips selected, and what the page knows besides.
+priv fn pushed(mut c: project.Client, clips: str, key: str, more: str) -> str {
+    let rest = if more.is_empty() { "" } else { ",${more}" }
+    let end = "}"
+    let line = there(clips, key, 0.0)
+    send(mut c, "press", "${line[0..line.len() - 1]}${rest}${end}")
+}
+
+test "the timeline shows beats from the start of each clip, and the bars among them" {
+    let c = talk()
+    assert on_line(c, "") == r#"{"clips":[],"tracks":[]}"#
+    assert send(mut c, "beats", r#"{"clip":"song","at":[0.5,1,1.5,2],"bar":1}"#).starts_with("ok ")
+    assert on_line(c, "") == r#"{"clips":[{"beats":[60000,120000,180000,240000],"bar":1,"clip":"song"}],"tracks":[]}"#
+    // The song plays backwards: its last beat comes first, and the bar is still the same beat.
+    c.project.scenes[0].tracks.audio[0].clips[0].params.set(timeline.BACK, .Number(at(2.5).ticks.to_f64()))
+    assert on_line(c, "") == r#"{"clips":[{"beats":[60000,120000,180000,240000],"bar":2,"clip":"song"}],"tracks":[]}"#
+    assert send(mut c, "beats", r#"{"clip":"song","hidden":true}"#).starts_with("ok ") && on_line(c, "") == r#"{"clips":[],"tracks":[]}"#
+}
+
+test "the timeline shows which tracks have effects, and which audio track of its file a clip plays" {
+    let c = talk()
+    assert send(mut c, "effect", r#"{"track":"music","effect":"reverb"}"#).starts_with("ok ")
+    assert on_line(c, TWO) == r#"{"clips":[{"plays":"1/2","clip":"a"},{"plays":"1/2","clip":"b"}],"tracks":["music"]}"#
+    assert send(mut c, "recording", r#"{"clip":"a","number":1}"#).starts_with("ok ") && on_line(c, TWO).contains(r#"{"plays":"2/2","clip":"a"}"#)
+}
+
+test "a recording with two audio tracks is split, and undo gives the bytes of before" {
+    let c = talk()
+    let before = project.save(c.project)
+    let of_a = there("\"a\"", "", 0.0)
+    assert !shown(c, of_a).contains("split")
+    let told = "${of_a[0..of_a.len() - 1]},${TWO}"
+    let end = "}"
+    assert shown(c, "${told}${end}").contains("|text audio=title|choice plays=1|button split=2|")
+    let said = pushed(mut c, "\"a\"", "split", TWO)
+    assert said.starts_with("ok ") && said.contains("\"select\":[")
+    let s = c.project.scenes[0]
+    let video = s.clip("a") ?? return
+    assert !video.source_audio
+    let heard: Vec<str> = []
+    for t in s.tracks.audio { for x in t.clips { if x.media() == video.media() { heard.push("${audio_played(x)} ${sec(x.start)}-${sec(x.end())} ${x.name}") } } }
+    heard.sort()
+    assert std.text.join(heard, ", ") == "0 0-10 a, 1 0-10 a (2)"
+    // Once more there is nothing left to split.
+    assert pushed(mut c, "\"a\"", "split", TWO) != said
+    assert send(mut c, "split_tracks", r#"{"clip":"a","count":2}"#).starts_with("Every audio track of \"a\" plays")
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    assert send(mut c, "split_tracks", r#"{"clip":"a"}"#).starts_with("The file of \"a\" has one audio track")
+}
+
+test "another audio track is chosen, from 1" {
+    let c = talk()
+    assert wrote_there(mut c, "\"a\"", "plays", 0.0, "2") == "ok" && settings(c.project, "a", "sound.track") == "sound.track 1" && settings(c.project, "b", "sound.track") == "sound.track 1"
+    assert wrote_there(mut c, "\"a\"", "plays", 0.0, "1") == "ok" && settings(c.project, "a", "sound.track") == ""
+}
+
+test "hearing without effects is for the page alone" {
+    let c = talk()
+    let before = project.save(c.project)
+    assert !shown(c, there("\"a\"", "", 0.0)).contains("dry")
+    assert pushed(mut c, "\"a\"", "dry", "") == r#"{"dry":{"clips":["a"],"on":true}}"#
+    assert pushed(mut c, "\"a\"", "dry", r#""dry":{"clips":["a"],"tracks":[]}"#) == r#"{"dry":{"clips":["a"],"on":false}}"#
+    assert pushed(mut c, "\"a\",\"b\"", "bus:dry", "") == r#"{"dry":{"tracks":["main"],"on":true}}"#
+    assert project.save(c.project) == before
+    assert send(mut c, "effect", r#"{"track":"main","effect":"compressor"}"#).starts_with("ok ")
+    assert shown(c, there("\"a\",\"b\"", "", 0.0)).contains("|text bus=title|switch bus:dry=|more bus:fx:comp=|switch bus:on:comp=on|meter bus:meter:comp=|")
+}
+
+test "clips that follow each other are cut to the beats with a press, once a song has some" {
+    let c = talk()
+    let both = "\"a\",\"b\""
+    assert !shown(c, there(both, "", 0.0)).contains("cut:")
+    let times: Vec<str> = []
+    for i in 1..30 { times.push(num(i.to_f64() * 0.7)) }
+    assert send(mut c, "beats", "{\"clip\":\"song\",\"at\":[${std.text.join(times, ",")}],\"bar\":0}").starts_with("ok ")
+    assert shown(c, there(both, "", 0.0)).ends_with("|text cut=title|button cut:1=|button cut:2=|button cut:4=|")
+    assert !shown(c, there("\"a\"", "", 0.0)).contains("cut:") && !shown(c, there("\"a\",\"song\"", "", 0.0)).contains("cut:")
+    assert pushed(mut c, both, "cut:1", "").starts_with("ok ") && spans(c.project, "main") == "a 0-0.7, b 0.7-1.4"
+}
+
+test "recordings that play at the same time become a multicam clip" {
+    let side = project.Track { id: "side", kind: .Video, clips: [clip_from("cam2", .Video("second"), 2.0, 6.0)] }
+    let c = talk()
+    c.project.scenes[0].tracks.overlay = [move side]
+    assert shown(c, there("\"a\",\"cam2\"", "", 0.0)).contains("|button lineUp=|") && shown(c, there("\"a\",\"cam2\"", "", 0.0)).contains("|button multicam=|")
+    assert !shown(c, there("\"b\",\"cam2\"", "", 0.0)).contains("multicam")
+    assert pushed(mut c, "\"a\",\"cam2\"", "multicam", "") == r#"{"needs":[],"clips":["a","cam2"],"send":{"do":"scenes.multicam","scene":"s","clips":["a","cam2"],"person":true}}"#
+}
+
+test "a person is told in their language why a recording stays" {
+    let side = project.Track { id: "side", kind: .Video, clips: [clip_from("cam2", .Video("second"), 2.0, 6.0)] }
+    let c = talk()
+    c.project.scenes[0].tracks.overlay = [move side]
+    let weak = r#"{"clips":["a","cam2"],"person":true,"lang":"id","places":{"a":{"at":0,"sure":true},"cam2":{"at":1,"sure":false}}}"#
+    assert send(mut c, "line_up", weak).contains("cam2: tidak ada suara yang sama")
+    let done = r#"{"clips":["a","cam2"],"person":true,"lang":"en","places":{"a":{"at":0,"sure":true},"cam2":{"at":2,"sure":true}}}"#
+    assert send(mut c, "line_up", done).contains("They are in place already.")
+}

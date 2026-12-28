@@ -35,9 +35,9 @@ fn draw_clip(s: Editor, t: project.Track, c: project.Clip, at: Span, row_h: f32,
         // Thin layers have no room for pictures.
         let film = row_h >= th.film_row_h && th.film_h >= LEAST_FILM && w > 2.0 * th.bar_w && film_in(s.files, c).is_some()
         let below = film && s.style.stands.name_below
-        if !below { draw_title(s, t, c, w, if film { th.clip_title_h } else { h }, mut v) }
+        if !below { draw_top(s, t, c, at, if film { th.clip_title_h } else { h }, mut v) }
         if film { draw_film(s, c, at, mut v) }
-        if below { draw_title(s, t, c, w, th.clip_title_h, mut v) }
+        if below { draw_top(s, t, c, at, th.clip_title_h, mut v) }
     }
     v.on_input({ move e => clip_input(s, c, at.starts, at.ends, move e) })
 }
@@ -53,18 +53,39 @@ fn draw_grip(s: Editor, id: str, mut v: ui.View<Msg>) {
     v.on_input({ move e => clip_input(s, c, false, false, move e) })
 }
 
-priv fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32, mut v: ui.View<Msg>) {
+/// The title, and the beats of the clip where somebody found them.
+priv fn draw_top(s: Editor, t: project.Track, c: project.Clip, at: Span, h: f32, mut v: ui.View<Msg>) {
+    let w = at.b - at.a
+    let heard = s.heard_of(c.id) ?? { draw_title(s, t, c, w, h, "", mut v); return }
+    if heard.beats.is_empty() || w <= s.theme.bar_w { draw_title(s, t, c, w, h, heard.plays, mut v); return }
+    v.stack("top", ui.Box { h: px(h) }) { mut v =>
+        draw_beats(s, c, heard, at, mut v)
+        draw_title(s, t, c, w, h, heard.plays, mut v)
+    }
+}
+
+/// `plays` is which audio track of its file the clip plays, as "1/2", or nothing.
+priv fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32, plays: str, mut v: ui.View<Msg>) {
     let th = s.theme
     let name = s.clip_name(c)
     v.row("title", ui.Box { h: px(h), align: if h > th.clip_title_h { ui.Align.Center } else { ui.Align.End } }) { mut v =>
         let hidden = if c.hidden || t.hidden { ", hidden" } else { "" }
         let locked = if c.locked || t.locked { ", locked" } else { "" }
-        tell(mut v, "$name, ${clock_text(c.start.ticks)} to ${clock_text(c.end().ticks)}$hidden$locked", w)
+        let audio = if plays.is_empty() { "" } else { s.fill("Audio {1}", plays) }
+        let more = if audio.is_empty() { "" } else { ", $audio" }
+        tell(mut v, "$name, ${clock_text(c.start.ticks)} to ${clock_text(c.end().ticks)}$hidden$locked$more", w)
         v.spacer("edge", px(2.0), .Fill)
         // A letter or two of a name say nothing.
         if s.wide(name, th.clip_text) > w - 12.0 && w - 12.0 < LEAST_NAME * th.clip_text.size { return }
         let used = say(s, mut v, "name", name, th.clip_text, w - 12.0)
         if used > 0.0 { v.decorative() }
+        let quiet = TextStyle { face: ui.FACE_REGULAR, size: th.clip_text.size, ink: th.clip_text.ink }
+        if !audio.is_empty() && used > 0.0 && used + 10.0 + s.wide(audio, quiet) <= w - 12.0 {
+            v.spacer("before audio", px(8.0), .Fill)
+            let wide = say(s, mut v, "audio", audio, quiet, w - 22.0 - used)
+            if wide > 0.0 { v.decorative() }
+            used += wide + 8.0
+        }
         // How long it is, where the style shows that and there is room for all of it.
         if s.style.stands.lengths {
             let long = clock_text(c.duration.ticks)

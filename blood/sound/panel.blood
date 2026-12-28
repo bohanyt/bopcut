@@ -83,9 +83,17 @@ priv fn in_indonesian(ask: std.json.DocNode) -> bool fails { No } { (field_text(
 priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
     let sheet = Sheet { rows: [], id: in_indonesian(ask)? }
-    if (field_text(ask, "place")? ?? "bin") == "settings" {
+    let place = field_text(ask, "place")? ?? "bin"
+    if place == "timeline" { return on_timeline(ask, p, s) }
+    if place == "settings" {
         let clips = clips_of(s, selected(ask, s)?)
-        if !clips.is_empty() { settings_sheet(mut sheet, p, s, clips, playhead(ask)?) }
+        let picked = field_texts(ask, "clips")?
+        if !clips.is_empty() { settings_sheet(mut sheet, ask, p, s, clips, playhead(ask)?) }
+        if are_recordings(s, picked) { add_button(mut sheet, "multicam", "Make a multicam clip", "", true) }
+        if can_cut(p, s, picked) {
+            add_title(mut sheet, "cut", "Cut to the beats")
+            for every in ["1", "2", "4"] { add_button(mut sheet, "cut:$every", cut_label(every), "", true) }
+        }
         if typed_text(ask, p, s)? is .Some(_) { add_button(mut sheet, "typing", "Add typing sound", "", true) }
     } else {
         if ask.get("recorder") is .Some(now) { recorder_sheet(mut sheet, now) }
@@ -211,7 +219,39 @@ priv fn shared(clips: Vec<project.Clip>, of: project.Clip -> f64) -> Option<f64>
 
 priv const LONGEST_FADE: f64 = 10.0
 
-priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, clips: Vec<project.Clip>, now: tempo.Time) {
+/// Several recordings that play at the same time, one of them with a picture: the cameras of a multicam clip.
+priv fn are_recordings(s: project.Scene, ids: Vec<str>) -> bool {
+    let all = clips_of(s, ids)
+    if all.len() < 2 || all.any({ c => !(c.content is .Video(_) | .Sound(_)) }) || !all.any({ c => c.content is .Video(_) }) { return false }
+    if !all.any({ c => source_of(c) != source_of(all[0]) }) { return false }
+    all.all({ c => all.any({ other => source_of(other) != source_of(c) && other.start < c.end() && c.start < other.end() }) })
+}
+
+/// Clips that show something and follow each other on a track, while a song with beats plays.
+priv fn can_cut(p: project.Project, s: project.Scene, ids: Vec<str>) -> bool {
+    let all = clips_of(s, ids)
+    if all.len() < 2 || all.any({ c => c.content is .Sound(_) | .LibrarySound(_) }) { return false }
+    let track = track_of_all(s, all) ?? return false
+    let t = s.track(track) ?? return false
+    let first = all[0].start
+    let last = all[0].start
+    for c in all { first = first.min(c.start); last = last.max(c.start) }
+    // Another one among them would have to be cut as well.
+    if t.clips.any({ c => c.start >= first && c.start <= last && !ids.contains(c.id) }) { return false }
+    rhythm(p, s, timeline.How.of(p), ids).marks.any({ m => m.time > first })
+}
+
+priv fn cut_label(every: str) -> str { match every { "1" => "On every beat", "2" => "On every second beat", _ => "On every bar" } }
+
+/// What the page plays without its effects, `"dry":{"clips":["a"],"tracks":["music"]}`. It is no part of the project.
+priv fn dry_ones(ask: std.json.DocNode, kind: str) -> Vec<str> {
+    let dry = ask.get("dry") ?? return []
+    if !dry.is_object() { return [] }
+    let read = feature.texts(dry, kind) catch { _wrong => return [] }
+    read ?? []
+}
+
+priv fn settings_sheet(mut sheet: Sheet, ask: std.json.DocNode, p: project.Project, s: project.Scene, clips: Vec<project.Clip>, now: tempo.Time) {
     let plain_clips = !clips.any({ c => is_compound(c) })
     volume_parts(mut sheet, p, clips, now)
     add_toggle(mut sheet, "muted", "No sound", clips.all({ c => is_muted(c) }))
@@ -224,18 +264,23 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, c
         add_number(mut sheet, "pitch", "Pitch", shared(clips, { c => c.params.number("pitch") ?? 0.0 }), Slider { least: -12.0, most: 12.0, step: 0.5 })
     }
     if clips.any({ c => source_of(c) != source_of(clips[0]) }) && plain_clips { add_button(mut sheet, "lineUp", "Line up by sound", "", true) }
-    if clips.len() == 1 { take_parts(mut sheet, clips[0]) }
+    if clips.len() == 1 {
+        take_parts(mut sheet, clips[0])
+        audio_parts(mut sheet, clips[0], audio_of(tracked_files(ask), clips[0]))
+    }
     add_title(mut sheet, "loudness", "Loudness")
     if plain_clips { add_button(mut sheet, "clean", "Clean voice", "", !clips.any({ c => is_library(c) })) }
     add_button(mut sheet, "loud:voice", "As loud as a voice", "", true)
     add_button(mut sheet, "loud:music", "As loud as music", "", true)
     if clips.all({ c => c.content is .Sound(_) }) { add_toggle(mut sheet, "duck", "Quieter while somebody speaks", clips.all({ c => is_ducked(c) })) }
-    if plain_clips { effect_parts(mut sheet, s, clips) }
+    if plain_clips { effect_parts(mut sheet, s, clips, dry_ones(ask, "clips")) }
     if clips.len() == 1 && !source_of(clips[0]).is_empty() { beat_parts(mut sheet, p, clips[0]) }
     if track_of_all(s, clips) is .Some(id) {
         if s.track(id) is .Some(t) {
             add_title(mut sheet, "bus", "Effects of the whole track")
-            effect_rows(mut sheet, t.audio_fx.clone() ?? project.Params.new(), "bus:")
+            let fx = t.audio_fx.clone() ?? project.Params.new()
+            if !chain_of(fx).is_empty() { add_toggle(mut sheet, "bus:dry", DRY, dry_ones(ask, "tracks").contains(t.id)) }
+            effect_rows(mut sheet, fx, "bus:", t.id)
         }
     }
 }
@@ -248,15 +293,19 @@ priv fn track_of_all(s: project.Scene, clips: Vec<project.Clip>) -> Option<str> 
 }
 
 /// The effects of the first clip. A change goes to every selected clip that has the effect too.
-priv fn effect_parts(mut sheet: Sheet, s: project.Scene, clips: Vec<project.Clip>) {
+priv fn effect_parts(mut sheet: Sheet, s: project.Scene, clips: Vec<project.Clip>, dry: Vec<str>) {
     let c = clips[0].clone()
     add_title(mut sheet, "effects", "Effects")
-    effect_rows(mut sheet, c.params, "")
+    if clips.any({ x => !chain_of(x.params).is_empty() }) { add_toggle(mut sheet, "dry", DRY, clips.all({ x => dry.contains(x.id) })) }
+    effect_rows(mut sheet, c.params, "", c.id)
     if clips.len() == 1 && !chain_of(c.params).is_empty() && has_neighbours(s, c.id) { add_button(mut sheet, "copy", "Use on the track's other clips", "", true) }
 }
 
-/// Each effect of these settings with what can be done to it. `pre` begins every key: "bus:" for those of a track.
-priv fn effect_rows(mut sheet: Sheet, p: project.Params, pre: str) {
+priv const DRY: str = "Hear it without effects"
+
+/// Each effect of these settings with what can be done to it. `pre` begins every key: "bus:" for those of a track. `of` is
+/// the clip or the track that has them.
+priv fn effect_rows(mut sheet: Sheet, p: project.Params, pre: str, of: str) {
     let chain = chain_of(p)
     for i in 0..chain.len() {
         let id = chain[i].clone()
@@ -266,6 +315,13 @@ priv fn effect_rows(mut sheet: Sheet, p: project.Params, pre: str) {
         let said = in_words("off", sheet.id)
         add_put(mut sheet, "more", "${pre}fx:$id", if off { "$name ($said)" } else { name }, feature.Values.new())
         add_toggle(mut sheet, "${pre}on:$id", "On", !off)
+        if id == "comp" && !off {
+            let v = feature.Values.new()
+            v.text(if pre.is_empty() { "clip" } else { "track" }, of)
+            v.text("effect", id)
+            let label = in_words("Turned down now", sheet.id)
+            add_put(mut sheet, "meter", "${pre}meter:$id", label, move v)
+        }
         if !e.styles.is_empty() { add_choice(mut sheet, "${pre}style:$id", "Style", style_worn(p, e), [x.name.clone() for x in e.styles]) }
         for k in e.knobs { knob_part(mut sheet, p, e, k, pre) }
         add_button(mut sheet, "${pre}up:$id", "Earlier", "", i > 0)
@@ -315,6 +371,16 @@ priv fn style_worn(p: project.Params, e: Effect) -> str {
         if e.knobs.all({ k => (p.get_view(k.key) ?? rest_of(k)) == (new.get_view(k.key) ?? rest_of(k)) }) { return e.styles[i].name.clone() }
     }
     ""
+}
+
+/// Which audio track of its file a clip plays, and all of them apart, where the file has several.
+priv fn audio_parts(mut sheet: Sheet, c: project.Clip, count: u64) {
+    if count < 2 { return }
+    add_title(mut sheet, "audio", "Audio tracks of the file")
+    let keys: Vec<str> = []
+    for k in 1..count + 1 { keys.push("$k") }
+    add_choice(mut sheet, "plays", "This one plays", "${audio_played(c) + 1}", keys)
+    add_button(mut sheet, "split", "Split into tracks", "$count", true)
 }
 
 priv fn beat_parts(mut sheet: Sheet, p: project.Project, c: project.Clip) {

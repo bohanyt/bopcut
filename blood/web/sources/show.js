@@ -210,7 +210,7 @@ export class Show {
 		return new Show(options, options.device ?? (await newDevice()));
 	}
 
-	constructor({ canvas, film, address, told, device, context, output, space, photoBytes, quality = "full" }, card) {
+	constructor({ canvas, film, address, told, device, context, output, ear, space, photoBytes, quality = "full" }, card) {
 		this.#canvas = canvas;
 		this.#place = [canvas.width, canvas.height];
 		this.#quality.name = quality;
@@ -228,7 +228,7 @@ export class Show {
 		this.#room = new Room(film.wasm);
 		this.#ahead = new Room(film.wasm);
 		this.#sounds = soundsOf(film);
-		this.#mix = new Mix({ address: this.#address, sounds: this.#sounds, context, output });
+		this.#mix = new Mix({ address: this.#address, sounds: this.#sounds, context, output, ear });
 		this.#use(card);
 	}
 

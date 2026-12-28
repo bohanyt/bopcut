@@ -1,0 +1,56 @@
+/// What the timeline shows of the sounds: beats, tracks with effects, and what the menu offers for several recordings.
+namespace editor.window_tests
+
+fn Page.find_beats(mut p: Page) {
+    // The music begins 2 seconds into its file.
+    assert p.host(r#"{"v":1,"do":"sound.beats","scene":"s","clip":"c8","at":[2.5,3,3.5,4],"bar":1,"person":true}"#).starts_with("{\"v\":1,\"ok\":true")
+    p.redraw()
+}
+
+test "the beats of a song are known on its clip, and forgotten with it" {
+    let p = open()
+    assert p.app.heard.clips.is_empty()
+    p.find_beats()
+    assert p.app.heard.clips == [editor.HeardClip { clip: "c8", beats: [60000, 120000, 180000, 240000], bar: 1, plays: "" }]
+    p.tool("undo")
+    p.redraw()
+    assert p.app.heard.clips.is_empty()
+}
+
+test "a drag sticks to a beat" {
+    let p = open()
+    let r = p.rect(clip(0, 5))
+    p.drag(r.x + 30.0, r.y + 10.0, 24.0)
+    assert p.spot(5).0 == 1600
+    p.tool("undo")
+    p.find_beats()
+    p.drag(r.x + 30.0, r.y + 10.0, 24.0)
+    assert p.spot(5).0 == 1500
+}
+
+test "a clip says which audio track of its file plays, when the page counts several" {
+    let p = open()
+    let files = r#"[{"id":"s1","name":"music.mkv","kind":"audio","length":11,"audio":2}]"#
+    p.tell("{\"kind\":\"known\",\"field\":\"media\",\"json\":${std.json.encode(files)}}")
+    p.redraw()
+    assert p.app.heard.clips == [editor.HeardClip { clip: "c8", beats: [], bar: 0, plays: "1/2" }]
+}
+
+test "the menu lines up two recordings, and makes a multicam clip of cameras" {
+    let p = open()
+    p.press(clip(2, 8))
+    p.right_click(clip(2, 8))
+    assert !p.offers("line up") && !p.offers("multicam")
+    p.key(27, 0)
+    p.press_too(clip(2, 10))
+    p.right_click(clip(2, 10))
+    assert p.offers("line up") && !p.offers("multicam")
+    p.key(27, 0)
+    p.press_too(clip(1, 4))
+    p.right_click(clip(1, 4))
+    assert p.offers("line up") && p.offers("multicam")
+    let revision = p.app.work.project.revision
+    // Somebody has to listen first: that is the page.
+    p.command("line up")
+    assert p.app.menu.is_none() && p.app.note == "" && p.app.work.project.revision == revision
+}

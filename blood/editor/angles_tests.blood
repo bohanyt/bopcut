@@ -32,7 +32,8 @@ test "recordings become one clip as one step, and its cameras show" {
     p.press_too(clip(2, 3))
     p.right_click(clip(1, 1))
     p.command("multicam")
-    assert p.app.lay_out().act.starts_with("multicam c")
+    // The page hears them first.
+    assert p.app.clips == 3
     p.tell("{\"kind\":\"multicam\",\"clips\":[\"c1\",\"c2\",\"c3\"],\"places\":\"\",\"now\":\"2026-01-02T03:04:05.678Z\"}")
     assert p.app.clips == 1 && p.cameras() == "Host* Guest" && p.app.picked.len() == 1
     let host = p.app.lay_out().angles[0].clone()

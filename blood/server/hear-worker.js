@@ -42,7 +42,7 @@ async function coveredOnes({ text, scene, sounds, files, core }) {
 	if (!instance.exports.sounds_core) throw Error("the module has no sounds");
 	const film = openFilm(instance.exports, typeof text === "string" ? text : new TextDecoder().decode(text), { scene, files: Object.keys(files).map((id) => ({ id })) });
 	const heard = soundsOf(film);
-	const read = (sound, from, to) => (sound.inProject && Object.hasOwn(files, sound.name) ? decoded(ffmpeg, files[sound.name], from, to) : null);
+	const read = (sound, from, to) => (sound.inProject && Object.hasOwn(files, sound.name) ? decoded(ffmpeg, files[sound.name], from, to, { track: Math.max(0, Math.floor(sound.settings["sound.track"] ?? 0)) }) : null);
 	const out = {};
 	for (const { key, from, to } of sounds) {
 		const { mine, rest } = await apart(heard, key, from, to, read);

@@ -4,7 +4,7 @@
 // press or with what was typed. So the browser gives them what it gives every page: text in any
 // writing, the order of Tab, names and states for a screen reader, typing with an input method, and
 // a dialog that keeps the rest of the page out of reach.
-import { anglesRow, makeMulticam } from "./angles.js";
+import { anglesRow } from "./angles.js";
 import { binDid, binParts } from "./bin.js";
 import { chrome, inject, keepSettings, onFrame, send, wake } from "./bridge.js";
 import { exportDialog } from "./export.js";
@@ -24,6 +24,7 @@ import { versionsDialog } from "./versions.js";
 import { lookInFolders } from "./folders.js";
 import { tileMenus } from "./tile-menu.js";
 import { sign } from "./signs.js";
+import { showTrackEffects } from "./sound/ear.js";
 import { EV } from "./ui/abi.js";
 import { panelDid } from "./wants.js";
 import { say } from "./words.js";
@@ -108,7 +109,7 @@ export function showPageChrome(surface, player, recordKey) {
 	tileMenus(inBin);
 	const showNews = newsIn(news);
 	const handles = showHandles(surface, player);
-	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions: versionsDialog(surface), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), multicam: makeMulticam, record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name) });
+	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions: versionsDialog(surface), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name), effects: showTrackEffects });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);
