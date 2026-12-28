@@ -1,0 +1,138 @@
+/// What is known of the files that the clips play. The project has none of it, so it comes with the message.
+namespace handover
+
+priv struct File {
+    id: str
+    name: str = ""
+    /// Where it lies on the disk of this computer.
+    path: Option<str> = .None
+    /// Seconds. 0 when nobody said.
+    length: f64 = 0.0
+    size: Option<project.Size> = .None
+    rate: Option<tempo.Rate> = .None
+    /// How many channels each of its sound tracks has.
+    channels: Vec<u64> = []
+    knows_channels: bool = false
+    is_silent: bool = false
+}
+
+priv struct Files { all: Vec<File> = [], by_id: Map<str, u64> = Map.new() }
+
+priv fn Files.get(f: Files, id: str) -> Option<view File> { f.all.get_view(*f.by_id.get_view(id)?) }
+
+/// `"media"` has the names, lengths and sizes, and `"paths"` where each file lies, its frame rate and its channels.
+priv fn files_in(ask: std.json.DocNode) -> Files fails { Stop } {
+    let out = Files {}
+    for key in ["media", "paths"] {
+        let list = ask.get(key) ?? continue
+        if list.is_null() { continue }
+        if !list.is_array() { fail slip("\"${key}\" is a list of files: [{\"id\":\"take-1\",\"name\":\"take 1.mp4\"}].") }
+        let items = list.elems()
+        while items.next(list) is .Some(n) {
+            let id = text_in(n, "id")? ?? continue
+            if out.by_id.get_view(id) is .None {
+                out.by_id.insert(id.clone(), out.all.len())
+                out.all.push(File { id: id.clone() })
+            }
+            let at = *(out.by_id.get_view(id) ?? continue)
+            read_file(mut out.all[at], n)?
+        }
+    }
+    out
+}
+
+/// Takes what is said here. What another list said already stays where this one is silent.
+priv fn read_file(mut f: File, n: std.json.DocNode) fails { Stop } {
+    if text_in(n, "name")? is .Some(name) { f.name = name }
+    if text_in(n, "path")? is .Some(path) && !path.is_empty() { f.path = .Some(path) }
+    if number_in(n, "length")? is .Some(length) && length > 0.0 { f.length = length }
+    let width = number_in(n, "width")? ?? 0.0
+    let height = number_in(n, "height")? ?? 0.0
+    if width >= 1.0 && height >= 1.0 { f.size = .Some(project.Size { width, height }) }
+    if flag_in(n, "silent")? { f.is_silent = true }
+    if n.get("fps") is .Some(fps) && fps.is_array() {
+        let parts = whole_numbers(fps)
+        if parts.len() == 2 {
+            let rate = tempo.Rate { numerator: parts[0].to_u32(), denominator: parts[1].to_u32() }
+            if rate.is_usable() { f.rate = .Some(rate) }
+        }
+    }
+    if n.get("channels") is .Some(channels) && channels.is_array() {
+        f.channels = whole_numbers(channels)
+        f.knows_channels = true
+        if f.channels.is_empty() { f.is_silent = true }
+    }
+}
+
+/// The numbers of a list that are whole and above 0.
+priv fn whole_numbers(list: std.json.DocNode) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        let x = n.as_f64() ?? continue
+        if x >= 1.0 && x <= 4000000000.0 { out.push(std.f64.round(x).to_u64()) }
+    }
+    out
+}
+
+/// The same for `picture`.
+priv fn for_picture(files: Files) -> picture.Media {
+    let out = picture.Media {}
+    for f in files.all { out.by_id.insert(f.id.clone(), picture.MediaFacts { size: f.size, is_silent: f.is_silent }) }
+    out
+}
+
+/// Which channels of a file are heard: the first of them, counted through all its sound tracks from 1, and how many.
+/// A file of which nobody said it counts as stereo.
+priv fn channels_of(f: Option<view File>, track: f64) -> (u64, u64) {
+    let .Some(file) = f else { return (1, 2) }
+    let wanted = if track >= 1.0 && track < 1000.0 { track.to_u64() } else { 0 }
+    let nth = if wanted < file.channels.len() { wanted } else { 0 }
+    let first: u64 = 1
+    for i in 0..nth { first += file.channels[i] }
+    let count: u64 = if nth < file.channels.len() { std.num.min(file.channels[nth], 2) } else { 2 }
+    (first, count)
+}
+
+/// The address of a file as the format wants it: every sign that is not a plain letter, digit or one of -._~ is its bytes in
+/// hexadecimal, once. "C:\Clips\a b.mp4" is file://localhost/C%3A/Clips/a%20b.mp4.
+priv fn address_of(path: str) -> str {
+    let raw: [u8] = path
+    let is_windows = raw.len() > 2 && raw[1] == ':' && is_letter(raw[0]) || path.starts_with("\\\\")
+    let signs = "0123456789ABCDEF"
+    let digits: [u8] = signs
+    let out = std.bytes.Bytes.new()
+    let from: u64 = 0
+    if path.starts_with("\\\\") {
+        // A folder of another computer: its name stands where that of this one does.
+        out.push_str("file://")
+        from = 2
+    } else {
+        out.push_str("file://localhost")
+        if raw.len() > 0 && raw[0] != '/' { out.push_byte('/') }
+    }
+    for i in from..raw.len() {
+        let b = raw[i]
+        if b == '/' || (is_windows && b == '\\') { out.push_byte('/') } else if is_letter(b) || (b >= '0' && b <= '9') || b == '-' || b == '.' || b == '_' || b == '~' { out.push_byte(b) } else {
+            out.push_byte('%')
+            out.push_byte(digits[(b / 16).to_u64()])
+            out.push_byte(digits[(b % 16).to_u64()])
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn is_letter(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+/// A name a disk can have, for the file that is saved.
+priv fn safe_name(name: str) -> str {
+    let out = ""
+    for c in name.chars() {
+        let sign = ""
+        std.text.push_char(mut sign, c)
+        let raw: [u8] = sign
+        if "/\\:*?\"<>|".contains(sign) || raw[0] < 32 { out.push("-") } else { std.text.push_char(mut out, c) }
+    }
+    let words = std.text.join(std.text.split_whitespace(out), " ")
+    if words.is_empty() { "Untitled" } else { words }
+}

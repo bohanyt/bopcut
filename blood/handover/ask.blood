@@ -1,0 +1,60 @@
+/// Reading the message, and refusing it: in one line for an agent, and in plain words for a person, whose page sends
+/// its language along as "lang".
+namespace handover
+
+priv struct Stop { why: str, en: str, id: str }
+
+priv fn refused(ask: std.json.DocNode, no: Stop) -> feature.Reply {
+    let lang = lang_of(ask)
+    feature.refuses(if lang == "id" { no.id } else if lang == "en" { no.en } else { no.why })
+}
+
+/// The language of the page, or nothing when an agent asks.
+priv fn lang_of(ask: std.json.DocNode) -> str {
+    let lang: Option<str> = feature.text(ask, "lang") catch { _wrong => .None }
+    let set = lang ?? return ""
+    if set == "id" { "id" } else { "en" }
+}
+
+/// A slip in the message itself: a page doesn't make one, so a person never reads it.
+priv fn slip(why: str) -> Stop { Stop { why: why.clone(), en: "This doesn't work here.", id: "Ini tidak bisa di sini." } }
+
+priv fn text_in(ask: std.json.DocNode, key: str) -> Option<str> fails { Stop } {
+    let read = feature.text(ask, key) catch { wrong => fail slip(wrong.why) }
+    read
+}
+
+priv fn number_in(ask: std.json.DocNode, key: str) -> Option<f64> fails { Stop } {
+    let read = feature.number(ask, key) catch { wrong => fail slip(wrong.why) }
+    read
+}
+
+priv fn flag_in(ask: std.json.DocNode, key: str) -> bool fails { Stop } {
+    let read = feature.flag(ask, key) catch { wrong => fail slip(wrong.why) }
+    read ?? false
+}
+
+priv const KNOWN: [str; 9] = ["v", "do", "mode", "person", "now", "lang", "for", "scene", "paths"]
+
+/// Refuses a name of the line that means nothing here, so that a slip is not lost.
+priv fn check_names(ask: std.json.DocNode) fails { Stop } {
+    if !ask.is_object() { return }
+    let fields = ask.fields()
+    while fields.next(ask) is .Some(x) {
+        let key = x.key_str()
+        if key == "media" || KNOWN.any({ n => n == key }) { continue }
+        fail slip("\"${key}\" means nothing here. Send \"for\" (premiere or resolve), and \"scene\" for another timeline than the open one.")
+    }
+}
+
+/// The editors a file can be for. They read two channels of one sound in ways that don't go together.
+@derive(Copy, Eq, Show)
+priv enum Reader { Premiere, Resolve }
+
+priv fn reader_of(ask: std.json.DocNode) -> Reader fails { Stop } {
+    match text_in(ask, "for")? ?? "" {
+        "premiere" => .Premiere,
+        "resolve" => .Resolve,
+        _ => fail slip("\"for\" is premiere or resolve: they read stereo sounds in different ways, so each gets its own file."),
+    }
+}
