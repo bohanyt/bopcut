@@ -364,14 +364,13 @@ priv fn named_unseen(p: project.Project, s: project.Scene, shot: str, on: Vec<Pa
     for w in heard_in(p, s.id) {
         if w.start < from || w.start >= until { continue }
         let word = plain_name(w.text)
-        for x in [",", ".", "!", "?", ";", ":", "\""] { word = word.replace(x, "") }
         if word.len() < 3 { continue }
         for id in there_at(p, s, w.start, false) {
             let c = s.clip(id) ?? continue
             if walls_of(c).is_some() { continue }
             let name = plain_name(called(c))
             if (word != name && word != "${name}s" && word != plain_name(c.name)) || on.any({ x => x.clip == id }) || is_shown(body_of(p, s, c, w.start), v, frame) { continue }
-            return .Some("\"${w.text.trim()}\" is said at ${animation.sec(w.start)} s and is not in the picture. This shows it, and then the shot goes on: {\"do\":\"model.shot\",\"scene\":${feature.quoted(s.id)},\"shot\":\"thing\",\"on\":${feature.quoted(called(c))},\"at\":${animation.sec(w.start)},\"seconds\":${animation.num(GLANCE)}}")
+            return .Some("\"${w.text}\" is said at ${animation.sec(w.start)} s and is not in the picture. This shows it, and then the shot goes on: {\"do\":\"model.shot\",\"scene\":${feature.quoted(s.id)},\"shot\":\"thing\",\"on\":${feature.quoted(called(c))},\"at\":${animation.sec(w.start)},\"seconds\":${animation.num(GLANCE)}}")
         }
     }
     .None

@@ -47,8 +47,8 @@ test "a tall thing is in the picture whole from low, level and high" {
     let unit = unit_of(frame)
     let base = number(c, "tower", "transform.positionY")
     let high: Vec<f64> = []
-    // The engine says how wide it is.
-    let boxes = "\"boxes\":{\"tower\":[${0.0 - unit},${base - 6.6 * unit},${0.0 - unit},${unit},${base},${unit}]}"
+    // The engine says how wide it is, and that a thing this high has no walls to stay inside.
+    let boxes = "\"rooms\":{\"tower\":{}},\"boxes\":{\"tower\":[${0.0 - unit},${base - 6.6 * unit},${0.0 - unit},${unit},${base},${unit}]}"
     for angle in ["low", "level", "high"] {
         let _ = send(mut c, "shot", "{\"scene\":\"stage\",\"shot\":\"thing\",\"on\":\"tower\",\"angle\":\"${angle}\",${boxes}}")
         let eye = eye_of(cameras(c)[0], frame, tempo.Time.ZERO)

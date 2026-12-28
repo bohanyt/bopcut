@@ -51,7 +51,7 @@ test "a shot of a thing asks how large it is, and then what hides it" {
     assert second.starts_with("{\"needs\":[\"clear\"],\"scene\":") && second.contains("\"own\":[\"car\"]") && second.contains("\"people\":[\"ann\"]")
     // The middle of the box is the first place that has to be seen.
     assert second.contains("\"marks\":[[2.5,300,136.5,300,1],")
-    assert cameras(c).len() == 1 && number(c, "stage-camera", "cameraFov") == 40.0
+    assert cameras(c).len() == 1 && clip(c, "stage-camera").params.number("cameraFov").is_none()
     assert send(mut c, "shot", "${line},${boxes},${hidden_from(0)}}").starts_with("ok ")
     // It shows all of the box: 88 % across or 72 % upward, whichever is full first.
     let (across, upward) = fills(c, "stage-camera", Point { x: 0.0, y: -100.0, z: 100.0 }, Point { x: 600.0, y: 373.0, z: 500.0 })
@@ -126,7 +126,7 @@ test "a thing that is named and not in the picture is told, with the message tha
     says_so(mut c, [project.Word { text: "Look,", start: 0.4, end: 0.6 }, project.Word { text: "car!", start: 1.5, end: 1.9 }])
     let _ = send(mut c, "place", r#"{"clip":"car","x":6000,"z":300}"#)
     let said = shoot(mut c, r#"{"scene":"stage","shot":"close","on":"ann"}"#)
-    assert said.contains("\\\"car!\\\" is said at 1.5 s and is not in the picture.")
+    assert said.contains("\\\"car\\\" is said at 1.5 s and is not in the picture.")
     assert said.contains(r#"{\"do\":\"model.shot\",\"scene\":"#) && said.contains(r#"\"shot\":\"thing\",\"on\":\"car\",\"at\":1.5,\"seconds\":1.4}"#)
     // The word is a time too, and with that shot nothing is left to tell.
     assert !shoot(mut c, r#"{"scene":"stage","shot":"thing","on":"car","when":"car","seconds":1.4}"#).contains("notes")
