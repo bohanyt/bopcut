@@ -117,8 +117,8 @@ export class Seat {
 		return this.sent(this.host.message(name, fields, body, this.mode));
 	}
 
-	undo(mode = this.mode) {
-		return this.sent(this.host.undo(mode));
+	undo(mode = this.mode, step = undefined) {
+		return this.sent(this.host.undo(mode, step));
 	}
 
 	redo(mode = this.mode) {

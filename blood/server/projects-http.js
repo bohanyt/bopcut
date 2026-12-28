@@ -1,7 +1,8 @@
 // The projects as a whole over HTTP, for the pages of this same server on this computer.
 //
 //   GET  {prefix}               what takes space, looked at now: { ok: true, projects: [{ id, bytes,
-//                               media, versions, loose }], fetching }, the largest first (bundle.js)
+//                               media, versions, loose }], fetching, library, models }, the largest
+//                               first (bundle.js)
 //   GET  {prefix}/{project}/file          the project as one file, to download
 //   GET  {prefix}/{project}/file?media=0  the same without its videos, pictures and sounds
 //   PUT  {prefix}/file          opens such a file, sent as it is: { ok: true, id, name, media, missing }.

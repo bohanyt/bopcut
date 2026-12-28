@@ -240,3 +240,50 @@ test "a photo covers a half of the frame, and stays there until another part is 
     assert near(number(c, "photo", "transform.scaleX"), 2.37037) && near(number(c, "photo", "transform.positionY"), 0.0)
     assert send(mut c, "fill", r#"{"clip":"photo","part":"middle"}"#).starts_with("\"part\" is")
 }
+
+/// The photo covers the box at every tenth of a second.
+priv fn covers_all_the_time(c: project.Client, b: Box4) -> bool {
+    for n in 0..41 {
+        let at = seen(c, "photo", n.to_f64() / 10.0)
+        let (width, height) = (1080.0 * abs(at.scale_x), 810.0 * abs(at.scale_y))
+        if at.x - width / 2.0 > b.left + 0.01 || at.x + width / 2.0 < b.right - 0.01 || at.y - height / 2.0 > b.top + 0.01 || at.y + height / 2.0 < b.bottom - 0.01 { return false }
+    }
+    true
+}
+
+test "a photo that zooms goes to a half with its zoom, and is seen in that half only" {
+    let c = alone()
+    let top = Box4 { left: -540.0, top: -960.0, right: 540.0, bottom: 0.0 }
+    let whole = Box4 { left: -540.0, top: -960.0, right: 540.0, bottom: 960.0 }
+    key(mut c, "photo", "transform.scaleX", [(0.0, 1.0), (4.0, 2.0)])
+    key(mut c, "photo", "transform.scaleY", [(0.0, 1.0), (4.0, 2.0)])
+    assert send(mut c, "fill", r#"{"clip":"photo","part":"top"}"#).contains(r#""part":"top""#)
+    assert keys(c, "photo", "transform.scaleX") == "0=1.185 4=2.37" && keys(c, "photo", "transform.scaleY") == "0=1.185 4=2.37"
+    assert window_of(clip(c, "photo")) == .Some(.Top) && covers_all_the_time(c, top)
+    let mask = clip(c, "photo").masks[0].params.clone()
+    assert mask.flag("canvasLocked") == .Some(true) && mask.number("height") == .Some(0.5) && mask.number("centerY") == .Some(-0.25)
+    // A zoom to a place on the side goes there still.
+    key(mut c, "photo", "transform.positionX", [(0.0, 0.0), (4.0, -300.0)])
+    let _ = send(mut c, "fill", r#"{"clip":"photo"}"#)
+    assert window_of(clip(c, "photo")) == .Some(.Top) && covers_all_the_time(c, top)
+    assert near(seen(c, "photo", 4.0).scale_x / seen(c, "photo", 0.0).scale_x, 2.0)
+    assert seen(c, "photo", 4.0).x < seen(c, "photo", 0.0).x - 200.0
+    assert send(mut c, "crop", r#"{"clip":"photo","left":0.1}"#).contains("moves behind a half of the frame")
+    let _ = send(mut c, "fill", r#"{"clip":"photo","part":"whole"}"#)
+    assert window_of(clip(c, "photo")).is_none() && clip(c, "photo").masks.is_empty() && covers_all_the_time(c, whole)
+    // One that goes out of the picture can't cover it.
+    key(mut c, "photo", "transform.positionX", [(0.0, 0.0), (4.0, -9000.0)])
+    assert send(mut c, "fill", r#"{"clip":"photo","part":"top"}"#).starts_with("\"photo\" moves so far that it can't cover the frame all the time.")
+}
+
+test "a turned text is stretched and mirrored along its own box" {
+    // 400 by 100, twice as wide and turned by 30 degrees: its right side lies 400 pixels along the box.
+    let c = with_params("hey", [("transform.rotate", 30.0), ("transform.scaleX", 2.0)])
+    let (x, y) = spot(c, "hey", (1.0, 0.5), 1.0)
+    assert near(x, 346.4102) && near(y, 200.0)
+    let (down_x, down_y) = spot(c, "hey", (0.5, 1.0), 1.0)
+    assert near(down_x, -25.0) && near(down_y, 43.3013)
+    set(mut c, "hey", [("transform.scaleX", -2.0)])
+    let (left, up) = spot(c, "hey", (1.0, 0.5), 1.0)
+    assert near(left, -346.4102) && near(up, -200.0)
+}

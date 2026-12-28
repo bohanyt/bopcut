@@ -1,6 +1,6 @@
 // Stands in for yt-dlp in the checks: it fetches nothing. The path of the link says what happens. Every
 // call is written, a line each, to the file FAKE_CALLS names.
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, readFileSync, writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
 const url = new URL(args.at(-1));
@@ -11,6 +11,15 @@ const fail = (why) => {
 	process.exit(1);
 };
 const what = url.pathname.slice(1);
+if (url.protocol === "ytsearch15:") {
+	const entries = [
+		{ url: "https://videos.test/song", title: "Rain song", channel: "Ann", duration: 2 },
+		{ url: "https://videos.test/album", title: "Rain, ten hours", channel: "Ann", duration: 36000 },
+		{ url: "https://videos.test/now", title: "Rain now", live_status: "is_live" },
+	];
+	console.log(JSON.stringify({ _type: "playlist", entries }));
+	process.exit(0);
+}
 if (what === "gone") fail("Video unavailable. See  https://example.com/help for more");
 
 if (args.includes("-J")) {
@@ -19,6 +28,7 @@ if (args.includes("-J")) {
 		long: about,
 		slow: { ...about, title: "Slow", duration: 30 },
 		clip: { ...about, title: "Clip", duration: 30, subtitles: {}, automatic_captions: {} },
+		song: { title: "Rain song", channel: "Ann", duration: 2 },
 		list: { _type: "playlist", title: "Many" },
 		soon: { ...about, live_status: "is_upcoming" },
 		live: { title: "Now", is_live: true, ...(what === "live" && JSON.parse(readFileSync(process.env.FAKE_LIVE, "utf8"))) },
@@ -34,6 +44,10 @@ if (args.includes("--skip-download")) {
 		{ tStartMs: 9000, dDurationMs: 1000, segs: [{ utf8: language }] },
 	];
 	writeFileSync(`${after("-o")}.${language}.json3`, JSON.stringify({ events: lines }));
+	process.exit(0);
+}
+if (what === "song") {
+	copyFileSync(process.env.FAKE_SOUND, after("-o").replace("%(ext)s", "m4a"));
 	process.exit(0);
 }
 if (what === "slow") {

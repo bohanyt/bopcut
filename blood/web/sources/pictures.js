@@ -6,7 +6,7 @@
 const MOST = 4096;
 /** The frames of a moving picture are all kept while they are fewer bytes than this; else one at a time. */
 const KEPT_BYTES = 192 * 1024 * 1024;
-/** All pictures together are kept decoded up to this many bytes; then those go that were not seen for longest. */
+/** All pictures together are kept decoded up to this many bytes, when nothing else is said; then those go that were not seen for longest. */
 const ALL_BYTES = 384 * 1024 * 1024;
 /** A frame that names no time of its own is shown this long, as browsers do. */
 const USUAL = 0.1;
@@ -37,14 +37,16 @@ export class Pictures {
 	#of = new Map();
 	#waits = new Set();
 	#pass = 0;
+	#most;
 	/** Bytes of all pictures that are decoded. */
 	bytes = 0;
 
 	/**
 	 * `address(kind, name)` answers where a file is: kind `media` for a file of the project, `sticker` for a
-	 * sticker. `changed()` is called when a picture has arrived.
+	 * sticker. `changed()` is called when a picture has arrived. `most`: how many bytes of them are kept decoded.
 	 */
-	constructor({ address, changed } = {}) {
+	constructor({ address, changed, most } = {}) {
+		this.#most = most ?? ALL_BYTES;
 		this.#address = address ?? (() => null);
 		this.#changed = changed ?? (() => {});
 	}
@@ -52,9 +54,9 @@ export class Pictures {
 	/** A frame of the timeline begins. Too much is kept: what the last frames did not show is read again when it comes back. */
 	begin() {
 		this.#pass++;
-		if (this.bytes <= ALL_BYTES) return;
+		if (this.bytes <= this.#most) return;
 		for (const [key, entry] of [...this.#of].sort((a, b) => a[1].pass - b[1].pass)) {
-			if (this.bytes <= ALL_BYTES || this.#pass - entry.pass < 8) return;
+			if (this.bytes <= this.#most || this.#pass - entry.pass < 8) return;
 			if (!entry.bytes) continue;
 			this.#of.delete(key);
 			this.#let(entry);

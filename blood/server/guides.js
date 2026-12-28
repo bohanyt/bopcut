@@ -183,7 +183,8 @@ export class Guides {
 
 	/** What a package has: what it is for, its topics, and its own guide when it wrote one. */
 	#pack(pack) {
-		const has = this.names.filter((one) => one.startsWith(`${pack}.`));
+		// What only the page sends is no use to an agent.
+		const has = this.names.filter((one) => one.startsWith(`${pack}.`) && !/\.(panel|press|typed|drop)$/.test(one));
 		const about = this.about.get(pack);
 		return [
 			about && `${pack}: ${about}`,

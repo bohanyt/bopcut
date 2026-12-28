@@ -98,16 +98,8 @@ priv fn cut_end(s: project.Scene, how: How, mut w: Work, i: u64, by: tempo.Time)
 /// stay at its start, as the transition does.
 priv fn shift_footage_keys(s: project.Scene, mut w: Work, i: u64, by: tempo.Time) {
     if clip_of(s, w, i).animations.is_empty() { return }
-    let slides: Vec<tempo.Time> = []
-    let id = w.pieces[i].id.clone()
-    for j in 0..w.old { if old_clip(s, w, j).links.transition_of is .Some(into) && into == id { slides.push(move_length(old_clip(s, w, j))) } }
-    change(s, mut w, i) { mut c =>
-        for a in mut c.animations {
-            if slides.any({ length => is_slide(a, length) }) { continue }
-            let channels = std.mem.replace(mut a.channels, .Json(""))
-            a.channels = change_channels(move channels) { move channel => shift_channel(move channel, by) }
-        }
-    }
+    let slides = slides_on(s, w, i)
+    change(s, mut w, i) { mut c => change_own_keys(mut c, slides) { move channel => shift_channel(move channel, by) } }
 }
 
 /// Counts the keys of the clip from `by` later, so that they stay on their pictures. Keys outside the clip are

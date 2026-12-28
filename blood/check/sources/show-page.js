@@ -1,7 +1,8 @@
 // The page of the `show` checks: opens real projects through the module of `reel` and uses the calls a page has.
 
 import { openFilm, Show } from "../../web/sources/show.js";
-import { address, framesOf, kept, limited, soundOf } from "./readers.js";
+import { Videos } from "../../web/sources/video.js";
+import { address, framesOf, kept, limited, soundOf, TICKS } from "./readers.js";
 
 const report = { ready: false };
 window.check = report;
@@ -18,8 +19,8 @@ GPUCanvasContext.prototype.configure = function (settings) {
 	devices.set(this, settings.device);
 	return configure.call(this, { ...settings, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
 };
-/** What `seen` says of a WebGPU canvas. To be called right after it was drawn, before anything is waited for. */
-async function shown(canvas) {
+/** The pixels of a WebGPU canvas. To be called right after it was drawn, before anything is waited for. */
+async function pixels(canvas) {
 	const context = canvas.getContext("webgpu");
 	const device = devices.get(context);
 	const texture = context.getCurrentTexture();
@@ -35,8 +36,10 @@ async function shown(canvas) {
 	for (let y = 0; y < height; y++) image.data.set(from.subarray(y * row, y * row + width * 4), y * width * 4);
 	buffer.destroy();
 	if (format.startsWith("bgra")) for (let i = 0; i < image.data.length; i += 4) [image.data[i], image.data[i + 2]] = [image.data[i + 2], image.data[i]];
-	return judged(image);
+	return image;
 }
+/** What `seen` says of a WebGPU canvas, at the same moment. */
+const shown = async (canvas) => judged(await pixels(canvas));
 let eye = null;
 function seen(image) {
 	const { width, height } = image;
@@ -313,6 +316,77 @@ report.space = ({ text, files, times }) =>
 			second.close();
 			made.close();
 			return { stills, live, calls, notes };
+		})(),
+	);
+
+/**
+ * Plays a film of large photos with room for `photoBytes` of them, then writes it. Answers for each picture its
+ * second, whether its photo was missing and the colours at a quarter and three quarters of its width; the same of
+ * the file; how often each photo was read; and the most that was kept. `photos` are the two colours of each.
+ */
+report.photos = ({ text, files, photos, size, photoBytes, times }) =>
+	limited(
+		(async () => {
+			const links = [];
+			for (const [left, right] of photos) {
+				const ink = new OffscreenCanvas(...size).getContext("2d");
+				ink.fillStyle = left;
+				ink.fillRect(0, 0, size[0] / 2, size[1]);
+				ink.fillStyle = right;
+				ink.fillRect(size[0] / 2, 0, size[0] / 2, size[1]);
+				links.push(URL.createObjectURL(await ink.canvas.convertToBlob({ type: "image/jpeg", quality: 0.95 })));
+			}
+			let reads = {};
+			const from = (kind, name) => ((reads[name] = (reads[name] ?? 0) + 1), links[Number(name.slice(6))]);
+			const colours = ({ width, height, data }) => [0.25, 0.75].map((u) => [...data.subarray((Math.floor(height / 2) * width + Math.floor(u * width)) * 4).subarray(0, 3)]);
+			const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 180 });
+			const made = openFilm(await module(), text, { files });
+			const seen = [];
+			let most = 0;
+			let ended;
+			const end = new Promise((done) => (ended = done));
+			let second = null;
+			second = await Show.open({
+				canvas,
+				film: made,
+				address: from,
+				photoBytes,
+				told: ({ kind, seconds }) => {
+					if (kind === "ended") ended();
+					if (kind !== "picture") return;
+					most = Math.max(most, second?.stats.photoBytes ?? 0);
+					seen.push([seconds, second?.stats.left.sources ?? 1, pixels(canvas).then(colours)]);
+				},
+			});
+			second.at(0);
+			await new Promise((done) => setTimeout(done, 800));
+			seen.length = 0;
+			await second.play(0);
+			await end;
+			for (const one of seen) one[2] = await one[2];
+			const played = { seen, reads, most };
+			reads = {};
+			const film = await second.export({ width: 320, height: 180, sound: false });
+			await kept("photos.mp4", film.bytes);
+			const videos = new Videos({ address, exact: true });
+			const written = [];
+			for (const seconds of times) {
+				let source = null;
+				for (let round = 0; round < 5 && !source; round++) {
+					videos.begin();
+					source = videos.frame("a", "out/photos.mp4", seconds * TICKS);
+					if (!source) await videos.settled(8000);
+				}
+				const ink = new OffscreenCanvas(320, 180).getContext("2d");
+				if (source) ink.drawImage(source.image, 0, 0);
+				written.push([seconds, 0, colours(ink.getImageData(0, 0, 320, 180))]);
+			}
+			videos.close();
+			const { notes } = second;
+			second.close();
+			made.close();
+			for (const link of links) URL.revokeObjectURL(link);
+			return { played, written, reads, notes };
 		})(),
 	);
 
