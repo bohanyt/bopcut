@@ -100,6 +100,8 @@ test("an agent makes a short from a recording through the server, and undoes it 
 	assert.equal((await room.flush()).ok, true);
 	const made = await fileText(root, "short");
 	assert.equal(made, textOf(agent.host));
+	// The stored file says how long the short is, though no edit wrote it: the server asks for it.
+	assert.equal(JSON.parse(made).metadata.duration, 1740000);
 	if (process.env.CHECK_OUT) {
 		await mkdir(process.env.CHECK_OUT, { recursive: true });
 		await writeFile(`${process.env.CHECK_OUT}/short.json`, made);
