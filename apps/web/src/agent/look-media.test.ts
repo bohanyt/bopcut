@@ -156,7 +156,7 @@ test("a picture that stops before its first pixels, as a download cut short does
 });
 
 test("pictures with wrong bytes at their start never end the server: each is shown or left out, and the good one beside them is shown", async () => {
-	// The same numbers every time.
+	// The same numbers every time, so the same files: about twenty of them end the program that opens them.
 	let state = 2285;
 	const random = (below: number) => { state = (Math.imul(state, 1103515245) + 12345) >>> 0; return (state >>> 8) % below; };
 	const canvas = picture(64, 48, (ctx) => { fill("#ff0000")(ctx); ctx.fillStyle = "#0000ff"; ctx.fillRect(10, 10, 30, 20); });
@@ -166,36 +166,53 @@ test("pictures with wrong bytes at their start never end the server: each is sho
 	};
 	// All that stands before a JPEG's pixels.
 	kinds.jpg[1] = kinds.jpg[0].indexOf(Buffer.from([0xff, 0xda])) + 14;
-	const broken = Object.entries(kinds).map(([kind, [file, start]]) => Array.from({ length: 198 }, (_, index) => {
+	const broken = Object.entries(kinds).map(([kind, [file, start]]) => Array.from({ length: 44 }, (_, index) => {
 		const bytes = Buffer.from(file);
 		for (let changes = 1 + random(4); changes > 0; changes--) bytes[2 + random(start - 2)] = random(256);
 		return { name: `broken-${index}.${kind}`, bytes };
 	}));
-	const { withPictures } = await import("./picture-helper");
-	const probe = ((globalThis as any).__probe ??= { started: 0, hello: [], ended: [] }), begun = performance.now();
-	const lines: string[] = [];
-	await Promise.all(broken.map((all) => withPictures({ signal: new AbortController().signal, longest: 1000 }, async (pictures) => {
-		const count: Record<string, number> = {}, time: Record<string, number> = {};
-		for (const [index, { name, bytes }] of all.entries()) {
-			if (performance.now() - begun > 75_000) { lines.push(`PROBE stopped before ${name}`); break; }
-			const said = pictureSize(bytes);
-			if (!said || said.width * said.height > 120_000_000) { count.refused = (count.refused ?? 0) + 1; continue; }
-			const from = performance.now(), before = probe.started;
-			let sizes = "";
-			const seen = await pictures.show(bytes, (size) => { sizes = `${size.width}x${size.height}`; return { width: 8, height: 8, scale: [8 / size.width, 8 / size.height], move: [0, 0], matrix: [1, 0, 0, 1, 0, 0] }; });
-			const ms = Math.round(performance.now() - from), kind = seen ? "shown" : probe.started > before || ms > 900 ? (ms > 900 ? "hang" : "crash") : "null";
-			count[kind] = (count[kind] ?? 0) + 1;
-			time[kind] = (time[kind] ?? 0) + ms;
-			if (kind === "hang" || kind === "crash" || ms > 400) lines.push(`PROBE ${name} ${index} ${kind} ${ms} ms, ${said.width}x${said.height} ${sizes}, ended ${probe.ended.slice(-2).join(" ")} ${bytes.subarray(0, 700).toString("hex")}`);
+	const begun = performance.now();
+	{
+		const { spawn } = await import("node:child_process"), { readFileSync } = await import("node:fs");
+		const read = (file: string) => { try { return readFileSync(file, "utf8"); } catch (error) { return String(error); } };
+		console.log("PROBE core_pattern", read("/proc/sys/kernel/core_pattern").trim());
+		console.log("PROBE limits", read("/proc/self/limits").split("\n").find((line) => /core/.test(line)));
+		const canvasFile = require.resolve("@napi-rs/canvas");
+		await fs.writeFile(path.join(files, "probe.jpg"), broken[0][0].bytes);
+		for (const runtime of [process.execPath, "node"]) {
+			const from = performance.now(), child = spawn(runtime, ["-e", `const { loadImage } = require(${JSON.stringify(canvasFile)}); loadImage(require("node:fs").readFileSync(${JSON.stringify(path.join(files, "probe.jpg"))})).then(() => console.log("fine"), (error) => console.log("refused", error.message))`], { stdio: "pipe" });
+			let said = 0, over = "";
+			child.stdout.on("data", (text) => console.log("PROBE says", String(text).trim()));
+			child.stderr.on("data", () => { said ||= performance.now() - from; });
+			child.on("exit", (code, by) => { over = `${code}/${by} after ${Math.round(performance.now() - from)} ms`; });
+			for (let wait = 0; wait < 25 && !over; wait++) {
+				await Bun.sleep(1000);
+				if (!over && wait % 8 === 0) console.log("PROBE", path.basename(runtime), "panic at", Math.round(said), read(`/proc/${child.pid}/status`).split("\n").filter((line) => /State|CoreDumping|Threads|VmSize|VmRSS/.test(line)).join("; "), "wchan", read(`/proc/${child.pid}/wchan`));
+			}
+			console.log("PROBE", path.basename(runtime), "panic at", Math.round(said), "ms, over:", over || "not in 25 s");
+			child.kill("SIGKILL");
 		}
-		lines.push(`PROBE ${all[0].name} counts ${JSON.stringify(count)} ms ${JSON.stringify(time)}`);
-	})));
-	for (const line of lines) console.log(line);
-	console.log(`PROBE started ${probe.started}, hello ms ${probe.hello.sort((a: number, b: number) => a - b).filter((_: number, i: number, all: number[]) => i % Math.ceil(all.length / 10) === 0).join(" ")}, all ${Math.round(performance.now() - begun)} ms`);
+	}
+	const start = performance.now();
+	await Promise.all(broken.map(async (all) => {
+		for (let from = 0; from < all.length; from += 11) {
+			const some = all.slice(from, from + 11);
+			for (const { name, bytes } of some) await fs.writeFile(path.join(files, name), bytes);
+			const { value } = await look({ files: [...some.map(({ name }) => name), "red.png"] });
+			expect(value.cells.at(-1)).toMatchObject({ file: "red.png", width: 400, height: 200 });
+			expect(value.cells.length + (value.skipped?.length ?? 0)).toBe(12);
+			for (const { why } of value.skipped ?? []) expect(why).toMatch(/^It cannot be read as a picture|too large to open here|^It has no size/);
+		}
+	}));
 	const ends: Record<string, number> = {};
-	for (const end of probe.ended) ends[end] = (ends[end] ?? 0) + 1;
-	console.log(`PROBE ends ${JSON.stringify(ends)}`);
-}, 90_000);
+	for (const end of (globalThis as any).__probe) ends[end.replace(/ lived.*/, "")] = (ends[end.replace(/ lived.*/, "")] ?? 0) + 1;
+	console.log("PROBE files took", Math.round(performance.now() - start), "ms, before", Math.round(start - begun), JSON.stringify(ends));
+}, 110_000);
+
+test("after a minute the files that are left wait for another call", async () => {
+	const signal = new AbortController().signal, input = parseLook({ files: ["red.png", "white.png"] });
+	await expect(lookAtMedia({ input, filesRoot: files, workspace, signal, longest: -1 })).rejects.toThrow("red.png: The files before it took too long: look at it in another call.");
+});
 
 test("a turned PNG is shown, and a file that only looks like a picture is left out by itself", async () => {
 	const png = picture(8, 4, fill("#ff0000")).toBuffer("image/png"), notes = turned(Buffer.from([0xff, 0xd8]), 6).subarray(12);

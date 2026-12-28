@@ -23,6 +23,8 @@ import { toolSourceFile } from "./tool-source";
 
 /** The most pictures on one sheet: with more, each is too small to compare. */
 export const MAX_LOOK = 12;
+/** After this long (ms) the files that are left wait for another call: an agent does not wait for minutes. */
+const LONGEST_CALL = 60_000;
 /** A side of a picture is never shown larger, so it is kept no larger. */
 const KEPT_SIDE = 1200;
 /** A picture is four bytes a pixel in memory while it is read. */
@@ -191,8 +193,8 @@ async function lookInVideo({ file, name, at, area, pictures, scratch, run, video
 const share = (value: number) => Math.round(value * 1000) / 1000;
 
 /** The sheet of the files, written into the workspace's views folder, and what is on it. */
-export async function lookAtMedia({ input, filesRoot, workspace, signal, runner = runProcess }: {
-	input: LookInput; filesRoot: string; workspace: string; signal: AbortSignal; runner?: Runner;
+export async function lookAtMedia({ input, filesRoot, workspace, signal, runner = runProcess, longest = LONGEST_CALL }: {
+	input: LookInput; filesRoot: string; workspace: string; signal: AbortSignal; runner?: Runner; longest?: number;
 }): Promise<{ value: LookResult; picture: string }> {
 	const { ffmpeg } = toolsFromEnv(process.env), area = input.area ?? WHOLE;
 	return withToolScratch(signal, filesRoot, (scratch, active) => withPictures({ signal: active }, async (pictures) => {
@@ -204,7 +206,8 @@ export async function lookAtMedia({ input, filesRoot, workspace, signal, runner 
 			})).stdout;
 		};
 		const cells: SheetCell[] = [], looked: LookedAt[] = [], skipped: { file: string; why: string }[] = [];
-		const videos = new Map<string, Video>();
+		const videos = new Map<string, Video>(), until = performance.now() + longest;
+		const inTime = () => { if (performance.now() > until) throw new NotShown("The files before it took too long: look at it in another call."); };
 		const skip = (file: string, error: unknown) => {
 			if (!(error instanceof NotShown)) throw error;
 			skipped.push({ file, why: error.message });
@@ -226,6 +229,7 @@ export async function lookAtMedia({ input, filesRoot, workspace, signal, runner 
 		for (const { file: given, at, ifMoving } of input.files) {
 			active.throwIfAborted();
 			try {
+				inTime();
 				const file = await findFile({ file: given, projectId: input.projectId, filesRoot });
 				const kind = notAPicture(file);
 				if (kind) throw new NotShown(kind);
@@ -240,6 +244,7 @@ export async function lookAtMedia({ input, filesRoot, workspace, signal, runner 
 					active.throwIfAborted();
 					if (cells.length === MAX_LOOK) throw new NotShown(`At most ${MAX_LOOK} pictures at a time: look at it in another call.`);
 					try {
+						inTime();
 						add(given, video ? await lookInVideo({ file, name: given, at, area, pictures, scratch, run, video }) : await lookAtPicture({ file, area, pictures, signal: active }));
 					} catch (error) {
 						skip(given, error);

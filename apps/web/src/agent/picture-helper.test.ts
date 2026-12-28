@@ -14,7 +14,8 @@ const LIBRARY = `
 		const text = file.toString();
 		opened++;
 		if (text === "crash" || (text === "only first" && opened > 1)) process.exit(3);
-		if (text === "hang") await new Promise(() => {});
+		if (text === "crash and stay") process.stderr.write("panic: Segmentation fault at address 0x10\\n");
+		if (text === "hang" || text === "crash and stay") await new Promise(() => {});
 		if (text === "wrong") throw new Error("not a picture");
 		return { width: 2, height: 1 };
 	};
@@ -78,9 +79,16 @@ test("a picture that ends the program that opens it is left out, and the next on
 	expect(await allEnded()).toBe(true);
 }, 30_000);
 
-test("a picture that never opens is left out after a while", async () => {
+test("a picture that never opens is left out after a while, and one whose program crashed but stays at once", async () => {
+	await withPictures({ signal: new AbortController().signal, canvas, longest: 60_000 }, async (pictures) => {
+		expect(await pictures.show(Buffer.from("crash and stay"), asItIs)).toBeNull();
+	});
 	await withPictures({ signal: new AbortController().signal, canvas, longest: 1500 }, async (pictures) => {
+		expect(await pictures.show(Buffer.from("good"), asItIs)).not.toBeNull();
+		const before = (await started()).length;
 		expect(await pictures.show(Buffer.from("hang"), asItIs)).toBeNull();
+		// Not once more: it would take as long again.
+		expect(await started()).toHaveLength(before);
 		expect(await pictures.show(Buffer.from("good"), asItIs)).not.toBeNull();
 	});
 	expect(await allEnded()).toBe(true);

@@ -22,7 +22,10 @@ type Options = { signal: AbortSignal; /** The canvas library's file. */ canvas?:
 type Answer = { width: number; height: number; damaged?: boolean };
 
 const CANVAS = path.join("node_modules", "@napi-rs", "canvas", "index.js");
-const LONGEST = 60_000;
+/** A picture of 120 million pixels takes a few seconds. */
+const LONGEST = 15_000;
+/** A slow disk, with a virus scanner reading the library, can need them. */
+const START = 60_000;
 
 /** The library in the nearest node_modules from here up: the helper has no bundle to find it by name. */
 function installedCanvas(): string | null {
@@ -35,17 +38,7 @@ function installedCanvas(): string | null {
 
 // Both sides send a length (4 bytes), that much JSON, and after some of them bytes: a file, or a picture's pixels.
 const program = (canvas: string) => String.raw`
-	const { createCanvas, loadImage: plain, Image } = require(${JSON.stringify(canvas)});
-	const loadImage = !Image ? plain : (file) => new Promise((resolve, reject) => {
-		const im = new Image();
-		let stage = "src";
-		const cpu = process.cpuUsage();
-		const timer = setTimeout(() => { const used = process.cpuUsage(cpu); console.error("PROBE stuck at", stage, "complete", im.complete, im.width + "x" + im.height, "cpu ms", Math.round((used.user + used.system) / 1000)); }, 500);
-		const done = (then) => (value) => { clearTimeout(timer); then(value); };
-		im.onload = () => { stage = "onload"; im.decode().then(done(() => resolve(im)), done(reject)); };
-		im.onerror = done((error) => { stage = "onerror"; reject(error); });
-		im.src = file;
-	});
+	const { createCanvas, loadImage } = require(${JSON.stringify(canvas)});
 	let parts = [], have = 0, wake = () => {};
 	process.stdin.on("data", (part) => { parts.push(part); have += part.length; wake(); });
 	process.stdin.on("end", () => process.exit());
@@ -94,11 +87,15 @@ class Ended extends Error {}
 function startHelper({ signal, canvas = installedCanvas() }: Options) {
 	if (!canvas) throw new Error("Pictures cannot be opened: the canvas library is not installed.");
 	const child = inBackground(spawn(process.execPath, ["-e", program(canvas)], {
-		windowsHide: true, stdio: ["pipe", "pipe", "inherit"],
+		windowsHide: true, stdio: "pipe",
 		// A helper that ends on a damaged file is no news for the makers of the runtime.
 		env: { ...process.env, BUN_ENABLE_CRASH_REPORTING: "0" },
 	}));
-	let parts: Buffer[] = [], have = 0, ended = false, wake = () => {};
+	const born = performance.now(), probe = ((globalThis as any).__probe ??= [] as string[]);
+	let panic = 0;
+	child.stderr.on("data", () => { panic ||= performance.now(); });
+	child.on("close", (code, by) => probe.push(`${code}/${by} ${panic ? "crashed" : "quiet"} lived ${Math.round((performance.now() - born) / 100) / 10}`));
+	let parts: Buffer[] = [], have = 0, ended = false, late = false, wake = () => {};
 	const stop = () => { child.kill("SIGKILL"); };
 	const end = () => {
 		ended = true;
@@ -106,13 +103,11 @@ function startHelper({ signal, canvas = installedCanvas() }: Options) {
 		wake();
 	};
 	child.stdout.on("data", (part: Buffer) => { parts.push(part); have += part.length; wake(); });
+	// A runtime that crashed says so, but can stay for minutes after that (on Linux, while its memory is written away).
+	child.stderr.on("data", (text: Buffer) => { if (/panic|crashed/.test(text.toString())) stop(); });
 	child.stdin.on("error", () => {}); // It may end while a file is being sent.
 	child.on("error", end);
 	child.on("close", end);
-	const born = performance.now(), probe = ((globalThis as any).__probe ??= { started: 0, hello: [] as number[], ended: [] as string[] });
-	probe.started++;
-	child.stdout.once("data", () => probe.hello.push(Math.round(performance.now() - born)));
-	child.on("exit", (code, signalled) => probe.ended.push(`${code}/${signalled}`));
 	signal.addEventListener("abort", stop, { once: true });
 	const take = async (count: number): Promise<Buffer> => {
 		while (have < count) {
@@ -126,6 +121,8 @@ function startHelper({ signal, canvas = installedCanvas() }: Options) {
 	};
 	return {
 		used: false, stop, take,
+		/** Whether it was stopped for the time it took. */
+		late: () => late,
 		tell(head: { bytes: number } | { draw: Drawing }, body?: Uint8Array) {
 			const text = Buffer.from(JSON.stringify(head)), length = Buffer.alloc(4);
 			length.writeUInt32BE(text.length);
@@ -144,7 +141,7 @@ function startHelper({ signal, canvas = installedCanvas() }: Options) {
 		},
 		/** `work`, with the helper stopped when it takes longer than `limit` ms. */
 		async within<T>(limit: number, work: () => Promise<T>): Promise<T> {
-			const timer = setTimeout(stop, limit);
+			const timer = setTimeout(() => { late = true; stop(); }, limit);
 			try {
 				return await work();
 			} finally {
@@ -172,7 +169,7 @@ export async function withPictures<T>(options: Options, work: (pictures: Picture
 			const current = ready(), fresh = !current.used;
 			current.used = true;
 			if (fresh) {
-				await current.within(LONGEST, current.answer).catch(() => {
+				await current.within(START, current.answer).catch(() => {
 					current.stop();
 					helper = undefined;
 					signal.throwIfAborted();
@@ -195,7 +192,7 @@ export async function withPictures<T>(options: Options, work: (pictures: Picture
 				helper = undefined;
 				signal.throwIfAborted();
 				// One that opened other files before may have been broken by those: this file gets a helper of its own first.
-				if (fresh) return null;
+				if (fresh || current.late()) return null;
 			}
 		}
 	};
