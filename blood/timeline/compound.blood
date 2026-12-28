@@ -53,7 +53,9 @@ pub fn make_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
     let c = project.Clip { id: new_clip_id(s, w, mut ids), content: .Compound { scene: id, angle: .None }, name: title, start: from, duration: length, source_duration: .Some(length) }
     c.params.set("opacity", .Number(1.0))
     c.params.set("volume", .Number(0.0))
-    let _ = put_new(mut w, move c, row)
+    let new = put_new(mut w, move c, row)
+    // It is where its clips were, also when that is after the start of the main track.
+    w.pieces[new].placed = false
     let edits = [new_scene_edit(move inside)]
     edits.append_move(finish(s, how, mut ids, move w)?)
     edits
@@ -222,7 +224,10 @@ pub fn open_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
         let came: Option<str> = if is_shown { .Some(own.id.clone()) } else if inner.origin is .Some(o) { o.sources.text(t.id) } else { .None }
         let row = back_row(s, mut w, mut ids, came, kind, fresh, state, least, home_row)
         if kind != .Audio { least = order_of(w, row) + 1 }
-        for new in move fresh { let _ = put_new(mut w, move new, row) }
+        for new in move fresh {
+            let k = put_new(mut w, move new, row)
+            w.pieces[k].placed = false
+        }
     }
     let edits = finish(s, how, mut ids, move w)?
     edits.append_move(notes_out(s, inner, mut ids, c, window))

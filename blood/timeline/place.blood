@@ -20,7 +20,8 @@ pub enum Spot {
     Last
 }
 
-/// Puts in a new clip, at its own start. It gets an id when it has none or its id is taken.
+/// Puts in a new clip, at its own start. It gets an id when it has none or its id is taken. While the main track
+/// closes gaps, one that comes after its end goes right to its end.
 pub fn add(s: project.Scene, how: How, mut ids: Ids, move clip: project.Clip, to: Where) -> Vec<project.Edit> fails { Refusal } {
     let w = work_on(s)
     if clip.id.is_empty() || is_taken(s, w, clip.id) { clip.id = new_clip_id(s, w, mut ids) }
@@ -35,8 +36,50 @@ pub fn add(s: project.Scene, how: How, mut ids: Ids, move clip: project.Clip, to
             put_row(s, mut w, mut ids, index, move kind)
         }
     }
+    if row == main_row(w) && ripples(how, .Main) && has_clips(w, row) { clip.start = clip.start.min(row_end(w, row)) }
     let _ = put_new(mut w, move clip, row)
     finish(s, how, mut ids, move w)?
+}
+
+/// Puts in new clips one after another: those for the main track after its end, sounds and others from `at` on. On a
+/// locked main track only the others go in, and it is refused when there are none.
+pub fn add_all(s: project.Scene, how: How, mut ids: Ids, clips: Vec<project.Clip>, at: tempo.Time) -> Vec<project.Edit> fails { Refusal } {
+    let w = work_on(s)
+    let main = main_row(w)
+    let end = row_end(w, main)
+    let more: Vec<project.Clip> = []
+    let next: Vec<(project.TrackKind, tempo.Time)> = []
+    let left_out = false
+    for clip in clips {
+        let kind = home(clip.content) ?? fail .WrongTrack { clip: clip.content.kind().to_owned(), track: "" }
+        if shows(clip, s.id) { fail .InsideItself }
+        let c = clip.clone()
+        c.id = new_clip_id(s, w, mut ids)
+        if kind != w.rows[main].kind {
+            let k = next.find_index({ x => x.0 == kind }) ?? next.len()
+            if k == next.len() { next.push((move kind, at.max(tempo.Time.ZERO))) }
+            c.start = next[k].1
+            next[k].1 = c.end()
+            more.push(move c)
+        } else if w.rows[main].locked { left_out = true } else {
+            c.start = end
+            end = c.end()
+            let _ = put_new(mut w, move c, main)
+        }
+    }
+    if left_out && more.is_empty() { fail .TrackLocked }
+    for x in next {
+        let spans = [Span { from: c.start, to: c.end() } for c in more if home(c.content) == .Some(x.0.clone())]
+        let row = seat(s, mut w, mut ids, x.0.clone(), spans)
+        for c in more { if home(c.content) == .Some(x.0.clone()) { let _ = put_new(mut w, c.clone(), row) } }
+    }
+    finish(s, how, mut ids, move w)?
+}
+
+priv fn row_end(w: Work, row: u64) -> tempo.Time {
+    let end = tempo.Time.ZERO
+    for i in on_row(w, row) { end = end.max(end_of(w.pieces[i])) }
+    end
 }
 
 priv fn shows(c: project.Clip, scene: str) -> bool { c.content is .Compound { scene: shown, .. } && shown == scene }
@@ -65,7 +108,8 @@ priv fn row_index(w: Work, at: Spot, kind: project.TrackKind) -> u64 fails { Ref
 
 /// Moves clips by the same time, no clip before 0. `to` says where the first of them goes; the others go as
 /// many tracks up or down, or stay on theirs where that is no track for them. Without `to` all stay on their
-/// tracks. The clips left behind stay where they are.
+/// tracks. A track that closes up does so for a clip that leaves it; while all do, what comes after clips that
+/// go earlier on their track goes along as far as it can.
 pub fn move_clips(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by: tempo.Time, to: Option<Where>) -> Vec<project.Edit> fails { Refusal } {
     let w = work_on(s)
     let moving = pick(s, w, clips)?
@@ -88,7 +132,43 @@ pub fn move_clips(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by:
         .Some(.Auto) => move_to_new(s, mut w, mut ids, moving, .None),
     }
     lead_from_start(mut w, moving)
+    for i in moving {
+        let was = w.pieces[i].was
+        let c = old_clip(s, w, i)
+        if w.pieces[i].row != was && ripples(how, w.rows[was].layer) { w.rows[was].freed.push(Span { from: c.start, to: c.end() }) }
+    }
+    if how.ripple == .All { close_behind(s, how, mut w, moving, w.pieces[moving[0]].start.sub(old_clip(s, w, moving[0]).start)) }
     finish(s, how, mut ids, move w)?
+}
+
+/// Moves what comes after `moving` on their tracks by as much, but not over the clip before it. A locked clip and
+/// those after it stay.
+priv fn close_behind(s: project.Scene, how: How, mut w: Work, moving: Vec<u64>, by: tempo.Time) {
+    if by >= tempo.Time.ZERO { return }
+    for row in 0..w.rows.len() {
+        let end: Option<tempo.Time> = .None
+        for i in on_row(w, row) {
+            let came = moving.contains(i)
+            if end is .Some(last) && !came {
+                if w.pieces[i].locked { break }
+                let to = w.pieces[i].start.add(by).max(last)
+                if to < w.pieces[i].start && !is_wall(s, how, w, i) { carry(mut w, i, to.sub(w.pieces[i].start)) }
+            }
+            if end.is_some() || (came && w.pieces[i].was == row) { end = .Some((end ?? tempo.Time.ZERO).max(end_of(w.pieces[i]))) }
+        }
+    }
+}
+
+/// Moves clips by whole frames, all by the same time and on their tracks: the first of them goes that many frames on
+/// from the frame it is nearest to. Refused when one of them is locked or another clip is in the way.
+pub fn nudge(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, frames: i64) -> Vec<project.Edit> fails { Refusal } {
+    need_clips(s, clips)?
+    need_unlocked(s, clips)?
+    if clips.is_empty() { return [] }
+    let first = s.clip(clips[0]) ?? return []
+    let grid = how.fps.grid()
+    let by = grid.start_of(grid.nearest_frame(first.start) + frames).sub(first.start)
+    move_clips(s, how, mut ids, clips, by, .None)?
 }
 
 /// Puts the first of `moving` on the row `target` and the others as far from theirs.

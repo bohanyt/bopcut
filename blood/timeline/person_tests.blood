@@ -121,9 +121,9 @@ priv fn starts(s: project.Scene) -> str { std.text.join(["${c.id} ${show(c.start
 test "a clip whose start a person set doesn't close up for an agent" {
     let s = agents()
     s.tracks.main.clips[2].human_fields = .Some(["start"])
-    let agent = How { by: .Agent, ..closing(.Main) }
+    let agent = How { by: .Agent, ..closing(.All) }
     assert starts(after(s, trim_end(s, agent, mut fresh(), ["a"], sec(-1.0))?)?) == "a 0, b 1, d 4"
-    assert starts(after(s, trim_end(s, closing(.Main), mut fresh(), ["a"], sec(-1.0))?)?) == "a 0, b 1, d 3"
+    assert starts(after(s, trim_end(s, closing(.All), mut fresh(), ["a"], sec(-1.0))?)?) == "a 0, b 1, d 3"
     let slower = try set_speed(s, agent, mut fresh(), ["b"], at_rate(0.5))
     assert slower.err() == .Some(.Persons { clip: "d", fields: ["start"] })
 }

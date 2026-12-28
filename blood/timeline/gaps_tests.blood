@@ -23,28 +23,32 @@ test "a gap before a locked or a led clip stays" {
     assert look(after(s, close_gaps(s, steady(), mut fresh(), gaps(s, .None))?)?) == "text t: w 0-1, c 3-4\nmain m: a 0-2, b 3-5, d 5-6"
 }
 
+priv fn taken_out(s: project.Scene, from: tempo.Time, to: tempo.Time) -> Vec<project.Edit> fails { Refusal } {
+    cut_range(project_of(s.clone()), s.id, steady(), mut fresh(), from, to)?
+}
+
 test "a span is cut out of all tracks" {
     let s = scene_of("text t: w 0-1, v 2-3, z 6-7\nmain m: a 0-4, b 4-6, d 6-9\naudio x: s 0-9")
     s.notes = [project.Note { time: sec(1.0), duration: .Some(sec(4.0)), key: "~0" }, project.Note { time: sec(3.0), key: "~1" }, project.Note { time: sec(4.0), key: "~2" }, project.Note { time: sec(8.0), key: "~3" }]
-    let out = after(s, cut_range(s, steady(), mut fresh(), sec(2.0), sec(5.0))?)?
+    let out = after(s, taken_out(s, sec(2.0), sec(5.0))?)?
     assert look(out) == "text t: w 0-1, z 3-4\nmain m: a 0-2, b 2-3 +1, d 3-6\naudio x: s 0-2, n1 2-6 +5"
     assert std.text.join([show(n.time) for n in out.notes], " ") == "1 2 2.033 5" && out.notes[0].duration == .Some(sec(1.0))
     // The ends go to frames inside the span.
-    assert look(after(s, cut_range(s, steady(), mut fresh(), sec(1.99), sec(5.01))?)?) == look(out)
-    assert (try cut_range(s, steady(), mut fresh(), sec(2.01), sec(2.05))) is .Err(.TooShort)
+    assert look(after(s, taken_out(s, sec(1.99), sec(5.01))?)?) == look(out)
+    assert (try taken_out(s, sec(2.01), sec(2.05))) is .Err(.TooShort)
 }
 
 test "a caption keeps the words outside the cut" {
     let s = spoken()
-    let out = after(s, cut_range(s, steady(), mut fresh(), sec(2.0), sec(3.0))?)?
+    let out = after(s, taken_out(s, sec(2.0), sec(3.0))?)?
     assert look(out) == "text t: c 1-1.8, n2 2-4\nmain m: a 0-2, n1 2-5 +3, b 5-7"
     assert words_said(out.tracks.overlay[0].clips[0]) == "one 1-1.8" && words_said(out.tracks.overlay[0].clips[1]) == "three 2-2.8, four 3-3.8"
 }
 
 test "a locked clip moves up with a cut, but is not cut" {
     let s = scene_of("text t: w! 4-5\nmain m: a 0-3, b 3-6")
-    assert look(after(s, cut_range(s, steady(), mut fresh(), sec(1.0), sec(2.0))?)?) == "text t: w 3-4\nmain m: a 0-1, n1 1-2 +2, b 2-5"
-    assert (try cut_range(s, steady(), mut fresh(), sec(1.0), sec(4.5))) is .Err(.LockedInTheWay)
+    assert look(after(s, taken_out(s, sec(1.0), sec(2.0))?)?) == "text t: w 3-4\nmain m: a 0-1, n1 1-2 +2, b 2-5"
+    assert (try taken_out(s, sec(1.0), sec(4.5))) is .Err(.ClipLocked { name, .. }) && name == "w!"
 }
 
 test "groups" {
@@ -98,4 +102,67 @@ test "a clip can't follow itself, nor a sound" {
     assert (try attach(one, "moon", project.Attachment { to: ["moon"] })) is .Err(.FollowsItself)
     assert (try attach(one, "moon", project.Attachment { to: ["s"] })) is .Err(.NoPicture)
     assert after(one, detach(one, "star")?)?.tracks.overlay[0].clips[0].links.attached.is_none()
+}
+
+test "a span can be marked from either end, and needs something to cut" {
+    let s = scene_of("text t: w 3-4\nmain m: a 0-2, b 2-6, c 6-8\naudio x: s 0-8")
+    assert look(after(s, taken_out(s, sec(5.0), sec(3.0))?)?) == "main m: a 0-2, b 2-3, n1 3-4 +3, c 4-6\naudio x: s 0-3, n2 3-6 +5"
+    // An agent says which one is the start.
+    let p = project_of(s.clone())
+    assert (try cut_range(p, "s", How { by: .Agent, ..steady() }, mut fresh(), sec(5.0), sec(3.0))) is .Err(.TooShort)
+    assert (try taken_out(s, sec(20.0), sec(30.0))) is .Err(.NothingThere)
+    p.scenes[0].kind = .Some("compound")
+    assert (try cut_range(p, "s", steady(), mut fresh(), sec(3.0), sec(5.0))) is .Err(.InsideCompound)
+}
+
+/// The names agents gave the clips of the main track, in the order of time.
+priv fn agent_names_on_main(s: project.Scene) -> str {
+    let w = work_on(s)
+    std.text.join([old_clip(s, w, i).agent_id.clone() ?? "" for i in on_row(w, main_row(w))], " ")
+}
+
+test "the parts after a cut have names of their own" {
+    let s = scene_of("main m: a 0-2, b 2-6, c 6-8")
+    for c in mut s.tracks.main.clips { c.agent_id = .Some(c.id.clone()) }
+    let p = project_of(s.clone())
+    let ids = fresh()
+    let _ = p.apply_all(cut_range(p, "s", steady(), mut ids, sec(4.5), sec(5.0))?)?
+    let _ = p.apply_all(cut_range(p, "s", steady(), mut ids, sec(3.0), sec(3.5))?)?
+    assert agent_names_on_main(p.scenes[0]) == "a b b~after2 b~after c" && p.scenes[0].tracks.main.clips.all({ c => c.name.len() == 1 })
+    // A part that is cut again, and a name that a clip of another scene has.
+    let q = project_of(s.clone())
+    let _ = q.apply_all(cut_range(q, "s", steady(), mut ids, sec(3.0), sec(3.5))?)?
+    let _ = q.apply_all(cut_range(q, "s", steady(), mut ids, sec(4.0), sec(4.5))?)?
+    assert agent_names_on_main(q.scenes[0]) == "a b b~after b~after~after c"
+    let other = scene_of("main k: z 0-1")
+    other.id = "other"
+    other.tracks.main.clips[0].agent_id = .Some("b~after")
+    let r = project_of(s)
+    r.scenes.push(move other)
+    let _ = r.apply_all(cut_range(r, "s", steady(), mut ids, sec(3.0), sec(5.0))?)?
+    assert agent_names_on_main(r.scenes[0]) == "a b b~after2 c"
+}
+
+test "the gap at the playhead, on the track of a selected clip or else on the main track" {
+    let s = scene_of("text t: x 0-1, y 4-5\nmain m: a 0-2, b 3-5")
+    assert gap_at(s, "t", sec(3.5)) == .Some(Gap { track: "t", from: sec(1.0), to: sec(4.0) }) && gap_at(s, "t", sec(4.0)).is_none() && gap_at(s, "t", sec(0.5)).is_none()
+    assert gap_near(s, ["x"], sec(2.5)) is .Some(one) && one.track == "t"
+    assert gap_near(s, [], sec(2.5)) is .Some(two) && two.track == "m"
+    assert gap_near(s, ["a"], sec(3.5)).is_none()
+    // Clips that overlap leave no gap where one still plays.
+    assert gaps(scene_of("main m: a 0-5, b 2-3, c 6-7"), .None) == [Gap { track: "m", from: sec(5.0), to: sec(6.0) }]
+}
+
+test "closing the gaps of a track leaves what belongs to a clip elsewhere" {
+    let s = scene_of("text t: one 0-2, two 5-7, plain 8-9\ngraphic g: star 0-1, dip 4.5-5.5, last 8-9\nmain m: a 0-2, b 5-7\naudio x: song 0-4, sb 5-7, beep 9-10")
+    s.tracks.overlay[0].clips[0].links.caption_of = .Some("a")
+    s.tracks.overlay[0].clips[1].links.caption_of = .Some("b")
+    s.tracks.overlay[1].clips[1].links.transition_of = .Some("b")
+    s.tracks.main.clips[1].source_audio = false
+    s.tracks.audio[0].clips[1].content = .Sound("media-b")
+    let out = s.clone()
+    for track in ["t", "g", "x"] { out = after(out, close_gaps(out, steady(), mut fresh(), gaps(out, .Some(track.clone())))?)? }
+    assert look(out) == "text t: one 0-2, two 5-7, plain 7-8\ngraphic g: star 0-1, dip 4.5-5.5, last 5.5-6.5\nmain m: a 0-2, b 5-7\naudio x: song 0-4, sb 5-7, beep 7-8"
+    // The other way round they come along, but sound only as far as nothing is in its way.
+    assert look(after(s, close_gaps(s, steady(), mut fresh(), gaps(s, .Some("m")))?)?) == "text t: one 0-2, two 2-4, plain 8-9\ngraphic g: star 0-1, dip 1.5-2.5, last 8-9\nmain m: a 0-2, b 2-4\naudio x: song 0-4, sb 5-7, beep 9-10"
 }

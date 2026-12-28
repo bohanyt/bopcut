@@ -52,3 +52,30 @@ test "notes" {
     old.notes = [project.Note { time: sec(1.0), key: "~0" }]
     assert after(old, remove_note(old, "~0")?)?.notes.is_empty()
 }
+
+test "a track has only the switches that do something" {
+    let s = scene_of("text t: w 1-2\nmain m: a 0-2\naudio x: s 0-1")
+    assert set_track_muted(s, "t", true)?.is_empty() && set_track_hidden(s, "x", true)?.is_empty()
+    assert set_track_muted(s, "x", true)?.len() == 1 && set_track_hidden(s, "m", true)?.len() == 1
+}
+
+test "a press puts a note at the playhead, and another one takes it away" {
+    let s = scene_of("main m: a 0-2")
+    let one = after(s, toggle_note(s, steady(), mut fresh(), project.Note { time: sec(1.01) }))?
+    assert one.notes.len() == 1 && one.notes[0].time == sec(1.0)
+    assert after(one, toggle_note(one, steady(), mut fresh(), project.Note { time: sec(1.0) }))?.notes.is_empty()
+    // A note that waits for an answer stays, one that has it goes.
+    for (review, resolved, stays) in [("open", false, true), ("rejected", false, true), ("rejected", true, false), ("kept", true, false)] {
+        one.notes[0].review = .Some(review.to_owned())
+        one.notes[0].resolved = resolved
+        assert toggle_note(one, steady(), mut fresh(), project.Note { time: sec(1.0) }).is_empty() == stays
+    }
+}
+
+test "a note stays when another one is on the frame it is moved to" {
+    let s = scene_of("main m: a 0-2")
+    s.notes = [project.Note { time: sec(0.0), key: "~0" }, project.Note { time: sec(0.0), key: "~1" }, project.Note { time: sec(1.0), key: "~2" }]
+    assert move_note(s, steady(), "~1", sec(1.0))?.is_empty()
+    assert after(s, move_note(s, steady(), "~1", sec(2.0))?)?.notes[1].time == sec(2.0)
+    assert after(s, remove_note(s, "~1")?)?.notes.all({ n => n.key != "~1" })
+}

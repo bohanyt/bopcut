@@ -85,14 +85,52 @@ test "deleting leaves a gap, or closes it on the tracks asked for" {
     assert look(after(s, delete(s, steady(), mut fresh(), ["b", "w"])?)?) == "text t: v 2-3\nmain m: a 0-2, d 6-7\naudio x: s 0-5"
     assert look(after(s, delete(s, closing(.Main), mut fresh(), ["b", "w"])?)?) == "text t: v 2-3\nmain m: a 0-2, d 3-4\naudio x: s 0-5"
     assert look(after(s, delete(s, closing(.All), mut fresh(), ["b", "w", "s"])?)?) == "text t: v 1-2\nmain m: a 0-2, d 3-4"
-    // The main track starts at 0 whatever the setting.
-    assert look(after(s, delete(s, steady(), mut fresh(), ["a"])?)?) == "text t: w 0-1, v 2-3\nmain m: b 0-3, d 4-5\naudio x: s 0-5"
+    // The rest stays when the first clip of the main track goes, and the main track is closed only for a person.
+    assert look(after(s, delete(s, steady(), mut fresh(), ["a"])?)?) == "text t: w 0-1, v 2-3\nmain m: b 2-5, d 6-7\naudio x: s 0-5"
+    assert look(after(s, delete(s, closing(.Main), mut fresh(), ["a"])?)?) == "text t: w 0-1, v 2-3\nmain m: b 0-3, d 4-5\naudio x: s 0-5"
+    assert look(after(s, delete(s, How { by: .Agent, ..closing(.Main) }, mut fresh(), ["b"])?)?) == "text t: w 0-1, v 2-3\nmain m: a 0-2, d 6-7\naudio x: s 0-5"
+    assert look(after(s, delete(s, How { by: .Agent, ..closing(.All) }, mut fresh(), ["b"])?)?) == "text t: w 0-1, v 2-3\nmain m: a 0-2, d 3-4\naudio x: s 0-5"
 }
 
 test "clips behind a locked one don't close up" {
     let s = scene_of("main m: a 0-2, b 2-5, d! 5-6, e 6-7, f 8-9")
     assert look(after(s, delete(s, closing(.Main), mut fresh(), ["b", "e"])?)?) == "main m: a 0-2, d 5-6, f 7-8"
     let lead = scene_of("main m: a 0-2, b 2-5, d! 5-6")
-    assert look(after(lead, delete(lead, steady(), mut fresh(), ["a"])?)?) == "main m: b 0-3, d 5-6"
+    assert look(after(lead, delete(lead, steady(), mut fresh(), ["a"])?)?) == "main m: b 2-5, d 5-6"
+    // On a locked track nothing moves.
+    lead.tracks.main.locked = true
+    assert (try delete(lead, closing(.All), mut fresh(), ["a"])) is .Err(.Locked)
     assert (try delete(s, steady(), mut fresh(), ["d"])) is .Err(.Locked)
+}
+
+test "a cut leaves a frame on both sides" {
+    let s = scene_of("text t: w 0.02-1.02\nmain m: a 0-2")
+    for at in [1.0 / 30.0, 1.0] { for keep in [Keep.Both, .Left, .Right, .RightAtStart] { assert split(s, steady(), mut fresh(), ["w"], sec(at), keep)?.is_empty() } }
+    assert split(s, steady(), mut fresh(), ["w"], sec(0.5), .Both)?.len() > 0
+}
+
+test "the start of a take is cut off, and the rest goes back to where it was" {
+    let s = scene_of("main m: a 0-13\naudio x: one 0-4, two 4-10, late 12-13")
+    let gap = after(s, split(s, steady(), mut fresh(), ["two"], sec(5.5), .RightAtStart)?)?
+    assert look(gap) == "main m: a 0-13\naudio x: one 0-4, two 4-8.5 +1.5, late 12-13"
+    // Where the track closes up it is what `Right` does.
+    let closed = after(s, split(s, closing(.All), mut fresh(), ["two"], sec(5.5), .RightAtStart)?)?
+    assert look(closed) == "main m: a 0-13\naudio x: one 0-4, two 4-8.5 +1.5, late 10.5-11.5"
+    assert look(after(s, split(s, closing(.All), mut fresh(), ["two"], sec(5.5), .Right)?)?) == look(closed)
+}
+
+test "a clip that goes with its caption takes no other captions along" {
+    let s = scene_of("text t: one 4-6, two 11-13\nmain m: a 0-10, b 10-14")
+    s.tracks.overlay[0].clips[0].links.caption_of = .Some("a")
+    s.tracks.overlay[0].clips[1].links.caption_of = .Some("b")
+    for ripple in [Ripple.Main, .All] {
+        assert look(after(s, delete(s, closing(ripple), mut fresh(), ["a", "one"])?)?) == "text t: two 1-3\nmain m: b 0-4"
+        assert look(after(s, split(s, closing(ripple), mut fresh(), ["a", "one"], sec(5.0), .Right)?)?) == "text t: one 0-1, two 6-8\nmain m: a 0-5 +5, b 5-9"
+    }
+}
+
+test "a trim of several clips leaves out the locked ones" {
+    let s = scene_of("main m: a 0-2, b! 2-4, c 4-6")
+    assert look(after(s, trim_end(s, steady(), mut fresh(), ["b", "c"], sec(-1.0))?)?) == "main m: a 0-2, b 2-4, c 4-5"
+    assert (try trim_end(s, steady(), mut fresh(), ["b"], sec(-1.0))) is .Err(.Locked)
 }

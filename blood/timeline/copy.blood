@@ -54,6 +54,7 @@ pub struct CopiedClip {
     pub clip: project.Clip
     /// The track it was on.
     pub track: str
+    pub on_main: bool = false
     pub kind: project.TrackKind
     pub audio_fx: Option<project.Params> = .None
 }
@@ -72,7 +73,7 @@ pub fn copy(s: project.Scene, clips: Vec<str>) -> Copied fails { Refusal } {
         for c in t.clips {
             if !wanted.contains(c.id) && !goes_with(c, wanted) { continue }
             add_poses(mut out.poses, s, c)
-            out.clips.push(CopiedClip { clip: c.clone(), track: t.id.clone(), kind: t.kind.clone(), audio_fx: t.audio_fx.clone() })
+            out.clips.push(CopiedClip { clip: c.clone(), track: t.id.clone(), on_main: place == .Main, kind: t.kind.clone(), audio_fx: t.audio_fx.clone() })
         }
     }
     out
@@ -96,6 +97,16 @@ pub fn copy_from(p: project.Project, scene: str, clips: Vec<str>) -> Copied fail
         }
     }
     out
+}
+
+/// What `cut_from` does: the clips it took along, and the edits that take them away.
+pub struct CutOut { pub copied: Copied, pub edits: Vec<project.Edit> }
+
+/// Takes clips along as `copy_from`, and off the timeline. Locked ones stay there and aren't taken along.
+pub fn cut_from(p: project.Project, scene: str, how: How, mut ids: Ids, clips: Vec<str>) -> CutOut fails { Refusal } {
+    let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
+    let free = unlocked(s, clips)?
+    CutOut { copied: copy_from(p, scene, free)?, edits: delete(s, how, mut ids, free)? }
 }
 
 /// Pastes as `paste`, and gives compound clips a scene of their own, as they were when they were copied. Pieces of
@@ -200,8 +211,9 @@ priv fn drop_lost(mut c: project.Clip, there: str -> bool) {
 }
 
 /// Puts copied clips in with the first of them at `at`. Clips of a track go back to it when there is room, or to
-/// one above it, or to a new one. An empty main track starts at 0. While the main track closes gaps, what comes
-/// after its end goes right to its end.
+/// one above it, or to a new one, and stay above the others they cover. On another scene those of the main track
+/// go to the main one there. An empty main track starts at 0. While the main track closes gaps, what comes after
+/// its end goes right to its end.
 pub fn paste(s: project.Scene, how: How, mut ids: Ids, from: Copied, at: tempo.Time) -> Vec<project.Edit> fails { Refusal } {
     if from.clips.is_empty() { fail .NothingToPaste }
     let w = work_on(s)
@@ -214,16 +226,17 @@ pub fn paste(s: project.Scene, how: How, mut ids: Ids, from: Copied, at: tempo.T
     let main = main_row(w)
     let first_main: Option<tempo.Time> = .None
     for k in 0..clips.len() {
-        if from.clips[k].track == w.rows[main].id { first_main = .Some((first_main ?? clips[k].start).min(clips[k].start)) }
+        if from.clips[k].on_main { first_main = .Some((first_main ?? clips[k].start).min(clips[k].start)) }
     }
     let shift = at.max(tempo.Time.ZERO).sub(earliest)
     if first_main is .Some(first) && !w.rows[main].locked {
-        let last = tempo.Time.ZERO
-        for i in on_row(w, main) { last = last.max(end_of(w.pieces[i])) }
+        let last = row_end(w, main)
         if !has_clips(w, main) || (ripples(how, .Main) && first.add(shift) > last) { shift = last.sub(first).max(earliest.neg()) }
     }
     for c in mut clips { c.start = c.start.add(shift) }
     let done: Vec<bool> = [false for _ in clips]
+    let groups: Vec<Together> = []
+    let tracks: Vec<str> = []
     for k in 0..clips.len() {
         if done[k] { continue }
         // The clips of its track that go with it. Two that play at once there go on two tracks.
@@ -236,36 +249,55 @@ pub fn paste(s: project.Scene, how: How, mut ids: Ids, from: Copied, at: tempo.T
             spans.push(x)
             with.push(n)
         }
-        let row = paste_row(s, mut w, mut ids, from.clips[k], spans)
-        for n in with { let _ = put_new(mut w, clips[n].clone(), row) }
+        let level = tracks.find_index({ id => id == from.clips[k].track }) ?? tracks.len()
+        if level == tracks.len() { tracks.push(from.clips[k].track.clone()) }
+        // Pictures from the bottom up, so that each finds a place above what it covers, then sound from the top down.
+        let turn = if from.clips[k].kind == .Audio { level.to_i64() + 1 } else { -level.to_i64() }
+        groups.push(Together { clips: with, spans, turn })
+    }
+    groups.sort_by({ a, b => if a.turn == b.turn { a.clips[0].cmp(b.clips[0]) } else { a.turn.cmp(b.turn) } })
+    for g in 0..groups.len() {
+        let lowest = w.order.len()
+        for h in 0..g { if groups[h].spans.any({ x => groups[g].spans.any({ y => x.from < y.to && y.from < x.to }) }) { lowest = std.num.min(lowest, order_of(w, groups[h].row)) } }
+        let row = paste_row(s, mut w, mut ids, from.clips[groups[g].clips[0]], groups[g].spans, lowest)
+        groups[g].row = row
+        for n in groups[g].clips { let _ = put_new(mut w, clips[n].clone(), row) }
     }
     finish(s, how, mut ids, move w)?
 }
 
-/// The track the clips came from when there is room, else the nearest above it that shows, else a new one.
-priv fn paste_row(s: project.Scene, mut w: Work, mut ids: Ids, from: CopiedClip, spans: Vec<Span>) -> u64 {
-    let own = w.rows.find_index({ r => r.id == from.track && r.kind == from.kind })
+/// Copied clips of one track that don't play at once: they go on one row.
+priv struct Together { clips: Vec<u64>, spans: Vec<Span>, turn: i64, row: u64 = 0 }
+
+/// The track the clips came from when there is room, else the nearest above it that shows and sounds the same, else
+/// a new one. A picture goes above the place `lowest` of the order.
+priv fn paste_row(s: project.Scene, mut w: Work, mut ids: Ids, from: CopiedClip, spans: Vec<Span>, lowest: u64) -> u64 {
     let main = main_row(w)
+    let own = w.rows.find_index({ r => r.id == from.track && r.kind == from.kind })
+    if own.is_none() && from.on_main && from.kind == w.rows[main].kind { own = .Some(main) }
+    let is_sound = from.kind == .Audio
     if own is .Some(row) {
-        let starts = row != main || !has_clips(w, main) || on_row(w, main).any({ i => !spans.any({ x => x.from <= w.pieces[i].start }) })
-        if starts && !w.rows[row].locked && !spans.any({ x => !is_free(w, row, x.from, x.to) }) { return row }
+        // On the main track a clip that comes first goes to 0, away from what is pasted with it.
+        let stays = row != main || !has_clips(w, main) || spans.any({ x => x.from == tempo.Time.ZERO }) || on_row(w, main).any({ i => !spans.any({ x => x.from <= w.pieces[i].start }) })
+        let above = is_sound || order_of(w, row) < lowest
+        if stays && above && !w.rows[row].locked && !spans.any({ x => !is_free(w, row, x.from, x.to) }) { return row }
     }
-    let at = if own is .Some(row) { order_of(w, row) } else { 0 }
+    let at = if own is .Some(row) { order_of(w, row) } else { w.order.len() }
     let near = w.order.clone()
-    near.retain({ row => row != main && !w.rows[row].locked && w.rows[row].kind == from.kind && !is_off(s, w, row) })
-    if from.kind != .Audio {
-        near.retain({ row => order_of(w, row) <= at })
+    near.retain({ row => row != main && !w.rows[row].locked && w.rows[row].kind == from.kind && !is_off(s, w, row) && row_sound(s, w, row) == from.audio_fx })
+    if !is_sound {
+        near.retain({ row => order_of(w, row) <= at && order_of(w, row) < lowest })
         near.reverse()
     }
     for row in near { if !spans.any({ x => !is_free(w, row, x.from, x.to) }) { return row } }
-    if own.is_none() && from.kind == .Video && !has_clips(w, main) && !w.rows[main].locked { return main }
+    if own.is_none() && from.kind == .Video && !has_clips(w, main) && !w.rows[main].locked && order_of(w, main) < lowest { return main }
     let row = new_row(s, mut w, mut ids, from.kind.clone())
     set_row_sound(mut w, row, from.audio_fx)
     row
 }
 
-/// Nothing on the track is seen or heard.
+/// The track is switched off: what is put there isn't seen, or not heard.
 priv fn is_off(s: project.Scene, w: Work, row: u64) -> bool {
     let place = w.rows[row].at ?? return false
-    if s.track_at(place) is .Some(t) { t.hidden || (t.muted && t.kind == .Audio) } else { false }
+    if s.track_at(place) is .Some(t) { t.hidden || t.muted } else { false }
 }

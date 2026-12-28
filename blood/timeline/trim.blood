@@ -220,14 +220,20 @@ priv fn shift_words(mut c: project.Clip, by: f64) {
 
 /// What stays after a split.
 @derive(Copy, Eq, Show)
-pub enum Keep { Both, Left, Right }
+pub enum Keep {
+    Both
+    Left
+    Right
+    /// The right part, back at the start of the clip. The clips after it stay, unless their track closes up.
+    RightAtStart
+}
 
 /// Cuts the clips that play at `at` in two there. The left part keeps the id. With `keep` the other part goes,
-/// and the clip keeps its id either way.
+/// and the clip keeps its id either way. A clip that would have less than a frame on one side stays as it is.
 pub fn split(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, at: tempo.Time, keep: Keep) -> Vec<project.Edit> fails { Refusal } {
     let w = work_on(s)
     let picked = pick(s, w, clips)?
-    picked.retain({ i => w.pieces[i].start < at && at < end_of(w.pieces[i]) })
+    picked.retain({ i => can_cut(how, w.pieces[i], at) })
     if picked.is_empty() { return [] }
     let cut = picked.clone()
     for i in picked {
@@ -239,6 +245,14 @@ pub fn split(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, at: temp
             }
             .Left => cut_end(s, how, mut w, i, at.sub(end_of(w.pieces[i]))),
             .Right => cut_start(s, how, mut w, i, at.sub(w.pieces[i].start)),
+            .RightAtStart => {
+                let start = w.pieces[i].start
+                cut_start(s, how, mut w, i, at.sub(start))
+                if !ripples(how, w.rows[w.pieces[i].row].layer) {
+                    w.pieces[i].start = start
+                    w.pieces[i].placed = false
+                }
+            }
         }
     }
     finish(s, how, mut ids, move w)?

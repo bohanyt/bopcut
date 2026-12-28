@@ -113,9 +113,6 @@ priv fn check_whole(s: project.Scene) needs { std.test.Asserts } {
             assert !points_at(c, { id => s.find_clip(id).is_none() })
         }
     }
-    // The clips in a compound clip keep their times to each other, so its main track can start later.
-    let main = on_row(w, main_row(w))
-    if !main.is_empty() && !s.is_compound() { assert w.pieces[main[0]].start == tempo.Time.ZERO || w.pieces[main[0]].locked }
 }
 
 priv fn steady() -> How { How { fps: tempo.Rate.AT_30 } }

@@ -1,0 +1,70 @@
+/// Moments a person goes to, and the part of the timeline between In and Out.
+namespace timeline
+
+/// Where clips start and end, on any track: whole frames in their order, each once.
+pub fn cut_points(s: project.Scene, how: How) -> Vec<tempo.Time> {
+    let out: Vec<tempo.Time> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips {
+            out.push(on_frame(how, c.start))
+            out.push(on_frame(how, c.end()))
+        }
+    }
+    in_order(move out)
+}
+
+/// As `cut_points`, for the notes.
+pub fn note_points(s: project.Scene, how: How) -> Vec<tempo.Time> { in_order([on_frame(how, n.time) for n in s.notes]) }
+
+priv fn in_order(move times: Vec<tempo.Time>) -> Vec<tempo.Time> {
+    times.sort_by({ a, b => a.cmp(b) })
+    times.dedup_by({ a, b => a == b })
+    times
+}
+
+/// The first of `points` after `time`. None behind the last one.
+pub fn next_point(points: Vec<tempo.Time>, time: tempo.Time) -> Option<tempo.Time> {
+    for p in points { if p > time { return .Some(p) } }
+    .None
+}
+
+/// The last of `points` before `time`.
+pub fn previous_point(points: Vec<tempo.Time>, time: tempo.Time) -> Option<tempo.Time> {
+    let out: Option<tempo.Time> = .None
+    for p in points { if p < time { out = .Some(p) } }
+    out
+}
+
+/// In and Out, on one scene. They are not in the file.
+@derive(Eq, Show)
+pub struct Marks { pub scene: str = "", pub from: Option<tempo.Time> = .None, pub to: Option<tempo.Time> = .None }
+
+/// Those on this scene: none when they are on another one.
+pub fn Marks.on(m: Marks, scene: str) -> Marks { if m.scene == scene { m.clone() } else { Marks { scene: scene.clone() } } }
+
+/// Sets In. An Out that isn't after it goes.
+pub fn Marks.mark_in(m: Marks, scene: str, time: tempo.Time) -> Marks {
+    let to = m.on(scene).to
+    Marks { scene: scene.clone(), from: .Some(time), to: if to is .Some(x) && x > time { to } else { .None } }
+}
+
+/// Sets Out. An In that isn't before it goes.
+pub fn Marks.mark_out(m: Marks, scene: str, time: tempo.Time) -> Marks {
+    let from = m.on(scene).from
+    Marks { scene: scene.clone(), from: if from is .Some(x) && x < time { from } else { .None }, to: .Some(time) }
+}
+
+@derive(Copy, Eq, Show)
+pub struct Part { pub from: tempo.Time, pub to: tempo.Time }
+
+/// The part between In and Out of a timeline of this length, on whole frames: without In from the start, without
+/// Out to the end. None when that is all of it, and refused when no frame is in it.
+pub fn Marks.part(m: Marks, how: How, length: tempo.Time) -> Option<Part> fails { Refusal } {
+    let from = on_frame(how, m.from ?? tempo.Time.ZERO).clamp(tempo.Time.ZERO, length)
+    let to = on_frame(how, m.to ?? length).clamp(tempo.Time.ZERO, length)
+    if m.to.is_none() { to = length }
+    if from == tempo.Time.ZERO && to == length { return .None }
+    if to.sub(from) < how.frame() { fail .TooShort }
+    .Some(Part { from, to })
+}

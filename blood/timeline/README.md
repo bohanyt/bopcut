@@ -1,0 +1,118 @@
+# What the timeline does
+
+Every rule a person or an agent meets while editing a timeline, and the test that states it. A rule without a test here belongs to another package, which is named. The tests are in the `*_tests.blood` files next to this page; `random_tests.blood` runs all actions in any order and checks that undo gives the bytes of before.
+
+## Split, trim, delete
+
+| rule | test |
+|---|---|
+| A split at the playhead cuts all that plays there; the right parts of what was selected stay selected | a split at the playhead cuts all that plays there, and what was selected stays so |
+| Both parts keep their footage, fades, keys and group | a split shares out the media |
+| Keep one side, with or without closing the gap | a split can keep one part, and closes the gap when asked |
+| Cut off the start and move the rest back | the start of a take is cut off, and the rest goes back to where it was |
+| No part is shorter than a frame; a split at a cut does nothing | a cut leaves a frame on both sides |
+| A trim stops at the next clip, at the end of the media and at one frame, on whole frames | an end moves as far as the clip, its media and its neighbours let it |
+| The first clip of the main track is trimmed from 0 | a start moves with its media |
+| Trims at another speed | at double speed a trim takes twice the media |
+| Keys stay on their pictures, also those that are cut off | keys stay on their pictures when the start moves |
+| Deleting leaves a gap or closes it | deleting leaves a gap, or closes it on the tracks asked for |
+| A clip deleted or cut together with its caption | a clip that goes with its caption takes no other captions along |
+| Roll, slip and slide, and what stops them | a roll moves the cut, a slip the footage, a slide the clip; it goes as far as it can, and says what stops it; what a fine trim needs |
+| A template stretches in its middle and gets whole again | a template gets longer and shorter in its middle |
+
+## Gaps
+
+| rule | test |
+|---|---|
+| Gaps lie between clips, not before the first one or where one still plays | gaps are between clips; the gap at the playhead, on the track of a selected clip or else on the main track |
+| Closing one or all of them, with captions | closing gaps moves what follows, with its captions |
+| Closing on another track leaves captions, transitions and taken-out sound with their clips | closing the gaps of a track leaves what belongs to a clip elsewhere |
+| A locked clip stays, and so does the gap before it | a gap before a locked or a led clip stays; clips behind a locked one don't close up |
+| The main track closes by itself for a person, not for an agent | deleting leaves a gap, or closes it on the tracks asked for |
+| It closes when a clip is moved off it | the main track closes up when a clip is moved off it |
+| Ripple on all tracks, for moves | with ripple on all tracks, what follows a clip that goes earlier goes along as far as it can |
+| Which clips on other tracks were left behind | what a clip that closes up leaves behind on other tracks |
+| Taken-out sound closes up with its video, unless something is in its way | sound taken out of a video closes up with it, and stays when it is moved alone |
+
+## Adding and moving
+
+| rule | test |
+|---|---|
+| A new clip takes the first track with room, or a new one | a new clip goes to the first track with room |
+| The first video starts the main track at 0 | the first video starts the main track at 0 |
+| It doesn't when another track has videos or the main one is locked | the first video leaves the main track empty when another track has videos, or it is locked |
+| After the end of the main track means at its end, while it closes gaps | a clip put after the end of the main track goes to its end while that closes gaps |
+| Several files one after another, sound from the playhead | several files go in one after another, pictures after the end and sound at the playhead |
+| Kinds, taken places and locked tracks are refused | a clip only goes on a track of its kind that is free and not locked |
+| New tracks where they are asked for | a new track is where it is asked for, sound below the main track |
+| Clips move together, none before 0 | clips move together and none goes before 0 |
+| To another track, also several clips of several tracks | a clip goes to another track, and an emptied track goes; clips of several tracks keep their distance in tracks |
+| From another track to an empty main one | clips from another track start an empty main track, with the same time between them |
+| The first clip of the main track goes back to 0 | the clip that starts the main track goes to 0 |
+| Dragged along the main track, the others make room | clips go in between two others of the main track; a locked clip doesn't make way |
+| Clips that overlap in the file | clips that overlap in the file can be edited, but never overlap longer; a selection that overlaps already moves as one, but not onto a clip that stays |
+| Nudge by frames | a nudge goes from frame to frame; a nudge stops at another clip, and all of the clips go or none |
+| Locked clips and tracks | locked clips stay, and a locked track takes none |
+
+## Copies
+
+| rule | test |
+|---|---|
+| Duplicates lie above all, in the same order | duplicates are above everything, sound right below the main track |
+| Links, groups and keys belong to the copies | links of copies go to copies; a key is on one clip only |
+| Pasted clips go back to their track or above it | pasted clips go back to their track, or above it |
+| Layers keep their order | copied layers keep their order |
+| On another scene | copies go to the main track and the sound tracks of another scene |
+| On the main track | pasting on the main track; pasted clips keep their times when the main track would move the first of them |
+| Hidden, muted and otherwise sounding tracks | copies don't go to a track that is switched off or sounds other than theirs |
+| Cutting leaves what is locked | cutting leaves what is locked |
+
+## Going around, In and Out, notes, snapping
+
+| rule | test |
+|---|---|
+| From cut to cut and note to note, on whole frames | the playhead goes from cut to cut and from note to note; every cut is a whole frame at 29.97 too |
+| Select what is before or after the playhead, or a whole track | clips beside the playhead, on all tracks or some |
+| In and Out | In and Out are one part of one scene; the part between In and Out |
+| Cut the marked part out of all tracks, with the notes | a span is cut out of all tracks; a span can be marked from either end, and needs something to cut |
+| Captions lose the words that are cut | a caption keeps the words outside the cut |
+| A locked clip is moved by it, not cut | a locked clip moves up with a cut, but is not cut |
+| An agent finds the parts by name | the parts after a cut have names of their own |
+| A note comes and goes with one key, but not one that waits for an answer | a press puts a note at the playhead, and another one takes it away |
+| Text, span, place, resolved | notes; a note stays when another one is on the frame it is moved to |
+| Snap to clips, playhead, notes and beats, the nearest first | a drag can stick to the edges of other clips, the playhead, notes and beats; the nearest point in reach wins, and of two as near the first; a dragged clip sticks with the nearer end |
+| Snap to words from near by | words pull only from near, and not when they are guessed or hidden; an end that is trimmed sticks to the words of its own clip |
+
+## Tracks, groups, linked clips
+
+| rule | test |
+|---|---|
+| Add, remove, move, name | tracks come and go; tracks move among their own; names and switches of tracks |
+| Only switches that do something | a track has only the switches that do something |
+| A track with something locked stays | a track with something locked is not removed |
+| Groups | groups; a clip brings its whole group into the new one; a locked clip keeps a group from being made or taken apart |
+| Hide, mute and lock clips | switches skip locked clips |
+| Captions follow their clip | a caption moves with its clip, unless it is moved as well or locked; a caption that would land on another clip goes to a track with room; a split clip shares out its caption |
+| Transitions follow their cut | a transition stays at its cut |
+| Sound comes out of a video and goes back | sound comes out of a video and goes back; sound taken out goes to a track with the same effects |
+
+## For an agent
+
+| rule | test |
+|---|---|
+| What a person set stays | an agent's action that changes what a person set is refused, unless it may; a clip whose start a person set doesn't close up for an agent |
+| What a person did is marked | an action marks what it was asked to change, and nothing that follows or closes up |
+
+## In other packages
+
+| rule | package |
+|---|---|
+| Finding beats and quiet to snap to, cutting on the beats, warnings about cut words | Sound |
+| Keys that are moved, copied or pasted by themselves | Motion |
+| Transitions chosen at a cut | Looks |
+| Speed that makes room or closes it | Speed |
+| Words of a text while it is trimmed or exported | Text and captions |
+| The length of a clip whose file has none, other media in a clip | Media and import |
+| An empty start when exporting, the file of the part | Export |
+| Reviewing notes, edits based on an older file | With an agent |
+| Names of steps, messages, zoom, playing, keys that are held | Shell |

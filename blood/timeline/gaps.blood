@@ -21,6 +21,18 @@ pub fn gaps(s: project.Scene, track: Option<str>) -> Vec<Gap> {
     out
 }
 
+/// The gap of a track at this time.
+pub fn gap_at(s: project.Scene, track: str, at: tempo.Time) -> Option<Gap> {
+    for gap in gaps(s, .Some(track.clone())) { if gap.from <= at && at < gap.to { return .Some(gap.clone()) } }
+    .None
+}
+
+/// The gap at this time on a track of the selected clips, or else on the main track.
+pub fn gap_near(s: project.Scene, clips: Vec<str>, at: tempo.Time) -> Option<Gap> {
+    for track in tracks_of(s, clips) { if gap_at(s, track, at) is .Some(gap) { return .Some(gap.clone()) } }
+    gap_at(s, s.tracks.main.id, at)
+}
+
 /// Closes gaps, whatever the setting for it says. Captions and the sound taken out of a video come along. A gap
 /// before a locked clip, or before one that goes with another clip, stays; it refuses when all stay.
 pub fn close_gaps(s: project.Scene, how: How, mut ids: Ids, gaps: Vec<Gap>) -> Vec<project.Edit> fails { Refusal } {
@@ -39,13 +51,19 @@ pub fn close_gaps(s: project.Scene, how: How, mut ids: Ids, gaps: Vec<Gap>) -> V
 }
 
 /// Takes the time from `from` to `to` out of all tracks and moves everything after it up, notes included. The
-/// ends go to whole frames inside the span. A locked clip can move up, but not be cut.
-pub fn cut_range(s: project.Scene, how: How, mut ids: Ids, from: tempo.Time, to: tempo.Time) -> Vec<project.Edit> fails { Refusal } {
+/// ends go to whole frames inside the span; for a person it doesn't matter which one comes first. A locked clip
+/// can move up, but not be cut. The part after the cut of a clip that an agent named gets that name with "~after".
+pub fn cut_range(p: project.Project, scene: str, how: How, mut ids: Ids, from: tempo.Time, to: tempo.Time) -> Vec<project.Edit> fails { Refusal } {
+    let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
+    if s.is_compound() { fail .InsideCompound }
     let grid = how.fps.grid()
-    let start = grid.ceil(from.max(tempo.Time.ZERO))
-    let end = grid.floor(to)
+    let turned = to < from && how.by == .Person
+    let start = grid.ceil((if turned { to } else { from }).max(tempo.Time.ZERO))
+    let end = grid.floor(if turned { from } else { to })
     if end.sub(start) < how.frame() { fail .TooShort }
+    if s.duration() <= start { fail .NothingThere }
     let length = end.sub(start)
+    let names = agent_names(p)
     let w = work_on(s)
     for i in 0..w.old {
         if end_of(w.pieces[i]) <= start || goes_along(s, w, i, start) { continue }
@@ -54,7 +72,7 @@ pub fn cut_range(s: project.Scene, how: How, mut ids: Ids, from: tempo.Time, to:
             w.pieces[i].start = w.pieces[i].start.sub(length)
             continue
         }
-        if w.pieces[i].locked { fail .LockedInTheWay }
+        if w.pieces[i].locked { fail .ClipLocked { clip: w.pieces[i].id.clone(), name: old_clip(s, w, i).name.clone() } }
         let steady = How { ripple: .Off, ..how }
         if w.pieces[i].start >= start && end_of(w.pieces[i]) <= end {
             w.pieces[i].gone = true
@@ -62,6 +80,10 @@ pub fn cut_range(s: project.Scene, how: How, mut ids: Ids, from: tempo.Time, to:
             cut_end(s, steady, mut w, i, start.sub(end_of(w.pieces[i])))
         } else {
             let after = if w.pieces[i].start < start { cut_in_two(s, mut w, mut ids, i, start) } else { i }
+            if after != i && old_clip(s, w, i).agent_id is .Some(name) && !name.is_empty() {
+                let new = name_after(name, mut names)
+                change(s, mut w, after) { mut c => c.agent_id = .Some(new.clone()) }
+            }
             cut_start(s, steady, mut w, after, end.sub(w.pieces[after].start))
             w.pieces[after].start = start
             // Only here can the main track get its first clip, and where it starts is settled.
@@ -72,6 +94,28 @@ pub fn cut_range(s: project.Scene, how: How, mut ids: Ids, from: tempo.Time, to:
     let edits = finish(s, How { over: true, ..how }, mut ids, move w)?
     edits.append_move(cut_notes(s, how, start, end))
     edits
+}
+
+priv fn agent_names(p: project.Project) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for s in p.scenes {
+        for place in s.track_places() {
+            let t = s.track_at(place) ?? continue
+            for c in t.clips { if c.agent_id is .Some(name) { let _ = out.insert(name.clone()) } }
+        }
+    }
+    out
+}
+
+/// "name~after", or with a number when that is taken.
+priv fn name_after(name: str, mut taken: Set<str>) -> str {
+    let out = "$name~after"
+    let count: u64 = 1
+    while !taken.insert(out.clone()) {
+        count += 1
+        out = "$name~after$count"
+    }
+    out
 }
 
 /// A caption or a part of a transition whose clip the cut reaches: it follows that clip.
