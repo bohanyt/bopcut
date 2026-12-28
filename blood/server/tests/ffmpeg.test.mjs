@@ -1,6 +1,7 @@
 // The still of a real video: FFmpeg makes videos whose pictures carry their own number, and the still
 // has to have the number of the one that is shown then.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { Agents } from "../agents.js";
@@ -21,6 +22,22 @@ test("which picture is shown at a moment, by what ffprobe says", () => {
 	assert.equal(pictureAt({}, 0), null);
 	assert.equal(pictureAt(null, 0), null);
 });
+
+/** What the file says around a moment, and which pictures FFmpeg gives after jumps of different lengths. */
+function told(video, seconds) {
+	const probe = (...more) => JSON.parse(execFileSync("ffprobe", ["-v", "error", "-of", "json", "-select_streams", "v:0", ...more, "-show_entries", "packet=pts_time,flags:format=start_time,duration", video]));
+	const all = probe();
+	const zero = Number(all.format.start_time);
+	const near = probe("-read_intervals", `${(seconds + zero).toFixed(6)}%${(seconds + zero + 1).toFixed(6)}`);
+	const { start, after, key } = pictureAt(all, seconds);
+	const middle = (start + after) / 2;
+	const jumps = [0, 0.3, 0.6, 1, 1.5, key, key - 1].filter((jump) => jump >= 0 && jump < middle).map((jump) => {
+		execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-y", "-ss", String(jump), "-i", video, "-ss", String(middle - jump), "-map", "0:v:0", "-frames:v", "1", `${video}.png`]);
+		return `${jump}: ${numberOf(`${video}.png`)}`;
+	});
+	const line = ({ packets }) => packets.map((one) => `${(Number(one.pts_time) - zero).toFixed(3)}${one.flags[0]}`).join(" ");
+	return JSON.stringify({ seconds, zero, whole: pictureAt(all, seconds), near: pictureAt(near, seconds), jumps, all: line(all), nearby: line(near) });
+}
 
 test("the still is the picture that is shown then, in every kind of file", FFMPEG, async (t) => {
 	const root = await tempRoot(t);
@@ -48,7 +65,7 @@ test("the still is the picture that is shown then, in every kind of file", FFMPE
 				for (const part of n % 24 ? [0.5] : [0, 0.5, 0.9]) {
 					const to = `${root}/${name} ${n} ${part}.png`;
 					assert.equal(await ffmpegStill(video, (n + part) / fps + late, to), true);
-					assert.equal(numberOf(to), shown(n), `${name}: picture ${n}, ${part} of it later`);
+					if (numberOf(to) !== shown(n)) assert.equal(numberOf(to), shown(n), `${name}: picture ${n}, ${part} of it later; ${told(video, (n + part) / fps + late)}`);
 				}
 			}
 			await assert.rejects(ffmpegStill(video, 50, `${root}/none.png`), (error) => error.name === "Refusal" && /No picture could be taken out of ".*" at 50 s\./.test(error.message));
