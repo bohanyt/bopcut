@@ -33,6 +33,10 @@ jobs:
       - name: Install the compiler
         run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
 
+      # For the stills of real videos (blood/server/tests/ffmpeg.test.mjs).
+      - name: Install FFmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+
       # The compiler refuses a cache inside the repository.
       - name: Build and check
         run: |
@@ -41,6 +45,7 @@ jobs:
           cp "$RUNNER_TEMP/host.log" web/host/tests/out/host.log
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db
+          FFMPEG_NEEDED: 1
 
       - name: Keep the modules and the log
         if: always()
