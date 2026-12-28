@@ -36,26 +36,47 @@ const step = async (name, run) => {
 	}
 	await keep(name);
 };
-await step("open", async () => {});
-writeFileSync(join(out, "timeline.html"), await page.evaluate(() => {
-	const found = [...document.querySelectorAll("*")].filter((x) => x.children.length === 0 && /^(one|photo|two|title|voice|song)$/.test(x.textContent.trim()));
-	return found.map((x) => { let up = x; const way = []; while (up && way.length < 7) { way.push(up.cloneNode(false).outerHTML.slice(0, 400)); up = up.parentElement; } return way.join("\n  < "); }).join("\n\n");
-}));
-const at = (name) => page.getByText(name, { exact: true }).last();
-for (const name of ["one", "photo", "title", "song"]) {
-	await step(`select ${name}`, () => at(name).click());
-	for (const tab of await page.getByRole("tab").allInnerTexts()) if (/audio|video|transform|image|text|blending/i.test(tab)) await step(`${name} tab ${tab}`, () => page.getByRole("tab", { name: tab }).last().click());
-	await step(`menu ${name}`, () => at(name).click({ button: "right" }));
-	const subs = await page.locator('[role=menuitem][aria-haspopup=menu]').allInnerTexts().catch(() => []);
-	for (const sub of subs) await step(`menu ${name} ${sub}`, async () => { await page.getByRole("menuitem", { name: sub }).first().hover(); });
-	await page.keyboard.press("Escape");
-	await page.keyboard.press("Escape");
+const row = page.getByRole("region", { name: "Timeline" });
+const clipOf = (name) => row.getByRole("button", { name: new RegExp(`^${name}`) }).last();
+const away = async () => { for (let i = 0; i < 3; i++) await page.keyboard.press("Escape"); };
+/** What the properties say, scrolled through to the end: the text is whole anyway. */
+for (const name of ["film", "photo", "Hello there", "song"]) {
+	await step(`select ${name}`, () => clipOf(name).click({ position: { x: 40, y: 12 } }));
+	const tabs = page.getByRole("tab");
+	for (let i = 0; i < (await tabs.count()); i++) {
+		const label = (await tabs.nth(i).getAttribute("aria-label")) ?? (await tabs.nth(i).innerText());
+		const { x } = (await tabs.nth(i).boundingBox()) ?? { x: 0 };
+		if (x > 1190) await step(`${name} tab ${label}`, () => tabs.nth(i).click());
+	}
+	for (const sub of ["Edit", "Sound", "File"]) {
+		await away();
+		await step(`menu ${name} ${sub}`, async () => {
+			await clipOf(name).click({ position: { x: 40, y: 12 }, button: "right" });
+			await page.getByRole("menuitem", { name: sub, exact: true }).click({ timeout: 2000 });
+		});
+	}
+	await away();
 }
-await step("select two clips", async () => { await at("one").click(); await at("photo").click({ modifiers: ["Control"] }); });
-await step("menu of two", () => at("photo").click({ button: "right" }));
-for (const sub of await page.locator('[role=menuitem][aria-haspopup=menu]').allInnerTexts().catch(() => [])) await step(`menu of two ${sub}`, async () => { await page.getByRole("menuitem", { name: sub }).first().hover(); });
-await page.keyboard.press("Escape");
-await page.keyboard.press("Escape");
+await step("two clips", async () => { await clipOf("film").click({ position: { x: 40, y: 12 } }); await clipOf("photo").click({ position: { x: 40, y: 12 }, modifiers: ["Control"] }); });
+for (const sub of ["Edit", "Sound"]) {
+	await away();
+	await clipOf("film").click({ position: { x: 40, y: 12 } });
+	await clipOf("photo").click({ position: { x: 40, y: 12 }, modifiers: ["Control"] });
+	await step(`menu of two ${sub}`, async () => {
+		await clipOf("photo").click({ position: { x: 40, y: 12 }, button: "right" });
+		await page.getByRole("menuitem", { name: sub, exact: true }).click({ timeout: 2000 });
+	});
+}
+await away();
+await step("two videos", async () => { await clipOf("film").click({ position: { x: 40, y: 12 } }); await clipOf("second").click({ position: { x: 40, y: 12 }, modifiers: ["Control"] }); });
+await away();
+await step("frame menu", () => page.getByRole("button", { name: /^Scenes, frame/ }).click());
+await away();
+await step("preview actions", () => page.getByRole("button", { name: "More preview actions" }).click());
+await away();
+await step("preview menu", () => page.getByRole("application").click({ button: "right" }));
+await away();
 await step("export", () => page.getByRole("button", { name: /^Export/ }).first().click());
+await step("export later", () => page.waitForTimeout(3000));
 await close();
 process.exit(0);
