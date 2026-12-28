@@ -316,6 +316,35 @@ export async function post(name, fields, goesOn) {
 	return answer.got;
 }
 
+/**
+ * Rejects the edit of an agent that this note asks about. What the agent did is taken back in the same step of the
+ * person, so one undo has it again. Answers "back"; or why it stays in the film: "changed" when the same was changed
+ * after it, "unknown" when it is not known which steps it was. Then the agent is told to take it back.
+ */
+export async function rejectEdit(scene, note) {
+	const fields = { scene, note, person: true };
+	let stays = "unknown";
+	if (seat) {
+		const from = seat;
+		await from.settled();
+		const response = await fetch(addressAt("given"), { method: "POST", body: JSON.stringify({ do: "review.reject", note, back: true }) });
+		const answer = await response.json();
+		if (from !== seat) throw refusal("");
+		stays = answer.stays ?? "unknown";
+		if (answer.edits) {
+			seat.begin("Reject edit");
+			const done = seat.again(answer.edits).ok && seat.message("review.reject", { ...fields, undone: true }).ok;
+			if (done) seat.end();
+			else seat.cancel();
+			wake();
+			if (done) return "back";
+			stays = "changed";
+		}
+	}
+	await post("review.reject", fields);
+	return stays;
+}
+
 /** What a message gave back to be kept beside the project goes to the server. Resolves when it is there. */
 export async function giveBack(name, { kept, library, keep_template } = {}) {
 	if (!shared || (kept === undefined && library === undefined && keep_template === undefined)) return;

@@ -102,9 +102,13 @@ test "the edits that wait, with the part to look at" {
     let all = waiting(c.project)
     all.sort_by({ a, b => std.text.cmp(a.note, b.note) })
     // The cut at 2 s with what is around it, and the clip as long as it plays.
-    assert all.len() == 2 && all[0] == Waiting { scene: "s", note: "n2", text: "Cut the pause", from: 0, to: 480000 }
-    assert all[1] == Waiting { scene: "s", note: "n3", text: "Too much?", from: 0, to: 180000 }
+    assert all.len() == 2 && all[0] == Waiting { scene: "s", note: "n2", text: "Cut the pause", from: 0, to: 480000, rejected: false }
+    assert all[1] == Waiting { scene: "s", note: "n3", text: "Too much?", from: 0, to: 180000, rejected: false }
     assert send(mut c, "keep", r#"{"note":"n2","person":true}"#).starts_with("ok") && waiting(c.project).len() == 1
+    // A rejected one is in the film until it is taken back, so the person still sees it.
+    assert send(mut c, "reject", r#"{"note":"n3","person":true}"#).starts_with("ok") && waiting(c.project)[0].rejected
+    assert send(mut c, "reject", r#"{"note":"n3","person":true}"#).ends_with("answered already: rejected.")
+    assert send(mut c, "reject", r#"{"note":"n3","person":true,"undone":true}"#) == r#"ok {"note":"n3"}"# && waiting(c.project).is_empty()
 }
 
 /// What `held_after` says of these edits: "" and how many notes follow, or the line.

@@ -15,11 +15,14 @@ pub struct Stop {
 /// Scenes in scenes in scenes: more than this is a circle.
 const DEEPEST: u64 = 16
 
+/// What a project is called that nobody gave a name, in the words of `shell`. It is shown in the language of the page.
+const UNTITLED: str = "Untitled"
+
 /// A project without anything in it.
 pub fn empty_project() -> project.Project {
     let main = project.Track { id: "main", kind: .Video, name: "Main track" }
     project.Project {
-        metadata: project.Metadata { id: "new", name: "New project" }
+        metadata: project.Metadata { id: "new", name: UNTITLED.clone() }
         settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1920.0, height: 1080.0 } }
         scenes: [project.Scene { id: "main-scene", name: "Main scene", is_main: true, tracks: project.Tracks { main } }]
         current_scene: "main-scene"

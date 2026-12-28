@@ -2,7 +2,8 @@
 //
 //   /                    the projects (home.html)
 //   /web/?shared=ID      a project, as the page itself names it
-//   /web/                a new project: its address is the answer. The page's own "new" opens this
+//   /web/                a new project: its address is the answer. The page's own "new" opens this, with
+//                        `?lang=id` for its name in Indonesian; without it the browser's language counts
 //   /web/…, /node_modules/…   the files of the page, and the packages it asks for by name
 //   /server/seat.js      the two parts of the server that run in the page too
 
@@ -39,12 +40,12 @@ export function pagesHandler(agents, { program, packages }) {
 	let fresh = null;
 	let making = Promise.resolve();
 
-	async function freshProject() {
+	async function freshProject(lang) {
 		if (fresh && (await rooms.list()).includes(fresh)) {
 			const room = await rooms.open(fresh);
 			if (!room.listeners.size && !room.delivered) return fresh;
 		}
-		const made = await agents.tool("do", { ops: [{ do: "new" }] }, "page");
+		const made = await agents.tool("do", { ops: [{ do: "new", ...(lang === "id" && { name: "Tanpa judul", auto: true }) }] }, "page");
 		if (!made.ok) throw Error(made.why ?? made.text);
 		const known = new Set(await rooms.list());
 		fresh = /project=([\w-]+)/.exec(made.text)?.[1] ?? null;
@@ -70,7 +71,8 @@ export function pagesHandler(agents, { program, packages }) {
 			if (pathname === "/web/" && !searchParams.has("shared") && !searchParams.has("project")) {
 				// Another site must not be able to fill the folder with projects.
 				if (foreign(request)) return refuse(response, 403, "call", "Only this editor's own pages may ask for this."), true;
-				making = making.then(freshProject, freshProject);
+				const make = () => freshProject(searchParams.get("lang") ?? (/^id\b/i.test(request.headers["accept-language"] ?? "") ? "id" : "en"));
+				making = making.then(make, make);
 				const id = await making;
 				response.writeHead(303, { ...HEADERS, "cache-control": "no-store", location: `/web/?shared=${encodeURIComponent(id)}` });
 				response.end();

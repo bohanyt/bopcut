@@ -188,8 +188,8 @@ export async function openTrimmer(key) {
 	const { box, title, close, markIn, markOut, add, bar, picture, search, lines, words } = made;
 	title.textContent = file.info.name;
 	close.ariaLabel = say("Back", "Kembali");
-	markIn.textContent = "In";
-	markOut.textContent = "Out";
+	markIn.textContent = say("In", "Awal");
+	markOut.textContent = say("Out", "Akhir");
 	add.textContent = say("Add", "Tambah");
 	bar.ariaLabel = say("Time", "Waktu");
 	box.ariaLabel = `${say("Pick a part", "Ambil sebagian")}: ${file.info.name}`;

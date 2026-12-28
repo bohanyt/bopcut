@@ -45,7 +45,7 @@ fn details_msg(s: Editor, key: str) -> Option<Msg> {
 }
 
 /// Whether this note of the open scene stages an edit that waits for the person.
-priv fn Editor.is_staged(s: Editor, note: str) -> bool { review.waiting(s.work.project).any({ one => one.note == note && one.scene == s.scene().id }) }
+priv fn Editor.is_staged(s: Editor, note: str) -> bool { review.waiting(s.work.project).any({ one => one.note == note && one.scene == s.scene().id && !one.rejected }) }
 
 priv fn Editor.hint(s: Editor) -> str {
     if s.picked.len() > 1 { return s.fill("{1} clips selected", "${s.picked.len()}") }

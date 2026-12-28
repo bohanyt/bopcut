@@ -304,7 +304,7 @@ export function showOverlays(surface, does) {
 		// Something only the page can do. A window that starts again asks for nothing.
 		if (acted !== null && laid.acted > acted) {
 			if (laid.act === "file") askForFile();
-			else if (laid.act === "new") window.open(location.pathname, "_blank");
+			else if (laid.act === "new") window.open(`${location.pathname}?lang=${document.documentElement.lang}`, "_blank");
 			else {
 				const [what, ...how] = laid.act.split(" ");
 				does[what]?.(...how);

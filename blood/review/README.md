@@ -21,9 +21,9 @@ What a person and an agent tell each other about a timeline: notes and their ans
 | `review.delete` | `note` | An agent only takes away its own that nobody answered |
 | `review.note` with `"review":true` | | Stages an edit: its clips are held until the person answers. Without `clip` those across the span, or on both sides of the frame |
 | `review.held` | `clip` | What is held, or whether this clip is. No other package has to ask: `core` refuses each step of an agent's message that changes, moves or removes a held clip, or its note, also with `"over":true` (`held_after`). What is before a held clip may change; the clip then goes along, and its note with it |
-| `review.keep`, `review.reject` | `note`, `undone` | The person's answer. `undone` says that the edit was taken back already; otherwise the note tells the agent to |
+| `review.keep`, `review.reject` | `note`, `undone` | The person's answer. `undone` says that the edit was taken back already, also of a note that was rejected before; otherwise the note tells the agent to |
 
-The page lists the edits that wait with the function `waiting`: each with its text and the part to look at.
+The page lists the edits that wait with the function `waiting`: each with its text and the part to look at. One that was rejected and is still in the film is in that list too, with `rejected`, until it is taken back.
 
 `agent.note`, `agent.resolve_note` and `agent.delete_note` write the same notes, in fewer words.
 
@@ -88,7 +88,7 @@ Not in this package:
 
 | Behaviour | Why |
 |---|---|
-| A rejected edit is taken back at once | The editor undoes its step, then sends `review.reject` with `undone` |
+| A rejected edit is taken back at once | In one step of the person: `server/tests/agents.test.mjs` "an edit that waits is taken back". The server knows which steps an edit was (`Agents.takenBack`), and the page sends what takes them back and `review.reject` with `undone`. It stays when the same was changed after it, or when nothing the agent did belongs to the note; then the list says why |
 | Keeping and deleting the files of versions | The server: `server/tests/versions.test.mjs` |
 | A version after an export | Who exports tells the server: `POST /versions/PROJECT {"kind":"export"}` |
 | Files that left the bin come back with a version | The bin does not remember them yet. They are named, and are brought in again |

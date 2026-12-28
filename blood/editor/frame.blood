@@ -81,11 +81,16 @@ fn Editor.open_bin(s: Editor) -> str {
 priv fn Editor.header_parts(s: Editor) -> Vec<Part> {
     let out: Vec<Part> = []
     out.push(Part { kind: "button", key: "menu", label: s.t("Project"), side: "", on: true, sign: "menu" })
-    let name = "${s.work.project.metadata.name}"
+    let own = "${s.work.project.metadata.name}"
+    // Until it is saved somewhere it has the name it began with.
+    let name = if own == UNTITLED && s.work.project.metadata.id == "new" { s.t(UNTITLED) } else { own }
     out.push(Part { kind: "field", key: PROJECT_NAME, label: s.t("Project name"), side: s.text_of(PROJECT_NAME, name), on: true })
     out.push(space_part("room"))
-    let waits = review.waiting(s.work.project).len()
-    if waits > 0 { out.push(press_part("waiting", if waits == 1 { s.t("1 edit to check") } else { s.fill("{1} edits to check", "$waits") }, true)) }
+    let waits: u64 = 0
+    let stays: u64 = 0
+    for one in review.waiting(s.work.project) { if one.rejected { stays += 1 } else { waits += 1 } }
+    // An edit that was rejected and is still there: until it is gone the header says so.
+    if waits > 0 { out.push(press_part("waiting", if waits == 1 { s.t("1 edit to check") } else { s.fill("{1} edits to check", "$waits") }, true)) } else if stays > 0 { out.push(press_part("waiting", if stays == 1 { s.t("1 rejected edit left") } else { s.fill("{1} rejected edits left", "$stays") }, true)) }
     out.push(Part { kind: "button", key: "lang", label: s.settings.tongue.mark(), side: "", on: true, says: s.t("Language") })
     out.push(Part { kind: "button", key: "gear", label: s.t("Settings"), side: "", on: true, sign: "gear" })
     out.push(Part { kind: "button", key: "export", label: s.t("Export"), side: "", on: s.length > 0 })

@@ -4,6 +4,10 @@
 
 `node check/behaviour.mjs FILE` compares this table with that file. It fails when a row there is not here, when a row here is not there any more, and when a test named here is gone. A row that is part held and part open says both. When you hold an open row, put your test in its place.
 
+What was decided for this editor and has no row there yet, as text so that the comparison passes it over:
+
+- Two tabs may both edit one project. Neither is locked: each sees the other's steps, and undo takes back only the steps of its own tab. Held by `server/tests/room.test.mjs` "an agent and two tabs edit one project at once: the file on disk is the log played from the start"; `check/subjects/shared.mjs` "two tabs and an agent open one project of the server".
+
 | Row | Package | Held by |
 |---|---|---|
 | A camera held by hand (#2293) | picture, animation, server | `picture/held_tests.blood` "hands that are calm, that walk and run, and a jolt"; `picture/held_tests.blood` "a movement measured from a video goes through its moments and round again"; `picture/held_tests.blood` "the camera of a 3D scene says where it is turned, and not its curve"; `picture/hand_clip_tests.blood` "a clip goes the other way in the picture than the camera turns"; `picture/hand_clip_tests.blood` "a held clip sways on top of its own place, and a clip at strength 0 stays"; `animation/moving_tests.blood` "a clip is held by hand". Open: the server measures a video |
