@@ -212,6 +212,7 @@ Against the old pictures the shapes before a screen come to 51–58 dB (their ma
 | Soft mask edge | jumps a little where it meets the shape's hard edge | continuous | This one |
 | A soft mask edge on the layer's own border or past it | no fade at all: the layer stays whole up to its border, and fades in full as soon as the edge lies a pixel inside | the part of the fade that falls inside the layer | This one: a mask that slides over the border does not jump. `mask-two-add` and `mask-rectangle-inverted` differ from the old pictures only there (35 and 41 dB); where two masks overlap they agree |
 | `blur` and what follows it (`mask-after-blur`) | see the first row | | This one |
+| A layer drawn smaller than its picture | nearer to one point a pixel (`blur-card-turned`, a picture at a quarter of its size: 48 dB with one point, 45 dB with the mean) | the mean of what the pixel covers | This one: one point flickers on fine patterns, and a preview would be sharper than the frame it stands for |
 | `pixelate` with large blocks | not quite the mean (26 dB at 50-pixel blocks over fine stripes) | the mean | This one: only the mean is the same at every preview size |
 | `outline` | counts from the middle of the last pixel inside: about a pixel wider at 540 × 960, hard steps | counts from the edge itself, smooth | This one; the difference shrinks with larger previews |
 | Turning-box and smear transitions | hard edges, 40-odd taps | four points a pixel, taps that begin at a different place in each pixel | This one |
@@ -222,6 +223,7 @@ Against the old pictures the shapes before a screen come to 51–58 dB (their ma
 - The numbers of a `cube`, `glitch` or `film-burn` transition are none; `burn` takes a colour.
 - `pixelize` (the transition) reads one point a block, as the old one does. On fine detail that is not the same at every preview size; the effect `pixelate` is.
 - `zoom` enlarges the layer as large as it is on the target: a half-size preview has half the detail to enlarge.
+- A layer with effects or masks goes through a picture of whole pixels. When its edges do not lie on whole pixels of the target, placing that picture reads between its pixels and softens it by up to half a pixel. A preview can have such edges where the whole frame has not (a layer an odd number of pixels high, `blur-card`: 42 dB at half size on its one-pixel lines).
 - Effects counted in px (`sharpen`, `glow`, `pixelate`, `rgb-split`) do not shrink with a layer that is scaled down; only `blur` was measured to do so. Not measured for the others.
 - `cinematic-bars` were measured straight and turned by 10 and 25 degrees. Turned by less than a degree with a wide soft edge, the end's soft edge comes in along part of the layer's side at once; what the old editor does there was not measured.
 - A text mask takes its letters from the browser's canvas: the font has to be there, or the browser's own sans-serif stands in. One step of `fontSize` is a ninetieth of the layer's height (measured on one text: the old letters are 160 px high at size 15 on 960 px).

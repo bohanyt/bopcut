@@ -77,4 +77,8 @@ In [`blood/check/player`](../../check/player):
 | `join.mjs` | without a browser: the cells of each frame, read and joined, are the frame the drawer should get; a frame joined again is the same objects |
 | `run.mjs`, `page.js` | in Chrome: the player draws each frame from its cells, with made-up pictures as media. The picture is compared with the answer worked out in plain numbers (`check/gpu/expect.mjs`, 40 dB), a preview with an export byte for byte, and the frame shown again must make nothing new |
 
+On software graphics (the workflow `blood-gpu`) the eleven frames come to 43–52 dB against their answers, the sample at half size to 60 dB against the whole one made half as large; a preview in the page's canvas, an export into a canvas of its own and the bytes read from the card are the same bytes in every frame; the frame shown again makes no picture and no object.
+
+Headless Chrome with a software card loses the card's process at the first use of any canvas unless it is started with `--enable-features=Vulkan --use-angle=swiftshader` beside `--use-webgpu-adapter=swiftshader`. `run.mjs` finds that out with a probe that does not use the player (`page.html?probe`) and takes the first switches that work.
+
 Not checked here: the same frames against the editor before this one. That needs real timelines drawn by it and by a module with `reel` in it.
