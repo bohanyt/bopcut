@@ -1,0 +1,371 @@
+/// The person's own templates, for every project. The server keeps each as a file and gives them with a message: a list
+/// as "templates", and the one it names as "template_file" (`wants.txt`). A file is
+///   {"about":{"name":"Price","group":"own","seconds":4,"fields":[{"id":"title","name":"Title"}]},"project":{…}}
+/// and its "project" is a project file with one scene, the inside of the template: what reads and writes a project reads
+/// and writes it. Keeping one is no step, so nothing undoes it.
+namespace text
+
+/// The id of a person's own template begins with this where a design of ours has its name.
+priv const OWN: str = "own:"
+priv const MOST_CLIPS: u64 = 60
+priv const MOST_FIELDS: u64 = 20
+/// As much as the server keeps, with some room for what is around it.
+priv const MOST_BYTES: u64 = 250000
+priv const LONGEST: f64 = 30.0
+/// Names no file can have on Windows.
+priv const NO_FILES: [str; 22] = ["con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"]
+/// The settings that hold a color which is asked for each time.
+priv const COLORS: [str; 3] = ["color", "background.color", "fill"]
+
+/// One of the list.
+priv struct Mine { id: str, name: str, seconds: f64, fields: Vec<str> }
+
+/// Those the person has.
+priv fn mine_in(ask: std.json.DocNode) -> Vec<Mine> {
+    let out: Vec<Mine> = []
+    let list = ask.get("templates") ?? return out
+    let i: u64 = 0
+    while list.at(i) is .Some(n) {
+        i += 1
+        let id = member_text(n, "id")
+        if id.is_empty() { continue }
+        let one = Mine { id, name: member_text(n, "name"), seconds: 0.0, fields: [] }
+        if one.name.is_empty() { one.name = one.id.clone() }
+        if n.get("seconds") is .Some(x) { one.seconds = x.as_f64() ?? 0.0 }
+        if n.get("fields") is .Some(fields) {
+            let k: u64 = 0
+            while fields.at(k) is .Some(field) {
+                k += 1
+                one.fields.push("${member_text(field, "id")} = ${member_text(field, "name")}")
+            }
+        }
+        out.push(move one)
+    }
+    out
+}
+
+priv fn member_text(n: std.json.DocNode, key: str) -> str { if n.get(key) is .Some(x) { "${x.as_str() ?? ""}" } else { "" } }
+
+/// Keeps the selected clips, or what is inside a compound clip, as a template.
+priv fn save_template(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "clip clips name group fields id", false)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let way = "as {\"clips\":[\"title\",\"plate\"],\"name\":\"Price\"}"
+    let given = field_text(ask, "name")? ?? ""
+    let name = given.trim()
+    if name.is_empty() || name.char_count() > 80 { fail stop("\"name\" is what the template is called, up to 80 characters, ${way}.") }
+    let asked = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
+    let clips = asked ?? []
+    if field_text(ask, "clip")? is .Some(one) { clips.push(one) }
+    if clips.is_empty() { fail stop("\"clips\" is missing. Send the ids of the clips the template is made of, ${way}.") }
+    for id in clips { if s.clip(id).is_none() { fail stop("There is no clip \"${id}\". Send one of: ${ids_of(s, { c => goes_in(c) })}.") } }
+    let inner = taken(ask, p, s, clips, name)?
+    check_inside(inner)?
+    let frame = frame_of(p, s)
+    let had = if inner.template is .Some(t) { t.fields.clone() } else { [] }
+    let fields = if ask.get("fields") is .Some(n) { asked_fields(inner, frame, n)? } else if had.is_empty() { guessed_fields(inner, frame) } else { had }
+    let (lead_in, lead_out) = ends_of(inner)
+    inner.template = .Some(project.Template { name: name.clone(), frame: .Some(frame), lead_in, lead_out, fields: fields.clone() })
+    let length = inner.duration().to_seconds()
+
+    let there = mine_in(ask)
+    let id = field_text(ask, "id")? ?? free_id(name, there)
+    if !is_file_name(id) { fail stop("\"id\" is made of a to z, 0 to 9 and \"-\", up to 60 of them. Leave it out for one made of the name.") }
+    let settings = p.settings.clone()
+    settings.canvas = frame
+    let whole = project.save(project.Project { metadata: project.Metadata { id: "template" }, settings, scenes: [move inner], current_scene: "template" })
+    let about = feature.Values.new()
+    about.text("name", name)
+    about.text("group", field_text(ask, "group")? ?? "own")
+    about.number("seconds", length)
+    about.json("fields", "[${std.text.join([field_json(f) for f in fields], ",")}]")
+    let file = feature.Values.new()
+    file.json("about", about.done())
+    file.json("project", whole)
+    let text = file.done()
+    if text.len() > MOST_BYTES { fail stop("This is too much for a template: ${text.len() / 1000} kB of ${MOST_BYTES / 1000}. Leave out clips with many keyframes.") }
+    let v = feature.Values.new()
+    v.text("template", "${OWN}${id}")
+    v.json("fields", "{${std.text.join(["${feature.quoted(f.id)}:${feature.quoted(f.name)}" for f in fields], ",")}}")
+    keep_file(mut v, id, text)
+    feature.says(v)
+}
+
+/// Takes one of the person's own templates away. What is on timelines stays.
+priv fn forget_template(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
+    check_names(ask, "template", false)?
+    let wanted = field_text(ask, "template")? ?? fail stop("\"template\" is missing. Send one of the person's own, as {\"template\":\"own:price\"}: text.templates lists them.")
+    let id = rest_after(wanted, OWN) ?? fail stop("\"${wanted}\" comes with the editor and stays. Only the person's own can go: text.templates lists them.")
+    if ask.get("template_file").is_none() { fail stop(gone_line(wanted)) }
+    let v = feature.Values.new()
+    v.text("forgotten", wanted)
+    keep_file(mut v, id, "null")
+    feature.says(v)
+}
+
+priv fn gone_line(wanted: str) -> str { "There is no template \"${wanted}\". text.templates lists those there are." }
+
+/// Has the server keep a file, or with "null" delete it.
+priv fn keep_file(mut v: feature.Values, id: str, file: str) {
+    let keep = feature.Values.new()
+    keep.text("id", id)
+    keep.json("file", file)
+    v.json("keep_template", keep.done())
+}
+
+priv fn field_json(f: project.TemplateField) -> str {
+    let v = feature.Values.new()
+    v.text("id", f.id)
+    v.text("name", f.name)
+    v.done()
+}
+
+/// What a template can hold.
+priv fn goes_in(c: project.Clip) -> bool {
+    match c.content {
+        .Text(_) => true,
+        .Sticker { .. } => true,
+        .Graphic(kind) => !kind.ends_with("3d") && kind != "controller",
+        .Effect(_) => true,
+        _ => false,
+    }
+}
+
+/// A scene with these clips as they stand, each track on one of its own. Nothing in the project changes.
+priv fn taken(ask: std.json.DocNode, p: project.Project, s: project.Scene, clips: Vec<str>, name: str) -> project.Scene fails { Stop } {
+    let out: Option<project.Scene> = .None
+    if clips.len() == 1 {
+        if s.clip(clips[0]) is .Some(c) { if c.content is .Compound { scene, .. } { if p.scene(scene) is .Some(inner) { out = .Some(inner.to_owned()) } } }
+    }
+    if out.is_none() {
+        let ids = timeline.Ids.new("template-")
+        // What is locked is only copied, so a lock is no reason to refuse.
+        let how = how_of(ask, p)?
+        let edits = timeline.make_compound(p, s.id, how, mut ids, clips, .Some(name.clone()), "") catch { why => fail stop(refusal_line(why, s)) }
+        for e in edits { if e is .InsertScene { scene, .. } { out = .Some(scene.view().to_owned()) } }
+    }
+    let inner = out ?? fail stop("These clips can't be a template. Send the ids of texts, shapes, stickers or effects.")
+    inner.id = "template"
+    inner.name = name.clone()
+    inner.is_main = false
+    inner.kind = .Some("compound")
+    inner.space = .None
+    inner.canvas = .None
+    inner.origin = .None
+    inner.angles = .None
+    inner.notes = []
+    // Everything of a template is on layers above its empty main track, where clips can stand anywhere.
+    if !inner.tracks.main.clips.is_empty() {
+        let main = project.Track { id: "${inner.tracks.main.id}-0", kind: .Video, name: inner.tracks.main.name.clone() }
+        let row = inner.tracks.main.clone()
+        inner.tracks.main = move main
+        inner.tracks.overlay.push(move row)
+    }
+    for t in mut inner.tracks.overlay {
+        t.locked = false
+        for c in mut t.clips {
+            c.locked = false
+            c.human_fields = .None
+            c.agent_id = .None
+            c.links.caption_of = .None
+        }
+    }
+    inner
+}
+
+/// Refuses what a template can't hold.
+priv fn check_inside(inner: project.Scene) fails { Stop } {
+    let all = inner.clips_where({ _ => true })
+    if all.is_empty() { fail stop("There is nothing in this template. Send the ids of texts, shapes, stickers or effects.") }
+    for at in inner.clips_where({ c => !goes_in(c) }) {
+        let c = inner.clip_at(at) ?? continue
+        let kind = "${c.content.kind()}"
+        if kind == "image" { fail stop("\"${c.id}\" is a picture, and templates can't have those yet. Leave it out: texts, shapes, stickers and effects go in.") }
+        fail stop("\"${c.id}\" is ${kind}, and a template can't have that. Texts, shapes, stickers and effects go in.")
+    }
+    if all.len() > MOST_CLIPS { fail stop("These are ${all.len()} clips, and a template has ${MOST_CLIPS} at most.") }
+    let length = inner.duration().to_seconds()
+    if length > LONGEST { fail stop("This is ${num(length)} s long, and a template ${num(LONGEST)} s at most. Make its clips shorter first.") }
+}
+
+/// The fields a message asks for: {"price":{"clip":"title","set":"content","name":"Price"}}.
+priv fn asked_fields(inner: project.Scene, frame: project.Size, n: std.json.DocNode) -> Vec<project.TemplateField> fails { Stop } {
+    let way = "as {\"fields\":{\"title\":{\"clip\":\"title\",\"set\":\"content\",\"name\":\"Title\"}}}"
+    if !n.is_object() { fail stop("\"fields\" is what is asked for each time, ${way}.") }
+    let out: Vec<project.TemplateField> = []
+    let fields = n.fields()
+    while fields.next(n) is .Some(x) {
+        let id = "${x.key_str()}"
+        let clip = member_text(x.value, "clip")
+        let set = member_text(x.value, "set")
+        if set.is_empty() { set = "content" }
+        let c = inner.clip(clip) ?? fail stop("The field \"${id}\" needs a clip of the template, ${way}. It has: ${ids_of(inner, { _ => true })}.")
+        if set != "hidden" && c.params.get_view(set).is_none() { fail stop("The clip \"${clip}\" has no setting \"${set}\" for the field \"${id}\". Send one it has: ${std.text.join([e.key.clone() for e in c.params.entries_view()], ", ")}.") }
+        let name = member_text(x.value, "name")
+        if name.is_empty() { name = titled(id) }
+        out.push(project.TemplateField { id, name, fits: if set == "content" { fits_now(c, frame) } else { .None }, targets: [project.TemplateTarget { clip, param: set }] })
+    }
+    if out.len() > MOST_FIELDS { fail stop("These are ${out.len()} fields, and a template has ${MOST_FIELDS} at most.") }
+    out
+}
+
+/// Every text, and the colors: one field for all that have the same.
+priv fn guessed_fields(inner: project.Scene, frame: project.Size) -> Vec<project.TemplateField> {
+    let out: Vec<project.TemplateField> = []
+    for id in in_time(inner, { c => is_text(c) }) {
+        let c = inner.clip(id) ?? continue
+        let n = out.len() + 1
+        if n > MOST_FIELDS - 4 { break }
+        let key = if n == 1 { "title" } else if n == 2 { "subtitle" } else { "text${n}" }
+        let name = if n == 1 { "Title" } else if n == 2 { "Line below" } else { "Text ${n}" }
+        out.push(project.TemplateField { id: key.clone(), name: name.clone(), fits: fits_now(c, frame), targets: [project.TemplateTarget { clip: id.clone(), param: "content" }] })
+    }
+    let seen: Vec<str> = []
+    let colors: Vec<project.TemplateField> = []
+    for at in inner.clips_where({ _ => true }) {
+        let c = inner.clip_at(at) ?? continue
+        for param in COLORS {
+            let value = c.params.text(param) ?? continue
+            if picture.Color.read(value).is_none() || (param == "background.color" && !is_set(c, "background.enabled")) { continue }
+            let target = project.TemplateTarget { clip: c.id.clone(), param: param.clone() }
+            let low = value.lower()
+            if seen.find_index({ x => x == low }) is .Some(i) { colors[i].targets.push(target) } else if seen.len() < 4 {
+                let n = seen.len() + 1
+                seen.push(low)
+                colors.push(project.TemplateField { id: if n == 1 { "color" } else { "color${n}" }, name: if n == 1 { "Color" } else { "Color ${n}" }, targets: [target] })
+            }
+        }
+    }
+    out.append_move(colors)
+    out
+}
+
+/// About how many letters of a text fit at its full size, where it has a widest line.
+priv fn fits_now(c: project.Clip, frame: project.Size) -> Option<f64> {
+    let widest = c.params.number("fit.width") ?? return .None
+    let size = c.params.number("fontSize") ?? return .None
+    if widest <= 0.0 || size <= 0.0 { return .None }
+    // A letter is taken to be 0.55 of its size wide, and that size is in ninetieths of the frame's height.
+    .Some(std.f64.max(1.0, std.f64.floor(widest / (size * frame.height / 90.0 * 0.55))) * std.f64.max(1.0, c.params.number("fit.lines") ?? 1.0))
+}
+
+/// How long the start and the end are that stay as they are when the template gets longer: as far as anything comes or goes.
+priv fn ends_of(inner: project.Scene) -> (tempo.Time, tempo.Time) {
+    let whole = inner.duration()
+    let half = whole.div(2)
+    let start = tempo.Time.ZERO
+    let end = tempo.Time.ZERO
+    for at in inner.clips_where({ _ => true }) {
+        let c = inner.clip_at(at) ?? continue
+        if comes(c, "animation.in") { start = start.max(c.start.add(tempo.Time.seconds(c.params.number("animation.inDuration") ?? 0.5))) }
+        if comes(c, "animation.out") { end = end.max(whole.sub(c.end()).add(tempo.Time.seconds(c.params.number("animation.outDuration") ?? 0.5))) }
+        for a in c.animations {
+            let .One(channel) = a.channels else { continue }
+            for k in channel.keys {
+                let time = c.start.add(k.time)
+                if time <= half { start = start.max(time) } else { end = end.max(whole.sub(time)) }
+            }
+        }
+    }
+    (start.min(half), end.min(half))
+}
+
+priv fn comes(c: project.Clip, key: str) -> bool {
+    let kind = c.params.text(key) ?? "none"
+    !kind.is_empty() && kind != "none"
+}
+
+priv fn is_file_name(id: str) -> bool {
+    if id.is_empty() || id.len() > 60 || NO_FILES.any({ x => x == id }) { return false }
+    let good = true
+    for c in id.chars() { if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') { good = false } }
+    good
+}
+
+/// An id made of the name that no other template has.
+priv fn free_id(name: str, there: Vec<Mine>) -> str {
+    let out = ""
+    for c in name.lower().chars() {
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') { std.text.push_char(mut out, c) } else if !out.is_empty() && !out.ends_with("-") { out = "${out}-" }
+        if out.len() >= 50 { break }
+    }
+    while out.ends_with("-") { out = out[0..out.len() - 1].clone() }
+    if out.is_empty() || NO_FILES.any({ x => x == out }) { out = "template" }
+    let n: u64 = 1
+    let id = out.clone()
+    while there.any({ x => x.id == id }) {
+        n += 1
+        id = "${out}-${n}"
+    }
+    id
+}
+
+/// The scene of the template the server gave, laid out for this frame.
+priv fn own_scene(ask: std.json.DocNode, wanted: str, frame: project.Size, scene: str) -> project.Scene fails { Stop } {
+    let file = ask.get("template_file") ?? fail stop(gone_line(wanted))
+    let n = file.get("project") ?? fail stop("The file of the template \"${wanted}\" is damaged. Send another one: text.templates lists them.")
+    let p = project.open(std.text.from_utf8_lossy(n.raw_bytes())) catch { why => fail stop("The file of the template \"${wanted}\" can't be read: ${why.message()}") }
+    if p.scenes.is_empty() { fail stop("The file of the template \"${wanted}\" is damaged. Send another one: text.templates lists them.") }
+    let inner = p.scenes[0].clone()
+    check_inside(inner)?
+    inner.id = scene.clone()
+    inner.is_main = false
+    inner.kind = .Some("compound")
+    if inner.template is .Some(t) { if t.frame is .Some(was) { lay_out(mut inner, was, frame) } }
+    if inner.template is .Some(t) {
+        let now = t.clone()
+        now.frame = .Some(frame)
+        inner.template = .Some(now)
+    }
+    inner
+}
+
+/// The settings that are in pixels of the frame and go with the size of the letters.
+priv const PIXELS: [str; 9] = ["fit.width", "letterSpacing", "background.offsetX", "background.offsetY", "background.borderWidth", "shadow.offsetX", "shadow.offsetY", "shadow.blur", "caption.maxWidth"]
+
+/// How much more or less a setting is in another frame. Everything keeps its share of the frame for its place, and gets as
+/// much larger as fits both ways.
+priv fn change_in(c: project.Clip, key: str, was: project.Size, now: project.Size) -> f64 {
+    let both = std.f64.min(now.width / was.width, now.height / was.height)
+    if key == "transform.positionX" { return now.width / was.width }
+    if key == "transform.positionY" { return now.height / was.height }
+    // The size of letters is a share of the frame's height already.
+    if is_text(c) {
+        // The room in a box grows with the size of its letters by itself.
+        if key == "background.paddingX" || key == "background.paddingY" { return now.height / was.height }
+        if key == "fontSize" { return both * was.height / now.height }
+        return if PIXELS.any({ x => x == key }) { both } else { 1.0 }
+    }
+    if key == "transform.scaleX" || key == "transform.scaleY" { both } else { 1.0 }
+}
+
+/// Lays a template that was made for the frame `was` out for `now`.
+priv fn lay_out(mut inner: project.Scene, was: project.Size, now: project.Size) {
+    if was == now || !(was.width > 0.0 && was.height > 0.0) { return }
+    for t in mut inner.tracks.overlay {
+        for c in mut t.clips {
+            let old = c.clone()
+            if !is_text(old) && !(old.content is .Effect(_)) {
+                for key in ["transform.scaleX", "transform.scaleY"] { if old.params.number(key).is_none() { c.params.set(key, .Number(change_in(old, key, was, now))) } }
+            }
+            for e in old.params.entries_view() {
+                if e.value is .Number(x) {
+                    let by = change_in(old, e.key, was, now)
+                    if by != 1.0 { c.params.set(e.key, .Number(std.f64.round(x * by * 1000.0) / 1000.0)) }
+                }
+            }
+            for i in 0..old.animations.len() {
+                let by = change_in(old, old.animations[i].path, was, now)
+                let .One(channel) = old.animations[i].channels else { continue }
+                if by == 1.0 { continue }
+                let own = channel.clone()
+                for k in 0..channel.keys.len() {
+                    if channel.keys[k].value.number() is .Some(x) { own.keys[k].value = .Number(x * by) }
+                    if channel.keys[k].left is .Some(h) { own.keys[k].left = .Some(project.Handle { dt: h.dt, dv: h.dv * by }) }
+                    if channel.keys[k].right is .Some(h) { own.keys[k].right = .Some(project.Handle { dt: h.dt, dv: h.dv * by }) }
+                }
+                c.animations[i].channels = .One(own)
+            }
+        }
+    }
+}

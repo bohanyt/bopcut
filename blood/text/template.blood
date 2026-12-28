@@ -6,11 +6,16 @@ priv fn list_designs(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
     check_names(ask, "group", false)?
     let group = field_text(ask, "group")?
     let lines: Vec<str> = []
+    // The person's own come first: it is the look they chose.
+    if (group ?? "own") == "own" {
+        for one in mine_in(ask) { lines.push("${OWN}${one.id} (own, ${num(one.seconds)} s): ${one.name}. Fields: ${if one.fields.is_empty() { "none" } else { std.text.join(one.fields, ", ") }}") }
+        if group == .Some("own") && lines.is_empty() { fail stop("There are no templates of the person's own yet: text.save_template makes one.") }
+    }
     for d in DESIGNS {
         if group is .Some(wanted) { if wanted != d.group { continue } }
         lines.push("${d.id} (${d.group}, ${num(d.seconds)} s): ${d.about}. Fields: ${d.first.field} = ${d.first.name}, ${d.second.field} = ${d.second.name}, accent, paper")
     }
-    if lines.is_empty() { fail stop("\"group\" is names, titles or cards. Leave it out for all.") }
+    if lines.is_empty() { fail stop("\"group\" is names, titles, cards or own. Leave it out for all.") }
     let v = feature.Values.new()
     v.count("templates", lines.len())
     .Says { values: v.done(), text: std.text.join(lines, "\n") }
@@ -24,18 +29,24 @@ priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Rep
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let ids = std.text.join([d.id.clone() for d in DESIGNS], ", ")
     let wanted = field_text(ask, "template")? ?? fail stop("\"template\" is missing. Send one of: ${ids}.")
-    let d = design_named(wanted) ?? fail stop("There is no template \"${wanted}\". Send one of: ${ids}.")
+    let is_own = wanted.starts_with(OWN)
+    let made_here = design_named(wanted)
+    if !is_own && made_here.is_none() { fail stop("There is no template \"${wanted}\". Send one of: ${ids}.") }
     let start = time_of(ask, "start")? ?? fail stop("\"start\" is missing. Send when it comes, in seconds, as {\"start\":2}.")
     if start < tempo.Time.ZERO { fail stop("\"start\" can't be below 0.") }
-    let length = time_of(ask, "duration")? ?? tempo.Time.seconds(d.seconds)
-    if length.to_seconds() < LEAST { fail stop("\"duration\" has to be ${num(LEAST)} s or more: its start and its end take that long.") }
+    let asked = time_of(ask, "duration")?
+    if asked is .Some(length) && length.to_seconds() < LEAST { fail stop("\"duration\" has to be ${num(LEAST)} s or more: its start and its end take that long.") }
     let used = names_used(p)
     let next: u64 = 1
     let id = field_text(ask, "id")? ?? next_name(mut used, "template-", mut next)
     if id.is_empty() || s.clip(id).is_some() { fail stop("There is a clip \"${id}\" already. Send another \"id\", or text.fill to change it.") }
     let scene = "${id}-scene"
     while p.scene(scene).is_some() { scene = "${scene}-2" }
-    let inner = build(d, frame_of(p, s), length, scene, id)
+    let inner = if made_here is .Some(d) { build(d, frame_of(p, s), asked ?? tempo.Time.seconds(d.seconds), scene, id) } else { own_scene(ask, wanted, frame_of(p, s), scene)? }
+    let length = inner.duration()
+    let title = inner.name.clone()
+    // One of the person's own is put in as long as it was made, and then gets the length that was asked for.
+    let end = start.add(asked ?? length)
     let given = given_fields(ask, inner)?
     for one in given { for change in one.changes { put_change(mut inner, change) } }
     let v = feature.Values.new()
@@ -43,19 +54,19 @@ priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Rep
     let warnings = field_warnings(inner, [x.field.clone() for x in given])
     if !warnings.is_empty() { v.json("warnings", "[${std.text.join([feature.quoted(w) for w in warnings], ",")}]") }
 
-    let c = project.Clip { id: id.clone(), content: .Compound { scene: scene.clone(), angle: .None }, name: d.id.clone(), start, duration: length, source_duration: .Some(length), agent_id: .Some(id.clone()) }
+    let c = project.Clip { id: id.clone(), content: .Compound { scene: scene.clone(), angle: .None }, name: title, start, duration: length, source_duration: .Some(length), agent_id: .Some(id.clone()) }
     c.params.set("opacity", .Number(1.0))
-    c.params.set(DESIGN, .Text(d.id.clone()))
+    c.params.set(DESIGN, .Text(wanted.clone()))
     let edits: Vec<project.Edit> = [.InsertScene { scene: Box.new(move inner), before: .None }]
     let track = ""
     let on_track = field_text(ask, "track")?
     if on_track is .Some(name) {
         let t = named_track(s, name) ?? fail stop("There is no track \"${name}\". Leave \"track\" out for one that is free.")
         if t.kind != .Video || t.locked { fail stop("A template can't go on the track \"${name}\". Leave \"track\" out for one that is free.") }
-        if !is_free(t, start, c.end()) { fail stop("The track \"${name}\" has a clip then already. Send another \"start\", or leave \"track\" out for one that is free.") }
+        if !is_free(t, start, end) { fail stop("The track \"${name}\" has a clip then already. Send another \"start\", or leave \"track\" out for one that is free.") }
         track = t.id.clone()
     } else {
-        track = seat_above(s, start, c.end())
+        track = seat_above(s, start, end)
         if track.is_empty() {
             track = free_track(s, "templates-")
             let top: Option<str> = if s.tracks.overlay.get_view(0) is .Some(t) { .Some(t.id.clone()) } else { .None }
@@ -64,6 +75,13 @@ priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Rep
         }
     }
     edits.push(project.Edit.insert_clip(s.id, track, move c, .None))
+    if asked is .Some(wished) && wished != length {
+        let after = p.clone()
+        if (try after.apply_all(edits.clone())) is .Err(why) { fail stop(why.message()) }
+        let how = how_of(ask, p)?
+        let parts = timeline.Ids.new("text-part-")
+        edits.append_move(timeline.trim_in(after, s.id, how, mut parts, [id.clone()], .End, wished.sub(length), []) catch { why => fail stop(refusal_line(why, s)) })
+    }
     made("Add template", move edits, v)?
 }
 
@@ -119,7 +137,7 @@ priv fn changes_for(inner: project.Scene, f: project.TemplateField, n: std.json.
             .Flag(!(n.as_bool() ?? fail stop("The field \"${f.id}\" is true or false: whether it shows.")))
         } else if t.param == "mediaId" {
             .Text(n.as_str() ?? fail stop("The field \"${f.id}\" is the id of a picture, or \"\" for none."))
-        } else if t.param.ends_with("olor") {
+        } else if t.param.ends_with("olor") || t.param == "fill" {
             let color = n.as_str() ?? ""
             if picture.Color.read(color).is_none() { fail stop("The field \"${f.id}\" is a color, as {\"${f.id}\":\"#ffd60a\"}.") }
             .Text(if t.takes == .Some("ink") { ink_on(color) } else { color.clone() })

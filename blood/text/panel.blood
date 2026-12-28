@@ -107,7 +107,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let sheet = Sheet { rows: [], id: (field_text(ask, "lang")? ?? "en") == "id" }
     let ids = picked(ask, s)?
-    if (field_text(ask, "place")? ?? "bin") == "settings" { if !ids.is_empty() { settings_sheet(mut sheet, p, s, ids, shelf_in(ask)?, wardrobe(ask, p)) } } else { bin_sheet(mut sheet, p, s, wardrobe(ask, p)) }
+    if (field_text(ask, "place")? ?? "bin") == "settings" { if !ids.is_empty() { settings_sheet(mut sheet, p, s, ids, shelf_in(ask)?, wardrobe(ask, p)) } } else { bin_sheet(mut sheet, p, s, wardrobe(ask, p), mine_in(ask), can_be_template(ask, s)?) }
     let v = feature.Values.new()
     v.json("parts", "[${std.text.join(sheet.rows, ",")}]")
     feature.says(v)
@@ -120,7 +120,15 @@ priv fn picked(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop
     in_time(s, { c => is_text(c) && ids.contains(c.id) })
 }
 
-priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there: Wardrobe) {
+/// Whether clips are selected that a template can be made of. Who sends no list of templates can't keep one either.
+priv fn can_be_template(ask: std.json.DocNode, s: project.Scene) -> bool fails { Stop } {
+    if ask.get("templates").is_none() { return false }
+    let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
+    let ids = read ?? []
+    !in_time(s, { c => ids.contains(c.id) && (goes_in(c) || c.content is .Compound { .. }) }).is_empty()
+}
+
+priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there: Wardrobe, mine: Vec<Mine>, can_save: bool) {
     let add = sheet.say("Add text", "Tambah teks")
     let title = sheet.say("Add title", "Tambah judul")
     sheet.button("add", add, true)
@@ -139,6 +147,13 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there:
     style_parts(mut sheet, there, "")
     let more = sheet.say("Templates and more", "Template dan lainnya")
     sheet.put("more", "more", more, feature.Values.new())
+    if can_save {
+        let save = sheet.say("Save selection as template", "Simpan pilihan sebagai template")
+        let v = feature.Values.new()
+        v.text("side", "")
+        sheet.put("field", "saveTemplate", save, move v)
+    }
+    for one in mine { sheet.button("template:${OWN}${one.id}", one.name, true) }
     for d in DESIGNS { sheet.button("template:${d.id}", titled(d.id.replace("-", " ")), true) }
     if has {
         let fillers = sheet.say("Take out \"umm\"", "Buang kata \"eh\"")
@@ -147,6 +162,10 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there:
     for one in there.saved {
         let label = sheet.say("Delete style ${one.name}", "Hapus gaya ${one.name}")
         sheet.button("forget:${one.name}", label, true)
+    }
+    for one in mine {
+        let label = sheet.say("Delete template ${one.name}", "Hapus template ${one.name}")
+        sheet.button("forget-template:${OWN}${one.id}", label, true)
     }
     sheet.put("end", "end", "", feature.Values.new())
 }
@@ -344,7 +363,7 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
         let important = sheet.say("Important words", "Kata penting")
         sheet.color("important", important, word_of(c, "caption.highlightColor"), false)
         count_part(mut sheet, s, others_of(s, ids))
-    }
+    } else { solid_parts(mut sheet, c) }
     sheet.title("place", "Position", "Posisi")
     let y = amount_of(c, DOWN)
     for spot in SPOTS {
@@ -380,28 +399,12 @@ priv fn more_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project
     let upper = sheet.say("Uppercase", "Huruf kapital")
     sheet.toggle("bold", bold, word_of(c, "fontWeight") == "bold")
     sheet.toggle("italic", italic, word_of(c, "fontStyle") == "italic")
-    sheet.toggle("underline", line, word_of(c, "textDecoration") == "underline")
+    let flat = spoken || !is_solid(c)
+    if flat { sheet.toggle("underline", line, word_of(c, "textDecoration") == "underline") }
     sheet.toggle("upper", upper, word_of(c, "textCase") == "upper")
     let align = sheet.say("Alignment", "Perataan")
     sheet.choice("align", align, word_of(c, "textAlign"), [Item { key: "left", en: "Left", id: "Rata kiri" }, Item { key: "center", en: "Center", id: "Rata tengah" }, Item { key: "right", en: "Right", id: "Rata kanan" }], false)
-    let outline = sheet.say("Outline", "Garis tepi")
-    sheet.color("outline", outline, if ring_of(c, "inner", frame) > 0.0 { word_of(c, "stroke.inner.color") } else { "" }, true)
-    made_slider(mut sheet, OUTLINE, amount_in(s, ids, { one => ring_of(one, "inner", frame) }), "Outline width", "Tebal garis tepi")
-    let second = sheet.say("Second outline", "Garis tepi kedua")
-    let has_second = second_of(c, frame) > 0.0
-    sheet.color("second", second, if has_second { word_of(c, "stroke.outer.color") } else { "" }, true)
-    if has_second { made_slider(mut sheet, SECOND, amount_in(s, ids, { one => second_of(one, frame) }), "Second outline width", "Tebal garis kedua") }
-    let behind = sheet.say("Background", "Latar belakang")
-    sheet.color("background", behind, if is_set(c, "background.enabled") { word_of(c, "background.color") } else { "" }, true)
-    if is_set(c, "background.enabled") {
-        let boxes: Vec<Item> = [Item { key: "block", en: "Around all of it", id: "Satu kotak" }, Item { key: "line", en: "Around each line", id: "Tiap baris" }, Item { key: "word", en: "Around each word", id: "Tiap kata" }]
-        sheet.choice("box", sheet.say("Box", "Kotak"), word_of(c, "background.shape"), boxes, false)
-    }
-    slider_part(mut sheet, s, ids, "radius", "Corner radius", "Radius sudut")
-    let shadow = sheet.say("Shadow", "Bayangan")
-    sheet.color("shadow", shadow, if has_shadow(c, true) { word_of(c, "shadow.color") } else { "" }, true)
-    let glow = sheet.say("Glow", "Cahaya")
-    sheet.color("glow", glow, if has_shadow(c, false) { word_of(c, "shadow.color") } else { "" }, true)
+    if flat { flat_parts(mut sheet, s, ids, c, frame) }
     if spoken {
         let voiced = sheet.say("Word being said", "Kata yang diucapkan")
         sheet.color("spoken", voiced, if is_set(c, "caption.activeEnabled") { word_of(c, "caption.activeColor") } else { "" }, true)
@@ -441,6 +444,37 @@ priv fn more_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project
         v.text("side", "")
         sheet.put("field", "save", save, move v)
     }
+}
+
+/// Captions have no such switch: their words are timed one by one, so they stay flat.
+priv fn solid_parts(mut sheet: Sheet, c: project.Clip) {
+    let label = sheet.say("3D letters", "Huruf 3D")
+    sheet.toggle("solid", label, is_solid(c))
+    if !is_solid(c) { return }
+    let hint = sheet.say("Looks, light and camera are in the 3D tab. Outline, background, shadow and underline are for flat letters.", "Gaya, cahaya, dan kamera ada di tab 3D. Garis tepi, latar, bayangan, dan garis bawah untuk huruf datar.")
+    sheet.put("text", "solidHint", hint, with_side("quiet"))
+}
+
+/// What only flat letters have.
+priv fn flat_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project.Clip, frame: project.Size) {
+    let outline = sheet.say("Outline", "Garis tepi")
+    sheet.color("outline", outline, if ring_of(c, "inner", frame) > 0.0 { word_of(c, "stroke.inner.color") } else { "" }, true)
+    made_slider(mut sheet, OUTLINE, amount_in(s, ids, { one => ring_of(one, "inner", frame) }), "Outline width", "Tebal garis tepi")
+    let second = sheet.say("Second outline", "Garis tepi kedua")
+    let has_second = second_of(c, frame) > 0.0
+    sheet.color("second", second, if has_second { word_of(c, "stroke.outer.color") } else { "" }, true)
+    if has_second { made_slider(mut sheet, SECOND, amount_in(s, ids, { one => second_of(one, frame) }), "Second outline width", "Tebal garis kedua") }
+    let behind = sheet.say("Background", "Latar belakang")
+    sheet.color("background", behind, if is_set(c, "background.enabled") { word_of(c, "background.color") } else { "" }, true)
+    if is_set(c, "background.enabled") {
+        let boxes: Vec<Item> = [Item { key: "block", en: "Around all of it", id: "Satu kotak" }, Item { key: "line", en: "Around each line", id: "Tiap baris" }, Item { key: "word", en: "Around each word", id: "Tiap kata" }]
+        sheet.choice("box", sheet.say("Box", "Kotak"), word_of(c, "background.shape"), boxes, false)
+    }
+    slider_part(mut sheet, s, ids, "radius", "Corner radius", "Radius sudut")
+    let shadow = sheet.say("Shadow", "Bayangan")
+    sheet.color("shadow", shadow, if has_shadow(c, true) { word_of(c, "shadow.color") } else { "" }, true)
+    let glow = sheet.say("Glow", "Cahaya")
+    sheet.color("glow", glow, if has_shadow(c, false) { word_of(c, "shadow.color") } else { "" }, true)
 }
 
 /// Set on a caption that a person changes by itself. The others don't change with it, nor it with them.

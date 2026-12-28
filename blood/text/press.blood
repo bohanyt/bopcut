@@ -28,12 +28,19 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     if rest_after(key, "template:") is .Some(name) {
         v.text("template", name)
         v.json("start", playhead(ask)?)
+        hand_on(ask, mut v)
         return selecting(again(p, "template", v)?)
     }
     if rest_after(key, "forget:") is .Some(name) {
         v.text("name", name)
         hand_on(ask, mut v)
         return again(p, "forget", v)?
+    }
+    if rest_after(key, "forget-template:") is .Some(name) {
+        let gone = feature.Values.new()
+        gone.text("template", name)
+        hand_on(ask, mut gone)
+        return again(p, "forget_template", gone)?
     }
     if rest_after(key, "listen:") is .Some(file) { return turn_listening(p, s, file)? }
     match key {
@@ -53,6 +60,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     free_only(s, ids, talk)?
     if rest_after(key, "word:") is .Some(which) { return mark_one(p, s, c, which) }
     if rest_after(key, "place:") is .Some(spot) { return persons_step(p, "Place", stood(p, s, others_of(s, ids), spot)) }
+    if key == "solid" { return solid_step(p, s, ids, !is_solid(c)) }
     let look = project.Params.new()
     match key {
         "bold" => look.set("fontWeight", .Text(if word_of(c, "fontWeight") == "bold" { "normal" } else { "bold" })),
@@ -114,6 +122,13 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         v.json("count", num(std.f64.clamp(n, COUNT.least, COUNT.most)))
         if ids.get_view(0) is .Some(id) { if (field_text(ask, "place")? ?? "bin") == "settings" { v.text("track", s.track_of(id) ?? "") } }
         return again(p, "count", v)?
+    }
+    if key == "saveTemplate" {
+        if value.is_empty() { return feature.says(feature.Values.new()) }
+        v.text("name", value)
+        if ask.get("clips") is .Some(clips) { v.json("clips", std.text.from_utf8_lossy(clips.raw_bytes())) }
+        hand_on(ask, mut v)
+        return again(p, "save_template", v)?
     }
     let first = ids.get_view(0) ?? fail stop(talk.say("Select a text first.", "Pilih teksnya dulu."))
     let c = s.clip(first) ?? fail stop(NO_SCENE)

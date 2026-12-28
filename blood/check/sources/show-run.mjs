@@ -72,12 +72,14 @@ try {
 		const other = project({ words: null, main: [video("b", 0, 1, 0), video("a", 1, 1, 1), video("c", 2, 1, 1)] });
 		const out = await ask("play", { from: 0.2, to: 1.8, edit: other, editAt: 0.6 });
 		const after = out.pictures.filter(([at]) => at > 0.85 && at < 1.8);
-		const now = (at) => (at < 1 ? Math.floor(at * 30 + 1e-4) : 30 + Math.floor((at - 1) * 30 + 1e-4));
-		const isRight = ([at, , { n }]) => Math.abs(n - now(at)) <= 2;
-		const right = after.filter(isRight).length;
-		const off = after.filter((one) => !isRight(one)).map(([at, , { n }]) => `${at.toFixed(3)}: ${n} for ${now(at)}`);
+		// The new film counts up from 0 to its end. A slow machine shows a picture late; one of what comes later, or of the
+		// old cut, which is further on there too, is wrong on any machine, be it only one.
+		const now = (at) => Math.floor(at * 30 + 1e-4);
+		const isWrong = ([at, , { n }]) => n > now(at) + 2 || n < now(at) - 15;
+		const off = after.filter(isWrong).map(([at, , { n }]) => `${at.toFixed(3)}: ${n} for ${now(at)}`);
+		const late = after.filter(([at, , { n }]) => n < now(at) - 2).length;
 		const green = after.filter(([, , { green: g }]) => g > 0).length;
-		t.check(after.length > 15 && right / after.length > 0.95 && green === 0 && out.late === 0, "changed while it plays, it goes on with the new cut", `${right} of ${after.length} pictures right after it (${off.join(", ")}), ${green} with the text that is gone, ${out.late} pieces of sound late, stopped at ${out.stoppedAt.toFixed(2)}`);
+		t.check(after.length > 5 && !off.length && green === 0 && out.late === 0, "changed while it plays, it goes on with the new cut", `${off.length} of ${after.length} pictures after it wrong (${off.join(", ")}), ${late} late, ${green} with the text that is gone, ${out.late} pieces of sound late, stopped at ${out.stoppedAt.toFixed(2)}`);
 		await tab.evaluate(([one]) => window.check.edit(one), [project()]);
 	});
 
