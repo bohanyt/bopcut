@@ -1,0 +1,839 @@
+// What a case has to look like, worked out here in plain JavaScript numbers from the definitions in
+// web/gpu/README.md, without the drawer and without a graphics card. `expected` answers nothing for a case
+// whose look is not a matter of arithmetic (grain, a worn film) or is only compared with the old editor.
+//
+// Colours are sRGB values multiplied by their opacity, as 64-bit floats from 0 to 1; a picture is
+// { width, height, d } with four numbers a pixel.
+
+import { curve, curvePoints, cubeLookup, readCube } from "../../web/gpu/color.js";
+import { cubeText, picture } from "./pictures.mjs";
+
+const sources = new Map();
+function source(name) {
+	if (!sources.has(name)) {
+		const p = picture(name);
+		const d = new Float64Array(p.data.length);
+		for (let i = 0; i < d.length; i += 4) {
+			const a = p.data[i + 3] / 255;
+			// As the card gets it: 8 bits a part, already multiplied.
+			d[i] = Math.round((p.data[i] * p.data[i + 3]) / 255) / 255;
+			d[i + 1] = Math.round((p.data[i + 1] * p.data[i + 3]) / 255) / 255;
+			d[i + 2] = Math.round((p.data[i + 2] * p.data[i + 3]) / 255) / 255;
+			d[i + 3] = a;
+		}
+		sources.set(name, { width: p.width, height: p.height, d });
+	}
+	return sources.get(name);
+}
+
+/** The picture of a layer's source: a made-up picture by name, a part of one, or one colour. */
+function sourceOf(l, canvas) {
+	const s = l.source;
+	if (typeof s === "string") return source(s);
+	if (s.color) return { width: 1, height: 1, d: Float64Array.from([s.color[0] * s.color[3], s.color[1] * s.color[3], s.color[2] * s.color[3], s.color[3]]) };
+	if (s.frame) return drawn(s.frame);
+	const whole = source(s.name);
+	if (!s.crop) return whole;
+	const [x, y, w, h] = [s.crop[0] * whole.width, s.crop[1] * whole.height, s.crop[2] * whole.width, s.crop[3] * whole.height].map(Math.round);
+	const part = blank(w, h);
+	for (let j = 0; j < h; j++) part.d.set(whole.d.subarray(((y + j) * whole.width + x) * 4, ((y + j) * whole.width + x + w) * 4), j * w * 4);
+	void canvas;
+	return part;
+}
+
+const blank = (width, height) => ({ width, height, d: new Float64Array(width * height * 4) });
+const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const smoothstep = (a, b, x) => {
+	const t = clamp01((x - a) / (b - a));
+	return t * t * (3 - 2 * t);
+};
+
+/** The colour of `p` at a place between its pixels, x and y counted in pixels from its corner. */
+function between(p, x, y, out) {
+	const fx = Math.min(p.width - 1, Math.max(0, x - 0.5));
+	const fy = Math.min(p.height - 1, Math.max(0, y - 0.5));
+	const x0 = Math.floor(fx);
+	const y0 = Math.floor(fy);
+	const x1 = Math.min(p.width - 1, x0 + 1);
+	const y1 = Math.min(p.height - 1, y0 + 1);
+	const tx = fx - x0;
+	const ty = fy - y0;
+	for (let c = 0; c < 4; c++) {
+		const a = p.d[(y0 * p.width + x0) * 4 + c] * (1 - tx) + p.d[(y0 * p.width + x1) * 4 + c] * tx;
+		const b = p.d[(y1 * p.width + x0) * 4 + c] * (1 - tx) + p.d[(y1 * p.width + x1) * 4 + c] * tx;
+		out[c] = a * (1 - ty) + b * ty;
+	}
+	return out;
+}
+
+// The blend modes, as "Compositing and Blending Level 1" of the W3C writes them, one function a mode.
+const lum = (c) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+const sat = (c) => Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]);
+function clipColor(c) {
+	const l = lum(c);
+	const n = Math.min(c[0], c[1], c[2]);
+	const x = Math.max(c[0], c[1], c[2]);
+	let out = c;
+	if (n < 0) out = out.map((v) => l + ((v - l) * l) / (l - n));
+	if (x > 1) out = out.map((v) => l + ((v - l) * (1 - l)) / (x - l));
+	return out;
+}
+const setLum = (c, l) => {
+	const d = l - lum(c);
+	return clipColor([c[0] + d, c[1] + d, c[2] + d]);
+};
+function setSat(c, s) {
+	const order = [0, 1, 2].sort((a, b) => c[a] - c[b]);
+	const [lo, mid, hi] = order;
+	const out = [0, 0, 0];
+	if (c[hi] > c[lo]) {
+		out[mid] = ((c[mid] - c[lo]) * s) / (c[hi] - c[lo]);
+		out[hi] = s;
+	}
+	return out;
+}
+const each = (f) => (b, s) => [f(b[0], s[0]), f(b[1], s[1]), f(b[2], s[2])];
+const multiply = (b, s) => b * s;
+const screen = (b, s) => b + s - b * s;
+const hardLight = (b, s) => (s <= 0.5 ? multiply(b, 2 * s) : screen(b, 2 * s - 1));
+const MIX = {
+	normal: (b, s) => s,
+	multiply: each(multiply),
+	screen: each(screen),
+	overlay: each((b, s) => hardLight(s, b)),
+	darken: each(Math.min),
+	lighten: each(Math.max),
+	"color-dodge": each((b, s) => (b === 0 ? 0 : s === 1 ? 1 : Math.min(1, b / (1 - s)))),
+	"color-burn": each((b, s) => (b === 1 ? 1 : s === 0 ? 0 : 1 - Math.min(1, (1 - b) / s))),
+	"hard-light": each(hardLight),
+	"soft-light": each((b, s) => {
+		if (s <= 0.5) return b - (1 - 2 * s) * b * (1 - b);
+		const d = b <= 0.25 ? ((16 * b - 12) * b + 4) * b : Math.sqrt(b);
+		return b + (2 * s - 1) * (d - b);
+	}),
+	difference: each((b, s) => Math.abs(b - s)),
+	exclusion: each((b, s) => b + s - 2 * b * s),
+	hue: (b, s) => setLum(setSat(s, sat(b)), lum(b)),
+	saturation: (b, s) => setLum(setSat(b, sat(s)), lum(b)),
+	color: (b, s) => setLum(s, lum(b)),
+	luminosity: (b, s) => setLum(b, lum(s)),
+};
+
+/** Puts the colour `s` on the pixel at `i` of `d`, both multiplied by their opacity. */
+function composite(d, i, s, mode) {
+	const ab = d[i + 3];
+	const as = s[3];
+	if (mode === "plus-lighter") {
+		for (let c = 0; c < 4; c++) d[i + c] = Math.min(1, d[i + c] + s[c]);
+		return;
+	}
+	if (mode === "normal" || !MIX[mode]) {
+		for (let c = 0; c < 4; c++) d[i + c] = s[c] + d[i + c] * (1 - as);
+		return;
+	}
+	const cb = ab > 0 ? [d[i] / ab, d[i + 1] / ab, d[i + 2] / ab] : [0, 0, 0];
+	const cs = as > 0 ? [s[0] / as, s[1] / as, s[2] / as] : [0, 0, 0];
+	const mixed = MIX[mode](cb, cs);
+	for (let c = 0; c < 3; c++) d[i + c] = s[c] * (1 - ab) + d[i + c] * (1 - as) + as * ab * clamp01(mixed[c]);
+	d[i + 3] = as + ab - as * ab;
+}
+
+/**
+ * A picture on the canvas at a place: for each pixel sixteen points, each taken back into the picture. A
+ * point outside it counts as nothing, so an edge that crosses a pixel covers its share of it.
+ */
+function place(canvas, p, size, k, blend) {
+	const w = size[0] * Math.abs(k.scaleX);
+	const h = size[1] * Math.abs(k.scaleY);
+	const cx = canvas.width / 2 + k.x;
+	const cy = canvas.height / 2 + k.y;
+	const turn = (k.turn * Math.PI) / 180;
+	const cos = Math.cos(turn);
+	const sin = Math.sin(turn);
+	const whole = k.turn === 0 && k.x === 0 && k.y === 0 && w === canvas.width && h === canvas.height && p.width === canvas.width && p.height === canvas.height && k.scaleX > 0 && k.scaleY > 0;
+	const far = Math.hypot(w, h) / 2 + 2;
+	const s = [0, 0, 0, 0];
+	const one = [0, 0, 0, 0];
+	for (let y = 0; y < canvas.height; y++) {
+		for (let x = 0; x < canvas.width; x++) {
+			const i = (y * canvas.width + x) * 4;
+			if (whole) {
+				for (let c = 0; c < 4; c++) s[c] = p.d[i + c] * k.opacity;
+				composite(canvas.d, i, s, blend);
+				continue;
+			}
+			if (Math.abs(x + 0.5 - cx) > far || Math.abs(y + 0.5 - cy) > far) continue;
+			s[0] = s[1] = s[2] = s[3] = 0;
+			let hit = 0;
+			for (let j = 0; j < 4; j++)
+				for (let n = 0; n < 4; n++) {
+					const dx = x + (n + 0.5) / 4 - cx;
+					const dy = y + (j + 0.5) / 4 - cy;
+					let lx = (dx * cos + dy * sin) / w + 0.5;
+					let ly = (dy * cos - dx * sin) / h + 0.5;
+					if (lx < 0 || lx > 1 || ly < 0 || ly > 1) continue;
+					if (k.scaleX < 0) lx = 1 - lx;
+					if (k.scaleY < 0) ly = 1 - ly;
+					between(p, lx * p.width, ly * p.height, one);
+					for (let c = 0; c < 4; c++) s[c] += one[c];
+					hit++;
+				}
+			if (!hit) continue;
+			for (let c = 0; c < 4; c++) s[c] = (s[c] / 16) * k.opacity;
+			composite(canvas.d, i, s, blend);
+		}
+	}
+}
+
+/** What an effect makes of a picture as large as its layer, or nothing when this file does not work it out. */
+const EFFECT = {};
+/** What a layer's masks leave of it: the share of each pixel, or nothing. */
+let coverOf = () => null;
+/** What a transition makes of two pictures, or nothing. */
+const MIXES = {};
+
+export function define(effects, cover, mixes) {
+	Object.assign(EFFECT, effects);
+	if (cover) coverOf = cover;
+	Object.assign(MIXES, mixes);
+}
+
+/** A layer alone, after its effects and masks, as a picture as large as the layer is on the canvas. */
+function own(l, canvas) {
+	const k = l.looks[0];
+	let p = sourceOf(l, canvas);
+	if (!p || (!k.effects.length && !k.masks.length)) return p;
+	// Effects work on the layer as large as it is on the canvas.
+	const w = Math.round(l.size[0] * Math.abs(k.scaleX));
+	const h = Math.round(l.size[1] * Math.abs(k.scaleY));
+	if (w !== p.width || h !== p.height) {
+		const scaled = blank(w, h);
+		const one = [0, 0, 0, 0];
+		for (let y = 0; y < h; y++)
+			for (let x = 0; x < w; x++) {
+				between(p, ((x + 0.5) / w) * p.width, ((y + 0.5) / h) * p.height, one);
+				scaled.d.set(one, (y * w + x) * 4);
+			}
+		p = scaled;
+	}
+	const unit = Math.min(canvas.width, canvas.height) / 1080;
+	for (const e of k.effects) {
+		const f = EFFECT[e.kind];
+		// An effect counted in px shrinks with its layer: by the root of the share of the canvas the layer fills.
+		p = f ? f(p, e.settings, unit, e.seconds, Math.sqrt((w * h) / (canvas.width * canvas.height))) : null;
+		if (!p) return null;
+	}
+	if (k.masks.length) {
+		p = coverOf(p, k.masks, unit);
+		if (!p) return null;
+	}
+	return p;
+}
+
+function drawn(frame) {
+	const canvas = blank(frame.width, frame.height);
+	const back = frame.background;
+	if (typeof back === "string") gradient(canvas, back);
+	else if (back?.pictures) {
+		for (let i = 3; i < canvas.d.length; i += 4) canvas.d[i] = 1;
+		for (const name of back.pictures) {
+			const p = source(name);
+			const scale = Math.max(canvas.width / p.width, canvas.height / p.height);
+			place(canvas, p, [p.width * scale, p.height * scale], { x: 0, y: 0, turn: 0, scaleX: 1, scaleY: 1, opacity: 1 }, "normal");
+		}
+		canvas.d.set(EFFECT.blur(canvas, { intensity: back.intensity }, Math.min(canvas.width, canvas.height) / 1080, 0, 1).d);
+	} else if (back) for (let i = 0; i < canvas.d.length; i += 4) for (let c = 0; c < 4; c++) canvas.d[i + c] = back[c] * (c < 3 ? back[3] : 1);
+	for (const item of frame.items) {
+		if (item.layer) {
+			const l = item.layer;
+			const p = own(l, canvas);
+			if (!p) return null;
+			if (l.looks.length === 1) place(canvas, p, l.size, l.looks[0], l.blend);
+			else {
+				// Motion blur: the layer alone at each moment, added up in equal shares, then put on as one picture.
+				const sum = blank(canvas.width, canvas.height);
+				const n = l.looks.length - 1;
+				for (const k of l.looks.slice(1)) place(sum, p, l.size, { ...k, opacity: k.opacity / n }, "plus-lighter");
+				const s = [0, 0, 0, 0];
+				for (let i = 0; i < canvas.d.length; i += 4) {
+					for (let c = 0; c < 4; c++) s[c] = sum.d[i + c];
+					composite(canvas.d, i, s, l.blend);
+				}
+			}
+		} else if (item.adjust) {
+			const f = EFFECT[item.adjust.kind];
+			const out = f ? f(canvas, item.adjust.settings, Math.min(canvas.width, canvas.height) / 1080, item.adjust.seconds, 1) : null;
+			if (!out) return null;
+			canvas.d.set(out.d);
+		} else if (item.transition) {
+			const t = item.transition;
+			const f = MIXES[t.kind];
+			if (!f) return null;
+			const sides = [t.from, t.to].map((l) => {
+				const side = blank(frame.width, frame.height);
+				const p = own(l, canvas);
+				if (p) place(side, p, l.size, l.looks[0], "normal");
+				return side;
+			});
+			const mixed = f(sides[0], sides[1], t.share, t.numbers);
+			const s = [0, 0, 0, 0];
+			for (let i = 0; i < canvas.d.length; i += 4) {
+				for (let c = 0; c < 4; c++) s[c] = mixed.d[i + c];
+				composite(canvas.d, i, s, "normal");
+			}
+		}
+	}
+	return canvas;
+}
+
+/**
+ * A CSS linear gradient of opaque colours, as "CSS Images Level 3" defines its line: through the middle, as
+ * long as the box is wide along its angle, 0 degrees pointing up and turning clockwise.
+ */
+function gradient(canvas, css) {
+	const inner = css.slice(css.indexOf("(") + 1, css.lastIndexOf(")")).split(",").map((s) => s.trim());
+	const angle = (parseFloat(inner.shift()) * Math.PI) / 180;
+	const stops = inner.map((s) => {
+		const [hex, at] = s.split(/\s+/);
+		return { at: parseFloat(at) / 100, c: [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) };
+	});
+	const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
+	const length = Math.abs(canvas.width * sin) + Math.abs(canvas.height * cos);
+	for (let y = 0; y < canvas.height; y++)
+		for (let x = 0; x < canvas.width; x++) {
+			const t = ((x + 0.5 - canvas.width / 2) * sin - (y + 0.5 - canvas.height / 2) * cos) / length + 0.5;
+			let n = 1;
+			while (n < stops.length - 1 && stops[n].at < t) n++;
+			const [a, b] = [stops[n - 1], stops[n]];
+			const u = clamp01((t - a.at) / (b.at - a.at));
+			const i = (y * canvas.width + x) * 4;
+			for (let c = 0; c < 3; c++) canvas.d[i + c] = a.c[c] + (b.c[c] - a.c[c]) * u;
+			canvas.d[i + 3] = 1;
+		}
+}
+
+/** The picture a case has to give, as 8 bits a part and not multiplied, or nothing. */
+export function expected(c) {
+	if (c.noisy) return null;
+	const out = drawn(c.frame);
+	if (!out) return null;
+	const data = new Uint8ClampedArray(out.d.length);
+	for (let i = 0; i < data.length; i += 4) {
+		const a = out.d[i + 3];
+		// The card holds the multiplied colour in 8 bits, and the reader divides that.
+		const a8 = Math.round(a * 255);
+		for (let ch = 0; ch < 3; ch++) {
+			const m8 = Math.round(clamp01(out.d[i + ch]) * 255);
+			data[i + ch] = a8 > 0 && a8 < 255 ? Math.min(255, Math.round((m8 * 255) / a8)) : m8;
+		}
+		data[i + 3] = a8;
+	}
+	return { width: out.width, height: out.height, data };
+}
+
+export { blank, between, clamp01, smoothstep, curve, curvePoints, cubeLookup, readCube, cubeText };
+
+// ---- Effects, masks and transitions, each from its definition in web/gpu/README.md ----
+
+import { BLUR_SIGMA, KEY_BEGIN, KEY_GAIN, KEY_RAMP } from "../../web/gpu/effects.js";
+import { FEATHER, HEART, LINE, STAR } from "../../web/gpu/masks.js";
+
+/** A bell curve along one line, cut off at three sigmas. Past the picture its edge goes on. */
+function bellLine(p, sigma, across) {
+	const reach = Math.ceil(sigma * 3);
+	const weights = [];
+	let sum = 0;
+	for (let i = -reach; i <= reach; i++) {
+		weights.push(Math.exp((-0.5 * i * i) / (sigma * sigma)));
+		sum += weights[weights.length - 1];
+	}
+	const out = blank(p.width, p.height);
+	const n = across ? p.width : p.height;
+	const lines = across ? p.height : p.width;
+	const step = across ? 4 : p.width * 4;
+	for (let line = 0; line < lines; line++) {
+		const first = across ? line * p.width * 4 : line * 4;
+		for (let i = 0; i < n; i++) {
+			for (let c = 0; c < 4; c++) {
+				let v = 0;
+				for (let k = -reach; k <= reach; k++) v += weights[k + reach] * p.d[first + Math.min(n - 1, Math.max(0, i + k)) * step + c];
+				out.d[first + i * step + c] = v / sum;
+			}
+		}
+	}
+	return out;
+}
+
+export const blurredBy = (p, sigma) => (sigma < 0.01 ? p : bellLine(bellLine(p, sigma, true), sigma, false));
+
+define({
+	blur: (p, s, unit, seconds, scale) => blurredBy(p, s.intensity * BLUR_SIGMA * unit * scale),
+});
+
+function insidePoints(points, x, y, hw, hh) {
+	let is = false;
+	for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+		const [ax, ay] = [points[j][0] * hw, points[j][1] * hh];
+		const [bx, by] = [points[i][0] * hw, points[i][1] * hh];
+		if (ay > y !== by > y && x < ax + ((bx - ax) * (y - ay)) / (by - ay)) is = !is;
+	}
+	return is;
+}
+
+/** How far a point is from a closed line through points, below 0 inside. */
+function farFromPoints(points, x, y, hw, hh) {
+	let best = Infinity;
+	for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+		const [ax, ay] = [points[j][0] * hw, points[j][1] * hh];
+		const [ex, ey] = [points[i][0] * hw - ax, points[i][1] * hh - ay];
+		const t = clamp01(((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey || 1));
+		best = Math.min(best, Math.hypot(x - ax - ex * t, y - ay - ey * t));
+	}
+	return insidePoints(points, x, y, hw, hh) ? -best : best;
+}
+
+/** How far a point is from an ellipse, below 0 inside: the nearest point of the ellipse, found by halving. */
+function farFromEllipse(x, y, a, b) {
+	const [px, py] = [Math.abs(x), Math.abs(y)];
+	// The nearest point is at an angle between 0 and a quarter turn where the line to it stands on the ellipse.
+	let [lo, hi] = [0, Math.PI / 2];
+	for (let i = 0; i < 40; i++) {
+		const t = (lo + hi) / 2;
+		const slope = (a * Math.cos(t) - px) * -a * Math.sin(t) + (b * Math.sin(t) - py) * b * Math.cos(t);
+		if (slope < 0) lo = t;
+		else hi = t;
+	}
+	const far = Math.hypot(a * Math.cos(lo) - px, b * Math.sin(lo) - py);
+	return (px / a) ** 2 + (py / b) ** 2 <= 1 ? -far : far;
+}
+
+const DIAMOND = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+const INSIDE = {
+	rectangle: (x, y, hw, hh) => Math.abs(x) <= hw && Math.abs(y) <= hh,
+	ellipse: (x, y, hw, hh) => (x / hw) ** 2 + (y / hh) ** 2 <= 1,
+	diamond: (x, y, hw, hh) => Math.abs(x) / hw + Math.abs(y) / hh <= 1,
+	star: (x, y, hw, hh) => insidePoints(STAR, x, y, hw, hh),
+	heart: (x, y, hw, hh) => insidePoints(HEART, x, y, hw, hh),
+	split: (x) => x >= 0,
+	"cinematic-bars": (x, y, hw, hh) => Math.abs(x) <= hw && Math.abs(y) <= hh,
+};
+const box = (x, y, hw, hh) => {
+	const [qx, qy] = [Math.abs(x) - hw, Math.abs(y) - hh];
+	return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0);
+};
+const FAR = {
+	rectangle: box,
+	ellipse: farFromEllipse,
+	diamond: (x, y, hw, hh) => farFromPoints(DIAMOND, x, y, hw, hh),
+	star: (x, y, hw, hh) => farFromPoints(STAR, x, y, hw, hh),
+	heart: (x, y, hw, hh) => farFromPoints(HEART, x, y, hw, hh),
+	split: (x) => -x,
+	// Bars: a box as wide as the layer, whose end is an edge only where it lies inside the layer.
+	"cinematic-bars": (x, y, hw, hh, inLayer) => (inLayer(x < 0 ? -hw : hw, Math.min(hh, Math.max(-hh, y))) ? box(x, y, hw, hh) : Math.abs(y) - hh),
+};
+const ALIGN = { inside: -1, center: 0, outside: 1 };
+
+/**
+ * What a layer's masks leave of it. A hard edge without a line is counted from sixteen points a pixel. A soft
+ * edge or a line is worked out from the distance to the shape at the middle of the pixel: the soft edge is
+ * FEATHER px wide for each step, half on each side of the shape's edge, and rises as "smoothstep" does (a split
+ * in a straight line); a line is LINE px wide for each step.
+ */
+define({}, (p, masks, unit) => {
+	if (masks.some((m) => !INSIDE[m.kind])) return null;
+	const out = blank(p.width, p.height);
+	const plain = masks.every((m) => !(m.settings.feather > 0) && !(m.settings.strokeWidth > 0));
+	const line = [0, 0, 0, 0];
+	for (let y = 0; y < p.height; y++)
+		for (let x = 0; x < p.width; x++) {
+			let keep = 1;
+			line[0] = line[1] = line[2] = line[3] = 0;
+			masks.forEach((m, at) => {
+				const s = m.settings;
+				const hw = ((m.kind === "cinematic-bars" ? 1 : (s.width ?? 1)) * p.width) / 2;
+				const hh = ((s.height ?? 1) * p.height) / 2;
+				const soft = (s.feather ?? 0) * FEATHER * unit;
+				const turn = ((s.rotation ?? 0) * Math.PI) / 180;
+				const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+				const local = (px, py) => {
+					const dx = px - p.width / 2 - s.centerX * p.width;
+					const dy = py - p.height / 2 - s.centerY * p.height;
+					return [dx * cos + dy * sin, dy * cos - dx * sin];
+				};
+				// Whether a point of the mask's own space lies inside the layer, half a pixel off its border.
+				const inLayer = (mx, my) =>
+					Math.abs(mx * cos - my * sin + s.centerX * p.width) < p.width / 2 - 0.5 && Math.abs(mx * sin + my * cos + s.centerY * p.height) < p.height / 2 - 0.5;
+				let cover;
+				if (plain) {
+					let n = 0;
+					for (let j = 0; j < 4; j++)
+						for (let i = 0; i < 4; i++) {
+							const [lx, ly] = local(x + (i + 0.5) / 4, y + (j + 0.5) / 4);
+							if (INSIDE[m.kind](lx, ly, hw, hh)) n++;
+						}
+					cover = n / 16;
+				} else {
+					const [lx, ly] = local(x + 0.5, y + 0.5);
+					const d = FAR[m.kind](lx, ly, hw, hh, inLayer);
+					if (!(soft > 0)) cover = clamp01(0.5 - d);
+					else if (m.kind === "split") cover = clamp01(0.5 - d / soft);
+					else cover = 1 - smoothstep(-soft / 2, soft / 2, d);
+					const wide = (s.strokeWidth ?? 0) * LINE * unit;
+					if (wide > 0) {
+						const stroke = clamp01(wide / 2 + 0.5 - Math.abs(d - ((ALIGN[s.strokeAlign] ?? 0) * wide) / 2));
+						const c = [1, 3, 5].map((i) => parseInt(s.strokeColor.slice(i, i + 2), 16) / 255);
+						for (let k = 0; k < 3; k++) line[k] = c[k] * stroke + line[k] * (1 - stroke);
+						line[3] = stroke + line[3] * (1 - stroke);
+					}
+				}
+				if (s.inverted) cover = 1 - cover;
+				if (at === 0) keep = m.mode === "subtract" ? 1 - cover : cover;
+				else if (m.mode === "subtract") keep *= 1 - cover;
+				else if (m.mode === "intersect") keep *= cover;
+				else keep = keep + cover - keep * cover;
+			});
+			const i = (y * p.width + x) * 4;
+			for (let c = 0; c < 4; c++) out.d[i + c] = line[c] + p.d[i + c] * keep * (1 - line[3]);
+		}
+	return out;
+});
+
+/** `f` on each colour of a picture, not multiplied by its opacity while `f` sees it. */
+function eachColor(p, f) {
+	const out = blank(p.width, p.height);
+	for (let i = 0; i < p.d.length; i += 4) {
+		const a = p.d[i + 3];
+		if (a <= 0) continue;
+		const c = f([p.d[i] / a, p.d[i + 1] / a, p.d[i + 2] / a]);
+		for (let k = 0; k < 3; k++) out.d[i + k] = clamp01(c[k]) * a;
+		out.d[i + 3] = a;
+	}
+	return out;
+}
+
+const table = readCube(cubeText(17));
+
+define({
+	// Each colour through its own curve, then through the one of all three.
+	curves: (p, s) => {
+		const all = curve(curvePoints(s.master));
+		const own = [s.red, s.green, s.blue].map((text) => curve(curvePoints(text)));
+		return eachColor(p, (c) => c.map((v, k) => all(clamp01(own[k](clamp01(v))))));
+	},
+	// The colour between the eight nearest points of the table, mixed with the picture by the strength.
+	lut: (p, s) =>
+		eachColor(p, (c) => {
+			const to = cubeLookup(table, c[0], c[1], c[2]);
+			return c.map((v, k) => v + (to[k] - v) * (s.strength / 100));
+		}),
+});
+
+// ---- The other effects ----
+
+const LUMA = [0.2126, 0.7152, 0.0722];
+const luma = (c) => c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2];
+
+/** A new picture of the size of `p`: `f` fills in the four numbers of each pixel. */
+function eachPixel(p, f) {
+	const out = blank(p.width, p.height);
+	const o = [0, 0, 0, 0];
+	for (let y = 0; y < p.height; y++)
+		for (let x = 0; x < p.width; x++) {
+			f(x, y, o, (y * p.width + x) * 4);
+			out.d.set(o, (y * p.width + x) * 4);
+		}
+	return out;
+}
+/** The colour of a picture at a share of its width and height. */
+const at = (p, u, v, o) => between(p, u * p.width, v * p.height, o);
+/** A place past a picture's edge, as the place in its mirror image. */
+const mirrored = (u) => 1 - Math.abs(1 - (Math.abs(u) - 2 * Math.floor(Math.abs(u) / 2)));
+
+define({
+	// Brightness doubles the light for each step of 100, temperature and tint move red, blue and green by a fifth
+	// at most; then contrast around the middle grey, then saturation around the luma.
+	"color-adjust": (p, s) =>
+		eachColor(p, (c) => {
+			const gain = 2 ** (s.brightness / 100);
+			const v = [c[0] * gain * (1 + 0.002 * s.temperature), c[1] * gain * (1 - 0.002 * s.tint), c[2] * gain * (1 - 0.002 * s.temperature)].map((x) => (x - 0.5) * (1 + s.contrast / 100) + 0.5);
+			const y = luma(v);
+			return v.map((x) => y + (x - y) * (1 + s.saturation / 100));
+		}),
+	"black-white": (p, s) =>
+		eachColor(p, (c) => {
+			const y = (luma(c) - 0.5) * (1 + s.contrast / 100) + 0.5;
+			return c.map((v) => v + (y - v) * (s.intensity / 100));
+		}),
+	vignette: (p, s) => {
+		const from = 0.5 - 0.45 * (s.size / 100);
+		return eachPixel(p, (x, y, o, i) => {
+			const keep = 1 - smoothstep(from, from + 0.45, Math.hypot((x + 0.5) / p.width - 0.5, (y + 0.5) / p.height - 0.5)) * (s.intensity / 100);
+			for (let c = 0; c < 3; c++) o[c] = p.d[i + c] * keep;
+			o[3] = p.d[i + 3];
+		});
+	},
+	// What is brighter than the threshold, blurred, laid on as "screen" does.
+	glow: (p, s, unit) => {
+		const th = s.threshold / 100;
+		const lit = eachPixel(p, (x, y, o, i) => {
+			const a = p.d[i + 3];
+			const over = a > 0 ? clamp01((luma([p.d[i] / a, p.d[i + 1] / a, p.d[i + 2] / a]) - th) / Math.max(1 - th, 1e-4)) : 0;
+			for (let c = 0; c < 4; c++) o[c] = p.d[i + c] * over;
+		});
+		const soft = blurredBy(lit, s.radius * unit);
+		return eachPixel(p, (x, y, o, i) => {
+			for (let c = 0; c < 4; c++) {
+				const b = Math.min(1, soft.d[i + c] * (s.intensity / 50));
+				o[c] = p.d[i + c] + b - p.d[i + c] * b;
+			}
+		});
+	},
+	// The picture plus its difference from itself blurred.
+	sharpen: (p, s, unit) => {
+		const soft = blurredBy(p, s.radius * unit);
+		return eachPixel(p, (x, y, o, i) => {
+			const a = p.d[i + 3];
+			const b = Math.max(soft.d[i + 3], 1e-4);
+			for (let c = 0; c < 3; c++) {
+				const v = a > 0 ? p.d[i + c] / a : 0;
+				o[c] = clamp01(v + (v - soft.d[i + c] / b) * (s.intensity / 50)) * a;
+			}
+			o[3] = a;
+		});
+	},
+	// Blocks from the middle of the picture, each in the mean colour of what it covers.
+	pixelate: (p, s, unit) => {
+		if (!(s.size > 1)) return p;
+		const block = s.size * unit;
+		// The mean along one line: of each stretch, by the share of each pixel that lies in it.
+		const means = (q, across) => {
+			const n = across ? q.width : q.height;
+			const out = blank(q.width, q.height);
+			const step = across ? 4 : q.width * 4;
+			for (let line = 0; line < (across ? q.height : q.width); line++) {
+				const first = across ? line * q.width * 4 : line * 4;
+				for (let b = Math.floor(-n / 2 / block); b * block < n / 2; b++) {
+					const lo = Math.max(0, n / 2 + b * block);
+					const hi = Math.min(n, n / 2 + (b + 1) * block);
+					const sum = [0, 0, 0, 0];
+					for (let i = Math.floor(lo); i < hi; i++) {
+						const share = Math.min(hi, i + 1) - Math.max(lo, i);
+						for (let c = 0; c < 4; c++) sum[c] += q.d[first + i * step + c] * share;
+					}
+					for (let i = Math.floor(lo); i < hi; i++) if (i + 0.5 >= lo && i + 0.5 < hi) for (let c = 0; c < 4; c++) out.d[first + i * step + c] = sum[c] / (hi - lo);
+				}
+			}
+			return out;
+		};
+		return means(means(p, true), false);
+	},
+	mirror: (p, s) => {
+		const k = s.position / 100;
+		return eachPixel(p, (x, y, o) => {
+			let u = (x + 0.5) / p.width;
+			let v = (y + 0.5) / p.height;
+			if ((s.side === "left" || s.side === "quarter") && u > k) u = 2 * k - u;
+			if (s.side === "right" && u < k) u = 2 * k - u;
+			if ((s.side === "top" || s.side === "quarter") && v > k) v = 2 * k - v;
+			if (s.side === "bottom" && v < k) v = 2 * k - v;
+			at(p, mirrored(u), mirrored(v), o);
+		});
+	},
+	// Red from one side, blue from the other, green from here.
+	"rgb-split": (p, s, unit) => {
+		const turn = (s.angle * Math.PI) / 180;
+		const dx = Math.cos(turn) * s.distance * unit;
+		const dy = Math.sin(turn) * s.distance * unit;
+		const r = [0, 0, 0, 0];
+		const b = [0, 0, 0, 0];
+		return eachPixel(p, (x, y, o, i) => {
+			between(p, x + 0.5 - dx, y + 0.5 - dy, r);
+			between(p, x + 0.5 + dx, y + 0.5 + dy, b);
+			o[0] = r[0];
+			o[1] = p.d[i + 1];
+			o[2] = b[2];
+			o[3] = Math.max(p.d[i + 3], r[3], b[3]);
+		});
+	},
+	// A part of the picture around a point, over all of it. It gets there slowly at both ends, in `ease` seconds.
+	zoom: (p, s, unit, seconds) => {
+		const most = Math.max(s.amount, 100) / 100;
+		const t = s.ease > 0 && seconds !== undefined && seconds !== null ? clamp01(seconds / s.ease) : 1;
+		const times = 1 + (most - 1) * t * t * (3 - 2 * t);
+		if (times <= 1) return p;
+		const cx = (s.centerX / 100) * (1 - 1 / times);
+		const cy = (s.centerY / 100) * (1 - 1 / times);
+		return eachPixel(p, (x, y, o) => between(p, (cx + (x + 0.5) / p.width / times) * p.width, (cy + (y + 0.5) / p.height / times) * p.height, o));
+	},
+});
+
+// ---- Transitions: A goes, B comes ----
+
+import { MEASURED } from "../../web/gpu/transitions.js";
+
+function mixOf(a, f) {
+	const out = blank(a.width, a.height);
+	const o = [0, 0, 0, 0];
+	for (let y = 0; y < a.height; y++)
+		for (let x = 0; x < a.width; x++) {
+			f((x + 0.5) / a.width, (y + 0.5) / a.height, o);
+			out.d.set(o, (y * a.width + x) * 4);
+		}
+	return out;
+}
+const lerp = (a, b, k, o) => {
+	for (let c = 0; c < 4; c++) o[c] = a[c] + (b[c] - a[c]) * k;
+};
+const A4 = [0, 0, 0, 0];
+const B4 = [0, 0, 0, 0];
+
+/** One point of the turning box: see the README. */
+function boxAt(a, b, u, v, share, o) {
+	const tall = a.height / a.width;
+	const turn = smoothstep(0, 1, share) * (Math.PI / 2);
+	const zoom = (MEASURED.cubeEye - 0.5) * (1 - MEASURED.cubeBack * share * (1 - share));
+	const sx = (u - 0.5) / zoom;
+	const sy = ((v - 0.5) * tall) / zoom;
+	o[0] = o[1] = o[2] = o[3] = 0;
+	for (let side = 0; side < 2; side++) {
+		const a0 = turn - Math.PI / 4 + ((side - 1) * Math.PI) / 2;
+		const cx = Math.SQRT1_2 * Math.sin(a0);
+		const cz = -Math.SQRT1_2 * Math.cos(a0);
+		const rx = Math.SQRT1_2 * Math.cos(a0) - cx;
+		const rz = Math.SQRT1_2 * Math.sin(a0) - cz;
+		const along = (sx * (MEASURED.cubeEye + cz) - cx) / (rx - sx * rz);
+		if (!(along >= 0 && along <= 1)) continue;
+		let up = (sy * (MEASURED.cubeEye + cz + along * rz)) / tall + 0.5;
+		if (up < 0) continue;
+		let glint = 1;
+		if (up > 1) {
+			const under = up - 1 - MEASURED.cubeFloor;
+			if (under < 0) continue;
+			up = 1 - under;
+			glint = MEASURED.cubeGlint * Math.max(0, 1 - MEASURED.cubeFade * under);
+		}
+		at(side ? a : b, along, up, o);
+		const shade = 0.5 + 0.5 * (side ? Math.cos(turn) : Math.sin(turn));
+		for (let c = 0; c < 3; c++) o[c] *= shade * glint;
+		o[3] *= glint;
+		return;
+	}
+}
+
+define({}, null, {
+	fade: (a, b, share) => mixOf(a, (u, v, o) => lerp(at(a, u, v, A4), at(b, u, v, B4), share, o)),
+	// An edge that travels the way the first two numbers say, as soft as the third.
+	wipe: (a, b, share, n) =>
+		mixOf(a, (u, v, o) => {
+			const soft = Math.max(n[2], 1e-5);
+			const edge = share * (1 + soft);
+			lerp(at(b, u, v, B4), at(a, u, v, A4), smoothstep(edge - soft, edge, (u - 0.5) * n[0] + (v - 0.5) * n[1] + 0.5), o);
+		}),
+	// A circle around the middle that reaches the corners: it opens on what comes or closes on what goes.
+	circle: (a, b, share, n) =>
+		mixOf(a, (u, v, o) => {
+			const far = Math.hypot((u - 0.5) * a.width, (v - 0.5) * a.height) / (0.5 * Math.hypot(a.width, a.height));
+			const soft = Math.max(n[1], 1e-5);
+			at(a, u, v, A4);
+			at(b, u, v, B4);
+			if (n[0] > 0.5) {
+				const edge = share * (1 + soft);
+				lerp(B4, A4, smoothstep(edge - soft, edge, far), o);
+			} else {
+				const edge = (1 - share) * (1 + soft);
+				lerp(A4, B4, smoothstep(edge - soft, edge, far), o);
+			}
+		}),
+	// A smear towards a point that travels from the left quarter to the right one, heaviest in its middle.
+	"cross-zoom": (a, b, share, n) => {
+		const reach = n[0] * Math.sin(share * Math.PI) ** 2;
+		const k = share < 0.5 ? 0.5 * 2 ** (20 * share - 10) : 1 - 0.5 * 2 ** (10 - 20 * share);
+		const taps = reach > 0 ? 96 : 1;
+		return mixOf(a, (u, v, o) => {
+			o[0] = o[1] = o[2] = o[3] = 0;
+			let weight = 0;
+			for (let i = 0; i < taps; i++) {
+				const t = (i + 0.5) / taps;
+				const w = taps === 1 ? 1 : 4 * (t - t * t);
+				const uu = u + (0.25 + 0.5 * share - u) * reach * t;
+				const vv = v + (0.5 - v) * reach * t;
+				at(a, uu, vv, A4);
+				at(b, uu, vv, B4);
+				for (let c = 0; c < 4; c++) o[c] += (A4[c] + (B4[c] - A4[c]) * k) * w;
+				weight += w;
+			}
+			for (let c = 0; c < 4; c++) o[c] /= weight;
+		});
+	},
+	// Blocks from the middle, largest half-way, in fifty steps of size.
+	pixelize: (a, b, share, n) => {
+		const block = n[0] * 0.2 * (Math.ceil(Math.min(share, 1 - share) * 50 - 1e-4) / 50) * Math.min(a.width, a.height);
+		const middle = (v, size) => (block > 1 ? ((Math.floor((v * size - size / 2) / block) + 0.5) * block + size / 2) / size : v);
+		return mixOf(a, (u, v, o) => lerp(at(a, middle(u, a.width), middle(v, a.height), A4), at(b, middle(u, b.width), middle(v, b.height), B4), share, o));
+	},
+	// Rings push the picture that goes; the one that comes fades in still.
+	ripple: (a, b, share, n) =>
+		mixOf(a, (u, v, o) => {
+			const far = Math.hypot((u - 0.5) * a.width, (v - 0.5) * a.height) / Math.min(a.width, a.height);
+			const push = (Math.sin(share * (MEASURED.rippleRings * far - MEASURED.rippleSpeed)) + 0.5) * n[0] * MEASURED.ripplePush;
+			lerp(at(a, mirrored(u + (u - 0.5) * push), mirrored(v + (v - 0.5) * push), A4), at(b, u, v, B4), smoothstep(0.2, 1, share), o);
+		}),
+	// A wipe that draws each picture smaller towards the middle, by as much as it is not there.
+	warp: (a, b, share, n) =>
+		mixOf(a, (u, v, o) => {
+			const soft = Math.max(n[2], 1e-5);
+			const edge = share * (1 + soft);
+			const t = smoothstep(edge - soft, edge, (u - 0.5) * n[0] + (v - 0.5) * n[1] + 0.5);
+			lerp(at(b, 0.5 + (u - 0.5) * (1 - t), 0.5 + (v - 0.5) * (1 - t), B4), at(a, 0.5 + (u - 0.5) * t, 0.5 + (v - 0.5) * t, A4), t, o);
+		}),
+	// The turning box, from sixteen points a pixel.
+	cube: (a, b, share) =>
+		mixOf(a, (u, v, o) => {
+			const sum = [0, 0, 0, 0];
+			for (let j = 0; j < 4; j++)
+				for (let i = 0; i < 4; i++) {
+					boxAt(a, b, u + ((i + 0.5) / 4 - 0.5) / a.width, v + ((j + 0.5) / 4 - 0.5) / a.height, share, A4);
+					for (let c = 0; c < 4; c++) sum[c] += A4[c] / 16;
+				}
+			for (let c = 0; c < 4; c++) o[c] = sum[c];
+		}),
+});
+
+// ---- The key ----
+
+const hex = (text) => [1, 3, 5].map((i) => parseInt(text.slice(i, i + 2), 16) / 255);
+/** Luma and the two colour differences of Rec. 709. */
+const ycc = (c) => {
+	const y = luma(c);
+	return [y, (c[2] - y) / 1.8556, (c[0] - y) / 1.5748];
+};
+
+define({
+	// What is far enough from the screen's colour stays: see the README for how far a colour is.
+	"green-screen": (p, s) => {
+		const screen = hex(s.color);
+		const k = ycc(screen);
+		const n = Math.max(k[1] * k[1] + k[2] * k[2], 1e-6);
+		return eachPixel(p, (x, y, o, i) => {
+			const a = p.d[i + 3];
+			o[0] = o[1] = o[2] = o[3] = 0;
+			if (a <= 0) return;
+			const c = [p.d[i] / a, p.d[i + 1] / a, p.d[i + 2] / a];
+			const q = ycc(c);
+			const along = (q[1] * k[1] + q[2] * k[2]) / n;
+			const across = (q[2] * k[1] - q[1] * k[2]) / n;
+			const far = KEY_GAIN * (1 - along + Math.sqrt(n) * (q[0] - k[0]) + Math.abs(across) / 2);
+			const stays = clamp01((far - s.similarity / KEY_BEGIN) / Math.max(s.softness / KEY_RAMP, 1e-4));
+			if (s.showMask) {
+				o[0] = o[1] = o[2] = stays * a;
+				o[3] = a;
+				return;
+			}
+			// Green no brighter than the brighter of red and blue, by the share of "spill".
+			const most = Math.max(c[0], c[2]);
+			c[1] = Math.min(c[1], c[1] + (most - c[1]) * (s.spill / 100));
+			for (let ch = 0; ch < 3; ch++) o[ch] = clamp01(c[ch]) * a * stays;
+			o[3] = a * stays;
+		});
+	},
+});

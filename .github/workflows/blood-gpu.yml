@@ -1,0 +1,60 @@
+name: Blood drawing
+
+# The WebGPU drawer (blood/web/gpu): compiles every shader, draws every case on a software graphics
+# card and compares it with the worked-out answers. The pictures are kept for a few days under "Artifacts".
+on:
+  workflow_dispatch:
+  push:
+    branches: [gpu-drawer]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-gpu-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: blood/check/gpu
+
+jobs:
+  draw:
+    name: draw every case
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SCRATCH: ${{ runner.temp }}/gpu
+      PLAYWRIGHT: ${{ runner.temp }}/driver/node_modules/playwright-core/index.mjs
+      CHROME_ARGS: --use-webgpu-adapter=swiftshader --enable-features=Vulkan --use-vulkan=swiftshader --enable-unsafe-swiftshader
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Install the browser driver
+        run: npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+
+      - name: Draw
+        run: |
+          mkdir -p "$SCRATCH"
+          set -o pipefail
+          for round in $(seq 1 20); do
+            node run.mjs draw 2>&1 | tee "$SCRATCH/draw.log"
+            if grep -q '\b0 left' "$SCRATCH/draw.log"; then exit 0; fi
+          done
+          exit 1
+
+      - name: Compare with the answers
+        if: always()
+        run: node compare.mjs --table | tee "$SCRATCH/table.txt"
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-gpu
+          path: ${{ runner.temp }}/gpu
+          retention-days: 3
+          if-no-files-found: ignore
