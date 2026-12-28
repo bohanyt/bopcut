@@ -37,6 +37,12 @@ A field of the wrong kind is refused by its name. A number or a switch in quotes
 
 Saving a frame and cutting a person out of it is JavaScript. For a video `scenes.cover` answers `{"needs":["picture"],"media":"rec","time":13,…}` and changes nothing. Send the same with `"picture":{"media":"m1","width":1920,"height":1080}`, and with a cutout `"subject":{"media":"m2","width":1920,"height":1080,"box":[0.3,0.1,0.6,1]}`: `box` is where the person is in it, as shares from the left and the top. A picture on the timeline is used as it is.
 
+## The tab of the cuts
+
+`scenes.panel`, `scenes.press` and `scenes.typed` are for the page (`contracts/features.md`, "A panel"), not for agents. In the bin: the cuts, with the open one marked; a copy, an empty one, the name; the size of the video; the cover at the playhead. Every press is the step of a message above, as a person's.
+
+A cover of a video needs its frame as a picture. The press answers what `scenes.cover` answers, `{"needs":["picture"],"media":"rec","time":13,…}`, and with it `"send"`: the message to send when the picture is there. It lacks only `"picture"`.
+
 ## Copies
 
 A copied cut keeps the ids of its clips and tracks, which count in their own scene: so links, templates and the names an agent gave stay right. The old editor gave them new ones. Keyframes get new ids, and settings that shared one go on sharing it. Compound and multicam clips get insides of their own, each once.
@@ -86,6 +92,7 @@ The letters and where they stand in 1920x1080 and 1080x1920 are as the first edi
 | A camera from a time on; where it stops, the one before comes back and it is said | "another camera shows from a time on…" |
 | The list of cuts can be read and sent again | "who shows when is one list…" |
 | A person's choice of camera stays | "an angle that a person chose stays…" |
+| The tab of the cuts: what it shows, and each press | `panel_tests` |
 | Names, order and sound of the cameras | "a camera gets a name, a place and a sound" |
 
 ## Not here

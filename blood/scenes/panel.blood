@@ -1,0 +1,236 @@
+/// The tab of the cuts, in the bin: which cuts the project has, how large the open one is, and its cover. A press is the
+/// step a message makes, as a person's.
+namespace scenes
+
+/// The parts of a panel, and the language of their labels.
+priv struct Sheet { rows: Vec<str>, id: bool }
+
+fn Sheet.say(sheet: Sheet, en: str, id: str) -> str { if sheet.id { id.clone() } else { en.clone() } }
+
+fn Sheet.put(mut sheet: Sheet, kind: str, key: str, label: str, move more: feature.Values) {
+    let v = feature.Values.new()
+    v.text("kind", kind)
+    v.text("key", key)
+    v.text("label", label)
+    let rest = more.done()
+    let first = v.done()
+    sheet.rows.push(if rest.is_empty() { first } else { "${first[0..first.len() - 1]},${rest[1..]}" })
+}
+
+fn Sheet.title(mut sheet: Sheet, key: str, en: str, id: str) {
+    let v = feature.Values.new()
+    v.text("side", "title")
+    let label = sheet.say(en, id)
+    sheet.put("text", key, label, move v)
+}
+
+fn Sheet.button(mut sheet: Sheet, key: str, label: str, side: str, on: bool) {
+    let v = feature.Values.new()
+    if !side.is_empty() { v.text("side", side) }
+    if !on { v.flag("on", false) }
+    sheet.put("button", key, label, move v)
+}
+
+fn Sheet.pixels(mut sheet: Sheet, key: str, label: str, now: f64) {
+    let v = feature.Values.new()
+    v.text("side", num(now))
+    v.number("least", SMALLEST)
+    v.number("most", LARGEST)
+    v.number("step", 2.0)
+    v.text("unit", "px")
+    sheet.put("number", key, label, move v)
+}
+
+priv fn in_indonesian(ask: std.json.DocNode) -> bool fails { No } { (field_text(ask, "lang")? ?? "en") == "id" }
+
+/// `scenes.panel`: the parts of the bin. A selected clip has nothing here.
+priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let sheet = Sheet { rows: [], id: in_indonesian(ask)? }
+    if (field_text(ask, "place")? ?? "bin") != "settings" {
+        let open_id = scene_named(ask, p, "scene")?
+        cut_parts(mut sheet, p, open_id)
+        if p.scene(open_id) is .Some(s) { if !s.is_compound() { frame_parts(mut sheet, p, s) } }
+    }
+    let v = feature.Values.new()
+    v.json("parts", "[${std.text.join(sheet.rows, ",")}]")
+    feature.says(v)
+}
+
+priv fn cut_parts(mut sheet: Sheet, p: project.Project, open_id: str) {
+    sheet.title("cuts", "Cuts of this project", "Potongan di proyek ini")
+    for s in p.scenes {
+        if s.is_compound() { continue }
+        sheet.button("open:${s.id}", if s.name.is_empty() { s.id.clone() } else { s.name.clone() }, if s.id == open_id { "now" } else { "" }, true)
+    }
+}
+
+priv fn frame_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
+    sheet.put("space", "made", "", feature.Values.new())
+    let copy = sheet.say("Copy this cut", "Salin potongan ini")
+    sheet.button("new", copy, "", true)
+    let blank = sheet.say("Empty cut", "Potongan kosong")
+    sheet.button("empty", blank, "", true)
+    if !s.is_main {
+        let gone = sheet.say("Delete this cut", "Hapus potongan ini")
+        sheet.button("delete", gone, "", true)
+    }
+    let name = feature.Values.new()
+    name.text("side", s.name)
+    let called = sheet.say("Name of this cut", "Nama potongan ini")
+    sheet.put("field", "name", called, move name)
+    sheet.title("size", "Size of the video", "Ukuran video")
+    let frame = frame_of(p, s)
+    for x in shapes() { sheet.button("size:${x.name}", x.name, if x.width == frame.width && x.height == frame.height { "now" } else { "" }, true) }
+    let wide = sheet.say("How wide", "Lebar")
+    sheet.pixels("width", wide, frame.width)
+    let high = sheet.say("How high", "Tinggi")
+    sheet.pixels("height", high, frame.height)
+    let has = s.tracks.main.clips.any({ c => c.content is .Video(_) | .Image(_) })
+    let fill_label = sheet.say("Fill the frame", "Penuhi layar")
+    sheet.button("fill", fill_label, "", has)
+    let whole = sheet.say("Show all of the picture", "Tampilkan seluruh gambar")
+    sheet.button("whole", whole, "", has)
+    sheet.title("cover", "Cover from the playhead", "Sampul dari playhead")
+    let make_it = sheet.say("Make a cover", "Buat sampul")
+    sheet.button("cover:same", make_it, "", true)
+    if frame.width * 9.0 != frame.height * 16.0 {
+        let lying = sheet.say("Make a wide cover", "Buat sampul lebar")
+        sheet.button("cover:16:9", lying, "", true)
+    }
+}
+
+/// A person's message about the cut `scene`.
+priv fn order_for(name: str, scene: str) -> feature.Values {
+    let v = feature.Values.new()
+    v.text("do", "scenes.$name")
+    v.text("scene", scene)
+    v.flag("person", true)
+    v
+}
+
+/// Does what the message says.
+priv fn again(p: project.Project, name: str, v: feature.Values) -> feature.Reply fails { No } {
+    let doc = std.json.Doc.parse(v.done()) catch { _bad => return .Unknown }
+    let done: feature.Reply = match name {
+        "open" => open(doc.root(), p)?,
+        "new" => make(doc.root(), p)?,
+        "size" => resize(doc.root(), p)?,
+        "rename" => rename(doc.root(), p)?,
+        "delete" => delete(doc.root(), p)?,
+        "fill" => fill(doc.root(), p)?,
+        "cover" => cover(doc.root(), p)?,
+        _ => .Unknown,
+    }
+    done
+}
+
+/// Nothing to change is no refusal here: the cut that is open already can be pressed.
+priv fn settled(move r: Result<feature.Reply, No>) -> feature.Reply fails { No } {
+    match move r {
+        .Ok(reply) => reply,
+        .Err(refused) => {
+            if refused.why != SAME { fail refused }
+            feature.says(feature.Values.new())
+        }
+    }
+}
+
+priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } { settled(try pressed(ask, p))? }
+priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { No } { settled(try written(ask, body, p))? }
+
+/// `scenes.press`: a button.
+priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let key = field_text(ask, "key")? ?? ""
+    let id = scene_named(ask, p, "scene")?
+    if key.starts_with("open:") {
+        let to = key[5..].clone()
+        if to == p.current_scene { fail no(SAME) }
+        return again(p, "open", order_for("open", to))?
+    }
+    if key.starts_with("size:") {
+        let v = order_for("size", id)
+        v.text("size", key[5..].clone())
+        return again(p, "size", v)?
+    }
+    if key.starts_with("cover:") { return cover_pressed(ask, p, id, key[6..].clone())? }
+    match key {
+        "new" | "empty" => {
+            let v = order_for("new", id)
+            v.text("from", id)
+            v.text("now", now_of(ask)?)
+            if key == "empty" { v.flag("empty", true) }
+            again(p, "new", v)?
+        }
+        "delete" => again(p, "delete", order_for("delete", id))?,
+        "fill" | "whole" => {
+            let v = order_for("fill", id)
+            if key == "whole" { v.flag("on", false) } else { v.json("sizes", sizes_json(ask)?) }
+            again(p, "fill", v)?
+        }
+        _ => .Unknown,
+    }
+}
+
+/// The sizes of the files the server knows (`wants.txt`), as `scenes.fill` takes them.
+priv fn sizes_json(ask: std.json.DocNode) -> str fails { No } {
+    let v = feature.Values.new()
+    if ask.get("files") is .Some(known) {
+        if known.is_array() {
+            let files = known.elems()
+            while files.next(known) is .Some(file) {
+                let width = field_number(file, "width")? ?? 0.0
+                let height = field_number(file, "height")? ?? 0.0
+                if width >= 1.0 && height >= 1.0 { v.json(field_text(file, "id")? ?? "", "[${num(width)},${num(height)}]") }
+            }
+        }
+    }
+    let out = v.done()
+    if out.is_empty() { fail no(if in_indonesian(ask)? { "Ukuran videonya belum diketahui." } else { "It is not known how large the video is." }) }
+    out
+}
+
+/// The cover at the playhead. Of a video the page has to save the frame first: the answer has the message to send
+/// then, as `"send"`, which lacks only `"picture"`.
+priv fn cover_pressed(ask: std.json.DocNode, p: project.Project, id: str, frame: str) -> feature.Reply fails { No } {
+    let v = order_for("cover", id)
+    v.number("at", tempo.Time { ticks: std.f64.round(field_number(ask, "at")? ?? 0.0).to_i64() }.to_seconds())
+    v.text("frame", frame)
+    v.text("now", now_of(ask)?)
+    let picked = field_texts(ask, "clips")?
+    if picked.len() == 1 { v.text("clip", picked[0]) }
+    let reply = again(p, "cover", v)?
+    match move reply {
+        .Says { values, .. } => {
+            let sent = v.done()
+            let end = "}"
+            .Says { values: "${values[0..values.len() - 1]},\"send\":${sent}${end}", text: "" }
+        }
+        other => other,
+    }
+}
+
+/// `scenes.typed`: the name of the cut, or how wide or high it is. The value follows the first line of the message.
+priv fn written(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { No } {
+    let key = field_text(ask, "key")? ?? ""
+    let id = scene_named(ask, p, "scene")?
+    let given = std.text.from_utf8_lossy(body)
+    let value = given.trim()
+    if value.is_empty() { fail no(SAME) }
+    if key == "name" {
+        let v = order_for("rename", id)
+        v.text("name", value)
+        return again(p, "rename", v)?
+    }
+    if key != "width" && key != "height" { return .Unknown }
+    let s = p.scene(id) ?? return .Unknown
+    let frame = frame_of(p, s)
+    let v = order_for("size", id)
+    if key == "width" {
+        v.text("width", value)
+        v.number("height", frame.height)
+    } else {
+        v.number("width", frame.width)
+        v.text("height", value)
+    }
+    again(p, "size", v)?
+}

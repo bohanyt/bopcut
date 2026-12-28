@@ -18,8 +18,10 @@ pub fn tabs(kind: Kind) -> Vec<Tab> {
         tab(.Bin, "looks", "Effects")
     ]
     if kind == .CapCut || kind == .Filmora { out.push(tab(.Bin, "transitions", "Transitions")) }
+    out.push(tab(.Bin, "scenes", "Scenes"))
     out.push(tab(.Bin, "setup", "Setup"))
     out.push(tab(.Settings, "properties", "Properties"))
+    out.push(tab(.Settings, "sound", "Sounds"))
     out
 }
 

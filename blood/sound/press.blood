@@ -1,0 +1,252 @@
+/// What a press in the Sounds tab does, and a value that is typed or chosen there. Each is the step a message makes, as a
+/// person's: agents leave alone what it sets.
+///
+/// What has to be heard first comes back as `"needs"`, with the message to send then as `"send"`: `README.md`.
+namespace sound
+
+/// The part of a key after its first word: "comp" of "on:comp".
+priv fn rest_after(key: str, first: str) -> Option<str> { if key.starts_with(first) && key.len() > first.len() { .Some(key[first.len()..].clone()) } else { .None } }
+
+/// The effect and the setting of a key such as "comp:threshold".
+priv fn knob_at(text: str) -> Option<(str, str)> {
+    let words = std.text.split(text, ":")
+    if words.len() != 2 || !USUAL.any({ x => x == words[0] }) { return .None }
+    .Some((words[0].clone(), words[1].clone()))
+}
+
+/// A message about these clips, as a person's.
+priv fn order_for(name: str, s: project.Scene, ids: Vec<str>) -> feature.Values {
+    let v = feature.Values.new()
+    v.text("do", "sound.$name")
+    v.text("scene", s.id)
+    v.json("clips", list_json(ids))
+    v.flag("person", true)
+    v
+}
+
+/// Does what the message says.
+priv fn again(p: project.Project, name: str, v: feature.Values) -> feature.Reply fails { No } {
+    let doc = std.json.Doc.parse(v.done()) catch { _bad => return .Unknown }
+    let done: feature.Reply = match name {
+        "set" => set(doc.root(), p)?,
+        "effect" => effect(doc.root(), p)?,
+        "order" => order(doc.root(), p)?,
+        "clear" => clear(doc.root(), p)?,
+        "copy" => copy(doc.root(), p)?,
+        "beats" => beats(doc.root(), p)?,
+        _ => .Unknown,
+    }
+    done
+}
+
+/// A step of a person that no message makes.
+priv fn persons_step(p: project.Project, label: str, move edits: Vec<project.Edit>) -> feature.Reply fails { No } {
+    if edits.is_empty() { fail no(SAME) }
+    let how = timeline.How { by: .Person, ..timeline.How.of(p) }
+    let all = timeline.with_looks(p, how, move edits)
+    .Does { label: label.clone(), edits: timeline.claimed(p, move all), values: "" }
+}
+
+/// Nothing to change is no refusal here: a slider can be let go where it was.
+priv fn settled(move r: Result<feature.Reply, No>) -> feature.Reply fails { No } {
+    match move r {
+        .Ok(reply) => reply,
+        .Err(refused) => {
+            if refused.why != SAME { fail refused }
+            feature.says(feature.Values.new())
+        }
+    }
+}
+
+/// The selected clips that can change.
+priv fn free_ones(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { No } {
+    let id = in_indonesian(ask)?
+    let ids = selected(ask, s)?
+    if ids.is_empty() { fail no(in_words("Select a clip with sound first.", id)) }
+    let free: Vec<str> = [x.clone() for x in ids if !is_locked(s, x)]
+    if free.is_empty() { fail no(in_words("It is locked. Unlock it first.", id)) }
+    free
+}
+
+/// Those of the clips that have the effect.
+priv fn having(s: project.Scene, ids: Vec<str>, effect: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in clips_of(s, ids) { if chain_of(c.params).contains(effect) { out.push(c.id.clone()) } }
+    out
+}
+
+priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } { settled(try pressed(ask, p))? }
+priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { No } { settled(try written(ask, body, p))? }
+
+/// `sound.press`: a button, a switch or a tile.
+priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let key = field_text(ask, "key")? ?? ""
+    if key.starts_with("file:") { return drop(ask, p)? }
+    let ids = free_ones(ask, s)?
+    let clips = clips_of(s, ids)
+    let c = clips[0].clone()
+    if rest_after(key, "loud:") is .Some(level) {
+        let v = order_for("normalize", s, ids)
+        v.text("to", level)
+        return needs("measured", ids, "", v)
+    }
+    if rest_after(key, "on:") is .Some(id) {
+        let v = order_for("effect", s, having(s, ids, id))
+        v.text("effect", id)
+        v.flag("on", is_off(c.params, id))
+        return again(p, "effect", v)?
+    }
+    if rest_after(key, "out:") is .Some(id) {
+        let v = order_for("effect", s, having(s, ids, id))
+        v.text("effect", id)
+        v.flag("remove", true)
+        return again(p, "effect", v)?
+    }
+    if rest_after(key, "flip:") is .Some(at) {
+        let (id, name) = knob_at(at) ?? return .Unknown
+        let e = effect_of(id)
+        let k = knob_named(e, name) ?? return .Unknown
+        let v = order_for("effect", s, having(s, ids, id))
+        v.text("effect", id)
+        v.flag(name, !(c.params.flag(e.knobs[k].key) ?? false))
+        return again(p, "effect", v)?
+    }
+    if rest_after(key, "up:") is .Some(id) { return shifted(p, s, clips, id, true)? }
+    if rest_after(key, "down:") is .Some(id) { return shifted(p, s, clips, id, false)? }
+    match key {
+        "muted" => {
+            let v = order_for("set", s, ids)
+            v.flag("muted", !clips.all({ one => is_muted(one) }))
+            again(p, "set", v)?
+        }
+        "clean" => {
+            // What the meter has to hear: the clip with its new effects.
+            let new = feature.Values.new()
+            for one in clips { new.json(one.id, params_json(cleaned(one.params))) }
+            needs("measured", ids, new.done(), order_for("clean", s, ids))
+        }
+        "clear" => again(p, "clear", order_for("clear", s, ids))?,
+        "copy" => {
+            let v = feature.Values.new()
+            v.text("scene", s.id)
+            v.text("from", c.id)
+            v.flag("person", true)
+            again(p, "copy", v)?
+        }
+        "findBeats" => needs("beats", [c.id.clone()], "", beats_order(s, c)),
+        "showBeats" => {
+            let found = beats_for(p, c) ?? return .Unknown
+            let v = beats_order(s, c)
+            v.flag("hidden", !found.hidden)
+            again(p, "beats", v)?
+        }
+        "forgetBeats" => {
+            let v = beats_order(s, c)
+            v.flag("off", true)
+            again(p, "beats", v)?
+        }
+        _ => .Unknown,
+    }
+}
+
+priv fn beats_order(s: project.Scene, c: project.Clip) -> feature.Values {
+    let v = feature.Values.new()
+    v.text("do", "sound.beats")
+    v.text("scene", s.id)
+    v.text("clip", c.id)
+    v.flag("person", true)
+    v
+}
+
+/// The page has to hear the clips first. `settings` are the ones to hear them with, when they are not their own.
+priv fn needs(what: str, ids: Vec<str>, settings: str, send: feature.Values) -> feature.Reply {
+    let v = feature.Values.new()
+    v.json("needs", list_json([what.clone()]))
+    v.json("clips", list_json(ids))
+    if !settings.is_empty() { v.json("settings", settings) }
+    v.json("send", send.done())
+    feature.says(v)
+}
+
+/// One effect a place earlier or later, on every clip that has the effects of the first in the same order.
+priv fn shifted(p: project.Project, s: project.Scene, clips: Vec<project.Clip>, id: str, up: bool) -> feature.Reply fails { No } {
+    let chain = chain_of(clips[0].params)
+    let at = chain.find_index({ x => x == id }) ?? return .Unknown
+    if (up && at == 0) || (!up && at + 1 == chain.len()) { fail no(SAME) }
+    let to = if up { at - 1 } else { at + 1 }
+    let new = chain.clone()
+    new[at] = chain[to].clone()
+    new[to] = id.clone()
+    let v = order_for("order", s, [c.id.clone() for c in clips if chain_of(c.params) == chain])
+    v.json("order", list_json(new))
+    again(p, "order", v)?
+}
+
+/// `sound.drop`: a sound of the bin on the timeline, at `"at"` in ticks. A press puts it at the playhead.
+priv fn drop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let id = in_indonesian(ask)?
+    let file = rest_after(field_text(ask, "key")? ?? "", "file:") ?? return .Unknown
+    let files = sound_files(ask, p)
+    let i = files.find_index({ f => f.id == file }) ?? fail no(in_words("This file is gone.", id))
+    if files[i].missing { fail no(in_words("This file is gone.", id)) }
+    let length = files[i].length ?? fail no(in_words("It is not known how long this file is.", id))
+    let start = tempo.Time { ticks: std.f64.round(field_number(ask, "at")? ?? 0.0).to_i64() }
+    let whole = tempo.Time.seconds(length)
+    let c = project.Clip { id: "", name: files[i].name.clone(), content: .Sound(file.clone()), start, duration: whole, source_duration: .Some(whole) }
+    let track = field_text(ask, "track")? ?? ""
+    let to: timeline.Where = .Auto
+    if s.track(track) is .Some(t) { if t.kind == .Audio && !t.locked { to = .On(track.clone()) } }
+    let ids = timeline.Ids.new("sound")
+    let how = timeline.How { by: .Person, ..timeline.How.of(p) }
+    let edits = timeline.add(s, how, mut ids, move c, to) catch { why => fail said(why, s) }
+    persons_step(p, "Add a sound", move edits)?
+}
+
+/// `sound.typed`: a slider or a choice. The value follows the first line of the message.
+priv fn written(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let key = field_text(ask, "key")? ?? ""
+    let given = std.text.from_utf8_lossy(body)
+    // Written with a comma, as in "3,5".
+    let value = given.trim().replace(",", ".")
+    let ids = free_ones(ask, s)?
+    if value.is_empty() { fail no(SAME) }
+    if key == "volume" { return at_volume(ask, p, s, clips_of(s, ids), value)? }
+    if key == "fadeIn" || key == "fadeOut" || key == "pitch" {
+        let v = order_for("set", s, ids)
+        v.text(key, value)
+        return again(p, "set", v)?
+    }
+    if key == "add" {
+        let v = order_for("effect", s, ids)
+        v.text("effect", value)
+        return again(p, "effect", v)?
+    }
+    if rest_after(key, "style:") is .Some(id) {
+        let v = order_for("effect", s, having(s, ids, id))
+        v.text("effect", id)
+        v.text("style", value)
+        return again(p, "effect", v)?
+    }
+    let at = rest_after(key, "set:") ?? return .Unknown
+    let (id, name) = knob_at(at) ?? return .Unknown
+    let v = order_for("effect", s, having(s, ids, id))
+    v.text("effect", id)
+    v.text(name, value)
+    again(p, "effect", v)?
+}
+
+/// Each clip at this volume. One with keys goes there with its loudest key, and the others along with it.
+priv fn at_volume(ask: std.json.DocNode, p: project.Project, s: project.Scene, clips: Vec<project.Clip>, value: str) -> feature.Reply fails { No } {
+    let line = feature.Values.new()
+    line.text("volume", value)
+    let doc = std.json.Doc.parse(line.done()) catch { _bad => return .Unknown }
+    let read = feature.number(doc.root(), "volume") catch { _wrong => .None }
+    let x = read ?? fail no(in_words("This is no number.", in_indonesian(ask)?))
+    let to = within(fine(x), QUIETEST, LOUDEST)
+    let edits: Vec<project.Edit> = []
+    for c in clips { edits.append_move(louder(s.id, c, to - level_of(c))) }
+    persons_step(p, "Volume", move edits)?
+}

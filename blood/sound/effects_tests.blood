@@ -160,6 +160,9 @@ test "a field of the wrong kind is refused by its name, and one in quotes counts
     assert send(mut c, "mute", r#"{"clip":"a","on":0}"#) == "\"on\" is true or false, as \"on\":true."
     assert send(mut c, "set", r#"{"clip":"a","volume":-3,"over":"yes"}"#) == "\"over\" is true or false, as \"over\":true."
     assert send(mut c, "set", r#"{"clip":"a","volume":-3,"person":"me"}"#) == "\"person\" is true or false, as \"person\":true."
+    for name in ["set", "effect"] {
+        assert send(mut c, name, r#"{"clip":"a","volume":-3,"effect":"gate","by":"person"}"#).starts_with("\"by\" is not read here. What a person does has \"person\":true;")
+    }
     assert send(mut c, "set", r#"{"clip":"a","volume":"loud"}"#).starts_with("\"volume\" is a number from -60 to 20 dB")
     assert send(mut c, "set", r#"{"clips":[1],"volume":-3}"#) == "\"clips\" is a list of texts, as \"clips\":[\"a1\",\"a2\"]."
     assert send(mut c, "effect", r#"{"clip":"a","effect":true}"#) == "\"effect\" is a text in quotes, as \"effect\":\"a1\"."

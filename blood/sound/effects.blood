@@ -2,7 +2,7 @@
 namespace sound
 
 /// The names a message of effects has beside the settings of the effect.
-priv const NOT_SETTINGS: [str; 14] = ["v", "do", "mode", "scene", "person", "over", "clip", "clips", "track", "effect", "style", "on", "remove", "ripple"]
+priv const NOT_SETTINGS: [str; 15] = ["v", "do", "mode", "scene", "person", "by", "over", "clip", "clips", "track", "effect", "style", "on", "remove", "ripple"]
 
 /// What a message changes: the settings of several clips, or those of one track.
 priv fn change_sound(ask: std.json.DocNode, p: project.Project, label: str, change: (mut project.Params) -> () fails E) -> feature.Reply fails { No, E } {

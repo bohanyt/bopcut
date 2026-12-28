@@ -1,0 +1,128 @@
+/// What the Sounds tab calls things, in English and in Indonesian. The names of effects, styles and kinds are those of
+/// `kinds.blood` with a capital letter; their settings have names here that say what is heard.
+namespace sound
+
+priv struct Word { en: str, id: str }
+priv fn word(en: str, id: str) -> Word { Word { en: en.clone(), id: id.clone() } }
+
+/// The text in the language of the page. One that is not in the table stays as it is.
+priv fn in_words(en: str, id: bool) -> str {
+    if !id { return en.clone() }
+    for one in words_known() { if one.en == en { return one.id.clone() } }
+    en.clone()
+}
+
+/// The name of an effect, a style or a kind, with a capital letter: "Podcast voice".
+priv fn name_in_words(name: str, id: bool) -> str { titled(in_words(name, id)) }
+
+priv fn titled(text: str) -> str {
+    if text.is_empty() { return "" }
+    "${text[0..1].upper()}${text[1..]}"
+}
+
+/// What a setting of an effect is called.
+priv fn knob_label(effect: str, knob: str) -> str {
+    match "$effect.$knob" {
+        "gate.threshold" => "Quiet is below",
+        "gate.reduction" | "deess.amount" => "Turned down by",
+        "gate.attack" => "Opens in",
+        "gate.hold" => "Stays open for",
+        "gate.release" => "Closes in",
+        "eq.lowCut" => "Cut the lows",
+        "eq.lowCutHz" => "Lows end at",
+        "eq.lowCutSlope" => "How steep the lows end",
+        "eq.lowHz" => "Bass is below",
+        "eq.lowDb" => "More or less bass",
+        "eq.mid1Hz" => "Low middle at",
+        "eq.mid1Db" => "Low middle",
+        "eq.mid1Q" => "How narrow the low middle",
+        "eq.mid2Hz" => "The middle at",
+        "eq.mid2Db" => "The middle",
+        "eq.mid2Q" => "How narrow the middle",
+        "eq.mid3Hz" => "High middle at",
+        "eq.mid3Db" => "High middle",
+        "eq.mid3Q" => "How narrow the high middle",
+        "eq.highHz" => "Treble is above",
+        "eq.highDb" => "More or less treble",
+        "eq.highCut" => "Cut the highs",
+        "eq.highCutHz" => "Highs end at",
+        "eq.highCutSlope" => "How steep the highs end",
+        "comp.kind" => "How it works",
+        "comp.all" => "All ratios at once",
+        "comp.threshold" => "Loud is above",
+        "comp.ratio" => "How much",
+        "comp.attack" => "Works after",
+        "comp.release" | "limit.release" => "Lets go after",
+        "comp.knee" => "Soft start",
+        "comp.makeup" | "sat.output" => "Louder after it",
+        "comp.autoMakeup" => "Finds that by itself",
+        "sat.kind" => "How it sounds",
+        "sat.drive" => "How hard",
+        "sat.tone" => "Dark or bright",
+        "sat.mix" | "rev.mix" => "How much of it",
+        "deess.frequency" => "The s is at",
+        "deess.threshold" => "Loud s is above",
+        "fx.kind" => "Which voice",
+        "fx.amount" => "How strong",
+        "rev.kind" => "Which room",
+        "rev.decay" => "Gone after",
+        "rev.size" => "How large",
+        "rev.tone" => "Soft walls or tiles",
+        "rev.preDelay" => "Starts after",
+        "limit.ceiling" => "Never louder than",
+        _ => knob.clone(),
+    }
+}
+
+/// The unit a setting counts in: `says` begins with it.
+priv fn unit_of(says: str) -> str {
+    let first = std.text.split(says, " ")[0].replace(",", "")
+    match first { "dB" | "Hz" | "ms" | "%" => first.clone(), "seconds" => "s", _ => "" }
+}
+
+priv fn words_known() -> Vec<Word> {
+    [
+        word("No sounds yet. Drop a file here.", "Belum ada suara. Taruh file di sini."), word("off", "mati")
+        word("Volume", "Volume"), word("No sound", "Tanpa suara"), word("Fade in", "Masuk pelan"), word("Fade out", "Keluar pelan")
+        word("Pitch", "Tinggi nada"), word("Loudness", "Keras suara"), word("Clean voice", "Jernihkan suara")
+        word("As loud as a voice", "Sekeras suara orang"), word("As loud as music", "Sekeras musik")
+        word("Effects", "Efek"), word("On", "Nyala"), word("Style", "Gaya"), word("Earlier", "Lebih awal"), word("Later", "Lebih akhir")
+        word("Take out", "Buang"), word("Add an effect", "Tambah efek"), word("Take out all effects", "Buang semua efek")
+        word("Use on the track's other clips", "Pakai di klip lain di trek ini")
+        word("Beats", "Ketukan"), word("Find the beats", "Cari ketukan"), word("Show the beats", "Tampilkan ketukan"), word("Forget the beats", "Hapus ketukan")
+        // What went wrong.
+        word("Select a clip with sound first.", "Pilih klip yang ada suaranya dulu."), word("It is locked. Unlock it first.", "Klipnya terkunci. Buka kuncinya dulu.")
+        word("This file is gone.", "File ini tidak ada."), word("It is not known how long this file is.", "Panjang file ini belum diketahui.")
+        word("This is no number.", "Ini bukan angka.")
+        // Effects, as `kinds.blood` has them.
+        word("gate", "Gate"), word("equalizer", "Equalizer"), word("compressor", "Kompresor"), word("saturation", "Saturasi")
+        word("de-esser", "De-esser"), word("reverb", "Reverb"), word("limiter", "Limiter")
+        word("muffled", "Teredam"), word("echo", "Gema"), word("radio", "Radio"), word("robot", "Robot")
+        // Styles.
+        word("soften the room", "Redam suara ruangan"), word("silence between words", "Hening di antara kata")
+        word("flat", "Datar"), word("clear voice", "Suara jernih"), word("podcast", "Podcast"), word("warm", "Hangat"), word("less mud", "Kurangi gumam")
+        word("telephone", "Telepon"), word("old radio", "Radio lama"), word("podcast voice", "Suara podcast")
+        word("smooth voice-over", "Voice-over halus"), word("catch sudden shouts", "Tahan teriakan mendadak"), word("only peaks", "Hanya puncaknya")
+        word("warm voice", "Suara hangat"), word("tape glue", "Rekat seperti pita"), word("crunchy", "Garing"), word("lo-fi", "Lo-fi")
+        word("gentle", "Lembut"), word("strong", "Kuat"), word("small room", "Ruangan kecil"), word("bathroom", "Kamar mandi")
+        word("vocal plate", "Plate vokal"), word("concert hall", "Gedung konser"), word("cathedral", "Katedral")
+        // Kinds.
+        word("clean", "Bersih"), word("punchy", "Cepat"), word("smooth", "Halus"), word("tape", "Pita"), word("tube", "Tabung"), word("hard", "Keras")
+        word("room", "Ruangan"), word("hall", "Aula"), word("plate", "Plate")
+        // Settings.
+        word("Quiet is below", "Pelan itu di bawah"), word("Turned down by", "Dikecilkan"), word("Opens in", "Terbuka dalam"), word("Stays open for", "Tetap terbuka")
+        word("Closes in", "Tertutup dalam"), word("Cut the lows", "Potong nada rendah"), word("Lows end at", "Nada rendah berakhir di")
+        word("How steep the lows end", "Securam apa nada rendah berakhir"), word("Bass is below", "Bass itu di bawah"), word("More or less bass", "Tambah atau kurangi bass")
+        word("Low middle at", "Tengah bawah di"), word("Low middle", "Tengah bawah"), word("How narrow the low middle", "Sempitnya tengah bawah")
+        word("The middle at", "Tengah di"), word("The middle", "Tengah"), word("How narrow the middle", "Sempitnya tengah")
+        word("High middle at", "Tengah atas di"), word("High middle", "Tengah atas"), word("How narrow the high middle", "Sempitnya tengah atas")
+        word("Treble is above", "Treble itu di atas"), word("More or less treble", "Tambah atau kurangi treble"), word("Cut the highs", "Potong nada tinggi")
+        word("Highs end at", "Nada tinggi berakhir di"), word("How steep the highs end", "Securam apa nada tinggi berakhir")
+        word("How it works", "Cara kerjanya"), word("All ratios at once", "Semua rasio sekaligus"), word("Loud is above", "Keras itu di atas"), word("How much", "Seberapa banyak")
+        word("Works after", "Bekerja setelah"), word("Lets go after", "Lepas setelah"), word("Soft start", "Mulai halus"), word("Louder after it", "Dikeraskan setelahnya")
+        word("Finds that by itself", "Hitung sendiri"), word("How it sounds", "Bunyinya"), word("How hard", "Sekeras apa"), word("Dark or bright", "Gelap atau terang")
+        word("How much of it", "Seberapa terasa"), word("The s is at", "Huruf s di"), word("Loud s is above", "S keras itu di atas"), word("Which voice", "Suara apa")
+        word("How strong", "Seberapa kuat"), word("Which room", "Ruangan apa"), word("Gone after", "Hilang setelah"), word("How large", "Sebesar apa")
+        word("Soft walls or tiles", "Dinding empuk atau keramik"), word("Starts after", "Mulai setelah"), word("Never louder than", "Tidak lebih keras dari")
+    ]
+}
