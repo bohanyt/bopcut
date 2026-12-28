@@ -55,7 +55,7 @@ test("the guide of a short is a list that runs from its first line to its last",
 	}
 	const read = (await agents.tool("read")).text;
 	t.diagnostic(read);
-	assert.match(read, /take video 0-6 of take-1 from 95 fills the frame/);
+	assert.match(read, /take video 0-6 of take-1 from 95 scale [\d.]+ fills the frame/);
 	assert.match(read, /song audio 0-23\.5 of song/);
 	const check = await agents.tool("check");
 	assert.equal(check.problems, 0, check.text);

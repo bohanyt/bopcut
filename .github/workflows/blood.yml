@@ -177,18 +177,6 @@ jobs:
           git show FETCH_HEAD:docs/behaviour.md > "$RUNNER_TEMP/behaviour.md"
           node check/behaviour.mjs "$RUNNER_TEMP/behaviour.md"
 
-      - name: Numbers of the held camera
-        run: |
-          git show FETCH_HEAD:apps/web/src/rendering/held.ts > "$RUNNER_TEMP/held.ts"
-          npx --yes tsx check/held-samples.mjs "$RUNNER_TEMP/held.ts" "$RUNNER_TEMP/held.json"
-
-      - name: Keep the numbers
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: held
-          path: ${{ runner.temp }}/held.json
-          retention-days: 1
-
   tests:
     name: native tests (${{ matrix.name }})
     runs-on: ubuntu-24.04

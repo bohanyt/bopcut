@@ -6,7 +6,7 @@
 
 | Row | Package | Held by |
 |---|---|---|
-| A camera held by hand (#2293) | picture, animation, model, server | open: `picture` moves a flat clip and reads the curve; `animation` takes `held` in a message; the 3D agent turns a camera of a scene; the server measures a video |
+| A camera held by hand (#2293) | picture, animation, server | `picture/held_tests.blood` "hands that are calm, that walk and run, and a jolt"; `picture/held_tests.blood` "a movement measured from a video goes through its moments and round again"; `picture/held_tests.blood` "the camera of a 3D scene says where it is turned, and not its curve"; `picture/hand_clip_tests.blood` "a clip goes the other way in the picture than the camera turns"; `picture/hand_clip_tests.blood` "a held clip sways on top of its own place, and a clip at strength 0 stays". Open: `animation` takes `held` in a message; the server measures a video |
 | A hit (`make_animation`, `act`) | model | open: the 3D agent |
 | A light of one's own (`make_animation`) | model | open: the 3D agent |
 | Wet floors in a 3D scene | the drawer of 3D | open: the 3D agent |
