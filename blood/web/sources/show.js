@@ -4,12 +4,19 @@ import { Reader, Room } from "../frame/read.js";
 import { Player } from "../player/player.js";
 import { exportFilm } from "./export.js";
 import { savedFrame } from "./frame.js";
+import { exportGif } from "./gif.js";
+import { leveled } from "./level.js";
 import { Quality } from "./quality.js";
 import { Mix } from "./sound.js";
 import { Sources } from "./sources.js";
+import { openTarget } from "./target.js";
+import { exportSound } from "./wav.js";
 
 export { openFilm } from "./film.js";
 export { QUALITIES } from "./quality.js";
+
+/** What `export` can write: its setting `as`. */
+export const FORMATS = ["mp4", "webm", "wav", "gif"];
 
 /** A second, in the ticks of the timeline. */
 const SECOND = 120000;
@@ -407,28 +414,49 @@ export class Show {
 		}
 	}
 
-	/** Writes the film as an MP4: see README.md. */
-	async export({ film = this.#film, from = 0, to = film.seconds, width = film.width, height = film.height, fps = film.fps, sound = true, ...rest } = {}) {
+	/** Writes the film, or its sound alone, as one of the `FORMATS`: see README.md. */
+	async export({ as = "mp4", film = this.#film, from = 0, to = film.seconds, width = film.width, height = film.height, fps = film.fps, sound = true, loudness = null, ceiling = null, signal = null, progress = null, ...rest } = {}) {
+		if (!FORMATS.includes(as)) throw Error(`A film is exported as ${FORMATS.join(", ")}, not as "${as}".`);
 		if (!(to > from)) throw Error("There is nothing to export: the film is empty there.");
-		const exact = new Exact(this.#device, film, { width, height, address: this.#address, space: this.#space, photoBytes: this.#photoBytes });
-		const sounds = sound ? soundsOf(film) : null;
-		const mix = sound ? new Mix({ address: this.#address, sounds }) : null;
+		const seconds = to - from;
+		const exact = as === "wav" ? null : new Exact(this.#device, film, { width, height, address: this.#address, space: this.#space, photoBytes: this.#photoBytes });
+		const isHeard = as === "wav" || (sound && as !== "gif");
+		const sounds = isHeard ? soundsOf(film) : null;
+		const mix = isHeard ? new Mix({ address: this.#address, sounds }) : null;
+		const notes = [];
 		try {
-			const made = await exportFilm({
+			let heard = mix && { rate: mix.rate, render: (start, end, more) => mix.render(from + start, from + end, more) };
+			// Listening to all of it first is half the work of a sound, and little of that of a film.
+			let done = 0;
+			const share = as === "wav" ? 0.5 : 0.1;
+			if (heard && (loudness !== null || ceiling !== null)) {
+				try {
+					heard = await leveled(heard, { seconds, loudness, ceiling: ceiling ?? undefined, signal, notes, progress: (part) => progress?.((done = share) * part) });
+				} catch (e) {
+					// The file was not begun, but it is over for it all the same.
+					await (await openTarget(rest)).giveUp(e);
+					throw e;
+				}
+			}
+			const settings = {
 				...rest,
 				width,
 				height,
 				fps,
-				seconds: to - from,
+				seconds,
+				signal,
+				progress: progress && ((part) => progress(done + (1 - done) * part)),
 				// Of the canvas a VideoFrame is made on the card: nothing is copied out and in again.
-				picture: async (seconds) => new VideoFrame(await exact.draw(from + seconds), { timestamp: 0, alpha: "discard" }),
-				mix: mix && { rate: mix.rate, render: (start, end, more) => mix.render(from + start, from + end, more) },
-			});
-			made.times = { ...exact.times, ...made.times };
-			made.notes = [...made.notes.map((problem) => ({ name: "", problem })), ...exact.sources.notes, ...(mix?.notes ?? [])];
+				picture: async (at) => new VideoFrame(await exact.draw(from + at), { timestamp: 0, alpha: "discard" }),
+				mix: heard,
+			};
+			const made = await (as === "wav" ? exportSound(settings) : as === "gif" ? exportGif(settings) : exportFilm({ ...settings, as }));
+			made.level = heard?.level ?? null;
+			made.times = { ...exact?.times, ...made.times };
+			made.notes = [...[...made.notes, ...notes].map((problem) => ({ name: "", problem })), ...(exact?.sources.notes ?? []), ...(mix?.notes ?? [])];
 			return made;
 		} finally {
-			exact.close();
+			exact?.close();
 			mix?.close();
 			sounds?.close();
 		}

@@ -11,7 +11,10 @@ Plain modules, no build step. A page needs `show.js` only.
 | `pictures.js`, `video.js` | pictures, moving pictures, stickers; frames of videos by time |
 | `sound.js` | `Mix`: the sounds, played or mixed without a loudspeaker, through the effects of `web/sound` |
 | `files.js` | reads a file in parts, all of them from one version of it |
-| `export.js` | `exportFilm`: pictures and a mix as an MP4 |
+| `export.js` | `exportFilm`: pictures and a mix as an MP4 or a WebM |
+| `gif.js`, `gif-write.js`, `gif-worker.js` | `exportGif`: pictures as a GIF, packed in a worker |
+| `wav.js`, `level.js` | `exportSound`: the mix alone; `leveled`: a mix as loud as it is asked for, with a limiter |
+| `target.js` | Where an export writes: a file, a stream or the memory, and never half of it |
 | `frame.js`, `quality.js` | a moment as a file; how many pixels the preview draws |
 
 ## Use
@@ -69,15 +72,18 @@ const made = await show.export({ file, signal: stop.signal, progress, film: open
 
 | field | is |
 |---|---|
+| `as` | `"mp4"`, else `"webm"`, `"wav"` (the sound alone, 16 bits, to the sample) or `"gif"` (without sound): the list `FORMATS` of `show.js` |
 | `film` | The film to write. **Give one that does not change**, opened from the saved text; else the one that is shown, and every edit goes into it |
 | `file` or `writable` | A file handle or a stream. Without either `made.bytes` is the whole film: for short ones |
 | `width`, `height`, `fps` | Else those of the film |
 | `from`, `to` | Seconds. Else all of it |
 | `sound` | `false` for a film without sound |
 | `bitrate`, `soundBitrate` | Bits a second |
+| `loudness`, `ceiling` | LUFS, such as -14, and the highest true peak in dB, -1 unless given. The mix is heard once, then gets one gain, and a limiter where that goes over the ceiling. `ceiling` alone only limits. Not for a GIF |
+| `colors`, `loop` | For a GIF: `"smaller"`, one table of 255 colours for all pictures, or `"better"`, one for each; and whether it begins again, `true` unless given. Give it a small `width` and `height` too |
 | `progress(share)`, `signal` | How far, 0 to 1; an `AbortSignal` that stops it |
 
-It answers `{ bytes, type, size, frames, seconds, picture, sound, times, notes }`; `times` are the milliseconds each part took. The preview can go on meanwhile. Stopped, failed or with the page closed there is no file, and a file that was there before stays as it was. An export that is stopped is over within a second or so: it waits for the piece of sound at hand. A `writable` of your own is closed only when the film is whole, and aborted otherwise: a server keeps it under another name until it is closed.
+It answers `{ bytes, type, size, frames, seconds, picture, sound, level, times, notes }`; `level` is `{ was, gain, lufs, peak }` when a loudness or a ceiling was asked for; `times` are the milliseconds each part took. The preview can go on meanwhile. Stopped, failed or with the page closed there is no file, and a file that was there before stays as it was. An export that is stopped is over within a second or so: it waits for the piece of sound at hand. A `writable` of your own is closed only when the film is whole, and aborted otherwise: a server keeps it under another name until it is closed.
 
 H.264 and AAC where the browser has them. Else the next best, and `notes` says so: Chrome on Linux has no AAC and writes Opus.
 
@@ -179,6 +185,7 @@ A page has one `GPUDevice` for everything that draws: give it to each `Show` wit
 
 In [`blood/check/sources`](../../check/sources), all in Chrome with made-up media, by the workflow `blood-sources`: texts, pictures and shapes, video, sound, export, and with real projects through the real module
 
+- `formats`: each kind of file read again by the browser and by ffmpeg, the colours of a GIF, how loud a film is, the limiter
 - `show`: played, stopped, changed, written to a file; boxes, and a 3D scene with a made-up drawer
 - `letgo`: what is stopped, closed, changed or broken while something is on its way
 - `server`: the files come from [`blood/server`](../../server), and one changes while it is open
