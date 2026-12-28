@@ -90,6 +90,9 @@ test "no message stops the module" {
         r#"{"clip":"title","turn":5}"#, r#"{"scene":"nowhere"}"#, r#"{"scene":"stage","clips":[]}"#, r#"{"clips":["bg","robot","title"],"ground":true}"#, r#"{"media":"","start":1e300}"#, r#"{"clip":"ann","file":{"parts":7}}"#,
         r#"{"clip":"ann","parts":{"":{"turn":1}}}"#, r#"{"clip":"ann","pose":"","still":"x"}"#, r#"{"scene":"stage","light":"","aim":[1,2]}"#, r#"{"scene":"stage","look":"stage-camera","lens":1e9}"#,
         r#"{"clip":"ann","move":"walk","to":{"x":1e300},"at":4.99}"#, r#"{"clip":"ann","move":"talk","words":[[1],{"start":2}],"voice":"ann"}"#, r#"{"scene":"stage","shot":"two","at":4.999,"via":"sweep"}"#, r#"{"clip":"ann","when":[1]}"#,
-        r#"{"scene":"stage","actions":[7,{"who":"ann","do":"nod"}],"acted":{"ann":{"x":[]}}}"#, r#"{"name":"x","library":{"poses":{"x":7},"lights":[]}}"#, r#"{"clip":"ann","hand":"","part":"","on":true,"at":5,"pop":true}"#]
+        r#"{"scene":"stage","actions":[7,{"who":"ann","do":"nod"}],"acted":{"ann":{"x":[]}}}"#, r#"{"name":"x","library":{"poses":{"x":7},"lights":[]}}"#, r#"{"clip":"ann","hand":"","part":"","on":true,"at":5,"pop":true}"#,
+        r#"{"scene":"stage","shot":"hand","on":["ann","ann"],"at":4.999,"points":{"ann.ForearmR":[[0,1,2]]}}"#, r#"{"scene":"stage","shot":"hand","on":"ann","at":4.999,"points":{"ann.ForearmR":[[9,1e5,2,3],[9,1,2,3]]},"via":"cut","move":"jolt"}"#, r#"{"scene":"stage","shot":"inside","on":["ann","ann"],"at":0}"#,
+        r#"{"scene":"stage","held":{"like":7}}"#, r#"{"scene":"stage","held":[1],"curve":7}"#, r#"{"scene":"stage","photo":"","media":[7,{"id":7}]}"#, r##"{"scene":"stage","preset":"night","edge":"#ffffff","strength":3,"name":" "}"##,
+        r#"{"scene":"stage","actions":[{"who":"ann","do":"hit","at":"car","when":3,"text":"é","sound":"x"}],"acted":{"ann":{"part.Head.rotationX":[[1,0]]}}}"#]
     for name in names { for line in lines { assert !send(mut c, name, line).starts_with("project: ") } }
 }

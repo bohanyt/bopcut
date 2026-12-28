@@ -46,3 +46,34 @@ test "a saved pose and saved lights come back by their names" {
     assert send_kept(mut c, mut library, "pose", r#"{"clip":"ann","pose":"proud"}"#).starts_with("There is no pose \"proud\".")
     assert send_kept(mut c, mut library, "save", r#"{"clip":"ann","name":"wave"}"#) == "\"wave\" is a pose there is already. Send another \"name\"."
 }
+
+test "a hit lands on a picture, and brings a word over the head and a sound that begin right there" {
+    let c = two_of_them()
+    let line = r#"{"scene":"stage","media":[{"id":"m-thud","name":"thud.wav","seconds":0.4}],"actions":[{"who":"ann","do":"hit","at":"Ben","when":2.01,"text":"BAM","sound":"thud.wav"}]}"#
+    let said = send(mut c, "act", line)
+    assert said.contains(r#"{"who":"ann","do":"hit","at":"ben","when":2,"text":"BAM","sound":"m-thud"}"#) && said.contains("\"people\":[\"ann\",\"ben\"]")
+    assert clip(c, "stage-hit-1").id == ""
+    let full = "${line[0..line.len() - 1]},\"acted\":{\"ann\":{\"part.ArmR.rotationX\":[[1.75,0],[2,-80]]},\"ben\":{\"transform.positionX\":[[2.067,300],[2.367,505]]}}}"
+    assert send(mut c, "act", full).contains("\"keyframes\":4")
+    let word = clip(c, "stage-hit-1")
+    assert word.start == seconds(2.0) && word.duration == seconds(0.6) && word.params.text("content") == .Some("BAM") && word.params.flag("transform.faceCamera") == .Some(true)
+    assert keys(c, "stage-hit-1", "transform.scaleX") == "0=1.5 0.067=1" && keys(c, "stage-hit-1", "transform.scaleY") == "0=1.5 0.067=1"
+    // Just over the head of the one who is hit, who is 1.9 tall.
+    assert number(c, "stage-hit-1", "transform.positionX") == 300.0 && std.f64.abs(number(c, "stage-hit-1", "transform.positionY") - (373.0 - 2.2 * 1080.0 / CANVAS_UNITS)) < 0.01
+    let thud = clip(c, "stage-hit-1-sound")
+    assert thud.start == seconds(2.0) && thud.duration == seconds(0.4) && thud.content is .Sound(_)
+    // Acting again without it takes both away.
+    let _ = send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"nod","when":1}],"acted":{"ann":{"part.Head.rotationX":[[1,0],[1.2,16]]}}}"#)
+    assert clip(c, "stage-hit-1").id == "" && clip(c, "stage-hit-1-sound").id == ""
+}
+
+test "a hit needs time before and after it, and says what it takes" {
+    let c = two_of_them()
+    assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"hit"}]}"#).contains(r#""at":"ben","when":0.5"#)
+    assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"hit","when":0.3}]}"#).starts_with("actions[0]: a hit needs 0.5 s before it lands")
+    assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"hit","when":4.9}]}"#).starts_with("actions[0]: the scene ends at 5 s, and a hit needs 0.25 s after it lands.")
+    assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"wave","text":"BAM"}]}"#).starts_with("actions[0]: \"text\" is for \"do\":\"hit\"")
+    assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"hit","when":1,"text":""}]}"#).starts_with("actions[0]: \"text\" is a word or two")
+    assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"hit","at":"tree","when":1}]}"#).starts_with("actions[0]: there is no \"tree\" in this scene to hit.")
+    assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"hit","at":"ann","when":1}]}"#).starts_with("actions[0]: \"at\" is who gets hit")
+}

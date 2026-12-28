@@ -1,7 +1,7 @@
 /// Shots: where the camera of a scene stands to show somebody or something, named as people name it.
 namespace model
 
-priv const SHOTS: str = "far, wide, two, close, face, over-shoulder, thing, detail"
+priv const SHOTS: str = "far, wide, two, close, face, over-shoulder, thing, detail, hand, inside"
 
 /// Where a clip stands and what room it takes, in pixels: `top` and `bottom` with y down.
 priv struct Body { id: str, x: f64, z: f64, top: f64, bottom: f64, wide: f64, turn: f64, person: bool }
@@ -99,13 +99,18 @@ priv fn view_of(shot: str, bodies: Vec<Body>, frame: project.Size, lens: f64, si
         }
         _ => v.distance = away_for(frame, lens, tall, wide, 0.74, 0.86),
     }
+    over_ground(v, frame, ground, angle)
+}
+
+/// The view from the height the angle says, never from under the ground.
+priv fn over_ground(from: View, frame: project.Size, ground: f64, angle: str) -> View {
+    let v = from
     if angle == "low" { v.up = -12.0 }
     if angle == "high" { v.up = 32.0 }
-    // It never goes under the ground.
     let reach = v.distance * unit_of(frame)
     let least = (v.y - (ground - 0.12 * unit_of(frame))) / reach
     if least > -1.0 && std.f64.sin(v.up * std.f64.PI / 180.0) < least { v.up = std.f64.min(std.f64.asin(std.f64.min(least, 0.99)) * 180.0 / std.f64.PI, 80.0) }
-    View { x: animation_round(v.x), y: animation_round(v.y), z: animation_round(v.z), orbit: animation_round(v.orbit), up: animation_round(v.up), distance: animation_round(v.distance), lens }
+    View { x: animation_round(v.x), y: animation_round(v.y), z: animation_round(v.z), orbit: animation_round(v.orbit), up: animation_round(v.up), distance: animation_round(v.distance), lens: v.lens }
 }
 
 /// In front of somebody, a little to the side the camera is on.
@@ -153,7 +158,7 @@ priv fn seen_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, sho
 
 /// A shot from a moment on: a cut to a camera of its own, or with "via" the same camera going there.
 priv fn shot(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
-    check_names(ask, "shot on at move by lens angle via")?
+    check_names(ask, "shot on hand at move by lens angle via")?
     let id = room_of(ask, p, "shot")?
     let s = p.scene(id) ?? fail animation.stop(animation.NO_SCENE)
     let name = animation.field_text(ask, "shot")? ?? ""
@@ -165,7 +170,17 @@ priv fn shot(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let angle = animation.field_text(ask, "angle")? ?? "level"
     if !["level", "low", "high"].any({ x => x == angle }) { fail animation.stop("\"angle\" is level, low or high.") }
     let travels = animation.field_text(ask, "move")? ?? "still"
-    let bodies = seen_in(ask, p, s, name, time)?
+    if travels == "handheld" { fail animation.stop("Nobody holds the camera for one shot alone. For all of the scene send model.camera with \"held\":\"calm\".") }
+    let is_near = name == "hand" || name == "inside"
+    for field in ["hand", "points"] { if feature.has(ask, field) && !is_near { fail animation.stop("\"${field}\" is for \"shot\":\"hand\".") } }
+    let parts: Vec<Part> = []
+    let dots: Vec<Vec<Dot>> = []
+    let bodies: Vec<Body> = []
+    if is_near {
+        parts = parts_of(ask, p, s, name, time)?
+        if !parts.is_empty() && !feature.has(ask, "points") { return asks_points(s, parts, time, next_camera(s, time)) }
+        for x in parts { dots.push(dots_of(ask, x)?) }
+    } else { bodies = seen_in(ask, p, s, name, time)? }
     let now = shown_of(s, CAMERA, time)
     let old: Option<project.Clip> = .None
     if now is .Some(own) { if s.clip(own) is .Some(c) { if c.is_at(time) { old = .Some(c.to_owned()) } } }
@@ -175,8 +190,22 @@ priv fn shot(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     if animation.field_text(ask, "lens")? is .Some(sent) {
         let i = LENSES.find_index({ x => x.0 == sent }) ?? fail animation.stop("\"lens\" is natural, wide or long.")
         lens = LENSES[i].1
-    }
-    let view = view_of(name, bodies, frame_of(p, s), lens, side, ground_at(p, s, time), angle)
+    } else if name == "inside" { lens = LENSES[1].1 }
+    let frame = frame_of(p, s)
+    let course: Vec<Dot> = []
+    let hole: Vec<Dot> = []
+    if name == "inside" && !dots.is_empty() { hole = dots[0].clone() }
+    let ground = ground_at(p, s, time)
+    let view = if name == "hand" {
+        let found = near_hand(p, s, parts, dots, time, lens, side, ground, angle)?
+        course = found.way.clone()
+        found.view
+    } else if name == "inside" {
+        let on = named_on(ask, p, s)?
+        if on.is_empty() { for own in there_at(p, s, time, false) { on.push(Part { clip: own.clone(), part: "" }) } }
+        if on.is_empty() || on.len() > 2 || (on.len() == 2 && !feature.has(ask, "on")) { fail animation.stop("Send \"on\" with the thing the camera is in, and after it who is seen, as \"on\":[\"Car.Window\",\"Ann\"]. ${clips_line(p)}") }
+        from_inside(p, s, on, hole, time, lens, side, ground)?
+    } else { view_of(name, bodies, frame, lens, side, ground, angle) }
     let edits: Vec<project.Edit> = []
     let v = feature.Values.new()
     if way > 0.0 {
@@ -191,7 +220,8 @@ priv fn shot(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             put(mut new, set, .Number(x.1), .Some(span.clone()))?
         }
         if via == "whip" { new.params.set("motionBlur", .Flag(true)) }
-        if travels != "still" { travel(ask, mut new, travels, Span { at: end, end: new.duration, ease: animation.ease_named("ease-in-out") ?? animation.Ease.Line })? }
+        go_on(ask, mut new, travels, end)?
+        go_along(mut new, course, end, frame)?
         animation.add_changes(mut edits, id, c, new)
         v.text("clip", called(new))
     } else {
@@ -203,7 +233,9 @@ priv fn shot(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             for key in ["cameraBlur", "cameraGlow", "cameraCorners", "cameraTone", "cameraExposure"] { if was.params.get_view(key) is .Some(x) { c.params.set(key, x.to_owned()) } }
         }
         for x in view_settings(view) { c.params.set(x.0, .Number(x.1)) }
-        if travels != "still" { travel(ask, mut c, travels, Span { at: tempo.Time.ZERO, end: c.duration, ease: animation.ease_named("ease-in-out") ?? animation.Ease.Line })? }
+        if old is .Some(was) { hold_on(was, mut c) }
+        go_on(ask, mut c, travels, tempo.Time.ZERO)?
+        go_along(mut c, course, tempo.Time.ZERO, frame)?
         if old is .Some(was) {
             animation.need_unlocked(s, [was.id.clone()])?
             if was.start == time && was.duration == c.duration {
@@ -239,4 +271,15 @@ priv fn next_camera(s: project.Scene, time: tempo.Time) -> tempo.Time {
     let out = long_of(s)
     for at in s.clips_where({ c => is_graphic(c, CAMERA) && !c.hidden && c.start > time }) { if s.clip_at(at) is .Some(c) { out = out.min(c.start) } }
     out
+}
+
+/// What the camera does from `at` of the clip on, while the shot lasts.
+priv fn go_on(ask: std.json.DocNode, mut c: project.Clip, name: str, at: tempo.Time) fails { animation.Stop } {
+    if name == "still" { return }
+    if name == "jolt" {
+        jolt(mut c, at)?
+        return
+    }
+    if !std.text.split(MOVES, ", ").contains(name) { fail animation.stop("There is no move \"${name}\". Send one of: still, ${MOVES}, jolt.") }
+    travel(ask, mut c, name, Span { at, end: c.duration, ease: animation.ease_named("ease-in-out") ?? animation.Ease.Line })?
 }
