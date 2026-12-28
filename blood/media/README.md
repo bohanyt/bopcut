@@ -1,0 +1,54 @@
+# Media: the files of a project
+
+The project's text knows a file by its id only. What else is known of it (its name, where it is, how long and how large) is the bin, which the server keeps beside the project. The rules are here, as messages `media.NAME`; the server reads the disk.
+
+```json
+{"do":"media.add","path":"take 1.mp4"}
+{"do":"media.list"}
+{"do":"place","media":"take-1","duration":20,"from":95,"fill":true}
+```
+
+## The messages
+
+| Message | Fields | Does |
+|---|---|---|
+| `media.list` | | A line for each file: `take-1 video 62.5s 1920x1080 30fps 2 audio tracks "take 1.mp4"`. `MISSING` when it is not where it was, with the clips that play it |
+| `media.add` | `path`; `name`, `id`, `kind`, `copy` | Brings a file in. The id is made of the name (`Take 1.mp4` gives `take-1`, then `take-1-2`). The same file is not put in twice. With `copy` the server keeps a copy in the project's folder |
+| `media.found` | `media`, `path`; `over` | A missing file is somewhere else now. It has to be the same kind and as long to a tenth of a second, unless `over` |
+| `media.rename` | `media`, `name` | Another name in the list. The file on disk keeps its own |
+| `media.remove` | `media` | Takes a file out. Refused while clips play it; it names them. A copy in the project's folder goes with it |
+| `media.of` | `clip` | The file a clip plays, and its facts. The server asks this to fill in facts and words |
+| `media.name` | `name`, `taken` | A name every system takes, and that none of `taken` has. The server asks this before it copies a file |
+
+**Names.** Windows refuses `< > : " / \ | ? *`, a point or a space at the end, and whole names such as `NUL` or `COM1` with any ending. Such a letter becomes `_`, the end is cut, and a kept name gets `_` before it. Two names that differ only in the case of their letters are one name there, so the second becomes `take (2).mp4`.
+
+**Where a file may be.** In a folder the person opened (`--folder` of the server, or opened from the editor), or among the project's own copies. The server follows a path to where it really is before it compares, so a link inside an opened folder that leads out of it is outside. An agent can't open a folder.
+
+**Facts.** The server reads them with `ffprobe` of FFmpeg: kind, length, picture size as shown (a turned phone video is tall), frames a second, audio tracks. Without ffprobe the caller sends `duration` (and `width`, `height`). The server fills them into the calls that ask for them (`agent/wants.txt`: `place` and `transform` get `kind`, `length`, `width`, `height`), so `"fill":true` needs nothing more.
+
+**The bin** is `<project>/kept/media.json`: `{"files":[{"id","name","path","kind","copied","duration","width","height","fps","audio","bytes","words"}]}`. Every message gets it as `"kept"` and gives it back as a value `"kept"` (`contracts/features.md`, "What a package keeps outside the project"). It is not part of a step: bringing a file in is not undone by undo.
+
+## What is held by a test
+
+| Behaviour | Test |
+|---|---|
+| An id from the name, facts kept, a picture without a length | `media_tests` "a file gets an id from its name" |
+| The same file once, two files with one name | `media_tests` "the same file is not put in twice" |
+| Names Windows refuses | `media_tests` "a name Windows refuses" |
+| The list, missing files with their clips | `media_tests` "the list says what a file is" |
+| A clip's file, renaming, a file that clips play stays | `media_tests` "the file of a clip" |
+| A file found again is the same recording | `media_tests` "a file found again" |
+| Paths: outside the folders, `..`, a link that leads out, the project's text | `server/tests/media.test.mjs` "a path leads to a file" |
+| ffprobe's answer: video, turned, picture, sound with a cover | the same file, "what ffprobe says" |
+| An agent brings a file in; `fill` and the length of the file; no ffprobe | the same file, "an agent brings a file in" |
+| A copy, missing and found again, removal | the same file, "a copy with the project" |
+| Two agents at once | the same file, "two agents bring in files of one name" |
+
+## What waits
+
+| What | Why |
+|---|---|
+| The words of a recording (`media.words`, `media.said`), and `text.caption` that names only the clip | Next |
+| A file's bytes in ranges for the page, a file sent from the page | Next |
+| A search for a missing file in the opened folders | Next |
+| Parts of a recording, links, sounds and music from outside | After the above |

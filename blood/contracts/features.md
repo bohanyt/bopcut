@@ -156,6 +156,25 @@ What the agent reads about your messages is `NAME/guides.txt`. A line `== topic`
 - **The time.** The module has no clock. The server tells the date and time as `"now"` (`2026-01-02T03:04:05.000Z`) to the messages of `agent`; another package gets it when it asks for it.
 - **What follows.** Pass the edits of a step that moves a clip or changes its settings through `animation.with_follows`, or clips that follow others fall behind.
 
+### What a package keeps outside the project
+
+The project's text has no place for the data of a package, and the module reads no files and has no clock. What a message needs from outside, the package names in `NAME/wants.txt`, a line each: `caption: words`, or `*: kept` for every message. The server fills it into the first line of the call before the module sees it, so it is part of the call the journal holds, and a replay needs neither the files nor a clock.
+
+| Thing | The field a message reads |
+|---|---|
+| `now` | `"now"`: the date and time as text, `2026-01-02T03:04:05.000Z` |
+| `kept` | `"kept"`: what the package keeps beside this project, as the JSON it gave back last; `{}` at first |
+| `library` | `"library"`: what the package keeps for the person, for every project (styles, templates, presets); `{}` at first |
+| `facts` | `"kind"`, `"length"` (seconds), `"width"`, `"height"` of the file that `"media"` names, or that the clip in `"clip"` plays |
+| `words` | `"words"`: the words of that file, `[{"text","start","end","highlight"}]` in seconds of the file. When there are none the server refuses the call and says how to send them |
+| `gone` | `"gone"`: the ids of the project's files that are not where they were |
+
+- **To keep something**, put it into the answer as a value of the same name: `v.json("kept", …)` or `v.json("library", …)`. The server stores it and takes it out of what the caller sees. Keep it small: it travels with every call that wants it.
+- **Who wins.** A field the caller sends itself wins over a filled one. Not `"kept"` and `"library"`: those are the server's alone, and what a caller sends under these names is dropped.
+- **Not a step.** What is kept outside the project is not undone by undo. A change that has to be undone belongs into the project, as an edit.
+- **Nothing else is added** to a call: a package may refuse fields it does not know.
+- The files are `<project>/kept/NAME.json` and `.library/NAME.json` in the folder of the projects (`server/outside.js`). `media` is the package to copy from.
+
 ## From JavaScript
 
 ```js
