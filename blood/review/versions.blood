@@ -100,8 +100,9 @@ priv fn new_version(ask: std.json.DocNode, body: [u8], p: project.Project) -> fe
     if !now.is_empty() { v.text("at", now) }
     v.number("seconds", seconds)
     v.count("clips", clips)
-    all.insert(0, Version { id: "", at: now, kind, label, seconds: .None, clips: .None, draft_at: "", draft_changes: 0.0 })
-    v.json("gone", list_json(gone(all)))
+    let with_new: Vec<Version> = [Version { id: "", at: now, kind, label, seconds: .None, clips: .None, draft_at: "", draft_changes: 0.0 }]
+    with_new.append_move(all)
+    v.json("gone", list_json(gone(with_new)))
     feature.says(v)
 }
 

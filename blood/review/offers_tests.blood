@@ -53,7 +53,8 @@ test "what is kept on a clip that is cut stays once" {
     assert send(mut c, "offer", r#"{"goal":"g","start":0,"replaces":"b","items":[{"media":"m1","title":"One","to":1}]}"#).starts_with("ok")
     let ids = timeline.Ids.new("x")
     let how = timeline.How { fps: tempo.Rate.AT_30 }
-    assert act(mut c, timeline.split(c.project.scenes[0], how, mut ids, ["b"], at(4.0), .Both) catch { _why => return assert false })
+    let cut = timeline.split(c.project.scenes[0], how, mut ids, ["b"], at(4.0), .Both) catch { _why => return assert false }
+    assert act(mut c, move cut)
     assert send(mut c, "pass", r#"{"goal":"g","item":"1"}"#).starts_with("ok")
     let count: u64 = 0
     for x in c.project.scenes[0].tracks.main.clips { if x.params.get_view("review.goal.g").is_some() { count += 1 } }

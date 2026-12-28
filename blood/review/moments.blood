@@ -219,7 +219,8 @@ priv fn use_moment(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         c.trim_end = all.sub(from).sub(c.duration).max(tempo.Time.ZERO)
     }
     let ids = timeline.Ids.new("a")
-    let edits = timeline.add(s, how_of(ask, p)?, mut ids, move c, .Auto) catch { why => fail stop("${why.message()} Send another \"at\".") }
+    let how = how_of(ask, p)?
+    let edits = timeline.add(s, how, mut ids, move c, .Auto) catch { why => fail stop("${why.message()} Send another \"at\".") }
     let id = timeline.new_clips(edits)[0].clone()
     f.all[f.index].state = "added"
     f.all[f.index].used = if start == m.start && end == m.end { "" } else { "${num(start)}-${num(end)}" }

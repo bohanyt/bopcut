@@ -61,7 +61,7 @@ priv fn free_note(p: project.Project) -> str {
 /// The words of a message: `"text"`, or what follows its first line.
 priv fn words_of(ask: std.json.DocNode, body: [u8]) -> str fails { Stop } {
     let given = text_in(ask, "text")? ?? std.text.from_utf8_lossy(body)
-    given.trim().to_owned()
+    given.trim().clone()
 }
 
 /// What a note is about.

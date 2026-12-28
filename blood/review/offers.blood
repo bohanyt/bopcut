@@ -225,8 +225,8 @@ priv fn pass(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
 priv struct Part { from: tempo.Time, long: tempo.Time, after: tempo.Time, whole: Option<tempo.Time> }
 
 priv fn part_of(g: Goal, c: Card, grid: tempo.Grid) -> Part {
-    let range = if c.to is .Some(to) { .Some(to - (c.from ?? 0.0)) } else { Option<f64>.None }
-    let seconds = g.duration ?? range ?? IMAGE_SECONDS
+    let range = if c.to is .Some(to) { to - (c.from ?? 0.0) } else { IMAGE_SECONDS }
+    let seconds = g.duration ?? range
     let from = tempo.Time.seconds(c.from ?? 0.0)
     let long = grid.nearest(tempo.Time.seconds(seconds))
     if c.length is .Some(x) {
@@ -252,7 +252,8 @@ priv fn pick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let how = how_of(ask, p)?
     let grid = p.settings.fps.grid()
     let part = part_of(g, card, grid)
-    let was = if g.clip.is_empty() { Option<project.Clip>.None } else if s.clip(g.clip) is .Some(c) { .Some(c.to_owned()) } else { .None }
+    let was: Option<project.Clip> = .None
+    if s.clip(g.clip) is .Some(c) { was = .Some(c.to_owned()) }
     let key = "${GOAL}${g.id}"
     let data: Vec<project.Param> = []
     let edits: Vec<project.Edit> = []
@@ -360,9 +361,9 @@ priv fn placed(s: project.Scene, how: timeline.How, c: project.Clip, on: str, st
     if !on.is_empty() { ways.push(.On(on.clone())) }
     ways.push(.Auto)
     ways.push(.New(.First))
-    for to in move ways {
+    for to in ways {
         let ids = timeline.Ids.new("a")
-        let edits = timeline.add(s, how, mut ids, c.clone(), move to) catch { _why => continue }
+        let edits = timeline.add(s, how, mut ids, c.clone(), to) catch { _why => continue }
         if start_in(edits) == start { return edits }
     }
     fail stop("There is no place for this clip at ${sec(start)} s: the tracks are locked. Send review.offer with another \"start\".")

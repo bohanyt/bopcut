@@ -62,9 +62,11 @@ test "two versions are compared in a few lines" {
     let how = timeline.How { fps: tempo.Rate.AT_30, ripple: .Main }
     let ids = timeline.Ids.new("x")
     // The first second goes, and "b" moves up.
-    assert act(mut c, timeline.trim_start(c.project.scenes[0], how, mut ids, ["a"], at(1.0)) catch { _why => return assert false })
+    let trimmed = timeline.trim_start(c.project.scenes[0], how, mut ids, ["a"], at(1.0)) catch { _why => return assert false }
+    assert act(mut c, move trimmed)
     assert act(mut c, [project.Edit.set_param("s", "hook", "content", .Some(.Text("LOOK"))), project.Edit.set_param("s", "hook", "fontSize", .Some(.Number(12.0)))])
-    assert act(mut c, timeline.add(c.project.scenes[0], how, mut ids, of("pic", .Image("img"), 3.0, 1.0), .New(.First)) catch { _why => return assert false })
+    let added = timeline.add(c.project.scenes[0], how, mut ids, of("pic", .Image("img"), 3.0, 1.0), .New(.First)) catch { _why => return assert false }
+    assert act(mut c, move added)
     let said = told(send_with(mut c, "compare", "{}", text))
     assert said == "+ pic (image) on ${track_name(c.project.scenes[0], "pic")}, 3-4 s\nhook (text \"LOOK\"): content \"WAIT\" -> \"LOOK\", fontSize none -> 12\na (video): length 2 -> 1, from 10 -> 11\nb: 1 s earlier"
     // The other way round, from the two texts.
