@@ -1,0 +1,235 @@
+/// The way a box goes with the thing it covers, from what somebody measured: where it was lost and went out of the
+/// picture, and as few keyframes as keep the box on it.
+namespace looks
+
+/// One moment of the way. `joins`: the box comes here in a straight line from the moment before; without it it jumps.
+@derive(Copy)
+priv struct Mark { time: tempo.Time, x: f64, y: f64, size: f64, is_seen: bool, is_on: bool, joins: bool }
+
+/// A time without the thing that is shorter than this is crossed in a straight line.
+priv const BLINK: f64 = 0.25
+/// How near the edge of the picture a box is that leaves it, as a share.
+priv const EDGE: f64 = 0.04
+/// How fast it goes then at least, in shares a second.
+priv const LEAVES: f64 = 0.01
+/// From how many moments its speed is taken.
+priv const PACE: u64 = 5
+/// How far the box may be from its way, as a share: half a pixel of a picture 1000 wide.
+priv const OFF_WAY: f64 = 0.0005
+priv const MOST_PIECES: u64 = 80
+
+/// The rows of "path" on whole frames of the clip, in their order.
+priv fn marks_in(ask: std.json.DocNode, grid: tempo.Grid, c: project.Clip) -> Vec<Mark> fails { animation.Stop } {
+    let wanted = "\"path\" is a list of [seconds of the file, x, y] with the middle of the thing from 0 to 1 across and down, then its size if you have it, and [seconds] where it isn't seen."
+    let all = ask.get("path") ?? fail animation.stop(wanted)
+    if !all.is_array() || all.len() == 0 { fail animation.stop(wanted) }
+    let out: Vec<Mark> = []
+    for i in 0..all.len() {
+        let row = all.at(i) ?? break
+        if !row.is_array() { fail animation.stop(wanted) }
+        let n: Vec<f64> = []
+        for k in 0..row.len() {
+            let one = row.at(k) ?? break
+            n.push(one.as_f64() ?? fail animation.stop(wanted))
+        }
+        if n.is_empty() || n.len() == 2 || n.len() > 5 || !(n[0] >= 0.0 && n[0] <= 1000000.0) { fail animation.stop(wanted) }
+        let time = grid.nearest(timeline.shown_time(c, tempo.Time.seconds(n[0])))
+        if time < c.start || time > c.end() { continue }
+        let m = Mark { time, x: 0.5, y: 0.5, size: 1.0, is_seen: n.len() > 1, is_on: true, joins: true }
+        if m.is_seen {
+            m.x = n[1]
+            m.y = n[2]
+            if n.len() > 3 { m.size = n[3] }
+            if !(m.x >= 0.0 && m.x <= 1.0 && m.y >= 0.0 && m.y <= 1.0 && m.size > 0.0 && m.size < 1000.0) { fail animation.stop(wanted) }
+        }
+        out.push(m)
+    }
+    out.sort_by_key { x => x.time.ticks }
+    // Two on one frame are one: the later.
+    let apart: Vec<Mark> = []
+    for x in out {
+        if !apart.is_empty() && apart[apart.len() - 1].time == x.time { apart.truncate(apart.len() - 1) }
+        apart.push(x)
+    }
+    if !apart.any({ x => x.is_seen }) { fail animation.stop("The thing is not seen at any moment of \"${c.id}\". Send \"area\" again at another \"at\".").told("It couldn't be found again. Draw the box at another moment.", "Tidak ketemu. Gambar kotaknya di saat lain.") }
+    apart
+}
+
+/// How fast the thing goes at the mark `at`, when it is on its way out of the picture there: `onward` for one that
+/// leaves after it, else for one that came in before it. In shares a second.
+priv fn pace_out(way: Vec<Mark>, at: u64, onward: bool, width: f64, height: f64) -> Option<(f64, f64)> {
+    let other = at
+    for _ in 0..PACE {
+        let next = if onward { if other == 0 { break } else { other - 1 } } else { other + 1 }
+        if next >= way.len() || !way[next].is_seen { break }
+        other = next
+    }
+    let seconds = way[at].time.sub(way[other].time).to_seconds()
+    if seconds == 0.0 { return .None }
+    let across = (way[at].x - way[other].x) / seconds
+    let down = (way[at].y - way[other].y) / seconds
+    let side = if onward { 1.0 } else { -1.0 }
+    let m = way[at]
+    let left = m.x - width / 2.0 <= EDGE && across * side < -LEAVES
+    let right = m.x + width / 2.0 >= 1.0 - EDGE && across * side > LEAVES
+    let above = m.y - height / 2.0 <= EDGE && down * side < -LEAVES
+    let below = m.y + height / 2.0 >= 1.0 - EDGE && down * side > LEAVES
+    if left || right || above || below { .Some((across, down)) } else { .None }
+}
+
+priv fn is_in(x: f64, y: f64, width: f64, height: f64) -> bool { x + width / 2.0 > 0.0 && x - width / 2.0 < 1.0 && y + height / 2.0 > 0.0 && y - height / 2.0 < 1.0 }
+
+/// Fills the times in which the thing was not seen. One that goes out over the edge of the picture goes on as fast as
+/// it went, is off while it is out, and comes in the same way. One that is lost inside waits where it was last, and
+/// those times are the answer.
+priv fn bridge(mut way: Vec<Mark>, width: f64, height: f64) -> Vec<(tempo.Time, tempo.Time)> {
+    let out: Vec<(tempo.Time, tempo.Time)> = []
+    let i: u64 = 0
+    while i < way.len() {
+        if way[i].is_seen {
+            i += 1
+            continue
+        }
+        let end = i
+        while end < way.len() && !way[end].is_seen { end += 1 }
+        let last: Option<Mark> = if i > 0 { .Some(way[i - 1]) } else { .None }
+        let next: Option<Mark> = if end < way.len() { .Some(way[end]) } else { .None }
+        if last is .Some(a) && next is .Some(b) && b.time.sub(a.time).to_seconds() < BLINK {
+            for k in i..end {
+                let share = way[k].time.sub(a.time).to_seconds() / b.time.sub(a.time).to_seconds()
+                way[k].x = a.x + (b.x - a.x) * share
+                way[k].y = a.y + (b.y - a.y) * share
+            }
+            i = end
+            continue
+        }
+        let leaves: Option<(f64, f64)> = if i > 0 { pace_out(way, i - 1, true, width, height) } else { .None }
+        let comes: Option<(f64, f64)> = if end < way.len() { pace_out(way, end, false, width, height) } else { .None }
+        let is_coming = false
+        let lost_from: Option<tempo.Time> = .None
+        for k in i..end {
+            if last is .Some(a) && leaves is .Some(v) && !is_coming {
+                let t = way[k].time.sub(a.time).to_seconds()
+                let x = a.x + v.0 * t
+                let y = a.y + v.1 * t
+                if is_in(x, y, width, height) {
+                    way[k].x = x
+                    way[k].y = y
+                    continue
+                }
+            }
+            if next is .Some(b) && comes is .Some(v) {
+                let t = way[k].time.sub(b.time).to_seconds()
+                let x = b.x + v.0 * t
+                let y = b.y + v.1 * t
+                if is_in(x, y, width, height) {
+                    way[k].x = x
+                    way[k].y = y
+                    way[k].joins = is_coming
+                    is_coming = true
+                    continue
+                }
+            }
+            // It waits. When it went out, or wasn't in yet, there is nothing to cover.
+            let rest = if k > 0 { way[k - 1] } else if next is .Some(b) { b } else { way[k] }
+            way[k].x = rest.x
+            way[k].y = rest.y
+            way[k].is_on = !(leaves.is_some() || (last.is_none() && comes.is_some()))
+            if way[k].is_on && lost_from.is_none() { lost_from = .Some(way[k].time) }
+        }
+        if next.is_some() && !is_coming { way[end].joins = false }
+        if lost_from is .Some(from) {
+            let to = if end < way.len() { way[end].time } else { way[way.len() - 1].time }
+            if to > from { out.push((from, to)) }
+        }
+        i = end
+    }
+    out
+}
+
+/// The moments that get a key, so that the box is never farther than `most` from its way.
+priv fn pieces(way: Vec<Mark>, most: f64) -> Vec<u64> {
+    let last = way.len() - 1
+    let marks: Vec<bool> = [i == 0 || i == last || !way[i].joins for i in 0..way.len()]
+    for i in 1..way.len() { if !way[i].joins { marks[i - 1] = true } }
+    let open: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    for i in 1..way.len() {
+        if !marks[i] { continue }
+        open.push((from, i))
+        from = i
+    }
+    while open.try_pop() is .Some(span) {
+        let (a, b) = span
+        if !way[b].joins { continue }
+        let all = way[b].time.sub(way[a].time).to_seconds()
+        let worst = a
+        let far = most
+        for i in a + 1..b {
+            let share = way[i].time.sub(way[a].time).to_seconds() / all
+            let x = std.f64.abs(way[i].x - way[a].x - (way[b].x - way[a].x) * share)
+            let y = std.f64.abs(way[i].y - way[a].y - (way[b].y - way[a].y) * share)
+            let off = std.f64.max(x, y)
+            if off > far {
+                far = off
+                worst = i
+            }
+        }
+        if worst == a { continue }
+        marks[worst] = true
+        open.push((a, worst))
+        open.push((worst, b))
+    }
+    [i for i in 0..way.len() if marks[i]]
+}
+
+/// Lets the box `i` of the clip go along with "path". It is as large as the thing ever gets. The answer: when it was
+/// lost, on the timeline.
+priv fn go_along(ask: std.json.DocNode, grid: tempo.Grid, mut c: project.Clip, i: u64, at: tempo.Time) -> Vec<(tempo.Time, tempo.Time)> fails { animation.Stop } {
+    let b = area_at(c, i, at)
+    let way = marks_in(ask, grid, c)?
+    // Its size counts from the moment the box was drawn.
+    let first = way.find_index({ x => x.is_seen }) ?? 0
+    let near = first
+    for k in first..way.len() { if way[k].is_seen && way[k].time.sub(at).abs() < way[near].time.sub(at).abs() { near = k } }
+    let times = 1.0
+    for x in way { if x.is_seen { times = std.f64.max(times, x.size / way[near].size) } }
+    let width = std.f64.min(b.width * times, 1.0)
+    let height = std.f64.min(b.height * times, 1.0)
+    let lost = bridge(mut way, width, height)
+    let off = OFF_WAY
+    let kept = pieces(way, off)
+    while kept.len() > MOST_PIECES && off < 0.02 {
+        off *= 1.5
+        kept = pieces(way, off)
+    }
+    let spare = 2.0 * (SPARE + off - OFF_WAY)
+    stand_still(mut c, i, Area { x: way[near].x, y: way[near].y, width: std.f64.min(width + spare, 1.0), height: std.f64.min(height + spare, 1.0) })
+    for (key, is_down) in [("x", false), ("y", true)] {
+        let keys: Vec<project.Keyframe> = []
+        for k in kept {
+            let jumps = k + 1 < way.len() && !way[k + 1].joins
+            keys.push(key_at(c, i, key, way[k].time, if is_down { way[k].y } else { way[k].x }, if jumps { "step" } else { "linear" }))
+        }
+        put_keys(mut c, i, key, move keys)
+    }
+    if way.any({ x => !x.is_on }) {
+        let keys: Vec<project.Keyframe> = []
+        for k in 0..way.len() {
+            if k > 0 && way[k].is_on == way[k - 1].is_on { continue }
+            keys.push(key_at(c, i, "amount", way[k].time, if way[k].is_on { 1.0 } else { 0.0 }, "step"))
+        }
+        put_keys(mut c, i, "amount", move keys)
+    }
+    lost
+}
+
+priv fn key_at(c: project.Clip, i: u64, key: str, time: tempo.Time, value: f64, segment: str) -> project.Keyframe {
+    let local = time.sub(c.start)
+    project.Keyframe { id: "${c.id}:${path_of(c.effects[i], key)}:${local.ticks}", time: local, value: .Number(rounded(value)), segment: .Some(segment.clone()), tangent: .Some("flat") }
+}
+
+priv fn put_keys(mut c: project.Clip, i: u64, key: str, move keys: Vec<project.Keyframe>) {
+    let path = path_of(c.effects[i], key)
+    c.animations.push(project.Animation { path, channels: .One(project.Channel { keys: move keys }) })
+}

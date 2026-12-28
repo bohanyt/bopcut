@@ -57,6 +57,7 @@ const TYPES = {
 	mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", opus: "audio/ogg", flac: "audio/flac",
 	png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", bmp: "image/bmp", avif: "image/avif", svg: "image/svg+xml",
 	glb: "model/gltf-binary",
+	cube: "text/plain; charset=utf-8",
 };
 const GUARDS = {
 	"x-content-type-options": "nosniff",

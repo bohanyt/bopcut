@@ -4,6 +4,7 @@ Goes closer on one clip, from 4 s of the video for 3 s. It keeps its place, also
 {"do":"animation.zoom","clip":"take","from":4,"seconds":3,"amount":140,"ease":1}
 Without "clip" on all but the texts:
 {"do":"animation.zoom","from":4,"seconds":3,"amount":140,"ease":1}
+For a clip that fills a half of the frame use this, not keys of "scale": those grow over the other half.
 "amount" is 100 to 400 percent; "x" and "y" the point, 50 is the middle.
 To make the clip itself larger, in seconds from its start:
 {"do":"animation.keys","clip":"take","set":"scale","keys":[[4,1,"ease-in-out"],[5,1.4]]}
@@ -19,6 +20,10 @@ Shakes a clip. For one second, from 2 s after its start:
 "intensity" is how far, in pixels (30). As if filmed by hand, all the time:
 {"do":"animation.shake","clip":"take","kind":"hand-held"}
 "kind":"off" ends it.
+== animation.held
+A clip as if somebody filmed it with a phone: "like" is calm, walk, run, or jolt with "at", a second of the clip. "strength" goes from 0 to 2.
+{"do":"animation.held","clip":"take","like":"walk","strength":0.8}
+"like":"none" ends it.
 == animation.animate
 How a clip comes and goes. "in": fade, pop, impact, push, blur; for texts also typewriter, letters, words, scramble, write-on. "out": fade, fall, dissolve. "none" takes one off.
 {"do":"animation.animate","clip":"hook","in":"pop","out":"fade","inSeconds":0.3}

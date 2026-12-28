@@ -8,7 +8,7 @@
 namespace looks
 
 /// The effects with a place of their own, so that they are not in the list of the clip's effects.
-priv fn is_special(kind: str) -> bool { kind == "color-adjust" || kind == "curves" || kind == "lut" || kind == "green-screen" || kind == "outline" }
+priv fn is_special(kind: str) -> bool { kind == "color-adjust" || kind == "curves" || kind == "lut" || kind == "green-screen" || kind == "outline" || kind == "erase" }
 
 priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
@@ -246,9 +246,10 @@ priv fn clip_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project
         let shapes = shape_items()
         if now == "freeform" { shapes.push(item_of(SHAPE_NAMES, "freeform")) }
         shapes.insert(0, animation.item("none", "None", "Tidak ada")) catch { NotFound => {} }
-        sheet.choice("mask", "Mask", "Masker", now, shapes)
+        sheet.choice("mask", "Mask", "Mask", now, shapes)
     }
-    sheet.choice("blend", "Blend", "Campuran", animation.same_of(s, ids) { c => c.params.text("blendMode") ?? "normal" }, [blend_item(x) for x in BLENDS])
+    sheet.choice("blend", "Blend mode", "Mode blend", animation.same_of(s, ids) { c => c.params.text("blendMode") ?? "normal" }, [blend_item(x) for x in BLENDS])
+    copy_parts(mut sheet, s, ids)
     if !cuts.is_empty() { cut_parts(mut sheet, s, cuts, true) }
 
     for own in listed(s, ids) {
@@ -257,8 +258,8 @@ priv fn clip_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project
         sheet.toggle("on:${own.name}", "Effect is on", "Efek menyala", animation.same_of(s, ids) { c => if effect_named(c, own.name) is .Some(i) { if c.effects[i].enabled { "on" } else { "off" } } else { "off" } } == "on")
         setting_parts(mut sheet, p, s, ids, "effects", own, at)
         if ids.len() == 1 {
-            sheet.button("up:${own.name}", "Works earlier", "Lebih dulu", neighbour(s, ids, own.name, true).is_some())
-            sheet.button("down:${own.name}", "Works later", "Lebih belakangan", neighbour(s, ids, own.name, false).is_some())
+            sheet.button("up:${own.name}", "Move up", "Naikkan", neighbour(s, ids, own.name, true).is_some())
+            sheet.button("down:${own.name}", "Move down", "Turunkan", neighbour(s, ids, own.name, false).is_some())
         }
         sheet.button("drop:${own.name}", "Remove", "Hapus", true)
     }
@@ -270,8 +271,18 @@ priv fn clip_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project
         let (en, id) = called(EFFECT_NAMES, kind)
         sheet.fold("is:${kind}", en, id, false)
         sheet.toggle("has:${kind}", en, id, !name.is_empty())
-        if !name.is_empty() { setting_parts(mut sheet, p, s, ids, "effects", Own { name, kind: kind.clone() }, at) }
+        if !name.is_empty() {
+            if kind == "green-screen" {
+                let v = feature.Values.new()
+                v.text("clip", ids[0])
+                v.flag("color", true)
+                let label = sheet.say("Pick color: click the background", "Ambil warna: klik latarnya")
+                sheet.put("pick", "keyColor:${name}", label, v)
+            }
+            setting_parts(mut sheet, p, s, ids, "effects", Own { name, kind: kind.clone() }, at)
+        }
     }
+    mark_parts(mut sheet, s, ids, at)
     lut_parts(mut sheet, ask, p, s, ids, at)
     curve_parts(mut sheet, s, ids)
     sheet.fold_ends()
@@ -338,15 +349,48 @@ priv fn mask_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Sc
     let all = masks_of(s, ids)
     for own in all {
         let (en, id) = called(SHAPE_NAMES, own.kind)
-        sheet.fold("masks.${own.name}", "Mask: ${en}", "Masker: ${id}", all.len() == 1)
+        sheet.fold("masks.${own.name}", "Mask: ${en}", "Mask: ${id}", all.len() == 1)
         if all.len() > 1 {
             let now = animation.same_of(s, ids) { c => if mask_named(c, own.name) is .Some(i) { c.masks[i].mode.clone() ?? "none" } else { "" } }
-            sheet.choice("how:${own.name}", "With the masks before", "Dengan masker sebelumnya", now, [item_of(HOW_NAMES, x.key) for x in HOW_NAMES])
+            sheet.choice("how:${own.name}", "Mask mode", "Mode mask", now, [item_of(HOW_NAMES, x.key) for x in HOW_NAMES])
         }
+        mask_area_part(mut sheet, s, ids, own, at)
         setting_parts(mut sheet, p, s, ids, "masks", own, at)
-        if own.name == all[all.len() - 1].name { sheet.choice("maskMore", "One more mask", "Tambah masker", "", shape_items()) }
+        if own.name == all[all.len() - 1].name { sheet.choice("maskMore", "Add a mask", "Tambah mask", "", shape_items()) }
         sheet.button("unmask:${own.name}", "Remove", "Hapus", true)
     }
+}
+
+/// The ids of the boxes over marks that a clip has.
+priv fn marks_on(s: project.Scene, id: str) -> Vec<str> {
+    let c = s.clip(id) ?? return []
+    [e.id.clone() for e in c.effects if e.kind == "erase"]
+}
+
+/// The boxes over marks: where each is, what fills it, and whether it goes along. Several clips share one as long as
+/// each has only one.
+priv fn mark_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    if !ids.any({ id => can_key(s, id) }) { return }
+    let (en, id) = called(EFFECT_NAMES, "erase")
+    let names: Vec<str> = if ids.len() == 1 { marks_on(s, ids[0]) } else if all_have_one(s, ids, "erase") { ["erase"] } else { [] }
+    sheet.fold("is:erase", en, id, false)
+    for n in 0..names.len() {
+        let name = names[n].clone()
+        if n > 0 { sheet.fold("effects.${name}", "${en} ${n + 1}", "${id} ${n + 1}", false) }
+        let area = feature.Values.new()
+        area.text("clip", ids[0])
+        area.text("side", animation.same_of(s, ids) { c => if effect_named(c, name) is .Some(i) { said_area(area_at(c, i, at), " ") } else { "" } })
+        let label = sheet.say("Drag the box over the logo or text", "Geser kotaknya ke atas logo atau teksnya")
+        sheet.put("area", "area:${name}", label, area)
+        let fill = animation.same_of(s, ids) { c => if effect_named(c, name) is .Some(i) { c.effects[i].params.text("fill") ?? "around" } else { "" } }
+        sheet.choice("fill:${name}", "Fill it with", "Isi dengan", fill, [item_of(FILL_NAMES, x.key) for x in FILL_NAMES])
+        if n == 0 { sheet.hint("fillHint", "The box is filled with the colors next to it, or made unclear. What was behind the logo does not come back.", "Kotaknya diisi warna di sekitarnya, atau dibuat tidak jelas. Yang ada di balik logonya tidak muncul lagi.") }
+        if ids.len() == 1 && s.clip(ids[0]) is .Some(c) {
+            if c.content is .Video(_) && effect_named(c, name) is .Some(i) { sheet.toggle("goes:${name}", "It moves: follow it", "Bergerak: ikuti", goes_along(c, i)) }
+        }
+        sheet.button("drop:${name}", "Remove the box", "Hapus kotaknya", true)
+    }
+    sheet.button("erase", if names.is_empty() { "Put a box on it" } else { "One more box" }, if names.is_empty() { "Pasang kotaknya" } else { "Tambah kotak" }, true)
 }
 
 priv fn lut_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
@@ -358,7 +402,7 @@ priv fn lut_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project.
     if files.is_empty() && name.is_empty() { return }
     if now != "none" && !now.is_empty() && !files.any({ x => x.key == now }) { files.push(animation.item(now, now, now)) }
     files.insert(0, animation.item("none", "None", "Tidak ada")) catch { NotFound => {} }
-    sheet.choice("lut", "Colors from", "Warna dari", now, files)
+    sheet.choice("lut", "LUT", "LUT", now, files)
     if !name.is_empty() { setting_parts(mut sheet, p, s, ids, "effects", Own { name, kind: "lut" }, at) }
 }
 
@@ -367,21 +411,25 @@ priv fn curve_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>)
     let name = special(s, ids, "curves") ?? return
     let (en, id) = called(EFFECT_NAMES, "curves")
     sheet.fold("is:curves", en, id, false)
+    let lines: Vec<animation.Drawn> = []
     let first = if name.is_empty() { "new:curves:" } else { "effects.${name}." }
     for x in settings_for(.Effect, "curves") {
         let now = if name.is_empty() { value_said(x.rest) } else { animation.same_of(s, ids) { c => value_said(value_under(c, "effects", name, x)) } }
-        if x.key == "master" { sheet.choice("tone", "Light and dark", "Terang dan gelap", now, [item_of(TONES, t.key) for t in TONES]) }
+        if x.key == "master" { sheet.choice("tone", "Preset", "Preset", now, [item_of(TONES, t.key) for t in TONES]) }
         let (own, theirs) = animation.label_for(x.key)
-        sheet.field("${first}${x.key}", own, theirs, now)
+        let color = match x.key { "red" => "#ff5a5a", "green" => "#4cd07d", "blue" => "#5a9bff", _ => "#ffffff" }
+        lines.push(animation.Drawn { key: "${first}${x.key}", en: own, id: theirs, color: color.clone(), side: now })
     }
+    sheet.curve("curve", en, id, lines, FEWEST_POINTS, MOST_POINTS, .None)
+    if !name.is_empty() { sheet.button("drop:${name}", "Reset", "Reset", true) }
 }
 
 /// The curves a transition is offered with: it can't jump or bounce.
 priv const CUT_EASES: [Named; 4] = [
-    Named { key: "linear", en: "Even", id: "Rata", does: "" },
-    Named { key: "ease-in-out", en: "Soft at both ends", id: "Halus di kedua ujung", does: "" },
-    Named { key: "ease-in", en: "Slow start", id: "Mulai pelan", does: "" },
-    Named { key: "ease-out", en: "Slow end", id: "Berhenti pelan", does: "" },
+    Named { key: "linear", en: "Linear", id: "Linear", does: "" },
+    Named { key: "ease-in-out", en: "Ease in and out", id: "Ease in dan out", does: "" },
+    Named { key: "ease-in", en: "Ease in (slow start)", id: "Ease in (mulai pelan)", does: "" },
+    Named { key: "ease-out", en: "Ease out (slow end)", id: "Ease out (berhenti pelan)", does: "" },
 ]
 
 /// The transition at the cuts into these clips. `folds`: its smaller settings stand behind a line.
@@ -389,11 +437,11 @@ priv fn cut_parts(mut sheet: animation.Sheet, s: project.Scene, cuts: Vec<str>, 
     let kind = animation.same_of(s, cuts) { c => if wish_now(s, c.id) is .Some(now) { now.kind.clone() } else { "none" } }
     let kinds = [item_of(MOVER_NAMES, x.name) for x in MOVERS]
     kinds.insert(0, animation.item("none", "None", "Tidak ada")) catch { NotFound => {} }
-    sheet.choice("cut", "Transition at the cut", "Transisi di potongan", kind, kinds)
+    sheet.choice("cut", "Transition", "Transisi", kind, kinds)
     if kind == "none" { return }
-    sheet.number("cutTime", "Transition takes", "Lama transisi", animation.same_number(s, cuts) { c => if wish_now(s, c.id) is .Some(now) { now.seconds } else { 0.0 } }, animation.Slider { least: 0.1, most: 3.0, step: 0.1, unit: "s" })
+    sheet.number("cutTime", "Transition duration", "Durasi transisi", animation.same_number(s, cuts) { c => if wish_now(s, c.id) is .Some(now) { now.seconds } else { 0.0 } }, animation.Slider { least: 0.1, most: 3.0, step: 0.1, unit: "s" })
     if kind.is_empty() { return }
-    sheet.button("cutAll", "To all cuts", "Ke semua potongan", true)
+    sheet.button("cutAll", "Apply to all cuts", "Pasang di semua potongan", true)
     if folds { sheet.fold("cutMore", "Transition settings", "Setelan transisi", false) }
     for x in cut_settings(kind) {
         let now = animation.same_of(s, cuts) { c => if wish_now(s, c.id) is .Some(wish) { if wish.settings.get_view(x.key) is .Some(set) { value_said(set.to_owned()) } else { value_said(x.rest) } } else { "" } }
@@ -405,7 +453,7 @@ priv fn cut_parts(mut sheet: animation.Sheet, s: project.Scene, cuts: Vec<str>, 
         }
     }
     let ease = animation.same_of(s, cuts) { c => ease_said(s, c.id) }
-    sheet.choice("cutEase", "Its speed", "Kecepatannya", ease, [item_of(CUT_EASES, x.key) for x in CUT_EASES])
+    sheet.choice("cutEase", "Easing", "Easing", ease, [item_of(CUT_EASES, x.key) for x in CUT_EASES])
 }
 
 /// The name of the curve of the transition, empty when it is one of its own.

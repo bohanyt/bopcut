@@ -154,3 +154,17 @@ test "a clip that goes with another one is dragged to where the pointer is" {
     let _ = send(mut c, "drag", r#"{"clips":["box","head"],"dx":10}"#)
     assert near(seen(c, "box", 1.0).x - now.x, 10.0)
 }
+
+test "the preview can say its language with whatever the handles do" {
+    for lang in ["en", "id"] {
+        let c = squares()
+        assert send(mut c, "drag", "{\"clip\":\"box\",\"dx\":10,\"dy\":0,\"lang\":\"${lang}\"}").starts_with(r#"{"dx":10,"dy":0,"clip":"box""#)
+        assert where_is(c, "box", 1.0) == "-90 0 0.1 0.1 0"
+        let _ = send(mut c, "resize", "{\"clip\":\"box\",\"handle\":\"bottom-right\",\"times\":2,\"lang\":\"${lang}\"}")
+        assert where_is(c, "box", 1.0) == "-90 0 0.2 0.2 0"
+        let _ = send(mut c, "turn", "{\"clip\":\"box\",\"by\":15,\"lang\":\"${lang}\"}")
+        assert where_is(c, "box", 1.0) == "-90 0 0.2 0.2 15"
+        assert send(mut c, "reverse", "{\"clip\":\"clip\",\"lang\":\"${lang}\"}") == r#"{"clip":"clip","backwards":true}"#
+        assert send(mut c, "stabilize", "{\"clip\":\"next\",\"lang\":\"${lang}\"}").starts_with(r#"says {"needs":["shake"]"#)
+    }
+}

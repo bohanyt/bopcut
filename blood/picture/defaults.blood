@@ -32,6 +32,7 @@ pub fn each_setting(owner: Owner, name: str, f: Setting -> ()) {
             "mirror" => run(EFFECT_MIRROR, f),
             "green-screen" => run(EFFECT_GREEN_SCREEN, f),
             "outline" => run(EFFECT_OUTLINE, f),
+            "erase" => run(EFFECT_ERASE, f),
             _ => {}
         },
         .Graphic => match name {
@@ -259,6 +260,16 @@ priv const EFFECT_PIXELATE: [Setting; 1] = [
 priv const EFFECT_MIRROR: [Setting; 2] = [
     Setting { key: "side", rest: .Text("left") },
     Setting { key: "position", rest: .Number(50.0), limits: Limits { min: 0.0, max: 100.0 } },
+]
+
+/// A box over a mark in the picture: its middle and its size, as shares of the whole picture. With `amount` 0 it is off.
+priv const EFFECT_ERASE: [Setting; 6] = [
+    Setting { key: "x", rest: .Number(0.5), limits: Limits { min: -1.0, max: 2.0 } },
+    Setting { key: "y", rest: .Number(0.5), limits: Limits { min: -1.0, max: 2.0 } },
+    Setting { key: "width", rest: .Number(0.2), limits: Limits { min: 0.001, max: 1.0 } },
+    Setting { key: "height", rest: .Number(0.2), limits: Limits { min: 0.001, max: 1.0 } },
+    Setting { key: "fill", rest: .Text("around") },
+    Setting { key: "amount", rest: .Number(1.0), limits: Limits { min: 0.0, max: 1.0 } },
 ]
 
 priv const EFFECT_GREEN_SCREEN: [Setting; 5] = [

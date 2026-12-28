@@ -14,7 +14,7 @@ priv fn order(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     need_names(ask, ["to", "above", "below"])?
     let s = scene_in(ask, p)?
     let ids = animation.free_clips(ask, s)?
-    for id in ids { if layer_of(s, id).is_none() { fail animation.stop("\"${id}\" is a sound and lies on no layer. Leave it out.") } }
+    for id in ids { if layer_of(s, id).is_none() { fail animation.stop("\"${id}\" is a sound and lies on no layer. Leave it out.").told("A sound has no layer. Select something in the picture.", "Suara tidak punya layer. Pilih yang terlihat di gambar.") } }
     let ways: Vec<str> = ["to", "above", "below"]
     let sent: Vec<str> = [x.clone() for x in ways if feature.has(ask, x)]
     if sent.len() != 1 { fail animation.stop("Send one of: \"to\" with front, back, forward or backward; \"above\" or \"below\" with the id of a clip.") }
@@ -90,7 +90,7 @@ priv fn to_layer(s: project.Scene, how: timeline.How, id: str, way: str, other: 
             for x in taken { if x > over && x < under { under = x } }
         }
     }
-    if over == main { fail animation.stop("Nothing lies under the main track. Send place.order for the clips over \"${id}\", with \"to\":\"front\", or put the clip that is on the main track over it.") }
+    if over == main { fail animation.stop("Nothing lies under the main track. Send place.order for the clips over \"${id}\", with \"to\":\"front\", or put the clip that is on the main track over it.").told("Nothing goes under the main track. Bring the clips over it to the front.", "Tidak ada yang bisa di bawah track utama. Bawa klip di atasnya ke depan.") }
     if mine > over && mine < under { return [] }
     let ids = timeline.Ids.new("l")
     let room: Vec<i64> = [x for x in over + 1..under]

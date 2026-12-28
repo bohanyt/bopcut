@@ -75,11 +75,11 @@ priv fn give_rule(ask: std.json.DocNode, p: project.Project, label: str, names: 
         for name in names {
             for f in settings_of(s, old, name)? {
                 if f.is_choice { fail jumps(f) }
-                if f.is_color && kind != "loop" { fail stop("\"${name}\" is a color, and only animation.loop works on one. Send another \"set\".") }
+                if f.is_color && kind != "loop" { fail stop("\"${name}\" is a color, and only animation.loop works on one. Send another \"set\".").told("A color can only repeat its keyframes. Pick another movement.", "Warna hanya bisa mengulang keyframe. Pilih gerakan lain.") }
                 let lanes = take_lanes(mut new, f)
                 need_own(old, f, lanes)?
                 if (kind == "loop" || kind == "spring") && lanes[0].channel.keys.len() < 2 {
-                    fail stop("\"${name}\" of \"${id}\" has ${lanes[0].channel.keys.len()} keyframes, and a ${kind} needs two. Send animation.keys first, as {\"clip\":\"${id}\",\"set\":\"${name}\",\"keys\":[[0,0],[1,100]]}.")
+                    fail stop("\"${name}\" of \"${id}\" has ${lanes[0].channel.keys.len()} keyframes, and a ${kind} needs two. Send animation.keys first, as {\"clip\":\"${id}\",\"set\":\"${name}\",\"keys\":[[0,0],[1,100]]}.").told("Add two keyframes first.", "Buat dua keyframe dulu.")
                 }
                 let own = rule.clone()
                 if kind == "wiggle" && own.number("seed").is_none() { own.set("seed", .Number(seed_of("${id} ${name}"))) }
@@ -186,7 +186,7 @@ priv fn rounds_of(channel: project.Channel, clip: str, path: str, part: str, end
     if length <= tempo.Time.ZERO { return out }
     let round: i64 = 1
     while start.add(length.times(round)) < end {
-        if out.len() + n > MOST_KEYS { fail stop("\"${short_name(path)}\" of \"${clip}\" would get more than ${MOST_KEYS} keyframes. Make its round longer, or keep the loop.") }
+        if out.len() + n > MOST_KEYS { fail stop("\"${short_name(path)}\" of \"${clip}\" would get more than ${MOST_KEYS} keyframes. Make its round longer, or keep the loop.").told("This makes too many keyframes. Make one round longer.", "Keyframe-nya jadi terlalu banyak. Buat satu putaran lebih lama.") }
         let from = start.add(length.times(round))
         let back = mirror && round % 2 == 1
         for i in 0..n {
