@@ -232,6 +232,90 @@ report.lose = () =>
 		})(),
 	);
 
+/** Stills of another project: the colour at each of `points`, shares of the picture. */
+report.colours = ({ text, files, seconds, points }) =>
+	limited(
+		(async () => {
+			const other = openFilm(await module(), text, { files });
+			const image = await show.still({ film: other, seconds });
+			const ink = new OffscreenCanvas(image.width, image.height).getContext("2d");
+			ink.drawImage(image, 0, 0);
+			const out = points.map(([u, v]) => [...ink.getImageData(Math.floor(u * image.width), Math.floor(v * image.height), 1, 1).data.subarray(0, 3)]);
+			image.close();
+			other.close();
+			return { out, notes: show.notes };
+		})(),
+	);
+
+/**
+ * A 3D scene with a made-up drawer of spaces: it puts each flat clip where it stands, without any depth. What it is
+ * asked and given is what README.md says.
+ */
+report.space = ({ text, files, times }) =>
+	limited(
+		(async () => {
+			const calls = { made: 0, used: 0, closed: 0, spaces: 0, textures: 0 };
+			const space = (given) => {
+				calls.made++;
+				let device = null;
+				let picture = null;
+				const kept = new Map();
+				return {
+					use(next) {
+						calls.used++;
+						device = next;
+						picture = null;
+						kept.clear();
+					},
+					space(frame, layer, scale) {
+						calls.spaces++;
+						const [width, height] = [frame.width * scale, frame.height * scale];
+						const flats = [];
+						for (const item of frame.items) {
+							const flat = given.flat(item.layer, frame, scale, kept.get(item.layer.clip) ?? null);
+							if (!flat) return null;
+							kept.set(item.layer.clip, flat);
+							flats.push([item.layer, flat]);
+						}
+						picture ??= device.createTexture({ size: [width, height], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST });
+						const encoder = device.createCommandEncoder();
+						encoder.beginRenderPass({ colorAttachments: [{ view: picture.createView(), loadOp: "clear", storeOp: "store" }] }).end();
+						for (const [{ look }, flat] of flats) encoder.copyTextureToTexture({ texture: flat.texture }, { texture: picture, origin: [Math.round((frame.width / 2 + look.x - flat.width / 2) * scale), Math.round((frame.height / 2 + look.y - flat.height / 2) * scale)] }, [flat.texture.width, flat.texture.height]);
+						device.queue.submit([encoder.finish()]);
+						return { texture: picture };
+					},
+					layer: () => null,
+					waiting: false,
+					settled: async () => {},
+					notes: [],
+					close() {
+						calls.closed++;
+						for (const flat of kept.values()) flat.texture.destroy();
+						picture?.destroy();
+					},
+				};
+			};
+			const other = document.createElement("canvas");
+			[other.width, other.height] = [640, 360];
+			const made = openFilm(await module(), text, { files });
+			let last = null;
+			const second = await Show.open({ canvas: other, film: made, address, space, told: (one) => one.kind === "picture" && (last = shown(other)) });
+			const stills = [];
+			for (const seconds of times) {
+				const image = await second.still({ seconds });
+				stills.push(seen(image).n);
+				image.close();
+			}
+			second.at(times[0]);
+			await new Promise((done) => setTimeout(done, 500));
+			const live = (await last)?.n;
+			const { notes } = second;
+			second.close();
+			made.close();
+			return { stills, live, calls, notes };
+		})(),
+	);
+
 report.close = () => {
 	show.close();
 	film.close();

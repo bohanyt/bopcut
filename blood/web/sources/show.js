@@ -80,32 +80,49 @@ function canRead(device) {
  * and every picture is there. For a still picture and for an export.
  */
 class Exact {
-	constructor(device, film, { width, height, address }) {
+	constructor(device, film, { width, height, address, space }) {
 		this.film = film;
 		this.canvas = new OffscreenCanvas(width, height);
 		this.isRead = canRead(device);
 		this.context = this.canvas.getContext(this.isRead ? "webgpu" : "2d");
 		if (this.isRead) this.context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: "opaque" });
-		this.sources = new Sources({ address, exact: true });
+		this.sources = new Sources({ address, exact: true, space });
 		this.sources.scale = width / film.width;
 		this.player = new Player(device, { width, height, sources: this.sources });
+		this.sources.player = this.player;
+		this.sources.use(device);
 		this.room = new Room(film.wasm);
+		/** Milliseconds spent so far: on the frame of the module, on waiting for its sources, on drawing, on reading it back. */
+		this.times = { asking: 0, waiting: 0, drawing: 0, reading: 0 };
 	}
 
 	async draw(seconds) {
-		const { film, room, player, sources } = this;
+		const { film, room, player, sources, times } = this;
+		let at = performance.now();
+		const spent = (what) => {
+			const now = performance.now();
+			times[what] += now - at;
+			at = now;
+		};
 		if (filled(film, room, framesAt(film, tickOf(film, seconds))) === null) throw Error("The film has no such scene.");
 		// What a picture needs is known when it is asked for; a video can want a second round, a text its font.
 		for (let round = 0; ; round++) {
 			player.prepare(film.wasm.memory.buffer, room.at);
+			spent("asking");
 			if (!sources.waiting || round > 20) break;
 			await sources.settled();
+			spent("waiting");
 		}
 		const draw = () => {
 			if (player.lost || !player.again(this.isRead ? this.context.getCurrentTexture() : undefined)) throw Error("The graphics card was lost.");
 		};
 		draw();
-		if (await player.drawer.sure()) draw();
+		if (await player.drawer.sure()) {
+			// Who draws a space has its flat clips from before the card refused: they are asked for once more, too.
+			player.prepare(film.wasm.memory.buffer, room.at);
+			draw();
+		}
+		spent("drawing");
 		if (!this.isRead) {
 			// The bytes are asked from the card and put on a canvas; what is see-through stands on black, as above.
 			const { width, height, data } = await player.drawer.read();
@@ -113,6 +130,7 @@ class Exact {
 			this.context.putImageData(new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, width * height * 4), width, height), 0, 0);
 			this.context.globalCompositeOperation = "destination-over";
 			this.context.fillRect(0, 0, width, height);
+			spent("reading");
 		}
 		return this.canvas;
 	}
@@ -124,10 +142,13 @@ class Exact {
 	}
 }
 
+/** A second that can be shown: what is no number, or before the start, is the start. */
+const momentOf = (seconds) => (Number.isFinite(seconds) ? Math.max(0, seconds) : 0);
+
 /** The time of the film's frame that shows at a second, in ticks: an export and the preview show the same ones. */
 function tickOf(film, seconds) {
 	const fps = film.fps || 30;
-	return Math.round((Math.floor(Math.max(0, seconds) * fps + 1e-4) * SECOND) / fps);
+	return Math.round((Math.floor(momentOf(seconds) * fps + 1e-4) * SECOND) / fps);
 }
 
 export class Show {
@@ -137,6 +158,7 @@ export class Show {
 	#device;
 	#ownsDevice;
 	#address;
+	#space;
 	#told;
 	#player;
 	#sources;
@@ -161,16 +183,17 @@ export class Show {
 		return new Show(options, options.device ?? (await newDevice()));
 	}
 
-	constructor({ canvas, film, address, told, device, context, output }, card) {
+	constructor({ canvas, film, address, told, device, context, output, space }, card) {
 		this.#canvas = canvas;
 		this.#film = film;
 		this.#made = film.made;
 		this.#ownsDevice = !device;
 		this.#address = address ?? (() => null);
+		this.#space = space ?? null;
 		this.#told = told ?? (() => {});
 		this.#context = canvas.getContext("webgpu");
 		if (!this.#context) throw Error("This canvas was used for something else before: give a new one.");
-		this.#sources = new Sources({ address: this.#address, changed: () => this.#again() });
+		this.#sources = new Sources({ address: this.#address, changed: () => this.#again(), space: this.#space });
 		this.#room = new Room(film.wasm);
 		this.#ahead = new Room(film.wasm);
 		this.#sounds = soundsOf(film);
@@ -184,17 +207,23 @@ export class Show {
 		const { width, height } = this.#canvas;
 		if (this.#player) this.#player.rebuild(device);
 		else this.#player = new Player(device, { width, height, sources: this.#sources, onLost: () => this.#lost(), onAgain: () => this.#again() });
+		this.#sources.player = this.#player;
+		this.#sources.use(device);
 		this.#sources.scale = width / this.#film.width;
 	}
 
-	/** The card went away: with the driver, or because the computer slept. Another device goes on. */
+	/**
+	 * The card went away: with the driver, or because the computer slept. Another device goes on. One of the page's
+	 * own is not replaced: the page is told, and hands over its next one with `use`.
+	 */
 	async #lost() {
+		if (this.#isClosed) return;
+		if (!this.#ownsDevice) return this.#told({ kind: "lost" });
 		for (let i = 0; i < 6 && !this.#isClosed; i++) {
 			await new Promise((done) => setTimeout(done, 300 * i));
 			try {
 				const device = await newDevice();
 				if (this.#isClosed) return device.destroy();
-				this.#ownsDevice = true;
 				this.#use(device);
 				return this.#again();
 			} catch {
@@ -202,6 +231,14 @@ export class Show {
 			}
 		}
 		if (!this.#isClosed) this.#told({ kind: "lost" });
+	}
+
+	/** Goes on with another device of the page, after the one it gave was lost. */
+	use(device) {
+		if (this.#ownsDevice && !this.#player.lost) this.#device.destroy();
+		this.#ownsDevice = false;
+		this.#use(device);
+		this.#again();
 	}
 
 	/** The second that is seen and heard now. */
@@ -220,11 +257,12 @@ export class Show {
 
 	/** For the checks: what the last picture lacked, and what the drawer did. */
 	get stats() {
-		return { left: this.#player.left, ...this.#player.stats, late: this.#mix.late };
+		const { pictures, videos } = this.#sources;
+		return { left: this.#player.left, ...this.#player.stats, late: this.#mix.late, photos: pictures.count, photoBytes: pictures.bytes, decoders: videos.stats.open, videoFiles: videos.files, soundFiles: this.#mix.files };
 	}
 
 	resize(width, height) {
-		[this.#canvas.width, this.#canvas.height] = [Math.max(1, Math.round(width)), Math.max(1, Math.round(height))];
+		[this.#canvas.width, this.#canvas.height] = [width, height].map((side) => (Number.isFinite(side) ? Math.max(1, Math.round(side)) : 1));
 		this.#player.resize(this.#canvas.width, this.#canvas.height);
 		this.#sources.scale = this.#canvas.width / this.#film.width;
 		this.#draw(true);
@@ -232,7 +270,7 @@ export class Show {
 
 	/** Shows the picture of a second. While it plays, it goes on from there. */
 	at(seconds) {
-		this.#seconds = Math.max(0, seconds);
+		this.#seconds = momentOf(seconds);
 		if (this.#playing) this.play(this.#seconds).catch(() => {});
 		else this.#draw();
 	}
@@ -242,7 +280,7 @@ export class Show {
 		const run = ++this.#runs;
 		this.#mix.stop();
 		this.#playing = run;
-		this.#seconds = Math.max(0, seconds);
+		this.#seconds = momentOf(seconds);
 		this.#looked = -1;
 		this.#draw();
 		this.#look(this.#seconds);
@@ -288,13 +326,14 @@ export class Show {
 	/** A file has other bytes now, or is back. */
 	forget(name) {
 		this.#sources.forget(name);
+		this.#player.forgetLut(name);
 		this.#mix.forget(name);
 		this.changed();
 	}
 
 	/** The picture of a second as an ImageBitmap, everything in it exact. */
 	async still({ seconds = this.time, width = this.#film.width, height = this.#film.height, film = this.#film } = {}) {
-		const exact = new Exact(this.#device, film, { width, height, address: this.#address });
+		const exact = new Exact(this.#device, film, { width, height, address: this.#address, space: this.#space });
 		try {
 			return await createImageBitmap(await exact.draw(seconds));
 		} finally {
@@ -305,7 +344,7 @@ export class Show {
 	/** Writes the film as an MP4: see README.md. */
 	async export({ film = this.#film, from = 0, to = film.seconds, width = film.width, height = film.height, fps = film.fps, sound = true, ...rest } = {}) {
 		if (!(to > from)) throw Error("There is nothing to export: the film is empty there.");
-		const exact = new Exact(this.#device, film, { width, height, address: this.#address });
+		const exact = new Exact(this.#device, film, { width, height, address: this.#address, space: this.#space });
 		const sounds = sound ? soundsOf(film) : null;
 		const mix = sound ? new Mix({ address: this.#address, sounds }) : null;
 		try {
@@ -319,6 +358,7 @@ export class Show {
 				picture: async (seconds) => new VideoFrame(await exact.draw(from + seconds), { timestamp: 0, alpha: "discard" }),
 				mix: mix && { rate: mix.rate, render: (start, end, more) => mix.render(from + start, from + end, more) },
 			});
+			made.times = { ...exact.times, ...made.times };
 			made.notes = [...made.notes.map((problem) => ({ name: "", problem })), ...exact.sources.notes, ...(mix?.notes ?? [])];
 			return made;
 		} finally {

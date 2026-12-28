@@ -34,6 +34,8 @@ const PAST = 30;
 /** Samples an effect may come late are taken off before it: a mix without a loudspeaker has this many before its start. */
 const EARLY = 128;
 const CACHE = 16 * 1024 * 1024;
+/** So many files stay open, and those used within the last pieces of sound; the others are opened again when they come back. */
+const FILES = 8;
 
 export class Mix {
 	/** What is not heard and why, in plain words: `{ name, problem }`. */
@@ -47,6 +49,8 @@ export class Mix {
 	#sounds;
 	#output;
 	#files = new Map();
+	/** Counts the pieces of sound made so far. */
+	#pieces = 0;
 	/** For each sound that needs one: the points of its whole clip, stretched. Null where it is read as it is. */
 	#stretches = new Map();
 	#context = null;
@@ -83,11 +87,18 @@ export class Mix {
 				throw Error("The browser plays sound only after a click or a key on the page.");
 			}
 		}
+		// Stopped, closed or played anew meanwhile: that one goes on, not this.
+		if (this.#run !== run) return;
 		this.#stretches.clear();
 		await this.#ready(run);
-		const frames = Math.round(WINDOW * this.rate);
-		const first = await this.#window(seconds, frames);
 		if (this.#run !== run) return;
+		const frames = Math.round(WINDOW * this.rate);
+		let first;
+		for (let epoch = -1; epoch !== run.epoch; ) {
+			epoch = run.epoch;
+			first = await this.#window(seconds, frames);
+			if (this.#run !== run) return;
+		}
 		// The clock starts now: this moment of the context, on a whole sample, is `seconds` of the timeline.
 		run.base = Math.ceil((context.currentTime + 0.06) * this.rate) / this.rate;
 		this.#schedule(run, first, 0, frames);
@@ -99,18 +110,21 @@ export class Mix {
 	/** The sounds changed: what has not begun to play is mixed anew. */
 	changed() {
 		const run = this.#run;
-		if (!run || run.base === null) return;
+		if (!run) return;
+		// What is being made ready now is made once more, and pitches are worked out anew.
+		run.epoch++;
+		this.#stretches.clear();
+		if (run.base === null) return;
 		const first = Math.max(0, Math.ceil((run.context.currentTime + SETTLED - run.base) / WINDOW));
-		if (first >= run.next) return;
+		// The piece that is on its way counts as begun: from the first one that can still change, all are made anew.
+		if (first >= run.next) return void this.#feed(run);
 		for (const node of run.nodes)
 			if (node.window >= first) {
 				node.stop();
 				node.disconnect();
 				run.nodes.delete(node);
 			}
-		this.#stretches.clear();
 		run.next = first;
-		run.epoch++;
 		this.#feed(run);
 	}
 
@@ -240,6 +254,7 @@ export class Mix {
 				if (this.#run !== run) return;
 				// Changed meanwhile: this piece is on the list once more.
 				if (run.epoch === epoch) this.#schedule(run, parts, index * WINDOW, frames, index);
+				else if (run.next === index + 1) run.next = index;
 			}
 			// Tracks and clips that fell silent let go of their nodes.
 			const now = run.context.currentTime;
@@ -258,6 +273,8 @@ export class Mix {
 		const rate = this.rate;
 		const taken = this.#taken(Math.floor(seconds * SECOND), Math.ceil((seconds + frames / rate) * SECOND));
 		for (const sound of taken) sound.stretch = this.#stretch(sound);
+		this.#pieces++;
+		if (this.#files.size > FILES) this.#closeFiles();
 		const parts = [];
 		await Promise.all(
 			taken.map(async (sound) => {
@@ -406,15 +423,32 @@ export class Mix {
 		return { input: clip.input, late };
 	}
 
+	#closeFiles() {
+		const idle = [...this.#files].filter(([, file]) => this.#pieces - file.used > FILES).sort((a, b) => a[1].used - b[1].used);
+		for (const [key, file] of idle.slice(0, this.#files.size - FILES)) {
+			// What could not be read is remembered: it would only be tried again.
+			if (file.state === "broken" || file.state === "silent") continue;
+			file.input?.dispose();
+			this.#files.delete(key);
+		}
+	}
+
+	/** How many files are open. */
+	get files() {
+		return this.#files.size;
+	}
+
 	#file(kind, name) {
 		const key = `${kind}:${name}`;
 		let file = this.#files.get(key);
 		if (!file) {
-			file = { name, state: "opening", input: null, sink: null, rate: 0, channels: 0, seconds: 0, frames: 0, blocks: new Map(), opened: null };
+			file = { name, state: "opening", input: null, sink: null, rate: 0, channels: 0, seconds: 0, frames: 0, blocks: new Map(), opened: null, used: 0 };
 			this.#files.set(key, file);
 			file.opened = (async () => {
 				try {
 					const address = await this.#address(kind, name);
+					// Closed or forgotten meanwhile: nothing is opened that nobody would close.
+					if (this.#files.get(key) !== file) throw Error("it is not asked for any more");
 					if (!address) throw Error("it has no address");
 					file.input = openInput(address, {
 						cache: CACHE,
@@ -446,6 +480,7 @@ export class Mix {
 				}
 			})();
 		}
+		file.used = this.#pieces;
 		return file;
 	}
 

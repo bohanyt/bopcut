@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [gpu-drawer, blood]
-    paths: ['blood/web/sources/**', 'blood/check/sources/**', 'blood/web/player/**', '.github/workflows/blood-sources.yml']
+    paths: ['blood/web/sources/**', 'blood/check/sources/**', 'blood/web/player/**', 'blood/web/gpu/**', 'blood/server/media-http.js', '.github/workflows/blood-sources.yml']
 
 permissions:
   contents: read
@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [text, pictures, video, sound, export, show]
+        part: [text, pictures, video, sound, export, show, letgo, server, keeps, long]
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -46,8 +46,11 @@ jobs:
       - name: Install the browser driver, the file reader, fonts and a software Vulkan
         run: |
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0
-          sudo apt-get update > /dev/null || true
-          sudo apt-get install -y --no-install-recommends fonts-liberation fonts-noto-core fonts-noto-color-emoji mesa-vulkan-drivers libvulkan1 ffmpeg > /dev/null || true
+          # A mirror that hangs is given up and asked once more.
+          for try in 1 2; do
+            sudo timeout 60 apt-get update > /dev/null || true
+            sudo timeout 150 apt-get install -y --no-install-recommends fonts-liberation fonts-noto-core fonts-noto-color-emoji mesa-vulkan-drivers libvulkan1 ffmpeg > /dev/null && break || true
+          done
           fc-cache -f > /dev/null || true
           google-chrome --version || true
           ffmpeg -version | head -1 || true
@@ -58,7 +61,7 @@ jobs:
 
       # Frames and sounds of whole projects come from the module of `reel`, as they will in the page.
       - name: Build the module
-        if: matrix.part == 'show'
+        if: contains(fromJSON('["show","letgo","server","keeps","long"]'), matrix.part)
         run: |
           sh ../install-compiler.sh "$RUNNER_TEMP/blood"
           export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"

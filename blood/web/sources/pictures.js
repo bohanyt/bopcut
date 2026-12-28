@@ -6,6 +6,8 @@
 const MOST = 4096;
 /** The frames of a moving picture are all kept while they are fewer bytes than this; else one at a time. */
 const KEPT_BYTES = 192 * 1024 * 1024;
+/** All pictures together are kept decoded up to this many bytes; then those go that were not seen for longest. */
+const ALL_BYTES = 384 * 1024 * 1024;
 /** A frame that names no time of its own is shown this long, as browsers do. */
 const USUAL = 0.1;
 /** Kinds of file that can move. */
@@ -34,6 +36,9 @@ export class Pictures {
 	#changed;
 	#of = new Map();
 	#waits = new Set();
+	#pass = 0;
+	/** Bytes of all pictures that are decoded. */
+	bytes = 0;
 
 	/**
 	 * `address(kind, name)` answers where a file is: kind `media` for a file of the project, `sticker` for a
@@ -44,6 +49,23 @@ export class Pictures {
 		this.#changed = changed ?? (() => {});
 	}
 
+	/** A frame of the timeline begins. Too much is kept: what the last frames did not show is read again when it comes back. */
+	begin() {
+		this.#pass++;
+		if (this.bytes <= ALL_BYTES) return;
+		for (const [key, entry] of [...this.#of].sort((a, b) => a[1].pass - b[1].pass)) {
+			if (this.bytes <= ALL_BYTES || this.#pass - entry.pass < 8) return;
+			if (!entry.bytes) continue;
+			this.#of.delete(key);
+			this.#let(entry);
+		}
+	}
+
+	/** How many pictures are known, on their way or decoded. */
+	get count() {
+		return this.#of.size;
+	}
+
 	/**
 	 * The picture `name` of `kind`. `seconds` is the clock of one that moves by itself, or null: its first frame.
 	 * Nothing while it is not there. `exact`: nothing also while the frame of that moment is not decoded.
@@ -52,11 +74,12 @@ export class Pictures {
 		const key = `${kind}:${name}`;
 		let entry = this.#of.get(key);
 		if (!entry) {
-			entry = { key, name, state: "coming", still: null, moving: null, source: { image: null, slot: null, version: 0 } };
+			entry = { key, name, state: "coming", still: null, moving: null, bytes: 0, pass: 0, isGone: false, source: { image: null, slot: null, version: 0 } };
 			entry.source.slot = entry;
 			this.#of.set(key, entry);
 			this.#wait(this.#load(entry, kind, name));
 		}
+		entry.pass = this.#pass;
 		if (entry.state === "still") return entry.source;
 		if (entry.state === "moving") return this.#moving(entry, seconds ?? 0, exact);
 		return null;
@@ -95,6 +118,7 @@ export class Pictures {
 			if (!response.ok) throw Error(`the server answers ${response.status}`);
 			const bytes = new Uint8Array(await response.arrayBuffer());
 			if (bytes[0] === 0x67 && bytes[1] === 0x6c && bytes[2] === 0x54 && bytes[3] === 0x46) throw Error("3D models are not drawn yet");
+			if (entry.isGone) return;
 			const type = typeOf(bytes, address) || response.headers.get("content-type") || "";
 			const blob = new Blob([bytes], { type });
 			const moving = CAN_MOVE.test(type) ? await this.#opened(blob, type) : null;
@@ -102,15 +126,21 @@ export class Pictures {
 				entry.moving = moving;
 				entry.state = "moving";
 			} else {
+				if (entry.isGone) return;
 				entry.still = await still(blob, type);
 				entry.source.image = entry.still;
 				entry.source.version = 1;
 				entry.state = "still";
 			}
 		} catch (e) {
+			if (entry.isGone) return;
 			entry.state = "broken";
 			this.notes.push({ name, problem: `This picture cannot be shown: ${e?.message ?? e}.` });
 		}
+		// Closed or forgotten while it was on its way: nobody holds it any more.
+		if (entry.isGone) return this.#let(entry);
+		entry.bytes = entry.still ? entry.still.width * entry.still.height * 4 : (entry.moving?.bytes ?? 0);
+		this.bytes += entry.bytes;
 		this.#changed();
 	}
 
@@ -118,6 +148,17 @@ export class Pictures {
 	async #opened(blob, type) {
 		if (typeof ImageDecoder !== "function" || !(await ImageDecoder.isTypeSupported(type))) return null;
 		const decoder = new ImageDecoder({ data: await blob.arrayBuffer(), type });
+		const frames = [];
+		try {
+			return await this.#frames(decoder, frames);
+		} catch (e) {
+			for (const frame of frames) frame?.close();
+			decoder.close();
+			throw e;
+		}
+	}
+
+	async #frames(decoder, frames) {
 		await decoder.tracks.ready;
 		await decoder.completed;
 		const track = decoder.tracks.selectedTrack;
@@ -127,7 +168,6 @@ export class Pictures {
 		}
 		const count = track.frameCount;
 		const starts = new Float64Array(count + 1);
-		const frames = new Array(count).fill(null);
 		let bytes = 0;
 		let keeps = true;
 		for (let i = 0; i < count; i++) {
@@ -142,11 +182,11 @@ export class Pictures {
 					frames[k] = null;
 				}
 			}
-			if (keeps) frames[i] = image;
-			else image.close();
+			if (!keeps) image.close();
+			frames.push(keeps ? image : null);
 		}
 		if (keeps) decoder.close();
-		return { count, starts, frames, keeps, decoder: keeps ? null : decoder, shown: -1, asked: -1, one: null };
+		return { count, starts, frames, keeps, decoder: keeps ? null : decoder, bytes: keeps ? bytes : bytes / count, shown: -1, asked: -1, one: null, bad: new Set() };
 	}
 
 	#moving(entry, seconds, exact) {
@@ -166,24 +206,29 @@ export class Pictures {
 			entry.source.version = low + 1;
 			return entry.source;
 		}
-		if (m.shown !== low && m.asked !== low) {
+		if (m.shown !== low && m.asked !== low && !m.bad.has(low)) {
 			m.asked = low;
 			this.#wait(
 				m.decoder
 					.decode({ frameIndex: low })
 					.then(({ image }) => {
-						if (m.asked !== low) return image.close();
+						if (m.asked !== low || entry.isGone) return image.close();
 						m.one?.close();
 						m.one = image;
 						m.shown = low;
 						this.#changed();
 					})
-					.catch(() => {
+					.catch((e) => {
+						if (entry.isGone) return;
+						// Not asked for again: the picture before it stays.
+						m.bad.add(low);
 						if (m.asked === low) m.asked = -1;
+						if (m.bad.size === 1) this.notes.push({ name: entry.name, problem: `This moving picture is damaged (${e?.message ?? e}). Where a picture is missing, the one before it stays.` });
+						this.#changed();
 					}),
 			);
 		}
-		if (!m.one || (exact && m.shown !== low)) return null;
+		if (!m.one || (exact && m.shown !== low && !m.bad.has(low))) return null;
 		entry.source.image = m.one;
 		entry.source.version = m.shown + 1;
 		return entry.source;
@@ -196,6 +241,9 @@ export class Pictures {
 	}
 
 	#let(entry) {
+		entry.isGone = true;
+		this.bytes -= entry.bytes;
+		entry.bytes = 0;
 		entry.still?.close?.();
 		if (entry.moving) {
 			for (const frame of entry.moving.frames) frame?.close();
