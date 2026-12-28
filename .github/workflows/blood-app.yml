@@ -6,7 +6,7 @@ name: Blood app
 on:
   workflow_dispatch:
   push:
-    branches: ['blood-host', 'blood-host-*']
+    branches: ['blood-host', 'blood-host-*', 'blood-gabung']
 
 permissions:
   contents: read
@@ -55,6 +55,7 @@ jobs:
           cd "$RUNNER_TEMP"
           mkdir -p windows linux packages
           npm install --silent --ignore-scripts --prefix packages $wanted
+          node "$GITHUB_WORKSPACE/blood/web/speech/get.mjs"
           curl -fsSL --retry 3 -o windows/node.exe "https://nodejs.org/dist/$NODE/win-x64/node.exe"
           curl -fsSL --retry 3 -o linux.tar.xz "https://nodejs.org/dist/$NODE/node-$NODE-linux-x64.tar.xz"
           printf '%s  windows/node.exe\n%s  linux.tar.xz\n' "$NODE_WINDOWS" "$NODE_LINUX" | sha256sum --check
@@ -109,7 +110,7 @@ jobs:
 
       - name: Start it on Linux
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          sh "$GITHUB_WORKSPACE/blood/check/install.sh" ffmpeg
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
           mkdir "$RUNNER_TEMP/a place" && tar -xzf "$RUNNER_TEMP/bopcut-next-linux-x64.tar.gz" -C "$RUNNER_TEMP/a place"
           export BOPCUT_NEXT_DATA="$RUNNER_TEMP/data" BROWSER=none
@@ -117,7 +118,21 @@ jobs:
           for i in $(seq 60); do grep -q "The editor is at" "$RUNNER_TEMP/start.log" && break; sleep 0.5; done
           cat "$RUNNER_TEMP/start.log"
           at=$(sed -n 's|.*The editor is at \(http://[0-9.:]*\)/.*|\1|p' "$RUNNER_TEMP/start.log")
-          PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" node blood/check/app/page.mjs "$at" "$RUNNER_TEMP/pictures"
+          ffmpeg -v error -nostdin -f lavfi -i testsrc2=s=1280x720:r=30:d=6 -f lavfi -i sine=440:d=6 -c:v libx264 -pix_fmt yuv420p -g 30 -c:a aac -movflags +faststart "$RUNNER_TEMP/film.mp4"
+          # There is no graphics card: the browser draws with a program in its place.
+          FILM="$RUNNER_TEMP/film.mp4" CHROME_ARGS="--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist" \
+            PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" node blood/check/app/page.mjs "$at" "$RUNNER_TEMP/pictures"
+
+      - name: Remove it, and keep the projects
+        run: |
+          export BOPCUT_NEXT_DATA="$RUNNER_TEMP/data"
+          place="$RUNNER_TEMP/a place/bopcut-next"
+          touch "$place/mine.txt"
+          sh "$place/remove-the-editor.sh" --keep
+          test "$(ls "$place")" = mine.txt
+          test "$(ls -A "$BOPCUT_NEXT_DATA")" = projects
+          test -f "$BOPCUT_NEXT_DATA/projects/untitled/project.json" || { ls -R "$BOPCUT_NEXT_DATA/projects" | head -40; exit 1; }
+          test -z "$(pgrep -f 'bopcut-next/app/node' || true)"
 
       - name: Keep the pictures
         if: always()
@@ -181,7 +196,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/editor"
           commit=$(curl -fsSL "$base/newest.txt" | grep -oE '[0-9a-f]{7,40}' | head -1)
           curl -fsSL "$base/bopcut-$commit-linux-x64.tar.gz" | tar -xz -C "$RUNNER_TEMP/editor"
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          sh "$GITHUB_WORKSPACE/blood/check/install.sh" ffmpeg
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
           mkdir -p "$RUNNER_TEMP"/{data,work,files}
           sh blood/check/against/media.sh "$RUNNER_TEMP/files"
@@ -224,7 +239,7 @@ jobs:
 
       - name: Take them over
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          sh "$GITHUB_WORKSPACE/blood/check/install.sh" ffmpeg
           cd "$RUNNER_TEMP/taken"
           tar -xzf bopcut-next-linux-x64/bopcut-next-linux-x64.tar.gz
           tar -xzf present-projects/data.tar.gz

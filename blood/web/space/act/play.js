@@ -3,6 +3,7 @@
 
 import { Body, CARRY, RATE, SIT } from "./body.js";
 import { keepApart } from "./apart.js";
+import { carried } from "./carry.js";
 import { handleIn } from "./closing.js";
 import { changesOf, eyes, FELT, wear } from "./faces.js";
 import { legsOf } from "./feet.js";
@@ -27,7 +28,7 @@ const cheat = (heading, most) => (Math.abs(heading) > most && Math.abs(heading) 
 /**
  * The keyframes of everybody in a script (read.js) on a stage (stage.js): `people` by name with `keys`, each `{ path, time,
  * value, interpolation }` with times from the start of the scene and places in pixels; and `notes`, what does not look as it
- * was asked for. `pixels`: a unit of the scene in pixels; `figures` and `things`: by name.
+ * was asked for. `carried`: a clip for each time one of the `things` is in a hand (carry.js). `pixels`: a unit of the scene in pixels; `figures` and `things`: by name.
  */
 export function play(script, { ground, figures, things, pixels }) {
 	// What stands there is touched and looked at where its front is.
@@ -69,7 +70,10 @@ export function play(script, { ground, figures, things, pixels }) {
 			still: body.frozen.flatMap(({ at, frames }) => [at, at + frames, at + frames + 1]).map((frame) => frame / RATE),
 		});
 	});
-	return { people, notes };
+	const carries = things.size
+		? carried([...stage.values()], script.length, pixels * ground.scale, (what) => things.get(what), { ...ground.where, scale: ground.scale })
+		: [];
+	return { people, carried: carries, notes };
 }
 
 /** Moves everybody. A trial is only about how the arms do, without fingers and faces. */

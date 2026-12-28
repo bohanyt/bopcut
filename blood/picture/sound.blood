@@ -56,7 +56,7 @@ priv struct Silence { from: f64, to: f64 }
 priv const QUIETEST: f64 = -60.0
 priv const LOUDEST: f64 = 20.0
 
-/// The moment of its media, in ticks, that is heard at `time` ticks of the timeline.
+/// The moment of its file, in ticks, that is heard at `time` ticks of the timeline.
 pub fn Sound.source_at(s: Sound, time: f64) -> f64 { s.speed.source_at(time - s.begins.to_f64()) }
 
 /// How fast it plays at `time`.
@@ -197,7 +197,7 @@ priv fn gather(ear: Ear, s: project.Scene, around: Around, mut out: Vec<Sound>) 
                 buses,
                 begins,
                 length: c.duration.ticks,
-                speed: Speed.new(c.retime, c.trim_start),
+                speed: Speed.of(c),
                 levels,
                 fade_in: std.f64.max(0.0, c.params.number("fadeIn") ?? 0.0),
                 fade_out: std.f64.max(0.0, c.params.number("fadeOut") ?? 0.0),
@@ -286,6 +286,7 @@ priv fn sound_settings(params: project.Params) -> project.Params {
     for e in params.entries_view() {
         match e.key {
             "volume" | "muted" | "fadeIn" | "fadeOut" | "opacity" | "blendMode" | "motionBlur" | "sound.beats" => {}
+            _ if e.key.starts_with("place.") => {}
             _ => if e.key == "pitch" || e.key == "audioEffect" || e.key == "audioEffectAmount" || !is_said(e.key) { out.set(e.key, e.value.clone()) },
         }
     }

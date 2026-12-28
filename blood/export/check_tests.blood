@@ -77,6 +77,10 @@ test "a word is only cut where the recording does not go on" {
     assert found(p, line) == "cut-word 2 right"
     // A pause taken out: the word before it lost its end, the one after it its start.
     right.trim_start = at(2.1)
+    // Nobody makes out a word that is played backwards.
+    let turned = right.clone()
+    turned.params.set(timeline.BACK, .Number(at(5.0).ticks.to_f64()))
+    assert found(film(640.0, 360.0, [video("a", 0.0, 3.0)], [], [left.clone(), move turned]), line) == "cut-word 1 left"
     let q = film(640.0, 360.0, [video("a", 0.0, 3.0)], [], [move left, move right])
     assert found(q, line) == "cut-word 1 left, cut-word 1 right"
     assert send_with(q, "check", "{}", r#"{"words":{"rec":[{"text":"late","start":1.9,"end":2.4}]}}"#).contains("The word \"late\" is cut off at 1 s, where the clip \"right\" starts. Send {\"do\":\"agent.trim\",\"clip\":\"right\",\"start\":0.8}, or start after the word.")

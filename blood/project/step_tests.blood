@@ -384,6 +384,28 @@ test "clips that lay on each other in the file can still be changed, but not put
     assert agree(r) && all_apart(r.log.project, "t-main") && start_of(r.log.project, "c-video") == 0
 }
 
+test "a clip that lay on another in the file is cut, deleted, and comes back with undo" {
+    let old = open(samples.EVERYTHING)?
+    let _ = old.apply(start("c-image", 119990))?
+    let r = room(save(old), 1)?
+    r.log.keep_apart = true
+    assert !all_apart(r.log.project, "t-main")
+    let before = save(r.log.project)
+    // Both pieces still lie where the clip did.
+    assert act(mut r.sides[0], "Split", split("c-video", "rest-0", 40000), .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    assert act(mut r.sides[0], "Delete", [Edit.In { scene: "s-main", edit: .RemoveClip { id: "c-video", and_track: false } }], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 2, overwrote: [] })
+    settle(mut r)
+    assert undo(mut r.sides[0], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 3, overwrote: [] })
+    settle(mut r)
+    assert undo(mut r.sides[0], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 4, overwrote: [] })
+    settle(mut r)
+    assert agree(r) && save(r.log.project) == before
+}
+
 /// The log keeps clips apart, and the main track closes its gaps, for the log and for every writer.
 priv fn closes_gaps(mut r: Room) {
     r.log.keep_apart = true

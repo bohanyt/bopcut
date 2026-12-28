@@ -15,10 +15,87 @@ priv const SCRIPT: str = "model.act"
 priv const ACTED: str = ":act"
 
 /// The script with its people as ids and its times as seconds, and who is in it.
-priv struct Script { actions: Vec<str>, people: Vec<str>, hits: Vec<Hit> }
+/// `said` has the times that were words: the number of the action, the field and the words, as JSON.
+priv struct Script { actions: Vec<str>, people: Vec<str>, hits: Vec<Hit>, said: Vec<str> }
+
+/// What of a script besides its actions stays with the scene.
+priv const KEPT: [str; 5] = ["lines", "things", "moves", "alive", "characters"]
 
 priv fn act(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
-    check_names(ask, "actions lines things moves alive characters acted carried notes")?
+    check_names(ask, "actions lines things moves alive characters acted carried notes again")?
+    if animation.flag_in(ask, "again")? == Option.Some(true) {
+        // On a line of its own: the `catch` would take the reasons of `again` too.
+        let whole = again(ask, p)?
+        let doc = std.json.Doc.parse(whole) catch { _bad => fail animation.stop(NO_SCRIPT) }
+        return act_so(doc.root(), p)?
+    }
+    act_so(ask, p)?
+}
+
+priv const NO_SCRIPT: str = "Nobody has acted in this scene yet, so there is no script to play again. Send \"actions\"."
+
+/// The message with the script the scene has, in place of "again". What was timed by words is timed by them anew, so a
+/// hit still lands on its word after pauses are cut out of the voice.
+priv fn again(ask: std.json.DocNode, p: project.Project) -> str fails { animation.Stop } {
+    for name in std.text.split("actions lines things moves alive characters", " ") { if feature.has(ask, name) { fail animation.stop("\"again\" plays the script the scene has. To change it send all of it, without \"again\".") } }
+    let scene = if feature.has(ask, "scene") { scene_id(ask, p)? } else { only_script(p)? }
+    let script = script_of(p, scene) ?? fail animation.stop(NO_SCRIPT)
+    let doc = std.json.Doc.parse(script) catch { _bad => fail animation.stop(NO_SCRIPT) }
+    let kept = doc.root()
+    let actions = kept.get("actions") ?? fail animation.stop(NO_SCRIPT)
+    let rows: Vec<str> = []
+    for i in 0..actions.len() {
+        let one = actions.at(i) ?? continue
+        let row: Vec<str> = []
+        let fields = one.fields()
+        while fields.next(one) is .Some(x) {
+            let key = x.key_str()
+            let words = if kept.get("said") is .Some(all) { words_for(all, i, key) } else { "" }
+            row.push("${feature.quoted(key)}:${if words.is_empty() { std.text.from_utf8_lossy(x.value.raw_bytes()) } else { feature.quoted(words) }}")
+        }
+        rows.push(braced(row))
+    }
+    let out: Vec<str> = ["\"scene\":${feature.quoted(scene)}", "\"actions\":[${std.text.join(rows, ",")}]"]
+    for name in KEPT { if kept.get(name) is .Some(x) { out.push("${feature.quoted(name)}:${std.text.from_utf8_lossy(x.raw_bytes())}") } }
+    let fields = ask.fields()
+    while fields.next(ask) is .Some(x) { if x.key_str() != "again" && x.key_str() != "scene" { out.push("${feature.quoted(x.key_str())}:${std.text.from_utf8_lossy(x.value.raw_bytes())}") } }
+    braced(out)
+}
+
+/// The words the field `key` of the action number `i` was timed by.
+priv fn words_for(all: std.json.DocNode, i: u64, key: str) -> str {
+    if !all.is_array() { return "" }
+    for n in 0..all.len() {
+        let row = all.at(n) ?? continue
+        if !row.is_array() || number_of(row, 0) != i.to_f64() { continue }
+        let field = row.at(1) ?? continue
+        let words = row.at(2) ?? continue
+        if (field.as_str() ?? "") == key { return words.as_str() ?? "" }
+    }
+    ""
+}
+
+/// The script of a scene, on one of the clips that show it.
+priv fn script_of(p: project.Project, scene: str) -> Option<str> {
+    for host in p.scenes {
+        for at in host.clips_where({ c => if c.content is .Compound { scene: own, .. } { own == scene } else { false } }) {
+            let c = host.clip_at(at) ?? continue
+            if c.params.get_view(SCRIPT) is .Some(x) { if x is .Json(text) { return .Some(text.clone()) } }
+        }
+    }
+    .None
+}
+
+/// The scene with a script, when the message names none.
+priv fn only_script(p: project.Project) -> str fails { animation.Stop } {
+    let found: Vec<str> = []
+    for s in p.scenes { if script_of(p, s.id).is_some() { found.push(s.id.clone()) } }
+    if found.is_empty() { fail animation.stop(NO_SCRIPT) }
+    if found.len() > 1 { fail animation.stop("More than one scene has a script. Send \"scene\". ${scenes_line(p)}") }
+    found[0].clone()
+}
+
+priv fn act_so(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     let all = ask.get("actions") ?? fail animation.stop(ACT_FORM)
     if !all.is_array() || all.len() == 0 { fail animation.stop(ACT_FORM) }
     let scene = act_scene(ask, p, all)?
@@ -32,6 +109,9 @@ priv fn act(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { 
     v.text("scene", scene)
     v.json("people", "[${std.text.join([feature.quoted(x) for x in script.people], ",")}]")
     v.json("actions", "[${std.text.join(script.actions, ",")}]")
+    if !script.said.is_empty() { v.json("said", "[${std.text.join(script.said, ",")}]") }
+    // With "again" the message itself does not have them.
+    for name in KEPT { if ask.get(name) is .Some(x) { v.json(name, std.text.from_utf8_lossy(x.raw_bytes())) } }
     // A line without seconds of its own is where its words are heard.
     if feature.has(ask, "lines") { v.json("words", "[${std.text.join(["[${feature.quoted(w.text)},${animation.num(w.start.to_seconds())},${animation.num(w.end.to_seconds())}]" for w in heard_in(p, scene)], ",")}]") }
     feature.says(v)
@@ -65,7 +145,7 @@ priv fn own_moves(ask: std.json.DocNode) -> Vec<str> fails { animation.Stop } {
 }
 
 priv fn read_script(ask: std.json.DocNode, p: project.Project, s: project.Scene, all: std.json.DocNode, own: Vec<str>) -> Script fails { animation.Stop } {
-    let out = Script { actions: [], people: [], hits: [] }
+    let out = Script { actions: [], people: [], hits: [], said: [] }
     for i in 0..std.num.min(all.len(), 2000) {
         let one = all.at(i) ?? continue
         let where_it_is = "actions[${i}]"
@@ -77,6 +157,9 @@ priv fn read_script(ask: std.json.DocNode, p: project.Project, s: project.Scene,
         let what = animation.field_text(one, "do")? ?? fail animation.stop("${where_it_is} has no \"do\". It is one of: ${ACTIONS}.")
         if !std.text.split(ACTIONS, ", ").contains(what) && !own.contains(what) { fail animation.stop("${where_it_is}: nobody knows how to \"${what}\". \"do\" is one of: ${ACTIONS}${if own.is_empty() { "" } else { ", ${std.text.join(own, ", ")}" }}, or a name in \"moves\".") }
         if !out.people.contains(id) { out.people.push(id.clone()) }
+        for field in ["when", "until"] {
+            if one.get(field) is .Some(x) { if x.as_str() is .Some(words) { out.said.push("[${i},${feature.quoted(field)},${feature.quoted(words)}]") } }
+        }
         if what == "hit" {
             let h = read_hit(ask, p, s, one, id, i)?
             if !out.people.contains(h.whom) { out.people.push(h.whom.clone()) }
@@ -154,9 +237,10 @@ priv fn acted_step(ask: std.json.DocNode, p: project.Project, s: project.Scene, 
     let fields = ask.fields()
     while fields.next(ask) is .Some(at) {
         let key = at.key_str()
-        if ["lines", "things", "moves", "alive", "characters"].any({ x => x == key }) { kept.push("${feature.quoted(key)}:${std.text.from_utf8_lossy(at.value.raw_bytes())}") }
+        if KEPT.any({ x => x == key }) { kept.push("${feature.quoted(key)}:${std.text.from_utf8_lossy(at.value.raw_bytes())}") }
     }
     kept.push("\"actions\":[${std.text.join(script.actions, ",")}]")
+    if !script.said.is_empty() { kept.push("\"said\":[${std.text.join(script.said, ",")}]") }
     for host in p.scenes {
         for at in host.clips_where({ c => if c.content is .Compound { scene, .. } { scene == s.id } else { false } }) {
             if host.clip_at(at) is .Some(c) { edits.push(project.Edit.set_param(host.id, c.id, SCRIPT, .Some(.Json(braced(kept))))) }

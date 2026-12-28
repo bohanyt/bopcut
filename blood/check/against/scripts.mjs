@@ -1,10 +1,12 @@
 // The actions of the check. kit.mjs says how they are written.
-import { on, clip, main, add, text, sound, set, act, say, animation, looks, keyed, waits, film, transition, WORDS, caption } from "./kit.mjs";
+import { on, clip, main, add, text, sound, set, act, say, animation, looks, place, keyed, waits, film, transition, WORDS, caption } from "./kit.mjs";
 import { exportScripts } from "./scripts-export.mjs";
+import { handoverScripts } from "./scripts-handover.mjs";
 import { placeScripts } from "./scripts-place.mjs";
 import { reviewScripts } from "./scripts-review.mjs";
 import { sceneScripts } from "./scripts-scenes.mjs";
 import { soundScripts } from "./scripts-sound.mjs";
+import { tabScripts } from "./scripts-tabs.mjs";
 
 export const scripts = [
 	{
@@ -299,10 +301,10 @@ export const scripts = [
 		name: "attached",
 		start: [film("one", 0, 6, { keyframes: [...keyed("transform.positionX", [[0, 0], [2, 400]]), ...keyed("transform.rotate", [[0, 0], [2, 30]])] }), text("title", "Hello there", 0, 5, { params: { "transform.positionY": 300 } }), add("Dots", "text", { agent_id: "dot", name: "dot", text: "o", start: 1, duration: 3 })],
 		actions: [
-			act("attach", set("title", { attachTo: "one" }), animation("attach", "title", { to: "@one" })),
-			act("attach at a moment", set("dot", { attachTo: { agentId: "one", at: 2 } }), animation("attach", "dot", { to: "@one", at: 2 })),
+			act("attach", set("title", { attachTo: "one" }), place("attach", "title", { to: "@one" })),
+			act("attach at a moment", set("dot", { attachTo: { agentId: "one", at: 2 } }), place("attach", "dot", { to: "@one", at: 2 })),
 			act("move what it goes with", set("one", { params: { "transform.positionY": 90 } }), say("agent.transform", "one", { y: 90 })),
-			act("let go", set("title", { attachTo: null }), animation("detach", "title")),
+			act("let go", set("title", { attachTo: null }), place("detach", "title")),
 			act("what it goes with is deleted", { op: "delete", match: { agentId: "one" } }, say("agent.delete", "one", { ripple: false })),
 		],
 	},
@@ -367,4 +369,6 @@ export const scripts = [
 	...sceneScripts,
 	...exportScripts,
 	...reviewScripts,
+	...tabScripts,
+	...handoverScripts,
 ];

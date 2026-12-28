@@ -1,0 +1,59 @@
+/// The box of a mask on the picture: where it is dragged to and how large, as its settings have it.
+namespace looks
+
+/// The settings of the box, in the order of a middle and a size.
+priv const BOX_KEYS: [str; 4] = ["centerX", "centerY", "width", "height"]
+
+/// The shapes that lie in a box.
+priv fn has_box(kind: str) -> bool { kind == "rectangle" || kind == "ellipse" || kind == "heart" || kind == "diamond" || kind == "star" }
+
+/// The mask as a box in shares of the clip at the playhead, and how it is turned. None when the clip has no such mask,
+/// or one that stays on the frame while the clip moves.
+priv fn mask_area(c: project.Clip, name: str, at: tempo.Time) -> Option<(Area, f64)> {
+    let i = mask_named(c, name)?
+    let m = c.masks[i].clone()
+    if !has_box(m.kind) || m.params.flag("canvasLocked") == .Some(true) { return .None }
+    let local = at.max(c.start).min(c.end()).sub(c.start).ticks.to_f64()
+    let numbers: Vec<f64> = []
+    for key in ["centerX", "centerY", "width", "height", "scale", "rotation"] {
+        let rest = match key { "width" | "height" => 0.6, "scale" => 1.0, _ => 0.0 }
+        numbers.push(picture.number_of(c.animations, std.text.join(["masks", m.id.clone(), "params", key.clone()], "."), local, m.params.number(key) ?? rest))
+    }
+    .Some((Area { x: numbers[0] + 0.5, y: numbers[1] + 0.5, width: numbers[2] * numbers[4], height: numbers[3] * numbers[4] }, numbers[5]))
+}
+
+/// The box as "left top width height". It can lie outside of the picture.
+priv fn said_loose(b: Area) -> str { std.text.join([digits(std.f64.round(x * 10000.0) / 10000.0 + 0.0) for x in [b.x - b.width / 2.0, b.y - b.height / 2.0, b.width, b.height]], " ") }
+
+priv fn mask_area_part(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, own: Own, at: tempo.Time) {
+    let c = s.clip(ids[0]) ?? return
+    let (_, turn) = mask_area(c, own.name, at) ?? return
+    let v = feature.Values.new()
+    v.text("clip", ids[0])
+    v.text("side", animation.same_of(s, ids) { x => if mask_area(x, own.name, at) is .Some(both) { said_loose(both.0) } else { "" } })
+    v.text("shape", own.kind)
+    v.number("turn", turn)
+    v.flag("loose", true)
+    let label = sheet.say("Drag it on the picture", "Geser di gambarnya")
+    sheet.put("area", "maskArea:${own.name}", label, v)
+}
+
+/// Puts the box of a mask where it was dragged to. What has keyframes gets one at the playhead.
+priv fn drag_mask(mut t: animation.Turn, sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, name: str, at: tempo.Time, value: str) fails { animation.Stop } {
+    let n: Vec<f64> = []
+    for word in std.text.split(value.replace(",", " "), " ") { if !word.is_empty() { n.push(sheet.typed_number(word, 1.0)?) } }
+    if n.len() != 4 || !(n[2] > 0.0 && n[3] > 0.0) { fail sheet.stop("Draw a box on the picture.", "Gambar kotak di gambarnya.") }
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let (was, _) = mask_area(c, name, at) ?? continue
+        let i = mask_named(c, name) ?? continue
+        let scale = c.masks[i].params.number("scale") ?? 1.0
+        let new: Vec<f64> = [n[0] + n[2] / 2.0 - 0.5, n[1] + n[3] / 2.0 - 0.5, n[2] / scale, n[3] / scale]
+        let old: Vec<f64> = [was.x - 0.5, was.y - 0.5, was.width / scale, was.height / scale]
+        for k in 0..4u64 {
+            // A side that wasn't touched gets no keyframe.
+            if std.f64.abs(new[k] - old[k]) < 0.0001 { continue }
+            t.set(sheet, p, s, [id.clone()], "masks.${name}.${BOX_KEYS[k]}", at, .Number(rounded(new[k])))?
+        }
+    }
+}

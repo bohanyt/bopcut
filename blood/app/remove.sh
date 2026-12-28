@@ -1,0 +1,38 @@
+#!/bin/sh
+# Removes the editor: this folder, and what the editor put beside the projects. It asks about the projects first.
+# --keep and --everything answer the questions.
+here=$(cd "$(dirname "$0")" && pwd)
+data=${BOPCUT_NEXT_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/bopcut-next}
+projects=$data/projects
+if [ ! -f "$here/app/blood/app/app.js" ]; then
+	echo "The editor is not in $here. Nothing was removed." >&2
+	exit 1
+fi
+case "$1" in
+--keep) everything= ;;
+--everything) everything=yes ;;
+*)
+	printf 'Remove the editor from this computer? It is in %s\n[y/N] ' "$here"
+	read -r answer
+	case "$answer" in y | Y | yes) ;; *) exit 0 ;; esac
+	everything=
+	count=$(find "$projects" -mindepth 1 -maxdepth 1 -type d ! -name '.*' 2>/dev/null | wc -l)
+	if [ "$count" -gt 0 ]; then
+		printf 'Delete your projects too? There are %s, in %s\nWrite "delete" for that. Anything else keeps them: ' "$count" "$projects"
+		read -r answer
+		[ "$answer" = delete ] && everything=yes
+	fi
+	;;
+esac
+
+# What runs from here ends first. Every step of a project is on the disk since it was made.
+for one in /proc/[0-9]*; do
+	[ "$(readlink "$one/exe" 2>/dev/null)" = "$here/app/node" ] && kill "${one#/proc/}" && sleep 1
+done
+
+# Only what the editor made: another file somebody put here stays, and so does its folder.
+rm -rf "$data/tools" "$data/log.txt" "$data/log.txt.old" "$data/port"
+if [ -n "$everything" ]; then rm -rf "$projects"; else rm -rf "$projects/.models" "$projects/.fetch"; fi
+rm -rf "$here/app" "$here/README.txt" "$here/open-the-editor.sh" "$here/remove-the-editor.sh"
+rmdir "$projects" "$data" "$here" 2>/dev/null
+if [ -d "$projects" ]; then echo "The editor is gone. Your projects are in $projects"; else echo "The editor is gone."; fi

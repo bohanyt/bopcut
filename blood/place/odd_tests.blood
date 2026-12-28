@@ -1,12 +1,12 @@
 /// Whatever is sent, a message answers, and its step can be made, saved and taken back.
 namespace place
 
-priv const NAMES: [str; 24] = [
+priv const NAMES: [str; 22] = [
     "kinds", "read", "set", "reset", "crop", "align", "spread", "fit", "fill", "mirror", "order", "put", "copy", "drag", "resize", "turn", "attach", "detach",
-    "follow", "reverse", "stabilize", "wanted", "made", "",
+    "follow", "reverse", "stabilize", "",
 ]
 
-priv const ODD: [str; 20] = [
+priv const ODD: [str; 22] = [
     "{}", "[]", "4", "null",
     r#"{"clip":null}"#, r#"{"clips":[]}"#, r#"{"clips":[4,{}]}"#, r#"{"scene":"none","clip":"box"}"#,
     r#"{"clip":"photo","at":1e300,"x":1e300,"dx":-1e300,"times":1e300,"by":1e300,"width":1e300}"#,
@@ -20,7 +20,9 @@ priv const ODD: [str; 20] = [
     r#"{"clip":"photo","on":"head","point":[[]],"its":[[],[],[]],"sizes":{"photo":[4,4],"head":[4,4]}}"#,
     r#"{"clip":"box","video":"clip","points":[[],[4],["a"],[1,2,3,4,5,6]],"sizes":{"film":[4,4]}}"#,
     r#"{"clip":"box","from":[0,0],"to":[0,0],"snap":8,"others":true,"safe":[2,2,2,2]}"#,
-    r#"{"clip":"song","on":true,"media":"","wish":"","from":0,"to":0}"#,
+    r#"{"clip":"song","on":true,"media":"","from":0,"to":0}"#,
+    r#"{"clip":"clip","strength":"strong","shake":[[4,0,0,0,1],[12,1,-1,60,0.6]],"sizes":{"film":[1,999999]}}"#,
+    r#"{"clip":"clip","shake":[[4,0,0,0,1],[3,1],[]],"sizes":{"film":[4,4]}}"#,
 ]
 
 test "an odd message is answered with a line, and never with a step that can't be made" {

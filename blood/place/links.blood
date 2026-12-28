@@ -235,9 +235,12 @@ priv fn path_wanted(ask: std.json.DocNode, w: Work, video: project.Clip, c: proj
     v.text("clip", c.id)
     v.text("video", video.id)
     v.text("media", (video.media() ?? "").to_owned())
-    v.number("from", timeline.media_time(video, first).to_seconds())
-    v.number("to", timeline.media_time(video, last).to_seconds())
-    v.number("at", timeline.media_time(video, at).to_seconds())
+    // A clip that plays its file backwards shows its first second last.
+    let one = timeline.file_time(video, first)
+    let two = timeline.file_time(video, last)
+    v.number("from", one.min(two).to_seconds())
+    v.number("to", one.max(two).to_seconds())
+    v.number("at", timeline.file_time(video, at).to_seconds())
     v.json("x", animation.num(point.0))
     v.json("y", animation.num(point.1))
     if box is .Some(size) {
@@ -259,7 +262,6 @@ priv fn on_video(rest: picture.Place, body: Body, x: Spotted) -> (f64, f64) { po
 priv fn spots_in(ask: std.json.DocNode, grid: tempo.Grid, c: project.Clip, video: project.Clip) -> Vec<Spotted> fails { animation.Stop } {
     let in_file = feature.has(ask, "path")
     let key = if in_file { "path" } else { "points" }
-    let speed = timeline.Speed.of(video.retime)
     let wanted = "\"${key}\" is a list of [seconds, x, y] with x and y from 0 to 1, then size and turn if you have them, and [seconds] where the point isn't seen."
     let all = ask.get(key) ?? fail animation.stop(wanted)
     if !all.is_array() || all.len() == 0 { fail animation.stop(wanted) }
@@ -271,10 +273,10 @@ priv fn spots_in(ask: std.json.DocNode, grid: tempo.Grid, c: project.Clip, video
         if !at.is_array() || numbers.is_empty() || numbers.len() == 2 || numbers.len() > 5 || !(numbers[0] >= 0.0 && numbers[0] <= 1000000.0) { fail animation.stop(wanted) }
         let time = tempo.Time.seconds(numbers[0])
         if in_file {
-            time = video.start.add(speed.time_between(video.trim_start, time.max(video.trim_start)))
-            if time > video.end() { continue }
+            time = timeline.shown_time(video, time)
         }
         time = grid.nearest(time)
+        if in_file && (time < video.start || time > video.end()) { continue }
         if time < c.start || time > c.end() { continue }
         let x = Spotted { time, x: 0.5, y: 0.5, size: 1.0, turn: 0.0, is_seen: numbers.len() > 1 }
         if x.is_seen {
@@ -284,6 +286,14 @@ priv fn spots_in(ask: std.json.DocNode, grid: tempo.Grid, c: project.Clip, video
             if numbers.len() > 3 { x.size = numbers[3] }
             if numbers.len() > 4 { x.turn = numbers[4] }
             if !(x.size > 0.0 && x.size < 1000.0 && abs(x.turn) < 100000.0) { fail animation.stop(wanted) }
+            // A picture that is kept steady shows the point elsewhere than the file has it.
+            if in_file && picture.still_at(video, video, time.sub(video.start).ticks.to_f64()) is .Some(still) {
+                let there = still.moved(x.x, x.y)
+                x.x = there.0
+                x.y = there.1
+                x.size *= still.scale
+                x.turn += still.turn
+            }
         }
         out.push(x)
     }

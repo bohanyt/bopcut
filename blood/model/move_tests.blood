@@ -80,6 +80,20 @@ test "talking nods on each word of the voice, still in the pause, and a hand ope
     assert hand.contains(" 1.05=-30") && hand.contains(" 3.05=-30")
 }
 
+test "words in seconds of a file that plays backwards are said where they are heard" {
+    let heads: Vec<str> = []
+    // From 6 s the scene is on. Backwards from 20 s, second 11.7 to 12 of the file is second 8 to 8.3 of the timeline.
+    for word in ["8,8.3", "11.7,12"] {
+        let c = stage()
+        let edits: Vec<project.Edit> = [project.Edit.set_clip("s", "bg", .Duration(seconds(11.0)))]
+        if heads.len() == 1 { edits.push(project.Edit.set_param("s", "bg", timeline.BACK, .Some(.Number(seconds(20.0).ticks.to_f64())))) }
+        assert (try c.run("Turn", move edits, .Strict)) is .Ok(_)
+        assert send(mut c, "move", "{\"clip\":\"ann\",\"move\":\"talk\",\"voice\":\"bg\",\"words\":[[\"now\",$word]]}").starts_with("ok ")
+        heads.push(keys(c, "ann", "part.Head.rotationX"))
+    }
+    assert heads[0].contains(" 2=") && heads[0] == heads[1]
+}
+
 test "a voice beside the scene is heard through its captions" {
     let c = stage()
     // The scene is on from 6 s: a word at 7.5 s is 1.5 s into it.

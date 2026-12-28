@@ -27,6 +27,22 @@ test "a pick goes to its place, and another one takes the place of it" {
     assert undone(mut c) == before
 }
 
+test "another file in the place of one that played backwards plays forwards" {
+    let c = studio()
+    let _ = send(mut c, "offer", JUMP)
+    let _ = send(mut c, "pick", r#"{"goal":"jump","item":1}"#)
+    let .Some(found) = c.project.scenes[0].clip("candidate-jump") else { return assert false }
+    let old = found.to_owned()
+    let new = old.clone()
+    new.params.set(timeline.BACK, .Number(at(30.0).ticks.to_f64()))
+    // From 12 to 15 before, and now from 18 to 15.
+    assert clip_changes(old.clone(), new.clone()).contains("from 12 -> 18")
+    assert act(mut c, [project.Edit.set_param("s", "candidate-jump", timeline.BACK, .Some(.Number(at(30.0).ticks.to_f64()))), project.Edit.set_param("s", "candidate-jump", "opacity", .Some(.Number(0.5)))])
+    assert send(mut c, "pick", r#"{"goal":"jump","item":2}"#).starts_with("ok")
+    let there = c.project.scenes[0].clip("candidate-jump") is .Some(x) && !timeline.is_backwards(x) && x.params.number("opacity") == .Some(0.5)
+    assert there
+}
+
 test "a pick takes the place of a placeholder, in one step, and stops where the next clip is" {
     let c = studio()
     assert send(mut c, "offer", r#"{"goal":"g","start":0,"duration":1.5,"replaces":"hook","items":[{"media":"m1","title":"One","from":5,"length":30}]}"#).starts_with("ok")

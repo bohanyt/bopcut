@@ -62,11 +62,17 @@ const more = await answer(reply, { film, message, bytes: async (name) => (await 
 - The file of a model stays as it is. Its bones may be turned any way and have any size; joints whose names say nothing are named in `characters: [{ "name": "ann", "parts": { "ArmR": "Bone_12" } }]`.
 - Somebody begins where their clip has them, also when they acted before.
 - A line needs its words: the reply may have `"words": [["hello", 0.4, 0.8], … ]`, in seconds of the scene. Without them a line needs `from` and `to`.
-- In a hand comes only what the model has as a part: `Phone`, `Mic`, `Book`, `Paper`, `Cup`, `Sword`, `Shovel`.
+- In a hand comes what the model has as a part (`Phone`, `Mic`, `Book`, `Paper`, `Cup`, `Sword`, `Shovel`) or a file of the project: `things: [{ "name": "Card", "model": "m7", "size": 0.3 }]`, with `grip`, `front` and `at` as in [the guide](../../../docs/agent/models.md). For these the answer has `carried`, a new clip for each time one is in a hand: `{ name, media, start, seconds, params, acted }`, `start` in seconds of the scene. Clips with `model.carried` or `model.hit` are from the last acting and are passed over.
 
 `answer` fails in plain words when something cannot be worked out.
 
 For agents that work without a page the server asks it by itself, in a thread of its own: [`server/needs.js`](../../server/needs.js).
+
+## Buildings
+
+A building saved in Minecraft becomes a model beside the server: `buildingModel(path, { area, sun })` in [`server/buildings.js`](../../server/buildings.js) reads a `.litematic`, a `.schem` or a structure block's `.nbt`, in a thread. The looks of the blocks come from the game on this computer (the newest release its launchers have, or the `.jar` that `BLOOD_MINECRAFT` names), and nothing of it is kept or sent along. Without `area` it is the whole building. With one it is a set to act in: `front`, `inside`, `inside-2` …, open on the camera's side, the middle of its stage at 0.
+
+Such a set brings two things along in the extras of its file. `bakedAir` and the attributes `_AROUND`, `_LAMPS` and `_KEY` are its light, worked out once ([own-light.js](own-light.js) draws it). `place.spots` are the places in it by name (`{ x, z, turned, looks }` in the units of the file), and `model.act` takes those names: `{"who":"Ann","do":"walk","to":"chest"}`. Any model may bring `place.spots` along on its top node. Put the set and the people into the scene with `modelPlacement: "file"`, so that a block is a unit for all of them.
 
 ## What holds
 
@@ -83,7 +89,7 @@ For agents that work without a page the server asks it by itself, in a thread of
 ## Not yet
 
 - Hands that hold a part (`hold.*`).
-- Acting with things that are files of their own (`things`): the hand that holds them moves a second clip, and `acted` has only people. Nor can a move be taken from another character; it is sent as a pose or as keys.
+- A move taken from another character. It is sent as a pose or as keys.
 - More than two wet heights in one scene: the ground and the first part of a model.
 - Raw `.hdr` files as a photo: only one an earlier editor already kept as a picture.
 - Texts with a thickness (`text3d.enabled`): a note says so.
@@ -97,6 +103,7 @@ For agents that work without a page the server asks it by itself, in a thread of
 - `model`: a model alone. Places, movement, light, shading, damaged files, a lost graphics card.
 - `space`: whole 3D scenes. Places, what hides what, light, shadow, the lens, cuts, compound clips.
 - `film`, `film3d`: whole projects through the module and the drawer; a 3D film as an MP4, every frame of it looked up.
+- `building`: a house of made-up blocks as a place: its lamp, and somebody in its room and before it.
 - `answer`, `acted`: what `model` asks for, without a browser. Whoever acted is looked at again with the keyframes in the project.
 - `server`: the same through the server, also the movement out of a real video.
 - `beside`: the same scenes in the first editor and in this one, and how far they are apart.
