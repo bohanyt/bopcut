@@ -111,11 +111,14 @@ export default async function (first, check, { steps }) {
 			plain: [[], false],
 			text: [["--disable-lcd-text"], false],
 			"second page": [[], true],
+			// As in the check of the packed app, whose pictures show the film: this job installs a second program that draws.
+			"no second driver": [[], false, { VK_DRIVER_FILES: "/none", VK_ICD_FILENAMES: "/none" }],
+			"no Vulkan": [["--disable-features=Vulkan"], false],
 			sound: [["--autoplay-policy=no-user-gesture-required", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"], false],
 		};
 		const out = await Promise.all(
-			Object.entries(ways).map(async ([name, [more, two]]) => {
-				const chrome = await chromium.launch({ channel: "chrome", headless: true, args: [...plain, ...more] });
+			Object.entries(ways).map(async ([name, [more, two, env]]) => {
+				const chrome = await chromium.launch({ channel: "chrome", headless: true, args: [...plain, ...more], env: { ...process.env, ...env } });
 				try {
 					const context = await chrome.newContext({ viewport: { width: 1100, height: 720 } });
 					if (two) await context.newPage();
