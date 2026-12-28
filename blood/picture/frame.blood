@@ -1,0 +1,186 @@
+/// The answer: all that is needed to draw one frame, without looking at the project again. Two frames that are
+/// equal look the same, so the second one needs no drawing.
+namespace picture
+
+@derive(Eq, Show)
+pub struct Frame {
+    pub canvas: project.Size
+    /// Nothing in a compound clip: one sees through it.
+    pub background: Option<Background> = .None
+    /// Its layers stand in one space, seen from the layer whose graphic is "camera3d".
+    pub is_space: bool = false
+    /// What is drawn, the lowest first.
+    pub items: Vec<Item> = []
+}
+
+@derive(Eq, Show)
+pub enum Background {
+    /// A colour, or a gradient as in CSS.
+    Color { css: str }
+    /// The pictures of the main track, each filling the canvas and blurred.
+    Blur { pictures: Vec<Source>, intensity: f64 }
+}
+
+@derive(Eq, Show)
+pub enum Item {
+    Layer { layer: Layer }
+    /// An adjustment layer: its effect works on all that is drawn so far.
+    Adjust { clip: str, effect: EffectNow }
+    Transition { mix: Mix }
+}
+
+/// Two layers that a transition's shader makes one of, drawn in the place of `to`.
+@derive(Eq, Show)
+pub struct Mix {
+    pub kind: str
+    /// The numbers the shader reads.
+    pub settings: Vec<f64>
+    /// 0 on its first frame, 1 on its last.
+    pub share: f64
+    pub from: Layer
+    pub to: Layer
+}
+
+@derive(Eq, Show)
+pub struct Layer {
+    pub clip: str
+    pub source: Source
+    /// How large the source is on the canvas before its place scales it: as large as fits. Nothing when only the
+    /// one who draws it knows, as for a text.
+    pub size: Option<project.Size>
+    /// The settings of its kind, each with its value now: those of a text, a graphic or a 3D model.
+    pub settings: project.Params = project.Params.new()
+    pub blend: str = "normal"
+    pub look: Look
+    /// With motion blur, while it moves: how it looks at moments of the frame. Drawn averaged, in place of `look`.
+    pub motion: Vec<Look> = []
+    /// Only for what moves by itself, such as sparkles or a 3D model.
+    pub clock: Option<Clock> = .None
+    /// Only for a text that comes in or goes out by letters.
+    pub reveal: Option<Reveal> = .None
+    /// The words of a caption.
+    pub words: Vec<CaptionWord> = []
+}
+
+/// What a layer shows.
+@derive(Eq, Show)
+pub enum Source {
+    Image { media: str }
+    /// `time` is in the media.
+    Video { media: str, time: clock.MediaTime }
+    Text
+    Sticker { sticker: str }
+    Graphic { definition: str }
+    /// A compound clip: the picture of another scene, see-through where nothing is.
+    Scene { scene: str, frame: Frame }
+    Other { kind: str }
+}
+
+/// Where a layer is and what happens to it on its way to the canvas: effects, then masks, then place and opacity.
+@derive(Eq, Show)
+pub struct Look {
+    pub place: Place
+    pub opacity: f64
+    pub effects: Vec<EffectNow> = []
+    pub masks: Vec<MaskNow> = []
+}
+
+@derive(Eq, Show)
+pub struct EffectNow {
+    pub kind: str
+    pub settings: project.Params
+    /// Seconds since its clip started, for an effect that moves by itself.
+    pub seconds: Option<f64> = .None
+}
+
+/// In the layer's own frame: it goes, turns and grows with it.
+@derive(Eq, Show)
+pub struct MaskNow {
+    pub kind: str
+    pub mode: MaskMode
+    pub settings: project.Params
+}
+
+/// What a mask does to what the masks before it leave.
+@derive(Copy, Eq, Show)
+pub enum MaskMode { Add, Subtract, Intersect }
+
+@derive(Copy, Eq, Show)
+pub struct Clock { pub seconds: f64, pub duration: f64 }
+
+@derive(Eq, Show)
+pub struct Reveal {
+    /// How much of the text is typed.
+    pub typed: f64 = 1.0
+    pub letters: Option<Letters> = .None
+}
+
+/// Letters or words that come one after another.
+@derive(Eq, Show)
+pub struct Letters {
+    /// "letters", "words", "scramble" or "write-on".
+    pub kind: str
+    /// "pop" or "blur", in place of rising.
+    pub motion: Option<str> = .None
+    pub share: f64
+    /// Goes up 20 times a second: scrambled letters change with it.
+    pub step: i64
+    pub leaves: bool = false
+}
+
+@derive(Eq, Show)
+pub struct CaptionWord {
+    pub text: str
+    pub is_key: bool = false
+    /// It is spoken now, and the caption marks that word.
+    pub is_spoken: bool = false
+    /// How far it has come in, from 0 to 1. Always 1 when the caption shows its words at once.
+    pub shown: f64 = 1.0
+}
+
+/// Where a layer is on the canvas in pixels: its middle, its size without mirroring, and degrees.
+@derive(Copy, Eq, Show)
+pub struct Quad {
+    pub center_x: f64
+    pub center_y: f64
+    pub width: f64
+    pub height: f64
+    pub turn: f64
+    pub flip_x: bool
+    pub flip_y: bool
+}
+
+/// The quad of a source of this size at `place`, on a flat canvas.
+pub fn quad_of(place: Place, size: project.Size, canvas: project.Size) -> Quad {
+    Quad {
+        center_x: canvas.width / 2.0 + place.x,
+        center_y: canvas.height / 2.0 + place.y,
+        width: size.width * abs(place.scale_x),
+        height: size.height * abs(place.scale_y),
+        turn: place.turn,
+        flip_x: place.scale_x < 0.0,
+        flip_y: place.scale_y < 0.0,
+    }
+}
+
+/// The size of a picture as large as fits in the canvas.
+pub fn fitted(size: project.Size, canvas: project.Size) -> Option<project.Size> {
+    if !(size.width > 0.0 && size.height > 0.0) { return .None }
+    let scale = std.f64.min(canvas.width / size.width, canvas.height / size.height)
+    .Some(project.Size { width: size.width * scale, height: size.height * scale })
+}
+
+/// What a frame needs to know about the files a project uses.
+pub struct Media { pub by_id: Map<str, MediaFacts> = Map.new() }
+
+@derive(Copy, Eq, Show)
+pub struct MediaFacts {
+    /// In pixels, as it is seen: a phone's video that is turned counts turned.
+    pub size: Option<project.Size> = .None
+    /// It moves by itself although it is used as an image.
+    pub moves: bool = false
+    /// It is a 3D model.
+    pub is_model: bool = false
+    /// It has no sound.
+    pub is_silent: bool = false
+}

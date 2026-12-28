@@ -1,0 +1,300 @@
+/// Makes a frame: which clips of a scene show at a moment, in which order, and what each of them is then.
+namespace picture
+
+/// Makes the frames of one project. It remembers the clips of each scene by time and looks again only at tracks
+/// that changed, so a frame costs as much as the clips that show in it, not as all there are.
+pub struct Picture {
+    /// The most pictures one layer with motion blur is drawn of. Fewer are faster and show bands.
+    pub most_moments: u64 = 64
+    priv scenes: Vec<SceneIndex> = []
+}
+
+pub fn Picture.new() -> Picture { Picture {} }
+
+/// The frame of `scene` at `time`, or nothing when there is no such scene.
+pub fn Picture.frame(mut pic: Picture, p: project.Project, scene: str, time: clock.MediaTime, media: Media) -> Option<Frame> {
+    follow_project(mut pic, p)
+    let s = p.scene(scene)?
+    let canvas = s.canvas ?? p.settings.canvas
+    let work = Work { pic, p, media, shutter: shutter_ticks(p.settings) }
+    let frame = scene_frame(work, s, .None, time, canvas, [])
+    frame.background = background_of(work, s, time, canvas)
+    .Some(frame)
+}
+
+/// One frame, for whoever needs no second one.
+pub fn frame_at(p: project.Project, scene: str, time: clock.MediaTime, media: Media) -> Option<Frame> {
+    let pic = Picture.new()
+    pic.frame(p, scene, time, media)
+}
+
+priv fn follow_project(mut pic: Picture, p: project.Project) {
+    for i in 0..p.scenes.len() {
+        let s = p.scenes.view_of()[i]
+        if i < pic.scenes.len() && pic.scenes[i].id == s.id { follow_scene(mut pic.scenes[i], s) } else {
+            pic.scenes.truncate(i)
+            pic.scenes.push(index_scene(s))
+        }
+    }
+    pic.scenes.truncate(p.scenes.len())
+}
+
+priv fn index_in(pic: Picture, scene: str) -> Option<view SceneIndex> {
+    for ix in pic.scenes { if ix.id == scene { return .Some(ix) } }
+    .None
+}
+
+/// What all layers of one frame need.
+@derive(Copy)
+priv struct Work {
+    pic: view Picture
+    p: view project.Project
+    media: view Media
+    /// How long the shutter is open, in ticks.
+    shutter: f64
+}
+
+priv const USUAL_SHUTTER: f64 = 180.0
+
+/// The time a frame lasts, in ticks.
+priv fn frame_ticks(s: project.Settings) -> f64 { TICKS / (s.fps.to_f64() ?? 30.0) }
+priv fn shutter_ticks(s: project.Settings) -> f64 { frame_ticks(s) * between(s.shutter_angle ?? USUAL_SHUTTER, 1.0, 360.0) / 360.0 }
+
+/// `above` are the scenes this one is shown in: it is not shown in itself.
+priv fn scene_frame(work: Work, s: project.Scene, angle: Option<str>, time: clock.MediaTime, canvas: project.Size, above: Vec<str>) -> Frame {
+    let out = Frame { canvas, is_space: s.is_3d() }
+    let .Some(index) = index_in(work.pic, s.id) else { return out }
+    let stage = Stage { scene: s, index, canvas }
+    let shown = shown_angle(s, angle)
+    each_playing(stage, time) { place, c =>
+        if c.hidden || !shows_track(s, place, shown) || hides_with_clip(s, c, shown) { return }
+        if c.content is .Effect(kind) {
+            let local = (time.ticks - c.start.ticks).to_f64()
+            out.items.push(.Adjust { clip: c.id.clone(), effect: effect_at(kind, c.params, c.animations, "params.", local) })
+            return
+        }
+        if layer_of(work, stage, c, time, above) is .Some(layer) { add_layer(mut out.items, c, layer, time, frame_ticks(work.p.settings)) }
+    }
+    out
+}
+
+/// Puts a layer on top. The part of a mixed transition goes together with the clip it leads to, where that is;
+/// when nothing of that clip shows, the part fades out instead.
+priv fn add_layer(mut items: Vec<Item>, c: project.Clip, move layer: Layer, time: clock.MediaTime, frame: f64) {
+    if part_kind(c) is .Some(kind) && mix_settings(kind, c.params) is .Some(settings) && c.links.transition_of is .Some(into) {
+        let share = mix_share(c, time.ticks.to_f64(), frame)
+        for i in 0..items.len() {
+            if items[i] is .Layer(to) && to.clip == into {
+                items[i] = .Transition(Mix { kind, settings, share, from: layer, to: to.clone() })
+                return
+            }
+        }
+        fade(mut layer.look, 1.0 - share)
+        for look in mut layer.motion { fade(mut look, 1.0 - share) }
+    }
+    items.push(.Layer(layer))
+}
+
+priv fn fade(mut look: Look, by: f64) { look.opacity *= by }
+
+/// The angle a piece of a multicam clip shows: the one it names, or else the first.
+priv fn shown_angle(s: project.Scene, wanted: Option<str>) -> Option<str> {
+    let .Some(angles) = s.angles else { return .None }
+    let first: Option<str> = .None
+    for id in angles.tracks {
+        if s.find_track(id) is .None { continue }
+        if wanted is .Some(name) && name == id { return .Some(id.clone()) }
+        if first is .None { first = .Some(id.clone()) }
+    }
+    first
+}
+
+/// Of the angles only the chosen one shows, also when its track is hidden: that is for who edits inside.
+priv fn shows_track(s: project.Scene, place: project.TrackPlace, shown: Option<str>) -> bool {
+    let .Some(t) = s.track_at(place) else { return false }
+    if shown is .Some(id) && s.angles is .Some(angles) && angles.tracks.any({ a => a == t.id }) { return t.id == id }
+    !t.hidden
+}
+
+/// A part of a transition goes with the two clips it is between, when one of them is hidden.
+priv fn hides_with_clip(s: project.Scene, c: project.Clip, shown: Option<str>) -> bool {
+    c.links.transition_of is .Some(into) && (is_away(s, into, shown) || c.links.transition_from is .Some(from) && is_away(s, from, shown))
+}
+
+priv fn is_away(s: project.Scene, id: str, shown: Option<str>) -> bool {
+    let .Some(place) = s.find_clip(id) else { return false }
+    let .Some(clip) = s.clip_at(place) else { return false }
+    clip.hidden || !shows_track(s, place.track, shown)
+}
+
+/// Nothing for a clip without a picture of its own, and for a compound clip in which nothing shows now.
+priv fn layer_of(work: Work, stage: Stage, c: project.Clip, time: clock.MediaTime, above: Vec<str>) -> Option<Layer> {
+    let local = (time.ticks - c.start.ticks).to_f64()
+    let source = source_of(work, stage, c, time, above)?
+    let size = natural_size(work, c, stage.canvas)
+    if size is .Some(natural) { size = fitted(natural, stage.canvas) }
+    let look = look_at(stage, c, time.ticks.to_f64(), size)
+    let layer = Layer { clip: c.id.clone(), source, size, look, blend: c.params.text("blendMode") ?? "normal", settings: kind_settings(work, c, local) }
+    if c.params.flag("motionBlur") == .Some(true) { layer.motion = moments_of(work, stage, c, time, size) }
+    if moves_by_itself(work, c) { layer.clock = .Some(Clock { seconds: local / TICKS, duration: c.duration.to_seconds() }) }
+    if c.content is .Text(caption) {
+        let preset = preset_at(c.params, local, c.duration.ticks.to_f64(), stage.canvas.height)
+        if preset.typed < 1.0 || preset.letters is .Some(_) { layer.reveal = .Some(Reveal { typed: preset.typed, letters: preset.letters }) }
+        if caption is .Some(words) { layer.words = caption_words(words, c, local) }
+    }
+    .Some(layer)
+}
+
+priv fn source_of(work: Work, stage: Stage, c: project.Clip, time: clock.MediaTime, above: Vec<str>) -> Option<Source> {
+    match c.content {
+        .Video(media) => .Some(.Video { media: media.clone(), time: source_time(c, time) }),
+        .Image(media) => .Some(.Image(media.clone())),
+        .Text(_) => .Some(.Text),
+        .Sticker { sticker, .. } => .Some(.Sticker(sticker.clone())),
+        // A camera, a light and the ground are only something in a 3D scene; a controller is there to be followed.
+        .Graphic(kind) => if kind == "controller" || (!stage.scene.is_3d() && kind.ends_with("3d")) { .None } else { .Some(.Graphic(kind.clone())) },
+        .Compound { scene, angle } => {
+            if scene == stage.scene.id || above.any({ a => a == scene }) { return .None }
+            let inner = work.p.scene(scene)?
+            let on = above.clone()
+            on.push(stage.scene.id.clone())
+            let inside = time.sub(c.start).add(c.trim_start)
+            let frame = scene_frame(work, inner, angle.clone(), inside, inner.canvas ?? stage.canvas, on)
+            if frame.items.is_empty() { return .None }
+            .Some(.Scene { scene: scene.clone(), frame })
+        }
+        .Other(kind) => .Some(.Other(kind.clone())),
+        .Effect(_) | .Sound(_) | .LibrarySound(_) => .None,
+    }
+}
+
+/// The size a source has by itself, in any unit.
+priv fn natural_size(work: Work, c: project.Clip, canvas: project.Size) -> Option<project.Size> {
+    match c.content {
+        .Video(media) | .Image(media) => work.media.by_id.get_view(media)?.size,
+        .Sticker { width: .Some(width), height: .Some(height), .. } => .Some(project.Size { width, height }),
+        .Graphic(_) => .Some(project.Size { width: 1.0, height: 1.0 }),
+        .Compound { scene, .. } => .Some(work.p.scene(scene)?.canvas ?? canvas),
+        _ => .None,
+    }
+}
+
+/// A frame that has it is another one each time.
+priv fn moves_by_itself(work: Work, c: project.Clip) -> bool {
+    match c.content {
+        .Image(media) => if work.media.by_id.get_view(media) is .Some(facts) { facts.moves || facts.is_model } else { false },
+        .Graphic(kind) => match kind {
+            "rectangle" | "ellipse" | "polygon" | "star" | "line" | "arrow" | "path" | "icon" => false,
+            _ => !kind.ends_with("3d"),
+        },
+        .Other(_) => true,
+        _ => false,
+    }
+}
+
+/// The settings of its kind. What the rest of the layer says already is not among them.
+priv fn kind_settings(work: Work, c: project.Clip, local: f64) -> project.Params {
+    let own = project.Params.new()
+    for e in c.params.entries_view() { if !is_said(e.key) { own.set(e.key, e.value.clone()) } }
+    match c.content {
+        .Text(_) => settled(.Text, "", own, c.animations, "", local),
+        .Graphic(kind) => settled(.Graphic, kind, own, c.animations, "params.", local),
+        .Image(media) if work.media.by_id.get_view(media) is .Some(facts) && facts.is_model => {
+            // The parts of a model can have keyframes without a setting.
+            for a in c.animations {
+                let is_own = !a.path.starts_with("effects.") && !a.path.starts_with("masks.") && !is_said(a.path)
+                if is_own && own.index_of(a.path) is .None && default_of(.Model, "", a.path) is .None && a.channels is .One(channel) && !channel.keys.is_empty() {
+                    own.set(a.path, channel.keys[0].value.clone())
+                }
+            }
+            settled(.Model, "", own, c.animations, "", local)
+        }
+        _ => settled(.Model, "none", own, c.animations, "", local),
+    }
+}
+
+/// Whether a setting is in the look of a layer, or is of its sound.
+priv fn is_said(key: str) -> bool {
+    match key {
+        "opacity" | "blendMode" | "motionBlur" | "volume" | "fadeIn" | "fadeOut" | "muted" | "pitch" | "audioEffect" | "audioEffectAmount" => true,
+        "transform.faceCamera" | "transform.castShadow" | "transform.receiveShadow" => false,
+        _ => key.starts_with("transform.") || key.starts_with("shake.") || key.starts_with("animation.") || key.starts_with("transition."),
+    }
+}
+
+/// The words of a caption at a moment: which one is spoken, and how far each has come in.
+priv fn caption_words(caption: project.Caption, c: project.Clip, local: f64) -> Vec<CaptionWord> {
+    let time = (local + c.trim_start.ticks.to_f64()) / TICKS
+    let marks = c.params.flag("caption.activeEnabled") == .Some(true)
+    let comes = c.params.flag("caption.reveal") == .Some(true)
+    let fade = own_number(c, "caption.revealFade", local, 0.12)
+    let out: Vec<CaptionWord> = []
+    let spoken = false
+    for w in caption.words {
+        let is_spoken = marks && !spoken && w.start <= time && time < w.end
+        spoken = spoken || is_spoken
+        let shown = if !comes { 1.0 } else if time < w.start { 0.0 } else if fade <= 0.0 { 1.0 } else { std.f64.min(1.0, (time - w.start) / fade) }
+        out.push(CaptionWord { text: w.text.clone(), is_key: w.highlight, is_spoken, shown })
+    }
+    out
+}
+
+/// How a layer that moves looks while the shutter is open: one moment for every two pixels it goes. A text counts as
+/// large as the canvas, since its size is not known here: it may get more moments than it needs, never fewer.
+priv fn moments_of(work: Work, stage: Stage, c: project.Clip, time: clock.MediaTime, size: Option<project.Size>) -> Vec<Look> {
+    let first = c.start.ticks.to_f64()
+    let last = std.f64.max(first, c.end().ticks.to_f64() - 1.0)
+    let opens = time.ticks.to_f64() - work.shutter / 2.0
+    let at = size ?? stage.canvas
+    let travel = [0.0f64, 0.0, 0.0, 0.0]
+    let reshapes = false
+    let shapes = has_animation(c.animations, "masks.")
+    let before = between(opens, first, last)
+    let was = look_at(stage, c, before, size)
+    let most: u64 = if !was.effects.is_empty() || stage.scene.is_3d() { 32 } else if !was.masks.is_empty() { 16 } else { 64 }
+    for i in 1..9 {
+        let probe = between(opens + work.shutter * i.to_f64() / 8.0, first, last)
+        let now = look_at(stage, c, probe, size)
+        for corner in 0..4 { travel[corner] += way_of(corner, was.place, now.place, at) }
+        if !reshapes && shapes { reshapes = masks_at(c, probe - first, stage.canvas, .None) != masks_at(c, before - first, stage.canvas, .None) }
+        before = probe
+        was = now
+    }
+    let travel = std.f64.max(std.f64.max(travel[0], travel[1]), std.f64.max(travel[2], travel[3]))
+    if travel < 0.5 && !reshapes { return [] }
+    let most = std.num.min(most, work.pic.most_moments)
+    let n = if reshapes { most } else { std.num.min(most, std.num.max(2, std.f64.ceil(travel / 2.0).to_u64())) }
+    let out: Vec<Look> = []
+    for i in 0..n { out.push(look_at(stage, c, whole_tick(between(opens + work.shutter * (i.to_f64() + 0.5) / n.to_f64(), first, last)).ticks.to_f64(), size)) }
+    out
+}
+
+/// How far one corner of a layer goes between two places.
+priv fn way_of(corner: u64, a: Place, b: Place, size: project.Size) -> f64 {
+    let own = Place { x: size.width * if corner % 2 == 0 { -0.5 } else { 0.5 }, y: size.height * if corner < 2 { -0.5 } else { 0.5 } }
+    let from = placed(a, own)
+    let to = placed(b, own)
+    std.f64.sqrt((to.x - from.x) * (to.x - from.x) + (to.y - from.y) * (to.y - from.y) + (to.z - from.z) * (to.z - from.z))
+}
+
+priv const USUAL_BLUR: f64 = 10.0
+
+priv fn background_of(work: Work, s: project.Scene, time: clock.MediaTime, canvas: project.Size) -> Option<Background> {
+    let set = work.p.settings.background
+    if set.text("type") != .Some("blur") { return .Some(.Color(set.text("color") ?? "#000000")) }
+    let index = index_in(work.pic, s.id)?
+    let pictures: Vec<Source> = []
+    if !s.tracks.main.hidden {
+        let main = s.tracks.main.clips.view_of()
+        for i in playing(index.tracks[s.tracks.overlay.len()], main, time) {
+            let c = main[i]
+            if c.hidden { continue }
+            match c.content {
+                .Video(media) => pictures.push(.Video { media: media.clone(), time: source_time(c, time) }),
+                .Image(media) => pictures.push(.Image(media.clone())),
+                _ => {}
+            }
+        }
+    }
+    .Some(.Blur { pictures, intensity: set.number("blurIntensity") ?? USUAL_BLUR })
+}

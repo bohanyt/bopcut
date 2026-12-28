@@ -1,0 +1,62 @@
+namespace picture
+
+/// How far a setting goes. Only what a rule adds is held to it: keyframes past it stay as they are.
+@derive(Copy, Eq, Show)
+pub struct Limits {
+    pub min: f64 = std.f64.NEG_INFINITY
+    pub max: f64 = std.f64.INFINITY
+    /// The least distance from 0, on the side the setting is on: a size never goes through 0.
+    pub away: f64 = 0.0
+}
+
+pub const Limits.NONE: Limits = Limits {}
+
+/// Holds `value` to the limits. A resting value past them counts as a limit itself.
+priv fn held(l: Limits, value: f64, rest: f64) -> f64 {
+    let within = std.f64.max(std.f64.min(l.min, rest), std.f64.min(std.f64.max(l.max, rest), value))
+    if l.away <= 0.0 { return within }
+    let away = std.f64.min(l.away, abs(rest))
+    if rest < 0.0 { std.f64.min(within, -away) } else { std.f64.max(within, away) }
+}
+
+/// A size below 0 is mirrored: what a rule adds goes the other way.
+priv fn direction(l: Limits, rest: f64) -> f64 { if l.away > 0.0 && rest < 0.0 { -1.0 } else { 1.0 } }
+
+priv fn abs(x: f64) -> f64 { if x < 0.0 { -x } else { x } }
+
+/// Between two bounds, also for a value that is no number: that gives `lo`.
+priv fn between(x: f64, lo: f64, hi: f64) -> f64 { if x > hi { hi } else if x >= lo { x } else { lo } }
+
+/// The limits of a clip's own setting. Those of effects, masks and graphics are in their definitions.
+pub fn limits_of(path: str) -> Limits {
+    match path {
+        "transform.scaleX" | "transform.scaleY" => Limits { away: 0.01 },
+        "opacity" | "typewriter" | "shadow.opacity" | "toonSoftness" | "toonHighlight" | "modelShadowOpacity" | "skyClouds" | "skyHaze" => Limits { min: 0.0, max: 1.0 },
+        "volume" => Limits { min: -60.0, max: 20.0 },
+        "shake.intensity" | "background.borderWidth" => Limits { min: 0.0, max: 400.0 },
+        "fontSize" => Limits { min: 1.0 },
+        "letterSpacing" => Limits { min: -100.0 },
+        "lineHeight" => Limits { min: 0.1 },
+        "background.cornerRadius" => Limits { min: 0.0, max: 100.0 },
+        "background.paddingX" | "background.paddingY" => Limits { min: 0.0 },
+        "stroke.inner.width" | "stroke.outer.width" | "caption.revealFade" | "flatAmbient" | "flatDiffuse" | "flatTintAmount" => Limits { min: 0.0, max: 2.0 },
+        "stroke.inner.widthPx" | "stroke.outer.widthPx" | "shadow.blur" => Limits { min: 0.0, max: 1000.0 },
+        "shadow.offsetX" | "shadow.offsetY" => Limits { min: -10000.0, max: 10000.0 },
+        "caption.maxWidth" => Limits { min: 0.0, max: 100000.0 },
+        "caption.wordSpacing" => Limits { min: 0.0, max: 5.0 },
+        "caption.highlightScale" | "caption.activeScale" => Limits { min: 1.0, max: 3.0 },
+        "caption.revealPop" => Limits { min: 0.2, max: 3.0 },
+        "flatGain" => Limits { min: 0.0, max: 3.0 },
+        "toonOutline" => Limits { min: 0.0, max: 40.0 },
+        "modelSoftEdge" => Limits { min: 0.0, max: 60.0 },
+        "modelScale" => Limits { min: 0.01, max: 10.0 },
+        "modelShadowSoftness" => Limits { min: 0.0, max: 20.0 },
+        "modelGround" | "cameraTargetX" | "cameraTargetY" | "cameraTargetZ" => Limits { min: -1000.0, max: 1000.0 },
+        "cameraDistance" => Limits { min: 0.1, max: 50.0 },
+        "cameraFov" => Limits { min: 5.0, max: 150.0 },
+        "cameraElevation" => Limits { min: -89.0, max: 89.0 },
+        "lightIntensity" | "ambientIntensity" => Limits { min: 0.0, max: 10.0 },
+        "lightX" | "lightY" | "lightZ" => Limits { min: -20.0, max: 20.0 },
+        _ => Limits.NONE,
+    }
+}

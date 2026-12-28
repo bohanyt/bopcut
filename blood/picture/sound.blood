@@ -1,0 +1,276 @@
+/// The sound side: which sounds play in a stretch of time, and how loud each is at any moment.
+namespace picture
+
+/// One sound with all that is needed to play it, without looking at the project again. Times are on the timeline
+/// of the scene that was asked for, also for a sound inside a compound clip.
+@derive(Eq, Show)
+pub struct Sound {
+    pub clip: str
+    /// The compound clips it is in, the outermost first.
+    pub within: Vec<str>
+    pub source: SoundSource
+    /// What is heard of it: a compound clip cuts off what is inside it.
+    pub start: clock.MediaTime
+    pub duration: clock.MediaTime
+    /// Speeding up and slowing down leave its pitch.
+    pub keeps_pitch: bool
+    /// What its clip has set of its pitch and its effects.
+    pub settings: project.Params
+    /// The tracks whose effects it goes through after its own, the innermost first.
+    pub buses: Vec<Bus>
+    /// Where its clip starts, which can be before `start`.
+    priv begins: i64
+    priv length: i64
+    priv speed: Speed
+    /// Its own volume, then that of each compound clip around it.
+    priv levels: Vec<Level>
+    /// Seconds.
+    priv fade_in: f64
+    priv fade_out: f64
+    /// Where it is silent since its speed changes, in ticks of its clip.
+    priv silences: Vec<Silence>
+}
+
+@derive(Eq, Show)
+pub enum SoundSource {
+    Media { media: str }
+    /// A sound of the library, by its address.
+    Library { url: str }
+}
+
+@derive(Eq, Show)
+pub struct Bus {
+    pub track: str
+    /// The compound clips that track is in, the outermost first.
+    pub within: Vec<str>
+    pub settings: project.Params
+}
+
+/// The volume of one clip in decibels.
+@derive(Eq, Show)
+priv struct Level { begins: i64, rest: f64, channel: Option<project.Channel> }
+
+@derive(Copy, Eq, Show)
+priv struct Silence { from: f64, to: f64 }
+
+priv const QUIETEST: f64 = -60.0
+priv const LOUDEST: f64 = 20.0
+
+/// The moment of its media, in ticks, that is heard at `time` ticks of the timeline.
+pub fn Sound.source_at(s: Sound, time: f64) -> f64 { s.speed.source_at(time - s.begins.to_f64()) }
+
+/// How fast it plays at `time`.
+pub fn Sound.rate_at(s: Sound, time: f64) -> f64 { s.speed.rate_at(time - s.begins.to_f64()) }
+
+/// How loud it plays at `time`: 0 is silent, 1 as loud as it was recorded. All volumes add up in decibels, and only
+/// their sum is held to what the editor allows.
+pub fn Sound.gain_at(s: Sound, time: f64) -> f64 {
+    let local = time - s.begins.to_f64()
+    let volume = 0.0
+    for level in s.levels {
+        volume += if level.channel is .Some(channel) { number_at(channel, time - level.begins.to_f64(), level.rest, limits_of("volume")) } else { level.rest }
+    }
+    std.f64.pow(10.0, between(volume, QUIETEST, LOUDEST) / 20.0) * fade_at(s, local) * open_at(s.silences, local)
+}
+
+/// Whether `gain_at` answers the same at all times.
+pub fn Sound.is_steady(s: Sound) -> bool { s.fade_in <= 0.0 && s.fade_out <= 0.0 && s.silences.is_empty() && !s.levels.any({ level => level.channel is .Some(_) }) }
+
+priv fn fade_at(s: Sound, local: f64) -> f64 {
+    let gain = 1.0
+    if s.fade_in > 0.0 { gain = between(local / TICKS / s.fade_in, 0.0, 1.0) }
+    if s.fade_out > 0.0 { gain *= between((s.length.to_f64() - local) / TICKS / s.fade_out, 0.0, 1.0) }
+    gain
+}
+
+/// The way into and out of a silence, so that it does not click.
+priv const SOFTLY: f64 = 1200.0
+
+priv fn open_at(silences: [Silence], local: f64) -> f64 {
+    let gain = 1.0
+    for s in silences { gain = std.f64.min(gain, between(std.f64.max(1.0 - (local - s.from) / SOFTLY, 1.0 - (s.to - local) / SOFTLY), 0.0, 1.0)) }
+    gain
+}
+
+/// The sounds of `scene` that play anywhere from `from` up to, but not at, `to`. Those that are off are not among
+/// them: of a muted clip, a muted or hidden track, or a video whose own sound is switched off.
+pub fn Picture.sounds(mut pic: Picture, p: project.Project, scene: str, from: clock.MediaTime, to: clock.MediaTime, media: Media) -> Vec<Sound> {
+    follow_project(mut pic, p)
+    let out: Vec<Sound> = []
+    let .Some(s) = p.scene(scene) else { return out }
+    gather(Ear { pic, p, media }, s, Around { shift: 0, first: from.ticks, last: to.ticks, opens: std.i64.MIN, closes: std.i64.MAX, scenes: [], within: [], levels: [], buses: [] }, mut out)
+    out
+}
+
+/// The same, for whoever needs it once.
+pub fn sounds_in(p: project.Project, scene: str, from: clock.MediaTime, to: clock.MediaTime, media: Media) -> Vec<Sound> {
+    let pic = Picture.new()
+    pic.sounds(p, scene, from, to, media)
+}
+
+@derive(Copy)
+priv struct Ear { pic: view Picture, p: view project.Project, media: view Media }
+
+/// What the compound clips around a scene do to the sounds in it.
+priv struct Around {
+    /// From the scene's time to that of the timeline.
+    shift: i64
+    /// The stretch that was asked for, and what the compound clips leave open, on the timeline.
+    first: i64
+    last: i64
+    opens: i64
+    closes: i64
+    scenes: Vec<str>
+    within: Vec<str>
+    levels: Vec<Level>
+    buses: Vec<Bus>
+}
+
+priv fn gather(ear: Ear, s: project.Scene, around: Around, mut out: Vec<Sound>) {
+    let .Some(index) = index_in(ear.pic, s.id) else { return }
+    let from = std.num.max(around.first, around.opens)
+    let to = std.num.min(around.last, around.closes)
+    if from >= to { return }
+    let places = s.track_places()
+    for n in 0..places.len() {
+        let t = s.track_at(places[n]) ?? continue
+        if t.muted || hides_sound(s, t) { continue }
+        let joined: Vec<str> = []
+        for i in playing_in(index.tracks[n], t.clips, from - around.shift, to - around.shift) {
+            let c = t.clips[i]
+            if c.hidden || is_muted(c) || is_off_with_clip(s, c) { continue }
+            let begins = c.start.ticks + around.shift
+            let levels: Vec<Level> = [Level { begins, rest: c.params.number("volume") ?? 0.0, channel: if channel_of(c.animations, "volume") is .Some(channel) { .Some(channel.to_owned()) } else { .None } }]
+            for level in around.levels { levels.push(level.clone()) }
+            let buses: Vec<Bus> = []
+            if t.audio_fx is .Some(settings) && !settings.is_empty() { buses.push(Bus { track: t.id.clone(), within: around.within.clone(), settings: settings.clone() }) }
+            for bus in around.buses { buses.push(bus.clone()) }
+            let opens = std.num.max(around.opens, begins)
+            let closes = std.num.min(around.closes, begins + c.duration.ticks)
+            if c.content is .Compound { scene, .. } {
+                if scene == s.id || around.scenes.any({ a => a == scene }) { continue }
+                let inner = ear.p.scene(scene) ?? continue
+                let scenes = around.scenes.clone()
+                scenes.push(s.id.clone())
+                let run = run_of(index.tracks[n], t.clips, c)
+                if joined.any({ a => a == run.first }) { continue }
+                joined.push(run.first.clone())
+                let opens = std.num.max(around.opens, run.start + around.shift)
+                let closes = std.num.min(around.closes, run.end + around.shift)
+                let within = around.within.clone()
+                within.push(run.first)
+                gather(ear, inner, Around { shift: begins - c.trim_start.ticks, first: around.first, last: around.last, opens, closes, scenes, within, levels, buses }, mut out)
+                continue
+            }
+            let source = sound_source(ear.media, c) ?? continue
+            out.push(Sound {
+                clip: c.id.clone(),
+                within: around.within.clone(),
+                source,
+                start: clock.MediaTime { ticks: opens },
+                duration: clock.MediaTime { ticks: closes - opens },
+                keeps_pitch: c.retime is .Some(retime) && retime.keeps_pitch == .Some(true),
+                settings: sound_settings(c.params),
+                buses,
+                begins,
+                length: c.duration.ticks,
+                speed: Speed.new(c.retime, c.trim_start),
+                levels,
+                fade_in: std.f64.max(0.0, c.params.number("fadeIn") ?? 0.0),
+                fade_out: std.f64.max(0.0, c.params.number("fadeOut") ?? 0.0),
+                silences: silences_of(c),
+            })
+        }
+    }
+}
+
+/// The pieces of one compound clip that go on from each other: they are heard as one sound, so that a cut does not
+/// start its effects again.
+priv struct Run { first: str, start: i64, end: i64 }
+
+priv fn run_of(ix: TrackIndex, clips: [project.Clip], c: project.Clip) -> Run {
+    let run = Run { first: c.id.clone(), start: c.start.ticks, end: c.end().ticks }
+    let grows = true
+    while grows {
+        grows = false
+        let i = first_after(ix.starts, run.start - 1)
+        while i > 0 && ix.reach[i - 1] >= run.start {
+            i -= 1
+            let before = clips[ix.order[i]]
+            if before.end().ticks == run.start && goes_on_as(before, c) {
+                run.start = before.start.ticks
+                run.first = before.id.clone()
+                grows = true
+                break
+            }
+        }
+        let i = first_after(ix.starts, run.end - 1)
+        while i < ix.starts.len() && ix.starts[i] == run.end {
+            let after = clips[ix.order[i]]
+            if goes_on_as(after, c) {
+                run.end = after.end().ticks
+                grows = true
+                break
+            }
+            i += 1
+        }
+    }
+    run
+}
+
+/// Whether two pieces show the same scene at the same moments, equally loud all the time.
+priv fn goes_on_as(a: project.Clip, b: project.Clip) -> bool {
+    let .Compound { scene: one, .. } = a.content else { return false }
+    let .Compound { scene: two, .. } = b.content else { return false }
+    one == two && a.duration.ticks > 0 && b.duration.ticks > 0 && !a.hidden && !is_muted(a)
+        && a.start.sub(a.trim_start) == b.start.sub(b.trim_start)
+        && (a.params.number("volume") ?? 0.0) == (b.params.number("volume") ?? 0.0)
+        && channel_of(a.animations, "volume") is .None && channel_of(b.animations, "volume") is .None
+}
+
+/// Which angle of a multicam clip shows says nothing about what is heard.
+priv fn hides_sound(s: project.Scene, t: project.Track) -> bool { t.hidden && s.angles is .None }
+priv fn is_muted(c: project.Clip) -> bool { c.params.flag("muted") == .Some(true) }
+
+/// A part of a transition goes on with the sound of the clip before the cut, so it is silent when that one is, and
+/// when one of the two clips is hidden.
+priv fn is_off_with_clip(s: project.Scene, c: project.Clip) -> bool {
+    let .Some(into) = c.links.transition_of else { return false }
+    if s.find_clip(into) is .Some(place) && s.track_at(place.track) is .Some(t) && t.clips.get_view(place.index) is .Some(clip) {
+        if clip.hidden || hides_sound(s, t) { return true }
+    }
+    if c.links.transition_from is .Some(from) && s.find_clip(from) is .Some(place) && s.track_at(place.track) is .Some(t) && t.clips.get_view(place.index) is .Some(clip) {
+        return clip.hidden || hides_sound(s, t) || t.muted || is_muted(clip) || !clip.source_audio
+    }
+    false
+}
+
+/// What a clip plays, or nothing for one without sound.
+priv fn sound_source(media: Media, c: project.Clip) -> Option<SoundSource> {
+    match c.content {
+        .Video(id) => if !c.source_audio || is_silent(media, id) { .None } else { .Some(.Media(id.clone())) },
+        .Sound(id) => if is_silent(media, id) { .None } else { .Some(.Media(id.clone())) },
+        .LibrarySound(url) => .Some(.Library(url.clone())),
+        _ => .None,
+    }
+}
+
+priv fn is_silent(media: Media, id: str) -> bool { if media.by_id.get_view(id) is .Some(facts) { facts.is_silent } else { false } }
+
+/// All settings but those that are in the gain or in the picture.
+priv fn sound_settings(params: project.Params) -> project.Params {
+    let out = project.Params.new()
+    for e in params.entries_view() {
+        match e.key {
+            "volume" | "muted" | "fadeIn" | "fadeOut" | "opacity" | "blendMode" | "motionBlur" => {}
+            _ => if e.key == "pitch" || e.key == "audioEffect" || e.key == "audioEffectAmount" || !is_said(e.key) { out.set(e.key, e.value.clone()) },
+        }
+    }
+    out
+}
+
+priv fn silences_of(c: project.Clip) -> Vec<Silence> {
+    let .Some(retime) = c.retime else { return [] }
+    if !retime.mutes_ramp { return [] }
+    odd_stretches(Speed.new(c.retime, c.trim_start), c.duration.ticks.to_f64())
+}

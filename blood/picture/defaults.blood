@@ -1,0 +1,520 @@
+/// The settings a text, a model, an effect, a graphic and a mask have when nobody set them, and how far they go.
+/// A new kind needs its list here, and its line in `each_setting`.
+namespace picture
+
+pub struct Setting { pub key: str, pub rest: project.Value, pub limits: Limits = Limits.NONE }
+
+/// What the settings belong to.
+@derive(Copy, Eq)
+pub enum Owner { Text, Model, Effect, Graphic, Mask }
+
+/// Runs `f` on each setting of the kind `name`. Texts and models have one list. A kind this version doesn't know has none.
+pub fn each_setting(owner: Owner, name: str, f: Setting -> ()) {
+    match owner {
+        .Text => run(TEXT, f),
+        .Model if name == "" => run(MODEL, f),
+        .Model => {}
+        .Effect => match name {
+            "blur" => run(EFFECT_BLUR, f),
+            "color-adjust" => run(EFFECT_COLOR_ADJUST, f),
+            "curves" => run(EFFECT_CURVES, f),
+            "lut" => run(EFFECT_LUT, f),
+            "sharpen" => run(EFFECT_SHARPEN, f),
+            "grain" => run(EFFECT_GRAIN, f),
+            "glow" => run(EFFECT_GLOW, f),
+            "zoom" => run(EFFECT_ZOOM, f),
+            "vignette" => run(EFFECT_VIGNETTE, f),
+            "black-white" => run(EFFECT_BLACK_WHITE, f),
+            "old-film" => run(EFFECT_OLD_FILM, f),
+            "rgb-split" => run(EFFECT_RGB_SPLIT, f),
+            "pixelate" => run(EFFECT_PIXELATE, f),
+            "mirror" => run(EFFECT_MIRROR, f),
+            "green-screen" => run(EFFECT_GREEN_SCREEN, f),
+            "outline" => run(EFFECT_OUTLINE, f),
+            _ => {}
+        },
+        .Graphic => match name {
+            "rectangle" => run(GRAPHIC_RECTANGLE, f),
+            "ellipse" => run(GRAPHIC_ELLIPSE, f),
+            "polygon" => run(GRAPHIC_POLYGON, f),
+            "star" => run(GRAPHIC_STAR, f),
+            "line" => run(GRAPHIC_LINE, f),
+            "arrow" => run(GRAPHIC_ARROW, f),
+            "path" => run(GRAPHIC_PATH, f),
+            "icon" => run(GRAPHIC_ICON, f),
+            "hit-burst" => run(GRAPHIC_HIT_BURST, f),
+            "speed-lines" => run(GRAPHIC_SPEED_LINES, f),
+            "sparkles" => run(GRAPHIC_SPARKLES, f),
+            "slash" => run(GRAPHIC_SLASH, f),
+            "smoke-puff" => run(GRAPHIC_SMOKE_PUFF, f),
+            "smoke-ring" => run(GRAPHIC_SMOKE_RING, f),
+            "splash" => run(GRAPHIC_SPLASH, f),
+            "hand-circle" | "hand-underline" | "hand-box" => run(GRAPHIC_HAND_CIRCLE, f),
+            "hand-arrow" => run(GRAPHIC_HAND_ARROW, f),
+            "hand-brackets" => run(GRAPHIC_HAND_BRACKETS, f),
+            "camera3d" => run(GRAPHIC_CAMERA3D, f),
+            "light3d" => run(GRAPHIC_LIGHT3D, f),
+            "ground3d" => run(GRAPHIC_GROUND3D, f),
+            _ => {}
+        },
+        .Mask => match name {
+            "split" => run(MASK_SPLIT, f),
+            "cinematic-bars" => run(MASK_CINEMATIC_BARS, f),
+            "rectangle" | "ellipse" | "heart" | "diamond" | "star" => run(MASK_BOX, f),
+            "text" => run(MASK_TEXT, f),
+            "freeform" => run(MASK_FREEFORM, f),
+            _ => {}
+        },
+    }
+}
+
+priv fn run(list: [Setting], f: Setting -> ()) { for s in list { f(s) } }
+
+priv const TEXT: [Setting; 49] = [
+    Setting { key: "content", rest: .Text("Default text") },
+    Setting { key: "fontFamily", rest: .Text("Arial") },
+    Setting { key: "fontSize", rest: .Number(15.0), limits: Limits { min: 1.0 } },
+    Setting { key: "color", rest: .Text("#ffffff") },
+    Setting { key: "textAlign", rest: .Text("center") },
+    Setting { key: "fontWeight", rest: .Text("normal") },
+    Setting { key: "fontStyle", rest: .Text("normal") },
+    Setting { key: "textDecoration", rest: .Text("none") },
+    Setting { key: "textCase", rest: .Text("none") },
+    Setting { key: "letterSpacing", rest: .Number(0.0), limits: Limits { min: -100.0 } },
+    Setting { key: "fontKerning", rest: .Text("normal") },
+    Setting { key: "lineHeight", rest: .Number(1.2), limits: Limits { min: 0.1 } },
+    Setting { key: "typewriter", rest: .Number(1.0), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "typewriterCaret", rest: .Flag(false) },
+    Setting { key: "background.enabled", rest: .Flag(false) },
+    Setting { key: "background.shape", rest: .Text("block") },
+    Setting { key: "background.color", rest: .Text("#000000") },
+    Setting { key: "background.cornerRadius", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "background.paddingX", rest: .Number(30.0), limits: Limits { min: 0.0 } },
+    Setting { key: "background.paddingY", rest: .Number(42.0), limits: Limits { min: 0.0 } },
+    Setting { key: "background.borderColor", rest: .Text("#ffffff") },
+    Setting { key: "background.borderWidth", rest: .Number(0.0), limits: Limits { min: 0.0, max: 400.0 } },
+    Setting { key: "background.offsetX", rest: .Number(0.0), limits: Limits { min: -100000.0 } },
+    Setting { key: "background.offsetY", rest: .Number(0.0), limits: Limits { min: -100000.0 } },
+    Setting { key: "fit.width", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100000.0 } },
+    Setting { key: "fit.lines", rest: .Number(0.0), limits: Limits { min: 0.0, max: 8.0 } },
+    Setting { key: "fit.grow", rest: .Text("both") },
+    Setting { key: "stroke.inner.color", rest: .Text("#000000") },
+    Setting { key: "stroke.inner.width", rest: .Number(0.0), limits: Limits { min: 0.0, max: 2.0 } },
+    Setting { key: "stroke.inner.widthPx", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1000.0 } },
+    Setting { key: "stroke.outer.color", rest: .Text("#000000") },
+    Setting { key: "stroke.outer.width", rest: .Number(0.0), limits: Limits { min: 0.0, max: 2.0 } },
+    Setting { key: "stroke.outer.widthPx", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1000.0 } },
+    Setting { key: "shadow.color", rest: .Text("#000000") },
+    Setting { key: "shadow.offsetX", rest: .Number(0.0), limits: Limits { min: -10000.0, max: 10000.0 } },
+    Setting { key: "shadow.offsetY", rest: .Number(0.0), limits: Limits { min: -10000.0, max: 10000.0 } },
+    Setting { key: "shadow.blur", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1000.0 } },
+    Setting { key: "shadow.opacity", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "caption.maxWidth", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100000.0 } },
+    Setting { key: "caption.noOrphan", rest: .Flag(true) },
+    Setting { key: "caption.wordSpacing", rest: .Number(0.0), limits: Limits { min: 0.0, max: 5.0 } },
+    Setting { key: "caption.highlightColor", rest: .Text("#ffff00") },
+    Setting { key: "caption.highlightScale", rest: .Number(1.0), limits: Limits { min: 1.0, max: 3.0 } },
+    Setting { key: "caption.activeColor", rest: .Text("#ffff00") },
+    Setting { key: "caption.activeEnabled", rest: .Flag(false) },
+    Setting { key: "caption.activeScale", rest: .Number(1.0), limits: Limits { min: 1.0, max: 3.0 } },
+    Setting { key: "caption.reveal", rest: .Flag(false) },
+    Setting { key: "caption.revealFade", rest: .Number(0.12), limits: Limits { min: 0.0, max: 2.0 } },
+    Setting { key: "caption.revealPop", rest: .Number(1.0), limits: Limits { min: 0.2, max: 3.0 } },
+]
+
+priv const MODEL: [Setting; 49] = [
+    Setting { key: "modelPlacement", rest: .Text("fit") },
+    Setting { key: "modelAnimation", rest: .Text("play") },
+    Setting { key: "modelAnimationName", rest: .Text("") },
+    Setting { key: "modelAnimationLoop", rest: .Text("once") },
+    Setting { key: "modelAnimationSpeed", rest: .Number(1.0), limits: Limits { min: 0.0, max: 10.0 } },
+    Setting { key: "modelAnimationStart", rest: .Number(0.0), limits: Limits { min: 0.0, max: 3600.0 } },
+    Setting { key: "modelTexture", rest: .Text("smooth") },
+    Setting { key: "modelShading", rest: .Text("file") },
+    Setting { key: "flatAmbient", rest: .Number(0.5), limits: Limits { min: 0.0, max: 2.0 } },
+    Setting { key: "flatDiffuse", rest: .Number(0.62), limits: Limits { min: 0.0, max: 2.0 } },
+    Setting { key: "flatGain", rest: .Number(1.06), limits: Limits { min: 0.0, max: 3.0 } },
+    Setting { key: "flatTint", rest: .Text("#1a0f42") },
+    Setting { key: "flatTintAmount", rest: .Number(0.55), limits: Limits { min: 0.0, max: 2.0 } },
+    Setting { key: "toonSteps", rest: .Number(3.0), limits: Limits { min: 2.0, max: 5.0 } },
+    Setting { key: "toonSoftness", rest: .Number(0.1), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "toonShade", rest: .Text("#7d82c4") },
+    Setting { key: "toonHighlight", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "toonOutline", rest: .Number(3.0), limits: Limits { min: 0.0, max: 40.0 } },
+    Setting { key: "toonOutlineColor", rest: .Text("#1f1a2e") },
+    Setting { key: "modelSoftEdge", rest: .Number(0.0), limits: Limits { min: 0.0, max: 60.0 } },
+    Setting { key: "rotationX", rest: .Number(0.0), limits: Limits { min: -3600.0, max: 3600.0 } },
+    Setting { key: "rotationY", rest: .Number(0.0), limits: Limits { min: -3600.0, max: 3600.0 } },
+    Setting { key: "rotationZ", rest: .Number(0.0), limits: Limits { min: -3600.0, max: 3600.0 } },
+    Setting { key: "modelScale", rest: .Number(1.0), limits: Limits { min: 0.01, max: 10.0 } },
+    Setting { key: "cameraDistance", rest: .Number(3.5), limits: Limits { min: 0.1, max: 50.0 } },
+    Setting { key: "cameraFov", rest: .Number(45.0), limits: Limits { min: 5.0, max: 150.0 } },
+    Setting { key: "cameraOrbit", rest: .Number(0.0), limits: Limits { min: -3600.0, max: 3600.0 } },
+    Setting { key: "cameraElevation", rest: .Number(0.0), limits: Limits { min: -89.0, max: 89.0 } },
+    Setting { key: "cameraRoll", rest: .Number(0.0), limits: Limits { min: -3600.0, max: 3600.0 } },
+    Setting { key: "cameraTargetX", rest: .Number(0.0), limits: Limits { min: -1000.0, max: 1000.0 } },
+    Setting { key: "cameraTargetY", rest: .Number(0.0), limits: Limits { min: -1000.0, max: 1000.0 } },
+    Setting { key: "cameraTargetZ", rest: .Number(0.0), limits: Limits { min: -1000.0, max: 1000.0 } },
+    Setting { key: "lightIntensity", rest: .Number(2.0), limits: Limits { min: 0.0, max: 10.0 } },
+    Setting { key: "lightColor", rest: .Text("#ffffff") },
+    Setting { key: "lightX", rest: .Number(3.0), limits: Limits { min: -20.0, max: 20.0 } },
+    Setting { key: "lightY", rest: .Number(4.0), limits: Limits { min: -20.0, max: 20.0 } },
+    Setting { key: "lightZ", rest: .Number(5.0), limits: Limits { min: -20.0, max: 20.0 } },
+    Setting { key: "ambientIntensity", rest: .Number(0.5), limits: Limits { min: 0.0, max: 10.0 } },
+    Setting { key: "ambientColor", rest: .Text("#ffffff") },
+    Setting { key: "modelShadow", rest: .Text("off") },
+    Setting { key: "modelShadowOpacity", rest: .Number(0.45), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "modelShadowSoftness", rest: .Number(2.0), limits: Limits { min: 0.0, max: 20.0 } },
+    Setting { key: "modelShadowColor", rest: .Text("#000000") },
+    Setting { key: "modelGround", rest: .Number(0.0), limits: Limits { min: -1000.0, max: 1000.0 } },
+    Setting { key: "modelBackground", rest: .Text("none") },
+    Setting { key: "modelBackgroundColor", rest: .Text("#8ec5ff") },
+    Setting { key: "modelBackgroundBottom", rest: .Text("#f2f6fb") },
+    Setting { key: "skyClouds", rest: .Number(0.3), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "skyHaze", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1.0 } },
+]
+
+priv const EFFECT_BLUR: [Setting; 1] = [
+    Setting { key: "intensity", rest: .Number(15.0), limits: Limits { min: 0.0, max: 100.0 } },
+]
+
+priv const EFFECT_COLOR_ADJUST: [Setting; 5] = [
+    Setting { key: "brightness", rest: .Number(0.0), limits: Limits { min: -100.0, max: 100.0 } },
+    Setting { key: "contrast", rest: .Number(0.0), limits: Limits { min: -100.0, max: 100.0 } },
+    Setting { key: "saturation", rest: .Number(0.0), limits: Limits { min: -100.0, max: 100.0 } },
+    Setting { key: "temperature", rest: .Number(0.0), limits: Limits { min: -100.0, max: 100.0 } },
+    Setting { key: "tint", rest: .Number(0.0), limits: Limits { min: -100.0, max: 100.0 } },
+]
+
+priv const EFFECT_CURVES: [Setting; 4] = [
+    Setting { key: "master", rest: .Text("0/0 1/1") },
+    Setting { key: "red", rest: .Text("0/0 1/1") },
+    Setting { key: "green", rest: .Text("0/0 1/1") },
+    Setting { key: "blue", rest: .Text("0/0 1/1") },
+]
+
+priv const EFFECT_LUT: [Setting; 2] = [
+    Setting { key: "mediaId", rest: .Text("") },
+    Setting { key: "strength", rest: .Number(100.0), limits: Limits { min: 0.0, max: 100.0 } },
+]
+
+priv const EFFECT_SHARPEN: [Setting; 2] = [
+    Setting { key: "intensity", rest: .Number(50.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "radius", rest: .Number(1.0), limits: Limits { min: 0.5, max: 5.0 } },
+]
+
+priv const EFFECT_GRAIN: [Setting; 3] = [
+    Setting { key: "intensity", rest: .Number(30.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "size", rest: .Number(1.5), limits: Limits { min: 0.5, max: 10.0 } },
+    Setting { key: "colored", rest: .Flag(false) },
+]
+
+priv const EFFECT_GLOW: [Setting; 3] = [
+    Setting { key: "intensity", rest: .Number(50.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "radius", rest: .Number(15.0), limits: Limits { min: 1.0, max: 100.0 } },
+    Setting { key: "threshold", rest: .Number(60.0), limits: Limits { min: 0.0, max: 100.0 } },
+]
+
+priv const EFFECT_ZOOM: [Setting; 4] = [
+    Setting { key: "amount", rest: .Number(120.0), limits: Limits { min: 100.0, max: 400.0 } },
+    Setting { key: "ease", rest: .Number(0.2), limits: Limits { min: 0.0, max: 60.0 } },
+    Setting { key: "centerX", rest: .Number(50.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "centerY", rest: .Number(50.0), limits: Limits { min: 0.0, max: 100.0 } },
+]
+
+priv const EFFECT_VIGNETTE: [Setting; 2] = [
+    Setting { key: "intensity", rest: .Number(60.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "size", rest: .Number(50.0), limits: Limits { min: 0.0, max: 100.0 } },
+]
+
+priv const EFFECT_BLACK_WHITE: [Setting; 2] = [
+    Setting { key: "intensity", rest: .Number(100.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "contrast", rest: .Number(10.0), limits: Limits { min: -100.0, max: 100.0 } },
+]
+
+priv const EFFECT_OLD_FILM: [Setting; 2] = [
+    Setting { key: "intensity", rest: .Number(80.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "wear", rest: .Number(50.0), limits: Limits { min: 0.0, max: 100.0 } },
+]
+
+priv const EFFECT_RGB_SPLIT: [Setting; 2] = [
+    Setting { key: "distance", rest: .Number(10.0), limits: Limits { min: 0.0, max: 200.0 } },
+    Setting { key: "angle", rest: .Number(0.0), limits: Limits { min: -360.0, max: 360.0 } },
+]
+
+priv const EFFECT_PIXELATE: [Setting; 1] = [
+    Setting { key: "size", rest: .Number(24.0), limits: Limits { min: 1.0, max: 400.0 } },
+]
+
+priv const EFFECT_MIRROR: [Setting; 2] = [
+    Setting { key: "side", rest: .Text("left") },
+    Setting { key: "position", rest: .Number(50.0), limits: Limits { min: 0.0, max: 100.0 } },
+]
+
+priv const EFFECT_GREEN_SCREEN: [Setting; 5] = [
+    Setting { key: "color", rest: .Text("#00b140") },
+    Setting { key: "similarity", rest: .Number(45.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "softness", rest: .Number(60.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "spill", rest: .Number(100.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "showMask", rest: .Flag(false) },
+]
+
+priv const EFFECT_OUTLINE: [Setting; 3] = [
+    Setting { key: "width", rest: .Number(12.0), limits: Limits { min: 0.0, max: 60.0 } },
+    Setting { key: "color", rest: .Text("#ffffff") },
+    Setting { key: "softness", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100.0 } },
+]
+
+priv const GRAPHIC_RECTANGLE: [Setting; 7] = [
+    Setting { key: "fill", rest: .Text("#ffffff") },
+    Setting { key: "stroke", rest: .Text("#000000") },
+    Setting { key: "strokeWidth", rest: .Number(0.0), limits: Limits { min: 0.0, max: 64.0 } },
+    Setting { key: "strokeAlign", rest: .Text("center") },
+    Setting { key: "cornerRadius", rest: .Number(0.0), limits: Limits { min: 0.0, max: 50.0 } },
+    Setting { key: "morphTo", rest: .Text("none") },
+    Setting { key: "morph", rest: .Number(1.0), limits: Limits { min: 0.0, max: 1.0 } },
+]
+
+priv const GRAPHIC_ELLIPSE: [Setting; 6] = [
+    Setting { key: "fill", rest: .Text("#ffffff") },
+    Setting { key: "stroke", rest: .Text("#000000") },
+    Setting { key: "strokeWidth", rest: .Number(0.0), limits: Limits { min: 0.0, max: 64.0 } },
+    Setting { key: "strokeAlign", rest: .Text("center") },
+    Setting { key: "morphTo", rest: .Text("none") },
+    Setting { key: "morph", rest: .Number(1.0), limits: Limits { min: 0.0, max: 1.0 } },
+]
+
+priv const GRAPHIC_POLYGON: [Setting; 8] = [
+    Setting { key: "fill", rest: .Text("#ffffff") },
+    Setting { key: "stroke", rest: .Text("#000000") },
+    Setting { key: "strokeWidth", rest: .Number(0.0), limits: Limits { min: 0.0, max: 64.0 } },
+    Setting { key: "strokeAlign", rest: .Text("center") },
+    Setting { key: "sides", rest: .Number(5.0), limits: Limits { min: 3.0, max: 12.0 } },
+    Setting { key: "cornerRadius", rest: .Number(0.0), limits: Limits { min: 0.0, max: 50.0 } },
+    Setting { key: "morphTo", rest: .Text("none") },
+    Setting { key: "morph", rest: .Number(1.0), limits: Limits { min: 0.0, max: 1.0 } },
+]
+
+priv const GRAPHIC_STAR: [Setting; 8] = [
+    Setting { key: "fill", rest: .Text("#ffffff") },
+    Setting { key: "stroke", rest: .Text("#000000") },
+    Setting { key: "strokeWidth", rest: .Number(0.0), limits: Limits { min: 0.0, max: 64.0 } },
+    Setting { key: "strokeAlign", rest: .Text("center") },
+    Setting { key: "points", rest: .Number(5.0), limits: Limits { min: 3.0, max: 12.0 } },
+    Setting { key: "depth", rest: .Number(45.0), limits: Limits { min: 1.0, max: 99.0 } },
+    Setting { key: "morphTo", rest: .Text("none") },
+    Setting { key: "morph", rest: .Number(1.0), limits: Limits { min: 0.0, max: 1.0 } },
+]
+
+priv const GRAPHIC_LINE: [Setting; 6] = [
+    Setting { key: "stroke", rest: .Text("#ffffff") },
+    Setting { key: "strokeWidth", rest: .Number(4.0), limits: Limits { min: 0.0, max: 64.0 } },
+    Setting { key: "lineCap", rest: .Text("round") },
+    Setting { key: "lineJoin", rest: .Text("round") },
+    Setting { key: "dash", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "drawProgress", rest: .Number(1.0), limits: Limits { min: 0.0, max: 1.0 } },
+]
+
+priv const GRAPHIC_ARROW: [Setting; 8] = [
+    Setting { key: "stroke", rest: .Text("#ffffff") },
+    Setting { key: "strokeWidth", rest: .Number(4.0), limits: Limits { min: 0.0, max: 64.0 } },
+    Setting { key: "lineCap", rest: .Text("round") },
+    Setting { key: "lineJoin", rest: .Text("round") },
+    Setting { key: "dash", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "drawProgress", rest: .Number(1.0), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "headSize", rest: .Number(16.0), limits: Limits { min: 1.0, max: 48.0 } },
+    Setting { key: "headStyle", rest: .Text("open") },
+]
+
+priv const GRAPHIC_PATH: [Setting; 8] = [
+    Setting { key: "stroke", rest: .Text("#ffffff") },
+    Setting { key: "strokeWidth", rest: .Number(4.0), limits: Limits { min: 0.0, max: 64.0 } },
+    Setting { key: "lineCap", rest: .Text("round") },
+    Setting { key: "lineJoin", rest: .Text("round") },
+    Setting { key: "dash", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "drawProgress", rest: .Number(1.0), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "d", rest: .Text("M 2 50 L 98 50") },
+    Setting { key: "viewBox", rest: .Text("") },
+]
+
+priv const GRAPHIC_ICON: [Setting; 3] = [
+    Setting { key: "color", rest: .Text("#ffffff") },
+    Setting { key: "iconName", rest: .Text("") },
+    Setting { key: "svg", rest: .Text("") },
+]
+
+priv const GRAPHIC_HIT_BURST: [Setting; 4] = [
+    Setting { key: "color", rest: .Text("#ffffff") },
+    Setting { key: "accent", rest: .Text("#ffcc00") },
+    Setting { key: "count", rest: .Number(14.0), limits: Limits { min: 4.0, max: 40.0 } },
+    Setting { key: "seed", rest: .Number(1.0), limits: Limits { min: 0.0, max: 999.0 } },
+]
+
+priv const GRAPHIC_SPEED_LINES: [Setting; 6] = [
+    Setting { key: "color", rest: .Text("#ffffff") },
+    Setting { key: "count", rest: .Number(60.0), limits: Limits { min: 8.0, max: 200.0 } },
+    Setting { key: "kind", rest: .Text("focus") },
+    Setting { key: "angle", rest: .Number(0.0), limits: Limits { min: -180.0, max: 180.0 } },
+    Setting { key: "opening", rest: .Number(45.0), limits: Limits { min: 0.0, max: 90.0 } },
+    Setting { key: "seed", rest: .Number(1.0), limits: Limits { min: 0.0, max: 999.0 } },
+]
+
+priv const GRAPHIC_SPARKLES: [Setting; 4] = [
+    Setting { key: "color", rest: .Text("#ffffff") },
+    Setting { key: "accent", rest: .Text("#ffcc00") },
+    Setting { key: "count", rest: .Number(8.0), limits: Limits { min: 1.0, max: 40.0 } },
+    Setting { key: "seed", rest: .Number(1.0), limits: Limits { min: 0.0, max: 999.0 } },
+]
+
+priv const GRAPHIC_SLASH: [Setting; 3] = [
+    Setting { key: "color", rest: .Text("#ffffff") },
+    Setting { key: "accent", rest: .Text("#ffcc00") },
+    Setting { key: "angle", rest: .Number(-30.0), limits: Limits { min: -180.0, max: 180.0 } },
+]
+
+priv const GRAPHIC_SMOKE_PUFF: [Setting; 4] = [
+    Setting { key: "color", rest: .Text("#f4f4f6") },
+    Setting { key: "accent", rest: .Text("#9ea3b5") },
+    Setting { key: "count", rest: .Number(9.0), limits: Limits { min: 3.0, max: 30.0 } },
+    Setting { key: "seed", rest: .Number(1.0), limits: Limits { min: 0.0, max: 999.0 } },
+]
+
+priv const GRAPHIC_SMOKE_RING: [Setting; 4] = [
+    Setting { key: "color", rest: .Text("#f4f4f6") },
+    Setting { key: "accent", rest: .Text("#9ea3b5") },
+    Setting { key: "count", rest: .Number(18.0), limits: Limits { min: 6.0, max: 48.0 } },
+    Setting { key: "seed", rest: .Number(1.0), limits: Limits { min: 0.0, max: 999.0 } },
+]
+
+priv const GRAPHIC_SPLASH: [Setting; 5] = [
+    Setting { key: "color", rest: .Text("#4fc3f7") },
+    Setting { key: "accent", rest: .Text("#ffffff") },
+    Setting { key: "count", rest: .Number(14.0), limits: Limits { min: 4.0, max: 40.0 } },
+    Setting { key: "angle", rest: .Number(0.0), limits: Limits { min: -180.0, max: 180.0 } },
+    Setting { key: "seed", rest: .Number(1.0), limits: Limits { min: 0.0, max: 999.0 } },
+]
+
+priv const GRAPHIC_HAND_CIRCLE: [Setting; 7] = [
+    Setting { key: "color", rest: .Text("#ff3b30") },
+    Setting { key: "strokeWidth", rest: .Number(6.0), limits: Limits { min: 0.0, max: 64.0 } },
+    Setting { key: "roughness", rest: .Number(1.0), limits: Limits { min: 0.0, max: 3.0 } },
+    Setting { key: "passes", rest: .Number(2.0), limits: Limits { min: 1.0, max: 3.0 } },
+    Setting { key: "drawTime", rest: .Number(0.8), limits: Limits { min: 0.0, max: 10.0 } },
+    Setting { key: "drawProgress", rest: .Number(1.0), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "seed", rest: .Number(1.0), limits: Limits { min: 0.0, max: 999.0 } },
+]
+
+priv const GRAPHIC_HAND_ARROW: [Setting; 9] = [
+    Setting { key: "color", rest: .Text("#ff3b30") },
+    Setting { key: "strokeWidth", rest: .Number(6.0), limits: Limits { min: 0.0, max: 64.0 } },
+    Setting { key: "roughness", rest: .Number(1.0), limits: Limits { min: 0.0, max: 3.0 } },
+    Setting { key: "passes", rest: .Number(2.0), limits: Limits { min: 1.0, max: 3.0 } },
+    Setting { key: "drawTime", rest: .Number(0.8), limits: Limits { min: 0.0, max: 10.0 } },
+    Setting { key: "drawProgress", rest: .Number(1.0), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "seed", rest: .Number(1.0), limits: Limits { min: 0.0, max: 999.0 } },
+    Setting { key: "bend", rest: .Number(0.3), limits: Limits { min: -1.0, max: 1.0 } },
+    Setting { key: "headSize", rest: .Number(16.0), limits: Limits { min: 4.0, max: 40.0 } },
+]
+
+priv const GRAPHIC_HAND_BRACKETS: [Setting; 8] = [
+    Setting { key: "color", rest: .Text("#ff3b30") },
+    Setting { key: "strokeWidth", rest: .Number(6.0), limits: Limits { min: 0.0, max: 64.0 } },
+    Setting { key: "roughness", rest: .Number(1.0), limits: Limits { min: 0.0, max: 3.0 } },
+    Setting { key: "passes", rest: .Number(2.0), limits: Limits { min: 1.0, max: 3.0 } },
+    Setting { key: "drawTime", rest: .Number(0.8), limits: Limits { min: 0.0, max: 10.0 } },
+    Setting { key: "drawProgress", rest: .Number(1.0), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "seed", rest: .Number(1.0), limits: Limits { min: 0.0, max: 999.0 } },
+    Setting { key: "sides", rest: .Text("both") },
+]
+
+priv const GRAPHIC_CAMERA3D: [Setting; 10] = [
+    Setting { key: "cameraOrbit", rest: .Number(0.0), limits: Limits { min: -3600.0, max: 3600.0 } },
+    Setting { key: "cameraElevation", rest: .Number(0.0), limits: Limits { min: -89.0, max: 89.0 } },
+    Setting { key: "cameraRoll", rest: .Number(0.0), limits: Limits { min: -3600.0, max: 3600.0 } },
+    Setting { key: "cameraDistance", rest: .Number(3.5), limits: Limits { min: 0.1, max: 200.0 } },
+    Setting { key: "cameraFov", rest: .Number(45.0), limits: Limits { min: 5.0, max: 150.0 } },
+    Setting { key: "cameraBlur", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "cameraGlow", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "cameraCorners", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "cameraTone", rest: .Text("none") },
+    Setting { key: "cameraExposure", rest: .Number(0.0), limits: Limits { min: -5.0, max: 5.0 } },
+]
+
+priv const GRAPHIC_LIGHT3D: [Setting; 13] = [
+    Setting { key: "lightKind", rest: .Text("directional") },
+    Setting { key: "lightRoom", rest: .Text("sky") },
+    Setting { key: "lightColor", rest: .Text("#ffffff") },
+    Setting { key: "lightGround", rest: .Text("#8a7a68") },
+    Setting { key: "lightIntensity", rest: .Number(2.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "lightTargetX", rest: .Number(0.0), limits: Limits { min: -100000.0, max: 100000.0 } },
+    Setting { key: "lightTargetY", rest: .Number(0.0), limits: Limits { min: -100000.0, max: 100000.0 } },
+    Setting { key: "lightTargetZ", rest: .Number(0.0), limits: Limits { min: -100000.0, max: 100000.0 } },
+    Setting { key: "lightAngle", rest: .Number(45.0), limits: Limits { min: 1.0, max: 160.0 } },
+    Setting { key: "lightEdge", rest: .Number(0.3), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "lightShadow", rest: .Flag(false) },
+    Setting { key: "shadowOpacity", rest: .Number(0.5), limits: Limits { min: 0.0, max: 1.0 } },
+    Setting { key: "shadowSoftness", rest: .Number(10.0), limits: Limits { min: 0.0, max: 200.0 } },
+]
+
+priv const GRAPHIC_GROUND3D: [Setting; 4] = [
+    Setting { key: "groundShow", rest: .Text("shadow") },
+    Setting { key: "groundColor", rest: .Text("#e6e8ec") },
+    Setting { key: "groundSize", rest: .Number(8000.0), limits: Limits { min: 10.0, max: 100000.0 } },
+    Setting { key: "groundShadowColor", rest: .Text("#000000") },
+]
+
+priv const MASK_SPLIT: [Setting; 6] = [
+    Setting { key: "centerX", rest: .Number(0.0), limits: Limits { min: -1.0, max: 1.0 } },
+    Setting { key: "centerY", rest: .Number(0.0), limits: Limits { min: -1.0, max: 1.0 } },
+    Setting { key: "rotation", rest: .Number(0.0), limits: Limits { min: -3600.0, max: 3600.0 } },
+    Setting { key: "feather", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1000.0 } },
+    Setting { key: "strokeWidth", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "strokeColor", rest: .Text("#ffffff") },
+]
+
+priv const MASK_CINEMATIC_BARS: [Setting; 10] = [
+    Setting { key: "centerX", rest: .Number(0.0), limits: Limits { min: -2.0, max: 2.0 } },
+    Setting { key: "centerY", rest: .Number(0.0), limits: Limits { min: -2.0, max: 2.0 } },
+    Setting { key: "width", rest: .Number(0.6) },
+    Setting { key: "height", rest: .Number(0.6), limits: Limits { min: 0.0 } },
+    Setting { key: "rotation", rest: .Number(0.0), limits: Limits { min: -3600.0, max: 3600.0 } },
+    Setting { key: "scale", rest: .Number(1.0) },
+    Setting { key: "strokeAlign", rest: .Text("center") },
+    Setting { key: "feather", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1000.0 } },
+    Setting { key: "strokeWidth", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "strokeColor", rest: .Text("#ffffff") },
+]
+
+priv const MASK_BOX: [Setting; 10] = [
+    Setting { key: "centerX", rest: .Number(0.0), limits: Limits { min: -2.0, max: 2.0 } },
+    Setting { key: "centerY", rest: .Number(0.0), limits: Limits { min: -2.0, max: 2.0 } },
+    Setting { key: "width", rest: .Number(0.6), limits: Limits { min: 0.0 } },
+    Setting { key: "height", rest: .Number(0.6), limits: Limits { min: 0.0 } },
+    Setting { key: "rotation", rest: .Number(0.0), limits: Limits { min: -3600.0, max: 3600.0 } },
+    Setting { key: "scale", rest: .Number(1.0) },
+    Setting { key: "strokeAlign", rest: .Text("center") },
+    Setting { key: "feather", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1000.0 } },
+    Setting { key: "strokeWidth", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "strokeColor", rest: .Text("#ffffff") },
+]
+
+priv const MASK_TEXT: [Setting; 8] = [
+    Setting { key: "centerX", rest: .Number(0.0), limits: Limits { min: -2.0, max: 2.0 } },
+    Setting { key: "centerY", rest: .Number(0.0), limits: Limits { min: -2.0, max: 2.0 } },
+    Setting { key: "fontSize", rest: .Number(15.0), limits: Limits { min: 5.0, max: 300.0 } },
+    Setting { key: "rotation", rest: .Number(0.0), limits: Limits { min: -3600.0, max: 3600.0 } },
+    Setting { key: "scale", rest: .Number(1.0), limits: Limits { min: 0.01, max: 5.0 } },
+    Setting { key: "feather", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1000.0 } },
+    Setting { key: "strokeWidth", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "strokeColor", rest: .Text("#ffffff") },
+]
+
+priv const MASK_FREEFORM: [Setting; 7] = [
+    Setting { key: "centerX", rest: .Number(0.0), limits: Limits { min: -2.0, max: 2.0 } },
+    Setting { key: "centerY", rest: .Number(0.0), limits: Limits { min: -2.0, max: 2.0 } },
+    Setting { key: "rotation", rest: .Number(0.0), limits: Limits { min: -3600.0, max: 3600.0 } },
+    Setting { key: "scale", rest: .Number(1.0), limits: Limits { min: 0.01, max: 5.0 } },
+    Setting { key: "feather", rest: .Number(0.0), limits: Limits { min: 0.0, max: 1000.0 } },
+    Setting { key: "strokeWidth", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "strokeColor", rest: .Text("#ffffff") },
+]

@@ -1,0 +1,102 @@
+/// Transitions: a part goes on showing the clip before the cut, over the clip after it. Its kind is at the end
+/// of its agent id: "intro~wipe".
+namespace picture
+
+priv fn part_kind(c: project.Clip) -> Option<str> {
+    if c.links.transition_of is .None { return .None }
+    let .Some(id) = c.agent_id else { return .None }
+    let names = id.rsplit_once("~") catch { std.NotFound { .. } => return .None }
+    .Some(names.after)
+}
+
+/// The numbers the shader of a mixed transition reads, or nothing for a kind that only moves or fades.
+priv fn mix_settings(kind: str, params: project.Params) -> Option<Vec<f64>> {
+    match kind {
+        "wipe" => .Some(directed(params, 20.0)),
+        "warp" => .Some(directed(params, 10.0)),
+        "circle" => .Some([if params.text("transition.direction") == .Some("close") { 0.0 } else { 1.0 }, share_of(params, "transition.feather", 0.0, 30.0)]),
+        "cross-zoom" => .Some([share_of(params, "transition.intensity", 0.0, 40.0)]),
+        "ripple" => .Some([share_of(params, "transition.intensity", 0.0, 50.0)]),
+        "pixelize" => .Some([share_of(params, "transition.size", 1.0, 50.0)]),
+        "burn" => .Some(burn_color(params.text("transition.color") ?? "") ?? [1.0, 128.0 / 255.0, 0.0]),
+        "glitch" | "film-burn" | "cube" => .Some([]),
+        _ => .None,
+    }
+}
+
+/// The way the edge travels, and how soft it is.
+priv fn directed(params: project.Params, usual_feather: f64) -> Vec<f64> {
+    let (x, y): (f64, f64) = match params.text("transition.direction") ?? "left" {
+        "right" => (1.0, 0.0),
+        "up" => (0.0, -1.0),
+        "down" => (0.0, 1.0),
+        _ => (-1.0, 0.0),
+    }
+    [x, y, share_of(params, "transition.feather", 0.0, usual_feather)]
+}
+
+/// A setting from `least` to 100, as a share of 100. One past that range counts as not set.
+priv fn share_of(params: project.Params, key: str, least: f64, usual: f64) -> f64 {
+    let set = params.number(key) ?? usual
+    if set >= least && set <= 100.0 { set / 100.0 } else { usual / 100.0 }
+}
+
+/// The colour of a burning edge, as it is written: its shader mixes it that way.
+priv fn burn_color(text: str) -> Option<Vec<f64>> {
+    if text.len() != 7 || !text.starts_with("#") { return .None }
+    let parts: Vec<f64> = []
+    for i in 0..3 { parts.push((hex_digit(text.byte(2 * i + 1))? * 16 + hex_digit(text.byte(2 * i + 2))?).to_f64() / 255.0) }
+    .Some(parts)
+}
+
+/// How far a mixed transition is at `time`: at its end on its last frame, not on the one after it.
+priv fn mix_share(part: project.Clip, time: f64, frame: f64) -> f64 {
+    let passed = time - part.start.ticks.to_f64()
+    let length = part.duration.ticks.to_f64() - frame
+    let share = if passed <= 0.0 { 0.0 } else if passed >= length { 1.0 } else { passed / length }
+    match curve_of(part.params.text("transition.curve") ?? "") {
+        .Some(c) => {
+            let u = halving({ u => bezier(0.0, c[0], c[2], 1.0, u) }, share)
+            if share <= 0.0 || share >= 1.0 { share } else { bezier(0.0, c[1], c[3], 1.0, u) }
+        }
+        .None => share,
+    }
+}
+
+/// "x1,y1,x2,y2", as in CSS. Anything else is a straight line.
+priv fn curve_of(text: str) -> Option<Vec<f64>> {
+    let c: Vec<f64> = []
+    for part in text.split(",") { c.push(std.num.parse_f64(part.trim()) catch { std.Malformed { .. } => return .None }) }
+    if c.len() == 4 { .Some(c) } else { .None }
+}
+
+/// A slide goes as far as the canvas is wide or high, also when it was made on another one: how much further its
+/// keyframes go now, and from which value.
+@derive(Copy)
+priv struct Slide { from: f64, times: f64, until: f64 }
+
+/// Where a slide moves: the setting it moves, and to which side.
+priv fn slide_way(kind: str) -> Option<(str, f64)> {
+    match kind {
+        "slide-left" | "whip" => .Some(("transform.positionX", -1.0)),
+        "slide-right" => .Some(("transform.positionX", 1.0)),
+        "slide-up" => .Some(("transform.positionY", -1.0)),
+        "slide-down" => .Some(("transform.positionY", 1.0)),
+        _ => .None,
+    }
+}
+
+/// The slide in the setting `path` of `c`, which is `part` itself or the clip `into` that the part leads to. Only
+/// while the keyframes are as the transition made them: both go the same way as far.
+priv fn slide_in(part: project.Clip, into: project.Clip, is_part: bool, path: str, canvas: project.Size) -> Option<Slide> {
+    let (moved, to) = slide_way(part_kind(part)?)?
+    if moved != path { return .None }
+    let leaves = channel_of(part.animations, path)?.keys.view_of()
+    let enters = channel_of(into.animations, path)?.keys.view_of()
+    if leaves.len() != 2 || enters.len() < 2 || enters[0].time.ticks != 0 { return .None }
+    let far = value_of(leaves[1], 0.0) - value_of(leaves[0], 0.0)
+    if far * to <= 0.0 || abs(value_of(enters[1], 0.0) - value_of(enters[0], 0.0) - far) >= 1.0 { return .None }
+    let size = if path == "transform.positionX" { canvas.width } else { canvas.height }
+    let times = size / abs(far)
+    .Some(if is_part { Slide { from: value_of(leaves[0], 0.0), times, until: std.f64.INFINITY } } else { Slide { from: value_of(enters[1], 0.0), times, until: time_of(enters[1]) } })
+}

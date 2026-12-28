@@ -1,0 +1,58 @@
+namespace picture
+
+/// A colour in linear light, each part from 0 to 1: what a renderer mixes with.
+@derive(Copy, Eq, Show)
+pub struct Color { pub r: f64, pub g: f64, pub b: f64, pub a: f64 = 1.0 }
+
+/// Reads "#rgb", "#rgba", "#rrggbb", "#rrggbbaa", "rgb(…)", "rgba(…)" and "transparent".
+pub fn Color.read(text: str) -> Option<Color> {
+    if text == "transparent" { return .Some(Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }) }
+    if text.starts_with("#") { return read_hex(text) }
+    if text.starts_with("rgb") && text.ends_with(")") { read_rgb(text) } else { .None }
+}
+
+/// "#rrggbb", or "#rrggbbaa" where one can see through it.
+pub fn Color.write(c: Color) -> str {
+    let out: Vec<u8> = []
+    out.push_byte('#')
+    for part in [c.r, c.g, c.b] { out.push_hex(byte_of(from_linear(between(part, 0.0, 1.0))), 2, .Lower) }
+    if c.a < 1.0 { out.push_hex(byte_of(between(c.a, 0.0, 1.0)), 2, .Lower) }
+    out.to_str() catch { std.Malformed { .. } => "" }
+}
+
+priv fn byte_of(x: f64) -> u64 { std.f64.round(x * 255.0).to_u64() }
+
+priv fn to_linear(x: f64) -> f64 { if x <= 0.04045 { x / 12.92 } else { std.f64.pow((x + 0.055) / 1.055, 2.4) } }
+priv fn from_linear(x: f64) -> f64 { if x <= 0.0031308 { x * 12.92 } else { 1.055 * std.f64.pow(x, 1.0 / 2.4) - 0.055 } }
+
+priv fn read_hex(text: str) -> Option<Color> {
+    let digits: Vec<f64> = []
+    for i in 1..text.len() { digits.push(hex_digit(text.byte(i))?.to_f64()) }
+    let long = digits.len() == 6 || digits.len() == 8
+    if !long && digits.len() != 3 && digits.len() != 4 { return .None }
+    let parts: Vec<f64> = []
+    for i in 0..digits.len() {
+        if !long { parts.push(digits[i] * 17.0 / 255.0) } else if i % 2 == 1 { parts.push((digits[i - 1] * 16.0 + digits[i]) / 255.0) }
+    }
+    .Some(Color { r: to_linear(parts[0]), g: to_linear(parts[1]), b: to_linear(parts[2]), a: if parts.len() > 3 { parts[3] } else { 1.0 } })
+}
+
+priv fn hex_digit(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { return .Some(b - '0') }
+    if b >= 'a' && b <= 'f' { return .Some(b - 'a' + 10) }
+    if b >= 'A' && b <= 'F' { .Some(b - 'A' + 10) } else { .None }
+}
+
+/// Between the brackets: three or four numbers with commas, spaces or a slash. Percents are of the whole.
+priv fn read_rgb(text: str) -> Option<Color> {
+    let inside = text.split_once("(") catch { std.NotFound { .. } => return .None }
+    let parts: Vec<f64> = []
+    for word in inside.after.replace(")", " ").replace(",", " ").replace("/", " ").split_whitespace() {
+        let share = word.ends_with("%")
+        let number = std.num.parse_f64(word.replace("%", "")) catch { std.Malformed { .. } => return .None }
+        parts.push(between(number / if share { 100.0 } else if parts.len() < 3 { 255.0 } else { 1.0 }, 0.0, 1.0))
+    }
+    if parts.len() == 3 { parts.push(1.0) }
+    if parts.len() != 4 { return .None }
+    .Some(Color { r: to_linear(parts[0]), g: to_linear(parts[1]), b: to_linear(parts[2]), a: parts[3] })
+}

@@ -1,0 +1,139 @@
+/// Which moment of its media a clip shows: its trim, its speed and its speed ramp.
+namespace picture
+
+/// The way from the time of a clip to that of its media, worked out once for a clip.
+@derive(Eq, Show)
+pub struct Speed {
+    /// Outside a ramp, or the speed of all of it.
+    priv rate: f64
+    priv points: Vec<RampPoint>
+    /// Where the clip begins, in the clip's own time from the first point of the ramp.
+    priv begins: f64
+    priv trim: f64
+}
+
+@derive(Copy, Eq, Show)
+priv struct RampPoint {
+    media: f64
+    /// Ticks of the clip from the first point to this one.
+    clip: f64
+    rate: f64
+    ease: Ease
+}
+
+@derive(Copy, Eq, Show)
+priv enum Ease { Hold, Linear, Smooth }
+
+priv const SLOWEST: f64 = 0.01
+priv const FASTEST: f64 = 5.0
+
+pub fn Speed.new(retime: Option<project.Retime>, trim_start: clock.MediaTime) -> Speed {
+    let trim = trim_start.ticks.to_f64()
+    let s = Speed { rate: 1.0, points: [], begins: 0.0, trim }
+    let .Some(set) = retime else { return s }
+    if set.rate > 0.0 { s.rate = between(set.rate, SLOWEST, FASTEST) }
+    for p in set.points {
+        if !(p.rate > 0.0) || !std.f64.is_finite(p.rate) { continue }
+        let ease: Ease = if p.easing is .Some(name) { match name { "hold" => .Hold, "linear" => .Linear, _ => .Smooth } } else { .Smooth }
+        s.points.push(RampPoint { media: p.time.ticks.to_f64(), clip: 0.0, rate: between(p.rate, SLOWEST, FASTEST), ease })
+    }
+    s.points.sort_by_key { p => p.media.to_i64() }
+    for i in 1..s.points.len() {
+        let a = s.points[i - 1]
+        s.points[i].clip = a.clip + (s.points[i].media - a.media) / middle_rate(a, s.points[i].rate)
+    }
+    s.begins = if s.points.is_empty() { 0.0 } else { ramp_time(s.points, trim) }
+    s
+}
+
+/// The speed that takes as long as the way from `a` to the next point, which has `rate`.
+priv fn middle_rate(a: RampPoint, rate: f64) -> f64 { if a.ease == .Hold { a.rate } else { (a.rate + rate) / 2.0 } }
+
+/// Whether its speed changes on the way.
+pub fn Speed.is_ramp(s: Speed) -> bool { !s.points.is_empty() }
+
+/// Ticks from the start of the media, at `time` ticks from the start of the clip.
+pub fn Speed.source_at(s: Speed, time: f64) -> f64 {
+    let at = s.begins + time
+    let .Some(i) = last_point(s.points, { p => p.clip <= at }) else { return s.trim + time * s.rate }
+    let a = s.points[i]
+    let x = at - a.clip
+    if x <= 0.0 || i + 1 == s.points.len() { return a.media + x * a.rate }
+    let b = s.points[i + 1]
+    a.media + (b.clip - a.clip) * along(a, b, x / (b.clip - a.clip))
+}
+
+/// The other way round: where in the clip a moment of the media shows. Below 0 for what the trim cut off.
+pub fn Speed.clip_at(s: Speed, media: f64) -> f64 {
+    if s.points.is_empty() { (media - s.trim) / s.rate } else { ramp_time(s.points, media) - s.begins }
+}
+
+/// How fast it plays at `time` ticks from the start of the clip.
+pub fn Speed.rate_at(s: Speed, time: f64) -> f64 {
+    let at = s.begins + time
+    let .Some(i) = last_point(s.points, { p => p.clip <= at }) else { return s.rate }
+    let a = s.points[i]
+    let x = at - a.clip
+    if x <= 0.0 || i + 1 == s.points.len() || a.ease == .Hold { return a.rate }
+    let b = s.points[i + 1]
+    let u = x / (b.clip - a.clip)
+    a.rate + (b.rate - a.rate) * if a.ease == .Linear { u } else { u * u * (3.0 - 2.0 * u) }
+}
+
+/// The stretches of the clip, in its ticks, where its speed is not the one it has without a ramp. One that begins
+/// before the clip or ends after it goes on for ever there.
+priv fn odd_stretches(s: Speed, length: f64) -> Vec<Silence> {
+    let out: Vec<Silence> = []
+    for i in 0..s.points.len() {
+        let p = s.points[i]
+        let is_last = i + 1 == s.points.len()
+        let is_odd = p.rate != s.rate || (!is_last && p.ease != .Hold && s.points[i + 1].rate != s.rate)
+        if !is_odd { continue }
+        // The ramp's first speed also counts before it.
+        let from = if i == 0 && p.rate != s.rate { -std.f64.INFINITY } else { p.clip - s.begins }
+        let to = if is_last { std.f64.INFINITY } else { s.points[i + 1].clip - s.begins }
+        if to <= 0.0 || from >= length { continue }
+        if from <= 0.0 { from = -std.f64.INFINITY }
+        if to >= length { to = std.f64.INFINITY }
+        let n = out.len()
+        if n > 0 && out[n - 1].to == from { out[n - 1].to = to } else { out.push(Silence { from, to }) }
+    }
+    out
+}
+
+/// The last point that is before a moment, or else the first one: the ramp's first speed also counts before it.
+priv fn last_point(points: [RampPoint], before: RampPoint -> bool) -> Option<u64> {
+    if points.is_empty() { return .None }
+    let last: u64 = 0
+    for i in 1..points.len() { if before(points[i]) { last = i } }
+    .Some(last)
+}
+
+/// Ticks of the clip from the first point of the ramp to `media`.
+priv fn ramp_time(points: [RampPoint], media: f64) -> f64 {
+    let i = last_point(points, { p => p.media <= media }) ?? 0
+    let a = points[i]
+    let x = media - a.media
+    if x <= 0.0 || i + 1 == points.len() { return a.clip + x / a.rate }
+    let b = points[i + 1]
+    let length = b.clip - a.clip
+    a.clip + length * halving({ u => along(a, b, u) }, x / length)
+}
+
+/// How much media has passed at the share `u` of the way from `a` to `b`, in lengths of that way.
+priv fn along(a: RampPoint, b: RampPoint, u: f64) -> f64 {
+    let more = b.rate - a.rate
+    match a.ease {
+        .Hold => a.rate * u,
+        .Linear => a.rate * u + more * u * u / 2.0,
+        .Smooth => a.rate * u + more * (u * u * u - u * u * u * u / 2.0),
+    }
+}
+
+/// The moment of its media that clip `c` shows at `time` of the timeline, on a whole tick. The media can be
+/// shorter: a renderer shows its last frame then.
+pub fn source_time(c: project.Clip, time: clock.MediaTime) -> clock.MediaTime {
+    whole_tick(Speed.new(c.retime, c.trim_start).source_at((time.ticks - c.start.ticks).to_f64()))
+}
+
+priv fn whole_tick(ticks: f64) -> clock.MediaTime { clock.MediaTime { ticks: std.f64.floor(ticks + 0.5).to_i64() } }

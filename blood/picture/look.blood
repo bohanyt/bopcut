@@ -1,0 +1,155 @@
+/// How one clip looks at a moment: its place, opacity, effects and masks.
+namespace picture
+
+/// The scene a frame is made of, with the index of its clips. Times are ticks of the scene, as `f64`: the
+/// moments of motion blur are between two ticks.
+@derive(Copy)
+priv struct Stage { scene: view project.Scene, index: view SceneIndex, canvas: project.Size }
+
+/// Where `c` is at `time`, with what it is attached to, without shake and presets. `above` are the clips that
+/// already wait for this answer: one that follows itself stops there.
+priv fn place_at(stage: Stage, c: project.Clip, time: f64, above: Vec<str>) -> Place {
+    let own = own_place(stage, c, time)
+    let .Some(link) = c.links.attached else { return own }
+    let holder: Option<view project.Clip> = .None
+    for id in link.to {
+        if id == c.id || above.any({ a => a == id }) { continue }
+        let h = stage.scene.clip(id) ?? continue
+        // The piece that shows now, or else the last one that did, or else the first.
+        let better = match holder {
+            .None => true,
+            .Some(best) => if h.start.ticks.to_f64() <= time { best.start < h.start || best.start.ticks.to_f64() > time } else { h.start < best.start },
+        }
+        if better { holder = .Some(h) }
+    }
+    let .Some(h) = holder else { return own }
+    let on = above.clone()
+    on.push(c.id.clone())
+    let at = place_at(stage, h, between(time, h.start.ticks.to_f64(), h.end().ticks.to_f64()), on)
+    placed(at, within(rest_place(link.rest), own))
+}
+
+/// Where the clip that is followed was when they were attached.
+priv fn rest_place(rest: project.Params) -> Place {
+    Place {
+        x: rest.number("x") ?? 0.0,
+        y: rest.number("y") ?? 0.0,
+        z: rest.number("z") ?? 0.0,
+        turn: rest.number("rotate") ?? 0.0,
+        turn_x: rest.number("rotateX") ?? 0.0,
+        turn_y: rest.number("rotateY") ?? 0.0,
+        scale_x: rest.number("scaleX") ?? 1.0,
+        scale_y: rest.number("scaleY") ?? 1.0,
+    }
+}
+
+priv fn own_place(stage: Stage, c: project.Clip, time: f64) -> Place {
+    let local = time - c.start.ticks.to_f64()
+    let p = Place {
+        x: position_at(stage, c, "transform.positionX", local),
+        y: position_at(stage, c, "transform.positionY", local),
+        turn: own_number(c, "transform.rotate", local, 0.0),
+        scale_x: own_number(c, "transform.scaleX", local, 1.0),
+        scale_y: own_number(c, "transform.scaleY", local, 1.0),
+    }
+    if stage.scene.is_3d() {
+        p.z = own_number(c, "transform.positionZ", local, 0.0)
+        p.turn_x = own_number(c, "transform.rotateX", local, 0.0)
+        p.turn_y = own_number(c, "transform.rotateY", local, 0.0)
+    }
+    p
+}
+
+priv fn own_number(c: project.Clip, path: str, local: f64, usual: f64) -> f64 { number_of(c.animations, path, local, c.params.number(path) ?? usual) }
+
+priv fn position_at(stage: Stage, c: project.Clip, path: str, local: f64) -> f64 {
+    let value = own_number(c, path, local, 0.0)
+    if channel_of(c.animations, path) is .None { return value }
+    let .Some(s) = slide_of(stage, c, path, local) else { return value }
+    if local <= s.until { s.from + (value - s.from) * s.times } else { value }
+}
+
+/// The slide that `c` is in: as the part that leaves, or as the clip that comes.
+priv fn slide_of(stage: Stage, c: project.Clip, path: str, local: f64) -> Option<Slide> {
+    if c.links.transition_of is .Some(into) { return slide_in(c, stage.scene.clip(into)?, true, path, stage.canvas) }
+    let time = whole_tick(c.start.ticks.to_f64() + local)
+    let found: Option<Slide> = .None
+    each_playing(stage, time) { _, part => if found is .None && part.links.transition_of is .Some(into) && into == c.id { found = slide_in(part, c, false, path, stage.canvas) } }
+    found
+}
+
+/// Runs `f` on the clips that play at `time`, in drawing order: main first, then from the lowest overlay up.
+/// Sounds are left out, hidden clips are not.
+priv fn each_playing(stage: Stage, time: clock.MediaTime, f: (project.TrackPlace, project.Clip) -> ()) {
+    let overlays = stage.scene.tracks.overlay.len()
+    for n in 0..overlays + 1 {
+        let place: project.TrackPlace = if n == 0 { .Main } else { .Overlay(overlays - n) }
+        let t = stage.scene.track_at(place) ?? continue
+        for i in playing(stage.index.tracks[if n == 0 { overlays } else { overlays - n }], t.clips, time) { f(place, t.clips[i]) }
+    }
+}
+
+/// `size` is that of its source on the canvas, when it is known.
+priv fn look_at(stage: Stage, c: project.Clip, time: f64, size: Option<project.Size>) -> Look {
+    let local = time - c.start.ticks.to_f64()
+    let preset = preset_at(c.params, local, c.duration.ticks.to_f64(), stage.canvas.height)
+    let shake = shake_at(c.params, c.animations, local)
+    let place = place_at(stage, c, time, [])
+    place.x += shake.x
+    place.y += shake.y + preset.drop
+    place.turn += shake.turn + preset.turn
+    place.scale_x *= preset.scale
+    place.scale_y *= preset.scale
+    let look = Look { place, opacity: between(own_number(c, "opacity", local, 1.0), 0.0, 1.0) * preset.opacity }
+    // One that has to see the colours as they were filmed goes first.
+    for first in [true, false] {
+        for e in c.effects { if e.enabled && (e.kind == "green-screen") == first { look.effects.push(effect_at(e.kind, e.params, c.animations, "effects.${e.id}.params.", local)) } }
+    }
+    if preset.blur > 0.0 {
+        let settings = project.Params.new()
+        settings.set("intensity", .Number(preset.blur))
+        look.effects.push(EffectNow { kind: "blur", settings })
+    }
+    look.masks = masks_at(c, local, stage.canvas, if size is .Some(s) { .Some(quad_of(place, s, stage.canvas)) } else { .None })
+    look
+}
+
+priv fn effect_at(kind: str, params: project.Params, animations: Vec<project.Animation>, prefix: str, local: f64) -> EffectNow {
+    let moves = kind == "grain" || kind == "zoom" || kind == "old-film"
+    EffectNow { kind: kind.clone(), settings: settled(.Effect, kind, params, animations, prefix, local), seconds: if moves { .Some(local / TICKS) } else { .None } }
+}
+
+priv fn masks_at(c: project.Clip, local: f64, canvas: project.Size, quad: Option<Quad>) -> Vec<MaskNow> {
+    let out: Vec<MaskNow> = []
+    for i in 0..c.masks.len() {
+        let m = c.masks[i].clone()
+        // From when a clip had one mask that counted: the others stay off until they get a mode.
+        let mode: MaskMode = match m.mode ?? if i == 0 { "add" } else { "none" } {
+            "none" => continue,
+            "subtract" => .Subtract,
+            "intersect" => .Intersect,
+            _ => .Add,
+        }
+        let settings = settled(.Mask, m.kind, m.params, c.animations, "masks.${m.id}.params.", local)
+        if settings.flag("canvasLocked") == .Some(true) && quad is .Some(q) { settings = in_layer(settings, q, canvas) }
+        out.push(MaskNow { kind: m.kind, mode, settings })
+    }
+    out
+}
+
+/// A mask that stays where it is on the canvas while its clip moves: its box as the clip sees it now.
+priv fn in_layer(box: project.Params, q: Quad, canvas: project.Size) -> project.Params {
+    let (.Some(width), .Some(height)) = (box.number("width"), box.number("height")) else { return box.clone() }
+    let (mx, my): (f64, f64) = (if q.flip_x { -1.0 } else { 1.0 }, if q.flip_y { -1.0 } else { 1.0 })
+    let (sin, cos) = std.f64.sin_cos(radians(q.turn))
+    let x = canvas.width * (0.5 + (box.number("centerX") ?? 0.0)) - q.center_x
+    let y = canvas.height * (0.5 + (box.number("centerY") ?? 0.0)) - q.center_y
+    let out = box.clone()
+    out.set("centerX", .Number((x * cos + y * sin) * mx / q.width))
+    out.set("centerY", .Number((y * cos - x * sin) * my / q.height))
+    out.set("width", .Number(width * canvas.width / q.width))
+    out.set("height", .Number(height * canvas.height / q.height))
+    out.set("rotation", .Number(std.f64.rem_euclid(((box.number("rotation") ?? 0.0) - q.turn) * mx * my, 360.0)))
+    out.set("canvasLocked", .Flag(false))
+    out
+}
