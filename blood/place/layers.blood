@@ -29,7 +29,7 @@ priv fn order(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let is_top_first = way == "above" || way == "forward" || way == "back"
     let sorted: Vec<str> = ids.clone()
     sorted.sort_by_key { id => if is_top_first { layer_of(s, id) ?? 0 } else { 1000000 - (layer_of(s, id) ?? 0) } }
-    let how = timeline.How { ripple: timeline.How.of(p).ripple, ..animation.how_of(ask, p) }
+    let how = timeline.How { ripple: timeline.How.of(p).ripple, ..animation.how_of(ask, p)? }
     let after = p.clone()
     let edits: Vec<project.Edit> = []
     for id in sorted {

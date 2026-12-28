@@ -93,7 +93,7 @@ test "what may not be meant is said" {
     let said = send(mut c, "put", r#"{"clip":"head","on":"photo","point":[0.02,0.5],"width":0.1}"#)
     assert said.contains("its box crops away") && said.contains("turned by 33 degrees")
     assert send(mut c, "put", r#"{"clip":"photo","point":[1,1],"its":[0,0]}"#).contains("outside of the frame")
-    assert send(mut c, "put", r#"{"clip":"photo","on":"head"}"#).contains("lies under")
+    assert send(mut c, "put", r#"{"clip":"head","on":"hey"}"#).contains("lies under")
     assert send(mut c, "put", r#"{"clip":"next","on":"head"}"#).contains("never show at the same time")
 }
 

@@ -1,13 +1,16 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, and runs.
 namespace place
 
-priv const GUIDE: [str; 13] = [
+priv const GUIDE: [str; 16] = [
     r#"{"do":"place.set","clip":"title","x":0,"y":-600}"#,
     r#"{"do":"place.set","clip":"photo","scale":0.5,"turn":-5}"#,
     r#"{"do":"place.read"}"#,
     r#"{"do":"place.align","clip":"title","to":["center-x","bottom"],"within":"safe"}"#,
+    r#"{"do":"place.spread","clips":["title","photo","hat"],"way":"down"}"#,
     r#"{"do":"place.fill","clip":"photo","point":[0.68,0.38]}"#,
     r#"{"do":"place.crop","clip":"photo","left":0.1,"right":0.1}"#,
+    r#"{"do":"place.mirror","clip":"photo"}"#,
+    r#"{"do":"place.copy","clip":"photo","to":["hat"]}"#,
     r#"{"do":"place.put","clip":"hat","on":"photo","point":[0.4,0.2],"its":[0.5,0.9],"width":0.3}"#,
     r#"{"do":"place.put","clip":"hat","on":"photo","point":[[0.3,0.4],[0.5,0.42]],"its":[[0.2,0.5],[0.8,0.5]]}"#,
     r#"{"do":"place.put","clip":"title","beside":"photo","side":"below","gap":20}"#,

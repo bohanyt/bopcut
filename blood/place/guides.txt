@@ -3,13 +3,27 @@ Where a clip is, in pixels from the middle of the frame, y down. A title near th
 {"do":"place.set","clip":"title","x":0,"y":-600}
 {"do":"place.set","clip":"photo","scale":0.5,"turn":-5}
 From where it is now: "dx", "dy", "times", "turnBy". With "at" (a second of the timeline) a setting that has keyframes gets one there.
-{"do":"place.read"} says where all clips are.
+== place.read
+Says where all clips are: place, size, turn, and the box of each in shares of the frame.
+{"do":"place.read"}
 == place.align
 Lines up with the frame, or with "within":"safe" clear of the buttons of a phone's player:
 {"do":"place.align","clip":"title","to":["center-x","bottom"],"within":"safe"}
+== place.spread
+The same room between three or more clips, "across" or "down". With "gap" that many pixels.
+{"do":"place.spread","clips":["title","photo","hat"],"way":"down"}
+== place.fill
+Covers the frame with a photo or video, with "point" of its picture near the middle, from 0 to 1. place.fit shows all of it instead.
 {"do":"place.fill","clip":"photo","point":[0.68,0.38]}
-fill covers the frame, with that point of the picture near the middle. fit shows all of it. Points go from 0 to 1.
+== place.crop
+Cuts off shares of the sides. "off":true brings them back.
 {"do":"place.crop","clip":"photo","left":0.1,"right":0.1}
+== place.mirror
+Turns the picture over from left to right, or with "way":"down" from top to bottom.
+{"do":"place.mirror","clip":"photo"}
+== place.copy
+Gives other clips the place, size and turn of one.
+{"do":"place.copy","clip":"photo","to":["hat"]}
 == place.put
 Puts something on a point of a picture, where it stays when the picture moves. The bottom of a hat on a head:
 {"do":"place.put","clip":"hat","on":"photo","point":[0.4,0.2],"its":[0.5,0.9],"width":0.3}
@@ -25,4 +39,6 @@ Goes, turns and grows with another clip from now on. place.detach ends it.
 == place.reverse
 Plays backwards. "on":false for forwards again.
 {"do":"place.reverse","clip":"take"}
+== place.stabilize
+Steadies a shaky video: "strength" is light, medium or strong. "on":false ends it.
 {"do":"place.stabilize","clip":"take","strength":"medium"}

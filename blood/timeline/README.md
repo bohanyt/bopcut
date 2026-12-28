@@ -48,7 +48,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | Clips move together, none before 0 | clips move together and none goes before 0 |
 | To another track, also several clips of several tracks | a clip goes to another track, and an emptied track goes; clips of several tracks keep their distance in tracks |
 | From another track to an empty main one | clips from another track start an empty main track, with the same time between them |
-| The main track starts at 0: its first clip goes back there, and the others move up when it leaves | the clip that starts the main track goes to 0 |
+| The main track starts at 0: a clip moved to its front goes there. When its first clip leaves, the others move up while gaps close, and stay while they are open | the clip that starts the main track goes to 0; deleting leaves a gap, or closes it on the tracks asked for; a clip that is first behind a gap is cut where it is, and goes to 0 when it is moved |
 | Dragged along the main track, the others make room | clips go in between two others of the main track; a locked clip doesn't make way |
 | Clips that overlap in the file | clips that overlap in the file can be edited, but never overlap longer; a selection that overlaps already moves as one, but not onto a clip that stays |
 | Nudge by frames | a nudge goes from frame to frame; a nudge stops at another clip, and all of the clips go or none |
@@ -121,7 +121,6 @@ What `place` builds on. Its messages have their own page.
 
 | rule | package |
 |---|---|
-| The others stay when the first clip of the main track leaves and gaps stay open: the log refuses a main track that starts later | Project (its log) |
 | Finding beats and quiet to snap to, cutting on the beats, warnings about cut words | Sound |
 | Keys that are moved, copied or pasted by themselves | Motion |
 | Transitions chosen at a cut | Looks |

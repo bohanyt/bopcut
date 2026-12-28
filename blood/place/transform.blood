@@ -60,7 +60,7 @@ priv fn side_in(ask: std.json.DocNode, key: str) -> Option<f64> fails { animatio
 priv fn length_in(ask: std.json.DocNode, key: str, all: f64) -> Option<f64> fails { animation.Stop } {
     if !feature.has(ask, key) { return .None }
     let wanted = "\"${key}\" is a share up to 5, as 0.4, or 10 and more pixels."
-    let x = feature.number(ask, key) ?? fail animation.stop(wanted)
+    let x = animation.field_number(ask, key)? ?? fail animation.stop(wanted)
     if !(x > 0.0 && x <= 100000.0) || (x > 5.0 && x < 10.0) { fail animation.stop(wanted) }
     .Some(if x <= 5.0 { x * all } else { x })
 }
@@ -130,14 +130,8 @@ priv fn align(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
 priv fn sides_in(ask: std.json.DocNode) -> Vec<str> fails { animation.Stop } {
     let known: Vec<str> = ["left", "right", "top", "bottom", "center", "center-x", "center-y"]
     let wanted = "\"to\" is one of: ${std.text.join(known, ", ")}. Or two of them, as [\"left\",\"top\"]."
-    let at = ask.get("to") ?? fail animation.stop(wanted)
-    let out: Vec<str> = []
-    if at.is_array() {
-        for i in 0..at.len() {
-            let item = at.at(i) ?? break
-            out.push(item.as_str() ?? fail animation.stop(wanted))
-        }
-    } else { out.push(at.as_str() ?? fail animation.stop(wanted)) }
+    let read = feature.texts(ask, "to") catch { _wrong => fail animation.stop(wanted) }
+    let out = read ?? fail animation.stop(wanted)
     for i in 0..out.len() { if out[i] == "middle" || out[i] == "centre" { out[i] = "center" } }
     if out.is_empty() || out.any({ x => !known.contains(x) }) { fail animation.stop(wanted) }
     out
@@ -215,7 +209,7 @@ priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         let body = need_body(w, c)?
         if body.shows.right <= body.shows.left || body.shows.bottom <= body.shows.top { fail animation.stop("Nothing of \"${c.id}\" shows. Send place.crop with \"off\":true first.") }
         let filled = filling(c, body, w.canvas, (fx - 0.5) * body.whole_width, (fy - 0.5) * body.whole_height)
-        let now = timeline.own_at(w.s, timeline.stilled(c), c.start)
+        let now = timeline.own_at(w.s, at_largest(timeline.stilled(c), 0.0), c.start)
         let to = picture.Place { x: filled.x, y: filled.y, scale_x: now.scale_x * filled.times, scale_y: now.scale_y * filled.times, turn: now.turn }
         let out = c.clone()
         timeline.shift_own(mut out, false, now, to)

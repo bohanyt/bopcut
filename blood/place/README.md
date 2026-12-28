@@ -91,6 +91,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | Reverse and stabilize | a clip plays backwards once its file is made, and forwards again without one; a steady file starts where its part does, and an old one is refused |
 | Locked clips, a person's changes, settings that follow | a locked clip, and what a person set on an agent's clip; a setting that goes as that of another clip is not changed here |
 | Whatever is sent, nothing breaks, and undo gives the bytes of before | an odd message is answered with a line, and never with a step that can't be made; steps in any order can all be taken back |
+| A field of the wrong kind is refused, and never read as if it were absent | a field of the wrong kind is refused by its name, and never passed over |
 | Refusals say what to send | a wrong message is refused with one line that says what to send |
 
 In `timeline`: keyframes at the playhead, loops, sizes that never go through nothing, and clips by a point of a video, in `placing_tests.blood`.

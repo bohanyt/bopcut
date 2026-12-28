@@ -116,8 +116,8 @@ priv fn check_whole(s: project.Scene) needs { std.test.Asserts } {
     }
 }
 
-/// The main track doesn't start later than it did before the action. One whose first clip is locked, or has its place
-/// from another clip, can: that one stays when those before it go.
+/// The main track doesn't start later than it did before the action, unless the clips before the first one went and it
+/// stayed where it played. One whose first clip is locked, or has its place from another clip, can.
 priv fn check_main(was: project.Scene, s: project.Scene) needs { std.test.Asserts } {
     let w = work_on(s)
     let main = on_row(w, main_row(w))
@@ -125,7 +125,9 @@ priv fn check_main(was: project.Scene, s: project.Scene) needs { std.test.Assert
     let before = work_on(was)
     let first = on_row(before, main_row(before))
     let start = if first.is_empty() { tempo.Time.ZERO } else { before.pieces[first[0]].start }
-    if w.pieces[main[0]].start > start { assert "${look(was)}\n->\n${look(s)}" == "" }
+    let at = w.pieces[main[0]].start
+    let stayed = was.tracks.main.clips.any({ c => c.start <= at && at < c.end() })
+    if at > start && !stayed { assert "${look(was)}\n->\n${look(s)}" == "" }
 }
 
 priv fn steady() -> How { How { fps: tempo.Rate.AT_30 } }

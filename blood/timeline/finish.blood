@@ -95,17 +95,24 @@ priv fn carry(mut w: Work, i: u64, by: tempo.Time) {
     w.pieces[i].carried = w.pieces[i].carried.add(by)
 }
 
-/// The main track starts at 0. A clip that was put first goes there alone; when the first one left, the
-/// others move up together, as far as a clip that is locked or was put where it is. A gap the file came with stays.
+/// The main track starts at 0. A clip that was put first goes there alone. When the first one left and gaps close, the
+/// others move up together, as far as a clip that is locked or was put where it is; where gaps stay open they stay, and
+/// a clip that is first behind such a gap can be cut there. A gap the file came with stays.
 priv fn start_main(s: project.Scene, how: How, mut w: Work) {
     let row = main_row(w)
     let pieces = on_row(w, row)
     if pieces.is_empty() { return }
     let first = w.pieces[pieces[0]].start
-    if w.pieces[pieces[0]].placed { return carry(mut w, pieces[0], first.neg()) }
     let was: Option<tempo.Time> = .None
     for c in s.tracks.main.clips { if was is .Some(x) { was = .Some(x.min(c.start)) } else { was = .Some(c.start) } }
-    if was is .Some(x) && first <= x { return }
+    let closes = ripples(how, .Main)
+    let i = pieces[0]
+    if w.pieces[i].placed {
+        let is_late = if was is .Some(x) { x > tempo.Time.ZERO } else { false }
+        if !closes && is_late && i < w.old && old_clip(s, w, i).duration != w.pieces[i].duration { return }
+        return carry(mut w, i, first.neg())
+    }
+    if !closes || (was is .Some(x) && first <= x) { return }
     for i in pieces {
         if is_wall(s, how, w, i) || w.pieces[i].placed { return }
         carry(mut w, i, first.neg())

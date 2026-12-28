@@ -83,7 +83,7 @@ priv fn at_home(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: 
     let is_back = (c.params.text(MADE) ?? "").starts_with("reverse")
     let to = timeline.Remade { media: source, backwards: is_back, zero: .Some(if is_back { ticks_of(c, TO) } else { ticks_of(c, FROM).neg() }), length: .Some(ticks_of(c, LENGTH)) }
     let ids = timeline.Ids.new("r")
-    timeline.play_remade(s, animation.how_of(ask, p), mut ids, c.id, to) catch { why => fail animation.stopped(why, s) }
+    timeline.play_remade(s, animation.how_of(ask, p)?, mut ids, c.id, to) catch { why => fail animation.stopped(why, s) }
 }
 
 /// The part of its own file that a clip plays, also while it plays a made one.
@@ -137,11 +137,11 @@ priv fn made(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     if ids.len() != 1 { fail animation.stop("A file is made for one \"clip\".") }
     let found = s.clip(ids[0]) ?? fail animation.stop(animation.NO_SCENE)
     let old = found.to_owned()
-    let media = feature.text(ask, "media") ?? fail animation.stop("Send \"media\" with the id of the new file.")
+    let media = animation.field_text(ask, "media")? ?? fail animation.stop("Send \"media\" with the id of the new file.")
     let from = moment_in(ask, "from")? ?? fail animation.stop("Send \"from\" and \"to\" as place.wanted gave them.")
     let to = moment_in(ask, "to")? ?? fail animation.stop("Send \"from\" and \"to\" as place.wanted gave them.")
     let asks = wish_of(old)
-    if asks.is_empty() || asks != (feature.text(ask, "wish") ?? "") { fail animation.stop("\"${old.id}\" doesn't ask for this file any more. Send place.wanted for what it does.") }
+    if asks.is_empty() || asks != (animation.field_text(ask, "wish")? ?? "") { fail animation.stop("\"${old.id}\" doesn't ask for this file any more. Send place.wanted for what it does.") }
     let (start, end) = own_span(old)
     // A thousandth of a second is what the numbers of a message lose.
     let near = tempo.Time.seconds(0.001)
@@ -156,7 +156,7 @@ priv fn made(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let is_back = old.params.flag(REVERSE) ?? false
     let names = timeline.Ids.new("r")
     let file = timeline.Remade { media: media.clone(), backwards: is_back, zero: .Some(if is_back { to } else { from }), length: .Some(to.sub(from)) }
-    edits.append_move(timeline.play_remade(now, animation.how_of(ask, p), mut names, old.id, file) catch { why => fail animation.stopped(why, s) })
+    edits.append_move(timeline.play_remade(now, animation.how_of(ask, p)?, mut names, old.id, file) catch { why => fail animation.stopped(why, s) })
     for (key, value) in [(FROM, from.ticks.to_f64()), (TO, to.ticks.to_f64()), (LENGTH, all.ticks.to_f64())] { edits.push(project.Edit.set_param(s.id, old.id, key, .Some(.Number(value)))) }
     edits.push(project.Edit.set_param(s.id, old.id, SOURCE, .Some(.Text(source))))
     edits.push(project.Edit.set_param(s.id, old.id, MADE, .Some(.Text(asks))))

@@ -70,3 +70,20 @@ test "steps in any order can all be taken back" {
         assert project.save(c.project) == before
     }
 }
+
+test "a field of the wrong kind is refused by its name, and never passed over" {
+    let c = alone()
+    for (name, line, why) in [
+        ("set", r#"{"clip":"box","x":"left"}"#, "\"x\" is a number"),
+        ("set", r#"{"clip":"box","x":10,"over":"maybe"}"#, "\"over\" is true or false"),
+        ("set", r#"{"clip":"box","x":10,"person":4}"#, "\"person\" is true or false"),
+        ("drag", r#"{"clip":"box","dx":4,"dy":0,"snap":8,"safe":"no thanks"}"#, "\"safe\" is true"),
+        ("align", r#"{"clip":"box","to":{"left":1}}"#, "\"to\" is one of"),
+        ("fill", r#"{"clip":"photo","point":"face"}"#, "\"point\" is two numbers"),
+        ("reverse", r#"{"clip":"clip","on":"maybe"}"#, "\"on\" is true or false"),
+    ] { assert send(mut c, name, line).starts_with(why) }
+    assert bare(c.project, "fit", r#"{"clip":"photo","sizes":[1600,1200]}"#) is .Refuses(why) && why.starts_with("\"sizes\" is an object")
+    // A number and a flag in quotes count, and null is nothing.
+    let _ = send(mut c, "set", r#"{"clip":"box","x":"12.5","y":null,"over":"true","at":null}"#)
+    assert number(c, "box", "transform.positionX") == 12.5
+}

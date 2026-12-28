@@ -82,8 +82,8 @@ test "clips of several tracks keep their distance in tracks" {
 test "the clip that starts the main track goes to 0" {
     let s = scene_of("text t: w 1-2\nmain m: a 0-2, b 2-5")
     assert look(after(s, move_clips(s, steady(), mut fresh(), ["a", "w"], sec(0.0).add(sec(-1.0)), .None)?)?) == look(s)
-    // The others move up when the first clip leaves, and one that comes first goes to 0 with its group.
-    assert look(after(s, move_clips(s, steady(), mut fresh(), ["a"], sec(6.0), .None)?)?) == "text t: w 1-2\nmain m: b 0-3, a 6-8"
+    // Where gaps stay open the others stay when the first clip leaves. One that comes first goes to 0 with its group.
+    assert look(after(s, move_clips(s, steady(), mut fresh(), ["a"], sec(6.0), .None)?)?) == "text t: w 1-2\nmain m: b 2-5, a 6-8"
     assert move_clips(s, steady(), mut fresh(), ["a"], sec(1.0), .None)?.is_empty() && first_on_main(s) == .Some("a")
     let both = after(s, move_clips(s, steady(), mut fresh(), ["a", "b", "w"], sec(4.0), .None)?)?
     assert look(both) == look(s)

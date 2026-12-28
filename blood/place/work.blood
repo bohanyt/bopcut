@@ -230,6 +230,7 @@ priv fn place_said(w: Work, s: project.Scene, c: view project.Clip) -> str {
 /// Two numbers under `key`, as [x, y] or {"x":0.5,"y":0.5}. None when it isn't sent.
 priv fn pair_in(ask: std.json.DocNode, key: str) -> Option<(f64, f64)> fails { animation.Stop } {
     let at = ask.get(key) ?? return .None
+    if at.is_null() { return .None }
     .Some(pair_of(at) ?? fail animation.stop("\"${key}\" is two numbers, as [0.5,0.5]."))
 }
 
@@ -246,7 +247,8 @@ priv fn pair_of(at: std.json.DocNode) -> Option<(f64, f64)> {
 priv fn word_in(ask: std.json.DocNode, key: str, names: Vec<str>) -> Option<str> fails { animation.Stop } {
     if !feature.has(ask, key) { return .None }
     let wanted = "\"${key}\" is one of: ${std.text.join(names, ", ")}."
-    let word = feature.text(ask, key) ?? fail animation.stop(wanted)
+    let read = feature.text(ask, key) catch { _wrong => fail animation.stop(wanted) }
+    let word = read ?? fail animation.stop(wanted)
     if !names.contains(word) { fail animation.stop(wanted) }
     .Some(word)
 }

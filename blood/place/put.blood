@@ -72,10 +72,9 @@ priv fn size_then(c: project.Clip, local: f64) -> (f64, f64) {
     (picture.number_of(c.animations, "transform.scaleX", local, c.params.number("transform.scaleX") ?? 1.0), picture.number_of(c.animations, "transform.scaleY", local, c.params.number("transform.scaleY") ?? 1.0))
 }
 
-/// The size of the clip when it is largest on its way, as times the one at `local` ticks. One that pops in is measured so.
-priv fn largest_size(c: project.Clip, local: f64) -> (f64, f64) {
-    let (now_x, now_y) = size_then(c, local)
-    let (best_x, best_y) = (now_x, now_y)
+/// The clip as large as it gets on its way, all the time. One that pops in or grows is measured so.
+priv fn at_largest(c: project.Clip, local: f64) -> project.Clip {
+    let (best_x, best_y) = size_then(c, local)
     for a in c.animations {
         if a.path != "transform.scaleX" && a.path != "transform.scaleY" { continue }
         let .One(channel) = a.channels else { continue }
@@ -86,7 +85,11 @@ priv fn largest_size(c: project.Clip, local: f64) -> (f64, f64) {
             best_y = y
         }
     }
-    (if now_x == 0.0 { 1.0 } else { best_x / now_x }, if now_y == 0.0 { 1.0 } else { best_y / now_y })
+    let out = c.clone()
+    out.animations.retain({ a => a.path != "transform.scaleX" && a.path != "transform.scaleY" })
+    out.params.set("transform.scaleX", .Number(best_x))
+    out.params.set("transform.scaleY", .Number(best_y))
+    out
 }
 
 priv fn put_by_point(ask: std.json.DocNode, w: Work, c: project.Clip, other: Option<str>, mut notes: Vec<str>) -> project.Clip fails { animation.Stop } {
@@ -98,11 +101,9 @@ priv fn put_by_point(ask: std.json.DocNode, w: Work, c: project.Clip, other: Opt
     if is_pair && feature.has(ask, "width") { fail animation.stop("Two points say how large the clip is. Leave \"width\" out, or send one point.") }
     if w.s.is_3d() && other.is_none() { fail animation.stop("In a 3D scene the frame is what the camera sees. Send \"on\" with a clip, or place.set with \"x\", \"y\" and \"z\".") }
     let ground = ground_of(w, other, time)?
-    let now = place_now(w, c)
-    let still = timeline.stilled(c)
-    let (more_x, more_y) = largest_size(still, time.sub(c.start).ticks.to_f64())
-    // How it lies on the ground, at its largest.
-    let flat = picture.Place { turn: now.turn - ground.plane.turn, scale_x: now.scale_x * more_x, scale_y: now.scale_y * more_y }
+    let now = place_now(w, at_largest(timeline.stilled(c), time.sub(c.start).ticks.to_f64()))
+    // How it lies on the ground.
+    let flat = picture.Place { turn: now.turn - ground.plane.turn, scale_x: now.scale_x, scale_y: now.scale_y }
     let (ax, ay) = ground.at(points[0].0, points[0].1)
     let own: Option<Body> = if is_pair || its[0] != (0.5, 0.5) || feature.has(ask, "width") { .Some(need_body(w, c)?) } else { .None }
     let (whole_x, whole_y) = if own is .Some(body) { (body.whole_width, body.whole_height) } else { (0.0f64, 0.0f64) }
@@ -129,25 +130,22 @@ priv fn put_by_point(ask: std.json.DocNode, w: Work, c: project.Clip, other: Opt
     flat.y = ay - dy
     let goal = picture.placed(ground.plane, flat)
     if other is .Some(id) { note_ground(w, c, id, goal, points, time, mut notes)? }
-    settled(ask, w, c, other, goal, (more_x, more_y))?
+    settled(ask, w, c, other, goal)?
 }
 
 /// The clip at `goal`, which is where it is at its largest, with all its keys. On another clip it goes with that from
 /// now on, unless "attach" is false.
-priv fn settled(ask: std.json.DocNode, w: Work, c: project.Clip, other: Option<str>, goal: picture.Place, more: (f64, f64)) -> project.Clip fails { animation.Stop } {
+priv fn settled(ask: std.json.DocNode, w: Work, c: project.Clip, other: Option<str>, goal: picture.Place) -> project.Clip fails { animation.Stop } {
     let time = time_for(w, c)
     let out = c.clone()
-    let still = timeline.stilled(c)
+    let still = at_largest(timeline.stilled(c), time.sub(c.start).ticks.to_f64())
     let goes_with = other.is_some() && (animation.flag_in(ask, "attach")? ?? !feature.has(ask, "beside"))
     if goes_with {
         let to: Vec<str> = [other.clone() ?? ""]
         timeline.go_with(w.s, mut out, to.clone(), time) catch { why => fail animation.stopped(why, w.s) }
         timeline.go_with(w.s, mut still, to, time) catch { why => fail animation.stopped(why, w.s) }
     }
-    let from = timeline.own_at(w.s, still, time)
-    from.scale_x *= more.0
-    from.scale_y *= more.1
-    timeline.shift_own(mut out, w.s.is_3d(), from, timeline.own_for(w.s, still, time, goal))
+    timeline.shift_own(mut out, w.s.is_3d(), timeline.own_at(w.s, still, time), timeline.own_for(w.s, still, time, goal))
     out
 }
 
@@ -162,6 +160,7 @@ priv fn ground_of(w: Work, other: Option<str>, time: tempo.Time) -> Ground fails
 
 /// One point under `key`, or two. Without it the middle.
 priv fn points_in(ask: std.json.DocNode, key: str) -> Vec<(f64, f64)> fails { animation.Stop } {
+    if !feature.has(ask, key) { return [(0.5, 0.5)] }
     let at = ask.get(key) ?? return [(0.5, 0.5)]
     let has_pair = if at.at(0) is .Some(x) { at.is_array() && (x.is_array() || x.is_object()) } else { false }
     if !has_pair { return [share_in(ask, key)? ?? (0.5, 0.5)] }
@@ -217,10 +216,7 @@ priv fn put_beside(ask: std.json.DocNode, w: Work, c: project.Clip, other: str) 
     let there = timeline.seen_at(w.s, on, time)
     let body = need_body(w, on)?
     let theirs = bounds_of(there, body)
-    let goal = place_now(w, c)
-    let (more_x, more_y) = largest_size(timeline.stilled(c), time.sub(c.start).ticks.to_f64())
-    goal.scale_x *= more_x
-    goal.scale_y *= more_y
+    let goal = place_now(w, at_largest(timeline.stilled(c), time.sub(c.start).ticks.to_f64()))
     let own = need_body(w, c)?
     if length_in(ask, "width", body.whole_width * abs(there.scale_x))? is .Some(width) {
         let times = width / (own.whole_width * abs(goal.scale_x))
@@ -237,5 +233,5 @@ priv fn put_beside(ask: std.json.DocNode, w: Work, c: project.Clip, other: str) 
         "top" | "above" => { goal.y -= half_y }
         _ => { goal.y += half_y }
     }
-    settled(ask, w, c, .Some(other.clone()), goal, (more_x, more_y))?
+    settled(ask, w, c, .Some(other.clone()), goal)?
 }
