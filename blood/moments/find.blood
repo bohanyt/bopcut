@@ -149,7 +149,7 @@ priv struct Wordless { at: Span, over: f64 }
 
 priv fn wordless(words: Vec<Said>, l: Loud) -> Vec<Wordless> {
     let out: Vec<Wordless> = []
-    if words.is_empty() || !l.is_known() { return out }
+    if words.is_empty() || !is_measured(l) { return out }
     let spoken: Vec<bool> = [false for _x in l.levels]
     for w in words {
         let first = std.f64.floor(std.f64.max(w.from - 0.2, 0.0) / l.step).to_i64().to_u64()
@@ -180,7 +180,7 @@ priv fn wordless(words: Vec<Said>, l: Loud) -> Vec<Wordless> {
 
 priv fn signs_in(words: Vec<Said>, l: Loud) -> Vec<Sign> {
     let out: Vec<Sign> = []
-    if l.is_known() {
+    if is_measured(l) {
         louder_signs(l, mut out)
         wordless_signs(words, l, mut out)
     }
@@ -325,7 +325,7 @@ priv fn part_in(ask: std.json.DocNode, r: Recording) -> Span fails { No } {
 }
 
 priv fn need_something(r: Recording) fails { No } {
-    if r.words.is_empty() && !r.loud.is_known() { fail no("Nothing is known of what \"${r.media}\" sounds like. Send its words once with media.words, then this again.") }
+    if r.words.is_empty() && !is_measured(r.loud) { fail no("Nothing is known of what \"${r.media}\" sounds like. Send its words once with media.words, then this again.") }
 }
 
 /// The moments of a recording that stand out, the best first, as they are kept.
@@ -361,7 +361,7 @@ priv fn find(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     v.text("media", r.media)
     v.json("moments", "[${std.text.join([moment_line(m) for m in found], ",")}]")
     // It is said when a half of the signs was not there to look at.
-    if !r.loud.is_known() { v.text("note", "Only the words were read: how loud it is was not measured.") }
+    if !is_measured(r.loud) { v.text("note", "Only the words were read: how loud it is was not measured.") }
     if r.words.is_empty() { v.text("note", "Only the loudness was read: this recording has no words yet. media.words takes them.") }
     if found.is_empty() { return .Says { values: v.done(), text: nothing_line(ask, r)? } }
     .Says { values: v.done(), text: std.text.join([spoken_line(m, r.words) for m in found], "\n") }
@@ -398,7 +398,7 @@ priv fn nothing_line(ask: std.json.DocNode, r: Recording) -> str fails { No } {
 /// `moments.sounds`: what is heard where nobody has written a word down, a line each: silence, laughs, voices.
 priv fn sounds(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let r = recording_in(ask, p)?
-    if !r.loud.is_known() { fail no("How loud \"${r.media}\" is was not measured. moments.find works with its words alone.") }
+    if !is_measured(r.loud) { fail no("How loud \"${r.media}\" is was not measured. moments.find works with its words alone.") }
     let part = part_in(ask, r)?
     let rows: Vec<(f64, str)> = []
     for q in r.loud.quiet {

@@ -294,11 +294,11 @@ priv fn difference(old: project.Scene, new: project.Scene) -> Vec<project.Edit> 
         let t = new.track_at(place) ?? continue
         for c in t.clips {
             if old.clip(c.id).is_none() {
-                fresh.push(project.Edit.insert_clip(old.id, t.id, c.to_owned(), .None))
+                fresh.push(project.Edit.insert_clip(old.id, t.id, c.clone(), .None))
                 continue
             }
             if "${old.track_of(c.id) ?? ""}" != t.id { out.push(project.Edit.move_clip(old.id, c.id, t.id, .None)) }
-            changed.push(c.to_owned())
+            changed.push(c.clone())
         }
     }
     out.append_move(timeline.edits_to(old, changed))

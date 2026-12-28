@@ -124,7 +124,7 @@ priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
 priv fn add(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
     // Several at once are one step, in the order they are named.
-    let all = if feature.has(ask, "moment") { moments_named(ask, p)? } else { [moment_in(ask, p)?] }
+    let all: Vec<Moment> = if feature.has(ask, "moment") { moments_named(ask, p)? } else { [moment_in(ask, p)?] }
     let how = how_of(ask, p)?
     let ids = timeline.Ids.new("moment")
     let work = project.Project { metadata: project.Metadata { id: "" }, settings: p.settings.clone(), scenes: [s.to_owned()] }

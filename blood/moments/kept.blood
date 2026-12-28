@@ -6,7 +6,7 @@ namespace moments
 @derive(Copy, Eq)
 priv enum State { Waiting, Kept, Rejected, Taken, Added }
 
-priv fn State.key(x: State) -> str { match x { .Waiting => "waiting", .Kept => "kept", .Rejected => "rejected", .Taken => "taken", .Added => "added" } }
+priv fn state_key(x: State) -> str { match x { .Waiting => "waiting", .Kept => "kept", .Rejected => "rejected", .Taken => "taken", .Added => "added" } }
 priv fn state_of(key: str) -> State { match key { "kept" => .Kept, "rejected" => .Rejected, "taken" => .Taken, "added" => .Added, _ => .Waiting } }
 
 priv struct Moment {
@@ -44,7 +44,7 @@ priv fn moment_json(m: Moment) -> str {
     v.text("title", m.title)
     if !m.why.is_empty() { v.text("why", m.why) }
     if m.score > 0.0 { v.number("score", m.score) }
-    v.text("state", m.state.key())
+    v.text("state", state_key(m.state))
     if m.by_person { v.flag("person", true) }
     if !m.scene.is_empty() { v.text("scene", m.scene) }
     v.done()
@@ -58,7 +58,7 @@ priv fn moment_from(id: str, text: str) -> Option<Moment> {
     let whole = Span { from: number_in(n, "from"), to: number_in(n, "to") }
     let media = word_in(n, "media")
     if media.is_empty() || !(whole.from >= 0.0 && whole.to > whole.from && whole.to < 1000000.0) { return .None }
-    let parts = if n.get("parts") is .Some(list) { spans_of(list, whole) } else { [whole] }
+    let parts: Vec<Span> = if n.get("parts") is .Some(list) { spans_of(list, whole) } else { [whole] }
     if parts.is_empty() { parts = [whole] }
     .Some(Moment {
         id: id.clone(), media, kind: if word_in(n, "kind") == "audio" { "audio" } else { "video" }, length: number_in(n, "length"), whole, parts
@@ -140,7 +140,7 @@ priv fn offer(ask: std.json.DocNode, p: project.Project, media: str, new: Vec<Mo
         let v = feature.Values.new()
         if all.find_index({ x => is_same(x, m) && (x.state != .Waiting || x.by_person) }) is .Some(i) {
             v.text("moment", all[i].id)
-            v.text("state", all[i].state.key())
+            v.text("state", state_key(all[i].state))
         } else if fresh.any({ x => is_same(x, m) }) {
             v.text("state", "repeated")
         } else {
@@ -259,7 +259,7 @@ priv fn judge(ask: std.json.DocNode, p: project.Project, to: State, label: str) 
     if edits.is_empty() { fail no(SAME) }
     let v = feature.Values.new()
     v.json("moments", list_json(ids))
-    v.text("state", to.key())
+    v.text("state", state_key(to))
     .Does { label: label.clone(), edits, values: v.done() }
 }
 
@@ -278,7 +278,7 @@ priv fn change(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
         new.whole = made.whole
         new.parts = made.parts.clone()
         // What was cut out of it stays out, when nobody measured again.
-        if !r.loud.is_known() && (field_flag(ask, "tight")? ?? true) { new.parts = kept_parts(m, made.whole) }
+        if !is_measured(r.loud) && (field_flag(ask, "tight")? ?? true) { new.parts = kept_parts(m, made.whole) }
     }
     if title is .Some(text) {
         if text.trim().is_empty() { fail no("A moment needs a title.") }
@@ -321,12 +321,12 @@ priv fn list_moments(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     if !state.is_empty() && !["waiting", "kept", "rejected", "taken", "added"].any({ x => x == state }) { fail no("\"state\" is waiting, kept, rejected, taken or added.") }
     let lines: Vec<str> = []
     for m in moments_of(p) {
-        if (!media.is_empty() && m.media != media) || (!state.is_empty() && m.state.key() != state) { continue }
+        if (!media.is_empty() && m.media != media) || (!state.is_empty() && state_key(m.state) != state) { continue }
         let plays = length_of(m.parts)
         let score = if m.score > 0.0 { " score ${num(m.score)}" } else { "" }
         let scene = if m.scene.is_empty() { "" } else { ", scene ${m.scene}" }
         let why = if m.why.is_empty() { "" } else { ": ${m.why}" }
-        lines.push("${m.id} ${m.state.key()} ${m.media} ${num(m.whole.from)}-${num(m.whole.to)} (${about(plays)} s)$score \"${m.title}\"$scene$why")
+        lines.push("${m.id} ${state_key(m.state)} ${m.media} ${num(m.whole.from)}-${num(m.whole.to)} (${about(plays)} s)$score \"${m.title}\"$scene$why")
     }
     let v = feature.Values.new()
     v.count("moments", lines.len())

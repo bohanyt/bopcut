@@ -214,7 +214,7 @@ priv fn find_pressed(ask: std.json.DocNode, p: project.Project, s: project.Scene
     for x in recordings(ask, s, []) { if x.id == media { v.text("kind", x.kind); v.number("length", x.length) } }
     v.flag("keep", true)
     v.flag("person", true)
-    if !loud_of(ask, media).is_known() {
+    if !is_measured(loud_of(ask, media)) {
         v.text("do", "moments.find")
         let out = feature.Values.new()
         out.json("needs", "[\"loud\"]")

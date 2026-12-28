@@ -6,7 +6,7 @@ namespace moments
 /// the room. In a recording that is never quiet there are none.
 priv struct Loud { step: f64 = 0.0, levels: Vec<f64> = [], quiet: Vec<Span> = [] }
 
-fn Loud.is_known(l: Loud) -> bool { !l.levels.is_empty() }
+priv fn is_measured(l: Loud) -> bool { !l.levels.is_empty() }
 
 /// More than a day in half seconds.
 priv const MOST_LEVELS: u64 = 200000

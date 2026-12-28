@@ -76,4 +76,4 @@ priv fn spans(p: project.Project, scene: u64, track: str) -> str {
 }
 
 /// The moments of the project as "id state title".
-priv fn kept(p: project.Project) -> str { std.text.join(["${m.id} ${m.state.key()} ${m.title}" for m in moments_of(p)], ", ") }
+priv fn kept(p: project.Project) -> str { std.text.join(["${m.id} ${state_key(m.state)} ${m.title}" for m in moments_of(p)], ", ") }
