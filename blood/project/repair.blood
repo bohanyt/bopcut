@@ -611,11 +611,12 @@ priv fn follow_fix(s: Scene, spot: Follower) -> Option<FollowFix> {
     .Some(fix)
 }
 
-/// The rule of the clip followed, as the follower has it. A wiggle is scaled with the keys, and
-/// moved so that it shakes at the same moments of the scene.
+/// The rule of the clip followed, as the follower has it. A wiggle and a sway are scaled with the keys, and
+/// moved so that they are as far at the same moments of the scene.
 priv fn followed_rule(rule: Params, f: ParamFollow, shift: i64) -> Params {
     let out = copy_params(rule)
-    if (rule.text("kind") ?? "") != "wiggle" { return out }
+    let kind = rule.text("kind") ?? ""
+    if kind != "wiggle" && kind != "sway" { return out }
     if rule.number("amount") is .Some(amount) { out.set("amount", .Number(amount * f.amount)) }
     let moved = std.f64.round((rule.number("shift") ?? 0.0) - shift.to_f64())
     if moved != 0.0 {

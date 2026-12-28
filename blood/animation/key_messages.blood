@@ -45,11 +45,19 @@ priv fn sent_keys(ask: std.json.DocNode) -> Vec<Sent> fails { Stop } {
 priv fn value_in(at: std.json.DocNode) -> project.Value fails { Stop } {
     if at.as_f64() is .Some(x) { return .Number(x) }
     if at.as_str() is .Some(text) { return .Text(text.clone()) }
-    fail stop("A value is a number, or a color as \"#rrggbb\".")
+    if at.as_bool() is .Some(on) { return .Flag(on) }
+    fail stop("A value is a number, a text, a color as \"#rrggbb\", or true or false.")
 }
 
 /// The value as the setting takes it: a number is held to its range.
 priv fn fitting(f: Found, x: project.Value) -> project.Value fails { Stop } {
+    if f.is_choice {
+        if f.rest is .Flag(_) {
+            if x is .Flag(on) { return .Flag(on) }
+            fail stop("\"${f.name}\" is true or false.")
+        }
+        return .Text((x.text() ?? fail stop("\"${f.name}\" is a text, as ${said_as_json(f.rest)}.")).clone())
+    }
     if f.is_color {
         let text = x.text() ?? fail stop("\"${f.name}\" is a color. Send it as \"#rrggbb\".")
         if picture.Color.read(text).is_none() { fail stop("\"${text}\" is no color. Send \"${f.name}\" as \"#rrggbb\".") }
@@ -333,6 +341,10 @@ priv fn ease_keys(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
         let pick = pick_of(ask, old)?
         let before = count
         for f in named_or_keyed(ask, s, old)? {
+            if f.is_choice {
+                if feature.has(ask, "set") { fail jumps(f) }
+                continue
+            }
             let lanes = take_lanes(mut new, f)
             if feature.has(ask, "set") { need_own(old, f, lanes)? }
             if !follows_other(lanes) {

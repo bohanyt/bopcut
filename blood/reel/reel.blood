@@ -74,6 +74,9 @@ pub fn Reel.copy_to(mut r: Reel, mut out: [u64]) -> u64 {
     n
 }
 
+/// Counts the buffer as not copied, for another room that never had it.
+pub fn Reel.again(mut r: Reel) { r.waits = !r.cells.is_empty() }
+
 priv fn begin(mut r: Reel) {
     for t in mut r.tables { t.clear() }
     r.bytes.clear()

@@ -5,5 +5,5 @@ Package {
     entry: "reel.core.root"
     caps: []
     deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "picture" }]
-    ffi: Ffi { symbols: ["core_root", "open_core", "close_core", "media_core", "frame_core", "sounds_core"] }
+    ffi: Ffi { symbols: ["core_root", "open_core", "close_core", "media_core", "frame_core", "sounds_core", "again_core"] }
 }

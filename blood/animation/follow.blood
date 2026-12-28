@@ -34,6 +34,8 @@ priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
             for i in 0..mine.len() {
                 let f = mine[i]
                 let there = theirs[std.num.min(i, theirs.len() - 1)]
+                if f.is_choice { fail jumps(f) }
+                if there.is_choice { fail stop("\"${their_name}\" is no number, and only numbers can be followed. Send another \"their\".") }
                 if f.is_color || there.is_color { fail stop("\"${if f.is_color { name.clone() } else { their_name.clone() }}\" is a color, and only numbers can follow. Send another \"set\".") }
                 if goes_round(s, leader.id, there.path, id, f.path) { fail stop("\"${there.name}\" of \"${leader.id}\" already follows \"${name}\" of \"${id}\", also by way of others. Send animation.stop for one of them first.") }
                 let link = project.ParamFollow { to: [leader.id.clone()], path: there.path.clone(), amount: amount ?? 1.0, offset: offset ?? 0.0, delay: late }

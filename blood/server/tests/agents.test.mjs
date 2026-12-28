@@ -143,7 +143,8 @@ test("an agent's four calls: a project, a list that stops at its first refusal, 
 test("every sample line of the guides runs, in the order of the topics", TIME, async (t) => {
 	const { agents } = await start(t);
 	const guides = loadGuides();
-	for (const topic of guides.names) {
+	// The agents' own topics, which tell one story. Another package holds its samples by a test of its own.
+	for (const topic of guides.names.filter((name) => !name.includes("."))) {
 		// What a topic's operations need is made first: an agent never reads these lines.
 		for (const example of [...guides.before(topic), ...guides.examples(topic)]) {
 			const got = await agents.tool("do", { ops: [example] });
@@ -156,17 +157,13 @@ test("every sample line of the guides runs, in the order of the topics", TIME, a
 	assert.match(read.text, / angle 2 of 2/, "the last piece of the multicam clip shows the second camera");
 });
 
-test("a feature package that explains itself is a topic, and its operations run by their full name", TIME, async (t) => {
+test("the operations of another feature package run by their full name, and its topics are in the first guide", TIME, async (t) => {
 	const { agents } = await start(t);
 	const guides = loadGuides();
-	if (!guides.packages.includes("animation")) return t.skip("there is no package that explains itself");
+	if (!guides.topics.has("animation.keys")) return t.skip("there is no package animation with a guide");
 	const first = await agents.tool("guide");
-	assert.match(first.text, /\nTopics: short, new, .*, animation[.,]/);
-	const told = await agents.tool("guide", { topic: "animation" });
-	assert.equal(told.ok, true);
-	assert.match(told.text, /^Send each as \{"do":"animation\.NAME", and its fields\}\. NAME is the first word of a line:\n/);
-	assert.match(told.text, /\nset \{"clip":"a1","set":"opacity","value":0\.5\}/);
-	assert.equal((await agents.tool("guide", { topic: "animation" })).text, told.text);
+	assert.match(first.text, /\nTopics: short, new, .*, animation\.keys[.,]/);
+	assert.equal((await agents.tool("guide", { topic: "animation.keys" })).ok, true);
 	// A name with a dash is the one with a line below, and a package's operation goes by its full name.
 	let got = await agents.tool("do", { ops: [{ do: "new", name: "Moves" }, TAKE, { do: "animation.set", clip: "take", set: "opacity", value: 0.5 }] });
 	assert.equal(got.ok, true, got.text);

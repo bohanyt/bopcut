@@ -48,7 +48,7 @@ How loud a clip is, as "db": 0 is as recorded, -60 is silent, 20 is the most.
 == transform
 Where a clip is in the picture. Any of "x" and "y" (pixels from the middle, y down), "scale", "turn" (degrees), "opacity" (0 to 1).
 At scale 1 a file is as large as fits in the frame. "fill":true with its "width" and "height" makes it cover the frame.
-[animation] A zoom or a move over time: guide animation.
+[animation] A zoom or a move over time: guide animation.zoom, animation.keys.
 [no animation] A zoom or a move over time has no operation yet.
 {"do":"transform","clip":"take","scale":1.2,"y":-160}
 == undo

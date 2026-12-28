@@ -151,10 +151,10 @@ An AI program reaches every message of every feature package through the server'
 
 What the agent reads about your messages is `NAME/guides.txt`. A line `== topic` starts a topic; name it after the message, as `== NAME.message`. Say in two or three lines what it takes, and show one call that runs, on a line of its own that starts with `{`. A small model pays for every word, each time it asks. The check of the server lists the topics and reads every sample line as JSON.
 
-- **The samples run.** The check of the server runs every sample line of every package, in the order of the topics, in one project: yours come after the ones of `agent`, which leave a recording `take` and a text `hook`. What your sample needs and that is not there yet, a line `#{"do":…}` before it makes: the check runs it, an agent never reads it.
+- **The samples run.** Hold every sample line by a test of your package that runs it (`animation/guide_tests.blood` is one). The check of the server runs those of `agent`, in the order of the topics, in one project. What a sample needs and that is not there yet, a line `#{"do":…}` before it makes: the check runs it, an agent never reads it.
 - **What another package does.** A line `[animation] …` is read only while there is a feature package of that name, a line `[no text] …` only while there is none. Say in one line what has no operation yet, so that a model does not search for it.
 - **Without the file.** A package with a message `kinds` that needs no fields explains itself: its name is a topic of `guide`, and the text is what `NAME.kinds` says, with the first word of a line as the name of an operation.
-- **The time.** The server adds `"now"` to every message, the date and time as text (`2026-01-02T03:04:05.000Z`). The module has no clock: what gets a date takes it from there.
+- **The time.** The module has no clock. The server tells the date and time as `"now"` (`2026-01-02T03:04:05.000Z`) to the messages of `agent`; another package gets it when it asks for it.
 - **What follows.** Pass the edits of a step that moves a clip or changes its settings through `animation.with_follows`, or clips that follow others fall behind.
 
 ## From JavaScript
