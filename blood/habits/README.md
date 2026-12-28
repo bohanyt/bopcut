@@ -4,15 +4,15 @@ A person changes what an agent made: the captions higher, the music quieter. Onc
 
 | Message | Fields | Does |
 |---|---|---|
-| `habits.list` | | Every rule with its id, and what the person may be asked about |
+| `habits.list` | none | Every rule with its id, and what the person may be asked about |
 | `habits.accept` | `rule`; `text`, `lang` (`en`, `id`) | What was seen often becomes a rule, in other words if they are given |
 | `habits.turn_down` | `rule` | It is not asked about again |
 | `habits.write` | `text`; `rule` | A rule in the person's words, or other words for one that is there |
 | `habits.forget` | `rule` | A rule goes. What was turned down may be asked about again |
 | `habits.switch` | `"on":true` | On or off. Off nothing is counted, what was counted goes, and agents get no rules. The rules stay |
-| `habits.start` | | The first rules, 600 bytes at most: the server puts them into an agent's first look at a project |
-| `habits.gather` | | The server: a person's steps after the first line, a line each. Answers how much was learnt |
-| `habits.take_over` | | The server: a text with the person's rules after the first line, from the editor before this one |
+| `habits.start` | none | The first rules, 600 bytes at most: the server puts them into an agent's first look at a project |
+| `habits.gather` | a person's steps after the first line, a line each | For the server. Answers how much was learnt |
+| `habits.take_over` | a text with the person's rules after the first line | For the server: rules from the editor before this one |
 | `habits.panel` | `lang` | The part of the settings: `parts`, as in the other tabs |
 | `habits.press` | `key`, `lang` | A press there |
 | `habits.typed` | `key` | A text typed there, after the first line |

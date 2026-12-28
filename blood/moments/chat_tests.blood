@@ -9,7 +9,7 @@ priv fn stream_chat() -> str {
     let people: Vec<str> = []
     for i in 0..480 {
         let usual = if i < 300 { "2" } else { "10" }
-        counts.push(if i >= 240 && i < 243 { "12" } else if i == 120 { "60" } else if i == 400 { "44" } else { usual })
+        counts.push(if i >= 240 && i < 243 { "12" } else if i == 120 { "60" } else if i == 400 { "44" } else { usual.clone() })
         people.push(if i >= 240 && i < 243 { "12" } else if i == 400 { "42" } else { usual })
     }
     let end = "}}"

@@ -33,7 +33,7 @@ test "three changes that agree are worth a question, two are not" {
 
 test "changes that do not agree are no habit" {
     let rows: Vec<Seen> = []
-    for by in [1.0, 2.0, -1.0, 3.0, -2.0, -3.0] { rows.push(Seen { kind: "video", field: "start", by, project: "p" }) }
+    for by in [1.0f64, 2.0, -1.0, 3.0, -2.0, -3.0] { rows.push(Seen { kind: "video", field: "start", by, project: "p" }) }
     assert candidate_of(rows).is_none()
     rows.truncate(4)
     let x = candidate_of(rows) ?? Candidate { id: "none", kind: "", field: "", way: "", times: 0, projects: 0 }
@@ -61,7 +61,7 @@ test "what is agreed to is a rule, and what is turned down does not come back" {
     assert ask(mut h, "list", "{}", "").starts_with("{\"rules\":1,\"candidates\":1}")
     // The person goes on with it: the rule has been seen more often then.
     let c = film()
-    for id in ["cap1", "cap2", "cap3"] { set(mut c, [id.to_owned()], "fontSize", .Number(14.0)) }
+    for id in ["cap1", "cap2", "cap3"] { set(mut c, [id.clone()], "fontSize", .Number(14.0)) }
     let _ = gathered(mut h, c)
     let _ = ask(mut h, "accept", r#"{"rule":"caption.fontSize.same","text":"Small captions","person":true}"#, "")
     assert h.book.contains("\"id\":\"caption.fontSize.same\",\"text\":\"Small captions\",\"times\":6") && ask(mut h, "start", "{}", "").starts_with("{\"rules\":1}\n")

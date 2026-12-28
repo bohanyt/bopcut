@@ -51,12 +51,13 @@ priv fn panel(ask: std.json.DocNode) -> feature.Reply fails { No } {
 }
 
 /// The line of the message that a press or a typed text stands for, with what the server gave.
-priv fn passed(ask: std.json.DocNode, mut v: feature.Values) -> std.json.Doc fails { No } {
+priv fn passed(ask: std.json.DocNode, mut v: feature.Values) -> str {
     v.flag("person", true)
     for key in ["now", "library", "lang"] { if ask.get(key) is .Some(n) { v.json(key, std.text.from_utf8_lossy(n.raw_bytes())) } }
-    let doc = std.json.Doc.parse(v.done()) catch { _bad => fail no("This could not be sent on.") }
-    doc
+    v.done()
 }
+
+priv const LOST: str = "This could not be sent on."
 
 /// `habits.press`.
 priv fn press(ask: std.json.DocNode) -> feature.Reply fails { No } {
@@ -64,13 +65,15 @@ priv fn press(ask: std.json.DocNode) -> feature.Reply fails { No } {
     let v = feature.Values.new()
     if key == "on" {
         v.flag("on", book_of(ask).off)
-        let doc = passed(ask, mut v)?
+        let line = passed(ask, mut v)
+        let doc = std.json.Doc.parse(line) catch { _bad => fail no(LOST) }
         return switch_to(doc.root())?
     }
     let at = key.find(":") ?? return .Unknown
     let what = key[0..at].clone()
     v.text("rule", key[at + 1..])
-    let doc = passed(ask, mut v)?
+    let line = passed(ask, mut v)
+    let doc = std.json.Doc.parse(line) catch { _bad => fail no(LOST) }
     match what {
         "yes" => accept(doc.root())?,
         "no" => turn_down(doc.root())?,
@@ -89,6 +92,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8]) -> feature.Reply fails { No } {
     if id.is_empty() && text.trim().is_empty() { return feature.says(v) }
     if !id.is_empty() { v.text("rule", id) }
     if !text.trim().is_empty() { v.text("text", text) }
-    let doc = passed(ask, mut v)?
+    let line = passed(ask, mut v)
+    let doc = std.json.Doc.parse(line) catch { _bad => fail no(LOST) }
     if text.trim().is_empty() { forget(doc.root())? } else { write_rule(doc.root())? }
 }

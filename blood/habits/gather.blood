@@ -37,10 +37,10 @@ priv const SETTING: str = "params."
 /// The field a change is about, by the name its mark has, and what it holds then.
 priv fn field_in(change: project.ClipChange) -> Option<(str, Side)> {
     match change {
-        .Start(to) => .Some(("start".to_owned(), in_seconds(to))),
-        .Duration(to) => .Some(("duration".to_owned(), in_seconds(to))),
-        .TrimStart(to) => .Some(("trimStart".to_owned(), in_seconds(to))),
-        .Retime(to) => .Some(("retime".to_owned(), speed_of(to))),
+        .Start(to) => .Some(("start", in_seconds(to))),
+        .Duration(to) => .Some(("duration", in_seconds(to))),
+        .TrimStart(to) => .Some(("trimStart", in_seconds(to))),
+        .Retime(to) => .Some(("retime", speed_of(to))),
         .Param(x) => {
             let side = if x.value is .Some(value) { side_of(x.key, value) } else { Side {} }
             .Some(("$SETTING${x.key}", side))

@@ -40,7 +40,7 @@ priv fn kind_name(kind: str, id: bool) -> str {
         "sound" => ("The sounds", "Suara"),
         _ => ("The compound clips", "Klip gabungan"),
     }
-    if id { own.to_owned() } else { en.to_owned() }
+    if id { own.clone() } else { en.clone() }
 }
 
 /// "The captions: about 30 px higher".
@@ -88,19 +88,19 @@ priv fn candidate_of(rows: Vec<Seen>) -> Option<Candidate> {
     let plain = std.text.strip_prefix(field, "params.") ?? field.clone()
     if field == "gone" {
         if rows.len() < OFTEN { return .None }
-        return .Some(Candidate { id: "${kind}.gone", kind, field, way: "gone".to_owned(), times: rows.len(), projects: projects_of(rows) })
+        return .Some(Candidate { id: "${kind}.gone", kind, field, way: "gone", times: rows.len(), projects: projects_of(rows) })
     }
     // A setting that always ends at one value is wanted at that value. Where a clip starts or ends is its own.
     if field.starts_with("params.") || field == "retime" {
         for x in rows {
             if x.to.is_empty() { continue }
             let same: Vec<Seen> = [y.clone() for y in rows if y.to == x.to]
-            if is_often(same.len(), rows.len()) { return .Some(Candidate { id: "${kind}.${plain}.same", kind, field, way: "same".to_owned(), to: x.to.clone(), times: same.len(), projects: projects_of(same) }) }
+            if is_often(same.len(), rows.len()) { return .Some(Candidate { id: "${kind}.${plain}.same", kind, field, way: "same", to: x.to.clone(), times: same.len(), projects: projects_of(same) }) }
         }
     }
     for way in ["more", "less"] {
         let same: Vec<Seen> = [y.clone() for y in rows if (way == "more" && y.by > 0.0) || (way == "less" && y.by < 0.0)]
-        if is_often(same.len(), rows.len()) { return .Some(Candidate { id: "${kind}.${plain}.${way}", kind, field, way: way.to_owned(), by: middle([y.by for y in same]), times: same.len(), projects: projects_of(same) }) }
+        if is_often(same.len(), rows.len()) { return .Some(Candidate { id: "${kind}.${plain}.${way}", kind, field, way: way.clone(), by: middle([y.by for y in same]), times: same.len(), projects: projects_of(same) }) }
     }
     .None
 }
@@ -141,7 +141,7 @@ priv fn start(ask: std.json.DocNode) -> feature.Reply {
     let v = feature.Values.new()
     v.count("rules", rules.len())
     if b.off || rules.is_empty() { return feature.says(v) }
-    let out = HEAD.to_owned()
+    let out = HEAD.clone()
     let shown: u64 = 0
     // Room is kept for the line that says there are more.
     for x in rules {
@@ -162,7 +162,7 @@ priv fn list_rules(ask: std.json.DocNode) -> feature.Reply {
     v.count("candidates", asked.len())
     if b.off { return .Says { values: v.done(), text: "The person switched this off." } }
     let lines: Vec<str> = []
-    if !b.rules.is_empty() { lines.push(HEAD) }
+    if !b.rules.is_empty() { lines.push(HEAD.clone()) }
     for x in in_order(b) { lines.push("${x.id}: ${x.text}") }
     if !asked.is_empty() { lines.push("Not agreed to. Changes this person made again and again; ask them before you go by one:") }
     for x in asked { lines.push("${x.id}: ${told(x, false)} (${evidence(x.times, x.projects, false)})") }

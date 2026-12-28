@@ -90,7 +90,7 @@ priv fn place_of(s: project.Scene, old: project.Clip) -> Place {
             if "${s.track_of(c.id) ?? ""}" != track || is_locked(s, c.id) || !same_look(old, c) { continue }
             if goes_on(last, c) { last = c.clone() } else if goes_on(c, first) { first = c.clone() } else { continue }
             out.rest.push(c.id.clone())
-            let _ = others.remove(i)
+            let _ = others.remove(i) catch { std.NotFound { .. } => break }
             more = true
             break
         }

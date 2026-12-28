@@ -73,11 +73,13 @@ priv fn take_over(ask: std.json.DocNode, body: [u8]) -> feature.Reply fails { No
     let b = book_of(ask)
     let added: u64 = 0
     let left: u64 = 0
-    for (text, times) in rules_in(std.text.from_utf8_lossy(body)) {
+    let written = std.text.from_utf8_lossy(body)
+    let found = rules_in(written)
+    for (text, times) in found {
         if b.rules.any({ r => r.text.lower() == text.lower() }) { continue }
         if b.rules.len() >= MOST_RULES { left += 1; continue }
         let id = next_own(b)
-        put_rule(mut b, Rule { id, text, times, day: day_of(ask) })?
+        put_rule(mut b, Rule { id, text: text.clone(), times, day: day_of(ask) })?
         added += 1
     }
     let v = feature.Values.new()

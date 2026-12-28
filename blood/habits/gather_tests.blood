@@ -74,7 +74,7 @@ test "odd steps and an odd book are passed over" {
     let h = shelf()
     assert ask(mut h, "gather", "{}", "") == "{\"learnt\":0}" && ask(mut h, "gather", "{}", "no step\n{}\n[1]") == "{\"learnt\":0}"
     for book in ["7", "[]", r#"{"seen":7,"rules":{},"no":"x"}"#, r#"{"seen":[7,{"kind":"text"}],"rules":[{"id":"a"}],"no":[7]}"#] {
-        h.book = book.to_owned()
+        h.book = book.clone()
         assert ask(mut h, "list", "{}", "").starts_with("{\"rules\":0,\"candidates\":0}")
     }
 }

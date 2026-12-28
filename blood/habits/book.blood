@@ -92,7 +92,7 @@ priv fn is_same_kind(a: Seen, b: Seen) -> bool { a.kind == b.kind && a.field == 
 priv fn add_seen(mut b: Book, move x: Seen) {
     let same: u64 = 0
     for y in b.seen { if is_same_kind(x, y) { same += 1 } }
-    if same >= MOST_SEEN { if b.seen.find_index({ y => is_same_kind(x, y) }) is .Some(i) { let _ = b.seen.remove(i) } }
+    if same >= MOST_SEEN { if b.seen.find_index({ y => is_same_kind(x, y) }) is .Some(i) { let _ = b.seen.remove(i) catch { std.NotFound { .. } => return } } }
     b.seen.push(move x)
     // The last of each kind, in the order they came: the first of these is the kind to go.
     let last: Vec<u64> = []
