@@ -96,4 +96,5 @@ and `SHA256SUMS` beside it. Measured, it is as good: 83.4 and 64.0. What it made
 ## Tests
 
 `server/tests/speech.test.mjs` runs all of it with the stand-in and the real rules, `server/tests/voice.test.mjs`
-the sound of real files, and `check/speech-card` goes through the card in Chrome. `check/speech` measures the real models in Chrome (`.github/workflows/blood-speech.yml`).
+the sound of real files, and `check/speech-card` goes through the card in Chrome. `check/speech` measures the real models in Chrome (`.github/workflows/blood-speech.yml`). `check/speech-way` goes
+the whole way in the packed editor with the real model (`.github/workflows/blood-speech-way.yml`).
