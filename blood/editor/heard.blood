@@ -113,10 +113,12 @@ fn draw_beats(s: Editor, c: project.Clip, heard: HeardClip, at: Span, mut v: ui.
 fn draw_effects_mark(s: Editor, track: str, name: str, mut v: ui.View<Msg>) {
     let th = s.theme
     let st = v.style(ui.Style { radius: th.radius, bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(th.button_hover)), pressed_bg: .Some(rgb(th.button_pressed)) })
-    v.row("effects", ui.Box { style: st, w: px(th.state_w), h: px(th.state_w), align: .Center, justify: .Center }) { mut v =>
+    v.stack("effects", ui.Box { style: st, w: px(th.state_w), h: px(th.state_w) }) { mut v =>
         v.on_click(.OpenEffects(track.clone()))
-        tell(mut v, s.fill("Effects of {1}", name), 0.0)
-        if say(s, mut v, "fx", "fx", TextStyle { face: ui.FACE_MEDIUM, size: 11.0, ink: th.state_on }, th.state_w) > 0.0 { v.decorative() }
+        tell(mut v, s.fill("Effects of {1}", name), th.state_w)
+        v.row("mark", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            if say(s, mut v, "fx", "fx", TextStyle { face: ui.FACE_MEDIUM, size: 11.0, ink: th.state_on }, th.state_w) > 0.0 { v.decorative() }
+        }
     }
 }
 

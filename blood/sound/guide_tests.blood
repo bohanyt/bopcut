@@ -21,7 +21,7 @@ priv const GUIDE: [str; 29] = [
     r#"{"do":"sound.apart","clip":"take"}"#,
     r#"{"do":"sound.together","clip":"take"}"#,
     r#"{"do":"sound.recording","clip":"take","number":1}"#,
-    r#"{"do":"sound.split_tracks","clip":"take","count":2}"#,
+    r#"{"do":"sound.split_tracks","clip":"a3","count":2}"#,
     r#"{"do":"sound.takes"}"#,
     r#"{"do":"sound.choose_take","clip":"voice","take":1}"#,
     r#"{"do":"sound.tighten","clip":"take","pauses":[[0.9,2.1]]}"#,

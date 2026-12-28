@@ -98,6 +98,7 @@ export default async function (first, check, { steps }) {
 
 	await check("recordings that play together become a multicam clip with one press", async () => {
 		await select("Side camera", "Camera");
+		await page.press("Sound", "#title");
 		await tab.locator('#settings [data-key="multicam"]').click();
 		const made = await comes(async () => (await rows()).find((clip) => clip.type === "compound"), "no such clip");
 		await page.wait(200);
@@ -172,6 +173,7 @@ export default async function (first, check, { steps }) {
 
 	await check("the selected clips are cut to the beats", async () => {
 		await select("Opening", "Stream", "Boss");
+		await page.press("Sound", "#title");
 		await tab.locator('#settings [data-key="cut:2"]').click();
 		await comes(async () => (await one("v1")).duration !== 3 * S, "they are as long as before");
 		const all = [await one("v1"), await one("v2"), await one("v3")].map((clip) => [clip.startTime / S, (clip.startTime + clip.duration) / S]);
