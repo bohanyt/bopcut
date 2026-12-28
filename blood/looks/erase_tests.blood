@@ -138,7 +138,7 @@ test "the box in the panel: put on, dragged, filled, going along, taken off" {
     assert pressed(mut c, r#""one""#, "erase") == "ok Remove a logo or text"
     assert panel_of(c, r#""one""#).contains("|more is:erase=|area area:one:erase=0.4 0.4 0.2 0.2|choice fill:one:erase=around|")
     assert wrote(mut c, r#""one""#, "area:one:erase", "0.8 0.05 0.15 0.1") == "ok Remove a logo or text" && box_seen(c, 0.0) == "0.875 0.1 0.15 0.1"
-    assert wrote(mut c, r#""one""#, "area:one:erase", "-1 2 9 0") == "Draw a box around the mark."
+    assert wrote(mut c, r#""one""#, "area:one:erase", "-1 2 9 0") == "Draw a box around the logo or text."
     assert wrote(mut c, r#""one""#, "fill:one:erase", "pixelate") == "ok Remove a logo or text"
     // To go along it has to be measured first: the page gets what an agent gets, and nothing changes.
     let line = asked(r#""one""#, 0, "goes:one:erase")

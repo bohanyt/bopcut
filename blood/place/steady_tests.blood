@@ -2,7 +2,7 @@
 namespace place
 
 /// How the rows of a made-up film go: `count` pictures from 4 s on, 30 a second, `x(i)` is where picture `i` is.
-priv fn rows(count: u64, x: (u64) -> f64) -> str {
+priv fn rows(count: u64, x: u64 -> f64) -> str {
     let out: Vec<str> = []
     for i in 0..count {
         let step = if i == 0 { 0.0 } else { x(i) - x(i - 1) }
