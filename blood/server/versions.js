@@ -1,0 +1,65 @@
+// The earlier versions of the projects: the text of a project as it was at some time, kept in the
+// project's folder.
+//
+//   <project>/versions/list.json   what there is, the newest first: [{ "id", "at", "kind", "label",
+//                                  "seconds", "clips", "draft": { "at", "changes" } }]
+//   <project>/versions/v7.json     the project's file as it was then. Never its media
+//
+// Which are kept, and for how long, are the rules of the package `review` (review/versions.blood);
+// agents.js asks it. A text is written before the list that names it, and goes after it: a list never
+// names a version that is not there, whenever the server stops.
+
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { put, read } from "./outside.js";
+import { Refusal } from "./refusal.js";
+
+const PROJECT = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+const ID = /^v[1-9][0-9]{0,8}$/;
+
+export class Versions {
+	constructor({ root }) {
+		this.root = root.replace(/[\\/]+$/, "");
+	}
+
+	#in(project) {
+		if (!PROJECT.test(String(project))) throw new Refusal("call", `"${project}" is no project.`);
+		return `${this.root}/${project}/versions`;
+	}
+
+	/** The versions of a project, the newest first. */
+	list(project) {
+		const all = read(`${this.#in(project)}/list.json`);
+		return Array.isArray(all) ? all.filter((one) => ID.test(one?.id)) : [];
+	}
+
+	/** The text of one, as bytes. */
+	text(project, id) {
+		const file = `${this.#in(project)}/${id}.json`;
+		if (!ID.test(String(id)) || !this.list(project).some((one) => one.id === id) || !existsSync(file))
+			throw new Refusal("gone", `There is no version "${id}". review.versions lists them.`);
+		return readFileSync(file);
+	}
+
+	/** Keeps `text` as the newest version, and lets go of those named in `gone`. Answers its id. */
+	add(project, facts, text, gone = []) {
+		const folder = this.#in(project);
+		const all = this.list(project);
+		const taken = existsSync(folder) ? readdirSync(folder).map((name) => Number(/^v(\d+)\.json$/.exec(name)?.[1] ?? 0)) : [];
+		const id = `v${Math.max(0, ...taken, ...all.map((one) => Number(one.id.slice(1)))) + 1}`;
+		put(`${folder}/${id}.json`, text);
+		const stay = [{ id, ...facts }, ...all.filter((one) => !gone.includes(one.id))];
+		put(`${folder}/list.json`, JSON.stringify(stay));
+		// What a server that stopped left behind goes too.
+		for (const name of readdirSync(folder)) {
+			if (name !== "list.json" && !stay.some((one) => name === `${one.id}.json`)) rmSync(`${folder}/${name}`, { force: true });
+		}
+		return id;
+	}
+
+	/** Changes what the list says of one: `change(facts)` answers the new facts. */
+	change(project, id, change) {
+		const all = this.list(project);
+		if (!all.some((one) => one.id === id)) return;
+		put(`${this.#in(project)}/list.json`, JSON.stringify(all.map((one) => (one.id === id ? { ...one, ...change(one), id } : one))));
+	}
+}

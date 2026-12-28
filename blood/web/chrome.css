@@ -1,17 +1,18 @@
-/* The look of what the page lays out itself (chrome.js). Colours and sizes come from the theme of
-   the interface as variables, see `Theme.vars` in editor/theme.blood. */
+/* The look of what the page lays out itself (chrome.js, overlays.js). Colours and sizes come from the
+   theme of the interface as variables, see `Theme.vars` in editor/theme.blood: an editor style changes
+   them, and nothing here. */
 
-#bar, #path, #details, #menu, #dialog {
+.room, #bar, #path, #details, #menu, #dialog, #keys, #projects {
 	color: var(--ink);
 	font: 500 var(--text) system-ui, sans-serif;
 	user-select: none;
 }
-:is(#bar, #path, #details, #menu, #dialog) button { font: inherit; color: inherit; border: 0; margin: 0; }
-:is(#bar, #path, #details, #menu, #dialog) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
+:is(.room, #bar, #path, #details, #menu, #dialog, #keys, #projects) button { font: inherit; color: inherit; border: 0; margin: 0; }
+:is(.room, #bar, #path, #details, #menu, #dialog, #keys, #projects) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
 
 /* The rows, each in the room the interface keeps free for it. */
-:is(#bar, #path, #details)[hidden] { display: none; }
-#bar, #path, #details {
+:is(.room, #bar, #path, #details)[hidden] { display: none; }
+.room, #bar, #path, #details {
 	position: fixed;
 	z-index: 1;
 	box-sizing: border-box;
@@ -20,10 +21,10 @@
 	overflow: hidden;
 	white-space: nowrap;
 }
-:is(#bar, #path, #details) .text { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-:is(#bar, #path, #details) :is(.quiet, .plain) { font: 400 var(--quiet-text) system-ui, sans-serif; }
-:is(#bar, #path, #details) .quiet { color: var(--quiet); }
-:is(#bar, #path, #details) .time { font: 400 var(--text) ui-monospace, SFMono-Regular, Menlo, monospace; }
+:is(.room, #bar, #path, #details) .text { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+:is(.room, #bar, #path, #details) :is(.quiet, .plain) { font: 400 var(--quiet-text) system-ui, sans-serif; }
+:is(.room, #bar, #path, #details, #keys, #projects) .quiet { color: var(--quiet); }
+:is(.room, #bar, #path, #details) .time { font: 400 var(--text) ui-monospace, SFMono-Regular, Menlo, monospace; }
 :is(#details, #dialog) input {
 	box-sizing: border-box;
 	height: var(--control);
@@ -48,6 +49,88 @@
 :is(#bar, #details, #dialog) button:active { background: var(--button-pressed); }
 :is(#bar, #details, #dialog) button:is([aria-disabled="true"], :disabled) { opacity: var(--off); background: var(--button); }
 #bar .space { flex: 1; }
+
+/* A button that shows a drawing (signs.js) in place of its words. */
+button.signed {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: var(--control);
+	height: var(--control);
+	padding: 0;
+	border-radius: var(--radius);
+	background: none;
+}
+:is(#bar, #details, #dialog) button.signed { padding: 0; background: none; }
+button.signed:hover { background: var(--button-hover); }
+button.signed:active { background: var(--button-pressed); }
+button.signed[aria-disabled="true"], :is(#bar, #details, #dialog) button.signed[aria-disabled="true"] { opacity: var(--off); background: none; }
+svg.sign { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+svg.sign .fill { fill: currentColor; stroke: none; }
+svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
+/* A little room between two groups of tools, with a line in it. */
+.gap { flex: none; width: 1px; height: 16px; margin: 0 var(--gap); background: var(--menu-line); opacity: 0.7; }
+
+/* The tools as a column beside the timeline. */
+#bar.upright { flex-direction: column; gap: 2px; padding: var(--gap) 0; }
+#bar.upright button.signed { width: 28px; height: 26px; }
+#bar.upright .gap { width: 16px; height: 1px; margin: var(--gap) 0; }
+
+/* The frame: the header, a place with its tabs or its name, and the row under the preview. */
+.room button:not(.signed) { flex: none; height: var(--control); padding: 0 var(--gap); border-radius: var(--radius); background: none; }
+.room button:not(.signed):hover { background: var(--button-hover); }
+.room .space { flex: 1 1 0; }
+#head { gap: 2px; padding: 0 var(--gap); background: var(--header); border-bottom: 1px solid var(--line); }
+#head .plain { flex: 0 1 auto; min-width: 0; padding: 0 var(--gap); font: 500 var(--text) system-ui, sans-serif; }
+#head [data-key="lang"] { min-width: var(--control); color: var(--quiet); font: 600 11px system-ui, sans-serif; letter-spacing: 0.06em; }
+#head [data-key="lang"]:hover { color: var(--ink); }
+
+#tabs, #title, #stage { background: var(--panel); border-bottom: 1px solid var(--line); }
+#tabs {
+	gap: 0;
+	padding: 0 var(--gap);
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+/* More names than fit: they fade out before the arrow that brings the next ones. */
+#tabs.more {
+	padding-right: 28px;
+	scroll-padding-right: 40px;
+}
+#more-tabs {
+	position: fixed;
+	z-index: 1;
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	color: var(--quiet);
+	background: var(--panel);
+	box-shadow: -10px 0 8px -2px var(--panel);
+}
+#more-tabs[hidden] { display: none; }
+#more-tabs:hover { color: var(--ink); }
+#more-tabs.back svg { transform: scaleX(-1); }
+#tabs button[role="tab"] {
+	height: 100%;
+	padding: 0 9px;
+	border-radius: 0;
+	color: var(--quiet);
+	font: 500 var(--quiet-text) system-ui, sans-serif;
+	box-shadow: inset 0 -2px 0 transparent;
+}
+#tabs button[role="tab"]:hover { background: none; color: var(--ink); }
+#tabs button[role="tab"][aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
+#tabs button[role="tab"]:focus-visible { outline-offset: -3px; }
+#title, #stage { padding: 0 var(--edge); }
+:is(#title, #stage) .title { font: 500 var(--quiet-text) system-ui, sans-serif; }
+#bin, #settings { justify-content: center; padding: var(--edge); background: var(--panel); }
+:is(#bin, #settings) .empty { flex: 0 1 auto; min-width: 0; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; opacity: 0.75; }
+#player { padding: 0 var(--edge); background: var(--preview); }
+#player .time { flex: 1 1 0; color: var(--quiet); font-size: var(--quiet-text); }
+#player button.signed { width: 30px; height: 26px; }
 
 /* The way back out of a scene: names that lead back, and the name of the open one. */
 #path { gap: var(--gap); padding: 0 var(--edge); background: var(--ruler); }
@@ -106,7 +189,8 @@
 #menu button:is(:hover, :focus-visible):not([aria-disabled="true"]) { background: var(--menu-hover); outline: none; }
 #menu button[aria-disabled="true"] { opacity: var(--off); }
 #menu .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-#menu .side { flex: none; color: var(--quiet); font-size: var(--quiet-text); }
+#menu .side { flex: none; display: flex; color: var(--quiet); font-size: var(--quiet-text); }
+#menu [aria-current="true"] .side { color: var(--ink); }
 
 /* A dialog, in the middle of the window. */
 #dialog {
@@ -124,6 +208,65 @@
 #dialog h2 { margin: 0; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 #dialog input { width: 100%; }
 #dialog .buttons { display: flex; justify-content: flex-end; gap: var(--gap); }
+
+/* What lies over the editor (overlays.js): the list of shortcuts and the page of projects. */
+#keys, #projects {
+	box-sizing: border-box;
+	width: 520px;
+	max-width: calc(100vw - 2 * var(--edge));
+	max-height: min(660px, 100dvh - 48px);
+	padding: 0;
+	overflow: hidden;
+	background: var(--toolbar);
+	border: 1px solid var(--menu-line);
+	border-radius: var(--menu-radius);
+	box-shadow: 0 12px 36px rgb(0 0 0 / 0.5);
+}
+:is(#keys, #projects)[open] { display: flex; flex-direction: column; }
+:is(#keys, #projects)::backdrop { background: rgb(0 0 0 / var(--dim)); }
+:is(#keys, #projects) header { display: flex; align-items: center; flex: none; padding: var(--gap) var(--gap) var(--gap) var(--dialog-pad); border-bottom: 1px solid var(--line); }
+:is(#keys, #projects) h2 { flex: 1; margin: 0; font: 600 var(--text) system-ui, sans-serif; }
+:is(#keys, #projects) :is(p, h3) { margin: 0; font: 400 var(--quiet-text) system-ui, sans-serif; }
+:is(#keys, #projects) button:not(.signed, .key) { height: var(--control); padding: 0 var(--edge); border-radius: var(--radius); background: var(--button); }
+:is(#keys, #projects) button:not(.signed, .key):hover { background: var(--button-hover); }
+:is(#keys, #projects) button[aria-disabled="true"] { opacity: var(--off); }
+
+#keys .list { flex: 1; min-height: 0; padding: var(--gap); overflow-y: auto; scrollbar-color: var(--menu-line) transparent; }
+#keys .row { display: grid; grid-template-columns: 1fr auto 26px 26px; align-items: center; gap: 2px; height: 32px; padding: 0 var(--gap) 0 calc(var(--dialog-pad) - var(--gap)); border-radius: var(--radius); }
+#keys .row:hover { background: rgb(255 255 255 / 0.035); }
+#keys .row .text { overflow: hidden; text-overflow: ellipsis; white-space: pre; font-weight: 400; }
+#keys .key {
+	box-sizing: border-box;
+	min-width: 116px;
+	height: 24px;
+	margin-right: var(--gap);
+	padding: 0 8px;
+	border: 1px solid var(--menu-line);
+	border-radius: var(--radius);
+	background: var(--field);
+	font: 500 11.5px ui-monospace, SFMono-Regular, Menlo, monospace;
+	white-space: pre;
+}
+#keys .key:hover { border-color: var(--quiet); }
+#keys .key.none { border-style: dashed; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; }
+#keys .key.waits { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 28%, var(--field)); font: 500 var(--quiet-text) system-ui, sans-serif; }
+#keys .row button.signed { width: 24px; height: 24px; color: var(--quiet); }
+#keys .row button.signed:hover { color: var(--ink); }
+#keys footer { display: flex; align-items: center; flex: none; gap: var(--edge); padding: var(--gap) var(--gap) var(--gap) var(--dialog-pad); border-top: 1px solid var(--line); }
+#keys .note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; color: var(--snap, #ffd166); }
+
+#projects { width: 480px; }
+#projects .start { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); padding: var(--dialog-pad) var(--dialog-pad) var(--gap); }
+#projects .start button:not(.signed, .key) { height: 64px; text-align: start; padding: 0 var(--dialog-pad); }
+#projects .start button:first-child { background: var(--accent); }
+#projects .start button:first-child:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+#projects h3 { padding: var(--gap) var(--dialog-pad) 2px; }
+#projects ul { margin: 0; padding: 0 var(--gap); overflow-y: auto; list-style: none; }
+#projects a { display: block; padding: 7px calc(var(--dialog-pad) - var(--gap)); overflow: hidden; text-overflow: ellipsis; white-space: pre; border-radius: var(--radius); color: inherit; font-weight: 400; text-decoration: none; }
+#projects a:hover { background: var(--menu-hover); }
+#projects p { padding: 2px var(--dialog-pad); }
+#projects p:last-child { padding-bottom: var(--dialog-pad); }
+:is(#keys, #projects) [hidden] { display: none; }
 
 /* The name of a control that shows none itself (tips.js). */
 #tip {

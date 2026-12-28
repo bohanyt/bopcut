@@ -92,22 +92,25 @@ export class Host {
 	 * Opens the text of a project file. `as`: "writer" (with `writer`, the number `seen` of the log's
 	 * last step in the text, and `next`), "alone", or "log" (with `last` and `answered`). A file
 	 * that can't be opened answers `kind: "damage"` and the reason.
+	 *
+	 * A project that was open stays open when the file does not open: its journal, its history and
+	 * its unsent steps are as before, and the answer has `stays: true`.
 	 */
 	open(text, options = {}) {
 		const { as = "writer", history } = options;
 		const bytes = toBytes(text);
 		const busy = this.#notNow();
 		if (busy && busy.kind !== "broken") return busy;
-		if (this.broken || this.module.dead || this.#tooLargeFor(bytes.length))
-			this.#startFresh();
-		if (bytes.length > this.module.largestFile)
+		const before = this.module;
+		const stays = Boolean(this.role) && !this.broken && !before.dead;
+		if (bytes.length > before.largestFile)
 			return failure(
 				"damage",
-				`this project file has ${Math.ceil(bytes.length / MB)} MB; this editor opens files up to ${Math.floor(this.module.largestFile / MB)} MB`,
+				`this project file has ${Math.ceil(bytes.length / MB)} MB; this editor opens files up to ${Math.floor(before.largestFile / MB)} MB`,
+				stays ? { stays } : undefined,
 			);
-		this.journal.clear();
-		this.pending.clear();
-		this.role = null;
+		if (this.broken || before.dead || this.#tooLargeFor(bytes.length))
+			this.#startFresh();
 		this.module.reserveForOpen(bytes.length);
 		const fields =
 			as === "log"
@@ -122,7 +125,15 @@ export class Host {
 						};
 		const call = encodeCall("open", fields, bytes);
 		const { head } = this.#ask("open", call);
-		if (!head.ok) return head;
+		if (!head.ok) {
+			if (stays) return this.#back(before, head);
+			this.journal.clear();
+			this.pending.clear();
+			this.role = null;
+			return head;
+		}
+		this.journal.clear();
+		this.pending.clear();
 		const start = [{ name: "open", bytes: call, ok: true }];
 		this.role = as;
 		this.#noted(head);
@@ -165,6 +176,34 @@ export class Host {
 		this.broken = "this host was let go";
 	}
 
+	/**
+	 * After a file that did not open: the project that was open before is there again. The module it
+	 * was in was left alone when the file went to a new one; otherwise the module let go of it when
+	 * it began to open, and the journal is played again.
+	 */
+	#back(before, head) {
+		const answer = { ...head, stays: true };
+		if (this.module !== before) {
+			try {
+				this.module.close();
+			} catch {
+				// It stopped on the file.
+			}
+			this.module = before;
+			this.broken = null;
+			return answer;
+		}
+		this.broken = null;
+		const failed = before.dead ? this.#playAgain() : this.#play(before);
+		if (failed) {
+			this.pending.clear();
+			this.role = null;
+			return { ...head, also: failed.why };
+		}
+		if (this.ready) answer.ready = this.ready;
+		return answer;
+	}
+
 	/** Memory never shrinks inside a module: a much smaller file gets a new one. */
 	#tooLargeFor(fileBytes) {
 		const needs = this.module.emptyBytes + fileBytes * OPEN_FACTOR;
@@ -198,9 +237,12 @@ export class Host {
 	/**
 	 * The text of the project's file as `text`. For the log, give the answer to `saved` once the
 	 * text is safely stored: the journal and the log then let go of the steps the text holds.
+	 * `length: true` asks for the text with the length of the project worked out, as the one who
+	 * stores the file wants it: no edit keeps that length, so the text every writer has says the
+	 * one the file was opened with.
 	 */
-	save() {
-		const { head, body } = this.#read("save");
+	save({ length = false } = {}) {
+		const { head, body } = this.#read("save", length ? { length: true } : undefined);
 		if (!head.ok) return head;
 		return { ...head, text: body, place: this.journal.place };
 	}
@@ -390,10 +432,63 @@ export class Host {
 		return { ...this.state(), send, dropped };
 	}
 
+	/**
+	 * A call the module made itself, with the answer it gave: an interface module changes the project
+	 * from the inside when the person edits, and those calls never passed this host. It is kept as one
+	 * of the host's own: in the journal, with the steps to send on as `send`. `call` and `answer` are
+	 * their bytes, in the order the module made them.
+	 */
+	made(call, answer) {
+		const bytes = toBytes(call).slice();
+		const name = decode(bytes).head.do;
+		const { head, body } = decode(toBytes(answer));
+		if (typeof name !== "string" || READS.has(name)) return head;
+		const kept = this.#keep(name, bytes, head, body);
+		this.#cut();
+		return kept;
+	}
+
+	/**
+	 * Several such calls as a module lists them: a line `[[call, answer], …]` with their lengths, a
+	 * line break, and their bytes in that order. Answers what `made` answers for each.
+	 */
+	madeList(bytes) {
+		const all = toBytes(bytes);
+		let cut = all.indexOf(10);
+		if (cut < 0) cut = all.length;
+		let sizes;
+		try {
+			sizes = JSON.parse(toText(all.subarray(0, cut)));
+		} catch {
+			sizes = null;
+		}
+		const whole = (size) => Number.isInteger(size) && size >= 0;
+		if (!Array.isArray(sizes) || !sizes.every((pair) => Array.isArray(pair) && whole(pair[0]) && whole(pair[1])))
+			return [failure("call", "the list of the module's own calls has no line of lengths")];
+		const answers = [];
+		let at = cut + 1;
+		for (const [callSize, answerSize] of sizes) {
+			if (at + callSize + answerSize > all.length) {
+				answers.push(failure("call", "the list of the module's own calls ends early"));
+				break;
+			}
+			answers.push(this.made(all.subarray(at, at + callSize), all.subarray(at + callSize, at + callSize + answerSize)));
+			at += callSize + answerSize;
+		}
+		return answers;
+	}
+
 	/** A call that changes the project: kept in the journal when the module took it. */
 	#change(name, fields, body, label) {
 		const bytes = encodeCall(name, fields, body);
 		const { head, body: rest } = this.#ask(name, bytes, label);
+		const answer = this.#keep(name, bytes, head, rest);
+		this.#cut();
+		return answer;
+	}
+
+	/** Keeps a call the module took: the journal, the counts, and the steps its answer says to send. */
+	#keep(name, bytes, head, rest) {
 		if (!head.ok && NOTHING_DONE.has(head.kind)) return head;
 		// A message of a feature package that changed nothing.
 		if (head.same) return rest.length ? { ...head, text: rest.slice() } : head;
@@ -410,13 +505,17 @@ export class Host {
 				answer.send.push(texts[i]);
 			});
 		}
+		return answer;
+	}
+
+	/** Cuts the journal when it is long and nothing waits for the log. */
+	#cut() {
 		if (
 			this.checkpointAfter &&
 			this.quiet &&
 			this.journal.calls.length >= this.checkpointAfter
 		)
 			this.checkpoint();
-		return answer;
 	}
 
 	#noted(head) {
@@ -531,7 +630,7 @@ export class Host {
 		});
 		this.onCrash?.(this.lastCrash);
 		if (name === "open") {
-			// Nothing was open. The next `open` starts a new module.
+			// The next `open` starts a new module. A project that was open comes back in `open`.
 			this.broken = "the module stopped while it opened a file";
 			return this.#tell(failure("trap", "this file makes the editor fail", { ...more, leftOut: true }), TELL.file);
 		}

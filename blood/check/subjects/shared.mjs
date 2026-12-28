@@ -43,8 +43,9 @@ export default async function (page, check, { steps }) {
 		);
 	};
 	/** The project as a tab's module holds it: the bytes every writer has to end with. */
+	// As the server stores it: with the length of the project worked out.
 	const textOf = (tab) =>
-		tab.tab.evaluate(() => new TextDecoder().decode(editor.host().save().text));
+		tab.tab.evaluate(() => new TextDecoder().decode(editor.host().save({ length: true }).text));
 	const seenBy = (tab) => tab.tab.evaluate(() => editor.host().seen);
 	const last = async () => {
 		const response = await fetch(`${steps.address()}/${id}`);
@@ -69,11 +70,13 @@ export default async function (page, check, { steps }) {
 		const texts = await Promise.all(tabs.map(textOf));
 		const saved = await fetch(`${steps.address()}/${id}/save`, { method: "POST" });
 		equal(saved.ok, true, "the server stored it");
-		const stored = steps.stored(id);
+		// The server writes the length in when it stores; a writer's own text keeps the one it was opened with, or none.
+		const less = (text) => text.replace(/("metadata":\{[^{}]*?),"duration":[-+.\deE]+/, "$1");
+		const stored = less(steps.stored(id));
 		texts.forEach((text, i) => {
-			if (text !== stored) throw Error(`tab ${i + 1} has another project than the server`);
+			if (less(text) !== stored) throw Error(`tab ${i + 1} has another project than the server`);
 		});
-		if (agent.text() !== stored) throw Error("the agent has another project than the server");
+		if (less(agent.text()) !== stored) throw Error("the agent has another project than the server");
 		return `${at} steps, ${stored.length} bytes in ${tabs.length} tabs, the agent and the file`;
 	};
 

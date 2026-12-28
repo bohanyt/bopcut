@@ -108,7 +108,10 @@ fn Page.tell(mut p: Page, news: str) {
 /// A press on a part: `part` is "bar", "path", "details", "menu" or "dialog".
 fn Page.says(mut p: Page, part: str, key: str) { p.tell("{\"kind\":\"press\",\"part\":\"$part\",\"key\":\"$key\"}") }
 /// A press on a button of the toolbar.
-fn Page.tool(mut p: Page, key: str) { p.says("bar", key) }
+fn Page.tool(mut p: Page, key: str) {
+    let tool = if key == "in" { "zoom-in" } else if key == "out" { "zoom-out" } else { key.clone() }
+    p.says("bar", tool)
+}
 /// A press on a command of the open menu.
 fn Page.command(mut p: Page, key: str) { p.says("menu", key) }
 

@@ -23,5 +23,13 @@ pub fn tabs(kind: Kind) -> Vec<Tab> {
     out
 }
 
+/// Which of these tabs is the open one, by its feature: a style can have more tabs than another, so its number
+/// says nothing. Transitions are with the effects where they have no tab of their own.
+pub fn open_tab(tabs: Vec<Tab>, feature: str) -> u64 {
+    if tabs.find_index({ t => t.feature == feature }) is .Some(k) { return k }
+    if feature == "transitions" { return tabs.find_index({ t => t.feature == "looks" }) ?? 0 }
+    0
+}
+
 /// The tabs of one place.
 pub fn tabs_in(kind: Kind, place: Place) -> Vec<Tab> { [one.clone() for one in tabs(kind) if one.place == place] }

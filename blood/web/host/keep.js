@@ -5,6 +5,8 @@
 //   const kept = take(sessionStorage, projectId)   in the new page, after `host.open` with `kept`
 //   host.takeUp(kept.steps)                    and send what it answers again
 //
+// A seat of the server does the last two by itself when it is given `kept` (seat.js).
+//
 // `storage` is anything with getItem, setItem and removeItem.
 
 import { toText } from "./message.js";
@@ -22,8 +24,13 @@ export function keep(storage, project, host) {
 		history: left.history,
 		steps: left.steps.map(toText),
 	};
+	return putBack(storage, project, value);
+}
+
+/** Stores what `take` gave again: for a page that goes before it could use it. */
+export function putBack(storage, project, kept) {
 	try {
-		storage.setItem(key(project), JSON.stringify(value));
+		storage.setItem(key(project), JSON.stringify(kept));
 		return true;
 	} catch {
 		return false;

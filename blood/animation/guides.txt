@@ -26,8 +26,6 @@ Moves a clip softly all the time it shows. "how": float, rock or pulse.
 At random instead, "amount" to each side:
 {"do":"animation.wiggle","clip":"hook","set":"turn","amount":3}
 {"do":"animation.stop","clip":"hook"}
-== animation.attach
-A clip goes, turns and grows with another one:
-{"do":"animation.attach","clip":"hook","to":"box"}
-Or one setting goes as that of another clip, "delay" seconds later:
+== animation.follow
+One setting goes as that of another clip, "delay" seconds later. For all of a clip there is place.attach.
 {"do":"animation.follow","clip":"dot","set":"x","to":"box","delay":0.1}

@@ -3,13 +3,13 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeHost, textOf } from "../../web/host/tests/setup.mjs";
+import { makeHost } from "../../web/host/tests/setup.mjs";
 import { directLink } from "../link.js";
 import { Rooms } from "../room.js";
 import { Seat } from "../seat.js";
 import { makeProject as storeProject } from "../store.js";
 
-export { REAL, makeHost, textOf, trapNext } from "../../web/host/tests/setup.mjs";
+export { REAL, makeHost, trapNext } from "../../web/host/tests/setup.mjs";
 
 const probe = makeHost();
 export const BUILD = probe.build;
@@ -71,6 +71,12 @@ export function makeSeat(rooms, id, writer, { link, mode = "forced", ...more } =
 	return seat;
 }
 
+/**
+ * A host's project as the server stores it: with the length worked out. Two hosts with the same
+ * clips have this text in common also when one of them opened the file before it got longer.
+ */
+export const textOf = (host) => decoder.decode(host.save({ length: true }).text);
+
 export const fileText = async (root, id) => decoder.decode(await readFile(`${root}/${id}/project.json`));
 
 export const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -79,7 +85,7 @@ export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Waits until `check()` holds, looking again every few milliseconds. */
 export async function until(check, what, limit = 10000) {
 	const start = Date.now();
-	while (!check()) {
+	while (!(await check())) {
 		if (Date.now() - start > limit) throw Error(`waited too long for ${what}`);
 		await sleep(2);
 	}
@@ -189,4 +195,18 @@ export function flaky(link) {
 			state.down = false;
 		},
 	};
+}
+
+/** A .glb of this JSON, with `numbers` after it. */
+export function glb(json, numbers = []) {
+	let text = JSON.stringify({ asset: { version: "2.0" }, ...json });
+	text = text.padEnd(Math.ceil(Buffer.byteLength(text) / 4) * 4);
+	const more = Buffer.from(new Float32Array(numbers).buffer);
+	const head = Buffer.alloc(20);
+	head.write("glTF", "latin1");
+	for (const [at, value] of [[4, 2], [8, 28 + text.length + more.length], [12, text.length], [16, 0x4e4f534a]]) head.writeUInt32LE(value, at);
+	const next = Buffer.alloc(8);
+	next.writeUInt32LE(more.length, 0);
+	next.writeUInt32LE(0x004e4942, 4);
+	return Buffer.concat([head, Buffer.from(text), next, more]);
 }

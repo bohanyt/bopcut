@@ -84,6 +84,7 @@ test "a refusal is one line that says what to send instead" {
     let c = with_take()
     assert send(mut c, "place", r#"{"media":"rec"}"#) == "\"duration\" is missing. Send how long the clip plays, in seconds, as {\"duration\":4.5}."
     assert send(mut c, "place", r#"{"duration":2}"#) == "Send \"media\" with the id of a file, or \"text\" with the words to show."
+    assert send(mut c, "place", r#"{"media":"hero","duration":2,"kind":"model"}"#) == "\"hero\" is a 3D model: model.add puts it on the timeline."
     assert send(mut c, "place", r#"{"media":"rec","duration":2,"kind":"film"}"#) == "\"kind\" is video, image or audio. Leave it out for a video."
     assert send(mut c, "place", r#"{"media":"rec","duration":20,"from":590,"length":600}"#) == "The file is 600 s long, and \"from\" plus \"duration\" is 610. Send a shorter \"duration\"."
     assert send(mut c, "split", r#"{"clip":"take","at":12}"#) == "The clip \"take\" plays from 0 to 10 s. Send \"at\" between them, in seconds."

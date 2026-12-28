@@ -1,0 +1,326 @@
+/// The frame around the timeline, as `shell` describes it: the header, the places for the bin and the
+/// settings with their tabs, the lines between the places, the list of shortcuts and the page of projects.
+/// What stands in a place is a room the page fills (`Room`); a feature answers its parts
+/// (`contracts/features.md`), and a place nobody fills yet shows its name.
+namespace editor
+
+/// The rooms of the frame, like `BAR_SLOT`.
+pub const HEADER_SLOT: u32 = 5
+pub const TABS_SLOT: u32 = 6
+pub const BIN_SLOT: u32 = 7
+pub const TITLE_SLOT: u32 = 8
+pub const SETTINGS_SLOT: u32 = 9
+pub const PLAYER_SLOT: u32 = 10
+pub const STAGE_SLOT: u32 = 11
+
+/// Takes on a person's settings: the style with its theme, the words and the keys.
+pub fn Editor.settle_in(mut s: Editor, move set: shell.Settings) {
+    s.style = shell.style(set.kind)
+    s.theme = Theme.of(s.style)
+    s.words = shell.words_of(set.tongue, set.kind)
+    s.binds = shell.keys_of(set.kind, set.changes)
+    s.settings = move set
+    // The rows of the tracks have the heights of the theme.
+    s.stale = true
+    s.look()
+    s.down = std.num.clamp(s.down, 0.0, s.most_down())
+}
+
+/// A text in the person's language, with the names of the style.
+fn Editor.t(s: Editor, text: str) -> str { s.words.say(text) }
+fn Editor.fill(s: Editor, text: str, first: str) -> str { s.words.fill(text, first) }
+fn Editor.fill_two(s: Editor, text: str, first: str, second: str) -> str { s.words.fill_two(text, first, second) }
+
+/// The first key of a tool, as a person reads it.
+fn Editor.key_of(s: Editor, tool: str) -> str { shell.shown_key(s.binds, tool) }
+
+// The rooms ---------------------------------------------------------------------------------------
+
+fn Editor.rooms(s: Editor) -> Vec<Room> {
+    let st = s.style.stands
+    let out: Vec<Room> = [Room { slot: HEADER_SLOT, key: "header", name: s.t("Project"), parts: s.header_parts() }]
+    let w = s.places_w()
+    if w.bin > 0.0 || s.bin_beside() > 0.0 {
+        let tabs = shell.tabs_in(s.settings.kind, .Bin)
+        let now = shell.open_tab(tabs, s.tab)
+        let parts: Vec<Part> = []
+        for i in 0..tabs.len() { parts.push(Part { kind: "tab", key: "$i", label: s.t(tabs[i].name), side: if i == now { "open" } else { "" }, on: true }) }
+        out.push(Room { slot: TABS_SLOT, key: "tabs", name: s.t("Media"), parts })
+        let open = if now < tabs.len() { s.t(tabs[now].name) } else { "" }
+        out.push(Room { slot: BIN_SLOT, key: "bin", name: open.clone(), parts: [text_part("empty", open, "empty")] })
+    }
+    if w.settings > 0.0 {
+        let name = s.t("Properties")
+        out.push(Room { slot: TITLE_SLOT, key: "title", name: name.clone(), parts: [text_part("name", name, "title")] })
+        out.push(Room { slot: SETTINGS_SLOT, key: "settings", name: name.clone(), parts: [text_part("empty", s.settings_hint(), "empty")] })
+    }
+    if s.stage_name_h() > 0.0 {
+        let name = s.t("Preview")
+        out.push(Room { slot: STAGE_SLOT, key: "stage", name: name.clone(), parts: [text_part("name", name, "title")] })
+    }
+    if st.player {
+        out.push(Room { slot: PLAYER_SLOT, key: "player", name: s.t("Preview"), parts: [
+            text_part("time", "${clock_text(s.playhead)} / ${clock_text(s.length)}", "time")
+            s.tool_part("play")
+            space_part("rest")
+        ] })
+    }
+    out
+}
+
+/// What the place for the settings says while no feature fills it: what is selected.
+priv fn Editor.settings_hint(s: Editor) -> str {
+    if s.only_picked() is .Some(c) { return s.clip_name(c) }
+    if s.picked.len() > 1 { return s.fill("{1} clips selected", "${s.picked.len()}") }
+    ""
+}
+
+priv fn Editor.header_parts(s: Editor) -> Vec<Part> {
+    let out: Vec<Part> = []
+    out.push(Part { kind: "button", key: "menu", label: s.t("Project"), side: "", on: true, sign: "menu" })
+    out.push(text_part("name", s.work.project.metadata.name, "plain"))
+    out.push(space_part("room"))
+    out.push(Part { kind: "button", key: "lang", label: s.settings.tongue.mark(), side: "", on: true, says: s.t("Language") })
+    out.push(Part { kind: "button", key: "gear", label: s.t("Settings"), side: "", on: true, sign: "gear" })
+    out
+}
+
+/// One tool as a button: with its sign and its key as a tip where the style shows signs, else with its name.
+fn Editor.tool_part(s: Editor, tool: str) -> Part {
+    let under = tool == "split" || tool == "delete-left" || tool == "delete-right"
+    let on = if under { !s.under_playhead().is_empty() } else {
+        match tool {
+            "delete" => !s.picked.is_empty() || s.noted.is_some()
+            "note" => s.length > 0
+            "undo" => s.work.undo_label().is_some()
+            "redo" => s.work.redo_label().is_some()
+            "play" => s.length > 0
+            "zoom-out" => s.zoom > 0
+            "zoom-in" => s.can_zoom_in()
+            _ => true
+        }
+    }
+    let name = if tool == "play" && s.playing { "Pause" } else { shell.tool_name(tool) }
+    let sign = if !s.style.stands.signs { "" } else if tool == "play" && s.playing { "pause" } else { tool.clone() }
+    Part { kind: "button", key: tool.clone(), label: s.t(name), side: if sign.is_empty() { "" } else { s.key_of(tool) }, on, sign }
+}
+
+/// What a press in a room of the frame sends.
+fn Editor.frame_msg(s: Editor, part: str, key: str) -> Option<Msg> {
+    if part == "player" { return if key == "play" && s.length > 0 { .Some(Msg.Play) } else { .None } }
+    if part == "tabs" {
+        let tabs = shell.tabs_in(s.settings.kind, .Bin)
+        for i in 0..tabs.len() { if "$i" == key { return .Some(Msg.OpenTab(i)) } }
+        return .None
+    }
+    match key {
+        "menu" => .Some(Msg.OpenProject)
+        "gear" => .Some(Msg.OpenGear)
+        "lang" => .Some(Msg.Choose(Command.OtherLanguage))
+        _ => .None
+    }
+}
+
+// The lines between the places -------------------------------------------------------------------
+
+/// A line that can be held. `upright` stands between two places side by side.
+fn draw_hold(s: Editor, mut v: ui.View<Msg>, line: shell.Line, upright: bool, long: f32) {
+    let th = s.theme
+    let held = if s.held_line is .Some(l) { l == line } else { false }
+    let st = v.style(ui.Style { bg: .Some(rgb(if held { th.menu_hover } else { th.line })), hover_bg: .Some(rgb(th.menu_hover)) })
+    v.rect("hold ${line.key()}", if upright { ui.Box { w: px(th.hold_w), h: px(long), style: st } } else { ui.Box { w: px(long), h: px(th.hold_w), style: st } })
+    v.decorative()
+    v.on_input({ move e => hold_input(s, line, move e) })
+}
+
+priv fn hold_input(s: Editor, line: shell.Line, move e: ui.InputEvent) -> ui.Reply<Msg> {
+    let x = e.rect.x + e.x
+    let y = e.rect.y + e.y
+    match e.kind {
+        .Down { button, .. } if button == ui.Button.Left => .Send(.HoldLine(line))
+        .Move if s.held_line is .Some(_) => .Send(.LineTo { x, y })
+        .Up { .. } | .Cancel if s.held_line is .Some(_) => .Send(.LineEnd)
+        _ => .Pass
+    }
+}
+
+priv fn width_of(w: shell.Widths, place: shell.Place) -> f32 {
+    match place { .Bin => w.bin, .Settings => w.settings, .Preview => w.preview, .Timeline => 0.0 }
+}
+
+/// How wide a place of the upper row is when its line is at `x`: one left of the preview grows from its
+/// left edge, one right of it from its right edge.
+priv fn Editor.reach(s: Editor, place: shell.Place, x: f32) -> f32 {
+    let w = s.places_w()
+    let before: f32 = 0.0
+    let after: f32 = 0.0
+    let past = false
+    let right = false
+    for one in s.style.stands.upper {
+        if one == place {
+            past = true
+        } else if one == .Preview {
+            if !past { right = true }
+        } else if past {
+            after += width_of(w, one)
+        } else {
+            before += width_of(w, one)
+        }
+    }
+    // The line is between the place and the preview, and the pointer holds its middle.
+    let half = s.theme.hold_w / 2.0
+    if right { s.width - after - x - half } else { x - before - half }
+}
+
+/// Takes the held line to the pointer. What it gives is kept as a part of the window.
+fn Editor.line_to(mut s: Editor, x: f32, y: f32) {
+    let line = s.held_line ?? return
+    let d = s.settings.dragged
+    let half = s.theme.hold_w / 2.0
+    s.settings.dragged = match line {
+        .Upper => shell.drag(d, line, y + half, s.height)
+        .Bin => shell.drag(d, line, if s.style.stands.bin_below { x - half } else { s.reach(.Bin, x) }, s.width)
+        .Settings => shell.drag(d, line, s.reach(.Settings, x), s.width)
+    }
+    s.down = std.num.clamp(s.down, 0.0, s.most_down())
+}
+
+// The menus of the header -------------------------------------------------------------------------
+
+/// The gear: the editor styles, with the one in use marked, and the list of shortcuts.
+fn Editor.gear_items(s: Editor) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for kind in shell.KINDS {
+        out.push(Item { key: "style ${kind.key()}", label: kind.name(), side: if kind == s.settings.kind { "now" } else { "" }, does: .Style { kind } })
+    }
+    out.push(Item { key: "shortcuts", label: s.t("Keyboard shortcuts"), does: .Shortcuts })
+    out
+}
+
+fn Editor.project_items(s: Editor) -> Vec<Item> {
+    [
+        Item { key: "new", label: s.t("New project"), does: .NewProject }
+        Item { key: "file", label: s.t("Open a project file"), does: .OpenFile }
+        Item { key: "save", label: s.t("Save"), side: s.key_of("save"), does: .SaveFile }
+        Item { key: "projects", label: s.t("Projects"), does: .Projects }
+    ]
+}
+
+fn Editor.set_style(mut s: Editor, kind: shell.Kind) {
+    let next = shell.Settings { kind, tongue: s.settings.tongue, dragged: s.settings.dragged, changes: s.settings.changes.clone() }
+    s.settle_in(move next)
+}
+
+fn Editor.other_language(mut s: Editor) {
+    let tongue: shell.Tongue = if s.settings.tongue == .English { .Indonesian } else { .English }
+    let next = shell.Settings { kind: s.settings.kind, tongue, dragged: s.settings.dragged, changes: s.settings.changes.clone() }
+    s.settle_in(move next)
+}
+
+/// Asks the page for something only it can do.
+fn Editor.ask_page(mut s: Editor, what: str) {
+    s.act = what.clone()
+    s.acted += 1
+}
+
+// The list of shortcuts ---------------------------------------------------------------------------
+
+/// One line of the list: a tool, its keys as a person reads them, whether they are the person's own, and
+/// whether it waits for a key now.
+@derive(Eq, Show, std.Json)
+pub struct KeyRow { pub tool: str, pub name: str, pub keys: str, pub own: bool, pub waits: bool }
+
+/// The lines of the list while it is open. The first holds the list's own texts: its title as `name`, and
+/// "press a key" or why the last key was refused as `keys`.
+fn Editor.shortcut_rows(s: Editor) -> Vec<KeyRow> {
+    let out: Vec<KeyRow> = []
+    if !s.shortcuts { return out }
+    out.push(KeyRow { tool: "", name: s.t("Keyboard shortcuts"), keys: if s.key_for.is_empty() { s.note.clone() } else { s.t("Press a key") }, own: !(s.settings.changes == shell.Changes.none()), waits: false })
+    let usual = shell.defaults(s.settings.kind)
+    for b in s.binds {
+        let keys: Vec<str> = [shell.key_text(key) for key in b.keys]
+        out.push(KeyRow {
+            tool: b.tool.clone(), name: s.t(shell.tool_name(b.tool)), keys: std.text.join(keys, "  ")
+            own: b.keys != shell.keys_for(usual, b.tool), waits: b.tool == s.key_for
+        })
+    }
+    out
+}
+
+/// The texts of the list's buttons: change, reset, reset all, close, and what a tool without a key shows.
+fn Editor.shortcut_words(s: Editor) -> Vec<str> {
+    if !s.shortcuts { return [] }
+    [s.t("Change"), s.t("Reset"), s.t("Reset all"), s.t("Close"), s.t("No key")]
+}
+
+/// A press in the list of shortcuts or on the page of projects.
+fn Editor.overlay_press(mut s: Editor, part: str, key: str) {
+    if part == "projects" {
+        match key {
+            "new" => { s.projects = false; s.ask_page("new") }
+            "file" => s.ask_page("file")
+            _ => s.projects = false
+        }
+        return
+    }
+    if !s.shortcuts { return }
+    s.note = ""
+    if key == "close" {
+        // A tool that waits for its key stops waiting first.
+        if s.key_for.is_empty() { s.shortcuts = false } else { s.key_for = "" }
+    } else if key == "all" {
+        s.key_for = ""
+        s.change_keys(shell.Changes.none())
+    } else if key.starts_with("change ") {
+        s.key_for = key.replace("change ", "")
+    } else if key.starts_with("reset ") {
+        s.key_for = ""
+        s.change_keys(shell.restore(s.settings.changes, key.replace("reset ", "")))
+    } else if key.starts_with("off ") {
+        // Takes every key off the tool.
+        let tool = key.replace("off ", "")
+        let next = s.settings.changes.clone()
+        for one in shell.keys_for(s.binds, tool) { next = shell.take(next, s.settings.kind, tool, one) }
+        s.key_for = ""
+        s.change_keys(move next)
+    }
+}
+
+priv fn Editor.change_keys(mut s: Editor, move changes: shell.Changes) {
+    let next = shell.Settings { kind: s.settings.kind, tongue: s.settings.tongue, dragged: s.settings.dragged, changes }
+    s.settle_in(move next)
+}
+
+/// The key that was pressed for the tool that waits. The tool that had it loses it, and the list says so.
+fn Editor.take_key(mut s: Editor, key: str) {
+    if !s.shortcuts || s.key_for.is_empty() { return }
+    let tool = std.mem.take(mut s.key_for)
+    let had = shell.tool_of(s.binds, key)
+    match try shell.give(s.settings.changes, s.settings.kind, tool, key) {
+        .Ok(changes) => {
+            s.change_keys(move changes)
+            s.note = if had is .Some(other) && other != tool { s.fill("{1} had this key", s.t(shell.tool_name(other))) } else { "" }
+        }
+        .Err(why) => s.note = s.t(why.message())
+    }
+}
+
+fn Editor.close_overlay(mut s: Editor) {
+    if s.shortcuts { s.overlay_press("keys", "close") } else { s.projects = false }
+}
+
+// The page of projects ----------------------------------------------------------------------------
+
+/// What the page of projects says, while it is open. The page adds the projects it knows of itself.
+fn Editor.projects_parts(s: Editor) -> Vec<Part> {
+    if !s.projects { return [] }
+    [
+        text_part("title", s.t("Projects"), "title")
+        press_part("new", s.t("New project"), true)
+        press_part("file", s.t("Open a project file"), true)
+        text_part("recent", s.t("Recent"), "quiet")
+        text_part("none", s.t("Nothing opened yet"), "quiet")
+        text_part("hint", s.t("Drop a project file here, or start a new one"), "quiet")
+        press_part("close", s.t("Close"), true)
+    ]
+}
