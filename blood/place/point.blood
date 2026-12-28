@@ -1,0 +1,64 @@
+/// The part of the tab for staying by a point of a video: a click in the picture of the video says where the point is.
+/// What is measured then comes back as a message of its own.
+namespace place
+
+/// Whether the clip stays by a point, not by a whole clip.
+priv fn is_on_point(c: project.Clip) -> bool { if c.links.attached is .Some(a) { a.offset.is_some() } else { false } }
+
+/// The video whose picture the clip can follow at this time: the next one under it, or else the highest one over it.
+priv fn video_near(s: project.Scene, id: str, at: tempo.Time) -> Option<str> {
+    let mine = layer_of(s, id)?
+    let over: Option<str> = .None
+    for i in 0..s.tracks.overlay.len() + 1 {
+        if i == mine { continue }
+        let list = if i < s.tracks.overlay.len() { s.tracks.overlay[i].clips.clone() } else { s.tracks.main.clips.clone() }
+        for c in list {
+            if !(c.content is .Video(_)) || c.links.transition_of.is_some() || !animation.is_shown(c) || at < c.start || at >= c.end() || is_led_by(s, c.id, id) { continue }
+            if i > mine { return .Some(c.id.clone()) }
+            if over.is_none() { over = .Some(c.id.clone()) }
+        }
+    }
+    over
+}
+
+priv fn point_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    if ids.len() != 1 || s.is_3d() { return }
+    let c = s.clip(ids[0]) ?? return
+    let video: Option<str> = if at >= c.start && at < c.end() { video_near(s, c.id, at) } else { .None }
+    let follows = is_on_point(c)
+    if video.is_none() && !follows { return }
+    sheet.fold("onPoint", "Follow a point in the video", "Ikuti titik di video", false)
+    if video is .Some(id) {
+        for (key, en, theirs) in [("point", "Stay on it", "Menempel di situ"), ("pointAll", "Stay on it, grow and turn with it", "Menempel, ikut membesar dan berputar")] {
+            let label = sheet.say(en, theirs)
+            let v = feature.Values.new()
+            v.text("clip", id)
+            sheet.put("pick", key, label, v)
+        }
+    }
+    if follows { sheet.button("letGo", "Let it go", "Lepaskan", true) }
+}
+
+/// A click in the video at "0.4 0.2" across and down its picture. The answer says what to measure.
+priv fn point_picked(ask: std.json.DocNode, p: project.Project, sheet: animation.Sheet, s: project.Scene, ids: Vec<str>, value: str, with_size: bool, at: tempo.Time) -> feature.Reply fails { animation.Stop } {
+    if ids.len() != 1 { fail sheet.stop("Select one clip for this.", "Pilih satu klip untuk ini.") }
+    let c = s.clip(ids[0]) ?? fail sheet.nothing_picked()
+    if at < c.start || at > c.end() { fail sheet.stop("Move the playhead over this clip first.", "Taruh playhead di klip ini dulu.") }
+    let video = video_near(s, c.id, at) ?? fail sheet.stop("There is no video under this clip here.", "Tidak ada video di bawah klip ini di sini.")
+    let numbers: Vec<str> = []
+    // A color can stand behind the place, which says nothing here.
+    for word in std.text.split(value, " ") { if !word.is_empty() && numbers.len() < 2 { numbers.push(animation.exact(tidied(std.f64.clamp(sheet.typed_number(word, 1.0)?, 0.0, 1.0)))) } }
+    if numbers.len() != 2 { fail sheet.stop("Click the point in the video.", "Klik titiknya di video.") }
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.text("clip", c.id)
+    v.text("video", video)
+    v.json("point", "[${std.text.join(numbers, ",")}]")
+    v.json("at", animation.exact(at.to_seconds()))
+    if with_size {
+        v.flag("size", true)
+        v.flag("turn", true)
+    }
+    let doc = std.json.Doc.parse(animation.as_person(v)) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
+    follow(doc.root(), p)?
+}

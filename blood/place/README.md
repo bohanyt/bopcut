@@ -48,6 +48,8 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 
 **Backwards.** The clip plays its own file from the other end, so nothing is made or waited for. The setting `place.back` marks it (`timeline/back.blood`), and `picture` reads the file accordingly. The length of the file has to be known.
 
+**Follow a point.** For one selected clip with a video under it (or over it) at the playhead, `point.blood` offers the part `pick` with the id of that video in `clip`. A click comes back as `typed` with "x y" from 0 to 1, and the answer is that of `place.follow`: what to measure, and the message to send then. "Let it go" detaches it.
+
 **Files that are made.** Keeping steady needs another file. The clip only says so, in settings that begin with `place.`; `place.wanted` lists the files, each made from a part of the clip's own with a second more on both sides; `place.made` puts it in. A later wish is made from the clip's own file again, and taking it back needs none. All seconds are those of the file, also where the clip plays it backwards.
 
 **Refusals.** An agent gets the line that names the field and what to send. A press in a panel (or any message with `"lang"`) gets a few plain words in that language: `animation/plain.blood`, and `told` behind a refusal.
@@ -111,6 +113,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | The sizes of files that the server adds are enough | the sizes of the files that the server adds are enough, and those of the caller go first |
 | A field of the wrong kind is refused, and never read as if it were absent | a field of the wrong kind is refused by its name, and never passed over |
 | The tab for place and size: what it shows, and each press | `panel_tests` |
+| Following a point from the tab | a click in the video asks for the way of that point |
 | Refusals say what to send | a wrong message is refused with one line that says what to send |
 
 In `timeline`: keyframes at the playhead, loops, sizes that never go through nothing, and clips by a point of a video, in `placing_tests.blood`.

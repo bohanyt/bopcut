@@ -136,6 +136,15 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             tell(mut t, ask, "reset", animation.for_clips(s, ids))?
             t.done("Reset place")
         }
+        "letGo" => {
+            for id in ids {
+                let c = s.clip(id) ?? continue
+                if !is_on_point(c) { continue }
+                let v = for_one(c, s, at)
+                say_plainly(mut t, "detach", v)?
+            }
+            t.done("Detach")
+        }
         "uncrop" => {
             let v = animation.for_clips(s, ids)
             v.flag("off", true)
@@ -210,6 +219,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let ids = seen_of(s, chosen)
     if ids.is_empty() { fail sheet.nothing_picked() }
     sheet.need_free(s, ids)?
+    if key == "point" || key == "pointAll" { return point_picked(ask, p, sheet, s, ids, value, key == "pointAll", at)? }
     if animation.after_word(key, "crop:") is .Some(side) {
         let i = CUTS.find_index({ x => x.0 == side }) ?? return .Unknown
         let across = side == "left" || side == "right"

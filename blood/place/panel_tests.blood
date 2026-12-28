@@ -148,7 +148,7 @@ test "a typed number is held to what the setting can have, and a size keeps its 
 
 test "a person is told in plain words what an agent gets as a line to send" {
     let texts = ["hey", "box", "head", "photo", "clip", "next", "song"]
-    let keys = ["fit", "mirror", "flip", "reset", "uncrop", "backwards", "pitch", "part:left", "part:whole", "align:left", "align:center-x", "layer:front", "layer:back", "layer:backward", "spread:across"]
+    let keys = ["fit", "mirror", "flip", "reset", "uncrop", "letGo", "backwards", "pitch", "part:left", "part:whole", "align:left", "align:center-x", "layer:front", "layer:back", "layer:backward", "spread:across"]
     let moving = alone()
     let _ = send(mut moving, "attach", r#"{"clip":"photo","to":"clip"}"#)
     key(mut moving, "head", "transform.rotate", [(0.0, 0.0), (2.0, 90.0)])
@@ -182,4 +182,16 @@ test "a press in the tab marks what a person set, and leaves locked clips alone"
     let d = project.Client.alone(p)
     assert pressed(mut d, r#""hey""#, "layer:back") == "This track is locked. Unlock it first."
     assert pressed(mut d, r#""photo""#, "nothing") == "unknown"
+}
+
+test "a click in the video asks for the way of that point, and what follows it can be let go" {
+    let c = alone()
+    let parts = tab_of(c, r#""hey""#)
+    assert parts.contains("|more onPoint=|pick point=|pick pointAll=|") && !parts.contains("letGo") && !tab_of(c, r#""hey","photo""#).contains("onPoint")
+    let doc = std.json.Doc.parse(asked(r#""hey""#, 0, "pointAll")) catch { _bad => return }
+    let said = match call("typed", doc.root(), "0.25 0.5 #ff0000", c.project) { .Says { values, .. } => values.clone(), .Refuses { why } => why.clone(), _ => "nothing" }
+    assert said.starts_with(r#"{"needs":["path"],"clip":"hey","video":"clip","media":"#) && said.contains(r#""x":0.25,"y":0.5,"#) && said.contains(r#""size":true,"turn":true,"person":true"#)
+    assert wrote(mut c, r#""hey""#, "point", "here") == "Type a number here." && wrote(mut c, r#""hey""#, "point", "0.3") == "Click the point in the video."
+    assert send(mut c, "follow", r#"{"clip":"hey","video":"clip","points":[[0,0.2,0.2],[3,0.7,0.8]]}"#).contains("\"clip\":\"hey\"")
+    assert tab_of(c, r#""hey""#).contains("|button letGo=|") && pressed(mut c, r#""hey""#, "letGo") == "ok Detach" && clip(c, "hey").links.attached.is_none()
 }

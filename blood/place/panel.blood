@@ -84,6 +84,7 @@ priv fn place_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: projec
         sheet.button("spread:across", "Same room across", "Jarak rata mendatar", true)
         sheet.button("spread:down", "Same room down", "Jarak rata menurun", true)
     }
+    point_parts(mut sheet, s, ids, at)
 }
 
 /// A setting that a person changes with a slider here.
