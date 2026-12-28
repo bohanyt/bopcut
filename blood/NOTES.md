@@ -389,7 +389,7 @@ Code in the server that changes a project (an agent's operations) takes a seat w
 
 `server/tests`, on the stand-in and on the real module:
 
-- An agent (strict) and two tabs (forced) work at once for 400 turns: about 370 steps, undos and redos, of which about 250 are taken and about 120 of the agent's are refused, with the text stored some 30 times in between. The texts of all three and of the server are the same, a module that only applies the given-out steps from the first text has that text (the log played from the start), and the file on disk has it.
+- An agent (strict) and two tabs (forced) work at once for 400 turns: about 370 steps, undos and redos, of which about 250 are taken and about 120 of the agent's are refused, with the text stored in between (3 to 38 times, as the timing falls). The texts of all three and of the server are the same, a module that only applies the given-out steps from the first text has that text (the log played from the start), and the file on disk has it.
 - The same over real sockets, with every connection cut four times (about 160 steps taken).
 - A lost connection: steps wait and arrive once; an answer that was lost; a refusal that was not heard.
 - The server stopped at each of the 20 writes and renames of a piece of work (seven steps, the text stored three times), before it, half-way through it and after it, 60 stops: a new server has every answered step, the file is a whole project, and the tab goes on.
