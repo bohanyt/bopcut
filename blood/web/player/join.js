@@ -220,6 +220,9 @@ export class Join {
 		[frame.width, frame.height] = [read.width, read.height];
 		const whole = frame.items[0].layer;
 		whole.source = source;
+		// Shares of the image as shares of the box around it.
+		const [w, h] = own > shape ? [1, own / shape] : [shape / own, 1];
+		inside.part = [(1 - w) / 2, (1 - h) / 2, w, h];
 		[whole.size[0], whole.size[1]] = own > shape ? [read.width, read.width / own] : [read.height * own, read.height];
 		return inside;
 	}

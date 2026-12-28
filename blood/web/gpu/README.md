@@ -159,6 +159,7 @@ Three kinds of source. **Standard**: a published definition, named. **Definition
 | `vignette` | × (1 − intensity × smoothstep(a, a + 0.45, distance from the middle in shares of the picture)), a = 0.5 − 0.45 size | Measured (60 dB) |
 | `zoom` | the part around the point, read between pixels; reaches its size along smoothstep in `ease` seconds | Definition; smoothstep: measured |
 | `pixelate` | blocks of size px from the middle, each the mean of what it covers | Measured: block size, a block edge through the middle, the mean (59–66 dB; see below for large blocks) |
+| `erase` | a box is taken out: `around` is the mean of the second pixel off the box in its row and its column, each by 1 / its distance; `blur` a bell curve of a quarter of the shorter side over the box alone; `pixelate` the means of squares of that size from its middle. `x`, `y`, `width`, `height` are shares of the file's whole picture; what lies outside of it counts for nothing; the edge is hard and the opacity stays | Definition |
 | `mirror` | the kept side reflected at the line; past the edge the picture goes on as its mirror image | Definition; the mirrored edge: measured (the answer equals the old picture) |
 | `rgb-split` | red read `distance` px against the angle, blue with it; past the edge the last pixel | Measured (the answer equals the old picture) |
 | `green-screen` | see "The key" below | Measured |

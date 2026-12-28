@@ -1,0 +1,8 @@
+// What the errors may be at most, in points of the made-up films.
+export const LIMITS = {
+	/** What looks different in the end than at the pick has no true middle any more: a look is laid on the one before. */
+	follow: ({ worst, partly, size, turn, missed, wrong }, name) => worst[0] < (/look changes/.test(name) ? 3.5 : 0.5) && partly[0] < 3 && size[0] < 0.03 && turn[0] < 2 && missed.length <= 1 && wrong.length === 0,
+	shake: ({ place, turn, scale, way, sure }) => place[0] < 0.2 && turn[0] < 0.05 && scale[0] < 0.001 && way[0] < 1.5 && sure > 0.5,
+	/** In a file the picture is squeezed: every edge is a little off. */
+	shakeFile: ({ place, turn, scale, way, sure }) => place[0] < 0.3 && turn[0] < 0.06 && scale[0] < 0.0015 && way[0] < 4 && sure > 0.5,
+};
