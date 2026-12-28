@@ -6,6 +6,12 @@ With "timeline":true and no clip, the times are seconds of the timeline:
 {"do":"text.caption","timeline":true,"words":[["Wait",3,3.4],["here.",3.4,4]]}
 "count": most words in a caption (3). A phrase stays a caption of its own. "replace":true makes them anew.
 The look goes in the same message: "style" (see text.styles), "size", "color", "y".
+== text.hear
+Which seconds of the recordings have no words yet. The editor hears them while the project is open in it; then send text.caption:
+{"do":"text.hear"}
+"language":"id" is what is spoken; left out, it is found. "clips" for some of them, or "file" with "from" and "to".
+Names as they are to be written in every caption that comes:
+{"do":"text.names","names":["Dewi Lestari","Bali"]}
 == text.mark
 Colours single words that matter, in all captions, or with "clip" or "track" only there:
 {"do":"text.mark","words":["saw","that"],"color":"#ff3b30"}
@@ -32,6 +38,9 @@ Writes a word that was heard wrong the right way, in all captions:
 {"do":"text.fix","heard":"nobody","written":"Somebody"}
 Other words for one text:
 {"do":"text.fix","clip":"hook","text":"LOOK AT THIS"}
+After the editor listened: which words may be misheard, and one put right by its number.
+{"do":"text.review"}
+{"do":"text.fix","clip":"cap-1","word":1,"text":"Somebody,"}
 == text.title
 A text above the picture, in the upper part of the frame. "size", "color", "y" (pixels from the middle, down) and "id" can come along.
 {"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2}

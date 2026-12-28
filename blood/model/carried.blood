@@ -1,0 +1,86 @@
+/// Things in a hand while somebody acts: a receipt, a cup. The engine says when each is there and where, and it becomes a
+/// clip of the scene that the next acting takes away again.
+namespace model
+
+/// A clip with this setting came with an acting.
+priv const CARRIED_MARK: str = "model.carried"
+priv const MOST_CARRIED: u64 = 200
+priv const CARRIED_FORM: str = "\"carried\" is what is in the hands, worked out by the engine: [{\"name\":\"Receipt\",\"media\":\"m7\",\"start\":1.2,\"seconds\":2.8,\"params\":{\"transform.scaleX\":0.4},\"acted\":{\"transform.positionX\":[[0,12],[0.4,30]]}}]. Leave it out."
+
+/// Whether an acting brought this clip along, and the next one takes it away.
+priv fn is_brought(c: project.Clip) -> bool { c.params.get_view(CARRIED_MARK).is_some() || c.params.get_view(HIT_MARK).is_some() }
+
+/// The clips of `"carried"`.
+priv fn carried_clips(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> Vec<project.Clip> fails { animation.Stop } {
+    let out: Vec<project.Clip> = []
+    let all = ask.get("carried") ?? return out
+    if !all.is_array() || all.len() > MOST_CARRIED { fail animation.stop(CARRIED_FORM) }
+    let host = host_name(p, s.id)
+    let end = long_of(s)
+    for i in 0..all.len() {
+        let one = all.at(i) ?? continue
+        let here = "carried[${i}]"
+        if !one.is_object() { fail animation.stop(CARRIED_FORM) }
+        let name = said_of(one, "name").trim()
+        let media = sound_of(ask, said_of(one, "media")) ?? fail animation.stop("${here}: there is no file \"${said_of(one, "media")}\" in the project.")
+        let from = figure_of(one, "start")
+        let long = figure_of(one, "seconds")
+        if name.is_empty() || !(from >= 0.0 && from < 1000000.0) || !(long > 0.0 && long < 1000000.0) { fail animation.stop("${here}: ${CARRIED_FORM}") }
+        let start = tempo.Time.seconds(from)
+        // Taken out as the scene ends: nobody sees it.
+        if start >= end { continue }
+        let id = "${host}-carried-${i + 1}"
+        let c = project.Clip { id: id.clone(), content: .Image(media), name: name.clone(), start, duration: tempo.Time.seconds(long).min(end.sub(start)).max(tempo.Time.TICK), agent_id: .Some(id.clone()) }
+        c.params.set(CARRIED_MARK, .Number((i + 1).to_f64()))
+        if one.get("params") is .Some(values) {
+            if !values.is_object() { fail animation.stop("${here}: ${CARRIED_FORM}") }
+            let fields = values.fields()
+            while fields.next(values) is .Some(x) {
+                let key = x.key_str()
+                let set = setting_for(c, key) ?? fail animation.stop("${here}: a model has no setting \"${key}\".")
+                c.params.set(key, worn_value(set, x.value) ?? fail animation.stop("${here}: \"${key}\" can't be ${std.text.from_utf8_lossy(x.value.raw_bytes())}."))
+            }
+        }
+        if one.get("acted") is .Some(rows) {
+            if !rows.is_object() { fail animation.stop("${here}: ${CARRIED_FORM}") }
+            let fields = rows.fields()
+            while fields.next(rows) is .Some(x) { let _ = put_acted(mut c, x.key_str(), x.value)? }
+        }
+        out.push(move c)
+    }
+    out
+}
+
+/// The value of a message as this setting has it. None when it is of another kind.
+priv fn worn_value(set: Setting, x: std.json.DocNode) -> Option<project.Value> {
+    match set.rest {
+        .Number(_) => if x.as_f64() is .Some(n) { if n.is_finite() { return .Some(.Number(n)) } },
+        .Flag(_) => if x.as_bool() is .Some(on) { return .Some(.Flag(on)) },
+        .Text(_) => if x.as_str() is .Some(text) { return .Some(.Text(text.clone())) },
+        .Json(_) => {}
+    }
+    .None
+}
+
+/// Puts what an acting brings along into the scene, in place of what the last one brought.
+priv fn bring(ask: std.json.DocNode, p: project.Project, s: project.Scene, made: Vec<project.Clip>) -> Vec<project.Edit> fails { animation.Stop } {
+    let edits: Vec<project.Edit> = []
+    let gone: Vec<str> = []
+    for at in s.clips_where({ c => is_brought(c) }) { if s.clip_at(at) is .Some(c) { gone.push(c.id.clone()) } }
+    animation.need_unlocked(s, gone)?
+    for id in gone { edits.push(.In { scene: s.id.clone(), edit: .RemoveClip { id: id.clone(), and_track: true } }) }
+    if made.is_empty() { return edits }
+    let work = p.clone()
+    let _ = work.apply_all(copied(edits)) catch { _why => fail animation.stop("What the last acting brought along can't be changed now.") }
+    let how = animation.how_of(ask, p)?
+    for c in made {
+        let now = work.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
+        let ids = timeline.Ids.new("${c.id}-track-")
+        // A thing has a track of its own, so that a person finds it and it never makes way.
+        let to: timeline.Where = if c.content is .Image(_) { .New { at: .First } } else { .Auto }
+        let more = timeline.add(now, how, mut ids, c.clone(), to) catch { why => fail animation.stopped(why, s) }
+        edits.append_move(copied(more))
+        let _ = work.apply_all(move more) catch { _why => fail animation.stop("What this acting brings along can't be put in now.") }
+    }
+    edits
+}

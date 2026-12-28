@@ -97,6 +97,11 @@ priv fn view_of(shot: str, bodies: Vec<Body>, frame: project.Size, lens: f64, si
             v.y = first.top + own * 0.32
             v.distance = away_for(frame, lens, own * 0.4, first.wide * 0.5, 0.8, 0.8)
         }
+        // One part of a thing fills the picture, from the side of the thing it is on.
+        "part" => {
+            v.orbit = nearest_turn(side, first.turn)
+            v.distance = away_for(frame, lens, tall, std.f64.max(first.wide, 1.0), 0.8, 0.8)
+        }
         _ => v.distance = away_for(frame, lens, tall, wide, 0.74, 0.86),
     }
     over_ground(v, frame, ground, angle)
@@ -131,7 +136,7 @@ priv fn view_settings(v: View) -> Vec<(str, f64)> {
 }
 
 /// The bodies a shot is on: those named, or else the characters of the scene, or all its models.
-priv fn seen_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, shot: str, time: tempo.Time) -> Vec<Body> fails { animation.Stop } {
+priv fn seen_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, shot: str, time: tempo.Time, parts: Vec<Part>, dots: Vec<Vec<Dot>>) -> Vec<Body> fails { animation.Stop } {
     let names = feature.texts(ask, "on") catch { wrong => fail animation.stop(wrong.why) }
     let there: Vec<Body> = []
     for at in s.clips_where({ c => is_model(c) && !c.hidden && c.is_at(time) }) { if s.clip_at(at) is .Some(c) { there.push(body_of(p, s, c, time)) } }
@@ -139,8 +144,13 @@ priv fn seen_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, sho
     for b in there { if b.person { people.push(b.clone()) } }
     let out: Vec<Body> = []
     for name in names ?? [] {
-        let id = named_in(s, name) ?? fail animation.stop("There is no clip \"${name}\" in this scene to show. ${clips_line(p)}")
-        if s.clip(id) is .Some(c) { if !is_graphic(c, CAMERA) && !is_graphic(c, LIGHT) { out.push(body_of(p, s, c, time)) } }
+        let x = part_or_clip(p, s, name)?
+        let c = s.clip(x.clip) ?? continue
+        if is_graphic(c, CAMERA) || is_graphic(c, LIGHT) { continue }
+        let b = body_of(p, s, c, time)
+        let called_so = part_said(x)
+        if parts.find_index({ y => part_said(y) == called_so }) is .Some(i) { if !x.part.is_empty() { b = part_body(b, dots[i], time.to_seconds()) } }
+        out.push(move b)
     }
     let alone = shot == "close" || shot == "face" || shot == "detail" || shot == "thing"
     if out.is_empty() {
@@ -171,16 +181,14 @@ priv fn shot(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     if !["level", "low", "high"].any({ x => x == angle }) { fail animation.stop("\"angle\" is level, low or high.") }
     let travels = animation.field_text(ask, "move")? ?? "still"
     if travels == "handheld" { fail animation.stop("Nobody holds the camera for one shot alone. For all of the scene send model.camera with \"held\":\"calm\".") }
-    let is_near = name == "hand" || name == "inside"
-    for field in ["hand", "points"] { if feature.has(ask, field) && !is_near { fail animation.stop("\"${field}\" is for \"shot\":\"hand\".") } }
+    if feature.has(ask, "hand") && name != "hand" { fail animation.stop("\"hand\" is for \"shot\":\"hand\".") }
     let parts: Vec<Part> = []
     let dots: Vec<Vec<Dot>> = []
     let bodies: Vec<Body> = []
-    if is_near {
-        parts = parts_of(ask, p, s, name, time)?
-        if !parts.is_empty() && !feature.has(ask, "points") { return asks_points(s, parts, time, next_camera(s, time)) }
-        for x in parts { dots.push(dots_of(ask, x)?) }
-    } else { bodies = seen_in(ask, p, s, name, time)? }
+    parts = parts_of(ask, p, s, name, time)?
+    if !parts.is_empty() && !feature.has(ask, "points") { return asks_points(s, parts, time, next_camera(s, time)) }
+    for x in parts { dots.push(dots_of(ask, x)?) }
+    if name != "hand" && name != "inside" { bodies = seen_in(ask, p, s, name, time, parts, dots)? }
     let now = shown_of(s, CAMERA, time)
     let old: Option<project.Clip> = .None
     if now is .Some(own) { if s.clip(own) is .Some(c) { if c.is_at(time) { old = .Some(c.to_owned()) } } }
@@ -205,7 +213,12 @@ priv fn shot(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         if on.is_empty() { for own in there_at(p, s, time, false) { on.push(Part { clip: own.clone(), part: "" }) } }
         if on.is_empty() || on.len() > 2 || (on.len() == 2 && !feature.has(ask, "on")) { fail animation.stop("Send \"on\" with the thing the camera is in, and after it who is seen, as \"on\":[\"Car.Window\",\"Ann\"]. ${clips_line(p)}") }
         from_inside(p, s, on, hole, time, lens, side, ground)?
-    } else { view_of(name, bodies, frame, lens, side, ground, angle) }
+    } else {
+        // A part of a thing is small: near it, it fills the picture.
+        let on = named_on(ask, p, s)?
+        let is_part = !on.is_empty() && !on[0].part.is_empty()
+        view_of(if is_part && ["detail", "close", "face"].any({ x => x == name }) { "part" } else { name }, bodies, frame, lens, side, ground, angle)
+    }
     let edits: Vec<project.Edit> = []
     let v = feature.Values.new()
     if way > 0.0 {
