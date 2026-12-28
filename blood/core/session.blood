@@ -105,6 +105,8 @@ priv struct Ask {
     next: u64
     last: u64
     answered: Vec<(str, u64)>
+    /// `undo`: the count of the step to take back; 0 for the last one.
+    step: u64
     /// `save`: the text with the length of the project worked out, for the one who stores the file.
     length: bool
     /// A message says that a person asked for it, or does it.
@@ -134,7 +136,7 @@ priv fn read_ask(line: [u8]) -> Ask fails { Wrong } {
         why: text_or(n, "why", ""), mode
         number: count_or(n, "number", 0), seq: count_or(n, "seq", 0), seen: count_or(n, "seen", 0), next: count_or(n, "next", 1)
         last: count_or(n, "last", 0), answered: pairs_of(n, "answered")
-        length: flag_or(n, "length"), person: is_person(n)
+        step: count_or(n, "step", 0), length: flag_or(n, "length"), person: is_person(n)
     }
 }
 
@@ -255,6 +257,10 @@ priv fn Session.act(mut s: Session, ask: Ask, line: [u8], body: [u8]) {
             s.put(head(true))
         }
         "state" => s.state(),
+        "past" => {
+            let h = if s.writer is .Some(c) { past_head(c) } else { failed("closed", "no project is open here as a writer") }
+            s.put(move h)
+        }
         "save" => s.save(ask),
         "propose" => s.at_log(ask, body),
         "since" => s.at_log(ask, body),
@@ -287,6 +293,10 @@ priv fn Session.act_with(mut s: Session, mut c: project.Client, ask: Ask, line: 
         "state" => {
             let h = head(true)
             put_writer(mut h, c)
+            s.put(move h)
+        }
+        "past" => {
+            let h = past_head(c)
             s.put(move h)
         }
         "save" => {
@@ -504,6 +514,63 @@ priv fn put_writer(mut h: Head, c: project.Client) {
     if c.history.redo_label() is .Some(label) { put_text(mut h, "redo", label) }
 }
 
+/// How many steps back `past` tells.
+priv const PAST: u64 = 30
+
+/// The writer's own steps: "done", what undo takes back, the next one first, and "undone", what redo does again.
+/// Each is {"step":COUNT,"label":TEXT,"about":[TEXT]}, a clip by its id, and one with words with how those begin.
+priv fn past_head(c: project.Client) -> Head {
+    let h = head(true)
+    put_past(mut h, "done", c.project, c.past(PAST))
+    put_past(mut h, "undone", c.project, c.undone(PAST))
+    h
+}
+
+priv fn put_past(mut h: Head, key: str, p: project.Project, steps: Vec<project.Past>) {
+    put_key(mut h, key)
+    h.out.push_byte('[')
+    for i in 0..steps.len() {
+        if i > 0 { h.out.push_byte(',') }
+        push_past(mut h, p, steps[i])
+    }
+    h.out.push_byte(']')
+}
+
+priv fn push_past(mut h: Head, p: project.Project, past: project.Past) {
+    h.out.push_str("{\"step\":")
+    h.out.push_str(past.step)
+    h.out.push_str(",\"label\":")
+    std.json.push_str(mut h.out, past.label)
+    h.out.push_str(",\"about\":[")
+    for i in 0..past.about.len() {
+        if i > 0 { h.out.push_byte(',') }
+        std.json.push_str(mut h.out, with_words(p, past.about[i]))
+    }
+    h.out.push_str("]}")
+}
+
+/// The id of a clip, and how its words begin when it has some.
+priv fn with_words(p: project.Project, id: str) -> str {
+    for scene in p.scenes {
+        if scene.clip(id) is .Some(c) {
+            let words = c.params.text("content") ?? ""
+            if words.is_empty() { return id.clone() }
+            let short = ""
+            let n: u64 = 0
+            for letter in words.chars() {
+                if n >= 24 {
+                    short = "${short}..."
+                    break
+                }
+                std.text.push_char(mut short, letter)
+                n += 1
+            }
+            return "$id ${feature.quoted(short)}"
+        }
+    }
+    id.clone()
+}
+
 priv fn put_log(mut h: Head, l: project.Log) {
     put_count(mut h, "last", l.last())
     put_count(mut h, "first", l.first())
@@ -634,7 +701,22 @@ priv fn writer_call(mut c: project.Client, ask: Ask, body: [u8]) -> Head {
             let edits = read_edits(body) catch { wrong => return failed("refused", wrong.why) }
             match try c.run(ask.label, move edits, ask.mode) { .Ok(seq) => done(seq), .Err(why) => refused(why) }
         }
-        "undo" => match try c.undo(ask.mode) { .Ok(seq) => done(seq), .Err(why) => step_refused(why) },
+        "undo" => if ask.step == 0 {
+            match try c.undo(ask.mode) { .Ok(seq) => done(seq), .Err(why) => step_refused(why) }
+        } else {
+            match try c.undo_step(ask.step, ask.mode) {
+                .Ok(seq) => done(seq),
+                .Err(why) => {
+                    let later = c.changed_by(ask.step, why.at)
+                    let h = step_refused(why)
+                    if later is .Some(by) {
+                        put_key(mut h, "later")
+                        push_past(mut h, c.project, by)
+                    }
+                    h
+                }
+            }
+        },
         "redo" => match try c.redo(ask.mode) { .Ok(seq) => done(seq), .Err(why) => step_refused(why) },
         "skip" => {
             let h = head(true)

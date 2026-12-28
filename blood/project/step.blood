@@ -145,6 +145,19 @@ pub fn Edit.thing(e: Edit) -> str {
     }
 }
 
+/// The thing an edit changes, for a list a person or an agent reads: a clip by its id alone.
+priv fn Edit.about(e: Edit) -> str {
+    let .In { edit, .. } = e else { return e.thing() }
+    match edit {
+        .InsertClip { clip, .. } => clip.view().id.clone(),
+        .RemoveClip { id, .. } => id.clone(),
+        .ReplaceClip { id, .. } => id.clone(),
+        .MoveClip { id, .. } => id.clone(),
+        .SetClip { id, .. } => id.clone(),
+        _ => e.thing(),
+    }
+}
+
 /// The part of the thing an edit changes: "name", `effect "e1"`. Empty when it is the whole thing.
 pub fn Edit.part(e: Edit) -> str {
     let .In { edit, .. } = e else { return "" }

@@ -219,6 +219,7 @@ A person's tab, a second tab and an agent are writers. Each sends steps to one `
 - **A refused step of a person.** The page takes its own version back, with the steps made after it that no longer fit, and `Outcome.refused` holds the label and the reason to show.
 - **Undo** is a new step of the same writer: its edits are the kept `back`, and it says it replaces the kept `edits`. Redo is the other way round. The caller picks the mode; strict is the safe one.
 - **Undo across writers.** When another writer changed the same field since, a strict undo is refused and the step stays in the history. The person can undo by force, or `History.skip()` it: older steps can then be undone, the skipped one stays done, and `unskip()` brings it back.
+- **One step out of the middle** (`Client.undo_step`) is the same undo with the same rule: its `back`, strict against what it made. What a later step changed too is refused, and `Client.changed_by` names that step. Clips that would lie on each other afterwards, or a gap, are for the log to refuse, as after any step.
 - **Undo after a forced step.** Undoing the forced step puts back what it wrote over, and then the other writer's undo is exact again. Before that, the other writer's strict undo is refused with the reason.
 - **Undo of a removed clip whose track is gone.** The reverse of a removal carries the track without its clips and where it was (`home`). The undo brings the track back with the clip; redo takes both away again. The main track can't be removed, so its clips need none.
 - **A drag** is an open step: `begin`, then `again` (replace what the drag did so far) or `extend` (add to it), then `end` or `cancel`. Only the open step is touched by these. It is not sent before `end` and follows other writers' steps while open. When its clip is deleted meanwhile, the open step is dropped, `Outcome.open_lost` holds the reason, and `end` gives nothing.
@@ -320,7 +321,8 @@ One line of JSON, a line break, then bytes that are passed on as they are. The a
 | `close`, `state` | | | |
 | `save` | `length` | | the file's text after the first line; with `"length":true` the length of the project is worked out in it, as the one who stores the file wants it: no edit keeps that length, so a writer's plain text says the one it was opened with |
 | `run` | `label`, `mode` | a list of edits | `seq` |
-| `undo`, `redo` | `mode` | | `seq` when there was a step |
+| `undo`, `redo` | `mode`; for `undo` `step`: the count of one step to take back, and the later ones stay | | `seq` when there was a step. In a refusal of one with `step`, `later` is the step of this writer that changed the same since |
+| `past` | | | `done` and `undone`: this writer's last 30 steps, the next one to undo or redo first, each `{"step","label","about"}`, with the ids of the clips it changed |
 | `skip`, `unskip` | | | `done` |
 | `begin` | `label`, `mode` | | |
 | `again`, `extend` | | a list of edits | |
