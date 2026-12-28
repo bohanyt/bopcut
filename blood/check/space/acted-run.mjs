@@ -118,6 +118,22 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 	check(near(when) < 0.45 && near(when - 0.5) > near(when) + 0.15, "a hit has landed at its moment", `${near(when).toFixed(2)} units, half a second before ${near(when - 0.5).toFixed(2)}`);
 	const flies = most([...places["ann.Head"]].filter(([second]) => second > when && second < when + 0.8).map(([, place]) => apart(place, at(places["ann.Head"], when))));
 	check(flies > 0.15, "and whoever is hit goes back", `${flies.toFixed(2)} units`);
+	const all = ["Head", "Chest", "HandR", "HandL", "ShinR", "ShinL"].flatMap((each) => [`ann.${each}`, `ben.${each}`]);
+	const landed = await limbs(having([ann, ben], acted), all, when, when + 2 / 30);
+	const stirs = most(Object.values(landed).flatMap((moments) => [...moments.values()].map((place) => apart(place, moments.get(when)))));
+	check(stirs < unit / 2, "as it lands both stand still, that picture and two more", `less than half a pixel, ${(stirs / unit).toFixed(2)}`);
+	// The middle of both feet says where somebody stands.
+	const stands = async (clips, second) => {
+		const feet = await limbs(clips, ["ann.ShinR", "ann.ShinL"], second, second);
+		const [right, left] = Object.values(feet).map((moments) => moments.get(second));
+		return [(right[0] + left[0]) / 2, 0, (right[2] + left[2]) / 2];
+	};
+	const hit = having([ann, ben], acted);
+	const [before, after, end] = [await stands(hit, when), await stands(hit, 2.1), await stands(hit, 3.9)];
+	check(Math.abs(apart(before, end) - 0.55) < 0.06 && apart(after, end) < 0.12, "0.55 units away, and soon there", `${apart(before, end).toFixed(2)} units, 0.6 s after it landed ${apart(after, end).toFixed(2)} of it left`);
+	const seated = having([ann, ben], (await act([ann, ben], [{ who: "ann", do: "sit", when: 0 }, { who: "ben", do: "hit", at: "ann", when }], { odd: ["ben"], people: ["ben", "ann"] })).acted);
+	const stays = apart(await stands(seated, when), await stands(seated, 3.9));
+	check(stays < 0.05, "whoever sits stays there", `${stays.toFixed(3)} units`);
 }
 {
 	const box = model("box", "dice.glb", { x: 0, z: 60, scaleX: 0.2, scaleY: 0.2 });
