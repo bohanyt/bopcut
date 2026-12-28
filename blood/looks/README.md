@@ -60,6 +60,7 @@ Chosen here, as no page says it:
 Not here:
 
 - The track of the parts is named "Transition parts". The pages say "Transitions", which the check of origins takes for a label of the old editor. A track of that name in an older project is left as it is, and new parts get their own.
+- A part has no effects and masks of the clip it goes on with: the pages say it wears those when it is drawn, which `picture` doesn't do yet.
 - Adding a freeform mask: the pages don't give the format of its points. Its settings can be changed.
 - Finding the color of a green screen in the clip itself: it reads the pictures of a file. Send `color`.
 - Whether the media of a LUT is there: a project doesn't list its media.

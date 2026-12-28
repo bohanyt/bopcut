@@ -215,7 +215,8 @@ test "the names and lengths of the animations are those the picture draws" {
             let side = if leaves { "out" } else { "in" }
             let c = project.Client.alone(film())
             let says = send(mut c, "animate", "{\"clip\":\"hook\",\"${side}\":\"${x.name}\"}")
-            assert says == r#"ok {"clip":"hook"}"# || (seconds_of(x, leaves) == 0.0 && says.starts_with("There is no"))
+            // The longest one has no room in a clip of two seconds, and says so.
+            assert says == r#"ok {"clip":"hook"}"# || (x.name == "write-on" && says.contains("too short")) || (seconds_of(x, leaves) == 0.0 && says.starts_with("There is no"))
         }
     }
 }

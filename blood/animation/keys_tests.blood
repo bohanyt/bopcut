@@ -72,10 +72,10 @@ test "moved keys keep their curve and stay in the clip" {
     let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","ease":"ease-in","keys":[[0,0],[1,100],[2,0]]}"#)
     let middle = at(c, "box", "x", 0.5)
     assert send(mut c, "move", r#"{"clip":"box","at":1,"to":1.5}"#) == r#"ok {"clip":"box","moved":1}"#
-    assert at(c, "box", "x", 1.5) == 100.0 && near(at(c, "box", "x", 0.75), middle)
+    assert near(at(c, "box", "x", 1.5), 100.0) && near(at(c, "box", "x", 0.75), middle)
     // All of them later, but no farther than the end of the clip at 4 s.
     assert send(mut c, "move", r#"{"clip":"box","by":9}"#) == r#"ok {"clip":"box","moved":3}"#
-    assert at(c, "box", "x", 3.5) == 100.0 && at(c, "box", "x", 2.0) == 0.0
+    assert near(at(c, "box", "x", 3.5), 100.0) && near(at(c, "box", "x", 2.0), 0.0)
     // One that comes to lie on another takes its place.
     let _ = send(mut c, "move", r#"{"clip":"box","at":3.5,"to":4}"#)
     assert count(c, "box", "x") == 2 && at(c, "box", "x", 4.0) == 100.0

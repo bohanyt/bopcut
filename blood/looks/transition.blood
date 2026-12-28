@@ -38,7 +38,7 @@ priv fn transition(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         if sent == Option.Some("none") {
             let parts = parts_of(now, id)
             gone += parts.len()
-            more = without(ask, p, now, parts)?
+            more = without(ask, p, now, id)?
         } else {
             let wish = wished(ask, now, id)?
             kind = wish.kind.clone()
@@ -136,22 +136,53 @@ priv fn cut_value(all: Vec<Known>, key: str, at: std.json.DocNode, kind: str) ->
     x
 }
 
-/// The edits that take the parts away. A slide lets the clip it brought in stand still again.
-priv fn without(ask: std.json.DocNode, p: project.Project, s: project.Scene, parts: Vec<str>) -> Vec<project.Edit> fails { animation.Stop } {
+/// The edits that take the transition into the clip away. After a slide the clip stands still again.
+priv fn without(ask: std.json.DocNode, p: project.Project, s: project.Scene, clip: str) -> Vec<project.Edit> fails { animation.Stop } {
+    let parts = parts_of(s, clip)
     if parts.is_empty() { return [] }
     animation.need_unlocked(s, parts)?
     let ids = timeline.Ids.new("a")
-    timeline.delete(s, animation.how_of(ask, p), mut ids, parts) catch { why => fail animation.stopped(why, s) }
+    let edits = timeline.delete(s, animation.how_of(ask, p), mut ids, parts) catch { why => fail animation.stopped(why, s) }
+    let after = with_scene(p, s, edits)?
+    let left = after.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
+    let c = left.clip(clip) ?? return edits
+    let still = c.to_owned()
+    for id in parts {
+        let part = s.clip(id) ?? continue
+        for a in part.animations {
+            let length = slide_length(a) ?? continue
+            still.animations.retain({ x => x.path != a.path || slide_length(x) != Option.Some(length) })
+        }
+    }
+    if still.animations.len() == c.animations.len() { return edits }
+    if animation.is_locked(s, clip) { fail animation.stop("\"${clip}\" is locked, and it slides in with this transition. Leave it as it is.") }
+    let all = edits.clone()
+    animation.add_changes(mut all, s.id, c, still)
+    all
+}
+
+/// Where a movement of two keys from the start on ends, as both sides of a slide have.
+priv fn slide_length(a: project.Animation) -> Option<tempo.Time> {
+    if a.path != "transform.positionX" && a.path != "transform.positionY" { return .None }
+    let .One(channel) = a.channels else { return .None }
+    if channel.keys.len() != 2 || channel.keys[0].time != tempo.Time.ZERO { return .None }
+    .Some(channel.keys[1].time)
+}
+
+/// The project with `s` as this scene is by now, and `edits` made.
+priv fn with_scene(p: project.Project, s: project.Scene, edits: Vec<project.Edit>) -> project.Project fails { animation.Stop } {
+    let after = p.clone()
+    for i in 0..after.scenes.len() { if after.scenes[i].id == s.id { after.scenes[i] = s.clone() } }
+    let done = try after.apply_all(edits.clone())
+    if done is .Err(why) { fail animation.stop("The transition there can't be taken away: ${why.message()}.") }
+    after
 }
 
 /// The transition in place of the one there is. When it can't be made, nothing changes.
 priv fn replaced(ask: std.json.DocNode, p: project.Project, s: project.Scene, clip: str, wish: Wish) -> Made fails { animation.Stop } {
-    let gone = without(ask, p, s, parts_of(s, clip))?
+    let gone = without(ask, p, s, clip)?
     if gone.is_empty() { return made(p, s, clip, wish)? }
-    let after = p.clone()
-    for i in 0..after.scenes.len() { if after.scenes[i].id == s.id { after.scenes[i] = s.clone() } }
-    let cleared = try after.apply_all(gone.clone())
-    if cleared is .Err(why) { fail animation.stop("The transition there can't be taken away: ${why.message()}.") }
+    let after = with_scene(p, s, gone)?
     let now = after.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
     let new = made(p, now, clip, wish)?
     let all = gone

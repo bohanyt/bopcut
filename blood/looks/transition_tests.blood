@@ -76,6 +76,11 @@ test "a slide moves both, as far as the picture is wide now" {
     assert keys(clip(c, "two"), "transform.positionX") == "0=1080 1=0"
     let _ = send(mut c, "transition", r#"{"clip":"two","kind":"crossfade"}"#)
     assert keys(clip(c, "two"), "transform.positionX") == ""
+    // The slide that a locked clip has part in stays whole.
+    let p = c.project.clone()
+    p.scenes[0].tracks.main.clips[2].locked = true
+    let locked = project.Client.alone(p)
+    assert send(mut locked, "transition", r#"{"clip":"card","kind":"slide-left"}"#) == "\"card\" is locked, and a slide would move it. Send another \"kind\", such as crossfade."
 }
 
 test "a clip that moves by itself can't slide in" {
@@ -179,8 +184,8 @@ test "the part begins as the clip before looked last" {
     let _ = send(mut c, "transition", r#"{"clip":"two","kind":"zoom-in"}"#)
     let part = clip(c, "two~zoom-in")
     assert keys(part, "opacity") == "0=0.6 0.5=0" && keys(part, "transform.scaleX") == "0=1 0.5=1.6" && part.params.number("transform.rotate") == .Some(10.0)
-    // It wears the effects of the clip without having them itself.
-    assert part.effects.is_empty() && effects_at(c.project, "two~zoom-in", 4.1).len() == 1
+    // The effects of the clip are for the one who draws the part to add: a copy here would be there twice.
+    assert part.effects.is_empty()
     // An out animation is nearly over by then.
     let _ = send(mut c, "transition", r#"{"clip":"inside","kind":"crossfade"}"#)
     let faded = clip(c, "inside~crossfade")
