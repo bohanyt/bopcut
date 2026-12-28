@@ -1,0 +1,43 @@
+# shapes
+
+Shapes over the picture: boxes, circles and arrows on a thing in a clip, lines and stars, hit effects, and emoji. A shape is a clip on a track of graphics, so everything else works on it as on any clip: `place.set`, `animation.set`, `looks.effect`, `trim`, `delete`.
+
+| Message | Fields |
+|---|---|
+| `shapes.add` | `kind` (below), `hand`; where: `on` with `area` or `point`, or `x`, `y`, `width`, `height`, `turn`; `from` for an arrow or a line; `start`, `duration`, `id`; the look: `color`, `fill`, `line`, `draw`, and every setting of the kind |
+| `shapes.set` | `clip` or `clips`, and any of these but `kind`, `hand`, `start`, `duration` and `id`. A place is for one clip |
+| `shapes.emoji` | `emoji`: a word or the sign. Where and when as in `shapes.add` |
+| `shapes.kinds` | A line for each message and shape. With `of`: the settings of one |
+| `shapes.read` | The shapes of the scene, or those of `clip` or `clips` |
+
+## Where
+
+`area` is `[left, top, width, height]` and `point` is `[x, y]`, as shares from 0 to 1 of the picture of the clip `on`: the picture of its file, before the clip is cropped, mirrored, scaled or turned, as `looks.erase` takes it. So what somebody sees in the file is where the shape goes, also in a tall frame with the clip cut at its sides. Without `on` they are shares of the frame.
+
+- The shape is attached to the clip (`timeline.go_with`), so it goes, grows and turns with it from then on, by its place, its keyframes and what it follows itself. Its line stays as thick as it is. It does not go with what an effect does to the picture inside of the clip (`zoom`, `steady`).
+- It is put above that clip, on a track of graphics with room.
+- `box`, `rectangle` and the like cover the area; the line of a `box` lies outside of it. `circle` goes around its corners. `underline` lies under it. One drawn by hand keeps the width of its line off it.
+- An arrow has its tip at the nearest edge of the area, a little off it, or exactly on `point`. `from` is `left`, `right`, `above`, `below` or a point of the same picture. Without it the arrow comes from the side with the most room in the frame, at the moment the clip is largest: a zoom has come close then. Without `width` it is at most 0.3 of the frame's shorter side long.
+- `start` is that of the clip when it isn't sent, and `duration` 3 seconds (0.8 for a hit effect), never past the end of the clip.
+- The answer has `box`: where the shape is then, as `[left, top, right, bottom]` in shares of the frame, and `warnings`.
+
+`width` and `height` up to 5 are shares of the frame, from 10 on pixels, as in `place.set`.
+
+## The look
+
+`color` is what one sees: the line of an outline or an arrow, the inside of a filled shape. `line` is how thick the line is in pixels of the frame. `draw` is the seconds in which a line draws itself on: keyframes of `drawProgress`, or for one drawn by hand its `drawTime`. Colors are `#rrggbb`, `rgb(...)`, a few names (`red`, `yellow` ...), and for `fill` and `stroke` a gradient. A setting with keyframes is not overwritten.
+
+A shape that changes into another: `"morphTo":"star"`, and keyframes from 0 to 1 on `morph` with `animation.keys`.
+
+## Emoji
+
+An emoji is a sticker whose picture is a sign, drawn with the font of the computer. Nothing is fetched, and no set of pictures comes along, so an export has the emoji of the computer that made it. `signs.blood` has the words. The id of a sticker of another set is refused: its picture has to be brought in with `media.add`.
+
+## The panels
+
+| Part | What it does |
+|---|---|
+| Bin: a tile for each shape, those drawn by hand, hit effects, emoji | At the playhead for 3 s, in the middle of the frame. `drop`: where it is let go |
+| Another emoji | A word or the sign |
+| Settings: colors, line, what the kind has, size, More | On the selected shapes, one slider for several of one kind; keyframes with `animation` |
+| Draw itself on | `draw` of 0.6 s |

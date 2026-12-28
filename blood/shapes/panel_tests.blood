@@ -1,0 +1,52 @@
+/// The panels of shapes, as a person uses them.
+namespace shapes
+
+/// A message of the page: the playhead is told in ticks.
+priv fn sent(mut c: project.Client, name: str, line: str, body: str) -> str {
+    let doc = std.json.Doc.parse(line) catch { _bad => return "no JSON" }
+    ran(mut c, call(name, doc.root(), body, c.project))
+}
+
+test "a tile adds a shape at the playhead and selects it" {
+    let c = alone()
+    let bin = sent(mut c, "panel", r#"{"place":"bin","tab":"shapes"}"#, "")
+    assert bin.contains("\"shape:arrow\"") && bin.contains("\"shape:hand-circle\"") && bin.contains("\"emoji:🔥\"")
+    assert sent(mut c, "press", r#"{"key":"shape:arrow","at":240000}"#, "") == r#"{"select":["shape-1"]}"#
+    assert clip(c, "shape-1").start == seconds(2.0) && clip(c, "shape-1").content is .Graphic(kind) && kind == "arrow"
+    assert sent(mut c, "drop", r#"{"key":"emoji:🔥","at":120000,"track":"olds"}"#, "") == r#"{"select":["emoji-1"]}"#
+    assert sent(mut c, "typed", r#"{"key":"anyEmoji","at":120000}"#, "cat") == r#"{"select":["emoji-2"]}"#
+    assert sent(mut c, "typed", r#"{"key":"anyEmoji","at":120000,"lang":"id"}"#, "zzz").starts_with("Tidak ada emoji")
+}
+
+test "every tile of the bin adds something" {
+    for x in FORMS {
+        if x.name == "path" { continue }
+        let c = alone()
+        assert sent(mut c, "press", "{\"key\":\"shape:${x.name}\",\"at\":0}", "").starts_with("{\"select\"")
+        if !x.hand.is_empty() { assert sent(mut c, "press", "{\"key\":\"shape:hand-${x.name}\",\"at\":0}", "").starts_with("{\"select\"") }
+    }
+}
+
+test "the settings of a selected shape: color, line, size" {
+    let c = alone()
+    let shown = sent(mut c, "panel", r#"{"place":"settings","clips":["old"],"at":120000}"#, "")
+    assert shown.contains("\"key\":\"fill\"") && shown.contains("\"key\":\"strokeWidth\"") && shown.contains("\"key\":\"scale\"") && shown.contains("\"key\":\"cornerRadius\"")
+    assert sent(mut c, "panel", r#"{"place":"settings","clips":["take"],"at":120000}"#, "") == r#"says {"parts":[]}"#
+    let _ = sent(mut c, "typed", r#"{"key":"fill","clips":["old"],"at":120000}"#, "#112233")
+    let _ = sent(mut c, "typed", r#"{"key":"strokeWidth","clips":["old"],"at":120000}"#, "500")
+    let _ = sent(mut c, "typed", r#"{"key":"scale","clips":["old"],"at":120000}"#, "50")
+    let _ = sent(mut c, "typed", r#"{"key":"strokeAlign","clips":["old"],"at":120000}"#, "inside")
+    let k = clip(c, "old")
+    assert k.params.text("fill") == .Some("#112233") && k.params.number("strokeWidth") == .Some(64.0) && k.params.number("transform.scaleY") == .Some(0.5) && k.params.text("strokeAlign") == .Some("inside")
+    let _ = sent(mut c, "typed", r#"{"key":"fill","clips":["old"],"at":120000}"#, "")
+    assert clip(c, "old").params.text("fill") == .Some("transparent")
+    let _ = sent(mut c, "press", r#"{"key":"keyed strokeWidth","clips":["old"],"at":120000}"#, "")
+    assert has_keys(clip(c, "old"), "strokeWidth")
+}
+
+test "a line draws itself on" {
+    let c = alone()
+    let _ = sent(mut c, "press", r#"{"key":"shape:line","at":0}"#, "")
+    let _ = sent(mut c, "press", r#"{"key":"draw","clips":["shape-1"],"at":0}"#, "")
+    assert has_keys(clip(c, "shape-1"), "drawProgress")
+}

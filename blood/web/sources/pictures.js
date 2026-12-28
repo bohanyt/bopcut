@@ -29,6 +29,9 @@ function typeOf(bytes, address) {
 	return TYPES[String(address).split(/[?#]/)[0].split(".").pop().toLowerCase()] ?? "";
 }
 
+/** Its message is a whole line for the person. */
+class Lacking extends Error {}
+
 export class Pictures {
 	/** What could not be shown and why, in plain words: `{ name, problem }`. */
 	notes = [];
@@ -119,7 +122,10 @@ export class Pictures {
 
 	async #load(entry, kind, name) {
 		try {
-			const address = await this.#address(kind, name);
+			let address = await this.#address(kind, name);
+			// A sticker can be a file of the project, by its id or with a word before it.
+			if (!address && kind === "sticker") address = (await this.#address("media", name)) ?? (await this.#address("media", name.slice(name.lastIndexOf(":") + 1)));
+			if (!address && kind === "sticker") throw new Lacking(`The picture of the sticker "${name}" is not in this project, so its place stays empty. Add the picture to the files, or put an emoji there.`);
 			if (!address) throw Error("it has no address");
 			const response = await fetch(address);
 			if (!response.ok) throw Error(`the server answers ${response.status}`);
@@ -142,7 +148,7 @@ export class Pictures {
 		} catch (e) {
 			if (entry.isGone) return;
 			entry.state = "broken";
-			this.notes.push({ name, problem: `This picture cannot be shown: ${e?.message ?? e}.` });
+			this.notes.push({ name, problem: e instanceof Lacking ? e.message : `This picture cannot be shown: ${e?.message ?? e}.` });
 		}
 		// Closed or forgotten while it was on its way: nobody holds it any more.
 		if (entry.isGone) return this.#let(entry);

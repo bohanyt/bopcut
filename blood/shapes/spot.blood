@@ -1,0 +1,292 @@
+/// Where a shape goes: on a part of the picture of another clip, which it goes along with from then on, or on a place
+/// in the frame. Everything is flat and in canvas pixels from the middle, y down.
+namespace shapes
+
+@derive(Copy)
+priv struct Box { left: f64, top: f64, right: f64, bottom: f64 }
+
+priv fn Box.wide(b: Box) -> f64 { b.right - b.left }
+priv fn Box.high(b: Box) -> f64 { b.bottom - b.top }
+priv fn Box.x(b: Box) -> f64 { (b.left + b.right) / 2.0 }
+priv fn Box.y(b: Box) -> f64 { (b.top + b.bottom) / 2.0 }
+priv fn box_around(size: project.Size) -> Box { Box { left: -size.width / 2.0, top: -size.height / 2.0, right: size.width / 2.0, bottom: size.height / 2.0 } }
+
+/// The part both have, or None when they don't meet.
+priv fn shared(a: Box, b: Box) -> Option<Box> {
+    let out = Box { left: std.f64.max(a.left, b.left), top: std.f64.max(a.top, b.top), right: std.f64.min(a.right, b.right), bottom: std.f64.min(a.bottom, b.bottom) }
+    if out.right < out.left || out.bottom < out.top { .None } else { .Some(out) }
+}
+
+/// The thing a shape is for. `plane` is how it lies in the frame and `box` where it is on that.
+priv struct Spot {
+    plane: picture.Place
+    /// A side of the plane's picture as large as it is seen, for points in shares of it.
+    width: f64
+    height: f64
+    box: Box
+    /// A point: a box without a size.
+    is_point: bool
+    /// The message says where: with "area" or "point".
+    is_told: bool
+}
+
+priv const PLACE_FIELDS: [str; 11] = ["on", "area", "point", "from", "x", "y", "width", "height", "turn", "files", "sizes"]
+
+priv const ASK_AREA: str = "\"area\" is [left,top,width,height] of the thing, each a share of the picture from 0 to 1, as [0.6,0.1,0.2,0.08]. A button at 1152,108 in a 1920x1080 picture that is 384x86 large is that."
+
+/// The numbers of a list, or None when it is no list of so many.
+priv fn numbers_in(ask: std.json.DocNode, key: str, count: u64) -> Option<Vec<f64>> {
+    let at = ask.get(key)?
+    if !at.is_array() || at.len() != count { return .None }
+    let out: Vec<f64> = []
+    for i in 0..count {
+        let x = at.at(i)?.as_f64()?
+        if !x.is_finite() { return .None }
+        out.push(x)
+    }
+    .Some(out)
+}
+
+/// The part of a picture under "area", as [left, top, right, bottom] in shares. What goes a little over the edge is
+/// cut there.
+priv fn area_in(ask: std.json.DocNode) -> Option<Box> fails { animation.Stop } {
+    if !feature.has(ask, "area") { return .None }
+    let n = numbers_in(ask, "area", 4) ?? fail animation.stop(ASK_AREA)
+    if n.any({ x => x < -0.02 || x > 1.02 }) || n[2] <= 0.0 || n[3] <= 0.0 || n[0] >= 1.0 || n[1] >= 1.0 { fail animation.stop(ASK_AREA) }
+    if n[0] + n[2] > 1.05 || n[1] + n[3] > 1.05 { fail animation.stop("This \"area\" goes out of the picture: left and width together are at most 1, and so are top and height. The numbers are [left,top,width,height], not a right and a bottom.") }
+    .Some(Box { left: std.f64.max(n[0], 0.0), top: std.f64.max(n[1], 0.0), right: std.f64.min(n[0] + n[2], 1.0), bottom: std.f64.min(n[1] + n[3], 1.0) })
+}
+
+/// A point of a picture, in shares of it from its left top.
+priv fn point_in(ask: std.json.DocNode, key: str) -> Option<(f64, f64)> fails { animation.Stop } {
+    if !feature.has(ask, key) { return .None }
+    let wanted = "\"${key}\" is [x,y], shares of the picture from 0 to 1 from its left top, as [0.7,0.14]."
+    let n = numbers_in(ask, key, 2) ?? fail animation.stop(wanted)
+    if n.any({ x => x < -1.0 || x > 2.0 }) || (key == "point" && n.any({ x => x < -0.02 || x > 1.02 })) { fail animation.stop(wanted) }
+    .Some((n[0], n[1]))
+}
+
+/// A length in canvas pixels. Up to 5 it counts as a share of `all`, as in place.set.
+priv fn length_in(ask: std.json.DocNode, key: str, all: f64) -> Option<f64> fails { animation.Stop } {
+    if !feature.has(ask, key) { return .None }
+    let wanted = "\"${key}\" is a share up to 5, as 0.4, or 10 and more pixels."
+    let x = animation.field_number(ask, key)? ?? fail animation.stop(wanted)
+    if !(x > 0.0 && x <= 100000.0) || (x > 5.0 && x < 10.0) { fail animation.stop(wanted) }
+    .Some(if x <= 5.0 { x * all } else { x })
+}
+
+/// Where a point given in shares is, on the plane.
+priv fn Spot.at(spot: Spot, x: f64, y: f64) -> (f64, f64) { ((x - 0.5) * spot.width, (y - 0.5) * spot.height) }
+
+/// The spot of the message: on the picture of `on`, or in the frame when that is "". What may not be meant is noted.
+priv fn spot_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, on: str, time: tempo.Time, frame: project.Size, mut notes: Vec<str>) -> Spot fails { animation.Stop } {
+    let spot = Spot { plane: picture.Place {}, width: frame.width, height: frame.height, box: Box { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, is_point: true, is_told: false }
+    let shown = Box { left: 0.0, top: 0.0, right: 1.0, bottom: 1.0 }
+    if !on.is_empty() {
+        let under = place.lying(ask, p, s, on, time)?
+        spot.plane = under.plane
+        spot.width = under.width
+        spot.height = under.height
+        shown = Box { left: under.left, top: under.top, right: under.right, bottom: under.bottom }
+    }
+    let area = area_in(ask)?
+    let point = point_in(ask, "point")?
+    if area.is_some() && point.is_some() { fail animation.stop("Send \"area\" for a thing, or \"point\" for one point of it, not both.") }
+    let part = if area is .Some(a) { a } else if point is .Some(at) { Box { left: at.0, top: at.1, right: at.0, bottom: at.1 } } else { return spot }
+    spot.is_told = true
+    spot.is_point = area.is_none()
+    let (ax, ay) = spot.at(part.left, part.top)
+    let (bx, by) = spot.at(part.right, part.bottom)
+    // A mirrored picture has its left on the right.
+    spot.box = Box { left: std.f64.min(ax, bx), top: std.f64.min(ay, by), right: std.f64.max(ax, bx), bottom: std.f64.max(ay, by) }
+    if shared(part, shown).is_none() { notes.push("That part of \"${on}\" is cropped away, so the shape is on a place that doesn't show.") }
+    spot
+}
+
+/// Where a point of the plane is in the frame.
+priv fn in_frame(plane: picture.Place, x: f64, y: f64) -> (f64, f64) {
+    let at = picture.placed(plane, picture.Place { x, y })
+    (at.x, at.y)
+}
+
+/// The upright box around a part of a plane.
+priv fn upright(plane: picture.Place, b: Box) -> Box {
+    let (x, y) = in_frame(plane, b.left, b.top)
+    let out = Box { left: x, top: y, right: x, bottom: y }
+    for corner in [(b.right, b.top), (b.right, b.bottom), (b.left, b.bottom)] {
+        let (cx, cy) = in_frame(plane, corner.0, corner.1)
+        out = Box { left: std.f64.min(out.left, cx), top: std.f64.min(out.top, cy), right: std.f64.max(out.right, cx), bottom: std.f64.max(out.bottom, cy) }
+    }
+    out
+}
+
+/// What a shape needs to know of itself to be put somewhere.
+priv struct Body {
+    kind: str
+    /// The line that is the shape, for what keeps off the thing.
+    line: f64
+    outline: bool
+    /// Its size without a spot, in pixels.
+    width: f64
+    height: f64
+    /// -1 to 1, of an arrow drawn by hand.
+    bend: Option<f64>
+}
+
+/// Where a shape is seen, and for an arrow the bend that lets it bow upward.
+priv struct Laid { at: picture.Place, bend: Option<f64> = .None }
+
+/// Puts the shape on its spot. `flat`: the scene has no depth, so the frame's own sides count.
+priv fn laid(ask: std.json.DocNode, spot: Spot, body: Body, frame: project.Size, flat: bool) -> Laid fails { animation.Stop } {
+    let shorter = std.f64.max(std.f64.min(frame.width, frame.height), 1.0)
+    let has_tail = feature.has(ask, "from")
+    if is_pointer(body.kind) && (has_tail || (spot.is_told && body.kind != "line")) { return pointed(ask, spot, body, frame, flat)? }
+    if has_tail { fail animation.stop("\"from\" is where an arrow or a line begins. Leave it out for ${body.kind}.") }
+    let turn = animation.number_in(ask, "turn", -3600.0, 3600.0)? ?? 0.0
+    let sent_wide = length_in(ask, "width", frame.width)?
+    let sent_high = length_in(ask, "height", frame.height)?
+    // A side that isn't sent keeps the proportion of the shape.
+    let wide = sent_wide ?? body.width
+    let high = sent_high ?? body.height
+    if !is_thin(body.kind) {
+        if sent_wide.is_some() && sent_high.is_none() { high = wide * body.height / body.width }
+        if sent_high.is_some() && sent_wide.is_none() { wide = high * body.width / body.height }
+    }
+    let (x, y) = (animation.number_in(ask, "x", -100000.0, 100000.0)?, animation.number_in(ask, "y", -100000.0, 100000.0)?)
+    if !spot.is_told {
+        let there = picture.Place { x: x ?? 0.0, y: y ?? 0.0, turn, scale_x: wide / shorter, scale_y: high / shorter }
+        return Laid { at: there }
+    }
+    if x.is_some() || y.is_some() { fail animation.stop("\"x\" and \"y\" are a place in the frame. Send them, or \"area\" or \"point\", not both.") }
+    let b = spot.box
+    if !spot.is_point && !is_thin(body.kind) {
+        if sent_wide.is_some() || sent_high.is_some() { fail animation.stop("\"area\" says how large the shape is. Leave \"width\" and \"height\" out, or send \"point\".") }
+        // A round line goes around the corners of the thing too, and one drawn by hand keeps a little off it.
+        let is_round = body.kind == "hand-circle" || (body.outline && body.kind == "ellipse")
+        let times = if is_round { ROUND } else { 1.0 }
+        let off = if body.kind.starts_with("hand-") { body.line } else { 0.0 }
+        wide = b.wide() * times + 2.0 * off
+        high = b.high() * times + 2.0 * off
+        if body.kind == "sticker" {
+            wide = std.f64.min(wide, high)
+            high = wide
+        }
+    }
+    let middle = b.y()
+    if is_thin(body.kind) && !spot.is_point {
+        wide = sent_wide ?? b.wide()
+        middle = b.bottom + body.line * 1.5
+    }
+    let own = picture.Place { x: b.x(), y: middle, turn, scale_x: wide / shorter, scale_y: high / shorter }
+    Laid { at: picture.placed(spot.plane, own) }
+}
+
+/// The square root of 2: an ellipse so much larger than a box goes through its corners.
+priv const ROUND: f64 = 1.4143
+
+/// A line has no height of its own.
+priv fn is_thin(kind: str) -> bool { kind == "line" || kind == "hand-underline" }
+
+priv const SIDES: [str; 6] = ["left", "right", "above", "below", "top", "bottom"]
+
+/// An arrow, or a line with two ends: from its tail to its tip. Without "from" the tail is on the side of the thing
+/// with the most room, straight out from its middle.
+priv fn pointed(ask: std.json.DocNode, spot: Spot, body: Body, frame: project.Size, flat: bool) -> Laid fails { animation.Stop } {
+    let shorter = std.f64.max(std.f64.min(frame.width, frame.height), 1.0)
+    for key in ["x", "y", "turn", "height"] { if feature.has(ask, key) { fail animation.stop("An arrow at \"area\" or \"point\" has its place from there. Leave \"${key}\" out; \"from\" says where it comes from.") } }
+    if !spot.is_told { fail animation.stop("\"from\" needs the other end: send \"point\" or \"area\" too.") }
+    // In a space the plane counts, else the frame.
+    let plane = if flat { picture.Place {} } else { spot.plane }
+    let b = if flat { upright(spot.plane, spot.box) } else { spot.box }
+    let whole = box_around(frame)
+    let gap = if spot.is_point { 0.0 } else { shorter * 0.012 + body.line / 2.0 }
+    let side: Option<str> = .None
+    let tail: Option<(f64, f64)> = .None
+    if feature.has(ask, "from") {
+        let is_list = if ask.get("from") is .Some(at) { at.is_array() } else { false }
+        if is_list {
+            let (from_x, from_y) = point_in(ask, "from")? ?? (0.5, 0.5)
+            let (on_x, on_y) = spot.at(from_x, from_y)
+            tail = .Some(if flat { in_frame(spot.plane, on_x, on_y) } else { (on_x, on_y) })
+        } else {
+            let word = animation.field_text(ask, "from")? ?? ""
+            if !SIDES.any({ x => x == word }) { fail animation.stop("\"from\" is left, right, above or below, or a point of the picture as [0.4,0.5].") }
+            side = .Some(if word == "top" { "above" } else if word == "bottom" { "below" } else { word })
+        }
+    }
+    let long = length_in(ask, "width", frame.width)?
+    if tail is .Some(from) {
+        if long.is_some() { fail animation.stop("\"from\" and the thing say how long it is. Leave \"width\" out.") }
+        // To the nearest edge of the thing, seen from the tail.
+        let to_x = std.f64.clamp(from.0, b.left, b.right)
+        let to_y = std.f64.clamp(from.1, b.top, b.bottom)
+        // A tail inside of the thing points at its middle.
+        if to_x == from.0 && to_y == from.1 {
+            to_x = b.x()
+            to_y = b.y()
+        }
+        let (dx, dy) = (to_x - from.0, to_y - from.1)
+        let far = std.f64.sqrt(dx * dx + dy * dy)
+        let keep = if far > gap * 3.0 { (far - gap) / far } else { 1.0 }
+        return between_points(from, (from.0 + dx * keep, from.1 + dy * keep), plane, body, shorter)?
+    }
+    // What shows of the thing counts, and the arrow keeps off the edge of the frame.
+    let seen = shared(b, whole) ?? b
+    let edge = shorter * 0.03
+    let room: [f64; 4] = [seen.left - gap - whole.left - edge, whole.right - edge - seen.right - gap, seen.top - gap - whole.top - edge, whole.bottom - edge - seen.bottom - gap]
+    let best: u64 = 0
+    if side is .Some(word) {
+        best = match word { "left" => 0, "right" => 1, "above" => 2, _ => 3 }
+    } else {
+        for i in 1..4 { if room[i] > room[best] { best = i } }
+    }
+    let tip = match best {
+        0 => (seen.left - gap, seen.y()),
+        1 => (seen.right + gap, seen.y()),
+        2 => (seen.x(), seen.top - gap),
+        _ => (seen.x(), seen.bottom + gap),
+    }
+    let space = room[best]
+    // A thing that fills the frame has no room beside it: the arrow lies on it, with its tip in the middle.
+    if space < shorter * 0.1 {
+        tip = (seen.x(), seen.y())
+        let to_edge = match best { 0 => tip.0 - whole.left, 1 => whole.right - tip.0, 2 => tip.1 - whole.top, _ => whole.bottom - tip.1 }
+        space = to_edge - edge
+    }
+    let length = long ?? std.f64.clamp(space, shorter * 0.1, shorter * 0.3)
+    let from = match best {
+        0 => (tip.0 - length, tip.1),
+        1 => (tip.0 + length, tip.1),
+        2 => (tip.0, tip.1 - length),
+        _ => (tip.0, tip.1 + length),
+    }
+    between_points(from, tip, plane, body, shorter)?
+}
+
+/// The line from `tail` to `tip`, by its middle, its length and its turn.
+priv fn between_points(tail: (f64, f64), tip: (f64, f64), plane: picture.Place, body: Body, shorter: f64) -> Laid fails { animation.Stop } {
+    let (dx, dy) = (tip.0 - tail.0, tip.1 - tail.1)
+    let long = std.f64.sqrt(dx * dx + dy * dy)
+    if long < shorter * 0.01 { fail animation.stop("Both ends of the ${if body.kind == "line" { "line" } else { "arrow" }} are at one place. Send another \"from\".") }
+    let turn = std.f64.atan2(dy, dx) * 180.0 / std.f64.PI
+    let high = if body.kind == "hand-arrow" { long * BOW } else { std.f64.max(body.height, 1.0) }
+    let own = picture.Place { x: (tail.0 + tip.0) / 2.0, y: (tail.1 + tip.1) / 2.0, turn, scale_x: long / shorter, scale_y: high / shorter }
+    // One that goes to the left lies on its head, so its bow would hang down.
+    let bend = body.bend ?? 0.5
+    Laid { at: picture.placed(plane, own), bend: if body.kind == "hand-arrow" { .Some(if std.f64.abs(turn) > 90.0 { -bend } else { bend }) } else { .None } }
+}
+
+/// How high the box of an arrow drawn by hand is, for its length.
+priv const BOW: f64 = 0.5
+
+/// The part of the frame a shape is in, as [left, top, right, bottom] in shares of it.
+priv fn share_said(at: picture.Place, frame: project.Size) -> str {
+    let b = bounds(at, frame)
+    let shares: Vec<str> = [animation.num(b.left / frame.width + 0.5), animation.num(b.top / frame.height + 0.5), animation.num(b.right / frame.width + 0.5), animation.num(b.bottom / frame.height + 0.5)]
+    "[${std.text.join(shares, ",")}]"
+}
+
+priv fn bounds(at: picture.Place, frame: project.Size) -> Box {
+    let half = std.f64.min(frame.width, frame.height) / 2.0
+    upright(at, Box { left: -half, top: -half, right: half, bottom: half })
+}

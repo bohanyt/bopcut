@@ -1,0 +1,108 @@
+/// A tall film of a wide recording, and sending messages to it as `core` does.
+namespace shapes
+
+priv fn seconds(x: f64) -> tempo.Time { tempo.Time.seconds(x) }
+
+priv fn a_clip(id: str, content: project.Content, start: f64, length: f64) -> project.Clip {
+    project.Clip { id: id.clone(), content: content.clone(), start: seconds(start), duration: seconds(length) }
+}
+
+priv fn a_track(id: str, kind: project.TrackKind, clips: Vec<project.Clip>) -> project.Track {
+    project.Track { id: id.clone(), kind: kind.clone(), clips: clips.clone() }
+}
+
+/// In a frame of 1080x1920, from the top: "hey" (a text, 0 to 4 s), "cam" (an image, 0 to 10), "old" (a square, 0 to
+/// 10), and on the main track "take" (a recording of 1920x1080, 0 to 10 s), which is 1080x607.5 there. "song" is a
+/// sound.
+priv fn film() -> project.Project {
+    let take = a_clip("take", .Video("screen"), 0.0, 10.0)
+    take.source_duration = .Some(seconds(10.0))
+    project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1080.0, height: 1920.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks {
+            overlay: [
+                a_track("texts", .Text, [a_clip("hey", .Text(.None), 0.0, 4.0)])
+                a_track("cams", .Video, [a_clip("cam", .Image("photo"), 0.0, 10.0)])
+                a_track("olds", .Graphic, [a_clip("old", .Graphic("rectangle"), 0.0, 10.0)])
+            ]
+            main: a_track("main", .Video, [take])
+            audio: [a_track("sounds", .Audio, [a_clip("song", .Sound("song"), 0.0, 10.0)])]
+        } }]
+    }
+}
+
+priv const FILES: str = r#""files":[{"id":"screen","width":1920,"height":1080},{"id":"photo","width":800,"height":800}]"#
+
+priv fn message(p: project.Project, name: str, line: str) -> feature.Reply {
+    let whole = if line == "{}" { "{${FILES}}" } else { "${line[..line.len() - 1]},${FILES}}" }
+    let doc = std.json.Doc.parse(whole) catch { _bad => return .Unknown }
+    call(name, doc.root(), "", p)
+}
+
+/// Sends a message and does what `core` does with the answer. Answers its values, what a read says, or the line of a
+/// refusal.
+priv fn send(mut c: project.Client, name: str, line: str) -> str { ran(mut c, message(c.project, name, line)) }
+
+priv fn ran(mut c: project.Client, move reply: feature.Reply) -> str {
+    match move reply {
+        .Does { label, edits, values } => match try c.run(label, move edits, .Strict) {
+            .Ok(_) => values,
+            .Err(why) => "project: ${why.message()}",
+        },
+        .Says { values, text } => if text.is_empty() { "says ${values}" } else { text },
+        .Refuses { why } => why,
+        .Unknown => "unknown",
+    }
+}
+
+priv fn alone() -> project.Client { project.Client.alone(film()) }
+
+/// A copy of the clip as it is now. One that isn't there is empty.
+priv fn clip(c: project.Client, id: str) -> project.Clip {
+    match c.project.scenes[0].clip(id) {
+        .Some(k) => k.to_owned(),
+        .None => project.Clip { id: "", content: .Text(.None) },
+    }
+}
+
+priv fn near(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 0.05 }
+
+/// Where a clip is seen.
+priv fn seen(c: project.Client, id: str, time: f64) -> picture.Place { timeline.seen_at(c.project.scenes[0], clip(c, id), seconds(time)) }
+
+/// The box of a shape in the frame, "left top right bottom" in whole pixels from the middle.
+priv fn box_said(c: project.Client, id: str, time: f64) -> str {
+    let b = bounds(seen(c, id, time), project.Size { width: 1080.0, height: 1920.0 })
+    std.text.join([animation.num(std.f64.round(x)) for x in [b.left, b.top, b.right, b.bottom]], " ")
+}
+
+/// Where the ends of an arrow are, "tail x y, tip x y", in whole pixels from the middle.
+priv fn ends_said(c: project.Client, id: str, time: f64) -> str {
+    let at = seen(c, id, time)
+    let half = 540.0
+    let (ax, ay) = in_frame(at, -half, 0.0)
+    let (bx, by) = in_frame(at, half, 0.0)
+    std.text.join([animation.num(std.f64.round(x) + 0.0) for x in [ax, ay, bx, by]], " ")
+}
+
+/// How much of a line the picture has at a second.
+priv fn drawn_at(c: project.Client, id: str, time: f64) -> f64 {
+    let frame = picture.frame_at(c.project, "s", seconds(time), picture.Media {}) ?? return -1.0
+    for item in frame.items { if item is .Layer(layer) { if layer.clip == id { return layer.settings.number("drawProgress") ?? 1.0 } } }
+    -1.0
+}
+
+priv fn change(mut c: project.Client, id: str, settings: Vec<(str, f64)>) {
+    let edits: Vec<project.Edit> = []
+    for (path, x) in settings { edits.push(project.Edit.set_param("s", id, path, .Some(.Number(x)))) }
+    let _ = try c.run("set", edits, .Strict)
+}
+
+/// Gives a setting keyframes, with straight ways between them.
+priv fn key(mut c: project.Client, id: str, path: str, keys: Vec<(f64, f64)>) {
+    let list: Vec<project.Keyframe> = []
+    for (time, x) in keys { list.push(project.Keyframe { id: "${path}${list.len()}", time: seconds(time), value: .Number(x), segment: .Some("linear") }) }
+    let change = project.AnimationChange { path: path.clone(), channels: .Some(.One(project.Channel { keys: list })) }
+    let _ = try c.run("key", [project.Edit.set_clip("s", id, .Animation(move change))], .Strict)
+}

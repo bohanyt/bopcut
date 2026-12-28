@@ -1,0 +1,72 @@
+/// The messages "shapes.NAME". `README.md` has them all.
+namespace shapes
+
+pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    if name == "typed" { return typed(ask, body, p) catch { why => animation.refused(name, ask, why) } }
+    answer(name, ask, p) catch { why => animation.refused(name, ask, why) }
+}
+
+priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    match name {
+        "add" => add_shape(ask, p)?,
+        "set" => set_shapes(ask, p)?,
+        "emoji" => add_emoji(ask, p)?,
+        "kinds" => kinds(ask)?,
+        "read" => read(ask, p)?,
+        "panel" => panel(ask, p)?,
+        "press" => press(ask, p)?,
+        "drop" => drop(ask, p)?,
+        _ => .Unknown,
+    }
+}
+
+priv const LINES: [str; 7] = [
+    r#"add {"kind":"box","on":"take","area":[0.6,0.1,0.2,0.08]}: around a part of the picture of the clip "take": left, top, width, height in shares of it from 0 to 1. It goes along when that clip zooms or moves"#,
+    r#"add {"kind":"arrow","on":"take","area":[0.6,0.1,0.2,0.08],"from":"below"}: its tip is at that part; "point":[0.7,0.14] in place of "area" is one exact point"#,
+    r#"add {"kind":"star","x":300,"y":-500,"width":0.2}: in the frame, in pixels from its middle; "area" without "on" is a part of the frame"#,
+    r#"Also "start", "duration", "id", "color", "fill", "line" (how thick), "draw" (seconds in which it draws itself on), "hand":true for box, circle, arrow and underline drawn by hand"#,
+    r#"set {"clip":"shape-1","color":"yellow","line":12}: any of these but "kind", "start" and "duration""#,
+    r#"emoji {"emoji":"cat"}: a word or the sign itself, placed as a shape"#,
+    r#"The settings of one kind: kinds {"of":"star"}. They go on the same line"#,
+]
+
+/// What there is, a line each. With "of" the settings of one.
+priv fn kinds(ask: std.json.DocNode) -> feature.Reply fails { animation.Stop } {
+    let v = feature.Values.new()
+    if animation.field_text(ask, "of")? is .Some(name) {
+        let is_hand = name.starts_with("hand-")
+        let plain = if is_hand { name[5..].clone() } else { name.clone() }
+        let i = form_named(plain) ?? fail animation.stop("There is no shape \"${name}\". Send one of: ${form_names()}.")
+        if is_hand && FORMS[i].hand.is_empty() { fail animation.stop("\"${plain}\" is not drawn by hand. Send \"of\":\"${plain}\".") }
+        let lines: Vec<str> = []
+        if !is_hand { lines.push("${plain}: ${settings_said(FORMS[i].kind)}") }
+        if !FORMS[i].hand.is_empty() && FORMS[i].hand != FORMS[i].kind { lines.push("with \"hand\":true: ${settings_said(FORMS[i].hand)}") }
+        v.text("of", name)
+        return .Says { values: v.done(), text: std.text.join(lines, "\n") }
+    }
+    let lines: Vec<str> = [x.clone() for x in LINES]
+    lines.push("Shapes:")
+    for x in FORMS { lines.push("  ${x.name}: ${x.does}") }
+    lines.push("Emoji have ${SIGNS.len()} words, such as cat, fire, money, warning; any other as the sign.")
+    v.count("shapes", FORMS.len())
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+/// The shapes of the scene, or those that "clip" or "clips" name, with the settings that aren't as usual.
+priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let ids = if feature.has(ask, "clip") || feature.has(ask, "clips") { animation.clips_of(ask, s)? } else { shapes_in(s) }
+    let lines: Vec<str> = []
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let kind = kind_of(c) ?? fail animation.stop(no_shape(s, id))
+        let what = if c.content is .Sticker { sticker, .. } { "sticker ${sticker}" } else { kind.clone() }
+        let own: Vec<str> = []
+        for x in settings_for(kind) { if c.params.get_view(x.key) is .Some(set) { if set.to_owned() != x.rest { own.push("${said_key(x.key)} ${value_said(set.to_owned())}") } } }
+        let goes = if c.links.attached is .Some(a) { if a.to.is_empty() { "" } else { ", goes with ${a.to[0]}" } } else { "" }
+        lines.push("${id} ${what}, ${animation.sec(c.start)} to ${animation.sec(c.end())} s${goes}${if own.is_empty() { "" } else { ": ${std.text.join(own, ", ")}" }}")
+    }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, ids)
+    .Says { values: v.done(), text: if lines.is_empty() { "There are no shapes here." } else { std.text.join(lines, "\n") } }
+}

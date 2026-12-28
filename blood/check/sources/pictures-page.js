@@ -1,6 +1,7 @@
 // The page of the picture checks: asks for pictures and graphics as the player would, and says what came.
 
 import { flattened, Graphics } from "../../web/sources/graphics.js";
+import { Emoji } from "../../web/sources/emoji.js";
 import { Pictures } from "../../web/sources/pictures.js";
 
 const report = { ready: false, changes: 0 };
@@ -49,7 +50,7 @@ report.picture = async ({ kind = "media", name, seconds = null, exact = false, p
 /** A graphic: its picture, how often it was painted for 61 frames that show the same, and what is where. */
 report.graphic = async (c) => {
 	const values = c.settings;
-	const layer = { name: c.kind, width: c.width, height: c.height, look: { scaleX: c.look ?? 1, scaleY: c.look ?? 1 }, settings: { get: (name, otherwise) => (name in values ? values[name] : otherwise) } };
+	const layer = { name: c.kind, width: c.width, height: c.height, look: { scaleX: c.look?.[0] ?? c.look ?? 1, scaleY: c.look?.[1] ?? c.look ?? 1 }, settings: { get: (name, otherwise) => (name in values ? values[name] : otherwise) } };
 	const frame = { width: 1920, height: 1080 };
 	let source = graphics.source(layer, frame, c.scale ?? 1);
 	if (!source) return { none: true, notes: graphics.notes.map((n) => n.problem) };
@@ -80,6 +81,27 @@ report.graphic = async (c) => {
 		return [...data.subarray(at, at + 4)];
 	});
 	return { png: await png(source.image, width, height), width, height, size: [...source.size], pixels: q, again: graphics.painted - before, area: area / (q * (height / source.size[1])), edge, colors };
+};
+
+/** A sticker without a file, in a box: its picture, the box of its ink as shares, how many colours it has, how often it was painted. */
+report.emoji = async ({ name, width = 200, height = 200, look = 1, again = 20 }) => {
+	const emoji = new Emoji();
+	const layer = { name, width, height, look: { scaleX: look, scaleY: look } };
+	const source = emoji.source(layer, 1);
+	const notes = emoji.notes.map((n) => n.problem);
+	if (!source) return { none: true, draws: emoji.draws(name), notes };
+	for (let i = 0; i < again; i++) emoji.source(layer, 1);
+	const { width: w, height: h, data } = read(source.image);
+	let [left, top, right, bottom] = [w, h, -1, -1];
+	const colors = new Set();
+	for (let y = 0; y < h; y++)
+		for (let x = 0; x < w; x++) {
+			const at = (y * w + x) * 4;
+			if (data[at + 3] < 128) continue;
+			[left, right, top, bottom] = [Math.min(left, x), Math.max(right, x), Math.min(top, y), Math.max(bottom, y)];
+			colors.add(`${data[at] >> 5},${data[at + 1] >> 5},${data[at + 2] >> 5}`);
+		}
+	return { draws: emoji.draws(name), notes, width: w, height: h, size: [...source.size], ink: [left / w, top / h, (right + 1) / w, (bottom + 1) / h], colors: colors.size, painted: emoji.painted, png: await png(source.image, w, h) };
 };
 
 /**

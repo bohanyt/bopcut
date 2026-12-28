@@ -1,0 +1,86 @@
+/// Shapes that are there: another look, another place.
+namespace shapes
+
+priv const SET_FIELDS: [str; 2] = ["draw", "scene"]
+
+priv fn set_shapes(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let ids = animation.free_clips(ask, s)?
+    if feature.has(ask, "kind") || feature.has(ask, "hand") { fail animation.stop("A shape keeps its kind. Delete it and send shapes.add, or let it change into another with \"morphTo\" (rectangle, ellipse, polygon, star) and keyframes on \"morph\".") }
+    if feature.has(ask, "start") || feature.has(ask, "duration") { fail animation.stop("The times of a shape are those of its clip: send move or trim.") }
+    let moves = ["area", "point", "from", "x", "y", "width", "height", "turn"].any({ key => feature.has(ask, key) })
+    if feature.has(ask, "on") && !moves { fail animation.stop("Send \"area\" or \"point\" too: which part of that clip.") }
+    if moves && ids.len() != 1 { fail animation.stop("A place is for one shape. Send \"clip\".") }
+    let known: Vec<str> = [x.clone() for x in PLACE_FIELDS]
+    for x in SET_FIELDS { known.push(x.clone()) }
+    let new: Vec<project.Clip> = []
+    let notes: Vec<str> = []
+    let v = feature.Values.new()
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        let kind = kind_of(old) ?? fail animation.stop(no_shape(s, id))
+        let c = old.to_owned()
+        let set = dress(ask, kind, mut c.params, known)?
+        for key in set { if has_keys(old.to_owned(), key) { fail animation.stop("\"${key}\" has keyframes on \"${id}\", which show instead of its value. Send animation.set with \"set\":\"${key}\" and \"at\", or animation.clear first.") } }
+        let _ = draw_in(ask, mut c, kind)?
+        if moves {
+            let goal = moved(ask, p, s, mut c, kind, set, mut notes)?
+            if !s.is_3d() { v.json("box", share_said(goal, frame_of(p, s))) }
+        }
+        new.push(move c)
+    }
+    animation.put_clips(mut v, ids)
+    put_notes(mut v, notes)
+    animation.step(ask, p, "Set shape", timeline.edits_to(s, new), v)?
+}
+
+/// Puts the shape somewhere else, with all its keys, and answers where it is seen then.
+priv fn moved(ask: std.json.DocNode, p: project.Project, s: project.Scene, mut c: project.Clip, kind: str, set: Vec<str>, mut notes: Vec<str>) -> picture.Place fails { animation.Stop } {
+    let frame = frame_of(p, s)
+    let shorter = std.f64.min(frame.width, frame.height)
+    if c.links.attached is .Some(a) { if a.offset.is_some() { fail animation.stop("\"${c.id}\" stays by a point of a video. Send place.detach for it first.").told("This clip stays by a point of a video. Let it go first.", "Klip ini menempel pada titik di video. Lepaskan dulu.") } }
+    let on = on_of(ask, s)?
+    let goes_new = !on.is_empty()
+    if on == c.id { fail animation.stop("A shape can't be put on itself. Send another \"on\".") }
+    // Without "on" a part is one of the clip it goes with already.
+    if on.is_empty() && (feature.has(ask, "area") || feature.has(ask, "point")) { if c.links.attached is .Some(a) { if !a.to.is_empty() { on = a.to[0].clone() } } }
+    if s.clip(on) is .Some(holder) { if c.start >= holder.end() || c.end() <= holder.start { fail animation.stop("\"${on}\" and \"${c.id}\" never show at the same time.") } }
+    let at = moment_for(s, c, on)
+    let now = timeline.seen_at(s, timeline.stilled(c), at)
+    if std.f64.abs(now.scale_x) < 0.0001 || std.f64.abs(now.scale_y) < 0.0001 { fail animation.stop("\"${c.id}\" has no size at ${animation.sec(at)} s, as it grows or goes then. Send place.set with \"at\".") }
+    let body = Body { kind: kind.clone(), line: line_of(kind, c.params), outline: is_outline(kind, c.params), width: std.f64.abs(now.scale_x) * shorter, height: std.f64.abs(now.scale_y) * shorter, bend: .None }
+    if c.params.number("bend") is .Some(bend) { body.bend = .Some(if set.contains("bend") { bend } else { std.f64.abs(bend) }) }
+    let goal = goal_of(ask, p, s, on, at, body, frame, mut notes)?
+    // In the frame, what isn't sent stays.
+    let there = goal.at
+    if !feature.has(ask, "area") && !feature.has(ask, "point") {
+        there = picture.Place { x: if feature.has(ask, "x") { there.x } else { now.x }, y: if feature.has(ask, "y") { there.y } else { now.y }, turn: if feature.has(ask, "turn") { there.turn } else { now.turn }, ..there }
+        if s.is_3d() { there = picture.Place { z: now.z, turn_x: now.turn_x, turn_y: now.turn_y, ..there } }
+    }
+    if goal.bend is .Some(bend) { c.params.set("bend", .Number(bend)) }
+    let still = timeline.stilled(c)
+    if goes_new {
+        let to: Vec<str> = [on.clone()]
+        timeline.go_with(s, mut still, to.clone(), at) catch { why => fail animation.stopped(why, s) }
+        timeline.go_with(s, mut c, to, at) catch { why => fail animation.stopped(why, s) }
+    }
+    let own = timeline.own_at(s, still, at)
+    let next = timeline.own_for(s, still, at, there)
+    timeline.shift_own(mut c, s.is_3d(), own, next)
+    note_frame(s, c.id, there, frame, mut notes)
+    there
+}
+
+priv fn no_shape(s: project.Scene, id: str) -> str {
+    let what = if s.clip(id) is .Some(c) { "\"${id}\" is a ${c.content.kind()} and not a shape." } else { "There is no clip \"${id}\"." }
+    let ids = shapes_in(s)
+    if ids.is_empty() { return "${what} There are none yet: send shapes.add." }
+    "${what} Send one of: ${std.text.join(ids, ", ")}."
+}
+
+/// The first shapes and stickers of the scene.
+priv fn shapes_in(s: project.Scene) -> Vec<str> {
+    let out: Vec<str> = []
+    for at in s.clips_where({ c => kind_of(c).is_some() }) { if s.clip_at(at) is .Some(c) { if out.len() < 12 { out.push(c.id.clone()) } } }
+    out
+}

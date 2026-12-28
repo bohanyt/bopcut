@@ -1,0 +1,20 @@
+/// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, and runs.
+namespace shapes
+
+priv const GUIDE: [str; 5] = [
+    r#"{"do":"shapes.add","kind":"box","on":"take","area":[0.6,0.1,0.2,0.08],"start":2,"duration":3}"#,
+    r#"{"do":"shapes.add","kind":"arrow","on":"take","area":[0.6,0.1,0.2,0.08],"hand":true,"start":2,"duration":3}"#,
+    r#"{"do":"shapes.add","kind":"box","area":[0.2,0.2,0.3,0.2],"id":"mark"}"#,
+    r#"{"do":"shapes.set","clip":"mark","color":"yellow","line":12}"#,
+    r#"{"do":"shapes.emoji","emoji":"fire","x":300,"y":-400,"width":0.2,"start":1,"duration":1.5}"#,
+]
+
+test "every line of the guides runs" {
+    let c = alone()
+    for line in GUIDE {
+        let name = if line.contains("shapes.add") { "add" } else if line.contains("shapes.set") { "set" } else { "emoji" }
+        assert send(mut c, name, line).starts_with(r#"{"clip":"#)
+    }
+    // The box and the arrow are at the same thing: the tip is below it.
+    assert box_said(c, "shape-1", 2.0) == "108 -243 324 -194" && ends_said(c, "shape-2", 2.0).ends_with(" 216 -177")
+}

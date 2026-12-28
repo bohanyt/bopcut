@@ -132,6 +132,30 @@ try {
 	t.check(bowed.parts[0] > 20 * bowed.parts[1] && sunk.parts[1] > 20 * sunk.parts[0], "an arrow bows toward the top, and the other way below 0", JSON.stringify([bowed.parts, sunk.parts].map((p) => p.map(Math.round))));
 	const half = (await moving({ ...base, kind: "hand-brackets", duration: 3, times: [2], settings: { sides: "left" }, parts: [[-1, -1, 0.5, 2], [0.5, -1, 2, 2]] })).out[0];
 	t.check(half.parts[0] > 1000 && half.parts[1] === 0, "a bracket on one side only");
+	const emoji = (what) => tab.evaluate((x) => window.check.emoji(x), what);
+	const signs = { cat: "emoji:\u{1F431}", number: "emoji:1f525", heart: "emoji:\u2764", worker: "emoji:1f468-200d-1f4bb", flag: "flags:id" };
+	const inks = {};
+	for (const [name, id] of Object.entries(signs)) {
+		const out = await emoji({ name: id });
+		if (out.png) keep("graphics", `emoji-${name}.png`, out.png);
+		const [left, top, right, bottom] = out.ink ?? [1, 1, 0, 0];
+		inks[name] = out;
+		// Whole, in the middle, and as large as its box lets it be.
+		const fits = Math.max(right - left, bottom - top) > 0.95 && Math.abs(left + right - 1) < 0.04 && Math.abs(top + bottom - 1) < 0.04;
+		t.check(!out.none && fits && out.colors > 1 && out.painted === 1 && out.notes.length === 0, `the emoji "${id}" fills its box, in colour, and is painted once`, JSON.stringify({ ...out, png: undefined }));
+	}
+	const large = await emoji({ name: signs.cat, look: 4 });
+	t.check(large.width >= 800 && large.size[0] === 200, "an emoji four times as large is painted with as many pixels", `${large.width} pixels`);
+	const wide = await emoji({ name: signs.cat, width: 300, height: 100 });
+	t.check(wide.ink[3] - wide.ink[1] > 0.95 && Math.abs(wide.ink[2] - wide.ink[0] - 1 / 3) < 0.05, "in a wide box an emoji keeps its shape", JSON.stringify(wide.ink));
+	const round = await emoji({ name: "shapes:circle" });
+	t.check(!round.none && round.colors === 1 && round.ink.join() === "0,0,1,1", "a plain shape needs no file", JSON.stringify({ ...round, png: undefined }));
+	const odd = await emoji({ name: "emoji:\u{1FAFF}" });
+	t.check(odd.none && odd.notes.length === 1 && odd.notes[0].includes("no picture of"), "a sign the font does not have is left out and told", JSON.stringify(odd));
+	const other = await emoji({ name: "noto:cat-face" });
+	const lacking = await ask({ kind: "sticker", name: "noto:cat-face" });
+	t.check(!other.draws && lacking.none && lacking.notes.length === 1, "a sticker whose picture nobody has is no emoji, and is told", JSON.stringify([other, lacking]));
+
 	const unknown = await tab.evaluate(() => window.check.unknown());
 	t.check(unknown.none && unknown.notes.length === 1, "a kind that is not painted yet is left out and named once", unknown.notes.join(" "));
 } catch (e) {
