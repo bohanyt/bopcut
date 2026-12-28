@@ -182,6 +182,7 @@ The project's text has no place for the data of a package, and the module reads 
 | `fetched` | `"fetched"`: the sound that `"source"` and `"ref"` name, brought into the project's files: `{"id","name","length","credit"}`. Always the server's own, and it takes time |
 | `places` | `"places"`: where the files of the clips in `"clips"` belong beside each other, by what they heard. It takes time |
 | `before` | `"before"`: the words the file in `"media"` has already, when `"heard"` comes with the call. Always the server's own |
+| `heard` | `"heard"`: the seconds that were listened to, by the id of the file, also of one in which nobody speaks: `{"take-1":[[0,60]]}`. A file with words that is not in it was heard as a whole |
 | `spoken` | `"words"`: the words of every file that has some, by its id: `{"take-1":[["so",0.5,0.8]]}` |
 | `versions` | `"versions"`: the earlier versions of the project, `[{"id","at","kind","label","seconds","clips","draft"}]` |
 | `version` | not a field: the text of the project as it was in the version the caller names (`"version":"v3"`) follows the first line, or `{"from":…,"to":…}` with two of them. The server takes those names out of the line |

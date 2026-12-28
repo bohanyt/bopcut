@@ -29,6 +29,7 @@
 //   places   where the files of the clips in "clips" belong beside each other, by what they heard:
 //            {"cam":{"at":0,"sure":true},"mic":{"why":"no-sound"}}, in seconds (places.js)
 //   before   the words the file that "media" names has already, when "heard" says that these are of a part
+//   heard    {"take-1":[[0,60]]}: the seconds that were listened to, of the files not heard as a whole
 //   spoken   the words of every file that has some, as "words": {"take-1":[["so",0.5,0.8]]}
 //
 // The server puts them into the first line of the call (agents.js), so they are part of the call the
@@ -39,7 +40,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before"];
+export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard"];
 
 /** The lines of one file, as `[[message, things]]`. */
 export function wantsOf(text, where = "wants.txt") {

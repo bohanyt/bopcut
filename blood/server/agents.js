@@ -933,7 +933,7 @@ export class Agents {
 		if (things.has("now")) filled.now = this.now();
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
-		const needsBin = ["before", "gone", "facts", "file", "files", "media", "opened", "spoken", "words"].some((thing) => things.has(thing));
+		const needsBin = ["before", "gone", "facts", "file", "files", "heard", "media", "opened", "spoken", "words"].some((thing) => things.has(thing));
 		const bin = needsBin ? (this.outside.kept(project, "media") ?? {}) : {};
 		if (things.has("versions")) filled.versions = this.versions.list(project);
 		let body;
@@ -976,6 +976,7 @@ export class Agents {
 			}
 			filled.words = spoken;
 		}
+		if (things.has("heard")) filled.heard = Object.fromEntries((bin.files ?? []).filter((one) => one.heard).map((one) => [one.id, one.heard]));
 		if (things.has("files")) filled.files = (bin.files ?? []).filter((one) => one.width > 0 && one.height > 0).map(({ id, width, height }) => ({ id, width, height }));
 		const lacks = things.has("words") && sent.words === undefined;
 		if (things.has("facts") || things.has("file") || lacks) {
@@ -998,7 +999,7 @@ export class Agents {
 				const words = this.outside.words(project, id);
 				if (!words && file?.heard) return { why: `Nobody speaks in what was heard of "${id}", ${file.heard.map((part) => part.join("-")).join(", ")} s.` };
 				if (!words)
-					return { why: `The file "${id}" has no words yet. Send them once with {"do":"media.words","media":"${id}","words":[{"text":"so","start":0.5,"end":0.8}]}, then send this again.` };
+					return { why: `The file "${id}" has no words yet. Send them once with {"do":"media.words","media":"${id}","words":[{"text":"so","start":0.5,"end":0.8}]}${this.wants.of("text.hear").size ? ", or send text.hear and the open editor hears it" : ""}, then send this again.` };
 				filled.words = words;
 			}
 		}
