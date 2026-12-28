@@ -3,6 +3,7 @@
 namespace looks
 
 /// One moment of the way. `joins`: the box comes here in a straight line from the moment before; without it it jumps.
+@derive(Copy)
 priv struct Mark { time: tempo.Time, x: f64, y: f64, size: f64, is_seen: bool, is_on: bool, joins: bool }
 
 /// A time without the thing that is shorter than this is crossed in a straight line.
@@ -68,7 +69,7 @@ priv fn pace_out(way: Vec<Mark>, at: u64, onward: bool, width: f64, height: f64)
     let across = (way[at].x - way[other].x) / seconds
     let down = (way[at].y - way[other].y) / seconds
     let side = if onward { 1.0 } else { -1.0 }
-    let m = way[at].clone()
+    let m = way[at]
     let left = m.x - width / 2.0 <= EDGE && across * side < -LEAVES
     let right = m.x + width / 2.0 >= 1.0 - EDGE && across * side > LEAVES
     let above = m.y - height / 2.0 <= EDGE && down * side < -LEAVES
@@ -91,8 +92,8 @@ priv fn bridge(mut way: Vec<Mark>, width: f64, height: f64) -> Vec<(tempo.Time, 
         }
         let end = i
         while end < way.len() && !way[end].is_seen { end += 1 }
-        let last: Option<Mark> = if i > 0 { .Some(way[i - 1].clone()) } else { .None }
-        let next: Option<Mark> = if end < way.len() { .Some(way[end].clone()) } else { .None }
+        let last: Option<Mark> = if i > 0 { .Some(way[i - 1]) } else { .None }
+        let next: Option<Mark> = if end < way.len() { .Some(way[end]) } else { .None }
         if last is .Some(a) && next is .Some(b) && b.time.sub(a.time).to_seconds() < BLINK {
             for k in i..end {
                 let share = way[k].time.sub(a.time).to_seconds() / b.time.sub(a.time).to_seconds()
@@ -130,7 +131,7 @@ priv fn bridge(mut way: Vec<Mark>, width: f64, height: f64) -> Vec<(tempo.Time, 
                 }
             }
             // It waits. When it went out, or wasn't in yet, there is nothing to cover.
-            let rest = if k > 0 { way[k - 1].clone() } else if next is .Some(b) { b.clone() } else { way[k].clone() }
+            let rest = if k > 0 { way[k - 1] } else if next is .Some(b) { b } else { way[k] }
             way[k].x = rest.x
             way[k].y = rest.y
             way[k].is_on = !(leaves.is_some() || (last.is_none() && comes.is_some()))

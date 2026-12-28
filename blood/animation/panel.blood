@@ -55,7 +55,10 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         loop_parts(mut sheet, s, ids)
     }
     key_parts(mut sheet, p, s, ids, at)
-    if all_shown { shake_parts(mut sheet, s, ids) }
+    if all_shown {
+        shake_parts(mut sheet, s, ids)
+        held_parts(mut sheet, s, ids)
+    }
     more_keys(mut sheet, p, s, ids, at)
     if all_shown { follow_parts(mut sheet, s, ids) }
     sheet.fold_ends()

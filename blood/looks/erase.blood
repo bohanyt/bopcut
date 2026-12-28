@@ -11,6 +11,7 @@ priv const NARROWEST: f64 = 0.01
 priv const SPARE: f64 = 0.003
 
 /// A box by its middle, in shares of the whole picture of the clip.
+@derive(Copy)
 priv struct Area { x: f64, y: f64, width: f64, height: f64 }
 
 /// The numbers "left, top, width, height" as a box within the picture. None when they are no box.

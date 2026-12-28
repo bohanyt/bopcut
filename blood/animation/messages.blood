@@ -27,6 +27,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "stop" => stop_moving(ask, p)?,
         "bake" => bake(ask, p)?,
         "shake" => shake(ask, p)?,
+        "held" => hold(ask, p)?,
         "blur" => blur(ask, p)?,
         "zoom" => zoom(ask, p)?,
         "panel" => panel(ask, p)?,
@@ -36,7 +37,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
     }
 }
 
-priv const LINES: [str; 20] = [
+priv const LINES: [str; 21] = [
     r#"keys {"clip":"a1","set":"x","keys":[[0,-500,"ease-out"],[0.5,0]]}: keyframes as [seconds, value, curve to the next]; "replace":true takes the old ones away first"#,
     r#"keys {"clip":"t1","set":"content","keys":[[0,"3"],[1,"2"],[2,"1"]]}: the words of a text, or a switch as true or false, from that second on"#,
     r#"set {"clip":"a1","set":"opacity","value":0.5}: a value; with keyframes, "at" says for which second"#,
@@ -52,6 +53,7 @@ priv const LINES: [str; 20] = [
     r#"follow {"clip":"b2","set":"x","to":"b1","delay":0.1}: a setting goes as that of another clip; for a whole clip there is place.attach"#,
     r#"stop {"clip":"a1","set":"y"}: ends sway, wiggle, loop, spring and follow; bake turns them into keyframes"#,
     r#"shake {"clip":"a1","at":1.2}: a hit; "kind":"hand-held" shakes softly all the time; "kind":"off" ends it"#,
+    r#"held {"clip":"a1","like":"walk","strength":0.8}: as if somebody filmed it: calm, walk, run, jolt with "at", or none"#,
     r#"blur {"clip":"a1"}: motion blur on what moves fast; "on":false ends it"#,
     r#"zoom {"clip":"a1","from":3,"seconds":2,"amount":150,"ease":0.5}: goes closer on one clip in its place, "x" and "y" (0 to 100) are the point; without "clip" on everything under the texts"#,
     r#"read {"clip":"a1"}: what moves on a clip"#,

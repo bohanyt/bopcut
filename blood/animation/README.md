@@ -20,6 +20,7 @@ How things move. Each message works on one `"clip"` or on a list of `"clips"`, a
 | `animation.stop`, `animation.bake` | Ends what moves by itself, or turns it into keyframes; `set` |
 | `animation.shake` | `kind` (`hit`, `hand-held`, `off`), `at`, `intensity`, `frequency`, `rotation`, `seconds`, `seed` |
 | `animation.blur` | `on`; `shutter` for the project, a person's |
+| `animation.held` | `like` (`calm`, `walk`, `run`, `jolt`, `none`), `strength` from 0 to 2, `smooth` from 0 to 1, and for a jolt `at`, a second of the clip. The cameras of a 3D scene have `model.camera` for that |
 | `animation.zoom` | `clip`, `from` and `seconds` of the timeline, or both: one clip, everything below the texts, or one clip for a while in its own place; `amount` in percent, `x`, `y` in percent of the frame, `ease` in seconds; `off` |
 
 Settings go by short names (`x`, `y`, `scale`, `turn`, `opacity`, `volume`, `shake`), by those of the file (`transform.positionX`), and by the kind of an effect or a mask (`effects.blur.intensity`, `masks.rectangle.centerX`). A text or a switch (`content`, `background.enabled`) has keys too: each value holds until the next one. It takes no curve, sway, wiggle, loop, spring or follow. The choices of a shape don't move.
@@ -41,6 +42,7 @@ Other packages use what is `pub` here: `with_follows` has to see the edits of ev
 | Size, place, turn, opacity, and behind "more" the clip's own settings | `set`, or a keyframe at the playhead when it has some; the mark adds or takes one | keyframes at the playhead; a size keeps its proportion |
 | Previous and next keyframe | Answers `"at"` in ticks: the page puts the playhead there | keyframes at the playhead |
 | Curve, repeat, remove all keyframes | `ease`, `loop`, `clear` | keyframes at the playhead |
+| Filmed by hand, how much it moves | `held` | filmed by hand in the tab |
 | Shake at the playhead, one more, strength, speed | `shake` | shakes at the playhead |
 | Motion blur, go along with a clip, with what, how much later | `blur`, `follow` with `keep` | a clip goes along with another one |
 | Nothing selected, locked, a sound | | the settings show what the selected clip can; a locked clip says so |
@@ -79,6 +81,7 @@ Other packages use what is `pub` here: `with_follows` has to see the edits of ev
 | Rules as keyframes | rules become keyframes that play the same; a jump that loops back and forth |
 | Follow: delay, amount, offset, chains, step, keep, circles, both parts of a split | the tests that begin with "a setting follows", "a list of clips follows", "keep", "stop leaves", "nothing follows itself", "after a split" |
 | In and out animations, lengths, a clip too short for both | a clip comes and goes; animations for texts only; the names and lengths |
+| A clip that is filmed by hand | a clip is held by hand |
 | Camera shake | a hit shakes and is gone |
 | Motion blur | motion blur is a switch on clips |
 | Zoom to a point | a zoom to a point |

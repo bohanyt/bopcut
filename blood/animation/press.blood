@@ -209,6 +209,30 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
             t.send("shake", v)?
             return t.done("Shake")
         }
+        "held" => {
+            // "As in a video" is only there to show what it has.
+            if value == "video" { return t.done("Held by hand") }
+            for id in ids {
+                let c = s.clip(id) ?? continue
+                if held_now(c) == value { continue }
+                let one = for_clips(s, [id.clone()])
+                one.text("like", value)
+                if value == "jolt" { one.json("at", exact((here(c, at) ?? fail sheet.stop("Put the playhead over the clip.", "Taruh playhead di atas klipnya.")).to_seconds())) }
+                t.send("held", one)?
+            }
+            return t.done("Held by hand")
+        }
+        "heldFar" => {
+            let x = std.f64.clamp(sheet.typed_number(value, HELD_STRENGTH.scale)?, 0.0, 2.0)
+            for id in ids {
+                let c = s.clip(id) ?? continue
+                if held_now(c) == "none" { continue }
+                let one = for_clips(s, [id.clone()])
+                one.json("strength", exact(x))
+                t.send("held", one)?
+            }
+            return t.done("Held by hand")
+        }
         "shakeFar" | "shakeOften" => {
             for id in ids {
                 let c = s.clip(id) ?? continue
