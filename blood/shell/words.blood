@@ -67,6 +67,7 @@ pub fn table() -> Vec<Word> {
         word("No sound", "Tanpa suara"), word("Missing", "Tidak ada")
         // What is selected, and the dialog.
         word("Note text", "Teks catatan"), word("Open again", "Buka lagi"), word("Done", "Selesai"), word("Clip name", "Nama klip")
+        word("Keep", "Pakai"), word("Reject", "Tolak"), word("1 edit to check", "1 editan perlu dicek"), word("{1} edits to check", "{1} editan perlu dicek")
         word("Click a clip to select it", "Klik klip untuk memilihnya")
         word("Drop a project file, or a video, picture or sound", "Taruh file proyek, video, gambar, atau suara")
         word("Track name", "Nama trek"), word("Cancel", "Batal"), word("{1} clips selected", "{1} klip dipilih")

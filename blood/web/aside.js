@@ -4,6 +4,15 @@ import { onFrame } from "./bridge.js";
 
 const rooms = [];
 
+/** The corner where what goes on by itself stands, one thing above the other. */
+export function corner() {
+	const there = document.getElementById("asides");
+	if (there) return there;
+	const made = Object.assign(document.createElement("div"), { id: "asides" });
+	document.body.append(made);
+	return made;
+}
+
 /** `name()` is what the button is called. Answers `{ element, open(), small(), close(), progress(share) }`. */
 export function makeRoom(id, name) {
 	const element = Object.assign(document.createElement("div"), { id, className: "aside", hidden: true });
@@ -11,10 +20,8 @@ export function makeRoom(id, name) {
 	const words = document.createElement("span");
 	const back = Object.assign(document.createElement("button"), { type: "button", id: `${id}-small`, className: "aside-small", hidden: true });
 	back.append(words, line);
-	let edge = document.getElementById("asides");
-	if (!edge) document.body.append((edge = Object.assign(document.createElement("div"), { id: "asides" })));
 	document.body.append(element);
-	edge.append(back);
+	corner().append(back);
 	const show = (large, small) => {
 		element.hidden = !large;
 		back.hidden = !small;

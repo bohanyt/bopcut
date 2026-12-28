@@ -10,7 +10,9 @@ import { chrome, inject, keepSettings, onFrame, send, wake } from "./bridge.js";
 import { exportDialog } from "./export.js";
 import { setKeys, toEditor, typesIn } from "./keys.js";
 import { levels } from "./levels.js";
+import { awayCard } from "./away.js";
 import { likeDialog } from "./like.js";
+import { clipsCopied } from "./links.js";
 import { media } from "./media.js";
 import { drawOver } from "./over.js";
 import { showOverlays } from "./overlays.js";
@@ -21,6 +23,7 @@ import { rulesDialog } from "./rules.js";
 import { storageDialog } from "./storage.js";
 import { smallCard } from "./small.js";
 import { versionsDialog } from "./versions.js";
+import { answerEdit, waitingCard } from "./waiting.js";
 import { lookInFolders } from "./folders.js";
 import { tileMenus } from "./tile-menu.js";
 import { sign } from "./signs.js";
@@ -109,7 +112,11 @@ export function showPageChrome(surface, player, recordKey) {
 	tileMenus(inBin);
 	const showNews = newsIn(news);
 	const handles = showHandles(surface, player);
-	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions: versionsDialog(surface), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name), effects: showTrackEffects });
+	const versions = versionsDialog(surface);
+	const waits = waitingCard(surface);
+	awayCard(surface, versions);
+	const answers = (keep) => (scene, ...note) => answerEdit(keep, scene, note.join(" "));
+	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions, waiting: waits.open, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name), effects: showTrackEffects });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);
@@ -145,6 +152,7 @@ export function showPageChrome(surface, player, recordKey) {
 		showDetails(laid.details);
 		showMenu(laid);
 		showDialog(laid);
+		waits.show(laid.staged);
 		showOver(laid);
 		// A command asked for a field, for example Rename.
 		if (asked !== null && laid.asked !== asked) {
@@ -231,7 +239,7 @@ export function showPageChrome(surface, player, recordKey) {
 /** Every text the page laid out, for the checks: `{ text, x, y, w, h, page }` like a text of a frame. */
 export function pageTexts() {
 	const found = document.querySelectorAll(
-		":is(.room, #bar, #path, #menu, #dialog, #like, #keys, #projects, #export, #rules, #storage, #small) :is(.label, .text, .side, .mark, .name, h2), #note",
+		":is(.room, #bar, #path, #menu, #dialog, #like, #keys, #projects, #export, #rules, #storage, #links, #small, #away, #waiting) :is(.label, .text, .side, .mark, .name, h2), #note",
 	);
 	return [...found]
 		.filter((element) => element.textContent && element.getClientRects().length)

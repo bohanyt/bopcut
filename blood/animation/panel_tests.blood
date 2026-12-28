@@ -133,6 +133,24 @@ test "a clip goes along with another one from where it is" {
     assert pressed(mut c, r#""dot""#, 0, "blur").starts_with("ok") && shown(c, asked(r#""dot""#, 0, "")).contains("|switch blur=on|")
 }
 
+test "what moves by itself becomes keyframes by a press" {
+    let c = project.Client.alone(film())
+    assert !shown(c, asked(r#""box""#, 0, "")).contains("button bake=")
+    assert wrote(mut c, r#""box""#, 0, "loop", "float") == "ok Loop" && shown(c, asked(r#""box","dot""#, 0, "")).contains("|button bake=|text keys")
+    let was = at(c, "box", "y", 1.0)
+    assert pressed(mut c, r#""box","dot""#, 0, "bake").starts_with("ok") && count(c, "box", "y") >= 2 && (at(c, "box", "y", 1.0) - was).abs() < 1.0
+    let parts = shown(c, asked(r#""box""#, 0, ""))
+    assert parts.contains("|choice loop=none|text keys") && !parts.contains("button bake=")
+    // One that goes along with another clip keeps the way it went.
+    let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","keys":[[0,0],[4,400]]}"#)
+    assert wrote(mut c, r#""dot""#, 240000, "follow", "box") == "ok Follow" && shown(c, asked(r#""dot""#, 240000, "")).contains("|button bake=|")
+    assert pressed(mut c, r#""dot""#, 240000, "bake").starts_with("ok") && near(at(c, "dot", "x", 2.0), 100.0)
+    let after = shown(c, asked(r#""dot""#, 240000, ""))
+    assert after.contains("|choice follow=none|") && !after.contains("button bake=")
+    // A shake is no movement of its own here.
+    assert wrote(mut c, r#""hook""#, 180000, "shake", "hit") == "ok Shake" && !shown(c, asked(r#""hook""#, 180000, "")).contains("button bake=")
+}
+
 /// The first press or value of these that a person is refused in the words of an agent, or "".
 priv fn odd_words(c: project.Client, clips: Vec<str>, keys: Vec<(str, str)>, times: Vec<u64>) -> str {
     for id in clips {

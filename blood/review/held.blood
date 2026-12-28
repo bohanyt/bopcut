@@ -22,6 +22,44 @@ pub fn holder_of(s: project.Scene, clip: str) -> Option<str> {
     .None
 }
 
+/// An edit that waits for the person's answer, for a list of them: its note, what that says, and the part of the
+/// scene to look at, in ticks.
+@derive(Eq, Show, std.Json)
+pub struct Waiting { pub scene: str, pub note: str, pub text: str, pub from: i64, pub to: i64 }
+
+/// The edits that wait for the person, scene by scene. A note about one frame that names no clips is about the cut
+/// there: a little before and after it.
+pub fn waiting(p: project.Project) -> Vec<Waiting> {
+    let out: Vec<Waiting> = []
+    let around = tempo.Time.seconds(2.0)
+    for s in p.scenes {
+        for n in s.notes {
+            if !is_open(n) { continue }
+            let from = n.time
+            let to = end_of(n)
+            if n.duration.is_none() {
+                let named = false
+                if n.clips is .Some(ids) {
+                    for id in ids {
+                        if s.clip(id) is .Some(c) {
+                            from = if named { from.min(c.start) } else { c.start }
+                            to = if named { to.max(c.end()) } else { c.end() }
+                            named = true
+                        }
+                    }
+                }
+                if !named {
+                    from = n.time.sub(around).max(tempo.Time.ZERO)
+                    to = n.time.add(around)
+                }
+            }
+            let text = if n.text is .Some(words) { words.trim().clone() } else { "" }
+            out.push(Waiting { scene: s.id.clone(), note: n.key.clone(), text, from: from.ticks, to: to.ticks })
+        }
+    }
+    out
+}
+
 /// Whether any edit waits for the person.
 pub fn any_held(p: project.Project) -> bool { p.scenes.any({ s => s.notes.any({ n => is_open(n) }) }) }
 

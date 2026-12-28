@@ -83,6 +83,8 @@ priv fn Editor.header_parts(s: Editor) -> Vec<Part> {
     out.push(Part { kind: "button", key: "menu", label: s.t("Project"), side: "", on: true, sign: "menu" })
     out.push(text_part("name", s.work.project.metadata.name, "plain"))
     out.push(space_part("room"))
+    let waits = review.waiting(s.work.project).len()
+    if waits > 0 { out.push(press_part("waiting", if waits == 1 { s.t("1 edit to check") } else { s.fill("{1} edits to check", "$waits") }, true)) }
     out.push(Part { kind: "button", key: "lang", label: s.settings.tongue.mark(), side: "", on: true, says: s.t("Language") })
     out.push(Part { kind: "button", key: "gear", label: s.t("Settings"), side: "", on: true, sign: "gear" })
     out.push(Part { kind: "button", key: "export", label: s.t("Export"), side: "", on: s.length > 0 })
@@ -124,6 +126,7 @@ fn Editor.frame_msg(s: Editor, part: str, key: str) -> Option<Msg> {
     }
     match key {
         "menu" => .Some(Msg.OpenProject)
+        "waiting" => .Some(Msg.Choose(Command.Waiting))
         "gear" => .Some(Msg.OpenGear)
         "lang" => .Some(Msg.Choose(Command.OtherLanguage))
         "export" if s.length > 0 => .Some(Msg.Choose(Command.Export))

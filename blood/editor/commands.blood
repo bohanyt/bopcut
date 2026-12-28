@@ -40,6 +40,8 @@ pub enum Command {
     SaveFrame
     /// Records a voice: opens the microphone, starts, stops.
     Record
+    /// The list of the edits that wait for the person, and the answer to the one whose note is selected.
+    Waiting, Answer { keep: bool }
 }
 
 /// How much of the preview's pixels are drawn. Automatic goes down only while the film plays too slowly. A setting of
@@ -205,7 +207,8 @@ fn Editor.choose(mut s: Editor, c: Command) {
         // From the menu of a clip it is about that clip.
         .Split => s.split(!clip.is_empty())
         .Cut => s.cut()
-        .Copy => { let _ = s.take_along() }
+        // What was copied elsewhere before is not what is pasted next.
+        .Copy => { if s.take_along() { s.ask_page("copied") } }
         .Paste => s.paste()
         .PasteSettings => s.ask_settings()
         .Duplicate => s.duplicate()
@@ -270,6 +273,12 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Storage => s.ask_page("storage")
         .Quality { of } => { s.quality = of; s.ask_page("quality ${of.key()}") }
         .SaveFrame => s.ask_page("frame")
+        .Waiting => s.ask_page("waiting")
+        .Answer { keep } => {
+            let note = s.noted.clone() ?? return
+            let scene = s.scene().id.clone()
+            s.ask_page("${if keep { "keep" } else { "reject" }} $scene $note")
+        }
         .Record => {
             // What the recorder does stands there.
             s.tab = "sound"
