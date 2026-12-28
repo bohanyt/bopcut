@@ -56,8 +56,11 @@ At scale 1 a file is as large as fits in the frame. "fill":true covers the frame
 [no animation] A zoom or a move over time has no operation yet.
 {"do":"transform","clip":"take","scale":1.2,"y":-160}
 == undo
-Takes your last step back. "redo" does it again. Send each alone, not in a list with "one".
+Takes your last step back, and says what it was and which one is next. "redo" does it again.
+"steps":3 takes the last three. "step":4 takes only that one and leaves the later ones; it is refused when a later one changed the same. "list":true shows your steps with their numbers.
+Send each alone, not in a list with "one".
 {"do":"undo"}
+{"do":"undo","list":true}
 == over
 What a person changed on a clip is theirs: an operation that would change it is refused, and names it. Send the same with "over":true only when the person asked for the change.
 == more

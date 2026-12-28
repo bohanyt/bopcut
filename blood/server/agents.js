@@ -476,7 +476,7 @@ export class Agents {
 			ok: !failed,
 			...(id && { project: id }),
 			done: results.filter((result) => result.ok).length,
-			results: results.map(({ seq, unkept, ...result }) => result),
+			results: results.map(({ seq, unkept, back, ...result }) => result),
 			text: lines.join("\n"),
 		};
 	}
@@ -592,6 +592,11 @@ export class Agents {
 				const answered = await this.#answered(place);
 				late = answered.late;
 				if (!answered.refused) break;
+				if (result.back) {
+					// Several steps may be half back: what is done now has to be seen before anything else.
+					result = no(`This was refused: ${answered.refused.why}. {"do":"undo","list":true} shows which steps are done now.`, { do: result.do });
+					break;
+				}
 				if (attempt >= this.tries) {
 					result = byLog(answered.refused, result.do);
 					break;
@@ -960,6 +965,52 @@ export class Agents {
 		}
 	}
 
+	/**
+	 * `undo` and `redo` of an agent's own steps: the last one, several with "steps", or for undo one out of
+	 * the middle with "step". The answer says what was taken back and what comes next.
+	 */
+	#back(seat, name, fields) {
+		const undo = name === "undo";
+		const known = undo ? ["step", "steps", "list"] : ["steps"];
+		const other = Object.keys(fields).find((key) => !known.includes(key));
+		if (other) return no(`"${other.slice(0, 40)}" means nothing here. ${undo ? 'undo takes "step":4 for one step, "steps":3 for the last three, or "list":true to see them.' : 'redo takes "steps":3 for three.'}`, { do: name });
+		const past = () => {
+			const { done = [], undone = [] } = seat.host.past?.() ?? {};
+			return undo ? done : undone;
+		};
+		const shown = ({ step, label, about }) => `${step} ${JSON.stringify(label)}${about.length ? `: ${some(about, 4)}` : ""}`;
+		const before = past();
+		if (fields.list === true || fields.list === "true") {
+			return { ok: true, do: name, got: {}, text: before.length ? before.map(shown).join("\n") : "You have no step to take back." };
+		}
+		const number = (key) => (fields[key] === undefined ? null : Number(fields[key]));
+		const [step, steps] = [number("step"), number("steps")];
+		if (step !== null && steps !== null) return no('Send "step" for one step, or "steps" for how many of the last. Not both.', { do: name });
+		if (step !== null && !(Number.isInteger(step) && step > 0)) return no('"step" is the number of one step, as {"do":"undo","list":true} shows it.', { do: name });
+		if (steps !== null && !(Number.isInteger(steps) && steps > 0)) return no(`"steps" is how many steps to ${name}, as "steps":3.`, { do: name });
+		if (!before.length) return no(`There is nothing to ${name}.`, { do: name });
+		if (step !== null && !before.some((one) => one.step === step)) return no(`You have no step ${step} to take back. You have: ${some(before.map(shown), 5)}.`, { do: name });
+		if (steps > before.length) return no(`There ${before.length === 1 ? "is only 1 step" : `are only ${before.length} steps`} to ${name}.`, { do: name });
+		const taken = [];
+		let seq;
+		for (let i = 0; i < (steps ?? 1); i += 1) {
+			const it = step === null ? past()[0] : before.find((one) => one.step === step);
+			const answer = undo ? seat.undo(undefined, step ?? undefined) : seat.redo();
+			if (!answer.ok || !answer.seq) {
+				// All of them or none.
+				for (let j = 0; j < i; j += 1) undo ? seat.redo() : seat.undo();
+				const by = answer.later ? `your step ${shown(answer.later)} changed the same later. Take that one back first, or leave this one` : `${answer.why ?? "nothing is there"}: somebody changed it since. Leave it as it is`;
+				return no(`Step ${shown(it)} can't be ${undo ? "taken back" : "done again"}: ${by}.${i ? " None of the others was either." : ""}`, { do: name });
+			}
+			taken.push(it);
+			seq = answer.seq;
+		}
+		const next = past()[0];
+		const word = undo ? "Took back" : "Did again";
+		const text = `${word} ${taken.map(shown).join("; ")}.\n${next ? `The next ${name} ${undo ? "takes" : "does"} ${shown(next)}.` : `Nothing is left to ${name}.`}`;
+		return { ok: true, do: name, seq, got: {}, text, back: true };
+	}
+
 	/** One operation at a seat: `{ ok, do, seq, got, text }`, or `{ ok: false, do, why }`. */
 	#send(seat, project, op, inOne) {
 		if (!op || typeof op !== "object" || Array.isArray(op) || typeof op.do !== "string" || !op.do)
@@ -970,10 +1021,7 @@ export class Agents {
 		const name = asked.replaceAll("-", "_");
 		if (name === "undo" || name === "redo") {
 			if (inOne) return no(`"${name}" can't be in a list with "one". Send it alone.`, { do: name });
-			const answer = name === "undo" ? seat.undo() : seat.redo();
-			if (!answer.ok) return no(`The editor refused this (${answer.why}): somebody changed it since. Leave it as it is.`, { do: name });
-			if (!answer.seq) return no(`There is nothing to ${name}.`, { do: name });
-			return { ok: true, do: name, seq: answer.seq, got: {} };
+			return this.#back(seat, name, fields);
 		}
 		if (name === "new") return no('"new" is the first operation of a list, and there is one.', { do: name });
 		const known = () => {

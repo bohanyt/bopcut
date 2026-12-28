@@ -71,6 +71,44 @@ priv fn history_has(h: History, id: str) -> bool {
     h.done.any({ k => k.id == id }) || h.undone.any({ k => k.id == id }) || h.skipped.any({ k => k.id == id })
 }
 
+/// A step of this writer, for one who looks back: its count, its words, and what it changed, each thing once.
+@derive(Eq, Show)
+pub struct Past { pub step: str, pub label: str, pub about: Vec<str> }
+
+priv fn past_of(kept: Kept, writer: str) -> Past {
+    let about: Vec<str> = []
+    let edits: Vec<Edit> = read_edits_text(kept.edits) catch { _damage => [] }
+    for e in edits {
+        let what = e.about()
+        if !about.contains(what) { about.push(move what) }
+    }
+    // The id is the writer's name, a # and the count (`step_id`).
+    let step = kept.id[writer.len() + 1..kept.id.len()].to_owned()
+    Past { step, label: kept.label.clone(), about }
+}
+
+priv fn past_list(list: Vec<Kept>, writer: str, most: u64) -> Vec<Past> {
+    let out: Vec<Past> = []
+    let i = list.len()
+    while i > 0 && out.len() < most {
+        i -= 1
+        out.push(past_of(list[i], writer))
+    }
+    out
+}
+
+/// Whether the step changed this part of this thing, or all of it.
+priv fn touches(kept: Kept, thing: str, part: str) -> bool {
+    let edits: Vec<Edit> = read_edits_text(kept.edits) catch { _damage => [] }
+    for e in edits {
+        if e is .ReplaceScene { id, .. } && thing.ends_with(" in \"$id\"") { return true }
+        if e.thing() != thing { continue }
+        let its = e.part()
+        if part.is_empty() || its.is_empty() || its == part { return true }
+    }
+    false
+}
+
 /// What takes the step back now: it was applied again, after another writer's step.
 priv fn history_set_back(mut h: History, id: str, move back: str) {
     if h.done.find_index({ k => k.id == id }) is .Some(i) {
