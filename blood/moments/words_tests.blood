@@ -21,7 +21,7 @@ priv fn said_at(text: str, from: f64, to: f64) -> Said { Said { text: text.clone
 priv fn is_near(a: Span, from: f64, to: f64) -> bool { std.f64.abs(a.from - from) < 0.001 && std.f64.abs(a.to - to) < 0.001 }
 
 test "a passage takes whole words, with a little air around them" {
-    let words = [said_at("a", 1.0, 2.0), said_at("b", 2.5, 3.5), said_at("c", 4.0, 5.0)]
+    let words: Vec<Said> = [said_at("a", 1.0, 2.0), said_at("b", 2.5, 3.5), said_at("c", 4.0, 5.0)]
     // Both ends are inside a word.
     assert is_near(whole_words(words, 1.5, 3.0, 60.0), 0.85, 3.65)
     // Ends in silence stay where they are.
@@ -32,7 +32,7 @@ test "a passage takes whole words, with a little air around them" {
 }
 
 test "lines end with a sentence, a pause or enough words" {
-    let words = [said_at("One", 0.0, 0.2), said_at("two.", 0.3, 0.5), said_at("Three", 0.6, 0.8), said_at("four", 2.0, 2.2)]
+    let words: Vec<Said> = [said_at("One", 0.0, 0.2), said_at("two.", 0.3, 0.5), said_at("Three", 0.6, 0.8), said_at("four", 2.0, 2.2)]
     let lines = lines_of(words)
     assert lines.len() == 3 && lines[0].last == 1 && lines[1].last == 2 && lines[2].first == 3
     assert text_of(words, 0, 3, 2) == "One two.…" && text_of(words, 0, 1, 5) == "One two."

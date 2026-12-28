@@ -86,6 +86,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     if (field_text(ask, "place")? ?? "bin") == "settings" {
         let clips = clips_of(s, selected(ask, s)?)
         if !clips.is_empty() { settings_sheet(mut sheet, p, s, clips, playhead(ask)?) }
+        if typed_text(ask, p, s)? is .Some(_) { add_button(mut sheet, "typing", "Add typing sound", "", true) }
     } else {
         if ask.get("recorder") is .Some(now) { recorder_sheet(mut sheet, now) }
         find_sheet(mut sheet, ask)

@@ -170,6 +170,14 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
         let track = track_picked(ask, s)?
         return effect_pressed(p, s, what, track_params(s, track), Whom { ids: [], track })?
     }
+    if key == "typing" {
+        let text = typed_text(ask, p, s)? ?? return .Unknown
+        let v = feature.Values.new()
+        v.text("scene", s.id)
+        v.text("clip", text)
+        v.flag("person", true)
+        return again(p, "typing", v)?
+    }
     let ids = free_ones(ask, s)?
     let clips = clips_of(s, ids)
     let c = clips[0].clone()

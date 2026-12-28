@@ -13,6 +13,7 @@ What makes the settings of the package `sound` heard, and what measures. Plain m
 | `settings.js` | the keys, limits and rests of the package `sound`, and the order of the effects. `check/sound` compares it with `sound/kinds.blood` |
 | `dynamics.js`, `voice.js`, `saturation.js`, `reverb.js`, `tools.js` | the effects themselves |
 | `align.js` | where two recordings of one moment belong beside each other |
+| `typing.js` | the clicks of a keyboard for a text that types itself: `typing(keys)` answers one channel, for `sound.typing` |
 | `loud.js` | how loud a recording is as it goes on, and where it is silent, for the package `moments` |
 | `loudness.js`, `beats.js`, `spectrum.js` | the measuring itself |
 
@@ -104,9 +105,7 @@ await covered(alone, rest);      // null when it is heard, or { raise: 13 }: the
 | `loudness` of a clip alone, with its volume, fades and effects | `"measured":{"take":…}` of `sound.normalize` and `sound.clean`, as it is |
 | `beats` of the whole file of a song | `at` and `bar` of `sound.beats` |
 | `speech` of what plays over the music, `from` its second on the timeline | `speech` of `sound.duck` |
-| `covered`: `alone` the clip, `rest` everything else while it plays, both as loud as they play there | `sound.set` with `"louder":13` |
-
-Which clips are asked about, how many and what is said when a volume can't go so far up is the caller's (`docs/behaviour.md`, #2277).
+| `covered`: `alone` the clip, `rest` everything else while it plays, both as loud as they play there | `"covered"` of `sound.unheard`, which says what to listen to and what to do |
 
 ### Lining up
 
