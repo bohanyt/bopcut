@@ -117,11 +117,11 @@ await step("the second time it knows the model and how long it takes; Stop ends 
 await step("without internet it says so and tries again", async () => {
 	await trial("serve", [502, 200]);
 	await trial("begin", 20);
-	await card.getByRole("button", { name: "Dengarkan sekarang" }).click();
+	await card.getByRole("button", { name: "Unduh 249 MB dari models.example" }).click();
 	await card.getByRole("alert").getByText("There is no internet.").waitFor();
 	await seen("away");
 	await card.getByRole("button", { name: "Coba lagi" }).click();
-	await card.getByRole("button", { name: "Dengarkan sekarang" }).click();
+	await card.getByRole("button", { name: "Unduh 249 MB dari models.example" }).click();
 	await card.getByText(/kata mungkin salah/).waitFor();
 });
 await step("no error was thrown in the page", async () => assert.deepEqual(errors, []));
