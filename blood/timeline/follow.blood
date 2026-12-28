@@ -164,6 +164,27 @@ priv fn run_end(w: Work, parts: Vec<u64>) -> tempo.Time {
     end
 }
 
+/// Transitions on the main track that lose their cut go before it closes up: there one would hold up the clips after it.
+/// Only the closed track tells which ones do, so that is tried on a copy.
+priv fn end_cuts(s: project.Scene, how: How, mut w: Work) {
+    let row = main_row(w)
+    let parts = on_row(w, row)
+    parts.retain({ i => i < w.old && old_clip(s, w, i).links.transition_of.is_some() })
+    if parts.is_empty() { return }
+    let trial = w.clone()
+    let ids = Ids.new("trial")
+    close_freed(s, how, mut trial)
+    start_main(s, how, mut trial)
+    follow(s, how, mut ids, mut trial)
+    for i in parts {
+        if !trial.pieces[i].gone { continue }
+        let .Some(id) = old_clip(s, w, i).links.transition_of else { continue }
+        let .Some(j) = find_piece(s, w, id) else { continue }
+        end_cut(s, mut w, i, heirs(w, j))
+        if ripples(how, .Main) { w.rows[row].freed.push(Span { from: w.pieces[i].start, to: end_of(w.pieces[i]) }) }
+    }
+}
+
 /// The part `i` of the transition into the clip `j` stays at its start, and goes on with the clip before it from
 /// where that ends. It goes with either of the two, and when they don't touch any more.
 priv fn follow_cut(s: project.Scene, how: How, mut w: Work, i: u64, j: u64) {
