@@ -9,6 +9,10 @@ export const FILES = {
 	second: { path: "second.mp4", type: "video" },
 	voice: { path: "voice.wav", type: "audio" },
 	photo: { path: "photo.png", type: "image" },
+	tall: { path: "tall.png", type: "image" },
+	song: { path: "song.wav", type: "audio" },
+	quiet: { path: "quiet.wav", type: "audio" },
+	tracks: { path: "tracks.mp4", type: "video" },
 };
 
 // The first editor's ops, short

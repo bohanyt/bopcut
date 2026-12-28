@@ -54,12 +54,16 @@ priv fn put_mask(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
             if there.is_none() {
                 if shape == "freeform" && drawn.is_none() { fail animation.stop("Send \"points\" with the corners of the shape: ${CORNERS}") }
                 if shape == "text" && (animation.field_text(ask, "content")? ?? "").is_empty() { fail animation.stop("Send \"content\" with the words of the mask, as {\"shape\":\"text\",\"content\":\"WOW\"}.") }
-                new.masks.push(new_mask(old, shape))
+                let made = new_mask(old, shape)
+                if ["heart", "diamond", "star"].contains(shape) {
+                    if picture_of(ask, p, s, old) is .Some((wide, high)) { made.params.set("width", .Number(0.6 * high / wide)) }
+                }
+                new.masks.push(made)
             }
         }
         let i = there ?? new.masks.len() - 1
         let kind = new.masks[i].kind.clone()
-        let known: Vec<str> = ["shape", "mask", "how", "new"]
+        let known: Vec<str> = ["shape", "mask", "how", "new", "files"]
         if kind == "freeform" {
             known.push("points")
             if drawn is .Some(d) {
@@ -139,6 +143,28 @@ let cells: Vec<str> = []
         said.push("{\"id\":\"p${i + 1}\",${std.text.join(cells, ",")}}")
     }
     .Some(Drawn { path: "[${std.text.join(said, ",")}]", x, y })
+}
+
+/// How large the picture of a clip is, in pixels: a file as the server says in "files", a compound clip as the frame
+/// it is drawn in. None when nobody knows.
+priv fn picture_of(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip) -> Option<(f64, f64)> {
+    if c.content is .Compound { .. } {
+        let frame = if s.canvas is .Some(own) { own } else { p.settings.canvas }
+        return .Some((frame.width, frame.height))
+    }
+    let id = c.media() ?? return .None
+    let list = ask.get("files") ?? return .None
+    if !list.is_array() { return .None }
+    for i in 0..list.len() {
+        let file = list.at(i) ?? continue
+        if !file.is_object() { continue }
+        let name: Option<str> = feature.text(file, "id") catch { _wrong => .None }
+        if (name ?? "") != id { continue }
+        let wide: Option<f64> = feature.number(file, "width") catch { _wrong => .None }
+        let high: Option<f64> = feature.number(file, "height") catch { _wrong => .None }
+        if (wide ?? 0.0) > 0.0 && (high ?? 0.0) > 0.0 { return .Some((wide ?? 1.0, high ?? 1.0)) }
+    }
+    .None
 }
 
 /// A mask with the usual settings. After others it has to say what it does, or it counts as off.

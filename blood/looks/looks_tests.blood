@@ -115,6 +115,18 @@ test "masks are added, combined, turned over and taken off" {
     assert clip(c, "hey").masks[0].params.text("content") == .Some("WOW")
 }
 
+test "a star is as wide as it is high in pixels when the size of the file is known" {
+    let c = begin()
+    let files = r#""files":[{"id":"rec","width":1920,"height":1080},{"id":"a","width":800,"height":600},{"id":"b","width":0,"height":"x"}]"#
+    let _ = send(mut c, "mask", "{\"clips\":[\"one\",\"card\",\"last\"],\"shape\":\"star\",${files}}")
+    let wide = { id => clip(c, id).masks[0].params.number("width") ?? 0.0 }
+    assert std.f64.abs(wide("one") - 0.3375) < 0.000001 && std.f64.abs(wide("card") - 0.45) < 0.000001 && wide("last") == 0.6
+    // A size that is sent counts, and the other shapes keep theirs.
+    let _ = send(mut c, "mask", "{\"clip\":\"two\",\"shape\":\"heart\",\"width\":0.5,${files}}")
+    let _ = send(mut c, "mask", "{\"clip\":\"alone\",\"shape\":\"ellipse\",${files}}")
+    assert wide("two") == 0.5 && wide("alone") == 0.6
+}
+
 test "a freeform mask is drawn from its points" {
     let c = project.Client.alone(film())
     assert send(mut c, "mask", r#"{"clip":"one","shape":"freeform","points":[[-0.3,0.4],[0.1,-0.2],[0.3,0.4]],"feather":10}"#) == r#"ok {"clip":"one","mask":"one:freeform"}"#

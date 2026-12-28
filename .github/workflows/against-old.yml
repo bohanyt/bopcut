@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [against-old]
+    branches: [against-old, against-more]
 
 permissions:
   contents: read
@@ -23,7 +23,7 @@ concurrency:
 jobs:
   record:
     name: the scripts in the first editor
-    if: inputs.record || contains(github.event.head_commit.message, '[record]')
+    if: inputs.record || contains(github.event.head_commit.message, '[record]') || contains(github.event.head_commit.message, '[look]')
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -66,8 +66,11 @@ jobs:
           tar -xzf ready/*.tar.gz -C "$RUNNER_TEMP/editor"
 
       - name: Record
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          npm install --silent --prefix "$RUNNER_TEMP/driver" playwright-core@1.56.1
           mkdir -p "$RUNNER_TEMP"/{data,work,files}
           sh blood/check/against/media.sh "$RUNNER_TEMP/files"
           server=$(find "$RUNNER_TEMP/editor" -name server.js -path "*apps/web/server.js" | head -1)
@@ -77,7 +80,10 @@ jobs:
             node server.js > "$RUNNER_TEMP/editor.log" 2>&1 &
           for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:3111/ && break; sleep 1; done
           cd "$GITHUB_WORKSPACE"
-          GO_ON=1 DATA="$RUNNER_TEMP/data" node blood/check/against/old.mjs "$RUNNER_TEMP/whole"
+          export DATA="$RUNNER_TEMP/data" DRIVER="$RUNNER_TEMP/driver"
+          mkdir -p "$RUNNER_TEMP/recorded"
+          case "$MESSAGE" in *"[look]"*) timeout 600 node blood/check/against/look.mjs "$RUNNER_TEMP/recorded"; tail -n 40 "$RUNNER_TEMP/editor.log"; exit;; esac
+          GO_ON=1 node blood/check/against/old.mjs "$RUNNER_TEMP/whole"
           node blood/check/against/pack.mjs "$RUNNER_TEMP/whole" "$RUNNER_TEMP/recorded"
           tail -n 40 "$RUNNER_TEMP/editor.log"
 
@@ -92,7 +98,7 @@ jobs:
   compare:
     name: the same in the new one
     needs: record
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !contains(github.event.head_commit.message, '[look]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

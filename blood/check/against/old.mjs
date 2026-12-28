@@ -3,15 +3,14 @@
 // The editor is driven as an agent drives it (docs/agent/mcp.md): a new project, then a draft for each action.
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { FILES, scripts } from "./scripts.mjs";
 
 const { EDITOR = "http://127.0.0.1:3111", DATA } = process.env;
-const [out, names] = process.argv.slice(2);
-mkdirSync(out, { recursive: true });
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 let calls = 0;
 
-async function tool(name, args) {
+export async function tool(name, args) {
 	const answer = await fetch(`${EDITOR}/api/mcp`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
@@ -37,7 +36,7 @@ async function settled(file, isSaved) {
 }
 
 /** One draft. Answers what the editor said about each of its ops. */
-async function draft(projectId, label, ops) {
+export async function draft(projectId, label, ops) {
 	let said = await tool("submit_draft", { projectId, label, ops, atomic: true, detail: "full" });
 	const until = Date.now() + 120_000;
 	while (said.answered === false && Date.now() < until)
@@ -46,7 +45,7 @@ async function draft(projectId, label, ops) {
 }
 
 /** `asset: "film"` in a script stands for the made-up file, and "@file:film" for the media it became. */
-const withFiles = (ops, files) =>
+export const withFiles = (ops, files) =>
 	JSON.parse(JSON.stringify(ops), (key, value) => {
 		if (typeof value !== "string") return value;
 		if (key === "asset") return { ...FILES[value], name: value };
@@ -65,9 +64,8 @@ function noteFiles(ops, project, files) {
 const why = (said) =>
 	(said.result?.results ?? []).filter((r) => r.error).map((r) => `${r.op}: ${r.error}`).join("; ") || JSON.stringify(said).slice(0, 600);
 
-const picked = names ? names.split(",") : null;
 let failed = 0;
-async function record(script) {
+async function record(script, out) {
 	const made = await tool("create_project", { name: script.name, shape: "wide", fps: 30, mode: "creating", ...script.project });
 	if (!made.projectId) throw Error(`no project: ${JSON.stringify(made)}`);
 	const file = join(DATA, "projects", made.projectId, "project.json");
@@ -88,13 +86,19 @@ async function record(script) {
 	writeFileSync(join(out, `${script.name}.json`), `${JSON.stringify(kept)}\n`);
 }
 
-// The first one starts the hidden editor that brings files in; then four at a time.
-const waiting = scripts.filter((script) => !picked || picked.some((n) => script.name.includes(n)));
-if (waiting.length) await record(waiting.shift());
-await Promise.all(
-	Array.from({ length: 4 }, async () => {
-		while (waiting.length) await record(waiting.shift());
-	}),
-);
-console.log(failed ? `${failed} action(s) were refused by the first editor` : "every action was done");
-process.exit(failed && !process.env.GO_ON ? 1 : 0);
+async function recordAll(out, names) {
+	mkdirSync(out, { recursive: true });
+	const picked = names?.split(",");
+	// The first one starts the hidden editor that brings files in; then four at a time.
+	const waiting = scripts.filter((script) => !picked || picked.some((n) => script.name.includes(n)));
+	if (waiting.length) await record(waiting.shift(), out);
+	await Promise.all(
+		Array.from({ length: 4 }, async () => {
+			while (waiting.length) await record(waiting.shift(), out);
+		}),
+	);
+	console.log(failed ? `${failed} action(s) were refused by the first editor` : "every action was done");
+	process.exit(failed && !process.env.GO_ON ? 1 : 0);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) await recordAll(...process.argv.slice(2));

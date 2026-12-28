@@ -92,5 +92,4 @@ export const allowed = [
 		why: "the starter styles have other values, and plain captions are bold in the first editor",
 	},
 	{ open: "text", ...captions, action: "one text said another way", at: at("/caption/approximate"), when: (d) => d.old === true, why: "a word that was written another way has a guessed time, and the caption doesn't say so (docs/agent/captions.md)" },
-	{ open: "core", script: "masks", action: "a star on a photo", at: at("/masks/0/params/width"), why: "a new star, heart or diamond is as wide as high in pixels; the module doesn't know how large the file is" },
 ];
