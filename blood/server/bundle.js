@@ -258,7 +258,7 @@ async function checked(list, got, { root, beside, makeHost }) {
 			// The name comes from who made the file: it becomes one that is a name on this computer too.
 			const named = host.message("media.name", { name: String(file.name ?? basename(file.path)), taken: names });
 			const name = named.ok ? named.got.name : basename(file.path);
-			if (!kindOf(name) || extname(name).toLowerCase() !== extname(file.path)) throw damaged(`"${name.slice(0, 80)}" in it is no video, picture, sound or 3D model`);
+			if (!kindOf(name) || extname(name).toLowerCase() !== extname(file.path)) throw damaged(`"${name.slice(0, 80)}" in it is no video, picture, sound, 3D model or file of colors`);
 			names.push(name);
 			await rename(`${beside}/media/${basename(file.path)}`, `${beside}/media/${name}`);
 			told.set(file.id, name);

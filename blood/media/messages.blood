@@ -123,9 +123,9 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
     for f in b.files { names.push(f.name.clone()) }
     let name = free_name(safe_name(wanted), names)
     let kind = feature.text(ask, "kind")? ?? kind_by_name(name)
-    if kind != "video" && kind != "image" && kind != "audio" && kind != "model" { return feature.refuses("\"kind\" is video, image, audio or model (3D). Leave it out, and the ending of the name says it.") }
+    if kind != "video" && kind != "image" && kind != "audio" && kind != "model" && kind != "lut" { return feature.refuses("\"kind\" is video, image, audio, model (3D) or lut (colors). Leave it out, and the ending of the name says it.") }
     let duration = feature.number(ask, "duration")?
-    if kind != "image" && kind != "model" {
+    if has_length(kind) {
         let long = duration ?? 0.0
         if !(long > 0.0) { return feature.refuses(no_length(name)) }
     }
@@ -292,6 +292,9 @@ priv fn found_again(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     keeps(b, mut v)
 }
 
+/// Whether a file of this kind plays for a time.
+priv fn has_length(kind: str) -> bool { kind == "video" || kind == "audio" }
+
 /// The clips say what they need: a video for a video, a picture or a 3D model for a picture, a file with
 /// sound for a sound, and as long as the first of them says.
 priv fn came_back(ask: std.json.DocNode, p: project.Project, move b: Bin, x: Lost) -> feature.Reply fails { feature.Wrong } {
@@ -304,7 +307,7 @@ priv fn came_back(ask: std.json.DocNode, p: project.Project, move b: Bin, x: Los
     let fits = kind == x.kind || (kind == "model" && x.kind == "image") || (kind == "video" && x.kind == "audio")
     if !fits { return feature.refuses("The file there is ${kind}, and the clips that play \"${x.id}\" need ${x.kind}. Send another \"path\".") }
     let duration = feature.number(ask, "duration")?
-    if kind != "image" && kind != "model" {
+    if has_length(kind) {
         let now = duration ?? 0.0
         if !(now > 0.0) { return feature.refuses(no_length(name)) }
         if x.long is .Some(before) {

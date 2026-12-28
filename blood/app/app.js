@@ -166,10 +166,10 @@ function endWhenIdle(server, end, after = IDLE) {
 async function main() {
 	const { values } = parseArgs({ options: { data: { type: "string" }, port: { type: "string" } } });
 	const data = dataFolder(values.data);
-	mkdirSync(data, { recursive: true });
 	const log = join(data, "log.txt");
-	keepLog(log);
 	try {
+		mkdirSync(data, { recursive: true });
+		keepLog(log);
 		usePaths(data);
 		const editor = await start({ data, port: values.port });
 		console.log(`${editor.there ? "It runs already" : "The editor is"} at ${editor.at}/`);

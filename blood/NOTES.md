@@ -72,6 +72,13 @@ node app/pack.mjs --system windows --core core.wasm --editor editor.wasm --packa
 node --test server/tests/app.test.mjs             # with CORE_WASM
 ```
 
+Projects of the editor before this one: `app/takeover.js` looks into its data folder and says of each project what would be lost or changed; with `--do` it copies the ones that are named. Nothing is written there. The files get a second name (a hard link), or `--copy`, or `--use` where they are.
+
+```sh
+node app/takeover.js --from FOLDER                # a look, writes nothing
+node app/takeover.js --from FOLDER --do ID        # or --do all
+```
+
 The **Blood app** workflow packs it for Windows and Linux, starts both and keeps the folders for five days. On Windows an account without special rights starts it (`check/app/windows.ps1`).
 
 The **Blood** workflow builds the module and runs all of this. Its `blood-page` artifact is the page with the module.

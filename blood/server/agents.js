@@ -647,7 +647,7 @@ export class Agents {
 			const real = await this.files.find(project, fields.path);
 			const { unread, ...known } = await this.files.facts(real);
 			const file = basename(real);
-			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture, sound or 3D model.`);
+			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture, sound, 3D model or file of colors.`);
 			// A file found again is asked for its length by the package, which knows how long it was.
 			if (name === "media.add" && unread && fields.duration === undefined && !PICTURE.test(file))
 				throw new Refusal("call", `The server can't read "${file}": ffprobe of FFmpeg is not installed. Send "duration" in seconds too, and "width" and "height" for a video.`);

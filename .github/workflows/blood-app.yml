@@ -162,10 +162,9 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
-  # Projects of the editor before this one: made in it, then copied into the new one.
-  takeover:
+  # Projects of the editor before this one, made in it.
+  present:
     name: projects of the present editor
-    needs: pack
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -203,3 +202,27 @@ jobs:
           name: present-projects
           path: ${{ runner.temp }}/given
           retention-days: 3
+
+  takeover:
+    name: take them over
+    needs: [pack, present]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Take the packed editor and the projects
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/taken
+
+      - name: Take them over
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          cd "$RUNNER_TEMP/taken"
+          tar -xzf bopcut-next-linux-x64/bopcut-next-linux-x64.tar.gz
+          tar -xzf present-projects/data.tar.gz
+          node "$GITHUB_WORKSPACE/blood/check/app/takeover.mjs" "$PWD/bopcut-next" "$PWD/data" "$PWD/new"

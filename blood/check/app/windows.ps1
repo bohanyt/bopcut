@@ -51,7 +51,6 @@ $name = "tester"
 $secret = ConvertTo-SecureString ("Aa1!" + [Guid]::NewGuid().ToString("N").Substring(0, 12)) -AsPlainText -Force
 New-LocalUser $name -Password $secret -PasswordNeverExpires | Out-Null
 Add-LocalGroupMember -Group (Get-LocalGroup -SID "S-1-5-32-545") -Member $name
-$who = New-Object Management.Automation.PSCredential $name, $secret
 
 # A folder with a space and a letter that is not English, as many people have.
 $place = "C:\Users\Public\My t$([char]0xE9)st"
@@ -61,9 +60,18 @@ $editor = "$place\bopcut-next"
 function Get-Files { Get-ChildItem -Recurse -File $editor | ForEach-Object { "$($_.FullName) $($_.Length) $($_.LastWriteTimeUtc.Ticks)" } }
 $files = Get-Files
 
-function Start-AsTester {
-	Start-Process -FilePath "$env:SystemRoot\System32\wscript.exe" -ArgumentList "`"$editor\Open the editor.vbs`"" -WorkingDirectory $env:SystemRoot -Credential $who -LoadUserProfile -UseNewEnvironment
+# Start-Process would hand on an environment of this account; without one the new account gets its own, as at a sign-in.
+function Start-ForTester($program, $arguments) {
+	$how = New-Object Diagnostics.ProcessStartInfo $program, $arguments
+	$how.UserName = $name
+	$how.Password = $secret
+	$how.Domain = $env:COMPUTERNAME
+	$how.LoadUserProfile = $true
+	$how.UseShellExecute = $false
+	$how.WorkingDirectory = $env:SystemRoot
+	[Diagnostics.Process]::Start($how)
 }
+function Start-AsTester { Start-ForTester "$env:SystemRoot\System32\wscript.exe" "`"$editor\Open the editor.vbs`"" }
 $new = @{}
 function Watch-Windows($seconds, [scriptblock]$until) {
 	$end = (Get-Date).AddSeconds($seconds)
@@ -77,10 +85,25 @@ $data = "C:\Users\$name\AppData\Local\bopcut-next"
 $log = "$data\log.txt"
 function Read-Log { if (Test-Path $log) { [string](Get-Content $log -Raw) } else { "" } }
 
+# What there is to know when it did not start.
+function Show-Trouble($first) {
+	"the script ended: $($first.HasExited) with $($first.ExitCode)"
+	"windows that came:"; $new.Keys | ForEach-Object { "  $_" }
+	"programs of ${name}:"
+	Get-CimInstance Win32_Process | Where-Object { try { (Invoke-CimMethod -InputObject $_ -MethodName GetOwner).User -eq $name } catch { $false } } | ForEach-Object { "  $($_.Name) $($_.CommandLine)" }
+	"folders of people: $((Get-ChildItem C:\Users | ForEach-Object Name) -join ', ')"
+	Get-ChildItem -Recurse -Depth 1 $data -ErrorAction SilentlyContinue | ForEach-Object { "  $($_.FullName)" }
+	"the same without the script:"
+	$said = "C:\Users\Public\said"
+	Start-ForTester "$env:SystemRoot\System32\cmd.exe" "/s /c `"`"$editor\app\node.exe`" `"$editor\app\blood\app\app.js`" > $said.txt 2>&1`"" | Out-Null
+	Start-Sleep 8
+	Get-Content "$said.txt" -ErrorAction SilentlyContinue
+}
+
 $clock = [Diagnostics.Stopwatch]::StartNew()
-Start-AsTester
+$first = Start-AsTester
 Watch-Windows 60 { (Read-Log) -match "The editor is at http" }
-if ((Read-Log) -notmatch "The editor is at (http://127\.0\.0\.1:\d+)/") { Read-Log; throw "the editor did not start" }
+if ((Read-Log) -notmatch "The editor is at (http://127\.0\.0\.1:\d+)/") { Read-Log; Show-Trouble $first; throw "the editor did not start" }
 $at = $Matches[1]
 "started in $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s at $at"
 # The icon, the browser and the first tool are started in these seconds.
@@ -95,7 +118,7 @@ $opened = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -match "^(mse
 "the address was opened with: $(@($opened | ForEach-Object Name | Sort-Object -Unique) -join ', ')"
 
 # A second time: the same one.
-Start-AsTester
+Start-AsTester | Out-Null
 Watch-Windows 15 { (Read-Log) -match "It runs already at" }
 Test-That "a second start says that it runs" ((Read-Log) -match "It runs already at")
 Start-Sleep 1
@@ -122,7 +145,7 @@ Start-Sleep 4
 Test-That "the icon goes with it" ((Get-Icons).Count -eq 0)
 Copy-Item $log "$Out\log.txt"
 Clear-Content $log
-Start-AsTester
+Start-AsTester | Out-Null
 $again = "The editor is at $([Regex]::Escape($at))/"
 Watch-Windows 60 { (Read-Log) -match $again }
 Test-That "it starts again at the same address" ((Read-Log) -match $again)

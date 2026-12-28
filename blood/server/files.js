@@ -8,7 +8,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { copyFile, mkdir, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, open, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, parse, relative, resolve } from "node:path";
 import { modelOf } from "./model-file.js";
 import { Refusal } from "./refusal.js";
@@ -20,6 +20,7 @@ const KINDS = {
 	audio: ["mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "wma", "aif", "aiff"],
 	image: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg", "heic"],
 	model: ["glb"],
+	lut: ["cube"],
 };
 /** The most entries of one folder that are answered. */
 const MOST_ENTRIES = 5000;
@@ -191,7 +192,7 @@ export async function ffmpegVideo(path, to, command = process.env.BLOOD_FFMPEG |
 	}
 }
 
-/** What a file is by its name: video, audio, image, model (3D), or null. */
+/** What a file is by its name: video, audio, image, model (3D), lut (colours), or null. */
 export function kindOf(name) {
 	const ending = extname(name).slice(1).toLowerCase();
 	return Object.keys(KINDS).find((kind) => KINDS[kind].includes(ending)) ?? null;
@@ -348,6 +349,13 @@ export class Files {
 		if (kindOf(path) === "model") {
 			if (!modelOf(path)) throw new Refusal("call", `"${basename(path)}" can't be read as a 3D model.`);
 			return { kind: "model", bytes: size };
+		}
+		if (kindOf(path) === "lut") {
+			// Its size stands before the colours, after a title and some words at most.
+			const file = await open(path);
+			const { bytesRead, buffer } = await file.read(Buffer.alloc(8192), 0, 8192, 0).finally(() => file.close());
+			if (!/^\s*LUT_[13]D_SIZE\s+\d+/m.test(buffer.toString("latin1", 0, bytesRead))) throw new Refusal("call", `"${basename(path)}" can't be read as a file of colors.`);
+			return { kind: "lut", bytes: size };
 		}
 		const read = await this.probe(path);
 		if (!read) return { bytes: size, unread: true };

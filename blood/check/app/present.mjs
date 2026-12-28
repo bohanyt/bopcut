@@ -25,7 +25,7 @@ const first = await make("Holiday: the \"first\" day", [
 	sound("voice", "voice", 1, 4),
 	{ op: "add", track: on("Pictures", "video"), element: clip("photo", "photo", 2, 2) },
 	text("title", "Hello there", 0, 3),
-	caption("said", 1, 3, WORDS.slice(0, 5)),
+	caption("said", 1, 3, WORDS.slice(0, 5).map(({ text: word, start, end }) => [word, start, end])),
 	{ op: "set", match: { agentId: "a" }, params: { opacity: 0.5 }, effects: [{ type: "blur", params: { intensity: 10 } }] },
 	{ op: "transition", match: { agentId: "b" }, type: "dissolve", duration: 0.5 },
 ]);
