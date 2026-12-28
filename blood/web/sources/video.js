@@ -26,6 +26,13 @@ const KEPT_BACK = 16;
 const IDLE = 4000;
 /** At most so many decoders are open beside those the last frame showed or that were opened ahead of a cut. */
 const SPARE = 6;
+/**
+ * And no more than this many bytes of frames. The file reader decodes so many ahead for one that nobody moves on: of a
+ * picture of 3840 by 2160 those are half a gigabyte.
+ */
+const SPARE_BYTES = 256 * 1024 * 1024;
+const RUNS_AHEAD = 40;
+const bytesOf = ({ file }) => RUNS_AHEAD * file.width * file.height * 1.5;
 /** So many files stay open that no clip shows now; the others are opened again when they come back. */
 const FILES = 6;
 /** Bytes of a file kept in memory. */
@@ -70,17 +77,34 @@ export class Videos {
 	begin() {
 		this.#counts.clear();
 		this.#pass++;
+		this.#thin(2);
+		if (this.#files.size > FILES) this.#closeFiles();
+	}
+
+	/** The film stands still and is drawn: true while there are decoders its picture does not need. */
+	rest() {
+		return this.#thin(0) > 0;
+	}
+
+	/** Lets go of decoders that were not asked for in the last pictures, but for a few at hand. Answers how many are. */
+	#thin(pictures) {
 		const now = nowMs();
-		// The oldest first: those asked for lately stand at the end, see `#used`.
-		let spare = 0;
-		for (const reader of this.#readers.values()) if (this.#pass - reader.pass > 2 && !reader.waiter) spare++;
+		// Those that wait for their clip to begin are none. The oldest first: those asked for lately stand at the end.
+		const isSpare = (reader) => this.#pass - reader.pass > pictures && !reader.waiter && (!reader.isWarm || now - reader.asked > IDLE);
+		let [spare, bytes] = [0, 0];
+		for (const reader of this.#readers.values())
+			if (isSpare(reader)) {
+				spare++;
+				bytes += bytesOf(reader);
+			}
 		for (const [key, reader] of this.#readers)
-			if (this.#pass - reader.pass > 2 && !reader.waiter && (spare > SPARE || now - reader.asked > IDLE)) {
+			if (isSpare(reader) && (spare > SPARE || bytes > SPARE_BYTES || now - reader.asked > IDLE)) {
+				spare--;
+				bytes -= bytesOf(reader);
 				this.#let(reader);
 				this.#readers.delete(key);
-				spare--;
 			}
-		if (this.#files.size > FILES) this.#closeFiles();
+		return spare;
 	}
 
 	/** Closes files no decoder reads, but for the few that were used last. */
@@ -146,7 +170,7 @@ export class Videos {
 		const t = Math.max(0, ticks / SECOND);
 		let reader = this.#readers.get(key);
 		if (reader) {
-			if (reader.isWarm || this.#pass - reader.pass < 2 || (t >= reader.want && t < reader.want + JUMP / 2)) return;
+			if (reader.isWarm || reader.pass === this.#pass || (t >= reader.want && t < reader.want + JUMP / 2)) return;
 			reader.back = false;
 			reader.last = null;
 		} else {
@@ -160,6 +184,11 @@ export class Videos {
 		reader.pass = this.#pass;
 		if (reader.file.state === "open") this.#serve(reader);
 		else if (reader.file.state === "plain") this.#servePlain(reader);
+	}
+
+	/** Clips were moved: a decoder that was opened for one that comes soon may have to go elsewhere. */
+	cool() {
+		for (const reader of this.#readers.values()) reader.isWarm = false;
 	}
 
 	/** A file has other bytes, or is there now: it is opened again when it is asked for. */
@@ -292,6 +321,7 @@ export class Videos {
 			file.height = track.displayHeight;
 			file.turned = track.rotation !== 0;
 			const reads = !this.#without && typeof VideoDecoder === "function" && (await track.canDecode());
+			if (reads) await smallAsPlayed(track);
 			if (reads) file.state = "open";
 			else if (typeof document !== "undefined") {
 				file.state = "plain";
@@ -569,6 +599,19 @@ export class Videos {
 		if (reader.waiter) this.#answered(reader);
 		this.stats.open--;
 	}
+}
+
+/** The colours of a picture below this height that says nothing of them are those of Rec. 601. */
+const LARGE = 720;
+/**
+ * A file need not say how its colours were written. The browser's own player then takes a small picture for Rec. 601 and
+ * a large one for Rec. 709, a decoder alone every one for 709: it is told what the player would take. Where the picture
+ * itself says it, the decoder goes by that. The settings are those the file reader keeps and gives to each decoder.
+ */
+async function smallAsPlayed(track) {
+	if (!["avc", "hevc"].includes(track.codec) || track.codedHeight >= LARGE || (await track.getColorSpace()).matrix) return;
+	const settings = await track.getDecoderConfig();
+	settings.colorSpace = { primaries: "smpte170m", transfer: "smpte170m", matrix: "smpte170m", fullRange: false, ...settings.colorSpace };
 }
 
 function newReader(file) {
