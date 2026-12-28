@@ -1,0 +1,33 @@
+Zooms, shakes, moves over time; how a clip comes and goes.
+== animation.zoom
+Zooms in smoothly at 4 s of the video, on all but the texts. "ease" is how long going closer takes; it ends "seconds" after "from".
+{"do":"animation.zoom","from":4,"seconds":3,"amount":140,"ease":1}
+"amount" is in percent, 100 to 400. "x" and "y" are the point, 0 to 100 from the left and the top.
+To stay closer until the clip ends, move its size instead, with seconds from the start of the clip:
+{"do":"animation.keys","clip":"take","set":"scale","keys":[[4,1,"ease-in-out"],[5,1.4]]}
+== animation.keys
+Moves a setting: "keys" are [seconds from the start of the clip, value, curve to the next]. "set": x, y (pixels), scale (1 is as it is), turn, opacity, volume.
+{"do":"animation.keys","clip":"hook","set":"y","keys":[[0,400,"ease-out"],[0.5,0]]}
+The words of a text can change at a moment:
+{"do":"animation.keys","clip":"hook","set":"content","keys":[[0,"3"],[0.5,"2"],[1,"1"]]}
+{"do":"animation.clear","clip":"hook"}
+== animation.shake
+Shakes a clip. For one second, from 2 s after its start:
+{"do":"animation.shake","clip":"take","at":2,"seconds":1}
+"intensity" is how far, in pixels (30). As if filmed by hand, all the time:
+{"do":"animation.shake","clip":"take","kind":"hand-held"}
+"kind":"off" ends it.
+== animation.animate
+How a clip comes and goes. "in": fade, pop, impact, push, blur; for texts also typewriter, letters, words, scramble, write-on. "out": fade, fall, dissolve. "none" takes one off.
+{"do":"animation.animate","clip":"hook","in":"pop","out":"fade","inSeconds":0.3}
+== animation.sway
+Moves a clip softly all the time it shows. "how": float, rock or pulse.
+{"do":"animation.sway","clip":"hook","how":"float"}
+At random instead, "amount" to each side:
+{"do":"animation.wiggle","clip":"hook","set":"turn","amount":3}
+{"do":"animation.stop","clip":"hook"}
+== animation.attach
+A clip goes, turns and grows with another one:
+{"do":"animation.attach","clip":"hook","to":"box"}
+Or one setting goes as that of another clip, "delay" seconds later:
+{"do":"animation.follow","clip":"dot","set":"x","to":"box","delay":0.1}

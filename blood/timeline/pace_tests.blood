@@ -79,6 +79,18 @@ test "sound comes out of a video and goes back" {
     assert look(after(moved, put_sound_back(moved, steady(), mut fresh(), ["a"])?)?) == "main m: a 0-4 +1, b 4-6\naudio n2: n1 1-5 +1"
 }
 
+test "sound taken out keeps the pitch and the effects of the clip" {
+    let s = scene_of("main m: a 0-4")
+    for (key, x) in [("pitch", 3.0f64), ("revMix", 40.0), ("fadeIn", 0.5), ("saturation", 20.0), ("opacity", 0.5), ("audioEffectAmount", 60.0)] { s.tracks.main.clips[0].params.set(key, .Number(x)) }
+    s.tracks.main.clips[0].params.set("audioChain", .Text("rev,fx"))
+    s.tracks.main.clips[0].params.set("muted", .Flag(true))
+    let sound = after(s, take_out_sound(s, steady(), mut fresh(), ["a"])?)?.tracks.audio[0].clips[0].clone()
+    let had = [x.key.clone() for x in sound.params.entries_view()]
+    had.sort()
+    assert std.text.join(had, " ") == "audioChain audioEffectAmount fadeIn muted pitch revMix volume"
+    assert sound.params.number("pitch") == .Some(3.0) && sound.params.text("audioChain") == .Some("rev,fx") && sound.params.flag("muted") == .Some(false)
+}
+
 test "sound taken out goes to a track with the same effects" {
     let s = scene_of("main m: a 0-4\naudio x: s 5-6")
     let fx = project.Params.new()

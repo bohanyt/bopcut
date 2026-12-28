@@ -1,12 +1,17 @@
 // Measures whole texts for the interface. Only the browser knows how wide a text is: letters join
 // (Arabic, Hindi), change with their neighbours, or are several code points (emoji). The interface
-// marks the texts whose box depends on their width (`say` and `write` in editor/text.blood) and
+// marks the texts whose box depends on their width (`say` in editor/text.blood) and
 // takes a guess until it hears the answer here (editor/widths.blood).
 import { cssFont } from "./draw/text.js";
 
 const DIGITS = "0123456789";
 const known = new Set();
 const ink = document.createElement("canvas").getContext("2d");
+
+/** A new window of the interface has heard no width yet. */
+export function forgetWidths() {
+	known.clear();
+}
 
 /** How wide a time of this form is at most: every digit as the widest of the font. */
 function widthOfTime(form) {

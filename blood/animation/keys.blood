@@ -18,13 +18,32 @@ priv fn put_key(mut lanes: Vec<Lane>, clip: str, f: Found, time: tempo.Time, x: 
     for n in 0..lanes.len() {
         let shapes = shapes_of(lanes[n].channel.keys)
         if lanes[n].channel.keys.find_index({ k => k.time == time }) is .Some(i) {
-            lanes[n].channel.keys[i].value = .Number(values[n])
+            lanes[n].channel.keys[i].value = if f.is_choice { x.clone() } else { .Number(values[n]) }
         } else {
             let id = key_id(clip, f.path, lanes[n].part, time, lanes[n].channel.keys)
-            lanes[n].channel.keys.push(project.Keyframe { id, time, value: .Number(values[n]), segment: .Some("linear"), tangent: .Some("flat") })
+            let key = project.Keyframe { id, time, value: x.clone() }
+            if !f.is_choice {
+                key.value = .Number(values[n])
+                key.segment = .Some("linear")
+                key.tangent = .Some("flat")
+            }
+            lanes[n].channel.keys.push(move key)
             in_order(mut lanes[n].channel)
         }
         reshape(mut lanes[n].channel.keys, shapes)
+    }
+}
+
+/// The refusal for a text or a switch where only what goes from value to value makes sense.
+priv fn jumps(f: Found) -> Stop {
+    stop("\"${f.name}\" jumps from one value to the next, with nothing between them. Send only \"keys\" for it, as {\"set\":\"${f.name}\",\"keys\":[[0,${said_as_json(f.rest)}]]}.")
+}
+
+priv fn said_as_json(x: project.Value) -> str {
+    match x {
+        .Text(text) => feature.quoted(text),
+        .Flag(on) => if on { "true" } else { "false" },
+        _ => said(x),
     }
 }
 
@@ -32,6 +51,10 @@ priv fn key_index(keys: Vec<project.Keyframe>, time: tempo.Time) -> Option<u64> 
 
 /// Shapes the way from the key at `time` to the next one.
 priv fn ease_from(mut lanes: Vec<Lane>, clip: str, f: Found, time: tempo.Time, ease: Ease) fails { Stop } {
+    if f.is_choice {
+        if ease == .Line || ease == .Hold { return }
+        fail jumps(f)
+    }
     if ease == .Bounce && f.is_color { fail stop("A color can't bounce. Send another \"ease\" for \"${f.name}\": ${EASES}.") }
     for n in 0..lanes.len() {
         let i = key_index(lanes[n].channel.keys, time) ?? continue
@@ -62,8 +85,8 @@ priv fn pick_of(ask: std.json.DocNode, c: project.Clip) -> Pick fails { Stop } {
             p.at.push(time_in(c, at.as_f64() ?? fail stop(wrong))?)
         }
     }
-    if feature.has(ask, "from") { p.from = time_in(c, feature.number(ask, "from") ?? fail stop("\"from\" is a time in seconds."))? }
-    if feature.has(ask, "until") { p.until = time_in(c, feature.number(ask, "until") ?? fail stop("\"until\" is a time in seconds."))? }
+    if feature.has(ask, "from") { p.from = bound_in(c, field_number(ask, "from")? ?? fail stop("\"from\" is a time in seconds."))? }
+    if feature.has(ask, "until") { p.until = bound_in(c, field_number(ask, "until")? ?? fail stop("\"until\" is a time in seconds."))? }
     p
 }
 

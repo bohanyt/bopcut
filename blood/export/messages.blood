@@ -1,0 +1,18 @@
+/// Every message here reads: none changes the project. Times are seconds of the timeline. A message that can't be
+/// done answers one line that says what to send instead. `README.md` has a sample of each.
+namespace export
+
+pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    answer(name, ask, body, p) catch { e => feature.refuses(e.why) }
+}
+
+priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
+    match name {
+        "check" => check(ask, body, p)?,
+        "plan" => make_plan(ask, body, p)?,
+        "presets" => list_presets(ask, p)?,
+        "picture" => plan_picture(ask, body, p)?,
+        "chapters" => list_chapters(ask, p)?,
+        _ => .Unknown,
+    }
+}

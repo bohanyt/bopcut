@@ -42,6 +42,16 @@ test "words pull only from near, and not when they are guessed or hidden" {
     assert snap_points(s, steady(), SnapTo { clips: false }).is_empty()
 }
 
+test "in a caption with one guessed word the others still pull" {
+    let s = spoken()
+    let words: Vec<project.Word> = [word("one", 0.0, 0.8), project.Word { approximate: true, ..word("two", 1.0, 1.8) }, word("three", 2.0, 2.8)]
+    s.tracks.overlay[0].clips[0].content = .Text(.Some(project.Caption { words, approximate: true }))
+    assert say(snap_points(s, steady(), SnapTo { clips: false })) == "Word 1, Word 3"
+    // Without a mark on any word all of them are a guess.
+    s.tracks.overlay[0].clips[0].content = .Text(.Some(project.Caption { words: [word("one", 0.0, 0.8), word("two", 1.0, 1.8)], approximate: true }))
+    assert snap_points(s, steady(), SnapTo { clips: false }).is_empty()
+}
+
 test "an end that is trimmed sticks to the words of its own clip" {
     let s = spoken()
     assert say(snap_points(s, steady(), SnapTo { clips: false, moving: ["a"], trims: true })) == "Word 1, Word 2, Word 3, Word 4"

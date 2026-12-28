@@ -1,0 +1,132 @@
+/// Putting clips by a point, on two points, and beside others.
+namespace place
+
+test "a clip goes on a point of the frame" {
+    let c = with_params("head", [("transform.rotate", 0.0)])
+    let said = send(mut c, "put", r#"{"clip":"head","point":[0.25,0.7],"its":[0.52,0.6],"width":0.5}"#)
+    assert said.contains(r#""width":540,"height":675"#)
+    let (x, y) = spot(c, "head", (0.52, 0.6), 1.0)
+    assert near(x, -270.0) && near(y, 384.0)
+    let other = with_params("head", [("transform.scaleX", 0.4), ("transform.scaleY", 0.4)])
+    let _ = send(mut other, "put", r#"{"clip":"head","point":[0.5,0.25]}"#)
+    assert where_is(other, "head", 1.0) == "0 -480 0.4 0.4 0"
+}
+
+test "a clip on a point of a photo stays on it" {
+    let looks: Vec<Vec<(str, f64)>> = [
+        [("transform.positionX", 90.0), ("transform.scaleX", 1.5), ("transform.scaleY", 1.5)],
+        [("transform.rotate", 33.0), ("transform.scaleX", 1.3), ("transform.scaleY", 1.3)],
+        [("transform.scaleX", -1.2), ("transform.scaleY", 1.2), ("transform.rotate", -20.0)],
+        [("transform.rotate", 180.0)],
+        [("transform.scaleX", 1.6), ("transform.scaleY", 0.9), ("transform.rotate", 15.0)],
+        [("box.shape", 1.0), ("transform.rotate", 10.0)],
+        [("box.shape", 0.5625)],
+    ]
+    for look in looks {
+        let c = with_params("photo", look)
+        if look[0].0 == "box.shape" { let _ = send(mut c, "crop", r#"{"clip":"photo","fit":"cover"}"#) }
+        set(mut c, "head", [("transform.rotate", 7.0), ("transform.scaleX", -1.0)])
+        let width = abs(seen(c, "photo", 1.0).scale_x)
+        let _ = send(mut c, "put", r#"{"clip":"head","on":"photo","point":[0.4,0.3],"its":[0.5,0.9],"width":0.1}"#)
+        assert apart(c, "head", (0.5, 0.9), "photo", (0.4, 0.3), 1.0) < 0.5
+        assert near(seen(c, "head", 1.0).turn, 7.0) && seen(c, "head", 1.0).scale_x < 0.0 && clip(c, "head").links.attached is .Some(a) && a.to == ["photo"]
+        let _ = width
+        // The photo goes, turns and shrinks: the head stays on the point.
+        let size = abs(seen(c, "head", 1.0).scale_x)
+        let _ = send(mut c, "set", r#"{"clip":"photo","x":-50,"y":120,"turnBy":71,"times":0.6}"#)
+        assert apart(c, "head", (0.5, 0.9), "photo", (0.4, 0.3), 1.0) < 0.5 && abs(abs(seen(c, "head", 1.0).scale_x) - size * 0.6) < 0.001
+    }
+}
+
+test "a clip that is on another one already can be put elsewhere on it" {
+    let c = with_params("photo", [("transform.rotate", 10.0)])
+    let _ = send(mut c, "put", r#"{"clip":"head","on":"photo","point":[0.4,0.3],"width":0.1}"#)
+    let _ = send(mut c, "put", r#"{"clip":"head","on":"photo","point":[0.8,0.6],"width":0.2}"#)
+    assert apart(c, "head", (0.5, 0.5), "photo", (0.8, 0.6), 1.0) < 0.5
+    // Without "on" it still goes with the photo, from its new place.
+    let _ = send(mut c, "put", r#"{"clip":"head","point":[0.5,0.5]}"#)
+    assert abs(seen(c, "head", 1.0).x) < 0.01 && clip(c, "head").links.attached.is_some()
+}
+
+test "two points on two set the size and the turn" {
+    let c = with_params("photo", [("transform.rotate", 12.0), ("transform.scaleX", 1.4), ("transform.scaleY", 1.4)])
+    let line = r#"{"clip":"head","on":"photo","point":[[0.3,0.4],[0.5,0.45]],"its":[[0.3,0.4],[0.7,0.38]]}"#
+    let _ = send(mut c, "put", line)
+    for time in [0.0f64, 2.0] { assert apart(c, "head", (0.3, 0.4), "photo", (0.3, 0.4), time) < 0.5 && apart(c, "head", (0.7, 0.38), "photo", (0.5, 0.45), time) < 0.5 }
+    let _ = send(mut c, "set", r#"{"clip":"photo","turnBy":71}"#)
+    assert apart(c, "head", (0.7, 0.38), "photo", (0.5, 0.45), 1.0) < 0.5
+    // A stretched and mirrored one stays so.
+    let odd = with_params("head", [("transform.scaleX", -1.6), ("transform.scaleY", 0.9)])
+    let _ = send(mut odd, "put", line)
+    let at = seen(odd, "head", 1.0)
+    assert at.scale_x < 0.0 && near(at.scale_x / at.scale_y, -1.6 / 0.9) && apart(odd, "head", (0.7, 0.38), "photo", (0.5, 0.45), 1.0) < 0.5
+    assert send(mut c, "put", r#"{"clip":"head","on":"photo","point":[[0.5,0.4],[0.3,0.4]],"its":[[0.3,0.4],[0.7,0.4]]}"#).contains("same order?")
+}
+
+test "a clip that moves or grows in is put as a whole" {
+    let c = alone()
+    key(mut c, "head", "transform.scaleX", [(0.0, 0.0), (0.5, 1.0)])
+    key(mut c, "head", "transform.scaleY", [(0.0, 0.0), (0.5, 1.0)])
+    let _ = send(mut c, "put", r#"{"clip":"head","on":"photo","point":[0.4,0.3],"its":[0.5,0.9],"width":0.1}"#)
+    assert keys(c, "head", "transform.scaleX") == "0=0 0.5=0.1" && apart(c, "head", (0.5, 0.9), "photo", (0.4, 0.3), 2.0) < 0.5
+    key(mut c, "box", "transform.positionX", [(0.0, -500.0), (1.0, 0.0)])
+    let _ = send(mut c, "put", r#"{"clip":"box","on":"photo","point":[0.5,0.5],"at":1}"#)
+    assert keys(c, "box", "transform.positionX") == "0=-500 1=0"
+    // The photo moves by itself: the clip is on the point at the second that is asked for.
+    key(mut c, "photo", "transform.positionX", [(0.0, 0.0), (4.0, 200.0)])
+    let _ = send(mut c, "put", r#"{"clip":"hey","on":"photo","point":[0.2,0.2],"at":3}"#)
+    assert apart(c, "hey", (0.5, 0.5), "photo", (0.2, 0.2), 3.0) < 0.5 && apart(c, "hey", (0.5, 0.5), "photo", (0.2, 0.2), 1.0) < 0.5
+}
+
+test "beside another clip, with or without going along" {
+    let c = with_params("photo", [("transform.scaleX", 0.5), ("transform.scaleY", 0.5)])
+    let _ = send(mut c, "put", r#"{"clip":"hey","beside":"photo","side":"below","gap":20}"#)
+    // Half of 405, 20 and half of 100.
+    assert where_is(c, "hey", 1.0) == "0 272.5 1 1 0" && clip(c, "hey").links.attached.is_none()
+    let _ = send(mut c, "put", r#"{"clip":"hey","beside":"photo","side":"left","width":0.5,"attach":true}"#)
+    assert near(seen(c, "hey", 1.0).x, -405.0) && near(seen(c, "hey", 1.0).y, 0.0) && clip(c, "hey").links.attached.is_some()
+}
+
+test "what may not be meant is said" {
+    let c = with_params("photo", [("transform.rotate", 33.0)])
+    let _ = send(mut c, "crop", r#"{"clip":"photo","shape":0.5625}"#)
+    let said = send(mut c, "put", r#"{"clip":"head","on":"photo","point":[0.02,0.5],"width":0.1}"#)
+    assert said.contains("its box crops away") && said.contains("turned by 33 degrees")
+    assert send(mut c, "put", r#"{"clip":"photo","point":[1,1],"its":[0,0]}"#).contains("outside of the frame")
+    assert send(mut c, "put", r#"{"clip":"head","on":"hey"}"#).contains("lies under")
+    assert send(mut c, "put", r#"{"clip":"next","on":"head"}"#).contains("never show at the same time")
+}
+
+test "what can't be put" {
+    let c = alone()
+    for (line, why) in [
+        (r#"{"clip":"head","on":"photo","point":[612,250]}"#, "\"point\" goes from 0 to 1"),
+        (r#"{"clip":"head","on":"head"}"#, "\"head\" can't be put on itself."),
+        (r#"{"clip":"head","on":"photo","at":9}"#, "\"at\" 9 is not a second at which both clips show; that is from 0 to 4."),
+        (r#"{"clip":"head","on":"photo","point":[[0.4,0.3],[0.6,0.3]]}"#, "Send two points in \"point\" and two in \"its\""),
+        (r#"{"clip":"head","on":"photo","point":[[0.4,0.3],[0.405,0.3]],"its":[[0.4,0.3],[0.6,0.3]]}"#, "The two points of \"point\" are nearly the same."),
+        (r#"{"clip":"head","on":"photo","point":[[0.4,0.3],[0.6,0.3]],"its":[[0.4,0.3],[0.6,0.3]],"width":0.2}"#, "Two points say how large the clip is."),
+        (r#"{"clip":"head","on":"photo","width":6}"#, "\"width\" is a share up to 5"),
+        (r#"{"clip":"head","on":"photo","beside":"box"}"#, "Send \"on\" with a \"point\""),
+    ] {
+        let said = send(mut c, "put", line)
+        assert said.starts_with(why)
+    }
+    let _ = send(mut c, "attach", r#"{"clip":"photo","to":"head"}"#)
+    assert send(mut c, "put", r#"{"clip":"head","on":"photo"}"#).starts_with("A clip can't be attached to itself")
+}
+
+test "in a 3D scene a clip lies in the plane of the one it is on" {
+    let p = film()
+    p.scenes[0].space = .Some("3d")
+    let c = project.Client.alone(p)
+    set(mut c, "photo", [("transform.rotateY", 40.0), ("transform.rotateX", 10.0), ("transform.rotate", 5.0), ("transform.positionZ", -200.0)])
+    let _ = send(mut c, "put", r#"{"clip":"head","on":"photo","point":[0.3,0.4],"width":0.2}"#)
+    let head = seen(c, "head", 1.0)
+    let on = picture.placed(seen(c, "photo", 1.0), picture.Place { x: -216.0, y: -81.0 })
+    assert near(head.x, on.x) && near(head.y, on.y) && near(head.z, on.z) && near(head.turn_x, 10.0) && near(head.turn_y, 40.0)
+    assert send(mut c, "put", r#"{"clip":"box","point":[0.3,0.4]}"#).starts_with("In a 3D scene the frame is what the camera sees.")
+    assert send(mut c, "fill", r#"{"clip":"photo"}"#).starts_with("In a 3D scene")
+    let _ = try c.run("face", [project.Edit.set_param("s", "photo", "transform.faceCamera", .Some(.Flag(true)))], .Strict)
+    assert send(mut c, "put", r#"{"clip":"box","on":"photo"}"#).contains("always turns to the camera")
+}

@@ -10,18 +10,36 @@ pub const NO_SCENE: str = "There is no such scene. Leave \"scene\" out for the o
 priv const NO_CLIP: str = "Send \"clip\" with the id of a clip, or \"clips\" with a list of them, as {\"clip\":\"a1\"}: agent.read lists them."
 priv const SAME: str = "Nothing changes: it is so already."
 
+// The fields of a message, read with the readers of `feature`. A value of the wrong kind stops the message with
+// the line that names the field and what to send: it is never passed over as if it were not there.
+
+pub fn field_text(ask: std.json.DocNode, key: str) -> Option<str> fails { Stop } {
+    let read = feature.text(ask, key) catch { wrong => fail stop(wrong.why) }
+    read
+}
+
+pub fn field_number(ask: std.json.DocNode, key: str) -> Option<f64> fails { Stop } {
+    let read = feature.number(ask, key) catch { wrong => fail stop(wrong.why) }
+    read
+}
+
+pub fn field_flag(ask: std.json.DocNode, key: str) -> Option<bool> fails { Stop } {
+    let read = feature.flag(ask, key) catch { wrong => fail stop(wrong.why) }
+    read
+}
+
 /// Whose step it is. `"person":true` is for the interface: it leaves marks, and an agent's step stops at them unless
 /// it says `"over":true`.
-pub fn how_of(ask: std.json.DocNode, p: project.Project) -> timeline.How {
-    let by: timeline.By = if feature.flag(ask, "person") ?? false { .Person } else { .Agent }
-    timeline.How { fps: p.settings.fps, ripple: .Off, by, over: feature.flag(ask, "over") ?? false }
+pub fn how_of(ask: std.json.DocNode, p: project.Project) -> timeline.How fails { Stop } {
+    let by: timeline.By = if field_flag(ask, "person")? ?? false { .Person } else { .Agent }
+    timeline.How { fps: p.settings.fps, ripple: .Off, by, over: field_flag(ask, "over")? ?? false }
 }
 
 /// The step that `edits` are, with all that has to go along: parts of transitions start from how the clip before the
 /// cut looks now, and what follows a changed setting goes its way.
 pub fn step(ask: std.json.DocNode, p: project.Project, label: str, move edits: Vec<project.Edit>, v: feature.Values) -> feature.Reply fails { Stop } {
     if edits.is_empty() { fail stop(SAME) }
-    let how = how_of(ask, p)
+    let how = how_of(ask, p)?
     let own = edits
     if how.by == .Person { own = timeline.claimed(p, move own) } else if !how.over { need_free(p, own)? }
     let all = with_follows(p, timeline.with_looks(p, how, move own))
@@ -143,7 +161,8 @@ pub fn sec(t: tempo.Time) -> str { num(t.to_seconds()) }
 pub fn number_in(ask: std.json.DocNode, key: str, least: f64, most: f64) -> Option<f64> fails { Stop } {
     if !feature.has(ask, key) { return .None }
     let wanted = "\"${key}\" is a number from ${num(least)} to ${num(most)}."
-    let x = feature.number(ask, key) ?? fail stop(wanted)
+    let read = feature.number(ask, key) catch { _wrong => fail stop(wanted) }
+    let x = read ?? fail stop(wanted)
     if !(x >= least && x <= most) { fail stop(wanted) }
     .Some(x)
 }
@@ -151,17 +170,33 @@ pub fn number_in(ask: std.json.DocNode, key: str, least: f64, most: f64) -> Opti
 /// The switch `key` of the message. None when it isn't sent.
 pub fn flag_in(ask: std.json.DocNode, key: str) -> Option<bool> fails { Stop } {
     if !feature.has(ask, key) { return .None }
-    let on = feature.flag(ask, key) ?? fail stop("\"${key}\" is true or false.")
+    let read = feature.flag(ask, key) catch { _wrong => fail stop("\"${key}\" is true or false.") }
+    let on = read ?? fail stop("\"${key}\" is true or false.")
     .Some(on)
 }
 
-/// `seconds` from the start of the clip as a time within it. A time that can only be one of the timeline is refused
+/// How far past an end a time still means that end: a model rounds 3.3333 to 3.34.
+priv const ROUNDED: f64 = 0.02
+
+/// Whether `seconds` from the start of the clip is a time within it.
+pub fn is_within(c: project.Clip, seconds: f64) -> bool { seconds >= -ROUNDED && seconds <= c.duration.to_seconds() + ROUNDED }
+
+/// `seconds` from the start of the clip as a time within it. One outside is refused; when it can be one of the timeline,
 /// with the one to send.
 pub fn time_in(c: project.Clip, seconds: f64) -> tempo.Time fails { Stop } {
     let t = tempo.Time.seconds(seconds)
-    if t > c.duration && t >= c.start && t <= c.end() {
-        fail stop("Times count from the start of the clip, and \"${c.id}\" is ${sec(c.duration)} s long. For ${sec(t)} s of the timeline send ${sec(t.sub(c.start))}.")
+    if !is_within(c, seconds) {
+        let long = "Times count from the start of the clip, and \"${c.id}\" is ${sec(c.duration)} s long."
+        if t >= c.start && t <= c.end() { fail stop("${long} For ${sec(t)} s of the timeline send ${sec(t.sub(c.start))}.") }
+        fail stop("${long} It plays from ${sec(c.start)} to ${sec(c.end())} s of the timeline, so ${num(seconds)} is not in it. Send 0 to ${sec(c.duration)}.")
     }
+    t.clamp(tempo.Time.ZERO, c.duration)
+}
+
+/// The same for where a stretch of keys begins or ends: past the clip it is the clip's end.
+pub fn bound_in(c: project.Clip, seconds: f64) -> tempo.Time fails { Stop } {
+    let t = tempo.Time.seconds(seconds)
+    if t > c.duration && t >= c.start && t <= c.end() { return time_in(c, seconds)? }
     t.clamp(tempo.Time.ZERO, c.duration)
 }
 

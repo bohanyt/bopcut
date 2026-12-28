@@ -80,7 +80,7 @@ priv fn keys(k: project.Clip, path: str) -> str {
     std.text.join(out, " ")
 }
 
-/// The clips of the scene on tracks that hold parts of transitions: "Transition parts: two~crossfade".
+/// The clips of the scene on tracks that hold parts of transitions: "Transitions: two~crossfade".
 priv fn parts(c: project.Client) -> str {
     let out: Vec<str> = []
     for t in c.project.scenes[0].tracks.overlay { if t.name == PARTS_TRACK || t.name == FLASH_TRACK { out.push("${t.name}: ${std.text.join([k.id.clone() for k in t.clips], " ")}") } }

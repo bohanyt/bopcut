@@ -46,7 +46,7 @@ node check/frame/module.mjs core.wasm             # frames and sounds out of tha
 node check/exports.mjs                            # the module has what the page calls
 node check/layout.mjs                             # the page reads a frame as the toolkit writes it
 node check/run.mjs                                # clicks through the page in Chrome; names of subjects run only those
-CHROME_WAY=boxes node check/run.mjs               # the same, with the toolkit laying out what the page lays out itself
+CORE_WASM=core.wasm node check/run.mjs shared     # with the real server of the steps: two tabs and an agent on one project
 sh check/vm-tests.sh                              # the tests of editor/ without a C compiler
 ```
 
@@ -104,6 +104,15 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - A copy of a compound clip has a copy of its scene (`insides.blood`), and in there everything has a new id. Whatever in a scene names a clip or a track has to be renamed in `copy_scene`.
 - `trim_in` stretches a template that shows as a whole. Keep the scene from before the first stretch and hand it in: times are whole ticks, so a very short template has lost its exact ones.
 
+## How `place` works
+
+- `README.md` in it has every message, and which test states which rule.
+- A message says where clips are to be seen. `seated` turns that into their own settings with `timeline.own_for` and `timeline.set_own_place`, the clips that are followed first. New messages make a list of `Goal` and end with `placed_step`.
+- `timeline/placing.blood` has the rules for keyframes: one at the playhead, or all of them along. It works on copies of clips, and `edits_to` says what is different.
+- `Work.s` is the scene with only the clips of the message and those they follow, so that a step of a drag costs the same in a long film.
+- `Body` is a clip at scale 1. Its `shows` is what a crop, a box and an area leave, and all that lines up goes by that.
+- The handles have no state: a drag sends each step with the project as it was at its start.
+
 ## How `picture` works
 
 - Keep one `Picture` per project. `Picture.frame(project, scene, time, media)` gives a `Frame`: layers from the lowest up, with every place, setting, effect and mask at that moment. `Picture.sounds(…)` gives the sounds of a stretch of time, each with `gain_at` and `source_at`. A renderer needs nothing else from the project.
@@ -125,44 +134,38 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 
 - `app.blood` holds the state and one message for everything a person can do. `view.blood` draws it and has the keys. All looks are in `theme.blood`.
 - The editor has no editing rules. `edits.blood`, `clip_edits.blood`, `copies.blood` and `notes.blood` ask `timeline`, do its edits as one step, and show the reason when it refuses.
-- Use `Editor.step`, not `Client.run`: it also keeps the compound clips right that show the changed scene.
-- `commands.blood` is the list of what the menus offer. A new command is a line there and one in `choose`; a key for it goes in `view.blood` and, with Ctrl, in `web/keys.js`.
+- Use `Editor.step`, never the `Client`: it makes the calls the journal keeps (`work.blood`), and keeps the compound clips right that show the changed scene.
+- `commands.blood` is the list of what the menus offer. A new command is a line there and one in `choose`; a key for it goes in `view.blood`. The toolkit's host passes on plain Latin letters only: a key with Ctrl or Alt, an arrow, Delete, and a letter that has to work on a keyboard without Latin letters also go in `web/keys.js`.
+- Which rule of `timeline` a key or a command asks is in `timeline/README.md`. Kept on purpose: Split in the menu of a clip cuts only the selected clips, S and the button cut all that plays at the playhead. Q and W close up on every track they cut. M puts a note and takes it away, and does not go to its text. Files dropped together go in with `add_all` once the last of them is open. A clip dragged where another one is, or onto a locked track, gets a new track above that one.
+- Two hints come from `timeline`: `first_on_main` when the clip that starts the main track is moved and stays at 0, `left_behind` when clips on other tracks stay while their clip closes up. A hint is not written over by "Cut 2 clips" (`Editor.hinted`).
+- In and Out (`Editor.marks`) are the person's, not the project's: no step, no undo. Pressing I or O on the frame where it is takes it away.
 - `Editor.look` runs after every message and looks again only at tracks that changed.
 - A held clip or note is worked out from where it was at the press: it is the open step of the `Client`, which each move does anew. So is a text that is typed. The toolkit sends the moves to the element of the press, so that one must stay declared (`draw_grip`).
 - Blood never adds letters up. A text on the canvas goes through `say`: the page tells how wide the whole text is (`widths.blood`, `web/widths.js`) and cuts what does not fit (`web/draw/cut.js`). A time goes through `say_time`, measured once for every time of its form. `tell` is for a name only a screen reader gets.
-- The toolbar, the way back, the row at the bottom, a menu and a dialog are lists of parts (`parts.blood`). The page builds them as its own elements (`web/chrome.js`, `web/chrome.css`) and answers with `News.Press` and `News.Typed`. With `?chrome=boxes`, and in the tests of Blood, the toolkit lays the same lists out as boxes, and `write` marks their texts as texts of the page.
+- The toolbar, the way back, the row at the bottom, a menu and a dialog are lists of parts (`parts.blood`). The page builds them as its own elements (`web/chrome.js`, `web/chrome.css`) in rooms the window keeps free (`BAR_SLOT`, `PATH_SLOT`, `DETAILS_SLOT`), and answers with `News.Press` and `News.Typed`. A test in Blood reads the lists (`Editor.lay_out`) and says what the page would say: `p.tool`, `p.command`, `p.says`, `p.type_in` in `page_tests.blood`. Where a button is and what a screen reader hears, only the browser check sees (`check/subjects/chrome.mjs`).
 - Without a graphics card only the places where a frame differs from the one before are drawn again (`web/draw/changes.js`). `editor.drawWhole()` draws all of it, and a check compares the two pictures.
 - A control that shows no name, or only a part of it, says its name in a tip (`web/tips.js`).
 - A switched-off button is not among the controls of the page. In a check, ask `page.offers(name)`.
 - What the page has to know: `Editor.report` after every frame, `plays` for the preview, `wishes` for files only the page can make. What it tells is `News`. A new number in the report goes in `REPORT` of `web/bridge.js` too.
-- `?project=<folder>` opens `project.json` of a folder on the same server, with its files as `media.json` lists them (`web/projects.js`).
+- `?project=<folder>` opens `project.json` of a folder on the same server, with its files as `media.json` lists them (`web/projects.js`). `?shared=<id>` opens a project of the server of the steps.
+- Every change of the project is a call through `Editor.session`: see "The interface on this host".
 
-## The toolbar, a menu and a dialog, two ways
+## Text and controls are the page's
 
-The same lists of parts (`parts.blood`) get on the screen in two ways. `check/subjects/ways.mjs` and `ways-speed.mjs` run both; the numbers are from GitHub's machine, which has no graphics card.
+The toolbar, the way back, the row at the bottom, menus and dialogs are lists of parts (`parts.blood`) that the page builds as its own elements. A second way was tried next to it and taken out: the toolkit laid the same lists out as boxes, and the page put its text in them. Measured on GitHub's machine in one run, before it went:
 
-| | Boxes: the toolkit lays out, the page puts its text in | Page: the page builds its own elements (`?chrome=page`) |
+| | Boxes of the toolkit with text of the page | Elements of the page |
 | --- | --- | --- |
-| Looks | the same picture, to a few pixels | the same picture, to a few pixels |
-| Text | an element of the page over the canvas, placed by Blood. Blood needs the width of every whole text first: a guess, the page's answer, then a second layout before anything shows | the browser lays it out. Blood never hears a width |
-| Arabic, Hindi, emoji | as the browser draws them | as the browser draws them |
-| A screen reader | buttons with names. A switched-off button is not there at all. A menu is not called a menu, a dialog is called "Dialog" | a toolbar, a menu called "Clip", a dialog called by its title. Switched-off buttons are there and say so |
-| Keys | Tab goes through the toolkit's order; the host moves the focus | Tab goes through the page's order, toolbar first; arrows move in a menu; a dialog keeps the focus by itself |
-| Typing with an input method | arrives right, through the host's own field code | arrives right, by a plain field of the browser |
-| Scrolling 3,000 clips | work 2.0 / 2.7 / 4.5 ms a frame (middle / 95% / worst) | 2.0 / 2.8 / 4.9 ms |
-| To the first frame | 37 files, 2.40 MB, 181 ms | the same files, 181 ms |
-| Tests in Blood | press the real boxes | say what the page would say (`News.Press`); where a button is, only the browser check sees |
-| Code | marks in the text sizes, a measuring round trip, a layer of text elements, the mirror buttons | one list as JSON, one style sheet, and elements the browser already knows how to work |
+| Looks; Arabic, Hindi, emoji | the same picture, to a few pixels | the same picture |
+| Text | Blood needs the width of every whole text first: a guess, the page's answer, a second layout | the browser lays it out. Blood never hears a width |
+| A screen reader | 23 controls. A switched-off button is not there, a menu is not called a menu, a dialog is called "Dialog" | 25 controls, 2 of them saying they are off; a toolbar, a menu called "Clip", a dialog called by its title |
+| Keys | Tab 20 times to a clip | Tab once to the clip, 5 more to its name; arrows move in a menu; a dialog keeps the focus by itself |
+| Scrolling 3,000 clips | work 2.6 / 4.0 / 6.2 ms a frame (middle / 95% / worst) | 2.1 / 3.5 / 6.5 ms |
+| Code | marks in the text sizes, a measuring round trip, a layer of text elements, mirror buttons | one list as JSON, one style sheet, and elements the browser already knows how to work |
 
-The page wins for everything that is text and controls: it is less code on both sides, and names, states, the order of Tab and a real dialog come with the browser. Boxes stay right for what is drawn: clips, the ruler, handles. Texts on those stay on the canvas.
-
-What the page way costs: its looks are a style sheet (`web/chrome.css`), fed by `Theme.vars`, so a colour is in the theme but a distance can be in two places; and a test in Blood can't see where the page put a button.
-
-Since then the page is the usual way, and the way back and the row at the bottom are its too. `?chrome=boxes` (`CHROME_WAY=boxes` in the checks) still asks for the boxes, and the tests of Blood press them: about 90 lines in 15 test files have to say what the page says (`News.Press`) before the boxes can go.
+What the page's way costs: its looks are a style sheet (`web/chrome.css`), fed by `Theme.vars`, so a colour is in the theme but a distance can be in two places; and a test in Blood can't see where the page put a button.
 
 Texts inside the timeline (names of clips and tracks, times of the ruler) stay on the canvas: an element of the page can't lie between the things drawn there, over a clip and under the playhead. The browser still shapes them, and the page measures and cuts them whole.
-
-The numbers of two runs can't be compared: GitHub's machines differ by a factor of two. Both ways are measured in one run.
 
 ## Steps: several writers on one project
 
@@ -226,6 +229,7 @@ Frozen. A change that an older reader can't ignore raises `STEP_FORMAT`; a reade
 | `removeScene` | `id` |
 | `replaceScene` | `id`, `value`, `keys` |
 | `setSettings` | `value` |
+| `openScene` | `id` |
 | `insertClip` | `scene`, `track`, `value`, `hint`, `home`: `{value, layer, before}` |
 | `removeClip` | `scene`, `id`, `andTrack` |
 | `replaceClip` | `scene`, `id`, `value` |
@@ -251,6 +255,7 @@ A change of a clip:
 A track's `set` is `name`, `muted`, `hidden`, `locked` or `audioFx`; a scene's is `name`, `kind`, `space`, `canvas`, `origin`, `angles` or `template`.
 
 - `value` is the record as the file writes it, with one addition: `"~tail":1` (or `0` for a record that was never in a file) stands before the fields the record's file does not have. So the reader holds the record with the layout its maker has, and both save the same bytes after any later edit. The marker never reaches a file.
+- `openScene` is never refused: a scene that is not there counts as none, and readers take the main one. Which scene was open before is left out when two edits are compared, so two writers may each open another.
 - `hint`, `before`, `at`, `home` and `andTrack` are wishes or help for undo. They are left out when two edits are compared.
 - `keys` and `key` carry the keys of notes that have no id. They are written only then.
 
@@ -446,14 +451,32 @@ Code in the server that changes a project (an agent's operations) takes a seat w
 - The timer that tries a failed write again keeps the server's process going: something is owed. The timers for a save and for closing a project nobody listens to do not.
 - Reading a file no longer refuses a scene that has one id twice (it is put right when the file is opened). An edit that brings such a scene is still refused: `ids_once` in `wire_read.blood`.
 
-### Moving the interface onto this host
+### The interface on this host (`editor/work.blood`, `web/bridge.js`, `web/calls.js`, `web/projects.js`)
 
-The interface module holds the project itself, so that it reads thousands of clips a frame without a call. It keeps doing that, and gets the journal by sending every change as a call:
+The interface module holds the project itself, so that it reads thousands of clips a frame without a call. Every change of it is a call:
 
-- `editor/exports.blood`: the window's `Page` gets a `core.Session` beside `app`. Two more exports with the forms of `core/exports.blood`, `core_call` and `core_answer`, take the window's handle and pass on to that session; `editor_root` runs them once, and `ffi.symbols` gets `"core_*"`. The interface reads the project at `page.core.writer`, and changes it only through `Session.call`, also for its own edits.
-- `web/bridge.js` today gets the module's exports and the window's handle from `web/ui/window.js`, which opens the toolkit's window. That becomes the host's `start`: open the window, and answer `new Module({ exports }, { handle })` with the window's handle. Then `host.open`, `host.run`, `host.receive` work on the interface module as on `core.wasm`.
-- A trap in `step_surface` or `edit_surface` is given to `host.recover(error)`. It calls `start` again (a new window; the widths of texts are learned again) and plays the journal into it. Nothing is left out.
-- `check/exports.mjs` then also reads `host/module.js` for the names the page calls.
+- **One way to change.** `Editor.work` is the writer the drawing reads. A change lends it to `Editor.session` (a `core.Session`) for one call and takes it back. `editor/work.blood` has the calls the editor makes itself: a step is `begin`, `again` or `extend`, `end` or `cancel`. Nothing else in `editor` calls `apply`, `undo` or `open`.
+- **The host's calls** reach the module through the exports `call_surface` and `answer_surface`, which take the window's handle. `web/host`'s `Module` gets them by its `names`. The names `core_call` and `core_answer` are taken: the module links `core` in.
+- **The editor's own calls** (a click, a drag, a key) happen inside `step_surface`. Each is kept with its answer in `Editor.made`; after every step the page takes them with `made_surface` and puts them into the host's journal (`web/calls.js`), and the steps in their answers go to the seat.
+- **A drag is one call in the journal.** While it is open, every move is an `again`, and the journal keeps the last one of a row. A typed name is a step that ends when the field is left or something else is done.
+- **One host for each opened project,** each on a new window of the same compiled module. A file that does not open leaves the open project and its journal alone, and the note says why.
+- **A trap** anywhere in the module is given to `host.recover`. The host opens a new window and plays the journal. The page then takes that window, tells it the media and the place (scene, playhead, scroll, zoom, selection, In and Out; read with `back_surface` at most every 200 ms) and says in one line that the editor was started again.
+- **A new window counts on.** The page goes by numbers of `Editor.report` (saves, wishes, what it lays out). A new window gets the last numbers of the one before (`News.Counts`), so that no part of the page has to know that the window changed.
+- **A host call is no message.** The toolkit draws again only after a message, so `call_surface` marks the window as changed itself. A drag that was open is still open in the journal and can go on. A journal that can't be played is told too, and the project opens as it was when opened.
+- **A project of the server** opens with `?shared=ID` or `openShared(id)`: a `Seat` of `server/seat.js` over `server/link.js`, mode `forced`. Steps of others arrive through `host.receive` and show after the next frame. A lost connection is a line at the top that stays until the seat is settled; then "Connected again." once. Save writes on the server.
+- **Saving a file.** The length in `metadata.duration` has no edit. `Editor.file_text()` writes it into the text for the person and leaves the project as it is. The text the server stores has the length of the file as it was opened.
+- `check/run.mjs` serves `blood/` with the page at `/web/`, because the page loads `../server/seat.js`. With `CORE_WASM` set it starts the real server of the steps for the subject `shared`.
+
+Wanted from `core`, `web/host` and `server` (used as they are, with these ways around):
+
+1. A method of `Host` for calls the module made itself. Now `web/calls.js` writes `journal`, `pending`, `writer`, `seen`, `next` and `quiet` and calls `checkpoint()`.
+2. `Module` runs `__wasm_call_ctors` also when it is given a handle. The page hands it the exports without that one.
+3. `seat.js`, `link.js` and `frames.js` run in a page but live in `server/`. A page that is served alone can't load them.
+4. `httpLink`'s `build` compares with the build of `core.wasm`. The interface module is another build, so the page sends none.
+5. `Host.open` clears the journal before it knows that the file opens. The page makes a new host for each project.
+6. The seat tells nothing when it is online again; the page waits for `settled()`. It also can't start from what `keep.js` kept, so a reloaded tab loses its history and the steps it had not sent.
+7. An edit for `metadata.duration`, or the server working it out when it stores a save.
+8. `Session.call` with a borrowed writer, so that the editor need not lend its client and take it back around every call.
 
 ### One server for a folder, and limits (`lock.js`, `http.js`, `frames.js`)
 
@@ -467,7 +490,7 @@ The interface module holds the project itself, so that it reads thousands of cli
 
 ### The main track in the log
 
-With `keep_apart`, the log also refuses a step that leaves the main track worse than it was: starting later than before (`MainLate`), or, where gaps on Main close by themselves (`ripplesMain`), with a gap that was not there (`MainGap`). A clip that stays where it is (locked, a caption, part of a transition) may have a gap before it. The rule holds for every step, not only for two at the same moment: a writer's later step can be built on an earlier one that the log refuses. Ripple edits of three writers in any order of arrival, 60 rounds: Main starts at 0 and has no gap and no overlap on every side. A writer that deletes on Main sends the delete and the moves that close the gap as one step.
+With `keep_apart`, and where gaps on Main close by themselves (`ripplesMain`), the log also refuses a step that leaves the main track worse than it was: starting later than before (`MainLate`), or with a gap that was not there (`MainGap`). Where gaps stay open neither is refused: the rest stays when the first clip goes, and the export asks about the empty start. A locked main track is passed over: nothing ripples on it, so nobody could keep the rule there. A clip that stays where it is (locked, a caption, part of a transition) may have a gap before it. The rule holds for every step, not only for two at the same moment: a writer's later step can be built on an earlier one that the log refuses. Ripple edits of three writers in any order of arrival, 60 rounds: Main starts at 0 and has no gap and no overlap on every side. A writer that deletes on Main sends the delete and the moves that close the gap as one step.
 
 ## Contracts and feature packages: `contracts/`, `feature/`, `example/`
 
@@ -484,6 +507,16 @@ With `keep_apart`, the log also refuses a step that leaves the main track worse 
 - What a person set on an agent's clip is refused with the name of the setting, and goes through with `"over":true`.
 - With `agent`, the module of `core` holds `timeline` and `picture` too.
 - `server/tests/agent.test.mjs` makes a short from a recording through the server, compares the project with `short.expected.json`, and undoes it to the bytes of the start.
+
+## How an agent gets in: `server/agents.js`
+
+- An AI program has four calls: read, do, check, guide. `server/agents.js` is all of them; `server/agent-http.js` puts them on HTTP, and `server/mcp.js` speaks the Model Context Protocol by hand (JSON-RPC, four requests), over HTTP and over a process's input and output. `server/run.js` starts the server, or that process. `agent/README.md` says how to connect.
+- An agent has a seat at the project, as a page has: a module of its own, steps in the log's order. `do` answers an operation when the log has answered its step.
+- When the log refuses an agent's step, another writer was first. The operation is made again on what that writer left, up to three times in all. So two agents that make a clip in the same moment get two ids.
+- A list with `"one":true` is one step. `begin` opens a step, each message between `begin` and `end` is more of it (`did` in `core/session.blood`), and `end` sends it.
+- A field of a message is read with `feature.text`, `feature.number` or `feature.flag`. They fail with `feature.Wrong` on a value of another kind, so a package can't read it as absent; a flag or a number in quotes counts.
+- The guides are `guides.txt` in a package, a topic for each operation with a line that runs. The checks run every line.
+- Only this computer calls: the caller's address and the name it called the server by are checked, and a request a browser sends for another site is refused. That is the guard of the steps, and the name on top of it.
 
 ## Rules
 

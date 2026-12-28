@@ -21,7 +21,7 @@ test "a track is muted, hidden and locked from its buttons, and undo takes that 
     assert t.muted && t.hidden && t.locked
     assert p.win.a11y.speak(name(1).child("lock")).starts_with("Unlock Video, ")
     assert p.win.a11y.speak(clip(1, 2)).contains("hidden, locked")
-    for _ in 0..3u64 { p.press(tool("undo")) }
+    for _ in 0..3u64 { p.tool("undo") }
     let back = p.app.scene().tracks.main.clone()
     assert !back.muted && !back.hidden && !back.locked && p.app.work.undo_label().is_none()
 }

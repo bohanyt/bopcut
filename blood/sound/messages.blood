@@ -1,0 +1,33 @@
+/// The messages of this package, for a person's interface and for an AI alike. Times are in seconds, loudness in
+/// decibels. `README.md` lists them.
+namespace sound
+
+pub fn call(name: str, ask: std.json.DocNode, _body: [u8], p: project.Project) -> feature.Reply {
+    match try reply_to(name, ask, p) {
+        .Ok(reply) => reply,
+        .Err(refused) => feature.refuses(refused.why),
+    }
+}
+
+priv fn reply_to(name: str, ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    match name {
+        "kinds" => kinds(ask)?,
+        "read" => read(ask, p)?,
+        "set" => set(ask, p)?,
+        "mute" => mute(ask, p)?,
+        "effect" => effect(ask, p)?,
+        "order" => order(ask, p)?,
+        "clear" => clear(ask, p)?,
+        "copy" => copy(ask, p)?,
+        "clean" => clean(ask, p)?,
+        "normalize" => normalize(ask, p)?,
+        "duck" => duck(ask, p)?,
+        "beats" => beats(ask, p)?,
+        "cut_to_beats" => cut_to_beats(ask, p)?,
+        "snap" => snap(ask, p)?,
+        "apart" => apart(ask, p)?,
+        "together" => together(ask, p)?,
+        "recording" => recording(ask, p)?,
+        _ => .Unknown,
+    }
+}

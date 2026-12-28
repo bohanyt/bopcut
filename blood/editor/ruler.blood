@@ -34,6 +34,26 @@ fn draw_ruler(s: Editor, w: f32, mut v: ui.View<Msg>) {
     v.on_input({ move e => ruler_input(s, move e) })
 }
 
+/// In and Out: a band over the ruler, with a line down the tracks at each that is set. Without one of
+/// them the band goes to the edge of the view on that side.
+fn draw_marks(s: Editor, w: f32, mut v: ui.View<Msg>) {
+    let th = s.theme
+    let m = s.marks.on(s.scene().id)
+    if m.from.is_none() && m.to.is_none() { return }
+    let a = if m.from is .Some(at) { std.num.clamp(s.x_of(at.ticks), 0.0, w) } else { 0.0 }
+    let b = if m.to is .Some(at) { std.num.clamp(s.x_of(at.ticks), 0.0, w) } else { w }
+    if b > a {
+        v.col("marked", ui.Box { h: .Fill }) { mut v =>
+            v.row("band", ui.Box { h: px(th.ruler_h) }) { mut v =>
+                v.spacer("x", px(a), .Fill)
+                v.rect("part", ui.Box { w: px(b - a), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(th.marked)), opacity: th.marked_fill }) })
+            }
+        }
+    }
+    if m.from is .Some(at) { draw_line("in", s.x_of(at.ticks), w, 1.0, th.marked, mut v) }
+    if m.to is .Some(at) { draw_line("out", s.x_of(at.ticks), w, 1.0, th.marked, mut v) }
+}
+
 priv fn ruler_input(s: Editor, move e: ui.InputEvent) -> ui.Reply<Msg> {
     match e.kind {
         .Down { button, .. } if button == ui.Button.Left => .Send(.Scrub { x: e.x, start: true })

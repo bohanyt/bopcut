@@ -43,7 +43,7 @@ priv fn effect_words() -> Vec<str> { ["effect", "new", "on", "from", "seconds", 
 /// Puts an effect on clips, or changes the one they have. Without a clip it is a layer over a part of the timeline.
 priv fn put_effect(ask: std.json.DocNode, p: project.Project, named: Option<str>) -> feature.Reply fails { animation.Stop } {
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
-    let sent = named ?? feature.text(ask, "effect") ?? fail animation.stop("Send \"effect\" with one of: ${kind_names()}.")
+    let sent = named ?? animation.field_text(ask, "effect")? ?? fail animation.stop("Send \"effect\" with one of: ${kind_names()}.")
     if !feature.has(ask, "clip") && !feature.has(ask, "clips") { return effect_layer(ask, p, s, sent)? }
     let ids = animation.free_clips(ask, s)?
     let on = animation.flag_in(ask, "on")?
@@ -61,6 +61,7 @@ priv fn put_effect(ask: std.json.DocNode, p: project.Project, named: Option<str>
             for x in given.entries_view() { new.params.set(x.key, x.value.clone()) }
         } else {
             animation.need_shown(old)?
+            need_own_look(s, old)?
             let there: Option<u64> = if is_new { .None } else { effect_at(old, sent)? }
             if there is .None {
                 let kind = kind_of(sent) ?? fail animation.stop("There is no effect \"${sent}\". Send one of: ${kind_names()}.")
@@ -86,7 +87,10 @@ priv fn put_effect(ask: std.json.DocNode, p: project.Project, named: Option<str>
 
 priv fn settings_sent(ask: std.json.DocNode, kind: str) -> project.Params fails { animation.Stop } {
     let out = sent_settings(ask, .Effect, kind, effect_words())?
-    if kind == "lut" { if feature.text(ask, "media") is .Some(media) { out.set("mediaId", .Text(if media == "none" { "" } else { media.clone() })) } }
+    if kind == "lut" {
+        let file = animation.field_text(ask, "media")?
+        if file is .Some(media) { out.set("mediaId", .Text(if media == "none" { "" } else { media.clone() })) }
+    }
     out
 }
 
@@ -111,6 +115,14 @@ priv fn need_still(c: project.Clip, effect: str, key: str) fails { animation.Sto
     if c.animations.any({ a => a.path == path }) { fail animation.stop("\"${key}\" has keyframes on \"${c.id}\", which show instead of its value. Send animation.set with \"set\":\"effects.${effect}.${key}\" and \"at\", or animation.clear first.") }
 }
 
+/// The part of a transition is drawn with the effects and masks of the clip before the cut, so it takes none itself.
+priv fn need_own_look(s: project.Scene, c: project.Clip) fails { animation.Stop } {
+    if c.links.transition_of is .None { return }
+    let .Some(from) = c.links.transition_from else { return }
+    if s.find_clip(from) is .None { return }
+    fail animation.stop("\"${c.id}\" is part of a transition and wears the effects and masks of \"${from}\". Send \"clip\":\"${from}\".")
+}
+
 priv fn need_fitting(c: project.Clip, kind: str) fails { animation.Stop } {
     if kind != "green-screen" { return }
     match c.content {
@@ -132,7 +144,7 @@ priv fn effect_layer(ask: std.json.DocNode, p: project.Project, s: project.Scene
     for x in settings_for(.Effect, kind) { c.params.set(x.key, x.rest.clone()) }
     let given = settings_sent(ask, kind)?
     for x in given.entries_view() { c.params.set(x.key, x.value.clone()) }
-    let edits = animation.add_layer(p, s, animation.how_of(ask, p), c)?
+    let edits = animation.add_layer(p, s, animation.how_of(ask, p)?, c)?
     let v = feature.Values.new()
     animation.put_clips(mut v, timeline.new_clips(edits))
     animation.step(ask, p, "Change effect", move edits, v)?
@@ -143,21 +155,30 @@ priv fn remove(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
     let ids = animation.free_clips(ask, s)?
     let wrong = "Send \"effect\" with the effect to take off, \"mask\" with the mask, or one of them with \"all\"."
-    if !feature.has(ask, "effect") && !feature.has(ask, "mask") { fail animation.stop(wrong) }
+    // "all" can also say which: all effects, all masks, or with true both, when none is named.
+    let every = ""
+    if ask.get("all") is .Some(at) {
+        if at.as_str() is .Some(which) { every = which.clone() }
+        if at.as_bool() == Option.Some(true) && !feature.has(ask, "effect") && !feature.has(ask, "mask") { every = "both" }
+    }
+    let all_effects = every == "both" || every == "effects"
+    let all_masks = every == "both" || every == "masks"
+    if !feature.has(ask, "effect") && !feature.has(ask, "mask") && !all_effects && !all_masks { fail animation.stop(wrong) }
     let edits: Vec<project.Edit> = []
     for id in ids {
         let old = s.clip(id) ?? continue
+        need_own_look(s, old)?
         let new = old.to_owned()
-        if feature.has(ask, "effect") {
-            let name = feature.text(ask, "effect") ?? fail animation.stop(wrong)
+        if feature.has(ask, "effect") || all_effects {
+            let name = if all_effects { "all" } else { animation.field_text(ask, "effect")? ?? fail animation.stop(wrong) }
             if name == "all" {
                 while !new.effects.is_empty() { animation.remove_effect(mut new, 0) }
             } else {
                 animation.remove_effect(mut new, need_effect(old, name)?)
             }
         }
-        if feature.has(ask, "mask") {
-            if feature.text(ask, "mask") == .Some("all") {
+        if feature.has(ask, "mask") || all_masks {
+            if all_masks || animation.field_text(ask, "mask")? == .Some("all") {
                 while !new.masks.is_empty() { remove_mask(mut new, 0) }
             } else {
                 remove_mask(mut new, need_mask(ask, old)?)
@@ -174,11 +195,12 @@ priv fn remove(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
 priv fn switch_effect(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
     let ids = animation.free_clips(ask, s)?
-    let name = feature.text(ask, "effect") ?? fail animation.stop("Send \"effect\" with the effect, and \"on\":false or true.")
+    let name = animation.field_text(ask, "effect")? ?? fail animation.stop("Send \"effect\" with the effect, and \"on\":false or true.")
     let on = animation.flag_in(ask, "on")? ?? fail animation.stop("Send \"on\":false to switch it off, or true to switch it on.")
     let edits: Vec<project.Edit> = []
     for id in ids {
         let old = s.clip(id) ?? continue
+        need_own_look(s, old)?
         let new = old.to_owned()
         new.effects[need_effect(old, name)?].enabled = on
         animation.add_changes(mut edits, s.id, old, new)
@@ -203,6 +225,7 @@ priv fn order(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let edits: Vec<project.Edit> = []
     for id in ids {
         let old = s.clip(id) ?? continue
+        need_own_look(s, old)?
         let new = old.to_owned()
         let first: Vec<u64> = []
         for name in names {
@@ -261,12 +284,13 @@ priv fn put_look(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
     let ids = animation.free_clips(ask, s)?
     let names = std.text.join([x.name.clone() for x in LOOKS], ", ")
-    let look = feature.text(ask, "look") ?? fail animation.stop("Send \"look\" with one of: ${names}.")
+    let look = animation.field_text(ask, "look")? ?? fail animation.stop("Send \"look\" with one of: ${names}.")
     if !LOOKS.any({ x => x.name == look }) { fail animation.stop("There is no look \"${look}\". Send one of: ${names}.") }
     let edits: Vec<project.Edit> = []
     for id in ids {
         let old = s.clip(id) ?? continue
         animation.need_shown(old)?
+        need_own_look(s, old)?
         let new = old.to_owned()
         let mark = "${id}:look-"
         while new.effects.find_index({ e => e.id.starts_with(mark) }) is .Some(i) { animation.remove_effect(mut new, i) }

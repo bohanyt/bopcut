@@ -15,6 +15,8 @@ pub struct Found {
     pub limits: picture.Limits
     /// A colour has keys for each of its parts.
     pub is_color: bool = false
+    /// A text or a switch: a key holds until the next one, and nothing lies between them.
+    pub is_choice: bool = false
     /// A key of "scale" is this many times as large: 1 is the size the clip has.
     pub times: f64 = 1.0
 }
@@ -58,7 +60,8 @@ pub fn settings_of(s: project.Scene, c: project.Clip, name: str) -> Vec<Found> f
     [one]
 }
 
-/// The names of all settings of the clip that can move, as a message can send them.
+/// The names of the settings of the clip that can move, as a message can send them. Texts and switches can have keys
+/// too, but of those only the words of a text are listed.
 pub fn names_of(s: project.Scene, c: project.Clip) -> Vec<str> {
     let out: Vec<str> = []
     if is_shown(c) {
@@ -68,7 +71,10 @@ pub fn names_of(s: project.Scene, c: project.Clip) -> Vec<str> {
     }
     if is_heard(c) { out.push("volume") }
     match c.content {
-        .Text(_) => picture.each_setting(.Text, "") { x => if can_move(x.key, x.rest) { out.push(x.key.clone()) } },
+        .Text(_) => {
+            out.push("content")
+            picture.each_setting(.Text, "") { x => if can_move(x.key, x.rest) { out.push(x.key.clone()) } }
+        }
         .Graphic(kind) => picture.each_setting(.Graphic, kind) { x => if can_move(x.key, x.rest) { out.push(x.key.clone()) } },
         .Effect(kind) => picture.each_setting(.Effect, kind) { x => if can_move(x.key, x.rest) { out.push(x.key.clone()) } },
         _ => {}
@@ -100,6 +106,16 @@ priv fn can_move(key: str, rest: project.Value) -> bool {
     match rest {
         .Number(_) => true,
         .Text(text) => picture.Color.read(text).is_some(),
+        _ => false,
+    }
+}
+
+/// A text or a switch, which can have keys but has nothing between them.
+priv fn can_jump(key: str, rest: project.Value) -> bool {
+    if key.starts_with("fit.") { return false }
+    match rest {
+        .Flag(_) => true,
+        .Text(text) => picture.Color.read(text).is_none(),
         _ => false,
     }
 }
@@ -146,6 +162,7 @@ priv fn find_setting(s: project.Scene, c: project.Clip, name: str) -> Option<Fou
         .Graphic(kind) => found_in(.Graphic, kind, c.params, name, key, std.text.join(["params", key.clone()], "."), .Clip(key.clone())),
         .Effect(kind) => found_in(.Effect, kind, c.params, name, key, std.text.join(["params", key.clone()], "."), .Clip(key.clone())),
         .Text(_) => {
+            if key == "text" || key == "words" { key = "content" }
             let one = found_in(.Text, "", c.params, name, key, key, .Clip(key.clone()))
             if one.is_some() { one } else { found_in(.Model, "", c.params, name, key, key, .Clip(key.clone())) }
         }
@@ -176,14 +193,17 @@ priv fn key_after(name: str, list: str, i: u64, id: str, kind: str) -> Option<st
 priv fn found_in(owner: picture.Owner, kind: str, params: project.Params, name: str, key: str, path: str, move home: Home) -> Option<Found> {
     let usual: Option<project.Value> = .None
     let limits = picture.Limits.NONE
-    picture.each_setting(owner, kind) { x => if x.key == key && can_move(x.key, x.rest) {
-        usual = .Some(x.rest.clone())
+    let is_choice = false
+    picture.each_setting(owner, kind) { x => if x.key == key {
+        // The choices of a shape stay what they are, whatever keys they have.
+        is_choice = owner != .Graphic && can_jump(x.key, x.rest)
+        if is_choice || can_move(x.key, x.rest) { usual = .Some(x.rest.clone()) }
         limits = x.limits
     } }
     let rest = usual?
     if params.get_view(key) is .Some(set) { rest = set.to_owned() }
-    let is_color = rest.number() is .None
-    .Some(Found { name: name.clone(), path: path.clone(), home: move home, rest, limits, is_color })
+    let is_color = !is_choice && rest.number() is .None
+    .Some(Found { name: name.clone(), path: path.clone(), home: move home, rest, limits, is_color, is_choice })
 }
 
 /// Sets the value the setting has without keyframes.

@@ -1,0 +1,45 @@
+/// What a person set: the style, the language, the dragged sizes and the changed keys. The page keeps it as
+/// one line of JSON and tells it when it starts. Nothing of it is in a project.
+namespace shell
+
+@derive(Eq, Show, std.Json)
+pub struct Kept {
+    pub style: str
+    pub lang: str
+    pub upper: f32
+    pub bin: f32
+    pub settings: f32
+    pub given: Vec<Change>
+    pub taken: Vec<Change>
+}
+
+/// The settings a person has, ready to use.
+@derive(Eq, Show)
+pub struct Settings {
+    pub kind: Kind = .Own
+    pub tongue: Tongue = .English
+    pub dragged: Dragged = Dragged {}
+    pub changes: Changes = Changes.none()
+}
+
+pub fn Settings.kept(s: Settings) -> Kept {
+    Kept {
+        style: s.kind.key(), lang: s.tongue.key(), upper: s.dragged.upper, bin: s.dragged.bin, settings: s.dragged.settings
+        given: s.changes.given.clone(), taken: s.changes.taken.clone()
+    }
+}
+
+pub fn Settings.text(s: Settings) -> str { std.json.encode(s.kept()) }
+
+priv fn sane(part: f32) -> f32 { if part >= PART_LEAST && part <= PART_MOST { part } else { 0.0 } }
+
+/// Reads what the page kept. Anything that can't be read gives the first settings, and a key that is no
+/// key any more is left out.
+pub fn read_settings(text: str) -> Settings {
+    let k = try { std.json.decode_bytes<Kept>(std.bytes.of_str(text))? } catch { std.json.Bad { .. } => return Settings {} }
+    Settings {
+        kind: kind_of(k.style), tongue: tongue_of(k.lang)
+        dragged: Dragged { upper: sane(k.upper), bin: sane(k.bin), settings: sane(k.settings) }
+        changes: Changes { given: [one.clone() for one in k.given if is_key(one.key)], taken: [one.clone() for one in k.taken if is_key(one.key)] }
+    }
+}

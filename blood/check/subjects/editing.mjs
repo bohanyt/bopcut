@@ -54,11 +54,11 @@ export default async function (page, check) {
 		equal(await span("Reaction"), "0:11.0 to 0:16.0", "after letting go");
 		await undoIsOff();
 	});
-	await check("S cuts the selected clip at the playhead", async () => {
+	await check("S cuts every clip at the playhead, selected or not", async () => {
 		await page.click(700, FILM);
 		await page.seek(13000);
 		await page.key("s");
-		equal((await page.report()).clips, 11, "clips");
+		equal((await page.report()).clips, 13, "clips");
 		equal(await span("Reaction"), "0:11.0 to 0:13.0", "the first part");
 		await page.key("Control+z");
 	});

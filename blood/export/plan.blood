@@ -1,0 +1,221 @@
+/// The plan of an export: all that the worker has to do, as data. The same project and message give the same plan.
+namespace export
+
+/// What each kind of file takes from the line, besides "as", "name", "from", "to", "media" and "allowMissing".
+priv const FOR_VIDEO: [str; 10] = ["size", "fps", "quality", "bitrate", "preview", "sound", "loudness", "subtitles", "limit", "pace"]
+priv const FOR_GIF: [str; 6] = ["width", "fps", "colors", "loop", "limit", "pace"]
+priv const FOR_SOUND: [str; 2] = ["loudness", "subtitles"]
+
+priv fn make_plan(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "as size fps quality bitrate preview sound loudness subtitles from to width colors loop name title media allowMissing limit pace")?
+    let kind = text_in(ask, "as")? ?? "mp4"
+    match kind {
+        "mp4" | "webm" => refuse_others(ask, FOR_GIF, FOR_VIDEO, "is for a GIF. Send \"as\":\"gif\" with it, or leave it out: a video goes by \"size\"")?,
+        "gif" => refuse_others(ask, FOR_VIDEO, FOR_GIF, "is not for a GIF. It takes \"width\", \"fps\", \"colors\" and \"loop\", and has no sound")?,
+        "wav" => {
+            refuse_others(ask, FOR_VIDEO, FOR_SOUND, "is not for a WAV, which is only the sound. It takes \"loudness\", \"subtitles\", \"from\" and \"to\"")?
+            refuse_others(ask, FOR_GIF, FOR_SOUND, "is not for a WAV, which is only the sound. It takes \"loudness\", \"subtitles\", \"from\" and \"to\"")?
+        }
+        _ => fail stop("\"as\" is one of: mp4, webm, gif, wav. Leave it out for mp4."),
+    }
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let fps = rate_of(ask, p, kind)?
+    let part = part_of(ask, s, fps)?
+    let facts = facts_in(ask)?
+    let shown = shown_in(p, s, part)
+    let heard = picture.sounds_in(p, s.id, part.from, part.to, for_picture(facts))
+    let files = files_of(shown, heard)
+    if !(flag_in(ask, "allowMissing")? ?? false) { refuse_missing(facts, files)? }
+    if kind != "wav" && !shown.any({ x => is_seen(x) }) { fail stop("Nothing shows from ${sec(part.from)} to ${sec(part.to)} s. Send \"as\":\"wav\" for the sound alone, or put a picture there.") }
+    if kind == "wav" && heard.is_empty() { fail stop("Nothing is heard from ${sec(part.from)} to ${sec(part.to)} s, so there is no WAV to make. Send another \"from\" and \"to\", or \"as\":\"mp4\".") }
+
+    let v = feature.Values.new()
+    v.text("as", kind)
+    v.text("scene", s.id)
+    v.number("from", part.from.to_seconds())
+    v.number("to", part.to.to_seconds())
+    // To the tick, for the worker.
+    v.json("ticks", "[${part.from.ticks},${part.to.ticks}]")
+    let bytes: f64 = 0.0
+    let seconds = length_of(part).to_seconds()
+    let label = ""
+    let said = "${sec(part.from)} to ${sec(part.to)} s"
+    if kind != "wav" {
+        let frame = frame_of(p, s)
+        let out = if kind == "gif" { gif_output(frame, number_from(ask, "width", 64.0, 1920.0, "the width in pixels,")? ?? 480.0) } else { output_of(frame, size_asked(ask)?) }
+        if kind == "mp4" && (is_odd(out.width) || is_odd(out.height)) { fail stop("An MP4 needs even sides, and this frame is ${num(out.width)} x ${num(out.height)}. Send \"as\":\"webm\", or \"size\":${num(even(std.f64.min(out.width, out.height)))}.") }
+        if number_in(ask, "limit")? is .Some(most) {
+            if most >= LEAST_SIDE && std.f64.max(out.width, out.height) > std.f64.max(most, std.f64.max(frame.width, frame.height)) {
+                fail stop("${num(out.width)} x ${num(out.height)} is more than this computer draws (${num(most)}). Send a smaller \"size\", or leave it out.")
+            }
+        }
+        let frames = frames_of(part, fps)
+        v.number("width", out.width)
+        v.number("height", out.height)
+        // More places than a person reads: the worker draws with it.
+        v.json("scale", exact(out.scale))
+        v.json("fps", "[${fps.numerator},${fps.denominator}]")
+        v.whole("frames", frames)
+        if kind == "gif" {
+            let colors = text_in(ask, "colors")? ?? "smaller"
+            if colors != "smaller" && colors != "better" { fail stop("\"colors\" is smaller (one set of colors for all of it) or better (a set for each frame).") }
+            v.text("colors", colors)
+            v.flag("loop", flag_in(ask, "loop")? ?? true)
+            bytes = out.width * out.height * frames.to_f64() * (if colors == "better" { 0.4 } else { 0.3 })
+        } else {
+            let bits = bitrate_asked(ask, kind == "webm", out, fps)?
+            v.text("video", if kind == "webm" { "vp9" } else { "avc" })
+            v.number("bitrate", bits)
+            bytes = bits * seconds / 8.0
+            label = size_name(out)
+        }
+        if text_in(ask, "pace")? is .Some(pace) {
+            if pace != "gentle" && pace != "fast" { fail stop("\"pace\" is gentle (it rests after each frame, so the computer stays usable) or fast.") }
+            v.text("pace", pace)
+        }
+        said = "${num(out.width)} x ${num(out.height)}, ${num(fps.per_second())} fps, ${said}"
+        if part.from == tempo.Time.ZERO && !is_there(ask, "from") {
+            // The first picture on the frame that shows it: what to leave out when the video opens on nothing.
+            let first = part.to
+            for x in shown { if is_seen(x) { first = first.min(x.from) } }
+            let opens = fps.grid().ceil(first)
+            if opens >= fps.grid().frame() && opens < part.to { v.number("emptyStart", opens.to_seconds()) }
+        }
+    }
+    let loud = loudness_asked(ask)?
+    let wants = flag_in(ask, "sound")? ?? true
+    if !wants && loud.is_some() { fail stop("\"loudness\" needs the sound. Leave \"sound\" out, or leave \"loudness\" out.") }
+    if kind != "gif" && wants && !heard.is_empty() {
+        let sound = feature.Values.new()
+        sound.text("as", if kind == "wav" { "pcm" } else if kind == "webm" { "opus" } else { "aac" })
+        sound.count("rate", if kind == "webm" { 48000 } else { 44100 })
+        sound.count("channels", 2)
+        if kind != "wav" { sound.number("bitrate", SOUND_BITRATE) }
+        if loud is .Some(target) {
+            sound.number("loudness", target)
+            sound.number("ceiling", -1.5)
+        }
+        v.json("sound", sound.done())
+        bytes += if kind == "wav" { 44100.0 * 4.0 * seconds } else { SOUND_BITRATE * seconds / 8.0 }
+    } else { v.flag("sound", false) }
+    v.json("media", "[${std.text.join([file_json(f) for f in files], ",")}]")
+    put_subtitles(ask, s, part, shown, mut v)?
+    if chapter_lines(s, part, text_in(ask, "title")? ?? "The beginning") is .Some(found) {
+        v.text("chapters", std.text.join(found.lines, "\n"))
+        if !found.warnings.is_empty() { v.json("chapterWarnings", list_of(found.warnings)) }
+    }
+    v.number("bytes", std.f64.round(bytes))
+    let own = text_in(ask, "name")? ?? ""
+    let name = "${if own.trim().is_empty() { file_name(p, s, part, label) } else { safe_name(own) }}.${kind}"
+    v.text("file", name)
+    .Says { values: v.done(), text: "${name}: ${said}, about ${bytes_text(bytes)}" }
+}
+
+/// Refuses a name of `these` that is not in `taken` as well.
+priv fn refuse_others(ask: std.json.DocNode, these: [str], taken: [str], why: str) fails { Stop } {
+    for name in these {
+        if taken.any({ t => t == name }) || !is_there(ask, name) { continue }
+        fail stop("\"${name}\" ${why}.")
+    }
+}
+
+priv fn rate_of(ask: std.json.DocNode, p: project.Project, kind: str) -> tempo.Rate fails { Stop } {
+    let is_gif = kind == "gif"
+    let most = if is_gif { 50.0 } else { 120.0 }
+    let own = if p.settings.fps.is_usable() { p.settings.fps } else { tempo.Rate.USUAL }
+    let usual = if is_gif { tempo.Rate { numerator: 15, denominator: 1 } } else { own }
+    let .Some(asked) = number_from(ask, "fps", 1.0, most, "how many frames a second,")? else { return usual }
+    tempo.Rate.matching(asked) ?? usual
+}
+
+priv fn size_asked(ask: std.json.DocNode) -> Option<f64> fails { Stop } {
+    let preview = flag_in(ask, "preview")? ?? false
+    if number_from(ask, "size", LEAST_SIDE, MOST_SIDE, "the shorter side in pixels,")? is .Some(size) {
+        if size != std.f64.round(size) { fail stop("\"size\" is a whole number of pixels, as {\"size\":1080}.") }
+        return .Some(size)
+    }
+    if preview { .Some(540.0) } else { .None }
+}
+
+priv fn bitrate_asked(ask: std.json.DocNode, is_webm: bool, out: Output, fps: tempo.Rate) -> f64 fails { Stop } {
+    let preview = flag_in(ask, "preview")? ?? false
+    let quality = text_in(ask, "quality")? ?? (if preview { "low" } else { "very_high" })
+    if usual_rate(quality).is_none() { fail stop("\"quality\" is one of: ${std.text.join([q.clone() for q in QUALITIES], ", ")}.") }
+    if number_from(ask, "bitrate", 0.5, 200.0, "megabits a second,")? is .Some(own) { return std.f64.round(own * 1000000.0) }
+    bitrate_of(quality, is_webm, out, fps)
+}
+
+priv fn loudness_asked(ask: std.json.DocNode) -> Option<f64> fails { Stop } { number_from(ask, "loudness", -40.0, -5.0, "a loudness in LUFS, as -14 for video sites,")? }
+
+priv fn is_odd(x: f64) -> bool { std.f64.rem_euclid(x, 2.0) != 0.0 }
+
+/// Up to twelve places: a scale is no number for a person.
+priv fn exact(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, 12)
+    out
+}
+
+/// A file the worker has to open.
+priv struct File { id: str, is_address: bool, shows: bool, is_heard: bool }
+
+/// The files that show or are heard in the part, each once. Files that only an effect uses are named by the frames.
+priv fn files_of(shown: Vec<Shown>, heard: Vec<picture.Sound>) -> Vec<File> {
+    let out: Vec<File> = []
+    let at: Map<str, u64> = Map.new()
+    for x in shown {
+        if x.media.is_empty() || at.get_view(x.media).is_some() { continue }
+        at.insert(x.media.clone(), out.len())
+        out.push(File { id: x.media.clone(), is_address: false, shows: true, is_heard: false })
+    }
+    for x in heard {
+        let (id, is_address) = match x.source {
+            .Media(media) => ("${media}", false),
+            .Library(url) => ("${url}", true),
+        }
+        let known = at.get_cloned(id)
+        if known is .Some(k) {
+            out[k].is_heard = true
+            continue
+        }
+        at.insert(id.clone(), out.len())
+        out.push(File { id, is_address, shows: false, is_heard: true })
+    }
+    out
+}
+
+priv fn file_json(f: File) -> str {
+    let v = feature.Values.new()
+    v.text(if f.is_address { "url" } else { "id" }, f.id)
+    if f.shows { v.flag("picture", true) }
+    if f.is_heard { v.flag("sound", true) }
+    v.done()
+}
+
+priv fn refuse_missing(facts: Vec<Fact>, files: Vec<File>) fails { Stop } {
+    let names: Vec<str> = []
+    for f in facts { if f.is_missing && files.any({ x => !x.is_address && x.id == f.id }) { names.push("\"${f.name}\"") } }
+    if names.is_empty() { return }
+    fail stop("Files of this part are missing: ${std.text.join(names, ", ")}. Bring them back, or send \"allowMissing\":true to export without them.")
+}
+
+/// The message that writes the subtitles of this part, or why there are none.
+priv fn put_subtitles(ask: std.json.DocNode, s: project.Scene, part: Part, shown: Vec<Shown>, mut v: feature.Values) fails { Stop } {
+    let kind = text_in(ask, "subtitles")? ?? return
+    if kind != "srt" && kind != "vtt" { fail stop("\"subtitles\" is srt or vtt.") }
+    let count: u64 = 0
+    for x in shown { if x.is_caption { count += 1 } }
+    if count == 0 {
+        v.text("subtitlesNote", if part.is_all { "No subtitles: the timeline has no captions." } else { "No subtitles: this part of the timeline has no captions." })
+        return
+    }
+    let m = feature.Values.new()
+    m.text("do", "text.subtitles")
+    m.text("as", kind)
+    m.text("scene", s.id)
+    if !part.is_all {
+        m.json("from", exact(part.from.to_seconds()))
+        m.json("to", exact(part.to.to_seconds()))
+    }
+    v.json("subtitles", m.done())
+}

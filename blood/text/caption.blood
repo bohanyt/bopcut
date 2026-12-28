@@ -1,0 +1,322 @@
+/// Captions: text clips that know when each of their words is said. One that is linked to the clip its words are in
+/// (`links.caption_of`) goes along when that clip is moved, cut or gets another speed: `timeline` sees to it.
+namespace text
+
+/// A caption to be made. Its times, and those of its words, are seconds of the timeline.
+priv struct Cue { words: Vec<project.Word>, text: str, from: f64, to: f64, of: Option<str> = .None, lane: u64 = 0 }
+
+/// How many words a caption has at most.
+priv fn count_of(ask: std.json.DocNode) -> u64 fails { Stop } {
+    if !feature.has(ask, "count") { return 3 }
+    let n = field_number(ask, "count")? ?? 0.0
+    if !(n >= 1.0 && n <= 20.0) || n != std.f64.round(n) { fail stop("\"count\" is how many words a caption has at most, from 1 to 20, as {\"count\":3}.") }
+    n.to_u64()
+}
+
+/// The style captions get when nobody names one.
+priv fn usual_style(p: project.Project, frame: project.Size) -> str { chosen_style(p) ?? (if is_tall(frame) { "bold" } else { "keyword" }) }
+
+/// Makes captions of the words of a recording, all in one step.
+priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "words clip media timeline count track style fillers replace", true)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let words = tidied(words_asked(ask, body)?)
+    if field_flag(ask, "fillers")? == .Some(false) { words.retain({ w => !is_filler(w.text) }) }
+    let count = count_of(ask)?
+    let voices = voices_of(ask, s)?
+    let cues: Vec<Cue> = []
+    if voices.is_empty() { cues = cues_in(words, count, .None, 1000000.0) }
+    for id in voices { if s.clip(id) is .Some(c) { cues.append_move(cues_in(said_by(c, words), count, .Some(id.clone()), c.end().to_seconds())) } }
+    let heard: u64 = 0
+    for cue in cues { heard += cue.words.len() }
+    if heard == 0 { fail stop(unheard_line(s, voices)) }
+    in_a_row(mut cues)
+    if cues.is_empty() { fail stop(unheard_line(s, voices)) }
+    let old = in_time(s, { c => is_caption(c) && (if c.links.caption_of is .Some(id) { voices.contains(id) } else { voices.is_empty() }) })
+    let gone: Vec<str> = []
+    if (field_flag(ask, "replace")? ?? false) { gone = replaced(ask, s, old)? } else {
+        let have = covered(s, old, cues)
+        if have * 2 > heard { fail stop("${have} of these words have captions already. Send text.count with \"count\" for shorter ones, text.style for another look, or this again with \"replace\":true for new ones.") }
+    }
+    let frame = frame_of(p, s)
+    let asked = asked_look(ask, p, usual_style(p, frame))?
+    let name = field_text(ask, "track")? ?? titled("captions")
+    let v = feature.Values.new()
+    v.count("captions", cues.len())
+    v.text("track", name)
+    if !asked.name.is_empty() { v.text("style", asked.name) }
+    v.number("from", cues[0].from)
+    v.number("to", cues[cues.len() - 1].to)
+    if voices.len() > 0 && heard < words.len() { v.count("notHeard", words.len() - heard) }
+    let edits: Vec<project.Edit> = [project.Edit.remove_clip(s.id, id) for id in gone]
+    edits.append_move(place_cues(p, s, name, cues, asked, gone)?)
+    step(ask, p, "Make captions", move edits, v)?
+}
+
+/// The clips whose words these are, in the order of time. None when the times are those of the timeline.
+priv fn voices_of(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop } {
+    let of_clip = field_text(ask, "clip")?
+    let of_file = field_text(ask, "media")?
+    if of_clip is .Some(id) {
+        let c = s.clip(id) ?? fail stop("There is no clip \"${id}\". ${voices_line(s)}")
+        if !is_heard(c) { fail stop("The clip \"${id}\" makes no sound. ${voices_line(s)}") }
+        return [id.clone()]
+    }
+    if of_file is .Some(file) {
+        let ids = in_time(s, { c => is_heard(c) && !c.hidden && c.media() == .Some(file) })
+        if ids.is_empty() { fail stop("No clip here plays the file \"${file}\". ${voices_line(s)}") }
+        return ids
+    }
+    let there = ids_of(s, { c => is_heard(c) })
+    if !(field_flag(ask, "timeline")? ?? false) && !there.is_empty() { fail stop("Say what these words are of. ${voices_line(s)}") }
+    []
+}
+
+priv fn voices_line(s: project.Scene) -> str {
+    let there = ids_of(s, { c => is_heard(c) })
+    if there.is_empty() { return "No clip here has a voice: send \"timeline\":true, and the times in seconds of the timeline." }
+    "Send \"clip\" with one of: ${there}, or \"timeline\":true when the times are those of the timeline."
+}
+
+priv fn unheard_line(s: project.Scene, voices: Vec<str>) -> str {
+    let spans: Vec<str> = []
+    for id in voices {
+        if s.clip(id) is .Some(c) { if spans.len() < 6 { spans.push("\"${id}\" plays ${sec(c.trim_start)} to ${sec(timeline.media_time(c, c.end()))} s of its file") } }
+    }
+    if spans.is_empty() { return "There are no words to show. ${WORDS_FORM}" }
+    "None of these words are heard: ${std.text.join(spans, ", ")}. Send the times in seconds of the file."
+}
+
+/// The words of a file that the clip plays, in seconds of the timeline. A word goes with the clip that plays its middle.
+priv fn said_by(c: project.Clip, words: Vec<project.Word>) -> Vec<project.Word> {
+    let speed = timeline.Speed.of(c.retime)
+    let from = c.trim_start
+    let to = timeline.media_time(c, c.end())
+    let out: Vec<project.Word> = []
+    for w in words {
+        let a = tempo.Time.seconds(w.start)
+        let b = tempo.Time.seconds(w.end)
+        let middle = a.add(b.sub(a).div(2))
+        if middle < from || middle >= to { continue }
+        let start = c.start.add(speed.time_between(from, a.max(from)))
+        let end = c.start.add(speed.time_between(from, b.min(to)))
+        out.push(project.Word { text: w.text.clone(), start: start.to_seconds(), end: end.to_seconds(), highlight: w.highlight, approximate: w.approximate })
+    }
+    out
+}
+
+/// Captions of at most `count` words, none longer than up to `limit`.
+priv fn cues_in(words: Vec<project.Word>, count: u64, of: Option<str>, limit: f64) -> Vec<Cue> {
+    let out: Vec<Cue> = []
+    for (first, last) in cut_words(words, count, { _, _ => false }) {
+        let some = [words[i].clone() for i in first..last + 1]
+        let from = words[first].start
+        let to = std.f64.min(limit, std.f64.max(words[last].end, from + SHORTEST))
+        out.push(Cue { text: joined(some), words: move some, from, to, of: of.clone() })
+    }
+    out
+}
+
+priv fn joined(words: Vec<project.Word>) -> str { std.text.join([w.text.clone() for w in words], " ") }
+
+/// Puts captions in the order of time, each gone when the next one comes.
+priv fn in_a_row(mut cues: Vec<Cue>) {
+    cues.sort_by({ a, b => ticks_of(a.from).cmp(ticks_of(b.from)) })
+    for i in 0..cues.len() { if i + 1 < cues.len() { cues[i].to = std.f64.min(cues[i].to, cues[i + 1].from) } }
+    cues.retain({ cue => ticks_of(cue.to) > ticks_of(cue.from) })
+}
+
+/// How many words of `cues` are in the time of the captions `old`.
+priv fn covered(s: project.Scene, old: Vec<str>, cues: Vec<Cue>) -> u64 {
+    let spans: Vec<(f64, f64)> = []
+    for id in old { if s.clip(id) is .Some(c) { spans.push((c.start.to_seconds(), c.end().to_seconds())) } }
+    let n: u64 = 0
+    let k: u64 = 0
+    for cue in cues {
+        for w in cue.words {
+            let middle = (w.start + w.end) / 2.0
+            // Both go on in time, so what is over needs no second look.
+            while k < spans.len() && spans[k].1 <= middle { k += 1 }
+            if k < spans.len() && spans[k].0 <= middle { n += 1 }
+        }
+    }
+    n
+}
+
+/// The captions that new ones take the place of. A locked one stays, and so does one a person changed.
+priv fn replaced(ask: std.json.DocNode, s: project.Scene, old: Vec<str>) -> Vec<str> fails { Stop } {
+    let free = (field_flag(ask, "over")? ?? false) || (field_flag(ask, "person")? ?? false)
+    for id in old {
+        let c = s.clip(id) ?? continue
+        if is_shut(s, c) { fail stop(shut_line(id)) }
+        if c.human_fields is .Some(fields) { if !free && !fields.is_empty() { fail stop(persons_line(id, fields)) } }
+    }
+    old.clone()
+}
+
+/// The settings all captions of one message share.
+priv fn caption_params(frame: project.Size, asked: Asked) -> project.Params {
+    let p = project.Params.new()
+    p.set("fontSize", .Number(5.0))
+    p.set("caption.maxWidth", .Number(std.f64.round(frame.width * width_share(frame))))
+    // Low in the frame. In a tall one the lowest part is under the buttons of a phone's app.
+    p.set("transform.positionY", .Number(std.f64.round(frame.height * (if is_tall(frame) { 0.28 } else { 0.36 }))))
+    wear(mut p, asked.look, false)
+    wear(mut p, asked.own, false)
+    if !asked.name.is_empty() { p.set(WORN, .Text(asked.name.clone())) }
+    p
+}
+
+/// The edits that put the captions on the track `name`, and those of a second lane on "NAME 2". A track that is not
+/// there is made, on top of all. `gone` are clips that will not be there any more.
+priv fn place_cues(p: project.Project, s: project.Scene, name: str, cues: Vec<Cue>, asked: Asked, gone: Vec<str>) -> Vec<project.Edit> fails { Stop } {
+    let edits: Vec<project.Edit> = []
+    let shared = caption_params(frame_of(p, s), asked)
+    let used = names_used(p)
+    let next: u64 = 1
+    let lanes: u64 = 1
+    for cue in cues { lanes = std.num.max(lanes, cue.lane + 1) }
+    let top: Option<str> = if s.tracks.overlay.get_view(0) is .Some(t) { .Some(t.id.clone()) } else { .None }
+    for lane in 0..lanes {
+        let title = if lane == 0 { name.clone() } else { "${name} ${lane + 1}" }
+        let track = ""
+        if named_track(s, title) is .Some(t) {
+            if t.kind != .Text { fail stop("The track \"${title}\" is for ${t.kind.name()}, not for texts. Send another \"track\", or leave it out.") }
+            if t.locked { fail stop("The track \"${title}\" is locked, and only a person unlocks it. Send another \"track\".") }
+            need_room(t, title, cues, lane, gone)?
+            track = t.id.clone()
+        } else {
+            track = free_track(s, "captions-")
+            // Two in one step are not there yet to be counted.
+            if lane > 0 { track = "${track}-${lane + 1}" }
+            let new = project.Track { id: track.clone(), kind: .Text, name: title.clone() }
+            edits.push(.In { scene: s.id.clone(), edit: .InsertTrack { track: Box.new(move new), to: project.TrackSpot { layer: .Overlay, before: top.clone() } } })
+        }
+        for cue in cues {
+            if cue.lane != lane { continue }
+            edits.push(project.Edit.insert_clip(s.id, track, cue_clip(cue, shared, next_name(mut used, "cap-", mut next)), .None))
+        }
+    }
+    edits
+}
+
+priv fn free_track(s: project.Scene, prefix: str) -> str {
+    let n: u64 = 1
+    loop {
+        let id = "${prefix}${n}"
+        if s.track(id).is_none() { return id }
+        n += 1
+    }
+}
+
+/// Refuses captions that would lie on a clip that is on the track already.
+priv fn need_room(t: project.Track, title: str, cues: Vec<Cue>, lane: u64, gone: Vec<str>) fails { Stop } {
+    let spans: Vec<(i64, i64)> = []
+    for c in t.clips { if !gone.contains(c.id) { spans.push((c.start.ticks, c.end().ticks)) } }
+    spans.sort_by({ a, b => a.0.cmp(b.0) })
+    let k: u64 = 0
+    for cue in cues {
+        if cue.lane != lane { continue }
+        let from = ticks_of(cue.from)
+        while k < spans.len() && spans[k].1 <= from { k += 1 }
+        if k < spans.len() && spans[k].0 < ticks_of(cue.to) {
+            fail stop("The track \"${title}\" has a clip at ${sec(tempo.Time { ticks: spans[k].0 })} s already. Send another \"track\", as {\"track\":\"${title} 2\"}, or \"replace\":true for new captions.")
+        }
+    }
+}
+
+priv fn cue_clip(cue: Cue, shared: project.Params, id: str) -> project.Clip {
+    let start = tempo.Time.seconds(cue.from)
+    let c = project.Clip { id: id.clone(), content: .Text(.None), name: short(cue.text), start, agent_id: .Some(id.clone()) }
+    c.links.caption_of = cue.of.clone()
+    c.params.set("content", .Text(cue.text.clone()))
+    for e in shared.entries_view() { c.params.set(e.key, e.value.clone()) }
+    set_spoken(mut c, cue.words, start, tempo.Time.seconds(cue.to))
+    c
+}
+
+/// Gives a clip words, whose times are seconds of the timeline, and lets it play from `from` to `to`.
+priv fn set_spoken(mut c: project.Clip, words: Vec<project.Word>, from: tempo.Time, to: tempo.Time) {
+    let own: Vec<project.Word> = []
+    for w in words {
+        let start = tempo.Time.seconds(w.start).sub(from).max(tempo.Time.ZERO)
+        let end = tempo.Time.seconds(w.end).sub(from).max(start)
+        own.push(project.Word { text: w.text.clone(), start: start.to_seconds(), end: end.to_seconds(), highlight: w.highlight, approximate: w.approximate })
+    }
+    let guessed = !own.is_empty() && own.all({ w => w.approximate })
+    c.content = .Text(.Some(project.Caption { words: own, approximate: guessed }))
+    c.start = from
+    c.duration = to.sub(from).max(tempo.Time.TICK)
+    c.trim_start = tempo.Time.ZERO
+    c.trim_end = tempo.Time.ZERO
+}
+
+/// The words of a caption that show, in seconds of the timeline. One that the clip's end cuts keeps the part that shows.
+priv fn shown_words(c: project.Clip) -> Vec<project.Word> {
+    let out: Vec<project.Word> = []
+    let .Text(.Some(caption)) = c.content else { return out }
+    let zero = c.start.sub(c.trim_start)
+    for w in caption.words {
+        let from = zero.add(tempo.Time.seconds(w.start))
+        let to = zero.add(tempo.Time.seconds(w.end))
+        if to <= c.start || from >= c.end() { continue }
+        out.push(project.Word { text: w.text.clone(), start: from.max(c.start).to_seconds(), end: to.min(c.end()).to_seconds(), highlight: w.highlight, approximate: w.approximate || caption.approximate })
+    }
+    out
+}
+
+priv fn words_text(c: project.Clip) -> str { c.params.text("content") ?? "" }
+
+/// The edits that make the caption `old` into `new`: its words, its text, its name when it is called after them, and its times.
+priv fn caption_edits(s: project.Scene, old: project.Clip, new: project.Clip) -> Vec<project.Edit> {
+    let out: Vec<project.Edit> = []
+    if words_text(new) != words_text(old) {
+        out.push(project.Edit.set_param(s.id, old.id, "content", .Some(.Text(words_text(new)))))
+        if old.name == short(words_text(old)) { out.push(project.Edit.set_clip(s.id, old.id, .Name(short(words_text(new))))) }
+    }
+    if !same_words(old, new) { out.push(project.Edit.set_clip(s.id, old.id, .Content(new.content.clone()))) }
+    if new.start != old.start { out.push(project.Edit.set_clip(s.id, old.id, .Start(new.start))) }
+    if new.duration != old.duration { out.push(project.Edit.set_clip(s.id, old.id, .Duration(new.duration))) }
+    if new.trim_start != old.trim_start { out.push(project.Edit.set_clip(s.id, old.id, .TrimStart(new.trim_start))) }
+    if new.trim_end != old.trim_end { out.push(project.Edit.set_clip(s.id, old.id, .TrimEnd(new.trim_end))) }
+    out
+}
+
+priv fn same_words(a: project.Clip, b: project.Clip) -> bool {
+    let .Text(.Some(x)) = a.content else { return !(b.content is .Text(.Some(_))) }
+    let .Text(.Some(y)) = b.content else { return false }
+    if x.words.len() != y.words.len() || x.approximate != y.approximate { return false }
+    for i in 0..x.words.len() {
+        let u = x.words[i]
+        let w = y.words[i]
+        if u.text != w.text || u.start != w.start || u.end != w.end || u.highlight != w.highlight || u.approximate != w.approximate { return false }
+    }
+    true
+}
+
+/// The texts in a line each: the id, when it shows, and its words, the important ones in stars.
+priv fn list_texts(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "clip track from to", false)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let from = time_of(ask, "from")? ?? tempo.Time.ZERO
+    let to = time_of(ask, "to")? ?? tempo.Time.MOST
+    let on = field_text(ask, "track")?
+    let one = field_text(ask, "clip")?
+    let lines: Vec<str> = []
+    for id in in_time(s, { c => is_text(c) && c.end() > from && c.start < to }) {
+        let c = s.clip(id) ?? continue
+        if one is .Some(wanted) { if wanted != id { continue } }
+        let track = s.track_of(id) ?? ""
+        if on is .Some(name) { if named_track(s, name) is .Some(t) { if t.id != track { continue } } else { fail stop("There is no track \"${name}\". Send one of: ${text_tracks(s)}.") } }
+        lines.push("${id} ${sec(c.start)}-${sec(c.end())}: ${marked_text(c)}")
+    }
+    let v = feature.Values.new()
+    v.count("texts", lines.len())
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+priv fn marked_text(c: project.Clip) -> str {
+    let words = shown_words(c)
+    if words.is_empty() { return words_text(c).replace("\n", " / ") }
+    std.text.join([(if w.highlight { "*${w.text}*" } else { w.text.clone() }) for w in words], " ")
+}

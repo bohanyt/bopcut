@@ -1,0 +1,30 @@
+/// Chapters from notes.
+namespace export
+
+priv fn chapter(seconds: f64, text: str) -> project.Note { project.Note { time: at(seconds), text: .Some(text.clone()), key: "k${num(seconds)}" } }
+
+priv fn noted(length: f64, move notes: Vec<project.Note>) -> project.Project {
+    let p = film(1920.0, 1080.0, [video("a", 0.0, length)], [], [])
+    p.scenes[0].notes = move notes
+    p
+}
+
+test "notes that begin with Chapter are the chapters, in the order of time" {
+    let p = noted(80.0, [chapter(0.0, "Chapter: Hello"), chapter(65.4, "Chapter: The fight\nmore words"), chapter(30.0, "bab: Middle"), chapter(40.0, "just a note"), chapter(41.0, "Chapter:")])
+    assert send(p, "chapters", "{}") == "{\"chapters\":3}\n0:00 Hello\n0:30 Middle\n1:05 The fight"
+}
+
+test "a part counts from its start, with the chapter that runs there first" {
+    let p = noted(12.0, [chapter(0.0, "Chapter: Start"), chapter(4.0, "Chapter: Middle"), chapter(7.0, "Chapter: End"), chapter(10.0, "Chapter: After")])
+    assert send(p, "chapters", r#"{"from":5,"to":9}"#).ends_with("\n0:00 Middle\n0:02 End")
+    p.scenes[0].notes = [chapter(7.0, "Chapter: End")]
+    assert send(p, "chapters", r#"{"from":5,"to":9,"title":"Opening"}"#).ends_with("\n0:00 Opening\n0:02 End")
+    assert send(p, "chapters", r#"{"to":5}"#) == NO_CHAPTERS
+}
+
+test "what a video site would not show is told" {
+    let p = noted(40.0, [chapter(0.4, "Chapter: Cold open"), chapter(0.7, "Chapter: Also open"), chapter(15.1, "Chapter: A"), chapter(15.8, "Chapter: B"), chapter(33.0, "Chapter: C"), chapter(50.0, "Chapter: Past")])
+    assert send(p, "chapters", "{}") == "{\"chapters\":3,\"warnings\":[\"The chapter \\\"Past\\\" at 0:50 is after the end of the video, and is left out.\",\"The chapter \\\"Also open\\\" comes in the same second as \\\"Cold open\\\", and is left out.\",\"The chapter \\\"B\\\" comes in the same second as \\\"A\\\", and is left out.\",\"The chapter \\\"C\\\" is shorter than 10 s. A video site wants at least 10.\"]}\n0:00 Cold open\n0:15 A\n0:33 C"
+    assert send(noted(40.0, [chapter(0.0, "Chapter: Only")]), "chapters", "{}").contains("There is 1.")
+    assert short_clock(at(3751.2)) == "1:02:31" && short_clock(at(65.0)) == "1:05"
+}

@@ -1,0 +1,141 @@
+/// The templates there always are, and how one of them is laid out. A template is a compound clip whose scene says
+/// what can be filled in (`project.Template`). These are made of texts only, each on a track of its own.
+namespace text
+
+/// A text of a design. `size` and `down` are for a wide frame: ninetieths of its height, and a share of it from the middle.
+priv struct Slot { field: str, name: str, rest: str, size: f64, down: f64, lines: f64 = 1.0, comes: str = "fade", late: f64 = 0.0, plate: bool = true }
+
+/// `side` is how far left of the middle it stands in a wide frame, as a share of the width.
+priv struct Design { id: str, group: str, about: str, seconds: f64, side: f64 = 0.0, wide: f64 = 0.8, accent: str, paper: str, first: Slot, second: Slot }
+
+priv const LEAD_IN: f64 = 0.7
+priv const LEAD_OUT: f64 = 0.4
+/// Shorter than its start, its end and a moment between them, nobody can read it.
+priv const LEAST: f64 = 1.3
+
+priv const DESIGNS: [Design; 10] = [
+    Design {
+        id: "margin-name", group: "names", about: "A person's name and role, when they first appear", seconds: 5.0, side: 0.24, wide: 0.44, accent: "#C81D34", paper: "#F2F3EF"
+        first: Slot { field: "title", name: "Their name", rest: "Full name", size: 5.0, down: 0.29 }
+        second: Slot { field: "subtitle", name: "Role", rest: "What they do", size: 3.0, down: 0.38, late: 0.3 }
+    },
+    Design {
+        id: "margin-place", group: "names", about: "Where and when this is", seconds: 4.0, side: 0.24, wide: 0.44, accent: "#1E5F74", paper: "#F2F3EF"
+        first: Slot { field: "title", name: "Place", rest: "City, country", size: 4.4, down: -0.38, comes: "typewriter" }
+        second: Slot { field: "subtitle", name: "Date", rest: "Day and month", size: 2.8, down: -0.3, late: 0.3 }
+    },
+    Design {
+        id: "margin-title", group: "titles", about: "A calm opening title", seconds: 4.0, accent: "#C81D34", paper: "#F2F3EF"
+        first: Slot { field: "title", name: "Title line", rest: "Title of the video", size: 9.0, down: -0.04, lines: 2.0, comes: "words", plate: false }
+        second: Slot { field: "subtitle", name: "Line below", rest: "What it is about", size: 3.4, down: 0.14, late: 0.3 }
+    },
+    Design {
+        id: "slab-title", group: "titles", about: "A loud opening title", seconds: 3.0, accent: "#2340FF", paper: "#FFFFFF"
+        first: Slot { field: "title", name: "Title line", rest: "BIG TITLE", size: 13.0, down: -0.05, lines: 2.0, comes: "impact" }
+        second: Slot { field: "subtitle", name: "Line below", rest: "One line more", size: 4.0, down: 0.17, comes: "pop", late: 0.25 }
+    },
+    Design {
+        id: "slab-hook", group: "titles", about: "The question or claim a Short opens with", seconds: 3.0, accent: "#E4004F", paper: "#FFFFFF"
+        first: Slot { field: "title", name: "Hook", rest: "Would you do this?", size: 9.0, down: -0.24, lines: 3.0, comes: "pop" }
+        second: Slot { field: "subtitle", name: "Line below", rest: "Wait for the end", size: 4.0, down: -0.06, comes: "pop", late: 0.25 }
+    },
+    Design {
+        id: "ticket-chapter", group: "titles", about: "The number and name of a chapter", seconds: 3.0, accent: "#FFC914", paper: "#101828"
+        first: Slot { field: "title", name: "Chapter", rest: "Name of the chapter", size: 7.0, down: 0.03, lines: 2.0 }
+        second: Slot { field: "number", name: "Number", rest: "1", size: 5.0, down: -0.12, comes: "pop" }
+    },
+    Design {
+        id: "margin-quote", group: "cards", about: "What somebody said, with their name", seconds: 6.0, wide: 0.7, accent: "#1E5F74", paper: "#F2F3EF"
+        first: Slot { field: "title", name: "Quote", rest: "“What was said.”", size: 6.0, down: -0.05, lines: 4.0, comes: "words" }
+        second: Slot { field: "subtitle", name: "Who said it", rest: "Full name", size: 3.2, down: 0.2, late: 0.3 }
+    },
+    Design {
+        id: "slab-number", group: "cards", about: "One number that matters, and what it counts", seconds: 3.0, accent: "#2340FF", paper: "#FFFFFF"
+        first: Slot { field: "number", name: "Number", rest: "87%", size: 20.0, down: -0.06, comes: "impact" }
+        second: Slot { field: "label", name: "What it counts", rest: "of people did this", size: 4.6, down: 0.16, lines: 2.0, late: 0.3 }
+    },
+    Design {
+        id: "ticket-follow", group: "cards", about: "Asks to follow, with the account", seconds: 3.0, accent: "#FFC914", paper: "#101828"
+        first: Slot { field: "title", name: "What to do", rest: "Follow for more", size: 6.0, down: 0.2, comes: "pop" }
+        second: Slot { field: "subtitle", name: "Account", rest: "@yourname", size: 4.0, down: 0.31, comes: "pop", late: 0.25 }
+    },
+    Design {
+        id: "slab-end", group: "cards", about: "The last card: thanks, and where to go next", seconds: 5.0, accent: "#2340FF", paper: "#FFFFFF"
+        first: Slot { field: "title", name: "Last words", rest: "Thanks for watching", size: 9.0, down: -0.06, lines: 2.0, comes: "words" }
+        second: Slot { field: "subtitle", name: "What is next", rest: "See the next one", size: 4.0, down: 0.13, late: 0.3 }
+    },
+]
+
+priv fn design_named(id: str) -> Option<Design> {
+    for d in DESIGNS { if d.id == id { return .Some(d.clone()) } }
+    .None
+}
+
+/// Letters of a tall frame are smaller for its height, as there is less room beside them.
+priv fn size_in(slot: Slot, frame: project.Size) -> f64 { std.f64.round(slot.size * std.f64.min(1.0, frame.width / frame.height * 1.1) * 10.0) / 10.0 }
+
+priv fn width_in(d: Design, frame: project.Size) -> f64 { std.f64.round(frame.width * (if is_tall(frame) { std.f64.max(d.wide, 0.75) } else { d.wide })) }
+
+/// About how many letters go in at full size, a letter being 0.55 of its size wide.
+priv fn fits_in(d: Design, slot: Slot, frame: project.Size) -> f64 {
+    std.f64.max(1.0, std.f64.floor(width_in(d, frame) / (size_in(slot, frame) * frame.height / 90.0 * 0.55))) * slot.lines
+}
+
+/// The scene of a template with the design's own words, `length` long. Its clips are called `prefix` and their field.
+priv fn build(d: Design, frame: project.Size, length: tempo.Time, id: str, prefix: str) -> project.Scene {
+    let main = project.Track { id: "${id}-main", kind: .Video, name: "Main" }
+    let out = project.Scene { id: id.clone(), name: d.id.clone(), kind: .Some("compound"), tracks: project.Tracks { main: move main } }
+    let t = project.Template { name: d.id.clone(), frame: .Some(frame), lead_in: tempo.Time.seconds(LEAD_IN), lead_out: tempo.Time.seconds(LEAD_OUT) }
+    let accent = project.TemplateField { id: "accent", name: "Accent" }
+    let paper = project.TemplateField { id: "paper", name: "Plate" }
+    for slot in [d.second.clone(), d.first.clone()] {
+        let is_first = slot.field == d.first.field
+        let clip = "${prefix}.${slot.field}"
+        // Late by a part of the start, so that a short one still ends with the others.
+        let late = tempo.Time.seconds(slot.late).min(length.div(4))
+        let c = project.Clip { id: clip.clone(), content: .Text(.None), name: slot.field.clone(), start: late, duration: length.sub(late), agent_id: .Some(clip.clone()) }
+        let color = if is_first { d.paper.clone() } else { d.accent.clone() }
+        c.params.set("content", .Text(slot.rest.clone()))
+        c.params.set("fontSize", .Number(size_in(slot, frame)))
+        c.params.set("fontWeight", .Text("bold"))
+        c.params.set("color", .Text(if slot.plate { ink_on(color) } else { color.clone() }))
+        c.params.set("fit.width", .Number(width_in(d, frame)))
+        c.params.set("fit.lines", .Number(slot.lines))
+        c.params.set("transform.positionX", .Number(if is_tall(frame) { 0.0 } else { std.f64.round(0.0 - d.side * frame.width) }))
+        c.params.set("transform.positionY", .Number(std.f64.round(slot.down * frame.height * (if is_tall(frame) { 0.8 } else { 1.0 }))))
+        c.params.set("animation.in", .Text(slot.comes.clone()))
+        c.params.set("animation.inDuration", .Number(0.4))
+        c.params.set("animation.out", .Text("fade"))
+        c.params.set("animation.outDuration", .Number(0.3))
+        let targets: Vec<project.TemplateTarget> = [project.TemplateTarget { clip: clip.clone(), param: "color" }]
+        if slot.plate {
+            c.params.set("background.enabled", .Flag(true))
+            c.params.set("background.color", .Text(color.clone()))
+            c.params.set("background.paddingX", .Number(24.0))
+            c.params.set("background.paddingY", .Number(14.0))
+            targets[0].takes = .Some("ink")
+            targets.push(project.TemplateTarget { clip: clip.clone(), param: "background.color" })
+            // What a field shows is what its first target has.
+            targets.reverse()
+        } else {
+            c.params.set("shadow.blur", .Number(16.0))
+            c.params.set("shadow.opacity", .Number(0.6))
+        }
+        if is_first { paper.targets = move targets } else { accent.targets = move targets }
+        let field = project.TemplateField { id: slot.field.clone(), name: slot.name.clone(), fits: .Some(fits_in(d, slot, frame)), targets: [project.TemplateTarget { clip: clip.clone(), param: "content" }] }
+        if is_first { t.fields.insert(0, move field) catch { NotFound => {} } } else { t.fields.push(move field) }
+        out.tracks.overlay.push(project.Track { id: "${id}-${slot.field}", kind: .Text, name: slot.name.clone(), clips: [move c] })
+    }
+    t.fields.push(move accent)
+    t.fields.push(move paper)
+    out.template = .Some(move t)
+    out
+}
+
+/// Black or white, whichever reads best on the color.
+priv fn ink_on(color: str) -> str {
+    let c = picture.Color.read(color) ?? picture.Color { r: 0.0, g: 0.0, b: 0.0 }
+    let light = c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722 + 0.05
+    // #111111 has a light of 0.0056.
+    if light / 0.0556 >= 1.05 / light { "#111111" } else { "#FFFFFF" }
+}

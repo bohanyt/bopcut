@@ -16,7 +16,7 @@ import { whoOf } from "../web/host/host.js";
 import { failure, toBytes } from "../web/host/message.js";
 import { disk as realDisk, whyNotWritten } from "./disk.js";
 import { Refusal } from "./refusal.js";
-import { Store } from "./store.js";
+import { isProject, makeProject, Store } from "./store.js";
 
 const HELD = "Your changes stay in this window and are written as soon as that works again.";
 const REFUSALS_KEPT = 32;
@@ -480,6 +480,7 @@ export class Rooms {
 		this.root = root.replace(/[\\/]+$/, "");
 		this.makeHost = makeHost;
 		this.build = build;
+		this.disk = disk;
 		this.makeStore = (folder) => new Store(folder, { disk, owner });
 		this.options = { saveAfter, saveEvery, closeAfter, retry };
 	}
@@ -515,6 +516,22 @@ export class Rooms {
 			await room.closing;
 			if (this.#rooms.get(id) === pending) this.#rooms.delete(id);
 		}
+	}
+
+	/** The names of the projects under `root`, in the order of their letters. */
+	async list() {
+		const out = [];
+		for (const name of (await this.disk.list(this.root)).sort()) {
+			// A file among the folders is no project.
+			const is = ID.test(name) && (await isProject(`${this.root}/${name}`, { disk: this.disk }).catch(() => false));
+			if (is) out.push(name);
+		}
+		return out;
+	}
+
+	/** Makes the project `id` with `text` as its file. Refused when there is one of that name. */
+	async create(id, text) {
+		await makeProject(this.folderOf(id), typeof text === "string" ? new TextEncoder().encode(text) : text, { disk: this.disk });
 	}
 
 	/** How many projects are open. */

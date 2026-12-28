@@ -1,6 +1,6 @@
 # animation
 
-How things move. Each message works on one `"clip"` or on a list of `"clips"`, all of them or none, as one step that undo takes back. A clip goes by its id or by the name an agent gave it. Times are seconds from the start of the clip, and a time that can only be one of the timeline is refused with the one to send.
+How things move. Each message works on one `"clip"` or on a list of `"clips"`, all of them or none, as one step that undo takes back. A clip goes by its id or by the name an agent gave it. Times are seconds from the start of the clip, and one outside the clip is refused with what to send. In a list of keys those are left out, and `warning` says which.
 
 | Message | Fields |
 |---|---|
@@ -23,11 +23,25 @@ How things move. Each message works on one `"clip"` or on a list of `"clips"`, a
 | `animation.zoom` | `clip`, or `from` and `seconds`; `amount` in percent, `x`, `y` in percent of the frame, `ease` in seconds; `off` |
 | `animation.attach`, `animation.detach` | `to`; `at` in seconds of the timeline |
 
-Settings go by short names (`x`, `y`, `scale`, `turn`, `opacity`, `volume`, `shake`), by those of the file (`transform.positionX`), and by the kind of an effect or a mask (`effects.blur.intensity`, `masks.rectangle.centerX`). `scale` in `keys` counts from the size the clip has; in `set` it is the size itself.
+Settings go by short names (`x`, `y`, `scale`, `turn`, `opacity`, `volume`, `shake`), by those of the file (`transform.positionX`), and by the kind of an effect or a mask (`effects.blur.intensity`, `masks.rectangle.centerX`). A text or a switch (`content`, `background.enabled`) has keys too: each value holds until the next one. It takes no curve, sway, wiggle, loop, spring or follow. The choices of a shape don't move.
+
+`scale` in `keys` counts from the size the clip has; in `set` it is the size itself.
 
 `"over":true` changes what a person set on an agent's clip. `"person":true` is for the interface: the step leaves the marks of a person.
 
 Other packages use what is `pub` here: `with_follows` has to see the edits of every action that changes or moves a clip, or the settings that follow it stay behind.
+
+## Guides
+
+`guides.txt` has a short text for each topic, as an agent reads it, with lines that run as they stand (`guide_tests.blood` sends each of them). What people ask for most:
+
+| Wish | Message |
+|---|---|
+| Zoom in smoothly at 4 s, all but the texts | `{"do":"animation.zoom","from":4,"seconds":3,"amount":140,"ease":1}` |
+| The same on one clip, and stay there | `{"do":"animation.keys","clip":"take","set":"scale","keys":[[4,1,"ease-in-out"],[5,1.4]]}` |
+| Shake for a second | `{"do":"animation.shake","clip":"take","at":2,"seconds":1}` |
+| A title that pops in and fades out | `{"do":"animation.animate","clip":"hook","in":"pop","out":"fade"}` |
+| Count down in one text | `{"do":"animation.keys","clip":"hook","set":"content","keys":[[0,"3"],[0.5,"2"],[1,"1"]]}` |
 
 ## Behaviour and tests
 
@@ -39,11 +53,13 @@ Other packages use what is `pub` here: `with_follows` has to see the edits of ev
 | Values stay in range; colors have keys | a value is held to the range of its setting |
 | Curves, bounce, own curves | the curves |
 | Moving, copying, deleting, clearing | moved keys keep their curve; copies go to other clips; single keys go |
+| A time outside the clip | a time outside the clip is refused, and in a list left out and told |
 | Several clips at once | one message changes several clips as one step |
 | A changed value on a setting with keys | a value set on a setting with keys needs a time |
 | Locked clips, a person's changes | a locked clip is left alone; what a person set stays |
 | Sway, "while it shows" | a sway swings around the value |
 | Wiggle, its seed, the range | every clip wiggles its own way |
+| Texts and switches jump at their keys | the words of a text and a switch jump at their keys; a text or a switch says what to send instead of a curve or a sway |
 | Loop, mirror, spring | a loop plays its keys again; a color can loop |
 | Rules as keyframes | rules become keyframes that play the same; a jump that loops back and forth |
 | Follow: delay, amount, offset, chains, step, keep, circles, both parts of a split | the tests that begin with "a setting follows", "a list of clips follows", "keep", "stop leaves", "nothing follows itself", "after a split" |
@@ -55,7 +71,6 @@ Other packages use what is `pub` here: `with_follows` has to see the edits of ev
 
 Not here:
 
-- Keys of texts and switches (a word that changes at a moment): the pages don't say how they are sent.
 - `replace` takes away the keys of the settings in the message only. The old operation took all keys of the clip: that is `animation.clear`.
 - Following a face or a point, and keeping still what moves in footage: they read the pictures of a file, which no package can.
 - The typing sound of a typewriter text: it makes a sound file.

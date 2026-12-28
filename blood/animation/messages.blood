@@ -35,8 +35,9 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
     }
 }
 
-priv const LINES: [str; 20] = [
+priv const LINES: [str; 21] = [
     r#"keys {"clip":"a1","set":"x","keys":[[0,-500,"ease-out"],[0.5,0]]}: keyframes as [seconds, value, curve to the next]; "replace":true takes the old ones away first"#,
+    r#"keys {"clip":"t1","set":"content","keys":[[0,"3"],[1,"2"],[2,"1"]]}: the words of a text, or a switch as true or false, from that second on"#,
     r#"set {"clip":"a1","set":"opacity","value":0.5}: a value; with keyframes, "at" says for which second"#,
     r#"move {"clip":"a1","at":0.5,"to":1} or {"by":-0.2}: moves keyframes in time; "set" picks a setting"#,
     r#"copy {"clip":"a1","to":["b1","b2"]}: the same keyframes on other clips"#,
@@ -51,7 +52,7 @@ priv const LINES: [str; 20] = [
     r#"stop {"clip":"a1","set":"y"}: ends sway, wiggle, loop, spring and follow; bake turns them into keyframes"#,
     r#"shake {"clip":"a1","at":1.2}: a hit; "kind":"hand-held" shakes softly all the time; "kind":"off" ends it"#,
     r#"blur {"clip":"a1"}: motion blur on what moves fast; "on":false ends it"#,
-    r#"zoom {"from":3,"seconds":2,"amount":150,"x":50,"y":30}: closer to a point of the picture, x and y from 0 to 100; "clip" zooms one clip"#,
+    r#"zoom {"from":3,"seconds":2,"amount":150,"x":50,"y":30,"ease":0.5}: closer to a point of the picture, x and y from 0 to 100, smoothly over "ease" seconds; "clip" zooms one clip"#,
     r#"attach {"clip":"title","to":"card"}: goes, turns and grows with another clip; detach {"clip":"title"} ends it"#,
     r#"read {"clip":"a1"}: what moves on a clip"#,
     r#"Several clips at once: "clips":["a1","a2"] in place of "clip"."#,
@@ -78,7 +79,7 @@ priv fn kinds(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         for name in names_of(s, c) {
             for f in settings_of(s, c, name)? {
                 if name == "scale" { continue }
-                now.push("${name} ${said(f.rest)}${if moves(c, f) { " (moves)" } else { "" }}")
+                now.push("${name} ${if f.is_choice { said_as_json(f.rest) } else { said(f.rest) }}${if moves(c, f) { " (moves)" } else { "" }}")
             }
             if name == "scale" { now.push("scale 1 (times the size it has)") }
         }
@@ -146,7 +147,7 @@ priv fn way_of(c: project.Clip, f: Found) -> str {
             break
         }
         let time = own.keys[i].time
-        keys.push("${sec(time)}=${if f.is_color { color_at(lanes, i) } else { num(own.keys[i].value.number() ?? 0.0) }}")
+        keys.push("${sec(time)}=${if f.is_color { color_at(lanes, i) } else if f.is_choice { said_as_json(own.keys[i].value) } else { num(own.keys[i].value.number() ?? 0.0) }}")
     }
     if !keys.is_empty() { parts.push(std.text.join(keys, ", ")) }
     if own.rule is .Some(rule) {

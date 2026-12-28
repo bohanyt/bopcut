@@ -1,0 +1,8 @@
+/// How clips and tracks sound: volume, fades, effects and their order, one loudness for several clips, music
+/// under a voice, beats. The settings here are the ones a project file has; whoever plays or measures sound
+/// reads them. `README.md` lists the messages.
+Package {
+    name: "sound"
+    caps: []
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }]
+}

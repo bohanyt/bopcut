@@ -1,0 +1,116 @@
+/// The names a file may have, on every system: Windows refuses some letters and some whole names, and takes
+/// "Take.mp4" and "take.mp4" for one file.
+namespace media
+
+/// The letters Windows allows in no file name.
+priv const FORBIDDEN: [str; 9] = ["<", ">", ":", "\"", "/", "\\", "|", "?", "*"]
+
+/// The names Windows keeps for itself, with any ending: "nul.txt" is one of them.
+priv const DEVICES: [str; 22] = [
+    "con", "prn", "aux", "nul",
+    "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+    "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+]
+
+priv const IMAGES: [str; 9] = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "heic", "svg"]
+priv const SOUNDS: [str; 8] = ["mp3", "wav", "m4a", "aac", "ogg", "opus", "flac", "aiff"]
+
+/// The parts of a name between its points, without the empty ones at the end: "a.b.." gives a and b.
+priv fn parts_of(name: str) -> Vec<str> {
+    let parts = std.text.split(name, ".")
+    let last: u64 = 0
+    for i in 0..parts.len() { if !parts[i].trim().is_empty() { last = i + 1 } }
+    let out: Vec<str> = []
+    for i in 0..last { out.push(parts[i].clone()) }
+    out
+}
+
+/// The ending of a name, in small letters and without its point. Empty when it has none.
+priv fn ending_of(name: str) -> str {
+    let parts = parts_of(name)
+    if parts.len() < 2 || parts[0].is_empty() { return "" }
+    parts[parts.len() - 1].lower()
+}
+
+/// A name without its ending.
+priv fn stem_of(name: str) -> str {
+    let parts = parts_of(name)
+    if parts.len() < 2 || parts[0].is_empty() { return name.clone() }
+    let out: Vec<str> = []
+    for i in 0..(parts.len() - 1) { out.push(parts[i].clone()) }
+    std.text.join(out, ".")
+}
+
+/// A name every system takes for a file. A letter Windows refuses becomes a line below, points and spaces at
+/// the end go, and a name Windows keeps for itself gets a line below before it.
+priv fn safe_name(wanted: str) -> str {
+    let name = wanted.replace("\n", " ").replace("\r", " ").replace("\t", " ")
+    for bad in FORBIDDEN { name = name.replace(bad, "_") }
+    let kept = std.text.join(parts_of(name), ".")
+    let plain = kept.trim()
+    if plain.is_empty() { return "file" }
+    let first = parts_of(plain)
+    let device = if first.is_empty() { "" } else { first[0].trim().lower() }
+    if DEVICES.any({ d => d == device }) { return "_${plain}" }
+    plain.clone()
+}
+
+/// A name none of `taken` has, whatever the case of its letters: "take.mp4", then "take (2).mp4".
+priv fn free_name(wanted: str, taken: Vec<str>) -> str {
+    let low: Vec<str> = []
+    for t in taken { low.push(t.lower()) }
+    let asked = wanted.lower()
+    if !low.any({ t => t == asked }) { return wanted.clone() }
+    let stem = stem_of(wanted)
+    let ending = ending_of(wanted)
+    let tail = if ending.is_empty() { "" } else { ".${ending}" }
+    let i: u64 = 2
+    loop {
+        let name = "${stem} (${i})${tail}"
+        let key = name.lower()
+        if !low.any({ t => t == key }) { return name }
+        i += 1
+    }
+}
+
+/// What a file is, by the ending of its name.
+priv fn kind_by_name(name: str) -> str {
+    let ending = ending_of(name)
+    if IMAGES.any({ e => e == ending }) { return "image" }
+    if SOUNDS.any({ e => e == ending }) { return "audio" }
+    "video"
+}
+
+/// Whether an id is letters, digits, dashes and lines below, 40 at most.
+priv fn is_plain(id: str) -> bool {
+    if id.is_empty() || id.len() > 40 { return false }
+    for c in id.replace("-", "").replace("_", "").chars() { if !std.text.is_alphanumeric(c) { return false } }
+    true
+}
+
+/// An id for a file from its name: its letters and digits in small letters, a dash for what is between them.
+/// "Take 1.mp4" gives "take-1", and when the bin has that one, "take-1-2".
+priv fn free_id(b: Bin, name: str) -> str {
+    let out = ""
+    let gap = false
+    let count: u64 = 0
+    for c in stem_of(name).lower().chars() {
+        if count >= 24 { break }
+        if std.text.is_alphanumeric(c) {
+            if gap && !out.is_empty() { out = "${out}-" }
+            gap = false
+            std.text.push_char(mut out, c)
+            count += 1
+        } else {
+            gap = true
+        }
+    }
+    if out.is_empty() { out = "file" }
+    if place_of(b, out).is_none() { return out }
+    let i: u64 = 2
+    loop {
+        let id = "${out}-${i}"
+        if place_of(b, id).is_none() { return id }
+        i += 1
+    }
+}

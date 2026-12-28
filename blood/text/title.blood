@@ -1,0 +1,66 @@
+/// A new text on the timeline.
+namespace text
+
+/// Puts in a text: `"text"`, or what follows the first line. With `title` it is one in the style "Title", high in the
+/// frame, unless the message says otherwise.
+priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: bool) -> feature.Reply fails { Stop } {
+    check_names(ask, "text start duration id track style", true)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let words = if feature.has(ask, "text") { field_text(ask, "text")? ?? "" } else { std.text.from_utf8_lossy(body) }
+    if words.trim().is_empty() { fail stop("Send \"text\" with the words to show, as {\"text\":\"WAIT FOR IT\",\"start\":0,\"duration\":2}.") }
+    let start = time_of(ask, "start")? ?? tempo.Time.ZERO
+    let duration = time_of(ask, "duration")? ?? tempo.Time.seconds(3.0)
+    if start < tempo.Time.ZERO { fail stop("\"start\" can't be below 0.") }
+    if duration <= tempo.Time.ZERO { fail stop("\"duration\" has to be above 0, in seconds, as {\"duration\":2}.") }
+    let usual = if title { "title" } else { chosen_style(p) ?? "" }
+    let asked = asked_look(ask, p, usual)?
+    let frame = frame_of(p, s)
+    let id = field_text(ask, "id")? ?? ""
+    if !id.is_empty() && s.clip(id).is_some() { fail stop("There is a clip \"${id}\" already. Send another \"id\", or text.style and text.fix to change it.") }
+    if id.is_empty() {
+        let used = names_used(p)
+        let next: u64 = 1
+        id = next_name(mut used, "text-", mut next)
+    }
+    let c = project.Clip { id: id.clone(), content: .Text(.None), name: short(words), start, duration, agent_id: .Some(id.clone()) }
+    c.params.set("content", .Text(words.clone()))
+    if title { c.params.set("transform.positionY", .Number(0.0 - std.f64.round(frame.height * 0.25))) }
+    let look = asked.look.clone()
+    wear(mut look, asked.own, false)
+    wear(mut c.params, look, false)
+    if !asked.name.is_empty() { c.params.set(WORN, .Text(asked.name.clone())) }
+    // One that nobody gave a size starts inside the frame, and stays there when its words change.
+    if look.get_view("fontSize").is_none() && look.get_view("transform.scaleX").is_none() {
+        c.params.set("fontSize", .Number(fitting_size(words, frame, 3)))
+        if look.get_view("fit.width").is_none() {
+            c.params.set("fit.width", .Number(std.f64.round(frame.width * width_share(frame))))
+            if look.get_view("fit.lines").is_none() { c.params.set("fit.lines", .Number(3.0)) }
+        }
+    }
+    let on_track = field_text(ask, "track")?
+    let to: timeline.Where = if on_track is .Some(name) {
+        let t = named_track(s, name) ?? fail stop("There is no track \"${name}\". Send one of: ${text_tracks(s)}, or leave \"track\" out.")
+        .On(t.id.clone())
+    } else { .Auto }
+    let ids = timeline.Ids.new("text-track-")
+    let how = how_of(ask, p)?
+    let edits = timeline.add(s, how, mut ids, move c, to) catch { why => fail stop(refusal_line(why, s)) }
+    let v = feature.Values.new()
+    v.text("clip", std.text.join(timeline.new_clips(edits), ","))
+    if !asked.name.is_empty() { v.text("style", asked.name) }
+    made(if title { "Add title" } else { "Add text" }, move edits, v)?
+}
+
+/// A refusal of `timeline`, with what to send instead.
+priv fn refusal_line(why: timeline.Refusal, s: project.Scene) -> str {
+    let plain = why.message()
+    match why {
+        .NoRoom => "There is no room: another clip is there. Send another \"start\", or leave \"track\" out for a free track.",
+        .WrongTrack { .. } => "${plain} Leave \"track\" out.",
+        .TrackLocked => "This track is locked, and only a person unlocks it. Send another \"track\".",
+        .Locked => "This is locked, and only a person unlocks it. Leave it as it is.",
+        .Persons { clip, fields } => persons_line(clip, fields),
+        .NoClip(id) => no_text(s, id),
+        _ => plain,
+    }
+}

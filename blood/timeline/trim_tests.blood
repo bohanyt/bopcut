@@ -72,6 +72,20 @@ test "a split shares out the media" {
     assert split(s, steady(), mut fresh(), ["a", "b"], sec(2.0), .Both)?.is_empty()
 }
 
+test "the parts of a split share the animations: the first comes in, the last goes out" {
+    let s = scene_of("text t: w 0-4\nmain m: a 0-2")
+    for (key, x) in [("animation.in", "pop"), ("animation.out", "fade"), ("color", "red")] { s.tracks.overlay[0].clips[0].params.set(key, .Text(x.clone())) }
+    s.tracks.overlay[0].clips[0].params.set("animation.inDuration", .Number(0.5))
+    s.tracks.overlay[0].clips[0].params.set("animation.outDuration", .Number(0.3))
+    let out = after(s, split(s, steady(), mut fresh(), ["w"], sec(2.0), .Both)?)?
+    let names: Vec<str> = []
+    for c in out.tracks.overlay[0].clips { names.push(std.text.join([x.key.clone() for x in c.params.entries_view() if x.key.starts_with("animation.") || x.key == "color"], " ")) }
+    assert std.text.join(names, ", ") == "animation.in color animation.inDuration, animation.out color animation.outDuration"
+    // A clip that is only cut shorter keeps both.
+    let left = after(s, split(s, steady(), mut fresh(), ["w"], sec(2.0), .Left)?)?
+    assert left.tracks.overlay[0].clips[0].params.text("animation.out") == .Some("fade")
+}
+
 test "a split can keep one part, and closes the gap when asked" {
     let s = scene_of("main m: a 0-2, b 2-5, d 5-6")
     assert look(after(s, split(s, steady(), mut fresh(), ["b"], sec(3.0), .Left)?)?) == "main m: a 0-2, b 2-3, d 5-6"
@@ -85,17 +99,30 @@ test "deleting leaves a gap, or closes it on the tracks asked for" {
     assert look(after(s, delete(s, steady(), mut fresh(), ["b", "w"])?)?) == "text t: v 2-3\nmain m: a 0-2, d 6-7\naudio x: s 0-5"
     assert look(after(s, delete(s, closing(.Main), mut fresh(), ["b", "w"])?)?) == "text t: v 2-3\nmain m: a 0-2, d 3-4\naudio x: s 0-5"
     assert look(after(s, delete(s, closing(.All), mut fresh(), ["b", "w", "s"])?)?) == "text t: v 1-2\nmain m: a 0-2, d 3-4"
-    // The main track starts at 0 whatever the setting.
-    assert look(after(s, delete(s, steady(), mut fresh(), ["a"])?)?) == "text t: w 0-1, v 2-3\nmain m: b 0-3, d 4-5\naudio x: s 0-5"
+    // Without the first clip the main track starts with nothing, or closes up to 0.
+    assert look(after(s, delete(s, steady(), mut fresh(), ["a"])?)?) == "text t: w 0-1, v 2-3\nmain m: b 2-5, d 6-7\naudio x: s 0-5"
     assert look(after(s, delete(s, closing(.Main), mut fresh(), ["a"])?)?) == "text t: w 0-1, v 2-3\nmain m: b 0-3, d 4-5\naudio x: s 0-5"
     assert look(after(s, delete(s, How { by: .Agent, ..closing(.Main) }, mut fresh(), ["b"])?)?) == "text t: w 0-1, v 2-3\nmain m: a 0-2, d 3-4\naudio x: s 0-5"
+}
+
+test "a range cut out leaves the rest of all tracks together, also behind a gap at the start" {
+    let s = scene_of("text t: w 5-6\nmain m: a 0-2, b 5-8")
+    assert look(after(s, cut_range(s, steady(), mut fresh(), sec(0.0), sec(3.0))?)?) == "text t: w 2-3\nmain m: b 2-5"
+}
+
+test "a clip that is first behind a gap is cut where it is, and goes to 0 when it is moved" {
+    let s = scene_of("main m: b 2-5, d 5-6")
+    assert look(after(s, trim_start(s, steady(), mut fresh(), ["b"], sec(0.5))?)?) == "main m: b 2.5-5 +0.5, d 5-6"
+    assert look(after(s, split(s, steady(), mut fresh(), ["b"], sec(3.0), .Right)?)?) == "main m: b 3-5 +1, d 5-6"
+    assert look(after(s, move_clips(s, steady(), mut fresh(), ["b"], sec(-0.5), .None)?)?) == "main m: b 0-3, d 5-6"
+    assert look(after(s, move_clips(s, agents_steady(), mut fresh(), ["b"], sec(-0.5), .None)?)?) == "main m: b 1.5-4.5, d 5-6"
 }
 
 test "clips behind a locked one don't close up" {
     let s = scene_of("main m: a 0-2, b 2-5, d! 5-6, e 6-7, f 8-9")
     assert look(after(s, delete(s, closing(.Main), mut fresh(), ["b", "e"])?)?) == "main m: a 0-2, d 5-6, f 7-8"
     let lead = scene_of("main m: a 0-2, b 2-5, d! 5-6")
-    assert look(after(lead, delete(lead, steady(), mut fresh(), ["a"])?)?) == "main m: b 0-3, d 5-6"
+    assert look(after(lead, delete(lead, closing(.Main), mut fresh(), ["a"])?)?) == "main m: b 0-3, d 5-6"
     // On a locked track nothing moves.
     lead.tracks.main.locked = true
     assert (try delete(lead, closing(.All), mut fresh(), ["a"])) is .Err(.Locked)

@@ -149,6 +149,53 @@ test "what a person set stays, unless the message says over, and a person's own 
     assert send(mut c, "keys", r#"{"clip":"hook","set":"x","to":9,"over":true}"#) == r#"ok {"clip":"hook","keys":1}"#
 }
 
+/// The words of a text, `time` seconds after its start.
+priv fn words_at(c: project.Client, id: str, time: f64) -> str {
+    let .Some(k) = c.project.scenes[0].clip(id) else { return "no such clip" }
+    let now = picture.value_at(k.animations, "content", seconds(time).ticks.to_f64(), .Text(k.params.text("content") ?? "usual"), picture.Limits.NONE)
+    now.text() ?? "no text"
+}
+
+test "the words of a text and a switch jump at their keys" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"content","keys":[[0.5,"two"],[1,"one"]]}"#) == r#"ok {"clip":"hook","keys":2}"#
+    assert words_at(c, "hook", 0.0) == "usual" && words_at(c, "hook", 0.5) == "two" && words_at(c, "hook", 0.9) == "two" && words_at(c, "hook", 2.0) == "one"
+    // Saved as the project has such keys: an id, a time and a value.
+    let text = project.save(c.project)
+    assert text.contains(r#""content":{"keys":[{"id":"hook:content:60000","time":60000,"value":"two"},{"id":"hook:content:120000","time":120000,"value":"one"}]}"#)
+    assert project.save(project.open(text)?) == text
+    // The same time again is another word, and "text" is the same setting.
+    let _ = send(mut c, "keys", r#"{"clip":"hook","set":"text","keys":[[1,"go"]]}"#)
+    assert count(c, "hook", "content") == 2 && words_at(c, "hook", 1.0) == "go"
+    assert send(mut c, "set", r#"{"clip":"hook","set":"content","value":"now","at":1.5}"#) == r#"ok {"clip":"hook","key":true}"#
+    assert send(mut c, "read", r#"{"clip":"hook"}"#).contains(r#"content: 0.5="two", 1="go", 1.5="now""#)
+    let _ = send(mut c, "move", r#"{"clip":"hook","at":1.5,"to":1.8}"#)
+    let _ = send(mut c, "delete", r#"{"clip":"hook","at":0.5}"#)
+    let _ = send(mut c, "copy", r#"{"clip":"hook","to":["word"]}"#)
+    assert words_at(c, "hook", 0.5) == "usual" && words_at(c, "word", 1.7) == "go" && words_at(c, "word", 1.8) == "now"
+    let _ = send(mut c, "keys", r#"{"clip":"hook","set":"background.enabled","keys":[[0,true],[1,false]]}"#)
+    assert project.save(c.project).contains(r#""background.enabled":{"keys":[{"id":"hook:background.enabled:0","time":0,"value":true}"#)
+    // A curve between all keys leaves them out.
+    let _ = send(mut c, "keys", r#"{"clip":"hook","set":"x","keys":[[0,0],[1,9]]}"#)
+    assert send(mut c, "ease", r#"{"clip":"hook","ease":"ease-out"}"#) == r#"ok {"clip":"hook"}"#
+    let _ = send(mut c, "clear", r#"{"clip":"hook"}"#)
+    assert count(c, "hook", "content") == 0 && words_at(c, "hook", 1.0) == "usual"
+}
+
+test "a text or a switch says what to send instead of a curve or a sway" {
+    let c = project.Client.alone(film())
+    let only = "\"content\" jumps from one value to the next, with nothing between them. Send only \"keys\" for it, as {\"set\":\"content\",\"keys\":[[0,\"Default text\"]]}."
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"content","ease":"bounce","keys":[[0,"a"],[1,"b"]]}"#) == only
+    assert send(mut c, "sway", r#"{"clip":"hook","set":"content","amount":2}"#) == only
+    assert send(mut c, "ease", r#"{"clip":"hook","set":"content","ease":"ease"}"#) == only
+    assert send(mut c, "follow", r#"{"clip":"hook","set":"content","to":"word"}"#) == only
+    assert send(mut c, "follow", r#"{"clip":"hook","set":"x","to":"word","their":"content"}"#).starts_with("\"content\" is no number")
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"content","keys":[[0,3]]}"#) == "\"content\" is a text, as \"Default text\"."
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"typewriterCaret","keys":[[0,"yes"]]}"#) == "\"typewriterCaret\" is true or false."
+    // What a shape is made of stays as it is.
+    assert send(mut c, "keys", r#"{"clip":"box","set":"content","keys":[[0,"a"]]}"#).starts_with("The clip \"box\" has no setting \"content\" that can move.")
+}
+
 test "a locked clip is left alone" {
     let p = film()
     p.scenes[0].tracks.overlay[1].locked = true
@@ -162,4 +209,27 @@ test "odd messages are refused and never trap" {
     for name in ["kinds", "read", "keys", "set", "move", "copy", "delete", "ease", "animate", "loop", "sway", "wiggle", "spring", "follow", "stop", "bake", "shake", "blur", "zoom", "attach", "detach", "clear"] {
         for line in odd { assert send(mut c, name, line) != "unknown" }
     }
+}
+
+test "a time outside the clip is refused, and in a list left out and told" {
+    let c = project.Client.alone(film())
+    let long = "Times count from the start of the clip, and \"hook\" is 2 s long."
+    let outside = "${long} It plays from 1 to 3 s of the timeline, so 9 is not in it. Send 0 to 2."
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"x","keys":[[9,1]]}"#) == outside
+    // All of them are seconds of the timeline.
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"x","keys":[[1,0],[2.5,9]]}"#) == "${long} For 2.5 s of the timeline send 1.5."
+    assert count(c, "hook", "x") == 0
+    let did = send(mut c, "keys", r#"{"clip":"hook","set":["x","y"],"keys":[[0,0],[1,5],[3.5,99],[4,7]]}"#)
+    assert did == r#"ok {"clip":"hook","keys":4,"warning":"\"hook\" is 2 s long, so its keys at 3.5, 4 s were left out"}"#
+    assert count(c, "hook", "x") == 2 && count(c, "hook", "y") == 2 && at(c, "hook", "x", 2.0) == 5.0
+    assert send(mut c, "set", r#"{"clip":"hook","set":"x","value":1,"at":9}"#) == outside
+    assert send(mut c, "move", r#"{"clip":"hook","set":"x","at":1,"to":9}"#) == outside
+    assert send(mut c, "delete", r#"{"clip":"hook","at":9}"#) == outside
+    assert send(mut c, "shake", r#"{"clip":"hook","at":9}"#) == outside
+    // A time rounded up is the end, a movement longer than the clip ends with it, and a stretch may go past it.
+    assert send(mut c, "set", r#"{"clip":"hook","set":"x","value":6,"at":2.01}"#) == r#"ok {"clip":"hook","key":true}"#
+    assert at(c, "hook", "x", 2.0) == 6.0
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"opacity","from":0,"to":1,"seconds":5}"#) == r#"ok {"clip":"hook","keys":2}"#
+    assert at(c, "hook", "opacity", 2.0) == 1.0
+    assert send(mut c, "delete", r#"{"clip":"hook","set":"x","from":0.5,"until":99}"#) == r#"ok {"clip":"hook","deleted":2}"#
 }

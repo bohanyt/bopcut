@@ -40,7 +40,7 @@ priv const LINES: [str; 14] = [
     r#"blend {"clip":"a1","blend":"screen"}; opacity {"clip":"a1","opacity":0.5}"#,
     r#"transition {"clip":"b1","kind":"crossfade","seconds":0.5}: into the clip after a cut; "all":true for every cut; "kind":"none" takes it away"#,
     r#"switch {"clip":"a1","effect":"blur","on":false}; order {"clip":"a1","effects":["blur","glow"]}"#,
-    r#"remove {"clip":"a1","effect":"blur"} or {"clip":"a1","mask":"ellipse"}; "all" for all of them"#,
+    r#"remove {"clip":"a1","effect":"blur"} or {"clip":"a1","mask":"ellipse"}; "all":"effects", "all":"masks", or "all":true for both"#,
     r#"read {"clip":"a1"}: what a clip has"#,
     r#"Several clips at once: "clips":["a1","a2"] in place of "clip". Settings of one kind: kinds {"of":"blur"}."#,
 ]
@@ -49,10 +49,10 @@ priv const LINES: [str; 14] = [
 priv fn kinds(ask: std.json.DocNode) -> feature.Reply fails { animation.Stop } {
     let v = feature.Values.new()
     if feature.has(ask, "of") {
-        let name = feature.text(ask, "of") ?? fail animation.stop("\"of\" is the name of an effect, a mask or a transition.")
+        let name = animation.field_text(ask, "of")? ?? fail animation.stop("\"of\" is the name of an effect, a mask or a transition.")
         let lines: Vec<str> = []
         if kind_of(name) is .Some(kind) { lines.push("effect ${kind}: ${settings_said(.Effect, kind)}") }
-        if shape_of(name) is .Some(shape) { lines.push("mask ${shape}: ${settings_said(.Mask, shape)}") }
+        if shape_of(name) is .Some(shape) { lines.push("mask ${shape}: ${settings_said(.Mask, shape)}${if shape == "freeform" { ", points: ${CORNERS}" } else { "" }}") }
         if mover_of(name) is .Some(kind) {
             let own: Vec<str> = ["seconds up to 5 (0.5)", "ease (linear)"]
             for x in cut_settings(kind) { own.push(if x.key == "direction" { "direction ${std.text.join(ways_of(kind), "|")} (${value_said(x.rest)})" } else { "${x.key}${range_said(x)} (${value_said(x.rest)})" }) }

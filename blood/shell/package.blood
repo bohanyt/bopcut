@@ -1,0 +1,8 @@
+/// The frame around the features: the six editor styles as data, the words in English and Indonesian, the
+/// keys and how a person changes them, the sizes of the places, and what a person's settings keep. Nothing
+/// is drawn here: `editor` reads it.
+Package {
+    name: "shell"
+    caps: []
+    deps: []
+}

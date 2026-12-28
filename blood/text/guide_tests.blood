@@ -1,0 +1,62 @@
+/// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
+namespace text
+
+priv const GUIDE: [str; 25] = [
+    r#"{"do":"text.caption","clip":"take","words":[{"text":"Nobody","start":0.5,"end":0.9},{"text":"saw","start":0.9,"end":1.1},{"text":"that.","start":1.1,"end":1.6}]}"#,
+    r#"{"do":"text.caption","timeline":true,"words":[["Wait",3,3.4],["here.",3.4,4]]}"#,
+    "{\"do\":\"text.mark\",\"words\":[\"saw\",\"coming\"],\"color\":\"#ff3b30\"}",
+    r#"{"do":"text.mark","words":["Nobody"],"clip":"cap-1","size":1.3}"#,
+    r#"{"do":"text.split","clip":"cap-1","word":2}"#,
+    r#"{"do":"text.merge","clip":"cap-1"}"#,
+    r#"{"do":"text.count","count":2}"#,
+    r#"{"do":"text.caption","timeline":true,"words":[["Well",5,5.3],["umm",5.3,5.6],["yes.",5.6,6]]}"#,
+    r#"{"do":"text.fillers"}"#,
+    r#"{"do":"text.list"}"#,
+    r#"{"do":"text.fix","heard":"nobody","written":"Somebody"}"#,
+    r#"{"do":"text.fix","clip":"hook","text":"LOOK AT THIS"}"#,
+    r#"{"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2}"#,
+    r#"{"do":"text.add","text":"Part two","start":2.5,"duration":2}"#,
+    "{\"do\":\"text.style\",\"style\":\"Box\",\"spoken\":\"#ffd60a\"}",
+    "{\"do\":\"text.style\",\"clip\":\"hook\",\"size\":9,\"color\":\"#ffffff\",\"outline\":\"#000000\",\"y\":-500}",
+    r#"{"do":"text.styles"}"#,
+    r#"{"do":"text.save","clip":"hook","name":"Mine"}"#,
+    r#"{"do":"text.forget","name":"Mine"}"#,
+    r#"{"do":"text.subtitles","as":"srt"}"#,
+    r#"{"do":"text.import","text":"1\n00:00:07,000 --> 00:00:08,000\nThe end"}"#,
+    r#"{"do":"text.templates"}"#,
+    r#"{"do":"text.template","template":"margin-name","start":3,"duration":4,"id":"card","fields":{"title":"Dewi Lestari","subtitle":"Baker"}}"#,
+    r#"{"do":"text.fields","clip":"card"}"#,
+    r#"{"do":"text.fill","clip":"card","fields":{"subtitle":"Head baker"}}"#,
+]
+
+/// Sends a line as the server does: "do" names the message.
+priv fn follow_guide(mut c: project.Client, line: str) -> str {
+    let doc = std.json.Doc.parse(line) catch { _bad => return "no JSON" }
+    let name = doc.root().get("do") ?? return "no \"do\""
+    let sent = name.as_str() ?? return "no \"do\""
+    send(mut c, std.text.strip_prefix(sent, "text.") ?? sent.clone(), line)
+}
+
+test "every line of the guides runs" {
+    let c = tall()
+    assert send(mut c, "add", r#"{"text":"WAIT","start":0.5,"duration":2,"id":"hook"}"#).starts_with("ok ")
+    let refused: Vec<str> = []
+    for line in GUIDE {
+        let said = follow_guide(mut c, line)
+        if !said.starts_with("ok ") && !said.starts_with("{") { refused.push("${line} -> ${said}") }
+    }
+    assert std.text.join(refused, "\n") == ""
+    // What the wishes come to: two words in a caption, one of them put right, and the hook with other words.
+    let all = texts(c.project)
+    assert all.contains("0.5-1.1 ") && all.contains("Somebody") && all.contains("*saw*") && !all.contains("umm") && all.contains("LOOK AT THIS") && all.contains("The end")
+}
+
+test "who tries to mark a word with a look is told how" {
+    let c = tall()
+    let _ = send_with(mut c, "caption", r#"{"clip":"take"}"#, TALK)
+    let way = "To colour single words, send {\"do\":\"text.mark\",\"words\":[\"kabar\"],\"color\":\"#ffd60a\"}."
+    assert send(mut c, "style", r#"{"important":"kabar"}"#) == "\"important\" is the color of all marked words, as {\"important\":\"#ffd60a\"}. ${way}"
+    assert send(mut c, "style", r#"{"clip":"cap-1","word":"kabar"}"#) == way && send(mut c, "style", r#"{"words":["kabar"]}"#) == way
+    // The line it gets does it.
+    assert send(mut c, "mark", "{\"words\":[\"kabar\"],\"color\":\"#ffd60a\"}") == r#"ok {"marked":1}"#
+}

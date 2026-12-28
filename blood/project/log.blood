@@ -232,11 +232,13 @@ priv fn Log.main_worse(l: Log, was: Vec<MainWas>) -> Option<Worse> {
     for m in was {
         if l.project.scene(m.scene) is .Some(s) {
             if s.tracks.main.locked { continue }
+            // Where gaps on the main track stay open, the rest stays when the first clip goes: the track
+            // may start with nothing, and the export asks about that.
+            if !l.project.settings.ripples_main { continue }
             if first_index(s.tracks.main) is .Some(i) {
                 let lead = s.tracks.main.clips[i]
                 if lead.start > m.lead && !stays_put(lead) { return .Some(Worse { late: true, clip: lead.id.clone() }) }
             }
-            if !l.project.settings.ripples_main { continue }
             for id in after_gaps(s.tracks.main) {
                 if m.after_gaps.contains(id) { continue }
                 if s.clip(id) is .Some(c) {

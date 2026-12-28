@@ -265,14 +265,8 @@ priv fn Session.message(mut s: Session, ask: Ask, line: [u8], body: [u8]) {
                 s.put_with(move h, text)
             }
             .Does { label, edits, values } => {
-                let h = match try c.run(label, move edits, ask.mode) {
-                    .Ok(seq) => {
-                        let ok = done(seq)
-                        put_json(mut ok, "got", values)
-                        ok
-                    }
-                    .Err(why) => refused(why),
-                }
+                let all = whole_step(c.project, move edits)
+                let h = did(mut c, label, move all, values, ask.mode)
                 s.hand_out(move h, c)
             }
             .Refuses { why } => {
@@ -290,6 +284,49 @@ priv fn Session.message(mut s: Session, ask: Ask, line: [u8], body: [u8]) {
     } else {
         s.put(failed("closed", "no project is open here as a writer"))
     }
+}
+
+/// What goes along with the edits of a message, so that no package has to think of it: a new clip plays the audio
+/// track that was chosen for its file, and a compound clip stays as long as the scene it shows.
+priv fn whole_step(p: project.Project, move edits: Vec<project.Edit>) -> Vec<project.Edit> {
+    let out = p.with_audio_tracks(move edits)
+    let inside: Vec<str> = []
+    for e in out {
+        let scene: str = match e {
+            .In { scene, .. } => scene.clone(),
+            .ReplaceScene { id, .. } => id.clone(),
+            _ => continue,
+        }
+        if !inside.contains(scene) && !p.shown_by(scene).is_empty() { inside.push(move scene) }
+    }
+    if inside.is_empty() { return out }
+    let after = p.clone()
+    // Edits that don't fit are refused when they are done, with their reason.
+    if (try after.apply_all(out.clone())) is .Err(_) { return out }
+    for scene in inside { out.append_move(timeline.follow_inside(after, scene)) }
+    out
+}
+
+/// What a message does: a step of its own, or more of the step that is open (`begin`). So a list of messages
+/// can be one step: each sees what the ones before it did, and `end` sends them as one.
+priv fn did(mut c: project.Client, label: str, move edits: Vec<project.Edit>, values: str, mode: project.Mode) -> Head {
+    let h: Head = if c.is_open() {
+        match try c.extend(move edits) {
+            .Ok(_) => with_got(head(true), values),
+            .Err(why) => refused(why),
+        }
+    } else {
+        match try c.run(label, move edits, mode) {
+            .Ok(seq) => with_got(done(seq), values),
+            .Err(why) => refused(why),
+        }
+    }
+    h
+}
+
+priv fn with_got(move h: Head, values: str) -> Head {
+    put_json(mut h, "got", values)
+    h
 }
 
 priv fn reply_of(prefix: str, name: str, line: [u8], body: [u8], p: project.Project) -> feature.Reply {

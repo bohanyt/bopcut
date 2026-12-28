@@ -1,0 +1,623 @@
+// The agents' way in: the four calls (agents.js), over HTTP (agent-http.js), and as a server of the
+// Model Context Protocol (mcp.js, run.js):
+//   CORE_WASM=path/to/core-check.wasm SHIP_WASM=path/to/core.wasm node --test blood/server/tests/agents.test.mjs
+// The processes that run.js starts take the module that ships (SHIP_WASM).
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { request } from "node:http";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { agentHandler } from "../agent-http.js";
+import { Agents } from "../agents.js";
+import { aboutOf, Guides, loadGuides, rowsOf, topicsOf } from "../guides.js";
+import { serve } from "../http.js";
+import { TOOLS } from "../mcp.js";
+import { fileText, makeHost, makeRooms, REAL, soon, tempRoot, textOf } from "./setup.mjs";
+
+const TIME = { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
+const SHIPPED = process.env.SHIP_WASM || "";
+const RUN = fileURLToPath(new URL("../run.js", import.meta.url));
+
+async function start(t, options = {}) {
+	const root = await tempRoot(t);
+	const rooms = makeRooms(root);
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, ...options });
+	t.after(async () => {
+		agents.close();
+		await rooms.close();
+	});
+	return { root, rooms, agents };
+}
+
+const TAKE = { do: "place", media: "recording", duration: 20, from: 95, length: 3600, id: "take" };
+
+test("the guides: every operation has a topic, every sample line is an operation, and all are short", () => {
+	const guides = loadGuides();
+	const source = readFileSync(new URL("../../agent/messages.blood", import.meta.url), "utf8");
+	const messages = [...source.matchAll(/^ {8}"(\w+)" => /gm)].map(([, name]) => name);
+	assert.ok(messages.length >= 11, "the messages of agent/messages.blood were not found");
+	for (const name of messages) if (name !== "read" && name !== "check") assert.ok(guides.topics.has(name), `there is no guide for "${name}"`);
+	for (const topic of guides.names) {
+		for (const example of guides.examples(topic)) assert.equal(typeof example.do, "string", `${topic}: a sample line is an operation`);
+		// A topic made from a README's row may be longer, until its package writes a short one.
+		assert.ok(guides.get(topic).text.length < (topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
+	}
+	const first = guides.get();
+	assert.equal(first.ok, true);
+	assert.match(first.text, /^A video is clips on tracks/);
+	// The agent's own topics come first; other packages add theirs after them.
+	assert.match(first.text, /\nTopics: short, new, place, split, trim, cut, delete, move, text, volume, transform, undo, over, more\.\n/);
+	// What is needed less often is named by "more", each of them there.
+	for (const topic of guides.own.slice(guides.own.indexOf("more") + 1)) assert.match(guides.get("more").text, new RegExp(`(^|[ ,])${topic}[,:]`, "m"), `"more" does not name "${topic}"`);
+	assert.equal(guides.get("angle").topic, "angle");
+	// It grows by a line with a package, and not with every message of one: 900 characters with the
+	// six packages of today, a line more for each one after them.
+	const most = Math.min(1200, 900 + 75 * Math.max(0, guides.packages.length - 6));
+	assert.ok(first.text.length < most, `the first guide is long: ${first.text.length} characters, ${most} at most`);
+	for (const pack of guides.packages) assert.ok(`${pack}: ${guides.about.get(pack)}`.length <= 75, `what "${pack}" is for is long`);
+	assert.deepEqual(guides.operations.slice(0, 11), ["new", "place", "split", "trim", "cut", "delete", "move", "text", "volume", "transform", "undo"]);
+	assert.equal(guides.get("agent.Split").topic, "split");
+	assert.equal(guides.get("fly").why, `There is no guide "fly". The topics are: ${guides.listed}`);
+	// The topics of another package stand under its name, and one is found by its last part too.
+	// Another package is one line of the first guide: the first line of its file. Its name answers what it has.
+	const other = new Guides()
+		.add("== start\nStart here.\n== cut\nCuts.\n== looks\nHow a clip looks.", "a")
+		.add("Files of the project.\n== media.add\nAdds.\n== media.list\nLists.\n== media\nPaths count from an opened folder.", "b", [], "media")
+		.add("== looks.add\nLooks.", "c", [], "looks");
+	assert.equal(other.get().text, "Start here.\nTopics: cut, looks.\nmedia: Files of the project.\nlooks: more operations.\nguide NAME lists what one has.");
+	const has = "media: Files of the project.\nmedia has: add, list. Ask for one as media.add.\nPaths count from an opened folder.";
+	assert.equal(other.get("media").text, has);
+	assert.equal(other.get("media.fly").text, `There is no "media.fly".\n${has}`);
+	assert.equal(other.get("media.add").text, "Adds.");
+	assert.equal(other.get("list").topic, "media.list");
+	assert.equal(other.get("add").ok, false, "two packages have one");
+	// A name that is a topic of the agents and a package answers both; a point after a topic of the agents is passed over.
+	assert.equal(other.get("looks").text, "How a clip looks.\nlooks has: add. Ask for one as looks.add.");
+	assert.equal(other.get("cut.fly").text, "Cuts.");
+	assert.equal(other.get("fly").why, 'There is no guide "fly". The topics are: cut, looks. Packages: media, looks (guide with one\'s name lists what it has).');
+	assert.throws(() => new Guides().add("One line.\nAnother.\n== media.add\nAdds.", "b", [], "media"), /stands before the first topic/);
+	assert.equal(aboutOf("How things look: effects, masks, blending, and the transitions between clips. Each message works."), "How things look: effects, masks, blending.");
+	assert.equal(aboutOf("How things move. Each message works on one `clip`."), "How things move.");
+	// A message without a topic gets one from the row of its package's README.
+	const readme = [
+		"| Message | Fields | Does |",
+		"|---|---|---|",
+		"| `text.style` | `clip` or `track`, a look | A look for one text |",
+		'| `text.fix` | `fixes`: `[["their","there"]]` | Writes a word another way. |',
+		"| `text.fix` | `clip`, `text` | Other words for one text |",
+		"| `media.add` | `path` | Not of this package |",
+		"",
+		"**A look** is any of `font`, `size`. A color is `\"#ffd60a\"`.",
+	].join("\n");
+	assert.deepEqual(rowsOf(readme, "text"), [
+		["text.style", 'A look for one text. Fields: "clip" or "track", a look.\nA look is any of "font", "size".'],
+		["text.fix", 'Writes a word another way. Fields: "fixes": [["their","there"]].\nOther words for one text. Fields: "clip", "text".'],
+	]);
+	// A table of two columns, and a row for two messages.
+	assert.deepEqual(rowsOf("| Message | Fields |\n|---|---|\n| `looks.cut`, `looks.join` | `at` in seconds |\n| `looks.read` | What the clips have |", "looks"), [
+		["looks.cut", '"at" in seconds.'],
+		["looks.join", '"at" in seconds.'],
+		["looks.read", "What the clips have."],
+	]);
+	if (guides.packages.includes("animation")) assert.match(guides.get("animation.set").text, /^"set", "value"; "at" when the setting has keys\.$/);
+	// No message of a package is without a guide, but those the server asks for itself.
+	const asked = ["media.of", "media.name"];
+	for (const pack of guides.packages) {
+		const source = readFileSync(new URL(`../../${pack}/messages.blood`, import.meta.url), "utf8");
+		for (const [, name] of source.matchAll(/^ {8}"(\w+)" => /gm)) if (!asked.includes(`${pack}.${name}`)) assert.equal(guides.get(`${pack}.${name}`).topic, `${pack}.${name}`, `there is no guide for "${pack}.${name}"`);
+	}
+	// What another package will do is said in one line until that package is there.
+	const waits = (text, packages) => new Map(topicsOf(text, "sample", packages).map(([topic, body]) => [topic, body])).get("zoom");
+	const sample = "== zoom\nGrows.\n[motion] Over time: guide motion.\n[no motion] Over time has no operation yet.\n#{\"do\":\"new\"}";
+	assert.equal(waits(sample, []), "Grows.\nOver time has no operation yet.");
+	assert.equal(waits(sample, ["motion"]), "Grows.\nOver time: guide motion.");
+	// What a model reads on every call.
+	assert.deepEqual(
+		TOOLS.map((tool) => tool.name),
+		["read", "do", "check", "guide"],
+	);
+	assert.ok(JSON.stringify(TOOLS).length < 1500, `the list of tools is ${JSON.stringify(TOOLS).length} bytes`);
+});
+
+test("an agent's four calls: a project, a list that stops at its first refusal, read, check and guide", TIME, async (t) => {
+	const { agents, root, rooms } = await start(t);
+	let got = await agents.tool("read");
+	assert.deepEqual(got, { ok: false, why: 'There is no project yet. Send do with {"ops":[{"do":"new","name":"My short","shape":"tall"}]}.' });
+	got = await agents.tool("do", {
+		ops: [{ do: "new", name: "My short", shape: "tall" }, TAKE, { do: "split", clip: "take", at: 3 }, { do: "split", clip: "take", at: 30 }, { do: "volume", clip: "take", db: -6 }],
+	});
+	assert.equal(got.ok, false);
+	assert.equal(got.project, "my-short");
+	assert.equal(got.done, 3);
+	assert.equal(
+		got.text,
+		[
+			"1 new: ok project=my-short",
+			"2 place: ok clip=take",
+			"3 split: ok left=take right=a1",
+			'4 split: The clip "take" plays from 0 to 3 s. Send "at" between them, in seconds.',
+			"Stopped at 4 of 5. 1 to 3 are done. 1 after it was not run.",
+		].join("\n"),
+	);
+	assert.deepEqual(got.results[2], { ok: true, do: "split", got: { left: "take", right: "a1" } });
+
+	got = await agents.tool("read");
+	assert.equal(got.ok, true);
+	assert.equal(got.clips, 2);
+	assert.equal(
+		got.text,
+		"project my-short\nscene s: 1080 x 1920, 20 s, gaps on main close\nmain main: take video 0-3 of recording from 95 | a1 video 3-20 of recording from 98",
+	);
+	got = await agents.tool("check", { project: "my-short" });
+	assert.deepEqual({ ok: got.ok, problems: got.problems, text: got.text }, { ok: true, problems: 0, text: "Nothing is wrong." });
+
+	// What a small model sends instead of the plain form.
+	got = await agents.tool("do", { do: "volume", clip: "take", db: "-6" });
+	assert.equal(got.text, "1 volume: ok clip=take");
+	got = await agents.tool("do", { ops: '[{"do":"transform","clip":"take","scale":1.2}]' });
+	assert.equal(got.text, "1 transform: ok clip=take");
+	got = await agents.tool("do", { ops: [{ do: "delete", clip: "a1", ripple: 0 }] });
+	assert.equal(got.text, '1 delete: "ripple" is true or false, as "ripple":true.');
+	got = await agents.tool("do", { ops: [{ do: "fly", clip: "take" }] });
+	assert.match(got.text, /^1 fly: There is no operation "fly"\. The operations are: new, place, split, trim, cut, delete, move, text, volume, transform, undo[.,]/);
+	got = await agents.tool("do", { ops: [{ do: "check" }, { do: "new", name: "Late" }] });
+	assert.match(got.text, /^1 check: ok problems=0 duration=20\n2 new: "new" is the first operation of a list, and there is one\.\nStopped at 2 of 2\. 1 is done\.$/);
+	got = await agents.tool("do", {});
+	assert.match(got.why, /^Send "ops": a list of operations, as /);
+	got = await agents.tool("read", { project: "none" });
+	assert.equal(got.why, 'There is no project "none". Send "project" with one of: my-short.');
+	got = await agents.tool("read", { scene: "none" });
+	assert.equal(got.why, 'There is no such scene. Leave "scene" out for the one that is open.');
+	got = await agents.tool("fly");
+	assert.equal(got.why, 'There is no "fly". There are read, do, check and guide.');
+
+	// Its own steps back and forth, and nothing more than it made.
+	got = await agents.tool("do", { ops: [{ do: "undo" }, { do: "undo" }, { do: "redo" }] });
+	assert.equal(got.text, "1 undo: ok\n2 undo: ok\n3 redo: ok");
+	got = await agents.tool("read");
+	// What is set on a clip and is not as usual shows on its part of the line.
+	assert.match(got.text, /main main: take video 0-3 of recording from 95 volume -6 \| a1 video 3-20 of recording from 98$/);
+	const room = await rooms.open("my-short");
+	assert.equal((await room.flush()).ok, true);
+	const stored = JSON.parse(await fileText(root, "my-short"));
+	assert.equal(stored.metadata.name, "My short");
+	assert.deepEqual(
+		stored.scenes[0].tracks.main.elements.map((clip) => clip.id),
+		["take", "a1"],
+	);
+
+	// A second project: now the agent has to say which.
+	got = await agents.tool("do", { ops: [{ do: "new", name: "My short" }] });
+	assert.equal(got.text, "1 new: ok project=my-short-2");
+	got = await agents.tool("read");
+	assert.equal(got.why, 'There are 2 projects. Send "project" with one of: my-short, my-short-2.');
+	got = await agents.tool("read", { project: "my-short-2" });
+	assert.equal(got.text, "project my-short-2\nscene s: 1920 x 1080, 0 s, gaps on main close\nmain main: empty");
+});
+
+test("every sample line of the guides runs, in the order of the topics", TIME, async (t) => {
+	const { agents } = await start(t);
+	const guides = loadGuides();
+	// The agents' own topics, which tell one story. Another package holds its samples by a test of its own.
+	for (const topic of guides.names.filter((name) => !name.includes("."))) {
+		// What a topic's operations need is made first: an agent never reads these lines.
+		for (const example of [...guides.before(topic), ...guides.examples(topic)]) {
+			const got = await agents.tool("do", { ops: [example] });
+			assert.equal(got.ok, true, `${topic}: ${JSON.stringify(example)} -> ${got.text ?? got.why}\n${(await agents.tool("read")).text}`);
+		}
+	}
+	const read = await agents.tool("read");
+	t.diagnostic(read.text);
+	assert.match(read.text, /hook text 0\.5-2\.5 "WAIT FOR IT"/);
+	assert.match(read.text, / angle 2 of 2/, "the last piece of the multicam clip shows the second camera");
+});
+
+test("the operations of another feature package run by their full name, and its topics are in the first guide", TIME, async (t) => {
+	const { agents } = await start(t);
+	const guides = loadGuides();
+	if (!guides.topics.has("animation.keys")) return t.skip("there is no package animation with a guide");
+	const first = await agents.tool("guide");
+	assert.match(first.text, /\nanimation: .+\n/);
+	assert.match((await agents.tool("guide", { topic: "animation" })).text, /(^|\n)animation has: [a-z, ]*keys[.,]/);
+	assert.equal((await agents.tool("guide", { topic: "keys" })).topic, "animation.keys");
+	assert.equal((await agents.tool("guide", { topic: "animation.keys" })).ok, true);
+	// A name with a dash is the one with a line below, and a package's operation goes by its full name.
+	let got = await agents.tool("do", { ops: [{ do: "new", name: "Moves" }, TAKE, { do: "animation.set", clip: "take", set: "opacity", value: 0.5 }] });
+	assert.equal(got.ok, true, got.text);
+	got = await agents.tool("do", { ops: [{ do: "note", text: "Too dark?", start: 2 }, { do: "resolve-note", note: "n1" }] });
+	assert.equal(got.text, "1 note: ok note=n1\n2 resolve_note: ok note=n1");
+	// A wrong kind of value in a field of that package is refused by the field's name.
+	got = await agents.tool("do", { ops: [{ do: "animation.set", clip: "take", set: "opacity", value: 0.25, over: "maybe" }] });
+	assert.equal(got.text, '1 animation.set: "over" is true or false, as "over":true.');
+	const read = await agents.tool("read");
+	assert.match(read.text, /take video 0-20 of recording from 95 opacity 0\.5/);
+});
+
+test('a list with "one" is one step: one undo takes all of it back', TIME, async (t) => {
+	const { agents, rooms } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "One" }] });
+	const room = await rooms.open("one");
+	const before = textOf(room.host);
+	const list = [TAKE, { do: "split", clip: "take", at: 3 }, { do: "volume", clip: "a1", db: -6 }, { do: "place", text: "WAIT FOR IT", duration: 2, id: "hook" }];
+	let got = await agents.tool("do", { one: true, label: "A short", ops: list });
+	assert.equal(got.text, "1 place: ok clip=take\n2 split: ok left=take right=a1\n3 volume: ok clip=a1\n4 place: ok clip=hook");
+	assert.equal(room.delivered, 1, "the list is one step of the log");
+	assert.notEqual(textOf(room.host), before);
+	got = await agents.tool("do", { ops: [{ do: "undo" }] });
+	assert.equal(got.ok, true);
+	assert.equal(textOf(room.host), before);
+
+	// It stops at a refusal too, and what was done before it is the step.
+	got = await agents.tool("do", { one: true, ops: [TAKE, { do: "split", clip: "take", at: 99 }, { do: "volume", clip: "take", db: -6 }] });
+	assert.equal(got.ok, false);
+	assert.equal(got.done, 1);
+	assert.match(got.text, /\nStopped at 2 of 3\. 1 is done\. 1 after it was not run\.$/);
+	assert.equal(room.delivered, 3);
+	got = await agents.tool("do", { one: true, ops: [{ do: "undo" }] });
+	assert.equal(got.text, '1 undo: "undo" can\'t be in a list with "one". Send it alone.');
+	// The same list, each operation a step of its own.
+	got = await agents.tool("do", { ops: [{ do: "undo" }, ...list] });
+	assert.equal(got.ok, true, got.text);
+	assert.equal(room.delivered, 8);
+});
+
+test("two agents at once never end with one id: the second one is made again", TIME, async (t) => {
+	const { agents, rooms } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "Both" }] }, "one");
+	// Both have a seat, and the same project.
+	await agents.tool("read", {}, "two");
+	const ROUNDS = 20;
+	const ids = new Set();
+	for (let i = 0; i < ROUNDS; i += 1) {
+		const [a, b] = await soon(
+			Promise.all([
+				agents.tool("do", { ops: [{ do: "place", text: `One ${i}`, duration: 1, start: 4 * i }] }, "one"),
+				agents.tool("do", { ops: [{ do: "place", text: `Two ${i}`, duration: 1, start: 4 * i + 2 }] }, "two"),
+			]),
+			"both agents to be answered",
+		);
+		assert.equal(a.ok, true, a.text);
+		assert.equal(b.ok, true, b.text);
+		ids.add(a.results[0].got.clip);
+		ids.add(b.results[0].got.clip);
+	}
+	assert.equal(ids.size, ROUNDS * 2, "two clips got one id");
+	t.diagnostic(`made again: ${agents.again} of ${ROUNDS * 2} operations`);
+	assert.ok(agents.again >= 1, "no operation met another one: the check checked nothing");
+	// Both the same id on purpose, in one list each.
+	const [x, y] = await Promise.all([
+		agents.tool("do", { one: true, ops: [{ do: "place", media: "song", kind: "audio", duration: 3, id: "song" }, { do: "volume", clip: "song", db: -12 }] }, "one"),
+		agents.tool("do", { one: true, ops: [{ do: "place", media: "song", kind: "audio", duration: 3, start: 10, id: "song" }] }, "two"),
+	]);
+	assert.equal(x.ok && y.ok, true, `${x.text}\n${y.text}`);
+	assert.notEqual(x.results[0].got.clip, y.results[0].got.clip);
+	const room = await rooms.open("both");
+	const stored = JSON.parse(textOf(room.host));
+	const all = [...stored.scenes[0].tracks.overlay, stored.scenes[0].tracks.main, ...stored.scenes[0].tracks.audio].flatMap((track) => track.elements.map((clip) => clip.id));
+	assert.equal(all.length, ROUNDS * 2 + 2);
+	assert.equal(new Set(all).size, all.length);
+	const read = await agents.tool("read", {}, "one");
+	assert.equal(read.clips, ROUNDS * 2 + 2);
+	assert.equal((await agents.tool("check", {}, "two")).ok, true);
+});
+
+test("a step the log refuses each time is told, with what to send", TIME, async (t) => {
+	const { agents, rooms } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "Gap" }, TAKE, { do: "split", clip: "take", at: 3 }, { do: "split", clip: "a1", at: 6 }] });
+	const room = await rooms.open("gap");
+	const before = textOf(room.host);
+	// The agent's own copy lets it leave the gap in the middle; the log keeps the main track closed.
+	const got = await agents.tool("do", { ops: [{ do: "delete", clip: "a1", ripple: false }, { do: "volume", clip: "a2", db: -6 }] });
+	assert.equal(got.ok, false);
+	assert.match(got.text, /^1 delete: The editor refused this \(the main track would have a gap before clip "a2"\)\. Nothing changed\. Send it again without "ripple"\.\nStopped at 1 of 2\. 1 after it was not run\.$/);
+	assert.equal(agents.again, 2);
+	assert.equal(textOf(room.host), before);
+	const read = await agents.tool("read");
+	assert.match(read.text, /main main: take video 0-3 of recording from 95 \| a1 video 3-6 of recording from 98 \| a2 video 6-20 of recording from 101$/);
+	// Without the field the gap closes, as it does for a person here.
+	const closed = await agents.tool("do", { ops: [{ do: "delete", clip: "a1" }] });
+	assert.equal(closed.text, "1 delete: ok deleted=a1");
+	assert.match((await agents.tool("read")).text, /main main: take video 0-3 of recording from 95 \| a2 video 3-17 of recording from 101$/);
+});
+
+// Over HTTP
+
+function ask(url, { method = "GET", headers = {}, body } = {}) {
+	return new Promise((resolve, reject) => {
+		const sent = request(url, { method, headers }, (response) => {
+			const parts = [];
+			response.on("data", (part) => parts.push(part));
+			response.on("end", () => {
+				const text = Buffer.concat(parts).toString("utf8");
+				resolve({ status: response.statusCode, headers: response.headers, json: text ? JSON.parse(text) : null });
+			});
+		});
+		sent.on("error", reject);
+		sent.end(body);
+	});
+}
+
+const post = (url, value, headers = {}) => ask(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(value) });
+
+test("the four calls over HTTP, for this computer only and for no other site", TIME, async (t) => {
+	const { agents, rooms } = await start(t);
+	const web = await serve(rooms, { also: [agentHandler(agents)] });
+	t.after(() => web.close());
+	const at = `${web.at}/agent`;
+
+	let got = await ask(at);
+	assert.equal(got.status, 200);
+	assert.match(got.json.text, /^A video is clips on tracks/);
+	// Over HTTP the first guide says where the four calls are; a guide on a topic does not.
+	assert.match(got.json.text, /\nOver HTTP: GET \/agent\/read, POST \/agent\/do with \{"ops":\[\.\.\.\]\}, GET \/agent\/check, GET \/agent\/guide\/TOPIC\.$/);
+	assert.doesNotMatch((await agents.tool("guide")).text, /HTTP/);
+	got = await ask(`${at}/guide?topic=cut`);
+	assert.match(got.json.text, /\{"do":"cut","from":6,"to":8\.5\}/);
+	assert.doesNotMatch(got.json.text, /HTTP/);
+	got = await ask(`${at}/guide/cut`);
+	assert.equal(got.json.topic, "cut");
+	// Operations posted to the first address are done, not answered with the guide.
+	got = await post(at, { ops: [{ do: "new", name: "Web" }, { ...TAKE, duration: 8 }] });
+	assert.deepEqual({ status: got.status, ok: got.json.ok, project: got.json.project, done: got.json.done }, { status: 200, ok: true, project: "web", done: 2 });
+	got = await post(at, [{ do: "check" }]);
+	assert.equal(got.json.text, "1 check: ok problems=0 duration=8");
+	got = await post(`${at}/do`, { ops: [{ do: "check" }] });
+	assert.equal(got.json.text, "1 check: ok problems=0 duration=8");
+	got = await ask(`${at}/read`);
+	assert.equal(got.json.text, "project web\nscene s: 1920 x 1080, 8 s, gaps on main close\nmain main: take video 0-8 of recording from 95");
+	got = await post(`${at}/read`, { project: "web", scene: "s" });
+	assert.equal(got.json.clips, 1);
+	got = await ask(`${at}/check?project=web`);
+	assert.equal(got.json.text, "Nothing is wrong.");
+	// A bare list, from a program with a name of its own: it has its own undo.
+	got = await post(`${at}/do?agent=other`, [{ do: "place", text: "Hi", duration: 1, id: "hi" }]);
+	assert.equal(got.json.text, "1 place: ok clip=hi");
+	got = await post(`${at}/do`, { ops: [{ do: "undo" }, { do: "undo" }, { do: "undo" }] });
+	assert.equal(got.json.text, "1 undo: ok\n2 undo: There is nothing to undo.\nStopped at 2 of 3. 1 is done. 1 after it was not run.");
+	got = await ask(`${at}/read`);
+	assert.match(got.json.text, /hi text 0-1 "Hi"\nmain main: empty$/);
+
+	// What is no call.
+	got = await ask(`${at}/fly`);
+	assert.deepEqual({ status: got.status, ok: got.json.ok }, { status: 404, ok: false });
+	got = await ask(`${at}/do`, { method: "POST", body: "{" });
+	assert.equal(got.status, 400);
+	assert.match(got.json.why, /^The body is not JSON\./);
+	got = await ask(`${at}/do`, { method: "PUT", body: "{}" });
+	assert.equal(got.status, 405);
+	got = await post(`${at}/do`, { ops: [{ do: "text", clip: "x", text: "y".repeat(1100000) }] });
+	assert.equal(got.status, 413);
+	assert.equal(got.json.why, "This is too large for an agent's call.");
+	got = await post(`${at}/do?agent=a%20b`, { ops: [{ do: "undo" }] });
+	assert.equal(got.json.why, "The name of an agent is letters, digits and dashes, 32 at most.");
+
+	// A page of another site, and a name that points to this computer.
+	for (const headers of [{ origin: "https://example.com" }, { "sec-fetch-site": "cross-site" }, { host: "example.com" }, { host: `example.com:${web.port}`, origin: `http://example.com:${web.port}` }]) {
+		for (const path of ["/read", "/guide", "/mcp", ""]) {
+			got = path === "/mcp" ? await post(`${at}${path}`, { jsonrpc: "2.0", id: 1, method: "tools/list" }, headers) : await ask(`${at}${path}`, { headers });
+			assert.equal(got.status, 403, `${JSON.stringify(headers)} ${path}`);
+			assert.equal(got.json.ok, false);
+		}
+		got = await post(`${at}/do`, { ops: [TAKE] }, headers);
+		assert.equal(got.status, 403);
+	}
+	got = await ask(`${at}/read`, { headers: { host: `localhost:${web.port}`, origin: `http://localhost:${web.port}`, "sec-fetch-site": "same-origin" } });
+	assert.equal(got.status, 200);
+	assert.match(got.json.text, /main main: empty$/, "a refused call changed the project");
+});
+
+test("the protocol over HTTP: four tools, each program an agent of its own", TIME, async (t) => {
+	const { agents, rooms } = await start(t);
+	const web = await serve(rooms, { also: [agentHandler(agents)] });
+	t.after(() => web.close());
+	const at = `${web.at}/agent/mcp`;
+	const hello = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "check", version: "1" } } };
+	const call = (id, name, args) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+
+	let got = await post(at, hello);
+	assert.equal(got.status, 200);
+	assert.equal(got.json.result.protocolVersion, "2025-06-18");
+	assert.deepEqual(got.json.result.capabilities, { tools: {} });
+	assert.equal(got.json.result.serverInfo.name, "bopcut");
+	const first = { "mcp-session-id": got.headers["mcp-session-id"] };
+	assert.match(first["mcp-session-id"], /^[0-9a-f-]{36}$/);
+	got = await post(at, { jsonrpc: "2.0", method: "notifications/initialized" }, first);
+	assert.deepEqual({ status: got.status, json: got.json }, { status: 202, json: null });
+	got = await post(at, { jsonrpc: "2.0", id: 2, method: "tools/list" }, first);
+	assert.deepEqual(got.json.result.tools, TOOLS);
+	got = await post(at, { jsonrpc: "2.0", id: 3, method: "ping" }, first);
+	assert.deepEqual(got.json, { jsonrpc: "2.0", id: 3, result: {} });
+
+	got = await post(at, call(4, "guide", { topic: "split" }), first);
+	assert.equal(got.json.result.isError, false);
+	assert.match(got.json.result.content[0].text, /\{"do":"split","clip":"take","at":3\}/);
+	got = await post(at, call(5, "do", { ops: [{ do: "new", name: "Chat", shape: "square" }, TAKE, { do: "split", clip: "take", at: 3 }] }), first);
+	assert.deepEqual(got.json, {
+		jsonrpc: "2.0",
+		id: 5,
+		result: { content: [{ type: "text", text: "1 new: ok project=chat\n2 place: ok clip=take\n3 split: ok left=take right=a1" }], isError: false },
+	});
+	got = await post(at, call(6, "do", { ops: [{ do: "split", clip: "a1", at: 1 }] }), first);
+	assert.deepEqual(got.json.result, {
+		content: [{ type: "text", text: '1 split: The clip "a1" plays from 3 to 20 s. Send "at" between them, in seconds.' }],
+		isError: true,
+	});
+	got = await post(at, call(7, "read", {}), first);
+	assert.match(got.json.result.content[0].text, /^project chat\nscene s: 1080 x 1080, 20 s/);
+	got = await post(at, call(8, "check", {}), first);
+	assert.equal(got.json.result.content[0].text, "Nothing is wrong.");
+
+	// Another program: its undo is not the first one's.
+	got = await post(at, { ...hello, params: { ...hello.params, protocolVersion: "1999-01-01" } });
+	assert.equal(got.json.result.protocolVersion, "2025-06-18");
+	const second = { "mcp-session-id": got.headers["mcp-session-id"] };
+	assert.notEqual(second["mcp-session-id"], first["mcp-session-id"]);
+	got = await post(at, call(9, "do", { ops: [{ do: "undo" }] }), second);
+	assert.equal(got.json.result.content[0].text, "1 undo: There is nothing to undo.");
+	got = await post(at, call(10, "do", { ops: [{ do: "undo" }] }), first);
+	assert.equal(got.json.result.content[0].text, "1 undo: ok");
+
+	// What the protocol has and this server does not.
+	got = await post(at, { jsonrpc: "2.0", id: 11, method: "resources/list" }, first);
+	assert.equal(got.json.error.code, -32601);
+	got = await post(at, call(12, "export", {}), first);
+	assert.equal(got.json.error.code, -32602);
+	got = await post(at, { id: 13, method: "tools/list" }, first);
+	assert.equal(got.json.error.code, -32600);
+	got = await post(at, [{ jsonrpc: "2.0", id: 14, method: "ping" }, { jsonrpc: "2.0", method: "notifications/cancelled" }], first);
+	assert.deepEqual(got.json, [{ jsonrpc: "2.0", id: 14, result: {} }]);
+	got = await ask(at, { method: "POST", headers: first, body: "{" });
+	assert.deepEqual({ status: got.status, code: got.json.error.code }, { status: 400, code: -32700 });
+	got = await ask(at, { headers: first });
+	assert.equal(got.status, 405);
+	got = await ask(at, { method: "DELETE", headers: first });
+	assert.equal(got.status, 200);
+});
+
+// A process of its own
+
+/** Starts run.js and speaks lines with it. */
+function started(t, args) {
+	const child = spawn(process.execPath, [RUN, ...args], { stdio: ["pipe", "pipe", "pipe"] });
+	const waiting = new Map();
+	const lines = [];
+	const listeners = [];
+	let rest = "";
+	let errors = "";
+	child.stdout.setEncoding("utf8");
+	child.stdout.on("data", (chunk) => {
+		rest += chunk;
+		for (let end = rest.indexOf("\n"); end >= 0; end = rest.indexOf("\n")) {
+			const line = rest.slice(0, end);
+			rest = rest.slice(end + 1);
+			lines.push(line);
+			for (const listener of listeners.splice(0)) listener(line);
+			let message = null;
+			try {
+				message = JSON.parse(line);
+			} catch {
+				// A line of the server, not of the protocol.
+			}
+			const id = message && !Array.isArray(message) ? message.id : undefined;
+			if (waiting.has(id)) {
+				waiting.get(id)(message);
+				waiting.delete(id);
+			}
+		}
+	});
+	child.stderr.setEncoding("utf8");
+	child.stderr.on("data", (chunk) => {
+		errors += chunk;
+	});
+	const exited = new Promise((resolve) => child.on("exit", (code) => resolve(code)));
+	t.after(() => child.kill());
+	let count = 0;
+	return {
+		child,
+		lines,
+		exited,
+		get errors() {
+			return errors;
+		},
+		/** The next line it prints that `test` holds for. */
+		line(test) {
+			const found = lines.find(test);
+			if (found) return Promise.resolve(found);
+			return soon(
+				new Promise((resolve) => {
+					const look = (line) => (test(line) ? resolve(line) : listeners.push(look));
+					listeners.push(look);
+				}),
+				`a line of the process (it said: ${errors})`,
+			);
+		},
+		write(text) {
+			child.stdin.write(text);
+		},
+		/** Sends a request and answers its reply. */
+		ask(method, params) {
+			count += 1;
+			const id = count;
+			const reply = new Promise((resolve) => waiting.set(id, resolve));
+			child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, ...(params && { params }) })}\n`);
+			return soon(reply, `the answer to ${method} (the process said: ${errors})`, 60000);
+		},
+		async tool(name, args = {}) {
+			const reply = await this.ask("tools/call", { name, arguments: args });
+			return reply.result;
+		},
+		async end() {
+			child.stdin.end();
+			return soon(exited, "the process to end", 60000);
+		},
+	};
+}
+
+const OWN = { timeout: 300000, skip: REAL && SHIPPED ? false : "needs the module that ships: set SHIP_WASM" };
+
+test("the protocol over a process's input and output, with the projects in that process", OWN, async (t) => {
+	const root = await tempRoot(t);
+	const chat = started(t, ["mcp", "--root", root, "--wasm", SHIPPED]);
+	const hello = await chat.ask("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "check", version: "1" } });
+	assert.equal(hello.result.protocolVersion, "2024-11-05");
+	assert.equal(hello.result.serverInfo.name, "bopcut");
+	assert.equal(typeof hello.result.instructions, "string");
+	chat.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+	assert.deepEqual((await chat.ask("tools/list")).result.tools, TOOLS);
+	assert.match((await chat.tool("guide")).content[0].text, /^A video is clips on tracks/);
+	let got = await chat.tool("do", { ops: [{ do: "new", name: "My short", shape: "tall" }, TAKE, { do: "cut", from: 6, to: 8.5 }, { do: "place", text: "WAIT FOR IT", duration: 2, id: "hook" }] });
+	assert.deepEqual(got, { content: [{ type: "text", text: "1 new: ok project=my-short\n2 place: ok clip=take\n3 cut: ok shorter=2.5\n4 place: ok clip=hook" }], isError: false });
+	got = await chat.tool("read");
+	assert.match(got.content[0].text, /^project my-short\nscene s: 1080 x 1920, 17\.5 s, gaps on main close\n/);
+	assert.match(got.content[0].text, /hook text 0-2 "WAIT FOR IT"/);
+	got = await chat.tool("check");
+	assert.deepEqual(got, { content: [{ type: "text", text: "Nothing is wrong." }], isError: false });
+	// A line that is no message is told, and the next one is answered.
+	chat.write("this is no JSON\n");
+	const bad = JSON.parse(await chat.line((line) => line.includes("-32700")));
+	assert.deepEqual(bad, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "This line is not JSON." } });
+	assert.deepEqual((await chat.ask("ping")).result, {});
+	assert.equal(await chat.end(), 0, chat.errors);
+	// It stored the project and let go of the folder.
+	const stored = JSON.parse(await fileText(root, "my-short"));
+	assert.equal(stored.scenes[0].tracks.main.elements.length, 2);
+	assert.equal(chat.lines.every((line) => line.startsWith("{")), true, "something that is no message was printed");
+});
+
+test("the server as run.js starts it, and the protocol passed on to it by another process", OWN, async (t) => {
+	const root = await tempRoot(t);
+	const server = started(t, ["--root", root, "--wasm", SHIPPED, "--port", "0"]);
+	const said = await server.line((line) => line.startsWith("agents "));
+	const at = said.slice("agents ".length).trim();
+	assert.match(at, /^http:\/\/127\.0\.0\.1:\d+\/agent$/);
+	assert.match(await server.line((line) => line.startsWith("steps ")), /^steps +http:\/\/127\.0\.0\.1:\d+\/steps$/);
+	let got = await post(`${at}/do`, { ops: [{ do: "new", name: "Served" }, TAKE] });
+	assert.equal(got.json.text, "1 new: ok project=served\n2 place: ok clip=take");
+
+	const chat = started(t, ["mcp", "--url", at.slice(0, -"/agent".length), "--agent", "chat"]);
+	await chat.ask("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "check", version: "1" } });
+	assert.deepEqual((await chat.ask("tools/list")).result.tools, TOOLS);
+	let told = await chat.tool("read");
+	assert.equal(told.content[0].text, "project served\nscene s: 1920 x 1080, 20 s, gaps on main close\nmain main: take video 0-20 of recording from 95");
+	told = await chat.tool("do", { ops: [{ do: "split", clip: "take", at: 3 }, { do: "undo" }] });
+	assert.deepEqual(told, { content: [{ type: "text", text: "1 split: ok left=take right=a1\n2 undo: ok" }], isError: false });
+	// The other program's step is not this one's to undo.
+	told = await chat.tool("do", { ops: [{ do: "undo" }] });
+	assert.equal(told.content[0].text, "1 undo: There is nothing to undo.");
+	got = await ask(`${at}/read`);
+	assert.match(got.json.text, /main main: take video 0-20 of recording from 95$/);
+
+	// The server stops: the project is stored, and the chat program is told what to do.
+	server.child.kill("SIGTERM");
+	await soon(server.exited, "the server to stop", 60000);
+	told = await chat.tool("read");
+	assert.equal(told.isError, true);
+	assert.match(told.content[0].text, /^The editor does not answer at http:\/\/127\.0\.0\.1:\d+\. Ask the person to start it, then call again\.$/);
+	assert.equal(await chat.end(), 0, chat.errors);
+	const stored = JSON.parse(await fileText(root, "served"));
+	assert.deepEqual(
+		stored.scenes[0].tracks.main.elements.map((clip) => clip.id),
+		["take"],
+	);
+});

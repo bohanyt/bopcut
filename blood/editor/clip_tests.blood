@@ -34,7 +34,7 @@ test "a clip shows its file's pictures, and they scroll and zoom with it" {
     p.wheel(500.0, DOWN + 60.0, 200, 0)
     assert p.rect(clip(1, 2)).x == SIDE && !p.shows(film(1, 2).child("p0"))
     assert p.rect(film(1, 2).child("p1")).x == SIDE - 23.0
-    p.press(tool("in"))
+    p.tool("in")
     assert p.shows(film(1, 2).child("p5"))
 }
 

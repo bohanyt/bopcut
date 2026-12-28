@@ -182,6 +182,18 @@ pub fn open_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
         if v.pieces[k].start < window.from { cut_start(inner, still, mut v, k, window.from.sub(v.pieces[k].start)) }
         if end_of(v.pieces[k]) > window.to { cut_end(inner, still, mut v, k, window.to.sub(end_of(v.pieces[k]))) }
     }
+    // The part of a transition goes with the clips at its cut, when one of them is not in what shows.
+    for k in 0..v.old {
+        let links = old_clip(inner, v, k).links.clone()
+        let .Some(into) = links.transition_of else { continue }
+        let into_at = find_piece(inner, v, into)
+        let from_at: Option<u64> = if links.transition_from is .Some(id) { find_piece(inner, v, id) } else { .None }
+        let lost_into = into_at is .Some(j) && v.pieces[j].gone
+        let lost_from = from_at is .Some(j) && v.pieces[j].gone
+        if v.pieces[k].gone || !(lost_into || lost_from) { continue }
+        let heir: Vec<u64> = if into_at is .Some(j) && !lost_into { [j] } else { [] }
+        end_cut(inner, mut v, k, heir)
+    }
     let own = s.track_at(place_of(w, i).track) ?? s.tracks.main
     let home_row = w.pieces[i].row
     w.pieces[i].gone = true
