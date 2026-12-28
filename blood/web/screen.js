@@ -14,7 +14,7 @@ const SHARPEST = 3;
 const { Show } = drawer;
 /**
  * The seconds it waits before it asks for another card in place of a lost one. A browser whose drawing process ended
- * has none for a moment, and after a second time it gives a page none for two minutes.
+ * has none for a moment, and after several times it may give a page none for a minute or two.
  */
 const WAITS = [0, 0.3, 1, 2, 4, 8, 15, 30, 60, 60];
 /** Lost more often than this within a minute, something in the film breaks it, and another card helps no more. */
