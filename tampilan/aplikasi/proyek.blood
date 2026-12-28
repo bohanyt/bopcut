@@ -1,0 +1,69 @@
+/// Loads a project file: JSON with tracks and clips, times in milliseconds. No screen, no files.
+///
+/// `{"version":1,"tracks":[{"name":"Video","clips":[{"name":"Intro","type":"video","start":0,
+/// "length":3000,"trim":500,"source":9000,"media":1}]}]}`. `trim` (default 0) is how far into its
+/// source a clip starts, `source` (default `trim + length`) how long that source is.
+namespace tampilan
+
+@derive(std.Json)
+priv struct FileClip {
+    name: str
+    @std.Json(rename: "type") kind: Kind
+    start: i64
+    length: i64
+    trim: i64 = 0
+    source: Option<i64> = .None
+    media: u64 = 0
+}
+
+@derive(std.Json)
+priv struct FileTrack { name: str, clips: Vec<FileClip> = [] }
+
+@derive(std.Json)
+priv struct FileProject { version: u64, tracks: Vec<FileTrack> }
+
+/// A project that can't be loaded, and why, in words for the user.
+@derive(Eq, Show)
+pub struct BadProject { pub why: str }
+
+/// Times past this (about 11 days) are mistakes, and small enough that sums can't overflow.
+const MAX_TIME: i64 = 1000000000
+
+/// The timeline in `text`, with nothing to undo yet.
+pub fn load_project(text: str) -> Timeline fails { BadProject } {
+    let file = std.json.decode<FileProject>(text) catch { e => fail BadProject { why: e.format_in(std.bytes.of_str(text)) } }
+    if file.version != 1 { fail BadProject { why: "version ${file.version} is not supported" } }
+    let n = file.tracks.len()
+    if n == 0 || n > MAX_TRACKS { fail BadProject { why: "it has $n tracks, 1 to $MAX_TRACKS fit" } }
+    let t = Timeline { tracks: [] }
+    for k in 0..n {
+        t.tracks.push(file.tracks[k].name.clone())
+        let spans: Vec<(i64, i64)> = []
+        for c in file.tracks[k].clips {
+            for x in [c.start, c.length, c.trim, c.source ?? 0] {
+                if x < 0 || x > MAX_TIME { fail BadProject { why: "clip \"${c.name}\" has a time out of range" } }
+            }
+            let source = c.source ?? (c.trim + c.length)
+            if c.length < MIN_LEN { fail BadProject { why: "clip \"${c.name}\" is shorter than $MIN_LEN ms" } }
+            if c.trim + c.length > source { fail BadProject { why: "clip \"${c.name}\" is longer than its source" } }
+            spans.push((c.start, c.start + c.length))
+            t.clips.push(Clip {
+                id: t.next_id, track: k, at: c.start, len: c.length, offset: c.trim, source
+                name: c.name.clone(), color: c.kind.color(), kind: c.kind, media: c.media
+            })
+            t.next_id += 1
+        }
+        spans.sort_by({ (a: (i64, i64), b: (i64, i64)) -> Ordering => a.0.cmp(b.0) })
+        for i in 1..std.num.max(spans.len(), 1) {
+            if spans[i].0 < spans[i - 1].1 { fail BadProject { why: "clips overlap on track \"${file.tracks[k].name}\"" } }
+        }
+    }
+    t
+}
+
+/// Replaces the whole timeline. Opened files stay open; undo starts again from the loaded project.
+pub fn Timeline.open_project(mut t: Timeline, text: str) fails { BadProject } {
+    let fresh = load_project(text)?
+    fresh.media = std.mem.take(mut t.media)
+    t = move fresh
+}

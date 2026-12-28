@@ -211,3 +211,98 @@ test "random edits never overlap clips or leave the source, and undo restores th
     while t.undo_step() {}
     assert t.clips == start
 }
+
+/// Three tracks of `per_track` clips, 900 ms each and a second apart, as a project file.
+pub fn big_project(per_track: u64) -> str {
+    let out = "{\"version\":1,\"tracks\":["
+    let kinds: Vec<str> = ["video", "title", "audio"]
+    for k in 0..3u64 {
+        if k > 0 { out.push(",") }
+        out.push("{\"name\":\"${kinds[k]}\",\"clips\":[")
+        for i in 0..per_track {
+            if i > 0 { out.push(",") }
+            out.push("{\"name\":\"clip $i\",\"type\":\"${kinds[k]}\",\"start\":${i * 1000},\"length\":900,\"trim\":100,\"source\":5000,\"media\":${if k == 0 { 1u64 } else { 0u64 }}}")
+        }
+        out.push("]}")
+    }
+    out.push("]}")
+    out
+}
+
+test "a project file loads with its tracks, clips and types" {
+    let t = tampilan.load_project("{\"version\":1,\"tracks\":[{\"name\":\"Main\",\"clips\":[{\"name\":\"A \\u00e9\",\"type\":\"video\",\"start\":500,\"length\":2000,\"trim\":300,\"source\":9000,\"media\":4}]},{\"name\":\"Sound\",\"clips\":[{\"name\":\"B\",\"type\":\"audio\",\"start\":0,\"length\":700}]}]}")?
+    assert t.tracks == ["Main", "Sound"] && t.clips.len() == 2
+    assert spot(t, 1) == (500, 2000, 300) && t.clips[0].source == 9000 && t.clips[0].media == 4 && t.clips[0].name == "A é"
+    assert t.clips[1].kind == .Audio && t.clips[1].track == 1 && t.clips[1].source == 700
+    assert !t.can_undo() && no_overlap(t)
+}
+
+test "loading replaces the timeline, and undo goes back to the loaded project and no further" {
+    let t = three()
+    assert t.grab(1, .Body)
+    t.drag_by(200, 0)
+    t.drop_clip()
+    t.open_project(big_project(1000))?
+    assert t.clips.len() == 3000 && !t.can_undo() && !t.can_redo()
+    drag(mut t, 1500, .Right, -200)
+    t.select(.Some(7))
+    assert t.delete_selected()
+    assert t.undo_step() && t.undo_step() && !t.undo_step()
+    assert t.clips.len() == 3000 && spot(t, 1500) == (499000, 900, 100)
+    assert t.redo_step() && spot(t, 1500).1 == 700
+}
+
+priv fn why(text: str) -> str {
+    try { let _ = tampilan.load_project(text)?; "" } catch { tampilan.BadProject { why } => why.clone() }
+}
+
+test "a broken project says why and leaves the timeline alone" {
+    let t = three()
+    let one = "{\"version\":1,\"tracks\":[{\"name\":\"V\",\"clips\":["
+    let bad: Vec<(str, str)> = [
+        ("not json", "")
+        ("{\"version\":2,\"tracks\":[{\"name\":\"V\"}]}", "version 2 is not supported")
+        ("{\"version\":1,\"tracks\":[]}", "it has 0 tracks, 1 to 4 fit")
+        ("${one}{\"name\":\"x\",\"type\":\"film\",\"start\":0,\"length\":500}]}]}", "")
+        ("${one}{\"name\":\"x\",\"type\":\"video\",\"start\":-5,\"length\":500}]}]}", "clip \"x\" has a time out of range")
+        ("${one}{\"name\":\"x\",\"type\":\"video\",\"start\":0,\"length\":9223372036854775807,\"trim\":1}]}]}", "")
+        ("${one}{\"name\":\"x\",\"type\":\"video\",\"start\":0,\"length\":50}]}]}", "clip \"x\" is shorter than 100 ms")
+        ("${one}{\"name\":\"x\",\"type\":\"video\",\"start\":0,\"length\":500,\"trim\":1,\"source\":500}]}]}", "clip \"x\" is longer than its source")
+        ("${one}{\"name\":\"x\",\"type\":\"video\",\"start\":0,\"length\":500},{\"name\":\"y\",\"type\":\"video\",\"start\":499,\"length\":500}]}]}", "clips overlap on track \"V\"")
+    ]
+    for (text, want) in bad {
+        let got = why(text)
+        assert got != "" && (want == "" || got == want)
+        assert try { t.open_project(text)?; false } catch { tampilan.BadProject { .. } => true }
+    }
+    assert t.clips.len() == 3 && t.tracks.len() == 3
+}
+
+test "a file's pictures are spread evenly and never leave its own numbers" {
+    let m = tampilan.Media { id: 1, name: "a", len: 4000, first: 10, count: 4 }
+    assert m.picture(0) == 10 && m.picture(999) == 10 && m.picture(1000) == 11 && m.picture(3999) == 13
+    assert m.picture(9000) == 13 && m.picture(-5) == 10
+    assert tampilan.Media { id: 1, name: "a", len: 4000, first: 10, count: 0 }.picture(5) == 0
+}
+
+test "an opened file goes in where it fits, as one undo step" {
+    let t = three()
+    let m = tampilan.Media { id: 5, name: "new.webm", len: 1500, first: 1, count: 2 }
+    let id = t.insert(0, 700, m)
+    assert spot(t, id) == (1000, 1500, 0) && t.selected == .Some(id) && t.clips[3].media == 5
+    t.seek(1200)
+    assert t.picture() == .Some((5, 200))
+    assert t.undo_step() && t.clips.len() == 3 && !t.can_undo()
+}
+
+test "text is cut to its box with the page's letter widths" {
+    let l = tampilan.Letters.guess()
+    assert l.fit("Boss fight", 1, 12.0, 400.0) == "Boss fight"
+    l.learn(1, 12.0, "abc…剪", [10.0, 20.0, 30.0, 5.0, 12.0])
+    assert l.width("abc", 1, 12.0) == 60.0 && l.width("a剪", 1, 12.0) == 22.0
+    assert l.width("a", 1, 13.0) != 10.0
+    assert l.fit("abc", 1, 12.0, 60.0) == "abc"
+    assert l.fit("abc", 1, 12.0, 59.0) == "ab…"
+    assert l.fit("a剪c", 1, 12.0, 27.0) == "a剪…"
+    assert l.fit("abc", 1, 12.0, 4.0) == ""
+}

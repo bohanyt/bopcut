@@ -2,10 +2,15 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
+<link rel="icon" href="data:,">
 <title>Timeline in Blood</title>
+<!-- Only js/host.js gets our two files instead of the toolkit's; they wrap the originals. -->
+<script type="importmap">
+{ "scopes": { "./js/host.js": { "./js/window.js": "./jembatan.js", "./js/render.js": "./gambar.js" } } }
+</script>
 <style>
   body { margin: 0; background: #16181c; color: #e8eaee; font: 13px system-ui, sans-serif; }
-  #surface { height: 320px; touch-action: none; outline: none; }
+  #surface { height: 570px; touch-action: none; outline: none; }
   p { margin: 12px; color: #9aa0ab; }
 </style>
 <div id="surface" data-capture-scroll="true">

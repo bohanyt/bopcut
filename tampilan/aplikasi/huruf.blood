@@ -1,0 +1,60 @@
+/// Real letter widths, so a text can be cut to its box. The page measures them, since only the
+/// browser knows its fonts; until it has, and in tests, a careful guess is used.
+namespace tampilan
+
+/// Letters below this are kept in a plain list, the rest in a map.
+const LOW: u32 = 592
+
+priv struct FontWidths { face: u8, size: f32, low: Vec<f32>, high: Map<u32, f32> }
+
+pub struct Letters { priv fonts: Vec<FontWidths> = [] }
+
+/// Before the page has measured anything.
+pub fn Letters.guess() -> Letters { Letters {} }
+
+/// Remembers how wide each letter of `text` is in one font at one size.
+pub fn Letters.learn(mut l: Letters, face: u8, size: f32, text: str, widths: Vec<f32>) {
+    let at = l.fonts.len()
+    for i in 0..l.fonts.len() { if l.fonts[i].face == face && l.fonts[i].size == size { at = i } }
+    if at == l.fonts.len() {
+        l.fonts.push(FontWidths { face, size, low: Vec.filled<f32>(LOW.to_u64(), -1.0), high: Map.new() })
+    }
+    let i: u64 = 0
+    for c in text.chars() {
+        if i >= widths.len() { return }
+        if c < LOW { l.fonts[at].low[c.to_u64()] = widths[i] } else { l.fonts[at].high.insert(c + 0u32, widths[i]) }
+        i += 1
+    }
+}
+
+priv fn Letters.of(l: Letters, c: u32, face: u8, size: f32) -> f32 {
+    for f in l.fonts {
+        if f.face != face || f.size != size { continue }
+        if c < LOW {
+            if f.low[c.to_u64()] >= 0.0 { return f.low[c.to_u64()] }
+        } else if f.high.lookup(c) is .Some(w) { return w }
+    }
+    // Asian letters and emoji are about as wide as the font is high, others at most 0.62 of that.
+    if c < 0x1100 { size * 0.62 } else { size * 1.3 }
+}
+
+pub fn Letters.width(l: Letters, text: str, face: u8, size: f32) -> f32 {
+    let w: f32 = 0.0
+    for c in text.chars() { w += l.of(c, face, size) }
+    w
+}
+
+/// `text`, or as much of it as fits in `max` points with "…" behind it, or nothing.
+pub fn Letters.fit(l: Letters, text: str, face: u8, size: f32, max: f32) -> str {
+    if l.width(text, face, size) <= max { return text.clone() }
+    let w = l.of(0x2026, face, size)
+    let out = ""
+    if w > max { return out }
+    for c in text.chars() {
+        w += l.of(c, face, size)
+        if w > max { break }
+        std.text.push_scalar(mut out, c)
+    }
+    out.push("…")
+    out
+}

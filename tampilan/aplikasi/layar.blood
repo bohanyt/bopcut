@@ -1,16 +1,27 @@
-/// The window: toolbar, ruler, tracks, scroll bar and the name field over a `Timeline`.
+/// The window: preview, toolbar, ruler, tracks, scroll bar, name field and clip menu over a `Timeline`.
 namespace tampilan
 
 const SIDE: f32 = 72.0
+/// Everything above the ruler: the preview and the toolbar.
+const PREVIEW_H: f32 = 236.0
+const BAR_H: f32 = 46.0
 const RULER_H: f32 = 28.0
-const TRACK_H: f32 = 52.0
-const CLIP_H: f32 = 44.0
+const TRACK_H: f32 = 64.0
+const CLIP_H: f32 = 56.0
+/// A clip's name line, and one picture of its film strip under it.
+const TITLE_H: f32 = 17.0
+const FILM_W: f32 = 64.0
+const FILM_H: f32 = 36.0
+/// The page puts its video here.
+pub const PREVIEW_SLOT: u32 = 1
+const MENU_W: f32 = 180.0
+const MENU_ROW: f32 = 28.0
 const EDGE: f32 = 8.0
 const SNAP_PT: f32 = 8.0
+const MUTED: u32 = 0x9aa0ab
 /// Points per second for every zoom step.
 const ZOOM: [f32; 6] = [10.0, 20.0, 40.0, 80.0, 160.0, 320.0]
 const TICKS: [i64; 6] = [10000, 5000, 2000, 1000, 500, 200]
-const TRACK_NAMES: [str; 3] = ["Video", "Titles", "Audio"]
 
 @derive(Eq, Show)
 pub enum Msg {
@@ -27,7 +38,19 @@ pub enum Msg {
     BarTo { x: f32, ms_per_pt: f32 }
     BarEnd
     Rename(str)
+    Play
+    OpenMenu { id: u64, x: f32, y: f32 }
+    CloseMenu
+    MenuSplit, MenuDelete, MenuRename
+    News(News)
 }
+
+/// The menu of clip `id`, with its corner at `x`, `y`.
+@derive(Copy, Eq, Show)
+pub struct Menu { pub id: u64, pub x: f32, pub y: f32 }
+
+/// A dropped file that is still being opened, and where its clip goes.
+priv struct Waiting { ticket: u64, name: str, track: u64, at: i64 }
 
 pub struct Editor {
     pub t: Timeline
@@ -37,6 +60,12 @@ pub struct Editor {
     hold_x: f32 = 0.0
     scrubbing: bool = false
     bar: Option<i64> = .None
+    pub letters: Letters = Letters {}
+    pub menu: Option<Menu> = .None
+    pub playing: bool = false
+    waiting: Vec<Waiting> = []
+    /// The last thing worth telling the user, shown while no clip is selected.
+    pub note: str = "Click a clip to select it"
 }
 
 pub fn Editor.open() -> Editor { Editor { t: Timeline.sample() } }
@@ -54,6 +83,74 @@ priv fn Editor.zoom_to(mut s: Editor, zoom: u64) {
     s.scroll_to(s.t.playhead - s.ms(x))
 }
 
+/// What the page reads after every frame, see `web/jembatan.js`.
+pub fn Editor.report(s: Editor) -> [u32; 8] {
+    let (file, at) = s.t.picture() ?? (0u64, 0i64)
+    [
+        if s.playing { 1u32 } else { 0u32 }, s.t.playhead.to_u32(), file.to_u32(), at.to_u32()
+        s.t.clips.len().to_u32(), s.scroll.to_u32(), s.t.duration().to_u32(), (s.t.selected ?? 0).to_u32()
+    ]
+}
+
+priv fn Editor.play(mut s: Editor) {
+    s.playing = !s.playing && s.t.duration() > 0
+    if s.playing && s.t.playhead >= s.t.duration() {
+        s.t.seek(0)
+        s.scroll_to(0)
+    }
+}
+
+/// Moves the playhead while playing, turns the page when it leaves the view, stops at the end.
+priv fn Editor.played_to(mut s: Editor, at: i64, width: f32) {
+    if !s.playing { return }
+    let end = s.t.duration()
+    if at >= end { s.playing = false }
+    s.t.seek(std.num.min(at, end))
+    let x = s.x_of(s.t.playhead)
+    if x < 0.0 || x > width - SIDE { s.scroll_to(s.t.playhead) }
+}
+
+priv fn Editor.news(mut s: Editor, move n: News) {
+    match move n {
+        .Letters { face, size, text, widths } => s.letters.learn(face, size, text, widths)
+        .Media { media } => s.t.add_media(move media)
+        .Project { text } => {
+            try {
+                s.t.open_project(text)?
+                s.scroll = 0
+                s.playing = false
+                s.menu = .None
+                s.note = "Project opened, ${s.t.clips.len()} clips"
+            } catch { BadProject { why } => s.note = "Can't open the project: $why" }
+        }
+        .Dropped { ticket, name, x, y } => {
+            let row = std.num.max((y - PREVIEW_H - BAR_H - RULER_H) / TRACK_H, 0.0).to_u64()
+            let at = std.num.max(s.scroll + s.ms(x - SIDE), 0)
+            s.t.select(.None)
+            s.note = "Opening $name"
+            s.waiting.push(Waiting { ticket, name: move name, track: std.num.min(row, s.t.tracks.len() - 1), at })
+        }
+        .Opened { ticket, media } => {
+            let i = s.waiting_at(ticket) ?? return
+            let _ = s.t.insert(s.waiting[i].track, s.waiting[i].at, media)
+            s.note = "Opened ${media.name}"
+            s.t.add_media(move media)
+            let _ = try s.waiting.remove(i)
+        }
+        .Failed { ticket, why } => {
+            let i = s.waiting_at(ticket) ?? return
+            s.note = "Can't open ${s.waiting[i].name}: $why"
+            let _ = try s.waiting.remove(i)
+        }
+        .PlayedTo { at, width } => s.played_to(at, width)
+    }
+}
+
+priv fn Editor.waiting_at(s: Editor, ticket: u64) -> Option<u64> {
+    for i in 0..s.waiting.len() { if s.waiting[i].ticket == ticket { return .Some(i) } }
+    .None
+}
+
 priv fn clock(ms: i64) -> str {
     let sec = ms / 1000
     let rest = sec % 60
@@ -65,7 +162,6 @@ impl ui.App<Msg> for Editor {
     fn draw(s: Self, mut v: ui.View<Msg>) { draw_editor(s, mut v) }
 
     fn on(mut s: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) {
-        let _ = cmds
         match msg {
             .Split => { let _ = s.t.split() }
             .Delete => { let _ = s.t.delete_selected() }
@@ -91,6 +187,17 @@ impl ui.App<Msg> for Editor {
             }
             .BarEnd => s.bar = .None
             .Rename(name) => { let _ = s.t.rename(name) }
+            .Play => s.play()
+            .OpenMenu { id, x, y } => { s.t.select(.Some(id)); s.menu = .Some(Menu { id, x, y }) }
+            .CloseMenu => s.menu = .None
+            .MenuSplit => { s.menu = .None; let _ = s.t.split() }
+            .MenuDelete => { s.menu = .None; let _ = s.t.delete_selected() }
+            .MenuRename => {
+                let m = s.menu ?? return
+                s.menu = .None
+                cmds.focus(ui.key("window").child("root").child("details").child("name${m.id}"))
+            }
+            .News(n) => s.news(n.clone())
         }
     }
 }
@@ -108,6 +215,7 @@ priv fn clip_input(s: Editor, id: u64, left: bool, right: bool, move e: ui.Input
     let x = e.rect.x + e.x
     match e.kind {
         .Down { button, .. } if button == ui.Button.Left => .Send(.Grab { id, grip: grip_at(e.x, e.rect.w, left, right), x })
+        .Down { button, .. } if button == ui.Button.Right => .Send(.OpenMenu { id, x, y: e.rect.y + e.y })
         .Move if held => .Send(.DragTo(x))
         .Up { .. } if held => .Send(.Drop)
         .Cancel if held => .Send(.CancelDrag)
@@ -154,30 +262,30 @@ priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
 priv fn px(pt: f32) -> ui.Sizing { ui.Sizing.Fixed { pt } }
 
 /// The browser host sizes text as 7 points per letter, whatever the font really does, and cuts what
-/// sticks out. So every text here gets a width by hand or fills its box.
-priv fn tool(mut v: ui.View<Msg>, key: str, label: str, enabled: bool, move msg: Msg) {
-    let st = ui.Style {
-        radius: 6.0, bg: .Some(rgb(0x2a2d34)), color: .Some(rgb(0xe8eaee))
-        hover_bg: .Some(rgb(0x383c45)), pressed_bg: .Some(rgb(0x464b56))
-        font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center)
-    }
-    let w = px(label.len().to_f32() * 8.0 + 24.0)
-    if enabled {
-        v.button_box(key, label, w, px(30.0), v.style(st), move msg)
-        return
-    }
-    let _ = move msg
-    let off = v.style(ui.Style { opacity: 0.4, ..st })
-    v.row(key, ui.Box { style: off, w, h: px(30.0), align: .Center }) { mut v =>
-        v.describe(ui.DISABLED, "")
-        v.text_box("label", label, .Fill, .Hug, v.style(ui.Style { color: st.color, font: st.font }))
+/// sticks out. So every text here is measured with `Letters`, cut to `max` and given its own width.
+/// Answers that width.
+priv fn say(s: Editor, mut v: ui.View<Msg>, key: str, text: str, face: u8, size: f32, color: u32, max: f32) -> f32 {
+    let shown = s.letters.fit(text, face, size, max - 1.0)
+    let w = std.num.min(std.f32.ceil(s.letters.width(shown, face, size)) + 1.0, std.num.max(max, 0.0))
+    if shown.is_empty() { return 0.0 }
+    let st = v.style(ui.Style { color: .Some(rgb(color)), font: ui.Font.sized(size, face), skip_text_measure: true })
+    v.text_box(key, shown, px(w), px(size + 5.0), st)
+    w
+}
+
+priv fn tool(s: Editor, mut v: ui.View<Msg>, key: str, label: str, enabled: bool, move msg: Msg) {
+    let st = ui.Style { radius: 6.0, bg: .Some(rgb(0x2a2d34)) }
+    let live = ui.Style { hover_bg: .Some(rgb(0x383c45)), pressed_bg: .Some(rgb(0x464b56)), ..st }
+    let style = v.style(if enabled { live } else { ui.Style { opacity: 0.4, ..st } })
+    let w = std.f32.ceil(s.letters.width(label, ui.FACE_MEDIUM, 13.0)) + 1.0
+    v.row(key, ui.Box { style, w: px(w + 24.0), h: px(30.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        if enabled { v.on_click(msg.clone()) } else { v.describe(ui.DISABLED, "") }
+        let _ = say(s, mut v, "label", label, ui.FACE_MEDIUM, 13.0, 0xe8eaee, w)
     }
 }
 
 priv fn draw_editor(s: Editor, mut v: ui.View<Msg>) {
     let w = std.num.max(v.width() - SIDE, 1.0)
-    let small = ui.Font.sized(12.0, ui.FACE_REGULAR)
-    let muted = v.style(ui.Style { color: .Some(rgb(0x9aa0ab)), font: small })
     let undo = ui.Mods { cmd: true }
     let redo = ui.Mods { cmd: true, shift: true }
     v.key(.Char { ch: 's' }, ui.Mods {}, .Split)
@@ -185,48 +293,59 @@ priv fn draw_editor(s: Editor, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 'z' }, undo, .Undo)
     v.key(.Char { ch: 'z' }, redo, .Redo)
     v.key(.Char { ch: 'Z' }, redo, .Redo)
-    v.key(.Escape, ui.Mods {}, if s.t.drag is .Some(_) { Msg.CancelDrag } else { Msg.Deselect })
-    v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(0x16181c)) }) }) { mut v =>
-        let bar = v.style(ui.Style { bg: .Some(rgb(0x1e2025)), pad: ui.Insets.xy(12.0, 8.0) })
-        v.row("bar", ui.Box { gap: 6.0, align: .Center, style: bar }) { mut v =>
-            tool(mut v, "split", "Split", s.t.can_split(), .Split)
-            tool(mut v, "delete", "Delete", s.t.selected is .Some(_), .Delete)
-            tool(mut v, "undo", "Undo", s.t.can_undo(), .Undo)
-            tool(mut v, "redo", "Redo", s.t.can_redo(), .Redo)
-            v.space()
-            v.text_box("time", clock(s.t.playhead), px(80.0), .Hug, v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_TABULAR_MONO), color: .Some(rgb(0xe8eaee)) }))
-            v.space()
-            tool(mut v, "out", "Zoom out", s.zoom > 0, .ZoomOut)
-            tool(mut v, "in", "Zoom in", s.zoom + 1 < ZOOM.len(), .ZoomIn)
-        }
-        v.row("tl", ui.Box { h: px(RULER_H + TRACK_H * 3.0) }) { mut v =>
-            v.col("side", ui.Box { w: px(SIDE), pad: ui.Insets { left: 12.0, top: RULER_H, right: 0.0, bottom: 0.0 } }) { mut v =>
-                for k in 0..TRACKS {
-                    v.row_ix(k, ui.Box { h: px(TRACK_H), align: .Center }) { mut v => v.text_box("name", TRACK_NAMES[k], .Fill, .Hug, muted) }
-                }
+    v.key(.Space, ui.Mods {}, .Play)
+    v.key(.Escape, ui.Mods {}, if s.menu is .Some(_) { Msg.CloseMenu } else if s.t.drag is .Some(_) { Msg.CancelDrag } else { Msg.Deselect })
+    // One parent for both: a second node at the top level gets no size.
+    v.stack("window", ui.Box.fill()) { mut v =>
+        v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(0x16181c)) }) }) { mut v =>
+            v.row("top", ui.Box { h: px(PREVIEW_H), justify: .Center, style: v.style(ui.Style { bg: .Some(rgb(0x0d0e10)) }) }) { mut v =>
+                v.surface("preview", PREVIEW_SLOT, px(PREVIEW_H * 16.0 / 9.0), px(PREVIEW_H))
             }
-            let area = v.style(ui.Style { clip_children: true })
-            v.stack("area", ui.Box { w: px(w), h: .Fill, style: area }) { mut v =>
-                v.col("rows", ui.Box { h: .Fill }) { mut v =>
-                    draw_ruler(s, w, muted, mut v)
-                    for k in 0..TRACKS { draw_track(s, k, w, mut v) }
-                }
-                let x = s.x_of(s.t.playhead)
-                if x >= 0.0 && x < w {
-                    v.row("head", ui.Box { h: .Fill }) { mut v =>
-                        v.spacer("x", px(x), .Fill)
-                        v.rect("line", ui.Box { w: px(2.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(0xff4d5e)) }) })
+            let bar = v.style(ui.Style { bg: .Some(rgb(0x1e2025)), pad: ui.Insets.xy(12.0, 8.0) })
+            v.row("bar", ui.Box { h: px(BAR_H), gap: 6.0, align: .Center, style: bar }) { mut v =>
+                tool(s, mut v, "split", "Split", s.t.can_split(), .Split)
+                tool(s, mut v, "delete", "Delete", s.t.selected is .Some(_), .Delete)
+                tool(s, mut v, "undo", "Undo", s.t.can_undo(), .Undo)
+                tool(s, mut v, "redo", "Redo", s.t.can_redo(), .Redo)
+                v.space()
+                tool(s, mut v, "play", if s.playing { "Pause" } else { "Play" }, s.t.duration() > 0, .Play)
+                let _ = say(s, mut v, "time", clock(s.t.playhead), ui.FACE_TABULAR_MONO, 13.0, 0xe8eaee, 80.0)
+                v.space()
+                tool(s, mut v, "out", "Zoom out", s.zoom > 0, .ZoomOut)
+                tool(s, mut v, "in", "Zoom in", s.zoom + 1 < ZOOM.len(), .ZoomIn)
+            }
+            v.row("tl", ui.Box { h: px(RULER_H + TRACK_H * s.t.tracks.len().to_f32()) }) { mut v =>
+                v.col("side", ui.Box { w: px(SIDE), pad: ui.Insets { left: 12.0, top: RULER_H, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    for k in 0..s.t.tracks.len() {
+                        v.row_ix(k, ui.Box { h: px(TRACK_H), align: .Center }) { mut v =>
+                            let _ = say(s, mut v, "name", s.t.tracks[k], ui.FACE_REGULAR, 12.0, MUTED, SIDE - 16.0)
+                        }
                     }
                 }
+                let area = v.style(ui.Style { clip_children: true })
+                v.stack("area", ui.Box { w: px(w), h: .Fill, style: area }) { mut v =>
+                    v.col("rows", ui.Box { h: .Fill }) { mut v =>
+                        draw_ruler(s, w, mut v)
+                        for k in 0..s.t.tracks.len() { draw_track(s, k, w, mut v) }
+                    }
+                    let x = s.x_of(s.t.playhead)
+                    if x >= 0.0 && x < w {
+                        v.row("head", ui.Box { h: .Fill }) { mut v =>
+                            v.spacer("x", px(x), .Fill)
+                            v.rect("line", ui.Box { w: px(2.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(0xff4d5e)) }) })
+                        }
+                    }
+                }
+                v.on_input({ move e => area_input(move e) })
             }
-            v.on_input({ move e => area_input(move e) })
+            draw_scroll_bar(s, w, mut v)
+            draw_details(s, mut v)
         }
-        draw_scroll_bar(s, w, mut v)
-        draw_details(s, muted, mut v)
+        if s.menu is .Some(m) { draw_menu(s, m, mut v) }
     }
 }
 
-priv fn draw_ruler(s: Editor, w: f32, text: ui.StyleId, mut v: ui.View<Msg>) {
+priv fn draw_ruler(s: Editor, w: f32, mut v: ui.View<Msg>) {
     let step = TICKS[s.zoom]
     let wide = step.to_f32() * s.pps() / 1000.0
     let line = v.style(ui.Style { bg: .Some(rgb(0x4a4f5a)) })
@@ -236,7 +355,7 @@ priv fn draw_ruler(s: Editor, w: f32, text: ui.StyleId, mut v: ui.View<Msg>) {
         while s.x_of(k * step) < w {
             v.row_ix(k.to_u64(), ui.Box { w: px(wide), h: .Fill, gap: 5.0, align: .Center }) { mut v =>
                 v.rect("tick", ui.Box { w: px(1.0), h: .Fill, style: line })
-                v.text_box("at", clock(k * step), .Fill, .Hug, text)
+                let _ = say(s, mut v, "at", clock(k * step), ui.FACE_REGULAR, 12.0, MUTED, wide - 6.0)
             }
             k += 1
         }
@@ -269,14 +388,35 @@ priv fn draw_track(s: Editor, track: u64, w: f32, mut v: ui.View<Msg>) {
             let st = v.style(ui.Style {
                 bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, white, 0.08)), pressed_bg: .Some(base)
                 radius: 5.0, border_w: 2.0, border: .Some(if picked { white } else { ui.Color.over_srgb(base, white, 0.2) })
-                clip_children: true, pad: ui.Insets.xy(8.0, 0.0)
+                clip_children: true
             })
-            v.row_at("clip", c.id, ui.Box { w: px(b - a), h: px(CLIP_H), align: .Center, style: st }) { mut v =>
+            v.col_at("clip", c.id, ui.Box { w: px(b - a), h: px(CLIP_H), style: st }) { mut v =>
                 v.on_click(.Select(c.id))
                 v.describe(if picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "${clock(c.at)} to ${clock(c.end())}")
-                v.text_box("name", c.name, .Fill, .Hug, v.style(ui.Style { color: .Some(white), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) }))
+                v.row("title", ui.Box { h: px(TITLE_H), align: .End, pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
+                    let _ = say(s, mut v, "name", c.name, ui.FACE_MEDIUM, 12.0, 0xffffff, b - a - 12.0)
+                }
+                if c.kind is .Video && b - a > 8.0 { draw_film(s, c, from, a, b, mut v) }
             }
             v.on_input({ move e => clip_input(s, c.id, from >= 0.0, to <= w, move e) })
+        }
+    }
+}
+
+/// The row of pictures from the clip's own file, one every `FILM_W` points from where the clip
+/// starts, so they move with it. Only those in view (`a` to `b`) are declared. The first can start
+/// left of the view: the row is laid out from its right edge, since a gap can't be negative.
+priv fn draw_film(s: Editor, c: Clip, from: f32, a: f32, b: f32, mut v: ui.View<Msg>) {
+    let m = s.t.find_media(c.media) ?? return
+    let k = std.f32.floor((a - from) / FILM_W)
+    let end = std.f32.ceil((b - from) / FILM_W)
+    v.col("film", ui.Box { h: px(FILM_H), align: .End }) { mut v =>
+        v.row("row", ui.Box { w: px(b - from - k * FILM_W), h: px(FILM_H) }) { mut v =>
+            while k < end {
+                let at = c.offset + s.ms((k + 0.5) * FILM_W)
+                v.image("p${k.to_i64()}", ui.Size { w: FILM_W, h: FILM_H }, ui.ImageId { raw: m.picture(at) })
+                k += 1.0
+            }
         }
     }
 }
@@ -296,18 +436,59 @@ priv fn draw_scroll_bar(s: Editor, w: f32, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_details(s: Editor, muted: ui.StyleId, mut v: ui.View<Msg>) {
+/// The clip's menu, above everything. A press outside closes it.
+priv fn draw_menu(s: Editor, m: Menu, mut v: ui.View<Msg>) {
+    let rows: f32 = 3.0
+    let x = std.num.clamp(m.x, 0.0, std.num.max(v.width() - MENU_W, 0.0))
+    let tall = rows * MENU_ROW + 8.0
+    let y = std.num.clamp(m.y, 0.0, std.num.max(v.height() - tall, 0.0))
+    v.stack("menu", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
+        v.key(.Escape, ui.Mods {}, .CloseMenu)
+        v.rect("behind", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
+        // A press on a switched-off row lands here too, and must not close the menu.
+        let panel = ui.Rect.new(x, y, MENU_W, tall)
+        v.on_input({ move e => if e.kind is .Down { .. } && !panel.contains(e.x, e.y) { ui.Reply.Send(.CloseMenu) } else { ui.Reply.Pass } })
+        v.col("place", ui.Box { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+            let st = v.style(ui.Style {
+                overlay: true, bg: .Some(rgb(0x2a2d34)), border_w: 1.0, border: .Some(rgb(0x4a4f5a)), radius: 8.0
+                pad: ui.Insets.all(4.0), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.4
+            })
+            v.col("panel", ui.Box { w: px(MENU_W), style: st }) { mut v =>
+                menu_row(s, mut v, "split", "Split", "S", s.t.can_split_clip(m.id), .MenuSplit)
+                menu_row(s, mut v, "rename", "Rename", "", true, .MenuRename)
+                menu_row(s, mut v, "delete", "Delete", "Del", true, .MenuDelete)
+            }
+        }
+    }
+}
+
+priv fn menu_row(s: Editor, mut v: ui.View<Msg>, key: str, label: str, shortcut: str, enabled: bool, move msg: Msg) {
+    let st = ui.Style { radius: 5.0 }
+    let live = ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(0x3f6fb5)), pressed_bg: .Some(rgb(0x3f6fb5)), ..st }
+    let style = v.style(if enabled { live } else { ui.Style { opacity: 0.4, ..st } })
+    v.row(key, ui.Box { style, h: px(MENU_ROW), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+        if enabled { v.on_click(msg.clone()) } else { v.describe(ui.DISABLED, "") }
+        let _ = say(s, mut v, "label", label, ui.FACE_REGULAR, 13.0, 0xe8eaee, 110.0)
+        v.space()
+        let _ = say(s, mut v, "shortcut", shortcut, ui.FACE_REGULAR, 12.0, MUTED, 40.0)
+    }
+}
+
+priv fn draw_details(s: Editor, mut v: ui.View<Msg>) {
     v.row("details", ui.Box { gap: 12.0, align: .Center, pad: ui.Insets.all(12.0) }) { mut v =>
         let id = s.t.selected ?? {
-            v.text_box("hint", "Click a clip to select it", .Fill, px(30.0), muted)
+            let room = v.width() - 24.0
+            v.row("hint", ui.Box { h: px(30.0), align: .Center }) { mut v =>
+                let _ = say(s, mut v, "text", s.note, ui.FACE_REGULAR, 12.0, MUTED, room)
+            }
             return
         }
         let i = s.t.index(id) ?? return
         let c = s.t.clips[i]
-        v.text_box("label", "Name", px(40.0), .Hug, muted)
+        let _ = say(s, mut v, "label", "Name", ui.FACE_REGULAR, 12.0, MUTED, 60.0)
         let field = v.style(ui.Style { bg: .Some(rgb(0x23262c)), color: .Some(rgb(0xe8eaee)), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0) })
         // The clip is part of the key, so another clip starts with a fresh field.
         v.field("name$id", "Clip name", c.name, ui.FieldSpec { w: px(220.0), h: px(30.0), style: field }, { move name => Msg.Rename(name) })
-        v.text_box("span", "${clock(c.at)} to ${clock(c.end())}", px(160.0), .Hug, muted)
+        let _ = say(s, mut v, "span", "${clock(c.at)} to ${clock(c.end())}", ui.FACE_REGULAR, 12.0, MUTED, 200.0)
     }
 }

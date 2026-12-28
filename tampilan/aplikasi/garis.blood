@@ -3,9 +3,26 @@
 namespace tampilan
 
 pub const TRACKS: u64 = 3
+/// More tracks than this don't fit in the window.
+pub const MAX_TRACKS: u64 = 4
 /// A clip never gets shorter than this.
 pub const MIN_LEN: i64 = 100
 pub const HISTORY: u64 = 100
+
+@derive(Copy, Eq, Show, std.Json) @std.Json(rename_all: "lowercase")
+pub enum Kind { Video, Title, Audio }
+
+pub fn Kind.color(k: Kind) -> u32 { match k { .Video => 0x3f6fb5, .Title => 0x8a5cc2, .Audio => 0x2f8f6b } }
+
+/// An opened file: its length and the numbers of its still pictures, spread evenly over that length.
+@derive(Eq, Show, std.Json)
+pub struct Media { pub id: u64, pub name: str, pub len: i64, pub first: u32, pub count: u32 }
+
+/// The number of the picture closest to `ms` in the file, or 0 when it has none.
+pub fn Media.picture(m: Media, ms: i64) -> u32 {
+    if m.count == 0 || m.len <= 0 { return 0 }
+    m.first + std.num.clamp(ms * m.count.to_i64() / m.len, 0, m.count.to_i64() - 1).to_u32()
+}
 
 /// `at..at + len` is where the clip sits; `offset` is how far into its source it starts.
 @derive(Eq, Show)
@@ -18,6 +35,9 @@ pub struct Clip {
     pub source: i64
     pub name: str
     pub color: u32
+    pub kind: Kind = .Video
+    /// The `Media` it plays, 0 for none.
+    pub media: u64 = 0
 }
 
 pub fn Clip.end(c: Clip) -> i64 { c.at + c.len }
@@ -33,7 +53,10 @@ pub struct Drag { pub id: u64, pub grip: Grip, pub at: i64, pub len: i64, pub of
 pub struct Step { clips: Vec<Clip>, selected: Option<u64> }
 
 pub struct Timeline {
+    pub tracks: Vec<str> = ["Video", "Titles", "Audio"]
     pub clips: Vec<Clip> = []
+    /// Opened files. Not part of undo: a file stays open when its clip goes.
+    pub media: Vec<Media> = []
     pub selected: Option<u64> = .None
     pub playhead: i64 = 0
     pub drag: Option<Drag> = .None
@@ -50,6 +73,45 @@ pub fn Timeline.add(mut t: Timeline, track: u64, at: i64, len: i64, name: str, c
     // The source has two spare seconds on both sides, so a clip can also be trimmed longer.
     t.clips.push(Clip { id, track, at, len, offset: 2000, source: len + 4000, name: name.clone(), color })
     id
+}
+
+pub fn Timeline.find_media(t: Timeline, id: u64) -> Option<Media> {
+    for m in t.media { if m.id == id { return .Some(m.clone()) } }
+    .None
+}
+
+/// Registers an opened file, or replaces the one with the same number.
+pub fn Timeline.add_media(mut t: Timeline, move m: Media) {
+    for i in 0..t.media.len() { if t.media[i].id == m.id { t.media[i] = move m; return } }
+    t.media.push(move m)
+}
+
+/// Puts a whole opened file on `track`, as close to `at` as it fits. One undo step.
+pub fn Timeline.insert(mut t: Timeline, track: u64, at: i64, media: Media) -> u64 {
+    t.remember()
+    let id = t.next_id
+    t.next_id += 1
+    let len = std.num.max(media.len, MIN_LEN)
+    let spot = t.fit(id, track, len, at)
+    t.clips.push(Clip {
+        id, track, at: spot, len, offset: 0, source: len, name: media.name.clone()
+        color: Kind.Video.color(), kind: .Video, media: media.id
+    })
+    t.selected = .Some(id)
+    id
+}
+
+/// The picture under the playhead: the file and the time in it, from the first track that has one.
+pub fn Timeline.picture(t: Timeline) -> Option<(u64, i64)> {
+    let best: Option<(u64, i64)> = .None
+    let top = std.u64.MAX
+    for c in t.clips {
+        if c.kind is .Video && c.media != 0 && c.track < top && c.at <= t.playhead && t.playhead < c.end() {
+            top = c.track
+            best = .Some((c.media, c.offset + t.playhead - c.at))
+        }
+    }
+    best
 }
 
 pub fn Timeline.index(t: Timeline, id: u64) -> Option<u64> {
@@ -214,6 +276,12 @@ pub fn Timeline.can_split(t: Timeline) -> bool {
     false
 }
 
+/// Whether the playhead can cut this clip.
+pub fn Timeline.can_split_clip(t: Timeline, id: u64) -> bool {
+    let i = t.index(id) ?? return false
+    t.clips[i].can_split(t.playhead)
+}
+
 /// Cuts at the playhead: the selected clip when the playhead is on it, else every clip under it.
 /// The right-hand part of a selected clip becomes the selection.
 pub fn Timeline.split(mut t: Timeline) -> u64 {
@@ -257,7 +325,7 @@ pub fn Timeline.rename(mut t: Timeline, name: str) -> bool {
     true
 }
 
-/// Ten clips on three tracks.
+/// Ten clips on three tracks. The video clips play files 1 to 4, once those are opened.
 pub fn Timeline.sample() -> Timeline {
     let t = Timeline {}
     let _ = t.add(0, 0, 3000, "Opening", 0x3f6fb5)
@@ -270,5 +338,10 @@ pub fn Timeline.sample() -> Timeline {
     let _ = t.add(2, 0, 7000, "Music", 0x2f8f6b)
     let _ = t.add(2, 7500, 1000, "Boom", 0xb8762b)
     let _ = t.add(2, 9000, 8000, "Voice", 0x2f8f6b)
+    for i in 0..t.clips.len() {
+        let track = t.clips[i].track
+        t.clips[i].kind = if track == 0 { .Video } else if track == 1 { .Title } else { .Audio }
+        if track == 0 { t.clips[i].media = i + 1 }
+    }
     t
 }

@@ -66,6 +66,27 @@ pub fn names(handle: u64, mut out: [u8]) -> u32 { read(handle) { s => s.copy_nam
 @export("read_surface_surfaces")
 pub fn surfaces(handle: u64, mut out: [ui.web.SurfaceWire]) -> u32 { read(handle) { s => s.copy_surfaces(mut out) } }
 
+/// Takes one `News` as JSON. 0 when it makes no sense.
+@export("tell_surface")
+pub fn tell(handle: u64, data: [u8]) -> u32 {
+    let news = tampilan.read_news(data) ?? return 0
+    let p = std.hot.box_take<Page>(handle)
+    ui.dispatch(mut p.surface.win, mut p.app, .News(move news))
+    std.hot.box_put<Page>(handle, move p)
+    1
+}
+
+/// Copies `Editor.report` out, for the page's own parts such as the preview.
+@export("report_surface")
+pub fn report(handle: u64, mut out: [u32]) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    let r = p.app.report()
+    std.hot.box_put<Page>(handle, move p)
+    if out.len() < 8 { return 0 }
+    for i in 0..8u64 { out[i] = r[i] }
+    1
+}
+
 /// The build only keeps exports that its entry calls, and says nothing about the ones it drops. So
 /// this is the entry, and it runs every export once on a throwaway window when `keep` is 1.
 @export("tampilan_root")
@@ -99,6 +120,8 @@ pub fn root(keep: u32) -> u32 {
         let _ = names(h, mut no_names)
         let no_surfaces: Vec<ui.web.SurfaceWire> = []
         let _ = surfaces(h, mut no_surfaces)
+        let _ = tell(h, [])
+        let _ = report(h, mut header)
         close(h)
     }
     keep

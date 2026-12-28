@@ -4,8 +4,11 @@ namespace tampilan.layar_tests
 
 struct Page { win: ui.Scene<tampilan.Msg>, shell: ui.FakeShell, app: tampilan.Editor, now: u64 = 1000, x: f32 = 0.0, y: f32 = 0.0 }
 
+/// The tracks start this far below the top.
+const DOWN: f32 = 282.0
+
 priv fn open() -> Page {
-    let p = Page { win: ui.Scene.open<tampilan.Msg>(128, 1000.0, 320.0), shell: ui.FakeShell {}, app: tampilan.Editor.open() }
+    let p = Page { win: ui.Scene.open<tampilan.Msg>(128, 1000.0, 570.0), shell: ui.FakeShell {}, app: tampilan.Editor.open() }
     p.win.prefer(.Instant)
     p.step()
     p
@@ -22,7 +25,7 @@ priv fn Page.send(mut p: Page, kind: u32, mods: u32, a: i32, b: i32) {
     }
     p.win.input(mut p.app, .Tick { now_ns: p.now })
     let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: p.now }
-    if ev.input(p.x, p.y) is .Some(input) { p.win.input(mut p.app, input) }
+    let _ = ui.engine.dispatch_host_event(ev, mut p.win, mut p.app)
     p.step()
 }
 
@@ -38,9 +41,9 @@ priv fn Page.drag(mut p: Page, x: f32, y: f32, by: f32) {
 /// One letter as `host.js` sends it, or a named key and modifiers as the engine's table takes them.
 priv fn Page.key(mut p: Page, code: i32, mods: u32) { p.send(ui.engine.EV_KEY, mods, code, 0) }
 
-priv fn area() -> ui.Id { ui.key("root").child("tl").child("area") }
+priv fn area() -> ui.Id { ui.key("window").child("root").child("tl").child("area") }
 priv fn clip(track: u64, id: u64) -> ui.Id { area().child("rows").child("track").index(track).child("clip").index(id) }
-priv fn tool(name: str) -> ui.Id { ui.key("root").child("bar").child(name) }
+priv fn tool(name: str) -> ui.Id { ui.key("window").child("root").child("bar").child(name) }
 
 priv fn Page.rect(p: Page, id: ui.Id) -> ui.Rect {
     p.win.rect_of(id) ?? { assert false; return ui.Rect.zero() }
@@ -61,7 +64,7 @@ priv fn Page.spot(p: Page, id: u64) -> (i64, i64) {
 test "the first frame shows ten clips at their times" {
     let p = open()
     let r = p.rect(clip(0, 2)) // 3.0 s to 7.2 s at 40 points per second, after the 72 point side
-    assert r.x == 192.0 && r.w == 168.0 && r.h == 44.0
+    assert r.x == 192.0 && r.w == 168.0 && r.h == 56.0
     let n: u64 = 0
     for c in p.app.t.clips { if p.shows(clip(c.track, c.id)) { n += 1 } }
     assert n == 10
@@ -199,7 +202,7 @@ test "the wheel over a clip and the scroll bar scroll sideways" {
     assert p.app.scroll == 3000
     // The opening is out of view, so it isn't declared at all.
     assert !p.shows(clip(0, 1)) && p.rect(clip(0, 2)).x == 72.0
-    let b = p.rect(ui.key("root").child("scroll").child("thumb"))
+    let b = p.rect(ui.key("window").child("root").child("scroll").child("thumb"))
     p.drag(b.x + 20.0, b.y + 4.0, -900.0)
     assert p.app.scroll == 0
     assert p.shows(clip(0, 1))
@@ -207,7 +210,7 @@ test "the wheel over a clip and the scroll bar scroll sideways" {
 
 test "a clip half out of view is trimmed only from the edge that shows" {
     let p = open()
-    p.at(ui.engine.EV_MOVE, 500.0, 100.0)
+    p.at(ui.engine.EV_MOVE, 500.0, DOWN + 100.0)
     p.send(ui.engine.EV_SCROLL, 0, 0, -160 * 16) // 4 s, inside the clip from 3.0 to 7.2 s
     let r = p.rect(clip(0, 2))
     assert r.x == 72.0
@@ -217,7 +220,7 @@ test "a clip half out of view is trimmed only from the edge that shows" {
 
 /// Types `text` at the end of the name field, the way the browser's input does.
 priv fn Page.type_name(mut p: Page, clip_id: u64, text: str) -> bool {
-    let id = ui.key("root").child("details").child("name$clip_id")
+    let id = ui.key("window").child("root").child("details").child("name$clip_id")
     p.send(ui.engine.EV_A11Y_ACTION, ui.engine.A11Y_ACT_FOCUS, id.bits.to_u32().to_i32(), (id.bits >> 32).to_u32().to_i32())
     let rev: u64 = 0
     let end: u64 = 0
@@ -252,7 +255,7 @@ test "S and Delete typed in the name field don't edit the timeline" {
 
 test "resizing the window shows more of the timeline" {
     let p = open()
-    p.send(ui.engine.EV_RESIZE, 0, 500 * 16, 320 * 16)
+    p.send(ui.engine.EV_RESIZE, 0, 500 * 16, 570 * 16)
     assert p.rect(area()).w == 428.0
     assert !p.shows(clip(0, 4)) // starts at 440 points
 }
@@ -281,6 +284,155 @@ test "three thousand clips declare only the ones in view" {
     p.win.invalidate()
     p.step()
     assert p.win.node_count() < 400
-    p.drag(200.0, 110.0, 6.0)
+    p.drag(200.0, DOWN + 110.0, 6.0)
     assert p.app.t.selected is .Some(id) && id > 10
+}
+
+priv fn Page.tell(mut p: Page, news: str) {
+    let n = tampilan.read_news(std.bytes.of_str(news)) ?? { assert false; return }
+    ui.dispatch(mut p.win, mut p.app, .News(n))
+    p.step()
+}
+
+priv fn film(track: u64, id: u64) -> ui.Id { clip(track, id).child("film").child("row") }
+priv fn menu(name: str) -> ui.Id { ui.key("window").child("menu").child("place").child("panel").child(name) }
+priv fn Page.right_click(mut p: Page, id: ui.Id) {
+    let r = p.rect(id)
+    p.send(ui.engine.EV_DOWN, 65536, ((r.x + 30.0) * 16.0).to_i32(), ((r.y + 20.0) * 16.0).to_i32())
+    p.send(ui.engine.EV_UP, 65536, ((r.x + 30.0) * 16.0).to_i32(), ((r.y + 20.0) * 16.0).to_i32())
+}
+
+priv const FILE_2: str = "{\"kind\":\"media\",\"media\":{\"id\":2,\"name\":\"b\",\"len\":8200,\"first\":11,\"count\":8}}"
+
+test "a clip shows its file's pictures, and they scroll and zoom with it" {
+    let p = open()
+    assert !p.shows(film(0, 2))
+    p.tell(FILE_2)
+    let c = p.rect(clip(0, 2)) // 168 points wide, starts 2 s into its file
+    let one = p.rect(film(0, 2).child("p0"))
+    assert one.x == c.x && one.w == 64.0 && one.h == 36.0 && one.y > c.y + 16.0 && one.bottom() < c.bottom()
+    assert p.rect(film(0, 2).child("p2")).x == c.x + 128.0 && !p.shows(film(0, 2).child("p3"))
+    // The clip starts 120 points in. Scrolled by 200, its first picture is out and the second is cut.
+    p.at(ui.engine.EV_MOVE, 500.0, DOWN + 60.0)
+    p.send(ui.engine.EV_SCROLL, 0, 0, -200 * 16)
+    assert p.rect(clip(0, 2)).x == 72.0 && !p.shows(film(0, 2).child("p0"))
+    assert p.rect(film(0, 2).child("p1")).x == 72.0 - 16.0
+    p.press(tool("in"))
+    assert p.shows(film(0, 2).child("p5"))
+}
+
+test "the picture under the playhead follows a scrub" {
+    let p = open()
+    p.tell(FILE_2)
+    let r = p.rect(area())
+    p.at(ui.engine.EV_DOWN, r.x + 160.0, r.y + 10.0)
+    let first = p.app.report()
+    assert first[1] == 4000 && first[2] == 2 && first[3] == 3000
+    p.at(ui.engine.EV_MOVE, r.x + 300.0, r.y + 10.0) // between two video clips
+    assert p.app.report()[2] == 0
+}
+
+test "the preview has a 16 to 9 place in the middle of the top" {
+    let p = open()
+    let .Some(s) = p.win.surface(tampilan.PREVIEW_SLOT) else { assert false; return }
+    assert s.visible && s.rect.y == 0.0 && s.rect.h == 236.0
+    assert (s.rect.w - 236.0 * 16.0 / 9.0).abs() < 0.01 && (s.rect.x + s.rect.w / 2.0 - 500.0).abs() < 0.01
+}
+
+test "Space plays and pauses, and playing stops at the end" {
+    let p = open()
+    p.tell("{\"kind\":\"playedTo\",\"at\":900,\"width\":1000}")
+    assert p.app.t.playhead == 0 && !p.app.playing
+    p.key(32, 0)
+    assert p.app.playing && p.app.report()[0] == 1
+    p.tell("{\"kind\":\"playedTo\",\"at\":900,\"width\":1000}")
+    assert p.app.t.playhead == 900
+    p.key(32, 0)
+    assert !p.app.playing
+    p.key(32, 0)
+    p.tell("{\"kind\":\"playedTo\",\"at\":90000,\"width\":1000}")
+    assert !p.app.playing && p.app.t.playhead == 17000
+    p.key(32, 0)
+    assert p.app.playing && p.app.t.playhead == 0
+    // The view turns the page when the playhead leaves it.
+    p.app.zoom = 5
+    p.tell("{\"kind\":\"playedTo\",\"at\":5000,\"width\":1000}")
+    assert p.app.scroll == 5000
+}
+
+test "a dropped file becomes a clip where it was dropped, once it is open" {
+    let p = open()
+    // 10.6 s on the first track: the only room for 4 s is behind the last clip.
+    p.tell("{\"kind\":\"dropped\",\"ticket\":7,\"name\":\"trip.webm\",\"x\":496,\"y\":350}")
+    assert p.app.t.clips.len() == 10 && p.app.note == "Opening trip.webm"
+    p.tell("{\"kind\":\"opened\",\"ticket\":8,\"media\":{\"id\":9,\"name\":\"no\",\"len\":4000,\"first\":50,\"count\":4}}")
+    assert p.app.t.clips.len() == 10
+    p.tell("{\"kind\":\"opened\",\"ticket\":7,\"media\":{\"id\":9,\"name\":\"trip.webm\",\"len\":4000,\"first\":50,\"count\":4}}")
+    assert p.app.t.clips.len() == 11 && p.spot(11) == (16000, 4000)
+    assert p.app.t.clips[10].name == "trip.webm" && p.shows(film(0, 11).child("p0"))
+    p.tell("{\"kind\":\"opened\",\"ticket\":7,\"media\":{\"id\":9,\"name\":\"trip.webm\",\"len\":4000,\"first\":50,\"count\":4}}")
+    assert p.app.t.clips.len() == 11
+    p.press(tool("undo"))
+    assert p.app.t.clips.len() == 10
+    p.tell("{\"kind\":\"dropped\",\"ticket\":8,\"name\":\"a.txt\",\"x\":500,\"y\":350}")
+    p.tell("{\"kind\":\"failed\",\"ticket\":8,\"why\":\"not a video\"}")
+    assert p.app.note == "Can't open a.txt: not a video" && p.app.t.clips.len() == 10
+}
+
+test "a right click opens a menu on that clip, and its three commands work" {
+    let p = open()
+    let r = p.rect(area())
+    p.at(ui.engine.EV_DOWN, r.x + 200.0, r.y + 10.0)
+    p.at(ui.engine.EV_UP, r.x + 200.0, r.y + 10.0)
+    p.right_click(clip(0, 2))
+    let c = p.rect(clip(0, 2))
+    assert p.app.t.selected == .Some(2) && p.app.t.drag is .None
+    let panel = p.rect(ui.key("window").child("menu").child("place").child("panel"))
+    assert panel.x == c.x + 30.0 && panel.w == 180.0 && panel.bottom() <= 570.0
+    p.press(menu("split"))
+    assert p.app.t.clips.len() == 11 && p.app.menu is .None && !p.shows(menu("split"))
+    p.right_click(clip(0, 3))
+    p.press(menu("delete"))
+    assert p.app.t.clips.len() == 10 && p.app.t.index(3) is .None
+    p.right_click(clip(0, 1))
+    p.press(menu("rename"))
+    assert p.app.menu is .None
+    assert p.win.focused() == ui.key("window").child("root").child("details").child("name1")
+}
+
+test "the menu closes with Escape or a press outside, and Split is off away from the playhead" {
+    let p = open()
+    p.right_click(clip(0, 2))
+    p.press(menu("split"))
+    assert p.app.menu is .Some(_) && p.app.t.clips.len() == 10
+    p.key(27, 0)
+    assert p.app.menu is .None && p.app.t.selected == .Some(2)
+    p.right_click(clip(0, 2))
+    p.at(ui.engine.EV_DOWN, 900.0, 20.0)
+    p.at(ui.engine.EV_UP, 900.0, 20.0)
+    assert p.app.menu is .None
+}
+
+test "a project with three thousand clips loads, draws only what is in view, and edits undo" {
+    let p = open()
+    p.tell("{\"kind\":\"media\",\"media\":{\"id\":1,\"name\":\"a\",\"len\":5000,\"first\":1,\"count\":8}}")
+    p.tell("{\"kind\":\"project\",\"text\":${std.json.encode(tampilan.garis_tests.big_project(1000))}}")
+    assert p.app.t.clips.len() == 3000 && p.app.note == "Project opened, 3000 clips" && !p.app.t.can_undo()
+    assert p.win.node_count() < 500
+    p.press(clip(0, 5))
+    p.press(tool("delete"))
+    assert p.app.t.clips.len() == 2999
+    p.press(tool("undo"))
+    assert p.app.t.clips.len() == 3000 && p.shows(clip(0, 5))
+    p.tell("{\"kind\":\"project\",\"text\":\"{}\"}")
+    assert p.app.note.starts_with("Can't open the project: ") && p.app.t.clips.len() == 3000
+}
+
+test "letter widths can come before the first frame" {
+    let p = Page { win: ui.Scene.open<tampilan.Msg>(128, 1000.0, 570.0), shell: ui.FakeShell {}, app: tampilan.Editor.open() }
+    p.tell("{\"kind\":\"letters\",\"face\":0,\"size\":12,\"text\":\"Tiles\",\"widths\":[90,1.5,2,2,2]}")
+    p.step()
+    assert p.app.letters.width("Tile", 0, 12.0) == 95.5
+    // "Titles" no longer fits beside its track.
+    assert p.shows(clip(0, 1))
 }

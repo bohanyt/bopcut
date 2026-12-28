@@ -4,7 +4,7 @@ namespace tampilan.ekspor_tests
 
 test "the exports hand the same window to JavaScript" {
     let words: [u32; 32] = [0u32; 32]
-    let h = tampilan.wasm.open(1000.0, 320.0, 1)
+    let h = tampilan.wasm.open(1000.0, 570.0, 1)
     assert h != 0
     assert tampilan.wasm.step(h, 1000, 0, 0, 0, 0, mut words) == 1
     assert words[0] == ui.web.ABI_VERSION
@@ -14,21 +14,27 @@ test "the exports hand the same window to JavaScript" {
     assert tampilan.wasm.text(h, mut bytes.view_of_mut()) == words[10]
     assert std.text.from_utf8(bytes)?.contains("Boss fight")
     assert tampilan.wasm.edit(h, 1, 1000, 0, 1, 0, 0, std.bytes.of_str("x")) == 0
+    let news = std.bytes.of_str("{\"kind\":\"media\",\"media\":{\"id\":1,\"name\":\"a\",\"len\":7000,\"first\":1,\"count\":8}}")
+    assert tampilan.wasm.tell(h, news) == 1 && tampilan.wasm.tell(h, std.bytes.of_str("{}")) == 0
+    assert tampilan.wasm.step(h, 2000, 0, 0, 0, 0, mut words) == 1
+    assert words[8] == 2 // The first clip is 120 points wide: two pictures.
+    assert tampilan.wasm.report(h, mut words) == 1
+    assert words[2] == 1 && words[4] == 10
     tampilan.wasm.close(h)
 }
 
 test "the browser surface publishes the clips, a drag and the name field as HTML controls" {
-    let s = ui.web.Surface.open<tampilan.Msg>(1000.0, 320.0, true)
+    let s = ui.web.Surface.open<tampilan.Msg>(1000.0, 570.0, true)
     let app = tampilan.Editor.open()
     let first = s.step(mut app, 1000, 0, 0, 0, 0)
-    assert first.quads > 10 && first.runs > 20 && first.images == 0
+    assert first.quads > 10 && first.runs > 20 && first.images == 0 && first.surfaces == 1
     let buttons: u64 = 0
     for c in s.controls { if c.role == ui.engine.Role.Button.raw() && (c.flags & ui.SELECTABLE) != 0 { buttons += 1 } }
     assert buttons == 10
     // The reaction starts at 512 points, on the first track.
-    let _ = s.step(mut app, 2000, ui.engine.EV_DOWN, 0, 580 * 16, 110 * 16)
-    let _ = s.step(mut app, 3000, ui.engine.EV_MOVE, 0, 660 * 16, 110 * 16)
-    let _ = s.step(mut app, 4000, ui.engine.EV_UP, 0, 660 * 16, 110 * 16)
+    let _ = s.step(mut app, 2000, ui.engine.EV_DOWN, 0, 580 * 16, 392 * 16)
+    let _ = s.step(mut app, 3000, ui.engine.EV_MOVE, 0, 660 * 16, 392 * 16)
+    let _ = s.step(mut app, 4000, ui.engine.EV_UP, 0, 660 * 16, 392 * 16)
     assert app.t.clips[3].at == 13000
     let fields: u64 = 0
     for c in s.controls { if c.role == ui.engine.Role.TextField.raw() { fields += 1 } }
