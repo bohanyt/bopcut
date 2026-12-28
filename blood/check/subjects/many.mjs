@@ -133,8 +133,14 @@ export default async function (page, check) {
 			const { heard } = await tab.evaluate(() => ({ ...editor.waves }));
 			const { pictures, missing } = await page.stats();
 			if (isDrawn ? pictures < 250 || missing : pictures) throw Error(`${pictures} pictures, ${missing} missing`);
+			await tab.mouse.move(600, FILM);
 			const result = await tab.evaluate(scroll, [600, FILM]);
+			await page.settle();
+			if (!(await page.report()).scroll) throw Error("it did not scroll");
+			equal((await page.stats()).missing, 0, "drawings missing after it scrolled");
 			const zoomed = await tab.evaluate(zoom);
+			await page.settle();
+			equal((await page.stats()).missing, 0, "drawings missing after it zoomed");
 			equal(await tab.evaluate(() => editor.waves.heard), heard, "files heard");
 			return `${pictures} drawings; scroll: ${result}; zoom: ${zoomed}`;
 		});

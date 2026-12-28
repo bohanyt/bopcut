@@ -30,10 +30,12 @@ class Clip {
 		Object.assign(this, { source: sound.source, name: sound.name, track: settings.get("sound.track", 0), high: settings.get("wave.high", 0), ink: settings.get("wave.ink", 0) });
 		/** Ticks of the timeline a point is wide. */
 		this.ticks = SECOND / settings.get("wave.pps", 1);
-		this.points = Float64Array.from({ length: points.count * 3 }, (_, i) => {
-			const at = Math.floor(i / 3);
-			return i % 3 === 0 ? points.time(at) - start : i % 3 === 1 ? points.gain(at) : points.media(at) / SECOND;
-		});
+		this.points = new Float64Array(points.count * 3);
+		for (let i = 0; i < points.count; i++) {
+			this.points[3 * i] = points.time(i) - start;
+			this.points[3 * i + 1] = points.gain(i);
+			this.points[3 * i + 2] = points.media(i) / SECOND;
+		}
 		this.long = sound.duration;
 		// The same clip in another project has another file.
 		this.url = sound.source === "media" ? (media.get(sound.name)?.url ?? "") : "";

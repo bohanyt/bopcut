@@ -146,8 +146,11 @@ export default async function (first, check, { steps }) {
 		};
 		equal(await inks("track-1"), "silent", "the drawing of the first");
 		await part("plays").locator("select").selectOption("2");
+		// No file is begun while it plays.
+		await page.key("Space");
 		await page.settle();
 		equal(await inks("track-2"), "loud", "the drawing of the second");
+		await play();
 		await shows("meter:comp", (now) => now > 12, "the second one is not heard");
 		await page.key("Space");
 		await shows("meter:comp", (now) => now === 0, "nothing plays, and it takes away");

@@ -135,10 +135,14 @@ pub fn Editor.wave_sounds(s: Editor, files: picture.Media) -> Vec<picture.Sound>
         let t = s.scene().track_at(x.place) ?? continue
         let c = t.clips.get_view(x.index) ?? continue
         let sound = picture.sound_alone(c, files) ?? continue
-        sound.settings.set("wave.first", .Number(x.first.to_f64()))
-        sound.settings.set("wave.high", .Number(x.high.to_f64()))
-        sound.settings.set("wave.ink", .Number(x.ink.to_f64()))
-        sound.settings.set("wave.pps", .Number(ZOOM[x.zoom].to_f64()))
+        // The effects of a sound are not drawn.
+        let own = project.Params.new()
+        if sound.settings.number("sound.track") is .Some(track) { own.set("sound.track", .Number(track)) }
+        own.set("wave.first", .Number(x.first.to_f64()))
+        own.set("wave.high", .Number(x.high.to_f64()))
+        own.set("wave.ink", .Number(x.ink.to_f64()))
+        own.set("wave.pps", .Number(ZOOM[x.zoom].to_f64()))
+        sound.settings = move own
         out.push(move sound)
     }
     out

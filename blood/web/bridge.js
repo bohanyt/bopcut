@@ -276,9 +276,7 @@ function step(now, kind = 0, mods = 0, a = 0, b = 0) {
 	try {
 		frame = whole(inner.step(now, kind, mods, a, b), now);
 		keep();
-		for (const look of lookers) look();
-		// The memory of the module may have grown and moved, and the frame went with the old one.
-		if (frame.count && !frame.quads.length) frame = whole(inner.step(now), now);
+		frame = lookFirst(frame, now);
 	} catch (error) {
 		if (!isTrap(error)) throw error;
 		startAgain(error, kind !== 0 && kind !== EV.resize);
@@ -289,6 +287,13 @@ function step(now, kind = 0, mods = 0, a = 0, b = 0) {
 	// After the host has painted: the frame's bytes are gone with the next call into the module.
 	queueMicrotask(() => tellListeners(frame));
 	return frame;
+}
+
+/** Lets everybody fetch what the frame needs (`beforeDraw`). */
+function lookFirst(frame, now) {
+	for (const look of lookers) look();
+	// The memory of the module may have grown and moved, and the frame went with the old one.
+	return frame.count && !frame.quads.length ? whole(inner.step(now), now) : frame;
 }
 
 /**
@@ -441,7 +446,7 @@ export function stepAlone(...event) {
 	const frame = guarded(() => {
 		const drawn = whole(inner.step(now, ...event), now);
 		keep();
-		return drawn;
+		return lookFirst(drawn, now);
 	}, true);
 	if (frame) queueMicrotask(() => tellListeners(frame));
 	return frame;

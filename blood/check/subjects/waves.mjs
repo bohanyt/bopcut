@@ -56,7 +56,7 @@ export default async function (first, check, { steps }) {
 	await steps.make(id, JSON.stringify(DRAWN));
 	steps.fill(id, [{ id: "a1", name: "steps.wav", kind: "audio", duration: LONG, audio: 1, bytes: wav(LONG, steps8) }]);
 	const page = await first.another({ project: null });
-	const { tab, eye } = page;
+	const { tab } = page;
 	const counted = () => tab.evaluate(() => ({ ...editor.waves }));
 	const text = async () => JSON.parse(await tab.evaluate(() => editor.projectText())).scenes[0].tracks;
 	const one = async (name) => {
@@ -64,9 +64,9 @@ export default async function (first, check, { steps }) {
 		return [...overlay, main, ...audio].flatMap((row) => row.elements).find((clip) => clip.name === name);
 	};
 	/** How high the ink stands in every column of a clip, in points, out of a picture that was taken with `look`. */
-	const heights = async (shot, name, ink = INK, scale = 1) => {
-		const { x, y, width, height } = await page.clip(name);
-		return eye.evaluate(
+	const heights = async (shot, name, ink = INK, scale = 1, on = page) => {
+		const { x, y, width, height } = await on.clip(name);
+		return on.eye.evaluate(
 			([shot, x, foot, wide, tall, ink]) => {
 				const { data, width } = seen[shot];
 				const isInk = (x, y) => ink.every((c, k) => Math.abs(data[(y * width + x) * 4 + k] - c) < 26);
@@ -80,9 +80,9 @@ export default async function (first, check, { steps }) {
 		).then((all) => all.map((high) => high / scale));
 	};
 	/** Compares the drawing of a clip with its file at every half second, a little beside the steps. */
-	const follows = async (shot, name, ink, scale) => {
+	const follows = async (shot, name, ink, scale, on) => {
 		const host = await one(name);
-		const all = await heights(shot, name, ink, scale);
+		const all = await heights(shot, name, ink, scale, on);
 		const long = host.duration / S;
 		const got = [];
 		for (let t = 0.25; t < long; t += 0.5) {
@@ -137,6 +137,8 @@ export default async function (first, check, { steps }) {
 		await tab.mouse.up();
 		await tab.mouse.move(600, 200);
 		await page.key("Escape");
+		// The ring around what the keyboard is at lies over the drawing.
+		await tab.evaluate(() => document.activeElement?.blur());
 		await page.settle();
 		const { trimStart, duration } = await one("Cut");
 		if (trimStart <= 3.5 * S || duration >= 3.5 * S) throw Error(`it begins ${trimStart / S} s into its file, ${duration / S} s long`);
@@ -147,8 +149,8 @@ export default async function (first, check, { steps }) {
 		return shown;
 	});
 	await check("the steps stay sharp from close by and on a screen with two pixels per point", async () => {
-		const edges = async (shot, scale) => {
-			const all = await heights(shot, "All", INK, scale);
+		const edges = async (shot, scale, on) => {
+			const all = await heights(shot, "All", INK, scale, on);
 			// The second after the first step up, where nothing covers it.
 			const up = all.findIndex((high, i) => i > 4 * scale && high > heightOf(0.7));
 			const between = all.slice(up - 3, up + 3).filter((high) => high > heightOf(0.05) + 1.5 && high < heightOf(0.9) - 1.5).length;
@@ -161,14 +163,17 @@ export default async function (first, check, { steps }) {
 		await page.look("closer");
 		await edges("closer", 1);
 		await page.press("Zoom out");
-		await page.setSharpness(2);
-		await tab.mouse.move(600, 200);
-		await page.settle();
-		await page.look("sharp");
-		await follows("sharp", "All", INK, 2);
-		await edges("sharp", 2);
-		await page.setSharpness(1);
-		await page.settle();
+		const fine = await first.another({ project: null, sharpness: 2 });
+		try {
+			await fine.openShared(id);
+			await fine.tab.mouse.move(600, 200);
+			await fine.settle();
+			await fine.look("sharp");
+			await follows("sharp", "All", INK, 2, fine);
+			await edges("sharp", 2, fine);
+		} finally {
+			await fine.close();
+		}
 	});
 	await check("scrolling, zooming and playing hear nothing again", async () => {
 		await page.press("Zoom in");
@@ -218,11 +223,12 @@ export default async function (first, check, { steps }) {
 		await first.wait(200);
 		const at = await first.look("video");
 		const { x, y, width, height } = await first.clip("Talk");
+		// One point is left under the pictures and the sound.
 		const highs = [];
 		for (const [i, loud] of STEPS.entries()) {
 			const column = x + ((i * 2 + 1.2) / LONG) * width;
 			let high = 0;
-			while (high < height && (await at(column, y + height - FOOT - 1 - high)).every((c, k) => Math.abs(c - VIDEO_INK[k]) < 26)) high++;
+			while (high < height && (await at(column, y + height - FOOT - 2 - high)).every((c, k) => Math.abs(c - VIDEO_INK[k]) < 26)) high++;
 			highs.push(high);
 			const wanted = Math.max(1, loud ** 0.65 * 12);
 			if (Math.abs(high - wanted) > 1.6) throw Error(`${high} high in second ${i * 2 + 1}, expected ${wanted.toFixed(1)}`);
