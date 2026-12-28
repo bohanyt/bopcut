@@ -169,5 +169,15 @@ export const lead = (settings) => Math.min(30, Math.ceil(atWork(settings).reduce
 /** Samples the sound comes later than it went in. */
 export const delay = (settings) => (atWork(settings).some(({ name }) => name === "sat") ? 37 : 0);
 
+/** The same settings with every effect switched off. What is no effect stays: the pitch, the audio track of the file. */
+export function without(settings) {
+	const out = { ...settings };
+	for (const how of Object.values(POWER)) {
+		const [key, off] = how.split(" ");
+		out[key] = !!off;
+	}
+	return out;
+}
+
 /** Whether any effect changes the sound. */
 export const works = (settings) => atWork(settings).length > 0;

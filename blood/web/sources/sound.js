@@ -48,6 +48,7 @@ export class Mix {
 	#address;
 	#sounds;
 	#output;
+	#ear;
 	#files = new Map();
 	#isClosed = false;
 	/** Counts the pieces of sound made so far. */
@@ -62,9 +63,11 @@ export class Mix {
 	 * `address(kind, name)` answers where a file is: `media` for a file of the project, `sound` for one of the
 	 * library. `sounds(from, to)` answers the sounds of that stretch, in ticks. `rate` is the samples a second of
 	 * the mix. `context` is an AudioContext the page has already, and `output(context)` answers the node the mix
-	 * goes to, when that is not the loudspeaker.
+	 * goes to, when that is not the loudspeaker. `ear` (web/sound/ear.js) says who plays without effects for now and
+	 * who watches what they do: only for the preview.
 	 */
-	constructor({ address, sounds, rate = 48000, context = null, output } = {}) {
+	constructor({ address, sounds, rate = 48000, context = null, output, ear = null } = {}) {
+		this.#ear = ear;
 		this.#address = address ?? (() => null);
 		this.#sounds = sounds ?? (() => []);
 		this.#output = output ?? ((made) => made.destination);
@@ -293,7 +296,7 @@ export class Mix {
 				let isThere;
 				for (let tries = 0; tries < 3; tries++) {
 					if (this.#isClosed) return;
-					file = this.#file(sound.kind, sound.name);
+					file = this.#file(sound.kind, sound.name, sound.track);
 					isThere = await this.#range(file, low - 0.02, high + 0.02);
 					if (this.#files.get(file.key) === file) break;
 				}
@@ -320,6 +323,7 @@ export class Mix {
 				points[i * 3 + 1] = sound.points.gain(i);
 				points[i * 3 + 2] = sound.points.media(i) / SECOND;
 			}
+			const heard = (kind, id, { settings }) => (this.#ear?.isDry(kind, id) ? effects.without(settings.all()) : settings.all());
 			taken.push({
 				key: `${[...sound.within].join("/")}/${sound.clip}`,
 				clip: sound.clip,
@@ -328,8 +332,9 @@ export class Mix {
 				start: sound.start,
 				end: sound.start + sound.duration,
 				keepsPitch: sound.keepsPitch,
-				settings: sound.settings.all(),
-				buses: [...sound.buses].map((bus) => ({ key: `${[...bus.within].join("/")}/${bus.track}`, settings: bus.settings.all() })),
+				track: trackOf(sound.settings.all()),
+				settings: heard("clip", sound.clip, sound),
+				buses: [...sound.buses].map((bus) => ({ key: `${[...bus.within].join("/")}/${bus.track}`, track: bus.track, settings: heard("track", bus.track, bus) })),
 				points,
 			});
 		}
@@ -387,10 +392,10 @@ export class Mix {
 	#strip(run, sound, until) {
 		const { context, strips } = run;
 		let late = 0;
-		const made = (key, settings, who, next, end) => {
+		const made = (key, settings, who, next, end, [kind, id]) => {
 			let strip = strips.get(key);
 			if (!strip) {
-				strip = { input: context.createGain(), node: null, next: null, signature: null, end: null, until: 0, tail: 0, late: 0 };
+				strip = { input: context.createGain(), node: null, isWatched: false, next: null, signature: null, end: null, until: 0, tail: 0, late: 0 };
 				strips.set(key, strip);
 			}
 			const signature = JSON.stringify(settings);
@@ -409,6 +414,11 @@ export class Mix {
 				strip.tail = strip.node ? effects.tail(settings) : 0;
 				strip.late = strip.node ? effects.delay(settings) : 0;
 			}
+			const isWatched = !!strip.node && !!this.#ear?.isWatched(kind, id);
+			if (strip.isWatched !== isWatched) {
+				strip.isWatched = isWatched;
+				if (strip.node) effects.meter(strip.node, isWatched ? (values) => this.#ear.heard(kind, id, values) : null);
+			}
 			if (strip.next !== next) {
 				const last = strip.node ?? strip.input;
 				if (strip.next) last.disconnect();
@@ -423,10 +433,10 @@ export class Mix {
 		let next = run.out;
 		for (let i = sound.buses.length - 1; i >= 0; i--) {
 			const bus = sound.buses[i];
-			chain.unshift(made(`bus:${bus.key}`, bus.settings, `track ${bus.key}`, next, null));
+			chain.unshift(made(`bus:${bus.key}`, bus.settings, `track ${bus.key}`, next, null, ["track", bus.track]));
 			next = chain[0].input;
 		}
-		const clip = made(`clip:${sound.key}`, sound.settings, sound.clip, next, run.base + sound.end / SECOND - run.from);
+		const clip = made(`clip:${sound.key}`, sound.settings, sound.clip, next, run.base + sound.end / SECOND - run.from, ["clip", sound.clip]);
 		// Each lives until what comes into it has ended and rung out.
 		let ends = run.base + until;
 		for (const strip of [clip, ...chain]) ends = strip.until = Math.max(strip.until, ends + strip.tail);
@@ -448,8 +458,9 @@ export class Mix {
 		return this.#files.size;
 	}
 
-	#file(kind, name) {
-		const key = `${kind}:${name}`;
+	/** `number` is which audio track of the file, from 0: each is a file of its own here. */
+	#file(kind, name, number = 0) {
+		const key = `${kind}:${number}:${name}`;
 		let file = this.#files.get(key);
 		if (!file) {
 			file = { key, name, state: "opening", input: null, sink: null, rate: 0, channels: 0, seconds: 0, frames: 0, blocks: new Map(), opened: null, used: 0 };
@@ -469,7 +480,7 @@ export class Mix {
 							this.changed();
 						},
 					});
-					const track = await file.input.getPrimaryAudioTrack();
+					const track = (number && (await file.input.getAudioTracks())[number]) || (await file.input.getPrimaryAudioTrack());
 					if (!track) {
 						// A video without sound is no fault.
 						file.state = "silent";
@@ -541,6 +552,12 @@ export class Mix {
 		})();
 		return block.ready;
 	}
+}
+
+/** Which audio track of its file a clip plays, from 0. */
+function trackOf(settings) {
+	const number = Math.floor(Number(settings["sound.track"] ?? 0));
+	return number > 0 ? number : 0;
 }
 
 /** Takes a strip out of the mix. */

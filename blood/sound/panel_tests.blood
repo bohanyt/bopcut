@@ -53,7 +53,7 @@ test "an effect is added, set, moved, switched off and taken out" {
     let c = talk()
     assert wrote(mut c, "a", "add", "compressor") == "ok" && wrote(mut c, "a", "add", "robot") == "ok"
     let parts = shown(c, at_settings("a", ""))
-    assert parts.contains("|more fx:comp=|switch on:comp=on|choice style:comp=|choice set:comp:kind=clean|switch flip:comp:all=|number set:comp:threshold=-18|")
+    assert parts.contains("|text effects=title|switch dry=|more fx:comp=|switch on:comp=on|meter meter:comp=|choice style:comp=|choice set:comp:kind=clean|switch flip:comp:all=|number set:comp:threshold=-18|")
     assert parts.contains("|more fx:fx=|switch on:fx=on|choice set:fx:kind=robot|number set:fx:amount=50|button up:fx=|button down:fx=|button out:fx=|end end=|choice add=|button clear=|button copy=|")
     assert wrote(mut c, "a", "style:comp", "podcast voice") == "ok" && shown(c, at_settings("a", "")).contains("|choice style:comp=podcast voice|")
     assert wrote(mut c, "a", "set:comp:ratio", "6") == "ok" && settings(c.project, "a", "compR") == "compRatio 6, compRelease 100"

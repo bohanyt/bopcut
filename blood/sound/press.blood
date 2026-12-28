@@ -37,6 +37,9 @@ priv fn again(p: project.Project, name: str, v: feature.Values) -> feature.Reply
         "duck" => duck(doc.root(), p)?,
         "choose_take" => choose_take(doc.root(), p)?,
         "typing" => typing(doc.root(), p)?,
+        "recording" => recording(doc.root(), p)?,
+        "split_tracks" => split_tracks(doc.root(), p)?,
+        "cut_to_beats" => cut_to_beats(doc.root(), p)?,
         _ => .Unknown,
     }
     done
@@ -167,6 +170,23 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     if key.starts_with("file:") || key.starts_with("found:") { return drop(ask, p)? }
     if key == "credits:copy" { return copy_credits(ask, p, s) }
     if rest_after(key, "record:") is .Some(what) { return for_recorder(what, .None) }
+    if key == "dry" || key == "bus:dry" { return hear_dry(ask, s, key == "dry")? }
+    let picked = field_texts(ask, "clips")?
+    if key == "multicam" {
+        // The page sends it and selects the new clip.
+        let v = feature.Values.new()
+        v.text("do", "scenes.multicam")
+        v.text("scene", s.id)
+        v.json("clips", list_json(picked))
+        v.flag("person", true)
+        return needs([], picked, "", v)
+    }
+    if rest_after(key, "cut:") is .Some(every) {
+        if picked.any({ x => is_locked(s, x) }) { fail no(in_words("It is locked. Unlock it first.", in_indonesian(ask)?)) }
+        let v = order_for("cut_to_beats", s, picked)
+        v.text("every", every)
+        return again(p, "cut_to_beats", v)?
+    }
     if rest_after(key, "bus:") is .Some(what) {
         let track = track_picked(ask, s)?
         return effect_pressed(p, s, what, track_params(s, track), Whom { ids: [], track })?
@@ -219,8 +239,16 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
             needs([], ids, "", v)
         }
         "lineUp" => {
-            let picked = selected(ask, s)?
-            needs(["places"], picked, "", order_for("line_up", s, picked))
+            let all = selected(ask, s)?
+            let v = order_for("line_up", s, all)
+            v.text("lang", if in_indonesian(ask)? { "id" } else { "en" })
+            needs(["places"], all, "", v)
+        }
+        "split" => {
+            let v = order_for("split_tracks", s, ids)
+            v.text("clip", c.id)
+            v.number("count", audio_of(tracked_files(ask), c).to_f64())
+            again(p, "split_tracks", v)?
         }
         "copy" => {
             let v = feature.Values.new()
@@ -243,6 +271,21 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
         }
         _ => .Unknown,
     }
+}
+
+/// The page plays these clips, or their track, without effects, or with them again. The project stays as it is.
+priv fn hear_dry(ask: std.json.DocNode, s: project.Scene, of_clips: bool) -> feature.Reply fails { No } {
+    let kind = if of_clips { "clips" } else { "tracks" }
+    let ids = selected(ask, s)?
+    if ids.is_empty() { fail no(in_words("Select a clip with sound first.", in_indonesian(ask)?)) }
+    if !of_clips { ids = if track_of_all(s, clips_of(s, ids)) is .Some(track) { [track.clone()] } else { [] } }
+    let now = dry_ones(ask, kind)
+    let one = feature.Values.new()
+    one.json(kind, list_json(ids))
+    one.flag("on", !ids.all({ x => now.contains(x) }))
+    let v = feature.Values.new()
+    v.json("dry", one.done())
+    feature.says(v)
 }
 
 priv fn beats_order(s: project.Scene, c: project.Clip) -> feature.Values {
@@ -317,6 +360,12 @@ priv fn written(ask: std.json.DocNode, body: [u8], p: project.Project) -> featur
         let c = clips_of(s, ids)[0].clone()
         let time = time_inside(c, playhead(ask)?) ?? fail no(in_words("The playhead is not on this clip.", in_indonesian(ask)?))
         return key_at(p, s, c, time, typed_number(ask, value)?)?
+    }
+    if key == "plays" {
+        let v = order_for("recording", s, ids)
+        v.text("clip", clips_of(s, ids)[0].id)
+        v.number("number", typed_number(ask, value)? - 1.0)
+        return again(p, "recording", v)?
     }
     if key == "volume" { return at_volume(ask, p, s, clips_of(s, ids), value)? }
     if key == "fadeIn" || key == "fadeOut" || key == "pitch" {

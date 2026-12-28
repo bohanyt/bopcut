@@ -7,6 +7,7 @@ namespace editor
 /// selected texts are drawn, which only the page knows: `{"CLIP":[width,height]}` in pixels of the frame at scale 1, and "areas" which part of that they fill.
 /// "fonts" are the families besides those of the editor, "templates" the person's own, and "template_file" one of them whole, for the press that needs it.
 /// "library" is what the package keeps for the person beside all projects, told as "library.text".
+/// "dry" is what the page plays without its effects: `{"clips":[],"tracks":[]}`.
 /// "recorder" is what the recorder of a voice does now, "finding" what a search for sounds found, "tools" which programs the person has for this: `{"cutout":true}`.
 priv fn wanted_by(message: str) -> Vec<str> {
     let out: Vec<str> = match message {
@@ -33,8 +34,8 @@ priv fn wanted_by(message: str) -> Vec<str> {
         "place.typed" => ["files", "sizes", "areas"],
         "scenes.press" => ["now", "files"],
         "sound.drop" => ["media", "finding"],
-        "sound.panel" => ["media", "recorder", "finding"],
-        "sound.press" => ["media", "recorder", "finding"],
+        "sound.panel" => ["media", "recorder", "finding", "dry"],
+        "sound.press" => ["media", "recorder", "finding", "dry"],
         "sound.typed" => ["recorder", "finding"],
         "text.panel" => ["fonts", "library", "templates"],
         "text.press" => ["fonts", "heard", "library", "media", "template_file", "templates", "words"],
@@ -60,4 +61,6 @@ fn Editor.learn(mut s: Editor, field: str, json: str) {
     s.known.insert(field.clone(), json.clone())
     // The panels that show it are asked again.
     if field != "now" && field != "words" && field != "heard" && field != "template_file" { s.panels_for = "" }
+    // How many audio tracks a file has stands on its clips.
+    if field == "media" { s.heard_for = "" }
 }

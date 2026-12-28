@@ -42,12 +42,12 @@ export function soundsOf(film) {
 	};
 }
 
-/** Seconds `from` to `to` of a file, as two channels, and the sample they begin with. Null when it has no sound. */
-export function decoded(ffmpeg, path, from, to, rate = RATE) {
+/** Seconds `from` to `to` of an audio track of a file, as two channels, and the sample they begin with. Null when it has none. */
+export function decoded(ffmpeg, path, from, to, { rate = RATE, track = 0 } = {}) {
 	const first = Math.max(0, Math.floor(from * rate));
 	const long = Math.max(0.01, to - first / rate);
 	return new Promise((done, fail) => {
-		const child = spawn(ffmpeg, ["-v", "error", "-nostdin", "-ss", (first / rate).toFixed(6), "-t", long.toFixed(6), "-i", path, "-map", "0:a:0", "-ac", "2", "-ar", String(rate), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+		const child = spawn(ffmpeg, ["-v", "error", "-nostdin", "-ss", (first / rate).toFixed(6), "-t", long.toFixed(6), "-i", path, "-map", `0:a:${track}`, "-ac", "2", "-ar", String(rate), "-f", "f32le", "-"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
 		const parts = [];
 		child.stdout.on("data", (part) => parts.push(part));
 		child.once("error", fail);

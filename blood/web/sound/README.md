@@ -9,6 +9,8 @@ What makes the settings of the package `sound` heard, and what measures. Plain m
 | `chain.js` | `Chain`: the effects in their order, on arrays of samples. The same code runs in the worklet, in a Worker or in Node |
 | `stretch.js` | `Stretch`: a sound at another pitch, or at another speed with its pitch kept |
 | `meter.js`, `meter.css` | the loudness meter beside the preview |
+| `down.js` | the part `meter` of a panel: how much an effect turns the sound down while it plays |
+| `ear.js` | which clips and tracks the preview plays without their effects for now, and who watches what an effect does. An export never asks it |
 | `measure.js` | `loudness`, `beats`, `speech`, `covered` |
 | `settings.js` | the keys, limits and rests of the package `sound`, and the order of the effects. `check/sound` compares it with `sound/kinds.blood` |
 | `dynamics.js`, `voice.js`, `saturation.js`, `reverb.js`, `tools.js` | the effects themselves |

@@ -22,6 +22,7 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.snap` | `at`; `to`, `reach`, `clip` | The nearest beat, word, clip end or note |
 | `sound.apart`, `sound.together` | clips | The sound of a video as a clip of its own, and back |
 | `sound.recording` | `clip` or `media`; `number` | Which audio track of a recording plays, from 0, in all its clips and in those that come later |
+| `sound.split_tracks` | `clip`; `count` | Every audio track of a recording as a clip of its own. `count` is how many there are, for a file the project does not tell it of |
 | `sound.take` | `media`, `length`, `at`; `name`, `track`, `again` | A recording on the timeline, on an audio track with room. `again` names the clip it is another take of: it gets that place, and the clip remembers both. Sent twice, it is done once |
 | `sound.typing` | `clip`; `volume`, `track`, `typing` | A click for each letter of a text that types itself, on the track `Typing` or the first of `Typing 2`, … that is free |
 | `sound.unheard` | `from`, `to`; `covered` | The short sounds that others cover, a line each with what brings them out |
@@ -72,6 +73,12 @@ A track has the same settings of effects in its `audioFx`. The project keeps the
 - **In the settings,** while a selected clip has a sound: volume, no sound, fades, pitch, clean voice, loudness, each effect with its styles and settings, beats. The parts are those of the first selected clip; a change goes to all of them, and one of an effect to those that have it. The slider of a volume with keys moves all its keys.
   - The volume of one clip under the playhead has the mark for a keyframe. A clip with keyframes also shows the volume at the playhead: typing one there puts a keyframe. A key within half a frame of the playhead counts as there. The last one that goes leaves the clip its volume. The keys are those of `animation.keys` and `animation.delete`.
   - "Effects of the whole track" stands last, while all selected clips are on one track: the same parts, with `bus:` before their keys.
+
+  - With several clips: "Line up by sound" (what stays where it is, and why, comes back as `told`, in the language of the page), "Make a multicam clip" for recordings that play at the same time, and "Cut to the beats" for clips that follow each other while a song with beats plays.
+  - A clip of a file with several audio tracks says which one plays, and splits them. The files say how many as `"audio"` in `media`.
+- **On the timeline,** `"place":"timeline"` answers no parts but `{"clips":[{"clip","beats","bar","plays"}],"tracks":[…]}`: the beats of each clip in ticks from its start, `bar` the first of them that begins a bar, which audio track plays, as `"1/2"`, and the tracks with effects. The editor draws them, and a drag sticks to beats that are drawn (`editor/heard.blood`).
+
+**Without effects.** "Hear it without effects" changes nothing in the project. It answers `"dry":{"clips":["a"],"on":true}`, or `"tracks"` for a whole track. The page plays them so (`web/sound/ear.js`) and tells what it does as `"dry":{"clips":[…],"tracks":[…]}` with the next message. An export always has its effects.
 
 **What has to be heard first.** "Clean voice", the two of loudness and "Find the beats" change nothing yet. They answer
 

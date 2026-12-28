@@ -169,8 +169,10 @@ async function fill(got) {
 		if (width) fields.sizes = { ...fields.sizes, [file]: [width, height] };
 	}
 	if (!needs.includes("measured")) {
-		if (goOn()) await post(name, fields);
-		return left;
+		if (!goOn()) return left;
+		const made = await post(name, fields);
+		if (name === "scenes.multicam" && made?.clip) send({ kind: "pickIn", clips: [made.clip], more: false });
+		return left ?? made?.told;
 	}
 	note(say("Listening", "Mendengarkan"));
 	fields.measured = {};
@@ -273,16 +275,16 @@ async function wholeFile(clip, hear) {
 	const film = openFilm();
 	const sounds = soundsOf(film);
 	const sound = sounds.at(0, Math.ceil(film.seconds * SECOND)).find((one) => one.clip === clip);
-	const file = sound && { source: sound.source, name: sound.name };
+	const file = sound && { source: sound.source, name: sound.name, settings: { "sound.track": sound.settings.all()["sound.track"] } };
 	sounds.close();
 	if (!file) return null;
-	return soundOfFile(file.source, file.name, hear);
+	return soundOfFile(file.source, file.name, hear, {}, file.settings);
 }
 
-/** Gives `hear` the sound of a file. `more` is `signal` and `progress`, as `Mix.render` takes them. */
-async function soundOfFile(source, name, hear, more) {
+/** Gives `hear` the sound of a file. `more` is `signal` and `progress`, as `Mix.render` takes them. `settings`: which of its audio tracks. */
+async function soundOfFile(source, name, hear, more, settings = {}) {
 	const [{ Mix }] = await ears();
-	const whole = { clip: "", source, name, start: 0, duration: 0, keepsPitch: false, settings: { all: () => ({}) }, within: [], buses: [] };
+	const whole = { clip: "", source, name, start: 0, duration: 0, keepsPitch: false, settings: { all: () => settings }, within: [], buses: [] };
 	const mix = new Mix({ address: addressOf, sounds: () => [whole] });
 	try {
 		const seconds = (await mix.describe(source === "library" ? "sound" : "media", name))?.seconds;

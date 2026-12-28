@@ -41,6 +41,8 @@ pub enum Msg {
     /// Goes back to this scene of the way here.
     BackTo(u64)
     Switch { track: str, state: TrackState }
+    /// The mark of a track with effects.
+    OpenEffects(str)
     OpenMenu { id: str, x: f32, y: f32 }
     CloseMenu
     /// The menu of the track there, or of the empty ground.
@@ -117,6 +119,9 @@ pub struct Editor {
     pub panels: Vec<Panel> = []
     panels_for: str = ""
     silent: Vec<str> = []
+    /// What the sounds say for the timeline, and of which state of the project, see `heard.blood`.
+    pub heard: Heard = Heard.none()
+    heard_for: str = ""
     /// What the page told of the world outside the project, see `wants.blood`.
     known: Map<str, str> = Map.new()
     settings_tab: str = ""
@@ -392,6 +397,7 @@ impl ui.App<Msg> for Editor {
             .Enter(id) => s.enter(id)
             .BackTo(k) => s.back_to(k)
             .Switch { track, state } => s.switch_state(track, state)
+            .OpenEffects(track) => s.open_effects(track)
             .Play => s.play()
             .OpenMenu { id, x, y } => { s.note = ""; s.pick_for_action(id); s.menu = .Some(Menu { about: .Clip { id: id.clone() }, x, y }) }
             .OpenTrackMenu { x, y } => {

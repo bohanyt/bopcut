@@ -26,7 +26,7 @@ test "without places it asks to hear the clips, and the message to send then is 
     assert send(mut c, "line_up", r#"{"clips":["cam","mic"],"move":false}"#) == r#"{"needs":["places"],"clips":["cam","mic"],"send":{"do":"sound.line_up","scene":"s","clips":["cam","mic"],"move":false}}"#
     let both = r#"{"place":"settings","clips":["cam","mic"],"at":0,"lang":"en","key":"lineUp"}"#
     assert shown(c, both).contains("|button lineUp=|") && !shown(c, at_settings("mic", "")).contains("lineUp")
-    assert send(mut c, "press", both) == r#"{"needs":["places"],"clips":["cam","mic"],"send":{"do":"sound.line_up","scene":"s","clips":["cam","mic"],"person":true}}"#
+    assert send(mut c, "press", both) == r#"{"needs":["places"],"clips":["cam","mic"],"send":{"do":"sound.line_up","scene":"s","clips":["cam","mic"],"person":true,"lang":"en"}}"#
     assert send(mut c, "line_up", r#"{"clips":["cam"]}"#).starts_with("Send \"clips\" with 2 to 12 clips")
 }
 
@@ -53,7 +53,7 @@ test "one that is not sure, silent or missing stays, and it says why" {
     let said = lined(mut c, "\"cam\",\"mic\",\"side\",\"song\"", places, "")
     assert said.starts_with("{") && spans(c.project, "music") == "mic 10-15, song 20-29"
     assert said.contains(r#"{"clip":"mic","by":0,"why":"weak"}"#) && said.contains(r#"{"clip":"side","by":0,"why":"no-sound"}"#) && said.contains(r#"{"clip":"song","by":0,"why":"weak"}"#)
-    assert said.contains("mic: its sound has no clear match")
+    assert said.contains("mic: it has no sound in common with the others")
 }
 
 test "every piece of a file moves along; moved pieces, another speed and locks stay" {

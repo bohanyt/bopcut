@@ -131,6 +131,7 @@ pub fn read_laid(text: str) -> Option<Laid> {
 /// Tells the page when what it lays out has changed. Runs after every message.
 fn Editor.lay(mut s: Editor) {
     s.ask_panels()
+    s.ask_heard()
     let now = std.json.encode(s.lay_out())
     if now == s.laid { return }
     s.laid = now

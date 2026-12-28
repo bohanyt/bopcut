@@ -1,6 +1,6 @@
 // The effects of a clip or a track as a node of Web Audio. How to use it is in README.md.
 
-export { delay, lead, tail, works } from "./settings.js";
+export { delay, lead, tail, without, works } from "./settings.js";
 
 const loaded = new WeakMap();
 

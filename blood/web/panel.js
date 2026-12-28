@@ -10,6 +10,7 @@ import { pictures } from "./draw/pictures.js";
 import { pick, showArea, stopPicking } from "./over.js";
 import { placeOf } from "./placed.js";
 import { sign } from "./signs.js";
+import { downPart } from "./sound/down.js";
 import { tried } from "./tried.js";
 import { isWatched, watch } from "./watch.js";
 import { say } from "./words.js";
@@ -540,6 +541,7 @@ const KINDS = {
 			draw: () => setOff(element, part.on !== false && !!placeOf(part.clip)),
 		};
 	},
+	meter: downPart,
 	end: () => ({}),
 	space: () => ({ element: make("div", { className: "break" }) }),
 };

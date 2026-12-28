@@ -152,6 +152,7 @@ async function takeFiles() {
 				width,
 				height,
 				silent: kind === "video" && audio === 0,
+				sounds: audio,
 				credit,
 				words,
 				light: !!small,

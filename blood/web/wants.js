@@ -13,13 +13,14 @@ const know = (field, value, by = tell) => by({ kind: "known", field, json: JSON.
 
 /** The files of the project as the packages take them: `media` in `wants.txt`. */
 export const fileList = () => [
-	...media.all().map(({ what, info, seconds, width, height, silent, credit, words }) => ({
+	...media.all().map(({ what, info, seconds, width, height, silent, credit, words, sounds }) => ({
 		id: info.id,
 		name: info.name,
 		kind: KINDS[what],
 		...((what === "video" || what === "sound") && { length: info.len / SECOND || seconds }),
 		...(width > 0 && height > 0 && { width, height }),
 		...(silent && { silent }),
+		...(sounds > 1 && { audio: sounds }),
 		...(words !== undefined && { words }),
 		...(credit && { credit }),
 	})),

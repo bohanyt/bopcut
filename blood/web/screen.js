@@ -5,6 +5,7 @@ import { hearLevels, levelsPlay, showLevels } from "./levels.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { sendQuick } from "./quick.js";
 import { saveAs } from "./save-as.js";
+import { ear, onHeardOtherwise } from "./sound/ear.js";
 import * as drawer from "./sources/show.js";
 import { space3d } from "./space/source.js";
 import { tellSizes } from "./wants.js";
@@ -53,6 +54,7 @@ export class Screen {
 	constructor(inside, device) {
 		this.#inside = inside;
 		this.#take(device);
+		onHeardOtherwise(() => this.#show?.changed());
 		showLevels().catch((error) => console.info(`No meter: ${error.message}`));
 	}
 
@@ -167,7 +169,7 @@ export class Screen {
 		const canvas = document.createElement("canvas");
 		const device = this.#device;
 		canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
-		Show.open({ canvas, film, address: addressOf, device, space: space3d, quality: keptQuality(), output: (context) => this.#output(context), told: (what) => this.#hear(what) }).then(
+		Show.open({ canvas, film, address: addressOf, device, space: space3d, quality: keptQuality(), output: (context) => this.#output(context), ear, told: (what) => this.#hear(what) }).then(
 			(show) => {
 				if (film !== this.#film) {
 					close(show);
