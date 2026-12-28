@@ -45,7 +45,9 @@ export class Cutouts {
 		const said = await answer?.json().catch(() => ({}));
 		if (!answer?.ok) throw new Uncut("away", said?.why ?? "The editor's server does not answer.");
 		const names = ["library", "characters", ...(what === "box" ? ["follow"] : [])];
-		const lacks = names.map((id) => said.models.find((one) => one.id === id)).filter(({ ready }) => !ready).map(({ id, bytes, here, site }) => ({ id, bytes: bytes - here, site }));
+		const known = names.map((id) => (Array.isArray(said?.models) ? said.models.find((one) => one?.id === id) : null));
+		if (known.includes(undefined) || known.includes(null)) throw new Uncut("model", "The editor's server does not know the models for this. Close the editor and start it again, so that both are of one version.");
+		const lacks = known.filter(({ ready }) => !ready).map(({ id, bytes, here, site }) => ({ id, bytes: bytes - here, site }));
 		return { lacks, bytes: lacks.reduce((sum, { bytes }) => sum + bytes, 0), ready: !lacks.length, site: [...new Set(lacks.map(({ site }) => site))].join(", ") };
 	}
 

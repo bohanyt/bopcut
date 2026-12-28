@@ -81,6 +81,7 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let whole = animation.flag_in(ask, "all")? ?? false
     let people = animation.flag_in(ask, "people")? ?? false
     if people && feature.has(ask, "box") { fail animation.stop("\"people\" and \"box\" don't go together: \"box\" keeps only what is in it.") }
+    if whole && (people || feature.has(ask, "box") || feature.has(ask, "pick")) { fail animation.stop("\"all\" goes with nothing else: it keeps every drawn character. \"box\" keeps only what is in it, \"people\" the people.") }
     if people { give_people(mut new) } else if pick_in(ask)? is .Some((b, second)) { give_box(mut new, b, second) } else if box_in(ask)? is .Some(b) {
         if at.is_none() && old.content is .Video(_) { fail animation.stop("\"at\" is missing. ${BOX_WANTED}") }
         give_box(mut new, b, if at is .Some(x) && old.content is .Video(_) { second_at(old, "at", x)? } else { 0.0 })

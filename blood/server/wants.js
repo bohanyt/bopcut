@@ -13,6 +13,7 @@
 //            in "clip" plays
 //   file     what is in the 3D model file that "media" names or the clip in "clip" shows, as
 //            {"parts":["Head"],"animations":[{"name","seconds"}],"height"} (model-file.js)
+//   models   the same of every 3D model file of the project, by its id: {"hero":{"parts",…}}
 //   words    the words of that file, as [{"text","start","end"}] in seconds of the file. A message
 //            that names a clip in "voice" gets the words of what that clip plays; a 3D model has none.
 //            For a compound clip in "clip" a message of text gets those of the files that sound
@@ -62,7 +63,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "tools", "chat", "paths", "fonts", "templates"];
+export const THINGS = ["now", "kept", "library", "facts", "file", "models", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "tools", "chat", "paths", "fonts", "templates"];
 
 /** The lines of one file, as `[[message, things]]`. */
 export function wantsOf(text, where = "wants.txt") {

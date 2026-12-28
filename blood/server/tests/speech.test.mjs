@@ -46,7 +46,7 @@ async function engine(t, files, { fetched = [reply(200, { ok: true })], slow, me
 	const rooms = makeRooms(await tempRoot(t));
 	const agents = new Agents({ rooms, makeHost, idleAfter: 0 });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	const made = await agents.tool("do", { ops: [{ do: "new", name: "Heard" }] });

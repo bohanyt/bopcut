@@ -108,7 +108,7 @@ test("an agent asks, and what is listened to comes by itself", WIRED, async (t) 
 	};
 	const agents = new Agents({ rooms, outside, files, reel: REEL, loud });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	const ask = async (...ops) => {

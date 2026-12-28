@@ -107,7 +107,7 @@ if (asked.help !== undefined || asked._[0] === "help") {
 	const open = asked.url ? null : await rooms(asked);
 	const agents = open ? agentsOf(open, asked.folders) : null;
 	await stdio(mcp(agents ?? remote(asked.url)), { who: asked.agent || "agent" });
-	agents?.close();
+	await agents?.close();
 	await open?.close();
 	process.exit(0);
 } else if (asked._.length) {
@@ -130,9 +130,9 @@ if (asked.help !== undefined || asked._[0] === "help") {
 		if (ending) return;
 		ending = true;
 		await agents.finish();
-		agents.close();
-		models.close();
-		matte.close();
+		await agents.close();
+		await models.close();
+		await matte.close();
 		await web.close();
 		await open.close();
 		process.exit(0);

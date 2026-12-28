@@ -23,7 +23,7 @@ async function start(t, needs, more = {}) {
 	const outside = new Outside({ root: `${root}/projects` });
 	const agents = new Agents({ rooms, outside, files: new Files({ root: `${root}/projects`, outside, folders: [footage] }), needs, ...more });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	await agents.tool("do", { ops: [{ do: "new", name: "Stage" }, { do: "media.add", path: "hero.glb" }] });
@@ -48,6 +48,17 @@ test("what an operation lacks is worked out, and it is sent once more", NEEDS, a
 	// The keyframes are in the project now: the next one is worked out on them.
 	assert.equal((await agents.tool("do", { ops: [wave("yard")] })).ok, true);
 	assert.match(asked[1].text, /part\.ArmR\.rotationX/);
+});
+
+test("a message that names several clips gets what is in every 3D file of the project", NEEDS, async (t) => {
+	const { agents, rooms, footage } = await start(t, null);
+	agents.wants.add("agent", "say: models", "a check");
+	await writeFile(`${footage}/half.glb`, "glTF and no more");
+	await agents.tool("do", { ops: [{ do: "media.add", path: "half.glb" }] });
+	const { fields } = await agents.givenTo((await rooms.list())[0], "agent.say", {});
+	assert.deepEqual(Object.keys(fields.models), ["hero"]);
+	assert.deepEqual(fields.models.hero.parts, ["ArmR", "Head"]);
+	assert.deepEqual(fields.models.hero.animations, []);
 });
 
 test("in one step: it is worked out on what the operations before it did, and undo takes all of it", NEEDS, async (t) => {

@@ -93,6 +93,8 @@ test "people: by the program of the person, and without one the answer is a box"
     assert send(mut c, r#"{"clip":"one"}"#).starts_with("Nothing changes")
     assert send(mut c, r#"{"clip":"one","all":true}"#).contains(r#""what":"characters""#)
     assert send(mut c, r#"{"clip":"one","people":true,"box":[0,0,1,1],"at":1}"#).starts_with("\"people\" and \"box\" don't go together")
+    assert send(mut c, r#"{"clip":"one","all":true,"box":[0.3,0.1,0.2,0.8],"at":1}"#).starts_with("\"all\" goes with nothing else")
+    assert send(mut c, r#"{"clip":"one","all":true,"people":true,"tools":{"cutout":true}}"#).starts_with("\"all\" goes with nothing else")
 }
 
 test "a picture has one mask, and no seconds" {

@@ -19,7 +19,7 @@ test("a building comes in as a model, all of it or one area, and what is in it i
 	const outside = new Outside({ root });
 	const agents = new Agents({ rooms, outside, files: new Files({ root, outside, folders: [footage] }) });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 		if (before === undefined) delete process.env.BLOOD_MINECRAFT;
 		else process.env.BLOOD_MINECRAFT = before;

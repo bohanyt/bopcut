@@ -33,7 +33,7 @@ A mask covers a part of the file, not of the clip. So it stays on its picture wh
 
 ## The mask
 
-A grey video (VP9 in WebM, no sound), white where the clip stays and black where it goes, with the grey between as the soft edge. It shows the whole picture of the file, upright, before it is cropped, mirrored or moved. It is no larger than that picture, and its longer side is at most 1920. For every picture of the file there is one of the mask, at the same second less `from`, also where the frame rate changes. A mask of a still picture is a PNG.
+A grey video (VP9 in WebM, no sound), white where the clip stays and black where it goes, with the grey between as the soft edge. It shows the whole picture of the file, upright, before it is cropped, mirrored or moved. It is no larger than that picture, and its longer side is at most 1920. For every picture of the file there is one of the mask, at the same second less `from`, also where the frame rate changes. A mask of a still picture is a PNG. Of two masks that have the same second, the one further back in `cutout.masks` counts: the one that was added later, whatever its seconds are.
 
 It is a file of the project with `"for":"mask"` (`media`). `picture` gives the clip an effect `cutout` after `erase` and before everything else, with `mask`, the file, and `time`, the second in it. A mask that is gone or can't be read shows the clip whole, with a note.
 
