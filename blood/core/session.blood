@@ -105,6 +105,8 @@ priv struct Ask {
     next: u64
     last: u64
     answered: Vec<(str, u64)>
+    /// `save`: the text with the length of the project worked out, for the one who stores the file.
+    length: bool
 }
 
 priv fn line_end(data: [u8]) -> u64 {
@@ -130,6 +132,7 @@ priv fn read_ask(line: [u8]) -> Ask fails { Wrong } {
         why: text_or(n, "why", ""), mode
         number: count_or(n, "number", 0), seq: count_or(n, "seq", 0), seen: count_or(n, "seen", 0), next: count_or(n, "next", 1)
         last: count_or(n, "last", 0), answered: pairs_of(n, "answered")
+        length: flag_or(n, "length")
     }
 }
 
@@ -137,6 +140,14 @@ priv fn text_or(n: std.json.DocNode, key: str, fallback: str) -> str {
     let at = n.get(key) ?? return fallback.clone()
     at.as_str() ?? fallback.clone()
 }
+
+priv fn flag_or(n: std.json.DocNode, key: str) -> bool {
+    let at = n.get(key) ?? return false
+    at.as_bool() ?? false
+}
+
+/// The text of the file as `save` gives it: with `"length":true` the length of the project is worked out.
+priv fn text_of(p: project.Project, ask: Ask) -> str { if ask.length { project.save_with_length(p) } else { project.save(p) } }
 
 priv fn count_or(n: std.json.DocNode, key: str, fallback: u64) -> u64 {
     let at = n.get(key) ?? return fallback
@@ -236,7 +247,7 @@ priv fn Session.act(mut s: Session, ask: Ask, line: [u8], body: [u8]) {
             s.put(head(true))
         }
         "state" => s.state(),
-        "save" => s.save(),
+        "save" => s.save(ask),
         "propose" => s.at_log(ask, body),
         "since" => s.at_log(ask, body),
         "forget" => s.at_log(ask, body),
@@ -273,7 +284,7 @@ priv fn Session.act_with(mut s: Session, mut c: project.Client, ask: Ask, line: 
         "save" => {
             let h = head(true)
             put_writer(mut h, c)
-            let text = project.save(c.project)
+            let text = text_of(c.project, ask)
             s.put_with(move h, text)
         }
         "propose" => s.put(failed("closed", "no project is open here as the log")),
@@ -475,18 +486,18 @@ priv fn put_log(mut h: Head, l: project.Log) {
 }
 
 /// The text of the project's file follows the first line.
-priv fn Session.save(mut s: Session) {
+priv fn Session.save(mut s: Session, ask: Ask) {
     if s.writer is .Some(c) {
         let h = head(true)
         put_writer(mut h, c)
-        let text = project.save(c.project)
+        let text = text_of(c.project, ask)
         s.put_with(move h, text)
         return
     }
     if s.log is .Some(l) {
         let h = head(true)
         put_log(mut h, l)
-        let text = project.save(l.project)
+        let text = text_of(l.project, ask)
         s.put_with(move h, text)
         return
     }

@@ -390,6 +390,24 @@ test "a file with one id twice is put right by the log, and all start from that"
     assert resaved(twins()) == first && saved(mut alone) == first
 }
 
+test "the one who stores the file asks save for the length of the project as it is now" {
+    let text = sample()
+    let l = log(text)
+    let a = writer("tab", text)
+    let idle = Session.new()
+    let did = run(mut a, "Longer", "strict", r#"[{"do":"setClip","scene":"s","id":"c2","set":"duration","to":500}]"#)
+    assert pass_on(mut l, did, mut a, mut idle) == 1
+    // No edit keeps the length: the text every writer has does not say the new one.
+    let plain = saved(mut l)
+    assert plain == saved(mut a) && !plain.contains("\"duration\":700")
+    let stored = rest(l.ask(r#"{"v":1,"do":"save","length":true}"#))
+    assert stored.contains("\"duration\":700") && stored == rest(a.ask(r#"{"v":1,"do":"save","length":true}"#))
+    // The asking changed nothing, and the stored text opens as it is.
+    assert saved(mut l) == plain
+    let again = log(stored)
+    assert saved(mut again) == stored
+}
+
 test "a writer that comes later has what the log has" {
     // A compound clip whose stored length is wrong, over a scene of three times 100.
     let outer = project.Track { id: "o", kind: .Video, clips: [

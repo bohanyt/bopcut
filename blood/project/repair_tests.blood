@@ -56,6 +56,11 @@ test "a length the file leaves out is that of the main scene, and stays out of t
     let p = done.project
     p.metadata.duration = tempo.Time { ticks: 5 }
     assert save(p).contains("\"updatedAt\":\"2026-01-02T03:04:05.678Z\",\"duration\":5}")
+    // The one who stores the file asks for the length as it is now, whatever the project holds.
+    assert save_with_length(p) == text && save(p) != text
+    p.scenes[0].tracks.main.clips[0].duration = tempo.Time { ticks: 480_000 }
+    assert save_with_length(p).contains("\"updatedAt\":\"2026-01-02T03:04:05.678Z\",\"duration\":480000}")
+    assert save(p).contains("\"duration\":5}")
     assert repairs_of(text.replace("\"name\":\"Untitled\",", "\"name\":\"Untitled\",\"duration\":null,"))? == ["assumed metadata.duration:  -> 240000"]
 }
 

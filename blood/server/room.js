@@ -106,7 +106,7 @@ export class Room {
 		if (!repaired) return new Room({ id, host, store, opened, place, build, options, onClose });
 		// It is stored before the first step is taken: the text on the disk is then the one every
 		// stored step was made on, also for a later version that puts such a file right another way.
-		const now = host.save();
+		const now = host.save({ length: true });
 		try {
 			await store.save(now.text, { last: now.last, answered: now.answered });
 		} catch (error) {
@@ -353,7 +353,8 @@ export class Room {
 					this.#wantSave = false;
 					continue;
 				}
-				const save = this.host.save();
+				// The stored file says how long the project is now, for the list of projects.
+				const save = this.host.save({ length: true });
 				if (!save.ok) {
 					this.#fail();
 					return;

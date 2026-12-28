@@ -237,9 +237,12 @@ export class Host {
 	/**
 	 * The text of the project's file as `text`. For the log, give the answer to `saved` once the
 	 * text is safely stored: the journal and the log then let go of the steps the text holds.
+	 * `length: true` asks for the text with the length of the project worked out, as the one who
+	 * stores the file wants it: no edit keeps that length, so the text every writer has says the
+	 * one the file was opened with.
 	 */
-	save() {
-		const { head, body } = this.#read("save");
+	save({ length = false } = {}) {
+		const { head, body } = this.#read("save", length ? { length: true } : undefined);
 		if (!head.ok) return head;
 		return { ...head, text: body, place: this.journal.place };
 	}
