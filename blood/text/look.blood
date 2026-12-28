@@ -1,0 +1,203 @@
+/// How a text looks: the short names a message uses, the settings `picture` reads, and whether a value fits one.
+namespace text
+
+/// The names of a look in the first line of a message. Each stands for one or more settings.
+priv const LOOK_NAMES: [str; 26] = [
+    "font", "size", "color", "align", "bold", "italic", "underline", "case", "lineHeight", "spacing",
+    "background", "box", "radius", "outline", "outlineWidth", "glow", "shadow",
+    "x", "y", "opacity", "in", "out", "spoken", "important", "importantSize", "reveal",
+]
+
+/// The settings of a look that a message or a saved style asks for: short names, and the settings' own names in `inner`.
+priv fn look_of(n: std.json.DocNode, inner: bool) -> project.Params fails { Stop } {
+    let out = project.Params.new()
+    if !n.is_object() { return out }
+    let fields = n.fields()
+    while fields.next(n) is .Some(x) {
+        let key = x.key_str()
+        let at = x.value
+        match key {
+            "font" => put(mut out, "fontFamily", at, key)?,
+            "size" => put(mut out, "fontSize", at, key)?,
+            "align" => put(mut out, "textAlign", at, key)?,
+            "spacing" => put(mut out, "letterSpacing", at, key)?,
+            "case" => put(mut out, "textCase", at, key)?,
+            "radius" => put(mut out, "background.cornerRadius", at, key)?,
+            "outlineWidth" => put(mut out, "stroke.inner.width", at, key)?,
+            "important" => put(mut out, "caption.highlightColor", at, key)?,
+            "importantSize" => put(mut out, "caption.highlightScale", at, key)?,
+            "reveal" => put(mut out, "caption.reveal", at, key)?,
+            "x" => put(mut out, "transform.positionX", at, key)?,
+            "y" => put(mut out, "transform.positionY", at, key)?,
+            "in" => put(mut out, "animation.in", at, key)?,
+            "out" => put(mut out, "animation.out", at, key)?,
+            "bold" => out.set("fontWeight", .Text(if switch_of(at, key)? { "bold" } else { "normal" })),
+            "italic" => out.set("fontStyle", .Text(if switch_of(at, key)? { "italic" } else { "normal" })),
+            "underline" => out.set("textDecoration", .Text(if switch_of(at, key)? { "underline" } else { "none" })),
+            "box" => {
+                put(mut out, "background.shape", at, key)?
+                out.set("background.enabled", .Flag(true))
+            }
+            "background" => {
+                let on = color_or_off(mut out, "background.color", at, key)?
+                out.set("background.enabled", .Flag(on))
+            }
+            "outline" => {
+                let on = color_or_off(mut out, "stroke.inner.color", at, key)?
+                if !on { out.set("stroke.inner.width", .Number(0.0)) } else if !feature.has(n, "outlineWidth") { out.set("stroke.inner.width", .Number(0.12)) }
+            }
+            "spoken" => {
+                let on = color_or_off(mut out, "caption.activeColor", at, key)?
+                out.set("caption.activeEnabled", .Flag(on))
+            }
+            "glow" => cast(mut out, at, key, 0.0, 24.0, 1.0)?,
+            "shadow" => cast(mut out, at, key, 6.0, 8.0, 0.8)?,
+            _ => if inner || LOOK_NAMES.any({ name => name == key }) { put(mut out, key, at, key)? },
+        }
+    }
+    out
+}
+
+/// A shadow of the colour `at`, or none. One right behind the text and wide is a glow.
+priv fn cast(mut out: project.Params, at: std.json.DocNode, said: str, down: f64, blur: f64, opacity: f64) fails { Stop } {
+    if !color_or_off(mut out, "shadow.color", at, said)? {
+        out.set("shadow.opacity", .Number(0.0))
+        return
+    }
+    out.set("shadow.offsetX", .Number(0.0))
+    out.set("shadow.offsetY", .Number(down))
+    out.set("shadow.blur", .Number(blur))
+    out.set("shadow.opacity", .Number(opacity))
+}
+
+/// Sets a colour, or answers false for `false`.
+priv fn color_or_off(mut out: project.Params, key: str, at: std.json.DocNode, said: str) -> bool fails { Stop } {
+    if at.as_bool() is .Some(on) { if !on { return false } }
+    if at.as_str() is .Some(color) { if picture.Color.read(color).is_some() { out.set(key, .Text(color.clone())); return true } }
+    fail stop("\"${said}\" is a color, as {\"${said}\":\"#ffd60a\"}, or false for none.")
+}
+
+priv fn switch_of(at: std.json.DocNode, said: str) -> bool fails { Stop } {
+    at.as_bool() ?? fail stop("\"${said}\" is true or false.")
+}
+
+/// Sets `key` to the value of the message when it is one this setting can have. `said` is its name in the message.
+priv fn put(mut out: project.Params, key: str, at: std.json.DocNode, said: str) fails { Stop } {
+    let setting = setting_of(key) ?? fail stop("There is no text setting \"${said}\". Send one of: ${std.text.join([n.clone() for n in LOOK_NAMES], ", ")}.")
+    match setting.rest {
+        .Number(rest) => {
+            let x = at.as_f64() ?? fail stop(number_line(said, setting, rest))
+            if !x.is_finite() || x < setting.limits.min || x > setting.limits.max { fail stop(number_line(said, setting, rest)) }
+            out.set(key, .Number(x))
+        }
+        .Flag(_) => out.set(key, .Flag(switch_of(at, said)?)),
+        .Text(_) => {
+            let choices = choices_of(key)
+            let given = at.as_str() ?? fail stop(text_line(said, key, choices))
+            let good = if key.ends_with("olor") { picture.Color.read(given).is_some() } else if choices.is_empty() { !given.trim().is_empty() } else { choices.contains(given) }
+            if !good { fail stop(text_line(said, key, choices)) }
+            out.set(key, .Text(given.clone()))
+        }
+        .Json(_) => {}
+    }
+}
+
+priv fn number_line(said: str, setting: picture.Setting, rest: f64) -> str {
+    let low = if setting.limits.min.is_finite() { " from ${num(setting.limits.min)}" } else { "" }
+    let high = if setting.limits.max.is_finite() { " to ${num(setting.limits.max)}" } else { "" }
+    "\"${said}\" is a number${low}${high}, as {\"${said}\":${num(rest)}}."
+}
+
+priv fn text_line(said: str, key: str, choices: Vec<str>) -> str {
+    if key.ends_with("olor") { return "\"${said}\" is a color, as {\"${said}\":\"#ffd60a\"}." }
+    if choices.is_empty() { return "\"${said}\" is a text, as {\"${said}\":\"Arial\"}." }
+    "\"${said}\" is one of: ${std.text.join(choices, ", ")}."
+}
+
+/// The setting `key` of a text with its limits: those only a text has, its place in the picture, and how it comes and goes.
+priv fn setting_of(key: str) -> Option<picture.Setting> {
+    match key {
+        "content" => return .None,
+        "transform.positionX" | "transform.positionY" | "transform.rotate" => return .Some(picture.Setting { key: key.clone(), rest: .Number(0.0), limits: picture.Limits { min: -100000.0, max: 100000.0 } }),
+        "transform.scaleX" | "transform.scaleY" => return .Some(picture.Setting { key: key.clone(), rest: .Number(1.0), limits: picture.Limits { min: 0.01, max: 100.0 } }),
+        "opacity" => return .Some(picture.Setting { key: key.clone(), rest: .Number(1.0), limits: picture.Limits { min: 0.0, max: 1.0 } }),
+        "animation.inDuration" | "animation.outDuration" => return .Some(picture.Setting { key: key.clone(), rest: .Number(0.3), limits: picture.Limits { min: 0.0, max: 10.0 } }),
+        "animation.in" | "animation.out" => return .Some(picture.Setting { key: key.clone(), rest: .Text("none") }),
+        _ => {}
+    }
+    let found: Option<picture.Setting> = .None
+    picture.each_setting(.Text, "", { s => if s.key == key { found = .Some(picture.Setting { key: s.key.clone(), rest: s.rest.clone(), limits: s.limits }) } })
+    found
+}
+
+/// What a setting of a few words can be. Empty for a free text and for a colour.
+priv fn choices_of(key: str) -> Vec<str> {
+    let words = match key {
+        "textAlign" => "left center right",
+        "fontWeight" => "normal bold",
+        "fontStyle" => "normal italic",
+        "textDecoration" => "none underline line-through",
+        "textCase" => "none upper lower",
+        "background.shape" => "block line word",
+        "fit.grow" => "both up down",
+        "animation.in" => "none fade pop impact push blur typewriter letters letters-pop letters-blur scramble words words-pop words-blur write-on",
+        "animation.out" => "none fade fall dissolve typewriter letters letters-pop letters-blur scramble words words-pop words-blur write-on",
+        _ => return [],
+    }
+    std.text.split(words, " ")
+}
+
+/// Whether a style that is put on a text replaces this setting. The words, their size, font and width, and where the
+/// text is, stay as they are unless the style names them.
+priv fn is_worn(key: str) -> bool {
+    match key {
+        "content" | "fontFamily" | "fontSize" | "textAlign" | "caption.maxWidth" | "caption.noOrphan" | "typewriter" | "typewriterCaret" => false,
+        "animation.in" | "animation.out" | "animation.inDuration" | "animation.outDuration" => true,
+        _ => !key.starts_with("fit.") && !key.starts_with("transform.") && key != "opacity" && setting_of(key).is_some(),
+    }
+}
+
+/// Puts `look` on the settings of a new clip. With `whole` what is left of an older look goes.
+priv fn wear(mut params: project.Params, look: project.Params, whole: bool) {
+    let next = project.Params.new()
+    for e in params.entries_view() { if !(whole && is_worn(e.key)) { next.set(e.key, e.value.clone()) } }
+    for e in look.entries_view() { next.set(e.key, e.value.clone()) }
+    params = move next
+}
+
+/// The edits that put `look` on a clip: only what gets another value. Keyframes of a setting it names go.
+priv fn look_edits(s: project.Scene, c: project.Clip, look: project.Params, whole: bool) -> Vec<project.Edit> {
+    let out: Vec<project.Edit> = []
+    if whole {
+        for e in c.params.entries_view() {
+            if is_worn(e.key) && look.get_view(e.key).is_none() { out.push(project.Edit.set_param(s.id, c.id, e.key, .None)) }
+        }
+    }
+    for e in look.entries_view() {
+        if c.params.get_view(e.key) is .Some(was) { if was == e.value { continue } }
+        out.push(project.Edit.set_param(s.id, c.id, e.key, .Some(e.value.clone())))
+    }
+    for a in c.animations {
+        if look.get_view(a.path).is_some() { out.push(project.Edit.set_clip(s.id, c.id, .Animation(project.AnimationChange { path: a.path.clone(), channels: .None }))) }
+    }
+    out
+}
+
+/// A size at which `words` take no more than `share` of the frame's width in at most `lines` lines, up to 15. The
+/// width of the letters is not known here: a letter counts as 0.6 of its size, which is wide for most fonts.
+priv fn fitting_size(words: str, frame: project.Size, lines: u64) -> f64 {
+    let longest: u64 = 1
+    let rows: u64 = 0
+    for line in std.text.split(words, "\n") {
+        let all = line.trim().char_count()
+        let wide = (all + lines - 1) / lines
+        for word in std.text.split_whitespace(line) { wide = std.num.max(wide, word.char_count()) }
+        longest = std.num.max(longest, wide)
+        rows += if all > wide { lines } else { 1 }
+    }
+    let unit = frame.height / 90.0
+    let by_width = frame.width * width_share(frame) / (longest.to_f64() * 0.6 * unit)
+    let by_height = 90.0 * 0.8 / (std.num.max(rows, 1).to_f64() * 1.2)
+    let size = std.f64.min(15.0, std.f64.min(by_width, by_height))
+    std.f64.max(1.0, std.f64.floor(size * 10.0) / 10.0)
+}
