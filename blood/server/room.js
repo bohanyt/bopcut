@@ -200,6 +200,7 @@ export class Room {
 	 *   { e: "ready", last, answered, refused, … }   it has every step up to `last` now
 	 *   { e: "load", why }     it can't follow from where it is: load the text, then listen again
 	 *   { e: "trouble", why } and { e: "fine" }   the disk
+	 *   { e: "files" }         the files of the bin changed: ask for their list again
 	 *   { e: "again" }         the project closes here: listen again
 	 * `after` is the number of the last step the writer has, `line` the line of steps it follows.
 	 * Answers a function that ends the listening.
@@ -248,6 +249,11 @@ export class Room {
 			if (!this.listeners.delete(listener)) return;
 			this.touch();
 		};
+	}
+
+	/** Tells every listener something that is no step. */
+	tell(head) {
+		for (const listener of [...this.listeners]) listener.send(head);
 	}
 
 	/** Stores the text now, and answers when it is on the disk: `{ ok, last }`, or the trouble. */
@@ -526,6 +532,14 @@ export class Rooms {
 			await room.closing;
 			if (this.#rooms.get(id) === pending) this.#rooms.delete(id);
 		}
+	}
+
+	/** Tells who listens to a project something that is no step. A project that is not open has no listener. */
+	tell(id, head) {
+		this.#rooms.get(id)?.then(
+			(room) => room.tell(head),
+			() => {},
+		);
 	}
 
 	/** The names of the projects under `root`, in the order of their letters. */

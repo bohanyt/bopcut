@@ -4,15 +4,17 @@
 //   CORE_WASM=path/to/core-check.wasm node --test blood/server/tests/media.test.mjs
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Agents } from "../agents.js";
 import { factsOf, Files } from "../files.js";
+import { serve } from "../http.js";
+import { mediaHandler } from "../media-http.js";
 import { Outside } from "../outside.js";
 import { loadWants, Wants, wantsOf } from "../wants.js";
-import { makeHost, makeRooms, REAL, tempRoot } from "./setup.mjs";
+import { makeHost, makeRooms, makeSeat, REAL, soon, tempRoot, until } from "./setup.mjs";
 
 const TIME = { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
 
@@ -53,7 +55,7 @@ async function start(t) {
 		agents.close();
 		await rooms.close();
 	});
-	return { root, at, agents, outside, files };
+	return { root, at, rooms, agents, outside, files };
 }
 
 const one = (agents, op, who) => agents.tool("do", { ops: [op] }, who).then((got) => got.text ?? got.why);
@@ -259,6 +261,57 @@ test("a copy with the project, a file that is missing and found again, and one t
 	);
 	assert.equal(await one(agents, { do: "media.found", media: "take-1", path: `${at.more}/take 1.mp4` }), "1 media.found: ok media=take-1 name=take 1.mp4");
 	assert.equal(await one(agents, { do: "media.list" }), '1 media.list: ok files=1\ntake-1 video 62.5s 1920x1080 30fps 2 audio tracks "take 1.mp4"');
+});
+
+test("a page sends a file, brings one in and takes it out, and everybody hears that the bin changed", TIME, async (t) => {
+	const { root, at, rooms, agents, outside } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "My files" }] });
+	const tab = makeSeat(rooms, "my-files", "tab-1");
+	await soon(tab.join(), "the page to join");
+	const web = await serve(rooms, { also: [mediaHandler(agents)] });
+	t.after(async () => {
+		tab.leave();
+		await web.close();
+	});
+	const url = `${web.at}/media/my-files`;
+	const heard = () => tab.tells.filter((told) => told.kind === "files").length;
+	const send = async (method, more, body) => {
+		const got = await fetch(`${url}${more}`, { method, body });
+		return [got.status, await got.json()];
+	};
+	assert.deepEqual(await send("PUT", "?name=take%201.mp4", "first"), [200, { ok: true, media: "take-1", name: "take 1.mp4", kind: "video", duration: 62.5, width: 1920, height: 1080 }]);
+	await until(() => heard() === 1, "the page to hear of it");
+	// The same name again is another file, on the disk and in the bin.
+	assert.equal((await send("PUT", "?name=take%201.mp4", "second"))[1].name, "take 1 (2).mp4");
+	assert.equal(await (await fetch(`${url}/take-1`)).text(), "first");
+	assert.equal(await (await fetch(`${url}/take-1-2`, { headers: { range: "bytes=-3" } })).text(), "ond");
+	assert.deepEqual(outside.kept("my-files", "media").files.map((file) => file.copied), [true, true]);
+	// What is no video, picture or sound is refused, and leaves nothing behind.
+	const notes = await send("PUT", "?name=notes.txt", "words");
+	assert.deepEqual([notes[0], notes[1].kind], [422, "call"]);
+	assert.match(notes[1].why, /is no video, picture or sound/);
+	assert.deepEqual((await readdir(`${root}/my-files/media`)).sort(), ["take 1 (2).mp4", "take 1.mp4"]);
+	// Without ffprobe the page says how long it is.
+	assert.equal((await send("PUT", "?name=voice.wav", "sound"))[0], 422);
+	assert.equal((await send("PUT", "?name=voice.wav&duration=4.5", "sound"))[1].duration, 4.5);
+	// A file of an opened folder, by the path the list of the folder gave.
+	assert.deepEqual((await send("POST", "", JSON.stringify({ do: "add", path: `${at.footage}/logo.png` })))[1], { ok: true, media: "logo", name: "logo.png", kind: "image", width: 512, height: 512 });
+	assert.equal((await send("POST", "", JSON.stringify({ do: "add", path: `${at.closed}/take 9.mp4` })))[0], 422);
+	assert.equal((await send("POST", "", JSON.stringify({ do: "remove", media: "take-1-2" })))[0], 200);
+	assert.deepEqual((await (await fetch(url)).json()).files.map((file) => file.id), ["take-1", "voice", "logo"]);
+	await until(() => heard() === 5, "the page to hear of each change");
+	assert.equal(tab.host.seen, 0, "none of it is a step");
+});
+
+test("a copy for a file that is not taken after all goes again", TIME, async (t) => {
+	const { root, agents } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "My files" }] });
+	assert.match(await one(agents, { do: "media.add", path: "take 1.mp4", copy: true, id: "no good" }), /^1 media\.add: "id" is letters/);
+	// Never reached, as the one before it was refused.
+	await agents.tool("do", { ops: [{ do: "media.rename", media: "none", name: "x" }, { do: "media.add", path: "logo.png", copy: true }] });
+	assert.deepEqual(await readdir(`${root}/my-files/media`), []);
+	assert.match(await one(agents, { do: "media.add", path: "logo.png", copy: true }), /^1 media\.add: ok media=logo /);
+	assert.deepEqual(await readdir(`${root}/my-files/media`), ["logo.png"]);
 });
 
 test("two agents bring in files of one name at once: each gets an id of its own", TIME, async (t) => {
