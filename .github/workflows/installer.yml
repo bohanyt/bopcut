@@ -144,7 +144,7 @@ jobs:
 
           # The icon near the clock: one, also after a second start, back when something closes it, and gone with the launcher.
           # @() around it at each use: Windows PowerShell gives a single process no Count.
-          function Get-Part($program, $script) { @(Get-CimInstance Win32_Process -Filter "Name='$program'" | Where-Object { $_.CommandLine -like "*\place\bopcut\script\$script*" }) }
+          function Get-Part($program, $script) { @(Get-CimInstance Win32_Process -Filter "Name='$program'" | Where-Object { $_.CommandLine -like "*$place\bopcut\script\$script*" }) }
           function Wait-For($what, $condition) {
             for ($i = 0; $i -lt 60; $i++) { if (& $condition) { return }; Start-Sleep 1 }
             Get-Content $log
@@ -192,7 +192,7 @@ jobs:
           Copy-Item script\bopcut.cmd, script\start-local.cmd, script\start-local.mjs, script\tray.ps1 "$place\bopcut\script"
           $env:BOPCUT_TOOLS = "$place\tools"
           Start-Process "$place\bopcut\script\bopcut.cmd" -ArgumentList "--no-update --port=3111" -WindowStyle Minimized
-          function Get-Icon { @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like "*\place\bopcut\script\tray.ps1*" }) }
+          function Get-Icon { @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like "*$place\bopcut\script\tray.ps1*" }) }
           for ($i = 0; $i -lt 60 -and -not (@(Get-Icon).Count -and (Get-NetTCPConnection -LocalPort 3111 -State Listen -ErrorAction SilentlyContinue)); $i++) { Start-Sleep 1 }
           if (-not @(Get-Icon).Count) { throw "it does not run behind its icon" }
           & script\uninstall.ps1 -Dir "$place\bopcut" -ToolsDir "$place\tools" -ShortcutDirs "$place\desktop" -BunCache "$place\cache" -TempDirs "$place\temp" -KeepIn "$place\documents" -KeepProjects -Yes
