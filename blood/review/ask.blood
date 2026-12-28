@@ -1,0 +1,148 @@
+/// What the messages here share: reading their line, refusing it, and writing numbers.
+namespace review
+
+/// Why a message can't be done: one line, with what to send instead.
+priv struct Stop { why: str }
+
+priv fn stop(why: str) -> Stop { Stop { why: why.clone() } }
+
+priv const NO_SCENE: str = "There is no such scene. Leave \"scene\" out for the one that is open."
+priv const SAME: str = "Nothing changes: it is so already."
+
+/// The names every message has.
+priv const EVERYWHERE: [str; 7] = ["v", "do", "mode", "scene", "now", "person", "over"]
+
+/// Refuses a name of the line that means nothing here, so that a slip is not lost. `known` are the names of the
+/// message, with a space between them.
+priv fn check_names(ask: std.json.DocNode, known: str) fails { Stop } {
+    if !ask.is_object() { return }
+    let names = std.text.split(known, " ")
+    let fields = ask.fields()
+    while fields.next(ask) is .Some(x) {
+        let key = x.key_str()
+        if names.contains(key) || EVERYWHERE.any({ n => n == key }) { continue }
+        fail stop("\"${key}\" means nothing here. Send one of: ${std.text.join(names, ", ")}.")
+    }
+}
+
+/// Whether the line has a value under this name.
+priv fn is_there(ask: std.json.DocNode, key: str) -> bool {
+    let at = ask.get(key) ?? return false
+    !at.is_null()
+}
+
+// A field of the wrong kind stops the message with the line that names it and what to send.
+
+priv fn text_in(ask: std.json.DocNode, key: str) -> Option<str> fails { Stop } {
+    let read = feature.text(ask, key) catch { wrong => fail stop(wrong.why) }
+    read
+}
+
+priv fn number_in(ask: std.json.DocNode, key: str) -> Option<f64> fails { Stop } {
+    let read = feature.number(ask, key) catch { wrong => fail stop(wrong.why) }
+    read
+}
+
+priv fn flag_in(ask: std.json.DocNode, key: str) -> Option<bool> fails { Stop } {
+    let read = feature.flag(ask, key) catch { wrong => fail stop(wrong.why) }
+    read
+}
+
+/// An id, also a number as `"item":2`.
+priv fn id_in(ask: std.json.DocNode, key: str) -> Option<str> fails { Stop } { text_in(ask, key)? }
+
+/// A list of ids, each once. One text is a list of one.
+priv fn texts_in(ask: std.json.DocNode, key: str) -> Vec<str> fails { Stop } {
+    let read = feature.texts(ask, key) catch { wrong => fail stop(wrong.why) }
+    let out: Vec<str> = []
+    if read is .Some(ids) { for id in ids { if !out.contains(id) { out.push(id.clone()) } } }
+    out
+}
+
+priv fn is_person(ask: std.json.DocNode) -> bool fails { Stop } { flag_in(ask, "person")? ?? false }
+
+/// The date and time the server put on the message.
+priv fn now_in(ask: std.json.DocNode) -> str fails { Stop } { text_in(ask, "now")? ?? "" }
+
+/// How the rules of `timeline` are to take the message: as an agent's, or as a person's.
+priv fn how_of(ask: std.json.DocNode, p: project.Project) -> timeline.How fails { Stop } {
+    let ripple: timeline.Ripple = if p.settings.ripples_main { .Main } else { .Off }
+    let person = is_person(ask)?
+    let over = flag_in(ask, "over")? ?? false
+    timeline.How { fps: p.settings.fps, ripple, by: if person { .Person } else { .Agent }, over }
+}
+
+// Reading what was stored, where a field that is not as it should be is nothing.
+
+priv fn text_at(n: std.json.DocNode, key: str) -> str {
+    let at = n.get(key) ?? return ""
+    at.as_str() ?? ""
+}
+
+priv fn number_at(n: std.json.DocNode, key: str) -> Option<f64> {
+    let at = n.get(key) ?? return .None
+    if at.is_number() { at.as_f64() } else { .None }
+}
+
+priv fn flag_at(n: std.json.DocNode, key: str) -> bool {
+    let at = n.get(key) ?? return false
+    at.as_bool() ?? false
+}
+
+/// A number with at most three places after the point.
+priv fn num(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, 3)
+    out
+}
+
+priv fn sec(t: tempo.Time) -> str { num(t.to_seconds()) }
+
+/// "7.5" or "7.5-8".
+priv fn span_text(from: tempo.Time, to: tempo.Time) -> str { if to > from { "${sec(from)}-${sec(to)}" } else { sec(from) } }
+
+/// On one line, and no longer than so many letters.
+priv fn short(text: str, most: u64) -> str {
+    let line = std.text.join(std.text.split_whitespace(text), " ")
+    let out = ""
+    let count: u64 = 0
+    for c in line.chars() {
+        if count == most { return "${out}…" }
+        std.text.push_char(mut out, c)
+        count += 1
+    }
+    out
+}
+
+/// At most twelve of them, and how many more there are.
+priv fn some_of(ids: Vec<str>) -> str {
+    if ids.len() <= 12 { return std.text.join(ids, ", ") }
+    let few: Vec<str> = []
+    for i in 0..12u64 { few.push(ids[i].clone()) }
+    "${std.text.join(few, ", ")} and ${ids.len() - 12} more"
+}
+
+/// The clips of a scene: overlay from top to bottom, main, sound, and on a track in the order of time.
+priv fn clips_of(s: project.Scene) -> Vec<str> {
+    let ids: Vec<str> = []
+    for place in s.track_places() {
+        if s.track_at(place) is .Some(t) {
+            let order: Vec<u64> = []
+            for i in 0..t.clips.len() { order.push(i) }
+            order.sort_by({ a, b => t.clips[a].start.cmp(t.clips[b].start) })
+            for i in order { ids.push(t.clips[i].id.clone()) }
+        }
+    }
+    ids
+}
+
+priv fn no_clip(s: project.Scene, id: str) -> str {
+    let ids = clips_of(s)
+    if ids.is_empty() { return "There is no clip \"${id}\": this scene has no clips." }
+    "There is no clip \"${id}\". Send one of: ${some_of(ids)}."
+}
+
+priv fn step(label: str, move edits: Vec<project.Edit>, v: feature.Values) -> feature.Reply fails { Stop } {
+    if edits.is_empty() { fail stop(SAME) }
+    .Does { label: label.clone(), edits, values: v.done() }
+}

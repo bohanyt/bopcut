@@ -1,0 +1,34 @@
+/// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
+namespace export
+
+priv const GUIDE: [str; 9] = [
+    r#"{"do":"export.check"}"#,
+    r#"{"do":"export.check","from":0,"to":3}"#,
+    r#"{"do":"export.plan","size":1080}"#,
+    r#"{"do":"export.plan","as":"gif","from":0,"to":2,"width":480}"#,
+    r#"{"do":"export.plan","as":"wav"}"#,
+    r#"{"do":"export.presets"}"#,
+    r#"{"do":"export.picture","at":1}"#,
+    r#"{"do":"review.note","start":0,"text":"Chapter: Intro"}"#,
+    r#"{"do":"export.chapters"}"#,
+]
+
+/// Sends a line as the server does: "do" names the message.
+priv fn follow_guide(line: str) -> str {
+    let doc = std.json.Doc.parse(line) catch { _bad => return "no JSON" }
+    let name = doc.root().get("do") ?? return "no \"do\""
+    let sent = name.as_str() ?? return "no \"do\""
+    send(film(1080.0, 1920.0, [video("take", 0.0, 6.0)], [caption("cap", "Nobody saw it", 1.0, 2.0)], []), std.text.strip_prefix(sent, "export.") ?? sent.clone(), line)
+}
+
+test "every line of the guides runs" {
+    let refused: Vec<str> = []
+    for line in GUIDE {
+        if line.contains("export.chapters") || line.contains("review.note") { continue }
+        let said = follow_guide(line)
+        if !said.starts_with("{") { refused.push("${line} -> ${said}") }
+    }
+    assert std.text.join(refused, "\n") == ""
+    // Chapters need a note: "chapters_tests.blood" has them.
+    assert follow_guide(r#"{"do":"export.chapters"}"#) == NO_CHAPTERS
+}

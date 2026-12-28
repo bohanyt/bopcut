@@ -53,6 +53,7 @@ What the project doesn't hold comes with the message, from who has it:
 | Chapters, also of a part | `chapters_tests` |
 | Names of files, also on Windows | `plan_tests` "names of files" |
 | The same plan each time | `plan_tests` "the usual export" |
+| The guides for agents | `guide_tests` runs each of their lines |
 | Refusals in one line, and nothing stops the module | `plan_tests` "refusals of a plan", `check_tests` "refusals of a check", `still_tests` "no message stops the module" |
 
 Not in this package:

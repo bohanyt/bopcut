@@ -1,0 +1,106 @@
+/// Earlier versions, and what is different between two.
+namespace review
+
+priv fn stamp(day: u64, hour: u64) -> str { "2026-01-${if day < 10 { "0" } else { "" }}${day}T${if hour < 10 { "0" } else { "" }}${hour}:00:00.000Z" }
+
+priv fn version(id: str, at: str, kind: str) -> str { "{\"id\":\"${id}\",\"at\":\"${at}\",\"kind\":\"${kind}\"}" }
+
+test "the latest twelve stay, then the last of each of eight earlier days, and all that a person saved" {
+    let list: Vec<str> = [version("mine", stamp(1, 5), "saved")]
+    // Fourteen today, two on each of the ten days before.
+    for i in 0..14u64 { list.push(version("t${i}", stamp(20, i), "draft")) }
+    for i in 0..10u64 {
+        list.push(version("d${i}-early", stamp(19 - i, 8), "draft"))
+        list.push(version("d${i}-late", stamp(19 - i, 9), "export"))
+    }
+    let c = studio()
+    let said = send(mut c, "versions", "{\"versions\":[${std.text.join(list, ",")}]}")
+    let first = std.text.splitn(said, "\n", 2)[0].clone()
+    // t0 and t1 are the first two of today. Of the days before only the later one stays, and the two oldest days go.
+    assert first.contains(r#""gone":["t1","t0","d0-early","d1-early","d2-early","d3-early","d4-early","d5-early","d6-early","d7-early","d8-late","d8-early","d9-late","d9-early"]"#)
+    assert told(said).starts_with("t13 2026-01-20T13:00:00.000Z before an agent's edits\n") && told(said).ends_with("mine 2026-01-01T05:00:00.000Z saved")
+}
+
+test "a version is kept once, and the reason that says more stays" {
+    let c = studio()
+    let text = project.save(c.project)
+    let made = send(mut c, "version", r#"{"kind":"draft","label":"Cut the pauses","now":"2026-01-02T03:04:05.000Z"}"#)
+    assert made == r#"{"make":true,"kind":"draft","label":"Cut the pauses","at":"2026-01-02T03:04:05.000Z","seconds":6,"clips":3,"gone":[]}"#
+    let line = r#"{"kind":"KIND","label":"LABEL","versions":[{"id":"v1","at":"2026-01-01T00:00:00.000Z","kind":"draft","label":"One"}]}"#
+    assert send_with(mut c, "version", line.replace("KIND", "draft").replace("LABEL", "Two"), text) == r#"{"make":false,"id":"v1","kind":"draft","label":"One","changed":false}"#
+    assert send_with(mut c, "version", line.replace("KIND", "export").replace("LABEL", "out.mp4"), text) == r#"{"make":false,"id":"v1","kind":"export","label":"out.mp4","changed":true}"#
+    assert send_with(mut c, "version", line.replace("KIND", "saved").replace("LABEL", ""), text) == r#"{"make":false,"id":"v1","kind":"saved","changed":true}"#
+    assert act(mut c, [project.Edit.remove_clip("s", "hook")])
+    assert send_with(mut c, "version", line.replace("KIND", "draft").replace("LABEL", "Two"), text).starts_with(r#"{"make":true,"kind":"draft","label":"Two""#)
+    assert send(mut c, "version", r#"{"kind":"often"}"#) == "\"kind\" is one of: draft, export, saved, restore. Leave it out for saved."
+    assert send(mut c, "version", r#"{"versions":[{"id":"x"}]}"#).starts_with("\"versions\" is the list of versions there are")
+}
+
+test "an earlier version comes back as one step, with the scenes that went and without those made since" {
+    let c = studio()
+    let old = c.project.clone()
+    let mix = project.Scene { id: "mix", name: "Short", tracks: project.Tracks { main: project.Track { id: "y", kind: .Video, clips: [part("m", 0.0, 1.0, 0.0), of("other", .Video("rec2"), 1.0, 1.0)] } } }
+    old.scenes.push(move mix)
+    old.settings.fps = tempo.Rate.AT_25
+    let text = project.save(old)
+    assert act(mut c, [.InsertScene { scene: Box.new(project.Scene { id: "since", tracks: project.Tracks { main: project.Track { id: "z", kind: .Video } } }), before: .None }])
+    let before = project.save(c.project)
+    assert send_with(mut c, "restore", "{}", text).starts_with("This takes back all that was done since, what the person did too.")
+    assert send_with(mut c, "restore", r#"{"person":true,"label":"Yesterday"}"#, text) == r#"ok {"scenes":["mix","since"],"media":["rec2"]}"#
+    assert timelines_text(c.project) == timelines_text(old) && c.undo_label() == .Some("Restore version: Yesterday")
+    // It is so already.
+    assert send_with(mut c, "restore", r#"{"over":true}"#, text) == r#"{"unchanged":true}"#
+    assert undo(mut c) && project.save(c.project) == before
+    assert send(mut c, "restore", r#"{"person":true}"#) == "The text of the earlier version is missing. Send it after the first line of the message."
+    assert send_with(mut c, "restore", r#"{"person":true}"#, "[1").starts_with("What follows the first line is no project.")
+}
+
+test "two versions are compared in a few lines" {
+    let c = studio()
+    let text = project.save(c.project)
+    assert send_with(mut c, "compare", "{}", text) == "{\"changes\":0}\nNothing is different."
+    let how = timeline.How { fps: tempo.Rate.AT_30, ripple: .Main }
+    let ids = timeline.Ids.new("x")
+    // The first second goes, and "b" moves up.
+    assert act(mut c, timeline.trim_start(c.project.scenes[0], how, mut ids, ["a"], at(1.0)) catch { _why => return assert false })
+    assert act(mut c, [project.Edit.set_param("s", "hook", "content", .Some(.Text("LOOK"))), project.Edit.set_param("s", "hook", "fontSize", .Some(.Number(12.0)))])
+    assert act(mut c, timeline.add(c.project.scenes[0], how, mut ids, of("pic", .Image("img"), 3.0, 1.0), .New(.First)) catch { _why => return assert false })
+    let said = told(send_with(mut c, "compare", "{}", text))
+    assert said == "+ pic (image) on ${track_name(c.project.scenes[0], "pic")}, 3-4 s\nhook (text \"LOOK\"): content \"WAIT\" -> \"LOOK\", fontSize none -> 12\na (video): length 2 -> 1, from 10 -> 11\nb: 1 s earlier"
+    // The other way round, from the two texts.
+    let pair = "{\"from\":${project.save(c.project)},\"to\":${text}}"
+    assert told(send_with(mut c, "compare", "{}", pair)).contains("- pic (image) from ") && told(send_with(mut c, "compare", r#"{"limit":1}"#, pair)).ends_with("\nAnd 3 more. Send \"limit\" for more lines.")
+}
+
+test "a clip that went to another track or scene is one line, and so are many that move together" {
+    let c = studio()
+    let text = project.save(c.project)
+    let s = c.project.scenes[0].clone()
+    let hook = s.tracks.overlay[0].clips[0].clone()
+    let inner = project.Scene { id: "in", kind: .Some("compound"), name: "Intro", tracks: project.Tracks { main: project.Track { id: "x", kind: .Video }, overlay: [project.Track { id: "t2", kind: .Text, clips: [move hook] }] } }
+    assert act(mut c, [.InsertScene { scene: Box.new(move inner), before: .None }, project.Edit.remove_clip("s", "hook"), project.Edit.set_clip("s", "a", .Start(at(1.0))), project.Edit.set_clip("s", "b", .Start(at(3.0)))])
+    assert told(send_with(mut c, "compare", "{}", text)) == "+ scene \"Intro\"\nhook (text \"WAIT\") in \"Intro\": scene the main scene -> \"Intro\"\na, b: 1 s later"
+    let d = studio()
+    assert act(mut d, [.In { scene: "s", edit: .InsertTrack { track: Box.new(project.Track { id: "t9", name: "More", kind: .Text }), to: project.TrackSpot { layer: .Overlay } } }, project.Edit.move_clip("s", "hook", "t9", .None)])
+    assert told(send_with(mut d, "compare", "{}", text)) == "hook (text \"WAIT\"): track \"Texts\" -> \"More\""
+}
+
+test "what a person did while the agent was away, with the notes that are open" {
+    let c = studio()
+    assert send(mut c, "note", r#"{"text":"Which end?","start":5}"#).starts_with("ok") && send(mut c, "note", r#"{"text":"Zoom","clip":"a","review":true}"#).starts_with("ok")
+    let text = project.save(c.project)
+    assert send(mut c, "answer", r#"{"note":"n1","text":"The second","person":true}"#).starts_with("ok") && send(mut c, "keep", r#"{"note":"n2","person":true}"#).starts_with("ok")
+    assert send(mut c, "note", r#"{"text":"Too loud","clip":"b","person":true}"#).starts_with("ok")
+    let said = send_with(mut c, "away", "{}", text)
+    assert said.starts_with("{\"changes\":3,\"notes\":2}\nnote n1: the person answered \"The second\"\nnote n2: kept\n+ note n3 at 2 by the person: \"Too loud\"\nOpen notes:\n") && said.contains("n3 at 2-6 by the person: \"Too loud\" Clips: b.")
+}
+
+test "a person who comes back learns what drafts changed, and which version to compare with" {
+    let c = studio()
+    let line = r#"{"since":"2026-01-02T00:00:00.000Z","versions":[{"id":"400","at":"2026-01-01T00:00:00.000Z","kind":"export","draft":{"at":"2026-01-02T10:00:00.000Z","changes":2}},{"id":"600","at":"2026-01-02T11:00:00.000Z","kind":"draft","draft":{"at":"2026-01-02T11:00:00.000Z","changes":5}}]}"#
+    assert send(mut c, "since", line) == "{\"changes\":7,\"version\":\"400\"}\nDrafts made 7 changes since. Send review.compare with the text of version 400."
+    assert told(send(mut c, "since", line.replace("\"since\":\"2026-01-02", "\"since\":\"2026-01-03"))) == "No agent changed the timeline since."
+    let many: Vec<str> = []
+    for i in 0..12u64 { many.push("{\"id\":\"v${i}\",\"at\":\"${stamp(5, i)}\",\"kind\":\"draft\",\"draft\":{\"at\":\"${stamp(5, i)}\",\"changes\":1}}") }
+    assert send(mut c, "since", "{\"since\":\"${stamp(4, 1)}\",\"versions\":[${std.text.join(many, ",")}]}").contains(r#""version":"v0","more":true"#)
+}

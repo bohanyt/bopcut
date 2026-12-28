@@ -1,0 +1,24 @@
+== review.note
+Leaves the person a note at "start", or about the time up to "end" or a "clip". review.notes lists the open ones, the person's for you too.
+{"do":"review.note","text":"Is this pause meant?","start":2.5,"end":3}
+{"do":"review.notes"}
+Answer a note, and resolve it when it is done:
+{"do":"review.answer","note":"n1","text":"I made it shorter."}
+{"do":"review.resolve","note":"n1"}
+== review.held
+An edit you are not sure of: do it, then leave a note with "review":true that names its clip. The person keeps or rejects it. Until then leave the clip as it is.
+{"do":"review.note","text":"I zoomed in here. Too much?","clip":"take","review":true}
+{"do":"review.held"}
+A note that review.notes shows as rejected: take that edit back, then send review.resolve.
+== review.moments
+Passages of a recording for the person to choose from, 1 to 12, in seconds of its file. From the setup to right after the payoff.
+{"do":"review.propose","clip":"take","items":[{"title":"The jump","start":12,"end":31,"why":"he falls"}]}
+What became of them, and one on the timeline:
+{"do":"review.moments"}
+{"do":"review.use","moment":"m1"}
+== review.offer
+A few files for one place, from which the person picks. "from" and "to" are seconds of the file. "kind": video, image or audio.
+{"do":"review.offer","goal":"jump","label":"The jump","start":3,"duration":2,"items":[{"media":"m1","title":"Wide","from":12},{"media":"m2","title":"Close","kind":"image"}]}
+What they chose. review.pick puts one on the timeline:
+{"do":"review.offers"}
+{"do":"review.pick","goal":"jump","item":"1"}

@@ -1,0 +1,347 @@
+/// Notes on the timeline: what a person points out to the agent, what the agent tells the person, and the answers.
+namespace review
+
+/// What a person asks when they name a clip or a moment and write nothing.
+priv const PLEASE: str = "Please look at this part."
+
+/// A note, and the scene it is in.
+priv struct At { scene: str, key: str }
+
+priv fn has_words(n: project.Note) -> bool { if n.text is .Some(text) { !text.trim().is_empty() } else { false } }
+
+priv fn is_agents(n: project.Note) -> bool { (n.author.clone() ?? "user") == "agent" }
+
+/// It asks the person whether an agent's edit stays.
+priv fn is_open(n: project.Note) -> bool { !n.resolved && (n.review.clone() ?? "") == "open" }
+
+/// The person said no, and the edit is still there.
+priv fn is_turned_down(n: project.Note) -> bool { !n.resolved && (n.review.clone() ?? "") == "rejected" }
+
+priv fn end_of(n: project.Note) -> tempo.Time { if n.duration is .Some(long) { n.time.add(long) } else { n.time } }
+
+/// The note that `"note"` names, in the scene the line names or in any.
+priv fn note_at(ask: std.json.DocNode, p: project.Project) -> At fails { Stop } {
+    let key = id_in(ask, "note")? ?? fail stop("\"note\" is missing. Send the id of a note, as {\"note\":\"n1\"}: review.notes lists them.")
+    let only = text_in(ask, "scene")? ?? ""
+    let found: Vec<str> = []
+    let ids: Vec<str> = []
+    for s in p.scenes {
+        if !only.is_empty() && s.id != only { continue }
+        if s.note(key).is_some() { found.push(s.id.clone()) }
+        for n in s.notes { if has_words(n) { ids.push(n.key.clone()) } }
+    }
+    if found.is_empty() {
+        if ids.is_empty() { fail stop("There is no note \"${key}\": there are no notes. Send review.note to leave one.") }
+        fail stop("There is no note \"${key}\". Send one of: ${some_of(ids)}.")
+    }
+    if found.len() > 1 { fail stop("The note \"${key}\" is in several scenes. Send \"scene\" with it, one of: ${some_of(found)}.") }
+    At { scene: found[0].clone(), key }
+}
+
+priv fn note_of(p: project.Project, at: At) -> project.Note fails { Stop } {
+    let s = p.scene(at.scene) ?? fail stop(NO_SCENE)
+    let n = s.note(at.key) ?? fail stop("There is no note \"${at.key}\".")
+    n.to_owned()
+}
+
+priv fn put_note(at: At, move n: project.Note) -> project.Edit {
+    .In { scene: at.scene.clone(), edit: .ReplaceNote { id: at.key.clone(), note: Box.new(move n) } }
+}
+
+/// An id no note of the project has.
+priv fn free_note(p: project.Project) -> str {
+    let i: u64 = 1
+    loop {
+        let id = "n${i}"
+        if !p.scenes.any({ s => s.note(id).is_some() }) { return id }
+        i += 1
+    }
+}
+
+/// The words of a message: `"text"`, or what follows its first line.
+priv fn words_of(ask: std.json.DocNode, body: [u8]) -> str fails { Stop } {
+    let given = text_in(ask, "text")? ?? std.text.from_utf8_lossy(body)
+    given.trim().to_owned()
+}
+
+/// What a note is about.
+@derive(Copy)
+priv struct Span { from: tempo.Time, to: tempo.Time }
+
+/// From `"start"` to `"end"`, or the time the clips play.
+priv fn span_of(ask: std.json.DocNode, p: project.Project, s: project.Scene, clips: Vec<str>, person: bool) -> Span fails { Stop } {
+    let grid = p.settings.fps.grid()
+    let start = number_in(ask, "start")?
+    let end = number_in(ask, "end")?
+    let from = tempo.Time.ZERO
+    let to = tempo.Time.ZERO
+    if start is .Some(x) {
+        if x < 0.0 { fail stop("\"start\" is a time of the timeline in seconds, 0 or later.") }
+        from = grid.nearest(tempo.Time.seconds(x))
+        to = from
+        if end is .Some(y) {
+            if y <= x { fail stop("\"end\" comes after \"start\". Leave it out for a note about one moment.") }
+            to = grid.nearest(tempo.Time.seconds(y)).max(from.add(grid.frame()))
+        }
+    } else {
+        if clips.is_empty() || end.is_some() { fail stop("\"start\" is missing: the second of the timeline the note is about, as {\"start\":7.5}, or \"clip\" with the id of a clip.") }
+        from = tempo.Time.MOST
+        for id in clips {
+            if s.clip(id) is .Some(c) {
+                from = from.min(c.start)
+                to = to.max(c.end())
+            }
+        }
+        from = from.min(to)
+    }
+    let all = s.duration()
+    if all <= tempo.Time.ZERO { return Span { from, to } }
+    if from >= all {
+        if !person { fail stop("The timeline ends at ${sec(all)} s. Send a \"start\" before that.") }
+        let last = grid.floor(all.sub(tempo.Time.TICK)).max(tempo.Time.ZERO)
+        return Span { from: last, to: last }
+    }
+    Span { from, to: to.min(all).max(from) }
+}
+
+/// `"area"`: a part of the picture, in shares of it from the left and the top.
+priv fn area_in(ask: std.json.DocNode) -> Option<project.Params> fails { Stop } {
+    let sample = "\"area\" is a part of the picture in shares of it, as {\"area\":{\"x\":0.25,\"y\":0.1,\"width\":0.5,\"height\":0.2}}."
+    let at = ask.get("area") ?? return .None
+    if at.is_null() { return .None }
+    let x = number_at(at, "x") ?? fail stop(sample)
+    let y = number_at(at, "y") ?? fail stop(sample)
+    let width = number_at(at, "width") ?? fail stop(sample)
+    let height = number_at(at, "height") ?? fail stop(sample)
+    if !(x >= 0.0 && y >= 0.0 && width > 0.0 && height > 0.0 && x + width <= 1.001 && y + height <= 1.001) { fail stop(sample) }
+    let area = project.Params.new()
+    area.set("x", .Number(x))
+    area.set("y", .Number(y))
+    area.set("width", .Number(width))
+    area.set("height", .Number(height))
+    .Some(area)
+}
+
+/// Leaves a note: an agent's for the person, or with `"person":true` a person's for the agent. There is one note on
+/// a frame. `"review":true` stages an edit: until the person answers, its clips are held.
+priv fn leave_note(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "text start end clip clips area review")?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let person = is_person(ask)?
+    let review = flag_in(ask, "review")? ?? false
+    if review && person { fail stop("Only an agent stages an edit for the person. Leave \"review\" out.") }
+    let clips = texts_in(ask, "clips")?
+    let one = text_in(ask, "clip")? ?? ""
+    if !one.is_empty() && !clips.contains(one) { clips.push(one.clone()) }
+    for id in clips { if s.clip(id).is_none() { fail stop(no_clip(s, id)) } }
+    let span = span_of(ask, p, s, clips, person)?
+    let words = words_of(ask, body)?
+    if words.is_empty() {
+        if !person { fail stop("Send \"text\" with what the person should read.") }
+        words = PLEASE.clone()
+    }
+    let area = area_in(ask)?
+    let v = feature.Values.new()
+    let new = project.Note { time: span.from }
+    let key = ""
+    let grid = p.settings.fps.grid()
+    if s.notes.find_index({ n => grid.nearest(n.time) == span.from }) is .Some(i) {
+        let old = s.notes[i].clone()
+        if !person { fail stop("There is a note at ${sec(span.from)} s already: \"${old.key}\". Send review.answer with it, or another \"start\".") }
+        if has_words(old) {
+            v.text("note", old.key)
+            v.flag("there", true)
+            return feature.says(v)
+        }
+        // A plain bookmark becomes the note, and keeps the rest of what it has.
+        key = old.key.clone()
+        new = old
+    }
+    if new.id.is_none() { new.id = .Some(free_note(p)) }
+    let id = new.id.clone() ?? ""
+    new.text = .Some(words)
+    new.author = .Some(if person { "user" } else { "agent" })
+    new.resolved = false
+    if span.to > span.from { new.duration = .Some(span.to.sub(span.from)) }
+    if !clips.is_empty() { new.clips = .Some(clips) }
+    if area.is_some() { new.area = area }
+    let now = now_in(ask)?
+    if !now.is_empty() { new.created_at = .Some(now) }
+    if review { new.review = .Some("open") }
+    let held = if review { held_by(s, new) } else { [] }
+    if review && held.is_empty() { fail stop("No clip plays there, so there is nothing to stage. Send \"clip\" with the clip you changed, or leave \"review\" out.") }
+    v.text("note", id)
+    if review { v.text("holds", std.text.join(held, ",")) }
+    if key.is_empty() {
+        let ids = timeline.Ids.new("n")
+        return step("Note", timeline.add_note(s, mut ids, move new), v)?
+    }
+    let at = At { scene: s.id.clone(), key }
+    step("Note", [put_note(at, move new)], v)?
+}
+
+priv struct Listed { made: str, line: str }
+
+/// The notes that are open, the newest first, those of other scenes with the name of theirs. With `"all":true` also
+/// those that are done.
+priv fn list_notes(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "all media")?
+    let only = text_in(ask, "scene")? ?? ""
+    if !only.is_empty() && p.scene(only).is_none() { fail stop(NO_SCENE) }
+    let lines = note_lines(p, only, flag_in(ask, "all")? ?? false, dates_in(ask)?)
+    let v = feature.Values.new()
+    v.count("notes", lines.len())
+    let text = if lines.is_empty() { "No open notes." } else { std.text.join(lines, "\n") }
+    .Says { values: v.done(), text }
+}
+
+priv fn note_lines(p: project.Project, only: str, all: bool, dates: Vec<Dated>) -> Vec<str> {
+    let shown = if p.scene(p.current_scene) is .Some(s) { s.id.clone() } else if p.main_scene() is .Some(s) { s.id.clone() } else { "" }
+    let list: Vec<Listed> = []
+    for s in p.scenes {
+        if !only.is_empty() && s.id != only { continue }
+        for n in s.notes {
+            if !has_words(n) || (n.resolved && !all) { continue }
+            let where_ = if s.id == shown || !only.is_empty() { "" } else { " in scene ${s.id}" }
+            list.push(Listed { made: n.created_at.clone() ?? "", line: note_line(p, s, n, where_, dates) })
+        }
+    }
+    list.sort_by({ a, b => std.text.cmp(b.made, a.made) })
+    [x.line.clone() for x in list]
+}
+
+/// When a file was made, from who has the files: `"media":[{"id":"m1","made":"2026-01-02T03:04:05.000Z"}]`.
+priv struct Dated { id: str, made: str }
+
+priv fn dates_in(ask: std.json.DocNode) -> Vec<Dated> fails { Stop } {
+    let out: Vec<Dated> = []
+    let at = ask.get("media") ?? return out
+    if at.is_null() { return out }
+    if !at.is_array() { fail stop("\"media\" is a list of files with their dates, as {\"media\":[{\"id\":\"m1\",\"made\":\"2026-01-02T03:04:05.000Z\"}]}.") }
+    let items = at.elems()
+    while items.next(at) is .Some(n) { out.push(Dated { id: text_at(n, "id"), made: text_at(n, "made") }) }
+    out
+}
+
+priv fn note_line(p: project.Project, s: project.Scene, n: project.Note, where_: str, dates: Vec<Dated>) -> str {
+    let more = ""
+    if n.clips is .Some(ids) { if !ids.is_empty() { more = " Clips: ${some_of(ids)}." } }
+    if n.area.is_some() {
+        let below = under_area(p, s, n)
+        more = "${more} A part of the picture${if below.is_empty() { "" } else { ", with ${some_of(below)}" }}."
+    }
+    let state = (n.review.clone() ?? "")
+    if n.resolved { more = "${more} Done${if state.is_empty() { "" } else { ", ${state}" }}." } else if state == "open" { more = "${more} Waits for the person to keep or reject it." } else if state == "rejected" {
+        more = "${more} Rejected: take that edit back, then send review.resolve."
+    } else {
+        let why = outdated(s, n, dates)
+        if !why.is_empty() { more = "${more} Outdated: ${why}. Ask before you act on it." }
+    }
+    for r in n.replies { more = "${more} / ${if r.author == "agent" { "agent" } else { "person" }}: ${short(r.text, 200)}" }
+    let by = if is_agents(n) { "the agent" } else { "the person" }
+    "${n.key} at ${span_text(n.time, end_of(n))}${where_} by ${by}: \"${short(n.text.clone() ?? "", 400)}\"${more}"
+}
+
+/// Why an open note may be about something that is no longer there. Empty when it still is.
+priv fn outdated(s: project.Scene, n: project.Note, dates: Vec<Dated>) -> str {
+    let why: Vec<str> = []
+    let named: Vec<str> = if n.clips is .Some(ids) { ids.clone() } else { [] }
+    if named.any({ id => s.clip(id).is_none() }) { why.push("a clip of it is gone") }
+    let playing = clips_in_span(s, n)
+    if playing.is_empty() && named.is_empty() { why.push("nothing plays there") }
+    let made = n.created_at.clone() ?? ""
+    if !made.is_empty() {
+        for id in playing {
+            let file = if s.clip(id) is .Some(c) { if c.media() is .Some(m) { m.to_owned() } else { "" } } else { "" }
+            if !file.is_empty() && dates.any({ d => d.id == file && std.text.cmp(d.made, made) == .Greater }) {
+                why.push("a file there is newer than it")
+                break
+            }
+        }
+    }
+    std.text.join(why, ", ")
+}
+
+/// The clips that play in the span of a note, or at its moment.
+priv fn clips_in_span(s: project.Scene, n: project.Note) -> Vec<str> {
+    let from = n.time
+    let to = end_of(n).max(from.add(tempo.Time.TICK))
+    let ids: Vec<str> = []
+    for at in s.clips_where({ c => c.start < to && c.end() > from }) { if s.clip_at(at) is .Some(c) { ids.push(c.id.clone()) } }
+    ids
+}
+
+/// The clips that show under the area of a note, the topmost first. One whose size only the player knows counts with
+/// its middle, a text for example.
+priv fn under_area(p: project.Project, s: project.Scene, n: project.Note) -> Vec<str> {
+    let ids: Vec<str> = []
+    let area = n.area.clone() ?? return ids
+    let frame = picture.frame_at(p, s.id, n.time, picture.Media {}) ?? return ids
+    let left = (area.number("x") ?? 0.0) * frame.canvas.width
+    let top = (area.number("y") ?? 0.0) * frame.canvas.height
+    let right = left + (area.number("width") ?? 1.0) * frame.canvas.width
+    let bottom = top + (area.number("height") ?? 1.0) * frame.canvas.height
+    for item in frame.items {
+        let .Layer { layer } = item else { continue }
+        if layer.look.opacity <= 0.0 { continue }
+        let nothing = project.Size { width: 0.0, height: 0.0 }
+        let size = layer.size ?? (if layer.source is .Image { .. } || layer.source is .Video { .. } { frame.canvas } else { nothing })
+        let q = picture.quad_of(layer.look.place, size, frame.canvas)
+        let turn = q.turn * 0.017453292519943295
+        let c = std.f64.abs(std.f64.cos(turn))
+        let d = std.f64.abs(std.f64.sin(turn))
+        let half_width = (q.width * c + q.height * d) / 2.0
+        let half_height = (q.width * d + q.height * c) / 2.0
+        if q.center_x + half_width >= left && q.center_x - half_width <= right && q.center_y + half_height >= top && q.center_y - half_height <= bottom { ids.push(layer.clip.clone()) }
+    }
+    ids.reverse()
+    ids
+}
+
+/// Writes an answer under a note. It stays open: `review.resolve` is for when it is done.
+priv fn answer_note(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "note text")?
+    let at = note_at(ask, p)?
+    let n = note_of(p, at)?
+    let words = words_of(ask, body)?
+    if words.is_empty() { fail stop("Send \"text\" with the answer.") }
+    let count = n.replies.len() + 1
+    while n.replies.any({ r => r.id == "r${count}" }) { count += 1 }
+    n.replies.push(project.Reply { id: "r${count}", text: words, author: if is_person(ask)? { "user" } else { "agent" }, created_at: now_in(ask)? })
+    let v = feature.Values.new()
+    v.text("note", at.key)
+    step("Answer note", [put_note(at, move n)], v)?
+}
+
+/// Marks a note as done, or with `"resolved":false` opens it again.
+priv fn resolve_note(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "note resolved")?
+    let at = note_at(ask, p)?
+    let n = note_of(p, at)?
+    let done = flag_in(ask, "resolved")? ?? true
+    if n.resolved == done { fail stop("The note \"${at.key}\" is ${if done { "done" } else { "open" }} already.") }
+    if done && is_open(n) { fail stop(waits_line(at.key)) }
+    if done && is_turned_down(n) && is_person(ask)? { fail stop("The agent has to take this edit back first. Send review.keep to keep it after all.") }
+    n.resolved = done
+    // Opened again after a no, it is a note like any other: that edit is gone.
+    if !done && (n.review.clone() ?? "") == "rejected" { n.review = .None }
+    let v = feature.Values.new()
+    v.text("note", at.key)
+    step(if done { "Resolve note" } else { "Reopen note" }, [put_note(at, move n)], v)?
+}
+
+/// Takes a note away. An agent only one it wrote that nobody answered; a person any that doesn't wait.
+priv fn delete_note(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "note")?
+    let at = note_at(ask, p)?
+    let n = note_of(p, at)?
+    if is_open(n) { fail stop(waits_line(at.key)) }
+    if is_turned_down(n) && is_person(ask)? { fail stop("The agent has to take this edit back first. Send review.keep to keep it after all.") }
+    if !is_person(ask)? {
+        if !is_agents(n) { fail stop("The note \"${at.key}\" is the person's, and stays. Send review.answer or review.resolve.") }
+        if n.replies.any({ r => r.author != "agent" }) { fail stop("The person answered the note \"${at.key}\", so it stays. Send review.answer or review.resolve.") }
+    }
+    let v = feature.Values.new()
+    v.text("note", at.key)
+    step("Delete note", [.In { scene: at.scene.clone(), edit: .RemoveNote { id: at.key.clone() } }], v)?
+}

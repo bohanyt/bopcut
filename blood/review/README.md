@@ -1,0 +1,97 @@
+# With an agent
+
+What a person and an agent tell each other about a timeline: notes and their answers, edits that wait for the person, earlier versions and what is different, and files and moments to choose from. `guides.txt` is what an agent reads.
+
+```json
+{"do":"review.note","text":"Is this pause meant?","start":7.5,"end":8}
+{"do":"review.note","clip":"take","person":true}
+{"do":"review.pick","goal":"jump","item":"1"}
+```
+
+`"person":true` marks what a person does. Each may name a `scene`. A message that gets a date takes it from `now`, which the server puts on it (`"2026-01-02T03:04:05.000Z"`): `note`, `answer` and `version`.
+
+## Notes
+
+| Message | Fields | Does |
+|---|---|---|
+| `review.note` | `text`, `start`, `end`, `clip`, `clips`, `area`, `review` | Leaves a note, one on a frame. A person's without text asks the agent to look; on a frame with a note it answers that one, with `there`. `area` is a part of the picture in shares of it |
+| `review.notes` | `all`, `media` | The open notes, the newest first, also those in compound clips. An outdated one says why. `media` is `[{"id","made"}]`, for files that are newer than a note |
+| `review.answer` | `note`, `text` | Writes an answer under it |
+| `review.resolve` | `note`, `resolved` | Marks it as done, or opens it again |
+| `review.delete` | `note` | An agent only takes away its own that nobody answered |
+| `review.note` with `"review":true` | | Stages an edit: its clips are held until the person answers. Without `clip` those across the span, or on both sides of the frame |
+| `review.held` | `clip` | What is held, or whether this clip is |
+| `review.keep`, `review.reject` | `note`, `undone` | The person's answer. `undone` says that the edit was taken back already; otherwise the note tells the agent to |
+
+`agent.note`, `agent.resolve_note` and `agent.delete_note` write the same notes, in fewer words.
+
+## Versions
+
+The server keeps the files. It sends the text of a project after the first line of a message, and the list as `versions`: `[{"id","at","kind","label","seconds","clips","draft":{"at","changes"}}]`.
+
+| Message | Fields | Answers |
+|---|---|---|
+| `review.version` | `kind` (`draft`, `export`, `saved`, `restore`), `label`, `versions`, and the text of the latest one | `make`: keep the project as it is now, with `seconds`, `clips` and which old ones are `gone`. Or, when the latest is the same, its `id` and the reason that stays |
+| `review.versions` | `versions` | A line each, and which are `gone`: the latest 12 stay, then the last of each of 8 earlier days, and all that a person saved |
+| `review.restore` | `label`, and the text | Brings it back in one step. `media` names files that nothing used any more. An agent needs `"over":true` |
+| `review.compare` | `limit` (40), and the text, or `{"from":…,"to":…}` with two | A line for each difference |
+| `review.away` | the same | The same, and the notes that are open: for an agent that comes back |
+| `review.since` | `since`, `versions` | For a person who comes back: how many changes drafts made, and the `version` to compare with |
+
+```
++ pic (image) on "Overlay", 3-4 s
+hook (text "LOOK"): content "WAIT" -> "LOOK", fontSize none -> 12
+b, c, d: 1 s earlier
+note n1: the person answered "Yes"
+```
+
+## To choose from
+
+| Message | Fields | Does |
+|---|---|---|
+| `review.offer` | `goal`, `label`, `start`, `duration`, `track`, `replaces`, `items` | Offers 1 to 6 files for a place: `{"media","title","why","kind","from","to","length"}`. Again for the same goal: new cards, and what the person said about a file stays |
+| `review.offers` | `goal` | The goals, their cards, and what the person chose |
+| `review.pick` | `goal`, `item` | Puts it on the timeline. Another pick takes its place: the same clip, start, track and look |
+| `review.pass` | `goal`, `item`, `back` | Turns one down, or takes that back |
+| `review.propose` | `media` or `clip`, `length`, `items` | 1 to 12 moments of a recording: `{"title","start","end","why"}`. They take the place of those that wait. A person's are kept for later |
+| `review.moments` | `media` or `clip` | A line each, with what became of it |
+| `review.mark` | `moment`, `as` (`kept`, `rejected`, `waiting`, `gone`) | What the person says about it |
+| `review.use` | `moment`, `at`, `start`, `end`, `kind` | Puts it on the timeline, at the end when nothing is said |
+
+Goals and moments are settings of a clip (`review.goal.NAME`, `review.moments.FILE`), since the project has no place for the data of a package. They go when that clip goes, and need one clip to be there.
+
+## What is held by a test
+
+| Behaviour | Test |
+|---|---|
+| Leave, answer, resolve, open again, delete | `notes_tests` "an agent leaves a note" |
+| A person's request on a clip or a moment | `notes_tests` "a person asks for a look", "a plain bookmark" |
+| The newest first, and outdated ones | `notes_tests` "the newest note is first" |
+| What is under an area | `notes_tests` "a note about a part of the picture" |
+| Notes in compound clips | `notes_tests` "a note in a compound clip" |
+| Edits that wait, keep, reject, keep after all | `notes_tests` "a staged edit", "a rejected edit" |
+| Which versions stay | `versions_tests` "the latest twelve stay" |
+| A version is kept once | `versions_tests` "a version is kept once" |
+| Bring one back, in one step | `versions_tests` "an earlier version comes back" |
+| Compare two | `versions_tests` "two versions are compared", "a clip that went to another track" |
+| While the agent or the person was away | `versions_tests` "what a person did", "a person who comes back" |
+| Pick, pick another, a placeholder, room | `offers_tests` "a pick goes to its place", "a pick takes the place of a placeholder" |
+| Offered again; a clip that was cut | `offers_tests` "files proposed again", "what is kept on a clip" |
+| Moments | `offers_tests` "moments are proposed" |
+| The guides for agents | `guide_tests` runs each of their lines |
+| Refusals in one line, and nothing stops the module | the tests "refusals of …", `offers_tests` "no message stops the module" |
+
+Not in this package:
+
+| Behaviour | Why |
+|---|---|
+| A held clip can't be changed by an agent | Every message that edits has to ask. `held_by` and `holder_of` in `held.blood` answer it, for `core` or `timeline` to call |
+| A rejected edit is taken back at once | The editor undoes its step, then sends `review.reject` with `undone` |
+| Keeping and deleting the files of versions, before and after a draft or an export | The server |
+| Pictures of a note, of a past state, or of two versions | The player and the server |
+| Finding moments in a recording | It needs its sound and its pictures |
+| Moving, stretching and rewriting a note by hand | `timeline` has it (`notes.blood`) |
+
+## Where the rules are from
+
+`docs/agent/notes.md`, `drafts.md` and `media.md`. Where they are silent, these tests of the first editor were read, and no other code of it: `agent/` notes, review-holds, while-away, changes, draft-versions, reject-review; `timeline/bookmarks/` agent-check, review-guards; `project/` versions; `services/storage/server/` versions; `candidates/` moments, candidates; `editing/` pick-candidate.

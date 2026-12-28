@@ -1,0 +1,374 @@
+/// Candidates: a few files for one place of the timeline, from which the person picks. The pick is an ordinary clip,
+/// and another pick takes its place.
+namespace review
+
+/// A file that could fill the place. `from` and `to` are seconds of the file.
+priv struct Card { id: str, media: str, kind: str, title: str, why: str, from: Option<f64>, to: Option<f64>, length: Option<f64>, passed: bool }
+
+/// A place that wants a file, and the clip that fills it since the person picked.
+priv struct Goal { id: str, scene: str, label: str, start: f64, duration: Option<f64>, track: str, replaces: str, clip: str, picked: str, cards: Vec<Card>, done: Vec<str> }
+
+/// How long an image shows that nothing says a time for.
+priv const IMAGE_SECONDS: f64 = 5.0
+
+/// So many of a person's choices are kept for a goal.
+priv const MOST_CHOICES: u64 = 50
+
+priv fn goal_json(g: Goal) -> str {
+    let v = feature.Values.new()
+    v.text("scene", g.scene)
+    v.text("label", g.label)
+    v.number("start", g.start)
+    if g.duration is .Some(x) { v.number("duration", x) }
+    if !g.track.is_empty() { v.text("track", g.track) }
+    if !g.replaces.is_empty() { v.text("replaces", g.replaces) }
+    if !g.clip.is_empty() { v.text("clip", g.clip) }
+    if !g.picked.is_empty() { v.text("picked", g.picked) }
+    let cards: Vec<str> = []
+    for c in g.cards {
+        let one = feature.Values.new()
+        one.text("id", c.id)
+        one.text("media", c.media)
+        one.text("kind", c.kind)
+        one.text("title", c.title)
+        if !c.why.is_empty() { one.text("why", c.why) }
+        if c.from is .Some(x) { one.number("from", x) }
+        if c.to is .Some(x) { one.number("to", x) }
+        if c.length is .Some(x) { one.number("length", x) }
+        if c.passed { one.flag("passed", true) }
+        cards.push(one.done())
+    }
+    v.json("items", "[${std.text.join(cards, ",")}]")
+    if !g.done.is_empty() { v.json("choices", list_json(g.done)) }
+    v.done()
+}
+
+priv fn goal_read(id: str, text: str) -> Option<Goal> {
+    let doc = std.json.Doc.parse(text) catch { _bad => return .None }
+    let n = doc.root()
+    let g = Goal { id: id.clone(), scene: text_at(n, "scene"), label: text_at(n, "label"), start: number_at(n, "start") ?? 0.0, duration: number_at(n, "duration"), track: text_at(n, "track"), replaces: text_at(n, "replaces"), clip: text_at(n, "clip"), picked: text_at(n, "picked"), cards: [], done: [] }
+    if n.get("items") is .Some(list) {
+        let items = list.elems()
+        while items.next(list) is .Some(x) {
+            g.cards.push(Card { id: text_at(x, "id"), media: text_at(x, "media"), kind: text_at(x, "kind"), title: text_at(x, "title"), why: text_at(x, "why"), from: number_at(x, "from"), to: number_at(x, "to"), length: number_at(x, "length"), passed: flag_at(x, "passed") })
+        }
+    }
+    if n.get("choices") is .Some(list) {
+        let items = list.elems()
+        while items.next(list) is .Some(x) { if x.as_str() is .Some(one) { g.done.push(one.clone()) } }
+    }
+    .Some(g)
+}
+
+priv fn goals(p: project.Project) -> Vec<Goal> {
+    let out: Vec<Goal> = []
+    for name in kept_names(p, GOAL) {
+        if kept(p, "${GOAL}${name}") is .Some(k) { if goal_read(name, k.text) is .Some(g) { out.push(g) } }
+    }
+    out.sort_by({ a, b => tempo.Time.seconds(a.start).cmp(tempo.Time.seconds(b.start)) })
+    out
+}
+
+/// Proposes one to six files for a place. Proposed again for the same goal, they take the place of the cards there
+/// were; a file and part the person passed on stays passed.
+priv fn offer(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "goal label start duration track replaces items")?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let id = text_in(ask, "goal")? ?? fail stop("\"goal\" is missing: a short name for the place to fill, as {\"goal\":\"intro\"}.")
+    if id.is_empty() || id.len() > 60 || id.contains(" ") || id.contains("\n") { fail stop("\"goal\" is a short name without spaces, as {\"goal\":\"intro\"}.") }
+    let key = "${GOAL}${id}"
+    let old: Option<Goal> = if kept(p, key) is .Some(k) { goal_read(id, k.text) } else { .None }
+    if old.is_none() && kept_names(p, GOAL).len() >= 100 { fail stop("There are 100 goals already. Send one of those again: review.offers lists them.") }
+    let start = number_in(ask, "start")? ?? fail stop("\"start\" is missing: the second of the timeline the pick goes to, as {\"start\":12}.")
+    if !(start >= 0.0 && start <= 1000000.0) { fail stop("\"start\" is a time of the timeline in seconds, 0 or later.") }
+    let duration = number_in(ask, "duration")?
+    if duration is .Some(x) { if !(x > 0.0 && x <= 1000000.0) { fail stop("\"duration\" is how long the pick plays, in seconds, above 0.") } }
+    let track = text_in(ask, "track")? ?? ""
+    let replaces = text_in(ask, "replaces")? ?? ""
+    if !replaces.is_empty() && s.clip(replaces).is_none() { fail stop(no_clip(s, replaces)) }
+    let cards = cards_in(ask, old, duration)?
+    let g = Goal { id: id.clone(), scene: s.id.clone(), label: short(text_in(ask, "label")? ?? id.clone(), 200), start, duration, track, replaces: replaces.clone(), clip: "", picked: "", cards, done: [] }
+    if old is .Some(was) {
+        g.clip = was.clip.clone()
+        g.picked = was.picked.clone()
+        g.done = was.done.clone()
+    }
+    let edits = keep_text(p, key, goal_json(g), home_for(p, s, replaces)?)
+    let v = feature.Values.new()
+    v.text("goal", id)
+    v.json("items", list_json([c.id.clone() for c in g.cards]))
+    step("Offer files", edits, v)?
+}
+
+priv fn cards_in(ask: std.json.DocNode, old: Option<Goal>, duration: Option<f64>) -> Vec<Card> fails { Stop } {
+    let sample = "\"items\" is a list of 1 to 6 files, as {\"items\":[{\"media\":\"m1\",\"title\":\"The jump\",\"from\":12,\"to\":15}]}."
+    let at = ask.get("items") ?? fail stop(sample)
+    if !at.is_array() || at.len() == 0 || at.len() > 6 { fail stop(sample) }
+    let out: Vec<Card> = []
+    // Numbers go on, so that an id never means another file than before.
+    let next: u64 = 1
+    if old is .Some(g) { for c in g.cards { if number_of(c.id) >= next { next = number_of(c.id) + 1 } } }
+    let i: u64 = 0
+    let items = at.elems()
+    while items.next(at) is .Some(n) {
+        i += 1
+        let named = "items[${i}]"
+        let media = text_at(n, "media")
+        if media.is_empty() { fail stop("${named}: \"media\" is missing, the id of a file.") }
+        let kind = if n.get("kind").is_some() { text_at(n, "kind") } else { "video" }
+        if !["video", "image", "audio"].any({ k => k == kind }) { fail stop("${named}: \"kind\" is video, image or audio. Leave it out for a video.") }
+        let from = number_at(n, "from")
+        let to = number_at(n, "to")
+        let length = number_at(n, "length")
+        if kind == "image" && (from.is_some() || to.is_some()) { fail stop("${named}: an image has no \"from\" and \"to\". Leave them out.") }
+        let begin = from ?? 0.0
+        if !(begin >= 0.0) { fail stop("${named}: \"from\" is a second of the file, 0 or later.") }
+        if to is .Some(end) { if !(end > begin && end <= 1000000.0) { fail stop("${named}: \"to\" comes after \"from\", in seconds of the file.") } }
+        if kind != "image" && to.is_none() && duration.is_none() { fail stop("${named}: pass \"to\", where the part ends in the file, or \"duration\" for all of them.") }
+        if length is .Some(whole) { if !(whole > begin && whole >= (to ?? 0.0)) { fail stop("${named}: the file is ${num(whole)} s long. Send \"from\" and \"to\" within it.") } }
+        let title = short(text_at(n, "title"), 200)
+        let card = Card { id: "", media, kind, title: if title.is_empty() { "File ${i}" } else { title }, why: short(text_at(n, "why"), 400), from, to, length, passed: false }
+        if out.any({ c => same_part(c, card) }) { continue }
+        if old is .Some(g) {
+            if g.cards.find_index({ c => same_part(c, card) }) is .Some(k) {
+                card.id = g.cards[k].id.clone()
+                card.passed = g.cards[k].passed
+            }
+        }
+        if card.id.is_empty() {
+            card.id = "${next}"
+            next += 1
+        }
+        out.push(move card)
+    }
+    out
+}
+
+priv fn number_of(id: str) -> u64 {
+    let n = std.text.parse_u64(id) catch { _bad => return 0 }
+    std.num.min(n, 1000000000)
+}
+
+priv fn same_part(a: Card, b: Card) -> bool { a.media == b.media && a.kind == b.kind && (a.from ?? 0.0) == (b.from ?? 0.0) && (a.to ?? -1.0) == (b.to ?? -1.0) }
+
+/// The goals and their cards, a line each, with what the person chose.
+priv fn list_offers(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "goal")?
+    let only = text_in(ask, "goal")? ?? ""
+    let lines: Vec<str> = []
+    let count: u64 = 0
+    for g in goals(p) {
+        if !only.is_empty() && g.id != only { continue }
+        count += 1
+        let there = is_placed(p, g)
+        lines.push("${g.id} at ${num(g.start)}: \"${g.label}\"${if there { ", picked ${g.picked} as ${g.clip}" } else { "" }}")
+        for c in g.cards {
+            let part = if c.to is .Some(to) { " ${num(c.from ?? 0.0)}-${num(to)}" } else if c.from is .Some(from) { " from ${num(from)}" } else { "" }
+            let state = if c.passed { ", passed" } else if there && c.id == g.picked { ", picked" } else { "" }
+            lines.push("  ${c.id} ${c.kind} ${c.media}${part}: ${c.title}${if c.why.is_empty() { "" } else { " (${c.why})" }}${state}")
+        }
+        if !g.done.is_empty() { lines.push("  the person: ${std.text.join(g.done, ", ")}") }
+    }
+    if !only.is_empty() && count == 0 { fail stop(no_goal(p, only)) }
+    let v = feature.Values.new()
+    v.count("goals", count)
+    .Says { values: v.done(), text: if lines.is_empty() { "No files to choose from." } else { std.text.join(lines, "\n") } }
+}
+
+priv fn is_placed(p: project.Project, g: Goal) -> bool {
+    if g.clip.is_empty() { return false }
+    if p.scene(g.scene) is .Some(s) { s.clip(g.clip).is_some() } else { false }
+}
+
+priv fn no_goal(p: project.Project, id: str) -> str {
+    let ids = kept_names(p, GOAL)
+    if ids.is_empty() { "There is no goal \"${id}\": no files are offered. Send review.offer first." } else { "There is no goal \"${id}\". Send one of: ${some_of(ids)}." }
+}
+
+priv fn goal_in(ask: std.json.DocNode, p: project.Project) -> Goal fails { Stop } {
+    let id = text_in(ask, "goal")? ?? fail stop("\"goal\" is missing: review.offers lists them.")
+    let k = kept(p, "${GOAL}${id}") ?? fail stop(no_goal(p, id))
+    let g = goal_read(id, k.text) ?? fail stop("The goal \"${id}\" can't be read. Send review.offer for it again.")
+    g
+}
+
+priv fn card_in(ask: std.json.DocNode, g: Goal) -> u64 fails { Stop } {
+    let ids = std.text.join([c.id.clone() for c in g.cards], ", ")
+    let id = id_in(ask, "item")? ?? fail stop("\"item\" is missing, the file to take. Send one of: ${ids}.")
+    let i = g.cards.find_index({ c => c.id == id }) ?? fail stop("The goal \"${g.id}\" has no item \"${id}\". Send one of: ${ids}.")
+    i
+}
+
+priv fn note_choice(mut g: Goal, what: str) {
+    g.done.push(what.clone())
+    while g.done.len() > MOST_CHOICES { let _ = try g.done.remove(0) }
+}
+
+/// Turns a card down, or with `"back":true` takes that back.
+priv fn pass(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "goal item back")?
+    let g = goal_in(ask, p)?
+    let i = card_in(ask, g)?
+    let back = flag_in(ask, "back")? ?? false
+    let id = g.cards[i].id.clone()
+    if g.cards[i].passed == !back { fail stop(SAME) }
+    g.cards[i].passed = !back
+    note_choice(mut g, "${if back { "took back" } else { "passed" }} ${id}")
+    let v = feature.Values.new()
+    v.text("goal", g.id)
+    v.text("item", id)
+    step(if back { "Take back a card" } else { "Pass on a card" }, keep_text(p, "${GOAL}${g.id}", goal_json(g), ("", "")), v)?
+}
+
+/// What a card plays: from where in its file, and how long.
+@derive(Copy)
+priv struct Part { from: tempo.Time, long: tempo.Time, after: tempo.Time, whole: Option<tempo.Time> }
+
+priv fn part_of(g: Goal, c: Card, grid: tempo.Grid) -> Part {
+    let range = if c.to is .Some(to) { .Some(to - (c.from ?? 0.0)) } else { Option<f64>.None }
+    let seconds = g.duration ?? range ?? IMAGE_SECONDS
+    let from = tempo.Time.seconds(c.from ?? 0.0)
+    let long = grid.nearest(tempo.Time.seconds(seconds))
+    if c.length is .Some(x) {
+        let whole = tempo.Time.seconds(x)
+        long = long.min(whole.sub(from)).max(grid.frame())
+        return Part { from, long, after: whole.sub(from).sub(long).max(tempo.Time.ZERO), whole: .Some(whole) }
+    }
+    Part { from, long: long.max(grid.frame()), after: tempo.Time.ZERO, whole: .None }
+}
+
+priv fn content_of(c: Card) -> project.Content {
+    match c.kind { "image" => .Image(c.media.clone()), "audio" => .Sound(c.media.clone()), _ => .Video(c.media.clone()) }
+}
+
+/// Puts a card on the timeline at the place of its goal. A pick before it for the same goal goes, but its clip stays:
+/// the same id, start, track and look, with the other file.
+priv fn pick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "goal item")?
+    let g = goal_in(ask, p)?
+    let i = card_in(ask, g)?
+    let card = g.cards[i].clone()
+    let s = p.scene(g.scene) ?? fail stop("The scene of this goal is gone. Send review.offer again with another \"scene\".")
+    let how = how_of(ask, p)?
+    let grid = p.settings.fps.grid()
+    let part = part_of(g, card, grid)
+    let was = if g.clip.is_empty() { Option<project.Clip>.None } else if s.clip(g.clip) is .Some(c) { .Some(c.to_owned()) } else { .None }
+    let key = "${GOAL}${g.id}"
+    let data: Vec<project.Param> = []
+    let edits: Vec<project.Edit> = []
+    let rest = s.to_owned()
+    let new = project.Clip { id: "candidate-${g.id}", content: content_of(card), start: grid.nearest(tempo.Time.seconds(g.start)), agent_id: .Some("candidate-${g.id}") }
+    let on = g.track.clone()
+    if was is .Some(old) {
+        if is_shut(s, old) { fail stop("The clip \"${old.id}\" is locked, and only a person unlocks it.") }
+        if old.media() == .Some(card.media) && old.trim_start == part.from && g.picked == card.id { fail stop(SAME) }
+        if (old.content.kind() == "audio") == (card.kind == "audio") {
+            new = old.clone()
+            new.content = content_of(card)
+            // It is another recording: a ramp or a taken-out part of the old one means nothing in it.
+            new.retime = .None
+            set_part(mut new, card, part, room_after(s, old))
+            note_picked(mut g, card, new.id)
+            new.params.set(key, .Json(goal_json(g)))
+            edits.push(.In { scene: s.id.clone(), edit: .ReplaceClip { id: old.id.clone(), clip: Box.new(move new) } })
+            let v = feature.Values.new()
+            v.text("clip", g.clip)
+            return step("Pick a file", edits, v)?
+        }
+        // A sound can't be where a picture was: it goes on a track of its kind, at the same time.
+        new.start = old.start
+        on = ""
+        data = take_out(mut rest, old.id)
+        edits.push(project.Edit.remove_clip(s.id, old.id))
+    } else if !g.replaces.is_empty() {
+        if s.clip(g.replaces) is .Some(c) {
+            if is_shut(s, c) { fail stop("The clip \"${c.id}\" is locked, and only a person unlocks it.") }
+            data = take_out(mut rest, g.replaces)
+            edits.push(project.Edit.remove_clip(s.id, g.replaces))
+        }
+    }
+    set_part(mut new, card, part, .None)
+    // What the clip that goes kept for others goes along.
+    for e in data { if e.key.starts_with("review.") { new.params.set(e.key, e.value.clone()) } }
+    let start = new.start
+    let added = placed(rest, how, new, on, start)?
+    let id = timeline.new_clips(added)[0].clone()
+    edits.append_move(added)
+    note_picked(mut g, card, id)
+    let json = goal_json(g)
+    let held = kept(p, key)
+    let gone = if held is .Some(k) { rest.clip(k.clip).is_none() && k.scene == s.id } else { true }
+    if gone { edits.push(project.Edit.set_param(s.id, id, key, .Some(.Json(json)))) } else { edits.append_move(keep_text(p, key, json, ("", ""))) }
+    let v = feature.Values.new()
+    v.text("clip", id)
+    step("Pick a file", edits, v)?
+}
+
+priv fn note_picked(mut g: Goal, card: Card, clip: str) {
+    g.clip = clip.clone()
+    g.picked = card.id.clone()
+    if g.cards.find_index({ c => c.id == card.id }) is .Some(i) { g.cards[i].passed = false }
+    note_choice(mut g, "picked ${card.id}")
+}
+
+priv fn is_shut(s: project.Scene, c: project.Clip) -> bool {
+    if c.locked { return true }
+    let at = s.find_clip(c.id) ?? return false
+    if s.track_at(at.track) is .Some(t) { t.locked } else { false }
+}
+
+/// Up to where a clip can play on its track: the start of the next one.
+priv fn room_after(s: project.Scene, c: project.Clip) -> Option<tempo.Time> {
+    let at = s.find_clip(c.id) ?? return .None
+    let t = s.track_at(at.track) ?? return .None
+    let next: Option<tempo.Time> = .None
+    for other in t.clips { if other.id != c.id && other.start >= c.end() { next = .Some((next ?? other.start).min(other.start)) } }
+    next
+}
+
+/// What a clip shows of the file of a card.
+priv fn set_part(mut c: project.Clip, card: Card, part: Part, room: Option<tempo.Time>) {
+    c.name = card.title.clone()
+    let long = part.long
+    if room is .Some(next) { if next > c.start { long = long.min(next.sub(c.start)) } }
+    c.duration = long
+    if card.kind == "image" {
+        c.trim_start = tempo.Time.ZERO
+        c.trim_end = tempo.Time.ZERO
+        c.source_duration = .None
+        return
+    }
+    c.trim_start = part.from
+    c.trim_end = part.after.add(part.long.sub(long))
+    c.source_duration = part.whole
+}
+
+/// Takes a clip out of a scene, and answers its settings.
+priv fn take_out(mut s: project.Scene, id: str) -> Vec<project.Param> {
+    let data: Vec<project.Param> = []
+    if s.clip(id) is .Some(c) { for e in c.params.entries_view() { data.push(e.clone()) } }
+    for t in mut s.tracks.overlay { t.clips.retain({ c => c.id != id }) }
+    s.tracks.main.clips.retain({ c => c.id != id })
+    for t in mut s.tracks.audio { t.clips.retain({ c => c.id != id }) }
+    data
+}
+
+/// Puts a clip in at `start` exactly: on the track `on` where that has room, or else on the first one that has, or a
+/// new one. A track that would move it, as an empty main one does, is none for it.
+priv fn placed(s: project.Scene, how: timeline.How, c: project.Clip, on: str, start: tempo.Time) -> Vec<project.Edit> fails { Stop } {
+    let ways: Vec<timeline.Where> = []
+    if !on.is_empty() { ways.push(.On(on.clone())) }
+    ways.push(.Auto)
+    ways.push(.New(.First))
+    for to in move ways {
+        let ids = timeline.Ids.new("a")
+        let edits = timeline.add(s, how, mut ids, c.clone(), move to) catch { _why => continue }
+        if start_in(edits) == start { return edits }
+    }
+    fail stop("There is no place for this clip at ${sec(start)} s: the tracks are locked. Send review.offer with another \"start\".")
+}
+
+priv fn start_in(edits: Vec<project.Edit>) -> tempo.Time {
+    for e in edits { if e is .In { edit: .InsertClip { clip, .. }, .. } { return clip.view().start } }
+    tempo.Time.LEAST
+}

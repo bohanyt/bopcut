@@ -1,0 +1,126 @@
+/// Notes, their answers, and edits that wait for the person.
+namespace review
+
+test "an agent leaves a note, the person answers, and the agent resolves it" {
+    let c = studio()
+    let before = project.save(c.project)
+    assert send(mut c, "note", r#"{"text":"Is this pause meant?","start":2.5,"end":3,"now":"2026-01-02T03:04:05.000Z"}"#) == r#"ok {"note":"n1"}"#
+    assert send(mut c, "answer", r#"{"note":"n1","text":"Yes, keep it","person":true}"#) == r#"ok {"note":"n1"}"#
+    assert send(mut c, "notes", "{}") == "{\"notes\":1}\nn1 at 2.5-3 by the agent: \"Is this pause meant?\" / person: Yes, keep it"
+    assert send(mut c, "delete", r#"{"note":"n1"}"#) == "The person answered the note \"n1\", so it stays. Send review.answer or review.resolve."
+    assert send(mut c, "resolve", r#"{"note":"n1"}"#) == r#"ok {"note":"n1"}"#
+    assert told(send(mut c, "notes", "{}")) == "No open notes."
+    assert told(send(mut c, "notes", r#"{"all":true}"#)).ends_with("Done.")
+    assert send(mut c, "resolve", r#"{"note":"n1"}"#) == "The note \"n1\" is done already."
+    assert send(mut c, "resolve", r#"{"note":"n1","resolved":false}"#) == r#"ok {"note":"n1"}"#
+    let n = c.project.scenes[0].notes[0].clone()
+    assert n.created_at == .Some("2026-01-02T03:04:05.000Z") && n.replies.len() == 1 && n.replies[0].id == "r1"
+    assert undone(mut c) == before
+}
+
+test "a person asks for a look at a clip or a moment" {
+    let c = studio()
+    assert send(mut c, "note", r#"{"clip":"b","person":true}"#) == r#"ok {"note":"n1"}"#
+    assert told(send(mut c, "notes", "{}")) == "n1 at 2-6 by the person: \"Please look at this part.\" Clips: b."
+    // The note that is there already is the answer, and nothing changes.
+    assert send(mut c, "note", r#"{"start":2,"person":true}"#) == r#"{"note":"n1","there":true}"#
+    // After the end it is the last frame.
+    assert send(mut c, "note", r#"{"start":99,"person":true}"#) == r#"ok {"note":"n2"}"#
+    assert sec(c.project.scenes[0].notes[1].time) == "5.967"
+    // What the person wrote is theirs.
+    assert send(mut c, "delete", r#"{"note":"n1"}"#) == "The note \"n1\" is the person's, and stays. Send review.answer or review.resolve."
+    assert send(mut c, "delete", r#"{"note":"n1","person":true}"#) == r#"ok {"note":"n1"}"#
+}
+
+test "a plain bookmark becomes the request, and keeps its colour" {
+    let c = studio()
+    let ids = timeline.Ids.new("mark")
+    assert act(mut c, timeline.add_note(c.project.scenes[0], mut ids, project.Note { time: at(1.0), color: .Some("#ff0000") }))
+    assert told(send(mut c, "notes", "{}")) == "No open notes."
+    assert send(mut c, "note", r#"{"text":"mine","start":1}"#).starts_with("There is a note at 1 s already: \"mark1\".")
+    assert send(mut c, "note", r#"{"start":1,"text":"Louder","person":true}"#) == r#"ok {"note":"mark1"}"#
+    let n = c.project.scenes[0].notes[0].clone()
+    assert c.project.scenes[0].notes.len() == 1 && n.color == .Some("#ff0000") && n.text == .Some("Louder") && n.author == .Some("user")
+}
+
+test "the newest note is first, and one that may no longer apply says why" {
+    let c = studio()
+    assert send(mut c, "note", r#"{"text":"old","start":1,"clip":"a","person":true,"now":"2026-01-01T00:00:00.000Z"}"#).starts_with("ok")
+    assert send(mut c, "note", r#"{"text":"new","start":3,"person":true,"now":"2026-01-02T00:00:00.000Z"}"#).starts_with("ok")
+    assert told(send(mut c, "notes", "{}")) == "n2 at 3 by the person: \"new\"\nn1 at 1 by the person: \"old\" Clips: a."
+    assert told(send(mut c, "notes", r#"{"media":[{"id":"rec","made":"2026-01-01T12:00:00.000Z"}]}"#)).ends_with("Outdated: a file there is newer than it. Ask before you act on it.")
+    assert act(mut c, [project.Edit.remove_clip("s", "a"), project.Edit.remove_clip("s", "b")])
+    let said = told(send(mut c, "notes", "{}"))
+    assert said.contains("\"new\" Outdated: nothing plays there.") && said.contains("Clips: a. Outdated: a clip of it is gone.")
+}
+
+test "a note about a part of the picture names what shows there, the topmost first" {
+    let c = studio()
+    assert send(mut c, "note", r#"{"text":"This","start":1,"person":true,"area":{"x":0.4,"y":0.4,"width":0.2,"height":0.2}}"#).starts_with("ok")
+    assert send(mut c, "note", r#"{"text":"That","start":1.2,"person":true,"area":{"x":0,"y":0,"width":0.1,"height":0.1}}"#).starts_with("ok")
+    let said = told(send(mut c, "notes", "{}"))
+    assert said.contains("\"This\" A part of the picture, with hook, a.") && said.contains("\"That\" A part of the picture, with a.")
+    assert send(mut c, "note", r#"{"text":"x","start":2,"area":{"x":0.9,"y":0,"width":0.5,"height":0.1}}"#).starts_with("\"area\" is a part of the picture in shares of it")
+}
+
+test "a note in a compound clip is found, and says where it is" {
+    let c = studio()
+    let inner = project.Scene { id: "in", kind: .Some("compound"), tracks: project.Tracks { main: project.Track { id: "x", kind: .Video, clips: [part("deep", 0.0, 2.0, 0.0)] } }, notes: [project.Note { time: at(1.0), id: .Some("n1"), key: "n1", text: .Some("in here"), author: .Some("user") }] }
+    assert act(mut c, [.InsertScene { scene: Box.new(move inner), before: .None }])
+    assert told(send(mut c, "notes", "{}")) == "n1 at 1 in scene in by the person: \"in here\""
+    // The next id is new in the whole project.
+    assert send(mut c, "note", r#"{"text":"x","start":1}"#) == r#"ok {"note":"n2"}"#
+    assert send(mut c, "resolve", r#"{"note":"n1"}"#) == r#"ok {"note":"n1"}"#
+}
+
+test "a staged edit holds its clips until the person keeps it" {
+    let c = studio()
+    // Without clips and without an end: both sides of the cut at 2 s.
+    assert send(mut c, "note", r#"{"text":"Cut the pause","start":2,"review":true}"#) == r#"ok {"note":"n1","holds":"a,b"}"#
+    assert send(mut c, "held", "{}") == "{\"notes\":1}\nn1 at 2: \"Cut the pause\" holds a, b"
+    assert send(mut c, "held", r#"{"clip":"a"}"#) == "{\"held\":true}\n\"a\" is staged for the person's review (note n1) until they keep or reject it. Leave it as it is."
+    assert send(mut c, "held", r#"{"clip":"hook"}"#).starts_with(r#"{"held":false}"#)
+    // Until then only an answer.
+    let waits = "The person keeps or rejects the note \"n1\", which stages an edit. Until then send review.answer to say something about it."
+    assert send(mut c, "resolve", r#"{"note":"n1"}"#) == waits && send(mut c, "delete", r#"{"note":"n1"}"#) == waits
+    assert send(mut c, "answer", r#"{"note":"n1","text":"I can undo it"}"#).starts_with("ok")
+    assert send(mut c, "keep", r#"{"note":"n1"}"#) == "Only the person keeps or rejects an edit. Send it with \"person\":true when they told you so."
+    assert send(mut c, "keep", r#"{"note":"n1","person":true}"#) == r#"ok {"note":"n1"}"#
+    let n = c.project.scenes[0].notes[0].clone()
+    assert n.resolved && n.review == .Some("kept") && told(send(mut c, "held", "{}")) == "Nothing waits for the person."
+    assert send(mut c, "reject", r#"{"note":"n1","person":true}"#) == "The note \"n1\" was answered already: kept."
+    // Opened again it is a note like any other, and stays kept.
+    assert send(mut c, "resolve", r#"{"note":"n1","resolved":false}"#).starts_with("ok") && c.project.scenes[0].notes[0].review == .Some("kept")
+}
+
+test "a rejected edit is for the agent to take back, or the editor did it" {
+    let c = studio()
+    assert send(mut c, "note", r#"{"text":"B-roll","start":3,"end":5,"review":true}"#) == r#"ok {"note":"n1","holds":"b"}"#
+    assert send(mut c, "reject", r#"{"note":"n1","person":true}"#) == r#"ok {"note":"n1","undo":"b"}"#
+    assert told(send(mut c, "notes", "{}")).ends_with("Rejected: take that edit back, then send review.resolve.")
+    // Until the agent did, the person can only change their mind.
+    assert send(mut c, "resolve", r#"{"note":"n1","person":true}"#).ends_with("Send review.keep to keep it after all.") && send(mut c, "delete", r#"{"note":"n1","person":true}"#).ends_with("Send review.keep to keep it after all.")
+    assert send(mut c, "resolve", r#"{"note":"n1"}"#).starts_with("ok") && c.project.scenes[0].notes[0].review == .Some("rejected")
+    // Opened again: that edit is gone, so it asks for nothing any more.
+    assert send(mut c, "resolve", r#"{"note":"n1","resolved":false}"#).starts_with("ok") && c.project.scenes[0].notes[0].review == .None
+    assert send(mut c, "note", r#"{"text":"Zoom","clip":"a","review":true}"#) == r#"ok {"note":"n2","holds":"a"}"#
+    assert send(mut c, "reject", r#"{"note":"n2","person":true,"undone":true}"#) == r#"ok {"note":"n2"}"# && c.project.scenes[0].notes[1].resolved
+    assert send(mut c, "note", r#"{"text":"Third","start":4,"review":true}"#).starts_with("ok") && send(mut c, "reject", r#"{"note":"n3","person":true}"#).starts_with("ok")
+    assert send(mut c, "keep", r#"{"note":"n3","person":true}"#).starts_with("ok") && c.project.scenes[0].notes[2].review == .Some("kept")
+}
+
+test "refusals of a note say what to send" {
+    let c = studio()
+    assert send(mut c, "note", r#"{"start":1}"#) == "Send \"text\" with what the person should read."
+    assert send(mut c, "note", r#"{"text":"x"}"#).starts_with("\"start\" is missing")
+    assert send(mut c, "note", r#"{"text":"x","start":9}"#) == "The timeline ends at 6 s. Send a \"start\" before that."
+    assert send(mut c, "note", r#"{"text":"x","start":2,"end":1}"#).starts_with("\"end\" comes after \"start\"") && send(mut c, "note", r#"{"text":"x","start":-1}"#).contains("0 or later")
+    assert send(mut c, "note", r#"{"text":"x","clip":"zz"}"#) == "There is no clip \"zz\". Send one of: hook, a, b."
+    assert send(mut c, "note", r#"{"text":"x","start":1,"review":true,"person":true}"#).starts_with("Only an agent stages an edit")
+    assert send(mut c, "note", r#"{"text":"x","start":1,"at":2}"#) == "\"at\" means nothing here. Send one of: text, start, end, clip, clips, area, review."
+    assert send(mut c, "answer", r#"{"note":"n9","text":"x"}"#) == "There is no note \"n9\": there are no notes. Send review.note to leave one."
+    assert send(mut c, "note", r#"{"text":"x","start":1}"#).starts_with("ok")
+    assert send(mut c, "answer", r#"{"note":"n9","text":"x"}"#) == "There is no note \"n9\". Send one of: n1." && send(mut c, "answer", r#"{"note":"n1"}"#) == "Send \"text\" with the answer."
+    assert send(mut c, "keep", r#"{"note":"n1","person":true}"#) == "The note \"n1\" stages no edit. Send review.resolve when it is done."
+    assert send(mut c, "notes", r#"{"scene":"zz"}"#) == NO_SCENE && send(mut c, "resolve", "{}").starts_with("\"note\" is missing.")
+}

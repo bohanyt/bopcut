@@ -1,0 +1,129 @@
+/// Files and moments to choose from, and that no message stops the module.
+namespace review
+
+priv const JUMP: str = r#"{"goal":"jump","label":"The jump","start":3,"items":[{"media":"m1","title":"Wide","from":12,"to":15,"length":30,"why":"shows the gap"},{"media":"m2","title":"Close","kind":"image"},{"media":"m3","title":"Hit","kind":"audio","from":1,"to":2}]}"#
+
+test "a pick goes to its place, and another one takes the place of it" {
+    let c = studio()
+    let before = project.save(c.project)
+    assert send(mut c, "offer", JUMP) == r#"ok {"goal":"jump","items":["1","2","3"]}"#
+    assert told(send(mut c, "offers", "{}")) == "jump at 3: \"The jump\"\n  1 video m1 12-15: Wide (shows the gap)\n  2 image m2: Close\n  3 audio m3 1-2: Hit"
+    assert send(mut c, "pick", r#"{"goal":"jump","item":1}"#) == r#"ok {"clip":"candidate-jump"}"#
+    assert clips(c.project).contains("candidate-jump video m1 3-6 from 12")
+    let placed = c.project.scenes[0].clip("candidate-jump") is .Some(x) && x.trim_end == at(15.0) && x.source_duration == .Some(at(30.0)) && x.name == "Wide"
+    assert placed
+    // The person moves it and changes its look. Another pick keeps both.
+    assert act(mut c, [project.Edit.set_clip("s", "candidate-jump", .Start(at(1.0))), project.Edit.set_param("s", "candidate-jump", "opacity", .Some(.Number(0.5)))])
+    assert send(mut c, "pick", r#"{"goal":"jump","item":"2"}"#) == r#"ok {"clip":"candidate-jump"}"#
+    assert clips(c.project).contains("candidate-jump image m2 1-6 from 0")
+    let kept_look = c.project.scenes[0].clip("candidate-jump") is .Some(x) && x.params.number("opacity") == .Some(0.5) && x.source_duration.is_none()
+    assert kept_look
+    // A sound is on a track of its kind.
+    assert send(mut c, "pick", r#"{"goal":"jump","item":"3"}"#) == r#"ok {"clip":"candidate-jump"}"# && clips(c.project).ends_with("candidate-jump audio m3 1-2 from 1")
+    assert told(send(mut c, "offers", r#"{"goal":"jump"}"#)).ends_with("  the person: picked 1, picked 2, picked 3")
+    assert send(mut c, "pick", r#"{"goal":"jump","item":"3"}"#) == SAME
+    // Each pick is one step.
+    assert undo(mut c) && clips(c.project).contains("candidate-jump image m2 1-6")
+    assert undone(mut c) == before
+}
+
+test "a pick takes the place of a placeholder, in one step, and stops where the next clip is" {
+    let c = studio()
+    assert send(mut c, "offer", r#"{"goal":"g","start":0,"duration":1.5,"replaces":"hook","items":[{"media":"m1","title":"One","from":5,"length":30}]}"#).starts_with("ok")
+    // What the goal keeps is on the placeholder, and goes along.
+    assert send(mut c, "pick", r#"{"goal":"g","item":"1"}"#).starts_with("ok") && !clips(c.project).contains("hook") && clips(c.project).contains("candidate-g video m1 0-1.5 from 5")
+    assert told(send(mut c, "offers", "{}")).contains("picked 1 as candidate-g")
+    let track = (c.project.scenes[0].track_of("candidate-g") ?? "").to_owned()
+    assert act(mut c, [project.Edit.insert_clip("s", track, of("next", .Image("i"), 2.0, 1.0), .None)])
+    assert send(mut c, "offer", r#"{"goal":"g","start":0,"items":[{"media":"m2","title":"Long","from":0,"to":9}]}"#) == r#"ok {"goal":"g","items":["2"]}"#
+    assert send(mut c, "pick", r#"{"goal":"g","item":"2"}"#).starts_with("ok") && clips(c.project).contains("candidate-g video m2 0-2 from 0")
+}
+
+test "files proposed again keep what the person said about them" {
+    let c = studio()
+    assert send(mut c, "offer", JUMP).starts_with("ok") && send(mut c, "pass", r#"{"goal":"jump","item":"1"}"#) == r#"ok {"goal":"jump","item":"1"}"#
+    // The same part of the same file is the same card, twice the same is one, and a new one gets a new number.
+    assert send(mut c, "offer", r#"{"goal":"jump","start":3,"items":[{"media":"m9","title":"New","to":2},{"media":"m1","title":"Again","from":12,"to":15},{"media":"m1","title":"Twice","from":12,"to":15}]}"#) == r#"ok {"goal":"jump","items":["4","1"]}"#
+    assert told(send(mut c, "offers", "{}")).contains("  1 video m1 12-15: Again, passed\n  the person: passed 1")
+    assert send(mut c, "pass", r#"{"goal":"jump","item":"1"}"#) == SAME && send(mut c, "pass", r#"{"goal":"jump","item":"1","back":true}"#).starts_with("ok")
+}
+
+test "what is kept on a clip that is cut stays once" {
+    let c = studio()
+    assert send(mut c, "offer", r#"{"goal":"g","start":0,"replaces":"b","items":[{"media":"m1","title":"One","to":1}]}"#).starts_with("ok")
+    let ids = timeline.Ids.new("x")
+    let how = timeline.How { fps: tempo.Rate.AT_30 }
+    assert act(mut c, timeline.split(c.project.scenes[0], how, mut ids, ["b"], at(4.0), .Both) catch { _why => return assert false })
+    assert send(mut c, "pass", r#"{"goal":"g","item":"1"}"#).starts_with("ok")
+    let count: u64 = 0
+    for x in c.project.scenes[0].tracks.main.clips { if x.params.get_view("review.goal.g").is_some() { count += 1 } }
+    assert count == 1 && told(send(mut c, "offers", "{}")).contains("One, passed")
+}
+
+test "refusals of an offer say what to send" {
+    let c = studio()
+    assert send(mut c, "offer", r#"{"goal":"a b","start":1}"#) == "\"goal\" is a short name without spaces, as {\"goal\":\"intro\"}." && send(mut c, "offer", r#"{"goal":"g"}"#).starts_with("\"start\" is missing")
+    assert send(mut c, "offer", r#"{"goal":"g","start":1,"items":[]}"#).starts_with("\"items\" is a list of 1 to 6 files")
+    assert send(mut c, "offer", r#"{"goal":"g","start":1,"items":[{"title":"x"}]}"#) == "items[1]: \"media\" is missing, the id of a file."
+    assert send(mut c, "offer", r#"{"goal":"g","start":1,"items":[{"media":"m","from":2}]}"#) == "items[1]: pass \"to\", where the part ends in the file, or \"duration\" for all of them."
+    assert send(mut c, "offer", r#"{"goal":"g","start":1,"items":[{"media":"m","from":2,"to":1}]}"#).contains("\"to\" comes after \"from\"") && send(mut c, "offer", r#"{"goal":"g","start":1,"items":[{"media":"m","kind":"image","from":2}]}"#).contains("an image has no")
+    assert send(mut c, "pick", r#"{"goal":"g","item":"1"}"#) == "There is no goal \"g\": no files are offered. Send review.offer first."
+    assert send(mut c, "offer", JUMP).starts_with("ok")
+    assert send(mut c, "pick", r#"{"goal":"g","item":"1"}"#) == "There is no goal \"g\". Send one of: jump." && send(mut c, "pick", r#"{"goal":"jump","item":"7"}"#) == "The goal \"jump\" has no item \"7\". Send one of: 1, 2, 3."
+    let empty = project.Client.alone(project.Project { metadata: project.Metadata { id: "p" }, settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.DEFAULT_CANVAS }, scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: project.Track { id: "m", kind: .Video } } }] })
+    assert send(mut empty, "offer", JUMP) == "The project has no clip yet, and this is kept on one. Send agent.place with a clip first."
+}
+
+test "moments are proposed, kept, rejected and used, and are not proposed twice" {
+    let c = studio()
+    assert send(mut c, "propose", r#"{"clip":"a","items":[{"title":"The door","start":5,"end":15,"why":"it opens"},{"title":"The fall","start":30,"end":99}]}"#) == r#"ok {"moments":["m1","m2"]}"#
+    // The end of the recording is the end of a moment.
+    assert send(mut c, "moments", "{}") == "{\"moments\":2,\"waiting\":2}\nm1 5-15 waiting: The door (it opens)\nm2 30-60 waiting: The fall"
+    assert send(mut c, "mark", r#"{"moment":"m1","as":"rejected"}"#) == r#"ok {"moment":"m1","as":"rejected"}"#
+    // Those that wait make room. The one the person rejected is the same with 80 % of it in common.
+    assert send(mut c, "propose", r#"{"media":"rec","items":[{"title":"Door again","start":6,"end":15},{"title":"The end","start":50,"end":58}]}"#) == r#"ok {"moments":["m3"],"repeated":1}"#
+    assert send(mut c, "propose", r#"{"media":"rec","items":[{"title":"Door again","start":6,"end":15}]}"#).starts_with("The person saw these moments before.")
+    // The person keeps one of their own, and then with other ends.
+    assert send(mut c, "propose", r#"{"media":"rec","person":true,"items":[{"title":"  Mine ","start":20,"end":30}]}"#) == r#"ok {"moments":["m4"]}"# && send(mut c, "propose", r#"{"media":"rec","person":true,"items":[{"title":"Mine","start":20,"end":31}]}"#) == r#"ok {"moments":["m4"]}"#
+    assert told(send(mut c, "moments", r#"{"media":"rec"}"#)) == "m1 5-15 rejected: The door (it opens)\nm4 20-31 kept: Mine\nm3 50-58 waiting: The end"
+    assert send(mut c, "use", r#"{"moment":"m3","end":55}"#).starts_with(r#"ok {"clip":""#) && clips(c.project).contains("video rec 6-11 from 50")
+    assert told(send(mut c, "moments", "{}")).ends_with("m3 50-58 added 50-55: The end")
+    assert send(mut c, "mark", r#"{"moment":"m3","as":"gone"}"#).starts_with("Only a passage the person kept goes.") && send(mut c, "mark", r#"{"moment":"m4","as":"gone"}"#).starts_with("ok")
+}
+
+test "refusals of moments say what to send" {
+    let c = studio()
+    assert send(mut c, "propose", r#"{"items":[]}"#) == "\"media\" is missing: the id of the recording, or \"clip\" with a clip that plays it." && send(mut c, "propose", r#"{"clip":"hook"}"#).starts_with("The clip \"hook\" plays no file.")
+    assert send(mut c, "propose", r#"{"media":"rec","items":[{"title":"x"}]}"#) == "items[1]: pass \"start\" and \"end\", in seconds of the file."
+    assert send(mut c, "propose", r#"{"media":"rec","items":[{"start":1,"end":2}]}"#) == "items[1]: pass a \"title\"." && send(mut c, "propose", r#"{"media":"rec","items":[{"title":"x","start":60,"end":70}]}"#) == "items[1]: the recording ends at 60 s."
+    assert send(mut c, "mark", r#"{"moment":"m1","as":"kept"}"#) == "There is no moment \"m1\". Send review.moments to see them." && told(send(mut c, "moments", "{}")) == "No moments. Send review.propose with some."
+    assert send(mut c, "propose", r#"{"media":"rec","items":[{"title":"x","start":1,"end":2}]}"#).starts_with("ok") && send(mut c, "mark", r#"{"moment":"m1"}"#) == "\"as\" is one of: kept, rejected, waiting, gone."
+}
+
+test "no message stops the module, whatever is in it" {
+    let lines = [
+        "{}", "[]", "7", r#"{"text":"x","start":1e300}"#, r#"{"text":"x","start":-1e300,"end":1e300}"#, r#"{"text":"x","start":0,"end":1e300,"review":true}"#, r#"{"note":7,"text":"x"}"#, r#"{"note":"n1","text":"é","person":true}"#,
+        r#"{"note":"n1","person":true}"#, r#"{"scene":7}"#, r#"{"clip":"a","text":"x","person":true}"#, r#"{"clips":[1]}"#, r#"{"text":"x","start":1,"area":{"x":1e300,"y":0,"width":1,"height":1}}"#, r#"{"text":"x","start":1.5,"area":{"x":0,"y":0,"width":1e-300,"height":1}}"#,
+        r#"{"versions":[{"id":"é","at":"é"}],"since":"é"}"#, r#"{"versions":[7]}"#, r#"{"limit":1e300}"#, r#"{"person":true}"#, r#"{"kind":"saved","label":"\n"}"#,
+        r#"{"goal":"g","start":1e300,"items":[{"media":"m","to":1}]}"#, r#"{"goal":"g","start":999999,"duration":1e-9,"items":[{"media":"m","from":1e300}]}"#, r#"{"goal":"g","start":2,"duration":999999,"items":[{"media":"m","from":3,"length":4}]}"#, r#"{"goal":"g","item":"1"}"#, r#"{"goal":"g","item":1e300}"#,
+        r#"{"media":"rec","items":[{"title":"é","start":1e300,"end":1e301}]}"#, r#"{"media":"rec","items":[{"title":"é","start":0,"end":1e-300}]}"#, r#"{"moment":"m1"}"#, r#"{"moment":"m1","at":1e300}"#, r#"{"moment":"m1","as":"rejected"}"#,
+    ]
+    let names = ["note", "notes", "answer", "resolve", "delete", "held", "keep", "reject", "version", "versions", "restore", "compare", "away", "since", "offer", "offers", "pick", "pass", "propose", "moments", "mark", "use", "nothing"]
+    let count: u64 = 0
+    let c = studio()
+    // Data a damaged file can have.
+    assert act(mut c, [project.Edit.set_param("s", "a", "review.goal.odd", .Some(.Json("[1]"))), project.Edit.set_param("s", "a", "review.moments.odd", .Some(.Json("{\"a\":[]}"))), project.Edit.set_param("s", "b", "review.moments.rec", .Some(.Text("no")))])
+    let text = project.save(c.project)
+    for name in names {
+        for line in lines {
+            for body in ["", "[1", "{\"from\":{},\"to\":7}"] {
+                let said = send_with(mut c, name, line, body)
+                // A refusal is one line.
+                if !said.starts_with("{") && !said.starts_with("ok") { assert !said.is_empty() && !said.contains("\n") && !said.starts_with("project:") }
+                count += 1
+            }
+        }
+    }
+    assert count == names.len() * lines.len() * 3
+    assert undone(mut c).len() > 0 && !text.is_empty()
+}
