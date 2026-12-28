@@ -268,7 +268,8 @@ for (const slope of [12, 24, 48]) {
 	const dry = [40, 75, 100].map((revMix) => click(room({ revMix, revPreDelay: 100 }), 0.01)[0]);
 	check("the sound stays whole up to half of mix", Math.abs(dry[0] - 1) + Math.abs(dry[1] - 0.5) + Math.abs(dry[2]) < 1e-9, dry.join(" "));
 	const first = { revOn: true, revMix: 60, revDecay: 1.2 };
-	const low = make(1, sine(220, 0.4));
+	// It comes in softly: the corner of a tone that starts at once would still ring in the room.
+	const low = make(1, (i) => Math.min(1, i / 9600) ** 2 * sine(220, 0.4)(i));
 	for (const more of [{ revType: "hall" }, { revType: "plate", revSize: 0 }, { revSize: 100 }, { revPreDelay: 150 }, { revDecay: 10 }, { revDecay: 0.2 }, { revMix: 10 }, { revTone: 100 }, { revOn: false }])
 		within(`no click with ${JSON.stringify(more)}`, bend(through(first, low, { then: [[0.5, { ...first, ...more }]] }), RATE / 2), 0, 0.002);
 	const long = make(2, noise(0.2));
