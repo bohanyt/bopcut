@@ -39,7 +39,7 @@ pub fn NoKey.message(why: NoKey) -> str {
     }
 }
 
-priv fn bind(tool: str, keys: Vec<str>) -> Bind { Bind { tool: tool.clone(), keys } }
+priv fn bind(tool: str, keys: Vec<str>) -> Bind { Bind { tool: tool.clone(), keys: keys.clone() } }
 
 /// Every tool that can have a key, with its keys in the own style, in the order of the list of shortcuts.
 pub fn own_keys() -> Vec<Bind> {
