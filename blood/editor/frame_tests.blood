@@ -34,6 +34,19 @@ test "a place nobody fills shows its name, and the tabs of the bin change it" {
     p.says("tabs", "2")
     let then = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert room(then, "tabs")[2].side == "open" && room(then, "bin")[0].label == "Text"
+    // The same tab is open in a style that has one more.
+    p.says("tabs", "5")
+    p.tell(kept("capcut", "en"))
+    let cap = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert room(cap, "bin")[0].label == "Setup" && room(cap, "tabs")[6].side == "open"
+    // Transitions are with the effects in the own style, and open again in this one.
+    p.says("tabs", "5")
+    p.tell(kept("bopcut", "en"))
+    let own = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert room(own, "bin")[0].label == "Effects"
+    p.tell(kept("capcut", "en"))
+    let again = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert room(again, "bin")[0].label == "Transitions"
 }
 
 test "every style keeps the frame inside the window, at two sizes" {

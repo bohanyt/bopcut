@@ -19,7 +19,6 @@ pub fn Editor.settle_in(mut s: Editor, move set: shell.Settings) {
     s.theme = Theme.of(s.style)
     s.words = shell.words_of(set.tongue, set.kind)
     s.binds = shell.keys_of(set.kind, set.changes)
-    if s.tab >= shell.tabs_in(set.kind, .Bin).len() { s.tab = 0 }
     s.settings = move set
     // The rows of the tracks have the heights of the theme.
     s.stale = true
@@ -43,10 +42,11 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
     let w = s.places_w()
     if w.bin > 0.0 || s.bin_beside() > 0.0 {
         let tabs = shell.tabs_in(s.settings.kind, .Bin)
+        let now = shell.open_tab(tabs, s.tab)
         let parts: Vec<Part> = []
-        for i in 0..tabs.len() { parts.push(Part { kind: "tab", key: "$i", label: s.t(tabs[i].name), side: if i == s.tab { "open" } else { "" }, on: true }) }
+        for i in 0..tabs.len() { parts.push(Part { kind: "tab", key: "$i", label: s.t(tabs[i].name), side: if i == now { "open" } else { "" }, on: true }) }
         out.push(Room { slot: TABS_SLOT, key: "tabs", name: s.t("Media"), parts })
-        let open = if s.tab < tabs.len() { s.t(tabs[s.tab].name) } else { "" }
+        let open = if now < tabs.len() { s.t(tabs[now].name) } else { "" }
         out.push(Room { slot: BIN_SLOT, key: "bin", name: open.clone(), parts: [text_part("empty", open, "empty")] })
     }
     if w.settings > 0.0 {

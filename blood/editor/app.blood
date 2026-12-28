@@ -107,7 +107,7 @@ pub struct Editor {
     /// The line of the frame that is held, the open tab of the bin, whether the list of shortcuts and the
     /// page of projects are open, and the tool that waits for its new key.
     pub held_line: Option<shell.Line> = .None
-    pub tab: u64 = 0
+    pub tab: str = "media"
     pub shortcuts: bool = false
     pub projects: bool = false
     key_for: str = ""
@@ -394,7 +394,7 @@ impl ui.App<Msg> for Editor {
             .OpenGear => s.menu = .Some(Menu { about: .Gear, x: std.num.max(s.width - s.theme.menu_w - s.theme.menu_edge, 0.0), y: s.theme.header_h })
             .OpenProject => s.menu = .Some(Menu { about: .Project, x: s.theme.menu_edge, y: s.theme.header_h })
             .CloseOverlay => s.close_overlay()
-            .OpenTab(k) => s.tab = k
+            .OpenTab(k) => { if k < shell.tabs_in(s.settings.kind, .Bin).len() { s.tab = shell.tabs_in(s.settings.kind, .Bin)[k].feature.clone() } }
             .DialogText(text) => s.dialog_text(text)
             .DialogDone => s.name_track()
             .DialogClose => s.dialog = .None

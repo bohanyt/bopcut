@@ -128,10 +128,10 @@ export default async function (page, check) {
 		await page.press("Setup", "#tabs");
 		equal(await tab.textContent("#bin"), "Setup", "the bin");
 		await page.look("last-tab");
-		await page.press("Media", "#tabs").catch(async () => {
-			await page.click(arrow.x + arrow.width / 2, arrow.y + arrow.height / 2);
-			await page.press("Media", "#tabs");
-		});
+		// At the end the arrow leads back to the first.
+		await page.click(arrow.x + arrow.width / 2, arrow.y + arrow.height / 2);
+		await page.press("Media", "#tabs");
+		equal(await tab.textContent("#bin"), "Media", "the bin after the way back");
 		await tab.setViewportSize({ width: 1700, height: 720 });
 		await page.wait(300);
 		if (await boxOf("#more-tabs")) throw Error("an arrow where every tab fits");
