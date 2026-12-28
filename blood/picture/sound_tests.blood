@@ -125,3 +125,11 @@ test "pieces of a compound clip that go on from each other are one sound" {
         assert heard(p) == "one/a two/a "
     }
 }
+
+test "a sound goes to the player with its pitch and effects, without the beats kept on its clip" {
+    let more = ",\"mediaId\":\"a\",\"params\":{\"volume\":-6,\"pitch\":2,\"sound.beats\":\"{\\\"at\\\":[0.5,1]}\",\"sound.track\":1}"
+    let p = project_of(scene_of("s", clip_of("a", "video", 0, 100, more), "", ""))?
+    let all = sounds_in(p, "s", tempo.Time.ZERO, tempo.Time { ticks: 100 }, Media {})
+    assert all.len() == 1 && all[0].settings.number("pitch") == .Some(2.0) && all[0].settings.number("sound.track") == .Some(1.0)
+    assert all[0].settings.text("sound.beats").is_none() && all[0].settings.text("volume").is_none()
+}

@@ -141,7 +141,7 @@ priv fn put_keys(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
                 put_lanes(mut new, f, move lanes)
             }
         }
-        most = most.max(kept)
+        most = std.num.max(most, kept)
         add_changes(mut edits, s.id, old, new)
     }
     v.count("keys", most)
