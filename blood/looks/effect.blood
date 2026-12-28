@@ -40,7 +40,10 @@ priv fn kind_of(name: str) -> Option<str> {
 }
 
 /// The names of an effect's message that are no settings of the effect.
-priv fn effect_words() -> Vec<str> { ["effect", "new", "on", "from", "seconds", "media"] }
+priv fn effect_words() -> Vec<str> { ["effect", "new", "on", "from", "seconds", "media", "find", "colors", "at"] }
+
+/// The color of a green screen when nobody says one and none is found.
+priv const USUAL_SCREEN: str = "#00b140"
 
 /// Puts an effect on clips, or changes the one they have. Without a clip it is a layer over a part of the timeline.
 priv fn put_effect(ask: std.json.DocNode, p: project.Project, named: Option<str>) -> feature.Reply fails { animation.Stop } {
@@ -53,6 +56,18 @@ priv fn put_effect(ask: std.json.DocNode, p: project.Project, named: Option<str>
     let edits: Vec<project.Edit> = []
     let v = feature.Values.new()
     animation.put_clips(mut v, ids)
+    let looked = animation.flag_in(ask, "find")? ?? false
+    let found = USUAL_SCREEN
+    if looked {
+        let first = s.clip(ids[0]) ?? fail animation.stop(animation.NO_SCENE)
+        need_fitting(first, "green-screen")?
+        if feature.has(ask, "color") { fail animation.stop("\"find\":true looks for the color of the background. Leave \"color\" out, or leave \"find\" out.") }
+        let small = colors_in(ask)? ?? { return key_wanted(ask, p, s, first, sent)? }
+        let behind = background_of(small)
+        if behind is .Some(b) { found = b.color.clone() }
+        v.text("color", found)
+        v.flag("found", behind.is_some())
+    }
     for id in ids {
         let old = s.clip(id) ?? continue
         let new = old.to_owned()
@@ -75,6 +90,10 @@ priv fn put_effect(ask: std.json.DocNode, p: project.Project, named: Option<str>
             let i = there ?? new.effects.len() - 1
             let kind = new.effects[i].kind.clone()
             let given = settings_sent(ask, kind)?
+            if looked {
+                if kind != "green-screen" { fail animation.stop("\"find\" looks for the background of a green screen, and this effect is ${kind}.") }
+                given.set("color", .Text(found.clone()))
+            }
             for x in given.entries_view() {
                 need_still(old, new.effects[i].id, x.key)?
                 new.effects[i].params.set(x.key, x.value.clone())
