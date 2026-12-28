@@ -85,6 +85,8 @@ export class Mix {
 	effects = new Map([["eq", equalizer]]);
 	/** For the checks: pieces that were ready too late while playing. */
 	late = 0;
+	/** The least time, in seconds, a piece was ready before it had to play: how near the mix came to a gap. */
+	lead = Infinity;
 	rate;
 	#address;
 	#sounds;
@@ -286,7 +288,9 @@ export class Mix {
 			node.connect(this.#strip(run, sound).input);
 			let when = run.base + at;
 			let skip = 0;
-			if (context.currentTime > when && !(context instanceof OfflineAudioContext)) {
+			const isLive = !(context instanceof OfflineAudioContext);
+			if (isLive) this.lead = Math.min(this.lead, when - context.currentTime);
+			if (context.currentTime > when && isLive) {
 				// It was ready too late: what is past is left out, the rest plays in time.
 				skip = context.currentTime - when + 0.005;
 				when += skip;

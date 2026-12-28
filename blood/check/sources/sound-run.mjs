@@ -76,8 +76,11 @@ try {
 	t.check(part.frames === 72000 && part.measures[0] < 3e-4, "a stretch from the middle is that stretch", `${part.frames} samples, ${part.measures[0].toExponential(1)} off`);
 
 	// Playing for real: what goes to the loudspeaker is the mix an export gets, and the clock is the sound's.
-	const live = await tab.evaluate((x) => window.check.live(x), { sounds: [{ clip: "c1", name: "clicks.wav", points: [[0, 1, 0], [4, 1, 4]] }, { ...tone([[0, 0.5, 0], [4, 0.5, 4]]), clip: "c2" }], from: 0.3, seconds: 1.6 });
-	t.check(live.worst < 1e-4 && live.compared > 40000 && live.loudest > 0.5 && live.late === 0 && live.drift < 0.005 && live.ran > 1.2, "played, it is the same samples as mixed without a loudspeaker", `${live.compared} samples compared, at most ${live.worst.toExponential(1)} apart, ${live.late} pieces late, clock ${(live.drift * 1000).toFixed(2)} ms off, ran ${live.ran.toFixed(2)} s ${live.notes.join(" ")}`);
+	// Three times, since it runs by the clock: each must be right.
+	for (let round = 0; round < 3; round++) {
+		const live = await tab.evaluate((x) => window.check.live(x), { sounds: [{ clip: "c1", name: "clicks.wav", points: [[0, 1, 0], [4, 1, 4]] }, { ...tone([[0, 0.5, 0], [4, 0.5, 4]]), clip: "c2" }], from: 0.3, seconds: 1.6 });
+		t.check(live.worst < 1e-4 && live.compared > 40000 && live.loudest > 0.5 && live.late === 0 && live.drift < 0.005 && live.ran > 1.2, "played, it is the same samples as mixed without a loudspeaker", `${live.compared} samples compared, at most ${live.worst.toExponential(1)} apart (at ${live.worstAt.toFixed(4)} s), ${live.late} pieces late, ready ${(live.lead * 1000).toFixed(0)} ms ahead at least, the start ${live.phase} samples into a block, clock ${(live.drift * 1000).toFixed(2)} ms off, ran ${live.ran.toFixed(2)} s ${live.notes.join(" ")}`);
+	}
 
 	const info = await tab.evaluate(() => window.check.describe("media", "sound.mp4"));
 	t.check(info && info.channels >= 1 && Math.abs(info.seconds - 3) < 0.1, "what the sound of a file is like", JSON.stringify(info));

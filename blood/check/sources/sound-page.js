@@ -148,18 +148,19 @@ report.live = (c) =>
 			const want = await offline(mixOf(c), c.from, c.from + c.seconds);
 			// A caught sample is the sample of the mix that many frames after the start.
 			const first = Math.round(started * RATE);
-			let [worst, compared, loudest] = [0, 0, 0];
+			let [worst, worstAt, compared, loudest] = [0, 0, 0, 0];
 			for (const block of blocks)
 				for (let i = 0; i < block.left.length; i++) {
 					const at = block.frame + i - first;
 					if (at < 0 || at >= want.left.length - RATE * 0.3) continue;
-					worst = Math.max(worst, Math.abs(block.left[i] - want.left[at]), Math.abs(block.right[i] - want.right[at]));
+					const apart = Math.max(Math.abs(block.left[i] - want.left[at]), Math.abs(block.right[i] - want.right[at]));
+					if (apart > worst) [worst, worstAt] = [apart, c.from + at / RATE];
 					loudest = Math.max(loudest, Math.abs(want.left[at]));
 					compared++;
 				}
 			// The clock of the mix against the clock of the context.
 			const drift = Math.max(...clock.filter(([, time]) => time !== null).map(([now, time]) => Math.abs(time - (c.from + Math.max(0, now - started - (context.outputLatency || 0))))));
-			const out = { worst, compared, loudest, late, drift, ran: clock.length ? clock[clock.length - 1][1] - c.from : 0, notes: mix.notes.map((n) => n.problem) };
+			const out = { worst, worstAt, lead: mix.lead, phase: first % 128, compared, loudest, late, drift, ran: clock.length ? clock[clock.length - 1][1] - c.from : 0, notes: mix.notes.map((n) => n.problem) };
 			mix.close();
 			await context.close();
 			return out;

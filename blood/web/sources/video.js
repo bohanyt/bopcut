@@ -229,11 +229,11 @@ export class Videos {
 		if (reader.badUntil !== null) {
 			// After a damaged stretch the file is read again; inside it the last good frame stays. Before it,
 			// what is decoded serves, and nothing is decoded towards the damage once more.
-			if (t >= reader.badUntil) {
+			if (t + SOON >= reader.badUntil) {
 				reader.badUntil = null;
 				return this.#restart(reader, t);
 			}
-			if (t >= reader.badFrom - EPS) return this.#answered(reader);
+			if (t + SOON >= reader.badFrom) return this.#answered(reader);
 		}
 		if (reader.seeking) return;
 		if (!have.length) {
@@ -245,7 +245,9 @@ export class Videos {
 		const first = have[0].timestamp;
 		const newest = have[have.length - 1].timestamp;
 		const isFirstOfAll = first <= file.first + EPS;
-		if (t < first - EPS && !isFirstOfAll) {
+		// The same rule as below says whether the first frame that is there has begun: else this would look up
+		// the frame before it again and again.
+		if (first > t + SOON && !isFirstOfAll) {
 			if (reader.back && first - t <= 2 * BACK) {
 				if (!reader.fetching) this.#fetchBack(reader);
 			} else if (!reader.fetching) this.#restart(reader, t);
@@ -319,7 +321,7 @@ export class Videos {
 		reader.ended = false;
 		reader.seeking = true;
 		this.stats.lookups++;
-		this.#pump(reader, t, -Infinity);
+		this.#pump(reader, t + SOON, -Infinity);
 	}
 
 	/** Decodes forward from `start`, a few frames ahead of the one that shows. Frames up to `after` are there already. */
