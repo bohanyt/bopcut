@@ -275,7 +275,7 @@ export function exportDialog(surface, view) {
 
 	async function open() {
 		if (!view.export) {
-			note(say("This browser can't export: it has no WebGPU.", "Browser ini tidak bisa mengekspor: tidak ada WebGPU."));
+			note(view.missing);
 			return;
 		}
 		if (dialog.open) return;

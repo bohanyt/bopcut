@@ -106,6 +106,29 @@ export default async function (first, check, { steps }) {
 		equal(JSON.stringify((await film()).notes), "[]", "what is not as it should be");
 	});
 
+	await check("without a graphics card the preview says so, and the export says why it is off", async () => {
+		const said = [];
+		for (const [name, prepare, words] of [
+			["no-card", () => (GPU.prototype.requestAdapter = async () => null), /graphics acceleration/],
+			["no-webgpu", () => Object.defineProperty(navigator, "gpu", { value: undefined }), /no WebGPU/],
+		]) {
+			const other = await page.another({ film: true, project: null, prepare });
+			const line = () => other.tab.evaluate(() => document.querySelector("#preview").shadowRoot.querySelector("[role=status]")?.textContent ?? "");
+			await other.until(() => document.querySelector("#preview").shadowRoot.querySelector("[role=status]"), "the line", 15000);
+			await other.look(name);
+			if (!words.test(await line())) throw Error(await line());
+			await other.press("Export", "#head");
+			await other.until((line) => document.querySelector("#note")?.textContent === line, "what the export says", 5000, await line());
+			await other.look(`${name}-export`);
+			said.push(await line());
+			await other.noErrors();
+			await other.close();
+		}
+		await tab.bringToFront();
+		equal(await tab.evaluate(() => !!document.querySelector("#preview").shadowRoot.querySelector("[role=status]")), false, "a line with a card");
+		return said.join(" / ");
+	});
+
 	await check("a text stands in it, and goes with its clip", async () => {
 		await page.seek(5000);
 		sameColor(await seen("words"), [0, 0, 255], "beside the text", 24);
