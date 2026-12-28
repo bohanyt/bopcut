@@ -108,7 +108,7 @@ test("the timeline for another program, as its package writes it, finds the file
 		const got = await agents.tool("do", { ops });
 		return got.text ?? got.why;
 	};
-	await ask({ do: "new", name: "Film", fps: 25 }, { do: "media.add", path: "take 1.mp4" }, { do: "media.add", path: "gone.mp4" }, { do: "place", media: "take-1", from: 1, duration: 2 }, { do: "place", media: "gone", duration: 1 }, { do: "text.caption", timeline: true, words: [["Harbour", 0.1, 0.4], ["rain", 0.4, 0.9]] });
+	await ask({ do: "new", name: "Film", fps: 25 }, { do: "media.add", path: "take 1.mp4" }, { do: "media.add", path: "gone.mp4" }, { do: "place", media: "take-1", from: 1, duration: 2 }, { do: "place", media: "gone", duration: 1, id: "lost" }, { do: "text.caption", timeline: true, words: [["Harbour", 0.1, 0.4], ["rain", 0.4, 0.9]] });
 	await rm(`${footage}/gone.mp4`);
 	const said = await ask({ do: "handover.write", for: "premiere" });
 	assert.match(said, /^1 handover\.write: ok .*file=.*\/film\/exports\/Film premiere\.xml/, said);
@@ -123,5 +123,5 @@ test("the timeline for another program, as its package writes it, finds the file
 	const address = decodeURIComponent(at(own, "pathurl"));
 	assert.ok(address.startsWith("file://localhost/") && address.endsWith(`${footage.replace(/^\//, "")}/take 1.mp4`), address);
 	assert.equal(at(second, "pathurl"), undefined, "a file that is gone has no place");
-	assert.match(said, /gone/, said);
+	assert.match(said, /left=\[\{"kind":"files",.*"clips":\["lost"\]/, said);
 });
