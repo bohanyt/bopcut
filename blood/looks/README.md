@@ -8,6 +8,7 @@ How things look: effects, masks, blending, and the transitions between clips. Ea
 | `looks.read` | What the clips have |
 | `looks.effect` | `effect` (a kind, or the id of one there is) and its settings, on the line or under `settings`. `new`: a second one of the kind. `on`. Without a clip: `from` and `seconds`, a layer |
 | `looks.lut`, `looks.curves`, `looks.greenscreen`, `looks.outline` | The same for one kind. `media` for a LUT; `master`, `red`, `green`, `blue` as lists of points |
+| `looks.erase` | A box over a logo, a mark or a passer-by of a video or an image. `area` `[left, top, width, height]` from 0 to 1; `fill`: `around`, `blur`, `pixelate`; `new`: one more; `effect`: which one. `follow` with `at`: it moves (below); `"follow":false`: it stands still |
 | `looks.look` | `look`: a few effects at once; `none` takes them off |
 | `looks.switch`, `looks.order` | `effect` and `on`; `effects` in the order they work in |
 | `looks.mask` | `shape` (or `mask`: an id, a shape, a place from 0) and its settings; `how`: `add`, `subtract`, `intersect`, `none`; `new`. For `freeform`: `points`, each `[x, y]` from the middle of the clip, or `[x, y, inX, inY, outX, outY]` for a curve |
@@ -21,6 +22,16 @@ A setting that has keyframes is not overwritten: the answer names the message th
 
 A transition sent to a clip that has one changes it, and what is left out stays: the kind, the length, the curve, and for the same kind its settings. When the new one can't be made, the old one stays. With `all`, a cut that can't have one is left out, and `warning` says why.
 
+## Taking a mark out
+
+The box is an effect of the kind `erase`: `x` and `y` (its middle), `width` and `height`, as shares of the whole picture of the file, before it is cropped, mirrored or turned; `fill`; and `amount`, 0 while there is nothing to cover. `picture` gives it first of all effects, and leaves it out while it is off, so whoever draws needs only these numbers:
+
+- `around`: each pixel of the box from the four pixels just outside of the box in its row and its column, 2 pixels off the edge, each weighed by one over its distance. A side that lies outside of the picture doesn't count.
+- `blur`: the picture in the box out of focus, a quarter of its shorter side wide, from pixels in the box only.
+- `pixelate`: squares of a quarter of its shorter side, from the middle of the box.
+
+For a thing that moves, `"follow":true` answers `"needs":["path"]` as `place.follow` does: `media`, `from`, `to`, `at` in seconds of the file, `x`, `y`, `width`, `height`, and `send`. The same message with `"path"`, a list of `[seconds, x, y, size]`, or `[seconds]` where it isn't seen, 30 a second at best, lets the box go along. One box has one size, the largest the thing gets, and a little more. Lost for less than 0.25 s it goes straight on. Lost within 4% of the edge on its way out, it goes on as fast as before, is off while it is out, and comes in the same way. Lost inside, it stays where it was, and `lost` says when.
+
 ## The panels
 
 `looks.panel` answers the tabs Effects and Transitions of the bin (`"tab"` says which; without it both) and a tab of the settings. A press, a typed value and a tile let go over the timeline are made of the messages above, each as one step of a person. The keys of the settings are explained at the top of `panel.blood`; `names.blood` has what everything is called.
@@ -32,6 +43,7 @@ A transition sent to a clip that has one changes it, and what is left out stays:
 | Filter, and the list of effects: settings, keyframes, on, earlier, later, remove | `look`, `effect`, `switch`, `order`, `remove`, and `animation` for keyframes. The effects of a filter are listed once somebody changed one | the effects of a clip; a look, and the sliders for colors |
 | Several clips | The effects and masks all of them have, by their kind; a slider is empty where they differ | several clips share the settings of one kind |
 | Adjust | Sliders that put the effect on when one moves | a look, and the sliders for colors |
+| Remove a mark: the box, what fills it, going along, more boxes | `erase`, `remove`. The part `area` is the box on the picture, "left top width height" from 0 to 1; a new box stands still | the box in the panel |
 | Mask, more masks and how they combine | `mask`, `remove` | masks: one that is chosen, more that are combined |
 | Blend, chroma key, outline, LUT, curves | `blend`, `effect`, `remove` | chroma key, outline, colors of a file and curves |
 | The transition at a cut, its length and settings, to all cuts | `transition`. The cut is that of a selected transition, the one before a lone clip, or those between clips selected together | the transition at the selected cut |
@@ -61,6 +73,8 @@ A curve is drawn: the part `curve` has a line for all colors and one each for re
 | An effect layer | an effect over a part of the timeline is a layer under the texts |
 | LUTs, curves, green screen, outline | LUTs, curves, green screen and outline have messages of their own |
 | Effect presets | a look is a few effects, and another one takes its place |
+| A box over a mark, and its place among the effects | a box over a mark; a box lies on the picture as it was filmed |
+| It goes along with what moves (#2267) | one that moves; a thing that turns; a thing that leaves over the edge; a thing that is lost inside the picture |
 | Masks: add, combine, feather, turn over, remove | masks are added, combined, turned over and taken off |
 | A mask of any shape | a freeform mask is drawn from its points |
 | A new star, heart or diamond is not stretched | a star is as wide as it is high in pixels when the size of the file is known |
@@ -94,6 +108,7 @@ Chosen here, as no page says it:
 
 Not here:
 
+- Filling a box from the background behind the thing, from other moments of the video: somebody has to read many pictures of the file for that.
 - Keyframes for the points of a freeform mask: its place, turn, size and edge can move.
 - Finding the color of a green screen in the clip itself: it reads the pictures of a file. Send `color`.
 - Whether the media of a LUT is there: a project doesn't list its media.

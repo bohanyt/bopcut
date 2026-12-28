@@ -44,6 +44,7 @@ priv fn choices_of(key: str) -> Vec<str> {
     match key {
         "side" => ["left", "right", "top", "bottom", "quarter"],
         "strokeAlign" => ["inside", "center", "outside"],
+        "fill" => ["around", "blur", "pixelate"],
         _ => [],
     }
 }

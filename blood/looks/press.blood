@@ -69,6 +69,31 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         send_to(mut t, "order", v)?
         return t.done("Order of effects")
     }
+    if animation.after_word(key, "goes:") is .Some(name) {
+        let c = s.clip(own[0]) ?? return .Unknown
+        let i = effect_named(c, name) ?? return .Unknown
+        v.text("effect", name)
+        v.json("at", digits(at.to_seconds()))
+        v.flag("follow", !goes_along(c, i))
+        if !goes_along(c, i) {
+            // This only says what to measure. What is measured comes back with a message of its own.
+            let doc = std.json.Doc.parse(animation.as_person(v)) catch { _bad => return .Unknown }
+            return erase(doc.root(), p)?
+        }
+        send_to(mut t, "erase", v)?
+        return t.done("Remove a mark")
+    }
+    if key == "erase" {
+        let able: Vec<str> = [id.clone() for id in own if can_key(s, id)]
+        if able.is_empty() { return .Unknown }
+        // Those that have none get the first. When all have one, each gets one more.
+        let without: Vec<str> = [id.clone() for id in able if marks_on(s, id).is_empty()]
+        v = animation.for_clips(s, if without.is_empty() { able } else { without })
+        v.flag("new", true)
+        v.json("area", "[0.4,0.4,0.2,0.2]")
+        send_to(mut t, "erase", v)?
+        return t.done("Remove a mark")
+    }
     if animation.after_word(key, "has:") is .Some(kind) {
         let name = special(s, own, kind) ?? return .Unknown
         v.text("effect", if name.is_empty() { kind.clone() } else { name.clone() })
@@ -311,6 +336,21 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
             return t.done("Change effect")
         }
         _ => {}
+    }
+    if animation.after_word(key, "area:") is .Some(name) {
+        let numbers: Vec<f64> = []
+        for word in std.text.split(value.replace(",", " "), " ") { if !word.is_empty() { numbers.push(sheet.typed_number(word, 1.0)?) } }
+        let b = area_of(numbers) ?? fail sheet.stop("Draw a box around the mark.", "Gambar kotak di sekeliling tandanya.")
+        v.text("effect", name)
+        v.json("area", said_area(b, ","))
+        send_to(mut t, "erase", v)?
+        return t.done("Remove a mark")
+    }
+    if animation.after_word(key, "fill:") is .Some(name) {
+        v.text("effect", name)
+        v.text("fill", value)
+        send_to(mut t, "erase", v)?
+        return t.done("Remove a mark")
     }
     if animation.after_word(key, "how:") is .Some(name) {
         v.text("mask", name)

@@ -236,7 +236,7 @@ test "a person is told in plain words what an agent gets as a line to send" {
     still.project.scenes[0].tracks.main.clips[4].locked = true
     let doc = std.json.Doc.parse(r#"{"clip":"card","set":"x","keys":[[0,0],[1,50]]}"#) catch { _bad => return }
     if animation.call("keys", doc.root(), "", still.project) is .Does { label, edits, .. } { let _ = try still.run(label, edits.clone(), .Strict) }
-    let keys: Vec<(str, str)> = [("cutAll", ""), ("has:green-screen", ""), ("has:outline", ""), ("cutTime", "9"), ("cutEase", "bounce"), ("cutEase", "hold"), ("cut.direction", "sideways"), ("cut.feather", "900"), ("mask", "text"), ("mask", "nothing"), ("blend", "nothing"), ("opacity", "x"), ("tone", "0/0 0/1"), ("lut", "none"), ("look", "nothing")]
+    let keys: Vec<(str, str)> = [("cutAll", ""), ("has:green-screen", ""), ("has:outline", ""), ("erase", ""), ("goes:erase", ""), ("area:erase", "0 0 1 1"), ("cutTime", "9"), ("cutEase", "bounce"), ("cutEase", "hold"), ("cut.direction", "sideways"), ("cut.feather", "900"), ("mask", "text"), ("mask", "nothing"), ("blend", "nothing"), ("opacity", "x"), ("tone", "0/0 0/1"), ("lut", "none"), ("look", "nothing")]
     for x in MOVERS { keys.push(("cut:${x.name}", "")) }
     for x in MOVERS { keys.push(("cut", x.name.clone())) }
     for x in KINDS { keys.push(("effect:${x.name}", "")) }
