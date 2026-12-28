@@ -8,6 +8,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 |---|---|
 | A split at the playhead cuts all that plays there; the right parts of what was selected stay selected | a split at the playhead cuts all that plays there, and what was selected stays so |
 | Both parts keep their footage, fades, keys and group | a split shares out the media |
+| Of what keeps a clip steady each part has its share, with ten seconds more on both sides | both parts of a steady clip keep the pictures around what they play |
 | Keep one side, with or without closing the gap | a split can keep one part, and closes the gap when asked |
 | Cut off the start and move the rest back | the start of a take is cut off, and the rest goes back to where it was |
 | No part is shorter than a frame; a split at a cut does nothing | a cut leaves a frame on both sides |

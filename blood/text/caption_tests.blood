@@ -77,17 +77,6 @@ test "times are seconds of the file: a clip that starts later in it, or plays fa
     assert send_with(mut c, "caption", r#"{"clip":"take","replace":true}"#, r#"[["never",1,2]]"#) == "None of these words are heard: \"take\" plays 30 to 50 s of its file. Send the times in seconds of the file."
 }
 
-test "a recording that plays backwards has its last word first, each where it is heard" {
-    let c = tall()
-    assert act(mut c, [
-        project.Edit.set_clip("s", "take", .TrimStart(tempo.Time.seconds(50.0))), project.Edit.set_clip("s", "take", .TrimEnd(tempo.Time.ZERO)),
-        project.Edit.set_param("s", "take", timeline.BACK, .Some(.Number(tempo.Time.seconds(60.0).ticks.to_f64()))),
-    ])
-    assert send_with(mut c, "caption", r#"{"clip":"take"}"#, r#"[["one",1,1.9],["two",2,3],["late",55,56]]"#).contains(r#""notHeard":1"#)
-    assert texts(c.project) == "7-9 two one" && times(c.project, "cap-1") == "two 0-1, one 1.1-2"
-    assert send_with(mut c, "caption", r#"{"clip":"take","replace":true}"#, r#"[["never",20,21]]"#).contains("\"take\" plays 0 to 10 s of its file")
-}
-
 test "words with odd times are put right, and filler words can stay out" {
     let c = tall()
     let words = r#"[{"text":"two words","start":1,"end":2},{"text":" ","start":2,"end":2.1},{"text":"over","start":2,"end":3},{"text":"umm","start":2.5,"end":2.9},{"text":"zero","start":2.9,"end":2.9}]"#

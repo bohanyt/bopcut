@@ -132,10 +132,10 @@ test "a clip plays its own file backwards with its sound, a still of it does not
     assert file_part(a) == (sec(1.0), sec(5.0)) && file_part(s.tracks.main.clips[0]) == (sec(1.0), sec(5.0))
     assert shown_part(a, sec(1.0), sec(3.0)) == (sec(2.0), sec(4.0)) && shown_part(s.tracks.main.clips[0], sec(3.0), sec(4.0)) == (sec(2.0), sec(3.0))
     let other = a.clone()
-    other.params.set("place.made", .Text("steady"))
+    other.params.set("steady.like", .Text("light"))
     other.params.set("opacity", .Number(0.5))
     forget_file(mut other)
-    assert !is_backwards(other) && other.params.text("place.made").is_none() && other.params.number("opacity") == .Some(0.5)
+    assert !is_backwards(other) && other.params.text("steady.like").is_none() && other.params.number("opacity") == .Some(0.5)
     let frozen = freeze(out, steady(), mut Ids.new("f"), "a", sec(1.0), sec(1.0), "still")?
     let held = after(out, frozen.edits.clone())?
     assert held.clip(frozen.still) is .Some(still) && !is_backwards(still)
