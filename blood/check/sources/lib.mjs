@@ -122,7 +122,7 @@ export async function open(page, { gpu = false } = {}) {
 
 /**
  * What Chrome holds now, in megabytes: `heap` of the page's objects after a clean-up, `bytes` of its arrays, `page` and `card` the whole
- * memory of the page's process and of the one that draws, where the system says so (Linux).
+ * memory of the page's process (`own` and `shared` are parts of it) and of the one that draws, where the system says so (Linux).
  */
 export async function memoryOf(tab, { purged = false } = {}) {
 	tab.gauge ??= await tab.context().newCDPSession(tab);
@@ -134,16 +134,18 @@ export async function memoryOf(tab, { purged = false } = {}) {
 	}
 	await tab.gauge.send("HeapProfiler.collectGarbage");
 	const { usedSize, backingStorageSize = 0 } = await tab.gauge.send("Runtime.getHeapUsage");
-	const out = { heap: Math.round(usedSize / 1e4) / 100, bytes: Math.round(backingStorageSize / 1e4) / 100, page: 0, card: 0 };
+	const out = { heap: Math.round(usedSize / 1e4) / 100, bytes: Math.round(backingStorageSize / 1e4) / 100, page: 0, own: 0, shared: 0, card: 0 };
 	if (process.platform !== "linux") return out;
 	for (const pid of fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
 		try {
 			const kind = /--type=(renderer|gpu-process)/.exec(fs.readFileSync(`/proc/${pid}/cmdline`, "utf8"))?.[1];
 			if (!kind) continue;
-			const size = Number(/VmRSS:\s+(\d+)/.exec(fs.readFileSync(`/proc/${pid}/status`, "utf8"))?.[1] ?? 0) / 1000;
+			const status = fs.readFileSync(`/proc/${pid}/status`, "utf8");
+			const of = (name) => Number(new RegExp(`${name}:\\s+(\\d+)`).exec(status)?.[1] ?? 0) / 1000;
+			const size = of("VmRSS");
 			// A page kept ready for the next address is a second one: the larger is ours.
-			if (kind === "renderer") out.page = Math.max(out.page, Math.round(size));
-			else out.card += Math.round(size);
+			if (kind === "renderer" && size > out.page) Object.assign(out, { page: Math.round(size), own: Math.round(of("RssAnon")), shared: Math.round(of("RssShmem")) });
+			else if (kind === "gpu-process") out.card += Math.round(size);
 		} catch {
 			// it ended meanwhile
 		}

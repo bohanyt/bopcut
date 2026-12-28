@@ -32,9 +32,10 @@ export class Sources {
 
 	/**
 	 * `address(kind, name)` answers where a file is: `media` or `sticker`. `changed()` is called when something has
-	 * arrived and the same frame looks different now. `space(given)` makes who draws 3D: see README.md.
+	 * arrived and the same frame looks different now. `space(given)` makes who draws 3D: see README.md. `photoBytes`:
+	 * how many bytes of pictures are kept decoded.
 	 */
-	constructor({ address, changed, exact = false, space = null } = {}) {
+	constructor({ address, changed, exact = false, space = null, photoBytes } = {}) {
 		this.#address = address ?? (() => null);
 		this.#changed = () => {
 			this.#arrived++;
@@ -44,7 +45,7 @@ export class Sources {
 		const more = { address: this.#address, changed: this.#changed };
 		this.texts = new Texts(more);
 		this.graphics = new Graphics(more);
-		this.pictures = new Pictures(more);
+		this.pictures = new Pictures({ ...more, most: photoBytes });
 		this.videos = new Videos({ ...more, exact });
 		const flat = (read, frame, scale, keep) => this.player?.flat(read, frame, scale, keep) ?? null;
 		this.threeD = space?.({ ...more, exact, flat, arrived: () => this.#arrived }) ?? null;
