@@ -1,0 +1,58 @@
+/// Fine trims: a cut that rolls, a clip that slips or slides. The timeline keeps its length.
+namespace agent
+
+/// `"roll"` moves the cut at the `"edge"` (start or end) of a clip, `"slip"` shows another part of its
+/// recording, `"slide"` moves it between the two clips that touch it. `"by"` is in seconds, above 0 is later.
+/// Each goes in whole frames and as far as it can, and the answer says how far that was.
+priv fn fine(ask: std.json.DocNode, p: project.Project, name: str) -> feature.Reply fails { feature.Wrong } {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
+    if s.clip(id).is_none() { return feature.refuses(no_clip(s, id)) }
+    let how = how_of(ask, p)?
+    let wanted = "Send \"by\" in seconds, as \"by\":0.5. Above 0 is later, below 0 earlier."
+    let by = time_of(ask, "by")? ?? return feature.refuses(wanted)
+    let frame = how.frame()
+    let frames = std.i64.div_floor(2 * by.ticks + frame.ticks, 2 * frame.ticks)
+    if frames == 0 { return feature.refuses("\"by\" is less than a frame (${num(frame.to_seconds())} s). ${wanted}") }
+    let kind = fine_kind(ask, name)? ?? return feature.refuses("\"edge\" is start or end: the cut at the start of the clip, or the one at its end.")
+    let sound = feature.flag(ask, "sound")? ?? true
+    let ids = timeline.Ids.new("a")
+    let went = timeline.fine_trim(p, s.id, how, mut ids, id, kind, frames, sound) catch { why => return refused(why, s) }
+    let stop = if went.stopped is .Some(x) { stop_line(x) } else { "" }
+    if went.frames == 0 {
+        let least = num(frame.times(went.least).to_seconds())
+        let most = num(frame.times(went.most).to_seconds())
+        let because = if stop.is_empty() { "" } else { ": ${stop}" }
+        return feature.refuses("It can't go that way${because}. \"by\" can be from ${least} to ${most} here.")
+    }
+    let v = feature.Values.new()
+    v.text("clip", id)
+    v.number("by", frame.times(went.frames).to_seconds())
+    if !stop.is_empty() { v.text("stopped", stop) }
+    let label = if name == "roll" { "Roll" } else if name == "slip" { "Slip" } else { "Slide" }
+    step(p, label, std.mem.take(mut went.edits), v)
+}
+
+/// Which fine trim a message asks for. None when its `"edge"` is neither start nor end.
+priv fn fine_kind(ask: std.json.DocNode, name: str) -> Option<timeline.Fine> fails { feature.Wrong } {
+    let slip: timeline.Fine = .Slip
+    let slide: timeline.Fine = .Slide
+    if name == "slip" { return .Some(slip) }
+    if name == "slide" { return .Some(slide) }
+    let at_start: timeline.Fine = .Roll { side: .Start }
+    let at_end: timeline.Fine = .Roll { side: .End }
+    let edge = feature.text(ask, "edge")? ?? "start"
+    if edge == "start" { return .Some(at_start) }
+    if edge == "end" { return .Some(at_end) }
+    .None
+}
+
+/// Why a fine trim went no further, in a few words.
+priv fn stop_line(x: timeline.Stopped) -> str {
+    match x.why {
+        .Recording => "the recording of ${x.clip} ends",
+        .Length => "a single frame is left of ${x.clip}",
+        .Clip => "the clip ${x.clip} is in the way",
+        .Transition => "a transition of ${x.clip} needs the rest",
+    }
+}

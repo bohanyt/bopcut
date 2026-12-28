@@ -27,7 +27,39 @@ A call is one line of JSON, and after a line break any bytes. `"do"` is `"NAME.m
 pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply
 ```
 
-`name` is what follows the point. `ask` is the first line: read it with `feature.text`, `feature.number`, `feature.flag`, `feature.has`. `feature.scene_of(ask, p)` is the scene named by `"scene"`, or the one that is open. `body` is what follows the first line.
+`name` is what follows the point. `ask` is the first line. `feature.scene_of(ask, p)` is the scene named by `"scene"`, or the one that is open. `body` is what follows the first line.
+
+### Reading a field
+
+Read every field with `feature.text`, `feature.number`, `feature.flag` or `feature.texts` (a list of texts; one text, or texts with commas in one, count as a list); `feature.has` says whether it is there. They are the only way in, so that every message of every package reads a field the same way:
+
+| The field holds | The reader gives |
+|---|---|
+| Nothing, or `null` | Nothing: the field is absent |
+| The kind asked for | The value |
+| A flag or a number in quotes, as `"false"` or `"3.5"` | That flag or number: small models write them so |
+| A number, read as a text | Its text, as an id `7` |
+| Any other kind, as `"ripple":0` or `"at":"soon"` | They fail with `feature.Wrong`, whose `why` names the field and what to send |
+
+A field of the wrong kind is never passed over as if it were absent: a model that sends `"ripple":"no"` must not get the opposite of what it asked for. The readers fail, so the compiler makes each call say what happens then. Let it reach `call`, and refuse there with its line:
+
+```blood
+pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    let reply = answer(name, ask, body, p) catch { wrong => return feature.refuses(wrong.why) }
+    reply
+}
+
+priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    match name {
+        "nudge" => nudge(ask, p)?,
+        _ => .Unknown,
+    }
+}
+
+priv fn nudge(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
+    let ripple = feature.flag(ask, "ripple")? ?? false
+```
 
 The same call on the same project must give the same answer: no clock, no random numbers, nothing kept between calls. A host plays its journal again after a trap and has to arrive at the same project. Nothing a caller sends may trap: check a number before it is used as an index or added to a time.
 
@@ -88,6 +120,13 @@ A refusal, and a message nobody has:
 < {"v":1,"ok":false,"kind":"refused","why":"The clip would start before 0. Send \"by\" of 0 or more.","same":true}
 ```
 
+A field of the wrong kind is refused by its name, by the readers of `feature`:
+
+```sample
+> {"v":1,"do":"example.nudge","clip":"c2","by":"far"}
+< {"v":1,"ok":false,"kind":"refused","why":"\"by\" is a number, as \"by\":3.5.","same":true}
+```
+
 ```sample
 > {"v":1,"do":"example.fly"}
 < {"v":1,"ok":false,"kind":"call","why":"this editor knows no \"example.fly\"","same":true}
@@ -101,6 +140,22 @@ Undo takes a feature's step back like any other:
 ```
 
 After these, and one more undo, the project saves to the bytes of `samples/project.json`. `check.mjs` checks that too.
+
+## Several messages as one step
+
+Between `begin` and `end` of a writer, what a message does is more of the step that is open, and not a step of its own. Each message sees what the ones before it did. `end` sends them as one step, and one undo takes all of it back. The answer of such a message has `"got"` and no `"seq"`. A list of operations of an agent with `"one":true` is made this way (`server/agents.js`).
+
+## For agents
+
+An AI program reaches every message of every feature package through the server's `do` (`agent/README.md`): `{"do":"NAME.message", ...}`. Nothing is to be added to the server for it.
+
+What the agent reads about your messages is `NAME/guides.txt`. A line `== topic` starts a topic; name it after the message, as `== NAME.message`. Say in two or three lines what it takes, and show one call that runs, on a line of its own that starts with `{`. A small model pays for every word, each time it asks. The check of the server lists the topics and reads every sample line as JSON.
+
+- **The samples run.** Hold every sample line by a test of your package that runs it (`animation/guide_tests.blood` is one). The check of the server runs those of `agent`, in the order of the topics, in one project. What a sample needs and that is not there yet, a line `#{"do":…}` before it makes: the check runs it, an agent never reads it.
+- **What another package does.** A line `[animation] …` is read only while there is a feature package of that name, a line `[no text] …` only while there is none. Say in one line what has no operation yet, so that a model does not search for it.
+- **Without the file.** A package with a message `kinds` that needs no fields explains itself: its name is a topic of `guide`, and the text is what `NAME.kinds` says, with the first word of a line as the name of an operation.
+- **The time.** The module has no clock. The server tells the date and time as `"now"` (`2026-01-02T03:04:05.000Z`) to the messages of `agent`; another package gets it when it asks for it.
+- **What follows.** Pass the edits of a step that moves a clip or changes its settings through `animation.with_follows`, or clips that follow others fall behind.
 
 ## From JavaScript
 

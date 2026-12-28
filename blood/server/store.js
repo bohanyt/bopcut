@@ -303,6 +303,11 @@ export async function makeProject(folder, text, { disk = realDisk, from = null }
 	await disk.syncFolder(at);
 }
 
+/** Whether `folder` holds a project that this server keeps. */
+export async function isProject(folder, { disk = realDisk } = {}) {
+	return Boolean(await disk.read(`${folder.replace(/[\\/]+$/, "")}/${OWNER}`));
+}
+
 /**
  * Copies a project of the editor before this one into a folder of this server. The original is read
  * once and never written: the two editors don't write one file.

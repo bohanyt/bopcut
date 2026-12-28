@@ -6,16 +6,16 @@ namespace text
 priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: bool) -> feature.Reply fails { Stop } {
     check_names(ask, "text start duration id track style", true)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
-    let words = if feature.has(ask, "text") { feature.text(ask, "text") ?? "" } else { std.text.from_utf8_lossy(body) }
+    let words = if feature.has(ask, "text") { field_text(ask, "text")? ?? "" } else { std.text.from_utf8_lossy(body) }
     if words.trim().is_empty() { fail stop("Send \"text\" with the words to show, as {\"text\":\"WAIT FOR IT\",\"start\":0,\"duration\":2}.") }
-    let start = time_of(ask, "start") ?? tempo.Time.ZERO
-    let duration = time_of(ask, "duration") ?? tempo.Time.seconds(3.0)
+    let start = time_of(ask, "start")? ?? tempo.Time.ZERO
+    let duration = time_of(ask, "duration")? ?? tempo.Time.seconds(3.0)
     if start < tempo.Time.ZERO { fail stop("\"start\" can't be below 0.") }
     if duration <= tempo.Time.ZERO { fail stop("\"duration\" has to be above 0, in seconds, as {\"duration\":2}.") }
     let usual = if title { "title" } else { chosen_style(p) ?? "" }
     let asked = asked_look(ask, p, usual)?
     let frame = frame_of(p, s)
-    let id = feature.text(ask, "id") ?? ""
+    let id = field_text(ask, "id")? ?? ""
     if !id.is_empty() && s.clip(id).is_some() { fail stop("There is a clip \"${id}\" already. Send another \"id\", or text.style and text.fix to change it.") }
     if id.is_empty() {
         let used = names_used(p)
@@ -37,12 +37,14 @@ priv fn add_text(ask: std.json.DocNode, body: [u8], p: project.Project, title: b
             if look.get_view("fit.lines").is_none() { c.params.set("fit.lines", .Number(3.0)) }
         }
     }
-    let to: timeline.Where = if feature.text(ask, "track") is .Some(name) {
+    let on_track = field_text(ask, "track")?
+    let to: timeline.Where = if on_track is .Some(name) {
         let t = named_track(s, name) ?? fail stop("There is no track \"${name}\". Send one of: ${text_tracks(s)}, or leave \"track\" out.")
         .On(t.id.clone())
     } else { .Auto }
     let ids = timeline.Ids.new("text-track-")
-    let edits = timeline.add(s, how_of(ask, p), mut ids, move c, to) catch { why => fail stop(refusal_line(why, s)) }
+    let how = how_of(ask, p)?
+    let edits = timeline.add(s, how, mut ids, move c, to) catch { why => fail stop(refusal_line(why, s)) }
     let v = feature.Values.new()
     v.text("clip", std.text.join(timeline.new_clips(edits), ","))
     if !asked.name.is_empty() { v.text("style", asked.name) }

@@ -8,7 +8,7 @@ priv const SHAKES: str = "hit (30 pixels, gone in 0.4 s; \"at\" says when), hand
 priv fn shake(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let ids = free_clips(ask, s)?
-    let kind = feature.text(ask, "kind") ?? (if feature.flag(ask, "off") == .Some(true) { "off" } else { "hit" })
+    let kind = field_text(ask, "kind")? ?? (if field_flag(ask, "off")? == .Some(true) { "off" } else { "hit" })
     // How far, how often a second, and how many degrees.
     let (far, often, turn): (f64, f64, f64) = match kind {
         "hit" => (30.0, 12.0, 2.0),
@@ -82,7 +82,7 @@ priv fn blur(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let edits: Vec<project.Edit> = []
     let v = feature.Values.new()
     if number_in(ask, "shutter", 1.0, 360.0)? is .Some(angle) {
-        if !(feature.flag(ask, "person") ?? false) { fail stop("How strong the blur is, is the person's to set: 180 is usual. Leave \"shutter\" out.") }
+        if !(field_flag(ask, "person")? ?? false) { fail stop("How strong the blur is, is the person's to set: 180 is usual. Leave \"shutter\" out.") }
         let settings = p.settings.clone()
         if (settings.shutter_angle ?? 180.0) != angle {
             settings.shutter_angle = .Some(angle)
@@ -169,7 +169,7 @@ priv fn zoom_part(ask: std.json.DocNode, p: project.Project, s: project.Scene, s
     let c = project.Clip { id: "", content: .Effect("zoom"), name: "Zoom", start, duration: grid.nearest(tempo.Time.seconds(from + seconds)).sub(start).max(grid.frame()) }
     picture.each_setting(.Effect, "zoom") { x => c.params.set(x.key, x.rest.clone()) }
     for x in sent { c.params.set(x.0, .Number(x.1)) }
-    let edits = add_layer(p, s, how_of(ask, p), c)?
+    let edits = add_layer(p, s, how_of(ask, p)?, c)?
     let v = feature.Values.new()
     put_clips(mut v, timeline.new_clips(edits))
     step(ask, p, "Zoom", move edits, v)?

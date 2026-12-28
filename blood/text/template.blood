@@ -4,7 +4,7 @@ namespace text
 /// The templates there are, a line each: what it is for, how long it is, and what goes in.
 priv fn list_designs(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
     check_names(ask, "group", false)?
-    let group = feature.text(ask, "group")
+    let group = field_text(ask, "group")?
     let lines: Vec<str> = []
     for d in DESIGNS {
         if group is .Some(wanted) { if wanted != d.group { continue } }
@@ -23,15 +23,15 @@ priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Rep
     check_names(ask, "template start duration id track fields ${FIELD_NAMES}", false)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let ids = std.text.join([d.id.clone() for d in DESIGNS], ", ")
-    let wanted = feature.text(ask, "template") ?? fail stop("\"template\" is missing. Send one of: ${ids}.")
+    let wanted = field_text(ask, "template")? ?? fail stop("\"template\" is missing. Send one of: ${ids}.")
     let d = design_named(wanted) ?? fail stop("There is no template \"${wanted}\". Send one of: ${ids}.")
-    let start = time_of(ask, "start") ?? fail stop("\"start\" is missing. Send when it comes, in seconds, as {\"start\":2}.")
+    let start = time_of(ask, "start")? ?? fail stop("\"start\" is missing. Send when it comes, in seconds, as {\"start\":2}.")
     if start < tempo.Time.ZERO { fail stop("\"start\" can't be below 0.") }
-    let length = time_of(ask, "duration") ?? tempo.Time.seconds(d.seconds)
+    let length = time_of(ask, "duration")? ?? tempo.Time.seconds(d.seconds)
     if length.to_seconds() < LEAST { fail stop("\"duration\" has to be ${num(LEAST)} s or more: its start and its end take that long.") }
     let used = names_used(p)
     let next: u64 = 1
-    let id = feature.text(ask, "id") ?? next_name(mut used, "template-", mut next)
+    let id = field_text(ask, "id")? ?? next_name(mut used, "template-", mut next)
     if id.is_empty() || s.clip(id).is_some() { fail stop("There is a clip \"${id}\" already. Send another \"id\", or text.fill to change it.") }
     let scene = "${id}-scene"
     while p.scene(scene).is_some() { scene = "${scene}-2" }
@@ -48,7 +48,8 @@ priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Rep
     c.params.set(DESIGN, .Text(d.id.clone()))
     let edits: Vec<project.Edit> = [.InsertScene { scene: Box.new(move inner), before: .None }]
     let track = ""
-    if feature.text(ask, "track") is .Some(name) {
+    let on_track = field_text(ask, "track")?
+    if on_track is .Some(name) {
         let t = named_track(s, name) ?? fail stop("There is no track \"${name}\". Leave \"track\" out for one that is free.")
         if t.kind != .Video || t.locked { fail stop("A template can't go on the track \"${name}\". Leave \"track\" out for one that is free.") }
         if !is_free(t, start, c.end()) { fail stop("The track \"${name}\" has a clip then already. Send another \"start\", or leave \"track\" out for one that is free.") }
@@ -212,7 +213,7 @@ priv fn field_warnings(inner: project.Scene, given: Vec<str>) -> Vec<str> {
 priv fn template_clip(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> (str, str) fails { Stop } {
     let there = ids_of(s, { c => inside_of(p, c).is_some() })
     let more = if there.is_empty() { "There are no templates here: send text.template." } else { "Send one of: ${there}." }
-    let id = feature.text(ask, "clip") ?? fail stop("\"clip\" is missing. ${more}")
+    let id = field_text(ask, "clip")? ?? fail stop("\"clip\" is missing. ${more}")
     let c = s.clip(id) ?? fail stop("There is no clip \"${id}\". ${more}")
     let inner = inside_of(p, c) ?? fail stop("The clip \"${id}\" is no template. ${more}")
     (id, inner)
@@ -264,14 +265,16 @@ priv fn fill_template(ask: std.json.DocNode, p: project.Project) -> feature.Repl
     let inner = p.scene(shown) ?? fail stop(NO_SCENE)
     let v = feature.Values.new()
     v.text("clip", id)
-    if (feature.flag(ask, "fit") ?? false) { return made("Fit template", [fitted(ask, p, s, c, inner)?], v)? }
+    if (field_flag(ask, "fit")? ?? false) { return made("Fit template", [fitted(ask, p, s, c, inner)?], v)? }
     let edits: Vec<project.Edit> = []
     let given = given_fields(ask, inner)?
     for one in given { for change in one.changes { edits.append_move(change_edits(inner, change)) } }
-    if time_of(ask, "duration") is .Some(length) {
+    let new_length = time_of(ask, "duration")?
+    let how = how_of(ask, p)?
+    if new_length is .Some(length) {
         if length.to_seconds() < LEAST { fail stop("\"duration\" has to be ${num(LEAST)} s or more: its start and its end take that long.") }
         let ids = timeline.Ids.new("text-part-")
-        edits.append_move(timeline.trim_in(p, s.id, how_of(ask, p), mut ids, [id.clone()], .End, length.sub(c.duration), []) catch { why => fail stop(refusal_line(why, s)) })
+        edits.append_move(timeline.trim_in(p, s.id, how, mut ids, [id.clone()], .End, length.sub(c.duration), []) catch { why => fail stop(refusal_line(why, s)) })
     }
     if given.is_empty() && !feature.has(ask, "duration") {
         let have = if inner.template is .Some(t) { std.text.join([f.id.clone() for f in t.fields], ", ") } else { "" }
@@ -290,7 +293,7 @@ priv fn fitted(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: p
     if first.is_empty() { fail stop(own) }
     let frame = frame_of(p, s)
     let new = build(d, frame, inner.duration(), inner.id, prefix)
-    let free = (feature.flag(ask, "over") ?? false) || (feature.flag(ask, "person") ?? false)
+    let free = (field_flag(ask, "over")? ?? false) || (field_flag(ask, "person")? ?? false)
     for f in old.fields {
         for t in f.targets { if inner.clip(t.clip) is .Some(was) { if was.params.get_view(t.param) is .Some(value) { put_change(mut new, Change { clip: t.clip.clone(), param: t.param.clone(), value: value.to_owned() }) } } }
     }

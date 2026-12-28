@@ -1,0 +1,72 @@
+/// How fast a clip plays: its speed, a ready-made speed ramp, and a picture that stands still.
+namespace agent
+
+/// Plays a clip faster or slower: `"rate"` 2 is twice as fast, 0.5 half as fast, 1 as recorded. The clip gets
+/// shorter or longer, and a ramp it had goes.
+priv fn speed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
+    let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
+    let wanted = "Send \"rate\" from ${num(timeline.SLOWEST)} to ${num(timeline.FASTEST)}, as \"rate\":2. 2 is twice as fast, 1 as recorded."
+    let rate = feature.number(ask, "rate")? ?? return feature.refuses(wanted)
+    if !(rate >= timeline.SLOWEST && rate <= timeline.FASTEST) { return feature.refuses(wanted) }
+    let old = c.retime.clone() ?? project.Retime {}
+    let plain = timeline.stored_speed(project.Retime { rate, points: [], mutes_ramp: false, ..old })
+    let ids = timeline.Ids.new("a")
+    let how = how_of(ask, p)?
+    let edits = timeline.set_speed(s, how, mut ids, [id.clone()], plain) catch { why => return refused(why, s) }
+    let v = feature.Values.new()
+    v.text("clip", id)
+    step(p, "Speed", move edits, v)
+}
+
+/// A ready-made speed ramp in place of the one the clip has: `"kind"` slow-in, slow-out, fast-middle or
+/// slow-moment, around `"at"` of the timeline (the middle of the clip when left out). `"kind":"none"` takes it away.
+priv fn ramp(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
+    if s.clip(id).is_none() { return feature.refuses(no_clip(s, id)) }
+    let kinds = "\"kind\" is slow-in, slow-out, fast-middle or slow-moment, or none to take the ramp away."
+    let kind = feature.text(ask, "kind")? ?? return feature.refuses(kinds)
+    let shape: Option<timeline.Ramp> = match kind {
+        "slow-in" => .Some(.SlowIn),
+        "slow-out" => .Some(.SlowOut),
+        "fast-middle" => .Some(.FastMiddle),
+        "slow-moment" => .Some(.SlowMoment),
+        "none" => .None,
+        _ => return feature.refuses(kinds),
+    }
+    let at = time_of(ask, "at")?
+    let ids = timeline.Ids.new("a")
+    let how = how_of(ask, p)?
+    let edits = ramp_edits(s, how, mut ids, id, shape, at) catch { why => return refused(why, s) }
+    let v = feature.Values.new()
+    v.text("clip", id)
+    step(p, "Speed ramp", move edits, v)
+}
+
+priv fn ramp_edits(s: project.Scene, how: timeline.How, mut ids: timeline.Ids, clip: str, shape: Option<timeline.Ramp>, at: Option<tempo.Time>) -> Vec<project.Edit> fails { timeline.Refusal } {
+    if shape is .Some(ready) { return timeline.set_ramp(s, how, mut ids, clip, ready, at)? }
+    timeline.remove_ramp(s, how, mut ids, clip)?
+}
+
+/// Holds one picture of a video for `"duration"` seconds (2 when left out) from `"at"` on; the video goes on
+/// after it. `"image"` is that picture among the project's files.
+priv fn freeze(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
+    let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
+    let inside = "The clip \"${id}\" plays from ${sec(c.start)} to ${sec(c.end())} s. Send \"at\" between them, in seconds."
+    let at = time_of(ask, "at")? ?? return feature.refuses(inside)
+    if at < c.start || at >= c.end() { return feature.refuses(inside) }
+    let length = time_of(ask, "duration")? ?? tempo.Time.seconds(2.0)
+    if length <= tempo.Time.ZERO { return feature.refuses("\"duration\" has to be above 0: how many seconds the picture stands still.") }
+    let image = feature.text(ask, "image")? ?? return feature.refuses("\"image\" is missing: the id of a picture of that moment among the project's files.")
+    let ids = timeline.Ids.new("a")
+    let how = how_of(ask, p)?
+    let frozen = timeline.freeze(s, how, mut ids, id, at, length, image) catch { why => return refused(why, s) }
+    let v = feature.Values.new()
+    v.text("still", frozen.still)
+    v.text("after", frozen.after)
+    step(p, "Freeze", std.mem.take(mut frozen.edits), v)
+}
