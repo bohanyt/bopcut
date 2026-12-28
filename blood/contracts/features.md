@@ -17,7 +17,7 @@ A feature package holds the rules of one part of the editor: what a message does
 
 The scripts of the checks take the names from there, so every feature package is checked and tested on its own. After a merge, run `node check/features.mjs` again.
 
-A package keeps its own data in the settings of a clip (`project.Edit.set_param`), under names that begin with its prefix. It adds no kind of edit: that is a change of `project` (`NOTES.md`).
+What a package keeps about one clip goes in the settings of that clip (`project.Edit.set_param`), and what it keeps about the project in `Project.data` (`project.Edit.set_data`); both under names that begin with its prefix, as `review.goal.jump`. What lies on a clip goes and is copied with that clip; what lies in the project stays, also when no clip is left. It adds no kind of edit: that is a change of `project` (`NOTES.md`).
 
 ## A call
 
