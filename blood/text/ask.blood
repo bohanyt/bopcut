@@ -9,7 +9,6 @@ priv fn stop(why: str) -> Stop { Stop { why: why.clone() } }
 priv const NO_SCENE: str = "There is no such scene. Leave \"scene\" out for the one that is open."
 priv const SAME: str = "Nothing changes: it is so already."
 
-/// A time of the message, given in seconds.
 // A field of the wrong kind stops the message with the line that names it and what to send.
 
 priv fn field_text(ask: std.json.DocNode, key: str) -> Option<str> fails { Stop } {
@@ -27,6 +26,7 @@ priv fn field_flag(ask: std.json.DocNode, key: str) -> Option<bool> fails { Stop
     read
 }
 
+/// A time of the message, given in seconds.
 priv fn time_of(ask: std.json.DocNode, key: str) -> Option<tempo.Time> fails { Stop } {
     let seconds = field_number(ask, key)? ?? return .None
     .Some(tempo.Time.seconds(seconds))
