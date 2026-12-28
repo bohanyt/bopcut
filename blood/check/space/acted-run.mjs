@@ -7,6 +7,11 @@ import fs from "node:fs";
 import { register } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { areasOf } from "../../server/blocks/areas.js";
+import { readBuilding } from "../../server/blocks/building.js";
+import { looksOf, readPack } from "../../server/blocks/looks.js";
+import { buildingGlb } from "../../server/blocks/model.js";
+import { MADE_GAME, madeHouse, madeJar } from "../../server/tests/made-blocks.mjs";
 import { dice, ODD_PARTS, person } from "./made-up.mjs";
 import { model, scene } from "./scenes.mjs";
 
@@ -23,7 +28,10 @@ const check = (isRight, what, more = "") => {
 	console.log(`${isRight ? "ok    " : "FAILS "} ${what}${more ? `: ${more}` : ""}`);
 };
 
-const files = { "plain.glb": person(), "odd.glb": person({ bones: "odd", size: 100 }), "caller.glb": person({ holds: ["Phone"] }), "dice.glb": dice() };
+const house = readBuilding(madeHouse());
+const looks = looksOf("made up", [readPack(madeJar(MADE_GAME))]);
+const inside = areasOf(house, looks).find(({ name }) => name === "inside");
+const files = { "room.glb": Buffer.from(buildingGlb(house, looks, inside).glb), "plain.glb": person(), "odd.glb": person({ bones: "odd", size: 100 }), "caller.glb": person({ holds: ["Phone"] }), "dice.glb": dice() };
 const list = Object.keys(files).map((id) => ({ id, model: true, silent: true }));
 const wasm = (await WebAssembly.instantiate(fs.readFileSync(path.join(scratch, "core.wasm")), {})).instance.exports;
 wasm._initialize?.();
@@ -156,6 +164,25 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 	const { acted: calls } = await act([caller], [{ who: "ann", do: "take-out", what: "Phone", when: 1 }]);
 	const shown = calls.ann["part.Phone.visible"];
 	check(shown?.length === 2 && shown[0][1] === false && shown[1][1] === true && Math.abs(shown[1][0] - 1) < 0.4, "a thing its file has is seen from when it is taken out", JSON.stringify(shown));
+}
+{
+	// In a room of a building: its file says where the chest is. The room is moved, turned and made larger, and so is
+	// everybody in it.
+	const [turnY, size] = [25, 1.5];
+	const room = model("room", "room.glb", { modelPlacement: "file", modelScale: size, x: 40, z: -30, turnY });
+	const by = (turnY * Math.PI) / 180;
+	const placed = ({ x, z }) => [40 * unit + (x * Math.cos(by) + z * Math.sin(by)) * size, (-x * Math.sin(by) + z * Math.cos(by)) * size - 30 * unit];
+	const [x, z] = placed(inside.spots.middle);
+	const one = model("ann", "plain.glb", { modelPlacement: "file", modelScale: size, x: x / unit, z: z / unit, turnY });
+	const { acted, notes } = await act([room, one], [{ who: "ann", do: "walk", to: "chest", when: 0.3, until: 2 }, { who: "ann", do: "look", at: "chest", when: 2.4 }]);
+	const { "ann.ShinR": right, "ann.ShinL": left, "ann.Head": head } = await limbs(having([room, one], acted), ["ann.ShinR", "ann.ShinL", "ann.Head"]);
+	const feet = [0, 2].map((axis) => (at(right, 3.9)[axis] + at(left, 3.9)[axis]) / 2);
+	const wanted = placed(inside.spots.chest);
+	const off = Math.hypot(feet[0] - wanted[0], feet[1] - wanted[1]);
+	check(off < 0.2 * size && !acted.room && !notes.length, "in a room of a building one walks to its chest by name", `${off.toFixed(2)} units off, after ${Math.hypot(wanted[0] - x, wanted[1] - z).toFixed(2)}${notes.length ? `; ${notes}` : ""}`);
+	check(at(head, 3.9)[1] > 1, "and stands there");
+	const lost = await said(act([room, one], [{ who: "ann", do: "walk", to: "attic", when: 1 }]));
+	check(/attic/.test(lost) && /chest/.test(lost) && /door/.test(lost), "the places of the room are told", lost.slice(0, 200));
 }
 {
 	// A card goes from hand to hand. It is a clip of its own, and is where the hand is that has it.

@@ -29,7 +29,7 @@
 | A template that was very short is whole again (#2281) | text | `text/template_tests.blood` "a short template is whole again when it gets its length back" |
 | Duplicate and Delete need something to work on (#2281) | editor | open: the interface agent |
 | A subtitle file without words that were trimmed off (#2280) | text | `text/subtitles_tests.blood` "plain titles, hidden captions and words that were cut off stay out" |
-| Buildings from WorldEdit and structure blocks (#2279) | model, server | open: the 3D agent |
+| Buildings from WorldEdit and structure blocks (#2279) | server, the drawer of 3D | `server/tests/blocks.test.mjs` "WorldEdit's .schem and the structure block's .nbt give the same building as Litematica's file"; `server/tests/blocks.test.mjs` "a building that cannot be read says why: other data, cut short, blocks that do not fill it, one from an old game"; the picture in `check/space/building-run.mjs`; open: the server agent, who takes these files in Media (`server/buildings.js` makes the model) |
 | Typing sound through the agent (#2278) | sound, server | open: the sound agent, with a file that the server makes |
 | Sounds that nobody hears are named (#2277) | export, sound | open: the sound agent; it is measured from the sounds themselves |
 | An old setting no longer turns downloads off (#2276) | the launcher | open: whoever starts the new server from the launcher |

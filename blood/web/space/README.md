@@ -68,6 +68,12 @@ const more = await answer(reply, { film, message, bytes: async (name) => (await 
 
 For agents that work without a page the server asks it by itself, in a thread of its own: [`server/needs.js`](../../server/needs.js).
 
+## Buildings
+
+A building saved in Minecraft becomes a model beside the server: `buildingModel(path, { area, sun })` in [`server/buildings.js`](../../server/buildings.js) reads a `.litematic`, a `.schem` or a structure block's `.nbt`, in a thread. The looks of the blocks come from the game on this computer (the newest release its launchers have, or the `.jar` that `BLOOD_MINECRAFT` names), and nothing of it is kept or sent along. Without `area` it is the whole building. With one it is a set to act in: `front`, `inside`, `inside-2` …, open on the camera's side, the middle of its stage at 0.
+
+Such a set brings two things along in the extras of its file. `bakedAir` and the attributes `_AROUND`, `_LAMPS` and `_KEY` are its light, worked out once ([own-light.js](own-light.js) draws it). `place.spots` are the places in it by name (`{ x, z, turned, looks }` in the units of the file), and `model.act` takes those names: `{"who":"Ann","do":"walk","to":"chest"}`. Any model may bring `place.spots` along on its top node. Put the set and the people into the scene with `modelPlacement: "file"`, so that a block is a unit for all of them.
+
 ## What holds
 
 - **A picture depends on the frame and the files**, on nothing drawn before it. Every moment sets a model back as stored, then its animations to their second, then the settings on top. Animations are never stepped. The preview and an export show the same.
@@ -97,6 +103,7 @@ For agents that work without a page the server asks it by itself, in a thread of
 - `model`: a model alone. Places, movement, light, shading, damaged files, a lost graphics card.
 - `space`: whole 3D scenes. Places, what hides what, light, shadow, the lens, cuts, compound clips.
 - `film`, `film3d`: whole projects through the module and the drawer; a 3D film as an MP4, every frame of it looked up.
+- `building`: a house of made-up blocks as a place: its lamp, and somebody in its room and before it.
 - `answer`, `acted`: what `model` asks for, without a browser. Whoever acted is looked at again with the keyframes in the project.
 - `server`: the same through the server, also the movement out of a real video.
 - `beside`: the same scenes in the first editor and in this one, and how far they are apart.

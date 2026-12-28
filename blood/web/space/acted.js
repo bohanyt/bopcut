@@ -284,9 +284,16 @@ function standing({ model, settings, place, canvas, unit }, clip) {
 
 const isActed = ({ animations }, path) => !!animations?.[path]?.keys?.some(({ id }) => String(id).endsWith(":act"));
 
-/** The box of a model in its file, and those of its named parts. */
+/** Where whoever acts can stand in a model that is a place, as its file tells it (a building does): what is no place is left out. */
+function spotsIn({ nodes = [] }) {
+	const { spots } = nodes.find(({ extras }) => extras?.place)?.extras.place ?? {};
+	const are = (place, axes) => axes.every((axis) => Number.isFinite(place?.[axis]));
+	return Object.fromEntries(Object.entries(spots ?? {}).filter(([, spot]) => are(spot, ["x", "z"]) && (spot.turned === undefined || are(spot, ["turned"])) && (spot.looks === undefined || are(spot.looks, ["x", "y", "z"]))));
+}
+
+/** The box of a model in its file, its places, and the boxes of its named parts. */
 function boxesOf(bytes, withParts) {
 	const { from, to } = glbJsonRange(bytes);
 	const json = JSON.parse(new TextDecoder().decode(bytes.subarray(from, to)));
-	return { box: spaceOf(bytes, to, json, worldsOf(json)), ...(withParts && { parts: partsOf(bytes) }) };
+	return { box: spaceOf(bytes, to, json, worldsOf(json)), spots: spotsIn(json), ...(withParts && { parts: partsOf(bytes) }) };
 }

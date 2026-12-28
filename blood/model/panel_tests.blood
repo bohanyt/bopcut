@@ -80,9 +80,9 @@ test "sliders, colors, lists and switches change the model, with keyframes where
     assert wrote(mut c, 0, "\"robot\"", 0.0, "rotationY", "30") == "ok Set rotation y" && number(c, "robot", "rotationY") == 30.0
     assert pressed(mut c, 0, "\"robot\"", 1.0, "keyed rotationY") == "ok Keyframe"
     assert wrote(mut c, 0, "\"robot\"", 2.0, "rotationY", "90") == "ok Set rotation y" && keys(c, "robot", "rotationY") == "1=30 2=90"
-    assert wrote(mut c, 0, "\"robot\"", 0.0, "lightColor", "#ff8800") == "ok Set light color" && text(c, "robot", "lightColor") == "#ff8800"
+    assert wrote(mut c, 0, "\"robot\"", 0.0, "lightColor", "#ff8800") == "ok Set color" && text(c, "robot", "lightColor") == "#ff8800"
     // Past its end a number stops there.
-    assert wrote(mut c, 0, "\"robot\"", 0.0, "modelScale", "500") == "ok Set model scale" && number(c, "robot", "modelScale") == 10.0
+    assert wrote(mut c, 0, "\"robot\"", 0.0, "modelScale", "500") == "ok Set scale" && number(c, "robot", "modelScale") == 10.0
     assert wrote(mut c, 0, "\"robot\"", 0.0, "pick:modelShading", "toon") == "ok Shading" && text(c, "robot", "modelShading") == "toon"
     assert tab_of(c, 0, "\"robot\"").contains("|choice pick:modelShading=toon|number toonSteps=3-|number toonSoftness=10-|")
     assert wrote(mut c, 0, "\"robot\"", 0.0, "pick:modelShadow", "ground") == "ok Shadow" && tab_of(c, 0, "\"robot\"").contains("|number modelShadowOpacity=45-|")
