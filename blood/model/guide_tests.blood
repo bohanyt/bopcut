@@ -29,7 +29,7 @@ priv const GUIDE: [str; 36] = [
     r##"{"do":"model.shot","scene":"stage","shot":"thing","on":"hero","at":1.6,"seconds":0.6}"##,
     r##"{"do":"model.shot","scene":"stage","shot":"wide","at":2.5,"via":"sweep"}"##,
     r##"{"do":"model.act","scene":"stage","actions":[{"who":"hero","do":"wave","when":0.5}]}"##,
-    r##"{"do":"model.act","scene":"stage","things":[{"name":"Ticket","media":"m1","size":0.2}],"actions":[{"who":"hero","do":"take-out","what":"Ticket","when":0.5},{"who":"hero","do":"insert","at":"machine.Slot","when":1.6},{"who":"hero","do":"take","at":"machine","when":3}]}"##,
+    r##"{"do":"model.act","scene":"stage","things":[{"name":"Ticket","media":"m1","size":0.2}],"actions":[{"who":"hero","do":"insert","what":"Ticket","at":"machine","when":1.6},{"who":"hero","do":"take","at":"machine","when":3}]}"##,
     r##"{"do":"model.style","clip":"hero","shading":"toon","outline":4}"##,
     r##"{"do":"model.letters","clip":"title","look":"gold","depth":45}"##,
     r##"{"do":"model.pose","clip":"title","parts":{"letter_1":{"turn":360}},"at":1,"seconds":0.6}"##,

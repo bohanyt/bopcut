@@ -63,6 +63,14 @@ priv fn part_or_clip(p: project.Project, s: project.Scene, name: str) -> Part fa
             return Part { clip: id.clone(), part: part_name(c, words[1])? }
         }
     }
+    // A part that only one of them has needs no more than its own name.
+    let having: Vec<Part> = []
+    for at in s.clips_where({ c => is_model(c) && !c.hidden }) {
+        let c = s.clip_at(at) ?? continue
+        let f = file_of(c) ?? continue
+        for own in f.parts { if own.lower() == name.trim().replace(" ", "_").lower() { having.push(Part { clip: c.id.clone(), part: own.clone() }) } }
+    }
+    if having.len() == 1 { return having[0].clone() }
     fail animation.stop("There is no clip \"${name}\" in this scene to show. ${clips_line(p)}")
 }
 

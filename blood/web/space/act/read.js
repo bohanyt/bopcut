@@ -158,7 +158,10 @@ export function readScript(
 			return [];
 		}
 		const prop = what === "take-out" ? pick(named(each.what, holdable), holdable, `${where}.what`) : undefined;
-		if (what === "take-out" && !prop) return [];
+		if (what === "take-out" && !prop) {
+			if (each.what !== undefined) problems.push(`${problems.pop()}, or send its file: "things": [{"name": ${JSON.stringify(String(each.what))}, "media": "…", "size": 0.3}]`);
+			return [];
+		}
 		const face = faceOf(each.face, who, `${where}.face`);
 		if (what === "feel" && !face) {
 			if (each.face === undefined) problems.push(`${where}.face: what the face says. Pick one of ${FEELING_NAMES.join(", ")}`);
@@ -211,9 +214,17 @@ export function readScript(
 			arms: armsOf(what, own, manner?.side),
 			label: where,
 		};
-		return [{ action, aim: isAimed ? aim : undefined }];
+		return [{ action, aim: isAimed ? aim : undefined, using: named(each.what, holdable) }];
 	});
 	asked.sort((a, b) => a.action.from - b.action.from);
+	// Whoever first does something with a thing that nobody took out has it from the beginning.
+	for (const person of cast) {
+		const first = asked.find(({ action, using }) => action.who === person.who && (action.do === "take" || using));
+		const what = first && !["take", "take-out"].includes(first.action.do) && holdable.includes(first.using) ? first.using : undefined;
+		const isElsewhere =
+			cast.some(({ holds }) => holds === what) || stands.includes(what) || asked.slice(0, asked.indexOf(first)).some(({ action }) => action.do === "take-out" && action.what === what);
+		if (what && !person.holds && (!isElsewhere || PROPS.includes(what))) person.holds = what;
+	}
 
 	// Who holds what changes along the way, so what each is done to is found in the order they happen.
 	const held = new Map(cast.map(({ who, holds }) => [who, holds]));
@@ -299,6 +310,9 @@ function aimAction(action, aim, known) {
 		: aimed(action, aim, known);
 }
 
+/** The action that puts something into somebody's hand, as it is sent. */
+const takesOut = (who, holdable) => `Send ${JSON.stringify({ who, do: "take-out", what: holdable.length > PROPS.length ? holdable.at(-1) : PROPS[0], when: 0.5 })} before it`;
+
 function aimed(action, aim, { here, held, passed, inside, partsOf, spots, eye, stands, holdable, time, last }) {
 	const { who, do: what } = action,
 		mine = held.get(who),
@@ -315,7 +329,7 @@ function aimed(action, aim, { here, held, passed, inside, partsOf, spots, eye, s
 	if (what === "put-away") held.set(who, undefined);
 	if (what === "type" && hasScreen(mine)) return { action: { ...action, what: mine }, hands: [who] };
 	if (!isTogether(what) && what !== "point") return { action, hands: [who] };
-	const lacks = `: ${who} holds nothing at ${at} s. Give them holds in characters, or take-out before`;
+	const lacks = `: ${who} holds nothing at ${at} s. ${takesOut(who, holdable)}`;
 	if (what === "show") {
 		const to = aim === undefined ? "camera" : [...others, "camera"].find((each) => each.toLowerCase() === String(aim).toLowerCase());
 		if (!mine) return { problem: lacks };
@@ -409,7 +423,7 @@ function aimed(action, aim, { here, held, passed, inside, partsOf, spots, eye, s
 			thing = held.get(giver);
 		// Taken by the one who was just given it, or the other way round: the same thing told from both sides.
 		if (!thing && what !== "offer" && held.get(taker) && passed.get(taker) === giver) return { done: true };
-		if (!thing) return { problem: what === "take" ? `: ${name} holds nothing at ${at} s to take. Give them holds in characters, or take-out before` : lacks };
+		if (!thing) return { problem: what === "take" ? `: ${name} holds nothing at ${at} s to take. ${takesOut(name, holdable)}` : lacks };
 		if (what !== "offer") {
 			if (held.get(taker)) return { problem: `: ${taker} already holds the ${held.get(taker)}. They put-away first` };
 			held.set(giver, undefined);

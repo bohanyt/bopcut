@@ -64,7 +64,7 @@ test "a tall thing is in the picture whole from low, level and high" {
     }
     assert high[0] > 0.1 && high[0] < 0.5 && high[1] > 2.0 && high[2] > 6.0
     // Its door, 0.8 wide and 1.2 high in its front, takes more than three quarters of the width.
-    let _ = send(mut c, "shot", "{\"scene\":\"stage\",\"shot\":\"detail\",\"on\":\"tower.Door\",\"points\":{\"tower.Door\":[[0,0,${base - 0.6 * unit},${unit},${0.8 * unit},${1.2 * unit},${0.1 * unit}]]}}")
+    let _ = send(mut c, "shot", "{\"scene\":\"stage\",\"shot\":\"detail\",\"on\":\"tower.Door\",\"points\":{\"tower.Door\":[[0,0,${base - 0.6 * unit},${unit},${0.8 * unit},${1.2 * unit},${0.1 * unit}]]},\"clear\":[]}")
     let near_it = eye_of(cameras(c)[0], frame, tempo.Time.ZERO)
     let (left, right) = (Point { x: -0.4 * unit, y: base - 0.6 * unit, z: unit }, Point { x: 0.4 * unit, y: base - 0.6 * unit, z: unit })
     let wide = eye_seen(near_it, right, near_it.zoom / eye_depth(near_it, right)).x - eye_seen(near_it, left, near_it.zoom / eye_depth(near_it, left)).x
@@ -149,6 +149,9 @@ test "a part of a thing fills the picture, seen from its side of the thing" {
     let _ = shoot(mut c, r#"{"scene":"stage","shot":"thing","on":["car.Door","ann"],"at":2,"points":{"car.Door":[[2,700,-50,300,100,200]]}}"#)
     assert number(c, "camera-1", "cameraDistance") > near_it * 1.5 && number(c, "camera-1", "transform.positionX") < 700.0
     assert shoot(mut c, r#"{"scene":"stage","shot":"detail","on":"car.Door","at":2,"points":{"car.Roof":[[2,0,0,0]]}}"#).starts_with("\"points\" has nothing about \"car.Door\".")
+    // A part that only one of them has goes by its own name.
+    assert shoot(mut c, r#"{"scene":"stage","shot":"detail","on":"chest"}"#).contains("\"of\":[\"ann.Chest\"]")
+    assert shoot(mut two_of_them(), r#"{"scene":"stage","shot":"detail","on":"head"}"#).starts_with("There is no clip \"head\" in this scene to show.")
 }
 
 test "refusals of a shot name what to send" {

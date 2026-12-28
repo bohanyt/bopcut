@@ -70,7 +70,8 @@ export class Surface {
  *
  * `spots`: by name `{ x, z, y, looks }`. A named part is one before it, on the side of the middle, or on it when it is low
  * and wide; `looks` is then its middle. A named empty that holds nothing is one where it is, on the floor under it.
- * `walls`: `{ side, back }`, how far a camera may go to either side and (below 0) back, or nothing in the open. `roof`:
+ * `walls`: `{ side, back }`, how far a camera may go to either side and (below 0) back, or nothing in the open and for
+ * what is closed to the front as well, as a tower: that is seen from outside. `roof`:
  * whether something is over the middle. `floorAt(x, z, level)`: how high the floor is for whoever comes from `level`.
  */
 export function readPlace(glb, grown = 1) {
@@ -89,9 +90,10 @@ export function readPlace(glb, grown = 1) {
 		const share = surface?.meets([0, own(1), 0], [own(x), own(1), own(z)]);
 		return share === undefined ? undefined : share * own(REACH);
 	};
-	const [left, right, back] = [wallAt(-REACH, 0), wallAt(REACH, 0), wallAt(0, -REACH)];
+	const [left, right, back, front] = [wallAt(-REACH, 0), wallAt(REACH, 0), wallAt(0, -REACH), wallAt(0, REACH)];
+	const isClosed = [left, right, back, front].every((each) => each !== undefined);
 	const inside = (far) => tidy(Math.max(own(0.5), (far ?? own(REACH)) - own(OFF_WALL)));
-	const walls = [left, right, back].every((each) => each === undefined) ? undefined : { side: inside(Math.min(left ?? Infinity, right ?? Infinity, own(REACH))), back: -inside(back) };
+	const walls = isClosed || [left, right, back].every((each) => each === undefined) ? undefined : { side: inside(Math.min(left ?? Infinity, right ?? Infinity, own(REACH))), back: -inside(back) };
 
 	const boxes = partsOf(glb);
 	const area = (({ from, to }) => (to[0] - from[0]) * (to[2] - from[2]))(boxOf(boxes));

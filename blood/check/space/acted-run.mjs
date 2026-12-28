@@ -235,6 +235,8 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 	// The clip of the last time is there when they act again: it goes away with that acting, and is no thing of the scene.
 	const again = await act(clips.map((clip) => (clip.id === "card0" ? { ...clip, params: { ...clip.params, "model.carried": true } } : clip)), actions, { odd: ["ben"], people: ["ann", "ben"], things });
 	check(JSON.stringify(again.carried) === JSON.stringify(carried), "acted again, it is carried again");
+	const short = await act([ann, ben], [{ who: "ann", do: "give", what: "Card", at: "ben", when: 1.6 }], { odd: ["ben"], people: ["ann", "ben"], things: [{ name: "Card", media: "dice.glb", size: 0.3 }] });
+	check(short.carried?.length === 1 && short.carried[0].start === 0 && !short.notes.length, "whoever gives a thing that nobody took out has it from the beginning", `${short.carried?.[0]?.start} s`);
 	const idle = await act([ann], [{ who: "ann", do: "wave", when: 1 }], { things });
 	check(!idle.carried && /^Card is in nobody's hand/.test(idle.notes[0]), "a thing nobody takes is not shown, and that is said", idle.notes[0]);
 }
@@ -248,6 +250,8 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 		["one who lies", () => act([model("ann", "plain.glb", { turnX: 80 })], wave), /^"ann" leans or lies\. Stand them upright first\.$/],
 		["one who is attached to a clip", () => act([{ ...ann, attachedTo: { to: ["ben"] } }, ben], wave), /^"ann" is attached to another clip/],
 		["a thing the file has not", () => act([ann], [{ who: "ann", do: "take-out", what: "Phone", when: 1 }]), /has no Phone to hold/],
+		["a thing nobody sent", () => act([ann], [{ who: "ann", do: "take-out", what: "Key", when: 1 }]), /no "Key"\. Pick one of .*, or send its file: "things": \[\{"name": "Key", "media": /],
+		["a thing out of an empty hand", () => act([ann, ben], [{ who: "ann", do: "give", at: "ben", when: 1 }], { odd: ["ben"], people: ["ann", "ben"], things: [{ name: "Key", media: "dice.glb" }] }), /ann holds nothing at 1\.0 s\. Send \{"who":"ann","do":"take-out","what":"Key","when":0\.5\} before it/],
 		["a thing with fields it has not", () => act([ann], wave, { things: [{ name: "Key", model: "dice.glb", hue: 3, grip: "teeth" }] }), /things\[0\] has no hue: .*things\[0\]\.grip: pinch /],
 		["a thing whose name is taken", () => act([ann], wave, { things: [{ name: "Ann", model: "dice.glb" }] }), /things\[0\]\.name: Ann is in this scene already/],
 		["somebody who is not there", () => act([ann], [{ who: "ann", do: "tap", at: "cid", when: 1 }]), /cid/],

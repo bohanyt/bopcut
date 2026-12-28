@@ -25,7 +25,7 @@ const near = (a, b, by = 0.6) => a.length === b.length && a.every((x, i) => Math
 
 // The same crane with the ball under a name that arms have.
 const armed = Buffer.from(crane().toString("latin1").replace('"name":"load"', '"name":"ArmR"'), "latin1");
-const files = { "dice.glb": dice(), "crane.glb": crane(), "armed.glb": armed, "hall.glb": hall(), "yard.glb": hall([["Floor", [10, 0.2, 8], [0, -0.1, 0]], ["Post", [0.4, 3, 0.4], [3, 1.5, 3.5]]], []) };
+const files = { "dice.glb": dice(), "crane.glb": crane(), "armed.glb": armed, "hall.glb": hall(), "tower.glb": hall([["Tower", [2, 6.6, 2], [0, 3.3, 0]], ["Door", [0.8, 1.2, 0.1], [0, 0.6, 1]]], []), "yard.glb": hall([["Floor", [10, 0.2, 8], [0, -0.1, 0]], ["Post", [0.4, 3, 0.4], [3, 1.5, 3.5]]], []) };
 const wasm = (await WebAssembly.instantiate(fs.readFileSync(path.join(scratch, "core.wasm")), {})).instance.exports;
 wasm._initialize?.();
 const list = Object.keys(files).map((id) => ({ id, model: true, silent: true }));
@@ -100,6 +100,8 @@ const unit = (2 * 3.5 * Math.tan(Math.PI / 8)) / 360;
 	const { rooms } = await about([placed(), model("a", "yard.glb", { modelPlacement: "file" })], { needs: ["rooms"], rooms: ["hall", "a"] });
 	check(near([rooms.hall.side, rooms.hall.back], [4.7, -3.7], 0.11), "how far a camera may go in a place", JSON.stringify(rooms.hall));
 	check(JSON.stringify(rooms.a) === "{}", "a yard has no walls", JSON.stringify(rooms.a));
+	const { rooms: tower } = await about([model("a", "tower.glb", { modelPlacement: "file" })], { needs: ["rooms"], rooms: ["a"] });
+	check(JSON.stringify(tower.a) === "{}", "nor has a tower, which is seen from outside", JSON.stringify(tower.a));
 	const { spots } = await about([placed()], { needs: ["spots"], of });
 	const far = (x) => x.map((value) => value * unit);
 	check(near(far(spots["hall.Stage"]), [0, -0.4, -2.5], 0.02), "one stands on a low part", far(spots["hall.Stage"]).map((x) => x.toFixed(2)).join(" "));

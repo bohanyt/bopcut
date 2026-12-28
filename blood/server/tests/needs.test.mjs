@@ -163,7 +163,7 @@ test("a ticket goes into a machine and comes out again, and the camera sees the 
 	assert.match(acted, /^1 model\.act: ok/, acted);
 	const text = async () => new TextDecoder().decode((await (await rooms.open(made.project)).load()).text);
 	// Once until it is in, and once from when it comes out.
-	assert.equal((await text()).match(/"name":\s*"Ticket"/g)?.length, 2, acted);
+	assert.equal((await text()).match(/"model\.carried"/g)?.length, 2, acted);
 	const seen = await ask([
 		{ do: "model.shot", scene: "stage", shot: "hand", on: "ann", at: 2 },
 		{ do: "model.shot", scene: "stage", shot: "thing", on: "machine", at: 4, seconds: 1 },
@@ -171,6 +171,12 @@ test("a ticket goes into a machine and comes out again, and the camera sees the 
 	]);
 	for (const line of [1, 2, 3]) assert.match(seen, new RegExp(`^${line} model\\.shot: ok`, "m"), seen);
 	assert.doesNotMatch(seen, /needs|hides most/, seen);
+	// As short as it goes: what is put in is in the hand from the beginning, and a part goes by its own name.
+	const short = await ask([
+		{ do: "model.act", scene: "stage", things: [{ name: "Ticket", media: "ticket", size: 0.2 }], actions: [{ who: "ann", do: "insert", what: "Ticket", at: "machine", when: 2 }] },
+		{ do: "model.shot", scene: "stage", shot: "detail", on: "slot", at: 2 },
+	]);
+	for (const line of [/^1 model\.act: ok/m, /^2 model\.shot: ok/m]) assert.match(short, line, short);
 	// Who is not there yet is told how they come in, and nobody is made up in their place.
 	const absent = await ask([{ do: "model.act", scene: "stage", actions: [{ who: "ben", do: "wave", when: 1 }] }]);
 	assert.match(absent, /there is no "ben" in this scene/);
