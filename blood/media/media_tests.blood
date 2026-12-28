@@ -244,6 +244,13 @@ test "words of a part: the rest stays, the seconds are kept, and nobody may spea
     assert send("words", "${open}\"media\":\"a\",\"words\":[[\"far\",80,81]],\"heard\":[[20,30]],${bin}${close}").starts_with(r#""far" at 80 s is not in the seconds of "heard"."#)
     assert send("words", "${open}\"media\":\"a\",\"words\":[],\"heard\":[0,30],${bin}${close}") == r#""heard" is the stretches that were listened to, in seconds of the file, as "heard":[[0,30],[60,90]]."#
     assert ask_of(empty(), "list", "${open}${bin}${close}") == "{\"files\":1}\na audio 90s words heard 0-30 \"a.mp3\""
+    // How sure the hearing program is stays with the word, also with those that are there already.
+    let sure = send("words", "${open}\"media\":\"a\",\"words\":[[\"new\",24,25,0.41]],\"heard\":[[20,30]],\"before\":[[\"one\",1,2,1],[\"two\",3,4]],${bin}${close}")
+    assert sure.contains(r#""words":[{"text":"one","start":1,"end":2,"sure":1},{"text":"two","start":3,"end":4},{"text":"new","start":24,"end":25,"sure":0.41}]"#)
+    assert send("words", "${open}\"media\":\"a\",\"words\":[[\"new\",24,25,41]],${bin}${close}") == r#""sure" is from 0 to 1, as ["so",0.5,0.8,0.9]."#
+    // A stretch ends with the file, and none begins after it.
+    assert send("words", "${open}\"media\":\"a\",\"words\":[[\"far\",80,81]],\"heard\":[[40,50],[60,200]],${bin}${close}").contains(r#""heard":[[0,30],[40,50],[60,90]],"kept""#)
+    assert send("words", "${open}\"media\":\"a\",\"words\":[],\"heard\":[[60,90],[95,120]],${bin}${close}").starts_with(r#""heard" has seconds from 95 on, and "a.mp3" is 90 s long."#)
     // The list for the whole file takes its place.
     assert !send("words", "${open}\"media\":\"a\",\"words\":[[\"all\",1,2]],${had},${bin}${close}").contains("heard")
     let none = r#"{"kept":{"files":[{"id":"a","name":"a.mp3","path":"/a.mp3","kind":"audio","duration":90,"heard":[[0,90]]}]}}"#

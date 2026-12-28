@@ -11,6 +11,10 @@
 //   POST {prefix}/{project}   {"do":"text.save","got":{"library":{…}}}
 //                             stores what the answer of the message gave back to be kept. The page
 //                             sends it after the message, and asks again before the next one
+//   POST {prefix}/{project}   {"do":"model.shot",…,"asked":{"needs":["curve"],…}}
+//                             { ok: true, fields, notes }: the message answered that it needs something
+//                             the page can't work out itself. `asked` is that answer. The page stores its
+//                             steps first, and sends the message once more with `fields`. 202 as above
 //
 // The files of a project are not kept this way: the messages of `media` run in the server
 // (media-http.js).
@@ -34,12 +38,13 @@ export function givenHandler(agents, { prefix = "/given" } = {}) {
 			else if (more.length || !(await agents.rooms.list()).includes(project)) refuse(response, 404, "gone", "There is no such project.");
 			else if (request.method !== "POST") refuse(response, 405, "call", "Send POST.", { allow: "POST" });
 			else {
-				const { do: name, got, ...fields } = await messageOf(request, response);
+				const { do: name, got, asked, ...fields } = await messageOf(request, response);
 				if (typeof name !== "string" || !NAME.test(name) || name.startsWith("media.")) refuse(response, 400, "call", '"do" is the name of a message, as "text.caption". Those of media go to /media.');
 				else if (got !== undefined) {
 					agents.keepGiven(project, name, got);
 					say(response, 200, { ok: true });
-				} else say(response, 200, { ok: true, ...(await agents.givenTo(project, name, fields)) });
+				} else if (asked?.needs !== undefined) say(response, 200, { ok: true, ...(await agents.neededBy(project, name, fields, asked)) });
+				else say(response, 200, { ok: true, ...(await agents.givenTo(project, name, fields)) });
 			}
 		} catch (error) {
 			if (response.headersSent) response.destroy();

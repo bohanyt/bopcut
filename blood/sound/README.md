@@ -23,6 +23,8 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.apart`, `sound.together` | clips | The sound of a video as a clip of its own, and back |
 | `sound.recording` | `clip` or `media`; `number` | Which audio track of a recording plays, from 0, in all its clips and in those that come later |
 | `sound.take` | `media`, `length`, `at`; `name`, `track`, `again` | A recording on the timeline, on an audio track with room. `again` names the clip it is another take of: it gets that place, and the clip remembers both. Sent twice, it is done once |
+| `sound.typing` | `clip`; `volume`, `track`, `typing` | A click for each letter of a text that types itself, on the track `Typing` or the first of `Typing 2`, … that is free |
+| `sound.unheard` | `from`, `to`; `covered` | The short sounds that others cover, a line each with what brings them out |
 | `sound.takes` | `clip` | The voices that were recorded here, each with its takes. A voice cut into pieces is one voice: "in 3 clips" |
 | `sound.choose_take` | `clip`, `take` | Another take plays, by its number from 1 or its file |
 | `sound.tighten` | `clip`; `pauses`, `longest`, `leave`, `whole`, `at` | Long silences inside a recording get short, and its parts move up. Without `pauses` they are between the words of the file. `"whole":true` with `at`: only when nobody changed the clip since |
@@ -57,6 +59,7 @@ For `sound.clean` the measure is of the clip with its new effects: `"try":true` 
 | `gate…`, `eq…`, `comp…`, `sat…`, `deess…`, `audioEffect…`, `rev…`, `limit…` | Their settings: `kinds.blood` has every key |
 | `sound.beats` | `{"at":[seconds of the file],"bar":0}`: `bar` is the first beat that begins a bar |
 | `voice.takes` | `[{"media":"voice-1","length":3.2,"name":"Voice 1"}]`: every take of a recorded voice, in the order they were made. The clip plays one of them |
+| `sound.typing` | The text whose typing this sound is, by its id |
 | `sound.track` | Which audio track of the recording plays, from 1. Left out for the first, 0 |
 
 A track has the same settings of effects in its `audioFx`. The project keeps the chosen audio track of a file in its settings too, `audioTracks`: `core` gives it to every clip that a message puts in (`Project.with_audio_tracks`). An interface that puts clips in with edits of its own calls the same function.
@@ -113,6 +116,32 @@ Two cameras, or a camera and a recorder, that heard the same moment. The page li
 - **Every piece** of a file goes along, and sound that was taken out of a video. Clips land on whole frames; half a frame off counts as in place. What has no room on its track gets one beside it. What would begin before the timeline is trimmed there (`trimmed`).
 - **The answer:** `stays`, and `clips` with `by` (seconds), `confidence` (0 to 1), `drift` (how many seconds the two clocks run apart over what they share; the clip is right in the middle of it), and `why` for one that stayed: `weak`, `no-sound`, `cut` (its pieces no longer lie as they were recorded), `speed`, `locked`, `outside`, `kept` (a person placed it; `"over":true` moves it). Of one that is `locked` or `kept`, `by` is how far it is off. `told` says it for a person.
 
+## Typing sound
+
+A text with the animation `typewriter`, or keyframes for `typewriter`, gets a click for each letter it shows or deletes. Without the files `sound.typing` says what to make, and `send` with them is the step:
+
+```json
+{"needs":["typing"],"clips":["title"],"keys":10,"sounds":[{"name":"Typing · title","length":1.03,"keys":[[0,"letter"],[0.1,"letter"]]}],"send":{"do":"sound.typing","scene":"s","clip":"title"}}
+{"do":"sound.typing","clip":"title","volume":-4,"typing":[{"media":"m7","length":1.03}]}
+```
+
+- **The clicks** are `typing(keys)` of `web/sound/typing.js`: `"letter"`, `"space"` (deeper) or `"back"` (lighter), each with its second in the file. The files go to the project in the order of `sounds`, as ones in which nobody speaks (`heard`).
+- **The times** are those at which the picture shows a letter more or less. Letters nearer than 80 ms share a click. A space takes no time on the screen, so its key is halfway between the letters beside it, where they are 160 ms apart or more.
+- **Two seconds without a letter** begin another sound. Each clip begins on the frame at or before its first key.
+- **Once more** after the text changed: the sound of this text that begins at the same moment is replaced and keeps its volume, unless `volume` says another. The setting `sound.typing` of a sound's clip names its text.
+- **When the text changed while the sounds were made,** it asks for them again.
+
+## Sounds nobody hears
+
+A short sound under a voice or a song. `sound.unheard` says which to listen to: clips of at most 6 s, from a file of at most 10 s, that play together with another sound; the first 100, and all of each, also outside `from` and `to`.
+
+```json
+{"needs":["covered"],"sounds":[{"key":"boom","from":2,"to":3},{"key":"comp/pop","from":3,"to":3.2}],"send":{"do":"sound.unheard","scene":"s"}}
+{"do":"sound.unheard","covered":{"boom":13,"comp/pop":null}}
+```
+
+`covered(alone, rest)` of `web/sound/measure.js` hears each: `alone` is that sound, `rest` everything else from `from` to `to`, both as loud as they play there. Its `raise` goes back under the sound's `key`, `null` when it is heard. A key names the compound clips around a sound first. The answer has 6 lines at most. When the volume that is needed is above the loudest a clip can have, with the compound clips around it, the line says to lower the rest.
+
 ## Finding sounds
 
 The server asks the sources and fetches the file. What fits, what may be used and what a person reads is decided here. Two things are filled in by the server, always its own: one that a caller sends is thrown away.
@@ -168,6 +197,8 @@ These are nobody's yet but this package's. A person should judge them by ear; ea
 | Sound apart from its picture | `volume_tests`: "the sound of a video apart from it…" |
 | Several audio tracks of a recording; the choice stays with the file | "every clip of a recording plays the audio track…", `core`: "a clip that a message puts in…" |
 | Keys made by hand that ducking takes the place of are named | "ducking says which keys made by hand…" |
+| Typing sound (#2268, #2278) | `typing_tests` |
+| Sounds nobody hears (#2277) | `unheard_tests`; the hearing itself: `check/sound/listen.mjs` |
 | Lining up: who stays, what moves along, trimmed, not sure, in place already, only measured | `lineup_tests` |
 | Finding: order, licences, using, credits, the tab | `find_tests` |
 | Takes of a voice: where one goes, again, choosing, tightening, names, files for a script, the recorder's parts | `takes_tests` |
@@ -179,6 +210,4 @@ Not here, with the reason:
 
 | Behaviour | Why |
 |---|---|
-| Sounds nobody hears (#2277) | It is measured from the sound itself. What comes of it is `sound.set` with `volume` or `louder` |
-| Typing sound (#2268, #2278) | The clicks are a file that JavaScript makes, and the letters come from the typewriter of a text: it needs the packages for text and media |
 | Captions leave music out (#2266), captions only where somebody speaks (#2272) | What the recognizer is given, and what it says: captions |

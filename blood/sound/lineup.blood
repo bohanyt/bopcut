@@ -33,6 +33,7 @@ priv fn recording_of(s: project.Scene, id: str, may_move: bool) -> Recording fai
         out.first = out.first.min(c.start)
         out.last = out.last.max(c.end())
         if c.retime.is_some() { out.why = "speed" }
+        else if timeline.is_backwards(c) { out.why = "backwards" }
         else if out.why.is_empty() && file_start(c).sub(out.file).abs().ticks > 120 { out.why = "cut" }
         if is_locked(s, c.id) && out.why.is_empty() { out.why = "locked" }
         if !may_move && out.why.is_empty() {
@@ -46,7 +47,7 @@ priv fn recording_of(s: project.Scene, id: str, may_move: bool) -> Recording fai
 priv fn who_stays(all: Vec<Recording>) -> u64 {
     let best: Option<u64> = .None
     for i in 0..all.len() {
-        if !all[i].on_main || all[i].why == "speed" || all[i].why == "cut" { continue }
+        if !all[i].on_main || ["speed", "backwards", "cut"].any({ x => x == all[i].why }) { continue }
         if best is .Some(b) { if all[b].first <= all[i].first { continue } }
         best = .Some(i)
     }
@@ -97,6 +98,7 @@ priv fn why_line(why: str) -> str {
         "no-sound" => "it has no sound.",
         "cut" => "it was cut and its pieces were moved. Line up first, then cut.",
         "speed" => "it plays at another speed.",
+        "backwards" => "it plays backwards.",
         "locked" => "it is locked.",
         "outside" => "it would end before the timeline begins.",
         _ => "a person placed it.",

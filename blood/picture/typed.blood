@@ -1,0 +1,11 @@
+/// How much of a text the typewriter shows, for what has to go with it, as a sound.
+namespace picture
+
+/// From 0, no letter, to 1, all of them, at `time` in ticks from the start of a text. Its setting `typewriter` and its
+/// presets count together: the one that shows less.
+pub fn typed_at(c: project.Clip, time: f64) -> f64 {
+    // The height only moves a text that falls.
+    let preset = preset_at(c.params, time, c.duration.ticks.to_f64(), 1.0)
+    let own = number_of(c.animations, "typewriter", time, c.params.number("typewriter") ?? 1.0)
+    std.f64.clamp(std.f64.min(preset.typed, own), 0.0, 1.0)
+}

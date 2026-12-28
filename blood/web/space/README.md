@@ -66,6 +66,8 @@ const more = await answer(reply, { film, message, bytes: async (name) => (await 
 
 `answer` fails in plain words when something cannot be worked out.
 
+For agents that work without a page the server asks it by itself, in a thread of its own: [`server/needs.js`](../../server/needs.js).
+
 ## What holds
 
 - **A picture depends on the frame and the files**, on nothing drawn before it. Every moment sets a model back as stored, then its animations to their second, then the settings on top. Animations are never stepped. The preview and an export show the same.
@@ -96,4 +98,5 @@ const more = await answer(reply, { film, message, bytes: async (name) => (await 
 - `space`: whole 3D scenes. Places, what hides what, light, shadow, the lens, cuts, compound clips.
 - `film`, `film3d`: whole projects through the module and the drawer; a 3D film as an MP4, every frame of it looked up.
 - `answer`, `acted`: what `model` asks for, without a browser. Whoever acted is looked at again with the keyframes in the project.
+- `server`: the same through the server, also the movement out of a real video.
 - `beside`: the same scenes in the first editor and in this one, and how far they are apart.

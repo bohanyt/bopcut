@@ -28,17 +28,17 @@ test "a place nobody fills shows its name, and the tabs of the bin change it" {
     let p = open()
     let l = editor.read_laid(p.app.laid) ?? { assert false; return }
     let tabs = room(l, "tabs")
-    assert tabs.len() == 7 && tabs[0].label == "Media" && tabs[0].side == "open" && tabs[2].label == "Text" && tabs[2].side == ""
+    assert tabs.len() == 8 && tabs[0].label == "Media" && tabs[0].side == "open" && tabs[2].label == "Text" && tabs[2].side == ""
     assert room(l, "bin").len() == 1 && room(l, "bin")[0].label == "Media" && room(l, "bin")[0].side == "empty"
     assert room(l, "title")[0].label == "Properties"
     p.says("tabs", "2")
     let then = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert room(then, "tabs")[2].side == "open" && room(then, "bin")[0].label == "Text"
     // The same tab is open in a style that has one more.
-    p.says("tabs", "6")
+    p.says("tabs", "7")
     p.tell(kept("capcut", "en"))
     let cap = editor.read_laid(p.app.laid) ?? { assert false; return }
-    assert room(cap, "bin")[0].label == "Setup" && room(cap, "tabs")[7].side == "open"
+    assert room(cap, "bin")[0].label == "Setup" && room(cap, "tabs")[8].side == "open"
     // Transitions are with the effects in the own style, and open again in this one.
     p.says("tabs", "5")
     p.tell(kept("bopcut", "en"))

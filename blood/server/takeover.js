@@ -1,0 +1,255 @@
+// Projects of the editor before this one, copied into the folder of this one. What lies in its data folder is read and
+// never written: `<data>/projects/<id>/` has `project.json` and the media, whose files get a second name (a hard link),
+// or are copied, or used where they are.
+//
+// A project is made beside its place and renamed into it, so the editor may run meanwhile and nobody sees half of one.
+// One that is here already stays as it is.
+
+import { randomUUID } from "node:crypto";
+import { copyFile, link, mkdir, readdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { basename, extname, resolve } from "node:path";
+import { kindOf } from "./files.js";
+import { originalChanged, makeProject } from "./store.js";
+import { Refusal } from "./refusal.js";
+
+/** The name of a project's folder, there and here. */
+const ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+/** The most places named where a project's text comes out another. */
+const MOST = 12;
+/** What stays free on the disk, in bytes. */
+const SPARE = 200 * 1048576;
+const slashes = (path) => path.replaceAll("\\", "/").replace(/\/+$/, "");
+const there = (path) => stat(path).then(() => true, () => false);
+const decoder = new TextDecoder();
+
+/** The ids of the projects in the data folder of the other editor. */
+export async function projectsIn(data) {
+	const all = await readdir(`${slashes(data)}/projects`, { withFileTypes: true }).catch(() => {
+		throw new Refusal("call", `"${data}" has no folder "projects": it is not the data folder of the editor.`);
+	});
+	const out = [];
+	for (const one of all) if (one.isDirectory() && ID.test(one.name) && (await there(`${slashes(data)}/projects/${one.name}/project.json`))) out.push(one.name);
+	return out.sort();
+}
+
+const short = (value) => {
+	const text = value === undefined ? "nothing" : JSON.stringify(value);
+	return text.length > 60 ? `${text.slice(0, 57)}…` : text;
+};
+
+/** Where two JSON values are not the same, by what they mean: `[{ at, was, now }]`. */
+export function differences(was, now, at = "", out = []) {
+	if (was === now) return out;
+	const both = [was, now].every((one) => one !== null && typeof one === "object") && Array.isArray(was) === Array.isArray(now);
+	if (!both) out.push({ at: at || "the project", was: short(was), now: short(now) });
+	else if (Array.isArray(was)) for (let i = 0; i < Math.max(was.length, now.length); i += 1) differences(was[i], now[i], `${at}[${i}]`, out);
+	else for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) differences(was[key], now[key], at ? `${at}.${key}` : key, out);
+	return out;
+}
+
+/** The names under each heading of `looks.kinds`, as the editor knows them. */
+function kindsOf(host) {
+	const answer = host.message("looks.kinds", {});
+	if (!answer.ok) return null;
+	const text = typeof answer.text === "string" ? answer.text : decoder.decode(answer.text);
+	const out = {};
+	let into = null;
+	for (const line of text.split("\n")) {
+		const heading = /^(\w+):$/.exec(line);
+		if (heading) into = out[heading[1].toLowerCase()] = new Set();
+		else if (into) into.add(/^ {2}([^:]+):/.exec(line)?.[1]);
+	}
+	return out;
+}
+
+/** Effects and masks on clips that this editor can't draw, each kind once. */
+function unknownIn(project, kinds) {
+	const found = new Set();
+	const look = (value) => {
+		if (value === null || typeof value !== "object") return;
+		if (Array.isArray(value)) return value.forEach(look);
+		for (const list of ["effects", "masks"]) if (Array.isArray(value[list])) for (const one of value[list]) if (typeof one?.type === "string" && kinds[list] && !kinds[list].has(one.type)) found.add(`the ${list.slice(0, -1)} "${one.type}"`);
+		Object.values(value).forEach(look);
+	};
+	look(project.scenes);
+	return [...found].sort();
+}
+
+/** What the other editor kept of each file, in `media/_metadata/<id>.json`: `Map(id → { file, name, kind, words … })`. */
+async function aboutFiles(folder) {
+	const out = new Map();
+	for (const one of await readdir(`${folder}/media/_metadata`).catch(() => [])) {
+		if (!one.endsWith(".json")) continue;
+		let about;
+		try {
+			about = JSON.parse(await readFile(`${folder}/media/_metadata/${one}`, "utf8"));
+		} catch {
+			// Half a file: what lies there is known by its own name still.
+			continue;
+		}
+		const number = (value) => (typeof value === "number" && value > 0 ? value : undefined);
+		const words = (Array.isArray(about?.words) ? about.words : [])
+			.filter((word) => typeof word?.text === "string" && word.text.trim() && word.start >= 0 && word.end >= word.start)
+			.map(({ text, start, end, highlight }) => ({ text, start, end, ...(highlight === true && { highlight }) }));
+		out.set(String(about?.id ?? one.slice(0, -5)), {
+			file: typeof about?.diskFile === "string" ? basename(about.diskFile) : null,
+			name: typeof about?.name === "string" ? about.name : undefined,
+			facts: Object.fromEntries(Object.entries({ duration: number(about?.duration), width: number(about?.width), height: number(about?.height), fps: number(about?.fps), audio: about?.hasAudio === false ? 0 : undefined }).filter(([, value]) => value !== undefined)),
+			words,
+		});
+	}
+	return out;
+}
+
+/** What of a project stays in the other editor: `["3 earlier versions", …]`. */
+async function leftBehind(folder) {
+	const out = [];
+	const { versions } = await readFile(`${folder}/versions/index.json`, "utf8").then(JSON.parse).catch(() => ({}));
+	if (versions?.length) out.push(versions.length === 1 ? "1 earlier version" : `${versions.length} earlier versions`);
+	if (await there(`${folder}/ops.jsonl`)) out.push("its undo");
+	return out;
+}
+
+/** What a video, a sound or a picture is called here: its own name, with the ending its file has. */
+function nameOf(wanted, path) {
+	const ending = extname(path);
+	const name = String(wanted || basename(path));
+	return extname(name).toLowerCase() === ending.toLowerCase() ? name : `${name}${ending}`;
+}
+
+/**
+ * Looks at one project and writes nothing. Answers
+ *   id, name, changed      which one, and when its file was written last
+ *   refused                why it can't come over at all, or null
+ *   here                   "same" when it was copied before, "changed" when the original changed since, else null
+ *   files                  `[{ id, name, path, bytes, kind, words }]`: what comes along
+ *   missing                names of files that clips play and that are not there either
+ *   changes                `[{ at, was, now }]`: where the project's text comes out another
+ *   unknown                what is in it that this editor can't draw
+ *   left                   what stays in the other editor only
+ *   text                   the project as it was read
+ */
+export async function examine({ data, id, root, makeHost }) {
+	const folder = `${slashes(data)}/projects/${id}`;
+	const text = await readFile(`${folder}/project.json`);
+	const out = { id, name: id, changed: (await stat(`${folder}/project.json`)).mtime.toISOString(), refused: null, here: null, files: [], missing: [], changes: [], unknown: [], left: await leftBehind(folder), text };
+	if (await there(`${slashes(root)}/${id}`)) out.here = (await originalChanged(`${slashes(root)}/${id}`, `${folder}/project.json`)) ? "changed" : "same";
+	let project;
+	try {
+		project = JSON.parse(decoder.decode(text));
+	} catch {
+		return { ...out, refused: "its file is damaged" };
+	}
+	out.name = String(project?.metadata?.name ?? id);
+	const host = makeHost();
+	try {
+		if (host.ready) await host.ready;
+		// As the server opens it: what has to be put right is put right then.
+		const at = host.open(text, { as: "log" });
+		if (!at.ok) return { ...out, refused: at.why ?? "it can't be opened" };
+		const saved = host.save();
+		if (!saved.ok) return { ...out, refused: saved.why ?? "it can't be written" };
+		out.changes = differences(project, JSON.parse(decoder.decode(saved.text)));
+		// Only a writer is answered about what is in it.
+		host.open(saved.text, { as: "writer", writer: "nobody", seen: 0 });
+		const kinds = kindsOf(host);
+		if (kinds) out.unknown = unknownIn(project, kinds);
+		const about = await aboutFiles(folder);
+		const lying = new Map();
+		for (const one of await readdir(`${folder}/media`, { withFileTypes: true }).catch(() => [])) if (one.isFile() && kindOf(one.name)) lying.set(basename(one.name, extname(one.name)), one.name);
+		// What clips play, and what lies there without a clip: the person brought that in too.
+		const lost = host.message("media.lost", {});
+		const wanted = new Map((lost.ok ? lost.got.lost : []).map((one) => [one.id, one]));
+		const names = [];
+		for (const file of new Set([...wanted.keys(), ...lying.keys()])) {
+			const { file: disk, name, words = [], facts = {} } = about.get(file) ?? {};
+			// Its name on the disk is its id, unless the other editor says otherwise.
+			if (!lying.has(file) && disk && kindOf(disk) && (await there(`${folder}/media/${disk}`))) lying.set(file, disk);
+			if (!lying.has(file)) {
+				if (wanted.has(file)) out.missing.push(name ?? wanted.get(file).name);
+				continue;
+			}
+			const path = `${folder}/media/${lying.get(file)}`;
+			// The name comes from who made the file: it becomes one that every computer takes.
+			const named = host.message("media.name", { name: nameOf(name ?? wanted.get(file)?.name, path), taken: names });
+			const own = named.ok ? named.got.name : lying.get(file);
+			names.push(own);
+			out.files.push({ id: file, name: own, path, bytes: (await stat(path)).size, kind: kindOf(path), duration: wanted.get(file)?.duration, ...facts, words });
+		}
+	} finally {
+		host.dispose();
+	}
+	return out;
+}
+
+/**
+ * Makes the project here out of what `examine` answered. `how` is what becomes of its files: "link" gives them a
+ * second name, which takes no room and needs the same drive; "copy" copies them; "use" leaves them where they are,
+ * in the other editor's folder. `facts(path)` says what a file is. Answers `{ id, how }`.
+ */
+export async function takeOver(one, { root: asked, how = "link", facts }) {
+	const root = slashes(resolve(asked));
+	const to = `${root}/${one.id}`;
+	if (one.refused) throw new Refusal("call", `"${one.name}" can't come over: ${one.refused}`);
+	if (await there(to)) throw new Refusal("taken", `"${one.name}" is here already.`);
+	const beside = `${root}/.opened-${randomUUID()}`;
+	const bytes = one.files.reduce((sum, file) => sum + file.bytes, 0);
+	await mkdir(`${beside}/media`, { recursive: true });
+	try {
+		if (how === "copy") {
+			const { bavail, bsize } = await statfs(root);
+			if (bytes > bavail * bsize - SPARE) throw new Refusal("full", `There is not enough room on the disk for the files of "${one.name}".`);
+		}
+		const files = [];
+		for (const file of one.files) {
+			let copied = false;
+			if (how === "link") {
+				copied = await link(file.path, `${beside}/media/${file.name}`).then(
+					() => true,
+					(error) => {
+						// Another drive, or one that knows no second names.
+						if (["EXDEV", "EPERM", "ENOTSUP", "EOPNOTSUPP", "EISDIR", "ENOSYS", "EMLINK"].includes(error.code)) throw new Refusal("drive", `The files of "${one.name}" can't get a second name here (${error.code}): the folders are on two drives. Copy them, or use them where they are.`);
+						throw error;
+					},
+				);
+			} else if (how === "copy") {
+				await copyFile(file.path, `${beside}/media/${file.name}`);
+				copied = true;
+			}
+			const { words, path, name, id, duration, kind, ...known } = file;
+			const read = await facts(path);
+			files.push({ id, name, kind, ...(duration && { duration }), ...known, ...read, path: copied ? `${to}/media/${name}` : path, ...(copied && { copied }), ...(words.length && { words: words.length }) });
+			if (words.length) {
+				await mkdir(`${beside}/words`, { recursive: true });
+				await writeFile(`${beside}/words/${id}.json`, JSON.stringify(words));
+			}
+		}
+		if (files.length) {
+			await mkdir(`${beside}/kept`, { recursive: true });
+			await writeFile(`${beside}/kept/media.json`, JSON.stringify({ files }));
+		}
+		await makeProject(beside, one.text, { from: { what: "copy", of: one.id } });
+		if (await there(to)) throw new Refusal("taken", `"${one.name}" is here already.`);
+		await rename(beside, to);
+	} finally {
+		await rm(beside, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+	}
+	return { id: one.id, how };
+}
+
+/** What `examine` answered, as lines for a person. */
+export function said(one) {
+	const lines = [`${one.name}  (${one.id}, changed ${one.changed.slice(0, 16).replace("T", " ")} UTC)`];
+	const mb = (bytes) => `${(bytes / 1048576).toFixed(bytes < 10485760 ? 1 : 0)} MB`;
+	if (one.refused) return [...lines, `  CAN'T COME OVER: ${one.refused}`];
+	if (one.here) lines.push(one.here === "same" ? "  is here already, and the original did not change since" : "  is here already; the original changed since it was copied");
+	const worded = one.files.filter((file) => file.words.length).length;
+	lines.push(`  ${one.files.length} file(s), ${mb(one.files.reduce((sum, file) => sum + file.bytes, 0))}${worded ? `, ${worded} with their words` : ""}`);
+	if (one.left.length) lines.push(`  stays there only: ${one.left.join(", ")}`);
+	if (one.missing.length) lines.push(`  MISSING there too: ${one.missing.map((name) => `"${name}"`).join(", ")}`);
+	if (one.unknown.length) lines.push(`  NOT DRAWN here, but kept in the file: ${one.unknown.join(", ")}`);
+	for (const { at, was, now } of one.changes.slice(0, MOST)) lines.push(`  CHANGED ${at}: ${was} becomes ${now}`);
+	if (one.changes.length > MOST) lines.push(`  … and ${one.changes.length - MOST} more`);
+	if (!one.missing.length && !one.unknown.length && !one.changes.length) lines.push("  nothing is lost or changed");
+	return lines;
+}

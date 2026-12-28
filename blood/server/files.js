@@ -8,18 +8,21 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { copyFile, mkdir, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, parse, relative, resolve } from "node:path";
 import { modelOf } from "./model-file.js";
 import { Refusal } from "./refusal.js";
+import { headOfHdr } from "./hdr.js";
+import { copyOne, shareOne } from "./same.js";
 
 const FOLDERS = ".folders.json";
 /** What a file is, by its ending: for a list of a folder. What is brought in is read by ffprobe. */
 const KINDS = {
 	video: ["mp4", "m4v", "mov", "webm", "mkv", "avi", "mts", "m2ts", "mpg", "mpeg", "ogv", "wmv", "flv", "3gp"],
 	audio: ["mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "wma", "aif", "aiff"],
-	image: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg", "heic"],
+	image: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg", "heic", "hdr"],
 	model: ["glb"],
+	lut: ["cube"],
 };
 /** The most entries of one folder that are answered. */
 const MOST_ENTRIES = 5000;
@@ -167,7 +170,44 @@ export async function ffmpegStill(path, seconds, to, command = process.env.BLOOD
 	return true;
 }
 
-/** What a file is by its name: video, audio, image, model (3D), or null. */
+/**
+ * Makes a video of a GIF: `to` is an MP4 of the same length, cut to an even size. False when it stays a picture:
+ * it has one frame, or something shows through it, which an MP4 can't hold, or FFmpeg can't do it here. A GIF that
+ * stays a picture still moves, round and round, but has no length to trim.
+ */
+export async function ffmpegVideo(path, to, command = process.env.BLOOD_FFMPEG || "ffmpeg", asked = process.env.BLOOD_FFPROBE || "ffprobe") {
+	try {
+		const read = await ran(asked, ["-v", "error", "-of", "json", "-count_packets", "-select_streams", "v:0", "-show_entries", "stream=nb_read_packets,r_frame_rate", path], 20000);
+		const { nb_read_packets: frames, r_frame_rate: rate } = JSON.parse(read ?? "{}").streams?.[0] ?? {};
+		if (!(Number(frames) > 1)) return false;
+		// Its list of colours may name a clear one only to say "as before": what counts is what is seen.
+		const lowest = "format=rgba,alphaextract,signalstats,metadata=print:key=lavfi.signalstats.YMIN:file=-";
+		const seen = [...String(await ran(command, ["-v", "error", "-nostdin", "-i", path, "-vf", lowest, "-f", "null", "-"], 60000)).matchAll(/YMIN=(\d+)/g)];
+		if (!seen.length || seen.some(([, least]) => Number(least) < 255)) return false;
+		const look = `fps=${rateOf(rate) <= 50 ? rate : 50},crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p`;
+		const colours = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"];
+		await ran(command, ["-v", "error", "-nostdin", "-y", "-i", path, "-vf", look, "-c:v", "libx264", "-crf", "14", ...colours, "-movflags", "+faststart", "-f", "mp4", to], 120000);
+		return (await stat(to)).size > 0;
+	} catch {
+		await rm(to, { force: true }).catch(() => {});
+		return false;
+	}
+}
+
+/** What an `.hdr` says of itself before its points. */
+async function headOf(path) {
+	const file = await open(path);
+	try {
+		const { bytesRead, buffer } = await file.read(Buffer.alloc(65536), 0, 65536, 0);
+		return headOfHdr(buffer.subarray(0, bytesRead));
+	} catch (error) {
+		throw error.name === "Refusal" ? new Refusal("call", `"${basename(path)}": ${error.message}`) : error;
+	} finally {
+		await file.close();
+	}
+}
+
+/** What a file is by its name: video, audio, image, model (3D), lut (colours), or null. */
 export function kindOf(name) {
 	const ending = extname(name).slice(1).toLowerCase();
 	return Object.keys(KINDS).find((kind) => KINDS[kind].includes(ending)) ?? null;
@@ -180,13 +220,14 @@ export class Files {
 	 * `root` is the folder of the projects, `outside` what is kept there (outside.js). `folders` are
 	 * opened from the start; the ones a person opened later are remembered in the root. `probe(path)`
 	 * answers what a file is, as `factsOf`, or null when it can't say. `still(path, seconds, to)` writes
-	 * a picture of a video.
+	 * a picture of a video, `video(path, to)` a video of a GIF.
 	 */
-	constructor({ root, outside, folders = [], probe = ffprobe, still = ffmpegStill }) {
+	constructor({ root, outside, folders = [], probe = ffprobe, still = ffmpegStill, video = ffmpegVideo }) {
 		this.root = root.replace(/[\\/]+$/, "");
 		this.outside = outside;
 		this.probe = probe;
 		this.still = still;
+		this.video = video;
 		let remembered = [];
 		try {
 			if (existsSync(`${this.root}/${FOLDERS}`)) remembered = JSON.parse(readFileSync(`${this.root}/${FOLDERS}`, "utf8"));
@@ -272,7 +313,9 @@ export class Files {
 			if (!real) continue;
 			for (const folder of places) {
 				const at = await realpath(folder).catch(() => null);
-				if (at && below(at, real) && (await stat(real)).isFile()) return slashes(real);
+				if (!at || !(real === at || below(at, real))) continue;
+				if ((await stat(real)).isFile()) return slashes(real);
+				throw new Refusal("call", `"${asked}" is a folder. media.list with "folders":true shows the files in it.`);
 			}
 			leads = true;
 		}
@@ -324,8 +367,22 @@ export class Files {
 			if (!modelOf(path)) throw new Refusal("call", `"${basename(path)}" can't be read as a 3D model.`);
 			return { kind: "model", bytes: size };
 		}
+		if (kindOf(path) === "lut") {
+			// Its size stands before the colours, after a title and some words at most.
+			const file = await open(path);
+			const { bytesRead, buffer } = await file.read(Buffer.alloc(8192), 0, 8192, 0).finally(() => file.close());
+			if (!/^\s*LUT_[13]D_SIZE\s+\d+/m.test(buffer.toString("latin1", 0, bytesRead))) throw new Refusal("call", `"${basename(path)}" can't be read as a file of colors.`);
+			return { kind: "lut", bytes: size };
+		}
+		if (/\.hdr$/i.test(path)) {
+			const { width, height } = await headOf(path);
+			return { kind: "image", width, height, bytes: size };
+		}
 		const read = await this.probe(path);
-		return read ? { ...read, bytes: size } : { bytes: size, unread: true };
+		if (!read) return { bytes: size, unread: true };
+		// A picture that moves by itself is shown as a picture: a page plays no video out of it.
+		if (read.kind === "video" && kindOf(path) === "image") return { kind: "image", width: read.width, height: read.height, bytes: size };
+		return { ...read, bytes: size };
 	}
 
 	/** Copies a file into the project's own folder under `name`, and answers where the copy is. */
@@ -334,9 +391,7 @@ export class Files {
 		await mkdir(folder, { recursive: true });
 		const to = `${folder}/${name}`;
 		if (!below(resolve(folder), resolve(to)) || existsSync(to)) throw new Refusal("call", `"${name}" is no name for a copy.`);
-		// A copy that was cut short is never taken for the file.
-		await copyFile(path, `${to}.part`);
-		await rename(`${to}.part`, to);
+		await copyOne(this.root, path, to);
 		return slashes(to);
 	}
 
@@ -359,6 +414,7 @@ export class Files {
 		if (!below(resolve(folder), resolve(to)) || existsSync(to)) throw new Refusal("call", `"${name}" is no name for a copy.`);
 		await mkdir(folder, { recursive: true });
 		await rename(part, to);
+		await shareOne(this.root, to);
 		return slashes(await realpath(to));
 	}
 

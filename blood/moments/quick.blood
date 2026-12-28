@@ -1,0 +1,183 @@
+/// The tools of one press for the selected clip: which of them fit it, and each as one message that is one step. What
+/// they do is done by the package it belongs to.
+namespace moments
+
+/// A tool: its key, and its name in both languages.
+priv struct Tool { key: str, en: str, id: str }
+
+priv const TOOLS: [Tool; 6] = [
+    Tool { key: "tighten", en: "Tighten pauses", id: "Rapatkan jeda" },
+    Tool { key: "clean", en: "Clean voice", id: "Jernihkan suara" },
+    Tool { key: "captions", en: "Make captions", id: "Buat caption" },
+    Tool { key: "duck", en: "Lower music under speech", id: "Kecilkan musik saat bicara" },
+    Tool { key: "beats", en: "Show beats", id: "Tampilkan ketukan" },
+    Tool { key: "fade", en: "Fade in and out", id: "Masuk dan keluar pelan" },
+]
+
+/// How long a song takes to come in and to go, and the largest share of a short clip that is.
+priv const COMES: f64 = 0.5
+priv const GOES: f64 = 2.0
+priv const FADED: f64 = 0.25
+
+/// What a clip sounds like, as far as anybody knows.
+@derive(Copy, Eq)
+priv enum Heard { Nothing, Speech, Music, Unread }
+
+/// Whether the words of a file are known: from `"words"`, or from `"words":true` beside the file in `"media"`. None when
+/// nobody says anything of any file.
+priv fn has_words(ask: std.json.DocNode, file: str) -> Option<bool> {
+    if feature.has(ask, "words") { return .Some(!words_of(ask, file).is_empty()) }
+    let list = ask.get("media") ?? return .None
+    if !list.is_array() { return .None }
+    let told: Option<bool> = .None
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        if !feature.has(n, "words") { continue }
+        if word_in(n, "id") == file { return .Some(flag_in(n, "words")) }
+        told = .Some(false)
+    }
+    told
+}
+
+/// A recording with words speaks, and so does one that a caption belongs to. A sound without words is music where the
+/// words of all files are known; a video without them may still speak.
+priv fn heard_as(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip) -> Heard {
+    if !is_heard(c) { return .Nothing }
+    if s.track(s.track_of(c.id) ?? "") is .Some(t) { if t.muted || t.hidden { return .Nothing } }
+    if c.params.get_view("sound.beats").is_some() { return .Music }
+    if c.params.get_view("voice.takes").is_some() || has_words(ask, file_of(c)) == Option.Some(true) { return .Speech }
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        if t.clips.any({ x => x.links.caption_of == .Some(c.id.clone()) }) { return .Speech }
+    }
+    if is_sound(c) && has_words(ask, file_of(c)).is_some() { .Music } else { .Unread }
+}
+
+/// The tools that fit a clip, by their keys, in the order of the list.
+priv fn fitting(heard: Heard, c: project.Clip) -> Vec<str> {
+    match heard {
+        .Nothing => [],
+        .Speech => ["tighten", "clean", "captions"],
+        .Music => ["duck", "beats", "fade"],
+        // Nobody has read it yet: a video most likely speaks, a sound can be either.
+        .Unread => if is_sound(c) { ["clean", "duck", "beats", "fade"] } else { ["clean", "captions", "fade"] },
+    }
+}
+
+/// The tools for all of these clips: those that fit each one that is not locked.
+priv fn tools_for(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let is_first = true
+    for id in ids {
+        if is_locked(s, id) { continue }
+        let c = s.clip(id) ?? continue
+        let own = fitting(heard_as(ask, p, s, c), c)
+        if is_first { out = own } else { out.retain({ x => own.contains(x) }) }
+        is_first = false
+    }
+    out
+}
+
+priv fn named_tool(key: str) -> Option<Tool> {
+    for x in TOOLS { if x.key == key { return .Some(x.clone()) } }
+    .None
+}
+
+/// `moments.tools`: which tools fit a clip, a line each.
+priv fn tools(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let ids = clips_in(ask, s)?
+    if ids.is_empty() { fail no("\"clip\" is missing: the id of a clip. Clips with sound: ${some_of(heard_clips(s))}.") }
+    let keys = tools_for(ask, p, s, ids)
+    let v = feature.Values.new()
+    v.json("tools", list_json(keys))
+    if keys.is_empty() { return .Says { values: v.done(), text: "None: these clips are locked, or nothing is heard of them." } }
+    let lines: Vec<str> = []
+    for x in TOOLS { if keys.contains(x.key) { lines.push("${x.key}: ${x.en}") } }
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+/// `moments.quick`: does one of them. A tool that has to hear the clip first answers what is needed, as its own package
+/// does.
+priv fn quick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let key = field_text(ask, "tool")? ?? ""
+    let tool = named_tool(key) ?? fail no("\"tool\" is one of: ${std.text.join([x.key.clone() for x in TOOLS], ", ")}. moments.tools says which fit a clip.")
+    let ids = clips_in(ask, s)?
+    if ids.is_empty() { fail no("\"clip\" is missing: the id of a clip. Clips with sound: ${some_of(heard_clips(s))}.") }
+    for id in ids { if is_locked(s, id) { fail no("Locked: ${id}. Only a person unlocks a clip or its track. Leave it as it is.") } }
+    let person = is_person(ask)?
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    if person { v.flag("person", true) }
+    if may_change_all(ask)? { v.flag("over", true) }
+    let first = s.clip(ids[0]) ?? fail no_clip(s, ids[0])
+    match tool.key {
+        "tighten" => return tighten(ask, p)?,
+        "captions" => {
+            // The words of the server go along as they came.
+            if words_of(ask, file_of(first)).is_empty() { fail no("The words of \"${ids[0]}\" are not known yet. Send them once with media.words, then this again.") }
+            if person {
+                v.text("key", "caption")
+                v.json("clips", list_json(ids))
+                if field_text(ask, "lang")? is .Some(lang) { v.text("lang", lang) }
+                v.json("words", raw_of(ask, "words"))
+                return sent_to("text", "press", v, p)?
+            }
+            if ids.len() > 1 { fail no("Captions are made for one clip at a time. Send \"clip\".") }
+            v.text("clip", ids[0])
+            v.json("words", words_list(words_of(ask, file_of(first))))
+            sent_to("text", "caption", v, p)?
+        }
+        "clean" => {
+            v.json("clips", list_json(ids))
+            if !person { return sent_to("sound", "clean", v, p)? }
+            // The press of the Sounds tab says what the page has to measure for it.
+            v.text("place", "settings")
+            v.text("key", "clean")
+            sent_to("sound", "press", v, p)?
+        }
+        "duck" => {
+            v.json("clips", list_json(ids))
+            if feature.has(ask, "words") && ask.get("words") is .Some(words) && words.is_object() { v.json("words", raw_of(ask, "words")) }
+            sent_to("sound", "duck", v, p)?
+        }
+        "beats" => {
+            if !person {
+                v.text("clip", ids[0])
+                return sent_to("sound", "beats", v, p)?
+            }
+            v.json("clips", list_json([ids[0].clone()]))
+            v.text("place", "settings")
+            v.text("key", if first.params.get_view("sound.beats").is_some() { "showBeats" } else { "findBeats" })
+            sent_to("sound", "press", v, p)?
+        }
+        _ => {
+            v.json("clips", list_json(ids))
+            let shortest = first.duration.to_seconds()
+            for id in ids { if s.clip(id) is .Some(c) { shortest = std.f64.min(shortest, c.duration.to_seconds()) } }
+            v.number("fadeIn", std.f64.min(COMES, shortest * FADED))
+            v.number("fadeOut", std.f64.min(GOES, shortest * FADED))
+            sent_to("sound", "set", v, p)?
+        }
+    }
+}
+
+/// A message to another package, and its answer as it is.
+priv fn sent_to(package: str, name: str, v: feature.Values, p: project.Project) -> feature.Reply fails { No } {
+    let doc = sent_on(v.done())?
+    let reply: feature.Reply = match package {
+        "text" => text.call(name, doc.root(), "", p),
+        _ => sound.call(name, doc.root(), "", p),
+    }
+    reply
+}
+
+/// A field as it stands in the message.
+priv fn raw_of(ask: std.json.DocNode, key: str) -> str { if ask.get(key) is .Some(n) { std.text.from_utf8_lossy(n.raw_bytes()) } else { "null" } }
+
+priv fn words_list(words: Vec<Said>) -> str {
+    let out: Vec<str> = []
+    for w in words { out.push("[${feature.quoted(w.text)},${num(w.from)},${num(w.to)}]") }
+    "[${std.text.join(out, ",")}]"
+}

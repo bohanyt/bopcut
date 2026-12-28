@@ -1,0 +1,82 @@
+/// Moments that wait for a person, and what they make of them.
+namespace moments
+
+priv fn passage_at(title: str, from: str, to: str) -> str {
+    let end = "}"
+    "{\"title\":\"$title\",\"from\":$from,\"to\":$to,\"why\":\"he falls\"$end"
+}
+
+priv fn proposed(mut c: project.Client, items: Vec<str>) -> str {
+    let end = "]}"
+    send(mut c, "propose", "{\"media\":\"rec\",\"items\":[${std.text.join(items, ",")}$end")
+}
+
+test "what an agent brings waits, and new ones take the place of what nobody judged" {
+    let c = talk()
+    let before = project.save(c.project)
+    let first = proposed(mut c, [passage_at("One", "10", "20"), passage_at("Two", "30", "40")])
+    assert first.starts_with("ok ") && first.contains("{\"moment\":\"m1\",\"state\":\"waiting\",\"from\":10,\"to\":20,\"why\":\"he falls\"}")
+    assert kept(c.project) == "m1 waiting One, m2 waiting Two"
+    assert send(mut c, "reject", r#"{"moment":"m1","person":true}"#).starts_with("ok ")
+    // Nearly the first one again: it was turned down. The second one is another passage now.
+    let again = proposed(mut c, [passage_at("One more", "10.5", "20"), passage_at("Three", "50", "55")])
+    assert again.contains("{\"moment\":\"m1\",\"state\":\"rejected\"}") && kept(c.project) == "m1 rejected One, m3 waiting Three"
+    // The very same is no step.
+    assert proposed(mut c, [passage_at("Three", "50", "55")]).starts_with("{")
+    for _i in 0..3 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}
+
+test "what is found is kept for the person, once" {
+    let c = talk()
+    let wish = with(r#"{"media":"rec","keep":true}"#, "$LAUGH,${loud_at(60, 63, "[[58.65,60.75]]")}")
+    assert send(mut c, "find", wish).starts_with("ok ") && kept(c.project) == "m1 waiting haha stop it."
+    assert send(mut c, "find", wish).starts_with("{") && kept(c.project) == "m1 waiting haha stop it."
+    let list = send(mut c, "list", "{}")
+    assert list.starts_with("{\"moments\":1}\nm1 waiting rec 57.8-66 (6.4 s) score 82 \"haha stop it.\": somebody laughs")
+    assert send(mut c, "list", r#"{"state":"kept"}"#).ends_with("None. moments.find with \"keep\":true looks for some.")
+    assert send(mut c, "list", r#"{"state":"old"}"#).starts_with("\"state\" is waiting, ")
+}
+
+test "a passage is marked for later, and once more with other ends" {
+    let c = talk()
+    assert send(mut c, "keep", r#"{"media":"rec","from":10,"to":20,"title":"The plan","person":true}"#) == r#"ok {"moment":"m1","from":10,"to":20}"#
+    assert send(mut c, "keep", r#"{"media":"rec","from":10,"to":21,"person":true}"#).starts_with("ok {\"moment\":\"m1\"")
+    assert kept(c.project) == "m1 kept Moment at 0:10"
+    // What a person made is not swept away by what an agent brings.
+    let _ = proposed(mut c, [passage_at("Other", "60", "70")])
+    assert kept(c.project) == "m1 kept Moment at 0:10, m2 waiting Other"
+    assert send(mut c, "keep", r#"{"media":"rec","from":20,"to":10}"#).starts_with("A passage ends after it starts")
+    assert send(mut c, "keep", r#"{"media":"rec","from":130,"to":140}"#).starts_with("\"rec\" is 120 s long, and 130 is past its end.")
+}
+
+test "other ends and another title; its silences stay out" {
+    let c = talk()
+    let _ = send(mut c, "find", with(r#"{"media":"rec","keep":true}"#, "$LAUGH,${loud_at(60, 63, "[[58.65,60.75]]")}"))
+    assert send(mut c, "change", r#"{"moment":"m1","to":70,"title":"Haha"}"#) == r#"ok {"moment":"m1","from":57.8,"to":70,"plays":10.4}"#
+    assert kept(c.project) == "m1 waiting Haha"
+    assert send(mut c, "change", r#"{"moment":"m1","title":"Haha"}"#) == SAME
+    assert send(mut c, "change", r#"{"moment":"m1","title":" "}"#) == "A moment needs a title."
+    assert send(mut c, "change", r#"{"moment":"m9","title":"x"}"#) == "There is no moment \"m9\". Send one of: m1."
+    assert send(mut c, "change", r#"{"moment":"m1","tight":false}"#).ends_with(r#""plays":12.2}"#)
+}
+
+test "an agent doesn't forget what a person turned down" {
+    let c = talk()
+    let _ = proposed(mut c, [passage_at("One", "10", "20"), passage_at("Two", "30", "40")])
+    let _ = send(mut c, "reject", r#"{"moment":"m1","person":true}"#)
+    assert send(mut c, "reject", r#"{"moment":"m1"}"#) == SAME
+    assert send(mut c, "forget", r#"{"moment":"m1"}"#).starts_with("A person judged the moment \"m1\".")
+    assert send(mut c, "forget", r#"{"moment":["m1","m2"],"person":true}"#).starts_with("ok") && kept(c.project).is_empty()
+    assert send(mut c, "restore", r#"{"moment":"m1"}"#).starts_with("No moments are kept yet.")
+}
+
+test "odd passages are refused, and an odd setting of the project is no moment" {
+    let c = talk()
+    assert send(mut c, "propose", r#"{"media":"rec"}"#).starts_with("\"items\" is missing. Send \"items\" as ")
+    assert proposed(mut c, []).starts_with("Send \"items\" as ")
+    assert send(mut c, "propose", r#"{"media":"rec","items":[{"title":"x","to":5}]}"#).starts_with("Item 1 has no \"from\".")
+    assert proposed(mut c, [passage_at("x", "1", "2") for _i in 0..13]).starts_with("These are more than 12.")
+    let _ = try c.run("Odd", [project.Edit.set_data("moments.kept.m1", .Some(.Json("[1,2]"))), project.Edit.set_data("moments.kept.m2", .Some(.Json("{\"media\":\"rec\",\"from\":5,\"to\":3}")))], .Strict)
+    assert moments_of(c.project).is_empty()
+}

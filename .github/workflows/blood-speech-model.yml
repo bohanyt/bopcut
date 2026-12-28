@@ -1,0 +1,105 @@
+name: Blood speech model
+
+# Makes the files of the speech model that ships, from the original weights: exported with the attention that
+# gives each word its seconds, in 8 bits, with the licence and a SHA-256 for each file. It stays as an artifact
+# of the run; nothing is published. Then it hears the same clips as blood-speech.yml.
+# Started by hand, or by a change of this file.
+on:
+  workflow_dispatch:
+  push:
+    branches: [blood-model]
+    paths: ['.github/workflows/blood-speech-model.yml', 'blood/check/speech/share.py']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-speech-model-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  OWNER: open${{ 'ai' }}
+  # The export script of the library, at 3.8.1.
+  SCRIPTS: 2ec882e739e4cb461f8d440d4d7394cbf5372429
+
+jobs:
+  export:
+    name: speech model, ${{ matrix.size }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - size: small
+            at: 973afd24965f72e36ca33b3055d56a652f456b4d
+            sha: 1d7734884874f1a1513ed9aa760a4f8e97aaa02fd6d93a3a85d27b2ae9ca596b
+          - size: base
+            at: e37978b90ca9030d5170a5c07aadb050351a65bb
+            sha: 07cadb9f25677c8d50df603e66a98fbd842cce45047139baeb16e6219a1e807b
+    env:
+      SIZE: ${{ matrix.size }}
+      AT: ${{ matrix.at }}
+      SHA: ${{ matrix.sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Fetch the script and the weights
+        run: |
+          mkdir "$RUNNER_TEMP/make" && cd "$RUNNER_TEMP/make"
+          curl -sSfL --retry 5 "https://github.com/huggingface/transformers.js/archive/$SCRIPTS.tar.gz" | tar -xz --strip-components=1
+          python3 -m venv env
+          env/bin/pip install --quiet --extra-index-url https://download.pytorch.org/whl/cpu 'torch==2.5.1+cpu' -r scripts/requirements.txt
+          to=weights/whisper-$SIZE; mkdir -p "$to"
+          for file in config.json generation_config.json preprocessor_config.json tokenizer.json tokenizer_config.json vocab.json merges.txt normalizer.json added_tokens.json special_tokens_map.json model.safetensors; do
+            curl -sSfL --retry 5 -o "$to/$file" "https://huggingface.co/$OWNER/whisper-$SIZE/resolve/$AT/$file"
+          done
+          echo "$SHA  $to/model.safetensors" | sha256sum -c
+
+      - name: Export
+        run: |
+          cd "$RUNNER_TEMP/make"
+          env/bin/python -m scripts.convert --quantize --modes q8 --model_id "weights/whisper-$SIZE" --task automatic-speech-recognition-with-past --output_attentions
+          env/bin/python "$GITHUB_WORKSPACE/blood/check/speech/share.py" "models/weights/whisper-$SIZE/onnx/decoder_model_merged_quantized.onnx"
+          find models -type f -exec ls -l {} +
+
+      - name: Put it together
+        run: |
+          from=$RUNNER_TEMP/make/models/weights/whisper-$SIZE; to=$RUNNER_TEMP/models/$SIZE; mkdir -p "$to/onnx"
+          cd "$from"
+          cp --parents config.json generation_config.json preprocessor_config.json tokenizer.json tokenizer_config.json onnx/encoder_model_quantized.onnx onnx/decoder_model_merged_quantized.onnx "$to"
+          cp "$RUNNER_TEMP/make/LICENSE" "$to/LICENSE"
+          cat > "$to/NOTICE" <<END
+          The speech model whisper-$SIZE by $OWNER, under the Apache License 2.0 (LICENSE).
+          Weights: https://huggingface.co/$OWNER/whisper-$SIZE at $AT,
+          model.safetensors with the SHA-256 $SHA.
+          Changed: exported to ONNX with the cross attentions as outputs, and its weights rounded to 8 bits, with
+          scripts/convert.py of https://github.com/huggingface/transformers.js at $SCRIPTS;
+          the table of words is stored once.
+          END
+          cd "$to"
+          python3 -c "import json; heads = json.load(open('generation_config.json'))['alignment_heads']; assert heads; print(len(heads), 'heads for the seconds')"
+          find . -type f ! -name SHA256SUMS -printf '%P\n' | sort | xargs sha256sum | tee SHA256SUMS
+          find . -type f -printf '%s %P\n'
+
+      - name: Keep it
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: speech-model-${{ matrix.size }}
+          path: ${{ runner.temp }}/models/${{ matrix.size }}
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Hear the clips with it
+        working-directory: blood/check/speech
+        env:
+          PLAYWRIGHT: ${{ runner.temp }}/driver/node_modules/playwright-core/index.mjs
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+          node ../../web/speech/get.mjs
+          node clips.mjs "$RUNNER_TEMP/clips" id_id 100
+          node measure.mjs "$RUNNER_TEMP/clips" "$RUNNER_TEMP/models" "$SIZE" id

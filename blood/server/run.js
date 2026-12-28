@@ -37,10 +37,12 @@ import { givenHandler } from "./given-http.js";
 import { serve } from "./http.js";
 import { mcp, remote, stdio } from "./mcp.js";
 import { mediaHandler } from "./media-http.js";
+import { modelsHandler } from "./models-http.js";
 import { projectsHandler } from "./projects-http.js";
 import { soundsHandler } from "./sounds-http.js";
 import { startRooms } from "./server.js";
 import { versionsHandler } from "./versions-http.js";
+import { voiceHandler } from "./voice-http.js";
 
 const USAGE = `node server/run.js --root FOLDER --wasm core.wasm [--port 3127] [--folder FOOTAGE]... [--with MODULE]...
 node server/run.js mcp --url http://127.0.0.1:3127 [--agent NAME]
@@ -84,10 +86,13 @@ async function rooms(asked) {
 	return startRooms({ wasm: await readFile(module), root: asked.root.replaceAll("\\", "/"), with: others });
 }
 
+/** The module that tells what a scene shows at a moment, when it lies beside this file as core.wasm may. */
+const REEL = fileURLToPath(new URL("./reel.wasm", import.meta.url));
+
 /** The agents of the open projects, with the folders of files that were opened. */
 function agentsOf(open, folders) {
 	const outside = new Outside({ root: open.root });
-	return new Agents({ rooms: open, outside, files: new Files({ root: open.root, outside, folders }) });
+	return new Agents({ rooms: open, outside, files: new Files({ root: open.root, outside, folders }), reel: existsSync(REEL) ? REEL : undefined });
 }
 
 const asked = options(process.argv.slice(2));
@@ -108,7 +113,8 @@ if (asked.help !== undefined || asked._[0] === "help") {
 	const agents = agentsOf(open, asked.folders);
 	const port = Number(asked.port ?? 3127);
 	if (!Number.isInteger(port) || port < 0 || port > 65535) stop("--port is a number from 0 to 65535.");
-	const web = await serve(open, { port, also: [mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), agentHandler(agents)] }).catch((error) =>
+	const models = modelsHandler({ root: open.root });
+	const web = await serve(open, { port, also: [mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), models, agentHandler(agents)] }).catch((error) =>
 		stop(error.code === "EADDRINUSE" ? `Port ${port} is taken. Name another one with --port.` : `The server did not start: ${error.message}`),
 	);
 	console.log(`steps   ${web.url}`);
@@ -119,6 +125,7 @@ if (asked.help !== undefined || asked._[0] === "help") {
 		if (ending) return;
 		ending = true;
 		agents.close();
+		models.close();
 		await web.close();
 		await open.close();
 		process.exit(0);

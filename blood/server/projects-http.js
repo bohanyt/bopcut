@@ -3,6 +3,13 @@
 //   GET  {prefix}               what takes space, looked at now: { ok: true, projects: [{ id, bytes,
 //                               media, versions, loose }], fetching, library, models }, the largest
 //                               first (bundle.js)
+//   GET  {prefix}?names=1       the list for a page of projects, the one changed last first:
+//                               { ok: true, projects: [{ id, name, changed, seconds, width, height }] }
+//   GET  {prefix}?repeated=1    media that projects store more than once, only counted: { ok: true, files, bytes, left }:
+//                               the names that can be replaced, what that frees, and how many stay because their
+//                               project is open (same.js). It reads whole files, so ask when the person asks
+//   POST {prefix}               {"merge":true} makes one file with several names of them. The same answer.
+//                               Only when the person asks: it needs the `Origin` a browser sends
 //   GET  {prefix}/{project}/file          the project as one file, to download
 //   GET  {prefix}/{project}/file?media=0  the same without its videos, pictures and sounds
 //   PUT  {prefix}/file          opens such a file, sent as it is: { ok: true, id, name, media, missing }.
@@ -17,8 +24,9 @@
 
 import { once } from "node:events";
 import { notLocal } from "./agent-http.js";
-import { clear, packed, space, unpacked } from "./bundle.js";
+import { clear, named, packed, space, unpacked } from "./bundle.js";
 import { foreign } from "./http.js";
+import { repeated } from "./same.js";
 import { messageOf, refuse, say, turnAway } from "./media-http.js";
 
 /** Answers a function `(request, response)` that answers true when the request was for the projects as a whole. */
@@ -34,10 +42,16 @@ export function projectsHandler(agents, { prefix = "/projects" } = {}) {
 			const { method } = request;
 			if (notLocal(request)) refuse(response, 403, "call", "Only programs on this computer may ask for this.");
 			else if (foreign(request)) refuse(response, 403, "call", "Only this editor's own pages may ask for this.");
-			else if (!first && method === "GET") say(response, 200, { ok: true, ...(await space(root, await rooms.list(), outside)) });
+			else if (!first && method === "GET" && searchParams.has("names")) say(response, 200, { ok: true, projects: await named(root, await rooms.list()) });
+			else if (!first && ((method === "GET" && searchParams.has("repeated")) || method === "POST")) {
+				const merge = method === "POST";
+				if (merge && !request.headers.origin) return refuse(response, 403, "call", "Only the person merges files, in the editor."), true;
+				if (merge && (await messageOf(request, response)).merge !== true) return refuse(response, 400, "call", 'Send {"merge":true}.'), true;
+				say(response, 200, { ok: true, ...(await repeated(root, { merge, isOpen: (id) => rooms.isOpen(id) })) });
+			} else if (!first && method === "GET") say(response, 200, { ok: true, ...(await space(root, await rooms.list(), outside)) });
 			else if (first === "file" && second === undefined && method === "PUT") {
 				try {
-					say(response, 200, { ok: true, ...(await unpacked(request.iterator({ destroyOnReturn: false }), { root, makeHost: rooms.makeHost })) });
+					say(response, 200, { ok: true, ...(await unpacked(request.iterator({ destroyOnReturn: false }), { root, makeHost: rooms.makeHost, facts: (path) => agents.files.facts(path) })) });
 				} catch (error) {
 					if (request.destroyed && !request.complete) return response.destroy(), true;
 					turnAway(request);

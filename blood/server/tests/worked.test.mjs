@@ -1,0 +1,107 @@
+// What an operation asks for before it can be done, here with a stand-in for needs.js.
+
+import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { test } from "node:test";
+import { Agents } from "../agents.js";
+import { Files } from "../files.js";
+import { givenHandler } from "../given-http.js";
+import { serve } from "../http.js";
+import { Outside } from "../outside.js";
+import { Refusal } from "../refusal.js";
+import { glb, makeRooms, REAL, tempRoot } from "./setup.mjs";
+
+const NEEDS = { timeout: 30000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
+const decoder = new TextDecoder();
+const WAVE = { "part.ArmR.rotationX": [[0, 0], [0.4, -80], [1, 0]] };
+const wave = (scene) => ({ do: "model.act", scene, actions: [{ who: "hero", do: "wave", when: 0.5 }] });
+
+async function start(t, needs, more = {}) {
+	const [root, footage] = [await tempRoot(t), await tempRoot(t)];
+	await writeFile(`${footage}/hero.glb`, glb({ scenes: [{ nodes: [0, 1] }], nodes: [{ name: "ArmR" }, { name: "Head" }] }));
+	const rooms = makeRooms(`${root}/projects`);
+	const outside = new Outside({ root: `${root}/projects` });
+	const agents = new Agents({ rooms, outside, files: new Files({ root: `${root}/projects`, outside, folders: [footage] }), needs, ...more });
+	t.after(async () => {
+		agents.close();
+		await rooms.close();
+	});
+	await agents.tool("do", { ops: [{ do: "new", name: "Stage" }, { do: "media.add", path: "hero.glb" }] });
+	return { agents, rooms, footage };
+}
+const STAGE = [{ do: "model.scene", start: 0, duration: 4, id: "yard" }, { do: "model.add", media: "hero", scene: "yard", start: 0, duration: 4, id: "hero" }];
+
+test("what an operation lacks is worked out, and it is sent once more", NEEDS, async (t) => {
+	const asked = [];
+	const { agents, footage } = await start(t, async (got, { text, message, files }) => {
+		asked.push({ got, message, files, text: decoder.decode(text) });
+		return { fields: { acted: { hero: WAVE } }, notes: ["The wave is small."] };
+	});
+	const got = await agents.tool("do", { ops: [...STAGE, wave("yard")] });
+	assert.equal(got.ok, true, got.text);
+	assert.equal(got.results.at(-1).got.needs, undefined);
+	assert.match(got.text, /The wave is small\./);
+	assert.equal(asked.length, 1);
+	assert.deepEqual([asked[0].got.needs, asked[0].message.do, asked[0].files], [["acted"], "model.act", { hero: `${footage}/hero.glb` }]);
+	assert.match(asked[0].text, /"yard"/);
+	assert.doesNotMatch(asked[0].text, /part\.ArmR/);
+	// The keyframes are in the project now: the next one is worked out on them.
+	assert.equal((await agents.tool("do", { ops: [wave("yard")] })).ok, true);
+	assert.match(asked[1].text, /part\.ArmR\.rotationX/);
+});
+
+test("in one step: it is worked out on what the operations before it did, and undo takes all of it", NEEDS, async (t) => {
+	const texts = [];
+	const { agents } = await start(t, async (_, { text }) => {
+		texts.push(decoder.decode(text));
+		return { fields: { acted: { hero: WAVE } }, notes: [] };
+	});
+	const got = await agents.tool("do", { one: true, ops: [...STAGE, wave("yard")] });
+	assert.equal(got.ok, true, got.text);
+	assert.equal(got.done, 3);
+	assert.equal(texts.length, 1);
+	assert.match(texts[0], /"hero"/, "the model placed just before is there");
+	const back = await agents.tool("do", { ops: [{ do: "undo" }] });
+	assert.equal(back.ok, true, back.text);
+	assert.doesNotMatch((await agents.tool("read")).text, /hero|yard/);
+});
+
+test("what can't be worked out, takes long, or never ends is told, and nothing is half done", NEEDS, async (t) => {
+	let answer = async () => {
+		throw new Refusal("call", '"hero" has no arm.');
+	};
+	const { agents } = await start(t, (...all) => answer(...all), { patience: 300 });
+	const empty = (await agents.tool("read")).text;
+	const one = { one: true, ops: [...STAGE, wave("yard")] };
+	const refused = await agents.tool("do", one);
+	assert.match(refused.text, /^3 model\.act: "hero" has no arm\.$/m);
+	assert.equal((await agents.tool("read")).text, empty);
+	answer = async () => ({ fields: {}, notes: [] });
+	assert.match((await agents.tool("do", { one: true, ops: [...STAGE, { ...wave("yard"), alive: false }] })).text, /asks for more each time/);
+	assert.equal((await agents.tool("read")).text, empty);
+	// It goes on while nobody waits, and is done once.
+	assert.equal((await agents.tool("do", { ops: STAGE })).ok, true);
+	let [runs, done] = [0, null];
+	answer = () => {
+		runs += 1;
+		return new Promise((resolve) => (done = () => resolve({ fields: { acted: { hero: WAVE } }, notes: [] })));
+	};
+	const late = await agents.tool("do", { ops: [wave("yard")] });
+	assert.match(late.text, /It is still being worked out\. Send this again/);
+	assert.ok(late.results[0].fetching);
+	done();
+	assert.equal((await agents.tool("do", { ops: [wave("yard")] })).ok, true);
+	assert.equal(runs, 1);
+	agents.needs = null;
+	assert.match((await agents.tool("do", { ops: [{ ...wave("yard"), alive: true }] })).text, /needs acted, which can't be worked out here/);
+});
+
+test("a page gets the fields its own message lacks", NEEDS, async (t) => {
+	const { agents, rooms } = await start(t, async (got, { message }) => ({ fields: { of: [got.needs[0], message.do, message.asked] }, notes: ["So."] }));
+	await agents.tool("do", { ops: STAGE });
+	const [project] = await rooms.list();
+	const web = await serve(rooms, { also: [givenHandler(agents)] });
+	t.after(() => web.close());
+	const got = await fetch(`${web.at}/given/${project}`, { method: "POST", body: JSON.stringify({ ...wave("yard"), asked: { needs: ["acted"], scene: "yard" } }) });
+	assert.deepEqual([got.status, await got.json()], [200, { ok: true, fields: { of: ["acted", "model.act", null] }, notes: ["So."] }]);
+});

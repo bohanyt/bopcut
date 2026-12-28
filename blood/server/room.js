@@ -642,6 +642,11 @@ export class Rooms {
 		}
 	}
 
+	/** Whether a project is open now. */
+	isOpen(id) {
+		return this.#rooms.has(id);
+	}
+
 	/** How many projects are open. */
 	get size() {
 		return this.#rooms.size;

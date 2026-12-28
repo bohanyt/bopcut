@@ -1,0 +1,336 @@
+/// Moments that are kept in the project for a person to judge: each is a short cut of a recording, with a reason. They
+/// lie in `Project.data`, a setting each, so that judging one is a step that undo takes back.
+namespace moments
+
+/// What became of a moment.
+@derive(Copy, Eq)
+priv enum State { Waiting, Kept, Rejected, Taken, Added }
+
+priv fn state_key(x: State) -> str { match x { .Waiting => "waiting", .Kept => "kept", .Rejected => "rejected", .Taken => "taken", .Added => "added" } }
+priv fn state_of(key: str) -> State { match key { "kept" => .Kept, "rejected" => .Rejected, "taken" => .Taken, "added" => .Added, _ => .Waiting } }
+
+priv struct Moment {
+    id: str = ""
+    media: str
+    /// "video" or "audio", and how long the whole file is.
+    kind: str = "video"
+    length: f64 = 0.0
+    /// From its first second to its last in the file, and what of that plays.
+    whole: Span
+    parts: Vec<Span> = []
+    title: str = ""
+    why: str = ""
+    score: f64 = 0.0
+    state: State = .Waiting
+    by_person: bool = false
+    /// The scene that was made of it.
+    scene: str = ""
+}
+
+priv const PLACE: str = "moments.kept."
+/// The most of one recording. Past that the first rejected ones are forgotten.
+priv const MOST_KEPT: u64 = 200
+
+priv fn spans_json(spans: Vec<Span>) -> str { "[${std.text.join(["[${num(x.from)},${num(x.to)}]" for x in spans], ",")}]" }
+
+priv fn moment_json(m: Moment) -> str {
+    let v = feature.Values.new()
+    v.text("media", m.media)
+    v.text("kind", m.kind)
+    v.number("length", m.length)
+    v.number("from", m.whole.from)
+    v.number("to", m.whole.to)
+    if m.parts.len() > 1 || m.parts.any({ x => x.from != m.whole.from || x.to != m.whole.to }) { v.json("parts", spans_json(m.parts)) }
+    v.text("title", m.title)
+    if !m.why.is_empty() { v.text("why", m.why) }
+    if m.score > 0.0 { v.number("score", m.score) }
+    v.text("state", state_key(m.state))
+    if m.by_person { v.flag("person", true) }
+    if !m.scene.is_empty() { v.text("scene", m.scene) }
+    v.done()
+}
+
+/// Reads one back. What is odd is no moment: another version of the editor may have written it.
+priv fn moment_from(id: str, text: str) -> Option<Moment> {
+    let doc = std.json.Doc.parse(text) catch { _bad => return .None }
+    let n = doc.root()
+    if !n.is_object() { return .None }
+    let whole = Span { from: number_in(n, "from"), to: number_in(n, "to") }
+    let media = word_in(n, "media")
+    if media.is_empty() || !(whole.from >= 0.0 && whole.to > whole.from && whole.to < 1000000.0) { return .None }
+    let parts: Vec<Span> = if n.get("parts") is .Some(list) { spans_of(list, whole) } else { [whole] }
+    if parts.is_empty() { parts = [whole] }
+    .Some(Moment {
+        id: id.clone(), media, kind: if word_in(n, "kind") == "audio" { "audio" } else { "video" }, length: number_in(n, "length"), whole, parts
+        title: word_in(n, "title"), why: word_in(n, "why"), score: number_in(n, "score"), state: state_of(word_in(n, "state"))
+        by_person: flag_in(n, "person"), scene: word_in(n, "scene")
+    })
+}
+
+/// The spans of a list that lie inside `whole`, in order and apart from each other.
+priv fn spans_of(list: std.json.DocNode, whole: Span) -> Vec<Span> {
+    let out: Vec<Span> = []
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        if !n.is_array() { continue }
+        let from = if n.at(0) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
+        let to = if n.at(1) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
+        let least = if out.is_empty() { whole.from } else { out[out.len() - 1].to }
+        let one = Span { from: std.f64.max(from, least), to: std.f64.min(to, whole.to) }
+        if one.to - one.from >= 0.01 { out.push(one) }
+    }
+    out
+}
+
+priv fn number_of(id: str) -> u64 { std.text.parse_u64(id.replace("m", "")) ?? 0 }
+
+/// All moments of the project, in the order they came.
+priv fn moments_of(p: project.Project) -> Vec<Moment> {
+    let out: Vec<Moment> = []
+    for e in p.data.entries_view() {
+        if !e.key.starts_with(PLACE) { continue }
+        let .Json(text) = e.value else { continue }
+        if moment_from(e.key[PLACE.len()..].clone(), text) is .Some(m) { out.push(move m) }
+    }
+    out.sort_by({ a, b => number_of(a.id).cmp(number_of(b.id)) })
+    out
+}
+
+priv fn set_moment(m: Moment) -> project.Edit { project.Edit.set_data("$PLACE${m.id}", .Some(.Json(moment_json(m)))) }
+priv fn no_moment(id: str) -> project.Edit { project.Edit.set_data("$PLACE$id", .None) }
+
+/// Two passages are the same when they share four fifths of the longer one.
+priv fn is_same(a: Moment, b: Moment) -> bool {
+    let longer = std.f64.max(a.whole.to - a.whole.from, b.whole.to - b.whole.from)
+    a.media == b.media && overlap_of(a.whole, b.whole) >= longer * 0.8 - 0.001
+}
+
+priv fn moment_named(p: project.Project, id: str) -> Moment fails { No } {
+    let all = moments_of(p)
+    for m in all { if m.id == id { return m.clone() } }
+    if all.is_empty() { fail no("No moments are kept yet. moments.find with \"keep\":true looks for some.") }
+    fail no("There is no moment \"${id}\". Send one of: ${some_of([m.id.clone() for m in all])}.")
+}
+
+/// The moments of `"moment"`: one id, or several.
+priv fn moments_named(ask: std.json.DocNode, p: project.Project) -> Vec<Moment> fails { No } {
+    let ids = field_texts(ask, "moment")?
+    if ids.is_empty() { fail no("\"moment\" is missing: the id of a moment, as \"moment\":\"m1\". moments.list has them.") }
+    let out: Vec<Moment> = []
+    for id in ids {
+        let m = moment_named(p, id)?
+        if !out.any({ x => x.id == m.id }) { out.push(move m) }
+    }
+    out
+}
+
+/// Keeps moments of a recording for the person. New ones take the place of those that an agent brought and nobody
+/// judged. What a person judged is not brought again: each one's state in the answer says so.
+priv fn offer(ask: std.json.DocNode, p: project.Project, media: str, new: Vec<Moment>) -> feature.Reply fails { No } {
+    let person = is_person(ask)?
+    let all = moments_of(p)
+    let next: u64 = 1
+    for m in all { next = std.num.max(next, number_of(m.id) + 1) }
+    let states: Vec<str> = []
+    let edits: Vec<project.Edit> = []
+    let stay: Vec<str> = []
+    let fresh: Vec<Moment> = []
+    for m in new {
+        let v = feature.Values.new()
+        if all.find_index({ x => is_same(x, m) && (x.state != .Waiting || x.by_person) }) is .Some(i) {
+            v.text("moment", all[i].id)
+            v.text("state", state_key(all[i].state))
+        } else if fresh.any({ x => is_same(x, m) }) {
+            v.text("state", "repeated")
+        } else {
+            let one = m.clone()
+            one.by_person = person
+            one.state = .Waiting
+            if all.find_index({ x => x.media == m.media && std.f64.abs(x.whole.from - m.whole.from) < 0.001 && std.f64.abs(x.whole.to - m.whole.to) < 0.001 && x.title == m.title && x.state == .Waiting }) is .Some(i) {
+                one.id = all[i].id.clone()
+                stay.push(one.id.clone())
+                // The same passage, for another reason or without its silences now.
+                if moment_json(one) != moment_json(all[i]) { edits.push(set_moment(one)) }
+            } else {
+                one.id = "m$next"
+                next += 1
+                edits.push(set_moment(one))
+            }
+            v.text("moment", one.id)
+            v.text("state", "waiting")
+            v.number("from", one.whole.from)
+            v.number("to", one.whole.to)
+            if one.score > 0.0 { v.number("score", one.score) }
+            v.text("why", one.why)
+            fresh.push(move one)
+        }
+        states.push(v.done())
+    }
+    for m in all { if m.media == media && m.state == .Waiting && !m.by_person && !stay.contains(m.id) { edits.push(no_moment(m.id)) } }
+    let count = fresh.len()
+    for m in all { if m.media == media && (m.state != .Waiting || m.by_person) { count += 1 } }
+    for m in all {
+        if count <= MOST_KEPT { break }
+        if m.media == media && m.state == .Rejected { edits.push(no_moment(m.id)); count -= 1 }
+    }
+    if count > MOST_KEPT { fail no("\"${media}\" has ${count - fresh.len()} moments already, and ${MOST_KEPT} is the most. moments.forget takes some away.") }
+    let v = feature.Values.new()
+    v.text("media", media)
+    v.json("moments", "[${std.text.join(states, ",")}]")
+    if edits.is_empty() { return feature.says(v) }
+    .Does { label: "Moments", edits, values: v.done() }
+}
+
+/// `moments.propose`: passages that somebody else found, for the person to judge.
+priv fn propose(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let r = recording_in(ask, p)?
+    let form = "Send \"items\" as [{\"title\":\"The door\",\"from\":62.5,\"to\":81,\"why\":\"he screams\"}], in seconds of the file."
+    let list = ask.get("items") ?? fail no("\"items\" is missing. ${form}")
+    if !list.is_array() { fail no(form) }
+    let tight = field_flag(ask, "tight")? ?? true
+    let new: Vec<Moment> = []
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        if !n.is_object() { fail no(form) }
+        if new.len() >= 12 { fail no("These are more than 12. Send the best ones: a person judges each.") }
+        // "start" and "end" are what the words have, so models send them too.
+        let from = seconds_from(n, "from")? ?? seconds_from(n, "start")? ?? fail no("Item ${new.len() + 1} has no \"from\". ${form}")
+        let to = seconds_from(n, "to")? ?? seconds_from(n, "end")? ?? fail no("Item ${new.len() + 1} has no \"to\". ${form}")
+        new.push(passage(r, from, to, tight, (field_text(n, "title")? ?? "").trim(), (field_text(n, "why")? ?? "").trim())?)
+    }
+    if new.is_empty() { fail no(form) }
+    offer(ask, p, r.media, new)?
+}
+
+/// A passage of a recording that cuts no word in half, as a moment.
+priv fn passage(r: Recording, from: f64, to: f64, tight: bool, title: str, why: str) -> Moment fails { No } {
+    let end = end_of(r)
+    if to <= from { fail no("A passage ends after it starts: \"from\":${num(from)} and \"to\":${num(to)} do not. They are seconds of the file.") }
+    if end > 0.0 && from >= end { fail no("\"${r.media}\" is ${num(end)} s long, and ${num(from)} is past its end. Send seconds of the file.") }
+    let whole = whole_words(r.words, from, if end > 0.0 { std.f64.min(to, end) } else { to }, end)
+    if whole.to - whole.from < 0.1 { fail no("From ${num(from)} to ${num(to)} is too short to see.") }
+    let named = if !title.is_empty() { title.clone() } else if words_within(r.words, whole.from, whole.to) is .Some(at) { text_of(r.words, at.0, at.1, 7) } else { "Moment at ${clock(whole.from)}" }
+    Moment {
+        media: r.media.clone(), kind: r.kind.clone(), length: std.f64.max(end, whole.to), whole
+        parts: if tight { parts_of(whole, r.words, r.loud) } else { [whole] }
+        title: named, why: why.clone()
+    }
+}
+
+/// `moments.keep`: marks a passage for later, one that waits or a new one.
+priv fn keep(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    if feature.has(ask, "moment") { return judge(ask, p, .Kept, "Keep a moment")? }
+    let r = recording_in(ask, p)?
+    let from = seconds_from(ask, "from")? ?? fail no("Send \"moment\" with an id, or \"media\" with \"from\" and \"to\" in seconds of the file.")
+    let to = seconds_from(ask, "to")? ?? fail no("\"to\" is missing: where the passage ends, in seconds of the file.")
+    let m = passage(r, from, to, field_flag(ask, "tight")? ?? true, (field_text(ask, "title")? ?? "").trim(), (field_text(ask, "why")? ?? "").trim())?
+    m.state = .Kept
+    m.by_person = is_person(ask)?
+    let edits: Vec<project.Edit> = []
+    let next: u64 = 1
+    for x in moments_of(p) {
+        next = std.num.max(next, number_of(x.id) + 1)
+        // The same passage with other edges takes the place of the one before.
+        if is_same(x, m) && (x.state == .Kept || x.state == .Waiting) {
+            if m.id.is_empty() { m.id = x.id.clone() } else { edits.push(no_moment(x.id)) }
+        }
+    }
+    if m.id.is_empty() { m.id = "m$next" }
+    edits.push(set_moment(m))
+    let v = feature.Values.new()
+    v.text("moment", m.id)
+    v.number("from", m.whole.from)
+    v.number("to", m.whole.to)
+    .Does { label: "Keep a moment", edits, values: v.done() }
+}
+
+/// Gives moments another state.
+priv fn judge(ask: std.json.DocNode, p: project.Project, to: State, label: str) -> feature.Reply fails { No } {
+    let edits: Vec<project.Edit> = []
+    let ids: Vec<str> = []
+    let person = is_person(ask)?
+    for m in moments_named(ask, p)? {
+        ids.push(m.id.clone())
+        if m.state == to { continue }
+        let new = m.clone()
+        new.state = to
+        if person && to == .Kept { new.by_person = true }
+        edits.push(set_moment(new))
+    }
+    if edits.is_empty() { fail no(SAME) }
+    let v = feature.Values.new()
+    v.json("moments", list_json(ids))
+    v.text("state", state_key(to))
+    .Does { label: label.clone(), edits, values: v.done() }
+}
+
+/// `moments.change`: other ends, or another title. Its parts are made anew.
+priv fn change(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let named = moments_named(ask, p)?
+    if named.len() != 1 { fail no("One moment at a time.") }
+    let m = named[0].clone()
+    let from = seconds_from(ask, "from")?
+    let to = seconds_from(ask, "to")?
+    let title = field_text(ask, "title")?
+    let new = m.clone()
+    if from.is_some() || to.is_some() || feature.has(ask, "tight") {
+        let r = Recording { media: m.media.clone(), kind: m.kind.clone(), length: m.length, words: words_of(ask, m.media), loud: loud_of(ask, m.media) }
+        let made = passage(r, from ?? m.whole.from, to ?? m.whole.to, field_flag(ask, "tight")? ?? true, m.title, m.why)?
+        new.whole = made.whole
+        new.parts = made.parts.clone()
+        // What was cut out of it stays out, when nobody measured again.
+        if !is_measured(r.loud) && (field_flag(ask, "tight")? ?? true) { new.parts = kept_parts(m, made.whole) }
+    }
+    if title is .Some(text) {
+        if text.trim().is_empty() { fail no("A moment needs a title.") }
+        new.title = text.trim()
+    }
+    if moment_json(new) == moment_json(m) { fail no(SAME) }
+    let v = feature.Values.new()
+    v.text("moment", new.id)
+    v.number("from", new.whole.from)
+    v.number("to", new.whole.to)
+    v.number("plays", length_of(new.parts))
+    .Does { label: "Change a moment", edits: [set_moment(new)], values: v.done() }
+}
+
+/// The parts of a moment for other ends: the silences between them stay out.
+priv fn kept_parts(m: Moment, whole: Span) -> Vec<Span> {
+    let gone: Vec<Span> = []
+    for i in 1..m.parts.len() { gone.push(Span { from: m.parts[i - 1].to, to: m.parts[i].from }) }
+    let out = without_spans(whole, gone)
+    out.retain({ x => x.to - x.from >= 0.05 })
+    if out.is_empty() { [whole] } else { out }
+}
+
+/// `moments.forget`: takes moments away, as if nobody had brought them.
+priv fn forget(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let edits: Vec<project.Edit> = []
+    let person = is_person(ask)? || may_change_all(ask)?
+    for m in moments_named(ask, p)? {
+        // An agent that forgets what a person turned down would bring it again.
+        if !person && (m.by_person || m.state == .Rejected) { fail no("A person judged the moment \"${m.id}\". It stays, so that it is not brought again.") }
+        edits.push(no_moment(m.id))
+    }
+    .Does { label: "Forget a moment", edits, values: "" }
+}
+
+/// `moments.list`: the moments that are kept, a line each, and what the person made of them.
+priv fn list_moments(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let media = field_text(ask, "media")? ?? ""
+    let state = field_text(ask, "state")? ?? ""
+    if !state.is_empty() && !["waiting", "kept", "rejected", "taken", "added"].any({ x => x == state }) { fail no("\"state\" is waiting, kept, rejected, taken or added.") }
+    let lines: Vec<str> = []
+    for m in moments_of(p) {
+        if (!media.is_empty() && m.media != media) || (!state.is_empty() && state_key(m.state) != state) { continue }
+        let plays = length_of(m.parts)
+        let score = if m.score > 0.0 { " score ${num(m.score)}" } else { "" }
+        let scene = if m.scene.is_empty() { "" } else { ", scene ${m.scene}" }
+        let why = if m.why.is_empty() { "" } else { ": ${m.why}" }
+        lines.push("${m.id} ${state_key(m.state)} ${m.media} ${num(m.whole.from)}-${num(m.whole.to)} (${about(plays)} s)$score \"${m.title}\"$scene$why")
+    }
+    let v = feature.Values.new()
+    v.count("moments", lines.len())
+    .Says { values: v.done(), text: if lines.is_empty() { "None. moments.find with \"keep\":true looks for some." } else { std.text.join(lines, "\n") } }
+}
