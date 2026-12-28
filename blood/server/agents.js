@@ -53,6 +53,8 @@ const COPIED = Symbol("copied");
 const OUTSIDE = Symbol("outside");
 /** The picture an operation answers with. */
 const SHEET = Symbol("sheet");
+/** What was said of the fields that were worked out for an operation. */
+const NOTES = Symbol("notes");
 /** The picture that was taken out of a video for an operation. */
 const STILL = Symbol("still");
 /**
@@ -168,6 +170,7 @@ export class Agents {
 		links = new Links({ root: rooms.root }),
 		sounds = new Sounds({ root: rooms.root, links }),
 		patience = 25000,
+		needs = null,
 	}) {
 		this.rooms = rooms;
 		this.makeHost = makeHost;
@@ -191,6 +194,9 @@ export class Agents {
 		// Sounds and music by name (sounds.js).
 		this.sounds = sounds;
 		this.patience = patience;
+		// What an operation asks for before it can be done, as how a person's bones move, is worked out by
+		// `needs(got, { text, message, files }, { signal })` (needs.js): `{ fields, notes }`.
+		this.needs = needs;
 		if (idleAfter) {
 			this.#sweep = setInterval(() => this.#letGo(), Math.min(idleAfter, 60000));
 			this.#sweep.unref?.();
@@ -564,7 +570,7 @@ export class Agents {
 				ops.push(one ? await this.#frozen(seat, project, ready) : ready);
 				if (ready?.[REFUSED]) break;
 			}
-			return await this.#runAll(place, project, ops, one, results, label);
+			return await this.#runAll(place, project, ops, one, results, label, until);
 		} finally {
 			// A picture whose freeze was refused goes too. One that a clip plays stays: the package says so.
 			for (const op of ops) if (op?.[STILL]) this.#send(seat, project, { do: "media.remove", media: op[STILL] }, false);
@@ -577,21 +583,42 @@ export class Agents {
 		}
 	}
 
-	async #runAll(place, project, ops, one, results, label) {
+	async #runAll(place, project, ops, one, results, label, until) {
 		const { seat, tells } = place;
 		const start = results.length;
 		const byLog = (refused, name) => {
 			return no(`The editor refused this (${refused.why}). Nothing changed. Call read, then send it again.`, { do: name });
 		};
 		if (one) {
-			for (let attempt = 1; ; attempt += 1) {
+			let ready = [...ops];
+			for (let attempt = 1, rounds = new Map(); ; attempt += 1) {
 				tells.length = 0;
 				seat.begin(typeof label === "string" && label.trim() ? label.trim().slice(0, 80) : "Agent's edits");
-				for (const op of ops) {
+				let asks = null;
+				for (const [i, op] of ready.entries()) {
 					const result = this.#send(seat, project, op, true);
 					if (result.ok && op?.[SHEET]) result.image = op[SHEET];
+					// The text with what the operations before this one did.
+					if (result.ok && result.got.needs) asks = { i, op, got: result.got, text: seat.host.save().text };
 					results.push(result);
-					if (!result.ok) break;
+					if (!result.ok || asks) break;
+				}
+				if (asks) {
+					// Nobody waits inside of one step: all of it is taken back, and done again with what was missing.
+					seat.cancel();
+					const round = (rounds.get(asks.i) ?? 0) + 1;
+					rounds.set(asks.i, round);
+					const more = await this.#worked(project, asks.op, asks.got, asks.text, until, round);
+					if (more.why) {
+						results.length = start + asks.i;
+						results.push(more);
+						for (const result of results.slice(start, -1)) delete result.seq;
+						return false;
+					}
+					results.length = start;
+					ready[asks.i] = more.op;
+					attempt -= 1;
+					continue;
 				}
 				const ended = seat.end();
 				if (!ended.ok) {
@@ -605,8 +632,11 @@ export class Agents {
 					for (const result of results.slice(start)) result.seq = ended.seq;
 					return late;
 				}
-				// Another writer was first. All of the list is taken back: make it again on what is there now.
+				// Another writer was first. All of the list is taken back: make it again on what is there now, and
+				// what was worked out for it too.
 				results.length = start;
+				ready = [...ops];
+				rounds = new Map();
 				if (attempt >= this.tries) {
 					results.push(byLog(refused, String(ops[0]?.do ?? "")));
 					return false;
@@ -623,6 +653,12 @@ export class Agents {
 			for (let attempt = 1; ; attempt += 1) {
 				tells.length = 0;
 				result = this.#send(seat, project, op, false);
+				let more = { op };
+				for (let round = 1; result.ok && result.got.needs; round += 1) {
+					more = await this.#worked(project, more.op, result.got, seat.host.save().text, until, round);
+					tells.length = 0;
+					result = more.why ? more : this.#send(seat, project, more.op, false);
+				}
 				if (result.ok && op?.[SHEET]) result.image = op[SHEET];
 				if (!result.ok || !result.seq) break;
 				const answered = await this.#answered(place);
@@ -644,6 +680,42 @@ export class Agents {
 			if (late) return true;
 		}
 		return false;
+	}
+
+	/**
+	 * What an operation lacks before it can be done (`got.needs`), worked out on `text`, the project as it is at
+	 * that operation: `{ op }` is the operation with it, or a refusal. An agent never sees that something was missing.
+	 */
+	async #worked(project, op, got, text, until, round) {
+		const { do: name, ...fields } = op;
+		try {
+			const { fields: more, notes } = await this.#workedOut(project, name, fields, got, text, until, round);
+			return { op: { ...op, ...more, [NOTES]: [...(op[NOTES] ?? []), ...notes] } };
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			return no(error.message, { do: name, ...(error.fetching && { fetching: error.fetching }) });
+		}
+	}
+
+	async #workedOut(project, name, message, got, text, until, round = 1) {
+		if (!this.needs) throw new Refusal("call", `This needs ${[got.needs].flat().join(" and ")}, which can't be worked out here.`);
+		if (round > 3) throw new Refusal("call", "This asks for more each time it is worked out.");
+		const files = {};
+		for (const { id, path } of this.outside.kept(project, "media")?.files ?? []) {
+			const real = typeof path === "string" ? await this.files.find(project, path).catch(() => null) : null;
+			if (real) files[id] = real;
+		}
+		const asked = { ...message, do: name.includes(".") ? name : `agent.${name}` };
+		const key = createHash("sha256").update(text).update(JSON.stringify([asked, got, files])).digest("hex");
+		const work = (how) => this.needs(got, { text, message: asked, files }, how);
+		const { fields = {}, notes = [] } = await this.#inTime(`needs ${project} ${key}`, until, work, { holds: 600000, says: "being worked out" });
+		return { fields, notes };
+	}
+
+	/** The fields a page's message lacks, which it can't work out itself: `got` is what the message answered. */
+	async neededBy(project, name, fields, got) {
+		const { text } = await this.#at(project, "page-seeks", ({ seat }) => ({ text: seat.host.save().text }));
+		return this.#workedOut(project, name, fields, got, text, Date.now() + Math.min(this.patience, 5000));
 	}
 
 	/**
@@ -736,7 +808,7 @@ export class Agents {
 			if (name === "media.link") return { do: name, link: await this.#inTime(`about ${url}`, until, () => this.links.info(url)) };
 			if (name === "media.said") {
 				const language = typeof wish.language === "string" ? wish.language : undefined;
-				const { words } = await this.#inTime(`words ${url} ${language ?? ""}`, until, (how) => this.links.words(url, language, how), 600000);
+				const { words } = await this.#inTime(`words ${url} ${language ?? ""}`, until, (how) => this.links.words(url, language, how), { holds: 600000 });
 				return { ...fields, do: name, words };
 			}
 			first = seat.message("media.plan", { ...wish, kept });
@@ -769,7 +841,7 @@ export class Agents {
 			if (things.has("found") && text(op.query) && SOURCES[kind]) {
 				const sources = Array.isArray(op.sources) && op.sources.length ? op.sources.slice(0, 8).map(String) : undefined;
 				const key = `found ${JSON.stringify([kind, op.query, sources])}`;
-				out.found = await this.#inTime(key, until, (how) => this.sounds.find(kind, op.query, sources, how), 600000);
+				out.found = await this.#inTime(key, until, (how) => this.sounds.find(kind, op.query, sources, how), { holds: 600000 });
 				// A source that did not answer is asked again the next time.
 				if (out.found.errors.length) this.#jobs.delete(key);
 			}
@@ -833,7 +905,7 @@ export class Agents {
 		// Two clips may play the same file, which is heard once.
 		const paths = [...new Set(Object.values(plays))].sort();
 		if (!paths.length) return undefined;
-		const places = await this.#inTime(`places ${project} ${JSON.stringify(paths)}`, until, (how) => placesOfFiles(Object.fromEntries(paths.entries()), how), 600000);
+		const places = await this.#inTime(`places ${project} ${JSON.stringify(paths)}`, until, (how) => placesOfFiles(Object.fromEntries(paths.entries()), how), { holds: 600000 });
 		return Object.fromEntries(Object.entries(plays).map(([clip, path]) => [clip, places[paths.indexOf(path)]]));
 	}
 
@@ -845,7 +917,7 @@ export class Agents {
 	 * and this throws how far it is; the same `key` again waits for the same work. `holds`: how long
 	 * the answer is given again, in milliseconds; without it the first one to hear it is the last.
 	 */
-	async #inTime(key, until, work, holds = 0) {
+	async #inTime(key, until, work, { holds = 0, says = "being fetched" } = {}) {
 		let job = this.#jobs.get(key);
 		if (!job) {
 			job = { end: new AbortController(), far: {}, over: null };
@@ -867,7 +939,7 @@ export class Agents {
 		if (over === "late") {
 			const { part, left, bytes } = job.far;
 			const far = [part !== undefined && `${Math.floor(part * 100)} %`, bytes > 0 && `${Math.round(bytes / 1048576)} MB so far`, left > 0 && `about ${Math.ceil(left)} s left`].filter(Boolean).join(", ");
-			throw Object.assign(new Refusal("call", `It is still being fetched${far ? ` (${far})` : ""}. Send this again, with what comes after it, to go on: nothing is fetched twice.`), { fetching: { ...job.far } });
+			throw Object.assign(new Refusal("call", `It is still ${says}${far ? ` (${far})` : ""}. Send this again, with what comes after it, to go on: nothing is ${says === "being fetched" ? "fetched" : "done"} twice.`), { fetching: { ...job.far } });
 		}
 		if ((over.error || !holds) && this.#jobs.get(key) === job) this.#jobs.delete(key);
 		if (over.error) throw over.error;
@@ -1219,7 +1291,8 @@ export class Agents {
 			if (before && !answer.got.unchanged) before.store();
 			const got = { ...answer.got };
 			this.#keep(project, full, given.things, got);
-			return { ok: true, do: name, seq: answer.seq, got, ...(answer.text && { text: decoder.decode(answer.text) }) };
+			const text = [answer.text && decoder.decode(answer.text), ...(op[NOTES] ?? [])].filter(Boolean).join("\n");
+			return { ok: true, do: name, seq: answer.seq, got, ...(text && { text }) };
 		}
 		if (answer.kind === "call" && answer.same) return no(`There is no operation "${name}". ${known()}`, { do: name });
 		return no(answer.why ?? "The editor refused this.", { do: name });

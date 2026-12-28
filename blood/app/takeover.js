@@ -7,6 +7,7 @@
 //   --data FOLDER    the data folder of this editor, as app.js takes it
 //   --copy           copies the files of the projects; without it they get a second name, which takes no room
 //   --use            leaves the files where they are and uses them there
+//   --core FILE      the module of the editor; without it the one of this folder
 //
 // FOLDER is the data folder of the other editor, the one with "projects" in it. Nothing in it is written: it goes on
 // working as before, and the two editors never write one file.
@@ -18,7 +19,8 @@ import { parseArgs } from "node:util";
 import { Files } from "../server/files.js";
 import { Outside } from "../server/outside.js";
 import { examine, projectsIn, said, takeOver } from "../server/takeover.js";
-import { compile, Host } from "../web/host/host.js";
+import { Host } from "../web/host/host.js";
+import { compile } from "../web/host/module.js";
 import { dataFolder } from "./app.js";
 import { usePaths } from "./tools.js";
 
@@ -55,7 +57,7 @@ export async function run({ from, data, ids = [], all = false, how = "link", wri
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-	const { values, positionals } = parseArgs({ allowPositionals: true, options: { from: { type: "string" }, data: { type: "string" }, do: { type: "boolean" }, copy: { type: "boolean" }, use: { type: "boolean" } } });
+	const { values, positionals } = parseArgs({ allowPositionals: true, options: { from: { type: "string" }, data: { type: "string" }, do: { type: "boolean" }, copy: { type: "boolean" }, use: { type: "boolean" }, core: { type: "string" } } });
 	if (!values.from || (values.copy && values.use)) {
 		console.error("node app/takeover.js --from FOLDER [--do all|ID …] [--copy|--use] [--data FOLDER]");
 		process.exit(2);
@@ -68,7 +70,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 		process.exit(2);
 	}
 	try {
-		const { failed } = await run({ from: resolve(values.from), data, ids: all ? [] : positionals, all, write: Boolean(values.do), how: values.copy ? "copy" : values.use ? "use" : "link" });
+		const { failed } = await run({ from: resolve(values.from), data, ids: all ? [] : positionals, all, write: Boolean(values.do), how: values.copy ? "copy" : values.use ? "use" : "link", ...(values.core && { core: resolve(values.core) }) });
 		process.exit(failed ? 1 : 0);
 	} catch (error) {
 		console.error(error.message);
