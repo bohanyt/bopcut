@@ -152,9 +152,9 @@ pub fn Sheet.reply(sheet: Sheet) -> feature.Reply {
 
 /// The number a person typed, in the numbers of the setting.
 pub fn Sheet.typed_number(sheet: Sheet, value: str, scale: f64) -> f64 fails { Stop } {
-    let wrong = sheet.say("Type a number here.", "Tulis angka di sini.")
-    let x = std.num.parse_f64(value.trim().replace(",", ".")) catch { std.Malformed { .. } => fail stop(wrong) }
-    if !x.is_finite() { fail stop(wrong) }
+    let wrong = sheet.stop("Type a number here.", "Tulis angka di sini.")
+    let x = std.num.parse_f64(value.trim().replace(",", ".")) catch { std.Malformed { .. } => fail wrong }
+    if !x.is_finite() { fail wrong }
     x / scale
 }
 

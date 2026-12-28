@@ -169,7 +169,7 @@ test "a person is told in plain words what an agent gets as a line to send" {
 test "a typed number is held to what the setting can have" {
     let c = project.Client.alone(film())
     assert wrote(mut c, r#""box""#, 0, "scale", "-500") == "ok Set size" && number(c, "box", "transform.scaleX") == 0.01 && number(c, "box", "transform.scaleY") == 0.01
-    assert wrote(mut c, r#""box""#, 0, "opacity", "250") == "ok Set opacity" && number(c, "box", "opacity") == 1.0
+    assert wrote(mut c, r#""box""#, 0, "opacity", "250") == "ok Set how solid" && number(c, "box", "opacity") == 1.0
     assert wrote(mut c, r#""box""#, 0, "turn", "1e12") == "ok Set turn" && number(c, "box", "transform.rotate") == 36000.0
     assert shown(c, asked(r#""box""#, 0, "")).contains("|number scale=1-|")
 }

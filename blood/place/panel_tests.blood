@@ -142,7 +142,7 @@ test "a typed number is held to what the setting can have, and a size keeps its 
     assert wrote(mut c, r#""clip""#, "scale", "1e9") == "ok Set size" && number(c, "clip", "transform.scaleY") == 100.0
     assert pressed(mut c, r#""head""#, "mirror") == "ok Mirror clips" && tab_of(c, r#""head""#).contains("|number scaleX=100-|")
     assert wrote(mut c, r#""head""#, "scaleX", "50") == "ok Set width" && number(c, "head", "transform.scaleX") == -0.5
-    assert wrote(mut c, r#""head""#, "opacity", "-3") == "ok Set opacity" && number(c, "head", "opacity") == 0.0
+    assert wrote(mut c, r#""head""#, "opacity", "-3") == "ok Set how solid" && number(c, "head", "opacity") == 0.0
     assert wrote(mut c, r#""head""#, "x", "1e300") == "ok Set left and right" && number(c, "head", "transform.positionX") == 100000.0
 }
 
