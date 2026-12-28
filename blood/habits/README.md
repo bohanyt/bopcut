@@ -14,8 +14,8 @@ A person changes what an agent made: the captions higher, the music quieter. Onc
 | `habits.gather` | a person's steps after the first line, a line each | For the server. Answers how much was learnt |
 | `habits.take_over` | a text with the person's rules after the first line | For the server: rules from the editor before this one |
 | `habits.panel` | `lang` | The part of the settings: `parts`, as in the other tabs |
-| `habits.press` | `key`, `lang` | A press there |
-| `habits.typed` | `key` | A text typed there, after the first line |
+| `habits.press` | `"key":"on"`, `lang` | A press there |
+| `habits.typed` | `"key":"new"` | A text typed there, after the first line |
 
 Only a person decides: `accept`, `turn_down`, `write`, `forget` and `switch` need `"person":true`, which an agent sends once the person said yes. `guides.txt` is what an agent reads.
 
@@ -47,7 +47,7 @@ What a rule was made from is spent. If the person goes on changing the same, it 
 
 One book for the person, outside every project (`library`), on this computer:
 
-`{"seen":[{"kind":"caption","field":"params.fontSize","by":-4,"to":"14","project":"p1","day":"2026-01-02"}],"rules":[{"id":"own1","text":"No music under the talking","day":"2026-01-02"}],"no":["video.gone"]}`
+`{"seen":[{"kind":"caption","field":"params.fontSize","by":-4,"to":"14","project":"p1","day":"2026-01-02"}],"rules":[{"id":"own1","text":"No music under the talking","day":"2026-01-02"}],"no":["video-gone"]}`
 
 Numbers, switches, colors and fonts, never the words of a text, nor the name of a clip or a file. The latest 12 of each kind of change, 60 kinds, 100 rules of 1000 letters. `no` is what was turned down.
 
@@ -68,3 +68,4 @@ Numbers, switches, colors and fonts, never the words of a text, nor the name of 
 | A text of rules from before | `written_tests` |
 | The part of the settings and its presses | `panel_tests` |
 | Every line of the guide runs | `guide_tests` |
+| With the server: a person's steps, the question, the rule at an agent's next look, a server that starts again | `server/tests/habits.test.mjs` |

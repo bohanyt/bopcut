@@ -219,8 +219,10 @@ export function filled(name, fields, project, state) {
 	return out;
 }
 
-/** What the server keeps for each package at the start: the files of the project. */
-export const startState = (now = FILES) => ((files = now), { media: { kept: { files: files.map(({ id, length, ...file }) => ({ id, name: id, path: `files/${id}`, ...file, ...(length ? { duration: length } : {}) })) } } });
+/** What a person changed after an agent in another project, often enough to be asked about: `habits` offers rules of it. */
+const LEARNT = [["text", "params.fontSize", -4, "14"], ["sound", "params.volume", -8, "-20"], ["video", "start", 1, ""]].flatMap(([kind, field, by, to]) => [1, 2, 3].map((n) => ({ kind, field, by: by * (to ? 1 : n), ...(to && { to }), project: `before-${n}`, day: "2026-01-01" })));
+/** What the server keeps for each package at the start: the files of the project, and what the person did before. */
+export const startState = (now = FILES) => ((files = now), { habits: { library: { seen: LEARNT } }, media: { kept: { files: files.map(({ id, length, ...file }) => ({ id, name: id, path: `files/${id}`, ...file, ...(length ? { duration: length } : {}) })) } } });
 export const keep = (state, name, got) => {
 	for (const thing of ["kept", "library"]) if (got?.[thing] !== undefined) (state[packOf(name)] ??= {})[thing] = got[thing];
 };
