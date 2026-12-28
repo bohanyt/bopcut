@@ -72,7 +72,7 @@ priv fn with_sounds(s: project.Scene, clips: Vec<str>) -> Vec<str> {
         if !(video.content is .Video(_)) || video.source_audio { continue }
         for t in s.tracks.audio {
             for c in t.clips {
-                let same = c.media() == video.media() && c.start == video.start && c.duration == video.duration && c.trim_start == video.trim_start
+                let same = c.media() == video.media() && c.start == video.start && c.duration == video.duration && c.trim_start == video.trim_start && timeline.back_of(c) == timeline.back_of(video)
                 if same && !out.contains(c.id) && !is_locked(s, c.id) { out.push(c.id.clone()) }
             }
         }

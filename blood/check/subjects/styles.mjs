@@ -136,7 +136,7 @@ export default async function (page, check) {
 		await page.click(arrow.x + arrow.width / 2, arrow.y + arrow.height / 2);
 		await page.press("Media", "#tabs");
 		equal(await tab.locator("#bin .tile").count(), 7, "files in the bin after the way back");
-		await tab.setViewportSize({ width: 1700, height: 720 });
+		await tab.setViewportSize({ width: 2200, height: 720 });
 		await page.wait(300);
 		if (await boxOf("#more-tabs")) throw Error("an arrow where every tab fits");
 		await tab.setViewportSize({ width: 1100, height: 720 });
