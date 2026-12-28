@@ -15,6 +15,7 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let media = animation.field_text(ask, "media")? ?? only_film(s)?
     let is_named = feature.has(ask, "clip") || feature.has(ask, "clips")
     let ids = if is_named { animation.clips_of(ask, s)? } else { parts_of_film(s, media) }
+    for id in ids { if !on_main(s, id) { fail animation.stop("\"${id}\" is not on the main track. Put it there first: agent.move with \"track\":\"${s.tracks.main.id}\",\"insert\":true.") } }
     if ids.is_empty() { fail animation.stop("No clip of \"${media}\" is on the main track. ${films_line(s)}") }
 
     // What shows only a box of its picture was made so on purpose, as the face alone for a moment.
@@ -32,7 +33,7 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     for at in s.clips_where({ c => c.params.text(HALF_OF).is_some() }) {
         let c = s.clip_at(at) ?? continue
         let owner = c.params.text(HALF_OF) ?? ""
-        if ids.contains(owner) || s.clip(owner).is_none() { old.push(c.to_owned()) }
+        if ids.contains(owner) || !on_main(s, owner) || is_hidden(s, owner) { old.push(c.to_owned()) }
     }
     animation.need_unlocked(s, [c.id.clone() for c in old])?
     let how = animation.how_of(ask, p)?
@@ -53,8 +54,14 @@ priv fn halves(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
         let size = project.Size { width: body.whole_width, height: body.whole_height }
         let was: Option<project.Clip> = .None
         if old.find_index({ x => (x.params.text(HALF_OF) ?? "") == id }) is .Some(k) { was = .Some(old[k].clone()) }
-        let twin = face_for(c, was, size, all.canvas, if under { .Bottom } else { .Top }, face)
         let now = after.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
+        let own_id = "${id}-face"
+        let n = 2
+        while now.clip(own_id).is_some() {
+            own_id = "${id}-face$n"
+            n += 1
+        }
+        let twin = face_for(c, was, own_id, size, all.canvas, if under { .Bottom } else { .Top }, face)
         // All on one track right above the main one, so that titles and pictures stay over them.
         let to: timeline.Where = if track is .Some(there) { .On(there.clone()) } else { .New(.Last) }
         let more = timeline.add(now, how, mut names, move twin, to) catch { why => fail animation.stopped(why, now) }
@@ -92,14 +99,19 @@ priv fn only_film(s: project.Scene) -> str fails { animation.Stop } {
     fail animation.stop("\"media\" is missing: the recording with the game and the face. ${films_line(s)}")
 }
 
-/// The clips of the main track that play the file, and the pictures of it that stand still after one of them.
+/// The clips of the main track that play the file, and the pictures of it that stand still beside one of them.
 priv fn parts_of_film(s: project.Scene, media: str) -> Vec<str> {
     let out: Vec<str> = []
     let was_one = false
-    for c in s.tracks.main.clips {
+    // A still that was put in lies at the end of the list, wherever it plays.
+    let clips = s.tracks.main.clips.clone()
+    clips.sort_by({ a, b => a.start.cmp(b.start) })
+    for i in 0..clips.len() {
+        let c = clips[i].clone()
         let is_one = match c.content {
             .Video(own) => own == media,
-            .Image(_) => was_one && c.name.ends_with("(freeze)"),
+            // Frozen at its first moment, a clip comes after its still.
+            .Image(_) => c.name.ends_with("(freeze)") && (was_one || (i + 1 < clips.len() && clips[i + 1].content is .Video(_) && clips[i + 1].media() == .Some(media))),
             _ => false,
         }
         was_one = is_one
@@ -108,11 +120,15 @@ priv fn parts_of_film(s: project.Scene, media: str) -> Vec<str> {
     out
 }
 
-/// Whether less of its picture shows than would have to, both across and down.
+priv fn on_main(s: project.Scene, id: str) -> bool { s.tracks.main.clips.any({ c => c.id == id }) }
+
+priv fn is_hidden(s: project.Scene, id: str) -> bool { if s.clip(id) is .Some(c) { c.hidden } else { false } }
+
+/// Whether a clip over the whole frame shows less of its picture than would have to, both across and down.
 priv fn shows_a_box(w: Work, id: str) -> bool fails { animation.Stop } {
     let c = known_clip(w, id)
     let body = need_body(w, c)?
-    if goes_by_keys(c) { return false }
+    if goes_by_keys(c) || held_part(c, project.Size { width: body.whole_width, height: body.whole_height }, w.canvas) != .Whole { return false }
     let at = place_now(w, c)
     let least = std.f64.max(w.canvas.width / body.whole_width, w.canvas.height / body.whole_height)
     abs(at.scale_x) > least * 1.02 && abs(at.scale_y) > least * 1.02
@@ -125,9 +141,9 @@ priv fn twin_of(s: project.Scene, id: str) -> Option<project.Clip> {
 
 /// The clip of the other half: the same part of the recording at the same time, without sound. What was set on the old
 /// one stays, also a zoom.
-priv fn face_for(c: project.Clip, was: Option<project.Clip>, size: project.Size, canvas: project.Size, part: Part, face: Area) -> project.Clip {
+priv fn face_for(c: project.Clip, was: Option<project.Clip>, own_id: str, size: project.Size, canvas: project.Size, part: Part, face: Area) -> project.Clip {
     let out = c.clone()
-    out.id = "${c.id}-face"
+    out.id = own_id.clone()
     out.name = "Face"
     out.agent_id = .Some(out.id.clone())
     out.group = .None
@@ -142,8 +158,12 @@ priv fn face_for(c: project.Clip, was: Option<project.Clip>, size: project.Size,
         out.animations = old.animations.clone()
         out.effects = old.effects.clone()
         out.masks = old.masks.clone()
-        // A zoom or a place that somebody gave the face by hand is theirs.
-        if goes_by_keys(old) || old.human_fields.is_some() { return out }
+        // Which way the film runs is that of the clip.
+        if c.params.get_view(timeline.BACK) is .Some(back) { out.params.set(timeline.BACK, back.to_owned()) } else { animation.drop_param(mut out, timeline.BACK) }
+        // A zoom or a place that the face was given stays while it is in the same half.
+        let by_hand = if old.human_fields is .Some(fields) { fields.any({ f => f.contains("transform.") || f.contains("mask") }) } else { false }
+        if held_part(old, size, canvas) == part && (goes_by_keys(old) || by_hand) { return out }
+        out.animations.retain({ a => !a.path.starts_with("transform.") && !a.path.starts_with("masks.") })
     } else {
         // The look goes along. The way of the clip, its crop and its sound are its own.
         out.human_fields = .None

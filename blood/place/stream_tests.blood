@@ -7,6 +7,24 @@ priv fn half_at(c: project.Client, id: str) -> Part {
     held_part(clip(c, id), project.Size { width: 1920.0, height: 1080.0 }, project.Size { width: 1080.0, height: 1920.0 })
 }
 
+/// A second off its end.
+priv fn shorten(mut c: project.Client, id: str) {
+    let ids = timeline.Ids.new("t")
+    let edits = timeline.trim_end(c.project.scenes[0], timeline.How.of(c.project), mut ids, [id.clone()], seconds(-1.0)) catch { _why => return }
+    let _ = try c.run("trim", edits, .Strict)
+}
+
+priv fn drop_clip(mut c: project.Client, id: str) {
+    let ids = timeline.Ids.new("t")
+    let edits = timeline.delete(c.project.scenes[0], timeline.How.of(c.project), mut ids, [id.clone()]) catch { _why => return }
+    let _ = try c.run("delete", edits, .Strict)
+}
+
+priv fn hide(mut c: project.Client, id: str) {
+    let edits = timeline.set_clips_hidden(c.project.scenes[0], [id.clone()], true) catch { _why => return }
+    let _ = try c.run("hide", edits, .Strict)
+}
+
 test "the clips of a stream get the game above and the face of the same moment below" {
     let c = alone()
     let before = project.save(c.project)
@@ -33,15 +51,84 @@ test "sent again after a cut, the faces follow it, and what a person did to one 
     let _ = send(mut c, "halves", STREAM)
     let mark = project.Edit.set_param("s", "next-face", "opacity", .Some(.Number(0.5)))
     let _ = try c.run("look", [mark], .Strict)
-    // The first clip is a second shorter, and the next one follows it at once.
-    let s = c.project.scenes[0].clone()
-    let how = timeline.How.of(c.project)
-    let ids = timeline.Ids.new("t")
-    let _ = try c.run("trim", try timeline.trim_end(s, how, mut ids, ["clip"], seconds(-1.0)), .Strict)
+    shorten(mut c, "clip")
+    assert near(clip(c, "clip").duration.to_seconds(), 3.0)
     let _ = send(mut c, "halves", STREAM)
     assert near(clip(c, "clip-face").duration.to_seconds(), clip(c, "clip").duration.to_seconds()) && clip(c, "next-face").start == clip(c, "next").start
     assert near(number(c, "next-face", "opacity"), 0.5) && half_at(c, "next-face") == .Bottom
     assert c.project.scenes[0].clips_where({ x => x.params.text(HALF_OF).is_some() }).len() == 2
+}
+
+/// Cuts the clip on the main track, or stands it still for a second.
+priv fn cut(mut c: project.Client, id: str, time: f64) {
+    let s = c.project.scenes[0].clone()
+    let how = timeline.How.of(c.project)
+    let ids = timeline.Ids.new("t")
+    let edits = timeline.split(s, how, mut ids, [id.clone()], seconds(time), .Both) catch { _why => return }
+    let _ = try c.run("cut", edits, .Strict)
+}
+
+priv fn stand(mut c: project.Client, id: str, time: f64) {
+    let s = c.project.scenes[0].clone()
+    let how = timeline.How.of(c.project)
+    let ids = timeline.Ids.new("f")
+    let frozen = timeline.freeze(s, how, mut ids, id, seconds(time), seconds(1.0), "film") catch { _why => return }
+    let _ = try c.run("freeze", frozen.edits.clone(), .Strict)
+}
+
+/// Every clip of the main track has one face, of its time and in the other half.
+priv fn all_paired(c: project.Client) -> bool {
+    let s = c.project.scenes[0].clone()
+    let faces = s.clips_where({ x => x.params.text(HALF_OF).is_some() })
+    if faces.len() != s.tracks.main.clips.len() { return false }
+    for one in s.tracks.main.clips {
+        let .Some(face) = twin_of(s, one.id) else { return false }
+        if face.start != one.start || face.duration != one.duration || face.trim_start != one.trim_start { return false }
+        if half_at(c, one.id) != .Top || half_at(c, face.id) != .Bottom { return false }
+    }
+    true
+}
+
+test "clips that were cut, stand still or are gone have one face each, also with a box of the game" {
+    let c = alone()
+    let line = r#"{"media":"film","face":[0.75,0.6,0.25,0.4],"game":[0.2,0.2,0.4,0.4]}"#
+    stand(mut c, "clip", 0.0)
+    let _ = send(mut c, "halves", line)
+    assert c.project.scenes[0].tracks.main.clips.len() == 3 && all_paired(c)
+    cut(mut c, "next", 7.0)
+    stand(mut c, "clip", 2.0)
+    let _ = send(mut c, "halves", line)
+    assert c.project.scenes[0].tracks.main.clips.len() == 6 && all_paired(c)
+    drop_clip(mut c, "clip")
+    let _ = send(mut c, "halves", line)
+    assert c.project.scenes[0].tracks.main.clips.len() == 5 && all_paired(c)
+}
+
+test "a face runs the way its clip does, and goes with a hidden one" {
+    let c = alone()
+    let _ = send(mut c, "halves", STREAM)
+    let _ = send(mut c, "reverse", r#"{"clip":"clip"}"#)
+    let _ = send(mut c, "halves", STREAM)
+    assert timeline.is_backwards(clip(c, "clip-face")) && all_paired(c)
+    let _ = send(mut c, "reverse", r#"{"clip":"clip","on":false}"#)
+    let _ = send(mut c, "halves", STREAM)
+    assert !timeline.is_backwards(clip(c, "clip-face"))
+    hide(mut c, "clip")
+    let _ = send(mut c, "halves", STREAM)
+    assert c.project.scenes[0].clip("clip-face").is_none() && c.project.scenes[0].clip("next-face").is_some()
+}
+
+test "a face changes sides, also one that zooms, and people who speak don't cut it" {
+    let c = alone()
+    let _ = send(mut c, "halves", STREAM)
+    key(mut c, "next-face", "transform.scaleX", [(0.0, 4.0), (2.0, 5.0)])
+    let _ = send(mut c, "halves", STREAM)
+    assert keys(c, "next-face", "transform.scaleX") == "0=4 2=5"
+    let _ = send(mut c, "halves", r#"{"media":"film","face":[0.75,0.6,0.25,0.4],"side":"top"}"#)
+    assert half_at(c, "next-face") == .Top && half_at(c, "next") == .Bottom && half_at(c, "clip-face") == .Top
+    let count = c.project.scenes[0].clips_where({ x => x.params.text(HALF_OF).is_some() }).len()
+    let _ = send(mut c, "people", TALK)
+    assert c.project.scenes[0].clips_where({ x => x.params.text(HALF_OF) == .Some("clip") }).len() == 1 && count == 2
 }
 
 test "a clip that shows only the face stays, and the face can be above" {
@@ -64,6 +151,7 @@ test "what can't be laid out is said" {
         ("{\"media\":\"other\",\"face\":[0.7,0.6,0.2,0.2]}", "No clip of \"other\" is on the main track"),
         ("{\"media\":\"film\",\"face\":[0.7,0.6,0.2,0.2],\"side\":\"left\"}", "\"side\" is"),
         ("{\"media\":\"film\",\"face\":[0.7,0.6,0.2,0.2],\"part\":\"top\"}", "There is no \"part\" here"),
+        ("{\"clip\":\"photo\",\"face\":[0.7,0.6,0.2,0.2]}", "\"photo\" is not on the main track"),
     ] { assert send(mut c, "halves", line).starts_with(why) }
     c.project.scenes[0].tracks.main.clips[0].locked = true
     assert send(mut c, "halves", STREAM).contains("is locked")
