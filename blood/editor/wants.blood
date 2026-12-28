@@ -3,14 +3,15 @@
 /// `check/wants.mjs` compares the list with the packages'.
 namespace editor
 
-/// The fields a message wants. "words" are those of every file ("spoken" in `wants.txt`).
+/// The fields a message wants. "words" are those of every file ("spoken" in `wants.txt`). "sizes" are how large the
+/// selected texts are drawn, which only the page knows: `{"CLIP":[width,height]}` in pixels of the frame at scale 1.
 priv fn wanted_by(message: str) -> Vec<str> {
     let out: Vec<str> = match message {
         "looks.panel" => ["media"],
         "looks.typed" => ["files"],
         "place.drop" => ["files"],
-        "place.panel" => ["files"],
-        "place.press" => ["files"],
+        "place.panel" => ["files", "sizes"],
+        "place.press" => ["files", "sizes"],
         "place.typed" => ["files"],
         "scenes.press" => ["now", "files"],
         "sound.drop" => ["media"],
@@ -35,5 +36,5 @@ fn Editor.learn(mut s: Editor, field: str, json: str) {
     let _ = std.json.Doc.parse(json) catch { _bad => return }
     s.known.insert(field.clone(), json.clone())
     // The panels that show files are asked again.
-    if field == "media" || field == "files" { s.panels_for = "" }
+    if field == "media" || field == "files" || field == "sizes" { s.panels_for = "" }
 }

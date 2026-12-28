@@ -28,11 +28,13 @@ export function tellFiles() {
 	let told = "";
 	onStartedAgain(() => {
 		told = "";
+		sizes = "{}";
 	});
 	onFrame(({ state }) => {
 		const now = `${state.opened}/${media.changes}`;
 		if (now === told) return;
 		told = now;
+		sizes = "{}";
 		// The listener is called in the middle of a frame.
 		setTimeout(() => {
 			const files = fileList();
@@ -40,6 +42,15 @@ export function tellFiles() {
 			know("media", files, send);
 		});
 	});
+}
+
+/** Tells how large the selected texts are, as `Show.textSizes` answers it: for lining them up. */
+let sizes = "{}";
+export function tellSizes(now) {
+	const text = JSON.stringify(now);
+	if (text === sizes) return;
+	sizes = text;
+	know("sizes", now, send);
 }
 
 /** What a person did in the panel of a feature: `{ place, feature, does, key, text, held }`. */

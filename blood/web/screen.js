@@ -1,9 +1,10 @@
 // The picture and the sound of the film under the playhead, as it is exported: the open scene in a canvas
 // (sources/show.js). While it plays, the playhead follows the sound.
-import { openFilm, send } from "./bridge.js";
+import { openFilm, picked, ready, send } from "./bridge.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { sendQuick } from "./quick.js";
 import { Show } from "./sources/show.js";
+import { tellSizes } from "./wants.js";
 
 /** Finer than this no screen of today needs the preview. */
 const SHARPEST = 3;
@@ -22,23 +23,18 @@ export class Screen {
 	/** The playhead this told the interface, or was told by it. */
 	#at = -1;
 	#told = new Set();
+	/** The state of the parts when the selected texts were measured last, and whether that is to come. */
+	#chrome = -1;
+	#measures = false;
 
 	/** Answers a screen in this box. Fails where the browser has no graphics card to draw films with. */
 	static async open(inside) {
-		const adapter =
-			(await navigator.gpu.requestAdapter({ powerPreference: "high-performance" })) ??
-			(await navigator.gpu.requestAdapter({ forceFallbackAdapter: true }));
-		if (!adapter) throw Error("no graphics card for WebGPU");
-		return new Screen(inside, await adapter.requestDevice());
+		return new Screen(inside, await newDevice());
 	}
 
 	constructor(inside, device) {
 		this.#inside = inside;
 		this.#device = device;
-		// `Show` finds a new one by itself. The next film asks for its own.
-		device.lost.then(() => {
-			this.#device = undefined;
-		});
 	}
 
 	show(state, size) {
@@ -71,6 +67,20 @@ export class Screen {
 			this.#seen = now;
 			show.changed();
 		}
+		if (state.chrome !== this.#chrome) {
+			this.#chrome = state.chrome;
+			this.#measure();
+		}
+	}
+
+	/** Measures the selected texts, once for all that happens in a moment. */
+	#measure() {
+		if (this.#measures || this.#plays) return;
+		this.#measures = true;
+		setTimeout(() => {
+			this.#measures = false;
+			if (ready() && this.#show && !this.#plays) tellSizes(this.#show.textSizes(picked()));
+		}, 50);
 	}
 
 	#play(show, seconds) {
@@ -122,7 +132,17 @@ export class Screen {
 	#hear({ kind }) {
 		// It can be told in the middle of a frame of the interface.
 		const say = (text) => setTimeout(() => send({ kind: "note", text }));
-		if (kind === "lost") say("The preview lost the graphics card. Reload the page.");
+		if (kind === "picture") this.#measure();
+		if (kind === "lost") {
+			const show = this.#show;
+			newDevice().then(
+				(device) => {
+					this.#device = device;
+					if (show === this.#show) show?.use(device);
+				},
+				() => say("The preview lost the graphics card. Reload the page."),
+			);
+		}
 		if (kind !== "note") return;
 		for (const { name, problem } of this.#show?.notes ?? []) {
 			const file = media.get(name) ?? media.gone.find((one) => one.id === name);
@@ -159,6 +179,14 @@ export class Screen {
 	get sounds() {
 		return [];
 	}
+}
+
+async function newDevice() {
+	const adapter =
+		(await navigator.gpu.requestAdapter({ powerPreference: "high-performance" })) ??
+		(await navigator.gpu.requestAdapter({ forceFallbackAdapter: true }));
+	if (!adapter) throw Error("no graphics card for WebGPU");
+	return adapter.requestDevice();
 }
 
 /** The memory of a module that trapped can't be given back. */

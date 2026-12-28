@@ -493,6 +493,9 @@ export function report() {
 	return state;
 }
 
+/** The ids of the selected clips. */
+export const picked = () => JSON.parse(guarded(() => readText(wasm.back_surface)) || "{}").picked ?? [];
+
 /** What can be seen and heard at the playhead, see `Play` in editor/plays.blood. */
 export function plays() {
 	return JSON.parse(guarded(() => readText(wasm.plays_surface)) ?? "[]");
