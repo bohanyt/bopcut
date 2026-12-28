@@ -97,6 +97,9 @@ function ran(command, args, timeout) {
 /** A time that is this much later than the one asked for still counts: some files round to a thousandth. */
 const ROUNDING = 0.001;
 
+/** Where the clock of a file starts. Sound that begins a little before zero is only the coder's run-up, and does not count. */
+const startOf = (answer) => Math.max(0, Number(answer?.format?.start_time) || 0);
+
 /**
  * Out of ffprobe's answer about the packets around `seconds`, in seconds from where the file starts:
  *   start   when the picture starts that is shown then
@@ -105,7 +108,7 @@ const ROUNDING = 0.001;
  * `after` or `key` is left out when the packets don't reach back so far. Null when the file is over by then.
  */
 export function pictureAt(answer, seconds) {
-	const zero = Number(answer?.format?.start_time) || 0;
+	const zero = startOf(answer);
 	const length = Number(answer?.format?.duration);
 	if (length > 0 && seconds > length + 0.1) return null;
 	const all = (answer?.packets ?? [])
@@ -132,9 +135,12 @@ const BACK = [0, 5, 60, Infinity];
 export async function ffmpegStill(path, seconds, to, command = process.env.BLOOD_FFMPEG || "ffmpeg", asked = process.env.BLOOD_FFPROBE || "ffprobe") {
 	const none = () => new Refusal("call", `No picture could be taken out of "${basename(path)}" at ${seconds} s.`);
 	try {
-		const zero = await ran(asked, ["-v", "error", "-of", "json", "-show_entries", "format=start_time", path], 20000);
-		if (zero === null) return false;
-		const at = seconds + (Number(JSON.parse(zero).format?.start_time) || 0);
+		const read = await ran(asked, ["-v", "error", "-of", "json", "-show_entries", "format=start_time", path], 20000);
+		if (read === null) return false;
+		const file = JSON.parse(read);
+		const at = seconds + startOf(file);
+		// FFmpeg counts from the very first sound or picture, also from one before zero.
+		const early = Math.max(0, -(Number(file.format?.start_time) || 0));
 		let shown = null;
 		for (const back of BACK) {
 			const from = at - back > 0 ? (at - back).toFixed(6) : "";
@@ -150,7 +156,7 @@ export async function ffmpegStill(path, seconds, to, command = process.env.BLOOD
 		const jump = Math.max(0, (shown.key ?? 0) - 1);
 		// Between two pictures, and not close to one: FFmpeg rounds when they start.
 		const on = shown.after === undefined ? 0 : Math.max(0, (shown.after + shown.start) / 2 - jump);
-		const args = ["-v", "error", "-nostdin", "-y", "-ss", jump.toFixed(6), "-i", path, "-ss", on.toFixed(6)];
+		const args = ["-v", "error", "-nostdin", "-y", "-ss", (jump + early).toFixed(6), "-i", path, "-ss", on.toFixed(6)];
 		args.push("-map", "0:v:0", "-frames:v", "1", "-c:v", "png", "-f", "image2", "-update", "1", to);
 		if ((await ran(command, args, 60000)) === null) return false;
 	} catch {
