@@ -1,7 +1,7 @@
 /// What is known of the files that the clips play. The project has none of it, so it comes with the message.
 namespace handover
 
-priv struct File {
+struct File {
     id: str
     name: str = ""
     /// Where it lies on the disk of this computer.
@@ -16,7 +16,7 @@ priv struct File {
     is_silent: bool = false
 }
 
-priv struct Files { all: Vec<File> = [], by_id: Map<str, u64> = Map.new() }
+struct Files { all: Vec<File> = [], by_id: Map<str, u64> = Map.new() }
 
 fn Files.get(f: Files, id: str) -> Option<view File> { f.all.get_view(f.by_id.get_cloned(id)?) }
 

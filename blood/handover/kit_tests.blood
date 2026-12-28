@@ -77,9 +77,9 @@ priv fn handed(p: project.Project, to: str) -> (str, str) {
 }
 
 /// One element of the file: its name, what is written in its first line (`id="…"`), its text, and what is in it.
-priv struct Node { name: str, marks: str, text: str, kids: Vec<Node> }
+struct Node { name: str, marks: str, text: str, kids: Vec<Node> }
 
-priv struct Eye { at: u64 = 0 }
+struct Eye { at: u64 = 0 }
 
 priv fn read_xml(text: str) -> Node {
     let eye = Eye {}

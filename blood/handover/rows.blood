@@ -3,7 +3,7 @@ namespace handover
 
 /// What writing needs from start to end.
 @derive(Copy)
-priv struct Work {
+struct Work {
     p: view project.Project
     files: view Files
     media: view picture.Media
@@ -12,7 +12,7 @@ priv struct Work {
 }
 
 /// A clip on tracks of the other editor: one for its picture, and one for each channel of its sound.
-priv struct Item {
+struct Item {
     place: project.ClipPlace
     /// The frames of the timeline from its first one up to, but not, the one after its last.
     from: i64
@@ -24,7 +24,7 @@ priv struct Item {
     channel: u64 = 1
 }
 
-priv struct Row {
+struct Row {
     on: bool
     locked: bool
     /// Places in the list of items.
@@ -35,11 +35,11 @@ priv struct Row {
     end: i64 = 0
 }
 
-priv struct Rows { items: Vec<Item> = [], pictures: Vec<Row> = [], sounds: Vec<Row> = [] }
+struct Rows { items: Vec<Item> = [], pictures: Vec<Row> = [], sounds: Vec<Row> = [] }
 
 /// What stands in for a clip in the other editor.
 @derive(Copy, Eq, Show)
-priv enum Role { Plays, Marker, Nothing }
+enum Role { Plays, Marker, Nothing }
 
 /// The tracks of a scene, the lowest first, as both editors draw them. One track there can't have two clips at the same
 /// moment, nor sounds with one channel and with two, so a track of ours can become several.

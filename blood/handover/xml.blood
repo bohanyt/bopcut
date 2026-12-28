@@ -1,7 +1,7 @@
 /// Writing the text of the file.
 namespace handover
 
-priv struct Xml { out: std.bytes.Bytes = std.bytes.Bytes.new() }
+struct Xml { out: std.bytes.Bytes = std.bytes.Bytes.new() }
 
 fn Xml.raw(mut x: Xml, text: str) { x.out.push_str(text) }
 
@@ -33,7 +33,7 @@ priv fn figure(n: f64, fine: bool) -> str {
 
 /// The frames of the file: a whole number of them a second, or that times 1000/1001 when `ntsc`.
 @derive(Copy)
-priv struct Pace { timebase: u32, ntsc: bool, grid: tempo.Grid }
+struct Pace { timebase: u32, ntsc: bool, grid: tempo.Grid }
 
 /// The format has no other rates than these two kinds, so one like 12.5 becomes the nearest whole one. The cuts are at
 /// the same moments then, to a frame of that rate.
@@ -68,7 +68,7 @@ fn Xml.picture_size(mut x: Xml, pace: Pace, size: project.Size) {
 }
 
 /// A setting of an effect that the other editor has itself, with its keys when it changes.
-priv struct Dial { key: str, name: str, least: str, most: str }
+struct Dial { key: str, name: str, least: str, most: str }
 
 priv const SCALE: Dial = Dial { key: "scale", name: "Scale", least: "0", most: "1000" }
 priv const TURN: Dial = Dial { key: "rotation", name: "Rotation", least: "-8640", most: "8640" }

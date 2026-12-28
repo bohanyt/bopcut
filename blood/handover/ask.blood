@@ -2,7 +2,7 @@
 /// its language along as "lang".
 namespace handover
 
-priv struct Stop { why: str, en: str, id: str }
+struct Stop { why: str, en: str, id: str }
 
 priv fn refused(ask: std.json.DocNode, no: Stop) -> feature.Reply {
     let lang = lang_of(ask)
@@ -49,7 +49,7 @@ priv fn check_names(ask: std.json.DocNode) fails { Stop } {
 
 /// The editors a file can be for. They read two channels of one sound in ways that don't go together.
 @derive(Copy, Eq, Show)
-priv enum Reader { Premiere, Resolve }
+enum Reader { Premiere, Resolve }
 
 priv fn reader_of(ask: std.json.DocNode) -> Reader fails { Stop } {
     match text_in(ask, "for")? ?? "" {

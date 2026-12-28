@@ -3,7 +3,7 @@
 namespace handover
 
 /// Values on the frames of one clip, each a number or a point.
-priv struct Way { frames: Vec<i64> = [], x: Vec<f64> = [], y: Vec<f64> = [] }
+struct Way { frames: Vec<i64> = [], x: Vec<f64> = [], y: Vec<f64> = [] }
 
 fn Way.put(mut w: Way, frame: i64, x: f64, y: f64) {
     w.frames.push(frame)

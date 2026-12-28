@@ -2,7 +2,7 @@
 namespace handover
 
 /// The file while it is written, and what it could not take along.
-priv struct Out {
+struct Out {
     xml: Xml = Xml {}
     pic: picture.Picture = picture.Picture.new()
     left: Vec<Left> = []
@@ -121,7 +121,7 @@ priv fn canvas_of(work: Work, s: project.Scene) -> project.Size { s.canvas ?? wo
 
 /// Which frames of its media a clip shows. They are counted after its speed: at twice the speed a file is half as long.
 @derive(Copy)
-priv struct Part { first: i64, whole: i64, speed: f64, is_back: bool }
+struct Part { first: i64, whole: i64, speed: f64, is_back: bool }
 
 priv fn part_of(work: Work, c: project.Clip, frames: i64) -> Part {
     let grid = work.pace.grid

@@ -1,7 +1,7 @@
 /// What does not go along, or goes along simpler than it is: told with how many clips and which.
 namespace handover
 
-priv struct Kind { key: str, en: str, id: str }
+struct Kind { key: str, en: str, id: str }
 
 /// In the order they are told.
 priv const KINDS: [Kind; 16] = [
@@ -24,7 +24,7 @@ priv const KINDS: [Kind; 16] = [
 ]
 
 /// One clip that a kind is about.
-priv struct Left { kind: str, clip: str }
+struct Left { kind: str, clip: str }
 
 /// Each clip once for each kind, however often its scene is shown.
 priv fn leave(mut left: Vec<Left>, kind: str, clip: str) {
