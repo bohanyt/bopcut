@@ -5,4 +5,6 @@ export const LIMITS = {
 	shake: ({ place, turn, scale, way, sure }) => place[0] < 0.2 && turn[0] < 0.05 && scale[0] < 0.001 && way[0] < 1.5 && sure > 0.5,
 	/** In a file the picture is squeezed: every edge is a little off. */
 	shakeFile: ({ place, turn, scale, way, sure }) => place[0] < 0.3 && turn[0] < 0.06 && scale[0] < 0.0015 && way[0] < 4 && sure > 0.5,
+	/** Half of it at least is gone with `light`, nearly all with the others; the frame stays full, and a swing stays one. */
+	steady: ({ before, left, zoom, past, went, meant }, name, strength) => left < Math.max(0.2, before * (strength === "light" ? 0.5 : 0.12)) && zoom < { light: 1.1, medium: 1.16, strong: 1.28 }[strength] && past < 0.05 && Math.abs(went - meant) < 40,
 };

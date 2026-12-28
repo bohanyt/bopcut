@@ -4,6 +4,10 @@ name: Blood measuring
 # camera, on made-up films whose true ways are known.
 on:
   workflow_dispatch:
+    inputs:
+      part:
+        description: One part alone, such as steady; else all of them
+        default: ''
   push:
     branches: [gpu-drawer, blood-gabung]
     paths: ['blood/web/measure/**', 'blood/web/sources/parts.js', 'blood/check/measure/**', '.github/workflows/blood-measure.yml']
@@ -27,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [follow, shake, cuts, files]
+        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["follow","shake","cuts","files","steady"]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -35,7 +39,7 @@ jobs:
           persist-credentials: false
 
       - name: The arithmetic
-        if: matrix.part != 'files'
+        if: matrix.part != 'files' && matrix.part != 'steady'
         run: TELL=1 node arithmetic-run.mjs ${{ matrix.part }}
 
       - name: Install the browser driver, the file reader and what makes the films
@@ -53,3 +57,14 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/measure"
           SCRATCH="$RUNNER_TEMP/measure" PACKAGES="$RUNNER_TEMP/driver/node_modules" PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" node files-run.mjs
+
+      # What is measured goes through the module of the editor and comes back as what the drawer is told.
+      - name: What is left of the shake
+        if: matrix.part == 'steady'
+        run: |
+          sh ../install-compiler.sh "$RUNNER_TEMP/blood"
+          export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")" BLOOD_DB="$RUNNER_TEMP/blood-db"
+          cd ../..
+          blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/core.wasm"
+          blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/reel.wasm"
+          CORE_WASM="$RUNNER_TEMP/core.wasm" REEL_WASM="$RUNNER_TEMP/reel.wasm" node check/measure/steady-run.mjs
