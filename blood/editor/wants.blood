@@ -9,6 +9,9 @@ namespace editor
 /// "recorder" is what the recorder of a voice does now, "finding" what a search for sounds found.
 priv fn wanted_by(message: str) -> Vec<str> {
     let out: Vec<str> = match message {
+        "habits.panel" => ["library"],
+        "habits.press" => ["library", "now"],
+        "habits.typed" => ["library", "now"],
         "looks.panel" => ["media"],
         "looks.typed" => ["files"],
         "model.panel" => ["media"],
