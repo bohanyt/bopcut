@@ -7,9 +7,17 @@ const REST = 3000;
 
 let video = null;
 let timer = 0;
+/** The end of the last one that asked: two at once would each move the one video to their own moment. */
+let last = Promise.resolve();
 
 /** Calls `use(paint)`, where `paint(ink, width, height)` fills a box with the file at that moment. */
-export async function withFrame({ what, url, paint }, seconds, use) {
+export function withFrame(file, seconds, use) {
+	const mine = last.then(() => frameOf(file, seconds, use));
+	last = mine.catch(() => {});
+	return mine;
+}
+
+async function frameOf({ what, url, paint }, seconds, use) {
 	if (paint) return use((ink, w, h) => paint(ink, w, h, seconds));
 	if (what === "image") {
 		const bitmap = await openPicture(url);
