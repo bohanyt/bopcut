@@ -91,6 +91,10 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 	const { acted: lateActed } = await act([late], [{ who: "ann", do: "wave", when: 1.5 }]);
 	const seconds = Object.values(lateActed.ann).flatMap((rows) => rows.map(([second]) => second));
 	check(Math.min(...seconds) === 0 && most(seconds) <= 3.001, "keyframes have the seconds of the clip", `${Math.min(...seconds)} to ${most(seconds)}`);
+	const { notes: unseen } = await act([late], [{ who: "ann", do: "wave", when: 0.5 }]);
+	check(/^actions\[0\]: wave takes [\d.]+ s, and the first 0\.5 s of it is not seen: the clip of ann is there from 1 to 4 s$/.test(unseen[0]) && unseen.length === 1, "what of a gesture is outside the clip is told", unseen[0]);
+	const { notes: seated } = await act([model("ann", "plain.glb", {}, { start: 3, seconds: 1 })], [{ who: "ann", do: "sit", when: 0 }]);
+	check(/^actions\[0\]: sit is over at .*: only how it leaves them is seen$/.test(seated[0]), "one who sat down before is seen sitting", seated[0]);
 	const lateHand = (await limbs(having([late], lateActed), ["ann.HandR"], 1))["ann.HandR"];
 	const raised = (moments) => moments.find(([, [, y]]) => y > head)[0];
 	check(Math.abs(raised([...lateHand]) - raised(hand) - 1) < 0.11, "a clip that begins later waves when the scene says", `up at ${raised([...lateHand])} s, a second earlier at ${raised(hand)} s`);
@@ -177,6 +181,8 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 {
 	const wave = [{ who: "ann", do: "wave", when: 0.5 }];
 	const reasons = [
+		["a wave before the clip is there", act([model("ann", "plain.glb", {}, { start: 3, seconds: 1 })], wave), /^This cannot be acted\. actions\[0\]: wave goes from 0\.5 to [\d.]+ s, and the clip of ann is there from 3 to 4 s\.$/],
+		["and one after it", act([model("ann", "plain.glb", {}, { start: 0, seconds: 1 }), ben], [{ ...wave[0], when: 2 }]), /wave begins at 2 s, and the clip of ann is there from 0 to 1 s/],
 		["one without joints", act([model("ann", "dice.glb")], wave), /^"ann" cannot act: /],
 		["one who lies", act([model("ann", "plain.glb", { turnX: 80 })], wave), /^"ann" leans or lies\. Stand them upright first\.$/],
 		["one who is attached to a clip", act([{ ...ann, attachedTo: { to: ["ben"] } }, ben], wave), /^"ann" is attached to another clip/],

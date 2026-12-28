@@ -8,27 +8,27 @@ namespace model
 priv enum Kind { Alone, Stands, Camera, Light, Ground, Room, Nothing }
 
 /// A setting with a slider, or a color: its name for a person, and what a person sees of it.
-priv struct Line { key: str, en: str, id: str, slider: animation.Slider }
+priv struct Slide { key: str, en: str, id: str, slider: animation.Slider }
 
-priv fn line(key: str, en: str, id: str, least: f64, most: f64, step: f64, unit: str) -> Line {
-    Line { key: key.clone(), en: en.clone(), id: id.clone(), slider: animation.Slider { least, most, step, unit: unit.clone() } }
+priv fn line(key: str, en: str, id: str, least: f64, most: f64, step: f64, unit: str) -> Slide {
+    Slide { key: key.clone(), en: en.clone(), id: id.clone(), slider: animation.Slider { least, most, step, unit: unit.clone() } }
 }
 
-priv fn share(key: str, en: str, id: str, most: f64) -> Line {
-    Line { key: key.clone(), en: en.clone(), id: id.clone(), slider: animation.Slider { least: 0.0, most, step: 1.0, unit: "%", scale: 100.0 } }
+priv fn share(key: str, en: str, id: str, most: f64) -> Slide {
+    Slide { key: key.clone(), en: en.clone(), id: id.clone(), slider: animation.Slider { least: 0.0, most, step: 1.0, unit: "%", scale: 100.0 } }
 }
 
-priv fn degrees(key: str, en: str, id: str) -> Line { line(key, en, id, -180.0, 180.0, 1.0, "°") }
+priv fn degrees(key: str, en: str, id: str) -> Slide { line(key, en, id, -180.0, 180.0, 1.0, "°") }
 
-priv fn tint_line(key: str, en: str, id: str) -> Line { Line { key: key.clone(), en: en.clone(), id: id.clone(), slider: animation.Slider { least: 0.0, most: 1.0, step: 0.01 } } }
+priv fn tint_line(key: str, en: str, id: str) -> Slide { Slide { key: key.clone(), en: en.clone(), id: id.clone(), slider: animation.Slider { least: 0.0, most: 1.0, step: 0.01 } } }
 
-priv fn placing_lines() -> Vec<Line> {
-    [line("modelScale", "Model scale", "Skala model", 0.1, 5.0, 0.01, ""), degrees("rotationX", "Rotation X", "Rotasi X"), degrees("rotationY", "Rotation Y", "Rotasi Y"), degrees("rotationZ", "Rotation Z", "Rotasi Z")]
+priv fn placing_lines() -> Vec<Slide> {
+    [line("modelScale", "Scale", "Skala", 0.1, 5.0, 0.01, ""), degrees("rotationX", "Rotation X", "Putaran X"), degrees("rotationY", "Rotation Y", "Putaran Y"), degrees("rotationZ", "Rotation Z", "Putaran Z")]
 }
 
 /// `own`: the camera of a model alone, which looks at a point in the model's units.
-priv fn camera_lines(own: bool) -> Vec<Line> {
-    let out: Vec<Line> = [
+priv fn camera_lines(own: bool) -> Vec<Slide> {
+    let out: Vec<Slide> = [
         line("cameraDistance", "Camera distance", "Jarak kamera", 0.1, 20.0, 0.1, "")
         degrees("cameraOrbit", "Camera orbit", "Orbit kamera")
         line("cameraElevation", "Camera elevation", "Elevasi kamera", -89.0, 89.0, 1.0, "°")
@@ -40,7 +40,7 @@ priv fn camera_lines(own: bool) -> Vec<Line> {
     out
 }
 
-priv fn look_lines() -> Vec<Line> {
+priv fn look_lines() -> Vec<Slide> {
     [
         line("cameraBlur", "Background blur", "Buram latar", 0.0, 100.0, 1.0, "")
         line("cameraGlow", "Glow", "Pendar cahaya", 0.0, 100.0, 1.0, "")
@@ -50,38 +50,38 @@ priv fn look_lines() -> Vec<Line> {
 }
 
 /// The one light of a model alone.
-priv fn own_light_lines() -> Vec<Line> {
-    let out: Vec<Line> = [line("lightIntensity", "Light intensity", "Intensitas cahaya", 0.0, 10.0, 0.1, ""), tint_line("lightColor", "Light color", "Warna cahaya")]
-    for x in [("lightX", "X"), ("lightY", "Y"), ("lightZ", "Z")] { out.push(line(x.0, "Light ${x.1}", "Cahaya ${x.1}", -10.0, 10.0, 0.1, "")) }
+priv fn own_light_lines() -> Vec<Slide> {
+    let out: Vec<Slide> = [line("lightIntensity", "Strength", "Kekuatan", 0.0, 10.0, 0.1, ""), tint_line("lightColor", "Color", "Warna")]
+    for x in [("lightX", "X"), ("lightY", "Y"), ("lightZ", "Z")] { out.push(line(x.0, "Position ${x.1}", "Posisi ${x.1}", -10.0, 10.0, 0.1, "")) }
     out.push(line("ambientIntensity", "Ambient light", "Cahaya sekitar", 0.0, 3.0, 0.05, ""))
     out.push(tint_line("ambientColor", "Ambient color", "Warna cahaya sekitar"))
     out
 }
 
 /// A light of a scene has only the settings its kind uses.
-priv fn light_lines(kind: str, around: str) -> Vec<Line> {
-    let out: Vec<Line> = [line("lightIntensity", "Light intensity", "Intensitas cahaya", 0.0, 10.0, 0.1, "")]
+priv fn light_lines(kind: str, around: str) -> Vec<Slide> {
+    let out: Vec<Slide> = [line("lightIntensity", "Strength", "Kekuatan", 0.0, 10.0, 0.1, "")]
     let photo = kind == "surroundings" && around == "photo"
-    if !photo { out.push(tint_line("lightColor", "Light color", "Warna cahaya")) }
+    if !photo { out.push(tint_line("lightColor", "Color", "Warna")) }
     if kind == "surroundings" && around == "sky" { out.push(tint_line("lightGround", "Color from below", "Warna dari bawah")) }
-    if photo { out.push(degrees("lightTurn", "Turn", "Putar")) }
+    if photo { out.push(degrees("lightTurn", "Rotation", "Putaran")) }
     if kind == "directional" || kind == "spot" { for x in [("lightTargetX", "X"), ("lightTargetY", "Y"), ("lightTargetZ", "Z")] { out.push(line(x.0, "Shines at ${x.1}", "Menyorot ke ${x.1}", -2000.0, 2000.0, 1.0, "px")) } }
     if kind == "spot" {
         out.push(line("lightAngle", "Beam angle", "Sudut sorotan", 1.0, 120.0, 1.0, "°"))
-        out.push(share("lightEdge", "Soft edge", "Tepi lembut", 100.0))
+        out.push(share("lightEdge", "Feather", "Kelembutan tepi", 100.0))
     }
     out
 }
 
-priv fn shadow_lines() -> Vec<Line> { [share("shadowOpacity", "Shadow opacity", "Opasitas bayangan", 100.0), line("shadowSoftness", "Shadow softness", "Kelembutan bayangan", 0.0, 10.0, 0.1, "")] }
+priv fn shadow_lines() -> Vec<Slide> { [share("shadowOpacity", "Shadow opacity", "Opasitas bayangan", 100.0), line("shadowSoftness", "Shadow softness", "Kelembutan bayangan", 0.0, 10.0, 0.1, "")] }
 
-priv fn ground_lines(colored: bool) -> Vec<Line> {
+priv fn ground_lines(colored: bool) -> Vec<Slide> {
     let size = line("groundSize", "Size", "Ukuran", 100.0, 20000.0, 10.0, "px")
     if !colored { return [size, tint_line("groundShadowColor", "Shadow color", "Warna bayangan")] }
-    [size, tint_line("groundColor", "Ground color", "Warna tanah"), share("groundWet", "Wet", "Basah", 100.0), share("groundPuddles", "Puddles", "Genangan", 100.0), line("groundPuddleSize", "Puddle size", "Ukuran genangan", 50.0, 4000.0, 10.0, "px")]
+    [size, tint_line("groundColor", "Color", "Warna"), share("groundWet", "Wet", "Basah", 100.0), share("groundPuddles", "Puddles", "Genangan", 100.0), line("groundPuddleSize", "Puddle size", "Ukuran genangan", 50.0, 4000.0, 10.0, "px")]
 }
 
-priv fn shading_lines(how: str) -> Vec<Line> {
+priv fn shading_lines(how: str) -> Vec<Slide> {
     match how {
         "flat" => [share("flatAmbient", "Shade floor", "Dasar bayangan", 200.0), share("flatDiffuse", "Light strength", "Kuat cahaya", 200.0), share("flatGain", "Brightness", "Kecerahan", 300.0), tint_line("flatTint", "Shadow tint", "Warna bayangan"), share("flatTintAmount", "Shadow tint amount", "Kadar warna bayangan", 200.0)],
         "toon" => [line("toonSteps", "Light bands", "Tingkat cahaya", 2.0, 5.0, 1.0, ""), share("toonSoftness", "Band edge softness", "Kelembutan batas", 100.0), tint_line("toonShade", "Shade color", "Warna sisi gelap"), share("toonHighlight", "Highlight", "Kilap", 100.0), line("toonOutline", "Outline", "Garis luar", 0.0, 12.0, 0.1, "px"), tint_line("toonOutlineColor", "Outline color", "Warna garis luar")],
@@ -89,13 +89,13 @@ priv fn shading_lines(how: str) -> Vec<Line> {
     }
 }
 
-priv fn own_shadow_lines() -> Vec<Line> {
+priv fn own_shadow_lines() -> Vec<Slide> {
     [share("modelShadowOpacity", "Shadow opacity", "Opasitas bayangan", 100.0), line("modelShadowSoftness", "Shadow softness", "Kelembutan bayangan", 0.0, 10.0, 0.1, ""), tint_line("modelShadowColor", "Shadow color", "Warna bayangan"), line("modelGround", "Ground height", "Tinggi tanah", -2.0, 2.0, 0.01, "")]
 }
 
-priv fn background_lines(how: str) -> Vec<Line> {
-    let out: Vec<Line> = []
-    if how != "none" { out.push(tint_line("modelBackgroundColor", "Background color", "Warna latar")) }
+priv fn background_lines(how: str) -> Vec<Slide> {
+    let out: Vec<Slide> = []
+    if how != "none" { out.push(tint_line("modelBackgroundColor", "Color", "Warna")) }
     if how == "gradient" { out.push(tint_line("modelBackgroundBottom", "Gradient bottom", "Bawah gradasi")) }
     if how == "sky" {
         out.push(share("skyClouds", "Clouds", "Awan", 100.0))
@@ -104,18 +104,18 @@ priv fn background_lines(how: str) -> Vec<Line> {
     out
 }
 
-priv fn edge_line() -> Line { line("modelSoftEdge", "Soft edge", "Tepi lembut", 0.0, 20.0, 0.1, "px") }
+priv fn edge_line() -> Slide { line("modelSoftEdge", "Feather", "Kelembutan tepi", 0.0, 20.0, 0.1, "px") }
 
 /// Numbers with one value for the whole clip.
-priv fn still_lines() -> Vec<Line> {
+priv fn still_lines() -> Vec<Slide> {
     [
         line("modelAnimationSpeed", "Animation speed", "Kecepatan animasi", 0.0, 4.0, 0.05, "x"), line("modelAnimationStart", "Start at", "Mulai di", 0.0, 60.0, 0.01, "s")
-        share("held.strength", "Strength", "Kekuatan", 200.0), share("held.smooth", "Smoothing", "Penghalusan", 100.0), Line { key: "held.start", en: "Starts at", id: "Mulai di", slider: animation.Slider { least: 0.0, most: std.f64.INFINITY, step: 0.1, unit: "s" } }
+        share("held.strength", "Strength", "Kekuatan", 200.0), share("held.smooth", "Smoothing", "Penghalusan", 100.0), Slide { key: "held.start", en: "Starts at", id: "Mulai di", slider: animation.Slider { least: 0.0, most: std.f64.INFINITY, step: 0.1, unit: "s" } }
     ]
 }
 
 /// The slider or color of this name, wherever it stands.
-priv fn line_of(key: str) -> Option<Line> {
+priv fn line_of(key: str) -> Option<Slide> {
     let all = placing_lines()
     for more in [camera_lines(true), camera_lines(false), look_lines(), own_light_lines(), light_lines("spot", ""), light_lines("surroundings", "sky"), light_lines("surroundings", "photo"), shadow_lines(), ground_lines(true), ground_lines(false), shading_lines("flat"), shading_lines("toon"), own_shadow_lines(), background_lines("gradient"), background_lines("sky"), [edge_line()], still_lines()] { all.append_cloned(more) }
     let i = all.find_index({ x => x.key == key })?
@@ -349,7 +349,7 @@ priv fn is_on(c: project.Clip, key: str) -> bool {
 /// The same, or empty when the clips differ.
 priv fn word_of_all(s: project.Scene, ids: Vec<str>, key: str) -> str { animation.same_of(s, ids) { c => word_now(c, key) } }
 
-priv fn sliders(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time, lines: Vec<Line>) {
+priv fn sliders(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time, lines: Vec<Slide>) {
     for x in lines { sheet.setting(p, s, ids, x.key, x.en, x.id, x.slider.clone(), at) }
 }
 

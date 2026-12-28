@@ -7,7 +7,7 @@ import { readOwnCharacter, spaceOf, worldsOf } from "./act/figure.js";
 import { glbJsonRange } from "./act/glb.js";
 import { partsOf } from "./act/named-parts.js";
 import { play } from "./act/play.js";
-import { propsUsed, MOST_SECONDS, NARRATOR, readScript } from "./act/read.js";
+import { propsUsed, MOST_SECONDS, NARRATOR, readScript, staysPut } from "./act/read.js";
 import { sized, stageOf, standsOf } from "./act/stage.js";
 import { readOwnThing, readThings } from "./act/thing.js";
 import { pose } from "./model.js";
@@ -155,10 +155,12 @@ export async function actedOf(reply, { film, look, message = {} }) {
 			for (const prop of props)
 				if (!cast.find((each) => each.name === name).figure.file.nodes.some((node) => node.name === prop))
 					problems.push(`the model of ${name} has no ${prop} to hold. Send one in things: [{"name": "Own${prop}", "model": a 3D model of the project}]`);
+	const cut = problems.length ? [] : unseen(script.actions, cast, problems);
 	if (problems.length) throw Error(`This cannot be acted. ${[...new Set(problems)].join(". ")}.`);
 
 	const { unit } = look;
 	const { people: moved, carried, notes } = play(script, { ground, figures, things, pixels: 1 / unit });
+	notes.push(...cut);
 	for (const name of things.keys())
 		if (!carried.some(({ what }) => what === name)) notes.push(`${name} is in nobody's hand: give it to somebody with "holds" or "take-out".`);
 	const out = {};
@@ -186,6 +188,32 @@ export async function actedOf(reply, { film, look, message = {} }) {
 		);
 	}
 	return { acted: out, ...(carried.length && { carried: carried.map((each) => clipOf(each, given.things)) }), notes };
+}
+
+/** What leaves somebody another way than before, so that it is seen even in a clip that begins after it. */
+const LEAVES = ["sit", "stand", "turn", "take-out", "put-away", "feel"];
+
+/** What to remark on actions that are partly outside the clip of whoever does them. One that is wholly outside goes to `problems`. */
+function unseen(actions, cast, problems) {
+	const short = (seconds) => Number(seconds.toFixed(2));
+	const notes = [];
+	for (const action of actions) {
+		const { clip } = cast.find(({ name }) => name === action.who);
+		const [begins, ends] = [clip.startTime / SECOND, (clip.startTime + clip.duration) / SECOND];
+		const lasts = action.to - action.from;
+		const [before, after] = [begins - action.from, action.to - ends].map((seconds) => Math.max(0, seconds));
+		const there = `the clip of ${action.who} is there from ${short(begins)} to ${short(ends)} s`;
+		const what = `${action.label}: ${action.do}`;
+		if (action.from > ends - 0.01) problems.push(`${what} begins at ${short(action.from)} s, and ${there}`);
+		else if (action.to < begins + 0.01) {
+			if (LEAVES.includes(action.do) || staysPut(action)) notes.push(`${what} is over at ${short(action.to)} s, and ${there}: only how it leaves them is seen`);
+			else problems.push(`${what} goes from ${short(action.from)} to ${short(action.to)} s, and ${there}`);
+		} else if (before + after > 0.05) {
+			const parts = [before > 0.05 && `the first ${short(before)} s`, after > 0.05 && `the last ${short(after)} s`].filter(Boolean);
+			notes.push(`${what} takes ${short(lasts)} s, and ${parts.join(" and ")} of it ${parts.length > 1 ? "are" : "is"} not seen: ${there}`);
+		}
+	}
+	return notes;
 }
 
 /** A thing in a hand as the clip that shows it: its file, when it is there, what stays and what moves. */

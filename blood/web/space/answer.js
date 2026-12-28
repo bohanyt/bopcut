@@ -34,7 +34,10 @@ export async function answer(reply, { film, bytes, motions, message }) {
 	if (reply.needs.includes("points")) out.points = await pointsOf(reply, { film, bytes });
 	if (reply.needs.includes("curve")) {
 		if (!motions) throw Error("The movement of a video can only be measured where FFmpeg is.");
-		const { text, ...video } = await motions(reply.video, reply.start, reply.seconds);
+		const { text, ...video } = await motions(reply.video, reply.start, reply.seconds).catch((error) => {
+			// What the system says of a file has a path in it, which nobody asked for.
+			throw typeof error?.code === "string" ? Error(`The video "${nameIn(reply.video)}" can't be read. It may have been moved or deleted: find it again first.`) : error;
+		});
 		out.curve = curveOf(text, { ...video, start: reply.start });
 	}
 	if (reply.needs.includes("acted")) {
@@ -49,6 +52,9 @@ export async function answer(reply, { film, bytes, motions, message }) {
 	}
 	return out;
 }
+
+/** The name of a file without its folders. */
+const nameIn = (name) => String(name).split(/[\\/]/).at(-1);
 
 /** Parts whose place is wanted for the hand of somebody. */
 const HAND = /^(Hand|Forearm|Arm)[RL]$/;

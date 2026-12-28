@@ -1,7 +1,7 @@
 namespace model
 
 /// The parts the page gets, as "kind key=side" each, with "+" or "-" for the mark of a keyframe.
-priv fn parts_of(reply: feature.Reply) -> str {
+priv fn seen_of(reply: feature.Reply) -> str {
     let said = match reply { .Says { values, .. } => values.clone(), .Refuses { why } => return why.clone(), _ => return "no panel" }
     let doc = std.json.Doc.parse(said) catch { _bad => return "no JSON: ${said}" }
     let list = doc.root().get("parts") ?? return "no parts"
@@ -27,7 +27,7 @@ priv fn asked(c: project.Client, scene: u64, clips: str, at: f64, key: str) -> s
     v.done()
 }
 
-priv fn tab_of(c: project.Client, scene: u64, clips: str) -> str { parts_of(message(c.project, "panel", asked(c, scene, clips, 0.0, ""))) }
+priv fn tab_of(c: project.Client, scene: u64, clips: str) -> str { seen_of(message(c.project, "panel", asked(c, scene, clips, 0.0, ""))) }
 
 priv fn carried_out(mut c: project.Client, reply: feature.Reply) -> str {
     match reply {
