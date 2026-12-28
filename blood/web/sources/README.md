@@ -151,7 +151,7 @@ A project may have any number of files and clips: what is kept has bounds, and w
 | video files that are open | those on screen, and the 6 used last |
 | video decoders | those on screen or about to begin, and 6 more for 4 seconds; each with some 8 frames |
 | sound files that are open | those heard, and the 8 used last |
-| of each file, bytes as they lie on the disk | 24 MB |
+| of each file, bytes as they lie on the disk | 24 MB of a video, 16 MB of a sound |
 | photos and moving pictures, decoded | 384 MB, or what one moment shows |
 | on the graphics card: photos, texts, results that stay the same | 512 MB, or what one moment shows |
 | the project itself | its text, read into the memory of the module: that is the film's, and goes with `film.close()` |
