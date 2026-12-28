@@ -26,7 +26,7 @@ const GROUNDS = { light: [240, 240, 240], dark: [24, 24, 26], green: [40, 150, 7
 const DAMAGED = "It cannot be read as a picture; it may be damaged or of another kind than its name says.";
 
 /** Runs FFmpeg or ffprobe. Answers its output; `null` when it is not installed. Fails when it does, or takes too long. */
-function ran(command, args, { input, time = PATIENCE.one } = {}) {
+export function ran(command, args, { input, time = PATIENCE.one } = {}) {
 	return new Promise((done, fail) => {
 		const child = spawn(command, args, { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
 		const parts = [];
@@ -62,7 +62,7 @@ export function roomOf(sizes, side) {
 }
 
 /** The picture in FFmpeg's answer, a PAM file: `{ width, height, data }` with four bytes a pixel. */
-function pictureIn(pam) {
+export function pictureIn(pam) {
 	const end = pam?.indexOf("ENDHDR\n") ?? -1;
 	const head = end < 0 ? "" : pam.toString("latin1", 0, end);
 	const [width, height] = ["WIDTH", "HEIGHT"].map((name) => Number(new RegExp(`^${name} (\\d+)$`, "m").exec(head)?.[1]));

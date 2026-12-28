@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
+import { hostname } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -44,6 +45,40 @@ test("the editor starts once for its data, at an address that stays", TIME, asyn
 	assert.equal(again.at, at);
 	await again.stop();
 	await assert.rejects(start({ data: `${root}/third`, port, program, modules }), /taken by another program/);
+});
+
+test("one editor for its data: with other ports, in the same moment, and after one that was ended without a word", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const data = `${root}/data`;
+	const started = await Promise.all([0, 0, undefined].map((port) => start({ data, port, program, modules })));
+	const [first, ...others] = started.filter((one) => !one.there);
+	t.after(() => first.stop().catch(() => {}));
+	assert.equal(others.length, 0);
+	assert.ok(started.every((one) => one.at === first.at));
+	assert.deepEqual(await start({ data: `${root}/data/../data/`, port: 0, program, modules }), { at: first.at, there: true });
+	await ask(`${first.at}/web/`);
+	// The address is lost: nobody else opens the projects all the same.
+	const port = await readFile(`${data}/port`, "utf8");
+	await writeFile(`${data}/port`, "");
+	await assert.rejects(start({ data, port: 0, program, modules, patience: 500 }), /runs already and does not answer/);
+	await writeFile(`${data}/port`, port);
+	// One that ends is waited for.
+	const [, next] = await Promise.all([first.stop(), start({ data, port: 0, program, modules })]);
+	t.after(() => next.stop?.().catch(() => {}));
+	const now = next.there ? await start({ data, port: 0, program, modules }) : next;
+	t.after(() => now.stop?.().catch(() => {}));
+	assert.equal(now.there, undefined);
+	await now.stop();
+	// What stayed behind names a process that is somebody else's now.
+	await writeFile(`${data}/projects/untitled/lock-99`, `${JSON.stringify({ v: 1, pid: process.ppid, host: hostname(), since: "2026-01-01T00:00:00.000Z", token: "old" })}\n`);
+	const again = await start({ data, port: 0, program, modules });
+	t.after(() => again.stop().catch(() => {}));
+	const said = await fetch(`${again.at}/agent/mcp`, {
+		method: "POST",
+		headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+		body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read", arguments: { project: "untitled" } } }),
+	}).then((answer) => answer.json());
+	assert.ok(said.result && !said.result.isError, JSON.stringify(said));
 });
 
 test("the pages: the list, a new project, the files of the page and nothing else", TIME, async (t) => {

@@ -422,7 +422,17 @@ export class Show {
 		const out = {};
 		for (const clip of clips) {
 			const block = this.#sources.block(clip);
-			if (block) out[clip] = [...block];
+			if (block) out[clip] = block.slice(0, 2);
+		}
+		return out;
+	}
+
+	/** Where the middle of these texts is, from the place of their clip: see README.md. */
+	textMiddles(clips) {
+		const out = {};
+		for (const clip of clips) {
+			const block = this.#sources.block(clip);
+			if (block) out[clip] = block.slice(2);
 		}
 		return out;
 	}

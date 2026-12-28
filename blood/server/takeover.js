@@ -10,6 +10,7 @@ import { copyFile, link, mkdir, readdir, readFile, rename, rm, stat, statfs, wri
 import { basename, extname, resolve } from "node:path";
 import { kindOf } from "./files.js";
 import { originalChanged, makeProject } from "./store.js";
+import { emptyProject } from "./agents.js";
 import { Refusal } from "./refusal.js";
 
 /** The name of a project's folder, there and here. */
@@ -30,6 +31,44 @@ export async function projectsIn(data) {
 	const out = [];
 	for (const one of all) if (one.isDirectory() && ID.test(one.name) && (await there(`${slashes(data)}/projects/${one.name}/project.json`))) out.push(one.name);
 	return out.sort();
+}
+
+/** What is said to agents is no book: a larger file is something else. */
+const LARGEST_RULES = 256 << 10;
+
+/**
+ * The texts in which the person wrote for agents how they want things, "PREFERENCES.md", each once: in the data folder
+ * of the other editor, in the folder of its agents, and in those of `more`, which may name the file itself too.
+ * Answers `[{ path, text }]`.
+ */
+export async function preferencesIn(data, more = []) {
+	const out = [];
+	for (const at of [data, `${slashes(data)}/workspace`, ...more]) {
+		const path = /\.(md|txt)$/i.test(at) ? slashes(at) : `${slashes(at)}/PREFERENCES.md`;
+		const about = await stat(path).catch(() => null);
+		if (!about?.isFile() || about.size > LARGEST_RULES) continue;
+		const text = (await readFile(path, "utf8")).replace(/^\uFEFF/, "").trim();
+		if (text && !out.some((one) => one.text === text)) out.push({ path, text });
+	}
+	return out;
+}
+
+/** Gives such texts to the package that keeps the person's rules. Answers what it says of each. */
+export async function takePreferences(texts, { makeHost, outside, now = new Date().toISOString() }) {
+	const host = makeHost();
+	try {
+		if (host.ready) await host.ready;
+		const at = host.open(emptyProject({ id: "none", name: "None", width: 1920, height: 1080, now }), { as: "writer", writer: "nobody", seen: 0 });
+		if (!at.ok) throw new Refusal("call", at.why);
+		return texts.map(({ path, text }) => {
+			const answer = host.message("habits.take_over", { now, library: outside.library("habits") ?? {} }, text);
+			if (!answer.ok) return { path, why: answer.why };
+			if (answer.got.library !== undefined) outside.setLibrary("habits", answer.got.library);
+			return { path, said: answer.text ? decoder.decode(answer.text).trim() : "" };
+		});
+	} finally {
+		host.dispose();
+	}
 }
 
 const short = (value) => {

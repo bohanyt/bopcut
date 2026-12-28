@@ -1,6 +1,8 @@
 # What the server gives with a message of this package: see server/wants.js.
 # The words of the recording a clip plays, so that a call that names only the clip is enough.
 caption: words
+# The saved styles of the person, for every project.
+save, forget, styles, style, add, title, caption, import, panel, press, typed: library
 # Which files there are, the words they have, and the seconds of them that were heard.
 hear: media, spoken, heard
 # "Add captions" in the Text tab. A recording without words is told there, not refused before.

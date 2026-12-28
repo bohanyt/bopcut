@@ -48,8 +48,7 @@ export class Sources {
 		this.pictures = new Pictures({ ...more, most: photoBytes });
 		this.videos = new Videos({ ...more, exact });
 		const flat = (read, frame, scale, keep) => this.player?.flat(read, frame, scale, keep) ?? null;
-		const standing = (read, frame) => this.texts.standing(read, frame);
-		this.threeD = space?.({ ...more, exact, flat, standing, arrived: () => this.#arrived }) ?? null;
+		this.threeD = space?.({ ...more, exact, flat, arrived: () => this.#arrived }) ?? null;
 		// The player calls these by themselves.
 		for (const name of ["begin", "layer", "picture", "lut", "space"]) this[name] = this[name].bind(this);
 	}
@@ -75,14 +74,14 @@ export class Sources {
 
 	/** The picture of a layer of the reader that stands in `frame`. */
 	layer(read, frame) {
-		if (this.threeD && isSolid(read)) {
-			if (read.source === "text") this.#blocks.set(read.clip, this.texts.standing(read, frame).block);
-			return this.threeD.layer(read, frame, this.scale);
-		}
+		// The drawer sets the letters of a mask by itself, once: not before their font is here.
+		const written = (read.look?.masks ?? []).filter((mask) => mask.kind === "text");
+		if (written.map((mask) => mask.settings.all()).filter((settings) => !this.texts.has(settings, settings.content ?? "")).length) return null;
+		if (this.threeD && isSolid(read)) return this.threeD.layer(read, frame, this.scale);
 		switch (read.source) {
 			case "text": {
 				const source = this.texts.source(read, frame, this.scale);
-				this.#blocks.set(read.clip, source.block);
+				if (source) this.#blocks.set(read.clip, source.block);
 				return source;
 			}
 			case "video":
@@ -99,7 +98,7 @@ export class Sources {
 		}
 	}
 
-	/** How large a text of the last frame stands, `[width, height]` before its own scale, or nothing when it is not in it. */
+	/** How large a text of the last frame stands and where its middle is from the place of its clip, `[width, height, x, y]` before its own scale, or nothing when it is not in it. */
 	block(clip) {
 		return this.#blocks.get(clip) ?? null;
 	}
@@ -176,7 +175,7 @@ export class Sources {
 
 	/** What cannot be shown and why, in plain words: `{ name, problem }`. */
 	get notes() {
-		return [...this.#notes, ...this.graphics.notes, ...this.pictures.notes, ...this.videos.notes, ...(this.threeD?.notes ?? [])];
+		return [...this.#notes, ...this.texts.notes, ...this.graphics.notes, ...this.pictures.notes, ...this.videos.notes, ...(this.threeD?.notes ?? [])];
 	}
 
 	#note(name, problem) {

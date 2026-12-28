@@ -127,6 +127,7 @@ jobs:
         run: |
           export BOPCUT_NEXT_DATA="$RUNNER_TEMP/data"
           place="$RUNNER_TEMP/a place/bopcut-next"
+          sh "$GITHUB_WORKSPACE/blood/check/app/links.sh" "$place" "$RUNNER_TEMP/links"
           touch "$place/mine.txt"
           sh "$place/remove-the-editor.sh" --keep
           test "$(ls "$place")" = mine.txt
@@ -159,6 +160,10 @@ jobs:
         with:
           name: bopcut-next-windows-x64
           path: ${{ runner.temp }}/packed
+
+      - name: Remove it where folders are links
+        shell: powershell
+        run: '& blood\check\app\links.ps1 -Folder "$env:RUNNER_TEMP\packed" -Scratch "$env:RUNNER_TEMP\links"'
 
       # The Windows PowerShell that every Windows has.
       - name: Start it as a person without special rights

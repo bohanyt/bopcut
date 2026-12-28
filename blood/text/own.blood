@@ -1,0 +1,90 @@
+/// A person's saved styles in every project. They are in the project, so that it stays whole on another computer and Undo
+/// has them, and beside all projects as "library" (`wants.txt`), as `{"styles":{"Mine":{…}},"default":"Mine"}`. What the
+/// project has under a name counts there. What is kept beside the projects is not undone.
+namespace text
+
+/// A saved style: its name and its look, as JSON.
+priv struct Kept { name: str, look: str }
+
+/// The saved styles a message can use, and the one for what comes when the message names none.
+priv struct Wardrobe { saved: Vec<Kept>, usual: str }
+
+/// So many styles are kept for every project: they travel with each message.
+priv const MOST_KEPT: u64 = 60
+
+/// Those kept beside the projects.
+priv fn library_of(ask: std.json.DocNode) -> Wardrobe {
+    let out = Wardrobe { saved: [], usual: "" }
+    let library = ask.get("library") ?? return out
+    if !library.is_object() { return out }
+    if library.get("default") is .Some(n) { out.usual = "${n.as_str() ?? ""}" }
+    let styles = library.get("styles") ?? return out
+    if !styles.is_object() { return out }
+    let fields = styles.fields()
+    while fields.next(styles) is .Some(x) { if x.value.is_object() { out.saved.push(Kept { name: "${x.key_str()}", look: std.text.from_utf8_lossy(x.value.raw_bytes()) }) } }
+    out
+}
+
+/// Those of the project, then the person's own from elsewhere, each name once.
+priv fn wardrobe(ask: std.json.DocNode, p: project.Project) -> Wardrobe {
+    let out = Wardrobe { saved: [], usual: "" }
+    for name in saved_names(p) { if saved_text(p, name) is .Some(look) { out.saved.push(Kept { name: name.clone(), look }) } }
+    let kept = library_of(ask)
+    for one in kept.saved { if !out.saved.any({ x => x.name == one.name }) { out.saved.push(one.clone()) } }
+    out.saved.sort_by({ a, b => a.name.cmp(b.name) })
+    // A project that says there is none has none.
+    let said: Option<str> = if p.data.text(FIRST_CHOICE) is .Some(own) { .Some(own) } else { choice_on_clips(p) }
+    out.usual = said ?? kept.usual
+    out
+}
+
+/// The look saved under a name.
+priv fn saved_look(w: Wardrobe, name: str) -> Option<project.Params> {
+    for one in w.saved { if one.name == name { return look_read(one.look) } }
+    .None
+}
+
+/// Every name there is: the saved ones, then those there always are.
+priv fn style_names(w: Wardrobe) -> Vec<str> {
+    let out: Vec<str> = [x.name.clone() for x in w.saved]
+    for name in STARTERS { if !out.contains(titled(name)) { out.push(titled(name)) } }
+    out
+}
+
+/// The style a person chose for what gets none.
+priv fn chosen_of(w: Wardrobe) -> Option<str> { if saved_look(w, w.usual).is_some() || starter(w.usual).is_some() { .Some(w.usual.clone()) } else { .None } }
+
+/// The look of a style, saved or not.
+priv fn style_named(w: Wardrobe, name: str) -> project.Params fails { Stop } {
+    if saved_look(w, name) is .Some(own) { return own.clone() }
+    if starter(name) is .Some(look) { return look.clone() }
+    fail stop("There is no style \"${name}\". Send one of: ${std.text.join(style_names(w), ", ")}.")
+}
+
+/// What is to be kept beside the projects from now on, for `"library"` in an answer.
+priv fn library_json(w: Wardrobe) -> str {
+    let styles = feature.Values.new()
+    for one in w.saved { styles.json(one.name, one.look) }
+    let out = feature.Values.new()
+    out.json("styles", if w.saved.is_empty() { "{}" } else { styles.done() })
+    if !w.usual.is_empty() { out.text("default", w.usual) }
+    out.done()
+}
+
+/// The answer of a message that changes the saved styles. Where only what is beside the projects changes, it is no step.
+priv fn kept_step(ask: std.json.DocNode, p: project.Project, label: str, move edits: Vec<project.Edit>, move v: feature.Values, now: Wardrobe) -> feature.Reply fails { Stop } {
+    // Who sends no library has none to keep it in.
+    if ask.get("library").is_some() {
+        let json = library_json(now)
+        if json != library_json(library_of(ask)) {
+            v.json("library", json)
+            if edits.is_empty() { return feature.says(v) }
+        }
+    }
+    step(ask, p, label, move edits, v)?
+}
+
+/// Hands the library on to the message a press makes.
+priv fn hand_on(ask: std.json.DocNode, mut v: feature.Values) {
+    for key in ["library", "fonts"] { if ask.get(key) is .Some(x) { v.json(key, std.text.from_utf8_lossy(x.raw_bytes())) } }
+}

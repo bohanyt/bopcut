@@ -48,12 +48,12 @@ priv fn list_files(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         let id = f.id.clone()
         let is_gone = gone.any({ g => g == id })
         if is_gone { lost += 1 }
-        lines.push(file_line(f, is_gone, users_of(p, f.id)))
+        lines.push(file_line(f, is_gone, users_of_file(p, f)))
     }
     let unknown = lost_files(b, p)
     for x in unknown {
         lost += 1
-        let f = File { id: x.id.clone(), name: x.name.clone(), path: "", kind: x.kind.clone(), copied: false, duration: x.long, width: .None, height: .None, fps: .None, audio: .None, bytes: .None, words: .None, heard: [], link: .None, link_from: .None, link_to: .None, origin: .None, credit: .None, light: .None }
+        let f = File { id: x.id.clone(), name: x.name.clone(), path: "", kind: x.kind.clone(), copied: false, duration: x.long, width: .None, height: .None, fps: .None, audio: .None, bytes: .None, words: .None, heard: [], link: .None, link_from: .None, link_to: .None, origin: .None, credit: .None, light: .None, font: .None }
         lines.push(file_line(f, true, x.users.clone()))
     }
     if !unknown.is_empty() { lines.push("The project came without its files. Bring each one back under its id with media.found, and its \"path\" when it is not found by its name.") }
@@ -162,12 +162,14 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
     for f in b.files { names.push(f.name.clone()) }
     let name = free_name(safe_name(wanted), names)
     let kind = feature.text(ask, "kind")? ?? kind_by_name(name)
-    if kind != "video" && kind != "image" && kind != "audio" && kind != "model" && kind != "lut" { return feature.refuses("\"kind\" is video, image, audio, model (3D) or lut (colors). Leave it out, and the ending of the name says it.") }
+    if kind != "video" && kind != "image" && kind != "audio" && kind != "model" && kind != "lut" && kind != "font" { return feature.refuses("\"kind\" is video, image, audio, model (3D), lut (colors) or font. Leave it out, and the ending of the name says it.") }
     let duration = feature.number(ask, "duration")?
     if has_length(kind) {
         let long = duration ?? 0.0
         if !(long > 0.0) { return feature.refuses(no_length(name)) }
     }
+    let font: Option<Face> = if kind == "font" { face_in(ask) } else { .None }
+    if kind == "font" && font.is_none() { return feature.refuses("\"family\" is missing: what the font calls itself, as \"family\":\"Brush Pen\".") }
     let id = ""
     let given = feature.text(ask, "id")?
     if given is .Some(own) {
@@ -190,12 +192,13 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
     if duration is .Some(long) { v.number("duration", long) }
     if width is .Some(w) { v.number("width", w) }
     if height is .Some(h) { v.number("height", h) }
+    if font is .Some(face) { face_values(face, mut v) }
     let link = feature.text(ask, "link")?
     let link_from = feature.number(ask, "linkFrom")?
     let link_to = feature.number(ask, "linkTo")?
     let origin = feature.text(ask, "origin")?
     let light: Option<Light> = if feature.number(ask, "light")? is .Some(full) { .Some(Light { height: full, stopped: false }) } else { .None }
-    b.files.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words: .None, heard: [], link, link_from, link_to, origin, credit: credit_in(ask), light })
+    b.files.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words: .None, heard: [], link, link_from, link_to, origin, credit: credit_in(ask), light, font })
     keeps(b, mut v)
 }
 
@@ -266,7 +269,10 @@ priv fn remove_file(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     let b = bin_of(ask)
     let id = feature.text(ask, "media")? ?? return feature.refuses(NO_FILE)
     let i = place_of(b, id) ?? return feature.refuses(no_file(b, id))
-    let users = users_of(p, id)
+    let users = users_of_file(p, b.files[i])
+    if !users.is_empty() && b.files[i].kind == "font" {
+        return feature.refuses("\"${id}\" is the font of ${some_of(users)}. Give those texts another one first, or leave the file.")
+    }
     if !users.is_empty() {
         return feature.refuses("The file \"${id}\" is played by ${some_of(users)}. Delete those clips first, or leave the file.")
     }
@@ -301,8 +307,13 @@ priv fn found_again(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     let name = b.files[i].name.clone()
     let kind = feature.text(ask, "kind")? ?? b.files[i].kind.clone()
     let duration = feature.number(ask, "duration")?
+    let font: Option<Face> = if kind == "font" { face_in(ask) } else { .None }
     if !over {
         if kind != b.files[i].kind { return feature.refuses("The file there is ${kind}, and \"${name}\" was ${b.files[i].kind}. Send \"over\":true to take it anyway.") }
+        if b.files[i].font is .Some(before) {
+            let now = if font is .Some(face) { face.family.clone() } else { "" }
+            if now.lower() != before.family.lower() { return feature.refuses("The font there is ${feature.quoted(now)}, and \"${name}\" was ${feature.quoted(before.family)}. Send \"over\":true to take it anyway.") }
+        }
         // A length that was known has to be known again: a file nobody could read is not taken for the same one.
         if b.files[i].duration is .Some(before) {
             let now = duration ?? return feature.refuses("The length of the file there is not known, and \"${name}\" was ${num(before)} s. Send \"duration\" in seconds, or \"over\":true to take it as it is.")
@@ -315,6 +326,7 @@ priv fn found_again(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     b.files[i].path = path.clone()
     b.files[i].kind = kind.clone()
     b.files[i].copied = feature.flag(ask, "copied")? ?? false
+    b.files[i].font = move font
     if duration.is_some() { b.files[i].duration = duration }
     let width = feature.number(ask, "width")?
     let height = feature.number(ask, "height")?
@@ -399,7 +411,7 @@ priv fn came_back(ask: std.json.DocNode, p: project.Project, move b: Bin, x: Los
     let v = feature.Values.new()
     v.text("media", x.id)
     v.text("name", name)
-    b.files.push(File { id: x.id.clone(), name, path, kind, copied, duration, width, height, fps, audio, bytes, words: .None, heard: [], link: .None, link_from: .None, link_to: .None, origin: .None, credit: .None, light: .None })
+    b.files.push(File { id: x.id.clone(), name, path, kind, copied, duration, width, height, fps, audio, bytes, words: .None, heard: [], link: .None, link_from: .None, link_to: .None, origin: .None, credit: .None, light: .None, font: .None })
     keeps(b, mut v)
 }
 

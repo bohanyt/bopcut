@@ -43,5 +43,5 @@ Goes, turns and grows with another clip from now on. place.detach ends it.
 Plays backwards. "on":false for forwards again.
 {"do":"place.reverse","clip":"take"}
 == place.stabilize
-Steadies a shaky video: "strength" is light, medium or strong. It answers "needs":["shake"] the first time: the open page measures it and sends "send" again. "on":false ends it.
+Steadies a shaky video: "strength" is light, medium or strong. The first time its shake is measured: when the answer says how far that is, send the same again. "on":false ends it.
 {"do":"place.stabilize","clip":"take","strength":"medium"}

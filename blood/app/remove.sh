@@ -1,5 +1,6 @@
 #!/bin/sh
 # Removes the editor: this folder, and what the editor put beside the projects. It asks about the projects first.
+# What lies behind a link to another folder is not the editor's: the link goes, and that folder stays as it is.
 # --keep and --everything answer the questions.
 here=$(cd "$(dirname "$0")" && pwd)
 data=${BOPCUT_NEXT_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/bopcut-next}
@@ -32,7 +33,14 @@ done
 
 # Only what the editor made: another file somebody put here stays, and so does its folder.
 rm -rf "$data/tools" "$data/log.txt" "$data/log.txt.old" "$data/port"
-if [ -n "$everything" ]; then rm -rf "$projects"; else rm -rf "$projects/.models" "$projects/.fetch"; fi
+linked=
+if [ -n "$everything" ]; then
+	linked=$(find "$projects" -type l -exec test -d {} \; -print 2>/dev/null | head -n 1)
+	rm -rf "$projects"
+elif [ ! -L "$projects" ]; then
+	rm -rf "$projects/.models" "$projects/.fetch"
+fi
 rm -rf "$here/app" "$here/README.txt" "$here/open-the-editor.sh" "$here/remove-the-editor.sh"
 rmdir "$projects" "$data" "$here" 2>/dev/null
 if [ -d "$projects" ]; then echo "The editor is gone. Your projects are in $projects"; else echo "The editor is gone."; fi
+if [ -n "$linked" ]; then echo "There were links to other folders. Only the links were deleted: what is in those folders is still there."; fi

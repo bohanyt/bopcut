@@ -1,7 +1,8 @@
 ' Removes the editor: this folder, and what the editor put beside the projects. It asks about the projects first.
+' What lies behind a link to another folder is not the editor's: the link goes, and that folder stays as it is.
 ' /keep and /everything answer the questions, for a check.
 Option Explicit
-Dim shell, files, system, here, data, projects, answer, quiet, everything, count, one, tries
+Dim shell, files, system, here, data, projects, answer, quiet, everything, count, one, tries, linked, told
 Set shell = CreateObject("WScript.Shell")
 Set files = CreateObject("Scripting.FileSystemObject")
 here = files.GetParentFolderName(WScript.ScriptFullName)
@@ -11,6 +12,7 @@ data = files.GetAbsolutePathName(data)
 projects = data & "\projects"
 quiet = WScript.Arguments.Count > 0
 everything = False
+linked = False
 If quiet Then everything = (WScript.Arguments(0) = "/everything")
 
 If Not files.FileExists(here & "\app\blood\app\app.js") Then
@@ -55,7 +57,7 @@ RemoveFile data & "\log.txt.old"
 RemoveFile data & "\port"
 If everything Then
 	RemoveFolder projects
-Else
+ElseIf Not IsLink(projects) Then
 	For Each one In Array(".models", ".fetch")
 		RemoveFolder projects & "\" & one
 	Next
@@ -74,11 +76,10 @@ RemoveFile WScript.ScriptFullName
 shell.CurrentDirectory = files.GetParentFolderName(here)
 RemoveEmpty here
 If Not quiet Then
-	If files.FolderExists(projects) Then
-		MsgBox "The editor is gone. Your projects are in" & vbCrLf & projects, 64, "Removed"
-	Else
-		MsgBox "The editor is gone.", 64, "Removed"
-	End If
+	told = "The editor is gone."
+	If files.FolderExists(projects) Then told = told & " Your projects are in" & vbCrLf & projects
+	If linked Then told = told & vbCrLf & vbCrLf & "There were links to other folders. Only the links were deleted: what is in those folders is still there."
+	MsgBox told, 64, "Removed"
 End If
 
 Function IsOurs(path)
@@ -88,14 +89,56 @@ Function IsOurs(path)
 	IsOurs = (Left(path, Len(here) + 5) = LCase(here & "\app\")) Or (Left(path, Len(data) + 7) = LCase(data & "\tools\"))
 End Function
 
+' Whether a folder is a link to another one (1024). One that can't be asked counts as one: it is not emptied then.
+Function IsLink(path)
+	Dim kind
+	IsLink = True
+	If Not files.FolderExists(path) Then
+		IsLink = False
+		Exit Function
+	End If
+	On Error Resume Next
+	kind = files.GetFolder(path).Attributes
+	If Err.Number = 0 Then IsLink = ((kind And 1024) <> 0)
+	On Error GoTo 0
+End Function
+
+' Takes away the links to other folders in a folder, or itself when it is one. False when one is left.
+Function TakeLinks(path)
+	Dim inside, one, names, name
+	TakeLinks = True
+	If IsLink(path) Then
+		linked = True
+		' This takes a link or an empty folder, and nothing else.
+		shell.Run shell.ExpandEnvironmentStrings("%SystemRoot%") & "\System32\cmd.exe /d /c rmdir """ & path & """", 0, True
+		TakeLinks = Not files.FolderExists(path)
+		Exit Function
+	End If
+	Set names = CreateObject("Scripting.Dictionary")
+	On Error Resume Next
+	Set inside = files.GetFolder(path).SubFolders
+	If Err.Number = 0 Then
+		For Each one In inside
+			names(one.Path) = True
+		Next
+	End If
+	If Err.Number <> 0 Then TakeLinks = False
+	On Error GoTo 0
+	For Each name In names.Keys
+		If Not TakeLinks(name) Then TakeLinks = False
+	Next
+End Function
+
 ' A file that was open a moment ago may still be held: it is tried for some seconds.
 Sub RemoveFolder(path)
 	Dim i
 	For i = 1 To 20
 		If Not files.FolderExists(path) Then Exit Sub
-		On Error Resume Next
-		files.DeleteFolder path, True
-		On Error GoTo 0
+		If TakeLinks(path) Then
+			On Error Resume Next
+			files.DeleteFolder path, True
+			On Error GoTo 0
+		End If
 		If files.FolderExists(path) Then WScript.Sleep 250
 	Next
 End Sub
@@ -113,6 +156,7 @@ End Sub
 
 Sub RemoveEmpty(path)
 	If Not files.FolderExists(path) Then Exit Sub
+	If IsLink(path) Then Exit Sub
 	If files.GetFolder(path).Files.Count + files.GetFolder(path).SubFolders.Count > 0 Then Exit Sub
 	On Error Resume Next
 	files.DeleteFolder path, True
