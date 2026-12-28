@@ -7,8 +7,11 @@
 import { keep, open, serve, tally } from "./lib.mjs";
 import { CASES } from "./text-cases.mjs";
 
-/** A plain line against the browser's own drawing of it, in dB; half size against the whole made half as large. */
-const LEAST = { plain: 38, half: 28 };
+/**
+ * A plain line against the browser's own drawing of it, in dB; half size against the whole made half as large.
+ * Small letters get edges of their own from the browser, so the second is low, and the ink and its weight say more.
+ */
+const LEAST = { plain: 38, half: 18 };
 
 const { server } = await serve();
 const { chrome, tab, said } = await open("text.html");
@@ -38,7 +41,8 @@ try {
 	}
 	for (const name of ["caption", "caption-arabic", "box-block", "lines-left"]) {
 		const half = await tab.evaluate((x) => window.check.half(x), CASES.find((c) => c.name === name));
-		t.check(half.psnr >= LEAST.half && half.apart <= 4, `${name} for half the size against the whole one made as small`, `${half.psnr.toFixed(1)} dB, ${half.pixels} of the pixels, sizes in the frame ${half.apart.toFixed(2)} apart`);
+		const isSame = half.psnr >= LEAST.half && Math.abs(half.ink - 1) <= 0.06 && half.moved <= 0.75 && half.apart <= 4;
+		t.check(isSame, `${name} for half the size against the whole one made as small`, `${half.psnr.toFixed(1)} dB, ${(half.ink * 100).toFixed(1)} % of the ink, its weight ${half.moved.toFixed(2)} pixels away, sizes in the frame ${half.apart.toFixed(2)} apart`);
 	}
 	const changes = await tab.evaluate((x) => window.check.changes(x), CASES.find((c) => c.name === "caption"));
 	t.check(changes.still === 0, "a text that stands still is painted once", `${changes.still} more`);

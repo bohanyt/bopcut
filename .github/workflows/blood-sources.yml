@@ -47,10 +47,20 @@ jobs:
           google-chrome --version || true
           ffmpeg -version | head -1 || true
 
+      - name: Make the media
+        run: sh make-media.sh
+
       - name: Texts
+        if: always()
         run: |
           set -o pipefail
           node text-run.mjs 2>&1 | tee "$SCRATCH/text.txt"
+
+      - name: Pictures and shapes
+        if: always()
+        run: |
+          set -o pipefail
+          node pictures-run.mjs 2>&1 | tee "$SCRATCH/pictures.txt"
 
       - name: Keep the pictures
         if: always()

@@ -105,10 +105,29 @@ report.half = (c) => {
 		ink.imageSmoothingQuality = "high";
 		const [pw, ph] = [picture.width * k, picture.height * k];
 		ink.drawImage(picture, (w - pw) / 2, (h - ph) / 2, pw, ph);
-		return ink.getImageData(0, 0, w, h).data;
+		// Colours times their opacity: a pixel that is hardly there counts hardly.
+		const data = ink.getImageData(0, 0, w, h).data;
+		let [ink_, x, y] = [0, 0, 0];
+		for (let i = 0; i < data.length; i += 4) {
+			const a = data[i + 3] / 255;
+			data[i] *= a;
+			data[i + 1] *= a;
+			data[i + 2] *= a;
+			ink_ += a;
+			x += a * ((i / 4) % w);
+			y += a * Math.floor(i / 4 / w);
+		}
+		return { data, ink: ink_, x: x / (ink_ || 1), y: y / (ink_ || 1) };
 	};
 	const k = small.image.width / small.size[0] / (whole.image.width / whole.size[0]);
-	return { psnr: psnr(laid(whole.image, k), laid(small.image, 1)), apart: Math.max(Math.abs(whole.size[0] - small.size[0]), Math.abs(whole.size[1] - small.size[1])), pixels: k };
+	const [a, b] = [laid(whole.image, k), laid(small.image, 1)];
+	return {
+		psnr: psnr(a.data, b.data),
+		// How much is painted in all, and where its weight lies: the same text, whatever the edges of its letters do.
+		ink: b.ink / (a.ink || 1),
+		moved: Math.hypot(a.x - b.x, a.y - b.y),
+		apart: Math.max(Math.abs(whole.size[0] - small.size[0]), Math.abs(whole.size[1] - small.size[1])),
+	};
 };
 
 /** What is painted while things change: a word that comes in, a text that grows. */

@@ -53,7 +53,7 @@ const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const kerningOf = (kerning) => (kerning === "none" ? "none" : "auto");
 const easeOut = (t) => 1 - (1 - t) * (1 - t) * (1 - t);
 
-function makeCanvas(width, height) {
+export function makeCanvas(width, height) {
 	if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(width, height);
 	const canvas = document.createElement("canvas");
 	canvas.width = width;
@@ -79,7 +79,7 @@ const bits = new Float64Array(1);
 const halves = new Uint32Array(bits.buffer);
 
 /** Two running numbers that change when anything a text shows changes. */
-class Signature {
+export class Signature {
 	a = 0;
 	b = 0;
 	begin() {

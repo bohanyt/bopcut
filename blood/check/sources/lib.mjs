@@ -20,7 +20,7 @@ if (!scratch) {
 	process.exit(2);
 }
 
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".mp4": "video/mp4", ".webm": "video/webm", ".png": "image/png", ".gif": "image/gif", ".svg": "image/svg+xml", ".wav": "audio/wav", ".json": "application/json", ".wasm": "application/wasm" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".mp4": "video/mp4", ".webm": "video/webm", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml", ".wav": "audio/wav", ".json": "application/json", ".wasm": "application/wasm" };
 
 /**
  * Serves `blood/` at `/`, the folder SCRATCH at `/scratch/` and the file-reading package at `/packages/`.
