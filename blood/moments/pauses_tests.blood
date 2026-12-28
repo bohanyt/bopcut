@@ -49,3 +49,12 @@ test "backwards the words of a recording come the other way round" {
     for x in [Span { from: 4.0, to: 5.0 }, Span { from: 9.0, to: 12.0 }, Span { from: 20.0, to: 30.0 }] { if on_timeline(c, x) is .Some(on) { out.push("${num(on.from)}-${num(on.to)}") } }
     assert std.text.join(out, ", ") == "5-6, 0-1"
 }
+
+test "trying says what stands in the way, as doing it does" {
+    for locked in ["clip", "track"] {
+        let c = talk()
+        if locked == "clip" { c.project.scenes[0].tracks.main.clips[0].locked = true } else { c.project.scenes[0].tracks.main.locked = true }
+        let tried = send(mut c, "tighten", with(r#"{"music":["song"],"try":true}"#, WORDS))
+        assert !tried.starts_with("{") && tried == send(mut c, "tighten", with(r#"{"music":["song"]}"#, WORDS))
+    }
+}

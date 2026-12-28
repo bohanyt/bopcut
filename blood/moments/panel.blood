@@ -121,9 +121,7 @@ priv fn moment_parts(mut sheet: Sheet, ask: std.json.DocNode, p: project.Project
     let judged: Vec<Moment> = [m.clone() for m in all if !(m.state == .Waiting || m.state == .Kept)]
     if judged.is_empty() { return }
     let label = sheet.say("Judged already", "Sudah dinilai")
-    let v = feature.Values.new()
-    v.text("side", "${judged.len()}")
-    sheet.put("more", "judged", label, move v)
+    sheet.put("more", "judged", "$label · ${judged.len()}", feature.Values.new())
     for m in judged {
         let state = match m.state { .Rejected => sheet.say("turned down", "ditolak"), .Taken => sheet.say("made into a cut", "sudah jadi potongan"), _ => sheet.say("on the timeline", "sudah di timeline") }
         sheet.text("was:${m.id}", "${m.title}, $state", "quiet")
@@ -141,12 +139,12 @@ priv fn goal_part(mut sheet: Sheet, p: project.Project, g: Goal) {
         if x.rejected { continue }
         let shown = is_shown(on, x)
         let v = feature.Values.new()
-        v.text("side", if shown { sheet.say("on the timeline", "di timeline") } else if x.to > x.from { "${about(x.to - x.from)} s" } else { "" })
+        let note = if shown { sheet.say(" · on the timeline", " · di timeline") } else if x.to > x.from { " · ${about(x.to - x.from)} s" } else { "" }
         let play = feature.Values.new()
         play.text("media", x.media)
         if x.to > x.from { play.json("parts", "[[${num(x.from)},${num(x.to)}]]") }
         v.json("play", play.done())
-        sheet.put("more", "card:${x.id}", x.title, move v)
+        sheet.put("more", "card:${x.id}", "${x.title}$note", move v)
         if !x.why.is_empty() { sheet.text("why:${x.id}", x.why, "quiet") }
         if !shown {
             if on.is_some() { sheet.button("pick:${x.id}", "Use this one instead", "Ganti dengan ini") } else { sheet.button("pick:${x.id}", "Put on the timeline", "Taruh di timeline") }
@@ -156,9 +154,7 @@ priv fn goal_part(mut sheet: Sheet, p: project.Project, g: Goal) {
     }
     if gone.is_empty() { return }
     let label = sheet.say("Turned down", "Ditolak")
-    let v = feature.Values.new()
-    v.text("side", "${gone.len()}")
-    sheet.put("more", "gone:${g.key}", label, move v)
+    sheet.put("more", "gone:${g.key}", "$label · ${gone.len()}", feature.Values.new())
     for x in gone {
         sheet.text("was:${x.id}", x.title, "quiet")
         sheet.button("backCard:${x.id}", "Bring back", "Kembalikan")
@@ -171,12 +167,11 @@ priv fn rank(m: Moment) -> f64 { m.score + (if m.state == .Kept { 200.0 } else i
 /// A moment: its title unfolds to why, its ends, and what can be done with it. `play` says what to play for it.
 priv fn moment_part(mut sheet: Sheet, m: Moment) {
     let v = feature.Values.new()
-    v.text("side", "${about(length_of(m.parts))} s")
     let play = feature.Values.new()
     play.text("media", m.media)
     play.json("parts", spans_json(m.parts))
     v.json("play", play.done())
-    sheet.put("more", "m:${m.id}", "${clock(m.whole.from)}  ${m.title}", move v)
+    sheet.put("more", "m:${m.id}", "${clock(m.whole.from)}  ${m.title} · ${about(length_of(m.parts))} s", move v)
     if !m.why.is_empty() { sheet.text("why:${m.id}", m.why, "quiet") }
     sheet.button("take:${m.id}", "Make a tall short", "Jadikan short tegak")
     sheet.button("same:${m.id}", "Make a cut", "Jadikan potongan")

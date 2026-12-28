@@ -168,11 +168,11 @@ test "a locked pick stays, and an agent leaves the part a person chose" {
 test "the tab shows the cards of a place, and each press is a step" {
     let c = harbour()
     let ask = with(r#"{"place":"bin","clips":[]}"#, STOCK)
-    assert shown(c, ask).starts_with("|text goal:A03=title|more card:f1=5 s|text why:f1=quiet|button pick:f1=|button noCard:f1=|end end:f1=|more card:f2=|button pick:f2=|button noCard:f2=|end end:f2=|")
+    assert shown(c, ask).starts_with("|text goal:A03=title|more card:f1=|text why:f1=quiet|button pick:f1=|button noCard:f1=|end end:f1=|more card:f2=|button pick:f2=|button noCard:f2=|end end:f2=|")
     let said = pushed(mut c, "pick:f1", STOCK)
     assert said.starts_with("ok ") && said.contains("\"select\":[") && shots(c.project) == "above 4-7@3 harbour"
-    assert shown(c, ask).contains("|more card:f1=on the timeline|text why:f1=quiet|button noCard:f1=|")
-    assert pushed(mut c, "noCard:f2", STOCK).starts_with("ok ") && shown(c, ask).contains("|more gone:A03=1|text was:f2=quiet|button backCard:f2=|end goneEnd:A03=|")
+    assert shown(c, ask).contains("|more card:f1=|text why:f1=quiet|button noCard:f1=|")
+    assert pushed(mut c, "noCard:f2", STOCK).starts_with("ok ") && shown(c, ask).contains("|more gone:A03=|text was:f2=quiet|button backCard:f2=|end goneEnd:A03=|")
     assert pushed(mut c, "backCard:f2", STOCK).starts_with("ok ") && !shown(c, ask).contains("gone:A03")
     assert pushed(mut c, "pick:f2", r#""media":[]"#).starts_with("The file \"photo\" is not in the project any more.")
 }

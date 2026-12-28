@@ -460,7 +460,7 @@ priv fn search(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let hits: Vec<(u64, u64)> = []
     for x in hits_of(tokens, query) { if r.words[x.0].from < part.to && r.words[x.1].to > part.from { hits.push((x.0, x.1)) } }
     let near: Vec<(u64, u64)> = []
-    for x in similar_to(tokens, query) {
+    for x in similar_to(tokens, query, asked) {
         if hits.any({ y => y.0 <= x.0 && x.0 <= y.1 }) { continue }
         if r.words[x.0].from < part.to && r.words[x.1].to > part.from { near.push((x.0, x.1)) }
     }
