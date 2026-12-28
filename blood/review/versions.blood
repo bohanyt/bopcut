@@ -174,7 +174,7 @@ priv fn restore(ask: std.json.DocNode, body: [u8], p: project.Project) -> featur
     if settings_text(p) != settings_text(old) { edits.push(.SetSettings { settings: Box.new(old.settings.clone()) }) }
     let v = feature.Values.new()
     for key in data_changes(p, old) {
-        let value: Option<project.Value> = if old.data.get_view(key) is .Some(x) { .Some(x.clone()) } else { .None }
+        let value: Option<project.Value> = if old.data.get_view(key) is .Some(x) { .Some(x.to_owned()) } else { .None }
         edits.push(project.Edit.set_data(key, move value))
     }
     if edits.is_empty() {
