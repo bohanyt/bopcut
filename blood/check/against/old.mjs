@@ -44,9 +44,25 @@ async function draft(projectId, label, ops) {
 	return said;
 }
 
-/** `asset: "film"` in a script stands for the made-up file. */
-const withFiles = (ops) =>
-	JSON.parse(JSON.stringify(ops), (key, value) => (key === "asset" && typeof value === "string" ? { ...FILES[value], name: value } : value));
+/** `asset: "film"` in a script stands for the made-up file, and "@file:film" for the media it became. */
+const withFiles = (ops, files) =>
+	JSON.parse(JSON.stringify(ops), (key, value) => {
+		if (typeof value !== "string") return value;
+		if (key === "asset") return { ...FILES[value], name: value };
+		return value.startsWith("@file:") ? files[value.slice(6)] : value;
+	});
+
+/** Which media each file became, read from the clips a draft added. */
+function noteFiles(ops, project, files) {
+	const { overlay, main, audio } = project.scenes.find((s) => s.isMain).tracks;
+	const clips = [...overlay, main, ...audio].flatMap((track) => track.elements);
+	for (const { element } of ops)
+		if (typeof element?.asset === "string") files[element.asset] ??= clips.find((c) => c.agentId === element.agent_id)?.mediaId;
+}
+
+/** Why a draft was refused, in one line. */
+const why = (said) =>
+	(said.result?.results ?? []).filter((r) => r.error).map((r) => `${r.op}: ${r.error}`).join("; ") || JSON.stringify(said).slice(0, 600);
 
 const picked = names ? names.split(",") : null;
 let failed = 0;
@@ -55,17 +71,18 @@ for (const script of scripts) {
 	const made = await tool("create_project", { name: script.name, shape: "wide", fps: 30, mode: "creating", ...script.project });
 	if (!made.projectId) throw Error(`no project: ${JSON.stringify(made)}`);
 	const file = join(DATA, "projects", made.projectId, "project.json");
-	const kept = { script: script.name, states: [], said: [] };
+	const kept = { script: script.name, files: {}, states: [], said: [] };
 	const steps = [{ name: "(start)", old: script.start }, ...script.actions];
 	for (const step of steps) {
 		const begun = Date.now();
-		const said = await draft(made.projectId, step.name, withFiles(step.old));
+		const said = await draft(made.projectId, step.name, withFiles(step.old, kept.files));
 		const state = await settled(file);
 		const ok = said.applied === true || (said.ok ?? 0) > 0;
 		if (!ok) failed += 1;
+		noteFiles(step.old, state, kept.files);
 		kept.states.push(state);
-		kept.said.push(said);
-		console.log(`${ok ? "done  " : "FAILED"} ${script.name} / ${step.name} (${Date.now() - begun} ms)${ok ? "" : ` ${JSON.stringify(said).slice(0, 900)}`}`);
+		kept.said.push(ok ? null : why(said));
+		console.log(`${ok ? "done  " : "FAILED"} ${script.name} / ${step.name} (${Date.now() - begun} ms)${ok ? "" : ` ${why(said)}`}`);
 		if (!ok && step === steps[0]) break;
 	}
 	writeFileSync(join(out, `${script.name}.json`), `${JSON.stringify(kept)}\n`);

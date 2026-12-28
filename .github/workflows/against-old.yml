@@ -80,3 +80,56 @@ jobs:
           name: recorded
           path: ${{ runner.temp }}/recorded
           retention-days: 7
+
+  compare:
+    name: the same in the new one (${{ matrix.core }})
+    needs: record
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The branch of the agents' operations knows messages that are not in `blood` yet.
+        core: [against-old, blood-host]
+    steps:
+      - name: Checkout the scripts
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout the packages
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          ref: ${{ matrix.core }}
+          path: packages
+          persist-credentials: false
+
+      - name: Get the projects
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: recorded
+          path: ${{ runner.temp }}/recorded
+
+      - name: Install the compiler
+        run: sh packages/blood/check/install-compiler.sh "$RUNNER_TEMP/blood"
+
+      # The compiler refuses a cache inside the repository.
+      - name: Build the module
+        working-directory: packages/blood
+        run: blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/core.wasm"
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
+
+      - name: Compare
+        run: CORE_WASM="$RUNNER_TEMP/core.wasm" node blood/check/against/new.mjs "$RUNNER_TEMP/recorded" "$RUNNER_TEMP/told"
+
+      - name: Keep what differs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: told-${{ matrix.core }}
+          path: |
+            ${{ runner.temp }}/told
+            ${{ runner.temp }}/core.wasm
+          retention-days: 7
