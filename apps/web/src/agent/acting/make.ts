@@ -41,8 +41,9 @@ import { toolSourceFile } from "../tool-source";
 import { mediaNamed, readReviewableProject } from "../transcript-view-server";
 import { agentFilesFolder, relativeOut } from "../voice";
 import { actingLines } from "./check-timeline";
-import { LIGHTS, type LightName } from "./lights";
+import { LIGHTS, type LightName, moodOf } from "./lights";
 import { movesFor } from "./moves-server";
+import { lightsFor } from "./lights-server";
 import type { Heard } from "./said";
 import { type OwnPlace, readOwnPlace } from "./own-place";
 import { earlierVersion, few, keepEdits, sent } from "./remake";
@@ -209,8 +210,10 @@ export async function makeAnimation(args: Args, context: Context) {
 	const ownPlaces = await ownPlacesOf(args.scenes, given, filesRoot, problems), places = new Map([...ownPlaces].map(([file, found]) => [file, found && found.setting]));
 	const { moves, problems: moveProblems, keep } = await movesFor(args.moves, { workspace: context.workspace, projectId: given, signal });
 	problems.push(...moveProblems);
+	const { lights, problems: lightProblems, keep: keepLights } = await lightsFor(args.lights, context.workspace);
+	problems.push(...lightProblems);
 	// Without a voice nothing waits for its words: everything is told before a project is made.
-	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null, wardrobe, things, partsOf, moves, buildings, places, statesOf }).problems);
+	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null, wardrobe, things, partsOf, moves, lights, buildings, places, statesOf }).problems);
 	let sound: { file: string; seconds: number } | undefined;
 	if (voice?.path) {
 		try {
@@ -285,7 +288,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		}
 		clipsOf = (parts) => parts.map(({ from, to }, i) => ({ agent_id: `${id}-voice-${i + 1}`, name: media?.name ?? "Voice", mediaId, start: (start as number) + timeAfter(parts, from), duration: to - from, trimStart: voice.from + from }));
 	}
-	const read = readAnimation(input, names, { heard, length, wardrobe, things, partsOf, moves, buildings, places, statesOf });
+	const read = readAnimation(input, names, { heard, length, wardrobe, things, partsOf, moves, lights, buildings, places, statesOf });
 	// Without words every line lacks its time: told once, above.
 	const wrong = voiceProblems.length && !heard?.length && voice ? read.problems.filter((problem) => !/^lines\[\d+\]: give from and to/.test(problem)) : read.problems;
 	if (wrong.length + voiceProblems.length) throw refused([...notes, ...voiceProblems, ...wrong], projectId);
@@ -300,7 +303,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		else if (voice?.pauses === "cut" && !heard?.length) notes.push("No pauses were cut: the voice is never quiet for long enough.");
 	}
 
-	notes.push(...await keep());
+	notes.push(...await keep(), ...await keepLights());
 	stage("building the characters and places");
 	const props = propsUsed(animation), models = new Map<string, Partial<AgentElement>>();
 	const add = async (key: string, label: string, glb: Uint8Array) => { models.set(key, await modelSource(projectId, label, glb, context)); };
@@ -360,7 +363,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		if (left.length && !notes.includes(without)) notes.push(without);
 	}
 	for (const [file, found] of opened) if (found && found.areas.length > 1 && !(args.scenes as Args[]).some((scene) => scene.place === file && scene.area !== undefined)) notes.push(`${file}: seen from the front. It has other areas: ${found.areas.slice(1).map(({ name, what }) => `${name} (${what})`).join("; ")}.`);
-	for (const sky of new Set(animation.scenes.map((scene) => LIGHTS[scene.light].sky))) await add(`sky ${sky}`, `Sky ${sky}`, buildSky(sky));
+	for (const sky of new Set(animation.scenes.map((scene) => (scene.lit ? moodOf(scene.lit) : LIGHTS[scene.light]).sky))) await add(`sky ${sky}`, `Sky ${sky}`, buildSky(sky));
 
 	const now = await readReviewableProject(projectId, signal, { includeStaged: false }), root = now.root!;
 	const canvas = sceneCanvas({ scenes: now.scenes, sceneId: root.id, projectCanvas: now.project.settings.canvasSize });

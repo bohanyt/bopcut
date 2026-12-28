@@ -23,7 +23,7 @@ import { type Gesture, GESTURE_NAMES, type GestureName, gesture, mouth, speak } 
 import { gestureOfMove, inManner, type Manner, type Move } from "./moves";
 import { add, anglesOf, inThere, minus, type RigJoint, type Side, size, turned, turnOf, type Vec3, type Where } from "./rig";
 import { legsOf } from "./feet";
-import { LIGHTS, LIGHT_NAMES, type LightName, lightClips } from "./lights";
+import { LIGHTS, LIGHT_NAMES, type LightName, lightClips, moodOf, type OwnLight, readLight } from "./lights";
 import { type Heard, type Line, type LineInput, momentOf, spreadWords, timeLines } from "./said";
 import { type AngleName, ANGLES, type LensName, LENSES, MOVES, type MoveName, type Person, SHORTEST_SHOT, SHOTS, type Shot, type ShotName, type Sight, VIAS, type ViaName, cameraClips, eyeOf, inFrame, inPicture, isOfThing, nearerShots, planShots, viewOf } from "./shots";
 import { between, meets, type Solid, solidOf } from "./sight";
@@ -66,7 +66,7 @@ export type Ground = {
 	/** Where the camera is, by the seconds of the timeline. */ eye: (time: number) => { x: number; y: number; z: number }; where: Where;
 	/** How large a unit of the stage is in the scene. */ scale: number;
 };
-type Scene = { /** A scene that was there; its place, light and camera stay. */ ground?: Ground; from: number; to: number; /** One of PLACE_NAMES, or a building's file and its area. */ place: string; set: Setting; light: LightName; cast: Cast[]; things: Stands[]; /** In order of time. */ changes: Change[]; actions: Action[]; shots: Shot[] | null; label: string };
+type Scene = { /** A scene that was there; its place, light and camera stay. */ ground?: Ground; from: number; to: number; /** One of PLACE_NAMES, or a building's file and its area. */ place: string; set: Setting; light: LightName; /** Colors of one's own on the lamps of `light`. */ lit?: OwnLight; cast: Cast[]; things: Stands[]; /** In order of time. */ changes: Change[]; actions: Action[]; shots: Shot[] | null; label: string };
 export type Animation = { names: string[]; lines: Line[]; scenes: Scene[]; captions: boolean; /** How much they move without being asked, 0 to 2 (alive.ts). */ alive: number; length: number };
 
 const isRaw = (value: unknown): value is Raw => !!value && typeof value === "object" && !Array.isArray(value);
@@ -162,7 +162,7 @@ function unknownFields(raw: Raw, fields: readonly string[], label: string): stri
 }
 
 /** The whole description with its times known. `length`: of the voice, null without one. */
-export function readAnimation(input: AnimationInput, names: string[], { heard, length, wardrobe = () => wardrobeOf(), things = [], partsOf, moves = {}, within, buildings, places, statesOf }: { /** The names of the other looks one of the things has. */ statesOf?: (thing: string) => readonly string[]; /** The models of one's own that are a place, by their files (own-place.ts); null for one that could not be read, which is told elsewhere. */ places?: ReadonlyMap<string, Setting | null>; /** The areas of the buildings that are a place, by their files; null for one that could not be read, which is told elsewhere. */ buildings?: ReadonlyMap<string, readonly (Setting & { name: string })[] | null>; /** The named parts of one of the things made elsewhere. */ partsOf?: (thing: string) => readonly string[]; /** Acting in a scene that is there, from its start to its end on the timeline. */ within?: { from: number; to: number; ground: Ground }; /** Moves of one's own by their names (moves.ts). */ moves?: Readonly<Record<string, Move>>; /** The names of the things made elsewhere. */ things?: readonly string[]; heard: readonly Heard[] | null; length: number | null; /** The mouths each character has for feelings. */ wardrobe?: (who: string) => Wardrobe }): { animation: Animation; problems: string[] } {
+export function readAnimation(input: AnimationInput, names: string[], { heard, length, wardrobe = () => wardrobeOf(), things = [], partsOf, moves = {}, lights = {}, within, buildings, places, statesOf }: { /** Lights of one's own by their names (lights.ts). */ lights?: Readonly<Record<string, OwnLight>>; /** The names of the other looks one of the things has. */ statesOf?: (thing: string) => readonly string[]; /** The models of one's own that are a place, by their files (own-place.ts); null for one that could not be read, which is told elsewhere. */ places?: ReadonlyMap<string, Setting | null>; /** The areas of the buildings that are a place, by their files; null for one that could not be read, which is told elsewhere. */ buildings?: ReadonlyMap<string, readonly (Setting & { name: string })[] | null>; /** The named parts of one of the things made elsewhere. */ partsOf?: (thing: string) => readonly string[]; /** Acting in a scene that is there, from its start to its end on the timeline. */ within?: { from: number; to: number; ground: Ground }; /** Moves of one's own by their names (moves.ts). */ moves?: Readonly<Record<string, Move>>; /** The names of the things made elsewhere. */ things?: readonly string[]; heard: readonly Heard[] | null; length: number | null; /** The mouths each character has for feelings. */ wardrobe?: (who: string) => Wardrobe }): { animation: Animation; problems: string[] } {
 	const problems: string[] = [], holdable = [...PROPS, ...things];
 	const pick = <T extends string>(value: unknown, list: readonly T[], label: string): T | undefined => {
 		if (list.includes(value as T)) return value as T;
@@ -258,7 +258,10 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 		if (areas === undefined && raw.area !== undefined) problems.push(`${label}.area: only for a building from Minecraft (place: its .litematic, .schem or .nbt); leave it out`);
 		const area = areas && (raw.area === undefined ? areas[0].name : pick(raw.area, areas.map(({ name }) => name), `${label}.area`)), place = areas === null || mine === null || (areas && !area) ? undefined : area ? `${given} ${area}` : given;
 		const set: Setting | undefined = place === undefined ? undefined : mine ? mine : areas ? areas.find(({ name }) => name === area) : placeOf(place as PlaceName), spots: Ground["spots"] = within?.ground.spots ?? set?.spots ?? {};
-		const light = raw.light === undefined ? set?.light as LightName | undefined : pick(raw.light, LIGHT_NAMES, `${label}.light`);
+		// A light of one's own: by its name, or written out here.
+		const written = raw.light !== null && typeof raw.light === "object" ? readLight(raw.light, `${label}.light`) : undefined, lit = written ? written.light : typeof raw.light === "string" && Object.hasOwn(lights, raw.light) ? lights[raw.light] : undefined;
+		if (written) problems.push(...written.problems);
+		const light = raw.light === undefined ? set?.light as LightName | undefined : written ? lit?.like : lit ? lit.like : pick(raw.light, [...LIGHT_NAMES, ...Object.keys(lights) as LightName[]], `${label}.light`);
 		// The spots of a place that is not there cannot be checked; everything else can.
 		const spotNamed = (value: unknown, where: string) => (within ? pick(value, Object.keys(within.ground.spots), where) : set ? pick(value, Object.keys(set.spots), `${where} (in ${place})`) : "");
 		const cast = objects(raw.cast, FIELDS.cast, `${label}.cast`).flatMap((each, at): Cast[] => {
@@ -403,7 +406,7 @@ export function readAnimation(input: AnimationInput, names: string[], { heard, l
 			if (next) shot.to = next.from;
 			if (shot.to - shot.from < SHORTEST_SHOT) problems.push(`${label}.shots: a shot of ${(shot.to - shot.from).toFixed(2)} s at ${(from + shot.from).toFixed(2)} s is too short; give each at least ${SHORTEST_SHOT} s`);
 		});
-		return place && set && light ? [{ ...(within && { ground: within.ground }), from, to, place, set, light, cast, things: stands, changes, actions, shots: shots.length ? shots : null, label }] : [];
+		return place && set && light ? [{ ...(within && { ground: within.ground }), from, to, place, set, light, ...(lit && { lit }), cast, things: stands, changes, actions, shots: shots.length ? shots : null, label }] : [];
 	});
 	// How a thing looks goes on into the next scenes it stands in, and a part of a place into the next scenes there.
 	const looks = new Map<string, string>();
@@ -900,12 +903,12 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 		for (const { shot, from, to } of scene.shots ?? []) {
 			if (shot === "two" && tall && !large && to - from > 1.5) notes.push(`${scene.label}: two from ${(scene.from + from).toFixed(1)} to ${(scene.from + to).toFixed(1)} s makes them small on a tall picture; over-shoulder or close shows the faces`);
 		}
-		const sky = LIGHTS[scene.light].sky;
+		const sky = scene.lit ? moodOf(scene.lit).sky : LIGHTS[scene.light].sky;
 		return {
 			agent_id: key, name: `${index + 1} ${placeTitle(scene.place)}`, start: start + scene.from, duration: length,
 			compound: { space: "3d", elements: [
 				...cameraClips(shots.length ? shots : [{ shot: "wide", on: [], from: 0, to: length, move: "still" }], people.length ? people : [{ name: "", at: () => ({ x: 0, z: 0 }), facing: () => 0, low: () => false }], { canvas, pixels, id: key, seed: index * 3.1, walls: place.walls, solids, rises: place.rises, told: (shot, through) => { unseen.push(`${Math.round((start + scene.from + shot.from) * 100) / 100} s: on its way to the ${shot.shot} shot the camera goes through ${through}, whichever way round it was tried. Give that shot "via": "through" if it is meant to, or leave via out for a cut.`); } }).map((clip) => track(clip, "Camera")),
-				...lightClips(scene.light, { id: key, length, pixels, full: isBuildingPlace(scene.place) }).map((clip) => track(clip, `Light ${clip.name}`)),
+				...lightClips(scene.light, { id: key, length, pixels, full: isBuildingPlace(scene.place), ...(scene.lit && { own: scene.lit }) }).map((clip) => track(clip, `Light ${clip.name}`)),
 				...acting,
 				...scene.things.flatMap(({ what, at, faces, state = "there" }) => {
 					const { own, shape: _, states = {}, ...source } = assets.thing!(what), steps = lookOf(what, state), appears = [...new Set(Object.values(states).flatMap(({ show = [] }) => show))];

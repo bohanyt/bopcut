@@ -61,7 +61,7 @@ import { FEELING_NAMES } from "./acting/faces";
 import { ACTIONS, FACES, NARRATOR } from "./acting/script";
 import { LIGHT_NAMES } from "./acting/lights";
 import { ANGLES, LENSES, MOVES, SHOTS, VIAS } from "./acting/shots";
-import { PLACE_NAMES, placeOf } from "@/model3d/blocky-place";
+import { PLACE_NAMES, placeOf, SKY_NAMES } from "@/model3d/blocky-place";
 import { PROPS } from "@/model3d/blocky-props";
 
 /**
@@ -916,7 +916,7 @@ export const MCP_TOOLS = [
 				} } },
 				scenes: { type: "array", minItems: 1, description: "In order. A time is the words said then, or seconds: of the voice as it was recorded, even where its pauses are cut.", items: { type: "object", additionalProperties: false, required: ["place"], properties: {
 					from: { type: ["number", "string"], description: "When it starts; the first one at 0." },
-					place: { type: "string", description: `${PLACE_NAMES.join(", ")}, or a building saved in Minecraft: the path of its .litematic, .schem or .nbt (find_media type building), or a model of your own: the path of its .glb, whose named parts and empties are spots for at, look and shots (guide places).` }, area: { type: "string", description: "Of a building: front (default), inside, inside-2 and so on, by size. make_building lists them with their spots." }, light: { type: "string", enum: [...LIGHT_NAMES] },
+					place: { type: "string", description: `${PLACE_NAMES.join(", ")}, or a building saved in Minecraft: the path of its .litematic, .schem or .nbt (find_media type building), or a model of your own: the path of its .glb, whose named parts and empties are spots for at, look and shots (guide places).` }, area: { type: "string", description: "Of a building: front (default), inside, inside-2 and so on, by size. make_building lists them with their spots." }, light: { description: `${LIGHT_NAMES.join(", ")}, a light of your own by its name (lights), or its colors here: {"like": "night", "key": "#ffb066", "edge": "#2fc9ff", "around": "#333a66"}.` },
 					cast: { type: "array", items: { type: "object", additionalProperties: false, required: ["who", "at"], properties: {
 						who: { type: "string" }, at: { type: "string", description: `Where they are at the start. ${PLACE_NAMES.map((name) => `${name}: ${Object.keys(placeOf(name).spots).join(", ")}`).join("; ")}. A building: left, middle, right, and beside what is there, such as door, chest, bed.` },
 						faces: { type: "string", description: `A name, or ${FACES.join(", ")}. Left out: each other, half to the camera.` }, holds: { type: "string", description: `${PROPS.join(", ")}, or one of your things.` }, face: { type: ["string", "object"], description: `From the start: ${FEELING_NAMES.join(", ")}.` },
@@ -930,6 +930,11 @@ export const MCP_TOOLS = [
 				} } },
 				captions: { type: "boolean", description: "The words as they are said (default true)." },
 				moves: ACTING.moves,
+				lights: { type: "array", description: "Lights of your own, asked for by name with a scene's light. Kept for every project once given.", items: { type: "object", additionalProperties: false, required: ["name"], properties: {
+					name: { type: "string", description: "Small letters, such as alley." }, like: { type: "string", enum: [...LIGHT_NAMES], description: "The light whose lamps it has (default day)." },
+					key: { type: "string", description: "#rrggbb of the lamp that casts the shadow." }, edge: { type: "string", description: "#rrggbb of the lamp from the other side." }, around: { type: "string", description: "#rrggbb of the even light." },
+					sky: { type: "string", enum: [...SKY_NAMES] }, strength: { type: "number", minimum: 0.2, maximum: 3, description: "How bright all of it is (default 1)." },
+				} } },
 				alive: ACTING.alive,
 				start: { type: "number", minimum: 0, description: "Where on the timeline (default 0)." },
 				keepEdits: { type: "boolean", description: "false: made again without the changes on the earlier version. Only when the person wants them gone." },
