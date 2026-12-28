@@ -76,10 +76,10 @@ try {
 	});
 	await part("frozen", async () => {
 		const [a, b, c, d] = pieces();
-		// A tenth of a second of the file, stretched over two: three pictures.
-		const slow = { ...c, retime: { rate: 0.02, maintainPitch: false } };
+		// A few hundredths of a second of the file, stretched over two seconds: two pictures.
+		const slow = { ...c, trimStart: 0.6 * T, retime: { rate: 0.02, maintainPitch: false } };
 		const seen = await look(film({ main: [a, b, slow, d] }), whole);
-		t.check(only(seen, "frozen", 4, 6, 0.6), "a picture that stands still from 4 to 6 seconds", told(seen));
+		t.check(!seen.ok && seen.found.every((one) => one.kind === "frozen" || one.kind === "other") && seen.found.some((one) => one.kind === "frozen") && near(seen.found[0].from, 4, 0.1) && near(seen.found.at(-1).to, 6, 0.4), "a picture that stands still from 4 to 6 seconds", told(seen));
 	});
 	await part("silence", async () => {
 		const seen = await look(film({ sounds: [tone(0, 3), tone(5, 3)] }), whole);

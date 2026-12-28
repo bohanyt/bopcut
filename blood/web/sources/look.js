@@ -126,7 +126,8 @@ async function gifOf(blob) {
 		async *at(times) {
 			for (const time of times) {
 				let i = sizes.length - 1;
-				while (i > 0 && sizes[i].at > time + 0.0005) i--;
+				// A GIF counts in hundredths of a second.
+				while (i > 0 && sizes[i].at > time + 0.0055) i--;
 				yield pictures[i] ?? null;
 			}
 		},
@@ -184,6 +185,10 @@ export async function lookThrough({ file, as = "mp4", from = 0, seconds, fps, dr
 			return answer();
 		}
 		stop();
+		if (!sound && !picture?.sizes.length) {
+			say("damaged", 0, seconds, "Nothing in the file can be read.");
+			return answer();
+		}
 		if (as !== "wav" && !picture?.sizes.length) say("no-picture", 0, seconds, "The file has no picture.");
 		if (picture?.sizes.length) {
 			await look(picture);
@@ -248,6 +253,14 @@ export async function lookThrough({ file, as = "mp4", from = 0, seconds, fps, dr
 			looks.sort((a, b) => a.at - b.at);
 		};
 		await see(times, (part) => share(0.4 * part));
+		// Two that look alike may have others between them.
+		const amid = new Set();
+		for (let i = 1; i < looks.length; i++)
+			if (looks[i].isBlack ? looks[i - 1].isBlack : isSame(looks[i].picture, looks[i - 1].picture)) {
+				const others = sizes.filter((one) => one.size >= little && one.at > looks[i - 1].at + 1e-6 && one.at < looks[i].at - 1e-6);
+				if (others.length) for (const one of [others[0], others[others.length >> 1]]) amid.add(one.at);
+			}
+		if (amid.size) await see(amid);
 		// 2. The ends of what is black, to a tenth of a second.
 		const between = new Set();
 		for (let i = 1; i < looks.length; i++)
@@ -268,6 +281,14 @@ export async function lookThrough({ file, as = "mp4", from = 0, seconds, fps, dr
 				await wait();
 			}
 			return made;
+		};
+		/** Whether what the file itself shows at a time is so. */
+		const own = async (at, is) => {
+			for await (const picture of video.at([at])) {
+				decoded++;
+				return !!picture && is(picture);
+			}
+			return false;
 		};
 		/** The part of a stretch where the timeline has something else, or null: looked at in steps, its ends halved to a frame or so. */
 		const odd = async (start, end, isOdd) => {
@@ -293,7 +314,7 @@ export async function lookThrough({ file, as = "mp4", from = 0, seconds, fps, dr
 		const black = longest(stretches(looks, (one) => one.isBlack).map(([a, b]) => [looks[a].at, until(b)]).filter(([a, b]) => b - a >= BLACK));
 		let done = 0;
 		for (const [a, b] of black) {
-			const there = await odd(a, b, async (at) => !isBlack(await should(at)));
+			const there = await odd(a, b, async (at) => !isBlack(await should(at)) && (await own(at, isBlack)));
 			if (there && there[1] - there[0] >= BLACK / 2) say("black", ...there, `${place(...there)} the video is black, and the timeline has a picture there.`);
 			share(0.45 + (0.1 * ++done) / black.length);
 		}
@@ -305,7 +326,8 @@ export async function lookThrough({ file, as = "mp4", from = 0, seconds, fps, dr
 		done = 0;
 		for (const [a, b] of still) {
 			const first = await should(a);
-			const there = await odd(a, b, async (at) => moved(first, await should(at)));
+			const stands = looks.find((one) => one.at >= a - 1e-6).picture;
+			const there = await odd(a, b, async (at) => moved(first, await should(at)) && (await own(at, (picture) => isSame(stands, picture))));
 			if (there && there[1] - there[0] >= STILL / 2) say("frozen", ...there, `${place(...there)} the picture stands still, and it moves in the timeline.`);
 			share(0.55 + (0.1 * ++done) / still.length);
 		}
