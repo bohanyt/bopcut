@@ -175,11 +175,17 @@ export default async function (first, check, { steps }) {
 
 	await check("captions are made from the words the server has", async () => {
 		const words = [["Nobody", 0.2], ["saw", 0.8], ["that.", 1.2]].map(([text, start]) => ({ text, start, end: start + 0.4 }));
-		const said = await tab.evaluate(
-			async ([id, words]) => (await fetch(`/media/${id}`, { method: "POST", body: JSON.stringify({ do: "words", media: "a1", words }) })).json(),
+		// As the captions card keeps what it heard.
+		const kept = await tab.evaluate(
+			async ([id, words]) => {
+				const { post } = await import("./projects.js");
+				await post("media.words", { media: "a1", words, heard: [[0, 4]] });
+				const { files } = await (await fetch(`/media/${id}`)).json();
+				return JSON.stringify(files.find((file) => file.id === "a1").heard);
+			},
 			[id, words],
 		);
-		equal(said.ok, true, `the words are kept (${said.why})`);
+		equal(kept, "[[0,4]]", "the seconds that were heard, as the server keeps them");
 		await select("Tone");
 		await page.press("Text", "#tabs");
 		await page.press("Add captions", "#bin");

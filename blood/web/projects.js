@@ -282,9 +282,10 @@ const refusal = (why) => Object.assign(Error(why), { refused: true });
 
 /**
  * Sends a message as the person's step, with what it needs from outside, and answers what it gave. Fails with the
- * reason when it is refused: `error.refused`.
+ * reason when it is refused: `error.refused`. The files of a server's project are the server's: it does what is about them.
  */
 export async function post(name, fields, goesOn) {
+	if (shared && name.startsWith("media.")) return askMedia({ do: name.slice("media.".length), ...fields });
 	const { fields: filled, after } = await givenBy(name, fields, goesOn);
 	const answer = seat ? seat.message(name, filled, after) : projectHost().message(name, filled, after, "forced");
 	wake();
