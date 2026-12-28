@@ -1,0 +1,74 @@
+// Runs the scripts in the first editor, seen only from outside, and keeps its project after each action:
+//   EDITOR=http://127.0.0.1:3111 DATA=<BOPENCUT_DATA> node old.mjs OUT [names, separated by commas]
+// The editor is driven as an agent drives it (docs/agent/mcp.md): a new project, then a draft for each action.
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { FILES, scripts } from "./scripts.mjs";
+
+const { EDITOR = "http://127.0.0.1:3111", DATA } = process.env;
+const [out, names] = process.argv.slice(2);
+mkdirSync(out, { recursive: true });
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+let calls = 0;
+
+async function tool(name, args) {
+	const answer = await fetch(`${EDITOR}/api/mcp`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+		body: JSON.stringify({ jsonrpc: "2.0", id: ++calls, method: "tools/call", params: { name, arguments: args } }),
+	});
+	const text = await answer.text();
+	const body = JSON.parse(text.startsWith("{") ? text : text.split("\n").find((l) => l.startsWith("data: ")).slice(6));
+	if (body.error) throw Error(`${name}: ${JSON.stringify(body.error)}`);
+	const said = body.result.structuredContent ?? { text: body.result.content?.[0]?.text };
+	return body.result.isError ? { ...said, isError: true, text: body.result.content?.[0]?.text } : said;
+}
+
+/** The project's file once nothing has written to it for a moment. */
+async function settled(file) {
+	let [last, since] = [0, Date.now()];
+	for (;;) {
+		const now = statSync(file).mtimeMs;
+		if (now !== last) [last, since] = [now, Date.now()];
+		else if (Date.now() - since > 700) return JSON.parse(readFileSync(file, "utf8"));
+		await wait(100);
+	}
+}
+
+/** One draft. Answers what the editor said about each of its ops. */
+async function draft(projectId, label, ops) {
+	let said = await tool("submit_draft", { projectId, label, ops, atomic: true, detail: "full" });
+	const until = Date.now() + 120_000;
+	while (said.answered === false && Date.now() < until)
+		said = await tool("get_draft_result", { projectId, rev: said.rev, waitSeconds: 20, detail: "full" });
+	return said;
+}
+
+/** `asset: "film"` in a script stands for the made-up file. */
+const withFiles = (ops) =>
+	JSON.parse(JSON.stringify(ops), (key, value) => (key === "asset" && typeof value === "string" ? { ...FILES[value], name: value } : value));
+
+const picked = names ? names.split(",") : null;
+let failed = 0;
+for (const script of scripts) {
+	if (picked && !picked.some((n) => script.name.includes(n))) continue;
+	const made = await tool("create_project", { name: script.name, shape: "wide", fps: 30, mode: "creating", ...script.project });
+	if (!made.projectId) throw Error(`no project: ${JSON.stringify(made)}`);
+	const file = join(DATA, "projects", made.projectId, "project.json");
+	const kept = { script: script.name, states: [], said: [] };
+	const steps = [{ name: "(start)", old: script.start }, ...script.actions];
+	for (const step of steps) {
+		const begun = Date.now();
+		const said = await draft(made.projectId, step.name, withFiles(step.old));
+		const state = await settled(file);
+		const ok = said.applied === true || (said.ok ?? 0) > 0;
+		if (!ok) failed += 1;
+		kept.states.push(state);
+		kept.said.push(said);
+		console.log(`${ok ? "done  " : "FAILED"} ${script.name} / ${step.name} (${Date.now() - begun} ms)${ok ? "" : ` ${JSON.stringify(said).slice(0, 900)}`}`);
+		if (!ok && step === steps[0]) break;
+	}
+	writeFileSync(join(out, `${script.name}.json`), `${JSON.stringify(kept)}\n`);
+}
+console.log(failed ? `${failed} action(s) were refused by the first editor` : "every action was done");
+process.exit(failed && !process.env.GO_ON ? 1 : 0);

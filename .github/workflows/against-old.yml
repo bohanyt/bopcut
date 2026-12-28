@@ -1,0 +1,82 @@
+name: Against the old editor
+
+# The second check of blood/DESIGN.md section 6: the same scripts of actions in the first editor (built from `main`)
+# and in the module of the new one, and their projects compared by what they mean (blood/check/against).
+on:
+  workflow_dispatch:
+  push:
+    branches: [against-old]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: against-old-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  record:
+    name: the scripts in the first editor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout the scripts
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      # The build of the newest commit of `main` that is published for testers. Without one it is built here.
+      - name: Get the editor of main
+        id: ready
+        run: |
+          base=https://github.com/${{ github.repository }}/releases/download/editor-builds
+          mkdir -p "$RUNNER_TEMP/editor"
+          if curl -fsSL "$base/newest.txt" -o newest.txt; then
+            cat newest.txt
+            commit=$(grep -oE '[0-9a-f]{7,40}' newest.txt | head -1)
+            curl -fsSL "$base/bopcut-$commit-linux-x64.tar.gz" | tar -xz -C "$RUNNER_TEMP/editor" && echo "found=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout main
+        if: steps.ready.outputs.found != 'yes'
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          ref: main
+          path: main
+          persist-credentials: false
+
+      - name: Install Bun
+        if: steps.ready.outputs.found != 'yes'
+        uses: oven-sh/setup-bun@735343b667d3e6f658f44d0eca948eb6282f2b76
+        with:
+          bun-version: 1.2.18
+
+      - name: Build the editor
+        if: steps.ready.outputs.found != 'yes'
+        working-directory: main
+        run: |
+          bun script/start-local.mjs --pack=ready
+          tar -xzf ready/*.tar.gz -C "$RUNNER_TEMP/editor"
+
+      - name: Record
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          mkdir -p "$RUNNER_TEMP"/{data,work,files,recorded}
+          sh blood/check/against/media.sh "$RUNNER_TEMP/files"
+          server=$(find "$RUNNER_TEMP/editor" -name server.js -path "*apps/web/server.js" | head -1)
+          cd "$(dirname "$server")"
+          PORT=3111 HOSTNAME=127.0.0.1 BOPENCUT_LIVE_SYNC=1 BOPENCUT_DATA="$RUNNER_TEMP/data" \
+            AGENT_WORKSPACE="$RUNNER_TEMP/work" AGENT_FILES_ROOT="$RUNNER_TEMP/files" \
+            node server.js > "$RUNNER_TEMP/editor.log" 2>&1 &
+          for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:3111/ && break; sleep 1; done
+          cd "$GITHUB_WORKSPACE"
+          GO_ON=1 DATA="$RUNNER_TEMP/data" node blood/check/against/old.mjs "$RUNNER_TEMP/recorded"
+          tail -n 40 "$RUNNER_TEMP/editor.log"
+
+      - name: Keep the projects
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: recorded
+          path: ${{ runner.temp }}/recorded
+          retention-days: 7
