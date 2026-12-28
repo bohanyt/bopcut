@@ -22,6 +22,12 @@ Every message is one step. Times are seconds, loudness is decibels. `"clip"` nam
 | `sound.snap` | `at`; `to`, `reach`, `clip` | The nearest beat, word, clip end or note |
 | `sound.apart`, `sound.together` | clips | The sound of a video as a clip of its own, and back |
 | `sound.recording` | `clip` or `media`; `number` | Which audio track of a recording plays, from 0, in all its clips and in those that come later |
+| `sound.take` | `media`, `length`, `at`; `name`, `track`, `again` | A recording on the timeline, on an audio track with room. `again` names the clip it is another take of: it gets that place, and the clip remembers both. Sent twice, it is done once |
+| `sound.takes` | `clip` | The voices that were recorded here, each with its takes |
+| `sound.choose_take` | `clip`, `take` | Another take plays, by its number from 1 or its file |
+| `sound.tighten` | `clip`; `pauses`, `longest`, `leave`, `whole`, `at` | Long silences inside a recording get short, and its parts move up. Without `pauses` they are between the words of the file. `"whole":true` with `at`: only when nobody changed the clip since |
+| `sound.take_name` | `first`, `last`, `lang` | The name for the next take: "Voice 3", or "Voice 3 · A03–A05" with the codes of the lines of a script |
+| `sound.take_files` | `script` | Which takes to save as files, and under which names. `missing`: the lines of the script nobody recorded |
 
 A field of the wrong kind is refused by its name. A number or a switch in quotes counts, and `null` is as if it were not there. `guides.txt` is what an agent reads: one line to copy for each job.
 
@@ -46,6 +52,7 @@ For `sound.clean` the measure is of the clip with its new effects: `"try":true` 
 | `audioChain` | The effects in their order: `gate`, `eq`, `comp`, `sat`, `deess`, `fx`, `rev`, `limit`, with commas |
 | `gate…`, `eq…`, `comp…`, `sat…`, `deess…`, `audioEffect…`, `rev…`, `limit…` | Their settings: `kinds.blood` has every key |
 | `sound.beats` | `{"at":[seconds of the file],"bar":0}`: `bar` is the first beat that begins a bar |
+| `voice.takes` | `[{"media":"voice-1","length":3.2,"name":"Voice 1"}]`: every take of a recorded voice, in the order they were made. The clip plays one of them |
 | `sound.track` | Which audio track of the recording plays, from 1. Left out for the first, 0 |
 
 A track has the same settings of effects in its `audioFx`. The project keeps the chosen audio track of a file in its settings too, `audioTracks`: `core` gives it to every clip that a message puts in (`Project.with_audio_tracks`). An interface that puts clips in with edits of its own calls the same function.
@@ -65,6 +72,28 @@ A track has the same settings of effects in its `audioFx`. The project keeps the
 
 The page hears `clips` (`web/sound/README.md`: `measure.loudness`, `measure.beats`), with the effects of `settings` in place of their own when it is there, and sends `send` with the result: `"measured":{"a":-23.4}`, or for `"needs":["beats"]` the `"at"` and `"bar"`. With `"needs":[]` there is nothing to hear: `send` goes out as it is, and the server fills in what it lacks. When the answer has `"measure"`, it measures again as under "Measuring" and sends once more.
 
+## Recording a voice
+
+The recorder is in the page, `web/voice`: microphone, countdown, file, upload. Here are its parts in the tab, and what a take does to the timeline. The page sends what the recorder is doing with `sound.panel`, `sound.press` and `sound.typed`:
+
+```json
+{"recorder":{"phase":"review","told":"take-quiet","saves":2.4,"tighten":false}}
+```
+
+| Field | What |
+|---|---|
+| `phase` | `idle`, `setup`, `count`, `starting`, `recording`, `saving`, `review`, `recovery`. Without `recorder` the tab has no part for it |
+| `told` | What it has to say, as a word: `opening`, `listening`, `quiet`, `good`, `silent`, `loud`, `denied`, `none`, `busy`, `unplugged`, `away`, `take-loud`, `take-quiet`, `take-gaps`, `take-silent`, `before`, `failed`. The sentences are in `recorder.blood` |
+| `devices`, `device` | `[{"id":"a","name":"Desk"}]`, and the chosen one |
+| `countIn`, `quieter`, `ready` | Seconds to count down, less noise, whether "Record" can be pressed |
+| `count`, `seconds` | What the countdown shows, how long it records already |
+| `saves`, `tighten` | How many seconds of pauses it would take out, and whether it will |
+| `retry` | Whether saving can be tried again |
+
+A press of these parts (`record:start`, `record:keep` and so on), and "Record it again" at a clip with takes, changes nothing in the project. It answers what the recorder is to do: `{"recorder":{"do":"start"}}`, with `value` for a choice. The recorder then sends `sound.take`, `sound.tighten` and `sound.take_name` itself.
+
+Another take only goes in place of a clip that nobody cut, trimmed, moved or locked. Otherwise it gets a clip of its own at the same time, and nothing is lost.
+
 ## Own values
 
 These are nobody's yet but this package's. A person should judge them by ear; each is one line in the file named.
@@ -80,6 +109,7 @@ These are nobody's yet but this package's. A person should judge them by ear; ea
 | Gate, "silence between words" | threshold -40 dB, reduction -60 dB | `kinds` |
 | De-esser, "strong" | threshold -36 dB, at most 12 dB | `kinds` |
 | Loudness that counts as reached | within 0.3 LU | `loudness`, `NEAR` |
+| A silence that is long, and what stays of it | 0.6 s, 0.3 s | `takes`, `LONG_PAUSE`, `LEFT_OF_IT` |
 
 ## Behaviour and tests
 
@@ -102,6 +132,7 @@ These are nobody's yet but this package's. A person should judge them by ear; ea
 | Sound apart from its picture | `volume_tests`: "the sound of a video apart from it…" |
 | Several audio tracks of a recording; the choice stays with the file | "every clip of a recording plays the audio track…", `core`: "a clip that a message puts in…" |
 | Keys made by hand that ducking takes the place of are named | "ducking says which keys made by hand…" |
+| Takes of a voice: where one goes, again, choosing, tightening, names, files for a script, the recorder's parts | `takes_tests` |
 | What a person set, locked clips | `effects_tests`: "a locked clip stays…" |
 | Fields of the wrong kind, numbers and switches in quotes, `null` | `effects_tests`: "a field of the wrong kind…" |
 | Every line of the guide runs, and does what it says | `guide_tests` |

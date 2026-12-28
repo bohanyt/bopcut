@@ -84,7 +84,10 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     if (field_text(ask, "place")? ?? "bin") == "settings" {
         let clips = clips_of(s, selected(ask, s)?)
         if !clips.is_empty() { settings_sheet(mut sheet, p, s, clips) }
-    } else { bin_sheet(mut sheet, sound_files(ask, p)) }
+    } else {
+        if ask.get("recorder") is .Some(now) { recorder_sheet(mut sheet, now) }
+        bin_sheet(mut sheet, sound_files(ask, p))
+    }
     let v = feature.Values.new()
     v.json("parts", "[${std.text.join(sheet.rows, ",")}]")
     feature.says(v)
@@ -215,6 +218,7 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, c
         sheet.number("fadeOut", "Fade out", shared(clips, { c => c.params.number("fadeOut") ?? 0.0 }), fade)
         sheet.number("pitch", "Pitch", shared(clips, { c => c.params.number("pitch") ?? 0.0 }), Slider { least: -12.0, most: 12.0, step: 0.5 })
     }
+    if clips.len() == 1 { take_parts(mut sheet, clips[0]) }
     sheet.title("loudness", "Loudness")
     if plain_clips { sheet.button("clean", "Clean voice", "", !clips.any({ c => is_library(c) })) }
     sheet.button("loud:voice", "As loud as a voice", "", true)

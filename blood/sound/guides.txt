@@ -59,3 +59,13 @@ Puts it back into its video, which "clip" names.
 == sound.recording
 Which audio track of a recording plays, counted from 0: the second is often the microphone. It counts for every clip of that file, also for new ones.
 {"do":"sound.recording","clip":"take","number":1}
+== sound.takes
+The voices that a person recorded here, a line each, with every take of them and which one plays.
+{"do":"sound.takes"}
+== sound.choose_take
+Another take of a recorded voice, by its number. It gets the place of the one that plays.
+{"do":"sound.choose_take","clip":"voice","take":1}
+== sound.tighten
+Makes long silences inside a recording short, and moves its parts up. "pauses" is when it is quiet, in seconds of the file. Leave it out when the words of the recording are known (media.words).
+{"do":"sound.tighten","clip":"take","pauses":[[0.9,2.1]]}
+Silences from "longest" (0.6 s) on are cut down to "leave" (0.3 s). Clips on other tracks stay where they are.

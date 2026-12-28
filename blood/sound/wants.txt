@@ -1,5 +1,5 @@
 # What the server gives with a message of this package: see server/wants.js.
 # When somebody speaks, for music that makes way without captions.
-duck: spoken
+duck, tighten: spoken
 # The sounds of the project, for the bin.
-panel, press, drop: media
+panel, press, drop, take_name, take_files: media

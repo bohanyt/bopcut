@@ -76,29 +76,36 @@ priv fn spoken(s: project.Scene, music: Vec<str>) -> Vec<Span> {
     out
 }
 
+/// When the words of a file are said, in its seconds: `"words":{"take":[["so",0.5,0.8]]}`, which the server fills in.
+priv fn word_times(ask: std.json.DocNode, file: str) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    let files = ask.get("words") ?? return out
+    if !files.is_object() { return out }
+    let list = files.get(file) ?? return out
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(item) {
+        let word: Vec<f64> = []
+        let parts = item.elems()
+        while parts.next(item) is .Some(part) { if part.as_f64() is .Some(x) { word.push(x) } }
+        if word.len() == 2 { out.push((word[0], word[1])) }
+    }
+    out
+}
+
 /// When somebody speaks, from the words of the recordings: `"words"`, which the server fills in (`wants.txt`), by the id
 /// of the file and in its seconds. Of the clips that are heard, but not of `music`.
 priv fn said_in(ask: std.json.DocNode, s: project.Scene, music: Vec<str>) -> Vec<Span> {
     let out: Vec<Span> = []
-    let files = ask.get("words") ?? return out
-    if !files.is_object() { return out }
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         if t.muted || t.hidden { continue }
         for c in t.clips {
             if c.hidden || !is_heard(c) || music.contains(c.id) || c.params.flag("muted") == Option.Some(true) { continue }
-            let list = files.get(source_of(c)) ?? continue
-            if !list.is_array() { continue }
             let speed = picture.Speed.new(c.retime, c.trim_start)
-            let items = list.elems()
-            while items.next(list) is .Some(item) {
-                // `["so",0.5,0.8]`
-                let word: Vec<f64> = []
-                let parts = item.elems()
-                while parts.next(item) is .Some(part) { if part.as_f64() is .Some(x) { word.push(x) } }
-                if word.len() != 2 { continue }
-                let first = speed.clip_at(word[0] * tempo.SECOND.to_f64())
-                let last = speed.clip_at(word[1] * tempo.SECOND.to_f64())
+            for word in word_times(ask, source_of(c)) {
+                let first = speed.clip_at(word.0 * tempo.SECOND.to_f64())
+                let last = speed.clip_at(word.1 * tempo.SECOND.to_f64())
                 let length = c.duration.ticks.to_f64()
                 // Backwards the end of a word comes first.
                 let from = std.f64.max(std.f64.min(first, last), 0.0)

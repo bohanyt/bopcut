@@ -1,7 +1,7 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
 namespace sound
 
-priv const GUIDE: [str; 19] = [
+priv const GUIDE: [str; 22] = [
     r#"{"do":"sound.set","clip":"take","louder":6}"#,
     r#"{"do":"sound.set","clip":"song","volume":-18,"fadeIn":1,"fadeOut":2}"#,
     r#"{"do":"sound.duck","clip":"song","speech":[[0.5,3.2],[4,7.1]],"amount":-12}"#,
@@ -21,6 +21,9 @@ priv const GUIDE: [str; 19] = [
     r#"{"do":"sound.apart","clip":"take"}"#,
     r#"{"do":"sound.together","clip":"take"}"#,
     r#"{"do":"sound.recording","clip":"take","number":1}"#,
+    r#"{"do":"sound.takes"}"#,
+    r#"{"do":"sound.choose_take","clip":"voice","take":1}"#,
+    r#"{"do":"sound.tighten","clip":"take","pauses":[[0.9,2.1]]}"#,
 ]
 
 /// Sends a line as the server does: "do" names the message.
@@ -31,10 +34,12 @@ priv fn follow_guide(mut c: project.Client, line: str) -> str {
     send(mut c, std.text.strip_prefix(sent, "sound.") ?? sent.clone(), line)
 }
 
-/// Three takes on the main track over a song.
+/// Three takes on the main track over a song, and a voice that was recorded twice.
 priv fn film() -> project.Client {
     let main: Vec<project.Clip> = [clip_from("take", .Video("recording"), 0.0, 6.0), clip_from("a2", .Video("recording"), 6.0, 6.0), clip_from("a3", .Video("recording"), 12.0, 6.0)]
-    project.Client.alone(project_with(move main, [clip_from("song", .Sound("tune"), 0.0, 20.0)]))
+    let voice = clip_from("voice", .Sound("voice-2"), 20.0, 3.5)
+    voice.params.set(TAKES, .Json(takes_json([Take { media: "voice-1", length: 3.0, name: "Voice 1" }, Take { media: "voice-2", length: 3.5, name: "Voice 2" }])))
+    project.Client.alone(project_with(move main, [clip_from("song", .Sound("tune"), 0.0, 20.0), move voice]))
 }
 
 test "every line of the guides runs" {
@@ -42,7 +47,7 @@ test "every line of the guides runs" {
     for line in GUIDE {
         let said = follow_guide(mut c, line)
         // A read answers its values, everything else a step.
-        let reads = line.contains("sound.kinds") || line.contains("sound.read") || line.contains("sound.snap")
+        let reads = line.contains("sound.kinds") || line.contains("sound.read") || line.contains("sound.snap") || line.contains("sound.takes")
         assert said.starts_with(if reads { "{" } else { "ok " })
     }
 }
