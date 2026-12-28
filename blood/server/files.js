@@ -21,6 +21,8 @@ const KINDS = {
 };
 /** The most entries of one folder that are answered. */
 const MOST_ENTRIES = 5000;
+/** A search for a missing file ends after this many entries, or milliseconds. */
+const SEARCH = { entries: 200000, time: 10000 };
 const slashes = (path) => path.replaceAll("\\", "/");
 
 /** Whether `path` is below `folder`. Both are where they really are. */
@@ -188,6 +190,43 @@ export class Files {
 		}
 		const opened = this.#folders.length ? `The opened folders are: ${this.#folders.join(", ")}.` : "No folder is opened yet: the person opens one in the editor.";
 		throw new Refusal("call", leads ? `"${asked}" is outside the folders the person opened. ${opened}` : `There is no file "${asked}". ${opened}`);
+	}
+
+	/**
+	 * Looks through the opened folders for a file that is not where it was: `name` as it was on the
+	 * disk, and its length in `bytes` where that is known. Answers `{ path }` when it is found: the same
+	 * name and length, or one file alone with that length and ending under another name. Otherwise
+	 * `{ path: null, named, whole }`: files with the name and another length, and whether all was seen.
+	 */
+	async search({ name, bytes }, { entries = SEARCH.entries, time = SEARCH.time } = {}) {
+		const until = Date.now() + time;
+		const wanted = name.toLowerCase();
+		const ending = extname(wanted);
+		const named = [];
+		const alike = [];
+		let left = entries;
+		// One opened folder may be inside another: a set takes each folder once, and the loop sees the
+		// ones that are added on the way.
+		const folders = new Set(this.#folders);
+		for (const folder of folders) {
+			if (left <= 0 || Date.now() > until) return { path: null, named, whole: false };
+			// Links are not followed: what they lead to is in an opened folder already, or outside.
+			for (const one of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+				left -= 1;
+				if (one.name.startsWith(".") || one.name.startsWith("$") || one.name === "node_modules") continue;
+				const path = slashes(`${folder}/${one.name}`);
+				if (one.isDirectory()) folders.add(path);
+				if (!one.isFile()) continue;
+				const same = one.name.toLowerCase() === wanted;
+				if (!same && (bytes === undefined || extname(one.name).toLowerCase() !== ending)) continue;
+				const size = (await stat(path).catch(() => null))?.size;
+				if (size === undefined) continue;
+				if (same && (bytes === undefined || size === bytes)) return { path };
+				if (same) named.push(path);
+				else if (size === bytes) alike.push(path);
+			}
+		}
+		return alike.length === 1 && !named.length ? { path: alike[0] } : { path: null, named: [...named, ...alike], whole: true };
 	}
 
 	/** What a file is, with its length in bytes. `unread` when nothing here can read it. */

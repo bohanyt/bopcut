@@ -16,6 +16,7 @@
 //
 //   const media = mediaHandler(agents);                   // (request, response) => was it for a file
 //   const folders = foldersHandler(agents);               // the folders the person opens (folders-http.js)
+//   const versions = versionsHandler(agents);             // the earlier versions of a project (versions-http.js)
 //
 // Other code in the server that changes a project takes a seat like any writer:
 //
@@ -42,6 +43,8 @@ export { Guides, loadGuides } from "./guides.js";
 export { handler, serve } from "./http.js";
 export { directLink, httpLink } from "./link.js";
 export { mediaHandler } from "./media-http.js";
+export { Versions } from "./versions.js";
+export { versionsHandler } from "./versions-http.js";
 export { chooseFolder, foldersHandler } from "./folders-http.js";
 export { Lock, thisProcess } from "./lock.js";
 export { mcp, remote, stdio } from "./mcp.js";

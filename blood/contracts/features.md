@@ -175,6 +175,8 @@ The project's text has no place for the data of a package, and the module reads 
 | `files` | `"files"`: the project's files with a picture, `[{"id","width","height"}]` |
 | `media` | `"media"`: every file of the project, `[{"id","name","missing","width","height","silent"}]`; `missing` for one that is not where it was, `silent` for a video without sound |
 | `spoken` | `"words"`: the words of every file that has some, by its id: `{"take-1":[["so",0.5,0.8]]}` |
+| `versions` | `"versions"`: the earlier versions of the project, `[{"id","at","kind","label","seconds","clips","draft"}]` |
+| `version` | not a field: the text of the project as it was in the version the caller names (`"version":"v3"`) follows the first line, or `{"from":…,"to":…}` with two of them. The server takes those names out of the line |
 
 - **To keep something**, put it into the answer as a value of the same name: `v.json("kept", …)` or `v.json("library", …)`. The server stores it and takes it out of what the caller sees. Keep it small: it travels with every call that wants it.
 - **Who wins.** A field the caller sends itself wins over a filled one. Not `"kept"` and `"library"`: those are the server's alone, and what a caller sends under these names is dropped.

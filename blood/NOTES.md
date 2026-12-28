@@ -384,6 +384,7 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `link.js` | `directLink`: a link for code in the server itself. The writer's side that a page loads too is in `web/host/`: `frames.js` (the events as bytes), `link.js` (`httpLink`), `seat.js` (`Seat`, which stays connected and sends steps on); `server/` has their names still |
 | `http.js` | `handler(rooms)` for a server that has its own way of taking requests, and `serve` for a tool or a check |
 | `media-http.js` | `mediaHandler(agents)`: the files of a project's bin for the pages, whole or in parts, and the files a page sends |
+| `versions.js`, `versions-http.js` | `Versions`: the earlier versions in a project's folder. `versionsHandler(agents)`: the same for the pages. When one is kept: `agents.js`; which stay: `review` |
 | `folders-http.js` | `foldersHandler(agents)`: the folders the person opens, and what lies in them |
 
 ### The files of a project, for a page
@@ -395,11 +396,14 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `HEAD /media/PROJECT/ID` | the same without the bytes: the length and the `ETag` |
 | `PUT /media/PROJECT?name=take%201.mp4` | the body is the file. It is written into the project's own folder as it comes and goes into the bin: `{"ok":true,"media","name","kind","duration","width","height"}`. `duration`, `width` and `height` beside `name` are used only where the server can't read the file itself |
 | `POST /media/PROJECT` | a message of `media`: `{"do":"add","path":PATH,"copy":true}`, `found`, `rename`, `remove`, `list`, `words`, `said` (`media/README.md`) |
+| `GET /versions/PROJECT` | the earlier versions, the newest first: `{"ok":true,"versions":[{"id","at","kind","label","seconds","clips","draft":{"at","changes"}}]}`. `kind`: `draft` (before an agent's edits), `export`, `saved`, `restore` (before another came back) |
+| `GET /versions/PROJECT/ID` | the text of one, for `review.restore` and `review.compare`: a page sends it after the first line of the message at its own seat, so that undo takes it back |
+| `POST /versions/PROJECT` | `{"kind":"saved","label":"Before the music"}` keeps the project as the server has it now (wait for `seat.settled()` first): `{"ok":true,"version","made"}`. `made` is false when the newest one is the same. Also `export`, after an export, and `restore`, before the page brings one back |
 | `GET /folders` | `{"ok":true,"folders":[{"path","name"}]}` |
 | `GET /folders?in=PATH` | what lies in an opened folder or below it: `{"ok":true,"path","entries":[{"name","path","kind","bytes"}],"more"}`, folders first. `kind` is `folder`, `video`, `audio` or `image`; other files are left out |
 | `POST /folders` | `{"choose":true}` shows this computer's own window to choose a folder, since a browser never tells a page a path; the answer comes when the person chose, with `opened` (`null`: they closed the window). `{"open":PATH}`, `{"close":PATH}` |
 
-When the bin changes, by a page or an agent, all who listen to the project get `{"e":"files"}` on the stream of the steps. A seat tells it as `{"kind":"files"}`, and once more after a lost connection. The page then asks for the list again.
+When the bin changes, by a page or an agent, all who listen to the project get `{"e":"files"}` on the stream of the steps. A seat tells it as `{"kind":"files"}`, and once more after a lost connection. The page then asks for the list again. `{"e":"versions"}` says the same of the earlier versions.
 
 A reader of parts sends the `ETag` of its first answer as `If-Match` with each part: when the file changed in between it gets 412 and no bytes, and begins again. `If-Range` gives the whole file then (200), and `If-None-Match` answers 304 when nothing changed. A part past the end is 416, with the length in `Content-Range: bytes */N`. Several parts in one request get the whole file. Refusals are `{"ok":false,"kind","why"}`, with `kind` `gone` (no such file in the bin), `missing`, `closed` (outside the opened folders), `changed`, `call`, `full` (the disk), `trouble`, `again` (a window to choose a folder is open) or `none` (this computer has no such window).
 
@@ -410,6 +414,7 @@ The path is the bin's, never the caller's, and it is followed to where it really
 ```
 project.json   the project's file: its whole text, put in place in one go by a rename
 steps.log      what the log took since that text was written, added at the end
+versions/      the earlier versions: list.json, and a text for each
 owner.json     says that this folder is written by this server, and where the project came from
 ```
 

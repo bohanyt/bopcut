@@ -109,6 +109,24 @@ test("what ffprobe says of a file: a video, a turned one, a picture, a sound wit
 	assert.equal(factsOf(null).kind, null);
 });
 
+test("a missing file is looked for in the opened folders, by its name and its length", async (t) => {
+	const root = await tempRoot(t);
+	const at = await folders(t);
+	const files = new Files({ root, outside: new Outside({ root }), folders: [at.more, at.footage], probe });
+	assert.deepEqual(await files.search({ name: "take 1.mp4", bytes: 5 }), { path: `${at.footage}/take 1.mp4` });
+	// A folder that is not opened is not looked in, and a file of another length is only named.
+	assert.deepEqual(await files.search({ name: "take 9.mp4", bytes: 15 }), { path: null, named: [], whole: true });
+	assert.deepEqual(await files.search({ name: "logo.png", bytes: 1 }), { path: null, named: [`${at.footage}/logo.png`], whole: true });
+	// Renamed: one file of that length and ending is it, also where one opened folder is in another. Two are not.
+	await mkdir(`${at.footage}/day 2`);
+	await writeFile(`${at.footage}/day 2/interview.mp4`, "interview");
+	await files.open(`${at.footage}/day 2`);
+	assert.deepEqual(await files.search({ name: "old name.MP4", bytes: 9 }), { path: `${at.footage}/day 2/interview.mp4` });
+	await writeFile(`${at.more}/other.mp4`, "123456789");
+	assert.deepEqual((await files.search({ name: "old name.mp4", bytes: 9 })).named.sort(), [`${at.footage}/day 2/interview.mp4`, `${at.more}/other.mp4`]);
+	assert.equal((await files.search({ name: "nothing.mp4", bytes: 1 }, { entries: 1 })).whole, false);
+});
+
 test("a path leads to a file in an opened folder, and nowhere else", async (t) => {
 	const root = await tempRoot(t);
 	const at = await folders(t);
@@ -259,6 +277,14 @@ test("a copy with the project, a file that is missing and found again, and one t
 		await one(agents, { do: "media.found", media: "take-1", path: `${at.more}/short.mp4` }),
 		'1 media.found: The file there is 12.5 s long, and "take 1.mp4" was 62.5 s: another recording. Send "over":true to take it anyway.',
 	);
+	// Without a path it is looked for in the opened folders. Another length in bytes is not the same file.
+	assert.match(await one(agents, { do: "media.found", media: "take-1" }), /^1 media\.found: "take 1\.mp4" was not found as it was\. It may be: .*\/take 1\.mp4\. Send the right one as "path"\.$/);
+	await mkdir(`${at.more}/deeper`);
+	await writeFile(`${at.more}/deeper/take 1.mp4`, "first");
+	assert.equal(await one(agents, { do: "media.found", media: "take-1" }), "1 media.found: ok media=take-1 name=take 1.mp4");
+	assert.match(await one(agents, { do: "media.found", media: "take-1" }), /^1 media\.found: "take 1\.mp4" is where it was\./);
+	assert.match(await one(agents, { do: "media.found", media: "no-such" }), /^1 media\.found: .*no-such/);
+	await rm(`${at.more}/deeper/take 1.mp4`);
 	assert.equal(await one(agents, { do: "media.found", media: "take-1", path: `${at.more}/take 1.mp4` }), "1 media.found: ok media=take-1 name=take 1.mp4");
 	assert.equal(await one(agents, { do: "media.list" }), '1 media.list: ok files=1\ntake-1 video 62.5s 1920x1080 30fps 2 audio tracks "take 1.mp4"');
 });
