@@ -84,7 +84,7 @@ priv fn put_voice(mut b: Bench, move c: project.Clip, wanted: str) fails { No } 
 /// The scene alone on a bench, for a step made of several actions.
 priv fn bench_for(ask: std.json.DocNode, p: project.Project, s: project.Scene, prefix: str) -> Bench fails { No } {
     Bench {
-        p: project.Project { metadata: project.Metadata { id: "" }, settings: p.settings.clone(), scenes: [s.to_owned()] }
+        p: project.Project { metadata: project.Metadata { id: "" }, settings: p.settings.clone(), scenes: [s.clone()] }
         // The marks of a person are added at the end, once.
         how: timeline.How { fps: p.settings.fps, by: .Agent, over: is_person(ask)? || may_change_all(ask)? }
         ids: timeline.Ids.new(prefix)

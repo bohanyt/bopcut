@@ -49,18 +49,25 @@ priv fn take_name(ask: std.json.DocNode) -> feature.Reply fails { No } {
 
 priv struct Line { code: str, text: str }
 
-/// The lines of a script that have a code: "A01. What is said."
+/// How long the code is that a line begins with, as in "A01. What is said." 0 for a line without one.
+priv fn code_length(line: str) -> u64 {
+    let raw: [u8] = line
+    let n: u64 = 0
+    while n < raw.len() && raw[n] >= 65 && raw[n] <= 90 { n += 1 }
+    let letters = n
+    while n < raw.len() && raw[n] >= 48 && raw[n] <= 57 { n += 1 }
+    if letters == 0 || n == letters || n >= raw.len() || raw[n] != 46 { 0 } else { n }
+}
+
+/// The lines of a script that have a code.
 priv fn script_lines(text: str) -> Vec<Line> {
     let out: Vec<Line> = []
     for written in text.lines() {
-        let line = written.trim()
-        let raw: [u8] = line
-        let n: u64 = 0
-        while n < raw.len() && raw[n] >= 65 && raw[n] <= 90 { n += 1 }
-        let letters = n
-        while n < raw.len() && raw[n] >= 48 && raw[n] <= 57 { n += 1 }
-        if letters == 0 || n == letters || n >= raw.len() || raw[n] != 46 { continue }
-        out.push(Line { code: line[0..n].clone(), text: line[n + 1..].trim().clone() })
+        let line = "${written.trim()}"
+        let n = code_length(line)
+        if n == 0 { continue }
+        let rest = line[n + 1..line.len()].clone()
+        out.push(Line { code: line[0..n].clone(), text: "${rest.trim()}" })
     }
     out
 }
