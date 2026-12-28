@@ -105,7 +105,7 @@ priv fn take(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     if !m.id.is_empty() {
         let done = m.clone()
         done.state = .Taken
-        done.scene = scene
+        done.scene = scene.clone()
         edits.push(set_moment(done))
         values.text("moment", m.id)
     }
