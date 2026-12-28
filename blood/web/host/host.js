@@ -429,10 +429,63 @@ export class Host {
 		return { ...this.state(), send, dropped };
 	}
 
+	/**
+	 * A call the module made itself, with the answer it gave: an interface module changes the project
+	 * from the inside when the person edits, and those calls never passed this host. It is kept as one
+	 * of the host's own: in the journal, with the steps to send on as `send`. `call` and `answer` are
+	 * their bytes, in the order the module made them.
+	 */
+	made(call, answer) {
+		const bytes = toBytes(call).slice();
+		const name = decode(bytes).head.do;
+		const { head, body } = decode(toBytes(answer));
+		if (typeof name !== "string" || READS.has(name)) return head;
+		const kept = this.#keep(name, bytes, head, body);
+		this.#cut();
+		return kept;
+	}
+
+	/**
+	 * Several such calls as a module lists them: a line `[[call, answer], …]` with their lengths, a
+	 * line break, and their bytes in that order. Answers what `made` answers for each.
+	 */
+	madeList(bytes) {
+		const all = toBytes(bytes);
+		let cut = all.indexOf(10);
+		if (cut < 0) cut = all.length;
+		let sizes;
+		try {
+			sizes = JSON.parse(toText(all.subarray(0, cut)));
+		} catch {
+			sizes = null;
+		}
+		const whole = (size) => Number.isInteger(size) && size >= 0;
+		if (!Array.isArray(sizes) || !sizes.every((pair) => Array.isArray(pair) && whole(pair[0]) && whole(pair[1])))
+			return [failure("call", "the list of the module's own calls has no line of lengths")];
+		const answers = [];
+		let at = cut + 1;
+		for (const [callSize, answerSize] of sizes) {
+			if (at + callSize + answerSize > all.length) {
+				answers.push(failure("call", "the list of the module's own calls ends early"));
+				break;
+			}
+			answers.push(this.made(all.subarray(at, at + callSize), all.subarray(at + callSize, at + callSize + answerSize)));
+			at += callSize + answerSize;
+		}
+		return answers;
+	}
+
 	/** A call that changes the project: kept in the journal when the module took it. */
 	#change(name, fields, body, label) {
 		const bytes = encodeCall(name, fields, body);
 		const { head, body: rest } = this.#ask(name, bytes, label);
+		const answer = this.#keep(name, bytes, head, rest);
+		this.#cut();
+		return answer;
+	}
+
+	/** Keeps a call the module took: the journal, the counts, and the steps its answer says to send. */
+	#keep(name, bytes, head, rest) {
 		if (!head.ok && NOTHING_DONE.has(head.kind)) return head;
 		// A message of a feature package that changed nothing.
 		if (head.same) return rest.length ? { ...head, text: rest.slice() } : head;
@@ -449,13 +502,17 @@ export class Host {
 				answer.send.push(texts[i]);
 			});
 		}
+		return answer;
+	}
+
+	/** Cuts the journal when it is long and nothing waits for the log. */
+	#cut() {
 		if (
 			this.checkpointAfter &&
 			this.quiet &&
 			this.journal.calls.length >= this.checkpointAfter
 		)
 			this.checkpoint();
-		return answer;
 	}
 
 	#noted(head) {

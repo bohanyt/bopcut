@@ -20,6 +20,12 @@ import { Host } from "../web/host/host.js";
 import { compile } from "../web/host/module.js";
 import { Rooms } from "./room.js";
 
+/** The name of a module's build, as `compile` of web/host/module.js gives it: the SHA-256 of its bytes. */
+export async function hashOf(bytes) {
+	const digest = await crypto.subtle.digest("SHA-256", bytes);
+	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export { whyNotWritten } from "./disk.js";
 export { agentHandler } from "./agent-http.js";
 export { Agents } from "./agents.js";
@@ -37,13 +43,15 @@ export { adoptProject, makeProject, originalChanged, Refusal, Store } from "./st
 
 /**
  * The open projects of a server whose folders are under `root`, each in a module of its own made
- * from `wasm`. The other options are those of `Rooms`.
+ * from `wasm`. `with`: the bytes of other modules that have `wasm`'s rules in them, as the interface
+ * module of the pages: their writers are let in too. The other options are those of `Rooms`.
  */
-export async function startRooms({ wasm, root, ...options }) {
+export async function startRooms({ wasm, root, with: others = [], ...options }) {
 	const compiled = await compile(wasm);
 	const rooms = new Rooms({
 		root,
 		build: compiled.hash,
+		builds: await Promise.all(others.map(hashOf)),
 		// The log's journal is cut by its saves, not by a count of calls.
 		makeHost: () => new Host(compiled, { checkpointAfter: 0 }),
 		...options,

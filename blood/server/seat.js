@@ -200,7 +200,9 @@ export class Seat {
 
 	async #load() {
 		const { head, text } = await this.link.load();
-		if (this.link.build && head.build && head.build !== this.link.build) {
+		// The server's own build, or one of those it says it takes steps of.
+		const known = head.builds ?? (head.build ? [head.build] : []);
+		if (this.link.build && known.length && !known.includes(this.link.build)) {
 			const error = Error("The server runs another version of the editor.");
 			error.kind = "build";
 			throw error;

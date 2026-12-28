@@ -96,7 +96,9 @@ export function directLink(rooms, id) {
 
 /**
  * `base` is the address the server's steps are under, as "http://127.0.0.1:3127/steps". `build` is
- * the hash of this side's module: a server with another build says so instead of taking steps.
+ * the hash of this side's module: a server that does not know this build says so instead of taking
+ * steps. A page with an interface module gives the hash of that module; the server is told of it
+ * when it starts (`builds` of `Rooms`, `--with` of run.js).
  */
 export function httpLink(base, id, { build = "", fetch = globalThis.fetch } = {}) {
 	const at = `${base.replace(/\/+$/, "")}/${encodeURIComponent(id)}`;

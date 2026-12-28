@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { toBloodTest } from "../crash.js";
 import { keep, take } from "../keep.js";
 import { decode, encodeCall, toText } from "../message.js";
+import { Module } from "../module.js";
 import { makeProject, random, rename } from "./made-up.mjs";
 import { audit, BYTES, loadAgain, makeHost, makeRoom, passOn, REAL, send, startModule, textOf, trapNext } from "./setup.mjs";
 
@@ -285,6 +286,53 @@ test("closing while the module starts again after a trap answers busy and keeps 
 	assert.equal(host.pending.size, 0);
 });
 
+test("calls the module made itself are kept as the host's own: in the journal, and their steps are sent", () => {
+	const room = makeRoom(makeProject(3), ["tab"]);
+	const [tab] = room.writers;
+	// An interface module changes the project from the inside: these calls never pass the host.
+	const inside = (name, fields, body) => {
+		const call = encodeCall(name, fields, body);
+		return [call, tab.module.call(call)];
+	};
+	const run = (label, edit) => inside("run", { label, mode: "forced" }, JSON.stringify([edit]));
+	const one = tab.made(...run("Inside", rename("c0", "inside")));
+	assert.equal(one.ok, true);
+	assert.equal(one.send.length, 1);
+	assert.equal(tab.pending.size, 1);
+	assert.equal(tab.next, 2, "the host counts on with the module");
+	assert.equal(tab.quiet, false);
+	// Several at once, as a module lists them: lengths, a line break, the bytes.
+	const pairs = [run("Two", rename("c1", "two")), inside("state"), run("Nobody", rename("nobody", "x"))];
+	const lengths = new TextEncoder().encode(`${JSON.stringify(pairs.map(([call, answer]) => [call.length, answer.length]))}\n`);
+	const list = new Uint8Array(lengths.length + pairs.flat().reduce((sum, part) => sum + part.length, 0));
+	list.set(lengths);
+	let at = lengths.length;
+	for (const part of pairs.flat()) {
+		list.set(part, at);
+		at += part.length;
+	}
+	const calls = tab.journal.calls.length;
+	const answers = tab.madeList(list);
+	assert.equal(answers.length, 3);
+	assert.equal(answers[0].send.length, 1);
+	assert.equal(answers[1].ok, true);
+	assert.equal(answers[1].send, undefined, "a read is not kept");
+	assert.equal(answers[2].kind, "refused");
+	assert.equal(tab.journal.calls.length, calls + 2, "a refused call is kept as the host keeps its own, a read is not");
+	assert.equal(tab.madeList("no list")[0].kind, "call");
+	assert.equal(tab.madeList("[[5,5]]\nabc")[0].kind, "call", "a list that ends early");
+	// The module stops: the journal gives the project back with what was made inside.
+	trapNext(tab, 0);
+	assert.equal(tab.state().leftOut, false);
+	assert.equal(name(textOf(tab), "c0"), "inside");
+	assert.equal(name(textOf(tab), "c1"), "two");
+	assert.equal(tab.state().undo, "Two");
+	send(room, tab, { send: [...tab.pending.values()] });
+	const end = audit(room);
+	assert.equal(name(end, "c0"), "inside");
+	assert.equal(name(end, "c1"), "two");
+});
+
 test("a drag is one `again` in the journal, and a trap in the drag keeps the drag", () => {
 	const room = makeRoom(makeProject(3), ["tab"]);
 	const [tab] = room.writers;
@@ -395,6 +443,30 @@ test("unanswered steps are kept while the page loads again, and sent again", () 
 	assert.equal(name(end, "c1"), "one");
 	assert.equal(name(end, "c3"), "meanwhile");
 	assert.equal(page.state().undo, "Two");
+});
+
+test("a module that somebody else started and opened is not started again, and not closed", () => {
+	const counts = { started: 0, opened: 0, closed: 0 };
+	const exports = {
+		memory: { buffer: new ArrayBuffer(65536) },
+		__wasm_call_ctors: () => void (counts.started += 1),
+		core_open: () => {
+			counts.opened += 1;
+			return 5;
+		},
+		core_close: () => void (counts.closed += 1),
+	};
+	// An interface module holds the session in its window: the page started it and hands on the handle.
+	const lent = new Module({ exports }, { handle: 7 });
+	assert.deepEqual(counts, { started: 0, opened: 0, closed: 0 });
+	assert.equal(lent.handle, 7);
+	lent.close();
+	assert.equal(counts.closed, 0, "who opened the session closes it");
+	const own = new Module({ exports });
+	assert.deepEqual(counts, { started: 1, opened: 1, closed: 0 });
+	assert.equal(own.handle, 5);
+	own.close();
+	assert.equal(counts.closed, 1);
 });
 
 test("bytes pass as they are", () => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Starts the server of the steps, with the agents' way in:
 //
-//   node server/run.js --root FOLDER --wasm core.wasm [--port 3127] [--folder FOOTAGE]...
+//   node server/run.js --root FOLDER --wasm core.wasm [--port 3127] [--folder FOOTAGE]... [--with MODULE]...
 //       The projects in FOLDER (made when it is not there), for this computer only:
 //         http://127.0.0.1:3127/steps   the steps, for the editor's pages (http.js)
 //         http://127.0.0.1:3127/agent   the agents' calls (agent-http.js), /agent/mcp for the protocol
@@ -17,6 +17,8 @@
 // `--wasm` is the editor's module, `core.wasm`. Without it, the one beside this file is taken.
 // `--folder` opens a folder of files (footage, music, pictures): only files in an opened folder can
 // be brought into a project. It can be given more than once.
+// `--with` names another module that has the editor's module in it, as the interface module of the
+// pages: a page that runs it may send steps. Without it only a page with `--wasm` itself may.
 
 import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
@@ -29,14 +31,15 @@ import { serve } from "./http.js";
 import { mcp, remote, stdio } from "./mcp.js";
 import { startRooms } from "./server.js";
 
-const USAGE = `node server/run.js --root FOLDER --wasm core.wasm [--port 3127] [--folder FOOTAGE]...
+const USAGE = `node server/run.js --root FOLDER --wasm core.wasm [--port 3127] [--folder FOOTAGE]... [--with MODULE]...
 node server/run.js mcp --url http://127.0.0.1:3127 [--agent NAME]
 node server/run.js mcp --root FOLDER --wasm core.wasm [--folder FOOTAGE]...`;
 
 function options(words) {
-	const out = { _: [], folders: [] };
+	const out = { _: [], folders: [], with: [] };
 	const put = (name, value) => {
 		if (name === "folder") out.folders.push(value);
+		else if (name === "with") out.with.push(value);
 		else out[name] = value;
 	};
 	for (let i = 0; i < words.length; i += 1) {
@@ -62,7 +65,12 @@ async function rooms(asked) {
 	const module = asked.wasm || (existsSync(beside) ? beside : "");
 	if (!module) stop(`--wasm is missing: the editor's module, core.wasm.\n${USAGE}`);
 	await mkdir(asked.root, { recursive: true });
-	return startRooms({ wasm: await readFile(module), root: asked.root.replaceAll("\\", "/") });
+	const others = [];
+	for (const path of asked.with) {
+		if (!existsSync(path)) stop(`--with: there is no file "${path}".`);
+		others.push(await readFile(path));
+	}
+	return startRooms({ wasm: await readFile(module), root: asked.root.replaceAll("\\", "/"), with: others });
 }
 
 /** The agents of the open projects, with the folders of files that were opened. */
