@@ -71,7 +71,7 @@ try {
   const mirip = (a, b, apa, beda = 8) => { if (a.some((v, i) => Math.abs(v - b[i]) > beda)) throw Error(`${apa}: rgb ${a}, expected ${b}`) }
 
   // The layout in layar.blood: 72 points of names, 282 above the tracks, clips 4 below a track's top.
-  const SAMPING = 72, ATAS = 282, FILM = 28
+  const SAMPING = 72, ATAS = 310, FILM = 28
   const ZOOM = [10, 20, 40, 80, 160, 320]
   let zoom = 2
   const xDari = (ms, gulir) => SAMPING + (ms - gulir) * ZOOM[zoom] / 1000

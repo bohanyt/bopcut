@@ -32,9 +32,9 @@ test "the browser surface publishes the clips, a drag and the name field as HTML
     for c in s.controls { if c.role == ui.engine.Role.Button.raw() && (c.flags & ui.SELECTABLE) != 0 { buttons += 1 } }
     assert buttons == 10
     // The reaction starts at 512 points, on the first track.
-    let _ = s.step(mut app, 2000, ui.engine.EV_DOWN, 0, 580 * 16, 392 * 16)
-    let _ = s.step(mut app, 3000, ui.engine.EV_MOVE, 0, 660 * 16, 392 * 16)
-    let _ = s.step(mut app, 4000, ui.engine.EV_UP, 0, 660 * 16, 392 * 16)
+    let _ = s.step(mut app, 2000, ui.engine.EV_DOWN, 0, 580 * 16, 352 * 16)
+    let _ = s.step(mut app, 3000, ui.engine.EV_MOVE, 0, 660 * 16, 352 * 16)
+    let _ = s.step(mut app, 4000, ui.engine.EV_UP, 0, 660 * 16, 352 * 16)
     assert app.t.clips[3].at == 13000
     let fields: u64 = 0
     for c in s.controls { if c.role == ui.engine.Role.TextField.raw() { fields += 1 } }
