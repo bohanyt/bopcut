@@ -314,6 +314,9 @@ export class Seat {
 			case "versions":
 				this.#tell({ kind: head.e });
 				break;
+			case "asks":
+				this.#tell({ kind: "asks", got: head.got });
+				break;
 			case "build":
 				this.#stop("build", "The server runs another version of the editor.");
 				break;

@@ -35,7 +35,7 @@ async function start(t, { patience = 20000, lingers, ...more } = {}) {
 	const rooms = makeRooms(root);
 	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files, links, patience, lingers });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	const ask = (...ops) => agents.tool("do", { ops }).then((got) => got.text ?? got.why);
@@ -254,7 +254,7 @@ test("the full version goes on after the server was started again", TIME, async 
 	const { root, agents, rooms, ask, bin } = await start(t);
 	await ask({ do: "new", name: "Film" });
 	await ask({ do: "media.fetch", url: `${SITE}/big`, light: true });
-	agents.close();
+	await agents.close();
 	await rooms.close();
 	assert.equal(bin()[0].light.height, 1080);
 	const outside = new Outside({ root });
@@ -262,13 +262,62 @@ test("the full version goes on after the server was started again", TIME, async 
 	const after = makeRooms(root);
 	const next = new Agents({ rooms: after, makeHost, idleAfter: 0, outside, files, links: new Links({ root, command: COMMAND }) });
 	t.after(async () => {
-		next.close();
+		await next.close();
 		await after.close();
 	});
 	await writeFile(`${root}/go`, "");
 	// Whoever opens the project first is enough.
 	assert.equal((await next.tool("read", { project: "film" })).ok, true);
 	await until(() => !outside.kept("film", "media").files[0].light, "the full version");
+});
+
+test("closing ends what is fetched, waits for what is just put into the project, and nothing is written after it", TIME, async (t) => {
+	const everything = async (root) => (await readdir(root, { recursive: true })).filter((name) => !/calls\.txt$/.test(name)).sort();
+	const rest = () => new Promise((done) => setTimeout(done, 150));
+	// Still on its way: it is stopped, its folder is gone, and the light copy waits for the next start.
+	const one = await start(t);
+	await one.ask({ do: "new", name: "Film" });
+	await one.ask({ do: "media.fetch", url: `${SITE}/big`, light: true });
+	await one.agents.close();
+	await one.rooms.close();
+	assert.deepEqual([await readdir(`${one.root}/.fetch`), one.bin()[0].light], [[], { height: 1080 }]);
+	let left = await everything(one.root);
+	await writeFile(`${one.root}/go`, "");
+	await rest();
+	assert.deepEqual(await everything(one.root), [...left, "go"].sort());
+	assert.match(await one.ask({ do: "media.fetch", url: `${SITE}/big` }), /The editor is closing/);
+	assert.match((await one.agents.tool("read", { project: "film" })).why, /The editor is closing/);
+	// It has come and gets its place in the project at this moment: that is done to its end.
+	const two = await start(t);
+	await two.ask({ do: "new", name: "Film" });
+	const settle = two.agents.files.settle.bind(two.agents.files);
+	let begun = false;
+	two.agents.files.settle = async (...asked) => {
+		if (two.bin().length) {
+			begun = true;
+			await rest();
+		}
+		return settle(...asked);
+	};
+	await two.ask({ do: "media.fetch", url: `${SITE}/big`, light: true });
+	await writeFile(`${two.root}/go`, "");
+	await until(() => begun, "the full version to come");
+	await two.agents.close();
+	await two.rooms.close();
+	assert.equal(two.bin()[0].light, undefined);
+	assert.deepEqual(await readdir(`${two.root}/film/media`), ["Trip.mp4"]);
+	left = await everything(two.root);
+	await rest();
+	assert.deepEqual(await everything(two.root), left);
+	// Deleting a project waits in the same way, and its folder stays away.
+	const three = await start(t);
+	await three.ask({ do: "new", name: "Film" });
+	await three.ask({ do: "media.fetch", url: `${SITE}/big`, light: true });
+	await three.agents.remove("film");
+	await writeFile(`${three.root}/go`, "");
+	await rest();
+	assert.ok(!existsSync(`${three.root}/film`));
+	assert.deepEqual(await readdir(`${three.root}/.fetch`), []);
 });
 
 test("videos by words: what they are and where, and nothing is fetched", TIME, async (t) => {

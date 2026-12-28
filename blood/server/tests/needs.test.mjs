@@ -102,7 +102,7 @@ async function agentsWith(t, files) {
 	const outside = new Outside({ root });
 	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [footage] }), reel: REEL });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	const ask = async (ops, more = {}) => {

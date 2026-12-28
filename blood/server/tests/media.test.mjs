@@ -54,7 +54,7 @@ async function start(t) {
 	const files = new Files({ root, outside, folders: [at.footage, at.more], probe, still });
 	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	return { root, at, rooms, agents, outside, files };

@@ -116,7 +116,7 @@ function byHand() {
 test("copies are made one at a time, not in a pause, and the oldest go when there are too many", async (t) => {
 	const root = await tempRoot(t);
 	const { maker, next, made, waiting } = byHand();
-	const small = new Small({ folder: `${root}/small`, most: 250, spare: 0, make: maker, card: async () => null, look: async (path) => (path.includes("5") ? { pix_fmt: "yuva420p" } : { pix_fmt: "yuv420p" }) });
+	const small = new Small({ folder: `${root}/small`, most: 250, spare: 0, make: maker, card: async () => null, look: async (path) => (path.endsWith("/5.mp4") ? { pix_fmt: "yuva420p" } : { pix_fmt: "yuv420p" }) });
 	t.after(() => small.close());
 	const path = (n) => `${root}/${n}.mp4`;
 	for (const n of [1, 2, 3, 4, 5]) await writeFile(path(n), `film ${n}`);

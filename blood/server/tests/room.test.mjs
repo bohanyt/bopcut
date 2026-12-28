@@ -171,6 +171,11 @@ test("a page that loads again goes on with its history and the steps it had not 
 	a.run("Sent", [rename("c0", "sent")]);
 	await allSettled(room, [a, b]);
 	assert.deepEqual(a.tells.map((told) => told.kind), [], "a seat that never lost the server says nothing");
+	// An agent needs what only a page can make: each one hears it, with what is missing.
+	const got = { needs: ["mask"], clip: "c0" };
+	room.tell({ e: "asks", got });
+	await until(() => a.tells.length && b.tells.length, "the tabs to hear of it");
+	for (const seat of [a, b]) assert.deepEqual(seat.tells.splice(0), [{ kind: "asks", got }]);
 
 	// The connection is lost and found: each is told once.
 	lineA.cut();

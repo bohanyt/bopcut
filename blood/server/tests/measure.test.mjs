@@ -106,7 +106,7 @@ test("an agent without an open page steadies a clip and follows a thing, and the
 	const measure = (...sent) => ((count += 1), rowsOf(...sent));
 	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [footage] }), measure, patience: 60000 });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	const ask = async (...ops) => {
