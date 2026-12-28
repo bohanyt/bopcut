@@ -3,7 +3,7 @@
 namespace model
 
 pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
-    let _ = body.len()
+    if name == "typed" { return typed(ask, std.text.from_utf8_lossy(body), p) catch { why => feature.refuses(why.why) } }
     answer(name, ask, p) catch { why => feature.refuses(why.why) }
 }
 
@@ -36,6 +36,8 @@ priv fn told(name: str, ask: std.json.DocNode, p: project.Project) -> feature.Re
         "act" => act(ask, p)?,
         "save" => save(ask, p)?,
         "forget" => forget(ask)?,
+        "panel" => panel(ask, p)?,
+        "press" => press(ask, p)?,
         _ => .Unknown,
     }
 }

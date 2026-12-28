@@ -145,6 +145,9 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 	const { acted: talks } = await act([ann], [{ who: "ann", do: "nod", when: 2 }], { lines: [{ who: "ann", says: "hello there" }], words });
 	const mouth = Object.entries(talks.ann).filter(([setting]) => /^part\.Mouth\./.test(setting)).flatMap(([, rows]) => rows.map(([second]) => second)).filter((second) => second > 0);
 	check(mouth.length > 3 && Math.min(...mouth) > 0.2 && Math.min(...mouth) < 0.9, "a mouth moves with the words that were heard", `${mouth.length} keyframes from ${Math.min(...mouth)} s`);
+	// A scene that plays its kept script again is asked with the answer's lines, not the message's.
+	const kept = await ask([ann], { needs: ["acted"], people: ["ann"], actions: [{ who: "ann", do: "nod", when: 2 }], words, lines: [{ who: "ann", says: "hello there" }] }, { again: true });
+	check(JSON.stringify(kept.acted) === JSON.stringify(talks), "the script a scene has kept gives the same");
 	const caller = model("ann", "caller.glb", { x: -60 });
 	const { acted: calls } = await act([caller], [{ who: "ann", do: "take-out", what: "Phone", when: 1 }]);
 	const shown = calls.ann["part.Phone.visible"];

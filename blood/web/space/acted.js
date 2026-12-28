@@ -33,9 +33,11 @@ const plain = (name) =>
  * `{ clip: { "part.ArmR.rotationX": [[second, value], …] } }` for everybody who acts: seconds of the clip, and
  * `"hold"` as a third for what jumps. `reply` is what `model.act` answered, with people as ids and times as seconds;
  * `carried`: a new clip for every time one of the message's `things` is in a hand. `message` is what was sent, for its
- * lines, things, moves and characters; `look` reads the frames and files of the scene.
+ * lines, things, moves and characters; of a scene that plays its kept script again the answer has them. `look` reads the
+ * frames and files of the scene.
  */
 export async function actedOf(reply, { film, look, message = {} }) {
+	const sent = { ...message, ...reply };
 	const clips = film.clips.filter(
 		({ type, definitionId = "", hidden, params }) =>
 			!hidden && type !== "audio" && type !== "effect" && !/3d$/.test(definitionId) && !LAST.some((mark) => params?.[mark] !== undefined),
@@ -70,10 +72,10 @@ export async function actedOf(reply, { film, look, message = {} }) {
 	if (length > MOST_SECONDS) throw Error(`This scene is ${Math.round(length)} s long, and people act for ${MOST_SECONDS} s at most. Cut it in two.`);
 
 	// Whoever does something, speaks, or has something done to them.
-	const characters = list(message.characters).map((each) => ({ ...each, name: called(each.name) }));
-	const lines = Array.isArray(message.lines)
-		? message.lines.map((each) => ({ ...each, ...(each?.who !== NARRATOR && { who: called(each?.who) }) }))
-		: message.lines;
+	const characters = list(sent.characters).map((each) => ({ ...each, name: called(each.name) }));
+	const lines = Array.isArray(sent.lines)
+		? sent.lines.map((each) => ({ ...each, ...(each?.who !== NARRATOR && { who: called(each?.who) }) }))
+		: sent.lines;
 	const actions = reply.actions.map((each) => ({
 		...each,
 		who: called(each.who),
@@ -82,7 +84,7 @@ export async function actedOf(reply, { film, look, message = {} }) {
 		...(each.faces !== undefined && { faces: called(each.faces) }),
 	}));
 	const doers = new Set(
-		[...reply.people, ...list(message.characters).map(({ name }) => idOf(name)), ...list(message.lines).map(({ who }) => idOf(who))].filter((id) =>
+		[...reply.people, ...list(sent.characters).map(({ name }) => idOf(name)), ...list(sent.lines).map(({ who }) => idOf(who))].filter((id) =>
 			nameOf.has(id),
 		),
 	);
@@ -126,7 +128,7 @@ export async function actedOf(reply, { film, look, message = {} }) {
 	// The camera that is seen the longest says where the front is.
 	const ground = stageOf(cast, around, { eyeAt, seen: cuts.length ? (cuts[0].startTime + cuts[0].duration / 2) / SECOND : 0 });
 	const figures = new Map(cast.map(({ name, figure, stands }) => [name, sized(figure, stands.scale / ground.scale)]));
-	const given = readThings(reply.things ?? message.things, [...nameOf.values()]);
+	const given = readThings(sent.things, [...nameOf.values()]);
 	const things = new Map();
 	for (const [i, { name, model, ...how }] of given.things.entries()) {
 		try {
@@ -136,7 +138,7 @@ export async function actedOf(reply, { film, look, message = {} }) {
 		}
 	}
 	const { script, problems } = readScript(
-		{ actions, lines, characters, moves: message.moves, alive: message.alive },
+		{ actions, lines, characters, moves: sent.moves, alive: sent.alive },
 		{
 			names: cast.map(({ name }) => name),
 			heard: (reply.words ?? []).map(([text, start, end]) => ({ text, start, end })),
@@ -144,7 +146,7 @@ export async function actedOf(reply, { film, look, message = {} }) {
 			length,
 			figures,
 			things: given.things.map(({ name }) => name),
-			bySaid: (i) => typeof message.actions?.[i]?.when === "string",
+			bySaid: (i) => (reply.said ?? []).some(([at, field]) => at === i && field === "when"),
 		},
 	);
 	problems.unshift(...given.problems);

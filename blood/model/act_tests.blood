@@ -67,6 +67,40 @@ test "a hit lands on a picture, and brings a word over the head and a sound that
     assert clip(c, "stage-hit-1").id == "" && clip(c, "stage-hit-1-sound").id == ""
 }
 
+/// Puts a caption with these words and their seconds into the scene of `two_of_them`, in place of the last.
+priv fn says_so(mut c: project.Client, words: Vec<project.Word>) {
+    let scene = c.project.scenes[1].id.clone()
+    if clip(c, "cue").id == "cue" { let _ = try c.run("Captions", [.In { scene: scene.clone(), edit: .RemoveClip { id: "cue", and_track: true } }], .Strict) }
+    let cue = project.Clip { id: "cue", content: .Text(.Some(project.Caption { words })), start: tempo.Time.ZERO, duration: seconds(4.0) }
+    let lane = project.Track { id: "t-cue", kind: .Text, name: "Captions", clips: [cue] }
+    let _ = try c.run("Captions", [.In { scene, edit: .InsertTrack { track: Box.new(move lane), to: project.TrackSpot { layer: .Overlay } } }], .Strict)
+}
+
+test "a hit goes along with its word when pauses are cut, and lands 0.5 s into the scene at the earliest" {
+    let c = two_of_them()
+    says_so(mut c, [project.Word { text: "So", start: 0.4, end: 0.6 }, project.Word { text: "boom!", start: 2.0, end: 2.4 }])
+    let line = r#""lines":[{"who":"ben","text":"so"}],"actions":[{"who":"ann","do":"nod","when":1},{"who":"ann","do":"hit","at":"ben","when":"boom","text":"BAM"}]"#
+    let bodies = r#""acted":{"ann":{"part.ArmR.rotationX":[[0.5,0],[0.6,-80]]}}"#
+    let first = send(mut c, "act", "{\"scene\":\"stage\",${line}}")
+    assert first.contains(r#""when":2,"text":"BAM""#) && first.contains(r#""said":[[1,"when","boom"]]"#)
+    assert send(mut c, "act", "{\"scene\":\"stage\",\"again\":true}").starts_with("Nobody has acted in this scene yet")
+    assert send(mut c, "act", "{\"scene\":\"stage\",${line},${bodies}}").starts_with("ok ")
+    assert clip(c, "stage-hit-2").start == seconds(2.0)
+    // A pause of 1.2 s goes: the word comes sooner, and what was timed by a second stays.
+    says_so(mut c, [project.Word { text: "So", start: 0.4, end: 0.6 }, project.Word { text: "boom!", start: 0.8, end: 1.2 }])
+    let needs = send(mut c, "act", r#"{"again":true}"#)
+    assert needs.contains(r#"{"who":"ann","do":"nod","when":1}"#) && needs.contains(r#""when":0.8,"text":"BAM""#) && needs.contains(r#""lines":[{"who":"ben","text":"so"}]"#)
+    assert send(mut c, "act", "{\"again\":true,${bodies}}").starts_with("ok ")
+    assert clip(c, "stage-hit-2").start == seconds(0.8)
+    // The script still has the word, not only the second.
+    says_so(mut c, [project.Word { text: "Boom!", start: 0.1, end: 0.5 }])
+    assert send(mut c, "act", "{\"again\":true,${bodies}}").starts_with("ok ")
+    assert clip(c, "stage-hit-2").start == seconds(0.5)
+    says_so(mut c, [project.Word { text: "Nothing", start: 0.1, end: 0.5 }])
+    assert send(mut c, "act", r#"{"again":true}"#).starts_with("Nobody says \"boom\".")
+    assert send(mut c, "act", r#"{"again":true,"lines":[]}"#).starts_with("\"again\" plays the script the scene has.")
+}
+
 test "a hit needs time before and after it, and says what it takes" {
     let c = two_of_them()
     assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"hit"}]}"#).contains(r#""at":"ben","when":0.5"#)
