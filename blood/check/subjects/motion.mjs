@@ -164,6 +164,7 @@ export default async function (page, check) {
 	await check("a keyframe is set at the playhead, and found again", async () => {
 		await page.seek(12000);
 		await select("Reaction");
+		await page.press("Animation", "#title");
 		const at = (await page.report()).playhead;
 		const mark = tab.locator('#settings [data-key="scale"] .mark');
 		equal(await mark.getAttribute("aria-pressed"), "false", "the mark before");

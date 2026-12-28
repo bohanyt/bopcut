@@ -225,6 +225,7 @@ export default async function (page, check) {
 
 	await check("a slider tells its values on the way and one at the end", async () => {
 		await show("settings", SETTINGS);
+		await input("Size", "range").scrollIntoViewIfNeeded();
 		const box = await input("Size", "range").boundingBox();
 		await tab.mouse.move(box.x + box.width / 4, box.y + box.height / 2);
 		await tab.mouse.down();
