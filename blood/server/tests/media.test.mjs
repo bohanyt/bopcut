@@ -149,12 +149,12 @@ test("what is kept outside a project's text comes back as it was put, under plai
 	outside.setLibrary("text", { styles: { Mine: { size: 90 } } });
 	assert.deepEqual(new Outside({ root }).library("text"), { styles: { Mine: { size: 90 } } });
 	assert.equal(outside.library("looks"), null);
-	outside.setWords("p", "take-1", [{ text: "Hello", start: 0.5, end: 0.8 }]);
-	assert.deepEqual(outside.words("p", "take-1"), [{ text: "Hello", start: 0.5, end: 0.8 }]);
+	outside.setWords("p", "take-1", [{ text: "so", start: 0.5, end: 0.8 }]);
+	assert.deepEqual(outside.words("p", "take-1"), [{ text: "so", start: 0.5, end: 0.8 }]);
 	outside.setWords("p", "take-1", []);
 	assert.equal(outside.words("p", "take-1"), null);
 	assert.equal(existsSync(`${root}/p/words/take-1.json`), false);
-	for (const bad of ["../x", "a/b", "", "Media", "x.y"]) assert.throws(() => outside.kept("p", bad), /no name to keep something under/);
+	for (const bad of ["../x", "a/b", "", "The bin", "x.y"]) assert.throws(() => outside.kept("p", bad), /no name to keep something under/);
 	assert.throws(() => outside.kept("../p", "media"), /no name to keep something under/);
 	assert.throws(() => outside.words("p", "../../x"), /no name to keep something under/);
 	assert.throws(() => outside.library("../x"), /no name of a package/);
@@ -162,11 +162,11 @@ test("what is kept outside a project's text comes back as it was put, under plai
 
 test("an agent brings a file in, and place knows how long and how large it is", TIME, async (t) => {
 	const { root, at, agents, outside } = await start(t);
-	await agents.tool("do", { ops: [{ do: "new", name: "Files", shape: "tall" }] });
+	await agents.tool("do", { ops: [{ do: "new", name: "My files", shape: "tall" }] });
 	assert.equal(await one(agents, { do: "media.list" }), '1 media.list: ok files=0\nThe project has no files yet. Add one with media.add and its "path".');
 	assert.equal(await one(agents, { do: "media.add", path: "take 1.mp4" }), "1 media.add: ok media=take-1 name=take 1.mp4 kind=video duration=62.5 width=1920 height=1080");
 	assert.equal(await one(agents, { do: "media.list" }), '1 media.list: ok files=1\ntake-1 video 62.5s 1920x1080 30fps 2 audio tracks "take 1.mp4"');
-	assert.deepEqual(outside.kept("files", "media").files[0], { id: "take-1", name: "take 1.mp4", path: `${at.footage}/take 1.mp4`, kind: "video", duration: 62.5, width: 1920, height: 1080, fps: 30, audio: 2, bytes: 5 });
+	assert.deepEqual(outside.kept("my-files", "media").files[0], { id: "take-1", name: "take 1.mp4", path: `${at.footage}/take 1.mp4`, kind: "video", duration: 62.5, width: 1920, height: 1080, fps: 30, audio: 2, bytes: 5 });
 	// The same file again is the one that is there. What a caller sends as "kept" counts for nothing.
 	assert.equal(await one(agents, { do: "media.add", path: `${at.footage}/take 1.mp4` }), "1 media.add: ok media=take-1 already=true");
 	assert.match(await one(agents, { do: "media.list", kept: { files: [] } }), /ok files=1\n/);
@@ -193,7 +193,7 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 
 	// What is not in an opened folder stays out, and what is no video, picture or sound too.
 	assert.match(await one(agents, { do: "media.add", path: `${at.closed}/take 9.mp4` }), /^1 media\.add: ".*take 9\.mp4" is outside the folders the person opened\. The opened folders are: /);
-	assert.match(await one(agents, { do: "media.add", path: `${root}/files/project.json` }), /is outside the folders the person opened/);
+	assert.match(await one(agents, { do: "media.add", path: `${root}/my-files/project.json` }), /is outside the folders the person opened/);
 	assert.equal(await one(agents, { do: "media.add", path: "notes.txt" }), '1 media.add: "notes.txt" is no video, picture or sound.');
 	assert.equal(await one(agents, { do: "media.add", path: "logo.png" }), "1 media.add: ok media=logo name=logo.png kind=image width=512 height=512");
 	// Without ffprobe the caller says how long it is.
@@ -203,13 +203,13 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 
 test("a copy with the project, a file that is missing and found again, and one that clips play stays", TIME, async (t) => {
 	const { root, at, agents, outside } = await start(t);
-	await agents.tool("do", { ops: [{ do: "new", name: "Files" }, { do: "media.add", path: "take 1.mp4" }, { do: "place", media: "take-1", duration: 10, id: "take" }] });
+	await agents.tool("do", { ops: [{ do: "new", name: "My files" }, { do: "media.add", path: "take 1.mp4" }, { do: "place", media: "take-1", duration: 10, id: "take" }] });
 	// Another file of the same name, copied: its own name in the list and its own id.
 	assert.equal(await one(agents, { do: "media.add", path: `${at.more}/take 1.mp4`, copy: true }), "1 media.add: ok media=take-1-2 name=take 1 (2).mp4 kind=video duration=62.5 width=1920 height=1080");
-	const copy = `${root}/files/media/take 1.mp4`;
+	const copy = `${root}/my-files/media/take 1.mp4`;
 	assert.equal(readFileSync(copy, "utf8"), "second, another file");
-	const kept = outside.kept("files", "media").files[1];
-	assert.deepEqual([kept.id, kept.copied, kept.path.endsWith("/files/media/take 1.mp4")], ["take-1-2", true, true]);
+	const kept = outside.kept("my-files", "media").files[1];
+	assert.deepEqual([kept.id, kept.copied, kept.path.endsWith("/my-files/media/take 1.mp4")], ["take-1-2", true, true]);
 	assert.equal(await one(agents, { do: "media.rename", media: "take-1-2", name: "B: roll?" }), "1 media.rename: ok media=take-1-2 name=B_ roll_");
 	assert.equal(await one(agents, { do: "media.remove", media: "take-1" }), '1 media.remove: The file "take-1" is played by take. Delete those clips first, or leave the file.');
 	assert.equal(await one(agents, { do: "media.remove", media: "take-1-2" }), "1 media.remove: ok media=take-1-2");
@@ -231,11 +231,11 @@ test("a copy with the project, a file that is missing and found again, and one t
 
 test("two agents bring in files of one name at once: each gets an id of its own", TIME, async (t) => {
 	const { at, agents, outside } = await start(t);
-	await agents.tool("do", { ops: [{ do: "new", name: "Files" }] });
+	await agents.tool("do", { ops: [{ do: "new", name: "My files" }] });
 	const got = await Promise.all([
 		one(agents, { do: "media.add", path: `${at.footage}/take 1.mp4` }, "first"),
 		one(agents, { do: "media.add", path: `${at.more}/take 1.mp4` }, "second"),
 	]);
 	assert.deepEqual(got.map((text) => /media=(\S+)/.exec(text)?.[1]).sort(), ["take-1", "take-1-2"], got.join("\n"));
-	assert.deepEqual(outside.kept("files", "media").files.map((file) => file.name).sort(), ["take 1 (2).mp4", "take 1.mp4"]);
+	assert.deepEqual(outside.kept("my-files", "media").files.map((file) => file.name).sort(), ["take 1 (2).mp4", "take 1.mp4"]);
 });

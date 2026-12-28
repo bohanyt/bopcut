@@ -492,7 +492,7 @@ export class Agents {
 			if (lacks && id) {
 				const words = this.outside.words(project, id);
 				if (!words)
-					return { why: `The file "${id}" has no words yet. Send them once with {"do":"media.words","media":"${id}","words":[{"text":"Hello","start":0.5,"end":0.8}]}, then send this again.` };
+					return { why: `The file "${id}" has no words yet. Send them once with {"do":"media.words","media":"${id}","words":[{"text":"so","start":0.5,"end":0.8}]}, then send this again.` };
 				filled.words = words;
 			}
 		}
@@ -530,7 +530,10 @@ export class Agents {
 			return { ok: true, do: name, seq: answer.seq, got: {} };
 		}
 		if (name === "new") return no('"new" is the first operation of a list, and there is one.', { do: name });
-		const known = () => `The operations are: ${this.guides.operations.join(", ")}.`;
+		const known = () => {
+			const packs = this.guides.packages;
+			return `The operations are: ${this.guides.operations.filter((one) => !one.includes(".")).join(", ")}.${packs.length ? ` More in ${packs.join(", ")}: guide with one's name lists them.` : ""}`;
+		};
 		if (!/^([a-z][a-z0-9]*\.)?\w+$/.test(name)) return no(`There is no operation "${name.slice(0, 40)}". ${known()}`, { do: name.slice(0, 40) });
 		// A package gets what it names in its wants.txt, and nothing else is added: it may refuse a
 		// field it does not know.
