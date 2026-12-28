@@ -1,4 +1,5 @@
 What this person likes.
+also: remember for next time
 == habits
 A rule never goes before what the person asks for in this project now. The first ones come with your first look at a project, all of them with habits.list. Only the person decides about rules: ask, and send "person":true when they say yes.
 == habits.write
