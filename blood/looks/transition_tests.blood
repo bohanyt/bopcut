@@ -7,7 +7,7 @@ test "a crossfade goes on with the clip before, with its sound, and one undo tak
     assert send(mut c, "transition", r#"{"clip":"two","kind":"crossfade"}"#) == r#"ok {"clip":"two","kind":"crossfade","seconds":0.5,"part":"two~crossfade"}"#
     let part = clip(c, "two~crossfade")
     assert part.start == seconds(4.0) && part.duration == seconds(0.5) && part.trim_start == seconds(4.0) && part.trim_end == seconds(5.5)
-    assert keys(part, "opacity") == "0=1 0.5=0"
+    assert keys(part, "opacity") == "0=1 0.5=0" && part.name == "${clip(c, "one").name} (crossfade)"
     assert part.source_audio && part.params.number("fadeOut") == .Some(0.5)
     assert part.links.transition_of == .Some("two") && part.links.transition_from == .Some("one")
     assert parts(c) == "Transitions: two~crossfade"
@@ -140,6 +140,9 @@ test "a flash is brightest on the cut, a dip goes through its color" {
     let part = clip(c, "two~flash")
     assert part.start == seconds(3.8) && part.duration == seconds(0.4) && keys(part, "opacity") == "0=0 0.2=1 0.4=0"
     assert part.params.text("fill") == .Some("#ffffff") && near(part.params.number("transform.scaleY") ?? 0.0, 1920.0 / 1080.0) && part.params.number("transform.scaleX") == .Some(1.0)
+    // Of nine frames the one on the cut and those before it are five.
+    let _ = send(mut c, "transition", r#"{"clip":"two","kind":"flash","seconds":0.3}"#)
+    assert clip(c, "two~flash").start == tempo.Time { ticks: 460000 } && clip(c, "two~flash").duration == tempo.Time { ticks: 36000 }
     let _ = send(mut c, "transition", r##"{"clip":"two","kind":"dip","color":"#102030"}"##)
     assert clip(c, "two~dip").params.text("fill") == .Some("#102030") && parts(c) == "Transition flashes: two~dip"
     // It needs no clip before, and at the start of the timeline it begins at its fullest.
@@ -170,6 +173,7 @@ test "texts that touch have transitions on a track of their own" {
     assert send(mut c, "transition", r#"{"track":"texts","all":true,"kind":"crossfade"}"#).starts_with(r#"ok {"clip":"you","kind":"crossfade""#)
     assert c.project.scenes[0].tracks.overlay[0].kind == .Text && c.project.scenes[0].tracks.overlay[0].name == PARTS_TRACK
     assert c.project.scenes[0].tracks.overlay[1].id == "texts"
+    assert clip(c, "you~crossfade").trim_start == seconds(2.0) && clip(c, "you~crossfade").name == "hey (crossfade)"
 }
 
 test "the part begins as the clip before looked last" {

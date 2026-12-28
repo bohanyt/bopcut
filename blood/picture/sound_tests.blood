@@ -131,5 +131,5 @@ test "a sound goes to the player with its pitch and effects, without the beats k
     let p = project_of(scene_of("s", clip_of("a", "video", 0, 100, more), "", ""))?
     let all = sounds_in(p, "s", tempo.Time.ZERO, tempo.Time { ticks: 100 }, Media {})
     assert all.len() == 1 && all[0].settings.number("pitch") == .Some(2.0) && all[0].settings.number("sound.track") == .Some(1.0)
-    assert all[0].settings.text("sound.beats").is_none() && all[0].settings.text("volume").is_none()
+    assert all[0].settings.text("sound.beats").is_none() && all[0].settings.number("volume").is_none()
 }

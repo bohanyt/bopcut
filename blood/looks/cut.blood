@@ -145,7 +145,8 @@ priv fn made(p: project.Project, s: project.Scene, clip: str, wish: Wish) -> Mad
 /// A shape over the whole picture, at its fullest on the cut.
 priv fn flash(p: project.Project, s: project.Scene, c: project.Clip, track: project.Track, wish: Wish, length: tempo.Time) -> Made {
     let grid = p.settings.fps.grid()
-    let half = grid.floor(length.div(2)).max(grid.frame())
+    // Of an odd number of frames the middle one is still before the cut.
+    let half = grid.floor(length.add(grid.frame()).div(2)).max(grid.frame())
     let start = c.start.sub(half).max(tempo.Time.ZERO)
     let peak = c.start.sub(start)
     let end = c.start.add(length.sub(half))

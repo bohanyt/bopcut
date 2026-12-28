@@ -107,8 +107,12 @@ priv fn set_side(mut c: project.Clip, side: Side, key: str, leaves: bool) fails 
         if PRESETS[x].texts && !is_text(c) { fail stop("\"${name}\" is for texts, and \"${c.id}\" is a ${c.content.kind()}. Send one of: ${preset_names(leaves, false)}.") }
         if name == "none" && was == "none" { return }
         c.params.set(path, .Text(name.clone()))
-        // Another animation takes its own time.
-        if name != was && side.seconds.is_none() { drop_param(mut c, length_path) }
+        // Another animation takes its own time, which is written down with it.
+        if name == "none" {
+            drop_param(mut c, length_path)
+        } else if name != was && side.seconds.is_none() {
+            c.params.set(length_path, .Number(seconds_of(PRESETS[x], leaves)))
+        }
     } else if side.seconds.is_some() && was == "none" {
         fail stop("\"${c.id}\" has no \"${key}\" animation to give a length. Send its name too, as {\"${key}\":\"fade\"}.")
     }
