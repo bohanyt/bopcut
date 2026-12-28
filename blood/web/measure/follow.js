@@ -7,9 +7,9 @@ import { halves, hold, Patch, sizeOf } from "./match.js";
 /** A point is followed by what is around it: so much of the longer side of the picture, or more where that is plain. */
 const AROUND = 0.09;
 const WIDER = 1.6;
-/** The least there must be to hold on to, in steps of light a point: at all, and in the direction with the least. */
-const PLAIN = 1.2;
-const CORNER = 0.8;
+/** The least there must be to hold on to, in steps of light from one mean of a few points to the next: at all, and in the direction with the least. */
+const PLAIN = 2;
+const CORNER = 1.2;
 /** So alike it is the thing; so alike it is, too, when it is where it was expected; this alike nobody looks further. */
 const FOUND = 0.72;
 const SEEN = 0.58;
@@ -25,8 +25,11 @@ const LOOKS = 5;
 /** Less alike than this, a new look is worth remembering, when the picture before is this much more like it. */
 const CHANGED = 0.93;
 const NEWER = 0.03;
-/** A part this much less alike than the middle one of all parts has something in front of it. */
-const COVERED = 0.2;
+/** A part that changed this much more from one picture to the next than the best ones did has something in front of it. */
+const COVERED = 0.12;
+/** Large patches of light and dark alone are alike in many places: so many of the 16 parts must be alike, too, each this much. */
+const PARTS = 10;
+const PART = 0.45;
 /** So many of the 16 parts are enough to go by, each as alike as this. */
 const OPEN = 5;
 const CLEAR = 0.7;
@@ -39,7 +42,12 @@ export function pick(picture, { x, y, width = 0, height = 0 }) {
 	const isBox = width > 0 && height > 0;
 	const pictures = halves(picture, 7);
 	let sides = isBox ? [width, height].map((side) => Math.max(6, side)) : [AROUND * longer, AROUND * longer];
-	const held = () => hold(picture, x - sides[0] / 2, y - sides[1] / 2, x + sides[0] / 2, y + sides[1] / 2);
+	const held = () => {
+		// On means of a few points: noise is no hold.
+		const level = Math.max(0, Math.min(2, pictures.length - 1, Math.floor(Math.log2(Math.min(...sides) / 10))));
+		const at = (place) => (place + 0.5) / 2 ** level - 0.5;
+		return hold(pictures[level], at(x - sides[0] / 2), at(y - sides[1] / 2), at(x + sides[0] / 2), at(y + sides[1] / 2));
+	};
 	let [least, most] = held();
 	for (let i = 0; !isBox && i < 2 && least < CORNER; i++) {
 		const before = [least, most];
@@ -77,7 +85,9 @@ export class Follower {
 	next(picture) {
 		const pictures = halves(picture, 7);
 		const longer = Math.max(picture.width, picture.height);
-		const found = this.#gone ? this.#again(pictures, longer) : this.#on(pictures, longer);
+		let found = this.#gone ? this.#again(pictures, longer) : this.#on(pictures, longer);
+		// With its middle out of the picture there is no place to tell.
+		if (found && !(found.pose[0] >= -0.5 && found.pose[1] >= -0.5 && found.pose[0] <= picture.width - 0.5 && found.pose[1] <= picture.height - 0.5)) found = null;
 		if (!found) {
 			this.#gone++;
 			this.#recent = null;
@@ -116,7 +126,8 @@ export class Follower {
 		// Its size and turn don't jump, and neither does it: what does is something else that looks like it.
 		const jump = Math.hypot(best.pose[0] - start[0], best.pose[1] - start[1]);
 		const grown = Math.abs(Math.log(sizeOf(best.pose) / sizeOf(this.#pose)));
-		if (jump > REACH * longer || grown > 0.35 || (best.like < FOUND && (jump > 0.4 * Math.max(...this.#pick.sides) * sizeOf(start) || grown > 0.15))) return null;
+		if (jump > REACH * longer || grown > 0.35) return null;
+		if (!best.isPartly && (jump > 0.3 * Math.max(...this.#pick.sides) * sizeOf(start) || grown > 0.12 || best.like < FOUND) && !this.#isWhole(pictures, best)) return null;
 		return this.#from(pictures, best);
 	}
 
@@ -135,7 +146,7 @@ export class Follower {
 			}
 		const all = tries.filter(Boolean);
 		const best = this.#first(all);
-		if (!best || best.like < FOUND) return null;
+		if (!best || best.like < FOUND || !this.#isWhole(pictures, best)) return null;
 		const apart = 0.5 * Math.max(...sides) * sizeOf(best.pose);
 		const near = Math.hypot(best.pose[0] - this.#pose[0], best.pose[1] - this.#pose[1]) < REACH * longer * Math.min(1, this.#gone / 4);
 		const other = Math.max(0, ...all.filter(({ pose }) => Math.hypot(pose[0] - best.pose[0], pose[1] - best.pose[1]) > apart).map(({ like }) => like));
@@ -176,6 +187,11 @@ export class Follower {
 		return found;
 	}
 
+	/** Whether most of its parts are what they were, each by itself. */
+	#isWhole(pictures, { i, pose }) {
+		return this.#looks[i].parts(pictures, pose).filter((like) => like > PART).length >= PARTS;
+	}
+
 	#first(tries) {
 		return tries.reduce((best, one) => (one && (!best || one.like > best.like) ? one : best), null);
 	}
@@ -192,7 +208,7 @@ export class Follower {
 	}
 
 	/**
-	 * With a later look the place is as exact as that look was laid. Where an earlier one still fits as well or nearly, it
+	 * With a later look the place is as exact as that look was laid. Where an earlier one still fits well, it
 	 * has the last word, the first of all before the others.
 	 */
 	#from(pictures, best) {
@@ -200,8 +216,8 @@ export class Follower {
 		if (best.isPartly) return best;
 		for (let i = 0; i < best.i; i++) {
 			const one = this.#fitted(pictures, i, best.pose);
-			if (!one || one.like < Math.max(0.8, best.like - 0.08)) continue;
-			this.#last = one.like >= SURE ? i : best.i;
+			if (!one || one.like < Math.max(SURE, best.like - 0.06)) continue;
+			this.#last = i;
 			return one;
 		}
 		return best;
@@ -220,13 +236,12 @@ export class Follower {
 			this.#calm++;
 			return;
 		}
-		const parts = this.#looks[this.#last].parts(pictures, pose);
-		const middle = [...parts].sort((a, b) => a - b)[8];
-		if (isPartly || Math.min(...parts) < middle - COVERED) {
+		const parts = recent ? recent.parts(pictures, pose).sort((a, b) => a - b) : null;
+		if (isPartly || !parts || parts[0] < parts[12] - COVERED) {
 			this.#calm = 0;
 			return;
 		}
-		if (++this.#calm < CALM || !recent || recent.likeness(pictures, pose).like < like + NEWER || now.likeness(pictures, pose).share < 0.95) return;
+		if (++this.#calm < CALM || recent.likeness(pictures, pose).like < like + NEWER || now.likeness(pictures, pose).share < 0.95) return;
 		if (this.#looks.length > LOOKS) this.#looks.splice(1, 1);
 		this.#looks.push(now);
 		this.#last = this.#looks.length - 1;

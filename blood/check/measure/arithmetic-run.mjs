@@ -58,6 +58,10 @@ if (kind === "shake")
 			const { x, y, ...rest } = shake.next(picture);
 			return { x: x / picture.width, y: y / picture.height, ...rest };
 		});
+		if (film.isPlain) {
+			check(steps.slice(1).every((one) => one.sure === 0 && one.x === 0 && one.scale === 1), `${name}: it says that it does not know`);
+			continue;
+		}
 		const errors = shakeErrors(film, steps);
 		check(LIMITS.shake(errors), `${name}: ${shakeText(errors)}; ${n((performance.now() - began) / film.count, 1)} ms a picture`);
 	}

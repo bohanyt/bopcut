@@ -10,6 +10,7 @@ const AROUND = 6;
 const CORNER = 1.5;
 /** So many points a spot may be off what the others say, at first. */
 const OFF = 1.2;
+const CLOSE = 0.3;
 const GUESSES = 160;
 
 /** The best spot of each field: where the light changes most in every direction. */
@@ -50,17 +51,29 @@ export function spotsOf({ width, height, data }) {
 	return out;
 }
 
-/** The light at a place between the points. */
-function look({ width, height, data }, x, y) {
-	const [ix, iy] = [Math.max(0, Math.min(width - 2, Math.floor(x))), Math.max(0, Math.min(height - 2, Math.floor(y)))];
-	const [fx, fy] = [Math.max(0, Math.min(1, x - ix)), Math.max(0, Math.min(1, y - iy))];
-	const i = iy * width + ix;
-	const top = data[i] + (data[i + 1] - data[i]) * fx;
-	return top + (data[i + width] + (data[i + width + 1] - data[i + width]) * fx - top) * fy;
+const SIDE = 2 * AROUND + 1;
+
+/** The light of a square of `side` points around a place between the points, into `out`. Past the edge the last points go on. */
+function square({ width, height, data }, x, y, side, out) {
+	const half = (side - 1) / 2;
+	const [left, top] = [Math.floor(x) - half, Math.floor(y) - half];
+	const [fx, fy] = [x - Math.floor(x), y - Math.floor(y)];
+	const [a, b, c, d] = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy];
+	if (left >= 0 && top >= 0 && left + side < width && top + side < height) {
+		for (let v = 0, i = 0; v < side; v++) for (let u = 0, k = (top + v) * width + left; u < side; u++, i++, k++) out[i] = a * data[k] + b * data[k + 1] + c * data[k + width] + d * data[k + width + 1];
+		return;
+	}
+	const col = (at) => Math.max(0, Math.min(width - 1, at));
+	const row = (at) => Math.max(0, Math.min(height - 1, at)) * width;
+	for (let v = 0, i = 0; v < side; v++)
+		for (let u = 0; u < side; u++, i++) {
+			const [x0, x1, y0, y1] = [col(left + u), col(left + u + 1), row(top + v), row(top + v + 1)];
+			out[i] = a * data[y0 + x0] + b * data[y0 + x1] + c * data[y1 + x0] + d * data[y1 + x1];
+		}
 }
 
-const SIDE = 2 * AROUND + 1;
-const [WAS, RISE_X, RISE_Y] = [0, 0, 0].map(() => new Float32Array(SIDE * SIDE));
+const WIDE = new Float32Array((SIDE + 2) ** 2);
+const [WAS, NOW, RISE_X, RISE_Y] = [0, 0, 0, 0].map(() => new Float32Array(SIDE * SIDE));
 
 /** Where a spot of one picture is in the next one, from a guess on: its place, or null when it is not found. */
 function moved(before, after, [x, y], [gx, gy]) {
@@ -68,13 +81,14 @@ function moved(before, after, [x, y], [gx, gy]) {
 	for (let level = before.length - 1; level >= 0; level--) {
 		const [from, to, shrink] = [before[level], after[level], 2 ** level];
 		const [px, py] = [(x + 0.5) / shrink - 0.5, (y + 0.5) / shrink - 0.5];
+		square(from, px, py, SIDE + 2, WIDE);
 		let [xx, yy, xy, mean] = [0, 0, 0, 0];
-		for (let v = -AROUND, i = 0; v <= AROUND; v++)
-			for (let u = -AROUND; u <= AROUND; u++, i++) {
-				WAS[i] = look(from, px + u, py + v);
-				mean += WAS[i];
-				RISE_X[i] = (look(from, px + u + 1, py + v) - look(from, px + u - 1, py + v)) / 2;
-				RISE_Y[i] = (look(from, px + u, py + v + 1) - look(from, px + u, py + v - 1)) / 2;
+		for (let v = 0, i = 0; v < SIDE; v++)
+			for (let u = 0, k = (v + 1) * (SIDE + 2) + 1; u < SIDE; u++, i++, k++) {
+				WAS[i] = WIDE[k];
+				mean += WIDE[k];
+				RISE_X[i] = (WIDE[k + 1] - WIDE[k - 1]) / 2;
+				RISE_Y[i] = (WIDE[k + SIDE + 2] - WIDE[k - SIDE - 2]) / 2;
 				xx += RISE_X[i] * RISE_X[i];
 				yy += RISE_Y[i] * RISE_Y[i];
 				xy += RISE_X[i] * RISE_Y[i];
@@ -89,18 +103,18 @@ function moved(before, after, [x, y], [gx, gy]) {
 		for (let round = 0; round < 10; round++) {
 			const [qx, qy] = [px + dx / shrink, py + dy / shrink];
 			if (qx < 0 || qy < 0 || qx > to.width - 1 || qy > to.height - 1) return null;
+			square(to, qx, qy, SIDE, NOW);
 			let now = 0;
-			for (let v = -AROUND; v <= AROUND; v++) for (let u = -AROUND; u <= AROUND; u++) now += look(to, qx + u, qy + v);
+			for (let i = 0; i < NOW.length; i++) now += NOW[i];
 			// Somebody turned the light up a little: only the pattern counts.
-			const lighter = now / WAS.length - mean;
+			const lighter = now / NOW.length - mean;
 			let [bx, by, off] = [0, 0, 0];
-			for (let v = -AROUND, i = 0; v <= AROUND; v++)
-				for (let u = -AROUND; u <= AROUND; u++, i++) {
-					const d = WAS[i] - look(to, qx + u, qy + v) + lighter;
-					bx += d * RISE_X[i];
-					by += d * RISE_Y[i];
-					off += Math.abs(d);
-				}
+			for (let i = 0; i < NOW.length; i++) {
+				const d = WAS[i] - NOW[i] + lighter;
+				bx += d * RISE_X[i];
+				by += d * RISE_Y[i];
+				off += Math.abs(d);
+			}
 			const [sx, sy] = [(yy * bx - xy * by) / whole, (xx * by - xy * bx) / whole];
 			dx += sx * shrink;
 			dy += sy * shrink;
@@ -150,7 +164,11 @@ export function agreed(pairs) {
 		const one = fitted([pairs[i], pairs[k]], [1, 1]);
 		if (!one || Math.abs(Math.hypot(one[2], one[3]) - 1) > 0.25) continue;
 		let sum = 0;
-		for (const pair of pairs) sum += Math.max(0, 1 - offOf(one, pair) / OFF);
+		for (const pair of pairs) {
+			// Close counts twice: somebody who goes nearly the way of the camera is not taken for it.
+			const off = offOf(one, pair);
+			sum += Math.max(0, 1 - off / OFF) + Math.max(0, 1 - off / CLOSE);
+		}
 		if (sum > most) [move, most] = [one, sum];
 	}
 	if (!move) return { move: [0, 0, 1, 0], share: 0 };
@@ -159,8 +177,8 @@ export function agreed(pairs) {
 		const offs = pairs.map((pair) => offOf(move, pair));
 		const near = offs.filter((off) => off < limit).sort((a, b) => a - b);
 		if (near.length < 4) break;
-		// Twice as far off as is usual is far; a spot is never better than a fiftieth of a point.
-		limit = Math.min(OFF, Math.max(0.05, 4 * near[near.length >> 1]));
+		// Some times as far off as is usual is far; a spot is never better than a fiftieth of a point.
+		limit = Math.min(OFF, Math.max(0.05, 3.5 * near[near.length >> 1]));
 		move = fitted(pairs, offs.map((off) => (off < limit ? (1 - (off / limit) ** 2) ** 2 : 0))) ?? move;
 	}
 	return { move, share: pairs.filter((pair) => offOf(move, pair) < OFF / 2).length / pairs.length };

@@ -121,15 +121,15 @@ export const followed = {
 		way: (i) => ({ x: -120 + 2.6 * i, y: 30 * Math.sin(i / 9), size: 1, turn: 0, seen: true }),
 		scene(i, at) {
 			const light = over(sign(board, 60, 60, at), wall);
-			const [times, add] = [0.65 + 0.3 * Math.cos((i - 45) / 14), 30 - 30 * Math.cos((i - 45) / 14)];
+			const [times, add] = [0.7 + 0.25 * Math.cos((i - 45) / 14), 30 - 30 * Math.cos((i - 45) / 14)];
 			return (x, y) => light(x, y) * times + add;
 		},
-		noise: 8,
+		noise: 6,
 	},
 	"behind a post for a second, and it goes on there": {
 		count: 120,
 		pick: { i: 5, box: [50, 50] },
-		way: (i) => ({ x: -230 + 3.9 * i, y: 20 * Math.sin(i / 12), size: 1, turn: 0, seen: Math.abs(-230 + 3.9 * i) > 50 + 25, hidden: Math.abs(-230 + 3.9 * i) < 50 }),
+		way: (i) => ({ x: -230 + 3.9 * i, y: 20 * Math.sin(i / 12), size: 1, turn: 0, seen: Math.abs(-230 + 3.9 * i) > 50 + 25, hidden: Math.abs(-230 + 3.9 * i) < 30 }),
 		scene(i, at) {
 			return over((x) => (Math.abs(x) < 50 ? 90 : null), sign(board, 50, 50, at), wall);
 		},
@@ -170,6 +170,9 @@ export const followed = {
 	},
 };
 
+/** Light as in another place: brighter or darker, softer or harder. */
+const lit = (light, times, add) => (x, y) => add + times * light(x, y);
+
 /** The camera of the films that shake: a hand's slow way with a tremble on it. */
 const held = (i, much = 1) => ({
 	x: much * (14 * Math.sin(i / 11) + 4 * Math.sin(i * 0.9 + 1) + 1.5 * Math.sin(i * 2.1)),
@@ -189,7 +192,8 @@ export const shaken = {
 	},
 	"it swings fast, turns and comes nearer": { count: 60, at: (i) => ({ x: 14 * i - 400, y: 60 * Math.sin(i / 15), turn: 0.5 * i, size: 1 + i / 150 }), scene: (i, at) => seenFrom(wall, at), noise: 4 },
 	"a camera that stands still": { count: 45, at: () => ({ x: 0, y: 0, turn: 0, size: 1 }), scene: (i, at) => seenFrom(wall, at), noise: 6 },
-	"a dark, plain room": { count: 45, at: (i) => held(i, 0.6), scene: (i, at) => (x, y) => 18 + 0.12 * seenFrom(wall, at)(x, y), noise: 2 },
+	"a dark room": { count: 45, at: (i) => held(i, 0.6), scene: (i, at) => lit(seenFrom(wall, at), 0.25, 12), noise: 1.5 },
+	"nothing but grey and noise": { count: 20, isPlain: true, at: () => ({ x: 0, y: 0, turn: 0, size: 1 }), scene: () => () => 60, noise: 2 },
 };
 
 /** How a picture with the world at `b` moved since the one with it at `a`, about its middle, in points, degrees and times. */
@@ -201,8 +205,6 @@ export function between(a, b) {
 }
 
 const worlds = [21, 52, 83, 94, 135].map((seed, i) => pattern(seed, [1.4, 0.8, 2.2, 1, 1.7][i]));
-/** Light as in another place: brighter or darker, softer or harder. */
-const lit = (light, times, add) => (x, y) => add + times * light(x, y);
 const share = (i, from, to) => Math.max(0, Math.min(1, (i - from) / (to - from)));
 
 /** One film with everything that happens in films. `cuts` and `slow` are the pictures at which another scene begins, or is half there. */

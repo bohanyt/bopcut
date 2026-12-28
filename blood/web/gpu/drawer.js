@@ -66,7 +66,7 @@ export class Drawer {
 	#keptBytes = 0;
 	#last = null;
 	#target = { view: null, format: COLOR };
-	#env = { width: 0, height: 0, unit: 1, scale: 1, seconds: 0, open: false, short: 0, tables: null };
+	#env = { width: 0, height: 0, unit: 1, scale: 1, seconds: 0, open: false, short: 0, tables: null, part: WHOLE, room: 0, texel: [1, 1] };
 	#drawn = [null, null, null];
 	#color = new Float32Array(4);
 	#scratch = new Uint8Array(0);
@@ -467,6 +467,11 @@ export class Drawer {
 		env.height = lh;
 		// How large the layer is beside the canvas: a blur is that much narrower.
 		env.scale = Math.sqrt((fullW * fullH) / (w * h));
+		// Which part of the file's picture the layer shows, and how large one pixel of the file is on it.
+		env.part = source.part ?? crop;
+		env.room = 0;
+		env.texel[0] = entry && !source.color ? Math.max(1, lw / (entry.width * crop[2])) : 1;
+		env.texel[1] = entry && !source.color ? Math.max(1, lh / (entry.height * crop[3])) : 1;
 		let active = 0;
 		let room = 0;
 		if (effects)
@@ -497,6 +502,7 @@ export class Drawer {
 		}
 		env.width = pw;
 		env.height = ph;
+		env.room = room;
 		if (effects)
 			for (const e of effects) {
 				const fx = EFFECTS[e.kind];

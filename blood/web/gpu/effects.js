@@ -150,6 +150,31 @@ fn feathered(d: f32, width: f32) -> f32 { return 1 - smoothstep(-0.5 * width, 0.
 	let block = floor((in.uv - 0.5) / P.v[0].xy) + P.v[0].zw / 2;
 	return textureSampleLevel(A, exact, (block + 0.5) / P.v[0].zw, 0);
 }
+/// A box is filled from what lies around it. v0: the box, v1: where its left, right, top and bottom are read, both as
+/// shares of the picture; v2.xy: the size of the picture in pixels.
+@fragment fn erase_around(in: Corner) -> @location(0) vec4f {
+	let here = textureSampleLevel(A, soft, in.uv, 0);
+	let box = P.v[0];
+	if (in.uv.x < box.x || in.uv.y < box.y || in.uv.x > box.z || in.uv.y > box.w) { return here; }
+	let from = P.v[1];
+	var places = array<vec2f, 4>(vec2f(from.x, in.uv.y), vec2f(from.y, in.uv.y), vec2f(in.uv.x, from.z), vec2f(in.uv.x, from.w));
+	var sum = vec4f(0);
+	for (var i = 0; i < 4; i++) {
+		let at = places[i];
+		// The nearer a side is, the more it counts; one that is outside of the picture doesn't.
+		sum += textureSampleLevel(A, soft, at, 0) * inside(at) / max(length((at - in.uv) * P.v[2].xy), 0.5);
+	}
+	if (sum.a <= 0) { return here; }
+	return multiplied(straight(sum), here.a);
+}
+/// The box v0 of A, shares of the picture, is filled with B, a picture of the box alone. It is as see-through as before.
+@fragment fn erase_fill(in: Corner) -> @location(0) vec4f {
+	let here = textureSampleLevel(A, soft, in.uv, 0);
+	let at = (in.uv - P.v[0].xy) / (P.v[0].zw - P.v[0].xy);
+	let fill = textureSampleLevel(B, soft, at, 0);
+	if (inside(at) == 0 || fill.a <= 0) { return here; }
+	return multiplied(straight(fill), here.a);
+}
 /// v0: the side that is kept (0 left, 1 right, 2 top, 3 bottom, 4 the top left quarter); where the mirror is.
 @fragment fn mirror(in: Corner) -> @location(0) vec4f {
 	var uv = in.uv;
@@ -458,6 +483,42 @@ export const EFFECTS = {
 			return out;
 		},
 	},
+	erase: {
+		/** Nothing of the box lies in the picture. */
+		rest: (s, env) => boxOf(s, env.part, 1, 1).some((side, i) => (i < 2 ? !(side < 1) : !(side > 0))) || !(s.width > 0 && s.height > 0),
+		run(stage, input, s, env) {
+			// The box in pixels, whole ones: its edge is hard. The layer may have room around it.
+			const { room, width, height } = env;
+			const [w, h] = [width - 2 * room, height - 2 * room];
+			const whole = boxOf(s, env.part, w, h).map((side) => room + Math.round(side));
+			const [left, top] = whole;
+			const right = Math.max(left + 1, whole[2]);
+			const bottom = Math.max(top + 1, whole[3]);
+			const box = () => stage.set(0, left / width, top / height, right / width, bottom / height);
+			if (s.fill !== "blur" && s.fill !== "pixelate") {
+				box();
+				// Two pixels of the file off the edge, in the middle of the second one. Outside of the layer nothing is read.
+				const [dx, dy] = env.texel.map((size) => 1.5 * size);
+				const side = (at, low, high, all) => (at > low && at < high ? at / all : -1);
+				stage.set(1, side(left - dx, room, room + w, width), side(right + dx, room, room + w, width), side(top - dy, room, room + h, height), side(bottom + dy, room, room + h, height));
+				stage.set(2, width, height);
+				return stage.to(E.erase_around, width, height, input);
+			}
+			// The box alone, see-through where it lies outside: that counts for nothing in a mean.
+			const most = 4096;
+			const cut = [right - left, bottom - top].map((side) => Math.min(most, side));
+			stage.set(0, (right - left) / width, (bottom - top) / height, left / width, top / height);
+			stage.set(1, 0, 1, 1);
+			const alone = stage.to(E.copy, cut[0], cut[1], input);
+			const quarter = Math.max(1, Math.min(...cut) / 4);
+			const fill = s.fill === "blur" ? blurred(stage, alone, quarter, true) : EFFECTS.pixelate.run(stage, alone, { size: quarter }, { width: cut[0], height: cut[1], unit: 1 });
+			stage.give(alone);
+			box();
+			const out = stage.to(E.erase_fill, width, height, input, fill);
+			stage.give(fill);
+			return out;
+		},
+	},
 	mirror: {
 		rest: () => false,
 		run(stage, input, s, env) {
@@ -501,6 +562,16 @@ export const EFFECTS = {
 		},
 	},
 };
+
+/**
+ * The sides of a box in a layer of `w` by `h`: left, top, right, bottom. Its settings are shares of the file's whole
+ * picture, of which the layer shows `part`: x, y, width and height as shares.
+ */
+function boxOf(s, part, w, h) {
+	const [x, y] = [(s.x - part[0]) / part[2], (s.y - part[1]) / part[3]];
+	const [dx, dy] = [s.width / part[2] / 2, s.height / part[3] / 2];
+	return [(x - dx) * w, (y - dy) * h, (x + dx) * w, (y + dy) * h];
+}
 
 /** How many times larger a zoom is now: it gets there slowly at both ends. */
 function zoomNow(s, seconds) {

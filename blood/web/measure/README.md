@@ -1,0 +1,57 @@
+# measure: what the pictures of a file say
+
+Scene changes, the way of a point or a box, the shake of the camera. Each is a function that works in a worker of its own, beside the page. All of it is arithmetic of our own on small grey pictures: nothing is downloaded, and no graphics card is needed.
+
+```js
+import { findCuts, follow, measureShake, pathOf } from "./measure/measure.js";
+
+const stop = new AbortController();
+const more = { progress: (share) => …, signal: stop.signal };
+
+const { cuts } = await findCuts("/media/PROJECT/ID", { from, to, ...more });
+const way = await follow("/media/PROJECT/ID", { at: 5, x: 0.4, y: 0.2, width: 0.1, height: 0.2, from: 3, to: 9.5, ...more });
+const { steps } = await measureShake("/media/PROJECT/ID", { from, to, ...more });
+```
+
+- **Times** are seconds of the file. **Places** are shares of its upright picture, 0 to 1 from the top left. **Turns** are degrees clockwise. `sure` goes from 0 to 1.
+- `from` and `to` are the part to look at, else the whole file. `progress(share)` is told at most ten times a second. `signal` ends it at once, and the call fails with the signal's reason. What cannot be done fails with a sentence for a person.
+- The page needs `mediabunny` in its import map, as for [`web/sources`](../sources/README.md), and the file a route with ranges.
+
+## Scene changes
+
+`{ cuts: [{ time, sure, lasts }] }`. `time` is the first picture of the new scene. One scene that becomes another little by little, or goes through black, has its middle as `time`, and `lasts` is about how many seconds it takes (else 0). Only what is at least half sure is told.
+
+No scene change: a camera that swings, somebody who runs through, a flash of up to a third of a second, a lamp that goes on, a tremble.
+
+## Following
+
+`{ points: [{ time, x, y, width, height, size, turn, sure, seen }], lost: [[from, to], …] }`
+
+- `at` is the moment of the pick, `x` and `y` the thing, `width` and `height` a box with that place in its middle. Without a box it takes what is around the point: a tenth of the picture, more where that is plain.
+- It goes both ways from the pick, with up to 30 looks a second. `size` is 1 and `turn` 0 at the pick; `width` and `height` are the box at that moment, only when there was one.
+- **Where it is not seen** a point is `{ time, seen: false, sure: 0 }`, and `lost` has the stretch, up to the moment it is seen again. It goes on looking, in the whole picture, and goes on when the thing is back. Of a thing that is partly hidden the rest says where it is; its size and turn stay then. At the edge of the picture it is seen as long as about half of it is in.
+- It compares with the look at the pick, so it does not slide off little by little. When the look changes slowly (somebody turns, a sign lights up) later looks are remembered, too.
+- A plain place is refused: there is nothing to hold on to.
+- `pathOf(answer)` makes the short rows that [`place.follow`](../../place/README.md) takes back as `path`: `[time, x, y, size, turn]`, or `[time]` where it is not seen.
+
+What it cannot do: tell two things apart that look the same, follow what looks quite different within a few pictures, or lean with a surface that turns away. **Faces** are followed as any other thing; finding a face by itself, or knowing it from the side, needs a trained model and is left out.
+
+## The shake
+
+`{ steps: [{ time, x, y, turn, scale, sure }] }`, one for each picture: how it moved since the one before, about the middle of the picture. `x` is a share of its width, `y` of its height, `scale` is 1 for as near as before. The first is no move. Somebody who walks by does not count, as long as most of the picture is the place. At a scene change, and where the picture is plain, `sure` is 0 and the step is no move.
+
+To steady a clip: add up the steps to the way of the camera, smooth that way, and draw each picture moved by the difference.
+
+## How exact
+
+Checked by [`blood/check/measure`](../../check/measure) on made-up films of 640 by 360 whose true ways are known, with noise, written as files and read again (workflow `blood-measure`). The largest errors, in points of those films:
+
+ERRORS
+
+| file | holds |
+|---|---|
+| `measure.js` | the calls of a page |
+| `worker.js` | reads the frames, and goes both ways from a pick |
+| `small.js` | a frame as a small grey picture |
+| `match.js` | finds a patch of one picture in another |
+| `follow.js`, `shake.js`, `cuts.js` | the three kinds of measuring |

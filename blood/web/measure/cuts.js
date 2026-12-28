@@ -158,14 +158,14 @@ export class Cuts {
 		const [calmA, a, middle, b, calmB] = [2, 1.5, 1, 0.5, 0].map(at);
 		if (!calmA || !calmB || !a || !b || !middle) return;
 		const whole = differ(a.picture, b.picture);
-		if (whole < 2 * LEAST) return;
+		if (whole < 1.2 * LEAST) return;
 		const [still, rest] = [differ(calmA.picture, a.picture), differ(b.picture, calmB.picture)];
 		if (Math.max(still, rest) > 0.35 * whole) return;
 		const off = unblended(a.picture, middle.picture, b.picture);
 		if (off > BLEND) return;
 		// At once is not slowly.
 		if (this.#seen.some((one) => one.time > a.time && one.time <= b.time && one.step > 0.5 * whole)) return;
-		this.#slow.push({ time: middle.time, sure: 0.9 * (1 - off / BLEND / 2) * Math.min(1, whole / (4 * LEAST)), lasts: b.time - a.time });
+		this.#slow.push({ time: middle.time, sure: 0.9 * (1 - off / BLEND / 2) * Math.min(1, 0.4 + whole / (4 * LEAST)), lasts: b.time - a.time });
 	}
 
 	/** Those nothing can be added to any more, in their order. Looks that found the same slow change are one. */

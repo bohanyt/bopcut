@@ -100,7 +100,7 @@ try {
 			const made = await ask("measure", { kind: "shake", name });
 			if (made.error) throw Error(made.error);
 			const errors = shakeErrors(film, made.answer.steps);
-			t.check(made.answer.steps.length === film.count && LIMITS.shake(errors), `the shake, ${what}`, `${shakeText(errors)}; ${speed(made, film.count)}`);
+			t.check(made.answer.steps.length === film.count && LIMITS.shakeFile(errors), `the shake, ${what}`, `${shakeText(errors)}; ${speed(made, film.count)}`);
 		});
 
 	await part("scene changes", async () => {

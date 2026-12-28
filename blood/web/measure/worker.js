@@ -55,7 +55,7 @@ class Film {
 
 	async *frames(from, to, small, looks = LOOKS) {
 		let last = -Infinity;
-		for await (const sample of this.sink.samples(from, to)) {
+		for await (const sample of this.sink.samples(from, to + 2 * SOON)) {
 			try {
 				const time = sample.timestamp;
 				if (time > to + SOON) return;

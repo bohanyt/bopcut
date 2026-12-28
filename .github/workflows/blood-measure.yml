@@ -36,7 +36,7 @@ jobs:
 
       - name: The arithmetic
         if: matrix.part != 'files'
-        run: node arithmetic-run.mjs ${{ matrix.part }}
+        run: TELL=1 node arithmetic-run.mjs ${{ matrix.part }}
 
       - name: Install the browser driver, the file reader and what makes the films
         if: matrix.part == 'files'
