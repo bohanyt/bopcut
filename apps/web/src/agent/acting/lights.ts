@@ -24,7 +24,7 @@ export const LIGHT_NAMES = Object.keys(LIGHTS) as LightName[];
 /** A light with colors of one's own: the lamps of `like` stand where they stand, in these colors. */
 export type OwnLight = { like: LightName; key?: string; edge?: string; around?: string; sky?: SkyName; strength?: number };
 const OWN = ["like", "key", "edge", "around", "sky", "strength"] as const, COLOR = /^#[0-9a-f]{6}$/i, LIGHT_NAME = /^[a-z][a-z0-9-]{0,31}$/;
-const EXAMPLE = '{"like": "night", "key": "#ffb066", "edge": "#2fc9ff", "around": "#333a66"}';
+const EXAMPLE = '{"like": "night", "key": "#ffb066", "edge": "#2fc9ff", "around": "#6a74b8"}';
 const isRaw = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 
 /** A light of one's own as it was written, or what is wrong with it. `label`: where it is in what was sent. */

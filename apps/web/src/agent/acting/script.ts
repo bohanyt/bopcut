@@ -6,7 +6,7 @@ import { PLACE_NAMES, type PlaceName, type Setting, type SkyName, placeOf } from
 import { handleIn } from "@/model3d/closing";
 import { PROPS, type PropName, propSpace, solidsIn } from "@/model3d/blocky-props";
 import { lookProblems } from "@/model3d/draw-skin";
-import { JOINT_NAMES, type OwnCharacter } from "@/model3d/own-character";
+import { JOINT_NAMES, NECK, type OwnCharacter } from "@/model3d/own-character";
 import { FRONT_NAMES, type GripName, GRIPS, type HeldHow, type OwnThing } from "@/model3d/own-thing";
 import { CANVAS_UNITS } from "@/space3d/units";
 import type { AgentElement } from "../elements";
@@ -779,11 +779,12 @@ export function buildAnimation(animation: Animation, { canvas, assets, id, start
 			if (action.do !== "hit" || !action.at || !("who" in action.at) || !(action.text || action.sound)) return;
 			const lands = hitLands(action.from), left = length - lands, them = stage.get(action.at.who);
 			if (!them || left < 2 / RATE) return;
-			const stands = them.body.placeAt(lands), over: Vec3 = [stands.x, (them.body.start.y ?? 0) + 1.6 + 0.9 * them.head, stands.z + 0.35], [x, y, z] = ground ? inThere(ground.where, over) : over;
+			// Just over their head, small enough to be in the picture of a shot of the two.
+			const stands = them.body.placeAt(lands), over: Vec3 = [stands.x, (them.body.start.y ?? 0) + (assets.character(action.at.who).own?.neck ?? NECK) + 0.5 * them.head + 0.2, stands.z + 0.35], [x, y, z] = ground ? inThere(ground.where, over) : over;
 			const hit = `${ground ? heldBy(id, action.who) : `${key}-`}hit-${n + 1}`, seconds = action.sound ? assets.sound?.(action.sound) : undefined;
 			if (action.text) hits.push(track({
 				agent_id: hit, name: action.text, text: action.text, start: lands, duration: Math.min(HIT_READ, left),
-				params: { fontFamily: "Montserrat", fontWeight: "bold", fontSize: Math.round(((0.5 * px * 90) / canvas.height) * 100) / 100, color: "#ffffff", "stroke.inner.color": "#000000", "stroke.inner.width": 0.09, "stroke.outer.color": "#c8281e", "stroke.outer.width": 0.22, "transform.positionX": Math.round(x * px), "transform.positionY": Math.round(-y * px), "transform.positionZ": Math.round(z * px), "transform.faceCamera": true, "transform.castShadow": false },
+				params: { fontFamily: "Montserrat", fontWeight: "bold", fontSize: Math.round(((0.3 * px * 90) / canvas.height) * 100) / 100, color: "#ffffff", "stroke.inner.color": "#000000", "stroke.inner.width": 0.09, "stroke.outer.color": "#c8281e", "stroke.outer.width": 0.22, "transform.positionX": Math.round(x * px), "transform.positionY": Math.round(-y * px), "transform.positionZ": Math.round(z * px), "transform.faceCamera": true, "transform.castShadow": false },
 				// Large as it lands, and its own size when everybody moves again.
 				keyframes: (["transform.scaleX", "transform.scaleY"] as const).flatMap((path) => [{ path, time: 0, value: 1.5, easing: "linear" as const }, { path, time: 2 / RATE, value: 1 }]),
 			}, `Hit ${n + 1}`));

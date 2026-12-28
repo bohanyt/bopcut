@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { CANVAS_UNITS } from "@/space3d/units";
 import type { AgentElement } from "../elements";
 import { RATE } from "./body";
 import { buildAnimation, readAnimation } from "./script";
@@ -58,6 +59,8 @@ test("what is read and what is heard start on the frame the hit lands on", () =>
 	// Over the one who is hit, not over the one who hits.
 	const [ann, dad] = ["Ann", "Dad"].map((name) => made.find((clip) => clip.name === name)!), x = Number(word.params!["transform.positionX"]);
 	expect(Math.abs(x - valueAt(dad, "transform.positionX", LANDS))).toBeLessThan(Math.abs(x - valueAt(ann, "transform.positionX", LANDS)));
+	// Just over his head, which ends 2 up: near enough to be in the picture of a shot of the two.
+	expect(-Number(word.params!["transform.positionY"]) / (canvas.height / CANVAS_UNITS)).toBeCloseTo(2.2, 1);
 	// Without them a hit is the movement alone; a sound that cannot be read is left out.
 	expect(clips([{ who: "Ann", do: "hit", at: "Dad", when: LANDS }]).filter((clip) => clip.text !== undefined || (typeof clip.asset === "object" && clip.asset.type === "audio"))).toEqual([]);
 	expect(clips([{ who: "Ann", do: "hit", at: "Dad", when: LANDS, sound: "missing.wav" }]).some((clip) => typeof clip.asset === "object" && clip.asset.type === "audio")).toBe(false);

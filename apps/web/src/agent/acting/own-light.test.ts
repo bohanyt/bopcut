@@ -11,7 +11,7 @@ const canvas = { width: 1920, height: 1080 };
 const skies: string[] = [];
 const assets = { character: (name: string) => ({ mediaId: name }), place: (name: string) => ({ mediaId: name }), sky: (name: string) => { skies.push(name); return { mediaId: name }; } };
 const lines = [{ who: "Ann", says: "here we are", from: 0.6, to: 1.6 }];
-const ALLEY = { name: "alley", like: "night", key: "#FFB066", edge: "#2fc9ff", around: "#333a66" };
+const ALLEY = { name: "alley", like: "night", key: "#FFB066", edge: "#2fc9ff", around: "#6a74b8" };
 const read = (light: unknown, lights?: Record<string, never> | ReturnType<typeof readLights>["lights"]) => readAnimation({ lines, scenes: [{ place: "yard", light, cast: [{ who: "Ann", at: "middle" }] }] } as never, ["Ann"], { heard: null, length: 3, ...(lights && { lights }) });
 const lamps = (light: unknown, lights?: ReturnType<typeof readLights>["lights"]) => {
 	const { animation, problems } = read(light, lights);
@@ -29,7 +29,7 @@ test("a light of one's own has the lamps of the light it is like, in its colors"
 	const made = lamps("alley", lights), night = lamps("night");
 	// The moon in the key's color, a lamp from the other side that night does not have, and the even light: three, where night has two.
 	expect(colors(night)).toEqual(["Moon #9db3ff 1.7", "Around #97a6e6 0.85"]);
-	expect(colors(made)).toEqual(["Moon #ffb066 1.7", "Edge #2fc9ff 1.4", "Around #333a66 0.85"]);
+	expect(colors(made)).toEqual(["Moon #ffb066 1.7", "Edge #2fc9ff 1.4", "Around #6a74b8 0.85"]);
 	// The key stands where the moon stands and casts the shadow; the edge is across from it, lower and behind.
 	expect(made[0].params).toEqual(night[0].params);
 	expect(made[0].graphic!.params!.lightShadow).toBe(true);
@@ -60,7 +60,7 @@ test("a light written out in the scene is the same as one by its name, and a bui
 });
 
 test("what is wrong with a light says where it is and what to send", () => {
-	expect(readLights({}).problems).toEqual(['lights: a list of lights of your own, each with a name: [{"name": "alley", "like": "night", "key": "#ffb066", "edge": "#2fc9ff", "around": "#333a66"}]']);
+	expect(readLights({}).problems).toEqual(['lights: a list of lights of your own, each with a name: [{"name": "alley", "like": "night", "key": "#ffb066", "edge": "#2fc9ff", "around": "#6a74b8"}]']);
 	expect(readLights([{ name: "Alley 1", like: "night", key: "#ffffff" }]).problems).toEqual(["lights[0].name: small letters, digits and -, such as alley"]);
 	expect(readLights([{ name: "night", key: "#ffffff" }]).problems).toEqual(["lights[0].name: night is there already as a light. Take another name"]);
 	expect(readLights([ALLEY, ALLEY]).problems).toEqual(["lights[1].name: alley is in lights twice"]);
@@ -84,14 +84,14 @@ test("a light given once is kept under its name, and is there the next time with
 	expect(await first.keep()).toEqual(["alley is kept: from now on a scene asks for it by name with light, in any project, without lights."]);
 	// The next animation gives no lights and asks for it by name.
 	const next = await lightsFor(undefined, folder);
-	expect(next.lights).toEqual({ alley: { like: "night", key: "#ffb066", edge: "#2fc9ff", around: "#333a66" } });
+	expect(next.lights).toEqual({ alley: { like: "night", key: "#ffb066", edge: "#2fc9ff", around: "#6a74b8" } });
 	expect(await next.keep()).toEqual([]);
-	expect(colors(lamps("alley", next.lights))).toEqual(["Moon #ffb066 1.7", "Edge #2fc9ff 1.4", "Around #333a66 0.85"]);
+	expect(colors(lamps("alley", next.lights))).toEqual(["Moon #ffb066 1.7", "Edge #2fc9ff 1.4", "Around #6a74b8 0.85"]);
 	// Given again as it is, nothing is written; given with another color, the name has the new one, and the other lights stay.
 	expect(await (await lightsFor([ALLEY], folder)).keep()).toEqual([]);
 	const changed = await lightsFor([{ ...ALLEY, key: "#ff0000" }, { name: "office", like: "room", strength: 0.6 }], folder);
 	expect(await changed.keep()).toEqual(["alley, office are kept: from now on a scene asks for them by name with light, in any project, without lights."]);
-	expect(await keptLights(folder)).toEqual({ alley: { like: "night", key: "#ff0000", edge: "#2fc9ff", around: "#333a66" }, office: { like: "room", strength: 0.6 } });
+	expect(await keptLights(folder)).toEqual({ alley: { like: "night", key: "#ff0000", edge: "#2fc9ff", around: "#6a74b8" }, office: { like: "room", strength: 0.6 } });
 });
 
 test("a kept file that is broken, or a light in it that is, is left out instead of stopping the animation", async () => {
