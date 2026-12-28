@@ -55,11 +55,17 @@ pub enum Refusal {
     TrackLocked
     /// A clip that would have to make way is locked.
     LockedInTheWay
+    /// This clip would have to be cut.
+    ClipLocked { clip: str, name: str }
     WrongTrack { clip: str, track: str }
     NoRoom
     MainStays
     /// The part to cut out or the span to play is less than a frame.
     TooShort
+    /// No clip plays in the part to cut out, or after it.
+    NothingThere
+    /// A span is cut out of the timeline that a compound clip is on, not inside it.
+    InsideCompound
     /// The new speed makes the clip longer than the room it has.
     SpeedNeedsRoom
     SpeedMeetsLocked
@@ -111,10 +117,13 @@ pub fn Refusal.message(r: Refusal) -> str {
         .Locked => "This is locked. Unlock it first.",
         .TrackLocked => "This track is locked. Unlock it first.",
         .LockedInTheWay => "A locked clip is in the way. Unlock it first.",
+        .ClipLocked { clip, name } => "\"${if name.is_empty() { clip } else { name }}\" is locked. Unlock it first.",
         .WrongTrack { clip, track } => "A clip of the kind \"$clip\" can't be on a track of the kind \"$track\".",
         .NoRoom => "There is no room: another clip is there.",
         .MainStays => "The main track can't be moved or removed.",
         .TooShort => "This is shorter than a frame.",
+        .NothingThere => "There is nothing to cut out there.",
+        .InsideCompound => "Open the timeline the compound clip is on to cut out a part.",
         .SpeedNeedsRoom => "This speed would overlap the next clip. Turn on Ripple or make room on the track.",
         .SpeedMeetsLocked => "This speed would change or run into a locked clip. Unlock it or make room on the track.",
         .HeldByAnother => "The gap stays: the clip after it goes with another clip.",
