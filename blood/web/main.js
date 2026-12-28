@@ -30,11 +30,13 @@ import {
 	sharedSeat,
 } from "./projects.js";
 import { scrollQuick } from "./quick.js";
+import { triesWith } from "./tried.js";
 import { tellFiles } from "./wants.js";
 
 const surface = document.getElementById("surface");
 const player = addPreview(surface);
 offerSaves();
+triesWith(player);
 tellFiles();
 fillNeeds();
 keepFound();

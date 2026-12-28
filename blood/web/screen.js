@@ -207,7 +207,11 @@ export class Screen {
 		return this.#show?.textSizes(clips) ?? {};
 	}
 
-	/** The picture that is shown now, as large as asked. For the checks: a screenshot has none of a software card. */
+	get draws() {
+		return !!this.#show;
+	}
+
+	/** The picture that is shown now or that of another film, as large as asked. */
 	still(how) {
 		return this.#show.still(how);
 	}

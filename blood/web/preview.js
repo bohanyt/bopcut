@@ -53,6 +53,10 @@ export function addPreview(surface) {
 		},
 		textSizes: (clips) => view.textSizes?.(clips) ?? {},
 		still: (how) => view.still(how),
+		/** Whether `still` has something to draw with by now. */
+		get draws() {
+			return !!view.draws;
+		},
 		get picture() {
 			return view.picture;
 		},

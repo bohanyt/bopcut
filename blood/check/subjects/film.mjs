@@ -249,6 +249,33 @@ export default async function (first, check, { steps }) {
 		sameColor(await seen("cover", 0.02, 0.02), [0, 255, 0], "the frame at 3 s", 40);
 	});
 
+	await check("the tiles of the effects show what they do", async () => {
+		const before = await tab.evaluate(() => editor.projectText());
+		await page.press("Effects", "#tabs");
+		const start = Date.now();
+		await page.until(() => [...document.querySelectorAll('#bin .tile[data-key^="look:"]')].length > 3, "the tiles");
+		await page.until(() => !document.querySelector('#bin .tile[data-key="look:noir"] svg.kind'), "the picture of Noir", 40000);
+		const first = Date.now() - start;
+		const grey = await tab.evaluate(() => {
+			const { data } = document.querySelector('#bin .tile[data-key="look:noir"] canvas').getContext("2d").getImageData(10, 10, 1, 1);
+			return Math.max(data[0], data[1], data[2]) - Math.min(data[0], data[1], data[2]);
+		});
+		if (grey > 12) throw Error(`Noir has colors in it: ${grey}`);
+		await page.wait(4000);
+		const [seen, all] = await tab.evaluate(() => {
+			const tiles = [...document.querySelectorAll("#bin .tile")];
+			return [tiles.filter((one) => !one.querySelector("svg.kind")).length, tiles.length];
+		});
+		await page.look("effects");
+		await page.press("Transitions", "#tabs").catch(() => {});
+		await tab.locator('#bin .tile[data-key^="cut:"]').last().scrollIntoViewIfNeeded();
+		await page.wait(5000);
+		await page.look("transitions");
+		equal(await tab.evaluate(() => editor.projectText()), before, "the project");
+		await page.press("Media", "#tabs");
+		return `Noir after ${first} ms, ${seen} of ${all} tiles 4 s later`;
+	});
+
 	await check("a text follows a thing in the video", async () => {
 		const other = JSON.parse(JSON.stringify(TALK));
 		await steps.make(`${id}-3`, JSON.stringify(other));

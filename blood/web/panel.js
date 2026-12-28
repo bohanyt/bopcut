@@ -2,6 +2,7 @@
 // page. Every kind of part is made here once, for every feature and every editor style; how it looks is
 // in panel.css. What a person does goes back as `act({ does, key, text, held })`.
 import { curvePart } from "./curve.js";
+import { wake } from "./bridge.js";
 import { toEditor, typesIn } from "./keys.js";
 import { heard, listen } from "./listen.js";
 import { media } from "./media.js";
@@ -9,6 +10,7 @@ import { pictures } from "./draw/pictures.js";
 import { pick, showArea, stopPicking } from "./over.js";
 import { placeOf } from "./placed.js";
 import { sign } from "./signs.js";
+import { tried } from "./tried.js";
 
 /** What a dragged tile carries. */
 export const TILE = "application/x-editor-tile";
@@ -644,6 +646,13 @@ function drawSample(word, label, look) {
 /** What a file without a film strip is drawn as. */
 const DRAWINGS = { image: "image", lut: "effect", model: "model" };
 
+/** The tiles that can be seen: only those get a picture of what they do. */
+const inView = new WeakSet();
+const watcher = new IntersectionObserver((seen) => {
+	for (const { target, isIntersecting } of seen) isIntersecting ? inView.add(target) : inView.delete(target);
+	wake();
+});
+
 function tile({ key, media: id, drag }, { press }, feature) {
 	const picture = make("canvas", { width: 128, height: 72 });
 	const corner = make("span", { className: "side" });
@@ -655,6 +664,11 @@ function tile({ key, media: id, drag }, { press }, feature) {
 	/** Where the sound of the tile is, for one that can be heard. */
 	let sound = "";
 	const source = () => sound || (media.get(id)?.what === "sound" && media.get(id).url) || "";
+	const show = (found) => {
+		face.querySelector("svg.kind")?.remove();
+		picture.getContext("2d").drawImage(found, 0, 0, picture.width, picture.height);
+	};
+	if (!id && drag) watcher.observe(element);
 	const does = () => element.ariaDisabled === "true" || press(key);
 	element.addEventListener("click", (event) => {
 		// The plus, or the keyboard. A plain press only takes hold of the tile.
@@ -683,6 +697,12 @@ function tile({ key, media: id, drag }, { press }, feature) {
 			const file = media.get(id);
 			const film = file?.film;
 			if (!film?.count) {
+				const found = !id && drag && !sound && (inView.has(element) || drawn === "tried") ? tried(feature, key) : null;
+				if (found) {
+					if (drawn !== "tried") show(found);
+					drawn = "tried";
+					return;
+				}
 				const plays = source() && source() === heard();
 				const drawing = plays ? "pause" : sound ? "sound" : id ? (DRAWINGS[file?.what] ?? "sound") : "effect";
 				if (drawn !== drawing) {
@@ -700,7 +720,7 @@ function tile({ key, media: id, drag }, { press }, feature) {
 			if (!found) return;
 			// Another moment of the file stands in until the right one is there.
 			if (pictures.has(at)) drawn = `${at}`;
-			picture.getContext("2d").drawImage(found, 0, 0, picture.width, picture.height);
+			show(found);
 		},
 	};
 }

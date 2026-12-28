@@ -464,13 +464,16 @@ export function tell(news) {
 }
 
 /** Sends one `News` in the middle of another call. */
-function tellNow(news) {
+const tellNow = (news) => tellTo(wasm, handle, news);
+
+/** `own` are the exports of a window, `id` its handle. */
+function tellTo(own, id, news) {
 	const data = encoder.encode(JSON.stringify(news));
-	const at = wasm.blood_alloc(data.length, 16) >>> 0;
+	const at = own.blood_alloc(data.length, 16) >>> 0;
 	if (!at) throw Error("No room in the memory of the editor");
-	new Uint8Array(wasm.memory.buffer, at, data.length).set(data);
-	const answer = wasm.tell_surface(handle, at, data.length);
-	wasm.blood_free(at, data.length);
+	new Uint8Array(own.memory.buffer, at, data.length).set(data);
+	const answer = own.tell_surface(id, at, data.length);
+	own.blood_free(at, data.length);
 	return answer === 1;
 }
 
@@ -526,8 +529,13 @@ export function openFilm() {
  * The open scene as it is now, as a film that never changes, for an export: a window of its own with a copy of the
  * project. `list` is what the project does not know of its files. The caller closes it.
  */
-export async function frozenFilm(list) {
-	const text = projectText();
+export const frozenFilm = (list) => trialFilm(projectText(), list);
+
+/**
+ * The film of a project in a window of its own. `tell` gives that window news, `now` reads a number of its report
+ * and `text` its project.
+ */
+export async function trialFilm(text, list) {
 	const alone = await newHost();
 	const { window } = alone.module;
 	const opened = alone.open(text, { as: "alone" });
@@ -543,7 +551,19 @@ export async function frozenFilm(list) {
 	};
 	const film = filmIn(window, own, id, (call) => call(), read);
 	film.files(list);
-	return Object.assign(film, { close: () => shut(window) });
+	return Object.assign(film, {
+		now: read,
+		tell: (news) => tellTo(own, id, news),
+		text() {
+			const length = own.project_surface(id, 0, 0) >>> 0;
+			const place = own.blood_alloc(length, 16) >>> 0;
+			own.project_surface(id, place, length);
+			const words = decoder.decode(new Uint8Array(own.memory.buffer, place, length));
+			own.blood_free(place, length);
+			return words;
+		},
+		close: () => shut(window),
+	});
 }
 
 /** `ask` calls the module, `now` reads a number of its report. */

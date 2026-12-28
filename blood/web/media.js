@@ -9,6 +9,7 @@ import { filmOf } from "./film.js";
 export function addressOf(kind, name) {
 	if (kind !== "media") return kind === "sound" ? name : null;
 	const now = () => files.get(name)?.url ?? null;
+	if (lent.has(name)) return lent.get(name);
 	return now() ?? media.coming?.then(now) ?? null;
 }
 
@@ -20,10 +21,14 @@ const PICTURES = 1;
 export const PICTURE = 3;
 
 const files = new Map();
+/** Addresses of pictures a film needs that are no files of the project (tried.js). */
+export const lent = new Map();
 
 export const media = {
 	/** Goes up with every new file. */
 	changes: 0,
+	/** Goes up when the files of another project come. */
+	emptied: 0,
 	/** Files of the project that are not where they were, as `{ id, name }`. */
 	gone: [],
 	/** A promise while the list of the files is on its way. */
@@ -61,6 +66,7 @@ export const media = {
 			if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
 		}
 		files.clear();
+		media.emptied++;
 		media.gone = [];
 		media.changes++;
 	},
