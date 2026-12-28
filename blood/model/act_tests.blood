@@ -88,7 +88,11 @@ test "who only speaks acts too, on the words that are heard, and what the engine
     let lane = project.Track { id: "t-cue", kind: .Text, name: "Captions", clips: [cue] }
     let _ = try c.run("Captions", [.In { scene: "stage", edit: .InsertTrack { track: Box.new(move lane), to: project.TrackSpot { layer: .Overlay } } }], .Strict)
     let needs = send(mut c, "act", line)
-    assert needs.contains(r#""people":["ann","ben"]"#) && needs.contains(r#""words":[["but",1.5,1.7],["why",1.8,2.25]]"#)
+    assert clip(c, "cue").id == "cue"
+    assert needs.contains(r#""people":["ann","ben"]"#)
+    assert !needs.contains(r#""words":[]"#)
+    assert needs.contains(r#"["but",1.5,1.7]"#)
+    assert needs.contains(r#""words":[["but",1.5,1.7],["why",1.8,2.25]]"#)
     let done = send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"nod","when":1}],"lines":[{"who":"ben","text":"but why"}],"acted":{"ben":{"part.Head.rotationX":[[1.5,0],[1.6,8]]}},"notes":["ben has no mouth"]}"#)
     assert done.contains(r#""notes":["ben has no mouth"]"#) && done.contains("\"keyframes\":2")
     assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"nod"}],"lines":[{"who":"bob","text":"hi"}]}"#).starts_with("lines[0]: there is no \"bob\" in this scene.")

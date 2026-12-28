@@ -17,10 +17,11 @@
 .speech .quiet { color: var(--quiet); }
 .speech > .inside { flex: 1; min-height: 0; overflow: hidden auto; padding: 0 var(--edge); display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; }
 .speech > footer { flex: none; display: flex; gap: 6px; padding: 8px var(--edge); }
-.speech > footer:empty { display: none; }
+.speech > footer:empty, .speech .more:empty { display: none; }
 .speech [hidden] { display: none; }
 .speech button:not(.word) { min-height: var(--control); padding: 0 12px; border: 0; border-radius: var(--radius); background: var(--button); color: inherit; font: 500 var(--quiet-text) system-ui, sans-serif; }
-.speech header button { width: var(--control); padding: 0; background: none; font-size: 16px; }
+.speech > header button:not(.word) { width: var(--control); padding: 0; background: none; font-size: 16px; line-height: 1; }
+.speech > header button:not(.word):hover { background: var(--button); }
 .speech button.go { flex: 1; background: var(--accent); color: var(--accent-ink, #fff); }
 .speech :focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
 .speech progress { flex: none; width: 100%; height: 4px; border: 0; border-radius: 2px; overflow: hidden; background: var(--field); accent-color: var(--accent); }
@@ -35,8 +36,9 @@
 /* The words as they come: the last ones at the bottom. */
 .speech .words { flex: 1; min-height: 0; overflow: hidden; }
 /* The words to put right, a line for each caption. */
-.speech .captions { flex: 1; font-size: var(--text); line-height: 1.7; user-select: none; }
-.speech .captions p { content-visibility: auto; contain-intrinsic-size: auto 24px; }
+.speech .captions { flex: 1; font-size: var(--text); line-height: 1.5; user-select: none; }
+/* Room for the line under a word and the ring around a field: what is outside is not drawn. */
+.speech .captions p { padding: 2px 3px 3px; margin: 0 -3px; content-visibility: auto; contain-intrinsic-size: auto 28px; }
 .speech .time { margin-right: 8px; color: var(--quiet); font-size: var(--quiet-text); font-variant-numeric: tabular-nums; }
 .speech .word { margin: 0; padding: 0 2px; border: 0; border-radius: 3px; background: none; color: inherit; font: inherit; }
 .speech button.word:hover { background: var(--button); }

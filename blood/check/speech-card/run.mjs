@@ -48,7 +48,7 @@ await step("the first time it asks which model", async () => {
 	await card.getByText("Much weaker in Indonesian").waitFor();
 	assert.equal(await card.locator("input:checked").inputValue(), "small");
 	await seen("model");
-	await card.getByRole("button", { name: "Start" }).click();
+	await card.getByRole("button", { name: "Listen now" }).click();
 });
 await step("it says how far the model is, then shows the words as they come", async () => {
 	await card.getByText("Fetching the speech model: 40%").waitFor();
@@ -68,7 +68,7 @@ await step("afterwards the words that may be wrong are marked", async () => {
 	await seen("words");
 });
 await step("a word is played and written anew, and Tab goes to the next one", async () => {
-	await card.getByRole("button", { name: "Next word in question" }).click();
+	await card.getByRole("button", { name: "Next unsure word" }).click();
 	const field = card.locator("input.word");
 	assert.equal(await field.inputValue(), "five");
 	assert.equal((await trial("played")).length, 1);
@@ -86,7 +86,7 @@ await step("a word is played and written anew, and Tab goes to the next one", as
 });
 await step("the same word elsewhere is changed with one press", async () => {
 	await card.getByRole("button", { name: /"five" to "lima lima" in 7 more/ }).click();
-	await card.getByText("No word is in question.").waitFor();
+	await card.getByText("No unsure words left.").waitFor();
 	const fix = (await trial("posts")).at(-1);
 	assert.deepEqual([fix.heard, fix.written], ["five", "lima lima"]);
 	await seen("done");
@@ -113,11 +113,11 @@ await step("the second time it knows the model and how long it takes; Stop ends 
 await step("without internet it says so and tries again", async () => {
 	await trial("serve", [502, 200]);
 	await trial("begin", 20);
-	await card.getByRole("button", { name: "Mulai" }).click();
+	await card.getByRole("button", { name: "Dengarkan sekarang" }).click();
 	await card.getByRole("alert").getByText("There is no internet.").waitFor();
 	await seen("away");
 	await card.getByRole("button", { name: "Coba lagi" }).click();
-	await card.getByRole("button", { name: "Mulai" }).click();
+	await card.getByRole("button", { name: "Dengarkan sekarang" }).click();
 	await card.getByText(/kata mungkin salah/).waitFor();
 });
 await step("no error was thrown in the page", async () => assert.deepEqual(errors, []));

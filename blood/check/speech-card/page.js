@@ -12,7 +12,7 @@ const element = document.getElementById("room");
 /** What the server says to each question for the model, the last one from then on. */
 let fetched = [202, 202, 202, 202, 200];
 let ready = false;
-const trial = { notes: [], posts: [], played: [], places: [], shares: [], pause: 60, serve: (states) => { fetched = states; ready = false; } };
+const trial = { notes: [], posts: [], played: [], places: [], shares: [], pause: 500, serve: (states) => { fetched = states; ready = false; } };
 
 /** The words of the file as they were kept, and the captions made of them. */
 let kept = [];

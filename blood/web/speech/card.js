@@ -111,9 +111,9 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 				const size = ready ? say("here already", "sudah ada") : megabytes(bytes);
 				group.append(make("label", {}, pick, make("span", {}, `${name}, ${size}`), ...(but ? [make("span", { className: "quiet", textContent: but })] : [])));
 			}
-			body.append(make("p", { textContent: say("It is fetched once. After that all of it runs on this computer.", "Diunduh sekali. Setelah itu semuanya jalan di komputer ini.") }), group);
+			body.append(make("p", { textContent: say("The speech model is fetched once. After that everything runs on this computer.", "Model ucapan diunduh sekali. Setelah itu semuanya jalan di komputer ini.") }), group);
 			foot.append(
-				button(say("Start", "Mulai"), () => {
+				button(say("Listen now", "Dengarkan sekarang"), () => {
 					const id = group.querySelector("input:checked").value;
 					try {
 						memory?.setItem(CHOSEN, id);
@@ -232,13 +232,13 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 		const more = make("div", { className: "more" });
 		const list = make("div", { className: "captions" });
 		body.append(line, more, list);
-		const next = button(say("Next word in question", "Kata ragu berikutnya"), () => step(null, 1), true);
+		const next = button(say("Next unsure word", "Kata ragu berikutnya"), () => step(null, 1), true);
 		foot.append(next);
 
 		const inQuestion = () => [...list.querySelectorAll(".unsure")];
 		const count = () => {
 			const left = inQuestion().length;
-			line.textContent = left ? say(`${left} ${left === 1 ? "word" : "words"} may be wrong. Tab goes to the next one.`, `${left} kata mungkin salah. Tab ke kata berikutnya.`) : say("No word is in question.", "Tidak ada kata yang diragukan.");
+			line.textContent = left ? say(`${left} ${left === 1 ? "word" : "words"} may be wrong. Tab goes to the next one.`, `${left} kata mungkin salah. Tab ke kata berikutnya.`) : say("No unsure words left.", "Tidak ada kata yang diragukan.");
 			next.hidden = left === 0;
 		};
 
