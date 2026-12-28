@@ -12,7 +12,7 @@ import { readBuilding } from "../../server/blocks/building.js";
 import { looksOf, readPack } from "../../server/blocks/looks.js";
 import { buildingGlb } from "../../server/blocks/model.js";
 import { MADE_GAME, madeHouse, madeJar } from "../../server/tests/made-blocks.mjs";
-import { dice, ODD_PARTS, person } from "./made-up.mjs";
+import { dice, hall, ODD_PARTS, person } from "./made-up.mjs";
 import { model, scene } from "./scenes.mjs";
 
 const { SCRATCH: scratch, PACKAGES: packages } = process.env;
@@ -20,6 +20,7 @@ const three = pathToFileURL(path.join(packages, "three/")).href;
 // As the import map of a page.
 register(`data:text/javascript,${encodeURIComponent(`export const resolve = (name, context, next) => next(name === "three" ? "${three}build/three.module.js" : name.startsWith("three/addons/") ? "${three}examples/jsm/" + name.slice(13) : name, context);`)}`);
 const { answer } = await import("../../web/space/answer.js");
+const { readPlace } = await import("../../web/space/act/own-place.js");
 const { openFilm } = await import("../../web/sources/film.js");
 
 let failed = 0;
@@ -31,12 +32,14 @@ const check = (isRight, what, more = "") => {
 const house = readBuilding(madeHouse());
 const looks = looksOf("made up", [readPack(madeJar(MADE_GAME))]);
 const inside = areasOf(house, looks).find(({ name }) => name === "inside");
-const files = { "room.glb": Buffer.from(buildingGlb(house, looks, inside).glb), "plain.glb": person(), "odd.glb": person({ bones: "odd", size: 100 }), "caller.glb": person({ holds: ["Phone"] }), "dice.glb": dice() };
+const files = { "room.glb": Buffer.from(buildingGlb(house, looks, inside).glb), "plain.glb": person(), "odd.glb": person({ bones: "odd", size: 100 }), "caller.glb": person({ holds: ["Phone"] }), "dice.glb": dice(), "hall.glb": hall() };
 const list = Object.keys(files).map((id) => ({ id, model: true, silent: true }));
 const wasm = (await WebAssembly.instantiate(fs.readFileSync(path.join(scratch, "core.wasm")), {})).instance.exports;
 wasm._initialize?.();
 
 const SECOND = 120000;
+/** The hall at half its size. */
+const HALF = [["Floor", [5, 0.1, 4], [0, -0.05, 0]], ["WallLeft", [0.1, 1.5, 4], [-2.55, 0.75, 0]], ["WallRight", [0.1, 1.5, 4], [2.55, 0.75, 0]], ["Stage", [1.5, 0.2, 1], [0, 0.1, -1.25]]];
 /** A canvas 640 by 360 is this many units high per pixel. */
 const unit = (2 * 3.5 * Math.tan(Math.PI / 8)) / 360;
 const ask = async (clips, reply, message) => {
@@ -183,6 +186,36 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 	check(at(head, 3.9)[1] > 1, "and stands there");
 	const lost = await said(act([room, one], [{ who: "ann", do: "walk", to: "attic", when: 1 }]));
 	check(/attic/.test(lost) && /chest/.test(lost) && /door/.test(lost), "the places of the room are told", lost.slice(0, 200));
+}
+{
+	const { spots, walls, roof } = readPlace(files["hall.glb"]);
+	const is = (spot, x, z, y = 0) => near3(spot.x, x) && near3(spot.z, z) && near3(spot.y, y);
+	const near3 = (a, b) => Math.abs(a - b) < 0.01;
+	check(Object.keys(spots).join() === "WallBack,WallLeft,WallRight,Door,Table,Stage,Window,Corner" && !roof && near3(walls.side, 4.7) && near3(walls.back, -3.7), "the named parts and empties of a place are its spots, and it has walls", JSON.stringify(walls));
+	check(spots.Door.z > -3.9 && spots.Door.z < -3 && Math.abs(spots.Door.x - 2) < 0.6 && near3(spots.Door.looks.y, 1), "one stands before a door, and looks at it", JSON.stringify(spots.Door));
+	check(is(spots.Stage, 0, -2.5, 0.4) && Math.hypot(spots.Table.x + 3, spots.Table.z + 1) > 0.9 && near3(spots.Table.y, 0), "on a low stage, and before a table", JSON.stringify([spots.Stage, spots.Table]));
+	check(is(spots.Window, -4.5, 1) && is(spots.Corner, 4, 3), "an empty is where it is, on the floor under it");
+	const high = readPlace(hall([["Floor", [10, 0.2, 8], [0, -0.1, 0]], ["Step", [2, 0.2, 1], [0, 0.1, -3]], ["Top", [1.6, 0.1, 0.9], [-3, 0.85, -1]], ["Awning", [2, 0.1, 1], [3, 2.5, -2]], ["Block", [3, 1, 2], [0, 0.5, 2.5]]], [["Up", [0, 1, 2.5]]]));
+	check(is(high.spots.Step, 0, -3, 0.2) && ["Top", "Awning", "Block"].every((name) => near3(high.spots[name].y, 0)) && is(high.spots.Up, 0, 2.5, 1), "a table top, a thin roof and a block are stood before; an empty on the block is up there", JSON.stringify(high.spots));
+	const small = readPlace(hall(HALF, [["Window", [-2.25, 0.75, 0.5]]]), 2);
+	check(near3(small.spots.Stage.y, 0.2) && near3(small.walls.side, 2.35), "a file in other units has the same", JSON.stringify(small.walls));
+	const roofed = readPlace(hall([["Floor", [10, 0.2, 8], [0, -0.1, 0]], ["Roof", [10, 0.2, 8], [0, 3, 0]]], []));
+	check(roofed.roof && !roofed.walls && !Object.keys(roofed.spots).length, "a roof is told, and what is all of the place is no spot");
+
+	const set = model("hall", "hall.glb", { modelPlacement: "file", turnY: 0 });
+	const one = model("ann", "plain.glb", { modelPlacement: "file", x: 1 / unit, z: 1 / unit });
+	const go = [{ who: "ann", do: "walk", to: "Stage", when: 0.3, until: 2.2 }, { who: "ann", do: "point", at: "hall.Door", when: 2.6 }];
+	const { acted, notes } = await act([set, one], go);
+	const { "ann.Body": way } = await limbs(having([set, one], acted), ["ann.Body"], 0, 3.9);
+	const [first, last] = [at(way, 0), at(way, 3.9)];
+	check(Math.hypot(last[0], last[2] + 2.5) < 0.2 && near3(Math.round((last[1] - first[1]) * 20) / 20, 0.4) && !notes.length, "one walks onto the stage and stands up there", `${last.map((each) => each.toFixed(2))} after ${first.map((each) => each.toFixed(2))}; ${notes}`);
+	const climbs = [...way.values()].map(([, y]) => y);
+	check(most(climbs.slice(1).map((y, i) => Math.abs(y - climbs[i]))) < 0.16, "without a jump", most(climbs.slice(1).map((y, i) => Math.abs(y - climbs[i]))).toFixed(2));
+	const under = await act([set, one], [{ who: "ann", do: "walk", to: "Table", when: 0.3 }]);
+	const { "ann.Body": flat } = await limbs(having([set, one], under.acted), ["ann.Body"], 0, 3.9);
+	check(Math.abs(at(flat, 3.9)[1] - at(flat, 0)[1]) < 0.06, "before a table they stay on the floor", (at(flat, 3.9)[1] - at(flat, 0)[1]).toFixed(3));
+	const lost = await said(act([set, one], [{ who: "ann", do: "walk", to: "Attic", when: 1 }]));
+	check(/Attic/.test(lost) && /Door/.test(lost) && /middle|left/.test(lost), "the spots of a place are told", lost.slice(0, 260));
 }
 {
 	// A card goes from hand to hand. It is a clip of its own, and is where the hand is that has it.

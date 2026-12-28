@@ -103,6 +103,7 @@ function move({ cast, actions, lines, length, alive }, { ground, figures, things
 			legs: own.legs ?? legsOf(own.hips),
 			skull: own.skull,
 			alive,
+			floorAt: ground.floorAt,
 		});
 		// What they take out later is not seen before.
 		for (const prop of props.get(who) ?? []) body.set(`part.${prop}.visible`, -1, prop === holds);

@@ -2,6 +2,9 @@
 
 import { openFilm, Show } from "../../web/sources/show.js";
 import { Videos } from "../../web/sources/video.js";
+import { outlinesOf, shapeName } from "../../web/space/letters/shapes.js";
+import { letterGeometry } from "../../web/space/letters/solid.js";
+import { areaOf } from "../../web/space/letters/trace.js";
 import { space3d } from "../../web/space/source.js";
 
 const report = { ready: false };
@@ -193,6 +196,19 @@ function whereIn(data, width, height, color, by) {
 	}
 	return { box, middle: sum.map((each) => each / count), share: count / (width * height) };
 }
+/** Of letters as this browser draws them: how many outlines each has, and which part of what they hold its front covers. */
+report.fronts = ({ letters, font }) =>
+	letters.map((text) => {
+		const { outlines, em } = outlinesOf(shapeName({ text, font, kerning: "auto", spacing: 0 }));
+		const solid = letterGeometry(outlines, { depth: em, edge: 0, round: true });
+		const [place, index, { start, count }] = [solid.getAttribute("position"), solid.getIndex(), solid.groups[0]];
+		let covered = 0;
+		for (let i = start; i < start + count; i += 3) {
+			const [a, b, c] = [0, 1, 2].map((k) => index.getX(i + k));
+			if (place.getZ(a) > 0) covered += ((place.getX(b) - place.getX(a)) * (place.getY(c) - place.getY(a)) - (place.getX(c) - place.getX(a)) * (place.getY(b) - place.getY(a))) / 2;
+		}
+		return { text, outlines: outlines.length, part: covered / outlines.reduce((sum, outline) => sum + areaOf(outline), 0) };
+	});
 /** How far two pictures are apart: the mean and the most, of 255, and the share of points that differ by more than 8. With `png`, that as a picture, `times` over. */
 report.apart = async ({ a, b, png = false, times = 4 }) => {
 	const [one, two] = [pictures.get(a), pictures.get(b)];

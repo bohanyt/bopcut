@@ -136,7 +136,7 @@ priv fn view_settings(v: View) -> Vec<(str, f64)> {
 }
 
 /// The bodies a shot is on: those named, or else the characters of the scene, or all its models.
-priv fn seen_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, shot: str, time: tempo.Time, parts: Vec<Part>, dots: Vec<Vec<Dot>>) -> Vec<Body> fails { animation.Stop } {
+priv fn seen_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, shot: str, time: tempo.Time, parts: Vec<Part>, dots: Vec<Vec<Dot>>, halls: Vec<Hall>) -> Vec<Body> fails { animation.Stop } {
     let names = feature.texts(ask, "on") catch { wrong => fail animation.stop(wrong.why) }
     let there: Vec<Body> = []
     for at in s.clips_where({ c => is_model(c) && !c.hidden && c.is_at(time) }) { if s.clip_at(at) is .Some(c) { there.push(body_of(p, s, c, time)) } }
@@ -149,7 +149,11 @@ priv fn seen_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, sho
         if is_graphic(c, CAMERA) || is_graphic(c, LIGHT) { continue }
         let b = body_of(p, s, c, time)
         let called_so = part_said(x)
-        if parts.find_index({ y => part_said(y) == called_so }) is .Some(i) { if !x.part.is_empty() { b = part_body(b, dots[i], time.to_seconds()) } }
+        if parts.find_index({ y => part_said(y) == called_so }) is .Some(i) { if !x.part.is_empty() {
+            b = part_body(b, dots[i], time.to_seconds())
+            // Whoever is in a place sees its parts from inside.
+            if halls.any({ h => h.id == c.id }) { b.turn += 180.0 }
+        } }
         out.push(move b)
     }
     let alone = shot == "close" || shot == "face" || shot == "detail" || shot == "thing"
@@ -186,9 +190,15 @@ priv fn shot(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let dots: Vec<Vec<Dot>> = []
     let bodies: Vec<Body> = []
     parts = parts_of(ask, p, s, name, time)?
-    if !parts.is_empty() && !feature.has(ask, "points") { return asks_points(s, parts, time, next_camera(s, time)) }
+    let unknown: Vec<str> = if name == "inside" { [] } else { unknown_rooms(s, time) }
+    let lacks: Vec<Part> = if feature.has(ask, "points") { [] } else { parts.clone() }
+    let rooms: Vec<str> = if feature.has(ask, "rooms") { [] } else { unknown.clone() }
+    if !lacks.is_empty() || !rooms.is_empty() { return asks_points(s, lacks, rooms, time, next_camera(s, time)) }
+    let edits: Vec<project.Edit> = []
+    let fresh = take_rooms(ask, s, unknown, mut edits)?
+    let halls = halls_at(p, s, fresh, time)
     for x in parts { dots.push(dots_of(ask, x)?) }
-    if name != "hand" && name != "inside" { bodies = seen_in(ask, p, s, name, time, parts, dots)? }
+    if name != "hand" && name != "inside" { bodies = seen_in(ask, p, s, name, time, parts, dots, halls)? }
     let now = shown_of(s, CAMERA, time)
     let old: Option<project.Clip> = .None
     if now is .Some(own) { if s.clip(own) is .Some(c) { if c.is_at(time) { old = .Some(c.to_owned()) } } }
@@ -219,8 +229,12 @@ priv fn shot(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         let is_part = !on.is_empty() && !on[0].part.is_empty()
         view_of(if is_part && ["detail", "close", "face"].any({ x => x == name }) { "part" } else { name }, bodies, frame, lens, side, ground, angle)
     }
-    let edits: Vec<project.Edit> = []
     let v = feature.Values.new()
+    if name != "inside" {
+        let kept = inside_walls(halls, view, frame, name != "hand" && name != "over-shoulder", !feature.has(ask, "lens"))
+        view = kept.view
+        if kept.cramped { v.json("notes", "[${feature.quoted("The walls leave no room to show all of it. Send \"lens\":\"wide\", or \"shot\":\"detail\".")}]") }
+    }
     if way > 0.0 {
         let c = old ?? fail animation.stop("\"via\" goes on from the shot before, and there is none at ${animation.sec(time)} s. Leave \"via\" out.")
         if time.sub(c.start) < tempo.Time.seconds(way + 0.1) { fail animation.stop("The shot before is too short to go on from. Leave \"via\" out for a cut, or send a later \"at\".") }
@@ -271,7 +285,8 @@ priv fn shot(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             let how = animation.how_of(ask, p)?
             let ids = timeline.Ids.new("${c.id}-track-")
             v.text("clip", called(c))
-            edits = timeline.add(s, how, mut ids, move c, .New { at: .First }) catch { why => fail animation.stopped(why, s) }
+            let made = timeline.add(s, how, mut ids, move c, .New { at: .First }) catch { why => fail animation.stopped(why, s) }
+            edits.append_move(made)
         }
     }
     v.text("shot", name)

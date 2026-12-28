@@ -43,6 +43,9 @@ export const cases = [
 	{ name: "text-parts", times: [0.5, 1.4], ops: title("Move me", { rotationY: 20, "part.word_2.positionY": 40, "part.letter_1.rotationZ": 25, modelShadow: "ground", cameraElevation: 15 }, { keyframes: [{ path: "part.letter_5.positionY", time: 0, value: 200 }, { path: "part.letter_5.positionY", time: 1, value: 0 }, { path: "text3d.depth", time: 0, value: 5 }, { path: "text3d.depth", time: 2, value: 80 }] }) },
 	{ name: "text-comes", times: [0.4, 0.9], ops: title("Coming in", { rotationY: 20, "animation.in": "letters", "animation.inDuration": 1.2 }) },
 	{ name: "text-typed", times: [0.5], ops: title("Typed out", { rotationY: 20, "animation.in": "typewriter", "animation.inDuration": 1 }) },
+	// Flat, for where the letters stand and when they come.
+	...Object.entries({ plain: {}, left: { textAlign: "left" }, spaced: { letterSpacing: 6 } }).map(([name, params]) => ({ name: `flat-${name}`, ops: title(name === "left" ? "One\nand more" : "Typed", { "text3d.enabled": false, ...params }) })),
+	{ name: "flat-comes", times: [0.2, 0.4, 0.6, 0.9, 1.1], ops: title("Coming in", { "text3d.enabled": false, "animation.in": "letters", "animation.inDuration": 1.2 }) },
 	{ name: "space-text", ops: space(floor(), text("ROOM", at(0, -30, 60, { "transform.rotateY": 20 })), sun(), drawn("dim", "light3d", { lightKind: "ambient", lightIntensity: 0.4 }), camera()) },
 	{ name: "space", ops: space(floor(), ...things, sun(), camera()) },
 	{ name: "space-usual", ops: space(...things) },

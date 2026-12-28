@@ -39,8 +39,18 @@ priv fn put_place(ask: std.json.DocNode, p: project.Project, s: project.Scene, m
         count += 1
     }
     if feature.has(ask, "on") {
-        if (animation.field_text(ask, "on")? ?? "") != "ground" { fail animation.stop("\"on\" is \"ground\": the clip then stands on the ground of its scene. For any other height send \"y\".") }
+        let on = animation.field_text(ask, "on")? ?? ""
         let y = ground_at(p, s, time)
+        if on != "ground" {
+            let spot = spot_named(p, s, on)? ?? fail animation.stop("\"on\" is \"ground\", or a spot of a clip in the scene, as \"hall.Stage\": a part or an empty its file names. For any other height send \"y\".")
+            for name in ["x", "y", "z"] { if feature.has(ask, name) { fail animation.stop("\"on\":\"${on}\" says where that is. Leave \"${name}\" out, or send \"on\":\"ground\".") } }
+            let place = spot_sent(ask, spot)?
+            y = place.y
+            for axis in ["transform.positionX", "transform.positionZ"] {
+                let set = setting_for(c, axis) ?? fail animation.stop("\"on\" is for a clip in the picture.")
+                put(mut c, set, .Number(std.f64.round(if axis == "transform.positionX" { place.x } else { place.z })), over)?
+            }
+        }
         if is_model(c) && (c.params.text("modelPlacement") ?? "fit") != "file" { y -= floor_of(frame_of(p, s)) * now_of(c, "modelScale", when) * now_of(c, "transform.scaleY", when) }
         let set = setting_for(c, "transform.positionY") ?? fail animation.stop("\"on\" is for a clip in the picture.")
         put(mut c, set, .Number(std.f64.round(y)), over)?
@@ -72,8 +82,10 @@ priv fn place(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let old = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
     let new = old.to_owned()
     take_file(ask, mut new)?
+    let over = span_of(ask, new, 0.5)?
+    if asks_spot(ask, p, s, new.start.add(if over is .Some(span) { span.end } else { tempo.Time.ZERO }))? is .Some(asks) { return asks }
     let count = put_placement(ask, mut new)?
-    count += put_place(ask, p, s, mut new, span_of(ask, new, 0.5)?)?
+    count += put_place(ask, p, s, mut new, over)?
     if count == 0 { fail animation.stop("Send where it goes: \"x\", \"y\", \"z\" in pixels from the middle, \"turn\" in degrees, \"size\" (1 is as it is), \"on\":\"ground\" or \"toward\" with a clip.") }
     changed(ask, p, "Place", at.scene, old, new)?
 }
@@ -109,6 +121,7 @@ priv fn add(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { 
     // People and buildings that share a scene keep the size their files give them.
     if s.is_3d() && file_of(c) is .Some(f) { if is_character(f) { c.params.set("modelPlacement", .Text("file")) } }
     let _ = put_placement(ask, mut c)?
+    if asks_spot(ask, p, s, start)? is .Some(asks) { return asks }
     if animation.flag_in(ask, "pixel")? ?? false { c.params.set("modelTexture", .Text("pixel")) }
     let _ = put_place(ask, p, s, mut c, span_of(ask, c, 0.5)?)?
     let how = animation.how_of(ask, p)?

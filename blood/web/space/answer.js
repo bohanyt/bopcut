@@ -6,19 +6,21 @@
 //   if (reply.needs) send("model.shot", { ...message, ...(await answer(reply, { film, bytes })) });
 
 import * as THREE from "three";
+import { partNamed } from "./act/named-parts.js";
+import { readPlace } from "./act/own-place.js";
 import { curveOf } from "./curve.js";
 import { Look } from "./look.js";
 import { copyOf, pose } from "./model.js";
 import { atMoment, sceneOf } from "./scene.js";
 import { animationClock, isModel, modelOf } from "./settings.js";
-import { standModel } from "./stand.js";
+import { fileMatrix, standModel } from "./stand.js";
 
 /** Moments a second at which a part is looked for, and the most of them. */
 const RATE = 20;
 const MOST = 12000;
 
 /** What can be worked out here so far. */
-export const KNOWN = ["points", "curve", "acted"];
+export const KNOWN = ["points", "rooms", "spots", "curve", "acted"];
 
 /**
  * The fields to send along with the message once more. `film` is `openFilm(wasm, text, { scene: reply.scene, files })`,
@@ -32,6 +34,8 @@ export async function answer(reply, { film, bytes, motions, message }) {
 	if (other) throw Error(`"${other}" cannot be worked out here yet.`);
 	const out = {};
 	if (reply.needs.includes("points")) out.points = await pointsOf(reply, { film, bytes });
+	if (reply.needs.includes("rooms")) out.rooms = await roomsOf(reply, { film, bytes });
+	if (reply.needs.includes("spots")) out.spots = await spotsOf(reply, { film, bytes });
 	if (reply.needs.includes("curve")) {
 		if (!motions) throw Error("The movement of a video can only be measured where FFmpeg is.");
 		const { text, ...video } = await motions(reply.video, reply.start, reply.seconds).catch((error) => {
@@ -103,6 +107,53 @@ async function pointsOf({ of, from, until }, { film, bytes }) {
 	}
 	const gone = of.find((name) => !out[name].length);
 	if (gone) throw Error(`"${gone}" is not there between ${from} and ${until} s of the scene.`);
+	return out;
+}
+
+/** Each of these clips as a place, at a second of the scene: `use(id, place, matrix, unit)`, `matrix` from its file into the scene. */
+async function eachPlace(ids, second, { film, bytes }, use) {
+	const look = new Look({ film, bytes });
+	const { unit } = look;
+	try {
+		for (const id of ids) {
+			const frame = look.frame(second);
+			const { things, moments } = sceneOf(frame, isModel);
+			const thing = things.find(({ layer }) => layer.clip === id && isModel(layer));
+			if (!thing) throw Error(`"${id}" is not there at ${second} s of the scene.`);
+			const { layer, places } = thing;
+			const { model, bytes: file } = await look.file(layer.name);
+			const settings = modelOf(layer.settings.all());
+			const holder = standModel(pose(model, settings, animationClock(settings, layer.seconds ?? 0)), atMoment(places, 0, moments), settings, frame, unit);
+			holder.updateMatrixWorld(true);
+			const matrix = fileMatrix(model);
+			holder.clear();
+			use(id, readPlace(file, matrix.getMaxScaleOnAxis()), matrix, unit);
+		}
+	} finally {
+		look.free();
+	}
+}
+
+/** `{ "hall": { side, back } }`: how far a camera may go in each place, in the units of its file; nothing in the open. */
+async function roomsOf({ rooms, from }, given) {
+	const out = {};
+	await eachPlace(rooms, from, given, (id, { walls }) => (out[id] = { ...walls }));
+	return out;
+}
+
+/** `{ "hall.Stage": [x, y, z] }`: where one stands at a named part of a model or at an empty of it, in pixels of the scene. */
+async function spotsOf({ of, from }, given) {
+	const out = {};
+	const asked = of.map((name) => [name.slice(0, name.lastIndexOf(".")), name.slice(name.lastIndexOf(".") + 1)]);
+	await eachPlace([...new Set(asked.map(([id]) => id))], from, given, (id, { spots }, matrix, unit) => {
+		for (const [clip, wanted] of asked) {
+			if (clip !== id) continue;
+			const name = partNamed(Object.keys(spots), wanted);
+			if (!name) throw Error(`"${id}" has no spot "${wanted}". ${Object.keys(spots).length ? `It has: ${Object.keys(spots).slice(0, 24).join(", ")}` : "Its file names none"}.`);
+			const { x, y, z } = new THREE.Vector3(spots[name].x, spots[name].y, spots[name].z).applyMatrix4(matrix);
+			out[`${id}.${wanted}`] = [x / unit, -y / unit, z / unit].map((value) => Math.round(value * 10) / 10);
+		}
+	});
 	return out;
 }
 

@@ -109,5 +109,12 @@ export function checkShapes(check) {
 		ways.set(key, (ways.get(key) ?? new Set()).add(spot(square, "smoothNormal", i).toArray().map((value) => value.toFixed(3)).join()));
 	}
 	check(ways.size === 8 && [...ways.values()].every(({ size }) => size === 1), "points that meet go one way out, for a line around it");
+	// A hole that goes over the edge of its letter, as a drawing made of pictures can have it.
+	const crossed = letterGeometry([box(0, 0, 100, 100), box(80, 40, 120, 60).reverse()], { depth: 20, edge: 2, round: false });
+	const covered = trianglesOf(crossed).filter((face) => face.every((i) => near(spot(crossed, "position", i).z, 10, 1e-3))).reduce((sum, [a, b, c]) => {
+		const [one, two, three] = [a, b, c].map((i) => spot(crossed, "position", i));
+		return sum + two.sub(one).cross(three.sub(one)).z / 2;
+	}, 0);
+	check(covered > 9000, "a letter whose outlines cross still has a front", covered.toFixed(0));
 	check(letterGeometry([], { depth: 20, edge: 2, round: true }).getIndex().count === 0 && square.getAttribute("position") instanceof BufferAttribute, "a letter that draws nothing has no faces");
 }

@@ -13,6 +13,11 @@ export function stand(object, { x, y, z, turn, turnX, turnY, facesCamera }, unit
 	else object.rotation.set(-turnX * DEGREES, turnY * DEGREES, -turn * DEGREES, "YXZ");
 }
 
+/** What brings the places of a model's file into the scene. Its holder's matrices are up to date. */
+export function fileMatrix({ node: { object, quaternion, scale } }) {
+	return object.matrixWorld.clone().multiply(new THREE.Matrix4().compose(object.position, quaternion, scale).invert());
+}
+
 /** A posed model as it stands in a space, in a holder of its own. */
 export function standModel(posed, place, { placement }, canvas, unit) {
 	const holder = new THREE.Group().add(posed);

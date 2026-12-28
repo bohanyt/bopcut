@@ -122,7 +122,7 @@ priv fn span_from(ask: std.json.DocNode, c: project.Clip, usual: f64, zero: temp
 /// Refuses a name on the line that means nothing in this message.
 priv fn check_names(ask: std.json.DocNode, known: str) fails { animation.Stop } {
     let all: Vec<str> = std.text.split(known, " ")
-    for x in ["kind", "length", "width", "height", "now", "library", "file", "curve", "points"] { all.push(x.clone()) }
+    for x in ["kind", "length", "width", "height", "now", "library", "file", "curve", "points", "rooms", "spots"] { all.push(x.clone()) }
     // The list of files the server fills in, not a file the message names.
     if ask.get("media") is .Some(files) { if files.is_array() { all.push("media") } }
     let odd = animation.others_in(ask, all)

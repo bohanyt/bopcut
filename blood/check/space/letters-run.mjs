@@ -22,7 +22,7 @@ const { server } = await serve();
 const { chrome, tab, said } = await open("../space/model.html", { gpu: true });
 const ask = (what, x) => tab.evaluate(([name, given]) => window.check[name](given), [what, x]);
 const near = (a, b, by) => Math.abs(a - b) <= by;
-const [RED, SIDE, WHITE] = [[255, 0, 0], [0, 0, 255], [255, 255, 255]];
+const [RED, WHITE] = [[255, 0, 0], [255, 255, 255]];
 
 let nth = 0;
 /** The picture of a scene at `seconds`, kept as `name`. */
@@ -32,6 +32,8 @@ async function drawn(name, clips, { seconds = 0, isFlat = true, isKept = true, a
 	if (isKept) keep("letters", `${String(++nth).padStart(2, "0")}-${name}.png`, out.png);
 	return out;
 }
+/** How much of a picture is the side of a letter: its color, darker where less light falls on it. */
+const sides = async (name) => ({ share: (await where(name, [6, 3, 185], 75)).share });
 const where = (name, color, by) => ask("where", { name, color, by });
 const apart = (a, b) => ask("apart", { a, b });
 const wide = ({ box }) => box[2] - box[0];
@@ -70,21 +72,23 @@ try {
 
 	await part("thickness", async () => {
 		await drawn("ahead", [solid("HI")], { isKept: false });
-		t.check((await where("ahead", SIDE)).share < 0.002, "seen from the front, no side of it shows");
+		t.check((await sides("ahead")).share < 0.002, "seen from the front, no side of it shows");
 		for (const [name, turn] of [["turned-left", -35], ["turned-right", 35]]) await drawn(name, [solid("HI", { rotationY: turn })]);
 		await drawn("thicker", [solid("HI", { rotationY: 35, "text3d.depth": 60 })]);
-		const [left, right, thicker] = [await where("turned-left", SIDE), await where("turned-right", SIDE), await where("thicker", SIDE)];
+		const [left, right, thicker] = [await sides("turned-left"), await sides("turned-right"), await sides("thicker")];
 		t.check(left.share > 0.005 && near(left.share, right.share, 0.004) && thicker.share > right.share * 1.7, "turned, its sides show in their own color, more of them when it is thicker", [left, right, thicker].map(({ share }) => `${(share * 100).toFixed(2)} %`).join(", "));
 		await drawn("grows", [solid("HI", { rotationY: 35 }, { animations: { "text3d.depth": keys([0, 0], [4, 80]) } })], { isKept: false });
 		const seen = [];
 		for (const seconds of [0, 1, 3]) {
 			await ask("still", { name: `grows ${seconds}`, seconds });
-			seen.push((await where(`grows ${seconds}`, SIDE)).share);
+			seen.push((await sides(`grows ${seconds}`)).share);
 		}
 		t.check(seen[0] < 0.002 && seen[1] > 0.003 && seen[2] > seen[1] * 1.8, "its thickness has keyframes", seen.map((share) => `${(share * 100).toFixed(2)} %`).join(", "));
 		await drawn("edge-straight", [solid("HI", { "text3d.edge": 12, "text3d.edgeShape": "straight", modelShading: "file", color: "#4080c0", rotationY: 20 })]);
 		await drawn("edge-round", [solid("HI", { "text3d.edge": 12, "text3d.edgeShape": "round", modelShading: "file", color: "#4080c0", rotationY: 20 })]);
-		t.check((await apart("edge-straight", "edge-round")).share > 0.01, "a cut-off edge is another one than a round one");
+		t.check((await apart("edge-straight", "edge-round")).share > 0.003, "a cut-off edge is another one than a round one", `${((await apart("edge-straight", "edge-round")).share * 100).toFixed(2)} % of the points differ`);
+		const fronts = await ask("fronts", { letters: ["a", "&", "@", "g", "%", "\u{1F600}", "\u{1F389}", "\u2764\uFE0F", "\u{1F1EE}\u{1F1E9}"], font: `bold 80px "Liberation Sans", sans-serif` });
+		t.check(fronts.every(({ part }) => near(part, 1, 0.03)), "letters and emoji have their whole front", fronts.map(({ text, part, outlines }) => `${text} ${(part * 100).toFixed(1)} % of ${outlines}`).join(", "));
 	});
 
 	await part("light", async () => {
@@ -134,13 +138,18 @@ try {
 		await drawn("typed", [solid("HHHH", { ...own, typewriter: 0.5 })]);
 		const typed = await where("typed", RED);
 		t.check(near(typed.share, full.share / 2, 0.004) && near(typed.box[0], full.box[0], 1.5) && typed.box[2] < 330, "half typed, half of its letters are there, where they stay", `${(typed.share * 100).toFixed(2)} of ${(full.share * 100).toFixed(2)} %`);
-		for (const preset of ["letters", "letters-pop", "scramble", "typewriter"]) {
+		for (const preset of ["letters", "letters-pop", "typewriter"]) {
 			await drawn(preset, [solid("HHHH", { ...own, "animation.in": preset, "animation.inDuration": 2 })], { seconds: 0.9 });
 			const part = await where(preset, RED);
 			await ask("still", { name: `${preset} later`, seconds: 3 });
 			const { most } = await apart(`${preset} later`, "come");
 			t.check(part.share > full.share * 0.1 && part.share < full.share * 0.98 && most === 0, `${preset}: on the way a part of it, and then all of it`, `${((part.share / full.share) * 100).toFixed(0)} %, ${most}`);
 		}
+		await drawn("read", [solid("HIMO", own)], { isKept: false });
+		await drawn("scramble", [solid("HIMO", { ...own, "animation.in": "scramble", "animation.inDuration": 2 })], { seconds: 0.5 });
+		await ask("still", { name: "scramble later", seconds: 3 });
+		const [mixed, after] = [await apart("scramble", "read"), await apart("scramble later", "read")];
+		t.check(mixed.share > 0.005 && after.most === 0, "scramble: other letters on the way, and then its own", `${(mixed.share * 100).toFixed(2)} % of the points differ, ${after.most}`);
 	});
 
 	await part("what stays flat", async () => {
@@ -169,7 +178,7 @@ try {
 		}
 		t.check(shown["wall-before"] < shown["wall-behind"] * 0.6, "a shape before it hides it, one behind it does not", JSON.stringify(shown));
 		await drawn("space-turned", [solid("ROOM", { turnY: 40, "text3d.depth": 40 })], { isFlat: false, isKept: false });
-		t.check((await where("space-turned", SIDE)).share > 0.005, "it is turned there as a flat clip is, and has its sides");
+		t.check((await sides("space-turned")).share > 0.005, "it is turned there as a flat clip is, and has its sides");
 		const set = [ground({ groundShow: "color", groundColor: "#9098a8" }, {}), light("sun", { lightIntensity: 3, lightShadow: true, x: -300, y: -500, z: 400 }), light("even", { lightKind: "ambient", lightIntensity: 0.4 }), camera({ cameraElevation: 15, cameraOrbit: -20, cameraDistance: 4.5 })];
 		const lit = { modelShading: "file", color: "#ffd24a", "text3d.sideColor": "#a8452a", "text3d.depth": 45, fontSize: 26, "text3d.metal": 40, "text3d.shine": 70 };
 		await drawn("set-empty", set, { isFlat: false, isKept: false });

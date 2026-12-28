@@ -119,10 +119,13 @@ function grouped(outlines) {
 	}]));
 }
 
-/** The face between the outlines, as triangles; null when they cross. */
-function capsOf(outlines, groups) {
+/** The face between the outlines, as triangles; null when they cross. `isLast`: then without the smallest holes, or as well as it goes: a letter always has a front. */
+function capsOf(outlines, groups, isLast = false) {
 	const caps = [];
-	for (const { outer, holes } of groups) {
+	const sizeOf = (ring) => Math.abs(ring.reduce((sum, point, i) => sum + cross(point, ring[(i + 1) % ring.length]), 0) / 2);
+	const left = groups.map(({ outer, holes }) => ({ outer, holes: [...holes].sort((one, other) => sizeOf(outlines[other]) - sizeOf(outlines[one])) }));
+	for (let next = left.shift(); next; next = left.shift()) {
+		const { outer, holes } = next;
 		// Points that met are one.
 		const rings = [outer, ...holes].map((i) => outlines[i].filter(({ x, y }, j, ring) => { const next = ring[(j + 1) % ring.length]; return Math.hypot(next.x - x, next.y - y) > 1e-4; }))
 			.filter((ring, i) => i === 0 || ring.length > 2);
@@ -137,7 +140,13 @@ function capsOf(outlines, groups) {
 		});
 		const covered = faces.reduce((sum, face) => sum + Math.abs(turnOf(face)), 0);
 		const size = rings.reduce((sum, ring) => sum + ring.reduce((part, point, i) => part + cross(point, ring[(i + 1) % ring.length]), 0) / 2, 0);
-		if (Math.abs(covered - size) > COVERED * covered) return null;
+		if (Math.abs(covered - size) > COVERED * covered) {
+			if (!isLast) return null;
+			if (holes.length) {
+				left.unshift({ outer, holes: holes.slice(0, -1) });
+				continue;
+			}
+		}
 		caps.push({ points, faces });
 	}
 	return caps;
@@ -208,7 +217,7 @@ export function letterGeometry(outlines, { depth, edge, round }) {
 		rims = rimsOf(shapes, thick, cut);
 		caps = capsOf(rims, groups);
 	}
-	caps ??= [];
+	caps ??= capsOf(rims, groups, true);
 	const positions = [];
 	const normals = [];
 	const front = [];
