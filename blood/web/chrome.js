@@ -7,7 +7,7 @@
 //
 // With `?chrome=boxes` the toolkit lays the same lists out as boxes instead, as it does in tests.
 import { chrome, inject, onFrame, send, wake } from "./bridge.js";
-import { EV } from "./host/abi.js";
+import { EV } from "./ui/abi.js";
 
 /** The rooms the interface keeps free, see editor/parts.blood. */
 const BAR_SLOT = 2;

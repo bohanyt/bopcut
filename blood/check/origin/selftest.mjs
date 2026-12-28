@@ -125,7 +125,7 @@ console.log(`limits: ${LIMITS.exact.k} tokens as they are (sure from ${LIMITS.ex
 
 // 1. Without history: the toolkit's host plays the old tree, this folder's code the new files.
 {
-	const old_files = code_in("blood/web/host");
+	const old_files = code_in("blood/web/ui");
 	const side = new Side("stand-in");
 	for (const f of old_files) side.add(facts(f.path, Buffer.from(f.text)));
 	good = plant("stand-in old tree (the toolkit's browser host)", side, old_files, code_in("blood/check/origin"), 7) && good;
@@ -141,9 +141,9 @@ if (args.includes("--history")) {
 		const wanted = tree(FORK).filter((f) => COPYABLE.has(kind_of(f.path)) && f.size > 600);
 		const old_files = [];
 		read_files(wanted, (f, bytes) => old_files.push({ path: f.path, text: bytes.toString("utf8") }));
-		good = plant("the fork's tree, against fork.prints", side, old_files, [...code_in("blood/web/host"), ...code_in("blood/check/origin")], 11) && good;
+		good = plant("the fork's tree, against fork.prints", side, old_files, [...code_in("blood/web/ui"), ...code_in("blood/check/origin")], 11) && good;
 		const shaders = old_files.filter((f) => kind_of(f.path) === "wgsl");
-		if (shaders.length) good = plant("the fork's shaders only", side, shaders, code_in("blood/web/host"), 13) && good;
+		if (shaders.length) good = plant("the fork's shaders only", side, shaders, code_in("blood/web/ui"), 13) && good;
 	}
 }
 

@@ -1,10 +1,10 @@
-// Draws the frames of the interface for host/host.js.
+// Draws the frames of the interface for ui/host.js.
 //
 // Text and pictures are drawn by the graphics card, a frame that looks like the one before is
 // skipped, and losing the graphics card costs a frame and not the edit. Without a graphics card
 // only the places that changed are drawn (canvas.js).
 import { wake } from "../bridge.js";
-import { load as loadFile } from "../host/render.js";
+import { load as loadFile } from "../ui/render.js";
 import { openCanvas } from "./canvas.js";
 import { readFrame } from "./frame.js";
 import { openGpu } from "./gpu.js";

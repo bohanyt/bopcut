@@ -1,4 +1,4 @@
-// Starts the page: the host of the interface (host/host.js) and what belongs to the editor alone.
+// Starts the page: the host of the interface (ui/host.js) and what belongs to the editor alone.
 import {
 	hostedBy,
 	onFrame,
@@ -13,7 +13,7 @@ import { pageTexts, showPageChrome } from "./chrome.js";
 import { drawWhole, loseGraphics, stats } from "./draw/renderer.js";
 import { acceptDrops } from "./drop.js";
 import { filmsReady } from "./film.js";
-import { fail, start } from "./host/host.js";
+import { fail, start } from "./ui/host.js";
 import { passKeys } from "./keys.js";
 import { showPageTexts } from "./page-text.js";
 import { showTips } from "./tips.js";

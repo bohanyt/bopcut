@@ -1,7 +1,7 @@
 // Drawing with the graphics card (WebGPU). The boxes and lines are drawn with the toolkit's shader
-// (host/render.js), on the screen or on a texture in between for shapes that lie over texts; texts
+// (ui/render.js), on the screen or on a texture in between for shapes that lie over texts; texts
 // and pictures come out of an atlas (painter.js).
-import { gpuShapes } from "../host/render.js";
+import { gpuShapes } from "../ui/render.js";
 import { onlyShapes } from "./frame.js";
 import { createPainter } from "./painter.js";
 

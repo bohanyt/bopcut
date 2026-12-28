@@ -1,5 +1,5 @@
 // Compares the byte layouts the two sides use: the structs the toolkit writes a frame with
-// (blood/pkg/ui) and the offsets the page's host reads it with (web/host/abi.js, web/draw/frame.js):
+// (blood/pkg/ui) and the offsets the page's host reads it with (web/ui/abi.js, web/draw/frame.js):
 //   node blood/check/layout.mjs
 //
 // A struct that changes with a newer toolkit, or an offset mistyped on the page, would otherwise
@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import * as abi from "../web/host/abi.js";
+import * as abi from "../web/ui/abi.js";
 import { IMAGE } from "../web/draw/frame.js";
 
 const blood = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");

@@ -10,7 +10,7 @@ The editor's new parts, written in [Blood](https://blood-lang.org) 0.0.25.
 | `picture/` | What one frame shows, and which sounds play: every value worked out, for preview and export alike |
 | `reel/` | A frame, or the sounds of a stretch of time, as flat numbers that JavaScript reads in place. The layout is in its `README.md` |
 | `editor/` | The interface: timeline, details, menu, theme. All looks are in `theme.blood` |
-| `web/` | The page around it: drawing, files, video, preview. `web/host/` is the toolkit's browser host, taken over as ours (`ORIGIN.md` in it) |
+| `web/` | The page around it: drawing, files, video, preview. `web/ui/` is the toolkit's browser host, taken over as ours (`ORIGIN.md` in it) |
 | `check/` | Checks of the built page in a real browser |
 | `pkg/` | The toolkit, copied from Blood. Don't edit it |
 

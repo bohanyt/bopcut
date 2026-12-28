@@ -1,5 +1,5 @@
 // Text, drawn by the toolkit's own function, so it looks the same as when the toolkit draws it.
-import { labels } from "../host/render.js";
+import { labels } from "../ui/render.js";
 
 const NO_CLIP = [0, 0, 0, 0];
 const nothing = () => {};

@@ -10,8 +10,8 @@ import {
 	ROLE,
 	STRIDE,
 	STROKE,
-} from "../host/abi.js";
-import { isSuppressedQuad } from "../host/render.js";
+} from "../ui/abi.js";
+import { isSuppressedQuad } from "../ui/render.js";
 import { BOX, IMAGE, LINE, PICTURE, TEXT } from "./frame.js";
 
 /** More places than this are not worth it: the whole canvas is drawn. */
@@ -132,7 +132,7 @@ function numbers(frame, items) {
 /**
  * The toolkit's drawing leaves out the marks of the field in focus and the ring of a focus that
  * came from the pointer: `[field, ring]`, what it looks for to do that, or null. As
- * `suppressionTargets` in host/render.js.
+ * `suppressionTargets` in ui/render.js.
  */
 function leftOut(frame) {
 	const focus =

@@ -1,9 +1,9 @@
-// The bridge to the wasm module. host/host.js opens its window here, so the page can send news to
+// The bridge to the wasm module. ui/host.js opens its window here, so the page can send news to
 // the interface, read its report, and be told about every frame.
 import { cutTexts } from "./draw/cut.js";
-import { EV } from "./host/abi.js";
-import { formatTrap } from "./host/trap.js";
-import { openWindow as openInner } from "./host/window.js";
+import { EV } from "./ui/abi.js";
+import { formatTrap } from "./ui/trap.js";
+import { openWindow as openInner } from "./ui/window.js";
 import { learnWidths } from "./widths.js";
 
 /** The numbers of `Editor.report` in editor/app.blood, in their order. */

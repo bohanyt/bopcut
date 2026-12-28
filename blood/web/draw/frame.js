@@ -13,15 +13,15 @@ import {
 	STRIDE,
 	STROKE,
 	STROKE_KIND,
-} from "../host/abi.js";
-import { decodeHalf } from "../host/render.js";
+} from "../ui/abi.js";
+import { decodeHalf } from "../ui/render.js";
 
 export const BOX = 0;
 export const PICTURE = 1;
 export const LINE = 2;
 export const TEXT = 3;
 
-// `ImageInst` in pkg/ui/gpu/abi.blood; host/abi.js does not list it. `alpha` is the last part of its tint.
+// `ImageInst` in pkg/ui/gpu/abi.blood; ui/abi.js does not list it. `alpha` is the last part of its tint.
 export const IMAGE = { rect: 0, clip: 16, uv: 32, alpha: 54, id: 56, flags: 60 };
 
 /** `{ base, overlay }`: what to draw in each layer, lowest first. */

@@ -168,7 +168,7 @@ function notices(paths) {
 			if (package_name || /^(https?:)?\/\//.test(asked)) need(asked, `asked for by ${path}`);
 		}
 	}
-	if (paths.some((p) => p.startsWith("blood/web/host/"))) need("web/host", "the copied browser host");
+	if (paths.some((p) => p.startsWith("blood/web/ui/"))) need("web/ui", "the copied browser host");
 	const kit = join(here, "toolkit.txt");
 	const version = existsSync(kit) ? /^# upstream: \S+ (\S+)/m.exec(readFileSync(kit, "utf8"))?.[1] : null;
 	if (version) need(version, "the version of the copied toolkit");

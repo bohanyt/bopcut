@@ -2,7 +2,7 @@
 // name or only a part of it (a button with only a sign, a clip too narrow for its name). The words
 // are the name the interface gives the control, so a screen reader has them already.
 import { hostFrame, onFrame } from "./bridge.js";
-import { ROLE } from "./host/abi.js";
+import { ROLE } from "./ui/abi.js";
 import { positionIn } from "./pointer.js";
 
 /** The pointer rests this long before a tip shows, in milliseconds. */

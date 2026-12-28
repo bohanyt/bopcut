@@ -1,7 +1,7 @@
 // Keys the host does not pass on: those with Ctrl, Delete, and S and M on keyboards without Latin letters.
 // In a text field all but saving are the browser's own work.
 import { CTRL, inject, ready, SHIFT } from "./bridge.js";
-import { EV } from "./host/abi.js";
+import { EV } from "./ui/abi.js";
 
 const DELETE = 63272;
 const code = (letter) => letter.charCodeAt(0);

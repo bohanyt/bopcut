@@ -1,7 +1,7 @@
 // Drawing without a graphics card (Canvas 2D). The boxes and lines and the texts are drawn by the
-// toolkit's functions (host/render.js). Only the places where a frame differs from the one before
+// toolkit's functions (ui/render.js). Only the places where a frame differs from the one before
 // are drawn again (changes.js).
-import { canvasShapes, labels } from "../host/render.js";
+import { canvasShapes, labels } from "../ui/render.js";
 import { Changes, touches } from "./changes.js";
 import { onlyShapes, PICTURE } from "./frame.js";
 import { levels } from "./levels.js";
