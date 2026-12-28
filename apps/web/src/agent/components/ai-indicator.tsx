@@ -20,6 +20,7 @@ const TOOL_LABELS: Record<string, MessageKey> = {
 	propose_candidates: "aiTool.candidates",
 	list_candidates: "aiTool.candidatesRead",
 	find_media: "aiTool.mediaSearch",
+	look_at_media: "aiTool.mediaLook",
 	get_status: "aiTool.timeline",
 	read_timeline: "aiTool.timeline",
 	read_changes: "aiTool.timeline",

@@ -16,6 +16,7 @@ import { REMOVE_FILLS } from "@/editing/remove-area-fill";
 import { applyPendingDraftOnServer } from "./server-draft";
 import { isForeignOrigin } from "./origin";
 import { readJsonLimited, TOO_LARGE } from "./request-body";
+import { lookAtMedia, MAX_LOOK, parseLook } from "./look-media-server";
 import { MAX_FRAMES } from "./render-input";
 import { MAX_VOICE_TEXT, voiceTool } from "./voice";
 import { DEFAULT_VOICE, HOSTED_VOICES, MAX_VOICE_SPEED, MAX_VOICE_STYLE, MIN_VOICE_SPEED } from "./voice-options";
@@ -76,7 +77,7 @@ export const INSTRUCTIONS = "Tools for a local bopcut editor. Start a project's 
 	"selection and timeline transcript, and plan dead-air cuts. A recording without words gets them with get_words. Times are seconds on the root timeline. " +
 	"Change a project with submit_draft: its ops apply in the open editor (or a hidden one when no tab is open) as one Undo step, which the person can undo. " +
 	"Put the snapshot's syncedAt from get_status in basedOn, so ops on clips the person changed since are refused. " +
-	"Look at the result with get_frames and export it with export_video; both run as jobs that get_job follows. " +
+	"look_at_media shows files before you place them. Look at the result with get_frames and export it with export_video; both run as jobs that get_job follows. " +
 	"make_voice, when the editor has a text-to-speech command, speaks narration for a draft, separate_voice splits a recording's voice from its music or background, " +
 	"reduce_noise takes steady noise (hiss, hum, fans, room tone) out of a recording, " +
 	"cut_out_character cuts an anime character or a VTuber out of a normal recording, " +
@@ -145,7 +146,7 @@ const MCP_AREA_WIDTH = 512;
 export const MCP_TOOLS = [
 	{
 		name: "guide", title: "How to",
-		description: "A few lines on how to do something here: without topic, the jobs, ops and lists there are; a job (animation, short-from-stream, edit-talk, captions, title, music, narrated, notes, check-export) gives its steps with the tools to call; " +
+		description: "A few lines on how to do something here: without topic, the jobs, ops and lists there are; a job (animation, short-from-stream, edit-talk, captions, title, put-on, music, narrated, notes, check-export) gives its steps with the tools to call; " +
 			"an op (cut, add, set, captions, …) what it does, its fields and an example to send to submit_draft; a list (element, effects, transitions, animations, masks) the names you can use. Answers plain text.",
 		inputSchema: { type: "object", additionalProperties: false, properties: {
 			topic: { type: "string", maxLength: 80, description: "A job, an op or a list, such as short-from-stream, cut or effects; op: or job: in front picks one of two with the same name." },
@@ -221,7 +222,7 @@ export const MCP_TOOLS = [
 		name: "find_media", title: "Find media files",
 		description: "Finds video, image, audio, 3D model (.glb, .fbx, …), building (.litematic, .schem, .nbt, for make_building) and LUT (.cube) files under AGENT_FILES_ROOT (the person's footage folder, fetched sections, music, sound effects) whose path has words starting with the query's words: the file name and its folders, so a folder name works as a tag. " +
 			"Best first: more of the query's words, then words in the file name, then the newest; without a query, the newest files. Each result has the path to use in propose_candidates, drafts and assemble plans, its type, size, modified time, " +
-			"for video and audio its length in seconds (a video also its width and height), and for a model its parts, animations, acts (a character: give its path as skin to make_animation) and what the .json beside it says (name, about, tags; also searched). found is how many files matched; when none did, others are the files there are; truncated means the folder holds more media than one search looks at, so narrow it with folder.",
+			"for video and audio its length in seconds (a video also its width and height), and for a model its parts, animations, acts (a character: give its path as skin to make_animation) and what the .json beside it says (name, about, tags; also searched). found is how many files matched; when none did, others are the files there are; truncated means the folder holds more media than one search looks at, so narrow it with folder. Next: look_at_media shows the pictures and videos you found, before you place any.",
 		inputSchema: { type: "object", additionalProperties: false, properties: {
 			query: { type: "string", description: "Words to find, such as crowd night or whoosh." },
 			type: { type: "string", enum: FOUND_TYPES },
@@ -229,6 +230,23 @@ export const MCP_TOOLS = [
 			limit: { type: "integer", minimum: 1, maximum: MAX_RESULTS, description: "How many results (default 20)." },
 		} },
 		annotations: readOnly,
+	},
+	{
+		name: "look_at_media", title: "Look at files",
+		description: "Shows pictures and moments of videos beside each other in one JPEG, before you place them: each with a number, its name and its real size. " +
+			"Choose between files with it, and with grid read where something is in a picture: a face, a hand, an empty spot. " +
+			"The lines are in fractions from the top left, 0 to 1, as point, seen and area are given; for an exact spot, one file with area around it. " +
+			"A see-through file lies on a plain ground, and drawn says which part of it is filled. Answers file (the sheet), cells (number, file, width, height, and of a video at and seconds, its length) and skipped (what could not be shown, and why).",
+		inputSchema: { type: "object", additionalProperties: false, required: ["files"], properties: {
+			files: { type: "array", minItems: 1, maxItems: MAX_LOOK, description: `Up to ${MAX_LOOK}: paths from find_media, or with projectId also media names or IDs of the project. For a video, the second: {file, at: 2.5}, or several: at: [1, 4]; left out, its middle.`, items: { anyOf: [
+				{ type: "string" },
+				{ type: "object", additionalProperties: false, required: ["file"], properties: { file: { type: "string" }, at: { anyOf: [{ type: "number", minimum: 0 }, { type: "array", items: { type: "number", minimum: 0 } }] } } },
+			] } },
+			grid: { type: "boolean", description: "Guide lines with their fractions of the picture." },
+			area: { type: "array", minItems: 4, maxItems: 4, items: { type: "number", minimum: 0, maximum: 1 }, description: "One file: only this part, enlarged: [x, y, width, height] as shares of the picture, from its top left. The lines stay in fractions of the whole picture." },
+			projectId: { type: "string", description: "For files that are in this project, by their media name or ID." },
+		} },
+		annotations: writesFiles,
 	},
 	{
 		name: "get_script", title: "Read the script",
@@ -1106,7 +1124,7 @@ const JOB_WAIT_MS = 20_000;
 /** few: the client asked for the everyday tools only (`/api/mcp?tools=few`), for a small model; guide names the others, which still answer. */
 type ToolContext = DraftContext & JobContext & { few?: boolean };
 /** The tools a small model lists with `?tools=few`: enough to read, cut, caption, look and export. */
-export const FEW_TOOLS: readonly string[] = ["guide", "list_projects", "create_project", "get_brief", "get_status", "get_notes", "read_transcript", "get_words", "plan_silence_cuts", "submit_draft", "get_draft_result", "export_video", "get_frames", "make_character", "make_animation", "make_story", "act", "get_job"];
+export const FEW_TOOLS: readonly string[] = ["guide", "list_projects", "create_project", "get_brief", "look_at_media", "get_status", "get_notes", "read_transcript", "get_words", "plan_silence_cuts", "submit_draft", "get_draft_result", "export_video", "get_frames", "make_character", "make_animation", "make_story", "act", "get_job"];
 export type McpOptions = Partial<Pick<ToolContext, "editorOpen" | "openHidden" | "applyOnServer" | "words" | "runner" | "waitMs" | "launch" | "jobWaitMs" | "filesRoot" | "tts" | "separate" | "cutout" | "upscale" | "imageTo3d" | "autoRig">>;
 
 /**
@@ -1243,6 +1261,11 @@ async function callTool(name: string, args: Args, context: ToolContext): Promise
 			const found = await findMedia({ filesRoot: context.filesRoot, workspace, input: { query, type, folder, limit: limit as number | undefined } })
 				.catch((error: unknown) => error instanceof Error ? error : new Error(String(error)));
 			return found instanceof Error ? failure(found.message) : structured({ value: found });
+		}
+		case "look_at_media": {
+			const looked = await Promise.resolve().then(() => lookAtMedia({ input: parseLook(args), filesRoot: context.filesRoot, workspace, signal, runner: context.runner }))
+				.catch((error: unknown) => error instanceof Error && !signal.aborted ? error : Promise.reject(error));
+			return looked instanceof Error ? failure(looked.message) : structured({ value: looked.value, pictures: [looked.picture] });
 		}
 		case "list_candidates": {
 			const id = requireProject(args);

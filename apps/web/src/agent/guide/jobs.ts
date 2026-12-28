@@ -85,6 +85,20 @@ export const JOBS = {
 			"Leave it at least 2 seconds on screen, longer for a long line. get_frames in the middle of it.",
 		],
 	},
+	"put-on": {
+		what: "a cut-out head, a hat or a label on a spot of a photo",
+		steps: [
+			"look_at_media {files: [photo, head], grid: true}: read both eyes off each, in fractions.",
+			`submit_draft: ${JSON.stringify([
+				{ op: "add", track: { name: "Main" }, element: { agent_id: "photo", name: "Photo", asset: { path: "photo.jpg" }, start: 0, duration: 6, place: { fill: true, point: [0.68, 0.38] } } },
+				{ op: "add", track: { name: "Head" }, element: { agent_id: "head", name: "Head", asset: { path: "head.png" }, start: 2, duration: 4, place: { on: "photo", point: [[0.65, 0.35], [0.72, 0.35]], its: [[0.42, 0.5], [0.62, 0.5]] }, animate: { in: "pop" } } },
+				{ op: "add", track: { name: "Zoom" }, element: { name: "Zoom", effect: "zoom", effectParams: { amount: 120, centerY: 38, ease: 6 }, start: 0, duration: 6 } },
+			])}`,
+			"fill: no bars. One spot only (a hat)? One point, one its, width: 0.3 of the photo.",
+			"Zoom grows both, towards placed x, y times 100. Words: a text track, place {point: [0.5, 0.17]}, not on the head; higher is under the phone's buttons.",
+			"Inside a video: op follow-point.",
+		],
+	},
 	music: {
 		what: "music under a voice",
 		steps: [

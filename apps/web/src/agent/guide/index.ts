@@ -7,11 +7,12 @@ import { nearest, OP_CARDS, OP_NAMES, type OpName } from "./ops";
 const ELEMENT = `An element, in add and replace:
 - agent_id: a name you choose, to find it again with match. name: what the person sees.
 - start, duration: seconds; or when: the words said as it starts, instead of start. trimStart: where it begins inside its file.
-- What it shows, one of: asset {path, type: video|image|audio|model, name} (a path from find_media), mediaId (already in the project), text, icon {name: a thing, such as cat or money: its colour emoji}, graphic {definitionId: rectangle|ellipse|…}, effect: zoom|… with effectParams (it changes all that is under it). A sound effect: asset {sfx: whoosh, type: audio, name}.
+- What it shows, one of: asset {path, type: video|image|audio|model, name} (a path from find_media; look_at_media shows it), mediaId (already in the project), text, icon {name: a thing, such as cat or money: its colour emoji}, graphic {definitionId: rectangle|ellipse|…}, effect: zoom|… with effectParams (it changes all that is under it). A sound effect: asset {sfx: whoosh, type: audio, name}.
 - sourceAudio: true plays a video's own sound. cut: "words" never cuts through a word.
 - params: content, fontSize (5 a caption, 10 a title), color, opacity 0–1, volume (dB, 0 as it is), fadeIn, fadeOut (seconds), transform.positionX/Y (pixels from the centre, down is +), transform.scaleX/Y (1 as it is), transform.rotate (degrees).
 - keyframes: [{path: a param, time: seconds from the clip's start, value, easing?: ease-in-out|out-back|…}]. Path scale is times the clip's own size: 1 as it is, 1.2 a fifth larger.
-- speed: 1.5, animate {in, out}, effects [{type, params}], masks [{type, params}], captionOf or attachTo: the clip it goes with.`;
+- speed: 1.5, animate {in, out}, effects [{type, params}], masks [{type, params}], captionOf or attachTo: the clip it goes with.
+- place {on?, point {x, y}, its? {x, y}, width?}: its point its (the middle if left out) lands on point of the clip on, which it then follows, or of the frame; fractions of the whole picture from its top left. width: 0.25 of that picture, or pixels. Two points each, such as both eyes, give size and turn too: point [[x, y], [x, y]], its the same. place {fill: true, point?}: a photo or video covers the frame, no bars. Topic put-on.`;
 
 const setting = (param: ParamDefinition): string => {
 	if (param.type === "number") return `${param.key} ${param.min}${param.max === undefined ? " and up" : `–${param.max}`}`;
@@ -90,7 +91,8 @@ const ALSO: Record<string, string> = Object.fromEntries(Object.entries({
 	narrated: "make_story story storytelling narration narrator narrate recap explainer documentary script voiceover voice-over",
 	act: "acting perform gesturing own-scene character-acting",
 	shots: "shot thing-shot detail inside-shot camera-shots",
-	places: "place places own-place hall set room-model stage-model glb-place states thing-state broken appear disappear",
+	places: "places own-place hall set room-model stage-model glb-place states thing-state broken appear disappear",
+	"put-on": "place placing put paste face faces head heads hat sticker stickers cutout cut-out cutouts look_at_media look overlay fill fullscreen full-screen bars zoom-in",
 	keyframes: "keyframe key keys ease easing easings ease-in ease-out ease-in-out smooth motion-path",
 }).flatMap(([topic, words]) => words.split(" ").map((word) => [word, topic])));
 

@@ -236,11 +236,18 @@ export class StaleError extends Error {
 	}
 }
 
+type PlaceForm = { fill?: unknown; point?: unknown; its?: unknown; width?: unknown };
+/** Two points, `[[x, y], [x, y]]` or `[{x, y}, {x, y}]`, where one point is `[x, y]` or `{x, y}`. */
+export const isPair = (value: unknown): value is [unknown, unknown] => Array.isArray(value) && value.length === 2 && value.every((point) => typeof point === "object" && point !== null);
+/** The settings of a clip that a `place` changes (see agent/place): in a 3D scene its depth and tilt too, and with two points its size and turn. */
+export const placePaths = (place: PlaceForm, space = false): string[] =>
+	["transform.positionX", "transform.positionY", ...(space ? ["transform.positionZ", "transform.rotateX", "transform.rotateY"] : []), ...(place.width === undefined && place.fill === undefined && !isPair(place.point) ? [] : ["transform.scaleX", "transform.scaleY"]), ...(isPair(place.point) ? ["transform.rotate"] : [])];
+
 /**
  * Fields a set op touches: timing it sets, each param key, and keyframes. A caption update rewrites the
- * text, its words and timings and its style, so it counts as touching the whole element.
+ * text, its words and timings and its style, so it counts as touching the whole element. `space`: in a 3D scene.
  */
-export function touchedFields(op: { start?: unknown; duration?: unknown; trimStart?: unknown; params?: Record<string, unknown>; keyframes?: unknown; keyframesMode?: unknown; rules?: unknown; caption?: unknown; cut?: unknown; startAtWord?: unknown; endAfterWord?: unknown; speed?: unknown; maintainPitch?: unknown; muteRamp?: unknown; angle?: unknown; masks?: unknown; effects?: unknown; effectsMode?: unknown; name?: unknown; attachTo?: unknown; sourceAudio?: unknown }): string[] {
+export function touchedFields(op: { start?: unknown; duration?: unknown; trimStart?: unknown; params?: Record<string, unknown>; keyframes?: unknown; keyframesMode?: unknown; rules?: unknown; caption?: unknown; cut?: unknown; startAtWord?: unknown; endAfterWord?: unknown; speed?: unknown; maintainPitch?: unknown; muteRamp?: unknown; angle?: unknown; masks?: unknown; effects?: unknown; effectsMode?: unknown; name?: unknown; place?: PlaceForm; attachTo?: unknown; sourceAudio?: unknown }, space = false): string[] {
 	const fields: string[] = [];
 	// Snapping cuts to words, or cutting at named words, can move the start and change the length.
 	if (op.cut !== undefined || op.startAtWord !== undefined || op.endAfterWord !== undefined) fields.push("trimStart", "duration");
@@ -256,6 +263,7 @@ export function touchedFields(op: { start?: unknown; duration?: unknown; trimSta
 	if (op.effects !== undefined || op.effectsMode !== undefined) fields.push("effects");
 	if (op.name !== undefined) fields.push("name");
 	if (op.attachTo !== undefined) fields.push("attachTo");
+	if (op.place !== undefined) fields.push(...placePaths(op.place, space).map((path) => `params.${path}`), "keyframes", ...(op.attachTo === undefined ? ["attachTo"] : []));
 	if (op.sourceAudio !== undefined) fields.push("unmanaged");
 	return fields;
 }

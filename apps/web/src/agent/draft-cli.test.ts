@@ -61,7 +61,7 @@ test("projects and guide pass on what the tools say", async () => {
 	expect(await projectsCommand(list.origin, AbortSignal.timeout(5000))).toEqual({ projects: [{ projectId: "demo" }] });
 	stop();
 	const guide = serve({ content: [{ type: "text", text: "cut: removes a range" }] }, { content: [{ type: "text", text: "No topic nope." }], isError: true });
-	expect(await guideCommand(guide.origin, "cut", AbortSignal.timeout(5000))).toBe("cut: removes a range\n");
+	expect(await guideCommand(guide.origin, "cut", AbortSignal.timeout(5000))).toBe("cut: removes a range\nThe tools named here run in a terminal with: bun run agent call TOOL --file ARGS.json\n");
 	expect(guide.asked[0]).toEqual({ name: "guide", arguments: { topic: "cut" } });
 	await expect(guideCommand(guide.origin, "nope", AbortSignal.timeout(5000))).rejects.toThrow("No topic nope.");
 });

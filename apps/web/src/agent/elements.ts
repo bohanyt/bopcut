@@ -1,5 +1,6 @@
 // Agent elements (bundle/draft) -> native OpenCut timeline elements.
 import type { AgentAttachTo, PendingAttachment } from "./attach";
+import type { AgentPlace } from "./place";
 import { type AgentRules, type PendingRules, pushRules } from "./rules";
 import { type AgentMotion, type PendingMotions, pushMotions } from "./motions";
 import { agentKeyframeValue } from "./keyframe-value";
@@ -111,6 +112,8 @@ export type AgentElement = {
 	captionOf?: string;
 	/** Clips with a place in the picture: the clip of the same timeline this one goes, turns and grows with (see agent/attach). */
 	attachTo?: AgentAttachTo;
+	/** The same clips: a point of this one lands on a point of another clip, which it then follows, or of the frame (see agent/place). */
+	place?: AgentPlace;
 };
 export type AgentTrackType = "video" | "audio" | "effect" | "graphic" | "text";
 /** Where an element goes: a track by name (Main/Utama alias), created at `index` (0 = topmost overlay) if missing. */
@@ -164,10 +167,11 @@ export function createAgentTrack(type: AgentTrackType, name: string, { muted = f
 	return { id: generateUUID(), name, type, muted, hidden: false, elements: [] };
 }
 
-/** Keeps the `attachTo` of a clip just built, for attachAgentClips. */
+/** Keeps the `attachTo` and `place` of a clip just built, for attachAgentClips. */
 export function pushAttachment(attachments: PendingAttachment[], e: AgentElement, { id }: { id: string }, sceneId = ""): void {
 	// A clip that is new follows nothing yet.
-	if (e.attachTo !== undefined && e.attachTo !== null) attachments.push({ sceneId, elementId: id, attachTo: e.attachTo, label: e.agent_id ?? e.name });
+	const attachTo = e.attachTo ?? undefined;
+	if (attachTo !== undefined || e.place !== undefined) attachments.push({ sceneId, elementId: id, ...(attachTo !== undefined && { attachTo }), ...(e.place !== undefined && { place: e.place }), label: e.agent_id ?? e.name });
 }
 
 /**

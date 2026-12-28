@@ -20,13 +20,13 @@ const MATCH_ANY = `${MATCH}, or {track: Captions}: every clip on that track`;
 export const OP_CARDS: Record<OpName, OpCard> = {
 	add: {
 		does: "Puts a new clip on a track: a file, a text, a shape or an icon. The track is made when there is none with that name. It must not overlap another clip there. A hook or title: the op template looks designed, plain text does not.",
-		fields: "track {name, type? video|audio|text|graphic|effect, index? (0 = on top)}; element {agent_id, name, start or when (the words said then), duration, trimStart?, and one of asset {path, type, name} | mediaId | text | icon {name: cat, money, …: a colour emoji} | graphic {definitionId} | effect, sourceAudio? (a video's own sound), params?, keyframes?, animate?, effects?, speed?}. See topic element.",
+		fields: "track {name, type? video|audio|text|graphic|effect, index? (0 = on top)}; element {agent_id, name, start or when (the words said then), duration, trimStart?, and one of asset {path, type, name} | mediaId | text | icon {name: cat, money, …: a colour emoji} | graphic {definitionId} | effect, sourceAudio? (a video's own sound), params?, keyframes?, place? {on, point {x, y}, its?, width?} (on a spot of another clip) or {fill: true} (no bars): job put-on, animate?, effects?, speed?}. See topic element.",
 		example: { op: "add", track: { name: "Hook", type: "text", index: 0 }, element: { agent_id: "hook", name: "Hook", text: "Nobody saw it coming", start: 0, duration: 2.5, params: { fontSize: 9, color: "#ffffff", "transform.positionY": -300 }, animate: { in: "pop" } } },
 		page: "workspace",
 	},
 	set: {
 		does: "Changes a clip: place, length, settings, keyframes, speed, effects, masks or name. Only the fields you send change.",
-		fields: `${MATCH_ANY}; start?, duration?, trimStart?, name?, params? {content, fontSize, color, opacity, volume (dB), transform.positionX/Y (pixels from the centre), transform.scaleX/Y (below 0 mirrors), …}, keyframes? [{path, time, value, easing?}] (topic keyframes), speed?, effects?, masks?, rules?, attachTo?, cut? "words" (never through a word), sourceAudio? (a video's own sound).`,
+		fields: `${MATCH_ANY}; start?, duration?, trimStart?, name?, params? {content, fontSize, color, opacity, volume (dB), transform.positionX/Y (pixels from the centre), transform.scaleX/Y (below 0 mirrors), …}, keyframes? [{path, time, value, easing?}] (topic keyframes), speed?, effects?, masks?, rules?, attachTo?, place? {on: another clip, point {x, y}, its?, width?} or {fill: true} (job put-on), cut? "words" (never through a word), sourceAudio? (a video's own sound).`,
 		example: { op: "set", match: { agentId: "title" }, start: 1.5, duration: 3, params: { content: "It was the baker", fontSize: 8 } },
 		page: "drafts",
 	},

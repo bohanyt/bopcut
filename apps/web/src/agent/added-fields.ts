@@ -13,11 +13,11 @@ import type { AgentElement } from "./elements";
 const ELEMENT_FIELDS: Record<keyof AgentElement, true> = {
 	agent_id: true, name: true, start: true, duration: true, trimStart: true, when: true, sourceAudio: true, asset: true, mediaId: true, cut: true, startAtWord: true, endAfterWord: true,
 	model3d: true, effect: true, effectParams: true, graphic: true, icon: true, text: true, group: true, params: true, size: true, caption: true, keyframes: true, rules: true, motions: true,
-	animate: true, speed: true, maintainPitch: true, muteRamp: true, masks: true, effects: true, compound: true, captionOf: true, attachTo: true,
+	animate: true, speed: true, maintainPitch: true, muteRamp: true, masks: true, effects: true, compound: true, captionOf: true, attachTo: true, place: true,
 };
 /** Whether an added element reads this field. */
 export const isElementField = (key: string): boolean => Object.hasOwn(ELEMENT_FIELDS, key);
-const PLACE = 'its place goes in params, in pixels from the middle of the frame: "transform.positionX" and "transform.positionY"';
+const PLACE = 'its place goes in params, in pixels from the middle of the frame: "transform.positionX" and "transform.positionY"; or in place: {on: a clip, point: {x, y}, width}, in fractions, or {fill: true} to cover the frame';
 /** What to write instead, for names that are easily expected. */
 const INSTEAD: Record<string, string> = {
 	position: PLACE, pos: PLACE, x: PLACE, y: PLACE,
