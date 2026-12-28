@@ -82,7 +82,15 @@ report.read = () =>
 				source = videos.frame("a", "long", seconds * TICKS);
 				if (!source) await videos.settled(8000);
 			}
-			const colour = source ? [...inkOf(source.image).getImageData(100, 100, 1, 1).data.subarray(0, 3)] : [];
+			// Of 144 points of the picture, how many are red.
+			let red = 0;
+			if (source) {
+				const ink = inkOf(source.image);
+				for (let i = 0; i < 144; i++) {
+					const [r, g, b] = ink.getImageData(20 + (i % 16) * 40, 20 + Math.floor(i / 16) * 40, 1, 1).data;
+					if (r > 200 && g < 60 && b < 60) red++;
+				}
+			}
 			let sum = 0;
 			let count = 0;
 			for await (const piece of mix.render(seconds, seconds + 1))
@@ -90,7 +98,7 @@ report.read = () =>
 					sum += v * v;
 					count++;
 				}
-			return { colour, level: Math.sqrt(sum / count), told, videoNotes: videos.notes, soundNotes: mix.notes };
+			return { red, level: Math.sqrt(sum / count), told, videoNotes: videos.notes, soundNotes: mix.notes };
 		})(),
 	);
 

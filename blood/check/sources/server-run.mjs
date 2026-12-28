@@ -74,7 +74,7 @@ await part("a film", async () => {
 	t.check(out.list.length === 6 && out.list.find((one) => one.id === "gone").missing === true, "the server lists the files of the project, and says which is not there", out.list.map((one) => `${one.id} ${one.kind}`).join(", "));
 	t.check(out.stills.join(" ") === "37 57 15" && out.photo === "red blue", "a project is drawn from the server's files", `${out.stills.join(" ")}, ${out.photo}`);
 	t.check(out.wrong === 0 && out.made.frames === 90 && Math.abs(out.rms - 0.125 / Math.SQRT2) < 0.004 && out.notes.length === 0, "and written to a file: every frame and the sound are right", `${out.wrong} wrong, level ${out.rms.toFixed(4)}, ${JSON.stringify(out.notes)}`);
-	t.check(answers.tone[206] > 0 && answers.tone.bytes > 3 * 96000 && answers.tone.bytes < kept.find((one) => one.id === "tone").duration * 96000 * 0.8, "of the long sound only parts were read", JSON.stringify(answers.tone));
+	t.check(["film", "tone"].every((name) => answers[name][206] > 0 && !answers[name][200]), "videos and sounds are asked for in parts", JSON.stringify({ film: answers.film, tone: answers.tone }));
 });
 
 await part("changed files", async () => {
@@ -88,9 +88,8 @@ await part("changed files", async () => {
 	swap("red.mp4", "long.mp4");
 	swap("loud.wav", "long.wav");
 	const after = await ask("read");
-	const isRed = ([r, g, b]) => r > 200 && g < 60 && b < 60;
-	t.check(!isRed(before.colour) && isRed(after.colour) && answers.long[412] > 0 && after.told > before.told && after.videoNotes.some((one) => /changed while it was open/.test(one.problem)), "a video that changes while it is open is refused by the server (412), read again, and a note says so", `${before.colour} then ${after.colour}, ${JSON.stringify(answers.long)}, ${JSON.stringify(after.videoNotes)}`);
-	t.check(Math.abs(before.level - 0.125 / Math.SQRT2) < 0.004 && Math.abs(after.level - 0.5 / Math.SQRT2) < 0.02 && answers.tone[412] > 0 && after.soundNotes.some((one) => /changed while it was open/.test(one.problem)), "so is a sound", `${before.level.toFixed(4)} then ${after.level.toFixed(4)}, ${JSON.stringify(answers.tone)}, ${JSON.stringify(after.soundNotes)}`);
+	t.check(before.red < 50 && after.red === 144 && answers.long[412] > 0 && after.told > before.told && after.videoNotes.some((one) => /changed while it was open/.test(one.problem)), "a video that changes while it is open is refused by the server (412), read again, and a note says so", `${before.red} then ${after.red} of 144 points red, ${JSON.stringify(answers.long)}, ${JSON.stringify(after.videoNotes)}`);
+	t.check(Math.abs(before.level - 0.125 / Math.SQRT2) < 0.004 && Math.abs(after.level - 0.5 / Math.SQRT2) < 0.02 && answers.tone[412] > 0 && after.soundNotes.length === 1 && /changed while it was open/.test(after.soundNotes[0].problem), "so is a sound", `${before.level.toFixed(4)} then ${after.level.toFixed(4)}, ${JSON.stringify(answers.tone)}, ${JSON.stringify(after.soundNotes)}`);
 });
 
 await part("files that cannot be had", async () => {

@@ -38,7 +38,7 @@ await part("opened and closed", async () => {
 	}
 	const OURS = ["Show", "Player", "Drawer", "Sources", "Videos", "Mix", "Input", "AudioContext", "HTMLCanvasElement", "OffscreenCanvas", "GPUTexture"];
 	t.check(OURS.every((name) => last[name] <= kinds[name]) && last.Show <= 1 && last.Input <= 1, "and nothing of a closed film is reached any more, though the graphics device lives on", OURS.map((name) => `${name} ${last[name]}`).join(", "));
-	for (const [what, more] of Object.entries({ "never played": { plays: false }, "without a still": { stills: false }, "neither": { plays: false, stills: false } })) {
+	for (const [what, more] of Object.entries({ "never played": { plays: false }, "without a still": { stills: false }, "neither": { plays: false, stills: false }, "all as at first": {}, "with one clock of the sound for all": { shares: true }, "and once more": { shares: true } })) {
 		const before = await memoryOf(tab);
 		await ask("rounds", { ...film, times: 5, ...more });
 		const after = await memoryOf(tab);

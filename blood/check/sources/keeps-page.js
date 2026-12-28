@@ -23,18 +23,20 @@ async function module() {
 	return (wasm = instance.exports);
 }
 let device = null;
+/** A clock of the sound for all films, as a page can have one. */
+let clock = null;
 const card = async () => (device ??= await (await navigator.gpu.requestAdapter()).requestDevice());
 const now = () => ({ ...held(), moduleMB: wasm.memory.buffer.byteLength / 1e6 });
 
 /** Opens the film, moves about, plays, takes a still and closes it, so many times. `own`: with a device of its own each time. */
-report.rounds = ({ text, files, times, own = false, plays = true, stills = true }) =>
+report.rounds = ({ text, files, times, own = false, plays = true, stills = true, shares = false }) =>
 	limited(
 		(async () => {
 			const during = [];
 			for (let i = 0; i < times; i++) {
 				const film = openFilm(await module(), text, { files });
 				const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 180 });
-				const show = await Show.open({ canvas, film, address, device: own ? null : await card() });
+				const show = await Show.open({ canvas, film, address, device: own ? null : await card(), context: shares ? (clock ??= new AudioContext({ sampleRate: 48000 })) : null });
 				show.at(2.2);
 				await pause(60);
 				if (plays) await show.play(0.7);
