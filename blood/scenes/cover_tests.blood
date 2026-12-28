@@ -62,7 +62,7 @@ test "a picture on the timeline is used as it is, and names count up" {
     c.project.scenes[0].tracks.main.clips[0].content = .Image("photo")
     assert send(mut c, "cover", r#"{"at":1}"#).contains(r#""name":"Cover","width":1920,"height":1080,"time":0,"clips":["picture"]"#)
     assert send(mut c, "cover", r#"{"at":1,"by":"person"}"#).contains(r#""name":"Cover 2","width":1920,"height":1080,"time":0,"clips":["picture","line1","line2"]"#)
-    assert settings(c.project, "cover2", "line2", ["content"]) == "GOES HERE"
+    assert settings(c.project, "cover2", "line2", ["content"]) == "content GOES HERE"
     let used = clip_of(c.project, "cover1", "picture")
     assert used.media() == .Some("photo")
     assert send(mut c, "cover", r#"{"at":1,"lines":["1","2","3"]}"#).starts_with("A cover has one or two lines")
