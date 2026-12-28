@@ -54,7 +54,7 @@ export async function openPage(projectId) {
 			await page.getByRole("button", { name: /^Scenes, frame/ }).click();
 			for (const one of way) await page.getByRole("button", named(one)).first().click();
 		},
-		/** Drags in the preview, by pixels of the screen. The frame of a wide project is 468 of them wide here. */
+		/** Drags in the preview, by pixels of the screen. The frame of a wide project is 666 of them wide here, with its middle at 800, 260. */
 		async drag(from, by) {
 			await page.mouse.move(...from);
 			await page.mouse.down();

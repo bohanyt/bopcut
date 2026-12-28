@@ -46,10 +46,10 @@ export const placeScripts = [
 		name: "place-mouse",
 		start: [film("one", 0, 4), ...cards(clip("photo", "photo", 0, 4, { params: { "transform.scaleX": 0.4, "transform.scaleY": 0.4, "transform.positionX": -400, "transform.positionY": 200 } }))],
 		actions: [
-			// 1920 pixels of the frame are 468 of the screen, and its middle is at 800, 204.
-			person("drag it", async (o) => { await o.select("photo"); await o.drag([800 - 400 / 4.1026, 204 + 200 / 4.1026], [40, -20]); }, ({ before, after }) => place("drag", "photo", { dx: far(before, after, "X"), dy: far(before, after, "Y") })),
+			// 1920 pixels of the frame are 666 of the screen, and its middle is at 800, 260.
+			person("drag it", async (o) => { await o.select("photo"); await o.drag([800 - 400 / 2.883, 260 + 200 / 2.883], [40, -20]); }, ({ before, after }) => place("drag", "photo", { dx: far(before, after, "X"), dy: far(before, after, "Y") })),
 			person("near the middle it stays there", async (o) => { await o.select("photo"); await o.page.keyboard.press("Home"); await o.type("Position X", -300); await o.type("Position Y", 150); }, place("set", "photo", { x: -300, y: 150 })),
-			person("dragged to near the middle", async (o) => { await o.select("photo"); await o.drag([800 - 300 / 4.1026, 204 + 150 / 4.1026], [72, -10]); }, place("drag", "photo", { dx: 295.4, dy: -41, snap: 33 })),
+			person("dragged to near the middle", async (o) => { await o.select("photo"); await o.drag([800 - 300 / 2.883, 260 + 150 / 2.883], [102, -14]); }, place("drag", "photo", { dx: 294, dy: -40.4, snap: 20 })),
 		],
 	},
 ];

@@ -29,7 +29,7 @@ export const reviewScripts = [
 			act("another clip can", { op: "set", match: { agentId: "two" }, params: { opacity: 0.5 } }, say("agent.opacity", "two", { value: 0.5 })),
 			act("one at a cut holds both sides", { op: "note", text: "This cut", start: 4, review: true }, review("note", { text: "This cut", start: 4, review: true })),
 			act("so the second waits too", { op: "set", match: { agentId: "two" }, params: { opacity: 1 } }, say("agent.opacity", "two", { value: 1 }), { no: true }),
-			person("kept", async (o) => { await o.press(/^Keep/); }, review("keep", { note: "@note:A tight cut" })),
+			person("kept", async (o) => { await o.press("Notes"); await o.press(/^Keep/); }, ({ after }) => review("keep", { note: after.scenes[0].bookmarks.find((n) => n.review === "kept").id, person: true })),
 		],
 	},
 ];
