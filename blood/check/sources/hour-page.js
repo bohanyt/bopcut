@@ -161,6 +161,26 @@ report.edit = ({ text, there }) =>
 		})(),
 	);
 
+/** Another text of the project while the picture stands: the numbers of all pictures from then on, until it is `n` and none came for a while. */
+report.change = ({ text, n }) =>
+	limited(
+		(async () => {
+			const looks = [];
+			let [came, last] = [performance.now(), null];
+			const began = came;
+			listen = ({ kind }) => {
+				if (kind !== "picture") return;
+				came = performance.now();
+				looks.push(seen().then((one) => (last = one)));
+			};
+			film.open(text);
+			show.changed();
+			while (performance.now() - came < 500 || (last?.n !== n && performance.now() - began < 15000)) await pause(20);
+			listen = () => {};
+			return (await Promise.all(looks)).map((one) => one.n);
+		})(),
+	);
+
 report.write = ({ from, to }) =>
 	limited(
 		(async () => {

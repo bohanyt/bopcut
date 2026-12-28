@@ -93,9 +93,9 @@ export class Sources {
 				return source;
 			}
 			case "video":
-				return this.videos.frame(read.clip, read.name, read.time ?? 0);
+				return this.#whole(read, this.videos.frame(read.clip, read.name, read.time ?? 0));
 			case "image":
-				return this.pictures.source("media", read.name, read.seconds, this.#exact);
+				return this.#whole(read, this.pictures.source("media", read.name, read.seconds, this.#exact));
 			case "sticker":
 				return this.pictures.source("sticker", read.name, read.seconds, this.#exact);
 			case "graphic":
@@ -104,6 +104,12 @@ export class Sources {
 				this.#note(read.name ?? read.source, `Clips of the kind "${read.name ?? read.source}" are not drawn yet.`);
 				return null;
 		}
+	}
+
+	/** A picture that shows without a cutout is told to them: it stays when the clip gets one. */
+	#whole(read, source) {
+		if (source && !cutoutOf(read)) this.cutouts.whole(read);
+		return source;
 	}
 
 	/** The picture of a layer, as `layer` answered it, and what is kept of it: see cutout.js. */
@@ -205,9 +211,9 @@ export class Sources {
 
 	/** A file has other bytes, or is there now. */
 	forget(name) {
+		this.cutouts.forget(name);
 		this.pictures.forget(name);
 		this.videos.forget(name);
-		this.cutouts.forget(name);
 		this.threeD?.forget?.(name);
 		this.#luts.delete(name);
 		this.#notes = this.#notes.filter((n) => n.name !== name);

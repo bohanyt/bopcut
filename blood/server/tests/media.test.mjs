@@ -221,6 +221,13 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 	assert.match((await agents.tool("read")).text, /take video 0-10 of take-1 from 5 scale 3\.16 fills the frame/);
 	assert.equal((await agents.tool("check")).text, "Nothing is wrong.");
 	assert.match(await one(agents, { do: "place", media: "take-1", duration: 100, id: "long" }), /^1 place: The file is 62\.5 s long/);
+	// Its name does as well as its id, with or without a folder.
+	for (const media of ["take 1.mp4", "Take 1.MP4", `${at.footage}/take 1.mp4`]) {
+		assert.equal(await one(agents, { do: "place", media, duration: 10, id: "named", fill: true }), "1 place: ok clip=named", media);
+		assert.match((await agents.tool("read")).text, /named video \d+-\d+ of take-1/);
+		assert.match(await one(agents, { do: "undo" }), /^1 undo: ok/);
+	}
+	assert.match(await one(agents, { do: "place", media: "take 9.mp4", duration: 10 }), /^1 place: There is no file "take 9\.mp4"\. Send one of: take-1; or add it with media\.add/);
 	// As large as fits, a wide file leaves the frame empty above and below: check says so, read says nothing.
 	assert.equal(await one(agents, { do: "transform", clip: "take", scale: 1 }), "1 transform: ok clip=take");
 	assert.match((await agents.tool("read")).text, /take video 0-10 of take-1 from 5\n|take video 0-10 of take-1 from 5$/);
