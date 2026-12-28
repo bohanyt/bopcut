@@ -115,3 +115,18 @@ test "an earlier version without the open scene opens the main one, and undo ope
     assert send_with(mut c, "restore", r#"{"person":true}"#, text) == r#"ok {"scenes":["since"]}"# && c.project.current_scene == "s"
     assert undo(mut c) && project.save(c.project) == before && c.project.current_scene == "since"
 }
+
+test "a version restored twice with another step between is undone step by step" {
+    let made = studio()
+    assert act(mut made, [project.Edit.set_clip("s", "a", .Group(.Some("g1"))), project.Edit.set_clip("s", "b", .Group(.Some("g1")))])
+    let text = project.save(made.project)
+    let opened = project.open(text) catch { _bad => return assert false }
+    let c = project.Client.alone(move opened)
+    assert act(mut c, [project.Edit.set_clip("s", "a", .Name("Other"))])
+    assert send_with(mut c, "restore", r#"{"person":true}"#, text).starts_with("ok")
+    assert act(mut c, [project.Edit.set_clip("s", "a", .Group(.None)), project.Edit.set_clip("s", "b", .Group(.None))])
+    assert send_with(mut c, "restore", r#"{"person":true}"#, text).starts_with("ok")
+    assert undo(mut c) && undo(mut c) && undo(mut c) && undo(mut c)
+    let back = c.project.scenes[0].clip("a") is .Some(a) && a.group == .Some("g1") && a.name != "Other"
+    assert back
+}
