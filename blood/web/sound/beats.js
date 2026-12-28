@@ -15,6 +15,8 @@ const FASTEST = 210;
 const STEADY = 100;
 /** Under this there is no steady beat. */
 const PULSE = 0.1;
+/** The largest hits stand out from the others by this ratio: songs by 4 and more, a hum or a chord that stays by 2.4 at most. */
+const HIT = 3;
 /** Four beats are taken as one bar. */
 const BAR = 4;
 
@@ -74,6 +76,13 @@ function lifted(row, around) {
 		if (t >= 0) out[t] = Math.max(0, row[t] - sum / count);
 	}
 	return out;
+}
+
+/** Whether anything is hit at all. Also a steady tone moves a little from look to look, and that repeats as exactly as a drum. */
+function isHit(row) {
+	const all = Float64Array.from(row).sort();
+	const part = (share) => all[Math.floor(share * (all.length - 1))];
+	return part(0.99) > HIT * part(0.9);
 }
 
 /** The time after which it repeats, in looks, and how clearly: 0 not at all, 1 exactly. */
@@ -153,6 +162,7 @@ export async function findBeats(data, rate, breathe = () => {}) {
 	if (data.length < 4 * rate) return null;
 	const { all, low, whole } = await hits(data, breathe);
 	const row = lifted(all, Math.round(perSecond / 2));
+	if (!isHit(row)) return null;
 	const { period, strength } = pulse(row, perSecond);
 	if (!period || strength < PULSE) return null;
 	const found = follow(row, period);

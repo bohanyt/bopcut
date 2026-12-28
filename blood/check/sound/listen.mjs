@@ -47,6 +47,8 @@ const band = make(40, () => 0);
 	check("its bar begins with the kick", found && Math.round(found.at[found.bar] * 2) % 4 === 0, String(found?.at[found.bar]));
 }
 check("noise has no beat", (await beats(pieces(make(30, noise(0.3))))) === null);
+const tones = (...all) => (i) => all.reduce((sum, hz) => sum + sine(hz, 0.2)(i), 0);
+for (const [what, ...all] of [["a hum", 50, 150], ["a tone", 300], ["a chord that stays", 261.6, 329.6, 392]]) check(`${what} has no beat`, (await beats(pieces(make(30, tones(...all))))) === null);
 check("silence neither", (await beats(pieces(new Float32Array(10 * RATE)))) === null && (await beats([])) === null);
 check("two seconds are too short", (await beats(pieces(drum(120, 2, 0)))) === null);
 const song = drum(120, 60, 0);

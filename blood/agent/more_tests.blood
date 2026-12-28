@@ -203,6 +203,14 @@ test "the main track starts at 0 and closes up, and a move that so changes nothi
     assert send(mut c, "move", r#"{"clip":"a2","start":30}"#).starts_with("\"a2\" stays at 7 s, right after the clip before it")
 }
 
+test "a clip that the main track takes at another time than it was sent for says so" {
+    let c = project.Client.alone(empty())
+    assert send(mut c, "place", r#"{"media":"one","duration":4,"start":0.5,"id":"one"}"#) == r#"ok {"clip":"one","start":0,"note":"The main track begins at 0 s, so this starts at 0 s, not at 0.5. To keep your time, send \"track\" with another track."}"#
+    assert send(mut c, "place", r#"{"media":"two","duration":4,"start":4.5,"id":"two"}"#) == r#"ok {"clip":"two","start":4,"note":"The main track has no gaps, so this starts at 4 s, not at 4.5. To keep your time, make the clip before it longer, or send \"track\" with another track."}"#
+    assert send(mut c, "place", r#"{"media":"three","duration":4,"start":8.01,"id":"three"}"#) == r#"ok {"clip":"three"}"#
+    assert send(mut c, "place", r#"{"text":"HI","duration":2,"start":20.5,"id":"hi"}"#) == r#"ok {"clip":"hi"}"#
+}
+
 test "an image shows as long as it is asked to" {
     let c = with_take()
     assert send(mut c, "place", r#"{"media":"logo","kind":"image","length":1,"start":2,"duration":2,"id":"logo"}"#) == r#"ok {"clip":"logo"}"#

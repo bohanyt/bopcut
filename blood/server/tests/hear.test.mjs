@@ -7,7 +7,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { Agents } from "../agents.js";
 import { Files } from "../files.js";
-import { clicksOf, coveredIn, loudOf } from "../hear.js";
+import { beatsOf, clicksOf, coveredIn, loudOf } from "../hear.js";
 import { Outside } from "../outside.js";
 import { makeRooms, REAL, tempRoot } from "./setup.mjs";
 
@@ -23,6 +23,9 @@ const TOOLS = has("ffmpeg") && has("ffprobe") ? false : "needs FFmpeg";
 const REEL = process.env.REEL_WASM || "";
 const TIME = { timeout: 120000, skip: TOOLS || (REEL ? false : "needs the module of sounds: set REEL_WASM") };
 const WIRED = { timeout: 120000, skip: TIME.skip || (REAL ? false : "needs the real module: set CORE_WASM") };
+
+/** A beat every half second, the first of four the loudest: 120 a minute. */
+const SONG = "aevalsrc='0.6*sin(2*PI*180*t)*exp(-18*mod(t,0.5))*(1+0.6*lt(mod(t,2),0.1))':s=48000:d=16";
 
 /** Writes a sound: `what` is a source of FFmpeg's, `more` are its filters. */
 function sound(path, what, more = "anull") {
@@ -50,6 +53,17 @@ test("how loud a recording is, and where it is silent", { timeout: 60000, skip: 
 	await assert.rejects(loudOf(path, { ffmpeg: "no-such-program" }), /FFmpeg is not installed/);
 	// A picture has no sound to measure.
 	assert.deepEqual((await loudOf(`${folder}/none.wav`)).levels, []);
+});
+
+test("the beats of a song, on any audio track of a file", { timeout: 60000, skip: TOOLS }, async (t) => {
+	const folder = await tempRoot(t);
+	const song = sound(`${folder}/song.wav`, SONG);
+	const { at, bpm, strength } = await beatsOf(song);
+	assert.ok(Math.abs(bpm - 120) < 1 && strength > 0.5, `${bpm} ${strength}`);
+	assert.ok(at.length > 20 && at.every((time) => Math.abs(time * 2 - Math.round(time * 2)) < 0.1), String(at));
+	execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "sine=300:d=16", "-i", song, "-map", "0", "-map", "1", `${folder}/two.mka`], { windowsHide: true });
+	assert.deepEqual([await beatsOf(`${folder}/two.mka`), (await beatsOf(`${folder}/two.mka`, { track: 1 })).at.length], [null, at.length]);
+	await assert.rejects(beatsOf(song, { ffmpeg: "no-such-program" }), /FFmpeg is not installed/);
 });
 
 test("the clicks of a text are a sound file, the same each time", () => {
@@ -93,6 +107,34 @@ test("a soft sound under a song is not heard, and as many decibels as it lacks b
 	const inside = await ask([song], [{ key: "comp/boom", from: 2, to: 3 }, { key: "gone", from: 1, to: 2 }], [["boom", "boom", 2, 1]]);
 	assert.deepEqual(Object.keys(inside), ["comp/boom"]);
 	assert.ok(inside["comp/boom"] >= 23 && inside["comp/boom"] <= 26, String(inside["comp/boom"]));
+});
+
+test("an agent asks for the beats of a song and cuts to them", WIRED, async (t) => {
+	const [root, footage] = [await tempRoot(t), await tempRoot(t)];
+	sound(`${footage}/song.wav`, SONG);
+	sound(`${footage}/hum.wav`, "sine=300:d=16");
+	execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=red:s=64x64", "-frames:v", "1", `${footage}/photo.png`], { windowsHide: true });
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	const agents = new Agents({ rooms, outside, files: new Files({ root, outside, folders: [footage] }), reel: REEL });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+	});
+	const ask = async (...ops) => {
+		const got = await agents.tool("do", { ops });
+		return got.text ?? got.why;
+	};
+	await ask({ do: "new", name: "Film" });
+	await ask(...["song.wav", "hum.wav", "photo.png"].map((path) => ({ do: "media.add", path })));
+	const photos = [0, 1, 2].map((i) => ({ do: "place", media: "photo", start: i * 3, duration: 3, id: `p${i}` }));
+	assert.match(await ask({ do: "place", media: "song", start: 0, duration: 16, id: "song" }, { do: "place", media: "hum", start: 0, duration: 16, id: "hum" }, ...photos), /5 place: ok/);
+	const found = await ask({ do: "sound.beats", clip: "song" });
+	assert.match(found, /^1 sound\.beats: ok clip=song beats=\d+ bars=/, found);
+	assert.match(await ask({ do: "sound.beats", clip: "song" }), /beats: .*\nbars: /s);
+	const cut = await ask({ do: "sound.cut_to_beats", every: 4 });
+	assert.match(cut, /^1 sound\.cut_to_beats: ok on=3/, cut);
+	assert.match(await ask({ do: "sound.beats", clip: "hum" }), /There is no steady beat in "hum"/);
 });
 
 test("an agent asks, and what is listened to comes by itself", WIRED, async (t) => {

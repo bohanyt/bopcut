@@ -139,7 +139,8 @@ priv fn beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     v.text("clip", id)
     let off = field_flag(ask, "off")? ?? false
     if !off && !feature.has(ask, "at") && !feature.has(ask, "hidden") {
-        let b = beats_for(p, c) ?? fail no("Nobody found the beats of \"${id}\" yet. Send them as {\"clip\":\"${id}\",\"at\":[0.25,0.75],\"bar\":0}: seconds of the file, and which of them begins the first bar.")
+        // Nobody found them yet: whoever hears the file sends them.
+        let b = beats_for(p, c) ?? return needs(["beats"], [id.clone()], "", beats_order(s, c, is_person(ask)?))
         let marks = marks_of(how_of(ask, p)?, c, b)
         v.count("beats", marks.len())
         let bars: Vec<str> = [sec(m.time) for m in marks if m.count % BEATS_IN_BAR == 0]
@@ -174,6 +175,10 @@ priv fn beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         }
     }
     v.count("beats", count)
+    if new is .Some(b) {
+        // For who puts clips on them: when each bar begins on the timeline.
+        if !is_person(ask)? { v.json("bars", "[${std.text.join([sec(m.time) for m in marks_of(how_of(ask, p)?, c, b) if m.count % BEATS_IN_BAR == 0], ",")}]") }
+    }
     answer(ask, p, if off { "Forget beats" } else { "Beats" }, move edits, v)?
 }
 

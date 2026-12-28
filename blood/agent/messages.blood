@@ -400,7 +400,21 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
     }
     let edits = timeline.add(s, how, mut ids, move c, to) catch { why => return refused(why, s) }
     v.text("clip", std.text.join(timeline.new_clips(edits), ","))
+    // A main track without gaps takes it at another time than it was sent for, and what is timed to a voice is then off.
+    if place_of(edits) is .Some(now) {
+        if now.sub(start).abs() >= how.fps.grid().frame() {
+            v.number("start", now.to_seconds())
+            let (why, longer) = if now == tempo.Time.ZERO { ("begins at 0 s", "") } else { ("has no gaps", "make the clip before it longer, or ") }
+            v.text("note", "The main track ${why}, so this starts at ${sec(now)} s, not at ${sec(start)}. To keep your time, ${longer}send \"track\" with another track.")
+        }
+    }
     step(p, "Place", move edits, v)
+}
+
+/// When the clip starts that these edits put in.
+priv fn place_of(edits: Vec<project.Edit>) -> Option<tempo.Time> {
+    for e in edits { if e is .In { edit: .InsertClip { clip, .. }, .. } { return .Some(clip.view().start) } }
+    .None
 }
 
 priv const INSERTS_PICTURES: str = "\"insert\" is for a video or an image: they go between the clips of the main track. Leave it out."

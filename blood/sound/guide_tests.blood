@@ -1,7 +1,7 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
 namespace sound
 
-priv const GUIDE: [str; 29] = [
+priv const GUIDE: [str; 30] = [
     r#"{"do":"sound.set","clip":"take","louder":6}"#,
     r#"{"do":"sound.set","clip":"song","volume":-18,"fadeIn":1,"fadeOut":2}"#,
     r#"{"do":"sound.duck","clip":"song","speech":[[0.5,3.2],[4,7.1]],"amount":-12}"#,
@@ -15,6 +15,7 @@ priv const GUIDE: [str; 29] = [
     r#"{"do":"sound.order","clip":"take","order":["reverb","voice"]}"#,
     r#"{"do":"sound.clear","clip":"a2"}"#,
     r#"{"do":"sound.read","clip":"take"}"#,
+    r#"{"do":"sound.beats","clip":"song"}"#,
     r#"{"do":"sound.beats","clip":"song","at":[0.5,1,1.5,2,2.5,3,3.5,4,4.5,5],"bar":0}"#,
     r#"{"do":"sound.cut_to_beats","clips":["take","a2","a3"],"every":4,"ripple":true}"#,
     r#"{"do":"sound.snap","at":2.4,"reach":0.5}"#,
@@ -61,7 +62,7 @@ test "every line of the guides runs" {
     for line in GUIDE {
         let said = follow_guide(mut c, line)
         // A read answers its values, everything else a step.
-        let reads = line.contains("sound.kinds") || line.contains("sound.read") || line.contains("sound.snap") || line.contains("sound.takes") || line.contains("sound.find") || line.contains("sound.credits") || line.contains("sound.unheard")
+        let reads = line.contains("sound.kinds") || line.contains("sound.read") || line.contains("sound.snap") || line.contains("sound.takes") || line.contains("sound.find") || line.contains("sound.credits") || line.contains("sound.unheard") || line == r#"{"do":"sound.beats","clip":"song"}"#
         assert said.starts_with(if reads { "{" } else { "ok " })
     }
 }
