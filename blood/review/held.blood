@@ -22,6 +22,92 @@ pub fn holder_of(s: project.Scene, clip: str) -> Option<str> {
     .None
 }
 
+/// Whether any edit waits for the person.
+pub fn any_held(p: project.Project) -> bool { p.scenes.any({ s => s.notes.any({ n => is_open(n) }) }) }
+
+/// What a step of an agent does to the edits that wait for the person. `why` is empty when it leaves them as they
+/// are, and is otherwise the line of the refusal. `follow` moves the notes whose clips a change before them moved.
+pub struct Held { pub why: str = "", pub follow: Vec<project.Edit> = [] }
+
+/// Compares the project before a step with the project after it. A held clip may only go to another time, and only
+/// because something before it became shorter, longer or went; its note then goes with it. The note itself may
+/// only get answers.
+pub fn held_after(before: project.Project, after: project.Project) -> Held {
+    let out = Held {}
+    for s in before.scenes {
+        for n in s.notes {
+            if !is_open(n) { continue }
+            let ids = held_by(s, n)
+            let .Some(now) = after.scene(s.id) else { out.why = waits_line(n.key); return out }
+            let .Some(note) = now.note(n.key) else { out.why = waits_line(n.key); return out }
+            if note.review != n.review || note.resolved != n.resolved || note.text != n.text || note.clips != n.clips {
+                out.why = waits_line(n.key)
+                return out
+            }
+            let by: Option<i64> = .None
+            let together = true
+            for id in ids {
+                let .Some(old) = s.clip(id) else { continue }
+                if !stays(s, now, id) {
+                    out.why = staged_line(id, n.key)
+                    return out
+                }
+                let .Some(new) = now.clip(id) else { continue }
+                let ticks = new.start.ticks - old.start.ticks
+                if by is .Some(other) { if other != ticks { together = false } } else { by = .Some(ticks) }
+            }
+            let ticks = by ?? 0
+            if !together || ticks == 0 || note.time != n.time { continue }
+            let moved = note.to_owned()
+            moved.time = n.time.add(tempo.Time.of(ticks)).max(tempo.Time.ZERO)
+            if moved.time != n.time { out.follow.push(put_note(At { scene: s.id.clone(), key: n.key.clone() }, move moved)) }
+        }
+    }
+    out
+}
+
+priv fn staged_line(clip: str, note: str) -> str {
+    "\"${clip}\" is staged for the person's review (note ${note}) until they keep or reject it, and \"over\" does not change that. Leave it as it is, and go on with something else."
+}
+
+/// Whether a clip is the same after a step, but for its start when it was moved along.
+priv fn stays(was: project.Scene, next: project.Scene, id: str) -> bool {
+    let .Some(old) = was.clip(id) else { return true }
+    let .Some(new) = next.clip(id) else { return false }
+    if home_of(was, id) != home_of(next, id) { return false }
+    let there = new.to_owned()
+    there.start = old.start
+    if !clip_changes(old.to_owned(), move there).is_empty() { return false }
+    old.start == new.start || went_along(was, next, id)
+}
+
+/// The id of the track a clip is on.
+priv fn home_of(s: project.Scene, clip: str) -> str { if s.track_of(clip) is .Some(track) { track.to_owned() } else { "" } }
+
+/// Whether a clip has another start because of what is before it: something there changed, and the clips of its own
+/// track are in the order they had. A clip that is moved by itself has nothing changed before it.
+priv fn went_along(was: project.Scene, next: project.Scene, id: str) -> bool {
+    let .Some(old) = was.clip(id) else { return false }
+    let .Some(new) = next.clip(id) else { return false }
+    let home = home_of(was, id)
+    let earlier = false
+    for other in clips_of(was) {
+        if other == id { continue }
+        let .Some(a) = was.clip(other) else { continue }
+        let before = a.start < old.start
+        if next.clip(other) is .Some(b) {
+            if home_of(was, other) == home && home_of(next, other) == home && before != (b.start < new.start) { return false }
+            if before && (a.start != b.start || a.duration != b.duration || home_of(was, other) != home_of(next, other)) { earlier = true }
+        } else if before { earlier = true }
+    }
+    if earlier { return true }
+    for other in clips_of(next) {
+        if was.clip(other).is_some() { continue }
+        if next.clip(other) is .Some(b) { if b.start < new.start { return true } }
+    }
+    false
+}
+
 /// A line for each edit that waits for the person: its note, and the clips that are held. With `"clip"` only whether
 /// that one is.
 priv fn list_held(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {

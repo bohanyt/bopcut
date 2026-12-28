@@ -93,6 +93,37 @@ test "a staged edit holds its clips until the person keeps it" {
     assert send(mut c, "resolve", r#"{"note":"n1","resolved":false}"#).starts_with("ok") && c.project.scenes[0].notes[0].review == .Some("kept")
 }
 
+/// What `held_after` says of these edits: "" and how many notes follow, or the line.
+priv fn stepped(c: project.Client, move edits: Vec<project.Edit>) -> str {
+    let next = c.project.clone()
+    if (try next.apply_all(move edits)) is .Err(_) { return "does not fit" }
+    let held = held_after(c.project, next)
+    if held.why.is_empty() { "free, ${held.follow.len()} follow" } else { held.why.clone() }
+}
+
+test "a staged edit is not changed by a step, but goes along with what is before it, and its note too" {
+    let c = studio()
+    assert stepped(c, [project.Edit.remove_clip("s", "b")]) == "free, 0 follow" && !any_held(c.project)
+    assert send(mut c, "note", r#"{"text":"Too much?","clip":"b","review":true}"#) == r#"ok {"note":"n1","holds":"b"}"#
+    assert any_held(c.project)
+    let staged = "\"b\" is staged for the person's review (note n1) until they keep or reject it, and \"over\" does not change that. Leave it as it is, and go on with something else."
+    assert stepped(c, [project.Edit.remove_clip("s", "b")]) == staged
+    assert stepped(c, [project.Edit.set_clip("s", "b", .Duration(at(3.0)))]) == staged
+    assert stepped(c, [project.Edit.set_param("s", "b", "opacity", .Some(.Number(0.5)))]) == staged
+    assert stepped(c, [project.Edit.set_clip("s", "b", .Start(at(2.5)))]) == staged
+    assert stepped(c, [project.Edit.move_clip("s", "b", "top", .None)]) == staged
+    // Another clip is free, also in front of it; the main track closes, and the note goes along.
+    assert stepped(c, [project.Edit.set_param("s", "a", "opacity", .Some(.Number(0.5)))]) == "free, 0 follow"
+    assert stepped(c, [project.Edit.set_clip("s", "a", .Duration(at(1.5))), project.Edit.set_clip("s", "b", .Start(at(1.5)))]) == "free, 1 follow"
+    assert stepped(c, [project.Edit.remove_clip("s", "a"), project.Edit.set_clip("s", "b", .Start(at(0.0)))]) == "free, 1 follow"
+    // To the front of the other one is a move of its own.
+    assert stepped(c, [project.Edit.set_clip("s", "b", .Start(at(0.0))), project.Edit.set_clip("s", "a", .Start(at(4.0)))]) == staged
+    // The note stays as it is, but for answers.
+    let waits = "The person keeps or rejects the note \"n1\", which stages an edit. Until then send review.answer to say something about it."
+    assert stepped(c, [.In { scene: "s", edit: .RemoveNote { id: "n1" } }]) == waits
+    assert send(mut c, "keep", r#"{"note":"n1","person":true}"#).starts_with("ok") && stepped(c, [project.Edit.remove_clip("s", "b")]) == "free, 0 follow"
+}
+
 test "a rejected edit is for the agent to take back, or the editor did it" {
     let c = studio()
     assert send(mut c, "note", r#"{"text":"B-roll","start":3,"end":5,"review":true}"#) == r#"ok {"note":"n1","holds":"b"}"#

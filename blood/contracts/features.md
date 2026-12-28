@@ -141,6 +141,10 @@ Undo takes a feature's step back like any other:
 
 After these, and one more undo, the project saves to the bytes of `samples/project.json`. `check.mjs` checks that too.
 
+## Clips that wait for the person
+
+An agent can stage an edit for the person (`review.note` with `"review":true`). Until the person keeps or rejects it, `core` refuses each step of an agent's message that changes, moves or removes a clip the note holds, or the note itself: a package does not have to ask, and `"over"` does not help. A change before such a clip is free; the clip goes along and `core` moves its note with it, in the same step. An agent is a writer named `agent`, or `agent-` and more. What it sends with `"person":true` counts as the person's. Undo takes back only the writer's own last step and is not held.
+
 ## Several messages as one step
 
 Between `begin` and `end` of a writer, what a message does is more of the step that is open, and not a step of its own. Each message sees what the ones before it did. `end` sends them as one step, and one undo takes all of it back. The answer of such a message has `"got"` and no `"seq"`. A list of operations of an agent with `"one":true` is made this way (`server/agents.js`).
