@@ -35,7 +35,7 @@ Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (192
 {"do":"new","name":"My short","shape":"tall"}
 == place
 A new clip. A file: "media" (its id in media.list), "duration" (or all of it). A text: "text", "duration".
-More: "start", "from" (where in the file), "track", "id", "name". "insert":true: into the main track, at "start" or the end.
+More: "start", "from" (in the file), "track", "id", "name". "insert":true: into the main track, at "start" or the end.
 "fill":true covers the frame, "fill":"top" (bottom, left, right) half of it.
 "rate":2: twice as fast, "duration" on the timeline.
 A file not listed there needs "kind" (image, audio), "length", for "fill" also "width", "height".
