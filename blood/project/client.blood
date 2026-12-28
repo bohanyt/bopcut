@@ -313,6 +313,33 @@ pub fn Client.refused(mut c: Client, seq: u64, why: str) -> Outcome {
     out
 }
 
+/// Takes up a step this writer made before its project was loaded again, and that the log has not
+/// answered: it waits again under its count, and is applied here when it still fits. Give the steps in
+/// their order. The host sends them again as they are; a second sending does no harm.
+pub fn Client.take_up(mut c: Client, text: str) -> Outcome fails { BadStep } {
+    c.end_quietly()
+    let doc = std.json.Doc.parse(text) catch { bad => fail BadStep { why: "this is not JSON (byte ${bad.at})" } }
+    let r = Reader { transit: true }
+    let n = doc.root()
+    let s = read_head(mut r, n) catch { damage => fail BadStep { why: damage.message() } }
+    read_lists(mut r, n, mut s) catch { damage => fail BadStep { why: damage.message() } }
+    if s.writer != c.writer { fail BadStep { why: "this step is of the writer \"${s.writer}\", not of \"${c.writer}\"" } }
+    if c.waiting.any({ w => w.seq == s.seq }) { return Outcome {} }
+    let edits = raw_json(n.get("edits") ?? n)
+    let wire_back = if opt_at(n, "back").is_some() { raw_json(n.get("back") ?? n) } else { "[]" }
+    let id = step_id(c.writer, s.seq)
+    if s.origin is .Fresh && !history_has(c.history, id) {
+        history_did(mut c.history, Kept { id, label: s.label.clone(), edits: edits.clone(), back: wire_back.clone() })
+    }
+    if s.seq >= c.next { c.next = s.seq + 1 }
+    let at = c.waiting.len()
+    c.waiting.push(Waiting {
+        seq: s.seq, label: s.label.clone(), mode: s.mode, origin: s.origin.clone(), base: s.base
+        edits, wire_back, was: was_of(s.back), back: [], applied: false
+    })
+    c.replay(at)
+}
+
 /// Takes back the open step and the waiting steps from the index `from` on, the last one first.
 priv fn Client.rewind(mut c: Client, from: u64) {
     if std.mem.take(mut c.open) is .Some(open) {

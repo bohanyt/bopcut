@@ -32,6 +32,9 @@ priv fn read_edits_text(text: str) -> Vec<Edit> fails { Damage } {
 /// Everything of a step but its edits.
 priv fn read_head(mut r: Reader, n: std.json.DocNode) -> Step fails { Damage } {
     need_fields(r, n, ["v", "writer", "seq", "edits"])?
+    // A count that is not whole is damage, not another format.
+    if !is_whole(n, "v") { fail damage_at(r, "\"v\" has to be a whole number") }
+    if !is_whole(n, "seq") { fail damage_at(r, "\"seq\" has to be a whole number") }
     let v = count_at(mut r, n, "v")?
     if v.to_i64() > STEP_FORMAT {
         fail damage_at(r, "this step is from a newer version of the editor (format $v, up to $STEP_FORMAT can be read)")
@@ -42,11 +45,18 @@ priv fn read_head(mut r: Reader, n: std.json.DocNode) -> Step fails { Damage } {
         "forced" => .Forced,
         other => fail damage_at(r, "mode: \"strict\" or \"forced\" is needed here, not \"$other\""),
     }
+    let seq = count_at(mut r, n, "seq")?
+    if seq == 0 { fail damage_at(r, "\"seq\" has to be 1 or more: a writer counts its steps from 1") }
     let origin: Origin = if opt_text(mut r, n, "undo")? is .Some(of) { .Undo(move of) } else if opt_text(mut r, n, "redo")? is .Some(of) { .Redo(move of) } else { .Fresh }
     Step {
-        writer: text_at(mut r, n, "writer")?, seq: count_at(mut r, n, "seq")?, base: opt_count(mut r, n, "base")? ?? 0
+        writer: text_at(mut r, n, "writer")?, seq, base: opt_count(mut r, n, "base")? ?? 0
         label: opt_text(mut r, n, "label")? ?? "", mode, origin
     }
+}
+
+priv fn is_whole(n: std.json.DocNode, key: str) -> bool {
+    let at = n.get(key) ?? return false
+    at.as_i64().is_some()
 }
 
 priv fn read_lists(mut r: Reader, n: std.json.DocNode, mut s: Step) fails { Damage } {

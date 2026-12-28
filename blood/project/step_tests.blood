@@ -16,6 +16,18 @@ test "a step's JSON is this, format 1" {
     assert short.err() == .Some(BadStep { why: "\"seq\" is missing" })
 }
 
+test "a step that counts from 0, or whose count is not whole, is no step" {
+    let good = r#"{"v":1,"writer":"a","seq":1,"edits":[{"do":"setClip","scene":"s-main","id":"c-image","set":"name","to":"B"}],"back":[{"do":"setClip","scene":"s-main","id":"c-image","set":"name","to":"Photo"}]}"#
+    let zero = good.replace("\"seq\":1", "\"seq\":0")
+    assert (try Step.parse(zero)).err() == .Some(BadStep { why: "\"seq\" has to be 1 or more: a writer counts its steps from 1" })
+    assert (try Step.parse(good.replace("\"v\":1", "\"v\":1.5"))).err() == .Some(BadStep { why: "\"v\" has to be a whole number" })
+    assert (try Step.parse(good.replace("\"seq\":1", "\"seq\":1.5"))).err() == .Some(BadStep { why: "\"seq\" has to be a whole number" })
+    let l = Log.new(open(samples.EVERYTHING)?, 0)
+    assert l.propose(zero) == .Bad { why: "\"seq\" has to be 1 or more: a writer counts its steps from 1" }
+    assert l.last() == 0 && name_of(l.project, "c-image") == "Photo"
+    assert l.propose(good) == .Accepted { number: 1, overwrote: [] }
+}
+
 test "undo takes away one's own note, not the other writer's" {
     let r = room(samples.EVERYTHING, 2)?
     assert act(mut r.sides[0], "Add note", [note("n-mine", "mine")], .Strict)
