@@ -1,0 +1,94 @@
+/// Compound clips and multicam through messages.
+namespace scenes
+
+/// The recordings as one clip. Its id.
+priv fn cameras_of(mut c: project.Client) -> str {
+    let _ = send(mut c, "multicam", r#"{"clips":["host","guest","mic"],"names":["Host","Guest"],"name":"Talk"}"#)
+    c.project.scenes[0].tracks.main.clips[0].id.clone()
+}
+
+test "clips become one and come back" {
+    let c = talk()
+    let said = send(mut c, "compound", r#"{"clips":["a","b"],"name":"Both"}"#)
+    let clip = c.project.scenes[0].tracks.main.clips[0].clone()
+    let inner = scene_shown(clip)
+    assert said == "ok {\"clip\":\"${clip.id}\",\"inside\":\"${inner}\"}" && clip.name == "Both" && clip.duration == at(15.0)
+    assert send(mut c, "uncompound", "{\"clip\":\"${clip.id}\"}") == r#"ok {"clips":["a","b"]}"#
+    assert tracks_line(c.project, "s") == "titles: title 1-4; main: a 0-10, b 10-15; music: song 0-15" && c.project.scenes.len() == 1
+    assert send(mut c, "uncompound", r#"{"clip":"a"}"#) == "\"a\" is no compound clip: it has nothing inside."
+    assert send(mut c, "compound", r#"{"clips":["a","x"]}"#).starts_with("There is no clip \"x\". Send one of: ")
+    assert send(mut c, "compound", "{}").starts_with("\"clips\" is missing.")
+}
+
+test "recordings become a multicam clip, and it says who shows when" {
+    let c = recordings()
+    let said = send(mut c, "multicam", r#"{"clips":["host","guest","mic"],"names":["Host","Guest"],"name":"Talk"}"#)
+    assert said.contains(r#""cameras":["Host","Guest"]"#)
+    let id = c.project.scenes[0].tracks.main.clips[0].id.clone()
+    assert send(mut c, "cameras", "{\"clip\":\"${id}\"}") == r#"{"cameras":["Host","Guest"],"heard":["mic"],"cuts":[[0,1]]}"#
+    let refused = recordings()
+    assert send(mut refused, "multicam", r#"{"clips":["host"]}"#).starts_with("A multicam clip is made of two recordings or more.")
+    assert send(mut refused, "multicam", r#"{"clips":["host","guest"],"heard":["mic"]}"#) == "\"heard\" has \"mic\", which is not one of \"clips\"."
+}
+
+test "another camera shows from a time on, by its number or its name, and where it stops it says so" {
+    let c = recordings()
+    let id = cameras_of(mut c)
+    assert send(mut c, "angle", "{\"clip\":\"${id}\",\"angle\":2,\"at\":10}") == r#"ok {"angle":"Guest","ended":[[30,2,1]]}"#
+    assert send(mut c, "cameras", "{\"clip\":\"${id}\"}").contains(r#""cuts":[[0,1],[10,2],[30,1]]"#)
+    assert send(mut c, "angle", "{\"clip\":\"${id}\",\"angle\":\"Guest\",\"at\":2}") == "\"Guest\" was not recording at 2. Send another camera or another time."
+    assert send(mut c, "angle", "{\"clip\":\"${id}\",\"angle\":3}") == "There is no such camera. Send one of: 1 (Host), 2 (Guest)."
+    assert send(mut c, "angle", "{\"clip\":\"${id}\"}") == "\"angle\" is missing. Send one of: 1 (Host), 2 (Guest)."
+    assert send(mut c, "angle", "{\"clip\":\"${id}\",\"angle\":1}") == SAME
+    assert send(mut c, "angle", "{\"clip\":\"${id}\",\"angle\":2,\"at\":50}").contains("doesn't play at 50")
+    // The whole piece, with a part where nothing was recorded.
+    assert send(mut c, "angle", "{\"clip\":\"${id}\",\"angle\":\"2\"}") == r#"ok {"angle":"Guest"}"#
+    assert send(mut c, "cameras", "{\"clip\":\"${id}\"}").contains(r#""noPicture":[[2,0,4]]"#)
+}
+
+test "who shows when is one list, which can be read and sent again" {
+    let c = recordings()
+    let id = cameras_of(mut c)
+    assert send(mut c, "angles", "{\"clip\":\"${id}\",\"cuts\":[[0,1],[12,2],[18,\"Host\"]]}") == r#"ok {"cuts":3}"#
+    assert send(mut c, "cameras", "{\"clip\":\"${id}\"}").contains(r#""cuts":[[0,1],[12,2],[18,1]]"#)
+    assert send(mut c, "angles", "{\"clip\":\"${id}\",\"cuts\":[[0,1],[12,2],[18,1]]}") == SAME
+    assert send(mut c, "angles", "{\"clip\":\"${id}\",\"cuts\":[[5,2]],\"to\":8}") == r#"ok {"cuts":1}"#
+    assert send(mut c, "cameras", "{\"clip\":\"${id}\"}").contains(r#""cuts":[[0,1],[5,2],[8,1],[12,2],[18,1]]"#)
+    assert send(mut c, "angles", "{\"clip\":\"${id}\",\"cuts\":[[2,2]]}").starts_with("\"Guest\" was not recording at 2.")
+    assert send(mut c, "angles", "{\"clip\":\"${id}\",\"cuts\":[[70,1]]}") == "The multicam clip doesn't play at 70: it ends at 40."
+    for wrong in ["[]", "4", "[4]", "[[1]]", "[[1,2,3]]", "[[-1,1]]"] { assert send(mut c, "angles", "{\"clip\":\"${id}\",\"cuts\":${wrong}}").starts_with("\"cuts\" is a list of [time, camera]") }
+}
+
+test "an angle that a person chose stays, unless the agent says over" {
+    let c = recordings()
+    let id = cameras_of(mut c)
+    c.project.scenes[0].tracks.main.clips[0].agent_id = .Some("talk")
+    assert send(mut c, "angle", "{\"clip\":\"${id}\",\"angle\":2,\"by\":\"person\"}").starts_with("ok ")
+    let refused = "A person set angle on the clip \"${id}\". Send the same with \"over\":true to change it anyway."
+    assert send(mut c, "angle", "{\"clip\":\"${id}\",\"angle\":1}") == refused
+    assert send(mut c, "angles", "{\"clip\":\"${id}\",\"cuts\":[[0,1]]}") == refused
+    assert send(mut c, "angles", "{\"clip\":\"${id}\",\"cuts\":[[0,1]],\"over\":true}") == r#"ok {"cuts":1}"#
+}
+
+test "a camera gets a name, a place and a sound" {
+    let c = recordings()
+    let id = cameras_of(mut c)
+    assert send(mut c, "camera", "{\"clip\":\"${id}\",\"angle\":2,\"name\":\"Visitor\",\"heard\":true,\"to\":1}") == "ok {}"
+    let said = send(mut c, "cameras", "{\"clip\":\"${id}\"}")
+    assert said.contains(r#""cameras":["Visitor","Host"]"#) && said.contains("Visitor\",\"mic\"") && said.contains(r#""cuts":[[0,2]]"#)
+    assert send(mut c, "camera", "{\"clip\":\"${id}\",\"angle\":1,\"to\":5}") == "\"to\" is a place from 1 to 2."
+    assert send(mut c, "camera", "{\"clip\":\"${id}\",\"angle\":1}").starts_with("Send what to change")
+}
+
+test "every camera fills a tall frame at once" {
+    let c = recordings()
+    let id = cameras_of(mut c)
+    assert send(mut c, "size", r#"{"size":"tall"}"#).starts_with("ok ")
+    assert send(mut c, "fill", "{\"clip\":\"${id}\",\"sizes\":{\"cam1\":[1920,1080],\"cam2\":[1440,1080]}}") == r#"ok {"clips":2}"#
+    let inner = scene_shown(c.project.scenes[0].tracks.main.clips[0])
+    let s = scene_in(c.project, inner)
+    let scales: Vec<str> = []
+    for place in s.track_places() { if s.track_at(place) is .Some(t) { for x in t.clips { if x.params.number("transform.scaleX") is .Some(scale) && x.media() is .Some(media) { scales.push("$media ${num(scale)}") } } } }
+    scales.sort()
+    assert scales == ["cam1 3.161", "cam2 2.37"]
+}

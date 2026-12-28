@@ -1,0 +1,142 @@
+/// Reading a message, and the answer: what all messages here have in common.
+namespace scenes
+
+/// Why a message is refused, with what to send instead.
+priv struct No { why: str }
+
+priv fn no(why: str) -> No { No { why: why.clone() } }
+
+priv const SAME: str = "Nothing changes: it is so already."
+
+/// `"by":"person"` says that a person does it. Everybody else is an agent, who leaves alone what a person set.
+priv fn is_person(ask: std.json.DocNode) -> bool { (feature.text(ask, "by") ?? "") == "person" }
+
+priv fn may_change_all(ask: std.json.DocNode) -> bool { feature.flag(ask, "over") ?? false }
+
+priv fn how_of(ask: std.json.DocNode, p: project.Project) -> timeline.How {
+    let how = timeline.How.of(p)
+    timeline.How { by: if is_person(ask) { .Person } else { .Agent }, over: may_change_all(ask), ..how }
+}
+
+/// A number with at most three places after the point.
+priv fn num(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, 3)
+    out
+}
+
+priv fn sec(t: tempo.Time) -> str { num(t.to_seconds()) }
+
+priv fn list_json(ids: Vec<str>) -> str { "[${std.text.join([feature.quoted(id) for id in ids], ",")}]" }
+
+/// The id of the scene a message is about, by its id or its name; without `key` the open one.
+priv fn scene_named(ask: std.json.DocNode, p: project.Project, key: str) -> str fails { No } {
+    if feature.text(ask, key) is .Some(name) { return find_scene(p, name)? }
+    if p.scene(p.current_scene) is .Some(s) { return s.id.clone() }
+    if p.main_scene() is .Some(s) { return s.id.clone() }
+    if p.scenes.is_empty() { fail no("This project has no scene yet.") }
+    p.scenes[0].id.clone()
+}
+
+priv fn find_scene(p: project.Project, name: str) -> str fails { No } {
+    if p.scene(name) is .Some(s) { return s.id.clone() }
+    let same: Vec<str> = [s.id.clone() for s in p.scenes if s.name == name && !s.is_compound()]
+    if same.len() == 1 { return same[0].clone() }
+    if same.len() > 1 { fail no("Several cuts are called \"${name}\". Send the id, one of: ${std.text.join(same, ", ")}.") }
+    fail no("There is no cut \"${name}\". Send one of: ${cut_names(p)}.")
+}
+
+/// The cuts of the project as "id (name)".
+priv fn cut_names(p: project.Project) -> str {
+    let out: Vec<str> = []
+    for s in p.scenes { if !s.is_compound() { out.push(if s.name.is_empty() || s.name == s.id { s.id.clone() } else { "${s.id} (${s.name})" }) } }
+    std.text.join(out, ", ")
+}
+
+/// The texts under `key`: one text, or a list of them. Empty when there is nothing.
+priv fn texts_in(ask: std.json.DocNode, key: str) -> Vec<str> fails { No } {
+    let at = ask.get(key) ?? return []
+    if at.as_str() is .Some(one) { return [one.clone()] }
+    let wrong = "\"${key}\" is a list of texts, as {\"${key}\":[\"a1\",\"a2\"]}."
+    if !at.is_array() { fail no(wrong) }
+    let out: Vec<str> = []
+    let items = at.elems()
+    while items.next(at) is .Some(item) {
+        let one = item.as_str() ?? fail no(wrong)
+        out.push(one.clone())
+    }
+    out
+}
+
+/// The numbers of a list. None when it is no list of numbers.
+priv fn numbers_of(n: std.json.DocNode) -> Option<Vec<f64>> {
+    if !n.is_array() { return .None }
+    let out: Vec<f64> = []
+    let items = n.elems()
+    while items.next(n) is .Some(item) {
+        let x = item.as_f64() ?? return .None
+        if !x.is_finite() { return .None }
+        out.push(x)
+    }
+    .Some(out)
+}
+
+/// A time of the message in seconds, from 0.
+priv fn time_in(ask: std.json.DocNode, key: str) -> Option<tempo.Time> fails { No } {
+    if !feature.has(ask, key) { return .None }
+    let x = feature.number(ask, key) ?? -1.0
+    if !(x >= 0.0 && x <= 1000000.0) { fail no("\"${key}\" is a time in seconds, as {\"${key}\":4.2}.") }
+    .Some(tempo.Time.seconds(x))
+}
+
+/// The date for a new scene, when the message brings one: a call has no clock of its own.
+priv fn now_of(ask: std.json.DocNode) -> str {
+    let now = feature.text(ask, "now") ?? ""
+    if now.len() > 40 { "" } else { now }
+}
+
+/// The clips a message names. Some that are not there are refused.
+priv fn clips_in(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { No } {
+    let out = texts_in(ask, "clips")?
+    for id in texts_in(ask, "clip")? { out.push(id.clone()) }
+    if out.is_empty() { fail no("\"clips\" is missing. Send the ids of clips, as {\"clips\":[\"a1\",\"a2\"]}: agent.read lists them.") }
+    for id in out { if s.clip(id).is_none() { fail no_clip(s, id) } }
+    out
+}
+
+priv fn no_clip(s: project.Scene, id: str) -> No {
+    let ids: Vec<str> = []
+    let count: u64 = 0
+    for place in s.track_places() {
+        if s.track_at(place) is .Some(t) { for c in t.clips { count += 1; if count <= 12 { ids.push(c.id.clone()) } } }
+    }
+    if count == 0 { return no("There is no clip \"${id}\": this scene has no clips.") }
+    let more = if count > 12 { ", and ${count - 12} more" } else { "" }
+    no("There is no clip \"${id}\". Send one of: ${std.text.join(ids, ", ")}${more}.")
+}
+
+/// The step of an answer. What a person set on a clip stays: an agent is told, and sends `"over":true` to change it.
+priv fn answer(ask: std.json.DocNode, p: project.Project, label: str, move edits: Vec<project.Edit>, v: feature.Values) -> feature.Reply fails { No } {
+    if edits.is_empty() { fail no(SAME) }
+    let all = edits
+    if !is_person(ask) && !may_change_all(ask) {
+        let kept = timeline.keep_persons(p, move all)
+        if !kept.kept.is_empty() { fail no(persons_line(kept.kept[0].clip, [k.field.replace("params.", "") for k in kept.kept if k.clip == kept.kept[0].clip])) }
+        all = kept.edits
+    }
+    if is_person(ask) { all = timeline.claimed(p, move all) }
+    .Does { label: label.clone(), edits: move all, values: v.done() }
+}
+
+priv fn persons_line(clip: str, fields: Vec<str>) -> str {
+    "A person set ${std.text.join(fields, ", ")} on the clip \"${clip}\". Send the same with \"over\":true to change it anyway."
+}
+
+/// A refusal of `timeline` for the one who sent the message.
+priv fn said(why: timeline.Refusal, s: project.Scene) -> No {
+    match why {
+        .NoClip(id) => no_clip(s, id),
+        .Persons { clip, fields } => no(persons_line(clip, fields)),
+        _ => no(why.message()),
+    }
+}

@@ -1,0 +1,347 @@
+/// Covers: a picture of the cut with one or two lines of large text, as a cut of its own. Saving the frame as a
+/// picture and cutting the person out of it is JavaScript; where everything goes is here.
+namespace scenes
+
+/// What shows at a time without the texts over it: a video or a picture.
+priv struct Shot { scene: str, clip: str, name: str, media: str, video: bool, time: tempo.Time }
+
+/// The picture at `time`: of the clip `wanted` when it shows then, else of the main track, else of the topmost track
+/// that has one. In a compound clip it is looked for inside, in a multicam clip at the camera that shows.
+priv fn shot_at(p: project.Project, scene: str, time: tempo.Time, wanted: str, camera: str, depth: u64) -> Option<Shot> {
+    if depth > 8 { return .None }
+    let s = p.scene(scene) ?? return .None
+    let places: Vec<project.TrackPlace> = []
+    let cameras = camera_ids(s)
+    if !wanted.is_empty() { if s.find_clip(wanted) is .Some(at) { places.push(at.track) } }
+    if !camera.is_empty() { if s.find_track(camera) is .Some(at) { places.push(at) } }
+    places.push(.Main)
+    for i in 0..s.tracks.overlay.len() { places.push(.Overlay(i)) }
+    for n in 0..places.len() {
+        let t = s.track_at(places[n]) ?? continue
+        let is_camera = cameras.contains(t.id)
+        if is_camera && t.id != camera { continue }
+        if t.hidden && !is_camera { continue }
+        for c in t.clips {
+            if c.hidden || !c.is_at(time) || (n == 0 && !wanted.is_empty() && c.id != wanted) { continue }
+            let there = picture.source_time(c, time)
+            if c.content is .Compound { scene: inner, .. } {
+                let content = p.scene(inner) ?? continue
+                let found = shot_at(p, inner, there, "", shown_camera(content, c), depth + 1)
+                if found.is_some() { return found }
+                continue
+            }
+            let is_video = c.content is .Video(_)
+            if !is_video && !(c.content is .Image(_)) { continue }
+            return .Some(Shot { scene: scene.clone(), clip: c.id.clone(), name: c.name.clone(), media: (c.media() ?? "").to_owned(), video: is_video, time: if is_video { there } else { tempo.Time.ZERO } })
+        }
+    }
+    .None
+}
+
+priv fn shot_of(ask: std.json.DocNode, p: project.Project, scene: str) -> Shot fails { No } {
+    let time = time_in(ask, "at")? ?? fail no("\"at\" is missing. Send the time of the picture in seconds, as {\"at\":4.2}.")
+    let s = p.scene(scene) ?? fail no("There is no cut \"${scene}\".")
+    let wanted = feature.text(ask, "clip") ?? ""
+    if !wanted.is_empty() && s.clip(wanted).is_none() { fail no_clip(s, wanted) }
+    shot_at(p, scene, time, wanted, "", 0) ?? fail no("There is no video or picture at ${sec(time)}. Send another \"at\", from 0 to ${sec(s.duration())}.")
+}
+
+/// `scenes.cover_source`: which file a cover at this time takes its picture from, and where in it.
+priv fn cover_source(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let shot = shot_of(ask, p, scene_named(ask, p, "scene")?)?
+    let v = feature.Values.new()
+    say_shot(mut v, shot)
+    feature.says(v)
+}
+
+priv fn say_shot(mut v: feature.Values, shot: Shot) {
+    v.text("media", shot.media)
+    v.text("kind", if shot.video { "video" } else { "image" })
+    v.text("name", shot.name)
+    v.number("time", shot.time.to_seconds())
+}
+
+/// A picture as a message gives it. A size is 0 when nobody said it.
+priv struct Still { media: str, size: project.Size }
+
+/// A person cut out of the picture. `bounds` is where they are in it, as shares: left, top, right, bottom.
+priv struct Cutout { still: Still, bounds: Vec<f64> }
+
+priv fn still_in(ask: std.json.DocNode, key: str, media: str) -> Still fails { No } {
+    let wrong = "\"${key}\" is a picture with its pixels, as {\"${key}\":{\"media\":\"m1\",\"width\":1920,\"height\":1080}}."
+    let at = ask.get(key) ?? return Still { media: media.clone(), size: project.Size { width: 0.0, height: 0.0 } }
+    if !at.is_object() { fail no(wrong) }
+    let file = feature.text(at, "media") ?? media.clone()
+    let width = feature.number(at, "width") ?? 0.0
+    let height = feature.number(at, "height") ?? 0.0
+    if file.is_empty() || !(width >= 1.0 && height >= 1.0) { fail no(wrong) }
+    Still { media: file, size: project.Size { width, height } }
+}
+
+/// The cutout of a message. None without one, and when it is too small or all of the picture: that is no person.
+priv fn cutout_in(ask: std.json.DocNode) -> Option<Cutout> fails { No } {
+    let at = ask.get("subject") ?? return .None
+    if feature.flag(ask, "subject") == Option.Some(false) { return .None }
+    let still = still_in(ask, "subject", "")?
+    let wrong = "\"box\" is where the person is in the picture, as shares from its left and top: {\"box\":[left,top,right,bottom]}, such as [0.3,0.1,0.7,1]."
+    let list = at.get("box") ?? fail no(wrong)
+    let bounds = numbers_of(list) ?? fail no(wrong)
+    if bounds.len() != 4 || bounds.any({ x => x < 0.0 || x > 1.0 }) || bounds[2] <= bounds[0] || bounds[3] <= bounds[1] { fail no(wrong) }
+    let width = bounds[2] - bounds[0]
+    let height = bounds[3] - bounds[1]
+    if width * height < 0.015 || (width > 0.99 && height > 0.99) { return .None }
+    .Some(Cutout { still, bounds })
+}
+
+/// The large text, and where the parts of a cover go. In pixels from the centre of the frame.
+priv struct Plan { wide: bool, letter: f64, lines: Vec<f64>, room: f64 }
+
+priv const LETTER: f64 = 0.16
+/// From one line to the next, in letters.
+priv const LINE: f64 = 1.065
+
+/// The height of every line, and from where down there is room for a person.
+priv fn plan_of(frame: project.Size, lines: u64) -> Plan {
+    let wide = frame.width / frame.height >= 1.7
+    let letter = LETTER * std.f64.min(frame.width, frame.height)
+    let step = std.f64.round(letter * LINE)
+    let out = Plan { wide, letter, lines: [], room: 0.0 }
+    if wide {
+        let first = if lines > 1 { 0.0 - std.f64.round(0.1 * frame.height) } else { 0.0 - std.f64.round(0.1 * frame.height - step / 2.0) }
+        for i in 0..lines { out.lines.push(first + i.to_f64() * step) }
+        return out
+    }
+    // Above the lines of a tall frame an app has its own buttons.
+    let top = if frame.height / frame.width >= 1.7 { frame.height / 8.0 } else { 0.05 * frame.height }
+    for i in 0..lines { out.lines.push(std.f64.round(top + 0.6 * letter + i.to_f64() * step - frame.height / 2.0)) }
+    out.room = if lines == 0 { 0.08 * frame.height } else { top + 1.2 * letter + (lines - 1).to_f64() * step + 0.08 * std.f64.min(frame.width, frame.height) }
+    out
+}
+
+@derive(Copy, Eq, Show)
+priv struct Put { x: f64, y: f64, scale: f64 }
+
+/// How large one pixel of a picture is when all of it is as large as fits in the frame.
+priv fn fit_of(frame: project.Size, size: project.Size) -> f64 { std.f64.min(frame.width / size.width, frame.height / size.height) }
+
+/// Where a person stands: on the bottom edge, below the text or on its right, as large as there is room.
+priv fn stand(frame: project.Size, plan: Plan, cut: Cutout) -> Put {
+    let fit = fit_of(frame, cut.still.size)
+    let whole_w = cut.still.size.width * fit
+    let whole_h = cut.still.size.height * fit
+    let (left, top, right, bottom) = (cut.bounds[0], cut.bounds[1], cut.bounds[2], cut.bounds[3])
+    let width = (right - left) * whole_w
+    let height = (bottom - top) * whole_h
+    let room_w = if plan.wide { 0.52 * frame.width } else { 0.92 * frame.width }
+    let room_h = if plan.wide { 0.92 * frame.height } else { frame.height - plan.room }
+    // Rounded down, so that nothing goes past its room.
+    let scale = std.f64.floor(std.f64.min(room_w / width, room_h / height) * 10000.0) / 10000.0
+    let w = width * scale
+    // Where the left edge of the person goes. Who is cut off by a side of the picture stands against that side.
+    let from = if plan.wide { 0.45 * frame.width } else { 0.0 }
+    let x = from + (frame.width - from - w) / 2.0
+    if right >= 0.99 && left > 0.01 { x = frame.width - w }
+    if left <= 0.01 && right < 0.99 { x = from }
+    Put { x: tenth(x - left * whole_w * scale + whole_w * scale / 2.0 - frame.width / 2.0), y: tenth(frame.height / 2.0 - (bottom - 0.5) * whole_h * scale), scale }
+}
+
+priv fn tenth(x: f64) -> f64 { std.f64.round(x * 10.0) / 10.0 }
+
+/// A part of the frame, in pixels from its centre.
+@derive(Copy)
+priv struct Area { left: f64, top: f64, right: f64, bottom: f64 }
+
+priv fn shared_area(a: Area, b: Area) -> f64 {
+    let w = std.f64.min(a.right, b.right) - std.f64.max(a.left, b.left)
+    let h = std.f64.min(a.bottom, b.bottom) - std.f64.max(a.top, b.top)
+    if w > 0.0 && h > 0.0 { w * h } else { 0.0 }
+}
+
+priv fn common(a: Area, b: Area) -> Area {
+    Area { left: std.f64.max(a.left, b.left), top: std.f64.max(a.top, b.top), right: std.f64.min(a.right, b.right), bottom: std.f64.min(a.bottom, b.bottom) }
+}
+
+/// Where the box of a picture is, that is put so.
+priv fn area_of(frame: project.Size, size: project.Size, bounds: Vec<f64>, put: Put) -> Area {
+    let w = size.width * fit_of(frame, size) * put.scale
+    let h = size.height * fit_of(frame, size) * put.scale
+    Area { left: put.x + (bounds[0] - 0.5) * w, top: put.y + (bounds[1] - 0.5) * h, right: put.x + (bounds[2] - 0.5) * w, bottom: put.y + (bounds[3] - 0.5) * h }
+}
+
+/// Where the picture goes: over the whole frame. Behind a person it is a little larger, and moved so that as little
+/// as can be of the same person shows beside the sharp one.
+priv fn behind(frame: project.Size, still: Still, cut: Option<Cutout>, at: Put) -> Put {
+    if still.size.width <= 0.0 { return Put { x: 0.0, y: 0.0, scale: 1.0 } }
+    let scale = cover_scale(frame, still.size)
+    let .Some(person) = cut else { return Put { x: 0.0, y: 0.0, scale } }
+    scale = std.f64.round(scale * 1.08 * 10000.0) / 10000.0
+    let fit = fit_of(frame, still.size) * scale
+    // A little less than there is, so that no edge of the frame is empty.
+    let slack_x = std.f64.max(0.0, std.f64.floor((still.size.width * fit - frame.width) / 2.0))
+    let slack_y = std.f64.max(0.0, std.f64.floor((still.size.height * fit - frame.height) / 2.0))
+    let all = Area { left: 0.0 - frame.width / 2.0, top: 0.0 - frame.height / 2.0, right: frame.width / 2.0, bottom: frame.height / 2.0 }
+    let sharp = area_of(frame, person.still.size, person.bounds, at)
+    let best = Put { x: 0.0, y: 0.0, scale }
+    let least = std.f64.INFINITY
+    for i in 0..17 {
+        for j in 0..17 {
+            let x = std.f64.round((i.to_f64() - 8.0) / 8.0 * slack_x)
+            let y = std.f64.round((j.to_f64() - 8.0) / 8.0 * slack_y)
+            let put = Put { x, y, scale }
+            let seen = common(area_of(frame, still.size, person.bounds, put), all)
+            // Of two places that are as good, the one nearer to the middle.
+            let bad = shared_area(seen, seen) - shared_area(seen, sharp) + (x * x + y * y) / (frame.width + frame.height)
+            if bad < least {
+                least = bad
+                best = put
+            }
+        }
+    }
+    best
+}
+
+priv fn place_params(mut c: project.Clip, put: Put) {
+    for (key, value, rest) in [("transform.positionX", put.x, 0.0), ("transform.positionY", put.y, 0.0), ("transform.scaleX", put.scale, 1.0), ("transform.scaleY", put.scale, 1.0)] {
+        if value != rest { c.params.set(key, .Number(value)) }
+    }
+}
+
+priv const COVER_LENGTH: f64 = 5.0
+
+priv fn cover_clip(ask: std.json.DocNode, id: str, name: str, move content: project.Content) -> project.Clip {
+    let c = project.Clip { id: id.clone(), name: name.clone(), content, duration: tempo.Time.seconds(COVER_LENGTH) }
+    // What an agent named is an agent's, until a person changes it.
+    if !is_person(ask) { c.agent_id = .Some(id.clone()) }
+    c.params.set("opacity", .Number(1.0))
+    c
+}
+
+/// Blurred and darker, so that who stands in front of it stands out.
+priv fn quiet_effects() -> Vec<project.Effect> {
+    let blur = project.Effect { id: "blur", kind: "blur" }
+    blur.params.set("intensity", .Number(25.0))
+    let shade = project.Effect { id: "shade", kind: "color-adjust" }
+    shade.params.set("brightness", .Number(-25.0))
+    [move blur, move shade]
+}
+
+priv fn person_clip(ask: std.json.DocNode, frame: project.Size, cut: Cutout, put: Put) -> project.Clip {
+    let c = cover_clip(ask, "subject", "Subject", .Image(cut.still.media.clone()))
+    place_params(mut c, put)
+    let edge = project.Effect { id: "outline", kind: "outline" }
+    edge.params.set("color", .Text("#ffffff"))
+    // As wide on every cover, whatever the size of the picture. The setting counts in thousandths of its shorter side.
+    let short = std.f64.min(cut.still.size.width, cut.still.size.height) * fit_of(frame, cut.still.size) * put.scale
+    let wanted = 24.0 * std.f64.min(frame.width, frame.height) / short
+    edge.params.set("width", .Number(tenth(std.f64.min(60.0, wanted))))
+    c.effects.push(move edge)
+    c
+}
+
+priv fn line_clip(ask: std.json.DocNode, frame: project.Size, plan: Plan, i: u64, text: str) -> project.Clip {
+    let c = cover_clip(ask, "line${i + 1}", text, .Text(.None))
+    c.params.set("content", .Text(text.clone()))
+    // A text of size 90 is as high as the frame.
+    c.params.set("fontSize", .Number(std.f64.round(plan.letter * 90.0 / frame.height * 100.0) / 100.0))
+    c.params.set("fontWeight", .Text("bold"))
+    c.params.set("color", .Text(if i == 0 { "#ffffff" } else { "#ffd60a" }))
+    c.params.set("textAlign", .Text(if plan.wide { "left" } else { "center" }))
+    c.params.set("fit.width", .Number(std.f64.round((if plan.wide { 0.46 } else { 0.9 }) * frame.width)))
+    c.params.set("fit.lines", .Number(1.0))
+    c.params.set("stroke.outer.color", .Text("#000000"))
+    c.params.set("stroke.outer.widthPx", .Number(std.f64.round(plan.letter * 0.06)))
+    place_params(mut c, Put { x: if plan.wide { 0.0 - std.f64.round(0.45 * frame.width) } else { 0.0 }, y: plan.lines[i], scale: 1.0 })
+    c
+}
+
+/// The one or two lines of a cover.
+priv fn lines_in(ask: std.json.DocNode) -> Vec<str> fails { No } {
+    if !feature.has(ask, "lines") { return if is_person(ask) { ["YOUR TITLE", "GOES HERE"] } else { [] } }
+    let out: Vec<str> = []
+    for line in texts_in(ask, "lines")? { if !line.trim().is_empty() { out.push(line.trim()) } }
+    if out.len() > 2 { fail no("A cover has one or two lines, two to four words each, as {\"lines\":[\"HE SAID NO\"]}.") }
+    out
+}
+
+/// `scenes.cover`: makes the cover. Of a video the frame has to be saved as a picture first: the answer says which
+/// one, and the same message with it as `"picture"` makes the cover.
+priv fn cover(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let id = scene_named(ask, p, "scene")?
+    let s = p.scene(id) ?? fail no("There is no cut \"${id}\".")
+    if s.is_compound() { fail no("\"${id}\" is the inside of a compound clip. Send \"scene\" with a cut: ${cut_names(p)}.") }
+    let shot = shot_of(ask, p, id)?
+    let lines = lines_in(ask)?
+    let wanted = feature.text(ask, "frame") ?? "same"
+    if wanted != "same" && wanted != "16:9" { fail no("\"frame\" is \"same\", the frame of the cut, or \"16:9\".") }
+    let name = new_name(p, feature.text(ask, "name"), "Cover")?
+    if shot.video && !feature.has(ask, "picture") {
+        let v = feature.Values.new()
+        v.json("needs", "[\"picture\"]")
+        say_shot(mut v, shot)
+        return .Says { values: v.done(), text: "Save the frame of \"${shot.media}\" at ${sec(shot.time)} s as a picture, and send the same with \"picture\":{\"media\":its id,\"width\":its pixels,\"height\":its pixels}." }
+    }
+    let still = still_in(ask, "picture", if shot.video { "" } else { shot.media })?
+    let cut = cutout_in(ask)?
+    let frame = if wanted == "16:9" { project.Size { width: 1920.0, height: 1080.0 } } else { frame_of(p, s) }
+    let plan = plan_of(frame, lines.len())
+    let place = Put { x: 0.0, y: 0.0, scale: 1.0 }
+    if cut is .Some(person) { place = stand(frame, plan, person) }
+    let back = cover_clip(ask, "picture", "Picture", .Image(still.media.clone()))
+    place_params(mut back, behind(frame, still, cut, place))
+    if cut.is_some() { back.effects = quiet_effects() }
+    let overlay: Vec<project.Track> = []
+    let made: Vec<str> = ["picture"]
+    for i in 0..lines.len() {
+        overlay.push(project.Track { id: "text${i + 1}", kind: .Text, name: "Line ${i + 1}", clips: [line_clip(ask, frame, plan, i, lines[i])] })
+        made.push("line${i + 1}")
+    }
+    if cut is .Some(person) {
+        overlay.push(project.Track { id: "subjects", kind: .Video, name: "Subject", clips: [person_clip(ask, frame, person, place)] })
+        made.push("subject")
+    }
+    let new_id = free_scene(p, [], "cover")
+    let now = now_of(ask)
+    let out = project.Scene { id: new_id.clone(), name: name.clone(), canvas: .Some(frame), created_at: now.clone(), updated_at: now, tracks: project.Tracks {
+        overlay: move overlay
+        main: project.Track { id: "main", kind: .Video, name: "Main", clips: [move back] }
+    } }
+    let v = feature.Values.new()
+    v.text("scene", new_id)
+    v.text("name", name)
+    v.number("width", frame.width)
+    v.number("height", frame.height)
+    v.number("time", shot.time.to_seconds())
+    v.json("clips", list_json(made))
+    answer(ask, p, "Cover", [.InsertScene { scene: Box.new(move out), before: .None }], v)?
+}
+
+/// `scenes.subject`: puts the person that was cut out in a cover that is there already.
+priv fn subject(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let id = scene_named(ask, p, "scene")?
+    let s = p.scene(id) ?? fail no("There is no cut \"${id}\".")
+    let cut = cutout_in(ask)? ?? fail no("There is nobody to put in: \"subject\" is missing, or its box is tiny or all of the picture.")
+    let back = s.clip("picture") ?? fail no("\"${id}\" is no cover. scenes.cover makes one.")
+    if s.clip("subject").is_some() { fail no("\"${id}\" has its person already.") }
+    let frame = frame_of(p, s)
+    let lines: u64 = 0
+    for i in 1..3 { if s.clip("line$i").is_some() { lines += 1 } }
+    let place = stand(frame, plan_of(frame, lines), cut)
+    // The cutout has the size of the picture it was cut from.
+    let still = Still { media: (back.media() ?? "").to_owned(), size: cut.still.size }
+    let put = behind(frame, still, .Some(Cutout { still: Still { media: "", size: cut.still.size }, bounds: cut.bounds.clone() }), place)
+    let edits: Vec<project.Edit> = []
+    for (key, value, rest) in [("transform.positionX", put.x, 0.0), ("transform.positionY", put.y, 0.0), ("transform.scaleX", put.scale, 1.0), ("transform.scaleY", put.scale, 1.0)] {
+        if (back.params.number(key) ?? rest) != value { edits.push(project.Edit.set_param(id, "picture", key, .Some(.Number(value)))) }
+    }
+    for item in quiet_effects() {
+        if back.effects.any({ e => e.id == item.id }) { continue }
+        edits.push(project.Edit.set_clip(id, "picture", .Effect(.Insert { item: item.clone(), before: .None })))
+    }
+    let track = project.Track { id: "subjects", kind: .Video, name: "Subject", clips: [person_clip(ask, frame, cut, place)] }
+    if s.track("subjects").is_some() { fail no("\"${id}\" has a track for its person already. Put the picture on that.") }
+    edits.push(.In { scene: id.clone(), edit: .InsertTrack { track: Box.new(move track), to: project.TrackSpot { layer: .Overlay, before: .None } } })
+    let v = feature.Values.new()
+    v.text("scene", id)
+    v.text("clip", "subject")
+    answer(ask, p, "Subject", move edits, v)?
+}

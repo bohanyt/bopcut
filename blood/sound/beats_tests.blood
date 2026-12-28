@@ -39,7 +39,7 @@ test "beats are kept with the song, found by its other clips, hidden and forgott
     assert send(mut c, "beats", r#"{"clip":"song"}"#) == "{\"clip\":\"song\",\"beats\":3}\nbeats: 0.5 1 1.5\nbars: 1"
     c.project.scenes[0].tracks.audio[0].clips.push(clip_from("again", .Sound("tune"), 20.0, 1.2))
     assert send(mut c, "beats", r#"{"clip":"again"}"#) == "{\"clip\":\"again\",\"beats\":2}\nbeats: 20.5 21\nbars: 21"
-    let _ = c.project.scenes[0].tracks.audio[0].clips.pop()
+    let _ = c.project.scenes[0].tracks.audio[0].clips.pop()?
     assert send(mut c, "beats", r#"{"clip":"song","hidden":true}"#) == r#"ok {"clip":"song","beats":3}"#
     assert send(mut c, "snap", r#"{"at":1.1}"#) == r#"{"at":1.1,"to":"nothing"}"#
     assert send(mut c, "beats", r#"{"clip":"song","off":true}"#) == r#"ok {"clip":"song","beats":0}"# && settings(c.project, "song", "") == ""

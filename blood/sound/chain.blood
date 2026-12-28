@@ -114,7 +114,7 @@ priv fn without_effect(mut p: project.Params, id: str) {
     chain.retain({ x => x != id })
     let e = effect_of(id)
     let gone: Vec<str> = [k.key.clone() for k in e.knobs]
-    gone.push(switch_of(id).key)
+    gone.push(switch_of(id).key.clone())
     p = left_after(p, gone)
     // An empty order is kept only while it says of an effect with settings that it is not in use.
     let rest = left_after(p, [CHAIN.clone()])
@@ -132,7 +132,7 @@ priv fn left_after(p: project.Params, gone: Vec<str>) -> project.Params {
 priv fn effect_keys() -> Vec<str> {
     let out: Vec<str> = [CHAIN.clone()]
     for id in USUAL {
-        out.push(switch_of(id).key)
+        out.push(switch_of(id).key.clone())
         let e = effect_of(id)
         for k in e.knobs { out.push(k.key.clone()) }
     }

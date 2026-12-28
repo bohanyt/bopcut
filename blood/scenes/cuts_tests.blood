@@ -1,0 +1,156 @@
+/// Several cuts of one project.
+namespace scenes
+
+test "a cut is made from the open one in a size of its own, and undo takes it away" {
+    let c = talk()
+    let before = project.save(c.project)
+    assert send(mut c, "new", r#"{"name":"Short","size":"9:16","now":"2026-01-31T12:00:00.000Z"}"#) == r#"ok {"scene":"cut1","name":"Short","width":1080,"height":1920}"#
+    assert tracks_line(c.project, "cut1") == "titles: title 1-4; main: a 0-10, b 10-15; music: song 0-15"
+    let s = scene_in(c.project, "cut1")
+    assert !s.is_main && s.canvas == .Some(project.Size { width: 1080.0, height: 1920.0 }) && s.created_at == "2026-01-31T12:00:00.000Z"
+    assert c.project.settings.canvas == project.Size { width: 1920.0, height: 1080.0 } && !c.project.settings.canvas_chosen
+    assert send(mut c, "read", "{}") == "{\"cuts\":2}\ns \"Main\": main, 1920 x 1080, 15 s, 4 clips, open\ncut1 \"Short\": cut, 1080 x 1920, 15 s, 4 clips"
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "a copy keeps its source's frame, names of agents and locks, and leaves notes behind" {
+    let c = talk()
+    c.project.scenes[0].tracks.main.clips[0].agent_id = .Some("intro")
+    c.project.scenes[0].tracks.main.clips[1].locked = true
+    c.project.scenes[0].notes.push(project.Note { time: at(1.0), id: .Some("n"), key: "n" })
+    assert send(mut c, "new", "{}") == r#"ok {"scene":"cut1","name":"Main 2","width":1920,"height":1080}"#
+    let s = scene_in(c.project, "cut1")
+    assert s.tracks.main.clips[0].agent_id == .Some("intro") && s.tracks.main.clips[1].locked && s.notes.is_empty()
+    assert send(mut c, "new", r#"{"from":"cut1","width":1000,"height":500}"#) == r#"ok {"scene":"cut2","name":"Main 2 2","width":1000,"height":500}"#
+    assert send(mut c, "new", r#"{"from":"Main 2","name":"Third"}"#) == r#"ok {"scene":"cut3","name":"Third","width":1920,"height":1080}"#
+    assert send(mut c, "new", r#"{"empty":true,"name":"Blank"}"#) == r#"ok {"scene":"cut4","name":"Blank","width":1920,"height":1080}"#
+    assert tracks_line(c.project, "cut4") == "Main: "
+}
+
+test "a copy has compound clips of its own, each scene once, and keys with new ids" {
+    let c = talk()
+    let key = project.Keyframe { id: "k", time: at(0.0), value: .Number(1.0) }
+    c.project.scenes[0].tracks.main.clips[0].animations.push(project.Animation { path: "opacity", channels: .One(project.Channel { keys: [key.clone()] }) })
+    c.project.scenes[0].tracks.main.clips[0].animations.push(project.Animation { path: "volume", channels: .One(project.Channel { keys: [key.clone()] }) })
+    assert send(mut c, "compound", r#"{"clips":["a","b"],"name":"Both"}"#).starts_with("ok ")
+    let inner = c.project.scenes[1].id.clone()
+    let outer = c.project.scenes[0].tracks.main.clips[0].clone()
+    outer.id = "again"
+    outer.start = at(20.0)
+    c.project.scenes[0].tracks.main.clips.push(move outer)
+    assert send(mut c, "new", r#"{"name":"Short"}"#).starts_with("ok ")
+    assert c.project.scenes.len() == 4
+    let s = scene_in(c.project, "cut1")
+    let one = scene_shown(s.tracks.main.clips[0])
+    assert one != inner && one == scene_shown(s.tracks.main.clips[1])
+    let own = scene_in(c.project, one)
+    assert own.tracks.main.clips.len() == 2 && own.is_compound() && own.name == "Both"
+    let a = clip_of(c.project, one, "a")
+    let ids: Vec<str> = []
+    for x in a.animations { if x.channels is .One(channel) { ids.push(channel.keys[0].id.clone()) } }
+    // Two settings with one key go on having one.
+    assert ids.len() == 2 && ids[0] == ids[1] && ids[0] != "k"
+    // What is done in one doesn't show in the other.
+    let _ = c.project.apply(project.Edit.set_param(one, "a", "opacity", .Some(.Number(0.5))))?
+    assert clip_of(c.project, inner, "a").params.number("opacity") != Option.Some(0.5)
+}
+
+test "a new cut is refused with what to send" {
+    let c = talk()
+    assert send(mut c, "new", r#"{"name":"Main"}"#) == "There is a cut or a compound clip called \"Main\" already. Send another \"name\"."
+    assert send(mut c, "new", r#"{"name":"  "}"#) == "\"name\" is blank. Send a name, or leave it out."
+    assert send(mut c, "new", r#"{"from":"x"}"#) == "There is no cut \"x\". Send one of: s (Main)."
+    assert send(mut c, "new", r#"{"size":"big"}"#) == "There is no size \"big\". Send one of: 9:16, 16:9, 1:1, 4:5, or \"width\" and \"height\"."
+    for wrong in ["\"width\":100", "\"width\":1.5,\"height\":100", "\"width\":0,\"height\":100", "\"width\":9000,\"height\":100"] {
+        assert send(mut c, "new", "{${wrong}}").starts_with("Send \"width\" and \"height\", both whole pixels")
+    }
+    assert send(mut c, "nothing", "{}") == "unknown"
+}
+
+test "the size of the main cut is the project's, and then it is chosen" {
+    let c = talk()
+    assert send(mut c, "size", r#"{"size":"tall"}"#) == r#"ok {"scene":"s","width":1080,"height":1920}"#
+    assert c.project.settings.canvas_chosen && c.project.settings.canvas.height == 1920.0 && c.project.scenes[0].canvas.is_none()
+    assert send(mut c, "size", r#"{"size":"tall"}"#) == SAME
+    let again = talk()
+    // Also the same size is a choice.
+    assert send(mut again, "size", r#"{"size":"wide"}"#).starts_with("ok ") && again.project.settings.canvas_chosen
+    assert send(mut again, "new", r#"{"name":"Short"}"#).starts_with("ok ")
+    let settings = project.save(again.project)
+    assert send(mut again, "size", r#"{"scene":"Short","width":500,"height":400}"#) == r#"ok {"scene":"cut1","width":500,"height":400}"#
+    assert again.project.settings.canvas.width == 1920.0 && scene_in(again.project, "cut1").canvas == .Some(project.Size { width: 500.0, height: 400.0 })
+    let _ = try again.undo(.Strict)
+    assert project.save(again.project) == settings
+    assert send(mut again, "size", "{}").starts_with("Send \"size\": 9:16, 16:9")
+}
+
+test "a compound clip has no size of its own" {
+    let c = talk()
+    assert send(mut c, "compound", r#"{"clips":["a","b"]}"#).starts_with("ok ")
+    let inner = c.project.scenes[1].id.clone()
+    assert send(mut c, "size", "{\"scene\":\"${inner}\",\"size\":\"tall\"}").starts_with("A compound clip has the frame of the cut it is in.")
+    assert send(mut c, "new", "{\"from\":\"${inner}\"}").contains("is the inside of a compound clip")
+}
+
+test "a cut and a compound clip get another name" {
+    let c = talk()
+    assert send(mut c, "new", r#"{"name":"Short"}"#).starts_with("ok ")
+    assert send(mut c, "rename", r#"{"scene":"Short","name":"Teaser"}"#) == r#"ok {"scene":"cut1","name":"Teaser"}"#
+    assert send(mut c, "rename", r#"{"scene":"Teaser","name":" Teaser "}"#) == SAME
+    assert send(mut c, "rename", r#"{"scene":"Teaser","name":"Main"}"#) == "Another cut or compound clip is called \"Main\". Send another name."
+    assert send(mut c, "rename", r#"{"scene":"Teaser"}"#).starts_with("\"name\" is missing.")
+    assert send(mut c, "compound", r#"{"clips":["a"],"name":"One"}"#).starts_with("ok ")
+    let inner = c.project.scenes[2].id.clone()
+    assert send(mut c, "rename", "{\"scene\":\"${inner}\",\"name\":\"Opening\"}").starts_with("ok ")
+    assert scene_in(c.project, inner).name == "Opening"
+}
+
+test "a cut is deleted with the insides that nothing else shows" {
+    let c = talk()
+    assert send(mut c, "compound", r#"{"clips":["a","b"]}"#).starts_with("ok ")
+    let inner = c.project.scenes[1].id.clone()
+    assert send(mut c, "new", r#"{"name":"Short"}"#).starts_with("ok ")
+    assert c.project.scenes.len() == 4
+    let before = project.save(c.project)
+    assert send(mut c, "delete", r#"{"scene":"Short"}"#) == r#"ok {"deleted":"cut1"}"#
+    assert [s.id.clone() for s in c.project.scenes] == ["s", inner.clone()]
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    assert send(mut c, "delete", r#"{"scene":"s"}"#) == "The main cut can't be deleted."
+    assert send(mut c, "delete", "{\"scene\":\"${inner}\"}").starts_with("A compound clip still shows")
+    assert send(mut c, "delete", "{}").starts_with("\"scene\" is missing.")
+}
+
+test "pictures fill the frame, mirrored ones stay so, and back" {
+    let c = talk()
+    assert send(mut c, "size", r#"{"size":"tall"}"#).starts_with("ok ")
+    c.project.scenes[0].tracks.main.clips[1].params.set("transform.scaleX", .Number(-1.0))
+    let scales: Vec<str> = ["transform.scaleX", "transform.scaleY"]
+    assert send(mut c, "fill", r#"{"sizes":{"rec":[1920,1080]}}"#) == r#"ok {"clips":2}"#
+    assert settings(c.project, "s", "a", scales) == "transform.scaleX 3.161, transform.scaleY 3.161"
+    assert settings(c.project, "s", "b", scales) == "transform.scaleX -3.161, transform.scaleY 3.161"
+    assert send(mut c, "fill", r#"{"on":false}"#) == r#"ok {"clips":2}"#
+    assert settings(c.project, "s", "b", scales) == "transform.scaleX -1, transform.scaleY 1"
+    assert send(mut c, "fill", r#"{"sizes":{"rec":[1440,1080]}}"#).starts_with("ok ")
+    assert settings(c.project, "s", "a", scales) == "transform.scaleX 2.37, transform.scaleY 2.37"
+    assert send(mut c, "fill", "{}").starts_with("\"sizes\" has the pixels of each file")
+    assert send(mut c, "fill", r#"{"sizes":{"other":[10,10]}}"#).starts_with("None of these pictures can change")
+}
+
+test "a size that a person set stays, unless the agent says over" {
+    let c = talk()
+    c.project.scenes[0].tracks.main.clips[0].agent_id = .Some("intro")
+    assert send(mut c, "size", r#"{"size":"tall","by":"person"}"#).starts_with("ok ")
+    assert send(mut c, "fill", r#"{"by":"person","sizes":{"rec":[1920,1080]}}"#).starts_with("ok ")
+    let a = clip_of(c.project, "s", "a")
+    assert a.human_fields == .Some(["params.transform.scaleX", "params.transform.scaleY"])
+    assert send(mut c, "fill", r#"{"on":false}"#) == "A person set transform.scaleX, transform.scaleY on the clip \"a\". Send the same with \"over\":true to change it anyway."
+    assert send(mut c, "fill", r#"{"on":false,"over":true}"#).starts_with("ok ")
+}
+
+test "it says what there is to make, a line each" {
+    let c = talk()
+    let said = send(mut c, "kinds", "{}")
+    assert said.starts_with(r#"{"kinds":4}"#) && std.text.split(said, "\n").len() == 9 && said.contains("size 9:16 or tall: 1080 x 1920, Shorts, Reels, TikTok")
+}
