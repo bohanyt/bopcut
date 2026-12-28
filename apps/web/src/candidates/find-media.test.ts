@@ -110,6 +110,13 @@ test("LUTs are found by name and by type, without reading them for a length (#18
 	expect((await findMedia({ filesRoot: root, input: { query: "warm" }, probe })).found).toBe(2);
 });
 
+test("a 360° photo to light a 3D scene with (.hdr) is found as a picture", async () => {
+	await files("places/Street Night.hdr", "places/notes.txt");
+	expect((await findMedia({ filesRoot: root, input: { query: "street", type: "image" }, probe })).results).toEqual([
+		{ path: "places/Street Night.hdr", type: "image", size: 1, modified: "2026-01-01T00:00:00.000Z", matched: 1 },
+	]);
+});
+
 /** A GLB with only its description. */
 function glb(json: unknown): Uint8Array {
 	const text = new TextEncoder().encode(JSON.stringify(json)), bytes = new Uint8Array(20 + text.length), head = new DataView(bytes.buffer);

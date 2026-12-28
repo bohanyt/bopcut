@@ -10,6 +10,7 @@ import { ALL_FORMATS, FilePathSource, Input } from "mediabunny";
 import { isBuildingFile, isLutFile, isModelFile, modelFormat } from "@/media/media-utils";
 import { glbJsonRange, gltfNames } from "@/model3d/bones";
 import { type CandidateType, candidateType } from "./candidates";
+import { isHdrFile } from "@/model3d/hdr";
 
 /** At most this many media files are looked at; a larger folder is searched in part (`truncated`). */
 export const MAX_FILES = 50_000;
@@ -129,7 +130,8 @@ async function noteBeside(file: string): Promise<Note> {
 type Entry = { path: string; type: FoundType; size: number; mtimeMs: number; name: string[]; folders: string[]; note?: Note };
 
 /** The type of a file by its name; null for one that is not looked for. */
-const foundType = (name: string): FoundType | null => candidateType(name) ?? (isModelFile({ name }) ? "model" : isLutFile({ name }) ? "lut" : isBuildingFile({ name }) ? "building" : null);
+// An `.hdr` is a picture: a 360° photo that lights a 3D scene.
+const foundType = (name: string): FoundType | null => candidateType(name) ?? (isHdrFile({ name }) ? "image" : isModelFile({ name }) ? "model" : isLutFile({ name }) ? "lut" : isBuildingFile({ name }) ? "building" : null);
 
 /** The files of a folder and the folders in it, those `typeOf` knows. Hidden files, links and the agent workspace's own folders are left out. */
 async function walk<Type extends string>(root: string, start: string, skip: Set<string>, typeOf: (name: string) => Type | null): Promise<{ entries: (Omit<Entry, "type"> & { type: Type })[]; truncated: boolean }> {
