@@ -1,4 +1,4 @@
-/// The toolbar, the row at the bottom, a menu and a dialog as lists of parts for the page.
+/// The toolbar, what is selected, a menu and a dialog as lists of parts for the page.
 namespace editor.window_tests
 
 fn Page.titles(p: Page) -> str {
@@ -85,13 +85,13 @@ test "the dialog of the page types and names" {
     assert p.app.dialog is .None && p.titles() == "Words"
 }
 
-test "the row at the bottom is parts too: its field types, and Rename asks for it" {
+test "what is selected is parts too: its field types, and Rename asks for it" {
     let p = open()
     let hint = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert hint.path.is_empty() && hint.details.len() == 1 && hint.details[0].kind == "text"
     p.press(clip(1, 2))
     let laid = editor.read_laid(p.app.laid) ?? { assert false; return }
-    assert laid.details.len() == 4 && laid.details[1].key == "name c2" && laid.details[1].side == "Stream start"
+    assert laid.details.len() == 3 && laid.details[1].key == "name c2" && laid.details[1].side == "Stream start"
     p.types("name c2", "Start ")
     let typed = editor.read_laid(p.app.laid) ?? { assert false; return }
     // The field keeps what was typed, also a space at its end.

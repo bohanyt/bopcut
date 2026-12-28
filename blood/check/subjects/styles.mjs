@@ -18,7 +18,7 @@ const SIZES = [
 	[1440, 900],
 	[1100, 720],
 ];
-const FRAME = "#head, #tabs, #bin, #stage, #title, #settings, #player, #bar, #details";
+const FRAME = "#head, #tabs, #bin, #stage, #title, #settings, #player, #bar";
 
 export default async function (page, check) {
 	const { tab } = page;
@@ -63,6 +63,8 @@ export default async function (page, check) {
 				if (room.id === "tabs") continue;
 				for (const control of room.querySelectorAll("button, input")) {
 					const inner = control.getBoundingClientRect();
+					// A panel goes on under its edge, and is scrolled.
+					if (control.closest(".panel") && inner.left >= box.left - 0.5 && inner.right <= box.right + 0.5) continue;
 					if (inner.left < box.left - 0.5 || inner.right > box.right + 0.5 || inner.top < box.top - 0.5 || inner.bottom > box.bottom + 0.5)
 						out.push(`"${control.ariaLabel ?? control.textContent}" leaves #${room.id}`);
 				}
@@ -98,8 +100,8 @@ export default async function (page, check) {
 		const texts = await page.texts();
 		for (const name of ["Trip", "Media", "Sounds", "Text", "Stickers", "Effects", "Setup", "Properties"])
 			if (!texts.includes(name)) throw Error(`no "${name}"`);
-		equal(await tab.textContent("#bin"), "Media", "the bin");
-		equal(await tab.locator(":is(#bin, #settings) :is(button, input)").count(), 0, "controls in the empty places");
+		equal(await tab.locator("#bin .tile").count(), 6, "files in the bin");
+		equal(await tab.textContent("#settings"), "Click a clip to select it", "the settings with nothing selected");
 		equal((await misfits()).join("; "), "", "what does not fit");
 	});
 
@@ -108,7 +110,7 @@ export default async function (page, check) {
 		equal(await tab.textContent("#bin"), "Text", "the bin");
 		equal(await tab.getAttribute('#tabs [aria-selected="true"]', "data-key"), "2", "the open tab");
 		await page.press("Media", "#tabs");
-		equal(await tab.textContent("#bin"), "Media", "the bin");
+		equal(await tab.locator("#bin .tile").count(), 6, "files in the bin");
 	});
 
 	await check("an arrow brings the tabs that do not fit", async () => {
@@ -131,7 +133,7 @@ export default async function (page, check) {
 		// At the end the arrow leads back to the first.
 		await page.click(arrow.x + arrow.width / 2, arrow.y + arrow.height / 2);
 		await page.press("Media", "#tabs");
-		equal(await tab.textContent("#bin"), "Media", "the bin after the way back");
+		equal(await tab.locator("#bin .tile").count(), 6, "files in the bin after the way back");
 		await tab.setViewportSize({ width: 1700, height: 720 });
 		await page.wait(300);
 		if (await boxOf("#more-tabs")) throw Error("an arrow where every tab fits");

@@ -55,7 +55,7 @@ priv fn draw_name(s: Editor, k: u64, shown: f32, mut v: ui.View<Msg>) {
 
 /// The room for a track's letter and number, the place of the cover, and the least room for a name.
 const CODE_W: f32 = 26.0
-const COVER_W: f32 = 46.0
+const COVER_W: f32 = 52.0
 const LEAST_TRACK_NAME: f32 = 30.0
 
 /// What a style calls the track of row `k` beside its name: "V2" and "A1" from the main track outwards, or

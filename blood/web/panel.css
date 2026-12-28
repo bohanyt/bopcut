@@ -1,0 +1,174 @@
+/* The look of the panels (panel.js), in the bin and beside the preview. Colours and sizes come from the theme
+   as variables, as in chrome.css; an editor style adds nothing here but whether its numbers stand in a box. */
+
+.panel {
+	flex: 1;
+	min-height: 0;
+	overflow: hidden auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--menu-line) transparent;
+	padding: var(--edge);
+	container-type: inline-size;
+	color-scheme: dark;
+	white-space: normal;
+}
+.panel :is(p, h3) { margin: 0; }
+.panel [hidden] { display: none !important; }
+.panel :disabled, .panel [aria-disabled="true"] { opacity: var(--off); }
+/* Distances come from above, so that the first part stands at the top. */
+.panel > * + *, .panel .inside > * + * { margin-top: 6px; }
+.panel .text { max-width: none; white-space: normal; overflow-wrap: anywhere; font: 400 var(--quiet-text)/1.45 system-ui, sans-serif; }
+.panel .text.title { font: 600 var(--quiet-text)/1.45 system-ui, sans-serif; color: var(--ink); }
+.panel * + .text.title { margin-top: 16px; }
+.panel .text.empty { display: grid; place-items: center; text-align: center; color: var(--quiet); opacity: 0.75; min-height: 72px; }
+.panel > .text.empty:only-child { height: 100%; }
+.panel .break { height: 10px; }
+
+/* A name at the left, its control at the right. */
+.panel .row {
+	display: grid;
+	grid-template-columns: minmax(56px, 32%) minmax(0, 1fr) auto auto;
+	align-items: center;
+	column-gap: 8px;
+	min-height: var(--control);
+}
+.panel .row .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; }
+.panel :is(.field > input, .choice > select) { grid-column: 2 / -1; }
+
+.panel :is(input[type="text"], input[type="search"], textarea, select, .box) {
+	box-sizing: border-box;
+	width: 100%;
+	min-width: 0;
+	height: calc(var(--control) - 2px);
+	margin: 0;
+	padding: 0 8px;
+	border: 1px solid transparent;
+	border-radius: var(--radius);
+	background: var(--field);
+	color: var(--field-ink);
+	font: 400 var(--quiet-text) system-ui, sans-serif;
+	user-select: text;
+}
+.panel :is(input, textarea, select):focus-visible { outline: none; border-color: var(--accent); }
+.panel :is(input[type="text"], input[type="search"], textarea, select, .box):hover { border-color: var(--menu-line); }
+.panel textarea { display: block; height: auto; min-height: 58px; padding: 6px 8px; resize: vertical; line-height: 1.45; }
+.panel ::placeholder { color: var(--quiet); opacity: 0.7; }
+
+/* One line that opens a list. */
+.panel select {
+	appearance: none;
+	padding-right: 22px;
+	text-overflow: ellipsis;
+	background-image: linear-gradient(45deg, transparent 50%, var(--quiet) 50%), linear-gradient(-45deg, transparent 50%, var(--quiet) 50%);
+	background-position: right 12px center, right 8px center;
+	background-size: 4px 4px;
+	background-repeat: no-repeat;
+}
+.panel option { background: var(--menu); color: var(--ink); }
+
+/* A number: its slider, the number itself, the mark of a keyframe. */
+.panel .number .box { grid-column: 3; display: flex; align-items: center; width: 62px; padding: 0 6px; }
+.panel .number > .name + .box { grid-column: 2 / 4; justify-self: end; width: 84px; }
+.panel .number .box:focus-within { border-color: var(--accent); }
+.panel .number .box input { flex: 1; height: 100%; padding: 0; border: 0; background: none; text-align: end; font-variant-numeric: tabular-nums; }
+.panel .number .box input:not(:focus) { cursor: ew-resize; }
+.panel .unit { flex: none; margin-inline-start: 2px; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; }
+.panel input[type="range"] {
+	appearance: none;
+	grid-column: 2;
+	box-sizing: border-box;
+	width: 100%;
+	height: 18px;
+	margin: 0;
+	background: none;
+	cursor: pointer;
+}
+.panel input[type="range"]::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--at), var(--button-pressed) var(--at)); }
+.panel input[type="range"].differ::-webkit-slider-runnable-track { background: var(--button-pressed); }
+.panel input[type="range"]::-webkit-slider-thumb { appearance: none; width: 11px; height: 11px; margin-top: -4px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--panel); }
+.panel input[type="range"]::-moz-range-track { height: 3px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--at), var(--button-pressed) var(--at)); }
+.panel input[type="range"]::-moz-range-thumb { width: 11px; height: 11px; border: 0; border-radius: 50%; background: var(--ink); }
+.panel input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
+.panel button.mark { grid-column: 4; display: grid; place-items: center; width: 20px; height: 20px; padding: 0; color: var(--quiet); }
+.panel button.mark svg { width: 14px; height: 14px; }
+.panel button.mark[aria-pressed="true"] { color: var(--accent); }
+.panel button.mark[aria-pressed="true"] path { fill: currentColor; }
+
+/* Numbers without a box, in the colour of what can be changed. */
+.plain-numbers .panel .number .box { border-color: transparent; background: none; }
+.plain-numbers .panel .number .box input:not(:focus) { color: color-mix(in srgb, var(--accent) 78%, #fff); text-decoration: underline dotted 1px; text-underline-offset: 3px; }
+.plain-numbers .panel .number .box:focus-within { background: var(--field); border-color: var(--accent); }
+
+.panel button.switch { width: 100%; padding: 0; background: none; text-align: start; grid-template-columns: minmax(0, 1fr) auto; }
+.panel button.switch:hover { background: none; }
+.panel .knob { position: relative; width: 28px; height: 16px; border-radius: 8px; background: var(--button-pressed); }
+.panel .knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--ink); transition: transform 0.12s; }
+.panel [aria-checked="true"] .knob { background: var(--accent); }
+.panel [aria-checked="true"] .knob::after { transform: translateX(12px); }
+
+.panel .color { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+.panel .color .name { grid-column: 1; }
+.panel input[type="color"] { grid-column: 3; width: 34px; height: 20px; padding: 0; border: 1px solid var(--menu-line); border-radius: calc(var(--radius) - 1px); background: none; overflow: hidden; cursor: pointer; }
+.panel input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.panel input[type="color"]::-webkit-color-swatch { border: 0; }
+.panel input[type="color"].none { background: linear-gradient(to top left, transparent calc(50% - 1px), #e5484d 0 calc(50% + 1px), transparent 0) var(--field); }
+.panel input[type="color"].none::-webkit-color-swatch { visibility: hidden; }
+.panel .color button.signed { grid-column: 2; width: 20px; height: 20px; color: var(--quiet); }
+
+.panel .buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.panel .buttons button {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	flex: 1 1 auto;
+	height: var(--control);
+	padding: 0 10px;
+	background: var(--button);
+	font: 500 var(--quiet-text) system-ui, sans-serif;
+}
+.panel .buttons button:hover { background: var(--button-hover); }
+.panel .buttons button:active { background: var(--button-pressed); }
+.panel .buttons button[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--accent); color: var(--ink); background: color-mix(in srgb, var(--accent) 22%, var(--button)); }
+.panel .buttons .side { color: var(--quiet); font-weight: 400; }
+
+/* What unfolds. */
+.panel button.more { display: flex; align-items: center; gap: 4px; width: 100%; height: var(--control); padding: 0; background: none; font: 600 var(--quiet-text) system-ui, sans-serif; text-align: start; }
+.panel button.more:hover { background: none; color: var(--ink); }
+.panel button.more svg { width: 12px; height: 12px; color: var(--quiet); transition: transform 0.12s; }
+.panel button.more[aria-expanded="true"] svg { transform: rotate(90deg); }
+.panel * + button.more { margin-top: 10px; padding-top: 0; }
+
+.panel .search { position: sticky; top: calc(-1 * var(--edge)); z-index: 1; display: flex; align-items: center; margin: 0 0 8px; padding: 2px 0; background: var(--panel); }
+.panel .search svg { position: absolute; left: 8px; width: 13px; height: 13px; color: var(--quiet); }
+.panel .search input { padding-left: 27px; }
+
+/* Text styles and files, as many beside each other as fit. */
+.panel .samples { display: grid; grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); gap: 6px; }
+.panel button.sample { display: grid; place-items: center; height: 52px; padding: 4px; overflow: hidden; border-radius: var(--radius); background: var(--preview); }
+.panel button.sample:hover { background: color-mix(in srgb, var(--preview) 82%, #fff); }
+.panel button.sample[aria-current="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.panel .sample .word { max-width: 100%; padding: 0.08em 0.3em; font-size: 15px; line-height: 1.2; white-space: nowrap; paint-order: stroke fill; }
+.panel .sample .word span { white-space: pre; paint-order: stroke fill; }
+
+.panel .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px 8px; }
+.panel button.tile { display: block; height: auto; min-width: 0; padding: 0; background: none; text-align: start; cursor: grab; }
+.panel button.tile:hover { background: none; }
+.panel .face { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius); background: var(--field); color: var(--quiet); }
+.panel .face canvas { grid-area: 1 / 1; width: 100%; height: 100%; }
+.panel .face svg.kind { grid-area: 1 / 1; width: 22px; height: 22px; }
+.panel .face .side { position: absolute; right: 4px; bottom: 4px; padding: 0 4px; border-radius: 3px; background: rgb(0 0 0 / 0.62); color: #fff; font: 400 10px/15px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.panel .face .add { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; opacity: 0; cursor: pointer; }
+.panel .face .add svg { width: 14px; height: 14px; }
+.panel button.tile:is(:hover, :focus-visible) .add { opacity: 1; }
+.panel button.tile:hover .face { box-shadow: inset 0 0 0 1px var(--menu-line); }
+.panel .tile .label { display: block; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 var(--quiet-text) system-ui, sans-serif; }
+
+/* A narrow place: a name stands over its slider. */
+@container (max-width: 210px) {
+	.panel .number:has(input[type="range"]) { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 2px; }
+	.panel .number:has(input[type="range"]) .name { grid-column: 1; }
+	.panel .number:has(input[type="range"]) .box { grid-column: 2; }
+	.panel .number:has(input[type="range"]) .mark { grid-column: 3; }
+	.panel .number input[type="range"] { grid-column: 1 / -1; grid-row: 2; }
+}
