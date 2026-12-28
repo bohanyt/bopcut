@@ -6,7 +6,7 @@ name: Blood sources
 on:
   workflow_dispatch:
   push:
-    branches: [gpu-drawer, blood]
+    branches: [gpu-drawer, blood-gabung]
     paths: ['blood/web/sources/**', 'blood/check/sources/**', 'blood/web/player/**', 'blood/web/gpu/**', 'blood/server/media-http.js', '.github/workflows/blood-sources.yml']
 
 permissions:
