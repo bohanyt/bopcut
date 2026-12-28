@@ -214,3 +214,16 @@ test "from inside a thing the camera looks at who is named, and a look round lea
     let _ = shoot(mut c, r#"{"scene":"stage","shot":"inside","on":["car.Window","ann"],"at":2,"points":{"car.Window":[[2,200,-100,200]]}}"#)
     assert near(number(c, "camera-1", "cameraOrbit"), 45.0) && number(c, "camera-1", "transform.positionX") > 200.0 && number(c, "camera-1", "transform.positionX") < 400.0
 }
+
+test "a person of an older project is known by the files of the project" {
+    let c = stage()
+    let _ = send(mut c, "add", r#"{"scene":"stage","media":"m-old","id":"old","x":-300,"placement":"file"}"#)
+    let hand = r#"{"scene":"stage","shot":"hand","on":"old""#
+    assert send(mut c, "shot", "$hand}").starts_with("\"old\" is no character with hands")
+    let models = r#""models":{"m-old":{"parts":["Head","ArmR","ArmL","HandR","LegR","LegL"],"height":1.9},"m-ann":{"parts":["Wheel"]},"m-none":7}"#
+    let asked = send(mut c, "shot", "$hand,$models}")
+    assert asked.contains("needs") && asked.contains("old.HandR")
+    // What a clip says itself counts more, and nothing of it is kept.
+    assert send(mut c, "shot", "{\"scene\":\"stage\",\"shot\":\"hand\",\"on\":\"ann\",$models}").contains("ann.ForearmR")
+    assert clip(c, "old").params.get_view(FILE).is_none()
+}

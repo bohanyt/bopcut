@@ -48,6 +48,27 @@ priv fn take_file(ask: std.json.DocNode, mut c: project.Clip) fails { animation.
     c.params.set(FILE, .Json(write_file(f)))
 }
 
+/// The project in which every 3D clip knows its file: the server says it for all files at once as `"models"`, by their
+/// ids. What a clip keeps itself counts more. None when that adds nothing.
+priv fn with_models(ask: std.json.DocNode, p: project.Project) -> Option<project.Project> {
+    let all = ask.get("models")?
+    if !all.is_object() { return .None }
+    let edits: Vec<project.Edit> = []
+    for s in p.scenes {
+        for at in s.clips_where({ c => is_model(c) && c.params.get_view(FILE).is_none() }) {
+            let c = s.clip_at(at) ?? continue
+            let id = c.media() ?? continue
+            let found = all.get(id) ?? continue
+            let f = read_file(found) ?? continue
+            edits.push(project.Edit.set_param(s.id, c.id, FILE, .Some(.Json(write_file(f)))))
+        }
+    }
+    if edits.is_empty() { return .None }
+    let out = p.clone()
+    let _ = out.apply_all(move edits) catch { _why => return .None }
+    .Some(out)
+}
+
 /// What is known about the clip's model. None when nobody said: then no name of a part is refused.
 priv fn file_of(c: project.Clip) -> Option<File> {
     let at = c.params.get_view(FILE)?
