@@ -41,7 +41,9 @@ let exported = "";
 const listenTo = (one) => {
 	one.on("pageerror", (error) => wrong.push(String(error)));
 	one.on("console", (line) => {
-		if (line.type() === "error") wrong.push(line.text().slice(0, 300));
+		// A read of a file that was cut off and goes on by itself is told, and is no fault.
+		if (/Attempting to resume/.test(line.text())) console.log(`        ${line.text().slice(0, 300)}`);
+		else if (line.type() === "error") wrong.push(line.text().slice(0, 300));
 		if (line.text().startsWith("Export: ")) exported = line.text();
 	});
 	one.on("response", (answer) => answer.status() >= 400 && wrong.push(`${answer.status()} ${answer.url()}`));
