@@ -13,6 +13,9 @@ pub enum Edit {
     RemoveScene { id: str }
     ReplaceScene { id: str, scene: Box<Scene> }
     SetSettings { settings: Box<Settings> }
+    /// Which scene is open. One that is not there does no harm, so this is never refused: whoever reads the
+    /// project then takes the main one. So opening a scene and undoing that work whatever others removed.
+    OpenScene { id: str }
     /// Something inside one scene.
     In { scene: str, edit: SceneEdit }
 }
@@ -208,6 +211,7 @@ priv fn apply_read(mut p: Project, move edit: Edit) -> Edit fails { Refused } {
             .ReplaceScene { id: new_id, scene: Box.new(std.mem.replace(mut p.scenes[index], move new)) }
         }
         .SetSettings { settings } => .SetSettings { settings: Box.new(std.mem.replace(mut p.settings, settings.take())) },
+        .OpenScene { id } => .OpenScene { id: std.mem.replace(mut p.current_scene, move id) },
         .In { scene, edit: inner } => {
             let index = p.scene_index(scene) ?? fail .NoScene { id: scene }
             let undo = apply_in(mut p.scenes[index], move inner, now)?
@@ -466,4 +470,28 @@ priv fn adopt_scene(mut s: Scene, now: u64) {
         for c in mut t.clips { c.changed = now }
     }
     remember_spots(mut s)
+}
+
+/// The setting of a clip that says which audio track of its file plays, counted from 0.
+pub const AUDIO_TRACK: str = "sound.track"
+
+/// The same edits, where each clip they put in plays the audio track that was chosen for its file
+/// (`Settings.audio_tracks`), unless it has a choice of its own.
+pub fn Project.with_audio_tracks(p: Project, move edits: Vec<Edit>) -> Vec<Edit> {
+    if p.settings.audio_tracks.is_empty() { return edits }
+    let out: Vec<Edit> = []
+    for e in move edits {
+        if e is .In { scene, edit: .InsertClip { track, clip, hint, home } } && chosen_track(p.settings, clip.view()) is .Some(x) {
+            let c = clip.view().to_owned()
+            c.params.set(AUDIO_TRACK, .Number(x))
+            out.push(.In { scene: scene.clone(), edit: .InsertClip { track: track.clone(), clip: Box.new(move c), hint, home: home.clone() } })
+        } else { out.push(move e) }
+    }
+    out
+}
+
+/// The track a new clip has to be given. None when nobody chose one, or the clip has one.
+priv fn chosen_track(s: Settings, c: Clip) -> Option<f64> {
+    if !(c.content is .Video(_) | .Sound(_)) || c.params.get_view(AUDIO_TRACK).is_some() { return .None }
+    s.audio_tracks.number(c.media()?)
 }

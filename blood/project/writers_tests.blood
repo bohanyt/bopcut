@@ -102,6 +102,7 @@ priv fn any_edit(mut t: std.Tape, p: Project, who: u64) -> Edit {
         0 => .RemoveScene { id: s.id.clone() },
         1 => .InsertScene { scene: any_scene(mut t, who), before: if t.pick(2) == 0 { .None } else { .Some(s.id.clone()) } },
         2 => .ReplaceScene { id: s.id.clone(), scene: any_scene(mut t, who) },
+        3 => .OpenScene { id: s.id.clone() },
         _ => .In { scene: s.id.clone(), edit: any_scene_edit(mut t, s, who) },
     }
 }

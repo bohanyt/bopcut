@@ -154,7 +154,7 @@ What the agent reads about your messages is `NAME/guides.txt`. Its first line, b
 - **The samples run.** Hold every sample line by a test of your package that runs it (`animation/guide_tests.blood` is one). The check of the server runs those of `agent`, in the order of the topics, in one project. What a sample needs and that is not there yet, a line `#{"do":…}` before it makes: the check runs it, an agent never reads it.
 - **What another package does.** A line `[animation] …` is read only while there is a feature package of that name, a line `[no text] …` only while there is none. Say in one line what has no operation yet, so that a model does not search for it.
 - **The time.** The module has no clock. The server tells the date and time as `"now"` (`2026-01-02T03:04:05.000Z`) to the messages of `agent`; another package gets it when it asks for it.
-- **What follows.** Pass the edits of a step that moves a clip or changes its settings through `animation.with_follows`, or clips that follow others fall behind.
+- **What follows.** Pass the edits of a step that moves a clip or changes its settings through `animation.with_follows`, or clips that follow others fall behind. `core` adds two things to every step of a message by itself: a compound clip gets as long as the scene it shows, and a new clip plays the audio track that was chosen for its file.
 
 ### What a package keeps outside the project
 

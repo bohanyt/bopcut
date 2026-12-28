@@ -1,0 +1,141 @@
+namespace timeline
+
+/// A clip of 5 seconds from 1.
+priv fn lone(animations: Vec<project.Animation>) -> project.Clip {
+    let c = scene_of("main m: a 1-6").tracks.main.clips[0].clone()
+    c.animations = animations.clone()
+    c
+}
+
+priv fn ruled(move a: project.Animation, kind: str, amount: f64) -> project.Animation {
+    let rule = project.Params.new()
+    rule.set("kind", .Text(kind.clone()))
+    if amount != 0.0 { rule.set("amount", .Number(amount)) }
+    let .One(channel) = a.channels else { return a }
+    let new = channel.clone()
+    new.rule = .Some(rule)
+    project.Animation { path: a.path.clone(), channels: .One(new) }
+}
+
+/// "0=60 2=30" after the setting went from `from` to `to` at `time` of the timeline.
+priv fn put(a: project.Animation, time: f64, whole: bool, from: f64, to: f64) -> str {
+    let c = lone([a.clone()])
+    set_own(mut c, a.path, sec(time), whole, from, to)
+    timed(c, a.path)
+}
+
+priv fn timed(c: project.Clip, path: str) -> str {
+    let out: Vec<str> = []
+    for a in c.animations {
+        if a.path != path { continue }
+        if a.channels is .One(channel) { for k in channel.keys { out.push("${show(k.time)}=${rounded(k.value.number() ?? -9.0)}") } }
+    }
+    std.text.join(out, " ")
+}
+
+test "a new value gets a key at the playhead, and outside of the clip all keys go along" {
+    let x = moving("transform.positionX", [(0.0, 0.0), (4.0, 100.0)])
+    assert put(x, 3.0, false, 50.0, 80.0) == "0=0 2=80 4=100"
+    assert put(x, 5.0, false, 100.0, 80.0) == "0=0 4=80"
+    assert put(x, 3.0, true, 50.0, 80.0) == "0=30 4=130"
+    assert put(x, 0.0, false, 0.0, 30.0) == "0=30 4=130"
+    assert put(x, 6.0, false, 100.0, 80.0) == "0=-20 4=80"
+}
+
+test "a size goes by its share, and never through nothing" {
+    let size = moving("transform.scaleX", [(0.0, 0.4), (4.0, 0.005)])
+    assert put(size, 9.0, false, 0.4, 0.8) == "0=0.8 4=0.01"
+    assert put(size, 9.0, false, 0.005, 0.01) == "0=0.405 4=0.01"
+    assert put(size, 9.0, false, 0.4, 0.0) == "0=0.01 4=0.01"
+    let mirrored = lone([])
+    mirrored.params.set("transform.scaleX", .Number(-1.0))
+    set_own(mut mirrored, "transform.scaleX", sec(1.0), false, -1.0, 0.0)
+    assert mirrored.params.number("transform.scaleX") == .Some(-0.01)
+}
+
+test "a loop goes along as a whole, but for the key one stands on" {
+    let x = ruled(moving("transform.positionX", [(0.0, 0.0), (1.0, 60.0)]), "loop", 0.0)
+    assert put(x, 2.25, false, 15.0, 50.0) == "0=35 1=95"
+    assert put(x, 1.0, false, 0.0, 35.0) == "0=35 1=60"
+}
+
+test "what sways goes on around the new value, as far as before next to the size" {
+    let c = lone([ruled(moving("transform.scaleX", []), "wiggle", 0.04), ruled(moving("transform.positionX", []), "wiggle", 30.0)])
+    let still = stilled(c)
+    assert own_at(scene_of("main m: a 1-6"), still, sec(2.0)) == picture.Place {}
+    set_own_place(mut c, false, sec(2.0), false, picture.Place {}, picture.Place { x: 100.0, scale_x: 2.0 })
+    let amounts: Vec<str> = [if a.channels is .One(channel) { if channel.rule is .Some(rule) { rounded(rule.number("amount") ?? 0.0) } else { "none" } } else { "none" } for a in c.animations]
+    assert amounts == ["0.08", "30"] && setting(c, "transform.scaleX") == "2" && setting(c, "transform.positionX") == "100"
+}
+
+test "where a clip shows, and what its settings have to be for another place" {
+    let s = led { mut a =>
+        a.params.set("transform.scaleX", .Number(0.5))
+        a.params.set("transform.scaleY", .Number(0.5))
+    }
+    let c = s.clip("star") ?? return assert false
+    let on = c.to_owned()
+    go_with(s, mut on, ["a"], sec(2.0))?
+    // What it follows was where it is now, so nothing moves.
+    let seen = seen_at(s, on, sec(2.0))
+    assert std.f64.abs(seen.x - 10.0) < 0.001 && std.f64.abs(seen.y - 20.0) < 0.001
+    let there = picture.Place { x: -40.0, y: 7.0, turn: 30.0, scale_x: 2.0, scale_y: -1.0 }
+    set_own_place(mut on, false, sec(2.0), false, own_at(s, on, sec(2.0)), own_for(s, on, sec(2.0), there))
+    let now = seen_at(s, on, sec(2.0))
+    for n in 0..5 { assert std.f64.abs(part(now, n) - part(there, n)) < 0.001 }
+    let out = after(s, edits_to(s, [on]))?
+    assert std.f64.abs(seen_at(out, out.clip("star") ?? return assert false, sec(9.0)).turn - 30.0) < 0.001
+}
+
+test "a clip on a point of a video keeps its distance as that grows and turns" {
+    let c = lone([moving("transform.positionX", [(0.0, 0.0), (4.0, 100.0)]), moving("transform.positionY", [(0.0, 0.0), (4.0, 0.0)]), moving("transform.scaleX", [(0.0, 1.0), (4.0, 2.0)]), moving("transform.scaleY", [(0.0, 1.0), (4.0, 2.0)]), moving("transform.rotate", [(0.0, 0.0), (4.0, 90.0)])])
+    let offset = project.Params.new()
+    offset.set("x", .Number(0.0))
+    offset.set("y", .Number(0.0))
+    c.links.attached = .Some(project.Attachment { to: ["v"], offset: .Some(offset), size: .Some(1.0), turn: .Some(0.0) })
+    let s = scene_of("main m: a 1-6")
+    let from = own_at(s, c, sec(1.0))
+    let to = from
+    to.x += 10.0
+    set_own_place(mut c, false, sec(1.0), false, from, to)
+    // Twice as large and turned by 90 degrees, 10 to the right is 20 down.
+    assert timed(c, "transform.positionX") == "0=10 4=100" && timed(c, "transform.positionY") == "0=0 4=20"
+    assert c.links.attached is .Some(a) && a.offset is .Some(now) && now.number("x") == .Some(10.0)
+    let grown = own_at(s, c, sec(5.0))
+    let larger = grown
+    larger.scale_x *= 1.5
+    larger.scale_y *= 1.5
+    set_own_place(mut c, false, sec(5.0), false, grown, larger)
+    assert timed(c, "transform.scaleX") == "0=1.5 4=3" && c.links.attached is .Some(a) && a.size == .Some(1.5)
+}
+
+test "a mirrored clip stays where it is, on its whole way" {
+    let c = lone([moving("transform.scaleX", [(0.0, 0.5), (4.0, 2.0)]), moving("transform.positionX", [(0.0, 5.0)])])
+    let was = c.clone()
+    mirror_own(mut c, true)
+    assert timed(c, "transform.scaleX") == "0=-0.5 4=-2" && timed(c, "transform.positionX") == "0=5"
+    mirror_own(mut c, true)
+    assert timed(c, "transform.scaleX") == timed(was, "transform.scaleX")
+    mirror_own(mut c, false)
+    assert setting(c, "transform.scaleY") == "-1"
+}
+
+test "a clip plays another file made of a part of its media, and its own again" {
+    let s = scene_of("main m: a 0-4 +6")
+    s.tracks.main.clips[0].source_duration = .Some(sec(20.0))
+    s.tracks.main.clips[0].trim_end = sec(10.0)
+    s.tracks.main.clips[0].retime = .Some(project.Retime { points: [point(6.0, 1.0, .Some("hold"))] })
+    let steady_file = Remade { media: "still", zero: .Some(sec(5.0)), length: .Some(sec(6.0)) }
+    let one = after(s, play_remade(s, steady(), mut fresh(), "a", steady_file)?)?
+    let a = one.tracks.main.clips[0]
+    assert a.media() == .Some("still") && a.trim_start == sec(1.0) && a.trim_end == sec(1.0) && a.duration == sec(4.0)
+    assert a.retime is .Some(r) && r.points[0].time == sec(1.0)
+    let again = after(one, play_remade(one, steady(), mut fresh(), "a", Remade { media: "media-a", zero: .Some(sec(-5.0)), length: .Some(sec(20.0)) })?)?
+    assert look(again) == look(s) && again.tracks.main.clips[0].trim_end == sec(10.0)
+    // Second 0 of a file that goes backwards is second 11 of the other.
+    let back = Remade { media: "back", backwards: true, zero: .Some(sec(11.0)), length: .Some(sec(6.0)) }
+    let two = after(s, play_remade(s, steady(), mut fresh(), "a", back)?)?
+    assert two.tracks.main.clips[0].trim_start == sec(1.0) && two.tracks.main.clips[0].trim_end == sec(1.0)
+    let home = after(two, play_remade(two, steady(), mut fresh(), "a", Remade { media: "media-a", backwards: true, zero: .Some(sec(11.0)), length: .Some(sec(20.0)) })?)?
+    assert look(home) == look(s)
+}

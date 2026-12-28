@@ -1,0 +1,83 @@
+/// Small projects and messages for the tests here.
+namespace sound
+
+priv fn at(x: f64) -> tempo.Time { tempo.Time.seconds(x) }
+
+/// A clip from `start` for `length` seconds, of a file of 60.
+priv fn clip_from(id: str, move content: project.Content, start: f64, length: f64) -> project.Clip {
+    project.Clip { id: id.clone(), name: id.clone(), content, start: at(start), duration: at(length), source_duration: .Some(at(60.0)), trim_end: at(60.0 - length) }
+}
+
+priv fn picture_from(id: str, start: f64, length: f64) -> project.Clip {
+    project.Clip { id: id.clone(), name: id.clone(), content: .Image("photo"), start: at(start), duration: at(length) }
+}
+
+/// Clips on the main track, and sounds on one audio track, `music`.
+priv fn project_with(move main: Vec<project.Clip>, move sounds: Vec<project.Clip>) -> project.Project {
+    project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1080.0, height: 1920.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks {
+            main: project.Track { id: "main", kind: .Video, clips: move main }
+            audio: [project.Track { id: "music", name: "Music", kind: .Audio, clips: move sounds }]
+        } }]
+    }
+}
+
+/// Two takes one after the other, and a song under them.
+priv fn talk() -> project.Client {
+    project.Client.alone(project_with([clip_from("a", .Video("rec"), 0.0, 10.0), clip_from("b", .Video("rec"), 10.0, 5.0)], [clip_from("song", .Sound("tune"), 0.0, 15.0)]))
+}
+
+priv fn message(p: project.Project, name: str, line: str) -> feature.Reply {
+    let doc = std.json.Doc.parse(line) catch { _bad => return .Unknown }
+    call(name, doc.root(), "", p)
+}
+
+/// Sends a message and does what `core` does with the answer. Answers "ok" and the values, what a read says, or the
+/// line of a refusal.
+priv fn send(mut c: project.Client, name: str, line: str) -> str {
+    let reply = message(c.project, name, line)
+    match move reply {
+        .Does { label, edits, values } => match try c.run(label, move edits, .Strict) {
+            .Ok(_) => "ok ${values}",
+            .Err(why) => "project: ${why.message()}",
+        },
+        .Says { values, text } => if text.is_empty() { values } else { "${values}\n${text}" },
+        .Refuses { why } => why,
+        .Unknown => "unknown",
+    }
+}
+
+/// The settings of a clip as "key value", in their order, those that begin with `prefix`.
+priv fn settings(p: project.Project, id: str, prefix: str) -> str {
+    let c = p.scenes[0].clip(id) ?? return "no such clip"
+    params_line(c.params, prefix)
+}
+
+priv fn params_line(p: project.Params, prefix: str) -> str {
+    let out: Vec<str> = []
+    for e in p.entries_view() {
+        if !e.key.starts_with(prefix) { continue }
+        let value = match e.value { .Number(x) => num(x), .Flag(on) => if on { "true" } else { "false" }, .Text(text) => text.clone(), .Json(text) => text.clone() }
+        out.push("${e.key} ${value}")
+    }
+    std.text.join(out, ", ")
+}
+
+/// The keys of a clip's volume as "time:db".
+priv fn keys_line(p: project.Project, id: str) -> str {
+    let c = p.scenes[0].clip(id) ?? return "no such clip"
+    for a in c.animations {
+        if a.path == "volume" && a.channels is .One(channel) { return std.text.join(["${sec(k.time)}:${num(k.value.number() ?? 99.0)}" for k in channel.keys], " ") }
+    }
+    "no keys"
+}
+
+/// The clips of a track as "id start-end", in the order of time.
+priv fn spans(p: project.Project, track: str) -> str {
+    let t = p.scenes[0].track(track) ?? return "no such track"
+    let row: Vec<project.Clip> = [c.clone() for c in t.clips]
+    row.sort_by({ a, b => a.start.cmp(b.start) })
+    std.text.join(["${c.id} ${sec(c.start)}-${sec(c.end())}" for c in row], ", ")
+}

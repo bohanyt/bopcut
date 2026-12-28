@@ -1,0 +1,200 @@
+/// Cutting clips to the beats of a song: they play one after another, each until a beat.
+namespace sound
+
+/// How long a clip is to be, and whether it then ends on a beat.
+priv struct Part { clip: str, length: tempo.Time, on: bool }
+
+/// The longest a clip can get from where it starts in its file, in whole frames. None when it has no end.
+priv fn longest(how: timeline.How, c: project.Clip) -> Option<tempo.Time> {
+    let all = c.source_duration ?? return .None
+    let end = picture.Speed.new(c.retime, c.trim_start).clip_at(all.ticks.to_f64())
+    .Some(how.fps.grid().floor(tempo.Time.nearest(end)).max(how.frame()))
+}
+
+/// The lengths of clips that follow each other from the start of the first. Of the beats every one counts, or every
+/// second, fourth or eighth, from the first bar on. The next one is too near when the clip would show for less
+/// than half of what it does between two of them. A clip that is too short ends on the last beat it reaches; one
+/// that reaches none keeps all it has. Where no song plays, or no beat comes any more, clips keep their length.
+priv fn plan(how: timeline.How, clips: Vec<project.Clip>, r: Rhythm, every: i64) -> Vec<Part> {
+    let counted: Vec<tempo.Time> = [m.time for m in r.marks if m.count % every == 0]
+    let out: Vec<Part> = []
+    let at = clips[0].start
+    for c in clips {
+        let part = Part { clip: c.id.clone(), length: c.duration, on: false }
+        if r.plays.any({ x => x.0 <= at && at < x.1 }) && next_beat(counted, at) is .Some(beat) {
+            let most = longest(how, c) ?? tempo.Time.MOST
+            part.length = beat.sub(at)
+            part.on = true
+            if part.length > most {
+                part.length = most
+                part.on = false
+                for m in r.marks { if m.time > at && m.time.sub(at) <= most { part.length = m.time.sub(at); part.on = true } }
+            }
+        }
+        at = at.add(part.length)
+        out.push(move part)
+    }
+    out
+}
+
+priv fn next_beat(counted: Vec<tempo.Time>, at: tempo.Time) -> Option<tempo.Time> {
+    for i in 0..counted.len() {
+        if counted[i] <= at { continue }
+        let step = if i + 1 < counted.len() { counted[i + 1].sub(counted[i]) } else if i > 0 { counted[i].sub(counted[i - 1]) } else { tempo.Time.ZERO }
+        if counted[i].sub(at).times(2) >= step { return .Some(counted[i]) }
+    }
+    .None
+}
+
+/// A copy of the scene on which one action of `timeline` follows another. All their edits are one step.
+priv struct Bench { p: project.Project, how: timeline.How, ids: timeline.Ids, edits: Vec<project.Edit> = [] }
+
+priv fn use_edits(mut b: Bench, move edits: Vec<project.Edit>) fails { No } {
+    let again = edits.clone()
+    let _ = b.p.apply_all(move again) catch { why => fail no(why.message()) }
+    b.edits.append_move(edits)
+}
+
+priv fn start_on(b: Bench, id: str) -> tempo.Time { if b.p.scenes[0].clip(id) is .Some(c) { c.start } else { tempo.Time.ZERO } }
+priv fn end_on(b: Bench, id: str) -> tempo.Time { if b.p.scenes[0].clip(id) is .Some(c) { c.end() } else { tempo.Time.ZERO } }
+
+priv fn shift_on(mut b: Bench, clips: Vec<str>, by: tempo.Time) fails { No } {
+    if clips.is_empty() || by == tempo.Time.ZERO { return }
+    let edits = timeline.move_clips(b.p.scenes[0], b.how, mut b.ids, clips, by, .None) catch { why => fail said(why, b.p.scenes[0]) }
+    use_edits(mut b, move edits)?
+}
+
+/// The clips, each with the sound that was taken out of it and still plays along. A locked sound stays.
+priv fn with_sounds(s: project.Scene, clips: Vec<str>) -> Vec<str> {
+    let out = clips.clone()
+    for id in clips {
+        let video = s.clip(id) ?? continue
+        if !(video.content is .Video(_)) || video.source_audio { continue }
+        for t in s.tracks.audio {
+            for c in t.clips {
+                let same = c.media() == video.media() && c.start == video.start && c.duration == video.duration && c.trim_start == video.trim_start
+                if same && !out.contains(c.id) && !is_locked(s, c.id) { out.push(c.id.clone()) }
+            }
+        }
+    }
+    out
+}
+
+/// `sound.cut_to_beats`: makes clips that follow each other on a track end on beats. Without `"clips"` it is all of
+/// the main track.
+priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let every = field_number(ask, "every")? ?? 1.0
+    if !(every == 1.0 || every == 2.0 || every == 4.0 || every == 8.0) { fail no("\"every\" is 1 for every beat, 2, 4 for every bar, or 8.") }
+    let wanted = field_texts(ask, "clips")?
+    if wanted.is_empty() || (wanted.len() == 1 && wanted[0] == "all") { wanted = [c.id.clone() for c in s.tracks.main.clips] }
+    for id in wanted { if s.clip(id).is_none() { fail no("There is no clip \"${id}\". agent.read lists the clips.") } }
+    if wanted.len() < 2 { fail no("Send \"clips\" with two or more that follow each other on a track.") }
+    let track = "${s.track_of(wanted[0]) ?? ""}"
+    let t = s.track(track) ?? fail no(NO_SCENE)
+    let row: Vec<project.Clip> = [c.clone() for c in t.clips]
+    row.sort_by({ a, b => a.start.cmp(b.start) })
+    let first = row.find_index({ c => wanted.contains(c.id) }) ?? 0
+    let clips: Vec<project.Clip> = []
+    let after: Vec<project.Clip> = []
+    for i in first..row.len() {
+        if clips.len() < wanted.len() && wanted.contains(row[i].id) && after.is_empty() { clips.push(row[i].clone()) } else { after.push(row[i].clone()) }
+    }
+    if clips.len() != wanted.len() { fail no("These clips don't follow each other on one track. Send some that do, from \"${track}\": ${some_of([c.id.clone() for c in row])}.") }
+    for c in clips { if is_locked(s, c.id) { fail no("The clip \"${c.id}\" is locked, and only a person unlocks it. Leave it out.") } }
+
+    let how = how_of(ask, p)?
+    let beat = rhythm(p, s, how, wanted)
+    if beat.marks.is_empty() { fail no("No song here has beats. Send sound.beats with the song's clip first.") }
+    if !beat.marks.any({ m => m.time > clips[0].start }) { fail no("The last beat is before these clips. Move them to the music.") }
+    let parts = plan(how, clips, beat, every.to_i64())
+
+    let closes = how.ripple == .All || (how.ripple == .Main && track == s.tracks.main.id)
+    let b = Bench {
+        p: project.Project { metadata: project.Metadata { id: "" }, settings: p.settings.clone(), scenes: [s.to_owned()] }
+        // The marks of a person are added at the end, once.
+        how: timeline.How { fps: how.fps, by: .Agent, over: is_person(ask)? || may_change_all(ask)? }
+        ids: timeline.Ids.new("beat")
+    }
+    let rest = with_sounds(s, [c.id.clone() for c in after])
+    let blocked = after.any({ c => is_locked(s, c.id) })
+    let ends = clips[0].start
+    for x in parts { ends = ends.add(x.length) }
+    if blocked && after[0].start < ends { fail no("A locked clip comes too soon after them, and only a person unlocks it. Send fewer clips, or a smaller \"every\".") }
+    // First everything goes far apart, past the end of the track, so that every clip can get its length without
+    // another in its way. What follows a locked clip never moves.
+    let far = ends.add(s.duration())
+    for c in row { far = far.add(c.duration) }
+    far = how.fps.grid().ceil(far.add(tempo.Time.seconds(1.0)))
+    if !blocked { shift_on(mut b, rest, far.times(clips.len().to_i64()))? }
+    for i in 1..clips.len() {
+        let k = clips.len() - i
+        shift_on(mut b, with_sounds(s, [clips[k].id.clone()]), far.times(k.to_i64()))?
+    }
+    for i in 0..clips.len() {
+        let by = parts[i].length.sub(clips[i].duration)
+        if by != tempo.Time.ZERO {
+            let edits = timeline.trim_end(b.p.scenes[0], b.how, mut b.ids, with_sounds(s, [clips[i].id.clone()]), by) catch { why => fail said(why, s) }
+            use_edits(mut b, move edits)?
+        }
+        // Now it goes right after the one before it.
+        if i > 0 {
+            let to = end_on(b, clips[i - 1].id)
+            let from = start_on(b, clips[i].id)
+            shift_on(mut b, with_sounds(s, [clips[i].id.clone()]), to.sub(from))?
+        }
+    }
+    if !after.is_empty() && !blocked {
+        let end = end_on(b, clips[clips.len() - 1].id)
+        let was = clips[clips.len() - 1].end()
+        let to = if closes { after[0].start.add(end.sub(was)) } else { after[0].start.max(end) }
+        let from = start_on(b, after[0].id)
+        shift_on(mut b, rest, to.sub(from))?
+    }
+    let off: Vec<str> = [x.clip.clone() for x in parts if !x.on]
+    let v = feature.Values.new()
+    v.count("on", parts.len() - off.len())
+    if !off.is_empty() { v.json("off", list_json(off)) }
+    let edits = settled(s, b.edits)
+    answer(ask, p, "Cut to beats", move edits, v)?
+}
+
+/// The edits without those that a later one of the same field makes useless, and without those that leave a field as
+/// it was.
+priv fn settled(s: project.Scene, edits: Vec<project.Edit>) -> Vec<project.Edit> {
+    let fields: Vec<str> = [field_of(e) for e in edits]
+    let out: Vec<project.Edit> = []
+    for i in 0..edits.len() {
+        if !fields[i].is_empty() {
+            let again = false
+            for j in i + 1..edits.len() { if fields[j] == fields[i] { again = true } }
+            if again || is_so(s, edits[i]) { continue }
+        }
+        out.push(edits[i].clone())
+    }
+    out
+}
+
+/// The clip and the time that an edit sets. Empty for any other edit.
+priv fn field_of(e: project.Edit) -> str {
+    let .In { edit: .SetClip { id, change }, .. } = e else { return "" }
+    match change {
+        .Start(_) => "start ${id}",
+        .Duration(_) => "duration ${id}",
+        .TrimStart(_) => "trim start ${id}",
+        .TrimEnd(_) => "trim end ${id}",
+        _ => "",
+    }
+}
+
+priv fn is_so(s: project.Scene, e: project.Edit) -> bool {
+    let .In { edit: .SetClip { id, change }, .. } = e else { return false }
+    let c = s.clip(id) ?? return false
+    match change {
+        .Start(to) => to == c.start,
+        .Duration(to) => to == c.duration,
+        .TrimStart(to) => to == c.trim_start,
+        .TrimEnd(to) => to == c.trim_end,
+        _ => false,
+    }
+}

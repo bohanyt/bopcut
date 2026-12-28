@@ -1,0 +1,399 @@
+/// Place, size and turn by numbers: setting them, lining clips up, filling the frame, mirroring, cropping.
+namespace place
+
+priv const LEAST: f64 = 0.01
+priv const FAR: f64 = 1000000000.0
+
+priv fn set_place(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let names: Vec<str> = ["x", "y", "dx", "dy", "scale", "scaleX", "scaleY", "times", "width", "height", "turn", "turnBy", "z", "turnX", "turnY"]
+    need_names(ask, names)?
+    if !names.any({ name => feature.has(ask, name) }) { fail animation.stop("Send what to change, as {\"clip\":\"a1\",\"x\":0,\"y\":-300,\"scale\":0.5}: ${std.text.join(names, ", ")}.") }
+    let w = work_of(ask, p)?
+    let goals: Vec<Goal> = []
+    for i in 0..w.ids.len() {
+        let c = nth_clip(w, i)
+        let now = place_now(w, c)
+        let to = now
+        to.x = (far_in(ask, "x")? ?? now.x) + (far_in(ask, "dx")? ?? 0.0)
+        to.y = (far_in(ask, "y")? ?? now.y) + (far_in(ask, "dy")? ?? 0.0)
+        to.turn = (far_in(ask, "turn")? ?? now.turn) + (far_in(ask, "turnBy")? ?? 0.0)
+        // A mirrored clip stays mirrored, unless its side is sent with its own sign.
+        if size_in(ask, "scale")? is .Some(x) {
+            to.scale_x = x * side(now.scale_x)
+            to.scale_y = x * side(now.scale_y)
+        }
+        if side_in(ask, "scaleX")? is .Some(x) { to.scale_x = x }
+        if side_in(ask, "scaleY")? is .Some(x) { to.scale_y = x }
+        if size_in(ask, "times")? is .Some(x) {
+            to.scale_x *= x
+            to.scale_y *= x
+        }
+        if feature.has(ask, "width") || feature.has(ask, "height") {
+            let body = need_body(w, c)?
+            let across: Option<f64> = if length_in(ask, "width", w.canvas.width)? is .Some(x) { .Some(x / (body.width * abs(to.scale_x))) } else { .None }
+            let down: Option<f64> = if length_in(ask, "height", w.canvas.height)? is .Some(x) { .Some(x / (body.height * abs(to.scale_y))) } else { .None }
+            to.scale_x *= across ?? down ?? 1.0
+            to.scale_y *= down ?? across ?? 1.0
+        }
+        if feature.has(ask, "z") || feature.has(ask, "turnX") || feature.has(ask, "turnY") {
+            if !w.s.is_3d() { fail animation.stop("\"z\", \"turnX\" and \"turnY\" are for a 3D scene, and this one is flat. Send \"x\", \"y\", \"scale\" and \"turn\".") }
+            to.z = far_in(ask, "z")? ?? now.z
+            to.turn_x = far_in(ask, "turnX")? ?? now.turn_x
+            to.turn_y = far_in(ask, "turnY")? ?? now.turn_y
+        }
+        goals.push(Goal { clip: c.id.clone(), to })
+    }
+    placed_step(ask, p, w, "Place clips", seated(w, goals)?, feature.Values.new())?
+}
+
+priv fn side(x: f64) -> f64 { if x < 0.0 { -1.0 } else { 1.0 } }
+priv fn far_in(ask: std.json.DocNode, key: str) -> Option<f64> fails { animation.Stop } { animation.number_in(ask, key, -100000.0, 100000.0)? }
+priv fn size_in(ask: std.json.DocNode, key: str) -> Option<f64> fails { animation.Stop } { animation.number_in(ask, key, LEAST, 1000.0)? }
+
+priv fn side_in(ask: std.json.DocNode, key: str) -> Option<f64> fails { animation.Stop } {
+    let .Some(x) = animation.number_in(ask, key, -1000.0, 1000.0)? else { return .None }
+    if abs(x) < LEAST { fail animation.stop("\"${key}\" is 0.01 or more, or -0.01 or less for a mirrored clip.") }
+    .Some(x)
+}
+
+/// A length in canvas pixels. Up to 5 it counts as a share of `all`.
+priv fn length_in(ask: std.json.DocNode, key: str, all: f64) -> Option<f64> fails { animation.Stop } {
+    if !feature.has(ask, key) { return .None }
+    let wanted = "\"${key}\" is a share up to 5, as 0.4, or 10 and more pixels."
+    let x = animation.field_number(ask, key)? ?? fail animation.stop(wanted)
+    if !(x > 0.0 && x <= 100000.0) || (x > 5.0 && x < 10.0) { fail animation.stop(wanted) }
+    .Some(if x <= 5.0 { x * all } else { x })
+}
+
+/// Back to the middle, at its usual size, upright, without the keys that moved it. A clip that goes with another one
+/// still does.
+priv fn reset(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, [])?
+    let whole = work_of(ask, p)?
+    whole.at = .None
+    let bare = whole.s.clone()
+    let goals: Vec<Goal> = []
+    for id in whole.ids {
+        need_no_point(known_clip(whole, id))?
+        for i in 0..bare.tracks.main.clips.len() { if bare.tracks.main.clips[i].id == id { bare.tracks.main.clips[i].animations.retain({ a => !is_place(a.path) }) } }
+        goals.push(Goal { clip: id.clone(), to: picture.Place {} })
+    }
+    let still = Work { s: bare, canvas: whole.canvas, ids: whole.ids.clone(), at: .None, bodies: whole.bodies.clone() }
+    placed_step(ask, p, whole, "Reset place", seated(still, goals)?, feature.Values.new())?
+}
+
+priv fn need_no_point(c: project.Clip) fails { animation.Stop } {
+    if c.links.attached is .Some(a) && a.offset.is_some() { fail animation.stop("\"${c.id}\" stays by a point of a video. Send place.detach for it first.") }
+}
+
+priv fn is_place(path: str) -> bool { path.starts_with("transform.") }
+
+/// Lines clips up with the frame, with its safe part, or with all of them together.
+priv fn align(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["to", "within", "margin", "safe"])?
+    let sides = sides_in(ask)?
+    let w = work_of(ask, p)?
+    need_flat(w, "Send place.set with \"x\", \"y\" and \"z\".")?
+    let places: Vec<picture.Place> = [place_now(w, nth_clip(w, i)) for i in 0..w.ids.len()]
+    let within = word_in(ask, "within", ["frame", "safe", "clips"])? ?? "frame"
+    let room = match within {
+        "safe" => safe_box(ask, w.canvas)?,
+        "clips" => bounds_together(w, places)?,
+        _ => around(w.canvas),
+    }
+    if within == "clips" && w.ids.len() < 2 { fail animation.stop("\"within\":\"clips\" needs two clips or more. Leave it out to line up with the frame.") }
+    let margin = far_in(ask, "margin")? ?? 0.0
+    let goals: Vec<Goal> = []
+    for i in 0..w.ids.len() {
+        let b = bounds_of(places[i], need_body(w, nth_clip(w, i))?)
+        let to = places[i]
+        for side in sides {
+            match side {
+                "left" => { to.x = places[i].x + room.left + margin - b.left }
+                "right" => { to.x = places[i].x + room.right - margin - b.right }
+                "top" => { to.y = places[i].y + room.top + margin - b.top }
+                "bottom" => { to.y = places[i].y + room.bottom - margin - b.bottom }
+                "center-x" => { to.x = places[i].x + middle_x(room) - middle_x(b) }
+                "center-y" => { to.y = places[i].y + middle_y(room) - middle_y(b) }
+                _ => {
+                    to.x = places[i].x + middle_x(room) - middle_x(b)
+                    to.y = places[i].y + middle_y(room) - middle_y(b)
+                }
+            }
+        }
+        goals.push(Goal { clip: w.ids[i].clone(), to })
+    }
+    placed_step(ask, p, w, "Align clips", seated(w, goals)?, feature.Values.new())?
+}
+
+/// The sides under "to": one, or a list, as ["left","top"].
+priv fn sides_in(ask: std.json.DocNode) -> Vec<str> fails { animation.Stop } {
+    let known: Vec<str> = ["left", "right", "top", "bottom", "center", "center-x", "center-y"]
+    let wanted = "\"to\" is one of: ${std.text.join(known, ", ")}. Or two of them, as [\"left\",\"top\"]."
+    let read = feature.texts(ask, "to") catch { _wrong => fail animation.stop(wanted) }
+    let out = read ?? fail animation.stop(wanted)
+    for i in 0..out.len() { if out[i] == "middle" || out[i] == "centre" { out[i] = "center" } }
+    if out.is_empty() || out.any({ x => !known.contains(x) }) { fail animation.stop(wanted) }
+    out
+}
+
+/// The same room between clips: the first and the last stay. With "gap" the first stays, and the others follow it.
+priv fn spread(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["way", "gap"])?
+    let is_across = (word_in(ask, "way", ["across", "down"])? ?? fail animation.stop("Send \"way\":\"across\" or \"way\":\"down\".")) == "across"
+    let w = work_of(ask, p)?
+    need_flat(w, "Send place.set with \"x\", \"y\" and \"z\".")?
+    let gap = far_in(ask, "gap")?
+    let count = w.ids.len()
+    if count < 2 || (gap.is_none() && count < 3) { fail animation.stop(if gap.is_none() { "Send three \"clips\" or more, or two with \"gap\" in pixels." } else { "Send two \"clips\" or more." }) }
+    let places: Vec<picture.Place> = [place_now(w, nth_clip(w, i)) for i in 0..count]
+    let spans: Vec<(u64, f64, f64)> = []
+    for i in 0..count {
+        let b = bounds_of(places[i], need_body(w, nth_clip(w, i))?)
+        spans.push(if is_across { (i, b.left, b.right) } else { (i, b.top, b.bottom) })
+    }
+    spans.sort_by_key { a => tempo.Time.nearest((a.1 + a.2) * 1000.0).ticks }
+    let filled = 0.0
+    for span in spans { filled += span.2 - span.1 }
+    let room = gap ?? ((spans[count - 1].2 - spans[0].1 - filled) / (count - 1).to_f64())
+    let goals: Vec<Goal> = []
+    let at = spans[0].1
+    for (i, from, to) in spans {
+        let there = places[i]
+        if is_across { there.x += at - from } else { there.y += at - from }
+        goals.push(Goal { clip: w.ids[i].clone(), to: there })
+        at += to - from + room
+    }
+    let v = feature.Values.new()
+    v.number("gap", room)
+    placed_step(ask, p, w, "Spread clips", seated(w, goals)?, v)?
+}
+
+/// The whole clip in the frame, as large as goes.
+priv fn fit(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, [])?
+    let w = work_of(ask, p)?
+    need_flat(w, "Send place.set with \"scale\".")?
+    let goals: Vec<Goal> = []
+    for i in 0..w.ids.len() {
+        let c = nth_clip(w, i)
+        let body = need_body(w, c)?
+        let now = place_now(w, c)
+        let one = picture.Place { turn: now.turn, scale_x: side(now.scale_x), scale_y: side(now.scale_y) }
+        let b = bounds_of(one, body)
+        let times = std.f64.min(w.canvas.width / (b.right - b.left), w.canvas.height / (b.bottom - b.top))
+        goals.push(Goal { clip: c.id.clone(), to: picture.Place { x: -middle_x(b) * times, y: -middle_y(b) * times, turn: now.turn, scale_x: one.scale_x * times, scale_y: one.scale_y * times } })
+    }
+    placed_step(ask, p, w, "Fit clip", seated(w, goals)?, feature.Values.new())?
+}
+
+/// A photo or video over the whole frame, just large enough, with "point" of its picture as near the middle as goes
+/// without a bar.
+priv fn fill(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["point"])?
+    let w = work_of(ask, p)?
+    w.at = .None
+    need_flat(w, "Send place.set with \"scale\".")?
+    let (fx, fy) = share_in(ask, "point")? ?? (0.5, 0.5)
+    let new: Vec<project.Clip> = []
+    let v = feature.Values.new()
+    let notes: Vec<str> = []
+    let zooms: Vec<str> = []
+    for i in 0..w.ids.len() {
+        let c = nth_clip(w, i)
+        if !(c.content is .Video(_) | .Image(_)) { fail animation.stop("Only a photo or a video fills the frame, and \"${c.id}\" is a ${c.content.kind()}. Send place.set with \"width\" for it.") }
+        if c.links.attached is .Some(_) { fail animation.stop("\"${c.id}\" goes with another clip. Send place.detach first, or fill the frame with that clip.") }
+        for (path, name) in [("transform.positionX", "x"), ("transform.positionY", "y"), ("transform.rotate", "turn")] {
+            if timeline.stilled(c).animations.any({ a => a.path == path && moves(a) }) { fail animation.stop("\"${c.id}\" has keyframes for \"${name}\", which would show a bar. Send animation.clear with \"set\":\"${name}\" first.") }
+        }
+        let body = need_body(w, c)?
+        if body.shows.right <= body.shows.left || body.shows.bottom <= body.shows.top { fail animation.stop("Nothing of \"${c.id}\" shows. Send place.crop with \"off\":true first.") }
+        let filled = filling(c, body, w.canvas, (fx - 0.5) * body.whole_width, (fy - 0.5) * body.whole_height)
+        let now = timeline.own_at(w.s, at_largest(timeline.stilled(c), 0.0), c.start)
+        let to = picture.Place { x: filled.x, y: filled.y, scale_x: now.scale_x * filled.times, scale_y: now.scale_y * filled.times, turn: now.turn }
+        let out = c.clone()
+        timeline.shift_own(mut out, false, now, to)
+        need_own_way(c, out)?
+        let largest = picture.Place { x: to.x, y: to.y, turn: to.turn, scale_x: side(now.scale_x) * filled.largest_x * filled.times, scale_y: side(now.scale_y) * filled.largest_y * filled.times }
+        let (px, py) = point_at(largest, (fx - 0.5) * body.whole_width, (fy - 0.5) * body.whole_height)
+        let (sx, sy) = (px / w.canvas.width + 0.5, py / w.canvas.height + 0.5)
+        if !(sx > 0.0 && sx < 1.0 && sy > 0.0 && sy < 1.0) { notes.push("The point of \"${c.id}\" is too near the edge of its picture: it lies outside of the frame.") }
+        if filled.has_gaps { notes.push("\"${c.id}\" gets very small on its way, and the frame is not covered then.") }
+        if c.masks.len() > (if crop_of(c).is_some() { 1u64 } else { 0u64 }) { notes.push("\"${c.id}\" has a mask, so parts of the frame can stay empty.") }
+        zooms.push("{\"clip\":\"${c.id}\",\"from\":${animation.sec(c.start)},\"seconds\":${animation.sec(c.duration)},\"amount\":120,\"x\":${animation.num(clamped(sx) * 100.0)},\"y\":${animation.num(clamped(sy) * 100.0)}}")
+        new.push(move out)
+    }
+    put_notes(mut v, notes)
+    v.json("zoom", "[${std.text.join(zooms, ",")}]")
+    placed_step(ask, p, w, "Fill frame", new, v)?
+}
+
+priv fn clamped(x: f64) -> f64 { x.clamp(0.0, 1.0) }
+
+priv fn put_notes(mut v: feature.Values, notes: Vec<str>) {
+    if !notes.is_empty() { v.json("warnings", "[${std.text.join([feature.quoted(x) for x in notes], ",")}]") }
+}
+
+/// Whether the setting is not the same all the time.
+priv fn moves(a: project.Animation) -> bool { if a.channels is .One(channel) { channel.keys.len() > 1 || channel.follow.is_some() } else { false } }
+
+/// Two shares of a picture under `key`. Pixels are a usual mistake.
+priv fn share_in(ask: std.json.DocNode, key: str) -> Option<(f64, f64)> fails { animation.Stop } {
+    let (x, y) = pair_in(ask, key)? ?? return .None
+    need_share(key, x, y)?
+    .Some((x, y))
+}
+
+priv fn need_share(key: str, x: f64, y: f64) fails { animation.Stop } {
+    if !(x >= 0.0 && x <= 1.0 && y >= 0.0 && y <= 1.0) { fail animation.stop("\"${key}\" goes from 0 to 1 across and down the picture, and ${animation.num(x)}, ${animation.num(y)} is not: divide pixels by the picture's width and height.") }
+}
+
+/// How many times larger the clip has to be, and where its middle goes then.
+priv struct Filled { times: f64, x: f64, y: f64, largest_x: f64, largest_y: f64, has_gaps: bool }
+
+priv fn filling(c: project.Clip, body: Body, canvas: project.Size, point_x: f64, point_y: f64) -> Filled {
+    let still = timeline.stilled(c)
+    let sizes: Vec<(f64, f64)> = []
+    let ticks: Vec<f64> = [0.0]
+    for a in still.animations { if a.path == "transform.scaleX" || a.path == "transform.scaleY" { if a.channels is .One(channel) { for k in channel.keys { ticks.push(k.time.ticks.to_f64().clamp(0.0, c.duration.ticks.to_f64())) } } } }
+    for t in ticks {
+        sizes.push((
+            picture.number_of(still.animations, "transform.scaleX", t, c.params.number("transform.scaleX") ?? 1.0),
+            picture.number_of(still.animations, "transform.scaleY", t, c.params.number("transform.scaleY") ?? 1.0),
+        ))
+    }
+    let (most_x, most_y) = (0.0f64, 0.0f64)
+    for (x, y) in sizes {
+        most_x = std.f64.max(most_x, abs(x))
+        most_y = std.f64.max(most_y, abs(y))
+    }
+    if most_x < 0.0001 || most_y < 0.0001 { return Filled { times: 1.0, x: 0.0, y: 0.0, largest_x: 1.0, largest_y: 1.0, has_gaps: true } }
+    let turn = c.params.number("transform.rotate") ?? 0.0
+    if still.animations.find_index({ a => a.path == "transform.rotate" }) is .Some(_) { turn = picture.number_of(still.animations, "transform.rotate", 0.0, turn) }
+    let (sin, cos) = std.f64.sin_cos(turn * std.f64.PI / 180.0)
+    // Half the frame, seen from the turned clip.
+    let half_x = (canvas.width * abs(cos) + canvas.height * abs(sin)) / 2.0
+    let half_y = (canvas.width * abs(sin) + canvas.height * abs(cos)) / 2.0
+    let b = body.shows
+    let times = 0.0
+    let has_gaps = false
+    let counted: Vec<(f64, f64)> = []
+    for (x, y) in sizes {
+        if abs(x) < 0.05 * most_x || abs(y) < 0.05 * most_y {
+            has_gaps = true
+            continue
+        }
+        counted.push((x, y))
+        times = std.f64.max(times, std.f64.max(2.0 * half_x / (abs(x) * (b.right - b.left)), 2.0 * half_y / (abs(y) * (b.bottom - b.top))))
+    }
+    // Where the middle can be without a bar at any of the sizes.
+    let (from_x, to_x, from_y, to_y) = (-FAR, FAR, -FAR, FAR)
+    let (big_x, big_y) = counted[0]
+    for (x, y) in counted {
+        if abs(x) > abs(big_x) { big_x = x }
+        if abs(y) > abs(big_y) { big_y = y }
+        let (one, two) = (x * times * b.left, x * times * b.right)
+        from_x = std.f64.max(from_x, half_x - std.f64.max(one, two))
+        to_x = std.f64.min(to_x, -half_x - std.f64.min(one, two))
+        let (three, four) = (y * times * b.top, y * times * b.bottom)
+        from_y = std.f64.max(from_y, half_y - std.f64.max(three, four))
+        to_y = std.f64.min(to_y, -half_y - std.f64.min(three, four))
+    }
+    let u = between(-point_x * big_x * times, from_x, to_x)
+    let v = between(-point_y * big_y * times, from_y, to_y)
+    Filled { times, x: u * cos - v * sin, y: u * sin + v * cos, largest_x: abs(big_x), largest_y: abs(big_y), has_gaps }
+}
+
+/// Within two bounds. Where they cross by a rounding, their middle.
+priv fn between(x: f64, from: f64, to: f64) -> f64 { if from > to { (from + to) / 2.0 } else { x.clamp(from, to) } }
+
+/// Mirrors clips where they are, on their whole way.
+priv fn mirror(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["way"])?
+    let way = word_in(ask, "way", ["across", "down"])? ?? "across"
+    let w = work_of(ask, p)?
+    let new: Vec<project.Clip> = []
+    for i in 0..w.ids.len() {
+        let old = nth_clip(w, i)
+        let c = old.clone()
+        timeline.mirror_own(mut c, way == "across")
+        need_own_way(old, c)?
+        new.push(move c)
+    }
+    placed_step(ask, p, w, "Mirror clips", new, feature.Values.new())?
+}
+
+/// The mask that a crop is. It says so itself, so that a copy of the clip has it too.
+priv const CROP: str = "placeCrop"
+
+priv fn crop_of(c: project.Clip) -> Option<u64> { c.masks.find_index({ m => m.params.flag(CROP) == .Some(true) }) }
+
+/// What a crop leaves, in the pixels of a box of this size.
+priv fn crop_box(size: project.Size, mask: project.Params) -> Box4 {
+    let (x, y) = ((mask.number("centerX") ?? 0.0) * size.width, (mask.number("centerY") ?? 0.0) * size.height)
+    let (width, height) = ((mask.number("width") ?? 1.0) * size.width, (mask.number("height") ?? 1.0) * size.height)
+    Box4 { left: x - width / 2.0, top: y - height / 2.0, right: x + width / 2.0, bottom: y + height / 2.0 }
+}
+
+/// Cuts the sides of clips off, as shares of their width and height, or gives an image a box of another shape.
+priv fn crop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["left", "top", "right", "bottom", "shape", "fit", "off"])?
+    let sides: Vec<str> = ["left", "top", "right", "bottom"]
+    let is_off = animation.flag_in(ask, "off")? ?? false
+    let shape = animation.number_in(ask, "shape", 0.0, 100.0)?
+    let cuts = sides.any({ x => feature.has(ask, x) })
+    let fits = word_in(ask, "fit", ["cover", "contain"])?
+    if !is_off && !cuts && shape.is_none() && fits.is_none() { fail animation.stop("Send how much to cut off each side, as {\"clip\":\"a1\",\"left\":0.1,\"right\":0.1}, or \"off\":true. An image can have a \"shape\": its width divided by its height.") }
+    let w = work_of(ask, p)?
+    let new: Vec<project.Clip> = []
+    for i in 0..w.ids.len() {
+        let c = nth_clip(w, i)
+        if is_off {
+            if crop_of(c) is .Some(n) {
+                let prefix = "masks.${c.masks[n].id}."
+                let _ = c.masks.try_remove(n)
+                c.animations.retain({ a => !a.path.starts_with(prefix) })
+            }
+            animation.drop_param(mut c, "box.shape")
+            animation.drop_param(mut c, "box.fit")
+        }
+        if shape.is_some() || fits.is_some() {
+            if !(c.content is .Image(_)) { fail animation.stop("Only an image has a box of its own, and \"${c.id}\" is a ${c.content.kind()}. Send \"left\", \"top\", \"right\" or \"bottom\".") }
+            if shape is .Some(x) { c.params.set("box.shape", .Number(x)) }
+            if fits is .Some(how) { c.params.set("box.fit", .Text(how.clone())) } else if c.params.text("box.fit").is_none() { c.params.set("box.fit", .Text("cover")) }
+        }
+        if cuts { cut_sides(ask, mut c)? }
+        new.push(move c)
+    }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, w.ids)
+    animation.step(ask, p, "Crop", changes(w, new), v)?
+}
+
+priv fn cut_sides(ask: std.json.DocNode, mut c: project.Clip) fails { animation.Stop } {
+    let n = crop_of(c)
+    let was = if n is .Some(i) { crop_box(project.Size { width: 1.0, height: 1.0 }, c.masks[i].params) } else { Box4 { left: -0.5, top: -0.5, right: 0.5, bottom: 0.5 } }
+    // A side that isn't sent stays as it was.
+    let left = animation.number_in(ask, "left", 0.0, 0.99)? ?? (was.left + 0.5)
+    let top = animation.number_in(ask, "top", 0.0, 0.99)? ?? (was.top + 0.5)
+    let right = animation.number_in(ask, "right", 0.0, 0.99)? ?? (0.5 - was.right)
+    let bottom = animation.number_in(ask, "bottom", 0.0, 0.99)? ?? (0.5 - was.bottom)
+    if left + right > 0.99 || top + bottom > 0.99 { fail animation.stop("That leaves nothing of \"${c.id}\". \"left\" and \"right\" together, and \"top\" and \"bottom\" together, are at most 0.99.") }
+    let at = n ?? c.masks.len()
+    if n.is_none() {
+        let id = "${c.id}:crop"
+        while c.masks.any({ m => m.id == id }) { id = "${id}+" }
+        let mask = project.Mask { id, kind: "rectangle", mode: if c.masks.is_empty() { .None } else { .Some("intersect") } }
+        picture.each_setting(.Mask, "rectangle") { x => mask.params.set(x.key, x.rest.clone()) }
+        mask.params.set(CROP, .Flag(true))
+        c.masks.push(move mask)
+    }
+    let prefix = "masks.${c.masks[at].id}."
+    if c.animations.any({ a => a.path.starts_with(prefix) }) { fail animation.stop("The crop of \"${c.id}\" has keyframes. Send animation.set with \"at\" for one of them, or place.crop with \"off\":true first.") }
+    c.masks[at].params.set("centerX", .Number(tidied((left + 1.0 - right) / 2.0 - 0.5)))
+    c.masks[at].params.set("centerY", .Number(tidied((top + 1.0 - bottom) / 2.0 - 0.5)))
+    c.masks[at].params.set("width", .Number(tidied(1.0 - left - right)))
+    c.masks[at].params.set("height", .Number(tidied(1.0 - top - bottom)))
+}
+
+priv fn tidied(x: f64) -> f64 { std.f64.round(x * 1000000.0) / 1000000.0 + 0.0 }

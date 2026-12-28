@@ -290,6 +290,44 @@ test "a writer that lives outside the session is lent for a call, and the answer
     assert ran
 }
 
+priv fn ticks(n: i64) -> tempo.Time { tempo.Time { ticks: n } }
+
+/// A compound clip `k` over all of its scene `in`, which has two clips.
+priv fn with_compound() -> project.Project {
+    let inner = project.Track { id: "ti", kind: .Video }
+    inner.clips.push(project.Clip { id: "a", content: .Video("m"), start: ticks(0), duration: ticks(100) })
+    inner.clips.push(project.Clip { id: "b", content: .Video("m"), start: ticks(100), duration: ticks(100) })
+    let main = project.Track { id: "t", kind: .Video }
+    main.clips.push(project.Clip { id: "k", content: .Compound { scene: "in", angle: .None }, start: ticks(0), duration: ticks(200), source_duration: .Some(ticks(200)) })
+    project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1920.0, height: 1080.0 } }
+        scenes: [
+            project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: move main } }
+            project.Scene { id: "in", kind: .Some("compound"), tracks: project.Tracks { main: move inner } }
+        ]
+    }
+}
+
+test "a compound clip follows a change inside it in the same step, and one undo takes both back" {
+    let s = writer("tab", project.save(with_compound()))
+    let before = saved(mut s)
+    let did = s.ask(r#"{"v":1,"do":"example.nudge","scene":"in","clip":"b","by":50}"#)
+    assert line(did).contains(r#""undo":"Nudge""#) && rest(did).contains(r#""set":"sourceDuration","to":250"#)
+    assert saved(mut s).contains(r#""trimEnd":50,"sourceDuration":250"#)
+    assert line(s.ask(r#"{"v":1,"do":"undo"}"#)).contains(r#""seq":2"#)
+    assert saved(mut s) == before
+    // On the timeline itself nothing follows.
+    assert !rest(s.ask(r#"{"v":1,"do":"example.nudge","clip":"k","by":50}"#)).contains("sourceDuration")
+}
+
+test "a clip that a message puts in plays the audio track that was chosen for its file" {
+    let p = with_compound()
+    p.settings.audio_tracks.set("m", .Number(1.0))
+    let all = whole_step(p, [project.Edit.insert_clip("s", "t", project.Clip { id: "new", content: .Video("m") }, .None)])
+    assert all.len() == 1 && all[0].json().contains(r#""params":{"sound.track":1}"#)
+}
+
 test "messages between begin and end are one step: each sees the one before, and one undo takes all back" {
     let s = writer("tab", sample())
     let before = saved(mut s)

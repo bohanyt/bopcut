@@ -1,0 +1,168 @@
+/// How large clips are and which part of them shows. Flat geometry: from the middle of the frame, y down.
+namespace place
+
+/// A clip at scale 1, in canvas pixels around its place.
+@derive(Copy)
+priv struct Body {
+    /// The box it is drawn in.
+    width: f64
+    height: f64
+    /// The whole picture of its file, which a box can cut off or leave room around.
+    whole_width: f64
+    whole_height: f64
+    /// The part that shows.
+    shows: Box4
+}
+
+@derive(Copy)
+priv struct Box4 { left: f64, top: f64, right: f64, bottom: f64 }
+
+priv struct Known { id: str, body: Body }
+
+priv fn abs(x: f64) -> f64 { if x < 0.0 { -x } else { x } }
+priv fn middle_x(b: Box4) -> f64 { (b.left + b.right) / 2.0 }
+priv fn middle_y(b: Box4) -> f64 { (b.top + b.bottom) / 2.0 }
+
+priv fn both(a: Box4, b: Box4) -> Box4 {
+    Box4 { left: std.f64.min(a.left, b.left), top: std.f64.min(a.top, b.top), right: std.f64.max(a.right, b.right), bottom: std.f64.max(a.bottom, b.bottom) }
+}
+
+priv fn overlap(a: Box4, b: Box4) -> Box4 {
+    Box4 { left: std.f64.max(a.left, b.left), top: std.f64.max(a.top, b.top), right: std.f64.min(a.right, b.right), bottom: std.f64.min(a.bottom, b.bottom) }
+}
+
+/// The body of a clip. None when nobody said how large it is: the project doesn't have the sizes of files and texts,
+/// so they come with the message, in "sizes": those of a file by its id, and that of a text by the id of its clip. The
+/// server adds those of the files itself, in "files".
+priv fn body_of(ask: std.json.DocNode, p: project.Project, canvas: project.Size, c: project.Clip) -> Option<Body> fails { animation.Stop } {
+    let file: Option<project.Size> = match c.content {
+        .Video(media) => size_of_file(ask, media)?,
+        .Image(media) => size_of_file(ask, media)?,
+        .Sticker { width: .Some(width), height: .Some(height), .. } => .Some(project.Size { width, height }),
+        .Graphic(_) => .Some(project.Size { width: 1.0, height: 1.0 }),
+        .Compound { scene, .. } => .Some(if p.scene(scene) is .Some(inner) { inner.canvas ?? p.settings.canvas } else { canvas }),
+        _ => .None,
+    }
+    let has_file = c.media().is_some()
+    let drawn: Option<project.Size> = if file is .Some(size) { picture.fitted(size, canvas) } else if has_file { .None } else { sent_size(ask, c.id)? }
+    let .Some(size) = drawn else { return .None }
+    let whole = size
+    let shows = around(size)
+    let shape = c.params.number("box.shape") ?? 0.0
+    if c.content is .Image(_) && shape > 0.0 {
+        size = picture.fitted(project.Size { width: shape, height: 1.0 }, canvas) ?? size
+        let covers = c.params.text("box.fit") == .Some("cover")
+        let by_width = size.width / whole.width
+        let by_height = size.height / whole.height
+        let times = if covers { std.f64.max(by_width, by_height) } else { std.f64.min(by_width, by_height) }
+        whole = project.Size { width: whole.width * times, height: whole.height * times }
+        shows = overlap(around(size), around(whole))
+    }
+    if sent_area(ask, c.id)? is .Some(a) { shows = overlap(shows, part_of(size, a)) }
+    if crop_of(c) is .Some(i) { shows = overlap(shows, crop_box(size, c.masks[i].params)) }
+    .Some(Body { width: size.width, height: size.height, whole_width: whole.width, whole_height: whole.height, shows })
+}
+
+priv fn around(size: project.Size) -> Box4 { Box4 { left: -size.width / 2.0, top: -size.height / 2.0, right: size.width / 2.0, bottom: size.height / 2.0 } }
+
+/// The part of a box that the shares `a` say, counted from its left top.
+priv fn part_of(size: project.Size, a: Box4) -> Box4 {
+    Box4 { left: (a.left - 0.5) * size.width, top: (a.top - 0.5) * size.height, right: (a.right - 0.5) * size.width, bottom: (a.bottom - 0.5) * size.height }
+}
+
+/// Whether the message has `key`, which holds something for each id.
+priv fn has_ids(ask: std.json.DocNode, key: str) -> bool fails { animation.Stop } {
+    if !feature.has(ask, key) { return false }
+    let all = ask.get(key) ?? return false
+    if !all.is_object() { fail animation.stop("\"${key}\" is an object with ids, as \"${key}\":{\"m1\":${if key == "sizes" { "[1920,1080]" } else { "[0.1,0,0.9,1]" }}}.") }
+    true
+}
+
+priv fn sent_size(ask: std.json.DocNode, id: str) -> Option<project.Size> fails { animation.Stop } {
+    if !has_ids(ask, "sizes")? { return .None }
+    let all = ask.get("sizes") ?? return .None
+    let at = all.get(id) ?? return .None
+    if at.is_null() { return .None }
+    let (width, height) = pair_of(at) ?? fail animation.stop("\"sizes\" has [width,height] for each id.")
+    if !(width > 0.0 && height > 0.0 && width < 1000000.0 && height < 1000000.0) { fail animation.stop("\"sizes\" has [width,height] in pixels for each id.") }
+    .Some(project.Size { width, height })
+}
+
+/// What the caller says goes before what the server knows.
+priv fn size_of_file(ask: std.json.DocNode, media: str) -> Option<project.Size> fails { animation.Stop } {
+    if sent_size(ask, media)? is .Some(size) { return .Some(size) }
+    let list = ask.get("files") ?? return .None
+    for i in 0..list.len() {
+        let item = list.at(i) ?? continue
+        let id = feature.text(item, "id") catch { _wrong => continue }
+        if id != Option.Some(media.clone()) { continue }
+        let width = feature.number(item, "width") catch { _wrong => continue }
+        let height = feature.number(item, "height") catch { _wrong => continue }
+        if width is .Some(w) && height is .Some(h) && w > 0.0 && h > 0.0 && w < 1000000.0 && h < 1000000.0 { return .Some(project.Size { width: w, height: h }) }
+    }
+    .None
+}
+
+/// The part of a clip that has something in it: [left, top, right, bottom] as shares of its box.
+priv fn sent_area(ask: std.json.DocNode, id: str) -> Option<Box4> fails { animation.Stop } {
+    if !has_ids(ask, "areas")? { return .None }
+    let all = ask.get("areas") ?? return .None
+    let at = all.get(id) ?? return .None
+    if at.is_null() { return .None }
+    let numbers: Vec<f64> = []
+    for i in 0..at.len() { if at.at(i) is .Some(x) { numbers.push(x.as_f64() ?? -9.0) } }
+    if numbers.len() != 4 || numbers.any({ x => !(x >= 0.0 && x <= 1.0) }) || numbers[0] >= numbers[2] || numbers[1] >= numbers[3] {
+        fail animation.stop("\"areas\" has [left,top,right,bottom] from 0 to 1 for each id.")
+    }
+    .Some(Box4 { left: numbers[0], top: numbers[1], right: numbers[2], bottom: numbers[3] })
+}
+
+/// Where the point `x`, `y` of a clip, in its pixels at scale 1 from its place, is seen.
+priv fn point_at(place: picture.Place, x: f64, y: f64) -> (f64, f64) {
+    let at = picture.placed(place, picture.Place { x, y })
+    (at.x, at.y)
+}
+
+priv fn corners_of(place: picture.Place, body: Body) -> Vec<(f64, f64)> {
+    let b = body.shows
+    [point_at(place, b.left, b.top), point_at(place, b.right, b.top), point_at(place, b.right, b.bottom), point_at(place, b.left, b.bottom)]
+}
+
+/// The upright box around what a clip shows.
+priv fn bounds_of(place: picture.Place, body: Body) -> Box4 {
+    let corners = corners_of(place, body)
+    let (x, y) = corners[0]
+    let out = Box4 { left: x, top: y, right: x, bottom: y }
+    for corner in corners {
+        let (x, y) = corner
+        out = both(out, Box4 { left: x, top: y, right: x, bottom: y })
+    }
+    out
+}
+
+/// The middle of what a clip shows, where it is seen.
+priv fn middle_of(place: picture.Place, body: Body) -> (f64, f64) { point_at(place, middle_x(body.shows), middle_y(body.shows)) }
+
+/// The upright box around several clips.
+priv fn bounds_together(w: Work, places: Vec<picture.Place>) -> Box4 fails { animation.Stop } {
+    let out: Option<Box4> = .None
+    for i in 0..w.ids.len() {
+        let b = bounds_of(places[i], need_body(w, nth_clip(w, i))?)
+        out = .Some(if out is .Some(all) { both(all, b) } else { b })
+    }
+    out ?? Box4 { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
+}
+
+/// The parts of the frame that players cover with their buttons, as [left, top, right, bottom] in shares of it. In a
+/// tall frame that is more, at the bottom and on the right.
+priv fn safe_box(ask: std.json.DocNode, canvas: project.Size) -> Box4 fails { animation.Stop } {
+    let shares = if canvas.height > canvas.width { Box4 { left: 0.05, top: 0.1, right: 0.85, bottom: 0.8 } } else { Box4 { left: 0.05, top: 0.05, right: 0.95, bottom: 0.95 } }
+    let at = ask.get("safe") ?? return part_of(canvas, shares)
+    if !at.is_array() { return part_of(canvas, shares) }
+    let numbers: Vec<f64> = []
+    for i in 0..at.len() { if at.at(i) is .Some(x) { numbers.push(x.as_f64() ?? -9.0) } }
+    if numbers.len() != 4 || numbers.any({ x => !(x >= 0.0 && x <= 1.0) }) || numbers[0] >= numbers[2] || numbers[1] >= numbers[3] {
+        fail animation.stop("\"safe\" is [left,top,right,bottom] in shares of the frame, as [0.05,0.1,0.85,0.8].")
+    }
+    part_of(canvas, Box4 { left: numbers[0], top: numbers[1], right: numbers[2], bottom: numbers[3] })
+}

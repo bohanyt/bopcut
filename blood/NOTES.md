@@ -104,6 +104,15 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - A copy of a compound clip has a copy of its scene (`insides.blood`), and in there everything has a new id. Whatever in a scene names a clip or a track has to be renamed in `copy_scene`.
 - `trim_in` stretches a template that shows as a whole. Keep the scene from before the first stretch and hand it in: times are whole ticks, so a very short template has lost its exact ones.
 
+## How `place` works
+
+- `README.md` in it has every message, and which test states which rule.
+- A message says where clips are to be seen. `seated` turns that into their own settings with `timeline.own_for` and `timeline.set_own_place`, the clips that are followed first. New messages make a list of `Goal` and end with `placed_step`.
+- `timeline/placing.blood` has the rules for keyframes: one at the playhead, or all of them along. It works on copies of clips, and `edits_to` says what is different.
+- `Work.s` is the scene with only the clips of the message and those they follow, so that a step of a drag costs the same in a long film.
+- `Body` is a clip at scale 1. Its `shows` is what a crop, a box and an area leave, and all that lines up goes by that.
+- The handles have no state: a drag sends each step with the project as it was at its start.
+
 ## How `picture` works
 
 - Keep one `Picture` per project. `Picture.frame(project, scene, time, media)` gives a `Frame`: layers from the lowest up, with every place, setting, effect and mask at that moment. `Picture.sounds(…)` gives the sounds of a stretch of time, each with `gain_at` and `source_at`. A renderer needs nothing else from the project.
@@ -226,6 +235,7 @@ Frozen. A change that an older reader can't ignore raises `STEP_FORMAT`; a reade
 | `removeScene` | `id` |
 | `replaceScene` | `id`, `value`, `keys` |
 | `setSettings` | `value` |
+| `openScene` | `id` |
 | `insertClip` | `scene`, `track`, `value`, `hint`, `home`: `{value, layer, before}` |
 | `removeClip` | `scene`, `id`, `andTrack` |
 | `replaceClip` | `scene`, `id`, `value` |
@@ -251,6 +261,7 @@ A change of a clip:
 A track's `set` is `name`, `muted`, `hidden`, `locked` or `audioFx`; a scene's is `name`, `kind`, `space`, `canvas`, `origin`, `angles` or `template`.
 
 - `value` is the record as the file writes it, with one addition: `"~tail":1` (or `0` for a record that was never in a file) stands before the fields the record's file does not have. So the reader holds the record with the layout its maker has, and both save the same bytes after any later edit. The marker never reaches a file.
+- `openScene` is never refused: a scene that is not there counts as none, and readers take the main one. Which scene was open before is left out when two edits are compared, so two writers may each open another.
 - `hint`, `before`, `at`, `home` and `andTrack` are wishes or help for undo. They are left out when two edits are compared.
 - `keys` and `key` carry the keys of notes that have no id. They are written only then.
 

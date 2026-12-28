@@ -80,11 +80,17 @@ priv fn shown_place(p: Poses, c: project.Clip, begin: f64, local: f64, depth: u6
     if depth > 30 { return own }
     let .Some(h) = followed(p, c, begin + local) else { return own }
     let .Some(a) = c.links.attached else { return own }
-    let start = h.start.ticks.to_f64()
-    let there = shown_place(p, h, start, (begin + local).clamp(start, h.end().ticks.to_f64()) - start, depth + 1)
-    let rest = place_from { n => a.rest.number(WAYS[n].rest) ?? WAYS[n].usual }
-    picture.placed(there, picture.within(rest, own))
+    picture.placed(holder_place(p, h, begin + local, depth + 1), picture.within(rest_of(a), own))
 }
+
+/// Where a clip that is followed shows at `time`: before its start and after its end it stands where it was then.
+priv fn holder_place(p: Poses, h: project.Clip, time: f64, depth: u64) -> picture.Place {
+    let start = h.start.ticks.to_f64()
+    shown_place(p, h, start, time.clamp(start, h.end().ticks.to_f64()) - start, depth)
+}
+
+/// Where the clip that is followed was when the other one was attached.
+priv fn rest_of(a: project.Attachment) -> picture.Place { place_from { n => a.rest.number(WAYS[n].rest) ?? WAYS[n].usual } }
 
 /// Moves the clip as a whole so that what was at `from` is at `to`. Its keys stay and go along.
 priv fn shift_place(mut c: project.Clip, deep: bool, from: picture.Place, to: picture.Place) {
@@ -99,8 +105,8 @@ priv fn shift_place(mut c: project.Clip, deep: bool, from: picture.Place, to: pi
     }
 }
 
-/// Without the last digits, which come from the working out.
-priv fn tidy(x: f64) -> f64 { std.f64.round(x * 1000000.0) / 1000000.0 }
+/// Without the last digits, which come from the working out. Adding nothing turns a nothing below 0 into 0.
+priv fn tidy(x: f64) -> f64 { std.f64.round(x * 1000000.0) / 1000000.0 + 0.0 }
 
 /// Every value `times` over with `plus` added.
 priv fn scaled(move channels: project.Channels, times: f64, plus: f64) -> project.Channels {
@@ -113,7 +119,7 @@ priv fn scaled(move channels: project.Channels, times: f64, plus: f64) -> projec
         if channel.rule is .Some(rule) {
             if times != 1.0 && rule.number("amount") is .Some(amount) {
                 let new = rule.clone()
-                new.set("amount", .Number(amount * times))
+                new.set("amount", .Number(amount * std.f64.abs(times)))
                 channel.rule = .Some(move new)
             }
         }
@@ -277,24 +283,10 @@ priv fn straight_ways(mut ids: Ids, times: Vec<f64>, goal: Vec<f64>, near: f64) 
 pub fn attach_at(s: project.Scene, clip: str, to: Vec<str>, time: tempo.Time) -> Vec<project.Edit> fails { Refusal } {
     can_follow(s, clip, to)?
     let c = s.clip(clip) ?? fail .NoClip { id: clip.clone() }
-    let local = time.sub(c.start).max(tempo.Time.ZERO).min(c.duration).ticks.to_f64()
-    let begin = c.start.ticks.to_f64()
-    let deep = s.is_3d()
-    let there = shown_place(poses_of(s, c), c, begin, local, 0)
     let new = c.to_owned()
-    new.links.attached = .Some(project.Attachment { to: to.clone() })
-    let p = poses_of(s, new)
-    let .Some(h) = followed(p, new, begin + local) else { fail .NoPicture }
-    let start = h.start.ticks.to_f64()
-    let holder = shown_place(p, h, start, (begin + local).clamp(start, h.end().ticks.to_f64()) - start, 0)
-    if std.f64.abs(holder.scale_x) < NO_SIZE || std.f64.abs(holder.scale_y) < NO_SIZE { fail .NothingToSee }
-    let rest = project.Params.new()
-    for n in 0..ways_of(deep) { rest.set(WAYS[n].rest, .Number(part(holder, n))) }
-    let own = own_place(c, deep, local)
-    each_clip(s, [clip.clone()]) { mut c =>
-        c.links.attached = .Some(project.Attachment { to: to.clone(), rest: rest.clone() })
-        shift_place(mut c, deep, own, there)
-    }
+    go_with(s, mut new, to, time)?
+    shift_place(mut new, s.is_3d(), own_at(s, c, time), seen_at(s, c, time))
+    edits_to(s, [new])
 }
 
 /// Lets a clip follow nothing. It stays where it is at its start.
@@ -303,16 +295,24 @@ pub fn detach(s: project.Scene, clip: str) -> Vec<project.Edit> fails { Refusal 
     detach_at(s, clip, c.start)?
 }
 
-/// Lets a clip follow nothing. It stays where it is at `time`, and its own keys go on from there.
+/// Lets a clip follow nothing. It stays where it is at `time`, and its own keys go on from there. The keys that let it
+/// follow a point of a video go.
 pub fn detach_at(s: project.Scene, clip: str, time: tempo.Time) -> Vec<project.Edit> fails { Refusal } {
     let _ = unlocked(s, [clip.clone()])?
-    let deep = s.is_3d()
     each_clip(s, [clip.clone()]) { mut c =>
         if c.links.attached.is_none() { return }
-        let local = time.sub(c.start).max(tempo.Time.ZERO).min(c.duration).ticks.to_f64()
-        let there = shown_place(poses_of(s, c), c, c.start.ticks.to_f64(), local, 0)
-        let own = own_place(c, deep, local)
+        let there = seen_at(s, c, time)
+        if c.links.attached is .Some(a) && a.offset.is_some() { drop_point_keys(mut c, a.size.is_some(), a.turn.is_some()) }
+        let own = own_at(s, c, time)
         c.links.attached = .None
-        shift_place(mut c, deep, own, there)
+        shift_place(mut c, s.is_3d(), own, there)
     }
+}
+
+/// The keys that let a clip follow a point of a video say nothing without it.
+priv fn drop_point_keys(mut c: project.Clip, grows: bool, turns: bool) {
+    c.animations.retain({ a =>
+        let n = WAYS.find_index({ w => w.path == a.path }) ?? 9
+        !(n < 2 || (turns && n == 2) || (grows && (n == 3 || n == 4)))
+    })
 }

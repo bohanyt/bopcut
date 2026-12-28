@@ -330,7 +330,8 @@ priv fn Session.message_to(mut s: Session, mut c: project.Client, ask: Ask, pref
             s.put_with(move h, text)
         }
         .Does { label, edits, values } => {
-            let h = did(mut c, label, move edits, values, ask.mode)
+            let all = whole_step(c.project, move edits)
+            let h = did(mut c, label, move all, values, ask.mode)
             s.hand_out(move h, c)
         }
         .Refuses { why } => {
@@ -344,6 +345,27 @@ priv fn Session.message_to(mut s: Session, mut c: project.Client, ask: Ask, pref
             s.put(move h)
         }
     }
+}
+
+/// What goes along with the edits of a message, so that no package has to think of it: a new clip plays the audio
+/// track that was chosen for its file, and a compound clip stays as long as the scene it shows.
+priv fn whole_step(p: project.Project, move edits: Vec<project.Edit>) -> Vec<project.Edit> {
+    let out = p.with_audio_tracks(move edits)
+    let inside: Vec<str> = []
+    for e in out {
+        let scene: str = match e {
+            .In { scene, .. } => scene.clone(),
+            .ReplaceScene { id, .. } => id.clone(),
+            _ => continue,
+        }
+        if !inside.contains(scene) && !p.shown_by(scene).is_empty() { inside.push(move scene) }
+    }
+    if inside.is_empty() { return out }
+    let after = p.clone()
+    // Edits that don't fit are refused when they are done, with their reason.
+    if (try after.apply_all(out.clone())) is .Err(_) { return out }
+    for scene in inside { out.append_move(timeline.follow_inside(after, scene)) }
+    out
 }
 
 /// What a message does: a step of its own, or more of the step that is open (`begin`). So a list of messages
