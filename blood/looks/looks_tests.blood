@@ -109,7 +109,7 @@ test "masks are added, combined, turned over and taken off" {
     assert masks_at(c.project, "one", 1.0) == 2
     let _ = send(mut c, "remove", r#"{"clip":"one","mask":"heart"}"#)
     assert masks_on(c, "one") == "ellipse:- rectangle:none"
-    let _ = send(mut c, "remove", r#"{"clip":"one","mask":"all"}"#)
+    let _ = send(mut c, "remove", r#"{"clip":"one","all":"masks"}"#)
     assert masks_on(c, "one") == ""
     let _ = send(mut c, "mask", r#"{"clip":"hey","shape":"text","content":"WOW"}"#)
     assert clip(c, "hey").masks[0].params.text("content") == .Some("WOW")
