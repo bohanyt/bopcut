@@ -205,7 +205,7 @@ const still = () => ({ x: 0, y: 0, turn: 0, size: 1 });
 /** A way that was wanted, and hands on it. */
 const onto = (way, hand) => ({ x: way.x + hand.x, y: way.y + hand.y, turn: way.turn + hand.turn, size: way.size * hand.size });
 
-/** Films to be kept steady: `wanted(i)` is the way the person meant to go, `at(i)` the way it went. */
+/** Films to be kept steady: `wanted(i)` is the way the person meant to go, `at(i)` the way it went, `corners` where that way begins or ends. */
 export const steadied = {
 	"held by hand": { count: 180, wanted: still, at: (i) => held(i) },
 	walking: {
@@ -219,6 +219,7 @@ export const steadied = {
 	},
 	"a swing of 800 points in 2.5 seconds": {
 		count: 210,
+		corners: [65, 140],
 		wanted: (i) => ({ ...still(), x: 400 - 800 * eased(i, 65, 140) }),
 		at: (i) => onto({ ...still(), x: 400 - 800 * eased(i, 65, 140) }, held(i)),
 	},

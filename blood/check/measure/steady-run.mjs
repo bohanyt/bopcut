@@ -72,9 +72,9 @@ const laid = ({ x, y, turn, size }, [u, v]) => {
 };
 /**
  * How far nine places of the world jump in the picture, beside the way that was wanted: each from the middle of the
- * pictures within a sixth of a second. The mean of the squares, and the most.
+ * pictures within a sixth of a second. The mean of the squares, and the most. Pictures that `isLeft` out don't count.
  */
-function shakeOfPlaces(count, place, wanted) {
+function shakeOfPlaces(count, place, wanted, isLeft = () => false) {
 	const near = 5;
 	let [sum, most, many] = [0, 0, 0];
 	for (const spot of spots) {
@@ -83,6 +83,7 @@ function shakeOfPlaces(count, place, wanted) {
 			return [a[0] - b[0], a[1] - b[1]];
 		});
 		for (let i = near; i < count - near; i++) {
+			if (isLeft(i)) continue;
 			const mean = [0, 1].map((k) => off.slice(i - near, i + near + 1).reduce((all, one) => all + one[k], 0) / (2 * near + 1));
 			const far = Math.hypot(off[i][0] - mean[0], off[i][1] - mean[1]);
 			sum += far * far;
@@ -111,7 +112,10 @@ for (const [name, film] of Object.entries(steadied)) {
 			const zoom = Math.max(...moves.map((one) => one[3]));
 			const now = (i) => ({ x: moves[i][0] * W, y: moves[i][1] * H, turn: moves[i][2], size: moves[i][3] });
 			const seen = (i, spot) => laid(now(i), laid(film.at(i), spot));
-			const left = shakeOfPlaces(count, seen, (i, spot) => laid(film.wanted(i), spot).map((far) => far * zoom));
+			const meantWay = (i, spot) => laid(film.wanted(i), spot).map((far) => far * zoom);
+			// Where a swing begins and ends the steadied one is rounder: that is another way, not a shake.
+			const all = shakeOfPlaces(count, seen, meantWay);
+			const left = shakeOfPlaces(count, seen, meantWay, (i) => film.corners?.some((corner) => Math.abs(i - corner) <= FPS * 0.7));
 			// How far past the picture a corner of the frame looks, in points.
 			let past = -Infinity;
 			for (let i = 0; i < count; i++) {
@@ -123,8 +127,8 @@ for (const [name, film] of Object.entries(steadied)) {
 			}
 			const way = (place) => place(count - 6, [0, 0])[0] - place(5, [0, 0])[0];
 			const [went, meant] = [way(seen) / zoom, way((i, spot) => laid(film.wanted(i), spot))];
-			const result = { before: before[0], left: left[0], most: left[1], zoom, past, went, meant };
-			check(LIMITS.steady(result, name, strength), `${name}, ${strength}: ${n(before[0])} points of shake (${n(before[1])} at most) become ${n(left[0])} (${n(left[1])}); ${n(100 * (zoom - 1), 1)} % larger; ${past > 0.05 ? `an edge shows by ${n(past, 1)} points` : "no edge shows"}; the way goes ${n(went, 0)} of ${n(meant, 0)} points; ${n(ms, 2)} ms a frame, ${letters} letters`);
+			const result = { before: before[0], all: all[0], left: left[0], most: left[1], zoom, past, went, meant };
+			check(LIMITS.steady(result, name, strength), `${name}, ${strength}: ${n(before[0])} points of shake (${n(before[1])} at most) become ${n(left[0])} (${n(left[1])})${film.corners ? `, with where the swing begins and ends ${n(all[0])} (${n(all[1])})` : ""}; ${n(100 * (zoom - 1), 1)} % larger; ${past > 0.05 ? `an edge shows by ${n(past, 1)} points` : "no edge shows"}; the way goes ${n(went, 0)} of ${n(meant, 0)} points; ${n(ms, 2)} ms a frame, ${letters} letters`);
 		} catch (e) {
 			check(false, `${name}, ${strength}: ${e.message}`);
 		}
