@@ -11,6 +11,11 @@ pub struct Log {
     priv last: u64 = 0
     /// For each writer the count of its last step that got an answer.
     priv answered: Map<str, u64> = Map.new()
+    /// With this, a step is refused when it leaves a clip it placed on another clip of its track, unless
+    /// the two lay on each other before. Two writers that each make room for themselves (both cut one
+    /// clip, both move a clip to one free place) fit field by field and still end on each other; only
+    /// the log sees that. Off for a log that is fed by hand; `core` turns it on.
+    pub keep_apart: bool = false
 }
 
 /// A taken step: its JSON as every writer gets it, with `back` as the log applied it.
@@ -68,14 +73,22 @@ pub fn Log.propose(mut l: Log, text: str) -> Answer {
     let edits_json = raw_json(n.get("edits") ?? n)
     let was = was_of(s.back)
     let things: Vec<str> = [e.thing() for e in s.edits]
+    let placed: Vec<Placed> = if l.keep_apart { placed_by(s.edits) } else { [] }
+    let before: Vec<Vec<str>> = [lying_on(l.project, x.scene, x.clip) for x in placed]
     let edits = std.mem.take(mut s.edits)
     match try apply_step(mut l.project, move edits, was, s.mode) {
         .Ok(applied) => {
             let Applied { back, over } = move applied
-            let overwrote: Vec<Overwrote> = [Overwrote { what: m.what.clone(), by: l.who(m.thing, s.base, s.writer) } for m in over]
-            l.last += 1
-            l.entries.push(Entry { number: l.last, writer: s.writer.clone(), seq: s.seq, text: step_text(s, edits_json, edits_text(back)), things })
-            .Accepted { number: l.last, overwrote }
+            if l.lies_on(placed, before) is .Some(met) {
+                take_back(mut l.project, move back)
+                let by = l.who("clip \"${met.other}\" in \"${met.scene}\"", s.base, s.writer)
+                .Refused { at: met.at, why: .Over { clip: met.clip.clone(), other: met.other.clone() }, by, now: "" }
+            } else {
+                let overwrote: Vec<Overwrote> = [Overwrote { what: m.what.clone(), by: l.who(m.thing, s.base, s.writer) } for m in over]
+                l.last += 1
+                l.entries.push(Entry { number: l.last, writer: s.writer.clone(), seq: s.seq, text: step_text(s, edits_json, edits_text(back)), things })
+                .Accepted { number: l.last, overwrote }
+            }
         }
         .Err(refused) => {
             let StepRefused { at, why, now } = move refused
@@ -83,6 +96,65 @@ pub fn Log.propose(mut l: Log, text: str) -> Answer {
             .Refused { at, why, by, now }
         }
     }
+}
+
+/// A clip that an edit put on a track or moved in time: the edit's number, and the clip.
+priv struct Placed { at: u64, scene: str, clip: str }
+
+/// A placed clip that lies on the clip `other` of its track.
+priv struct Lies { at: u64, scene: str, clip: str, other: str }
+
+/// The clips the edits place. A whole scene or track that comes in is taken as it is.
+priv fn placed_by(edits: Vec<Edit>) -> Vec<Placed> {
+    let out: Vec<Placed> = []
+    for i in 0..edits.len() {
+        if placed_of(edits[i], i) is .Some(found) { out.push(move found) }
+    }
+    out
+}
+
+priv fn placed_of(e: Edit, at: u64) -> Option<Placed> {
+    match e {
+        .In { scene, edit } => match edit {
+            .InsertClip { clip, .. } => .Some(Placed { at, scene: scene.clone(), clip: clip.view().id.clone() }),
+            .ReplaceClip { clip, .. } => .Some(Placed { at, scene: scene.clone(), clip: clip.view().id.clone() }),
+            .MoveClip { id, .. } => .Some(Placed { at, scene: scene.clone(), clip: id.clone() }),
+            .SetClip { id, change } => match change {
+                .Start(_) => .Some(Placed { at, scene: scene.clone(), clip: id.clone() }),
+                .Duration(_) => .Some(Placed { at, scene: scene.clone(), clip: id.clone() }),
+                _ => .None,
+            },
+            _ => .None,
+        },
+        _ => .None,
+    }
+}
+
+/// The ids of the clips on the track of the clip `id` that play while it plays. None when the clip is not there.
+priv fn lying_on(p: Project, scene: str, id: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let s = p.scene(scene) ?? return out
+    let place = s.find_clip(id) ?? return out
+    let t = s.track_at(place.track) ?? return out
+    let c = t.clips.get_view(place.index) ?? return out
+    let from = c.start
+    let to = c.end()
+    for d in t.clips {
+        if d.id != id && from < d.end() && d.start < to { out.push(d.id.clone()) }
+    }
+    out
+}
+
+/// The first placed clip that now lies on a clip it did not lie on before: `before[i]` is `lying_on` of
+/// `placed[i]` as it was.
+priv fn Log.lies_on(l: Log, placed: Vec<Placed>, before: Vec<Vec<str>>) -> Option<Lies> {
+    for i in 0..placed.len() {
+        let x = placed[i]
+        for other in lying_on(l.project, x.scene, x.clip) {
+            if !before[i].contains(other) { return .Some(Lies { at: x.at, scene: x.scene.clone(), clip: x.clip.clone(), other: other.clone() }) }
+        }
+    }
+    .None
 }
 
 /// The writer of the newest kept step after `base` that changed `thing`, other than `writer`.

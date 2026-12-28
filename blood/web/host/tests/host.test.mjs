@@ -5,7 +5,7 @@ import { toBloodTest } from "../crash.js";
 import { keep, take } from "../keep.js";
 import { decode, encodeCall, toText } from "../message.js";
 import { makeProject, random, rename } from "./made-up.mjs";
-import { audit, loadAgain, makeHost, makeRoom, passOn, REAL, send, startModule, textOf, trapNext } from "./setup.mjs";
+import { audit, BYTES, loadAgain, makeHost, makeRoom, passOn, REAL, send, startModule, textOf, trapNext } from "./setup.mjs";
 
 const name = (text, id) =>
 	JSON.parse(text).scenes[0].tracks.main.elements.find((c) => c.id === id).name;
@@ -318,7 +318,7 @@ test("unanswered steps are kept while the page loads again, and sent again", () 
 test("bytes pass as they are", () => {
 	const host = makeHost();
 	const bytes = Uint8Array.from({ length: 300 }, (_, i) => i % 256);
-	const { head, body } = decode(host.module.call(bytes, "core_check_bytes"));
+	const { head, body } = decode(host.module.call(bytes, BYTES));
 	assert.equal(head.ok, true);
 	assert.equal(head.bytes, 300);
 	assert.deepEqual(body, bytes);

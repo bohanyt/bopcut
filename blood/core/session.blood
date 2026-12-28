@@ -268,6 +268,8 @@ priv fn Session.open(mut s: Session, ask: Ask, body: [u8]) {
         }
         "log" => {
             let l = project.Log.new(move p, ask.last)
+            // Whatever the writers do, no step leaves two clips of a track on each other.
+            l.keep_apart = true
             for (writer, seq) in ask.answered { l.resume(writer, seq) }
             s.log = .Some(move l)
         }

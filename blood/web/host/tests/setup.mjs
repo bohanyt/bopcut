@@ -1,19 +1,26 @@
-// What every check of the host starts from. With CORE_WASM set to the check build of the module
-// (built from `core.wasm.check_root`), the checks run against it; without, against the stand-in.
+// What every check of the host starts from. With CORE_WASM set to the module of the checks (the
+// package `corecheck`), the checks run against it; without, against the stand-in. The module that
+// ships can be named too: it has no call that traps on purpose, so only the checks without one pass.
 import { readFileSync } from "node:fs";
 import { Host } from "../host.js";
 import { compile, Module } from "../module.js";
 import { fakeInstance } from "./fake-core.mjs";
 
 export const REAL = process.env.CORE_WASM || "";
-export const TRAP = "core_check_trap";
+export const TRAP = "check_trap";
+export const BYTES = "check_bytes";
+/** The module of the checks has the calls of `core.wasm` under names of its own. */
+const CHECK_NAMES = { open: "check_open", close: "check_close", call: "check_call", answer: "check_answer" };
 
 const compiled = REAL
 	? await compile(readFileSync(REAL))
 	: { module: null, hash: "stand-in" };
-const start = REAL ? undefined : () => new Module(fakeInstance());
+const own = REAL && WebAssembly.Module.exports(compiled.module).some((e) => e.name === "check_call");
+const start = REAL
+	? () => Module.start(compiled, own ? { names: CHECK_NAMES } : {})
+	: () => new Module(fakeInstance());
 
-export const startModule = () => (REAL ? Module.start(compiled) : start());
+export const startModule = start;
 
 export function makeHost(options = {}) {
 	return new Host(compiled, { start, ...options });

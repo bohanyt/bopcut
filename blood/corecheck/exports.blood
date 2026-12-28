@@ -1,0 +1,70 @@
+/// The functions of `core-check.wasm`. The first five do what those of `core.wasm` do, under names
+/// of their own; `check_trap` and `check_bytes` exist only here.
+namespace corecheck.wasm
+
+@export("check_format")
+pub fn format() -> u32 { core.FORMAT.to_u32() }
+
+@export("check_open")
+pub fn open() -> u64 { std.hot.box_new<core.Session>(core.Session.new()) }
+
+@export("check_close")
+pub fn close(handle: u64) { std.hot.box_drop<core.Session>(handle) }
+
+@export("check_call")
+pub fn call(handle: u64, data: [u8]) -> u32 {
+    let s = std.hot.box_take<core.Session>(handle)
+    let n = s.call(data)
+    std.hot.box_put<core.Session>(handle, move s)
+    n.to_u32()
+}
+
+@export("check_answer")
+pub fn answer(handle: u64, mut out: [u8]) -> u32 {
+    let s = std.hot.box_take<core.Session>(handle)
+    let n = s.answer(mut out)
+    std.hot.box_put<core.Session>(handle, move s)
+    n.to_u32()
+}
+
+/// A call that traps on purpose, as a mistake in the module's code would:
+///   when 0  before the call changed anything
+///   when 1  after the project changed, before the answer is out
+/// Any other `when` is `check_call`.
+@export("check_trap")
+pub fn trap_call(handle: u64, data: [u8], when: u32) -> u32 {
+    let s = std.hot.box_take<core.Session>(handle)
+    if when == 0 { return fall(data) }
+    let n = s.call(data)
+    if when == 1 { return fall(data) }
+    std.hot.box_put<core.Session>(handle, move s)
+    n.to_u32()
+}
+
+/// Reads one byte past the end.
+priv fn fall(data: [u8]) -> u32 { data[data.len()].to_u32() }
+
+/// Answers with the bytes it was given, as a frame would be passed on.
+@export("check_bytes")
+pub fn bytes(handle: u64, data: [u8]) -> u32 {
+    let s = std.hot.box_take<core.Session>(handle)
+    s.say_bytes("check", data)
+    let n = s.answer_len()
+    std.hot.box_put<core.Session>(handle, move s)
+    n.to_u32()
+}
+
+/// The entry. It runs every function once on a throwaway session when `keep` is 1.
+@export("check_root")
+pub fn root(keep: u32) -> u32 {
+    if keep == 1 {
+        let h = open()
+        let _ = call(h, "{}")
+        let _ = trap_call(h, "{}", 2)
+        let _ = bytes(h, "{}")
+        let out: Vec<u8> = []
+        let _ = answer(h, mut out)
+        close(h)
+    }
+    keep + format()
+}
