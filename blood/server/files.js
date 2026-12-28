@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { copyFile, mkdir, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, parse, relative, resolve } from "node:path";
+import { modelOf } from "./model-file.js";
 import { Refusal } from "./refusal.js";
 
 const FOLDERS = ".folders.json";
@@ -18,6 +19,7 @@ const KINDS = {
 	video: ["mp4", "m4v", "mov", "webm", "mkv", "avi", "mts", "m2ts", "mpg", "mpeg", "ogv", "wmv", "flv", "3gp"],
 	audio: ["mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "wma", "aif", "aiff"],
 	image: ["png", "jpg", "jpeg", "webp", "gif", "bmp", "avif", "svg", "heic"],
+	model: ["glb"],
 };
 /** The most entries of one folder that are answered. */
 const MOST_ENTRIES = 5000;
@@ -81,7 +83,7 @@ export function ffprobe(path, command = process.env.BLOOD_FFPROBE || "ffprobe") 
 	});
 }
 
-/** What a file is by its name: video, audio, image, or null. */
+/** What a file is by its name: video, audio, image, model (3D), or null. */
 export function kindOf(name) {
 	const ending = extname(name).slice(1).toLowerCase();
 	return Object.keys(KINDS).find((kind) => KINDS[kind].includes(ending)) ?? null;
@@ -232,6 +234,10 @@ export class Files {
 	/** What a file is, with its length in bytes. `unread` when nothing here can read it. */
 	async facts(path) {
 		const { size } = await stat(path);
+		if (kindOf(path) === "model") {
+			if (!modelOf(path)) throw new Refusal("call", `"${basename(path)}" can't be read as a 3D model.`);
+			return { kind: "model", bytes: size };
+		}
 		const read = await this.probe(path);
 		return read ? { ...read, bytes: size } : { bytes: size, unread: true };
 	}

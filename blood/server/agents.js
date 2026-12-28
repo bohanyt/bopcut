@@ -23,6 +23,7 @@ import { basename } from "node:path";
 import { below, Files } from "./files.js";
 import { directLink } from "./link.js";
 import { loadGuides } from "./guides.js";
+import { modelOf } from "./model-file.js";
 import { Outside } from "./outside.js";
 import { Refusal } from "./refusal.js";
 import { Seat } from "./seat.js";
@@ -593,7 +594,7 @@ export class Agents {
 			const real = await this.files.find(project, fields.path);
 			const { unread, ...known } = await this.files.facts(real);
 			const file = basename(real);
-			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture or sound.`);
+			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture, sound or 3D model.`);
 			// A file found again is asked for its length by the package, which knows how long it was.
 			if (name === "media.add" && unread && fields.duration === undefined && !PICTURE.test(file))
 				throw new Refusal("call", `The server can't read "${file}": ffprobe of FFmpeg is not installed. Send "duration" in seconds too, and "width" and "height" for a video.`);
@@ -645,7 +646,7 @@ export class Agents {
 		if (things.has("now")) filled.now = this.now();
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
-		const needsBin = ["gone", "facts", "files", "media", "spoken"].some((thing) => things.has(thing));
+		const needsBin = ["gone", "facts", "file", "files", "media", "spoken", "words"].some((thing) => things.has(thing));
 		const bin = needsBin ? (this.outside.kept(project, "media") ?? {}) : {};
 		if (things.has("versions")) filled.versions = this.versions.list(project);
 		let body;
@@ -678,15 +679,23 @@ export class Agents {
 		}
 		if (things.has("files")) filled.files = (bin.files ?? []).filter((one) => one.width > 0 && one.height > 0).map(({ id, width, height }) => ({ id, width, height }));
 		const lacks = things.has("words") && sent.words === undefined;
-		if (things.has("facts") || lacks) {
+		if (things.has("facts") || things.has("file") || lacks) {
 			const id = this.#fileOf(seat, sent);
-			const file = things.has("facts") ? (bin.files ?? []).find((one) => one.id === id) : null;
-			if (file) {
+			const file = (bin.files ?? []).find((one) => one.id === id);
+			if (file?.kind === "model" && things.has("file") && typeof file.path === "string") {
+				const inside = modelOf(file.path);
+				if (inside) filled.file = inside;
+			}
+			if (file && things.has("facts")) {
 				filled.kind = file.kind;
 				if (file.duration !== undefined) filled.length = file.duration;
 				if (file.width !== undefined) Object.assign(filled, { width: file.width, height: file.height });
 			}
-			if (lacks && id) {
+			if (lacks && typeof sent.voice === "string" && sent.voice) {
+				// The message says itself what it lacks: a voice can do without its words.
+				const words = this.outside.words(project, this.#fileOf(seat, { clip: sent.voice, scene: sent.scene }) ?? "none");
+				if (words) filled.words = words;
+			} else if (lacks && id && file?.kind !== "model") {
 				const words = this.outside.words(project, id);
 				if (!words)
 					return { why: `The file "${id}" has no words yet. Send them once with {"do":"media.words","media":"${id}","words":[{"text":"so","start":0.5,"end":0.8}]}, then send this again.` };
@@ -694,6 +703,24 @@ export class Agents {
 			}
 		}
 		return { things, body, fields: { ...filled, ...sent, ...own } };
+	}
+
+	/**
+	 * What a page sends with a message at its own seat: `{ fields, after }`, filled as an agent's
+	 * message is (given-http.js).
+	 */
+	async givenTo(project, name, fields = {}) {
+		return this.#at(project, "page", ({ seat }) => {
+			const { why, body, fields: filled } = this.#given(seat, project, name, fields);
+			if (why) throw new Refusal("call", why);
+			return { fields: filled, ...(body && { after: typeof body === "string" ? body : decoder.decode(body) }) };
+		});
+	}
+
+	/** Stores what a page's message gave back to be kept, when its package asked for it. */
+	keepGiven(project, name, got) {
+		const { kept, library } = got ?? {};
+		this.#keep(project, name, this.wants.of(name), { kept, library });
 	}
 
 	/** What a package gave back to be kept outside the project: it is stored, and not shown. */

@@ -71,9 +71,9 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
     for f in b.files { names.push(f.name.clone()) }
     let name = free_name(safe_name(wanted), names)
     let kind = feature.text(ask, "kind")? ?? kind_by_name(name)
-    if kind != "video" && kind != "image" && kind != "audio" { return feature.refuses("\"kind\" is video, image or audio. Leave it out, and the ending of the name says it.") }
+    if kind != "video" && kind != "image" && kind != "audio" && kind != "model" { return feature.refuses("\"kind\" is video, image, audio or model (3D). Leave it out, and the ending of the name says it.") }
     let duration = feature.number(ask, "duration")?
-    if kind != "image" {
+    if kind != "image" && kind != "model" {
         let long = duration ?? 0.0
         if !(long > 0.0) { return feature.refuses("The length of \"${name}\" is not known. Send \"duration\" in seconds, as \"duration\":62.5.") }
     }

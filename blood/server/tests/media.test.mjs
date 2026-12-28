@@ -13,8 +13,9 @@ import { factsOf, Files } from "../files.js";
 import { serve } from "../http.js";
 import { mediaHandler } from "../media-http.js";
 import { Outside } from "../outside.js";
+import { givenHandler } from "../given-http.js";
 import { loadWants, Wants, wantsOf } from "../wants.js";
-import { makeHost, makeRooms, makeSeat, REAL, soon, tempRoot, until } from "./setup.mjs";
+import { glb, makeHost, makeRooms, makeSeat, REAL, soon, tempRoot, until } from "./setup.mjs";
 
 const TIME = { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
 
@@ -217,7 +218,7 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 	// What is not in an opened folder stays out, and what is no video, picture or sound too.
 	assert.match(await one(agents, { do: "media.add", path: `${at.closed}/take 9.mp4` }), /^1 media\.add: ".*take 9\.mp4" is outside the folders the person opened\. The opened folders are: /);
 	assert.match(await one(agents, { do: "media.add", path: `${root}/my-files/project.json` }), /is outside the folders the person opened/);
-	assert.equal(await one(agents, { do: "media.add", path: "notes.txt" }), '1 media.add: "notes.txt" is no video, picture or sound.');
+	assert.equal(await one(agents, { do: "media.add", path: "notes.txt" }), '1 media.add: "notes.txt" is no video, picture, sound or 3D model.');
 	assert.equal(await one(agents, { do: "media.add", path: "logo.png" }), "1 media.add: ok media=logo name=logo.png kind=image width=512 height=512");
 	// Without ffprobe the caller says how long it is.
 	assert.match(await one(agents, { do: "media.add", path: "voice.wav" }), /^1 media\.add: The server can't read "voice\.wav": ffprobe of FFmpeg is not installed\. Send "duration"/);
@@ -315,7 +316,7 @@ test("a page sends a file, brings one in and takes it out, and everybody hears t
 	// What is no video, picture or sound is refused, and leaves nothing behind.
 	const notes = await send("PUT", "?name=notes.txt", "words");
 	assert.deepEqual([notes[0], notes[1].kind], [422, "call"]);
-	assert.match(notes[1].why, /is no video, picture or sound/);
+	assert.match(notes[1].why, /is no video, picture, sound or 3D model/);
 	assert.deepEqual((await readdir(`${root}/my-files/media`)).sort(), ["take 1 (2).mp4", "take 1.mp4"]);
 	// Without ffprobe the page says how long it is.
 	assert.equal((await send("PUT", "?name=voice.wav", "sound"))[0], 422);
@@ -349,4 +350,57 @@ test("two agents bring in files of one name at once: each gets an id of its own"
 	]);
 	assert.deepEqual(got.map((text) => /media=(\S+)/.exec(text)?.[1]).sort(), ["take-1", "take-1-2"], got.join("\n"));
 	assert.deepEqual(outside.kept("my-files", "media").files.map((file) => file.name).sort(), ["take 1 (2).mp4", "take 1.mp4"]);
+});
+
+test("a 3D model comes into the bin, and a message about it is told what is in it", TIME, async (t) => {
+	const { at, agents } = await start(t);
+	await writeFile(`${at.footage}/hero.glb`, glb({ scenes: [{ nodes: [0] }], nodes: [{ name: "Left Arm" }] }));
+	await writeFile(`${at.footage}/broken.glb`, "words");
+	await agents.tool("do", { ops: [{ do: "new", name: "My files" }] });
+	assert.equal(await one(agents, { do: "media.add", path: "hero.glb" }), "1 media.add: ok media=hero name=hero.glb kind=model");
+	assert.equal(await one(agents, { do: "media.add", path: "broken.glb" }), '1 media.add: "broken.glb" can\'t be read as a 3D model.');
+	assert.equal(await one(agents, { do: "media.list" }), '1 media.list: ok files=1\nhero model "hero.glb"');
+	assert.equal(await one(agents, { do: "place", media: "hero", duration: 4 }), '1 place: "hero" is a 3D model: model.add puts it on the timeline.');
+	agents.wants.add("agent", "say: file, words", "a check");
+	const { fields } = await agents.givenTo("my-files", "agent.say", { media: "hero", mood: "glad" });
+	assert.deepEqual([fields.media, fields.mood, fields.file, fields.words], ["hero", "glad", { parts: ["Left_Arm"], animations: [] }, undefined]);
+});
+
+test("a page gets what a message needs, and does it at its own seat", TIME, async (t) => {
+	const { rooms, agents, outside } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "My files" }, { do: "media.add", path: "take 1.mp4" }, { do: "place", media: "take-1", duration: 10, id: "take" }] });
+	const tab = makeSeat(rooms, "my-files", "tab-1", { mode: "strict" });
+	await soon(tab.join(), "the page to join");
+	const web = await serve(rooms, { also: [givenHandler(agents)] });
+	t.after(async () => {
+		tab.leave();
+		await web.close();
+	});
+	const ask = async (body, project = "my-files") => {
+		const got = await fetch(`${web.at}/given/${project}`, { method: "POST", body: JSON.stringify(body) });
+		return [got.status, await got.json()];
+	};
+	const none = await ask({ do: "text.caption", clip: "take" });
+	assert.deepEqual([none[0], none[1].kind], [422, "call"]);
+	assert.match(none[1].why, /^The file "take-1" has no words yet\./);
+	const words = [{ text: "It", start: 1, end: 1.2 }, { text: "works.", start: 1.2, end: 1.8 }];
+	outside.setWords("my-files", "take-1", words);
+	const [status, given] = await ask({ do: "text.caption", clip: "take" });
+	assert.deepEqual([status, given], [200, { ok: true, fields: { clip: "take", words } }]);
+	const made = tab.message("text.caption", given.fields);
+	assert.equal(made.ok, true, made.why);
+	await soon(tab.settled(), "the captions");
+	// It is the person's step: their undo takes it back.
+	assert.ok(tab.undo().seq > 0);
+	// A clip that is named as a voice gives its words too, and may have none.
+	agents.wants.add("agent", "say: words, library", "a check");
+	assert.deepEqual((await ask({ do: "agent.say", clip: "other", voice: "take" }))[1].fields.words, words);
+	assert.equal((await ask({ do: "agent.say", clip: "other", voice: "no-such" }))[1].fields.words, undefined);
+	// What is kept for the person is stored only where the package asked for it, and never forged with a call.
+	assert.deepEqual((await ask({ do: "agent.say", library: { forged: true } }))[1].fields.library, {});
+	assert.equal((await ask({ do: "agent.say", got: { library: { nods: 2 }, kept: { no: 1 } } }))[0], 200);
+	assert.deepEqual((await ask({ do: "agent.say" }))[1].fields.library, { nods: 2 });
+	assert.equal(outside.kept("my-files", "agent"), null);
+	assert.equal((await ask({ do: "media.list" }))[0], 400);
+	assert.equal((await ask({ do: "agent.say" }, "no-such"))[0], 404);
 });
