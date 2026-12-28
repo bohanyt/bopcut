@@ -47,7 +47,7 @@ pub fn ease_of(ask: std.json.DocNode) -> Option<Ease> fails { Stop } {
 
 /// Gives the way from key `i` to the next one its shape. A bounce puts six keys between them. `prefix` begins the ids
 /// of those.
-priv fn shape(mut keys: Vec<project.Keyframe>, i: u64, ease: Ease, prefix: str) {
+pub fn shape(mut keys: Vec<project.Keyframe>, i: u64, ease: Ease, prefix: str) {
     if i + 1 >= keys.len() { return }
     let from = keys[i].value.number() ?? 0.0
     let change = (keys[i + 1].value.number() ?? 0.0) - from
@@ -92,6 +92,18 @@ priv fn bounce(mut keys: Vec<project.Keyframe>, i: u64, from: f64, change: f64, 
         keys[n].right = .Some(project.Handle { dt: part.scale(1.0 / 3.0), dv: if falls { 0.0 } else { way * 2.0 / 3.0 } })
         keys[n + 1].left = .Some(project.Handle { dt: part.scale(-1.0 / 3.0), dv: if falls { way * -2.0 / 3.0 } else { 0.0 } })
     }
+}
+
+/// The curve from key `i` to the next one, as `shape` was given it.
+pub fn ease_from_keys(keys: Vec<project.Keyframe>, i: u64) -> Ease {
+    if i + 1 >= keys.len() { return .Line }
+    if keys[i].segment == Option.Some("step") { return .Hold }
+    for x in shapes_of([keys[i].clone(), keys[i + 1].clone()]) {
+        let right = x.right ?? (1.0 / 3.0, 1.0 / 3.0)
+        let left = x.left ?? (-1.0 / 3.0, -1.0 / 3.0)
+        return .Curve { x1: right.0, y1: right.1, x2: 1.0 + left.0, y2: 1.0 + left.1 }
+    }
+    .Line
 }
 
 /// The shape of the curve between two keys, without their times and values.

@@ -143,10 +143,10 @@ priv fn bake(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             let lanes = take_lanes(mut new, f)
             for lane in mut lanes {
                 lane.channel.follow = .None
-                let kind = if lane.channel.rule is .Some(rule) { rule.text("kind") ?? "" } else { continue }
-                // A jump that is played backwards comes at its other end, which no key says.
-                let is_plain = kind == "loop" && !(is_mirrored(lane.channel) && lane.channel.keys.any({ k => k.segment == Option.Some("step") }))
                 let own = lane.channel.clone()
+                let kind = if own.rule is .Some(rule) { rule.text("kind") ?? "" } else { continue }
+                // A jump that is played backwards comes at its other end, which no key says.
+                let is_plain = kind == "loop" && !(is_mirrored(own) && own.keys.any({ k => k.segment == Option.Some("step") }))
                 let keys = if is_plain { rounds_of(own, id, f.path, lane.part, old.duration)? } else {
                     let rest = f.rest.number() ?? 0.0
                     fitted_keys(id, f.path, lane.part, old.duration, p.settings.fps.grid()) { time => picture.number_at(own, time, rest, f.limits) }

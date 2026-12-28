@@ -12,7 +12,7 @@ priv const SAME: str = "Nothing changes: it is so already."
 
 /// Whose step it is. `"person":true` is for the interface: it leaves marks, and an agent's step stops at them unless
 /// it says `"over":true`.
-priv fn how_of(ask: std.json.DocNode, p: project.Project) -> timeline.How {
+pub fn how_of(ask: std.json.DocNode, p: project.Project) -> timeline.How {
     let by: timeline.By = if feature.flag(ask, "person") ?? false { .Person } else { .Agent }
     timeline.How { fps: p.settings.fps, ripple: .Off, by, over: feature.flag(ask, "over") ?? false }
 }
@@ -163,6 +163,19 @@ pub fn time_in(c: project.Clip, seconds: f64) -> tempo.Time fails { Stop } {
         fail stop("Times count from the start of the clip, and \"${c.id}\" is ${sec(c.duration)} s long. For ${sec(t)} s of the timeline send ${sec(t.sub(c.start))}.")
     }
     t.clamp(tempo.Time.ZERO, c.duration)
+}
+
+/// The settings of a message that aren't about the message itself: every name on its line but `known` and those that all
+/// messages can have.
+pub fn others_in(ask: std.json.DocNode, known: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    if !ask.is_object() { return out }
+    let fields = ask.fields()
+    while fields.next(ask) is .Some(at) {
+        let key = at.key_str()
+        if !known.contains(key) && !["v", "do", "mode", "scene", "clip", "clips", "over", "person"].contains(key) { out.push(key) }
+    }
+    out
 }
 
 /// The ids as the value of an answer: `"clip"` for one, `"clips"` for more.

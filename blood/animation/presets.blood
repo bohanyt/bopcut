@@ -123,7 +123,7 @@ pub fn drop_param(mut c: project.Clip, key: str) {
 }
 
 /// The seconds the animation of one side asks for.
-priv fn length_of(c: project.Clip, key: str, leaves: bool) -> f64 {
+pub fn length_of(c: project.Clip, key: str, leaves: bool) -> f64 {
     let name = c.params.text("animation.${key}") ?? "none"
     if name == "none" { return 0.0 }
     let i = PRESETS.find_index({ x => x.name == name && seconds_of(x, leaves) > 0.0 }) ?? return 0.0
@@ -132,7 +132,7 @@ priv fn length_of(c: project.Clip, key: str, leaves: bool) -> f64 {
 }
 
 /// The seconds both have together: the clip is whole for a moment, on one frame at least.
-priv fn room_for(duration: tempo.Time) -> f64 {
+pub fn room_for(duration: tempo.Time) -> f64 {
     let d = duration.to_seconds()
     std.f64.max(0.0, std.f64.min(d * 0.9, d - 1.0 / 24.0))
 }
