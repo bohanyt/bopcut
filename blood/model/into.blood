@@ -2,8 +2,11 @@
 /// the scene its camera and its light. From then on one camera sees them all.
 namespace model
 
-/// A text whose letters have a thickness. Alone it has a camera and a light of its own, as a model.
-priv fn is_solid(c: project.Clip) -> bool { c.content is .Text(_) && (c.params.flag("text3d.enabled") ?? false) }
+/// A text whose letters have a thickness. Alone it has a camera and a light of its own, as a model. Captions stay flat.
+priv fn is_solid(c: project.Clip) -> bool {
+    let .Text(said) = c.content else { return false }
+    said is .None && (c.params.flag("text3d.enabled") ?? false)
+}
 
 /// The model, or the text in 3D, that starts first, of those the topmost.
 priv fn lead_of(s: project.Scene, wanted: project.Clip -> bool) -> Option<str> {

@@ -39,6 +39,16 @@ test "a wet part of a model, also with keyframes alone" {
     assert said_in_space("image", "$road${goes("part.road.puddles", 0.0, 1.0)}", 60000, "part.road.wet part.road.puddles part.wall.wet")? == "part.road.wet=0.6 part.road.puddles=0.25 part.wall.wet=nothing "
 }
 
+test "a text in 3D has the settings of a model, with a brighter light, and those of its letters; a flat one and a caption have not" {
+    let wanted = "text3d.enabled text3d.depth text3d.sideColor lightIntensity ambientIntensity cameraDistance modelPlacement part.letter_2.positionY fontSize"
+    let flat = said_in_space("text", ",\"params\":{\"content\":\"ab\"}", 0, wanted)?
+    assert flat.starts_with("text3d.enabled=nothing text3d.depth=nothing ") && flat.contains(" lightIntensity=nothing ")
+    let solid = said_in_space("text", ",\"params\":{\"content\":\"ab\",\"text3d.enabled\":true,\"text3d.depth\":40}${goes("part.letter_2.positionY", 0.0, 80.0)}", 120000, wanted)?
+    assert solid == "text3d.enabled=true text3d.depth=40.0 text3d.sideColor=#8f96a8 lightIntensity=3.5 ambientIntensity=1.2 cameraDistance=3.5 modelPlacement=nothing part.letter_2.positionY=40.0 fontSize=15.0 "
+    let caption = ",\"params\":{\"content\":\"ab\",\"text3d.enabled\":true},\"caption\":{\"words\":[{\"text\":\"ab\",\"start\":0,\"end\":1}],\"approximate\":false}"
+    assert said_in_space("text", caption, 0, "text3d.enabled lightIntensity")? == "text3d.enabled=false lightIntensity=nothing "
+}
+
 test "a picture that is no model has none of a model's settings, although older projects keep them with it" {
     let picture = ",\"mediaId\":\"poster\",\"params\":{\"modelPlacement\":\"fit\",\"part.road.wet\":1,\"transform.castShadow\":true}"
     assert said_in_space("image", picture, 0, "modelPlacement part.road.wet transform.castShadow")? == "modelPlacement=nothing part.road.wet=nothing transform.castShadow=true "

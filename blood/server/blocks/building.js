@@ -211,6 +211,8 @@ function readLitematic(root, all) {
 			let value = packed[word] >>> shift;
 			if (shift + bits > 32) value |= packed[word + 1] << (32 - shift);
 			const block = palette[value & mask];
+			if (block === undefined) throw new Error(DAMAGED);
+			// Air: what another region has there stays.
 			if (!block) continue;
 			const x = low[0] - from[0] + (i % wide),
 				y = low[1] - from[1] + Math.floor(i / (wide * deep)),

@@ -13,6 +13,7 @@
 | Its parts | `part.NAME.positionX/Y/Z`, `rotationX/Y/Z`, `scale`, `visible`, and for a floor `wet` and `puddles`. A pose, an own move and a face are values and keyframes of these. NAME is the part's name in the file with spaces as `_`, without `.:/[]` | Blood; keyframes of a worked-out act come from the engine |
 | What a hand holds | `hold.HAND.object`, `positionX/Y/Z`, `strength`, `elbow`, `forearm`, `upperArm` | Blood; the bones' names come from the engine |
 | How it is drawn | `modelShading`, `modelTexture`, `toon...`, `flat...`, `modelSoftEdge`, `modelBackground...`, `sky...` | Blood |
+| A text in 3D | `text3d.enabled` on the text's clip; `text3d.depth`, `edge`, `shine`, `metal` in percent, `edgeShape` (`round`, `straight`), `sideColor`; `color` is the front. The rest as on a model, but `modelPlacement`, `modelTexture` and `modelAnimation...`; its light starts at 3.5 and 1.2. Its parts are `word_1`, `letter_1`, counted as they are read. A caption stays flat | Blood: `picture/solid.blood` has the looks and what the switch does, for the packages `model` and `text` |
 | A camera and a light of its own, for a model alone | `cameraOrbit`, `Elevation`, `Roll`, `Distance`, `Fov`, `cameraTargetX/Y/Z`; `lightX/Y/Z`, `lightColor`, `lightIntensity`, `ambient...`, `modelShadow...` | Blood |
 | A 3D scene | A compound clip whose scene has `space: "3d"` | Blood |
 | Who did what in a scene | `model.act` on the clip that shows it: the script as it was sent, with ids and seconds. `said` has the words that were a time: `[[0,"when","but why"]]` | Blood |
@@ -33,6 +34,8 @@ A setting has one value for the whole clip or keyframes: those of a model and of
 | Where a clip stands on the ground, who faces whom, where the camera stands, ready-made moves, faces, a head that turns, shots of people and things by their size | For `model.act`: `"acted"`, the keyframes of every body, `{"ann":{"part.ArmR.rotationX":[[0,0],[0.4,-80],[1,-80,"hold"]]}}`, as `sound` is handed `measured`. Without them the message changes nothing and answers `"needs":["acted"]` with the script: people as ids (also who only speaks), times as seconds, and with `lines` the `"words"` heard in the scene, `[["hello",0.4,0.8]]`. `"notes"`, a list of sentences beside `"acted"`, comes back in the answer. `"carried"` is what is in the hands then, a clip each until the next acting: `[{"name","media","start","seconds","params","acted"}]`, in seconds of the scene, `acted` in those of the clip |
 | A hit: when it lands (a picture of 30 a second, 0.5 s or more into the scene), its word and its sound | In `"acted"`: the step up and the fist before that moment, both still on it and the two pictures after, then 0.55 back for whoever is hit |
 | Where the camera stands for the shot `hand`, how it goes along, and for any shot with a part of a thing in `on` (`Tower.Door`) | `"points"`, `{"ann.HandR":[[1,-200,150,30]]}`: the second of the scene and the place in pixels, and for a part after them its width and height (a third of the thing's height without them). Without them the answer is `"needs":["points"]`, with `"of"`, `"from"` and `"until"` |
+| Which walls the camera of a shot has to stay inside, when a model stands around it as its file has it (`"placement":"file"`, over 2.4 units high and no character) | `"rooms"`, `{"hall":{"side":4.7,"back":-3.7}}`: how far to either side and back from its middle, in units of its file, and `{}` in the open. Without them `model.shot` answers `"needs":["rooms"]` (also together with `points`), with their ids as `"rooms"`, and `"from"`. They stay on the clip (`model.room`), so they are asked for once |
+| Where one stands on a part of a place, `"on":"hall.Stage"` in `model.place` and `model.add` | `"spots"`, `{"hall.Stage":[0,224,-931]}` in pixels of the scene. Without them the answer is `"needs":["spots"]`, with `"of"` and `"from"` |
 | Which movement of a hand a camera has, and how much | For the movement of a video: `"curve"`, `h1:RATE:MOMENTS:SECOND:NAME`. Without it the answer is `"needs":["curve"]`, with the video, `"start"` and `"seconds"` |
 | | Not asked for yet: what hides somebody from the camera, a camera that goes round things, and checks of how it looks |
 
@@ -53,12 +56,13 @@ Times are seconds: `"at"` from the start of the clip, over `"seconds"` (0.5; 0 f
 | `model.face` | The feeling of a face, or one eye or mouth of it, until the next change |
 | `model.look` | Turns the head to a clip or the camera |
 | `model.hold` | A hand holds another part of the model, or lets go |
-| `model.show` | A clip or a part comes or goes at a moment |
+| `model.show` | A clip or a part comes or goes at a moment, or with `"state"` a thing looks different from then on: `{"hide":["Roof"],"show":["Smoke"]}`, `{"media":"m2"}` for another model in its place, `"there"` for how its clip begins. A state is all of it: what it does not name is as at the start of the clip, except the face |
 | `model.shot` | Cuts to a camera that shows somebody, or takes the camera there |
 | `model.act` | Characters act with each other, from a script; a hit brings its word and its sound, and a thing in a hand is there as long as it is held. `"again":true` plays the kept script anew: what was timed by words goes where they are said now |
 | `model.save` | Keeps a pose, or the lights of a scene, for every project |
 | `model.forget` | Forgets one of them |
 | `model.style` | Shading, outline, background, a part that is a wet floor, and any other setting of a model by its own name |
+| `model.letters` | Gives the letters of a text a thickness, in a ready-made look or with sizes and colors of one's own, and makes them flat again. Then `model.place`, `camera`, `light`, `style`, `show`, and `pose` with `"parts"` work on it |
 | `model.read` | What stands where, or what one clip has |
 | `model.kinds` | The poses, presets, moves and settings there are |
 
@@ -108,6 +112,8 @@ Not yet: `held` on a clip that is no camera has no message here; the settings ar
 | Faces hold until the next change; stickers with their pupils; one that always smiles | `face_tests` "a face stays", "a face for some seconds", "a face of stickers" |
 | Holding and letting go | `face_tests` "a hand takes hold" |
 | Things that come with a pop: 0.3, 1.18, 1 at 0, 0.08, 0.18 s | `face_tests` "things come and go" |
+| A thing that looks different from a moment on: what a look shows was not there before, the next look takes its place, another model stands where it stood | `state_tests` |
+| A place of one's own: the camera stays inside its walls, goes round to the open side or nearer; a part of it seen from inside; standing on a part | `room_tests` |
 | Shots by name, never under the ground; one camera through several shots, there on the moment | `shot_tests` |
 | A jolt at the start of a shot | `shot_tests` "a shot begins with a jolt" |
 | Near a hand: along with it, still when it stands still, not down with it; between two hands | `shot_tests` "the shot of a hand", "what one hands the other" |
@@ -120,6 +126,7 @@ Not yet: `held` on a clip that is no camera has no message here; the settings ar
 | A thing in a hand is a clip until the next acting | `act_tests` "a thing in a hand", "what is carried" |
 | Poses and lights of one's own | `act_tests` "a saved pose" |
 | The tab "3D": what it shows for each kind of clip, and each press | `panel_tests` |
+| A text in 3D: its first look, its own camera and light, its parts, the tab | `letters_tests` |
 | Refusals name the right form, and nothing stops the module | the tests "refusals of ...", `scene_tests` "no message stops the module" |
 | The guides | `guide_tests` runs each of their lines |
 
