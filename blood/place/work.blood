@@ -1,0 +1,261 @@
+/// The clips a message is about, and the step it becomes.
+namespace place
+
+/// What a message works on. `s` is the scene with only the clips it needs: those of the message and all they follow.
+/// Without `at` a clip changes as a whole, with all its keys, counted at its start.
+priv struct Work {
+    s: project.Scene
+    canvas: project.Size
+    ids: Vec<str>
+    at: Option<tempo.Time>
+    bodies: Vec<Known>
+}
+
+/// The clips of "clip" or "clips", none of them locked and all of them in the picture.
+priv fn work_of(ask: std.json.DocNode, p: project.Project) -> Work fails { animation.Stop } {
+    let s = scene_in(ask, p)?
+    let ids = animation.free_clips(ask, s)?
+    work_on(ask, p, s, ids, [])?
+}
+
+/// The same for these clips. `beside` are others that count, but don't change.
+priv fn work_on(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>, beside: Vec<str>) -> Work fails { animation.Stop } {
+    let all = ids.clone()
+    all.append_move(beside.clone())
+    let canvas = s.canvas ?? p.settings.canvas
+    let bodies: Vec<Known> = []
+    for id in all {
+        let c = s.clip(id) ?? continue
+        animation.need_shown(c)?
+        if body_of(ask, p, canvas, c)? is .Some(body) { bodies.push(Known { id: id.clone(), body }) }
+    }
+    Work { s: few(s, all), canvas, ids: ids.clone(), at: moment_in(ask, "at")?, bodies }
+}
+
+priv fn scene_in(ask: std.json.DocNode, p: project.Project) -> view project.Scene from { p } fails { animation.Stop } {
+    feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+}
+
+/// The scene with only these clips and all they follow, on one track.
+priv fn few(s: project.Scene, ids: Vec<str>) -> project.Scene {
+    let clips: Vec<project.Clip> = []
+    let open = ids.clone()
+    while open.try_pop() is .Some(id) {
+        if clips.any({ c => c.id == id }) { continue }
+        let c = s.clip(id) ?? continue
+        clips.push(c.to_owned())
+        if c.links.attached is .Some(a) { open.append_move(a.to.clone()) }
+    }
+    project.Scene { id: s.id.clone(), space: s.space.clone(), canvas: s.canvas, tracks: project.Tracks { main: project.Track { id: "few", kind: .Video, clips: move clips } } }
+}
+
+/// A time of the timeline, in seconds. None when it isn't sent.
+priv fn moment_in(ask: std.json.DocNode, key: str) -> Option<tempo.Time> fails { animation.Stop } {
+    if animation.number_in(ask, key, 0.0, 1000000.0)? is .Some(x) { .Some(tempo.Time.seconds(x)) } else { .None }
+}
+
+/// The clip `i` of the message.
+priv fn nth_clip(w: Work, i: u64) -> project.Clip { known_clip(w, w.ids[i]) }
+
+/// A copy of a clip that `work_on` was given.
+priv fn known_clip(w: Work, id: str) -> project.Clip {
+    if w.s.clip(id) is .Some(c) { c.to_owned() } else { project.Clip { id: id.clone(), content: .Text(.None) } }
+}
+
+/// When a clip is measured.
+priv fn time_for(w: Work, c: project.Clip) -> tempo.Time { w.at ?? c.start }
+
+/// Where a clip is seen, by its settings: without what it sways or wiggles by itself.
+priv fn place_now(w: Work, c: project.Clip) -> picture.Place { timeline.seen_at(w.s, timeline.stilled(c), time_for(w, c)) }
+
+priv fn body_for(w: Work, id: str) -> Option<Body> {
+    for known in w.bodies { if known.id == id { return .Some(known.body) } }
+    .None
+}
+
+/// What a clip shows, or what to send when its size isn't known here.
+priv fn need_body(w: Work, c: project.Clip) -> Body fails { animation.Stop } {
+    body_for(w, c.id) ?? fail animation.stop(match c.content {
+        .Video(media) => no_size(media, "[1920,1080]", "the pixels of its file"),
+        .Image(media) => no_size(media, "[1200,800]", "the pixels of its file"),
+        _ => no_size(c.id, "[640,120]", "its width and height in the frame at scale 1"),
+    })
+}
+
+priv fn no_size(id: str, sample: str, what: str) -> str {
+    "The size of \"${id}\" is not known here. Send \"sizes\":{\"${id}\":${sample}} with ${what}."
+}
+
+priv fn need_flat(w: Work, instead: str) fails { animation.Stop } {
+    if w.s.is_3d() { fail animation.stop("In a 3D scene the frame is what the camera sees. ${instead}") }
+}
+
+/// A clip and where it has to be seen.
+priv struct Goal { clip: str, to: picture.Place }
+
+/// The clips at their new places. One that follows another of them is set after that one, so that both are where
+/// they should be.
+priv fn seated(w: Work, goals: Vec<Goal>) -> Vec<project.Clip> fails { animation.Stop } {
+    let s = w.s.clone()
+    let out: Vec<project.Clip> = []
+    let left: Vec<str> = [g.clip.clone() for g in goals]
+    while !left.is_empty() {
+        let next: u64 = 0
+        for i in 0..left.len() {
+            let waits = left.any({ other => other != left[i] && is_led_by(s, left[i], other) })
+            if !waits {
+                next = i
+                break
+            }
+        }
+        let id = left.try_remove(next) ?? break
+        for g in goals {
+            if g.clip != id { continue }
+            let old = s.clip(id) ?? continue
+            let c = old.to_owned()
+            let time = time_for(w, c)
+            let still = timeline.stilled(c)
+            timeline.set_own_place(mut c, s.is_3d(), time, w.at.is_none(), timeline.own_at(s, still, time), timeline.own_for(s, still, time, g.to))
+            need_own_way(old.to_owned(), c)?
+            for i in 0..s.tracks.main.clips.len() { if s.tracks.main.clips[i].id == id { s.tracks.main.clips[i] = c.clone() } }
+            out.push(move c)
+        }
+    }
+    out
+}
+
+/// Whether `clip` goes with `other`, also by way of others.
+priv fn is_led_by(s: project.Scene, clip: str, other: str) -> bool {
+    let met: Vec<str> = []
+    let open: Vec<str> = [clip.clone()]
+    while open.try_pop() is .Some(id) {
+        if met.contains(id) { continue }
+        met.push(id.clone())
+        let c = s.clip(id) ?? continue
+        let .Some(a) = c.links.attached else { continue }
+        if a.to.contains(other) { return true }
+        open.append_move(a.to.clone())
+    }
+    false
+}
+
+/// A setting that goes as that of another clip has no value of its own to change.
+priv fn need_own_way(old: project.Clip, new: project.Clip) fails { animation.Stop } {
+    for a in old.animations {
+        let .One(channel) = a.channels else { continue }
+        if channel.follow.is_none() { continue }
+        let same_value = old.params.number(a.path) == new.params.number(a.path)
+        let same_keys = new.animations.any({ x => x.path == a.path && x.channels is .One(now) && now == channel })
+        if same_value && same_keys { continue }
+        let name = std.text.strip_prefix(a.path, "transform.") ?? a.path.clone()
+        fail animation.stop("\"${name}\" of \"${old.id}\" goes as that of another clip. Send animation.stop {\"clip\":\"${old.id}\",\"set\":\"${a.path}\"} first.")
+    }
+}
+
+/// The edits that make clips of the scene into these.
+priv fn changes(w: Work, new: Vec<project.Clip>) -> Vec<project.Edit> {
+    let edits = timeline.edits_to(w.s, new.clone())
+    for c in new {
+        let old = w.s.clip(c.id) ?? continue
+        let more: Vec<project.Edit> = []
+        animation.add_changes(mut more, w.s.id, old, c)
+        // `edits_to` has the settings and keys. What it doesn't look at are effects and masks.
+        for e in more { if is_extra(e) { edits.push(e.clone()) } }
+    }
+    edits
+}
+
+priv fn is_extra(e: project.Edit) -> bool {
+    let .In { edit: .SetClip { change, .. }, .. } = e else { return false }
+    match change {
+        .Effect(_) => true,
+        .Mask(_) => true,
+        _ => false,
+    }
+}
+
+/// The step that makes the clips into these, with where they are then as its answer.
+priv fn placed_step(ask: std.json.DocNode, p: project.Project, w: Work, label: str, new: Vec<project.Clip>, v: feature.Values) -> feature.Reply fails { animation.Stop } {
+    let all = v.clone()
+    put_places(mut all, w, new)
+    animation.step(ask, p, label, changes(w, new), all)?
+}
+
+/// Puts where the clips are into the answer: "placed" is a list with one entry for each.
+priv fn put_places(mut v: feature.Values, w: Work, new: Vec<project.Clip>) {
+    animation.put_clips(mut v, w.ids)
+    let s = with_clips(w.s, new)
+    let list: Vec<str> = []
+    for id in w.ids { if s.clip(id) is .Some(c) { list.push(place_said(w, s, c)) } }
+    v.json("placed", "[${std.text.join(list, ",")}]")
+}
+
+priv fn with_clips(s: project.Scene, new: Vec<project.Clip>) -> project.Scene {
+    let out = s.clone()
+    for i in 0..out.tracks.main.clips.len() {
+        for c in new { if c.id == out.tracks.main.clips[i].id { out.tracks.main.clips[i] = c.clone() } }
+    }
+    out
+}
+
+/// One clip: its middle from that of the frame, its size and turn, and its box as shares of the frame.
+priv fn place_said(w: Work, s: project.Scene, c: view project.Clip) -> str {
+    let own = c.to_owned()
+    let at = timeline.seen_at(s, timeline.stilled(own), time_for(w, own))
+    let v = feature.Values.new()
+    v.text("clip", c.id)
+    v.number("x", at.x)
+    v.number("y", at.y)
+    if s.is_3d() { v.number("z", at.z) }
+    v.number("turn", at.turn)
+    if s.is_3d() {
+        v.number("turnX", at.turn_x)
+        v.number("turnY", at.turn_y)
+    }
+    v.number("scaleX", at.scale_x)
+    v.number("scaleY", at.scale_y)
+    if body_for(w, c.id) is .Some(body) {
+        v.number("width", body.width * abs(at.scale_x))
+        v.number("height", body.height * abs(at.scale_y))
+        if !s.is_3d() {
+            let b = bounds_of(at, body)
+            let shares: Vec<str> = [animation.num(b.left / w.canvas.width + 0.5), animation.num(b.top / w.canvas.height + 0.5), animation.num(b.right / w.canvas.width + 0.5), animation.num(b.bottom / w.canvas.height + 0.5)]
+            v.json("box", "[${std.text.join(shares, ",")}]")
+        }
+    }
+    v.done()
+}
+
+/// Two numbers under `key`, as [x, y] or {"x":0.5,"y":0.5}. None when it isn't sent.
+priv fn pair_in(ask: std.json.DocNode, key: str) -> Option<(f64, f64)> fails { animation.Stop } {
+    let at = ask.get(key) ?? return .None
+    if at.is_null() { return .None }
+    .Some(pair_of(at) ?? fail animation.stop("\"${key}\" is two numbers, as [0.5,0.5]."))
+}
+
+priv fn pair_of(at: std.json.DocNode) -> Option<(f64, f64)> {
+    if at.is_array() {
+        if at.len() != 2 { return .None }
+        return .Some((at.at(0)?.as_f64()?, at.at(1)?.as_f64()?))
+    }
+    if !at.is_object() { return .None }
+    .Some((at.get("x")?.as_f64()?, at.get("y")?.as_f64()?))
+}
+
+/// One of `names` under `key`, or None when it isn't sent.
+priv fn word_in(ask: std.json.DocNode, key: str, names: Vec<str>) -> Option<str> fails { animation.Stop } {
+    if !feature.has(ask, key) { return .None }
+    let wanted = "\"${key}\" is one of: ${std.text.join(names, ", ")}."
+    let read = feature.text(ask, key) catch { _wrong => fail animation.stop(wanted) }
+    let word = read ?? fail animation.stop(wanted)
+    if !names.contains(word) { fail animation.stop(wanted) }
+    .Some(word)
+}
+
+/// Refuses a name that the message doesn't have, so that a wrong guess is not lost in silence.
+priv fn need_names(ask: std.json.DocNode, known: Vec<str>) fails { animation.Stop } {
+    let all = known.clone()
+    for x in ["at", "sizes", "areas", "files"] { all.push(x.clone()) }
+    let odd = animation.others_in(ask, all)
+    if !odd.is_empty() { fail animation.stop("There is no \"${odd[0]}\" here. Send one of: ${std.text.join(known, ", ")}.") }
+}

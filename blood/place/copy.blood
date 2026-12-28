@@ -1,0 +1,114 @@
+/// Giving clips the settings of another one.
+namespace place
+
+/// Copies what was changed on a clip from what is usual, but never its words or the picture of an icon. A setting that
+/// has keyframes on the other clip keeps them.
+priv fn copy(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["to", "what"])?
+    let s = scene_in(ask, p)?
+    let from = animation.clips_of(ask, s)?
+    if from.len() != 1 { fail animation.stop("Settings come from one \"clip\", and go \"to\" one or several.") }
+    if !feature.has(ask, "to") { fail animation.stop("Send \"to\" with the clips that get the settings, as {\"clip\":\"a1\",\"to\":[\"b1\",\"b2\"]}.") }
+    let to = animation.clips_under(ask, s, "to")?
+    animation.need_unlocked(s, to)?
+    let what = word_in(ask, "what", ["all", "place", "effects"])? ?? "all"
+    let source = s.clip(from[0]) ?? fail animation.stop(animation.NO_SCENE)
+    let given = if what == "effects" { project.Params.new() } else { changed_settings(source.to_owned(), what == "place") }
+    let edits: Vec<project.Edit> = []
+    let skipped: Vec<str> = []
+    let keyed: Vec<str> = []
+    let reached: Vec<str> = []
+    for id in to {
+        if id == source.id { continue }
+        let old = s.clip(id) ?? continue
+        if !is_alike(source.to_owned(), old.to_owned()) && (what != "place" || !animation.is_shown(old) || !animation.is_shown(source)) {
+            skipped.push(id.clone())
+            continue
+        }
+        let new = old.to_owned()
+        for x in given.entries_view() {
+            if old.animations.any({ a => a.path == x.key }) {
+                keyed.push("${id} ${x.key}")
+                continue
+            }
+            new.params.set(x.key, x.value.clone())
+        }
+        if what != "place" { copy_effects(source.to_owned(), mut new) }
+        animation.add_changes(mut edits, s.id, old, new)
+        reached.push(id.clone())
+    }
+    if reached.is_empty() { fail animation.stop("Settings go to clips of the same kind only, and \"${source.id}\" is a ${source.content.kind()}. Send \"what\":\"place\" for place, size and turn alone.") }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, reached)
+    if !skipped.is_empty() { v.json("skipped", list_of(skipped)) }
+    if !keyed.is_empty() { v.json("keptKeys", list_of(keyed)) }
+    animation.step(ask, p, "Paste settings", move edits, v)?
+}
+
+priv fn list_of(items: Vec<str>) -> str { "[${std.text.join([feature.quoted(x) for x in items], ",")}]" }
+
+/// The same kind of clip, and for a shape or an effect layer the same one.
+priv fn is_alike(a: project.Clip, b: project.Clip) -> bool {
+    if a.content.kind() != b.content.kind() { return false }
+    match a.content {
+        .Graphic(one) => b.content is .Graphic(two) && one == two,
+        .Effect(one) => b.content is .Effect(two) && one == two,
+        _ => true,
+    }
+}
+
+/// The settings that aren't as usual.
+priv fn changed_settings(c: project.Clip, only_place: bool) -> project.Params {
+    let usual = project.Params.new()
+    let owner: Option<picture.Owner> = match c.content { .Text(_) => .Some(.Text), .Graphic(_) => .Some(.Graphic), .Effect(_) => .Some(.Effect), _ => .None }
+    let name = match c.content { .Graphic(kind) => kind.clone(), .Effect(kind) => kind.clone(), _ => "" }
+    if owner is .Some(own) { picture.each_setting(own, name) { x => usual.set(x.key, x.rest.clone()) } }
+    let own_words: Vec<str> = ["content", "iconName", "svg", "caption.name"]
+    let out = project.Params.new()
+    for x in c.params.entries_view() {
+        if own_words.contains(x.key) || x.key.starts_with("place.") { continue }
+        if only_place && !x.key.starts_with("transform.") { continue }
+        let rest: Option<project.Value> = if usual.get_view(x.key) is .Some(set) { .Some(set.to_owned()) } else { usual_of(x.key) }
+        if rest is .Some(was) && was == x.value { continue }
+        out.set(x.key, x.value.clone())
+    }
+    out
+}
+
+/// What the settings are that every clip has.
+priv fn usual_of(key: str) -> Option<project.Value> {
+    match key {
+        "transform.scaleX" | "transform.scaleY" | "opacity" => .Some(.Number(1.0)),
+        "transform.positionX" | "transform.positionY" | "transform.positionZ" | "transform.rotate" | "transform.rotateX" | "transform.rotateY" | "volume" | "fadeIn" | "fadeOut" | "box.shape" => .Some(.Number(0.0)),
+        "blendMode" => .Some(.Text("normal")),
+        "box.fit" => .Some(.Text("contain")),
+        _ => .None,
+    }
+}
+
+/// The second blur of one clip gives its settings to the second blur of the other. What that one doesn't have comes in
+/// after its own.
+priv fn copy_effects(from: project.Clip, mut to: project.Clip) {
+    for i in 0..from.effects.len() {
+        let e = from.effects[i]
+        let nth: u64 = 0
+        for before in 0..i { if from.effects[before].kind == e.kind { nth += 1 } }
+        let there: Option<u64> = .None
+        for k in 0..to.effects.len() {
+            if to.effects[k].kind != e.kind { continue }
+            if nth == 0 {
+                there = .Some(k)
+                break
+            }
+            nth -= 1
+        }
+        if there is .Some(k) {
+            to.effects[k].enabled = e.enabled
+            to.effects[k].params = e.params.clone()
+        } else {
+            let new = e.clone()
+            new.id = animation.new_effect_id(to, e.kind)
+            to.effects.push(move new)
+        }
+    }
+}

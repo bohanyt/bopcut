@@ -91,10 +91,10 @@ priv fn said(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
     if to < from { return feature.refuses("\"to\" is before \"from\". Send seconds of the file, as \"from\":10,\"to\":40.") }
     let lines: Vec<str> = []
     let line = ""
-    let start = 0.0
-    let end = 0.0
+    let start: f64 = 0.0
+    let end: f64 = 0.0
     let count: u64 = 0
-    let next = -1.0
+    let next: f64 = -1.0
     for w in words {
         if w.end < from || w.start > to { continue }
         if count > 0 && (w.start - end > 0.7 || count >= 14 || ends_sentence(line)) {

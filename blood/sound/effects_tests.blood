@@ -1,0 +1,182 @@
+/// The effects: adding, changing, order, styles, whole tracks.
+namespace sound
+
+/// Where a new effect lands in a stored order.
+priv fn placed(chain: str, id: str) -> str {
+    let p = project.Params.new()
+    p.set("audioChain", .Text(chain.clone()))
+    let out = chain_of(p)
+    place_in(mut out, id)
+    std.text.join(out, ",")
+}
+
+test "a new effect goes after the last one it usually comes after" {
+    assert placed("fx,eq", "comp") == "fx,eq,comp"
+    assert placed("fx,comp", "limit") == "fx,comp,limit"
+    assert placed("comp,eq", "gate") == "gate,comp,eq"
+    assert placed("fx,comp", "deess") == "fx,comp,deess"
+    assert placed("fx", "eq") == "eq,fx"
+    assert placed("eq,fx", "comp") == "eq,comp,fx"
+}
+
+test "an order from a file is read without strangers and repeats, and without one the usual order counts" {
+    let p = project.Params.new()
+    assert chain_of(p).is_empty()
+    p.set("compOn", .Flag(false))
+    p.set("eqLowDb", .Number(3.0))
+    p.set("audioEffect", .Text("none"))
+    assert std.text.join(chain_of(p), ",") == "eq,comp"
+    p.set("audioChain", .Text("rev, comp,nothing,comp"))
+    // The equalizer is at work, so it is there although the list forgot it. The switched-off one stays in its place.
+    assert std.text.join(chain_of(p), ",") == "eq,rev,comp"
+    p.set("eqBypass", .Flag(true))
+    assert std.text.join(chain_of(p), ",") == "rev,comp"
+}
+
+test "an effect is added with all its settings, changed by name, switched off and taken out, and undo gives the bytes of before" {
+    let c = talk()
+    let before = project.save(c.project)
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"reverb","mix":30}"#) == r#"ok {"clip":"a","effects":"reverb"}"#
+    assert settings(c.project, "a", "") == "revType room, revMix 30, revDecay 1, revSize 50, revTone 0, revPreDelay 10, revOn true, audioChain rev"
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"Compressor","style":"podcast"}"#) == r#"ok {"clip":"a","effects":"compressor, reverb"}"#
+    assert settings(c.project, "a", "comp") == "compStyle clean, compAll false, compThreshold -20, compRatio 3, compAttack 5, compRelease 100, compKnee 6, compMakeup 5, compAutoMakeup false, compOn true"
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"comp","threshold":-24.04}"#) == r#"ok {"clip":"a","effects":"compressor, reverb"}"#
+    assert settings(c.project, "a", "compT") == "compThreshold -24"
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"compressor","on":false}"#) == r#"ok {"clip":"a","effects":"compressor (off), reverb"}"#
+    // A change leaves it off, and naming it alone switches it on again.
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"compressor","ratio":2}"#) == r#"ok {"clip":"a","effects":"compressor (off), reverb"}"#
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"compressor"}"#) == r#"ok {"clip":"a","effects":"compressor, reverb"}"#
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"compressor","remove":true}"#) == r#"ok {"clip":"a","effects":"reverb"}"#
+    assert settings(c.project, "a", "comp") == "" && settings(c.project, "a", "audioChain") == "audioChain rev"
+    assert send(mut c, "clear", r#"{"clip":"a"}"#) == r#"ok {"clip":"a","effects":"plain"}"#
+    assert settings(c.project, "a", "") == ""
+    for i in 0..8 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}
+
+test "a voice is changed by its kind, and an equalizer cuts where it is told" {
+    let c = talk()
+    assert send(mut c, "effect", r#"{"clips":["a","b"],"effect":"robot"}"#) == r#"ok {"clips":["a","b"]}"#
+    assert settings(c.project, "b", "") == "audioEffect robot, audioEffectAmount 50, audioEffectOff false, audioChain fx"
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"voice","amount":80,"kind":"Radio"}"#) == r#"ok {"clip":"a","effects":"radio"}"#
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"equalizer","lowCutHz":120,"lowCutSlope":24}"#) == r#"ok {"clip":"a","effects":"equalizer, radio"}"#
+    assert settings(c.project, "a", "eqLowCut") == "eqLowCut true, eqLowCutHz 120, eqLowCutSlope 24"
+    // A style names all of the effect.
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"eq","style":"clear voice"}"#) == r#"ok {"clip":"a","effects":"equalizer, radio"}"#
+    assert settings(c.project, "a", "eqLowCut") == "eqLowCut true, eqLowCutHz 80, eqLowCutSlope 24"
+    assert settings(c.project, "a", "eqMid1") == "eqMid1Hz 300, eqMid1Db -3, eqMid1Q 1" && settings(c.project, "a", "eqMid3Db") == "eqMid3Db 3"
+}
+
+test "the order can be changed, and an odd one is said" {
+    let c = talk()
+    for name in ["gate", "equalizer", "reverb"] { let _ = send(mut c, "effect", "{\"clip\":\"a\",\"effect\":\"${name}\"}") }
+    assert send(mut c, "order", r#"{"clip":"a","order":["reverb"]}"#) == r#"ok {"clip":"a","effects":"reverb, gate, equalizer","note":"The reverb comes before the gate. Usually it is the other way round: sound.order changes it."}"#
+    assert send(mut c, "order", r#"{"clip":"a","order":["reverb"]}"#) == SAME
+    assert send(mut c, "order", r#"{"clip":"a","order":["limiter"]}"#) == "There is no limiter here. It has: reverb, gate, equalizer."
+}
+
+/// What is odd about an order, with an echo in it.
+priv fn odd(chain: str, kind: str) -> str {
+    let p = project.Params.new()
+    p.set("audioChain", .Text(chain.clone()))
+    p.set("audioEffect", .Text(kind.clone()))
+    if odd_order(p) is .Some(x) { "${x.first} ${x.then}" } else { "" }
+}
+
+test "which orders are odd" {
+    assert odd("gate,eq,comp,sat,deess,fx,rev,limit", "echo") == ""
+    assert odd("comp,gate,fx", "robot") == "comp gate" && odd("comp,eq,fx", "robot") == "comp eq"
+    assert odd("fx,comp", "echo") == "fx comp" && odd("fx,comp", "muffled") == ""
+    assert odd("rev,comp,fx", "robot") == "rev comp" && odd("rev,gate,fx", "robot") == "rev gate"
+    assert odd("limit,sat,fx", "robot") == "limit sat" && odd("limit,gate,deess", "none") == "" && odd("deess,comp", "none") == ""
+}
+
+test "a whole track goes through effects of its own" {
+    let c = talk()
+    assert send(mut c, "effect", r#"{"track":"Music","effect":"limiter","ceiling":-3}"#) == r#"ok {"track":"music","effects":"limiter"}"#
+    let fx = c.project.scenes[0].tracks.audio[0].audio_fx.clone() ?? project.Params.new()
+    assert params_line(fx, "") == "limitCeiling -3, limitRelease 50, limitOn true, audioChain limit"
+    assert send(mut c, "clear", r#"{"track":"music"}"#) == r#"ok {"track":"music","effects":"plain"}"#
+    assert c.project.scenes[0].tracks.audio[0].audio_fx.is_none()
+    assert send(mut c, "clear", r#"{"track":"music"}"#) == SAME
+    assert send(mut c, "effect", r#"{"track":"Voice","effect":"limiter"}"#) == "There is no track \"Voice\". Send one of: main, music (Music)."
+    c.project.scenes[0].tracks.main.name = "Music"
+    assert send(mut c, "effect", r#"{"track":"Music","effect":"limiter"}"#) == "Several tracks are called \"Music\". Send the id, one of: main, music."
+    c.project.scenes[0].tracks.audio[0].locked = true
+    assert send(mut c, "effect", r#"{"track":"music","effect":"limiter"}"#) == "The track \"music\" is locked, and only a person unlocks it. Leave it as it is."
+}
+
+test "copying gives the other clips of the track the effects in place of their own, and nothing else" {
+    let c = talk()
+    let _ = send(mut c, "effect", r#"{"clip":"a","effect":"gate"}"#)
+    let _ = send(mut c, "set", r#"{"clip":"a","volume":-9,"pitch":3}"#)
+    let _ = send(mut c, "effect", r#"{"clip":"b","effect":"echo"}"#)
+    let _ = send(mut c, "set", r#"{"clip":"b","volume":2}"#)
+    assert send(mut c, "copy", r#"{"from":"a"}"#) == r#"ok {"clip":"b","effects":"gate"}"#
+    assert settings(c.project, "b", "") == "audioChain gate, volume 2, gateThreshold -45, gateReduction -24, gateAttack 1, gateHold 60, gateRelease 150, gateOn true"
+    assert send(mut c, "copy", r#"{"from":"song"}"#) == "\"song\" is the only clip with sound on its track. Send \"clips\" with the ids of others."
+}
+
+test "the kinds are listed a line each, and one with its settings" {
+    let c = talk()
+    let all = send(mut c, "kinds", "{}")
+    assert std.text.split(all, "\n").len() == 10 && all.contains("\nreverb: the room around the sound. Styles: small room, bathroom, vocal plate, concert hall, cathedral\n")
+    let one = send(mut c, "kinds", r#"{"effect":"limit"}"#)
+    assert one == "{\"effect\":\"limiter\"}\nlimiter: nothing gets louder than the ceiling\nceiling: a number from -24 to 0, -1 when not sent. dB, the loudest it gets\nrelease: a number from 1 to 1000, 50 when not sent. ms until it lets go"
+    // Every style names settings its effect has.
+    for id in USUAL {
+        let e = effect_of(id)
+        for s in e.styles { for x in s.sets { assert knob_named(e, x.knob) is .Some(_) } }
+    }
+}
+
+test "a refusal is one line that says what to send instead" {
+    let c = talk()
+    assert send(mut c, "effect", r#"{"clip":"a"}"#).starts_with("\"effect\" is missing. Send one of: gate, equalizer, compressor, saturation, de-esser, voice, reverb, limiter.")
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"flanger"}"#) == "There is no effect \"flanger\". Send one of: gate, equalizer, compressor, saturation, de-esser, voice, reverb, limiter."
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"reverb","wet":3}"#) == "The reverb has no setting \"wet\". It has: kind, mix, decay, size, tone, preDelay."
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"reverb","mix":130}"#) == "\"mix\" is a number from 0 to 100."
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"reverb","kind":"cave"}"#) == "\"kind\" is one of room, hall, plate."
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"reverb","style":"cave"}"#) == "The reverb has no style \"cave\". Send one of: small room, bathroom, vocal plate, concert hall, cathedral."
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"voice"}"#) == "Send \"kind\": muffled, echo, radio or robot."
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"gate","on":false}"#) == "There is no gate to switch off here."
+    assert send(mut c, "effect", r#"{"effect":"gate"}"#) == "\"clip\" is missing. Send the id of a clip, or \"clips\" with several or \"all\". Clips with sound: a, b, song."
+    assert send(mut c, "effect", r#"{"clip":"zz","effect":"gate"}"#) == "There is no clip \"zz\". Clips with sound: a, b, song."
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"gate","scene":"none"}"#) == NO_SCENE
+    c.project.scenes[0].tracks.main.clips[1].content = .Compound { scene: "x", angle: .None }
+    assert send(mut c, "effect", r#"{"clip":"b","effect":"gate"}"#).starts_with("\"b\" is a compound clip, which has only a volume.")
+    assert send(mut c, "fly", "{}") == "unknown"
+}
+
+test "a field of the wrong kind is refused by its name, and one in quotes counts" {
+    let c = talk()
+    assert send(mut c, "cut_to_beats", r#"{"ripple":"no"}"#) == "\"ripple\" is true or false, as \"ripple\":true."
+    assert send(mut c, "mute", r#"{"clip":"a","on":0}"#) == "\"on\" is true or false, as \"on\":true."
+    assert send(mut c, "set", r#"{"clip":"a","volume":-3,"over":"yes"}"#) == "\"over\" is true or false, as \"over\":true."
+    assert send(mut c, "set", r#"{"clip":"a","volume":-3,"by":["person"]}"#) == "\"by\" is a text in quotes, as \"by\":\"a1\"."
+    assert send(mut c, "set", r#"{"clip":"a","volume":"loud"}"#).starts_with("\"volume\" is a number from -60 to 20 dB")
+    assert send(mut c, "set", r#"{"clips":[1],"volume":-3}"#) == "\"clips\" is a list of texts, as \"clips\":[\"a1\",\"a2\"]."
+    assert send(mut c, "effect", r#"{"clip":"a","effect":true}"#) == "\"effect\" is a text in quotes, as \"effect\":\"a1\"."
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"reverb","mix":"wet"}"#) == "\"mix\" is a number from 0 to 100."
+    assert send(mut c, "beats", r#"{"clip":"song","at":[1,2],"hidden":"no"}"#) == "\"hidden\" is true or false, as \"hidden\":true."
+    assert send(mut c, "normalize", r#"{"measured":{"a":"soft"}}"#).starts_with("\"measured\" is the loudness of each clip")
+    assert send(mut c, "normalize", r#"{"measured":{"a":-20},"to":true}"#).starts_with("\"to\" is \"voice\"")
+    assert settings(c.project, "a", "") == ""
+    // Small models write numbers and switches in quotes, and null for what they don't mean.
+    assert send(mut c, "set", r#"{"clips":"a,b","volume":"-3.5","muted":"false","pitch":null}"#) == r#"ok {"clips":["a","b"]}"#
+    assert settings(c.project, "b", "") == "volume -3.5"
+    assert send(mut c, "effect", r#"{"clip":"a","effect":"reverb","mix":"40","size":null}"#).starts_with("ok ") && settings(c.project, "a", "revMix") == "revMix 40"
+    assert send(mut c, "normalize", r#"{"clip":"b","measured":{"b":"-20"},"to":"-18"}"#).starts_with("ok ") && settings(c.project, "b", "volume") == "volume -1.5"
+}
+
+test "a locked clip stays, and what a person set stays unless the message says over" {
+    let c = talk()
+    c.project.scenes[0].tracks.main.clips[1].locked = true
+    assert send(mut c, "effect", r#"{"clips":"all","effect":"gate"}"#) == r#"ok {"clips":["a","song"],"locked":["b"]}"#
+    assert send(mut c, "effect", r#"{"clip":"b","effect":"gate"}"#) == "Locked: b. Only a person unlocks a clip or its track. Leave it as it is."
+    c.project.scenes[0].tracks.main.clips[0].agent_id = .Some("a")
+    assert send(mut c, "set", r#"{"clip":"a","volume":-4,"by":"person"}"#) == r#"ok {"clip":"a"}"#
+    assert (c.project.scenes[0].tracks.main.clips[0].human_fields.clone() ?? []) == ["params.volume"]
+    assert send(mut c, "set", r#"{"clip":"a","volume":-8}"#) == "A person set volume on the clip \"a\". Send the same with \"over\":true to change it anyway."
+    assert send(mut c, "set", r#"{"clip":"a","volume":-8,"over":true}"#) == r#"ok {"clip":"a"}"#
+}

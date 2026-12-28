@@ -1,0 +1,94 @@
+/// The messages "place.NAME". Each works on one "clip" or on a list of "clips", all of them or none, as one step.
+/// Places are canvas pixels from the middle of the frame, x to the right and y down; "at" is a second of the timeline.
+/// `README.md` has them all.
+namespace place
+
+pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    let _ = body.len()
+    answer(name, ask, p) catch { why => feature.refuses(why.why) }
+}
+
+priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    match name {
+        "kinds" => kinds(),
+        "read" => read(ask, p)?,
+        "set" => set_place(ask, p)?,
+        "reset" => reset(ask, p)?,
+        "crop" => crop(ask, p)?,
+        "align" => align(ask, p)?,
+        "spread" => spread(ask, p)?,
+        "fit" => fit(ask, p)?,
+        "fill" => fill(ask, p)?,
+        "mirror" => mirror(ask, p)?,
+        "order" => order(ask, p)?,
+        "put" => put(ask, p)?,
+        "copy" => copy(ask, p)?,
+        "drag" => drag(ask, p)?,
+        "resize" => resize(ask, p)?,
+        "turn" => turn(ask, p)?,
+        "attach" => attach(ask, p)?,
+        "detach" => detach(ask, p)?,
+        "follow" => follow(ask, p)?,
+        "reverse" => reverse(ask, p)?,
+        "stabilize" => stabilize(ask, p)?,
+        "wanted" => wanted(ask, p)?,
+        "made" => made(ask, p)?,
+        _ => .Unknown,
+    }
+}
+
+priv const LINES: [str; 20] = [
+    r#"read {"clip":"a1"}: where it is, its size, turn and layer; without a clip, all that shows at "at""#,
+    r#"set {"clip":"a1","x":0,"y":-300,"scale":0.5,"turn":10}: also "dx", "dy", "times", "turnBy" from where it is, and "width" or "height" in pixels or as a share of the frame"#,
+    r#"align {"clip":"a1","to":"bottom","within":"safe","margin":40}: left, right, top, bottom, center, center-x, center-y; "within" is frame, safe or clips"#,
+    r#"spread {"clips":["a1","b1","c1"],"way":"across"}: the same room between them; "gap" says how much"#,
+    r#"fit {"clip":"a1"}: all of it in the frame; fill {"clip":"a1","point":[0.7,0.4]}: over the whole frame, with that point of its picture near the middle"#,
+    r#"mirror {"clip":"a1","way":"across"}: left to right, or "down""#,
+    r#"order {"clip":"a1","to":"front"}: front, back, forward, backward; or "above" or "below" another clip"#,
+    r#"put {"clip":"hat","on":"photo","point":[0.4,0.2],"its":[0.5,0.9],"width":0.3}: a point of the clip on a point of another one's picture, and it stays there; without "on" on the frame"#,
+    r#"put {"clip":"mask","on":"photo","point":[[0.3,0.4],[0.5,0.4]],"its":[[0.2,0.5],[0.8,0.5]]}: two points on two, as eyes on eyes, give size and turn too"#,
+    r#"put {"clip":"label","beside":"door","side":"right","gap":20}: next to another clip"#,
+    r#"crop {"clip":"a1","left":0.1,"bottom":0.2}: how much to cut off a side; "off":true for the whole again; an image can have a "shape", as 1 for a square"#,
+    r#"reset {"clip":"a1"}: back to the middle, at its usual size"#,
+    r#"copy {"clip":"a1","to":["b1","b2"]}: the settings of one clip on others; "what" is all, place or effects"#,
+    r#"attach {"clip":"title","to":"card"}: goes, turns and grows with another clip; "to":"controller" makes a new one that only moves others; detach {"clip":"title"}"#,
+    r#"follow {"clip":"hat","video":"v1","points":[[0,0.4,0.2],[0.5,0.42,0.2]]}: stays by a point of a video, measured as [second, x, y, size, turn]; "on":true puts it on the point; "size" and "turn" let it grow and turn along"#,
+    r#"reverse {"clip":"a1"}; stabilize {"clip":"a1","strength":"medium"}; "on":false for its own file again"#,
+    r#"drag {"clip":"a1","dx":40,"snap":8}, resize {"clip":"a1","handle":"right","times":1.2}, turn {"clip":"a1","by":15}: what the handles in the preview do"#,
+    r#""at" is a second of the timeline: a setting with keyframes gets one there. Without it, all its keyframes go along."#,
+    r#""sizes":{"m1":[1920,1080]} tells how large a file is, or a text by the id of its clip, where that is asked for."#,
+    r#"Points go from 0 to 1 across and down a picture. x and y are pixels from the middle of the frame, y down. Several clips at once: "clips":["a1","a2"]."#,
+]
+
+priv fn kinds() -> feature.Reply {
+    let v = feature.Values.new()
+    v.count("messages", 23)
+    .Says { values: v.done(), text: std.text.join([x.clone() for x in LINES], "\n") }
+}
+
+/// Where clips are. Without a clip, all that shows at "at", from the top layer down.
+priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, [])?
+    let s = scene_in(ask, p)?
+    let ids: Vec<str> = []
+    if feature.has(ask, "clip") || feature.has(ask, "clips") { ids = animation.clips_of(ask, s)? } else {
+        let time = moment_in(ask, "at")? ?? tempo.Time.ZERO
+        for at in s.clips_at(time) { if s.clip_at(at) is .Some(c) { if animation.is_shown(c) { ids.push(c.id.clone()) } } }
+    }
+    let w = work_on(ask, p, s, ids, [])?
+    let v = feature.Values.new()
+    put_places(mut v, w, [])
+    let lines: Vec<str> = []
+    for id in ids {
+        let c = known_clip(w, id)
+        let at = place_now(w, c)
+        let parts: Vec<str> = ["x ${animation.num(at.x)}, y ${animation.num(at.y)}, scale ${animation.num(at.scale_x)}${if at.scale_x == at.scale_y { "" } else { " by ${animation.num(at.scale_y)}" }}, turn ${animation.num(at.turn)}"]
+        if layer_of(s, id) is .Some(layer) { parts.push("layer $layer") }
+        if c.links.attached is .Some(a) { parts.push(if a.offset.is_some() { "stays by a point of ${std.text.join(a.to, ", ")}" } else { "goes with ${std.text.join(a.to, ", ")}" }) }
+        if c.animations.any({ a => is_place(a.path) }) { parts.push("moves by keyframes") }
+        if crop_of(c).is_some() { parts.push("cropped") }
+        if !wish_of(c).is_empty() { parts.push(if wish_of(c) == (c.params.text(MADE) ?? "") { wish_of(c) } else { "${wish_of(c)} (waits for its file)" }) }
+        lines.push("${id} ${c.content.kind()}: ${std.text.join(parts, ", ")}")
+    }
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}

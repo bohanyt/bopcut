@@ -1,0 +1,286 @@
+/// Compound clips and multicam. `timeline` has their rules; here is what a message says and what it answers.
+namespace scenes
+
+/// The one clip a message is about.
+priv fn clip_in(ask: std.json.DocNode, s: project.Scene) -> str fails { No } {
+    let all = clips_in(ask, s)?
+    if all.len() != 1 { fail no("Send one clip, as {\"clip\":\"a1\"}.") }
+    all[0].clone()
+}
+
+priv fn scene_shown(c: project.Clip) -> str { if c.content is .Compound { scene, .. } { scene.clone() } else { "" } }
+
+/// The clip that a step puts in to show another scene, with that scene.
+priv fn made_clip(edits: Vec<project.Edit>) -> (str, str) {
+    for e in edits {
+        if e is .In { edit: .InsertClip { clip, .. }, .. } {
+            let c = clip.view()
+            let shown = scene_shown(c)
+            if !shown.is_empty() { return (c.id.clone(), shown) }
+        }
+    }
+    ("", "")
+}
+
+/// `scenes.compound`: several clips as one.
+priv fn compound(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let id = scene_named(ask, p, "scene")?
+    let s = p.scene(id) ?? fail no("There is no cut \"${id}\".")
+    let clips = clips_in(ask, s)?
+    let ids = timeline.Ids.new("set")
+    let how = how_of(ask, p)?
+    let name = field_text(ask, "name")?
+    let now = now_of(ask)?
+    let edits = timeline.make_compound(p, id, how, mut ids, clips, name, now) catch { why => fail said(why, s) }
+    let (clip, inside) = made_clip(edits)
+    let v = feature.Values.new()
+    v.text("clip", clip)
+    v.text("inside", inside)
+    answer(ask, p, "Compound clip", move edits, v)?
+}
+
+/// `scenes.uncompound`: the clips of a compound or multicam clip back on the timeline.
+priv fn uncompound(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let id = scene_named(ask, p, "scene")?
+    let s = p.scene(id) ?? fail no("There is no cut \"${id}\".")
+    let clip = clip_in(ask, s)?
+    if s.clip(clip) is .Some(c) { if scene_shown(c).is_empty() { fail no("\"${clip}\" is no compound clip: it has nothing inside.") } }
+    let ids = timeline.Ids.new("out")
+    let how = how_of(ask, p)?
+    let edits = timeline.open_compound(p, id, how, mut ids, clip) catch { why => fail said(why, s) }
+    let v = feature.Values.new()
+    v.json("clips", list_json(timeline.new_clips(edits)))
+    answer(ask, p, "Take apart", move edits, v)?
+}
+
+/// `scenes.multicam`: recordings that are lined up already as one clip.
+priv fn multicam(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let id = scene_named(ask, p, "scene")?
+    let s = p.scene(id) ?? fail no("There is no cut \"${id}\".")
+    let clips = clips_in(ask, s)?
+    if clips.len() < 2 { fail no("A multicam clip is made of two recordings or more. Send their ids as \"clips\".") }
+    let heard: Option<Vec<str>> = .None
+    if feature.has(ask, "heard") { heard = .Some(field_texts(ask, "heard")?) }
+    if heard is .Some(list) { for one in list { if !clips.contains(one) { fail no("\"heard\" has \"${one}\", which is not one of \"clips\".") } } }
+    let ids = timeline.Ids.new("cam")
+    let cameras = timeline.Cameras { names: field_texts(ask, "names")?, heard, name: field_text(ask, "name")? }
+    let how = how_of(ask, p)?
+    let now = now_of(ask)?
+    let edits = timeline.make_multicam(p, id, how, mut ids, clips, cameras, now) catch { why => fail said(why, s) }
+    let (clip, inside) = made_clip(edits)
+    let v = feature.Values.new()
+    v.text("clip", clip)
+    v.text("inside", inside)
+    for e in edits { if e is .InsertScene { scene, .. } { v.json("cameras", list_json(camera_names(scene.view()))) } }
+    answer(ask, p, "Multicam clip", move edits, v)?
+}
+
+priv fn camera_ids(inner: project.Scene) -> Vec<str> { if inner.angles is .Some(a) { a.tracks.clone() } else { [] } }
+
+priv fn track_name(inner: project.Scene, id: str) -> str {
+    let t = inner.track(id) ?? return id.clone()
+    if t.name.is_empty() { id.clone() } else { t.name.clone() }
+}
+
+priv fn camera_names(inner: project.Scene) -> Vec<str> { [track_name(inner, id) for id in camera_ids(inner)] }
+
+/// The cameras as a message names them: "1 (Host), 2 (Guest)".
+priv fn cameras_line(inner: project.Scene) -> str {
+    let names = camera_names(inner)
+    let out: Vec<str> = []
+    for i in 0..names.len() { out.push("${i + 1} (${names[i]})") }
+    std.text.join(out, ", ")
+}
+
+/// The number of a camera, from 1. 0 when it is none.
+priv fn camera_number(inner: project.Scene, id: str) -> u64 {
+    let all = camera_ids(inner)
+    if all.find_index({ x => x == id }) is .Some(i) { i + 1 } else { 0 }
+}
+
+/// The camera that a message names, by its number or its name.
+priv fn camera_of(inner: project.Scene, at: std.json.DocNode) -> str fails { No } {
+    let all = camera_ids(inner)
+    if at.as_f64() is .Some(x) { for i in 0..all.len() { if (i + 1).to_f64() == x { return all[i].clone() } } }
+    if at.as_str() is .Some(name) {
+        for i in 0..all.len() { if track_name(inner, all[i]) == name { return all[i].clone() } }
+        for i in 0..all.len() { if all[i] == name || "${i + 1}" == name { return all[i].clone() } }
+    }
+    fail no("There is no such camera. Send one of: ${cameras_line(inner)}.")
+}
+
+/// The id of the scene with the recordings of a multicam clip.
+priv fn recordings_of(p: project.Project, s: project.Scene, clip: str) -> str fails { No } {
+    let c = s.clip(clip) ?? fail no_clip(s, clip)
+    let shown = scene_shown(c)
+    let inner = p.scene(shown) ?? fail no("\"${clip}\" is no multicam clip. scenes.multicam makes one of recordings.")
+    if inner.angles.is_none() { fail no("\"${clip}\" is a compound clip without cameras. scenes.multicam makes a clip with cameras.") }
+    shown
+}
+
+priv fn shown_camera(inner: project.Scene, c: project.Clip) -> str {
+    if c.content is .Compound { angle, .. } { timeline.shown_angle(inner, angle) } else { "" }
+}
+
+/// `scenes.angle`: another camera, from `"at"` to the next cut, or without it in the whole piece.
+priv fn switch_one(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let id = scene_named(ask, p, "scene")?
+    let s = p.scene(id) ?? fail no("There is no cut \"${id}\".")
+    let clip = clip_in(ask, s)?
+    let c = s.clip(clip) ?? fail no_clip(s, clip)
+    let content = recordings_of(p, s, clip)?
+    let inner = p.scene(content) ?? fail no("\"${clip}\" has nothing inside.")
+    let wanted = ask.get("angle") ?? fail no("\"angle\" is missing. Send one of: ${cameras_line(inner)}.")
+    let camera = camera_of(inner, wanted)?
+    let at = time_in(ask, "at")?
+    let whole = field_flag(ask, "whole")? ?? at.is_none()
+    let time = at ?? c.start
+    if !whole && (time < c.start || time >= c.end()) { fail no("\"${clip}\" doesn't play at ${sec(time)}: it plays from ${sec(c.start)} to ${sec(c.end())}.") }
+    if shown_camera(inner, c) == camera { fail no(SAME) }
+    if !is_person(ask)? && !may_change_all(ask)? && timeline.is_persons(c, "angle") { fail no(persons_line(clip, ["angle"])) }
+    if whole {
+        let as_new = c.to_owned()
+        as_new.content = .Compound { scene: content.clone(), angle: .Some(camera.clone()) }
+        let blank = timeline.blank_parts(inner, as_new)
+        if blank.len() == 1 && blank[0].0 == tempo.Time.ZERO && blank[0].1 == c.duration { fail no("\"${track_name(inner, camera)}\" recorded nothing in all of \"${clip}\". Send another camera: ${cameras_line(inner)}.") }
+    } else if !timeline.is_recorded(inner, c, camera, time) { fail no("\"${track_name(inner, camera)}\" was not recording at ${sec(time)}. Send another camera or another time.") }
+    let ids = timeline.Ids.new("cut")
+    let how = how_of(ask, p)?
+    let out = timeline.switch_angle(p, id, how, mut ids, clip, camera, time, whole) catch { why => fail said(why, s) }
+    let v = feature.Values.new()
+    v.text("angle", track_name(inner, camera))
+    say_ended(mut v, inner, out.ended)
+    answer(ask, p, "Camera", out.edits.clone(), v)?
+}
+
+/// Where a camera stops before the next cut, what shows instead: `[time, camera, camera shown]`.
+priv fn say_ended(mut v: feature.Values, inner: project.Scene, ended: Vec<timeline.Ended>) {
+    if ended.is_empty() { return }
+    let rows = ["[${sec(x.time)},${camera_number(inner, x.angle)},${camera_number(inner, x.back)}]" for x in ended]
+    v.json("ended", "[${std.text.join(rows, ",")}]")
+}
+
+/// `scenes.angles`: who shows when, as one list, in the pieces on the track of the clip.
+priv fn switch_all(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let id = scene_named(ask, p, "scene")?
+    let s = p.scene(id) ?? fail no("There is no cut \"${id}\".")
+    let clip = clip_in(ask, s)?
+    let content = recordings_of(p, s, clip)?
+    let inner = p.scene(content) ?? fail no("\"${clip}\" has nothing inside.")
+    let wrong = "\"cuts\" is a list of [time, camera], as {\"cuts\":[[0,1],[12.4,2]]}."
+    let list = ask.get("cuts") ?? fail no(wrong)
+    if !list.is_array() { fail no(wrong) }
+    let pieces = pieces_of(s, clip, content)
+    let cuts: Vec<timeline.AngleCut> = []
+    let items = list.elems()
+    while items.next(list) is .Some(item) {
+        if !item.is_array() { fail no(wrong) }
+        let time = -1.0
+        let camera = ""
+        let n: u64 = 0
+        let parts = item.elems()
+        while parts.next(item) is .Some(part) {
+            if n == 0 { time = part.as_f64() ?? -1.0 }
+            if n == 1 { camera = camera_of(inner, part)? }
+            n += 1
+        }
+        if n != 2 || !(time >= 0.0 && time <= 1000000.0) { fail no(wrong) }
+        let at = tempo.Time.seconds(time)
+        let recorded = false
+        let plays = false
+        for c in pieces {
+            if !c.is_at(at) { continue }
+            plays = true
+            recorded = timeline.is_recorded(inner, c, camera, at)
+        }
+        if !plays { fail no("The multicam clip doesn't play at ${num(time)}: it ends at ${sec(pieces[pieces.len() - 1].end())}.") }
+        if !recorded { fail no("\"${track_name(inner, camera)}\" was not recording at ${num(time)}. Send another camera there, one of: ${cameras_line(inner)}.") }
+        cuts.push(timeline.AngleCut { time: at, angle: camera })
+    }
+    if cuts.is_empty() { fail no(wrong) }
+    let to = time_in(ask, "to")?
+    let ids = timeline.Ids.new("cut")
+    let how = how_of(ask, p)?
+    let out = timeline.switch_angles(p, id, how, mut ids, clip, cuts, to, []) catch { why => fail said(why, s) }
+    let v = feature.Values.new()
+    v.count("cuts", cuts.len())
+    say_ended(mut v, inner, out.ended)
+    if !is_person(ask)? && !may_change_all(ask)? {
+        let first = cuts[0].time
+        for x in cuts { first = first.min(x.time) }
+        let last = to ?? tempo.Time.MOST
+        let kept = [c.id.clone() for c in pieces if timeline.is_persons(c, "angle") && c.end() > first && c.start < last]
+        if !kept.is_empty() {
+            if out.edits.is_empty() { fail no(persons_line(kept[0], ["angle"])) }
+            v.json("kept", list_json(kept))
+        }
+    }
+    answer(ask, p, "Cameras", out.edits.clone(), v)?
+}
+
+/// The pieces of a multicam clip on the track of `clip`, in the order of time.
+priv fn pieces_of(s: project.Scene, clip: str, content: str) -> Vec<project.Clip> {
+    let out: Vec<project.Clip> = []
+    let track = (s.track_of(clip) ?? "").to_owned()
+    if s.track(track) is .Some(t) { for c in t.clips { if scene_shown(c) == content { out.push(c.clone()) } } }
+    out.sort_by({ a, b => a.start.cmp(b.start) })
+    out
+}
+
+/// `scenes.cameras`: the cameras of a multicam clip, which are heard, who shows when, and where nothing was recorded.
+/// The list of cuts can be sent back with `scenes.angles`.
+priv fn read_cameras(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let id = scene_named(ask, p, "scene")?
+    let s = p.scene(id) ?? fail no("There is no cut \"${id}\".")
+    let clip = clip_in(ask, s)?
+    let content = recordings_of(p, s, clip)?
+    let inner = p.scene(content) ?? fail no("\"${clip}\" has nothing inside.")
+    let cuts: Vec<str> = []
+    let blank: Vec<str> = []
+    let last = ""
+    let end = tempo.Time.ZERO
+    for c in pieces_of(s, clip, content) {
+        let camera = shown_camera(inner, c)
+        if camera != last || c.start != end { cuts.push("[${sec(c.start)},${camera_number(inner, camera)}]") }
+        for (from, to) in timeline.blank_parts(inner, c) { blank.push("[${camera_number(inner, camera)},${sec(c.start.add(from))},${sec(c.start.add(to))}]") }
+        last = camera
+        end = c.end()
+    }
+    let sound: Vec<str> = []
+    for place in inner.track_places() { if inner.track_at(place) is .Some(t) { if !t.muted && !t.clips.is_empty() { sound.push(track_name(inner, t.id)) } } }
+    let v = feature.Values.new()
+    v.json("cameras", list_json(camera_names(inner)))
+    v.json("heard", list_json(sound))
+    v.json("cuts", "[${std.text.join(cuts, ",")}]")
+    if !blank.is_empty() { v.json("noPicture", "[${std.text.join(blank, ",")}]") }
+    feature.says(v)
+}
+
+/// `scenes.camera`: the name of a camera, its place in the order, and whether it is heard.
+priv fn set_camera(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let id = scene_named(ask, p, "scene")?
+    let s = p.scene(id) ?? fail no("There is no cut \"${id}\".")
+    let clip = clip_in(ask, s)?
+    let content = recordings_of(p, s, clip)?
+    let inner = p.scene(content) ?? fail no("\"${clip}\" has nothing inside.")
+    let wanted = ask.get("angle") ?? fail no("\"angle\" is missing. Send one of: ${cameras_line(inner)}.")
+    let track = camera_of(inner, wanted)?
+    let t = inner.track(track) ?? fail no("There is no such camera.")
+    let edits: Vec<project.Edit> = []
+    if field_text(ask, "name")? is .Some(text) {
+        let name = text.trim()
+        if name.is_empty() { fail no("\"name\" is blank. Send a name, or leave it out.") }
+        if name != t.name { edits.push(.In { scene: content.clone(), edit: .SetTrack { id: track.clone(), change: .Name(name) } }) }
+    }
+    if field_flag(ask, "heard")? is .Some(on) { if on == t.muted { edits.push(.In { scene: content.clone(), edit: .SetTrack { id: track.clone(), change: .Muted(!on) } }) } }
+    if feature.has(ask, "to") {
+        let count = camera_ids(inner).len()
+        let to = field_number(ask, "to")? ?? 0.0
+        let place: Option<u64> = .None
+        for i in 0..count { if (i + 1).to_f64() == to { place = .Some(i) } }
+        let index = place ?? fail no("\"to\" is a place from 1 to ${count}.")
+        edits.append_move(timeline.move_angle(p, content, track, index) catch { why => fail said(why, s) })
+    }
+    if edits.is_empty() && !feature.has(ask, "name") && !feature.has(ask, "heard") && !feature.has(ask, "to") { fail no("Send what to change: \"name\", \"heard\" or \"to\", a place from 1.") }
+    answer(ask, p, "Camera", move edits, feature.Values.new())?
+}

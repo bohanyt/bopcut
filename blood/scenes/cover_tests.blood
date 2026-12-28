@@ -1,0 +1,150 @@
+/// Covers: the picture, the person and the large text.
+namespace scenes
+
+priv const PLACE: [str; 4] = ["transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY"]
+
+priv fn place(p: project.Project, scene: str, id: str) -> str { settings(p, scene, id, [key.clone() for key in PLACE]) }
+
+/// The take at half speed from its 10th second on.
+priv fn slow() -> project.Client {
+    let c = talk()
+    c.project.scenes[0].tracks.main.clips[0].trim_start = at(10.0)
+    c.project.scenes[0].tracks.main.clips[0].trim_end = at(30.0)
+    c.project.scenes[0].tracks.main.clips[0].retime = .Some(project.Retime { rate: 2.0 })
+    c
+}
+
+test "the picture of a cover is the one that shows, without the texts" {
+    let c = slow()
+    assert send(mut c, "cover_source", r#"{"at":1.5}"#) == r#"{"media":"rec","kind":"video","name":"a","time":13}"#
+    c.project.scenes[0].tracks.overlay.push(track_of("photos", .Video, [project.Clip { id: "photo", name: "photo", content: .Image("pic"), duration: at(20.0) }]))
+    // The main track goes before what is over it, and a selected clip before both.
+    assert send(mut c, "cover_source", r#"{"at":1.5}"#).contains("\"rec\"")
+    assert send(mut c, "cover_source", r#"{"at":1.5,"clip":"photo"}"#) == r#"{"media":"pic","kind":"image","name":"photo","time":0}"#
+    assert send(mut c, "cover_source", r#"{"at":16}"#).contains("\"pic\"")
+    c.project.scenes[0].tracks.main.hidden = true
+    assert send(mut c, "cover_source", r#"{"at":1.5}"#).contains("\"pic\"")
+    c.project.scenes[0].tracks.overlay[1].clips[0].hidden = true
+    assert send(mut c, "cover_source", r#"{"at":1.5}"#) == "There is no video or picture at 1.5. Send another \"at\", from 0 to 20."
+    assert send(mut c, "cover_source", "{}").starts_with("\"at\" is missing.")
+}
+
+test "it is found in compound clips, and at the camera that shows" {
+    let c = slow()
+    assert send(mut c, "compound", r#"{"clips":["a","b"]}"#).starts_with("ok ")
+    assert send(mut c, "cover_source", r#"{"at":1.5}"#) == r#"{"media":"rec","kind":"video","name":"a","time":13}"#
+    let m = recordings()
+    let id = cameras_of(mut m)
+    assert send(mut m, "cover_source", r#"{"at":10}"#).contains("\"cam1\"")
+    assert send(mut m, "angle", "{\"clip\":\"${id}\",\"angle\":2,\"at\":8}").starts_with("ok ")
+    let said = send(mut m, "cover_source", r#"{"at":10}"#)
+    assert said.contains("\"cam2\"") && said.contains("\"time\":6")
+}
+
+test "of a video it asks for the frame first, then it makes a cut of its own" {
+    let c = slow()
+    let asked = send(mut c, "cover", r#"{"at":1.5,"lines":["HE SAID NO"]}"#)
+    assert asked.starts_with(r#"{"needs":["picture"],"media":"rec","kind":"video","name":"a","time":13}"#) && c.project.scenes.len() == 1
+    let before = project.save(c.project)
+    let said = send(mut c, "cover", r#"{"at":1.5,"lines":["HE SAID","NO"],"picture":{"media":"still","width":1920,"height":1080}}"#)
+    assert said == r#"ok {"scene":"cover1","name":"Cover","width":1920,"height":1080,"time":13,"clips":["picture","line1","line2"]}"#
+    assert tracks_line(c.project, "cover1") == "Line 1: line1 0-5; Line 2: line2 0-5; Main: picture 0-5"
+    assert place(c.project, "cover1", "picture") == "" && clip_of(c.project, "cover1", "picture").effects.is_empty()
+    let keys: Vec<str> = ["content", "fontSize", "color", "textAlign", "fit.width", "fit.lines", "transform.positionX", "transform.positionY"]
+    assert settings(c.project, "cover1", "line1", keys) == "content HE SAID, fontSize 14.4, color #ffffff, textAlign left, fit.width 883, fit.lines 1, transform.positionX -864, transform.positionY -108"
+    assert settings(c.project, "cover1", "line2", keys) == "content NO, fontSize 14.4, color #ffd60a, textAlign left, fit.width 883, fit.lines 1, transform.positionX -864, transform.positionY 76"
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "a picture on the timeline is used as it is, and names count up" {
+    let c = talk()
+    c.project.scenes[0].tracks.main.clips[0].content = .Image("photo")
+    assert send(mut c, "cover", r#"{"at":1}"#).contains(r#""name":"Cover","width":1920,"height":1080,"time":0,"clips":["picture"]"#)
+    assert send(mut c, "cover", r#"{"at":1,"by":"person"}"#).contains(r#""name":"Cover 2","width":1920,"height":1080,"time":0,"clips":["picture","line1","line2"]"#)
+    assert settings(c.project, "cover2", "line2", ["content"]) == "content GOES HERE"
+    let used = clip_of(c.project, "cover1", "picture")
+    assert used.media() == .Some("photo")
+    assert send(mut c, "cover", r#"{"at":1,"lines":["1","2","3"]}"#).starts_with("A cover has one or two lines")
+    assert send(mut c, "cover", r#"{"at":1,"frame":"tall"}"#) == "\"frame\" is \"same\", the frame of the cut, or \"16:9\"."
+    assert send(mut c, "cover", r#"{"at":1,"picture":{"media":"m"}}"#).starts_with("\"picture\" is a picture with its pixels")
+}
+
+test "in a tall frame the text is in the middle under the buttons, and the picture fills it" {
+    let c = talk()
+    assert send(mut c, "size", r#"{"size":"tall"}"#).starts_with("ok ")
+    assert send(mut c, "cover", r#"{"at":1,"lines":["ONE","TWO"],"picture":{"media":"still","width":1920,"height":1080}}"#).starts_with("ok ")
+    assert place(c.project, "cover1", "picture") == "transform.scaleX 3.16, transform.scaleY 3.16"
+    assert settings(c.project, "cover1", "line1", ["textAlign", "fontSize", "transform.positionY"]) == "textAlign center, fontSize 8.1, transform.positionY -616"
+    assert settings(c.project, "cover1", "line2", ["transform.positionY"]) == "transform.positionY -432"
+    assert send(mut c, "cover", r#"{"at":1,"frame":"16:9","picture":{"media":"still","width":1920,"height":1080}}"#).contains(r#""width":1920,"height":1080"#)
+}
+
+/// Where a person stands, as the edges in the frame from its left and top.
+priv fn edges(width: f64, height: f64, lines: u64, bounds: Vec<f64>) -> Area {
+    let frame = project.Size { width, height }
+    let cut = Cutout { still: Still { media: "cut", size: project.Size { width: 1920.0, height: 1080.0 } }, bounds: bounds.clone() }
+    let a = area_of(frame, cut.still.size, cut.bounds, stand(frame, plan_of(frame, lines), cut))
+    Area { left: a.left + width / 2.0, top: a.top + height / 2.0, right: a.right + width / 2.0, bottom: a.bottom + height / 2.0 }
+}
+
+priv fn near(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 1.0 }
+
+test "a person stands on the bottom edge, beside or below the text, and never past the frame" {
+    let people: Vec<Vec<f64>> = [[0.3, 0.1, 0.6, 1.0], [0.0, 0.2, 0.5, 1.0], [0.6, 0.3, 1.0, 1.0], [0.4, 0.4, 0.5, 0.9], [0.0, 0.5, 1.0, 1.0]]
+    for sides in people {
+        let wide = edges(1920.0, 1080.0, 2, sides)
+        assert near(wide.bottom, 1080.0) && wide.left > 0.44 * 1920.0 && wide.right < 1921.0 && wide.top > 0.07 * 1080.0
+        let tall = edges(1080.0, 1920.0, 2, sides)
+        // The second line ends 432 above the middle, and half a line further.
+        assert near(tall.bottom, 1920.0) && tall.top > 960.0 - 432.0 + 0.6 * 172.8 + 80.0 && tall.left > -1.0 && tall.right < 1081.0
+        let square = edges(1080.0, 1080.0, 1, sides)
+        assert near(square.bottom, 1080.0) && square.left > -1.0 && square.right < 1081.0
+    }
+    // Who is cut off by a side of the picture stands against that side.
+    assert near(edges(1080.0, 1920.0, 2, [0.0, 0.2, 0.3, 1.0]).left, 0.0)
+    assert near(edges(1080.0, 1920.0, 2, [0.7, 0.2, 1.0, 1.0]).right, 1080.0)
+    assert near(edges(1920.0, 1080.0, 2, [0.8, 0.2, 1.0, 1.0]).right, 1920.0)
+}
+
+test "behind a person the picture is blurred, covers the frame, and shows as little of them as it can" {
+    let frames: Vec<(f64, f64)> = [(1920.0, 1080.0), (1080.0, 1920.0), (1080.0, 1080.0)]
+    for (width, height) in frames {
+        let frame = project.Size { width, height }
+        let size = project.Size { width: 1920.0, height: 1080.0 }
+        let cut = Cutout { still: Still { media: "cut", size }, bounds: [0.35, 0.2, 0.6, 1.0] }
+        let stands = stand(frame, plan_of(frame, 2), cut)
+        let put = behind(frame, cut.still, .Some(cut.clone()), stands)
+        let all = area_of(frame, size, [0.0, 0.0, 1.0, 1.0], put)
+        assert all.left <= 0.0 - width / 2.0 && all.right >= width / 2.0 && all.top <= 0.0 - height / 2.0 && all.bottom >= height / 2.0
+        let sharp = area_of(frame, size, cut.bounds, stands)
+        let there = area_of(frame, size, cut.bounds, put)
+        let still = area_of(frame, size, cut.bounds, Put { x: 0.0, y: 0.0, scale: put.scale })
+        let screen = Area { left: 0.0 - width / 2.0, top: 0.0 - height / 2.0, right: width / 2.0, bottom: height / 2.0 }
+        let seen = shared_area(there, screen) - shared_area(common(there, screen), sharp)
+        assert seen <= shared_area(still, screen) - shared_area(common(still, screen), sharp)
+    }
+}
+
+test "a person is cut out over the picture, with an outline, now or later" {
+    let c = talk()
+    let line = r#""subject":{"media":"cut","width":1920,"height":1080,"box":[0.3,0.1,0.6,1]}"#
+    let end = "}"
+    let picture = r#"{"at":1,"lines":["NO"],"picture":{"media":"still","width":1920,"height":1080}"#
+    assert send(mut c, "cover", "${picture},${line}${end}").contains(r#""clips":["picture","line1","subject"]"#)
+    assert tracks_line(c.project, "cover1") == "Line 1: line1 0-5; Subject: subject 0-5; Main: picture 0-5"
+    assert [e.kind.clone() for e in clip_of(c.project, "cover1", "picture").effects] == ["blur", "color-adjust"]
+    let edge = clip_of(c.project, "cover1", "subject").effects[0].clone()
+    assert edge.kind == "outline" && edge.params.text("color") == .Some("#ffffff") && (edge.params.number("width") ?? 0.0) > 10.0
+    // The same, with the person coming later.
+    assert send(mut c, "cover", "${picture}${end}").contains(r#""name":"Cover 2""#)
+    assert send(mut c, "subject", "{\"scene\":\"Cover 2\",${line}${end}") == r#"ok {"scene":"cover2","clip":"subject"}"#
+    for id in ["picture", "subject"] { assert place(c.project, "cover1", id) == place(c.project, "cover2", id) }
+    assert send(mut c, "subject", "{\"scene\":\"Cover 2\",${line}${end}") == "\"cover2\" has its person already."
+    assert send(mut c, "subject", "{${line}${end}") == "\"s\" is no cover. scenes.cover makes one."
+    // Too small, or all of the picture: that is nobody.
+    for bounds in ["[0.1,0.1,0.2,0.2]", "[0,0,1,1]"] {
+        assert send(mut c, "cover", "${picture},\"subject\":{\"media\":\"cut\",\"width\":1920,\"height\":1080,\"box\":${bounds}${end}${end}").contains(r#""clips":["picture","line1"]"#)
+    }
+    assert send(mut c, "cover", "${picture},\"subject\":{\"media\":\"cut\",\"width\":1920,\"height\":1080,\"box\":[1,0,0,1]${end}${end}").starts_with("\"box\" is where the person is")
+}

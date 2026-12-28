@@ -1,0 +1,157 @@
+/// Beats of a song, and cutting to them.
+namespace sound
+
+/// Clips on the main track over a song of 20 s with a beat every half second from 0.25 s, the third of which begins
+/// a bar.
+priv fn over_song(move main: Vec<project.Clip>, start: f64, length: f64) -> project.Client {
+    let song = clip_from("song", .Sound("tune"), start, length)
+    let times: Vec<str> = []
+    for i in 0..40 { times.push(num(0.25 + i.to_f64() / 2.0)) }
+    song.params.set(BEATS, .Json("{\"at\":[${std.text.join(times, ",")}],\"bar\":2}"))
+    project.Client.alone(project_with(move main, [move song]))
+}
+
+/// The marks of the song as "time count".
+priv fn marks(c: project.Client) -> str {
+    let s = c.project.scenes[0]
+    let clip = s.clip("song") ?? return ""
+    let b = beats_for(c.project, clip) ?? return "no beats"
+    std.text.join(["${sec(m.time)} ${m.count}" for m in marks_of(timeline.How.of(c.project), clip, b)], ", ")
+}
+
+test "beats stay on the music when it is moved, trimmed or sped up, on whole frames" {
+    assert marks(over_song([], 0.0, 1.5)) == "0.267 -2, 0.767 -1, 1.267 0"
+    assert marks(over_song([], 10.0, 1.0)) == "10.267 -2, 10.767 -1"
+    let c = over_song([], 10.0, 1.0)
+    c.project.scenes[0].tracks.audio[0].clips[0].trim_start = at(1.0)
+    assert marks(c) == "10.267 0, 10.767 1"
+    c.project.scenes[0].tracks.audio[0].clips[0].trim_start = at(0.0)
+    c.project.scenes[0].tracks.audio[0].clips[0].retime = .Some(project.Retime { rate: 2.0 })
+    assert marks(c) == "10.133 -2, 10.367 -1, 10.633 0, 10.867 1"
+}
+
+test "beats are kept with the song, found by its other clips, hidden and forgotten" {
+    let c = talk()
+    let before = project.save(c.project)
+    assert send(mut c, "beats", r#"{"clip":"song"}"#).starts_with("Nobody found the beats of \"song\" yet.")
+    assert send(mut c, "beats", r#"{"clip":"song","at":[0.5,1,1.5],"bar":1}"#) == r#"ok {"clip":"song","beats":3}"#
+    assert settings(c.project, "song", "") == r#"sound.beats {"at":[0.5,1,1.5],"bar":1}"#
+    assert send(mut c, "beats", r#"{"clip":"song"}"#) == "{\"clip\":\"song\",\"beats\":3}\nbeats: 0.5 1 1.5\nbars: 1"
+    c.project.scenes[0].tracks.audio[0].clips.push(clip_from("again", .Sound("tune"), 20.0, 1.2))
+    assert send(mut c, "beats", r#"{"clip":"again"}"#) == "{\"clip\":\"again\",\"beats\":2}\nbeats: 20.5 21\nbars: 21"
+    let _ = c.project.scenes[0].tracks.audio[0].clips.pop()?
+    assert send(mut c, "beats", r#"{"clip":"song","hidden":true}"#) == r#"ok {"clip":"song","beats":3}"#
+    assert send(mut c, "snap", r#"{"at":1.1}"#) == r#"{"at":1.1,"to":"nothing"}"#
+    assert send(mut c, "beats", r#"{"clip":"song","off":true}"#) == r#"ok {"clip":"song","beats":0}"# && settings(c.project, "song", "") == ""
+    for i in 0..3 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+    for wrong in ["[1,0.5]", "[0.5,0.5]", "[\"1\"]", "[-1]", "4"] { assert send(mut c, "beats", "{\"clip\":\"song\",\"at\":${wrong}}").starts_with("\"at\" is the beats in seconds") }
+    assert send(mut c, "beats", r#"{"clip":"song","at":[1],"bar":0.5}"#).starts_with("\"at\" is the beats in seconds")
+}
+
+test "a time snaps to the nearest beat or word" {
+    let c = over_song([], 0.0, 5.0)
+    assert send(mut c, "snap", r#"{"at":1.2}"#) == r#"{"at":1.267,"to":"beat"}"#
+    assert send(mut c, "snap", r#"{"at":1.2,"reach":0.02}"#) == r#"{"at":1.2,"to":"nothing"}"#
+    let words: Vec<project.Word> = [project.Word { text: "one", start: 0.0, end: 0.3 }, project.Word { text: "two", start: 0.4, end: 0.7 }, project.Word { text: "three", start: 0.8, end: 1.2 }]
+    let caption = project.Clip { id: "cap", content: .Text(.Some(project.Caption { words: move words })), start: at(0.0), duration: at(2.0) }
+    c.project.scenes[0].tracks.overlay.push(project.Track { id: "words", kind: .Text, clips: [move caption] })
+    // A word pulls from no farther than a quarter of the way to the next one.
+    assert send(mut c, "snap", r#"{"at":0.05,"to":"words","reach":9}"#) == r#"{"at":0,"to":"word"}"#
+    assert send(mut c, "snap", r#"{"at":0.32,"to":["words"],"reach":9}"#) == r#"{"at":0.4,"to":"word"}"#
+    assert send(mut c, "snap", r#"{"at":0.2,"to":["words"],"reach":9}"#) == r#"{"at":0.2,"to":"nothing"}"#
+    assert send(mut c, "snap", r#"{"at":0.2,"to":"grid"}"#) == "\"to\" is what to snap to: beats, words, clips or notes. \"grid\" is none of them."
+}
+
+priv fn three() -> Vec<project.Clip> { [picture_from("a", 0.0, 5.0), picture_from("b", 5.0, 5.0), picture_from("c", 10.0, 5.0)] }
+
+/// The main track after cutting to the beats.
+priv fn cut_to(move main: Vec<project.Clip>, line: str) -> str {
+    let c = over_song(move main, 0.0, 20.0)
+    let before = project.save(c.project)
+    let said = send(mut c, "cut_to_beats", line)
+    if !said.starts_with("ok ") { return said }
+    let after = spans(c.project, "main")
+    let _ = try c.undo(.Strict)
+    if project.save(c.project) != before { return "undo left something" }
+    after
+}
+
+test "clips play one after another, each until the next beat that counts" {
+    assert cut_to(three(), "{}") == "a 0-0.267, b 0.267-0.767, c 0.767-1.267"
+    assert cut_to(three(), r#"{"every":4}"#) == "a 0-1.267, b 1.267-3.267, c 3.267-5.267"
+    assert cut_to(three(), r#"{"every":8}"#) == "a 0-5.267, b 5.267-9.267, c 9.267-13.267"
+}
+
+test "what follows stays, closes up with ripple, and makes way where it has to" {
+    let four = three()
+    four.push(picture_from("d", 16.0, 1.0))
+    assert cut_to(four.clone(), r#"{"clips":["a","b"]}"#) == "a 0-0.267, b 0.267-0.767, c 10-15, d 16-17"
+    assert cut_to(four.clone(), r#"{"clips":["a","b"],"ripple":true}"#) == "a 0-0.267, b 0.267-0.767, c 0.767-5.767, d 6.767-7.767"
+    let tight: Vec<project.Clip> = [picture_from("a", 0.0, 1.0), picture_from("b", 1.0, 1.0), picture_from("c", 2.0, 5.0)]
+    assert cut_to(tight.clone(), r#"{"clips":["a","b"],"every":4}"#) == "a 0-1.267, b 1.267-3.267, c 3.267-8.267"
+    tight[2].locked = true
+    assert cut_to(tight.clone(), r#"{"clips":["a","b"],"every":4}"#).starts_with("A locked clip comes too soon after them")
+    // It is in nobody's way here, and what comes after it stays too.
+    assert cut_to(tight.clone(), r#"{"clips":["a","b"]}"#) == "a 0-0.267, b 0.267-0.767, c 2-7"
+}
+
+test "a clip too short ends on the last beat it reaches, and one that reaches none keeps all it has" {
+    let short: Vec<project.Clip> = [clip_from("a", .Video("x"), 0.0, 1.1), clip_from("b", .Video("y"), 2.0, 0.3), picture_from("c", 3.0, 5.0)]
+    short[0].source_duration = .Some(at(1.1))
+    short[0].trim_end = at(0.0)
+    short[1].source_duration = .Some(at(0.3))
+    short[1].trim_end = at(0.0)
+    assert cut_to(short.clone(), r#"{"every":4}"#) == "a 0-0.767, b 0.767-1.067, c 1.067-3.267"
+    let c = over_song(move short, 0.0, 20.0)
+    assert send(mut c, "cut_to_beats", r#"{"every":4}"#) == r#"ok {"on":2,"off":["b"]}"#
+}
+
+test "a video shows from the same moment as before, at its speed" {
+    let fast = clip_from("fast", .Video("y"), 4.0, 1.0)
+    fast.source_duration = .Some(at(9.0))
+    fast.trim_start = at(1.0)
+    fast.trim_end = at(6.0)
+    fast.retime = .Some(project.Retime { rate: 2.0 })
+    let c = over_song([clip_from("a", .Video("x"), 0.0, 4.0), move fast], 0.0, 20.0)
+    let _ = send(mut c, "cut_to_beats", r#"{"every":4}"#)
+    assert spans(c.project, "main") == "a 0-1.267, fast 1.267-3.267"
+    let clip = c.project.scenes[0].tracks.main.clips[1].clone()
+    assert sec(clip.trim_start) == "1" && sec(clip.trim_end) == "4"
+}
+
+test "past the end of the music and before it, clips keep their length" {
+    let c = over_song(three(), 0.0, 1.0)
+    let _ = send(mut c, "cut_to_beats", "{}")
+    assert spans(c.project, "main") == "a 0-0.267, b 0.267-0.767, c 0.767-5.767"
+    let late = over_song([picture_from("a", 0.0, 2.0), picture_from("b", 2.0, 2.0)], 10.0, 5.0)
+    assert send(mut late, "cut_to_beats", "{}") == SAME
+    let gone = over_song([picture_from("a", 30.0, 2.0), picture_from("b", 32.0, 2.0)], 0.0, 20.0)
+    assert send(mut gone, "cut_to_beats", "{}") == "The last beat is before these clips. Move them to the music."
+}
+
+test "sound that was taken out of a video is cut with it" {
+    let c = over_song([clip_from("a", .Video("x"), 0.0, 1.0), clip_from("b", .Video("y"), 1.0, 1.0)], 0.0, 20.0)
+    assert send(mut c, "apart", r#"{"clips":["a","b"]}"#).starts_with("ok ")
+    let before = project.save(c.project)
+    assert send(mut c, "cut_to_beats", r#"{"every":4}"#) == r#"ok {"on":2}"#
+    assert spans(c.project, "main") == "a 0-1.267, b 1.267-3.267"
+    let sounds: Vec<str> = []
+    for t in c.project.scenes[0].tracks.audio { for x in t.clips { if x.id != "song" { sounds.push("${sec(x.start)}-${sec(x.end())}") } } }
+    sounds.sort()
+    assert std.text.join(sounds, " ") == "0-1.267 1.267-3.267"
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "which clips can be cut to beats" {
+    assert cut_to(three(), r#"{"clips":["a","c"]}"#) == "These clips don't follow each other on one track. Send some that do, from \"main\": a, b, c."
+    assert cut_to(three(), r#"{"clips":["a"]}"#) == "Send \"clips\" with two or more that follow each other on a track."
+    assert cut_to(three(), r#"{"clips":["a","zz"]}"#) == "There is no clip \"zz\". agent.read lists the clips."
+    assert cut_to(three(), r#"{"every":3}"#) == "\"every\" is 1 for every beat, 2, 4 for every bar, or 8."
+    let locked = three()
+    locked[1].locked = true
+    assert cut_to(move locked, "{}") == "The clip \"b\" is locked, and only a person unlocks it. Leave it out."
+    let quiet = project.Client.alone(project_with(three(), [clip_from("song", .Sound("tune"), 0.0, 20.0)]))
+    assert send(mut quiet, "cut_to_beats", "{}") == "No song here has beats. Send sound.beats with the song's clip first."
+}

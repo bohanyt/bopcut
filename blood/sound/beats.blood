@@ -1,0 +1,176 @@
+/// The beats of a song, kept with the clips that play it, and what is done with them. Whoever hears the song finds
+/// them. They are seconds of the file, so they stay right when a clip is moved, trimmed, split or sped up.
+namespace sound
+
+/// `{"at":[0.25,0.75],"bar":0,"hidden":true}`: `bar` is the first beat that begins a bar, counted from 0, and every
+/// fourth one after it does too.
+priv const BEATS: str = "sound.beats"
+
+priv const BEATS_IN_BAR: i64 = 4
+priv const MOST_BEATS: u64 = 20000
+
+priv struct Beats { at: Vec<f64>, bar: i64, hidden: bool }
+
+/// None when it is something else: times that don't rise, a bar that is no beat's number.
+priv fn beats_in(n: std.json.DocNode) -> Option<Beats> {
+    let list = n.get("at") ?? return .None
+    let at = numbers_of(list) ?? return .None
+    if at.len() > MOST_BEATS { return .None }
+    let last = -1.0
+    for x in at {
+        if x < 0.0 || x < last + 0.01 { return .None }
+        last = x
+    }
+    let bar_read = feature.number(n, "bar") catch { _wrong => return .None }
+    let bar = bar_read ?? 0.0
+    if !(bar >= 0.0 && bar <= 1000000.0) || bar != std.f64.round(bar) { return .None }
+    let hidden = feature.flag(n, "hidden") catch { _wrong => return .None }
+    .Some(Beats { at, bar: bar.to_i64(), hidden: hidden ?? false })
+}
+
+priv fn beats_json(b: Beats) -> str {
+    let hidden = if b.hidden { ",\"hidden\":true" } else { "" }
+    let end = "}"
+    "{\"at\":[${std.text.join([num(x) for x in b.at], ",")}],\"bar\":${b.bar}${hidden}${end}"
+}
+
+priv fn own_beats(c: project.Clip) -> Option<Beats> {
+    let .Some(.Json(text)) = c.params.get_view(BEATS) else { return .None }
+    let doc = std.json.Doc.parse(text) catch { _bad => return .None }
+    beats_in(doc.root())
+}
+
+/// The file or the sound of the library that a clip plays.
+priv fn source_of(c: project.Clip) -> str {
+    match c.content {
+        .Video(id) | .Sound(id) => id.clone(),
+        .LibrarySound(url) => url.clone(),
+        _ => "",
+    }
+}
+
+/// The beats of what a clip plays: they may be kept with another clip of it, also in another scene.
+priv fn beats_for(p: project.Project, c: project.Clip) -> Option<Beats> {
+    if own_beats(c) is .Some(own) { return .Some(move own) }
+    let source = source_of(c)
+    if source.is_empty() { return .None }
+    for s in p.scenes {
+        for at in s.clips_where({ d => d.params.get_view(BEATS).is_some() && source_of(d) == source }) {
+            let d = s.clip_at(at) ?? continue
+            if own_beats(d) is .Some(found) { return .Some(move found) }
+        }
+    }
+    .None
+}
+
+/// A beat on the timeline, on a frame. `count` is 0 for the first beat of the first bar, below 0 before it.
+@derive(Copy)
+priv struct Mark { time: tempo.Time, count: i64 }
+
+priv fn marks_of(how: timeline.How, c: project.Clip, b: Beats) -> Vec<Mark> {
+    let speed = picture.Speed.new(c.retime, c.trim_start)
+    let grid = how.fps.grid()
+    let length = c.duration.ticks.to_f64()
+    let out: Vec<Mark> = []
+    for i in 0..b.at.len() {
+        let at = speed.clip_at(b.at[i] * tempo.SECOND.to_f64())
+        if at >= 0.0 && at < length { out.push(Mark { time: grid.nearest(c.start.add(tempo.Time.nearest(at))), count: i.to_i64() - b.bar }) }
+    }
+    out
+}
+
+/// What the songs of a scene give: their beats in the order of time, and when a song with beats plays.
+priv struct Rhythm { marks: Vec<Mark>, plays: Vec<(tempo.Time, tempo.Time)> }
+
+/// Without the clips `moving`, what is muted, and beats that are hidden.
+priv fn rhythm(p: project.Project, s: project.Scene, how: timeline.How, moving: Vec<str>) -> Rhythm {
+    let out = Rhythm { marks: [], plays: [] }
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        if t.muted || t.hidden { continue }
+        for c in t.clips {
+            if moving.contains(c.id) || c.hidden || !is_heard(c) || c.params.flag("muted") == Option.Some(true) { continue }
+            let b = beats_for(p, c) ?? continue
+            if b.hidden || b.at.is_empty() { continue }
+            out.marks.append_move(marks_of(how, c, b))
+            out.plays.push((c.start, c.end()))
+        }
+    }
+    out.marks.sort_by({ a, b => a.time.cmp(b.time) })
+    out.marks.dedup_by({ a, b => a.time == b.time })
+    out
+}
+
+/// `sound.beats`: keeps the beats of a song, `"off":true` forgets them, `"hidden"` hides them, and without any of
+/// these it answers when they are on the timeline.
+priv fn beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let id = field_text(ask, "clip")? ?? fail no("\"clip\" is missing. Send the id of the song's clip. Clips with sound: ${some_of(heard_clips(s))}.")
+    let c = s.clip(id) ?? fail no_clip(s, id)
+    let source = source_of(c)
+    if source.is_empty() { fail no("\"${id}\" plays no file. Send the clip of the song.") }
+    let v = feature.Values.new()
+    v.text("clip", id)
+    let off = field_flag(ask, "off")? ?? false
+    if !off && !feature.has(ask, "at") && !feature.has(ask, "hidden") {
+        let b = beats_for(p, c) ?? fail no("Nobody found the beats of \"${id}\" yet. Send them as {\"clip\":\"${id}\",\"at\":[0.25,0.75],\"bar\":0}: seconds of the file, and which of them begins the first bar.")
+        let marks = marks_of(how_of(ask, p)?, c, b)
+        v.count("beats", marks.len())
+        let bars: Vec<str> = [sec(m.time) for m in marks if m.count % BEATS_IN_BAR == 0]
+        return .Says { values: v.done(), text: "beats: ${std.text.join([sec(m.time) for m in marks], " ")}\nbars: ${std.text.join(bars, " ")}" }
+    }
+    let hidden = field_flag(ask, "hidden")? ?? false
+    let _ = field_number(ask, "bar")?
+    let new: Option<Beats> = .None
+    if !off {
+        if feature.has(ask, "at") {
+            new = beats_in(ask)
+            if new.is_none() { fail no("\"at\" is the beats in seconds of the file, each after the one before, and \"bar\" the number of the first that begins a bar, from 0: {\"at\":[0.25,0.75,1.25],\"bar\":0}.") }
+        } else {
+            let b = beats_for(p, c) ?? fail no("Nobody found the beats of \"${id}\" yet. Send \"at\" with them, in seconds of the file.")
+            b.hidden = hidden
+            new = .Some(move b)
+        }
+    }
+    let count: u64 = if new is .Some(b) { b.at.len() } else { 0 }
+    let to: Option<project.Value> = .None
+    if new is .Some(b) { to = .Some(.Json(beats_json(b))) }
+    let edits: Vec<project.Edit> = []
+    for scene in p.scenes {
+        for at in scene.clips_where({ d => source_of(d) == source }) {
+            let d = scene.clip_at(at) ?? continue
+            // On the clip that was named, and on every other that has some already.
+            let has = d.params.get_view(BEATS).is_some()
+            let named = scene.id == s.id && d.id == id && !off
+            if !has && !named { continue }
+            if to is .Some(value) { if d.params.get_view(BEATS) is .Some(was) { if was == value { continue } } }
+            edits.push(project.Edit.set_param(scene.id, d.id, BEATS, to.clone()))
+        }
+    }
+    v.count("beats", count)
+    answer(ask, p, if off { "Forget beats" } else { "Beats" }, move edits, v)?
+}
+
+/// `sound.snap`: the beat or word nearest to a time. `"to"` names what counts: beats, words, clips, notes.
+priv fn snap(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let at = number_from(ask, "at", 0.0, 1000000.0, " seconds")? ?? fail no("\"at\" is missing. Send a time in seconds, as {\"at\":4.2}.")
+    let reach = number_from(ask, "reach", 0.0, 3600.0, " seconds")? ?? 0.25
+    let to = field_texts(ask, "to")?
+    if to.is_empty() { to = ["beats", "words"] }
+    for name in to { if !(name == "beats" || name == "words" || name == "clips" || name == "notes") { fail no("\"to\" is what to snap to: beats, words, clips or notes. \"${name}\" is none of them.") } }
+    let moving = field_texts(ask, "clip")?
+    let how = how_of(ask, p)?
+    let marks: Vec<tempo.Time> = []
+    if to.contains("beats") { marks = [m.time for m in rhythm(p, s, how, moving).marks] }
+    let points = timeline.snap_points(s, how, timeline.SnapTo { moving, beats: marks, clips: to.contains("clips"), notes: to.contains("notes"), words: to.contains("words") })
+    let v = feature.Values.new()
+    if timeline.snap(points, tempo.Time.seconds(at), tempo.Time.seconds(reach)) is .Some(point) {
+        v.number("at", point.time.to_seconds())
+        v.text("to", match point.kind { .Start | .End => "clip", .Playhead => "playhead", .Note => "note", .Beat => "beat", .Word => "word" })
+    } else {
+        v.number("at", how.fps.grid().nearest(tempo.Time.seconds(at)).to_seconds())
+        v.text("to", "nothing")
+    }
+    feature.says(v)
+}

@@ -175,13 +175,28 @@ pub fn flag_in(ask: std.json.DocNode, key: str) -> Option<bool> fails { Stop } {
     .Some(on)
 }
 
-/// `seconds` from the start of the clip as a time within it. A time that can only be one of the timeline is refused
+/// How far past an end a time still means that end: a model rounds 3.3333 to 3.34.
+priv const ROUNDED: f64 = 0.02
+
+/// Whether `seconds` from the start of the clip is a time within it.
+pub fn is_within(c: project.Clip, seconds: f64) -> bool { seconds >= -ROUNDED && seconds <= c.duration.to_seconds() + ROUNDED }
+
+/// `seconds` from the start of the clip as a time within it. One outside is refused; when it can be one of the timeline,
 /// with the one to send.
 pub fn time_in(c: project.Clip, seconds: f64) -> tempo.Time fails { Stop } {
     let t = tempo.Time.seconds(seconds)
-    if t > c.duration && t >= c.start && t <= c.end() {
-        fail stop("Times count from the start of the clip, and \"${c.id}\" is ${sec(c.duration)} s long. For ${sec(t)} s of the timeline send ${sec(t.sub(c.start))}.")
+    if !is_within(c, seconds) {
+        let long = "Times count from the start of the clip, and \"${c.id}\" is ${sec(c.duration)} s long."
+        if t >= c.start && t <= c.end() { fail stop("${long} For ${sec(t)} s of the timeline send ${sec(t.sub(c.start))}.") }
+        fail stop("${long} It plays from ${sec(c.start)} to ${sec(c.end())} s of the timeline, so ${num(seconds)} is not in it. Send 0 to ${sec(c.duration)}.")
     }
+    t.clamp(tempo.Time.ZERO, c.duration)
+}
+
+/// The same for where a stretch of keys begins or ends: past the clip it is the clip's end.
+pub fn bound_in(c: project.Clip, seconds: f64) -> tempo.Time fails { Stop } {
+    let t = tempo.Time.seconds(seconds)
+    if t > c.duration && t >= c.start && t <= c.end() { return time_in(c, seconds)? }
     t.clamp(tempo.Time.ZERO, c.duration)
 }
 

@@ -34,6 +34,35 @@ test "clips go back to tracks that are still there" {
     assert look(back.scenes[0]) == look(p.scenes[0])
 }
 
+/// Whether the part of a transition is left without the clips at its cut, or a part of one that went.
+priv fn has_loose_part(s: project.Scene) -> bool {
+    s.clips_where({ c => (c.links.transition_of is .Some(id) && s.find_clip(id).is_none()) || (c.links.transition_from is .Some(id) && s.find_clip(id).is_none()) }).len() > 0
+}
+
+test "no part of a transition stays behind a compound clip that is taken apart" {
+    let p = project_of(scene_of("video v: x 4-5 +4\nmain m: a 0-4, b 4-8, d 8-10"))
+    p.scenes[0].tracks.overlay[0].clips[0].links = project.Links { transition_of: .Some("b"), transition_from: .Some("a") }
+    // Into the compound clip, and out of it.
+    for inside in ["a", "b"] {
+        let made = done(p, make_compound(p, "s", steady(), mut fresh(), [inside.clone()], .None, "")?)?
+        let at = made.scenes[0].tracks.main.clips.find_index({ c => c.content is .Compound { .. } }) ?? 0
+        let id = made.scenes[0].tracks.main.clips[at].id.clone()
+        let with_part = made.clone()
+        with_part.scenes[0].tracks.overlay = [project.Track { id: "v", kind: .Video, clips: [project.Clip { id: "x", content: .Video("media-a"), start: sec(4.0), duration: sec(1.0), links: project.Links { transition_of: .Some(if inside == "b" { id.clone() } else { "b" }), transition_from: .Some(if inside == "a" { id.clone() } else { "a" }) } }] }]
+        let apart = done(with_part, open_compound(with_part, "s", steady(), mut Ids.new("k"), id)?)?
+        assert !has_loose_part(apart.scenes[0]) && apart.scenes[0].tracks.overlay.is_empty() && apart.scenes[0].tracks.main.clips.len() == 3
+    }
+    // Inside it, when only the clip after the cut still shows. A whole one keeps its transition.
+    let whole = done(p, make_compound(p, "s", steady(), mut fresh(), ["a", "b"], .None, "")?)?
+    let at = whole.scenes[0].tracks.main.clips.find_index({ c => c.content is .Compound { .. } }) ?? 0
+    let id = whole.scenes[0].tracks.main.clips[at].id.clone()
+    let same = done(whole, open_compound(whole, "s", steady(), mut Ids.new("k"), id)?)?
+    assert !has_loose_part(same.scenes[0]) && same.scenes[0].tracks.overlay.len() == 1
+    let short = done(whole, trim_start(whole.scenes[0], steady(), mut fresh(), [id.clone()], sec(4.0))?)?
+    let left = done(short, open_compound(short, "s", steady(), mut Ids.new("k"), id)?)?
+    assert left.scenes[0].tracks.overlay.is_empty() && left.scenes[0].tracks.main.clips.len() == 2
+}
+
 test "a trimmed compound clip gives back what it shows" {
     let p = layered()
     let made = done(p, make_compound(p, "s", steady(), mut fresh(), ["w", "box", "s"], .None, "")?)?
@@ -47,7 +76,7 @@ test "layers keep their order" {
     assert (try make_compound(p, "s", steady(), mut fresh(), ["w", "a"], .None, "")) is .Err(.LayerOrder)
     let q = project_of(scene_of("text t: w 1-3\ngraphic g: box 1-5\nmain m: a 0-1, b 1-8"))
     let top = done(q, make_compound(q, "s", steady(), mut fresh(), ["w", "a"], .None, "")?)?
-    assert top.scenes[0].tracks.overlay.len() == 2 && top.scenes[0].tracks.overlay[1].id == "g" && look(top.scenes[0]).ends_with("main m: b 0-7")
+    assert top.scenes[0].tracks.overlay.len() == 2 && top.scenes[0].tracks.overlay[1].id == "g" && look(top.scenes[0]).ends_with("main m: b 1-8")
     p.scenes[0].tracks.overlay[1].hidden = true
     assert done(p, make_compound(p, "s", steady(), mut fresh(), ["w", "a"], .None, "")?)?.scenes[0].tracks.main.clips.len() == 2
 }

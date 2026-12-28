@@ -51,12 +51,19 @@ pub fn open(text: str) -> Project fails { Damage } {
 
 /// The text of the project's file. The bytes are those of the opened file when nothing changed and it
 /// had no spaces between its values, as the editor writes it.
-pub fn save(p: Project) -> str {
+pub fn save(p: Project) -> str { written_with(p, p.metadata.duration) }
+
+/// The text of the project's file with the length in it that the list of projects shows: that of the main
+/// scene as it is now. No edit keeps that length, so the one who stores the file asks for it here, and the
+/// text of `save` stays the one every writer has.
+pub fn save_with_length(p: Project) -> str { written_with(p, length_shown(p)) }
+
+priv fn written_with(p: Project, length: tempo.Time) -> str {
     let w = new_writer()
     let version = if has_multicam(p) { MULTICAM_VERSION } else { p.version }
     write_fields(mut w, p.layout, PROJECT_FIELDS) { w, key =>
         match key {
-            "metadata" => write_metadata(mut w, p.metadata),
+            "metadata" => write_metadata(mut w, p.metadata, length),
             "scenes" => if wants(w, !p.scenes.is_empty()) { write_list(mut w, p.scenes) { w, s => write_scene(mut w, s) } },
             "currentSceneId" => if wants(w, !p.current_scene.is_empty()) { write_text(mut w, p.current_scene) },
             "settings" => if wants(w, !says_the_usual(p.settings)) { write_settings(mut w, p.settings) },
