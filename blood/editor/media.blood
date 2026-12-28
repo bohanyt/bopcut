@@ -22,5 +22,12 @@ pub fn Media.picture(m: Media, at: i64) -> u32 {
     m.first + std.num.min((share * m.count.to_f64()).to_u32(), m.count - 1)
 }
 
+/// The file whose pictures a clip shows. The sound of a video is a clip without any.
+fn film_in(files: Map<str, Media>, c: project.Clip) -> Option<view Media> {
+    if !(c.content is .Video(_) | .Image(_)) { return .None }
+    let m = files.get_view(c.media()?)?
+    if m.count > 0 { .Some(m) } else { .None }
+}
+
 /// The file a clip plays, when it is open.
 fn Editor.file_of(s: Editor, c: project.Clip) -> Option<view Media> { s.files.get_view(c.media()?) }

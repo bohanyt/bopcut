@@ -1,0 +1,69 @@
+/// The settings of every effect, shape, mask and text, captions and typed texts, against the editor before this
+/// one: see `samples/settings_tests.blood`.
+namespace picture
+
+/// Settings with the names of `wanted`, in its words.
+priv fn settings_said(p: project.Params, wanted: Vec<str>) -> str {
+    let out = ""
+    for word in wanted {
+        let key = word.split("=")[0].clone()
+        out.push("$key=${if p.get_view(key) is .Some(value) { value_said(value.clone()) } else { "nothing" }} ")
+    }
+    out
+}
+
+priv fn value_said(value: project.Value) -> str {
+    match value {
+        .Number(n) => "$n",
+        .Text(text) => if text.is_empty() { "%" } else { text.replace(" ", "%20") },
+        .Flag(on) => "$on",
+        .Json(_) => "json",
+    }
+}
+
+priv fn layer_said(l: Layer, what: str, wanted: Vec<str>) -> str {
+    let row = std.num.parse_u64(what[what.len() - 1..what.len()]) catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+    if what.starts_with("fx") { return settings_said(l.look.effects[row].settings, wanted) }
+    if what.starts_with("mask") { return settings_said(l.look.masks[row].settings, wanted) }
+    if what == "own" { return settings_said(l.settings, wanted) }
+    let out = ""
+    if what == "words" {
+        for w in l.words { out.push("${w.text}=${if w.is_key { 1u64 } else { 0u64 }},${if w.is_spoken { 1u64 } else { 0u64 }},${w.shown},${if w.is_cut { 1u64 } else { 0u64 }} ") }
+        return out
+    }
+    let reveal = if l.reveal is .Some(now) { now.clone() } else { Reveal {} }
+    if reveal.letters is .Some(letters) {
+        out.push("kind=${letters.kind} leaves=${letters.leaves} ")
+        if letters.motion is .Some(motion) { out.push("motion=$motion ") }
+        out.push("share=${letters.share} step=${letters.step} ")
+    }
+    out.push("typed=${reveal.typed}")
+    out
+}
+
+test "settings of effects, shapes, masks and texts, captions and typing" {
+    let p = project.open(samples.SETTINGS_PROJECT)?
+    let media = sample_media()
+    let pic = Picture.new()
+    let (worst, wrong, lines): (f64, str, u64) = (0.0, "", 0)
+    for line in samples.SETTINGS.lines() {
+        let cells = line.split("\t")
+        let time = clock.MediaTime { ticks: std.num.parse_i64(cells[0])? }
+        lines += 1
+        let wanted = cells[3].split_whitespace()
+        let .Some(frame) = pic.frame(p, "s", time, media) else { return assert false }
+        let said = if frame.items.len() == 1 && frame.items[0] is .Layer(layer) && layer.clip == cells[1] { layer_said(layer, cells[2], wanted) } else { "" }
+        let words = said.split_whitespace()
+        for i in 0..std.num.max(words.len(), wanted.len()) {
+            let far = if i >= words.len() || i >= wanted.len() { 1.0 } else { far_from(words[i], wanted[i]) }
+            worst = std.f64.max(worst, far)
+            if far > NEAR_PLACE {
+                let more = "${cells[1]} ${cells[2]} ${if i < words.len() { words[i].clone() } else { "" }}/${if i < wanted.len() { wanted[i].clone() } else { "" }}; "
+                if !wrong.contains(more) { wrong.push(more) }
+            }
+        }
+    }
+    assert wrong == ""
+    assert lines > 400
+    assert worst < NEAR_PLACE
+}

@@ -72,7 +72,8 @@ test "a file without settings gets the usual ones" {
     assert save(done.project) == text
     let p = done.project
     p.settings.ripples_main = true
-    assert save(p).contains("\"background\":{\"type\":\"color\",\"color\":\"#000000\"},\"ripplesMain\":true}")
+    // Once a setting changes, they are all written.
+    assert save(p).ends_with(",\"settings\":{\"fps\":{\"numerator\":30,\"denominator\":1},\"canvasSize\":{\"width\":1920,\"height\":1080},\"ripplesMain\":true,\"background\":{\"type\":\"color\",\"color\":\"#000000\"}}}")
 }
 
 test "a frame rate or a frame that can't be used is the usual one" {
@@ -85,7 +86,7 @@ test "a frame rate or a frame that can't be used is the usual one" {
     assert done.project.settings.fps == clock.FrameRate.FPS_30 && done.project.settings.canvas == DEFAULT_CANVAS
     assert save(done.project) == text
     assert open(empty_with("\"fps\":{\"numerator\":30,\"denominator\":1},", ""))?.settings.fps == clock.FrameRate.FPS_30
-    assert open(empty_with("{\"width\":1920,\"height\":1080}", "{\"width\":1280.5,\"height\":720}"))?.settings.canvas == Size { width: 1280.0, height: 720.0 }
+    assert open(empty_with("{\"width\":1920,\"height\":1080}", "{\"width\":1280.5,\"height\":720}"))?.settings.canvas == DEFAULT_CANVAS
     assert damage_of(empty_with("\"numerator\":30", "\"numerator\":29.97")).starts_with("settings.fps: a frame rate in whole numbers is needed")
 }
 
@@ -162,6 +163,9 @@ test "a note keeps only an author, a state and an area the editor knows" {
     assert save(done.project) == text
     let whole = "{\"time\":1,\"box\":{\"x\":0.1,\"y\":0.2,\"width\":0.3,\"height\":0.4}}"
     assert repairs_of(with_notes(whole))?.is_empty()
+    // One side out of the picture: the other is counted again too, between its ends.
+    let high = whole.replace("\"y\":0.2", "\"y\":-1")
+    assert repairs_of(with_notes(high))?[0].ends_with("-> {\"x\":0.1,\"y\":0,\"width\":0.30000000000000004,\"height\":0.01}")
 }
 
 test "answers without what an answer needs are dropped" {
@@ -190,7 +194,7 @@ test "what a person changed is kept only for a clip an agent named" {
 test "a compound clip is as long as its scene" {
     let inside = compound_scene("in", "{\"id\":\"n\",\"type\":\"image\",\"mediaId\":\"m\",\"startTime\":0,\"duration\":360000}")
     let clip = "{\"id\":\"c\",\"type\":\"compound\",\"sceneId\":\"in\",\"startTime\":0,\"duration\":120000,\"trimStart\":120000,\"trimEnd\":600000,\"sourceDuration\":7}"
-    let text = with_scene(inside).replace("\"type\":\"video\",\"elements\":[]}", "\"type\":\"video\",\"elements\":[$clip]}")
+    let text = with_scene(inside).replace("\"type\":\"video\",\"elements\":[],", "\"type\":\"video\",\"elements\":[$clip],")
     let done = repaired(open(text)?, fresh())
     let at = "scenes[0].tracks.main.elements[0]"
     assert [repair_line(r) for r in done.repairs] == ["assumed $at.sourceDuration: 7 -> 360000", "assumed $at.trimEnd: 600000 -> 120000"]
@@ -231,6 +235,37 @@ test "a setting that follows a still setting holds its value" {
     // A setting nothing says anything about has the editor's own value, where this package knows it.
     assert repairs_of(following("{\"keys\":[],\"follow\":{\"to\":[\"lead\"],\"path\":\"transform.scaleX\"}}"))?[0].contains("\"value\":1,")
     assert repairs_of(following("{\"keys\":[],\"follow\":{\"to\":[\"lead\"],\"path\":\"fontSize\"}}"))?.is_empty()
+}
+
+priv fn moving_clip(id: str, start: u64, channel: str) -> str {
+    "{\"id\":\"$id\",\"type\":\"image\",\"mediaId\":\"m\",\"startTime\":$start,\"duration\":120000,\"animations\":{\"opacity\":$channel}}"
+}
+
+test "a clip that follows a follower is made after it, and a wiggle moves with its keys" {
+    // `a` follows `b`, which follows `c`: `b` has to be made first, though `a` comes first in the file.
+    let a = moving_clip("a", 0, "{\"keys\":[],\"follow\":{\"to\":[\"b\"],\"path\":\"opacity\"}}")
+    let b = moving_clip("b", 120000, "{\"keys\":[],\"follow\":{\"to\":[\"c\"],\"path\":\"opacity\",\"amount\":2,\"delay\":0.5}}")
+    let keys = "{\"id\":\"k1\",\"time\":0,\"value\":0},{\"id\":\"k2\",\"time\":60000,\"value\":1}"
+    let c = moving_clip("c", 240000, "{\"keys\":[$keys],\"rule\":{\"kind\":\"wiggle\",\"amount\":0.2,\"shift\":4000}}")
+    let done = repaired(open(with_clip("$a,$b,$c"))?, fresh())
+    let lines = [repair_line(r) for r in done.repairs]
+    // A key that doesn't say how it goes on gets the usual way in the copy.
+    let way = "\"segmentToNext\":\"linear\",\"tangentMode\":\"flat\""
+    assert lines.len() == 2
+    assert lines[0].starts_with("changed scenes[0].tracks.main.elements[1].animations.opacity: ")
+    assert lines[0].contains("{\"id\":\"k1\",\"time\":180000,\"value\":0,$way},{\"id\":\"k2\",\"time\":240000,\"value\":2,$way}")
+    assert lines[0].contains("\"rule\":{\"kind\":\"wiggle\",\"amount\":0.4,\"shift\":-176000}")
+    assert lines[1].starts_with("changed scenes[0].tracks.main.elements[0].animations.opacity: ")
+    assert lines[1].contains("{\"id\":\"k1\",\"time\":300000,\"value\":0,$way},{\"id\":\"k2\",\"time\":360000,\"value\":2,$way}")
+    assert lines[1].contains("\"rule\":{\"kind\":\"wiggle\",\"amount\":0.4,\"shift\":-296000}")
+    assert repairs_of(save(done.project))?.is_empty()
+    // Two clips that follow each other are not waited for: each holds the other's value.
+    let round = with_clip("${a.replace("\"b\"", "\"c\"")},${c.replace("[$keys]", "[]").replace("\"rule\":{\"kind\":\"wiggle\",\"amount\":0.2,\"shift\":4000}", "\"follow\":{\"to\":[\"a\"],\"path\":\"opacity\"}")}")
+    let lines = repairs_of(round)?
+    assert lines.len() == 2 && lines[0].contains("elements[1]") && lines[0].contains("{\"id\":\"still\",\"time\":0,\"value\":1,")
+    assert lines[1].contains("elements[0]") && lines[1].contains("{\"id\":\"still\",\"time\":240000,\"value\":1,")
+    // More than one clip followed is left as the file has it.
+    assert repairs_of(with_clip("$a,${b.replace("[\"c\"]", "[\"c\",\"a\"]")},$c"))?.len() == 1
 }
 
 test "a setting that follows a clip that is gone is its own again" {

@@ -1,0 +1,146 @@
+/// Groups, sound, speed, backwards, gaps and tracks, from the menus.
+namespace editor.window_tests
+
+test "Ctrl+G makes a group of the selected clips, and Ctrl+Shift+G takes it apart" {
+    let p = open()
+    p.right_click(clip(1, 1))
+    assert !p.shows(menu("group")) && !p.shows(menu("ungroup"))
+    p.key(27, 0)
+    p.press(clip(1, 1))
+    p.press_too(clip(1, 3))
+    assert p.picked() == "c1 c3"
+    p.letter('g', CTRL)
+    p.key(27, 0)
+    p.press(clip(1, 3))
+    assert p.picked() == "c1 c3"
+    p.right_click(clip(1, 3))
+    assert !p.shows(menu("group")) && p.shows(menu("ungroup"))
+    p.key(27, 0)
+    p.letter('g', CTRL_SHIFT)
+    p.key(27, 0)
+    p.press(clip(1, 3))
+    assert p.picked() == "c3"
+}
+
+test "the sound of a video gets a clip of its own, and goes back" {
+    let p = open()
+    p.tell(FILE_2)
+    p.choose(clip(1, 2), "sound")
+    assert p.app.clips == 11 && p.app.rows.len() == 4
+    assert p.app.scene().clip("c2") is .Some(c) && !c.source_audio
+    let k = p.app.rows.find_index({ r => r.order.len() == 1 }) ?? 0
+    assert p.app.rows[k].place is .Audio(_) && p.app.rows[k].height == 32.0 // no pictures on a sound
+    let t = p.app.scene().track_at(p.app.rows[k].place) ?? { assert false; return }
+    assert t.clips[0].media() is .Some(m) && m == "m2" && t.clips[0].start.ticks == 360000
+    p.choose(clip(1, 2), "sound")
+    assert p.app.clips == 10
+    assert p.app.scene().clip("c2") is .Some(c) && c.source_audio
+}
+
+test "Speed opens a second page, and plays the clip at what is chosen there" {
+    let p = open()
+    p.choose(clip(1, 3), "speed")
+    assert p.shows(menu("rate 0.25x")) && !p.shows(menu("speed"))
+    p.press(menu("rate 5x"))
+    assert p.app.menu is .None && p.spot(3) == (8000, 500)
+    assert p.app.scene().clip("c3") is .Some(c) && c.retime is .Some(r) && r.rate == 5.0
+    p.press(tool("undo"))
+    assert p.spot(3) == (8000, 2500)
+    // Twice as long would be over the next clip.
+    p.choose(clip(1, 3), "speed")
+    p.press(menu("rate 0.5x"))
+    assert p.spot(3) == (8000, 2500) && p.app.note.contains("overlap")
+    // A title has no speed.
+    p.right_click(clip(0, 5))
+    assert !p.shows(menu("speed")) && !p.shows(menu("sound")) && !p.shows(menu("reverse"))
+}
+
+test "Reverse waits for the file of the page, and mirrors the cuts" {
+    let p = open()
+    let file = "{\"id\":\"s2\",\"name\":\"boom.wav\",\"len\":600000,\"first\":0,\"count\":0}"
+    p.right_click(clip(2, 9))
+    p.press(menu("reverse")) // its file is not open yet
+    assert p.app.wishes.is_empty() && p.app.menu is .Some(_)
+    p.key(27, 0)
+    p.tell("{\"kind\":\"media\",\"list\":[$file]}")
+    let r = p.rect(clip(2, 9))
+    p.drag(r.x + 3.0, r.y + 10.0, 20.0)
+    p.right_at(r.x + 25.0, r.y + 10.0) // half of it is left
+    p.press(menu("reverse"))
+    assert p.app.report()[12] == 1.0 && p.app.wishes.len() == 1 && p.app.wishes[0].media == "s2" && p.app.note == "Reversing Boom"
+    let back = file.replace("s2", "s2r")
+    p.tell("{\"kind\":\"reversed\",\"ticket\":9,\"media\":$back}")
+    assert p.app.wishes.len() == 1
+    p.tell("{\"kind\":\"reversed\",\"ticket\":1,\"media\":$back}")
+    assert p.app.scene().clip("c9") is .Some(c) && c.media() == .Some("s2r") && c.trim_start.ticks == 240000 && c.trim_end.ticks == 300000
+    assert p.app.wishes.is_empty() && p.app.note == ""
+    p.press(tool("undo"))
+    assert p.app.scene().clip("c9") is .Some(c) && c.media() == .Some("s2") && c.trim_start.ticks == 300000
+    p.right_at(r.x + 25.0, r.y + 10.0)
+    p.press(menu("reverse"))
+    p.tell("{\"kind\":\"notReversed\",\"ticket\":2,\"why\":\"no\"}")
+    assert p.app.note == "Can't reverse this: no" && p.app.wishes.is_empty()
+}
+
+test "a gap closes from the menu where it is, or all of the track" {
+    let p = open()
+    p.right_at(SIDE + 7.6 * 40.0, DOWN + 45.0)
+    p.press(menu("gap"))
+    assert p.spot(3).0 == 7200 && p.spot(4).0 == 10200 && p.app.menu is .None
+    p.press(tool("undo"))
+    p.right_at(SIDE + 7.6 * 40.0, DOWN + 45.0)
+    p.press(menu("gaps"))
+    assert p.spot(3).0 == 7200 && p.spot(4).0 == 9700
+    // Only the main track: the music and the texts stay.
+    assert p.spot(6).0 == 5000 && p.spot(10).0 == 9000
+    p.right_at(SIDE + 700.0, DOWN + 45.0)
+    assert !p.shows(menu("gap"))
+}
+
+test "tracks are added, moved and deleted from the menu of their name" {
+    let p = open()
+    p.choose(name(0), "text")
+    assert p.app.rows.len() == 4 && p.app.rows[1].id == "t1"
+    let new = p.app.rows[0].id.clone()
+    p.right_click(name(0))
+    p.press(menu("up")) // it is on top already
+    assert p.app.menu is .Some(_) && p.app.rows[0].id == new
+    p.press(menu("down"))
+    assert p.app.rows[1].id == new && p.app.rows[0].id == "t1"
+    p.choose(name(1), "up")
+    assert p.app.rows[0].id == new
+    p.choose(name(0), "remove")
+    assert p.app.rows.len() == 3 && p.app.rows[0].id == "t1"
+    p.right_click(name(1))
+    assert !p.shows(menu("remove")) && !p.shows(menu("up"))
+    p.press(menu("audio"))
+    assert p.app.rows.len() == 4 && p.app.rows[2].place == .Audio { index: 0 } && p.app.rows[3].id == "t3"
+    // Below all tracks there is only room for new ones.
+    p.right_at(SIDE + 300.0, DOWN + 200.0)
+    assert !p.shows(menu("gaps")) && !p.shows(menu("remove"))
+    p.press(menu("audio"))
+    assert p.app.rows.len() == 5 && p.app.rows[3].id == "t3"
+}
+
+test "a compound clip knows at once how long its scene is now, in the same step" {
+    let p = open_with(nested("s"))
+    let before: Option<clock.MediaTime> = if p.app.scene().clip("c2") is .Some(c) { c.source_duration } else { .None }
+    p.app.enter("c2")
+    p.redraw()
+    p.press(clip(1, 2))
+    p.press(tool("delete"))
+    let inside = p.app.scene().duration()
+    p.app.back_to(0)
+    p.redraw()
+    assert p.app.scene().clip("c2") is .Some(c) && c.source_duration == .Some(inside) && inside.ticks == 600000
+    p.press(tool("undo"))
+    assert p.app.scene().clip("c2") is .Some(c) && c.source_duration == before && p.app.h.undo_label().is_none()
+}
+
+test "the name of a compound clip is that of its scene" {
+    let p = open_with(nested("s"))
+    p.press(clip(0, 2))
+    assert p.type_name(2, " two")
+    assert p.app.scene().clip("c2") is .Some(c) && c.name == "Intro card two"
+    assert p.app.p.scene("inner") is .Some(inside) && inside.name == "Intro card two"
+}

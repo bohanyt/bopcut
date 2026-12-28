@@ -8,24 +8,54 @@ pub struct Waiting { ticket: u64, name: str, track: str, at: i64 }
 /// The start of the ids of new clips. The page puts something random behind it.
 const FIRST_IDS: str = "clip-"
 
-priv fn set_of(move ids: Vec<str>) -> Set<str> {
+fn set_of(move ids: Vec<str>) -> Set<str> {
     let out: Set<str> = Set.new()
     for id in move ids { let _ = out.insert(move id) }
     out
 }
 
-priv fn time(ticks: i64) -> clock.MediaTime { clock.MediaTime { ticks } }
+fn time(ticks: i64) -> clock.MediaTime { clock.MediaTime { ticks } }
 
 /// Does `edits` as one step. False when nothing changed.
-priv fn Editor.run(mut s: Editor, label: str, move edits: Vec<project.Edit>) -> bool {
+fn Editor.run(mut s: Editor, label: str, move edits: Vec<project.Edit>) -> bool {
     let some = !edits.is_empty()
     s.renaming = .None
     try {
-        s.h.run(mut s.p, label, move edits)?
+        s.step(s.scene().id.clone(), label, move edits)?
         s.look()
         some
     } catch { why => { s.note = why.message(); false } }
 }
+
+/// Applies `edits` of a scene as one step, together with what they mean for the compound clips that show it.
+fn Editor.step(mut s: Editor, scene: str, label: str, move edits: Vec<project.Edit>) fails { project.Refused } {
+    let some = !edits.is_empty()
+    s.h.run(mut s.p, label, move edits)?
+    if !some { return }
+    let more = timeline.follow_inside(s.p, scene)
+    if !more.is_empty() { s.h.extend(mut s.p, move more)? }
+}
+
+/// Undoes the last step for good.
+fn Editor.forget_last(mut s: Editor) {
+    s.take_back()
+    s.h.run(mut s.p, "", []) catch { why => s.note = why.message() }
+}
+
+/// Does `edits` for the next letter of a text that is typed: in the step of the letters before it, if any.
+/// `of` is what the text belongs to.
+fn Editor.type_step(mut s: Editor, of: str, text: str, label: str, move edits: Vec<project.Edit>) {
+    let step = s.renaming is .Some(now) && now.of == of && now.step
+    if step {
+        s.h.extend(mut s.p, move edits) catch { why => { s.note = why.message(); return } }
+    } else {
+        step = s.run(label, move edits)
+    }
+    s.renaming = .Some(Typed { of: of.clone(), text: text.clone(), step })
+}
+
+/// What a field shows: the text as it was typed, or else the one that is kept.
+fn Editor.text_of(s: Editor, of: str, kept: str) -> str { if s.renaming is .Some(now) && now.of == of { now.text.clone() } else { kept.clone() } }
 
 /// The clips under the playhead that a cut there would divide.
 pub fn Editor.under_playhead(s: Editor) -> Vec<str> {
@@ -59,14 +89,17 @@ fn Editor.split(mut s: Editor) {
     if s.run("Split", move edits) && selected { s.picked = set_of(move new) }
 }
 
-fn Editor.delete(mut s: Editor) {
-    if s.picked.is_empty() { return }
-    let edits = timeline.delete(s.p.scenes[s.here], timeline.How.of(s.p), mut s.ids, s.picked.items()) catch { why => { s.note = why.message(); return } }
-    let _ = s.run("Delete", move edits)
+fn Editor.delete(mut s: Editor) { let _ = s.remove("Delete") }
+
+/// Deletes the selected clips. False when there are none or they stay.
+fn Editor.remove(mut s: Editor, label: str) -> bool {
+    if s.picked.is_empty() { return false }
+    let edits = timeline.delete(s.p.scenes[s.here], timeline.How.of(s.p), mut s.ids, s.picked.items()) catch { why => { s.note = why.message(); return false } }
+    s.run(label, move edits)
 }
 
 /// Undoes the last step.
-priv fn Editor.take_back(mut s: Editor) {
+fn Editor.take_back(mut s: Editor) {
     let _ = s.h.undo(mut s.p) catch { why => { s.note = why.message(); return } }
 }
 
@@ -91,14 +124,12 @@ pub fn Editor.only_picked(s: Editor) -> Option<view project.Clip> {
 /// Renames the selected clip. One undo step covers the whole name, however many letters it takes.
 fn Editor.rename(mut s: Editor, text: str) {
     let id = if s.only_picked() is .Some(c) { c.id.clone() } else { return }
-    let edits = timeline.rename_clip(s.scene(), id, text) catch { why => { s.note = why.message(); return } }
-    let step = s.renaming is .Some(now) && now.clip == id && now.step
-    if step {
-        s.h.extend(mut s.p, move edits) catch { why => { s.note = why.message(); return } }
-    } else {
-        step = s.run("Rename", move edits)
-    }
-    s.renaming = .Some(Typed { clip: id, text: text.clone(), step })
+    let inside: Option<str> = if s.only_picked() is .Some(c) && c.content is .Compound { scene, .. } { .Some(scene.clone()) } else { .None }
+    let edits = try {
+        // A compound clip has the name of its scene.
+        if inside is .Some(scene) { timeline.rename_compound(s.p, scene, text)? } else { timeline.rename_clip(s.scene(), id, text)? }
+    } catch { why => { s.note = why.message(); return } }
+    s.type_step(id, text, "Rename", move edits)
 }
 
 /// Mutes, hides or locks a track, or takes that back.
@@ -146,7 +177,7 @@ fn Editor.drag_to(mut s: Editor, x: f32, y: f32) {
         .Ok(edits) => {
             d.changed = !edits.is_empty()
             // Also without edits: what was taken back is then forgotten.
-            s.h.run(mut s.p, if d.grip == .Body { "Move" } else { "Trim" }, move edits) catch { why => { s.note = why.message(); d.changed = false } }
+            s.step(s.scene().id.clone(), if d.grip == .Body { "Move" } else { "Trim" }, move edits) catch { why => { s.note = why.message(); d.changed = false } }
             s.note = ""
         }
         .Err(why) => {
@@ -216,9 +247,7 @@ fn Editor.drop_drag(mut s: Editor) {
 fn Editor.cancel_drag(mut s: Editor) {
     let d = std.mem.take(mut s.drag) ?? return
     s.snap = .None
-    if !d.changed { return }
-    s.take_back()
-    s.h.run(mut s.p, "", []) catch { why => s.note = why.message() }
+    if d.changed { s.forget_last() }
 }
 
 // Files -------------------------------------------------------------------------------------------

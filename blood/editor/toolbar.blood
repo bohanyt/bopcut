@@ -6,7 +6,8 @@ fn draw_toolbar(s: Editor, mut v: ui.View<Msg>) {
     let bar = v.style(ui.Style { bg: .Some(rgb(th.toolbar)), pad: ui.Insets.xy(th.edge, (th.toolbar_h - th.control_h) / 2.0) })
     v.row("bar", ui.Box { h: px(th.toolbar_h), gap: th.gap, align: .Center, style: bar }) { mut v =>
         button(s, mut v, "split", "Split", !s.under_playhead().is_empty(), .Split)
-        button(s, mut v, "delete", "Delete", !s.picked.is_empty(), .Delete)
+        button(s, mut v, "delete", "Delete", !s.picked.is_empty() || s.noted.is_some(), .Delete)
+        button(s, mut v, "note", "Note", s.length > 0, .AddNote)
         button(s, mut v, "undo", "Undo", s.h.undo_label().is_some(), .Undo)
         button(s, mut v, "redo", "Redo", s.h.redo_label().is_some(), .Redo)
         v.space()

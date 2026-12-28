@@ -29,7 +29,11 @@ export default async function (page, check) {
 			await page.seek(4000);
 			await page.openMenu(HERE);
 			equal(await tab.evaluate(() => heldBack), true, "browser menu held back");
-			equal(await names(), "Split,Rename,Delete", "menu");
+			equal(
+				await names(),
+				"Split,Cut,Copy,Duplicate,Detach sound,Speed,Rename,Delete",
+				"menu",
+			);
 			await menuShows("open");
 			await page.key("Escape");
 			equal(await names(), "", "menu after Escape");

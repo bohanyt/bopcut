@@ -2,6 +2,7 @@
 // import map in index.html). It opens the same window and keeps hold of the module, so the page can
 // send news to the interface, read its report, and be told about every frame.
 import { learnFonts, learnLetters } from "./letters.js";
+import { EV } from "./toolkit/abi.js";
 import { formatTrap } from "./toolkit/trap.js";
 import { openWindow as openToolkitWindow } from "./toolkit/window.js";
 
@@ -19,8 +20,12 @@ const REPORT = [
 	"revision",
 	"saves",
 	"opened",
+	"wishes",
 ];
 const BUFFER_BYTES = 256;
+/** Keys that are held during another event, as the wire has them. */
+export const CTRL = 1;
+export const SHIFT = 2;
 /** For the user, when the module broke down. */
 const STOPPED =
 	"The editor stopped. Reload the page to go on; changes since the last save are lost.";
@@ -37,6 +42,8 @@ let over = false;
 let hosted = null;
 let lastPointer = 1;
 let onlyWaking = false;
+/** Ctrl and Shift during the last event of the pointer, as the wire has them. */
+let withPointer = 0;
 const events = [];
 const listeners = new Set();
 const encoder = new TextEncoder();
@@ -86,6 +93,9 @@ function openAndKeepModule(bytes, width, height, reduced) {
 }
 
 function step(now, kind = 0, mods = 0, a = 0, b = 0) {
+	// The host leaves these out.
+	if (kind === EV.down || kind === EV.move || kind === EV.up)
+		mods |= withPointer;
 	const frame = hosts(() => {
 		for (const event of events.splice(0)) inner.step(now, ...event);
 		return onlyWaking ? inner.step(now) : inner.step(now, kind, mods, a, b);
@@ -196,6 +206,11 @@ export function plays() {
 	return JSON.parse(guarded(() => readText(wasm.plays_surface)) ?? "[]");
 }
 
+/** The files the interface waits for, see `Wish` in editor/clip_edits.blood. */
+export function wishes() {
+	return JSON.parse(guarded(() => readText(wasm.wishes_surface)) ?? "[]");
+}
+
 /** The text of the project's file, or nothing when the editor stopped. */
 export function projectText() {
 	return guarded(() => readText(wasm.project_surface, true)) ?? "";
@@ -251,11 +266,16 @@ function poke() {
 	onlyWaking = false;
 }
 
-// During a drag the host only listens to the pointer that started it.
-window.addEventListener(
-	"pointerdown",
-	(event) => {
-		if (event.isPrimary) lastPointer = event.pointerId;
-	},
-	true,
-);
+// Before the host gets them. During a drag it only listens to the pointer that started it.
+for (const kind of ["pointerdown", "pointermove", "pointerup"])
+	window.addEventListener(
+		kind,
+		(event) => {
+			if (onlyWaking || !event.isPrimary) return;
+			if (kind === "pointerdown") lastPointer = event.pointerId;
+			withPointer =
+				(event.ctrlKey || event.metaKey ? CTRL : 0) |
+				(event.shiftKey ? SHIFT : 0);
+		},
+		true,
+	);

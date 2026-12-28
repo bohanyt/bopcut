@@ -44,6 +44,34 @@ export default async function (page, check) {
 		sameColor(await pixel(500, TITLES), FLOOR, "track of the texts");
 		sameColor(await pixel(466, FILM), MAIN_FLOOR, "main track");
 	});
+	await check("the menu of a name adds, moves and deletes tracks", async () => {
+		const names = () =>
+			tab.evaluate(() =>
+				editor
+					.texts()
+					.filter((run) => run.x < 172 && run.y > 370 && run.y < 600)
+					.sort((a, b) => a.y - b.y)
+					.map((run) => run.text)
+					.join(),
+			);
+		await page.chooseInMenu(60, "Add text track", TITLES);
+		equal((await page.report()).rows, 4, "tracks");
+		const added = (await names()).split(",")[0];
+		await page.chooseInMenu(60, "Move track down", TITLES);
+		equal(await names(), `Titles,${added},Video,Audio`, "after moving");
+		await page.chooseInMenu(60, "Delete track", TITLES + 32);
+		equal(await names(), "Titles,Video,Audio", "after deleting");
+	});
+	await check("the menu of a gap closes it", async () => {
+		await page.chooseInMenu(page.x(7600), "Close this gap");
+		equal(
+			(await page.clip("Boss fight")).says,
+			"Boss fight, 0:07.2 to 0:09.7",
+			"clip",
+		);
+		await page.key("Control+z");
+		await page.clip("Boss fight");
+	});
 	await check("a track can be hidden, muted and locked", async () => {
 		await page.press("Hide Titles");
 		await page.press("Mute Audio");
@@ -57,7 +85,7 @@ export default async function (page, check) {
 		const faded = await pixel(270, TITLES);
 		if (faded[2] > WORDS[2] - 40)
 			throw Error(`the text is not faded: ${faded}`);
-		await page.click(600, FILM);
+		await page.click(700, FILM);
 		await page.key("Delete");
 		equal((await page.report()).clips, 10, "clips of a locked track");
 		if (!(await page.texts()).some((text) => text.includes("locked")))

@@ -26,3 +26,17 @@ test "the wheel and the scroll bar scroll sideways" {
     p.drag(b.x + 20.0, b.y + 4.0, -900.0)
     assert p.app.scroll == 0 && p.shows(clip(1, 1))
 }
+
+/// The text of a mark on the ruler.
+fn at(k: u64) -> ui.Id { area().child("rows").child("ruler").index(k).child("at") }
+
+test "a time that doesn't fit at the end of the ruler is left out" {
+    let p = open()
+    // The tracks are 816 points wide, and there is a time every 80 points.
+    assert p.shows(at(9)) && !p.shows(at(10)) && p.rect(at(9)).right() <= SIDE + 816.0
+    p.wheel(400.0, DOWN + 50.0, 60, 0)
+    assert p.shows(at(10)) && p.rect(at(10)).right() <= SIDE + 816.0
+    p.wheel(400.0, DOWN + 50.0, 4, 0) // 80 points later the next one is whole
+    p.wheel(400.0, DOWN + 50.0, 60, 0)
+    assert p.shows(at(11))
+}

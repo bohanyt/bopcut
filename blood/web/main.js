@@ -8,10 +8,12 @@ import { passRightClicks } from "./pointer.js";
 import { addPreview } from "./preview.js";
 import { offerSaves, openFolder, openProject } from "./projects.js";
 import { scrollQuick } from "./quick.js";
+import { grantWishes } from "./reverse.js";
 
 const surface = document.getElementById("surface");
 const player = addPreview(surface);
 offerSaves();
+grantWishes();
 
 let texts = [];
 onFrame(({ runs }) => {

@@ -30,7 +30,9 @@ priv fn settled(owner: Owner, name: str, params: project.Params, animations: Vec
     each_setting(owner, name) { s =>
         let set: project.Value = s.rest.clone()
         if params.get_view(s.key) is .Some(value) { set = value.to_owned() }
-        if moves { set = value_at(animations, "$prefix${s.key}", time, set, s.limits) }
+        // The choices of a graphic, such as how its corners look, stay what they are whatever keyframes they have.
+        let is_fixed = owner == .Graphic && set.number() is .None && Color.read(set.text() ?? "") is .None
+        if moves && !is_fixed { set = value_at(animations, "$prefix${s.key}", time, set, s.limits) }
         out.set(s.key, set)
     }
     for p in params.entries_view() {

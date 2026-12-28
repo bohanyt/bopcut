@@ -136,10 +136,16 @@ priv fn layer_of(work: Work, stage: Stage, c: project.Clip, time: clock.MediaTim
     let look = look_at(stage, c, time.ticks.to_f64(), size)
     let layer = Layer { clip: c.id.clone(), source, size, look, blend: c.params.text("blendMode") ?? "normal", settings: kind_settings(work, c, local) }
     if c.params.flag("motionBlur") == .Some(true) { layer.motion = moments_of(work, stage, c, time, size) }
-    if moves_by_itself(work, c) { layer.clock = .Some(Clock { seconds: local / TICKS, duration: c.duration.to_seconds() }) }
+    if moves_by_itself(work, c) {
+        // A file that moves plays on from its trim; its clip has no speed. A shape that moves starts with its clip.
+        let now = if c.content is .Image(_) { local + c.trim_start.ticks.to_f64() } else { local }
+        layer.clock = .Some(Clock { seconds: now / TICKS, duration: c.duration.to_seconds() })
+    }
     if c.content is .Text(caption) {
         let preset = preset_at(c.params, local, c.duration.ticks.to_f64(), stage.canvas.height)
-        if preset.typed < 1.0 || preset.letters is .Some(_) { layer.reveal = .Some(Reveal { typed: preset.typed, letters: preset.letters }) }
+        // Typed by its setting, by its preset, or by both: then the one that shows less counts.
+        let typed = std.f64.min(preset.typed, layer.settings.number("typewriter") ?? 1.0)
+        if typed < 1.0 || preset.letters is .Some(_) { layer.reveal = .Some(Reveal { typed, letters: preset.letters }) }
         if caption is .Some(words) { layer.words = caption_words(words, c, local) }
     }
     .Some(layer)
@@ -224,7 +230,9 @@ priv fn is_said(key: str) -> bool {
 
 /// The words of a caption at a moment: which one is spoken, and how far each has come in.
 priv fn caption_words(caption: project.Caption, c: project.Clip, local: f64) -> Vec<CaptionWord> {
-    let time = (local + c.trim_start.ticks.to_f64()) / TICKS
+    let from = c.trim_start.ticks.to_f64() / TICKS
+    let to = from + c.duration.to_seconds()
+    let time = from + local / TICKS
     let marks = c.params.flag("caption.activeEnabled") == .Some(true)
     let comes = c.params.flag("caption.reveal") == .Some(true)
     let fade = own_number(c, "caption.revealFade", local, 0.12)
@@ -233,8 +241,8 @@ priv fn caption_words(caption: project.Caption, c: project.Clip, local: f64) -> 
     for w in caption.words {
         let is_spoken = marks && !spoken && w.start <= time && time < w.end
         spoken = spoken || is_spoken
-        let shown = if !comes { 1.0 } else if time < w.start { 0.0 } else if fade <= 0.0 { 1.0 } else { std.f64.min(1.0, (time - w.start) / fade) }
-        out.push(CaptionWord { text: w.text.clone(), is_key: w.highlight, is_spoken, shown })
+        let shown = if !comes { 1.0 } else if time < w.start || w.end <= from { 0.0 } else if fade <= 0.0 { 1.0 } else { std.f64.min(1.0, (time - w.start) / fade) }
+        out.push(CaptionWord { text: w.text.clone(), is_key: w.highlight, is_spoken, shown, is_cut: comes && (w.end <= from || w.start >= to) })
     }
     out
 }

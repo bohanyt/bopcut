@@ -1,0 +1,9 @@
+/// A frame, or the sounds of a stretch of time, as one flat list of numbers that JavaScript reads where it is.
+/// README.md says what every number means. `core.blood` holds the functions of a module without an interface.
+Package {
+    name: "reel"
+    entry: "reel.core.root"
+    caps: []
+    deps: [Dep { name: "clock" }, Dep { name: "project" }, Dep { name: "picture" }]
+    ffi: Ffi { symbols: ["core_root", "open_core", "close_core", "media_core", "frame_core", "sounds_core"] }
+}

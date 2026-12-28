@@ -8,7 +8,7 @@ test "a right click opens a menu on that clip, and its three commands work" {
     let c = p.rect(clip(1, 2))
     assert p.picked() == "c2" && p.app.drag is .None
     let panel = p.rect(ui.key("window").child("menu").child("place").child("panel"))
-    assert panel.x == c.x + 30.0 && panel.w == 180.0 && panel.bottom() <= 700.0
+    assert panel.x == c.x + 30.0 && panel.w == 208.0 && panel.bottom() <= 700.0
     p.press(menu("split"))
     // Only the clip of the menu is cut, not the text and the sound there.
     assert p.app.clips == 11 && p.app.menu is .None && !p.shows(menu("split"))
@@ -19,6 +19,18 @@ test "a right click opens a menu on that clip, and its three commands work" {
     p.press(menu("rename"))
     assert p.app.menu is .None
     assert p.win.focused() == root().child("details").child("name c1")
+}
+
+test "every line of the menu fits, also in a low window" {
+    let p = open()
+    p.app.resize(1000.0, 330.0)
+    p.send(ui.engine.EV_RESIZE, 0, 1000 * 16, 330 * 16)
+    p.right_click(clip(0, 6))
+    let first = p.rect(menu("split"))
+    let last = p.rect(menu("delete"))
+    assert first.y >= 0.0 && last.bottom() <= 330.0 && last.y > first.y && last.h > 17.0
+    p.press(menu("delete"))
+    assert p.app.clips == 9
 }
 
 test "the menu closes with Escape or a press outside, and Split is off away from the playhead" {

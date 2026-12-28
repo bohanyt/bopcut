@@ -1,12 +1,13 @@
-// Keys the host does not pass on: undo, redo, save and Delete, and S on keyboards without Latin
-// letters. In a text field undo and Delete are the browser's own work.
-import { inject, ready } from "./bridge.js";
+// Keys the host does not pass on: those with Ctrl, Delete, and S and M on keyboards without Latin letters.
+// In a text field all but saving are the browser's own work.
+import { CTRL, inject, ready, SHIFT } from "./bridge.js";
 import { EV } from "./toolkit/abi.js";
 
-const CTRL = 1;
-const SHIFT = 2;
 const DELETE = 63272;
 const code = (letter) => letter.charCodeAt(0);
+/** Letters that do something alone, and those that do something with Ctrl (`declare_keys` in editor/view.blood). */
+const ALONE = "sm";
+const WITH_CTRL = "xcvdg";
 
 export function passKeys() {
 	window.addEventListener(
@@ -32,8 +33,8 @@ function keyOf(event) {
 	const letter = letterOf(event);
 	if (!event.ctrlKey && !event.metaKey) {
 		const passed = letter === event.key.toLowerCase();
-		return letter === "s" && !event.shiftKey && !passed
-			? { code: code("s"), mods: 0, once: true }
+		return letter && ALONE.includes(letter) && !event.shiftKey && !passed
+			? { code: code(letter), mods: 0, once: true }
 			: null;
 	}
 	const mods = event.shiftKey ? CTRL | SHIFT : CTRL;
@@ -45,6 +46,13 @@ function keyOf(event) {
 		case "s":
 			return { code: code("s"), mods: CTRL, once: true, everywhere: true };
 	}
+	// Ctrl+Shift+C and the like stay the browser's.
+	if (
+		letter &&
+		WITH_CTRL.includes(letter) &&
+		(letter === "g" || !event.shiftKey)
+	)
+		return { code: code(letter), mods, once: letter !== "v" };
 	return null;
 }
 

@@ -155,3 +155,33 @@ test "a text that comes in by typing, letters or words" {
         } else { assert false }
     }
 }
+
+test "a compound clip has no speed: what is in it plays on as it was" {
+    // As in the editor before this one, whatever its file says: 1 s into it, a trim of 1 s shows second 2.
+    let inside = scene_of("in", clip_of("v", "video", 0, 1000, ",\"mediaId\":\"a\",\"params\":{}"), "", "")
+    for speed in ["", ",\"retime\":{\"rate\":2}"] {
+        let compound = clip_of("c", "compound", 0, 200, ",\"sceneId\":\"in\",\"trimStart\":100,\"params\":{}$speed").replace("\"trimStart\":0,", "")
+        let .Some(f) = frame_at(project_of("${scene_of("s", compound, "", "")},$inside")?, "s", clock.MediaTime { ticks: 50 }, Media {}) else { return assert false }
+        assert f.items[0] is .Layer(layer) && layer.source is .Scene { frame, .. } && frame.items[0] is .Layer(inner) && inner.source is .Video { time, .. } && time.ticks == 150
+    }
+}
+
+test "a size of 0 or almost 0 is drawn as it is, stored or with keyframes" {
+    for (size, wanted) in [("0", 0.0f64), ("0.001", 0.001), ("-0.001", -0.001)] {
+        let keys = "{\"keys\":[{\"id\":\"0\",\"time\":0,\"value\":$size,\"segmentToNext\":\"linear\",\"tangentMode\":\"broken\"}]}"
+        for more in ["\"params\":{\"transform.scaleX\":$size}", "\"params\":{},\"animations\":{\"transform.scaleX\":$keys}"] {
+            let .Some(f) = frame_at(project_of(scene_of("s", clip_of("a", "image", 0, 100, ",\"mediaId\":\"a\",$more"), "", ""))?, "s", clock.MediaTime { ticks: 10 }, Media {}) else { return assert false }
+            assert f.items[0] is .Layer(layer) && layer.look.place.scale_x == wanted
+        }
+    }
+}
+
+test "seen from a clip of size 0, a place is lost, and no number runs off" {
+    // What the editor before this one gives: a size below 0.001 counts as that.
+    let own = Place { x: 1.0, y: 1.0 }
+    for (size, back) in [(0.0f64, 0.0f64), (0.0005, 0.5), (0.01, 1.0)] {
+        let holder = Place { scale_x: size, scale_y: size }
+        let seen = within(holder, placed(holder, own))
+        assert abs(seen.x - back) < 0.000001 && abs(seen.scale_y - back) < 0.000001
+    }
+}

@@ -1,0 +1,72 @@
+/// Copies of clips: cut, copy, paste and duplicate.
+namespace editor
+
+/// "1 clip", "3 clips".
+fn clips_text(n: u64) -> str { if n == 1 { "1 clip" } else { "$n clips" } }
+
+/// Takes the selected clips along for `paste`. False when that didn't work.
+fn Editor.take_along(mut s: Editor) -> bool {
+    if s.picked.is_empty() { return false }
+    let taken = timeline.copy(s.scene(), s.picked.items()) catch { why => { s.note = why.message(); return false } }
+    s.copied = .Some(move taken)
+    s.note = "Copied ${clips_text(s.picked.len())}"
+    true
+}
+
+/// What can't be deleted isn't taken along either.
+fn Editor.cut(mut s: Editor) {
+    let count = s.picked.len()
+    let before = std.mem.take(mut s.copied)
+    if s.take_along() && s.remove("Cut") { s.note = "Cut ${clips_text(count)}" } else { s.copied = move before }
+}
+
+/// Puts the copied clips in at the playhead and selects them.
+fn Editor.paste(mut s: Editor) {
+    let from = std.mem.take(mut s.copied) ?? { s.note = timeline.Refusal.NothingToPaste.message(); return }
+    let edits = try s.pasted(from)
+    s.copied = .Some(move from)
+    s.put_in("Paste", move edits)
+}
+
+priv fn Editor.pasted(mut s: Editor, from: timeline.Copied) -> Vec<project.Edit> fails { timeline.Refusal } {
+    for x in from.clips {
+        let .Compound { scene: inside, .. } = x.clip.content else { continue }
+        // Undo can have taken it away since.
+        if s.p.scene(inside).is_none() { fail .NoScene { id: inside.clone() } }
+        if timeline.holds(s.p, inside, s.scene().id) { fail .InsideItself }
+    }
+    let edits = timeline.paste(s.p.scenes[s.here], timeline.How.of(s.p), mut s.ids, from, time(s.playhead))?
+    timeline.with_own_insides(s.p, mut s.ids, move edits)
+}
+
+fn Editor.duplicate(mut s: Editor) {
+    if s.picked.is_empty() { return }
+    let edits = try s.doubled()
+    s.put_in("Duplicate", move edits)
+}
+
+priv fn Editor.doubled(mut s: Editor) -> Vec<project.Edit> fails { timeline.Refusal } {
+    let edits = timeline.duplicate(s.p.scenes[s.here], timeline.How.of(s.p), mut s.ids, s.picked.items())?
+    timeline.with_own_insides(s.p, mut s.ids, move edits)
+}
+
+/// Does edits that bring new clips, selects those and shows the first of them.
+priv fn Editor.put_in(mut s: Editor, label: str, move edits: Result<Vec<project.Edit>, timeline.Refusal>) {
+    let list = match move edits { .Ok(list) => list, .Err(why) => { s.note = why.message(); return } }
+    let new = timeline.new_clips(list)
+    if !s.run(label, move list) || new.is_empty() { return }
+    s.show_clip(new[0])
+    s.picked = set_of(move new)
+    s.noted = .None
+}
+
+/// Scrolls until the start of a clip can be seen.
+priv fn Editor.show_clip(mut s: Editor, id: str) {
+    let place = s.scene().find_clip(id) ?? return
+    let c = s.scene().clip_at(place) ?? return
+    let x = s.x_of(c.start.ticks)
+    if x < 0.0 || x >= tracks_w(s) { s.scroll_to(c.start.ticks - s.ticks(tracks_w(s) / 4.0)) }
+    let k = s.rows.find_index({ r => r.place == place.track }) ?? return
+    let r = s.rows[k]
+    if r.top < s.down { s.scroll_down(r.top) } else if r.top + r.height > s.down + s.tracks_h() { s.scroll_down(r.top + r.height - s.tracks_h()) }
+}

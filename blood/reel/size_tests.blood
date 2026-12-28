@@ -1,0 +1,68 @@
+/// How large a frame is, and how much work, counted in steps of the VM.
+namespace reel
+
+priv fn image_of(id: str, start: i64, duration: i64) -> str {
+    "{\"id\":\"$id\",\"type\":\"image\",\"name\":\"\",\"startTime\":$start,\"duration\":$duration,\"trimStart\":0,\"trimEnd\":0,\"mediaId\":\"a\",\"params\":{}}"
+}
+
+/// A project with these tracks, each a list of clips.
+priv fn tracks_of(tracks: Vec<str>) -> project.Project fails { project.Damage } {
+    let overlay = ""
+    for i in 0..tracks.len() {
+        if i > 0 { overlay.push(",") }
+        overlay.push("{\"id\":\"t$i\",\"name\":\"\",\"type\":\"video\",\"muted\":false,\"hidden\":false,\"elements\":[${tracks[i]}]}")
+    }
+    let text = r##"{"version":32,"metadata":{"id":"p","name":"Size","duration":0,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"},"currentSceneId":"s","settings":{"fps":{"numerator":30,"denominator":1},"canvasSize":{"width":1000,"height":500},"background":{"type":"color","color":"#102030"}},"scenes":[{"id":"s","name":"s","isMain":true,"tracks":{"main":{"id":"m","name":"","type":"video","muted":false,"hidden":false,"elements":[]},"audio":[],"overlay":["##
+    text.push(overlay)
+    text.push(r##"]},"bookmarks":[],"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}]}"##)
+    project.open(text)?
+}
+
+priv fn media() -> picture.Media {
+    let media = picture.Media {}
+    media.by_id.insert("a", picture.MediaFacts { size: .Some(project.Size { width: 1920.0, height: 1080.0 }) })
+    media
+}
+
+priv struct Bench { p: project.Project, media: picture.Media, picture: picture.Picture, film: Reel }
+
+priv fn drawn(mut b: Bench, time: i64) -> picture.Frame { b.picture.frame(b.p, "s", ticks(time), b.media) ?? picture.Frame { canvas: project.Size { width: 0.0, height: 0.0 } } }
+
+priv fn bytes(b: Bench) -> u64 { b.film.view().len() * 8 }
+
+@budget(max_steps: 100000)
+priv fn draw_five(mut b: Bench) -> picture.Frame { drawn(mut b, 150070) }
+@budget(max_steps: 60000)
+priv fn write_five(mut b: Bench, f: picture.Frame) -> bool { b.film.write(f) }
+
+test "3,000 clips of which 5 play" {
+    let tracks: Vec<str> = []
+    for t in 0..5 {
+        let clips = ""
+        for i in 0i64..600 { clips.push("${if i > 0 { "," } else { "" }}${image_of("c$t-$i", i * 500, 500)}") }
+        tracks.push(clips)
+    }
+    let b = Bench { p: tracks_of(tracks)?, media: media(), picture: picture.Picture.new(), film: Reel.new() }
+    let first = drawn(mut b, 150010)
+    assert first.items.len() == 5
+    for time in [150020i64, 150030, 150040] { let _ = b.film.write(drawn(mut b, time)) }
+    let f = draw_five(mut b)
+    assert !write_five(mut b, f)
+    assert bytes(b) == 2216
+}
+
+@budget(max_steps: 400000)
+priv fn draw_forty(mut b: Bench) -> picture.Frame { drawn(mut b, 70) }
+@budget(max_steps: 320000)
+priv fn write_forty(mut b: Bench, f: picture.Frame) -> bool { b.film.write(f) }
+
+test "40 layers" {
+    let tracks: Vec<str> = []
+    for t in 0..40 { tracks.push(image_of("c$t", 0, 500)) }
+    let b = Bench { p: tracks_of(tracks)?, media: media(), picture: picture.Picture.new(), film: Reel.new() }
+    for time in [10i64, 20, 30] { let _ = b.film.write(drawn(mut b, time)) }
+    let f = draw_forty(mut b)
+    assert f.items.len() == 40
+    let _ = write_forty(mut b, f)
+    assert bytes(b) == 14616
+}

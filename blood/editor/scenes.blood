@@ -54,9 +54,13 @@ pub fn Editor.open_project(mut s: Editor, text: str) fails { project.Damage } {
     s.h = project.History.new()
     s.files = Map.new()
     s.waiting = []
+    s.wishes = []
+    // Its clips play files of the other project.
+    s.copied = .None
     s.opened += 1
     s.menu = .None
     s.drag = .None
+    s.held_note = .None
     s.renaming = .None
     s.arrive(playhead)
 }
@@ -65,6 +69,7 @@ pub fn Editor.open_project(mut s: Editor, text: str) fails { project.Damage } {
 priv fn Editor.arrive(mut s: Editor, playhead: i64) {
     s.playing = false
     s.picked.clear()
+    s.noted = .None
     s.stale = true
     s.look()
     s.playhead = std.num.clamp(playhead, 0, s.length)
@@ -121,5 +126,6 @@ fn Editor.look(mut s: Editor) {
     let gone: Vec<str> = []
     for id in s.picked.items_view() { if s.scene().find_clip(id).is_none() { gone.push(id.clone()) } }
     for id in gone { let _ = s.picked.remove(id) }
+    if s.picked_note().is_none() { s.noted = .None }
     s.down = std.num.clamp(s.down, 0.0, s.most_down())
 }

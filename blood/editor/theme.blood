@@ -63,6 +63,8 @@ pub struct Theme {
     pub state_on: u32 = 0xffd166
     pub state_off: u32 = 0x5d636f
     pub tick: u32 = 0x4a4f5a
+    /// The marks of notes on the ruler.
+    pub note: u32 = 0x4fc3a1
 
     // Heights from top to bottom, in points. The tracks get what is left.
     /// The part of the window that is preview, and the least it gets.
@@ -100,7 +102,11 @@ pub struct Theme {
     /// The room of the bar right of the tracks.
     pub down_bar_w: f32 = 12.0
     pub playhead_w: f32 = 2.0
-    pub menu_w: f32 = 180.0
+    /// The mark of a note, and the line that shows how long it is about.
+    pub note_w: f32 = 11.0
+    pub note_h: f32 = 10.0
+    pub note_line: f32 = 3.0
+    pub menu_w: f32 = 208.0
     pub menu_row: f32 = 28.0
 
     // Distances.

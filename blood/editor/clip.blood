@@ -3,6 +3,8 @@ namespace editor
 
 /// This close to its end a press holds the edge of a clip, in points.
 const GRIP_PT: f32 = 8.0
+/// A name that is cut to this many letters or fewer, its "…" counted, is left out.
+const LEAST_LETTERS: u64 = 3
 
 /// Where a clip is drawn: from `a` to `b`, the part of it that is in view. It begins at `from`, and
 /// `starts` and `ends` say whether its edges can be seen.
@@ -27,7 +29,7 @@ fn draw_clip(s: Editor, t: project.Track, c: project.Clip, at: Span, row_h: f32,
     v.col("clip ${c.id}", ui.Box { w: px(w), h: px(h), style: st }) { mut v =>
         v.on_click(.Select { id: c.id.clone(), more: false })
         v.describe(if picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-        let film = row_h >= th.film_row_h && w > 2.0 * th.bar_w && s.file_of(c) is .Some(m) && m.count > 0
+        let film = row_h >= th.film_row_h && w > 2.0 * th.bar_w && film_in(s.files, c).is_some()
         draw_title(s, t, c, w, if film { th.clip_title_h } else { h }, mut v)
         if film { draw_film(s, c, at, mut v) }
     }
@@ -53,6 +55,11 @@ priv fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32,
         let locked = if c.locked || t.locked { ", locked" } else { "" }
         tell(mut v, "$name, ${clock_text(c.start.ticks)} to ${clock_text(c.end().ticks)}$hidden$locked", w)
         v.spacer("edge", px(2.0), .Fill)
+        // A letter or two of a name say nothing.
+        let shown = s.letters.fit(name, th.clip_text.face, th.clip_text.size, w - 13.0)
+        let letters: u64 = 0
+        for _ in shown.chars() { letters += 1 }
+        if shown != name && letters <= LEAST_LETTERS { return }
         if say(s, mut v, "name", name, th.clip_text, w - 12.0) > 0.0 { v.decorative() }
     }
 }

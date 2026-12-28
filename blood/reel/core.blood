@@ -1,0 +1,89 @@
+/// The functions of a module without an interface: it opens a project and writes its frames and sounds, for an
+/// export or a server. A module with an interface has its own that do the same with the project it holds.
+///
+/// Texts and files come in as bytes. A buffer is memory the caller made in the module: README.md says how.
+namespace reel.core
+
+struct Core {
+    p: project.Project
+    media: picture.Media
+    picture: picture.Picture
+    film: reel.Reel
+    sound: reel.Reel
+}
+
+/// What the project doesn't know of a file.
+@derive(std.Json)
+struct FileFacts { id: str, width: Option<f64>, height: Option<f64>, moves: Option<bool>, model: Option<bool>, silent: Option<bool> }
+
+/// There is no such scene.
+priv const NO_SCENE: u32 = 0xffff_ffff
+
+/// Opens the text of a project file. 0 when it can't be read.
+@export("open_core")
+pub fn open(data: [u8]) -> u64 {
+    let text = std.text.from_utf8_slice(data) catch { std.Malformed { .. } => return 0 }
+    let p = project.open(text) catch { project.Damage { .. } => return 0 }
+    std.hot.box_new<Core>(Core { p, media: picture.Media {}, picture: picture.Picture.new(), film: reel.Reel.new(), sound: reel.Reel.new() })
+}
+
+@export("close_core")
+pub fn close(handle: u64) { std.hot.box_drop<Core>(handle) }
+
+/// Takes a list of files as JSON: `[{"id":"…","width":1920,"height":1080,"silent":true}]`. Only `id` is needed.
+/// It replaces the list of before. 0 when it makes no sense.
+@export("media_core")
+pub fn media(handle: u64, data: [u8]) -> u32 {
+    let list = std.json.decode_bytes<Vec<FileFacts>>(data) catch { std.json.Bad { .. } => return 0 }
+    let c = std.hot.box_take<Core>(handle)
+    c.media = picture.Media {}
+    for f in list {
+        let size: Option<project.Size> = if f.width is .Some(width) && f.height is .Some(height) { .Some(project.Size { width, height }) } else { .None }
+        c.media.by_id.insert(f.id.clone(), picture.MediaFacts { size, moves: f.moves ?? false, is_model: f.model ?? false, is_silent: f.silent ?? false })
+    }
+    std.hot.box_put<Core>(handle, move c)
+    1
+}
+
+/// Writes the frame of a scene at `ticks` to `out`, and answers what `Reel.copy_to` does.
+@export("frame_core")
+pub fn frame(handle: u64, scene: [u8], ticks: f64, mut out: [u64]) -> u32 {
+    let name = std.text.from_utf8_slice(scene) catch { std.Malformed { .. } => return NO_SCENE }
+    let c = std.hot.box_take<Core>(handle)
+    let answer = NO_SCENE
+    if c.picture.frame(c.p, name, clock.MediaTime { ticks: ticks.to_i64() }, c.media) is .Some(f) {
+        let _ = c.film.write(f)
+        answer = c.film.copy_to(mut out).to_u32()
+    }
+    std.hot.box_put<Core>(handle, move c)
+    answer
+}
+
+/// The same for the sounds from `from` up to `to`.
+@export("sounds_core")
+pub fn sounds(handle: u64, scene: [u8], from: f64, to: f64, mut out: [u64]) -> u32 {
+    let name = std.text.from_utf8_slice(scene) catch { std.Malformed { .. } => return NO_SCENE }
+    let c = std.hot.box_take<Core>(handle)
+    let first = clock.MediaTime { ticks: from.to_i64() }
+    let last = clock.MediaTime { ticks: to.to_i64() }
+    let list = c.picture.sounds(c.p, name, first, last, c.media)
+    let _ = c.sound.write_sounds(list, first, last)
+    let answer = c.sound.copy_to(mut out).to_u32()
+    std.hot.box_put<Core>(handle, move c)
+    answer
+}
+
+/// The build keeps only the exports its entry reaches, so this one calls each of them.
+@export("core_root")
+pub fn root(keep: u32) -> u32 {
+    if keep == 1 {
+        let handle = open([])
+        if handle == 0 { return 0 }
+        let none: Vec<u64> = []
+        let _ = media(handle, [])
+        let _ = frame(handle, [], 0.0, mut none)
+        let _ = sounds(handle, [], 0.0, 0.0, mut none)
+        close(handle)
+    }
+    keep
+}

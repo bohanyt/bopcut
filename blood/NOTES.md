@@ -8,6 +8,7 @@ The editor's new parts, written in [Blood](https://blood-lang.org) 0.0.25.
 | `project/` | A project as typed data: open, save, find, change, undo |
 | `timeline/` | The editing rules: what adding, moving, trimming, ripple, speed and so on do to a project |
 | `picture/` | What one frame shows, and which sounds play: every value worked out, for preview and export alike |
+| `reel/` | A frame, or the sounds of a stretch of time, as flat numbers that JavaScript reads in place. The layout is in its `README.md` |
 | `editor/` | The interface: timeline, details, menu, theme. All looks are in `theme.blood` |
 | `web/` | The page around it: drawing, files, video, preview |
 | `check/` | Checks of the built page in a real browser |
@@ -26,6 +27,8 @@ blood test project/random_tests.blood --engine vm --seeds 100:60
 blood test timeline/place_tests.blood --engine vm # one file at a time
 blood test timeline/random_tests.blood --engine vm --seeds 100:4 --shrink-probes 0
 blood test picture/picture_tests.blood --engine vm # against the frames of the editor before this one
+blood test reel/reel_tests.blood --engine vm      # the numbers of a frame
+node check/frame/read.mjs                         # `web/frame/read.js` against the same numbers
 blood bench project                               # needs Clang
 blood map --sig project                           # what the package offers
 ```
@@ -34,6 +37,8 @@ The page:
 
 ```sh
 blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o web/editor.wasm   # needs Clang and wasm-ld
+blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o core.wasm           # without an interface
+node check/frame/module.mjs core.wasm             # frames and sounds out of that module, against the editor before this one
 node check/exports.mjs                            # the module has what the page calls
 node check/run.mjs                                # clicks through the page in Chrome; names of subjects run only those
 sh check/vm-tests.sh                              # the tests of editor/ without a C compiler
@@ -52,6 +57,10 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - An edit costs one clip, not a copy of the project. Inserting or removing also shifts the clips after it on that track.
 - `changed` on a scene, track and clip is the `revision` of its last change. A view compares it to see what to draw again.
 - Edits don't check editing rules. Overlaps, snapping and ripple belong in a package on top.
+- `repaired(p, fresh)` runs after `open` and gives the project the editor always had after opening that file, with a list of what it did. `open` itself only reads.
+- A repair is `Assumed` when it fills in or reads differently what the file says (settings left out, a frame rate of 0, a length, a note's box pulled into the picture). The file keeps its own text there until that value changes, so opening and saving still writes the same bytes. `Changed`, `Removed` and `Added` repairs change the file: an id that is there twice, a note without a time, a link to a clip that is gone, keys of a followed setting made again, a main scene made. `Repaired.changes_file()` says which it was.
+- The places in the list are those of the file as it was opened. `fresh` hands in what the package can't make by itself: an id for a new scene and track, and the time now.
+- `open` lets through what the editor let through: no settings or scenes, two things with one id, a clip without its source (kept as `.Other`), an old bookmark that is only a number. It still refuses a value of the wrong kind, with its place.
 
 ## How `timeline` works
 
@@ -61,6 +70,10 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - `emit.blood` is the only file that builds edits.
 - Clips are found by id. The file keeps the clips of a track in any order, so sort by start where order matters.
 - Clips never overlap on a track. An action that would make them overlap picks another track, pushes the others, or is refused.
+- `How.by` says whose action it is. A person's leaves marks in `Clip.human_fields` on clips an agent made; `keep_persons(project, edits)` takes out of an agent's edits what would undo those.
+- `pose.blood` knows where a clip is, with what it follows. A clip whose followed clip goes keeps its way: it gets keys that give the same place on every frame.
+- `copy_from` and `paste_into` take the scenes of compound clips along; `copy` and `paste` only the clips.
+- `trim_in` stretches a template that shows as a whole. Keep the scene from before the first stretch and hand it in: times are whole ticks, so a very short template has lost its exact ones.
 
 ## How `picture` works
 
@@ -72,6 +85,25 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - `defaults.blood` has what a setting is when nobody set it, and its limits. A new effect, mask or shape goes there.
 - A setting that follows another clip is read from the keys in the file. Whoever changes the other clip makes those keys again.
 - `samples/` has what the editor before this one gave for made-up projects. The tests allow a difference of 0.0001, of a value's size.
+
+## How `reel` works
+
+- `Reel` writes one frame after another into the same memory: `write(frame)` says whether it is another one, `copy_to(out)` gives it away once. Keep one `Reel` for each place that draws.
+- `README.md` in it is the layout. A change of it needs `FORMAT` in `reel.blood` and in `web/frame/read.js`, the page, `check/frame/sample.mjs`, and `node check/frame/sample.mjs` to write the sample again. That script works out the numbers from the page, not from the package.
+- The first row of a list is taken before its rows are filled, so that the rows of a list lie together.
+
+## How `editor` works
+
+- `app.blood` holds the state and one message for everything a person can do. `view.blood` draws it and has the keys. All looks are in `theme.blood`.
+- The editor has no editing rules. `edits.blood`, `clip_edits.blood`, `copies.blood` and `notes.blood` ask `timeline`, do its edits as one step, and show the reason when it refuses.
+- Use `Editor.step`, not `History.run`: it also keeps the compound clips right that show the changed scene.
+- `commands.blood` is the list of what the menus offer. A new command is a line there and one in `choose`; a key for it goes in `view.blood` and, with Ctrl, in `web/keys.js`.
+- `Editor.look` runs after every message and looks again only at tracks that changed.
+- A held clip or note is worked out from where it was at the press: the last move is taken back first. The toolkit sends the moves to the element of the press, so that one must stay declared (`draw_grip`).
+- The toolkit's host measures text badly. Use `say` for every text that shows, and `tell` for a name only a screen reader gets.
+- A switched-off button is not among the controls of the page. In a check, ask `page.offers(name)`.
+- What the page has to know: `Editor.report` after every frame, `plays` for the preview, `wishes` for files only the page can make. What it tells is `News`. A new number in the report goes in `REPORT` of `web/bridge.js` too.
+- `?project=<folder>` opens `project.json` of a folder on the same server, with its files as `media.json` lists them (`web/projects.js`).
 
 ## Rules
 

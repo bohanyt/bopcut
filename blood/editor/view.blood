@@ -39,13 +39,18 @@ priv fn draw_preview(s: Editor, mut v: ui.View<Msg>) {
 
 priv fn declare_keys(s: Editor, mut v: ui.View<Msg>) {
     let ctrl = ui.Mods { cmd: true }
-    let redo = ui.Mods { cmd: true, shift: true }
+    let ctrl_shift = ui.Mods { cmd: true, shift: true }
     v.key(.Char { ch: 's' }, ui.Mods {}, .Split)
     v.key(.Delete, ui.Mods {}, .Delete)
     v.key(.Char { ch: 's' }, ctrl, .Save)
     v.key(.Char { ch: 'z' }, ctrl, .Undo)
-    v.key(.Char { ch: 'z' }, redo, .Redo)
-    v.key(.Char { ch: 'Z' }, redo, .Redo)
+    v.key(.Char { ch: 'z' }, ctrl_shift, .Redo)
+    v.key(.Char { ch: 'Z' }, ctrl_shift, .Redo)
+    let copies: [(u32, Command); 5] = [('x', .Cut), ('c', .Copy), ('v', .Paste), ('d', .Duplicate), ('g', .Group)]
+    for one in copies { v.key(.Char { ch: one.0 }, ctrl, .Choose(one.1)) }
+    v.key(.Char { ch: 'g' }, ctrl_shift, .Choose(.Ungroup))
+    v.key(.Char { ch: 'G' }, ctrl_shift, .Choose(.Ungroup))
+    v.key(.Char { ch: 'm' }, ui.Mods {}, .AddNote)
     v.key(.Space, ui.Mods {}, .Play)
-    v.key(.Escape, ui.Mods {}, if s.menu is .Some(_) { Msg.CloseMenu } else if s.drag is .Some(_) { Msg.CancelDrag } else { Msg.Deselect })
+    v.key(.Escape, ui.Mods {}, if s.menu is .Some(_) { Msg.CloseMenu } else if s.drag is .Some(_) { Msg.CancelDrag } else if s.held_note is .Some(_) { Msg.LeaveNote } else { Msg.Deselect })
 }

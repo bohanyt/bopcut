@@ -1,0 +1,265 @@
+/// The buffer: tables of rows, each row a fixed number of cells of 8 bytes. README.md is its description, and
+/// `web/frame/read.js` its reader: the three change together, with `FORMAT`.
+namespace reel
+
+/// Goes up with every change of the layout.
+pub const FORMAT: u64 = 1
+
+/// "REEL", to know the buffer by.
+priv const MAGIC: u64 = 0x5245_454c
+
+priv const FRAMES: u64 = 0
+priv const ITEMS: u64 = 1
+priv const LAYERS: u64 = 2
+priv const LOOKS: u64 = 3
+priv const EFFECTS: u64 = 4
+priv const MASKS: u64 = 5
+priv const SETTINGS: u64 = 6
+priv const NUMBERS: u64 = 7
+priv const WORDS: u64 = 8
+priv const PICTURES: u64 = 9
+priv const SOUNDS: u64 = 10
+priv const BUSES: u64 = 11
+priv const NAMES: u64 = 12
+priv const POINTS: u64 = 13
+priv const TEXTS: u64 = 14
+priv const TABLES: u64 = 15
+/// Cells of a row, by table.
+priv const WIDTH: [u64; 15] = [10, 7, 22, 13, 4, 4, 3, 1, 5, 3, 14, 5, 1, 3, 2]
+
+/// The cells before the first table: six of its own, then where each table begins and how many rows it has, and the
+/// same for the bytes of the texts.
+priv const HEAD: u64 = 38
+priv const DIRECTORY: u64 = 6
+priv const SERIAL: u64 = 4
+priv const TEXTS_SERIAL: u64 = 5
+
+/// Writes one frame after another, or one list of sounds after another, into the same memory.
+pub struct Reel {
+    /// What was written last, whole.
+    priv cells: Vec<u64> = []
+    priv spare: Vec<u64> = []
+    priv tables: Vec<Vec<u64>> = []
+    /// The texts of this one, end to end, and where to find one: a place is `round` and the row, by the text's hash.
+    priv bytes: Vec<u8> = []
+    priv places: Vec<u64> = []
+    priv round: u64 = 0
+    priv serial: u64 = 0
+    priv texts_serial: u64 = 0
+    /// Nobody has a copy of `cells` yet.
+    priv waits: bool = false
+}
+
+pub fn Reel.new() -> Reel {
+    let r = Reel {}
+    for _ in 0..TABLES { r.tables.push([]) }
+    for _ in 0..256 { r.places.push(0) }
+    r
+}
+
+/// The buffer as it is now.
+pub fn Reel.view(r: Reel) -> [u64] { r.cells }
+
+/// Goes up by one with each buffer that is not the one before it.
+pub fn Reel.serial(r: Reel) -> u64 { r.serial }
+
+/// Copies the buffer to `out` and answers how many cells it has. Without room nothing is copied: ask again with
+/// more. The answer is 0 when `out` has it already, since it is the last one copied.
+pub fn Reel.copy_to(mut r: Reel, mut out: [u64]) -> u64 {
+    if !r.waits { return 0 }
+    let n = r.cells.len()
+    if out.len() < n { return n }
+    for i in 0..n { out[i] = r.cells[i] }
+    r.waits = false
+    n
+}
+
+priv fn begin(mut r: Reel) {
+    for t in mut r.tables { t.clear() }
+    r.bytes.clear()
+    r.round += 1
+}
+
+/// Puts the tables together, and answers whether this is another buffer than the last one.
+priv fn finish(mut r: Reel, kind: u64) -> bool {
+    let out = std.mem.take(mut r.spare)
+    out.clear()
+    for _ in 0..HEAD { out.push(0) }
+    for i in 0..TABLES {
+        out[DIRECTORY + 2 * i] = whole(out.len())
+        out[DIRECTORY + 2 * i + 1] = whole(r.tables[i].len() / WIDTH[i])
+        for x in r.tables[i] { out.push(x) }
+    }
+    out[DIRECTORY + 2 * TABLES] = whole(out.len())
+    out[DIRECTORY + 2 * TABLES + 1] = whole(r.bytes.len())
+    let cell: u64 = 0
+    for i in 0..r.bytes.len() {
+        cell = cell | (r.bytes[i].to_u64() << (8 * (i % 8)))
+        if i % 8 == 7 || i + 1 == r.bytes.len() {
+            out.push(cell)
+            cell = 0
+        }
+    }
+    out[0] = whole(MAGIC)
+    out[1] = whole(FORMAT)
+    out[2] = whole(kind)
+    out[3] = whole(out.len())
+    let is_new = !same(out, r.cells, 0, 0, SERIAL) || !same(out, r.cells, DIRECTORY, DIRECTORY, out.len())
+    if is_new {
+        if !same_texts(out, r.cells) { r.texts_serial += 1 }
+        r.serial += 1
+        out[SERIAL] = whole(r.serial)
+        out[TEXTS_SERIAL] = whole(r.texts_serial)
+        r.spare = std.mem.replace(mut r.cells, move out)
+        r.waits = true
+    } else { r.spare = move out }
+    is_new
+}
+
+/// Whether the cells of `a` from `i` up to `end` are those of `b` from `j` on, to its end if `end` is that of `a`.
+priv fn same(a: [u64], b: [u64], i: u64, j: u64, end: u64) -> bool {
+    if b.len() < j + (end - i) || (end == a.len() && b.len() - j != end - i) { return false }
+    for k in 0..end - i { if a[i + k] != b[j + k] { return false } }
+    true
+}
+
+/// The rows of the texts and their bytes are the last of the buffer.
+priv fn same_texts(a: [u64], b: [u64]) -> bool {
+    if b.is_empty() || a[DIRECTORY + 2 * TABLES + 1] != b[DIRECTORY + 2 * TABLES + 1] { return false }
+    same(a, b, std.f64.from_bits(a[DIRECTORY + 2 * TEXTS]).to_u64(), std.f64.from_bits(b[DIRECTORY + 2 * TEXTS]).to_u64(), a.len())
+}
+
+priv fn whole(n: u64) -> u64 { std.f64.to_bits(n.to_f64()) }
+
+/// No value: what a layer has no size, clock or name for.
+priv const NOTHING: f64 = std.f64.NAN
+
+/// Adds `n` rows to a table, all 0, and answers the first.
+priv fn rows(mut r: Reel, table: u64, n: u64) -> u64 {
+    let first = r.tables[table].len() / WIDTH[table]
+    for _ in 0..n * WIDTH[table] { r.tables[table].push(0) }
+    first
+}
+
+priv fn put(mut r: Reel, table: u64, row: u64, cell: u64, x: f64) {
+    // One spelling for 0 and one for no value, so that equal frames have equal cells.
+    let bits = if x == 0.0 { 0u64 } else if std.f64.is_nan(x) { 0x7ff8_0000_0000_0000 } else { std.f64.to_bits(x) }
+    r.tables[table][row * WIDTH[table] + cell] = bits
+}
+
+/// A stretch of rows: the first and how many.
+@derive(Copy)
+priv struct Range { first: u64, count: u64 }
+
+priv fn put_range(mut r: Reel, table: u64, row: u64, cell: u64, range: Range) {
+    put(mut r, table, row, cell, range.first.to_f64())
+    put(mut r, table, row, cell + 1, range.count.to_f64())
+}
+
+priv fn put_text(mut r: Reel, table: u64, row: u64, cell: u64, text: str) {
+    let at = text_row(mut r, text)
+    put(mut r, table, row, cell, at.to_f64())
+}
+
+/// The row of a text, each kept once.
+priv fn text_row(mut r: Reel, text: str) -> u64 {
+    let bytes: [u8] = text
+    let place = hash_of(bytes) & (r.places.len() - 1)
+    while r.places[place] >> 32 == r.round & 0xffff_ffff && r.places[place] != 0 {
+        let row = r.places[place] & 0xffff_ffff
+        if is_text(r, row, bytes) { return row }
+        place = (place + 1) & (r.places.len() - 1)
+    }
+    let row = rows(mut r, TEXTS, 1)
+    put(mut r, TEXTS, row, 0, r.bytes.len().to_f64())
+    put(mut r, TEXTS, row, 1, bytes.len().to_f64())
+    r.bytes.push_str(text)
+    r.places[place] = ((r.round & 0xffff_ffff) << 32) | row
+    if (row + 1) * 2 > r.places.len() { make_room(mut r) }
+    row
+}
+
+priv fn text_at(r: Reel, row: u64) -> Range {
+    Range { first: std.f64.from_bits(r.tables[TEXTS][2 * row]).to_u64(), count: std.f64.from_bits(r.tables[TEXTS][2 * row + 1]).to_u64() }
+}
+
+priv fn is_text(r: Reel, row: u64, bytes: [u8]) -> bool {
+    let at = text_at(r, row)
+    if at.count != bytes.len() { return false }
+    for i in 0..bytes.len() { if r.bytes[at.first + i] != bytes[i] { return false } }
+    true
+}
+
+priv fn make_room(mut r: Reel) {
+    let size = r.places.len() * 2
+    r.places.clear()
+    for _ in 0..size { r.places.push(0) }
+    for row in 0..r.tables[TEXTS].len() / 2 {
+        let at = text_at(r, row)
+        let place = hash_of(r.bytes.view_range(at.first, at.first + at.count)) & (size - 1)
+        while r.places[place] != 0 { place = (place + 1) & (size - 1) }
+        r.places[place] = ((r.round & 0xffff_ffff) << 32) | row
+    }
+}
+
+@overflow(wrap)
+priv fn hash_of(bytes: [u8]) -> u64 {
+    let h: u64 = 0xcbf2_9ce4_8422_2325
+    for b in bytes { h = (h ^ b.to_u64()) * 0x100_0000_01b3 }
+    h ^ (h >> 32)
+}
+
+/// The settings of a layer, an effect, a mask, a sound or a track.
+priv fn settings(mut r: Reel, list: project.Params) -> Range {
+    let n = list.len()
+    let first = rows(mut r, SETTINGS, n)
+    let entries = list.entries_view()
+    for i in 0..n {
+        let e = entries[i]
+        let row = first + i
+        put_text(mut r, SETTINGS, row, 0, e.key)
+        match e.value {
+            .Number(value) => put(mut r, SETTINGS, row, 2, value),
+            .Text(text) => {
+                // What a person wrote stays a text, also when it reads as a colour.
+                if e.key != "content" && color_number(text) is .Some(color) {
+                    put(mut r, SETTINGS, row, 1, 4.0)
+                    put(mut r, SETTINGS, row, 2, color)
+                } else {
+                    put(mut r, SETTINGS, row, 1, 1.0)
+                    put_text(mut r, SETTINGS, row, 2, text)
+                }
+            }
+            .Flag(on) => {
+                put(mut r, SETTINGS, row, 1, 2.0)
+                put(mut r, SETTINGS, row, 2, if on { 1.0 } else { 0.0 })
+            }
+            .Json(text) => {
+                put(mut r, SETTINGS, row, 1, 3.0)
+                put_text(mut r, SETTINGS, row, 2, text)
+            }
+        }
+    }
+    Range { first, count: n }
+}
+
+/// 0xRRGGBBAA of a text that is one colour.
+priv fn color_number(text: str) -> Option<f64> {
+    let bytes: [u8] = text
+    if bytes.len() < 4 || (bytes[0] != '#' && bytes[0] != 'r' && bytes[0] != 't') { return .None }
+    if bytes[0] != '#' || bytes.len() < 7 {
+        let color = picture.Color.read(text)?
+        return color_number(color.write())
+    }
+    if bytes.len() != 7 && bytes.len() != 9 { return .None }
+    let n: u64 = 0
+    for i in 1..bytes.len() {
+        let b = bytes[i]
+        let digit = if b >= '0' && b <= '9' { b - '0' } else if b >= 'a' && b <= 'f' { b - 'a' + 10 } else if b >= 'A' && b <= 'F' { b - 'A' + 10 } else { return .None }
+        n = n * 16 + digit.to_u64()
+    }
+    if bytes.len() == 7 { n = n * 256 + 255 }
+    .Some(n.to_f64())
+}
+
+priv fn yes(on: bool) -> f64 { if on { 1.0 } else { 0.0 } }

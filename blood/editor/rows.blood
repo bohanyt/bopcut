@@ -30,7 +30,7 @@ priv fn look_at(t: project.Track, place: project.TrackPlace, files: Map<str, Med
     for i in order {
         last = std.num.max(last, t.clips[i].end().ticks)
         until.push(last)
-        if t.clips[i].media() is .Some(id) { if files.get_view(id) is .Some(m) { if m.count > 0 { films = true } } }
+        if film_in(files, t.clips[i]).is_some() { films = true }
     }
     Row { id: t.id.clone(), place, height: if films { th.film_row_h } else { th.row_h }, order, until, seen: t.changed }
 }

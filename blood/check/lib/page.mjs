@@ -25,7 +25,7 @@ const TICKS = 120;
 
 /** The editor in a browser tab, with what a user does in it and what can be seen. */
 export class EditorPage {
-	/** The step of `ZOOM` that `SAMPLE` opens with. */
+	/** The step of `ZOOM` the timeline has. A project opens with the one that shows all of it. */
 	zoom = 7;
 	errors = [];
 
@@ -111,6 +111,27 @@ export class EditorPage {
 		);
 		equal(opened, 1, "projects opened");
 		await this.settle();
+		await this.readZoom();
+	}
+
+	/** Finds the zoom from the first clip that is wholly in view, by its times and its width. */
+	async readZoom() {
+		const found = await this.tab.evaluate(() => {
+			const right = document.getElementById("surface").clientWidth - 14;
+			for (const button of document.querySelectorAll("#access button")) {
+				const span = /, (\d+):([\d.]+) to (\d+):([\d.]+)/.exec(
+					button.ariaLabel,
+				);
+				const { width, right: end } = button.getBoundingClientRect();
+				if (!span || end >= right) continue;
+				const [, m0, s0, m1, s1] = span.map(Number);
+				return width / ((m1 - m0) * 60 + s1 - s0);
+			}
+			return 0;
+		});
+		if (!found) return;
+		const off = (points) => Math.abs(Math.log(points / found));
+		this.zoom = ZOOM.indexOf(ZOOM.toSorted((a, b) => off(a) - off(b))[0]);
 	}
 
 	/** Waits until the frame is drawn and all of its small pictures are there. */
@@ -295,6 +316,14 @@ export class EditorPage {
 		return box;
 	}
 
+	/** Whether a button can be pressed. One that is switched off is not among the controls. */
+	offers(name) {
+		return this.button(name).then(
+			() => true,
+			() => false,
+		);
+	}
+
 	async press(name, inside) {
 		const box = await this.button(name, inside);
 		await this.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -327,12 +356,23 @@ export class EditorPage {
 		}, name);
 	}
 
+	/** What a screen reader is told of every clip with this name. */
+	clips(name) {
+		return this.tab.evaluate(
+			(name) =>
+				[...document.querySelectorAll("#access button")]
+					.map((button) => button.ariaLabel)
+					.filter((label) => label.startsWith(`${name}, `)),
+			name,
+		);
+	}
+
 	async openMenu(x, y = FILM) {
 		await this.click(x, y, { button: "right" });
 	}
 
-	async chooseInMenu(x, command) {
-		await this.openMenu(x);
+	async chooseInMenu(x, command, y = FILM) {
+		await this.openMenu(x, y);
 		await this.press(command, "#access-overlay");
 	}
 

@@ -364,18 +364,20 @@ priv fn reply_text(reply: Reply) -> str {
     written(move w)
 }
 
+@derive(Copy)
 priv struct Span { start: f64, length: f64 }
 
-/// One side of an area, pulled into the picture: it starts at 0 or later, is at least a hundredth long, and ends at 1 or before.
+/// Whether one side of an area is inside the picture and at least a hundredth long.
+priv fn is_inside(start: f64, length: f64) -> bool { start >= 0.0 && length >= 0.01 && start + length <= 1.0 }
+
+priv fn into_picture(x: f64) -> f64 { if x < 0.0 { 0.0 } else if x > 1.0 { 1.0 } else { x } }
+
+/// One side of an area, pulled into the picture: both ends go to the nearest edge, and it is at least a
+/// hundredth long. The length is counted between the ends, as the editor does.
 priv fn fit(start: f64, length: f64) -> Span {
-    let from = start
-    let size = length
-    if from < 0.0 {
-        size += from
-        from = 0.0
-    }
-    if size > 1.0 - from { size = 1.0 - from }
-    if size < 0.01 { size = 0.01 }
+    let from = into_picture(start)
+    let between = into_picture(start + length) - from
+    let size = if between < 0.01 { 0.01 } else { between }
     Span { start: if from > 1.0 - size { 1.0 - size } else { from }, length: size }
 }
 
@@ -388,8 +390,10 @@ priv fn usual_area(area: Params) -> Params {
     let width = area.number("width") ?? return out
     let height = area.number("height") ?? return out
     if !(width > 0.0) || !(height > 0.0) { return out }
-    let across = fit(x, width)
-    let down = fit(y, height)
+    // An area that is inside stays as it is. Otherwise both sides are counted again.
+    let fits = is_inside(x, width) && is_inside(y, height)
+    let across = if fits { Span { start: x, length: width } } else { fit(x, width) }
+    let down = if fits { Span { start: y, length: height } } else { fit(y, height) }
     out.set("x", .Number(across.start))
     out.set("y", .Number(down.start))
     out.set("width", .Number(across.length))
@@ -453,7 +457,69 @@ priv fn repair_note(mut note: Note, at: str, mut out: Vec<Repair>) {
     }
 }
 
-/// What to do about a setting that goes as one of another clip does, on the clip at `clip` of `track`.
+/// A setting that goes as one of other clips does: where it is, and what it follows.
+priv struct Follower { track: TrackPlace, clip: u64, path: str, key: str, leaders: Vec<str> }
+
+priv fn follow_key(clip: str, path: str) -> str { "$clip\n$path" }
+
+priv fn followers(s: Scene) -> Vec<Follower> {
+    let out: Vec<Follower> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for i in 0..t.clips.len() {
+            for a in t.clips[i].animations {
+                let .One(channel) = a.channels else { continue }
+                if channel.follow is .Some(f) {
+                    let leaders = [follow_key(id, f.path) for id in f.to]
+                    out.push(Follower { track: place, clip: i, path: a.path.clone(), key: follow_key(t.clips[i].id, a.path), leaders })
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Puts `i` in `order` after the followers it follows. One met again while it is being placed (a
+/// circle) is not waited for.
+priv fn place_follower(i: u64, all: Vec<Follower>, by_key: Map<str, u64>, mut met: Vec<bool>, mut order: Vec<u64>) {
+    if met[i] { return }
+    met[i] = true
+    for key in all[i].leaders {
+        if by_key.get_view(key) is .Some(j) { place_follower(j.clone(), all, by_key, mut met, mut order) }
+    }
+    order.push(i)
+}
+
+/// A setting can go as that of another clip of the scene. Its keys are those of that clip, moved to
+/// its own time and scaled, and the editor makes them again each time it opens the project.
+priv fn repair_follows(mut s: Scene, at: str, mut out: Vec<Repair>) {
+    let all = followers(s)
+    if all.is_empty() { return }
+    let by_key: Map<str, u64> = Map.new()
+    for i in 0..all.len() { if by_key.get_view(all[i].key).is_none() { by_key.insert(all[i].key.clone(), i) } }
+    let met: Vec<bool> = [false for _ in 0..all.len()]
+    let order: Vec<u64> = []
+    for i in 0..all.len() { place_follower(i, all, by_key, mut met, mut order) }
+    for i in order {
+        let fix = follow_fix(s, all[i]) ?? continue
+        match fix.track {
+            .Overlay(n) => apply_follow(mut s.tracks.overlay[n], "$at.tracks.overlay[$n]", move fix, mut out),
+            .Main => apply_follow(mut s.tracks.main, "$at.tracks.main", move fix, mut out),
+            .Audio(n) => apply_follow(mut s.tracks.audio[n], "$at.tracks.audio[$n]", move fix, mut out),
+        }
+    }
+}
+
+/// What a setting is when nothing says it. Only those the editor was seen to take.
+priv fn usual_value(path: str) -> Option<f64> {
+    match path {
+        "opacity" | "transform.scaleX" | "transform.scaleY" => .Some(1.0),
+        "volume" | "transform.positionX" | "transform.positionY" | "transform.rotate" => .Some(0.0),
+        _ => .None,
+    }
+}
+
+/// What to do about the followed setting at `spot`.
 priv struct FollowFix {
     track: TrackPlace
     clip: u64
@@ -465,62 +531,32 @@ priv struct FollowFix {
     extrapolation: Option<Params> = .None
 }
 
-/// A setting can go as that of another clip of the scene. Its keys are those of that clip, moved to
-/// its own time and scaled, and the editor makes them again each time it opens the project.
-priv fn repair_follows(mut s: Scene, at: str, mut out: Vec<Repair>) {
-    let fixes: Vec<FollowFix> = []
-    for place in s.track_places() {
-        let t = s.track_at(place) ?? continue
-        for i in 0..t.clips.len() {
-            for a in t.clips[i].animations {
-                let .One(channel) = a.channels else { continue }
-                if channel.follow is .Some(f) {
-                    if follow_fix(s, t.clips[i], channel, f, FollowFix { track: place, clip: i, path: a.path.clone() }) is .Some(fix) { fixes.push(fix) }
-                }
-            }
-        }
-    }
-    for fix in move fixes {
-        match fix.track {
-            .Overlay(i) => apply_follow(mut s.tracks.overlay[i], "$at.tracks.overlay[$i]", move fix, mut out),
-            .Main => apply_follow(mut s.tracks.main, "$at.tracks.main", move fix, mut out),
-            .Audio(i) => apply_follow(mut s.tracks.audio[i], "$at.tracks.audio[$i]", move fix, mut out),
-        }
-    }
-}
-
-/// What a setting is when nothing says it. Only those the editor was seen to take.
-priv fn usual_value(path: str) -> Option<f64> {
-    match path {
-        "opacity" | "transform.scaleX" => .Some(1.0),
-        "volume" | "transform.positionX" => .Some(0.0),
-        _ => .None,
-    }
-}
-
-/// What the setting `own` of the clip `c` has to be, in `fix`. None when it is that already, and when
-/// this package can't say: a clip that follows two clips, a chain of followers, a rule other than a loop.
-priv fn follow_fix(s: Scene, c: Clip, own: Channel, f: ParamFollow, move fix: FollowFix) -> Option<FollowFix> {
+/// What the setting at `spot` has to be. None when it is that already, and when this package can't
+/// say: more than one clip followed (the keys are then cut together from curves, which takes the
+/// editor's own reading of a curve), or a setting with more than one part.
+priv fn follow_fix(s: Scene, spot: Follower) -> Option<FollowFix> {
+    let c = s.track_at(spot.track)?.clips.get_view(spot.clip)?
+    let index = c.animations.find_index({ a => a.path == spot.path })?
+    let .One(own) = c.animations[index].channels else { return .None }
+    let f = own.follow?
+    let fix = FollowFix { track: spot.track, clip: spot.clip, path: spot.path.clone() }
+    let named: Set<str> = Set.new()
     let leaders: Vec<ClipPlace> = []
-    for id in f.to { if id != c.id { if s.find_clip(id) is .Some(at) { leaders.push(at) } } }
+    for id in f.to { if id != c.id && named.insert(id.clone()) { if s.find_clip(id) is .Some(at) { leaders.push(at) } } }
     if leaders.is_empty() {
         fix.gone = true
         return .Some(fix)
     }
     if leaders.len() > 1 { return .None }
     let leader = s.clip_at(leaders[0])?
-    if leader.animations.find_index({ a => a.path == f.path }) is .Some(index) {
-        let .One(theirs) = leader.animations[index].channels else { return .None }
-        if theirs.follow.is_some() || theirs.keys.is_empty() { return .None }
-        if theirs.rule is .Some(rule) {
-            if (rule.text("kind") ?? "") != "loop" { return .None }
-            fix.rule = .Some(copy_params(rule))
-        }
-        if theirs.extrapolation is .Some(beyond) { fix.extrapolation = .Some(copy_params(beyond)) }
-        let shift = leader.start.ticks - c.start.ticks + std.f64.round(f.delay * clock.TICKS_PER_SECOND.to_f64()).to_i64()
+    let shift = leader.start.ticks - c.start.ticks + std.f64.round(f.delay * clock.TICKS_PER_SECOND.to_f64()).to_i64()
+    if leader.animations.find_index({ a => a.path == f.path }) is .Some(theirs_at) {
+        let .One(theirs) = leader.animations[theirs_at].channels else { return .None }
         for k in theirs.keys {
             let key = copy_key(k)?
             key.time = clock.MediaTime { ticks: k.time.ticks + shift }
+            if key.segment.is_none() { key.segment = .Some("linear") }
+            if key.tangent.is_none() { key.tangent = .Some("flat") }
             if f.amount != 1.0 || f.offset != 0.0 {
                 key.value = .Number(k.value.number()? * f.amount + f.offset)
                 if k.left is .Some(h) { key.left = .Some(Handle { dt: h.dt, dv: h.dv * f.amount }) }
@@ -528,15 +564,31 @@ priv fn follow_fix(s: Scene, c: Clip, own: Channel, f: ParamFollow, move fix: Fo
             }
             fix.keys.push(key)
         }
-    } else {
+        if theirs.rule is .Some(rule) { fix.rule = .Some(followed_rule(rule, f, shift)) }
+        if theirs.extrapolation is .Some(beyond) { fix.extrapolation = .Some(copy_params(beyond)) }
+    }
+    if fix.keys.is_empty() {
         // The clip it follows has no keys there: one key holds that clip's value.
         let still = (leader.params.number(f.path) ?? usual_value(f.path)?) * f.amount + f.offset
         fix.keys.push(Keyframe { id: "still", time: clock.MediaTime.ZERO, value: .Number(still), segment: .Some("linear"), tangent: .Some("flat") })
-        if own.rule is .Some(rule) { fix.rule = .Some(copy_params(rule)) }
-        if own.extrapolation is .Some(beyond) { fix.extrapolation = .Some(copy_params(beyond)) }
     }
     if same_keys(own.keys, fix.keys) && own.rule == fix.rule && own.extrapolation == fix.extrapolation { return .None }
     .Some(fix)
+}
+
+/// The rule of the clip followed, as the follower has it. A wiggle is scaled with the keys, and
+/// moved so that it shakes at the same moments of the scene.
+priv fn followed_rule(rule: Params, f: ParamFollow, shift: i64) -> Params {
+    let out = copy_params(rule)
+    if (rule.text("kind") ?? "") != "wiggle" { return out }
+    if rule.number("amount") is .Some(amount) { out.set("amount", .Number(amount * f.amount)) }
+    let moved = std.f64.round((rule.number("shift") ?? 0.0) - shift.to_f64())
+    if moved != 0.0 {
+        out.set("shift", .Number(moved))
+    } else if out.index_of("shift") is .Some(at) {
+        let _ = out.entries.try_remove(at)
+    }
+    out
 }
 
 priv fn same_keys(a: Vec<Keyframe>, b: Vec<Keyframe>) -> bool {

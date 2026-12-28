@@ -19,7 +19,7 @@ test "the exports hand the same window to JavaScript" {
     let news = std.bytes.of_str("{\"kind\":\"media\",\"list\":[{\"id\":\"m1\",\"name\":\"a\",\"len\":840000,\"first\":1,\"count\":8}]}")
     assert editor.wasm.tell(h, news) == 1 && editor.wasm.tell(h, std.bytes.of_str("{}")) == 0
     assert editor.wasm.step(h, 2000, 0, 0, 0, 0, mut words) == 1
-    assert words[8] == 2 // The first clip is 120 points wide: two pictures.
+    assert words[8] == 3 // The first clip is 120 points wide, and a picture 57.
     let report: [f64; 12] = [0.0; 12]
     assert editor.wasm.report(h, mut report) == 1
     assert report[2] == 2040000.0 && report[5] == 10.0 && report[6] == 3.0 && report[11] == 1.0

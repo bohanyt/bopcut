@@ -1,0 +1,163 @@
+/// What the menus offer, and what each command does with the selected clips or with a track. The keys of
+/// `view.blood` give the same commands. No rules are here: `timeline` has them, and its reason is shown
+/// when it refuses.
+namespace editor
+
+/// The speeds in the menu.
+const RATES: [f64; 7] = [0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0]
+
+@derive(Copy, Eq, Show)
+pub enum Command {
+    Open, Split, Cut, Copy, Paste, Duplicate, Group, Ungroup, TakeSound, ReturnSound
+    /// The second page of the menu, and one of its speeds.
+    Speeds, Speed { rate: f64 }
+    Reverse, Rename, Delete
+    CloseGap, CloseGaps, AddVideo, AddText, AddSound, TrackUp, TrackDown, RemoveTrack
+}
+
+/// What a menu is about: a clip, its speed, or the track `id` at a time. A track without an id is the empty
+/// ground below them all.
+@derive(Eq, Show)
+pub enum About { Clip { id: str }, Speed { id: str }, Track { id: str, at: i64 } }
+
+/// One line of a menu. `side` is its key, or what holds now. A command that is not `on` is grey.
+struct Item { key: str, label: str, side: str = "", on: bool = true, does: Command }
+
+fn Editor.items(s: Editor, about: About) -> Vec<Item> {
+    match about { .Clip(id) => s.clip_items(id), .Speed(id) => s.speed_items(id), .Track { id, at } => s.track_items(id, at) }
+}
+
+/// Lines that make no sense for this clip are left out. Those that only don't work now are grey.
+priv fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
+    let c = s.scene().clip(id) ?? return []
+    let out: Vec<Item> = []
+    if c.content is .Compound { .. } { out.push(Item { key: "open", label: "Open", does: .Open }) }
+    out.push(Item { key: "split", label: "Split", side: "S", on: s.under_playhead().contains(id), does: .Split })
+    out.push(Item { key: "cut", label: "Cut", side: "Ctrl+X", does: .Cut })
+    out.push(Item { key: "copy", label: "Copy", side: "Ctrl+C", does: .Copy })
+    out.push(s.paste_item())
+    out.push(Item { key: "duplicate", label: "Duplicate", side: "Ctrl+D", does: .Duplicate })
+    if s.can_group() { out.push(Item { key: "group", label: "Group", side: "Ctrl+G", does: .Group }) }
+    if c.group.is_some() { out.push(Item { key: "ungroup", label: "Ungroup", side: "Ctrl+Shift+G", does: .Ungroup }) }
+    if c.content is .Video(_) {
+        out.push(if c.source_audio { Item { key: "sound", label: "Detach sound", does: .TakeSound } } else { Item { key: "sound", label: "Put sound back", does: .ReturnSound } })
+    }
+    if has_speed(c.content) { out.push(Item { key: "speed", label: "Speed", side: speed_name(c), does: .Speeds }) }
+    // The page can only make sounds backwards so far, see web/reverse.js.
+    if c.content is .Sound(_) { out.push(Item { key: "reverse", label: "Reverse", on: s.file_of(c).is_some(), does: .Reverse }) }
+    out.push(Item { key: "rename", label: "Rename", does: .Rename })
+    out.push(Item { key: "delete", label: "Delete", side: "Del", does: .Delete })
+    out
+}
+
+priv fn Editor.paste_item(s: Editor) -> Item { Item { key: "paste", label: "Paste", side: "Ctrl+V", on: s.copied.is_some(), does: .Paste } }
+
+priv fn Editor.speed_items(s: Editor, id: str) -> Vec<Item> {
+    let c = s.scene().clip(id) ?? return []
+    let now = speed_name(c)
+    let out: Vec<Item> = []
+    for rate in RATES {
+        let label = rate_text(rate)
+        let side = if label == now { "now" } else { "" }
+        out.push(Item { key: "rate $label", label, side, does: .Speed { rate } })
+    }
+    out
+}
+
+priv fn Editor.track_items(s: Editor, id: str, at: i64) -> Vec<Item> {
+    let out: Vec<Item> = [s.paste_item()]
+    let known = s.scene().track(id).is_some()
+    if known {
+        let gaps = timeline.gaps(s.scene(), .Some(id.clone()))
+        if s.gap_at(id, at).is_some() { out.push(Item { key: "gap", label: "Close this gap", does: .CloseGap }) }
+        out.push(Item { key: "gaps", label: "Close all its gaps", on: !gaps.is_empty(), does: .CloseGaps })
+    }
+    out.push(Item { key: "video", label: "Add video track", does: .AddVideo })
+    out.push(Item { key: "text", label: "Add text track", does: .AddText })
+    out.push(Item { key: "audio", label: "Add sound track", does: .AddSound })
+    if known && s.scene().tracks.main.id != id {
+        out.push(Item { key: "up", label: "Move track up", on: s.moves(id, true), does: .TrackUp })
+        out.push(Item { key: "down", label: "Move track down", on: s.moves(id, false), does: .TrackDown })
+        out.push(Item { key: "remove", label: "Delete track", does: .RemoveTrack })
+    }
+    out
+}
+
+/// More than one clip is selected, and they are not one group already.
+priv fn Editor.can_group(s: Editor) -> bool {
+    if s.picked.len() < 2 { return false }
+    let ids = s.picked.items_view()
+    let first = s.scene().clip(ids[0]) ?? return false
+    first.group.is_none() || ids.any({ id => if s.scene().clip(id) is .Some(c) { c.group != first.group } else { false } })
+}
+
+fn has_speed(c: project.Content) -> bool { c is .Video(_) | .Sound(_) | .LibrarySound(_) | .Compound { .. } }
+
+/// "2x", or "Ramp" when the speed changes on the way.
+fn speed_name(c: project.Clip) -> str {
+    let r = c.retime ?? return "1x"
+    if r.points.is_empty() { rate_text(timeline.valid_rate(r.rate)) } else { "Ramp" }
+}
+
+/// With two decimals at most: "0.25x", "1.5x", "2x".
+fn rate_text(rate: f64) -> str {
+    let parts = std.f64.round(rate * 100.0).to_i64()
+    let cents = parts % 100
+    if cents == 0 { "${parts / 100}x" } else if cents % 10 == 0 { "${parts / 100}.${cents / 10}x" } else { "${parts / 100}.${two(cents)}x" }
+}
+
+/// The gap of the track at this time.
+fn Editor.gap_at(s: Editor, track: str, at: i64) -> Option<timeline.Gap> {
+    for gap in timeline.gaps(s.scene(), .Some(track.clone())) { if gap.from.ticks <= at && at < gap.to.ticks { return .Some(gap.clone()) } }
+    .None
+}
+
+/// The edits that move a track over its neighbour, none when it is the last on its side of the main track.
+fn Editor.track_step(s: Editor, id: str, up: bool) -> Vec<project.Edit> fails { timeline.Refusal } {
+    let k = s.rows.find_index({ r => r.id == id }) ?? fail .NoTrack { id: id.clone() }
+    if up && k == 0 { return [] }
+    let to: timeline.Spot = if up { .Before { track: s.rows[k - 1].id.clone() } } else if k + 2 < s.rows.len() { .Before { track: s.rows[k + 2].id.clone() } } else { .Last }
+    timeline.move_track(s.scene(), id, to)?
+}
+
+priv fn Editor.moves(s: Editor, id: str, up: bool) -> bool {
+    let edits = s.track_step(id, up) catch { _ => return false }
+    !edits.is_empty()
+}
+
+/// Does a command, from the menu that is open or from a key.
+fn Editor.choose(mut s: Editor, c: Command, mut cmds: ui.Cmds<Msg>) {
+    let menu = std.mem.take(mut s.menu)
+    let clip = ""
+    let track = ""
+    let at: i64 = -1
+    if menu is .Some(m) {
+        match m.about { .Clip(id) | .Speed(id) => clip = id.clone(), .Track { id, at: here } => { track = id.clone(); at = here } }
+        if c == .Speeds { s.menu = .Some(Menu { about: .Speed { id: clip }, x: m.x, y: m.y }); return }
+    }
+    match c {
+        .Open => s.enter(clip)
+        .Split => s.split()
+        .Cut => s.cut()
+        .Copy => { let _ = s.take_along() }
+        .Paste => s.paste()
+        .Duplicate => s.duplicate()
+        .Group => s.group()
+        .Ungroup => s.ungroup()
+        .TakeSound => s.move_sound(true)
+        .ReturnSound => s.move_sound(false)
+        .Speeds => {}
+        .Speed { rate } => s.set_speed(clip, rate)
+        .Reverse => s.ask_reversed(clip)
+        .Rename => { s.pick(clip, false); cmds.focus(name_field(clip)) }
+        .Delete => s.delete()
+        .CloseGap => s.close_gap(track, at)
+        .CloseGaps => s.close_gaps(track)
+        .AddVideo => s.add_track(track, .Video)
+        .AddText => s.add_track(track, .Text)
+        .AddSound => s.add_track(track, .Audio)
+        .TrackUp => s.move_track(track, true)
+        .TrackDown => s.move_track(track, false)
+        .RemoveTrack => s.remove_track(track)
+    }
+}

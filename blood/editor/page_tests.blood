@@ -94,8 +94,12 @@ fn Page.picked(p: Page) -> str {
 }
 
 /// Types `text` at the end of the name field, the way the browser's input does.
-fn Page.type_name(mut p: Page, clip_id: u64, text: str) -> bool {
-    let id = root().child("details").child("name c$clip_id")
+fn Page.type_name(mut p: Page, clip_id: u64, text: str) -> bool { p.type_in(field("name c$clip_id"), text) }
+
+/// A field in the row at the bottom.
+fn field(name: str) -> ui.Id { root().child("details").child(name) }
+
+fn Page.type_in(mut p: Page, id: ui.Id, text: str) -> bool {
     p.send(ui.engine.EV_A11Y_ACTION, ui.engine.A11Y_ACT_FOCUS, id.bits.to_u32().to_i32(), (id.bits >> 32).to_u32().to_i32())
     let rev: u64 = 0
     let end: u64 = 0
@@ -116,9 +120,28 @@ fn film(row: u64, id: u64) -> ui.Id { clip(row, id).child("film").child("row") }
 fn menu(name: str) -> ui.Id { ui.key("window").child("menu").child("place").child("panel").child(name) }
 fn Page.right_click(mut p: Page, id: ui.Id) {
     let r = p.rect(id)
-    p.send(ui.engine.EV_DOWN, 65536, ((r.x + 30.0) * 16.0).to_i32(), ((r.y + 20.0) * 16.0).to_i32())
-    p.send(ui.engine.EV_UP, 65536, ((r.x + 30.0) * 16.0).to_i32(), ((r.y + 20.0) * 16.0).to_i32())
+    p.right_at(r.x + 30.0, r.y + 20.0)
 }
+fn Page.right_at(mut p: Page, x: f32, y: f32) {
+    p.send(ui.engine.EV_DOWN, 65536, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+    p.send(ui.engine.EV_UP, 65536, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+}
+/// Opens the menu of a clip and presses one of its commands.
+fn Page.choose(mut p: Page, id: ui.Id, command: str) {
+    p.right_click(id)
+    p.press(menu(command))
+}
+/// Presses a clip while Ctrl is held.
+fn Page.press_too(mut p: Page, id: ui.Id) {
+    let r = p.rect(id)
+    p.send(ui.engine.EV_DOWN, 1, ((r.x + r.w / 2.0) * 16.0).to_i32(), ((r.y + r.h / 2.0) * 16.0).to_i32())
+    p.send(ui.engine.EV_UP, 1, ((r.x + r.w / 2.0) * 16.0).to_i32(), ((r.y + r.h / 2.0) * 16.0).to_i32())
+}
+
+/// Keys with Ctrl, as the page sends them.
+const CTRL: u32 = 1
+const CTRL_SHIFT: u32 = 3
+fn Page.letter(mut p: Page, letter: u32, mods: u32) { p.key(letter.to_i32(), mods) }
 
 /// The file of clip c2: 8.2 seconds and as many pictures as `count`.
 const FILE_2: str = "{\"kind\":\"media\",\"list\":[{\"id\":\"m2\",\"name\":\"b.webm\",\"len\":984000,\"first\":11,\"count\":8}]}"

@@ -46,6 +46,23 @@ export default async function (page, check) {
 		await press("ы", "KeyS");
 		equal(await clips(), 11, "clips after S");
 	});
+	await check("copy, paste and notes work on a Russian keyboard", async () => {
+		const ctrlKey = true;
+		const before = await clips();
+		await press("с", "KeyC", { ctrlKey });
+		await press("м", "KeyV", { ctrlKey });
+		equal(await clips(), before + 1, "clips after Ctrl+V");
+		await press("я", "KeyZ", { ctrlKey });
+		await press("ь", "KeyM");
+		equal(
+			await tab.evaluate(() => document.activeElement?.ariaLabel),
+			"Note text",
+			"focus",
+		);
+		await page.key("Escape");
+		await press("я", "KeyZ", { ctrlKey });
+		equal(await clips(), before, "clips after undo");
+	});
 	await check("a Latin letter counts as itself, wherever it is", async () => {
 		const ctrlKey = true;
 		// On a German keyboard Z and Y have changed places.

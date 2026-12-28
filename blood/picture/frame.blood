@@ -106,11 +106,16 @@ pub struct MaskNow {
 pub enum MaskMode { Add, Subtract, Intersect }
 
 @derive(Copy, Eq, Show)
-pub struct Clock { pub seconds: f64, pub duration: f64 }
+pub struct Clock {
+    /// Since the clip began, with the trim of a file that moves by itself.
+    pub seconds: f64
+    /// Of the clip.
+    pub duration: f64
+}
 
 @derive(Eq, Show)
 pub struct Reveal {
-    /// How much of the text is typed.
+    /// How much of the text is typed, by its setting `typewriter` and its preset together.
     pub typed: f64 = 1.0
     pub letters: Option<Letters> = .None
 }
@@ -136,6 +141,9 @@ pub struct CaptionWord {
     pub is_spoken: bool = false
     /// How far it has come in, from 0 to 1. Always 1 when the caption shows its words at once.
     pub shown: f64 = 1.0
+    /// Its words come one by one, and this one is spoken outside the clip: it never comes. It keeps its room, but
+    /// letters that are typed or come one by one pass over it.
+    pub is_cut: bool = false
 }
 
 /// Where a layer is on the canvas in pixels: its middle, its size without mirroring, and degrees.

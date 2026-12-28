@@ -1,12 +1,14 @@
-/// The menu a right click on a clip opens.
+/// The menu a right click opens: on a clip, on a track or on its name.
 namespace editor
 
 /// Draws the menu above everything. A press outside closes it.
 fn draw_menu(s: Editor, m: Menu, mut v: ui.View<Msg>) {
     let th = s.theme
-    let c = s.scene().clip(m.id) ?? return
-    let opens = c.content is .Compound { .. }
-    let tall = (if opens { 4.0 } else { 3.0 }) * th.menu_row + 2.0 * th.menu_pad
+    let items = s.items(m.about)
+    if items.is_empty() { return }
+    // In a low window the lines are closer together.
+    let line = std.num.min(th.menu_row, (v.height() - 2.0 * th.menu_pad) / items.len().to_f32())
+    let tall = items.len().to_f32() * line + 2.0 * th.menu_pad
     let x = std.num.clamp(m.x, 0.0, std.num.max(v.width() - th.menu_w, 0.0))
     let y = std.num.clamp(m.y, 0.0, std.num.max(v.height() - tall, 0.0))
     v.stack("menu", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true }) }) { mut v =>
@@ -22,26 +24,24 @@ fn draw_menu(s: Editor, m: Menu, mut v: ui.View<Msg>) {
                 pad: ui.Insets.all(th.menu_pad), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.4
             })
             v.col("panel", ui.Box { w: px(th.menu_w), style: st }) { mut v =>
-                if opens { command(s, mut v, "open", "Open", "", true, .MenuEnter) }
-                command(s, mut v, "split", "Split", "S", s.under_playhead().contains(m.id), .MenuSplit)
-                command(s, mut v, "rename", "Rename", "", true, .MenuRename)
-                command(s, mut v, "delete", "Delete", "Del", true, .MenuDelete)
+                for one in items { command(s, one, line, mut v) }
             }
         }
     }
 }
 
-priv fn command(s: Editor, mut v: ui.View<Msg>, key: str, label: str, shortcut: str, enabled: bool, move msg: Msg) {
+priv fn command(s: Editor, one: Item, h: f32, mut v: ui.View<Msg>) {
     let th = s.theme
     let st = ui.Style { radius: th.menu_radius - 3.0 }
     let live = ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(th.menu_hover)), pressed_bg: .Some(rgb(th.menu_hover)), ..st }
-    let style = v.style(if enabled { live } else { ui.Style { opacity: th.off, ..st } })
-    v.row(key, ui.Box { style, h: px(th.menu_row), align: .Center, pad: ui.Insets.xy(th.menu_edge, 0.0) }) { mut v =>
-        if enabled { v.on_click(msg.clone()) } else { v.describe(ui.DISABLED, "") }
+    let style = v.style(if one.on { live } else { ui.Style { opacity: th.off, ..st } })
+    v.row(one.key, ui.Box { style, h: px(h), align: .Center, pad: ui.Insets.xy(th.menu_edge, 0.0) }) { mut v =>
+        if one.on { v.on_click(.Choose(one.does)) } else { v.describe(ui.DISABLED, "") }
         let room = th.menu_w - 2.0 * (th.menu_pad + th.menu_edge)
-        let _ = say(s, mut v, "label", label, th.menu_text, room - 42.0)
+        let side = if one.side.is_empty() { 0.0 } else { s.width_of(one.side, th.quiet_text) }
+        let _ = say(s, mut v, "label", one.label, th.menu_text, room - side - th.gap)
         v.space()
         // Else the command would be called "Split S".
-        if say(s, mut v, "shortcut", shortcut, th.quiet_text, 40.0) > 0.0 { v.decorative() }
+        if say(s, mut v, "side", one.side, th.quiet_text, side + 1.0) > 0.0 { v.decorative() }
     }
 }

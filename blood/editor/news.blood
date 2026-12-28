@@ -1,6 +1,6 @@
 /// The bridge from the page: finished jobs and other news from JavaScript, as messages.
 /// On the wire each one is JSON with a `kind`, for example `{"kind":"playedTo","at":120000}`.
-/// What the page reads back is `Editor.report` and `Editor.plays`.
+/// What the page reads back is `Editor.report`, `Editor.plays` and `Editor.wishes`.
 namespace editor
 
 @derive(Eq, Show, std.Json) @std.Json(tag: "kind", rename_all: "camelCase")
@@ -19,6 +19,9 @@ pub enum News {
     Dropped { ticket: u64, name: str, x: f32, y: f32 }
     Opened { ticket: u64, what: FileKind, media: Media }
     Failed { ticket: u64, why: str }
+    /// The backwards copy that a `Wish` asked for, or why there is none.
+    Reversed { ticket: u64, media: Media }
+    NotReversed { ticket: u64, why: str }
     /// Playing has to stop, as nobody sees the page.
     Pause
     /// The clock while playing.

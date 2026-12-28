@@ -56,3 +56,12 @@ test "clips too narrow to read are bars, and clips over each other show where ea
     // 40 ms are a fifth of a point: a bar of one point, and the next one after it.
     assert p.rect(clip(0, 3)).w == 1.0 && !p.shows(clip(0, 3).child("title").child("name"))
 }
+
+fn title(id: u64) -> ui.Id { clip(0, id).child("title").child("name") }
+
+test "a name of which only a letter or two would fit is left out" {
+    let texts: Vec<str> = [clip_json(1, "Reaction", TEXT, 0, 700), clip_json(2, "Reaction", TEXT, 2000, 1500), clip_json(3, "Hi", TEXT, 5000, 900)]
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [track_json("t", "", "text", texts)], track_json("m", "", "video", [clip_json(4, "", video("m1"), 0, 16000)]), [])]))
+    assert p.app.pps() == 40.0 && p.rect(clip(0, 1)).w == 28.0
+    assert !p.shows(title(1)) && p.shows(title(2)) && p.shows(title(3))
+}

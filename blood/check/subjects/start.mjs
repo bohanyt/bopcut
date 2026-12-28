@@ -18,7 +18,7 @@ export default async function (page, check) {
 	await check("it fills the window, also after a resize", async () => {
 		const bottom = async () => {
 			const text = await page.tab.evaluate(() =>
-				editor.texts().find((run) => run.text.startsWith("Click a clip")),
+				editor.texts().find((run) => run.text === "Opened Trip"),
 			);
 			return text.y + text.h / 2;
 		};

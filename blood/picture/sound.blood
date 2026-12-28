@@ -73,6 +73,9 @@ pub fn Sound.gain_at(s: Sound, time: f64) -> f64 {
     std.f64.pow(10.0, between(volume, QUIETEST, LOUDEST) / 20.0) * fade_at(s, local) * open_at(s.silences, local)
 }
 
+/// Whether its speed changes on the way.
+pub fn Sound.is_ramp(s: Sound) -> bool { s.speed.is_ramp() }
+
 /// Whether `gain_at` answers the same at all times.
 pub fn Sound.is_steady(s: Sound) -> bool { s.fade_in <= 0.0 && s.fade_out <= 0.0 && s.silences.is_empty() && !s.levels.any({ level => level.channel is .Some(_) }) }
 

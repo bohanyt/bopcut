@@ -67,7 +67,8 @@ function save() {
 	const text = projectText();
 	if (!text) return;
 	const title = JSON.parse(text).metadata?.name ?? "";
-	const name = `${title.replace(NOT_IN_NAMES, " ").trim() || "project"}.json`;
+	const plain = title.replace(NOT_IN_NAMES, " ").replace(/\s+/g, " ").trim();
+	const name = `${plain || "project"}.json`;
 	const url = URL.createObjectURL(
 		new Blob([text], { type: "application/json" }),
 	);

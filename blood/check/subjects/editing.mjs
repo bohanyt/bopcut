@@ -6,15 +6,8 @@ export default async function (page, check) {
 	const { tab } = page;
 	const span = async (name) =>
 		(await page.clip(name)).says.slice(name.length + 2);
-	const undoIsOff = async () => {
-		const off = await tab.evaluate(
-			() =>
-				[...document.querySelectorAll("#access button")].find(
-					(button) => button.ariaLabel === "Undo",
-				).disabled,
-		);
-		equal(off, true, "Undo is off");
-	};
+	const undoIsOff = async () =>
+		equal(await page.offers("Undo"), false, "Undo can be pressed");
 
 	await check(
 		"a clip moves, snaps to the end of another, and undoes",
@@ -91,8 +84,9 @@ export default async function (page, check) {
 			),
 		);
 		const before = await page.clip("Two");
-		await page.drag([450, FILM], [450, TITLES], { drop: false });
-		await tab.mouse.move(490, TITLES);
+		const held = page.x(7000);
+		await page.drag([held, FILM], [held, TITLES], { drop: false });
+		await tab.mouse.move(page.x(8000), TITLES);
 		await tab.mouse.up();
 		await page.wait();
 		const after = await page.clip("Two");

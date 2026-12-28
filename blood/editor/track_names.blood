@@ -6,10 +6,16 @@ fn draw_names(s: Editor, mut v: ui.View<Msg>) {
     v.col("side", ui.Box { w: px(th.side_w), h: .Fill }) { mut v =>
         v.spacer_styled("corner", .Fill, px(th.ruler_h), v.style(ui.Style { bg: .Some(rgb(th.ruler)) }))
         v.stack("names", ui.Box { h: px(s.tracks_h()), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-            // For the wheel. `decorative` on the box itself would hide the buttons in it as well.
+            // For the wheel and the menu. `decorative` on the box itself would hide the buttons in it as well.
             v.rect("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.clear()) }) })
             v.decorative()
-            v.on_input({ move e => if e.kind is .Wheel { dy, .. } { wheel(0.0, dy) } else { ui.Reply.Pass } })
+            v.on_input({ move e =>
+                match e.kind {
+                    .Wheel { dy, .. } => wheel(0.0, dy)
+                    .Down { button, .. } if button == ui.Button.Right => .Send(.OpenTrackMenu { x: e.rect.x + e.x, y: e.rect.y + e.y })
+                    _ => ui.Reply.Pass
+                }
+            })
             v.col("rows", ui.Box { h: .Fill }) { mut v =>
                 for_rows_in_view(s) { k, shown => draw_name(s, k, shown, mut v) }
             }
