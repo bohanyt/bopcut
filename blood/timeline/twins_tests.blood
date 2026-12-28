@@ -67,7 +67,8 @@ test "a clip that goes takes its twin with it, and a copy of a clip gets one" {
     plain.id = "whole"
     plain.start = sec(8.0)
     plain.params.set("transform.scaleX", .Number(1.0))
-    assert along(s, add(s, ripple_main(), mut Ids.new("t"), move plain, .On("m")) catch { _why => [] }).clip("whole-face").is_none()
+    let other = along(s, add(s, ripple_main(), mut Ids.new("t"), move plain, .On("m")) catch { _why => [] })
+    assert other.clip("whole").is_some() && other.clip("whole-face").is_none()
 }
 
 test "what a person set on a twin itself stays, and one they took away does not come back" {
