@@ -99,8 +99,8 @@ function here() {
 async function fill(got) {
 	const { needs = [], clips = [], settings, media: file, time, send: message } = got;
 	const { v: _, do: name, mode: __, ...fields } = message;
-	if (name === "scenes.multicam") return makeMulticam(clips, goOn);
 	const goOn = here();
+	if (name === "scenes.multicam") return makeMulticam(clips, goOn);
 	const rest = needs.filter((what) => !HERE.includes(what));
 	if (rest.length) {
 		const seat = sharedSeat();
