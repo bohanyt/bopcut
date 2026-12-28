@@ -106,6 +106,7 @@ test "a transition keeps its footage and its room" {
     let room = trimmed(s, "b", cut_at_start(), 60)?
     assert room.frames == 45 && stop_of(room) == "Transition b"
     // The keys that slide `b` in stay at its start, others on their pictures.
+    s.tracks.overlay[0].clips[0].animations = [moves("transform.positionX", 0.0, 0.5)]
     s.tracks.main.clips[1].animations = [moves("transform.positionX", 0.0, 0.5), moves("opacity", 1.0, 1.5)]
     let slid = after(s, trimmed(s, "b", cut_at_start(), 15)?.edits.clone())?
     let slide = key_times(slid.tracks.main.clips[1], "transform.positionX")

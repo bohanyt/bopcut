@@ -59,3 +59,28 @@ Puts it back into its video, which "clip" names.
 == sound.recording
 Which audio track of a recording plays, counted from 0: the second is often the microphone. It counts for every clip of that file, also for new ones.
 {"do":"sound.recording","clip":"take","number":1}
+== sound.takes
+The voices that a person recorded here, a line each, with every take of them and which one plays.
+{"do":"sound.takes"}
+== sound.choose_take
+Another take of a recorded voice, by its number. It gets the place of the one that plays.
+{"do":"sound.choose_take","clip":"voice","take":1}
+== sound.tighten
+Makes long silences inside a recording short, and moves its parts up. "pauses" is when it is quiet, in seconds of the file. Leave it out when the words of the recording are known (media.words).
+{"do":"sound.tighten","clip":"take","pauses":[[0.9,2.1]]}
+Silences from "longest" (0.6 s) on are cut down to "leave" (0.3 s). Clips on other tracks stay where they are.
+== sound.find
+Sounds and songs by name: from the person's own folders and from sites. "kind": effect (when left out) or music.
+{"do":"sound.find","query":"vine boom"}
+Each line ends with the "source" and "ref" to send with sound.use. "needs a credit": the maker has to be named under the video.
+== sound.use
+Puts one of them on the timeline. "at" is in seconds.
+{"do":"sound.use","source":"library","ref":"meme/boom.mp3","at":2,"volume":-6}
+A song also takes "kind":"music", and "seconds" for how long it plays. Give the person the "credit" of the answer.
+== sound.credits
+The lines to put under the video, for the sounds in it that ask for one.
+{"do":"sound.credits"}
+== sound.line_up
+Puts recordings of one moment in place by what they heard: two cameras, or a camera and a microphone.
+{"do":"sound.line_up","clips":["voice","mic"],"places":{"voice":{"at":0,"sure":true},"mic":{"at":1.5,"sure":true}}}
+"places" is when each file began, in seconds on one clock. Leave it out to have the clips heard. "why" names one that stayed: never guess a place for a "weak" one, show it to the person. "move":false only measures.

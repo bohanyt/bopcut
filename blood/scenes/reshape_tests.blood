@@ -1,0 +1,105 @@
+/// A cut copied into another shape: halves stay halves, what filled the frame fills it, zooms go along, and texts stay in.
+namespace scenes
+
+priv const TALL: project.Size = project.Size { width: 1080.0, height: 1920.0 }
+priv const WIDE: project.Size = project.Size { width: 1920.0, height: 1080.0 }
+priv const FILM: project.Size = project.Size { width: 1920.0, height: 1080.0 }
+/// What the server knows of the files.
+priv const KNOWN: str = r#""files":[{"id":"rec","width":1920,"height":1080}]"#
+
+priv fn close_to(x: f64, y: f64) -> bool { std.f64.abs(x - y) < 0.01 }
+priv fn set_to(c: project.Clip, key: str, rest: f64) -> f64 { c.params.number(key) ?? rest }
+
+priv fn keys_of(c: project.Clip, path: str) -> Vec<f64> {
+    if lane_of(c, path) is .Some(lane) { [k.value.number() ?? 99.0 for k in lane.keys] } else { [] }
+}
+
+priv fn moving(path: str, values: Vec<f64>) -> project.Animation {
+    let channel = project.Channel {}
+    for i in 0..values.len() { channel.keys.push(project.Keyframe { id: "$path$i", time: at(i.to_f64()), value: .Number(values[i]), segment: .Some("linear") }) }
+    project.Animation { path: path.clone(), channels: .One(move channel) }
+}
+
+/// The game above the face, from one recording, with a title near the top.
+priv fn stacked() -> project.Client {
+    let c = talk()
+    c.project.settings.canvas = TALL
+    let game = place.over_part(c.project.scenes[0].tracks.main.clips[0], FILM, TALL, .Top, (0.4, 0.5))
+    let face = place.over_part(c.project.scenes[0].tracks.main.clips[1], FILM, TALL, .Bottom, (0.8, 0.5))
+    c.project.scenes[0].tracks.main.clips = [game, face]
+    c.project.scenes[0].tracks.overlay[0].clips[0].params.set("transform.positionY", .Number(-800.0))
+    c.project.scenes[0].tracks.overlay[0].clips[0].params.set("transform.positionX", .Number(108.0))
+    c
+}
+
+priv fn copied(mut c: project.Client, size: str) -> str {
+    let end = "}"
+    send(mut c, "new", "{\"name\":\"Other\",\"size\":\"$size\",$KNOWN$end")
+}
+
+test "the halves of a tall cut are halves of a wide one, around the same point of the picture" {
+    let c = stacked()
+    let before = project.save(c.project)
+    assert copied(mut c, "16:9").starts_with("ok ")
+    let game = clip_of(c.project, "cut1", "a")
+    let face = clip_of(c.project, "cut1", "b")
+    assert place.held_part(game, FILM, WIDE) == .Top && place.held_part(face, FILM, WIDE) == .Bottom
+    // As wide as the frame, so nothing is left to move sideways.
+    assert close_to(set_to(game, "transform.scaleX", 1.0), 1.0) && close_to(set_to(game, "transform.positionX", 0.0), 0.0) && close_to(set_to(face, "transform.positionY", 0.0), 270.0)
+    let title = clip_of(c.project, "cut1", "title")
+    assert close_to(set_to(title, "transform.positionY", 0.0), -450.0) && close_to(set_to(title, "transform.positionX", 0.0), 192.0) && set_to(title, "transform.scaleX", 1.0) == 1.0
+    // The cut it was copied from is as it was.
+    assert place.held_part(clip_of(c.project, "s", "a"), FILM, TALL) == .Top
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    // And from a wide one to a tall one again.
+    let _ = copied(mut c, "16:9")
+    let end = "}"
+    assert send(mut c, "new", "{\"from\":\"cut1\",\"name\":\"Back\",\"size\":\"9:16\",$KNOWN$end").starts_with("ok ")
+    assert place.held_part(clip_of(c.project, "cut2", "a"), FILM, TALL) == .Top && place.held_part(clip_of(c.project, "cut2", "b"), FILM, TALL) == .Bottom
+    // Letters grow with the height of a frame: in a narrow one they get smaller, or they would leave it.
+    assert close_to(set_to(clip_of(c.project, "cut2", "title"), "transform.scaleX", 1.0), 0.3164)
+}
+
+test "a zoom goes along, and never shows a bar" {
+    let c = talk()
+    c.project.settings.canvas = TALL
+    // 16:9 over a tall frame: 3.16 times. It zooms in on a point to the right.
+    let film = place.over_part(c.project.scenes[0].tracks.main.clips[0], FILM, TALL, .Whole, (0.5, 0.5))
+    let full = set_to(film, "transform.scaleX", 1.0)
+    film.animations = [moving("transform.scaleX", [full, full * 1.5]), moving("transform.scaleY", [full, full * 1.5]), moving("transform.positionX", [0.0, -1500.0])]
+    c.project.scenes[0].tracks.main.clips[0] = film
+    assert copied(mut c, "16:9").starts_with("ok ")
+    let new = clip_of(c.project, "cut1", "a")
+    let sizes = keys_of(new, "transform.scaleX")
+    assert sizes.len() == 2 && close_to(sizes[0], 1.0) && close_to(sizes[1], 1.5) && close_to(keys_of(new, "transform.scaleY")[1], 1.5)
+    // Half of what is larger than the frame is as far as it goes.
+    let ways = keys_of(new, "transform.positionX")
+    assert close_to(ways[0], 0.0) && ways[1] < 0.0 && ways[1] >= -480.01
+    // Mirrored stays mirrored.
+    let other = clip_of(c.project, "s", "b")
+    other.params.set("transform.scaleX", .Number(0.0 - full))
+    other.params.set("transform.scaleY", .Number(full))
+    c.project.scenes[0].tracks.main.clips[1] = other
+    let end = "}"
+    assert send(mut c, "new", "{\"from\":\"s\",\"name\":\"Third\",\"size\":\"1:1\",$KNOWN$end").starts_with("ok ")
+    let mirrored = clip_of(c.project, "cut2", "b")
+    assert close_to(set_to(mirrored, "transform.scaleX", 1.0), 0.0 - 1.7778) && close_to(set_to(mirrored, "transform.scaleY", 1.0), 1.7778)
+}
+
+test "a small picture keeps its place and its share of the frame, and an unknown one is named" {
+    let c = talk()
+    let small = c.project.scenes[0].tracks.main.clips[0].clone()
+    for key in ["transform.scaleX", "transform.scaleY"] { small.params.set(key, .Number(0.3)) }
+    small.params.set("transform.positionX", .Number(600.0))
+    small.animations = [moving("transform.positionX", [600.0, 960.0])]
+    c.project.scenes[0].tracks.main.clips[0] = small
+    assert copied(mut c, "9:16").starts_with("ok ")
+    let new = clip_of(c.project, "cut1", "a")
+    assert close_to(set_to(new, "transform.positionX", 0.0), 337.5) && close_to(set_to(new, "transform.scaleX", 1.0), 0.3) && close_to(keys_of(new, "transform.positionX")[1], 540.0)
+    // The other one filled the wide frame.
+    assert close_to(set_to(clip_of(c.project, "cut1", "b"), "transform.scaleX", 1.0), 3.1605)
+    let blind = talk()
+    assert send(mut blind, "new", r#"{"name":"Short","size":"9:16"}"#).contains("how large the pictures of a, b are")
+    assert !send(mut blind, "new", r#"{"name":"Same"}"#).contains("how large")
+}

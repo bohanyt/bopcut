@@ -1,0 +1,44 @@
+name: Blood voice
+
+# Recording a voice (blood/web/voice): pieces, files and what it tells on made-up sounds, each press with a made-up
+# microphone, and the whole recorder in Chrome with the microphone that Chrome makes up from a file.
+on:
+  workflow_dispatch:
+  push:
+    branches: [blood-sound, blood-gabung]
+    paths: ['blood/web/voice/**', 'blood/check/voice/**', 'blood/check/sound/lib.mjs', '.github/workflows/blood-voice.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-voice-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  voice:
+    name: record a voice
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Made-up sounds
+        run: node blood/check/voice/sounds.mjs
+
+      - name: Each press
+        if: always()
+        run: node blood/check/voice/recorder.mjs
+
+      - name: Install the browser driver
+        if: always()
+        run: npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+
+      - name: In Chrome
+        if: always()
+        env:
+          PLAYWRIGHT: ${{ runner.temp }}/driver/node_modules/playwright-core/index.mjs
+        run: node blood/check/voice/page-run.mjs

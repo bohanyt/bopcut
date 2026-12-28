@@ -1,0 +1,9 @@
+{
+	"name": "blood-space",
+	"private": true,
+	"type": "module",
+	"description": "3D models and 3D spaces for the player of the new editor. The one package it asks for is pinned here; pages resolve the name with an import map.",
+	"dependencies": {
+		"three": "0.186.1"
+	}
+}

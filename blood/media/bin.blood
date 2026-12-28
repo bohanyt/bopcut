@@ -4,7 +4,8 @@
 namespace media
 
 /// A file of the bin. `duration` is in seconds, `width` and `height` in pixels, `audio` counts its audio
-/// tracks, `bytes` is its length on disk, `words` how many words of it are known.
+/// tracks, `bytes` is its length on disk, `words` how many words of it are known. One that was
+/// fetched has the `link` it is from, and of a part where that begins and ends in the video, in seconds.
 priv struct File {
     id: str
     name: str
@@ -18,6 +19,9 @@ priv struct File {
     audio: Option<f64>
     bytes: Option<f64>
     words: Option<f64>
+    link: Option<str>
+    link_from: Option<f64>
+    link_to: Option<f64>
 }
 
 priv struct Bin { files: Vec<File> = [] }
@@ -62,7 +66,10 @@ priv fn read_file(n: std.json.DocNode, mut out: Vec<File>) {
     let audio = number_in(n, "audio")
     let bytes = number_in(n, "bytes")
     let words = number_in(n, "words")
-    out.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words })
+    let link = text_in(n, "link")
+    let link_from = number_in(n, "linkFrom")
+    let link_to = number_in(n, "linkTo")
+    out.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words, link, link_from, link_to })
 }
 
 /// The bin a message got with it. Empty when the server kept none yet.
@@ -91,6 +98,9 @@ priv fn file_json(f: File) -> str {
     if f.audio is .Some(x) { v.number("audio", x) }
     if f.bytes is .Some(x) { v.number("bytes", x) }
     if f.words is .Some(x) { v.number("words", x) }
+    if f.link is .Some(url) { v.text("link", url) }
+    if f.link_from is .Some(x) { v.number("linkFrom", x) }
+    if f.link_to is .Some(x) { v.number("linkTo", x) }
     v.done()
 }
 
@@ -116,6 +126,33 @@ priv fn no_file(b: Bin, id: str) -> str {
     "There is no file \"${id}\". Send one of: ${std.text.join(ids, ", ")}${more}."
 }
 
+/// A file that clips play and the bin does not know: the project came without its bin, as an old one does.
+/// `name` is the one of the first clip that plays it, `long` how long that clip says the file is.
+priv struct Lost { id: str, name: str, kind: str, long: Option<f64>, users: Vec<str> }
+
+priv fn lost_files(b: Bin, p: project.Project) -> Vec<Lost> {
+    let out: Vec<Lost> = []
+    for s in p.scenes {
+        for place in s.track_places() {
+            if s.track_at(place) is .Some(t) {
+                for c in t.clips {
+                    if c.media() is .Some(m) {
+                        let id = m.to_owned()
+                        if id.is_empty() || place_of(b, id).is_some() { continue }
+                        if out.find_index({ x => x.id == id }) is .Some(i) {
+                            out[i].users.push(c.id.clone())
+                            continue
+                        }
+                        let long: Option<f64> = if c.source_duration is .Some(d) { .Some(d.to_seconds()) } else { .None }
+                        out.push(Lost { id, name: c.name.clone(), kind: c.content.kind().to_owned(), long, users: [c.id.clone()] })
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The clips that play a file, in every scene.
 priv fn users_of(p: project.Project, id: str) -> Vec<str> {
     let out: Vec<str> = []
@@ -129,6 +166,37 @@ priv fn users_of(p: project.Project, id: str) -> Vec<str> {
     out
 }
 
+/// How far into a file the clips that play it go, in seconds, and the clip that goes furthest.
+priv fn played_to(p: project.Project, id: str) -> (f64, str) {
+    let far = 0.0
+    let who = ""
+    for s in p.scenes {
+        for place in s.track_places() {
+            if s.track_at(place) is .Some(t) {
+                for c in t.clips {
+                    if c.media() != .Some(id) { continue }
+                    for time in [c.start, c.end()] {
+                        let at = timeline.media_time(c, time).to_seconds()
+                        if at > far {
+                            far = at
+                            who = c.id.clone()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (far, who)
+}
+
+/// The first eight clips, and how many more there are.
+priv fn some_of(users: Vec<str>) -> str {
+    let some: Vec<str> = []
+    for u in users { if some.len() < 8 { some.push(u.clone()) } }
+    let more = if users.len() > 8 { " and ${users.len() - 8} more" } else { "" }
+    "${std.text.join(some, ", ")}${more}"
+}
+
 /// A file in a line of `media.list`: its id, what it is, how long and how large, and its name.
 priv fn file_line(f: File, gone: bool, users: Vec<str>) -> str {
     let long = if f.duration is .Some(d) { " ${num(d)}s" } else { "" }
@@ -138,6 +206,8 @@ priv fn file_line(f: File, gone: bool, users: Vec<str>) -> str {
     let tracks = if heard > 1.0 { " ${num(heard)} audio tracks" } else if heard < 1.0 && f.kind == "video" { " silent" } else { "" }
     let spoken = if (f.words ?? 0.0) > 0.0 { " words" } else { "" }
     let name = feature.quoted(f.name)
-    let lost = if !gone { "" } else if users.is_empty() { " MISSING" } else { " MISSING, played by ${std.text.join(users, ", ")}" }
-    "${f.id} ${f.kind}${long}${size}${rate}${tracks}${spoken} ${name}${lost}"
+    let lost = if !gone { "" } else if users.is_empty() { " MISSING" } else { " MISSING, played by ${some_of(users)}" }
+    let part = if f.link_from is .Some(a) && f.link_to is .Some(z) { " ${num(a)}-${num(z)}" } else { "" }
+    let source = if f.link is .Some(url) { " from ${url}${part}" } else { "" }
+    "${f.id} ${f.kind}${long}${size}${rate}${tracks}${spoken} ${name}${source}${lost}"
 }

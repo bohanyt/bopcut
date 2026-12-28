@@ -44,7 +44,7 @@ Every message may name a `scene`. `"over":true` changes what a person set, `"per
 
 **Captions** end after `count` words, at the end of a sentence, at a pause of half a second, and where a recording goes on with another part of its file, so that a pause that was cut out counts too. No word is taken to last longer than 1.5 s, so one that lasts up to the next hides no pause. A list of phrases ("okay so today" as one item) keeps each as a caption of its own; one longer than `count` becomes a few of about the same length. With `timeline` and `replace` the new captions take the place of all captions of their track in that time, with `clip` or `media` of those of that recording and of no recording. Something else there refuses it by name. One that nothing follows stays at least 0.8 s. They belong to their recording and follow it. Their lower edge is 0.45 of the frame's height below its middle, 0.3 in a tall frame, however many lines they have, until somebody gives them a `y`. How many lines that is, is worked out from about how wide bold letters are (`low.blood`), since nobody measures letters here: near the edge of a line it can be one off.
 
-**Saved styles** are in the project, on a text (`text.saved.NAME`), and go when that text goes. The project has no place of its own for the data of a package.
+**Saved styles** are in the data of the project (`text.saved.NAME`, and `text.default` for the one new texts get), so they stay when a text goes. A project from before has them on its texts: they are read there, and the next save or forget brings them over.
 
 ## The Text tab
 
@@ -56,7 +56,7 @@ Every message may name a `scene`. `"over":true` changes what a person set, `"per
 |---|---|
 | A text, its words, size and place | `style_tests` "a title in one message" |
 | Font, color, alignment, background, outline, glow, shadow, line height | `style_tests` "every short name of a look" |
-| Styles with a name | `style_tests` "a style by its name", "a look is saved under a name" |
+| Styles with a name | `style_tests` "a style by its name", "a look is saved under a name", "saved styles stay", "a style from before" |
 | What a person set stays | `style_tests` "what a person set", "a person's own change"; `retime_tests` "captions that are locked"; `template_tests` "what a person filled in" |
 | Words to captions, breaks, the look for the frame | `caption_tests` "a recording is captioned", "without a style", "a caption has at most count words" |
 | Words of a trimmed or faster clip | `caption_tests` "times are seconds of the file" |

@@ -1,0 +1,33 @@
+/// Clips filmed by a camera in somebody's hands. The numbers are those of the editor before this one.
+namespace picture
+
+test "a clip goes the other way in the picture than the camera turns" {
+    let canvas = project.Size { width: 1920.0, height: 1080.0 }
+    let own = Place { x: 100.0, y: -40.0, turn: 5.0, scale_x: 1.2, scale_y: -0.8 }
+    let right = seen_by(Hand { turn: 1.0 }, own, canvas)
+    let up = seen_by(Hand { up: 1.0 }, own, canvas)
+    let step = 23.3229348759668
+    assert std.f64.abs(right.x - 100.0 + step) < 0.000000001 && right.y == -40.0 && right.turn == 5.0 && right.scale_x == 1.2
+    assert std.f64.abs(up.y + 40.0 - step) < 0.000000001 && up.x == 100.0
+    assert seen_by(Hand { roll: 2.0 }, own, canvas).turn == 3.0
+    let near = seen_by(Hand { near: 0.1 }, own, canvas)
+    assert std.f64.abs(near.scale_x - 1.3262051016907772) < 0.000000001 && std.f64.abs(near.scale_y + 0.8841367344605182) < 0.000000001
+    assert seen_by(Hand {}, own, canvas) == own
+}
+
+test "a held clip sways on top of its own place, and a clip at strength 0 stays" {
+    let held = project_of(scene_of("s", held_clip("\"held.like\":\"walk\""), "", ""))?
+    let place = look_then(held, "a", 150000).place
+    // The hands after 1.25 s: see "hands that are calm, that walk and run, and a jolt".
+    let hand = hand_at(held.scenes[0].tracks.main.clips[0].params, 1.25)
+    assert std.f64.abs(hand.turn - 0.418923372555457) < 0.000000001 && std.f64.abs(hand.near - 0.0060065175712124535) < 0.000000001
+    let own = Place { x: 10.0, turn: 3.0 }
+    assert place == seen_by(hand, own, project.Size { width: 1000.0, height: 500.0 }) && place != own
+    let still = project_of(scene_of("s", held_clip("\"held.like\":\"walk\",\"held.strength\":0"), "", ""))?
+    assert look_then(still, "a", 150000).place == own
+}
+
+/// A picture for 2 seconds, a little to the right and turned.
+priv fn held_clip(settings: str) -> str {
+    clip_of("a", "image", 0, 240000, ",\"mediaId\":\"a\",\"params\":{\"transform.positionX\":10,\"transform.rotate\":3,$settings}")
+}

@@ -52,13 +52,19 @@ export function meter(node, heard) {
 
 /**
  * A node that hears how loud everything is: connect the mix to it, beside where it goes already. Ten times a second
- * `heard({ lufs, peak })` gets the loudness of the last 0.4 seconds, null when silent, and the highest peak since it
- * was made. `drop` takes it out.
+ * `heard({ lufs, short, whole, peak, sides })` gets the loudness of the last 0.4 seconds, of the last three and of all
+ * since `afresh`, null when silent, the highest peak in decibels, and how high each side went just now, 1 for full.
+ * `drop` takes it out. `meter.js` makes a meter of it.
  */
 export function loudnessMeter(context, heard) {
 	const node = new AudioWorkletNode(context, "bopcut-loudness", { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 2, channelCountMode: "explicit" });
 	node.port.onmessage = ({ data }) => heard(data);
 	return node;
+}
+
+/** A loudness meter forgets what it heard, as when the film plays again. */
+export function afresh(node) {
+	node.port.postMessage({ afresh: true });
 }
 
 /** Takes the node out for good. */

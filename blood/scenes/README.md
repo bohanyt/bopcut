@@ -11,7 +11,7 @@ A field of the wrong kind is refused by its name. A number or a switch in quotes
 | `scenes.kinds` | | What can be made, and the sizes with a name |
 | `scenes.read` | | Every cut and compound clip, a line each |
 | `scenes.open` | `scene` | The scene that messages without `scene` are about, and that an interface shows |
-| `scenes.new` | `name`, `from`, `size` or `width` and `height`, `empty`, `open` | Another cut: a copy of one, or empty. A person is in it then. For an agent the open cut stays open, `"open"` in the answer says which, and `"open":true` opens the new one |
+| `scenes.new` | `name`, `from`, `size` or `width` and `height`, `empty`, `open` | Another cut: a copy of one, or empty. A person is in it then. For an agent the open cut stays open, `"open"` in the answer says which, and `"open":true` opens the new one. In another size what filled the frame, or a half of it, fills the same part of the new one, its zooms go along, and the rest keeps its place as a share of the frame |
 | `scenes.size` | `scene`; `size` or `width` and `height` | The frame: `9:16` (`tall`), `16:9` (`wide`), `1:1` (`square`), `4:5` (`post`), or pixels |
 | `scenes.rename` | `scene`, `name` | Names a cut, or a compound clip and all that show it |
 | `scenes.delete` | `scene` | Takes a cut away, with the insides nothing else shows |
@@ -69,6 +69,7 @@ The letters and where they stand in 1920x1080 and 1080x1920 are as the first edi
 | Behaviour | Test |
 |---|---|
 | Another cut in its own size; the project's frame stays; one undo | `cuts_tests`: "a cut is made from the open one…" |
+| In another size: halves, what filled the frame, zooms, texts, small pictures, files of unknown size | `reshape_tests` |
 | Without a size it has its source's; notes stay behind; an empty cut | "a copy keeps its source's frame…" |
 | Compound clips are copied, so a change never shows in the source | "a copy has compound clips of its own…" |
 | Names are new among all; pixels are whole, 2 to 8192 | "a new cut is refused with what to send" |

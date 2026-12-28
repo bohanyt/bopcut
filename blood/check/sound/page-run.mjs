@@ -58,6 +58,13 @@ try {
 	check("the loudness of the mix while it plays", live.loudness[0] > -40 && live.loudness[0] < 0 && live.loudness[1] > -20 && live.loudness[1] < 6 && live.loudness[2] === null, JSON.stringify(live.loudness));
 	within("other settings are heard while it plays", live.heard, 0.5, 1.1);
 	check("a clip that ends while it plays is silent", live.silent === 0, String(live.silent));
+	const shown = await page.evaluate(() => window.check.metered());
+	check("the meter shows nothing while nothing plays", shown.before.short === "–" && shown.before.sides[0] === 0, JSON.stringify(shown.before));
+	within("the last three seconds of a tone of -20 dB on one side", Number(shown.during.short), -23.2, -22.8, " LUFS");
+	within("its peak", Number(shown.during.peak), -20.3, -19.7, " dB");
+	check("a bar for each side", Math.abs(shown.during.sides[0] - 0.583) < 0.01 && shown.during.sides[1] === 0, JSON.stringify(shown.during.sides));
+	check("as text on the page", /3 s ?-2\d\.\d ?Whole ?-2\d\.\d ?Peak ?-\d+\.\d/.test(shown.text), shown.text);
+	check("stopped, the whole stays; played again, it begins afresh", shown.after.whole === shown.during.whole && shown.again.whole === "–", JSON.stringify([shown.after, shown.again]));
 } catch (error) {
 	check("the page answers", false, String(error?.stack ?? error).slice(0, 1500));
 } finally {

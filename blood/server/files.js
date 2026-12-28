@@ -7,7 +7,7 @@
 
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { copyFile, mkdir, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, parse, relative, resolve } from "node:path";
 import { modelOf } from "./model-file.js";
@@ -83,18 +83,88 @@ export function ffprobe(path, command = process.env.BLOOD_FFPROBE || "ffprobe") 
 	});
 }
 
+/** Runs a program of FFmpeg and answers what it printed. Null when it is not installed. */
+function ran(command, args, timeout) {
+	return new Promise((done, fail) => {
+		execFile(command, args, { windowsHide: true, timeout, maxBuffer: 32 << 20 }, (error, out) => {
+			if (error?.code === "ENOENT") done(null);
+			else if (error) fail(error);
+			else done(out);
+		});
+	});
+}
+
+/** A time that is this much later than the one asked for still counts: some files round to a thousandth. */
+const ROUNDING = 0.001;
+
+/** Where the clock of a file starts. Sound that begins a little before zero is only the coder's run-up, and does not count. */
+const startOf = (answer) => Math.max(0, Number(answer?.format?.start_time) || 0);
+
+/**
+ * Out of ffprobe's answer about the packets around `seconds`, in seconds from where the file starts:
+ *   start   when the picture starts that is shown then
+ *   after   when the one before that starts
+ *   key     when the last one up to it starts that can be read without others
+ * `after` or `key` is left out when the packets don't reach back so far. Null when the file is over by then.
+ */
+export function pictureAt(answer, seconds) {
+	const zero = startOf(answer);
+	const length = Number(answer?.format?.duration);
+	if (length > 0 && seconds > length + 0.1) return null;
+	const all = (answer?.packets ?? [])
+		.map((packet) => ({ start: Number(packet.pts_time ?? packet.dts_time) - zero, flags: String(packet.flags ?? "") }))
+		// One marked D is there for the ones after it, and is not shown.
+		.filter(({ start, flags }) => Number.isFinite(start) && !flags.includes("D"))
+		.sort((a, b) => a.start - b.start);
+	if (!all.length) return null;
+	// A file whose sound comes first shows its first picture until then.
+	const { start } = all.findLast((one) => one.start <= seconds + ROUNDING) ?? all[0];
+	const after = all.findLast((one) => one.start < start)?.start;
+	const key = all.findLast((one) => one.start <= start && one.flags.includes("K"))?.start;
+	return { start, after, key };
+}
+
+/** So many seconds before the moment the packets are read from, further back when that was not enough. */
+const BACK = [0, 5, 60, Infinity];
+
 /**
  * Writes the picture a video shows at `seconds` to `to`, as a PNG. False when FFmpeg is not installed.
- * At the very end a video has no picture for the last moment: then it is the one just before.
+ * FFmpeg by itself takes the next picture after a time and not the one that is shown, so the file is
+ * asked first when that one starts: this is right also for a file whose pictures are not equally long.
  */
-export async function ffmpegStill(path, seconds, to, command = process.env.BLOOD_FFMPEG || "ffmpeg") {
-	for (const at of [seconds, Math.max(0, seconds - 0.1)]) {
-		const args = ["-v", "error", "-nostdin", "-y", "-ss", at.toFixed(4), "-i", path, "-map", "0:v:0", "-frames:v", "1", "-c:v", "png", "-f", "image2", "-update", "1", to];
-		const error = await new Promise((done) => execFile(command, args, { windowsHide: true, timeout: 60000 }, (failed) => done(failed)));
-		if (error?.code === "ENOENT") return false;
-		if ((await stat(to).catch(() => null))?.size > 0) return true;
+export async function ffmpegStill(path, seconds, to, command = process.env.BLOOD_FFMPEG || "ffmpeg", asked = process.env.BLOOD_FFPROBE || "ffprobe") {
+	const none = () => new Refusal("call", `No picture could be taken out of "${basename(path)}" at ${seconds} s.`);
+	try {
+		const read = await ran(asked, ["-v", "error", "-of", "json", "-show_entries", "format=start_time", path], 20000);
+		if (read === null) return false;
+		const file = JSON.parse(read);
+		const at = seconds + startOf(file);
+		// FFmpeg counts from the very first sound or picture, also from one before zero.
+		const early = Math.max(0, -(Number(file.format?.start_time) || 0));
+		let shown = null;
+		for (const back of BACK) {
+			const from = at - back > 0 ? (at - back).toFixed(6) : "";
+			// To a second after it: pictures lie in another order in a file than they are shown in.
+			const args = ["-v", "error", "-of", "json", "-select_streams", "v:0", "-read_intervals", `${from}%${(at + 1).toFixed(6)}`];
+			args.push("-show_entries", "packet=pts_time,dts_time,flags:format=start_time,duration", path);
+			shown = pictureAt(JSON.parse(await ran(asked, args, 60000)), seconds);
+			// A jump in some files (.ts) ends between two pictures that can be read without others.
+			if ((shown?.key !== undefined && shown.after !== undefined) || !from) break;
+		}
+		if (!shown) throw none();
+		// For the same reason FFmpeg jumps to a second before that one, and reads on from there.
+		const jump = Math.max(0, (shown.key ?? 0) - 1);
+		// Between two pictures, and not close to one: FFmpeg rounds when they start.
+		// And by the file's own clock: older ones count wrong after a jump in some files (.ts).
+		const on = shown.after === undefined ? [] : ["-vf", `select=gte(t\\,${((shown.after + shown.start) / 2 + startOf(file)).toFixed(6)})`];
+		const args = ["-v", "error", "-nostdin", "-y", "-copyts", "-ss", (jump + early).toFixed(6), "-i", path, ...on];
+		args.push("-map", "0:v:0", "-frames:v", "1", "-c:v", "png", "-f", "image2", "-update", "1", to);
+		if ((await ran(command, args, 60000)) === null) return false;
+	} catch {
+		throw none();
 	}
-	throw new Refusal("call", `No picture could be taken out of "${basename(path)}" at ${seconds} s.`);
+	if (!((await stat(to).catch(() => null))?.size > 0)) throw none();
+	return true;
 }
 
 /** What a file is by its name: video, audio, image, model (3D), or null. */
@@ -212,9 +282,9 @@ export class Files {
 
 	/**
 	 * Looks through the opened folders for a file that is not where it was: `name` as it was on the
-	 * disk, and its length in `bytes` where that is known. Answers `{ path }` when it is found: the same
+	 * disk, and its length in `bytes` where that is known; without it no file is taken for it. Answers `{ path }` when it is found: the same
 	 * name and length, or one file alone with that length and ending under another name. Otherwise
-	 * `{ path: null, named, whole }`: files with the name and another length, and whether all was seen.
+	 * `{ path: null, named, whole }`: files that have only the name, and whether all was seen.
 	 */
 	async search({ name, bytes }, { entries = SEARCH.entries, time = SEARCH.time } = {}) {
 		const until = Date.now() + time;
@@ -239,7 +309,7 @@ export class Files {
 				if (!same && (bytes === undefined || extname(one.name).toLowerCase() !== ending)) continue;
 				const size = (await stat(path).catch(() => null))?.size;
 				if (size === undefined) continue;
-				if (same && (bytes === undefined || size === bytes)) return { path };
+				if (same && size === bytes) return { path };
 				if (same) named.push(path);
 				else if (size === bytes) alike.push(path);
 			}
@@ -287,6 +357,7 @@ export class Files {
 		const folder = this.outside.copies(project);
 		const to = `${folder}/${name}`;
 		if (!below(resolve(folder), resolve(to)) || existsSync(to)) throw new Refusal("call", `"${name}" is no name for a copy.`);
+		await mkdir(folder, { recursive: true });
 		await rename(part, to);
 		return slashes(await realpath(to));
 	}
@@ -306,6 +377,40 @@ export class Files {
 	async own(project) {
 		const folder = resolve(this.outside.copies(project));
 		return realpath(folder).catch(() => folder);
+	}
+
+	/**
+	 * What lies in the opened folders and is not in the bin, a few folders deep:
+	 * `[{ folder, files, more }]`, with each file by its path from the folder. In one go, without
+	 * waiting: it is part of a call.
+	 */
+	unused(bin, { most = 40, entries = 2000, deep = 3 } = {}) {
+		const known = new Set((bin?.files ?? []).map((file) => file.path));
+		let left = entries;
+		return this.#folders.map((folder) => {
+			const files = [];
+			const places = [{ at: "", depth: 0 }];
+			let more = false;
+			for (const { at, depth } of places) {
+				let inside = [];
+				try {
+					inside = left > 0 ? readdirSync(`${folder}/${at}`, { withFileTypes: true }) : [];
+				} catch {
+					// A folder that is gone, or that may not be read, has nothing to offer.
+				}
+				if (left <= 0) more = true;
+				left -= inside.length;
+				inside.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
+				for (const one of inside) {
+					if (one.name.startsWith(".") || one.name.startsWith("$") || one.name === "node_modules") continue;
+					if (one.isDirectory() && depth < deep) places.push({ at: `${at}${one.name}/`, depth: depth + 1 });
+					if (!one.isFile() || !kindOf(one.name) || known.has(`${folder}/${at}${one.name}`)) continue;
+					if (files.length < most) files.push(at + one.name);
+					else more = true;
+				}
+			}
+			return { folder, files, ...(more && { more }) };
+		});
 	}
 
 	/** The ids of the bin's files that are not where they were. */

@@ -61,7 +61,7 @@ priv fn frame_of(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_he
 priv fn half_of(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_height: f64) -> place.Part {
     let media = c.media() ?? return .Whole
     let at = shapes.find_index({ one => one.id == media }) ?? return .Whole
-    if is_sound(c) || !c.animations.is_empty() { return .Whole }
+    if is_sound(c) || (!c.animations.is_empty() && place.window_of(c).is_none()) { return .Whole }
     place.held_part(c, project.Size { width: shapes[at].width, height: shapes[at].height }, project.Size { width: frame_width, height: frame_height })
 }
 

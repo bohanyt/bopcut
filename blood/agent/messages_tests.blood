@@ -64,7 +64,7 @@ test "a short from a recording: place, split, delete, a title, volume, transform
     assert send(mut c, "place", r#"{"media":"rec","duration":10,"from":30,"length":600,"id":"take"}"#) == r#"ok {"clip":"take"}"#
     assert send(mut c, "split", r#"{"clip":"take","at":4}"#) == r#"ok {"left":"take","right":"a1"}"#
     assert send(mut c, "delete", r#"{"clip":"a1"}"#) == r#"ok {"deleted":"a1"}"#
-    assert send(mut c, "read", "{}") == "{\"scene\":\"s\",\"clips\":1,\"duration\":4}\nscene s: 1080 x 1920, 4 s, gaps on main close\nmain main: take video 0-4 of rec from 30"
+    assert send(mut c, "read", "{}") == "{\"scene\":\"s\",\"clips\":1,\"duration\":4}\nscene s: 1080 x 1920, 4 s, gaps on main close\ntrack main (main), clips: take video 0-4 of rec from 30"
     assert send(mut c, "place", r#"{"text":"WAIT FOR IT","duration":2,"id":"hook"}"#) == r#"ok {"clip":"hook"}"#
     assert send(mut c, "volume", r#"{"clip":"take","db":-6}"#) == r#"ok {"clip":"take"}"#
     assert send(mut c, "transform", r#"{"clip":"take","scale":1.5,"y":-100}"#) == r#"ok {"clip":"take"}"#

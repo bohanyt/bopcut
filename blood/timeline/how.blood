@@ -59,6 +59,8 @@ pub enum Refusal {
     ClipLocked { clip: str, name: str }
     WrongTrack { clip: str, track: str }
     NoRoom
+    /// A clip would end after the last time that a file can hold.
+    TooLate
     MainStays
     /// The part to cut out or the span to play is less than a frame.
     TooShort
@@ -120,6 +122,7 @@ pub fn Refusal.message(r: Refusal) -> str {
         .ClipLocked { clip, name } => "\"${if name.is_empty() { clip } else { name }}\" is locked. Unlock it first.",
         .WrongTrack { clip, track } => "A clip of the kind \"$clip\" can't be on a track of the kind \"$track\".",
         .NoRoom => "There is no room: another clip is there.",
+        .TooLate => "That is later than a project can hold. Send an earlier time.",
         .MainStays => "The main track can't be moved or removed.",
         .TooShort => "This is shorter than a frame.",
         .NothingThere => "There is nothing to cut out there.",
