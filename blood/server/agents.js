@@ -1745,6 +1745,9 @@ export class Agents {
 				const inside = modelOf(file.path);
 				if (inside) filled.file = inside;
 			}
+			// A clip of a file that is not there would be placed and show nothing. Who says what it is knows more than the list.
+			if (!file && name === "agent.place" && id && bin.files?.length && sent.kind === undefined && sent.length === undefined)
+				return { why: `There is no file "${id}". Send one of: ${some(bin.files.map((one) => one.id), 12)}; or add it with media.add and its "path".` };
 			if (file && things.has("facts")) {
 				filled.kind = file.kind;
 				if (file.duration !== undefined) filled.length = file.duration;
