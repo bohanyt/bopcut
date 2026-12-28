@@ -108,6 +108,7 @@ Whether somebody speaks in a clip the tab reads from the list of files: `"words"
 
 - **A pause** is 0.4 s and more without a word on any track. 0.08 s stay on each side. An "eh" or "hmm" goes at any length, with the pause around it.
 - **The start** before the first word goes too, the end only with `"tail":true`: a last picture or music often stands there.
+- **What stands in a pause goes with it**, as a title from 2.2 to 3.8 s when nobody speaks from 2 to 4 s. `gone` names those clips, with `try` too, so that they can be moved to where somebody speaks first.
 - **Music plays on.** A person's sound without words counts as music; an agent has to name it in `music`.
 - **Where a clip is heard whose words nobody knows** nothing is cut. `skipped` and `unknown` say where and which. With its `loud` a clip without words is cut by its silence.
 - **A cut keeps off sounds:** where the measure hears somebody and no word was written, the cut is made shorter or falls in two (`onVoice`).

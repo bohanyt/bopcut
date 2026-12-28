@@ -55,7 +55,7 @@ export function wrongIn(project) {
 }
 
 /** Messages that are there to take clips away, or put others in their place. */
-const TAKES = /^(\w+\.(press|typed|drop)|agent\.(cut|delete|compound|uncompound|multicam)|model\.(act|light|scene|shot)|place\.detach|review\.(pick|reject|restore)|scenes\.(compound|cover|delete|multicam|subject|uncompound)|sound\.(tighten|together)|text\.(caption|count|fillers|fix|import|merge|template))$/;
+const TAKES = /^(\w+\.(press|typed|drop)|agent\.(cut|delete|compound|uncompound|multicam)|model\.(act|light|scene|shot)|moments\.(pick|quick|tighten)|place\.detach|review\.(pick|reject|restore)|scenes\.(compound|cover|delete|multicam|subject|uncompound)|sound\.(tighten|together)|text\.(caption|count|fillers|fix|import|merge|template))$/;
 export const mayTake = (name) => TAKES.test(name);
 
 /**

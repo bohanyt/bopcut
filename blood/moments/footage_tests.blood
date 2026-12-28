@@ -130,6 +130,22 @@ test "the first pick takes the clip that kept the place" {
     assert spans(c.project, 0, "main") == "0-10@0, 10-12@28, 12-14@30"
 }
 
+test "a shorter pick leaves neither a gap nor clips on each other, whatever the frame rate" {
+    for fps in [tempo.Rate.AT_30, tempo.Rate.AT_29_97, tempo.Rate.AT_23_976] {
+        for from in ["28", "28.44", "27.31", "29.5"] {
+            let clips = [clip_from("take", .Video("rec"), 0.0, 10.0, 0.0), clip_from("todo", .Image("card"), 10.0, 4.0, 0.0), clip_from("after", .Video("rec"), 14.0, 2.0, 30.0)]
+            let c = project.Client.alone(project_with(clips, []))
+            c.project.settings.fps = fps
+            c.project.settings.ripples_main = true
+            let _ = propose_for(mut c, "\"start\":10,\"replaces\":\"todo\",\"items\":[{\"media\":\"harbour\",\"from\":$from,\"to\":30}]")
+            assert picked(mut c, "f1").starts_with("ok ")
+            let row = c.project.scenes[0].tracks.main.clips
+            assert row.len() == 3 && row[1].id == "todo" && row[1].end() == row[2].start
+            assert row[1].trim_start.add(row[1].duration).add(row[1].trim_end) == at(30.0)
+        }
+    }
+}
+
 test "a note that kept the place goes, and a locked one stays" {
     let c = talk()
     let note = clip_from("note", .Text(.None), 4.0, 3.0, 0.0)

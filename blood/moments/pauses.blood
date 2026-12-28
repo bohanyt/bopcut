@@ -271,9 +271,30 @@ priv fn tighten(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     }
     let edits = difference(s, work.scenes[0])
     if edits.is_empty() { fail no(SAME) }
+    let gone = gone_from(s, work.scenes[0])
+    if !gone.is_empty() { v.json("gone", list_json(gone)) }
     if only_tries { return .Says { values: v.done(), text: std.text.join(lines, "\n") } }
     if person { edits = timeline.claimed(p, move edits) }
     .Does { label: "Tighten pauses", edits, values: v.done() }
+}
+
+/// The clips of which nothing is left, as a title that stood in a pause. A caption and a part of a transition go with
+/// their clip. A clip that was cut in two may live on under the name it has, with another id.
+priv fn gone_from(old: project.Scene, new: project.Scene) -> Vec<str> {
+    let left: Vec<str> = []
+    for place in new.track_places() {
+        let t = new.track_at(place) ?? continue
+        for c in t.clips { if old.clip(c.id).is_none() { left.push(c.name.clone()) } }
+    }
+    let out: Vec<str> = []
+    for place in old.track_places() {
+        let t = old.track_at(place) ?? continue
+        for c in t.clips {
+            if new.clip(c.id).is_some() || c.links.caption_of.is_some() || c.links.transition_of.is_some() || left.contains(c.name) { continue }
+            out.push(c.id.clone())
+        }
+    }
+    out
 }
 
 /// What it takes to make the scene `old` into `new`, when clips were cut, moved and taken away. Many cuts move the same

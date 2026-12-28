@@ -60,10 +60,18 @@ priv fn looks_kept(old: project.Params) -> project.Params {
 
 /// `new` in the place of the clip `old`, under its id. What follows moves up where the main track closes its gaps.
 priv fn put_instead(mut t: Table, old: project.Clip, move new: project.Clip) fails { No } {
-    let less = new.duration.sub(old.duration)
-    if less < tempo.Time.ZERO {
-        let edits = timeline.trim_end(t.p.scenes[0], t.how, mut t.ids, [old.id.clone()], less) catch { why => fail said(why, t.p.scenes[0]) }
+    let less = old.duration.sub(new.duration)
+    if less > tempo.Time.ZERO {
+        // Whole frames go. A clip that began or ended between two frames may leave less than `new` needs, never more:
+        // `new` ends there, and lies on nothing.
+        let by = t.how.fps.grid().ceil(less).neg()
+        let edits = timeline.trim_end(t.p.scenes[0], t.how, mut t.ids, [old.id.clone()], by) catch { why => fail said(why, t.p.scenes[0]) }
         lay(mut t, move edits)?
+        let room = if t.p.scenes[0].clip(old.id) is .Some(c) { c.duration } else { new.duration }
+        if room < new.duration {
+            if new.source_duration.is_some() { new.trim_end = new.trim_end.add(new.duration.sub(room)) }
+            new.duration = room
+        }
     }
     let scene = t.p.scenes[0].id.clone()
     new.id = old.id.clone()
