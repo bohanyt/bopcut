@@ -34,14 +34,13 @@ All of them in one file? place.people.
 Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (1920 x 1080) or square. It is the first of a list.
 {"do":"new","name":"My short","shape":"tall"}
 == place
-A new clip. A file: "media" (its id in media.list), "duration" (without it to the end of the file). A text: "text", "duration".
-More: "start", "from" (where in the file it begins), "track", "id", "name". "insert":true: on the main track, at the end or at "start" between its clips.
-"fill":true covers the frame, "fill":"top" a half of it (bottom, left, right).
-"rate":2 plays it twice as fast; "duration" is the time on the timeline.
+A new clip. A file: "media" (its id in media.list), "duration" (or all of the file). A text: "text", "duration".
+More: "start", "from" (where in the file it begins), "track", "id", "name", "insert":true (between clips of the main track, or last).
+"fill":true covers the frame, "fill":"top" a half (bottom, left, right).
+"rate":2 is twice as fast; "duration" is on the timeline.
 A file not in media.list needs "kind" (image, audio), "length", and for "fill" "width" and "height".
 {"do":"place","media":"recording","duration":20,"from":95,"length":3600,"id":"take"}
 {"do":"place","text":"NOBODY SAW IT COMING","duration":2.5,"id":"hook"}
-The answer names it: clip=take.
 == split
 Cuts a clip in two at "at", a time of the timeline. The left part keeps the id, and the answer names the right one.
 {"do":"split","clip":"take","at":3}
