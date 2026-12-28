@@ -38,6 +38,8 @@ export function openFilm(wasm, text, { scene = null, files = [] } = {}) {
 		height: 0,
 		fps: 30,
 		seconds: 0,
+		/** The clips of the scene as the project has them, the highest track first. */
+		clips: [],
 		/** Another text of the project, or another of its scenes. */
 		open(text, wanted = scene) {
 			const project = JSON.parse(text);
@@ -57,8 +59,8 @@ export function openFilm(wasm, text, { scene = null, files = [] } = {}) {
 			[film.width, film.height] = [canvasSize.width, canvasSize.height];
 			film.fps = typeof fps === "number" ? fps : fps.numerator / fps.denominator;
 			const { overlay = [], main, audio = [] } = shown.tracks;
-			let end = 0;
-			for (const track of [...overlay, main, ...audio]) for (const clip of track?.elements ?? []) end = Math.max(end, clip.startTime + clip.duration);
+			film.clips = [...overlay, main, ...audio].flatMap((track) => track?.elements ?? []);
+			const end = film.clips.reduce((last, clip) => Math.max(last, clip.startTime + clip.duration), 0);
 			film.seconds = end / SECOND;
 			film.files(files);
 		},
