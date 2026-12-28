@@ -37,7 +37,9 @@ export class Model {
 		// The server keeps the one copy.
 		lib.env.useBrowserCache = false;
 		lib.env.useWasmCache = false;
-		return new Model(lib, await lib.pipeline("automatic-speech-recognition", name, { device, dtype }));
+		// Each part by itself: `pipeline` takes a tokenizer that has an address for one that is not there.
+		const [tokenizer, processor, model] = await Promise.all([lib.AutoTokenizer.from_pretrained(name), lib.AutoProcessor.from_pretrained(name), lib.WhisperForConditionalGeneration.from_pretrained(name, { device, dtype })]);
+		return new Model(lib, new lib.AutomaticSpeechRecognitionPipeline({ task: "automatic-speech-recognition", model, tokenizer, processor }));
 	}
 
 	/**
