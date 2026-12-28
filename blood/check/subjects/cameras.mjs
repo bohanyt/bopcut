@@ -86,10 +86,22 @@ export default async function (first, check, { steps }) {
 		await tab.locator('#title button[data-key="place"]').click();
 		if (!(await graph.isVisible())) await part("pace").click();
 		equal((await dots()).length, 2, "points of an even speed");
+		await tab.evaluate(() => {
+			window.went = [];
+			const graph = document.querySelector('#settings [data-key="paceLine"] .graph');
+			for (const kind of ["pointerdown", "pointermove", "pointerup"])
+				window.addEventListener(kind, (event) => {
+					const { top, height } = graph.getBoundingClientRect();
+					const says = graph.querySelector(".says").textContent;
+					window.went.push(`${kind.slice(7)} ${Math.round(event.clientY)} in ${Math.round(top)}+${Math.round(height)} scroll ${Math.round(graph.closest(".panel").scrollTop)} ${graph.isConnected} "${says}" ${event.target.localName}`);
+				});
+		});
+		let held = "";
 		await drag([0.5, 0.5], [0.5, 0.8], async () => {
-			equal(await graph.locator(".says").textContent(), "2.6x", "what the held point says");
+			held = await graph.locator(".says").textContent();
 			await page.look("speed-held");
 		});
+		if (held !== "2.6x") throw Error(`the held point says "${held}": ${(await tab.evaluate(() => window.went)).join("; ")}`);
 		const [, added] = await dots();
 		if (Math.abs(added[0] - 0.5) > 0.03 || Math.abs(added[1] - 0.8) > 0.03) throw Error(`the point is at ${added}`);
 		const faster = (await host()).duration / S;
@@ -109,7 +121,7 @@ export default async function (first, check, { steps }) {
 		await tab.locator('#settings [data-ramp="fast-middle"]').click();
 		await page.wait(200);
 		const made = (await dots()).length;
-		if (!(made > 2)) throw Error(`${made} points. The page says "${await note()}"`);
+		if (!(made > 2)) throw Error(`${made} points, ${JSON.stringify(await dots())} for ${JSON.stringify((await host()).retime)}. The page says "${await note()}"`);
 		if (!((await host()).duration < 6 * S)) throw Error("the clip is as long as before");
 		try {
 			for (const lang of ["en", "id"])
