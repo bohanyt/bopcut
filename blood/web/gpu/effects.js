@@ -156,8 +156,8 @@ fn feathered(d: f32, width: f32) -> f32 { return 1 - smoothstep(-0.5 * width, 0.
 	let here = textureSampleLevel(A, soft, in.uv, 0);
 	let box = P.v[0];
 	if (in.uv.x < box.x || in.uv.y < box.y || in.uv.x > box.z || in.uv.y > box.w) { return here; }
-	let from = P.v[1];
-	var places = array<vec2f, 4>(vec2f(from.x, in.uv.y), vec2f(from.y, in.uv.y), vec2f(in.uv.x, from.z), vec2f(in.uv.x, from.w));
+	let reads = P.v[1];
+	var places = array<vec2f, 4>(vec2f(reads.x, in.uv.y), vec2f(reads.y, in.uv.y), vec2f(in.uv.x, reads.z), vec2f(in.uv.x, reads.w));
 	var sum = vec4f(0);
 	for (var i = 0; i < 4; i++) {
 		let at = places[i];
