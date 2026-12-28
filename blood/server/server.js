@@ -11,6 +11,11 @@
 //   const agents = new Agents({ rooms });
 //   const forAgents = agentHandler(agents);               // (request, response) => was it for the agents
 //
+// The pages read the files of a project's bin, whole or in parts, through `mediaHandler`
+// (media-http.js):
+//
+//   const media = mediaHandler(agents);                   // (request, response) => was it for a file
+//
 // Other code in the server that changes a project takes a seat like any writer:
 //
 //   const seat = new Seat({ host: rooms.writerHost(), link: directLink(rooms, id), writer: "tool-1", mode: "strict" });
@@ -35,6 +40,7 @@ export { loadWants, Wants, wantsOf } from "./wants.js";
 export { Guides, loadGuides } from "./guides.js";
 export { handler, serve } from "./http.js";
 export { directLink, httpLink } from "./link.js";
+export { mediaHandler } from "./media-http.js";
 export { Lock, thisProcess } from "./lock.js";
 export { mcp, remote, stdio } from "./mcp.js";
 export { Room, Rooms } from "./room.js";
