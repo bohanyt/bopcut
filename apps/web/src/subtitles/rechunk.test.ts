@@ -60,8 +60,17 @@ describe("words per caption on captions already made (#1453)", () => {
 		expect(added.map(({ id }) => ["a", "b", "c"].includes(id) ? id : "new")).toEqual(["a", "new", "b", "c", "new"]);
 		expect(added.map(({ agentId }) => agentId)).toEqual(["agent-a", undefined, "agent-b", undefined, undefined]);
 		expect(new Set(added.map(({ id }) => id)).size).toBe(5);
-		// Back to three words: the same captions as before (the last keeps the tail it got).
-		expect(summary(rechunk(added, 3).added)).toEqual([["one two three", 0, 1.2], ["four five six", 1.2, 1.2], ["seven eight nine", 2.4, 1.6]]);
+		// Back to three words: the same captions as before.
+		expect(summary(rechunk(added, 3).added)).toEqual([["one two three", 0, 1.2], ["four five six", 1.2, 1.2], ["seven eight nine", 2.4, 1.2]]);
+	});
+
+	test("another count and back gives the captions of before: the time a short last one got does not stay, a tail does", () => {
+		const there = (captions: TextElement[], ...counts: number[]) => summary(counts.reduce((now, count) => rechunk(now, count).added, captions));
+		// Also with a lead-in, and once more.
+		const first = caption("a", "one two three", 1, { lead: 0.3 });
+		for (const counts of [[3], [2, 3], [1, 3], [2, 3, 2, 3]]) expect(there([first], ...counts)).toEqual([["one two three", 1, 1.5]]);
+		// One made longer than that keeps its end.
+		for (const tail of [0.5, 1]) expect(there([caption("a", "one two three", 0, { tail })], 2, 3)).toEqual([["one two three", 0, Math.round((1.2 + tail) * 10) / 10]]);
 	});
 
 	test("the run keeps its lead-in and tail, and a trim hides words", () => {
