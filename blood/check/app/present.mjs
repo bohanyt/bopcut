@@ -3,7 +3,7 @@
 // OUT gets one of them as a project file. Prints what lies in the data folder.
 import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { draft, tool } from "../against/old.mjs";
+import { tool } from "../against/old.mjs";
 import { caption, clip, film, on, sound, text, WORDS } from "../against/kit.mjs";
 
 const { EDITOR = "http://127.0.0.1:3111", DATA } = process.env;
@@ -14,8 +14,13 @@ const withFiles = (ops) => JSON.parse(JSON.stringify(ops), (key, value) => (key 
 
 async function make(name, ops) {
 	const { projectId } = await tool("create_project", { name, shape: "wide", fps: 30, mode: "creating" });
-	const said = await draft(projectId, name, withFiles(ops));
-	console.log(`${name}: ${projectId} ${JSON.stringify(said).slice(0, 700)}`);
+	// Not all or nothing: one thing that this editor takes otherwise must not leave the project empty.
+	let said = await tool("submit_draft", { projectId, label: name, ops: withFiles(ops), atomic: false, detail: "full" });
+	for (const until = Date.now() + 120_000; said.answered === false && Date.now() < until; ) said = await tool("get_draft_result", { projectId, rev: said.rev, waitSeconds: 20, detail: "full" });
+	const results = said.result?.results ?? [];
+	console.log(`${name}: ${projectId}, ${results.filter((one) => one.ok !== false && !one.error).length} of ${ops.length} done`);
+	for (const one of results) if (one.error) console.log(`  REFUSED ${one.op} ${one.agentId ?? ""}: ${one.error}`);
+	if (!results.length) console.log(JSON.stringify(said).slice(0, 1500));
 	return projectId;
 }
 
@@ -44,9 +49,12 @@ function look(folder, deep = "") {
 			look(path, `${deep}  `);
 			continue;
 		}
-		const { size, nlink } = statSync(path);
+		const about = statSync(path, { throwIfNoEntry: false });
+		if (!about) continue;
+		const { size, nlink } = about;
 		console.log(`${deep}${one.name} ${size} bytes, ${nlink} name(s)`);
 		if (size < 1 << 20 && /\.jsonl?$/.test(one.name) && one.name !== "project.json") console.log(`${deep}  | ${readFileSync(path, "utf8").slice(0, 1200)}`);
 	}
 }
-look(DATA);
+console.log(readdirSync(DATA).join("  "));
+look(join(DATA, "projects"));

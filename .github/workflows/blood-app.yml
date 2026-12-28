@@ -194,7 +194,8 @@ jobs:
           for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:3111/ && break; sleep 1; done
           DATA="$RUNNER_TEMP/data" DRIVER="$RUNNER_TEMP/driver" node blood/check/app/present.mjs "$RUNNER_TEMP/given" || { tail -n 40 "$RUNNER_TEMP/editor.log"; exit 1; }
           pkill -f "node server.js"
-          tar -czf "$RUNNER_TEMP/given/data.tar.gz" -C "$RUNNER_TEMP" data
+          # Without the profile of the browser it draws with.
+          tar -czf "$RUNNER_TEMP/given/data.tar.gz" -C "$RUNNER_TEMP" --exclude=".*browser*" data
 
       - name: Keep them
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
