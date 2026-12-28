@@ -1,1 +1,1 @@
-A throwaway trial: the time crate (`rust/crates/time`) written in another language, compared case by case with the current WebAssembly package. Nothing here is part of the app.
+A throwaway trial: the time crate (`rust/crates/time`) and a small timeline written in another language, to see what it can do. Nothing here is part of the app. `tampilan/pkg` and `tampilan/web/js` are copied from the language project; its licences are next to them.

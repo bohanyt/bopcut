@@ -1,0 +1,313 @@
+/// The window: toolbar, ruler, tracks, scroll bar and the name field over a `Timeline`.
+namespace tampilan
+
+const SIDE: f32 = 72.0
+const RULER_H: f32 = 28.0
+const TRACK_H: f32 = 52.0
+const CLIP_H: f32 = 44.0
+const EDGE: f32 = 8.0
+const SNAP_PT: f32 = 8.0
+/// Points per second for every zoom step.
+const ZOOM: [f32; 6] = [10.0, 20.0, 40.0, 80.0, 160.0, 320.0]
+const TICKS: [i64; 6] = [10000, 5000, 2000, 1000, 500, 200]
+const TRACK_NAMES: [str; 3] = ["Video", "Titles", "Audio"]
+
+@derive(Eq, Show)
+pub enum Msg {
+    Split, Delete, Undo, Redo, ZoomIn, ZoomOut, Deselect
+    Select(u64)
+    Grab { id: u64, grip: Grip, x: f32 }
+    DragTo(f32)
+    Drop
+    CancelDrag
+    Scrub { x: f32, start: bool }
+    ScrubEnd
+    Scroll(f32)
+    BarGrab(f32)
+    BarTo { x: f32, ms_per_pt: f32 }
+    BarEnd
+    Rename(str)
+}
+
+pub struct Editor {
+    pub t: Timeline
+    pub zoom: u64 = 2
+    /// The time at the left edge of the tracks.
+    pub scroll: i64 = 0
+    hold_x: f32 = 0.0
+    scrubbing: bool = false
+    bar: Option<i64> = .None
+}
+
+pub fn Editor.open() -> Editor { Editor { t: Timeline.sample() } }
+
+pub fn Editor.pps(s: Editor) -> f32 { ZOOM[s.zoom] }
+pub fn Editor.x_of(s: Editor, ms: i64) -> f32 { (ms - s.scroll).to_f32() * s.pps() / 1000.0 }
+priv fn Editor.ms(s: Editor, pt: f32) -> i64 { std.f32.round(pt * 1000.0 / s.pps()).to_i64() }
+
+priv fn Editor.scroll_to(mut s: Editor, ms: i64) { s.scroll = std.num.clamp(ms, 0, s.t.duration()) }
+
+/// Changes the zoom and keeps the playhead where it is on the screen.
+priv fn Editor.zoom_to(mut s: Editor, zoom: u64) {
+    let x = s.x_of(s.t.playhead)
+    s.zoom = zoom
+    s.scroll_to(s.t.playhead - s.ms(x))
+}
+
+priv fn clock(ms: i64) -> str {
+    let sec = ms / 1000
+    let rest = sec % 60
+    let zero = if rest < 10 { "0" } else { "" }
+    "${sec / 60}:$zero$rest.${ms % 1000 / 100}"
+}
+
+impl ui.App<Msg> for Editor {
+    fn draw(s: Self, mut v: ui.View<Msg>) { draw_editor(s, mut v) }
+
+    fn on(mut s: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        let _ = cmds
+        match msg {
+            .Split => { let _ = s.t.split() }
+            .Delete => { let _ = s.t.delete_selected() }
+            .Undo => { let _ = s.t.undo_step() }
+            .Redo => { let _ = s.t.redo_step() }
+            .ZoomIn => { if s.zoom + 1 < ZOOM.len() { s.zoom_to(s.zoom + 1) } }
+            .ZoomOut => { if s.zoom > 0 { s.zoom_to(s.zoom - 1) } }
+            .Deselect => s.t.select(.None)
+            .Select(id) => s.t.select(.Some(id))
+            .Grab { id, grip, x } => { s.hold_x = x; let _ = s.t.grab(id, grip) }
+            .DragTo(x) => s.t.drag_by(s.ms(x - s.hold_x), s.ms(SNAP_PT))
+            .Drop => s.t.drop_clip()
+            .CancelDrag => s.t.cancel_drag()
+            .Scrub { x, start } => {
+                if start { s.scrubbing = true }
+                s.t.seek(s.scroll + s.ms(x))
+            }
+            .ScrubEnd => s.scrubbing = false
+            .Scroll(pt) => s.scroll_to(s.scroll + s.ms(pt))
+            .BarGrab(x) => { s.hold_x = x; s.bar = .Some(s.scroll) }
+            .BarTo { x, ms_per_pt } => {
+                if s.bar is .Some(from) { s.scroll_to(from + ((x - s.hold_x) * ms_per_pt).to_i64()) }
+            }
+            .BarEnd => s.bar = .None
+            .Rename(name) => { let _ = s.t.rename(name) }
+        }
+    }
+}
+
+// Input answers ---------------------------------------------------------------------------------
+
+/// Which part of a clip a press lands on. An edge scrolled out of view can't be held.
+priv fn grip_at(x: f32, w: f32, left: bool, right: bool) -> Grip {
+    let edge = std.num.min(EDGE, w / 4.0)
+    if left && x < edge { .Left } else if right && x > w - edge { .Right } else { .Body }
+}
+
+priv fn clip_input(s: Editor, id: u64, left: bool, right: bool, move e: ui.InputEvent) -> ui.Reply<Msg> {
+    let held = if s.t.drag is .Some(d) { d.id == id } else { false }
+    let x = e.rect.x + e.x
+    match e.kind {
+        .Down { button, .. } if button == ui.Button.Left => .Send(.Grab { id, grip: grip_at(e.x, e.rect.w, left, right), x })
+        .Move if held => .Send(.DragTo(x))
+        .Up { .. } if held => .Send(.Drop)
+        .Cancel if held => .Send(.CancelDrag)
+        .Wheel { dx, dy, .. } => wheel(dx, dy)
+        _ => .Pass
+    }
+}
+
+priv fn ruler_input(s: Editor, move e: ui.InputEvent) -> ui.Reply<Msg> {
+    match e.kind {
+        .Down { button, .. } if button == ui.Button.Left => .Send(.Scrub { x: e.x, start: true })
+        .Move if s.scrubbing => .Send(.Scrub { x: e.x, start: false })
+        .Up { .. } | .Cancel if s.scrubbing => .Send(.ScrubEnd)
+        .Wheel { dx, dy, .. } => wheel(dx, dy)
+        _ => .Pass
+    }
+}
+
+priv fn bar_input(s: Editor, ms_per_pt: f32, move e: ui.InputEvent) -> ui.Reply<Msg> {
+    let x = e.rect.x + e.x
+    match e.kind {
+        .Down { button, .. } if button == ui.Button.Left => .Send(.BarGrab(x))
+        .Move if s.bar is .Some(_) => .Send(.BarTo { x, ms_per_pt })
+        .Up { .. } | .Cancel if s.bar is .Some(_) => .Send(.BarEnd)
+        _ => .Pass
+    }
+}
+
+/// The wheel scrolls sideways; a plain mouse wheel only has `dy`. Only the innermost `on_input`
+/// under the pointer gets the wheel, even when it answers `.Pass`, so all of them call this.
+priv fn wheel(dx: f32, dy: f32) -> ui.Reply<Msg> { .Send(.Scroll(if dx == 0.0 { dy } else { dx })) }
+
+priv fn area_input(move e: ui.InputEvent) -> ui.Reply<Msg> {
+    match e.kind {
+        .Wheel { dx, dy, .. } => wheel(dx, dy)
+        .Down { button, .. } if button == ui.Button.Left => .Send(.Deselect)
+        _ => .Pass
+    }
+}
+
+// Drawing ---------------------------------------------------------------------------------------
+
+priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+priv fn px(pt: f32) -> ui.Sizing { ui.Sizing.Fixed { pt } }
+
+/// The browser host sizes text as 7 points per letter, whatever the font really does, and cuts what
+/// sticks out. So every text here gets a width by hand or fills its box.
+priv fn tool(mut v: ui.View<Msg>, key: str, label: str, enabled: bool, move msg: Msg) {
+    let st = ui.Style {
+        radius: 6.0, bg: .Some(rgb(0x2a2d34)), color: .Some(rgb(0xe8eaee))
+        hover_bg: .Some(rgb(0x383c45)), pressed_bg: .Some(rgb(0x464b56))
+        font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center)
+    }
+    let w = px(label.len().to_f32() * 8.0 + 24.0)
+    if enabled {
+        v.button_box(key, label, w, px(30.0), v.style(st), move msg)
+        return
+    }
+    let _ = move msg
+    let off = v.style(ui.Style { opacity: 0.4, ..st })
+    v.row(key, ui.Box { style: off, w, h: px(30.0), align: .Center }) { mut v =>
+        v.describe(ui.DISABLED, "")
+        v.text_box("label", label, .Fill, .Hug, v.style(ui.Style { color: st.color, font: st.font }))
+    }
+}
+
+priv fn draw_editor(s: Editor, mut v: ui.View<Msg>) {
+    let w = std.num.max(v.width() - SIDE, 1.0)
+    let small = ui.Font.sized(12.0, ui.FACE_REGULAR)
+    let muted = v.style(ui.Style { color: .Some(rgb(0x9aa0ab)), font: small })
+    let undo = ui.Mods { cmd: true }
+    let redo = ui.Mods { cmd: true, shift: true }
+    v.key(.Char { ch: 's' }, ui.Mods {}, .Split)
+    v.key(.Delete, ui.Mods {}, .Delete)
+    v.key(.Char { ch: 'z' }, undo, .Undo)
+    v.key(.Char { ch: 'z' }, redo, .Redo)
+    v.key(.Char { ch: 'Z' }, redo, .Redo)
+    v.key(.Escape, ui.Mods {}, if s.t.drag is .Some(_) { Msg.CancelDrag } else { Msg.Deselect })
+    v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(0x16181c)) }) }) { mut v =>
+        let bar = v.style(ui.Style { bg: .Some(rgb(0x1e2025)), pad: ui.Insets.xy(12.0, 8.0) })
+        v.row("bar", ui.Box { gap: 6.0, align: .Center, style: bar }) { mut v =>
+            tool(mut v, "split", "Split", s.t.can_split(), .Split)
+            tool(mut v, "delete", "Delete", s.t.selected is .Some(_), .Delete)
+            tool(mut v, "undo", "Undo", s.t.can_undo(), .Undo)
+            tool(mut v, "redo", "Redo", s.t.can_redo(), .Redo)
+            v.space()
+            v.text_box("time", clock(s.t.playhead), px(80.0), .Hug, v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_TABULAR_MONO), color: .Some(rgb(0xe8eaee)) }))
+            v.space()
+            tool(mut v, "out", "Zoom out", s.zoom > 0, .ZoomOut)
+            tool(mut v, "in", "Zoom in", s.zoom + 1 < ZOOM.len(), .ZoomIn)
+        }
+        v.row("tl", ui.Box { h: px(RULER_H + TRACK_H * 3.0) }) { mut v =>
+            v.col("side", ui.Box { w: px(SIDE), pad: ui.Insets { left: 12.0, top: RULER_H, right: 0.0, bottom: 0.0 } }) { mut v =>
+                for k in 0..TRACKS {
+                    v.row_ix(k, ui.Box { h: px(TRACK_H), align: .Center }) { mut v => v.text_box("name", TRACK_NAMES[k], .Fill, .Hug, muted) }
+                }
+            }
+            let area = v.style(ui.Style { clip_children: true })
+            v.stack("area", ui.Box { w: px(w), h: .Fill, style: area }) { mut v =>
+                v.col("rows", ui.Box { h: .Fill }) { mut v =>
+                    draw_ruler(s, w, muted, mut v)
+                    for k in 0..TRACKS { draw_track(s, k, w, mut v) }
+                }
+                let x = s.x_of(s.t.playhead)
+                if x >= 0.0 && x < w {
+                    v.row("head", ui.Box { h: .Fill }) { mut v =>
+                        v.spacer("x", px(x), .Fill)
+                        v.rect("line", ui.Box { w: px(2.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(0xff4d5e)) }) })
+                    }
+                }
+            }
+            v.on_input({ move e => area_input(move e) })
+        }
+        draw_scroll_bar(s, w, mut v)
+        draw_details(s, muted, mut v)
+    }
+}
+
+priv fn draw_ruler(s: Editor, w: f32, text: ui.StyleId, mut v: ui.View<Msg>) {
+    let step = TICKS[s.zoom]
+    let wide = step.to_f32() * s.pps() / 1000.0
+    let line = v.style(ui.Style { bg: .Some(rgb(0x4a4f5a)) })
+    v.row("ruler", ui.Box { h: px(RULER_H), align: .Center, style: v.style(ui.Style { bg: .Some(rgb(0x1a1c21)), clip_children: true }) }) { mut v =>
+        let k = (s.scroll + step - 1) / step
+        v.spacer("lead", px(s.x_of(k * step)), .Fill)
+        while s.x_of(k * step) < w {
+            v.row_ix(k.to_u64(), ui.Box { w: px(wide), h: .Fill, gap: 5.0, align: .Center }) { mut v =>
+                v.rect("tick", ui.Box { w: px(1.0), h: .Fill, style: line })
+                v.text_box("at", clock(k * step), .Fill, .Hug, text)
+            }
+            k += 1
+        }
+    }
+    v.on_input({ move e => ruler_input(s, move e) })
+}
+
+/// The clips of one track, in time order, with gaps between them. Only clips in view are declared.
+priv fn draw_track(s: Editor, track: u64, w: f32, mut v: ui.View<Msg>) {
+    let order: Vec<u64> = []
+    for i in 0..s.t.clips.len() {
+        let c = s.t.clips[i]
+        if c.track == track && s.x_of(c.end()) > 0.0 && s.x_of(c.at) < w { order.push(i) }
+    }
+    order.sort_by({ (a: u64, b: u64) -> Ordering => s.t.clips[a].at.cmp(s.t.clips[b].at) })
+    let lane = v.style(ui.Style { bg: .Some(rgb(if track % 2 == 0 { 0x1b1d22 } else { 0x181a1e })) })
+    v.row_at("track", track, ui.Box { h: px(TRACK_H), align: .Center, style: lane }) { mut v =>
+        let x: f32 = 0.0
+        for i in order {
+            let c = s.t.clips[i]
+            let from = s.x_of(c.at)
+            let to = s.x_of(c.end())
+            let a = std.num.max(from, 0.0)
+            let b = std.num.min(to, w)
+            v.spacer("gap${c.id}", px(a - x), .Fill)
+            x = b
+            let picked = s.t.selected == .Some(c.id)
+            let base = rgb(c.color)
+            let white = rgb(0xffffff)
+            let st = v.style(ui.Style {
+                bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, white, 0.08)), pressed_bg: .Some(base)
+                radius: 5.0, border_w: 2.0, border: .Some(if picked { white } else { ui.Color.over_srgb(base, white, 0.2) })
+                clip_children: true, pad: ui.Insets.xy(8.0, 0.0)
+            })
+            v.row_at("clip", c.id, ui.Box { w: px(b - a), h: px(CLIP_H), align: .Center, style: st }) { mut v =>
+                v.on_click(.Select(c.id))
+                v.describe(if picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "${clock(c.at)} to ${clock(c.end())}")
+                v.text_box("name", c.name, .Fill, .Hug, v.style(ui.Style { color: .Some(white), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) }))
+            }
+            v.on_input({ move e => clip_input(s, c.id, from >= 0.0, to <= w, move e) })
+        }
+    }
+}
+
+priv fn draw_scroll_bar(s: Editor, w: f32, mut v: ui.View<Msg>) {
+    // One screen of empty room after the last clip.
+    let total = s.t.duration().to_f32() * s.pps() / 1000.0 + w
+    let thumb = std.num.max(w * w / total, 24.0)
+    let run = std.num.max(w - thumb, 1.0)
+    let ms_per_pt = s.t.duration().to_f32() / run
+    let x = if ms_per_pt > 0.0 { s.scroll.to_f32() / ms_per_pt } else { 0.0 }
+    let st = v.style(ui.Style { bg: .Some(rgb(0x3a3e47)), hover_bg: .Some(rgb(0x565b67)), radius: 4.0 })
+    v.row("scroll", ui.Box { h: px(14.0), align: .Center, pad: ui.Insets { left: SIDE, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.spacer("lead", px(x), .Fill)
+        v.rect("thumb", ui.Box { w: px(thumb), h: px(8.0), style: st })
+        v.on_input({ move e => bar_input(s, ms_per_pt, move e) })
+    }
+}
+
+priv fn draw_details(s: Editor, muted: ui.StyleId, mut v: ui.View<Msg>) {
+    v.row("details", ui.Box { gap: 12.0, align: .Center, pad: ui.Insets.all(12.0) }) { mut v =>
+        let id = s.t.selected ?? {
+            v.text_box("hint", "Click a clip to select it", .Fill, px(30.0), muted)
+            return
+        }
+        let i = s.t.index(id) ?? return
+        let c = s.t.clips[i]
+        v.text_box("label", "Name", px(40.0), .Hug, muted)
+        let field = v.style(ui.Style { bg: .Some(rgb(0x23262c)), color: .Some(rgb(0xe8eaee)), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0) })
+        // The clip is part of the key, so another clip starts with a fresh field.
+        v.field("name$id", "Clip name", c.name, ui.FieldSpec { w: px(220.0), h: px(30.0), style: field }, { move name => Msg.Rename(name) })
+        v.text_box("span", "${clock(c.at)} to ${clock(c.end())}", px(160.0), .Hug, muted)
+    }
+}

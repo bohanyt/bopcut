@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Timeline in Blood</title>
+<style>
+  body { margin: 0; background: #16181c; color: #e8eaee; font: 13px system-ui, sans-serif; }
+  #surface { height: 320px; touch-action: none; outline: none; }
+  p { margin: 12px; color: #9aa0ab; }
+</style>
+<div id="surface" data-capture-scroll="true">
+  <canvas id="back"></canvas>
+  <canvas id="labels"></canvas>
+  <div id="access"></div>
+</div>
+<p id="status">Loading</p>
+<p id="error" hidden></p>
+<script type="module" src="mulai.js"></script>
+</html>

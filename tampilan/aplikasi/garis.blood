@@ -1,0 +1,274 @@
+/// The timeline's editing rules: clips, snapping, trimming, splitting and undo.
+/// Plain data in milliseconds. Nothing here knows about the screen.
+namespace tampilan
+
+pub const TRACKS: u64 = 3
+/// A clip never gets shorter than this.
+pub const MIN_LEN: i64 = 100
+pub const HISTORY: u64 = 100
+
+/// `at..at + len` is where the clip sits; `offset` is how far into its source it starts.
+@derive(Eq, Show)
+pub struct Clip {
+    pub id: u64
+    pub track: u64
+    pub at: i64
+    pub len: i64
+    pub offset: i64
+    pub source: i64
+    pub name: str
+    pub color: u32
+}
+
+pub fn Clip.end(c: Clip) -> i64 { c.at + c.len }
+
+@derive(Copy, Eq, Show)
+pub enum Grip { Body, Left, Right }
+
+/// A drag in progress. Every move is worked out from where the clip was at the start.
+@derive(Copy, Eq, Show)
+pub struct Drag { pub id: u64, pub grip: Grip, pub at: i64, pub len: i64, pub offset: i64, pub changed: bool }
+
+@derive(Eq, Show)
+pub struct Step { clips: Vec<Clip>, selected: Option<u64> }
+
+pub struct Timeline {
+    pub clips: Vec<Clip> = []
+    pub selected: Option<u64> = .None
+    pub playhead: i64 = 0
+    pub drag: Option<Drag> = .None
+    next_id: u64 = 1
+    undo: Vec<Step> = []
+    redo: Vec<Step> = []
+    /// The clip whose name is being typed: one undo step covers the whole name.
+    renaming: Option<u64> = .None
+}
+
+pub fn Timeline.add(mut t: Timeline, track: u64, at: i64, len: i64, name: str, color: u32) -> u64 {
+    let id = t.next_id
+    t.next_id += 1
+    // The source has two spare seconds on both sides, so a clip can also be trimmed longer.
+    t.clips.push(Clip { id, track, at, len, offset: 2000, source: len + 4000, name: name.clone(), color })
+    id
+}
+
+pub fn Timeline.index(t: Timeline, id: u64) -> Option<u64> {
+    for i in 0..t.clips.len() { if t.clips[i].id == id { return .Some(i) } }
+    .None
+}
+
+pub fn Timeline.duration(t: Timeline) -> i64 {
+    let last: i64 = 0
+    for c in t.clips { last = std.num.max(last, c.end()) }
+    last
+}
+
+pub fn Timeline.can_undo(t: Timeline) -> bool { !t.undo.is_empty() }
+pub fn Timeline.can_redo(t: Timeline) -> bool { !t.redo.is_empty() }
+
+priv fn Timeline.remember(mut t: Timeline) {
+    if t.undo.len() >= HISTORY { let _ = try t.undo.remove(0) }
+    t.undo.push(Step { clips: t.clips.clone(), selected: t.selected })
+    t.redo.clear()
+    t.renaming = .None
+}
+
+priv fn Timeline.restore(mut t: Timeline, move s: Step) {
+    t.clips = s.clips.clone()
+    t.selected = s.selected
+    t.drag = .None
+    t.renaming = .None
+}
+
+pub fn Timeline.undo_step(mut t: Timeline) -> bool {
+    if t.undo.is_empty() { return false }
+    let back = t.undo.pop() ?? return false
+    t.redo.push(Step { clips: t.clips.clone(), selected: t.selected })
+    t.restore(move back)
+    true
+}
+
+pub fn Timeline.redo_step(mut t: Timeline) -> bool {
+    if t.redo.is_empty() { return false }
+    let next = t.redo.pop() ?? return false
+    t.undo.push(Step { clips: t.clips.clone(), selected: t.selected })
+    t.restore(move next)
+    true
+}
+
+pub fn Timeline.select(mut t: Timeline, id: Option<u64>) {
+    if t.selected != id { t.renaming = .None }
+    t.selected = id
+}
+
+pub fn Timeline.seek(mut t: Timeline, at: i64) { t.playhead = std.num.max(at, 0) }
+
+/// The closest clip edge (on any track), playhead or start of the timeline within `reach` of `x`.
+pub fn Timeline.snap(t: Timeline, id: u64, x: i64, reach: i64) -> Option<i64> {
+    let best: Option<i64> = .None
+    let far = reach + 1
+    let marks: Vec<i64> = [0, t.playhead]
+    for c in t.clips { if c.id != id { marks.push(c.at); marks.push(c.end()) } }
+    for m in marks {
+        let d = std.num.max(m - x, x - m)
+        if d < far { far = d; best = .Some(m) }
+    }
+    best
+}
+
+/// Where a clip of `len` fits on `track` closest to `want`. Clips never overlap.
+priv fn Timeline.fit(t: Timeline, id: u64, track: u64, len: i64, want: i64) -> i64 {
+    let others: Vec<(i64, i64)> = []
+    for c in t.clips { if c.id != id && c.track == track { others.push((c.at, c.end())) } }
+    others.sort_by({ (a: (i64, i64), b: (i64, i64)) -> Ordering => a.0.cmp(b.0) })
+    let best: i64 = 0
+    let far = std.i64.MAX
+    let from: i64 = 0
+    for i in 0..=others.len() {
+        let last = i == others.len()
+        let to = if last { std.i64.MAX } else { others[i].0 }
+        if to - from >= len {
+            let at = std.num.clamp(want, from, to - len)
+            let d = std.num.max(at - want, want - at)
+            if d < far { far = d; best = at }
+        }
+        if !last { from = others[i].1 }
+    }
+    best
+}
+
+pub fn Timeline.grab(mut t: Timeline, id: u64, grip: Grip) -> bool {
+    let i = t.index(id) ?? return false
+    t.select(.Some(id))
+    t.drag = .Some(Drag { id, grip, at: t.clips[i].at, len: t.clips[i].len, offset: t.clips[i].offset, changed: false })
+    true
+}
+
+/// Moves the held clip or edge to `by` from where the drag began, snapping within `reach`.
+pub fn Timeline.drag_by(mut t: Timeline, by: i64, reach: i64) {
+    let .Some(d) = t.drag else { return }
+    let i = t.index(d.id) ?? return
+    let track = t.clips[i].track
+    let at = d.at
+    let len = d.len
+    let offset = d.offset
+    match d.grip {
+        .Body => {
+            let want = d.at + by
+            let head = t.snap(d.id, want, reach)
+            let tail = t.snap(d.id, want + d.len, reach)
+            let to_head = match head { .Some(m) => m - want, .None => std.i64.MAX }
+            let to_tail = match tail { .Some(m) => m - want - d.len, .None => std.i64.MAX }
+            if head is .Some(_) || tail is .Some(_) {
+                want += if to_head.abs() <= to_tail.abs() { to_head } else { to_tail }
+            }
+            at = t.fit(d.id, track, d.len, want)
+        }
+        .Left => {
+            let low = std.num.max(d.at - d.offset, 0)
+            for c in t.clips { if c.id != d.id && c.track == track && c.end() <= d.at { low = std.num.max(low, c.end()) } }
+            let want = t.snap(d.id, d.at + by, reach) ?? (d.at + by)
+            at = std.num.clamp(want, low, d.at + d.len - MIN_LEN)
+            len = d.at + d.len - at
+            offset = d.offset + at - d.at
+        }
+        .Right => {
+            let high = d.at + t.clips[i].source - d.offset
+            for c in t.clips { if c.id != d.id && c.track == track && c.at >= d.at + d.len { high = std.num.min(high, c.at) } }
+            let want = t.snap(d.id, d.at + d.len + by, reach) ?? (d.at + d.len + by)
+            len = std.num.clamp(want, d.at + MIN_LEN, high) - d.at
+        }
+    }
+    if at == t.clips[i].at && len == t.clips[i].len { return }
+    if !d.changed {
+        t.remember()
+        t.drag = .Some(Drag { changed: true, ..d })
+    }
+    t.clips[i].at = at
+    t.clips[i].len = len
+    t.clips[i].offset = offset
+}
+
+/// Ends the drag. A drag that came back to where it began leaves no undo step.
+pub fn Timeline.drop_clip(mut t: Timeline) {
+    let .Some(d) = t.drag else { return }
+    t.drag = .None
+    let i = t.index(d.id) ?? return
+    if d.changed && t.clips[i].at == d.at && t.clips[i].len == d.len { let _ = t.undo.pop() ?? return }
+}
+
+/// Puts the held clip back.
+pub fn Timeline.cancel_drag(mut t: Timeline) {
+    let .Some(d) = t.drag else { return }
+    let i = t.index(d.id) ?? return
+    t.clips[i].at = d.at
+    t.clips[i].len = d.len
+    t.clips[i].offset = d.offset
+    t.drop_clip()
+}
+
+priv fn Clip.can_split(c: Clip, at: i64) -> bool { at - c.at >= MIN_LEN && c.end() - at >= MIN_LEN }
+
+pub fn Timeline.can_split(t: Timeline) -> bool {
+    for c in t.clips { if c.can_split(t.playhead) { return true } }
+    false
+}
+
+/// Cuts at the playhead: the selected clip when the playhead is on it, else every clip under it.
+/// The right-hand part of a selected clip becomes the selection.
+pub fn Timeline.split(mut t: Timeline) -> u64 {
+    let only: Option<u64> = .None
+    for c in t.clips { if t.selected == .Some(c.id) && c.can_split(t.playhead) { only = t.selected } }
+    if !t.can_split() { return 0 }
+    t.remember()
+    let cuts: u64 = 0
+    for i in 0..t.clips.len() {
+        let c = t.clips[i].clone()
+        if !c.can_split(t.playhead) || (only is .Some(id) && id != c.id) { continue }
+        let left = t.playhead - c.at
+        t.clips[i].len = left
+        t.clips.push(Clip { id: t.next_id, at: t.playhead, len: c.len - left, offset: c.offset + left, ..c })
+        if only is .Some(_) { t.selected = .Some(t.next_id) }
+        t.next_id += 1
+        cuts += 1
+    }
+    cuts
+}
+
+pub fn Timeline.delete_selected(mut t: Timeline) -> bool {
+    let id = t.selected ?? return false
+    let i = t.index(id) ?? return false
+    t.remember()
+    let _ = try t.clips.remove(i)
+    t.selected = .None
+    t.drag = .None
+    true
+}
+
+pub fn Timeline.rename(mut t: Timeline, name: str) -> bool {
+    let id = t.selected ?? return false
+    let i = t.index(id) ?? return false
+    if t.clips[i].name == name { return false }
+    if t.renaming != .Some(id) {
+        t.remember()
+        t.renaming = .Some(id)
+    }
+    t.clips[i].name = name.clone()
+    true
+}
+
+/// Ten clips on three tracks.
+pub fn Timeline.sample() -> Timeline {
+    let t = Timeline {}
+    let _ = t.add(0, 0, 3000, "Opening", 0x3f6fb5)
+    let _ = t.add(0, 3000, 4200, "Stream start", 0x3f6fb5)
+    let _ = t.add(0, 8000, 2500, "Boss fight", 0x3f6fb5)
+    let _ = t.add(0, 11000, 5000, "Reaction", 0x3f6fb5)
+    let _ = t.add(1, 1000, 1800, "Title", 0x8a5cc2)
+    let _ = t.add(1, 5000, 2200, "Meme", 0x8a5cc2)
+    let _ = t.add(1, 12000, 1500, "Sticker", 0x8a5cc2)
+    let _ = t.add(2, 0, 7000, "Music", 0x2f8f6b)
+    let _ = t.add(2, 7500, 1000, "Boom", 0xb8762b)
+    let _ = t.add(2, 9000, 8000, "Voice", 0x2f8f6b)
+    t
+}

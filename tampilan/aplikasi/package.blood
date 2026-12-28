@@ -1,0 +1,12 @@
+/// A mini video timeline drawn with Blood's own UI toolkit, for a browser page.
+/// `ekspor.blood` holds the functions `js/window.js` calls; the module has no host imports.
+Package {
+    name: "tampilan"
+    entry: "tampilan.wasm.root"
+    caps: []
+    deps: [
+        Dep { name: "ui", allow_ffi: true },
+        Dep { name: "ui.web", allow_ffi: true },
+    ]
+    ffi: Ffi { symbols: ["tampilan_root", "open_surface", "close_surface", "step_surface", "edit_surface", "read_surface_*"] }
+}

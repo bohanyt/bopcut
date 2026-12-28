@@ -1,0 +1,213 @@
+namespace tampilan.garis_tests
+
+/// Two clips on track 0 (`0..1000`, `3000..4000`) and one on track 1 (`500..1500`).
+priv fn three() -> tampilan.Timeline {
+    let t = tampilan.Timeline {}
+    let _ = t.add(0, 0, 1000, "a", 1)
+    let _ = t.add(0, 3000, 1000, "b", 2)
+    let _ = t.add(1, 500, 1000, "c", 3)
+    t.seek(9000)
+    t
+}
+
+priv fn spot(t: tampilan.Timeline, id: u64) -> (i64, i64, i64) {
+    let i = t.index(id) ?? return (-1, -1, -1)
+    (t.clips[i].at, t.clips[i].len, t.clips[i].offset)
+}
+
+priv fn drag(mut t: tampilan.Timeline, id: u64, grip: tampilan.Grip, by: i64) {
+    assert t.grab(id, grip)
+    t.drag_by(by, 80)
+    t.drop_clip()
+}
+
+priv fn no_overlap(t: tampilan.Timeline) -> bool {
+    for a in t.clips {
+        if a.at < 0 || a.len < tampilan.MIN_LEN || a.offset < 0 || a.offset + a.len > a.source { return false }
+        for b in t.clips { if a.id != b.id && a.track == b.track && a.at < b.end() && b.at < a.end() { return false } }
+    }
+    true
+}
+
+test "the sample has ten clips on three tracks and none overlap" {
+    let t = tampilan.Timeline.sample()
+    assert t.clips.len() == 10
+    assert no_overlap(t)
+    assert t.duration() == 17000
+    for k in 0..tampilan.TRACKS { assert t.clips.view_of().len() > 0; let n: u64 = 0; for c in t.clips { if c.track == k { n += 1 } }; assert n >= 3 }
+}
+
+test "a drag moves the clip, selects it and makes one undo step" {
+    let t = three()
+    assert t.grab(2, .Body)
+    t.drag_by(300, 80)
+    t.drag_by(700, 80)
+    t.drag_by(1200, 80)
+    t.drop_clip()
+    assert spot(t, 2) == (4200, 1000, 2000)
+    assert t.selected == .Some(2)
+    assert t.undo_step()
+    assert spot(t, 2) == (3000, 1000, 2000)
+    assert !t.can_undo()
+    assert t.redo_step()
+    assert spot(t, 2) == (4200, 1000, 2000)
+    assert !t.can_redo()
+}
+
+test "a click or a drag back to the start leaves nothing to undo" {
+    let t = three()
+    drag(mut t, 2, .Body, 0)
+    assert !t.can_undo()
+    assert t.grab(2, .Body)
+    t.drag_by(500, 80)
+    t.drag_by(0, 80)
+    t.drop_clip()
+    assert spot(t, 2).0 == 3000
+    assert !t.can_undo()
+}
+
+test "a moved clip snaps to edges on any track, the playhead and zero" {
+    let t = three()
+    drag(mut t, 2, .Body, -1450)
+    assert spot(t, 2).0 == 1500 // start to the end of c
+    drag(mut t, 2, .Body, -470)
+    assert spot(t, 2).0 == 1000 // start to the end of a
+    t.seek(6000)
+    drag(mut t, 2, .Body, 4040)
+    assert spot(t, 2).0 == 5000 // end to the playhead
+    drag(mut t, 2, .Body, 200)
+    assert spot(t, 2).0 == 5200 // too far to snap
+    drag(mut t, 3, .Body, -430)
+    assert spot(t, 3).0 == 0
+}
+
+test "a moved clip goes to the nearest free place and never overlaps" {
+    let t = three()
+    drag(mut t, 1, .Body, 2600)
+    assert spot(t, 1).0 == 2000 // stops before b
+    drag(mut t, 1, .Body, 1700)
+    assert spot(t, 1).0 == 4000 // jumps past b
+    drag(mut t, 1, .Body, -99999)
+    assert spot(t, 1).0 == 0
+    assert no_overlap(t)
+}
+
+test "trimming the left edge keeps the right edge and shifts the source" {
+    let t = three()
+    drag(mut t, 2, .Left, 300)
+    assert spot(t, 2) == (3300, 700, 2300)
+    drag(mut t, 2, .Left, 5000)
+    assert spot(t, 2) == (3900, 100, 2900)
+    drag(mut t, 2, .Left, -99999)
+    assert spot(t, 2) == (1000, 3000, 0) // the source ran out where a ends
+}
+
+test "trimming the right edge stops at the next clip, the source and the minimum" {
+    let t = three()
+    drag(mut t, 1, .Right, 99999)
+    assert spot(t, 1) == (0, 3000, 2000)
+    drag(mut t, 2, .Right, 99999)
+    assert spot(t, 2) == (3000, 3000, 2000)
+    drag(mut t, 2, .Right, -99999)
+    assert spot(t, 2) == (3000, 100, 2000)
+    drag(mut t, 1, .Right, -1450)
+    assert spot(t, 1) == (0, 1500, 2000) // snapped to the end of c
+}
+
+test "cancelling a drag puts the clip back without an undo step" {
+    let t = three()
+    assert t.grab(2, .Left)
+    t.drag_by(400, 80)
+    t.cancel_drag()
+    assert spot(t, 2) == (3000, 1000, 2000)
+    assert !t.can_undo() && t.drag is .None
+}
+
+test "split cuts the selected clip at the playhead and selects the right part" {
+    let t = three()
+    t.seek(700)
+    t.select(.Some(1))
+    assert t.split() == 1
+    assert spot(t, 1) == (0, 700, 2000)
+    assert spot(t, 4) == (700, 300, 2700)
+    assert t.selected == .Some(4)
+    assert spot(t, 3).1 == 1000
+    assert t.undo_step()
+    assert t.clips.len() == 3 && t.selected == .Some(1)
+}
+
+test "split without a clip selected under the playhead cuts them all" {
+    let t = three()
+    t.seek(700)
+    t.select(.Some(2))
+    assert t.split() == 2
+    assert t.clips.len() == 5 && no_overlap(t)
+    assert t.selected == .Some(2)
+}
+
+test "split does nothing in a gap or too close to an edge" {
+    let t = three()
+    for at in [2000i64, 50, 0] {
+        t.seek(at)
+        assert !t.can_split() && t.split() == 0
+    }
+    assert !t.can_undo() && t.clips.len() == 3
+}
+
+test "delete removes the selected clip only, and undo brings it back selected" {
+    let t = three()
+    assert !t.delete_selected()
+    t.select(.Some(3))
+    assert t.delete_selected()
+    assert t.clips.len() == 2 && t.index(3) is .None && t.selected is .None
+    assert t.undo_step()
+    assert t.index(3) is .Some(_) && t.selected == .Some(3)
+}
+
+test "typing a name is one undo step per clip" {
+    let t = three()
+    assert !t.rename("x")
+    t.select(.Some(1))
+    assert t.rename("n") && t.rename("na") && t.rename("nama 剪辑 🎬")
+    assert !t.rename("nama 剪辑 🎬")
+    t.select(.Some(2))
+    assert t.rename("other")
+    assert t.undo_step()
+    assert t.clips[1].name == "b" && t.clips[0].name == "nama 剪辑 🎬"
+    assert t.undo_step()
+    assert t.clips[0].name == "a"
+    assert !t.undo_step()
+}
+
+test "a new edit clears redo and the history is limited" {
+    let t = three()
+    drag(mut t, 2, .Body, 500)
+    assert t.undo_step() && t.can_redo()
+    drag(mut t, 2, .Body, 900)
+    assert !t.can_redo()
+    for i in 0..150u64 { drag(mut t, 2, .Body, if i % 2 == 0 { 500 } else { -500 }) }
+    let n: u64 = 0
+    while t.undo_step() { n += 1 }
+    assert n == tampilan.HISTORY
+}
+
+test "random edits never overlap clips or leave the source, and undo restores the start" (seed: u64) {
+    let t = tampilan.Timeline.sample()
+    let start = t.clips.clone()
+    let r = seed * 7919 + 17
+    for _ in 0..80u64 {
+        r = (r * 1103515245 + 12345) % 2147483648
+        let id = r / 8 % 14 + 1
+        let by = (r / 64 % 9000).to_i64() - 4500
+        match r / 1024 % 6 {
+            0 | 1 => { if t.grab(id, .Body) { t.drag_by(by, 80); t.drop_clip() } }
+            2 => { if t.grab(id, .Left) { t.drag_by(by, 80); t.drop_clip() } }
+            3 => { if t.grab(id, .Right) { t.drag_by(by, 80); t.drop_clip() } }
+            4 => { t.seek(by + 4500); let _ = t.split() }
+            _ => { if t.clips.len() > 6 { t.select(.Some(id)); let _ = t.delete_selected() } }
+        }
+        assert no_overlap(t)
+    }
+    while t.undo_step() {}
+    assert t.clips == start
+}
