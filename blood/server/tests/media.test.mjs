@@ -549,8 +549,8 @@ test("a person's own templates are a file each, for every project: the list is s
 		return [got.status, await got.json()];
 	};
 	const given = async (body) => (await ask({ do: "agent.say", ...body }))[1].fields;
-	const file = { about: { name: "Rain card", group: "cards", seconds: 4, fields: [{ id: "title", name: "Title" }] }, clips: [{ id: "a" }] };
-	const listed = { id: "rain-card", name: "Rain card", group: "cards", seconds: 4, fields: [{ id: "title", name: "Title" }] };
+	const file = { about: { name: "Rain card", group: "cards", seconds: 4, fields: [{ id: "place", name: "Where it rains" }] }, clips: [{ id: "a" }] };
+	const listed = { id: "rain-card", name: "Rain card", group: "cards", seconds: 4, fields: [{ id: "place", name: "Where it rains" }] };
 	// Kept only where the package asked for it.
 	await ask({ do: "agent.say", got: { keep_template: { id: "rain-card", file } } });
 	assert.deepEqual(outside.templates(), []);
