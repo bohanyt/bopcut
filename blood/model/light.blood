@@ -1,0 +1,235 @@
+/// The lights of a 3D scene, which are clips in it, or the light on a model alone.
+namespace model
+
+priv const LIGHT_FIELDS: str = "clip light preset color strength x y z aim angle edge shadow dark soft below room around aroundColor new remove start duration at seconds ease easing"
+
+/// What a light of a scene has under its short names.
+priv fn light_names() -> Vec<Short> {
+    [
+        Short { name: "color", key: "lightColor" }, Short { name: "strength", key: "lightIntensity" }, Short { name: "x", key: "transform.positionX" }, Short { name: "y", key: "transform.positionY" },
+        Short { name: "z", key: "transform.positionZ" }, Short { name: "angle", key: "lightAngle" }, Short { name: "edge", key: "lightEdge" }, Short { name: "shadow", key: "lightShadow" },
+        Short { name: "dark", key: "shadowOpacity" }, Short { name: "soft", key: "shadowSoftness" }, Short { name: "below", key: "lightGround" }, Short { name: "room", key: "lightRoom" },
+    ]
+}
+
+/// What the light of a model alone has: x, y and z are where it shines from, in units of the model.
+priv fn own_light_names() -> Vec<Short> {
+    [
+        Short { name: "color", key: "lightColor" }, Short { name: "strength", key: "lightIntensity" }, Short { name: "x", key: "lightX" }, Short { name: "y", key: "lightY" }, Short { name: "z", key: "lightZ" },
+        Short { name: "around", key: "ambientIntensity" }, Short { name: "aroundColor", key: "ambientColor" }, Short { name: "shadow", key: "modelShadow" },
+        Short { name: "dark", key: "modelShadowOpacity" }, Short { name: "soft", key: "modelShadowSoftness" },
+    ]
+}
+
+/// One light of a preset. Its place is in heights of the canvas, right, down and to the front.
+priv struct Lamp { kind: str, color: str, strength: f64, x: f64 = 0.6, y: f64 = -0.8, z: f64 = 1.0, shadow: bool = false, below: str = "" }
+
+priv struct Preset { name: str, about: str, lamps: Vec<Lamp> }
+
+priv fn presets() -> Vec<Preset> {
+    [
+        Preset { name: "sunny", about: "a warm sun and a blue sky", lamps: [
+            Lamp { kind: "directional", color: "#ffdca8", strength: 4.0, shadow: true }
+            Lamp { kind: "surroundings", color: "#bcd2ff", strength: 1.3, below: "#94907c" }
+        ] }
+        Preset { name: "soft", about: "a bright room", lamps: [
+            Lamp { kind: "directional", color: "#fff6ea", strength: 1.3, x: -0.5, y: -1.1, z: 0.9, shadow: true }
+            Lamp { kind: "surroundings", color: "#f4f1ff", strength: 1.25, below: "#b9aea2" }
+        ] }
+        Preset { name: "three-point", about: "one light in front, a weaker one beside it, one behind", lamps: [
+            Lamp { kind: "directional", color: "#fff1de", strength: 2.7, x: -0.75, y: -0.75, z: 1.0, shadow: true }
+            Lamp { kind: "directional", color: "#cfdcff", strength: 0.85, x: 0.95, y: -0.25, z: 0.8 }
+            Lamp { kind: "directional", color: "#ffffff", strength: 1.9, x: 0.35, y: -0.9, z: -1.1 }
+            Lamp { kind: "ambient", color: "#ffffff", strength: 0.2 }
+        ] }
+        Preset { name: "sunset", about: "a low orange sun and violet shade", lamps: [
+            Lamp { kind: "directional", color: "#ff9950", strength: 3.4, x: -1.3, y: -0.28, z: 0.45, shadow: true }
+            Lamp { kind: "surroundings", color: "#e8a6a0", strength: 0.75, below: "#4b3c62" }
+        ] }
+        Preset { name: "night", about: "a pale moon", lamps: [
+            Lamp { kind: "directional", color: "#93b2ff", strength: 1.2, x: -0.55, y: -1.0, z: 0.35, shadow: true }
+            Lamp { kind: "ambient", color: "#3350a0", strength: 0.4 }
+        ] }
+        Preset { name: "neon", about: "pink from one side, blue from the other", lamps: [
+            Lamp { kind: "point", color: "#ff2fa0", strength: 2.4, x: -0.65, y: -0.15, z: 0.35 }
+            Lamp { kind: "point", color: "#22b8ff", strength: 2.4, x: 0.65, y: -0.15, z: 0.35 }
+            Lamp { kind: "ambient", color: "#2b2452", strength: 0.35 }
+        ] }
+    ]
+}
+
+priv fn preset_names() -> str { std.text.join([x.name.clone() for x in presets()], ", ") }
+
+/// Changes a light, puts one in, takes one out, or lights the whole scene as a preset does.
+priv fn light(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, LIGHT_FIELDS)?
+    match seen_by(ask, p, "light")? {
+        .Own(at) => own_light(ask, p, at)?,
+        .Room { scene, .. } => {
+            let s = p.scene(scene) ?? fail animation.stop(animation.NO_SCENE)
+            for name in ["around", "aroundColor"] { if feature.has(ask, name) { fail animation.stop("In a 3D scene the light from all around is one of its own: send \"light\":\"ambient\" with \"strength\" and \"color\".") } }
+            if feature.has(ask, "preset") { light_all(ask, p, s)? } else { light_one(ask, p, s)? }
+        }
+    }
+}
+
+priv fn own_light(ask: std.json.DocNode, p: project.Project, at: Spot) -> feature.Reply fails { animation.Stop } {
+    need_free(p, at)?
+    for name in ["light", "preset", "aim", "angle", "edge", "below", "room", "new", "remove", "start", "duration"] {
+        if feature.has(ask, name) { fail animation.stop("\"${name}\" is for the lights of a 3D scene. This model stands alone and has one light: \"color\", \"strength\", \"x\", \"y\", \"z\", \"around\", \"shadow\" (off, ground, all). For more send model.scene with \"clips\" first.") }
+    }
+    let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
+    let old = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
+    let new = old.to_owned()
+    take_file(ask, mut new)?
+    if put_named(ask, mut new, own_light_names(), span_of(ask, new, 0.5)?)? == 0 { fail animation.stop("Send \"color\", \"strength\", \"x\", \"y\", \"z\" (where it shines from), \"around\" (light from all sides) or \"shadow\": off, ground, all.") }
+    changed(ask, p, "Light", at.scene, old, new)?
+}
+
+/// A clip that is a light, with the usual place of a new one.
+priv fn new_light(frame: project.Size, name: str, lamp: Lamp, start: tempo.Time, duration: tempo.Time) -> project.Clip {
+    let c = project.Clip { id: name.clone(), content: .Graphic(LIGHT.clone()), name: if lamp.kind == "ambient" { "Ambient light" } else { "Light" }, start, duration, agent_id: .Some(name.clone()) }
+    c.params.set("lightKind", .Text(lamp.kind.clone()))
+    c.params.set("lightColor", .Text(lamp.color.clone()))
+    c.params.set("lightIntensity", .Number(lamp.strength))
+    if lamp.shadow { c.params.set("lightShadow", .Flag(true)) }
+    if !lamp.below.is_empty() { c.params.set("lightGround", .Text(lamp.below.clone())) }
+    if lamp.kind != "ambient" && lamp.kind != "surroundings" {
+        c.params.set("transform.positionX", .Number(std.f64.round(lamp.x * frame.height)))
+        c.params.set("transform.positionY", .Number(std.f64.round(lamp.y * frame.height)))
+        c.params.set("transform.positionZ", .Number(std.f64.round(lamp.z * frame.height)))
+    }
+    c
+}
+
+priv fn lights_of(s: project.Scene) -> Vec<str> {
+    let out: Vec<str> = []
+    for at in s.clips_where({ c => is_graphic(c, LIGHT) }) { if s.clip_at(at) is .Some(c) { out.push(c.id.clone()) } }
+    out
+}
+
+/// Lights the scene as a preset or as lights the person keeps: its lights go, and those come.
+priv fn light_all(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> feature.Reply fails { animation.Stop } {
+    let name = animation.field_text(ask, "preset")? ?? ""
+    let frame = frame_of(p, s)
+    let lamps: Vec<project.Clip> = []
+    let all = presets()
+    let long = long_of(s)
+    if all.find_index({ x => x.name == name.lower() }) is .Some(i) {
+        for lamp in all[i].lamps { lamps.push(new_light(frame, "light", lamp, tempo.Time.ZERO, long)) }
+    } else {
+        let kept = kept_named(kept_of(ask, "lights"), name) ?? fail animation.stop("There is no light \"${name}\". Send \"preset\" with one of: ${preset_names()}.")
+        for params in lamps_in(kept, frame.height) {
+            let c = new_light(frame, "light", Lamp { kind: "ambient", color: "#ffffff", strength: 1.0 }, tempo.Time.ZERO, long)
+            c.params = params.clone()
+            c.name = if (params.text("lightKind") ?? "") == "ambient" { "Ambient light" } else { "Light" }
+            lamps.push(move c)
+        }
+    }
+    let gone = lights_of(s)
+    animation.need_unlocked(s, gone)?
+    let edits: Vec<project.Edit> = []
+    for id in gone { edits.push(.In { scene: s.id.clone(), edit: .RemoveClip { id: id.clone(), and_track: true } }) }
+    let work = p.clone()
+    let _ = work.apply_all(copied(edits)) catch { _why => fail animation.stop("These lights can't be changed now.") }
+    let how = animation.how_of(ask, p)?
+    for lamp in lamps {
+        let now = work.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
+        let own = free_name(work, "light-")
+        let ids = timeline.Ids.new("${own}-track-")
+        let c = lamp.clone()
+        c.id = own.clone()
+        c.agent_id = .Some(own.clone())
+        let more = timeline.add(now, how, mut ids, move c, .New { at: .Last }) catch { why => fail animation.stopped(why, s) }
+        edits.append_move(copied(more))
+        let _ = work.apply_all(move more) catch { _why => fail animation.stop("These lights can't be changed now.") }
+    }
+    let v = feature.Values.new()
+    v.text("light", name)
+    v.count("lights", lamps.len())
+    animation.step(ask, p, "Light", move edits, v)?
+}
+
+priv fn copied(edits: Vec<project.Edit>) -> Vec<project.Edit> {
+    let out: Vec<project.Edit> = []
+    out.append_cloned(edits)
+    out
+}
+
+/// One light of the scene: `"light"` is its name, or its kind when there is only one of it. A kind there is none of, and
+/// `"new":true`, put one in.
+priv fn light_one(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> feature.Reply fails { animation.Stop } {
+    let there = lights_of(s)
+    let names: Vec<str> = []
+    for id in there { if s.clip(id) is .Some(c) { names.push(called(c)) } }
+    let have = if names.is_empty() { "The scene has none yet." } else { "It has: ${std.text.join(names, ", ")}." }
+    let sent = animation.field_text(ask, "light")? ?? ""
+    let is_new = animation.flag_in(ask, "new")? ?? false
+    if sent.is_empty() && !is_new {
+        if there.len() > 1 { fail animation.stop("Which light? Send \"light\" with its name. ${have}") }
+        if there.len() == 1 { sent = names[0].clone() }
+    }
+    let is_kind = std.text.split(LIGHT_KINDS, ", ").contains(sent)
+    let hit: Option<str> = .None
+    if !is_new && !sent.is_empty() {
+        let own: Vec<str> = []
+        for id in there {
+            let c = s.clip(id) ?? continue
+            if called(c) == sent || c.id == sent || c.name.lower() == sent.lower() || (is_kind && (c.params.text("lightKind") ?? "directional") == sent) { own.push(id.clone()) }
+        }
+        if own.len() > 1 { fail animation.stop("There are ${own.len()} lights \"${sent}\". Send the name of one. ${have}") }
+        if own.len() == 1 { hit = .Some(own[0].clone()) }
+    }
+    if animation.flag_in(ask, "remove")? ?? false {
+        let id = hit ?? fail animation.stop("Which light goes? ${have}")
+        animation.need_unlocked(s, [id.clone()])?
+        let v = feature.Values.new()
+        v.text("removed", id)
+        return animation.step(ask, p, "Remove light", [.In { scene: s.id.clone(), edit: .RemoveClip { id, and_track: true } }], v)?
+    }
+    if hit is .Some(id) {
+        animation.need_unlocked(s, [id.clone()])?
+        let old = s.clip(id) ?? fail animation.stop(have)
+        let new = old.to_owned()
+        if put_light(ask, p, s, mut new)? == 0 { fail animation.stop("Send \"color\", \"strength\", \"x\", \"y\", \"z\", \"aim\", \"shadow\", or \"preset\" with one of: ${preset_names()}.") }
+        return changed(ask, p, "Light", s.id, old, new)?
+    }
+    if !sent.is_empty() && !is_kind { fail animation.stop("There is no light \"${sent}\". ${have} For a new one send \"light\" with a kind: ${LIGHT_KINDS}.") }
+    let name = free_name(p, "light-")
+    let start = tempo.Time.seconds(animation.number_in(ask, "start", 0.0, 1000000.0)? ?? 0.0)
+    let long = animation.number_in(ask, "duration", 0.01, 1000000.0)?
+    let duration = if long is .Some(x) { tempo.Time.seconds(x) } else { long_of(s).sub(start).max(tempo.Time.TICK) }
+    let kind = if sent.is_empty() { "directional" } else { sent.clone() }
+    let c = new_light(frame_of(p, s), name, Lamp { kind: kind.clone(), color: "#ffffff", strength: if kind == "ambient" { 0.5 } else if kind == "surroundings" { 1.0 } else { 2.0 }, shadow: kind == "directional" && there.is_empty() }, start, duration)
+    let _ = put_light(ask, p, s, mut c)?
+    put_on_top(ask, p, s, "Add light", move c)?
+}
+
+priv fn put_light(ask: std.json.DocNode, p: project.Project, s: project.Scene, mut c: project.Clip) -> u64 fails { animation.Stop } {
+    let over = span_of(ask, c, 0.5)?
+    let count = put_named(ask, mut c, light_names(), over)?
+    let at = ask.get("aim") ?? return count
+    let form = "\"aim\" is what the light shines at: a clip of the scene, or a place as [x, y, z] in pixels from the middle."
+    let to = Point { x: 0.0, y: 0.0, z: 0.0 }
+    if at.is_array() {
+        if at.len() != 3 { fail animation.stop(form) }
+        let three: Vec<f64> = []
+        for i in 0..3 { if at.at(i) is .Some(n) { three.push(n.as_f64() ?? fail animation.stop(form)) } }
+        if three.len() != 3 || three.any({ x => !(x.abs() <= 100000.0) }) { fail animation.stop(form) }
+        to = Point { x: three[0], y: three[1], z: three[2] }
+    } else {
+        let name = animation.field_text(ask, "aim")? ?? ""
+        let id = named_in(s, name) ?? fail animation.stop("There is no clip \"${name}\" in this scene. ${form}")
+        if s.clip(id) is .Some(other) {
+            let when = if over is .Some(span) { span.end } else { tempo.Time.ZERO }
+            let t = c.start.add(when).sub(other.start).clamp(tempo.Time.ZERO, other.duration)
+            to = point_of(other, t)
+            to.y -= chest_of(other, frame_of(p, s), t)
+        }
+    }
+    for (key, x) in [("lightTargetX", to.x), ("lightTargetY", to.y), ("lightTargetZ", to.z)] {
+        let set = setting_for(c, key) ?? continue
+        put(mut c, set, .Number(animation_round(x)), over)?
+    }
+    count + 1
+}

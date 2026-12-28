@@ -70,7 +70,7 @@ test "what a person set on a text stays, unless the message says over" {
     let c = captioned()
     assert persons(mut c, "cap-1", "params.color")
     assert send(mut c, "style", r##"{"clip":"cap-1","color":"#ff0000"}"##) == "A person set params.color on the clip \"cap-1\". Send the same with \"over\":true to change it anyway."
-    assert send(mut c, "style", r##"{"color":"#ff0000"}"##) == r#"ok {"texts":3,"kept":["cap-1 params.color"]}"#
+    assert send(mut c, "style", r##"{"color":"#ff0000"}"##) == r#"ok {"texts":3,"left":["cap-1 params.color"]}"#
     assert setting(c.project, "cap-1", "color") == "null" && setting(c.project, "cap-2", "color") == "\"#ff0000\""
     assert send(mut c, "style", r##"{"clip":"cap-1","color":"#ff0000","over":true}"##) == r#"ok {"texts":1}"#
     assert setting(c.project, "cap-1", "color") == "\"#ff0000\""

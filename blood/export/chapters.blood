@@ -37,7 +37,7 @@ priv fn chapter_lines(s: project.Scene, part: Part, opening: str) -> Option<Line
     let any = false
     for c in all {
         if c.at >= s.duration() {
-            out.warnings.push("The chapter \"${c.title}\" at ${short_clock(c.at.sub(part.from))} is after the end of the video, and is left out.")
+            out.warnings.push("The chapter \"${c.title}\" at ${short_clock(c.at)} is after the end of the video, and is left out.")
             continue
         }
         if c.at >= part.to { continue }
