@@ -52,7 +52,8 @@ function quickStep(...event) {
 	const next = stepAlone(...event);
 	if (!next) return;
 	next.pointerFocus = frame.pointerFocus;
-	redraw(next);
+	// While it scrolls, nearly everything moves: looking for what stayed is wasted there.
+	redraw(next, event[0] === EV.scroll);
 	clearTimeout(timer);
 	cancelAnimationFrame(animation);
 	if (needsHost(next, frame) || performance.now() - time > LONGEST) {

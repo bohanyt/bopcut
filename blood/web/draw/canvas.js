@@ -49,15 +49,19 @@ export function openCanvas(canvases) {
 		/**
 		 * `lists` has the items for each canvas; null leaves that canvas as it is. Answers how
 		 * many pictures had no pixels, the levels of the first canvas, the places of it that
-		 * were drawn again (null for all of it) and how much of it that is, from 0 to 1.
+		 * were drawn again (null for all of it) and how much of it that is, from 0 to 1. With
+		 * `whole`, what stayed is not looked for.
 		 */
-		draw(frame, lists, width, height, scale) {
+		draw(frame, lists, width, height, scale, whole = false) {
 			const made = { missing: 0, levels: 0, share: 1, places: null };
 			lists.forEach((items, i) => {
 				const { ink, drawShapes, changes } = layers[i];
 				if (!items) return changes.forget();
 				const size = [ink.canvas.width, ink.canvas.height];
-				const places = changes.places(frame, items, scale, size, pictures.changes);
+				if (whole) changes.forget();
+				const places = whole
+					? null
+					: changes.places(frame, items, scale, size, pictures.changes);
 				if (!places) {
 					clear(ink, size);
 					const count = paint(ink, drawShapes, frame, items, width, height, scale);

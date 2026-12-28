@@ -155,6 +155,12 @@ The page wins for everything that is text and controls: it is less code on both 
 
 What the page way costs: its looks are a style sheet (`web/chrome.css`), fed by `Theme.vars`, so a colour is in the theme but a distance can be in two places; and a test in Blood can't see where the page put a button.
 
+Since then the page is the usual way, and the way back and the row at the bottom are its too. `?chrome=boxes` (`CHROME_WAY=boxes` in the checks) still asks for the boxes, and the tests of Blood press them: about 90 lines in 15 test files have to say what the page says (`News.Press`) before the boxes can go.
+
+Texts inside the timeline (names of clips and tracks, times of the ruler) stay on the canvas: an element of the page can't lie between the things drawn there, over a clip and under the playhead. The browser still shapes them, and the page measures and cuts them whole.
+
+The numbers of two runs can't be compared: GitHub's machines differ by a factor of two. Both ways are measured in one run.
+
 ## Steps: several writers on one project
 
 A person's tab, a second tab and an agent are writers. Each sends steps to one `Log`, which puts them in an order; each follows that order with a `Client`. No network and no files here: the log takes and gives text.

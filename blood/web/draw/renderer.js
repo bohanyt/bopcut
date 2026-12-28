@@ -32,8 +32,11 @@ export const stats = {
 };
 let machine = null;
 let drawAgain = () => {};
-/** Draws a frame that did not come through the host, at the size of the last one. */
-export const redraw = (frame) => drawAgain(frame);
+/**
+ * Draws a frame that did not come through the host, at the size of the last one. `whole` when
+ * it is known that most of it changed.
+ */
+export const redraw = (frame, whole = false) => drawAgain(frame, whole);
 /** For the checks: takes the graphics card away. */
 export const loseGraphics = () => machine?.lose?.();
 let wholeNext = () => {};
@@ -73,9 +76,9 @@ export async function renderer() {
 	}
 
 	/** Returns false: the host never has to draw a frame again by itself. */
-	function draw(frame, width, height, scale) {
+	function draw(frame, width, height, scale, whole = false) {
 		if (!machine || !(width > 0 && height > 0)) return false;
-		drawAgain = (next) => draw(next, width, height, scale);
+		drawAgain = (next, whole) => draw(next, width, height, scale, whole);
 		if (last.same(frame, width, height, scale, pictures.changes)) {
 			stats.skipped++;
 			return false;
@@ -87,7 +90,7 @@ export async function renderer() {
 			: "hidden";
 		const lists = [base, overlay.length ? overlay : null];
 		if (machine.takesItems) {
-			const made = machine.draw(frame, lists, width, height, scale);
+			const made = machine.draw(frame, lists, width, height, scale, whole);
 			stats.missing = made.missing;
 			stats.levels = made.levels;
 			stats.share = made.share;
