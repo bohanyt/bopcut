@@ -94,13 +94,18 @@ priv const MOST_FILES: u64 = 6
 priv fn moment_parts(mut sheet: Sheet, ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) {
     let all = moments_of(p)
     let files = recordings(ask, s, ids)
+    let goals: Vec<Goal> = [g.clone() for g in goals_of(p) if g.scene == s.id || p.scene(g.scene).is_none()]
+    for g in goals { goal_part(mut sheet, p, g) }
     if files.is_empty() && all.is_empty() {
+        if !goals.is_empty() { return }
         let hint = sheet.say("No long recording yet. Moments are found in a video or sound of 30 seconds or more.", "Belum ada rekaman panjang. Momen dicari di video atau suara 30 detik atau lebih.")
         sheet.text("none", hint, "quiet")
         return
     }
-    let find = sheet.say("Find moments", "Cari momen")
-    sheet.text("find", find, "title")
+    if !files.is_empty() {
+        let find = sheet.say("Find moments", "Cari momen")
+        sheet.text("find", find, "title")
+    }
     let shown = std.num.min(files.len(), MOST_FILES)
     for i in 0..shown { sheet.put("button", "find:${files[i].id}", files[i].name, feature.Values.new()) }
     if files.len() > shown {
@@ -118,9 +123,7 @@ priv fn moment_parts(mut sheet: Sheet, ask: std.json.DocNode, p: project.Project
     let judged: Vec<Moment> = [m.clone() for m in all if !(m.state == .Waiting || m.state == .Kept)]
     if judged.is_empty() { return }
     let label = sheet.say("Judged already", "Sudah dinilai")
-    let v = feature.Values.new()
-    v.text("side", "${judged.len()}")
-    sheet.put("more", "judged", label, move v)
+    sheet.put("more", "judged", "$label · ${judged.len()}", feature.Values.new())
     for m in judged {
         let state = match m.state { .Rejected => sheet.say("turned down", "ditolak"), .Taken => sheet.say("made into a cut", "sudah jadi potongan"), _ => sheet.say("on the timeline", "sudah di timeline") }
         sheet.text("was:${m.id}", "${m.title}, $state", "quiet")
@@ -129,17 +132,48 @@ priv fn moment_parts(mut sheet: Sheet, ask: std.json.DocNode, p: project.Project
     sheet.put("end", "judgedEnd", "", feature.Values.new())
 }
 
+/// Footage for one place of the timeline: the cards an agent proposed, and folded away those that were turned down.
+priv fn goal_part(mut sheet: Sheet, p: project.Project, g: Goal) {
+    sheet.text("goal:${g.key}", "${clock(g.start)}  ${g.label}", "title")
+    let on = filled_by(p, g)
+    let gone: Vec<Card> = [x.clone() for x in g.cards if x.rejected]
+    for x in g.cards {
+        if x.rejected { continue }
+        let shown = is_shown(on, x)
+        let v = feature.Values.new()
+        let note = if shown { sheet.say(" · on the timeline", " · di timeline") } else if x.to > x.from { " · ${about(x.to - x.from)} s" } else { "" }
+        let play = feature.Values.new()
+        play.text("media", x.media)
+        if x.to > x.from { play.json("parts", "[[${num(x.from)},${num(x.to)}]]") }
+        v.json("play", play.done())
+        sheet.put("more", "card:${x.id}", "${x.title}$note", move v)
+        if !x.why.is_empty() { sheet.text("why:${x.id}", x.why, "quiet") }
+        if !shown {
+            if on.is_some() { sheet.button("pick:${x.id}", "Use this one instead", "Ganti dengan ini") } else { sheet.button("pick:${x.id}", "Put on the timeline", "Taruh di timeline") }
+        }
+        sheet.button("noCard:${x.id}", "Turn down", "Tolak")
+        sheet.put("end", "end:${x.id}", "", feature.Values.new())
+    }
+    if gone.is_empty() { return }
+    let label = sheet.say("Turned down", "Ditolak")
+    sheet.put("more", "gone:${g.key}", "$label · ${gone.len()}", feature.Values.new())
+    for x in gone {
+        sheet.text("was:${x.id}", x.title, "quiet")
+        sheet.button("backCard:${x.id}", "Bring back", "Kembalikan")
+    }
+    sheet.put("end", "goneEnd:${g.key}", "", feature.Values.new())
+}
+
 priv fn rank(m: Moment) -> f64 { m.score + (if m.state == .Kept { 200.0 } else if m.score == 0.0 { 100.0 } else { 0.0 }) }
 
 /// A moment: its title unfolds to why, its ends, and what can be done with it. `play` says what to play for it.
 priv fn moment_part(mut sheet: Sheet, m: Moment) {
     let v = feature.Values.new()
-    v.text("side", "${about(length_of(m.parts))} s")
     let play = feature.Values.new()
     play.text("media", m.media)
     play.json("parts", spans_json(m.parts))
     v.json("play", play.done())
-    sheet.put("more", "m:${m.id}", "${clock(m.whole.from)}  ${m.title}", move v)
+    sheet.put("more", "m:${m.id}", "${clock(m.whole.from)}  ${m.title} · ${about(length_of(m.parts))} s", move v)
     if !m.why.is_empty() { sheet.text("why:${m.id}", m.why, "quiet") }
     sheet.button("take:${m.id}", "Make a tall short", "Jadikan short tegak")
     sheet.button("same:${m.id}", "Make a cut", "Jadikan potongan")
@@ -188,21 +222,38 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     }
     if rest_after(key, "find:") is .Some(media) { return find_pressed(ask, p, s, media)? }
     let at = key.find(":") ?? return .Unknown
-    let v = order_for(key[at + 1..])
+    let what = key[0..at].clone()
+    let id = key[at + 1..].clone()
+    if what == "pick" || what == "noCard" || what == "backCard" { return card_pressed(ask, p, what, id)? }
+    let v = order_for(id)
     pass_on(ask, mut v)
-    match key[0..at] {
+    match what {
         "take" => v.text("size", "9:16"),
         _ => {}
     }
     let doc = sent_on(v.done())?
     let n = doc.root()
-    match key[0..at] {
+    match what {
         "take" | "same" => take(n, p)?,
         "add" => selecting(add(n, p)?),
         "keep" => keep(n, p)?,
         "no" => judge(n, p, .Rejected, "Turn down a moment")?,
         "back" => judge(n, p, .Waiting, "Bring back a moment")?,
         _ => .Unknown,
+    }
+}
+
+/// A button of a card. The page selects the clip that a pick makes.
+priv fn card_pressed(ask: std.json.DocNode, p: project.Project, what: str, id: str) -> feature.Reply fails { No } {
+    let v = feature.Values.new()
+    v.text("card", id)
+    v.flag("person", true)
+    for key in ["media", "scene"] { if feature.has(ask, key) { v.json(key, raw_of(ask, key)) } }
+    let doc = sent_on(v.done())?
+    match what {
+        "pick" => pick(doc.root(), p)?,
+        "noCard" => judge_card(doc.root(), p, true, "Turn down footage")?,
+        _ => judge_card(doc.root(), p, false, "Bring back footage")?,
     }
 }
 

@@ -17,13 +17,15 @@
 //            message has "folders":true
 //   files    the project's files with a picture, as [{"id","width","height"}]
 //   media    every file of the project as "media": [{"id","name","kind","length","missing","width","height","silent"}],
-//            "missing" for one that is not where it was, or that clips play and nobody brought, "silent" for a video without sound
+//            "missing" for one that is not where it was, or that clips play and nobody brought, "silent" for a video without sound,
+//            "light" for a small copy whose full version is not there yet, "words" true or false for one that can have some
 //   versions the earlier versions of the project, as [{"id","at","kind","label","seconds","clips","draft"}]
 //   version  the text of the earlier version whose id is in "version", after the first line of the
 //            call; or of two, in "from" and "to", as {"from":…,"to":…}. Those fields are taken out
 //   found    what the sources of sounds have by the name in "query" (sounds.js), for a "kind" ("effect" or
 //            "music") and in "sources": {"results":[{"source","ref","name","tags","seconds","by","page",
-//            "preview","licence","licenceUrl"}],"errors":[{"source","why"}]}
+//            "preview","licence","licenceUrl"}],"errors":[{"source","why"}]}. For media.search the videos a site has
+//            (links.js): {"results":[{"ref","name","seconds","by","page","views","over","preview"}],"running":1}
 //   fetched  the sound that "source" and "ref" name, brought into the project's files:
 //            {"id","name","length","credit":{"licence","licenceUrl","by","title","page"}}
 //   places   where the files of the clips in "clips" belong beside each other, by what they heard:
@@ -32,6 +34,9 @@
 //   heard    {"take-1":[[0,60]]}: the seconds that were listened to, of the files not heard as a whole
 //   look     the files that "of" names, drawn on one sheet the agent gets as a picture (look.js): {"shown":[{"number",
 //            "name","width","height","at","ground","drawn"}],"skipped":[{"name","why"}]}
+//   loud     how loud the files are that "media", "clip" or "clips" name, or all that sound in the scene for moments.tighten:
+//            {"take-1":{"step":0.5,"levels":[-41,-38],"quiet":[[12.3,14.1]]}} (hear.js, web/sound/loud.js). It is measured
+//            when it is asked for the first time, but for "press" and "typed", which get what is known
 //   spoken   the words of every file that has some, as "words": {"take-1":[["so",0.5,0.8]]}
 //
 // The server puts them into the first line of the call (agents.js), so they are part of the call the
@@ -42,7 +47,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look"];
+export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud"];
 
 /** The lines of one file, as `[[message, things]]`. */
 export function wantsOf(text, where = "wants.txt") {

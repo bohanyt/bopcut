@@ -460,7 +460,7 @@ priv fn search(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
     let hits: Vec<(u64, u64)> = []
     for x in hits_of(tokens, query) { if r.words[x.0].from < part.to && r.words[x.1].to > part.from { hits.push((x.0, x.1)) } }
     let near: Vec<(u64, u64)> = []
-    for x in similar_to(tokens, query) {
+    for x in similar_to(tokens, query, asked) {
         if hits.any({ y => y.0 <= x.0 && x.0 <= y.1 }) { continue }
         if r.words[x.0].from < part.to && r.words[x.1].to > part.from { near.push((x.0, x.1)) }
     }
@@ -482,5 +482,9 @@ priv fn search(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
 priv fn hit_line(words: Vec<Said>, first: u64, last: u64) -> str {
     let before = if first > 0 { text_of(words, if first > 5 { first - 5 } else { 0 }, first - 1, 5) } else { "" }
     let after = if last + 1 < words.len() { text_of(words, last + 1, std.num.min(last + 5, words.len() - 1), 5) } else { "" }
-    "${num(words[first].from)}-${num(words[last].to)} $before [${text_of(words, first, last, 12)}] $after".trim()
+    let parts: Vec<str> = ["${num(words[first].from)}-${num(words[last].to)}"]
+    if !before.is_empty() { parts.push(before) }
+    parts.push("[${text_of(words, first, last, 12)}]")
+    if !after.is_empty() { parts.push(after) }
+    std.text.join(parts, " ")
 }

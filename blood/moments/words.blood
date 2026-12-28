@@ -95,6 +95,9 @@ priv fn letters_of(word: str) -> Vec<str> {
     out
 }
 
+/// The letters of a word or of several, one after another. In what way somebody writes it still counts.
+priv fn plain_of(text: str) -> str { std.text.join(letters_of(text), "") }
+
 /// A word as it is compared: "wkwkwkwk" is "wkwk", and the ways to write one spoken word are one.
 priv fn fold(word: str) -> str {
     let letters = letters_of(word)
@@ -135,14 +138,14 @@ priv fn one_way(word: str) -> str {
 }
 
 /// Each word by itself, as it is compared, with the word of the list it is part of: a list may hold several in one.
-priv struct Token { fold: str, word: u64 }
+priv struct Token { fold: str, plain: str, word: u64 }
 
 priv fn tokens_of(words: Vec<Said>) -> Vec<Token> {
     let out: Vec<Token> = []
     for i in 0..words.len() {
         for part in std.text.split_whitespace(words[i].text) {
             let one = fold(part)
-            if !one.is_empty() { out.push(Token { fold: one, word: i }) }
+            if !one.is_empty() { out.push(Token { fold: one, plain: plain_of(part), word: i }) }
         }
     }
     out
@@ -169,17 +172,23 @@ priv fn hits_of(tokens: Vec<Token>, query: Vec<str>) -> Vec<(u64, u64)> {
 }
 
 /// What only looks alike: the same letters with other spaces ("ma bar" and "mabar"), or one letter off in a long word.
-priv fn similar_to(tokens: Vec<Token>, query: Vec<str>) -> Vec<(u64, u64)> {
+/// `asked` is the query as it was written: a piece of a word is no word, so "hel" and "lo" are "hello", though "lo" by
+/// itself is a way to write "lu".
+priv fn similar_to(tokens: Vec<Token>, query: Vec<str>, asked: str) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     let whole = std.text.join(query, "")
-    if whole.len() < 5 { return out }
+    let letters = plain_of(asked)
+    let most = std.num.max(whole.len(), letters.len())
+    if most < 4 { return out }
     for i in 0..tokens.len() {
         let joined = ""
+        let plain = ""
         for k in 0..query.len() + 2 {
-            if i + k >= tokens.len() || joined.len() > whole.len() + 1 { break }
+            if i + k >= tokens.len() || std.num.min(joined.len(), plain.len()) > most + 1 { break }
             joined = "${joined}${tokens[i + k].fold}"
-            let alone = k == 0 && query.len() == 1
-            if joined == whole || (alone && is_one_off(joined, whole)) {
+            plain = "${plain}${tokens[i + k].plain}"
+            let alone = k == 0 && query.len() == 1 && whole.len() >= 5
+            if joined == whole || plain_of(plain) == letters || (alone && is_one_off(joined, whole)) {
                 out.push((tokens[i].word, tokens[i + k].word))
                 break
             }

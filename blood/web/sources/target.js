@@ -1,0 +1,46 @@
+// Where an export writes: the file a person chose, a stream, or the memory. Whatever goes wrong, no half file is left.
+
+/** `file`: the handle of a file. `writable`: a stream that takes `{ type: "write", position, data }`. Neither: memory. */
+export async function openTarget({ file = null, writable = null } = {}) {
+	// A file that is empty now was made for this export: it goes again when the export does not end well.
+	const isNew = file ? (await file.getFile()).size === 0 : false;
+	const thrownAway = async () => {
+		if (isNew) await file.remove?.().catch(() => {});
+	};
+	const stream = file
+		? await file.createWritable().catch(async (e) => {
+				await thrownAway();
+				throw e;
+			})
+		: writable;
+	const writer = stream?.getWriter ? stream.getWriter() : null;
+	const parts = [];
+	return {
+		isMemory: !stream,
+		/** The bytes so far. */
+		size: 0,
+		async write(position, data) {
+			this.size = Math.max(this.size, position + data.byteLength);
+			if (!stream) return void parts.push([position, data.slice()]);
+			const chunk = { type: "write", position, data };
+			await (writer ? writer.write(chunk) : stream.write(chunk));
+		},
+		/** The export is whole: the file is closed. What was kept in memory comes back, else null. */
+		async close() {
+			if (stream) {
+				await (writer ? writer.close() : stream.close?.());
+				return null;
+			}
+			const bytes = new Uint8Array(this.size);
+			for (const [position, data] of parts) bytes.set(data, position);
+			return bytes;
+		},
+		/** The export did not end well: the stream is given up, never closed. */
+		async giveUp(reason) {
+			parts.length = 0;
+			if (writer) await writer.abort(reason).catch(() => {});
+			else await stream?.abort?.(reason)?.catch?.(() => {});
+			await thrownAway();
+		},
+	};
+}

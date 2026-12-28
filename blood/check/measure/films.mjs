@@ -196,6 +196,37 @@ export const shaken = {
 	"nothing but grey and noise": { count: 20, isPlain: true, at: () => ({ x: 0, y: 0, turn: 0, size: 1 }), scene: () => () => 60, noise: 2 },
 };
 
+/** Goes from 0 to 1 between two pictures, slowly at both ends. */
+const eased = (i, from, to) => {
+	const t = Math.max(0, Math.min(1, (i - from) / (to - from)));
+	return t * t * (3 - 2 * t);
+};
+const still = () => ({ x: 0, y: 0, turn: 0, size: 1 });
+/** A way that was wanted, and hands on it. */
+const onto = (way, hand) => ({ x: way.x + hand.x, y: way.y + hand.y, turn: way.turn + hand.turn, size: way.size * hand.size });
+
+/** Films to be kept steady: `wanted(i)` is the way the person meant to go, `at(i)` the way it went. It `turns` where that way itself gets faster and slower. */
+export const steadied = {
+	"held by hand": { count: 180, wanted: still, at: (i) => held(i) },
+	walking: {
+		count: 180,
+		wanted: (i) => ({ x: 0, y: 0, turn: 0, size: 1 + i / 900 }),
+		at: (i) => {
+			// Two steps a second: down with each, aside and leaning with every other one.
+			const step = (Math.PI * 2 * i) / 15;
+			return onto({ x: 0, y: 0, turn: 0, size: 1 + i / 900 }, onto(held(i, 0.6), { x: 13 * Math.sin(step / 2), y: 9 * Math.cos(step) + 3 * Math.cos(2 * step + 1), turn: 0.8 * Math.sin(step / 2 + 0.4), size: 1 }));
+		},
+	},
+	"a swing of 800 points in 2.5 seconds": {
+		count: 210,
+		turns: true,
+		wanted: (i) => ({ ...still(), x: 400 - 800 * eased(i, 65, 140) }),
+		at: (i) => onto({ ...still(), x: 400 - 800 * eased(i, 65, 140) }, held(i)),
+	},
+	"a camera that stands still": { count: 90, wanted: still, at: still },
+};
+for (const film of Object.values(steadied)) Object.assign(film, { scene: (i, at) => seenFrom(wall, at), noise: 4 });
+
 /** How a picture with the world at `b` moved since the one with it at `a`, about its middle, in points, degrees and times. */
 export function between(a, b) {
 	const size = b.size / a.size;
