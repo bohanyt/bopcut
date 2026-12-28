@@ -78,11 +78,9 @@ priv fn play_at(s: project.Scene, how: How, mut w: Work, i: u64, new: Option<pro
     w.pieces[i].duration = length
     w.pieces[i].trim_end = (if all is .Some(most) { most.sub(played) } else { w.pieces[i].trim_end.add(end).sub(played) }).max(tempo.Time.ZERO)
     w.pieces[i].touched = true
+    let slides = slides_on(s, w, i)
     change(s, mut w, i) { mut c =>
-        for a in mut c.animations {
-            let channels = std.mem.replace(mut a.channels, .Json(""))
-            a.channels = change_channels(move channels) { move channel => respace(move channel, was, now, from) }
-        }
+        change_own_keys(mut c, slides) { move channel => respace(move channel, was, now, from) }
         c.retime = new.clone()
     }
 }

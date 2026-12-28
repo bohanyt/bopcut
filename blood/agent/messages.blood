@@ -581,7 +581,8 @@ priv fn transform(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     let part = part_for(ask, p, s, c, fill)?
     if part is .Some(half) {
         if ["x", "y", "scale", "turn"].any({ key => feature.has(ask, key) }) { return feature.refuses("\"fill\" says where the clip is and how large. Leave \"x\", \"y\", \"scale\" and \"turn\" out.") }
-        let made = place.cover_part(c, file_size(ask)?, s.canvas ?? p.settings.canvas, half, (0.5, 0.5)) catch { why => return feature.refuses(why.why) }
+        let size = file_size(ask)?
+        let made = place.cover_part(c, size, s.canvas ?? p.settings.canvas, half, (0.5, 0.5)) catch { why => return feature.refuses(why.why) }
         let new = made.clip.clone()
         if feature.number(ask, "opacity")? is .Some(opacity) { new.params.set("opacity", .Number(opacity.clamp(0.0, 1.0))) }
         let v = feature.Values.new()

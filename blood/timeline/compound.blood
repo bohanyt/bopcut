@@ -244,6 +244,8 @@ pub fn open_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
             w.pieces[k].placed = false
         }
     }
+    let first: Option<str> = if first_seen(inner, v, camera, window.from) is .Some(k) { if now.get_view(v.pieces[k].id) is .Some(names) { .Some(names[0].clone()) } else { .None } } else { .None }
+    pass_cuts_on(s, mut w, clip, first)
     let edits = finish(s, how, mut ids, move w)?
     edits.append_move(notes_out(s, inner, mut ids, c, window))
     if p.shown_by(shown).len() == 1 {
@@ -252,6 +254,41 @@ pub fn open_compound(p: project.Project, scene: str, how: How, mut ids: Ids, cli
         edits.push(remove_scene_edit(shown))
     }
     edits
+}
+
+/// The clip of the inner scene that is seen at `at`: on the camera's track, or on the main one before those above it.
+priv fn first_seen(inner: project.Scene, v: Work, camera: Option<str>, at: tempo.Time) -> Option<u64> {
+    let rows: Vec<u64> = []
+    if camera is .Some(id) { if v.rows.find_index({ r => r.id == id }) is .Some(r) { rows.push(r) } } else {
+        rows.push(main_row(v))
+        for n in 0..v.order.len() {
+            let r = v.order[v.order.len() - 1 - n]
+            if r != main_row(v) && v.rows[r].layer != .Audio { rows.push(r) }
+        }
+    }
+    for r in rows {
+        for k in on_row(v, r) {
+            if v.pieces[k].gone || k >= v.old || v.pieces[k].start > at || end_of(v.pieces[k]) <= at { continue }
+            if old_clip(inner, v, k).links.transition_of.is_none() && is_seen(inner, v, k) { return .Some(k) }
+        }
+    }
+    .None
+}
+
+/// The transitions at the cuts of a compound clip that comes apart. One into it leads into `first`, the clip that shows
+/// then, or goes when there is none. One out of it goes on showing what it did, and names no clip before any more.
+priv fn pass_cuts_on(s: project.Scene, mut w: Work, clip: str, first: Option<str>) {
+    for i in 0..w.old {
+        let links = old_clip(s, w, i).links.clone()
+        let into = links.transition_of == .Some(clip.clone())
+        if w.pieces[i].gone || !(into || links.transition_from == .Some(clip.clone())) { continue }
+        w.pieces[i].touched = true
+        if into && first.is_none() {
+            w.pieces[i].gone = true
+            continue
+        }
+        change(s, mut w, i) { mut c => if into { c.links.transition_of = first.clone() } else { c.links.transition_from = .None } }
+    }
 }
 
 priv struct Switches { muted: bool, hidden: bool, fx: Option<project.Params> }

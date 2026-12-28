@@ -1,0 +1,187 @@
+/// A slide moves two clips: the part that goes out and the clip that comes in. Its keys on that clip belong to the
+/// transition. They stay at the start of the clip while its other keys stay on their pictures.
+namespace timeline
+
+/// The slide of a part into its clip, in one setting: its two keys on the clip, and how long it takes.
+priv struct Slide { path: str, first: str, last: str, length: tempo.Time }
+
+/// A person's key that comes to the moment of a slide's key goes this far outside the slide.
+priv const BESIDE: tempo.Time = tempo.Time { ticks: 2 }
+
+priv fn is_slide(a: project.Animation, length: tempo.Time) -> bool {
+    if a.path != "transform.positionX" && a.path != "transform.positionY" { return false }
+    let .One(channel) = a.channels else { return false }
+    channel.keys.len() == 2 && channel.keys[0].time == tempo.Time.ZERO && channel.keys[1].time == length
+}
+
+/// How long the part of a transition fades or slides: to its last key. It can be cut shorter than that.
+priv fn move_length(part: project.Clip) -> tempo.Time {
+    let last = tempo.Time.ZERO
+    for a in part.animations { a.each_channel { channel => for k in channel.keys { last = last.max(k.time) } } }
+    if last == tempo.Time.ZERO { part.duration } else { last }
+}
+
+/// The keys of the clip `into` that slide it in with `part`.
+priv fn slides_into(part: project.Clip, into: project.Clip) -> Vec<Slide> {
+    let length = move_length(part)
+    let out: Vec<Slide> = []
+    for a in part.animations {
+        if !is_slide(a, length) { continue }
+        for b in into.animations {
+            if b.path != a.path { continue }
+            let .One(channel) = b.channels else { continue }
+            let first = channel.keys.find_index({ k => k.time == tempo.Time.ZERO }) ?? continue
+            let last = channel.keys.find_index({ k => k.time == length }) ?? continue
+            out.push(Slide { path: a.path.clone(), first: channel.keys[first].id.clone(), last: channel.keys[last].id.clone(), length })
+        }
+    }
+    out
+}
+
+/// The slides into the piece, from all parts that lead to it.
+priv fn slides_on(s: project.Scene, w: Work, i: u64) -> Vec<Slide> {
+    let out: Vec<Slide> = []
+    if i >= w.old { return out }
+    let id = w.pieces[i].id
+    for j in 0..w.old {
+        let part = old_clip(s, w, j)
+        if part.links.transition_of is .Some(into) && into == id { out.append_move(slides_into(part, old_clip(s, w, i))) }
+    }
+    out
+}
+
+/// Whether nobody changed the slide: the clip comes as far as the part goes, with no other key on the way.
+priv fn is_untouched(x: Slide, part: project.Clip, into: project.Clip) -> bool {
+    let far = way_of(part, x.path, 0, 1) ?? return false
+    for a in into.animations {
+        if a.path != x.path { continue }
+        let .One(channel) = a.channels else { return false }
+        let first = channel.keys.find_index({ k => k.id == x.first }) ?? return false
+        let last = channel.keys.find_index({ k => k.id == x.last }) ?? return false
+        if channel.keys.any({ k => k.time > channel.keys[first].time && k.time < channel.keys[last].time }) { return false }
+        let came = way_of(into, x.path, first, last) ?? return false
+        return std.f64.abs(came - far) < 1.0
+    }
+    false
+}
+
+/// Whether the clip still has the keys of the slide, and no other one before `end`.
+priv fn has_free_way(x: Slide, c: project.Clip, end: tempo.Time) -> bool {
+    for a in c.animations {
+        if a.path != x.path { continue }
+        let .One(channel) = a.channels else { return false }
+        if !channel.keys.any({ k => k.id == x.first }) || !channel.keys.any({ k => k.id == x.last }) { return false }
+        return !channel.keys.any({ k => k.id != x.first && k.id != x.last && k.time > tempo.Time.ZERO && k.time < end })
+    }
+    false
+}
+
+/// How much more the setting is at the key `to` than at the key `from`.
+priv fn way_of(c: project.Clip, path: str, from: u64, to: u64) -> Option<f64> {
+    for a in c.animations {
+        if a.path != path { continue }
+        let .One(channel) = a.channels else { return .None }
+        let .Number(x) = channel.keys[from].value else { return .None }
+        let .Number(y) = channel.keys[to].value else { return .None }
+        return .Some(y - x)
+    }
+    .None
+}
+
+/// Changes all keys of the clip but those of the slides into it.
+priv fn change_own_keys(mut c: project.Clip, slides: Vec<Slide>, f: (move project.Channel) -> project.Channel) {
+    for a in mut c.animations {
+        let path = a.path.clone()
+        let channels = std.mem.replace(mut a.channels, .Json(""))
+        a.channels = change_channels(move channels) { move channel =>
+            let was = channel.keys.clone()
+            let new = f(move channel)
+            for x in slides {
+                if x.path != path { continue }
+                for old in was {
+                    if old.id != x.first && old.id != x.last { continue }
+                    for k in 0..new.keys.len() { if new.keys[k].id == old.id { new.keys[k] = old.clone() } }
+                }
+                step_aside(mut new, x)
+            }
+            new
+        }
+    }
+}
+
+/// Keys at the very moment of one of the slide's go outside of it, so that the slide doesn't bend and none is lost.
+priv fn step_aside(mut channel: project.Channel, x: Slide) {
+    for key in mut channel.keys {
+        if key.id == x.first || key.id == x.last { continue }
+        if key.time == tempo.Time.ZERO { key.time = BESIDE.neg() } else if key.time == x.length { key.time = x.length.add(BESIDE) }
+    }
+    channel.keys.sort_by({ a, b => a.time.cmp(b.time) })
+}
+
+/// The part `i` of the transition into the clip `j` has only `now` left of its `long`. What goes all the way in that
+/// time still does so: a slide with the piece `into` that it brings, and with it all the part does, or with `all` a
+/// fade alone too. A slide that a person changed stays as it is, and so does one into a locked clip.
+priv fn quicken(s: project.Scene, mut w: Work, i: u64, j: u64, into: u64, now: tempo.Time, all: bool) {
+    let part = old_clip(s, w, i).to_owned()
+    let long = move_length(part)
+    if now >= long { return }
+    let shown = clip_of(s, w, into).to_owned()
+    let slides = slides_into(part, old_clip(s, w, j))
+    slides.retain({ x => is_untouched(x, part, old_clip(s, w, j)) && has_free_way(x, shown, now) })
+    if !all && slides.is_empty() { return }
+    change(s, mut w, i) { mut c =>
+        for a in mut c.animations {
+            if is_slide(a, long) && !slides.any({ x => x.path == a.path }) { continue }
+            let channels = std.mem.replace(mut a.channels, .Json(""))
+            a.channels = change_channels(move channels) { move channel =>
+                for k in 0..channel.keys.len() { shorten_key(mut channel.keys[k], long, now) }
+                channel
+            }
+        }
+    }
+    if slides.is_empty() || w.pieces[into].locked { return }
+    change(s, mut w, into) { mut c =>
+        for a in mut c.animations {
+            for x in slides {
+                if x.path != a.path { continue }
+                let .One(old) = a.channels else { continue }
+                let new = old.clone()
+                for key in mut new.keys { if key.id == x.first || key.id == x.last { shorten_key(mut key, long, now) } }
+                step_aside(mut new, Slide { length: now, ..x.clone() })
+                a.channels = .One(new)
+            }
+        }
+    }
+}
+
+/// A key of a way that took `was` and takes `now`: the last one comes earlier, and the curves get as much shorter.
+priv fn shorten_key(mut key: project.Keyframe, was: tempo.Time, now: tempo.Time) {
+    let share = now.ticks.to_f64() / was.ticks.to_f64()
+    if key.time == was {
+        key.time = now
+        if key.left is .Some(h) { key.left = .Some(project.Handle { dt: tempo.Time.nearest(h.dt.ticks.to_f64() * share), dv: h.dv }) }
+    } else if key.time == tempo.Time.ZERO {
+        if key.right is .Some(h) { key.right = .Some(project.Handle { dt: tempo.Time.nearest(h.dt.ticks.to_f64() * share), dv: h.dv }) }
+    }
+}
+
+/// The part of a transition goes. A slide also moved the clip after the cut: that stops, and the other keys stay.
+priv fn end_cut(s: project.Scene, mut w: Work, i: u64, into: Vec<u64>) {
+    w.pieces[i].gone = true
+    if into.is_empty() || w.pieces[into[0]].locked { return }
+    let part = old_clip(s, w, i).to_owned()
+    let id = part.links.transition_of.clone() ?? return
+    let j = find_piece(s, w, id) ?? return
+    let slides = slides_into(part, old_clip(s, w, j))
+    if slides.is_empty() { return }
+    change(s, mut w, into[0]) { mut c =>
+        for a in mut c.animations {
+            if !slides.any({ x => x.path == a.path }) { continue }
+            let .One(old) = a.channels else { continue }
+            let new = old.clone()
+            new.keys.retain({ k => !slides.any({ x => x.path == a.path && (x.first == k.id || x.last == k.id) }) })
+            a.channels = .One(new)
+        }
+        c.animations.retain({ a => !(slides.any({ x => x.path == a.path }) && a.channels is .One(channel) && channel.keys.is_empty() && channel.rule.is_none() && channel.follow.is_none()) })
+    }
+}
