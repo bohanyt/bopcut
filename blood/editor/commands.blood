@@ -28,7 +28,7 @@ pub enum Command {
     ShowAll
     /// From the menus of the header.
     Style { kind: shell.Kind }
-    Shortcuts, OtherLanguage, NewProject, OpenFile, SaveFile, Projects, Versions, SmallCopies, Rules, Export
+    Shortcuts, OtherLanguage, NewProject, OpenFile, SaveFile, Projects, Versions, SmallCopies, Rules, Storage, Export
     /// How sharp the preview is, and the picture under the playhead as a file.
     Quality { of: Sharpness }
     SaveFrame
@@ -247,6 +247,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Versions => s.ask_page("versions")
         .SmallCopies => s.ask_page("small")
         .Rules => s.ask_page("rules")
+        .Storage => s.ask_page("storage")
         .Quality { of } => { s.quality = of; s.ask_page("quality ${of.key()}") }
         .SaveFrame => s.ask_page("frame")
         .Record => {

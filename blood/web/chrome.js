@@ -16,6 +16,7 @@ import { inStyle } from "./names.js";
 import { panelIn } from "./panel.js";
 import { showHandles } from "./handles.js";
 import { rulesDialog } from "./rules.js";
+import { storageDialog } from "./storage.js";
 import { smallCard } from "./small.js";
 import { versionsDialog } from "./versions.js";
 import { lookInFolders } from "./folders.js";
@@ -102,7 +103,7 @@ export function showPageChrome(surface, player, recordKey) {
 	tileMenus(inBin);
 	const showNews = newsIn(news);
 	const handles = showHandles(surface, player);
-	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions: versionsDialog(surface), rules: rulesDialog(surface), small: smallCard(surface), record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name) });
+	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions: versionsDialog(surface), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), record: () => recordKey(), frame: () => player.saveFrame(), quality: (name) => (player.quality = name) });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);
@@ -220,7 +221,7 @@ export function showPageChrome(surface, player, recordKey) {
 /** Every text the page laid out, for the checks: `{ text, x, y, w, h, page }` like a text of a frame. */
 export function pageTexts() {
 	const found = document.querySelectorAll(
-		":is(.room, #bar, #path, #menu, #dialog, #keys, #projects, #export, #rules, #small) :is(.label, .text, .side, .mark, .name, h2), #note",
+		":is(.room, #bar, #path, #menu, #dialog, #keys, #projects, #export, #rules, #storage, #small) :is(.label, .text, .side, .mark, .name, h2), #note",
 	);
 	return [...found]
 		.filter((element) => element.textContent && element.getClientRects().length)

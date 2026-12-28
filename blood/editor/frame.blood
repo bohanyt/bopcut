@@ -200,6 +200,7 @@ fn Editor.gear_items(s: Editor) -> Vec<Item> {
         out.push(Item { key: "style ${kind.key()}", label: kind.name(), side: if kind == s.settings.kind { "now" } else { "" }, does: .Style { kind } })
     }
     out.push(Item { key: "rules", label: s.t("Rules for the AI"), does: .Rules })
+    out.push(Item { key: "storage", label: s.t("Storage"), does: .Storage })
     out.push(Item { key: "shortcuts", label: s.t("Keyboard shortcuts"), does: .Shortcuts })
     out
 }

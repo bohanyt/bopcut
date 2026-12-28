@@ -363,7 +363,7 @@ const KINDS = {
 					list.replaceChildren(
 						...part.items.map((item) => {
 							const option = make("option", { value: item.key, textContent: item.label });
-							if (font) option.style.fontFamily = `"${item.label}", system-ui`;
+							if (font) option.style.fontFamily = `${JSON.stringify(item.label)}, system-ui`;
 							return option;
 						}),
 						make("option", { value: "", textContent: "–", hidden: true }),
@@ -373,7 +373,7 @@ const KINDS = {
 				const at = part.items.findIndex((item) => item.key === part.side);
 				const used = at < 0 ? part.items.length : at;
 				if (list.selectedIndex !== used) list.selectedIndex = used;
-				if (font) list.style.fontFamily = at < 0 ? "" : `"${part.items[at].label}", system-ui`;
+				if (font) list.style.fontFamily = at < 0 ? "" : `${JSON.stringify(part.items[at].label)}, system-ui`;
 			},
 		};
 	},
