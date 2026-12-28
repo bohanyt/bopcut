@@ -75,7 +75,7 @@ test("the pages: the list, a new project, the files of the page and nothing else
 test("its data and its tools have folders of their own", async (t) => {
 	const root = await tempRoot(t);
 	assert.equal(dataFolder("", { BOPCUT_NEXT_DATA: root }), join(root));
-	assert.match(dataFolder("", { LOCALAPPDATA: "C:\\Users\\x\\AppData\\Local", XDG_DATA_HOME: "/x" }), /bopcut-next$/);
+	assert.match(dataFolder("", { LOCALAPPDATA: "D:\\own\\Local", XDG_DATA_HOME: "/x" }), /bopcut-next$/);
 	const env = { PATH: ["/usr/bin"].join(delimiter) };
 	usePaths(root, env);
 	assert.deepEqual(env.PATH.split(delimiter).slice(0, 2), [join(root, "tools"), "/usr/bin"]);

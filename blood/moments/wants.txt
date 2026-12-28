@@ -11,5 +11,5 @@ panel, tools: media
 footage, pick: media
 press: media, spoken, files, now
 typed: spoken
-# Asked of the server, and here once it has it (README, "How loud a recording is"):
-#   find, sounds, propose, keep, change, take, add, tighten, press, typed: loud
+# How loud the recordings are (README, "How loud a recording is").
+find, sounds, propose, keep, change, take, add, tighten, press, typed: loud

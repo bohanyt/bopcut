@@ -1,4 +1,4 @@
-// Writes a film as an MP4 in the page: the pictures the player draws and the mix of the sounds, through the
+// Writes a film as an MP4 or a WebM in the page: the pictures the player draws and the mix of the sounds, through the
 // encoders of the browser (WebCodecs).
 //
 //   const made = await exportFilm({ width, height, fps, seconds, picture, mix, writable, signal, progress });
@@ -13,34 +13,38 @@
 // made is taken away again; and nothing is handed back from memory. A page that is closed or crashes in the
 // middle never closes the stream either.
 
-import { AudioBufferSource, BufferTarget, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, QUALITY_HIGH, StreamTarget, VideoSample, VideoSampleSource } from "mediabunny";
+import { AudioBufferSource, BufferTarget, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, QUALITY_HIGH, StreamTarget, VideoSample, VideoSampleSource, WebMOutputFormat } from "mediabunny";
+import { openTarget } from "./target.js";
 
-/** The kinds of picture and sound an MP4 is asked for, the one every player reads first. */
-const PICTURES = ["avc", "hevc", "vp9", "av1"];
-const SOUNDS = ["aac", "opus"];
+/** The kinds of picture and sound each file is asked for, the one every player reads first. */
+const FILES = {
+	mp4: { name: "an MP4", format: (settings) => new Mp4OutputFormat(settings), pictures: ["avc", "hevc", "vp9", "av1"], sounds: ["aac", "opus"], type: "video/mp4" },
+	webm: { name: "a WebM", format: () => new WebMOutputFormat(), pictures: ["vp9", "av1", "vp8"], sounds: ["opus"], type: "video/webm" },
+};
 /** A frame every so many seconds can be shown without the ones before it: moving about in the file stays quick. */
 const KEY_EVERY = 2;
 /** The mix may be this many seconds ahead of the pictures, so that neither waits in memory for the other. */
 const SOUND_AHEAD = 30;
-const NAMES = { avc: "H.264", hevc: "H.265", vp9: "VP9", av1: "AV1", aac: "AAC", opus: "Opus" };
+const NAMES = { avc: "H.264", hevc: "H.265", vp8: "VP8", vp9: "VP9", av1: "AV1", aac: "AAC", opus: "Opus" };
 
 const stopped = (signal) => signal?.reason ?? new DOMException("The export was stopped.", "AbortError");
 
 /**
  * What this browser can write for a film of this size: `{ picture, sound, notes }` with the names of the kinds,
- * or `picture: null` when it cannot make an MP4 at all. `notes` says in plain words what is not as usual.
+ * or `picture: null` when it cannot make such a file at all. `notes` says in plain words what is not as usual.
  */
-export async function exportKinds({ width, height, rate = 48000 } = {}) {
+export async function exportKinds({ as = "mp4", width, height, rate = 48000 } = {}) {
 	const notes = [];
-	const format = new Mp4OutputFormat();
+	const { name, format: made, pictures, sounds } = FILES[as];
+	const format = made();
 	if (typeof VideoEncoder !== "function") return { picture: null, sound: null, notes: ["This browser cannot make a video file: it has no encoders for a page (WebCodecs)."] };
 	const [w, h] = [width + (width % 2), height + (height % 2)];
-	const picture = await getFirstEncodableVideoCodec(PICTURES.filter((kind) => format.getSupportedVideoCodecs().includes(kind)), { width: w, height: h });
-	if (!picture) return { picture: null, sound: null, notes: [`This browser cannot make a video of ${w} by ${h} pixels.`] };
-	if (picture !== "avc") notes.push(`This browser cannot make H.264 at this size, so the picture is ${NAMES[picture]}: some players do not read it.`);
-	const sound = typeof AudioEncoder === "function" ? await getFirstEncodableAudioCodec(SOUNDS.filter((kind) => format.getSupportedAudioCodecs().includes(kind)), { numberOfChannels: 2, sampleRate: rate }) : null;
+	const picture = await getFirstEncodableVideoCodec(pictures.filter((kind) => format.getSupportedVideoCodecs().includes(kind)), { width: w, height: h });
+	if (!picture) return { picture: null, sound: null, notes: [`This browser cannot make ${name} of ${w} by ${h} pixels.`] };
+	if (picture !== pictures[0]) notes.push(`This browser cannot make ${NAMES[pictures[0]]} at this size, so the picture is ${NAMES[picture]}: some players do not read it.`);
+	const sound = typeof AudioEncoder === "function" ? await getFirstEncodableAudioCodec(sounds.filter((kind) => format.getSupportedAudioCodecs().includes(kind)), { numberOfChannels: 2, sampleRate: rate }) : null;
 	if (!sound) notes.push("This browser cannot pack sound into a file: the film would be silent.");
-	else if (sound !== "aac") notes.push(`This browser cannot make AAC, so the sound is ${NAMES[sound]}: some players and phones do not play it.`);
+	else if (sound !== sounds[0]) notes.push(`This browser cannot make ${NAMES[sounds[0]]}, so the sound is ${NAMES[sound]}: some players and phones do not play it.`);
 	return { picture, sound, notes };
 }
 
@@ -48,15 +52,15 @@ export async function exportKinds({ width, height, rate = 48000 } = {}) {
  * Makes the file. Answers `{ bytes, type, size, frames, seconds, picture, sound, times, notes }`: `bytes` is the file
  * when it was kept in memory, else null; `picture` and `sound` are the kinds that were written.
  *
- * `fps` is the number of frames a second, `seconds` the length: the file has `round(seconds * fps)` frames and
+ * `as` is "mp4" or "webm". `fps` is the number of frames a second, `seconds` the length: the file has `round(seconds * fps)` frames and
  * sound as long as those, to the sample. `bitrate` is bits a second for the picture, else a high quality for
  * its size. `signal` stops it (the promise then fails with the signal's reason), `progress(share)` is told how
  * far it is, from 0 to 1.
  */
-export async function exportFilm({ width, height, fps = 30, seconds, picture, mix = null, file = null, writable = null, signal = null, progress = null, bitrate = null, soundBitrate = 192000 } = {}) {
+export async function exportFilm({ as = "mp4", width, height, fps = 30, seconds, picture, mix = null, file = null, writable = null, signal = null, progress = null, bitrate = null, soundBitrate = 192000 } = {}) {
 	if (!(seconds > 0) || !(fps > 0) || !(width > 0) || !(height > 0)) throw Error("An export needs a size, a number of frames a second and a length.");
 	if (signal?.aborted) throw stopped(signal);
-	const kinds = await exportKinds({ width, height, rate: mix?.rate });
+	const kinds = await exportKinds({ as, width, height, rate: mix?.rate });
 	if (!kinds.picture) throw Error(kinds.notes[0]);
 	const notes = [...kinds.notes];
 	const hasSound = !!mix && !!kinds.sound;
@@ -72,12 +76,9 @@ export async function exportFilm({ width, height, fps = 30, seconds, picture, mi
 	const halt = new AbortController();
 	const stop = () => halt.abort(stopped(signal));
 	signal?.addEventListener("abort", stop, { once: true });
-	// A file that is empty now was made for this export: it goes again when the export does not end well.
-	const isNew = file ? (await file.getFile()).size === 0 : false;
-	let written = 0;
-	let writer = null;
-	let real = null;
 	let output = null;
+	/** Where the bytes go when they do not stay in memory: this function decides whether they are kept. */
+	let out = null;
 	let target = null;
 	let sounding = null;
 
@@ -94,23 +95,9 @@ export async function exportFilm({ width, height, fps = 30, seconds, picture, mi
 	const times = { pictures: 0, encoding: 0, sound: 0 };
 	const began = performance.now();
 	try {
-		if (file) writable = await file.createWritable();
-		// The file goes through a stream of this module, so that it is this function that decides whether it is kept.
-		real = writable?.getWriter ? null : writable;
-		writer = writable?.getWriter ? writable.getWriter() : null;
-		const put = (chunk) => (writer ? writer.write(chunk) : real.write(chunk));
-		target = writable
-			? new StreamTarget(
-					new WritableStream({
-						async write(chunk) {
-							written = Math.max(written, chunk.position + chunk.data.byteLength);
-							await put({ type: "write", position: chunk.position, data: chunk.data });
-						},
-					}),
-					{ chunked: true },
-				)
-			: new BufferTarget();
-		output = new Output({ format: new Mp4OutputFormat({ fastStart: writable ? false : "in-memory" }), target });
+		if (file || writable) out = await openTarget({ file, writable });
+		target = out ? new StreamTarget(new WritableStream({ write: ({ position, data }) => out.write(position, data) }), { chunked: true }) : new BufferTarget();
+		output = new Output({ format: FILES[as].format({ fastStart: out ? false : "in-memory" }), target });
 		const pictures = new VideoSampleSource({ codec: kinds.picture, bitrate: bitrate ?? QUALITY_HIGH, keyFrameInterval: KEY_EVERY, latencyMode: "quality" });
 		output.addVideoTrack(pictures, { frameRate: fps });
 		const sounds = hasSound ? new AudioBufferSource({ codec: kinds.sound, bitrate: soundBitrate }) : null;
@@ -171,16 +158,13 @@ export async function exportFilm({ width, height, fps = 30, seconds, picture, mi
 		await output?.cancel().catch(() => {});
 		// The mix may still be at work: who called closes it when this is over. An encoder that hangs is not waited for.
 		await Promise.race([sounding, new Promise((done) => setTimeout(done, 5000))]);
-		if (writer) await writer.abort(failure).catch(() => {});
-		else await real?.abort?.(failure).catch(() => {});
-		if (isNew) await file.remove?.().catch(() => {});
+		await out?.giveUp(failure);
 		throw signal?.aborted ? stopped(signal) : failure;
 	} finally {
 		signal?.removeEventListener("abort", stop);
 	}
-	if (writer) await writer.close();
-	else await real?.close?.();
+	await out?.close();
 	progress?.(1);
-	const bytes = writable ? null : new Uint8Array(target.buffer);
-	return { bytes, type: await output.getMimeType().catch(() => "video/mp4"), size: bytes ? bytes.byteLength : written, frames: total, seconds: total / fps, picture: kinds.picture, sound: hasSound ? kinds.sound : null, times, notes };
+	const bytes = out ? null : new Uint8Array(target.buffer);
+	return { bytes, type: await output.getMimeType().catch(() => FILES[as].type), size: out?.size ?? bytes.byteLength, frames: total, seconds: total / fps, picture: kinds.picture, sound: hasSound ? kinds.sound : null, times, notes };
 }

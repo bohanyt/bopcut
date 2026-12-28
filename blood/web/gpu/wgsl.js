@@ -32,7 +32,7 @@ export const COLOR = /* wgsl */ `
 const LUMA = vec3f(0.2126, 0.7152, 0.0722);
 fn luma(c: vec3f) -> f32 { return dot(c, LUMA); }
 fn to_ycc(c: vec3f) -> vec3f { let y = luma(c); return vec3f(y, (c.b - y) / 1.8556, (c.r - y) / 1.5748); }
-fn from_ycc(k: vec3f) -> vec3f {
+fn lowycc(k: vec3f) -> vec3f {
 	let r = k.x + 1.5748 * k.z;
 	let b = k.x + 1.8556 * k.y;
 	return vec3f(r, (k.x - LUMA.r * r - LUMA.b * b) / LUMA.g, b);
@@ -147,6 +147,10 @@ fn blended(mode: i32, under: vec4f, over: vec4f) -> vec4f {
 ///   v2  the target's size; opacity; blend mode
 ///   v3  the part of A that shows: left, top, width, height, from 0 to 1
 ///   v4  samples a side; 1 when A is not multiplied by its opacity; 1 for soft edges; 1 to show the colour v5
+///   v6  how A is moved before that part of it is taken: cosine and sine of its turn, both by 1 / its size, and the way
+///       it goes across and down. Both 0 when it stays
+///   v7  the whole picture in A, which it turns about and whose shares v6 counts in
+///   v8  what of A there is: past its edges is nothing. v7 and v8 as v3
 const PLACE = /* wgsl */ `
 struct Placed { @builtin(position) at: vec4f, @location(0) local: vec2f }
 @vertex fn placed(@builtin(vertex_index) i: u32) -> Placed {
@@ -155,6 +159,29 @@ struct Placed { @builtin(position) at: vec4f, @location(0) local: vec2f }
 	let turned = vec2f(local.x * P.v[1].x - local.y * P.v[1].y, local.x * P.v[1].y + local.y * P.v[1].x);
 	let at = P.v[0].xy + turned;
 	return Placed(vec4f(at.x / P.v[2].x * 2 - 1, 1 - at.y / P.v[2].y * 2, 0, 1), local);
+}
+/// A between its pixels by the Catmull-Rom curve: a straight line would soften the picture more and less from one frame to
+/// the next, as it moves by parts of a pixel. Each two middle ones of the four across are read as one tap.
+fn read_sharp(uv: vec2f, low: vec2f, high: vec2f) -> vec4f {
+	let size = vec2f(textureDimensions(A));
+	let at = uv * size;
+	let middle = floor(at - 0.5) + 0.5;
+	let t = at - middle;
+	let w0 = t * (-0.5 + t * (1 - 0.5 * t));
+	let w1 = 1 + t * t * (1.5 * t - 2.5);
+	let w2 = t * (0.5 + t * (2 - 1.5 * t));
+	let w3 = t * t * (0.5 * t - 0.5);
+	var places = array<vec2f, 3>(middle - 1, middle + w2 / (w1 + w2), middle + 2);
+	var weights = array<vec2f, 3>(w0, w1 + w2, w3);
+	var sum = vec4f(0);
+	for (var j = 0; j < 3; j++) {
+		for (var i = 0; i < 3; i++) {
+			let place = clamp(vec2f(places[i].x, places[j].y) / size, low, high);
+			sum += textureSampleLevel(A, soft, place, 0) * weights[i].x * weights[j].y;
+		}
+	}
+	let a = clamp(sum.a, 0.0, 1.0);
+	return vec4f(clamp(sum.rgb, vec3f(0), vec3f(a)), a);
 }
 fn layer_color(local: vec2f) -> vec4f {
 	let half = P.v[0].zw;
@@ -167,15 +194,34 @@ fn layer_color(local: vec2f) -> vec4f {
 	let part = P.v[3];
 	let unit = clamp(local * P.v[1].zw / (2 * half) + 0.5, vec2f(0), vec2f(1));
 	let n = i32(P.v[4].x);
-	let reach = part.zw / (2 * half);
-	let inset = min(0.5 / vec2f(textureDimensions(A)), part.zw / 2);
+	var reach = part.zw / (2 * half);
+	var low = part.xy;
+	var size = part.zw;
+	var middle = part.xy + unit * part.zw;
+	let moved = P.v[6];
+	let is_moved = any(moved.xy != vec2f(0));
+	if (is_moved) {
+		// Pixels of the target, about the middle of the whole picture.
+		let about = P.v[7].xy + P.v[7].zw / 2;
+		let d = (middle - about - moved.zw * P.v[7].zw) / reach;
+		let back = vec2f(d.x * moved.x + d.y * moved.y, d.y * moved.x - d.x * moved.y);
+		middle = about + back * reach;
+		low = P.v[8].xy;
+		size = P.v[8].zw;
+		let less = length(moved.xy);
+		let c = clamp(min(middle - low, low + size - middle) / (reach * less) + 0.5, vec2f(0), vec2f(1));
+		cover *= c.x * c.y;
+		reach *= less;
+	}
+	let inset = min(0.5 / vec2f(textureDimensions(A)), size / 2);
 	var sum = vec4f(0);
 	for (var j = 0; j < n; j++) {
 		for (var i = 0; i < n; i++) {
 			let off = (vec2f(f32(i), f32(j)) + 0.5) / f32(n) - 0.5;
 			// Not past the middle of the crop's outermost pixels: what lies outside the crop does not shine in.
-			let uv = clamp(part.xy + unit * part.zw + off * reach, part.xy + inset, part.xy + part.zw - inset);
-			var c = textureSampleLevel(A, soft, uv, 0);
+			let uv = clamp(middle + off * reach, low + inset, low + size - inset);
+			var c = vec4f(0);
+			if (is_moved && n == 1) { c = read_sharp(uv, low + inset, low + size - inset); } else { c = textureSampleLevel(A, soft, uv, 0); }
 			if (P.v[4].y > 0) { c = vec4f(c.rgb * c.a, c.a); }
 			sum += c;
 		}
