@@ -7,8 +7,6 @@ struct HeldNote { id: str, x: f32, from: i64, changed: bool = false, open: bool 
 /// The selected note. Notes go by their `key`, which an old one without an id has as well.
 pub fn Editor.picked_note(s: Editor) -> Option<view project.Note> { s.scene().note(s.noted ?? return .None) }
 
-fn note_field(id: str) -> ui.Id { ui.key("window").child("root").child("details").child("note $id") }
-
 /// The marks lie over the ruler and take the presses there. Each has a line under it as long as its span.
 fn draw_notes(s: Editor, w: f32, mut v: ui.View<Msg>) {
     let th = s.theme
@@ -67,18 +65,22 @@ fn Editor.pick_note(mut s: Editor, id: str) {
     s.noted = .Some(id.clone())
 }
 
-/// Puts a note at the playhead and goes to its text. When there is one already, it is that one.
-fn Editor.add_note(mut s: Editor, mut cmds: ui.Cmds<Msg>) {
-    let there = ""
-    for n in s.scene().notes { if n.time.ticks == s.playhead { there = n.key.clone() } }
-    if there.is_empty() {
-        let edits = timeline.add_note(s.work.project.scenes[s.here], mut s.ids, project.Note { time: time(s.playhead), author: .Some("user") })
-        if !s.run("Add note", move edits) { return }
-        let last = s.scene().notes.len() - 1
-        there = s.scene().notes[last].key.clone()
+/// Puts a note at the playhead and selects it, or takes away the notes that are on that frame. The text
+/// is not asked for: a key that marks moments while the video plays must stay that key.
+fn Editor.add_note(mut s: Editor) {
+    let at = s.on_frame(s.playhead)
+    let there = s.scene().notes.any({ n => s.on_frame(n.time.ticks) == at })
+    let edits = timeline.toggle_note(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, project.Note { time: time(at), author: .Some("user") })
+    if edits.is_empty() {
+        if there { s.note = "This note waits for an answer" }
+        return
     }
-    s.pick_note(there)
-    s.ask_focus("note $there", note_field(there), mut cmds)
+    if !s.run(if there { "Remove note" } else { "Add note" }, move edits) { return }
+    s.noted = .None
+    if there { return }
+    let new = ""
+    for n in s.scene().notes { if s.on_frame(n.time.ticks) == at { new = n.key.clone() } }
+    if !new.is_empty() { s.pick_note(new) }
 }
 
 /// One undo step covers the whole text, however many letters it takes.
@@ -114,27 +116,27 @@ fn Editor.note_to(mut s: Editor, x: f32) {
     // A press can end in a move by nothing.
     if !held.changed && x == held.x { s.held_note = .Some(move held); return }
     if !held.open {
-        s.work.begin("Move note", .Forced)
+        s.open_step("Move note")
         held.open = true
     }
-    s.work.again([]) catch { why => { s.note = why.message(); return } }
+    if held.changed { s.step_again([]) catch { why => { s.note = why.message(); return } } }
     let last = std.num.max(s.scroll, s.scroll + s.ticks(tracks_w(s) - s.theme.note_w))
     let to = std.num.clamp(held.from + s.ticks(x - held.x), s.scroll, last)
     let edits = timeline.move_note(s.scene(), timeline.How.of(s.work.project), held.id, time(to)) catch { why => { s.note = why.message(); return } }
     held.changed = !edits.is_empty()
-    s.work.extend(move edits) catch { why => { s.note = why.message(); held.changed = false } }
+    if held.changed { s.step_again(edits) catch { why => { s.note = why.message(); held.changed = false } } }
     s.held_note = .Some(move held)
 }
 
 /// Letting go of a mark that didn't move goes to its time.
 fn Editor.drop_note(mut s: Editor) {
     let held = std.mem.take(mut s.held_note) ?? return
-    if held.open { let _ = s.work.end() catch { why => { s.note = why.message(); return } } }
+    if held.open { s.close_step() catch { why => { s.note = why.message(); return } } }
     if !held.changed { s.seek(held.from) }
 }
 
 /// Puts the held mark back.
 fn Editor.leave_note(mut s: Editor) {
     let held = std.mem.take(mut s.held_note) ?? return
-    if held.open { s.work.cancel() }
+    if held.open { s.drop_step() }
 }

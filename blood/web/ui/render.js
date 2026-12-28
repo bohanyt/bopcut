@@ -1115,7 +1115,6 @@ export function readRuns(buffer, r, nr, text, nt, clips = null, clipCount = 0) {
       overlay: (rawAlign & RUN_OVERLAY) !== 0,
       ink: `rgba(${red},${green},${blue},${alpha / 255})`,
       text: decoder.decode(new Uint8Array(buffer, text + start, length)),
-      page: (rawSize & 1) !== 0,
       measured: (rawSize & 2) !== 0,
       timed: (rawSize & 4) !== 0,
     })

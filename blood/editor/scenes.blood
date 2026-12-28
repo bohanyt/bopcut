@@ -43,25 +43,53 @@ priv fn way_to(p: project.Project, scene: str) -> Vec<Stop> {
     way
 }
 
-/// Opens the text of a project file in place of the one before. That one stays when the file is damaged.
-pub fn Editor.open_project(mut s: Editor, text: str) fails { project.Damage } {
-    let p = project.open(text)?
-    if p.scenes.is_empty() { fail project.Damage { place: "scenes", why: "there is no scene in it" } }
-    let start = if p.scene(p.current_scene).is_some() { p.current_scene.clone() } else if p.main_scene() is .Some(main) { main.id.clone() } else { p.scenes[0].id.clone() }
-    s.path = way_to(p, start)
-    let playhead = if p.view_state is .Some(v) { v.playhead.ticks } else { 0 }
-    s.work = project.Client.alone(move p)
+/// Opens the text of a project file as the page's host does, for tests and tools.
+pub fn Editor.open_project(mut s: Editor, text: str) -> bool {
+    let before = s.opened
+    let _ = s.host_call("{\"v\":${core.FORMAT},\"do\":\"open\",\"as\":\"alone\"}\n$text")
+    s.opened > before
+}
+
+priv fn first_scene(p: project.Project) -> str {
+    if p.scene(p.current_scene).is_some() { p.current_scene.clone() } else if p.main_scene() is .Some(main) { main.id.clone() } else { p.scenes[0].id.clone() }
+}
+
+/// Shows a project that was just opened, from its start. It has a scene.
+fn Editor.start_project(mut s: Editor) {
+    let start = first_scene(s.work.project)
+    let way = way_to(s.work.project, start)
+    let playhead = if s.work.project.view_state is .Some(v) { v.playhead.ticks } else { 0 }
+    s.path = move way
     s.files = Map.new()
     s.waiting = []
     s.wishes = []
+    s.marks = timeline.Marks {}
     // Its clips play files of the other project.
     s.copied = .None
     s.opened += 1
     s.menu = .None
-    s.drag = .None
-    s.held_note = .None
-    s.renaming = .None
+    s.dialog = .None
     s.arrive(playhead)
+}
+
+/// Where the person is, as the news that brings an editor that started again back there.
+pub fn Editor.way_back(s: Editor) -> News {
+    let from = if s.marks.from is .Some(at) { at.ticks } else { -1i64 }
+    let to = if s.marks.to is .Some(at) { at.ticks } else { -1i64 }
+    .Back { scene: s.scene().id.clone(), playhead: s.playhead, scroll: s.scroll, down: s.down, zoom: s.zoom, picked: s.picked.items(), marked: s.marks.scene.clone(), from, to }
+}
+
+/// Goes back to where the person was before the editor started again. The page's host has played its
+/// journal by now: the project is as it was.
+fn Editor.come_back(mut s: Editor, scene: str, playhead: i64, scroll: i64, down: f32, zoom: u64, picked: Vec<str>) {
+    // Nothing holds a step that was open when the editor stopped. What it did so far stays.
+    s.end_left_step()
+    if s.work.project.scene(scene).is_some() { s.path = way_to(s.work.project, scene) }
+    s.arrive(playhead)
+    if zoom < ZOOM.len() { s.zoom = zoom }
+    s.scroll_to(scroll)
+    s.scroll_down(down)
+    for id in picked { if s.scene().find_clip(id).is_some() { let _ = s.picked.insert(id.clone()) } }
 }
 
 /// Shows the last scene of the path from its start.

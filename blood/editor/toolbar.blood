@@ -31,15 +31,3 @@ fn bar_msg(key: str) -> Option<Msg> {
     }
 }
 
-fn draw_toolbar(s: Editor, mut v: ui.View<Msg>) {
-    let th = s.theme
-    // The page puts its own toolbar in this room.
-    if s.chrome == Chrome.Page {
-        v.surface("bar", BAR_SLOT, .Fill, px(th.toolbar_h))
-        return
-    }
-    let bar = v.style(ui.Style { bg: .Some(rgb(th.toolbar)), pad: ui.Insets.xy(th.edge, (th.toolbar_h - th.control_h) / 2.0) })
-    v.row("bar", ui.Box { h: px(th.toolbar_h), gap: th.gap, align: .Center, style: bar }) { mut v =>
-        for p in s.bar_parts() { paint_part(s, p, bar_msg(p.key), mut v) }
-    }
-}

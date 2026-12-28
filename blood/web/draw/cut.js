@@ -57,7 +57,7 @@ export function fit(face, size, text, room) {
 /** Cuts the texts of a frame that the interface asked the width of. The page's own cut themselves. */
 export function cutTexts(runs) {
 	for (const run of runs) {
-		if (!run.measured || run.page) continue;
+		if (!run.measured) continue;
 		run.text = fit(run.face, run.size, run.text, run.w - SPARE + 0.01);
 	}
 }
