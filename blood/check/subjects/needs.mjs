@@ -94,6 +94,7 @@ export default async function (first, check, { steps }) {
 			[id, words],
 		);
 		equal(said.ok, true, `the words are kept (${said.why})`);
+		await select("Tone");
 		await page.press("Text", "#tabs");
 		await page.press("Add captions", "#bin");
 		for (let i = 0; i < 50 && !JSON.stringify(await read()).includes("Nobody"); i++) await page.wait(100);

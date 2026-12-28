@@ -64,7 +64,8 @@ export default async function (page, check) {
 	});
 
 	await check("a filter and an effect are put on from the bin", async () => {
-		await page.press("Effects", "#tabs");
+		// Not all tabs are in view at this width.
+		await tab.locator("#tabs button", { hasText: "Effects" }).click();
 		await tab.locator('#bin input[type="search"]').fill("blur");
 		await page.look("search");
 		const blur = tab.locator('#bin .tile[data-key="effect:blur"]');

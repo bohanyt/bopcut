@@ -81,8 +81,9 @@ text Name
 # The button that brings in files, and its translation in the list of words: every editor calls it this.
 text Import
 
-# A choice of every export: how good the file gets.
+# A choice of every export: how good the file gets, and the middle one.
 text Quality
+text Normal
 
 # Kept on purpose: what the old editor writes into a project file, or takes for a field that is
 # missing. The new editor has to write and read the same file (format 31), so these are part of
