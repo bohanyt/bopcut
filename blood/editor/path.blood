@@ -4,8 +4,31 @@ namespace editor
 /// The names of the scenes stay this short, so that some of them fit.
 const NAME_W: f32 = 160.0
 
+/// The same as parts, for the page.
+fn Editor.path_parts(s: Editor) -> Vec<Part> {
+    let out: Vec<Part> = []
+    let last = s.path.len() - 1
+    let fits = std.num.max(((s.width - 2.0 * s.theme.edge) / (NAME_W + 2.0 * s.theme.gap + 14.0)).to_u64(), 2)
+    for k in 0..=last {
+        if k > 0 && k + fits <= last + 1 { continue }
+        let scene = s.p.scene(s.path[k].scene) ?? continue
+        let name = scene_name(scene)
+        if k > 0 { out.push(Part { kind: "mark", key: "then $k", label: "›", side: "quiet", on: true }) }
+        if k == last {
+            out.push(text_part("here", name, "plain"))
+        } else {
+            out.push(Part { kind: "button", key: "$k", label: name.clone(), side: "", on: true, says: "Back to $name" })
+        }
+    }
+    out
+}
+
 fn draw_path(s: Editor, mut v: ui.View<Msg>) {
     let th = s.theme
+    if s.chrome == Chrome.Page {
+        v.surface("path", PATH_SLOT, .Fill, px(th.path_h))
+        return
+    }
     let last = s.path.len() - 1
     // Of a long way, the scenes in the middle are left out.
     let each = 2.0 * th.gap + 14.0

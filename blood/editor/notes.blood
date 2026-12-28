@@ -87,7 +87,7 @@ fn Editor.add_note(mut s: Editor, mut cmds: ui.Cmds<Msg>) {
         there = note_key(s.scene().notes[last], last)
     }
     s.pick_note(there)
-    cmds.focus(note_field(there))
+    s.ask_focus("note $there", note_field(there), mut cmds)
 }
 
 /// One undo step covers the whole text, however many letters it takes.

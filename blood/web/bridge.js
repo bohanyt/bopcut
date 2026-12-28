@@ -23,9 +23,9 @@ const REPORT = [
 	"wishes",
 	"chrome",
 ];
-/** The page lays out the toolbar, menus and dialogs itself with `?chrome=page`, see chrome.js. */
+/** The page lays out everything that is text and controls (chrome.js), unless `?chrome=boxes` asks the toolkit to. */
 export const PAGE_CHROME =
-	new URLSearchParams(location.search).get("chrome") === "page";
+	new URLSearchParams(location.search).get("chrome") !== "boxes";
 const BUFFER_BYTES = 256;
 /** Keys that are held during another event, as the wire has them. */
 export const CTRL = 1;

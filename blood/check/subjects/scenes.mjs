@@ -1,5 +1,5 @@
 import { equal } from "../lib/checks.mjs";
-import { TRACKS } from "../lib/page.mjs";
+import { MENUS, TRACKS } from "../lib/page.mjs";
 import { NESTED } from "../lib/project.mjs";
 
 /** Above the first track of a scene, as text and compound clips have no film strips. */
@@ -48,7 +48,7 @@ export default async function (page, check) {
 			await page.press("Back to Main scene");
 			const [x, y] = await center("Intro card");
 			await page.click(x, y, { button: "right" });
-			await page.press("Open", "#access-overlay");
+			await page.press("Open", MENUS);
 			equal(await depth(), 2, "scenes on the way");
 		},
 	);

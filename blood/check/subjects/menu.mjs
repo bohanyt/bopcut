@@ -1,5 +1,5 @@
 import { equal, sameColor } from "../lib/checks.mjs";
-import { FILM, MAIN_FLOOR, MENU } from "../lib/page.mjs";
+import { FILM, MAIN_FLOOR, MENU, MENUS } from "../lib/page.mjs";
 
 /** On the second clip, and a point of the menu that opens there. */
 const HERE = 330;
@@ -8,11 +8,19 @@ const ON_MENU = [430, FILM + 2];
 export default async function (page, check) {
 	const { tab } = page;
 	const clips = async () => (await page.report()).clips;
+	/** The commands that can be chosen. */
 	const names = () =>
-		tab.evaluate(() =>
-			[...document.querySelectorAll("#access-overlay button")]
-				.map((button) => button.ariaLabel)
-				.join(),
+		tab.evaluate(
+			(menus) =>
+				[...document.querySelectorAll(menus)]
+					.flatMap((menu) => [...menu.querySelectorAll("button")])
+					.filter((button) => button.ariaDisabled !== "true")
+					.map(
+						(button) =>
+							button.ariaLabel ?? button.querySelector(".label").textContent,
+					)
+					.join(),
+			MENUS,
 		);
 	const menuShows = async (name) =>
 		sameColor(await (await page.look(name))(...ON_MENU), MENU, "menu", 20);

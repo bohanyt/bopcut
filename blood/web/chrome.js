@@ -1,43 +1,79 @@
-// The toolbar, a menu and a dialog as elements of the page. The interface says what is in them, as
-// lists of parts (`Laid` in editor/parts.blood); the page builds, lays out and draws them, and
-// answers with a press or with what was typed. So the browser gives them what it gives every page:
-// text in any writing, the order of Tab, names and states for a screen reader, typing with an input
-// method, and a dialog that keeps the rest of the page out of reach.
+// Everything that is text and controls, as elements of the page: the toolbar, the way back out of a
+// scene, the row at the bottom, a menu and a dialog. The interface says what is in them, as lists of
+// parts (`Laid` in editor/parts.blood); the page builds, lays out and draws them, and answers with a
+// press or with what was typed. So the browser gives them what it gives every page: text in any
+// writing, the order of Tab, names and states for a screen reader, typing with an input method, and
+// a dialog that keeps the rest of the page out of reach.
 //
-// Used with `?chrome=page`. Without it the toolkit lays the same lists out as boxes.
+// With `?chrome=boxes` the toolkit lays the same lists out as boxes instead, as it does in tests.
 import { chrome, inject, onFrame, send, wake } from "./bridge.js";
 import { EV } from "./host/abi.js";
 
-/** `BAR_SLOT` in editor/parts.blood. */
+/** The rooms the interface keeps free, see editor/parts.blood. */
 const BAR_SLOT = 2;
+const PATH_SLOT = 3;
+const DETAILS_SLOT = 4;
 const SHIFT = 2;
+const ESCAPE = 27;
 
 export function showPageChrome(surface) {
 	const bar = make("div", { id: "bar", role: "toolbar", ariaLabel: "Tools" });
+	const path = make("nav", { id: "path", ariaLabel: "Scenes" });
+	const details = make("div", { id: "details" });
 	const shade = make("div", { id: "menu-shade", hidden: true });
 	const menu = make("div", { id: "menu", role: "menu", hidden: true });
 	const dialog = make("dialog", { id: "dialog" });
 	dialog.setAttribute("aria-labelledby", "dialog-title");
-	bar.hidden = true;
-	// Before the surface: Tab reaches the toolbar first, as it is above the timeline.
-	surface.before(bar);
-	surface.after(shade, menu, dialog);
+	for (const row of [bar, path, details]) row.hidden = true;
+	// In the order they have on the screen, which is the order of Tab.
+	surface.before(bar, path);
+	surface.after(details, shade, menu, dialog);
 
-	const showBar = toolbar(bar, surface);
+	const showBar = strip(bar, "bar", surface);
+	const showPath = strip(path, "path", surface);
+	const showDetails = strip(details, "details", surface);
 	const showMenu = popup(menu, shade, surface);
 	const showDialog = modal(dialog);
 	let seen = -1;
+	let asked = null;
 	onFrame(({ state, surfaces }) => {
-		place(bar, surface, surfaces.find((slot) => slot.slotId === BAR_SLOT));
+		const slot = (id) => surfaces.find((slot) => slot.slotId === id);
+		place(bar, surface, slot(BAR_SLOT));
+		place(path, surface, slot(PATH_SLOT));
+		place(details, surface, slot(DETAILS_SLOT));
 		if (state.chrome === seen) return;
 		seen = state.chrome;
 		const laid = chrome();
 		if (!laid) return;
 		setLook(laid.look);
 		showBar(laid.bar);
+		showPath(laid.path);
+		showDetails(laid.details);
 		showMenu(laid);
 		showDialog(laid);
+		// A command asked for a field, for example Rename.
+		if (asked !== null && laid.asked !== asked) {
+			const field = [...details.querySelectorAll("input")].find(
+				(input) => input.dataset.key === laid.focus,
+			);
+			field?.focus({ preventScroll: true });
+			field?.setSelectionRange(field.value.length, field.value.length);
+		}
+		asked = laid.asked;
 	});
+}
+
+/** Every text the page laid out, for the checks: `{ text, x, y, w, h, page }` like a text of a frame. */
+export function pageTexts() {
+	const found = document.querySelectorAll(
+		":is(#bar, #path, #details, #menu, #dialog) :is(.label, .text, .side, .mark, h2)",
+	);
+	return [...found]
+		.filter((element) => element.textContent && element.offsetParent)
+		.map((element) => {
+			const { x, y, width: w, height: h } = element.getBoundingClientRect();
+			return { text: element.textContent, x, y, w, h, page: true };
+		});
 }
 
 const press = (part, key) => send({ kind: "press", part, key });
@@ -79,10 +115,16 @@ function place(bar, surface, slot) {
 	});
 }
 
-/** A button or text for one part. `side` is the key that does the same. */
+/** An element for one part. */
 function build({ kind, side }) {
 	if (kind === "space") return make("span", { className: "space" });
 	if (kind === "text") return make("span", { className: "text" });
+	if (kind === "mark") return make("span", { className: "mark", ariaHidden: "true" });
+	if (kind === "field") {
+		const input = make("input", { dir: "auto", autocomplete: "off" });
+		input.spellcheck = false;
+		return input;
+	}
 	const button = make("button", { type: "button" });
 	button.append(make("span", { className: "label" }));
 	if (side) {
@@ -94,7 +136,9 @@ function build({ kind, side }) {
 
 /** Makes `box` show `parts`. Elements stay as long as their kinds and keys do, so the focus stays. */
 function fill(box, parts, role) {
-	const shape = parts.map(({ kind, key, side }) => `${kind}/${key}/${!side}`);
+	const shape = parts.map(({ kind, key, side }) =>
+		kind === "button" ? `${kind}/${key}/${!side}` : `${kind}/${key}`,
+	);
 	if (box.dataset.shape !== String(shape)) {
 		box.dataset.shape = shape;
 		box.replaceChildren(
@@ -106,13 +150,26 @@ function fill(box, parts, role) {
 			}),
 		);
 	}
-	parts.forEach(({ kind, label, side, on }, i) => {
+	parts.forEach(({ kind, label, side, on, says }, i) => {
 		const element = box.children[i];
+		if (kind === "field") {
+			if (element.ariaLabel !== label) element.ariaLabel = label;
+			// What is being typed is the page's: the interface only hears of it.
+			if (document.activeElement !== element && element.value !== side)
+				element.value = side;
+			return;
+		}
 		const text = kind === "button" ? element.firstChild : element;
 		if (text.textContent !== label) text.textContent = label;
+		if (kind === "text" || kind === "mark") {
+			const look = `${kind} ${side}`;
+			if (element.className !== look) element.className = look;
+		}
 		if (kind !== "button") return;
 		if (side && element.lastChild.textContent !== side)
 			element.lastChild.textContent = side;
+		const name = says || null;
+		if (element.ariaLabel !== name) element.ariaLabel = name;
 		// Not `disabled`: the focus would fall off a button that switches off under it.
 		const off = on ? null : "true";
 		if (element.ariaDisabled !== off) element.ariaDisabled = off;
@@ -125,30 +182,42 @@ function step(buttons, by) {
 	return buttons[(at + by + buttons.length) % buttons.length];
 }
 
-function toolbar(bar, surface) {
-	bar.addEventListener("click", (event) => {
+/** A row of parts in a room of the interface. `part` is its name there. */
+function strip(box, part, surface) {
+	box.addEventListener("click", (event) => {
 		const button = event.target.closest("button");
 		if (!button || isOff(button)) return;
-		press("bar", button.dataset.key);
+		press(part, button.dataset.key);
 		// A press with the pointer leaves the keys with the timeline.
 		if (event.detail > 0) surface.focus({ preventScroll: true });
 	});
-	bar.addEventListener("keydown", (event) => {
+	box.addEventListener("input", ({ target }) => {
+		send({ kind: "typed", key: target.dataset.key, text: target.value });
+	});
+	box.addEventListener("keydown", (event) => {
 		if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented)
 			return;
-		const buttons = [...bar.querySelectorAll("button")];
-		const { key } = event;
+		const { key, target } = event;
+		if (target instanceof HTMLInputElement) {
+			if (event.isComposing || (key !== "Escape" && key !== "Enter")) return;
+			// Done with the text: the keys are the timeline's again.
+			event.preventDefault();
+			surface.focus({ preventScroll: true });
+			if (key === "Escape") inject(EV.key, 0, ESCAPE, 0);
+			return;
+		}
+		const buttons = [...box.querySelectorAll("button")];
 		if (key === "ArrowRight" || key === "ArrowLeft") {
 			event.preventDefault();
 			step(buttons, key === "ArrowRight" ? 1 : -1)?.focus();
 		} else if (key === "Escape" || (key.length === 1 && key !== " ")) {
 			// The keys of the editor work from here too.
 			event.preventDefault();
-			const code = key === "Escape" ? 27 : key.codePointAt(0);
+			const code = key === "Escape" ? ESCAPE : key.codePointAt(0);
 			if (!event.repeat) inject(EV.key, event.shiftKey ? SHIFT : 0, code, 0);
 		}
 	});
-	return (parts) => fill(bar, parts, null);
+	return (parts) => fill(box, parts, null);
 }
 
 function popup(menu, shade, surface) {

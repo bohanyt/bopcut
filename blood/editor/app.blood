@@ -121,6 +121,9 @@ pub struct Editor {
     pub chrome: Chrome = .Boxes
     pub laid: str = ""
     laid_rev: u64 = 0
+    /// The field of the page that should get the focus, and how often one was wished for.
+    wish: str = ""
+    wished: u64 = 0
     pub playing: bool = false
     waiting: Vec<Waiting> = []
     /// The clips that were taken along to paste.
@@ -216,9 +219,9 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Letters { face, size, text, widths } => s.letters.learn(face, size, text, widths)
         .Widths { face, size, texts, widths } => s.widths.learn(face, size, texts, widths)
         .Chrome { page } => s.chrome = if page { Chrome.Page } else { Chrome.Boxes }
-        // `on` sends what a press means.
+        // `on` sends what these mean.
         .Press { .. } => {}
-        .Typed { text, .. } => s.dialog_text(text)
+        .Typed { .. } => {}
         .Media { list } => {
             for m in list { s.files.insert(m.id.clone(), m.clone()) }
             s.stale = true
@@ -340,6 +343,8 @@ impl ui.App<Msg> for Editor {
             .News(n) => {
                 if n is .Press { part, key } {
                     if s.pressed(part, key) is .Some(m) { cmds.send(m.clone()) }
+                } else if n is .Typed { key, text } {
+                    if s.typed(key, text) is .Some(m) { cmds.send(m.clone()) }
                 } else {
                     s.hear(n.clone())
                 }

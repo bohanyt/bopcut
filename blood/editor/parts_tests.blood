@@ -91,6 +91,28 @@ test "the page's own dialog types and names, and the toolkit draws none" {
     assert p.app.dialog is .None && p.titles() == "Words"
 }
 
+test "the row at the bottom is parts for the page too: its field types, and Rename asks for it" {
+    let p = open()
+    p.tell("{\"kind\":\"chrome\",\"page\":true}")
+    let hint = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert hint.path.is_empty() && hint.details.len() == 1 && hint.details[0].kind == "text"
+    p.press(clip(1, 2))
+    let laid = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert laid.details.len() == 4 && laid.details[1].key == "name c2" && laid.details[1].side == "Stream start"
+    p.tell("{\"kind\":\"typed\",\"key\":\"name c2\",\"text\":\"Start \"}")
+    let typed = editor.read_laid(p.app.laid) ?? { assert false; return }
+    // The field keeps what was typed, also a space at its end.
+    assert typed.details[1].side == "Start "
+    // A field that is not there any more changes nothing.
+    p.tell("{\"kind\":\"typed\",\"key\":\"name c3\",\"text\":\"No\"}")
+    let still = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert still.details[1].side == "Start "
+    p.right_click(clip(1, 3))
+    p.says("menu", "rename")
+    let asked = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert asked.focus == "name c3" && asked.asked == still.asked + 1 && asked.details[1].key == "name c3"
+}
+
 test "a whole text is as wide as the page says, and a guess until then" {
     let w = editor.Widths.none()
     let guess = w.of("Split", 1, 13.0)

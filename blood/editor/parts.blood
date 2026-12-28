@@ -1,19 +1,24 @@
-/// The toolbar, a menu and a dialog as lists of parts. A list gets on the screen in one of two ways:
-/// the toolkit lays it out as boxes and the page puts its own text in them (`paint_part`), or the page
-/// gets the list as JSON (`Editor.lay_out`) and builds, lays out and draws it itself (`web/chrome.js`).
+/// Everything that is text and controls, as lists of parts: the toolbar, the way back out of a scene,
+/// the row at the bottom, a menu and a dialog. The page gets the lists as JSON (`Editor.lay_out`) and
+/// builds, lays out and draws them itself (`web/chrome.js`). Without a page, in tests, the toolkit lays
+/// the same lists out as boxes.
 namespace editor
 
 /// Who lays the parts out.
 @derive(Copy, Eq, Show)
 pub enum Chrome { Boxes, Page }
 
-/// The room the page fills with the toolbar when it lays out, like `PREVIEW_SLOT`.
+/// The rooms the page fills when it lays out, like `PREVIEW_SLOT`: the toolbar, the way back, the row
+/// at the bottom.
 pub const BAR_SLOT: u32 = 2
+pub const PATH_SLOT: u32 = 3
+pub const DETAILS_SLOT: u32 = 4
 
-/// One part. `kind` is "button", "text", "field" or "space". `side` is the key of a command, or what is
-/// in a field. A button that is not `on` can't be pressed.
+/// One part. `kind` is "button", "text", "mark" (a text only for the eye), "field" or "space". `side` is
+/// the key of a command, what is in a field, or the look of a text: "quiet", "plain" or "time". A button
+/// that is not `on` can't be pressed. `says` is its name for a screen reader when that is not its label.
 @derive(Eq, Show, std.Json)
-pub struct Part { pub kind: str, pub key: str, pub label: str, pub side: str, pub on: bool }
+pub struct Part { pub kind: str, pub key: str, pub label: str, pub side: str, pub on: bool, pub says: str = "" }
 
 /// A value of the theme for the page's own style sheet. `kind` is "color", "length" or "number".
 @derive(Eq, Show, std.Json)
@@ -24,6 +29,11 @@ pub struct Var { pub name: str, pub kind: str, pub value: f64 }
 pub struct Laid {
     pub look: Vec<Var>
     pub bar: Vec<Part>
+    pub path: Vec<Part>
+    pub details: Vec<Part>
+    /// The field that gets the focus, by its key. `asked` goes up with every wish.
+    pub focus: str
+    pub asked: u64
     /// What the menu is about in a few words, for a screen reader, and its corner.
     pub menu: Vec<Part>
     pub about: str
@@ -34,7 +44,7 @@ pub struct Laid {
 }
 
 fn press_part(key: str, label: str, on: bool) -> Part { Part { kind: "button", key: key.clone(), label: label.clone(), side: "", on } }
-fn text_part(key: str, text: str) -> Part { Part { kind: "text", key: key.clone(), label: text.clone(), side: "", on: true } }
+fn text_part(key: str, text: str, look: str) -> Part { Part { kind: "text", key: key.clone(), label: text.clone(), side: look.clone(), on: true } }
 fn space_part(key: str) -> Part { Part { kind: "space", key: key.clone(), label: "", side: "", on: true } }
 
 pub fn Editor.lay_out(s: Editor) -> Laid {
@@ -54,7 +64,8 @@ pub fn Editor.lay_out(s: Editor) -> Laid {
         dialog = s.dialog_parts(d)
         title = dialog_title(d)
     }
-    Laid { look: s.theme.vars(), bar: s.bar_parts(), menu, about, x, y, dialog, title }
+    let path: Vec<Part> = if s.path.len() > 1 { s.path_parts() } else { [] }
+    Laid { look: s.theme.vars(), bar: s.bar_parts(), path, details: s.details_parts(), focus: s.wish.clone(), asked: s.wished, menu, about, x, y, dialog, title }
 }
 
 /// Reads what `Editor.laid` holds.
@@ -74,11 +85,40 @@ fn Editor.lay(mut s: Editor) {
     s.laid_rev += 1
 }
 
-/// What a press on a part sends: `part` is "bar", "menu" or "dialog". The key "close" shuts a menu or a
-/// dialog. Nothing for a part that is not there or switched off.
+/// Gives a field the focus: the page's own (`key`), or the toolkit's (`id`).
+fn Editor.ask_focus(mut s: Editor, key: str, id: ui.Id, mut cmds: ui.Cmds<Msg>) {
+    if s.chrome == Chrome.Page {
+        s.wish = key.clone()
+        s.wished += 1
+    } else {
+        cmds.focus(id)
+    }
+}
+
+/// What typing in a field of the page sends. Nothing for a field that is not there any more.
+fn Editor.typed(s: Editor, key: str, text: str) -> Option<Msg> {
+    if key == "name" { return .Some(Msg.DialogText(text.clone())) }
+    for p in s.details_parts() {
+        if p.kind == "field" && p.key == key {
+            return .Some(if key.starts_with("note ") { Msg.WriteNote(text.clone()) } else { Msg.Rename(text.clone()) })
+        }
+    }
+    .None
+}
+
+/// What a press on a part sends: `part` is "bar", "path", "details", "menu" or "dialog". The key "close"
+/// shuts a menu or a dialog. Nothing for a part that is not there or switched off.
 fn Editor.pressed(s: Editor, part: str, key: str) -> Option<Msg> {
     if part == "bar" {
         for p in s.bar_parts() { if p.key == key && p.on { return bar_msg(key) } }
+        return .None
+    }
+    if part == "path" {
+        for k in 0..s.path.len() { if "$k" == key && k + 1 < s.path.len() { return .Some(Msg.BackTo(k)) } }
+        return .None
+    }
+    if part == "details" {
+        for p in s.details_parts() { if p.key == key && p.kind == "button" { return details_msg(s, key) } }
         return .None
     }
     if part == "dialog" { return dialog_msg(key) }

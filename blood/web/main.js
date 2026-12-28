@@ -9,7 +9,7 @@ import {
 	send,
 	wake,
 } from "./bridge.js";
-import { showPageChrome } from "./chrome.js";
+import { pageTexts, showPageChrome } from "./chrome.js";
 import { loseGraphics, stats } from "./draw/renderer.js";
 import { acceptDrops } from "./drop.js";
 import { filmsReady } from "./film.js";
@@ -58,7 +58,8 @@ onFrame(() => {
 	window.dispatchEvent(new Event("resize"));
 });
 
-// For the console and the checks in blood/check. `texts` is every text on the screen with its box.
+// For the console and the checks in blood/check. `texts` is every text on the screen with its box:
+// those of the last frame, and those the page laid out itself.
 window.editor = {
 	send,
 	report,
@@ -68,7 +69,7 @@ window.editor = {
 	stats,
 	loseGraphics,
 	filmsReady,
-	texts: () => texts,
+	texts: () => [...texts, ...pageTexts()],
 	firstFrameAt,
 	picture: () => player.picture,
 	sounds: () => player.sounds,

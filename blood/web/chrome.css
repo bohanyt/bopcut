@@ -1,39 +1,78 @@
 /* The look of what the page lays out itself (chrome.js). Colours and sizes come from the theme of
    the interface as variables, see `Theme.vars` in editor/theme.blood. */
 
-#bar, #menu, #dialog {
+#bar, #path, #details, #menu, #dialog {
 	color: var(--ink);
 	font: 500 var(--text) system-ui, sans-serif;
 	user-select: none;
 }
-#bar button, #dialog button, #menu button { font: inherit; color: inherit; border: 0; margin: 0; }
-:is(#bar, #menu, #dialog) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
+:is(#bar, #path, #details, #menu, #dialog) button { font: inherit; color: inherit; border: 0; margin: 0; }
+:is(#bar, #path, #details, #menu, #dialog) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
 
-/* The toolbar, in the room the interface keeps free for it. */
-#bar {
+/* The rows, each in the room the interface keeps free for it. */
+:is(#bar, #path, #details)[hidden] { display: none; }
+#bar, #path, #details {
 	position: fixed;
 	z-index: 1;
 	box-sizing: border-box;
 	display: flex;
 	align-items: center;
-	gap: var(--gap);
-	padding: 0 var(--edge);
-	background: var(--toolbar);
 	overflow: hidden;
 	white-space: nowrap;
 }
-#bar button, #dialog button {
+:is(#bar, #path, #details) .text { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+:is(#bar, #path, #details) :is(.quiet, .plain) { font: 400 var(--quiet-text) system-ui, sans-serif; }
+:is(#bar, #path, #details) .quiet { color: var(--quiet); }
+:is(#bar, #path, #details) .time { font: 400 var(--text) ui-monospace, SFMono-Regular, Menlo, monospace; }
+:is(#details, #dialog) input {
+	box-sizing: border-box;
+	height: var(--control);
+	padding: 0 10px;
+	border: 0;
+	border-radius: var(--radius);
+	background: var(--field);
+	color: var(--field-ink);
+	font: 400 var(--text) system-ui, sans-serif;
+	user-select: text;
+}
+
+#bar { gap: var(--gap); padding: 0 var(--edge); background: var(--toolbar); }
+:is(#bar, #details, #dialog) button {
 	flex: none;
 	height: var(--control);
 	padding: 0 var(--edge);
 	border-radius: var(--radius);
 	background: var(--button);
 }
-:is(#bar, #dialog) button:hover { background: var(--button-hover); }
-:is(#bar, #dialog) button:active { background: var(--button-pressed); }
-:is(#bar, #dialog) button:is([aria-disabled="true"], :disabled) { opacity: var(--off); background: var(--button); }
+:is(#bar, #details, #dialog) button:hover { background: var(--button-hover); }
+:is(#bar, #details, #dialog) button:active { background: var(--button-pressed); }
+:is(#bar, #details, #dialog) button:is([aria-disabled="true"], :disabled) { opacity: var(--off); background: var(--button); }
 #bar .space { flex: 1; }
-#bar .text { flex: none; font: 400 var(--text) ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+/* The way back out of a scene: names that lead back, and the name of the open one. */
+#path { gap: var(--gap); padding: 0 var(--edge); background: var(--ruler); }
+#path button {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 172px;
+	height: calc(100% - 6px);
+	padding: 0 var(--gap);
+	border-radius: var(--radius);
+	background: none;
+	color: var(--quiet);
+	font: 400 var(--quiet-text) system-ui, sans-serif;
+}
+#path button:hover { background: var(--button-hover); }
+#path button:active { background: var(--button-pressed); }
+#path .label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+#path .text { flex: 0 1 auto; max-width: 160px; }
+#path .mark { flex: none; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; }
+
+/* The row at the bottom: what is selected, and news. The last text takes what is left. */
+#details { gap: var(--edge); padding: 0 var(--edge); }
+#details input { flex: none; width: var(--field-wide); }
+#details input[data-key^="note "] { width: calc(2 * var(--field-wide)); }
+#details .text:last-child { flex: 0 1 auto; min-width: 0; }
 
 /* A menu, and what catches a press beside it. */
 #menu-shade { position: fixed; inset: 0; z-index: 2; }
@@ -83,16 +122,5 @@
 #dialog::backdrop { background: rgb(0 0 0 / var(--dim)); }
 #dialog form { display: flex; flex-direction: column; gap: var(--edge); margin: 0; }
 #dialog h2 { margin: 0; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-#dialog input {
-	box-sizing: border-box;
-	width: 100%;
-	height: var(--control);
-	padding: 0 10px;
-	border: 0;
-	border-radius: var(--radius);
-	background: var(--field);
-	color: var(--field-ink);
-	font: 400 var(--text) system-ui, sans-serif;
-	user-select: text;
-}
+#dialog input { width: 100%; }
 #dialog .buttons { display: flex; justify-content: flex-end; gap: var(--gap); }

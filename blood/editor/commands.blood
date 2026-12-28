@@ -150,7 +150,7 @@ fn Editor.choose(mut s: Editor, c: Command, mut cmds: ui.Cmds<Msg>) {
         .Speeds => {}
         .Speed { rate } => s.set_speed(clip, rate)
         .Reverse => s.ask_reversed(clip)
-        .Rename => { s.pick(clip, false); cmds.focus(name_field(clip)) }
+        .Rename => { s.pick(clip, false); s.ask_focus("name $clip", name_field(clip), mut cmds) }
         .Delete => s.delete()
         .CloseGap => s.close_gap(track, at)
         .CloseGaps => s.close_gaps(track)

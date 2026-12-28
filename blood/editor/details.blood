@@ -6,8 +6,44 @@ namespace editor
 /// fresh field.
 fn name_field(clip: str) -> ui.Id { ui.key("window").child("root").child("details").child("name $clip") }
 
+/// The same as parts, for the page.
+fn Editor.details_parts(s: Editor) -> Vec<Part> {
+    let out: Vec<Part> = []
+    if s.picked_note() is .Some(n) {
+        let id = s.noted.clone() ?? return out
+        out.push(text_part("label", "Note", "quiet"))
+        out.push(Part { kind: "field", key: "note $id", label: "Note text", side: s.text_of(id, n.text ?? ""), on: true })
+        out.push(press_part("done", if n.resolved { "Open again" } else { "Done" }, true))
+        out.push(text_part("at", clock_text(n.time.ticks), "quiet"))
+        out.push(text_part("note", s.note, "plain"))
+        return out
+    }
+    let c = s.only_picked() ?? {
+        out.push(text_part("hint", if s.note.is_empty() { s.hint() } else { s.note.clone() }, "quiet"))
+        return out
+    }
+    out.push(text_part("label", kind_name(c.content), "quiet"))
+    out.push(Part { kind: "field", key: "name ${c.id}", label: "Clip name", side: s.text_of(c.id, c.name), on: true })
+    if c.content is .Compound { .. } { out.push(press_part("open", "Open", true)) }
+    let speed = if c.retime.is_some() { ", ${speed_name(c)}" } else { "" }
+    out.push(text_part("span", "${clock_text(c.start.ticks)} to ${clock_text(c.end().ticks)}$speed", "quiet"))
+    out.push(text_part("note", s.note, "plain"))
+    out
+}
+
+/// What a button of the row sends.
+fn details_msg(s: Editor, key: str) -> Option<Msg> {
+    if key == "done" { return .Some(Msg.ResolveNote) }
+    let c = s.only_picked() ?? return .None
+    if key == "open" { .Some(Msg.Enter(c.id.clone())) } else { .None }
+}
+
 fn draw_details(s: Editor, mut v: ui.View<Msg>) {
     let th = s.theme
+    if s.chrome == Chrome.Page {
+        v.surface("details", DETAILS_SLOT, .Fill, px(th.details_h))
+        return
+    }
     v.row("details", ui.Box { gap: th.edge, align: .Center, h: px(th.details_h), pad: ui.Insets.all(th.edge) }) { mut v =>
         let room = s.width - 2.0 * th.edge
         if s.picked_note() is .Some(n) { draw_note_text(s, n, room, mut v); return }
