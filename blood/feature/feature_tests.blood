@@ -12,12 +12,47 @@ test "values are one JSON object in the order they were put, and nothing when no
     assert v.done() == "{\"clip\":\"a \\\"b\\\"\",\"at\":3,\"ticks\":-240,\"seconds\":1.5,\"ripple\":true,\"list\":[1,2]}"
 }
 
-test "the first line of a message is read by name, and what is missing or of another kind is none" {
-    let doc = std.json.Doc.parse("{\"v\":1,\"do\":\"sample.nudge\",\"clip\":\"c1\",\"by\":-2.5,\"whole\":3,\"ripple\":true}")?
+priv fn text_why(ask: std.json.DocNode, key: str) -> str {
+    let _ = text(ask, key) catch { wrong => return wrong.why.clone() }
+    ""
+}
+
+priv fn number_why(ask: std.json.DocNode, key: str) -> str {
+    let _ = number(ask, key) catch { wrong => return wrong.why.clone() }
+    ""
+}
+
+priv fn flag_why(ask: std.json.DocNode, key: str) -> str {
+    let _ = flag(ask, key) catch { wrong => return wrong.why.clone() }
+    ""
+}
+
+test "a field is read by name: what is absent or null is nothing, and a flag or a number in quotes counts" {
+    let doc = std.json.Doc.parse("{\"v\":1,\"do\":\"sample.nudge\",\"clip\":\"c1\",\"by\":-2.5,\"whole\":3,\"ripple\":true,\"off\":\"false\",\"on\":\" True \",\"at\":\"3.5\",\"id\":7,\"none\":null}")?
     let ask = doc.root()
-    assert text(ask, "clip") == .Some("c1")
-    assert text(ask, "by").is_none() && text(ask, "none").is_none()
-    assert (number(ask, "by") ?? 0.0) == -2.5 && (number(ask, "whole") ?? 0.0) == 3.0 && number(ask, "clip").is_none()
-    assert (flag(ask, "ripple") ?? false) && flag(ask, "clip").is_none()
-    assert has(ask, "ripple") && !has(ask, "rippled")
+    let clip = text(ask, "clip")?
+    let id = text(ask, "id")?
+    let no_text = text(ask, "none")?
+    let no_field = text(ask, "nothing")?
+    assert clip == .Some("c1") && id == .Some("7") && no_text.is_none() && no_field.is_none()
+    assert (number(ask, "by")? ?? 0.0) == -2.5 && (number(ask, "whole")? ?? 0.0) == 3.0 && (number(ask, "at")? ?? 0.0) == 3.5
+    let no_number = number(ask, "none")?
+    let no_count = number(ask, "nothing")?
+    assert no_number.is_none() && no_count.is_none()
+    assert (flag(ask, "ripple")? ?? false) && !(flag(ask, "off")? ?? true) && (flag(ask, "on")? ?? false)
+    let no_flag = flag(ask, "none")?
+    let no_switch = flag(ask, "nothing")?
+    assert no_flag.is_none() && no_switch.is_none()
+    assert has(ask, "ripple") && !has(ask, "rippled") && !has(ask, "none")
+}
+
+test "a field that holds the wrong kind of value is refused by its name, with what to send" {
+    let doc = std.json.Doc.parse("{\"clip\":\"c1\",\"ripple\":true,\"zero\":0,\"no\":\"no\",\"three\":\"three\",\"list\":[1],\"flag\":\"true\"}")?
+    let ask = doc.root()
+    assert flag_why(ask, "zero") == "\"zero\" is true or false, as \"zero\":true."
+    assert flag_why(ask, "no") == "\"no\" is true or false, as \"no\":true." && flag_why(ask, "list") != "" && flag_why(ask, "ripple") == ""
+    assert number_why(ask, "three") == "\"three\" is a number, as \"three\":3.5."
+    assert number_why(ask, "ripple") != "" && number_why(ask, "clip") != "" && number_why(ask, "list") != "" && number_why(ask, "flag") != "" && number_why(ask, "zero") == ""
+    assert text_why(ask, "ripple") == "\"ripple\" is a text in quotes, as \"ripple\":\"a1\"."
+    assert text_why(ask, "list") != "" && text_why(ask, "clip") == "" && text_why(ask, "zero") == ""
 }

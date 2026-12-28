@@ -61,28 +61,77 @@ pub fn Values.done(v: Values) -> str {
     "${all}${end}"
 }
 
-/// A text of the message's first line.
-pub fn text(ask: std.json.DocNode, key: str) -> Option<str> {
+/// A field of a message that holds the wrong kind of value. `why` is the refusal: the field, and what to send.
+pub struct Wrong { pub why: str }
+
+// The readers of a message's fields. A field that is absent, or null, is nothing. One that holds the wrong
+// kind of value fails with `Wrong`, so that it is refused by its name and never passed over: a model that
+// sends `"ripple":"no"` is told so, and does not get the opposite of what it asked for. What a small model
+// writes instead of the plain value is read as that value: a flag or a number in quotes.
+
+/// A text. A number counts as its text, as an id `7`.
+pub fn text(ask: std.json.DocNode, key: str) -> Option<str> fails { Wrong } {
     let at = ask.get(key) ?? return .None
-    let found = at.as_str() ?? return .None
-    .Some(found.clone())
+    if at.is_null() { return .None }
+    if at.as_str() is .Some(found) { return .Some(found.clone()) }
+    if at.as_bool().is_none() {
+        if at.as_f64() is .Some(x) {
+            let out = ""
+            std.text.push_f64_trimmed(mut out, x, 6)
+            return .Some(move out)
+        }
+    }
+    fail Wrong { why: "\"${key}\" is a text in quotes, as \"${key}\":\"a1\"." }
 }
 
-pub fn number(ask: std.json.DocNode, key: str) -> Option<f64> {
+/// A number. One written as a text counts, as `"3.5"`.
+pub fn number(ask: std.json.DocNode, key: str) -> Option<f64> fails { Wrong } {
     let at = ask.get(key) ?? return .None
-    at.as_f64()
+    if at.is_null() { return .None }
+    if at.as_str() is .Some(written) {
+        if number_in(written) is .Some(x) { return .Some(x) }
+    }
+    if at.as_str().is_none() && at.as_bool().is_none() {
+        if at.as_f64() is .Some(x) { return .Some(x) }
+    }
+    fail Wrong { why: "\"${key}\" is a number, as \"${key}\":3.5." }
 }
 
-pub fn flag(ask: std.json.DocNode, key: str) -> Option<bool> {
-    let at = ask.get(key) ?? return .None
-    at.as_bool()
+/// The number a text spells, as JSON spells numbers.
+priv fn number_in(written: str) -> Option<f64> {
+    let doc = std.json.Doc.parse(written.trim()) catch { _bad => return .None }
+    let root = doc.root()
+    if root.as_bool().is_some() { return .None }
+    root.as_f64()
 }
 
-pub fn has(ask: std.json.DocNode, key: str) -> bool { ask.get(key).is_some() }
+/// A flag. `"true"` and `"false"` as texts count.
+pub fn flag(ask: std.json.DocNode, key: str) -> Option<bool> fails { Wrong } {
+    let at = ask.get(key) ?? return .None
+    if at.is_null() { return .None }
+    if at.as_bool() is .Some(on) { return .Some(on) }
+    if at.as_str() is .Some(written) {
+        let word = written.trim()
+        if word == "true" || word == "True" || word == "TRUE" { return .Some(true) }
+        if word == "false" || word == "False" || word == "FALSE" { return .Some(false) }
+    }
+    fail Wrong { why: "\"${key}\" is true or false, as \"${key}\":true." }
+}
 
-/// The scene a message is about: the one it names with `"scene"`, or else the one that is open, the main one, or the first.
+/// Whether the message has the field, with a value.
+pub fn has(ask: std.json.DocNode, key: str) -> bool {
+    let at = ask.get(key) ?? return false
+    !at.is_null()
+}
+
+/// The scene a message is about: the one it names with `"scene"`, or else the one that is open, the main one,
+/// or the first. Nothing when it names a scene that is not there.
 pub fn scene_of(ask: std.json.DocNode, p: project.Project) -> Option<view project.Scene> {
-    if text(ask, "scene") is .Some(id) { return p.scene(id) }
+    if has(ask, "scene") {
+        // A name that is no text names no scene.
+        let named = text(ask, "scene") catch { _wrong => return .None }
+        if named is .Some(id) { return p.scene(id) }
+    }
     if p.scene(p.current_scene) is .Some(s) { return .Some(s) }
     if p.main_scene() is .Some(s) { return .Some(s) }
     p.scenes.get_view(0)

@@ -95,6 +95,10 @@ test "a refusal is one line that says what to send instead" {
     assert refusal_of(message(p, "nudge", r#"{"by":40}"#, "")) == "\"clip\" is missing. Send the id of a clip, as {\"clip\":\"c1\"}."
     assert refusal_of(message(p, "nudge", r#"{"clip":"c9","by":40}"#, "")) == "There is no clip \"c9\". Send one of: c0, c1, c2."
     assert refusal_of(message(p, "nudge", r#"{"clip":"c1"}"#, "")) == "\"by\" is missing. Send the ticks to move by, as {\"by\":4000}: a second is 120000."
+    // A field of the wrong kind is refused by its name; a number in quotes is that number.
+    assert refusal_of(message(p, "nudge", r#"{"clip":"c1","by":"far"}"#, "")) == "\"by\" is a number, as \"by\":3.5."
+    assert refusal_of(message(p, "nudge", r#"{"clip":true,"by":40}"#, "")) == "\"clip\" is a text in quotes, as \"clip\":\"a1\"."
+    assert refusal_of(message(p, "nudge", r#"{"clip":"c1","by":"40"}"#, "")) == "not refused"
     assert refusal_of(message(p, "nudge", r#"{"clip":"c1","by":0.5}"#, "")) == "\"by\" has to be a whole number of ticks, as {\"by\":4000}."
     assert refusal_of(message(p, "nudge", r#"{"clip":"c1","by":1e300}"#, "")) == "\"by\" has to be a whole number of ticks, as {\"by\":4000}."
     assert refusal_of(message(p, "nudge", r#"{"clip":"c1","by":-101}"#, "")) == "The clip would start before 0. Send \"by\" of -100 or more."

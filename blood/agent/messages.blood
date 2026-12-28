@@ -7,35 +7,41 @@ priv const NO_CLIP: str = "\"clip\" is missing. Send the id of a clip, as {\"cli
 priv const SAME: str = "Nothing changes: it is so already."
 
 pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    // A field that holds the wrong kind of value is refused by its name, never passed over.
+    let reply = answer(name, ask, body, p) catch { wrong => return feature.refuses(wrong.why) }
+    reply
+}
+
+priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { feature.Wrong } {
     match name {
         "read" => read(ask, p),
         "check" => problems(ask, p),
-        "place" => place_clip(ask, body, p),
-        "split" => split(ask, p),
-        "trim" => trim(ask, p),
-        "cut" => cut(ask, p),
-        "delete" => delete(ask, p),
-        "move" => move_to(ask, p),
-        "text" => set_text(ask, body, p),
-        "volume" => volume(ask, p),
-        "transform" => transform(ask, p),
+        "place" => place_clip(ask, body, p)?,
+        "split" => split(ask, p)?,
+        "trim" => trim(ask, p)?,
+        "cut" => cut(ask, p)?,
+        "delete" => delete(ask, p)?,
+        "move" => move_to(ask, p)?,
+        "text" => set_text(ask, body, p)?,
+        "volume" => volume(ask, p)?,
+        "transform" => transform(ask, p)?,
         _ => .Unknown,
     }
 }
 
 /// How an agent's action is done. `"ripple"` closes the gap an action leaves on its track; without it the
 /// project's own setting for the main track counts. `"over"` lets it change what a person set.
-priv fn how_of(ask: std.json.DocNode, p: project.Project) -> timeline.How {
-    let ripple: timeline.Ripple = match feature.flag(ask, "ripple") {
+priv fn how_of(ask: std.json.DocNode, p: project.Project) -> timeline.How fails { feature.Wrong } {
+    let ripple: timeline.Ripple = match feature.flag(ask, "ripple")? {
         .Some(on) => if on { .All } else { .Off },
         .None => if p.settings.ripples_main { .Main } else { .Off },
     }
-    timeline.How { fps: p.settings.fps, ripple, by: .Agent, over: feature.flag(ask, "over") ?? false }
+    timeline.How { fps: p.settings.fps, ripple, by: .Agent, over: feature.flag(ask, "over")? ?? false }
 }
 
 /// A time of the message, given in seconds.
-priv fn time_of(ask: std.json.DocNode, key: str) -> Option<tempo.Time> {
-    let seconds = feature.number(ask, key) ?? return .None
+priv fn time_of(ask: std.json.DocNode, key: str) -> Option<tempo.Time> fails { feature.Wrong } {
+    let seconds = feature.number(ask, key)? ?? return .None
     .Some(tempo.Time.seconds(seconds))
 }
 
@@ -197,16 +203,18 @@ priv fn problems(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
 
 /// Puts a new clip on the timeline: a file with `"media"` (and `"kind"`: video, image or audio), or a text
 /// with `"text"` or with what follows the first line.
-priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
-    let duration = time_of(ask, "duration") ?? return feature.refuses("\"duration\" is missing. Send how long the clip plays, in seconds, as {\"duration\":4.5}.")
+    let duration = time_of(ask, "duration")? ?? return feature.refuses("\"duration\" is missing. Send how long the clip plays, in seconds, as {\"duration\":4.5}.")
     if duration <= tempo.Time.ZERO { return feature.refuses("\"duration\" has to be above 0, in seconds, as {\"duration\":4.5}.") }
-    let start = time_of(ask, "start") ?? tempo.Time.ZERO
-    let from = time_of(ask, "from") ?? tempo.Time.ZERO
+    let start = time_of(ask, "start")? ?? tempo.Time.ZERO
+    let from = time_of(ask, "from")? ?? tempo.Time.ZERO
     if start < tempo.Time.ZERO || from < tempo.Time.ZERO { return feature.refuses("\"start\" and \"from\" can't be below 0.") }
-    let words = if feature.has(ask, "text") { feature.text(ask, "text") ?? "" } else { std.text.from_utf8_lossy(body) }
-    let kind = feature.text(ask, "kind") ?? "video"
-    let content: project.Content = if feature.text(ask, "media") is .Some(media) {
+    let sent = feature.text(ask, "text")?
+    let words = if sent is .Some(given) { given.clone() } else { std.text.from_utf8_lossy(body) }
+    let kind = feature.text(ask, "kind")? ?? "video"
+    let file = feature.text(ask, "media")?
+    let content: project.Content = if file is .Some(media) {
         match kind {
             "video" => .Video(media.clone()),
             "image" => .Image(media.clone()),
@@ -217,37 +225,42 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
         if words.trim().is_empty() { return feature.refuses("Send \"media\" with the id of a file, or \"text\" with the words to show.") }
         .Text(.None)
     }
-    let id = feature.text(ask, "id") ?? ""
+    let id = feature.text(ask, "id")? ?? ""
     let c = project.Clip { id: id.clone(), content: move content, start, duration, trim_start: from }
     let shows_words = is_text(c)
-    c.name = if feature.text(ask, "name") is .Some(name) { name.clone() } else if shows_words { short(words) } else { "" }
+    let named = feature.text(ask, "name")?
+    c.name = if named is .Some(name) { name.clone() } else if shows_words { short(words) } else { "" }
     // The name an agent finds it by. It also says that an agent made it: what a person changes on it later is theirs.
     c.agent_id = .Some(if id.is_empty() { "agent" } else { id.clone() })
     if shows_words { c.params.set("content", .Text(words.clone())) }
-    if time_of(ask, "length") is .Some(length) {
+    let whole = time_of(ask, "length")?
+    if whole is .Some(length) {
         // The whole length of the file: the clip can then be made longer up to it, and no further.
         if length < from.add(duration) { return feature.refuses("The file is ${sec(length)} s long, and \"from\" plus \"duration\" is ${sec(from.add(duration))}. Send a shorter \"duration\".") }
         c.source_duration = .Some(length)
         c.trim_end = length.sub(from).sub(duration)
     }
-    let to: timeline.Where = if feature.text(ask, "track") is .Some(track) { .On(track.clone()) } else { .Auto }
+    let on = feature.text(ask, "track")?
+    let to: timeline.Where = if on is .Some(track) { .On(track.clone()) } else { .Auto }
     let ids = timeline.Ids.new("a")
-    let edits = timeline.add(s, how_of(ask, p), mut ids, move c, to) catch { why => return refused(why, s) }
+    let how = how_of(ask, p)?
+    let edits = timeline.add(s, how, mut ids, move c, to) catch { why => return refused(why, s) }
     let v = feature.Values.new()
     v.text("clip", std.text.join(timeline.new_clips(edits), ","))
     step("Place", move edits, v)
 }
 
 /// Cuts a clip in two at `"at"`. The left part keeps the id.
-priv fn split(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
+priv fn split(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
-    let id = feature.text(ask, "clip") ?? return feature.refuses(NO_CLIP)
+    let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
     let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
     let inside = "The clip \"${id}\" plays from ${sec(c.start)} to ${sec(c.end())} s. Send \"at\" between them, in seconds."
-    let at = time_of(ask, "at") ?? return feature.refuses(inside)
+    let at = time_of(ask, "at")? ?? return feature.refuses(inside)
     if at <= c.start || at >= c.end() { return feature.refuses(inside) }
     let ids = timeline.Ids.new("a")
-    let edits = timeline.split(s, how_of(ask, p), mut ids, [id.clone()], at, .Both) catch { why => return refused(why, s) }
+    let how = how_of(ask, p)?
+    let edits = timeline.split(s, how, mut ids, [id.clone()], at, .Both) catch { why => return refused(why, s) }
     if edits.is_empty() { return feature.refuses(inside) }
     let v = feature.Values.new()
     v.text("left", id)
@@ -257,69 +270,74 @@ priv fn split(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
 
 /// Moves one end of a clip: `"start"` or `"end"` is where that end is to be, in seconds of the timeline. An end
 /// goes as far as the clip, its file and its neighbours let it.
-priv fn trim(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
+priv fn trim(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
-    let id = feature.text(ask, "clip") ?? return feature.refuses(NO_CLIP)
+    let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
     let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
     let one = "The clip \"${id}\" plays from ${sec(c.start)} to ${sec(c.end())} s. Send \"start\" or \"end\", one of them, with the new time."
     if feature.has(ask, "start") == feature.has(ask, "end") { return feature.refuses(one) }
     let ids = timeline.Ids.new("a")
-    let how = how_of(ask, p)
+    let how = how_of(ask, p)?
     let v = feature.Values.new()
     v.text("clip", id)
-    if time_of(ask, "start") is .Some(to) {
+    let first = time_of(ask, "start")?
+    if first is .Some(to) {
         let edits = timeline.trim_start(s, how, mut ids, [id.clone()], to.sub(c.start)) catch { why => return refused(why, s) }
         return step("Trim", move edits, v)
     }
-    let to = time_of(ask, "end") ?? return feature.refuses(one)
+    let to = time_of(ask, "end")? ?? return feature.refuses(one)
     let edits = timeline.trim_end(s, how, mut ids, [id.clone()], to.sub(c.end())) catch { why => return refused(why, s) }
     step("Trim", move edits, v)
 }
 
 /// Takes the time from `"from"` to `"to"` out of every track, and moves what comes after up.
-priv fn cut(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
+priv fn cut(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
     let wanted = "Send \"from\" and \"to\" in seconds of the timeline, \"to\" after \"from\", as {\"from\":4.2,\"to\":5.1}."
-    let from = time_of(ask, "from") ?? return feature.refuses(wanted)
-    let to = time_of(ask, "to") ?? return feature.refuses(wanted)
+    let from = time_of(ask, "from")? ?? return feature.refuses(wanted)
+    let to = time_of(ask, "to")? ?? return feature.refuses(wanted)
     if from < tempo.Time.ZERO || to <= from { return feature.refuses(wanted) }
     let ids = timeline.Ids.new("a")
-    let edits = timeline.cut_range(s, how_of(ask, p), mut ids, from, to) catch { why => return refused(why, s) }
+    let how = how_of(ask, p)?
+    let edits = timeline.cut_range(s, how, mut ids, from, to) catch { why => return refused(why, s) }
     let v = feature.Values.new()
     v.number("shorter", to.sub(from).to_seconds())
     step("Cut", move edits, v)
 }
 
 /// Takes a clip away. With `"ripple":true` what comes after it on its track moves up.
-priv fn delete(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
+priv fn delete(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
-    let id = feature.text(ask, "clip") ?? return feature.refuses(NO_CLIP)
+    let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
     if s.clip(id).is_none() { return feature.refuses(no_clip(s, id)) }
     let ids = timeline.Ids.new("a")
-    let edits = timeline.delete(s, how_of(ask, p), mut ids, [id.clone()]) catch { why => return refused(why, s) }
+    let how = how_of(ask, p)?
+    let edits = timeline.delete(s, how, mut ids, [id.clone()]) catch { why => return refused(why, s) }
     let v = feature.Values.new()
     v.text("deleted", id)
     step("Delete", move edits, v)
 }
 
 /// Moves a clip to start at `"start"`, and to the track `"track"` when that is sent.
-priv fn move_to(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
+priv fn move_to(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
-    let id = feature.text(ask, "clip") ?? return feature.refuses(NO_CLIP)
+    let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
     let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
     if !feature.has(ask, "start") && !feature.has(ask, "track") { return feature.refuses("Send \"start\" in seconds, \"track\" with the id of a track, or both.") }
-    let start = time_of(ask, "start") ?? c.start
+    let start = time_of(ask, "start")? ?? c.start
     if start < tempo.Time.ZERO { return feature.refuses("\"start\" can't be below 0.") }
-    let to: Option<timeline.Where> = if feature.text(ask, "track") is .Some(track) { .Some(.On(track.clone())) } else { .None }
+    let on = feature.text(ask, "track")?
+    let to: Option<timeline.Where> = if on is .Some(track) { .Some(.On(track.clone())) } else { .None }
     let ids = timeline.Ids.new("a")
-    let edits = timeline.move_clips(s, how_of(ask, p), mut ids, [id.clone()], start.sub(c.start), to) catch { why => return refused(why, s) }
+    let how = how_of(ask, p)?
+    let edits = timeline.move_clips(s, how, mut ids, [id.clone()], start.sub(c.start), to) catch { why => return refused(why, s) }
     let v = feature.Values.new()
     v.text("clip", id)
     step("Move", move edits, v)
 }
 
 /// Number settings of a clip as an agent's step. What a person set stays, unless the message says `"over":true`.
-priv fn set_numbers(ask: std.json.DocNode, s: project.Scene, c: project.Clip, label: str, keys: Vec<str>, numbers: Vec<f64>) -> feature.Reply {
+priv fn set_numbers(ask: std.json.DocNode, s: project.Scene, c: project.Clip, label: str, keys: Vec<str>, numbers: Vec<f64>) -> feature.Reply fails { feature.Wrong } {
     let edits: Vec<project.Edit> = []
     let persons: Vec<str> = []
     for i in 0..keys.len() {
@@ -328,7 +346,8 @@ priv fn set_numbers(ask: std.json.DocNode, s: project.Scene, c: project.Clip, la
         if timeline.is_persons(c, "params.${keys[i]}") { persons.push(keys[i].clone()) }
         edits.push(project.Edit.set_param(s.id, c.id, keys[i], .Some(.Number(numbers[i]))))
     }
-    if !persons.is_empty() && !(feature.flag(ask, "over") ?? false) { return feature.refuses(persons_line(c.id, persons)) }
+    let over = feature.flag(ask, "over")? ?? false
+    if !persons.is_empty() && !over { return feature.refuses(persons_line(c.id, persons)) }
     let v = feature.Values.new()
     v.text("clip", c.id)
     step(label, move edits, v)
@@ -339,16 +358,18 @@ priv fn persons_line(clip: str, fields: Vec<str>) -> str {
 }
 
 /// The words of a text clip: `"text"`, or what follows the first line.
-priv fn set_text(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+priv fn set_text(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
-    let id = feature.text(ask, "clip") ?? return feature.refuses(NO_CLIP)
+    let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
     let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
     if !is_text(c) { return feature.refuses("The clip \"${id}\" is a ${c.content.kind()}, not a text. Send agent.place with \"text\" for a new text.") }
-    let words = if feature.has(ask, "text") { feature.text(ask, "text") ?? "" } else { std.text.from_utf8_lossy(body) }
+    let sent = feature.text(ask, "text")?
+    let words = if sent is .Some(given) { given.clone() } else { std.text.from_utf8_lossy(body) }
     if words.trim().is_empty() { return feature.refuses("Send \"text\" with the words to show. To take the clip away, send agent.delete.") }
     if (c.params.text("content") ?? "") == words { return feature.refuses(SAME) }
     let persons = timeline.is_persons(c, "params.content") || timeline.is_persons(c, "caption")
-    if persons && !(feature.flag(ask, "over") ?? false) { return feature.refuses(persons_line(id, ["the text"])) }
+    let over = feature.flag(ask, "over")? ?? false
+    if persons && !over { return feature.refuses(persons_line(id, ["the text"])) }
     let edits: Vec<project.Edit> = [project.Edit.set_param(s.id, id, "content", .Some(.Text(words.clone())))]
     // A clip that is named after its words keeps being so. A name somebody gave it stays.
     if c.name == short(c.params.text("content") ?? "") { edits.push(project.Edit.set_clip(s.id, id, .Name(short(words)))) }
@@ -358,12 +379,12 @@ priv fn set_text(ask: std.json.DocNode, body: [u8], p: project.Project) -> featu
 }
 
 /// How loud a clip is, in decibels: 0 is as recorded, -60 is silent.
-priv fn volume(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
+priv fn volume(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
-    let id = feature.text(ask, "clip") ?? return feature.refuses(NO_CLIP)
+    let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
     let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
     let wanted = "Send \"db\" from -60 (silent) to 20, as {\"db\":-6}. 0 is as recorded."
-    let db = feature.number(ask, "db") ?? return feature.refuses(wanted)
+    let db = feature.number(ask, "db")? ?? return feature.refuses(wanted)
     if !(db >= -60.0 && db <= 20.0) { return feature.refuses(wanted) }
     let sounds = match c.content {
         .Video(_) => true,
@@ -373,30 +394,35 @@ priv fn volume(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
         _ => false,
     }
     if !sounds { return feature.refuses("The clip \"${id}\" is a ${c.content.kind()} and makes no sound. Send the id of a video or a sound.") }
-    set_numbers(ask, s, c, "Volume", ["volume"], [db])
+    set_numbers(ask, s, c, "Volume", ["volume"], [db])?
 }
 
 /// Where a clip is in the picture: `"x"` and `"y"` in pixels from the middle (y down), `"scale"` (1 is as it
 /// is), `"turn"` in degrees, `"opacity"` from 0 to 1. Only what is sent changes.
-priv fn transform(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
+priv fn transform(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
-    let id = feature.text(ask, "clip") ?? return feature.refuses(NO_CLIP)
+    let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
     let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
     if is_sound(c) { return feature.refuses("The clip \"${id}\" is a sound and is not in the picture. Send the id of a video, an image or a text.") }
     let keys: Vec<str> = []
     let numbers: Vec<f64> = []
-    if feature.number(ask, "x") is .Some(x) { keys.push("transform.positionX"); numbers.push(x) }
-    if feature.number(ask, "y") is .Some(y) { keys.push("transform.positionY"); numbers.push(y) }
-    if feature.number(ask, "scale") is .Some(scale) {
+    let right = feature.number(ask, "x")?
+    if right is .Some(x) { keys.push("transform.positionX"); numbers.push(x) }
+    let down = feature.number(ask, "y")?
+    if down is .Some(y) { keys.push("transform.positionY"); numbers.push(y) }
+    let larger = feature.number(ask, "scale")?
+    if larger is .Some(scale) {
         if !(scale > 0.0 && scale <= 100.0) { return feature.refuses("\"scale\" is above 0 and at most 100: 1 is as it is, 2 is twice as large.") }
         keys.push("transform.scaleX"); numbers.push(scale)
         keys.push("transform.scaleY"); numbers.push(scale)
     }
-    if feature.number(ask, "turn") is .Some(turn) { keys.push("transform.rotate"); numbers.push(turn) }
-    if feature.number(ask, "opacity") is .Some(opacity) {
+    let turned = feature.number(ask, "turn")?
+    if turned is .Some(turn) { keys.push("transform.rotate"); numbers.push(turn) }
+    let seen = feature.number(ask, "opacity")?
+    if seen is .Some(opacity) {
         if !(opacity >= 0.0 && opacity <= 1.0) { return feature.refuses("\"opacity\" is from 0 (not seen) to 1.") }
         keys.push("opacity"); numbers.push(opacity)
     }
     if keys.is_empty() { return feature.refuses("Send at least one of \"x\", \"y\", \"scale\", \"turn\", \"opacity\", as {\"scale\":1.2,\"y\":-200}.") }
-    set_numbers(ask, s, c, "Transform", keys, numbers)
+    set_numbers(ask, s, c, "Transform", keys, numbers)?
 }

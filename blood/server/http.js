@@ -35,7 +35,8 @@ const SLOW_AFTER = 15000;
 /** How long the rest of a refused body is waited for before the connection is cut. */
 const LINGER = 10000;
 
-function foreign(request) {
+/** Whether a browser sent this for a page of another site. */
+export function foreign(request) {
 	const { origin, host } = request.headers;
 	if (origin) {
 		try {
@@ -66,7 +67,8 @@ function refuse(response, error) {
 	else answer(response, error?.status ?? STATUS[kind] ?? 500, failure(kind, why));
 }
 
-function bodyOf(request, response, largest) {
+/** The whole body, or a refusal (413) when it is larger than `largest`: see the limits above. */
+export function bodyOf(request, response, largest, tooMuch = "This is too large to be a step.") {
 	return new Promise((resolve, reject) => {
 		const parts = [];
 		let length = 0;
@@ -95,7 +97,7 @@ function bodyOf(request, response, largest) {
 			});
 			request.once("close", () => clearTimeout(cut));
 			request.resume();
-			reject(Object.assign(Error("This is too large to be a step."), { name: "Refusal", kind: "call", status: 413 }));
+			reject(Object.assign(Error(tooMuch), { name: "Refusal", kind: "call", status: 413 }));
 		};
 		const take = (part) => {
 			length += part.length;
@@ -195,10 +197,16 @@ function listen(room, url, response, { slowLimit, slowAfter }) {
 
 /**
  * A server of its own, on this computer only. Answers `{ url, port, close() }`; `url` is what
- * `httpLink` takes. Port 0 takes a free one.
+ * `httpLink` takes. Port 0 takes a free one. `also` are more functions like `handler`'s, asked in
+ * their order for what was not for the steps (the agents' calls, agent-http.js).
  */
-export function serve(rooms, { port = 0, host = "127.0.0.1", prefix = "/steps", ...limits } = {}) {
-	const handle = handler(rooms, { prefix, ...limits });
+export function serve(rooms, { port = 0, host = "127.0.0.1", prefix = "/steps", also = [], ...limits } = {}) {
+	const steps = handler(rooms, { prefix, ...limits });
+	const handle = async (request, response) => {
+		if (await steps(request, response)) return true;
+		for (const other of also) if (await other(request, response)) return true;
+		return false;
+	};
 	const server = createServer((request, response) => {
 		handle(request, response).then(
 			(taken) => {
@@ -217,6 +225,8 @@ export function serve(rooms, { port = 0, host = "127.0.0.1", prefix = "/steps", 
 				server,
 				port: at,
 				url: `http://${host}:${at}${prefix}`,
+				/** The server's address, without the place of the steps. */
+				at: `http://${host}:${at}`,
 				/** Ends every connection, as a lost network does, and leaves the server up. */
 				cut() {
 					server.closeAllConnections();

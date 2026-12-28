@@ -42,7 +42,7 @@ stage "the host on the stand-in" env CORE_WASM= TRAPS=1000 node --test "web/host
 stage "the host on the module that ships" env CORE_WASM=$out/core.wasm node --test --test-name-pattern="$NO_TRAP" web/host/tests/host.test.mjs web/host/tests/memory.test.mjs
 stage "the host on the module of the checks" env CORE_WASM=$out/core-check.wasm node --test "web/host/tests/*.test.mjs"
 stage "the server on the stand-in" env CORE_WASM= node --test "server/tests/*.test.mjs"
-stage "the server on the module of the checks" env CORE_WASM=$out/core-check.wasm CHECK_OUT=$out node --test "server/tests/*.test.mjs"
+stage "the server on the module of the checks" env CORE_WASM=$out/core-check.wasm SHIP_WASM=$out/core.wasm CHECK_OUT=$out node --test "server/tests/*.test.mjs"
 stage "build the module of reel" build reel.core.root "$out/reel.wasm"
 stage "the samples of the contracts" env CORE_WASM=$out/core.wasm REEL_WASM=$out/reel.wasm node contracts/check.mjs "$out/contracts"
 stage "a crash file plays in the VM" crash_in_vm

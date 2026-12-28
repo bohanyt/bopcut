@@ -1,0 +1,118 @@
+// The agents' four calls (agents.js) over HTTP, for an AI program on this computer.
+//
+//   GET  {prefix}                       where to start: the guide without a topic
+//   GET  {prefix}/guide?topic=split     a guide
+//   GET  {prefix}/read?project=         the timeline          (also POST with {"project":…,"scene":…})
+//   GET  {prefix}/check?project=        what is wrong
+//   POST {prefix}/do                    {"ops":[{"do":"split","clip":"a1","at":3}],"one":false,"project":…}
+//   POST {prefix}/mcp                   the same four as tools of the Model Context Protocol (mcp.js)
+//
+// `?agent=name` tells two programs apart: each has its own undo. An answer is JSON, `{ "ok": true,
+// "text": … }` or `{ "ok": false, "why": … }` with one line that says what to send instead.
+//
+// The guards are the page's, and one more. Only this computer may ask: the caller's address and the
+// name it called the server by are both this computer's, so a page of another site can't reach it
+// by a name that points here. And a request a browser sends for another site is refused.
+
+import { randomUUID } from "node:crypto";
+import { bodyOf, foreign } from "./http.js";
+import { mcp } from "./mcp.js";
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const HERE = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+const HERE_NAMES = new Set(["127.0.0.1", "localhost", "[::1]"]);
+const LARGEST = 1024 * 1024;
+const MOST_SESSIONS = 64;
+const TOOLS = ["read", "do", "check", "guide"];
+
+/** Whether the request does not come from this computer, to this computer by its own name. */
+export function notLocal(request) {
+	if (!HERE.has(request.socket?.remoteAddress ?? "")) return true;
+	try {
+		return !HERE_NAMES.has(new URL(`http://${request.headers.host}`).hostname);
+	} catch {
+		return true;
+	}
+}
+
+function send(response, status, value, headers) {
+	const body = value === null ? null : encoder.encode(JSON.stringify(value));
+	response.writeHead(status, {
+		...(body && { "content-type": "application/json; charset=utf-8", "content-length": body.length }),
+		"cache-control": "no-store",
+		...headers,
+	});
+	response.end(body ?? undefined);
+}
+
+/** Answers a function `(request, response)` that answers true when the request was for the agents. */
+export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = {}) {
+	const base = prefix.replace(/\/+$/, "");
+	const protocol = mcp(agents);
+	/** The programs that speak the protocol over HTTP, each an agent of its own: session to name. */
+	const sessions = new Map();
+	let count = 0;
+
+	const json = async (request, response) => {
+		const bytes = await bodyOf(request, response, largest, "This is too large for an agent's call.");
+		if (!bytes.length) return {};
+		try {
+			return JSON.parse(decoder.decode(bytes));
+		} catch {
+			throw Object.assign(Error('The body is not JSON. Send an object, as {"ops":[{"do":"split","clip":"a1","at":3}]}.'), { status: 400 });
+		}
+	};
+
+	const speak = async (request, response) => {
+		if (request.method === "DELETE") {
+			sessions.delete(request.headers["mcp-session-id"]);
+			return send(response, 200, null);
+		}
+		// This server sends nothing by itself, so there is no stream to open.
+		if (request.method !== "POST") return send(response, 405, null, { allow: "POST, DELETE" });
+		let message;
+		try {
+			message = await json(request, response);
+		} catch (error) {
+			if (error.status !== 400) throw error;
+			return send(response, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "The body is not JSON." } });
+		}
+		let session = request.headers["mcp-session-id"];
+		const headers = {};
+		if (!Array.isArray(message) && message?.method === "initialize") {
+			session = randomUUID();
+			count += 1;
+			sessions.set(session, `mcp${count}`);
+			if (sessions.size > MOST_SESSIONS) sessions.delete(sessions.keys().next().value);
+			headers["mcp-session-id"] = session;
+		}
+		const reply = await protocol(message, sessions.get(session) ?? "agent");
+		if (reply) send(response, 200, reply, headers);
+		else send(response, 202, null, headers);
+	};
+
+	return async function handle(request, response) {
+		const url = new URL(request.url, "http://server");
+		if (url.pathname !== base && !url.pathname.startsWith(`${base}/`)) return false;
+		try {
+			const what = url.pathname.slice(base.length + 1) || "guide";
+			if (notLocal(request)) send(response, 403, { ok: false, why: "Only programs on this computer may ask for this." });
+			else if (foreign(request)) send(response, 403, { ok: false, why: "Only this editor's own pages may ask for this." });
+			else if (what === "mcp") await speak(request, response);
+			else if (!TOOLS.includes(what)) send(response, 404, { ok: false, why: `There is no "${what}" here. There are read, do, check and guide.` });
+			else if (request.method !== "GET" && request.method !== "POST") send(response, 405, { ok: false, why: "Send GET or POST." }, { allow: "GET, POST" });
+			else {
+				const { agent = "agent", ...asked } = Object.fromEntries(url.searchParams);
+				const sent = request.method === "POST" ? await json(request, response) : {};
+				// A bare list is a list of operations.
+				const args = Array.isArray(sent) ? { ...asked, ops: sent } : sent && typeof sent === "object" ? { ...asked, ...sent } : sent;
+				send(response, 200, await agents.tool(what, args, agent));
+			}
+		} catch (error) {
+			if (response.headersSent) response.end();
+			else send(response, error?.status ?? 500, { ok: false, why: error?.status ? error.message : `The editor failed: ${error?.message ?? error}` });
+		}
+		return true;
+	};
+}
