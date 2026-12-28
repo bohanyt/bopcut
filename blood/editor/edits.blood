@@ -348,7 +348,7 @@ fn Editor.drag_to(mut s: Editor, x: f32, y: f32) {
     s.drag = .Some(move d)
 }
 
-/// The edits for the held clips with the pointer at `x`, `y`, both from the top left of the tracks.
+/// The edits for the held clips with the pointer at `x` from the left of the window and `y` from the top of the tracks.
 priv fn Editor.dragged(mut s: Editor, d: Drag, x: f32, y: f32) -> Vec<project.Edit> fails { timeline.Refusal } {
     let how = timeline.How.of(s.work.project)
     let by = s.ticks(x - d.x)
@@ -378,7 +378,7 @@ priv fn Editor.dragged(mut s: Editor, d: Drag, x: f32, y: f32) -> Vec<project.Ed
             let on_main = s.rows[to].place == .Main
             if on_main && how.ripple == .Main {
                 let along = s.rows[from].place == .Main
-                match try timeline.insert_on_main(s.work.project.scenes[s.here], how, mut s.ids, d.ids, time(s.scroll + s.ticks(x))) {
+                match try timeline.insert_on_main(s.work.project.scenes[s.here], how, mut s.ids, d.ids, time(s.scroll + s.ticks(x - s.tracks_x()))) {
                     .Ok(new) => {
                         s.snap = .Some(new.line.ticks)
                         return new.edits.clone()

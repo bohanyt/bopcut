@@ -506,7 +506,10 @@ await step("it moves to the main track and back with undo", async () => {
 	await page.screenshot({ path: `${pictures}/held-over-main.png` });
 	await page.mouse.up();
 	await becomes("the street on the main track", (scene, _, wanted) => scene.tracks.main.elements.length === wanted, length + 1);
-	const there = (await mainClips()).map((clip) => `${clip.name} ${span(clip)}`).join(", ");
+	const now = await mainClips();
+	const there = now.map((clip) => `${clip.name} ${span(clip)}`).join(", ");
+	const order = [...now].sort((a, b) => a.startTime - b.startTime).map(({ name }) => name.startsWith("street"));
+	if (order.indexOf(true) !== length - 1) throw Error(`it went in at another place: ${there}`);
 	await key("Control+z");
 	await becomes("the street above again", (scene, _, wanted) => scene.tracks.main.elements.length === wanted && scene.tracks.overlay.some((track) => track.elements.length), length);
 	return there;
