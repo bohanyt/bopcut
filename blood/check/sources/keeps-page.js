@@ -29,6 +29,12 @@ const card = async () => (device ??= await (await navigator.gpu.requestAdapter()
 const now = () => ({ ...held(), moduleMB: wasm.memory.buffer.byteLength / 1e6 });
 
 /** Opens the film, moves about, plays, takes a still and closes it, so many times. `own`: with a device of its own each time. */
+/** Ends the clock that films shared. */
+report.hush = async () => {
+	await clock?.close();
+	clock = null;
+};
+
 report.rounds = ({ text, files, times, own = false, plays = true, stills = true, shares = false }) =>
 	limited(
 		(async () => {

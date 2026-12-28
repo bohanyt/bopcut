@@ -124,8 +124,14 @@ export async function open(page, { gpu = false } = {}) {
  * What Chrome holds now, in megabytes: `heap` of the page's objects after a clean-up, `bytes` of its arrays, `page` and `card` the whole
  * memory of the page's process and of the one that draws, where the system says so (Linux).
  */
-export async function memoryOf(tab) {
+export async function memoryOf(tab, { purged = false } = {}) {
 	tab.gauge ??= await tab.context().newCDPSession(tab);
+	// The browser keeps freed memory at hand; told that the computer runs short of it, it gives that back.
+	if (purged) {
+		await tab.gauge.send("HeapProfiler.collectGarbage");
+		await tab.gauge.send("Memory.simulatePressureNotification", { level: "critical" });
+		await new Promise((done) => setTimeout(done, 1500));
+	}
 	await tab.gauge.send("HeapProfiler.collectGarbage");
 	const { usedSize, backingStorageSize = 0 } = await tab.gauge.send("Runtime.getHeapUsage");
 	const out = { heap: Math.round(usedSize / 1e4) / 100, bytes: Math.round(backingStorageSize / 1e4) / 100, page: 0, card: 0 };

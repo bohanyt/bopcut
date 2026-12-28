@@ -41,6 +41,7 @@ show.close();
 | `stop()` | Stops picture and sound at once. Answers the second |
 | `changed()` | Asks the film for its picture and sounds once more. Call it after every change of the project; it costs one frame. Sound that is already on its way is mixed anew |
 | `forget(name)` | A file has other bytes or is back: it is read again |
+| `textSizes([clip, …])` | How large texts stand in the picture that is shown now, such as for lining them up: `{ clip: [width, height] }`, in pixels of the frame before the clip's own scale. It is the block of letters, or its box when it has one, without outline and shadow, and all of it also while its letters are still coming. A clip that is not in the picture is left out. When a font arrives sizes change: ask again after `"picture"` |
 | `still({ seconds, width, height })` | That moment as an `ImageBitmap`, with every frame of a video exact. For a cover or a picture for an agent. The canvas is not touched |
 | `export(…)` | See below |
 | `close()` | Lets go of everything. Not of a `device` or a `film` you gave |

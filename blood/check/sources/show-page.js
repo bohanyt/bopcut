@@ -316,6 +316,24 @@ report.space = ({ text, files, times }) =>
 		})(),
 	);
 
+/** How large the text `clip` stands at these seconds, and what the browser says of its line at `font`. */
+report.sizes = ({ text, files, clip, times, font, content }) =>
+	limited(
+		(async () => {
+			await document.fonts.load(font);
+			const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 180 });
+			const made = openFilm(await module(), text, { files });
+			const second = await Show.open({ canvas, film: made, address });
+			const out = times.map((seconds) => (second.at(seconds), second.textSizes([clip, "nobody"])));
+			second.close();
+			made.close();
+			const ink = new OffscreenCanvas(1, 1).getContext("2d");
+			ink.font = font;
+			const { width, fontBoundingBoxAscent, fontBoundingBoxDescent } = ink.measureText(content);
+			return { out, width, tall: fontBoundingBoxAscent + fontBoundingBoxDescent };
+		})(),
+	);
+
 report.close = () => {
 	show.close();
 	film.close();
