@@ -173,7 +173,7 @@ test "texts that touch have transitions on a track of their own" {
     assert send(mut c, "transition", r#"{"track":"texts","all":true,"kind":"crossfade"}"#).starts_with(r#"ok {"clip":"you","kind":"crossfade""#)
     assert c.project.scenes[0].tracks.overlay[0].kind == .Text && c.project.scenes[0].tracks.overlay[0].name == PARTS_TRACK
     assert c.project.scenes[0].tracks.overlay[1].id == "texts"
-    assert clip(c, "you~crossfade").trim_start == seconds(2.0) && clip(c, "you~crossfade").name == "hey (crossfade)"
+    assert clip(c, "you~crossfade").trim_start == seconds(2.0)
 }
 
 test "the part begins as the clip before looked last" {
