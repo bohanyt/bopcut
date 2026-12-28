@@ -76,6 +76,15 @@ export class Player {
 		return this.#frame ? this.drawer.draw(this.#frame, target) : false;
 	}
 
+	/**
+	 * The picture of one layer of the reader, upright and with its effects and masks: see `flat` of the drawer. For
+	 * who draws a 3D space and is asked for it between two pictures; `within` is the frame the layer stands in.
+	 */
+	flat(read, within, scale, keep) {
+		const layer = this.#join.one(read, within);
+		return layer ? this.drawer.flat(layer, within.width, within.height, scale, keep) : null;
+	}
+
 	/** The frame at `at` of `memory` as `{ width, height, data }`: RGBA of 8 bits, not multiplied by the opacity. */
 	async bytes(memory, at = 0) {
 		if (!this.show(memory, at)) return null;

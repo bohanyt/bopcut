@@ -80,15 +80,17 @@ function canRead(device) {
  * and every picture is there. For a still picture and for an export.
  */
 class Exact {
-	constructor(device, film, { width, height, address }) {
+	constructor(device, film, { width, height, address, space }) {
 		this.film = film;
 		this.canvas = new OffscreenCanvas(width, height);
 		this.isRead = canRead(device);
 		this.context = this.canvas.getContext(this.isRead ? "webgpu" : "2d");
 		if (this.isRead) this.context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: "opaque" });
-		this.sources = new Sources({ address, exact: true });
+		this.sources = new Sources({ address, exact: true, space });
 		this.sources.scale = width / film.width;
 		this.player = new Player(device, { width, height, sources: this.sources });
+		this.sources.player = this.player;
+		this.sources.use(device);
 		this.room = new Room(film.wasm);
 	}
 
@@ -137,6 +139,7 @@ export class Show {
 	#device;
 	#ownsDevice;
 	#address;
+	#space;
 	#told;
 	#player;
 	#sources;
@@ -161,16 +164,17 @@ export class Show {
 		return new Show(options, options.device ?? (await newDevice()));
 	}
 
-	constructor({ canvas, film, address, told, device, context, output }, card) {
+	constructor({ canvas, film, address, told, device, context, output, space }, card) {
 		this.#canvas = canvas;
 		this.#film = film;
 		this.#made = film.made;
 		this.#ownsDevice = !device;
 		this.#address = address ?? (() => null);
+		this.#space = space ?? null;
 		this.#told = told ?? (() => {});
 		this.#context = canvas.getContext("webgpu");
 		if (!this.#context) throw Error("This canvas was used for something else before: give a new one.");
-		this.#sources = new Sources({ address: this.#address, changed: () => this.#again() });
+		this.#sources = new Sources({ address: this.#address, changed: () => this.#again(), space: this.#space });
 		this.#room = new Room(film.wasm);
 		this.#ahead = new Room(film.wasm);
 		this.#sounds = soundsOf(film);
@@ -184,6 +188,8 @@ export class Show {
 		const { width, height } = this.#canvas;
 		if (this.#player) this.#player.rebuild(device);
 		else this.#player = new Player(device, { width, height, sources: this.#sources, onLost: () => this.#lost(), onAgain: () => this.#again() });
+		this.#sources.player = this.#player;
+		this.#sources.use(device);
 		this.#sources.scale = width / this.#film.width;
 	}
 
@@ -294,7 +300,7 @@ export class Show {
 
 	/** The picture of a second as an ImageBitmap, everything in it exact. */
 	async still({ seconds = this.time, width = this.#film.width, height = this.#film.height, film = this.#film } = {}) {
-		const exact = new Exact(this.#device, film, { width, height, address: this.#address });
+		const exact = new Exact(this.#device, film, { width, height, address: this.#address, space: this.#space });
 		try {
 			return await createImageBitmap(await exact.draw(seconds));
 		} finally {
@@ -305,7 +311,7 @@ export class Show {
 	/** Writes the film as an MP4: see README.md. */
 	async export({ film = this.#film, from = 0, to = film.seconds, width = film.width, height = film.height, fps = film.fps, sound = true, ...rest } = {}) {
 		if (!(to > from)) throw Error("There is nothing to export: the film is empty there.");
-		const exact = new Exact(this.#device, film, { width, height, address: this.#address });
+		const exact = new Exact(this.#device, film, { width, height, address: this.#address, space: this.#space });
 		const sounds = sound ? soundsOf(film) : null;
 		const mix = sound ? new Mix({ address: this.#address, sounds }) : null;
 		try {
