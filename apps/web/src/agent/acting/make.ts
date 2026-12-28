@@ -44,6 +44,7 @@ import { actingLines } from "./check-timeline";
 import { LIGHTS, type LightName } from "./lights";
 import { movesFor } from "./moves-server";
 import type { Heard } from "./said";
+import { type OwnPlace, readOwnPlace } from "./own-place";
 import { earlierVersion, few, keepEdits, sent } from "./remake";
 import { type AnimationInput, buildAnimation, MAX_SECONDS, propsUsed, readAnimation, readCharacters, readThings, wardrobeOf, silentScenes, squeezeAnimation, thingsHeld } from "./script";
 import { doubtfulTimes, listSounds, type Part, soundsBetween, tightenSilence, tightenVoice, timeAfter } from "./tighten";
@@ -122,6 +123,17 @@ export async function modelSource(projectId: string, label: string, glb: Uint8Ar
 	return { asset: { path: relativeOut(base, file), type: "model", name: label } };
 }
 
+/** The models of one's own that are the place of a scene, by the files as they were given; null for one that cannot be read, which is told. */
+async function ownPlacesOf(scenes: unknown, projectId: string | undefined, filesRoot: string, problems: string[]): Promise<Map<string, (OwnPlace & { glb: Uint8Array }) | null>> {
+	const found = new Map<string, (OwnPlace & { glb: Uint8Array }) | null>();
+	for (const [i, scene] of (Array.isArray(scenes) ? scenes as unknown[] : []).entries()) {
+		const file = (scene as Args | null)?.place;
+		if (typeof file !== "string" || !/\.(glb|gltf)$/i.test(file) || found.has(file)) continue;
+		found.set(file, await glbOf(file, projectId, filesRoot).then((glb) => ({ ...readOwnPlace(glb, path.basename(file).replace(/\.[^.]+$/, "")), glb }), (error: Error) => { problems.push(`scenes[${i}].place: ${error.message}`); return null; }));
+	}
+	return found;
+}
+
 /** The buildings that are the place of a scene, by the files as they were given; null for one that cannot be read, which is told. */
 async function buildingsOf(scenes: unknown, filesRoot: string, problems: string[]): Promise<Map<string, OpenBuilding | null>> {
 	const found = new Map<string, OpenBuilding | null>();
@@ -183,10 +195,11 @@ export async function makeAnimation(args: Args, context: Context) {
 	const things = given3d.things.map((each) => each.name);
 	const wardrobe = (who: string) => wardrobeOf(owns.get(who)), partsOf = (thing: string) => { const glb = thingFiles.get(thing); return glb ? [...partsOfFile(glb).keys()] : []; };
 	const opened = await buildingsOf(args.scenes, filesRoot, problems), buildings = new Map([...opened].map(([file, found]) => [file, found && found.areas.map((area) => ({ ...area, light: area.inside ? "room" : "day" }))]));
+	const ownPlaces = await ownPlacesOf(args.scenes, given, filesRoot, problems), places = new Map([...ownPlaces].map(([file, found]) => [file, found && found.setting]));
 	const { moves, problems: moveProblems, keep } = await movesFor(args.moves, { workspace: context.workspace, projectId: given, signal });
 	problems.push(...moveProblems);
 	// Without a voice nothing waits for its words: everything is told before a project is made.
-	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null, wardrobe, things, partsOf, moves, buildings }).problems);
+	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null, wardrobe, things, partsOf, moves, buildings, places }).problems);
 	let sound: { file: string; seconds: number } | undefined;
 	if (voice?.path) {
 		try {
@@ -261,7 +274,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		}
 		clipsOf = (parts) => parts.map(({ from, to }, i) => ({ agent_id: `${id}-voice-${i + 1}`, name: media?.name ?? "Voice", mediaId, start: (start as number) + timeAfter(parts, from), duration: to - from, trimStart: voice.from + from }));
 	}
-	const read = readAnimation(input, names, { heard, length, wardrobe, things, partsOf, moves, buildings });
+	const read = readAnimation(input, names, { heard, length, wardrobe, things, partsOf, moves, buildings, places });
 	// Without words every line lacks its time: told once, above.
 	const wrong = voiceProblems.length && !heard?.length && voice ? read.problems.filter((problem) => !/^lines\[\d+\]: give from and to/.test(problem)) : read.problems;
 	if (wrong.length + voiceProblems.length) throw refused([...notes, ...voiceProblems, ...wrong], projectId);
@@ -308,6 +321,14 @@ export async function makeAnimation(args: Args, context: Context) {
 	for (const [key, { place, light }] of new Map(animation.scenes.map((scene) => [placeKey(scene.place, scene.light), scene]))) {
 		const own = PLACE_NAMES.find((name) => name === place), triangles = own && buildPlace(own);
 		if (triangles) { solids.set(key, [trianglesOf(triangles)!]); await add(`place ${key}`, `Place ${place}`, triangles); continue; }
+		const mine = ownPlaces.get(place);
+		if (mine) {
+			solids.set(key, mine.triangles ? [mine.triangles] : []);
+			await add(`place ${key}`, `Place ${placeTitle(place)}`, mine.glb);
+			const named = [...mine.parts, ...mine.empties], told = `${place}: ${named.length ? `its spots are ${few(named.slice(0, 24))}, beside ${few(Object.keys(mine.setting.spots).filter((spot) => !named.includes(spot) && !spot.startsWith("off-")))}` : "none of its parts or empties has a name, so it has the usual spots only"}.`;
+			if (!notes.includes(told)) notes.push(told);
+			continue;
+		}
 		// Working out its light takes seconds: whoever cancelled meanwhile does not wait for the next one.
 		await new Promise((resolve) => setImmediate(resolve));
 		signal.throwIfAborted();

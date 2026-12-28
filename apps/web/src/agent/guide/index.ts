@@ -70,6 +70,15 @@ const LISTS = {
 			"check in the answer names what hides a thing, and a thing that is said and not shown.",
 		].join("\n"),
 	},
+	places: {
+		what: "the place of a scene in make_animation: ours, a building, your own model",
+		text: async () => [
+			`place of a scene: ${(await import("@/model3d/blocky-place")).PLACE_NAMES.join(", ")}; a Minecraft building's file; or a model of your own: "place": "hall.glb".`,
+			"Your own model: its origin is the middle, the floor there at 0, the viewer at +z, a person 1.9 tall.",
+			"Each named part is a spot before it (on it when it is low and wide, as a stage). Each named empty is a spot. left, middle, right, back, front are there too. notes in the answer lists them.",
+			'Use the names as any spot: cast at, to of a walk, at of look, point, tap, and on of a shot: {"shot":"thing","on":"Door"}.',
+		].join("\n"),
+	},
 	masks: { what: "the shapes of a mask", text: async () => `In masks of set or add: [{type, params?, mode?: add|subtract|intersect}]: params over the shape's own (centerX, centerY, width, height, rotation, feather, inverted), as get_status shows them on a clip. type: ${(await import("../masks")).MASK_TYPES.join(", ")}.` },
 };
 
@@ -79,6 +88,7 @@ const ALSO: Record<string, string> = Object.fromEntries(Object.entries({
 	narrated: "make_story story storytelling narration narrator narrate recap explainer documentary script voiceover voice-over",
 	act: "acting perform gesturing own-scene character-acting",
 	shots: "shot thing-shot detail inside-shot camera-shots",
+	places: "place places own-place hall set room-model stage-model glb-place",
 	keyframes: "keyframe key keys ease easing easings ease-in ease-out ease-in-out smooth motion-path",
 }).flatMap(([topic, words]) => words.split(" ").map((word) => [word, topic])));
 
