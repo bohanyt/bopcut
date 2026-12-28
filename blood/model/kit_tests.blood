@@ -37,7 +37,7 @@ priv fn stage() -> project.Client {
 /// The stage with "ben" beside ann, who can act too.
 priv fn two_of_them() -> project.Client {
     let c = stage()
-    let _ = send(mut c, "add", r#"{"scene":"stage","media":"m-ben","id":"ben","x":300,"on":"ground","file":{"parts":["Head","ArmR","ArmL","HandR","HandL"],"height":1.9}}"#)
+    let _ = send(mut c, "add", r#"{"scene":"stage","media":"m-ben","id":"ben","x":300,"on":"ground","file":{"parts":["Head","ArmR","ArmL","HandR","HandL","LegR","LegL"],"height":1.9}}"#)
     c
 }
 
