@@ -36,7 +36,7 @@ priv fn seen_by(ask: std.json.DocNode, p: project.Project, what: str) -> Seen fa
         }
         if is_graphic(c, CAMERA) { return .Room { scene: at.scene.clone(), camera: .Some(at.clip.clone()) } }
         if s.is_3d() { return .Room { scene: at.scene.clone(), camera: .None } }
-        need_model(c)?
+        need_body(c)?
         return .Own(at)
     }
     let id = scene_id(ask, p)?
@@ -48,7 +48,7 @@ priv fn seen_by(ask: std.json.DocNode, p: project.Project, what: str) -> Seen fa
     for place in s.clips_where({ _ => true }) {
         let c = s.clip_at(place) ?? continue
         if c.content is .Compound { scene, .. } { if p.scene(scene) is .Some(inner) { if inner.is_3d() && !rooms.contains(scene) { rooms.push(scene.clone()) } } }
-        if is_model(c) { models.push(c.id.clone()) }
+        if has_body(c) { models.push(c.id.clone()) }
     }
     if rooms.len() == 1 { return .Room { scene: rooms[0].clone(), camera: .None } }
     if rooms.is_empty() && models.len() == 1 { return .Own(Spot { scene: id, clip: models[0].clone() }) }

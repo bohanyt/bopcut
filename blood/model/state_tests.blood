@@ -1,0 +1,60 @@
+namespace model
+
+test "a thing looks different from a word on, and its next look takes the place of that" {
+    let c = stage()
+    let said = send(mut c, "show", r#"{"clip":"car","state":{"hide":["Roof"],"show":["Smoke"]},"at":1.5,"pop":true}"#)
+    assert said == "ok {\"clip\":\"car\"}"
+    // The smoke is not there before, and it alone springs up.
+    assert keys(c, "car", "part.Roof.visible") == "0=true 1.5=false" && keys(c, "car", "part.Smoke.visible") == "0=false 1.5=true"
+    assert keys(c, "car", "part.Smoke.scale") == "0=1 1.5=0.3 1.58=1.18 1.68=1" && keys(c, "car", "part.Roof.scale").is_empty()
+    let _ = send(mut c, "show", r#"{"clip":"car","state":{"hide":["Door"]},"at":3}"#)
+    assert keys(c, "car", "part.Roof.visible") == "0=true 1.5=false 3=true" && keys(c, "car", "part.Smoke.visible") == "0=false 1.5=true 3=false"
+    assert keys(c, "car", "part.Door.visible") == "0=true 3=false"
+    let _ = send(mut c, "show", r#"{"clip":"car","state":"there","at":4}"#)
+    assert keys(c, "car", "part.Door.visible") == "0=true 3=false 4=true" && keys(c, "car", "part.Roof.visible") == "0=true 1.5=false 3=true"
+}
+
+test "a look before another one ends where that begins" {
+    let c = stage()
+    let _ = send(mut c, "show", r#"{"clip":"car","state":{"hide":["Roof"]},"at":3}"#)
+    let _ = send(mut c, "show", r#"{"clip":"car","state":{"hide":["Door"]},"at":1}"#)
+    assert keys(c, "car", "part.Door.visible") == "0=true 1=false 3=true" && keys(c, "car", "part.Roof.visible") == "0=true 3=false"
+    // From the beginning it is no keyframe.
+    let d = stage()
+    let _ = send(mut d, "show", r#"{"clip":"car","state":{"hide":["Roof"]}}"#)
+    assert keys(d, "car", "part.Roof.visible").is_empty() && !(clip(d, "car").params.flag("part.Roof.visible") ?? true)
+}
+
+test "a look leaves the face alone" {
+    let c = stage()
+    let _ = send(mut c, "style", r#"{"clip":"car","set":{"part.Mouth_Smile.visible":false}}"#)
+    let _ = send(mut c, "show", r#"{"clip":"car","state":{"hide":["Hat"]},"at":1}"#)
+    assert keys(c, "car", "part.Mouth_Smile.visible").is_empty() && keys(c, "car", "part.Hat.visible") == "0=true 1=false"
+}
+
+test "another model stands where the thing stood" {
+    let c = stage()
+    let _ = send(mut c, "pose", r#"{"clip":"car","parts":{"Door":{"turn":30}}}"#)
+    let said = send(mut c, "show", r#"{"clip":"car","state":{"media":"m-wreck"},"at":2,"pop":true}"#)
+    assert said == "ok {\"clip\":\"car-1\",\"before\":\"car\"}"
+    let (first, second) = (clip(c, "car"), clip(c, "car-1"))
+    assert first.duration == seconds(2.0) && second.start == seconds(2.0) && second.end() == seconds(5.0)
+    assert (if first.content is .Image(id) { id == "m-car" } else { false }) && (if second.content is .Image(id) { id == "m-wreck" } else { false })
+    assert number(c, "car-1", "transform.positionX") == 300.0 && number(c, "car-1", "transform.positionZ") == 300.0
+    assert keys(c, "car-1", "modelScale") == "0=0.3 0.08=1.18 0.18=1"
+    // What was set on the parts of the first is not for the other.
+    assert first.params.entries_view().any({ e => e.key.starts_with("part.") }) && !second.params.entries_view().any({ e => e.key.starts_with("part.") })
+    // For all of the clip it is no cut.
+    assert send(mut c, "show", r#"{"clip":"car","state":{"media":"m-new"}}"#) == "ok {\"clip\":\"car\"}"
+    assert if clip(c, "car").content is .Image(id) { id == "m-new" } else { false }
+}
+
+test "refusals of a look" {
+    let c = stage()
+    for line in [r#"{"clip":"car","state":"broken"}"#, r#"{"clip":"car","state":{}}"#, r#"{"clip":"car","state":{"model":"m2"}}"#, r#"{"clip":"car","state":{"media":"m2","hide":["Roof"]}}"#, r#"{"clip":"car","state":3}"#] {
+        assert send(mut c, "show", line).starts_with("\"state\" is how all of it looks from then on")
+    }
+    assert send(mut c, "show", r#"{"clip":"car","state":{"hide":["Roof"],"show":["Roof"]}}"#) == "\"Roof\" is in both \"hide\" and \"show\"."
+    assert send(mut c, "show", r#"{"clip":"ann","state":{"hide":["Roof"]}}"#).starts_with("The model of \"ann\" has no part \"Roof\".")
+    assert send(mut c, "show", r#"{"clip":"car","state":{"hide":["Roof"]},"on":true}"#).contains("\"on\"")
+}

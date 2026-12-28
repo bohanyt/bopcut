@@ -2,6 +2,8 @@
 // shows the first of them.
 
 import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { newText } from "./letters/model.js";
 import { dispose, fitLamps, pose, prepare } from "./model.js";
 import { Outline } from "./outline.js";
 import { parse } from "./parse.js";
@@ -11,6 +13,9 @@ import { SpaceDrawing } from "./space.js";
 import { Stage, standingBox } from "./stage.js";
 import { sampleTextures } from "./textures.js";
 
+/** Texts whose letters are kept. */
+const TEXTS = 48;
+
 /** One graphics context, and the models that were read for it. */
 export class Painter {
 	#gl;
@@ -18,6 +23,9 @@ export class Painter {
 	#outline = new Outline();
 	#space = null;
 	#models = new Set();
+	/** Texts in 3D by their names, the ones asked for last at the end. */
+	#texts = new Map();
+	#room = null;
 	#onLost;
 
 	/** `onLost()` is called when the graphics card was lost; nothing of this painter can be used after that. */
@@ -41,6 +49,36 @@ export class Painter {
 		const model = prepare(root, animations, isNode);
 		this.#models.add(model);
 		return model;
+	}
+
+	/**
+	 * The model of a text in 3D by a name of its own, for `settings` with its `letters`. `turn` is another number for each
+	 * frame: those of the same one are kept, however many there are.
+	 */
+	text(name, turn, { letters }) {
+		let text = this.#texts.get(name);
+		if (!text) this.#models.add((text = { model: newText(() => this.#room?.texture ?? null), turn }).model);
+		this.#texts.delete(name);
+		this.#texts.set(name, text);
+		text.turn = turn;
+		// Made before anything is drawn, not in the middle of it.
+		if (letters.metal > 0) this.#room ??= this.#roomToMirror();
+		for (const [old, one] of this.#texts) {
+			if (this.#texts.size <= TEXTS || one.turn === turn) break;
+			this.#texts.delete(old);
+			this.release(one.model);
+		}
+		return text.model;
+	}
+
+	/** What the metal of letters mirrors: a plain room with a few lamps. */
+	#roomToMirror() {
+		const generator = new THREE.PMREMGenerator(this.#gl);
+		const scene = new RoomEnvironment();
+		const room = generator.fromScene(scene, 0.04);
+		scene.dispose();
+		generator.dispose();
+		return room;
 	}
 
 	/**
@@ -143,6 +181,8 @@ export class Painter {
 	close() {
 		for (const model of this.#models) dispose(model);
 		this.#models.clear();
+		this.#texts.clear();
+		this.#room?.dispose();
 		this.#stage.close();
 		this.#space?.close();
 		this.#outline.close();

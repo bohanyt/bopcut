@@ -33,6 +33,20 @@ export default async function (page, check) {
 		await page.key("ArrowUp");
 		equal(await playhead(), 1000, "playhead after Up");
 	});
+	await check("Left and Right go by frames, Home and End to the ends", async () => {
+		await page.seek(1000);
+		await page.key("ArrowRight");
+		equal(Math.round((await playhead()) * 0.03), 31, "the frame after Right");
+		await page.key("Shift+ArrowLeft");
+		equal(Math.round((await playhead()) * 0.03), 26, "the frame after Shift+Left");
+		await page.key("End");
+		const { playhead: end, length } = await page.report();
+		equal(end, length, "the playhead after End");
+		await page.key("Home");
+		equal(await playhead(), 0, "playhead after Home");
+		await page.key("ArrowLeft");
+		equal(await playhead(), 0, "playhead after Left at the start");
+	});
 	await check("Alt with an arrow moves the selected clip by frames", async () => {
 		await page.click(416, TITLES);
 		// Five frames of 30 a second, three times.

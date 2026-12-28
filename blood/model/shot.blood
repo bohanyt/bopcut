@@ -136,7 +136,7 @@ priv fn view_settings(v: View) -> Vec<(str, f64)> {
 }
 
 /// The bodies a shot is on: those named, or else the characters of the scene, or all its models.
-priv fn seen_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, shot: str, time: tempo.Time, parts: Vec<Part>, dots: Vec<Vec<Dot>>) -> Vec<Body> fails { animation.Stop } {
+priv fn seen_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, shot: str, time: tempo.Time, parts: Vec<Part>, dots: Vec<Vec<Dot>>, halls: Vec<Hall>) -> Vec<Body> fails { animation.Stop } {
     let names = feature.texts(ask, "on") catch { wrong => fail animation.stop(wrong.why) }
     let there: Vec<Body> = []
     for at in s.clips_where({ c => is_model(c) && !c.hidden && c.is_at(time) }) { if s.clip_at(at) is .Some(c) { there.push(body_of(p, s, c, time)) } }
@@ -149,7 +149,11 @@ priv fn seen_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, sho
         if is_graphic(c, CAMERA) || is_graphic(c, LIGHT) { continue }
         let b = body_of(p, s, c, time)
         let called_so = part_said(x)
-        if parts.find_index({ y => part_said(y) == called_so }) is .Some(i) { if !x.part.is_empty() { b = part_body(b, dots[i], time.to_seconds()) } }
+        if parts.find_index({ y => part_said(y) == called_so }) is .Some(i) { if !x.part.is_empty() {
+            b = part_body(b, dots[i], time.to_seconds())
+            // Whoever is in a place sees its parts from inside.
+            if halls.any({ h => h.id == c.id }) { b.turn += 180.0 }
+        } }
         out.push(move b)
     }
     let alone = shot == "close" || shot == "face" || shot == "detail" || shot == "thing"
@@ -176,7 +180,7 @@ priv fn shot(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let time = tempo.Time.seconds(animation.number_in(ask, "at", 0.0, 1000000.0)? ?? 0.0)
     if time >= long_of(s) { fail animation.stop("The scene lasts ${animation.sec(long_of(s))} s, so a shot has to begin before that.") }
     let via = animation.field_text(ask, "via")? ?? "cut"
-    let way: f64 = match via { "cut" => 0.0, "whip" => 0.14, "sweep" => 0.5, "through" => 0.45, _ => fail animation.stop("\"via\" is cut, whip, sweep or through: how the camera gets there.") }
+    if !["cut", "whip", "sweep", "through"].any({ x => x == via }) { fail animation.stop("\"via\" is cut, whip, sweep or through: how the camera gets there.") }
     let angle = animation.field_text(ask, "angle")? ?? "level"
     if !["level", "low", "high"].any({ x => x == angle }) { fail animation.stop("\"angle\" is level, low or high.") }
     let travels = animation.field_text(ask, "move")? ?? "still"
@@ -186,9 +190,15 @@ priv fn shot(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let dots: Vec<Vec<Dot>> = []
     let bodies: Vec<Body> = []
     parts = parts_of(ask, p, s, name, time)?
-    if !parts.is_empty() && !feature.has(ask, "points") { return asks_points(s, parts, time, next_camera(s, time)) }
+    let unknown: Vec<str> = if name == "inside" { [] } else { unknown_rooms(s, time) }
+    let lacks: Vec<Part> = if feature.has(ask, "points") { [] } else { parts.clone() }
+    let rooms: Vec<str> = if feature.has(ask, "rooms") { [] } else { unknown.clone() }
+    if !lacks.is_empty() || !rooms.is_empty() { return asks_points(s, lacks, rooms, time, next_camera(s, time)) }
+    let edits: Vec<project.Edit> = []
+    let fresh = take_rooms(ask, s, unknown, mut edits)?
+    let halls = halls_at(p, s, fresh, time)
     for x in parts { dots.push(dots_of(ask, x)?) }
-    if name != "hand" && name != "inside" { bodies = seen_in(ask, p, s, name, time, parts, dots)? }
+    if name != "hand" && name != "inside" { bodies = seen_in(ask, p, s, name, time, parts, dots, halls)? }
     let now = shown_of(s, CAMERA, time)
     let old: Option<project.Clip> = .None
     if now is .Some(own) { if s.clip(own) is .Some(c) { if c.is_at(time) { old = .Some(c.to_owned()) } } }
@@ -219,15 +229,24 @@ priv fn shot(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         let is_part = !on.is_empty() && !on[0].part.is_empty()
         view_of(if is_part && ["detail", "close", "face"].any({ x => x == name }) { "part" } else { name }, bodies, frame, lens, side, ground, angle)
     }
-    let edits: Vec<project.Edit> = []
+    if angle == "low" && (name == "thing" || name == "detail") { view = from_floor(view, frame, ground) }
     let v = feature.Values.new()
-    if way > 0.0 {
+    if name != "inside" {
+        let kept = inside_walls(halls, view, frame, name != "hand" && name != "over-shoulder", !feature.has(ask, "lens"))
+        view = kept.view
+        if kept.cramped { v.json("notes", "[${feature.quoted("The walls leave no room to show all of it. Send \"lens\":\"wide\", or \"shot\":\"detail\".")}]") }
+    }
+    if via != "cut" {
         let c = old ?? fail animation.stop("\"via\" goes on from the shot before, and there is none at ${animation.sec(time)} s. Leave \"via\" out.")
-        if time.sub(c.start) < tempo.Time.seconds(way + 0.1) { fail animation.stop("The shot before is too short to go on from. Leave \"via\" out for a cut, or send a later \"at\".") }
+        if time.sub(c.start) < tempo.Time.seconds(0.1) { fail animation.stop("The shot before is too short to go on from. Leave \"via\" out for a cut, or send a later \"at\".") }
         animation.need_unlocked(s, [c.id.clone()])?
         let new = c.clone()
         let end = time.sub(c.start)
-        let span = Span { at: end.sub(tempo.Time.seconds(way)), end, ease: animation.ease_named("ease-in-out") ?? animation.Ease.Line }
+        let before = View { x: now_of(c, "transform.positionX", end), y: now_of(c, "transform.positionY", end), z: now_of(c, "transform.positionZ", end), orbit: now_of(c, "cameraOrbit", end), up: now_of(c, "cameraElevation", end), distance: now_of(c, "cameraDistance", end), lens: now_of(c, "cameraFov", end) }
+        view.orbit = animation_round(nearest_turn(before.orbit, view.orbit))
+        let way = std.f64.min(way_for(via, before, view, unit_of(frame)), end.to_seconds() * 0.6)
+        // Slow where it sets off and where it is there.
+        let span = Span { at: end.sub(tempo.Time.seconds(way)), end, ease: .Curve { x1: 0.333, y1: 0.0, x2: 0.667, y2: 1.0 } }
         for x in view_settings(view) {
             let set = setting_for(new, x.0) ?? continue
             put(mut new, set, .Number(x.1), .Some(span.clone()))?
@@ -271,12 +290,32 @@ priv fn shot(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             let how = animation.how_of(ask, p)?
             let ids = timeline.Ids.new("${c.id}-track-")
             v.text("clip", called(c))
-            edits = timeline.add(s, how, mut ids, move c, .New { at: .First }) catch { why => fail animation.stopped(why, s) }
+            let made = timeline.add(s, how, mut ids, move c, .New { at: .First }) catch { why => fail animation.stopped(why, s) }
+            edits.append_move(made)
         }
     }
     v.text("shot", name)
     v.number("from", time.to_seconds())
     animation.step(ask, p, "Shot", move edits, v)?
+}
+
+/// How long the camera is on its way, in seconds: longer the farther it turns and goes.
+priv fn way_for(via: str, from: View, to: View, unit: f64) -> f64 {
+    let turn = std.f64.abs(to.orbit - from.orbit)
+    if via == "whip" { return 0.1 + 0.07 * std.f64.min(turn / 90.0, 1.0) }
+    let a = eye_from(from, unit, from.orbit, 1.0)
+    let b = eye_from(to, unit, to.orbit, 1.0)
+    let far = std.f64.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)) / unit
+    0.35 + 0.25 * std.f64.min(std.f64.max(turn / 120.0, far / 8.0), 1.0)
+}
+
+/// The view of a thing from right over the floor.
+priv fn from_floor(from: View, frame: project.Size, ground: f64) -> View {
+    let v = from
+    let unit = unit_of(frame)
+    let share = (v.y - (ground - 0.22 * unit)) / (v.distance * unit)
+    v.up = animation_round(std.f64.asin(std.f64.clamp(share, -0.95, 0.95)) * 180.0 / std.f64.PI)
+    v
 }
 
 /// Until when a camera that begins at `time` counts: the next one, or the end of the scene.

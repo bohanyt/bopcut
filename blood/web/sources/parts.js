@@ -12,9 +12,9 @@ const MOST = 8 * 1024 * 1024;
 
 /**
  * What a file reader calls to get a part: as `fetch`, for one file. `changed()` is told when the file has other bytes
- * now; `isGone()` says so after that.
+ * now; `isGone()` says so after that. With `mayGo` one that is not there any more counts as that too.
  */
-export function partsOf(changed) {
+export function partsOf(changed, mayGo = false) {
 	let tag = null;
 	let isGone = false;
 	/** Where a request ended: where the stretch began that it belongs to. */
@@ -31,7 +31,7 @@ export function partsOf(changed) {
 			headers.set("Range", `bytes=${from}-${end - 1}`);
 		}
 		const response = await fetch(request, { ...init, headers });
-		if (response.status === 412) {
+		if (response.status === 412 || (mayGo && response.status === 404)) {
 			if (!isGone) {
 				isGone = true;
 				changed();

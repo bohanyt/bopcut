@@ -4,14 +4,25 @@ namespace picture
 
 pub struct Setting { pub key: str, pub rest: project.Value, pub limits: Limits = Limits.NONE }
 
-/// What the settings belong to. `Held`: the hands that hold a camera, for any clip that is seen; they have no keyframes.
+/// What the settings belong to. `Solid`: a text whose letters have a thickness, which has those of a text too. `Held`:
+/// the hands that hold a camera, for any clip that is seen; they have no keyframes.
 @derive(Copy, Eq)
-pub enum Owner { Text, Model, Effect, Graphic, Mask, Held }
+pub enum Owner { Text, Solid, Model, Effect, Graphic, Mask, Held }
 
 /// Runs `f` on each setting of the kind `name`. Texts and models have one list. A kind this version doesn't know has none.
 pub fn each_setting(owner: Owner, name: str, f: Setting -> ()) {
     match owner {
         .Text => run(TEXT, f),
+        .Solid => {
+            run(TEXT, f)
+            run(SOLID, f)
+            // It is its own file and stands where the text is. Its light is brighter, so that the front has about the color of the text.
+            for s in MODEL {
+                if s.key == "modelPlacement" || s.key == "modelTexture" || s.key.starts_with("modelAnimation") { continue }
+                let rest: project.Value = if s.key == "lightIntensity" { .Number(3.5) } else if s.key == "ambientIntensity" { .Number(1.2) } else { s.rest.clone() }
+                f(Setting { key: s.key.clone(), rest, limits: s.limits })
+            }
+        }
         .Model if name == "" => run(MODEL, f),
         .Model => {}
         .Held => run(HELD, f),
@@ -122,6 +133,16 @@ priv const TEXT: [Setting; 49] = [
     Setting { key: "caption.reveal", rest: .Flag(false) },
     Setting { key: "caption.revealFade", rest: .Number(0.12), limits: Limits { min: 0.0, max: 2.0 } },
     Setting { key: "caption.revealPop", rest: .Number(1.0), limits: Limits { min: 0.2, max: 3.0 } },
+]
+
+/// Sizes are a percent of the text's size, so they grow with it.
+priv const SOLID: [Setting; 6] = [
+    Setting { key: "text3d.depth", rest: .Number(25.0), limits: Limits { min: 0.0, max: 1000.0 } },
+    Setting { key: "text3d.edge", rest: .Number(2.0), limits: Limits { min: 0.0, max: 20.0 } },
+    Setting { key: "text3d.edgeShape", rest: .Text("round") },
+    Setting { key: "text3d.sideColor", rest: .Text("#8f96a8") },
+    Setting { key: "text3d.shine", rest: .Number(30.0), limits: Limits { min: 0.0, max: 100.0 } },
+    Setting { key: "text3d.metal", rest: .Number(0.0), limits: Limits { min: 0.0, max: 100.0 } },
 ]
 
 priv const MODEL: [Setting; 49] = [

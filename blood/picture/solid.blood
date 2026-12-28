@@ -1,0 +1,92 @@
+/// Text whose letters have a thickness: how a flat text becomes one, and ready-made looks for it. They are settings like
+/// any other; `web/space` draws the letters.
+namespace picture
+
+/// Every look sets all of this, so that nothing of another one is left behind.
+priv fn plain_letters() -> Vec<project.Param> {
+    [
+        said_as("text3d.edge", .Number(2.0)), said_as("text3d.edgeShape", .Text("round")), said_as("text3d.shine", .Number(30.0)), said_as("text3d.metal", .Number(0.0)), said_as("modelShading", .Text("file"))
+        said_as("toonSteps", .Number(3.0)), said_as("toonSoftness", .Number(0.1)), said_as("toonHighlight", .Number(0.0)), said_as("toonShade", .Text("#7d82c4")), said_as("toonOutline", .Number(3.0)), said_as("toonOutlineColor", .Text("#1f1a2e"))
+    ]
+}
+
+priv fn said_as(key: str, move value: project.Value) -> project.Param { project.Param { key: key.clone(), value } }
+
+pub const LETTER_LOOKS: [str; 4] = ["clean", "gold", "chrome", "toon"]
+
+priv const GOLD: str = "#ffc53d"
+priv const CHROME: str = "#e8edf5"
+
+/// The front of the letters in this look. Empty: the text keeps its own color.
+priv fn front_of(look: str) -> str { match look { "gold" => GOLD.clone(), "chrome" => CHROME.clone(), _ => "" } }
+
+priv fn look_settings(look: str) -> Vec<project.Param> {
+    match look {
+        "gold" => [said_as("text3d.depth", .Number(35.0)), said_as("text3d.edge", .Number(4.0)), said_as("text3d.sideColor", .Text("#b8741a")), said_as("text3d.shine", .Number(80.0)), said_as("text3d.metal", .Number(100.0))],
+        "chrome" => [said_as("text3d.depth", .Number(35.0)), said_as("text3d.edge", .Number(4.0)), said_as("text3d.sideColor", .Text("#8d96a6")), said_as("text3d.shine", .Number(90.0)), said_as("text3d.metal", .Number(100.0))],
+        "toon" => [
+            said_as("text3d.depth", .Number(40.0)), said_as("text3d.edge", .Number(1.0)), said_as("modelShading", .Text("toon")), said_as("toonSteps", .Number(2.0)), said_as("toonSoftness", .Number(0.02))
+            said_as("toonShade", .Text("#a3a0b5")), said_as("toonOutline", .Number(6.0))
+        ],
+        _ => [said_as("text3d.depth", .Number(30.0))],
+    }
+}
+
+priv const SIDE_OF_WHITE: str = "#8f96a8"
+
+/// A color for the sides that goes with the front: the same one in the shade, or a little lighter than a dark front.
+pub fn side_color(front: str) -> str {
+    let c = Color.read(front) ?? return SIDE_OF_WHITE.clone()
+    let low = std.f64.min(c.r, std.f64.min(c.g, c.b))
+    let high = std.f64.max(c.r, std.f64.max(c.g, c.b))
+    if low > 0.6 { return SIDE_OF_WHITE.clone() }
+    let side = if high < 0.05 { Color { r: c.r * 0.8 + 0.1, g: c.g * 0.8 + 0.1, b: c.b * 0.8 + 0.1 } } else { Color { r: c.r * 0.3, g: c.g * 0.3, b: c.b * 0.3 } }
+    side.write()
+}
+
+/// Puts the letters in one of `LETTER_LOOKS`. What it sets takes the place of keyframes; the turn, the light and the
+/// camera stay. False when there is no look of that name.
+pub fn put_letter_look(mut c: project.Clip, look: str) -> bool {
+    if !LETTER_LOOKS.any({ x => x == look }) { return false }
+    let front = front_of(look)
+    if front.is_empty() {
+        front = c.params.text("color") ?? "#ffffff"
+        // The color of another look is not the person's own.
+        if front == GOLD || front == CHROME { front = "#ffffff" }
+    }
+    let all = plain_letters()
+    all.push(said_as("color", .Text(front.clone())))
+    all.push(said_as("text3d.sideColor", .Text(side_color(front))))
+    all.append_move(look_settings(look))
+    for x in all {
+        c.params.set(x.key, x.value.clone())
+        c.animations.retain({ a => a.path != x.key })
+    }
+    true
+}
+
+/// Gives the letters of a text a thickness: as they had it the last time, or the first time in the look "clean", turned
+/// a little, so that the thickness is seen at once and the front keeps its color.
+pub fn stand_letters_up(mut c: project.Clip) {
+    let known = c.params.entries_view().any({ e => is_of_letters(e.key) }) || c.animations.any({ a => is_of_letters(a.path) })
+    c.params.set("text3d.enabled", .Flag(true))
+    if known { return }
+    let color = c.params.text("color") ?? "#ffffff"
+    let moves: Vec<project.Animation> = [a.clone() for a in c.animations if a.path == "color"]
+    let _ = put_letter_look(mut c, "clean")
+    c.params.set("color", .Text(color.clone()))
+    c.params.set("text3d.sideColor", .Text(side_color(color)))
+    c.animations.append_move(moves)
+    c.params.set("rotationX", .Number(6.0))
+    c.params.set("rotationY", .Number(26.0))
+}
+
+/// A setting that only a text in 3D has, but for the switch itself.
+priv fn is_of_letters(key: str) -> bool {
+    if key.starts_with("part.") { return true }
+    let own = false
+    let of_text = false
+    each_setting(.Solid, "") { s => if s.key == key { own = true } }
+    each_setting(.Text, "") { s => if s.key == key { of_text = true } }
+    own && !of_text
+}

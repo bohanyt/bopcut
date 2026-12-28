@@ -163,6 +163,15 @@ report.side = ({ name }) =>
 		})(),
 	);
 
+/** Whether the browser's own player shows a file at all. */
+report.plays = ({ name }) =>
+	new Promise((done) => {
+		const player = Object.assign(document.createElement("video"), { muted: true, preload: "auto", src: address("media", name) });
+		player.onloadeddata = () => done(player.videoWidth > 0);
+		player.onerror = () => done(false);
+		setTimeout(() => done(false), 8000);
+	});
+
 /** Six colours of a file from left to right, as `Videos` gives them and as the browser's own player shows them. */
 report.colours = ({ name }) =>
 	limited(
@@ -175,6 +184,7 @@ report.colours = ({ name }) =>
 			const [source] = await exactly(videos, [["a", name, 0.5]]);
 			const ours = six(source.image);
 			const space = { kind: source.image.constructor.name, ...source.image.colorSpace?.toJSON?.() };
+			const notes = videos.notes.map((n) => n.problem);
 			videos.close();
 			const player = Object.assign(document.createElement("video"), { src: address("media", name), muted: true, preload: "auto" });
 			await new Promise((done, fail) => {
@@ -185,7 +195,7 @@ report.colours = ({ name }) =>
 			await new Promise((done) => (player.onseeked = done));
 			const theirs = six(player);
 			player.removeAttribute("src");
-			return { ours, theirs, space };
+			return { ours, theirs, space, notes };
 		})(),
 	);
 

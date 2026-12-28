@@ -22,7 +22,7 @@ pub fn table() -> Vec<Word> {
     [
         // The frame.
         word("Project", "Proyek"), word("Projects", "Proyek"), word("Media", "Media"), word("Sounds", "Suara")
-        word("Stickers", "Stiker"), word("Transitions", "Transisi"), word("Setup", "Setup"), word("Preview", "Preview")
+        word("Transitions", "Transisi"), word("Preview", "Preview")
         word("Properties", "Properti"), word("Timeline", "Timeline"), word("Tools", "Alat"), word("Export", "Ekspor")
         word("Editor style", "Gaya editor"), word("Keyboard shortcuts", "Pintasan keyboard"), word("Language", "Bahasa")
         word("Settings", "Pengaturan"), word("New project", "Proyek baru")
@@ -43,9 +43,12 @@ pub fn table() -> Vec<Word> {
         word("Reverse", "Balik"), word("Rename", "Ganti nama"), word("Delete left", "Hapus kiri"), word("Delete right", "Hapus kanan")
         word("Cut off start", "Buang awal"), word("Cut out", "Buang bagian"), word("Mark In", "Tandai In"), word("Mark Out", "Tandai Out")
         word("Next cut", "Titik potong berikutnya"), word("Previous cut", "Titik potong sebelumnya")
-        word("Next note", "Catatan berikutnya"), word("Previous note", "Catatan sebelumnya")
-        word("Move back one frame", "Mundur satu frame"), word("Move on one frame", "Maju satu frame")
-        word("Move back five frames", "Mundur lima frame"), word("Move on five frames", "Maju lima frame")
+        word("Record a voice", "Rekam suara"), word("Next note", "Catatan berikutnya"), word("Previous note", "Catatan sebelumnya")
+        word("Back one frame", "Mundur satu frame"), word("On one frame", "Maju satu frame")
+        word("Back five frames", "Mundur lima frame"), word("On five frames", "Maju lima frame")
+        word("Go to start", "Ke awal"), word("Go to end", "Ke akhir")
+        word("Move back one frame", "Geser mundur satu frame"), word("Move on one frame", "Geser maju satu frame")
+        word("Move back five frames", "Geser mundur lima frame"), word("Move on five frames", "Geser maju lima frame")
         word("Select track", "Pilih trek"), word("Select from playhead", "Pilih dari playhead"), word("Select up to playhead", "Pilih sampai playhead")
         word("Close this gap", "Tutup celah ini"), word("Close all its gaps", "Tutup semua celahnya")
         word("Add video track", "Tambah trek video"), word("Add text track", "Tambah trek teks"), word("Add sound track", "Tambah trek suara")
@@ -64,7 +67,6 @@ pub fn table() -> Vec<Word> {
         word("Sound", "Suara"), word("Compound", "Gabungan"), word("Camera", "Kamera"), word("Light", "Lampu"), word("Model", "Model")
         word("Graphics", "Grafik"), word("Effects", "Efek"), word("Main scene", "Scene utama"), word("Scene", "Scene")
         word("Main track", "Trek utama"), word("Clip", "Klip"), word("Track", "Trek"), word("Scenes", "Scene")
-        word("Moments", "Momen"), word("Quick tools", "Alat cepat")
         word("Mute {1}", "Bisukan {1}"), word("Unmute {1}", "Bunyikan {1}"), word("Show {1}", "Tampilkan {1}"), word("Hide {1}", "Sembunyikan {1}")
         word("Lock {1}", "Kunci {1}"), word("Unlock {1}", "Buka kunci {1}"), word("Note {1}", "Catatan {1}")
         // News.
@@ -75,8 +77,9 @@ pub fn table() -> Vec<Word> {
         word("1 clip on another track stayed in place", "1 klip di trek lain tetap di tempatnya")
         word("Opening {1}", "Membuka {1}"), word("Opened {1}", "{1} dibuka"), word("Added {1}", "{1} ditambahkan")
         word("Added {1} files", "{1} file ditambahkan"), word("Can't open {1}: {2}", "{1} tidak bisa dibuka: {2}")
-        word("Can't open the project. {1}", "Proyek tidak bisa dibuka. {1}"), word("Reversing {1}", "Membalik {1}")
-        word("Can't reverse this: {1}", "Ini tidak bisa dibalik: {1}"), word("Copied {1}", "{1} disalin"), word("Cut {1}", "{1} dipotong")
+        word("Can't open the project. {1}", "Proyek tidak bisa dibuka. {1}")
+        word("Automatic", "Otomatis"), word("Full quality", "Kualitas penuh"), word("Half", "Setengah"), word("Quarter", "Seperempat"), word("Save frame", "Simpan frame"), word("Small copies", "Salinan kecil"), word("Earlier versions", "Versi sebelumnya")
+        word("Copied {1}", "{1} disalin"), word("Cut {1}", "{1} dipotong")
         word("1 clip", "1 klip"), word("{1} clips", "{1} klip")
     ]
 }

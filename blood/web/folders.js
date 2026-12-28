@@ -1,0 +1,99 @@
+// The folders of this computer that the person opened, in the bin: what lies in them goes into the project with a press
+// or a drag. The server has them (server/folders-http.js); a project that is edited alone has none.
+import { media } from "./media.js";
+import { askMedia, folderAddress } from "./projects.js";
+import { say } from "./words.js";
+
+const SIGNS = { folder: "folder", video: "film", audio: "sound", image: "image" };
+/** The keys of the tiles: a file, and a folder that is gone into or out of. */
+const FILE = "at:";
+const INTO = "into:";
+
+/** `[{ path, name, inside, entries, more }]`: `inside` is the folder that is looked at, `path` itself or one below. */
+let opened = [];
+/** Whether the server can open folders. */
+let can = false;
+let of = "";
+
+async function ask(rest = "", body) {
+	const response = await fetch(`${folderAddress()}${rest}`, { cache: "no-store", ...(body && { method: "POST", body: JSON.stringify(body) }) });
+	const answer = await response.json();
+	if (!answer.ok) throw Error(answer.why);
+	return answer;
+}
+
+async function look(folder) {
+	const { entries, more } = await ask(`?in=${encodeURIComponent(folder.inside)}`).catch(() => ({ entries: [], more: 0 }));
+	return { ...folder, entries, more };
+}
+
+/** Looks what lies in the folders now. */
+export async function lookInFolders() {
+	const address = folderAddress();
+	of = address ?? "";
+	let found = [];
+	let does = false;
+	if (address)
+		try {
+			const { folders } = await ask();
+			does = true;
+			found = await Promise.all(folders.map((one) => look({ ...one, inside: opened.find(({ path }) => path === one.path)?.inside ?? one.path })));
+		} catch {
+			// An older server opens no folders.
+		}
+	if (of !== (folderAddress() ?? "") || (does === can && JSON.stringify(found) === JSON.stringify(opened))) return;
+	can = does;
+	opened = found;
+	media.changes++;
+}
+
+export const canOpenFolders = () => can && !!folderAddress();
+
+/** Shows this computer's window to choose a folder. */
+export async function openFolderHere() {
+	const { opened: path } = await ask("", { choose: true });
+	if (path) await lookInFolders();
+}
+
+export async function closeFolder(path) {
+	await ask("", { close: path });
+	await lookInFolders();
+}
+
+export function folderParts() {
+	if (!canOpenFolders()) return [];
+	return opened.flatMap(({ path, name, inside, entries, more }) => {
+		const parts = [{ kind: "more", key: `folder ${path}`, label: name, side: "open" }];
+		if (inside !== path) parts.push({ kind: "tile", key: `${INTO}${path}|${above(inside)}`, label: say("Back", "Kembali"), draws: "back" });
+		for (const { name, path: at, kind } of entries) {
+			const isFolder = kind === "folder";
+			parts.push({ kind: "tile", key: isFolder ? `${INTO}${path}|${at}` : `${FILE}${at}`, label: name, draws: SIGNS[kind], drag: !isFolder });
+		}
+		if (!entries.length) parts.push({ kind: "text", key: `none ${path}`, label: say("Nothing here", "Kosong") });
+		if (more) parts.push({ kind: "text", key: `more ${path}`, label: say(`${more} more`, `${more} lagi`) });
+		parts.push({ kind: "end", key: `end ${path}` });
+		return parts;
+	});
+}
+
+const above = (path) => path.replace(/[\\/]+[^\\/]+[\\/]*$/, "");
+
+/** Goes into a folder, or back out of it. False when the key is no folder. */
+export async function goInto(key) {
+	if (!key.startsWith(INTO)) return false;
+	const [path, inside] = key.slice(INTO.length).split("|");
+	const at = opened.findIndex((one) => one.path === path);
+	if (at < 0) return true;
+	const folder = await look({ ...opened[at], inside });
+	opened = opened.with(at, folder);
+	media.changes++;
+	return true;
+}
+
+export const isInFolder = (key) => key.startsWith(FILE);
+
+/** Brings a file of a folder into the project, and answers its id there. */
+export async function bringFromFolder(key) {
+	const { media: id } = await askMedia({ do: "add", path: key.slice(FILE.length) });
+	return id;
+}
