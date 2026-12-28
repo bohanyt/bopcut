@@ -116,7 +116,7 @@ test "the gear offers the six styles and marks the one in use" {
     p.seek(5500)
     p.says("header", "gear")
     let l = editor.read_laid(p.app.laid) ?? { assert false; return }
-    assert l.menu.len() == 7 && l.menu[0].label == "bopcut" && l.menu[0].side == "now" && l.menu[5].label == "CapCut" && l.menu[6].key == "shortcuts"
+    assert l.menu.len() == 8 && l.menu[0].label == "bopcut" && l.menu[0].side == "now" && l.menu[5].label == "CapCut" && l.menu[7].key == "shortcuts"
     p.command("style capcut")
     let cap = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert p.app.settings.kind == .CapCut && cap.menu.is_empty() && cap.kept.contains("\"style\":\"capcut\"")

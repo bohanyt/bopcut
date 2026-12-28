@@ -11,9 +11,11 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FIELD = { spoken: "words" };
 
 const wants = loadWants(root);
+/** Their window asks the server itself (web/rules.js). */
+const OWN = new Set(["habits"]);
 const asked = [];
 for (const name of features()) {
-	if (!/"panel"/.test(readFileSync(join(root, name, "messages.blood"), "utf8"))) continue;
+	if (OWN.has(name) || !/"panel"/.test(readFileSync(join(root, name, "messages.blood"), "utf8"))) continue;
 	for (const message of ["panel", "press", "typed", "drop"]) {
 		const things = [...wants.of(`${name}.${message}`)].map((thing) => FIELD[thing] ?? thing);
 		if (things.length) asked.push(`${name}.${message}: ${things.sort().join(", ")}`);

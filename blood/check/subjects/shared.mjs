@@ -386,6 +386,33 @@ export default async function (page, check, { steps }) {
 		return allTheSame([page, other, third]);
 	});
 
+	await check("a rule for the AI is written, is still there in another tab, and goes", async () => {
+		const open = async (one) => {
+			await one.tab.bringToFront();
+			await one.press("Settings", "#head");
+			await one.press("Rules for the AI", "#menu");
+			await one.tab.locator('#rules [data-key="new"]').first().waitFor();
+		};
+		const rules = (one) => one.tab.locator('#rules [data-key^="rule:"] input').evaluateAll((all) => all.map(({ value }) => value).join("; "));
+		const becomes = (one, text) =>
+			one.until((text) => [...document.querySelectorAll('#rules [data-key^="rule:"] input')].map(({ value }) => value).join("; ") === text, `the rules "${text}"`, 8000, text).catch(async (error) => {
+				throw Error(`${error.message}: "${await rules(one)}", and it says "${await one.tab.textContent("#rules .line")}"`);
+			});
+		await open(page);
+		await page.tab.locator('#rules [data-key="new"] input').fill("Captions above the logo");
+		await page.tab.keyboard.press("Enter");
+		await becomes(page, "Captions above the logo");
+		await page.look("rules");
+		await page.key("Escape");
+		equal(await page.tab.locator("#rules").isVisible(), false, "the window after Escape");
+		await open(other);
+		await becomes(other, "Captions above the logo");
+		await other.press("Delete", "#rules");
+		await becomes(other, "");
+		await other.key("Escape");
+		await page.tab.bringToFront();
+	});
+
 	await check("the page of projects has those of the server: one is saved as a file, deleted, and opened from its file", async () => {
 		const { tab } = page;
 		const text = JSON.parse(steps.stored(id));
