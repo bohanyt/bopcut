@@ -19,7 +19,7 @@ import { isHttpUrl, parseTime } from "../src/retrieval/time";
 import { joinNegativeValues } from "./cli-args";
 import { loadEnvLocal } from "./retrieval-cli";
 
-const commands = ["status", "selection", "notes", "projects", "guide", "export", "frames", "transcript", "transcript-view", "words", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "reverse", "stabilize", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "silence-plan", "beats", "clean-takes", "save-takes", "editor-timeline", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "draft", "assemble", "import", "update-project", "packs", "templates"] as const;
+const commands = ["status", "selection", "notes", "projects", "guide", "export", "frames", "transcript", "transcript-view", "words", "narration-plan", "view", "review", "draft-check", "scorecard", "voice", "separate", "denoise", "cutout", "upscale", "remove-area", "reverse", "stabilize", "image-to-3d", "auto-rig", "convert-video", "join-recording", "candidates", "find-media", "look", "silence-plan", "beats", "clean-takes", "save-takes", "editor-timeline", "read-timeline", "apply-ops", "read-changes", "mixes", "angles", "versions", "draft", "assemble", "import", "update-project", "packs", "templates"] as const;
 type Command = typeof commands[number];
 const usage = `Use: bun run agent <${commands.join("|")}> [--project-id ID] [--timeout SECONDS]`;
 const transcriptUsage = "Use: bun run agent transcript <url> [--lang CODE] [--range START-END | --last T] [--chat] [--timeout S] [--project-id ID]";
@@ -61,11 +61,11 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 	const render = command === "export" || command === "frames" || command === "view";
 	const transcript = command === "transcript";
 	const { values, positionals } = parse({
-		args: joinNegativeValues(rest), allowPositionals: transcript || command === "guide",
+		args: joinNegativeValues(rest), allowPositionals: transcript || command === "guide" || command === "look",
 		options: {
 			"project-id": { type: "string" }, timeout: { type: "string" },
 			...(transcript && { lang: { type: "string" }, range: { type: "string" }, last: { type: "string" }, chat: { type: "boolean" } }),
-			...(!transcript && command !== "draft-check" && command !== "scorecard" && command !== "voice" && command !== "separate" && command !== "denoise" && command !== "cutout" && command !== "upscale" && command !== "remove-area" && command !== "reverse" && command !== "stabilize" && command !== "image-to-3d" && command !== "auto-rig" && command !== "convert-video" && command !== "join-recording" && command !== "candidates" && command !== "find-media" && { url: { type: "string" } }),
+			...(!transcript && command !== "draft-check" && command !== "scorecard" && command !== "voice" && command !== "separate" && command !== "denoise" && command !== "cutout" && command !== "upscale" && command !== "remove-area" && command !== "reverse" && command !== "stabilize" && command !== "image-to-3d" && command !== "auto-rig" && command !== "convert-video" && command !== "join-recording" && command !== "candidates" && command !== "find-media" && command !== "look" && { url: { type: "string" } }),
 			...(command === "voice" && { name: { type: "string" }, text: { type: "string" }, "text-file": { type: "string" }, replace: { type: "boolean" }, voice: { type: "string" }, style: { type: "string" }, speed: { type: "string" } }),
 			...((command === "separate" || command === "denoise" || command === "cutout" || command === "upscale" || command === "remove-area" || command === "reverse" || command === "stabilize") && { name: { type: "string" }, file: { type: "string" }, media: { type: "string" }, start: { type: "string" }, end: { type: "string" }, replace: { type: "boolean" } }),
 			...(command === "denoise" && { strength: { type: "string" }, "noise-start": { type: "string" }, "noise-end": { type: "string" } }),
@@ -79,6 +79,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			...(command === "join-recording" && { folder: { type: "string" }, file: { type: "string", multiple: true }, "in-order": { type: "boolean" }, plan: { type: "boolean" }, replace: { type: "boolean" } }),
 			...(command === "candidates" && { propose: { type: "string" }, media: { type: "string" } }),
 			...(command === "find-media" && { query: { type: "string" }, type: { type: "string" }, folder: { type: "string" }, limit: { type: "string" } }),
+			...(command === "look" && { at: { type: "string" }, grid: { type: "boolean" }, area: { type: "string" } }),
 			...(command === "assemble" && { script: { type: "string" }, plan: { type: "string" }, voices: { type: "string" }, gap: { type: "string" },
 				start: { type: "string" }, "caption-preset": { type: "string" }, name: { type: "string" }, submit: { type: "boolean" } }),
 			...(render && command !== "view" && { "allow-missing": { type: "boolean" } }),
@@ -231,6 +232,17 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 		if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1)) throw new Error(use);
 		const search: import("../src/candidates/find-media").FindMediaInput = { query: text(values.query), type, folder: text(values.folder), limit };
 		return { command: "find-media" as const, search, timeoutMs };
+	}
+	if (command === "look") {
+		const use = "Use look FILE [FILE...] [--at SECOND[,SECOND...]] [--grid] [--area X,Y,WIDTH,HEIGHT] [--project-id ID]: up to 12 pictures and videos (paths under AGENT_FILES_ROOT, or media names with --project-id) in one picture; --at is for the videos.";
+		const numbers = (value: unknown) => {
+			if (value === undefined) return undefined;
+			const list = String(value).split(",").map((each) => (each.trim() ? Number(each) : Number.NaN));
+			if (!list.every(Number.isFinite)) throw new Error(use);
+			return list;
+		};
+		if (!positionals.length) throw new Error(use);
+		return { command: "look" as const, look: { files: positionals, at: numbers(values.at), grid: values.grid === true, area: numbers(values.area), projectId }, timeoutMs };
 	}
 	if (command === "draft-check") {
 		if (!projectId) throw new Error("Use draft-check --project-id ID [--from SECONDS] [--to SECONDS] [--json] [--all] [--pictures] [--close-gaps].");
@@ -491,7 +503,7 @@ export function parseArgs(args: string[], minRenderSeconds = minRenderTimeout) {
 			// --png: a picture to keep, at full size; --transparent: a PNG without the canvas background.
 			format: values.png || values.transparent ? "png" : undefined, transparent: values.transparent, allowMissing });
 	}
-	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "scorecard" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove-area" | "reverse" | "stabilize" | "image-to-3d" | "auto-rig" | "convert-video" | "join-recording" | "candidates" | "find-media">, projectId, timeoutMs, origin: url.origin,
+	return { command: command as Exclude<Command, "transcript" | "review" | "draft-check" | "scorecard" | "voice" | "separate" | "denoise" | "cutout" | "upscale" | "remove-area" | "reverse" | "stabilize" | "image-to-3d" | "auto-rig" | "convert-video" | "join-recording" | "candidates" | "find-media" | "look">, projectId, timeoutMs, origin: url.origin,
 		...(media !== undefined && { media }), ...(request && { request }), ...(narration && { narration }), ...(silence && { silence }), ...(part && { silence: part }), ...(cleanTakes && { silence: cleanTakes }), ...(timelineQuery && { silence: timelineQuery }), ...(command === "templates" && typeof values.group === "string" && { silence: { group: values.group } }), ...(command === "beats" && typeof values["scene-id"] === "string" && { silence: { sceneId: values["scene-id"] } }), ...(post && { post }) }; // silence: query parameters
 }
 
@@ -712,6 +724,16 @@ export async function main(args: string[], minRenderSeconds = minRenderTimeout) 
 		const workspace = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(webDir, "..", "..", "workspace"));
 		const { findMedia } = await import("../src/candidates/find-media");
 		return findMedia({ filesRoot: path.resolve(process.env.AGENT_FILES_ROOT ?? workspace), workspace, input: options.search });
+	}
+	if (options.command === "look") {
+		const webDir = path.resolve(import.meta.dir, "..");
+		loadEnvLocal(path.join(webDir, ".env.local"));
+		const workspace = path.resolve(process.env.AGENT_WORKSPACE ?? path.join(webDir, "..", "..", "workspace"));
+		process.env.BOPENCUT_DATA ??= path.join(webDir, "..", "..", "workspace");
+		const { lookAtMedia, parseLook } = await import("../src/agent/look-media-server");
+		const filesRoot = path.resolve(process.env.AGENT_FILES_ROOT ?? workspace);
+		const { value } = await lookAtMedia({ input: parseLook(options.look), filesRoot, workspace, signal: AbortSignal.timeout(options.timeoutMs) });
+		return { ...value, file: path.join(workspace, value.file) };
 	}
 	if (options.command === "file-view") {
 		const webDir = path.resolve(import.meta.dir, "..");

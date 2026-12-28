@@ -125,7 +125,7 @@ test("initialize negotiates the protocol version and lists the tools, marking th
 	}
 	for (const name of optional) expect(MCP_TOOLS.find((tool) => tool.name === name)?.annotations.destructiveHint).toBe(true);
 	options = closedEditor;
-	const writers = ["create_project", "separate_voice", "make_character", "make_building", "add_to_brief", "propose_candidates", "set_script", "set_glossary", "get_words", "read_link", "save_takes", "save_editor_timeline", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "save_version", "reduce_noise", "cut_out_character", "remove_area", "reverse_clip", "stabilize_clip", "convert_video", "join_recording", "apply_ops", "import_bundle", "update_project", "make_animation", "make_story", "act", "cancel_job"];
+	const writers = ["create_project", "separate_voice", "make_character", "make_building", "add_to_brief", "propose_candidates", "set_script", "set_glossary", "get_words", "read_link", "save_takes", "save_editor_timeline", "plan_clean_takes", "submit_draft", "export_video", "get_frames", "look_at_media", "save_version", "reduce_noise", "cut_out_character", "remove_area", "reverse_clip", "stabilize_clip", "convert_video", "join_recording", "apply_ops", "import_bundle", "update_project", "make_animation", "make_story", "act", "cancel_job"];
 	for (const tool of tools) {
 		expect(tool).toMatchObject({ inputSchema: { type: "object" }, annotations: { readOnlyHint: !writers.includes(tool.name) } });
 	}

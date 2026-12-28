@@ -248,3 +248,10 @@ test("editor-timeline needs a project and one of the two editors", () => {
 	expect(() => parseArgs(["editor-timeline", "--project-id", "p"])).toThrow("--for premiere|resolve");
 	expect(() => parseArgs(["editor-timeline", "--for", "premiere"])).toThrow("Use editor-timeline --project-id ID");
 });
+
+test("look takes files, seconds, lines and a part, and needs no project", () => {
+	expect(parseArgs(["look", "a.jpg", "b.mp4", "--at", "1,2.5", "--grid"])).toMatchObject({ command: "look", look: { files: ["a.jpg", "b.mp4"], at: [1, 2.5], grid: true } });
+	expect(parseArgs(["look", "a.jpg", "--area", "0.5,0.2,0.3,0.3"])).toMatchObject({ look: { area: [0.5, 0.2, 0.3, 0.3], grid: false } });
+	expect(() => parseArgs(["look"])).toThrow("Use look FILE");
+	expect(() => parseArgs(["look", "b.mp4", "--at", "soon"])).toThrow("Use look FILE");
+});

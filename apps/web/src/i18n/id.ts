@@ -3053,6 +3053,7 @@ export const id = {
 	"aiTool.candidates": "mengusulkan footage",
 	"aiTool.candidatesRead": "membaca pilihan footage kamu",
 	"aiTool.mediaSearch": "mencari file kamu",
+	"aiTool.mediaLook": "melihat file kamu",
 	"aiTool.timeline": "membaca timeline",
 	"aiTool.transcript": "membaca transkrip",
 	"aiTool.words": "mengambil kata-kata",
