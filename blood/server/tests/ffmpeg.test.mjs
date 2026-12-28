@@ -41,6 +41,7 @@ test("which picture is shown at a moment, by what ffprobe says", () => {
 	assert.deepEqual([0, 0.05, 0.3, 0.5].map((seconds) => at(seconds, "key")), [0, 0, 100, 100]);
 	assert.equal(pictureAt(answer, 0.8), null);
 	assert.deepEqual(pictureAt({ packets: [{ dts_time: "0.5" }] }, 0.2), { start: 0.5, after: undefined, key: undefined });
+	assert.equal(pictureAt({ packets: [{ pts_time: "0" }, { pts_time: "1.001" }], format: { start_time: "-0.021" } }, 1.001).start, 1.001);
 	assert.equal(pictureAt({}, 0), null);
 	assert.equal(pictureAt(null, 0), null);
 });

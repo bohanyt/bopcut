@@ -478,7 +478,7 @@ test("an old project: looking at it changes nothing, its files are named and com
 	const listed = await one(agents, { do: "media.list" });
 	assert.ok(listed.startsWith(`1 media.list: ok files=0 missing=3\n${missing.join("\n")}\nIn the folders the person opened`), listed);
 	assert.match((await agents.tool("read")).text, /a video 0-2 of 5f1c/);
-	assert.match(await one(agents, { do: "export.check" }), /The file "Trip\.mp4" is missing: /);
+	assert.match(await one(agents, { do: "export.check" }), /ok findings=3\n.*The file "robot\.glb" is missing: /);
 	// A name alone says nothing, and neither does a file that is not there or not in an opened folder.
 	await writeFile(`${at.more}/robot.glb`, glb({ scenes: [{ nodes: [0] }], nodes: [{ name: "Head" }] }));
 	assert.match(await one(agents, { do: "media.found", media: "3f2a" }), /^1 media\.found: Nothing is kept that tells "robot\.glb" from another file of that name\. Found: .*\/robot\.glb\. Send the right one as "path"\.$/);
@@ -503,13 +503,13 @@ test("the files of an old project come back, and the first edit keeps the projec
 	assert.equal(outside.kept("old", "media").files[0].path, `${at.more}/Trip.mp4`);
 	assert.equal(await fileText(root, "old"), oldProject(), "bringing files back is no edit");
 	// The first edit. What nobody here knows stays, and the version before it is the old project.
-	assert.equal(await one(agents, { do: "split", clip: "a", at: 1 }), "1 split: ok clip=a-2");
+	assert.equal(await one(agents, { do: "split", clip: "a", at: 1 }), "1 split: ok left=a right=a1");
 	assert.match(await one(agents, { do: "review.versions" }), /ok versions=1/);
-	assert.match(await one(agents, { do: "review.restore", version: "v1" }), /^1 review\.restore: ok/);
+	assert.match(await one(agents, { do: "review.restore", version: "v1", over: true }), /^1 review\.restore: ok/);
 	const now = JSON.parse((await agents.versions.text("old", "v1")).toString());
 	assert.equal(now.madeBy, "a field nobody knows");
 	assert.equal(now.scenes[0].tracks.overlay[1].elements[0].power, 9);
-	assert.doesNotMatch((await agents.tool("read")).text, /a-2/);
+	assert.doesNotMatch((await agents.tool("read")).text, /\ba1\b/);
 	// Longer than what the clips play is enough, shorter is not.
 	const bin = outside.kept("old", "media");
 	outside.setKept("old", "media", { files: bin.files.map(({ id, name, kind }) => ({ id, name, kind, path: `${at.footage}/away/${name}` })) });
