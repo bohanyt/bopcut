@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { agentHandler } from "../agent-http.js";
 import { Agents } from "../agents.js";
-import { loadGuides, topicsOf } from "../guides.js";
+import { Guides, loadGuides, topicsOf } from "../guides.js";
 import { serve } from "../http.js";
 import { TOOLS } from "../mcp.js";
 import { fileText, makeHost, makeRooms, REAL, soon, tempRoot, textOf } from "./setup.mjs";
@@ -50,7 +50,13 @@ test("the guides: every operation has a topic, every sample line is an operation
 	assert.ok(first.text.length < 900, "the first guide is long");
 	assert.deepEqual(guides.operations.slice(0, 11), ["new", "place", "split", "trim", "cut", "delete", "move", "text", "volume", "transform", "undo"]);
 	assert.equal(guides.get("agent.Split").topic, "split");
-	assert.equal(guides.get("fly").why, `There is no guide "fly". The topics are: ${[...guides.names, ...guides.packages].join(", ")}.`);
+	assert.equal(guides.get("fly").why, `There is no guide "fly". The topics are: ${guides.listed}`);
+	// The topics of another package stand under its name, and one is found by its last part too.
+	const other = new Guides().add("== start\nHello.\n== cut\nCuts.", "a").add("== media.add\nAdds.\n== media.list\nLists.\n== looks.add\nLooks.", "b");
+	assert.equal(other.get().text, "Hello.\nTopics: cut. media: add, list. looks: add. Ask for one of a package as media.add.");
+	assert.equal(other.get("list").topic, "media.list");
+	assert.equal(other.get("media.add").text, "Adds.");
+	assert.equal(other.get("add").ok, false);
 	// What another package will do is said in one line until that package is there.
 	const waits = (text, packages) => new Map(topicsOf(text, "sample", packages).map(([topic, body]) => [topic, body])).get("zoom");
 	const sample = "== zoom\nGrows.\n[motion] Over time: guide motion.\n[no motion] Over time has no operation yet.\n#{\"do\":\"new\"}";
@@ -162,7 +168,8 @@ test("the operations of another feature package run by their full name, and its 
 	const guides = loadGuides();
 	if (!guides.topics.has("animation.keys")) return t.skip("there is no package animation with a guide");
 	const first = await agents.tool("guide");
-	assert.match(first.text, /\nTopics: short, new, .*, animation\.keys[.,]/);
+	assert.match(first.text, /\nTopics: short, new, .* animation: [a-z, ]*keys[.,]/);
+	assert.equal((await agents.tool("guide", { topic: "keys" })).topic, "animation.keys");
 	assert.equal((await agents.tool("guide", { topic: "animation.keys" })).ok, true);
 	// A name with a dash is the one with a line below, and a package's operation goes by its full name.
 	let got = await agents.tool("do", { ops: [{ do: "new", name: "Moves" }, TAKE, { do: "animation.set", clip: "take", set: "opacity", value: 0.5 }] });

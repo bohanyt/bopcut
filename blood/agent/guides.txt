@@ -7,7 +7,7 @@ With "one":true the whole list is one step for undo.
 == short
 A short from a recording:
 1. read. Without a project: {"do":"new","name":"My short","shape":"tall"}.
-2. place the part of the recording to keep. "from" is where it begins in the file.
+2. media.list shows the files. place the part of the recording to keep. "from" is where it begins in the file.
 3. cut the dull parts, the last one first. split, then delete what is not needed.
 4. place a text in the first 2 seconds as the hook.
 5. transform and volume where needed.
@@ -16,9 +16,10 @@ A short from a recording:
 Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (1920 x 1080) or square. It is the first of a list.
 {"do":"new","name":"My short","shape":"tall"}
 == place
-Puts a new clip in. A file: "media" (its id), "kind" (video, image or audio; video when left out), "duration". A text: "text", "duration".
-More: "start" (0 when left out), "from" (where in the file it begins), "length" (of the whole file), "track", "id", "name".
-A file lies in the middle, as large as fits in the frame. "fill":true with its "width" and "height" makes it cover the frame.
+A new clip. A file: "media" (its id in media.list; media.add brings one in), "duration". A text: "text", "duration".
+More: "start", "from" (where in the file it begins), "track", "id", "name".
+A file lies in the middle, as large as fits. "fill":true makes it cover the frame.
+A file that is not in media.list needs "length" (of the file), "kind" (image, audio), and for "fill" "width" and "height".
 {"do":"place","media":"recording","duration":20,"from":95,"length":3600,"id":"take"}
 {"do":"place","text":"NOBODY SAW IT COMING","duration":2.5,"id":"hook"}
 The answer names the clip: clip=take.

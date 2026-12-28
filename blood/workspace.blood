@@ -1,2 +1,2 @@
 /// The parts of the editor. Each one is a package with its own `package.blood`.
-Workspace { members: ["tempo", "project", "core", "corecheck", "feature", "example", "agent", "timeline", "picture", "reel", "editor", "animation", "looks", "text", "pkg/**"], toolchain: "0.0.25" }
+Workspace { members: ["tempo", "project", "core", "corecheck", "feature", "example", "agent", "timeline", "picture", "reel", "editor", "animation", "looks", "text", "media", "pkg/**"], toolchain: "0.0.25" }
