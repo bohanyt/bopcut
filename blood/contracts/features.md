@@ -14,7 +14,8 @@ A feature package holds the rules of one part of the editor: what a message does
 
 1. Add the folder to `members` in `workspace.blood`.
 2. Run `node check/features.mjs`. It writes `core/features.blood` and the `deps` of `core/package.blood` from the members that have a `messages.blood`. No feature edits those two files, or a file of another feature.
-3. Add the package to the two lists of `web/host/tests/run.sh` (`blood check`, `blood test`).
+
+The scripts of the checks take the names from there, so every feature package is checked and tested on its own. After a merge, run `node check/features.mjs` again.
 
 A package keeps its own data in the settings of a clip (`project.Edit.set_param`), under names that begin with its prefix. It adds no kind of edit: that is a change of `project` (`NOTES.md`).
 

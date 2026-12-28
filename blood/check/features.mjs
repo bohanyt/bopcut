@@ -1,6 +1,7 @@
 // Lists the feature packages for `core`, so that no feature edits another's file:
 //   node check/features.mjs           writes core/features.blood and the `deps` of core/package.blood
 //   node check/features.mjs --check   fails when they are not what it would write
+//   node check/features.mjs --names   only prints the names, for the scripts that check and test them
 //
 // A feature package is a member of the workspace (workspace.blood) with a file `messages.blood`. Its
 // package name is the prefix of its messages. contracts/features.md is the contract.
@@ -70,6 +71,10 @@ function packageWith(names) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
 	const names = features();
+	if (process.argv.includes("--names")) {
+		console.log(names.join(" "));
+		process.exit(0);
+	}
 	const wanted = { "core/features.blood": list(names), "core/package.blood": packageWith(names) };
 	let stale = 0;
 	for (const [path, text] of Object.entries(wanted)) {

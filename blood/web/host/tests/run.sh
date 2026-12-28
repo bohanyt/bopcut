@@ -32,8 +32,9 @@ crash_in_vm() {
 # The checks that force no trap, by their names: the module that ships has no call for that.
 NO_TRAP="opens, changes|damaged or too new|two hosts and a log|loads again, and sent|newer format|40 times|16 MB file opens|without memory grown"
 
+FEATURES=$(node check/features.mjs --names) || FEATURES=
 stage "the list of feature packages" node check/features.mjs --check
-stage "check the packages" blood check tempo project feature example agent core corecheck
+stage "check the packages" blood check tempo project feature core corecheck $FEATURES
 stage "build the module that ships" build core.wasm.root "$out/core.wasm"
 stage "build the module of the checks" build corecheck.wasm.root "$out/core-check.wasm"
 stage "what the two modules export" node web/host/tests/exports.mjs "$out/core.wasm" "$out/core-check.wasm"
@@ -45,7 +46,7 @@ stage "the server on the module of the checks" env CORE_WASM=$out/core-check.was
 stage "build the module of reel" build reel.core.root "$out/reel.wasm"
 stage "the samples of the contracts" env CORE_WASM=$out/core.wasm REEL_WASM=$out/reel.wasm node contracts/check.mjs "$out/contracts"
 stage "a crash file plays in the VM" crash_in_vm
-stage "the tests of core, project and the feature packages" blood test core project feature example agent
+stage "the tests of core, project and the feature packages" blood test core project feature $FEATURES
 echo
 echo "=== $failed stage(s) failed"
 [ "$failed" -eq 0 ]
