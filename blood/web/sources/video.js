@@ -24,6 +24,10 @@ const BACK = 0.5;
 const KEPT_BACK = 16;
 /** A clip nobody asked for in this many milliseconds lets go of its decoder and frames. */
 const IDLE = 4000;
+/** At most so many decoders are open beside those the last frame showed or that were opened ahead of a cut. */
+const SPARE = 6;
+/** So many files stay open that no clip shows now; the others are opened again when they come back. */
+const FILES = 6;
 /** Bytes of a file kept in memory. */
 const CACHE = 24 * 1024 * 1024;
 const EPS = 1e-6;
@@ -67,11 +71,32 @@ export class Videos {
 		this.#counts.clear();
 		this.#pass++;
 		const now = nowMs();
+		// The oldest first: those asked for lately stand at the end, see `#used`.
+		let spare = 0;
+		for (const reader of this.#readers.values()) if (this.#pass - reader.pass > 2 && !reader.waiter) spare++;
 		for (const [key, reader] of this.#readers)
-			if (now - reader.asked > IDLE && this.#pass - reader.pass > 2 && !reader.waiter) {
+			if (this.#pass - reader.pass > 2 && !reader.waiter && (spare > SPARE || now - reader.asked > IDLE)) {
 				this.#let(reader);
 				this.#readers.delete(key);
+				spare--;
 			}
+		if (this.#files.size > FILES) this.#closeFiles();
+	}
+
+	/** Closes files no decoder reads, but for the few that were used last. */
+	#closeFiles() {
+		const used = new Set([...this.#readers.values()].map((reader) => reader.file));
+		const idle = [...this.#files.values()].filter((file) => !used.has(file) && (file.state === "open" || file.state === "plain"));
+		idle.sort((a, b) => b.pass - a.pass);
+		for (const file of idle.slice(FILES)) {
+			file.input?.dispose();
+			this.#files.delete(file.name);
+		}
+	}
+
+	/** How many files are open. */
+	get files() {
+		return this.#files.size;
 	}
 
 	/** The frame of `media` at `ticks` of its own time, for the clip `clip`. */
@@ -95,7 +120,11 @@ export class Videos {
 		reader.want = t;
 		reader.asked = nowMs();
 		reader.pass = this.#pass;
+		// In the order they were used last.
+		this.#readers.delete(key);
+		this.#readers.set(key, reader);
 		const file = reader.file;
+		file.pass = this.#pass;
 		if (file.state === "open") this.#serve(reader);
 		else if (file.state === "plain") this.#servePlain(reader);
 		else if (file.state === "broken") reader.exactFor = t;
@@ -224,7 +253,7 @@ export class Videos {
 	#file(media) {
 		let file = this.#files.get(media);
 		if (!file) {
-			file = { name: media, state: "opening", input: null, track: null, address: null, first: 0, width: 0, height: 0, seconds: 0, turned: false, opened: null };
+			file = { name: media, state: "opening", pass: this.#pass, input: null, track: null, address: null, first: 0, width: 0, height: 0, seconds: 0, turned: false, opened: null };
 			this.#files.set(media, file);
 			file.opened = this.#open(file).then(() => {
 				for (const reader of this.#readers.values())

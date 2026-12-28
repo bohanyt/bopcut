@@ -6,6 +6,8 @@
 const MOST = 4096;
 /** The frames of a moving picture are all kept while they are fewer bytes than this; else one at a time. */
 const KEPT_BYTES = 192 * 1024 * 1024;
+/** All pictures together are kept decoded up to this many bytes; then those go that were not seen for longest. */
+const ALL_BYTES = 384 * 1024 * 1024;
 /** A frame that names no time of its own is shown this long, as browsers do. */
 const USUAL = 0.1;
 /** Kinds of file that can move. */
@@ -34,6 +36,9 @@ export class Pictures {
 	#changed;
 	#of = new Map();
 	#waits = new Set();
+	#pass = 0;
+	/** Bytes of all pictures that are decoded. */
+	bytes = 0;
 
 	/**
 	 * `address(kind, name)` answers where a file is: kind `media` for a file of the project, `sticker` for a
@@ -44,6 +49,23 @@ export class Pictures {
 		this.#changed = changed ?? (() => {});
 	}
 
+	/** A frame of the timeline begins. Too much is kept: what the last frames did not show is read again when it comes back. */
+	begin() {
+		this.#pass++;
+		if (this.bytes <= ALL_BYTES) return;
+		for (const [key, entry] of [...this.#of].sort((a, b) => a[1].pass - b[1].pass)) {
+			if (this.bytes <= ALL_BYTES || this.#pass - entry.pass < 8) return;
+			if (!entry.bytes) continue;
+			this.#of.delete(key);
+			this.#let(entry);
+		}
+	}
+
+	/** How many pictures are known, on their way or decoded. */
+	get count() {
+		return this.#of.size;
+	}
+
 	/**
 	 * The picture `name` of `kind`. `seconds` is the clock of one that moves by itself, or null: its first frame.
 	 * Nothing while it is not there. `exact`: nothing also while the frame of that moment is not decoded.
@@ -52,11 +74,12 @@ export class Pictures {
 		const key = `${kind}:${name}`;
 		let entry = this.#of.get(key);
 		if (!entry) {
-			entry = { key, name, state: "coming", still: null, moving: null, source: { image: null, slot: null, version: 0 } };
+			entry = { key, name, state: "coming", still: null, moving: null, bytes: 0, pass: 0, isGone: false, source: { image: null, slot: null, version: 0 } };
 			entry.source.slot = entry;
 			this.#of.set(key, entry);
 			this.#wait(this.#load(entry, kind, name));
 		}
+		entry.pass = this.#pass;
 		if (entry.state === "still") return entry.source;
 		if (entry.state === "moving") return this.#moving(entry, seconds ?? 0, exact);
 		return null;
@@ -116,6 +139,8 @@ export class Pictures {
 		}
 		// Closed or forgotten while it was on its way: nobody holds it any more.
 		if (entry.isGone) return this.#let(entry);
+		entry.bytes = entry.still ? entry.still.width * entry.still.height * 4 : (entry.moving?.bytes ?? 0);
+		this.bytes += entry.bytes;
 		this.#changed();
 	}
 
@@ -161,7 +186,7 @@ export class Pictures {
 			frames.push(keeps ? image : null);
 		}
 		if (keeps) decoder.close();
-		return { count, starts, frames, keeps, decoder: keeps ? null : decoder, shown: -1, asked: -1, one: null, bad: new Set() };
+		return { count, starts, frames, keeps, decoder: keeps ? null : decoder, bytes: keeps ? bytes : bytes / count, shown: -1, asked: -1, one: null, bad: new Set() };
 	}
 
 	#moving(entry, seconds, exact) {
@@ -217,6 +242,8 @@ export class Pictures {
 
 	#let(entry) {
 		entry.isGone = true;
+		this.bytes -= entry.bytes;
+		entry.bytes = 0;
 		entry.still?.close?.();
 		if (entry.moving) {
 			for (const frame of entry.moving.frames) frame?.close();

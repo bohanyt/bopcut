@@ -48,6 +48,7 @@ export class Sources {
 
 	begin() {
 		this.videos.begin();
+		this.pictures.begin();
 		this.threeD?.begin?.();
 	}
 

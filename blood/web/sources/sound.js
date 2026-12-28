@@ -34,6 +34,8 @@ const PAST = 30;
 /** Samples an effect may come late are taken off before it: a mix without a loudspeaker has this many before its start. */
 const EARLY = 128;
 const CACHE = 16 * 1024 * 1024;
+/** So many files stay open, and those used within the last pieces of sound; the others are opened again when they come back. */
+const FILES = 8;
 
 export class Mix {
 	/** What is not heard and why, in plain words: `{ name, problem }`. */
@@ -47,6 +49,8 @@ export class Mix {
 	#sounds;
 	#output;
 	#files = new Map();
+	/** Counts the pieces of sound made so far. */
+	#pieces = 0;
 	/** For each sound that needs one: the points of its whole clip, stretched. Null where it is read as it is. */
 	#stretches = new Map();
 	#context = null;
@@ -269,6 +273,8 @@ export class Mix {
 		const rate = this.rate;
 		const taken = this.#taken(Math.floor(seconds * SECOND), Math.ceil((seconds + frames / rate) * SECOND));
 		for (const sound of taken) sound.stretch = this.#stretch(sound);
+		this.#pieces++;
+		if (this.#files.size > FILES) this.#closeFiles();
 		const parts = [];
 		await Promise.all(
 			taken.map(async (sound) => {
@@ -417,11 +423,26 @@ export class Mix {
 		return { input: clip.input, late };
 	}
 
+	#closeFiles() {
+		const idle = [...this.#files].filter(([, file]) => this.#pieces - file.used > FILES).sort((a, b) => a[1].used - b[1].used);
+		for (const [key, file] of idle.slice(0, this.#files.size - FILES)) {
+			// What could not be read is remembered: it would only be tried again.
+			if (file.state === "broken" || file.state === "silent") continue;
+			file.input?.dispose();
+			this.#files.delete(key);
+		}
+	}
+
+	/** How many files are open. */
+	get files() {
+		return this.#files.size;
+	}
+
 	#file(kind, name) {
 		const key = `${kind}:${name}`;
 		let file = this.#files.get(key);
 		if (!file) {
-			file = { name, state: "opening", input: null, sink: null, rate: 0, channels: 0, seconds: 0, frames: 0, blocks: new Map(), opened: null };
+			file = { name, state: "opening", input: null, sink: null, rate: 0, channels: 0, seconds: 0, frames: 0, blocks: new Map(), opened: null, used: 0 };
 			this.#files.set(key, file);
 			file.opened = (async () => {
 				try {
@@ -459,6 +480,7 @@ export class Mix {
 				}
 			})();
 		}
+		file.used = this.#pieces;
 		return file;
 	}
 
