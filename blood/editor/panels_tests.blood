@@ -50,13 +50,12 @@ test "a press nobody answers says why, and leaves no step" {
 test "a slider that is held keeps one step open, and giving it up takes the step back" {
     let p = open()
     p.press(clip(1, 2))
-    let name = p.app.work.undo_label()
     p.hand("place", "typed", "0.5", true)
     assert p.app.work.is_open()
     p.hand("place", "typed", "0.6", true)
     assert p.app.work.is_open()
     p.hand("place", "leave", "", false)
-    assert !p.app.work.is_open() && p.app.work.undo_label() == name
+    assert !p.app.work.is_open() && p.app.work.undo_label().is_none()
 }
 
 test "a tile over the timeline is told the time and the track under it" {

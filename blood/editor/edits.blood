@@ -407,8 +407,8 @@ fn Editor.wait_for(mut s: Editor, ticket: u64, move name: str, x: f32, y: f32, d
 /// The time and the track at this point of the window, for what is let go there. No track below the last.
 fn Editor.spot_at(s: Editor, x: f32, y: f32) -> (i64, str) {
     let at = std.num.max(s.scroll + s.ticks(x - s.tracks_x()), 0)
-    let row = s.row_at(y - s.tracks_y() + s.down)
-    (s.on_frame(at), if row < s.rows.len() { s.rows[row].id.clone() } else { "" })
+    let down = y - s.tracks_y() + s.down
+    (s.on_frame(at), if down < s.rows_h() { s.rows[s.row_at(down)].id.clone() } else { "" })
 }
 
 /// Answers the waiting file with this ticket and forgets it.
