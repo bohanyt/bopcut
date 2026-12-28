@@ -85,7 +85,7 @@ priv fn seen(p: project.Project, id: str, time: f64) -> str {
         if layer.clip != id { continue }
         for e in layer.look.effects {
             if e.kind != "cutout" { continue }
-            let mask = (e.settings.text("mask") ?? "?").to_owned()
+            let mask = e.settings.text("mask") ?? "?"
             return if e.settings.number("time") is .Some(second) { "${mask} ${animation.num(second)}" } else { mask }
         }
         return "whole"

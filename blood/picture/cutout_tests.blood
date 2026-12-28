@@ -14,7 +14,7 @@ priv fn cut_out() -> project.Clip {
 /// The mask and its second at the second `at` of the clip, or "whole".
 priv fn mask_at(c: project.Clip, at: f64) -> (str, f64) {
     let .Some(p) = cutout_at(c, c, at * TICKS) else { return ("whole", 0.0) }
-    ((p.text("mask") ?? "").to_owned(), p.number("time") ?? -1.0)
+    (p.text("mask") ?? "", p.number("time") ?? -1.0)
 }
 
 priv fn is_mask(got: (str, f64), media: str, second: f64) -> bool { got.0 == media && std.f64.abs(got.1 - second) < ALIKE }

@@ -1,0 +1,33 @@
+name: Blood cutout
+
+# Cutting the background away (blood/web/cutout): the arithmetic of the masks and what the follower remembers.
+on:
+  workflow_dispatch:
+  push:
+    branches: [blood-joined, blood-gabung]
+    paths: ['blood/web/cutout/**', 'blood/check/cutout/**', '.github/workflows/blood-cutout.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-cutout-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: blood/check/cutout
+
+jobs:
+  masks:
+    name: cutout, the arithmetic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Masks, edges and what is remembered
+        run: node --test
