@@ -1,15 +1,32 @@
 // The way a slide (or whip) transition moves the clip after the cut in: two position keys on that clip, which
 // belong to the transition and go with it (pure).
 import { isScalarChannel } from "@/animation/interpolation";
-import { getChannel, removeElementKeyframe } from "@/animation/keyframes";
+import { getChannel, removeElementKeyframe, scaleAnimationTimes } from "@/animation/keyframes";
 import type { CurveHandle, ScalarAnimationKey, ScalarChannel } from "@/animation/types";
 import type { TimelineElement } from "@/timeline";
 import { type Canvas, SLIDE_IN, type TransitionType } from "@/timeline/transition-types";
+import { mediaTime, roundMediaTime } from "@/wasm";
 
 /** The keys of one position of an element, in time order. */
 function keysOf(element: TimelineElement, path: string) {
 	const channel = getChannel({ animations: element.animations, propertyPath: path });
 	return channel && isScalarChannel(channel) ? [...channel.keys].sort((a, b) => a.time - b.time) : [];
+}
+
+/** The same from the clip's start on: a trim leaves a person's keys before it, out of sight. */
+const keysInSight = (element: TimelineElement, path: string) => keysOf(element, path).filter(({ time }) => time >= 0);
+
+/**
+ * The keys of `keys` that are not the slide's, which are at 0 s and at `end`. One the clip had before (`own`) that an
+ * edit brought to the same moment goes two ticks outside the slide, so that it stays and the slide does not bend;
+ * one that a cut made there goes.
+ */
+function besideSlide({ keys, slide, own, end }: { keys: readonly ScalarAnimationKey[]; slide: readonly ScalarAnimationKey[]; own: readonly ScalarAnimationKey[]; end: number }): ScalarAnimationKey[] {
+	const ids = new Set(slide.map(({ id }) => id)), had = new Set(own.map(({ id }) => id));
+	return keys.filter(({ id }) => !ids.has(id)).flatMap((key) => {
+		if (key.time !== 0 && key.time !== end) return [key];
+		return had.has(key.id) ? [{ ...key, time: mediaTime({ ticks: key.time === 0 ? -2 : end + 2 }) }] : [];
+	});
 }
 
 /**
@@ -35,7 +52,7 @@ function slideInOf({ element, part, type }: SlidInto) {
 	if (!slide) return undefined;
 	const leaving = keysOf(part, slide.path);
 	if (leaving.length < 2) return undefined;
-	const keys = keysOf(element, slide.path);
+	const keys = keysInSight(element, slide.path);
 	const first = keys[0];
 	const second = keys.find((key) => Math.abs(key.time - part.duration) <= 1) ?? keys[1];
 	const travel = leaving[0].value - leaving[leaving.length - 1].value;
@@ -51,11 +68,48 @@ export function withSlideInKept({ now, ...was }: SlidInto & { now: TimelineEleme
 	const slide = slideInOf(was);
 	const channel = slide && (now.animations?.[slide.path] as ScalarChannel | undefined);
 	if (!slide || !channel) return now;
-	const [first, second] = slide.keys;
-	const rest = channel.keys.filter((key) => key.id !== first.id && key.id !== second.id && key.time !== first.time && key.time !== second.time);
+	const rest = besideSlide({ keys: channel.keys, slide: slide.keys, own: keysOf(was.element, slide.path), end: slide.keys[1].time });
 	const keys = [...slide.keys, ...rest].sort((a, b) => a.time - b.time);
 	if (keys.length === channel.keys.length && keys.every((key, i) => key.id === channel.keys[i].id && key.time === channel.keys[i].time)) return now;
 	return { ...now, animations: { ...now.animations, [slide.path]: { ...channel, keys } } } as TimelineElement;
+}
+
+/** Whether the clip comes in with the part all the way: both arrive as the part ends. */
+export function slideArrives({ element, part, type }: SlidInto): boolean {
+	const slide = slideInOf({ element, part, type });
+	return slide !== undefined && [slide.keys[1], keysOf(part, slide.path).at(-1)!].every((key) => Math.abs(key.time - part.duration) <= 1);
+}
+
+/**
+ * The slide of a transition that an edit made shorter: the clip `now` (`element` before the edit) and the part `partNow`
+ * (`part` before it) both arrive as that part ends, side by side all the way. The clip's other keys stay; the one that a
+ * cut inside the slide left at its end stands for the second key, which it cut off. Undefined when a person moved the
+ * keys of one of the two or put one between them.
+ */
+export function slideMadeShorter({ element, part, type, now, partNow }: SlidInto & { now: TimelineElement; partNow: TimelineElement }): { element: TimelineElement; part: TimelineElement } | undefined {
+	const slide = slideInOf({ element, part, type });
+	const channel = slide && (now.animations?.[slide.path] as ScalarChannel | undefined);
+	if (!slide || !channel) return undefined;
+	const [first, second] = slide.keys, own = keysOf(element, slide.path), leaving = keysOf(part, slide.path), left = keysOf(partNow, slide.path);
+	const atEnd = (key: ScalarAnimationKey) => Math.abs(key.time - part.duration) <= 1;
+	if (leaving.length !== 2 || left.length !== 2 || left[0].time !== 0 || keysInSight(element, slide.path)[1].id !== second.id || !atEnd(second) || !atEnd(leaving[1])) return undefined;
+	const ofCut = (key: ScalarAnimationKey) => own.every(({ id }) => id !== key.id) && Math.abs(key.time - now.duration) <= 1;
+	const arrives = channel.keys.find(({ id }) => id === second.id);
+	// The edit changed the slide's own keys as well (unless they are as this makes them already).
+	if (!channel.keys.some(({ time, value }) => time === 0 && value === first.value)) return undefined;
+	if (arrives ? (arrives.time !== second.time && arrives.time !== partNow.duration) || arrives.value !== second.value : !channel.keys.some(ofCut)) return undefined;
+	const shorter = (handle: CurveHandle): CurveHandle => ({ ...handle, dt: roundMediaTime({ time: (handle.dt * partNow.duration) / second.time }) });
+	const keys = [
+		{ ...first, ...(first.rightHandle && { rightHandle: shorter(first.rightHandle) }) },
+		{ ...second, time: partNow.duration, ...(second.leftHandle && { leftHandle: shorter(second.leftHandle) }) },
+		...besideSlide({ keys: channel.keys, slide: slide.keys, own, end: partNow.duration }),
+	].sort((a, b) => a.time - b.time);
+	return {
+		element: { ...now, animations: { ...now.animations, [slide.path]: { ...channel, keys } } } as TimelineElement,
+		// A part that goes on from less footage has its keys closer together already.
+		part: Math.abs(left[1].time - partNow.duration) <= 1 ? partNow
+			: { ...partNow, animations: scaleAnimationTimes({ animations: partNow.animations, factor: partNow.duration / left[1].time }) } as TimelineElement,
+	};
 }
 
 /**
@@ -67,7 +121,7 @@ export function slideOnCanvas({ element, part, type, canvas }: SlidInto & { canv
 	const slide = slideInOf({ element, part, type });
 	if (!slide || !type) return undefined;
 	const leaving = keysOf(part, slide.path), [first, second] = slide.keys;
-	if (leaving.length !== 2 || keysOf(element, slide.path)[1].id !== second.id) return undefined;
+	if (leaving.length !== 2 || keysInSight(element, slide.path)[1].id !== second.id) return undefined;
 	const here = leaving[0].value, travel = leaving[1].value - here;
 	const wanted = -SLIDE_IN[type]!.from(canvas);
 	// Another way than the kind goes, or no way at all: not the slide as it was made.

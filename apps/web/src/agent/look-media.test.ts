@@ -68,6 +68,16 @@ test("the arguments: names, seconds for videos only, and what is wrong with othe
 	expect(() => parseLook({ files: ["a.jpg", "b.jpg"], area: [0, 0, 0.5, 0.5] })).toThrow("area is for one file");
 });
 
+test("a folder is told apart from a file outside the files folder", async () => {
+	const { value } = await look({ files: ["red.png", "art", "../workspace", "../secret.png", "../not-there.png"] });
+	expect(value.cells.map(({ file }) => file)).toEqual(["red.png"]);
+	expect(value.skipped).toEqual([
+		{ file: "art", why: "It is a folder; find_media with it as folder lists its files." },
+		// Nor does it say whether something is there.
+		...["../workspace", "../secret.png", "../not-there.png"].map((file) => ({ file, why: "It is outside AGENT_FILES_ROOT; find_media lists the files there are." })),
+	]);
+});
+
 test("a sheet has every file with its number, name and real size, and leaves out what has no picture", async () => {
 	const { value, picture: data } = await look({ files: ["red.png", "art/tall.jpg", "tiny.png", "phone.jpg", "broken.png", "song.mp3", "chair.glb", "gone.png", "../secret.png", { file: "red.png", at: 1 }] });
 	expect(value.cells).toEqual([
@@ -81,7 +91,7 @@ test("a sheet has every file with its number, name and real size, and leaves out
 	expect(why["song.mp3"]).toContain("It is a sound");
 	expect(why["chair.glb"]).toContain("It is a 3D model");
 	expect(why["gone.png"]).toContain("No such file under AGENT_FILES_ROOT");
-	expect(why["../secret.png"]).toMatch(/outside AGENT_FILES_ROOT|No such file/);
+	expect(why["../secret.png"]).toContain("outside AGENT_FILES_ROOT");
 	expect(why["red.png"]).toContain("leave at out");
 	expect(value.file).toMatch(/^views\/look-[\w-]+\.jpg$/);
 	expect(Buffer.from(data, "base64")).toEqual(await fs.readFile(path.join(workspace, value.file)));
@@ -153,6 +163,39 @@ test("a picture that stops before its first pixels, as a download cut short does
 	expect(value.cells).toHaveLength(1);
 	expect(value.skipped!.map(({ file }) => file)).toEqual(Object.keys(files));
 	expect(value.skipped![1].why).toContain("cannot be read as a picture; it may be damaged");
+});
+
+test("pictures with wrong bytes at their start never end the server: each is shown or left out, and the good one beside them is shown", async () => {
+	// The same numbers every time, so the same files: at least twenty of them crash the program that opens them.
+	let state = 2285;
+	const random = (below: number) => { state = (Math.imul(state, 1103515245) + 12345) >>> 0; return (state >>> 8) % below; };
+	const canvas = picture(64, 48, (ctx) => { fill("#ff0000")(ctx); ctx.fillStyle = "#0000ff"; ctx.fillRect(10, 10, 30, 20); });
+	const kinds: Record<string, [Buffer, number]> = {
+		jpg: [canvas.toBuffer("image/jpeg", 90), 0], webp: [canvas.toBuffer("image/webp"), 60],
+		gif: [Buffer.concat([Buffer.from("GIF89a", "latin1"), Buffer.from([64, 0, 48, 0, 0x80, 0, 0, 255, 0, 0, 0, 0, 0, 0x21, 0xf9, 4, 0, 0, 0, 0, 0, 0x2c, 0, 0, 0, 0, 64, 0, 48, 0, 0, 2, 2, 0x44, 1, 0, 0x3b])]), 43],
+	};
+	// All that stands before a JPEG's pixels.
+	kinds.jpg[1] = kinds.jpg[0].indexOf(Buffer.from([0xff, 0xda])) + 14;
+	const broken = Object.entries(kinds).map(([kind, [file, start]]) => Array.from({ length: 44 }, (_, index) => {
+		const bytes = Buffer.from(file);
+		for (let changes = 1 + random(4); changes > 0; changes--) bytes[2 + random(start - 2)] = random(256);
+		return { name: `broken-${index}.${kind}`, bytes };
+	}));
+	await Promise.all(broken.map(async (all) => {
+		for (let from = 0; from < all.length; from += 11) {
+			const some = all.slice(from, from + 11);
+			for (const { name, bytes } of some) await fs.writeFile(path.join(files, name), bytes);
+			const { value } = await look({ files: [...some.map(({ name }) => name), "red.png"] });
+			expect(value.cells.at(-1)).toMatchObject({ file: "red.png", width: 400, height: 200 });
+			expect(value.cells.length + (value.skipped?.length ?? 0)).toBe(12);
+			for (const { why } of value.skipped ?? []) expect(why).toMatch(/^It cannot be read as a picture|too large to open here|^It has no size/);
+		}
+	}));
+}, 60_000);
+
+test("after a minute the files that are left wait for another call", async () => {
+	const signal = new AbortController().signal, input = parseLook({ files: ["red.png", "white.png"] });
+	await expect(lookAtMedia({ input, filesRoot: files, workspace, signal, longest: -1 })).rejects.toThrow("red.png: The files before it took too long: look at it in another call.");
 });
 
 test("a turned PNG is shown, and a file that only looks like a picture is left out by itself", async () => {

@@ -18,6 +18,8 @@ const { PasteCommand } = await import("@/commands/timeline/clipboard");
 const { freezeFrameTracks } = await import("@/timeline/freeze-frame");
 const { buildCompoundFromElements, ungroupCompoundElement } = await import("@/timeline/compound");
 const { cutMarkedRange } = await import("@/editing/marked-range");
+const { resolveAnimationPathValueAtTime } = await import("@/animation/resolve");
+const { upsertAgentKeyframe } = await import("@/agent/compound-content");
 
 const T = (seconds: number) => mediaTime({ ticks: Math.round(seconds * TICKS_PER_SECOND) });
 const s = (ticks: number) => Math.round((ticks / TICKS_PER_SECOND) * 1000) / 1000;
@@ -109,6 +111,145 @@ describe("a slide that goes takes its slide-in off the clip", () => {
 		expect(keys(editor.scenes.getActiveScene().tracks)).toBe(0);
 		editor.command.undo();
 		expect(editor.scenes.getActiveScene().tracks).toEqual(before);
+	});
+});
+
+describe("a clip made shorter than the slide into it", () => {
+	type Path = "transform.positionX" | "transform.positionY";
+	const slid = (type: TransitionType, easing: "linear" | "ease-in-out" = "linear") => draft({
+		scenes: root([video({ id: "A", start: 0, duration: 2 }), video({ id: "B", start: 2, duration: 2 })]),
+		ops: [{ op: "transition", match: { agentId: "B" }, type, duration: 0.5, easing }],
+	});
+	const keysOf = (element: TimelineElement | undefined, path: Path = "transform.positionX") =>
+		((element?.animations?.[path] as { keys: { time: number; value: number }[] } | undefined)?.keys ?? []).map(({ time, value }) => [s(time) + 0, Math.round(value) + 0]);
+	const xAt = (element: TimelineElement | undefined, seconds: number, path: Path = "transform.positionX") =>
+		resolveAnimationPathValueAtTime({ animations: element?.animations, propertyPath: path, localTime: T(seconds), fallbackValue: 0 });
+	const intoB = (tracks: SceneTracks) => tracks.main.elements.find(({ id }) => id === partIn(tracks)?.transitionOf);
+	const trimmed = (tracks: SceneTracks, seconds: number): SceneTracks => ({ ...tracks, main: { ...tracks.main, elements: tracks.main.elements.map((element) =>
+		element.id === "B" ? { ...element, duration: T(seconds), trimEnd: T(10 - seconds) } : element) } });
+
+	test("both pictures still go all the way, side by side, and arrive as the shorter transition ends", () => {
+		for (const [type, path, size] of [["slide-left", "transform.positionX", 1080], ["slide-up", "transform.positionY", 1920], ["whip", "transform.positionX", 1080]] as const) {
+			for (const easing of ["linear", "ease-in-out"] as const) {
+				const before = slid(type, easing)[0].tracks;
+				const after = followTransitionSources({ before, after: trimmed(before, 0.3) });
+				expect(span(partIn(after))).toEqual([2, 0.3]);
+				expect(keysOf(clipB(after), path)).toEqual([[0, size], [0.3, 0]]);
+				expect(keysOf(partIn(after), path)).toEqual([[0, 0], [0.3, -size]]);
+				for (const at of [0.05, 0.1, 0.2]) {
+					expect(Math.abs(xAt(clipB(after), at, path) - xAt(partIn(after), at, path) - size)).toBeLessThan(1);
+					// The same way in, only quicker.
+					expect(Math.abs(xAt(clipB(after), at, path) - xAt(clipB(before), (at * 5) / 3, path))).toBeLessThan(1);
+				}
+				// And shorter once more; taken away, it leaves nothing behind.
+				const again = followTransitionSources({ before: after, after: trimmed(after, 0.2) });
+				expect([keysOf(clipB(again), path), keysOf(partIn(again), path)]).toEqual([[[0, size], [0.2, 0]], [[0, 0], [0.2, -size]]]);
+				const gone = { ...again, overlay: again.overlay.map((track) => ({ ...track, elements: [] })) as SceneTracks["overlay"] };
+				expect(keysOf(clipB(followTransitionSources({ before: again, after: gone })), path)).toEqual([]);
+			}
+		}
+	});
+
+	test("in the editor: from either end, to the playhead or by its speed; Undo and Redo, and longer again", () => {
+		const edits: [number, (editor: ReturnType<typeof load>) => void][] = [
+			[0.3, (editor) => editor.command.execute({ command: new UpdateElementsCommand({ updates: [{ ...B, patch: { duration: T(0.3), trimEnd: T(9.7) } }] }) })],
+			[0.3, (editor) => {
+				editor.timeline.previewElements({ updates: [{ ...B, updates: { duration: T(0.3), trimEnd: T(9.7) } }] });
+				editor.timeline.commitPreview();
+			}],
+			[0.3, (editor) => editor.command.execute({ command: new SplitElementsCommand({ elements: [B], splitTime: T(2.3), retainSide: "left" }) })],
+			[0.3, (editor) => editor.timeline.updateElements({ updates: [{ ...B, patch: { startTime: T(3.7), duration: T(0.3), trimStart: T(1.7) } }] })],
+			[0.4, (editor) => { editor.timeline.updateElementRetime({ ...B, retime: { rate: 5 } }); }],
+		];
+		for (const [length, edit] of edits) {
+			const editor = load(slid("slide-left"));
+			editor.command.rippleScope = "main";
+			const before = tracksNow();
+			edit(editor);
+			const shorter = tracksNow();
+			expect(s(partIn(shorter)!.duration)).toBe(length);
+			expect(keysOf(intoB(shorter))).toEqual([[0, 1080], [length, 0]]);
+			expect(keysOf(partIn(shorter))).toEqual([[0, 0], [length, -1080]]);
+			editor.command.undo();
+			expect(tracksNow()).toEqual(before);
+			editor.command.redo();
+			expect(tracksNow()).toEqual(shorter);
+		}
+		const editor = load(slid("slide-left"));
+		for (const seconds of [0.3, 2]) editor.command.execute({ command: new UpdateElementsCommand({ updates: [{ ...B, patch: { duration: T(seconds), trimEnd: T(10 - seconds) } }] }) });
+		// The transition stays as short as it got, and is whole.
+		expect(span(partIn(tracksNow()))).toEqual([2, 0.3]);
+		expect([keysOf(clipB(tracksNow())), keysOf(partIn(tracksNow()))]).toEqual([[[0, 1080], [0.3, 0]], [[0, 0], [0.3, -1080]]]);
+	});
+
+	test("a key the person placed after the slide stays, and a slide with one inside is left as it is", () => {
+		const made = slid("slide-left")[0].tracks;
+		const withKey = (time: number, value: number): SceneTracks => ({ ...made, main: { ...made.main, elements: made.main.elements.map((element) =>
+			element.id === "B" ? upsertAgentKeyframe(element, { propertyPath: "transform.positionX", time, value }) : element) } });
+		const later = withKey(1.5, 200);
+		expect(keysOf(clipB(followTransitionSources({ before: later, after: trimmed(later, 0.3) })))).toEqual([[0, 1080], [0.3, 0], [1.5, 200]]);
+		const inside = withKey(0.25, 300);
+		const after = followTransitionSources({ before: inside, after: trimmed(inside, 0.3) });
+		expect(clipB(after)?.animations).toEqual(clipB(inside)?.animations);
+		expect(keysOf(partIn(after))).toEqual([[0, 0], [0.5, -1080]]);
+	});
+
+	test("a key the person placed that lands on one of the slide's is not lost, and the slide does not bend", () => {
+		const trimStart = (seconds: number) => (editor: ReturnType<typeof load>) => editor.timeline.updateElements({ updates: [{ ...B, patch: { startTime: T(2 + seconds), duration: T(2 - seconds), trimStart: T(seconds) } }] });
+		const cases: [number, (editor: ReturnType<typeof load>) => void, number[][]][] = [
+			// On the end of the slide, made shorter or not.
+			[2, trimStart(1.7), [[0, 1080], [0.3, 0], [0.3, 200]]],
+			[2, (editor) => { editor.timeline.updateElementRetime({ ...B, retime: { rate: 5 } }); }, [[0, 1080], [0.4, 0], [0.4, 200]]],
+			[1.5, trimStart(1), [[0, 1080], [0.5, 0], [0.5, 200]]],
+			// On its start: it goes before the clip, out of sight.
+			[1, trimStart(1), [[0, 200], [0, 1080], [0.5, 0]]],
+		];
+		for (const [time, edit, expected] of cases) {
+			const scenes = slid("slide-left");
+			scenes[0].tracks.main.elements = scenes[0].tracks.main.elements.map((element) => element.id === "B" ? upsertAgentKeyframe(element, { propertyPath: "transform.positionX", time, value: 200 }) : element);
+			const editor = load(scenes);
+			editor.command.rippleScope = "main";
+			const before = tracksNow();
+			edit(editor);
+			const after = tracksNow(), clip = intoB(after);
+			expect(keysOf(clip)).toEqual(expected);
+			// Each at a moment of its own, and the slide goes from side to side.
+			const times = (clip?.animations?.["transform.positionX"] as { keys: { time: number }[] }).keys.map(({ time }) => time);
+			expect(new Set(times).size).toBe(3);
+			expect([0, s(partIn(after)!.duration)].map((at) => Math.round(xAt(clip, at)) + 0)).toEqual([1080, 0]);
+			// The transition taken away, only the person's key is left.
+			const gone = { ...after, overlay: after.overlay.map((track) => ({ ...track, elements: [] })) as SceneTracks["overlay"] };
+			expect(keysOf(followTransitionSources({ before: after, after: gone }).main.elements.find(({ id }) => id === clip?.id)).map(([, value]) => value)).toEqual([200]);
+			editor.command.undo();
+			expect(tracksNow()).toEqual(before);
+		}
+	});
+
+	test("a clip before that runs out of footage makes the slide quicker for both", () => {
+		const compound = { ...video({ id: "A", start: 0, duration: 2 }), type: "compound", sceneId: "inner", mediaId: undefined } as unknown as VideoElement;
+		const before = draft({ scenes: root([compound, video({ id: "B", start: 2, duration: 2 })]), ops: [{ op: "transition", match: { agentId: "B" }, type: "slide-left", duration: 0.5 }] })[0].tracks;
+		const after = followTransitionSources({ before, after: { ...before, main: { ...before.main, elements: before.main.elements.map((element) =>
+			element.id === "A" ? { ...element, duration: T(9.8), trimEnd: T(0.2) } : { ...element, startTime: T(9.8) }) } } });
+		expect(span(partIn(after))).toEqual([9.8, 0.2]);
+		expect([keysOf(clipB(after)), keysOf(partIn(after))]).toEqual([[[0, 1080], [0.2, 0]], [[0, 0], [0.2, -1080]]]);
+	});
+
+	test.each(["main", "overlay"] as const)("the slide out of it starts from where it really is as it ends (%s track)", (place) => {
+		const clips = [video({ id: "A", start: 0, duration: 2 }), video({ id: "B", start: 2, duration: 2 }), video({ id: "C", start: 4, duration: 2 })];
+		const scenes = root(place === "main" ? clips : [video({ id: "M", start: 0, duration: 8 })]);
+		if (place === "overlay") scenes[0].tracks.overlay = [{ id: "t-over", name: "Over", type: "video", muted: false, hidden: false, elements: clips }];
+		const before = draft({
+			scenes,
+			ops: ["B", "C"].map((agentId): DraftOp => ({ op: "transition", match: { agentId }, type: "slide-left", duration: 0.5 })),
+		})[0].tracks;
+		const edit = <TTrack extends TimelineTrack>(track: TTrack) => ({ ...track, elements: track.elements.map((element) =>
+			element.id === "B" ? { ...element, duration: T(0.3), trimEnd: T(9.7) } : element.id === "C" ? { ...element, startTime: T(2.3) } : element) }) as TTrack;
+		const after = followTransitionSources({ before, after: { ...before, main: edit(before.main), overlay: before.overlay.map(edit) } });
+		const out = elementsOf(after).find((element) => element.agentId?.startsWith("C~"));
+		expect(keysOf(elementsOf(after).find(({ id }) => id === "B"))).toEqual([[0, 1080], [0.3, 0]]);
+		expect(span(out)).toEqual([2.3, 0.5]);
+		// About a frame before its end, a ninth of the way is left.
+		expect(keysOf(out)).toEqual([[0, 120], [0.5, -960]]);
 	});
 });
 

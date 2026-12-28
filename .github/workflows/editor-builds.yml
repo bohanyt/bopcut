@@ -75,6 +75,12 @@ jobs:
           curl -fsS -o /dev/null http://127.0.0.1:3111/
           curl -fsS http://127.0.0.1:3111/api/mcp -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q submit_draft
+          # Pictures are opened by a process of its own, which finds the canvas library in the packed editor.
+          mkdir -p workspace
+          cp apps/web/public/icons/android-icon-192x192.png workspace/icon.png
+          curl -fsS http://127.0.0.1:3111/api/mcp -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+            -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"look_at_media","arguments":{"files":["icon.png"]}}}' > looked.txt
+          grep -oE 'width[\\": ]+192' looked.txt || { head -c 2000 looked.txt; exit 1; }
           # Text drawn by the server: on Windows, a pack without the canvas library's data file ends the process here.
           (cd .git/bopencut-local/builds/*/ && node -e 'const { createCanvas } = require("./node_modules/@napi-rs/canvas");
             const context = createCanvas(200, 50).getContext("2d"); context.font = "20px sans-serif"; context.fillText("Text", 5, 30);
