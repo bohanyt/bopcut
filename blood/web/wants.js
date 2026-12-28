@@ -85,13 +85,24 @@ export function tellFiles() {
 	});
 }
 
-/** Tells how large the selected texts are, as `Show.textSizes` answers it: for lining them up. */
 let sizes = "{}";
-export function tellSizes(now) {
-	const text = JSON.stringify(now);
+/**
+ * Tells how large the selected texts are, and where, from `Screen.textSizes`. For the package `place` the middle of a picture is at
+ * the place of its clip: a text that stands beside it is the filled part of a larger picture.
+ */
+export function tellSizes(texts) {
+	const now = {};
+	const areas = {};
+	for (const [clip, [width, height, x, y]] of Object.entries(texts)) {
+		const [wide, high] = [width + 2 * Math.abs(x), height + 2 * Math.abs(y)];
+		now[clip] = [wide, high];
+		if (x || y) areas[clip] = [x > 0 ? 1 - width / wide : 0, y > 0 ? 1 - height / high : 0, x < 0 ? width / wide : 1, y < 0 ? height / high : 1];
+	}
+	const text = JSON.stringify([now, areas]);
 	if (text === sizes) return;
 	sizes = text;
 	know("sizes", now, send);
+	know("areas", areas, send);
 }
 
 /** What a person did in the panel of a feature: `{ place, feature, does, key, text, held }`. */

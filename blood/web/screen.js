@@ -112,7 +112,7 @@ export class Screen {
 		this.#measures = true;
 		setTimeout(() => {
 			this.#measures = false;
-			if (ready() && this.#show && !this.#plays) tellSizes(this.#show.textSizes(where().picked ?? []));
+			if (ready() && this.#show && !this.#plays) tellSizes(this.textSizes(where().picked ?? []));
 		}, 50);
 	}
 
@@ -220,9 +220,11 @@ export class Screen {
 		return [name, ...notes.map(({ problem }) => problem)].join("  ");
 	}
 
-	/** How large these texts are drawn, as `Show.textSizes` answers it. */
+	/** How large these texts are drawn, and where the middle of each is from the place of its clip: `{ clip: [width, height, x, y] }`. */
 	textSizes(clips) {
-		return this.#show?.textSizes(clips) ?? {};
+		const sizes = this.#show?.textSizes(clips) ?? {};
+		const middles = this.#show?.textMiddles?.(clips) ?? {};
+		return Object.fromEntries(Object.entries(sizes).map(([clip, size]) => [clip, [...size, ...(middles[clip] ?? [0, 0])]]));
 	}
 
 	get draws() {

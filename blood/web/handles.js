@@ -22,7 +22,7 @@ const draw = (tag, given = {}) => {
 	return made;
 };
 
-/** `player` answers how large texts are drawn: `textSizes(clips)`. */
+/** `player` answers how large texts are drawn and where: `textSizes(clips)`. */
 export function showHandles(surface, player) {
 	const layer = draw("svg", { id: "handles", "aria-hidden": "true" });
 	const lines = draw("g");

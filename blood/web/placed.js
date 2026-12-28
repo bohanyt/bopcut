@@ -79,8 +79,9 @@ function placed({ name, time, width, height, look, source }, frame) {
 		has(x, y, size) {
 			const [dx, dy] = [x - lookX, y - lookY];
 			const [right, down] = [dx * cos + dy * sin, dy * cos - dx * sin];
-			const [w, h] = size ? [size[0] * scaleX, size[1] * scaleY] : [Math.abs(wide), Math.abs(high)];
-			return Math.abs(right) <= w / 2 && Math.abs(down) <= h / 2;
+			// The place of a text can be at one of its sides.
+			const [w, h, x0, y0] = size ? [size[0] * scaleX, size[1] * scaleY, size[2] * look.scaleX, size[3] * look.scaleY] : [Math.abs(wide), Math.abs(high), 0, 0];
+			return Math.abs(right - x0) <= w / 2 && Math.abs(down - y0) <= h / 2;
 		},
 		at(x, y) {
 			const [right, down] = [(x - 0.5) * wide, (y - 0.5) * high];
