@@ -38,7 +38,7 @@ const house = (isLit) =>
 					if (y > 4 || !isWithin) return null;
 					if (x === 7 && z === 9 && y < 3) return `minecraft:oak_door[facing=south,half=${y === 1 ? "lower" : "upper"}]`;
 					if (x === 3 && z === 6 && y === 2) return "minecraft:gem_glass";
-					if (x === 10 && z === 4 && y === 1) return `minecraft:redstone_lamp[lit=${isLit}]`;
+					if (x === 10 && z === 8 && y === 1) return `minecraft:redstone_lamp[lit=${isLit}]`;
 					if (x === 4 && z === 4 && y === 1) return "minecraft:chest[facing=south]";
 					return isWall ? "minecraft:brick" : null;
 				},
@@ -78,13 +78,14 @@ try {
 	const least = Math.min(...gains.map(([red]) => red));
 	t.check(most[0] > 20 && least < most[0] / 2, "the lamp lights the floor near it more than far from it", `${most[0]} of 255 at most, ${least} at least`);
 	t.check(most[0] > most[2], "in its own warm color", String(most));
-	const MIDDLE = Array.from({ length: 60 }, (_, i) => [0.42 + 0.16 * ((i % 6) / 5), 0.3 + 0.5 * (Math.floor(i / 6) / 9)]);
+	// Where they are in the picture, from the head to the hips.
+	const MIDDLE = Array.from({ length: 24 }, (_, i) => [0.485 + 0.03 * ((i % 4) / 3), 0.38 + 0.16 * (Math.floor(i / 4) / 5)]);
 	const empty = await drawn("room-empty", [set("inside", "lit"), ...lights, eye], MIDDLE);
 	const held = await drawn("room-ann", [set("inside", "lit"), ann, ...lights, eye], MIDDLE);
-	t.check(share(empty, held) > 0.2, "nothing stands between the camera and somebody in the middle of the room", `${(share(empty, held) * 100).toFixed(0)} % of the points in the middle are them`);
+	t.check(share(empty, held) > 0.95, "nothing stands between the camera and somebody in the middle of the room", `${(share(empty, held) * 100).toFixed(0)} % of the points in the middle are them`);
 	const before = await drawn("front", [set("front", "lit"), ...lights, eye], MIDDLE);
 	const stands = await drawn("front-ann", [set("front", "lit"), ann, ...lights, eye], MIDDLE);
-	t.check(share(before, stands) > 0.2, "nor before the building", `${(share(before, stands) * 100).toFixed(0)} %`);
+	t.check(share(before, stands) > 0.95, "nor before the building", `${(share(before, stands) * 100).toFixed(0)} %`);
 } catch (e) {
 	t.fail(String(e?.stack ?? e).slice(0, 2000));
 } finally {
