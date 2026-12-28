@@ -66,7 +66,7 @@ try {
 	assert.ok(packages.mediabunny && packages.three && Object.values(packages).every(Boolean));
 
 	// What an agent does is seen in the open page.
-	console.log(await agent("do", { project, ops: [{ do: "text", text: "From the agent", at: 0, duration: 3 }] }));
+	console.log(await agent("do", { project, ops: [{ do: "text.title", text: "From the agent", start: 0, duration: 3 }] }));
 	await page.waitForFunction(() => window.editor.projectText().includes("From the agent"), null, { timeout: 10000 });
 	await page.waitForTimeout(500);
 	await page.screenshot({ path: `${pictures}/project.png` });

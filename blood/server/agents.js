@@ -19,7 +19,8 @@
 // writer was first: the operation is made again on what that writer left (so two agents never end
 // with one id), a few times, and then the agent is told to read and send again.
 
-import { stat } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readFile, rm, stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { below, Files } from "./files.js";
 import { directLink } from "./link.js";
@@ -220,7 +221,9 @@ export class Agents {
 			const { unread } = await this.files.facts(path);
 			const answer = await this.tool("do", { project, ops: [{ ...(unread && known), do: "media.add", path, name }] }, who);
 			const result = answer.results?.[0] ?? answer;
-			if (!result.ok) await this.files.drop(project, path);
+			// A GIF that became a video is not needed any more.
+			const used = result.ok && (this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === path);
+			if (!used) await this.files.drop(project, path);
 			return result;
 		} catch (error) {
 			await this.files.drop(project, path ?? part);
@@ -650,6 +653,10 @@ export class Agents {
 				throw new Refusal("call", `The server can't read "${file}": ffprobe of FFmpeg is not installed. Send "duration" in seconds too, and "width" and "height" for a video.`);
 			const own = await this.files.own(project);
 			const there = (this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === real);
+			if (name === "media.add" && !there && fields.kind !== "image" && /\.gif$/i.test(file)) {
+				const video = await this.#gifAsVideo(seat, project, real);
+				if (video) return { ...fields, ...(typeof fields.name === "string" && { name: fields.name.replace(/\.gif$/i, ".mp4") }), ...video };
+			}
 			let path = real;
 			let copied = null;
 			if ((copy === true || copy === "true") && !there && !below(own, real)) {
@@ -663,6 +670,27 @@ export class Agents {
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
 			return { do: name, [REFUSED]: error.message };
+		}
+	}
+
+	/**
+	 * A GIF as a video in the project's own folder, and what `media.add` is told of it: that has a length, so it can
+	 * be trimmed and played slower. Null when it stays a picture. The same GIF twice is one file.
+	 */
+	async #gifAsVideo(seat, project, real) {
+		const origin = `gif ${createHash("sha256").update(await readFile(real)).digest("hex").slice(0, 32)}`;
+		const kept = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.origin === origin);
+		if (kept && !this.files.gone({ files: [kept] }).length) return { path: kept.path };
+		const part = await this.files.place(project);
+		try {
+			if (!(await this.files.video(real, part))) return null;
+			const named = seat.message("media.name", { name: basename(real).replace(/\.gif$/i, ".mp4"), taken: await this.files.copies(project) });
+			if (!named.ok) return null;
+			const path = await this.files.settle(project, part, named.got.name);
+			const { unread: _, ...known } = await this.files.facts(path);
+			return { ...known, path, copied: true, origin, [COPIED]: path };
+		} finally {
+			await rm(part, { force: true }).catch(() => {});
 		}
 	}
 
