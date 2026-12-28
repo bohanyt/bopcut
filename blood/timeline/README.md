@@ -42,7 +42,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | A new clip takes the first track with room, or a new one | a new clip goes to the first track with room |
 | The first video starts the main track at 0 | the first video starts the main track at 0 |
 | It doesn't when another track has videos or the main one is locked | the first video leaves the main track empty when another track has videos, or it is locked |
-| After the end of the main track means at its end, while it closes gaps | a clip put after the end of the main track goes to its end while that closes gaps |
+| After the end of the main track means at its end, while it closes gaps | a clip put after the end of the main track goes to its end while that closes gaps; a clip moved behind all others of the main track comes right after them while that closes gaps |
 | Several files one after another, sound from the playhead | several files go in one after another, pictures after the end and sound at the playhead |
 | Kinds, taken places and locked tracks are refused | a clip only goes on a track of its kind that is free and not locked |
 | New tracks where they are asked for | a new track is where it is asked for, sound below the main track |
@@ -75,7 +75,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | From cut to cut and note to note, on whole frames | the playhead goes from cut to cut and from note to note; every cut is a whole frame at 29.97 too |
 | Select what is before or after the playhead, or a whole track | clips beside the playhead, on all tracks or some |
 | In and Out | In and Out are one part of one scene; the part between In and Out |
-| Cut the marked part out of all tracks, with the notes | a span is cut out of all tracks; a span can be marked from either end, and needs something to cut |
+| Cut the marked part out of all tracks, with the notes | a span is cut out of all tracks; a cut leaves no piece shorter than a frame; a span can be marked from either end, and needs something to cut |
 | Captions lose the words that are cut | a caption keeps the words outside the cut |
 | A locked clip is moved by it, not cut | a locked clip moves up with a cut, but is not cut |
 | An agent finds the part after a cut by its own id | the part after a cut has a name of its own for an agent |
@@ -118,6 +118,8 @@ What was found by comparing with the first editor; the other rules are the names
 | rule | test |
 |---|---|
 | Taken apart, no part of a transition stays without the clips at its cut | no part of a transition stays behind a compound clip that is taken apart |
+| Taken apart, a track that had gone comes back with its name | a track that went away comes back with its name |
+| Where the main track closes its gaps, it also does when a clip goes into a compound or multicam clip on another track | a main track that closes its gaps does so when a clip goes into a compound clip above it |
 | Any camera can be heard, whatever its own sound was | a camera whose own sound is off is heard when it is chosen |
 
 ## For an agent

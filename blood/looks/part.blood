@@ -193,18 +193,10 @@ priv fn go_on(mut part: project.Clip, before: project.Clip, ends: tempo.Time, fr
         part.trim_end = all.sub(played)
         return false
     }
-    let slowest = timeline.valid_rate(0.0000001)
-    let rate = speed.media_after(ends, frame.neg()).sub(ends).neg().ticks.to_f64() / frame.ticks.to_f64()
-    let left = all.sub(ends).ticks.to_f64()
-    let slow = slowest * part.duration.ticks.to_f64()
+    let held = timeline.hold_last(speed, ends, all, part.duration, frame)
+    part.trim_start = held.from
     part.trim_end = tempo.Time.ZERO
-    if left < frame.ticks.to_f64() * rate || left <= slow || rate <= slowest {
-        part.trim_start = all.sub(tempo.Time.nearest(slow)).max(tempo.Time.ZERO)
-        part.retime = .Some(project.Retime { rate: slowest })
-        return true
-    }
-    let turn = ends.add(tempo.Time.nearest(rate * (left - slow) / (rate - slowest)))
-    part.retime = .Some(project.Retime { rate, points: [project.SpeedPoint { time: ends, rate, easing: .Some("hold") }, project.SpeedPoint { time: turn, rate: slowest }] })
+    part.retime = .Some(held.speed)
     true
 }
 

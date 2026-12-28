@@ -117,6 +117,12 @@ test "a key reads as a person writes it" {
     assert shown_key(defaults(.CapCut), "split") == "Ctrl+B" && shown_key(defaults(.Own), "select-track") == ""
 }
 
+test "every tool has a name in the table of words" {
+    let all = table()
+    for b in own_keys() { assert all.any({ w => w.en == tool_name(b.tool) }) }
+    assert parse_key("ctrl+shift+z") == .Some(Key { ctrl: true, alt: false, shift: true, name: "z" }) && parse_key("z+ctrl").is_none()
+}
+
 test "English says the text itself, Indonesian what the table has" {
     let en = words_of(.English, .Own)
     let id = words_of(.Indonesian, .Own)
@@ -193,4 +199,27 @@ test "the settings come back as they were kept, and nonsense gives the first one
     // A size out of its limits is as if it was never dragged.
     let odd = Settings { dragged: Dragged { upper: 7.0, bin: 0.01, settings: 0.3 } }
     assert read_settings(odd.text()).dragged == Dragged { upper: 0.0, bin: 0.0, settings: 0.3 }
+}
+
+test "a kept change for a tool that is not here takes no key, and is still there for a version that has it" {
+    let text = "{\"style\":\"bopcut\",\"lang\":\"en\",\"upper\":0,\"bin\":0,\"settings\":0,\"given\":[{\"tool\":\"warp\",\"key\":\"s\"}],\"taken\":[{\"tool\":\"warp\",\"key\":\"m\"}]}"
+    let set = read_settings(text)
+    let binds = keys_of(set.kind, set.changes)
+    assert keys_text(binds, "split") == "s" && keys_text(binds, "note") == "m"
+    assert binds == defaults(.Own)
+    // Kept, also after another key was changed.
+    assert set.text().contains("{\"tool\":\"warp\",\"key\":\"s\"}")
+    let next = give(set.changes, .Own, "note", "k")?
+    assert next.given.len() == 2 && next.given[0].tool == "warp" && next.taken[0].tool == "warp"
+}
+
+test "a change that was kept twice counts once" {
+    let row = "{\"tool\":\"split\",\"key\":\"k\"}"
+    let off = "{\"tool\":\"note\",\"key\":\"m\"}"
+    let text = "{\"style\":\"bopcut\",\"lang\":\"en\",\"upper\":0,\"bin\":0,\"settings\":0,\"given\":[$row,$row],\"taken\":[$off,$off]}"
+    let set = read_settings(text)
+    assert set.changes.given.len() == 1 && set.changes.taken.len() == 1
+    // Also when it did not come through reading.
+    let twice = Changes { given: [set.changes.given[0].clone(), set.changes.given[0].clone()], taken: [] }
+    assert keys_text(keys_of(.Own, twice), "split") == "s k"
 }

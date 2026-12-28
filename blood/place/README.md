@@ -100,5 +100,4 @@ In `timeline`: keyframes at the playhead, loops, sizes that never go through not
 Not here:
 
 - Measuring a point, reversing and steadying a file, and looking at files side by side (#2284): they read pictures, which no package can.
-- `picture` doesn't draw `box.shape` and `box.fit` yet. The geometry here counts them.
 - The handles of masks, and sizes of a text by its font: those are of the packages for looks and text.

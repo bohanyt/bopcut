@@ -5,13 +5,11 @@ namespace editor
 @derive(Eq, Show)
 pub struct Dialog { pub track: str, pub name: str, pub text: str }
 
-fn dialog_title(d: Dialog) -> str { "Rename ${d.name}" }
-
 fn Editor.dialog_parts(s: Editor, d: Dialog) -> Vec<Part> {
     let out: Vec<Part> = []
-    out.push(Part { kind: "field", key: "name", label: "Track name", side: d.text.clone(), on: true })
-    out.push(press_part("cancel", "Cancel", true))
-    out.push(press_part("done", "Rename", !d.text.trim().is_empty()))
+    out.push(Part { kind: "field", key: "name", label: s.t("Track name"), side: d.text.clone(), on: true })
+    out.push(press_part("cancel", s.t("Cancel"), true))
+    out.push(press_part("done", s.t("Rename"), !d.text.trim().is_empty()))
     out
 }
 
@@ -26,7 +24,7 @@ fn dialog_msg(key: str) -> Option<Msg> {
 
 fn Editor.ask_track_name(mut s: Editor, track: str) {
     let t = s.scene().track(track) ?? return
-    s.dialog = .Some(Dialog { track: track.clone(), name: track_name(t), text: track_name(t) })
+    s.dialog = .Some(Dialog { track: track.clone(), name: s.t(track_name(t)), text: track_name(t) })
 }
 
 fn Editor.dialog_text(mut s: Editor, text: str) {
