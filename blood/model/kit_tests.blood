@@ -61,6 +61,9 @@ priv fn send(mut c: project.Client, name: str, line: str) -> str {
     }
 }
 
+/// Sends a shot with what the engine works out for it already there: nothing is larger than it seems or in the way.
+priv fn shoot(mut c: project.Client, line: str) -> str { send(mut c, "shot", "${line[0..line.len() - 1]},\"boxes\":{},\"clear\":[],\"ways\":[]}") }
+
 /// A copy of the clip as it is now, wherever it is, by its id or its name in messages. One that isn't there is empty.
 priv fn clip(c: project.Client, id: str) -> project.Clip {
     for s in c.project.scenes { if named_in(s, id) is .Some(found) { if s.clip(found) is .Some(k) { return k.to_owned() } } }

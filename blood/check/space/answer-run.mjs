@@ -114,6 +114,29 @@ const unit = (2 * 3.5 * Math.tan(Math.PI / 8)) / 360;
 	check((await said(about([placed()], { needs: ["rooms"], rooms: ["b"] }))) === '"b" is not there at 0 s of the scene.', "a place that is not there");
 }
 {
+	// A dice 2 units large in the middle, and a post 3 high that stands 3.5 before it.
+	const px = (...places) => places.map((value) => value / unit);
+	const post = (more = {}) => model("yard", "yard.glb", { modelPlacement: "file", x: px(-3)[0], ...more });
+	const both = [model("a", "dice.glb"), post()];
+	const { boxes } = await about(both, { needs: ["boxes"], things: ["a", "yard"] });
+	check(near(boxes.a.map((x) => x * unit), [-1, -1, -1, 1, 1, 1], 0.01) && near(boxes.yard.map((x) => x * unit), [-8, -3, -4, 2, 0.2, 4], 0.01), "the box around a clip as it stands, y down", JSON.stringify(boxes));
+	const { boxes: turned } = await about([post({ x: 0, turnY: 90, scaleX: 0.5, scaleY: 0.5 })], { needs: ["boxes"], things: ["yard"] });
+	check(near(turned.yard.map((x) => x * unit), [-2, -1.5, -2.5, 2, 0.1, 2.5], 0.01), "it goes with the turn and the size of the clip", JSON.stringify(turned));
+	// Straight on the post is before it; from the right it is not.
+	const eyes = [px(0, -0.5, 8), px(6, -0.5, 5)];
+	const marks = [[0, ...px(0, -0.5, 0), 1], [0, ...px(0.9, -0.5, 0), 1]];
+	const hides = async (clips, more = {}) => (await about(clips, { needs: ["clear"], eyes, marks, own: ["a"], ...more })).clear;
+	check(JSON.stringify(await hides(both)) === '[["10","yard"],["00",""]]', "a post hides what is right behind it, and not what is beside it", JSON.stringify(await hides(both)));
+	check((await hides([model("a", "dice.glb"), post({ "part.Post.visible": false })]))[0][0] === "00", "a part that is not shown hides nothing");
+	check((await hides(both, { people: ["yard"] }))[0][0] === "00", "nor does a clip in people");
+	const [, side] = await hides(both, { marks: [[0, ...px(0, -0.5, 0), 0], [0, ...px(0, -0.5, 0), 0, 0, 0, 0, ...px(1.01, 1.01, 1.01)]] });
+	check(side[0] === "10" && side[1] === "a", "what is not its own is hidden inside a thing, unless the box around it does not count", JSON.stringify(side));
+	const goes = { animations: { "transform.positionX": keys([0, px(-3)[0]], [2, px(3)[0]]) } };
+	check((await hides([model("a", "dice.glb"), model("yard", "yard.glb", { modelPlacement: "file" }, goes)], { marks: [0, 2].map((t) => [t, ...px(0, -0.5, 0), 1]) }))[0][0] === "10", "each mark at its own second");
+	const { ways } = await about(both, { needs: ["ways"], ways: [[px(0, -1, 8), px(0, -1, 5), px(0, -1, 2)], [px(4, -1, 8), px(4, -1, 2)], [px(0, -4, 8), px(0, -4, -8)]] });
+	check(JSON.stringify(ways) === '[[1,"yard"],[0,""],[0,""]]', "a way goes through a thing, beside it or over it", JSON.stringify(ways));
+}
+{
 	// 8 s of a camera that pans to the right all the time and shakes in a known way, as vid.stab writes it in whole pixels.
 	const [width, height, fps] = [1280, 720, 30];
 	const lens = Math.hypot(width, height) / 2 / Math.tan((39.5 * Math.PI) / 180);

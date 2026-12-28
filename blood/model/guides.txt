@@ -74,9 +74,11 @@ Light from a photo taken all around a place, "shown" behind the scene too:
 == model.shot
 Cuts to a camera that shows somebody: far, wide, two, close, face, over-shoulder, thing, detail, hand, inside.
 {"do":"model.shot","scene":"stage","shot":"close","on":"hero","at":1,"move":"in"}
-It counts until the next shot. "angle" is low or high. Without a cut, the same camera goes there:
+It counts until the next shot, or for "seconds": then the shot before goes on. That shows a thing when its name is said ("when":"tower" in place of "at"):
+{"do":"model.shot","scene":"stage","shot":"thing","on":"hero","at":1.6,"seconds":0.6}
+"angle" is low or high. Without a cut, the same camera goes there, round what is in its way:
 {"do":"model.shot","scene":"stage","shot":"wide","at":2.5,"via":"sweep"}
-"via" is also whip (fast) or through. "hand" goes along with a hand; "inside" looks out of a thing at somebody: "on":["car","hero"]. "move":"jolt" shakes it once.
+"via" is also whip (fast) or through (straight on). "hand" goes along with a hand; "inside" looks out of a thing at somebody: "on":["car","hero"]. "move":"jolt" shakes it once.
 == model.act
 Characters act with each other: tap, give, take, offer, hit, look, laugh, sit and many more.
 {"do":"model.act","scene":"stage","actions":[{"who":"hero","do":"wave","when":0.5}]}

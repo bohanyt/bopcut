@@ -9,7 +9,7 @@ priv fn cameras(c: project.Client) -> Vec<project.Clip> {
 
 test "a shot cuts the camera there is in two, on the same track" {
     let c = stage()
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"close","on":"ann","at":2}"#) == "ok {\"clip\":\"camera-1\",\"shot\":\"close\",\"from\":2}"
+    assert shoot(mut c, r#"{"scene":"stage","shot":"close","on":"ann","at":2}"#) == "ok {\"clip\":\"camera-1\",\"shot\":\"close\",\"from\":2}"
     let all = cameras(c)
     assert all.len() == 2 && all[0].duration == seconds(2.0) && all[1].start == seconds(2.0) && all[1].duration == seconds(3.0)
     // It looks at the upper part of her: she is 1.9 units tall and stands at 373.
@@ -17,9 +17,9 @@ test "a shot cuts the camera there is in two, on the same track" {
     assert near(all[1].params.number("transform.positionY") ?? 0.0, animation_round(373.0 - tall + tall * 0.44 / 2.0))
     assert all[1].params.number("cameraOrbit") == .Some(18.0) && all[1].params.number("cameraFov") == .Some(40.0)
     // Sent again it changes itself, and one more shot ends it.
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"face","on":"ann","at":2,"lens":"long"}"#)
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"face","on":"ann","at":2,"lens":"long"}"#)
     assert cameras(c).len() == 2 && cameras(c)[1].params.number("cameraFov") == .Some(24.0)
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"wide","at":1}"#)
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"wide","at":1}"#)
     let three = cameras(c)
     assert three.len() == 3 && three[1].start == seconds(1.0) && three[1].duration == seconds(1.0)
 }
@@ -28,7 +28,7 @@ test "a closer shot is nearer, and a low one stays above the ground" {
     let c = stage()
     let far: Vec<f64> = []
     for shot in ["face", "close", "wide", "far"] {
-        let _ = send(mut c, "shot", "{\"scene\":\"stage\",\"shot\":\"${shot}\",\"on\":\"ann\",\"angle\":\"low\"}")
+        let _ = shoot(mut c, "{\"scene\":\"stage\",\"shot\":\"${shot}\",\"on\":\"ann\",\"angle\":\"low\"}")
         let v = cameras(c)[0]
         far.push(v.params.number("cameraDistance") ?? 0.0)
         let up = (v.params.number("cameraElevation") ?? 0.0) * std.f64.PI / 180.0
@@ -41,24 +41,24 @@ test "a closer shot is nearer, and a low one stays above the ground" {
 test "two people are seen from the side, and one of them over the other's shoulder" {
     let c = stage()
     let _ = send(mut c, "place", r#"{"clip":"car","x":600,"z":0}"#)
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"two","on":["ann","car"]}"#)
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"two","on":["ann","car"]}"#)
     // In the middle of the two, the car being the wider one.
     let middle = cameras(c)[0].params.number("transform.positionX") ?? 0.0
     assert near(cameras(c)[0].params.number("cameraOrbit") ?? 9.0, 0.0) && middle > 300.0 && middle < 400.0
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"over-shoulder","on":["ann","car"]}"#)
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"over-shoulder","on":["ann","car"]}"#)
     assert near(cameras(c)[0].params.number("cameraOrbit") ?? 9.0, 106.0) && cameras(c)[0].params.number("transform.positionX") == .Some(0.0)
 }
 
 test "one camera goes on to the next shot and is there at the moment" {
     let c = stage()
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"wide"}"#)
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"close","on":"ann","at":2,"via":"sweep","move":"in"}"#).starts_with("ok {\"clip\":\"stage-camera\"")
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"wide"}"#)
+    assert shoot(mut c, r#"{"scene":"stage","shot":"close","on":"ann","at":2,"via":"sweep","move":"in"}"#).starts_with("ok {\"clip\":\"stage-camera\"")
     assert cameras(c).len() == 1
     let distance = keys(c, "stage-camera", "params.cameraDistance")
     assert distance.contains(" 2=") && distance.contains(" 5=")
     let sets_off = begins(c, "stage-camera", "params.cameraDistance")
     assert sets_off > 1.4 && sets_off < 1.65
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"wide","at":4,"via":"whip"}"#)
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"wide","at":4,"via":"whip"}"#)
     assert clip(c, "stage-camera").params.flag("motionBlur") == .Some(true)
 }
 
@@ -74,14 +74,14 @@ test "the way to the next shot is longer the farther it turns, and the short way
     for (via, orbit) in ways {
         let c = stage()
         let _ = send(mut c, "camera", "{\"scene\":\"stage\",\"orbit\":${orbit}}")
-        let _ = send(mut c, "shot", "{\"scene\":\"stage\",\"shot\":\"close\",\"on\":\"ann\",\"at\":2,\"via\":\"${via}\"}")
+        let _ = shoot(mut c, "{\"scene\":\"stage\",\"shot\":\"close\",\"on\":\"ann\",\"at\":2,\"via\":\"${via}\"}")
         took.push(2.0 - begins(c, "stage-camera", "params.cameraOrbit"))
     }
     assert took[0] >= 0.099 && took[0] < took[1] && near(took[1], 0.17) && took[2] >= 0.349 && took[2] < took[3] && near(took[3], 0.6)
     // Never more than 0.6 of the shot before.
     let c = stage()
     let _ = send(mut c, "camera", r#"{"scene":"stage","orbit":350}"#)
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"close","on":"ann","at":0.5,"via":"sweep"}"#)
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"close","on":"ann","at":0.5,"via":"sweep"}"#)
     assert near(begins(c, "stage-camera", "params.cameraOrbit"), 0.2)
     // From 350 to 342, not back around to -18.
     assert keys(c, "stage-camera", "params.cameraOrbit").ends_with("0.5=342")
@@ -91,12 +91,13 @@ test "a thing is seen whole, from right over the floor or from above" {
     let c = stage()
     let unit = 1080.0 / CANVAS_UNITS
     for angle in ["low", "high"] {
-        let _ = send(mut c, "shot", "{\"scene\":\"stage\",\"shot\":\"thing\",\"on\":\"car\",\"angle\":\"${angle}\"}")
+        let _ = shoot(mut c, "{\"scene\":\"stage\",\"shot\":\"thing\",\"on\":\"car\",\"angle\":\"${angle}\"}")
         let (far, up) = (number(c, "stage-camera", "cameraDistance"), number(c, "stage-camera", "cameraElevation"))
         let eye = number(c, "stage-camera", "transform.positionY") - far * unit * std.f64.sin(up * std.f64.PI / 180.0)
         assert if angle == "low" { std.f64.abs((373.0 - eye) / unit - 0.22) < 0.01 } else { up == 32.0 }
-        // A fitted model is 2 units large: 72 % of the height.
-        assert std.f64.abs(2.0 / (2.0 * far * std.f64.tan(number(c, "stage-camera", "cameraFov") * std.f64.PI / 360.0)) - 0.72) < 0.01
+        // A fitted model is 2 units large: all of its box is in the picture, on 72 % of the height.
+        let (across, upward) = fills(c, "stage-camera", Point { x: 300.0 - unit, y: 0.0 - unit, z: 300.0 - unit }, Point { x: 300.0 + unit, y: unit, z: 300.0 + unit })
+        assert across < 0.885 && std.f64.abs(upward - 0.72) < 0.01
     }
 }
 
@@ -104,42 +105,43 @@ test "a part of a thing fills the picture, seen from its side of the thing" {
     let c = stage()
     // The engine says where the part is.
     let line = r#"{"scene":"stage","shot":"detail","on":"car.Door","at":2}"#
-    assert send(mut c, "shot", line).starts_with("{\"needs\":[\"points\"],\"scene\":") && send(mut c, "shot", line).contains("\"of\":[\"car.Door\"],\"from\":2,\"until\":5")
+    assert shoot(mut c, line).starts_with("{\"needs\":[\"points\"],\"scene\":") && shoot(mut c, line).contains("\"of\":[\"car.Door\"],\"from\":2,\"until\":5")
     // The car is at 300, 300; its door on the right of it, 100 wide and 200 tall.
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"detail","on":"car.Door","at":2,"points":{"car.Door":[[2,700,-50,300,100,200]]}}"#)
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"detail","on":"car.Door","at":2,"points":{"car.Door":[[2,700,-50,300,100,200]]}}"#)
     let near_it = number(c, "camera-1", "cameraDistance")
     assert number(c, "camera-1", "transform.positionX") == 700.0 && number(c, "camera-1", "transform.positionY") == -50.0 && number(c, "camera-1", "transform.positionZ") == 300.0
-    assert near(number(c, "camera-1", "cameraOrbit"), 90.0)
+    // A little from the side of its front, on the viewer's side.
+    assert near(number(c, "camera-1", "cameraOrbit"), 62.0)
     // With somebody beside it both are in the picture, so the camera is farther away.
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"thing","on":["car.Door","ann"],"at":2,"points":{"car.Door":[[2,700,-50,300,100,200]]}}"#)
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"thing","on":["car.Door","ann"],"at":2,"points":{"car.Door":[[2,700,-50,300,100,200]]}}"#)
     assert number(c, "camera-1", "cameraDistance") > near_it * 1.5 && number(c, "camera-1", "transform.positionX") < 700.0
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"detail","on":"car.Door","at":2,"points":{"car.Roof":[[2,0,0,0]]}}"#).starts_with("\"points\" has nothing about \"car.Door\".")
+    assert shoot(mut c, r#"{"scene":"stage","shot":"detail","on":"car.Door","at":2,"points":{"car.Roof":[[2,0,0,0]]}}"#).starts_with("\"points\" has nothing about \"car.Door\".")
 }
 
 test "refusals of a shot name what to send" {
     let c = stage()
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"selfie"}"#).starts_with("There is no shot \"selfie\". Send \"shot\" with one of: far, wide,")
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"thing"}"#).starts_with("Send \"on\" with who or what the shot \"thing\" shows.")
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"wide","at":9}"#) == "The scene lasts 5 s, so a shot has to begin before that."
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"wide","via":"whip"}"#).starts_with("The shot before is too short to go on from.")
+    assert shoot(mut c, r#"{"scene":"stage","shot":"selfie"}"#).starts_with("There is no shot \"selfie\". Send \"shot\" with one of: far, wide,")
+    assert shoot(mut c, r#"{"scene":"stage","shot":"thing"}"#).starts_with("Send \"on\" with who or what the shot \"thing\" shows.")
+    assert shoot(mut c, r#"{"scene":"stage","shot":"wide","at":9}"#) == "The scene lasts 5 s, so a shot has to begin before that."
+    assert shoot(mut c, r#"{"scene":"stage","shot":"wide","via":"whip"}"#).starts_with("The shot before is too short to go on from.")
 }
 
 test "a shot begins with a jolt, and the camera is calm again after half a second" {
     let c = stage()
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"close","on":"ann","at":2,"move":"jolt"}"#)
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"close","on":"ann","at":2,"move":"jolt"}"#)
     let roll = keys(c, "camera-1", "params.cameraRoll")
     assert roll.starts_with("0=0 0.04=3.2 ") && roll.ends_with(" 0.5=0") && keys(c, "camera-1", "params.cameraElevation").ends_with(" 0.5=3")
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"close","on":"ann","move":"handheld"}"#).starts_with("Nobody holds the camera for one shot alone.")
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"close","on":"ann","move":"spin"}"#).starts_with("There is no move \"spin\". Send one of: still, in,")
+    assert shoot(mut c, r#"{"scene":"stage","shot":"close","on":"ann","move":"handheld"}"#).starts_with("Nobody holds the camera for one shot alone.")
+    assert shoot(mut c, r#"{"scene":"stage","shot":"close","on":"ann","move":"spin"}"#).starts_with("There is no move \"spin\". Send one of: still, in,")
 }
 
 test "the shot of a hand asks where the hand is, goes along with it, and stays when it goes down" {
     let c = stage()
     let line = r#"{"scene":"stage","shot":"hand","on":"ann","at":1}"#
     // Without a part for the hand it is the end of the arm.
-    assert send(mut c, "shot", line).starts_with("{\"needs\":[\"points\"],\"scene\":") && send(mut c, "shot", line).contains("\"of\":[\"ann.ForearmR\"],\"from\":1,\"until\":5")
+    assert shoot(mut c, line).starts_with("{\"needs\":[\"points\"],\"scene\":") && shoot(mut c, line).contains("\"of\":[\"ann.ForearmR\"],\"from\":1,\"until\":5")
     assert cameras(c).len() == 1
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"hand","on":"ann","at":1,"points":{"ann.ForearmR":[[1,-100,-50,60],[2,-100,-50,60],[3,0,-150,60],[4,0,300,20]]}}"#)
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"hand","on":"ann","at":1,"points":{"ann.ForearmR":[[1,-100,-50,60],[2,-100,-50,60],[3,0,-150,60],[4,0,300,20]]}}"#)
     let k = clip(c, "camera-1")
     assert k.params.number("transform.positionX") == .Some(-100.0) && k.params.number("transform.positionZ") == .Some(60.0) && k.params.number("cameraOrbit") == .Some(-25.0)
     assert (k.params.number("cameraDistance") ?? 9.0) < 1.2
@@ -149,19 +151,19 @@ test "the shot of a hand asks where the hand is, goes along with it, and stays w
 
 test "what one hands the other is seen between their hands" {
     let c = two_of_them()
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"hand","on":["ann","ben"],"at":2}"#).contains("\"of\":[\"ann.ForearmR\",\"ben.HandR\"]")
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"hand","on":["ann","ben"],"at":2,"points":{"ann.ForearmR":[[2,100,0,0]],"ben.HandR":[[2,200,0,40]]}}"#)
+    assert shoot(mut c, r#"{"scene":"stage","shot":"hand","on":["ann","ben"],"at":2}"#).contains("\"of\":[\"ann.ForearmR\",\"ben.HandR\"]")
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"hand","on":["ann","ben"],"at":2,"points":{"ann.ForearmR":[[2,100,0,0]],"ben.HandR":[[2,200,0,40]]}}"#)
     let k = clip(c, "camera-1")
     assert k.params.number("transform.positionX") == .Some(150.0) && k.params.number("transform.positionZ") == .Some(20.0) && near(k.params.number("cameraOrbit") ?? 9.0, 0.0)
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"hand","at":2}"#).starts_with("Send \"on\" with whose hand")
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"hand","on":"car","at":2}"#).starts_with("\"car\" is no character with hands.")
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"hand","on":"ann","at":2,"points":{"ann.HandR":[[2,0,0,0]]}}"#).starts_with("\"points\" has nothing about \"ann.ForearmR\".")
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"close","on":"ann","hand":"left"}"#) == "\"hand\" is for \"shot\":\"hand\"."
+    assert shoot(mut c, r#"{"scene":"stage","shot":"hand","at":2}"#).starts_with("Send \"on\" with whose hand")
+    assert shoot(mut c, r#"{"scene":"stage","shot":"hand","on":"car","at":2}"#).starts_with("\"car\" is no character with hands.")
+    assert shoot(mut c, r#"{"scene":"stage","shot":"hand","on":"ann","at":2,"points":{"ann.HandR":[[2,0,0,0]]}}"#).starts_with("\"points\" has nothing about \"ann.ForearmR\".")
+    assert shoot(mut c, r#"{"scene":"stage","shot":"close","on":"ann","hand":"left"}"#) == "\"hand\" is for \"shot\":\"hand\"."
 }
 
 test "from inside a thing the camera looks at who is named, and a look round leaves it where it is" {
     let c = stage()
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"inside","on":["car","ann"],"at":2,"move":"orbit-left"}"#)
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"inside","on":["car","ann"],"at":2,"move":"orbit-left"}"#)
     let k = clip(c, "camera-1")
     // The car is at 300, 300 and ann in the middle: behind the car's middle, looking at her head.
     assert near(k.params.number("cameraOrbit") ?? 9.0, 45.0) && k.params.number("cameraFov") == .Some(62.0) && k.params.number("cameraDistance") == .Some(0.1)
@@ -169,10 +171,10 @@ test "from inside a thing the camera looks at who is named, and a look round lea
     assert x > 370.0 && x < 414.0 && (k.params.number("cameraElevation") ?? 0.0) < -15.0
     assert keys(c, "camera-1", "params.cameraOrbit") == "0=45 3=21"
     // Without anybody it looks out of the front, which is toward the viewer.
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"inside","at":2}"#)
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"inside","at":2}"#)
     assert near(std.f64.abs(number(c, "camera-1", "cameraOrbit")), 180.0) && number(c, "camera-1", "transform.positionX") == 300.0
     // Through a window the engine has to say where that is.
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"inside","on":["car.Window","ann"],"at":2}"#).contains("\"of\":[\"car.Window\"]")
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"inside","on":["car.Window","ann"],"at":2,"points":{"car.Window":[[2,200,-100,200]]}}"#)
+    assert shoot(mut c, r#"{"scene":"stage","shot":"inside","on":["car.Window","ann"],"at":2}"#).contains("\"of\":[\"car.Window\"]")
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"inside","on":["car.Window","ann"],"at":2,"points":{"car.Window":[[2,200,-100,200]]}}"#)
     assert near(number(c, "camera-1", "cameraOrbit"), 45.0) && number(c, "camera-1", "transform.positionX") > 200.0 && number(c, "camera-1", "transform.positionX") < 400.0
 }

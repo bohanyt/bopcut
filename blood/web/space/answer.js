@@ -13,6 +13,7 @@ import { Look } from "./look.js";
 import { copyOf, pose } from "./model.js";
 import { atMoment, sceneOf } from "./scene.js";
 import { animationClock, isModel, modelOf } from "./settings.js";
+import { boxesIn, clearOf, waysOf } from "./sight.js";
 import { fileMatrix, standModel } from "./stand.js";
 
 /** Moments a second at which a part is looked for, and the most of them. */
@@ -20,7 +21,7 @@ const RATE = 20;
 const MOST = 12000;
 
 /** What can be worked out here so far. */
-export const KNOWN = ["points", "rooms", "spots", "curve", "acted"];
+export const KNOWN = ["points", "rooms", "spots", "boxes", "clear", "ways", "curve", "acted"];
 
 /**
  * The fields to send along with the message once more. `film` is `openFilm(wasm, text, { scene: reply.scene, files })`,
@@ -36,6 +37,9 @@ export async function answer(reply, { film, bytes, motions, message }) {
 	if (reply.needs.includes("points")) out.points = await pointsOf(reply, { film, bytes });
 	if (reply.needs.includes("rooms")) out.rooms = await roomsOf(reply, { film, bytes });
 	if (reply.needs.includes("spots")) out.spots = await spotsOf(reply, { film, bytes });
+	if (reply.needs.includes("boxes")) out.boxes = await boxesIn(reply, { film, bytes });
+	if (reply.needs.includes("clear")) out.clear = await clearOf(reply, { film, bytes });
+	if (reply.needs.includes("ways")) out.ways = await waysOf(reply, { film, bytes });
 	if (reply.needs.includes("curve")) {
 		if (!motions) throw Error("The movement of a video can only be measured where FFmpeg is.");
 		const { text, ...video } = await motions(reply.video, reply.start, reply.seconds).catch((error) => {

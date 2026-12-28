@@ -23,7 +23,7 @@ const MOST = 80;
 const tidy = (value) => Math.round(value * 1000) / 1000;
 
 /** The triangles of a surface, and where a straight way first meets one of them. */
-class Surface {
+export class Surface {
 	#t;
 	#bounds;
 

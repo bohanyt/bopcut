@@ -81,16 +81,18 @@ priv fn there_at(p: project.Project, s: project.Scene, time: tempo.Time, people:
     out
 }
 
-/// The answer that asks where these parts are while the shot lasts, and which walls these places have. Nothing has changed yet.
-priv fn asks_points(s: project.Scene, parts: Vec<Part>, rooms: Vec<str>, from: tempo.Time, until: tempo.Time) -> feature.Reply {
+/// The answer that asks where these parts are while the shot lasts, which walls these places have, and how large these things are. Nothing has changed yet.
+priv fn asks_points(s: project.Scene, parts: Vec<Part>, rooms: Vec<str>, sizes: Vec<str>, from: tempo.Time, until: tempo.Time) -> feature.Reply {
     let v = feature.Values.new()
     let needs: Vec<str> = []
     if !parts.is_empty() { needs.push("\"points\"") }
     if !rooms.is_empty() { needs.push("\"rooms\"") }
+    if !sizes.is_empty() { needs.push("\"boxes\"") }
     v.json("needs", "[${std.text.join(needs, ",")}]")
     v.text("scene", s.id)
     if !parts.is_empty() { v.json("of", "[${std.text.join([feature.quoted(part_said(x)) for x in parts], ",")}]") }
     if !rooms.is_empty() { v.json("rooms", "[${std.text.join([feature.quoted(x) for x in rooms], ",")}]") }
+    if !sizes.is_empty() { v.json("things", list_said(sizes)) }
     v.number("from", from.to_seconds())
     v.number("until", until.to_seconds())
     feature.says(v)
@@ -129,7 +131,7 @@ priv fn part_body(b: Body, dots: Vec<Dot>, t: f64) -> Body {
     let wide = if dots[0].wide > 0.0 { dots[0].wide } else { third }
     let away = std.f64.sqrt((at.x - b.x) * (at.x - b.x) + (at.z - b.z) * (at.z - b.z))
     let turn = if away > b.wide * 0.1 { turn_to(Point { x: b.x, y: 0.0, z: b.z }, Point { x: at.x, y: 0.0, z: at.z }) } else { b.turn }
-    Body { id: b.id.clone(), x: at.x, z: at.z, top: at.y - tall / 2.0, bottom: at.y + tall / 2.0, wide, turn, person: false }
+    Body { id: b.id.clone(), x: at.x, z: at.z, top: at.y - tall / 2.0, bottom: at.y + tall / 2.0, wide, deep: wide, turn, person: false }
 }
 
 /// The part that is the hand, or the end of the arm of a character without hands.

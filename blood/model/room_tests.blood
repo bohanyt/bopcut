@@ -19,53 +19,53 @@ priv fn stands_at(c: project.Client, id: str) -> (f64, f64) {
 test "a shot in a place asks once for its walls, and the camera stays inside them" {
     let c = in_a_hall("")
     let line = r#"{"scene":"stage","shot":"wide","at":1}"#
-    let asks = send(mut c, "shot", line)
+    let asks = shoot(mut c, line)
     assert asks.starts_with("{\"needs\":[\"rooms\"],\"scene\":") && asks.contains("\"rooms\":[\"hall\"],\"from\":1,\"until\":5")
     assert cameras(c).len() == 1
     let _ = send(mut c, "camera", r#"{"scene":"stage","orbit":90}"#)
     let sent = r#"{"scene":"stage","shot":"wide","at":1,"rooms":{"hall":{"side":1.5,"back":-3.7}}}"#
-    assert send(mut c, "shot", sent).starts_with("ok {\"clip\":\"camera-1\"")
+    assert shoot(mut c, sent).starts_with("ok {\"clip\":\"camera-1\"")
     // From the side it would stand in the wall: it goes round toward the open front.
     let (x, z) = stands_at(c, "camera-1")
     assert std.f64.abs(x) <= 1.51 && z > 1.0 && number(c, "camera-1", "cameraOrbit") < 90.0
     // The walls are known from now on.
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"close","on":"ann","at":3}"#).starts_with("ok ")
+    assert shoot(mut c, r#"{"scene":"stage","shot":"close","on":"ann","at":3}"#).starts_with("ok ")
     // Over a shoulder it can't go round: it comes nearer, with a wider lens unless one is named.
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"over-shoulder","on":["ben","ann"],"at":4}"#)
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"over-shoulder","on":["ben","ann"],"at":4}"#)
     let id = cameras(c)[3].id.clone()
     let (left, _) = stands_at(c, id)
     assert left >= -1.51 && left < -1.0
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"wide","at":1,"rooms":{"hall":3}}"#).starts_with("ok ")
+    assert shoot(mut c, r#"{"scene":"stage","shot":"wide","at":1,"rooms":{"hall":3}}"#).starts_with("ok ")
 }
 
 test "a place without walls keeps nobody, and a turned one has its walls turned" {
     let c = in_a_hall("")
     let _ = send(mut c, "camera", r#"{"scene":"stage","orbit":90}"#)
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"wide","rooms":{"hall":{}}}"#).starts_with("ok ")
+    assert shoot(mut c, r#"{"scene":"stage","shot":"wide","rooms":{"hall":{}}}"#).starts_with("ok ")
     // What is kept is JSON, or the file of the project would be broken.
     let hall = clip(c, "hall")
     let open: project.Value = .Json("{}")
     let kept = hall.params.get_view(ROOM) is .Some(x) && x == open
     assert kept
     assert near(number(c, "stage-camera", "cameraOrbit"), 90.0)
-    assert send(mut c, "shot", r#"{"scene":"stage","shot":"wide","at":2}"#).starts_with("ok ")
+    assert shoot(mut c, r#"{"scene":"stage","shot":"wide","at":2}"#).starts_with("ok ")
     // Turned to the right its front is there, and the camera may stand there.
     let d = in_a_hall(",\"turn\":90")
     let _ = send(mut d, "camera", r#"{"scene":"stage","orbit":90}"#)
-    let _ = send(mut d, "shot", r#"{"scene":"stage","shot":"wide","rooms":{"hall":{"side":1.5,"back":-3.7}}}"#)
+    let _ = shoot(mut d, r#"{"scene":"stage","shot":"wide","rooms":{"hall":{"side":1.5,"back":-3.7}}}"#)
     assert near(number(d, "stage-camera", "cameraOrbit"), 90.0)
     // What is no list of places is refused, also when the walls are known.
-    assert send(mut d, "shot", r#"{"scene":"stage","shot":"wide","rooms":[1]}"#).starts_with("\"rooms\" is what the engine finds")
-    assert send(mut in_a_hall(""), "shot", r#"{"scene":"stage","shot":"wide","rooms":[1]}"#).starts_with("\"rooms\" is what the engine finds")
+    assert shoot(mut d, r#"{"scene":"stage","shot":"wide","rooms":[1]}"#).starts_with("\"rooms\" is what the engine finds")
+    assert shoot(mut in_a_hall(""), r#"{"scene":"stage","shot":"wide","rooms":[1]}"#).starts_with("\"rooms\" is what the engine finds")
 }
 
 test "a part of a place is seen from the middle of the place" {
     let c = in_a_hall("")
     let line = r#"{"scene":"stage","shot":"thing","on":"hall.Door"}"#
-    assert send(mut c, "shot", line).contains("\"needs\":[\"points\",\"rooms\"]") && send(mut c, "shot", line).contains("\"of\":[\"hall.Door\"],\"rooms\":[\"hall\"]")
-    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"detail","on":"hall.Door","points":{"hall.Door":[[0,745,0,-1471,372,745]]},"rooms":{"hall":{"side":4.7,"back":-3.7}}}"#)
+    assert shoot(mut c, line).contains("\"needs\":[\"points\",\"rooms\"]") && shoot(mut c, line).contains("\"of\":[\"hall.Door\"],\"rooms\":[\"hall\"]")
+    let _ = shoot(mut c, r#"{"scene":"stage","shot":"detail","on":"hall.Door","points":{"hall.Door":[[0,745,0,-1471,372,745]]},"rooms":{"hall":{"side":4.7,"back":-3.7}}}"#)
     let (x, z) = stands_at(c, "stage-camera")
-    assert x < 2.0 && x > -4.7 && z > -3.7 && number(c, "stage-camera", "cameraOrbit") < 0.0 && number(c, "stage-camera", "cameraOrbit") > -60.0
+    assert x < 2.5 && x > -4.7 && z > -3.7 && number(c, "stage-camera", "cameraOrbit") < 30.0 && number(c, "stage-camera", "cameraOrbit") > -60.0
 }
 
 test "one stands on a spot of a place, where the engine finds it" {

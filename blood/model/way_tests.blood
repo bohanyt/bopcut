@@ -1,0 +1,60 @@
+namespace model
+
+priv fn a_view(orbit: f64) -> View { View { x: 0.0, y: 0.0, z: 0.0, orbit, up: 3.0, distance: 3.0, lens: 40.0 } }
+
+priv const PICTURE: project.Size = project.Size { width: 1920.0, height: 1080.0 }
+
+test "through goes on a straight line, and a sweep round what it looks at" {
+    let (a, b) = (a_view(-70.0), View { x: 200.0, y: -100.0, z: 0.0, orbit: 60.0, up: 20.0, distance: 1.5, lens: 24.0 })
+    let (from, to) = (eye_from(a, UNIT, a.orbit, 1.0), eye_from(b, UNIT, b.orbit, 1.0))
+    for v in steps_of(a, b, "through", WAYS[0], PICTURE, 373.0) {
+        let eye = eye_from(v, UNIT, v.orbit, 1.0)
+        assert std.f64.abs(reach_of(from, eye) + reach_of(eye, to) - reach_of(from, to)) < 1.0
+    }
+    let round = steps_of(a, b, "sweep", WAYS[0], PICTURE, 373.0)
+    // Half of the time is half of the turn, and the distance goes by even steps to the eye.
+    assert std.f64.abs(round[6].orbit + 5.0) < 0.01 && std.f64.abs(round[6].distance - std.f64.sqrt(4.5)) < 0.01
+    assert round[1].orbit - round[0].orbit < round[6].orbit - round[5].orbit
+}
+
+test "a way that goes through somebody or out of the walls is seen" {
+    // Somebody stands where the camera comes by, no taller than a little under it.
+    let who = Body { id: "ben", x: 0.0, z: 3.0 * UNIT, top: -0.3 * UNIT, bottom: 373.0, wide: 200.0, deep: 200.0, turn: 0.0, person: true }
+    let plain = met_on(steps_of(a_view(-60.0), a_view(60.0), "sweep", WAYS[0], PICTURE, 373.0), [who.clone()], [], PICTURE)
+    assert plain.count > 0.0 && plain.what == "ben"
+    assert met_on(steps_of(a_view(-60.0), a_view(60.0), "sweep", WAYS[1], PICTURE, 373.0), [who], [], PICTURE).count == 0.0
+    // From side to side in front of an open place is free, round its back is not.
+    let hall = Hall { id: "hall", at: Point { x: 0.0, y: 373.0, z: 0.0 }, turn: 0.0, unit: UNIT, walls: Walls { side: 3.0, back: -1.0 } }
+    let steps = steps_of(a_view(-80.0), a_view(80.0), "sweep", WAYS[0], PICTURE, 373.0)
+    assert met_on(steps, [], [hall.clone()], PICTURE).count == 0.0
+    let back = met_on(steps_of(a_view(-80.0), a_view(80.0), "sweep", WAYS[5], PICTURE, 373.0), [], [hall], PICTURE)
+    assert back.count > 0.0 && back.what == "a wall"
+}
+
+/// The stage with its camera to the right of ann and a little behind her.
+priv fn start() -> project.Client {
+    let c = stage()
+    let _ = send(mut c, "camera", r#"{"scene":"stage","orbit":120}"#)
+    c
+}
+
+test "one camera goes round what is between two shots, or says what it goes through" {
+    let line = r#"{"scene":"stage","shot":"close","on":"ann","at":2,"via":"sweep","clear":[]"#
+    let c = start()
+    let asks = send(mut c, "shot", "${line}}")
+    assert asks.starts_with("{\"needs\":[\"ways\"],\"scene\":") && asks.contains("\"ways\":[[[") && cameras(c).len() == 1
+    let _ = send(mut c, "shot", "${line},\"ways\":[]}")
+    let plain = keys(c, "stage-camera", "params.cameraElevation")
+    // The first and the second way go through the car: the third is higher in its middle.
+    let d = start()
+    let third = r#"[[3,"car"],[1,"car"],[0,""],[0,""],[0,""],[0,""],[0,""]]"#
+    assert !send(mut d, "shot", "${line},\"ways\":${third}}").contains("notes")
+    assert std.text.split(keys(d, "stage-camera", "params.cameraElevation"), " ").len() == 13 && std.text.split(plain, " ").len() < 13
+    let e = start()
+    let all = r#"[[3,"car"],[2,"car"],[3,"car"],[3,"car"],[3,"car"],[3,"car"],[3,"car"]]"#
+    assert send(mut e, "shot", "${line},\"ways\":${all}}").contains("On its way there the camera goes through \\\"car\\\".")
+    // Straight on is meant to go through, so nothing is asked.
+    let f = start()
+    assert send(mut f, "shot", r#"{"scene":"stage","shot":"close","on":"ann","at":2,"via":"through","clear":[]}"#).starts_with("ok ")
+    assert send(mut f, "shot", "${line},\"ways\":[1]}").starts_with("\"ways\" is what the engine finds")
+}
