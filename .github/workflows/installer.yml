@@ -4,7 +4,7 @@ name: Installer
 on:
   pull_request:
     branches: [main]
-    paths: ["script/install.ps1", "script/uninstall.ps1", "script/bopcut.cmd", "script/tools.cmd", "script/start-local.cmd", ".github/workflows/installer.yml"]
+    paths: ["script/install.ps1", "script/uninstall.ps1", "script/bopcut.cmd", "script/tools.cmd", "script/start-local.cmd", "script/tray.ps1", ".github/workflows/installer.yml"]
   workflow_dispatch:
 
 permissions:
@@ -50,7 +50,10 @@ jobs:
           foreach ($program in "git\cmd\git.exe", "bun\bun.exe", "ffmpeg\bin\ffmpeg.exe", "yt-dlp\yt-dlp.exe") {
             if (-not (Test-Path "$place\tools\$program")) { throw "$program is missing" }
           }
-          foreach ($link in "bopcut", "bopcut (previous version)") { if (-not (Test-Path "$place\desktop\$link.lnk")) { throw "no shortcut $link" } }
+          foreach ($link in "bopcut", "bopcut (previous version)") {
+            if (-not (Test-Path "$place\desktop\$link.lnk")) { throw "no shortcut $link" }
+            if ((New-Object -ComObject WScript.Shell).CreateShortcut("$place\desktop\$link.lnk").WindowStyle -ne 7) { throw "$link does not start minimised" }
+          }
           if ((& "$place\tools\git\cmd\git.exe" -C "$place\bopcut" config bopcut.prebuilt) -ne "true") { throw "it would build its own editor" }
           $entry = Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\bopcut
           $entry | Format-List DisplayName, EstimatedSize, UninstallString
@@ -105,10 +108,16 @@ jobs:
           $place = Join-Path $env:RUNNER_TEMP "place"
           $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
           $env:BOPCUT_TOOLS = "$place\tools"
-          $log = "$place\start.log"
-          Start-Process "$place\bopcut\script\bopcut.cmd" -ArgumentList "--port=3111" -RedirectStandardOutput $log -RedirectStandardError "$log.errors" -WindowStyle Hidden
-          for ($i = 0; $i -lt 600 -and -not (Select-String -Quiet -Path $log -Pattern "Open http"); $i++) { Start-Sleep 1 }
-          Get-Content $log, "$log.errors"
+          # The launcher of this change, in the published copy that was installed.
+          Copy-Item script\bopcut.cmd, script\start-local.cmd, script\start-local.mjs, script\tray.ps1 "$place\bopcut\script"
+          $log = "$place\bopcut\.git\bopencut-local\bopcut.log"
+          function Start-Bopcut {
+            $starting = Start-Process "$place\bopcut\script\bopcut.cmd" -ArgumentList "--port=3111" -WindowStyle Minimized -PassThru
+            if (-not $starting.WaitForExit(60000)) { throw "the shortcut's window stays" }
+          }
+          Start-Bopcut
+          for ($i = 0; $i -lt 600 -and -not ((Test-Path $log) -and (Select-String -Quiet -Path $log -Pattern "Open http")); $i++) { Start-Sleep 1 }
+          Get-Content $log
           $page = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:3111/
           if ($page.StatusCode -ne 200) { throw "the editor does not answer" }
           "{0:n0} MB of files in all" -f ((Get-ChildItem $place -Recurse -File -Force | Measure-Object Length -Sum).Sum / 1MB)
@@ -132,6 +141,35 @@ jobs:
           & $tools bun apps/web/scripts/assets.ts list --projects $id
           if ($LASTEXITCODE) { throw "assets.ts failed" }
 
+          # The icon near the clock: one, also after a second start, back when something closes it, and gone with the launcher.
+          function Get-Part($program, $script) { @(Get-CimInstance Win32_Process -Filter "Name='$program'" | Where-Object { $_.CommandLine -like "*\place\bopcut\script\$script*" }) }
+          function Wait-For($what, $condition) {
+            for ($i = 0; $i -lt 60; $i++) { if (& $condition) { return }; Start-Sleep 1 }
+            Get-Content $log
+            throw $what
+          }
+          $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [Environment]::GetEnvironmentVariable("Path", "User")
+          Wait-For "no icon" { (Get-Part powershell.exe tray.ps1).Count -eq 1 }
+          $icon = (Get-Part powershell.exe tray.ps1)[0].ProcessId
+          Start-Bopcut
+          Start-Sleep 3
+          if ((Get-Part powershell.exe tray.ps1).ProcessId -ne $icon -or (Get-Part bun.exe start-local.mjs).Count -ne 1) { throw "a second start shows a second icon" }
+          Stop-Process -Id $icon -Force
+          Wait-For "the icon does not come back" { $now = Get-Part powershell.exe tray.ps1; $now.Count -eq 1 -and $now[0].ProcessId -ne $icon }
+          Start-Sleep 3
+          Stop-Process -Id (Get-Part bun.exe start-local.mjs)[0].ProcessId -Force
+          Wait-For "the icon stays without bopcut" { (Get-Part powershell.exe tray.ps1).Count -eq 0 }
+          Wait-For "the editor goes on without its launcher" { -not (Get-NetTCPConnection -LocalPort 3111 -State Listen -ErrorAction SilentlyContinue) }
+
+          # A computer that does not let the script run gets the window.
+          Set-Content "$place\bopcut\script\tray.ps1" "exit 1"
+          Start-Bopcut
+          Wait-For "no window instead of the icon" { @(Get-Part bun.exe start-local.mjs | Where-Object { $_.CommandLine -like "*--console*" }).Count -eq 1 }
+          Wait-For "the editor does not answer in the window" { Get-NetTCPConnection -LocalPort 3111 -State Listen -ErrorAction SilentlyContinue }
+          Get-Part cmd.exe bopcut.cmd | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          Get-Part bun.exe start-local.mjs | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          exit 0
+
       - name: Installing again keeps a copy with an editor as it is
         run: |
           $place = Join-Path $env:RUNNER_TEMP "place"
@@ -146,7 +184,17 @@ jobs:
           $place = Join-Path $env:RUNNER_TEMP "place"
           New-Item -ItemType Directory -Force "$place\documents", "$place\temp", "$place\bopcut\workspace\projects\kept" | Out-Null
           Set-Content "$place\bopcut\workspace\projects\kept\project.json" "{}"
+          # While it runs behind its icon.
+          $git = "$place\tools\git\cmd\git.exe"
+          & $git -C "$place\bopcut" reset --quiet --hard (Get-ChildItem "$place\bopcut\.git\bopencut-local\builds" -Directory | Select-Object -First 1).Name
+          Copy-Item script\bopcut.cmd, script\start-local.cmd, script\start-local.mjs, script\tray.ps1 "$place\bopcut\script"
+          $env:BOPCUT_TOOLS = "$place\tools"
+          Start-Process "$place\bopcut\script\bopcut.cmd" -ArgumentList "--no-update --port=3111" -WindowStyle Minimized
+          function Get-Icon { @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like "*\place\bopcut\script\tray.ps1*" }) }
+          for ($i = 0; $i -lt 60 -and -not ((Get-Icon).Count -and (Get-NetTCPConnection -LocalPort 3111 -State Listen -ErrorAction SilentlyContinue)); $i++) { Start-Sleep 1 }
+          if (-not (Get-Icon).Count) { throw "it does not run behind its icon" }
           & script\uninstall.ps1 -Dir "$place\bopcut" -ToolsDir "$place\tools" -ShortcutDirs "$place\desktop" -BunCache "$place\cache" -TempDirs "$place\temp" -KeepIn "$place\documents" -KeepProjects -Yes
           foreach ($left in "bopcut", "tools", "desktop\bopcut.lnk", "desktop\bopcut (previous version).lnk") { if (Test-Path "$place\$left") { throw "$left is still there" } }
+          if ((Get-Icon).Count -or (Get-NetTCPConnection -LocalPort 3111 -State Listen -ErrorAction SilentlyContinue)) { throw "bopcut still runs" }
           if (Test-Path HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\bopcut) { throw "still in the list of apps" }
           if (-not (Test-Path "$place\documents\bopcut-workspace\projects\kept\project.json")) { throw "the project was not kept" }

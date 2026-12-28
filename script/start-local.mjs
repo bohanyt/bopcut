@@ -41,7 +41,13 @@ const update = !args.includes("--no-update") && process.env.BOPENCUT_AUTO_UPDATE
 const updateNow = args.includes("--update-now");
 // Starts the version before this one, when an update turns out to be bad.
 const previously = args.includes("--previous");
-const open = args.includes("--open");
+// An icon near the clock instead of a window (Windows; elsewhere the same as --open). --console keeps the window.
+// BOPCUT_TRAY names another script to run for the icon, on any system, for a test.
+const tray = args.includes("--tray") && !args.includes("--console") && (process.platform === "win32" || Boolean(process.env.BOPCUT_TRAY));
+const open = args.includes("--open") || args.includes("--tray");
+/** This is the start behind the icon: it has no window, and what it says goes to the log. */
+const hidden = tray && process.env.BOPCUT_HIDDEN === "1";
+delete process.env.BOPCUT_HIDDEN;
 // Builds the checked out commit, writes it as one archive to this folder and stops (.github/workflows/editor-builds.yml).
 const packOption = args.find((argument) => argument.startsWith("--pack="));
 const childProcesses = new Set();
@@ -167,6 +173,144 @@ function child(command, args, options) {
 }
 
 const processPlatform = process.platform;
+
+/**
+ * Starts a program that goes on when this one ends. On Windows a program ends with the one that started it, except one
+ * that cmd's `start` started; /b keeps it in the same hidden console. `wait`: what is returned ends when the program does.
+ */
+function startFree(command, commandArgs, { wait = false, ...options }) {
+	if (processPlatform !== "win32") return spawn(command, commandArgs, { ...options, detached: true });
+	const line = [command, ...commandArgs].map((value) => `"${value}"`).join(" ");
+	return spawn("cmd.exe", ["/d", "/s", "/c", `"start "" /b ${wait ? "/wait " : ""}${line}"`], { ...options, windowsHide: true, windowsVerbatimArguments: true });
+}
+
+/** Resolves once a program that only hands something over has ended; throws when it could not. */
+const handedOver = (starting) => new Promise((resolve, reject) => {
+	starting.once("error", reject);
+	if (processPlatform !== "win32") starting.once("spawn", resolve);
+	starting.once("exit", (code) => code ? reject(new Error(`The start in the background failed (${code})`)) : resolve());
+});
+
+/** Starts this launcher again without a window (`hidden`), writing to the log. This one can then end, and its window with it. */
+async function startHidden(state) {
+	const log = await fs.open(path.join(state, "bopcut.log"), "a");
+	try {
+		await handedOver(startFree(process.execPath, [...runtimeFlags, fileURLToPath(import.meta.url), ...args], {
+			cwd: repo, env: { ...process.env, BOPCUT_HIDDEN: "1" }, stdio: ["ignore", log.fd, log.fd],
+		}));
+	} finally {
+		await log.close();
+	}
+}
+
+/** Starts bopcut in a window, as before there was an icon: this computer does not let the icon's script run, or the start failed before there was one. */
+async function startInWindow() {
+	if (processPlatform !== "win32") return;
+	const starter = path.join(repo, "script", "bopcut.cmd");
+	const flags = args.filter((argument) => argument !== "--tray").join(" ");
+	const starting = spawn("cmd.exe", ["/d", "/s", "/c", `"start "bopcut" cmd.exe /d /s /c ""${starter}" --console ${flags}""`], {
+		cwd: repo, stdio: "ignore", windowsHide: true, windowsVerbatimArguments: true,
+	});
+	await handedOver(starting);
+}
+
+/** The log is emptied once it is this long (bytes). */
+const logLimit = 1_000_000;
+async function trimLog(state) {
+	const file = path.join(state, "bopcut.log");
+	const size = (await fs.stat(file).catch(() => null))?.size ?? 0;
+	if (size > logLimit) await fs.truncate(file).catch(() => {});
+}
+
+/** The icon near the clock (script/tray.ps1), once there is one. */
+let icon = null;
+/** The icon's script did not run: bopcut stops and starts in a window. */
+let noIcon = false;
+/**
+ * Shows the icon. Closed by something else, it comes back, a few times; when it cannot, bopcut stops, since nobody could
+ * stop it any more. `shown` resolves once it is there (true) or will not be (false).
+ */
+function showIcon(state) {
+	const script = process.env.BOPCUT_TRAY;
+	const [command, commandArgs] = script
+		? [process.execPath, [...runtimeFlags, script]]
+		: [path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+			["-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", path.join(repo, "script", "tray.ps1")]];
+	let program, url, closed = false, starts = 0, tell;
+	const shown = new Promise((resolve) => { tell = resolve; });
+	let everShown = false;
+	const send = (message) => {
+		if (!closed && program.stdin.writable) program.stdin.write(`${JSON.stringify(message)}\n`);
+	};
+	const begin = () => {
+		starts++;
+		const mine = program = startFree(command, commandArgs, { wait: true, cwd: repo, stdio: ["pipe", "pipe", "inherit"] });
+		let over = false;
+		const lost = () => {
+			if (over) return;
+			over = true;
+			clearTimeout(late);
+			mine.stdin.end();
+			if (closed || interrupted) return tell(false);
+			if (everShown && starts < 4) return begin();
+			if (everShown) console.error("The icon near the clock could not be shown again, so bopcut stops.");
+			else {
+				console.error("The icon near the clock could not be shown. Starting in a window instead.");
+				noIcon = true;
+			}
+			stop();
+			tell(false);
+		};
+		const late = setTimeout(lost, 30_000);
+		for (const stream of [mine.stdin, mine.stdout]) stream.on("error", () => {});
+		mine.once("error", lost);
+		mine.once("exit", lost);
+		let text = "";
+		mine.stdout.on("data", (chunk) => {
+			const lines = (text + chunk).split(/\r?\n/);
+			text = lines.pop();
+			for (const line of lines) {
+				if (over) return;
+				if (line === "shown") {
+					clearTimeout(late);
+					everShown = true;
+					tell(true);
+				} else if (line === "open") void openEditor();
+				else if (line === "stop") stop();
+			}
+		});
+		send({
+			open: words("Open bopcut", "Buka bopcut"), log: words("Show log", "Lihat log"), stop: words("Stop bopcut", "Hentikan bopcut"), close: words("Close", "Tutup"),
+			wait: words("bopcut is starting. Your browser opens when it is ready.", "bopcut sedang disiapkan. Browser terbuka sendiri kalau sudah siap."),
+			launcher: process.pid, logFile: path.join(state, "bopcut.log"), starting: path.join(state, "starting"),
+			// The script opens the browser itself, unless another program is named for it (openEditor).
+			openHere: !process.env.BROWSER,
+		});
+		if (url) send({ url });
+	};
+	begin();
+	return {
+		shown,
+		say: (text) => send({ say: text }),
+		ready: () => {
+			url = `http://${host}:${port}/`;
+			send({ url });
+		},
+		/** Leaves the icon there with the reason, after this launcher has ended. */
+		fail: (text) => send({ failed: text }),
+		close: () => {
+			closed = true;
+			program.stdin.end();
+		},
+	};
+}
+
+/** Something the person has to know, also when no window shows it. */
+function warn(text) {
+	console.warn(text);
+	icon?.say(text);
+}
+
 function stopChild(child) {
 	if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
 	try {
@@ -282,7 +426,7 @@ function within(root, target) {
 async function keepPort(state, busy) {
 	await fs.writeFile(path.join(state, "port"), String(port)).catch((error) => console.warn(`Could not keep the port: ${error.message}`));
 	const url = `http://${host}:${port}/`;
-	console.log(words(`Another program uses port ${busy}, so bopcut opens at ${url} from now on. Agents set up with the old address need this one.`, `Port ${busy} dipakai program lain, jadi mulai sekarang bopcut terbuka di ${url}. Agen yang disetel dengan alamat lama butuh alamat ini.`));
+	warn(words(`Another program uses port ${busy}, so bopcut opens at ${url} from now on. Agents set up with the old address need this one.`, `Port ${busy} dipakai program lain, jadi mulai sekarang bopcut terbuka di ${url}. Agen yang disetel dengan alamat lama butuh alamat ini.`));
 }
 
 /** Whether a launcher still runs under this number. After a restart of the computer another program can have it. */
@@ -838,7 +982,7 @@ async function goBack(state) {
 		`Kembali ke versi sebelumnya, ${previous.slice(0, 12)}. bopcut tetap memakainya sampai ada versi yang lebih baru dari ${current.slice(0, 12)}.`,
 	));
 	if (newerProjects) {
-		console.warn(words(
+		warn(words(
 			"Projects you opened in the newer version may not open in this one. They are safe, and open again after the next update.",
 			"Proyek yang sudah dibuka di versi yang lebih baru mungkin tidak bisa dibuka di sini. Proyeknya aman, dan bisa dibuka lagi setelah pembaruan berikutnya.",
 		));
@@ -925,8 +1069,8 @@ async function openEditor() {
 }
 
 async function main() {
-	if (!Number.isInteger(port) || port < 1 || port > 65535 || args.some((arg) => arg !== "--no-update" && arg !== "--update-now" && arg !== "--previous" && arg !== "--open" && arg !== portOption && arg !== packOption)) {
-		throw new Error("Use start-local.mjs [--no-update | --update-now | --previous] [--open] [--port=NUMBER]");
+	if (!Number.isInteger(port) || port < 1 || port > 65535 || args.some((arg) => arg !== "--no-update" && arg !== "--update-now" && arg !== "--previous" && arg !== "--open" && arg !== "--tray" && arg !== "--console" && arg !== portOption && arg !== packOption)) {
+		throw new Error("Use start-local.mjs [--no-update | --update-now | --previous] [--open | --tray | --console] [--port=NUMBER]");
 	}
 	if (packOption) {
 		const state = path.join(await gitFolder(), "bopencut-local");
@@ -940,13 +1084,18 @@ async function main() {
 	await fs.mkdir(state, { recursive: true });
 	settings = readSettings();
 	const { running: already, busy } = await choosePort(state);
-	const closeFirst = () => new Error(words("bopcut is open. Close its window first, then start the previous version again.", "bopcut sedang terbuka. Tutup dulu jendelanya, lalu jalankan versi sebelumnya lagi."));
+	const closeFirst = () => new Error(words("bopcut is open. Stop it first: right-click its icon near the clock, or close its window. Then start the previous version again.", "bopcut sedang jalan. Hentikan dulu: klik kanan ikonnya di dekat jam, atau tutup jendelanya. Lalu jalankan versi sebelumnya lagi."));
 	if (already) {
 		if (previously) throw closeFirst();
 		await showRunning();
 		return 0;
 	}
-	if (open) {
+	if (tray && !hidden) {
+		await startHidden(state);
+		return 0;
+	}
+	if (hidden) console.log(`\n${new Date().toLocaleString("sv")} bopcut starts.`);
+	else if (open) {
 		console.log(words(
 			"bopcut is starting. Keep this window open while you edit, and close it to stop bopcut.\nA click inside this window pauses bopcut. If its title starts with Select, press Enter.\n",
 			"bopcut sedang dijalankan. Biarkan jendela ini terbuka selama mengedit, dan tutup untuk menghentikan bopcut.\nKlik di dalam jendela ini menjeda bopcut. Kalau judulnya diawali Select, tekan Enter.\n",
@@ -958,9 +1107,21 @@ async function main() {
 		return 0;
 	}
 	let running;
+	let slow;
 	try {
+		if (hidden) {
+			await trimLog(state);
+			setInterval(() => void trimLog(state), 600_000).unref();
+			icon = showIcon(state);
+		}
 		await completeMove(state);
 		const current = git(["rev-parse", "HEAD"]);
+		// A normal start needs no word: the browser opens. One that takes longer does.
+		if (icon && !await serverFile(path.join(state, "builds", current))) {
+			icon.say(words("bopcut is getting its editor ready, which takes a few minutes the first time. Your browser opens by itself.", "bopcut sedang menyiapkan editornya. Yang pertama butuh beberapa menit. Browser terbuka sendiri kalau sudah siap."));
+		} else if (icon) {
+			slow = setTimeout(() => icon.say(words("bopcut is still starting. Your browser opens by itself.", "bopcut masih disiapkan. Browser terbuka sendiri kalau sudah siap.")), 8000);
+		}
 		let next = current;
 		downloads = await readySource();
 		// With an editor here already, nobody waits for a download: it is for the next start.
@@ -992,7 +1153,7 @@ async function main() {
 					try {
 						if (git(["status", "--porcelain"]) || git(["rev-parse", "HEAD"]) !== current) throw new Error("the checkout changed during the build");
 						if (git(["diff", "--name-only", current, next, "--", migrations])) {
-							console.warn(words(
+							warn(words(
 								"This update saves projects in a newer way. Update bopcut on your other computers too, before you open these projects there.",
 								"Pembaruan ini menyimpan proyek dengan cara yang lebih baru. Perbarui juga bopcut di komputermu yang lain sebelum membuka proyek ini di sana.",
 							));
@@ -1029,12 +1190,25 @@ async function main() {
 		if (downloaded) compress(downloaded);
 		// Once the editor has opened, which needs the disk more.
 		if (downloads && !builtHere) setTimeout(() => void clearSource(state), clearAfter).unref();
-		if (open) void openEditor();
+		clearTimeout(slow);
+		if (icon) {
+			icon.ready();
+			// Without the icon this start ends, and the one in a window opens the browser.
+			void icon.shown.then(async (there) => {
+				if (!there || interrupted) return;
+				await openEditor();
+				const told = path.join(state, "icon-shown");
+				if (await exists(told)) return;
+				icon.say(words("bopcut is in your browser. Its icon is here near the clock, maybe behind the ^ arrow: click it to open bopcut again, right-click it to stop.", "bopcut ada di browser. Ikonnya di sini, di dekat jam, mungkin di balik panah ^: klik untuk membuka lagi, klik kanan untuk menghentikan."));
+				await fs.writeFile(told, "").catch(() => {});
+			});
+		} else if (open) void openEditor();
 		// Once the page is there: a slow computer first shows the editor.
 		if (later) setTimeout(() => void prepareUpdate(state), prepareAfter).unref();
 		return await running.done;
 	} finally {
 		ended = true;
+		clearTimeout(slow);
 		for (const left of childProcesses) stopChild(left);
 		await release();
 	}
@@ -1049,14 +1223,28 @@ process.once("SIGTERM", stop);
 // The terminal window was closed (macOS, Linux): the editor has its own process group and would go on without one,
 // and the next start would find it open and never look for an update.
 if (processPlatform !== "win32") process.once("SIGHUP", stop);
+/** Without a window, a start that failed is told by the icon, or by a window when there is no icon. */
+async function tellFailure(reason) {
+	if (!hidden) return;
+	if (!icon || !await icon.shown) return startInWindow();
+	icon.fail(previously ? reason : words(`${reason} Click here to see why. If starting it again does not help, run the installer again.`, `${reason} Klik di sini untuk melihat sebabnya. Kalau dijalankan lagi tidak membantu, jalankan pemasangnya lagi.`));
+}
 try {
 	const status = await main();
 	process.exitCode = interrupted ? 0 : status;
+	// The editor ended by itself while the icon was there.
+	if (icon && !interrupted) {
+		console.error(`The editor ended by itself (${status}).`);
+		await tellFailure(words("bopcut stopped by itself.", "bopcut berhenti sendiri."));
+	}
 } catch (error) {
 	const stopped = interrupted;
 	stop();
 	if (!stopped) console.error(error.message);
 	process.exitCode = stopped ? 0 : 1;
+	if (!stopped) await tellFailure(previously ? error.message : words("bopcut did not start.", "bopcut gagal dijalankan.")).catch((reason) => console.error(reason.message));
 }
+if (noIcon) await startInWindow().catch((reason) => console.error(reason.message));
+icon?.close();
 // The editor has ended. Something left open, such as an idle connection, must not keep this window open after it.
 setTimeout(() => process.exit(), 1000).unref();

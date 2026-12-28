@@ -18,7 +18,17 @@ Dengan cara mana pun, pemasang ini:
 - menaruh shortcut **bopcut** di desktop dan di menu Start.
 - menjalankan bopcut dan membukanya di browser.
 
-Semuanya unduhan sekitar 300 MB, sudah termasuk editornya, dan memakan sekitar 400 MB ruang disk. Sebelum mulai ia memeriksa ruang kosong (paling banyak sekitar 1,3 GB selama bekerja), mencocokkan setiap alat yang diunduh dengan checksum dari pembuatnya, dan berhenti dengan pesan kalau koneksi macet semenit, bukan menggantung. Jangan klik di dalam jendelanya selama ia bekerja: di Windows 10, klik menjedanya sampai kamu menekan Enter. Setelah itu cukup klik dua kali shortcut **bopcut**. Jendela yang terbuka adalah bopcut itu sendiri: biarkan terbuka selama mengedit, dan tutup untuk berhenti. bopcut memperbarui dirinya sendiri setiap dijalankan.
+Semuanya unduhan sekitar 300 MB, sudah termasuk editornya, dan memakan sekitar 400 MB ruang disk. Sebelum mulai ia memeriksa ruang kosong (paling banyak sekitar 1,3 GB selama bekerja), mencocokkan setiap alat yang diunduh dengan checksum dari pembuatnya, dan berhenti dengan pesan kalau koneksi macet semenit, bukan menggantung. Jangan klik di dalam jendelanya selama ia bekerja: di Windows 10, klik menjedanya sampai kamu menekan Enter. Setelah itu cukup klik dua kali shortcut **bopcut**. bopcut terbuka di browser dan memperbarui dirinya sendiri setiap dijalankan.
+
+### Ikon di dekat jam
+
+Selama bopcut jalan, ikonnya ada di kanan bawah, di dekat jam. Windows 11 sering menaruh ikon baru di balik panah **^**; seret keluar supaya selalu kelihatan (di pengaturan Windows namanya Windows PowerShell).
+- **Klik** untuk membuka bopcut lagi di browser. Klik dua kali shortcut-nya juga bisa.
+- **Klik kanan** untuk **Buka bopcut**, **Lihat log**, dan **Hentikan bopcut**.
+- Menutup tab browser tidak menghentikan bopcut, jadi AI bisa terus bekerja. Keluar dari akun Windows atau mematikan komputer menghentikannya.
+- Ada notifikasi kalau bopcut butuh waktu lebih lama untuk mulai, dan kalau gagal: klik untuk melihat sebabnya.
+
+Ikonnya adalah skrip pendek yang bisa kamu baca, [`tray.ps1`](../script/tray.ps1). Kalau komputermu tidak mengizinkan skrip seperti itu, bopcut membuka jendela: biarkan terbuka selama mengedit, dan tutup untuk berhenti. Mau jendela itu untuk melihat apa kata bopcut? Jalankan `script\bopcut.cmd --console`.
 
 Peluncuran pertama berhenti dengan error, misalnya "Editor build failed"? Jalankan pemasangnya sekali lagi: ia mengambil versi terbaru yang sudah jadi, dan pengaturanmu dipertahankan.
 
@@ -31,7 +41,7 @@ irm https://raw.githubusercontent.com/bohanyt/bopcut/main/script/uninstall.ps1 |
 ```
 
 Pencopot ini:
-- menghentikan bopcut yang masih berjalan;
+- menghentikan bopcut yang masih berjalan, beserta ikonnya;
 - menghapus folder `bopcut`, alat hasil unduhan di `%LOCALAPPDATA%\bopcut`, shortcut-nya, barisnya di Settings > Apps, berkas sementaranya, dan cache unduhan Bun kalau Bun diunduh oleh bopcut;
 - menunjukkan dulu apa saja yang akan dihapus dan dihentikan, berapa besarnya dan berapa proyekmu, lalu menunggu jawabanmu. Proyekmu disimpan kecuali kamu memilih ikut dihapus: dipindah ke `Documents\bopcut-workspace` (ke folder penggunamu kalau Documents disalin OneDrive ke awan, atau ke sebelah folder `bopcut` kalau Documents ada di drive lain).
 
@@ -67,7 +77,7 @@ Peluncur (`start-local`) memperbarui editor sendiri:
 - Matikan dengan `--no-update` atau `BOPENCUT_AUTO_UPDATE=0`.
 - Server editor jalan dengan Node 20.9 atau lebih baru kalau ada di PATH, karena di Windows Bun tidak bisa memuat halamannya. Tanpa Node, atau kalau server gagal jalan dengan Node, Bun yang menjalankannya. `BOPENCUT_SERVER_RUNTIME=bun` tetap memakai Bun; isi di environment shell, bukan di file `.env`.
 - Pilih port lain dengan `--port=3100`.
-- Tambahkan `--open` supaya editor langsung terbuka di browser begitu jalan. Di Windows, `script\bopcut.cmd` melakukan ini, dan itulah yang dijalankan shortcut-nya.
+- Tambahkan `--open` supaya editor langsung terbuka di browser begitu jalan. Di Windows, `--tray` melakukan hal yang sama tanpa jendela: ada ikon di dekat jam, dan pesannya ditulis ke `.git\bopencut-local\bopcut.log`. Itulah yang dilakukan `script\bopcut.cmd` dan shortcut-nya; `--console` tetap memakai jendela.
 - Peluncur menjalankan satu editor per checkout, dan menyimpan build saat ini serta build sebelumnya yang berhasil dijalankan.
 - Salinan yang membangun editornya sendiri butuh sekitar 1,7 GB di `.git/bopencut-local` (sekitar 1,4 GB dependensi dan 110 MB build), dan beberapa menit untuk peluncuran pertama. Begitu salinan itu beralih mengunduh editornya, dependensi tadi dihapus sendiri, semenit setelah editor terbuka.
 - Hasil pembaruan dicatat di `.bopencut-updates.jsonl` di samping folder data.

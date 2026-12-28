@@ -284,8 +284,8 @@ $remove = {
 		$KeepIn = Split-Path $Dir -Parent
 	}
 
-	# What runs from bopcut: programs from its tools, its window, server and tools working in its folder,
-	# and its hidden browser, whose profile is in its folder. Other programs that only have a file of it
+	# What runs from bopcut: programs from its tools, its window, its icon near the clock, server and tools working
+	# in its folder, and its hidden browser, whose profile is in its folder. Other programs that only have a file of it
 	# open (an editor, the user's own browser) are left alone.
 	$roots = @(@($(if ($hasDir) { $Dir })) + $tools | Where-Object { $_ })
 	$names = @("cmd.exe", "node.exe", "bun.exe", "git.exe", "ffmpeg.exe", "ffprobe.exe", "yt-dlp.exe")
@@ -301,6 +301,7 @@ $remove = {
 				($process.ExecutablePath -and (Test-Inside $process.ExecutablePath $_)) -or
 				($process.CommandLine -and (
 					($names -contains $name -and [regex]::IsMatch($process.CommandLine, $folder, "IgnoreCase")) -or
+					($name -eq "powershell.exe" -and [regex]::IsMatch($process.CommandLine, [regex]::Escape((Join-Path $_ "script\tray.ps1")), "IgnoreCase")) -or
 					($browsers -contains $name -and [regex]::IsMatch($process.CommandLine, '--user-data-dir="?' + $folder, "IgnoreCase"))))
 			})
 		})
@@ -370,8 +371,14 @@ $remove = {
 	$running = @(Get-Running | Where-Object { $now = $_; $shown | Where-Object { $_.ProcessId -eq $now.ProcessId -and $_.CreationDate -eq $now.CreationDate } })
 	if ($running.Count) {
 		Write-Host $words.stopping
-		foreach ($process in $running) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
+		# The launcher first: it would bring back an icon that was closed before it. The icon then goes by itself.
+		$launchers = @($running | Where-Object { $_.CommandLine -like "*start-local.mjs*" })
+		$icons = @($running | Where-Object { $_.Name -eq "powershell.exe" })
+		foreach ($process in $launchers + @($running | Where-Object { $launchers -notcontains $_ -and $icons -notcontains $_ })) {
+			Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+		}
 		Start-Sleep -Seconds 2
+		foreach ($process in Get-Running | Where-Object { @($icons | ForEach-Object { $_.ProcessId }) -contains $_.ProcessId }) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
 	}
 	# Out of the folders before they go, for this script and for the programs it starts.
 	Set-Location $env:USERPROFILE

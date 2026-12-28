@@ -52,8 +52,8 @@ param(
 			skipped = "  Dilewati."
 			done = "bopcut sudah terpasang."
 			startWith = "Jalankan dengan shortcut bopcut, atau dengan {0}."
-			starting = "bopcut dijalankan di jendela baru. Yang pertama mengunduh editornya dulu, sekitar 35 MB."
-			keepOpen = "Browser terbuka sendiri kalau sudah siap. Biarkan jendela itu terbuka selama mengedit; tutup untuk berhenti."
+			starting = "bopcut sedang dijalankan. Yang pertama mengunduh editornya dulu, sekitar 35 MB."
+			icon = "Browser terbuka sendiri kalau sudah siap. Ikon bopcut ada di dekat jam, mungkin di balik panah ^: klik untuk membuka, klik kanan untuk menghentikan."
 		}
 	} else {
 		@{
@@ -81,8 +81,8 @@ param(
 			skipped = "  Skipped."
 			done = "bopcut is set up."
 			startWith = "Start it with the bopcut shortcut, or with {0}."
-			starting = "bopcut is starting in a new window. The first start downloads the editor, about 35 MB."
-			keepOpen = "Your browser opens when it is ready. Keep that window open while you edit, and close it to stop."
+			starting = "bopcut is starting. The first start downloads the editor, about 35 MB."
+			icon = "Your browser opens when it is ready. The bopcut icon is near the clock, maybe behind the ^ arrow: click it to open bopcut, right-click it to stop."
 		}
 	}
 
@@ -461,6 +461,8 @@ param(
 			$link.Arguments = $item[1]
 			$link.WorkingDirectory = $Dir
 			$link.Description = "bopcut"
+			# Minimised: script\bopcut.cmd is done in a moment and leaves the icon near the clock.
+			$link.WindowStyle = 7
 			$icon = Join-Path $Dir "apps\web\public\favicon.ico"
 			if (Test-Path $icon) { $link.IconLocation = $icon }
 			$link.Save()
@@ -491,9 +493,9 @@ param(
 		Write-Host ($words.startWith -f $starter)
 	} else {
 		Write-Host $words.starting
-		Write-Host $words.keepOpen
+		Write-Host $words.icon
 		$env:BOPCUT_TOOLS = $ToolsDir
-		Start-Process -FilePath $starter -WorkingDirectory $Dir
+		Start-Process -FilePath $starter -WorkingDirectory $Dir -WindowStyle Minimized
 	}
 	Write-Host ""
 } $Dir $ToolsDir $Repo $ShortcutDirs $NoExtras $NoShortcut $NoStart
