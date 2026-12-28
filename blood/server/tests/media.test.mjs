@@ -220,6 +220,14 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 	assert.equal(await one(agents, { do: "place", media: "take-1", duration: 10, from: 5, id: "take", fill: true }), "1 place: ok clip=take");
 	assert.match((await agents.tool("read")).text, /take video 0-10 of take-1 from 5 scale 3\.16 fills the frame/);
 	assert.equal((await agents.tool("check")).text, "Nothing is wrong.");
+	// A film that begins with nothing to see, and a hole that a picture above it covers.
+	await one(agents, { do: "place", media: "take-1", duration: 4, start: 2, id: "above", fill: true });
+	assert.match(await one(agents, { do: "delete", clip: "take" }), /ok/);
+	const checked = await agents.tool("check");
+	assert.match(checked.text, /Worth a look before an export:\nNothing shows from 0 to 2 s/);
+	assert.ok(checked.findings >= 1 && !checked.text.includes("main track"), checked.text);
+	for (let i = 0; i < 2; i += 1) await one(agents, { do: "undo" });
+	assert.equal((await agents.tool("check")).text, "Nothing is wrong.");
 	assert.match(await one(agents, { do: "place", media: "take-1", duration: 100, id: "long" }), /^1 place: The file is 62\.5 s long/);
 	// Its name does as well as its id, with or without a folder.
 	for (const media of ["take 1.mp4", "Take 1.MP4", `${at.footage}/take 1.mp4`]) {

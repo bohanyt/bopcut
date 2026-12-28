@@ -612,11 +612,30 @@ export class Agents {
 			const answer = seat.message(`agent.${what}`, given.fields);
 			if (!answer.ok) return no(plainly(answer.why));
 			const said = answer.text ? decoder.decode(answer.text) : "";
-			// What `read` shows are the person's own words.
-			const lines = what === "check" ? plainly(said) : said;
-			if (what === "check") return { ok: true, project: id, ...answer.got, text: lines || "Nothing is wrong." };
-			return { ok: true, project: id, ...answer.got, text: `project ${id}\n${this.#habits(place, id)}${lines}` };
+			if (what === "check") {
+				const { got, text } = this.#checked(seat, id, { got: answer.got, text: plainly(said) }, args.scene);
+				return { ok: true, project: id, ...got, text: text || "Nothing is wrong." };
+			}
+			return { ok: true, project: id, ...answer.got, text: `project ${id}\n${this.#habits(place, id)}${said}` };
 		});
+	}
+
+	/**
+	 * What `check` says: what is wrong with the timeline, and what `export.check` finds worth a look, or an agent that
+	 * never heard of that one would call a film done that begins with an empty picture. That one knows better which holes
+	 * are seen: what `check` says of the main track alone is left out.
+	 */
+	#checked(seat, project, { got, text }, scene) {
+		const look = this.#send(seat, project, { do: "export.check", ...(scene !== undefined && { scene }) }, false);
+		if (!look.ok) return { got, text };
+		const wrong = (text ?? "").split("\n").filter((line) => line && !/^The main track (starts at|is empty)/.test(line));
+		const bare = wrong.map((line) => /^The clip "(.+)" leaves a part of the frame empty/.exec(line)?.[1]).filter(Boolean);
+		// Nor is a clip with bars told twice.
+		const also = look.got.findings ? look.text.split("\n").filter((line) => !(/ of the tall frame at .* is empty\./.test(line) && bare.some((clip) => line.includes(`"clip":"${clip}"`)))) : [];
+		return {
+			got: { ...got, problems: wrong.length, ...(also.length && { findings: also.length }) },
+			text: [...wrong, ...(also.length ? ["Worth a look before an export:", ...also] : [])].join("\n"),
+		};
 	}
 
 	async #do(args, who) {
@@ -1978,6 +1997,10 @@ export class Agents {
 			}
 			const told = answer.text && decoder.decode(answer.text);
 			const text = [/^(agent|export)\.check$/.test(full) ? plainly(told) : told, ...(op[NOTES] ?? []), ...given.notes].filter(Boolean).join("\n");
+			if (full === "agent.check") {
+				const { got: found, text: lines } = this.#checked(seat, project, { got, text }, fields.scene);
+				return { ok: true, do: name, seq: answer.seq, got: found, ...(lines && { text: lines }) };
+			}
 			return { ok: true, do: name, seq: answer.seq, got, ...(text && { text }), ...(waits && { [KEEPING]: waits }) };
 		}
 		if (answer.kind === "call" && answer.same) return no(`There is no operation "${name}". ${known()}`, { do: name });

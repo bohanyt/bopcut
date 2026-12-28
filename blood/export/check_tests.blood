@@ -23,6 +23,8 @@ test "a file that is here as a small copy is named once" {
     assert found(p, r#"{"media":[{"id":"m-a","light":true},{"id":"m-b","missing":true}]}"#) == "offline 4-6 b, light 0-2 a"
     assert told(p, r#"{"media":[{"id":"m-a","name":"Trip","light":true}]}"#) == "The file \"Trip\" is only here as a small copy: 2 clips play it, the first is \"a\" at 0 s. Fetch the whole file first, or it comes out soft."
     assert found(p, r#"{"media":[{"id":"m-a","light":true,"missing":true}]}"#) == "offline 0-2 a"
+    // One that nobody ever brought has no name: its id says which it is.
+    assert told(p, r#"{"media":[{"id":"m-a","missing":true}]}"#).starts_with("The file \"m-a\" is missing: ")
 }
 
 test "what is wrong inside a compound clip names the compound clip" {

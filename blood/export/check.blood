@@ -125,11 +125,12 @@ priv fn find_media(look: Look, mut out: Vec<Finding>) {
                 first = .Some((x.start, end, outer_of(x)))
             }
             let .Some(at) = first else { continue }
+            let name = if f.name.is_empty() { f.id.clone() } else { f.name.clone() }
             let clips = if count == 1 { "the clip \"${at.2}\" plays it" } else { "${count} clips play it, the first is \"${at.2}\"" }
             let say = if missing {
-                "The file \"${f.name}\" is missing: ${clips} at ${sec(at.0)} s. Bring the file back, or take its clips away with agent.delete."
+                "The file \"${name}\" is missing: ${clips} at ${sec(at.0)} s. Bring the file back, or take its clips away with agent.delete."
             } else {
-                "The file \"${f.name}\" is only here as a small copy: ${clips} at ${sec(at.0)} s. Fetch the whole file first, or it comes out soft."
+                "The file \"${name}\" is only here as a small copy: ${clips} at ${sec(at.0)} s. Fetch the whole file first, or it comes out soft."
             }
             out.push(Finding { kind: if missing { "offline" } else { "light" }, from: at.0, to: at.1, clip: at.2.clone(), say })
         }

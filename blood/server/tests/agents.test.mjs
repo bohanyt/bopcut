@@ -31,6 +31,8 @@ async function start(t, options = {}) {
 }
 
 const TAKE = { do: "place", media: "recording", duration: 20, from: 95, length: 3600, id: "take" };
+/** What `check` says of it: nobody brought the file. */
+const unbrought = (clips) => `Worth a look before an export:\nThe file "recording" is missing: ${clips} at 0 s. Bring the file back, or take its clips away with delete.`;
 
 test("the guides: every operation has a topic, every sample line is an operation, and all are short", () => {
 	const guides = loadGuides();
@@ -177,7 +179,7 @@ test("an agent's four calls: a project, a list that stops at its first refusal, 
 		"project my-short\nscene s: 1080 x 1920, 20 s, gaps on main close\ntrack main (main), clips: take video 0-3 of recording from 95 | a1 video 3-20 of recording from 98",
 	);
 	got = await agents.tool("check", { project: "my-short" });
-	assert.deepEqual({ ok: got.ok, problems: got.problems, text: got.text }, { ok: true, problems: 0, text: "Nothing is wrong." });
+	assert.deepEqual({ ok: got.ok, problems: got.problems, text: got.text }, { ok: true, problems: 0, text: unbrought('2 clips play it, the first is "take"') });
 
 	// What a small model sends instead of the plain form.
 	got = await agents.tool("do", { do: "volume", clip: "take", db: "-6" });
@@ -439,16 +441,17 @@ test("the four calls over HTTP, for this computer only and for no other site", T
 	// Operations posted to the first address are done, not answered with the guide.
 	got = await post(at, { ops: [{ do: "new", name: "Web" }, { ...TAKE, duration: 8 }] });
 	assert.deepEqual({ status: got.status, ok: got.json.ok, project: got.json.project, done: got.json.done }, { status: 200, ok: true, project: "web", done: 2 });
+	const checked = `1 check: ok problems=0 duration=8 findings=1\n${unbrought('the clip "take" plays it')}`;
 	got = await post(at, [{ do: "check" }]);
-	assert.equal(got.json.text, "1 check: ok problems=0 duration=8");
+	assert.equal(got.json.text, checked);
 	got = await post(`${at}/do`, { ops: [{ do: "check" }] });
-	assert.equal(got.json.text, "1 check: ok problems=0 duration=8");
+	assert.equal(got.json.text, checked);
 	got = await ask(`${at}/read`);
 	assert.equal(got.json.text, "project web\nscene s: 1920 x 1080, 8 s, gaps on main close\ntrack main (main), clips: take video 0-8 of recording from 95");
 	got = await post(`${at}/read`, { project: "web", scene: "s" });
 	assert.equal(got.json.clips, 1);
 	got = await ask(`${at}/check?project=web`);
-	assert.equal(got.json.text, "Nothing is wrong.");
+	assert.equal(got.json.text, unbrought('the clip "take" plays it'));
 	// A bare list, from a program with a name of its own: it has its own undo.
 	got = await post(`${at}/do?agent=other`, [{ do: "place", text: "Hi", duration: 1, id: "hi" }]);
 	assert.equal(got.json.text, "1 place: ok clip=hi");
@@ -525,7 +528,7 @@ test("the protocol over HTTP: four tools, each program an agent of its own", TIM
 	got = await post(at, call(7, "read", {}), first);
 	assert.match(got.json.result.content[0].text, /^project chat\nscene s: 1080 x 1080, 20 s/);
 	got = await post(at, call(8, "check", {}), first);
-	assert.equal(got.json.result.content[0].text, "Nothing is wrong.");
+	assert.equal(got.json.result.content[0].text, unbrought('2 clips play it, the first is "take"'));
 
 	// Another program: its undo is not the first one's.
 	got = await post(at, { ...hello, params: { ...hello.params, protocolVersion: "1999-01-01" } });
@@ -651,7 +654,7 @@ test("the protocol over a process's input and output, with the projects in that 
 	assert.match(got.content[0].text, /^project my-short\nscene s: 1080 x 1920, 17\.5 s, gaps on main close\n/);
 	assert.match(got.content[0].text, /hook text 0-2 "WAIT FOR IT"/);
 	got = await chat.tool("check");
-	assert.deepEqual(got, { content: [{ type: "text", text: "Nothing is wrong." }], isError: false });
+	assert.ok(got.content[0].text.startsWith(unbrought('2 clips play it, the first is "take"')) && !got.isError, got.content[0].text);
 	// A line that is no message is told, and the next one is answered.
 	chat.write("this is no JSON\n");
 	const bad = JSON.parse(await chat.line((line) => line.includes("-32700")));

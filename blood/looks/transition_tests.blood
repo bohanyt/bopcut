@@ -175,6 +175,19 @@ test "every cut at once is one step, and a cut that can't have one is left out" 
     assert c.project.scenes[0].clips_where({ k => k.links.transition_of.is_some() }).is_empty()
 }
 
+test "where the main track has no cut, those of the lowest pictures above it are meant" {
+    let p = film()
+    let raised = p.scenes[0].tracks.main.clone()
+    raised.id = "photos"
+    raised.kind = .Video
+    p.scenes[0].tracks.main.clips = []
+    p.scenes[0].tracks.overlay.push(move raised)
+    let c = project.Client.alone(p)
+    assert send(mut c, "transition", r#"{"all":true,"kind":"crossfade","seconds":0.3}"#).starts_with(r#"ok {"clips":["two",""#)
+    // One that is asked for by its name is that one.
+    assert send(mut c, "transition", r#"{"all":true,"track":"main","kind":"crossfade"}"#).contains("has no cut")
+}
+
 test "texts that touch have transitions on a track of their own" {
     let c = project.Client.alone(film())
     assert send(mut c, "transition", r#"{"track":"texts","all":true,"kind":"crossfade"}"#).starts_with(r#"ok {"clip":"you","kind":"crossfade""#)
