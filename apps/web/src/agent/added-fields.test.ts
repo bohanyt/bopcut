@@ -21,7 +21,7 @@ const add = (element: Record<string, unknown>, name = "Shapes") => run({ op: "ad
 test("a field an added clip does not read fails the op and says where it goes", () => {
 	const placed = add(shape({ position: [300, 0] }));
 	expect(placed.ok).toBe(false);
-	expect(placed.error).toContain('unknown field position (position: its place goes in params, in pixels from the middle of the frame: "transform.positionX" and "transform.positionY"; or in place: {on: a clip, point: {x, y}, width}, in fractions) (dot)');
+	expect(placed.error).toContain('unknown field position (position: its place goes in params, in pixels from the middle of the frame: "transform.positionX" and "transform.positionY"; or in place: {on: a clip, point: {x, y}, width}, in fractions, or {fill: true} to cover the frame) (dot)');
 	expect(add(shape({ opacity: 0.5, agentId: "x" })).error).toContain('unknown fields opacity, agentId (opacity goes in params: {"opacity": …}; agentId: the name you find it by is agent_id) (dot)');
 	// Nothing near: what an element takes.
 	expect(add(shape({ sparkle: 1 })).error).toContain("unknown field sparkle; an element takes agent_id, name, start, duration,");

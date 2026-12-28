@@ -67,11 +67,11 @@ Part of the [bopcut agent guide](../../AGENT.md): every draft op in a few lines 
 
 ### put-on: a cut-out head, a hat or a label on a spot of a photo
 
-1. look_at_media {files: [photo, head], grid: true}. Read off the lines, in fractions: the spot on the photo (the middle of the face), and which point of the head goes there. Hard to see? One file, with area.
-2. submit_draft: [{"op":"add","track":{"name":"Main"},"element":{"agent_id":"photo","name":"Photo","asset":{"path":"photo.jpg","type":"image","name":"Photo"},"start":0,"duration":4}},{"op":"add","track":{"name":"Head","type":"video","index":0},"element":{"agent_id":"head","name":"Head","asset":{"path":"head.png","type":"image","name":"Head"},"start":0,"duration":4,"place":{"on":"photo","point":{"x":0.68,"y":0.38},"its":{"x":0.52,"y":0.55},"width":0.3}}}]
-3. width: how wide the whole head file gets, 1 = the photo. Face 0.2 wide, head fills 0.75 of its file (drawn[2]): 0.2 / 0.75 = 0.27.
-4. placed in the answer: where it is. It follows the photo: move or zoom only that. Other spot: set with place.
-5. What moves inside a video: op follow-point.
+1. look_at_media {files: [photo, head], grid: true}: read both eyes off each, in fractions.
+2. submit_draft: [{"op":"add","track":{"name":"Main"},"element":{"agent_id":"photo","name":"Photo","asset":{"path":"photo.jpg"},"start":0,"duration":6,"place":{"fill":true,"point":[0.68,0.38]}}},{"op":"add","track":{"name":"Head"},"element":{"agent_id":"head","name":"Head","asset":{"path":"head.png"},"start":2,"duration":4,"place":{"on":"photo","point":[[0.65,0.35],[0.72,0.35]],"its":[[0.42,0.5],[0.62,0.5]]},"animate":{"in":"pop"}}},{"op":"add","track":{"name":"Zoom"},"element":{"name":"Zoom","effect":"zoom","effectParams":{"amount":120,"centerY":38,"ease":6},"start":0,"duration":6}}]
+3. fill: no bars. One spot only (a hat)? One point, one its, width: 0.3 of the photo.
+4. Zoom grows both, towards placed x, y times 100. Words: a text track, place {point: [0.5, 0.17]}, not on the head; higher is under the phone's buttons.
+5. Inside a video: op follow-point.
 
 ### music: music under a voice
 
@@ -109,7 +109,7 @@ Part of the [bopcut agent guide](../../AGENT.md): every draft op in a few lines 
 
 Puts a new clip on a track: a file, a text, a shape or an icon. The track is made when there is none with that name. It must not overlap another clip there. A hook or title: the op template looks designed, plain text does not.
 
-- Fields: track {name, type? video|audio|text|graphic|effect, index? (0 = on top)}; element {agent_id, name, start or when (the words said then), duration, trimStart?, and one of asset {path, type, name} | mediaId | text | icon {name: cat, money, …: a colour emoji} | graphic {definitionId} | effect, sourceAudio? (a video's own sound), params?, keyframes?, place? {on, point {x, y}, its?, width?} (on a spot of another clip: job put-on), animate?, effects?, speed?}. See topic element.
+- Fields: track {name, type? video|audio|text|graphic|effect, index? (0 = on top)}; element {agent_id, name, start or when (the words said then), duration, trimStart?, and one of asset {path, type, name} | mediaId | text | icon {name: cat, money, …: a colour emoji} | graphic {definitionId} | effect, sourceAudio? (a video's own sound), params?, keyframes?, place? {on, point {x, y}, its?, width?} (on a spot of another clip) or {fill: true} (no bars): job put-on, animate?, effects?, speed?}. See topic element.
 - More: [workspace](workspace.md)
 
 ```json
@@ -120,7 +120,7 @@ Puts a new clip on a track: a file, a text, a shape or an icon. The track is mad
 
 Changes a clip: place, length, settings, keyframes, speed, effects, masks or name. Only the fields you send change.
 
-- Fields: match {agentId} or {id}: the clip, or {track: Captions}: every clip on that track; start?, duration?, trimStart?, name?, params? {content, fontSize, color, opacity, volume (dB), transform.positionX/Y (pixels from the centre), transform.scaleX/Y (below 0 mirrors), …}, keyframes? [{path, time, value, easing?}] (topic keyframes), speed?, effects?, masks?, rules?, attachTo?, place? {on: another clip, point {x, y}, its?, width?} (job put-on), cut? "words" (never through a word), sourceAudio? (a video's own sound).
+- Fields: match {agentId} or {id}: the clip, or {track: Captions}: every clip on that track; start?, duration?, trimStart?, name?, params? {content, fontSize, color, opacity, volume (dB), transform.positionX/Y (pixels from the centre), transform.scaleX/Y (below 0 mirrors), …}, keyframes? [{path, time, value, easing?}] (topic keyframes), speed?, effects?, masks?, rules?, attachTo?, place? {on: another clip, point {x, y}, its?, width?} or {fill: true} (job put-on), cut? "words" (never through a word), sourceAudio? (a video's own sound).
 - More: [drafts](drafts.md)
 
 ```json
