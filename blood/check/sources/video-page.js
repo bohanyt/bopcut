@@ -163,4 +163,30 @@ report.side = ({ name }) =>
 		})(),
 	);
 
+/** Six colours of a file from left to right, as `Videos` gives them and as the browser's own player shows them. */
+report.colours = ({ name }) =>
+	limited(
+		(async () => {
+			const six = (image) => {
+				const { width, data } = row({ image }, 0.5);
+				return Array.from({ length: 6 }, (_, i) => [...data.subarray(Math.floor(((i + 0.5) / 6) * width) * 4, Math.floor(((i + 0.5) / 6) * width) * 4 + 3)]);
+			};
+			const videos = new Videos({ address, exact: true });
+			const [source] = await exactly(videos, [["a", name, 0.5]]);
+			const ours = six(source.image);
+			const space = { kind: source.image.constructor.name, ...source.image.colorSpace?.toJSON?.() };
+			videos.close();
+			const player = Object.assign(document.createElement("video"), { src: address("media", name), muted: true, preload: "auto" });
+			await new Promise((done, fail) => {
+				player.onloadeddata = done;
+				player.onerror = () => fail(Error("the player cannot show it"));
+			});
+			player.currentTime = 0.5;
+			await new Promise((done) => (player.onseeked = done));
+			const theirs = six(player);
+			player.removeAttribute("src");
+			return { ours, theirs, space };
+		})(),
+	);
+
 report.ready = true;

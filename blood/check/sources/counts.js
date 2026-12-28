@@ -67,10 +67,11 @@ window.createImageBitmap = async (...args) => add("bitmaps", await bitmap(...arg
 const Clock = window.AudioContext;
 window.AudioContext = new Proxy(Clock, { construct: (what, args) => add("clocks", new what(...args)) });
 
-/** What is held now: how many of each, and the megabytes of the textures. */
+/** What is held now: how many of each, and the megabytes of the textures and of the frames (three bytes for two points). */
 export function held() {
 	const out = { textures: live.textures.size, textureMB: Math.round([...live.textures.values()].reduce((sum, n) => sum + n, 0) / 1e5) / 10, buffers: live.buffers.size };
 	for (const kind of Object.keys(kinds)) out[kind] = pruned(kind);
+	out.frameMB = Math.round([...kinds.frames.list].reduce((sum, { codedWidth, codedHeight }) => sum + codedWidth * codedHeight * 1.5, 0) / 1e5) / 10;
 	return out;
 }
 
