@@ -12,7 +12,7 @@ fn Editor.details_parts(s: Editor) -> Vec<Part> {
     if s.picked_note() is .Some(n) {
         let id = s.noted.clone() ?? return out
         out.push(text_part("label", "Note", "quiet"))
-        out.push(Part { kind: "field", key: "note $id", label: "Note text", side: s.text_of(id, n.text ?? ""), on: true })
+        out.push(Part { kind: "field", key: "note $id", label: "Note text", side: s.text_of(id, n.text ?? "").clone(), on: true })
         out.push(press_part("done", if n.resolved { "Open again" } else { "Done" }, true))
         out.push(text_part("at", clock_text(n.time.ticks), "quiet"))
         out.push(text_part("note", s.note, "plain"))
@@ -23,7 +23,7 @@ fn Editor.details_parts(s: Editor) -> Vec<Part> {
         return out
     }
     out.push(text_part("label", kind_name(c.content), "quiet"))
-    out.push(Part { kind: "field", key: "name ${c.id}", label: "Clip name", side: s.text_of(c.id, c.name), on: true })
+    out.push(Part { kind: "field", key: "name ${c.id}", label: "Clip name", side: s.text_of(c.id, c.name).clone(), on: true })
     if c.content is .Compound { .. } { out.push(press_part("open", "Open", true)) }
     let speed = if c.retime.is_some() { ", ${speed_name(c)}" } else { "" }
     out.push(text_part("span", "${clock_text(c.start.ticks)} to ${clock_text(c.end().ticks)}$speed", "quiet"))
