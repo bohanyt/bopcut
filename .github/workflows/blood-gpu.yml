@@ -6,7 +6,8 @@ name: Blood drawing
 on:
   workflow_dispatch:
   push:
-    branches: [gpu-drawer]
+    branches: [gpu-drawer, blood]
+    paths: ['blood/web/gpu/**', 'blood/web/player/**', 'blood/web/frame/**', 'blood/check/gpu/**', 'blood/check/player/**', '.github/workflows/blood-gpu.yml']
 
 permissions:
   contents: read
