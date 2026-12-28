@@ -1,0 +1,214 @@
+/// The part of a transition: a copy of the clip before the cut that goes on over the clip after it, or a flash over
+/// both. `picture` draws it, and `timeline` keeps it in place when the clips change.
+namespace looks
+
+priv const PARTS_TRACK: str = "Transition parts"
+priv const FLASH_TRACK: str = "Transition flashes"
+
+/// A transition as it is wanted. What isn't said is `.None`.
+priv struct Wish {
+    kind: str
+    seconds: f64 = 0.5
+    ease: animation.Ease = .Line
+    /// The settings of a stylised kind, and the colour of a dip, by their names in a message.
+    settings: project.Params = project.Params.new()
+}
+
+priv struct Made {
+    edits: Vec<project.Edit>
+    part: str
+    length: tempo.Time
+    shortened: bool
+    held: bool
+}
+
+priv struct Mover { name: str, does: str }
+
+priv const MOVERS: [Mover; 22] = [
+    Mover { name: "crossfade", does: "one fades into the other" },
+    Mover { name: "flash", does: "white for a moment, or \"color\"" },
+    Mover { name: "dip", does: "through black, or \"color\"" },
+    Mover { name: "slide-left", does: "pushes to the left" },
+    Mover { name: "slide-right", does: "pushes to the right" },
+    Mover { name: "slide-up", does: "pushes up" },
+    Mover { name: "slide-down", does: "pushes down" },
+    Mover { name: "whip", does: "slides left and blurs" },
+    Mover { name: "blur", does: "fades out of focus" },
+    Mover { name: "zoom-in", does: "grows and fades" },
+    Mover { name: "zoom-out", does: "shrinks and fades" },
+    Mover { name: "spin", does: "turns, shrinks and fades" },
+    Mover { name: "wipe", does: "an edge travels over it" },
+    Mover { name: "circle", does: "a circle opens or closes" },
+    Mover { name: "cross-zoom", does: "rushes through" },
+    Mover { name: "glitch", does: "a broken signal" },
+    Mover { name: "film-burn", does: "a light leak" },
+    Mover { name: "warp", does: "bends across" },
+    Mover { name: "pixelize", does: "into blocks and out" },
+    Mover { name: "ripple", does: "a wave" },
+    Mover { name: "burn", does: "burns away" },
+    Mover { name: "cube", does: "turns like a cube" },
+]
+
+priv fn is_flash(kind: str) -> bool { kind == "flash" || kind == "dip" }
+
+priv fn is_stylised(kind: str) -> bool {
+    match kind {
+        "wipe" | "circle" | "cross-zoom" | "glitch" | "film-burn" | "warp" | "pixelize" | "ripple" | "burn" | "cube" => true,
+        _ => false,
+    }
+}
+
+/// The settings a kind has, with what they usually are.
+priv fn cut_settings(kind: str) -> Vec<Known> {
+    let percent = picture.Limits { min: 0.0, max: 100.0 }
+    let way = Known { key: "direction", rest: .Text("left"), limits: picture.Limits.NONE }
+    match kind {
+        "flash" => [Known { key: "color", rest: .Text("#ffffff"), limits: picture.Limits.NONE }],
+        "dip" => [Known { key: "color", rest: .Text("#000000"), limits: picture.Limits.NONE }],
+        "wipe" => [way, Known { key: "feather", rest: .Number(20.0), limits: percent }],
+        "warp" => [way, Known { key: "feather", rest: .Number(10.0), limits: percent }],
+        "circle" => [Known { key: "direction", rest: .Text("open"), limits: picture.Limits.NONE }, Known { key: "feather", rest: .Number(30.0), limits: percent }],
+        "cross-zoom" => [Known { key: "intensity", rest: .Number(40.0), limits: percent }],
+        "ripple" => [Known { key: "intensity", rest: .Number(50.0), limits: percent }],
+        "pixelize" => [Known { key: "size", rest: .Number(50.0), limits: picture.Limits { min: 1.0, max: 100.0 } }],
+        "burn" => [Known { key: "color", rest: .Text("#ff8000"), limits: picture.Limits.NONE }],
+        _ => [],
+    }
+}
+
+priv fn ways_of(kind: str) -> Vec<str> { if kind == "circle" { ["open", "close"] } else { ["left", "right", "up", "down"] } }
+
+/// The parts of the transition into the clip.
+priv fn parts_of(s: project.Scene, clip: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for at in s.clips_where({ c => c.links.transition_of is .Some(of) && of == clip }) { if s.clip_at(at) is .Some(c) { out.push(c.id.clone()) } }
+    out
+}
+
+/// The transition into the clip as it is now.
+priv fn wish_now(s: project.Scene, clip: str) -> Option<Wish> {
+    for id in parts_of(s, clip) {
+        let part = s.clip(id) ?? continue
+        let name = part.agent_id.clone() ?? continue
+        let names = name.rsplit_once("~") catch { std.NotFound { .. } => continue }
+        let out = Wish { kind: names.after.to_owned(), seconds: part.duration.to_seconds() }
+        for x in cut_settings(out.kind) {
+            let key = if is_flash(out.kind) { "fill" } else { "transition.${x.key}" }
+            if part.params.get_view(key) is .Some(set) { out.settings.set(x.key, set.to_owned()) }
+        }
+        if is_stylised(out.kind) {
+            let four: Vec<f64> = []
+            let curve = part.params.text("transition.curve") ?? ""
+            for one in curve.split(",") { four.push(std.num.parse_f64(one) catch { std.Malformed { .. } => break }) }
+            if four.len() == 4 { out.ease = .Curve { x1: four[0], y1: four[1], x2: four[2], y2: four[3] } }
+            return .Some(out)
+        }
+        for a in part.animations {
+            if a.path != "opacity" && !a.path.starts_with("transform.position") { continue }
+            let .One(channel) = a.channels else { continue }
+            out.ease = animation.ease_from_keys(channel.keys, 0)
+        }
+        return .Some(out)
+    }
+    .None
+}
+
+/// The clip that ends where `c` starts, on the same track and in sight.
+priv fn clip_before(s: project.Scene, c: project.Clip) -> Option<str> {
+    let at = s.find_clip(c.id)?
+    for x in s.track_at(at.track)?.clips {
+        if x.id != c.id && !x.hidden && x.end().sub(c.start).abs().ticks <= 2 { return .Some(x.id.clone()) }
+    }
+    .None
+}
+
+/// The edits that put the transition into the clip `clip`. There must be none yet.
+priv fn made(p: project.Project, s: project.Scene, clip: str, wish: Wish) -> Made fails { animation.Stop } {
+    let c = s.clip(clip) ?? fail animation.stop("There is no clip \"${clip}\".")
+    let at = s.find_clip(clip) ?? fail animation.stop("There is no clip \"${clip}\".")
+    let track = s.track_at(at.track) ?? fail animation.stop("There is no clip \"${clip}\".")
+    animation.need_shown(c)?
+    if c.links.transition_of.is_some() { fail animation.stop("\"${clip}\" is itself the part of a transition. Send the clip after the cut.") }
+    if c.hidden || track.hidden { fail animation.stop("\"${clip}\" is hidden, so nothing would be seen. Send a clip that shows.") }
+    let grid = p.settings.fps.grid()
+    let asked = std.num.max(std.f64.round(std.f64.min(wish.seconds, 5.0) * p.settings.fps.per_second()).to_i64(), 2)
+    let room = grid.frame_at(c.duration.add(tempo.Time.TICK))
+    let frames = std.num.min(asked, room)
+    if frames < 2 { fail animation.stop("\"${clip}\" is ${animation.sec(c.duration)} s long, too short for a transition: it needs two frames.") }
+    let first = grid.nearest_frame(c.start)
+    let length = grid.start_of(first + frames).sub(grid.start_of(first)).min(c.duration)
+    let out = if is_flash(wish.kind) { flash(p, s, c, track, wish, length) } else { continued(p, s, c, track, wish, length)? }
+    if frames < asked { out.shortened = true }
+    out
+}
+
+/// A shape over the whole picture, at its fullest on the cut.
+priv fn flash(p: project.Project, s: project.Scene, c: project.Clip, track: project.Track, wish: Wish, length: tempo.Time) -> Made {
+    let grid = p.settings.fps.grid()
+    let half = grid.floor(length.div(2)).max(grid.frame())
+    let start = c.start.sub(half).max(tempo.Time.ZERO)
+    let peak = c.start.sub(start)
+    let end = c.start.add(length.sub(half))
+    let canvas = s.canvas ?? p.settings.canvas
+    let short = std.f64.max(std.f64.min(canvas.width, canvas.height), 1.0)
+    let part = project.Clip { id: free_clip_id(s, "${c.id}~${wish.kind}"), content: .Graphic("rectangle"), name: if wish.kind == "dip" { "Dip" } else { "Flash" }, start, duration: end.sub(start) }
+    let usual = if wish.kind == "flash" { "#ffffff" } else { "#000000" }
+    let color = wish.settings.text("color") ?? usual
+    part.params.set("fill", .Text(color))
+    part.params.set("transform.scaleX", .Number(canvas.width / short))
+    part.params.set("transform.scaleY", .Number(canvas.height / short))
+    // Cut off at the start of the timeline, it begins as strong as it would be there.
+    let begins = 1.0 - peak.ticks.to_f64() / half.ticks.to_f64()
+    let keys: Vec<(tempo.Time, f64)> = if peak > tempo.Time.ZERO { [(tempo.Time.ZERO, begins), (peak, 1.0), (part.duration, 0.0)] } else { [(tempo.Time.ZERO, 1.0), (part.duration, 0.0)] }
+    move_setting(mut part, "opacity", keys, wish.ease)
+    link(mut part, c, .None, wish.kind)
+    let id = part.id.clone()
+    let edits = placed(s, track, move part, FLASH_TRACK, .Graphic, false)
+    Made { edits, part: id, length, shortened: false, held: false }
+}
+
+priv fn link(mut part: project.Clip, c: project.Clip, from: Option<str>, kind: str) {
+    part.links.transition_of = .Some(c.id.clone())
+    part.links.transition_from = from.clone()
+    let name = c.agent_id.clone() ?? c.id.clone()
+    part.agent_id = .Some("${name}~${kind}")
+}
+
+/// Gives a setting keyframes, each way between two of them in the same curve.
+priv fn move_setting(mut c: project.Clip, path: str, keys: Vec<(tempo.Time, f64)>, ease: animation.Ease) {
+    let channel = project.Channel {}
+    for (time, x) in keys { channel.keys.push(project.Keyframe { id: "${c.id}:${path}:${time.ticks}", time, value: .Number(x), segment: .Some("linear"), tangent: .Some("flat") }) }
+    for i in 0..channel.keys.len() { animation.shape(mut channel.keys, i, ease, "") }
+    c.animations.retain({ a => a.path != path })
+    c.animations.push(project.Animation { path: path.clone(), channels: .One(channel) })
+}
+
+priv fn free_clip_id(s: project.Scene, wanted: str) -> str {
+    let id = wanted.clone()
+    let n: u64 = 2
+    while s.find_clip(id).is_some() {
+        id = "${wanted}-${n}"
+        n += 1
+    }
+    id
+}
+
+/// The edits that put the part right above the track of its clip: on the track of transitions there when it has room
+/// and suits, else on a new one.
+priv fn placed(s: project.Scene, track: project.Track, move part: project.Clip, name: str, kind: project.TrackKind, sounds: bool) -> Vec<project.Edit> {
+    let above: Option<str> = .None
+    for i in 0..s.tracks.overlay.len() {
+        let is_next = if i + 1 < s.tracks.overlay.len() { s.tracks.overlay[i + 1].id == track.id } else { s.tracks.main.id == track.id }
+        if !is_next { continue }
+        let t = s.tracks.overlay[i]
+        let is_free = !t.clips.any({ x => x.start < part.end() && x.end() > part.start })
+        if t.name == name && t.kind == kind && !t.hidden && !t.locked && is_free && (kind != .Video || t.muted != sounds) { above = .Some(t.id.clone()) }
+    }
+    if above is .Some(id) { return [project.Edit.insert_clip(s.id, id, part, .None)] }
+    let id = "${part.id}:track"
+    while s.find_track(id).is_some() { id = "${id}+" }
+    let row = project.Track { id, kind: kind.clone(), name: name.clone(), muted: kind == .Video && !sounds, clips: [part] }
+    // Over the main track is the last place of those above it.
+    let before: Option<str> = if s.tracks.main.id == track.id { .None } else { .Some(track.id.clone()) }
+    [.In { scene: s.id.clone(), edit: .InsertTrack { track: Box.new(row), to: project.TrackSpot { layer: .Overlay, before } } }]
+}

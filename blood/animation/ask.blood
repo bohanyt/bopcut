@@ -169,11 +169,12 @@ pub fn time_in(c: project.Clip, seconds: f64) -> tempo.Time fails { Stop } {
 /// messages can have.
 pub fn others_in(ask: std.json.DocNode, known: Vec<str>) -> Vec<str> {
     let out: Vec<str> = []
+    let common: Vec<str> = ["v", "do", "mode", "scene", "clip", "clips", "over", "person"]
     if !ask.is_object() { return out }
     let fields = ask.fields()
     while fields.next(ask) is .Some(at) {
         let key = at.key_str()
-        if !known.contains(key) && !["v", "do", "mode", "scene", "clip", "clips", "over", "person"].contains(key) { out.push(key) }
+        if !known.contains(key) && !common.contains(key) { out.push(key) }
     }
     out
 }

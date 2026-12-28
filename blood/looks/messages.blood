@@ -1,0 +1,108 @@
+/// The messages "looks.NAME". Each works on one "clip" or on a list of "clips", all of them or none, as one step.
+/// `README.md` has them all.
+namespace looks
+
+pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    let _ = body.len()
+    answer(name, ask, p) catch { why => feature.refuses(why.why) }
+}
+
+priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    match name {
+        "kinds" => kinds(ask)?,
+        "read" => read(ask, p)?,
+        "effect" => put_effect(ask, p, .None)?,
+        "lut" => put_effect(ask, p, .Some("lut"))?,
+        "curves" => put_effect(ask, p, .Some("curves"))?,
+        "greenscreen" => put_effect(ask, p, .Some("green-screen"))?,
+        "outline" => put_effect(ask, p, .Some("outline"))?,
+        "look" => put_look(ask, p)?,
+        "switch" => switch_effect(ask, p)?,
+        "order" => order(ask, p)?,
+        "mask" => put_mask(ask, p)?,
+        "remove" => remove(ask, p)?,
+        "blend" => blend(ask, p)?,
+        "opacity" => opacity(ask, p)?,
+        "transition" => transition(ask, p)?,
+        _ => .Unknown,
+    }
+}
+
+priv const LINES: [str; 14] = [
+    r#"effect {"clip":"a1","effect":"blur","intensity":40}: an effect on a clip, or new settings for the one it has; "new":true adds a second one"#,
+    r#"effect {"effect":"vignette","from":3,"seconds":2}: over everything under the texts for a part of the timeline"#,
+    r#"look {"clip":"a1","look":"warm"}: a few effects at once; "none" takes them off"#,
+    r#"lut {"clip":"a1","media":"m1","strength":60}: the colors of a .cube file of the project"#,
+    r#"curves {"clip":"a1","master":[[0,0],[0.25,0.15],[1,1]]}: also "red", "green", "blue""#,
+    r##"greenscreen {"clip":"a1","color":"#00b140"}: takes the background out; "similarity" 0 to 100 for more of it"##,
+    r#"outline {"clip":"a1","width":12}: a line around a cutout, a text or a shape"#,
+    r#"mask {"clip":"a1","shape":"ellipse","width":0.5,"height":0.5,"feather":20}: shows only that part; "inverted":true the rest; "how" with "new":true combines a second one"#,
+    r#"blend {"clip":"a1","blend":"screen"}; opacity {"clip":"a1","opacity":0.5}"#,
+    r#"transition {"clip":"b1","kind":"crossfade","seconds":0.5}: into the clip after a cut; "all":true for every cut; "kind":"none" takes it away"#,
+    r#"switch {"clip":"a1","effect":"blur","on":false}; order {"clip":"a1","effects":["blur","glow"]}"#,
+    r#"remove {"clip":"a1","effect":"blur"} or {"clip":"a1","mask":"ellipse"}; "all" for all of them"#,
+    r#"read {"clip":"a1"}: what a clip has"#,
+    r#"Several clips at once: "clips":["a1","a2"] in place of "clip". Settings of one kind: kinds {"of":"blur"}."#,
+]
+
+/// What there is, a line each. With "of" the settings of one effect, mask or transition.
+priv fn kinds(ask: std.json.DocNode) -> feature.Reply fails { animation.Stop } {
+    let v = feature.Values.new()
+    if feature.has(ask, "of") {
+        let name = feature.text(ask, "of") ?? fail animation.stop("\"of\" is the name of an effect, a mask or a transition.")
+        let lines: Vec<str> = []
+        if kind_of(name) is .Some(kind) { lines.push("effect ${kind}: ${settings_said(.Effect, kind)}") }
+        if shape_of(name) is .Some(shape) { lines.push("mask ${shape}: ${settings_said(.Mask, shape)}") }
+        if mover_of(name) is .Some(kind) {
+            let own: Vec<str> = ["seconds up to 5 (0.5)", "ease (linear)"]
+            for x in cut_settings(kind) { own.push(if x.key == "direction" { "direction ${std.text.join(ways_of(kind), "|")} (${value_said(x.rest)})" } else { "${x.key}${range_said(x)} (${value_said(x.rest)})" }) }
+            lines.push("transition ${kind}: ${std.text.join(own, ", ")}")
+        }
+        if lines.is_empty() { fail animation.stop("There is no \"${name}\". Effects: ${kind_names()}. Masks: ${shape_names()}. Transitions: ${mover_names()}.") }
+        v.text("of", name)
+        return .Says { values: v.done(), text: std.text.join(lines, "\n") }
+    }
+    let lines: Vec<str> = [x.clone() for x in LINES]
+    lines.push("Effects:")
+    for x in KINDS { lines.push("  ${x.name}: ${x.does}") }
+    lines.push("Looks:")
+    for x in LOOKS { lines.push("  ${x.name}: ${x.does}") }
+    lines.push("Masks:")
+    for x in SHAPES { lines.push("  ${x.name}: ${x.does}") }
+    lines.push("Transitions:")
+    for x in MOVERS { lines.push("  ${x.name}: ${x.does}") }
+    lines.push("Blend modes: ${std.text.join([x.clone() for x in BLENDS], ", ")}.")
+    v.count("effects", KINDS.len())
+    v.count("masks", SHAPES.len())
+    v.count("transitions", MOVERS.len())
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+/// What clips have: a line for each effect and mask, with the settings that aren't as usual.
+priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let ids = animation.clips_of(ask, s)?
+    let lines: Vec<str> = []
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        lines.push("${id} ${c.content.kind()}: opacity ${animation.num(c.params.number("opacity") ?? 1.0)}, blend ${c.params.text("blendMode") ?? "normal"}")
+        if c.content is .Effect(kind) { lines.push("  layer ${kind}${changed(.Effect, kind, c.params)}") }
+        for e in c.effects { lines.push("  effect ${e.kind} (${e.id})${if e.enabled { "" } else { " off" }}${changed(.Effect, e.kind, e.params)}") }
+        for i in 0..c.masks.len() {
+            let m = c.masks[i]
+            lines.push("  mask ${i} ${m.kind} (${m.id}) ${m.mode.clone() ?? "add"}${changed(.Mask, m.kind, m.params)}")
+        }
+        if wish_now(s, id) is .Some(now) { lines.push("  transition ${now.kind}, ${animation.num(now.seconds)} s") }
+    }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, ids)
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+priv fn changed(owner: picture.Owner, kind: str, params: project.Params) -> str {
+    let out: Vec<str> = []
+    for x in settings_for(owner, kind) {
+        if params.get_view(x.key) is .Some(set) { if set.to_owned() != x.rest { out.push("${x.key} ${value_said(set.to_owned())}") } }
+    }
+    if out.is_empty() { "" } else { ": ${std.text.join(out, ", ")}" }
+}

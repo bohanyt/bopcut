@@ -1,0 +1,225 @@
+/// Transition parts: the clip before the cut goes on over the one after it.
+namespace looks
+
+test "a crossfade goes on with the clip before, with its sound, and one undo takes it back" {
+    let c = project.Client.alone(film())
+    let before = project.save(c.project)
+    assert send(mut c, "transition", r#"{"clip":"two","kind":"crossfade"}"#) == r#"ok {"clip":"two","kind":"crossfade","seconds":0.5,"part":"two~crossfade"}"#
+    let part = clip(c, "two~crossfade")
+    assert part.start == seconds(4.0) && part.duration == seconds(0.5) && part.trim_start == seconds(4.0) && part.trim_end == seconds(5.5)
+    assert keys(part, "opacity") == "0=1 0.5=0"
+    assert part.source_audio && part.params.number("fadeOut") == .Some(0.5)
+    assert part.links.transition_of == .Some("two") && part.links.transition_from == .Some("one")
+    assert parts(c) == "Transition parts: two~crossfade"
+    assert near(opacity_at(c.project, "two~crossfade", 4.25), 0.5) && opacity_at(c.project, "two", 4.25) == 1.0
+    // The clips stay where they are.
+    assert clip(c, "one").duration == seconds(4.0) && clip(c, "two").start == seconds(4.0)
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "every kind can be made and drawn, and none leaves nothing of it" {
+    let c = project.Client.alone(film())
+    let before = clip(c, "two")
+    for x in MOVERS {
+        assert send(mut c, "transition", "{\"clip\":\"two\",\"kind\":\"${x.name}\"}") == "ok {\"clip\":\"two\",\"kind\":\"${x.name}\",\"seconds\":0.5,\"part\":\"two~${x.name}\"}"
+        assert look_at(c.project, "two~${x.name}", 4.1).is_some()
+        assert send(mut c, "transition", r#"{"clip":"two","kind":"none"}"#) == r#"ok {"clip":"two","removed":1}"#
+        assert parts_of(c.project.scenes[0], "two").is_empty()
+        assert keys(clip(c, "two"), "transform.positionX") == "" && keys(clip(c, "two"), "transform.positionY") == ""
+    }
+    assert clip(c, "two").params == before.params
+    assert send(mut c, "transition", r#"{"clip":"two","kind":"none"}"#) == "{\"clip\":\"two\",\"removed\":0}\n"
+}
+
+test "what a change leaves out stays" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "transition", r#"{"clip":"two","kind":"wipe","seconds":1,"direction":"up","feather":40}"#)
+    assert clip(c, "two~wipe").params.text("transition.direction") == .Some("up")
+    assert send(mut c, "transition", r#"{"clip":"two","seconds":0.4}"#) == r#"ok {"clip":"two","kind":"wipe","seconds":0.4,"part":"two~wipe"}"#
+    assert clip(c, "two~wipe").params.number("transition.feather") == .Some(40.0) && clip(c, "two~wipe").params.text("transition.direction") == .Some("up")
+    let _ = send(mut c, "transition", r#"{"clip":"two","ease":[0.2,0,0.8,1]}"#)
+    assert clip(c, "two~wipe").params.text("transition.curve") == .Some("0.2,0,0.8,1")
+    // Another kind keeps the length and the curve, and has its own settings.
+    let _ = send(mut c, "transition", r#"{"clip":"two","kind":"warp"}"#)
+    let warp = clip(c, "two~warp")
+    assert warp.duration == seconds(0.4) && warp.params.number("transition.feather") == .Some(10.0) && warp.params.text("transition.curve") == .Some("0.2,0,0.8,1")
+    assert parts(c) == "Transition parts: two~warp"
+    let _ = send(mut c, "transition", r#"{"clip":"two","kind":"crossfade"}"#)
+    let _ = send(mut c, "transition", r#"{"clip":"two","kind":"slide-up"}"#)
+    assert clip(c, "two~slide-up").duration == seconds(0.4)
+    let .Some(now) = wish_now(c.project.scenes[0], "two") else { return }
+    assert now.ease == animation.Ease.Curve { x1: 0.2, y1: 0.0, x2: 0.8, y2: 1.0 }
+}
+
+test "a new one that can't be made leaves the old one" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "transition", r#"{"clip":"last","kind":"dip"}"#)
+    let p = c.project.clone()
+    let _ = send(mut c, "transition", r#"{"clip":"last","kind":"wipe","feather":400}"#)
+    let _ = send(mut c, "transition", r#"{"clip":"last","kind":"rainbow"}"#)
+    assert project.save(c.project) == project.save(p)
+}
+
+test "a slide moves both, as far as the picture is wide now" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "transition", r#"{"clip":"two","kind":"slide-left"}"#)
+    assert keys(clip(c, "two~slide-left"), "transform.positionX") == "0=0 0.5=-1080"
+    assert keys(clip(c, "two"), "transform.positionX") == "0=1080 0.5=0"
+    // The canvas is wider now: the two stay side by side all the way.
+    let wide = c.project.clone()
+    wide.settings.canvas = project.Size { width: 1920.0, height: 1080.0 }
+    for time in [4.0, 4.1, 4.3] { assert near(x_at(wide, "two", time) - x_at(wide, "two~slide-left", time), 1920.0) }
+    assert near(x_at(wide, "two", 4.0) - x_at(wide, "two", 5.0), 1920.0)
+    // Another length moves both again, and a kind that moves nothing lets the clip stand still.
+    let _ = send(mut c, "transition", r#"{"clip":"two","seconds":1}"#)
+    assert keys(clip(c, "two"), "transform.positionX") == "0=1080 1=0"
+    let _ = send(mut c, "transition", r#"{"clip":"two","kind":"crossfade"}"#)
+    assert keys(clip(c, "two"), "transform.positionX") == ""
+}
+
+test "a clip that moves by itself can't slide in" {
+    let p = film()
+    let k = project.Clip { id: "", content: .Text(.None) }
+    move_setting(mut k, "transform.positionX", [(tempo.Time.ZERO, 0.0), (seconds(1.0), 50.0)], .Line)
+    p.scenes[0].tracks.main.clips[1].animations = k.animations.clone()
+    let c = project.Client.alone(p)
+    assert send(mut c, "transition", r#"{"clip":"two","kind":"slide-up"}"#).starts_with("\"two\" moves by keyframes of its own, and a slide would move it too. Send another \"kind\"")
+    assert send(mut c, "transition", r#"{"clip":"two","kind":"blur"}"#).starts_with("ok ")
+}
+
+test "footage that runs out holds its last picture, without sound" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "transition", r#"{"clip":"card","kind":"crossfade"}"#) == r#"ok {"clip":"card","kind":"crossfade","seconds":0.5,"part":"card~crossfade","held":true}"#
+    let part = clip(c, "card~crossfade")
+    assert !part.source_audio && part.params.number("fadeOut").is_none()
+    assert part.trim_start.add(timeline.media_length(part)) <= seconds(4.0) && part.trim_start > seconds(3.9)
+    // With some footage left it plays that first.
+    let p = film()
+    p.scenes[0].tracks.main.clips[1].source_duration = .Some(seconds(4.2))
+    p.scenes[0].tracks.main.clips[1].trim_end = seconds(0.2)
+    let more = project.Client.alone(p)
+    let _ = send(mut more, "transition", r#"{"clip":"card","kind":"crossfade"}"#)
+    let some = clip(more, "card~crossfade")
+    assert some.trim_start == seconds(4.0)
+    let played = timeline.media_time(some, seconds(8.1))
+    assert near(played.to_seconds(), 4.1)
+    assert near(timeline.media_time(some, seconds(8.5)).to_seconds(), 4.2)
+}
+
+test "a compound clip gives what it has left, and nothing when it is at its end" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "transition", r#"{"clip":"last","kind":"crossfade"}"#) == r#"ok {"clip":"last","kind":"crossfade","seconds":0.2,"part":"last~crossfade","shortened":true}"#
+    let p = film()
+    p.scenes[0].tracks.main.clips[3].source_duration = .Some(seconds(4.0))
+    p.scenes[0].tracks.main.clips[3].trim_end = tempo.Time.ZERO
+    let done = project.Client.alone(p)
+    assert send(mut done, "transition", r#"{"clip":"last","kind":"crossfade"}"#) == "\"inside\" has nothing left after the cut to go on with. Send \"kind\":\"flash\" or \"dip\", or trim its end first."
+    assert send(mut done, "transition", r#"{"clip":"last","kind":"dip"}"#).starts_with("ok ")
+}
+
+test "a clip shorter than the transition shortens it, down to two frames" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "transition", r#"{"clip":"short","kind":"crossfade","seconds":2}"#) == r#"ok {"clip":"short","kind":"crossfade","seconds":0.1,"part":"short~crossfade","shortened":true}"#
+    assert send(mut c, "transition", r#"{"clip":"blink","kind":"crossfade"}"#) == "\"blink\" is 0.033 s long, too short for a transition: it needs two frames."
+    // It is at most five seconds, and whole frames.
+    let _ = send(mut c, "transition", r#"{"clip":"two","kind":"flash","seconds":60}"#)
+    assert clip(c, "two").duration == seconds(4.0) && clip(c, "two~flash").duration <= seconds(4.0)
+    let _ = send(mut c, "transition", r#"{"clip":"two","kind":"crossfade","seconds":0.34}"#)
+    assert clip(c, "two~crossfade").duration == tempo.Time { ticks: 40000 }
+}
+
+test "a flash is brightest on the cut, a dip goes through its color" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "transition", r#"{"clip":"two","kind":"flash","seconds":0.4}"#)
+    let part = clip(c, "two~flash")
+    assert part.start == seconds(3.8) && part.duration == seconds(0.4) && keys(part, "opacity") == "0=0 0.2=1 0.4=0"
+    assert part.params.text("fill") == .Some("#ffffff") && near(part.params.number("transform.scaleY") ?? 0.0, 1920.0 / 1080.0) && part.params.number("transform.scaleX") == .Some(1.0)
+    let _ = send(mut c, "transition", r##"{"clip":"two","kind":"dip","color":"#102030"}"##)
+    assert clip(c, "two~dip").params.text("fill") == .Some("#102030") && parts(c) == "Transition flashes: two~dip"
+    // It needs no clip before, and at the start of the timeline it begins at its fullest.
+    let _ = send(mut c, "transition", r#"{"clip":"one","kind":"flash","seconds":0.4}"#)
+    assert clip(c, "one~flash").start == tempo.Time.ZERO && keys(clip(c, "one~flash"), "opacity") == "0=1 0.2=0"
+    assert send(mut c, "transition", r#"{"clip":"alone","kind":"dip"}"#).starts_with("ok ")
+}
+
+test "every cut at once is one step, and a cut that can't have one is left out" {
+    let c = project.Client.alone(film())
+    let before = project.save(c.project)
+    let said = send(mut c, "transition", r#"{"all":true,"kind":"crossfade","seconds":0.3}"#)
+    assert said.starts_with(r#"ok {"clips":["two","card","inside","last","short"],"kind":"crossfade","warning":"left out blink: "#)
+    // What has a sound is on another track than what is silent.
+    assert parts(c) == "Transition parts: two~crossfade, Transition parts: card~crossfade inside~crossfade last~crossfade short~crossfade"
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    // All of them in another way, then none.
+    let _ = send(mut c, "transition", r#"{"clips":["two","card"],"kind":"wipe"}"#)
+    let _ = send(mut c, "transition", r#"{"all":true,"kind":"dip"}"#)
+    assert !parts(c).contains("wipe") && parts(c).contains("two~dip")
+    let _ = send(mut c, "transition", r#"{"all":true,"kind":"none"}"#)
+    assert c.project.scenes[0].clips_where({ k => k.links.transition_of.is_some() }).is_empty()
+}
+
+test "texts that touch have transitions on a track of their own" {
+    let c = project.Client.alone(film())
+    assert send(mut c, "transition", r#"{"track":"texts","all":true,"kind":"crossfade"}"#).starts_with(r#"ok {"clip":"you","kind":"crossfade""#)
+    assert c.project.scenes[0].tracks.overlay[0].kind == .Text && c.project.scenes[0].tracks.overlay[0].name == PARTS_TRACK
+    assert c.project.scenes[0].tracks.overlay[1].id == "texts"
+}
+
+test "the part begins as the clip before looked last" {
+    let p = film()
+    let one = p.scenes[0].tracks.main.clips[0].clone()
+    one.params.set("transform.rotate", .Number(10.0))
+    move_setting(mut one, "opacity", [(tempo.Time.ZERO, 1.0), (seconds(2.0), 0.6)], .Line)
+    one.effects.push(project.Effect { id: "e", kind: "blur" })
+    p.scenes[0].tracks.main.clips[0] = one.clone()
+    p.scenes[0].tracks.main.clips[2].params.set("animation.out", .Text("fade"))
+    let c = project.Client.alone(p)
+    let _ = send(mut c, "transition", r#"{"clip":"two","kind":"zoom-in"}"#)
+    let part = clip(c, "two~zoom-in")
+    assert keys(part, "opacity") == "0=0.6 0.5=0" && keys(part, "transform.scaleX") == "0=1 0.5=1.6" && part.params.number("transform.rotate") == .Some(10.0)
+    // It wears the effects of the clip without having them itself.
+    assert part.effects.is_empty() && effects_at(c.project, "two~zoom-in", 4.1).len() == 1
+    // An out animation is nearly over by then.
+    let _ = send(mut c, "transition", r#"{"clip":"inside","kind":"crossfade"}"#)
+    let faded = clip(c, "inside~crossfade")
+    assert faded.params.get_view("animation.out").is_none() && (faded.params.number("opacity") ?? 1.0) < 0.35
+}
+
+test "without the clip before, the transition goes and the slide stops" {
+    let c = project.Client.alone(film())
+    let _ = send(mut c, "transition", r#"{"clip":"two","kind":"slide-left"}"#)
+    let edits = timeline.delete(c.project.scenes[0], timeline.How.of(c.project), mut timeline.Ids.new("x"), ["one"])?
+    let _ = c.run("Delete", edits, .Strict)?
+    assert parts_of(c.project.scenes[0], "two").is_empty() && keys(clip(c, "two"), "transform.positionX") == ""
+}
+
+test "a transition says what to send instead" {
+    let c = project.Client.alone(film())
+    let names = mover_names()
+    let lines: Vec<(str, str)> = [
+        (r#"{"clip":"alone","kind":"crossfade"}"#, "No clip ends where \"alone\" starts on its track, so there is nothing to go on from. Send \"kind\":\"flash\" or \"dip\", or close the gap first."),
+        (r#"{"clip":"two","kind":"sparkle"}"#, "There is no transition \"sparkle\". Send \"kind\" with one of: ${names}, or none."),
+        (r#"{"clip":"two"}"#, "Send \"kind\" with one of: ${names}."),
+        (r#"{"clip":"two","kind":"crossfade","ease":"bounce"}"#, "A transition goes in one way, so it can't bounce or hold. Send another \"ease\", such as ease-in-out."),
+        (r#"{"clip":"two","kind":"crossfade","feather":3}"#, "crossfade has no \"feather\": it has only \"seconds\" and \"ease\"."),
+        (r#"{"clip":"two","kind":"circle","direction":"left"}"#, "\"direction\" of circle is one of: open, close."),
+        (r#"{"clip":"two","kind":"pixelize","size":0}"#, "\"size\" of pixelize is a number 1 to 100."),
+    ]
+    for (line, why) in lines { assert send(mut c, "transition", line) == why }
+    let _ = send(mut c, "transition", r#"{"clip":"two","kind":"crossfade"}"#)
+    assert send(mut c, "transition", r#"{"clip":"two~crossfade","kind":"blur"}"#) == "\"two~crossfade\" is itself the part of a transition. Send the clip after the cut."
+}
+
+test "a silent clip gives a silent part, and a track is used again where it suits" {
+    let p = film()
+    p.scenes[0].tracks.main.clips[0].source_audio = false
+    let c = project.Client.alone(p)
+    let _ = send(mut c, "transition", r#"{"clip":"two","kind":"crossfade"}"#)
+    assert !clip(c, "two~crossfade").source_audio && clip(c, "two~crossfade").params.number("fadeOut").is_none()
+    let tracks = c.project.scenes[0].tracks.overlay.len()
+    // Silent parts share a track, one with sound gets its own.
+    let _ = send(mut c, "transition", r#"{"clip":"card","kind":"crossfade"}"#)
+    assert c.project.scenes[0].tracks.overlay.len() == tracks && parts(c) == "Transition parts: two~crossfade card~crossfade"
+}
