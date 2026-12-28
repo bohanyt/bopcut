@@ -1,0 +1,94 @@
+/// Whose words are said in a scene: the recordings on its tracks, and those inside its compound clips. A compound clip
+/// plays the timeline of its scene as a recording plays its file, so times go in and out through one clip after the other.
+namespace text
+
+/// A recording that is heard: its clip, the compound clips it is in, the outer one first, and the seconds of its file
+/// that are heard through all of them.
+priv struct Voice { clip: project.Clip, around: Vec<project.Clip>, part: Stretch }
+
+/// Compound clips inside each other, at most.
+priv const DEEPEST: u64 = 8
+
+/// The clip of the scene the voice is heard in: its captions belong to that one.
+fn Voice.owner(v: Voice) -> str { if v.around.is_empty() { v.clip.id.clone() } else { v.around[0].id.clone() } }
+
+/// The id of the file, empty for a sound of the library.
+fn Voice.file(v: Voice) -> str { if v.clip.media() is .Some(own) { "${own}" } else { "" } }
+
+/// Words of the file as they are heard, in seconds of the timeline.
+fn Voice.said(v: Voice, words: Vec<project.Word>) -> Vec<project.Word> {
+    let out = said_by(v.clip, words)
+    for k in 0..v.around.len() { out = said_by(v.around[v.around.len() - 1 - k], out) }
+    out
+}
+
+/// When the voice is over, in seconds of the timeline.
+fn Voice.end(v: Voice) -> f64 {
+    let at = v.clip.end()
+    for k in 0..v.around.len() {
+        let c = v.around[v.around.len() - 1 - k]
+        at = c.start.add(timeline.Speed.of(c.retime).time_between(c.trim_start, at.max(c.trim_start))).min(c.end())
+    }
+    at.to_seconds()
+}
+
+/// The second of the file that is heard at a time of the timeline.
+fn Voice.second_at(v: Voice, time: tempo.Time) -> f64 {
+    let at = time
+    for c in v.around { at = timeline.media_time(c, at) }
+    timeline.media_time(v.clip, at).to_seconds()
+}
+
+/// The scene a compound clip plays, empty for any other clip.
+priv fn scene_in(c: project.Clip) -> str { if c.content is .Compound { scene, .. } { "${scene}" } else { "" } }
+
+/// Whether somebody can be heard in a clip, or inside it.
+priv fn has_voice(p: project.Project, c: project.Clip) -> bool { is_heard(c) || (!scene_in(c).is_empty() && !voices_in(p, c).is_empty()) }
+
+/// The clip itself when it is a recording, or those that are heard inside it, in the order of time.
+priv fn voices_in(p: project.Project, c: project.Clip) -> Vec<Voice> {
+    let out: Vec<Voice> = []
+    find_voices(p, c, [], c.start, c.end(), mut out)
+    out
+}
+
+/// Adds the voices of `c` that are heard from `from` to `to`, times of the scene it is in.
+priv fn find_voices(p: project.Project, c: project.Clip, around: Vec<project.Clip>, from: tempo.Time, to: tempo.Time, mut out: Vec<Voice>) {
+    if timeline.is_backwards(c) { return }
+    let opens = timeline.media_time(c, from.max(c.start))
+    let closes = timeline.media_time(c, to.min(c.end()))
+    let inside = scene_in(c)
+    if inside.is_empty() {
+        if is_heard(c) { out.push(Voice { clip: c.clone(), around: around.clone(), part: Stretch { from: opens.to_seconds(), to: closes.to_seconds() } }) }
+        return
+    }
+    // A compound clip can't have itself inside, but a damaged file can say so.
+    if closes <= opens || around.len() >= DEEPEST || around.any({ a => scene_in(a) == inside }) { return }
+    let s = p.scene(inside) ?? return
+    let deeper = around.clone()
+    deeper.push(c.clone())
+    for id in sounding(s) {
+        let one = s.clip(id) ?? continue
+        if one.end() > opens && one.start < closes { find_voices(p, one, deeper, opens, closes, mut out) }
+    }
+}
+
+/// The files these voices are in, each once.
+priv fn files_of(voices: Vec<Voice>) -> Vec<str> {
+    let out: Vec<str> = []
+    for v in voices {
+        let file = v.file()
+        if !file.is_empty() && !out.contains(file) { out.push(file) }
+    }
+    out
+}
+
+/// The compound clips of the scene that play a file inside, in the order of time.
+priv fn boxes_with(p: project.Project, s: project.Scene, file: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in in_time(s, { c => !scene_in(c).is_empty() && !c.hidden }) {
+        let c = s.clip(id) ?? continue
+        if files_of(voices_in(p, c)).contains(file) { out.push(id.clone()) }
+    }
+    out
+}

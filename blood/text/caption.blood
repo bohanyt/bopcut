@@ -5,6 +5,9 @@ namespace text
 /// A caption to be made. Its times, and those of its words, are seconds of the timeline.
 priv struct Cue { words: Vec<project.Word>, text: str, from: f64, to: f64, of: Option<str> = .None, lane: u64 = 0 }
 
+/// Words that captions are made of together: all of a recording, or a phrase.
+priv struct Speech { file: str, phrases: bool, words: Vec<project.Word> }
+
 /// How many words a caption has at most.
 priv fn count_of(ask: std.json.DocNode) -> u64 fails { Stop } {
     if !feature.has(ask, "count") { return 3 }
@@ -20,33 +23,51 @@ priv fn usual_style(p: project.Project, frame: project.Size) -> str { chosen_sty
 priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "words clip media timeline count track style fillers replace names", true)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
-    let read = words_asked(ask, body)?
-    // A phrase is a caption of its own, so each is shared out alone.
-    let phrases = are_phrases(read)
-    let runs: Vec<Vec<project.Word>> = []
-    if phrases { runs = phrase_words(read) } else { runs.push(tidied(read)) }
-    if field_flag(ask, "fillers")? == .Some(false) { for run in mut runs { run.retain({ w => !is_filler(w.text) }) } }
-    let names = names_for(ask, p, read)?
-    if !names.is_empty() { for i in 0..runs.len() { runs[i] = with_names(runs[i], names) } }
-    let all: u64 = 0
-    for run in runs { all += run.len() }
+    let read = spoken_asked(ask, body)?
     let count = count_of(ask)?
-    let voices = voices_of(ask, s)?
+    let voices = voices_of(ask, p, s)?
+    let owners: Vec<str> = []
+    for v in voices { if !owners.contains(v.owner()) { owners.push(v.owner()) } }
+    let files = files_of(voices)
+    if read[0].file.is_empty() && files.len() > 1 {
+        fail stop("\"${owners[0]}\" plays several recordings: ${std.text.join(files, ", ")}. Send the words of each, as {\"clip\":\"${owners[0]}\",\"words\":{\"${files[0]}\":[[\"so\",0.5,0.8]]}}.")
+    }
+    if !read[0].file.is_empty() && voices.is_empty() { fail stop("Words of files need the clip they are heard in. ${voices_line(p, s)}") }
+    let fillers = field_flag(ask, "fillers")? ?? true
+    let runs: Vec<Speech> = []
+    let all: u64 = 0
+    for one in read {
+        if !one.file.is_empty() && !files.contains(one.file) { continue }
+        // A phrase is a caption of its own, so each is shared out alone.
+        let phrases = are_phrases(one.words)
+        let parts: Vec<Vec<project.Word>> = []
+        if phrases { parts = phrase_words(one.words) } else { parts.push(tidied(one.words)) }
+        let names = names_for(ask, p, one.words)?
+        for part in parts {
+            let words = part.clone()
+            if !fillers { words.retain({ w => !is_filler(w.text) }) }
+            if !names.is_empty() { words = with_names(words, names) }
+            all += words.len()
+            runs.push(Speech { file: one.file.clone(), phrases, words })
+        }
+    }
     let cues: Vec<Cue> = []
     if voices.is_empty() {
         let joints = joints_of(s)
-        for run in runs { cues.append_move(cues_in(run, count, phrases, joints, .None, 1000000.0)) }
+        for run in runs { cues.append_move(cues_in(run.words, count, run.phrases, joints, .None, 1000000.0)) }
     }
-    for id in voices {
-        let c = s.clip(id) ?? continue
-        for run in runs { cues.append_move(cues_in(said_by(c, run), count, phrases, [], .Some(id.clone()), c.end().to_seconds())) }
+    for v in voices {
+        for run in runs {
+            if !run.file.is_empty() && run.file != v.file() { continue }
+            cues.append_move(cues_in(v.said(run.words), count, run.phrases, [], .Some(v.owner()), v.end()))
+        }
     }
     let heard: u64 = 0
     for cue in cues { heard += cue.words.len() }
-    if heard == 0 { fail stop(unheard_line(s, voices)) }
+    if heard == 0 { fail stop(unheard_line(voices)) }
     in_a_row(mut cues)
-    if cues.is_empty() { fail stop(unheard_line(s, voices)) }
-    let old = in_time(s, { c => is_caption(c) && (if c.links.caption_of is .Some(id) { voices.contains(id) } else { voices.is_empty() }) })
+    if cues.is_empty() { fail stop(unheard_line(voices)) }
+    let old = in_time(s, { c => is_caption(c) && (if c.links.caption_of is .Some(id) { owners.contains(id) } else { voices.is_empty() }) })
     let name = field_text(ask, "track")? ?? titled("captions")
     let anew = field_flag(ask, "replace")? ?? false
     let gone: Vec<str> = []
@@ -67,48 +88,57 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     v.number("from", cues[0].from)
     v.number("to", cues[cues.len() - 1].to)
     if voices.len() > 0 && heard < all { v.count("notHeard", all - heard) }
+    if field_text(ask, "media")? is .Some(file) && !feature.has(ask, "clip") {
+        let boxes = boxes_with(p, s, file)
+        if !boxes.is_empty() { v.text("alsoIn", std.text.join(boxes, ", ")) }
+    }
     tell_font(ask, mut v, caption_params(frame, asked))?
     let edits = taken_off(p, s, gone)
     edits.append_move(place_cues(p, s, name, cues, asked, gone, .Some(anew))?)
     step(ask, p, "Make captions", move edits, v)?
 }
 
-/// The clips whose words these are, in the order of time. None when the times are those of the timeline.
-priv fn voices_of(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop } {
+/// Whose words these are, in the order of time. None when the times are those of the timeline.
+priv fn voices_of(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> Vec<Voice> fails { Stop } {
     let of_clip = field_text(ask, "clip")?
     let of_file = field_text(ask, "media")?
     if of_clip is .Some(id) {
-        let c = s.clip(id) ?? fail stop("There is no clip \"${id}\". ${voices_line(s)}")
-        if timeline.is_backwards(c) { fail stop("The clip \"${id}\" plays backwards, and nobody says words like that. ${voices_line(s)}") }
-        if !is_heard(c) { fail stop("The clip \"${id}\" makes no sound. ${voices_line(s)}") }
-        return [id.clone()]
+        let c = s.clip(id) ?? fail stop("There is no clip \"${id}\". ${voices_line(p, s)}")
+        if timeline.is_backwards(c) { fail stop("The clip \"${id}\" plays backwards, and nobody says words like that. ${voices_line(p, s)}") }
+        let inside = voices_in(p, c)
+        if inside.is_empty() { fail stop("The clip \"${id}\" makes no sound. ${voices_line(p, s)}") }
+        return inside
     }
     if of_file is .Some(file) {
         let ids = in_time(s, { c => is_heard(c) && !c.hidden && c.media() == .Some(file) })
-        if ids.is_empty() { fail stop("No clip here plays the file \"${file}\". ${voices_line(s)}") }
-        return ids
+        if ids.is_empty() {
+            let boxes = boxes_with(p, s, file)
+            if !boxes.is_empty() { fail stop("The file \"${file}\" plays inside a compound clip: send \"clip\" with one of: ${std.text.join(boxes, ", ")}.") }
+            fail stop("No clip here plays the file \"${file}\". ${voices_line(p, s)}")
+        }
+        let out: Vec<Voice> = []
+        for id in ids { if s.clip(id) is .Some(c) { out.append_move(voices_in(p, c)) } }
+        return out
     }
-    let there = ids_of(s, { c => is_heard(c) })
-    if !(field_flag(ask, "timeline")? ?? false) && !there.is_empty() { fail stop("Say what these words are of. ${voices_line(s)}") }
+    let there = ids_of(s, { c => has_voice(p, c) })
+    if !(field_flag(ask, "timeline")? ?? false) && !there.is_empty() { fail stop("Say what these words are of. ${voices_line(p, s)}") }
     []
 }
 
-priv fn voices_line(s: project.Scene) -> str {
-    let there = ids_of(s, { c => is_heard(c) })
+priv fn voices_line(p: project.Project, s: project.Scene) -> str {
+    let there = ids_of(s, { c => has_voice(p, c) })
     if there.is_empty() { return "No clip here has a voice: send \"timeline\":true, and the times in seconds of the timeline." }
     "Send \"clip\" with one of: ${there}, or \"timeline\":true when the times are those of the timeline."
 }
 
-priv fn unheard_line(s: project.Scene, voices: Vec<str>) -> str {
+priv fn unheard_line(voices: Vec<Voice>) -> str {
     let spans: Vec<str> = []
-    for id in voices {
-        if s.clip(id) is .Some(c) { if spans.len() < 6 { spans.push("\"${id}\" plays ${sec(c.trim_start)} to ${sec(timeline.media_time(c, c.end()))} s of its file") } }
-    }
+    for v in voices { if spans.len() < 6 { spans.push("\"${v.clip.id}\" plays ${num(v.part.from)} to ${num(v.part.to)} s of its file") } }
     if spans.is_empty() { return "There are no words to show. ${WORDS_FORM}" }
     "None of these words are heard: ${std.text.join(spans, ", ")}. Send the times in seconds of the file."
 }
 
-/// The words of a file that the clip plays, in seconds of the timeline. A word goes with the clip that plays its middle.
+/// The words of a file, or of the scene of a compound clip, that the clip plays, in seconds of the timeline. A word goes with the clip that plays its middle.
 priv fn said_by(c: project.Clip, words: Vec<project.Word>) -> Vec<project.Word> {
     let speed = timeline.Speed.of(c.retime)
     let from = c.trim_start

@@ -333,7 +333,7 @@ priv fn caption_all(ask: std.json.DocNode, p: project.Project, s: project.Scene,
     let none = talk.say("The words of this recording are not written down yet.", "Kata-kata rekaman ini belum ditranskripsi.")
     let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
     let chosen = read ?? []
-    let heard = in_time(s, { c => is_heard(c) && !c.hidden && chosen.contains(c.id) })
+    let heard = in_time(s, { c => !c.hidden && chosen.contains(c.id) && has_voice(p, c) })
     let is_all = heard.is_empty()
     if is_all { heard = sounding(s) }
     let files = to_caption(ask, p, s, heard, is_all)?
@@ -346,6 +346,23 @@ priv fn caption_all(ask: std.json.DocNode, p: project.Project, s: project.Scene,
     let done: Vec<str> = []
     for id in heard {
         let c = s.clip(id) ?? continue
+        if !scene_in(c).is_empty() {
+            // One message for all that is said inside.
+            let some = feature.Values.new()
+            for file in files_of(voices_in(p, c)) {
+                if !files.any({ x => x.file == file }) { continue }
+                if said.get(file) is .Some(words) { some.json(file, std.text.from_utf8_lossy(words.raw_bytes())) }
+            }
+            if some.done().is_empty() { continue }
+            let v = feature.Values.new()
+            v.text("scene", s.id)
+            v.text("clip", id)
+            v.json("words", some.done())
+            v.flag("replace", true)
+            v.flag("person", true)
+            calls.push(v.done())
+            continue
+        }
         let file = if c.media() is .Some(own) { "${own}" } else { continue }
         // One message for all clips of a file.
         if (is_all && done.contains(file)) || !files.any({ x => x.file == file }) { continue }

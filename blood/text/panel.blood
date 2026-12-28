@@ -128,7 +128,7 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene) {
     sheet.title("captions", "Captions from speech", "Caption dari ucapan")
     let has = !in_time(s, { c => is_caption(c) }).is_empty()
     let make = if has { sheet.say("Make captions again", "Buat ulang caption") } else { sheet.say("Add captions", "Buat caption") }
-    sheet.button("caption", make, !in_time(s, { c => is_heard(c) && !c.hidden }).is_empty())
+    sheet.button("caption", make, !in_time(s, { c => !c.hidden && has_voice(p, c) }).is_empty())
     if has {
         let look = sheet.say("Check the words", "Cek kata-katanya")
         sheet.button("review", look, true)
@@ -186,16 +186,26 @@ priv fn listen_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
     let more = sheet.say("Listen to", "Dengarkan")
     sheet.put("more", "listen", more, feature.Values.new())
     let out = left_out(p, all, [])
-    for i in 0..std.num.min(all.len(), 40) { sheet.toggle("listen:${all[i].file}", played_name(s, all[i].file), !out[i]) }
+    for i in 0..std.num.min(all.len(), 40) { sheet.toggle("listen:${all[i].file}", played_name(p, s, all[i].file), !out[i]) }
     sheet.put("end", "listened", "", feature.Values.new())
 }
 
-/// What a file is called on the timeline.
-priv fn played_name(s: project.Scene, file: str) -> str {
+/// What a file is called on the timeline, or else inside a compound clip.
+priv fn played_name(p: project.Project, s: project.Scene, file: str) -> str {
+    let here = name_there(s, file)
+    if !here.is_empty() { return here }
+    for one in p.scenes {
+        let name = name_there(one, file)
+        if !name.is_empty() { return name }
+    }
+    file.clone()
+}
+
+priv fn name_there(s: project.Scene, file: str) -> str {
     for id in in_time(s, { c => c.media() == .Some(file) }) {
         if s.clip(id) is .Some(c) { if !c.name.is_empty() { return c.name.clone() } }
     }
-    file.clone()
+    ""
 }
 
 priv fn count_part(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
@@ -384,7 +394,7 @@ priv fn more_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project
     let behind = sheet.say("Background", "Latar belakang")
     sheet.color("background", behind, if is_set(c, "background.enabled") { word_of(c, "background.color") } else { "" }, true)
     if is_set(c, "background.enabled") {
-        let boxes = [Item { key: "block", en: "Around all of it", id: "Satu kotak" }, Item { key: "line", en: "Around each line", id: "Tiap baris" }, Item { key: "word", en: "Around each word", id: "Tiap kata" }]
+        let boxes: Vec<Item> = [Item { key: "block", en: "Around all of it", id: "Satu kotak" }, Item { key: "line", en: "Around each line", id: "Tiap baris" }, Item { key: "word", en: "Around each word", id: "Tiap kata" }]
         sheet.choice("box", sheet.say("Box", "Kotak"), word_of(c, "background.shape"), boxes, false)
     }
     slider_part(mut sheet, s, ids, "radius", "Corner radius", "Radius sudut")

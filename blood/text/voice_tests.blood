@@ -1,0 +1,67 @@
+/// Words that are said inside compound clips.
+namespace text
+
+test "what a compound clip plays is heard, and only that" {
+    let c = boxed()
+    assert to_hear(c, "{}") == "rec 0.5-3.5, guest 19.5-22.5"
+    assert to_hear(c, r#"{"clips":["box"],"without":["rec"]}"#) == "guest 19.5-22.5"
+    assert act(mut c, [project.Edit.set_param("inside", "b", "muted", .Some(.Flag(true)))]) && to_hear(c, "{}") == "rec 0.5-3.5"
+    assert act(mut c, [project.Edit.set_param("s", "box", "muted", .Some(.Flag(true)))])
+    assert send(mut c, "hear", "{}").starts_with("Nothing here plays a recording that can be heard.")
+}
+
+test "words said inside a compound clip are captioned where they are heard, and stay with it" {
+    let c = boxed()
+    // "Halo" is before the part that plays, "Jauh." after it.
+    let said = send(mut c, "caption", "{\"clip\":\"box\",${TWO_VOICES}}")
+    assert said.starts_with(r#"ok {"captions":2,"#) && said.contains(r#""notHeard":2"#)
+    assert texts(c.project) == "10.2-11.4 semua, apa? | 12.5-13.3 Baik."
+    assert c.project.scenes[0].clip("cap-1") is .Some(first) && first.links.caption_of == Option.Some("box")
+    // The words the model was unsure of are found through the clip.
+    assert send(mut c, "review", "{${TWO_VOICES}}").starts_with("{\"words\":3,\"unsure\":2}\ncap-1 at 10.2 s: 1 \"semua,\"")
+    let how = timeline.How { fps: tempo.Rate.AT_30, by: .Agent }
+    let ids = timeline.Ids.new("n")
+    let edits = timeline.move_clips(c.project.scenes[0], how, mut ids, ["box"], tempo.Time.seconds(1.0), .None) catch { _why => [] }
+    assert act(mut c, move edits) && texts(c.project) == "11.2-12.4 semua, apa? | 13.5-14.3 Baik."
+}
+
+test "a compound clip in another one, played faster" {
+    let c = boxed()
+    let middle = c.project.scenes[0].clone()
+    middle.id = "middle"
+    middle.is_main = false
+    middle.kind = .Some("compound")
+    let outer = project.Clip { id: "outer", content: .Compound { scene: "middle", angle: .None }, start: tempo.Time.ZERO, duration: tempo.Time.seconds(4.0), trim_start: tempo.Time.seconds(10.0), retime: .Some(project.Retime { rate: 2.0 }) }
+    let main = project.Track { id: "main", kind: .Video, clips: [move outer] }
+    let p = project.Project {
+        metadata: project.Metadata { id: "p" }, settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1080.0, height: 1920.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: move main } }, move middle, c.project.scenes[1].clone()]
+    }
+    let d = project.Client.alone(move p)
+    assert to_hear(d, "{}") == "rec 0.5-3.5, guest 19.5-22.5"
+    assert send(mut d, "caption", "{\"clip\":\"outer\",${TWO_VOICES}}").starts_with("ok")
+    assert texts(d.project) == "0.1-0.9 semua, apa? | 1.25-2 Baik."
+}
+
+test "refusals of words inside compound clips" {
+    let c = boxed()
+    assert send_with(mut c, "caption", r#"{"clip":"box"}"#, TALK).starts_with("\"box\" plays several recordings: rec, guest. Send the words of each, as {\"clip\":\"box\",\"words\":{\"rec\":")
+    assert send_with(mut c, "caption", r#"{"media":"rec"}"#, TALK) == "The file \"rec\" plays inside a compound clip: send \"clip\" with one of: box."
+    assert send_with(mut c, "caption", "{}", TALK).starts_with("Say what these words are of. Send \"clip\" with one of: box, or")
+    assert send(mut c, "caption", "{\"timeline\":true,${TWO_VOICES}}").starts_with("Words of files need the clip they are heard in. ")
+    assert send(mut c, "caption", r#"{"clip":"box","words":{"guest":[["Jauh.",30,31]]}}"#).starts_with("None of these words are heard: \"a\" plays 1 to 3 s of its file, \"b\" plays 20 to 22 s of its file.")
+    assert act(mut c, [project.Edit.set_param("inside", "a", "muted", .Some(.Flag(true))), project.Edit.set_param("inside", "b", "muted", .Some(.Flag(true)))])
+    assert send_with(mut c, "caption", r#"{"clip":"box"}"#, TALK).starts_with("The clip \"box\" makes no sound. ")
+}
+
+test "one press captions a compound clip with all who speak in it" {
+    let c = boxed()
+    assert shown(c, r#"{"clips":[],"at":0}"#).contains("|button caption=|") && shown(c, r#"{"clips":[],"at":0}"#).contains("|switch listen:rec=on|switch listen:guest=on|")
+    assert send(mut c, "press", r#"{"key":"caption","clips":[],"at":0,"lang":"en"}"#).starts_with(r#"{"needs":["heard"],"hear":[{"media":"rec","from":0.5,"until":3.5},{"media":"guest","from":19.5,"until":22.5}]"#)
+    let line = "{\"key\":\"caption\",\"clips\":[],\"at\":0,\"lang\":\"en\",${TWO_VOICES}}"
+    assert send(mut c, "press", line).starts_with("ok") && texts(c.project) == "10.2-11.4 semua, apa? | 12.5-13.3 Baik."
+    assert send(mut c, "press", line).starts_with("ok") && texts(c.project) == "10.2-11.4 semua, apa? | 12.5-13.3 Baik."
+    // One of the two is not listened to.
+    assert send(mut c, "press", r#"{"key":"listen:guest","clips":[],"at":0}"#).starts_with("ok")
+    assert send(mut c, "press", line).starts_with("ok") && texts(c.project) == "10.2-11.4 semua, apa?"
+}
