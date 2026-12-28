@@ -4,73 +4,98 @@ namespace editor
 /// This close to its end a press holds the edge of a clip, in points.
 const GRIP_PT: f32 = 8.0
 
-/// Draws clip `c` from `a` to `b`, the part of it that is in a view of `w` points.
-fn draw_clip(s: Editor, c: Clip, a: f32, b: f32, w: f32, mut v: ui.View<Msg>) {
+/// Where a clip is drawn: from `a` to `b`, the part of it that is in view. It begins at `from`, and
+/// `starts` and `ends` say whether its edges can be seen.
+@derive(Copy)
+struct Span { from: f32, a: f32, b: f32, starts: bool, ends: bool }
+
+/// Draws clip `c` in a row of `row_h` points.
+fn draw_clip(s: Editor, t: project.Track, c: project.Clip, at: Span, row_h: f32, mut v: ui.View<Msg>) {
     let th = s.theme
-    let from = s.x_of(c.at)
-    let to = s.x_of(c.end())
-    let picked = s.t.selected == .Some(c.id)
-    let base = rgb(th.clip(c.kind))
+    let w = at.b - at.a
+    let h = row_h - th.row_gap
+    let picked = s.picked.contains(c.id)
+    let base = rgb(th.clip(c.content))
     let white = rgb(0xffffff)
+    let bar = w < th.bar_w
+    let edge = if picked { rgb(th.picked) } else { ui.Color.over_srgb(base, white, 0.2) }
     let st = v.style(ui.Style {
-        bg: .Some(base), hover_bg: .Some(ui.Color.over_srgb(base, white, 0.08)), pressed_bg: .Some(base)
-        radius: th.clip_radius, border_w: th.clip_border
-        border: .Some(if picked { rgb(th.picked) } else { ui.Color.over_srgb(base, white, 0.2) })
-        clip_children: true
+        bg: .Some(if bar { edge } else { base }), hover_bg: .Some(ui.Color.over_srgb(base, white, 0.08)), pressed_bg: .Some(base)
+        radius: if bar { 0.0 } else { th.clip_radius }, border_w: if bar { 0.0 } else { th.clip_border }
+        border: .Some(edge), opacity: if c.hidden { th.off } else { 1.0 }, clip_children: !bar
     })
-    v.col_at("clip", c.id, ui.Box { w: px(b - a), h: px(th.clip_h), style: st }) { mut v =>
-        v.on_click(.Select(c.id))
+    v.col("clip ${c.id}", ui.Box { w: px(w), h: px(h), style: st }) { mut v =>
+        v.on_click(.Select { id: c.id.clone(), more: false })
         v.describe(if picked { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-        draw_title(s, c, b - a, mut v)
-        if c.kind is .Video && b - a > 8.0 { draw_film(s, c, from, a, b, mut v) }
+        let film = row_h >= th.film_row_h && w > 2.0 * th.bar_w && s.file_of(c) is .Some(m) && m.count > 0
+        draw_title(s, t, c, w, if film { th.clip_title_h } else { h }, mut v)
+        if film { draw_film(s, c, at, mut v) }
     }
-    v.on_input({ move e => clip_input(s, c.id, from >= 0.0, to <= w, move e) })
+    v.on_input({ move e => clip_input(s, c, at.starts, at.ends, move e) })
 }
 
-priv fn draw_title(s: Editor, c: Clip, w: f32, mut v: ui.View<Msg>) {
+/// Stands in, unseen, for a held clip that is no longer drawn where the press was: on another track, or
+/// scrolled out of view. The toolkit sends the moves and the release to the element of the press, and
+/// to nothing when that is gone. So the path of keys must be the same as that of the clip.
+fn draw_grip(s: Editor, id: str, mut v: ui.View<Msg>) {
+    let at = s.scene().find_clip(id) ?? return
+    let c = s.scene().clip_at(at) ?? return
+    v.col("clip $id", ui.Box { w: px(0.0), h: px(0.0) }) { mut v => v.on_click(.Select { id: c.id.clone(), more: false }) }
+    v.decorative()
+    v.on_input({ move e => clip_input(s, c, false, false, move e) })
+}
+
+priv fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32, mut v: ui.View<Msg>) {
     let th = s.theme
-    v.row("title", ui.Box { h: px(th.clip_title_h), align: .End }) { mut v =>
-        // A control is named after the text in it, but only without a value of its own. So screen
-        // readers get this text, too small to draw, instead of the cut name.
-        let unseen = v.style(ui.Style { font: ui.Font.sized(0.0, ui.FACE_REGULAR), skip_text_measure: true })
-        v.text_box("told", "${c.name}, ${clock(c.at)} to ${clock(c.end())}", px(6.0), px(th.clip_title_h), unseen)
-        if say(s, mut v, "name", c.name, th.clip_text, w - 12.0) > 0.0 { v.decorative() }
+    let name = s.clip_name(c)
+    v.row("title", ui.Box { h: px(h), align: if h > th.clip_title_h { ui.Align.Center } else { ui.Align.End } }) { mut v =>
+        let hidden = if c.hidden || t.hidden { ", hidden" } else { "" }
+        let locked = if c.locked || t.locked { ", locked" } else { "" }
+        tell(mut v, "$name, ${clock_text(c.start.ticks)} to ${clock_text(c.end().ticks)}$hidden$locked", w)
+        v.spacer("edge", px(2.0), .Fill)
+        if say(s, mut v, "name", name, th.clip_text, w - 12.0) > 0.0 { v.decorative() }
     }
 }
 
 /// The row of pictures from the clip's own file, side by side from where the clip starts, so they
-/// move with it. Only those in view (`a` to `b`) are declared. The first can start left of the view:
-/// the row is laid out from its right edge, since a gap can't be negative.
-priv fn draw_film(s: Editor, c: Clip, from: f32, a: f32, b: f32, mut v: ui.View<Msg>) {
-    let m = s.t.find_media(c.media) ?? return
+/// move with it. Only those in view are declared. The first can start left of the view: the row is laid
+/// out from its right edge, since a gap can't be negative.
+priv fn draw_film(s: Editor, c: project.Clip, at: Span, mut v: ui.View<Msg>) {
+    let m = s.file_of(c) ?? return
     let w = s.theme.film_w
     let h = s.theme.film_h
-    let k = std.f32.floor((a - from) / w)
-    let end = std.f32.ceil((b - from) / w)
+    let speed = timeline.Speed.of(c.retime)
+    let k = std.f32.floor((at.a - at.from) / w)
+    let end = std.f32.ceil((at.b - at.from) / w)
     v.col("film", ui.Box { h: px(h), align: .End }) { mut v =>
-        v.row("row", ui.Box { w: px(b - from - k * w), h: px(h) }) { mut v =>
+        v.row("row", ui.Box { w: px(at.b - at.from - k * w), h: px(h) }) { mut v =>
             while k < end {
-                let at = c.offset + s.ms((k + 0.5) * w)
-                v.image("p${k.to_i64()}", ui.Size { w, h }, ui.ImageId { raw: m.picture(at) })
+                let into = clock.MediaTime { ticks: s.ticks((k + 0.5) * w) }
+                v.image("p${k.to_i64()}", ui.Size { w, h }, ui.ImageId { raw: m.picture(speed.media_after(c.trim_start, into).ticks) })
                 k += 1.0
             }
         }
     }
 }
 
-/// Which part of a clip a press lands on. An edge scrolled out of view can't be held.
+/// Which part of a clip a press lands on. An edge that can't be seen can't be held.
 priv fn grip_at(x: f32, w: f32, left: bool, right: bool) -> Grip {
     let edge = std.num.min(GRIP_PT, w / 4.0)
     if left && x < edge { .Left } else if right && x > w - edge { .Right } else { .Body }
 }
 
-priv fn clip_input(s: Editor, id: u64, left: bool, right: bool, move e: ui.InputEvent) -> ui.Reply<Msg> {
-    let held = if s.t.drag is .Some(d) { d.id == id } else { false }
+priv fn clip_input(s: Editor, c: project.Clip, left: bool, right: bool, move e: ui.InputEvent) -> ui.Reply<Msg> {
+    let held = if s.drag is .Some(d) { d.id == c.id } else { false }
     let x = e.rect.x + e.x
+    // From the top of the tracks, as they are in view.
+    let y = e.rect.y + e.y - s.tracks_y()
     match e.kind {
-        .Down { button, .. } if button == ui.Button.Left => .Send(.Grab { id, grip: grip_at(e.x, e.rect.w, left, right), x })
-        .Down { button, .. } if button == ui.Button.Right => .Send(.OpenMenu { id, x, y: e.rect.y + e.y })
-        .Move if held => .Send(.DragTo(x))
+        .Down { button, clicks } if button == ui.Button.Left => {
+            if clicks == 2 && c.content is .Compound { .. } { return .Send(.Enter(c.id.clone())) }
+            .Send(.Grab { id: c.id.clone(), grip: grip_at(e.x, e.rect.w, left, right), x, y, more: e.mods.cmd || e.mods.shift })
+        }
+        .Down { button, .. } if button == ui.Button.Right => .Send(.OpenMenu { id: c.id.clone(), x, y: e.rect.y + e.y })
+        .Move if held => .Send(.DragTo { x, y })
         .Up { .. } if held => .Send(.Drop)
         .Cancel if held => .Send(.CancelDrag)
         .Wheel { dx, dy, .. } => wheel(dx, dy)

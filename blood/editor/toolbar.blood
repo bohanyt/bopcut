@@ -5,27 +5,15 @@ fn draw_toolbar(s: Editor, mut v: ui.View<Msg>) {
     let th = s.theme
     let bar = v.style(ui.Style { bg: .Some(rgb(th.toolbar)), pad: ui.Insets.xy(th.edge, (th.toolbar_h - th.control_h) / 2.0) })
     v.row("bar", ui.Box { h: px(th.toolbar_h), gap: th.gap, align: .Center, style: bar }) { mut v =>
-        button(s, mut v, "split", "Split", s.t.can_split(), .Split)
-        button(s, mut v, "delete", "Delete", s.t.selected is .Some(_), .Delete)
-        button(s, mut v, "undo", "Undo", s.t.can_undo(), .Undo)
-        button(s, mut v, "redo", "Redo", s.t.can_redo(), .Redo)
+        button(s, mut v, "split", "Split", !s.under_playhead().is_empty(), .Split)
+        button(s, mut v, "delete", "Delete", !s.picked.is_empty(), .Delete)
+        button(s, mut v, "undo", "Undo", s.h.undo_label().is_some(), .Undo)
+        button(s, mut v, "redo", "Redo", s.h.redo_label().is_some(), .Redo)
         v.space()
-        button(s, mut v, "play", if s.playing { "Pause" } else { "Play" }, s.t.duration() > 0, .Play)
-        let _ = say(s, mut v, "time", clock(s.t.playhead), th.time_text, th.time_w)
+        button(s, mut v, "play", if s.playing { "Pause" } else { "Play" }, s.length > 0, .Play)
+        let _ = say(s, mut v, "time", "${clock_text(s.playhead)} / ${clock_text(s.length)}", th.time_text, th.time_w)
         v.space()
         button(s, mut v, "out", "Zoom out", s.zoom > 0, .ZoomOut)
         button(s, mut v, "in", "Zoom in", s.can_zoom_in(), .ZoomIn)
-    }
-}
-
-priv fn button(s: Editor, mut v: ui.View<Msg>, key: str, label: str, enabled: bool, move msg: Msg) {
-    let th = s.theme
-    let st = ui.Style { radius: th.radius, bg: .Some(rgb(th.button)) }
-    let live = ui.Style { hover_bg: .Some(rgb(th.button_hover)), pressed_bg: .Some(rgb(th.button_pressed)), ..st }
-    let style = v.style(if enabled { live } else { ui.Style { opacity: th.off, ..st } })
-    let w = s.width_of(label, th.button_text)
-    v.row(key, ui.Box { style, w: px(w + 2.0 * th.edge), h: px(th.control_h), align: .Center, pad: ui.Insets.xy(th.edge, 0.0) }) { mut v =>
-        if enabled { v.on_click(msg.clone()) } else { v.describe(ui.DISABLED, "") }
-        let _ = say(s, mut v, "label", label, th.button_text, w)
     }
 }

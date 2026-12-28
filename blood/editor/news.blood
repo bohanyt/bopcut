@@ -1,24 +1,32 @@
 /// The bridge from the page: finished jobs and other news from JavaScript, as messages.
-/// On the wire each one is JSON with a `kind`, for example
-/// `{"kind":"opened","ticket":1,"media":{...}}`. What the page reads back is `Editor.report`.
+/// On the wire each one is JSON with a `kind`, for example `{"kind":"playedTo","at":120000}`.
+/// What the page reads back is `Editor.report` and `Editor.plays`.
 namespace editor
 
 @derive(Eq, Show, std.Json) @std.Json(tag: "kind", rename_all: "camelCase")
 pub enum News {
     /// The measured widths of the letters in `text`, for one font and size.
     Letters { face: u8, size: f32, text: str, widths: Vec<f32> }
-    /// A file that is ready to be used by clips.
-    Media { media: Media }
+    /// Files of the project that clips can show now.
+    Media { list: Vec<Media> }
     /// The text of a project file.
     Project { text: str }
+    /// Something random for the ids of new clips.
+    Ids { start: str }
+    /// Something to tell the user.
+    Note { text: str }
     /// A file was dropped at this point of the window. `ticket` names it until it is open.
     Dropped { ticket: u64, name: str, x: f32, y: f32 }
-    /// The dropped file is open and its pictures are ready.
-    Opened { ticket: u64, media: Media }
+    Opened { ticket: u64, what: FileKind, media: Media }
     Failed { ticket: u64, why: str }
-    /// The clock while playing. `width` is the width of the window.
-    PlayedTo { at: i64, width: f32 }
+    /// Playing has to stop, as nobody sees the page.
+    Pause
+    /// The clock while playing.
+    PlayedTo { at: i64 }
 }
+
+@derive(Copy, Eq, Show, std.Json) @std.Json(rename_all: "lowercase")
+pub enum FileKind { Video, Image, Sound }
 
 pub fn read_news(data: [u8]) -> Option<News> {
     try { .Some(std.json.decode_bytes<News>(data)?) } catch { std.json.Bad { .. } => .None }

@@ -1,0 +1,56 @@
+/// Opening and saving project files.
+namespace editor.window_tests
+
+test "a new window has an empty project that can be saved" {
+    let p = open_empty()
+    assert p.app.clips == 0 && p.app.rows.len() == 1 && p.app.length == 0
+    let again = project.open(project.save(p.app.p))?
+    assert again.scenes.len() == 1 && again.main_scene().is_some()
+}
+
+test "a project is saved as it was, also after a look around" {
+    let text = nested("s")
+    let p = open_with(text)
+    p.press(tool("in"))
+    p.app.enter("c2")
+    p.app.back_to(0)
+    p.key(115, 1)
+    assert p.app.saves == 1 && p.app.clips == 3 // Ctrl+S saves, it doesn't split.
+    assert project.save(p.app.p) == text
+}
+
+test "a changed project is saved with the change and its new length" {
+    let p = open()
+    p.press(clip(2, 10))
+    p.press(tool("delete"))
+    p.key(115, 1)
+    let again = project.open(project.save(p.app.p))?
+    assert again.scenes[0].clip("c10").is_none() && again.metadata.duration.ticks == 16000 * 120
+}
+
+test "a file that can't be opened says why and changes nothing" {
+    let p = open()
+    p.press(clip(1, 2))
+    p.press(tool("delete"))
+    for (text, why) in [("{}", "\"version\" is missing"), ("", "the file is empty"), ("{\"version\":30}", "older version"), (sample().replace("\"duration\":360000", "\"duration\":\"long\""), "duration")] {
+        p.tell_project(text)
+        assert p.app.note.starts_with("Can't open the project. ") && p.app.note.contains(why)
+        assert p.app.clips == 9 && p.app.h.undo_label() is .Some(label) && label == "Delete"
+    }
+    p.tell_project(sample())
+    assert p.app.clips == 10 && p.app.note == "Opened Trip" && p.app.h.undo_label().is_none() && p.app.opened == 2
+}
+
+test "a project opens where the person was" {
+    let view = ",\"timelineViewState\":{\"zoomLevel\":1,\"scrollLeft\":0,\"playheadTime\":600000}}"
+    let text = sample()
+    let p = open_with("${text[0..text.len() - 1]}$view")
+    assert p.app.playhead == 600000 && p.app.pps() == 40.0
+}
+
+test "the page gets the times of a project of days as they are" {
+    let start: i64 = 60 * 3600 * 1000
+    let main = track_json("m", "", "video", [clip_json(1, "late", video("m1"), start, 2000)])
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [], main, [])]))
+    assert p.app.report()[2] == 25920240000.0 && p.app.length == 25920240000
+}

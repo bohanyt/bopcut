@@ -4,6 +4,9 @@ namespace project
 @derive(Copy, Eq, Show)
 pub struct Size { pub width: f64, pub height: f64 }
 
+/// The frame of a project that names none.
+pub const DEFAULT_CANVAS: Size = Size { width: 1920.0, height: 1080.0 }
+
 pub struct Settings {
     pub fps: clock.FrameRate
     pub canvas: Size
@@ -46,6 +49,12 @@ pub struct ViewState {
     pub layout: Layout = Layout {}
 }
 
+/// Whether it says no more than a file without settings does.
+priv fn says_the_usual(s: Settings) -> bool {
+    s.fps == clock.FrameRate.FPS_30 && s.canvas == DEFAULT_CANVAS && s.canvas_mode.is_none() && s.last_custom_canvas.is_none()
+        && s.original_canvas.is_none() && !s.canvas_chosen && !s.ripples_main && s.background.is_empty() && s.shutter_angle.is_none()
+}
+
 priv fn read_size(mut r: Reader, n: std.json.DocNode) -> Size fails { Damage } {
     let size = Size { width: number_at(mut r, n, "width")?, height: number_at(mut r, n, "height")? }
     let w = new_writer()
@@ -58,11 +67,43 @@ priv fn read_size(mut r: Reader, n: std.json.DocNode) -> Size fails { Damage } {
 priv fn write_size(mut w: Writer, size: Size) { write_pair(mut w, "width", size.width, "height", size.height) }
 priv fn write_size_opt(mut w: Writer, size: Option<Size>) { if size is .Some(s) { write_size(mut w, s) } }
 
+/// A frame in whole pixels, as the file has it.
+priv fn frame_of(n: std.json.DocNode) -> Option<Size> {
+    if !n.is_object() { return .None }
+    let width = n.get("width")?.as_f64()?
+    let height = n.get("height")?.as_f64()?
+    if width < 1.0 || height < 1.0 || width != std.f64.floor(width) || height != std.f64.floor(height) { return .None }
+    .Some(Size { width, height })
+}
+
+/// The frame of the project. One that isn't in whole pixels is `DEFAULT_CANVAS`, as the editor always
+/// read it. The file keeps its own text until the frame changes.
+priv fn read_canvas(mut r: Reader, n: std.json.DocNode) -> Size {
+    let size = frame_of(n) ?? DEFAULT_CANVAS
+    let w = new_writer()
+    write_size(mut w, size)
+    r.odd = .None
+    check_spelling(mut r, n, w.out)
+    size
+}
+
+/// One part of a frame rate, when it is a number above zero.
+priv fn fps_part(n: std.json.DocNode, key: str) -> Option<f64> {
+    if !n.is_object() { return .None }
+    let value = n.get(key)?.as_f64()?
+    if value > 0.0 { .Some(value) } else { .None }
+}
+
+/// A rate with a part that isn't a number above zero is 30 frames a second, as the editor always read
+/// it. The file keeps its own text until the rate changes.
 priv fn read_fps(mut r: Reader, n: std.json.DocNode) -> clock.FrameRate fails { Damage } {
-    let numerator = number_at(mut r, n, "numerator")?
-    let denominator = number_at(mut r, n, "denominator")?
-    let rate = clock.FrameRate { numerator: numerator.to_u32(), denominator: denominator.to_u32() }
-    if !rate.is_valid() || rate.numerator.to_f64() != numerator || rate.denominator.to_f64() != denominator { fail wrong(r, n, "a frame rate") }
+    let rate = clock.FrameRate.FPS_30
+    if fps_part(n, "numerator") is .Some(numerator) {
+        if fps_part(n, "denominator") is .Some(denominator) {
+            rate = clock.FrameRate { numerator: numerator.to_u32(), denominator: denominator.to_u32() }
+            if rate.numerator.to_f64() != numerator || rate.denominator.to_f64() != denominator { fail wrong(r, n, "a frame rate in whole numbers") }
+        }
+    }
     let w = new_writer()
     write_fps(mut w, rate)
     r.odd = .None
@@ -80,18 +121,18 @@ priv const SETTINGS_FIELDS: [str; 9] = [
 ]
 
 priv fn read_settings(mut r: Reader, n: std.json.DocNode) -> Settings fails { Damage } {
-    need_fields(r, n, ["fps", "canvasSize"])?
-    let s = Settings { fps: clock.FrameRate.FPS_30, canvas: Size { width: 0.0, height: 0.0 } }
+    let s = Settings { fps: clock.FrameRate.FPS_30, canvas: DEFAULT_CANVAS }
     s.layout = read_fields(mut r, n, SETTINGS_FIELDS) { r, key, at =>
         match key {
             "fps" => s.fps = read_fps(mut r, at)?,
-            "canvasSize" => s.canvas = read_size(mut r, at)?,
+            "canvasSize" => s.canvas = read_canvas(mut r, at),
             "canvasSizeMode" => s.canvas_mode = .Some(read_text(mut r, at)?),
             "lastCustomCanvasSize" => s.last_custom_canvas = .Some(read_size(mut r, at)?),
             "originalCanvasSize" => s.original_canvas = .Some(read_size(mut r, at)?),
             "canvasSizeChosen" => s.canvas_chosen = read_flag(r, at)?,
             "ripplesMain" => s.ripples_main = read_flag(r, at)?,
-            "background" => s.background = read_params(mut r, at)?,
+            // The editor takes a background that isn't an object as none.
+            "background" => if at.is_object() { s.background = read_params(mut r, at)? } else { r.odd = .Some("") },
             "shutterAngle" => s.shutter_angle = .Some(read_number(mut r, at)?),
             _ => return false,
         }
@@ -103,8 +144,9 @@ priv fn read_settings(mut r: Reader, n: std.json.DocNode) -> Settings fails { Da
 priv fn write_settings(mut w: Writer, s: Settings) {
     write_fields(mut w, s.layout, SETTINGS_FIELDS) { w, key =>
         match key {
-            "fps" => write_fps(mut w, s.fps),
-            "canvasSize" => write_size(mut w, s.canvas),
+            // A file that leaves these two out means the usual ones.
+            "fps" => if wants(w, s.fps != clock.FrameRate.FPS_30) { write_fps(mut w, s.fps) },
+            "canvasSize" => if wants(w, s.canvas != DEFAULT_CANVAS) { write_size(mut w, s.canvas) },
             "canvasSizeMode" => write_text_opt(mut w, s.canvas_mode),
             "lastCustomCanvasSize" => write_size_opt(mut w, s.last_custom_canvas),
             "originalCanvasSize" => write_size_opt(mut w, s.original_canvas),

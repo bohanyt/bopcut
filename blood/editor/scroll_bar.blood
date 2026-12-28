@@ -1,30 +1,52 @@
-/// The bar under the tracks.
+/// The bars under the tracks and right of them.
 namespace editor
 
 fn draw_scroll_bar(s: Editor, mut v: ui.View<Msg>) {
     let th = s.theme
-    let w = tracks_w(s, v.width())
+    let w = tracks_w(s)
+    let length = s.x_of(s.length + s.scroll)
     // One screen of empty room after the last clip.
-    let total = s.t.duration().to_f32() * s.pps() / 1000.0 + w
-    let thumb = std.num.max(w * w / total, th.thumb_min)
-    let run = std.num.max(w - thumb, 1.0)
-    let ms_per_pt = s.t.duration().to_f32() / run
-    let x = if ms_per_pt > 0.0 { s.scroll.to_f32() / ms_per_pt } else { 0.0 }
-    let st = v.style(ui.Style { bg: .Some(rgb(th.thumb)), hover_bg: .Some(rgb(th.thumb_hover)), radius: th.thumb_h / 2.0 })
+    let (lead, thumb, per_pt) = thumb_of(th, w, length + w, s.length.to_f32(), s.scroll.to_f32())
     v.row("scroll", ui.Box { h: px(th.scroll_h), align: .Center, pad: ui.Insets { left: th.side_w, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-        v.spacer("lead", px(x), .Fill)
-        v.rect("thumb", ui.Box { w: px(thumb), h: px(th.thumb_h), style: st })
+        v.spacer("lead", px(lead), .Fill)
+        v.rect("thumb", ui.Box { w: px(thumb), h: px(th.thumb_h), style: thumb_style(th, mut v) })
         v.decorative()
-        v.on_input({ move e => thumb_input(s, ms_per_pt, move e) })
+        v.on_input({ move e => thumb_input(s, per_pt, false, move e) })
     }
 }
 
-priv fn thumb_input(s: Editor, ms_per_pt: f32, move e: ui.InputEvent) -> ui.Reply<Msg> {
-    let x = e.rect.x + e.x
+/// Only there when not all tracks are in view.
+fn draw_down_bar(s: Editor, h: f32, mut v: ui.View<Msg>) {
+    let th = s.theme
+    v.col("down", ui.Box { w: px(th.down_bar_w), h: .Fill, align: .Center, pad: ui.Insets { left: 0.0, top: th.ruler_h, right: 0.0, bottom: 0.0 } }) { mut v =>
+        if s.most_down() <= 0.0 { return }
+        let (lead, thumb, per_pt) = thumb_of(th, h, s.rows_h(), s.most_down(), s.down)
+        v.spacer("lead", .Fill, px(lead))
+        v.rect("thumb", ui.Box { w: px(th.thumb_h), h: px(thumb), style: thumb_style(th, mut v) })
+        v.decorative()
+        v.on_input({ move e => thumb_input(s, per_pt, true, move e) })
+    }
+}
+
+/// How far the thumb is from the start of a bar of `room` points, how long it is, and by how much a
+/// point of the bar scrolls. `total` is what there is to see, in points, and `most` how far it scrolls.
+priv fn thumb_of(th: Theme, room: f32, total: f32, most: f32, now: f32) -> (f32, f32, f32) {
+    let thumb = std.num.min(std.num.max(room * room / total, th.thumb_min), room)
+    let per_pt = most / std.num.max(room - thumb, 1.0)
+    (if per_pt > 0.0 { now / per_pt } else { 0.0 }, thumb, per_pt)
+}
+
+priv fn thumb_style(th: Theme, mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(rgb(th.thumb)), hover_bg: .Some(rgb(th.thumb_hover)), radius: th.thumb_h / 2.0 })
+}
+
+priv fn thumb_input(s: Editor, per_pt: f32, down: bool, move e: ui.InputEvent) -> ui.Reply<Msg> {
+    let at = if down { e.rect.y + e.y } else { e.rect.x + e.x }
     match e.kind {
-        .Down { button, .. } if button == ui.Button.Left => .Send(.BarGrab(x))
-        .Move if s.bar is .Some(_) => .Send(.BarTo { x, ms_per_pt })
+        .Down { button, .. } if button == ui.Button.Left => .Send(.BarGrab { at, down })
+        .Move if s.bar is .Some(_) => .Send(.BarTo { at, per_pt })
         .Up { .. } | .Cancel if s.bar is .Some(_) => .Send(.BarEnd)
+        .Wheel { dx, dy, .. } => if down { wheel(dx, dy) } else { wheel_sideways(dx, dy) }
         _ => .Pass
     }
 }

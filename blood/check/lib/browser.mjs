@@ -22,8 +22,11 @@ export async function openBrowser(address, pictures) {
 		args,
 	});
 	const browser = {
-		/** `sharpness` is the pixels per point of the screen. */
-		async newPage(name, sharpness = 1) {
+		/**
+		 * `sharpness` is the pixels per point of the screen, `project` what the page opens with, and
+		 * `prepare` runs in the page before anything else.
+		 */
+		async newPage(name, { sharpness = 1, project, prepare } = {}) {
 			const context = await chrome.newContext({
 				viewport: { width: 1100, height: 720 },
 				deviceScaleFactor: sharpness,
@@ -34,9 +37,10 @@ export async function openBrowser(address, pictures) {
 				await tab.addInitScript(() =>
 					Object.defineProperty(navigator, "gpu", { value: undefined }),
 				);
+			if (prepare) await tab.addInitScript(prepare);
 			const page = new EditorPage(tab, eye, `${pictures}/${name}`);
-			page.another = (sharpness) => browser.newPage(name, sharpness);
-			await page.open(address);
+			page.another = (options) => browser.newPage(name, options);
+			await page.open(address, project);
 			return page;
 		},
 		close: () => chrome.close(),

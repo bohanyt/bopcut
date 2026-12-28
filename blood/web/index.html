@@ -9,11 +9,11 @@
 { "scopes": { "./toolkit/host.js": { "./toolkit/window.js": "./bridge.js", "./toolkit/render.js": "./draw/renderer.js" } } }
 </script>
 <style>
-	body { margin: 0; background: #16181c; color: #e8eaee; font: 13px system-ui, sans-serif; }
-	#surface { height: 570px; touch-action: none; outline: none; }
+	body { margin: 0; overflow: hidden; background: #16181c; color: #e8eaee; font: 13px system-ui, sans-serif; }
+	#surface { height: 100dvh; touch-action: none; outline: none; }
 	/* The toolkit's canvases for text. draw/renderer.js draws text on the canvas with the shapes. */
 	#labels, #overlay-labels { display: none; }
-	#error { margin: 12px; }
+	#error { position: fixed; inset: 0 0 auto; margin: 12px; }
 </style>
 <div id="surface" data-capture-scroll="true">
 	<canvas id="back"></canvas>

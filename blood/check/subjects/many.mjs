@@ -1,5 +1,6 @@
 import { equal, sameColor } from "../lib/checks.mjs";
-import { FILM } from "../lib/page.mjs";
+import { FILM, SIDE } from "../lib/page.mjs";
+import { big } from "../lib/project.mjs";
 
 /** Turns the wheel once per frame, and measures the work per turn and the time between frames. */
 async function scroll([x, y]) {
@@ -31,6 +32,7 @@ export default async function (page, check) {
 	const clips = async () => (await page.report()).clips;
 	const measure = async () => {
 		const result = await tab.evaluate(scroll, [600, FILM]);
+		await page.settle();
 		if (!(await page.report()).scroll) throw Error("it did not scroll");
 		const { pictures, missing } = await page.stats();
 		if (!pictures || missing)
@@ -39,25 +41,32 @@ export default async function (page, check) {
 	};
 
 	await check("3,000 clips open, and one of them can be deleted", async () => {
-		await page.openBigProject(3000);
+		await page.openProject(big(3000));
 		equal(await clips(), 3000, "clips");
-		await page.click(100, FILM);
+		// All 1,600 seconds are in view. What is wider than a point is closer by.
+		await page.look("all");
+		page.zoom = 1;
+		for (; page.zoom < 7; page.zoom++) await page.press("Zoom in");
+		await page.settle();
+		await page.click(SIDE + 30, FILM);
 		await page.key("Delete");
 		equal(await clips(), 2999, "clips after Delete");
 		await page.key("Control+z");
 		equal(await clips(), 3000, "clips after undo");
 	});
 	await check("they scroll", measure);
-	await check("they scroll when all the way zoomed out", async () => {
-		await page.press("Zoom out");
-		await page.press("Zoom out");
-		page.zoom = 0;
+	await check("they scroll when more of them are in view", async () => {
+		for (; page.zoom > 5; page.zoom--) await page.press("Zoom out");
 		const result = await measure();
 		const pixel = await page.look("zoomed-out");
 		const { scroll } = await page.report();
-		const i = Math.ceil(scroll / 1600) + 20;
+		const i = Math.ceil(scroll / 120 / 1600) + 20;
 		const x = Math.floor(page.x(i * 1600, scroll)) + 7;
-		const clip = { at: i * 1600, offset: (i % 5) * 500, media: (i % 4) + 1 };
+		const clip = {
+			at: i * 1600,
+			offset: (i % 5) * 500,
+			media: `m${(i % 4) + 1}`,
+		};
 		sameColor(
 			await pixel(x, FILM),
 			await page.filmColor(clip, x),
@@ -75,8 +84,12 @@ export default async function (page, check) {
 					b.ariaLabel.startsWith("Video "),
 				).ariaLabel,
 		);
-		const number = Math.floor((wanted.scroll + 100) / 1600) + 1;
+		const number = Math.floor((wanted.scroll / 120 + 100) / 1600) + 1;
 		equal(first.split(",")[0], `Video ${number}`, "first clip in view");
+	});
+	await check("they scroll when all of them are in view", async () => {
+		for (; page.zoom > 1; page.zoom--) await page.press("Zoom out");
+		return tab.evaluate(scroll, [600, FILM]);
 	});
 	await check("no text is wider than its box", () => page.noTextTooWide());
 }

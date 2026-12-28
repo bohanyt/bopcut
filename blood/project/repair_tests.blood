@@ -1,0 +1,287 @@
+/// What `repaired` does to a project, and that it leaves alone what needs nothing.
+namespace project
+
+priv fn fresh() -> Fresh { Fresh { scene_id: "fresh-scene", track_id: "fresh-track", now: "2026-02-02T02:02:02.000Z" } }
+
+priv fn repair_line(r: Repair) -> str {
+    let kind = match r.kind { .Assumed => "assumed", .Changed => "changed", .Removed => "removed", .Added => "added" }
+    "$kind ${r.place}: ${r.was} -> ${r.now}"
+}
+
+/// What `repaired` lists for the file `text`, a line each.
+priv fn repairs_of(text: str) -> Vec<str> fails { Damage } {
+    let done = repaired(open(text)?, fresh())
+    [repair_line(r) for r in done.repairs]
+}
+
+/// Repairs, checks that the list is `lines`, and gives the file that is saved after it.
+priv fn saved_after(text: str, lines: Vec<str>) -> str needs { std.test.Asserts } fails { Damage } {
+    let done = repaired(open(text)?, fresh())
+    let got = [repair_line(r) for r in done.repairs]
+    assert got == lines
+    let saved = save(done.project)
+    // Opened again, it needs nothing that changes the file.
+    let again = repaired(open(saved)?, fresh())
+    assert !again.changes_file() && save(again.project) == saved
+    saved
+}
+
+priv const CLIP: str = r#"{"id":"c","type":"image","mediaId":"m","startTime":0,"duration":240000}"#
+
+/// The empty project with `notes` as the bookmarks of its scene.
+priv fn with_notes(notes: str) -> str { empty_with("\"bookmarks\":[]", "\"bookmarks\":[$notes]") }
+
+/// The empty project with a second scene.
+priv fn with_scene(scene: str) -> str { empty_with("}],\"currentSceneId\"", "},$scene],\"currentSceneId\"") }
+
+priv fn compound_scene(id: str, clips: str) -> str {
+    "{\"id\":\"$id\",\"kind\":\"compound\",\"tracks\":{\"main\":{\"id\":\"t-$id\",\"type\":\"video\",\"elements\":[$clips]}}}"
+}
+
+test "a project that needs nothing comes back as it was" {
+    for text in [samples.compact(samples.EMPTY), samples.long(3)] {
+        let done = repaired(open(text)?, fresh())
+        assert done.repairs.is_empty() && !done.changes_file()
+        assert save(done.project) == text
+    }
+}
+
+test "a length the file leaves out is that of the main scene, and stays out of the file" {
+    let text = with_clip(CLIP).replace("\"duration\":0,", "")
+    let done = repaired(open(text)?, fresh())
+    assert [repair_line(r) for r in done.repairs] == ["assumed metadata.duration:  -> 240000"]
+    assert done.project.metadata.duration.ticks == 240_000 && !done.changes_file()
+    assert save(done.project) == text
+    // Once it is another length, that is written.
+    let p = done.project
+    p.metadata.duration = clock.MediaTime { ticks: 5 }
+    assert save(p).contains("\"updatedAt\":\"2026-01-02T03:04:05.678Z\",\"duration\":5}")
+    assert repairs_of(text.replace("\"name\":\"Untitled\",", "\"name\":\"Untitled\",\"duration\":null,"))? == ["assumed metadata.duration:  -> 240000"]
+}
+
+test "a file without settings gets the usual ones" {
+    let whole = samples.compact(samples.EMPTY)
+    let from = whole.find("\"settings\"") ?? 0
+    let to = whole.find("\"version\"") ?? 0
+    let text = "${whole[0..from]}${whole[to..whole.len()]}"
+    let done = repaired(open(text)?, fresh())
+    let usual = r##"{"fps":{"numerator":30,"denominator":1},"canvasSize":{"width":1920,"height":1080},"background":{"type":"color","color":"#000000"}}"##
+    assert [repair_line(r) for r in done.repairs] == ["assumed settings:  -> $usual"]
+    assert done.project.settings.fps == clock.FrameRate.FPS_30 && done.project.settings.canvas == DEFAULT_CANVAS
+    assert done.project.settings.background.text("color") == .Some("#000000")
+    assert save(done.project) == text
+    let p = done.project
+    p.settings.ripples_main = true
+    assert save(p).contains("\"background\":{\"type\":\"color\",\"color\":\"#000000\"},\"ripplesMain\":true}")
+}
+
+test "a frame rate or a frame that can't be used is the usual one" {
+    let text = empty_with("\"denominator\":1", "\"denominator\":0").replace("\"width\":1920,", "\"width\":-4,")
+    let done = repaired(open(text)?, fresh())
+    assert [repair_line(r) for r in done.repairs] == [
+        "assumed settings.fps: {\"numerator\":30,\"denominator\":0} -> {\"numerator\":30,\"denominator\":1}",
+        "assumed settings.canvasSize: {\"width\":-4,\"height\":1080} -> {\"width\":1920,\"height\":1080}",
+    ]
+    assert done.project.settings.fps == clock.FrameRate.FPS_30 && done.project.settings.canvas == DEFAULT_CANVAS
+    assert save(done.project) == text
+    assert open(empty_with("\"fps\":{\"numerator\":30,\"denominator\":1},", ""))?.settings.fps == clock.FrameRate.FPS_30
+    assert open(empty_with("{\"width\":1920,\"height\":1080}", "{\"width\":1280.5,\"height\":720}"))?.settings.canvas == Size { width: 1280.0, height: 720.0 }
+    assert damage_of(empty_with("\"numerator\":30", "\"numerator\":29.97")).starts_with("settings.fps: a frame rate in whole numbers is needed")
+}
+
+test "a background is a color or a blur" {
+    let color = "{\"type\":\"color\",\"color\":\"transparent\"}"
+    let black = r##"{"type":"color","color":"#000000"}"##
+    assert repairs_of(empty_with(color, "{\"type\":\"blur\"}"))? == ["assumed settings.background: {\"type\":\"blur\"} -> {\"type\":\"blur\",\"blurIntensity\":10}"]
+    assert repairs_of(empty_with(color, "{\"type\":\"blur\",\"blurIntensity\":-5}"))?[0].ends_with("-> {\"type\":\"blur\",\"blurIntensity\":10}")
+    assert repairs_of(empty_with(color, "{\"type\":\"blur\",\"blurIntensity\":0}"))?.is_empty()
+    assert repairs_of(empty_with(color, "{\"type\":\"image\",\"url\":\"x\"}"))? == ["assumed settings.background: {\"type\":\"image\",\"url\":\"x\"} -> $black"]
+    assert repairs_of(empty_with(color, "{\"color\":\"red\"}"))?[0].ends_with("-> $black")
+    assert repairs_of(empty_with(color, "{\"type\":\"color\",\"color\":\"red\",\"blurIntensity\":7}"))?[0].ends_with("-> {\"type\":\"color\",\"color\":\"red\"}")
+    assert repairs_of(empty_with(",\"background\":$color", ""))? == ["assumed settings.background:  -> $black"]
+    // The file keeps what it had, until the background is changed.
+    let text = empty_with(color, "{\"type\":\"blur\"}")
+    let done = repaired(open(text)?, fresh())
+    assert done.project.settings.background.number("blurIntensity") == .Some(10.0) && save(done.project) == text
+    let p = done.project
+    p.settings.background.set("blurIntensity", .Number(4.0))
+    assert save(p).contains("\"background\":{\"type\":\"blur\",\"blurIntensity\":4}")
+}
+
+test "a project without a main scene gets one in front" {
+    let text = empty_with("\"isMain\":true", "\"isMain\":false")
+    let made = "{\"id\":\"fresh-scene\",\"name\":\"Main scene\",\"isMain\":true,\"tracks\":{\"overlay\":[],\"main\":{\"id\":\"fresh-track\",\"name\":\"Main Track\",\"type\":\"video\",\"elements\":[],\"muted\":false,\"hidden\":false},\"audio\":[]},\"bookmarks\":[],\"createdAt\":\"2026-02-02T02:02:02.000Z\",\"updatedAt\":\"2026-02-02T02:02:02.000Z\"}"
+    let saved = saved_after(text, ["added scenes[0]:  -> $made"])?
+    assert saved == text.replace("\"scenes\":[", "\"scenes\":[$made,")
+    let p = open(saved)?
+    assert p.scenes.len() == 2 && p.scenes[0].is_main && p.current_scene == "s0"
+    // An id that is taken already isn't given twice.
+    let taken = repaired(open(text)?, Fresh { scene_id: "s0", track_id: "t0", now: "" })
+    assert taken.project.scenes[0].id == "s0-2" && taken.project.scenes[1].id == "s0"
+    // A project without scenes stays without.
+    assert repairs_of(empty_with("\"scenes\":[", "\"scenes\":[],\"x-was\":["))?.is_empty()
+}
+
+test "of two main scenes the first is it" {
+    let text = with_scene("{\"id\":\"s1\",\"isMain\":true,\"tracks\":{\"main\":{\"id\":\"t1\",\"type\":\"video\",\"elements\":[]}}}")
+    let done = repaired(open(text)?, fresh())
+    assert [repair_line(r) for r in done.repairs] == ["assumed scenes[1].isMain: true -> false"]
+    assert done.project.scenes[0].is_main && !done.project.scenes[1].is_main && save(done.project) == text
+}
+
+test "an id that is there twice is given once" {
+    let text = with_clip("$CLIP,$CLIP,$CLIP").replace("\"id\":\"s0\"", "\"id\":\"s0\",\"x\":{\"id\":\"c\"}")
+    let saved = saved_after(text, [
+        "changed scenes[0].tracks.main.elements[1].id: \"c\" -> \"c-2\"", "changed scenes[0].tracks.main.elements[2].id: \"c\" -> \"c-3\"",
+    ])?
+    let p = open(saved)?
+    assert p.scenes[0].clip("c-3") is .Some(c) && c.duration.ticks == 240_000
+    let twins = with_scene("{\"id\":\"s0\",\"tracks\":{\"overlay\":[{\"id\":\"t1\",\"type\":\"text\",\"elements\":[]}],\"main\":{\"id\":\"t1\",\"type\":\"video\",\"elements\":[]}}}")
+    assert repairs_of(twins)? == ["changed scenes[1].id: \"s0\" -> \"s0-2\"", "changed scenes[1].tracks.main.id: \"t1\" -> \"t1-2\""]
+}
+
+test "notes the editor can't use are dropped, and old bookmarks become notes" {
+    let text = with_notes("{\"time\":5,\"note\":\"a\"},{\"note\":\"lost\"},7,{\"time\":null},{\"time\":9}")
+    let saved = saved_after(text, [
+        "removed scenes[0].bookmarks[1]: {\"note\":\"lost\"} -> ", "changed scenes[0].bookmarks[2]: 7 -> {\"time\":7}",
+        "removed scenes[0].bookmarks[3]: {\"time\":null} -> ",
+    ])?
+    assert saved == with_notes("{\"time\":5,\"note\":\"a\"},{\"time\":7},{\"time\":9}")
+}
+
+test "a note keeps only an author, a state and an area the editor knows" {
+    let text = with_notes("{\"time\":1,\"author\":\"bot\",\"review\":\"later\",\"box\":{\"x\":0.5,\"y\":0.5,\"width\":0.5}},{\"time\":2,\"author\":\"agent\",\"review\":\"kept\",\"box\":{\"x\":1.5,\"y\":-0.1,\"width\":0.5,\"height\":0.5}}")
+    let done = repaired(open(text)?, fresh())
+    assert [repair_line(r) for r in done.repairs] == [
+        "assumed scenes[0].bookmarks[0].author: \"bot\" -> ", "assumed scenes[0].bookmarks[0].review: \"later\" -> ",
+        "assumed scenes[0].bookmarks[0].box: {\"x\":0.5,\"y\":0.5,\"width\":0.5} -> ",
+        "assumed scenes[0].bookmarks[1].box: {\"x\":1.5,\"y\":-0.1,\"width\":0.5,\"height\":0.5} -> {\"x\":0.99,\"y\":0,\"width\":0.01,\"height\":0.4}",
+    ]
+    let notes = done.project.scenes[0].notes
+    assert notes[0].author.is_none() && notes[0].review.is_none() && notes[0].area.is_none() && notes[1].author == .Some("agent")
+    assert save(done.project) == text
+    let whole = "{\"time\":1,\"box\":{\"x\":0.1,\"y\":0.2,\"width\":0.3,\"height\":0.4}}"
+    assert repairs_of(with_notes(whole))?.is_empty()
+}
+
+test "answers without what an answer needs are dropped" {
+    let good = "{\"id\":\"r2\",\"text\":\"\",\"author\":\"user\",\"createdAt\":\"x\"}"
+    let text = with_notes("{\"time\":1,\"replies\":[{\"id\":\"r1\",\"text\":\"t\",\"author\":\"bot\",\"createdAt\":\"x\"},$good,{\"id\":\"r3\",\"author\":\"agent\",\"createdAt\":\"x\"}]}")
+    let saved = saved_after(text, [
+        "removed scenes[0].bookmarks[0].replies[0]: {\"id\":\"r1\",\"text\":\"t\",\"author\":\"bot\",\"createdAt\":\"x\"} -> ",
+        "removed scenes[0].bookmarks[0].replies[2]: {\"id\":\"r3\",\"author\":\"agent\",\"createdAt\":\"x\"} -> ",
+    ])?
+    assert saved == with_notes("{\"time\":1,\"replies\":[$good]}")
+}
+
+test "what a person changed is kept only for a clip an agent named" {
+    let named = CLIP.replace("}", ",\"agentId\":\"a\",\"humanFields\":[\"params.opacity\",\"name\",\"duration\",\"params.opacity\"]}")
+    let text = with_clip(named)
+    let done = repaired(open(text)?, fresh())
+    assert [repair_line(r) for r in done.repairs] == ["assumed scenes[0].tracks.main.elements[0].humanFields: [\"params.opacity\",\"name\",\"duration\",\"params.opacity\"] -> [\"duration\",\"name\",\"params.opacity\"]"]
+    assert done.project.scenes[0].tracks.main.clips[0].human_fields == .Some(["duration", "name", "params.opacity"]) && save(done.project) == text
+    let nameless = with_clip(CLIP.replace("}", ",\"humanFields\":[\"duration\"]}"))
+    let done = repaired(open(nameless)?, fresh())
+    assert [repair_line(r) for r in done.repairs] == ["assumed scenes[0].tracks.main.elements[0].humanFields: [\"duration\"] -> "]
+    assert done.project.scenes[0].tracks.main.clips[0].human_fields.is_none() && save(done.project) == nameless
+    assert repairs_of(with_clip(CLIP.replace("}", ",\"agentId\":\"a\",\"humanFields\":[\"retime\",\"trimStart\"]}")))?.is_empty()
+}
+
+test "a compound clip is as long as its scene" {
+    let inside = compound_scene("in", "{\"id\":\"n\",\"type\":\"image\",\"mediaId\":\"m\",\"startTime\":0,\"duration\":360000}")
+    let clip = "{\"id\":\"c\",\"type\":\"compound\",\"sceneId\":\"in\",\"startTime\":0,\"duration\":120000,\"trimStart\":120000,\"trimEnd\":600000,\"sourceDuration\":7}"
+    let text = with_scene(inside).replace("\"type\":\"video\",\"elements\":[]}", "\"type\":\"video\",\"elements\":[$clip]}")
+    let done = repaired(open(text)?, fresh())
+    let at = "scenes[0].tracks.main.elements[0]"
+    assert [repair_line(r) for r in done.repairs] == ["assumed $at.sourceDuration: 7 -> 360000", "assumed $at.trimEnd: 600000 -> 120000"]
+    let c = done.project.scenes[0].tracks.main.clips[0]
+    assert c.source_duration == .Some(clock.MediaTime { ticks: 360_000 }) && c.trim_end.ticks == 120_000
+    assert save(done.project) == text
+    // Left out, it is counted too. A scene that isn't there, or isn't a compound scene, says nothing.
+    let bare = text.replace(",\"trimEnd\":600000,\"sourceDuration\":7", "")
+    assert repairs_of(bare)? == ["assumed $at.sourceDuration:  -> 360000", "assumed $at.trimEnd: 0 -> 120000"]
+    assert repairs_of(text.replace("\"sceneId\":\"in\"", "\"sceneId\":\"gone\""))?.is_empty()
+    assert repairs_of(text.replace("\"kind\":\"compound\",", ""))?.is_empty()
+}
+
+priv const KEYS: str = r#"{"id":"a","time":0,"value":0,"segmentToNext":"bezier","tangentMode":"flat","rightHandle":{"dt":20000,"dv":0.25},"x-key":1},{"id":"b","time":60000,"value":1,"segmentToNext":"linear","tangentMode":"flat"}"#
+
+/// Two clips on the main track: `lead` with `KEYS` on its opacity, and `tail` one second later with `channel` on its opacity.
+priv fn following(channel: str) -> str {
+    let lead = "{\"id\":\"lead\",\"type\":\"image\",\"mediaId\":\"m\",\"startTime\":0,\"duration\":120000,\"params\":{\"volume\":-3},\"animations\":{\"opacity\":{\"keys\":[$KEYS],\"extrapolation\":{\"after\":\"hold\"}}}}"
+    let tail = "{\"id\":\"tail\",\"type\":\"image\",\"mediaId\":\"m\",\"startTime\":120000,\"duration\":120000,\"animations\":{\"opacity\":$channel}}"
+    with_clip("$lead,$tail")
+}
+
+test "a setting that follows a clip gets that clip's keys again" {
+    let follow = "\"follow\":{\"to\":[\"lead\"],\"path\":\"opacity\",\"amount\":2,\"offset\":0.5,\"delay\":0.25}"
+    let stale = "{\"keys\":[{\"id\":\"zz\",\"time\":5,\"value\":0.3}],$follow,\"rule\":{\"kind\":\"loop\"}}"
+    let right = "{\"keys\":[{\"id\":\"a\",\"time\":-90000,\"value\":0.5,\"segmentToNext\":\"bezier\",\"tangentMode\":\"flat\",\"rightHandle\":{\"dt\":20000,\"dv\":0.5},\"x-key\":1},{\"id\":\"b\",\"time\":-30000,\"value\":2.5,\"segmentToNext\":\"linear\",\"tangentMode\":\"flat\"}],$follow,\"extrapolation\":{\"after\":\"hold\"}}"
+    let saved = saved_after(following(stale), ["changed scenes[0].tracks.main.elements[1].animations.opacity: $stale -> $right"])?
+    assert saved == following(right)
+    assert repairs_of(following(right))?.is_empty()
+}
+
+test "a setting that follows a still setting holds its value" {
+    let follow = "\"follow\":{\"to\":[\"lead\"],\"path\":\"volume\",\"amount\":2,\"offset\":1}"
+    let saved = saved_after(following("{\"keys\":[],$follow}"), [
+        "changed scenes[0].tracks.main.elements[1].animations.opacity: {\"keys\":[],$follow} -> {\"keys\":[{\"id\":\"still\",\"time\":0,\"value\":-5,\"segmentToNext\":\"linear\",\"tangentMode\":\"flat\"}],$follow}",
+    ])?
+    assert saved.contains("\"value\":-5")
+    // A setting nothing says anything about has the editor's own value, where this package knows it.
+    assert repairs_of(following("{\"keys\":[],\"follow\":{\"to\":[\"lead\"],\"path\":\"transform.scaleX\"}}"))?[0].contains("\"value\":1,")
+    assert repairs_of(following("{\"keys\":[],\"follow\":{\"to\":[\"lead\"],\"path\":\"fontSize\"}}"))?.is_empty()
+}
+
+test "a setting that follows a clip that is gone is its own again" {
+    let follow = "\"follow\":{\"to\":[\"gone\",\"tail\"],\"path\":\"opacity\"}"
+    let lone = saved_after(following("{\"keys\":[],$follow}"), ["removed scenes[0].tracks.main.elements[1].animations.opacity: {\"keys\":[],$follow} -> "])?
+    assert lone.contains("\"id\":\"tail\"") && !lone.contains("follow")
+    let key = "{\"id\":\"k\",\"time\":0,\"value\":1}"
+    let kept = saved_after(following("{\"keys\":[$key],$follow}"), [
+        "removed scenes[0].tracks.main.elements[1].animations.opacity.follow: {\"keys\":[$key],$follow} -> {\"keys\":[$key]}",
+    ])?
+    assert kept == following("{\"keys\":[$key]}")
+}
+
+test "what the editor takes as not there stays in the file" {
+    let more = "\"multicam\":{},\"template\":{\"name\":\"T\"},\"canvasSize\":{\"width\":0,\"height\":10},\"space\":\"3d\""
+    let text = empty_with("\"isMain\":true", "\"isMain\":true,$more").replace("\"name\":\"Untitled\"", "\"name\":\"Untitled\",\"mode\":\"watching\"")
+    let done = repaired(open(text)?, fresh())
+    assert [repair_line(r) for r in done.repairs] == [
+        "assumed scenes[0].multicam: {} -> ", "assumed scenes[0].template: {\"name\":\"T\"} -> ",
+        "assumed scenes[0].canvasSize: {\"width\":0,\"height\":10} -> ", "assumed metadata.mode: \"watching\" -> ",
+    ]
+    let s = done.project.scenes[0]
+    assert s.angles.is_none() && s.template.is_none() && s.canvas.is_none() && s.is_3d() && done.project.metadata.mode.is_none()
+    assert done.project.version == VERSION && save(done.project) == text
+}
+
+test "a clip without what its kind plays is kept as it is" {
+    let clips = "{\"id\":\"a\",\"type\":\"audio\",\"mediaId\":\"m\",\"startTime\":0,\"duration\":1},{\"id\":\"b\",\"type\":\"video\",\"startTime\":1,\"duration\":1},{\"id\":\"c\",\"type\":\"compound\",\"sceneId\":null,\"startTime\":2,\"duration\":1}"
+    let text = with_clip(clips)
+    let p = open(text)?
+    let kinds = [c.content.kind().to_owned() for c in p.scenes[0].tracks.main.clips]
+    assert kinds == ["audio", "video", "compound"] && p.scenes[0].tracks.main.clips.all({ c => c.content is .Other(_) && c.media().is_none() })
+    assert save(p) == text && repairs_of(text)?.is_empty()
+}
+
+test "a file nested deeper than a project ever is says so" {
+    let deep = ""
+    for _ in 0..2000 { deep.push("[") }
+    assert damage_of(empty_with("\"version\":31", "\"version\":31,\"x\":$deep")).contains("lists inside lists")
+    assert !damage_of(empty_with("\"version\":31", "\"version\":31,\"x\":[[[")).contains("lists inside lists")
+}
+
+test "the recorded projects are repaired as the old editor did" {
+    for pair in samples.repair_pairs() {
+        let done = repaired(open(pair.file)?, fresh())
+        let lines = ""
+        for r in done.repairs {
+            lines.push(repair_line(r))
+            lines.push("\n")
+        }
+        std.test.assert_eq(pair.name, lines, pair.repairs)
+        std.test.assert_eq(pair.name, save(done.project), if pair.saved.is_empty() { pair.file } else { pair.saved })
+    }
+}

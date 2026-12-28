@@ -1,0 +1,266 @@
+/// What the person does to the project: the rules of `timeline` for what is selected, as steps of the
+/// history. No rules are here; when one refuses, its reason is shown.
+namespace editor
+
+/// A dropped file that is still being opened, and where its clip goes. The track can be gone by then.
+pub struct Waiting { ticket: u64, name: str, track: str, at: i64 }
+
+/// The start of the ids of new clips. The page puts something random behind it.
+const FIRST_IDS: str = "clip-"
+
+priv fn set_of(move ids: Vec<str>) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for id in move ids { let _ = out.insert(move id) }
+    out
+}
+
+priv fn time(ticks: i64) -> clock.MediaTime { clock.MediaTime { ticks } }
+
+/// Does `edits` as one step. False when nothing changed.
+priv fn Editor.run(mut s: Editor, label: str, move edits: Vec<project.Edit>) -> bool {
+    let some = !edits.is_empty()
+    s.renaming = .None
+    try {
+        s.h.run(mut s.p, label, move edits)?
+        s.look()
+        some
+    } catch { why => { s.note = why.message(); false } }
+}
+
+/// The clips under the playhead that a cut there would divide.
+pub fn Editor.under_playhead(s: Editor) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in s.rows {
+        let t = s.scene().track_at(r.place) ?? continue
+        for k in r.first_after(s.playhead)..r.order.len() {
+            let c = t.clips[r.order[k]]
+            if c.start.ticks >= s.playhead { break }
+            if c.end().ticks > s.playhead { out.push(c.id.clone()) }
+        }
+    }
+    out
+}
+
+/// What Split cuts: the selected clips under the playhead, or else all that are there.
+priv fn Editor.to_split(s: Editor) -> Vec<str> {
+    let all = s.under_playhead()
+    let mine = all.clone()
+    mine.retain({ id => s.picked.contains(id) })
+    if mine.is_empty() { all } else { mine }
+}
+
+/// Cuts at the playhead. When the cut clips were selected, the parts on the right are after it.
+fn Editor.split(mut s: Editor) {
+    let ids = s.to_split()
+    if ids.is_empty() { return }
+    let selected = s.picked.contains(ids[0])
+    let edits = timeline.split(s.p.scenes[s.here], timeline.How.of(s.p), mut s.ids, ids, time(s.playhead), .Both) catch { why => { s.note = why.message(); return } }
+    let new = timeline.new_clips(edits)
+    if s.run("Split", move edits) && selected { s.picked = set_of(move new) }
+}
+
+fn Editor.delete(mut s: Editor) {
+    if s.picked.is_empty() { return }
+    let edits = timeline.delete(s.p.scenes[s.here], timeline.How.of(s.p), mut s.ids, s.picked.items()) catch { why => { s.note = why.message(); return } }
+    let _ = s.run("Delete", move edits)
+}
+
+/// Undoes the last step.
+priv fn Editor.take_back(mut s: Editor) {
+    let _ = s.h.undo(mut s.p) catch { why => { s.note = why.message(); return } }
+}
+
+fn Editor.undo(mut s: Editor) {
+    s.cancel_drag()
+    s.renaming = .None
+    s.take_back()
+}
+
+fn Editor.redo(mut s: Editor) {
+    s.cancel_drag()
+    s.renaming = .None
+    let _ = s.h.redo(mut s.p) catch { why => { s.note = why.message(); return } }
+}
+
+/// The selected clip, when it is only one.
+pub fn Editor.only_picked(s: Editor) -> Option<view project.Clip> {
+    if s.picked.len() != 1 { return .None }
+    s.scene().clip(s.picked.items_view()[0])
+}
+
+/// Renames the selected clip. One undo step covers the whole name, however many letters it takes.
+fn Editor.rename(mut s: Editor, text: str) {
+    let id = if s.only_picked() is .Some(c) { c.id.clone() } else { return }
+    let edits = timeline.rename_clip(s.scene(), id, text) catch { why => { s.note = why.message(); return } }
+    let step = s.renaming is .Some(now) && now.clip == id && now.step
+    if step {
+        s.h.extend(mut s.p, move edits) catch { why => { s.note = why.message(); return } }
+    } else {
+        step = s.run("Rename", move edits)
+    }
+    s.renaming = .Some(Typed { clip: id, text: text.clone(), step })
+}
+
+/// Mutes, hides or locks a track, or takes that back.
+fn Editor.switch_state(mut s: Editor, track: str, state: TrackState) {
+    let t = s.scene().track(track) ?? return
+    let label = match state {
+        .Muted => if t.muted { "Unmute track" } else { "Mute track" }
+        .Hidden => if t.hidden { "Show track" } else { "Hide track" }
+        .Locked => if t.locked { "Unlock track" } else { "Lock track" }
+    }
+    let edits = try {
+        match state {
+            .Muted => timeline.set_track_muted(s.scene(), track, !t.muted)?
+            .Hidden => timeline.set_track_hidden(s.scene(), track, !t.hidden)?
+            .Locked => timeline.set_track_locked(s.scene(), track, !t.locked)?
+        }
+    } catch { why => { s.note = why.message(); return } }
+    let _ = s.run(label, move edits)
+}
+
+/// Asks the page to take the text of the project. That it was saved is the page's news.
+fn Editor.save(mut s: Editor) {
+    if s.p.revision > 0 { if s.p.main_scene() is .Some(main) { s.p.metadata.duration = main.duration() } }
+    s.saves += 1
+}
+
+// Dragging ----------------------------------------------------------------------------------------
+
+/// Holds a selected clip or its edge, and with it the other selected ones.
+fn Editor.grab(mut s: Editor, id: str, grip: Grip, x: f32, y: f32) {
+    let ids: Vec<str> = [id.clone()]
+    for other in s.picked.items_view() { if other != id { ids.push(other.clone()) } }
+    let row = if s.scene().find_clip(id) is .Some(at) { s.rows.find_index({ r => r.place == at.track }) ?? 0 } else { 0 }
+    s.drag = .Some(Drag { id: id.clone(), grip, x, y, ids, row })
+}
+
+/// Takes the held clips to where the pointer is, worked out from where they were at the start. When a
+/// rule refuses that place, they stay where the last move brought them.
+fn Editor.drag_to(mut s: Editor, x: f32, y: f32) {
+    let d = std.mem.take(mut s.drag) ?? return
+    let before = d.changed
+    if before { s.take_back() }
+    s.snap = .None
+    match try s.dragged(d, x, y) {
+        .Ok(edits) => {
+            d.changed = !edits.is_empty()
+            // Also without edits: what was taken back is then forgotten.
+            s.h.run(mut s.p, if d.grip == .Body { "Move" } else { "Trim" }, move edits) catch { why => { s.note = why.message(); d.changed = false } }
+            s.note = ""
+        }
+        .Err(why) => {
+            if before { let _ = s.h.redo(mut s.p) catch { why => { s.note = why.message(); return } } }
+            s.note = why.message()
+        }
+    }
+    s.drag = .Some(move d)
+}
+
+/// The edits for the held clips with the pointer at `x`, `y`, both from the top left of the tracks.
+priv fn Editor.dragged(mut s: Editor, d: Drag, x: f32, y: f32) -> Vec<project.Edit> fails { timeline.Refusal } {
+    let how = timeline.How.of(s.p)
+    let by = s.ticks(x - d.x)
+    let at = s.scene().find_clip(d.id) ?? fail .NoClip { id: d.id.clone() }
+    let c = s.scene().clip_at(at) ?? fail .NoClip { id: d.id.clone() }
+    let start = c.start.ticks
+    let end = c.end().ticks
+    let points = timeline.snap_points(s.p.scenes[s.here], how, timeline.SnapTo { moving: d.ids.clone(), playhead: .Some(time(s.playhead)) })
+    let reach = time(s.ticks(SNAP_PT))
+    if d.grip == .Body {
+        let to = timeline.snap_clip(how, points, time(start + by), time(end - start), reach)
+        by = to.start.ticks - start
+        if to.point is .Some(point) { s.snap = .Some(point.time.ticks) }
+    } else {
+        let edge = if d.grip == .Left { start } else { end }
+        if timeline.snap(points, time(edge + by), reach) is .Some(point) {
+            by = point.time.ticks - edge
+            s.snap = .Some(point.time.ticks)
+        }
+    }
+    match d.grip {
+        .Left => timeline.trim_start(s.p.scenes[s.here], how, mut s.ids, d.ids, time(by))?
+        .Right => timeline.trim_end(s.p.scenes[s.here], how, mut s.ids, d.ids, time(by))?
+        .Body => {
+            let from = s.rows.find_index({ r => r.place == at.track }) ?? 0
+            let to = s.row_at(y + s.down)
+            let on_main = s.rows[to].place == .Main
+            if on_main && how.ripple == .Main && s.rows[from].place == .Main {
+                let new = timeline.insert_on_main(s.p.scenes[s.here], how, mut s.ids, d.ids, time(s.scroll + s.ticks(x)))?
+                s.snap = .Some(new.line.ticks)
+                return new.edits
+            }
+            let above = y + s.down < 0.0
+            let below = y + s.down > s.rows_h()
+            let place: Option<timeline.Where> = if above { .Some(.New { at: .First }) } else if below { .Some(.New { at: .Last }) } else if to != from { .Some(.On { track: s.rows[to].id.clone() }) } else { .None }
+            let elsewhere = place.is_some()
+            timeline.move_clips(s.p.scenes[s.here], how, mut s.ids, d.ids, time(by), place) catch {
+                // Over a track for another kind of clip it stays on its own.
+                why => {
+                    if !elsewhere || !(why is .WrongTrack { .. }) { fail why }
+                    timeline.move_clips(s.p.scenes[s.here], how, mut s.ids, d.ids, time(by), .None)?
+                }
+            }
+        }
+    }
+}
+
+priv fn Editor.on_frame(s: Editor, at: i64) -> i64 { (time(at).round_to_frame(s.p.settings.fps) ?? time(at)).ticks }
+
+fn Editor.drop_drag(mut s: Editor) {
+    s.drag = .None
+    s.snap = .None
+}
+
+/// Puts the held clips back.
+fn Editor.cancel_drag(mut s: Editor) {
+    let d = std.mem.take(mut s.drag) ?? return
+    s.snap = .None
+    if !d.changed { return }
+    s.take_back()
+    s.h.run(mut s.p, "", []) catch { why => s.note = why.message() }
+}
+
+// Files -------------------------------------------------------------------------------------------
+
+/// A file was dropped at `x`, `y` of the window. Its clip goes there when it is open.
+fn Editor.wait_for(mut s: Editor, ticket: u64, move name: str, x: f32, y: f32) {
+    s.note = "Opening $name"
+    let at = std.num.max(s.scroll + s.ticks(x - s.theme.side_w), 0)
+    let row = s.row_at(y - s.tracks_y() + s.down)
+    let track = if row < s.rows.len() { s.rows[row].id.clone() } else { "" }
+    s.waiting.push(Waiting { ticket, name, track, at: s.on_frame(at) })
+}
+
+/// Answers the waiting file with this ticket and forgets it.
+priv fn Editor.arrived(mut s: Editor, ticket: u64) -> Option<Waiting> {
+    let i = s.waiting.find_index({ w => w.ticket == ticket })?
+    s.waiting.try_remove(i)
+}
+
+fn Editor.failed(mut s: Editor, ticket: u64, why: str) {
+    let w = s.arrived(ticket) ?? return
+    s.note = "Can't open ${w.name}: $why"
+}
+
+/// Puts the whole file on the track it was dropped on, or on one with room for it.
+fn Editor.place_file(mut s: Editor, ticket: u64, kind: FileKind, move media: Media) {
+    let w = s.arrived(ticket) ?? return
+    let how = timeline.How.of(s.p)
+    let length = time(std.num.max(s.on_frame(media.len), how.frame().ticks))
+    let id = media.id.clone()
+    let content: project.Content = match kind { .Video => .Video(id), .Image => .Image(id), .Sound => .Sound(id) }
+    let known: Option<clock.MediaTime> = if kind == .Image { .None } else { .Some(length) }
+    let clip = project.Clip { id: "", content, name: media.name.clone(), start: time(w.at), duration: length, source_duration: known }
+    s.files.insert(media.id.clone(), move media)
+    s.stale = true
+    let edits = match try timeline.add(s.p.scenes[s.here], how, mut s.ids, clip.clone(), .On { track: w.track.clone() }) {
+        .Ok(edits) => edits
+        .Err(_) => timeline.add(s.p.scenes[s.here], how, mut s.ids, move clip, .Auto) catch { why => { s.note = why.message(); return } }
+    }
+    let new = timeline.new_clips(edits)
+    if s.run("Add ${w.name}", move edits) {
+        s.picked = set_of(move new)
+        s.note = "Added ${w.name}"
+    }
+}

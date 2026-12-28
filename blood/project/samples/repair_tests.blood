@@ -1,0 +1,7 @@
+/// Made-up projects with what the old editor made of each when it opened them.
+namespace project.samples
+
+/// `saved` is empty when the file is saved as it was. `repairs` has a line for each repair.
+pub struct RepairPair { pub name: str, pub file: str, pub saved: str, pub repairs: str }
+
+pub fn repair_pairs() -> Vec<RepairPair> { [] }

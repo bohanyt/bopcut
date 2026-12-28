@@ -1,0 +1,125 @@
+/// Which scene of the project is open, and the way there: through compound clips into other scenes.
+namespace editor
+
+/// A scene on the way to the open one, and where the person was in it.
+pub struct Stop {
+    pub scene: str
+    playhead: i64 = 0
+    scroll: i64 = 0
+    down: f32 = 0.0
+    zoom: Option<u64> = .None
+    /// The compound clip that led on from here.
+    through: str = ""
+}
+
+/// Scenes in scenes in scenes: more than this is a circle.
+const DEEPEST: u64 = 16
+
+/// A project without anything in it.
+pub fn empty_project() -> project.Project {
+    let main = project.Track { id: "main", kind: .Video, name: "Main track" }
+    project.Project {
+        metadata: project.Metadata { id: "new", name: "New project" }
+        settings: project.Settings { fps: clock.FrameRate.FPS_30, canvas: project.Size { width: 1920.0, height: 1080.0 } }
+        scenes: [project.Scene { id: "main-scene", name: "Main scene", is_main: true, tracks: project.Tracks { main } }]
+        current_scene: "main-scene"
+    }
+}
+
+/// The open scene.
+pub fn Editor.scene(s: Editor) -> view project.Scene from { s } { s.p.scenes[s.here] }
+
+/// The way from the main scene to `scene`. A scene that no compound clip shows begins its own way.
+priv fn way_to(p: project.Project, scene: str) -> Vec<Stop> {
+    let way: Vec<Stop> = [Stop { scene: scene.clone() }]
+    while way.len() < DEEPEST {
+        let shown_by = p.shown_by(way[0].scene)
+        if shown_by.is_empty() || way.any({ stop => stop.scene == shown_by[0].scene }) { break }
+        let through = if shown_by[0].from is .Compound(clip) { clip.clone() } else { "" }
+        let longer: Vec<Stop> = [Stop { scene: shown_by[0].scene.clone(), through }]
+        longer.append_move(move way)
+        way = move longer
+    }
+    way
+}
+
+/// Opens the text of a project file in place of the one before. That one stays when the file is damaged.
+pub fn Editor.open_project(mut s: Editor, text: str) fails { project.Damage } {
+    let p = project.open(text)?
+    if p.scenes.is_empty() { fail project.Damage { place: "scenes", why: "there is no scene in it" } }
+    let start = if p.scene(p.current_scene).is_some() { p.current_scene.clone() } else if p.main_scene() is .Some(main) { main.id.clone() } else { p.scenes[0].id.clone() }
+    s.path = way_to(p, start)
+    let playhead = if p.view_state is .Some(v) { v.playhead.ticks } else { 0 }
+    s.p = move p
+    s.h = project.History.new()
+    s.files = Map.new()
+    s.waiting = []
+    s.opened += 1
+    s.menu = .None
+    s.drag = .None
+    s.renaming = .None
+    s.arrive(playhead)
+}
+
+/// Shows the last scene of the path from its start.
+priv fn Editor.arrive(mut s: Editor, playhead: i64) {
+    s.playing = false
+    s.picked.clear()
+    s.stale = true
+    s.look()
+    s.playhead = std.num.clamp(playhead, 0, s.length)
+    s.zoom = s.zoom_that_fits()
+    s.scroll = 0
+    s.down = 0.0
+}
+
+/// Opens the scene that the compound clip `id` shows. The playhead stays on the moment it was on.
+pub fn Editor.enter(mut s: Editor, id: str) {
+    let c = s.scene().clip(id) ?? return
+    let .Compound { scene: inside, .. } = c.content else { return }
+    if s.p.scene(inside).is_none() { s.note = "The scene of this clip is missing"; return }
+    if s.path.any({ stop => stop.scene == inside }) || s.path.len() >= DEEPEST { return }
+    let now = clock.MediaTime { ticks: s.playhead }
+    let playhead = if c.is_at(now) { timeline.media_time(c, now).ticks } else { 0 }
+    let target = inside.clone()
+    let last = s.path.len() - 1
+    s.path[last] = Stop { scene: s.path[last].scene.clone(), playhead: s.playhead, scroll: s.scroll, down: s.down, zoom: .Some(s.zoom), through: id.clone() }
+    s.path.push(Stop { scene: target })
+    s.arrive(playhead)
+}
+
+/// Goes back to scene `to` of the path, where the person left it.
+pub fn Editor.back_to(mut s: Editor, to: u64) {
+    if to + 1 >= s.path.len() { return }
+    s.path.truncate(to + 1)
+    let Stop { playhead, scroll, down, zoom, through, .. } = s.path[to]
+    let through_clip = through.clone()
+    s.arrive(playhead)
+    if zoom is .Some(z) {
+        s.zoom = z
+        s.scroll = scroll
+        s.down = down
+    }
+    if s.scene().find_clip(through_clip).is_some() { let _ = s.picked.insert(through_clip) }
+}
+
+/// Looks again at what changed since the last time. Call it after everything that can change the project.
+fn Editor.look(mut s: Editor) {
+    if !s.stale && s.seen == s.p.revision { return }
+    // Undo can take away the scene somebody is in.
+    while s.path.len() > 1 && s.p.scene(s.path[s.path.len() - 1].scene).is_none() { s.path.truncate(s.path.len() - 1) }
+    s.here = s.p.scene_index(s.path[s.path.len() - 1].scene) ?? 0
+    look_again(s.p, s.here, s.files, s.theme, s.stale, mut s.rows)
+    s.stale = false
+    s.seen = s.p.revision
+    s.length = 0
+    s.clips = 0
+    for r in s.rows {
+        s.length = std.num.max(s.length, r.end())
+        s.clips += r.order.len()
+    }
+    let gone: Vec<str> = []
+    for id in s.picked.items_view() { if s.scene().find_clip(id).is_none() { gone.push(id.clone()) } }
+    for id in gone { let _ = s.picked.remove(id) }
+    s.down = std.num.clamp(s.down, 0.0, s.most_down())
+}

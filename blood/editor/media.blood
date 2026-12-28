@@ -1,0 +1,26 @@
+/// The files of the project that are open in the page.
+namespace editor
+
+/// `id` is the one the project has for it. Its small pictures are numbered from `first` on and spread
+/// evenly over its length; the page makes one when it is drawn for the first time. Sounds have none, and
+/// neither has a file the page can't draw.
+@derive(Eq, Show, std.Json)
+pub struct Media {
+    pub id: str
+    pub name: str
+    /// In ticks.
+    pub len: i64
+    pub first: u32
+    pub count: u32
+}
+
+/// The number of the picture closest to `at` in the file, or 0 when it has none.
+pub fn Media.picture(m: Media, at: i64) -> u32 {
+    if m.count == 0 { return 0 }
+    if m.len <= 0 { return m.first }
+    let share = std.num.clamp(at, 0, m.len).to_f64() / m.len.to_f64()
+    m.first + std.num.min((share * m.count.to_f64()).to_u32(), m.count - 1)
+}
+
+/// The file a clip plays, when it is open.
+fn Editor.file_of(s: Editor, c: project.Clip) -> Option<view Media> { s.files.get_view(c.media()?) }

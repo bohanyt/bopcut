@@ -6,14 +6,15 @@ pub const PREVIEW_SLOT: u32 = 1
 
 fn draw_window(s: Editor, mut v: ui.View<Msg>) {
     let th = s.theme
+    // Asking for the size is what makes the toolkit draw again when it changes.
+    let _ = v.width()
     declare_keys(s, mut v)
     // One parent for both: a second node at the top level gets no size.
     v.stack("window", ui.Box.fill()) { mut v =>
         v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(th.window)) }) }) { mut v =>
-            v.row("top", ui.Box { h: px(th.preview_h), justify: .Center, style: v.style(ui.Style { bg: .Some(rgb(th.preview)) }) }) { mut v =>
-                v.surface("preview", PREVIEW_SLOT, px(th.preview_h * 16.0 / 9.0), px(th.preview_h))
-            }
+            draw_preview(s, mut v)
             draw_toolbar(s, mut v)
+            if s.path.len() > 1 { draw_path(s, mut v) }
             draw_timeline(s, mut v)
             draw_scroll_bar(s, mut v)
             draw_details(s, mut v)
@@ -22,14 +23,29 @@ fn draw_window(s: Editor, mut v: ui.View<Msg>) {
     }
 }
 
+/// The room for the page's own picture, in the shape of the scene's frame.
+priv fn draw_preview(s: Editor, mut v: ui.View<Msg>) {
+    let room = s.preview_h()
+    let frame = s.scene().canvas ?? s.p.settings.canvas
+    let shape = if frame.width > 0.0 && frame.height > 0.0 { std.num.clamp((frame.width / frame.height).to_f32(), 0.1, 10.0) } else { 16.0 / 9.0 }
+    let w = std.f32.floor(std.num.min(room * shape, s.width))
+    let h = std.f32.floor(w / shape)
+    // In the middle, but on whole points: a video between two pixels is blurred.
+    let pad = ui.Insets { left: std.f32.floor((s.width - w) / 2.0), top: std.f32.floor((room - h) / 2.0), right: 0.0, bottom: 0.0 }
+    v.row("top", ui.Box { h: px(room), pad, align: .Start, style: v.style(ui.Style { bg: .Some(rgb(s.theme.preview)) }) }) { mut v =>
+        v.surface("preview", PREVIEW_SLOT, px(w), px(h))
+    }
+}
+
 priv fn declare_keys(s: Editor, mut v: ui.View<Msg>) {
-    let undo = ui.Mods { cmd: true }
+    let ctrl = ui.Mods { cmd: true }
     let redo = ui.Mods { cmd: true, shift: true }
     v.key(.Char { ch: 's' }, ui.Mods {}, .Split)
     v.key(.Delete, ui.Mods {}, .Delete)
-    v.key(.Char { ch: 'z' }, undo, .Undo)
+    v.key(.Char { ch: 's' }, ctrl, .Save)
+    v.key(.Char { ch: 'z' }, ctrl, .Undo)
     v.key(.Char { ch: 'z' }, redo, .Redo)
     v.key(.Char { ch: 'Z' }, redo, .Redo)
     v.key(.Space, ui.Mods {}, .Play)
-    v.key(.Escape, ui.Mods {}, if s.menu is .Some(_) { Msg.CloseMenu } else if s.t.drag is .Some(_) { Msg.CancelDrag } else { Msg.Deselect })
+    v.key(.Escape, ui.Mods {}, if s.menu is .Some(_) { Msg.CloseMenu } else if s.drag is .Some(_) { Msg.CancelDrag } else { Msg.Deselect })
 }

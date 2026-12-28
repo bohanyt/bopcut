@@ -1,57 +1,43 @@
 // The preview: a plain HTML box in the place the interface keeps free for it (`PREVIEW_SLOT` in
-// editor/view.blood). It shows the video or picture under the playhead, and is the clock while
-// playing.
-import { onFrame } from "./bridge.js";
-import { media } from "./media.js";
+// editor/view.blood). It shows the picture under the playhead, plays the sounds there, and is the clock
+// while playing.
+import { onFrame, plays, send } from "./bridge.js";
+import { media, SECOND } from "./media.js";
+import { Player } from "./player.js";
 import { sendQuick } from "./quick.js";
 
 const SLOT = 1;
-/** A playing video may run this many seconds off the timeline before it is put back. */
-const MOST_DRIFT = 0.25;
-const FILL =
-	"position:absolute;inset:0;width:100%;height:100%;object-fit:contain;";
 
 export function addPreview(surface) {
-	const { box, inside, canvas } = makeBox();
+	const { box, inside } = makeBox();
 	const place = placer(box);
-	let state = null;
-
-	/** The canvas and video show what is under the playhead. */
-	function show() {
-		const file = state?.media ? media.get(state.media) : null;
-		box.dataset.media = file ? state.media : 0;
-		swapVideo(inside, file?.video ?? null);
-		canvas.style.display = file?.paint ? "" : "none";
-		if (file?.video) setVideo(file.video, state, show);
-		paintPicture(file);
-	}
-
-	let painted = "";
-	function paintPicture(file) {
-		if (!file?.paint) {
-			painted = "";
-			return;
-		}
-		const scale = Math.min(devicePixelRatio || 1, 3);
-		// From the interface: asking the page would make it lay itself out in every frame.
-		const [width, height] = place.size.map((v) => Math.round(v * scale));
-		const wanted = `${state.media}/${state.sourceTime}/${width}/${height}`;
-		if (wanted === painted || !width || !height) return;
-		if (canvas.width !== width || canvas.height !== height) {
-			canvas.width = width;
-			canvas.height = height;
-		}
-		file.paint(canvas.getContext("2d"), width, height, state.sourceTime);
-		painted = wanted;
-	}
-
-	const clock = playClock(surface, () => state);
-	onFrame((frame) => {
-		state = frame.state;
-		place(frame.surfaces.find((slot) => slot.slotId === SLOT));
-		show();
-		clock();
+	const player = new Player(inside);
+	const clock = playClock();
+	let last = "";
+	onFrame(({ state, surfaces }) => {
+		place(surfaces.find((slot) => slot.slotId === SLOT));
+		clock(state);
+		// What plays only changes with these.
+		const now = [
+			state.playhead,
+			state.playing,
+			state.revision,
+			state.opened,
+			state.path,
+			media.changes,
+			place.size,
+		].join();
+		if (now === last) return;
+		last = now;
+		player.show(plays(), state.playing, place.size);
 	});
+	// A hidden page draws no frames, so the playhead would stop and the sound go on without it.
+	document.addEventListener("visibilitychange", () => {
+		if (!document.hidden) return;
+		player.pause();
+		send({ kind: "pause" });
+	});
+	return player;
 }
 
 function makeBox() {
@@ -62,12 +48,9 @@ function makeBox() {
 	// The host gives every canvas inside the surface the size of the window. It can't see into a
 	// shadow root.
 	const inside = box.attachShadow({ mode: "open" });
-	const canvas = document.createElement("canvas");
-	canvas.style.cssText = FILL;
-	inside.append(canvas);
 	// Above the canvas of the window, below the one of its menus.
 	document.getElementById("labels").after(box);
-	return { box, inside, canvas };
+	return { box, inside };
 }
 
 /** Moves the box to where the interface has its slot. `size` is how big that is. */
@@ -103,68 +86,28 @@ function clipPath({ rect: [x, y, w, h], clip: [cx, cy, cw, ch] }) {
 	return `inset(${cuts.map((cut) => `${Math.max(0, cut)}px`).join(" ")})`;
 }
 
-function swapVideo(inside, video) {
-	const old = inside.querySelector("video");
-	if (old === video) return;
-	if (old) {
-		old.pause();
-		old.remove();
-	}
-	if (video) {
-		video.style.cssText = FILL;
-		inside.append(video);
-	}
-}
-
-/** Puts a video at the time of the playhead, or lets it play along. */
-function setVideo(video, { playing, sourceTime }, again) {
-	const seconds = sourceTime / 1000;
-	if (playing) {
-		if (video.paused) play(video);
-		if (!video.seeking && Math.abs(video.currentTime - seconds) > MOST_DRIFT)
-			video.currentTime = seconds;
-		return;
-	}
-	if (!video.paused) video.pause();
-	if (video.seeking) {
-		// The next jump waits for this one, else dragging fast would never show a picture.
-		video.onseeked = () => {
-			video.onseeked = null;
-			again();
-		};
-		return;
-	}
-	if (Math.abs(video.currentTime - seconds) > 0.01) video.currentTime = seconds;
-}
-
-/** Without a click on the page first, a browser only plays silently. */
-function play(video) {
-	video.play().catch((error) => {
-		if (error.name !== "NotAllowedError") return;
-		video.muted = true;
-		video.play().catch(() => {});
-	});
-}
-
 /** Moves the playhead while the interface says it is playing. Call the answer after every frame. */
-function playClock(surface, state) {
+function playClock() {
 	let next = 0;
 	let start = null;
+	let state = null;
 
 	function tick(now) {
 		next = 0;
-		if (!state()?.playing) return;
-		const { playhead } = state();
+		if (!state?.playing) return;
+		const { playhead } = state;
 		// Someone else moved the playhead: go on from there.
 		if (playhead !== start?.last) start = { now, playhead, last: playhead };
-		const at = Math.round(start.playhead + Math.max(0, now - start.now));
+		const passed = (Math.max(0, now - start.now) * SECOND) / 1000;
+		const at = Math.round(start.playhead + passed);
 		start.last = at;
 		next = requestAnimationFrame(tick);
-		sendQuick({ kind: "playedTo", at, width: surface.clientWidth });
+		sendQuick({ kind: "playedTo", at });
 	}
 
-	return () => {
-		if (!state()?.playing) start = null;
+	return (now) => {
+		state = now;
+		if (!state.playing) start = null;
 		else if (!next) next = requestAnimationFrame(tick);
 	};
 }

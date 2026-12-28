@@ -13,6 +13,7 @@ pub enum Channels {
 
 pub struct ChannelPart { pub name: str, pub channel: Channel }
 
+@derive(Eq, Show)
 pub struct Channel {
     pub keys: Vec<Keyframe> = []
     /// What the setting does by itself: its `kind` is "loop", "wiggle", "sway" or "spring".
@@ -22,6 +23,7 @@ pub struct Channel {
     pub layout: Layout = Layout {}
 }
 
+@derive(Eq, Show)
 pub struct Keyframe {
     pub id: str
     /// From the start of the clip.
@@ -40,6 +42,7 @@ pub struct Keyframe {
 pub struct Handle { pub dt: clock.MediaTime, pub dv: f64 }
 
 /// A setting that goes as one of another clip does: that one times `amount`, plus `offset`.
+@derive(Eq, Show)
 pub struct ParamFollow {
     /// The clips followed: more than one when the clip was split.
     pub to: Vec<str> = []

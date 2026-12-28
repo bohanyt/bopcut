@@ -13,12 +13,10 @@ test "text is cut to its box with the page's letter widths" {
     assert l.fit("abc", 1, 12.0, 4.0) == ""
 }
 
-
 test "letter widths can come before the first frame" {
-    let p = Page { win: ui.Scene.open<editor.Msg>(128, 1000.0, 570.0), shell: ui.FakeShell {}, app: editor.Editor.open() }
+    let p = Page { win: ui.Scene.open<editor.Msg>(128, 1000.0, 700.0), shell: ui.FakeShell {}, app: editor.Editor.open(1000.0, 700.0) }
     p.tell("{\"kind\":\"letters\",\"face\":0,\"size\":12,\"text\":\"Tiles\",\"widths\":[90,1.5,2,2,2]}")
-    p.step()
+    p.tell_project(sample())
     assert p.app.letters.width("Tile", 0, 12.0) == 95.5
-    // "Titles" no longer fits beside its track.
-    assert p.shows(clip(0, 1))
+    assert p.shows(clip(1, 1))
 }

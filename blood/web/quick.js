@@ -48,6 +48,7 @@ function quickStep(...event) {
 	if (!ready()) return;
 	const { frame, time } = hostFrame();
 	const next = stepAlone(...event);
+	if (!next) return;
 	next.pointerFocus = frame.pointerFocus;
 	redraw(next);
 	clearTimeout(timer);

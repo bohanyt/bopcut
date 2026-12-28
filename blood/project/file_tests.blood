@@ -171,11 +171,6 @@ test "wrong types name the place" {
     assert damage_of(with_clip(clip.replace("}", ",\"animations\":{\"opacity\":{\"keys\":[{\"id\":\"k\",\"time\":true,\"value\":1}]}}}"))) == "$at.animations.opacity.keys[0].time: a whole number is needed here, not true"
     assert damage_of(with_clip(clip.replace("\"duration\":1", "\"duration\":1e300"))) == "$at.duration: a number up to 9007199254740991 is needed here, not 1e300"
     assert damage_of(with_clip("5")) == "$at: an object is needed here, not 5"
-    assert damage_of(empty_with("\"denominator\":1", "\"denominator\":0")).starts_with("settings.fps: a frame rate is needed")
+    assert damage_of(empty_with("\"numerator\":30", "\"numerator\":29.97")).starts_with("settings.fps: a frame rate in whole numbers is needed")
     assert damage_of(empty_with("\"overlay\":[]", "\"overlay\":{}")) == "scenes[0].tracks.overlay: a list is needed here, not {}"
-}
-
-test "an id that is there twice is refused" {
-    let clip = r#"{"id":"c","type":"image","mediaId":"m","startTime":0,"duration":1}"#
-    assert damage_of(with_clip("$clip,$clip")) == "scenes[0]: two clips have the id \"c\""
 }

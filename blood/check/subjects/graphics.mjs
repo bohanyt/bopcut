@@ -38,11 +38,11 @@ export default async function (page, check) {
 		const width = () =>
 			tab.evaluate(() => document.getElementById("back").width);
 		await page.setSharpness(2);
-		await tab.mouse.move(500, 300);
+		await tab.mouse.move(500, 200);
 		await page.wait();
 		equal(await width(), 2200, "pixels across");
 		await page.setSharpness(1);
-		await tab.mouse.move(600, 300);
+		await tab.mouse.move(600, 200);
 		await page.wait();
 		equal(await width(), 1100, "pixels across");
 	});
@@ -51,7 +51,7 @@ export default async function (page, check) {
 	await check(
 		"losing the graphics card keeps the edit, and it draws again",
 		async () => {
-			await page.chooseInMenu(240, "Split");
+			await page.chooseInMenu(330, "Split");
 			await page.look("card");
 			await page.loseGraphics(1);
 			equal((await page.stats()).kind, "WebGPU", "drawing with");
@@ -61,11 +61,11 @@ export default async function (page, check) {
 			if (off) throw Error(`${off.toFixed(2)}% of the pixels changed`);
 			await page.key("Control+z");
 			equal((await page.report()).clips, 10, "clips after undo");
-			await page.openMenu(230);
+			await page.openMenu(330);
 			sameColor(
 				await (
 					await page.look("menu")
-				)(320, FILM + 2),
+				)(430, FILM + 2),
 				MENU,
 				"menu",
 				20,
@@ -78,11 +78,11 @@ export default async function (page, check) {
 		async () => {
 			const note = await looksTheSame(page);
 			await page.seek(7000);
-			await page.openMenu(230);
+			await page.openMenu(330);
 			sameColor(
 				await (
 					await page.look("menu-2d")
-				)(320, FILM + 2),
+				)(430, FILM + 2),
 				MENU,
 				"menu",
 				20,
@@ -93,7 +93,7 @@ export default async function (page, check) {
 	await check(
 		"also on a screen with one and a half pixels per point",
 		async () => {
-			const fine = await page.another(1.5);
+			const fine = await page.another({ sharpness: 1.5 });
 			const note = await looksTheSame(fine);
 			await fine.close();
 			return note;

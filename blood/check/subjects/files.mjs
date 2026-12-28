@@ -1,10 +1,14 @@
 import { equal, sameColor } from "../lib/checks.mjs";
-import { FILM } from "../lib/page.mjs";
+import { FILM, FILM_W, RULER } from "../lib/page.mjs";
+import { SAMPLE } from "../lib/project.mjs";
 
 const GREEN = [0, 160, 0];
+const BLUE = [0, 0, 192];
+
+const NAME = "a recording with quite a long name.webm";
 
 /** Records a video of 2.2 seconds, green for the first second and then blue. */
-async function record() {
+async function record(name) {
 	const canvas = document.createElement("canvas");
 	canvas.width = 320;
 	canvas.height = 180;
@@ -30,7 +34,6 @@ async function record() {
 	await stopped;
 	if (!parts.some((part) => part.size))
 		throw Error("the browser recorded nothing");
-	const name = "a recording with quite a long name.webm";
 	window.recording = new File(parts, name, { type: "video/webm" });
 }
 
@@ -40,73 +43,45 @@ export default async function (page, check) {
 		(await page.texts()).some((text) => text.startsWith(start));
 
 	await check("a video can be dropped on the timeline", async () => {
-		await tab.evaluate(record);
-		await page.drop(900, FILM, {});
-		const shown = await page.texts();
-		if (!shown.some((text) => /^Open(ing|ed) a rec/.test(text)))
-			throw Error(
-				`nothing says that the file is being opened: ${shown.at(-1)}`,
-			);
+		await tab.evaluate(record, NAME);
+		// Behind the last clip of the main track, at 19.5 seconds.
+		await page.drop(952, FILM, {});
+		if (!(await says("Opening a rec")) && !(await says("Added a rec")))
+			throw Error("nothing says that the file is being opened");
 		await page.until(() => editor.report().clips === 11, "the new clip");
-		await page.wait(250);
-		const { count, len } = await tab.evaluate(
-			() => editor.media.all().at(-1).info,
-		);
-		if (count < 2 || len < 1500 || len > 3500)
-			throw Error(`${count} pictures, ${len} ms`);
-		if (!(await says("Opened")))
-			throw Error("nothing says that the file is open");
-		return `${len} ms, ${count} pictures`;
+		await page.settle();
+		const clip = await page.clip(NAME);
+		if (Math.abs(clip.x - 952) > 2) throw Error(`the clip is at ${clip.x}`);
+		const seconds = clip.width / 40;
+		if (seconds < 1.5 || seconds > 3.5) throw Error(`${seconds} s long`);
+		if (!(await says("Added a rec")))
+			throw Error("nothing says that the file is in");
+		return `${seconds.toFixed(1)} s`;
 	});
-	await check("none of its pictures is empty", async () => {
-		const colors = await tab.evaluate(() =>
-			editor.media
-				.all()
-				.at(-1)
-				.small.map((canvas) => [
-					...canvas.getContext("2d").getImageData(64, 36, 1, 1).data,
-				]),
-		);
-		const empty = colors.findIndex((color) => color[3] !== 255);
-		if (empty >= 0) throw Error(`picture ${empty + 1} of ${colors.length}`);
-		sameColor(colors[0].slice(0, 3), GREEN, "first picture", 40);
+	await check("its film strip shows what is in it", async () => {
+		const pixel = await page.look("film");
+		sameColor(await pixel(960, FILM), GREEN, "first picture", 40);
+		sameColor(await pixel(960 + FILM_W, FILM), BLUE, "second picture", 40);
 	});
 	await check("it plays in the preview", async () => {
-		const x = await tab.evaluate(() => {
-			const clip = [...document.querySelectorAll("#access button")].find(
-				(button) => button.ariaLabel?.startsWith("a recording"),
-			);
-			return clip?.getBoundingClientRect().x;
-		});
-		if (!x) throw Error("no clip with its name");
-		await page.click(x + 16, 296);
-		await page.until(() => {
-			const video = document
-				.getElementById("preview")
-				.shadowRoot.querySelector("video");
-			const wanted = editor.report().sourceTime / 1000;
-			return (
-				video && !video.seeking && Math.abs(video.currentTime - wanted) < 0.1
-			);
-		}, "the right moment");
+		const { x } = await page.clip(NAME);
+		await page.click(x + 12, RULER);
+		await page.until(() => editor.picture()?.seconds > 0.2, "the picture");
 		await page.wait(250);
 		const pixel = await page.look("video");
-		sameColor(await pixel(x + 8, FILM), GREEN, "film strip", 40);
 		sameColor(await pixel(550, 100), GREEN, "preview", 40);
-		const time = () =>
-			tab.evaluate(() => {
-				const { shadowRoot } = document.getElementById("preview");
-				return shadowRoot.querySelector("video").currentTime;
-			});
-		const from = await time();
+		const { seconds: from } = await tab.evaluate(() => editor.picture());
 		await tab.keyboard.press("Space");
 		await page.wait(700);
-		const to = await time();
-		const { sourceTime } = await page.report();
+		const [to, wanted] = await tab.evaluate(() => [
+			editor.picture(),
+			editor.plays().find((play) => play.picture)?.at,
+		]);
 		await page.key("Space");
-		if (to - from < 0.3) throw Error(`the video went from ${from} to ${to} s`);
-		if (Math.abs(to - sourceTime / 1000) > 0.35)
-			throw Error(`video at ${to} s, timeline at ${sourceTime} ms`);
+		if (!to?.moving || to.seconds - from < 0.3)
+			throw Error(`the video went from ${from} to ${to?.seconds} s`);
+		if (Math.abs(to.seconds - wanted) > 0.35)
+			throw Error(`video at ${to.seconds} s, timeline at ${wanted} s`);
 	});
 	await check("a file that can’t be opened says so", async () => {
 		const { clips } = await page.report();
@@ -129,6 +104,36 @@ export default async function (page, check) {
 			"the second message",
 		);
 		equal((await page.report()).clips, clips, "clips");
+	});
+	await check("another project lets go of the files of this one", async () => {
+		await tab.evaluate(() => {
+			window.released = [];
+			const { revokeObjectURL } = URL;
+			URL.revokeObjectURL = (url) => {
+				released.push(url);
+				revokeObjectURL.call(URL, url);
+			};
+		});
+		const videos = () =>
+			tab.evaluate(
+				() =>
+					document
+						.getElementById("preview")
+						.shadowRoot.querySelectorAll("video").length,
+			);
+		if (!(await videos())) throw Error("no video is open before");
+		await page.openProject(SAMPLE);
+		await page.wait(300);
+		equal(await videos(), 0, "open videos");
+		// The recording, and the three tones of the project before.
+		equal(await tab.evaluate(() => released.length), 4, "released files");
+	});
+	await check("a file that opens after that stays out", async () => {
+		await page.drop(952, FILM, {});
+		await page.openProject(SAMPLE);
+		await page.until(() => released.length === 8, "the end of the opening");
+		await page.wait();
+		equal((await page.report()).clips, 10, "clips");
 	});
 	await check("no text is wider than its box", () => page.noTextTooWide());
 }

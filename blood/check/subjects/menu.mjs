@@ -1,5 +1,9 @@
 import { equal, sameColor } from "../lib/checks.mjs";
-import { FILM, FLOOR, MENU } from "../lib/page.mjs";
+import { FILM, MAIN_FLOOR, MENU } from "../lib/page.mjs";
+
+/** On the second clip, and a point of the menu that opens there. */
+const HERE = 330;
+const ON_MENU = [430, FILM + 2];
 
 export default async function (page, check) {
 	const { tab } = page;
@@ -10,6 +14,8 @@ export default async function (page, check) {
 				.map((button) => button.ariaLabel)
 				.join(),
 		);
+	const menuShows = async (name) =>
+		sameColor(await (await page.look(name))(...ON_MENU), MENU, "menu", 20);
 
 	await check(
 		"a right click opens our own menu, and Escape closes it",
@@ -21,32 +27,25 @@ export default async function (page, check) {
 			);
 			// Split works only where the playhead is.
 			await page.seek(4000);
-			await page.openMenu(230);
+			await page.openMenu(HERE);
 			equal(await tab.evaluate(() => heldBack), true, "browser menu held back");
 			equal(await names(), "Split,Rename,Delete", "menu");
-			sameColor(
-				await (
-					await page.look("open")
-				)(320, FILM + 2),
-				MENU,
-				"menu",
-				20,
-			);
+			await menuShows("open");
 			await page.key("Escape");
 			equal(await names(), "", "menu after Escape");
 		},
 	);
 	await check("it splits and deletes; Ctrl+Z and Delete work", async () => {
-		await page.chooseInMenu(240, "Split");
+		await page.chooseInMenu(HERE, "Split");
 		equal(await clips(), 11, "clips after Split");
 		await page.key("Control+z");
 		equal(await clips(), 10, "clips after Ctrl+Z");
 		await page.key("Control+Shift+z");
 		equal(await clips(), 11, "clips after Ctrl+Shift+Z");
-		await page.chooseInMenu(240, "Delete");
+		await page.chooseInMenu(HERE, "Delete");
 		equal(await clips(), 10, "clips after Delete");
 		await page.key("Control+z");
-		await page.click(260, FILM);
+		await page.click(HERE + 30, FILM);
 		await page.key("Delete");
 		equal(await clips(), 10, "clips after the Delete key");
 		await page.key("Control+z");
@@ -56,50 +55,41 @@ export default async function (page, check) {
 	await check(
 		"Rename goes to the name field, which takes any letters",
 		async () => {
-			await page.chooseInMenu(240, "Rename");
+			await page.chooseInMenu(HERE, "Rename");
 			equal(
 				await tab.evaluate(() => document.activeElement?.tagName),
 				"INPUT",
 				"focus",
 			);
 			await tab.keyboard.press("Control+a");
-			await tab.keyboard.type("New name é 你好");
+			await tab.keyboard.type("New name é 你好 end");
 			await page.wait(250);
-			await page.button("New name é 你好, 0:03.0 to 0:07.2");
+			equal(
+				(await page.clip("New name é 你好 end")).says,
+				"New name é 你好 end, 0:03.0 to 0:07.2",
+				"clip",
+			);
 			await page.key("Escape");
+			await page.press("Undo");
+			await page.clip("Stream start");
 		},
 	);
 	await check(
-		"it is gone completely when a project changes the height",
+		"it is gone completely when the window changes its height",
 		async () => {
-			const open = (letters) =>
-				page.openProject(
-					[...letters].map((name, i) => ({
-						name,
-						clips: i
-							? []
-							: [{ name: "Clip", type: "title", start: 0, length: 3000 }],
-					})),
-				);
-			// Shrinking and growing: only shrinking ever left a menu behind.
-			for (const [from, to] of [
-				["ABC", "AB"],
-				["AB", "ABCD"],
-				["ABCD", "A"],
-			]) {
-				await open(from);
-				await page.openMenu(100);
-				sameColor(
-					await (
-						await page.look("before")
-					)(250, FILM + 2),
-					MENU,
-					"menu",
-					20,
-				);
-				await open(to);
+			// Only shrinking ever left a menu behind.
+			for (const height of [620, 760, 720]) {
+				await page.openMenu(HERE);
+				await menuShows("before");
+				await tab.setViewportSize({ width: 1100, height });
+				await page.wait(250);
+				await page.key("Escape");
+				await tab.setViewportSize({ width: 1100, height: 720 });
+				await page.wait(250);
+				await page.key("Escape");
+				// Between the clips, where the menu was: the track and nothing else.
 				const pixel = await page.look("after");
-				sameColor(await pixel(250, FILM + 2), FLOOR, `after ${from} to ${to}`);
+				sameColor(await pixel(466, FILM), MAIN_FLOOR, `after ${height}`);
 			}
 		},
 	);

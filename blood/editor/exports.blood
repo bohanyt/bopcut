@@ -4,13 +4,15 @@ namespace editor.wasm
 struct Page {
     surface: ui.web.Surface<editor.Msg>
     app: editor.Editor
+    /// The text of the project between the two calls that fetch it.
+    text: str = ""
 }
 
 @export("open_surface")
 pub fn open(width: f32, height: f32, reduced: u32) -> u64 {
     std.hot.box_new<Page>(Page {
         surface: ui.web.Surface.open<editor.Msg>(width, height, reduced != 0)
-        app: editor.Editor.open()
+        app: editor.Editor.open(width, height)
     })
 }
 
@@ -20,6 +22,8 @@ pub fn close(handle: u64) { std.hot.box_drop<Page>(handle) }
 @export("step_surface")
 pub fn step(handle: u64, now_ns: u64, kind: u32, mods: u32, a: i32, b: i32, mut header: [u32]) -> u32 {
     let p = std.hot.box_take<Page>(handle)
+    // Before the step, so that its frame has the new size.
+    if kind == ui.engine.EV_RESIZE { p.app.resize(a.to_f32() / 16.0, b.to_f32() / 16.0) }
     let h = p.surface.step(mut p.app, now_ns, kind, mods, a, b)
     std.hot.box_put<Page>(handle, move p)
     ui.web.write_header(h, mut header)
@@ -78,7 +82,7 @@ pub fn tell(handle: u64, data: [u8]) -> u32 {
 
 /// Copies `Editor.report` out, for the page's own parts such as the preview.
 @export("report_surface")
-pub fn report(handle: u64, mut out: [u32]) -> u32 {
+pub fn report(handle: u64, mut out: [f64]) -> u32 {
     let p = std.hot.box_take<Page>(handle)
     let r = p.app.report()
     std.hot.box_put<Page>(handle, move p)
@@ -101,6 +105,34 @@ pub fn fonts(handle: u64, mut out: [f32]) -> u32 {
         }
     }
     (list.len() * 2).to_u32()
+}
+
+/// Copies `Editor.plays` out as JSON, and answers how many bytes that is. Nothing is copied when `out` is
+/// too small.
+@export("plays_surface")
+pub fn plays(handle: u64, mut out: [u8]) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    let list = p.app.plays()
+    std.hot.box_put<Page>(handle, move p)
+    copy(std.json.encode(list), mut out)
+}
+
+/// The text of the project's file, in two calls: the first, with an empty `out`, makes it and answers
+/// how many bytes it has, and the second copies it out.
+@export("project_surface")
+pub fn project_text(handle: u64, mut out: [u8]) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    if out.is_empty() { p.text = project.save(p.app.p) }
+    let size = copy(p.text, mut out)
+    if !out.is_empty() { p.text = "" }
+    std.hot.box_put<Page>(handle, move p)
+    size
+}
+
+priv fn copy(text: str, mut out: [u8]) -> u32 {
+    let bytes: [u8] = text
+    if out.len() >= bytes.len() { for i in 0..bytes.len() { out[i] = bytes[i] } }
+    bytes.len().to_u32()
 }
 
 /// The build only keeps exports that its entry calls, and says nothing about the ones it drops. So
@@ -137,7 +169,12 @@ pub fn root(keep: u32) -> u32 {
         let no_surfaces: Vec<ui.web.SurfaceWire> = []
         let _ = surfaces(h, mut no_surfaces)
         let _ = tell(h, [])
-        let _ = report(h, mut header)
+        let no_report: Vec<f64> = []
+        let _ = report(h, mut no_report)
+        let no_plays: Vec<u8> = []
+        let _ = plays(h, mut no_plays)
+        let no_project: Vec<u8> = []
+        let _ = project_text(h, mut no_project)
         let no_fonts: Vec<f32> = []
         let _ = fonts(h, mut no_fonts)
         close(h)

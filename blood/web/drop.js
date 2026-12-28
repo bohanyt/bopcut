@@ -1,7 +1,9 @@
 // Files dropped on the page. The interface hears of a drop at once, and gets the file when it is open.
-import { learn, ready, send } from "./bridge.js";
+import { learn, ready, report, send } from "./bridge.js";
+import { media } from "./media.js";
 import { openFile } from "./open-file.js";
 import { positionIn } from "./pointer.js";
+import { openProject } from "./projects.js";
 
 let nextTicket = 1;
 
@@ -25,14 +27,16 @@ async function take(file, x, y) {
 	learn(file.name);
 	send({ kind: "dropped", ticket, name: file.name, x, y });
 	try {
-		send({ kind: "opened", ticket, media: await openFile(file) });
+		const project = report()?.opened;
+		const opened = await openFile(file);
+		if (report()?.opened !== project) {
+			// Another project was opened meanwhile, which didn't ask for this file.
+			URL.revokeObjectURL(opened.url);
+			return;
+		}
+		const info = media.add(opened);
+		send({ kind: "opened", ticket, what: opened.what, media: info });
 	} catch (error) {
 		send({ kind: "failed", ticket, why: error.message });
 	}
-}
-
-/** Opens the text of a project file. The interface checks it and says what is wrong with it. */
-export function openProject(text) {
-	learn(text);
-	return send({ kind: "project", text });
 }

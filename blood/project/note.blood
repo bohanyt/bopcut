@@ -2,6 +2,7 @@ namespace project
 
 /// A note on the timeline, or a plain bookmark when it has no text.
 pub struct Note {
+    /// A note whose file names no time is dropped by `repaired`.
     pub time: clock.MediaTime
     /// Old bookmarks have none.
     pub id: Option<str> = .None
@@ -29,7 +30,12 @@ priv const NOTE_FIELDS: [str; 12] = [
 ]
 
 priv fn read_note(mut r: Reader, n: std.json.DocNode) -> Note fails { Damage } {
-    need_fields(r, n, ["time"])?
+    // An old bookmark is only its time. `repaired` lists it, and it is saved as a note.
+    if n.as_f64().is_some() {
+        let time = read_time(mut r, n)?
+        r.odd = .None
+        return Note { time }
+    }
     let note = Note { time: clock.MediaTime.ZERO }
     note.layout = read_fields(mut r, n, NOTE_FIELDS) { r, key, at =>
         match key {
@@ -56,7 +62,7 @@ priv fn write_note(mut w: Writer, note: Note) {
     write_fields(mut w, note.layout, NOTE_FIELDS) { w, key =>
         match key {
             "id" => write_text_opt(mut w, note.id),
-            "time" => write_time(mut w, note.time),
+            "time" => if wants(w, note.time != clock.MediaTime.ZERO) { write_time(mut w, note.time) },
             "note" => write_text_opt(mut w, note.text),
             "color" => write_text_opt(mut w, note.color),
             "duration" => write_time_opt(mut w, note.duration),

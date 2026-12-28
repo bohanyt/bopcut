@@ -4,8 +4,10 @@ namespace editor.exports_tests
 
 test "the exports hand the same window to JavaScript" {
     let words: [u32; 32] = [0u32; 32]
-    let h = editor.wasm.open(1000.0, 570.0, 1)
+    let h = editor.wasm.open(1000.0, 700.0, 1)
     assert h != 0
+    let start = std.bytes.of_str("{\"kind\":\"project\",\"text\":${std.json.encode(editor.window_tests.sample())}}")
+    assert editor.wasm.tell(h, start) == 1
     assert editor.wasm.step(h, 1000, 0, 0, 0, 0, mut words) == 1
     assert words[0] == ui.web.ABI_VERSION
     let empty: Vec<u8> = []
@@ -14,30 +16,38 @@ test "the exports hand the same window to JavaScript" {
     assert editor.wasm.text(h, mut bytes.view_of_mut()) == words[10]
     assert std.text.from_utf8(bytes)?.contains("Boss fight")
     assert editor.wasm.edit(h, 1, 1000, 0, 1, 0, 0, std.bytes.of_str("x")) == 0
-    let news = std.bytes.of_str("{\"kind\":\"media\",\"media\":{\"id\":1,\"name\":\"a\",\"len\":7000,\"first\":1,\"count\":8}}")
+    let news = std.bytes.of_str("{\"kind\":\"media\",\"list\":[{\"id\":\"m1\",\"name\":\"a\",\"len\":840000,\"first\":1,\"count\":8}]}")
     assert editor.wasm.tell(h, news) == 1 && editor.wasm.tell(h, std.bytes.of_str("{}")) == 0
     assert editor.wasm.step(h, 2000, 0, 0, 0, 0, mut words) == 1
     assert words[8] == 2 // The first clip is 120 points wide: two pictures.
-    assert editor.wasm.report(h, mut words) == 1
-    assert words[2] == 1 && words[4] == 10 && words[8] == 570
+    let report: [f64; 12] = [0.0; 12]
+    assert editor.wasm.report(h, mut report) == 1
+    assert report[2] == 2040000.0 && report[5] == 10.0 && report[6] == 3.0 && report[11] == 1.0
+    let size = editor.wasm.project_text(h, mut empty.view_of_mut())
+    let file = Vec.filled<u8>(size.to_u64(), 0)
+    assert editor.wasm.project_text(h, mut file.view_of_mut()) == size && std.text.from_utf8(file)? == editor.window_tests.sample()
+    let few = editor.wasm.plays(h, mut empty.view_of_mut())
+    let plays = Vec.filled<u8>(few.to_u64(), 0)
+    assert editor.wasm.plays(h, mut plays.view_of_mut()) == few && std.text.from_utf8(plays)?.contains("\"media\":\"m1\"")
     let fonts: [f32; 16] = [0.0f32; 16]
     assert editor.wasm.fonts(h, mut fonts) == 10 && fonts[0] == 1.0 && fonts[1] == 13.0
     editor.wasm.close(h)
 }
 
 test "the browser surface publishes the clips, a drag and the name field as HTML controls" {
-    let s = ui.web.Surface.open<editor.Msg>(1000.0, 570.0, true)
-    let app = editor.Editor.open()
+    let s = ui.web.Surface.open<editor.Msg>(1000.0, 700.0, true)
+    let app = editor.Editor.open(1000.0, 700.0)
+    app.open_project(editor.window_tests.sample())?
     let first = s.step(mut app, 1000, 0, 0, 0, 0)
     assert first.quads > 10 && first.runs > 20 && first.images == 0 && first.surfaces == 1
     let buttons: u64 = 0
     for c in s.controls { if c.role == ui.engine.Role.Button.raw() && (c.flags & ui.SELECTABLE) != 0 { buttons += 1 } }
     assert buttons == 10
-    // The reaction starts at 512 points, on the first track.
-    let _ = s.step(mut app, 2000, ui.engine.EV_DOWN, 0, 580 * 16, 352 * 16)
-    let _ = s.step(mut app, 3000, ui.engine.EV_MOVE, 0, 660 * 16, 352 * 16)
-    let _ = s.step(mut app, 4000, ui.engine.EV_UP, 0, 660 * 16, 352 * 16)
-    assert app.t.clips[3].at == 13000
+    // The reaction starts at 612 points, on the main track.
+    let _ = s.step(mut app, 2000, ui.engine.EV_DOWN, 0, 680 * 16, 410 * 16)
+    let _ = s.step(mut app, 3000, ui.engine.EV_MOVE, 0, 760 * 16, 410 * 16)
+    let _ = s.step(mut app, 4000, ui.engine.EV_UP, 0, 760 * 16, 410 * 16)
+    assert app.scene().clip("c4") is .Some(c) && c.start.ticks == 13000 * 120
     let fields: u64 = 0
     for c in s.controls { if c.role == ui.engine.Role.TextField.raw() { fields += 1 } }
     assert fields == 1
