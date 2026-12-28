@@ -241,3 +241,134 @@ test "a main track without clips is no problem while others have some" {
     let _ = send(mut c, "place", r#"{"text":"HI","duration":2,"id":"hook"}"#)
     assert send(mut c, "check", "{}").starts_with("{\"problems\":0")
 }
+
+priv fn empty_wide() -> project.Project {
+    project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1920.0, height: 1080.0 }, ripples_main: true }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: project.Track { id: "main", kind: .Video } } }]
+    }
+}
+
+priv fn fill_numbers(p: project.Project, id: str) -> (f64, f64, f64, f64) {
+    let c = p.scenes[0].clip(id) ?? return (0.0, 0.0, 0.0, 0.0)
+    (c.params.number("transform.scaleX") ?? 0.0, c.params.number("transform.scaleY") ?? 0.0, c.params.number("transform.positionX") ?? 0.0, c.params.number("transform.positionY") ?? 0.0)
+}
+
+priv fn replace_clip(mut c: project.Client, id: str, move clip: project.Clip) {
+    let _ = try c.run("Replace", [.In { scene: "s", edit: .ReplaceClip { id: id.clone(), clip: Box.new(clip) } }], .Strict)
+}
+
+priv fn one_key(mut clip: project.Clip, path: str) {
+    clip.animations.push(project.Animation {
+        path: path.clone(),
+        channels: .One(project.Channel { keys: [project.Keyframe { id: "k1", time: tempo.Time.seconds(1.0), value: .Number(1.5), segment: .Some("linear") }] }),
+    })
+}
+
+test "half fills: flags match fill string on place and transform, tall and wide" {
+    let tc = project.Client.alone(empty())
+    assert send(mut tc, "place", r#"{"media":"wide","duration":5,"id":"a","top":true,"width":1920,"height":1080}"#).starts_with("ok")
+    assert send(mut tc, "place", r#"{"media":"wide","duration":5,"id":"b","fill":"top","width":1920,"height":1080}"#).starts_with("ok")
+    assert fill_numbers(tc.project, "a") == fill_numbers(tc.project, "b")
+    let tc2 = project.Client.alone(empty())
+    assert send(mut tc2, "place", r#"{"media":"wide","duration":5,"id":"a","bottom":true,"width":1920,"height":1080}"#).starts_with("ok")
+    assert send(mut tc2, "place", r#"{"media":"wide","duration":5,"id":"b","fill":"bottom","width":1920,"height":1080}"#).starts_with("ok")
+    assert fill_numbers(tc2.project, "a") == fill_numbers(tc2.project, "b")
+    let tc3 = project.Client.alone(empty())
+    assert send(mut tc3, "place", r#"{"media":"wide","duration":5,"id":"a","left":true,"width":1920,"height":1080}"#).starts_with("ok")
+    assert send(mut tc3, "place", r#"{"media":"wide","duration":5,"id":"b","fill":"left","width":1920,"height":1080}"#).starts_with("ok")
+    assert fill_numbers(tc3.project, "a") == fill_numbers(tc3.project, "b")
+    let tc4 = project.Client.alone(empty())
+    assert send(mut tc4, "place", r#"{"media":"wide","duration":5,"id":"a","right":true,"width":1920,"height":1080}"#).starts_with("ok")
+    assert send(mut tc4, "place", r#"{"media":"wide","duration":5,"id":"b","fill":"right","width":1920,"height":1080}"#).starts_with("ok")
+    assert fill_numbers(tc4.project, "a") == fill_numbers(tc4.project, "b")
+    let wc = project.Client.alone(empty_wide())
+    assert send(mut wc, "place", r#"{"media":"tall","duration":5,"id":"a","top":true,"width":1080,"height":1920}"#).starts_with("ok")
+    assert send(mut wc, "place", r#"{"media":"tall","duration":5,"id":"b","fill":"top","width":1080,"height":1920}"#).starts_with("ok")
+    assert fill_numbers(wc.project, "a") == fill_numbers(wc.project, "b")
+    let tr = project.Client.alone(empty())
+    let _ = send(mut tr, "place", r#"{"media":"wide","duration":5,"id":"vid","width":1920,"height":1080}"#)
+    assert send(mut tr, "transform", r#"{"clip":"vid","top":true,"width":1920,"height":1080}"#).starts_with("ok")
+    let top_via = fill_numbers(tr.project, "vid")
+    let tr2 = project.Client.alone(empty())
+    let _ = send(mut tr2, "place", r#"{"media":"wide","duration":5,"id":"vid","width":1920,"height":1080}"#)
+    let _ = send(mut tr2, "transform", r#"{"clip":"vid","fill":"top","width":1920,"height":1080}"#)
+    assert top_via == fill_numbers(tr2.project, "vid")
+    let tr3 = project.Client.alone(empty())
+    let _ = send(mut tr3, "place", r#"{"media":"tall","duration":5,"id":"vid","width":1080,"height":1920}"#)
+    assert send(mut tr3, "transform", r#"{"clip":"vid","bottom":true,"width":1080,"height":1920}"#).starts_with("ok")
+    let bot_via = fill_numbers(tr3.project, "vid")
+    let tr4 = project.Client.alone(empty())
+    let _ = send(mut tr4, "place", r#"{"media":"tall","duration":5,"id":"vid","width":1080,"height":1920}"#)
+    let _ = send(mut tr4, "transform", r#"{"clip":"vid","fill":"bottom","width":1080,"height":1920}"#)
+    assert bot_via == fill_numbers(tr4.project, "vid")
+    let mixed = project.Client.alone(empty())
+    assert send(mut mixed, "place", r#"{"media":"wide","duration":5,"fill":true,"top":true,"width":1920,"height":1080,"id":"flag"}"#).starts_with("ok")
+    let named = project.Client.alone(empty())
+    let _ = send(mut named, "place", r#"{"media":"wide","duration":5,"fill":"top","width":1920,"height":1080,"id":"flag"}"#)
+    assert fill_numbers(mixed.project, "flag") == fill_numbers(named.project, "flag")
+    let files = r#""files":[{"id":"wide","width":1920,"height":1080}]"#
+    assert send(mut named, "read", "{${files}}").contains(" fills the top half")
+    assert send(mut mixed, "place", r#"{"text":"Hi","duration":1,"top":true}"#) == "\"fill\" is for a video or an image. Leave it out."
+    assert send(mut mixed, "place", r#"{"media":"song","kind":"audio","duration":1,"top":true}"#) == "\"fill\" is for a video or an image. Leave it out."
+    assert send(mut mixed, "place", r#"{"media":"wide","duration":1,"fill":"bottom","top":true,"width":1920,"height":1080}"#) == HALF_CLASH
+    assert send(mut mixed, "place", r#"{"media":"wide","duration":1,"left":true,"top":true,"width":1920,"height":1080}"#) == HALF_CLASH
+    assert send(mut mixed, "place", r#"{"media":"wide","duration":1,"fill":5,"top":true,"width":1920,"height":1080}"#).starts_with("\"fill\" is true for the whole frame")
+    assert send(mut mixed, "place", r#"{"media":"wide","duration":1,"fill":"top","top":true,"width":1920,"height":1080}"#).starts_with("ok")
+    assert send(mut mixed, "place", r#"{"media":"wide","duration":1,"fill":false,"top":true,"width":1920,"height":1080}"#) == HALF_CLASH
+}
+
+test "read still says a clip fills the frame when only a zoom effect moves" {
+    let files = r#""files":[{"id":"rec","width":1920,"height":1080}]"#
+    let c = project.Client.alone(empty())
+    assert send(mut c, "place", r#"{"media":"rec","duration":10,"id":"take","fill":true,"width":1920,"height":1080}"#).starts_with("ok")
+    assert send(mut c, "read", "{${files}}").contains(" fills the frame")
+    let clip = c.project.scenes[0].tracks.main.clips[0].clone()
+    clip.effects.push(project.Effect { id: "take:zoom", kind: "zoom", enabled: true })
+    one_key(mut clip, "effects.take:zoom.amount")
+    replace_clip(mut c, "take", clip)
+    let zoomed = send(mut c, "read", "{${files}}")
+    assert zoomed.contains("fills the frame") && zoomed.contains(" moves")
+    let moved = c.project.scenes[0].tracks.main.clips[0].clone()
+    one_key(mut moved, "transform.scaleX")
+    replace_clip(mut c, "take", moved)
+    let plain = send(mut c, "read", "{${files}}")
+    assert !plain.contains("fills the frame") && plain.contains(" moves")
+}
+
+test "check names sound that plays after the last picture on the main track" {
+    let files = r#""files":[{"id":"rec","width":1920,"height":1080}]"#
+    let c = project.Client.alone(empty())
+    let _ = send(mut c, "place", r#"{"media":"rec","duration":10,"id":"take","fill":true,"width":1920,"height":1080}"#)
+    let _ = send(mut c, "place", r#"{"media":"song","kind":"audio","duration":15,"id":"song"}"#)
+    let said = send(mut c, "check", "{}")
+    assert said.contains("Only sound plays from 10") && said.contains("agent.trim") && said.contains("song")
+    let _ = send(mut c, "trim", r#"{"clip":"song","end":10}"#)
+    assert send(mut c, "check", "{${files}}").starts_with("{\"problems\":0")
+    let audio = project.Client.alone(empty())
+    let _ = send(mut audio, "place", r#"{"media":"song","kind":"audio","duration":20,"id":"song"}"#)
+    assert !send(mut audio, "check", "{}").contains("Only sound plays")
+    let text = project.Client.alone(empty())
+    let _ = send(mut text, "place", r#"{"media":"rec","duration":10,"id":"take","width":1920,"height":1080,"fill":true}"#)
+    let _ = send(mut text, "place", r#"{"text":"TITLE","duration":15,"id":"hook"}"#)
+    let _ = send(mut text, "place", r#"{"media":"song","kind":"audio","duration":15,"id":"song"}"#)
+    assert !send(mut text, "check", "{}").contains("Only sound plays")
+    // A sticker that stays to the end is something to see.
+    let sign = text.project.scenes[0].clip("hook")
+    if sign is .Some(hook) {
+        let sticker = hook.to_owned()
+        sticker.content = .Sticker { sticker: "star", width: .None, height: .None }
+        replace_clip(mut text, "hook", sticker)
+    } else { assert false }
+    assert !send(mut text, "check", "{}").contains("Only sound plays")
+    let muted = project.Client.alone(empty())
+    let _ = send(mut muted, "place", r#"{"media":"rec","duration":10,"id":"take","width":1920,"height":1080,"fill":true}"#)
+    let _ = send(mut muted, "place", r#"{"media":"song","kind":"audio","duration":15,"id":"song"}"#)
+    if muted.project.scenes[0].clip("song") is .Some(song) {
+        let quiet = song.to_owned()
+        quiet.params.set("muted", .Flag(true))
+        replace_clip(mut muted, "song", quiet)
+    } else { assert false }
+    assert !send(mut muted, "check", "{}").contains("Only sound plays")
+}

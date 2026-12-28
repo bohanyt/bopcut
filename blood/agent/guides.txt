@@ -11,7 +11,7 @@ A short from a recording: send these in order, with your names and times.
 3. The part to keep, "from" in the file: {"do":"place","media":"take-1","from":95,"duration":30,"fill":true,"id":"take"}
 4. Dull parts out, the last one first: {"do":"cut","from":20,"to":24} {"do":"cut","from":6,"to":8.5}
 [text] 5. What is said, in seconds of the file: {"do":"media.words","media":"take-1","words":[{"text":"nobody","start":95.5,"end":95.9}]}
-[text] 6. Captions, for each clip: {"do":"text.caption","clip":"take"}
+[text] 6. Captions, for all clips of the file: {"do":"text.caption","media":"take-1"}
 [text] 7. Words that matter: {"do":"text.mark","words":["nobody"],"color":"#ffd60a"}
 8. Music, after the cuts (a later cut names its track in "keep"): {"do":"place","media":"song","duration":23.5,"id":"song"}
 [sound] Lower, and lower still under words: {"do":"sound.set","clip":"song","volume":-8,"fadeOut":2} {"do":"sound.duck","clip":"song"}
@@ -24,7 +24,7 @@ Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (192
 == place
 A new clip. A file: "media" (its id in media.list), "duration". A text: "text", "duration".
 More: "start", "from" (where in the file it begins), "track", "id", "name", "insert" (see move).
-"fill":true covers the frame, "top" a half of it (bottom, left, right).
+"fill":true covers the frame, "fill":"top" a half of it (bottom, left, right).
 "rate":2 plays it twice as fast; "duration" is the time on the timeline.
 A file not in media.list needs "kind" (image, audio), "length", and for "fill" "width" and "height".
 {"do":"place","media":"recording","duration":20,"from":95,"length":3600,"id":"take"}

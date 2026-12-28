@@ -1,6 +1,6 @@
 Captions, titles and other words on the picture.
 == text.caption
-Captions from the words said. "words" is [{"text","start","end"}] or [["text",start,end]], in seconds of the clip's file. They follow the clip.
+Captions from the words said. "words" is [{"text","start","end"}] or [["text",start,end]], in seconds of the clip's file. They follow it. Or "media": all clips of a file.
 {"do":"text.caption","clip":"take","words":[{"text":"Nobody","start":0.5,"end":0.9},{"text":"saw","start":0.9,"end":1.1},{"text":"that.","start":1.1,"end":1.6}]}
 With "timeline":true and no clip, the times are seconds of the timeline:
 {"do":"text.caption","timeline":true,"words":[["Wait",3,3.4],["here.",3.4,4]]}

@@ -31,12 +31,19 @@ priv fn shapes_of(ask: std.json.DocNode) -> Vec<Shape> {
     out
 }
 
+/// Keyframes that change where the clip lies in the picture, not an effect such as a zoom on the lens.
+priv fn moves_place(c: project.Clip) -> bool {
+    c.animations.any({ a =>
+        a.path.starts_with("transform.position") || a.path.starts_with("transform.scale") || a.path == "transform.rotate"
+    })
+}
+
 /// Whether the picture of a clip covers a frame of `frame_width` by `frame_height`: nothing of the frame is
 /// left empty. Nothing when that can't be said: a text, a sound, a file whose size is not known, a clip that
-/// is turned or moves.
+/// is turned or moves in the picture.
 priv fn covers(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_height: f64) -> Option<bool> {
     let media = c.media() ?? return .None
-    if is_text(c) || is_sound(c) || !c.animations.is_empty() { return .None }
+    if is_text(c) || is_sound(c) || moves_place(c) { return .None }
     let at = shapes.find_index({ one => one.id == media }) ?? return .None
     if (c.params.number("transform.rotate") ?? 0.0) != 0.0 { return .None }
     // At scale 1 the picture is as large as fits inside the frame.
@@ -61,14 +68,38 @@ priv fn frame_of(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_he
 priv fn half_of(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_height: f64) -> place.Part {
     let media = c.media() ?? return .Whole
     let at = shapes.find_index({ one => one.id == media }) ?? return .Whole
-    if is_sound(c) || (!c.animations.is_empty() && place.window_of(c).is_none()) { return .Whole }
+    if is_sound(c) || (moves_place(c) && place.window_of(c).is_none()) { return .Whole }
     place.held_part(c, project.Size { width: shapes[at].width, height: shapes[at].height }, project.Size { width: frame_width, height: frame_height })
 }
 
 /// What "fill" says: the whole frame, or a half of it.
 priv enum Fill { No, Yes, Named { part: place.Part } }
 
+priv const HALF_CLASH: str = "Send \"fill\":\"top\", \"bottom\", \"left\" or \"right\" for a half, or \"fill\":true for the whole frame, not two of them."
+
+/// A half named by `"top"`, `"bottom"`, `"left"` or `"right"` when they are true. `false` is as if they were not sent.
+priv fn half_from_flags(ask: std.json.DocNode) -> Option<place.Part> fails { feature.Wrong } {
+    let found: Vec<place.Part> = []
+    if feature.flag(ask, "top")? == .Some(true) { found.push(.Top) }
+    if feature.flag(ask, "bottom")? == .Some(true) { found.push(.Bottom) }
+    if feature.flag(ask, "left")? == .Some(true) { found.push(.Left) }
+    if feature.flag(ask, "right")? == .Some(true) { found.push(.Right) }
+    if found.len() > 1 { fail feature.Wrong { why: HALF_CLASH.clone() } }
+    if found.is_empty() { Option.None } else { Option.Some(found[0]) }
+}
+
 priv fn fill_in(ask: std.json.DocNode) -> Fill fails { feature.Wrong } {
+    let fill = fill_said(ask)?
+    let half = half_from_flags(ask)? ?? return fill
+    match fill {
+        .No => if feature.has(ask, "fill") { fail feature.Wrong { why: HALF_CLASH.clone() } },
+        .Yes => {},
+        .Named { part } => if part != half { fail feature.Wrong { why: HALF_CLASH.clone() } },
+    }
+    .Named { part: half }
+}
+
+priv fn fill_said(ask: std.json.DocNode) -> Fill fails { feature.Wrong } {
     if !feature.has(ask, "fill") { return .No }
     let word = feature.text(ask, "fill") catch { _ => .None }
     if word is .Some(name) { if place.part_named(name) is .Some(part) { return .Named { part } } }
@@ -83,6 +114,45 @@ priv fn file_size(ask: std.json.DocNode) -> project.Size fails { feature.Wrong }
     let height = feature.number(ask, "height")? ?? fail feature.Wrong { why: wanted.clone() }
     if !(width > 0.0 && height > 0.0) { fail feature.Wrong { why: wanted.clone() } }
     project.Size { width, height }
+}
+
+/// Whether a clip shows something of its own: no sound, and no layer that only changes what lies below.
+priv fn is_seen(c: project.Clip) -> bool { !(is_sound(c) || c.content is .Effect(_)) }
+
+/// The latest time that a visible picture or text still shows.
+priv fn last_seen(s: project.Scene) -> tempo.Time {
+    let last = tempo.Time.ZERO
+    for place in s.track_places() {
+        if s.track_at(place) is .Some(t) {
+            if t.hidden { continue }
+            for c in t.clips {
+                if !c.hidden && is_seen(c) { last = last.max(c.end()) }
+            }
+        }
+    }
+    last
+}
+
+/// Which clip to name when only sound plays after the last picture.
+priv fn outer_sound(x: picture.Sound) -> str { if x.within.is_empty() { x.clip.clone() } else { x.within[0].clone() } }
+
+/// Music or speech that goes on after nothing is seen any more.
+priv fn sound_after(p: project.Project, s: project.Scene, mut lines: Vec<str>) {
+    if s.tracks.main.clips.is_empty() { return }
+    let last = last_seen(s)
+    if last <= tempo.Time.ZERO { return }
+    let grid = p.settings.fps.grid()
+    let part_to = s.duration()
+    let heard = picture.sounds_in(p, s.id, tempo.Time.ZERO, part_to, picture.Media {})
+    let quiet = last
+    let clip = ""
+    for x in heard {
+        let end = x.start.add(x.duration).min(part_to)
+        if end > quiet { quiet = end; clip = outer_sound(x) }
+    }
+    if quiet.sub(last) >= grid.frame() {
+        lines.push("Only sound plays from ${sec(last)} to ${sec(quiet)} s. Send {\"do\":\"agent.trim\",\"clip\":\"${clip}\",\"end\":${sec(last)}}, or put a picture there.")
+    }
 }
 
 /// What `check` says of the clips on the main track that leave parts of the frame empty.
