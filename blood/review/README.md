@@ -33,7 +33,7 @@ The server keeps the files (`server/versions.js`), in the folder `versions` of t
 |---|---|---|
 | `review.version` | `kind` (`draft`, `export`, `saved`, `restore`), `label`, `versions`, and the text of the latest one | `make`: keep the project as it is now, with `seconds`, `clips` and which old ones are `gone`. Or, when the latest is the same, its `id` and the reason that stays |
 | `review.versions` | `versions` | A line each, and which are `gone`: the latest 12 stay, then the last of each of 8 earlier days, and all that a person saved |
-| `review.restore` | `label`, and the text | Brings it back in one step. `media` names files that nothing used any more; the server answers `missing` instead, those of them that are not in the bin. An agent needs `"over":true` |
+| `review.restore` | `label`, and the text | Brings it back in one step, with what other packages keep in the project. What the person chose since stays. `media` names files that nothing used any more; the server answers `missing` instead, those of them that are not in the bin. An agent needs `"over":true` |
 | `review.compare` | `limit` (40), and the text, or `{"from":…,"to":…}` with two | A line for each difference |
 | `review.away` | the same | The same, and the notes that are open: for an agent that comes back |
 | `review.since` | `since`, `versions` | For a person who comes back: how many changes drafts made, and the `version` to compare with |
@@ -51,14 +51,14 @@ note n1: the person answered "Yes"
 |---|---|---|
 | `review.offer` | `goal`, `label`, `start`, `duration`, `track`, `replaces`, `items` | Offers 1 to 6 files for a place: `{"media","title","why","kind","from","to","length"}`. Again for the same goal: new cards, and what the person said about a file stays |
 | `review.offers` | `goal` | The goals, their cards, and what the person chose |
-| `review.pick` | `goal`, `item` | Puts it on the timeline. Another pick takes its place: the same clip, start, track and look |
+| `review.pick` | `goal`, `item` | Puts it on the timeline. Another pick takes its place: the same clip, start, track and look. What `replaces` names goes with its captions and transitions; on a main track that closes its gaps the others make room |
 | `review.pass` | `goal`, `item`, `back` | Turns one down, or takes that back |
 | `review.propose` | `media` or `clip`, `length`, `items` | 1 to 12 moments of a recording: `{"title","start","end","why"}`. They take the place of those that wait. A person's are kept for later |
 | `review.moments` | `media` or `clip` | A line each, with what became of it |
 | `review.mark` | `moment`, `as` (`kept`, `rejected`, `waiting`, `gone`) | What the person says about it |
 | `review.use` | `moment`, `at`, `start`, `end`, `kind` | Puts it on the timeline, at the end when nothing is said |
 
-Goals and moments are settings of a clip (`review.goal.NAME`, `review.moments.FILE`), since the project has no place for the data of a package. They go when that clip goes, and need one clip to be there.
+Goals and moments are in the data of the project (`review.goal.NAME`, `review.moments.FILE`), so they are there without a clip, and stay when clips go. Projects from before have them as settings of a clip: they are read there, and the next change of one brings it over. An earlier version that comes back leaves them as they are today, and `review.compare` says nothing about them.
 
 ## What is held by a test
 
@@ -72,11 +72,12 @@ Goals and moments are settings of a clip (`review.goal.NAME`, `review.moments.FI
 | Edits that wait, keep, reject, keep after all | `notes_tests` "a staged edit", "a rejected edit" |
 | Which versions stay | `versions_tests` "the latest twelve stay" |
 | A version is kept once | `versions_tests` "a version is kept once" |
-| Bring one back, in one step | `versions_tests` "an earlier version comes back" |
+| Bring one back, in one step | `versions_tests` "an earlier version comes back", "an earlier version without the open scene", "a version restored twice" |
 | Compare two | `versions_tests` "two versions are compared", "a clip that went to another track" |
 | While the agent or the person was away | `versions_tests` "what a person did", "a person who comes back" |
-| Pick, pick another, a placeholder, room | `offers_tests` "a pick goes to its place", "a pick takes the place of a placeholder" |
-| Offered again; a clip that was cut | `offers_tests` "files proposed again", "what is kept on a clip" |
+| Pick, pick another, a placeholder, room | `offers_tests` "a pick goes to its place", "a pick takes the place of a placeholder", "on a main track that closes its gaps" |
+| Offered again; a clip that was cut | `offers_tests` "files proposed again", "a goal from before" |
+| Kept in the project: without clips, held clips, versions | `offers_tests` "goals and moments need no clip", "a held clip", "an earlier version keeps" |
 | Moments | `offers_tests` "moments are proposed" |
 | The guides for agents | `guide_tests` runs each of their lines |
 | Refusals in one line, and nothing stops the module | the tests "refusals of …", `offers_tests` "no message stops the module" |
@@ -89,7 +90,7 @@ Not in this package:
 | Keeping and deleting the files of versions | The server: `server/tests/versions.test.mjs` |
 | A version after an export | Who exports tells the server: `POST /versions/PROJECT {"kind":"export"}` |
 | Files that left the bin come back with a version | The bin does not remember them yet. They are named, and are brought in again |
-| A damaged project goes on from its latest version | The server does not do it yet |
+| A damaged project goes on from its latest version | The server, when it opens the project: `server/tests/room.test.mjs` |
 | Pictures of a note, of a past state, or of two versions | The player and the server |
 | Finding moments in a recording | It needs its sound and its pictures |
 | Moving, stretching and rewriting a note by hand | `timeline` has it (`notes.blood`) |

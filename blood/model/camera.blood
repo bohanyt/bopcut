@@ -1,0 +1,165 @@
+/// The camera of a 3D scene, which is a clip in it, or the one a model alone is seen by.
+namespace model
+
+priv const CAMERA_FIELDS: str = "clip orbit up roll distance lens blur glow corners tone exposure motionBlur x y z look move by held at seconds ease easing"
+
+/// What a camera has under its short names. A model alone has the first six and looks at a point in its own units.
+priv fn camera_names(own: bool) -> Vec<Short> {
+    let out: Vec<Short> = [
+        Short { name: "orbit", key: "cameraOrbit" }, Short { name: "up", key: "cameraElevation" }, Short { name: "roll", key: "cameraRoll" }, Short { name: "distance", key: "cameraDistance" },
+    ]
+    if own {
+        out.append_move([Short { name: "x", key: "cameraTargetX" }, Short { name: "y", key: "cameraTargetY" }, Short { name: "z", key: "cameraTargetZ" }])
+        return out
+    }
+    out.append_move([
+        Short { name: "blur", key: "cameraBlur" }, Short { name: "glow", key: "cameraGlow" }, Short { name: "corners", key: "cameraCorners" }, Short { name: "tone", key: "cameraTone" },
+        Short { name: "exposure", key: "cameraExposure" }, Short { name: "motionBlur", key: "motionBlur" },
+        Short { name: "x", key: "transform.positionX" }, Short { name: "y", key: "transform.positionY" }, Short { name: "z", key: "transform.positionZ" },
+    ])
+    out
+}
+
+priv const LENSES: [(str, f64); 3] = [("natural", 40.0), ("wide", 62.0), ("long", 24.0)]
+
+/// Whose camera a message means: that of a model alone, or that of a 3D scene.
+priv enum Seen { Own { at: Spot }, Room { scene: str, camera: Option<str> } }
+
+priv fn seen_by(ask: std.json.DocNode, p: project.Project, what: str) -> Seen fails { animation.Stop } {
+    if feature.has(ask, "clip") {
+        let at = spot_of(ask, p, "clip")?
+        let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
+        let c = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
+        if c.content is .Compound { scene, .. } {
+            if p.scene(scene) is .Some(inner) { if inner.is_3d() { return .Room { scene: scene.clone(), camera: .None } } }
+            fail animation.stop("\"${called(c)}\" is no 3D scene. Send model.scene with {\"clip\":${feature.quoted(called(c))},\"space\":\"3d\"} first.")
+        }
+        if is_graphic(c, CAMERA) { return .Room { scene: at.scene.clone(), camera: .Some(at.clip.clone()) } }
+        if s.is_3d() { return .Room { scene: at.scene.clone(), camera: .None } }
+        need_model(c)?
+        return .Own(at)
+    }
+    let id = scene_id(ask, p)?
+    let s = p.scene(id) ?? fail animation.stop(animation.NO_SCENE)
+    if s.is_3d() { return .Room { scene: id, camera: .None } }
+    // The only 3D scene that shows here, or else the only model.
+    let rooms: Vec<str> = []
+    let models: Vec<str> = []
+    for place in s.clips_where({ _ => true }) {
+        let c = s.clip_at(place) ?? continue
+        if c.content is .Compound { scene, .. } { if p.scene(scene) is .Some(inner) { if inner.is_3d() && !rooms.contains(scene) { rooms.push(scene.clone()) } } }
+        if is_model(c) { models.push(c.id.clone()) }
+    }
+    if rooms.len() == 1 { return .Room { scene: rooms[0].clone(), camera: .None } }
+    if rooms.is_empty() && models.len() == 1 { return .Own(Spot { scene: id, clip: models[0].clone() }) }
+    fail animation.stop("Say whose ${what} it is: send \"scene\" with a 3D scene, or \"clip\" with a 3D model. ${scenes_line(p)}")
+}
+
+/// Sets the camera, at once or over time: what it sees from where, and its look.
+priv fn camera(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, CAMERA_FIELDS)?
+    match seen_by(ask, p, "camera")? {
+        .Own(at) => {
+            need_free(p, at)?
+            for name in ["held", "blur", "glow", "corners", "tone", "exposure", "motionBlur", "look"] { if feature.has(ask, name) { fail animation.stop("\"${name}\" is for the camera of a 3D scene. Send model.scene with \"clips\" first.") } }
+            let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
+            let old = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
+            let new = old.to_owned()
+            take_file(ask, mut new)?
+            aim(ask, p, s, mut new, true, tempo.Time.ZERO)?
+            changed(ask, p, "Camera", at.scene, old, new)?
+        }
+        .Room { scene, camera: named } => {
+            let s = p.scene(scene) ?? fail animation.stop(animation.NO_SCENE)
+            if feature.has(ask, "held") { return hold_cameras(ask, p, s, named.clone())? }
+            let there: Option<str> = if named is .Some(id) { .Some(id.clone()) } else { shown_of(s, CAMERA, tempo.Time.seconds(animation.number_in(ask, "at", 0.0, 1000000.0)? ?? 0.0)) }
+            if there is .Some(id) {
+                animation.need_unlocked(s, [id.clone()])?
+                let old = s.clip(id) ?? fail animation.stop(clips_line(p))
+                let new = old.to_owned()
+                aim(ask, p, s, mut new, false, if named is .Some(_) { tempo.Time.ZERO } else { old.start })?
+                return changed(ask, p, "Camera", scene, old, new)?
+            }
+            let name = free_name(p, "camera-")
+            let c = project.Clip { id: name.clone(), content: .Graphic(CAMERA.clone()), name: "Camera", start: tempo.Time.ZERO, duration: long_of(s), agent_id: .Some(name.clone()) }
+            aim(ask, p, s, mut c, false, tempo.Time.ZERO)?
+            put_on_top(ask, p, s, "Camera", move c)?
+        }
+    }
+}
+
+/// How long something is that is there for the whole scene.
+priv fn long_of(s: project.Scene) -> tempo.Time { if s.duration() > tempo.Time.ZERO { s.duration() } else { tempo.Time.seconds(5.0) } }
+
+/// The step that puts a clip on a new track above the others.
+priv fn put_on_top(ask: std.json.DocNode, p: project.Project, s: project.Scene, label: str, move c: project.Clip) -> feature.Reply fails { animation.Stop } {
+    let how = animation.how_of(ask, p)?
+    let ids = timeline.Ids.new("${c.id}-track-")
+    let name = called(c)
+    let edits = timeline.add(s, how, mut ids, move c, .New { at: .First }) catch { why => fail animation.stopped(why, s) }
+    let v = feature.Values.new()
+    v.text("clip", name)
+    animation.step(ask, p, label, move edits, v)?
+}
+
+/// Points a camera as the message says. `own` is that of a model alone. "at" counts from `zero` of the clip.
+priv fn aim(ask: std.json.DocNode, p: project.Project, s: project.Scene, mut c: project.Clip, own: bool, zero: tempo.Time) fails { animation.Stop } {
+    let over = span_from(ask, c, 0.5, zero)?
+    let when = if over is .Some(span) { span.end } else { tempo.Time.ZERO }
+    let count = put_named(ask, mut c, camera_names(own), over)?
+    if feature.has(ask, "lens") {
+        let set = setting_for(c, "cameraFov") ?? fail animation.stop("\"lens\" is for a camera.")
+        set.name = "lens"
+        let wide: Option<f64> = .None
+        if animation.field_text(ask, "lens")? is .Some(name) { for x in LENSES { if x.0 == name { wide = .Some(x.1) } } }
+        let to: project.Value = if wide is .Some(x) { .Number(x) } else {
+            let read = value_for(set, ask, "lens") catch { _why => fail animation.stop("\"lens\" is natural, wide or long, or how many degrees it sees, from 5 to 150.") }
+            read
+        }
+        put(mut c, set, to, over)?
+        count += 1
+    }
+    if animation.field_text(ask, "look")? is .Some(name) {
+        let id = named_in(s, name) ?? fail animation.stop("There is no clip \"${name}\" in this scene to look at. ${clips_line(p)}")
+        if s.clip(id) is .Some(other) {
+            let t = c.start.add(when).sub(other.start).clamp(tempo.Time.ZERO, other.duration)
+            let to = point_of(other, t)
+            let y = to.y - chest_of(other, frame_of(p, s), t)
+            for (key, x) in [("transform.positionX", to.x), ("transform.positionY", y), ("transform.positionZ", to.z)] {
+                let set = setting_for(c, key) ?? continue
+                put(mut c, set, .Number(animation_round(x)), over)?
+            }
+            count += 1
+        }
+    }
+    if animation.field_text(ask, "move")? is .Some(name) {
+        let whole = Span { at: tempo.Time.ZERO, end: c.duration, ease: animation.ease_named("ease-in-out") ?? animation.Ease.Line }
+        travel(ask, mut c, name, span_from(ask, c, c.duration.to_seconds(), zero)? ?? whole)?
+        count += 1
+    }
+    if count == 0 { fail animation.stop("Send what the camera does: \"orbit\" and \"up\" in degrees, \"distance\" (3.5 sees the whole canvas), \"lens\", \"look\" with a clip, or \"move\": ${MOVES}.") }
+}
+
+priv const MOVES: str = "in, out, orbit-left, orbit-right, rise, sink"
+
+/// A slow move over the span. `"by"` says how much: degrees, or a share of the distance.
+priv fn travel(ask: std.json.DocNode, mut c: project.Clip, name: str, span: Span) fails { animation.Stop } {
+    let picked: (str, f64) = match name {
+        "in" => ("cameraDistance", 0.12),
+        "out" => ("cameraDistance", -0.14),
+        "orbit-left" => ("cameraOrbit", -24.0),
+        "orbit-right" => ("cameraOrbit", 24.0),
+        "rise" => ("cameraElevation", 14.0),
+        "sink" => ("cameraElevation", -14.0),
+        _ => fail animation.stop("There is no move \"${name}\". Send one of: ${MOVES}."),
+    }
+    let key = picked.0.clone()
+    let usual = picked.1
+    let far = key == "cameraDistance"
+    let sent = animation.number_in(ask, "by", 0.0, if far { 0.95 } else { 720.0 })?
+    let by = if sent is .Some(x) { if usual < 0.0 { 0.0 - x } else { x } } else { usual }
+    let set = setting_for(c, key) ?? fail animation.stop("\"move\" is for a camera.")
+    let now = now_of(c, key, span.at)
+    let to = std.f64.clamp(if far { now * (1.0 - by) } else { now + by }, set.limits.min, set.limits.max)
+    put(mut c, set, .Number(animation_round(to)), .Some(span.clone()))?
+}

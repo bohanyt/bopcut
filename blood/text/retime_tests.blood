@@ -13,10 +13,20 @@ test "words are shared out again, and going back gives the same captions" {
     assert send(mut c, "count", r#"{"count":3}"#) == SAME
 }
 
+test "the last caption is as long as before when one of its words was alone for a while" {
+    let c = tall()
+    let _ = send_with(mut c, "caption", r#"{"clip":"take"}"#, r#"[["go",0,0.4],["home",0.5,0.9],["now",1,1.4]]"#)
+    assert texts(c.project) == "0-1.4 go home now"
+    let _ = send(mut c, "count", r#"{"count":2}"#)
+    assert texts(c.project) == "0-0.9 go home | 1-1.8 now"
+    let _ = send(mut c, "count", r#"{"count":3}"#)
+    assert texts(c.project) == "0-1.4 go home now"
+}
+
 test "captions that are locked, have keyframes or are a person's stay as they are" {
     let c = captioned()
     assert persons(mut c, "cap-2", "caption")
-    assert send(mut c, "count", r#"{"count":1}"#) == r#"ok {"before":2,"captions":4,"kept":1}"#
+    assert send(mut c, "count", r#"{"count":1}"#) == r#"ok {"before":2,"captions":4,"left":1}"#
     assert texts(c.project).contains("| 1.5-2.6 kabar hari ini? |")
     let d = captioned()
     assert act(mut d, [project.Edit.set_clip("s", "cap-1", .Locked(true))])
@@ -38,11 +48,11 @@ test "a word is fixed wherever it was heard, with the signs around it and the ti
 test "one text gets other words: those that stay keep their times, new ones share what is between" {
     let c = captioned()
     assert send(mut c, "fix", r#"{"clip":"cap-2","text":"kabar besok malam"}"#) == r#"ok {"clip":"cap-2"}"#
-    assert times(c.project, "cap-2") == "kabar 0-0.4, besok 0.4-0.75~, malam 0.75-1.1~"
+    assert times(c.project, "cap-2") == "kabar 0-0.4, besok 0.4-0.75~, malam 0.75-1.1~" && is_guessed(c.project, "cap-2") && !is_guessed(c.project, "cap-1")
     assert send_with(mut c, "fix", r#"{"clip":"cap-3"}"#, "Oke siap") == r#"ok {"clip":"cap-3"}"#
     assert times(c.project, "cap-3") == "Oke 0-0.2, siap 0.2-0.8~"
     assert send(mut c, "fix", r#"{"clip":"cap-3","text":"Oke siap","words":[["Oke",0,0.4],["siap",0.3,0.9]]}"#) == r#"ok {"clip":"cap-3"}"#
-    assert times(c.project, "cap-3") == "Oke 0-0.3, siap 0.3-0.8"
+    assert times(c.project, "cap-3") == "Oke 0-0.3, siap 0.3-0.8" && !is_guessed(c.project, "cap-3")
     assert send(mut c, "title", r#"{"text":"One","id":"t","start":6}"#).starts_with("ok") && send(mut c, "fix", r#"{"clip":"t","text":"Two"}"#) == r#"ok {"clip":"t"}"#
     assert texts(c.project).ends_with("| 6-9 Two")
 }
@@ -120,4 +130,13 @@ test "the list shows a text in a line" {
     let c = captioned()
     assert send(mut c, "list", r#"{"from":1.6}"#) == "{\"texts\":2}\ncap-2 1.5-2.6: kabar hari ini?\ncap-3 4-4.8: Oke."
     assert send(mut c, "list", r#"{"track":"Captions","to":1}"#) == "{\"texts\":1}\ncap-1 0.5-1.5: Halo semua, apa"
+}
+
+test "what goes with a caption that goes is let go" {
+    let c = captioned()
+    let _ = send(mut c, "title", r#"{"text":"WAIT","id":"hook","start":5,"duration":2}"#)
+    assert act(mut c, [project.Edit.set_clip("s", "hook", .Attached(.Some(project.Attachment { to: ["cap-2"] })))])
+    assert send(mut c, "merge", r#"{"clip":"cap-1"}"#) == r#"ok {"clip":"cap-1","gone":"cap-2"}"#
+    let free = c.project.scenes[0].clip("hook") is .Some(x) && x.links.attached.is_none()
+    assert free && texts(c.project).starts_with("0.5-2.6 Halo semua, apa kabar hari ini? | 4-4.8 Oke.")
 }

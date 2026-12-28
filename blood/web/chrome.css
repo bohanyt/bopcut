@@ -1,4 +1,5 @@
-/* The look of what the page lays out itself (chrome.js, overlays.js). Colours and sizes come from the
+/* The look of what the page lays out itself (chrome.js, overlays.js; the panels have panel.css). What all of
+   it shares stands under `:where`, so that a row or a panel can say it otherwise. Colours and sizes come from the
    theme of the interface as variables, see `Theme.vars` in editor/theme.blood: an editor style changes
    them, and nothing here. */
 
@@ -7,12 +8,12 @@
 	font: 500 var(--text) system-ui, sans-serif;
 	user-select: none;
 }
-:is(.room, #bar, #path, #details, #menu, #dialog, #keys, #projects) button { font: inherit; color: inherit; border: 0; margin: 0; }
-:is(.room, #bar, #path, #details, #menu, #dialog, #keys, #projects) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
+:where(.room, #bar, #path, #details, #menu, #dialog, #keys, #projects) button { font: inherit; color: inherit; border: 0; margin: 0; }
+:where(.room, #bar, #path, #details, #menu, #dialog, #keys, #projects) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
 
 /* The rows, each in the room the interface keeps free for it. */
-:is(.room, #bar, #path, #details)[hidden] { display: none; }
-.room, #bar, #path, #details {
+:is(.room, #bar, #path)[hidden] { display: none; }
+.room, #bar, #path {
 	position: fixed;
 	z-index: 1;
 	box-sizing: border-box;
@@ -21,10 +22,10 @@
 	overflow: hidden;
 	white-space: nowrap;
 }
-:is(.room, #bar, #path, #details) .text { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-:is(.room, #bar, #path, #details) :is(.quiet, .plain) { font: 400 var(--quiet-text) system-ui, sans-serif; }
-:is(.room, #bar, #path, #details, #keys, #projects) .quiet { color: var(--quiet); }
-:is(.room, #bar, #path, #details) .time { font: 400 var(--text) ui-monospace, SFMono-Regular, Menlo, monospace; }
+:where(.room, #bar, #path, #details) .text { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+:where(.room, #bar, #path, #details) :is(.quiet, .plain) { font: 400 var(--quiet-text) system-ui, sans-serif; }
+:where(.room, #bar, #path, #details, #keys, #projects) .quiet { color: var(--quiet); }
+:where(.room, #bar, #path, #details) .time { font: 400 var(--text) ui-monospace, SFMono-Regular, Menlo, monospace; }
 :is(#details, #dialog) input {
 	box-sizing: border-box;
 	height: var(--control);
@@ -86,18 +87,18 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #head [data-key="lang"]:hover { color: var(--ink); }
 
 #tabs, #title, #stage { background: var(--panel); border-bottom: 1px solid var(--line); }
-#tabs {
+:is(#tabs, #title) {
 	gap: 0;
 	padding: 0 var(--gap);
 	overflow-x: auto;
 	scrollbar-width: none;
 }
 /* More names than fit: they fade out before the arrow that brings the next ones. */
-#tabs.more {
+:is(#tabs, #title).more {
 	padding-right: 28px;
 	scroll-padding-right: 40px;
 }
-#more-tabs {
+.more-tabs {
 	position: fixed;
 	z-index: 1;
 	display: grid;
@@ -110,10 +111,10 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 	background: var(--panel);
 	box-shadow: -10px 0 8px -2px var(--panel);
 }
-#more-tabs[hidden] { display: none; }
-#more-tabs:hover { color: var(--ink); }
-#more-tabs.back svg { transform: scaleX(-1); }
-#tabs button[role="tab"] {
+.more-tabs[hidden] { display: none; }
+.more-tabs:hover { color: var(--ink); }
+.more-tabs.back svg { transform: scaleX(-1); }
+:is(#tabs, #title) button[role="tab"] {
 	height: 100%;
 	padding: 0 9px;
 	border-radius: 0;
@@ -121,13 +122,12 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 	font: 500 var(--quiet-text) system-ui, sans-serif;
 	box-shadow: inset 0 -2px 0 transparent;
 }
-#tabs button[role="tab"]:hover { background: none; color: var(--ink); }
-#tabs button[role="tab"][aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
-#tabs button[role="tab"]:focus-visible { outline-offset: -3px; }
-#title, #stage { padding: 0 var(--edge); }
+:is(#tabs, #title) button[role="tab"]:hover { background: none; color: var(--ink); }
+:is(#tabs, #title) button[role="tab"][aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
+:is(#tabs, #title) button[role="tab"]:focus-visible { outline-offset: -3px; }
+#stage, #title:not([role]) { padding: 0 var(--edge); }
 :is(#title, #stage) .title { font: 500 var(--quiet-text) system-ui, sans-serif; }
-#bin, #settings { justify-content: center; padding: var(--edge); background: var(--panel); }
-:is(#bin, #settings) .empty { flex: 0 1 auto; min-width: 0; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; opacity: 0.75; }
+#bin, #settings { flex-direction: column; align-items: stretch; background: var(--panel); }
 #player { padding: 0 var(--edge); background: var(--preview); }
 #player .time { flex: 1 1 0; color: var(--quiet); font-size: var(--quiet-text); }
 #player button.signed { width: 30px; height: 26px; }
@@ -151,11 +151,40 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #path .text { flex: 0 1 auto; max-width: 160px; }
 #path .mark { flex: none; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; }
 
-/* The row at the bottom: what is selected, and news. The last text takes what is left. */
-#details { gap: var(--edge); padding: 0 var(--edge); }
-#details input { flex: none; width: var(--field-wide); }
-#details input[data-key^="note "] { width: calc(2 * var(--field-wide)); }
-#details .text:last-child { flex: 0 1 auto; min-width: 0; }
+/* What is selected, over the panels: its name in a field, and under it what it is and when it plays. */
+#details { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: var(--edge) var(--edge) 0; }
+#details:empty { display: none; }
+#details:has(+ .panel:not(:empty)) { padding-bottom: var(--edge); border-bottom: 1px solid var(--line); }
+#details input { flex: 1 0 100%; order: -1; min-width: 0; font-size: var(--quiet-text); }
+#details [data-key="span"], #details [data-key="at"] { flex: 1 1 0; min-width: 0; }
+#details button { order: 1; height: calc(var(--control) - 4px); font-size: var(--quiet-text); }
+#details:has(.empty):has(+ .panel:empty) { flex: 1; justify-content: center; padding: var(--edge); }
+#details .empty { color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; opacity: 0.75; white-space: normal; text-align: center; }
+#details + .panel:empty { flex: none; padding: 0; }
+
+/* News: over the timeline, and gone again after a while. */
+#note {
+	position: fixed;
+	z-index: 1;
+	bottom: 30px;
+	left: 50%;
+	box-sizing: border-box;
+	max-width: min(560px, 100vw - 24px);
+	margin: 0;
+	padding: 7px 14px;
+	transform: translateX(-50%);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	pointer-events: none;
+	color: var(--ink);
+	background: var(--menu);
+	border: 1px solid var(--menu-line);
+	border-radius: var(--radius);
+	box-shadow: 0 4px 14px rgb(0 0 0 / 0.45);
+	font: 400 var(--quiet-text) system-ui, sans-serif;
+}
+#note[hidden] { display: none; }
 
 /* A menu, and what catches a press beside it. */
 #menu-shade { position: fixed; inset: 0; z-index: 2; }
@@ -306,3 +335,6 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 	font: 500 var(--text, 13px) system-ui, sans-serif;
 	text-align: center;
 }
+
+/* The words of a text are its name. The field comes back when Rename asks for it. */
+#settings:has(.panel .lines) #details input:not(:focus) { position: absolute; opacity: 0; pointer-events: none; }

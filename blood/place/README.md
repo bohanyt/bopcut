@@ -14,25 +14,36 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | `place.reset` | Only the clips: they go back to the middle, at their usual size and upright, without the keys that moved them |
 | `place.align` | `to` (`left`, `right`, `top`, `bottom`, `center`, `center-x`, `center-y`, or two of them), `within` (`frame`, `safe`, `clips`), `margin`, `safe` |
 | `place.spread` | `way` (`across`, `down`), `gap` |
-| `place.fit`, `place.fill` | `point` for `fill`. Its answer has the fields of an `animation.zoom` to that point |
+| `place.fit`, `place.fill` | For `fill`: `point`, and `part` (`top`, `bottom`, `left`, `right`, `whole`) for a half of the frame, cut off there. A clip over a half stays so without `part`. Keyframes for place and size go along, so a zoom stays one. Its answer has the fields of an `animation.zoom` to that point |
 | `place.mirror` | `way` (`across`, `down`) |
 | `place.crop` | `left`, `top`, `right`, `bottom` as shares; for an image `shape` (width by height) and `fit` (`cover`, `contain`); `off` |
 | `place.order` | `to` (`front`, `back`, `forward`, `backward`), or `above`, `below` with a clip |
 | `place.put` | `on` (a clip; without it the frame), `point`, `its`, `width` (up to 5 times the width of the other picture, or pixels), `attach`; or `beside`, `side`, `gap`. Two points in `point` and `its` set size and turn |
 | `place.copy` | `to`, `what` (`all`, `place`, `effects`) |
 | `place.attach`, `place.detach` | `to` (a clip, or `controller`) |
-| `place.follow` | `video`, `points` (`[second, x, y, size, turn]`, or `[second]` where the point isn't seen), `on`, `size`, `turn`, `from` |
+| `place.follow` | `video`; `point` (`[x, y]` at the second `at`) and `box` (`[width, height]`), or `points` (`[second, x, y, size, turn]`, or `[second]` where the point isn't seen); `on`, `size`, `turn`, `from` |
 | `place.reverse`, `place.stabilize` | `on`; `strength` (`light`, `medium`, `strong`), `edges` (zooms in to hide them) |
 | `place.wanted`, `place.made` | For a host: the files to make, and putting one in with `media` and what `wanted` said |
 | `place.drag` | `dx`, `dy`, or the pointer's `from` and `to`; `line` for straight on |
 | `place.resize` | `handle` (`top-left`, `right`, ...), `from` and `to`, or `times` |
 | `place.turn` | `by`, or `from` and `to` |
+| `place.panel`, `place.press`, `place.typed` | See `contracts/features.md`, "A panel". For the page, not for agents |
 
 `drag`, `resize` and `turn` take what a clip is grouped with along, unless `"alone":true`. `"snap":8` lets them stop at the frame and its middle from 8 pixels away (degrees for `turn`), `"safe":true` or a box of shares adds the safe part of the frame, and `"others":true` other clips. The answer's `lines` are what to draw.
 
 **A drag in a host.** Send every step of the drag with the project as it was when the drag began, and the whole way of the pointer. The edits of the answer replace those of the step before. An answer without edits (`Says`) means that nothing moves: the clips are back where they were.
 
 **Sizes.** A project doesn't say how large a file is, nor how large a text is drawn. The server adds the sizes of the files itself (`wants.txt`), so an agent sends none. Another host adds them to the message: `"sizes"` has the pixels of a file by the id of the media, or the size of a text at scale 1 by the id of its clip; `"areas"` the part `[left,top,right,bottom]` of a clip that has something in it, for a compound clip that is mostly empty. Where a size is needed and missing, the refusal says which one to send.
+
+**The tab.** `panel.blood` says what stands in the settings of a selected clip: size, place, turn and how solid, each with its keyframe at the playhead; fitting the frame, filling it or a half of it; lining up, mirror, layers, and behind "more" crop, width and height, and the speed. `press.blood` does a press with the messages above, as one step of a person; the speed goes by the rules of `timeline`, as `agent.speed` does. The page gets the sizes of the files from the server. For a text, whose size only the page knows, it can send `"sizes"` along; without it a text lines up with the middle only.
+
+**A point that has to be measured.** `place.follow` with a `point` and no `points` changes nothing yet. It answers
+
+```json
+{"needs":["path"],"clip":"hat","video":"v1","media":"take-1","from":3,"to":9.5,"at":5,"x":0.4,"y":0.2,"width":0.1,"height":0.2,"send":{"do":"place.follow","scene":"s","clip":"hat","video":"v1","at":2}}
+```
+
+`from`, `to` and `at` are seconds of the file `media`, `x`, `y`, `width` and `height` shares of its upright picture. Who measures it sends `send` again with `"path"`: rows as those of `points`, with the seconds of the file. The way from there to the timeline (trim, speed) is this package's.
 
 **Files that are made.** Playing backwards and keeping steady need another file. The clip only says so, in settings that begin with `place.`; `place.wanted` lists the files, each made from a part of the clip's own with a second more on both sides; `place.made` puts it in. A later wish is made from the clip's own file again, and taking all back needs none.
 
@@ -61,7 +72,8 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | Spreading | clips get the same room between them |
 | Fill (#2286): around a point, just large enough, no corner bare | a photo fills the frame around a point; no corner of the frame is bare, however the photo lies |
 | Fill with own keyframes for the size | a photo that grows covers the frame at its smallest |
-| Fill is refused for other kinds, clips that go with another, own keyframes, 3D | what can't fill the frame; in a 3D scene a clip lies in the plane of the one it is on |
+| A clip that zooms or moves takes its keyframes along, into a half too, and never shows a bar there | a photo that zooms goes to a half with its zoom |
+| Fill is refused for other kinds, clips that go with another, keyframes for the turn, 3D | what can't fill the frame; in a 3D scene a clip lies in the plane of the one it is on |
 | Fit | fit shows all of a clip |
 | Mirror | mirroring turns a clip over where it is, and twice brings it back |
 | Crop, and the box of an image | a crop cuts the sides off, and off brings them back |
@@ -85,7 +97,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | A compound clip that is mostly empty | the middle of what shows stays, not that of an empty frame around it |
 | Handles on a clip that goes with another | a clip that goes with another one is dragged to where the pointer is |
 | Attach, detach, controller | an attached clip stays where it is seen, and goes along from then on; a controller moves the clips that go with it |
-| Following a point, few keyframes, dragging it, letting go | a clip stays by a point of a video, with few keyframes; on the point, growing and turning with it |
+| Following a point, few keyframes, dragging it, letting go | a clip stays by a point of a video, with few keyframes; a point that is not measured yet, and its way in seconds of the file; on the point, growing and turning with it |
 | The point is covered | a clip waits where the point is lost, and jumps to it when it is back |
 | Pick the point again | a new pick goes on from a second and leaves what was before |
 | Reverse and stabilize | a clip plays backwards once its file is made, and forwards again without one; a steady file starts where its part does, and an old one is refused |
@@ -93,6 +105,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | Whatever is sent, nothing breaks, and undo gives the bytes of before | an odd message is answered with a line, and never with a step that can't be made; steps in any order can all be taken back |
 | The sizes of files that the server adds are enough | the sizes of the files that the server adds are enough, and those of the caller go first |
 | A field of the wrong kind is refused, and never read as if it were absent | a field of the wrong kind is refused by its name, and never passed over |
+| The tab for place and size: what it shows, and each press | `panel_tests` |
 | Refusals say what to send | a wrong message is refused with one line that says what to send |
 
 In `timeline`: keyframes at the playhead, loops, sizes that never go through nothing, and clips by a point of a video, in `placing_tests.blood`.

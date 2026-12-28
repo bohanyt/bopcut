@@ -59,6 +59,8 @@ pub enum Refusal {
     ClipLocked { clip: str, name: str }
     WrongTrack { clip: str, track: str }
     NoRoom
+    /// A clip would end after the last time that a file can hold.
+    TooLate
     MainStays
     /// The part to cut out or the span to play is less than a frame.
     TooShort
@@ -72,6 +74,8 @@ pub enum Refusal {
     /// The clip after a gap goes with another clip.
     HeldByAnother
     NoSpeed
+    /// Nothing says how long the file of the clip is, so its other end isn't known.
+    NoLength
     /// The speed ramp has no point there.
     NoPoint
     /// There is nothing touching the clip on the side it needs.
@@ -120,6 +124,7 @@ pub fn Refusal.message(r: Refusal) -> str {
         .ClipLocked { clip, name } => "\"${if name.is_empty() { clip } else { name }}\" is locked. Unlock it first.",
         .WrongTrack { clip, track } => "A clip of the kind \"$clip\" can't be on a track of the kind \"$track\".",
         .NoRoom => "There is no room: another clip is there.",
+        .TooLate => "That is later than a project can hold. Send an earlier time.",
         .MainStays => "The main track can't be moved or removed.",
         .TooShort => "This is shorter than a frame.",
         .NothingThere => "There is nothing to cut out there.",
@@ -128,6 +133,7 @@ pub fn Refusal.message(r: Refusal) -> str {
         .SpeedMeetsLocked => "This speed would change or run into a locked clip. Unlock it or make room on the track.",
         .HeldByAnother => "The gap stays: the clip after it goes with another clip.",
         .NoSpeed => "Only a video or a sound has a speed.",
+        .NoLength => "How long the file of this clip is isn't known, so it can't be played backwards.",
         .NoPoint => "The speed ramp has no point there.",
         .NoNeighbour(id) => "No clip touches \"$id\" there.",
         .NoRecording(id) => "The clip \"$id\" has nothing else to show.",

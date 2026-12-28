@@ -4,7 +4,8 @@
 namespace media
 
 /// A file of the bin. `duration` is in seconds, `width` and `height` in pixels, `audio` counts its audio
-/// tracks, `bytes` is its length on disk, `words` how many words of it are known.
+/// tracks, `bytes` is its length on disk, `words` how many words of it are known. One that was
+/// fetched has the `link` it is from, and of a part where that begins and ends in the video, in seconds.
 priv struct File {
     id: str
     name: str
@@ -18,7 +19,18 @@ priv struct File {
     audio: Option<f64>
     bytes: Option<f64>
     words: Option<f64>
+    /// The seconds a program listened to, when it did not hear all of the file: from and until, in order.
+    heard: Vec<(f64, f64)>
+    link: Option<str>
+    link_from: Option<f64>
+    link_to: Option<f64>
+    /// Of a found sound: its source and what it is called there, and who made it.
+    origin: Option<str>
+    credit: Option<Credit>
 }
+
+/// What has to be said of somebody else's sound, and the licence it is under.
+priv struct Credit { licence: str, url: str, by: str, title: str, page: str }
 
 priv struct Bin { files: Vec<File> = [] }
 
@@ -62,7 +74,28 @@ priv fn read_file(n: std.json.DocNode, mut out: Vec<File>) {
     let audio = number_in(n, "audio")
     let bytes = number_in(n, "bytes")
     let words = number_in(n, "words")
-    out.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words })
+    let heard: Vec<(f64, f64)> = heard_in(n) catch { _wrong => [] }
+    let link = text_in(n, "link")
+    let link_from = number_in(n, "linkFrom")
+    let link_to = number_in(n, "linkTo")
+    let origin = text_in(n, "origin")
+    out.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words, heard, link, link_from, link_to, origin, credit: credit_in(n) })
+}
+
+priv fn credit_in(n: std.json.DocNode) -> Option<Credit> {
+    let c = n.get("credit") ?? return .None
+    if !c.is_object() { return .None }
+    .Some(Credit { licence: text_in(c, "licence") ?? "", url: text_in(c, "licenceUrl") ?? "", by: text_in(c, "by") ?? "", title: text_in(c, "title") ?? "", page: text_in(c, "page") ?? "" })
+}
+
+priv fn credit_json(c: Credit) -> str {
+    let v = feature.Values.new()
+    if !c.licence.is_empty() { v.text("licence", c.licence) }
+    if !c.url.is_empty() { v.text("licenceUrl", c.url) }
+    if !c.by.is_empty() { v.text("by", c.by) }
+    if !c.title.is_empty() { v.text("title", c.title) }
+    if !c.page.is_empty() { v.text("page", c.page) }
+    v.done()
 }
 
 /// The bin a message got with it. Empty when the server kept none yet.
@@ -91,6 +124,12 @@ priv fn file_json(f: File) -> str {
     if f.audio is .Some(x) { v.number("audio", x) }
     if f.bytes is .Some(x) { v.number("bytes", x) }
     if f.words is .Some(x) { v.number("words", x) }
+    if !f.heard.is_empty() { v.json("heard", heard_json(f.heard)) }
+    if f.link is .Some(url) { v.text("link", url) }
+    if f.link_from is .Some(x) { v.number("linkFrom", x) }
+    if f.link_to is .Some(x) { v.number("linkTo", x) }
+    if f.origin is .Some(from) { v.text("origin", from) }
+    if f.credit is .Some(c) { v.json("credit", credit_json(c)) }
     v.done()
 }
 
@@ -116,17 +155,91 @@ priv fn no_file(b: Bin, id: str) -> str {
     "There is no file \"${id}\". Send one of: ${std.text.join(ids, ", ")}${more}."
 }
 
-/// The clips that play a file, in every scene.
+/// The file a light or a ground of a 3D scene has in its settings: a photo that lights it, a map of puddles.
+priv fn file_in_settings(c: project.Clip) -> Option<str> {
+    let id = c.params.text("mediaId") ?? ""
+    if id.is_empty() { .None } else { .Some(id.clone()) }
+}
+
+/// Whether a clip needs a file: it plays it, or has it in its settings or in those of an effect.
+priv fn needs_file(c: project.Clip, id: str) -> bool {
+    if c.media() == .Some(id) || (c.params.text("mediaId") ?? "") == id { return true }
+    for e in c.effects { if (e.params.text("mediaId") ?? "") == id { return true } }
+    false
+}
+
+/// A file that clips play and the bin does not know: the project came without its bin, as an old one does.
+/// `name` is the one of the first clip that plays it, `long` how long that clip says the file is.
+priv struct Lost { id: str, name: str, kind: str, long: Option<f64>, users: Vec<str> }
+
+priv fn lost_files(b: Bin, p: project.Project) -> Vec<Lost> {
+    let out: Vec<Lost> = []
+    for s in p.scenes {
+        for place in s.track_places() {
+            if s.track_at(place) is .Some(t) {
+                for c in t.clips {
+                    let own = file_in_settings(c)
+                    let from_settings = own.is_some()
+                    if c.media() is .Some(m) { own = .Some(m.to_owned()) }
+                    if own is .Some(m) {
+                        let id = m.clone()
+                        if id.is_empty() || place_of(b, id).is_some() { continue }
+                        if out.find_index({ x => x.id == id }) is .Some(i) {
+                            out[i].users.push(c.id.clone())
+                            continue
+                        }
+                        let long: Option<f64> = if c.source_duration is .Some(d) { .Some(d.to_seconds()) } else { .None }
+                        out.push(Lost { id, name: c.name.clone(), kind: if from_settings { "image" } else { c.content.kind().to_owned() }, long, users: [c.id.clone()] })
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The clips that need a file, in every scene.
 priv fn users_of(p: project.Project, id: str) -> Vec<str> {
     let out: Vec<str> = []
     for s in p.scenes {
         for place in s.track_places() {
             if s.track_at(place) is .Some(t) {
-                for c in t.clips { if c.media() == .Some(id) { out.push(c.id.clone()) } }
+                for c in t.clips { if needs_file(c, id) { out.push(c.id.clone()) } }
             }
         }
     }
     out
+}
+
+/// How far into a file the clips that play it go, in seconds, and the clip that goes furthest.
+priv fn played_to(p: project.Project, id: str) -> (f64, str) {
+    let far = 0.0
+    let who = ""
+    for s in p.scenes {
+        for place in s.track_places() {
+            if s.track_at(place) is .Some(t) {
+                for c in t.clips {
+                    if c.media() != .Some(id) { continue }
+                    for time in [c.start, c.end()] {
+                        let at = timeline.media_time(c, time).to_seconds()
+                        if at > far {
+                            far = at
+                            who = c.id.clone()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (far, who)
+}
+
+/// The first eight clips, and how many more there are.
+priv fn some_of(users: Vec<str>) -> str {
+    let some: Vec<str> = []
+    for u in users { if some.len() < 8 { some.push(u.clone()) } }
+    let more = if users.len() > 8 { " and ${users.len() - 8} more" } else { "" }
+    "${std.text.join(some, ", ")}${more}"
 }
 
 /// A file in a line of `media.list`: its id, what it is, how long and how large, and its name.
@@ -136,8 +249,10 @@ priv fn file_line(f: File, gone: bool, users: Vec<str>) -> str {
     let rate = if f.fps is .Some(r) { " ${num(r)}fps" } else { "" }
     let heard = f.audio ?? 1.0
     let tracks = if heard > 1.0 { " ${num(heard)} audio tracks" } else if heard < 1.0 && f.kind == "video" { " silent" } else { "" }
-    let spoken = if (f.words ?? 0.0) > 0.0 { " words" } else { "" }
+    let spoken = "${if (f.words ?? 0.0) > 0.0 { " words" } else if !f.heard.is_empty() { " no words" } else { "" }}${heard_part(f)}"
     let name = feature.quoted(f.name)
-    let lost = if !gone { "" } else if users.is_empty() { " MISSING" } else { " MISSING, played by ${std.text.join(users, ", ")}" }
-    "${f.id} ${f.kind}${long}${size}${rate}${tracks}${spoken} ${name}${lost}"
+    let lost = if !gone { "" } else if users.is_empty() { " MISSING" } else { " MISSING, played by ${some_of(users)}" }
+    let part = if f.link_from is .Some(a) && f.link_to is .Some(z) { " ${num(a)}-${num(z)}" } else { "" }
+    let source = if f.link is .Some(url) { " from ${url}${part}" } else { "" }
+    "${f.id} ${f.kind}${long}${size}${rate}${tracks}${spoken} ${name}${source}${lost}"
 }

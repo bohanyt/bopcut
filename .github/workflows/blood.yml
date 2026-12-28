@@ -6,7 +6,8 @@ name: Blood
 on:
   workflow_dispatch:
   push:
-    branches: [blood, 'blood-*']
+    # Not on blood itself: it only takes commits whose checks passed on blood-gabung.
+    branches: ['blood-*']
 
 permissions:
   contents: read
@@ -168,6 +169,14 @@ jobs:
 
       - name: Compare with the tree this was forked from
         run: node check/origin/check.mjs --no-main
+
+      # A rule that is new on main has to be named in check/BEHAVIOUR.md.
+      - name: Compare with the rules written down on main
+        if: always()
+        run: |
+          git fetch --quiet --depth 1 origin main
+          git show FETCH_HEAD:docs/behaviour.md > "$RUNNER_TEMP/behaviour.md"
+          node check/behaviour.mjs "$RUNNER_TEMP/behaviour.md"
 
   tests:
     name: native tests (${{ matrix.name }})

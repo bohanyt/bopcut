@@ -37,6 +37,9 @@ pub struct Step {
     pub seq: u64
     /// The number of the last step of the log the writer had seen. Only to tell it what happened since.
     pub base: u64 = 0
+    /// The count of the writer's oldest step that waited for the log when this one was made, 0 for none: the
+    /// step is built on it, and the log may have refused it since.
+    pub after: u64 = 0
     /// For the person: "Trim clip".
     pub label: str = ""
     pub mode: Mode = .Strict
@@ -139,6 +142,19 @@ pub fn Edit.thing(e: Edit) -> str {
             .ReplaceNote { id, .. } => "note \"$id\" in \"$scene\"",
             .SetScene { .. } => "scene \"$scene\"",
         },
+    }
+}
+
+/// The thing an edit changes, for a list a person or an agent reads: a clip by its id alone.
+pub fn Edit.about(e: Edit) -> str {
+    let .In { edit, .. } = e else { return e.thing() }
+    match edit {
+        .InsertClip { clip, .. } => clip.view().id.clone(),
+        .RemoveClip { id, .. } => id.clone(),
+        .ReplaceClip { id, .. } => id.clone(),
+        .MoveClip { id, .. } => id.clone(),
+        .SetClip { id, .. } => id.clone(),
+        _ => e.thing(),
     }
 }
 

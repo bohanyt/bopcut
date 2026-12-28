@@ -233,6 +233,20 @@ export class Store {
 		this.#unfinished = null;
 	}
 
+	/**
+	 * Puts `text` in the place of a file that can't be read, and keeps that one beside it. Answers its
+	 * name. `open` then reads the new text, on a new line of steps.
+	 */
+	async replace(damaged, text) {
+		const { disk } = this;
+		const aside = `project.damaged-${Date.now()}.json`;
+		await disk.write(this.#path(aside), damaged);
+		await disk.write(this.#path(PROJECT + NEW), text);
+		await disk.rename(this.#path(PROJECT + NEW), this.#path(PROJECT));
+		await disk.syncFolder(this.folder);
+		return aside;
+	}
+
 	/** Adds records at the end of the log. When this answers, they are on the disk. */
 	async append(records) {
 		const { disk } = this;

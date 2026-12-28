@@ -9,7 +9,7 @@ import {
 	send,
 	wake,
 } from "./bridge.js";
-import { pageTexts, showPageChrome } from "./chrome.js";
+import { pageTexts, showPageChrome, showSample } from "./chrome.js";
 import { rememberProject } from "./overlays.js";
 import { drawWhole, loseGraphics, stats } from "./draw/renderer.js";
 import { acceptDrops } from "./drop.js";
@@ -82,6 +82,7 @@ window.editor = {
 	loseGraphics,
 	drawWhole,
 	filmsReady,
+	showSample,
 	texts: () => [...texts, ...pageTexts()],
 	firstFrameAt,
 	picture: () => player.picture,

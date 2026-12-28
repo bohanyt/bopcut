@@ -14,6 +14,11 @@ pub enum News {
     Typed { key: str, text: str }
     /// The person left a field: its text is one step, which ends here.
     Done { key: str }
+    /// What a person did in a feature's panel, see `Did`: `does` is "press", "typed", or "leave" when a drag
+    /// was given up.
+    Panel { place: str, feature: str, does: str, key: str, text: str, held: bool }
+    /// A tile of a panel was let go at this point of the window.
+    Tile { feature: str, key: str, x: f32, y: f32 }
     /// Files of the project that clips can show now.
     Media { list: Vec<Media> }
     /// Where the person was, for an editor that started again: `Editor.way_back` made it. In and Out are on

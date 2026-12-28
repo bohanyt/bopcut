@@ -30,6 +30,8 @@ priv struct Waiting {
     mode: Mode
     origin: Origin
     base: u64
+    /// The count of the oldest step that waited when it was made, 0 for none.
+    after: u64
     /// Its edits, and what it says it replaces, as JSON lists. They are sent as they are.
     edits: str
     wire_back: str
@@ -102,7 +104,8 @@ priv fn Client.keep(mut c: Client, label: str, mode: Mode, move origin: Origin, 
     c.next += 1
     if origin is .Fresh { history_did(mut c.history, Kept { id: step_id(c.writer, seq), label: label.clone(), edits: edits.clone(), back: wire_back.clone() }) }
     if c.alone { return seq }
-    c.waiting.push(Waiting { seq, label: label.clone(), mode, origin, base: c.seen, edits, wire_back, was, back, applied: true })
+    let after: u64 = if c.waiting.is_empty() { 0 } else { c.waiting[0].seq }
+    c.waiting.push(Waiting { seq, label: label.clone(), mode, origin, base: c.seen, after, edits, wire_back, was, back, applied: true })
     seq
 }
 
@@ -119,7 +122,7 @@ pub fn Client.unanswered_from(c: Client, seq: u64) -> Vec<Sent> {
 }
 
 priv fn waiting_text(writer: str, w: Waiting) -> str {
-    step_text(Step { writer: writer.clone(), seq: w.seq, base: w.base, label: w.label.clone(), mode: w.mode, origin: w.origin.clone() }, w.edits, w.wire_back)
+    step_text(Step { writer: writer.clone(), seq: w.seq, base: w.base, after: w.after, label: w.label.clone(), mode: w.mode, origin: w.origin.clone() }, w.edits, w.wire_back)
 }
 
 /// Takes the writer's last step back, as a new step. Nothing when there is none. When what the step made
@@ -127,7 +130,41 @@ priv fn waiting_text(writer: str, w: Waiting) -> str {
 /// `history.skip()` it. A forced undo writes over the other writer's change.
 pub fn Client.undo(mut c: Client, mode: Mode) -> Option<u64> fails { StepRefused } {
     c.end_quietly()
-    let kept = c.history.done.try_pop() ?? return .None
+    if c.history.done.is_empty() { return .None }
+    c.undo_at(c.history.done.len() - 1, mode)?
+}
+
+/// Takes one step back that others followed, by its count. The later ones stay. Refused when one of them, or
+/// another writer, changed the same since (`changed_by`). Nothing when this writer has no such step to take back.
+pub fn Client.undo_step(mut c: Client, step: u64, mode: Mode) -> Option<u64> fails { StepRefused } {
+    c.end_quietly()
+    let id = step_id(c.writer, step)
+    let i = c.history.done.find_index({ k => k.id == id }) ?? return .None
+    c.undo_at(i, mode)?
+}
+
+/// The steps that can be taken back, the newest first, and those that can be done again, the next one first.
+pub fn Client.past(c: Client, most: u64) -> Vec<Past> { past_list(c.history.done, c.writer, most) }
+pub fn Client.undone(c: Client, most: u64) -> Vec<Past> { past_list(c.history.undone, c.writer, most) }
+
+/// The newest step after `step` that changed what the edit `at` of taking that one back is about.
+pub fn Client.changed_by(c: Client, step: u64, at: u64) -> Option<Past> {
+    let id = step_id(c.writer, step)
+    let i = c.history.done.find_index({ k => k.id == id }) ?? return .None
+    let edits: Vec<Edit> = read_edits_text(c.history.done[i].back) catch { _damage => return .None }
+    if at >= edits.len() { return .None }
+    let thing = edits[at].thing()
+    let part = edits[at].part()
+    let j = c.history.done.len()
+    while j > i + 1 {
+        j -= 1
+        if touches(c.history.done[j], thing, part) { return .Some(past_of(c.history.done[j], c.writer)) }
+    }
+    .None
+}
+
+priv fn Client.undo_at(mut c: Client, i: u64, mode: Mode) -> Option<u64> fails { StepRefused } {
+    let kept = c.history.done.try_remove(i) ?? return .None
     // The undo replaces what the step made: its edits. It does what took the step back.
     let done = try c.again_as(kept.back, kept.edits, mode)
     match move done {
@@ -141,7 +178,7 @@ pub fn Client.undo(mut c: Client, mode: Mode) -> Option<u64> fails { StepRefused
             .Some(c.keep(label, mode, .Undo(id), move edits, move wire_back, move was, move back))
         }
         .Err(why) => {
-            c.history.done.push(move kept)
+            insert_at(mut c.history.done, i, move kept)
             fail why
         }
     }
@@ -346,7 +383,7 @@ pub fn Client.take_up(mut c: Client, text: str) -> Outcome fails { BadStep } {
     if s.seq >= c.next { c.next = s.seq + 1 }
     let at = c.waiting.len()
     c.waiting.push(Waiting {
-        seq: s.seq, label: s.label.clone(), mode: s.mode, origin: s.origin.clone(), base: s.base
+        seq: s.seq, label: s.label.clone(), mode: s.mode, origin: s.origin.clone(), base: s.base, after: s.after
         edits, wire_back, was: was_of(s.back), back: [], applied: false
     })
     c.replay(at)

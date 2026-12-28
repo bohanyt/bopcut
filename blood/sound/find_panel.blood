@@ -1,0 +1,124 @@
+/// Finding sounds in the Sounds tab: two fields, what was found, and the credits to copy. What was found is not in the
+/// project: an answer gives it to the page as `"finding"`, and the page sends it back with the next message.
+namespace sound
+
+/// What the page holds of the last search.
+priv struct Finding { kind: str, query: str, waits: bool, hits: Vec<Hit>, silent: Vec<str> }
+
+priv fn finding_in(ask: std.json.DocNode) -> Option<Finding> {
+    let now = ask.get("finding") ?? return .None
+    let query = word_in(now, "query")
+    if query.is_empty() { return .None }
+    let silent = feature.texts(now, "silent") catch { _wrong => .None }
+    let out = Finding { kind: word_in(now, "kind"), query, waits: flag_in(now, "waiting"), hits: [], silent: silent ?? [] }
+    let list = now.get("results") ?? return .Some(out)
+    if !list.is_array() { return .Some(out) }
+    let items = list.elems()
+    while items.next(list) is .Some(item) {
+        let seconds = feature.number(item, "seconds") catch { _wrong => .None }
+        out.hits.push(Hit {
+            source: word_in(item, "source"), id: word_in(item, "ref"), name: word_in(item, "name"), tags: [], seconds
+            by: word_in(item, "by"), page: "", preview: word_in(item, "preview"), licence: word_in(item, "licence"), licence_url: word_in(item, "licenceUrl")
+        })
+    }
+    .Some(out)
+}
+
+/// Where a sound comes from, or its licence and who made it.
+priv fn hit_hint(h: Hit) -> str {
+    if h.licence.is_empty() { return h.source.clone() }
+    let title = licence_title(h.licence, h.licence_url)
+    if h.by.is_empty() { title } else { "$title, ${h.by}" }
+}
+
+priv fn add_field(mut sheet: Sheet, key: str, en: str, now: str) {
+    let label = in_words(en, sheet.id)
+    add_put(mut sheet, "field", key, label, with_side(now))
+}
+
+priv fn find_sheet(mut sheet: Sheet, ask: std.json.DocNode) {
+    let now = finding_in(ask) ?? Finding { kind: "", query: "", waits: false, hits: [], silent: [] }
+    add_field(mut sheet, "find:effect", "Find a sound effect", if now.kind == "effect" { now.query } else { "" })
+    add_field(mut sheet, "find:music", "Find music", if now.kind == "music" { now.query } else { "" })
+    if now.query.is_empty() {
+        add_put(mut sheet, "space", "found", "", feature.Values.new())
+        return
+    }
+    if now.waits { add_hint(mut sheet, "found:told", "Looking…") }
+    else if now.hits.is_empty() { add_hint(mut sheet, "found:told", "Nothing found. Try other words.") }
+    for h in now.hits {
+        let v = with_side(if h.seconds is .Some(x) { clock(x) } else { "" })
+        v.text("hint", hit_hint(h))
+        if !h.preview.is_empty() { v.text("listen", h.preview) }
+        v.flag("drag", true)
+        add_put(mut sheet, "tile", "found:${h.source}:${h.id}", h.name, move v)
+    }
+    if !now.silent.is_empty() {
+        let line = "${in_words("No answer from", sheet.id)} ${std.text.join(now.silent, ", ")}."
+        add_put(mut sheet, "text", "found:silent", line, with_side("quiet"))
+    }
+    if !now.waits { add_button(mut sheet, "found:close", "Close the search", "", true) }
+    add_title(mut sheet, "own", "In this project")
+}
+
+priv fn credits_sheet(mut sheet: Sheet, ask: std.json.DocNode, p: project.Project, s: project.Scene) {
+    let (lines, alike) = credits_in(ask, p, s)
+    if lines.is_empty() { return }
+    add_title(mut sheet, "credits", "Credits for the description")
+    for i in 0..lines.len() { add_put(mut sheet, "text", "credit:$i", lines[i].clone(), feature.Values.new()) }
+    if alike { add_hint(mut sheet, "credits:alike", "Share alike: share the video under the same licence.") }
+    add_button(mut sheet, "credits:copy", "Copy credits", "", true)
+}
+
+/// A search that was typed: the page shows that it looks, and sends the message.
+priv fn look_for(kind: str, query: str, id: bool) -> feature.Reply fails { No } {
+    if query.is_empty() { return close_search() }
+    if words_in(query).is_empty() { fail no(in_words("Type a word or two of its name.", id)) }
+    let now = feature.Values.new()
+    now.text("kind", kind)
+    now.text("query", query)
+    now.flag("waiting", true)
+    let send = feature.Values.new()
+    send.text("do", "sound.find")
+    send.text("kind", kind)
+    send.text("query", query)
+    send.flag("person", true)
+    let v = feature.Values.new()
+    v.json("finding", now.done())
+    v.json("needs", "[]")
+    v.json("clips", "[]")
+    v.json("send", send.done())
+    feature.says(v)
+}
+
+priv fn close_search() -> feature.Reply {
+    let v = feature.Values.new()
+    let end = "}"
+    v.json("finding", "{$end")
+    feature.says(v)
+}
+
+/// A press on what was found, or its tile let go over the timeline: the message that puts it there.
+priv fn use_tile(ask: std.json.DocNode, s: project.Scene, tile: str) -> feature.Reply fails { No } {
+    if tile == "close" { return close_search() }
+    let now = finding_in(ask) ?? return .Unknown
+    let i = now.hits.find_index({ h => "${h.source}:${h.id}" == tile }) ?? return .Unknown
+    let v = feature.Values.new()
+    v.text("do", "sound.use")
+    v.text("scene", s.id)
+    v.text("source", now.hits[i].source)
+    v.text("ref", now.hits[i].id)
+    v.text("kind", now.kind)
+    v.number("at", playhead(ask)?.to_seconds())
+    let track = field_text(ask, "track")? ?? ""
+    if !track.is_empty() { v.text("track", track) }
+    v.flag("person", true)
+    needs([], [], "", v)
+}
+
+priv fn copy_credits(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> feature.Reply {
+    let (lines, _alike) = credits_in(ask, p, s)
+    let v = feature.Values.new()
+    v.text("copy", std.text.join(lines, "\n"))
+    feature.says(v)
+}

@@ -39,19 +39,71 @@ priv fn has_loose_part(s: project.Scene) -> bool {
     s.clips_where({ c => (c.links.transition_of is .Some(id) && s.find_clip(id).is_none()) || (c.links.transition_from is .Some(id) && s.find_clip(id).is_none()) }).len() > 0
 }
 
-test "no part of a transition stays behind a compound clip that is taken apart" {
+/// a, b and d on the main track with a transition from a into b, and that transition.
+priv fn with_cut() -> project.Project {
     let p = project_of(scene_of("video v: x 4-5 +4\nmain m: a 0-4, b 4-8, d 8-10"))
     p.scenes[0].tracks.overlay[0].clips[0].links = project.Links { transition_of: .Some("b"), transition_from: .Some("a") }
-    // Into the compound clip, and out of it.
-    for inside in ["a", "b"] {
-        let made = done(p, make_compound(p, "s", steady(), mut fresh(), [inside.clone()], .None, "")?)?
-        let at = made.scenes[0].tracks.main.clips.find_index({ c => c.content is .Compound { .. } }) ?? 0
-        let id = made.scenes[0].tracks.main.clips[at].id.clone()
-        let with_part = made.clone()
-        with_part.scenes[0].tracks.overlay = [project.Track { id: "v", kind: .Video, clips: [project.Clip { id: "x", content: .Video("media-a"), start: sec(4.0), duration: sec(1.0), links: project.Links { transition_of: .Some(if inside == "b" { id.clone() } else { "b" }), transition_from: .Some(if inside == "a" { id.clone() } else { "a" }) } }] }]
-        let apart = done(with_part, open_compound(with_part, "s", steady(), mut Ids.new("k"), id)?)?
-        assert !has_loose_part(apart.scenes[0]) && apart.scenes[0].tracks.overlay.is_empty() && apart.scenes[0].tracks.main.clips.len() == 3
+    p
+}
+
+/// The part "x" at the cut before or after the compound clip `id`.
+priv fn with_part(p: project.Project, start: f64, from: Option<str>, into: str) -> project.Project {
+    let out = p.clone()
+    let x = project.Clip { id: "x", content: .Video("media-a"), start: sec(start), duration: sec(1.0), links: project.Links { transition_of: .Some(into.clone()), transition_from: from.clone() } }
+    out.scenes[0].tracks.overlay = [project.Track { id: "v", kind: .Video, clips: [x] }]
+    out
+}
+
+/// The scene with `clip` in a compound clip, and the id of that one.
+priv fn wrapped(p: project.Project, clips: Vec<str>) -> (project.Project, str) needs { std.test.Asserts } fails { Refusal, project.Refused } {
+    let made = done(p, make_compound(p, "s", steady(), mut fresh(), clips, .None, "")?)?
+    let at = made.scenes[0].tracks.main.clips.find_index({ c => c.content is .Compound { .. } }) ?? 0
+    let id = made.scenes[0].tracks.main.clips[at].id.clone()
+    (made, id)
+}
+
+priv fn links_said(s: project.Scene, id: str) -> str {
+    let c = s.clip(id) ?? return "gone"
+    "${c.links.transition_from ?? "-"} > ${c.links.transition_of ?? "-"}"
+}
+
+test "a transition into a compound clip leads into its first clip when that comes apart" {
+    let (made, id) = wrapped(with_cut(), ["b"])?
+    // A crossfade starts at the cut. A flash starts before it, and names no clip before.
+    let cuts: Vec<(f64, Option<str>)> = [(4.0, .Some("a")), (3.7, .None)]
+    for (start, from) in cuts {
+        let cut = with_part(made, start, from, id)
+        let apart = done(cut, open_compound(cut, "s", steady(), mut Ids.new("k"), id)?)?
+        let s = apart.scenes[0]
+        assert links_said(s, "x") == "${from ?? "-"} > b" && !has_loose_part(s)
+        assert s.clip("x") is .Some(x) && x.start == sec(start) && x.duration == sec(1.0)
+        let without = after(s, delete(s, steady(), mut fresh(), ["b"])?)?
+        assert links_said(without, "x") == "gone"
     }
+    // Where nothing is seen as it starts, the transition goes, with its track.
+    let late = made.clone()
+    let inner = late.scenes.find_index({ x => x.is_compound() }) ?? 0
+    late.scenes[inner].tracks.main.clips[0].start = sec(0.5)
+    late.scenes[inner].tracks.main.clips[0].duration = sec(3.5)
+    let cut = with_part(late, 4.0, .Some("a"), id)
+    let apart = done(cut, open_compound(cut, "s", steady(), mut Ids.new("k"), id)?)?
+    assert links_said(apart.scenes[0], "x") == "gone" && apart.scenes[0].tracks.overlay.is_empty()
+}
+
+test "a transition out of a compound clip goes on when that comes apart, and names no clip before" {
+    let (made, id) = wrapped(with_cut(), ["a"])?
+    let cut = with_part(made, 4.0, .Some(id.clone()), "b")
+    // It shows the content of the compound clip, so that stays.
+    let scene = made.scenes[made.scenes.find_index({ x => x.is_compound() }) ?? 0].id.clone()
+    cut.scenes[0].tracks.overlay[0].clips[0].content = .Compound { scene: scene.clone(), angle: .None }
+    let was = cut.scenes[0].tracks.overlay[0].clips[0].clone()
+    let apart = done(cut, open_compound(cut, "s", steady(), mut Ids.new("k"), id)?)?
+    assert links_said(apart.scenes[0], "x") == "- > b" && !has_loose_part(apart.scenes[0]) && apart.scene(scene).is_some()
+    assert apart.scenes[0].clip("x") is .Some(x) && x.start == was.start && x.duration == was.duration && x.content is .Compound { scene: shown, .. } && shown == scene
+}
+
+test "no part of a transition stays behind a compound clip that is taken apart" {
+    let p = with_cut()
     // Inside it, when only the clip after the cut still shows. A whole one keeps its transition.
     let whole = done(p, make_compound(p, "s", steady(), mut fresh(), ["a", "b"], .None, "")?)?
     let at = whole.scenes[0].tracks.main.clips.find_index({ c => c.content is .Compound { .. } }) ?? 0

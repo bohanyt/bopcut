@@ -1,4 +1,5 @@
 # What the server gives with a message of this package: see server/wants.js.
 *: kept
-list: gone
+list: gone, opened
 said: words
+words: before

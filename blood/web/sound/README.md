@@ -8,9 +8,11 @@ What makes the settings of the package `sound` heard, and what measures. Plain m
 | `processor.js` | the `AudioWorklet` behind them; the page only loads it |
 | `chain.js` | `Chain`: the effects in their order, on arrays of samples. The same code runs in the worklet, in a Worker or in Node |
 | `stretch.js` | `Stretch`: a sound at another pitch, or at another speed with its pitch kept |
+| `meter.js`, `meter.css` | the loudness meter beside the preview |
 | `measure.js` | `loudness`, `beats`, `speech`, `covered` |
 | `settings.js` | the keys, limits and rests of the package `sound`, and the order of the effects. `check/sound` compares it with `sound/kinds.blood` |
 | `dynamics.js`, `voice.js`, `saturation.js`, `reverb.js`, `tools.js` | the effects themselves |
+| `align.js` | where two recordings of one moment belong beside each other |
 | `loudness.js`, `beats.js`, `spectrum.js` | the measuring itself |
 
 `settings` is always the settings of a clip or a track as the project has them (`sound.settings.all()`, `bus.settings.all()`). What is missing, of the wrong kind or out of range is read as the package `sound` reads it.
@@ -30,11 +32,11 @@ end(node, seconds);                   // the clip ends at this time of the conte
 drop(node);                           // takes it out and lets it go
 ```
 
-- **`ready(context)`** loads the worklet. It fails where the browser has no `AudioWorklet` (a page that is neither `https` nor `localhost`). Then `new Chain(rate, settings).run(left, right)` still does an export: it changes arrays in place, from the first sample to the last, in pieces of any size.
+- **`ready(context)`** loads the worklet. It fails where the browser has no `AudioWorklet` (a page that is neither `https` nor `localhost`). Then `new Chain(rate, settings).run(left, right)` still does an export: it changes arrays in place, from the first sample to the last, in pieces of any size. An array does not end with its clip as a node does: cut it at the clip's end plus `tail(settings)` yourself.
 - **`make(context, settings, { end })`** answers at once. In an `OfflineAudioContext` give `end` here, not later: a message may come after the mix has begun.
 - **`change(node, settings)`** takes everything: numbers, an effect on or off, another style, another order. A strip can keep its node for as long as its clip plays. A node with nothing at work passes the sound on, bit for bit.
 - **`works(settings)`** is false when no effect changes the sound. Such a strip needs no node, until it does.
-- **`end`** is for clips, not for tracks. An echo stops with its clip, a reverb rings on until it has faded.
+- **`end`** is for clips, not for tracks. An echo stops with its clip, also one in front of a reverb; a reverb rings on until it has faded. In a `Chain` over arrays, `chain.end` (a sample on its own count) only keeps an echo out of the reverb behind it; the node also goes silent after the clip and its reverb.
 
 What a mix has to know, each from the settings alone:
 
@@ -46,7 +48,20 @@ What a mix has to know, each from the settings alone:
 
 `meter(node, heard)` calls `heard({ gate: { level, down }, comp: … })` about 20 times a second, with the level that went into each effect and how far it is turned down, both in decibels. `meter(node, null)` stops it.
 
-`loudnessMeter(context, heard)` answers a node that hears how loud everything is together: `mix.connect(loudnessMeter(context, ({ lufs, peak }) => …))`, ten times a second. Give it the mix before the volume of the preview.
+`loudnessMeter(context, heard)` answers a node that hears how loud everything is together, ten times a second: `lufs` of the last 0.4 s, `short` of the last three seconds, `whole` of all since `afresh(node)`, the highest `peak`, and `sides`, how high each side went just now. Give it the mix before the volume of the preview.
+
+### The meter
+
+```js
+import { Meter } from "../sound/meter.js";
+
+const meter = new Meter(parent, { language });
+await meter.listen(context, mix); // the node that has everything, before the volume of the preview
+meter.play();                     // the film begins to play: what was heard before is forgotten
+meter.stop();                     // "Whole" and "Peak" stay, to be read
+```
+
+Two bars of 48 dB, the loudness of the last three seconds, of all that played, and the highest peak. The numbers change twice a second. A peak above 0 dB turns it red until somebody presses it.
 
 ## Pitch, and speed with the pitch kept
 
@@ -66,6 +81,7 @@ if (Stretch.needed(points, { pitch, keepsPitch })) {
 - `points` are triples in one flat list: second of the timeline, gain, second of the file. The gain is in what `fill` writes.
 - `read(first, count, left, right)` writes `count` samples of the file at the rate of the mix; sample `n` is second `n / rate` of the file. Before its start and after its end it writes zeros.
 - A window comes out the same whatever its size and wherever the reading begins. A clip cut in two goes on without a step.
+- `Stretch.needed` is also true for a clip that is more than 1.2 times as fast and not `keepsPitch`. It then sounds like a tape, and tones that would go beyond what the mix can hold are left out instead of folding back.
 - For the first window, and near every fifth second, `reach` answers up to a few seconds more than the window plays; else only the window and a little around it.
 - `Stretch` keeps what it found about the grains, not the sound. Made again from the same points it finds the same.
 
@@ -91,6 +107,20 @@ await covered(alone, rest);      // null when it is heard, or { raise: 13 }: the
 
 Which clips are asked about, how many and what is said when a volume can't go so far up is the caller's (`docs/behaviour.md`, #2277).
 
+### Lining up
+
+```js
+import { placesOf, printOf } from "../sound/align.js";
+
+const prints = {};
+for (const clip of clips) prints[clip] = await printOf(wholeFileOf(clip)); // its file from the start, not as it is cut
+const places = placesOf(prints); // { cam: { at: 0, sure: true, … }, mic: { why: "weak" } }
+```
+
+`places` goes into `sound.line_up` as it is. `printOf` takes pieces as the others do, at any rate, and at most four hours. A print is small: a minute of sound is 190 kB. `lineUp(one, other)` compares two of them.
+
+A place is sure when three things hold: it stands out seven times over chance, a quarter over the second best (so a song that repeats is not sure), and at least 45% of the sound that is shared agrees on it to 25 ms. The offset is measured to a few milliseconds. For recordings of hours, call `placesOf` in a Worker: it takes a second or two. Nothing in it needs a browser, so a server can hear for an agent with the same two functions.
+
 `new Loudness(rate)` measures as the pieces come: `add(left, right)`, then `result()`.
 
 ## What was chosen here
@@ -99,7 +129,7 @@ The numbers come from `docs/agent/audio.md`, `docs/behaviour.md` and the old edi
 
 | | |
 |---|---|
-| Changing settings | numbers glide in 10 to 20 ms; an effect fades in or out in 10; another order goes through 20 ms of quiet; another kind of voice, curve or equalizer is crossfaded |
+| Changing settings | numbers glide in 10 to 20 ms; an effect fades in or out in 10; another kind or size of room in 30; another order goes through 20 ms of quiet; another kind of voice, curve or equalizer is crossfaded |
 | Equalizer | filters of the RBJ cookbook, cuts are Butterworth filters |
 | Gate | hears a level fall in 5 ms |
 | Compressor | punchy lets go in 35% of its release after a short peak and in all of it after a long stretch; smooth lets half go in 30 ms and the rest in 0.5 to 5 s |
@@ -112,4 +142,4 @@ The numbers come from `docs/agent/audio.md`, `docs/behaviour.md` and the old edi
 | Pitch | grains 20 ms apart, moved by at most 12.5 ms |
 | Speech | the line is at 40% between the quiet tenth and the loud twentieth of the sound; pauses under 0.35 s belong to it, sounds under 0.12 s are none |
 
-Known limits: a sound read much faster than its file is not filtered first, so the very highest tones can fold back. An echo in front of a reverb rings on as long as the reverb. A song's bar is always four beats, and one faster than about 170 a minute is counted at half its speed.
+Known limits: a song's bar is always four beats, and one faster than about 170 a minute is counted at half its speed.

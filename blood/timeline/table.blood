@@ -65,6 +65,8 @@ priv struct Work {
     clips: Vec<project.Clip> = []
     /// The number of clips the scene has.
     old: u64 = 0
+    /// Those of them that are videos without their own sound: it can be a clip of its own.
+    silent: Vec<u64> = []
 }
 
 priv fn layer_of(place: project.TrackPlace) -> Layer { match place { .Overlay(_) => .Overlay, .Main => .Main, .Audio(_) => .Audio } }
@@ -77,6 +79,7 @@ priv fn work_on(s: project.Scene) -> Work {
         w.rows.push(Row { at: .Some(place), id: t.id.clone(), kind: t.kind.clone(), layer: layer_of(place), locked: t.locked, first: w.pieces.len(), keeps: t.clips.is_empty() || place == .Main })
         for i in 0..t.clips.len() {
             let c = t.clips[i]
+            if !c.source_audio && c.content is .Video(_) { w.silent.push(w.pieces.len()) }
             w.pieces.push(Piece { from: .Some(project.ClipPlace { track: place, index: i }), id: c.id.clone(), row: w.rows.len() - 1, was: w.rows.len() - 1, start: c.start, duration: c.duration, trim_start: c.trim_start, trim_end: c.trim_end, locked: c.locked || t.locked })
         }
     }

@@ -1,0 +1,67 @@
+/// The panels of the features: who is asked, what stands beside the preview, and what a person's hand on them does.
+namespace editor.window_tests
+
+fn panel(place: str, feature: str) -> editor.Panel {
+    editor.Panel { place: place.clone(), feature: feature.clone(), answer: "{\"v\":1,\"ok\":true,\"got\":{\"parts\":[{\"kind\":\"text\",\"key\":\"a\",\"label\":\"A\"}]}}" }
+}
+
+fn Page.hand(mut p: Page, feature: str, does: str, text: str, held: bool) {
+    p.tell("{\"kind\":\"panel\",\"place\":\"settings\",\"feature\":\"$feature\",\"does\":\"$does\",\"key\":\"k\",\"text\":\"$text\",\"held\":$held}")
+}
+
+test "asking the panels is not a call of the page, and changes nothing" {
+    let p = open()
+    let made = p.app.made.len()
+    let revision = p.app.work.project.revision
+    p.press(clip(1, 2))
+    assert p.app.made.len() == made && p.app.work.project.revision == revision && p.app.work.undo_label().is_none()
+}
+
+test "beside the preview stands a tab for each feature with a panel, and the one opened last stays open" {
+    let p = open()
+    p.press(clip(1, 2))
+    p.app.panels = [panel("bin", "sound"), panel("settings", "place"), panel("settings", "sound")]
+    p.app.lay()
+    let l = editor.read_laid(p.app.laid) ?? { assert false; return }
+    let tabs = room(l, "title")
+    assert tabs.len() == 2 && tabs[0].key == "place" && tabs[0].side == "open" && tabs[1].label == "Sound" && tabs[1].side == ""
+    assert l.open == "media" && l.open_settings == "place" && l.panels.len() == 3
+    p.says("title", "sound")
+    let then = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert then.open_settings == "sound" && room(then, "title")[1].side == "open"
+    // Its panel is gone: the first of the others, and the name of the place when there is none.
+    p.app.panels = [panel("settings", "animation")]
+    p.app.lay()
+    let other = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert other.open_settings == "animation"
+    p.app.panels = []
+    p.app.lay()
+    let none = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert none.open_settings == "" && room(none, "title")[0].label == "Properties"
+}
+
+test "a press nobody answers says why, and leaves no step" {
+    let p = open()
+    p.press(clip(1, 2))
+    p.tell("{\"kind\":\"panel\",\"place\":\"settings\",\"feature\":\"nobody\",\"does\":\"press\",\"key\":\"k\",\"text\":\"\",\"held\":false}")
+    assert p.app.note.is_empty() && p.app.work.undo_label().is_none()
+}
+
+test "a slider that is held keeps one step open, and giving it up takes the step back" {
+    let p = open()
+    p.press(clip(1, 2))
+    p.hand("place", "typed", "0.5", true)
+    assert p.app.work.is_open()
+    p.hand("place", "typed", "0.6", true)
+    assert p.app.work.is_open()
+    p.hand("place", "leave", "", false)
+    assert !p.app.work.is_open() && p.app.work.undo_label().is_none()
+}
+
+test "a tile over the timeline is told the time and the track under it" {
+    let p = open()
+    let (at, track) = p.app.spot_at(SIDE + 200.0, DOWN + 45.0)
+    assert at == 5000 * 120 && track == "t2"
+    let (_, below) = p.app.spot_at(SIDE + 200.0, DOWN + 400.0)
+    assert below == ""
+}

@@ -1,0 +1,285 @@
+/// Shots: where the camera of a scene stands to show somebody or something, named as people name it.
+namespace model
+
+priv const SHOTS: str = "far, wide, two, close, face, over-shoulder, thing, detail, hand, inside"
+
+/// Where a clip stands and what room it takes, in pixels: `top` and `bottom` with y down.
+priv struct Body { id: str, x: f64, z: f64, top: f64, bottom: f64, wide: f64, turn: f64, person: bool }
+
+priv fn body_of(p: project.Project, s: project.Scene, c: project.Clip, time: tempo.Time) -> Body {
+    let frame = frame_of(p, s)
+    let t = time.sub(c.start).clamp(tempo.Time.ZERO, c.duration)
+    let at = point_of(c, t)
+    let up = now_of(c, "transform.scaleY", t)
+    let turn = if is_model(c) { now_of(c, "rotationY", t) } else { now_of(c, "transform.rotateY", t) }
+    let person = if file_of(c) is .Some(f) { is_character(f) } else { false }
+    if is_model(c) && (c.params.text("modelPlacement") ?? "fit") == "file" {
+        let height = if file_of(c) is .Some(f) && f.height > 0.0 { f.height } else { 1.9 }
+        let tall = height * unit_of(frame) * up * now_of(c, "modelScale", t)
+        return Body { id: c.id.clone(), x: at.x, z: at.z, top: at.y - tall, bottom: at.y, wide: tall * if person { 0.5 } else { 0.8 }, turn, person }
+    }
+    let half = floor_of(frame) * up * if is_model(c) { now_of(c, "modelScale", t) } else { 1.0 }
+    Body { id: c.id.clone(), x: at.x, z: at.z, top: at.y - half, bottom: at.y + half, wide: half * 2.0, turn, person }
+}
+
+/// A camera: where it looks, from which side, how far away and through which lens.
+@derive(Copy)
+priv struct View { x: f64, y: f64, z: f64, orbit: f64, up: f64, distance: f64, lens: f64 }
+
+/// How far the camera has to be, in units, to show `tall` by `wide` pixels on these shares of the picture.
+priv fn away_for(frame: project.Size, lens: f64, tall: f64, wide: f64, on_height: f64, on_width: f64) -> f64 {
+    let shown = std.f64.max(tall / on_height, wide / on_width * frame.height / frame.width)
+    std.f64.clamp(shown / unit_of(frame) / (2.0 * std.f64.tan(lens * std.f64.PI / 360.0)), 0.4, 190.0)
+}
+
+/// The view of a shot on these bodies. `side` is the direction the camera looks from until now.
+priv fn view_of(shot: str, bodies: Vec<Body>, frame: project.Size, lens: f64, side: f64, ground: f64, angle: str) -> View {
+    let first = bodies[0]
+    let left = first.x - first.wide / 2.0
+    let right = first.x + first.wide / 2.0
+    let top = first.top
+    let bottom = first.bottom
+    let front = first.z
+    let back = first.z
+    for b in bodies {
+        left = std.f64.min(left, b.x - b.wide / 2.0)
+        right = std.f64.max(right, b.x + b.wide / 2.0)
+        top = std.f64.min(top, b.top)
+        bottom = std.f64.max(bottom, b.bottom)
+        front = std.f64.max(front, b.z)
+        back = std.f64.min(back, b.z)
+    }
+    let tall = std.f64.max(bottom - top, 1.0)
+    let own = std.f64.max(first.bottom - first.top, 1.0)
+    let v = View { x: (left + right) / 2.0, y: (top + bottom) / 2.0, z: (front + back) / 2.0, orbit: side, up: 3.0, distance: 3.5, lens }
+    // The group is as wide as it looks from the camera's side, so a side view of a row is no wider than its depth.
+    let turn = side * std.f64.PI / 180.0
+    let wide = (right - left) * std.f64.abs(std.f64.cos(turn)) + (front - back + first.wide) * std.f64.abs(std.f64.sin(turn))
+    match shot {
+        "far" => {
+            v.distance = away_for(frame, lens, tall * 2.6, wide * 2.2, 1.0, 1.0)
+            v.up = 7.0
+        }
+        "two" if bodies.len() > 1 => {
+            let a = bodies[0]
+            let b = bodies[1]
+            let high = std.f64.max(a.bottom - a.top, b.bottom - b.top)
+            // Square to the line between them, from the side the camera is on already.
+            v.orbit = nearer(side, turn_to(Point { x: a.x, y: 0.0, z: a.z }, Point { x: b.x, y: 0.0, z: b.z }))
+            v.y = top + high * 0.3
+            let apart = std.f64.sqrt((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z))
+            v.distance = away_for(frame, lens, high * 0.6, apart + (a.wide + b.wide) / 2.0, 0.78, 0.82)
+        }
+        "close" | "face" => {
+            let part = if shot == "face" { if first.person { 0.24 } else { 0.4 } } else if first.person { 0.44 } else { 0.7 }
+            v.x = first.x
+            v.z = first.z
+            v.y = first.top + own * part / 2.0
+            v.orbit = if first.person { front_of(first, side) } else { side }
+            v.distance = away_for(frame, lens, own * part, std.f64.min(first.wide, own * part), 0.78, 0.8)
+        }
+        "over-shoulder" if bodies.len() > 1 => {
+            let other = bodies[1]
+            let here = Point { x: first.x, y: 0.0, z: first.z }
+            let there = Point { x: other.x, y: 0.0, z: other.z }
+            let apart = std.f64.sqrt((here.x - there.x) * (here.x - there.x) + (here.z - there.z) * (here.z - there.z)) / unit_of(frame)
+            v.x = first.x
+            v.z = first.z
+            v.y = first.top + own * 0.2
+            v.orbit = nearest_turn(side, turn_to(here, there) + 16.0)
+            v.up = 5.0
+            v.distance = apart + 1.3
+        }
+        "thing" => v.distance = away_for(frame, lens, tall, wide, 0.72, 0.88),
+        "detail" => {
+            v.x = first.x
+            v.z = first.z
+            v.y = first.top + own * 0.32
+            v.distance = away_for(frame, lens, own * 0.4, first.wide * 0.5, 0.8, 0.8)
+        }
+        _ => v.distance = away_for(frame, lens, tall, wide, 0.74, 0.86),
+    }
+    over_ground(v, frame, ground, angle)
+}
+
+/// The view from the height the angle says, never from under the ground.
+priv fn over_ground(from: View, frame: project.Size, ground: f64, angle: str) -> View {
+    let v = from
+    if angle == "low" { v.up = -12.0 }
+    if angle == "high" { v.up = 32.0 }
+    let reach = v.distance * unit_of(frame)
+    let least = (v.y - (ground - 0.12 * unit_of(frame))) / reach
+    if least > -1.0 && std.f64.sin(v.up * std.f64.PI / 180.0) < least { v.up = std.f64.min(std.f64.asin(std.f64.min(least, 0.99)) * 180.0 / std.f64.PI, 80.0) }
+    View { x: animation_round(v.x), y: animation_round(v.y), z: animation_round(v.z), orbit: animation_round(v.orbit), up: animation_round(v.up), distance: animation_round(v.distance), lens: v.lens }
+}
+
+/// In front of somebody, a little to the side the camera is on.
+priv fn front_of(b: Body, side: f64) -> f64 {
+    let ahead = nearest_turn(side, b.turn)
+    ahead + if side >= ahead { 18.0 } else { -18.0 }
+}
+
+/// The direction square to the line, of the two that are, the one nearer to `side`.
+priv fn nearer(side: f64, line: f64) -> f64 {
+    let a = nearest_turn(side, line + 90.0)
+    let b = nearest_turn(side, line - 90.0)
+    if std.f64.abs(a - side) <= std.f64.abs(b - side) { a } else { b }
+}
+
+priv fn view_settings(v: View) -> Vec<(str, f64)> {
+    [("transform.positionX", v.x), ("transform.positionY", v.y), ("transform.positionZ", v.z), ("cameraOrbit", v.orbit), ("cameraElevation", v.up), ("cameraDistance", v.distance), ("cameraFov", v.lens)]
+}
+
+/// The bodies a shot is on: those named, or else the characters of the scene, or all its models.
+priv fn seen_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, shot: str, time: tempo.Time) -> Vec<Body> fails { animation.Stop } {
+    let names = feature.texts(ask, "on") catch { wrong => fail animation.stop(wrong.why) }
+    let there: Vec<Body> = []
+    for at in s.clips_where({ c => is_model(c) && !c.hidden && c.is_at(time) }) { if s.clip_at(at) is .Some(c) { there.push(body_of(p, s, c, time)) } }
+    let people: Vec<Body> = []
+    for b in there { if b.person { people.push(b.clone()) } }
+    let out: Vec<Body> = []
+    for name in names ?? [] {
+        let id = named_in(s, name) ?? fail animation.stop("There is no clip \"${name}\" in this scene to show. ${clips_line(p)}")
+        if s.clip(id) is .Some(c) { if !is_graphic(c, CAMERA) && !is_graphic(c, LIGHT) { out.push(body_of(p, s, c, time)) } }
+    }
+    let alone = shot == "close" || shot == "face" || shot == "detail" || shot == "thing"
+    if out.is_empty() {
+        let usual = if shot != "thing" && shot != "detail" && !people.is_empty() { people.clone() } else { there.clone() }
+        if usual.is_empty() { fail animation.stop("Nothing stands in this scene at ${animation.sec(time)} s. model.add puts a model in.") }
+        if alone && usual.len() > 1 { fail animation.stop("Send \"on\" with who or what the shot \"${shot}\" shows. ${clips_line(p)}") }
+        out = usual
+    }
+    if shot == "two" || shot == "over-shoulder" {
+        if out.len() == 1 { for b in people { if b.id != out[0].id { out.push(b.clone()) } } }
+        if out.len() != 2 { fail animation.stop("The shot \"${shot}\" takes two in \"on\"${if shot == "over-shoulder" { ": who is seen, and over whose shoulder" } else { "" }}. ${clips_line(p)}") }
+    }
+    out
+}
+
+/// A shot from a moment on: a cut to a camera of its own, or with "via" the same camera going there.
+priv fn shot(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "shot on hand at move by lens angle via")?
+    let id = room_of(ask, p, "shot")?
+    let s = p.scene(id) ?? fail animation.stop(animation.NO_SCENE)
+    let name = animation.field_text(ask, "shot")? ?? ""
+    if !std.text.split(SHOTS, ", ").contains(name) { fail animation.stop("${if name.is_empty() { "" } else { "There is no shot \"${name}\". " }}Send \"shot\" with one of: ${SHOTS}.") }
+    let time = tempo.Time.seconds(animation.number_in(ask, "at", 0.0, 1000000.0)? ?? 0.0)
+    if time >= long_of(s) { fail animation.stop("The scene lasts ${animation.sec(long_of(s))} s, so a shot has to begin before that.") }
+    let via = animation.field_text(ask, "via")? ?? "cut"
+    let way: f64 = match via { "cut" => 0.0, "whip" => 0.14, "sweep" => 0.5, "through" => 0.45, _ => fail animation.stop("\"via\" is cut, whip, sweep or through: how the camera gets there.") }
+    let angle = animation.field_text(ask, "angle")? ?? "level"
+    if !["level", "low", "high"].any({ x => x == angle }) { fail animation.stop("\"angle\" is level, low or high.") }
+    let travels = animation.field_text(ask, "move")? ?? "still"
+    if travels == "handheld" { fail animation.stop("Nobody holds the camera for one shot alone. For all of the scene send model.camera with \"held\":\"calm\".") }
+    let is_near = name == "hand" || name == "inside"
+    for field in ["hand", "points"] { if feature.has(ask, field) && !is_near { fail animation.stop("\"${field}\" is for \"shot\":\"hand\".") } }
+    let parts: Vec<Part> = []
+    let dots: Vec<Vec<Dot>> = []
+    let bodies: Vec<Body> = []
+    if is_near {
+        parts = parts_of(ask, p, s, name, time)?
+        if !parts.is_empty() && !feature.has(ask, "points") { return asks_points(s, parts, time, next_camera(s, time)) }
+        for x in parts { dots.push(dots_of(ask, x)?) }
+    } else { bodies = seen_in(ask, p, s, name, time)? }
+    let now = shown_of(s, CAMERA, time)
+    let old: Option<project.Clip> = .None
+    if now is .Some(own) { if s.clip(own) is .Some(c) { if c.is_at(time) { old = .Some(c.to_owned()) } } }
+    let side = 0.0
+    let lens = 40.0
+    if old is .Some(c) { side = now_of(c, "cameraOrbit", time.sub(c.start)) }
+    if animation.field_text(ask, "lens")? is .Some(sent) {
+        let i = LENSES.find_index({ x => x.0 == sent }) ?? fail animation.stop("\"lens\" is natural, wide or long.")
+        lens = LENSES[i].1
+    } else if name == "inside" { lens = LENSES[1].1 }
+    let frame = frame_of(p, s)
+    let course: Vec<Dot> = []
+    let hole: Vec<Dot> = []
+    if name == "inside" && !dots.is_empty() { hole = dots[0].clone() }
+    let ground = ground_at(p, s, time)
+    let view = if name == "hand" {
+        let found = near_hand(p, s, parts, dots, time, lens, side, ground, angle)?
+        course = found.way.clone()
+        found.view
+    } else if name == "inside" {
+        let on = named_on(ask, p, s)?
+        if on.is_empty() { for own in there_at(p, s, time, false) { on.push(Part { clip: own.clone(), part: "" }) } }
+        if on.is_empty() || on.len() > 2 || (on.len() == 2 && !feature.has(ask, "on")) { fail animation.stop("Send \"on\" with the thing the camera is in, and after it who is seen, as \"on\":[\"Car.Window\",\"Ann\"]. ${clips_line(p)}") }
+        from_inside(p, s, on, hole, time, lens, side, ground)?
+    } else { view_of(name, bodies, frame, lens, side, ground, angle) }
+    let edits: Vec<project.Edit> = []
+    let v = feature.Values.new()
+    if way > 0.0 {
+        let c = old ?? fail animation.stop("\"via\" goes on from the shot before, and there is none at ${animation.sec(time)} s. Leave \"via\" out.")
+        if time.sub(c.start) < tempo.Time.seconds(way + 0.1) { fail animation.stop("The shot before is too short to go on from. Leave \"via\" out for a cut, or send a later \"at\".") }
+        animation.need_unlocked(s, [c.id.clone()])?
+        let new = c.clone()
+        let end = time.sub(c.start)
+        let span = Span { at: end.sub(tempo.Time.seconds(way)), end, ease: animation.ease_named("ease-in-out") ?? animation.Ease.Line }
+        for x in view_settings(view) {
+            let set = setting_for(new, x.0) ?? continue
+            put(mut new, set, .Number(x.1), .Some(span.clone()))?
+        }
+        if via == "whip" { new.params.set("motionBlur", .Flag(true)) }
+        go_on(ask, mut new, travels, end)?
+        go_along(mut new, course, end, frame)?
+        animation.add_changes(mut edits, id, c, new)
+        v.text("clip", called(new))
+    } else {
+        let fresh = free_name(p, "camera-")
+        let end = next_camera(s, time)
+        let c = project.Clip { id: fresh.clone(), content: .Graphic(CAMERA.clone()), name: "Camera: ${name}", start: time, duration: end.sub(time), agent_id: .Some(fresh.clone()) }
+        if old is .Some(was) {
+            // The look of the picture goes on over the cut.
+            for key in ["cameraBlur", "cameraGlow", "cameraCorners", "cameraTone", "cameraExposure"] { if was.params.get_view(key) is .Some(x) { c.params.set(key, x.to_owned()) } }
+        }
+        for x in view_settings(view) { c.params.set(x.0, .Number(x.1)) }
+        if old is .Some(was) { hold_on(was, mut c) }
+        go_on(ask, mut c, travels, tempo.Time.ZERO)?
+        go_along(mut c, course, tempo.Time.ZERO, frame)?
+        if old is .Some(was) {
+            animation.need_unlocked(s, [was.id.clone()])?
+            if was.start == time && was.duration == c.duration {
+                // The same time again: this shot takes the place of the one there.
+                let again = c.clone()
+                again.id = was.id.clone()
+                again.agent_id = was.agent_id.clone()
+                edits.push(.In { scene: id.clone(), edit: .ReplaceClip { id: was.id.clone(), clip: Box.new(move again) } })
+                v.text("clip", called(was))
+            } else {
+                let track = s.track_of(was.id) ?? fail animation.stop(animation.NO_SCENE)
+                c.duration = was.end().min(end).sub(time)
+                if was.start == time { edits.push(.In { scene: id.clone(), edit: .RemoveClip { id: was.id.clone(), and_track: false } }) } else {
+                    edits.push(.In { scene: id.clone(), edit: .SetClip { id: was.id.clone(), change: .Duration(time.sub(was.start)) } })
+                }
+                v.text("clip", called(c))
+                edits.push(.In { scene: id.clone(), edit: .InsertClip { track: track.to_owned(), clip: Box.new(move c), hint: .None, home: .None } })
+            }
+        } else {
+            let how = animation.how_of(ask, p)?
+            let ids = timeline.Ids.new("${c.id}-track-")
+            v.text("clip", called(c))
+            edits = timeline.add(s, how, mut ids, move c, .New { at: .First }) catch { why => fail animation.stopped(why, s) }
+        }
+    }
+    v.text("shot", name)
+    v.number("from", time.to_seconds())
+    animation.step(ask, p, "Shot", move edits, v)?
+}
+
+/// Until when a camera that begins at `time` counts: the next one, or the end of the scene.
+priv fn next_camera(s: project.Scene, time: tempo.Time) -> tempo.Time {
+    let out = long_of(s)
+    for at in s.clips_where({ c => is_graphic(c, CAMERA) && !c.hidden && c.start > time }) { if s.clip_at(at) is .Some(c) { out = out.min(c.start) } }
+    out
+}
+
+/// What the camera does from `at` of the clip on, while the shot lasts.
+priv fn go_on(ask: std.json.DocNode, mut c: project.Clip, name: str, at: tempo.Time) fails { animation.Stop } {
+    if name == "still" { return }
+    if name == "jolt" {
+        jolt(mut c, at)?
+        return
+    }
+    if !std.text.split(MOVES, ", ").contains(name) { fail animation.stop("There is no move \"${name}\". Send one of: still, ${MOVES}, jolt.") }
+    travel(ask, mut c, name, Span { at, end: c.duration, ease: animation.ease_named("ease-in-out") ?? animation.Ease.Line })?
+}

@@ -1,0 +1,243 @@
+/// 3D scenes: a compound clip whose inside is one space, seen by one camera.
+namespace model
+
+priv const SCENE_FORM: str = "Send \"clips\" with the clips that go into it, as {\"clips\":[\"hero\",\"title\"],\"name\":\"Stage\"}, or \"start\" and \"duration\" for an empty one."
+
+/// Makes a 3D scene, or changes one: its space and its ground.
+priv fn scene(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "clips clip name id start duration space seen ground ${WET}")?
+    if feature.has(ask, "clips") { return scene_of_clips(ask, p)? }
+    if feature.has(ask, "start") || feature.has(ask, "duration") { return empty_scene(ask, p)? }
+    if feature.has(ask, "space") { return turn_space(ask, p)? }
+    if feature.has(ask, "ground") || is_wet(ask) {
+        let id = room_of(ask, p, "ground")?
+        let s = p.scene(id) ?? fail animation.stop(animation.NO_SCENE)
+        return ground(ask, p, s)?
+    }
+    fail animation.stop(SCENE_FORM)
+}
+
+/// The 3D scene a message means.
+priv fn room_of(ask: std.json.DocNode, p: project.Project, what: str) -> str fails { animation.Stop } {
+    match seen_by(ask, p, what)? {
+        .Room { scene, .. } => scene.clone(),
+        .Own(_) => fail animation.stop("A ${what} is for a 3D scene, and this model stands alone. Send model.scene with \"clips\" first. For a shadow under it send model.light with \"shadow\":\"ground\"."),
+    }
+}
+
+/// "3D scene 3", one after the highest there is.
+priv fn next_scene_name(p: project.Project) -> str {
+    let last: u64 = 0
+    for s in p.scenes { if s.name.starts_with("3D scene ") { last = std.num.max(last, std.text.parse_u64(s.name.replace("3D scene ", "")) ?? 0) } }
+    "3D scene ${last + 1}"
+}
+
+/// The name of the scene, and the one its clip goes by in messages.
+priv struct Called { name: str, id: str }
+
+priv fn called_so(ask: std.json.DocNode, p: project.Project) -> Called fails { animation.Stop } {
+    let name = (animation.field_text(ask, "name")? ?? "").trim()
+    let id = animation.field_text(ask, "id")? ?? ""
+    if !id.is_empty() && p.scenes.any({ s => named_in(s, id).is_some() }) { fail animation.stop("There is a clip \"${id}\" already. Send another \"id\".") }
+    if id.is_empty() { id = free_name(p, "scene-") }
+    Called { name: if name.is_empty() { next_scene_name(p) } else { name }, id }
+}
+
+/// Clips of the timeline go into one 3D scene, and look there as they did.
+priv fn scene_of_clips(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "clips name id space ground wet puddles puddleSize wetMap")?
+    if (animation.field_text(ask, "space")? ?? "3d") != "3d" { fail animation.stop("\"space\" is 3d here. For flat layers in one clip leave it out and send agent.group.") }
+    let host = scene_id(ask, p)?
+    let s = p.scene(host) ?? fail animation.stop(animation.NO_SCENE)
+    if s.is_3d() { fail animation.stop("These clips are in a 3D scene already. To move one, send model.place.") }
+    let ids = animation.clips_under(ask, s, "clips")?
+    animation.need_unlocked(s, ids)?
+    if !ids.any({ id => can_stand(p, s, id) }) { fail animation.stop("A 3D scene needs something to see: a model, a video, a picture, a text or a shape. ${SCENE_FORM}") }
+    let who = called_so(ask, p)?
+    let how = animation.how_of(ask, p)?
+    let names = timeline.Ids.new("${who.id}-part-")
+    let now = animation.field_text(ask, "now")? ?? ""
+    let edits = timeline.make_compound(p, host, how, mut names, ids, .Some(who.name.clone()), now) catch { why => fail animation.stopped(why, s) }
+    let inside = ""
+    let long = tempo.Time.ZERO
+    for e in edits { if e is .InsertScene { scene, .. } {
+        inside = scene.view().id.clone()
+        long = scene.view().duration()
+    } }
+    if inside.is_empty() { fail animation.stop(SCENE_FORM) }
+    let dressed: Vec<project.Edit> = []
+    for e in edits {
+        if e is .InsertScene { scene, .. } {
+            if scene.view().id == inside {
+                let frame = frame_of(p, scene.view())
+                dressed.push(.InsertScene { scene: Box.new(with_look(scene.view(), frame, who.id, !feature.has(ask, "ground"))), before: .None })
+                continue
+            }
+        }
+        dressed.push(e.clone())
+    }
+    edits = dressed
+    let made = timeline.new_clips(edits)
+    if feature.has(ask, "ground") && !is_no(ask, "ground") {
+        let floor = new_ground(frame_of(p, s), "${who.id}-ground", long)
+        put_ground(ask, mut floor)?
+        put_wet(ask, mut floor)?
+        edits.push(.In { scene: inside.clone(), edit: .InsertTrack { track: Box.new(row_of("${inside}-ground", move floor)), to: project.TrackSpot { layer: .Overlay } } })
+    }
+    if is_wet(ask) && (!feature.has(ask, "ground") || is_no(ask, "ground")) { fail animation.stop(WET_FORM) }
+    let v = feature.Values.new()
+    if made.len() == 1 {
+        edits.push(.In { scene: host.clone(), edit: .SetClip { id: made[0].clone(), change: .AgentId(.Some(who.id.clone())) } })
+        v.text("clip", who.id)
+    }
+    v.text("scene", inside)
+    v.text("name", who.name)
+    animation.step(ask, p, "3D scene", move edits, v)?
+}
+
+/// Whether the clip can be seen in a 3D scene. One that is a 3D scene alone can't go into another by itself.
+priv fn can_stand(p: project.Project, s: project.Scene, id: str) -> bool {
+    let c = s.clip(id) ?? return false
+    match c.content {
+        .Sound(_) | .LibrarySound(_) | .Effect(_) => false,
+        .Graphic(kind) => kind != CAMERA && kind != LIGHT && kind != GROUND,
+        .Compound { scene, .. } => if p.scene(scene) is .Some(inner) { !inner.is_3d() } else { false },
+        _ => true,
+    }
+}
+
+/// A new scene with a camera, a light and a ground, to put models into.
+priv fn empty_scene(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "start duration name id space ground wet puddles puddleSize wetMap")?
+    let host = scene_id(ask, p)?
+    let s = p.scene(host) ?? fail animation.stop(animation.NO_SCENE)
+    let who = called_so(ask, p)?
+    let start = tempo.Time.seconds(animation.number_in(ask, "start", 0.0, 1000000.0)? ?? 0.0)
+    let duration = tempo.Time.seconds(animation.number_in(ask, "duration", 0.01, 1000000.0)? ?? 5.0)
+    let frame = frame_of(p, s)
+    let now = animation.field_text(ask, "now")? ?? ""
+    let id = "${who.id}-inside"
+    while p.scene(id).is_some() { id = "${id}+" }
+    let view = project.Clip { id: "${who.id}-camera", content: .Graphic(CAMERA.clone()), name: "Camera", start: tempo.Time.ZERO, duration, agent_id: .Some("${who.id}-camera") }
+    let sun = new_light(frame, "${who.id}-light", Lamp { kind: "directional", color: "#ffffff", strength: 2.0, shadow: true }, tempo.Time.ZERO, duration)
+    let floor = new_ground(frame, "${who.id}-ground", duration)
+    put_ground(ask, mut floor)?
+    put_wet(ask, mut floor)?
+    let inside = project.Scene { id: id.clone(), name: who.name.clone(), kind: .Some("compound"), space: .Some("3d"), created_at: now.clone(), updated_at: now, tracks: project.Tracks {
+        overlay: [row_of("${id}-1", move view), row_of("${id}-2", move sun)],
+        main: project.Track { id: "${id}-main", kind: .Video, name: "Main" },
+    } }
+    if !is_no(ask, "ground") { inside.tracks.overlay.push(row_of("${id}-3", move floor)) }
+    let c = project.Clip { id: who.id.clone(), content: .Compound { scene: id.clone(), angle: .None }, name: who.name.clone(), start, duration, source_duration: .Some(duration), agent_id: .Some(who.id.clone()) }
+    c.params.set("opacity", .Number(1.0))
+    c.params.set("volume", .Number(0.0))
+    let how = animation.how_of(ask, p)?
+    let ids = timeline.Ids.new("${who.id}-track-")
+    let more = timeline.add(s, how, mut ids, move c, .Auto) catch { why => fail animation.stopped(why, s) }
+    let edits: Vec<project.Edit> = [.InsertScene { scene: Box.new(move inside), before: .None }]
+    edits.append_move(move more)
+    let v = feature.Values.new()
+    v.text("clip", who.id)
+    v.text("scene", id)
+    v.text("name", who.name)
+    animation.step(ask, p, "3D scene", move edits, v)?
+}
+
+priv fn row_of(id: str, move c: project.Clip) -> project.Track { project.Track { id: id.clone(), kind: .Graphic, name: c.name.clone(), clips: [move c] } }
+
+/// Makes the inside of a compound clip one space, or flat layers again. The places in the space stay stored.
+priv fn turn_space(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "clip space seen")?
+    let to = animation.field_text(ask, "space")? ?? ""
+    if to != "3d" && to != "flat" { fail animation.stop("\"space\" is 3d or flat.") }
+    let id = ""
+    if feature.has(ask, "clip") {
+        let at = spot_of(ask, p, "clip")?
+        need_free(p, at)?
+        if p.scene(at.scene) is .Some(s) { if s.clip(at.clip) is .Some(c) {
+            if c.content is .Compound { scene, .. } { id = scene.clone() } else { fail animation.stop("\"${called(c)}\" is no compound clip. Send \"clips\":[${feature.quoted(called(c))}] to put it into a 3D scene.") }
+        } }
+    } else { id = scene_id(ask, p)? }
+    let s = p.scene(id) ?? fail animation.stop(scenes_line(p))
+    if !s.is_compound() { fail animation.stop("A whole timeline can't be a 3D scene. ${SCENE_FORM}") }
+    if s.is_3d() == (to == "3d") { fail animation.stop("This scene is ${if s.is_3d() { "3D" } else { "flat" }} already.") }
+    let v = feature.Values.new()
+    v.text("scene", id)
+    if animation.flag_in(ask, "seen")? ?? false {
+        if to == "3d" { fail animation.stop("\"seen\" is for \"space\":\"flat\": each clip lies where the camera shows it. Leave it out here.") }
+        return animation.step(ask, p, "Flat layers", laid_flat(p, s), v)?
+    }
+    let space: Option<str> = if to == "3d" { .Some("3d") } else { .None }
+    animation.step(ask, p, if to == "3d" { "3D scene" } else { "Flat layers" }, [.In { scene: id.clone(), edit: .SetScene { change: .Space(space) } }], v)?
+}
+
+priv const GROUND_FORM: str = "\"ground\" is true for one that only takes shadows, a color as \"#9098a8\", or false for none."
+
+priv fn is_no(ask: std.json.DocNode, key: str) -> bool {
+    let at = ask.get(key) ?? return false
+    at.as_bool() == .Some(false)
+}
+
+priv fn new_ground(frame: project.Size, name: str, duration: tempo.Time) -> project.Clip {
+    let c = project.Clip { id: name.clone(), content: .Graphic(GROUND.clone()), name: "Ground", start: tempo.Time.ZERO, duration, agent_id: .Some(name.clone()) }
+    c.params.set("transform.positionY", .Number(floor_of(frame)))
+    c
+}
+
+priv fn put_ground(ask: std.json.DocNode, mut c: project.Clip) fails { animation.Stop } {
+    let at = ask.get("ground") ?? return
+    if at.as_bool() is .Some(on) {
+        if on { c.params.set("groundShow", .Text("shadow")) }
+        return
+    }
+    let color = at.as_str() ?? fail animation.stop(GROUND_FORM)
+    if color == "shadow" { c.params.set("groundShow", .Text("shadow")) } else {
+        if picture.Color.read(color).is_none() { fail animation.stop(GROUND_FORM) }
+        c.params.set("groundShow", .Text("color"))
+        c.params.set("groundColor", .Text(color.clone()))
+    }
+}
+
+priv const WET: str = "wet puddles puddleSize wetMap at seconds ease easing"
+
+priv const WET_FORM: str = "Only a ground with a color can be wet, as {\"ground\":\"#20242c\",\"wet\":0.7,\"puddles\":0.5}: \"wet\" 1 is a mirror, \"puddles\" 1 leaves dry ground between them."
+
+priv fn is_wet(ask: std.json.DocNode) -> bool { ["wet", "puddles", "puddleSize", "wetMap"].any({ x => feature.has(ask, x) }) }
+
+/// How wet the ground is, at once or over time.
+priv fn put_wet(ask: std.json.DocNode, mut c: project.Clip) fails { animation.Stop } {
+    if !is_wet(ask) { return }
+    if (c.params.text("groundShow") ?? "shadow") != "color" { fail animation.stop(WET_FORM) }
+    let _ = put_named(ask, mut c, [Short { name: "wet", key: "groundWet" }, Short { name: "puddles", key: "groundPuddles" }, Short { name: "puddleSize", key: "groundPuddleSize" }], span_of(ask, c, 0.5)?)?
+    // Where it is wet: white is, black is not.
+    if photo_of(ask, "wetMap", false)? is .Some(id) { c.params.set("mediaId", .Text(id)) }
+}
+
+/// Gives the scene a ground, changes the one it has, or takes it away.
+priv fn ground(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "clip ground ${WET}")?
+    let there = shown_of(s, GROUND, tempo.Time.ZERO)
+    if there is .Some(id) {
+        animation.need_unlocked(s, [id.clone()])?
+        if is_no(ask, "ground") {
+            let v = feature.Values.new()
+            v.text("removed", id)
+            return animation.step(ask, p, "Remove ground", [.In { scene: s.id.clone(), edit: .RemoveClip { id: id.clone(), and_track: true } }], v)?
+        }
+        let old = s.clip(id) ?? fail animation.stop(GROUND_FORM)
+        let new = old.to_owned()
+        put_ground(ask, mut new)?
+        put_wet(ask, mut new)?
+        return changed(ask, p, "Ground", s.id, old, new)?
+    }
+    if is_no(ask, "ground") { fail animation.stop("This scene has no ground.") }
+    let c = new_ground(frame_of(p, s), free_name(p, "ground-"), long_of(s))
+    put_ground(ask, mut c)?
+    put_wet(ask, mut c)?
+    let how = animation.how_of(ask, p)?
+    let ids = timeline.Ids.new("${c.id}-track-")
+    let v = feature.Values.new()
+    v.text("clip", called(c))
+    let edits = timeline.add(s, how, mut ids, move c, .New { at: .Last }) catch { why => fail animation.stopped(why, s) }
+    animation.step(ask, p, "Ground", move edits, v)?
+}

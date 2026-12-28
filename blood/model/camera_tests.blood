@@ -1,0 +1,179 @@
+namespace model
+
+test "the camera of a scene looks at a clip: at the chest of a character that stands there" {
+    let c = stage()
+    assert send(mut c, "camera", r#"{"scene":"stage","look":"ann","orbit":25,"up":8,"distance":2}"#) == "ok {\"clip\":\"stage-camera\"}"
+    assert number(c, "stage-camera", "cameraOrbit") == 25.0 && number(c, "stage-camera", "cameraElevation") == 8.0 && number(c, "stage-camera", "cameraDistance") == 2.0
+    assert near(number(c, "stage-camera", "transform.positionY"), -122.397)
+    let _ = send(mut c, "camera", r#"{"scene":"stage","look":"car"}"#)
+    assert number(c, "stage-camera", "transform.positionX") == 300.0 && number(c, "stage-camera", "transform.positionY") == 0.0 && number(c, "stage-camera", "transform.positionZ") == 300.0
+}
+
+test "it moves slowly for the whole scene, or for a part of it" {
+    let c = stage()
+    let _ = send(mut c, "camera", r#"{"scene":"stage","move":"in"}"#)
+    assert keys(c, "stage-camera", "params.cameraDistance") == "0=3.5 5=3.08"
+    let _ = send(mut c, "camera", r#"{"scene":"stage","move":"orbit-left","by":40,"at":1,"seconds":2}"#)
+    assert keys(c, "stage-camera", "params.cameraOrbit") == "1=0 3=-40"
+}
+
+test "the lens and the look of the picture" {
+    let c = stage()
+    let _ = send(mut c, "camera", r#"{"scene":"stage","lens":"wide","blur":40,"tone":"film","motionBlur":true}"#)
+    assert number(c, "stage-camera", "cameraFov") == 62.0 && number(c, "stage-camera", "cameraBlur") == 40.0 && text(c, "stage-camera", "cameraTone") == "film"
+    let _ = send(mut c, "camera", r#"{"scene":"stage","lens":30}"#)
+    assert number(c, "stage-camera", "cameraFov") == 30.0
+    assert send(mut c, "camera", r#"{"scene":"stage","lens":"fish"}"#).starts_with("\"lens\" is natural, wide or long")
+}
+
+test "a scene without a camera gets one, above everything" {
+    let c = film()
+    let _ = send(mut c, "scene", r#"{"clips":["robot","title"],"id":"stage"}"#)
+    let inside = if clip(c, "stage").content is .Compound { scene, .. } { scene.clone() } else { "" }
+    let _ = try c.run("No camera", [project.Edit.remove_clip(inside, "stage-camera")], .Strict)
+    assert send(mut c, "camera", r#"{"clip":"stage","orbit":20}"#) == "ok {\"clip\":\"camera-1\"}"
+    let k = clip(c, "camera-1")
+    assert k.duration == seconds(4.0) && number(c, "camera-1", "cameraOrbit") == 20.0
+    if clip(c, "stage").content is .Compound { scene, .. } { if c.project.scene(scene) is .Some(s) { assert s.tracks.overlay[0].clips[0].id == "camera-1" } }
+}
+
+test "a model alone has a camera of its own" {
+    let c = film()
+    assert send(mut c, "camera", r#"{"orbit":30,"distance":5,"at":0,"seconds":2}"#) == "ok {\"clip\":\"robot\"}"
+    assert keys(c, "robot", "cameraOrbit") == "0=0 2=30" && keys(c, "robot", "cameraDistance") == "0=3.5 2=5"
+    assert send(mut c, "camera", r#"{"clip":"robot","blur":30}"#) == "\"blur\" is for the camera of a 3D scene. Send model.scene with \"clips\" first."
+    assert send(mut c, "camera", r#"{"clip":"robot"}"#).starts_with("Send what the camera does:")
+    assert send(mut c, "camera", r#"{"clip":"robot","move":"spin"}"#) == "There is no move \"spin\". Send one of: in, out, orbit-left, orbit-right, rise, sink."
+}
+
+test "a preset lights the whole scene, in place of the lights there were" {
+    let c = stage()
+    assert send(mut c, "light", r#"{"scene":"stage","preset":"sunset"}"#).contains("\"lights\":2")
+    let inside = if clip(c, "stage").content is .Compound { scene, .. } { scene.clone() } else { "" }
+    if c.project.scene(inside) is .Some(s) { assert lights_of(s).len() == 2 }
+    assert clip(c, "stage-light").id == ""
+    let _ = send(mut c, "light", r#"{"scene":"stage","light":"surroundings","strength":0.4}"#)
+    if c.project.scene(inside) is .Some(s) { assert lights_of(s).len() == 2 }
+    assert send(mut c, "light", r#"{"scene":"stage","preset":"disco"}"#) == "There is no light \"disco\". Send \"preset\" with one of: sunny, soft, three-point, sunset, night, neon."
+}
+
+test "a light is put in, aimed, changed over time and taken out" {
+    let c = stage()
+    assert send(mut c, "light", r##"{"scene":"stage","light":"spot","color":"#ffcc88","strength":5,"y":-900,"aim":"car","shadow":true}"##) == "ok {\"clip\":\"light-1\"}"
+    assert text(c, "light-1", "lightKind") == "spot" && number(c, "light-1", "lightTargetX") == 300.0 && number(c, "light-1", "transform.positionY") == -900.0
+    let _ = send(mut c, "light", r#"{"scene":"stage","light":"light-1","strength":0,"at":2,"seconds":1}"#)
+    assert keys(c, "light-1", "params.lightIntensity") == "2=5 3=0"
+    assert send(mut c, "light", r#"{"scene":"stage","strength":3}"#).starts_with("Which light? Send \"light\" with its name. It has: ")
+    assert send(mut c, "light", r#"{"scene":"stage","light":"spot","remove":true}"#).starts_with("ok ")
+    assert clip(c, "light-1").id == ""
+    assert send(mut c, "light", r#"{"scene":"stage","strength":3}"#).starts_with("ok ") && number(c, "stage-light", "lightIntensity") == 3.0
+    assert send(mut c, "light", r#"{"scene":"stage","light":"lamp"}"#).starts_with("There is no light \"lamp\".")
+    assert send(mut c, "light", r#"{"scene":"stage","around":1}"#).starts_with("In a 3D scene the light from all around is one of its own")
+}
+
+test "a color moves through its parts" {
+    let c = stage()
+    let _ = send(mut c, "light", r##"{"scene":"stage","color":"#000000","at":1,"seconds":1}"##)
+    for a in clip(c, "stage-light").animations {
+        if a.path != "params.lightColor" { continue }
+        assert a.channels is .Parts(_)
+        if a.channels is .Parts(parts) { assert parts.len() == 4 && parts[0].channel.keys.len() == 2 }
+    }
+    assert clip(c, "stage-light").animations.len() == 1
+}
+
+test "a model alone has one light" {
+    let c = film()
+    assert send(mut c, "light", r#"{"clip":"robot","shadow":"ground","strength":3,"around":0.8}"#).starts_with("ok ")
+    assert text(c, "robot", "modelShadow") == "ground" && number(c, "robot", "lightIntensity") == 3.0 && number(c, "robot", "ambientIntensity") == 0.8
+    assert send(mut c, "light", r#"{"clip":"robot","preset":"sunny"}"#).starts_with("\"preset\" is for the lights of a 3D scene.")
+}
+
+test "a light of one's own is a preset in other colors, and is kept by its name for every scene" {
+    let c = stage()
+    let library = "{}"
+    assert send_kept(mut c, mut library, "light", r##"{"scene":"stage","preset":"night","key":"#FFB066","edge":"#2fc9ff","around":"#6a74b8","name":"alley"}"##).contains("\"lights\":3")
+    let key = clip(c, "Key light")
+    let edge = clip(c, "Edge light")
+    assert key.params.text("lightColor") == .Some("#ffb066") && key.params.number("lightIntensity") == .Some(1.2) && key.params.flag("lightShadow") == .Some(true)
+    // The other side, lower and behind.
+    assert edge.params.text("lightColor") == .Some("#2fc9ff") && edge.params.number("lightIntensity") == .Some(1.4) && edge.params.flag("lightShadow") == .Some(false)
+    assert edge.params.number("transform.positionX") == .Some(594.0) && edge.params.number("transform.positionY") == .Some(-648.0) && edge.params.number("transform.positionZ") == .Some(-189.0)
+    assert text(c, "Around light", "lightColor") == "#6a74b8" && number(c, "Around light", "lightIntensity") == 0.4
+    let _ = send(mut c, "light", r#"{"scene":"stage","light":"Edge","strength":2}"#)
+    assert number(c, "Edge light", "lightIntensity") == 2.0
+    let _ = send(mut c, "light", r#"{"scene":"stage","preset":"sunny"}"#)
+    assert send_kept(mut c, mut library, "light", r#"{"scene":"stage","preset":"alley","strength":2}"#).contains("\"lights\":3")
+    assert text(c, "Key light", "lightColor") == "#ffb066" && number(c, "Key light", "lightIntensity") == 2.4 && number(c, "Edge light", "lightIntensity") == 2.8
+    // A preset that has a lamp from the other side gets the color on it.
+    assert send(mut c, "light", r##"{"scene":"stage","preset":"neon","edge":"#00ff88"}"##).contains("\"lights\":3")
+    assert text(c, "Edge light", "lightColor") == "#00ff88" && text(c, "Key light", "lightColor") == "#ff2fa0"
+    assert send(mut c, "light", r#"{"scene":"stage","preset":"night","key":"orange-ish"}"#).starts_with("\"key\" is a color")
+    assert send(mut c, "light", r##"{"scene":"stage","key":"#ffffff"}"##).starts_with("\"key\" goes with \"preset\".")
+    assert send(mut c, "light", r##"{"scene":"stage","preset":"night","name":"sunny"}"##).starts_with("\"sunny\" is a light there is already.")
+}
+
+test "a photo of a place lights the scene, in place of the even light there is" {
+    let c = stage()
+    assert send(mut c, "light", r#"{"scene":"stage","photo":"m-street","turn":120,"shown":true}"#) == "ok {\"clip\":\"light-1\"}"
+    let l = clip(c, "light-1")
+    assert l.params.text("lightKind") == .Some("surroundings") && l.params.text("lightRoom") == .Some("photo") && l.params.text("mediaId") == .Some("m-street")
+    assert l.params.number("lightTurn") == .Some(120.0) && l.params.flag("lightShown") == .Some(true) && l.params.number("lightIntensity") == .Some(1.0)
+    let _ = send(mut c, "light", r#"{"scene":"stage","light":"light-1","turn":200,"at":1,"seconds":2}"#)
+    assert keys(c, "light-1", "params.lightTurn") == "1=120 3=200"
+    let _ = send(mut c, "light", r#"{"scene":"stage","preset":"night"}"#)
+    let files = r#""media":[{"id":"m-9","name":"Street.hdr","width":2000,"height":1000},{"id":"m-2","name":"cat.png","width":800,"height":600}]"#
+    let line = std.text.join([r#"{"scene":"stage","photo":"street.hdr","#, files, "}"], "")
+    assert send(mut c, "light", line).starts_with("ok ") && text(c, "Around light", "mediaId") == "m-9" && number(c, "Around light", "lightIntensity") == 1.0
+    assert send(mut c, "read", r#"{"clip":"Around light"}"#).contains("photo m-9")
+    assert send(mut c, "light", line.replace("street.hdr", "cat.png")).starts_with("\"cat.png\" is 800 by 600. Light from a photo needs one:")
+    assert send(mut c, "light", line.replace("street.hdr", "dog")) == "There is no picture \"dog\" in the project. Send one of: Street.hdr, cat.png."
+    assert send(mut c, "light", r#"{"scene":"stage","light":"Key","turn":5}"#).starts_with("\"turn\" is for light from a photo.")
+    assert send(mut c, "light", r#"{"scene":"stage","light":"Key","photo":"m-street"}"#).starts_with("Light from a photo comes from all around.")
+    assert send(mut c, "light", r#"{"scene":"stage","light":"Key","room":"photo"}"#).starts_with("Light from a photo needs one:")
+}
+
+test "a floor is wet: a ground with a color, or a part of a model" {
+    let c = stage()
+    assert send(mut c, "scene", r#"{"scene":"stage","wet":0.5}"#).starts_with("Only a ground with a color can be wet")
+    let _ = send(mut c, "scene", r##"{"scene":"stage","ground":"#20242c","wet":0.7,"puddles":0.5}"##)
+    assert number(c, "stage-ground", "groundWet") == 0.7 && number(c, "stage-ground", "groundPuddles") == 0.5 && text(c, "stage-ground", "groundShow") == "color"
+    let _ = send(mut c, "scene", r#"{"scene":"stage","wet":0,"at":1,"seconds":2}"#)
+    assert keys(c, "stage-ground", "params.groundWet") == "1=0.7 3=0"
+    let _ = send(mut c, "scene", r#"{"scene":"stage","wetMap":"m-puddles","puddleSize":300}"#)
+    assert text(c, "stage-ground", "mediaId") == "m-puddles" && number(c, "stage-ground", "groundPuddleSize") == 300.0
+    let _ = send(mut c, "style", r#"{"clip":"car","part":"Road","wet":0.6,"puddles":0.2}"#)
+    assert number(c, "car", "part.Road.wet") == 0.6 && number(c, "car", "part.Road.puddles") == 0.2
+    assert send(mut c, "style", r#"{"clip":"car","wet":1}"#).starts_with("\"wet\" (0 to 1) and \"puddles\" are for a part")
+    assert send(mut c, "style", r#"{"clip":"car","part":"Road","wet":2}"#).starts_with("\"wet\" is a number from 0 to 1")
+    assert send(mut c, "style", r#"{"clip":"robot","part":"Road","wet":1}"#).starts_with("Only in a 3D scene a floor can be wet.")
+}
+
+test "a scene is held by hand: all its cameras, also those of later shots" {
+    let c = stage()
+    assert send(mut c, "camera", r#"{"scene":"stage","held":"walk","orbit":20}"#) == "ok {\"clip\":\"stage-camera\"}"
+    assert text(c, "stage-camera", "held.like") == "walk" && number(c, "stage-camera", "cameraOrbit") == 20.0
+    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"close","on":"ann","at":2}"#)
+    assert text(c, "camera-1", "held.like") == "walk"
+    assert send(mut c, "camera", r#"{"scene":"stage","held":{"like":"run","strength":0.8,"smooth":0.5,"start":3}}"#) == "ok {\"cameras\":2}"
+    assert number(c, "camera-1", "held.strength") == 0.8 && number(c, "camera-1", "held.smooth") == 0.5 && number(c, "stage-camera", "held.start") == 3.0
+    // A jolt comes at one moment of the scene, whichever camera shows it.
+    let _ = send(mut c, "camera", r#"{"scene":"stage","held":{"like":"jolt","at":3}}"#)
+    assert number(c, "stage-camera", "held.start") == 3.0 && number(c, "camera-1", "held.start") == 1.0 && clip(c, "camera-1").params.get_view("held.strength").is_none()
+    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"wide","at":4}"#)
+    assert number(c, "camera-2", "held.start") == -1.0
+    let _ = send(mut c, "camera", r#"{"scene":"stage","held":false}"#)
+    assert clip(c, "camera-1").params.get_view("held.like").is_none() && clip(c, "stage-camera").params.get_view("held.start").is_none()
+}
+
+test "a camera moves as the one of a video did, once the engine has measured it" {
+    let c = stage()
+    assert send(mut c, "camera", r#"{"scene":"stage","held":{"video":"m-walk","start":2}}"#) == "{\"needs\":[\"curve\"],\"video\":\"m-walk\",\"start\":2,\"seconds\":6}\n"
+    let _ = send(mut c, "camera", r#"{"scene":"stage","held":{"video":"m-walk","start":2,"strength":0.8},"curve":"h1:20:AAAAAAAAAAAAAAAAAAAAAA==:2:walk.mp4"}"#)
+    assert text(c, "stage-camera", "held.like") == "video" && text(c, "stage-camera", "held.curve").ends_with("walk.mp4") && number(c, "stage-camera", "held.start") == 0.0
+    assert send(mut c, "camera", r#"{"scene":"stage","held":"dance"}"#).starts_with("Nobody holds a camera like \"dance\". \"held\" is calm, walk, run or jolt,")
+    assert send(mut c, "camera", r#"{"scene":"stage","held":{"like":"walk","strength":3}}"#) == "\"strength\" is a number from 0 to 2."
+    assert send(mut c, "camera", r#"{"scene":"stage","held":{"like":"walk","at":1}}"#).starts_with("\"at\" is the second a jolt comes at")
+    assert send(mut c, "camera", r#"{"scene":"stage","held":{"video":"m-walk"},"curve":"h1:20:!!"}"#).starts_with("\"curve\" is the movement the engine measured")
+    assert send(mut c, "camera", r#"{"clip":"robot","held":"walk"}"#).starts_with("\"held\" is for the camera of a 3D scene.")
+}

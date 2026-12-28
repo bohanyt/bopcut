@@ -78,7 +78,7 @@ test("the project is kept before the first change of an agent's draft, and an ea
 	assert.match(await ask({ do: "review.restore", version: "v2", over: true }), /^1 review\.restore: ok .*missing=recording/);
 	assert.doesNotMatch((await agents.tool("read")).text, /hello/);
 	assert.deepEqual([kept().length, kept()[0].kind], [before + 1, "restore"]);
-	assert.equal(await ask({ do: "undo" }), "1 undo: ok");
+	assert.equal(await ask({ do: "undo" }), "1 undo: ok\nTook back 6 \"Restore version\": scene \"s\".\nThe next undo takes 5 \"Delete\": a1.");
 	assert.equal((await agents.tool("read")).text, now);
 });
 

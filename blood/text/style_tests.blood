@@ -70,7 +70,7 @@ test "what a person set on a text stays, unless the message says over" {
     let c = captioned()
     assert persons(mut c, "cap-1", "params.color")
     assert send(mut c, "style", r##"{"clip":"cap-1","color":"#ff0000"}"##) == "A person set params.color on the clip \"cap-1\". Send the same with \"over\":true to change it anyway."
-    assert send(mut c, "style", r##"{"color":"#ff0000"}"##) == r#"ok {"texts":3,"kept":["cap-1 params.color"]}"#
+    assert send(mut c, "style", r##"{"color":"#ff0000"}"##) == r#"ok {"texts":3,"left":["cap-1 params.color"]}"#
     assert setting(c.project, "cap-1", "color") == "null" && setting(c.project, "cap-2", "color") == "\"#ff0000\""
     assert send(mut c, "style", r##"{"clip":"cap-1","color":"#ff0000","over":true}"##) == r#"ok {"texts":1}"#
     assert setting(c.project, "cap-1", "color") == "\"#ff0000\""
@@ -100,4 +100,26 @@ test "refusals of a look say what to send" {
     assert send(mut c, "save", r#"{"clip":"a","name":"  "}"#).starts_with("Send \"name\" with what the style is called")
     assert send(mut c, "forget", r#"{"name":"Mine"}"#) == "There is no saved style \"Mine\". There are no saved styles: text.save makes one."
     assert send(mut c, "fly", "{}") == "unknown"
+}
+
+test "saved styles stay when the text they were saved from goes" {
+    let c = tall()
+    let _ = send(mut c, "title", r##"{"text":"WAIT","id":"hook","start":0,"duration":2,"color":"#ff0000"}"##)
+    assert send(mut c, "save", r#"{"clip":"hook","name":"Mine","default":true}"#).starts_with("ok")
+    assert act(mut c, [project.Edit.remove_clip("s", "hook")])
+    assert send(mut c, "styles", "{}").contains(r#""saved":["Mine"]"#) && (chosen_style(c.project) ?? "") == "Mine"
+}
+
+test "a style from before is read on its text, comes over with the next one, and can be forgotten" {
+    let c = tall()
+    let _ = send(mut c, "title", r#"{"text":"WAIT","id":"hook","start":0,"duration":2}"#)
+    let old = project.Edit.set_param("s", "hook", "text.saved.Old", .Some(.Json(r##"{"color":"#ff0000"}"##)))
+    assert act(mut c, [move old, project.Edit.set_param("s", "hook", "text.default", .Some(.Text("Old")))])
+    let before = project.save(c.project)
+    assert send(mut c, "styles", "{}").contains(r#""saved":["Old"]"#) && (chosen_style(c.project) ?? "") == "Old"
+    assert send(mut c, "save", r#"{"clip":"hook","name":"Mine"}"#).starts_with("ok") && c.project.data.get_view("text.saved.Old").is_some()
+    // The text keeps its copy, and what the project says counts.
+    assert send(mut c, "forget", r#"{"name":"Old"}"#).starts_with("ok") && std.text.join(saved_names(c.project), ",") == "Mine"
+    assert chosen_style(c.project).is_none() && setting(c.project, "hook", "text.saved.Old") != "null"
+    assert (try c.undo(.Strict)) is .Ok(_) && (try c.undo(.Strict)) is .Ok(_) && project.save(c.project) == before
 }

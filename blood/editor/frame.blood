@@ -51,8 +51,8 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
     }
     if w.settings > 0.0 {
         let name = s.t("Properties")
-        out.push(Room { slot: TITLE_SLOT, key: "title", name: name.clone(), parts: [text_part("name", name, "title")] })
-        out.push(Room { slot: SETTINGS_SLOT, key: "settings", name: name.clone(), parts: [text_part("empty", s.settings_hint(), "empty")] })
+        out.push(Room { slot: TITLE_SLOT, key: "title", name: name.clone(), parts: s.settings_tabs() })
+        out.push(Room { slot: SETTINGS_SLOT, key: "settings", name, parts: [] })
     }
     if s.stage_name_h() > 0.0 {
         let name = s.t("Preview")
@@ -68,11 +68,11 @@ fn Editor.rooms(s: Editor) -> Vec<Room> {
     out
 }
 
-/// What the place for the settings says while no feature fills it: what is selected.
-priv fn Editor.settings_hint(s: Editor) -> str {
-    if s.only_picked() is .Some(c) { return s.clip_name(c) }
-    if s.picked.len() > 1 { return s.fill("{1} clips selected", "${s.picked.len()}") }
-    ""
+/// The feature whose tab is open in the bin.
+fn Editor.open_bin(s: Editor) -> str {
+    let tabs = shell.tabs_in(s.settings.kind, .Bin)
+    let now = shell.open_tab(tabs, s.tab)
+    if now < tabs.len() { tabs[now].feature.clone() } else { "" }
 }
 
 priv fn Editor.header_parts(s: Editor) -> Vec<Part> {
@@ -108,6 +108,7 @@ fn Editor.tool_part(s: Editor, tool: str) -> Part {
 /// What a press in a room of the frame sends.
 fn Editor.frame_msg(s: Editor, part: str, key: str) -> Option<Msg> {
     if part == "player" { return if key == "play" && s.length > 0 { .Some(Msg.Play) } else { .None } }
+    if part == "title" { return if shell.tabs_in(s.settings.kind, .Settings).any({ t => t.feature == key }) { .Some(Msg.OpenSettings(key.clone())) } else { .None } }
     if part == "tabs" {
         let tabs = shell.tabs_in(s.settings.kind, .Bin)
         for i in 0..tabs.len() { if "$i" == key { return .Some(Msg.OpenTab(i)) } }

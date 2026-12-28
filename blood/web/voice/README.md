@@ -1,0 +1,62 @@
+# Recording a voice
+
+A person speaks over the film, and what they said becomes a file of the project and a clip. The parts of the Sounds tab and what a take does to the timeline are in `blood/sound` ("Recording a voice" in its README). Here is the recorder.
+
+```js
+import { Recorder, Refused } from "./voice/recorder.js";
+
+const recorder = new Recorder(page);
+recorder.look(); // a project was opened: is there a voice that never got into it?
+```
+
+- `recorder.state` goes along as `"recorder"` with `sound.panel`, `sound.press` and `sound.typed`.
+- An answer with `{"recorder":{"do":"start"}}` goes to `recorder.do(answer.recorder)`.
+- `recorder.key()` is the key for recording (Shift+R): it opens the microphone, starts, stops.
+- `recorder.stop()` when the film is paused or the playhead moved while it records. Not when the film just ends: people speak on.
+- `recorder.busy` says that something was said which is not in the project yet: ask before the page closes.
+
+`page` is what the recorder needs from the editor. All but `place` may answer later, and throw when they can't. `Refused` is for an answer that will be the same next time, as a refusal of the project. Everything else counts as a server that is away, and is tried again.
+
+| Function | What |
+|---|---|
+| `place()` | `{ project, scene, at, lines, script }`: the scene that is open, the playhead in seconds. `lines` is `{ first, last }`, the codes of the lines of a script on screen, and `script` its text, when there is one |
+| `play()` | Plays from the playhead. `{ at, latency }`: when it began (`Date.now()`), and after how many seconds a person sees and hears it |
+| `stop()`, `seek(at, scene)` | |
+| `mute(on)` | The preview is silent while somebody speaks, and then as it was |
+| `send(project, message)` | A message of `sound`, with what the server gives (`/given`). Answers its values |
+| `files(project)` | `[{ id, name }]` of the bin |
+| `upload(project, name, length, blob)` | Into the bin. `{ id }` |
+| `read(project, id)`, `download(name, blob)` | A file of the bin as a `Blob`; a file for the person |
+| `changed()` | Draw the tab again |
+| `say(text)` | Something went wrong |
+
+## Nothing that was said gets lost
+
+- **While it records,** ten pieces a second go from the thread of the sound (`capture.js`) into the store of the browser (`keep.js`). The server is not needed until somebody keeps the take. A page that dies loses a tenth of a second at most, and `look()` finds the rest. A second page leaves it alone as long as the first one is there: the first holds a Web Lock, and a browser gives both the microphone and Web Locks only to a page that is `https` or `localhost`, so there is no recording without the lock.
+- **When the store is full or closed,** as in a private window, the pieces stay in memory until the page closes.
+- **When it is saved,** the browser forgets a take only after the project has its clip. Each step can be done again: the file is looked up by its name before it is sent twice, and `sound.take` puts one recording on the timeline once. A server that is away is tried every five seconds.
+- **Pressing stop, a pause, a jump, a microphone that is pulled out and closing the panel** all end the take and keep it. Only "Throw away" throws it away, and "Record it again" keeps the last one as another take.
+
+## In its place in time
+
+Each piece has the frame of the microphone's clock and the time of the computer's clock. `track.js` finds the frame at which the film began to be seen, with the delay of the microphone on top, and cuts what is before it. When the computer was too busy to listen, the two clocks move apart by more than 0.15 s for good: the hole becomes silence, so that what follows stays in its place, and the panel says that a little is missing.
+
+## What it tells (`listen.js`)
+
+Levels are of a fiftieth of a second. These numbers are this folder's own; a person should judge them with a few microphones.
+
+| What | When |
+|---|---|
+| `good` | 0.26 s of the last second louder than -45 dB and 10 dB above the room. It stays |
+| `silent` | Nothing but zeros for 3 s; for 6 s after a voice was heard |
+| `loud` | Three samples in a row at the top. It stays for 2 s |
+| `take-loud` | The same in more than 0.5% of a take, three times at least |
+| `take-quiet`, `take-silent` | The loudest twentieth of a take is below -42 dB, below -60 dB |
+| `take-gaps` | More than 0.1 s is missing |
+| Pauses | Below a line between the room and the voice, 35% of the way up. None when they are less than 12 dB apart |
+
+The microphone's own echo removal and its automatic level are off. "Less noise" is the browser's.
+
+## Checks
+
+`blood/check/voice`: `sounds.mjs` (pieces, files, what it tells), `recorder.mjs` (each press, with a made-up microphone and server), `page-run.mjs` (in Chrome, with the microphone it makes up from a file: the take is that file sample by sample, also when the page is loaded again in the middle or the connection ends).

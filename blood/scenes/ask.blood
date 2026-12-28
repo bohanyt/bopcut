@@ -32,8 +32,11 @@ priv fn field_texts(ask: std.json.DocNode, key: str) -> Vec<str> fails { No } {
     read ?? []
 }
 
-/// `"by":"person"` says that a person does it. Everybody else is an agent, who leaves alone what a person set.
-priv fn is_person(ask: std.json.DocNode) -> bool fails { No } { (field_text(ask, "by")? ?? "") == "person" }
+/// `"person":true` says that a person does it. Everybody else is an agent, who leaves alone what a person set.
+priv fn is_person(ask: std.json.DocNode) -> bool fails { No } {
+    if feature.has(ask, "by") { fail no("\"by\" is not read here. What a person does has \"person\":true; an AI leaves both out.") }
+    field_flag(ask, "person")? ?? false
+}
 
 priv fn may_change_all(ask: std.json.DocNode) -> bool fails { No } { field_flag(ask, "over")? ?? false }
 

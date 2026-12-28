@@ -8,6 +8,7 @@ import { take } from "../../web/host/keep.js";
 import { directLink } from "../link.js";
 import { Seat } from "../seat.js";
 import { adoptProject, originalChanged } from "../store.js";
+import { Versions } from "../versions.js";
 import { Died, faultyDisk } from "./faulty-disk.mjs";
 import {
 	allSettled,
@@ -669,6 +670,42 @@ test("a damaged or too new file, or none, gives its reason", TIME, async (t) => 
 	await rooms.close();
 });
 
+test("a file that was cut short goes on from the latest version that opens, and is kept beside it", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const versions = new Versions({ root });
+	const cut = makeProject(5).slice(0, 300);
+	const made = makeHost();
+	made.open(makeProject(3), { as: "log" });
+	const good = textOf(made);
+	made.dispose();
+	for (const id of ["cut", "later"]) {
+		await newProject(root, id, id === "cut" ? cut : makeProject(2).replace('"version":31', '"version":99'));
+		versions.add(id, { at: "2026-01-02T03:04:05.000Z", kind: "draft" }, good);
+		versions.add(id, { at: "2026-01-02T03:04:06.000Z", kind: "draft" }, "half a ver");
+	}
+	const rooms = makeRooms(root);
+	const room = await rooms.open("cut");
+	assert.equal(textOf(room.host), good);
+	const a = makeSeat(rooms, "cut", "tab-1");
+	await joinAll([a]);
+	const told = a.tells.find((one) => one.kind === "recovered");
+	assert.match(told.why, /^The project's file was damaged\. This is the version of 2026-01-02 03:04 \(UTC\)\. The damaged file is kept as project\.damaged-\d+\.json\.$/);
+	assert.equal(await readFile(`${root}/cut/${told.why.match(/project\.damaged-\d+\.json/)[0]}`, "utf8"), cut);
+	// Work goes on, and the next time it opens like any other.
+	assert.equal(a.run("One", [rename("c0", "one")]).ok, true);
+	await allSettled(room, [a]);
+	const now = textOf(room.host);
+	leaveAll([a]);
+	await rooms.close();
+	const next = makeRooms(root);
+	const again = await next.open("cut");
+	assert.deepEqual([textOf(again.host), again.notes], [now, []]);
+	// A file of a newer version is not damaged: nothing takes its place.
+	await assert.rejects(next.open("later"), (error) => error.kind === "damage");
+	assert.match(await readFile(`${root}/later/project.json`, "utf8"), /"version":99/);
+	await next.close();
+});
+
 test("the project's file was changed by another program: its text counts, and the steps since are kept beside it", TIME, async (t) => {
 	const root = await tempRoot(t);
 	const text = makeProject(3);
@@ -828,7 +865,7 @@ test("a lock file that is not whole, or of a server that is gone, does not keep 
 	assert.ok(room.host.broken);
 });
 
-test("a file that is put right when it opens is stored before its first step", { ...TIME, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+test("a file that is put right when it opens stays as it is until the first step, and is stored before that", { ...TIME, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
 	const root = await tempRoot(t);
 	// Two clips with one id: the log gives the second one an id of its own.
 	const twins = makeProject(3).replace('"id":"c1"', '"id":"c0"');
@@ -839,26 +876,42 @@ test("a file that is put right when it opens is stored before its first step", {
 	t.after(() => second.close());
 	let now = first;
 	const room = await first.open("p");
-	const stored = await fileText(root, "p");
-	assert.notEqual(stored, twins, "the text on the disk is the one that was put right");
-	assert.match(stored, /"id":"c0-2"/);
-	assert.equal(textOf(room.host), stored);
-	assert.equal(room.saves, 1);
-	assert.equal(room.unsaved, false);
+	const right = textOf(room.host);
+	assert.match(right, /"id":"c0-2"/);
+	const files = async () => (await readdir(`${root}/p`)).filter((name) => !name.startsWith("lock")).sort();
+	const before = await files();
+	const looks = makeSeat(first, "p", "looks", { link: directLink(() => now, "p") });
+	await joinAll([looks]);
+	leaveAll([looks]);
+	assert.deepEqual(await room.flush(), { ok: true, last: 0 });
+	assert.deepEqual([room.repaired, room.saves, room.unsaved], [true, 0, false]);
+	// Closed without a step, and opened again: still the file as it was.
+	await room.close();
+	assert.equal(await fileText(root, "p"), twins);
+	assert.deepEqual(await files(), before);
+	const again = await first.open("p");
+	assert.equal(textOf(again.host), right);
 
-	// A step on the clip with the new id is on the disk only as a step. The server stops there.
+	// The first step can't be written: neither is the text, and the step waits with its writer.
 	const a = makeSeat(first, "p", "tab", { link: directLink(() => now, "p") });
 	await joinAll([a]);
+	disk.state.full = true;
 	a.run("Name", [rename("c0-2", "second")]);
-	await allSettled(room, [a]);
-	assert.equal(await fileText(root, "p"), stored, "no save since");
+	await until(() => again.trouble, "the trouble");
+	assert.equal(await fileText(root, "p"), twins);
+	// The disk works again: the text that was put right is stored, and the step after it. The server stops there.
+	disk.state.full = false;
+	await allSettled(again, [a]);
+	const stored = await fileText(root, "p");
+	assert.equal(stored, right);
+	assert.deepEqual([again.repaired, again.saves], [false, 1]);
 	disk.state.dead = true;
 	now = second;
 	await first.close();
 
 	// The next server plays the step on the stored text as it is: nothing is put right again.
 	const room2 = await second.open("p");
-	assert.equal(room2.repaired, undefined);
+	assert.equal(room2.repaired, false);
 	assert.equal(room2.delivered, 1);
 	assert.match(textOf(room2.host), /"second"/);
 	await allSettled(room2, [a], "the tab at the second server");

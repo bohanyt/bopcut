@@ -130,3 +130,13 @@ test "in a 3D scene a clip lies in the plane of the one it is on" {
     let _ = try c.run("face", [project.Edit.set_param("s", "photo", "transform.faceCamera", .Some(.Flag(true)))], .Strict)
     assert send(mut c, "put", r#"{"clip":"box","on":"photo"}"#).contains("always turns to the camera")
 }
+
+test "a clip on a point of a photo, a tenth as wide as it" {
+    let c = alone()
+    let said = send(mut c, "put", r#"{"clip":"head","on":"photo","point":[0.25,0.5],"width":0.1}"#)
+    // 270 pixels from the left of the frame and 960 from its top.
+    let (x, y) = spot(c, "head", (0.5, 0.5), 1.0)
+    assert near(x, -270.0) && near(y, 0.0) && said.contains(r#""width":108"#)
+    set(mut c, "photo", [("transform.rotate", 71.0), ("transform.scaleX", 0.6), ("transform.scaleY", 0.6)])
+    assert apart(c, "head", (0.5, 0.5), "photo", (0.25, 0.5), 1.0) < 0.5
+}

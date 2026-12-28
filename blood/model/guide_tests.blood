@@ -1,0 +1,56 @@
+/// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
+namespace model
+
+priv const GUIDE: [str; 31] = [
+    r##"{"do":"model.add","media":"m1","start":0,"duration":4,"id":"hero"}"##,
+    r##"{"do":"model.scene","clips":["hero","title"],"name":"Stage","id":"stage","ground":"#9098a8"}"##,
+    r##"{"do":"model.scene","start":6,"duration":5,"id":"yard"}"##,
+    r##"{"do":"model.scene","scene":"yard","ground":"#20242c","wet":0.7,"puddles":0.5}"##,
+    r##"{"do":"model.place","clip":"hero","x":-300,"z":-200,"turn":30,"size":1.2}"##,
+    r##"{"do":"model.place","clip":"hero","x":300,"at":1,"seconds":2}"##,
+    r##"{"do":"model.play","clip":"hero","animation":"Walk","loop":true,"speed":1.2}"##,
+    r##"{"do":"model.pose","clip":"hero","pose":"wave","side":"left","at":0.5,"seconds":0.3}"##,
+    r##"{"do":"model.pose","clip":"hero","parts":{"Head":{"turn":25},"ArmR":{"tip":-90}}}"##,
+    r##"{"do":"model.move","clip":"hero","move":"wave","at":1,"seconds":1.5}"##,
+    r##"{"do":"model.move","clip":"hero","move":"walk","to":{"x":-300},"at":2.6,"seconds":1.2}"##,
+    r##"{"do":"model.face","clip":"hero","face":"happy","at":1}"##,
+    r##"{"do":"model.look","clip":"hero","to":"title","at":0.5}"##,
+    r##"{"do":"model.hold","clip":"hero","hand":"right","part":"Shovel"}"##,
+    r##"{"do":"model.show","clip":"title","on":true,"at":1}"##,
+    r##"{"do":"model.camera","scene":"stage","look":"hero","orbit":25,"up":8,"distance":2}"##,
+    r##"{"do":"model.camera","scene":"stage","move":"in"}"##,
+    r##"{"do":"model.camera","scene":"stage","held":"calm"}"##,
+    r##"{"do":"model.light","scene":"stage","preset":"sunset"}"##,
+    r##"{"do":"model.light","scene":"stage","light":"spot","color":"#ffcc88","strength":5,"y":-900,"aim":"hero","shadow":true}"##,
+    r##"{"do":"model.light","scene":"stage","preset":"night","key":"#ffb066","edge":"#2fc9ff","around":"#6a74b8","name":"alley"}"##,
+    r##"{"do":"model.light","scene":"stage","photo":"m1","turn":120,"shown":true}"##,
+    r##"{"do":"model.shot","scene":"stage","shot":"close","on":"hero","at":1,"move":"in"}"##,
+    r##"{"do":"model.shot","scene":"stage","shot":"wide","at":2.5,"via":"sweep"}"##,
+    r##"{"do":"model.act","scene":"stage","actions":[{"who":"hero","do":"wave","when":0.5}]}"##,
+    r##"{"do":"model.style","clip":"hero","shading":"toon","outline":4}"##,
+    r##"{"do":"model.read"}"##,
+    r##"{"do":"model.read","clip":"hero"}"##,
+    r##"{"do":"model.kinds"}"##,
+    r##"{"do":"model.save","clip":"hero","name":"Proud"}"##,
+    r##"{"do":"model.forget","name":"Proud"}"##,
+]
+
+/// Sends a line as the server does: "do" names the message, and the library comes along.
+priv fn follow_guide(mut c: project.Client, mut library: str, line: str) -> str {
+    let doc = std.json.Doc.parse(line) catch { _bad => return "no JSON" }
+    let name = doc.root().get("do") ?? return "no \"do\""
+    let sent = name.as_str() ?? return "no \"do\""
+    send_kept(mut c, mut library, std.text.strip_prefix(sent, "model.") ?? sent.clone(), line)
+}
+
+test "every line of the guides runs" {
+    let c = film()
+    let library = "{}"
+    for line in GUIDE {
+        let said = follow_guide(mut c, mut library, line)
+        let is_read = ["model.read", "model.kinds", "model.act", "model.save", "model.forget"].any({ x => line.contains(x) })
+        assert is_read || said.starts_with("ok ")
+        assert !is_read || said.contains("\n")
+    }
+    assert !library.contains("Proud")
+}
