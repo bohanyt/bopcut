@@ -1,0 +1,104 @@
+name: Blood cutout
+
+# Cutting the background away (blood/web/cutout): the arithmetic of the masks and what the follower remembers, and
+# made-up films cut out in Chrome with the models themselves.
+on:
+  workflow_dispatch:
+  push:
+    branches: [blood-joined, blood-gabung]
+    paths: ['blood/web/cutout/**', 'blood/check/cutout/**', 'blood/check/cutout-card/**', 'blood/server/matte-http.js', 'blood/web/speech/card.css', '.github/workflows/blood-cutout.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-cutout-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: blood/check/cutout
+
+jobs:
+  masks:
+    name: cutout, the arithmetic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Masks, edges and what is remembered
+        run: node --test
+
+  card:
+    name: the card for cutouts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: blood/check/cutout-card
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Go through it, without the models
+        run: |
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
+          PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" node run.mjs "$RUNNER_TEMP/pictures"
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cutout-card
+          path: ${{ runner.temp }}/pictures
+          retention-days: 14
+
+  models:
+    name: cutout, ${{ matrix.scenes }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # The last three have the person's own program for people, played by one that takes for a person what is white.
+        # "card" is a look on the graphics card, one that the processor pretends to be.
+        scenes: [even, uneven turned still, two, cup fast, card, ball jumps photo]
+    env:
+      SCENES: ${{ matrix.scenes }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Fetch the browser driver and the file reader
+        run: |
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0
+          if [ "$SCENES" = card ]; then sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 > /dev/null || true; fi
+          if [ "$SCENES" = "ball jumps photo" ]; then
+            # A mirror that hangs is given up and asked once more.
+            for try in 1 2; do
+              sudo timeout 60 apt-get update > /dev/null || true
+              sudo timeout 150 apt-get install -y --no-install-recommends ffmpeg > /dev/null && break || true
+            done
+          fi
+          mkdir -p "$RUNNER_TEMP/cutout"
+
+      - name: Cut them out
+        run: |
+          export SCRATCH="$RUNNER_TEMP/cutout" PACKAGES="$RUNNER_TEMP/driver/node_modules" PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs"
+          node real.mjs $SCENES
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cutout-${{ matrix.scenes }}
+          path: ${{ runner.temp }}/cutout/out/*.png
+          retention-days: 14

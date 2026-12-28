@@ -23,7 +23,7 @@ async function start(t, needs, more = {}) {
 	const outside = new Outside({ root: `${root}/projects` });
 	const agents = new Agents({ rooms, outside, files: new Files({ root: `${root}/projects`, outside, folders: [footage] }), needs, ...more });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	await agents.tool("do", { ops: [{ do: "new", name: "Stage" }, { do: "media.add", path: "hero.glb" }] });
@@ -48,6 +48,17 @@ test("what an operation lacks is worked out, and it is sent once more", NEEDS, a
 	// The keyframes are in the project now: the next one is worked out on them.
 	assert.equal((await agents.tool("do", { ops: [wave("yard")] })).ok, true);
 	assert.match(asked[1].text, /part\.ArmR\.rotationX/);
+});
+
+test("a message that names several clips gets what is in every 3D file of the project", NEEDS, async (t) => {
+	const { agents, rooms, footage } = await start(t, null);
+	agents.wants.add("agent", "say: models", "a check");
+	await writeFile(`${footage}/half.glb`, "glTF and no more");
+	await agents.tool("do", { ops: [{ do: "media.add", path: "half.glb" }] });
+	const { fields } = await agents.givenTo((await rooms.list())[0], "agent.say", {});
+	assert.deepEqual(Object.keys(fields.models), ["hero"]);
+	assert.deepEqual(fields.models.hero.parts, ["ArmR", "Head"]);
+	assert.deepEqual(fields.models.hero.animations, []);
 });
 
 test("in one step: it is worked out on what the operations before it did, and undo takes all of it", NEEDS, async (t) => {
@@ -94,6 +105,19 @@ test("what can't be worked out, takes long, or never ends is told, and nothing i
 	assert.equal(runs, 1);
 	agents.needs = null;
 	assert.match((await agents.tool("do", { ops: [{ ...wave("yard"), alive: true }] })).text, /needs acted, which can't be worked out here/);
+});
+
+test("a cutout is a person's to press: the pages are told, and the agent hears what happens now", NEEDS, async (t) => {
+	const { agents, rooms, footage } = await start(t, async () => assert.fail("nothing here makes a mask"));
+	await writeFile(`${footage}/pic.png`, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+	const told = [];
+	const { tell } = rooms;
+	rooms.tell = (project, head) => (told.push([project, head]), tell.call(rooms, project, head));
+	const got = await agents.tool("do", { ops: [{ do: "media.add", path: "pic.png" }, { do: "place", media: "pic", duration: 3, id: "one" }, { do: "cutout.make", clip: "one" }] });
+	assert.match(got.text, /^3 cutout\.make: Not done yet: a person looks at one picture of "one" in the open editor/m);
+	const asks = told.map(([, head]) => head).filter(({ e }) => e === "asks");
+	assert.equal(asks.length, 1);
+	assert.deepEqual([asks[0].got.needs, asks[0].got.clip, asks[0].got.media, asks[0].got.send.do], [["mask"], "one", "pic", "cutout.make"]);
 });
 
 test("a page gets the fields its own message lacks", NEEDS, async (t) => {

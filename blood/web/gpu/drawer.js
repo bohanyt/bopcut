@@ -482,6 +482,10 @@ export class Drawer {
 			for (const e of effects) {
 				const fx = EFFECTS[e.kind];
 				env.seconds = e.seconds;
+				if (e.kind === "cutout") {
+					if (e.source) active++;
+					continue;
+				}
 				if (e.kind === "steady") {
 					if (!isMoved(e.settings)) continue;
 					if (active === 0 && !steady) steady = e;
@@ -518,7 +522,16 @@ export class Drawer {
 				const fx = EFFECTS[e.kind];
 				env.seconds = e.seconds;
 				let next;
-				if (e.kind === "steady") {
+				if (e.kind === "cutout") {
+					const kept = e.source && this.#picture(e.source);
+					if (!kept) continue;
+					// As large as the layer, and the same part of it: a finer one is the mean of what a pixel covers.
+					const laid = s.take(pw, ph);
+					s.clear(laid);
+					this.#place(laid, kept, pw / 2, ph / 2, lw / 2, lh / 2, 0, 1, 1, 1, 0, false, env.part, false, null);
+					next = s.to(E.cutout, pw, ph, now, laid);
+					s.give(laid);
+				} else if (e.kind === "steady") {
 					if (e === steady || !isMoved(e.settings)) continue;
 					// The part of the file that shows lies in the room there is around the layer.
 					const part = [room / pw, room / ph, lw / pw, lh / ph];

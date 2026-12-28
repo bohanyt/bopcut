@@ -30,8 +30,8 @@ const NOT_THERE = "The server can't fetch links: yt-dlp is not installed on this
 /** A program as it is written in a setting: a path, which may have spaces, or words such as `python -m yt_dlp`. */
 const programOf = (written) => (existsSync(written) ? [written] : written.split(" ").filter(Boolean));
 
-/** Ends a program and what it started: yt-dlp starts FFmpeg. */
-function stop(child) {
+/** Ends a program and what it started: yt-dlp starts FFmpeg. On other systems than Windows it has to be started `detached`. */
+export function stop(child) {
 	if (child.exitCode !== null || child.pid === undefined) return;
 	if (process.platform === "win32") spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { windowsHide: true, stdio: "ignore" }).on("error", () => child.kill());
 	else {
@@ -108,8 +108,11 @@ export class Links {
 		Object.assign(this, { command, ffmpeg, ffprobe, cookies, most, time, lookup, anywhere });
 	}
 
-	/** Ends what is being fetched. */
+	#isClosed = false;
+
+	/** Ends what is being fetched. Nothing is begun after it. */
 	close() {
+		this.#isClosed = true;
 		for (const end of [...this.#running]) end("the server stops");
 	}
 
@@ -358,6 +361,7 @@ export class Links {
 	}
 
 	#program([command, ...first], args, { signal, time = this.time, heard = () => {}, missing, why = () => null }) {
+		if (this.#isClosed) return Promise.reject(cant("This link can't be fetched: the server stops."));
 		return new Promise((done, fail) => {
 			const child = spawn(command, [...first, ...args], { windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" } });
 			let out = "";

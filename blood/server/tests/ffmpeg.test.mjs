@@ -65,7 +65,7 @@ test("a freeze of a real video holds the picture that was shown at that moment",
 	const outside = new Outside({ root });
 	const agents = new Agents({ rooms, outside, files: new Files({ root, outside, folders: [footage] }) });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	const { results } = await agents.tool("do", {
@@ -105,7 +105,7 @@ test("a GIF becomes a video of its length; a still one, a cut-out and what can't
 	const outside = new Outside({ root: `${root}/projects` });
 	const agents = new Agents({ rooms, outside, files: new Files({ root: `${root}/projects`, outside, folders: [footage] }) });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	await agents.tool("do", { ops: [{ do: "new", name: "Pictures" }] });

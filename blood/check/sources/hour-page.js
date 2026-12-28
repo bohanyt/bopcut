@@ -301,6 +301,32 @@ report.late = ({ file, copy, times }) =>
 			return out;
 		})(),
 	);
+/** What exact pictures of these seconds show: the numbers they carry. */
+report.stills = (times) =>
+	limited(
+		(async () => {
+			const out = [];
+			for (const seconds of times) {
+				const image = await show.still({ seconds, width: 640, height: 360 });
+				out.push(numberOf({ image }).n);
+				image.close();
+			}
+			return out;
+		})(),
+	);
+/** Plays, and reads the number of each picture: `[second, number]`. */
+report.numbers = ({ from, seconds }) =>
+	limited(
+		(async () => {
+			const looks = [];
+			listen = ({ kind, seconds: at }) => kind === "picture" && looks.push(seen().then(({ n }) => [at, n]));
+			await show.play(from);
+			await pause(seconds * 1000);
+			show.stop();
+			listen = () => {};
+			return Promise.all(looks);
+		})(),
+	);
 report.asked = () => light.asked;
 report.notes = () => show.notes;
 

@@ -1,0 +1,12 @@
+Cuts the background away, without a green screen.
+also: remove background
+== cutout.make
+Drawn characters stay, as an anime character or a VTuber:
+{"do":"cutout.make","clip":"take"}
+A person then presses "Cut out" in the open editor, and it works for minutes. Go on with the rest. Sent again, this says "Nothing changes" when it is done.
+Anything else, as a person or a car: "box" is [left, top, width, height] around it, from 0 to 1, at the second "at" of the timeline. It is followed:
+{"do":"cutout.make","clip":"take","box":[0.3,0.1,0.2,0.8],"at":1}
+Behind it is the track below. For a title behind somebody, "keep" lays the cutout on a track above the whole clip; place the title between them:
+{"do":"cutout.make","clip":"take","keep":true}
+The background back, "on":true cuts it away again:
+{"do":"cutout.make","clip":"take","on":false}

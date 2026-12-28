@@ -1,4 +1,4 @@
-// The speech models over HTTP, for the pages of this same server on this computer (models.js).
+// The models over HTTP, those for speech and those for cutouts, for the pages of this same server on this computer (models.js).
 //
 //   GET  {prefix}/speech              { ok: true, models: [{ id, bytes, here, ready, offered, site }] }
 //   POST {prefix}/speech/{id}         begins to fetch it, or goes on: 202 with { ok: true, fetching:
@@ -6,7 +6,10 @@
 //                                     { ok: true, files }. The page asks again for the next number.
 //                                     {"stop":true} ends the download; what came stays
 //   GET  {prefix}/speech/{id}/{file}  a file of it, once all of it is here
+//
+// The same with `cutout` in place of `speech`.
 import { createReadStream } from "node:fs";
+import { extname } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { notLocal } from "./agent-http.js";
 import { foreign } from "./http.js";
@@ -14,9 +17,22 @@ import { messageOf, refuse, say } from "./media-http.js";
 import { Models } from "./models.js";
 
 /** Answers a function `(request, response)` that answers true when the request was for a model, with `close()`. */
-export function modelsHandler({ root, models = new Models({ root }), prefix = "/models" }) {
-	const base = `${prefix.replace(/\/+$/, "")}/speech`;
+export function modelsHandler({ root, models = new Models({ root }), cutouts = new Models({ root, kind: "cutout" }), prefix = "/models" }) {
+	const kinds = { speech: models, cutout: cutouts };
+	const handlers = Object.entries(kinds).map(([kind, all]) => handlerOf(all, `${prefix.replace(/\/+$/, "")}/${kind}`));
 	const handle = async (request, response) => {
+		for (const one of handlers) if (await one(request, response)) return true;
+		return false;
+	};
+	handle.close = () => Promise.all(Object.values(kinds).map((all) => all.close()));
+	return handle;
+}
+
+const TYPES = { ".json": "application/json; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".wasm": "application/wasm" };
+
+/** The same for the models of one kind, at the address `base`. */
+function handlerOf(models, base) {
+	return async (request, response) => {
 		const { pathname } = new URL(request.url, "http://server");
 		if (pathname !== base && !pathname.startsWith(`${base}/`)) return false;
 		try {
@@ -48,7 +64,7 @@ export function modelsHandler({ root, models = new Models({ root }), prefix = "/
 				if (!file) refuse(response, 404, "gone", "This file is not here.");
 				else {
 					response.writeHead(200, {
-						"content-type": name.endsWith(".json") ? "application/json; charset=utf-8" : "application/octet-stream",
+						"content-type": TYPES[extname(name)] ?? "application/octet-stream",
 						"content-length": file.bytes, "cache-control": "no-store", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin",
 					});
 					if (method === "HEAD") response.end();
@@ -61,11 +77,9 @@ export function modelsHandler({ root, models = new Models({ root }), prefix = "/
 			else if (error.name === "Refusal") refuse(response, error.status ?? { gone: 404, full: 507, away: 502 }[error.kind] ?? 422, error.kind, error.message);
 			else {
 				console.error(error);
-				refuse(response, 500, "server", "The speech model can't be read.");
+				refuse(response, 500, "server", `The ${models.called} can't be read.`);
 			}
 		}
 		return true;
 	};
-	handle.close = () => models.close();
-	return handle;
 }

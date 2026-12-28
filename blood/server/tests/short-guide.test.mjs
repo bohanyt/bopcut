@@ -41,7 +41,7 @@ test("the guide of a short is a list that runs from its first line to its last",
 	const outside = new Outside({ root });
 	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [folder], probe }) });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 		await rm(folder, { recursive: true, force: true });
 	});

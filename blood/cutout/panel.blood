@@ -1,0 +1,140 @@
+/// The part of the settings for the background of the selected clip, and what a press there does: messages an agent
+/// sends, as one step of a person.
+namespace cutout
+
+/// The selected clips that have a background.
+priv fn clips_in(s: project.Scene, ids: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in ids { if s.clip(id) is .Some(c) { if c.content is .Video(_) | .Image(_) && c.links.transition_of.is_none() { out.push(id.clone()) } } }
+    out
+}
+
+priv fn is_away(c: project.Clip) -> bool { !picture.masks_kept(c).is_empty() && c.params.flag(OFF) != .Some(true) }
+
+priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let sheet = animation.sheet_of(ask)?
+    if (animation.field_text(ask, "place")? ?? "settings") != "settings" { return sheet.reply() }
+    let ids = clips_in(s, animation.picked(ask, s)?)
+    if ids.is_empty() { return sheet.reply() }
+    sheet.title("background", "Background", "Latar")
+    if ids.len() > 1 {
+        if ids.any({ id => if s.clip(id) is .Some(c) { picture.masks_kept(c).is_empty() } else { true } }) { sheet.hint("one", "Select one clip to cut it out", "Pilih satu klip untuk memotongnya") } else {
+            sheet.toggle("away", "Cut away", "Dihapus", ids.all({ id => if s.clip(id) is .Some(c) { is_away(c) } else { false } }))
+        }
+        return sheet.reply()
+    }
+    let c = (s.clip(ids[0]) ?? return sheet.reply()).to_owned()
+    drop_gone(mut c, gone_in(ask))
+    if !picture.masks_kept(c).is_empty() {
+        sheet.toggle("away", "Cut away", "Dihapus", is_away(c))
+        if picture.unmasked(c) is .Some(gap) {
+            let seconds = std.f64.ceil(gap.1 - gap.0).to_u64()
+            sheet.hint("left", "${seconds} s of this clip are not cut out yet", "${seconds} dtk klip ini belum dipotong")
+            sheet.button("cut", "Cut out the rest", "Potong sisanya", true)
+        }
+        sheet.button("under", "Text behind it", "Teks di belakangnya", picture.unmasked(c).is_none())
+        sheet.hint("underHint", "The cutout goes on a track above. Put the text between the two.", "Hasilnya naik ke track di atas. Taruh teksnya di antara keduanya.")
+        sheet.button("pick", "Pick something else", "Pilih yang lain", true)
+        return sheet.reply()
+    }
+    if box_on(c) is .Some(b) {
+        let area = feature.Values.new()
+        area.text("clip", c.id)
+        area.text("side", said_box(b, " "))
+        let label = sheet.say("Drag the box around one whole character, person or thing", "Geser kotaknya mengelilingi satu karakter, orang, atau benda utuh")
+        sheet.put("area", "area", label, area)
+        sheet.button("cut", "Cut out", "Potong", true)
+        sheet.button("unpick", "Remove the box", "Hapus kotaknya", true)
+        return sheet.reply()
+    }
+    sheet.button("cut", "Cut out characters", "Potong karakter", true)
+    if has_people(ask) { sheet.button("people", "Cut out people", "Potong orang", true) }
+    sheet.hint("characters", "Anime characters and VTubers. For a person or a thing, draw a box.", "Karakter anime dan VTuber. Untuk orang atau benda, gambar kotak.")
+    sheet.button("pick", "Draw a box", "Gambar kotak", true)
+    sheet.reply()
+}
+
+/// Sends a message of this package, as a person's in the language of the page. Its answer may say what has to be made.
+priv fn sent(ask: std.json.DocNode, p: project.Project, fields: feature.Values) -> feature.Reply fails { animation.Stop } {
+    let all = fields.clone()
+    if animation.field_text(ask, "lang")? is .Some(lang) { all.text("lang", lang) }
+    for key in ["media", "tools"] { if ask.get(key) is .Some(told) { all.json(key, told.encode()) } }
+    let doc = std.json.Doc.parse(animation.as_person(all)) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
+    make(doc.root(), p) catch { why => if animation.is_same(why) { return feature.says(feature.Values.new()) } else { fail why } }
+}
+
+/// The clip with the box on it, as a step. `at` is where the playhead is: what is drawn fits the picture there.
+priv fn boxed(ask: std.json.DocNode, p: project.Project, s: project.Scene, old: project.Clip, b: Box, at: tempo.Time) -> feature.Reply fails { animation.Stop } {
+    let new = old.clone()
+    give_box(mut new, b, if old.content is .Video(_) { second_at(old, "at", at.to_seconds())? } else { 0.0 })
+    changed(ask, p, s, old, new, "Draw a box")?
+}
+
+priv fn changed(ask: std.json.DocNode, p: project.Project, s: project.Scene, old: project.Clip, new: project.Clip, label: str) -> feature.Reply fails { animation.Stop } {
+    let edits: Vec<project.Edit> = []
+    animation.add_changes(mut edits, s.id, old, new)
+    if edits.is_empty() { return feature.says(feature.Values.new()) }
+    animation.step(ask, p, label, move edits, feature.Values.new())?
+}
+
+priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let sheet = animation.sheet_of(ask)?
+    let key = animation.field_text(ask, "key")? ?? ""
+    let ids = clips_in(s, animation.picked(ask, s)?)
+    let at = animation.playhead(ask)?
+    if ids.is_empty() { fail sheet.nothing_picked() }
+    sheet.need_free(s, ids)?
+    if key == "away" {
+        let on = !ids.all({ id => if s.clip(id) is .Some(c) { is_away(c) } else { false } })
+        let v = animation.for_clips(s, ids)
+        v.flag("on", on)
+        if !on || ids.len() == 1 { return sent(ask, p, v)? }
+        let t = animation.turn_of(p)
+        for id in ids {
+            let one = animation.for_clips(s, [id.clone()])
+            t.take(sent(ask, t.now, one)?)?
+        }
+        return t.done("Cut out")
+    }
+    if ids.len() != 1 { fail sheet.stop("Select one clip for this.", "Pilih satu klip untuk ini.") }
+    let old = (s.clip(ids[0]) ?? fail sheet.nothing_picked()).to_owned()
+    let v = animation.for_clips(s, ids)
+    match key {
+        "cut" => {
+            v.json("look", digits(at.to_seconds()))
+            sent(ask, p, v)?
+        }
+        "people" => {
+            v.flag("people", true)
+            sent(ask, p, v)?
+        }
+        "under" => {
+            v.flag("keep", true)
+            sent(ask, p, v)?
+        }
+        "pick" => boxed(ask, p, s, old, box_on(old) ?? Box { left: 0.3, top: 0.2, width: 0.4, height: 0.6 }, at)?,
+        "unpick" => {
+            let new = old.clone()
+            forget(mut new)
+            changed(ask, p, s, old, new, "Remove the box")?
+        }
+        _ => .Unknown,
+    }
+}
+
+priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let sheet = animation.sheet_of(ask)?
+    if (animation.field_text(ask, "key")? ?? "") != "area" { return .Unknown }
+    let ids = clips_in(s, animation.picked(ask, s)?)
+    if ids.len() != 1 { fail sheet.nothing_picked() }
+    sheet.need_free(s, ids)?
+    let value = std.text.from_utf8_lossy(body)
+    let numbers: Vec<f64> = []
+    for word in std.text.split(value.replace(",", " "), " ") { if !word.trim().is_empty() { numbers.push(sheet.typed_number(word, 1.0)?) } }
+    let b = box_of(numbers) ?? fail sheet.stop("Draw a box around what should stay.", "Gambar kotak di sekeliling yang mau dipertahankan.")
+    let old = (s.clip(ids[0]) ?? fail sheet.nothing_picked()).to_owned()
+    boxed(ask, p, s, old, b, animation.playhead(ask)?)?
+}

@@ -72,6 +72,12 @@ The model for captions from speech runs with a library that `web/speech/get.mjs`
 | `transformers.min.js` 4.3.2 | [transformers.js](https://github.com/huggingface/transformers.js), by Hugging Face, not changed | Apache-2.0 | `web/speech/lib/transformers.LICENSE` |
 | `ort-wasm-simd-threaded.mjs` and `.wasm` 1.31.0-dev.20260914-8d85527a0 | [onnxruntime](https://github.com/microsoft/onnxruntime), not changed | MIT, Copyright (c) Microsoft Corporation | `app/onnxruntime-LICENSE.txt`, the one of its repository: its package has none |
 
+For the cutouts:
+
+| Part | From | Licence | Text of the licence |
+| --- | --- | --- | --- |
+| The two tables in `web/cutout/numbers.js`, and the order in which a followed thing is remembered (`web/cutout/follow.js`) | numbers out of the weights of [EdgeTAM](https://github.com/facebookresearch/EdgeTAM), as the page of its export gives them; the order as in the description of the model in [transformers](https://github.com/huggingface/transformers), written anew | Apache-2.0, Meta Platforms, Inc. and affiliates, and The HuggingFace Inc. team | https://www.apache.org/licenses/LICENSE-2.0 |
+
 ## Fetched when a person asks for it
 
 Nothing of this is in the repository or in a build. The server fetches it after a person has pressed the button that says how much it is and from where (`server/models.js`), at one commit, each file by its SHA-256.
@@ -80,6 +86,9 @@ Nothing of this is in the repository or in a build. The server fetches it after 
 | --- | --- | --- |
 | The speech model "small", 252 MB | [whisper-small_timestamped](https://huggingface.co/onnx-community/whisper-small_timestamped/tree/65caa70f294b46e1c33ff820aae6b16d048ab818) by onnx-community: the weights as ONNX, rounded to 8 bits | Apache-2.0, as the page of the original weights says. The page of the export names no licence, only the original |
 | The speech model "base", 80 MB | [whisper-base_timestamped](https://huggingface.co/onnx-community/whisper-base_timestamped/tree/608c49e61301901684bc36cac8f74b95ff6b5a8e) by onnx-community, made the same way | the same |
+| What runs the cutout models on the graphics card, 27 MB: `ort.webgpu.min.mjs`, `ort-wasm-simd-threaded.asyncify.mjs` and `.wasm` 1.31.0-dev.20260914-8d85527a0 | [onnxruntime-web](https://www.npmjs.com/package/onnxruntime-web/v/1.31.0-dev.20260914-8d85527a0) by Microsoft, from cdn.jsdelivr.net, not changed | MIT, Copyright (c) Microsoft Corporation: `app/onnxruntime-LICENSE.txt` |
+| The cutout model for drawn characters, 176 MB | [anime-seg](https://huggingface.co/skytnt/anime-seg/tree/493cb60893f47441b26ec4fb9a306bce9e342982) by SkyTNT, `isnetis.onnx` | Apache-2.0, as its page says |
+| The cutout model that follows what is in a box, 65 MB | [edgetam-video-onnx](https://huggingface.co/jax-image-tools/edgetam-video-onnx/tree/8ca3d3e4169938e65b552cdf14542fde25e8badb) by jax-image-tools: EdgeTAM by Meta as ONNX | Apache-2.0, as its page and that of the original say |
 
 The original weights of both ([small](https://huggingface.co/openai/whisper-small), [base](https://huggingface.co/openai/whisper-base), Apache-2.0) are from OpenAI, as their pages say, by Alec Radford, Jong Wook Kim, Tao Xu, Greg Brockman, Christine McLeavey and Ilya Sutskever ("Robust Speech Recognition via Large-Scale Weak Supervision", 2022). The code they were published with is MIT, "Copyright (c) 2022 OpenAI" ([its licence](https://github.com/openai/whisper/blob/main/LICENSE)); none of it is used here.
 

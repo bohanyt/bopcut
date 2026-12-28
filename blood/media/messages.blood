@@ -44,22 +44,31 @@ priv fn list_files(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let gone: Vec<str> = feature.texts(ask, "gone")? ?? []
     let lines: Vec<str> = []
     let lost: u64 = 0
+    let masks: u64 = 0
+    let idle: Vec<str> = []
     for f in b.files {
         let id = f.id.clone()
         let is_gone = gone.any({ g => g == id })
+        let users = users_of_file(p, f)
+        if !f.role.is_empty() {
+            masks += 1
+            if users.is_empty() { idle.push(f.id.clone()) }
+            if !is_gone || users.is_empty() { continue }
+        }
         if is_gone { lost += 1 }
-        lines.push(file_line(f, is_gone, users_of_file(p, f)))
+        lines.push(file_line(f, is_gone, users))
     }
     let unknown = lost_files(b, p)
     for x in unknown {
         lost += 1
-        let f = File { id: x.id.clone(), name: x.name.clone(), path: "", kind: x.kind.clone(), copied: false, duration: x.long, width: .None, height: .None, fps: .None, audio: .None, bytes: .None, words: .None, heard: [], link: .None, link_from: .None, link_to: .None, origin: .None, credit: .None, light: .None, font: .None }
+        let f = File { id: x.id.clone(), name: x.name.clone(), path: "", kind: x.kind.clone(), copied: false, duration: x.long, width: .None, height: .None, fps: .None, audio: .None, bytes: .None, words: .None, heard: [], link: .None, link_from: .None, link_to: .None, origin: .None, credit: .None, light: .None, font: .None, role: x.role.clone() }
         lines.push(file_line(f, true, x.users.clone()))
     }
     if !unknown.is_empty() { lines.push("The project came without its files. Bring each one back under its id with media.found, and its \"path\" when it is not found by its name.") }
     let v = feature.Values.new()
-    v.count("files", b.files.len())
+    v.count("files", b.files.len() - masks)
     if lost > 0 { v.count("missing", lost) }
+    if !idle.is_empty() { lines.push("Masks of cutouts that no clip has any more: ${some_of(idle)}. media.remove takes one away.") }
     let text = if lines.is_empty() { "The project has no files yet. Add one with media.add and its \"path\"." } else { std.text.join(lines, "\n") }
     let more = to_bring_in(ask)?
     .Says { values: v.done(), text: if more.is_empty() { text } else { "${text}\n${more}" } }
@@ -179,6 +188,8 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
     } else {
         id = free_id(b, name)
     }
+    let role = feature.text(ask, "for")? ?? ""
+    if !role.is_empty() && role != "mask" { return feature.refuses("\"for\" is only \"mask\", for the mask of a cutout. Leave it out for every other file.") }
     let copied = feature.flag(ask, "copied")? ?? false
     let width = feature.number(ask, "width")?
     let height = feature.number(ask, "height")?
@@ -198,7 +209,7 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
     let link_to = feature.number(ask, "linkTo")?
     let origin = feature.text(ask, "origin")?
     let light: Option<Light> = if feature.number(ask, "light")? is .Some(full) { .Some(Light { height: full, stopped: false }) } else { .None }
-    b.files.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words: .None, heard: [], link, link_from, link_to, origin, credit: credit_in(ask), light, font })
+    b.files.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words: .None, heard: [], link, link_from, link_to, origin, credit: credit_in(ask), light, font, role })
     keeps(b, mut v)
 }
 
@@ -411,7 +422,7 @@ priv fn came_back(ask: std.json.DocNode, p: project.Project, move b: Bin, x: Los
     let v = feature.Values.new()
     v.text("media", x.id)
     v.text("name", name)
-    b.files.push(File { id: x.id.clone(), name, path, kind, copied, duration, width, height, fps, audio, bytes, words: .None, heard: [], link: .None, link_from: .None, link_to: .None, origin: .None, credit: .None, light: .None, font: .None })
+    b.files.push(File { id: x.id.clone(), name, path, kind, copied, duration, width, height, fps, audio, bytes, words: .None, heard: [], link: .None, link_from: .None, link_to: .None, origin: .None, credit: .None, light: .None, font: .None, role: x.role.clone() })
     keeps(b, mut v)
 }
 

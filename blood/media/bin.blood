@@ -29,6 +29,9 @@ priv struct File {
     credit: Option<Credit>
     /// What is there is a small copy, and the size is that of the full one, which takes its place.
     light: Option<Light>
+    /// What a file is for that no clip plays: "mask", which says what stays of a clip that is cut out. It is no material
+    /// of the person, so the list leaves it out.
+    role: str = ""
     /// What a font says of itself.
     font: Option<Face>
 }
@@ -91,7 +94,7 @@ priv fn read_file(n: std.json.DocNode, mut out: Vec<File>) {
     let link_from = number_in(n, "linkFrom")
     let link_to = number_in(n, "linkTo")
     let origin = text_in(n, "origin")
-    out.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words, heard, link, link_from, link_to, origin, credit: credit_in(n), light: light_in(n), font: face_in(n) })
+    out.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words, heard, link, link_from, link_to, origin, credit: credit_in(n), light: light_in(n), font: face_in(n), role: text_in(n, "for") ?? "" })
 }
 
 priv fn light_in(n: std.json.DocNode) -> Option<Light> {
@@ -178,6 +181,7 @@ priv fn file_json(f: File) -> str {
     if f.origin is .Some(from) { v.text("origin", from) }
     if f.credit is .Some(c) { v.json("credit", credit_json(c)) }
     if f.light is .Some(l) { v.json("light", light_json(l)) }
+    if !f.role.is_empty() { v.text("for", f.role) }
     if f.font is .Some(face) { face_values(face, mut v) }
     v.done()
 }
@@ -210,16 +214,16 @@ priv fn file_in_settings(c: project.Clip) -> Option<str> {
     if id.is_empty() { .None } else { .Some(id.clone()) }
 }
 
-/// Whether a clip needs a file: it plays it, or has it in its settings or in those of an effect.
+/// Whether a clip needs a file: it plays it, is cut out with it, or has it in its settings or in those of an effect.
 priv fn needs_file(c: project.Clip, id: str) -> bool {
     if c.media() == .Some(id) || (c.params.text("mediaId") ?? "") == id { return true }
     for e in c.effects { if (e.params.text("mediaId") ?? "") == id { return true } }
-    false
+    picture.masks_kept(c).any({ x => x.media == id })
 }
 
 /// A file that clips play and the bin does not know: the project came without its bin, as an old one does.
 /// `name` is the one of the first clip that plays it, `long` how long that clip says the file is.
-priv struct Lost { id: str, name: str, kind: str, long: Option<f64>, users: Vec<str> }
+priv struct Lost { id: str, name: str, kind: str, long: Option<f64>, users: Vec<str>, role: str = "" }
 
 priv fn lost_files(b: Bin, p: project.Project) -> Vec<Lost> {
     let out: Vec<Lost> = []
@@ -232,6 +236,15 @@ priv fn lost_files(b: Bin, p: project.Project) -> Vec<Lost> {
                         let id = if e.kind == "lut" { e.params.text("mediaId") ?? "" } else { "" }
                         if id.is_empty() || place_of(b, id).is_some() { continue }
                         if out.find_index({ x => x.id == id }) is .Some(i) { out[i].users.push(c.id.clone()) } else { out.push(Lost { id: id.clone(), name: "colors of ${c.name}", kind: "lut", long: .None, users: [c.id.clone()] }) }
+                    }
+                    for x in picture.masks_kept(c) {
+                        if place_of(b, x.media).is_some() { continue }
+                        if out.find_index({ y => y.id == x.media }) is .Some(i) {
+                            if !out[i].users.contains(c.id) { out[i].users.push(c.id.clone()) }
+                            continue
+                        }
+                        let is_still = x.to == x.from
+                        out.push(Lost { id: x.media.clone(), name: "mask of ${c.name}", kind: if is_still { "image" } else { "video" }, long: if is_still { .None } else { .Some(x.to - x.from) }, users: [c.id.clone()], role: "mask" })
                     }
                     let own = file_in_settings(c)
                     let from_settings = own.is_some()

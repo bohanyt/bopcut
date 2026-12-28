@@ -8,7 +8,7 @@ import { createServer, request } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
 import { modelsHandler } from "../models-http.js";
-import { Models, SPEECH } from "../models.js";
+import { CUTOUT, Models, SPEECH } from "../models.js";
 import { tempRoot } from "./setup.mjs";
 
 const sum = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -200,11 +200,28 @@ test("the pages: how far it is, its files when all is here, and nobody else", as
 	assert.equal((await ask("GET", "/elsewhere")).status, 418);
 });
 
-test("what the editor offers has the address of one commit, a length and a sum for each file, or no address yet", () => {
-	for (const [id, { from, files }] of Object.entries(SPEECH)) {
+test("what the editor offers has the address of one commit or one published version, a length and a sum for each file, or no address yet", () => {
+	for (const [id, { from, files }] of [...Object.entries(SPEECH), ...Object.entries(CUTOUT)]) {
 		if (from === null) continue;
-		assert.match(from, /^https:\/\/.+\/[0-9a-f]{40}\/$/, id);
+		assert.match(from, /^https:\/\/.+(\/[0-9a-f]{40}\/|@[\w.-]+\/dist\/)$/, id);
 		assert.ok(files.length > 0, id);
 		for (const { name, bytes, sha256 } of files) assert.ok(/^([\w.-]+\/)?[\w.-]+$/.test(name) && bytes > 0 && /^[0-9a-f]{64}$/.test(sha256), `${id} ${name}`);
 	}
+});
+
+test("the models of the cutouts are a list of their own, in a folder of their own, and say what they are", async (t) => {
+	const root = await tempRoot(t);
+	const handle = modelsHandler({ root });
+	t.after(() => handle.close());
+	const site = createServer(async (request, response) => (await handle(request, response)) || response.writeHead(418).end()).listen(0, "127.0.0.1");
+	t.after(() => site.close());
+	await new Promise((done) => site.on("listening", done));
+	const at = `http://127.0.0.1:${site.address().port}/models`;
+	const known = async (kind) => (await (await fetch(`${at}/${kind}`)).json()).models.map(({ id, bytes, ready }) => [id, bytes, ready]);
+	assert.deepEqual(await known("cutout"), [["library", 26981377, false], ["characters", 176069933, false], ["follow", 65234304, false]]);
+	assert.deepEqual((await known("speech")).map(([id]) => id), ["small", "base"]);
+	const refused = await fetch(`${at}/cutout/other`, { method: "POST", body: "{}" });
+	assert.equal(refused.status, 404);
+	assert.match((await refused.json()).why, /^There is no cutout model "other"/);
+	assert.match(new Models({ root, kind: "cutout" }).folder, /cutout$/);
 });

@@ -64,7 +64,7 @@ test("a timeline for another program gets where its files lie, and is written be
 	const agents = new Agents({ rooms, makeHost: writer, idleAfter: 0, outside, files: new Files({ root, outside, folders: [footage] }) });
 	agents.wants.add("handover", "write: paths");
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	const ask = async (...ops) => {

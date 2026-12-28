@@ -13,6 +13,7 @@
 //            in "clip" plays
 //   file     what is in the 3D model file that "media" names or the clip in "clip" shows, as
 //            {"parts":["Head"],"animations":[{"name","seconds"}],"height"} (model-file.js)
+//   models   the same of every 3D model file of the project, by its id: {"hero":{"parts",…}}
 //   words    the words of that file, as [{"text","start","end"}] in seconds of the file. A message
 //            that names a clip in "voice" gets the words of what that clip plays; a 3D model has none.
 //            For a compound clip in "clip" a message of text gets those of the files that sound
@@ -44,6 +45,7 @@
 //   loud     how loud the files are that "media", "clip" or "clips" name, or all that sound in the scene for moments.tighten:
 //            {"take-1":{"step":0.5,"levels":[-41,-38],"quiet":[[12.3,14.1]]}} (hear.js, web/sound/loud.js). It is measured
 //            when it is asked for the first time, but for "press" and "typed", which get what is known
+//   tools    what the person installed beside the editor, as {"cutout":true} for a program that finds people (matte-http.js)
 //   chat     how much was written in the chat of the stream beside the files that "media", "clip" or "clips" name, for
 //            those that were fetched from a link and have one: {"day":{"step":5,"counts":[2,14],"people":[2,9],
 //            "said":[[5,"wow",6]]}}, by the seconds of the file (chat.js). People write some seconds after they saw it
@@ -61,7 +63,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "chat", "paths", "fonts", "templates"];
+export const THINGS = ["now", "kept", "library", "facts", "file", "models", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look", "loud", "tools", "chat", "paths", "fonts", "templates"];
 
 /** The lines of one file, as `[[message, things]]`. */
 export function wantsOf(text, where = "wants.txt") {

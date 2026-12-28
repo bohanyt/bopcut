@@ -1,0 +1,81 @@
+/// Which picture of a mask belongs to which picture of a clip.
+namespace picture
+
+priv const ALIKE: f64 = 0.0005
+
+/// Ten seconds of the recording "rec" from its second 5 on, cut out from second 4 to 16 of it.
+priv fn cut_out() -> project.Clip {
+    let c = project.Clip { id: "c", content: .Video("rec"), duration: tempo.Time.seconds(10.0), trim_start: tempo.Time.seconds(5.0), trim_end: tempo.Time.seconds(5.0), source_duration: .Some(tempo.Time.seconds(20.0)) }
+    c.params.set("cutout.media", .Text("rec"))
+    c.params.set("cutout.masks", .Text("m1 4 10;m2 9.5 16"))
+    c
+}
+
+/// The mask and its second at the second `at` of the clip, or "whole".
+priv fn mask_at(c: project.Clip, at: f64) -> (str, f64) {
+    let .Some(p) = cutout_at(c, c, at * TICKS) else { return ("whole", 0.0) }
+    (p.text("mask") ?? "", p.number("time") ?? -1.0)
+}
+
+priv fn is_mask(got: (str, f64), media: str, second: f64) -> bool { got.0 == media && std.f64.abs(got.1 - second) < ALIKE }
+
+test "masks are read as they are written, and what can't be read is left out" {
+    let parts: Vec<MaskPart> = [MaskPart { media: "m1", from: 0.0, to: 4.5 }, MaskPart { media: "m2", from: 4.5, to: 9.0 }]
+    assert mask_text(parts) == "m1 0 4.5;m2 4.5 9" && mask_parts(mask_text(parts)) == parts
+    let still: Vec<MaskPart> = [MaskPart { media: "p", from: 0.0, to: 0.0 }]
+    assert mask_text(still) == "p" && mask_parts("p") == still
+    assert mask_parts("") .is_empty() && mask_parts("m1 4 2;m2 x 3;m3 1; ;m4 0 1 2").is_empty()
+}
+
+test "the second of the mask is the clip's own less where the mask begins, and of two the later counts" {
+    let c = cut_out()
+    assert is_mask(mask_at(c, 0.0), "m1", 1.0) && is_mask(mask_at(c, 4.0), "m1", 5.0)
+    assert is_mask(mask_at(c, 4.5), "m2", 0.0) && is_mask(mask_at(c, 9.0), "m2", 4.5)
+}
+
+test "twice as fast the mask runs twice as fast, and backwards it runs backwards" {
+    let c = cut_out()
+    c.duration = tempo.Time.seconds(5.0)
+    c.retime = .Some(project.Retime { rate: 2.0 })
+    assert is_mask(mask_at(c, 1.0), "m1", 3.0) && is_mask(mask_at(c, 4.0), "m2", 3.5)
+    // The first picture of a clip that plays backwards is the last one of its part.
+    let back = cut_out()
+    back.params.set("place.back", .Number(20.0 * TICKS))
+    let first = mask_at(back, 0.0)
+    let later = mask_at(back, 6.0)
+    assert first.0 == "m2" && first.1 < 5.5 && first.1 > 5.45
+    assert later.0 == "m1" && std.f64.abs(first.1 + 5.5 - later.1 - 6.0) < ALIKE
+}
+
+test "each picture of 23.976 a second finds the mask of its own second, up to the last" {
+    let c = cut_out()
+    c.trim_start = tempo.Time.seconds(0.0)
+    c.params.set("cutout.masks", .Text("m1 0 20"))
+    let step = 1001.0 / 24000.0
+    let worst = 0.0
+    for i in 0..239 {
+        let got = mask_at(c, i.to_f64() * step)
+        worst = std.f64.max(worst, std.f64.abs(got.1 - i.to_f64() * step))
+    }
+    assert worst < 0.00001
+}
+
+test "a little past a mask its nearest picture stays, and further the clip is whole" {
+    let c = cut_out()
+    c.params.set("cutout.masks", .Text("m1 6 8"))
+    assert is_mask(mask_at(c, 0.8), "m1", 0.0) && is_mask(mask_at(c, 3.2), "m1", 2.0)
+    assert mask_at(c, 0.7).0 == "whole" && mask_at(c, 3.3).0 == "whole"
+}
+
+test "switched off, or with another file, the clip is whole; a picture has a mask without a second" {
+    let c = cut_out()
+    c.params.set("cutout.off", .Flag(true))
+    assert mask_at(c, 1.0).0 == "whole" && masks_kept(c).len() == 2
+    let other = cut_out()
+    other.content = .Video("another")
+    assert mask_at(other, 1.0).0 == "whole" && masks_kept(other).is_empty()
+    let photo = project.Clip { id: "p", content: .Image("pic"), duration: tempo.Time.seconds(3.0) }
+    photo.params.set("cutout.media", .Text("pic"))
+    photo.params.set("cutout.masks", .Text("pm"))
+    assert cutout_at(photo, photo, 0.0) is .Some(p) && p.text("mask") == .Some("pm") && p.number("time").is_none()
+}

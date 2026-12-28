@@ -1,8 +1,8 @@
 // The models an engine in the page runs: fetched once, for every browser of this computer, and kept
 // beside the projects. The page never names an address: what there is to fetch, how long it is and
-// its SHA-256 stand in `SPEECH` below.
+// its SHA-256 stand in `SPEECH` and `CUTOUT` below.
 //
-// On the disk a file is <root>/.models/speech/<sha256>/NAME, without the folder it has at the site.
+// On the disk a file is <root>/.models/KIND/<sha256>/NAME, KIND "speech" or "cutout", without the folder it has at the site.
 // While it comes in it is NAME.part, with NAME.tag beside it, by which the site knows whether it still
 // has the same file. A download that breaks off goes on where it stopped, also after the server was
 // started again, and a file gets its name only when its sum is right.
@@ -49,6 +49,38 @@ export const SPEECH = {
 	},
 };
 
+/**
+ * The models of the cutouts: `characters` knows where a drawn character is in a picture, `follow` goes after one thing
+ * that was picked with a box. The same form as above. `library` runs both on the graphics card: 27 MB that nobody has to
+ * fetch with the editor, and code of the page like that in `web/`, so its sums count as much as ours.
+ */
+export const CUTOUT = {
+	library: {
+		from: "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.0-dev.20260914-8d85527a0/dist/",
+		files: [
+			{ name: "ort.webgpu.min.mjs", bytes: 66543, sha256: "5dd65363be87d182ce0617665489cab4b78359cea9f04d813b2a423c9be651a1" },
+			{ name: "ort-wasm-simd-threaded.asyncify.mjs", bytes: 53057, sha256: "0966b6105cd936744498aa60df7a22cbd47af3374dbc64a9ab561c08a71e3611" },
+			{ name: "ort-wasm-simd-threaded.asyncify.wasm", bytes: 26861777, sha256: "49871f5a4409519797e127440868a6d1923339d9185907f301a5b2a1d90af082" },
+		],
+	},
+	characters: {
+		from: "https://huggingface.co/skytnt/anime-seg/resolve/493cb60893f47441b26ec4fb9a306bce9e342982/",
+		files: [{ name: "isnetis.onnx", bytes: 176069933, sha256: "f15622d853e8260172812b657053460e20806f04b9e05147d49af7bed31a6e99" }],
+	},
+	follow: {
+		from: "https://huggingface.co/jax-image-tools/edgetam-video-onnx/resolve/8ca3d3e4169938e65b552cdf14542fde25e8badb/",
+		files: [
+			{ name: "vision_encoder.onnx", bytes: 19826101, sha256: "57fe1a2b3d500813fe4987c4209b856920f187ab0b7723d81586b607ea2cffc1" },
+			{ name: "mask_decoder.onnx", bytes: 17800677, sha256: "ee24ee1cae6ecc71889912c1893e08b09f645bb63875108ccd180f7218a3647d" },
+			{ name: "memory_attention.onnx", bytes: 20914958, sha256: "6477d775639905945949508c08a2c652d01e5933c0eb00a02225ae5f6aa1602c" },
+			{ name: "memory_encoder.onnx", bytes: 6692568, sha256: "035b30f8fb1f7c99211ada6eb9d72f0819de819ef94310b14e8147dc97f120ec" },
+		],
+	},
+};
+
+/** What a kind of model is called in a sentence. */
+const CALLED = { speech: "speech model", cutout: "cutout model" };
+
 /** So much stays free on the disk. */
 const SPARE = 500e6;
 /** A connection on which nothing comes for so long is broken. */
@@ -61,9 +93,10 @@ const sizeOf = async (path) => (await stat(path).catch(() => null))?.size ?? 0;
 export class Models {
 	#running = new Map();
 
-	/** `lookup` and `anywhere` are for the checks: an address of this computer is refused otherwise. */
-	constructor({ root, models = SPEECH, lookup, anywhere = false, pause = 1000, room = statfs }) {
-		this.folder = join(root, ".models", "speech");
+	/** `kind` is "speech" or "cutout". `lookup` and `anywhere` are for the checks: an address of this computer is refused otherwise. */
+	constructor({ root, kind = "speech", models = kind === "cutout" ? CUTOUT : SPEECH, lookup, anywhere = false, pause = 1000, room = statfs }) {
+		this.folder = join(root, ".models", kind);
+		this.called = CALLED[kind];
 		this.models = models;
 		this.net = { lookup, anywhere };
 		this.pause = pause;
@@ -72,7 +105,7 @@ export class Models {
 
 	#model(id) {
 		const model = Object.hasOwn(this.models, id) ? this.models[id] : null;
-		if (!model) throw new Refusal("gone", `There is no speech model "${id}". There are ${Object.keys(this.models).join(" and ")}.`);
+		if (!model) throw new Refusal("gone", `There is no ${this.called} "${id}". There are ${Object.keys(this.models).join(" and ")}.`);
 		return model;
 	}
 
@@ -108,10 +141,10 @@ export class Models {
 		const now = await this.state(id);
 		// Between the look above and here another caller may have begun.
 		if (now.ready || this.#running.has(id)) return this.state(id);
-		if (!model.from) throw new Refusal("call", "This speech model can't be fetched yet.");
+		if (!model.from) throw new Refusal("call", `This ${this.called} can't be fetched yet.`);
 		const lacks = now.bytes - now.here;
 		const { bavail, bsize } = await this.room(this.folder.replace(/[\\/]\.models.*$/, ""));
-		if (bavail * bsize < lacks + SPARE) throw new Refusal("full", `There is too little room on the disk: the speech model needs ${Math.ceil((lacks + SPARE) / 1e6)} MB.`);
+		if (bavail * bsize < lacks + SPARE) throw new Refusal("full", `There is too little room on the disk: the ${this.called} needs ${Math.ceil((lacks + SPARE) / 1e6)} MB.`);
 		if (!this.#running.has(id)) this.#begin(id, model, now);
 		return this.state(id);
 	}
@@ -188,7 +221,7 @@ export class Models {
 					count(-(await sizeOf(part)));
 					await rm(part, { force: true });
 					wrong += 1;
-					if (wrong > 1) throw new Refusal("call", `${file.name} of the speech model came damaged twice. Try again later.`);
+					if (wrong > 1) throw new Refusal("call", `${file.name} of the ${this.called} came damaged twice. Try again later.`);
 					continue;
 				}
 				why = Error("the connection ended early");
@@ -198,7 +231,7 @@ export class Models {
 				why = error;
 			}
 			broken = (await sizeOf(part)) > before ? 0 : broken + 1;
-			if (broken >= TRIES) throw new Refusal("away", `The speech model can't be fetched: ${why.code === "ENOTFOUND" || why.code === "EAI_AGAIN" ? "there is no internet" : why.message}. What came is kept.`);
+			if (broken >= TRIES) throw new Refusal("away", `The ${this.called} can't be fetched: ${why.code === "ENOTFOUND" || why.code === "EAI_AGAIN" ? "there is no internet" : why.message}. What came is kept.`);
 			await wait(this.pause * 2 ** broken, undefined, { signal });
 		}
 	}
@@ -261,10 +294,10 @@ export class Models {
 			if (status === 200 || status === 206) return answer;
 			answer.destroy();
 			// What will be the same the next time is told at once.
-			if (status >= 400 && status < 500 && ![408, 416, 425, 429].includes(status)) throw new Refusal("gone", `The speech model is not where it was: ${url.hostname} answered ${status}.`);
+			if (status >= 400 && status < 500 && ![408, 416, 425, 429].includes(status)) throw new Refusal("gone", `The ${this.called} is not where it was: ${url.hostname} answered ${status}.`);
 			throw Error(`${url.hostname} answered ${status}`);
 		}
-		throw new Refusal("call", "The address of the speech model leads nowhere.");
+		throw new Refusal("call", `The address of the ${this.called} leads nowhere.`);
 	}
 }
 

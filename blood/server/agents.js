@@ -37,6 +37,7 @@ import { clicksOf, coveredIn, loudOf } from "./hear.js";
 import { heicPicture } from "./heic.js";
 import { lookAt, wantedIn } from "./look.js";
 import { modelOf } from "./model-file.js";
+import { ownCutout } from "./matte-http.js";
 import { needsOf } from "./needs.js";
 import { Outside } from "./outside.js";
 import { People } from "./people.js";
@@ -68,6 +69,9 @@ const NOTES = Symbol("notes");
 /** The shorter side of a copy that comes first, in points: it is there in seconds. */
 const LIGHT = 360;
 /** What a message may need that is worked out by listening (hear.js). */
+/** What a call hears that comes while the program ends, and so many milliseconds it waits for what is half done. */
+const ENDING = "The editor is closing: nothing was done. Start it, then send this again.";
+const ENDS_WITHIN = 5000;
 const HEARS = new Set(["typing", "covered", "loud", "picture", "colors", ...MEASURES]);
 /** Messages of a page for each press of a key: nothing is measured for them. */
 const ONLY_KNOWN = new Set(["moments.press", "moments.typed"]);
@@ -224,6 +228,7 @@ export class Agents {
 		measure = rowsOf,
 		covered = coveredIn,
 		needs = (got, asked, how) => needsOf(got, { ...asked, core: reel }, how),
+		tools = { cutout: ownCutout().length > 0 },
 	}) {
 		this.rooms = rooms;
 		this.makeHost = makeHost;
@@ -255,6 +260,7 @@ export class Agents {
 		// `needs(got, { text, message, files }, { signal })` (needs.js): `{ fields, notes }`. `reel` is the path of
 		// the module that tells what a scene shows at a moment.
 		this.needs = needs;
+		this.tools = tools;
 		// Listening (hear.js): how loud a file is, and which sounds of a scene are lost under others.
 		this.reel = reel;
 		this.loud = loud;
@@ -270,15 +276,9 @@ export class Agents {
 		}
 	}
 
-	/** Before the end: has what people did in the open projects learnt from. It takes `within` milliseconds at most. */
-	async finish(within = 3000) {
-		if (!this.people.projects.length) return;
-		let timer;
-		const late = new Promise((done) => {
-			timer = setTimeout(done, within);
-		});
-		await Promise.race([Promise.allSettled(this.people.projects.map((project) => this.#learn(project))), late]);
-		clearTimeout(timer);
+	/** Before the end: has what people did in the open projects learnt from. It takes `longest` milliseconds at most. */
+	async finish(longest = 3000) {
+		if (this.people.projects.length) await within(Promise.allSettled(this.people.projects.map((project) => this.#learn(project))), longest);
 	}
 
 	/** Has what people did in a project learnt from, at a seat that is there only for that. */
@@ -340,10 +340,10 @@ export class Agents {
 
 	/**
 	 * A file a page sent lies in the project's folder as `part`: it gets a name there and comes into the
-	 * bin. `known` is what the page knows of it, for a computer without ffprobe. Answers what `media.add`
+	 * bin. `known` is what the page knows of it, for a computer without ffprobe, `role` what it is for, as `media.add` takes it. Answers what `media.add`
 	 * does, `{ ok, got }` or `{ ok: false, why }`; then the file is gone again.
 	 */
-	async received(project, part, name, known = {}, who = "page") {
+	async received(project, part, name, known = {}, role = "", who = "page") {
 		let path = null;
 		try {
 			path = await this.#at(project, who, async ({ seat }) => {
@@ -361,7 +361,7 @@ export class Agents {
 			const { unread } = await this.files.facts(path);
 			let result;
 			do {
-				const answer = await this.tool("do", { project, ops: [{ ...(unread && known), do: "media.add", path, name }] }, who);
+				const answer = await this.tool("do", { project, ops: [{ ...(unread && known), ...(role && { for: role }), do: "media.add", path, name }] }, who);
 				result = answer.results?.[0] ?? answer;
 				// What is made of it is not done yet: it is waited for, as the file goes when nothing plays it.
 			} while (result.fetching);
@@ -418,11 +418,29 @@ export class Agents {
 	}
 
 	/** Lets every agent go, and ends what is being fetched. */
+	/**
+	 * Ends: nothing new begins, what is fetched or worked out is stopped, and what is just being put into a project is
+	 * waited for. After this nothing of an agent is written any more, and the rooms can close.
+	 */
 	close() {
+		this.#ending ??= this.#end();
+		return this.#ending;
+	}
+
+	async #end() {
+		this.#isEnding = true;
+		clearInterval(this.#sweep);
+		const running = [...this.#jobs.values()].filter(({ over }) => !over);
+		for (const { end } of running) end.abort();
 		this.links.close();
 		this.sounds.close();
-		this.small.close();
-		clearInterval(this.#sweep);
+		const ends = [this.small.close(), ...running.map(({ done }) => done)];
+		for (const [key, place] of [...this.#places]) {
+			if (place.busy) ends.push(place.queue);
+			else this.#drop(key);
+		}
+		// One that hears of no end does not keep the program.
+		await within(Promise.allSettled(ends), ENDS_WITHIN);
 		for (const key of [...this.#places.keys()]) this.#drop(key);
 		for (const { path, timer } of this.#leaving.values()) {
 			clearTimeout(timer);
@@ -430,6 +448,9 @@ export class Agents {
 		}
 		this.#leaving.clear();
 	}
+
+	#isEnding = false;
+	#ending = null;
 
 	// Which project
 
@@ -486,7 +507,10 @@ export class Agents {
 
 	/** Deletes a project: only the person asks for that. What is being fetched for it stops. */
 	async remove(project) {
-		for (const [key, job] of this.#jobs) if (key.startsWith(`fetch ${project} `) || key.startsWith(`full ${project} `)) job.end.abort();
+		const running = [...this.#jobs].filter(([key, { over }]) => !over && (key.startsWith(`fetch ${project} `) || key.startsWith(`full ${project} `))).map(([, job]) => job);
+		for (const { end } of running) end.abort();
+		// What has just arrived would be put into a folder that is gone.
+		await within(Promise.all(running.map(({ done }) => done)), ENDS_WITHIN);
 		await this.rooms.remove(project);
 		for (const key of [...this.#places.keys()]) if (key.startsWith(`${project}\n`)) this.#drop(key);
 	}
@@ -498,6 +522,7 @@ export class Agents {
 
 	/** Runs `work(place)` at the seat of `who` at the project `id`, after what `who` asked before. */
 	async #at(id, who, work) {
+		if (this.#isEnding) throw new Refusal("again", ENDING);
 		const key = `${id}\n${who}`;
 		let place = this.#places.get(key);
 		if (place?.seat.stopped) {
@@ -825,6 +850,11 @@ export class Agents {
 	async #workedOut(project, name, message, got, text, until, round = 1) {
 		const lacks = [got.needs].flat();
 		if (lacks.every((one) => HEARS.has(one))) return { fields: await this.#heard(project, got, lacks, text, until), notes: [] };
+		if (lacks.includes("mask")) {
+			// Minutes of work on a graphics card, and models that a person agrees to fetch: that is for a page.
+			this.rooms.tell?.(project, { e: "asks", got });
+			throw new Refusal("call", `Not done yet: a person looks at one picture of "${got.clip}" in the open editor and presses "Cut out". Ask them to, and go on with the rest. Sent again later, this says "Nothing changes" when it is done.`);
+		}
 		if (!this.needs) throw new Refusal("call", `This needs ${[got.needs].flat().join(" and ")}, which can't be worked out here.`);
 		if (round > 3) throw new Refusal("call", "This asks for more each time it is worked out.");
 		const files = await this.#there(project);
@@ -1272,6 +1302,7 @@ export class Agents {
 		let job = this.#jobs.get(key);
 		// One that was stopped and is still ending is not what is asked for now.
 		if (!job || job.end.signal.aborted) {
+			if (this.#isEnding) throw new Refusal("again", ENDING);
 			job = { end: new AbortController(), far: {}, over: null };
 			this.#jobs.set(key, job);
 			const told = (far) => Object.assign(job.far, far);
@@ -1514,6 +1545,7 @@ export class Agents {
 		}
 		if (outside.places) filled.places = outside.places;
 		if (things.has("now")) filled.now = this.now();
+		if (things.has("tools")) own.tools = this.tools;
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
 		if (things.has("templates")) {
@@ -1524,7 +1556,7 @@ export class Agents {
 			if (file && typeof file === "object" && !Array.isArray(file)) own.template_file = file;
 			if (!wanted) own.templates = this.outside.templates();
 		}
-		const needsBin = ["before", "gone", "facts", "file", "files", "fonts", "heard", "media", "opened", "spoken", "words"].some((thing) => things.has(thing));
+		const needsBin = ["before", "gone", "facts", "file", "files", "fonts", "heard", "media", "models", "opened", "spoken", "words"].some((thing) => things.has(thing));
 		const bin = needsBin ? (this.outside.kept(project, "media") ?? {}) : {};
 		if (things.has("versions")) filled.versions = this.versions.list(project);
 		let body;
@@ -1579,6 +1611,13 @@ export class Agents {
 			const families = new Map();
 			for (const { kind, family } of bin.files ?? []) if (kind === "font" && family && !families.has(family.toLowerCase())) families.set(family.toLowerCase(), family);
 			filled.fonts = [...families.values()];
+		}
+		if (things.has("models")) {
+			filled.models = {};
+			for (const { id, kind, path } of bin.files ?? []) {
+				const inside = kind === "model" && typeof path === "string" ? modelOf(path) : null;
+				if (inside) filled.models[id] = inside;
+			}
 		}
 		if (things.has("files")) filled.files = (bin.files ?? []).filter((one) => one.width > 0 && one.height > 0).map(({ id, width, height }) => ({ id, width, height }));
 		const lacks = things.has("words") && sent.words === undefined;

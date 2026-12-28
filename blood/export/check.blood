@@ -36,6 +36,7 @@ priv fn check(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     }
     let all: Vec<Finding> = []
     find_media(look, mut all)
+    find_cutouts(look, mut all)
     let timed: Vec<Finding> = []
     find_ends(s, look, mut timed)
     find_gaps(s, look, mut timed)
@@ -131,6 +132,17 @@ priv fn find_media(look: Look, mut out: Vec<Finding>) {
             }
             out.push(Finding { kind: if missing { "offline" } else { "light" }, from: at.0, to: at.1, clip: at.2.clone(), say })
         }
+    }
+}
+
+/// Clips that show their background though it is cut away: a mask is gone, or a part has none.
+priv fn find_cutouts(look: Look, mut out: Vec<Finding>) {
+    for x in look.shown {
+        let is_gone = x.masks.any({ id => look.facts.any({ f => f.is_missing && f.id == id }) })
+        if !is_gone && !x.is_partly_cut { continue }
+        let again = if x.clip == x.outer { "{\"do\":\"cutout.make\",\"clip\":\"${x.clip}\"}" } else { "cutout.make for \"${x.clip}\" in its own scene" }
+        let say = if is_gone { "The mask of the cutout \"${x.clip}\" at ${sec(x.from)} s is missing, so its background shows. Send ${again} for a new one." } else { "A part of \"${x.clip}\" at ${sec(x.from)} s has its background still. Send ${again}, or trim the clip." }
+        out.push(Finding { kind: if is_gone { "mask-missing" } else { "cutout-part" }, from: x.from, to: x.to, clip: x.outer.clone(), say })
     }
 }
 

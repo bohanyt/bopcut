@@ -150,6 +150,10 @@ fn feathered(d: f32, width: f32) -> f32 { return 1 - smoothstep(-0.5 * width, 0.
 	let block = floor((in.uv - 0.5) / P.v[0].xy) + P.v[0].zw / 2;
 	return textureSampleLevel(A, exact, (block + 0.5) / P.v[0].zw, 0);
 }
+/// A is the picture, B what is kept of it: white stays, black goes.
+@fragment fn cutout(in: Corner) -> @location(0) vec4f {
+	return textureSampleLevel(A, soft, in.uv, 0) * luma(textureSampleLevel(B, soft, in.uv, 0).rgb);
+}
 /// A box is filled from what lies around it. v0: the box, v1: where its left, right, top and bottom are read, both as
 /// shares of the picture; v2.xy: the size of the picture in pixels.
 @fragment fn erase_around(in: Corner) -> @location(0) vec4f {

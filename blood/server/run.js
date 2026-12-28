@@ -43,6 +43,7 @@ import { projectsHandler } from "./projects-http.js";
 import { soundsHandler } from "./sounds-http.js";
 import { startRooms } from "./server.js";
 import { versionsHandler } from "./versions-http.js";
+import { matteHandler } from "./matte-http.js";
 import { voiceHandler } from "./voice-http.js";
 
 const USAGE = `node server/run.js --root FOLDER --wasm core.wasm [--port 3127] [--folder FOOTAGE]... [--with MODULE]...
@@ -106,7 +107,7 @@ if (asked.help !== undefined || asked._[0] === "help") {
 	const open = asked.url ? null : await rooms(asked);
 	const agents = open ? agentsOf(open, asked.folders) : null;
 	await stdio(mcp(agents ?? remote(asked.url)), { who: asked.agent || "agent" });
-	agents?.close();
+	await agents?.close();
 	await open?.close();
 	process.exit(0);
 } else if (asked._.length) {
@@ -117,7 +118,8 @@ if (asked.help !== undefined || asked._[0] === "help") {
 	const port = Number(asked.port ?? 3127);
 	if (!Number.isInteger(port) || port < 0 || port > 65535) stop("--port is a number from 0 to 65535.");
 	const models = modelsHandler({ root: open.root });
-	const web = await serve(open, { port, also: [mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), models, agentHandler(agents)] }).catch((error) =>
+	const matte = matteHandler(agents);
+	const web = await serve(open, { port, also: [mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), matte, models, agentHandler(agents)] }).catch((error) =>
 		stop(error.code === "EADDRINUSE" ? `Port ${port} is taken. Name another one with --port.` : `The server did not start: ${error.message}`),
 	);
 	console.log(`steps   ${web.url}`);
@@ -128,8 +130,9 @@ if (asked.help !== undefined || asked._[0] === "help") {
 		if (ending) return;
 		ending = true;
 		await agents.finish();
-		agents.close();
-		models.close();
+		await agents.close();
+		await models.close();
+		await matte.close();
 		await web.close();
 		await open.close();
 		process.exit(0);

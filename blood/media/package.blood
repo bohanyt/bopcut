@@ -3,5 +3,5 @@
 Package {
     name: "media"
     caps: []
-    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }]
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }]
 }

@@ -1,0 +1,145 @@
+/// What stays of a clip: every drawn character in it, or the one thing that a box is around at some moment. And the
+/// masks a clip has, with what they don't cover yet.
+namespace cutout
+
+/// The file the masks belong to, and the masks themselves (`picture.mask_parts`).
+priv const MEDIA: str = "cutout.media"
+priv const MASKS: str = "cutout.masks"
+/// The box that was drawn, and the second of the file at which it fits. Without them every drawn character stays.
+priv const BOX: str = "cutout.box"
+priv const AT: str = "cutout.at"
+/// The people in it stay, found by a program the person installed.
+priv const PEOPLE: str = "cutout.people"
+/// The masks are there, and the background shows all the same.
+priv const OFF: str = "cutout.off"
+priv const ALL: [str; 6] = [MEDIA, MASKS, BOX, AT, PEOPLE, OFF]
+
+/// How narrow a box can be, as a share of the picture.
+priv const NARROWEST: f64 = 0.02
+
+/// A box as shares of the clip's whole picture.
+@derive(Copy)
+priv struct Box { left: f64, top: f64, width: f64, height: f64 }
+
+/// Four numbers as a box within the picture. None when they are no box.
+priv fn box_of(n: Vec<f64>) -> Option<Box> {
+    if n.len() != 4 || n.any({ x => !x.is_finite() }) || !(n[2] > 0.0 && n[3] > 0.0) { return .None }
+    let left = rounded(std.f64.clamp(n[0], 0.0, 1.0 - NARROWEST))
+    let top = rounded(std.f64.clamp(n[1], 0.0, 1.0 - NARROWEST))
+    let right = std.f64.clamp(n[0] + n[2], left + NARROWEST, 1.0)
+    let bottom = std.f64.clamp(n[1] + n[3], top + NARROWEST, 1.0)
+    .Some(Box { left, top, width: rounded(right - left), height: rounded(bottom - top) })
+}
+
+/// A number with all that counts of it, and without a tail of noughts.
+priv fn digits(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, 6)
+    out
+}
+
+priv fn rounded(x: f64) -> f64 { std.f64.round(x * 10000.0) / 10000.0 + 0.0 }
+
+/// The box as "left top width height", with `between` between the numbers.
+priv fn said_box(b: Box, between: str) -> str { std.text.join([digits(x) for x in [b.left, b.top, b.width, b.height]], between) }
+
+/// The box a clip was given.
+priv fn box_on(c: project.Clip) -> Option<Box> {
+    let n: Vec<f64> = []
+    for word in std.text.split(c.params.text(BOX) ?? return .None, " ") { n.push(std.num.parse_f64(word) catch { std.Malformed { .. } => return .None }) }
+    box_of(n)
+}
+
+/// What stays, as a text: two clips with the same one can share their masks.
+priv fn wish_of(c: project.Clip) -> str {
+    if is_people(c) { return "people" }
+    let .Some(b) = box_on(c) else { return "" }
+    "${said_box(b, " ")} ${digits(c.params.number(AT) ?? 0.0)}"
+}
+
+priv fn is_people(c: project.Clip) -> bool { c.params.flag(PEOPLE) == .Some(true) }
+
+/// Lets only the people stay.
+priv fn give_people(mut c: project.Clip) {
+    if is_people(c) { return }
+    forget(mut c)
+    c.params.set(PEOPLE, .Flag(true))
+}
+
+/// Whether the server has a program that finds people, as it says with the message.
+priv fn has_people(ask: std.json.DocNode) -> bool {
+    let tools = ask.get("tools") ?? return false
+    let own = tools.get("cutout") ?? return false
+    own.as_bool() ?? false
+}
+
+/// Takes all of it off the clip.
+priv fn forget(mut c: project.Clip) { for key in ALL { animation.drop_param(mut c, key) } }
+
+/// Lets only what is in the box at that second of the file stay. The masks of something else are no use then.
+priv fn give_box(mut c: project.Clip, b: Box, second: f64) {
+    let was = c.clone()
+    forget(mut c)
+    c.params.set(MEDIA, .Text((c.media() ?? "").to_owned()))
+    c.params.set(BOX, .Text(said_box(b, " ")))
+    c.params.set(AT, .Number(rounded(second)))
+    if wish_of(was) == wish_of(c) && was.params.text(MASKS) is .Some(masks) { c.params.set(MASKS, .Text(masks.clone())) }
+}
+
+priv fn put_masks(mut c: project.Clip, parts: Vec<picture.MaskPart>) {
+    c.params.set(MEDIA, .Text((c.media() ?? "").to_owned()))
+    c.params.set(MASKS, .Text(picture.mask_text(parts)))
+}
+
+/// Adds a mask that was made. Those it covers whole are left out: where two have a second, the later one counts.
+priv fn add_mask(mut c: project.Clip, new: picture.MaskPart) {
+    let parts = picture.masks_kept(c)
+    parts.retain({ x => !(new.from <= x.from && x.to <= new.to) })
+    parts.push(new.clone())
+    put_masks(mut c, parts)
+}
+
+/// The files that are not where they were, as the server says with the message.
+priv fn gone_in(ask: std.json.DocNode) -> Vec<str> {
+    let out: Vec<str> = []
+    let list = ask.get("media") ?? return out
+    if !list.is_array() { return out }
+    for i in 0..list.len() {
+        let file = list.at(i) ?? continue
+        if !(if file.get("missing") is .Some(x) { x.as_bool() ?? false } else { false }) { continue }
+        if file.get("id") is .Some(id) { out.push(id.as_str() ?? "") }
+    }
+    out
+}
+
+/// Leaves out the masks whose file is gone, so that new ones are made for those seconds.
+priv fn drop_gone(mut c: project.Clip, gone: Vec<str>) {
+    let parts = picture.masks_kept(c)
+    let all = parts.len()
+    parts.retain({ x => !gone.contains(x.media) })
+    if parts.len() == all { return }
+    if parts.is_empty() { animation.drop_param(mut c, MASKS) } else { put_masks(mut c, parts) }
+}
+
+/// Takes the masks that other clips of the project have for the same thing in the same file, where this one has none:
+/// the other half of a clip that was split before, or a second use of a recording.
+priv fn borrow_masks(mut c: project.Clip, p: project.Project, gone: Vec<str>) {
+    let media = (c.media() ?? return).to_owned()
+    let wish = wish_of(c)
+    for s in p.scenes {
+        for place in s.track_places() {
+            let t = s.track_at(place) ?? continue
+            for other in t.clips {
+                let gap = picture.unmasked(c) ?? return
+                if other.media() != .Some(media) || other.params.get_view(MASKS).is_none() || wish_of(other) != wish { continue }
+                let parts = picture.masks_kept(c)
+                let own = parts.len()
+                for x in picture.masks_kept(other) {
+                    let is_wanted = x.to == x.from || (x.from < gap.1 && x.to > gap.0)
+                    if is_wanted && !gone.contains(x.media) && !parts.any({ y => y.media == x.media }) { parts.insert(0, x.clone()) catch { NotFound => {} } }
+                }
+                if parts.len() > own { put_masks(mut c, parts) }
+            }
+        }
+    }
+}

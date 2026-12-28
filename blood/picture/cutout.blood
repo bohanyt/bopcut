@@ -1,0 +1,108 @@
+/// A clip whose background is cut away. It plays its own file, and a mask lies beside it: a grey video or picture, white
+/// where the clip stays and black where it goes. A mask covers a part of the file, not of the clip, so it stays right
+/// when the clip is trimmed, split, copied, sped up or played backwards. The package `cutout` puts it on.
+namespace picture
+
+/// A mask and the seconds of the file it covers. That of a still picture covers none.
+@derive(Eq, Show)
+pub struct MaskPart { pub media: str, pub from: f64, pub to: f64 }
+
+/// So far from a mask the nearest picture of it still counts, in seconds: a file can begin and end a little off what it says.
+pub const NEAR_MASK: f64 = 0.25
+
+/// Reads "mask-1 0 4.5;mask-2 4.5 9", or "mask-1" for a still picture. What can't be read is left out.
+pub fn mask_parts(text: str) -> Vec<MaskPart> {
+    let out: Vec<MaskPart> = []
+    let each = text.split(";")
+    for i in 0..each.len() {
+        let words = each[i].split(" ")
+        if words[0].is_empty() { continue }
+        if words.len() == 1 {
+            out.push(MaskPart { media: words[0].clone(), from: 0.0, to: 0.0 })
+            continue
+        }
+        if words.len() != 3 { continue }
+        let from = std.num.parse_f64(words[1]) catch { std.Malformed { .. } => continue }
+        let to = std.num.parse_f64(words[2]) catch { std.Malformed { .. } => continue }
+        if from >= 0.0 && to > from && to < 1000000000.0 { out.push(MaskPart { media: words[0].clone(), from, to }) }
+    }
+    out
+}
+
+pub fn mask_text(parts: Vec<MaskPart>) -> str {
+    let out: Vec<str> = []
+    for x in parts { out.push(if x.to > x.from { "${x.media} ${short(x.from)} ${short(x.to)}" } else { x.media.clone() }) }
+    std.text.join(out, ";")
+}
+
+/// The masks a clip has for the file it plays, also while they are switched off.
+pub fn masks_kept(c: project.Clip) -> Vec<MaskPart> {
+    let media = (c.media() ?? return []).to_owned()
+    // Another file in the clip has another shape.
+    if (c.params.text("cutout.media") ?? "") != media { return [] }
+    mask_parts(c.params.text("cutout.masks") ?? "")
+}
+
+/// The mask for a second of the file: of two that have it the later one, else the nearest that is close by.
+pub fn mask_for(parts: Vec<MaskPart>, second: f64) -> Option<MaskPart> {
+    let best: Option<MaskPart> = .None
+    let far = NEAR_MASK
+    for x in parts {
+        let off = std.f64.max(std.f64.max(x.from - second, second - x.to), 0.0)
+        if off <= far {
+            far = off
+            best = .Some(x.clone())
+        }
+    }
+    best
+}
+
+/// The mask that a clip shows `local` ticks after its start, as the settings of the effect `cutout`: `mask` is its file, and
+/// `time` the second in it that belongs to the picture of the clip; a still picture has none. None where the background stays.
+/// The part of a transition goes on as the clip `worn` before the cut; else that is the clip itself.
+pub fn cutout_at(c: project.Clip, worn: project.Clip, local: f64) -> Option<project.Params> {
+    if worn.params.flag("cutout.off") == .Some(true) { return .None }
+    let parts = masks_kept(worn)
+    if parts.is_empty() || c.media() != worn.media() { return .None }
+    let out = project.Params.new()
+    if c.content is .Image(_) {
+        out.set("mask", .Text(parts[parts.len() - 1].media.clone()))
+        return .Some(out)
+    }
+    let speed = Speed.of(c)
+    let ticks = std.f64.round(speed.source_at(local))
+    if speed.is_backwards() { ticks -= EARLIER.to_f64() }
+    let second = std.f64.max(ticks / TICKS, 0.0)
+    let part = mask_for(parts, second)?
+    out.set("mask", .Text(part.media.clone()))
+    out.set("time", .Number(between(second - part.from, 0.0, part.to - part.from)))
+    .Some(out)
+}
+
+/// The seconds of its file that a cut out clip plays without a mask, as one stretch. None when it has them all. A still
+/// picture without one answers (0, 0).
+pub fn unmasked(c: project.Clip) -> Option<(f64, f64)> {
+    let parts = masks_kept(c)
+    if c.content is .Image(_) { return if parts.is_empty() { .Some((0.0, 0.0)) } else { .None } }
+    let speed = Speed.of(c)
+    let a = std.f64.max(speed.source_at(0.0) / TICKS, 0.0)
+    let b = std.f64.max(speed.source_at(c.duration.ticks.to_f64()) / TICKS, 0.0)
+    let first = std.f64.min(a, b)
+    let last = std.f64.max(a, b)
+    parts.sort_by_key { x => (x.from * 10000.0).to_i64() }
+    let from: Option<f64> = .None
+    let to = first
+    let at = first
+    for x in parts {
+        if x.from - NEAR_MASK > at && at < last {
+            if from.is_none() { from = .Some(at) }
+            to = std.f64.min(x.from, last)
+        }
+        at = std.f64.max(at, x.to + NEAR_MASK)
+    }
+    if at < last {
+        if from.is_none() { from = .Some(at) }
+        to = last
+    }
+    .Some((from?, to))
+}

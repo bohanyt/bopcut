@@ -1,0 +1,7 @@
+/// Cutting the background away behind a character, a person or a thing, without a green screen. The clip keeps its file
+/// and gets a mask beside it. The messages are "cutout.NAME"; `README.md` lists them.
+Package {
+    name: "cutout"
+    caps: []
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }, Dep { name: "animation" }]
+}

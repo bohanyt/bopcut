@@ -15,6 +15,10 @@ const chrome = await chromium.launch({ channel: "chrome", headless: true, args: 
 const page = await (await chrome.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
 const wrong = [];
 page.on("pageerror", (error) => wrong.push(String(error)));
+/** What the browser and the page say by themselves: told when something is wrong. */
+const heard = [];
+page.on("console", (line) => heard.push(`${line.type()}: ${line.text()}`.slice(0, 600)));
+page.on("crash", () => heard.push("the page crashed"));
 page.on("response", (answer) => answer.status() >= 400 && wrong.push(`${answer.status()} ${answer.url()}`));
 
 let calls = 0;
@@ -179,6 +183,9 @@ try {
 	if (process.env.FILM) await playFilm(readFileSync(process.env.FILM));
 	assert.deepEqual(wrong, []);
 	console.log("PASS  the page");
+} catch (error) {
+	console.log(`The browser said:\n${heard.slice(-60).join("\n")}`);
+	throw error;
 } finally {
 	await page.screenshot({ path: `${pictures}/last.png` }).catch(() => {});
 	if (wrong.length) console.log(wrong.join("\n"));

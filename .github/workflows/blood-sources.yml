@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["text","pictures","video","colours","sound","export","formats","look","show","letgo","server","keeps","long","light","hour","process"]') }}
+        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["text","pictures","video","cutout","colours","sound","export","formats","look","show","letgo","server","keeps","long","light","hour","process"]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -66,7 +66,7 @@ jobs:
 
       # Frames and sounds of whole projects come from the module of `reel`, as they will in the page.
       - name: Build the module
-        if: contains(fromJSON('["formats","look","show","letgo","server","keeps","long","light","hour","process"]'), matrix.part)
+        if: contains(fromJSON('["cutout","formats","look","show","letgo","server","keeps","long","light","hour","process"]'), matrix.part)
         run: |
           sh ../install-compiler.sh "$RUNNER_TEMP/blood"
           export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"
@@ -92,9 +92,9 @@ jobs:
           if-no-files-found: ignore
 
   # H.265 is read only by a browser that finds a decoder for it in the computer: on GitHub that is the one of a Mac.
-  # ffmpeg stands on the other machine, so the files are made there.
+  # ffmpeg stands on the other machine, so the files are made there. Only when it is asked for by name: a Mac is not always free.
   files-h265:
-    if: inputs.part == '' || inputs.part == 'h265'
+    if: inputs.part == 'h265'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:

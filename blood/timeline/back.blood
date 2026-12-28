@@ -37,10 +37,10 @@ pub fn shown_part(c: project.Clip, from: tempo.Time, to: tempo.Time) -> (tempo.T
 }
 
 /// For a clip that gets another file: what it knew of the one before says nothing about that. It goes forwards then, and
-/// nothing keeps it steady.
+/// nothing keeps it steady or cuts its background away.
 pub fn forget_file(mut c: project.Clip) {
     let left = project.Params.new()
-    for p in c.params.entries_view() { if p.key != BACK && !p.key.starts_with("steady.") { left.set(p.key, p.value.clone()) } }
+    for p in c.params.entries_view() { if p.key != BACK && !p.key.starts_with("steady.") && !p.key.starts_with("cutout.") { left.set(p.key, p.value.clone()) } }
     c.params = move left
 }
 

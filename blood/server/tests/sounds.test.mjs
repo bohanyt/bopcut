@@ -65,7 +65,7 @@ async function start(t) {
 	const rooms = makeRooms(root);
 	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files, links, sounds, patience: 30000 });
 	t.after(async () => {
-		agents.close();
+		await agents.close();
 		await rooms.close();
 	});
 	const ask = (...ops) => agents.tool("do", { ops }).then((got) => got.text ?? got.why);

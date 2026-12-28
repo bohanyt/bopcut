@@ -341,6 +341,18 @@ for (const fill of ["around", "blur", "pixelate"]) {
 gone("then-grey", "scene", [erase({}), effect("black-white", {})]);
 gone("outside", "scene", [erase({ x: 1.4 })]);
 add("own-erase-crop", "own", [{ layer: layer("under") }, { layer: { source: { name: "over", crop: [0.25, 0.25, 0.5, 0.5] }, size: [270, 480], blend: "normal", looks: [look({ effects: [erase({ x: 0.5, y: 0.5, width: 0.2, height: 0.2 })] })] } }], { own: true });
+// A cutout: by one as fine as the picture and by a coarser one, on a part, small and turned, with others before and after.
+const cutout = (mask = "step") => effect("cutout", { mask });
+const cut = (name, picture, list, more = {}) => add(`own-cutout-${name}`, "own", [{ layer: layer("under") }, { layer: layer(picture, { effects: list, ...more }) }], { own: true });
+cut("fine", "scene", [cutout()]);
+cut("coarse", "scene", [cutout("kept")]);
+cut("card", "card", [cutout("kept")], { x: 40, scaleX: 0.5, scaleY: 0.5, turn: 15 });
+cut("mirrored", "scene", [cutout("kept")], { scaleX: -1, opacity: 0.8 });
+cut("after-erase", "scene", [erase({}), cutout()]);
+cut("before-steady", "scene", [cutout("kept"), effect("steady", { x: 0.031, y: -0.017, turn: 1.7, scale: 1.13 })]);
+cut("before-blur", "scene", [cutout("kept"), effect("blur", { intensity: 10 })]);
+cut("before-outline", "scene", [cutout("kept"), effect("outline", { width: 14, softness: 0, color: "#ffffff" })]);
+add("own-cutout-crop", "own", [{ layer: layer("under") }, { layer: { source: { name: "over", crop: [0.25, 0.25, 0.5, 0.5] }, size: [270, 480], blend: "normal", looks: [look({ effects: [cutout("kept")] })] } }], { own: true });
 // A picture moved against the shake: alone, with its edges to be seen, small and turned, after a box, before others.
 const steady = (settings) => effect("steady", { x: 0.031, y: -0.017, turn: 1.7, scale: 1.13, ...settings });
 const kept = (name, picture, list, more = {}) => add(`own-steady-${name}`, "own", [{ layer: layer("under") }, { layer: layer(picture, { effects: list, ...more }) }], { own: true });
