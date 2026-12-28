@@ -28,12 +28,15 @@ test("a text for another program has a name every system takes, by the rule of t
 	const names = { "Trip.xml": "Trip.xml", "CON.xml": "_CON.xml", "nul.srt": "_nul.srt", "com1": "_com1", "lpt9 .a.b": "_lpt9 .a.b", "console.xml": "console.xml", "../up: a\\b?.xml": ".._up_ a_b_.xml", "Rain. . ": "Rain", " . ": "file", "": "file" };
 	// Each in a project of its own: two texts of one name would get a number.
 	for (const [i, [wanted, name]] of Object.entries(names).entries()) assert.equal(basename(outside.exported(`film-${i}`, wanted, wanted)), name, wanted);
-	// The package that names what comes into the bin says the same. It is never asked about no name at all.
+	// The package that names what comes into the bin says the same.
 	if (!REAL) return;
 	const host = makeHost();
 	t.after(() => host.dispose());
-	host.open(new TextEncoder().encode(emptyProject({ id: "p", name: "P", width: 1920, height: 1080, now: "2026-01-02T03:04:05.000Z" })));
-	for (const [wanted, name] of Object.entries(names)) if (wanted) assert.equal(host.message("media.name", { name: wanted }).got?.name, name, wanted);
+	host.open(new TextEncoder().encode(emptyProject({ id: "p", name: "P", width: 1920, height: 1080, now: "2026-01-02T03:04:05.000Z" })), { as: "writer", writer: "nobody", seen: 0 });
+	for (const [wanted, name] of Object.entries(names)) {
+		const { got, why } = host.message("media.name", { name: wanted });
+		assert.equal(got?.name, name, `${wanted}: ${why}`);
+	}
 });
 
 test("a timeline for another program gets where its files lie, and is written beside the project", { timeout: 60000, skip: FFMPEG.skip || (REAL ? false : "needs the real module: set CORE_WASM") }, async (t) => {
