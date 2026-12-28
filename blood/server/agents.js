@@ -262,7 +262,7 @@ export class Agents {
 			const failed = await within(place.ready, this.settleWithin);
 			if (failed) {
 				// The reason the seat was told, as another server that has the project.
-				const why = failed === "late" ? (place.tells.findLast((told) => told.why)?.why ?? "The project did not open in time. Call again.") : failed.message;
+				const why = failed === "late" ? (place.tells.findLast((told) => told.why && told.kind !== "online")?.why ?? "The project did not open in time. Call again.") : failed.message;
 				throw Object.assign(new Refusal(failed.kind ?? "again", why), { letGo: true });
 			}
 			// The steps of the others that are on their way are here after this.

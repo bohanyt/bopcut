@@ -9,6 +9,18 @@
 //
 // A page that drives its host itself (an interface module does) gives each answer to `seat.sent`.
 //
+// A page that loads again goes on where it was: before it goes it stores its history and the steps
+// the server has not answered, and the seat of the new page starts from them.
+//
+//   addEventListener("pagehide", () => seat.keep(sessionStorage, id));
+//   const kept = take(sessionStorage, id);                        // web/host/keep.js; null when nothing was kept
+//   const seat = new Seat({ host, link, writer: kept?.writer ?? "tab-1", kept });
+//
+// What the seat tells (`onTell`), by `kind`: "offline" once when it stops hearing the server and
+// "online" once when it hears it again; "trouble" and "fine" while the server can't write; "loaded"
+// when it took the server's text again; "refused" and what else the host tells of a step; "dropped"
+// for a kept step that can't be done any more; and the kind it stopped for.
+//
 // What is sure after a lost connection: a step has an id (writer and count), so sending it twice
 // does no harm. The seat listens again from the last step it has, hears what it missed, and learns
 // how far the server answered its own steps: what is answered and did not come as a step was
@@ -17,8 +29,11 @@
 // This file runs in a page too.
 
 import { whoOf } from "../web/host/host.js";
+import { keep, putBack } from "../web/host/keep.js";
+import { toBytes } from "../web/host/message.js";
 
 const AWAY = "The server refused this step while this window could not hear it.";
+const BACK = "The server is heard again. Nothing is lost.";
 
 export class Seat {
 	/** Whether the seat hears the server now. */
@@ -43,13 +58,22 @@ export class Seat {
 	#endListen = null;
 	/** Why the server did not let this seat listen, in its words. */
 	#notLet = null;
+	/** How often in a row it could not listen. Hearing the server ends the row. */
+	#failures = 0;
+	/** Whether "offline" was told and "online" not yet. */
+	#away = false;
+	/** What a page before this one kept, until the project is loaded. */
+	#kept = null;
+	/** The counts of kept steps the server answered while no page was there. */
+	#answeredAway = [];
 
 	/**
 	 * `mode`: "forced" for a person, "strict" for an agent. `onTell({ kind, why, label })` gets what
 	 * the person or the agent has to hear. `retry`: the waits in milliseconds before listening again.
 	 * `line` and a host that is open already: the seat goes on from there instead of loading.
+	 * `kept`: what `take` of web/host/keep.js gave, when it is of this writer.
 	 */
-	constructor({ host, link, writer, mode = "forced", onTell, retry = [200, 500, 1000, 2000, 5000], line = "" }) {
+	constructor({ host, link, writer, mode = "forced", onTell, retry = [200, 500, 1000, 2000, 5000], line = "", kept = null }) {
 		this.host = host;
 		this.link = link;
 		this.writer = writer;
@@ -58,6 +82,7 @@ export class Seat {
 		this.retry = retry;
 		this.line = line;
 		this.#needLoad = !(line && host.role === "writer");
+		this.#kept = kept && kept.writer === writer && Array.isArray(kept.steps) ? kept : null;
 	}
 
 	/** Loads the project and starts to listen. Answers when the seat has every step the server has. */
@@ -69,6 +94,14 @@ export class Seat {
 	/** Stops listening. The host keeps what it has. */
 	leave() {
 		this.#stop("left");
+	}
+
+	/**
+	 * Stores the history and the unanswered steps before the page goes (web/host/keep.js). False when
+	 * the storage refused. A seat that never loaded the project keeps what it was given.
+	 */
+	keep(storage, project) {
+		return this.#kept ? putBack(storage, project, this.#kept) : keep(storage, project, this.host);
 	}
 
 	// The person's or the agent's calls
@@ -128,7 +161,7 @@ export class Seat {
 	// Staying connected
 
 	async #stay() {
-		let failures = 0;
+		this.#failures = 0;
 		while (!this.stopped) {
 			let why = "closed";
 			try {
@@ -136,21 +169,25 @@ export class Seat {
 				if (this.stopped) break;
 				why = await this.#listen();
 				if (this.#needLoad) why = "load";
-				failures = why === "closed" || why === "failed" ? failures + 1 : 0;
-				if (failures === 1 && !this.stopped)
-					this.#tell({ kind: "offline", why: this.#notLet ?? "The connection to the server was lost. Your changes stay in this window." });
+				this.#failures = why === "closed" || why === "failed" ? this.#failures + 1 : 0;
+				if (this.#failures === 1 && !this.stopped) this.#offline(this.#notLet ?? "The connection to the server was lost. Your changes stay in this window.");
 				this.#notLet = null;
 			} catch (error) {
 				if (error.kind === "build") return this.#stop("build", error.message);
 				if (["damage", "gone", "notOurs", "call"].includes(error.kind)) return this.#stop(error.kind, error.message);
-				failures += 1;
-				if (failures === 1) this.#tell({ kind: "offline", why: error.message });
+				this.#failures += 1;
+				if (this.#failures === 1) this.#offline(error.message);
 			}
 			this.online = false;
 			if (this.stopped) break;
-			if (why === "load" || !failures) continue;
-			await this.#sleep(this.retry[Math.min(failures, this.retry.length) - 1]);
+			if (why === "load" || !this.#failures) continue;
+			await this.#sleep(this.retry[Math.min(this.#failures, this.retry.length) - 1]);
 		}
+	}
+
+	#offline(why) {
+		this.#away = true;
+		this.#tell({ kind: "offline", why });
 	}
 
 	#sleep(wait) {
@@ -169,14 +206,28 @@ export class Seat {
 			throw error;
 		}
 		const mine = head.answered.find(([name]) => name === this.writer)?.[1] ?? 0;
+		const kept = this.host.role === "writer" ? null : this.#kept;
 		const opened =
 			this.host.role === "writer"
 				? this.host.reload(text, head.last, mine)
-				: this.host.open(text, { as: "writer", writer: this.writer, seen: head.last, next: mine + 1 });
+				: this.host.open(text, {
+						as: "writer",
+						writer: this.writer,
+						seen: head.last,
+						next: Math.max(mine + 1, kept?.next ?? 0),
+						history: kept?.history ?? undefined,
+					});
 		if (!opened.ok) {
 			const error = Error(opened.why ?? "The project can't be opened.");
 			error.kind = opened.kind === "damage" ? "damage" : "closed";
 			throw error;
+		}
+		if (kept) {
+			// The steps the page before this one had not heard of: they wait again, in their order.
+			this.#kept = null;
+			this.#answeredAway = kept.steps.map((step) => whoOf(toBytes(step))?.seq).filter((seq) => seq <= mine);
+			const taken = this.host.takeUp(kept.steps, mine);
+			for (const why of taken.dropped ?? []) this.#tell({ kind: "dropped", why: `A change made before this page loaded again can't be done any more: ${why}` });
 		}
 		this.line = head.line;
 		this.#needLoad = false;
@@ -221,9 +272,20 @@ export class Seat {
 					const kept = head.refused?.find((told) => told.seq === seq);
 					this.#refused(seq, kept?.why ?? AWAY);
 				}
+				// And what it refused while no page was there to hear it.
+				for (const seq of this.#answeredAway) {
+					const kept = head.refused?.find((told) => told.seq === seq);
+					if (kept) this.#tell({ kind: "refused", seq, why: kept.why ?? AWAY });
+				}
+				this.#answeredAway = [];
 				this.#queue = [...this.host.pending.entries()].sort((a, b) => a[0] - b[0]).map(([, step]) => step);
 				this.online = true;
 				this.joins += 1;
+				this.#failures = 0;
+				if (this.#away) {
+					this.#away = false;
+					this.#tell({ kind: "online", why: BACK });
+				}
 				this.trouble = head.trouble ?? null;
 				if (head.trouble) this.#tell({ kind: "trouble", why: head.trouble });
 				for (const note of head.notes ?? []) if (note.kind !== "changedOutside") this.#tell(note);

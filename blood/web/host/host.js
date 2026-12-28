@@ -92,22 +92,25 @@ export class Host {
 	 * Opens the text of a project file. `as`: "writer" (with `writer`, the number `seen` of the log's
 	 * last step in the text, and `next`), "alone", or "log" (with `last` and `answered`). A file
 	 * that can't be opened answers `kind: "damage"` and the reason.
+	 *
+	 * A project that was open stays open when the file does not open: its journal, its history and
+	 * its unsent steps are as before, and the answer has `stays: true`.
 	 */
 	open(text, options = {}) {
 		const { as = "writer", history } = options;
 		const bytes = toBytes(text);
 		const busy = this.#notNow();
 		if (busy && busy.kind !== "broken") return busy;
-		if (this.broken || this.module.dead || this.#tooLargeFor(bytes.length))
-			this.#startFresh();
-		if (bytes.length > this.module.largestFile)
+		const before = this.module;
+		const stays = Boolean(this.role) && !this.broken && !before.dead;
+		if (bytes.length > before.largestFile)
 			return failure(
 				"damage",
-				`this project file has ${Math.ceil(bytes.length / MB)} MB; this editor opens files up to ${Math.floor(this.module.largestFile / MB)} MB`,
+				`this project file has ${Math.ceil(bytes.length / MB)} MB; this editor opens files up to ${Math.floor(before.largestFile / MB)} MB`,
+				stays ? { stays } : undefined,
 			);
-		this.journal.clear();
-		this.pending.clear();
-		this.role = null;
+		if (this.broken || before.dead || this.#tooLargeFor(bytes.length))
+			this.#startFresh();
 		this.module.reserveForOpen(bytes.length);
 		const fields =
 			as === "log"
@@ -122,7 +125,15 @@ export class Host {
 						};
 		const call = encodeCall("open", fields, bytes);
 		const { head } = this.#ask("open", call);
-		if (!head.ok) return head;
+		if (!head.ok) {
+			if (stays) return this.#back(before, head);
+			this.journal.clear();
+			this.pending.clear();
+			this.role = null;
+			return head;
+		}
+		this.journal.clear();
+		this.pending.clear();
 		const start = [{ name: "open", bytes: call, ok: true }];
 		this.role = as;
 		this.#noted(head);
@@ -163,6 +174,34 @@ export class Host {
 			// It was dead already.
 		}
 		this.broken = "this host was let go";
+	}
+
+	/**
+	 * After a file that did not open: the project that was open before is there again. The module it
+	 * was in was left alone when the file went to a new one; otherwise the module let go of it when
+	 * it began to open, and the journal is played again.
+	 */
+	#back(before, head) {
+		const answer = { ...head, stays: true };
+		if (this.module !== before) {
+			try {
+				this.module.close();
+			} catch {
+				// It stopped on the file.
+			}
+			this.module = before;
+			this.broken = null;
+			return answer;
+		}
+		this.broken = null;
+		const failed = before.dead ? this.#playAgain() : this.#play(before);
+		if (failed) {
+			this.pending.clear();
+			this.role = null;
+			return { ...head, also: failed.why };
+		}
+		if (this.ready) answer.ready = this.ready;
+		return answer;
 	}
 
 	/** Memory never shrinks inside a module: a much smaller file gets a new one. */
@@ -531,7 +570,7 @@ export class Host {
 		});
 		this.onCrash?.(this.lastCrash);
 		if (name === "open") {
-			// Nothing was open. The next `open` starts a new module.
+			// The next `open` starts a new module. A project that was open comes back in `open`.
 			this.broken = "the module stopped while it opened a file";
 			return this.#tell(failure("trap", "this file makes the editor fail", { ...more, leftOut: true }), TELL.file);
 		}

@@ -55,6 +55,66 @@ test("a damaged or too new file gives its reason, not a trap", () => {
 	assert.equal(host.open(good, { as: "alone" }).ok, true, "and a good file still opens");
 });
 
+test("a file that does not open leaves the open project, its history and its unsent steps as they were", async () => {
+	const room = makeRoom(makeProject(4), ["tab"]);
+	const [tab] = room.writers;
+	send(room, tab, tab.run("Sent", [rename("c0", "sent")], "forced"));
+	assert.equal(tab.run("Waits", [rename("c1", "waits")], "forced").send.length, 1);
+	const before = textOf(tab);
+	const calls = tab.journal.calls.length;
+	const good = makeProject(2);
+	// A damaged file, one of a newer editor, and a call that is wrong: each says why, and the project stays.
+	for (const [text, options, kind] of [
+		["{", { as: "writer", writer: "tab" }, "damage"],
+		[good.replace('"version":31', '"version":99'), { as: "alone" }, "damage"],
+		[good, { as: "writer" }, "call"],
+	]) {
+		const not = tab.open(text, options);
+		assert.equal(not.ok, false);
+		assert.equal(not.kind, kind);
+		assert.equal(not.stays, true);
+		assert.equal(tab.role, "writer");
+		assert.equal(textOf(tab), before, "the project is the one that was open");
+		assert.equal(tab.pending.size, 1, "the step that was not sent still waits");
+		assert.equal(tab.journal.calls.length, calls);
+		assert.equal(tab.state().undo, "Waits");
+	}
+	// A file the module stops on: the journal is played into a new module.
+	trapNext(tab, 0);
+	const trapped = tab.open(good, { as: "writer", writer: "tab" });
+	assert.equal(trapped.kind, "trap");
+	assert.equal(trapped.stays, true);
+	assert.equal(tab.broken, null);
+	assert.equal(textOf(tab), before);
+	assert.equal(tab.pending.size, 1);
+	// It goes on: the step is sent, undo takes back what was done before, and the log agrees.
+	for (const step of tab.pending.values()) passOn(room, tab, step);
+	assert.equal(tab.undo("forced").ok, true);
+	send(room, tab, { send: [...tab.pending.values()] });
+	assert.equal(name(audit(room), "c1"), "clip 1");
+	// Where a module starts later, the answer has the promise of the project being back.
+	const late = makeHost({ start: async () => startModule() });
+	await late.ready;
+	assert.equal(late.open(makeProject(3), { as: "alone" }).ok, true);
+	late.run("One", [rename("c0", "one")]);
+	trapNext(late, 0);
+	const later = late.open(good, { as: "alone" });
+	assert.equal(later.stays, true);
+	assert.equal(await later.ready, null, "the journal played");
+	assert.equal(name(textOf(late), "c0"), "one");
+	// With nothing open before, nothing stays.
+	const empty = makeHost();
+	const none = empty.open("{", { as: "alone" });
+	assert.equal(none.kind, "damage");
+	assert.equal(none.stays, undefined);
+	assert.equal(empty.role, null);
+	// And a file that opens takes the place of the one before, with a journal of its own.
+	assert.equal(tab.open(good, { as: "alone" }).ok, true);
+	assert.equal(tab.pending.size, 0);
+	assert.equal(tab.journal.calls.length, 0);
+	assert.equal(textOf(tab), good);
+});
+
 test("two hosts and a log exchange steps and end with the same text", () => {
 	const room = makeRoom(makeProject(8), ["tab", "agent"]);
 	const [tab, agent] = room.writers;
