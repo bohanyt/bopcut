@@ -79,7 +79,7 @@ priv fn need_body(w: Work, c: project.Clip) -> Body fails { animation.Stop } {
         .Video(media) => no_size(media, "[1920,1080]", "the pixels of its file"),
         .Image(media) => no_size(media, "[1200,800]", "the pixels of its file"),
         _ => no_size(c.id, "[640,120]", "its width and height in the frame at scale 1"),
-    })
+    }).told("The size of this file isn't known yet. Wait until it has loaded, then try again.", "Ukuran file ini belum diketahui. Tunggu sampai termuat, lalu coba lagi.")
 }
 
 priv fn no_size(id: str, sample: str, what: str) -> str {
@@ -87,7 +87,7 @@ priv fn no_size(id: str, sample: str, what: str) -> str {
 }
 
 priv fn need_flat(w: Work, instead: str) fails { animation.Stop } {
-    if w.s.is_3d() { fail animation.stop("In a 3D scene the frame is what the camera sees. ${instead}") }
+    if w.s.is_3d() { fail animation.stop("In a 3D scene the frame is what the camera sees. ${instead}").told("In a 3D scene the camera decides this. Move the camera or the thing itself.", "Di adegan 3D ini diatur oleh kamera. Gerakkan kamera atau bendanya.") }
 }
 
 /// A clip and where it has to be seen.
@@ -148,7 +148,7 @@ priv fn need_own_way(old: project.Clip, new: project.Clip) fails { animation.Sto
         let same_keys = new.animations.any({ x => x.path == a.path && x.channels is .One(now) && now == channel })
         if same_value && same_keys { continue }
         let name = std.text.strip_prefix(a.path, "transform.") ?? a.path.clone()
-        fail animation.stop("\"${name}\" of \"${old.id}\" goes as that of another clip. Send animation.stop {\"clip\":\"${old.id}\",\"set\":\"${a.path}\"} first.")
+        fail animation.stop("\"${name}\" of \"${old.id}\" goes as that of another clip. Send animation.stop {\"clip\":\"${old.id}\",\"set\":\"${a.path}\"} first.").told("This goes along with another clip. Choose None under Follow first.", "Ini ikut klip lain. Pilih Tidak ada di Ikuti dulu.")
     }
 }
 

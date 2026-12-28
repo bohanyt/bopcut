@@ -8,11 +8,7 @@
 //     seat.message("model.act", { ...sent, ...fields });
 //   }
 
-import { Worker } from "node:worker_threads";
-import { Refusal } from "./refusal.js";
-
-/** Longer than this no answer is waited for, in milliseconds. */
-const LONGEST = 600000;
+import { inThread } from "./thread.js";
 
 /**
  * `{ fields, notes }`: what to send along with the message once more, and what the sender should hear beside it. `got` is
@@ -20,28 +16,10 @@ const LONGEST = 600000;
  * `{ id: path }` of the project's files that are there, and `core` the path of a module that tells what a scene shows at
  * a moment (`open_core`, `frame_core`).
  */
-export function needsOf(got, { text, message, files, core }, { signal, ffmpeg = process.env.BLOOD_FFMPEG || "ffmpeg", longest = LONGEST } = {}) {
-	const cannot = (why) => new Refusal("call", why);
-	if (signal?.aborted) return Promise.reject(cannot("It was stopped."));
-	return new Promise((done, fail) => {
-		const worker = new Worker(new URL("./needs-worker.js", import.meta.url), { workerData: { got, text, message, files, core, ffmpeg } });
-		let isOver = false;
-		const over = (run) => {
-			if (isOver) return;
-			isOver = true;
-			clearTimeout(timer);
-			signal?.removeEventListener("abort", stopped);
-			// FFmpeg may still run: the worker ends it and then itself.
-			worker.postMessage("end");
-			const last = setTimeout(() => worker.terminate(), 2000);
-			worker.once("exit", () => clearTimeout(last));
-			run();
-		};
-		const stopped = () => over(() => fail(cannot("It was stopped.")));
-		const timer = setTimeout(() => over(() => fail(cannot("Working this out takes too long. Ask for less at once."))), longest);
-		signal?.addEventListener("abort", stopped, { once: true });
-		worker.on("message", ({ fields, notes, why }) => over(() => (why ? fail(cannot(why)) : done({ fields, notes }))));
-		worker.on("error", (error) => over(() => fail(cannot(`This can't be worked out: ${error.message}`))));
-		worker.on("exit", () => over(() => fail(cannot("This can't be worked out: it ended without an answer."))));
-	});
+export function needsOf(got, { text, message, files, core }, { signal, longest, ffmpeg = process.env.BLOOD_FFMPEG || "ffmpeg" } = {}) {
+	return inThread(
+		new URL("./needs-worker.js", import.meta.url),
+		{ got, text, message, files, core, ffmpeg },
+		{ signal, longest, tooLong: "Working this out takes too long. Ask for less at once.", fell: "This can't be worked out" },
+	);
 }

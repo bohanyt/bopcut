@@ -94,6 +94,34 @@ pub fn Sheet.color(mut sheet: Sheet, key: str, en: str, id: str, now: str, none:
     sheet.put("color", key, label, v)
 }
 
+/// One line of a curve that is drawn by hand. `side` is its points from left to right, as "0/0 0.5/0.6 1/1"; empty when
+/// the clips differ.
+pub struct Drawn { pub key: str, pub en: str, pub id: str, pub color: str, pub side: str }
+
+/// Curves over each other, one for each of `lines`. A line that is changed comes back as `typed` with its own key and
+/// all its points. With `level` there is a faint line at that height, and the line goes softly from point to point.
+pub fn Sheet.curve(mut sheet: Sheet, key: str, en: str, id: str, lines: Vec<Drawn>, least: u64, most: u64, level: Option<f64>) {
+    let label = sheet.say(en, id)
+    let rows: Vec<str> = []
+    for x in lines {
+        let one = feature.Values.new()
+        one.text("key", x.key)
+        one.text("label", if sheet.id { x.id } else { x.en })
+        one.text("color", x.color)
+        one.text("side", x.side)
+        rows.push(one.done())
+    }
+    let v = feature.Values.new()
+    v.json("channels", "[${std.text.join(rows, ",")}]")
+    v.count("least", least)
+    v.count("most", most)
+    if level is .Some(y) {
+        v.number("level", y)
+        v.flag("soft", true)
+    }
+    sheet.put("curve", key, label, v)
+}
+
 /// What a slider goes through, in the numbers a person sees: `scale` of them are one of the setting. Without an end
 /// there is no slider, only the number.
 pub struct Slider { pub least: f64, pub most: f64, pub step: f64, pub unit: str = "", pub scale: f64 = 1.0 }
@@ -124,15 +152,20 @@ pub fn Sheet.reply(sheet: Sheet) -> feature.Reply {
 
 /// The number a person typed, in the numbers of the setting.
 pub fn Sheet.typed_number(sheet: Sheet, value: str, scale: f64) -> f64 fails { Stop } {
-    let wrong = sheet.say("Type a number here.", "Tulis angka di sini.")
-    let x = std.num.parse_f64(value.trim().replace(",", ".")) catch { std.Malformed { .. } => fail stop(wrong) }
-    if !x.is_finite() { fail stop(wrong) }
+    let wrong = sheet.stop("Type a number here.", "Tulis angka di sini.")
+    let x = std.num.parse_f64(value.trim().replace(",", ".")) catch { std.Malformed { .. } => fail wrong }
+    if !x.is_finite() { fail wrong }
     x / scale
 }
 
 /// Refuses in the language of the page when one of the clips is locked.
 pub fn Sheet.need_free(sheet: Sheet, s: project.Scene, ids: Vec<str>) fails { Stop } {
-    for id in ids { if is_locked(s, id) { fail stop(sheet.say("This clip is locked. Unlock it first.", "Klip ini dikunci. Buka kuncinya dulu.")) } }
+    for id in ids {
+        if !is_locked(s, id) { continue }
+        let is_own = if s.clip(id) is .Some(c) { c.locked } else { false }
+        if is_own { fail sheet.stop("This clip is locked. Unlock it first.", "Klip ini dikunci. Buka kuncinya dulu.") }
+        fail sheet.stop("This track is locked. Unlock it first.", "Track ini dikunci. Buka kuncinya dulu.")
+    }
 }
 
 /// The selected clips that are in the scene. One an agent took away in between is left out.
@@ -192,7 +225,7 @@ pub fn Turn.select_new(mut t: Turn) {
 pub fn Turn.send(mut t: Turn, name: str, fields: feature.Values) fails { Stop } {
     let line = as_person(fields)
     let doc = std.json.Doc.parse(line) catch { _bad => fail stop(NO_MESSAGE) }
-    let reply = call(name, doc.root(), "", t.now)
+    let reply = answer(name, doc.root(), t.now) catch { why => if is_same(why) { return } else { fail why } }
     t.take(reply)?
 }
 
@@ -293,8 +326,8 @@ pub fn setting_now(p: project.Project, s: project.Scene, ids: Vec<str>, name: st
         out.limits = f.limits
         if follows_other(lanes_of(c, f)) { out.follows = true }
         let x = plain_value(c, f, at.sub(c.start).clamp(tempo.Time.ZERO, c.duration))
-        // A size of both sides is shown without its sign, which only mirrors.
-        if found.len() > 1 { if x.number() is .Some(n) { x = .Number(std.f64.abs(n)) } }
+        // A size is shown without its sign, which only mirrors.
+        if is_size(name) { if x.number() is .Some(n) { x = .Number(std.f64.abs(n)) } }
         if out.value is .Some(was) { if was != x { differs = true } }
         out.value = .Some(x)
         if here(c, at) is .Some(time) {
@@ -361,7 +394,8 @@ priv fn key_json(f: Found, time: tempo.Time, x: project.Value) -> str {
 priv fn value_json(x: project.Value) -> str { if x is .Number(n) { exact(n) } else { said_as_json(x) } }
 
 /// Sets a setting of the clips. One with keyframes gets one at the playhead, so the playhead has to be over the clip.
-/// The two sides of a size keep their proportion, and a mirrored one stays mirrored.
+/// A number is held to what the setting can have. The two sides of a size keep their proportion, and a mirrored one
+/// stays mirrored.
 pub fn Turn.set(mut t: Turn, sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, name: str, at: tempo.Time, x: project.Value) fails { Stop } {
     for id in ids {
         let c = s.clip(id) ?? continue
@@ -371,7 +405,11 @@ pub fn Turn.set(mut t: Turn, sheet: Sheet, p: project.Project, s: project.Scene,
         let base = plain_value(c, found[0], time ?? tempo.Time.ZERO).number() ?? 0.0
         for f in found {
             let to = x.clone()
-            if found.len() > 1 && base != 0.0 { if x.number() is .Some(n) { to = .Number((plain_value(c, f, time ?? tempo.Time.ZERO).number() ?? base) * n / std.f64.abs(base)) } }
+            if x.number() is .Some(typed) {
+                let n = kept_in(name, f.limits, typed)
+                let was = plain_value(c, f, time ?? tempo.Time.ZERO).number() ?? base
+                to = .Number(if !is_size(name) { n } else if found.len() > 1 && base != 0.0 { was * n / std.f64.abs(base) } else if was < 0.0 { -n } else { n })
+            }
             let v = for_clips(s, one)
             if lanes_of(c, f)[0].channel.keys.is_empty() {
                 v.text("set", f.path)
@@ -379,7 +417,7 @@ pub fn Turn.set(mut t: Turn, sheet: Sheet, p: project.Project, s: project.Scene,
                 t.send("set", v)?
                 continue
             }
-            let there = time ?? fail stop(sheet.say("This has keyframes. Put the playhead over the clip to change it.", "Ini punya keyframe. Taruh playhead di atas klipnya untuk mengubahnya."))
+            let there = time ?? fail sheet.stop("This has keyframes. Put the playhead over the clip to change it.", "Ini punya keyframe. Taruh playhead di atas klipnya untuk mengubahnya.")
             v.json("keys", "[${key_json(f, key_time(p, c, f, there), to)}]")
             t.send("keys", v)?
         }

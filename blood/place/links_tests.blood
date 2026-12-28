@@ -70,6 +70,12 @@ test "a point that is not measured yet, and its way in seconds of the file" {
     assert send(mut fast, "follow", r#"{"clip":"box","video":"clip","from":1,"point":[0.4,0.2]}"#).contains(r#""from":7,"to":13,"at":7,"x":0.4"#)
     let _ = send(mut fast, "follow", r#"{"clip":"box","video":"clip","on":true,"path":[[5,0.3,0.5],[9,0.7,0.5],[13,0.3,0.5]]}"#)
     assert near(seen(fast, "box", 0.0).x, -216.0) && near(seen(fast, "box", 2.0).x, 216.0) && near(seen(fast, "box", 4.0).x, -216.0)
+    // Backwards, the last second of the file shows first.
+    let back = with_params("box", [("transform.scaleX", 0.1), ("transform.scaleY", 0.1)])
+    let _ = send(mut back, "reverse", r#"{"clip":"clip"}"#)
+    assert send(mut back, "follow", r#"{"clip":"box","video":"clip","at":1,"point":[0.4,0.2]}"#).contains(r#""from":5,"to":9,"at":8,"x":0.4"#)
+    let _ = send(mut back, "follow", r#"{"clip":"box","video":"clip","on":true,"path":[[5,0.3,0.5],[9,0.7,0.5]]}"#)
+    assert near(seen(back, "box", 0.0).x, 216.0) && near(seen(back, "box", 4.0).x, -216.0)
 }
 
 test "on the point, growing and turning with it" {

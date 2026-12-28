@@ -31,7 +31,8 @@ priv fn read_hit(ask: std.json.DocNode, p: project.Project, s: project.Scene, on
     let lands = BEFORE_HIT
     if one.get("when") is .Some(at) {
         lands = at.as_f64() ?? -1.0
-        if at.as_str() is .Some(words) { lands = time_said(p, s.id, words)?.to_seconds() }
+        // Cutting pauses can bring the word too near to the start. Then it lands as soon as it can.
+        if at.as_str() is .Some(words) { lands = std.f64.max(time_said(p, s.id, words)?.to_seconds(), BEFORE_HIT) }
         if !(lands >= 0.0 && lands < 1000000.0) { fail animation.stop("${here}: \"when\" is the second the hit lands at, or words that are said.") }
     }
     lands = std.f64.round(lands * BEAT_RATE) / BEAT_RATE

@@ -1,5 +1,4 @@
 # Failures of the random messages that somebody is putting right, so that new ones stand out. Of each line: what one
 # of the last messages has in its name and fields, what the failure says, and what is wrong. Take the line out with
 # the repair.
-animation\.zoom | has keys of effects.\S+:zoom.params.amount at | animation.zoom with an ease as long as the zoom, or that ends with it: two keys at one time (the agent of animation)
 review\.restore | which is not there|not one main scene | review.restore brings a damaged version back without the repairs of opening (the agent of review)

@@ -1,0 +1,165 @@
+/// Keeping the picture of a shaky video steady. The clip keeps the way its camera went, which the page measures
+/// from the file, and how each picture has to be moved against that (`smooth.blood`). `picture` puts it into the look.
+/// No other file is made.
+namespace place
+
+priv const STEADY: str = "steady.like"
+priv const EDGES: str = "steady.edges"
+priv const WAY: str = "steady.way"
+/// The file the way was measured from, and how much the picture is enlarged to hide its edges.
+priv const WAY_OF: str = "steady.media"
+priv const ENLARGED: str = "steady.size"
+/// How each picture is moved, worked out for the strength.
+priv const MOVES: str = "steady.moves"
+priv const STRENGTHS: [(str, str, str); 4] = [("none", "None", "Tidak ada"), ("light", "Light", "Ringan"), ("medium", "Medium", "Sedang"), ("strong", "Strong", "Kuat")]
+
+/// The longest part of a file that is steadied, in seconds.
+priv const LONGEST: f64 = 600.0
+
+/// How steady the clip is kept, or "" when it isn't.
+priv fn steadied(c: project.Clip) -> str {
+    let media = (c.media() ?? return "").to_owned()
+    if (c.params.text(WAY_OF) ?? "") != media { return "" }
+    c.params.text(STEADY) ?? ""
+}
+
+/// The part of its file that a clip plays, in seconds.
+priv fn played(c: project.Clip) -> (f64, f64) {
+    let a = timeline.file_time(c, c.start)
+    let b = timeline.file_time(c, c.end())
+    (a.min(b).to_seconds(), a.max(b).to_seconds())
+}
+
+/// Whether the clip has the way of all it plays.
+priv fn has_way(c: project.Clip) -> bool {
+    if (c.params.text(WAY_OF) ?? "") != (c.media() ?? return false).to_owned() { return false }
+    let .Some(way) = picture.track_from(c.params.text(WAY) ?? "") else { return false }
+    let (first, last) = played(c)
+    // A file can begin and end a little off what it says.
+    first >= way.from - 0.25 && last <= way.end() + 0.25
+}
+
+priv fn stabilize(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["on", "strength", "edges", "shake"])?
+    let on = animation.flag_in(ask, "on")? ?? true
+    let s = scene_in(ask, p)?
+    let ids = animation.free_clips(ask, s)?
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        if old.content is .Sound(_) { fail animation.stop("\"${id}\" is a sound and has no picture to keep steady. Send the id of a video.").told("A sound has no picture to keep steady. Select a video.", "Suara tidak punya gambar. Pilih video.") }
+        if !(old.content is .Video(_)) { fail animation.stop("\"${id}\" is a ${old.content.kind()} and plays no file. Send the id of a video.").told("Only a video can be kept steady. Select one.", "Hanya video yang bisa distabilkan. Pilih videonya.") }
+        let new = old.to_owned()
+        if !on {
+            for key in [STEADY, EDGES, WAY, WAY_OF, ENLARGED, MOVES] { animation.drop_param(mut new, key) }
+            animation.add_changes(mut edits, s.id, old, new)
+            continue
+        }
+        let strength = word_in(ask, "strength", ["light", "medium", "strong"])? ?? (if steadied(old).is_empty() { "medium" } else { steadied(old) })
+        let edges = animation.flag_in(ask, "edges")? ?? (old.params.flag(EDGES) ?? true)
+        if feature.has(ask, "shake") {
+            if ids.len() != 1 { fail animation.stop("\"shake\" is that of one \"clip\". Send a message for each.") }
+            new.params.set(WAY, .Text(way_in(ask, old.to_owned())?))
+            new.params.set(WAY_OF, .Text((old.media() ?? "").to_owned()))
+            if !has_way(new) { fail animation.stop("\"shake\" has to go over all that \"${id}\" plays: ${animation.num(played(new).0)} to ${animation.num(played(new).1)} s of its file.").told("This clip is longer now. Try again.", "Klip ini sekarang lebih panjang. Coba lagi.") }
+        } else if !has_way(old.to_owned()) {
+            if ids.len() != 1 { fail animation.stop("\"${id}\" was not steadied before, so its shake has to be measured. Send one \"clip\" at a time.").told("Stabilize one clip at a time.", "Stabilkan satu klip dulu.") }
+            return shake_wanted(ask, s, old.to_owned(), strength, edges)?
+        }
+        new.params.set(STEADY, .Text(strength.clone()))
+        if edges { animation.drop_param(mut new, EDGES) } else { new.params.set(EDGES, .Flag(false)) }
+        if feature.has(ask, "shake") || strength != steadied(old) {
+            let found = steadier(new.params.text(WAY) ?? "", strength) ?? fail animation.stop("The shake of \"${id}\" can't be read any more. Send \"on\":false, then this again.").told("Set Stabilize to None, then try again.", "Pilih Tidak ada di Stabilkan, lalu coba lagi.")
+            new.params.set(MOVES, .Text(found.0))
+            new.params.set(ENLARGED, .Number(found.1))
+        }
+        animation.add_changes(mut edits, s.id, old, new)
+    }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, ids)
+    animation.step(ask, p, if on { "Stabilize" } else { "Stop stabilizing" }, move edits, v)?
+}
+
+/// What to measure: the shake of the part the clip plays, with a second more on both sides, so that it can still be
+/// trimmed.
+priv fn shake_wanted(ask: std.json.DocNode, s: project.Scene, c: project.Clip, strength: str, edges: bool) -> feature.Reply fails { animation.Stop } {
+    let (first, last) = played(c)
+    if last - first > LONGEST { fail animation.stop("\"${c.id}\" plays ${animation.num(last - first)} s of its file, and at most ${animation.num(LONGEST)} s can be steadied. Split it first.").told("This clip is longer than 10 minutes. Split it first.", "Klip ini lebih dari 10 menit. Bagi dulu.") }
+    let send = feature.Values.new()
+    send.text("do", "place.stabilize")
+    send.text("scene", s.id)
+    send.text("clip", c.id)
+    send.text("strength", strength)
+    send.flag("edges", edges)
+    for key in ["person", "over"] { if animation.flag_in(ask, key)? is .Some(is_on) { send.flag(key, is_on) } }
+    let v = feature.Values.new()
+    v.json("needs", "[\"shake\"]")
+    v.text("clip", c.id)
+    v.text("media", (c.media() ?? "").to_owned())
+    v.number("from", std.f64.max(first - 1.0, 0.0))
+    let end = last + 1.0
+    if c.source_duration is .Some(all) { end = std.f64.max(std.f64.min(end, all.to_seconds()), last) }
+    v.number("to", end)
+    v.json("send", send.done())
+    feature.says(v)
+}
+
+/// What was measured, from "shake": a row for each picture of the file.
+priv fn shook_in(ask: std.json.DocNode) -> Vec<Shook> fails { animation.Stop } {
+    let wanted = "\"shake\" is a list of [seconds of the file, x, y, turn, scale], one for each picture: how it moved since the one before, x and y as shares of its width and height, turn in degrees, scale 1 for as large as before. [seconds] alone where that isn't known."
+    let all = ask.get("shake") ?? fail animation.stop(wanted)
+    if !all.is_array() || all.len() < 2 { fail animation.stop(wanted) }
+    let out: Vec<Shook> = []
+    for i in 0..all.len() {
+        let row = all.at(i) ?? break
+        if !row.is_array() || (row.len() != 1 && row.len() != 5) { fail animation.stop(wanted) }
+        let n: Vec<f64> = []
+        for k in 0..row.len() { n.push((row.at(k) ?? fail animation.stop(wanted)).as_f64() ?? fail animation.stop(wanted)) }
+        if !(n[0] >= 0.0 && n[0] <= 1000000.0) || (i > 0 && !(n[0] - out[i - 1].time > 0.0001)) { fail animation.stop(wanted) }
+        let one = Shook { time: n[0], step: Pose {}, known: i == 0 || n.len() == 5 }
+        if n.len() == 5 {
+            if !(abs(n[1]) <= 1.0 && abs(n[2]) <= 1.0 && abs(n[3]) <= 60.0 && n[4] >= 0.5 && n[4] <= 2.0) { fail animation.stop(wanted) }
+            one.step = Pose { x: n[1], y: n[2], turn: n[3], size: std.f64.ln(n[4]) }
+        }
+        out.push(one)
+    }
+    out
+}
+
+/// The way of the camera, for the clip.
+priv fn way_in(ask: std.json.DocNode, c: project.Clip) -> str fails { animation.Stop } {
+    let shape = shape_of(ask, c)?
+    let steps = shook_in(ask)?
+    // From here on both ways are in widths, so that what turns keeps its shape.
+    for i in 0..steps.len() { steps[i].step.y /= shape }
+    way_of(steps, shape) ?? fail animation.stop("\"shake\" has at most ${picture.MOST_PICTURES} pictures. Split the clip first.").told("This clip is too long for this. Split it first.", "Klip ini terlalu panjang untuk ini. Bagi dulu.")
+}
+
+/// The width of the clip's file for a height of 1.
+priv fn shape_of(ask: std.json.DocNode, c: project.Clip) -> f64 fails { animation.Stop } {
+    let size: project.Size = if size_of_file(ask, (c.media() ?? "").to_owned())? is .Some(known) { known } else { fail animation.stop("Send \"sizes\":{\"${c.media() ?? ""}\":[width,height]} with how large the file is.").told("The size of this file isn't known yet. Wait until it has loaded, then try again.", "Ukuran file ini belum diketahui. Tunggu sampai termuat, lalu coba lagi.") }
+    std.f64.clamp(size.width / size.height, 0.01, 100.0)
+}
+
+/// The part for videos: how steady, and whether the edges that move are hidden.
+priv fn steady_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>) {
+    if ids.any({ id => if s.clip(id) is .Some(c) { !(c.content is .Video(_)) } else { true } }) { return }
+    let now = animation.same_of(s, ids) { c => if steadied(c).is_empty() { "none" } else { steadied(c) } }
+    sheet.choice("steady", "Stabilize", "Stabilkan", now, [animation.item(x.0, x.1, x.2) for x in STRENGTHS])
+    if now == "none" { return }
+    let hides = animation.same_of(s, ids) { c => if c.params.flag(EDGES) ?? true { "on" } else { "off" } }
+    sheet.toggle("steadyEdges", "Zoom in to hide the edges", "Perbesar supaya tepinya tidak terlihat", hides == "on")
+}
+
+/// A strength that was chosen, "none" for off, or "" for the other way with the edges. A video that was not measured
+/// yet is answered with what to measure.
+priv fn steady_chosen(mut t: animation.Turn, ask: std.json.DocNode, s: project.Scene, ids: Vec<str>, value: str) -> feature.Reply fails { animation.Stop } {
+    let v = animation.for_clips(s, ids)
+    if value == "none" { v.flag("on", false) } else if !value.is_empty() { v.text("strength", value) } else {
+        v.flag("edges", ids.any({ id => if s.clip(id) is .Some(c) { !(c.params.flag(EDGES) ?? true) } else { false } }))
+    }
+    let doc = std.json.Doc.parse(animation.as_person(v)) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
+    if value != "none" && ids.any({ id => if s.clip(id) is .Some(c) { !has_way(c) } else { false } }) { return stabilize(doc.root(), t.now)? }
+    tell(mut t, ask, "stabilize", v)?
+    t.done(if value == "none" { "Stop stabilizing" } else { "Stabilize" })
+}

@@ -1,0 +1,179 @@
+/// Takes a mark, a logo or a passer-by out of a picture: a box that is filled from around it, blurred, or made of
+/// squares. When the thing moves, the box goes along, by what somebody measured.
+namespace looks
+
+priv const ERASE_FIELDS: [str; 7] = ["area", "fill", "follow", "path", "at", "effect", "new"]
+priv const AREA_WANTED: str = "\"area\" is the box around it as [left, top, width, height], each a share of the clip's picture from 0 to 1: [0.8,0.05,0.15,0.1]."
+
+/// How narrow a box can be, as a share of the picture.
+priv const NARROWEST: f64 = 0.01
+/// What the box of a thing that moves gets on each side.
+priv const SPARE: f64 = 0.003
+
+/// A box by its middle, in shares of the whole picture of the clip.
+@derive(Copy)
+priv struct Area { x: f64, y: f64, width: f64, height: f64 }
+
+/// The numbers "left, top, width, height" as a box within the picture. None when they are no box.
+priv fn area_of(n: Vec<f64>) -> Option<Area> {
+    if n.len() != 4 || n.any({ x => !x.is_finite() }) || !(n[2] > 0.0 && n[3] > 0.0) { return .None }
+    let left = std.f64.clamp(n[0], 0.0, 1.0 - NARROWEST)
+    let top = std.f64.clamp(n[1], 0.0, 1.0 - NARROWEST)
+    let right = std.f64.clamp(n[0] + n[2], left + NARROWEST, 1.0)
+    let bottom = std.f64.clamp(n[1] + n[3], top + NARROWEST, 1.0)
+    .Some(Area { x: (left + right) / 2.0, y: (top + bottom) / 2.0, width: right - left, height: bottom - top })
+}
+
+priv fn area_in(ask: std.json.DocNode) -> Option<Area> fails { animation.Stop } {
+    let at = ask.get("area") ?? return .None
+    if !at.is_array() { fail animation.stop(AREA_WANTED) }
+    let numbers: Vec<f64> = []
+    for i in 0..at.len() {
+        let one = at.at(i) ?? break
+        numbers.push(one.as_f64() ?? fail animation.stop(AREA_WANTED))
+    }
+    if numbers.any({ x => !(x >= 0.0 && x <= 1.0) }) { fail animation.stop(AREA_WANTED) }
+    .Some(area_of(numbers) ?? fail animation.stop(AREA_WANTED))
+}
+
+priv fn path_of(e: project.Effect, key: str) -> str { std.text.join(["effects", e.id.clone(), "params", key.clone()], ".") }
+
+/// The box of the effect at a moment of the timeline.
+priv fn area_at(c: project.Clip, i: u64, at: tempo.Time) -> Area {
+    let e = c.effects[i].clone()
+    let local = at.max(c.start).min(c.end()).sub(c.start).ticks.to_f64()
+    let x = picture.number_of(c.animations, path_of(e, "x"), local, e.params.number("x") ?? 0.5)
+    let y = picture.number_of(c.animations, path_of(e, "y"), local, e.params.number("y") ?? 0.5)
+    Area { x, y, width: e.params.number("width") ?? 0.2, height: e.params.number("height") ?? 0.2 }
+}
+
+/// Whether the box goes along with something.
+priv fn goes_along(c: project.Clip, i: u64) -> bool {
+    let path = path_of(c.effects[i], "x")
+    c.animations.any({ a => a.path == path })
+}
+
+/// A number for the message, with all that counts of it and without a tail of noughts.
+priv fn digits(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, 9)
+    out
+}
+
+priv fn rounded(x: f64) -> f64 { std.f64.round(x * 1000000.0) / 1000000.0 + 0.0 }
+
+/// Puts the box there, where it stays.
+priv fn stand_still(mut c: project.Clip, i: u64, b: Area) {
+    let e = c.effects[i].clone()
+    let gone: Vec<str> = [path_of(e, key) for key in ["x", "y", "width", "height", "amount"]]
+    c.animations.retain({ a => !gone.contains(a.path) })
+    c.effects[i].params.set("x", .Number(rounded(b.x)))
+    c.effects[i].params.set("y", .Number(rounded(b.y)))
+    c.effects[i].params.set("width", .Number(rounded(b.width)))
+    c.effects[i].params.set("height", .Number(rounded(b.height)))
+    c.effects[i].params.set("amount", .Number(1.0))
+}
+
+/// Puts a box over something in the picture of clips, or changes the one they have. With "follow" and no "path" the
+/// answer says what to measure, and which message to send then.
+priv fn erase(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let known: Vec<str> = [x.clone() for x in ERASE_FIELDS]
+    for key in animation.others_in(ask, known) { fail animation.stop("looks.erase has no \"${key}\". It has: ${std.text.join(known, ", ")}.") }
+    let ids = animation.free_clips(ask, s)?
+    let area = area_in(ask)?
+    let fill = animation.field_text(ask, "fill")?
+    let ways = choices_of("fill")
+    if fill is .Some(way) { if !ways.contains(way) { fail animation.stop("\"fill\" is one of: ${std.text.join(ways, ", ")}.") } }
+    let follow = animation.flag_in(ask, "follow")?
+    let has_path = feature.has(ask, "path")
+    let moves = has_path || follow == .Some(true)
+    if moves && ids.len() != 1 { fail animation.stop("One \"clip\" at a time can be followed in.").told("Select one clip for this.", "Pilih satu klip untuk ini.") }
+    let name = animation.field_text(ask, "effect")? ?? "erase"
+    let is_new = animation.flag_in(ask, "new")? ?? false
+    let when = animation.number_in(ask, "at", 0.0, 1000000.0)?
+    let edits: Vec<project.Edit> = []
+    let v = feature.Values.new()
+    animation.put_clips(mut v, ids)
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        animation.need_shown(old)?
+        need_own_look(s, old)?
+        need_fitting(old, "erase")?
+        let new = old.to_owned()
+        let there: Option<u64> = if is_new { .None } else { effect_at(new, name)? }
+        if there is .None {
+            if name != "erase" { fail animation.stop("\"${id}\" has no effect \"${name}\". Leave \"effect\" out and send \"area\" for a new box.") }
+            if area.is_none() { fail animation.stop("\"${id}\" has no such box yet. ${AREA_WANTED}") }
+            let e = project.Effect { id: animation.new_effect_id(new, "erase"), kind: "erase" }
+            for x in settings_for(.Effect, "erase") { e.params.set(x.key, x.rest.clone()) }
+            new.effects.push(move e)
+        }
+        let i = there ?? new.effects.len() - 1
+        if new.effects[i].kind != "erase" { fail animation.stop("\"${name}\" is ${new.effects[i].kind}. looks.erase changes a box that takes something away.") }
+        if ids.len() == 1 { v.text("effect", new.effects[i].id) }
+        let at = if when is .Some(x) { tempo.Time.seconds(x) } else { new.start }
+        if moves && (at < new.start || at > new.end()) { fail animation.stop("\"at\" ${animation.sec(at)} is outside of \"${id}\", which shows from ${animation.sec(new.start)} to ${animation.sec(new.end())}.").told("Move the playhead over this clip first.", "Taruh playhead di klip ini dulu.") }
+        if moves && !(new.content is .Video(_)) { fail animation.stop("\"${id}\" is a ${new.content.kind()}, in which nothing moves. Leave \"follow\" out.").told("Nothing moves in a picture. This is for a video.", "Di gambar tidak ada yang bergerak. Ini untuk video.") }
+        if area is .Some(b) { stand_still(mut new, i, b) } else if follow == .Some(false) { stand_still(mut new, i, area_at(new, i, at)) }
+        if fill is .Some(way) { new.effects[i].params.set("fill", .Text(way.clone())) }
+        if moves && !has_path { return way_wanted(ask, s, new, i, there.is_none(), at)? }
+        if has_path {
+            let lost = go_along(ask, p.settings.fps.grid(), mut new, i, at)?
+            let gone = tempo.Time.ZERO
+            let spans: Vec<str> = []
+            for (a, b) in lost {
+                gone = gone.add(b.sub(a))
+                spans.push("[${animation.sec(a)},${animation.sec(b)}]")
+            }
+            v.json("lost", "[${std.text.join(spans, ",")}]")
+            v.number("lostShare", gone.to_seconds() / new.duration.to_seconds())
+        }
+        animation.add_changes(mut edits, s.id, old, new)
+    }
+    animation.step(ask, p, "Remove a mark", move edits, v)?
+}
+
+/// What somebody has to measure before the box can go along: the file, where to look in it, in its own seconds, and
+/// the message to send then with "path".
+priv fn way_wanted(ask: std.json.DocNode, s: project.Scene, c: project.Clip, i: u64, is_new: bool, at: tempo.Time) -> feature.Reply fails { animation.Stop } {
+    let b = area_at(c, i, at)
+    let send = feature.Values.new()
+    send.text("do", "looks.erase")
+    send.text("scene", s.id)
+    send.text("clip", c.id)
+    if is_new { send.flag("new", true) } else { send.text("effect", c.effects[i].id) }
+    send.json("area", said_area(b, ","))
+    send.text("fill", c.effects[i].params.text("fill") ?? "around")
+    send.json("at", digits(at.to_seconds()))
+    for key in ["person", "over"] { if animation.flag_in(ask, key)? is .Some(is_on) { send.flag(key, is_on) } }
+    let v = feature.Values.new()
+    v.json("needs", "[\"path\"]")
+    v.text("clip", c.id)
+    v.text("video", c.id)
+    v.text("media", (c.media() ?? "").to_owned())
+    // A clip that plays its file backwards shows its first second last.
+    let one = timeline.file_time(c, c.start)
+    let two = timeline.file_time(c, c.end())
+    v.number("from", one.min(two).to_seconds())
+    v.number("to", one.max(two).to_seconds())
+    v.number("at", timeline.file_time(c, at).to_seconds())
+    v.json("x", digits(rounded(std.f64.clamp(b.x, 0.0, 1.0))))
+    v.json("y", digits(rounded(std.f64.clamp(b.y, 0.0, 1.0))))
+    v.json("width", digits(rounded(b.width)))
+    v.json("height", digits(rounded(b.height)))
+    v.json("send", send.done())
+    feature.says(v)
+}
+
+/// The box as "left, top, width, height" within the picture, with `between` between the numbers. Between brackets for
+/// a message, or for the page with spaces and without them.
+priv fn said_area(b: Area, between: str) -> str {
+    let left = std.f64.clamp(b.x - b.width / 2.0, 0.0, 1.0 - NARROWEST)
+    let top = std.f64.clamp(b.y - b.height / 2.0, 0.0, 1.0 - NARROWEST)
+    let right = std.f64.clamp(b.x + b.width / 2.0, left + NARROWEST, 1.0)
+    let bottom = std.f64.clamp(b.y + b.height / 2.0, top + NARROWEST, 1.0)
+    let all: Vec<str> = [digits(std.f64.round(x * 10000.0) / 10000.0 + 0.0) for x in [left, top, right - left, bottom - top]]
+    let out = std.text.join(all, between)
+    if between == "," { "[${out}]" } else { out }
+}

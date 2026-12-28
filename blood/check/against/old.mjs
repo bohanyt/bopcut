@@ -1,7 +1,7 @@
 // Runs the scripts in the first editor, seen only from outside, and keeps its project after each action:
 //   EDITOR=http://127.0.0.1:3111 DATA=<BOPENCUT_DATA> node old.mjs OUT [names, separated by commas]
 // The editor is driven as an agent drives it (docs/agent/mcp.md): a new project, then a draft for each action.
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openPage } from "./person.mjs";
@@ -61,6 +61,10 @@ async function question(projectId, { tool: name, ...args }) {
 	const subtitles = said.subtitles ?? said.result?.subtitles;
 	const at = typeof subtitles === "string" && [subtitles, join(process.env.WORK ?? "", subtitles), join(process.env.WORK ?? "", "exports", subtitles)].find((path) => existsSync(path));
 	if (at) said.subtitleText = readFileSync(at, "utf8");
+	// A timeline for another editor is a file of text too.
+	const file = said.file ?? said.result?.file;
+	const written = /\.xml$/.test(file ?? "") && [file, join(process.env.WORK ?? "", file), join(process.env.WORK ?? "", "exports", file)].find((path) => existsSync(path));
+	if (written) said.fileText = readFileSync(written, "utf8");
 	return JSON.parse(JSON.stringify(said).replaceAll(process.env.WORK ?? "\0", "WORK"));
 }
 
@@ -97,6 +101,13 @@ function noteFiles(ops, project, files) {
 const why = (said) =>
 	(said.result?.results ?? []).filter((r) => r.error).map((r) => `${r.op}: ${r.error}`).join("; ") || JSON.stringify(said).slice(0, 600);
 
+/** What the page shows when a step doesn't go: a picture, and the names on it. */
+async function shown(opened, path) {
+	await opened?.page.screenshot({ path: `${path}.png` }).catch(() => {});
+	const names = await opened?.page.locator("body").ariaSnapshot().catch(() => null);
+	if (names) writeFileSync(`${path}.txt`, names);
+}
+
 let failed = 0;
 async function record(script, out) {
 	const made = await tool("create_project", { name: script.name, shape: "wide", fps: 30, mode: "creating", ...script.project });
@@ -107,6 +118,23 @@ async function record(script, out) {
 	const steps = [{ name: "(start)", old: script.start }, ...script.actions];
 	for (const step of steps) {
 		const begun = Date.now();
+		// A file that the page gives to a person, kept beside the recorded projects.
+		if (step.keep) {
+			let wrong = null;
+			try {
+				opened ??= await openPage(made.projectId);
+				const [given] = await Promise.all([opened.page.waitForEvent("download", { timeout: 60_000 }), step.keep.steps(opened)]);
+				copyFileSync(await given.path(), join(out, step.keep.name));
+			} catch (error) {
+				wrong = error.message.split("\n").slice(0, 4).join(" ").slice(0, 500);
+				failed += 1;
+				await shown(opened, join(out, `${script.name}-${kept.states.length}`));
+			}
+			kept.states.push(JSON.parse(readFileSync(file, "utf8")));
+			kept.said.push(wrong);
+			console.log(`${wrong ? "FAILED" : "done  "} ${script.name} / ${step.name} (${Date.now() - begun} ms) ${wrong ?? ""}`);
+			continue;
+		}
 		if (step.person || step.ask) {
 			const before = statSync(file).mtimeMs;
 			let wrong = null;
@@ -119,7 +147,7 @@ async function record(script, out) {
 			} catch (error) {
 				wrong = error.message.split("\n").slice(0, 4).join(" ").slice(0, 500);
 				failed += 1;
-				await opened?.page.screenshot({ path: join(out, `${script.name}-${kept.states.length}.png`) }).catch(() => {});
+				await shown(opened, join(out, `${script.name}-${kept.states.length}`));
 			}
 			kept.states.push(step.ask || wrong ? JSON.parse(readFileSync(file, "utf8")) : await changed(file, before));
 			kept.said.push(wrong);

@@ -3,7 +3,7 @@ namespace looks
 
 priv struct Kind { name: str, does: str }
 
-priv const KINDS: [Kind; 16] = [
+priv const KINDS: [Kind; 17] = [
     Kind { name: "blur", does: "out of focus" },
     Kind { name: "color-adjust", does: "brightness, contrast, saturation, temperature, tint" },
     Kind { name: "curves", does: "how bright each tone comes out" },
@@ -20,6 +20,7 @@ priv const KINDS: [Kind; 16] = [
     Kind { name: "mirror", does: "one side reflected" },
     Kind { name: "green-screen", does: "takes a one-color background out; clips only" },
     Kind { name: "outline", does: "a line around a cutout, text or shape; clips only" },
+    Kind { name: "erase", does: "takes a logo or a mark out of the picture; clips only, see looks.erase" },
 ]
 
 priv fn kind_names() -> str { std.text.join([x.name.clone() for x in KINDS], ", ") }
@@ -32,6 +33,7 @@ priv fn kind_of(name: str) -> Option<str> {
         "bw" | "black-and-white" | "grayscale" => "black-white",
         "curve" => "curves",
         "stroke" => "outline",
+        "remove-area" | "delogo" => "erase",
         _ => name.clone(),
     }
     if KINDS.any({ x => x.name == usual }) { .Some(usual) } else { .None }
@@ -120,22 +122,23 @@ priv fn need_own_look(s: project.Scene, c: project.Clip) fails { animation.Stop 
     if c.links.transition_of is .None { return }
     let .Some(from) = c.links.transition_from else { return }
     if s.find_clip(from) is .None { return }
-    fail animation.stop("\"${c.id}\" is part of a transition and wears the effects and masks of \"${from}\". Send \"clip\":\"${from}\".")
+    fail animation.stop("\"${c.id}\" is part of a transition and wears the effects and masks of \"${from}\". Send \"clip\":\"${from}\".").told("This is a part of a transition. Select the clip before the cut.", "Ini bagian dari transisi. Pilih klip sebelum potongannya.")
 }
 
 priv fn need_fitting(c: project.Clip, kind: str) fails { animation.Stop } {
-    if kind != "green-screen" { return }
+    if kind != "green-screen" && kind != "erase" { return }
     match c.content {
         .Video(_) => {}
         .Image(_) => {}
-        _ => fail animation.stop("A green screen works on a video or an image, and \"${c.id}\" is a ${c.content.kind()}."),
+        _ if kind == "erase" => fail animation.stop("A mark is taken out of a video or an image, and \"${c.id}\" is a ${c.content.kind()}.").told("A mark is taken out of a video or an image. Select one of those.", "Tanda hanya bisa dihapus dari video atau gambar. Pilih salah satunya."),
+        _ => fail animation.stop("A green screen works on a video or an image, and \"${c.id}\" is a ${c.content.kind()}.").told("A green screen works on a video or an image. Select one of those.", "Green screen hanya untuk video atau gambar. Pilih salah satunya."),
     }
 }
 
 priv fn effect_layer(ask: std.json.DocNode, p: project.Project, s: project.Scene, sent: str) -> feature.Reply fails { animation.Stop } {
     let kind = kind_of(sent) ?? fail animation.stop("There is no effect \"${sent}\". Send one of: ${kind_names()}.")
     let wrong = "Send \"clip\" with the id of a clip, or \"from\" and \"seconds\" for a layer over a part of the timeline, as {\"effect\":\"${kind}\",\"from\":3,\"seconds\":2}."
-    if kind == "green-screen" || kind == "outline" { fail animation.stop("${kind} works on a clip only. Send \"clip\" with its id.") }
+    if kind == "green-screen" || kind == "outline" || kind == "erase" { fail animation.stop("${kind} works on a clip only. Send \"clip\" with its id.") }
     let from = animation.number_in(ask, "from", 0.0, 1000000.0)? ?? fail animation.stop(wrong)
     let seconds = animation.number_in(ask, "seconds", 0.01, 1000000.0)? ?? fail animation.stop(wrong)
     let grid = p.settings.fps.grid()

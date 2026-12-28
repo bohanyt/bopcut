@@ -55,7 +55,7 @@ priv fn ease_from(mut lanes: Vec<Lane>, clip: str, f: Found, time: tempo.Time, e
         if ease == .Line || ease == .Hold { return }
         fail jumps(f)
     }
-    if ease == .Bounce && f.is_color { fail stop("A color can't bounce. Send another \"ease\" for \"${f.name}\": ${EASES}.") }
+    if ease == .Bounce && f.is_color { fail stop("A color can't bounce. Send another \"ease\" for \"${f.name}\": ${EASES}.").told("A color can't bounce. Pick another curve.", "Warna tidak bisa memantul. Pilih kurva lain.") }
     for n in 0..lanes.len() {
         let i = key_index(lanes[n].channel.keys, time) ?? continue
         let prefix = key_id(clip, f.path, lanes[n].part, time, [])

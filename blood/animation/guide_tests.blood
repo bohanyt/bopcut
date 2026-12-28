@@ -1,7 +1,7 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, and runs.
 namespace animation
 
-priv const GUIDE: [str; 13] = [
+priv const GUIDE: [str; 14] = [
     r#"{"do":"animation.zoom","clip":"take","from":4,"seconds":3,"amount":140,"ease":1}"#,
     r#"{"do":"animation.zoom","from":4,"seconds":3,"amount":140,"ease":1}"#,
     r#"{"do":"animation.keys","clip":"take","set":"scale","keys":[[4,1,"ease-in-out"],[5,1.4]]}"#,
@@ -10,6 +10,7 @@ priv const GUIDE: [str; 13] = [
     r#"{"do":"animation.clear","clip":"hook"}"#,
     r#"{"do":"animation.shake","clip":"take","at":2,"seconds":1}"#,
     r#"{"do":"animation.shake","clip":"take","kind":"hand-held"}"#,
+    r#"{"do":"animation.held","clip":"take","like":"walk","strength":0.8}"#,
     r#"{"do":"animation.animate","clip":"hook","in":"pop","out":"fade","inSeconds":0.3}"#,
     r#"{"do":"animation.sway","clip":"hook","how":"float"}"#,
     r#"{"do":"animation.wiggle","clip":"hook","set":"turn","amount":3}"#,
