@@ -17,6 +17,12 @@
 //                             the page can't work out itself. `asked` is that answer. The page stores its
 //                             steps first, and sends the message once more with `fields`. 202 as above
 //
+//   POST {prefix}/{project}   {"do":"review.reject","note":"n1","back":true}
+//                             { ok: true, edits: […] }: what takes back the edit of an agent that the
+//                             note asks about, for the person's own step. Or { ok: true, stays: "changed" }
+//                             when the same was changed after it, and "unknown" when it is not known
+//                             which steps it was
+//
 // The files of a project are not kept this way: the messages of `media` run in the server
 // (media-http.js).
 
@@ -41,6 +47,7 @@ export function givenHandler(agents, { prefix = "/given" } = {}) {
 			else {
 				const { do: name, got, asked, ...fields } = await messageOf(request, response);
 				if (typeof name !== "string" || !NAME.test(name) || name.startsWith("media.")) refuse(response, 400, "call", '"do" is the name of a message, as "text.caption". Those of media go to /media.');
+				else if (name === "review.reject" && fields.back === true) say(response, 200, { ok: true, ...(await agents.takenBack(project, String(fields.note))) });
 				else if (got !== undefined) {
 					await agents.keepGiven(project, name, got);
 					say(response, 200, { ok: true });

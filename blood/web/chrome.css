@@ -319,6 +319,8 @@ body:has(#trimmer:not([hidden])) #handles { visibility: hidden; }
 #waiting .part .sign { flex: none; width: 14px; height: 14px; margin-top: 2px; }
 #waiting .part .label { flex: 1; min-width: 0; display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; font: 400 var(--quiet-text) / 1.45 system-ui, sans-serif; }
 #waiting .part .side { flex: none; color: var(--quiet); font: 400 var(--quiet-text) / 1.45 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+#waiting li p { margin: 4px 0 0 calc(14px + var(--gap)); color: var(--quiet); font: 400 var(--quiet-text) / 1.45 system-ui, sans-serif; }
+#waiting li p b { color: var(--ink); font-weight: 600; }
 #waiting .buttons { display: flex; justify-content: flex-end; gap: var(--gap); margin-top: var(--gap); }
 #waiting .buttons button { height: 24px; padding: 0 var(--edge); border-radius: var(--radius); background: color-mix(in srgb, var(--ink) 9%, transparent); font-size: var(--quiet-text); }
 #waiting .buttons button:hover { background: color-mix(in srgb, var(--ink) 16%, transparent); }

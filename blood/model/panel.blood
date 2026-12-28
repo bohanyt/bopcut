@@ -143,7 +143,7 @@ priv fn list_of(key: str) -> Option<(str, str, Vec<animation.Item>)> {
         "modelAnimationLoop" => ("After its end", "Setelah selesai", [word("once", "Hold the last frame", "Tahan frame terakhir"), word("loop", "Loop", "Ulang"), word("pingpong", "Back and forth", "Bolak-balik")]),
         "modelShadow" => ("Shadow", "Bayangan", [word("off", "Off", "Mati"), word("ground", "On the ground", "Di tanah"), word("all", "On the ground and the model", "Di tanah dan model")]),
         "modelBackground" => ("Background", "Latar belakang", [word("none", "None", "Tidak ada"), word("color", "Color", "Warna"), word("gradient", "Gradient", "Gradasi"), word("sky", "Sky", "Langit")]),
-        "cameraTone" => ("Color of light", "Warna cahaya", [word("none", "As it is", "Apa adanya"), word("natural", "Natural", "Natural"), word("film", "Film", "Film")]),
+        "cameraTone" => ("Color of light", "Warna cahaya", [word("none", "As it is", "Apa adanya"), word("natural", "Natural", "Alami"), word("film", "Film", "Film")]),
         "lightKind" => ("Kind of light", "Jenis lampu", [word("directional", "Directional light", "Lampu searah"), word("point", "Point light", "Lampu titik"), word("spot", "Spot light", "Lampu sorot"), word("ambient", "Ambient light", "Cahaya sekitar"), word("surroundings", "Surroundings", "Pantulan sekitar")]),
         "lightRoom" => ("Around the scene", "Di sekitar adegan", [word("sky", "Open sky", "Langit terbuka"), word("studio", "Studio with lamps", "Studio berlampu"), word("photo", "360° photo", "Foto 360°")]),
         "groundShow" => ("Show", "Tampilkan", [word("shadow", "Only its shadows", "Bayangannya saja"), word("color", "A color", "Warna")]),

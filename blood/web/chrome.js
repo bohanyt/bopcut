@@ -128,8 +128,11 @@ export function showPageChrome(surface, player, recordKey) {
 	let asked = null;
 	function show(laid) {
 		setLook(laid.look);
-		if (document.documentElement.lang !== laid.lang)
+		if (document.documentElement.lang !== laid.lang) {
 			document.documentElement.lang = laid.lang;
+			bar.ariaLabel = say("Tools", "Alat");
+			path.ariaLabel = say("Scenes", "Daftar scene");
+		}
 		setKeys(laid.keys);
 		keepSettings(laid.kept);
 		for (const room of rooms) {

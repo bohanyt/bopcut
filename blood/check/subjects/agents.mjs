@@ -4,7 +4,7 @@ import { SAMPLE } from "../lib/project.mjs";
 
 const SECOND = 120000;
 
-export const seconds = 150;
+export const seconds = 200;
 
 export default async function (page, check, { steps }) {
 	if (!steps) {
@@ -56,10 +56,64 @@ export default async function (page, check, { steps }) {
 		await card.locator("li", { hasText: "The boom" }).getByText("Keep", { exact: true }).click();
 		await heard("1 edit to check");
 		equal(await card.locator("li").count(), 1, `edits in the list (${await note()})`);
+		// Nothing the AI did belongs to this one: it is told to the AI, and stays in the list until that is done.
 		await card.locator("li").getByText("Reject", { exact: true }).click();
+		await heard("1 rejected edit left");
+		await page.look("rejected");
+		const why = await card.locator("li p").textContent();
+		if (!why.includes("Still in the film until the AI takes it back")) throw Error(`the list says "${why}"`);
+		await card.locator("li").getByText("Off the list", { exact: true }).click();
 		await heard("");
 		equal(await card.isVisible(), false, "the list");
 		equal((await answers()).sort().join(), "kept,rejected", "the answers");
+	});
+
+	const words = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay[0].elements.find(({ id }) => id === "c7").params.content ?? "");
+	/** An AI writes another text and asks about it. */
+	const writes = (text, more) =>
+		steps.edit(id, [
+			{ do: "text", clip: "c7", text },
+			{ do: "review.note", text: `The sticker says "${text}"`, clip: "c7", review: true, ...more },
+		]);
+
+	await check("a rejected edit goes out of the film at once, and one undo has it again", async () => {
+		const before = await words();
+		await writes("SO CLOSE");
+		await heard("1 edit to check");
+		equal(await words(), "SO CLOSE", "the words of the AI");
+		await page.press("1 edit to check", "#head");
+		await card.locator("li").getByText("Reject", { exact: true }).click();
+		await heard("");
+		equal(await words(), before, `the words after Reject (${await note()})`);
+		equal(await note(), "Rejected and taken out of the film", "the page");
+		await page.look("taken-out");
+		await page.click(1000, 650);
+		await page.key("Control+z");
+		await heard("1 edit to check");
+		equal(await words(), "SO CLOSE", "the words after one undo");
+		await page.press("1 edit to check", "#head");
+		await card.locator("li").getByText("Reject", { exact: true }).click();
+		await heard("");
+	});
+
+	await check("one that was changed since stays, and the list says why", async () => {
+		// Not in the same frame as the note that was answered.
+		await writes("NOT YET", { start: 12.2 });
+		await heard("1 edit to check");
+		const box = await page.clip("Sticker");
+		await page.click(box.x + box.width / 2, box.y + box.height / 2);
+		await page.press("Text", "#title");
+		await tab.locator("#settings textarea").first().fill("Mine");
+		await page.click(1000, 650);
+		equal(await words(), "Mine", `the person's own words (${await note()})`);
+		await page.press("1 edit to check", "#head");
+		await card.locator("li").getByText("Reject", { exact: true }).click();
+		await heard("1 rejected edit left");
+		equal(await words(), "Mine", "the words after Reject");
+		const why = await card.locator("li p").textContent();
+		if (!why.includes("the same was changed after it")) throw Error(`the list says "${why}"`);
+		await page.look("stays");
+		await page.key("Escape");
 	});
 
 	await check("the list in both languages and sizes", async () => {
@@ -77,7 +131,7 @@ export default async function (page, check, { steps }) {
 		await steps.edit(id, [{ do: "text", clip: "c7", text: "WAIT FOR IT" }, { do: "delete", clip: "c8" }], "Later");
 		await open();
 		await away.waitFor();
-		equal(await away.locator("p").textContent(), "The AI made 2 changes while you were away", "the line");
+		equal(await away.locator("p").textContent(), "The AI changed 2 places while you were away", "the line");
 		await page.look("away");
 	});
 

@@ -4,7 +4,7 @@ import { equal } from "../lib/checks.mjs";
 import { FILM } from "../lib/page.mjs";
 import { WINDOWS } from "../lib/windows.mjs";
 
-export const seconds = 180;
+export const seconds = 300;
 
 export default async function (page, check) {
 	const { tab } = page;
@@ -60,9 +60,111 @@ export default async function (page, check) {
 		await page.key("Control+z");
 	});
 
+	/** Where the middle of these clips stands in the picture at each of these times, in thousandths of it. */
+	const ways = async (times, ...ids) => {
+		const all = [];
+		for (const at of times) {
+			await page.seek(at);
+			all.push(await tab.evaluate(async (ids) => {
+				const { placeOf } = await import("./placed.js");
+				return ids.map((id) => placeOf(id)?.at(0.5, 0.5).map((part) => Math.round(part * 1000)));
+			}, ids));
+		}
+		return ids.map((_, i) => all.map((one) => one[i]));
+	};
+	const isNear = (one, other, by) => one.flat().every((n, i) => Math.abs(n - other.flat()[i]) <= by);
+	const message = (name, fields) => tab.evaluate(async ([name, fields]) => (await import("./projects.js")).post(name, fields), [name, fields]);
+
+	await check("sway, wiggle, spring and follow turn into keyframes that play the same, and back", async () => {
+		const TIMES = [12100, 12400, 12700, 13000, 13300];
+		const cases = [
+			["sway", "Reaction", "c4", [["animation.sway", { clip: "c4", set: "x", amount: 200, seconds: 1.3 }]]],
+			["wiggle", "Reaction", "c4", [["animation.wiggle", { clip: "c4", set: "x", amount: 200 }]]],
+			["spring", "Reaction", "c4", [["animation.keys", { clip: "c4", set: "x", keys: [[1, -500], [1.5, 0]] }], ["animation.spring", { clip: "c4", set: "x" }]]],
+			["follow", "Sticker", "c7", [["animation.keys", { clip: "c4", set: "x", keys: [[1, -500], [2.3, 300]] }]]],
+		];
+		for (const [name, label, id, messages] of cases) {
+			const before = JSON.stringify(await one(id));
+			for (const [does, fields] of messages) await message(does, fields);
+			await select(label);
+			await page.press("Animation", "#title");
+			if (name === "follow") {
+				if (!(await tab.locator('#settings select[aria-label="Follow"]').isVisible())) await page.press("Follow, motion blur", "#settings");
+				await tab.locator('#settings select[aria-label="Follow"]').selectOption({ label: "Reaction" });
+				await page.wait();
+			}
+			const [moves] = await ways(TIMES, id);
+			if (new Set(moves.map(([x]) => x)).size < 3) throw Error(`${name} does not move: ${JSON.stringify(moves)} (${await note()})`);
+			const ruled = JSON.stringify(await one(id));
+			await page.press("Turn into keyframes", "#settings");
+			const baked = JSON.stringify(await one(id));
+			if (baked === ruled) throw Error(`${name}: nothing was turned (${await note()})`);
+			equal(await page.offers("Turn into keyframes"), false, `${name}: the button is still there`);
+			const [after] = await ways(TIMES, id);
+			if (!isNear(moves, after, 3)) throw Error(`${name} plays another way: ${JSON.stringify(moves)}, then ${JSON.stringify(after)}`);
+			await page.look(`baked-${name}`);
+			await page.key("Control+z");
+			equal(JSON.stringify(await one(id)), ruled, `${name} after undo`);
+			for (let i = 0; i < messages.length + (name === "follow" ? 1 : 0); i++) await page.key("Control+z");
+			equal(JSON.stringify(await one(id)), before, `${name}: the clip as it was`);
+		}
+	});
+
+	await check("a clip that goes with another one goes along when that is moved by hand", async () => {
+		await page.seek(12600);
+		const attached = async () => JSON.stringify((await one("c7")).attachedTo ?? null);
+		const stand = async () => (await ways([12600], "c4", "c7")).map(([at]) => at);
+		const [c4, c7] = await stand();
+		await select("Sticker");
+		await page.press("Transform", "#title");
+		const goesWith = tab.locator('#settings select[aria-label="Goes with"]');
+		await goesWith.scrollIntoViewIfNeeded();
+		await goesWith.selectOption({ label: "Reaction" });
+		await page.wait();
+		if (!(await attached()).includes("c4")) throw Error(`it goes with ${await attached()} (${await note()})`);
+		equal(JSON.stringify(await stand()), JSON.stringify([c4, c7]), "where they stand");
+		await page.look("goes-with");
+		/** Moves the clip below: by its numbers, as without a graphics card there is no box to pull (that is in film.mjs). */
+		const pull = async () => {
+			await select("Reaction");
+			await page.press("Transform", "#title");
+			for (const [name, far] of [["Position X", "300"], ["Position Y", "200"]]) {
+				const field = tab.locator(`#settings input[type="text"][aria-label="${name}"]`);
+				await field.scrollIntoViewIfNeeded();
+				await field.click();
+				await tab.keyboard.type(far);
+				await tab.keyboard.press("Enter");
+				await page.wait();
+			}
+			const [leader, own] = await stand();
+			return [leader[0] - c4[0], leader[1] - c4[1], own[0] - c7[0], own[1] - c7[1]];
+		};
+		const [right, down, ownRight, ownDown] = await pull();
+		if (right < 100 || down < 100) throw Error(`the clip was not moved: ${right}, ${down} (${await note()})`);
+		if (Math.abs(right - ownRight) > 1 || Math.abs(down - ownDown) > 1) throw Error(`it went ${ownRight}, ${ownDown}, and the other ${right}, ${down}`);
+		await page.look("went-along");
+		for (let i = 0; i < 2; i++) await page.key("Control+z");
+		equal(JSON.stringify(await stand()), JSON.stringify([c4, c7]), "both after undo");
+		// Let go in the menu, it stays where it is.
+		const titles = await page.clip("Sticker");
+		const menu = (name) => page.chooseInMenu(titles.x + titles.width / 2, name, titles.y + titles.height / 2);
+		await menu("Detach");
+		equal(await attached(), "null", `after Detach (${await note()})`);
+		const alone = await pull();
+		if (alone[0] < 100 || alone[2] || alone[3]) throw Error(`after Detach: ${alone}`);
+		for (let i = 0; i < 2; i++) await page.key("Control+z");
+		await menu("Attach to…");
+		await page.look("attach-menu");
+		await page.press("Reaction", "#menu");
+		if (!(await attached()).includes("c4")) throw Error(`from the menu it goes with ${await attached()} (${await note()})`);
+		for (let i = 0; i < 3; i++) await page.key("Control+z");
+		equal(await attached(), "null", "after undo");
+	});
+
 	await check("a keyframe is set at the playhead, and found again", async () => {
 		await page.seek(12000);
 		await select("Reaction");
+		await page.press("Animation", "#title");
 		const at = (await page.report()).playhead;
 		const mark = tab.locator('#settings [data-key="scale"] .mark');
 		equal(await mark.getAttribute("aria-pressed"), "false", "the mark before");

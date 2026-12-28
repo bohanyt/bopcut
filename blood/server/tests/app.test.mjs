@@ -107,6 +107,16 @@ test("the pages: the list, a new project, the files of the page and nothing else
 	assert.equal((await ask(`${at}/web/main.js`, { method: "POST" })).status, 405);
 });
 
+test("a new project has its name in the language of the page, or else of the browser", TIME, async (t) => {
+	const root = await tempRoot(t);
+	for (const [data, path, headers] of [["asked", "?lang=id", { "accept-language": "en-US,en" }], ["browser", "", { "accept-language": "id-ID,id;q=0.9,en;q=0.8" }]]) {
+		const editor = await start({ data: `${root}/${data}`, port: 0, program, modules });
+		t.after(() => editor.stop());
+		assert.equal((await ask(`${editor.at}/web/${path}`, { headers })).headers.location, "/web/?shared=tanpa-judul", data);
+		assert.equal(JSON.parse((await ask(`${editor.at}/projects?names=1`)).text).projects[0].name, "Tanpa judul");
+	}
+});
+
 test("its data and its tools have folders of their own", async (t) => {
 	const root = await tempRoot(t);
 	assert.equal(dataFolder("", { BOPCUT_NEXT_DATA: root }), join(root));

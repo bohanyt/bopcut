@@ -7,7 +7,7 @@ import { toEditor, typesIn } from "./keys.js";
 import { heard, listen } from "./listen.js";
 import { media } from "./media.js";
 import { pictures } from "./draw/pictures.js";
-import { pick, showArea, stopPicking } from "./over.js";
+import { pick, setChanging, showArea, stopPicking } from "./over.js";
 import { placeOf } from "./placed.js";
 import { sign } from "./signs.js";
 import { downPart } from "./sound/down.js";
@@ -55,9 +55,10 @@ export function panelIn(box, surface, act) {
 	let waiting = null;
 	let frame = 0;
 
-	/** A value on the way: told at most once a frame. */
-	function hold(key, text) {
-		held = { key, text };
+	/** A value on the way: told at most once a frame. `typed`: it is in a field, and stays held until that is left. */
+	function hold(key, text, typed = false) {
+		held = { key, text, typed };
+		setChanging(true);
 		waiting = held;
 		frame ||= requestAnimationFrame(() => {
 			frame = 0;
@@ -69,10 +70,19 @@ export function panelIn(box, surface, act) {
 	/** The value it ends with. */
 	function settle(key, text) {
 		held = null;
+		setChanging(false);
 		waiting = null;
 		act({ does: "typed", key, text, held: false });
 		// A refused value goes back to what the project has.
 		setTimeout(refresh);
+	}
+	/** What was held is given up: the project is as it was before. */
+	function drop() {
+		if (!held) return;
+		act({ does: "leave", key: held.key, text: "", held: false });
+		held = null;
+		setChanging(false);
+		waiting = null;
 	}
 	const press = (key) => {
 		act({ does: "press", key, text: "", held: false });
@@ -81,6 +91,7 @@ export function panelIn(box, surface, act) {
 	const hands = {
 		hold,
 		settle,
+		drop,
 		press,
 		find,
 		isHeld: (key) => held?.key === key,
@@ -95,7 +106,7 @@ export function panelIn(box, surface, act) {
 	for (const kind of ["pointerup", "pointercancel"])
 		window.addEventListener(kind, () => {
 			const now = held;
-			if (now) setTimeout(() => held && held.key === now.key && settle(held.key, held.text));
+			if (now && !now.typed) setTimeout(() => held && held.key === now.key && settle(held.key, held.text));
 		});
 	// A text is done before a press elsewhere can select another clip.
 	window.addEventListener(
@@ -123,9 +134,7 @@ export function panelIn(box, surface, act) {
 	function show(feature, parts) {
 		const next = JSON.stringify([feature, parts.map(shapeOf)]);
 		if (next !== shape) {
-			if (held) act({ does: "leave", key: held.key, text: "", held: false });
-			held = null;
-			waiting = null;
+			drop();
 			shape = next;
 			of = feature;
 			build(parts);
@@ -257,8 +266,11 @@ function setMark(mark, { label, keyed }) {
 	mark.ariaLabel = `${label}: keyframe`;
 }
 
-/** One of the page's own fields: told when it is left or Enter is pressed, and only when it changed. */
-function field(input, { settle, back }, key, enter) {
+/**
+ * One of the page's own fields: told when it is left or Enter is pressed, and only when it changed. `isLive`: also while
+ * it is typed in, as a value that is held, so the film shows it at once and all of it is one step in the end.
+ */
+function field(input, { hold, settle, drop, back }, key, enter, isLive = false) {
 	let kept = "";
 	const done = () => {
 		if (!input.isConnected || input.value === kept) return;
@@ -266,10 +278,18 @@ function field(input, { settle, back }, key, enter) {
 		settle(key(), input.value);
 	};
 	input.addEventListener("focusout", done);
+	if (isLive)
+		input.addEventListener("input", () => {
+			// Nothing is no text yet: until more is typed the film has the words of before.
+			if (input.value === kept || !input.value.trim()) drop();
+			else hold(key(), input.value, true);
+		});
 	input.addEventListener("keydown", (event) => {
 		if (event.isComposing) return;
-		if (event.key === "Escape") input.value = kept;
-		else if (event.key !== "Enter" || !enter(event)) return;
+		if (event.key === "Escape") {
+			input.value = kept;
+			if (isLive) drop();
+		} else if (event.key !== "Enter" || !enter(event)) return;
 		event.preventDefault();
 		event.stopPropagation();
 		back();
@@ -335,7 +355,7 @@ const KINDS = {
 	lines({ key }, hands) {
 		const input = make("textarea", { dir: "auto", rows: 3, spellcheck: false });
 		const element = make("div", { className: "lines" }, input);
-		const set = field(input, hands, () => key, (event) => event.ctrlKey || event.metaKey);
+		const set = field(input, hands, () => key, (event) => event.ctrlKey || event.metaKey, true);
 		return {
 			element,
 			set({ label, side = "", on }) {
@@ -550,6 +570,9 @@ const KINDS = {
 
 /** How many places after the point a step has. */
 const places = (step) => (String(step).split(".")[1] ?? "").length;
+/** A number as it is read: one digit after the point, or as many as its step has. The value itself keeps all of its digits. */
+const readable = (text, step) => (text === "" || !Number.isFinite(Number(text)) ? text : String(Number(Number(text).toFixed(Math.max(1, places(step))))));
+const unitOf = (unit) => (unit === "s" ? say("s", "dtk") : unit);
 
 function number(first, hands) {
 	const { key, least, most, unit } = first;
@@ -557,20 +580,28 @@ function number(first, hands) {
 	const input = make("input", { type: "text", inputMode: "decimal", autocomplete: "off", role: "spinbutton" });
 	const slider = least !== undefined && most !== undefined ? make("input", { type: "range", min: least, max: most, tabIndex: -1 }) : null;
 	const mark = markOf(first, hands);
-	const controls = [slider, make("span", { className: "box" }, input, ...(unit ? [make("span", { className: "unit", textContent: unit })] : [])), mark];
+	const after = make("span", { className: "unit" });
+	const controls = [slider, make("span", { className: "box" }, input, ...(unit ? [after] : [])), mark];
 	const { element, name } = row("number", ...controls.filter(Boolean));
 	let step = 1;
 	let kept = "";
+	/** The value that is shown, with all of its digits. */
+	let value = "";
 	const fit = (value) => {
 		const low = Math.max(value, least ?? -Infinity);
 		return String(Number(Math.min(low, most ?? Infinity).toFixed(places(step))));
 	};
-	const read = (text) => {
-		const value = Number.parseFloat(text.trim().replace(",", "."));
-		return Number.isFinite(value) ? fit(value) : null;
+	const isTyped = () => input.value !== readable(value, step);
+	/** What is in the field, or null when that is no number. */
+	const given = () => {
+		if (!isTyped()) return value === "" ? null : value;
+		const typed = Number.parseFloat(input.value.trim().replace(",", "."));
+		return Number.isFinite(typed) ? fit(typed) : null;
 	};
 	const draw = (text) => {
-		if (input.value !== text) input.value = text;
+		value = text;
+		const written = readable(text, step);
+		if (input.value !== written) input.value = written;
 		input.ariaValueNow = text || null;
 		if (!slider) return;
 		// Without a value, where the clips differ, the slider waits in the middle.
@@ -584,8 +615,8 @@ function number(first, hands) {
 		hold(key, text);
 	};
 	const done = () => {
-		if (!input.isConnected || isHeld(key) || input.value === kept) return;
-		const text = read(input.value);
+		if (!input.isConnected || isHeld(key) || !isTyped()) return;
+		const text = given();
 		if (text === null || text === kept) return draw(kept);
 		kept = text;
 		draw(text);
@@ -594,18 +625,18 @@ function number(first, hands) {
 	if (slider) {
 		slider.step = "any";
 		slider.addEventListener("input", () => pull(fit(Math.round(slider.value / step) * step)));
-		slider.addEventListener("change", () => isHeld(key) && settle(key, input.value));
+		slider.addEventListener("change", () => isHeld(key) && settle(key, value));
 		slider.addEventListener("keydown", (event) => {
 			const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];
 			if (!by) return;
 			event.preventDefault();
 			pull(fit(Number(slider.value) + by * step * (event.shiftKey ? 10 : 1)));
 		});
-		slider.addEventListener("keyup", () => isHeld(key) && settle(key, input.value));
+		slider.addEventListener("keyup", () => isHeld(key) && settle(key, value));
 	}
 	input.addEventListener("focus", () => input.select());
 	input.addEventListener("focusout", () => {
-		if (isHeld(key)) settle(key, input.value);
+		if (isHeld(key)) settle(key, value);
 		else done();
 	});
 	input.addEventListener("keydown", (event) => {
@@ -613,7 +644,7 @@ function number(first, hands) {
 		const by = { ArrowUp: 1, ArrowDown: -1 }[event.key];
 		if (by) {
 			event.preventDefault();
-			const from = read(input.value) ?? read(kept) ?? fit(0);
+			const from = given() ?? (kept || fit(0));
 			pull(fit(Number(from) + by * step * (event.shiftKey ? 10 : 1)));
 			return;
 		}
@@ -624,13 +655,13 @@ function number(first, hands) {
 		back();
 	});
 	input.addEventListener("keyup", (event) => {
-		if (event.key.startsWith("Arrow") && isHeld(key)) settle(key, input.value);
+		if (event.key.startsWith("Arrow") && isHeld(key)) settle(key, value);
 	});
 	// The number itself is pulled to the side, as in every editor; a press without a move types in it.
 	input.addEventListener("pointerdown", (event) => {
 		if (event.button || document.activeElement === input || input.disabled) return;
 		event.preventDefault();
-		const from = Number(read(input.value) ?? fit(0));
+		const from = Number(given() ?? fit(0));
 		let moved = false;
 		const move = ({ clientX, shiftKey }) => {
 			const by = clientX - event.clientX;
@@ -651,6 +682,7 @@ function number(first, hands) {
 		set(part) {
 			step = Number(part.step ?? 1) || 1;
 			setText(name, part.label);
+			setText(after, unitOf(unit));
 			input.ariaLabel = part.label;
 			if (least !== undefined) input.ariaValueMin = least;
 			if (most !== undefined) input.ariaValueMax = most;
@@ -660,7 +692,7 @@ function number(first, hands) {
 				slider.disabled = part.on === false;
 			}
 			setMark(mark, part);
-			const typing = document.activeElement === input && input.value !== kept;
+			const typing = document.activeElement === input && isTyped();
 			if (isHeld(key) || typing) return;
 			kept = String(part.side ?? "");
 			draw(kept);

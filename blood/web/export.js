@@ -113,7 +113,7 @@ export function exportDialog(surface, view) {
 		const parts = goesOn ? [] : [{ kind: "field", key: "name", label: say("Name", "Nama"), side: choice.name || (plan?.file?.replace(/\.\w+$/, "") ?? "") }];
 		parts.push({ kind: "choice", key: "as", label: "Format", side: choice.as, items: listed({ ...FORMATS, ...EDITORS }, formats) });
 		if (marked() && !goesOn)
-			parts.push({ kind: "choice", key: "part", label: say("Part", "Bagian"), side: choice.part, items: [{ key: "all", label: say("All", "Semua") }, { key: "marks", label: say("In to Out", "In sampai Out") }] });
+			parts.push({ kind: "choice", key: "part", label: say("Part", "Bagian"), side: choice.part, items: [{ key: "all", label: say("All", "Semua") }, { key: "marks", label: say("In to Out", "Yang ditandai") }] });
 		const asked = {
 			size: () => ({
 				kind: "choice",

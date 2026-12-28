@@ -21,6 +21,11 @@ test "the header says that an edit waits, and only then" {
     assert p.app.lay_out().act == "waiting"
 }
 
+test "a rejected edit that is still in the film is told, but does not wait" {
+    let p = open_with(sample().replace("\"isMain\":true,", "\"isMain\":true,\"bookmarks\":[{\"id\":\"n1\",\"time\":360000,\"note\":\"Cut the pause\",\"author\":\"agent\",\"review\":\"rejected\",\"elementIds\":[\"c2\"]}],"))
+    assert p.header("waiting") == "1 rejected edit left" && p.app.lay_out().staged[0].rejected
+}
+
 test "the note of an edit that waits is kept or rejected, not marked as done" {
     let p = staged()
     p.press(mark("n1"))

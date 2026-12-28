@@ -55,6 +55,8 @@ const SHAPES = { tall: [1080, 1920], wide: [1920, 1080], square: [1080, 1080] };
 const NO_PROJECT = 'There is no project yet. Send do with {"ops":[{"do":"new","name":"My short","shape":"tall"}]}.';
 const NO_OPS = 'Send "ops": a list of operations, as {"ops":[{"do":"split","clip":"a1","at":3}]}. guide lists them.';
 const MOST_OPS = 200;
+/** Of so many edits that wait for the person it is kept which steps they are, the newest ones. */
+const MOST_STAGED = 100;
 const decoder = new TextDecoder();
 /** How every package begins its refusal of an operation that finds everything as it asks for. */
 const SAME = "Nothing changes: it is so already.";
@@ -140,6 +142,29 @@ function aboutBuilding({ size, blocks, looks, left, mobs, area, areas }) {
 /** The id of the person's own template that a field names, as "own:rain-card" or a key that ends so. */
 const ownTemplate = (text) => /(?:^|:)own:([^:]+)$/.exec(typeof text === "string" ? text : "")?.[1] ?? null;
 const PICTURE = /\.(png|jpe?g|webp|gif|bmp|avif|hei[cf]|svg)$/i;
+
+/**
+ * Which steps an edit is that waits for the person, of all an agent did (`done`): those of the same call as its note
+ * (`noted`) that changed the clips it holds, back to the one that made such a clip, else the very last one before the
+ * note. A note is no part of them.
+ */
+function editOf(done, noted, holds, own) {
+	const bare = (edits) => edits.filter(({ do: name }) => !name.endsWith("Note"));
+	const before = done
+		.slice(0, done.findIndex(({ id }) => id === noted) + 1)
+		.map((step) => ({ ...step, edits: bare(step.edits), back: bare(step.back) }))
+		.filter(({ edits }) => edits.length);
+	const last = before.at(-1);
+	if (!last) return [];
+	const idOf = (edit) => edit.id ?? edit.clip?.id;
+	const makes = ({ edits }) => edits.some((edit) => edit.do === "insertClip" && holds.has(idOf(edit)));
+	const about = before.filter(({ id, edits }) => (id === last.id || own.has(id)) && edits.some((edit) => holds.has(idOf(edit))));
+	const made = about.findLastIndex(makes);
+	// A clip that was made and then changed: only what was changed. One that was only made goes again.
+	const out = made < 0 ? about : made === about.length - 1 ? [about[made]] : about.slice(made + 1);
+	// What was taken out is not held: its neighbours are.
+	return out.length || !own.has(last.id) ? out : [last];
+}
 
 const no = (why, more) => ({ ok: false, ...more, why });
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -505,7 +530,7 @@ export class Agents {
 	}
 
 	async #new(op) {
-		const { do: _, name = "Untitled", shape = "wide", width, height, fps = 30, ...more } = op;
+		const { do: _, name = "Untitled", auto = op.name === undefined, shape = "wide", width, height, fps = 30, ...more } = op;
 		const unknown = Object.keys(more);
 		if (unknown.length) return no(`"new" takes "name", "shape", "width", "height" and "fps", not "${unknown[0]}".`, { do: "new" });
 		if (typeof name !== "string" || !name.trim() || name.length > 200) return no('"name" is the name of the project, as {"do":"new","name":"My short","shape":"tall"}.', { do: "new" });
@@ -523,7 +548,7 @@ export class Agents {
 			const id = n === 1 ? base : `${base}-${n}`;
 			if (taken.has(id)) continue;
 			try {
-				await this.rooms.create(id, emptyProject({ id, name: name.trim(), auto: op.name === undefined, width: size[0], height: size[1], fps }));
+				await this.rooms.create(id, emptyProject({ id, name: name.trim(), auto: auto === true, width: size[0], height: size[1], fps }));
 			} catch (error) {
 				// Somebody made it in this moment: the next name is free.
 				if (error?.kind === "taken") continue;
@@ -701,7 +726,7 @@ export class Agents {
 				id ??= await this.#project(args);
 				const project = id;
 				late = await this.#at(id, who, (place) => {
-					const work = () => this.#run(place, project, rest, args.one === true, results, args.label, who);
+					const work = () => this.#run(place, project, rest, args.one === true, results, args.label, who).finally(() => this.#stage(place, project, results));
 					// What brings an earlier version back keeps what was there itself, and ends the draft.
 					if (restores) place.draft = null;
 					return restores || who === "page" ? work() : this.#draft(place, project, args.label, results, work);
@@ -768,6 +793,56 @@ export class Agents {
 					results.at(-1).unkept = `The project as it was before was not kept as a version: ${error.message}`;
 				}
 			}
+		}
+	}
+
+	/**
+	 * Keeps which steps an edit is that waits for the person, beside the project: so it can be taken back when they
+	 * reject it, however much later (`takenBack`).
+	 */
+	#stage({ seat }, project, results) {
+		const staged = results.filter(({ ok, do: name, got, seq }) => ok && seq && name === "review.note" && got?.holds);
+		if (!staged.length) return;
+		try {
+			const { done } = JSON.parse(seat.host.leave().history);
+			const own = new Set(results.map(({ seq }) => `${seat.writer}#${seq}`));
+			const kept = Object.entries(this.outside.kept(project, "staged") ?? {});
+			for (const { got, seq } of staged) {
+				const steps = editOf(done, `${seat.writer}#${seq}`, new Set(got.holds.split(",")), own);
+				if (steps.length) kept.push([got.note, { writer: seat.writer, steps }]);
+			}
+			this.outside.setKept(project, "staged", Object.fromEntries(kept.slice(-MOST_STAGED)));
+		} catch (error) {
+			// The edit is done all the same. Rejected, it waits for the agent to take it back.
+			console.warn(`Which edit waits for the person was not kept: ${error.message}`);
+		}
+	}
+
+	/**
+	 * What takes back the edit the note `note` asks about, for the person's own step: `{ edits }`. Or `{ stays }`:
+	 * "changed" when the same was changed after it, "unknown" when it is not known which steps it was.
+	 */
+	async takenBack(project, note) {
+		const kept = Object.entries(this.outside.kept(project, "staged") ?? {}).find(([id]) => id === note)?.[1];
+		if (!kept) return { stays: "unknown" };
+		const text = await this.#at(project, "sounds", ({ seat }) => seat.host.save().text);
+		// It is tried in a module of its own, as the agent's own undo.
+		const host = this.makeHost();
+		try {
+			if (host.ready) await host.ready;
+			const counts = kept.steps.map(({ id }) => Number(id.slice(id.lastIndexOf("#") + 1)));
+			const opened = host.open(text, { as: "writer", writer: kept.writer, seen: 0, next: Math.max(...counts) + 1, history: JSON.stringify({ v: 1, done: kept.steps, undone: [], skipped: [] }) });
+			if (!opened.ok) return { stays: "unknown" };
+			const edits = [];
+			for (const step of counts.toReversed()) {
+				const answer = host.undo("strict", step);
+				if (!answer.ok) return { stays: "changed" };
+				if (!answer.seq) return { stays: "unknown" };
+				edits.push(...answer.send.flatMap((sent) => JSON.parse(typeof sent === "string" ? sent : decoder.decode(sent)).edits));
+			}
+			return { edits };
+		} finally {
+			host.dispose();
 		}
 	}
 

@@ -154,7 +154,7 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there:
         sheet.put("field", "saveTemplate", save, move v)
     }
     for one in mine { sheet.button("template:${OWN}${one.id}", one.name, true) }
-    for d in DESIGNS { sheet.button("template:${d.id}", titled(d.id.replace("-", " ")), true) }
+    for d in DESIGNS { sheet.button("template:${d.id}", sheet.say(titled(d.id.replace("-", " ")), design_label(d.id)), true) }
     if has {
         let fillers = sheet.say("Take out \"umm\"", "Buang kata \"eh\"")
         sheet.button("fillers", fillers, true)
@@ -235,6 +235,36 @@ priv fn count_part(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
     sheet.number("count", label, .Some(most.to_f64()), COUNT)
 }
 
+/// What a style is called in Indonesian. One of the person's own keeps its name.
+priv fn starter_label(name: str) -> str {
+    match name.lower() {
+        "bold" => "Teks tebal",
+        "outline" => "Teks bergaris",
+        "box" => "Teks berkotak",
+        "keyword" => "Kata kunci",
+        "pop" => "Teks pop",
+        "title" => "Teks judul",
+        _ => "Teks ${name}",
+    }
+}
+
+/// What a design is called in Indonesian: by what it is for.
+priv fn design_label(id: str) -> str {
+    match id {
+        "margin-name" => "Nama orang",
+        "margin-place" => "Tempat dan waktu",
+        "margin-title" => "Judul tenang",
+        "slab-title" => "Judul besar",
+        "slab-hook" => "Hook pembuka",
+        "ticket-chapter" => "Nama bab",
+        "margin-quote" => "Kutipan",
+        "slab-number" => "Angka besar",
+        "ticket-follow" => "Ajakan follow",
+        "slab-end" => "Kartu penutup",
+        _ => titled(id.replace("-", " ")),
+    }
+}
+
 /// A tile for each style, those of the person first. `worn` is the one the text has.
 priv fn style_parts(mut sheet: Sheet, there: Wardrobe, worn: str) {
     for name in style_names(there) {
@@ -242,7 +272,7 @@ priv fn style_parts(mut sheet: Sheet, there: Wardrobe, worn: str) {
         let v = with_side(if worn == name { "now" } else { "" })
         v.json("look", look_drawn(look))
         // Two words, since the second one is drawn as the one that is said.
-        let label = if name.trim().contains(" ") { name.clone() } else { sheet.say("${name} text", "Teks ${name}") }
+        let label = if name.trim().contains(" ") { name.clone() } else { sheet.say("${name} text", starter_label(name)) }
         sheet.put("sample", "style:${name}", label, move v)
     }
 }

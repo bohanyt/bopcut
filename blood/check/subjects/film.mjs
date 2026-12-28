@@ -152,6 +152,60 @@ export default async function (first, check, { steps }) {
 		if (!((await white("words-back")) > 4)) throw Error("no letters after undo");
 	});
 
+	await check("a text goes along when the clip it goes with is pulled in the picture", async () => {
+		const places = () =>
+			tab.evaluate(async () => {
+				const { placeOf } = await import("./placed.js");
+				return ["c1", "x1"].map((id) => placeOf(id).at(0.5, 0.5).map((part) => Math.round(part * 1000)));
+			});
+		const clip = await page.clip("Words");
+		await page.click(clip.x + 20, clip.y + clip.height / 2);
+		await page.press("Transform", "#title");
+		await tab.locator('#settings select[aria-label="Goes with"]').selectOption({ label: "Colors" });
+		await page.wait(200);
+		const before = await places();
+		const box = await tab.locator("#preview").boundingBox();
+		await tab.mouse.move(box.x + box.width * 0.1, box.y + box.height * 0.8);
+		await tab.mouse.down();
+		await tab.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.6, { steps: 6 });
+		await tab.mouse.up();
+		await page.wait(200);
+		await page.look("pulled-along");
+		const [leader, own] = (await places()).map((at, i) => at.map((part, k) => part - before[i][k]));
+		if (leader[0] < 150 || leader[1] > -150) throw Error(`the clip went ${leader}`);
+		if (own.some((part, k) => Math.abs(part - leader[k]) > 2)) throw Error(`the text went ${own}, and its clip ${leader}`);
+		await page.key("Control+z");
+		equal(JSON.stringify(await places()), JSON.stringify(before), "both after one undo");
+		await page.key("Control+z");
+		equal(await tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay[0].elements[0].attachedTo), undefined, "what it goes with after undo");
+		return `${leader} thousandths of the picture`;
+	});
+
+	await check("twice on a text in the picture, and it is written over while one looks", async () => {
+		const wide = async (name) => {
+			const at = await page.still(name);
+			let count = 0;
+			for (let i = 0; i <= 40; i++) if ((await at(WIDE * (0.2 + (0.6 * i) / 40), HIGH / 2))[0] > 200) count++;
+			return count;
+		};
+		const before = await wide("written-before");
+		const box = await tab.locator("#preview").boundingBox();
+		await tab.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+		await page.wait(200);
+		await tab.keyboard.type("-");
+		await page.wait(400);
+		await page.look("written");
+		// The box of before would not fit what is there now.
+		const boxes = () => tab.locator("#handles polygon.box").count();
+		equal(await boxes(), 0, "boxes while it is typed");
+		const typed = await wide("written-typed");
+		await page.key("Escape");
+		await page.wait(400);
+		const after = await wide("written-back");
+		equal(await boxes(), 1, "boxes afterwards");
+		if (typed >= before || after !== before) throw Error(`letters: ${before}, then ${typed}, then ${after}`);
+	});
+
 	await check("clips are taken, moved, sized and turned in the picture", async () => {
 		const box = await tab.locator("#preview").boundingBox();
 		const on = (x, y) => [box.x + box.width * x, box.y + box.height * y];

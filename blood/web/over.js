@@ -42,6 +42,13 @@ const isShown = (element) => element.isConnected && element.getClientRects().len
 /** Whether a panel has something over the preview: the handles stay away then. */
 export const isBusy = () => !!(picking ?? area);
 
+/** While a value of a panel is on its way, what is drawn is another size than the box around it knows. */
+let changing = false;
+export const isChanging = () => changing;
+export function setChanging(now) {
+	changing = now;
+}
+
 /** The box of an area is there as long as its element is on the page. */
 export function showArea(given) {
 	if (!area || !isShown(area.element) || area.element === given.element) area = given;

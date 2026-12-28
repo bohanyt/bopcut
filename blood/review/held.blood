@@ -22,19 +22,19 @@ pub fn holder_of(s: project.Scene, clip: str) -> Option<str> {
     .None
 }
 
-/// An edit that waits for the person's answer, for a list of them: its note, what that says, and the part of the
-/// scene to look at, in ticks.
+/// An edit that waits for the person's answer, or one they rejected that is still in the film, for a list of them: its
+/// note, what that says, and the part of the scene to look at, in ticks.
 @derive(Eq, Show, std.Json)
-pub struct Waiting { pub scene: str, pub note: str, pub text: str, pub from: i64, pub to: i64 }
+pub struct Waiting { pub scene: str, pub note: str, pub text: str, pub from: i64, pub to: i64, pub rejected: bool }
 
-/// The edits that wait for the person, scene by scene. A note about one frame that names no clips is about the cut
+/// The edits that wait for the person, and those they rejected and nobody took back yet, scene by scene. A note about one frame that names no clips is about the cut
 /// there: a little before and after it.
 pub fn waiting(p: project.Project) -> Vec<Waiting> {
     let out: Vec<Waiting> = []
     let around = tempo.Time.seconds(2.0)
     for s in p.scenes {
         for n in s.notes {
-            if !is_open(n) { continue }
+            if !is_open(n) && !is_turned_down(n) { continue }
             let from = n.time
             let to = end_of(n)
             if n.duration.is_none() {
@@ -54,7 +54,7 @@ pub fn waiting(p: project.Project) -> Vec<Waiting> {
                 }
             }
             let text = if n.text is .Some(words) { words.trim().clone() } else { "" }
-            out.push(Waiting { scene: s.id.clone(), note: n.key.clone(), text, from: from.ticks, to: to.ticks })
+            out.push(Waiting { scene: s.id.clone(), note: n.key.clone(), text, from: from.ticks, to: to.ticks, rejected: is_turned_down(n) })
         }
     }
     out
@@ -196,7 +196,8 @@ priv fn reject_edit(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     let at = note_at(ask, p)?
     let n = staged(ask, p, at)?
     let undone = flag_in(ask, "undone")? ?? false
-    if !is_open(n) { fail stop("The note \"${at.key}\" was answered already: ${n.review.clone() ?? ""}.") }
+    // One that was rejected is off the list as soon as its edit is out of the film.
+    if !is_open(n) && !(undone && is_turned_down(n)) { fail stop("The note \"${at.key}\" was answered already: ${n.review.clone() ?? ""}.") }
     n.review = .Some("rejected")
     n.resolved = undone
     let v = feature.Values.new()

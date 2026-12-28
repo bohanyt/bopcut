@@ -1,7 +1,8 @@
 // The edits of an AI that wait for the person (`Laid.staged`, review/README.md): a list under the button of the header
-// that counts them. A press on one plays its part of the film, and each is kept or rejected there.
+// that counts them. A press on one plays its part of the film, and each is kept or rejected there. A rejected one that
+// could not be taken out stays in the list, and says why it is still in the film.
 import { send } from "./bridge.js";
-import { post } from "./projects.js";
+import { post, rejectEdit } from "./projects.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
 
@@ -19,11 +20,21 @@ const clock = (ticks) => {
 	return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 };
 
+/** Why the edits that were rejected here are still in the film, by their note. */
+const stays = new Map();
+const STAYS = {
+	changed: () => say("Still in the film: the same was changed after it", "Masih ada di film: bagian yang sama sudah diubah setelahnya"),
+	unknown: () => say("Still in the film until the AI takes it back", "Masih ada di film sampai AI membatalkannya"),
+};
+
 /** The person's answer to the edit of this note. */
 export async function answerEdit(keep, scene, id) {
 	try {
-		await post(keep ? "review.keep" : "review.reject", { scene, note: id, person: true });
-		if (!keep) note(say("Rejected: the AI is told to take it back", "Ditolak: AI diminta membatalkannya"));
+		if (keep) return void (await post("review.keep", { scene, note: id, person: true }));
+		const how = await rejectEdit(scene, id);
+		if (how === "back") return void note(say("Rejected and taken out of the film", "Ditolak dan dikeluarkan dari film"));
+		stays.set(id, how);
+		note(`${say("Rejected", "Ditolak")}. ${STAYS[how]()}`);
 	} catch (error) {
 		note(error.message);
 	}
@@ -45,24 +56,28 @@ export function waitingCard(surface) {
 		if (had) surface.focus({ preventScroll: true });
 	};
 
-	function line({ scene, note: id, text, from, to }) {
+	function line({ scene, note: id, text, from, to, rejected }) {
 		const name = text || say("An edit", "Sebuah editan");
 		const play = make("button", { type: "button", className: "part", ariaLabel: `${say("Play", "Putar")}: ${name}, ${clock(from)}` }, sign("play"), make("span", { className: "label", textContent: name }), make("span", { className: "side", textContent: clock(from) }));
 		play.addEventListener("click", () => send({ kind: "playParts", scene, parts: [from, to] }));
-		const answers = [[false, say("Reject", "Tolak")], [true, say("Keep", "Pakai")]].map(([keep, label]) => {
-			const button = make("button", { type: "button", textContent: label, ariaLabel: `${label}: ${name}`, className: keep ? "go" : "" });
-			button.addEventListener("click", () => answerEdit(keep, scene, id));
+		const answer = (label, does, isMain = false) => {
+			const button = make("button", { type: "button", textContent: label, ariaLabel: `${label}: ${name}`, className: isMain ? "go" : "" });
+			button.addEventListener("click", does);
 			return button;
-		});
-		return make("li", {}, play, make("div", { className: "buttons" }, ...answers));
+		};
+		if (!rejected)
+			return make("li", {}, play, make("div", { className: "buttons" }, answer(say("Reject", "Tolak"), () => answerEdit(false, scene, id)), answer(say("Keep", "Pakai"), () => answerEdit(true, scene, id), true)));
+		const why = make("p", {}, make("b", { textContent: say("Rejected", "Ditolak") }), ` ${STAYS[stays.get(id) ?? "unknown"]()}`);
+		const done = () => post("review.reject", { scene, note: id, person: true, undone: true }).catch((error) => note(error.message));
+		return make("li", { className: "rejected" }, play, why, make("div", { className: "buttons" }, answer(say("Off the list", "Hapus dari daftar"), done), answer(say("Keep after all", "Pakai saja"), () => answerEdit(true, scene, id))));
 	}
 
 	function draw() {
 		const lang = document.documentElement.lang;
-		const now = JSON.stringify([lang, staged]);
+		const now = JSON.stringify([lang, staged, [...stays]]);
 		if (now === shown) return;
 		shown = now;
-		title.textContent = say("Edits to check", "Editan yang perlu dicek");
+		title.textContent = staged.some(({ rejected }) => !rejected) ? say("Edits to check", "Editan yang perlu dicek") : say("Rejected edits", "Editan yang ditolak");
 		card.ariaLabel = title.textContent;
 		close.ariaLabel = say("Close", "Tutup");
 		const had = list.contains(document.activeElement);

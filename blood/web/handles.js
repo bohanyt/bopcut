@@ -3,7 +3,7 @@
 // time, and says where the clips are and which lines they stopped at (editor/handles.blood).
 import { report, send } from "./bridge.js";
 import { ABOVE, boxesOf, cursorOf, held, isIn, turned } from "./box.js";
-import { isBusy, onOver } from "./over.js";
+import { isBusy, isChanging, onOver } from "./over.js";
 import { clipsAt, kindOf } from "./placed.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -61,7 +61,7 @@ export function showHandles(surface, player) {
 	/** Lays the box, the handles and the lines over the preview. */
 	function lay() {
 		const isOn = !!room && !isBusy();
-		const now = isOn ? [answer, room, state.width, state.height, state.playing, !!press?.isDrag].join() : "";
+		const now = isOn ? [answer, room, state.width, state.height, state.playing, isChanging(), !!press?.isDrag].join() : "";
 		if (now === last) return;
 		last = now;
 		layer.style.display = isOn ? "" : "none";
@@ -75,7 +75,7 @@ export function showHandles(surface, player) {
 		const frame = [state.width, state.height];
 		const scale = width / frame[0];
 		const on = ([x, y]) => [width / 2 + x * scale, height / 2 + y * scale];
-		const list = state.playing ? [] : boxesOf(answer, frame);
+		const list = state.playing || isChanging() ? [] : boxesOf(answer, frame);
 		const cornersOf = ({ x, y, width: w, height: h, turn }) =>
 			Object.values(CORNERS).map(([right, down]) => {
 				const [dx, dy] = turned([(right * w) / 2, (down * h) / 2], turn);

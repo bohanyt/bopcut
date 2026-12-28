@@ -46,8 +46,9 @@ export function awayCard(surface, versions) {
 	const earlier = make("button", { type: "button" });
 	const card = make("section", { id: "away", hidden: true }, line, close, make("div", { className: "buttons" }, earlier, play));
 	corner().append(card);
-	/** The version to compare with. */
+	/** The version to compare with, by its id, and its project once it was read. */
 	let version = null;
+	let before = null;
 
 	const shut = () => {
 		if (card.hidden) return;
@@ -56,10 +57,19 @@ export function awayCard(surface, versions) {
 		if (had) surface.focus({ preventScroll: true });
 	};
 
+	/** The places that are different now, as they are played: `{ scene, parts }`, or null. */
+	async function different() {
+		if (before?.version !== version) {
+			const from = version;
+			const response = await fetch(`${serverRoot("versions")}/${encodeURIComponent(from)}`, { cache: "no-store" });
+			if (!response.ok) throw Error((await response.json()).why);
+			before = { version: from, project: await response.json() };
+		}
+		return partsBetween(before.project, JSON.parse(projectText()), where().scene);
+	}
+
 	async function playChanges() {
-		const response = await fetch(`${serverRoot("versions")}/${encodeURIComponent(version)}`, { cache: "no-store" });
-		if (!response.ok) throw Error((await response.json()).why);
-		const found = partsBetween(await response.json(), JSON.parse(projectText()), where().scene);
+		const found = await different();
 		if (found) send({ kind: "playParts", scene: found.scene, parts: found.parts.flat() });
 		else note(say("No clip is different", "Tidak ada klip yang berbeda"));
 	}
@@ -68,11 +78,18 @@ export function awayCard(surface, versions) {
 		const since = lastOpen()[id];
 		isOpen(id);
 		if (!since) return;
-		const { changes, version: from, more } = await post("review.since", { since });
+		const { changes, version: from } = await post("review.since", { since });
 		if (!(changes > 0) || seat !== sharedSeat()) return;
 		version = from;
-		const count = `${changes}${more ? "+" : ""}`;
-		line.textContent = say(`The AI made ${count} ${changes === 1 ? "change" : "changes"} while you were away`, `AI membuat ${count} perubahan selama kamu pergi`);
+		before = null;
+		// As many as are played: a note is no change of the film, and two changes in one place are one to look at.
+		const found = await different();
+		if (seat !== sharedSeat()) return;
+		const count = found?.parts.length ?? 0;
+		line.textContent = count
+			? say(`The AI changed ${count === 1 ? "1 place" : `${count} places`} while you were away`, `AI mengubah ${count} bagian selama kamu pergi`)
+			: say("The AI was here while you were away. No clip is different", "AI bekerja selama kamu pergi. Tidak ada klip yang berubah");
+		play.hidden = !count;
 		play.textContent = say("Play the changes", "Putar perubahannya");
 		earlier.textContent = say("Earlier versions", "Versi sebelumnya");
 		card.ariaLabel = say("While you were away", "Selama kamu pergi");

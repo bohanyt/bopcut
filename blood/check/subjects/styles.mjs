@@ -351,7 +351,7 @@ export default async function (page, check) {
 		const opened = tab.context().waitForEvent("page");
 		await page.press("New project", "#projects");
 		const other = await opened;
-		equal(new URL(other.url()).search, "", "the address of the new tab");
+		equal(new URL(other.url()).search, "?lang=en", "the address of the new tab");
 		await other.close();
 		await tab.bringToFront();
 		if (await boxOf("#projects[open]")) throw Error("the page of projects is still open");

@@ -1,6 +1,7 @@
 // What is kept outside a project's text, as small JSON files under the folder of the projects:
 //
 //   <project>/kept/<package>.json    what a feature package keeps beside the project (the bin of `media`)
+//   <project>/kept/staged.json       which steps an edit is that waits for the person, by its note (agents.js)
 //   <project>/words/<file id>.json   the words of a recording
 //   <project>/loud/<file id>.json    how loud a recording is as it goes on (hear.js)
 //   <project>/measured/<file id>.json  the way of a point, the shake, scene changes: what was measured before (measure.js)

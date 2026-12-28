@@ -13,7 +13,7 @@ import { Agents } from "../agents.js";
 import { aboutOf, Guides, loadGuides, rowsOf, topicsOf } from "../guides.js";
 import { serve } from "../http.js";
 import { TOOLS } from "../mcp.js";
-import { fileText, makeHost, makeRooms, REAL, soon, tempRoot, textOf } from "./setup.mjs";
+import { fileText, makeHost, makeRooms, makeSeat, REAL, soon, tempRoot, textOf } from "./setup.mjs";
 
 const TIME = { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
 const SHIPPED = process.env.SHIP_WASM || "";
@@ -705,4 +705,58 @@ test("the server as run.js starts it, and the protocol passed on to it by anothe
 		stored.scenes[0].tracks.main.elements.map((clip) => clip.id),
 		["take"],
 	);
+});
+
+test("an edit that waits is taken back for the person who rejects it, also when its agent is long gone", TIME, async (t) => {
+	const { agents, rooms } = await start(t);
+	const make = async (ops, more) => {
+		const got = await agents.tool("do", { project: "wait", ops, ...more });
+		assert.ok(got.ok, got.text);
+	};
+	await agents.tool("do", { ops: [{ do: "new", name: "Wait" }] });
+	await make([{ do: "place", text: "Old", duration: 4, id: "title" }, { do: "place", text: "Other", start: 4, duration: 4, id: "other" }]);
+	const person = makeSeat(rooms, "wait", "person");
+	t.after(() => person.leave());
+	person.join();
+	const words = async () => {
+		await person.settled();
+		const { overlay } = JSON.parse(textOf(person.host)).scenes[0].tracks;
+		return Object.fromEntries(overlay.flatMap(({ elements }) => elements.map(({ id, params }) => [id, params.content])));
+	};
+	/** What is there once the person rejected it in one step, which they then undo. */
+	const without = async (note, who = agents) => {
+		await person.settled();
+		const { stays, edits } = await who.takenBack("wait", note);
+		assert.equal(stays, undefined);
+		person.begin("Reject edit");
+		assert.ok(person.again(edits).ok);
+		assert.ok(person.message("review.reject", { note, person: true, undone: true }).ok);
+		person.end();
+		const left = await words();
+		assert.ok(person.undo().ok);
+		return left;
+	};
+
+	// Only its own call: what an earlier one did stays.
+	await make([{ do: "text", clip: "other", text: "Earlier" }]);
+	await make([{ do: "text", clip: "title", text: "Better" }, { do: "review.note", text: "Better?", clip: "title", review: true }]);
+	assert.deepEqual(await words(), { title: "Better", other: "Earlier" });
+	assert.deepEqual(await without("n1"), { title: "Old", other: "Earlier" });
+	assert.deepEqual(await words(), { title: "Better", other: "Earlier" }, "one undo has it again");
+
+	// All of a call as one step, and a clip that was made goes again.
+	await make([{ do: "place", text: "Made", start: 8, duration: 2, id: "made" }, { do: "review.note", text: "An end", clip: "made", review: true }], { one: true });
+	assert.deepEqual(await without("n2"), { title: "Better", other: "Earlier" });
+
+	// The agent is gone, and its steps are known all the same.
+	const later = new Agents({ rooms, makeHost, idleAfter: 0 });
+	t.after(() => later.close());
+	assert.deepEqual(await without("n1", later), { title: "Old", other: "Earlier", made: "Made" });
+	assert.deepEqual(await later.takenBack("wait", "n9"), { stays: "unknown" });
+
+	// Somebody changed the same since.
+	const mine = person.message("agent.text", { clip: "title", text: "Mine" });
+	assert.ok(mine.ok, mine.why);
+	await person.settled();
+	assert.deepEqual(await later.takenBack("wait", "n1"), { stays: "changed" });
 });

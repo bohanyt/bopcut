@@ -64,6 +64,54 @@ export default async function (page, check) {
 		equal(await tab.getAttribute('#settings .sample[data-key="style:Box"]', "aria-current"), "true", "the style it has");
 	});
 
+	await check("what is typed in a text shows at once, and all of it is one step", async () => {
+		await select("Hello");
+		const lines = tab.locator("#settings textarea");
+		const words = async () => (await one("x1")).params.content;
+		await lines.click();
+		await tab.keyboard.press("Control+End");
+		await tab.keyboard.type(" there");
+		await page.wait();
+		equal(await words(), "Hello there", `the words while they are typed (${await note()})`);
+		await page.look("typing");
+		await tab.keyboard.type(" now");
+		await page.key("Escape");
+		equal(`${await words()} / ${await lines.inputValue()}`, "Hello / Hello", "after Escape in the field");
+		// All of it is taken away: until something is typed the text has its old words.
+		await lines.click();
+		await tab.keyboard.press("Control+a");
+		await tab.keyboard.press("Backspace");
+		await page.wait();
+		equal(await words(), "Hello", "the words while the field is empty");
+		await tab.keyboard.type("Bye for now");
+		await page.click(600, FILM);
+		equal(await words(), "Bye for now", "after the field is left");
+		await page.key("Escape");
+		equal(await words(), "Bye for now", "after Escape outside of the field");
+		await page.key("Control+z");
+		equal(await words(), "Hello", "after one undo");
+		equal((await one("x1")).params["background.enabled"], true, "the step before it");
+	});
+
+	await check("twice on a text in the picture selects its words for typing", async () => {
+		await page.seek(4000);
+		// Another clip is selected, so its own words are in the field.
+		await select("Talk");
+		const box = await tab.locator("#preview").boundingBox();
+		await tab.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+		await page.wait(250);
+		const selected = () => {
+			const { localName, id, value, selectionStart, selectionEnd } = document.activeElement;
+			return localName === "textarea" ? value.slice(selectionStart, selectionEnd) : `in ${localName} ${id}`;
+		};
+		equal(await tab.evaluate(selected), "Hello", "the selected words");
+		await tab.keyboard.type("Look");
+		await page.wait();
+		equal((await one("x1")).params.content, "Look", "the words while they are typed");
+		await page.key("Escape");
+		equal((await one("x1")).params.content, "Hello", "after Escape");
+	});
+
 	await check("a size that is pulled is one step", async () => {
 		const before = (await one("x1")).params.fontSize;
 		const size = tab.locator('#settings input[type="range"]').first();
