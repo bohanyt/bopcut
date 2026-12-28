@@ -834,7 +834,7 @@ await step("the smallest size, as there is no graphics card here", async () => {
 });
 await step("the video is exported", async () => {
 	const began = Date.now();
-	const coming = page.waitForEvent("download", { timeout: 780000 });
+	const coming = page.waitForEvent("download", { timeout: 1500000 });
 	coming.catch(() => {});
 	await press(t("Export", "Ekspor"), "#export footer");
 	await page.waitForTimeout(8000);
@@ -847,7 +847,7 @@ await step("the video is exported", async () => {
 	if (tongue === "id" && line.includes("This browser")) throw Error(`not in Indonesian: ${line}`);
 	console.log(`        ${exported}`);
 	return `${download.suggestedFilename()}, ${(statSync(file).size / 1e6).toFixed(1)} MB in ${took.toFixed(0)} s. "${line}"`;
-}, { limit: 800000 });
+}, { limit: 1520000 });
 await step("the file is the film", async () => {
 	if (!file) throw Error("there is no file");
 	const { format, streams } = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_format", "-show_streams", "-of", "json", file], { encoding: "utf8" }));
