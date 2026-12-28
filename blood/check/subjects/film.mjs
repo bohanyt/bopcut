@@ -147,7 +147,9 @@ export default async function (first, check, { steps }) {
 			window.showSaveFilePicker = undefined;
 		});
 		await page.press("Export", "#head");
-		await page.until(() => /^About/.test(document.querySelector("#export .line")?.textContent), "how large the file gets", 10000);
+		await page.until(() => /^About/.test(document.querySelector("#export .line")?.textContent), "how large the file gets", 10000).catch(async (error) => {
+			throw Error(`${error.message}. It says "${await tab.evaluate(() => `${document.querySelector("#export .line")?.textContent} / ${document.querySelector("#note")?.textContent}`)}"`);
+		});
 		await tab.locator('#export select[aria-label="Size"]').selectOption("540");
 		await tab.locator('#export select[aria-label="FPS"]').selectOption("24");
 		await tab.locator('#export input[aria-label="Name"]').fill("My film");

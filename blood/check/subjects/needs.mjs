@@ -117,7 +117,7 @@ export default async function (first, check, { steps }) {
 			];
 			return route.fulfill({ json: { ok: true, fields: { ...fields, found: { results, errors: [] } } } });
 		});
-		await tab.locator("#tabs button", { hasText: "Sounds" }).click();
+		await page.press("Sounds", "#tabs");
 		const field = tab.locator('#bin [data-key="find:effect"] input');
 		await field.fill("boom");
 		await field.press("Enter");

@@ -352,8 +352,8 @@ export class EditorPage {
 				for (const root of document.querySelectorAll(inside))
 					for (const button of root.querySelectorAll("button"))
 						if (says(button) === name && !off(button)) {
-							// A panel is scrolled to it, as a person would.
-							if (button.closest(".panel")) button.scrollIntoView({ block: "nearest" });
+							// A panel or a row of tabs is scrolled to it, as a person would.
+							if (button.closest(".panel, #tabs, #title")) button.scrollIntoView({ block: "nearest" });
 							return button.getBoundingClientRect().toJSON();
 						}
 				return null;

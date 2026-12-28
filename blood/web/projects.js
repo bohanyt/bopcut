@@ -81,7 +81,9 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	shared = { id, base };
 	use(host);
 	media.clear();
-	await takeFiles();
+	media.coming = takeFiles();
+	await media.coming;
+	media.coming = null;
 	return true;
 }
 

@@ -2,8 +2,15 @@
 // editor/media.blood).
 import { filmOf } from "./film.js";
 
-/** Where the film finds a file (sources/README.md). A sound of the library has its address for a name. */
-export const addressOf = (kind, name) => (kind === "media" ? (files.get(name)?.url ?? null) : kind === "sound" ? name : null);
+/**
+ * Where the film finds a file (sources/README.md). A sound of the library has its address for a name. While the list
+ * of the server's files is on its way, the answer waits for it.
+ */
+export function addressOf(kind, name) {
+	if (kind !== "media") return kind === "sound" ? name : null;
+	const now = () => files.get(name)?.url ?? null;
+	return now() ?? media.coming?.then(now) ?? null;
+}
 
 /** Ticks of the timeline in a second. */
 export const SECOND = 120_000;
@@ -19,6 +26,8 @@ export const media = {
 	changes: 0,
 	/** Files of the project that are not where they were, as `{ id, name }`. */
 	gone: [],
+	/** A promise while the list of the files is on its way. */
+	coming: null,
 	/** `{ info, what, url?, paint?, film, width?, height?, silent? }` of a file. */
 	get: (id) => files.get(id),
 	all: () => [...files.values()],

@@ -74,6 +74,8 @@ export class Screen {
 		if (this.#files !== media.changes) {
 			this.#files = media.changes;
 			film.files(media.facts());
+			// A clip can be there before its file is.
+			for (const name of new Set(show.notes.map((note) => note.name))) if (media.get(name)) show.forget(name);
 			this.#seen = "";
 		}
 		const scale = Math.min(devicePixelRatio || 1, SHARPEST);
