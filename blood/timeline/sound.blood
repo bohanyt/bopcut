@@ -18,6 +18,7 @@ pub fn take_out_sound(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>)
         sound.params.set("volume", .Number(0.0))
         for x in video.params.entries_view() { if is_sound_setting(x.key) { sound.params.set(x.key, x.value.clone()) } }
         sound.params.set("muted", .Flag(false))
+        set_back(mut sound, back_of(video))
         for a in video.animations { if is_sound_setting(a.path) { sound.animations.push(a.clone()) } }
         own_keys(mut sound, mut ids)
         let fx: Option<project.Params> = .None

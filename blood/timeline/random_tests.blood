@@ -89,7 +89,7 @@ priv fn any_action(mut t: std.Tape, s: project.Scene, mut ids: Ids) -> Vec<proje
             cut_range(s, how, mut ids, from, from.add(any_time(mut t, 4)))?
         }
         20 | 21 | 22 => set_speed(s, how, mut ids, clips, any_retime(mut t))?,
-        23 => if clips.is_empty() { [] } else { reverse(s, how, mut ids, clips[0], "back-${t.pick(3)}")? },
+        23 => if clips.is_empty() { [] } else if t.pick(2) == 0 { turn_around(s, how, mut ids, clips[0])? } else { reverse(s, how, mut ids, clips[0], "back-${t.pick(3)}")? },
         24 => take_out_sound(s, how, mut ids, clips)?,
         25 => put_sound_back(s, how, mut ids, clips)?,
         26 => match t.pick(3) { 0 => add_track(s, mut ids, .Text, any_spot(mut t, s))?, 1 => move_track(s, any_track(mut t, s), any_spot(mut t, s))?, _ => remove_track(s, how, mut ids, any_track(mut t, s))? },
