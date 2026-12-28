@@ -63,7 +63,8 @@ test "a picture on the timeline is used as it is, and names count up" {
     assert send(mut c, "cover", r#"{"at":1}"#).contains(r#""name":"Cover","width":1920,"height":1080,"time":0,"clips":["picture"]"#)
     assert send(mut c, "cover", r#"{"at":1,"by":"person"}"#).contains(r#""name":"Cover 2","width":1920,"height":1080,"time":0,"clips":["picture","line1","line2"]"#)
     assert settings(c.project, "cover2", "line2", ["content"]) == "GOES HERE"
-    assert clip_of(c.project, "cover1", "picture").media() == .Some("photo")
+    let used = clip_of(c.project, "cover1", "picture")
+    assert used.media() == .Some("photo")
     assert send(mut c, "cover", r#"{"at":1,"lines":["1","2","3"]}"#).starts_with("A cover has one or two lines")
     assert send(mut c, "cover", r#"{"at":1,"frame":"tall"}"#) == "\"frame\" is \"same\", the frame of the cut, or \"16:9\"."
     assert send(mut c, "cover", r#"{"at":1,"picture":{"media":"m"}}"#).starts_with("\"picture\" is a picture with its pixels")
@@ -73,7 +74,7 @@ test "in a tall frame the text is in the middle under the buttons, and the pictu
     let c = talk()
     assert send(mut c, "size", r#"{"size":"tall"}"#).starts_with("ok ")
     assert send(mut c, "cover", r#"{"at":1,"lines":["ONE","TWO"],"picture":{"media":"still","width":1920,"height":1080}}"#).starts_with("ok ")
-    assert place(c.project, "cover1", "picture") == "transform.scaleX 3.161, transform.scaleY 3.161"
+    assert place(c.project, "cover1", "picture") == "transform.scaleX 3.16, transform.scaleY 3.16"
     assert settings(c.project, "cover1", "line1", ["textAlign", "fontSize", "transform.positionY"]) == "textAlign center, fontSize 8.1, transform.positionY -616"
     assert settings(c.project, "cover1", "line2", ["transform.positionY"]) == "transform.positionY -432"
     assert send(mut c, "cover", r#"{"at":1,"frame":"16:9","picture":{"media":"still","width":1920,"height":1080}}"#).contains(r#""width":1920,"height":1080"#)

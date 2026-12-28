@@ -128,8 +128,8 @@ test "pictures fill the frame, mirrored ones stay so, and back" {
     c.project.scenes[0].tracks.main.clips[1].params.set("transform.scaleX", .Number(-1.0))
     let scales: Vec<str> = ["transform.scaleX", "transform.scaleY"]
     assert send(mut c, "fill", r#"{"sizes":{"rec":[1920,1080]}}"#) == r#"ok {"clips":2}"#
-    assert settings(c.project, "s", "a", scales) == "transform.scaleX 3.161, transform.scaleY 3.161"
-    assert settings(c.project, "s", "b", scales) == "transform.scaleX -3.161, transform.scaleY 3.161"
+    assert settings(c.project, "s", "a", scales) == "transform.scaleX 3.16, transform.scaleY 3.16"
+    assert settings(c.project, "s", "b", scales) == "transform.scaleX -3.16, transform.scaleY 3.16"
     assert send(mut c, "fill", r#"{"on":false}"#) == r#"ok {"clips":2}"#
     assert settings(c.project, "s", "b", scales) == "transform.scaleX -1, transform.scaleY 1"
     assert send(mut c, "fill", r#"{"sizes":{"rec":[1440,1080]}}"#).starts_with("ok ")

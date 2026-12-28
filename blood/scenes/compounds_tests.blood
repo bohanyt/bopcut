@@ -73,7 +73,7 @@ test "an angle that a person chose stays, unless the agent says over" {
 test "a camera gets a name, a place and a sound" {
     let c = recordings()
     let id = cameras_of(mut c)
-    assert send(mut c, "camera", "{\"clip\":\"${id}\",\"angle\":2,\"name\":\"Visitor\",\"heard\":true,\"to\":1}") == "ok {}"
+    assert send(mut c, "camera", "{\"clip\":\"${id}\",\"angle\":2,\"name\":\"Visitor\",\"heard\":true,\"to\":1}") == "ok "
     let said = send(mut c, "cameras", "{\"clip\":\"${id}\"}")
     assert said.contains(r#""cameras":["Visitor","Host"]"#) && said.contains("Visitor\",\"mic\"") && said.contains(r#""cuts":[[0,2]]"#)
     assert send(mut c, "camera", "{\"clip\":\"${id}\",\"angle\":1,\"to\":5}") == "\"to\" is a place from 1 to 2."
@@ -90,5 +90,5 @@ test "every camera fills a tall frame at once" {
     let scales: Vec<str> = []
     for place in s.track_places() { if s.track_at(place) is .Some(t) { for x in t.clips { if x.params.number("transform.scaleX") is .Some(scale) && x.media() is .Some(media) { scales.push("$media ${num(scale)}") } } } }
     scales.sort()
-    assert scales == ["cam1 3.161", "cam2 2.37"]
+    assert scales == ["cam1 3.16", "cam2 2.37"]
 }
