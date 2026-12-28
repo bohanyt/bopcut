@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: blood-measure-${{ github.ref }}
+  group: blood-measure-${{ github.ref }}${{ inputs.part }}
   cancel-in-progress: true
 
 defaults:
