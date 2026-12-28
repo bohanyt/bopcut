@@ -212,12 +212,19 @@ priv fn fetched(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } 
     feature.says(v)
 }
 
-/// What a link is, without fetching it. The server puts what the site says into `"link"`.
+/// What a link is, without fetching it. The server puts what the site says into `"link"`. For a page (`"person"`) the
+/// title, who made it and what a running stream can give are values of their own.
 priv fn about_link(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
     let site = ask.get("link") ?? return feature.refuses(NO_LINK)
     let title = feature.text(site, "title")? ?? ""
     let by = if feature.text(site, "channel")? is .Some(who) { " by ${feature.quoted(who)}" } else { "" }
     let v = feature.Values.new()
+    let person = feature.flag(ask, "person")? ?? false
+    if person {
+        v.text("title", title)
+        if feature.text(site, "channel")? is .Some(who) { v.text("by", who) }
+        for key in ["from", "to", "long"] { if feature.number(site, key)? is .Some(x) { v.number(key, x) } }
+    }
     let lines: Vec<str> = []
     let live = feature.flag(site, "live")? ?? false
     if live {

@@ -54,6 +54,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         come_and_go(mut sheet, s, ids)
         loop_parts(mut sheet, s, ids)
     }
+    if ids.any({ id => if s.clip(id) is .Some(c) { !self_moving(s, c).is_empty() } else { false } }) { sheet.button("bake", "Turn into keyframes", "Jadikan keyframe", true) }
     key_parts(mut sheet, p, s, ids, at)
     if all_shown {
         shake_parts(mut sheet, s, ids)
@@ -121,6 +122,17 @@ priv fn loop_now(s: project.Scene, c: project.Clip) -> Option<(str, f64, f64)> {
         if rule.text("kind") == .Some("sway") { return .Some((x.name.clone(), rule.number("amount") ?? x.amount, rule.number("seconds") ?? 3.0)) }
     }
     .None
+}
+
+/// The settings of the clip that move by a rule or go along with another clip, but for the shake.
+priv fn self_moving(s: project.Scene, c: project.Clip) -> Vec<str> {
+    let out: Vec<str> = []
+    for a in c.animations {
+        if a.path == SHAKE { continue }
+        let f = find_setting(s, c, a.path) ?? continue
+        if lanes_of(c, f).any({ x => x.channel.follow.is_some() || x.channel.rule.is_some() }) { out.push(a.path.clone()) }
+    }
+    out
 }
 
 /// How far a sway goes, as a person sets it: pixels, degrees, or percent of the size.

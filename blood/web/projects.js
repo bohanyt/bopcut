@@ -190,24 +190,28 @@ export const isShared = () => !!shared;
 /** Where the server has the folders the person opened. */
 export const folderAddress = () => (shared ? new URL(shared.base.replace(/[^/]*$/, "folders"), location.href).href : null);
 
+/** Says how far something is that the server fetches: `part` is a share. */
+const tellFar = ({ part }) => send({ kind: "note", text: `${say("Fetching", "Mengambil")}${part > 0 ? ` ${Math.floor(part * 100)}%` : ""}` });
+
 /**
  * Does a message of the package `media` for the open project, and answers what it gave. While the server still
- * fetches from a link, it says how far that is and asks again.
+ * fetches from a link, `tell({ part, left, bytes })` hears how far that is and it is asked again, as long as
+ * `goesOn` says so. Null when another project was opened before it was there.
  */
-export async function askMedia(fields) {
+export async function askMedia(fields, { tell = tellFar, goesOn = () => true } = {}) {
 	const from = shared;
 	const address = addressAt("media");
 	for (;;) {
 		const response = await fetch(address, { method: "POST", body: JSON.stringify(fields) });
 		const answer = await response.json();
 		if (!answer.ok) throw refusal(answer.why);
-		if (from !== shared) return answer;
+		if (from !== shared) return answer.fetching ? null : answer;
 		if (!answer.fetching) {
 			await takeFiles();
 			return answer;
 		}
-		const { part } = answer.fetching;
-		send({ kind: "note", text: `${say("Fetching", "Mengambil")}${part > 0 ? ` ${Math.floor(part * 100)}%` : ""}` });
+		if (!goesOn()) throw refusal("");
+		tell(answer.fetching);
 	}
 }
 

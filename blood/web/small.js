@@ -1,5 +1,6 @@
 // Small copies of large videos, which the server makes (server/media-http.js): one card offers them once, and from
 // the menu of the preview it is where they are turned on and off.
+import { corner } from "./aside.js";
 import { onFrame, send } from "./bridge.js";
 import { media } from "./media.js";
 import { serverRoot } from "./projects.js";
@@ -59,7 +60,7 @@ export function smallCard(surface) {
 	close.append(sign("close"));
 	const card = Object.assign(document.createElement("section"), { id: "small", hidden: true });
 	card.append(line, close, buttons);
-	document.body.append(card);
+	corner().append(card);
 
 	const shut = () => {
 		const had = card.contains(document.activeElement);

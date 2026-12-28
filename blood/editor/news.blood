@@ -62,6 +62,8 @@ pub enum News {
     Pause
     /// The playhead goes to a time of this scene, if it is still open.
     Go { scene: str, at: i64 }
+    /// Plays these parts of a scene one after another, from and to in ticks, and opens it for that.
+    PlayParts { scene: str, parts: Vec<i64> }
     /// The clock while playing.
     PlayedTo { at: i64 }
 }

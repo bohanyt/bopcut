@@ -82,7 +82,7 @@ if (what === "song") {
 if (what === "slow") {
 	for (let part = 1; part <= 100; part += 1) {
 		console.log(`blood ${part * 1048576} ${100 * 1048576} NA ${100 - part}`);
-		await new Promise((done) => setTimeout(done, 15));
+		await new Promise((done) => setTimeout(done, Number(process.env.FAKE_STEP ?? 15)));
 	}
 }
 writeFileSync(after("-o").replace("%(ext)s", args.includes("-x") ? "m4a" : "mp4"), `${after("--download-sections")} of ${what}`);

@@ -46,6 +46,20 @@ export default async function (page, check) {
 		await page.look("animation");
 	});
 
+	await check("what moves by itself is turned into keyframes", async () => {
+		await tab.locator('#settings select[aria-label="While it shows"]').selectOption("float");
+		await page.wait();
+		await page.look("bake");
+		await page.press("Turn into keyframes", "#settings");
+		const made = (await one("c4")).animations;
+		if (!/keyframes|keys/.test(JSON.stringify(made ?? ""))) throw Error(`no keyframes: ${JSON.stringify(made).slice(0, 200)} (${await note()})`);
+		equal(await tab.locator('#settings select[aria-label="While it shows"]').inputValue(), "none", "the loop");
+		equal(await page.offers("Turn into keyframes"), false, "the button is still there");
+		await page.key("Control+z");
+		equal(await tab.locator('#settings select[aria-label="While it shows"]').inputValue(), "float", "the loop after undo");
+		await page.key("Control+z");
+	});
+
 	await check("a keyframe is set at the playhead, and found again", async () => {
 		await page.seek(12000);
 		await select("Reaction");
@@ -107,5 +121,17 @@ export default async function (page, check) {
 		}
 		await tab.setViewportSize({ width: 1100, height: 720 });
 		await settle("bopcut");
+	});
+
+	await check("the button for keyframes in both languages and sizes", async () => {
+		await page.pictures("bake", "#settings", async (say) => {
+			await page.settle();
+			await select("Reaction");
+			await page.press(say("Animation", "Animasi"), "#title");
+			await tab.locator(`#settings select[aria-label="${say("While it shows", "Selama tampil")}"]`).selectOption("float");
+			await page.wait();
+			await tab.locator("#settings button", { hasText: say("Turn into keyframes", "Jadikan keyframe") }).scrollIntoViewIfNeeded();
+			await page.wait();
+		});
 	});
 }

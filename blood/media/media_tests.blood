@@ -264,6 +264,8 @@ test "what a link is, in a line or two" {
     assert send("link", r#"{"link":{"title":"Big day","channel":"Ann","duration":3725.5,"captions":["en","auto id"]}}"#) == "{\"duration\":3725.5}\n\"Big day\" by \"Ann\", 1:02:05 long. Fetch a part of it with \"start\" and \"end\", 30:00 at most.\nCaptions: en, auto id. media.said with this \"url\" shows what is said, \"find\" looks for words."
     assert send("link", r#"{"link":{"title":"Short","duration":61}}"#) == "{\"duration\":61}\n\"Short\", 1:01 long.\nNo captions: what is said is not known."
     assert send("link", r#"{"link":{"title":"Now","live":true,"long":30}}"#) == "{\"live\":true}\n\"Now\", a stream that still runs. media.fetch takes \"last\":60 for its last minute, 30 at most."
+    // A page has the title and the rest as values.
+    assert send("link", r#"{"person":true,"link":{"title":"Now","channel":"Ann","live":true,"from":100,"to":3700,"long":3600}}"#).starts_with(r#"{"title":"Now","by":"Ann","from":100,"to":3700,"long":3600,"live":true}"#)
     assert send("link", "{}") == r#""url" is missing: the link of the video, as "url":"https://example.com/watch?v=1"."#
 }
 

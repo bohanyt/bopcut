@@ -1,0 +1,68 @@
+/// Edits of an agent that wait for the person's answer, and playing parts of the film one after another.
+namespace editor.window_tests
+
+/// The sample with an edit of the second clip that waits.
+priv fn staged() -> Page {
+    open_with(sample().replace("\"isMain\":true,", "\"isMain\":true,\"bookmarks\":[{\"id\":\"n1\",\"time\":360000,\"note\":\"Cut the pause\",\"author\":\"agent\",\"review\":\"open\",\"elementIds\":[\"c2\"]}],"))
+}
+
+priv fn Page.header(p: Page, key: str) -> str {
+    for room in p.app.lay_out().rooms { for part in room.parts { if room.key == "header" && part.key == key { return part.label.clone() } } }
+    ""
+}
+
+test "the header says that an edit waits, and only then" {
+    assert open().header("waiting").is_empty() && open().app.lay_out().staged.is_empty()
+    let p = staged()
+    assert p.header("waiting") == "1 edit to check"
+    let all = p.app.lay_out().staged.clone()
+    assert all.len() == 1 && all[0].scene == "s" && all[0].note == "n1" && all[0].text == "Cut the pause" && all[0].from == 360000 && all[0].to == 864000
+    p.says("header", "waiting")
+    assert p.app.lay_out().act == "waiting"
+}
+
+test "the note of an edit that waits is kept or rejected, not marked as done" {
+    let p = staged()
+    p.press(mark("n1"))
+    assert !p.app.lay_out().details.any({ part => part.key == "done" })
+    p.says("details", "keep")
+    assert p.app.lay_out().act == "keep s n1"
+    p.says("details", "reject")
+    assert p.app.lay_out().act == "reject s n1"
+}
+
+test "parts play one after another, and it stops on the last frame of the last" {
+    let p = open()
+    p.tell("{\"kind\":\"playParts\",\"scene\":\"s\",\"parts\":[120000,240000,600000,720000]}")
+    assert p.app.playing && p.app.playhead == 120000
+    p.tell("{\"kind\":\"playedTo\",\"at\":180000}")
+    assert p.app.playing && p.app.playhead == 180000
+    p.tell("{\"kind\":\"playedTo\",\"at\":241000}")
+    assert p.app.playing && p.app.playhead == 600000
+    // The page had not heard of the jump yet.
+    p.tell("{\"kind\":\"playedTo\",\"at\":243000}")
+    assert p.app.playing && p.app.playhead == 600000
+    p.tell("{\"kind\":\"playedTo\",\"at\":721000}")
+    assert !p.app.playing && p.app.playhead == 716000
+}
+
+test "who moves the playhead while parts play sees the film go on from there" {
+    let p = open()
+    p.tell("{\"kind\":\"playParts\",\"scene\":\"s\",\"parts\":[120000,240000,600000,720000]}")
+    p.seek(3000)
+    p.tell("{\"kind\":\"playedTo\",\"at\":480000}")
+    assert p.app.playing && p.app.playhead == 480000
+    // A part that is no part any more is only shown.
+    p.tell("{\"kind\":\"playParts\",\"scene\":\"s\",\"parts\":[240000,240000]}")
+    assert !p.app.playing && p.app.playhead == 240000
+    p.tell("{\"kind\":\"playParts\",\"scene\":\"gone\",\"parts\":[0,120000]}")
+    assert !p.app.playing && p.app.playhead == 240000
+}
+
+test "a part in another scene opens that scene" {
+    let p = open_with(nested("s"))
+    p.tell("{\"kind\":\"playParts\",\"scene\":\"deep\",\"parts\":[120000,240000]}")
+    assert p.app.playing && p.app.playhead == 120000 && p.app.scene().id == "deep" && p.app.path.len() == 3
+    p.tell("{\"kind\":\"playParts\",\"scene\":\"s\",\"parts\":[0,120000]}")
+    assert p.app.playing && p.app.scene().id == "s" && p.app.path.len() == 1
+}

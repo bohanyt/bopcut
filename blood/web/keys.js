@@ -3,6 +3,7 @@
 // with a name, signs with Shift, and letters of keyboards without Latin letters. In a text field all but
 // saving are the browser's own work.
 import { ALT, CTRL, inject, ready, SHIFT } from "./bridge.js";
+import { pasteKey } from "./links.js";
 import { EV } from "./ui/abi.js";
 
 /** What a key with a name is called in a shortcut, and its code on the wire (ui/window/core.blood). */
@@ -179,7 +180,9 @@ export function passKeys() {
 			const same = name === "space" || event.key.toLowerCase() === name;
 			if (plain && signs && same && (!event.shiftKey || /^[a-z]$/.test(name)))
 				return;
-			event.preventDefault();
+			// Only the browser knows whether a link was copied, and says so when the key stays its own (links.js).
+			const mayPaste = tool === "paste" && key === "ctrl+v" && !event.repeat;
+			if (!mayPaste) event.preventDefault();
 			if (event.repeat && !AGAIN.has(tool)) return;
 			const mods =
 				(event.ctrlKey || event.metaKey ? CTRL : 0) |
@@ -187,7 +190,9 @@ export function passKeys() {
 				(event.altKey ? ALT : 0);
 			const f = /^f(\d+)$/.exec(name);
 			const code = f ? F1 + Number(f[1]) - 1 : (CODES[name] ?? name.codePointAt(0));
-			inject(EV.key, mods, code, 0);
+			const give = () => inject(EV.key, mods, code, 0);
+			if (mayPaste) pasteKey(give);
+			else give();
 		},
 		true,
 	);

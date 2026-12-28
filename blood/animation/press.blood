@@ -48,6 +48,17 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             }
             t.done("Clear keyframes")
         }
+        "bake" => {
+            for id in ids {
+                let c = s.clip(id) ?? continue
+                let paths = self_moving(s, c)
+                if paths.is_empty() { continue }
+                let v = for_clips(s, [id.clone()])
+                v.json("set", names_json(paths))
+                t.send("bake", v)?
+            }
+            t.done("To keyframes")
+        }
         "hitHere" => {
             for id in ids {
                 let c = s.clip(id) ?? continue

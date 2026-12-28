@@ -17,6 +17,7 @@ import "./clip-waves.js";
 import { filmsReady } from "./film.js";
 import { fail, start } from "./ui/host.js";
 import { passKeys } from "./keys.js";
+import { hearPaste } from "./links.js";
 import { showTips } from "./tips.js";
 import { passRightClicks } from "./pointer.js";
 import { keepFound } from "./finding.js";
@@ -67,6 +68,7 @@ showPageChrome(surface, player, () => voice.then(({ recordKey }) => recordKey())
 showTips(surface);
 
 passKeys();
+hearPaste();
 passRightClicks(surface);
 scrollQuick(surface);
 acceptDrops(surface);

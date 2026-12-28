@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { Host } from "../../web/host/host.js";
 import { toText } from "../../web/host/message.js";
 import { compile } from "../../web/host/module.js";
@@ -14,6 +15,7 @@ import {
 	givenHandler,
 	handler,
 	httpLink,
+	Links,
 	makeProject,
 	mediaHandler,
 	Outside,
@@ -24,6 +26,8 @@ import {
 } from "../../server/server.js";
 
 const PREFIX = "/steps";
+/** Stands in for the program that fetches from links: no site is asked. */
+const FETCHES = [process.execPath, fileURLToPath(new URL("../../server/tests/fake-ytdlp.mjs", import.meta.url))];
 const encoder = new TextEncoder();
 
 /** `wasm` is the file of the module of `core`. */
@@ -33,6 +37,8 @@ export async function startSteps(wasm) {
 	const root = fs
 		.mkdtempSync(path.join(os.tmpdir(), "steps-"))
 		.replaceAll("\\", "/");
+	// A slow link takes six seconds, so that there is time to stop it.
+	Object.assign(process.env, { FAKE_CALLS: `${root}/calls.txt`, FAKE_STEP: "60" });
 	let rooms = await startRooms({ wasm: bytes, root });
 	let take = handler(rooms, { prefix: PREFIX });
 	let address = "";
@@ -45,7 +51,7 @@ export async function startSteps(wasm) {
 	let chosen = null;
 	const outside = () => {
 		const kept = new Outside({ root });
-		agents = new Agents({ rooms, outside: kept, tools: { cutout: true }, files: new Files({ root, outside: kept, folders: [root] }) });
+		agents = new Agents({ rooms, outside: kept, tools: { cutout: true }, links: new Links({ root, command: FETCHES }), files: new Files({ root, outside: kept, folders: [root] }) });
 		// The project's own folder is open for `fill`, and is not shown.
 		const { files } = agents;
 		const shown = {
@@ -90,6 +96,11 @@ export async function startSteps(wasm) {
 		},
 		/** A new project of the server with this text. */
 		make: (id, text) => makeProject(`${root}/${id}`, encoder.encode(text)),
+		/** What an agent does with its tool "do". Fails with what it is told when that is no. */
+		async edit(id, ops, label) {
+			const answer = await agents.tool("do", { project: id, ops, label });
+			if (!answer.ok) throw Error(answer.text ?? answer.why);
+		},
 		/** Puts files into the bin of a project: `{ id, name, kind, duration, bytes }`, or no bytes for one that is gone. */
 		fill(id, files) {
 			const bin = files.map(({ bytes, words, ...file }) => {
