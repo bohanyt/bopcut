@@ -2,7 +2,7 @@
 /// needs. The engine works out how the bodies move and sends the same script again with "acted". Then it is one step.
 namespace model
 
-priv const ACTIONS: str = "nod, shake-head, shrug, point, wave, shout, angry, shocked, jump, cheer, laugh, type, hold-out, hold-up, cross-arms, point-at-camera, think, head-down, chin-up, relax, sit, stand, walk, run, turn, take-out, put-away, offer, give, take, tap, insert, check, show, look, lean-in, feel"
+priv const ACTIONS: str = "nod, shake-head, shrug, point, wave, shout, angry, shocked, jump, cheer, laugh, type, hold-out, hold-up, cross-arms, point-at-camera, think, head-down, chin-up, relax, sit, stand, walk, run, turn, take-out, put-away, offer, give, take, tap, hit, insert, check, show, look, lean-in, feel"
 
 priv const ACT_FORM: str = "Send \"actions\" as [{\"who\":\"ann\",\"do\":\"wave\",\"at\":\"ben\",\"when\":1.5}]: \"when\" is a second of the scene or words that are said."
 
@@ -13,7 +13,7 @@ priv const SCRIPT: str = "model.act"
 priv const ACTED: str = ":act"
 
 /// The script with its people as ids and its times as seconds, and who is in it.
-priv struct Script { actions: Vec<str>, people: Vec<str> }
+priv struct Script { actions: Vec<str>, people: Vec<str>, hits: Vec<Hit> }
 
 priv fn act(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     check_names(ask, "actions lines things moves alive characters acted")?
@@ -22,7 +22,7 @@ priv fn act(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { 
     let scene = act_scene(ask, p, all)?
     let s = p.scene(scene) ?? fail animation.stop(animation.NO_SCENE)
     let own = own_moves(ask)?
-    let script = read_script(p, s, all, own)?
+    let script = read_script(ask, p, s, all, own)?
     animation.need_unlocked(s, script.people)?
     let v = feature.Values.new()
     if ask.get("acted") is .Some(acted) { return acted_step(ask, p, s, acted, script)? }
@@ -60,8 +60,8 @@ priv fn own_moves(ask: std.json.DocNode) -> Vec<str> fails { animation.Stop } {
     out
 }
 
-priv fn read_script(p: project.Project, s: project.Scene, all: std.json.DocNode, own: Vec<str>) -> Script fails { animation.Stop } {
-    let out = Script { actions: [], people: [] }
+priv fn read_script(ask: std.json.DocNode, p: project.Project, s: project.Scene, all: std.json.DocNode, own: Vec<str>) -> Script fails { animation.Stop } {
+    let out = Script { actions: [], people: [], hits: [] }
     for i in 0..std.num.min(all.len(), 2000) {
         let one = all.at(i) ?? continue
         let where_it_is = "actions[${i}]"
@@ -73,6 +73,14 @@ priv fn read_script(p: project.Project, s: project.Scene, all: std.json.DocNode,
         let what = animation.field_text(one, "do")? ?? fail animation.stop("${where_it_is} has no \"do\". It is one of: ${ACTIONS}.")
         if !std.text.split(ACTIONS, ", ").contains(what) && !own.contains(what) { fail animation.stop("${where_it_is}: nobody knows how to \"${what}\". \"do\" is one of: ${ACTIONS}${if own.is_empty() { "" } else { ", ${std.text.join(own, ", ")}" }}, or a name in \"moves\".") }
         if !out.people.contains(id) { out.people.push(id.clone()) }
+        if what == "hit" {
+            let h = read_hit(ask, p, s, one, id, i)?
+            if !out.people.contains(h.whom) { out.people.push(h.whom.clone()) }
+            out.actions.push(hit_line(one, id, h))
+            out.hits.push(move h)
+            continue
+        }
+        for field in ["text", "sound"] { if feature.has(one, field) { fail animation.stop("${where_it_is}: \"${field}\" is for \"do\":\"hit\", as it lands.") } }
         let row: Vec<str> = []
         let fields = one.fields()
         while fields.next(one) is .Some(at) {
@@ -120,6 +128,7 @@ priv fn acted_step(ask: std.json.DocNode, p: project.Project, s: project.Scene, 
         animation.add_changes(mut edits, s.id, old, new)
     }
     if count == 0 { fail animation.stop(ACTED_FORM) }
+    edits.append_move(hit_clips(ask, p, s, script.hits)?)
     // The script stays with the scene, so that it can be read and sent again with a change.
     let kept: Vec<str> = []
     let fields = ask.fields()
