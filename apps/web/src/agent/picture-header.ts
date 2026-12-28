@@ -1,5 +1,6 @@
-// What a picture file says of itself before it is opened. The canvas crashes the whole server on a file that has a
-// size but ends (a download that stopped) or is damaged before its first pixels, so such a file must not reach it.
+// What a picture file says of itself before it is opened. The canvas ends its whole process on a file that has a
+// size but ends (a download that stopped) or is damaged before its first pixels. Such a file is refused here where that
+// can be told; what is left ends only the process that opens pictures (see picture-helper).
 
 import { pngChecksum } from "@/media/exif-turn";
 

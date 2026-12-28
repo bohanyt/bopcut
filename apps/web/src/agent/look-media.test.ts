@@ -155,6 +155,34 @@ test("a picture that stops before its first pixels, as a download cut short does
 	expect(value.skipped![1].why).toContain("cannot be read as a picture; it may be damaged");
 });
 
+test("pictures with wrong bytes at their start never end the server: each is shown or left out, and the good one beside them is shown", async () => {
+	// The same numbers every time.
+	let state = 2285;
+	const random = (below: number) => { state = (Math.imul(state, 1103515245) + 12345) >>> 0; return (state >>> 8) % below; };
+	const canvas = picture(64, 48, (ctx) => { fill("#ff0000")(ctx); ctx.fillStyle = "#0000ff"; ctx.fillRect(10, 10, 30, 20); });
+	const kinds: Record<string, [Buffer, number]> = {
+		jpg: [canvas.toBuffer("image/jpeg", 90), 0], webp: [canvas.toBuffer("image/webp"), 60],
+		gif: [Buffer.concat([Buffer.from("GIF89a", "latin1"), Buffer.from([64, 0, 48, 0, 0x80, 0, 0, 255, 0, 0, 0, 0, 0, 0x21, 0xf9, 4, 0, 0, 0, 0, 0, 0x2c, 0, 0, 0, 0, 64, 0, 48, 0, 0, 2, 2, 0x44, 1, 0, 0x3b])]), 43],
+	};
+	// All that stands before a JPEG's pixels.
+	kinds.jpg[1] = kinds.jpg[0].indexOf(Buffer.from([0xff, 0xda])) + 14;
+	const broken = Object.entries(kinds).map(([kind, [file, start]]) => Array.from({ length: 198 }, (_, index) => {
+		const bytes = Buffer.from(file);
+		for (let changes = 1 + random(4); changes > 0; changes--) bytes[2 + random(start - 2)] = random(256);
+		return { name: `broken-${index}.${kind}`, bytes };
+	}));
+	await Promise.all(broken.map(async (all) => {
+		for (let from = 0; from < all.length; from += 11) {
+			const some = all.slice(from, from + 11);
+			for (const { name, bytes } of some) await fs.writeFile(path.join(files, name), bytes);
+			const { value } = await look({ files: [...some.map(({ name }) => name), "red.png"] });
+			expect(value.cells.at(-1)).toMatchObject({ file: "red.png", width: 400, height: 200 });
+			expect(value.cells.length + (value.skipped?.length ?? 0)).toBe(12);
+			for (const { why } of value.skipped ?? []) expect(why).toMatch(/^It cannot be read as a picture|too large to open here|^It has no size/);
+		}
+	}));
+}, 90_000);
+
 test("a turned PNG is shown, and a file that only looks like a picture is left out by itself", async () => {
 	const png = picture(8, 4, fill("#ff0000")).toBuffer("image/png"), notes = turned(Buffer.from([0xff, 0xd8]), 6).subarray(12);
 	const part = Buffer.concat([Buffer.alloc(4), Buffer.from("eXIf", "latin1"), notes, Buffer.alloc(4)]);
