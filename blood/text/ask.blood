@@ -190,7 +190,7 @@ priv fn made(label: str, move edits: Vec<project.Edit>, v: feature.Values) -> fe
     .Does { label: label.clone(), edits, values: v.done() }
 }
 
-/// As `step`, but what a person set is left out, and the rest is done. `"kept"` in the answer names it.
+/// As `step`, but what a person set is left out, and the rest is done. `"left"` in the answer names it.
 priv fn step_where_free(ask: std.json.DocNode, p: project.Project, label: str, move edits: Vec<project.Edit>, move v: feature.Values) -> feature.Reply fails { Stop } {
     let done = allowed(ask, p, move edits)?
     if done.edits.is_empty() {
@@ -199,7 +199,7 @@ priv fn step_where_free(ask: std.json.DocNode, p: project.Project, label: str, m
     }
     if !done.kept.is_empty() {
         let names = std.text.join([feature.quoted("${k.clip} ${k.field}") for k in done.kept], ",")
-        v.json("kept", "[${names}]")
+        v.json("left", "[${names}]")
     }
     let timeline.Kept { edits: left, .. } = move done
     .Does { label: label.clone(), edits: left, values: v.done() }

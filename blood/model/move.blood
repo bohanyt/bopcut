@@ -193,7 +193,7 @@ priv const BREATH: str = ":idle"
 /// Breathes where nothing else moves the limb: between two keys of the same value, and before and after them all.
 priv fn breathe(mut c: project.Clip, key: str, at: tempo.Time, end: tempo.Time, deep: f64, how: Manner) fails { animation.Stop } {
     let set = setting_for(c, key) ?? return
-    let times: Vec<tempo.Time> = []
+    let times: Vec<tempo.Time> = [at]
     if c.animations.find_index({ a => a.path == set.path }) is .Some(i) {
         let own = c.animations[i].clone()
         if !(own.channels is .One(_)) { return }
@@ -206,7 +206,6 @@ priv fn breathe(mut c: project.Clip, key: str, at: tempo.Time, end: tempo.Time, 
             if !left.keys.is_empty() { c.animations.push(project.Animation { path: set.path.clone(), channels: .One(left) }) }
         }
     }
-    times.insert(0, at)
     times.push(end)
     // The size of a breath is a little different for everybody, so that no two are in step.
     let sum: u64 = 0
@@ -261,7 +260,8 @@ priv fn move_it(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let how = Manner { long: end.sub(start).to_seconds(), strength, speed, left: side == "left" }
     let count: u64 = 0
     if name == "idle" {
-        for x in [("armR", "rotationZ", -5.0), ("armL", "rotationZ", 5.0), ("head", "rotationZ", 1.5), ("chest", "rotationX", 1.5)] {
+        let breaths: Vec<(str, str, f64)> = [("armR", "rotationZ", -5.0), ("armL", "rotationZ", 5.0), ("head", "rotationZ", 1.5), ("chest", "rotationX", 1.5)]
+        for x in breaths {
             let part = limb_part(ask, new, x.0)? ?? continue
             breathe(mut new, "part.${part}.${x.1}", start, end, x.2 * strength, how)?
             count += 1

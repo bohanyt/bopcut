@@ -161,7 +161,7 @@ priv fn shot(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let time = tempo.Time.seconds(animation.number_in(ask, "at", 0.0, 1000000.0)? ?? 0.0)
     if time >= long_of(s) { fail animation.stop("The scene lasts ${animation.sec(long_of(s))} s, so a shot has to begin before that.") }
     let via = animation.field_text(ask, "via")? ?? "cut"
-    let way = match via { "cut" => 0.0, "whip" => 0.14, "sweep" => 0.5, "through" => 0.45, _ => fail animation.stop("\"via\" is cut, whip, sweep or through: how the camera gets there.") }
+    let way: f64 = match via { "cut" => 0.0, "whip" => 0.14, "sweep" => 0.5, "through" => 0.45, _ => fail animation.stop("\"via\" is cut, whip, sweep or through: how the camera gets there.") }
     let angle = animation.field_text(ask, "angle")? ?? "level"
     if !["level", "low", "high"].any({ x => x == angle }) { fail animation.stop("\"angle\" is level, low or high.") }
     let travels = animation.field_text(ask, "move")? ?? "still"

@@ -66,7 +66,8 @@ priv fn worn(ask: std.json.DocNode, c: project.Clip) -> Vec<Worn> fails { animat
         }
     }
     if animation.field_text(ask, "mouth")? is .Some(sent) { mouth = .Some(one_of(sent, mouths) ?? fail animation.stop("\"${called(c)}\" has no mouth \"${sent}\". It has: ${if mouths.is_empty() { "none that can change" } else { std.text.join(mouths, ", ") }}.")) }
-    for (field, side) in [("eyes", 2), ("eyeR", 0), ("eyeL", 1)] {
+    let fields: Vec<(str, u64)> = [("eyes", 2), ("eyeR", 0), ("eyeL", 1)]
+    for (field, side) in fields {
         let sent = animation.field_text(ask, field)? ?? continue
         for n in 0..2 {
             if side != 2 && side != n { continue }

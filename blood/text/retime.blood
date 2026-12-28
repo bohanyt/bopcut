@@ -50,7 +50,7 @@ priv fn recount(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let v = feature.Values.new()
     v.count("before", before)
     v.count("captions", after)
-    if kept > 0 { v.count("kept", kept) }
+    if kept > 0 { v.count("left", kept) }
     step(ask, p, "Words per caption", move edits, v)?
 }
 

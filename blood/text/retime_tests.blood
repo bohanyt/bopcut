@@ -26,7 +26,7 @@ test "the last caption is as long as before when one of its words was alone for 
 test "captions that are locked, have keyframes or are a person's stay as they are" {
     let c = captioned()
     assert persons(mut c, "cap-2", "caption")
-    assert send(mut c, "count", r#"{"count":1}"#) == r#"ok {"before":2,"captions":4,"kept":1}"#
+    assert send(mut c, "count", r#"{"count":1}"#) == r#"ok {"before":2,"captions":4,"left":1}"#
     assert texts(c.project).contains("| 1.5-2.6 kabar hari ini? |")
     let d = captioned()
     assert act(mut d, [project.Edit.set_clip("s", "cap-1", .Locked(true))])

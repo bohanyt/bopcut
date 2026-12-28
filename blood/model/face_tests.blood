@@ -6,7 +6,7 @@ test "a face stays until the next one, whichever was sent first" {
     let c = stage()
     let _ = send(mut c, "face", r#"{"clip":"car","face":"happy","at":3}"#)
     assert send(mut c, "face", r#"{"clip":"car","face":"sad","at":1}"#).starts_with("ok ")
-    assert [0.5, 2.0, 3.5].all({ t => worn_z(c, "car", "Mouth_Sad", t) == (if t == 2.0 { 0.0625 } else { 0.0 }) })
+    assert [0.5f64, 2.0, 3.5].all({ t => worn_z(c, "car", "Mouth_Sad", t) == (if t == 2.0 { 0.0625 } else { 0.0 }) })
     assert worn_z(c, "car", "Mouth_Happy", 2.9) == 0.0 && worn_z(c, "car", "Mouth_Happy", 3.1) == 0.0625
     assert worn_z(c, "car", "BrowR", 2.0) == 0.0625 && worn_z(c, "car", "BrowR", 0.5) == 0.0
 }

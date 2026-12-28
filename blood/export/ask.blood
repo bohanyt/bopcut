@@ -9,7 +9,7 @@ priv fn stop(why: str) -> Stop { Stop { why: why.clone() } }
 priv const NO_SCENE: str = "There is no such scene. Leave \"scene\" out for the one that is open."
 
 /// The names every message has.
-priv const EVERYWHERE: [str; 5] = ["v", "do", "mode", "scene", "now"]
+priv const EVERYWHERE: [str; 6] = ["v", "do", "mode", "scene", "now", "gone"]
 
 /// Refuses a name of the line that means nothing here, so that a slip is not lost. `known` are the names of the
 /// message, with a space between them.

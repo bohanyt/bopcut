@@ -34,7 +34,7 @@ What the project doesn't hold comes with the message, from who has it:
 
 | Behaviour | Test |
 |---|---|
-| Files that are missing, or here as a small copy | `check_tests` "missing files come first", "a file that is here as a small copy"; `plan_tests` "a plan names the files" |
+| Files that are missing, or here as a small copy | `check_tests` "missing files come first", "a file the server says is gone", "a file that is here as a small copy"; `plan_tests` "a plan names the files" |
 | Inside a compound clip, once | `check_tests` "what is wrong inside a compound clip" |
 | Empty start and end | `check_tests` "an empty screen at the start", "an end with only sound"; `plan_tests` "a video that opens on nothing" |
 | Gaps, and pictures of a frame or two | `check_tests` "a gap under a voice", "clips and gaps of a frame or two" |

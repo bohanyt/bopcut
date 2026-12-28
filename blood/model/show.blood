@@ -40,7 +40,8 @@ priv fn show(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         let set = setting_for(new, size) ?? fail animation.stop("\"pop\" is for a model or a part of one.")
         let whole = now_of(new, size, start)
         let end = start.add(tempo.Time.seconds(0.18)).min(new.duration)
-        for (after, share) in [(0.0, 0.3), (0.08, 1.18), (0.18, 1.0)] {
+        let steps: Vec<(f64, f64)> = [(0.0, 0.3), (0.08, 1.18), (0.18, 1.0)]
+        for (after, share) in steps {
             let time = start.add(tempo.Time.seconds(after)).min(end)
             let before = if after == 0.0 { time } else { start.add(tempo.Time.seconds(if after == 0.08 { 0.0 } else { 0.08 })).min(end) }
             put(mut new, set, .Number(animation_round(whole * share)), .Some(Span { at: before, end: time, ease: animation.Ease.Line }))?

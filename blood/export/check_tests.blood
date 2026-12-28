@@ -1,6 +1,12 @@
 /// What a check names before an export, and what it leaves alone.
 namespace export
 
+test "a file the server says is gone is missing too" {
+    let p = film(1920.0, 1080.0, [video("a", 0.0, 2.0)], [], [])
+    assert send(p, "check", r#"{"gone":["m-a"]}"#).contains("The file \"m-a\" is missing")
+    assert !send(p, "check", r#"{"gone":["m-a"],"media":[{"id":"m-a"}]}"#).contains("missing")
+}
+
 test "missing files come first, then gaps, cut words and texts in the order of time" {
     let p = film(640.0, 360.0, [video("a", 0.0, 4.0), video("b", 5.0, 3.0)], [words("out", "Hello there", 6.0, 1.0, 700.0, 0.0), words("edge", "Hello there", 1.0, 1.0, 0.0, -165.0), words("fine", "Hello there", 3.0, 1.0, 0.0, 0.0)], [sound("voice", 2.0, 1.0)])
     let line = r#"{"media":[{"id":"m-a"},{"id":"m-b","name":"Talk.mp4","missing":true}],"words":{"m-voice":[["cut",0.8,1.3]]}}"#

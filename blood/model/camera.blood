@@ -160,5 +160,5 @@ priv fn travel(ask: std.json.DocNode, mut c: project.Clip, name: str, span: Span
     let set = setting_for(c, key) ?? fail animation.stop("\"move\" is for a camera.")
     let now = now_of(c, key, span.at)
     let to = std.f64.clamp(if far { now * (1.0 - by) } else { now + by }, set.limits.min, set.limits.max)
-    put(mut c, set, .Number(animation_round(to)), .Some(span))?
+    put(mut c, set, .Number(animation_round(to)), .Some(span.clone()))?
 }
