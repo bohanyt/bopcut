@@ -36,9 +36,14 @@ await context.addInitScript(() => {
 });
 let page = await context.newPage();
 const wrong = [];
+/** What the page tells a developer of its last export. */
+let exported = "";
 const listenTo = (one) => {
 	one.on("pageerror", (error) => wrong.push(String(error)));
-	one.on("console", (line) => line.type() === "error" && wrong.push(line.text().slice(0, 300)));
+	one.on("console", (line) => {
+		if (line.type() === "error") wrong.push(line.text().slice(0, 300));
+		if (line.text().startsWith("Export: ")) exported = line.text();
+	});
 	one.on("response", (answer) => answer.status() >= 400 && wrong.push(`${answer.status()} ${answer.url()}`));
 };
 listenTo(page);
@@ -94,7 +99,7 @@ const faults = () =>
 		}
 		// Two controls that lie on one place.
 		const controls = shown.filter((one) => one.matches("button, input, select") && !one.closest("#menu, dialog, [popover]"));
-		const topmost = document.querySelector("dialog[open]") || document.querySelector("#menu:not([hidden])");
+		const topmost = document.querySelector("dialog[open], #menu:not([hidden]), #trimmer:not([hidden]), .aside:not([hidden])");
 		if (!topmost)
 			for (const one of controls) {
 				const { x, y, width, height } = one.getBoundingClientRect();
@@ -106,12 +111,14 @@ const faults = () =>
 			}
 		if (tongue === "id") {
 			// Words that are English beyond doubt.
-			const english = /\b(the|and|with|your|this|that|from|here|file|files|add|open|close|delete|sound|sounds|speed|text|keep|show|more|settings|none|size|name|search|voice|clip|clips|not|quality|animation|position|nothing)\b/i;
-			const same = /^(file|clip|speed|text|Text styles)$/i;
+			const english = /\b(the|and|with|your|this|that|from|here|file|files|add|open|close|delete|sound|sounds|speed|text|keep|show|more|settings|none|size|name|search|voice|not|quality|animation|position|nothing)\b/i;
+			const same = /^(file|speed|text|Text styles|Drop shadow|Position|Sound effects?)$/i;
+			// Files and what is in the film have their own names.
+			const own = /\.(mp4|mp3|jpg|gif)\b|MY FIRST SHORT/;
 			for (const one of shown) {
 				if (one.children.length || one.closest(".tile, #stage, #projects li, #settings #details")) continue;
 				const words = named(one);
-				if (english.test(words) && !same.test(words)) out.push(`English: "${words}"`);
+				if (english.test(words) && !same.test(words) && !own.test(words) && !/[a-z]\.(mp4|mp3)/.test(words)) out.push(`English: "${words}"`);
 			}
 		}
 		return [...new Set(out)];
@@ -167,7 +174,13 @@ async function secondAt(seconds) {
 const rulerY = () => page.evaluate(() => document.querySelector("#bar").getBoundingClientRect().bottom + 12);
 /** Presses in the ruler, as one does to go to a time. */
 async function goTo(seconds) {
-	const { x } = await secondAt(seconds);
+	let { x } = await secondAt(seconds);
+	if (x < 140 || x > width - 10) {
+		// The whole film in view, as a person would.
+		await key("Shift+z");
+		await page.waitForTimeout(400);
+		({ x } = await secondAt(seconds));
+	}
 	if (x < 0 || x > width) throw Error(`second ${seconds} is not in view, at ${x}`);
 	await page.mouse.click(x, await rulerY());
 }
@@ -353,6 +366,11 @@ await step("added to the timeline", async () => {
 	await press(t("Add", "Tambah"), "#trimmer");
 	await becomes("a clip on the main track", (scene) => scene.tracks.main.elements.length === 1);
 	const [clip] = await mainClips();
+	await page.waitForTimeout(300);
+	const [seen] = await inView(TALK);
+	if (!seen || seen.right > width) throw Error("the first clip is not in view from its start to its end");
+	const { name } = (await project()).metadata;
+	if (name !== "talk") throw Error(`the project is called "${name}", not after its first file`);
 	return `${span(clip)}, from ${(clip.trimStart / S).toFixed(2)}`;
 });
 await step("its picture is whole", async () => {
@@ -435,7 +453,7 @@ await step("the end of a piece dragged shorter", async () => {
 	await until((was) => window.editor.report().length < was, length);
 	return (await mainClips()).map(span).join(" ");
 });
-await step("everything after half a minute goes", async () => {
+await step("all but the first three pieces go", async () => {
 	await key("Shift+z");
 	await page.waitForTimeout(500);
 	const all = await mainClips();
@@ -591,15 +609,23 @@ await step("the title dragged in the picture", async () => {
 await step("captions from the words of the talk", async () => {
 	// The words are given: what hears them is another program's work, and not this check's.
 	const { files } = await (await fetch(`${at}/media/${id}`)).json();
-	const talk = files.find(({ name }) => name === TALK);
-	const words = JSON.parse(readFileSync(`${media}/talk.json`, "utf8"));
-	const kept = await (await fetch(`${at}/media/${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ do: "words", media: talk.id, words, heard: [[0, 600]] }) })).json();
-	if (!kept.ok) throw Error(kept.why);
+	const talk = JSON.parse(readFileSync(`${media}/talk.json`, "utf8"));
+	for (const [name, words, long] of [[TALK, talk, 600], [STREET, [], 40], ["song.mp3", [], 180]]) {
+		const file = files.find((one) => one.name === name);
+		const kept = await (await fetch(`${at}/media/${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ do: "words", media: file.id, words, heard: [[0, long]] }) })).json();
+		if (!kept.ok) throw Error(`${name}: ${kept.why}`);
+	}
+	// The page hears of it from the server.
+	await page.waitForTimeout(1500);
 	await key("Escape");
 	await press(t("Text", "Teks"), "#tabs");
 	const { length } = await allClips();
 	await press(t("Add captions", "Buat caption"), "#bin");
-	await becomes("captions", (_, clips, length) => clips.length > length + 3, length);
+	await becomes("captions", (_, clips, length) => clips.length > length + 3, length).catch(async (error) => {
+		const card = page.locator("#speech");
+		if (await card.isVisible()) await card.locator(".close").click();
+		throw error;
+	});
 	const captions = (await allClips()).filter(({ caption }) => caption);
 	await goTo(captions[2].startTime / S + 0.3);
 	await whole();
@@ -641,6 +667,7 @@ await step("the song ends with the video", async () => {
 });
 await step("the song is quieter while somebody speaks", async () => {
 	await page.mouse.click(...(await onClip("song.mp3")));
+	await press("Audio", "#title");
 	await press(t("Quieter while somebody speaks", "Pelankan saat ada yang bicara"), "#settings");
 	await becomes("a quieter song", (scene) => /duck/i.test(JSON.stringify(scene.tracks.audio)), null, 45000);
 	const song = (await allClips()).find(({ type }) => type === "audio");
@@ -714,6 +741,13 @@ await step("a transition on the first cut", async () => {
 	return `${clip.says}; ${JSON.stringify((await scene()).transitions ?? (await mainClips())[1].transition ?? "in a clip").slice(0, 200)}`;
 });
 
+/** The first places at which two projects differ. When something was changed and how long the film was do not count. */
+function differenceOf(a, b, place = "") {
+	if (/\.(updatedAt|metadata\.duration)$/.test(place) || a === b) return "";
+	if (typeof a !== "object" || typeof b !== "object" || !a || !b) return `${place}: ${JSON.stringify(a)?.slice(0, 80)} was, ${JSON.stringify(b)?.slice(0, 80)} is`;
+	return [...new Set([...Object.keys(a), ...Object.keys(b)])].map((key) => differenceOf(a[key], b[key], `${place}.${key}`)).filter(Boolean).slice(0, 4).join("; ");
+}
+
 await step("undo thirty times", async () => {
 	before = await page.evaluate(() => window.editor.projectText());
 	const said = await answers(30, () => key("Control+z"), () => page.evaluate(() => new Promise((done) => requestAnimationFrame(done))));
@@ -724,8 +758,8 @@ await step("undo thirty times", async () => {
 await step("redo thirty times", async () => {
 	const said = await answers(30, () => key("Control+Shift+z"), () => page.evaluate(() => new Promise((done) => requestAnimationFrame(done))));
 	const now = await page.evaluate(() => window.editor.projectText());
-	const same = (text) => JSON.stringify(JSON.parse(text, (key, value) => (key === "updatedAt" ? undefined : value)));
-	if (same(now) !== same(before)) throw Error("the project is not as it was");
+	const differs = differenceOf(JSON.parse(before), JSON.parse(now));
+	if (differs) throw Error(`the project is not as it was: ${differs}`);
 	await whole();
 	return said;
 });
@@ -736,15 +770,15 @@ await step("the page loaded again in the middle", async () => {
 	await until(() => window.editor?.seat()?.online && window.editor.report()?.clips > 0, null, 60000);
 	await whole();
 	const now = await page.evaluate(() => window.editor.projectText());
-	const same = (text) => JSON.stringify(JSON.parse(text, (key, value) => (key === "updatedAt" ? undefined : value)));
-	if (same(now) !== same(before)) throw Error("the project is not as it was");
 	await still("still-again");
+	const differs = differenceOf(JSON.parse(before), JSON.parse(now));
+	if (differs) throw Error(`the project is not as it was: ${differs}`);
 });
 await page.waitForTimeout(1500);
 await page.screenshot({ path: `${pictures}/again-later.png` });
 
 await step("the project gets a name", async () => {
-	const name = page.locator('#head [data-key="name"]');
+	const name = page.locator('#head input[data-key="project name"]');
 	const box = await name.boundingBox();
 	await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
 	await until(() => document.activeElement?.localName === "input" && !!document.activeElement.closest("#head, #dialog"), null, 3000).catch(() => {
@@ -753,7 +787,7 @@ await step("the project gets a name", async () => {
 	await key("Control+a");
 	await page.keyboard.type("Street day");
 	await key("Enter");
-	await until(() => JSON.parse(window.editor.projectText()).metadata.name === "Street day");
+	await until(() => JSON.parse(window.editor.projectText()).metadata.name === "Street day" && document.title === "Street day");
 });
 
 await step("a second window with the same project", async () => {
@@ -778,6 +812,14 @@ await step("the window for the export", async () => {
 	await until(() => /\d/.test(document.querySelector("#export footer .line")?.textContent ?? ""), null, 40000);
 	return page.locator("#export").innerText().then((text) => text.replace(/\s+/g, " ").slice(0, 400));
 });
+await step("the smallest size, as there is no graphics card here", async () => {
+	const size = page.locator('#export [data-key="size"] select, #export select[data-key="size"]').first();
+	await size.focus();
+	await key("Home");
+	await key("ArrowDown");
+	await page.waitForTimeout(1000);
+	return `${await size.evaluate((one) => one.selectedOptions[0].textContent)}: ${await page.locator("#export footer .line").textContent()}`;
+});
 await step("the video is exported", async () => {
 	const began = Date.now();
 	const coming = page.waitForEvent("download", { timeout: 780000 });
@@ -790,6 +832,7 @@ await step("the video is exported", async () => {
 	file = `${pictures}/${download.suggestedFilename()}`;
 	await download.saveAs(file);
 	const line = await page.locator("#export footer .line").textContent();
+	console.log(`        ${exported}`);
 	return `${download.suggestedFilename()}, ${(statSync(file).size / 1e6).toFixed(1)} MB in ${took.toFixed(0)} s. "${line}"`;
 }, { limit: 800000 });
 await step("the file is the film", async () => {

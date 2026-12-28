@@ -21,7 +21,7 @@ priv fn named(kind: Kind, own: str, en: str, id: str) -> Named { Named { kind, o
 pub fn table() -> Vec<Word> {
     [
         // The frame.
-        word("Project", "Proyek"), word("Projects", "Proyek"), word("Media", "Media"), word("Sounds", "Suara")
+        word("Project", "Proyek"), word("Projects", "Proyek"), word("Project name", "Nama proyek"), word("Media", "Media"), word("Sounds", "Suara")
         word("Transitions", "Transisi"), word("Preview", "Preview")
         word("Properties", "Properti"), word("Timeline", "Timeline"), word("Tools", "Alat"), word("Export", "Ekspor")
         word("Editor style", "Gaya editor"), word("Keyboard shortcuts", "Pintasan keyboard"), word("Language", "Bahasa")

@@ -146,6 +146,7 @@ fn Editor.ask_focus(mut s: Editor, key: str) {
 /// What typing in a field of the page sends. Nothing for a field that is not there any more.
 fn Editor.typed(s: Editor, key: str, text: str) -> Option<Msg> {
     if key == "name" { return .Some(Msg.DialogText(text.clone())) }
+    if key == PROJECT_NAME { return .Some(Msg.NameProject(text.clone())) }
     for p in s.details_parts() {
         if p.kind == "field" && p.key == key {
             return .Some(if key.starts_with("note ") { Msg.WriteNote(text.clone()) } else { Msg.Rename(text.clone()) })

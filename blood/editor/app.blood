@@ -36,6 +36,7 @@ pub enum Msg {
     BarTo { at: f32, per_pt: f32 }
     BarEnd
     Rename(str)
+    NameProject(str)
     /// Opens the scene of a compound clip.
     Enter(str)
     /// Goes back to this scene of the way here.
@@ -113,13 +114,13 @@ pub struct Editor {
     pub held_line: Option<shell.Line> = .None
     pub tab: str = "media"
     /// What the open panels show, for whom they were asked, the features that have none, the tab beside the
-    /// preview that was opened last, and whether a slider of a panel is held.
+    /// preview that was opened last for what has this first tab, and whether a slider of a panel is held.
     pub panels: Vec<Panel> = []
     panels_for: str = ""
     silent: Vec<str> = []
     /// What the page told of the world outside the project, see `wants.blood`.
     known: Map<str, str> = Map.new()
-    settings_tab: str = ""
+    settings_tabs_opened: Map<str, str> = Map.new()
     sliding: bool = false
     /// Where the selected clips are in the picture, as `place` said it. Empty when none can be held there.
     pub placed: str = ""
@@ -389,6 +390,7 @@ impl ui.App<Msg> for Editor {
             }
             .BarEnd => s.bar = .None
             .Rename(name) => s.rename(name)
+            .NameProject(name) => s.name_project(name)
             .Enter(id) => s.enter(id)
             .BackTo(k) => s.back_to(k)
             .Switch { track, state } => s.switch_state(track, state)
@@ -425,7 +427,10 @@ impl ui.App<Msg> for Editor {
             .OpenView => s.menu = .Some(Menu { about: .View, x: -1.0, y: -1.0 })
             .CloseOverlay => s.close_overlay()
             .OpenTab(k) => { if k < shell.tabs_in(s.settings.kind, .Bin).len() { s.tab = shell.tabs_in(s.settings.kind, .Bin)[k].feature.clone() } }
-            .OpenSettings(feature) => s.settings_tab = feature.clone()
+            .OpenSettings(feature) => {
+                let kind = s.first_settings()
+                s.settings_tabs_opened.insert(move kind, feature.clone())
+            }
             .DialogText(text) => s.dialog_text(text)
             .DialogDone => s.name_track()
             .DialogClose => s.dialog = .None

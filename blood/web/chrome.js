@@ -4,6 +4,7 @@
 // press or with what was typed. So the browser gives them what it gives every page: text in any
 // writing, the order of Tab, names and states for a screen reader, typing with an input method, and
 // a dialog that keeps the rest of the page out of reach.
+import { selectedNow } from "./aside.js";
 import { binDid, binParts } from "./bin.js";
 import { chrome, inject, keepSettings, onFrame, send, wake } from "./bridge.js";
 import { exportDialog } from "./export.js";
@@ -129,6 +130,9 @@ export function showPageChrome(surface, player, recordKey) {
 		showPanels(laid);
 		handles.show(laid.placed);
 		showNews(laid.note);
+		// Which project is in which tab of the browser.
+		const called = laid.rooms.find(({ key }) => key === "header")?.parts.find(({ kind }) => kind === "field")?.side;
+		if (called && document.title !== called) document.title = called;
 		bar.classList.toggle("upright", laid.upright);
 		document.body.dataset.hand = laid.hand;
 		document.body.classList.toggle("plain-numbers", laid.plain_numbers);
@@ -136,6 +140,7 @@ export function showPageChrome(surface, player, recordKey) {
 		showBar(laid.bar);
 		showPath(laid.path);
 		showDetails(laid.details);
+		selectedNow(laid.details.find(({ kind }) => kind === "field")?.key ?? null);
 		showMenu(laid);
 		showDialog(laid);
 		showOver(laid);

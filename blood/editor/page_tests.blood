@@ -126,6 +126,7 @@ fn Page.offers(p: Page, key: str) -> bool {
 fn Page.field(p: Page, key: str) -> Option<str> {
     let laid = p.app.lay_out()
     for part in laid.details { if part.kind == "field" && part.key == key { return .Some("${part.side}") } }
+    for r in laid.rooms { for part in r.parts { if part.kind == "field" && part.key == key { return .Some("${part.side}") } } }
     .None
 }
 

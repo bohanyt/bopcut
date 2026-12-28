@@ -81,7 +81,8 @@ fn Editor.open_bin(s: Editor) -> str {
 priv fn Editor.header_parts(s: Editor) -> Vec<Part> {
     let out: Vec<Part> = []
     out.push(Part { kind: "button", key: "menu", label: s.t("Project"), side: "", on: true, sign: "menu" })
-    out.push(text_part("name", s.work.project.metadata.name, "plain"))
+    let name = "${s.work.project.metadata.name}"
+    out.push(Part { kind: "field", key: PROJECT_NAME, label: s.t("Project name"), side: s.text_of(PROJECT_NAME, name), on: true })
     out.push(space_part("room"))
     out.push(Part { kind: "button", key: "lang", label: s.settings.tongue.mark(), side: "", on: true, says: s.t("Language") })
     out.push(Part { kind: "button", key: "gear", label: s.t("Settings"), side: "", on: true, sign: "gear" })

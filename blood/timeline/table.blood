@@ -192,7 +192,8 @@ priv fn put_new(mut w: Work, move c: project.Clip, row: u64) -> u64 {
     w.pieces.len() - 1
 }
 
-priv fn track_name(kind: project.TrackKind) -> str {
+/// What a new track is called in the project.
+pub fn track_name(kind: project.TrackKind) -> str {
     match kind { .Video => "Video track", .Text => "Text track", .Audio => "Audio track", .Graphic => "Graphic track", .Effect => "Effect track", .Other(_) => "Track" }
 }
 

@@ -4,7 +4,7 @@ import { bringIn, newDrop, placeFile, takeTicket } from "./bin.js";
 import { isForServer, isTable } from "./open-file.js";
 import { TILE } from "./panel.js";
 import { positionIn } from "./pointer.js";
-import { isProjectFile, openProjectFile, takeIn } from "./projects.js";
+import { cannotOpen, isProjectFile, openProjectFile, takeIn } from "./projects.js";
 
 const onProjects = (event) => !!event.target.closest?.("#projects");
 /** On the timeline, or on the preview, over which the handles lie. */
@@ -62,7 +62,7 @@ async function take(file, x, y, drop) {
 			const taken = await takeIn(file);
 			if (taken && taken.what !== "font" && !/\.hdr$/i.test(file.name)) placeFile(taken.info.id, x, y);
 		} catch (error) {
-			send({ kind: "note", text: `Can't open ${file.name}: ${error.message}` });
+			send({ kind: "note", text: cannotOpen(file.name, error) });
 		}
 		return;
 	}

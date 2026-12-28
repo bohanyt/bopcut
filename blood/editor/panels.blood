@@ -89,15 +89,19 @@ fn Editor.ask_panels(mut s: Editor) {
     s.ask_placed()
 }
 
-/// The features with a panel beside the preview now, and the one that is open: the one the person opened last,
-/// or the first.
-fn Editor.settings_open(s: Editor) -> str {
-    let first = ""
+/// The first of the features that have a panel beside the preview now, and the one that is open: the one the person
+/// opened last for something of this kind, or the first. So a new text opens with its words, whatever was open for a video.
+fn Editor.first_settings(s: Editor) -> str {
     let tabs = s.tabs_beside()
-    for one in s.panels {
-        if one.place != "settings" || !tabs.any({ t => t.feature == one.feature }) { continue }
-        if one.feature == s.settings_tab { return one.feature.clone() }
-        if first.is_empty() { first = one.feature.clone() }
+    for one in s.panels { if one.place == "settings" && tabs.any({ t => t.feature == one.feature }) { return one.feature.clone() } }
+    ""
+}
+
+fn Editor.settings_open(s: Editor) -> str {
+    let first = s.first_settings()
+    if s.settings_tabs_opened.lookup(first) is .Some(wanted) {
+        let there = s.panels.any({ one => one.place == "settings" && one.feature == wanted })
+        if there && s.tabs_beside().any({ t => t.feature == wanted }) { return wanted.clone() }
     }
     first
 }

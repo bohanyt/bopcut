@@ -13,6 +13,8 @@ pub enum Edit {
     RemoveScene { id: str }
     ReplaceScene { id: str, scene: Box<Scene> }
     SetSettings { settings: Box<Settings> }
+    /// What the project is called. `auto`: nobody said so, it has the name of its first file.
+    SetName { name: str, auto: bool }
     /// Which scene is open. One that is not there does no harm, so this is never refused: whoever reads the
     /// project then takes the main one. So opening a scene and undoing that work whatever others removed.
     OpenScene { id: str }
@@ -216,6 +218,7 @@ priv fn apply_read(mut p: Project, move edit: Edit) -> Edit fails { Refused } {
             .ReplaceScene { id: new_id, scene: Box.new(std.mem.replace(mut p.scenes[index], move new)) }
         }
         .SetSettings { settings } => .SetSettings { settings: Box.new(std.mem.replace(mut p.settings, settings.take())) },
+        .SetName { name, auto } => .SetName { name: std.mem.replace(mut p.metadata.name, move name), auto: std.mem.replace(mut p.metadata.auto_named, auto) },
         .OpenScene { id } => .OpenScene { id: std.mem.replace(mut p.current_scene, move id) },
         .SetData { to } => {
             let ParamChange { key, value, at } = move to

@@ -89,7 +89,10 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 /** Where the browser keeps the person's settings (`Kept` in shell/settings.blood), and what it has. */
 const SETTINGS = "editor.settings";
-let settings = stored(SETTINGS);
+// Who was never here gets the language of the browser.
+let settings =
+	stored(SETTINGS) ??
+	(navigator.language.startsWith("id") ? JSON.stringify({ style: "", lang: "id", upper: 0, bin: 0, settings: 0, given: [], taken: [] }) : null);
 /** How sharp the preview is (sources/quality.js). */
 const QUALITY = "editor.quality";
 let quality = stored(QUALITY) ?? "automatic";

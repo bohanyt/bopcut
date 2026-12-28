@@ -4,6 +4,32 @@ import { onFrame } from "./bridge.js";
 
 const rooms = [];
 
+/** When the person last pressed on the timeline or the picture, and the field of the clip that was selected then. */
+let pressed = Number.NEGATIVE_INFINITY;
+let selected = null;
+window.addEventListener("pointerdown", ({ target }) => target.closest?.("#surface, #handles, #access") && (pressed = performance.now()), true);
+
+/** Who selects another clip wants to see its settings: the card over them waits at the edge. `field` names the clip. */
+export function selectedNow(field) {
+	if (field === selected) return;
+	selected = field;
+	if (field && performance.now() - pressed < 1000) for (const room of rooms) if (!room.element.hidden) room.small();
+}
+
+// Escape puts the card away as its small button does, but not while a word is typed in it.
+window.addEventListener(
+	"keydown",
+	(event) => {
+		if (event.key !== "Escape" || event.target.matches?.("input, textarea, select") || document.querySelector("dialog:modal, #menu:not([hidden]), #trimmer:not([hidden])")) return;
+		const open = rooms.find((room) => !room.element.hidden);
+		if (!open) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		open.small();
+	},
+	true,
+);
+
 /** `name()` is what the button is called. Answers `{ element, open(), small(), close(), progress(share) }`. */
 export function makeRoom(id, name) {
 	const element = Object.assign(document.createElement("div"), { id, className: "aside", hidden: true });
