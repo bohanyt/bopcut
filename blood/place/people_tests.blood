@@ -9,7 +9,8 @@ test "a talk is cut where another one begins, and who speaks fills the frame" {
     let said = send(mut c, "people", TALK)
     assert said == r#"{"people":{"Ana":["clip","a1","next"],"Ben":["a2"]}}"#
     // The picture goes to somebody a little before they speak: 6.7 and 7.9 s of the file, which begins at 5.
-    for (id, start, end) in [("clip", 0.0, 1.7), ("a2", 1.7, 2.9), ("a1", 2.9, 4.0), ("next", 4.0, 8.0)] {
+    let parts: Vec<(str, f64, f64)> = [("clip", 0.0, 1.7), ("a2", 1.7, 2.9), ("a1", 2.9, 4.0), ("next", 4.0, 8.0)]
+    for (id, start, end) in parts {
         assert near(clip(c, id).start.to_seconds(), start) && near(clip(c, id).end().to_seconds(), end)
     }
     let side = 1920.0 / 607.5 * 270.0
