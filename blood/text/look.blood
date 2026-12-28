@@ -24,7 +24,11 @@ priv fn look_of(n: std.json.DocNode, inner: bool) -> project.Params fails { Stop
             "case" => put(mut out, "textCase", at, key)?,
             "radius" => put(mut out, "background.cornerRadius", at, key)?,
             "outlineWidth" => put(mut out, "stroke.inner.width", at, key)?,
-            "important" => put(mut out, "caption.highlightColor", at, key)?,
+            "important" => {
+                // Who writes a word here wants to mark it.
+                if at.as_str() is .Some(word) { if picture.Color.read(word).is_none() { fail stop("\"important\" is the color of all marked words, as {\"important\":\"#ffd60a\"}. ${mark_line(word)}") } }
+                put(mut out, "caption.highlightColor", at, key)?
+            }
             "importantSize" => put(mut out, "caption.highlightScale", at, key)?,
             "reveal" => put(mut out, "caption.reveal", at, key)?,
             "x" => put(mut out, "transform.positionX", at, key)?,
@@ -57,6 +61,9 @@ priv fn look_of(n: std.json.DocNode, inner: bool) -> project.Params fails { Stop
     }
     out
 }
+
+/// How to give this word a colour of its own.
+priv fn mark_line(word: str) -> str { "To colour single words, send {\"do\":\"text.mark\",\"words\":[${feature.quoted(word)}],\"color\":\"#ffd60a\"}." }
 
 /// A shadow of the colour `at`, or none. One right behind the text and wide is a glow.
 priv fn cast(mut out: project.Params, at: std.json.DocNode, said: str, down: f64, blur: f64, opacity: f64) fails { Stop } {

@@ -1,0 +1,40 @@
+/// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
+namespace review
+
+priv const GUIDE: [str; 14] = [
+    r#"{"do":"review.note","text":"Is this pause meant?","start":2.5,"end":3}"#,
+    r#"{"do":"review.note","text":"I zoomed in here. Too much?","clip":"take","review":true}"#,
+    r#"{"do":"review.notes"}"#,
+    r#"{"do":"review.answer","note":"n1","text":"I made it shorter."}"#,
+    r#"{"do":"review.resolve","note":"n1"}"#,
+    r#"{"do":"review.note","text":"Old","start":1}"#,
+    r#"{"do":"review.delete","note":"n3"}"#,
+    r#"{"do":"review.held"}"#,
+    r#"{"do":"review.propose","clip":"take","items":[{"title":"The jump","start":12,"end":31,"why":"he falls"}]}"#,
+    r#"{"do":"review.moments"}"#,
+    r#"{"do":"review.use","moment":"m1"}"#,
+    r#"{"do":"review.offer","goal":"jump","label":"The jump","start":3,"duration":2,"items":[{"media":"m1","title":"Wide","from":12},{"media":"m2","title":"Close","kind":"image"}]}"#,
+    r#"{"do":"review.offers"}"#,
+    r#"{"do":"review.pick","goal":"jump","item":"1"}"#,
+]
+
+/// Sends a line as the server does: "do" names the message.
+priv fn follow_guide(mut c: project.Client, line: str) -> str {
+    let doc = std.json.Doc.parse(line) catch { _bad => return "no JSON" }
+    let name = doc.root().get("do") ?? return "no \"do\""
+    let sent = name.as_str() ?? return "no \"do\""
+    send(mut c, std.text.strip_prefix(sent, "review.") ?? sent.clone(), line)
+}
+
+test "every line of the guides runs" {
+    let c = studio()
+    assert act(mut c, [project.Edit.insert_clip("s", "main", part("take", 6.0, 6.0, 30.0), .None)])
+    let refused: Vec<str> = []
+    for line in GUIDE {
+        let said = follow_guide(mut c, line)
+        if !said.starts_with("ok ") && !said.starts_with("{") { refused.push("${line} -> ${said}") }
+    }
+    assert std.text.join(refused, "\n") == ""
+    // The moment is at the end of the main track, the pick at its place.
+    assert clips(c.project).contains("video rec 12-31 from 12") && clips(c.project).contains("candidate-jump video m1 3-5 from 12")
+}

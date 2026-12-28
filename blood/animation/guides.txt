@@ -1,3 +1,4 @@
+Zooms, shakes, moves over time; how a clip comes and goes.
 == animation.zoom
 Zooms in smoothly at 4 s of the video, on all but the texts. "ease" is how long going closer takes; it ends "seconds" after "from".
 {"do":"animation.zoom","from":4,"seconds":3,"amount":140,"ease":1}

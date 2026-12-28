@@ -1,0 +1,298 @@
+/// What is different between two versions of a project, in a few lines: for a person who was away, or an agent.
+namespace review
+
+/// A line for each difference between an earlier version, whose text follows the first line of the message, and the
+/// project as it is now. `{"from":…,"to":…}` there compares two versions. `notes` also lists the notes that are open.
+priv fn compare(ask: std.json.DocNode, body: [u8], p: project.Project, notes: bool) -> feature.Reply fails { Stop } {
+    check_names(ask, "limit")?
+    let limit = number_in(ask, "limit")? ?? 40.0
+    if !(limit >= 1.0 && limit <= 1000.0) { fail stop("\"limit\" is how many lines to answer at most, from 1 to 1000.") }
+    let text = std.text.from_utf8_lossy(body)
+    let old: Option<project.Project> = .None
+    let new = p.clone()
+    if pair_in(text) is .Some(two) {
+        old = .Some(open_text(two.0)?)
+        new = open_text(two.1)?
+    } else { old = .Some(open_text(text)?) }
+    let from = old ?? fail stop(SAME)
+    let lines = differences(from, new)
+    let v = feature.Values.new()
+    v.count("changes", lines.len())
+    let all = lines.len()
+    let most = std.f64.floor(limit).to_u64()
+    if all > most {
+        lines.truncate(most)
+        lines.push("And ${all - most} more. Send \"limit\" for more lines.")
+    }
+    if lines.is_empty() { lines.push("Nothing is different.") }
+    if notes {
+        let open = note_lines(new, "", false, [])
+        v.count("notes", open.len())
+        if !open.is_empty() { lines.push("Open notes:") }
+        lines.append_move(open)
+    }
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+/// The texts of two projects, when the body holds both.
+priv fn pair_in(text: str) -> Option<(str, str)> {
+    let doc = std.json.Doc.parse(text) catch { _bad => return .None }
+    let root = doc.root()
+    let from = root.get("from") ?? return .None
+    let to = root.get("to") ?? return .None
+    .Some((from.encode(), to.encode()))
+}
+
+/// Where a clip is: its scene and its track, by their place in the project.
+@derive(Copy)
+priv struct Spot { scene: u64, place: project.ClipPlace }
+
+/// The clips of a project by scene and id, one text for both.
+priv fn spots_in(p: project.Project) -> Map<str, Spot> {
+    let out: Map<str, Spot> = Map.new()
+    for i in 0..p.scenes.len() {
+        let s = p.scenes[i]
+        for place in s.track_places() {
+            if s.track_at(place) is .Some(t) {
+                for k in 0..t.clips.len() { let _ = out.insert(spot_key(s.id, t.clips[k].id), Spot { scene: i, place: project.ClipPlace { track: place, index: k } }) }
+            }
+        }
+    }
+    out
+}
+
+priv fn spot_key(scene: str, clip: str) -> str { "${scene}\n${clip}" }
+
+/// Clips that only start at another time: by how much, and which.
+priv struct Shift { ticks: i64, clips: Vec<str> }
+
+priv fn differences(old: project.Project, new: project.Project) -> Vec<str> {
+    let lines = setting_lines(old, new)
+    let was = spots_in(old)
+    let is = spots_in(new)
+    // Clips of the old version that are in none of the same scenes now: they may have moved to another.
+    let moved: Map<str, Spot> = Map.new()
+    for s in old.scenes {
+        for id in clips_of(s) {
+            let key = spot_key(s.id, id)
+            if is.get_view(key).is_some() { continue }
+            if was.get_cloned(key) is .Some(spot) { let _ = moved.insert(id.clone(), spot) }
+        }
+    }
+    let shifts: Vec<Shift> = []
+    let found: Vec<str> = []
+    for s in new.scenes {
+        let within = if s.is_main { "" } else { " in ${scene_name(s)}" }
+        for id in clips_of(s) {
+            let .Some(c) = s.clip(id) else { continue }
+            let track = track_name(s, id)
+            let before = was.get_cloned(spot_key(s.id, id))
+            let from_other = false
+            if before.is_none() {
+                before = moved.get_cloned(id)
+                if before.is_some() { from_other = true; found.push(id.clone()) }
+            }
+            let .Some(spot) = before else {
+                lines.push("+ ${clip_name(c)} on ${track}${within}, ${span_text(c.start, c.end())} s")
+                continue
+            }
+            let there = old.scenes[spot.scene]
+            let .Some(b) = there.clip_at(spot.place) else { continue }
+            let changes: Vec<str> = []
+            if from_other { changes.push("scene ${scene_name(there)} -> ${scene_name(s)}") }
+            let old_track = track_name(there, id)
+            if old_track != track && !from_other { changes.push("track ${old_track} -> ${track}") }
+            changes.append_move(clip_changes(b.to_owned(), c.to_owned()))
+            if changes.is_empty() { continue }
+            if changes.len() == 1 && b.start != c.start {
+                let by = c.start.ticks - b.start.ticks
+                if shifts.find_index({ x => x.ticks == by }) is .Some(i) { shifts[i].clips.push(id.clone()) } else { shifts.push(Shift { ticks: by, clips: [id.clone()] }) }
+                continue
+            }
+            lines.push("${clip_name(c)}${within}: ${std.text.join(changes, ", ")}")
+        }
+    }
+    for s in old.scenes {
+        let within = if s.is_main { "" } else { " in ${scene_name(s)}" }
+        for id in clips_of(s) {
+            if is.get_view(spot_key(s.id, id)).is_some() || found.contains(id) { continue }
+            if s.clip(id) is .Some(c) { lines.push("- ${clip_name(c)} from ${track_name(s, id)}${within}, ${span_text(c.start, c.end())} s") }
+        }
+    }
+    // What follows a cut moves with it: one line for all that go by the same time.
+    for x in shifts {
+        let by = tempo.Time.of(x.ticks)
+        lines.push("${some_of(x.clips)}: ${sec(by.abs())} s ${if x.ticks < 0 { "earlier" } else { "later" }}")
+    }
+    lines.append_move(note_changes(old, new))
+    lines
+}
+
+priv fn scene_name(s: project.Scene) -> str { if s.is_main { "the main scene" } else if s.name.is_empty() { s.id.clone() } else { "\"${short(s.name, 40)}\"" } }
+
+priv fn track_name(s: project.Scene, clip: str) -> str {
+    let at = s.find_clip(clip) ?? return ""
+    if at.track == .Main { return "main" }
+    let t = s.track_at(at.track) ?? return ""
+    if t.name.is_empty() { t.id.clone() } else { "\"${short(t.name, 40)}\"" }
+}
+
+/// A clip as its id and what it shows: "hook (text "WAIT")".
+priv fn clip_name(c: project.Clip) -> str {
+    let kind = c.content.kind()
+    let words = c.params.text("content") ?? ""
+    if kind == "text" { return "${c.id} (text \"${short(words, 40)}\")" }
+    if c.name.is_empty() { "${c.id} (${kind})" } else { "${c.id} (${kind} \"${short(c.name, 40)}\")" }
+}
+
+priv fn setting_lines(old: project.Project, new: project.Project) -> Vec<str> {
+    let lines: Vec<str> = []
+    let a = old.settings.canvas
+    let b = new.settings.canvas
+    if a.width != b.width || a.height != b.height { lines.push("frame ${num(a.width)} x ${num(a.height)} -> ${num(b.width)} x ${num(b.height)}") }
+    if old.settings.fps != new.settings.fps { lines.push("frame rate ${num(old.settings.fps.per_second())} -> ${num(new.settings.fps.per_second())}") }
+    if lines.is_empty() && settings_text(old) != settings_text(new) { lines.push("other settings of the project") }
+    for s in new.scenes { if old.scene(s.id).is_none() { lines.push("+ scene ${scene_name(s)}") } }
+    for s in old.scenes { if new.scene(s.id).is_none() { lines.push("- scene ${scene_name(s)}") } }
+    lines
+}
+
+/// What is different in a clip, as "start 1 -> 2".
+priv fn clip_changes(move old: project.Clip, move new: project.Clip) -> Vec<str> {
+    let out: Vec<str> = []
+    if old.start != new.start { out.push("start ${sec(old.start)} -> ${sec(new.start)}") }
+    if old.duration != new.duration { out.push("length ${sec(old.duration)} -> ${sec(new.duration)}") }
+    if old.trim_start != new.trim_start { out.push("from ${sec(old.trim_start)} -> ${sec(new.trim_start)}") }
+    let a = clip_text(move old)
+    let b = clip_text(move new)
+    if a == b { return out }
+    let was = fields_of(a)
+    let is = fields_of(b)
+    for x in is {
+        let i = was.find_index({ y => y.name == x.name })
+        if i is .Some(k) {
+            if was[k].json == x.json { continue }
+            out.push(if was[k].say == x.say { "${x.name} changed" } else { "${x.name} ${was[k].say} -> ${x.say}" })
+        } else if !is_usual(x.json) { out.push("${x.name} none -> ${x.say}") }
+    }
+    for x in was { if !is.any({ y => y.name == x.name }) && !is_usual(x.json) { out.push("${x.name} ${x.say} -> none") } }
+    out
+}
+
+/// A setting of a clip: its value as JSON, and in few letters.
+priv struct Field { name: str, json: str, say: str }
+
+priv fn field(name: str, json: str) -> Field { Field { name: name.clone(), json: json.clone(), say: shown(json) } }
+
+priv fn is_usual(json: str) -> bool { ["", "false", "null", "\"\"", "[]", "{}"].any({ x => x == json }) }
+
+/// A value in few letters.
+priv fn shown(json: str) -> str {
+    if is_usual(json) { return if json == "false" { "off" } else { "none" } }
+    if json == "true" { return "on" }
+    let doc = std.json.Doc.parse(json) catch { _bad => return short(json, 40) }
+    let root = doc.root()
+    if root.is_number() { return num(root.as_f64() ?? 0.0) }
+    if root.as_str() is .Some(text) { return "\"${short(text, 40)}\"" }
+    short(json, 40)
+}
+
+/// A clip as its file has it.
+priv fn clip_text(move c: project.Clip) -> str {
+    let main = project.Track { id: "", kind: .Video, clips: [move c] }
+    scene_text(project.Scene { id: "", tracks: project.Tracks { main: move main } })
+}
+
+/// The settings of a clip by name, each as JSON. What was told already, what follows from it, and what a package or
+/// the editor notes for itself are left out.
+priv fn fields_of(text: str) -> Vec<Field> {
+    let out: Vec<Field> = []
+    let doc = std.json.Doc.parse(text) catch { _bad => return out }
+    let root = doc.root()
+    let scenes = root.get("scenes") ?? return out
+    let scene = scenes.at(0) ?? return out
+    let tracks = scene.get("tracks") ?? return out
+    let main = tracks.get("main") ?? return out
+    let clips = main.get("elements") ?? return out
+    let clip = clips.at(0) ?? return out
+    let fields = clip.fields()
+    while fields.next(clip) is .Some(x) {
+        let key = x.key_str()
+        match key {
+            "id" | "startTime" | "duration" | "trimStart" | "trimEnd" | "sourceDuration" | "agentId" | "humanFields" => {}
+            "params" | "animations" => {
+                let inner = x.value.fields()
+                while inner.next(x.value) is .Some(y) {
+                    let name = y.key_str()
+                    if name.starts_with("review.") { continue }
+                    let all = y.value.encode()
+                    if key == "params" { out.push(field(name, all)) } else {
+                        let count = std.text.split(all, "\"time\":").len() - 1
+                        out.push(Field { name: "keys of ${name}", json: all, say: "${count}" })
+                    }
+                }
+            }
+            "effects" | "masks" => out.push(Field { name: key.clone(), json: x.value.encode(), say: kinds_of(x.value) }),
+            "retime" => {
+                let speed = num(number_at(x.value, "rate") ?? 1.0)
+                if x.value.get("points") is .Some(points) { if points.len() > 0 { speed = "a ramp" } }
+                out.push(Field { name: "speed", json: x.value.encode(), say: speed })
+            }
+            "caption" => {
+                let words: Vec<str> = []
+                if x.value.get("words") is .Some(list) {
+                    let items = list.elems()
+                    while items.next(list) is .Some(w) { words.push(text_at(w, "text")) }
+                }
+                out.push(Field { name: "words", json: x.value.encode(), say: "\"${short(std.text.join(words, " "), 60)}\"" })
+            }
+            "isSourceAudioEnabled" => if x.value.as_bool() == .Some(false) { out.push(Field { name: "own sound", json: "0", say: "off" }) },
+            "mediaId" => out.push(field("media", x.value.encode())),
+            _ => out.push(field(key, x.value.encode())),
+        }
+    }
+    out
+}
+
+/// The kinds of effects or masks, "none" without one.
+priv fn kinds_of(list: std.json.DocNode) -> str {
+    let kinds: Vec<str> = []
+    if !list.is_array() { return "none" }
+    let items = list.elems()
+    while items.next(list) is .Some(x) { kinds.push(text_at(x, "type")) }
+    if kinds.is_empty() { "none" } else { std.text.join(kinds, " + ") }
+}
+
+/// What happened to the notes that have words.
+priv fn note_changes(old: project.Project, new: project.Project) -> Vec<str> {
+    let lines: Vec<str> = []
+    for s in new.scenes {
+        for n in s.notes {
+            if !has_words(n) { continue }
+            let was: Option<project.Note> = .None
+            if old.scene(s.id) is .Some(before) { if before.note(n.key) is .Some(found) { was = .Some(found.to_owned()) } }
+            let by = if is_agents(n) { "the agent" } else { "the person" }
+            let .Some(b) = was else {
+                lines.push("+ note ${n.key} at ${sec(n.time)} by ${by}: \"${short(n.text.clone() ?? "", 80)}\"")
+                continue
+            }
+            let what: Vec<str> = []
+            if (b.text.clone() ?? "") != (n.text.clone() ?? "") { what.push("says \"${short(n.text.clone() ?? "", 80)}\" now") }
+            for i in b.replies.len()..std.num.max(n.replies.len(), b.replies.len()) {
+                let r = n.replies[i]
+                what.push("${if r.author == "agent" { "the agent" } else { "the person" }} answered \"${short(r.text, 80)}\"")
+            }
+            let state = n.review.clone() ?? ""
+            if (b.review.clone() ?? "") != state && !state.is_empty() { what.push(state) } else if b.resolved != n.resolved { what.push(if n.resolved { "is done" } else { "is open again" }) }
+            if !what.is_empty() { lines.push("note ${n.key}: ${std.text.join(what, ", ")}") }
+        }
+    }
+    for s in old.scenes {
+        for n in s.notes {
+            if !has_words(n) { continue }
+            let still = if new.scene(s.id) is .Some(now) { now.note(n.key).is_some() } else { false }
+            if !still { lines.push("- note ${n.key}: \"${short(n.text.clone() ?? "", 80)}\"") }
+        }
+    }
+    lines
+}

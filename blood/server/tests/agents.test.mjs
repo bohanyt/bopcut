@@ -45,11 +45,16 @@ test("the guides: every operation has a topic, every sample line is an operation
 	}
 	const first = guides.get();
 	assert.equal(first.ok, true);
-	assert.match(first.text, /^The editor holds/);
+	assert.match(first.text, /^A video is clips on tracks/);
 	// The agent's own topics come first; other packages add theirs after them.
-	assert.match(first.text, /\nTopics: short, new, place, split, trim, cut, delete, move, text, volume, transform, undo, over[.,]/);
-	// It grows by a line with a package, and not with every message of one.
-	assert.ok(first.text.length < 900, `the first guide is long: ${first.text.length} characters`);
+	assert.match(first.text, /\nTopics: short, new, place, split, trim, cut, delete, move, text, volume, transform, undo, over, more\.\n/);
+	// What is needed less often is named by "more", each of them there.
+	for (const topic of guides.own.slice(guides.own.indexOf("more") + 1)) assert.match(guides.get("more").text, new RegExp(`(^|[ ,])${topic}[,:]`, "m"), `"more" does not name "${topic}"`);
+	assert.equal(guides.get("angle").topic, "angle");
+	// It grows by a line with a package, and not with every message of one: 900 characters with the
+	// six packages of today, a line more for each one after them.
+	const most = Math.min(1200, 900 + 75 * Math.max(0, guides.packages.length - 6));
+	assert.ok(first.text.length < most, `the first guide is long: ${first.text.length} characters, ${most} at most`);
 	for (const pack of guides.packages) assert.ok(`${pack}: ${guides.about.get(pack)}`.length <= 75, `what "${pack}" is for is long`);
 	assert.deepEqual(guides.operations.slice(0, 11), ["new", "place", "split", "trim", "cut", "delete", "move", "text", "volume", "transform", "undo"]);
 	assert.equal(guides.get("agent.Split").topic, "split");
@@ -60,7 +65,7 @@ test("the guides: every operation has a topic, every sample line is an operation
 		.add("== start\nStart here.\n== cut\nCuts.\n== looks\nHow a clip looks.", "a")
 		.add("Files of the project.\n== media.add\nAdds.\n== media.list\nLists.\n== media\nPaths count from an opened folder.", "b", [], "media")
 		.add("== looks.add\nLooks.", "c", [], "looks");
-	assert.equal(other.get().text, "Start here.\nTopics: cut, looks.\nmedia: Files of the project.\nlooks: more operations.\nguide NAME lists what one of these has.");
+	assert.equal(other.get().text, "Start here.\nTopics: cut, looks.\nmedia: Files of the project.\nlooks: more operations.\nguide NAME lists what one has.");
 	const has = "media: Files of the project.\nmedia has: add, list. Ask for one as media.add.\nPaths count from an opened folder.";
 	assert.equal(other.get("media").text, has);
 	assert.equal(other.get("media.fly").text, `There is no "media.fly".\n${has}`);
@@ -89,7 +94,19 @@ test("the guides: every operation has a topic, every sample line is an operation
 		["text.style", 'A look for one text. Fields: "clip" or "track", a look.\nA look is any of "font", "size".'],
 		["text.fix", 'Writes a word another way. Fields: "fixes": [["their","there"]].\nOther words for one text. Fields: "clip", "text".'],
 	]);
-	if (guides.topics.has("text.caption")) assert.match(guides.get("text.caption").text, /^Captions a recording\. Fields: "words"/);
+	// A table of two columns, and a row for two messages.
+	assert.deepEqual(rowsOf("| Message | Fields |\n|---|---|\n| `looks.cut`, `looks.join` | `at` in seconds |\n| `looks.read` | What the clips have |", "looks"), [
+		["looks.cut", '"at" in seconds.'],
+		["looks.join", '"at" in seconds.'],
+		["looks.read", "What the clips have."],
+	]);
+	if (guides.packages.includes("animation")) assert.match(guides.get("animation.set").text, /^"set", "value"; "at" when the setting has keys\.$/);
+	// No message of a package is without a guide, but those the server asks for itself.
+	const asked = ["media.of", "media.name"];
+	for (const pack of guides.packages) {
+		const source = readFileSync(new URL(`../../${pack}/messages.blood`, import.meta.url), "utf8");
+		for (const [, name] of source.matchAll(/^ {8}"(\w+)" => /gm)) if (!asked.includes(`${pack}.${name}`)) assert.equal(guides.get(`${pack}.${name}`).topic, `${pack}.${name}`, `there is no guide for "${pack}.${name}"`);
+	}
 	// What another package will do is said in one line until that package is there.
 	const waits = (text, packages) => new Map(topicsOf(text, "sample", packages).map(([topic, body]) => [topic, body])).get("zoom");
 	const sample = "== zoom\nGrows.\n[motion] Over time: guide motion.\n[no motion] Over time has no operation yet.\n#{\"do\":\"new\"}";
@@ -331,7 +348,7 @@ test("the four calls over HTTP, for this computer only and for no other site", T
 
 	let got = await ask(at);
 	assert.equal(got.status, 200);
-	assert.match(got.json.text, /^The editor holds/);
+	assert.match(got.json.text, /^A video is clips on tracks/);
 	// Over HTTP the first guide says where the four calls are; a guide on a topic does not.
 	assert.match(got.json.text, /\nOver HTTP: GET \/agent\/read, POST \/agent\/do with \{"ops":\[\.\.\.\]\}, GET \/agent\/check, GET \/agent\/guide\/TOPIC\.$/);
 	assert.doesNotMatch((await agents.tool("guide")).text, /HTTP/);
@@ -548,7 +565,7 @@ test("the protocol over a process's input and output, with the projects in that 
 	assert.equal(typeof hello.result.instructions, "string");
 	chat.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
 	assert.deepEqual((await chat.ask("tools/list")).result.tools, TOOLS);
-	assert.match((await chat.tool("guide")).content[0].text, /^The editor holds/);
+	assert.match((await chat.tool("guide")).content[0].text, /^A video is clips on tracks/);
 	let got = await chat.tool("do", { ops: [{ do: "new", name: "My short", shape: "tall" }, TAKE, { do: "cut", from: 6, to: 8.5 }, { do: "place", text: "WAIT FOR IT", duration: 2, id: "hook" }] });
 	assert.deepEqual(got, { content: [{ type: "text", text: "1 new: ok project=my-short\n2 place: ok clip=take\n3 cut: ok shorter=2.5\n4 place: ok clip=hook" }], isError: false });
 	got = await chat.tool("read");
