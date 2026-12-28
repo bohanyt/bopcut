@@ -104,7 +104,7 @@ New entries take the next ID. `apps/web/src/agent/mistake-ledger.test.ts` fails 
 | L090 | An animation made again listed an attached clip as kept, but it had lost what it was attached to. | #2254 | `apps/web/src/agent/acting/kept.test.ts` › a clip somebody added and attached goes with the same character again (L090) |
 | L091 | A sound effect was laid under a loud voice at a volume where nobody hears it. | #2277 | `apps/web/src/agent/covered-sounds.test.ts` › a short sound that a voice covers is found, with the volume that brings it out (L091) |
 | L092 | A cut-out head was sized by the width of its file, empty edges and hair included, so it lay too small and too high on the face. | #2286 | `apps/web/src/agent/place.test.ts` › two points go on two of the frame, and follow a photo with keyframes: the size comes from what is seen (L092) |
-| L094 | A look at files with a damaged picture among them ended the server, so the edit stopped there. | #NN | `apps/web/src/agent/picture-helper.test.ts` › a picture that ends the program that opens it is left out, and the next one is shown |
+| L094 | A look at files with a damaged picture among them ended the server, so the edit stopped there. | #2289 | `apps/web/src/agent/picture-helper.test.ts` › a picture that ends the program that opens it is left out, and the next one is shown |
 
 ## Scorecard
 
