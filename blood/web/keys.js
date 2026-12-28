@@ -2,11 +2,9 @@
 // host passes a plain letter or sign on by itself; this passes on the rest: keys with Ctrl or Alt, keys
 // with a name, signs with Shift, and letters of keyboards without Latin letters. In a text field all but
 // saving are the browser's own work.
-import { CTRL, inject, ready, SHIFT } from "./bridge.js";
+import { ALT, CTRL, inject, ready, SHIFT } from "./bridge.js";
 import { EV } from "./ui/abi.js";
 
-/** Alt, as the wire has it. */
-const ALT = 4;
 /** What a key with a name is called in a shortcut, and its code on the wire (ui/window/core.blood). */
 const NAMES = {
 	" ": "space",
@@ -96,6 +94,9 @@ export function toEditor(event) {
 	const code = event.key === "Escape" ? 27 : event.key.codePointAt(0);
 	if (!event.repeat) inject(EV.key, event.shiftKey ? SHIFT : 0, code, 0);
 }
+
+/** The tool of this key, as the person set it. */
+export const toolOf = (event) => tools.get(keyText(event));
 
 /** Takes the list of shortcuts in use. */
 export function setKeys(list) {

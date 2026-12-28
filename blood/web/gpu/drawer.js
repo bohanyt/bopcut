@@ -525,10 +525,7 @@ export class Drawer {
 				if (e.kind === "cutout") {
 					const kept = e.source && this.#picture(e.source);
 					if (!kept) continue;
-					// As large as the layer, and the same part of it: a finer one is the mean of what a pixel covers.
-					const laid = s.take(pw, ph);
-					s.clear(laid);
-					this.#place(laid, kept, pw / 2, ph / 2, lw / 2, lh / 2, 0, 1, 1, 1, 0, false, env.part, false, null);
+					const laid = this.#laid(kept, env.part, pw, ph, lw, lh);
 					next = s.to(E.cutout, pw, ph, now, laid);
 					s.give(laid);
 				} else if (e.kind === "steady") {
@@ -540,7 +537,14 @@ export class Drawer {
 					s.clear(next);
 					this.#place(next, now, pw / 2, ph / 2, lw / 2, lh / 2, 0, 1, 1, 1, 0, room > 0, part, false, null, e.settings, whole, part);
 				} else if (!fx || fx.rest(e.settings, env)) continue;
-				else next = fx.run(s, now, e.settings, env);
+				else {
+					// What is behind a box is another picture of the same place.
+					const plate = e.source && this.#picture(e.source);
+					env.plate = plate ? this.#laid(plate, env.part, pw, ph, lw, lh) : null;
+					next = fx.run(s, now, e.settings, env);
+					if (env.plate) s.give(env.plate);
+					env.plate = null;
+				}
 				if (own) s.give(now);
 				now = next;
 				own = true;
@@ -562,6 +566,17 @@ export class Drawer {
 		}
 		this.#place(target, now, cx, cy, ((fullW / 2) * pw) / lw, ((fullH / 2) * ph) / lh, look.turn, mx, my, opacity, mode, room === 0, WHOLE, false, null);
 		if (own) s.give(now);
+	}
+
+	/**
+	 * A second picture of the file as large as the layer, and the same `part` of it, for an effect that reads both: a finer
+	 * one is the mean of what a pixel covers. Who asks gives it back.
+	 */
+	#laid(kept, part, pw, ph, lw, lh) {
+		const laid = this.#stage.take(pw, ph);
+		this.#stage.clear(laid);
+		this.#place(laid, kept, pw / 2, ph / 2, lw / 2, lh / 2, 0, 1, 1, 1, 0, false, part, false, null);
+		return laid;
 	}
 
 	/**

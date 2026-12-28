@@ -198,7 +198,7 @@ export default async function (page, check) {
 		await page.press("Settings", "#head");
 		equal(await tab.getAttribute("#menu", "aria-label"), "Settings", "what the menu is about");
 		const items = await tab.locator("#menu .label").allTextContents();
-		equal(items.join(), [...STYLES.map(([, name]) => name), "Rules for the AI", "Keyboard shortcuts"].join(), "the menu");
+		equal(items.join(), [...STYLES.map(([, name]) => name), "Rules for the AI", "Storage", "Keyboard shortcuts"].join(), "the menu");
 		equal(await tab.textContent('#menu [aria-current="true"] .label'), "bopcut", "the style in use");
 		await page.press("CapCut", "#menu");
 		equal((await kept()).style, "capcut", "the style the browser keeps");
@@ -266,6 +266,28 @@ export default async function (page, check) {
 		await settle({});
 		equal((await boxOf("#bin")).width, before.width, "width of the bin as the style has it");
 		await page.openProject(SAMPLE);
+	});
+
+	await check("the fine trims: tools with a key in Premiere's style, a page of the clip's menu in CapCut's", async () => {
+		await settle({ style: "premiere-pro" });
+		await page.key("y");
+		equal(await tab.getAttribute('#bar [data-key="slip"]', "aria-pressed"), "true", "the button of Slip");
+		equal(await tab.locator('#bar [aria-pressed="true"]').count(), 1, "tools in hand");
+		equal(await tab.evaluate(() => getComputedStyle(document.querySelector("#surface")).cursor), "ew-resize", "the pointer");
+		const clip = await page.clip("Boss fight");
+		await page.drag([clip.x + 40, clip.y + clip.height / 2], [clip.x + 60, clip.y + clip.height / 2], { drop: false });
+		await page.look("slip-premiere");
+		await tab.mouse.up();
+		await page.key("Escape");
+		equal(await tab.getAttribute('#bar [data-key="select"]', "aria-pressed"), "true", "the button of Select after Escape");
+		await page.key("Control+z");
+		await page.pictures("fine-trim", "#menu", async (say) => {
+			const { x, y, height } = await page.clip("Stream start");
+			await tab.mouse.click(x + 40, y + height / 2, { button: "right" });
+			await page.wait();
+			await page.press(say("Fine trim", "Trim halus"), "#menu");
+		});
+		await settle({});
 	});
 
 	await check("a key is changed in the list of shortcuts", async () => {

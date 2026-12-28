@@ -63,7 +63,7 @@ pub fn repaired(move p: Project, fresh: Fresh) -> Repaired {
 ///
 /// Written are the repairs that change the file, and what was worked out from other places of it: the length
 /// of a compound clip, which of two main scenes is it. Such a value would come out new after some steps, in
-/// one copy alone. What the field itself decides (`.Assumed` for settings left out, an odd note) stays in the
+/// one copy alone. A frame size, angles or a template of a scene that nobody can use are left out. What the field itself decides (`.Assumed` for settings left out, an odd note) stays in the
 /// words of the file, for every copy. For the same reason a text of a log is opened with `open`.
 pub fn open_first(text: str) -> Project fails { Damage } {
     let p = open(text)?
@@ -89,6 +89,12 @@ priv fn derive(mut layout: Layout, names: [str], key: str, was: str, usual: str)
     let name = index_of_name(names, key) ?? return
     for x in mut layout.extras { if x.name == .Some(name) { x.derived = true } }
     for f in mut layout.fills { if f.name == name { f.derived = true } }
+}
+
+/// The words of the file for the field `key` go out of it when it is opened for the first time.
+priv fn goes_at_first(mut layout: Layout, names: [str], key: str) {
+    let name = index_of_name(names, key) ?? return
+    for x in mut layout.extras { if x.name == .Some(name) { x.derived = true } }
 }
 
 /// Says that the field `key` now has a value the editor took by itself, which the writer writes as
@@ -332,7 +338,11 @@ priv fn repair_scene(mut s: Scene, at: str, lengths: Map<str, tempo.Time>, mut o
     for key in ["multicam", "template", "canvasSize"] {
         if odd_json(s.layout, SCENE_FIELDS, key) is .Some(was) {
             let unused = match key { "multicam" => s.angles.is_none(), "template" => s.template.is_none(), _ => s.canvas.is_none() }
-            if unused && was != "null" { out.push(Repair { place: "$at.$key", kind: .Assumed, was }) }
+            if unused && was != "null" {
+                out.push(Repair { place: "$at.$key", kind: .Assumed, was })
+                // Nobody can use it, and it would not come along when the scene is sent from one copy to another.
+                goes_at_first(mut s.layout, SCENE_FIELDS, key)
+            }
         }
     }
     repair_follows(mut s, at, mut out)

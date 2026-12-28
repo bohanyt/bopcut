@@ -472,6 +472,48 @@ export default async function (page, check, { steps }) {
 		await tab.bringToFront();
 	});
 
+	await check("what takes space: the largest first, a file nothing uses goes, and one that is there twice is merged", async () => {
+		const { tab } = page;
+		const large = Buffer.alloc(5e6, 7);
+		for (const name of ["Long talk", "Short clip"]) {
+			const text = JSON.parse(steps.stored(id));
+			text.metadata.name = name;
+			const at = `${id}-${name.slice(0, 5).trim().toLowerCase()}`;
+			await steps.make(at, JSON.stringify(text));
+			fs.mkdirSync(`${steps.root}/${at}/media`, { recursive: true });
+			fs.writeFileSync(`${steps.root}/${at}/media/take.mp4`, large);
+			if (name === "Long talk") fs.writeFileSync(`${steps.root}/${at}/media/other.mp4`, Buffer.alloc(2e6, 9));
+		}
+		// What came a moment ago is left alone.
+		const old = new Date(Date.now() - 3600e3);
+		fs.utimesSync(`${steps.root}/${id}-long/media/other.mp4`, old, old);
+		const open = async (say) => {
+			await page.press(say("Settings", "Pengaturan"), "#head");
+			await page.press(say("Storage", "Penyimpanan"), "#menu");
+			await line(say("stored more than once", "tersimpan dobel")).waitFor();
+		};
+		const line = (text) => tab.locator("#storage li", { hasText: text });
+		await page.pictures("storage", "#storage", open);
+		await open((english) => english);
+		const rows = () => tab.evaluate(() => [...document.querySelectorAll("#storage ul:first-child li")].map((one) => `${one.querySelector(".label").textContent} ${one.querySelector(".side").textContent}`));
+		const [first, second] = await rows();
+		if (!/^Long talk 7(\.\d)? MB$/.test(first) || !/^Short clip 5(\.\d)? MB$/.test(second)) throw Error((await rows()).join("; "));
+		equal(await line("stored more than once").locator(".side").textContent(), "5 MB", "what merging frees");
+		const says = (text) => page.until((text) => document.querySelector("#storage footer .line").textContent === text, text, 10000, text);
+		await line("stored more than once").locator("button").click();
+		await says("5 MB freed");
+		await line("no project uses").locator("button").click();
+		await says("2 MB freed");
+		equal(fs.existsSync(`${steps.root}/${id}-long/media/other.mp4`), false, "the file nothing uses");
+		await line("Short clip").locator(".signed").click();
+		await page.look("storage-delete");
+		await line("Short clip").locator(".bad").click();
+		await line("Short clip").waitFor({ state: "detached" });
+		await page.key("Escape");
+		equal(await tab.locator("#storage").isVisible(), false, "the window after Escape");
+		return (await rows()).join("; ");
+	});
+
 	agent.leave();
 	await check("no errors in the other tabs", async () => {
 		await other.noErrors();

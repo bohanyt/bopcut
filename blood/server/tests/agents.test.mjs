@@ -41,13 +41,13 @@ test("the guides: every operation has a topic, every sample line is an operation
 	for (const topic of guides.names) {
 		for (const example of guides.examples(topic)) assert.equal(typeof example.do, "string", `${topic}: a sample line is an operation`);
 		// A topic made from a README's row may be longer, until its package writes a short one.
-		assert.ok(guides.get(topic).text.length < (topic === "short" ? 1200 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
+		assert.ok(guides.get(topic).text.length < (["short", "talk"].includes(topic) ? 1200 : topic.includes(".") ? 800 : guides.packages.includes(topic) ? 900 : 600), `the guide "${topic}" is long: a model pays for every word`);
 	}
 	const first = guides.get();
 	assert.equal(first.ok, true);
 	assert.match(first.text, /^A video is clips on tracks/);
 	// The agent's own topics come first; other packages add theirs after them.
-	assert.match(first.text, /\nTopics: short, new, place, split, trim, cut, delete, move, text, volume, transform, undo, over, more\.\n/);
+	assert.match(first.text, /\nTopics: short, talk, new, place, split, trim, cut, delete, move, text, volume, transform, undo, over, more\.\n/);
 	// What is needed less often is named by "more", each of them there.
 	for (const topic of guides.own.slice(guides.own.indexOf("more") + 1)) assert.match(guides.get("more").text, new RegExp(`(^|[ ,])${topic}[,:]`, "m"), `"more" does not name "${topic}"`);
 	assert.equal(guides.get("angle").topic, "angle");
@@ -127,6 +127,24 @@ test("the guides: every operation has a topic, every sample line is an operation
 	assert.equal(other.get().text, "Start here.\nTopics: cut, looks.\nmedia: Files of the project.\nlooks: more operations.\nAlso: export (GIF, film).\nguide NAME lists what one has.");
 	assert.equal(other.get("export").text, "export: Turns a clip into a film.\nexport has: make. Ask for one as export.make.");
 	assert.throws(() => new Guides().add("A.\nalso: more words than fit in it\n== e.f\nG.", "e", [], "e"), /longer than 24/);
+});
+
+test("an operation that finds everything as it asks for stops nothing", TIME, async (t) => {
+	const { agents } = await start(t);
+	let got = await agents.tool("do", { ops: [{ do: "new", name: "Same" }, TAKE, { do: "split", clip: "take", at: 3 }, { do: "volume", clip: "take", db: -6 }] });
+	assert.equal(got.ok, true);
+	// What is so already stops nothing, also in a list that is one step.
+	for (const one of [false, true]) {
+		const db = one ? -5 : -4;
+		got = await agents.tool("do", { one, ops: [{ do: "volume", clip: "take", db: one ? -4 : -6 }, { do: "volume", clip: "a1", db }, { do: "volume", clip: "take", db }] });
+		assert.equal(got.text, "1 volume: ok unchanged=true\n2 volume: ok clip=a1\n3 volume: ok clip=take");
+		assert.deepEqual([got.ok, got.done, got.results[0].got], [true, 3, { unchanged: true }]);
+	}
+	// Nothing but such steps: nothing is stored, and there is no step to take back.
+	got = await agents.tool("do", { one: true, ops: [{ do: "volume", clip: "take", db: -5 }] });
+	assert.deepEqual([got.ok, got.text], [true, "1 volume: ok unchanged=true"]);
+	got = await agents.tool("do", { ops: [{ do: "split", at: 2 }] });
+	assert.equal(got.text, '1 split: "clip" is missing. Send the id of a clip, as {"clip":"a1"}: read lists them.');
 });
 
 test("an agent's four calls: a project, a list that stops at its first refusal, read, check and guide", TIME, async (t) => {

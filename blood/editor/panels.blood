@@ -79,11 +79,11 @@ fn Editor.ask_panels(mut s: Editor) {
     let open = shell.open_tab(bin, s.tab)
     if open < bin.len() {
         if s.ask_panel("bin", bin[open].feature, about) is .Some(one) { out.push(one.clone()) }
-        if shell.guest_of(.Bin, bin[open].feature) is .Some(guest) { if s.ask_panel("bin", guest, about) is .Some(one) { out.push(one.clone()) } }
+        for guest in shell.guests_of(.Bin, bin[open].feature) { if s.ask_panel("bin", guest, about) is .Some(one) { out.push(one.clone()) } }
     }
     if !s.picked.is_empty() {
         for tab in s.tabs_beside() { if s.ask_panel("settings", tab.feature, about) is .Some(one) { out.push(one.clone()) } }
-        if shell.guest_of(.Settings, "") is .Some(guest) { if s.ask_panel("settings", guest, about) is .Some(one) { out.push(one.clone()) } }
+        for guest in shell.guests_of(.Settings, "looks") { if s.ask_panel("settings", guest, about) is .Some(one) { out.push(one.clone()) } }
     }
     s.panels = move out
     s.ask_placed()

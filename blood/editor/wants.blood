@@ -17,7 +17,7 @@ priv fn wanted_by(message: str) -> Vec<str> {
         "habits.press" => ["library", "now"],
         "habits.typed" => ["library", "now"],
         "looks.panel" => ["media"],
-        "looks.typed" => ["files"],
+        "looks.typed" => ["files", "media"],
         "model.panel" => ["media"],
         "model.press" => ["now"],
         "moments.panel" => ["media"],

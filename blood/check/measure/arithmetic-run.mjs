@@ -1,14 +1,15 @@
 // Measures the made-up films without a browser and without any file between: only the arithmetic. Says the largest
 // error of each in points of the picture. Heavy: on GitHub, by the workflow `blood-measure`.
 //
-//   node arithmetic-run.mjs follow|shake|cuts [a part of a film's name]
+//   node arithmetic-run.mjs follow|shake|cuts|behind [a part of a film's name]
 
+import { Behind, momentsIn } from "../../web/measure/behind.js";
 import { Cuts, CUTS_SIZE, differ } from "../../web/measure/cuts.js";
 import { Follower, pick, sureOf } from "../../web/measure/follow.js";
 import { heard, Shake } from "../../web/measure/shake.js";
 import { shrunk, smallSize } from "../../web/measure/small.js";
-import { between, followed, FPS, frameOf, H, scenes, shaken, W } from "./films.mjs";
-import { cutErrors, cutText, followErrors, followText, n, shakeErrors, shakeText } from "./judge.mjs";
+import { behind, between, followed, FPS, frameOf, H, passed, scenes, shaken, W } from "./films.mjs";
+import { behindErrors, behindText, cutErrors, cutText, followErrors, followText, n, shakeErrors, shakeText } from "./judge.mjs";
 import { LIMITS } from "./limits.mjs";
 
 const [kind, only = ""] = process.argv.slice(2);
@@ -90,5 +91,30 @@ if (kind === "cuts")
 		if (process.env.TELL) for (const at of [...film.cuts, ...film.slow.map((one) => one.at)]) console.log(`${at}: ${[-20, -2, -1, 0, 1, 20].map((k) => n(differ(pictures[at + k - 1], pictures[at + k]), 1)).join(" ")}`);
 		check(errors.missing.length + errors.wrong.length === 0, `${name}: ${cutText(errors)}; ${n((performance.now() - began) / film.count, 1)} ms a picture`);
 	}
+if (kind === "behind") {
+	const coloured = ({ data }) => Uint8ClampedArray.from({ length: data.length * 4 }, (_, i) => (i % 4 === 3 ? 255 : data[i >> 2]));
+	const right = behind();
+	for (const [name, film] of Object.entries(passed)) {
+		if (!name.includes(only)) continue;
+		const made = new Behind(W, H);
+		// Only the middle second is asked for, in which somebody is always there.
+		const moments = momentsIn({ from: 1.5, to: 2.5 }, { end: film.count / FPS });
+		for (const { time, isOwn } of moments) made.add(coloured(frameOf(film, Math.min(film.count - 1, Math.floor(time * FPS)))), isOwn);
+		const began = performance.now();
+		const { data, isSteady } = made.made();
+		const errors = behindErrors(data, right);
+		check(isSteady === film.isSteady && (!film.isSteady || LIMITS.behind(errors)), `${name}: it is said ${isSteady ? "to stand still" : "to move"}; ${behindText(errors)}; ${n(performance.now() - began, 0)} ms`);
+	}
+	// Another scene before the part is not looked at.
+	const made = new Behind(W, H);
+	const other = coloured(frameOf(scenes, 0));
+	for (let i = 0; i < 12; i++) made.add(other, false);
+	for (let i = 0; i < 7; i++) made.add(coloured(frameOf(passed[Object.keys(passed)[0]], 16 * i)), true);
+	const { data, isSteady } = made.made();
+	check(isSteady && LIMITS.behind(behindErrors(data, right)), `another scene beside the part doesn't count: ${behindText(behindErrors(data, right))}`);
+	const all = momentsIn({ from: 100, to: 130 }, { first: 0, end: 600 });
+	const short = momentsIn({ from: 10, to: 10.1 }, { first: 0, end: 600 });
+	check(all.every((one) => one.isOwn && one.time > 100 && one.time < 130) && short.filter((one) => one.isOwn).length === 1 && short[0].time < 0.5 && short.at(-1).time > 21, `a long part is looked at itself, a short one with what lies beside it: ${n(short[0].time)} to ${n(short.at(-1).time)}`);
+}
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

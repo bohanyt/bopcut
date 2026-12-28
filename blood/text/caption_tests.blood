@@ -146,6 +146,22 @@ test "captions with times of the timeline take the place of all captions in thei
     assert said.contains("has \"hook\" at 0 s, which is no caption, and \"replace\" only takes captions.")
 }
 
+test "after two cuts, captions from media cover every piece that plays the file" {
+    let how = timeline.How { fps: tempo.Rate.AT_30, by: .Agent }
+    let c = tall()
+    let ids = timeline.Ids.new("n")
+    let out = timeline.cut_range(c.project.scenes[0], how, mut ids, tempo.Time.seconds(6.0), tempo.Time.seconds(8.0)) catch { _why => [] }
+    assert act(mut c, move out)
+    let ids2 = timeline.Ids.new("n")
+    let out2 = timeline.cut_range(c.project.scenes[0], how, mut ids2, tempo.Time.seconds(2.0), tempo.Time.seconds(4.0)) catch { _why => [] }
+    assert act(mut c, move out2)
+    let pieces = in_time(c.project.scenes[0], { x => x.media() == .Some("rec") })
+    assert pieces.len() >= 2
+    assert send_with(mut c, "caption", r#"{"media":"rec"}"#, TALK).starts_with("ok {\"captions\"")
+    let lines = texts(c.project)
+    assert lines.contains("Halo") && lines.contains("Oke.") && lines.contains("|")
+}
+
 test "a pause that was cut out still ends a caption, and so does one that a long word hides" {
     let how = timeline.How { fps: tempo.Rate.AT_30, by: .Agent }
     let c = tall()

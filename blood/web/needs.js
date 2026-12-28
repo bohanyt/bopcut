@@ -7,7 +7,7 @@ import { Reader, Room } from "./frame/read.js";
 import { withFrame } from "./frames.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { colorsIn } from "./tones.js";
-import { givenBy, post, sharedSeat, takeIn } from "./projects.js";
+import { givenBy, onAsked, post, sharedSeat, takeIn } from "./projects.js";
 import { wavOf } from "./wav.js";
 import { say } from "./words.js";
 
@@ -17,12 +17,13 @@ const TRIES = 4;
 const RATE = 48000;
 
 /** What is worked out here. For anything else the server is asked. */
-const HERE = ["picture", "beats", "places", "path", "loud", "typing", "covered", "shake", "colors", "measured"];
+const HERE = ["picture", "beats", "places", "path", "plate", "loud", "typing", "covered", "shake", "colors", "measured"];
 
 /** Only one at a time: a second press while it listens would do the same again. */
 let working = false;
 
 export function fillNeeds() {
+	onAsked(cutForAgent);
 	onMade(({ ok, got }) => {
 		// A search has its own way (finding.js).
 		if (!ok || got?.finding) return;
@@ -30,13 +31,17 @@ export function fillNeeds() {
 			setTimeout(() => showWords(got).catch((error) => note(error.message)));
 			return;
 		}
+		if (got?.needs?.includes("mask")) {
+			setTimeout(() => cutOut(got).catch((error) => note(error.message)));
+			return;
+		}
 		if (!got?.send?.do || working) return;
 		working = true;
 		// The answer comes in the middle of a frame.
 		setTimeout(async () => {
 			try {
-				await fill(got);
-				if (got.needs?.some((what) => what !== "picture" && what !== "colors")) note("");
+				const left = await fill(got);
+				if (left || got.needs?.some((what) => what !== "picture" && what !== "colors")) note(left ?? "");
 			} catch (error) {
 				note(error.message);
 			}
@@ -56,6 +61,33 @@ async function showWords(got) {
 	else card.review(got);
 }
 
+/** So does cutting out. */
+async function cutOut(got) {
+	const goOn = here();
+	const { cutoutsCard } = await import("./cutouts.js");
+	const card = await cutoutsCard();
+	const mine = (cutting = { clip: got.clip });
+	try {
+		await card.cut(got, goOn);
+	} finally {
+		if (cutting === mine) {
+			cutting = null;
+			const next = asked.shift();
+			if (next) cutForAgent(next);
+		}
+	}
+}
+/** What the card is open for, and what agents asked for meanwhile. */
+let cutting = null;
+const asked = [];
+
+/** An agent asked. The card that is open for that clip already is enough, and that of another one is not taken away. */
+function cutForAgent(got) {
+	if (!got?.needs?.includes("mask") || [cutting, ...asked].some((one) => one?.clip === got.clip)) return;
+	if (cutting) asked.push(got);
+	else cutOut(got).catch((error) => note(error.message));
+}
+
 /** Answers whether the open scene is still the one of now: another one did not ask for this. */
 function here() {
 	const host = projectHost();
@@ -63,6 +95,7 @@ function here() {
 	return () => projectHost() === host && report()?.path === path;
 }
 
+/** Makes what is missing and sends the message again. The answer is what the person should know of it, or nothing. */
 async function fill(got) {
 	const { needs = [], clips = [], settings, media: file, time, send: message } = got;
 	const { v: _, do: name, mode: __, ...fields } = message;
@@ -93,6 +126,17 @@ async function fill(got) {
 		const { at, x, y, width, height, from, to } = got;
 		fields.path = await watched(file, goOn, say("Following", "Mengikuti"), async (url, more, { follow, pathOf }) => pathOf(await follow(url, { at, x, y, width, height, from, to, ...more })));
 		if (!fields.path) return;
+	}
+	let left;
+	if (needs.includes("plate")) {
+		const { from, to } = got;
+		const made = await watched(file, goOn, say("Looking for what is behind it", "Mencari latar di belakangnya"), (url, more, { findBehind }) => findBehind(url, { from, to, ...more }));
+		if (!made) return;
+		const name = `${(media.get(file)?.info.name ?? file).replace(/\.[^.]*$/, "")} behind.png`;
+		const kept = await takeIn(new File([made.picture], name, { type: "image/png" }), "plate");
+		if (!kept) return;
+		fields.plate = { media: kept.info.id, of: file, from, to, steady: made.isSteady };
+		if (!made.isSteady) left = say("The camera moves here, so the background doesn't line up. Another way to fill the box works better.", "Kameranya bergerak di sini, jadi latarnya tidak pas. Lebih baik isi kotaknya dengan cara lain.");
 	}
 	if (needs.includes("loud")) {
 		fields.loud = {};
@@ -126,7 +170,7 @@ async function fill(got) {
 	}
 	if (!needs.includes("measured")) {
 		if (goOn()) await post(name, fields);
-		return;
+		return left;
 	}
 	note(say("Listening", "Mendengarkan"));
 	fields.measured = {};

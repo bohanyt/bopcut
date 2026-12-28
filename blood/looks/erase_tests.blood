@@ -66,12 +66,17 @@ test "what a box refuses" {
         (r#"{"clip":"one","area":[0,0,0.1]}"#, "\"area\" is the box"),
         (r#"{"clip":"one","area":[0,0,0,0.1]}"#, "\"area\" is the box"),
         (r#"{"clip":"one","area":[10,10,200,40]}"#, "\"area\" is the box"),
-        (r#"{"clip":"one","area":[0,0,0.1,0.1],"fill":"gold"}"#, "\"fill\" is one of: around, blur, pixelate."),
+        (r#"{"clip":"one","area":[0,0,0.1,0.1],"fill":"gold"}"#, "\"fill\" is one of: around, behind, blur, pixelate."),
         (r#"{"clip":"one","box":[0,0,0.1,0.1]}"#, "looks.erase has no \"box\""),
         (r#"{"clip":"hey","area":[0,0,0.1,0.1]}"#, "a video or an image"),
         (r#"{"clip":"card","area":[0,0,0.1,0.1],"follow":true}"#, "in which nothing moves"),
         (r#"{"clips":["one","two"],"area":[0,0,0.1,0.1],"follow":true}"#, "One \"clip\" at a time"),
         (r#"{"clip":"one","area":[0,0,0.1,0.1],"follow":true,"at":7}"#, "is outside of \"one\""),
+        (r#"{"clip":"card","area":[0,0,0.1,0.1],"fill":"behind"}"#, "never shows what is behind"),
+        (r#"{"clips":["one","two"],"area":[0,0,0.1,0.1],"fill":"behind"}"#, "in one \"clip\" at a time"),
+        (r#"{"clip":"one","area":[0,0,0.1,0.1],"plate":{"media":"wall"}}"#, "goes with \"fill\":\"behind\""),
+        (r#"{"clip":"one","area":[0,0,0.1,0.1],"fill":"behind","plate":{}}"#, "\"plate\" is the picture"),
+        (r#"{"clip":"one","area":[0,0,0.1,0.1],"fill":"behind","plate":{"media":"wall","of":"old"}}"#, "plays another file now"),
         (r#"{"clip":"one","area":[0,0,0.1,0.1],"path":[]}"#, "\"path\" is a list"),
         (r#"{"clip":"one","area":[0,0,0.1,0.1],"path":[[1],[2]]}"#, "not seen at any moment"),
     ] { assert send(mut c, "erase", line).contains(why) }
@@ -152,4 +157,91 @@ test "the box in the panel: put on, dragged, filled, going along, taken off" {
     assert pressed(mut c, r#""one","two""#, "erase") == "ok Remove a logo or text" && clip(c, "one").effects.len() == 1
     assert panel_of(c, r#""one","two""#).contains("|area area:erase=0.4 0.4 0.2 0.2|")
     assert wrote(mut c, r#""one","two""#, "area:erase", "0 0 0.5 0.5") == "ok Remove a logo or text" && box_seen(c, 0.0) == "0.25 0.25 0.5 0.5"
+}
+
+/// The fill and the picture behind it, as whoever draws gets them.
+priv fn fill_seen(c: project.Client, id: str, at: f64) -> str {
+    for e in effects_at(c.project, id, at) {
+        if e.kind != "erase" { continue }
+        let fill = e.settings.text("fill") ?? ""
+        return if fill == "behind" { "behind ${e.settings.text("plate") ?? ""}" } else { fill }
+    }
+    "none"
+}
+
+test "what is behind it: the answer says what to look for, and the message with it fills the box" {
+    let c = project.Client.alone(film())
+    let said = send(mut c, "erase", r#"{"clip":"one","area":[0.1,0.1,0.2,0.1],"fill":"behind"}"#)
+    assert said.starts_with(r#"{"needs":["plate"],"clip":"one","video":"one","media":"rec","from":0,"to":4,"send":{"do":"looks.erase","scene":"#)
+    assert said.contains(r#""clip":"one","new":true,"area":[0.1,0.1,0.2,0.1],"fill":"behind","at":0}}"#)
+    assert clip(c, "one").effects.is_empty()
+    let done = send(mut c, "erase", r#"{"clip":"one","new":true,"area":[0.1,0.1,0.2,0.1],"fill":"behind","at":0,"plate":{"media":"wall","of":"rec","from":0,"to":4,"steady":false}}"#)
+    assert done == r#"ok {"clip":"one","effect":"one:erase","steady":false}"# && fill_seen(c, "one", 1.0) == "behind wall"
+    // Filled another way and back, it is not made again. Nor for a second box on the same part of the file.
+    let _ = send(mut c, "erase", r#"{"clip":"one","fill":"blur"}"#)
+    assert fill_seen(c, "one", 1.0) == "blur" && send(mut c, "erase", r#"{"clip":"one","fill":"behind"}"#) == r#"ok {"clip":"one","effect":"one:erase"}"#
+    assert send(mut c, "erase", r#"{"clip":"one","new":true,"area":[0.6,0.6,0.1,0.1],"fill":"behind"}"#) == r#"ok {"clip":"one","effect":"one:erase-2"}"#
+    assert std.text.join(picture.plates_kept(clip(c, "one")), " ") == "wall"
+    // One whose file is gone is made again.
+    let again = send(mut c, "erase", r#"{"clip":"one","effect":"one:erase","fill":"behind","media":[{"id":"rec"},{"id":"wall","missing":true}]}"#)
+    assert again.starts_with(r#"{"needs":["plate"]"#) && again.contains(r#""effect":"one:erase","fill":"behind""#) && !again.contains("area")
+    // Another file in the clip has another background: the box is filled from around it.
+    let p = c.project.clone()
+    p.scenes[0].tracks.main.clips[0].content = .Video("other")
+    assert fill_seen(project.Client.alone(move p), "one", 1.0) == "around"
+}
+
+test "a passer-by: the way and what is behind it are asked for at once, and the box goes along over it" {
+    let c = project.Client.alone(film())
+    let said = send(mut c, "erase", r#"{"clip":"one","area":[0.1,0.1,0.2,0.1],"fill":"behind","follow":true,"at":1}"#)
+    assert said.starts_with(r#"{"needs":["path","plate"],"clip":"one""#) && said.contains(r#""at":1,"x":0.2,"y":0.15,"#)
+    let way = a_way({ t => .Some((0.1 + t / 10.0, 0.15)) })
+    // Who has the way already keeps it while the other is made.
+    let half = send(mut c, "erase", "{\"clip\":\"one\",\"area\":[0.1,0.1,0.2,0.1],\"fill\":\"behind\",\"at\":1,\"path\":[${way}]}")
+    assert half.starts_with(r#"{"needs":["plate"]"#) && half.contains(",\"path\":[${way}],")
+    let done = send(mut c, "erase", "{\"clip\":\"one\",\"area\":[0.1,0.1,0.2,0.1],\"fill\":\"behind\",\"at\":1,\"path\":[${way}],\"plate\":{\"media\":\"wall\"}}")
+    assert done.starts_with("ok ") && near_to(seen_x(c, 2.0), 0.3) && fill_seen(c, "one", 2.0) == "behind wall"
+    // Another fill later does not make it stand still.
+    let _ = send(mut c, "erase", r#"{"clip":"one","fill":"around"}"#)
+    let _ = send(mut c, "erase", r#"{"clip":"one","fill":"behind"}"#)
+    assert near_to(seen_x(c, 2.0), 0.3) && fill_seen(c, "one", 2.0) == "behind wall"
+}
+
+test "a look-alike that stands still further inside is not the thing that just left, nor what came in" {
+    let c = project.Client.alone(film())
+    // Out to the right after 1 s. From then on a sign like it is found in the middle.
+    let way = a_way({ t => if t <= 1.0 { .Some((0.4 + t / 2.0, 0.5)) } else { .Some((0.5, 0.5)) } })
+    assert go(mut c, "0.3,0.4,0.2,0.2", "0", way).contains("\"lost\":[]")
+    assert near_to(seen_x(c, 1.2), 1.0) && box_seen(c, 1.7) == "off" && box_seen(c, 3.5) == "off"
+    // The same the other way: before it comes in from the right at 3 s.
+    let d = project.Client.alone(film())
+    let coming = a_way({ t => if t >= 3.0 { .Some((0.9 - (t - 3.0) / 2.0, 0.5)) } else { .Some((0.5, 0.5)) } })
+    let _ = go(mut d, "0.5,0.4,0.2,0.2", "3.6", coming)
+    assert box_seen(d, 1.0) == "off" && near_to(seen_x(d, 2.8), 1.0) && near_to(seen_x(d, 3.6), 0.6)
+    // What stands still at the moment that was picked is the thing itself.
+    let e = project.Client.alone(film())
+    let _ = go(mut e, "0.4,0.4,0.2,0.2", "3", way)
+    assert near_to(seen_x(e, 3.0), 0.5)
+}
+
+/// What a value typed in the panel answers when nothing is changed yet.
+priv fn typed_said(c: project.Client, line: str, value: str) -> str {
+    let doc = std.json.Doc.parse(line) catch { _bad => return "no JSON" }
+    let reply = call("typed", doc.root(), value, c.project)
+    match reply {
+        .Says { values, .. } => values.clone(),
+        .Refuses { why } => why.clone(),
+        _ => "?",
+    }
+}
+
+test "the background behind it in the panel: for one video, and it is asked for once" {
+    let c = project.Client.alone(film())
+    let _ = pressed(mut c, r#""one""#, "erase")
+    let said = typed_said(c, asked(r#""one""#, 0, "fill:one:erase"), "behind")
+    assert said.starts_with(r#"{"needs":["plate"],"clip":"one""#) && said.contains(r#""effect":"one:erase","fill":"behind","at":0,"person":true}"#)
+    let _ = send(mut c, "erase", r#"{"clip":"one","effect":"one:erase","fill":"behind","plate":{"media":"wall"}}"#)
+    assert panel_of(c, r#""one""#).contains("|choice fill:one:erase=behind|")
+    assert wrote(mut c, r#""one""#, "fill:one:erase", "blur") == "ok Remove a logo or text"
+    assert wrote(mut c, r#""one""#, "fill:one:erase", "behind") == "ok Remove a logo or text" && fill_seen(c, "one", 1.0) == "behind wall"
 }

@@ -44,14 +44,14 @@ priv fn list_files(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let gone: Vec<str> = feature.texts(ask, "gone")? ?? []
     let lines: Vec<str> = []
     let lost: u64 = 0
-    let masks: u64 = 0
+    let made: u64 = 0
     let idle: Vec<str> = []
     for f in b.files {
         let id = f.id.clone()
         let is_gone = gone.any({ g => g == id })
         let users = users_of_file(p, f)
         if !f.role.is_empty() {
-            masks += 1
+            made += 1
             if users.is_empty() { idle.push(f.id.clone()) }
             if !is_gone || users.is_empty() { continue }
         }
@@ -66,9 +66,9 @@ priv fn list_files(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     }
     if !unknown.is_empty() { lines.push("The project came without its files. Bring each one back under its id with media.found, and its \"path\" when it is not found by its name.") }
     let v = feature.Values.new()
-    v.count("files", b.files.len() - masks)
+    v.count("files", b.files.len() - made)
     if lost > 0 { v.count("missing", lost) }
-    if !idle.is_empty() { lines.push("Masks of cutouts that no clip has any more: ${some_of(idle)}. media.remove takes one away.") }
+    if !idle.is_empty() { lines.push("Masks of cutouts and backgrounds of boxes that no clip has any more: ${some_of(idle)}. media.remove takes one away.") }
     let text = if lines.is_empty() { "The project has no files yet. Add one with media.add and its \"path\"." } else { std.text.join(lines, "\n") }
     let more = to_bring_in(ask)?
     .Says { values: v.done(), text: if more.is_empty() { text } else { "${text}\n${more}" } }
@@ -189,7 +189,7 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
         id = free_id(b, name)
     }
     let role = feature.text(ask, "for")? ?? ""
-    if !role.is_empty() && role != "mask" { return feature.refuses("\"for\" is only \"mask\", for the mask of a cutout. Leave it out for every other file.") }
+    if !role.is_empty() && role != "mask" && role != "plate" { return feature.refuses("\"for\" is only \"mask\", for the mask of a cutout, or \"plate\", for the background behind a box. Leave it out for every other file.") }
     let copied = feature.flag(ask, "copied")? ?? false
     let width = feature.number(ask, "width")?
     let height = feature.number(ask, "height")?

@@ -10,7 +10,7 @@
 //   PUT       {prefix}/{project}?name=   the bytes of a file the page sends: { ok: true, media, name, … }.
 //                                        `duration`, `width` and `height` beside `name` are used
 //                                        where the server can't read the file itself (no ffprobe);
-//                                        `for=mask` says it is the mask of a cutout
+//                                        `for=mask` says it is the mask of a cutout, `for=plate` what is behind a box
 //   POST      {prefix}/{project}         a message of the package `media`, as {"do":"add","path":"…"}:
 //                                        add, found, rename, remove, list, words, said, link, fetch, search
 //                                        (media/README.md). What is still being fetched from a link is

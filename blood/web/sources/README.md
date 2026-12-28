@@ -161,6 +161,8 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 
 **Cutouts.** The effect `cutout` names a second file, `mask`, which says what is kept of the clip's picture: grey, white stays, black goes. It lies over the file's whole picture, whatever its size. `time` is the second in that file, for a video; its frames have the times of the video's, or every second one of them. Without `time` it is one picture. A picture and its cutout only change together: until both are there, the last two stay. A clip that was whole stays whole until its first cutout is read, and one whose cutout is made anew keeps the last one; one that comes into the picture is not seen before its cutout, and an export waits. Only while it plays may a cutout be up to 0.15 seconds off, when the computer does not keep up. A cutout that cannot be read is a note, and the whole picture shows.
 
+**What is behind a box.** The effect `erase` with the fill `behind` names a still picture, `plate`, of the file's whole picture without the thing. Until it is there the frame counts as not ready; when it cannot be read, the box is filled from around it.
+
 **Sound.** Effects, pitch and speed at a kept pitch are those of [`web/sound`](../sound/README.md): one chain for each strip a sound goes through, with tails that ring on after the clip. An export begins its strips early enough that a piece from the middle of a film sounds as it does in the whole. Speed, ramps and playing backwards are read from the points of `reel`, sample by sample. The mix for an export is the one that plays. Of a file with several sound tracks the first is heard.
 
 ## A source of its own: 3D

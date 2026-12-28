@@ -37,6 +37,7 @@ const TICKS = 120_000;
 /** Keys that are held during another event, as the wire has them. */
 export const CTRL = 1;
 export const SHIFT = 2;
+export const ALT = 4;
 /** The exports the host of the project calls, in place of those of a module without a window. */
 const NAMES = { call: "call_surface", answer: "answer_surface" };
 /** For the user, when the module broke down and no new one starts. */
@@ -659,7 +660,7 @@ export function chrome() {
 	return text ? JSON.parse(text) : null;
 }
 
-// Before the host gets them: it does not look at Ctrl and Shift.
+// Before the host gets them: it does not look at Ctrl, Shift and Alt.
 for (const kind of ["pointerdown", "pointermove", "pointerup"])
 	window.addEventListener(
 		kind,
@@ -667,7 +668,8 @@ for (const kind of ["pointerdown", "pointermove", "pointerup"])
 			if (!event.isPrimary) return;
 			withPointer =
 				(event.ctrlKey || event.metaKey ? CTRL : 0) |
-				(event.shiftKey ? SHIFT : 0);
+				(event.shiftKey ? SHIFT : 0) |
+				(event.altKey ? ALT : 0);
 		},
 		true,
 	);

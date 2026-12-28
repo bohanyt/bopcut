@@ -1,8 +1,9 @@
 // The projects as a whole over HTTP, for the pages of this same server on this computer.
 //
 //   GET  {prefix}               what takes space, looked at now: { ok: true, projects: [{ id, bytes,
-//                               media, versions, loose }], fetching, library, models }, the largest
-//                               first (bundle.js)
+//                               shared, media, versions, loose }], fetching, library, models }, the largest
+//                               first (bundle.js). `bytes` comes free when the project is deleted, `shared`
+//                               is what other projects have too
 //   GET  {prefix}?names=1       the list for a page of projects, the one changed last first:
 //                               { ok: true, projects: [{ id, name, changed, seconds, width, height }] }
 //   GET  {prefix}?repeated=1    media that projects store more than once, only counted: { ok: true, files, bytes, left }:

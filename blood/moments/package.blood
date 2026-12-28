@@ -3,5 +3,5 @@
 Package {
     name: "moments"
     caps: []
-    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "scenes" }, Dep { name: "sound" }, Dep { name: "text" }]
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }, Dep { name: "scenes" }, Dep { name: "sound" }, Dep { name: "text" }]
 }

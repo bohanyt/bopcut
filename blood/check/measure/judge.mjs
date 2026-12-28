@@ -65,3 +65,18 @@ export function cutErrors(film, cuts) {
 	return { missing: [...sharp, ...slow].filter(([, one]) => !one).map(([at]) => at), wrong: left.map(({ i, sure }) => [Math.round(i), Number(n(sure))]), sharp, slow };
 }
 export const cutText = (e) => `missing: ${e.missing.join(" ") || "none"}; no scene change: ${JSON.stringify(e.wrong)}; sure ${[...e.sharp, ...e.slow].map(([at, one]) => `${at}: ${one ? n(one.sure) : "-"}`).join(", ")}; the slow ones at ${e.slow.map(([at, one]) => (one ? n(one.i, 1) : "-")).join(", ")}`;
+
+/** How far a picture of grey, four bytes a point, is from the one it should be: on average, and in the worst field of 40 by 40 points. */
+export function behindErrors(rgba, right) {
+	const { width, height, data } = right;
+	let [sum, worst] = [0, 0];
+	for (let top = 0; top + 40 <= height; top += 40)
+		for (let left = 0; left + 40 <= width; left += 40) {
+			let field = 0;
+			for (let y = top; y < top + 40; y++) for (let x = left; x < left + 40; x++) field += Math.abs(rgba[(y * width + x) * 4 + 1] - data[y * width + x]);
+			sum += field;
+			worst = Math.max(worst, field / 1600);
+		}
+	return { mean: sum / (width * height), worst };
+}
+export const behindText = (e) => `${n(e.mean)} steps of light off on average, ${n(e.worst)} in the worst field`;

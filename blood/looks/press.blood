@@ -383,6 +383,16 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     if animation.after_word(key, "fill:") is .Some(name) {
         v.text("effect", name)
         v.text("fill", value)
+        if value == "behind" && ids.len() == 1 {
+            let c = (s.clip(ids[0]) ?? return .Unknown).to_owned()
+            let i = effect_named(c, name) ?? return .Unknown
+            if c.content is .Video(_) && !finds_plate(ask, p, mut c, i) {
+                // This only says what to look for. What is found comes back with a message of its own.
+                c.effects[i].params.set("fill", .Text("behind"))
+                let doc = std.json.Doc.parse(animation.as_person(v)) catch { _bad => return .Unknown }
+                return first_wanted(doc.root(), s, c, i, at, Lacks { is_new: false, path: false, plate: true })?
+            }
+        }
         send_to(mut t, "erase", v)?
         return t.done("Remove a logo or text")
     }

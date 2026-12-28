@@ -320,27 +320,57 @@ async function before(id, got, { root, beside, makeHost, facts }) {
 }
 
 /** The bytes of all files in a folder and the folders in it. */
-async function sizeOf(folder, keep = () => true) {
+async function sizeOf(folder) {
 	let bytes = 0;
 	for (const one of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
 		const path = `${folder}/${one.name}`;
-		if (one.isDirectory()) bytes += await sizeOf(path, keep);
-		else if (one.isFile() && keep(one.name)) bytes += (await stat(path).catch(() => null))?.size ?? 0;
+		if (one.isDirectory()) bytes += await sizeOf(path);
+		else if (one.isFile()) bytes += (await stat(path).catch(() => null))?.size ?? 0;
 	}
 	return bytes;
 }
 
 /**
- * What takes space, looked at when somebody asks: `projects` as `[{ id, bytes, media, versions, loose }]`, the
- * largest first, `fetching`, what lies there of links, `library`, the person's own sounds and styles, and `models`. `loose` are copies in a project's folder that
+ * The files in a folder and the folders in it, each once however many names it has there:
+ * `[{ size, names, others }]`, `others` how many names it has elsewhere.
+ */
+async function filesIn(folder) {
+	const files = new Map();
+	const walk = async (inside) => {
+		for (const one of await readdir(`${folder}${inside}`, { withFileTypes: true }).catch(() => [])) {
+			const name = `${inside}/${one.name}`;
+			if (one.isDirectory()) await walk(name);
+			if (!one.isFile()) continue;
+			const facts = await stat(`${folder}${name}`, { bigint: true }).catch(() => null);
+			if (!facts) continue;
+			// Some drives do not number their files: there each name is a file.
+			const key = facts.ino ? `${facts.dev}:${facts.ino}` : name;
+			const file = files.get(key) ?? { size: Number(facts.size), names: [], links: facts.ino ? Number(facts.nlink) : 1 };
+			file.names.push(name);
+			files.set(key, file);
+		}
+	};
+	await walk("");
+	return [...files.values()].map(({ size, names, links }) => ({ size, names, others: Math.max(0, links - names.length) }));
+}
+
+const together = (files) => files.reduce((sum, { size }) => sum + size, 0);
+
+/**
+ * What takes space, looked at when somebody asks: `projects` as `[{ id, bytes, shared, media, versions, loose }]`, the
+ * largest first, `fetching`, what lies there of links, `library`, the person's own sounds and styles, and `models`.
+ * `bytes` is what comes free when the project is deleted, `media`, `versions` and `loose` are parts of it, and `shared`
+ * is what other projects have too, which stays. `loose` are copies in a project's folder that
  * its bin does not have. Files in the folders a person opened are theirs, and not counted.
  */
 export async function space(root, ids, outside) {
 	const projects = [];
 	for (const id of ids) {
-		const folder = `${root}/${id}`;
-		const [bytes, media, versions, loose] = [await sizeOf(folder), await sizeOf(`${folder}/media`), await sizeOf(`${folder}/versions`), await sizeOf(`${folder}/media`, looseIn(outside, id))];
-		projects.push({ id, bytes, media, versions, loose });
+		const all = await filesIn(`${root}/${id}`);
+		const own = all.filter(({ others }) => !others);
+		const isLoose = looseIn(outside, id);
+		const under = (folder, is = () => true) => together(own.filter(({ names }) => names.every((name) => name.startsWith(`/${folder}/`) && is(basename(name)))));
+		projects.push({ id, bytes: together(own), shared: together(all) - together(own), media: under("media"), versions: under("versions"), loose: under("media", isLoose) });
 	}
 	projects.sort((a, b) => b.bytes - a.bytes || (a.id < b.id ? -1 : 1));
 	const [fetching, library, models] = [await sizeOf(`${root}/.fetch`), await sizeOf(`${root}/.library`), await sizeOf(`${root}/.models`)];
@@ -391,7 +421,8 @@ export async function clear(root, id, outside) {
 		// One that came a moment ago may still be on its way into the bin.
 		if (!facts || Date.now() - facts.mtimeMs < 600000) continue;
 		await rm(`${folder}/${one.name}`, { force: true });
-		bytes += facts.size;
+		// One that another project has too stays there.
+		if (facts.nlink <= 1) bytes += facts.size;
 	}
 	return bytes;
 }

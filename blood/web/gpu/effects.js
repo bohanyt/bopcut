@@ -499,7 +499,7 @@ export const EFFECTS = {
 			const right = Math.max(left + 1, whole[2]);
 			const bottom = Math.max(top + 1, whole[3]);
 			const box = () => stage.set(0, left / width, top / height, right / width, bottom / height);
-			if (s.fill !== "blur" && s.fill !== "pixelate") {
+			if (!env.plate && s.fill !== "blur" && s.fill !== "pixelate") {
 				box();
 				// The second pixel of the file off the edge, in its middle, but never one of the box. Outside of the layer nothing is read.
 				const [dx, dy] = env.texel.map((size) => Math.max(0.5, 1.5 * size));
@@ -513,7 +513,13 @@ export const EFFECTS = {
 			const cut = [right - left, bottom - top].map((side) => Math.min(most, side));
 			stage.set(0, (right - left) / width, (bottom - top) / height, left / width, top / height);
 			stage.set(1, 0, 1, 1);
-			const alone = stage.to(E.copy, cut[0], cut[1], input);
+			const alone = stage.to(E.copy, cut[0], cut[1], env.plate ?? input);
+			if (env.plate) {
+				box();
+				const out = stage.to(E.erase_fill, width, height, input, alone);
+				stage.give(alone);
+				return out;
+			}
 			const quarter = Math.max(1, Math.min(...cut) / 4);
 			const fill = s.fill === "blur" ? blurred(stage, alone, quarter, true) : EFFECTS.pixelate.run(stage, alone, { size: quarter }, { width: cut[0], height: cut[1], unit: 1 });
 			stage.give(alone);

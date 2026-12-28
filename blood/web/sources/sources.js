@@ -53,7 +53,7 @@ export class Sources {
 		const standing = (read, frame) => this.texts.standing(read, frame);
 		this.threeD = space?.({ ...more, exact, flat, standing, arrived: () => this.#arrived }) ?? null;
 		// The player calls these by themselves.
-		for (const name of ["begin", "layer", "cutout", "picture", "lut", "space"]) this[name] = this[name].bind(this);
+		for (const name of ["begin", "layer", "cutout", "plate", "picture", "lut", "space"]) this[name] = this[name].bind(this);
 	}
 
 	begin() {
@@ -117,6 +117,11 @@ export class Sources {
 		return this.cutouts.pair(read, settings, source);
 	}
 
+	/** The still picture of what is behind a box: null while it is on its way, false when it cannot be read. */
+	plate(name) {
+		return this.pictures.source("media", name, null, this.#exact) ?? (this.pictures.isBroken("media", name) ? false : null);
+	}
+
 	/** How large a text of the last frame stands and where its middle is from the place of its clip, `[width, height, x, y]` before its own scale, or nothing when it is not in it. */
 	block(clip) {
 		return this.#blocks.get(clip) ?? null;
@@ -170,6 +175,7 @@ export class Sources {
 			if (isSolid(read)) return;
 			const cut = cutoutOf(read);
 			if (cut) this.cutouts.warm(read, cut.settings, early);
+			for (const { kind, settings } of read.look?.effects ?? []) if (kind === "erase" && settings.get("fill", "") === "behind") this.plate(settings.get("plate", ""));
 			if (read.source === "video") this.videos.warm(read.clip, read.name, (read.time ?? 0) - early);
 			else if (read.source === "image") this.pictures.source("media", read.name, read.seconds);
 			else if (read.source === "sticker") this.pictures.source("sticker", read.name, read.seconds);

@@ -3,13 +3,13 @@
    theme of the interface as variables, see `Theme.vars` in editor/theme.blood: an editor style changes
    them, and nothing here. */
 
-.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions, #rules, #small {
+.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions, #rules, #storage, #small {
 	color: var(--ink);
 	font: 500 var(--text) system-ui, sans-serif;
 	user-select: none;
 }
-:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions, #rules, #small) button { font: inherit; color: inherit; border: 0; margin: 0; }
-:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions, #rules, #small) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions, #rules, #storage, #small) button { font: inherit; color: inherit; border: 0; margin: 0; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions, #rules, #storage, #small) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
 
 /* The rows, each in the room the interface keeps free for it. */
 :is(.room, #bar, #path)[hidden] { display: none; }
@@ -24,7 +24,7 @@
 }
 :where(.room, #bar, #path, #details) .text { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 :where(.room, #bar, #path, #details) :is(.quiet, .plain) { font: 400 var(--quiet-text) system-ui, sans-serif; }
-:where(.room, #bar, #path, #details, #keys, #projects, #export, #versions, #rules) .quiet { color: var(--quiet); }
+:where(.room, #bar, #path, #details, #keys, #projects, #export, #versions, #rules, #storage) .quiet { color: var(--quiet); }
 :where(.room, #bar, #path, #details) .time { font: 400 var(--text) ui-monospace, SFMono-Regular, Menlo, monospace; }
 :is(#details, #dialog) input {
 	box-sizing: border-box;
@@ -74,8 +74,11 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 
 /* The tools as a column beside the timeline. */
 #bar.upright { flex-direction: column; gap: 2px; padding: var(--gap) 0; }
-#bar.upright button.signed { width: 28px; height: 26px; }
-#bar.upright .gap { width: 16px; height: 1px; margin: var(--gap) 0; }
+#bar.upright button.signed { width: 28px; height: 24px; }
+#bar button.signed[aria-pressed="true"] { background: var(--button); box-shadow: inset 0 0 0 1px var(--accent); }
+body[data-hand="roll"] #surface { cursor: col-resize; }
+body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
+#bar.upright .gap { width: 16px; height: 1px; margin: 4px 0; }
 
 /* The frame: the header, a place with its tabs or its name, and the row under the preview. */
 .room button:not(.signed) { flex: none; height: var(--control); padding: 0 var(--gap); border-radius: var(--radius); background: none; }
@@ -132,6 +135,46 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #player { padding: 0 var(--edge); background: var(--preview); }
 #player .time { flex: 1 1 0; color: var(--quiet); font-size: var(--quiet-text); }
 #player button.signed { width: 30px; height: 26px; }
+/* A file of the bin, opened to pick a part of it, and the words that are said in it (trimmer.js). */
+#trimmer, #trimmer-words { position: fixed; z-index: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); color: var(--ink); font: 500 var(--text) system-ui, sans-serif; user-select: none; }
+:is(#trimmer, #trimmer-words)[hidden] { display: none; }
+#trimmer:focus { outline: none; }
+#trimmer :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
+#trimmer button { flex: none; height: var(--control); padding: 0 var(--edge); border: 0; border-radius: var(--radius); background: var(--button); color: inherit; font: inherit; }
+#trimmer button:hover { background: var(--button-hover); }
+#trimmer button.signed { padding: 0; background: none; }
+#trimmer button.signed:hover { background: var(--button-hover); }
+#trimmer button.go { background: var(--accent); font-weight: 600; }
+#trimmer button.go:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+#trimmer header { display: flex; align-items: center; flex: none; gap: var(--gap); height: var(--control); padding: 2px var(--gap) 2px var(--edge); }
+#trimmer h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font: 500 var(--quiet-text) system-ui, sans-serif; }
+#trimmer .picture { position: relative; display: grid; place-items: center; flex: 1; min-height: 0; background: #000; color: var(--quiet); }
+#trimmer video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#trimmer video[hidden] { display: none; }
+#trimmer .picture svg { width: 40px; height: 40px; }
+#trimmer .picture[data-why]::after { content: attr(data-why); position: absolute; padding: 0 var(--edge); text-align: center; font: 400 var(--quiet-text) system-ui, sans-serif; }
+#trimmer .strip { position: relative; flex: none; height: 40px; margin: var(--gap) var(--edge) 0; background: var(--field); touch-action: none; }
+#trimmer .strip canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#trimmer .strip i { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+#trimmer .strip .off { background: rgb(0 0 0 / 0.66); }
+#trimmer .strip .off:nth-of-type(1) { left: 0; }
+#trimmer .strip .off:nth-of-type(2) { right: 0; }
+#trimmer .strip .part { box-sizing: border-box; border: solid var(--accent); border-width: 2px 4px; border-radius: 3px; }
+#trimmer .strip .head { width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 2px #000; }
+#trimmer .strip .head[hidden] { display: none; }
+#trimmer footer { display: flex; align-items: center; flex: none; gap: var(--gap); padding: var(--gap) var(--edge); }
+#trimmer .space { flex: 1; }
+#trimmer .time { flex: none; color: var(--quiet); font: 400 var(--quiet-text) ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
+#trimmer-words input { flex: none; box-sizing: border-box; height: var(--control); margin: var(--edge); padding: 0 10px; border: 0; border-radius: var(--radius); background: var(--field); color: var(--field-ink); font: 400 var(--quiet-text) system-ui, sans-serif; }
+#trimmer-words .lines { flex: 1; min-height: 0; padding: 0 var(--edge) var(--edge); overflow-y: auto; scrollbar-color: var(--menu-line) transparent; cursor: pointer; }
+#trimmer-words p { margin: 0 0 6px; padding-inline-start: 52px; text-indent: -52px; font: 400 var(--text) / 1.6 system-ui, sans-serif; color: var(--quiet); overflow-wrap: anywhere; content-visibility: auto; contain-intrinsic-height: auto 42px; }
+#trimmer-words p[hidden] { display: none; }
+#trimmer-words time { display: inline-block; width: 52px; text-indent: 0; font: 400 11px ui-monospace, SFMono-Regular, Menlo, monospace; opacity: 0.75; }
+#trimmer-words span { padding: 1px 2px; border-radius: 3px; }
+#trimmer-words span:hover { background: var(--button-hover); }
+#trimmer-words span.in { color: var(--ink); }
+#trimmer-words span.now { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+
 /* A part of a recording that plays by itself (watch.js). */
 #watched { position: fixed; z-index: 2; background: #000; object-fit: contain; }
 #watched[hidden] { display: none; }
@@ -245,12 +288,13 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #small .buttons .go { background: var(--accent); font-weight: 600; }
 #small .buttons .go:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 
-/* Where captions from speech are made (captions.js), and what brings it back when it was made small. */
-#speech { position: fixed; z-index: 2; overflow: hidden; background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
-#speech-small { position: fixed; z-index: 1; right: 12px; bottom: 30px; padding: 7px 14px; overflow: hidden; border: 1px solid var(--menu-line); border-radius: var(--radius); background: var(--menu); color: var(--ink); font: 500 var(--quiet-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
-#speech-small:hover { background: var(--button-hover); }
-#speech-small i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); }
-:is(#speech, #speech-small)[hidden] { display: none; }
+/* The card of work that takes minutes (aside.js), and what brings it back when it was made small. */
+.aside { position: fixed; z-index: 2; overflow: hidden; background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
+#asides { position: fixed; z-index: 1; right: 12px; bottom: 30px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.aside-small { position: relative; padding: 7px 14px; overflow: hidden; border: 1px solid var(--menu-line); border-radius: var(--radius); background: var(--menu); color: var(--ink); font: 500 var(--quiet-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.aside-small:hover { background: var(--button-hover); }
+.aside-small i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); }
+:is(.aside, .aside-small)[hidden] { display: none; }
 
 /* A menu, and what catches a press beside it. */
 #menu-shade { position: fixed; inset: 0; z-index: 2; }
@@ -307,7 +351,7 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #dialog .buttons { display: flex; justify-content: flex-end; gap: var(--gap); }
 
 /* What lies over the editor (overlays.js): the list of shortcuts and the page of projects. */
-#keys, #projects, #export, #versions, #rules {
+#keys, #projects, #export, #versions, #rules, #storage {
 	box-sizing: border-box;
 	width: 520px;
 	max-width: calc(100vw - 2 * var(--edge));
@@ -319,14 +363,14 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 	border-radius: var(--menu-radius);
 	box-shadow: 0 12px 36px rgb(0 0 0 / 0.5);
 }
-:is(#keys, #projects, #export, #versions, #rules)[open] { display: flex; flex-direction: column; }
-:is(#keys, #projects, #export, #versions, #rules)::backdrop { background: rgb(0 0 0 / var(--dim)); }
-:is(#keys, #projects, #export, #versions, #rules) header { display: flex; align-items: center; flex: none; padding: var(--gap) var(--gap) var(--gap) var(--dialog-pad); border-bottom: 1px solid var(--line); }
-:is(#keys, #projects, #export, #versions, #rules) h2 { flex: 1; margin: 0; font: 600 var(--text) system-ui, sans-serif; }
-:is(#keys, #projects, #export, #versions, #rules) :is(p, h3) { margin: 0; font: 400 var(--quiet-text) system-ui, sans-serif; }
-:is(#keys, #projects, #export, #versions, #rules) button:not(.signed, .key) { height: var(--control); padding: 0 var(--edge); border-radius: var(--radius); background: var(--button); }
-:is(#keys, #projects, #export, #versions, #rules) button:not(.signed, .key):hover { background: var(--button-hover); }
-:is(#keys, #projects, #export, #versions, #rules) button[aria-disabled="true"] { opacity: var(--off); }
+:is(#keys, #projects, #export, #versions, #rules, #storage)[open] { display: flex; flex-direction: column; }
+:is(#keys, #projects, #export, #versions, #rules, #storage)::backdrop { background: rgb(0 0 0 / var(--dim)); }
+:is(#keys, #projects, #export, #versions, #rules, #storage) header { display: flex; align-items: center; flex: none; padding: var(--gap) var(--gap) var(--gap) var(--dialog-pad); border-bottom: 1px solid var(--line); }
+:is(#keys, #projects, #export, #versions, #rules, #storage) h2 { flex: 1; margin: 0; font: 600 var(--text) system-ui, sans-serif; }
+:is(#keys, #projects, #export, #versions, #rules, #storage) :is(p, h3) { margin: 0; font: 400 var(--quiet-text) system-ui, sans-serif; }
+:is(#keys, #projects, #export, #versions, #rules, #storage) button:not(.signed, .key) { height: var(--control); padding: 0 var(--edge); border-radius: var(--radius); background: var(--button); }
+:is(#keys, #projects, #export, #versions, #rules, #storage) button:not(.signed, .key):hover { background: var(--button-hover); }
+:is(#keys, #projects, #export, #versions, #rules, #storage) button[aria-disabled="true"] { opacity: var(--off); }
 
 #keys .list { flex: 1; min-height: 0; padding: var(--gap); overflow-y: auto; scrollbar-color: var(--menu-line) transparent; }
 #keys .row { display: grid; grid-template-columns: 1fr auto 26px 26px; align-items: center; gap: 2px; height: 32px; padding: 0 var(--gap) 0 calc(var(--dialog-pad) - var(--gap)); border-radius: var(--radius); }
@@ -358,18 +402,18 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #projects .start button:first-child { background: var(--accent); }
 #projects .start button:first-child:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 #projects h3 { padding: var(--gap) var(--dialog-pad) 2px; }
-#projects ul { margin: 0; padding: 0 var(--gap); overflow-y: auto; list-style: none; }
-#projects a { display: block; padding: 7px calc(var(--dialog-pad) - var(--gap)); overflow: hidden; text-overflow: ellipsis; white-space: pre; border-radius: var(--radius); color: inherit; font-weight: 400; text-decoration: none; }
-#projects li { position: relative; display: flex; align-items: center; gap: 2px; min-height: 30px; border-radius: var(--radius); }
-#projects li:is(:hover, :focus-within) { background: var(--menu-hover); }
-#projects li .label { flex: 1; min-width: 0; }
-#projects li span.label { padding: 7px calc(var(--dialog-pad) - var(--gap)); overflow: hidden; text-overflow: ellipsis; white-space: pre; font-weight: 400; }
-#projects a[aria-current] { font-weight: 600; }
-#projects li .side { flex: none; padding: 0 var(--gap); color: var(--quiet); font-size: var(--quiet-text); font-weight: 400; }
-#projects li button:not(.signed, .key) { flex: none; margin-inline-start: var(--gap); }
-#projects li button.bad:not(.signed, .key) { background: #b3362f; color: #fff; }
-#projects li button.bad:not(.signed, .key):hover { background: #c8443c; }
-#projects li .tools { display: flex; flex: none; }
+:is(#projects, #storage) ul { margin: 0; padding: 0 var(--gap); overflow-y: auto; list-style: none; }
+:is(#projects, #storage) a { display: block; padding: 7px calc(var(--dialog-pad) - var(--gap)); overflow: hidden; text-overflow: ellipsis; white-space: pre; border-radius: var(--radius); color: inherit; font-weight: 400; text-decoration: none; }
+:is(#projects, #storage) li { position: relative; display: flex; align-items: center; gap: 2px; min-height: 30px; border-radius: var(--radius); }
+:is(#projects, #storage) li:is(:hover, :focus-within) { background: var(--menu-hover); }
+:is(#projects, #storage) li .label { flex: 1; min-width: 0; }
+:is(#projects, #storage) li span.label { padding: 7px calc(var(--dialog-pad) - var(--gap)); overflow: hidden; text-overflow: ellipsis; white-space: pre; font-weight: 400; }
+:is(#projects, #storage) a[aria-current] { font-weight: 600; }
+:is(#projects, #storage) li .side { flex: none; padding: 0 var(--gap); color: var(--quiet); font-size: var(--quiet-text); font-weight: 400; }
+:is(#projects, #storage) li button:not(.signed, .key) { flex: none; margin-inline-start: var(--gap); }
+:is(#projects, #storage) li button.bad:not(.signed, .key) { background: #b3362f; color: #fff; }
+:is(#projects, #storage) li button.bad:not(.signed, .key):hover { background: #c8443c; }
+:is(#projects, #storage) li .tools { display: flex; flex: none; }
 /* Under a mouse the buttons take the place of the date. */
 @media (hover: hover) {
 	#projects li .tools { position: absolute; inset-inline-end: 2px; }
@@ -378,7 +422,7 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 }
 #projects p { padding: 2px var(--dialog-pad); }
 #projects p:last-child { padding-bottom: var(--dialog-pad); }
-:is(#keys, #projects, #export, #versions, #rules) [hidden] { display: none; }
+:is(#keys, #projects, #export, #versions, #rules, #storage) [hidden] { display: none; }
 
 /* The name of a control that shows none itself (tips.js). */
 #tip {
@@ -466,3 +510,19 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #export button.go.stops:not(.signed, .key) { background: var(--button); }
 #export button.go:disabled { opacity: var(--off); }
 #head [data-key="export"] { margin-inline-start: var(--gap); }
+
+/* What takes space (storage.js). */
+#storage { width: 480px; }
+#storage .inside { flex: 1; min-height: 60px; padding: var(--gap) 0; overflow-y: auto; scrollbar-color: var(--menu-line) transparent; }
+#storage .inside[inert] { opacity: var(--off); }
+#storage h3 { padding: var(--edge) var(--dialog-pad) 2px; }
+#storage li .side { font-variant-numeric: tabular-nums; }
+#storage li button:not(.signed, .key) { height: 24px; font-size: var(--quiet-text); }
+/* The sizes stand under each other, and the buttons end where the total does. */
+#storage h3 + ul button { min-width: 88px; margin-inline-end: calc(var(--dialog-pad) - var(--gap)); }
+#storage h3 + ul li:not(:has(button)) .side { margin-inline-end: calc(88px + var(--dialog-pad) + 2px); }
+/* The sizes stand in one column, also of the open project, which has no button. */
+#storage .tools { justify-content: flex-end; width: var(--control); }
+#storage footer { display: flex; align-items: center; flex: none; gap: var(--edge); min-height: var(--control); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }
+#storage footer .line { flex: 1; min-width: 0; color: var(--quiet); }
+#storage footer .total { flex: none; font-weight: 600; }

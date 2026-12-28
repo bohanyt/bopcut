@@ -43,7 +43,7 @@ priv const LINES: [str; 17] = [
     r##"greenscreen {"clip":"a1","find":true}: takes the background out, whose color is looked for; or say it with "color":"#00b140"; "similarity" 0 to 100 for more of it"##,
     r#"histogram {"clip":"a1","at":3}: how dark and bright its picture is there, from 0 to 1, for "master" of curves"#,
     r#"outline {"clip":"a1","width":12}: a line around a cutout, a text or a shape"#,
-    r#"erase {"clip":"a1","area":[0.8,0.05,0.15,0.1]}: takes a logo or a mark out of a video or an image; "fill" around, blur or pixelate; "follow":true with "at" for one that moves"#,
+    r#"erase {"clip":"a1","area":[0.8,0.05,0.15,0.1]}: takes a logo or a mark out of a video or an image; "fill" around, blur, pixelate, or behind for what the video shows there at other moments; "follow":true with "at" for one that moves"#,
     r#"mask {"clip":"a1","shape":"ellipse","width":0.5,"height":0.5,"feather":20}: shows only that part; "inverted":true the rest; "how" with "new":true combines a second one"#,
     r#"blend {"clip":"a1","blend":"screen"}; opacity {"clip":"a1","opacity":0.5}"#,
     r#"transition {"clip":"b1","kind":"crossfade","seconds":0.5}: into the clip after a cut; "all":true for every cut; "kind":"none" takes it away"#,

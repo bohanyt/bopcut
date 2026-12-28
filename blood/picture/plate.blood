@@ -1,0 +1,24 @@
+/// The picture of what is behind a thing that is taken out of a video: where nobody stands most of the time, seen over
+/// many moments of the file. A box with the fill "behind" shows it. The package `looks` puts it on.
+namespace picture
+
+/// Such a picture, and the seconds of the file it was made from.
+@derive(Eq, Show)
+pub struct Plate { pub media: str, pub from: f64, pub to: f64 }
+
+/// The one that a box of the clip has, also while the box is filled another way. Another file in the clip has another background.
+pub fn plate_of(c: project.Clip, e: project.Effect) -> Option<Plate> {
+    if e.kind != "erase" { return .None }
+    let own = (c.media()?).to_owned()
+    if (e.params.text("plateOf") ?? "") != own { return .None }
+    let media = e.params.text("plate") ?? ""
+    if media.is_empty() { return .None }
+    .Some(Plate { media, from: e.params.number("plateFrom") ?? 0.0, to: e.params.number("plateTo") ?? 0.0 })
+}
+
+/// The files of all of them that a clip has.
+pub fn plates_kept(c: project.Clip) -> Vec<str> {
+    let out: Vec<str> = []
+    for e in c.effects { if plate_of(c, e) is .Some(x) { if !out.contains(x.media) { out.push(x.media.clone()) } } }
+    out
+}

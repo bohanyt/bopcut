@@ -518,6 +518,78 @@ export default async function (first, check, { steps }) {
 		return says;
 	});
 
+	await check("a double press opens a file: In, Out and its words say which part goes on the timeline", async () => {
+		const other = JSON.parse(JSON.stringify(TALK));
+		await steps.make(`${id}-4`, JSON.stringify(other));
+		const said = "one two three and here is the green part of it all now blue and the end".split(" ").map((text, i) => ({ text, start: 0.3 + 0.3 * i + (i > 7 ? 0.5 : 0), end: 0.55 + 0.3 * i + (i > 7 ? 0.5 : 0) }));
+		steps.fill(`${id}-4`, [
+			{ id: "v1", name: "colors.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.FILM), words: said },
+			{ id: "a1", name: "tone.wav", kind: "audio", duration: 6, bytes: tone() },
+		]);
+		equal(await tab.evaluate((id) => editor.openShared(id), `${id}-4`), true, "opened");
+		await page.settle();
+		const tile = (name) => tab.locator(`#bin .tile[aria-label^="${name}"]`);
+		const main = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.map(({ trimStart, duration, trimEnd }) => [trimStart, duration, trimEnd].map((ticks) => ticks / 120000)));
+		await page.pictures("trim", "#trimmer", async (say) => {
+			await page.press("Media", "#tabs");
+			await tile("colors.mp4").dblclick();
+			await tab.locator("#trimmer-words p").first().waitFor();
+			const strip = await tab.locator("#trimmer .strip").boundingBox();
+			await page.click(strip.x + strip.width * 0.4, strip.y + 20);
+			await page.key("i");
+			await page.click(strip.x + strip.width * 0.6, strip.y + 20);
+			await page.key("o");
+			await page.wait(400);
+			if (!(await tab.locator("#trimmer footer").textContent()).includes(say("Add", "Tambah"))) throw Error("no button to add it");
+		});
+		equal(await tab.locator("#trimmer").isVisible(), false, "the window after Escape");
+		// It is where it was left. Two marks at a third and two thirds, by the keys and the numbers.
+		await tile("colors.mp4").dblclick();
+		await tab.locator("#trimmer").waitFor();
+		const seek = async (seconds) => {
+			await tab.evaluate((seconds) => (document.querySelector("#trimmer video").currentTime = seconds), seconds);
+			await page.wait(200);
+		};
+		await seek(2.5);
+		await page.key("i");
+		await seek(3.5);
+		await page.key("o");
+		await page.press("Add", "#trimmer");
+		await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.length === 2, "the clip", 10000);
+		equal(JSON.stringify((await main())[1]), "[2.5,1,2.5]", "before, length and after");
+		// From a word to another one.
+		const word = (text) => tab.locator("#trimmer-words [data-at]", { hasText: new RegExp(`^${text}$`) }).first();
+		const [from, to] = [await word("here").boundingBox(), await word("part").boundingBox()];
+		await tab.mouse.move(from.x + 4, from.y + from.height / 2);
+		await tab.mouse.down();
+		await tab.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 5 });
+		await tab.mouse.up();
+		await page.look("trim-words");
+		await page.key("Enter");
+		await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.length === 3, "the clip of the words", 10000);
+		const [start, long] = (await main())[2];
+		if (Math.abs(start - said[4].start) > 0.02 || Math.abs(start + long - said[8].end) > 0.05) throw Error(`the words are ${said[4].start} to ${said[8].end}, the clip ${start} to ${start + long}`);
+		// A sound has no picture.
+		await tile("tone.wav").dblclick();
+		await page.until(() => document.querySelector("#trimmer h2").textContent === "tone.wav", "the sound", 5000);
+		await page.look("trim-sound");
+		await page.key("Escape");
+		equal(await tab.locator("#trimmer").isVisible(), false, "the window after the last Escape");
+		await page.key("Control+z");
+		equal((await main()).length, 2, "clips after undo");
+	});
+
+	await check("cutting out stands among the effects of a video, people too where the person has a program for that", async () => {
+		const { x, y, height } = await page.clip("Colors");
+		await page.click(x + 20, y + height / 2);
+		await page.press("Effects", "#title");
+		await tab.locator("#settings button", { hasText: "Background" }).first().click();
+		await tab.locator("#settings button", { hasText: "Cut out people" }).waitFor({ timeout: 10000 });
+		await tab.locator("#settings button", { hasText: "Cut out people" }).scrollIntoViewIfNeeded();
+		await page.look("cut-out");
+		await page.key("Escape");
+	});
+
 	await check("another project takes the place of this one", async () => {
 		const other = JSON.parse(JSON.stringify(TALK));
 		other.scenes[0].tracks.overlay = [];
@@ -571,6 +643,8 @@ export default async function (first, check, { steps }) {
 		const count = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.length);
 		equal(await count(), 1, "clips on the main track");
 		await tile("walk.mp4").dblclick();
+		await tab.locator("#trimmer").waitFor({ timeout: 20000 });
+		await page.press("Add", "#trimmer");
 		await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.length === 2, "the clip", 20000);
 		// The file of the project stands over the folder.
 		await tile("walk.mp4").click({ button: "right" });

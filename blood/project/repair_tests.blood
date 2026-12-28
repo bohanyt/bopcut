@@ -311,6 +311,12 @@ test "what the editor takes as not there stays in the file" {
     assert done.project.version == VERSION && save(done.project) == text
 }
 
+test "what a scene says and nobody can use is out of the file once a log has opened it" {
+    let clean = empty_with("\"isMain\":true", "\"isMain\":true,\"space\":\"3d\"")
+    let text = clean.replace("\"space\":\"3d\"", "\"multicam\":{},\"template\":{\"name\":\"T\"},\"canvasSize\":{\"width\":10.5,\"height\":20.5},\"space\":\"3d\"")
+    assert text != clean && save(open_first(text)?) == clean
+}
+
 test "a clip without what its kind plays is kept as it is" {
     let clips = "{\"id\":\"a\",\"type\":\"audio\",\"mediaId\":\"m\",\"startTime\":0,\"duration\":1},{\"id\":\"b\",\"type\":\"video\",\"startTime\":1,\"duration\":1},{\"id\":\"c\",\"type\":\"compound\",\"sceneId\":null,\"startTime\":2,\"duration\":1}"
     let text = with_clip(clips)

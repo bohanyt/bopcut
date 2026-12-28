@@ -159,7 +159,7 @@ test "every tab has a name in the table" {
         assert tabs_in(k, .Settings).len() == 6 && tabs_in(k, .Bin).len() <= 6
     }
     assert tabs_in(.CapCut, .Bin).any({ one => one.feature == "transitions" }) && !tabs_in(.Own, .Bin).any({ one => one.feature == "transitions" })
-    assert (guest_of(.Bin, "media") ?? "") == "moments" && guest_of(.Bin, "text").is_none() && is_feature("moments")
+    assert guests_of(.Bin, "media").len() == 1 && guests_of(.Bin, "text").is_empty() && guests_of(.Settings, "looks").len() == 2 && is_feature("moments") && is_feature("cutout")
 }
 
 test "the places share the row, and the preview keeps its least" {

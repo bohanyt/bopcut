@@ -6,6 +6,7 @@ import { media, SECOND } from "./media.js";
 import { FOR_SERVER } from "./open-file.js";
 import { askMedia, isProjectFile, isShared, openProjectFile, takeIn } from "./projects.js";
 import { findAgain } from "./tile-menu.js";
+import { openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
 
 const TYPES = ["video/*", "audio/*", "image/*", ".cube", ".glb", ".json", ".bopcut"];
@@ -16,6 +17,9 @@ let nextTicket = 1;
 /** Files that go in together have the same number, so that they go in one after another. */
 let nextDrop = 1;
 export const newDrop = () => nextDrop++;
+
+/** Before the key of a file that is opened to pick a part of it. */
+const OPEN = "open ";
 
 /** With more files than this there is a field to look for one. */
 const MANY = 12;
@@ -40,6 +44,7 @@ export function binParts([bring, , hint, missing]) {
 		media: info.id,
 		// A font has no place on the timeline.
 		drag: what !== "font",
+		...((what === "video" || what === "sound") && { twice: `${OPEN}${info.id}` }),
 	}));
 	for (const { id, name } of media.gone)
 		tiles.push({ kind: "tile", key: id, label: name, side: missing, media: id, on: isShared() });
@@ -64,6 +69,7 @@ export async function binDid({ does, key, text }) {
 	if (key === "import") chooseFiles();
 	else if (key === "folder") openFolderHere().catch((error) => note(error.message));
 	else if (gone) findAgain(gone);
+	else if (key.startsWith(OPEN)) openTrimmer(key.slice(OPEN.length)).catch((error) => note(error.message));
 	else if (await goInto(key)) return;
 	// A table of colors goes on the selected clips, as a press in the panel of the looks does.
 	else if (media.get(key)?.what === "lut") onSelected("looks", "press", `lut:${key}`);
@@ -100,8 +106,11 @@ export async function bringIn(files) {
 /** The number a file has until it is open. */
 export const takeTicket = () => nextTicket++;
 
-/** Puts a file of the bin on the timeline: at this point of the window, or with the others of `drop`. */
-export async function placeFile(id, x, y, drop = 0) {
+/**
+ * Puts a file of the bin on the timeline: at this point of the window, or with the others of `drop`. `part`: only these
+ * seconds of it, `[from, to]`.
+ */
+export async function placeFile(id, x, y, drop = 0, part = null) {
 	if (isInFolder(id)) {
 		try {
 			id = await bringFromFolder(id);
@@ -118,6 +127,7 @@ export async function placeFile(id, x, y, drop = 0) {
 	}
 	const ticket = takeTicket();
 	send({ kind: "dropped", ticket, name: file.info.name, x, y, drop });
+	if (part) send({ kind: "part", ticket, from: Math.round(part[0] * SECOND), to: Math.round(part[1] * SECOND) });
 	if (file.what === "model") {
 		const { shapeOf } = await import("./shape.js");
 		// Without it the clip only does not know the names in the file.

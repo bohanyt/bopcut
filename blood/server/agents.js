@@ -32,6 +32,7 @@ import { loadGuides } from "./guides.js";
 import { hdrPicture } from "./hdr.js";
 import { countChat } from "./chat.js";
 import { colorsOf } from "./colors.js";
+import { behindOf } from "./behind.js";
 import { keep, known, MEASURES, rowsOf } from "./measure.js";
 import { clicksOf, coveredIn, loudOf } from "./hear.js";
 import { heicPicture } from "./heic.js";
@@ -55,6 +56,10 @@ const NO_PROJECT = 'There is no project yet. Send do with {"ops":[{"do":"new","n
 const NO_OPS = 'Send "ops": a list of operations, as {"ops":[{"do":"split","clip":"a1","at":3}]}. guide lists them.';
 const MOST_OPS = 200;
 const decoder = new TextDecoder();
+/** How every package begins its refusal of an operation that finds everything as it asks for. */
+const SAME = "Nothing changes: it is so already.";
+/** An operation of the package `agent` under the name that an agent has for it: "Send trim", not "Send agent.trim". */
+const plainly = (text) => text?.replace(/("do":"|\b(?:send|with|or) |: )agent\.(?=[a-z])/gi, "$1");
 /** An operation that was refused before it reached the module, and why. */
 const REFUSED = Symbol("refused");
 /** On an operation whose file is still being fetched: how far it is. */
@@ -75,7 +80,7 @@ const LIGHT = 360;
 const ENDING = "The editor is closing: nothing was done. Start it, then send this again.";
 const ENDS_WITHIN = 5000;
 /** What a message may need that is worked out by listening (hear.js) or by looking (measure.js). */
-const HEARS = new Set(["typing", "covered", "loud", "picture", "colors", ...MEASURES]);
+const HEARS = new Set(["typing", "covered", "loud", "picture", "plate", "colors", ...MEASURES]);
 /** Messages of a page for each press of a key: nothing is measured for them. */
 const ONLY_KNOWN = new Set(["moments.press", "moments.typed"]);
 /** The picture that was taken out of a video for an operation. */
@@ -239,6 +244,7 @@ export class Agents {
 		reel,
 		loud = loudOf,
 		measure = rowsOf,
+		behind = behindOf,
 		covered = coveredIn,
 		needs = (got, asked, how) => needsOf(got, { ...asked, core: reel }, how),
 		tools = { cutout: ownCutout().length > 0 },
@@ -281,6 +287,7 @@ export class Agents {
 		this.loud = loud;
 		// Measuring pictures (measure.js): the way of a point, the shake, scene changes.
 		this.measure = measure;
+		this.behind = behind;
 		this.covered = covered;
 		// What people did, for the package that learns from how they correct agents (people.js).
 		this.people = new People();
@@ -603,8 +610,10 @@ export class Agents {
 			const { seat } = place;
 			const given = this.#given(seat, id, `agent.${what}`, args.scene === undefined ? {} : { scene: args.scene });
 			const answer = seat.message(`agent.${what}`, given.fields);
-			if (!answer.ok) return no(answer.why);
-			const lines = answer.text ? decoder.decode(answer.text) : "";
+			if (!answer.ok) return no(plainly(answer.why));
+			const said = answer.text ? decoder.decode(answer.text) : "";
+			// What `read` shows are the person's own words.
+			const lines = what === "check" ? plainly(said) : said;
 			if (what === "check") return { ok: true, project: id, ...answer.got, text: lines || "Nothing is wrong." };
 			return { ok: true, project: id, ...answer.got, text: `project ${id}\n${this.#habits(place, id)}${lines}` };
 		});
@@ -899,6 +908,7 @@ export class Agents {
 			const { width, height } = this.outside.kept(project, "media").files.find((one) => one.id === made.media);
 			fields.picture = { media: made.media, width, height };
 		}
+		if (lacks.includes("plate")) fields.plate = await this.#plate(project, got, until);
 		if (lacks.includes("covered")) {
 			const files = await this.#there(project);
 			const { sounds, send: { scene } = {} } = got;
@@ -917,6 +927,28 @@ export class Agents {
 		const { size: bytes, mtimeMs } = await stat(path);
 		const work = async () => colorsOf(path, { kind: file.kind, time, size }, { still: this.files.still, part: await this.files.place(project) });
 		return this.#inTime(`colors ${project} ${media} ${bytes} ${Math.round(mtimeMs)} ${time} ${size}`, until, work, { holds: 60000, says: "being looked at" });
+	}
+
+	/** What a part of a video shows most of the time, as a picture of the project for a box over somebody who goes by. */
+	async #plate(project, { media, from, to }, until) {
+		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
+		if (file?.kind !== "video") throw new Refusal("call", `"${media}" is no video of this project: media.list shows them.`);
+		const real = await this.files.find(project, file.path);
+		const { size, mtimeMs } = await stat(real);
+		const work = async (how) => {
+			const part = await this.files.place(project);
+			let isSteady;
+			try {
+				({ isSteady } = await this.behind(real, { from, to }, part, how));
+			} catch (error) {
+				await this.files.drop(project, part).catch(() => {});
+				throw error;
+			}
+			const made = await this.received(project, part, `${file.name.replace(/\.[^.]*$/, "")} behind.png`, {}, "plate", "sounds");
+			if (!made.ok) throw new Refusal("call", made.why);
+			return { media: made.got.media, of: media, from, to, steady: isSteady };
+		};
+		return this.#inTime(`plate ${project} ${media} ${size} ${Math.round(mtimeMs)} ${from} ${to}`, until, work, { holds: 60000, says: "being looked for" });
 	}
 
 	/** The way of a point, the shake or the scene changes of a file: measured once, and kept beside the project. */
@@ -1929,10 +1961,13 @@ export class Agents {
 					return no(error.message, { do: name });
 				}
 			}
-			const text = [answer.text && decoder.decode(answer.text), ...(op[NOTES] ?? []), ...given.notes].filter(Boolean).join("\n");
+			const told = answer.text && decoder.decode(answer.text);
+			const text = [/^(agent|export)\.check$/.test(full) ? plainly(told) : told, ...(op[NOTES] ?? []), ...given.notes].filter(Boolean).join("\n");
 			return { ok: true, do: name, seq: answer.seq, got, ...(text && { text }), ...(waits && { [KEEPING]: waits }) };
 		}
 		if (answer.kind === "call" && answer.same) return no(`There is no operation "${name}". ${known()}`, { do: name });
-		return no(answer.why ?? "The editor refused this.", { do: name });
+		// It is as asked: no reason to stop what comes after it.
+		if (answer.why === SAME) return { ok: true, do: name, got: { unchanged: true } };
+		return no(plainly(answer.why) ?? "The editor refused this.", { do: name });
 	}
 }

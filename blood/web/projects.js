@@ -212,8 +212,9 @@ export async function askMedia(fields) {
 /**
  * Takes a file of this computer into the open project, and answers it as `media.get` does. A server's project gets
  * a copy, and everybody who has it open the file; what came of it can be of another kind. Null when another project was opened meanwhile.
+ * `role` says what a file is for that is no material of the person, as `"for"` of `media.add`.
  */
-export async function takeIn(file) {
+export async function takeIn(file, role) {
 	const project = report()?.opened;
 	const opened = shared && isForServer(file) ? {} : await openFile(file);
 	const isSame = () => report()?.opened === project;
@@ -225,11 +226,19 @@ export async function takeIn(file) {
 	if (opened.url) URL.revokeObjectURL(opened.url);
 	const { width, height } = opened;
 	const duration = opened.what === "image" ? 0 : opened.seconds;
-	const facts = Object.entries({ name: file.name, duration, width, height }).filter(([, value]) => value);
+	const facts = Object.entries({ name: file.name, duration, width, height, for: role }).filter(([, value]) => value);
 	const made = await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, file);
 	if (!isSame()) return null;
 	await takeFiles();
 	return media.get(made.media) ?? null;
+}
+
+/** Puts the mask of a cutout into the server's project, and answers its id. It is no file of the bin. */
+export async function keepMask(file, { name, seconds, width, height }) {
+	if (!shared) throw Error(say("Only a project on the server can do this.", "Ini cuma bisa untuk proyek di server."));
+	const facts = { name, width, height, for: "mask", ...(seconds > 0 && { duration: seconds }) };
+	const { media: id } = await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, new File([file], name));
+	return id;
 }
 
 /** Sends a file to the server. A large one says how far it is. */
@@ -325,11 +334,21 @@ function leave() {
 	setTrouble(null);
 }
 
+/** Calls `listener(got)` when an agent asks for what only an open page can do: `got` is the answer with its `needs`. */
+export function onAsked(listener) {
+	askers.add(listener);
+}
+const askers = new Set();
+
 /** What a seat has to tell the person. */
-function hear(from, { kind, why, label }) {
+function hear(from, { kind, why, label, got }) {
 	if (seat && from !== seat) return;
 	// Somebody brought a file in, or took one out.
 	if (kind === "files") return void takeFiles();
+	if (kind === "asks") {
+		for (const listener of askers) listener(got);
+		return;
+	}
 	// The window of the earlier versions asks when it opens, and the page says itself that it is connected again.
 	if (kind === "versions" || kind === "online") return;
 	if (kind === "offline" || kind === "trouble") {

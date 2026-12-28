@@ -227,6 +227,14 @@ export const steadied = {
 };
 for (const film of Object.values(steadied)) Object.assign(film, { scene: (i, at) => seenFrom(wall, at), noise: 4 });
 
+/** Films in which somebody goes by before a wall, and `behind`, the wall alone. In the second one the hand trembles. */
+const walks = (i) => sign(board, 150, 230, { x: -420 + 7 * i, y: 50, turn: 4 * Math.sin(i / 5) });
+export const passed = {
+	"somebody goes by before a camera that stands still": { count: 120, isSteady: true, at: still, scene: (i, at) => over(walks(i), seenFrom(wall, at)), noise: 4 },
+	"somebody goes by before a camera held by hand": { count: 120, isSteady: false, at: (i) => held(i), scene: (i, at) => over(walks(i), seenFrom(wall, at)), noise: 4 },
+};
+export const behind = () => painted(W, H, wall);
+
 /** How a picture with the world at `b` moved since the one with it at `a`, about its middle, in points, degrees and times. */
 export function between(a, b) {
 	const size = b.size / a.size;
