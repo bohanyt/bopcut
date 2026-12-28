@@ -1,10 +1,11 @@
 // The still of a real video: FFmpeg makes videos whose pictures carry their own number, and the still
 // has to have the number of the one that is shown then.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { copyFile, readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 import { Agents } from "../agents.js";
-import { ffmpegStill, Files, pictureAt } from "../files.js";
+import { ffmpegStill, ffmpegVideo, ffprobe, Files, pictureAt } from "../files.js";
 import { Outside } from "../outside.js";
 import { FFMPEG, firstOf, make, numberOf } from "./numbered.mjs";
 import { makeRooms, REAL, tempRoot } from "./setup.mjs";
@@ -82,4 +83,53 @@ test("a freeze of a real video holds the picture that was shown at that moment",
 	// 1.5 s of the file: 1.5 * 30000 / 1001 = 44.96. The timeline's own pictures lie 1/30 s apart.
 	assert.equal(numberOf(image.path), 44);
 	assert.ok((await readFile(image.path)).length > 0);
+});
+
+test("a GIF becomes a video of its length; a still one, a cut-out and what can't be read stay as they are", FFMPEG, async (t) => {
+	const root = await tempRoot(t);
+	const footage = await tempRoot(t);
+	const gif = (name, picture, filter = "null") => execFileSync("ffmpeg", ["-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", picture, "-vf", filter, `${footage}/${name}.gif`], { windowsHide: true });
+	// Odd sides, and a list of colours with a clear one for "as before".
+	gif("party", "testsrc=s=81x47:r=10:d=1.2");
+	gif("still", "testsrc=s=80x48:r=10:d=0.1");
+	gif("sticker", "testsrc=s=80x48:r=10:d=0.5", "format=rgba,colorchannelmixer=aa=0:enable='lt(n,3)',split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse");
+	assert.equal(await ffmpegVideo(`${footage}/party.gif`, `${root}/party.part`), true);
+	const { kind, duration, width, height, fps } = await ffprobe(`${root}/party.part`);
+	assert.deepEqual({ kind, duration, width, height, fps }, { kind: "video", duration: 1.2, width: 80, height: 46, fps: 10 });
+	for (const name of ["still", "sticker", "none"]) assert.equal(await ffmpegVideo(`${footage}/${name}.gif`, `${root}/${name}.part`), false, name);
+	assert.equal(await ffmpegVideo(`${footage}/party.gif`, `${root}/x.part`, "no-such-program", "no-such-program"), false);
+	assert.deepEqual((await readdir(root)).filter((name) => name.endsWith(".part")), ["party.part"]);
+	if (!REAL) return;
+
+	const rooms = makeRooms(`${root}/projects`);
+	const outside = new Outside({ root: `${root}/projects` });
+	const agents = new Agents({ rooms, outside, files: new Files({ root: `${root}/projects`, outside, folders: [footage] }) });
+	t.after(async () => {
+		agents.close();
+		await rooms.close();
+	});
+	await agents.tool("do", { ops: [{ do: "new", name: "Pictures" }] });
+	const add = async (more) => {
+		const said = await agents.tool("do", { ops: [{ do: "media.add", ...more }] });
+		return said.results?.[0] ?? said;
+	};
+	const first = await add({ path: "party.gif" });
+	assert.deepEqual([first.got?.name, first.got?.kind, first.got?.duration], ["party.mp4", "video", 1.2], JSON.stringify(first));
+	// The same one again, by another name, is the same file.
+	await copyFile(`${footage}/party.gif`, `${footage}/again.gif`);
+	assert.equal((await add({ path: "again.gif" })).got.media, first.got.media);
+	assert.equal((await add({ path: "sticker.gif" })).got.kind, "image");
+	assert.equal((await add({ path: "party.gif", kind: "image" })).got.kind, "image");
+	// One a page sends: only the video stays in the project's folder.
+	const [project] = await rooms.list();
+	const send = async (name) => {
+		const part = await agents.files.place(project);
+		await copyFile(`${footage}/${name}.gif`, part);
+		return agents.received(project, part, `${name} of mine.gif`);
+	};
+	gif("dance", "testsrc=s=64x64:r=25:d=0.4");
+	const sent = await send("dance");
+	assert.deepEqual([sent.got?.name, sent.got?.kind], ["dance of mine.mp4", "video"], JSON.stringify(sent));
+	assert.equal((await send("sticker")).got.kind, "image");
+	assert.deepEqual((await agents.files.copies(project)).sort(), ["dance of mine.mp4", "party.mp4", "sticker of mine.gif"]);
 });

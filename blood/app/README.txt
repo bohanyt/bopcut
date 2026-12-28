@@ -1,0 +1,32 @@
+bopcut-next: a trial build of the new editor
+
+START
+  Windows: take the whole folder out of the zip file, then open "Open the editor.vbs".
+           If nothing happens, open a command prompt in this folder and run:
+             app\node.exe app\blood\app\app.js
+  Linux:   sh open-the-editor.sh
+
+  It opens in your browser. Chrome or Edge is best.
+
+STOP
+  Windows: right-click the pink icon near the clock, then Stop.
+  Linux:   Ctrl+C.
+
+WHERE THINGS ARE
+  Windows: %LOCALAPPDATA%\bopcut-next
+  Linux:   ~/.local/share/bopcut-next
+  Projects, the log (log.txt) and the tools that were fetched. Delete that folder and this one, and nothing is left.
+  Set BOPCUT_NEXT_DATA to another folder to keep it there.
+
+  It never reads or changes the projects of the present bopcut by itself. To see what would come over:
+    app\node.exe app\blood\app\takeover.js --from FOLDER_OF_THE_OTHER_WORKSPACE
+
+FFMPEG AND YT-DLP
+  Taken from this computer when they are there. On Windows a missing one is downloaded from its makers at the first
+  start, about 130 MB in all. Until then stills, sounds and links wait.
+
+AGENTS
+  Model Context Protocol over HTTP, at the address in your browser with /agent/mcp behind it.
+
+LICENCES
+  app\notices
