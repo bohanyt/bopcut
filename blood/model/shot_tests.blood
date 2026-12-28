@@ -70,7 +70,8 @@ priv fn begins(c: project.Client, id: str, path: str) -> f64 {
 
 test "the way to the next shot is longer the farther it turns, and the short way round" {
     let took: Vec<f64> = []
-    for (via, orbit) in [("whip", 9.0), ("whip", 180.0), ("sweep", 9.0), ("sweep", 180.0)] {
+    let ways: Vec<(str, f64)> = [("whip", 9.0), ("whip", 180.0), ("sweep", 9.0), ("sweep", 180.0)]
+    for (via, orbit) in ways {
         let c = stage()
         let _ = send(mut c, "camera", "{\"scene\":\"stage\",\"orbit\":${orbit}}")
         let _ = send(mut c, "shot", "{\"scene\":\"stage\",\"shot\":\"close\",\"on\":\"ann\",\"at\":2,\"via\":\"${via}\"}")
@@ -89,11 +90,11 @@ test "the way to the next shot is longer the farther it turns, and the short way
 test "a thing is seen whole, from right over the floor or from above" {
     let c = stage()
     let unit = 1080.0 / CANVAS_UNITS
-    for (angle, over) in [("low", 0.22), ("high", 0.0)] {
+    for angle in ["low", "high"] {
         let _ = send(mut c, "shot", "{\"scene\":\"stage\",\"shot\":\"thing\",\"on\":\"car\",\"angle\":\"${angle}\"}")
         let (far, up) = (number(c, "stage-camera", "cameraDistance"), number(c, "stage-camera", "cameraElevation"))
         let eye = number(c, "stage-camera", "transform.positionY") - far * unit * std.f64.sin(up * std.f64.PI / 180.0)
-        assert if angle == "low" { std.f64.abs((373.0 - eye) / unit - over) < 0.01 } else { up == 32.0 }
+        assert if angle == "low" { std.f64.abs((373.0 - eye) / unit - 0.22) < 0.01 } else { up == 32.0 }
         // A fitted model is 2 units large: 72 % of the height.
         assert std.f64.abs(2.0 / (2.0 * far * std.f64.tan(number(c, "stage-camera", "cameraFov") * std.f64.PI / 360.0)) - 0.72) < 0.01
     }
