@@ -1,0 +1,262 @@
+/// Random steps of three writers on the project with everything. Steps and answers arrive in any order;
+/// in the end every side has to save the same bytes as the log.
+namespace project
+
+priv fn any_time(mut t: std.Tape) -> clock.MediaTime {
+    // Now and then a time no file can hold: it has to be refused, not saved.
+    if t.pick(25) == 0 { return clock.MediaTime { ticks: if t.pick(2) == 0 { MAX_WHOLE + 1 } else { std.i64.MIN + 7 } } }
+    clock.MediaTime { ticks: t.pick(1_000_000).to_i64() }
+}
+
+/// Mostly the id of a clip that is there.
+priv fn any_id(mut t: std.Tape, s: Scene) -> str {
+    let places = s.clips_where({ _ => true })
+    if places.is_empty() || t.pick(10) == 0 { return "nobody" }
+    if s.clip_at(places[t.pick(places.len())]) is .Some(c) { c.id.clone() } else { "nobody" }
+}
+
+priv fn any_track_id(mut t: std.Tape, s: Scene) -> str {
+    if t.pick(10) == 0 { return "nobody" }
+    let places = s.track_places()
+    if s.track_at(places[t.pick(places.len())]) is .Some(row) { row.id.clone() } else { "nobody" }
+}
+
+priv fn any_spot(mut t: std.Tape, s: Scene) -> TrackSpot {
+    TrackSpot { layer: if t.pick(2) == 0 { .Overlay } else { .Audio }, before: if t.pick(3) == 0 { .None } else { .Some(any_track_id(mut t, s)) } }
+}
+
+priv fn any_note(mut t: std.Tape, s: Scene) -> str {
+    if s.notes.is_empty() || t.pick(8) == 0 { return "nobody" }
+    s.notes[t.pick(s.notes.len())].key.clone()
+}
+
+/// Mostly an id that is free. Each writer makes its own.
+priv fn any_new_id(mut t: std.Tape, who: u64) -> str { "w$who-${t.pick(40)}" }
+
+priv fn any_new_clip(mut t: std.Tape, who: u64) -> Clip {
+    let c = Clip { id: any_new_id(mut t, who), content: .Image("m"), start: any_time(mut t), duration: any_time(mut t) }
+    c.params.set("opacity", .Number(0.5))
+    if t.pick(30) == 0 { c.params.set("broken", .Json("oops")) }
+    c
+}
+
+priv fn any_param(mut t: std.Tape) -> str {
+    let names: [str; 4] = ["opacity", "volume", "color", "new"]
+    names[t.pick(4)].clone()
+}
+
+priv fn any_item(mut t: std.Tape, who: u64) -> str { if t.pick(4) == 0 { "e1" } else { "w$who-e${t.pick(4)}" } }
+
+priv fn any_clip_change(mut t: std.Tape, who: u64) -> ClipChange {
+    match t.pick(18) {
+        0 => .Name("n${t.pick(9)}"),
+        1 => .Start(any_time(mut t)),
+        2 => .Duration(any_time(mut t)),
+        3 => .TrimStart(any_time(mut t)),
+        4 => .SourceDuration(if t.pick(2) == 0 { .None } else { .Some(any_time(mut t)) }),
+        5 => .Hidden(t.pick(2) == 0),
+        6 => .Group(if t.pick(2) == 0 { .None } else { .Some("g${t.pick(3)}") }),
+        7 => .Retime(if t.pick(2) == 0 { .None } else { .Some(Retime { rate: 2.0 }) }),
+        8 => .Content(.Video("m${t.pick(3)}")),
+        9 => .Effect(.Insert { item: Effect { id: any_item(mut t, who), kind: "blur" }, before: if t.pick(2) == 0 { .None } else { .Some("e2") } }),
+        10 => .Effect(.Remove { id: any_item(mut t, who) }),
+        11 => .Effect(.Replace { id: any_item(mut t, who), item: Effect { id: any_item(mut t, who), kind: "glow" } }),
+        12 => .Mask(.Insert { item: Mask { id: any_item(mut t, who), kind: "ellipse" }, before: .None }),
+        13 => .Key { path: "opacity", part: .None, edit: .Insert { item: Keyframe { id: any_item(mut t, who), time: any_time(mut t), value: .Number(1.0) }, before: .None } },
+        14 => .Key { path: "opacity", part: .None, edit: .Remove { id: if t.pick(2) == 0 { "k-a" } else { any_item(mut t, who) } } },
+        15 => .Animation(AnimationChange { path: any_param(mut t), channels: if t.pick(2) == 0 { .None } else { .Some(.One(Channel {})) } }),
+        16 => .CaptionOf(if t.pick(2) == 0 { .None } else { .Some("c-image") }),
+        _ => .Param(ParamChange { key: any_param(mut t), value: if t.pick(3) == 0 { .None } else { .Some(.Number(t.pick(100).to_f64() / 8.0)) } }),
+    }
+}
+
+priv fn any_scene_edit(mut t: std.Tape, s: Scene, who: u64) -> SceneEdit {
+    match t.pick(24) {
+        0 | 1 => .InsertClip { track: any_track_id(mut t, s), clip: Box.new(any_new_clip(mut t, who)), hint: if t.pick(2) == 0 { .None } else { .Some(t.pick(5)) }, home: .None },
+        2 | 3 => .RemoveClip { id: any_id(mut t, s), and_track: t.pick(4) == 0 },
+        4 => .ReplaceClip { id: any_id(mut t, s), clip: Box.new(any_new_clip(mut t, who)) },
+        5 | 6 | 7 => .MoveClip { id: any_id(mut t, s), track: any_track_id(mut t, s), hint: .Some(t.pick(4)) },
+        8 => .InsertTrack { track: Box.new(Track { id: any_new_id(mut t, who), kind: .Video, clips: [any_new_clip(mut t, who)] }), to: any_spot(mut t, s) },
+        9 => .RemoveTrack { id: any_track_id(mut t, s) },
+        10 => .ReplaceTrack { id: any_track_id(mut t, s), track: Box.new(Track { id: any_new_id(mut t, who), kind: .Audio, clips: [any_new_clip(mut t, who)] }) },
+        11 | 12 => .MoveTrack { id: any_track_id(mut t, s), to: any_spot(mut t, s) },
+        13 => .SetTrack { id: any_track_id(mut t, s), change: .Muted(t.pick(2) == 0) },
+        14 => .InsertNote { note: Box.new(Note { time: any_time(mut t), id: .Some(any_new_id(mut t, who)) }), before: .Some(any_note(mut t, s)) },
+        15 => .RemoveNote { id: any_note(mut t, s) },
+        16 => .ReplaceNote { id: any_note(mut t, s), note: Box.new(Note { time: any_time(mut t), text: .Some("again") }) },
+        17 => .SetScene { change: .Canvas(if t.pick(2) == 0 { .None } else { .Some(Size { width: 100.0, height: 50.0 }) }) },
+        _ => .SetClip { id: any_id(mut t, s), change: any_clip_change(mut t, who) },
+    }
+}
+
+priv fn any_scene(mut t: std.Tape, who: u64) -> Box<Scene> {
+    let main = Track { id: "t", kind: .Video, clips: [any_new_clip(mut t, who)] }
+    // Now and then one clip id twice: such a scene would not open again.
+    let audio: Vec<Track> = if t.pick(6) == 0 { [Track { id: "u", kind: .Audio, clips: [Clip { id: main.clips[0].id.clone(), content: .Sound("m") }] }] } else { [] }
+    Box.new(Scene { id: any_new_id(mut t, who), tracks: Tracks { main, audio }, notes: [Note { time: clock.MediaTime.ZERO, key: "~0" }] })
+}
+
+priv fn any_edit(mut t: std.Tape, p: Project, who: u64) -> Edit {
+    let s = p.scenes[t.pick(p.scenes.len())]
+    match t.pick(40) {
+        0 => .RemoveScene { id: s.id.clone() },
+        1 => .InsertScene { scene: any_scene(mut t, who), before: if t.pick(2) == 0 { .None } else { .Some(s.id.clone()) } },
+        2 => .ReplaceScene { id: s.id.clone(), scene: any_scene(mut t, who) },
+        _ => .In { scene: s.id.clone(), edit: any_scene_edit(mut t, s, who) },
+    }
+}
+
+/// Every clip is found where it is, and every id is there once.
+priv fn check_places(p: Project) needs { std.test.Asserts } {
+    for s in p.scenes {
+        for place in s.clips_where({ _ => true }) {
+            let c = s.clip_at(place) ?? continue
+            assert s.find_clip(c.id) == .Some(place)
+        }
+    }
+}
+
+priv fn any_mode(mut t: std.Tape) -> Mode { if t.pick(3) == 0 { .Forced } else { .Strict } }
+
+test "random steps of three writers arrive in any order and all sides save the same bytes" (seed: u64, mut t: std.Tape) {
+    let r = room(samples.compact(samples.EVERYTHING), 3)?
+    let done: u64 = 0
+    for _ in 0..50 {
+        let k = t.pick(3)
+        match t.pick(15) {
+            0 | 1 | 2 | 3 => {
+                let edits: Vec<Edit> = [any_edit(mut t, r.sides[k].c.project, k) for _ in 0..1 + t.pick(3)]
+                if act(mut r.sides[k], "step", move edits, any_mode(mut t)) { done += 1 }
+            }
+            4 => { let _ = undo(mut r.sides[k], any_mode(mut t)) }
+            5 => { let _ = redo(mut r.sides[k], any_mode(mut t)) }
+            6 => { let _ = if t.pick(3) == 0 { r.sides[k].c.history.unskip() } else { r.sides[k].c.history.skip() } }
+            7 => {
+                // A step that is made over time: a drag.
+                let edits: Vec<Edit> = [any_edit(mut t, r.sides[k].c.project, k)]
+                if !r.sides[k].c.is_open() { r.sides[k].c.begin("drag", any_mode(mut t)) }
+                let _ = try r.sides[k].c.again(move edits)
+            }
+            8 => {
+                let ended = try r.sides[k].c.end()
+                let _ = post(mut r.sides[k], .None)
+                let _ = move ended
+            }
+            9 | 10 => {
+                if serve(mut r, k).is_some() {
+                    // What the log holds opens again as a file, after every step.
+                    let text = save(r.log.project)
+                    assert save(open(text)?) == text
+                }
+            }
+            11 | 12 | 13 => { let _ = read_step(mut r.sides[k]) }
+            _ => { let _ = read_answer(mut r.sides[k]) }
+        }
+    }
+    for k in 0..3 {
+        let ended = try r.sides[k].c.end()
+        let _ = post(mut r.sides[k], .None)
+        let _ = move ended
+    }
+    settle(mut r)
+    assert agree(r)
+    for s in r.sides {
+        assert !told(s).contains("LOST")
+        check_places(s.c.project)
+    }
+    check_places(r.log.project)
+    let text = save(r.log.project)
+    assert save(open(text)?) == text
+}
+
+priv const OWN_CLIP: [str; 3] = ["c-video", "c-sound", "c-caption"]
+priv const OWN_TRACK: [str; 3] = ["t-main", "t-audio", "t-text"]
+
+/// An edit to what only the writer `who` touches: its clip, its track, things it made.
+priv fn own_edit(mut t: std.Tape, who: u64) -> Edit {
+    let clip = OWN_CLIP[who]
+    let made = "w$who-c${t.pick(3)}"
+    let time = clock.MediaTime { ticks: t.pick(1_000_000).to_i64() }
+    match t.pick(12) {
+        0 => rename(clip, "n${t.pick(9)}"),
+        1 => Edit.set_clip("s-main", clip, .Start(time)),
+        2 => Edit.set_param("s-main", clip, any_param(mut t), if t.pick(3) == 0 { .None } else { .Some(.Number(t.pick(9).to_f64())) }),
+        3 => Edit.set_clip("s-main", clip, .Effect(.Insert { item: Effect { id: "w$who-e${t.pick(3)}", kind: "blur" }, before: .None })),
+        4 => Edit.set_clip("s-main", clip, .Effect(.Remove { id: "w$who-e${t.pick(3)}" })),
+        5 | 6 => Edit.insert_clip("s-main", OWN_TRACK[who], Clip { id: made.clone(), content: .Image("m"), start: time }, .Some(t.pick(4))),
+        7 => Edit.remove_clip("s-main", made),
+        8 => Edit.remove_clip("s-main", clip),
+        9 => Edit.set_clip("s-main", made, .Duration(time)),
+        10 => .In { scene: "s-main", edit: .InsertNote { note: Box.new(Note { time, id: .Some("w$who-n${t.pick(3)}") }), before: .None } },
+        _ => .In { scene: "s-main", edit: .RemoveNote { id: "w$who-n${t.pick(3)}" } },
+    }
+}
+
+test "three writers undo all they did in any order and the first file is back" (seed: u64, mut t: std.Tape) {
+    let first = samples.compact(samples.EVERYTHING)
+    let r = room(first, 3)?
+    for _ in 0..45 {
+        let k = t.pick(3)
+        match t.pick(10) {
+            0 | 1 | 2 | 3 => {
+                let edits: Vec<Edit> = [own_edit(mut t, k) for _ in 0..1 + t.pick(2)]
+                let _ = act(mut r.sides[k], "step", move edits, .Strict)
+            }
+            4 => { let _ = undo(mut r.sides[k], .Strict) }
+            5 => { let _ = redo(mut r.sides[k], .Strict) }
+            6 | 7 => { let _ = serve(mut r, k) }
+            _ => { let _ = read_step(mut r.sides[k]) }
+        }
+    }
+    // Each writer takes back all it did, while the others do the same and the mail goes on.
+    let left = true
+    let rounds: u64 = 0
+    while left {
+        left = false
+        rounds += 1
+        assert rounds < 400
+        let k = t.pick(3)
+        if r.sides[k].c.history.undo_count() > 0 { let _ = undo(mut r.sides[k], .Strict) }
+        match t.pick(4) {
+            0 => { let _ = serve(mut r, t.pick(3)) }
+            1 => { let _ = read_step(mut r.sides[t.pick(3)]) }
+            2 => settle(mut r),
+            _ => {}
+        }
+        for s in r.sides { if s.c.history.undo_count() > 0 { left = true } }
+        // Nobody stood in anybody's way: no undo was refused, here or by the log.
+        assert trouble(r) == ""
+    }
+    settle(mut r)
+    assert trouble(r) == ""
+    assert save(r.log.project) == first
+    assert agree(r)
+}
+
+/// What the writers were told about steps that didn't fit.
+priv fn trouble(r: Room) -> str {
+    let out = ""
+    for s in r.sides {
+        for line in s.told {
+            if line.starts_with("not done") { continue }
+            out.push("${s.c.writer()}: $line\n")
+        }
+    }
+    out
+}
+
+test "three steps on one field in every order of arrival" {
+    let orders: Vec<Vec<u64>> = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+    for order in orders {
+        let r = room(samples.EVERYTHING, 3)?
+        for k in 0..3 {
+            assert act(mut r.sides[k], "Rename", [rename("c-image", "w$k"), Edit.insert_clip("s-main", "t-main", image("new-$k"), .Some(1))], .Forced)
+        }
+        for k in order { let _ = serve(mut r, k) }
+        // The writers read their mail in turns of another order than the log took the steps in.
+        for k in order { let _ = read_step(mut r.sides[2 - k]) }
+        settle(mut r)
+        assert agree(r) && name_of(r.log.project, "c-image") == "w${order[2]}"
+        for s in r.sides { assert told(s) == "" }
+    }
+}

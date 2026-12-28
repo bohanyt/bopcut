@@ -78,20 +78,24 @@ priv fn write_animations(mut w: Writer, animations: Vec<Animation>) {
     w.out.push_byte('{')
     for a in animations {
         let _ = open_field(mut w, a.path)
-        match a.channels {
-            .One(channel) => write_channel(mut w, channel),
-            .Parts(parts) => {
-                w.out.push_byte('{')
-                for part in parts {
-                    let _ = open_field(mut w, part.name)
-                    write_channel(mut w, part.channel)
-                }
-                w.out.push_byte('}')
-            }
-            .Json(text) => w.out.push_str(text),
-        }
+        write_channels(mut w, a.channels)
     }
     w.out.push_byte('}')
+}
+
+priv fn write_channels(mut w: Writer, channels: Channels) {
+    match channels {
+        .One(channel) => write_channel(mut w, channel),
+        .Parts(parts) => {
+            w.out.push_byte('{')
+            for part in parts {
+                let _ = open_field(mut w, part.name)
+                write_channel(mut w, part.channel)
+            }
+            w.out.push_byte('}')
+        }
+        .Json(text) => w.out.push_str(text),
+    }
 }
 
 priv fn has_keys(n: std.json.DocNode) -> bool { if n.get("keys") is .Some(keys) { keys.is_array() } else { false } }

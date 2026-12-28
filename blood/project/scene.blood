@@ -67,6 +67,7 @@ priv fn read_scene(mut r: Reader, n: std.json.DocNode) -> Scene fails { Damage }
     }?
     check_ids(r, s)?
     remember_spots(mut s)
+    name_notes(mut s.notes)
     s
 }
 
