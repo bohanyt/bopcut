@@ -176,6 +176,7 @@
 .panel .channels button[aria-selected="true"]::before { opacity: 1; }
 .panel .graph { display: block; width: 100%; max-width: min(300px, 26vh); aspect-ratio: 1; margin: 4px auto 0; overflow: visible; border-radius: var(--radius); background: var(--field); color: var(--ink); touch-action: none; cursor: crosshair; }
 .panel .graph path { fill: none; vector-effect: non-scaling-stroke; }
+.panel .graph .tones { fill: currentColor; opacity: 0.16; }
 .panel .graph .grid { stroke: var(--line); stroke-width: 1px; }
 .panel .graph .line { stroke: currentColor; stroke-width: 1.5px; }
 .panel .graph.differ { color: var(--quiet) !important; }

@@ -6,6 +6,7 @@ import { onMade, openFilm, projectHost, report, send } from "./bridge.js";
 import { Reader, Room } from "./frame/read.js";
 import { withFrame } from "./frames.js";
 import { addressOf, media, SECOND } from "./media.js";
+import { colorsIn } from "./tones.js";
 import { givenBy, post, sharedSeat, takeIn } from "./projects.js";
 import { wavOf } from "./wav.js";
 import { say } from "./words.js";
@@ -16,7 +17,7 @@ const TRIES = 4;
 const RATE = 48000;
 
 /** What is worked out here. For anything else the server is asked. */
-const HERE = ["picture", "beats", "places", "path", "loud", "typing", "covered", "shake", "measured"];
+const HERE = ["picture", "beats", "places", "path", "loud", "typing", "covered", "shake", "colors", "measured"];
 
 /** Only one at a time: a second press while it listens would do the same again. */
 let working = false;
@@ -35,7 +36,7 @@ export function fillNeeds() {
 		setTimeout(async () => {
 			try {
 				await fill(got);
-				if (got.needs?.some((what) => what !== "picture")) note("");
+				if (got.needs?.some((what) => what !== "picture" && what !== "colors")) note("");
 			} catch (error) {
 				note(error.message);
 			}
@@ -77,6 +78,7 @@ async function fill(got) {
 		delete fields.asked;
 	}
 	if (needs.includes("picture")) fields.picture = await pictureOf(file, time);
+	if (needs.includes("colors")) fields.colors = await colorsIn(got);
 	if (needs.includes("beats")) {
 		note(say("Listening", "Mendengarkan"));
 		const found = await beatsOf(clips[0]);
