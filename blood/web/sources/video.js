@@ -9,6 +9,9 @@
 //
 // While it plays, the answer is the nearest frame that is decoded, and the decoder runs ahead. With `exact` the
 // answer is that frame or nothing, and `settled()` waits until every frame asked for is there: for an export.
+//
+// A large file may have a light copy, `address("light", name)`: the same frames at the same times, smaller. While the
+// picture moves that one shows, and where it stands still the file itself. With `exact` there is only the file.
 
 import { EncodedPacketSink, VideoSampleSink } from "mediabunny";
 import { openInput } from "./files.js";
@@ -29,6 +32,8 @@ const IDLE = 4000;
 const SPARE = 6;
 /** And no more than this many bytes of frames: of a picture of 3840 by 2160 one frame has 12 MB. */
 const SPARE_BYTES = 256 * 1024 * 1024;
+/** Nor than this many while the film stands still. */
+const REST_BYTES = 64 * 1024 * 1024;
 const bytesOf = ({ file }) => (AHEAD + WAITING + 2) * file.width * file.height * 1.5;
 /** So many files stay open that no clip shows now; the others are opened again when they come back. */
 const FILES = 6;
@@ -40,6 +45,13 @@ const EPS = 1e-6;
  * frames, WebM to whole milliseconds, and a frame of the timeline must not get the frame before for that.
  */
 const SOON = 0.001;
+
+/** A picture with more pixels than this is shown by its light copy while it moves. */
+const LARGE_PIXELS = 1920 * 1080;
+/** The key of what belongs to the light copy: of its file, and of a clip's decoder for it. */
+const lightOf = (key) => `${key}|light`;
+/** How far the picture a reader shows is from the one of a time; one that begins later is further than any before it. */
+const farFrom = (reader, t) => (!reader?.source.image ? Infinity : reader.shown > t + SOON ? 1e6 + reader.shown - t : t - reader.shown);
 
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -58,6 +70,8 @@ export class Videos {
 	#counts = new Map();
 	#waits = new Set();
 	#pass = 0;
+	/** "still", "jump" while the pointer is dragged along the timeline, or "play". Only light copies care. */
+	pace = "still";
 
 	/**
 	 * `address("media", name)` answers where a file is, `changed()` is called when a frame has arrived that the
@@ -95,7 +109,7 @@ export class Videos {
 				bytes += bytesOf(reader);
 			}
 		for (const [key, reader] of this.#readers)
-			if (isSpare(reader) && (spare > SPARE || bytes > SPARE_BYTES || now - reader.asked > IDLE)) {
+			if (isSpare(reader) && (spare > SPARE || bytes > (pictures ? SPARE_BYTES : REST_BYTES) || now - reader.asked > IDLE)) {
 				spare--;
 				bytes -= bytesOf(reader);
 				this.#let(reader);
@@ -111,7 +125,7 @@ export class Videos {
 		idle.sort((a, b) => b.pass - a.pass);
 		for (const file of idle.slice(FILES)) {
 			file.input?.dispose();
-			this.#files.delete(file.name);
+			this.#files.delete(file.key);
 		}
 	}
 
@@ -125,13 +139,90 @@ export class Videos {
 		const nth = this.#counts.get(clip) ?? 0;
 		this.#counts.set(clip, nth + 1);
 		const key = `${clip}|${media}|${nth}`;
+		const t = Math.max(0, ticks / SECOND);
+		const file = this.#file(media);
+		const light = this.#lightFor(file);
+		if (light) return this.#either(key, file, light, t);
+		const reader = this.#ask(key, file, t);
+		if (this.#exact) {
+			if (reader.exactFor === t) return reader.source.image ? reader.source : null;
+			this.#await(reader);
+			return null;
+		}
+		return reader.source.image ? reader.source : null;
+	}
+
+	/** Whether a light copy is in use: then the picture is another one when it comes to rest. */
+	get hasLight() {
+		return [...this.#files.values()].some((file) => file.isLight && file.state === "open");
+	}
+
+	/** The file has a light copy now, or none any more: it is asked for anew. */
+	light(media) {
+		const file = this.#files.get(media);
+		if (file) file.hasNoLight = false;
+		const light = this.#files.get(lightOf(media));
+		if (light) this.#dropLight(light);
+	}
+
+	/** The light copy of a file, when it is open: it is looked for once the file is known to be large. */
+	#lightFor(file) {
+		if (this.#exact || file.hasNoLight || (file.state !== "open" && file.state !== "plain") || file.width * file.height <= LARGE_PIXELS) return null;
+		file.pass = this.#pass;
+		const light = this.#file(file.name, true);
+		light.pass = this.#pass;
+		if (light.state !== "open") return null;
+		// An address that knows nothing of light copies answers the file itself.
+		if (light.width * light.height < file.width * file.height) return light;
+		file.hasNoLight = true;
+		this.#dropLight(light);
+		return null;
+	}
+
+	#dropLight(light) {
+		for (const [key, reader] of this.#readers)
+			if (reader.file === light) {
+				this.#let(reader);
+				this.#readers.delete(key);
+			}
+		light.input?.dispose();
+		if (this.#files.get(lightOf(light.name)) === light) this.#files.delete(lightOf(light.name));
+	}
+
+	/** The frame of a file with a light copy: of the one that is nearer to the time, and at rest of the file itself. */
+	#either(key, file, light, t) {
+		let own = this.#readers.get(key);
+		let small = this.#readers.get(lightOf(key));
+		if (this.pace === "still") {
+			own = this.#ask(key, file, t);
+			// Until it has its frame, the light copy goes on.
+			own.leans = !!small && own.exactFor !== t;
+			if (own.leans) this.#ask(lightOf(key), light, t);
+		} else if (this.pace === "jump" && own && holds(own, t)) this.#ask(key, file, t);
+		else {
+			small = this.#ask(lightOf(key), light, t);
+			if (this.pace === "play" && own) {
+				// It goes on until the copy has caught up, and then lets go: of a large picture it holds a lot.
+				if (small.exactFor !== t) this.#ask(key, file, t);
+				else {
+					this.#let(own);
+					this.#readers.delete(key);
+					own = null;
+				}
+			}
+		}
+		const source = (farFrom(own, t) <= farFrom(small, t) + 2 * SOON ? own : small)?.source;
+		return source?.image ? source : null;
+	}
+
+	/** The reader of `key`, brought to a time. */
+	#ask(key, file, t) {
 		let reader = this.#readers.get(key);
 		if (!reader) {
-			reader = newReader(this.#file(media));
+			reader = newReader(file);
 			this.#readers.set(key, reader);
 			this.stats.open++;
 		}
-		const t = Math.max(0, ticks / SECOND);
 		if (reader.last !== null) {
 			if (t < reader.last - EPS) reader.back = true;
 			else if (t > reader.last + EPS) reader.back = false;
@@ -144,17 +235,11 @@ export class Videos {
 		// In the order they were used last.
 		this.#readers.delete(key);
 		this.#readers.set(key, reader);
-		const file = reader.file;
 		file.pass = this.#pass;
 		if (file.state === "open") this.#serve(reader);
 		else if (file.state === "plain") this.#servePlain(reader);
 		else if (file.state === "broken") reader.exactFor = t;
-		if (this.#exact) {
-			if (reader.exactFor === t) return reader.source.image ? reader.source : null;
-			this.#await(reader);
-			return null;
-		}
-		return reader.source.image ? reader.source : null;
+		return reader;
 	}
 
 	/**
@@ -163,15 +248,18 @@ export class Videos {
 	 * for a clip that is on screen.
 	 */
 	warm(clip, media, ticks) {
-		const key = `${clip}|${media}|0`;
 		const t = Math.max(0, ticks / SECOND);
+		let file = this.#file(media);
+		let key = `${clip}|${media}|0`;
+		const light = this.pace === "play" ? this.#lightFor(file) : null;
+		if (light) [file, key] = [light, lightOf(key)];
 		let reader = this.#readers.get(key);
 		if (reader) {
 			if (reader.isWarm || reader.pass === this.#pass || (t >= reader.want && t < reader.want + JUMP / 2)) return;
 			reader.back = false;
 			reader.last = null;
 		} else {
-			reader = newReader(this.#file(media));
+			reader = newReader(file);
 			this.#readers.set(key, reader);
 			this.stats.open++;
 		}
@@ -196,8 +284,10 @@ export class Videos {
 				this.#let(reader);
 				this.#readers.delete(key);
 			}
-		this.#files.get(media)?.input?.dispose();
-		this.#files.delete(media);
+		for (const key of [media, lightOf(media)]) {
+			this.#files.get(key)?.input?.dispose();
+			this.#files.delete(key);
+		}
 	}
 
 	/** Whether a frame asked for with `exact` is still on its way. */
@@ -276,11 +366,12 @@ export class Videos {
 		}
 	}
 
-	#file(media) {
-		let file = this.#files.get(media);
+	#file(media, isLight = false) {
+		const key = isLight ? lightOf(media) : media;
+		let file = this.#files.get(key);
 		if (!file) {
-			file = { name: media, state: "opening", pass: this.#pass, input: null, track: null, address: null, first: 0, width: 0, height: 0, seconds: 0, turned: false, opened: null };
-			this.#files.set(media, file);
+			file = { name: media, key, isLight, hasNoLight: false, state: "opening", pass: this.#pass, input: null, track: null, address: null, first: 0, width: 0, height: 0, seconds: 0, turned: false, opened: null };
+			this.#files.set(key, file);
 			file.opened = this.#open(file).then(() => {
 				for (const reader of this.#readers.values())
 					if (reader.file === file) {
@@ -288,7 +379,7 @@ export class Videos {
 						else if (file.state === "plain") this.#servePlain(reader);
 						else this.#answered(reader);
 					}
-				if (this.#files.get(media) === file) this.#changed();
+				if (this.#files.get(key) === file) this.#changed();
 			});
 		}
 		return file;
@@ -296,14 +387,18 @@ export class Videos {
 
 	async #open(file) {
 		try {
-			file.address = await this.#address("media", file.name);
+			file.address = await this.#address(file.isLight ? "light" : "media", file.name);
 			// Closed or forgotten meanwhile: nothing is opened that nobody would close.
-			if (this.#files.get(file.name) !== file) throw Error("it is not asked for any more");
+			if (this.#files.get(file.key) !== file) throw Error("it is not asked for any more");
 			if (!file.address) throw Error("it has no address");
 			file.input = openInput(file.address, {
 				cache: CACHE,
 				changed: () => {
-					if (this.#files.get(file.name) !== file) return;
+					if (this.#files.get(file.key) !== file) return;
+					if (file.isLight) {
+						this.#dropLight(file);
+						return this.#changed();
+					}
 					this.forget(file.name);
 					this.#note(file.name, "This video changed while it was open. It was read again.");
 					this.#changed();
@@ -320,7 +415,7 @@ export class Videos {
 			const reads = !this.#without && typeof VideoDecoder === "function" && (await track.canDecode());
 			if (reads) await smallAsPlayed(track);
 			if (reads) file.state = "open";
-			else if (typeof document !== "undefined") {
+			else if (!file.isLight && typeof document !== "undefined") {
 				file.state = "plain";
 				this.#note(file.name, `This browser cannot read the frames of this video one by one${track.codec ? ` (${track.codec})` : ""}. Its own player shows it, so a picture can be a frame off.`);
 			} else throw Error(`this browser cannot decode it${track.codec ? ` (${track.codec})` : ""}`);
@@ -329,9 +424,17 @@ export class Videos {
 			file.input?.dispose();
 			file.input = null;
 			// Opened anew meanwhile, or closed: nobody waits for this one.
-			if (this.#files.get(file.name) !== file) return;
+			if (this.#files.get(file.key) !== file) return;
+			// Without its light copy a file shows as it always did.
+			if (file.isLight) return this.#noLight(file);
 			this.#note(file.name, `This video cannot be read: ${e?.message ?? e}.`);
 		}
+	}
+
+	#noLight(light) {
+		const file = this.#files.get(light.name);
+		if (file) file.hasNoLight = true;
+		this.#dropLight(light);
 	}
 
 	/** Brings the reader as close to the time it is asked for as what is decoded allows, and decodes on. */
@@ -417,7 +520,9 @@ export class Videos {
 	#arrived(reader) {
 		const before = reader.shown;
 		this.#serve(reader);
-		if (reader.shown !== before) this.#changed();
+		const isThere = reader.leans && reader.exactFor === reader.want;
+		if (isThere) reader.leans = false;
+		if (reader.shown !== before || isThere) this.#changed();
 	}
 
 	#stop(reader) {
@@ -523,6 +628,10 @@ export class Videos {
 	/** A decoder gave up: the last good frame stays until the next frame the file can be read from. */
 	#failed(reader, error) {
 		const { file, have } = reader;
+		if (file.isLight) {
+			this.#noLight(file);
+			return this.#changed();
+		}
 		const at = have.length ? have[have.length - 1].timestamp : reader.want;
 		this.#stop(reader);
 		reader.epoch++;
@@ -613,6 +722,11 @@ async function smallAsPlayed(track) {
 	settings.colorSpace = { primaries: "smpte170m", transfer: "smpte170m", matrix: "smpte170m", fullRange: false, ...settings.colorSpace };
 }
 
+/** Whether a reader has the frame of a time decoded, and knows that it is the one. */
+function holds({ have, ended }, t) {
+	return have.length > 0 && have[0].timestamp <= t + SOON && (ended || have[have.length - 1].timestamp > t + SOON);
+}
+
 function newReader(file) {
 	const reader = {
 		file,
@@ -641,6 +755,8 @@ function newReader(file) {
 		shown: null,
 		exactFor: null,
 		waiter: null,
+		/** The light copy shows in its place until its frame is there. */
+		leans: false,
 		badFrom: 0,
 		badUntil: null,
 		frame: null,

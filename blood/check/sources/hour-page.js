@@ -4,10 +4,17 @@
 import { held } from "./counts.js";
 import { Room } from "../../web/frame/read.js";
 import { openFilm, Show } from "../../web/sources/show.js";
-import { address, BARS, limited, TICKS } from "./readers.js";
+import { address as fileAt, BARS, limited, TICKS } from "./readers.js";
 
 const report = { ready: false };
 window.check = report;
+/** Which files have a light copy, and how often one was asked for. */
+const light = { files: new Map(), asked: 0 };
+const address = (kind, name) => {
+	if (kind !== "light") return fileAt(kind, name);
+	light.asked++;
+	return light.files.has(name) ? fileAt("media", light.files.get(name)) : null;
+};
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 let wasm = null;
@@ -43,8 +50,11 @@ async function seen() {
 	const [red, blue] = format.startsWith("bgra") ? [2, 0] : [0, 2];
 	let green = 0;
 	for (let y = Math.floor(height * 0.75); y < height; y++) for (let x = 0; x < width; x++) if (data[y * row + x * 4 + 1] > 150 && data[y * row + x * 4 + red] < 110 && data[y * row + x * 4 + blue] < 110) green++;
+	// Light copies are made with a red mark in the lower left corner.
+	const corner = Math.floor(height * 0.95) * row + Math.floor(width * 0.02) * 4;
+	const isLight = data[corner + red] > 150 && data[corner + 1] < 110 && data[corner + blue] < 110;
 	buffer.destroy();
-	return { n, green };
+	return { n, green, isLight };
 }
 
 let show = null;
@@ -157,6 +167,86 @@ report.write = ({ from, to }) =>
 		})(),
 		400,
 	);
+
+/** Another file has a light copy now, or none of them has. */
+report.light = (files) => {
+	light.files = new Map(files);
+	for (const [name] of files) show?.light(name);
+};
+/** Goes to a second and stays: what the pictures showed until it was the file itself, and how long that took. */
+report.calm = ({ seconds, n }) =>
+	limited(
+		(async () => {
+			const began = performance.now();
+			const looks = [];
+			listen = ({ kind }) => {
+				const ms = performance.now() - began;
+				if (kind === "picture") looks.push(seen().then((one) => ({ ms, right: one.n === n, isLight: one.isLight })));
+			};
+			show.at(seconds);
+			for (let still = 0, many = 0; still < 1200 && performance.now() - began < 15000; still += 50) {
+				await pause(50);
+				if (looks.length !== many) [many, still] = [looks.length, 0];
+			}
+			listen = () => {};
+			const all = await Promise.all(looks);
+			return { small: all.find((one) => one.right && one.isLight)?.ms ?? null, own: all.find((one) => one.right && !one.isLight)?.ms ?? null, last: all.at(-1) ?? null };
+		})(),
+	);
+/** Drags along the timeline, to another second every 40 ms: what the memory holds at most, and what the pictures were. */
+report.drag = ({ places }) =>
+	limited(
+		(async () => {
+			const looks = [];
+			listen = ({ kind }) => kind === "picture" && looks.push(seen());
+			let [frameMB, decoders] = [0, 0];
+			for (const seconds of places) {
+				show.at(seconds);
+				await pause(40);
+				const now = held();
+				[frameMB, decoders] = [Math.max(frameMB, now.frameMB), Math.max(decoders, now.decoders)];
+			}
+			listen = () => {};
+			const all = await Promise.all(looks);
+			return { frameMB, decoders, pictures: new Set(all.map((one) => one.n)).size, light: all.filter((one) => one.isLight).length, all: all.length };
+		})(),
+	);
+/** Plays, and looks at every fifth picture: which ones were of the light copy. */
+report.playLight = ({ from, seconds }) =>
+	limited(
+		(async () => {
+			const looks = [];
+			let count = 0;
+			let [frameMB, decoders] = [0, 0];
+			await show.play(from);
+			listen = ({ kind }) => {
+				if (kind !== "picture") return;
+				if (count++ % 5 === 0) looks.push(seen());
+				const now = held();
+				[frameMB, decoders] = [Math.max(frameMB, now.frameMB), Math.max(decoders, now.decoders)];
+			};
+			await pause(seconds * 1000);
+			const at = show.stop();
+			listen = () => {};
+			const all = await Promise.all(looks);
+			return { pictures: count / seconds, looks: all.map((one) => one.isLight), frameMB, decoders, at };
+		})(),
+	);
+/** What an exact picture shows, and whether a light copy was asked for on the way. */
+report.exact = ({ seconds }) =>
+	limited(
+		(async () => {
+			const before = light.asked;
+			const picture = await show.still({ seconds, width: 640, height: 360 });
+			const pen = new OffscreenCanvas(640, 360).getContext("2d");
+			pen.drawImage(picture, 0, 0);
+			const [red, green] = pen.getImageData(12, 342, 1, 1).data;
+			await show.export({ from: seconds, to: seconds + 0.2, width: 640, height: 360 });
+			return { isLight: red > 150 && green < 110, asked: light.asked - before };
+		})(),
+	);
+
+report.notes = () => show.notes;
 
 report.end = async () => {
 	show.close();

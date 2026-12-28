@@ -26,6 +26,8 @@ const SOON = 0.8;
 const LOOK = 0.1;
 /** So many milliseconds after its last picture a film that stands still lets go of what that does not need. */
 const REST = 1000;
+/** Milliseconds after a jump until the picture counts as standing still: a light copy gives way to the file then. */
+const CALM = 200;
 
 /** The room of a film that was filled last: another one has to ask for a copy of its own. */
 const lastRoom = new WeakMap();
@@ -195,6 +197,7 @@ export class Show {
 	#lookedTo = -1;
 	#wants = 0;
 	#rests = 0;
+	#calms = 0;
 	#stale = true;
 	#noted = 0;
 	#isClosed = false;
@@ -329,7 +332,20 @@ export class Show {
 	at(seconds) {
 		this.#seconds = momentOf(seconds);
 		if (this.#playing) this.play(this.#seconds).catch(() => {});
-		else this.#draw();
+		else {
+			this.#pace("jump");
+			this.#draw();
+		}
+	}
+
+	/** How the picture moves, for the light copies of large videos: after a jump it is at rest once no other one follows. */
+	#pace(name) {
+		clearTimeout(this.#calms);
+		const { videos } = this.#sources;
+		videos.pace = name;
+		if (this.#isClosed) return;
+		if (name === "jump") this.#calms = setTimeout(() => this.#pace("still"), CALM);
+		else if (name === "still" && videos.hasLight) this.#again();
 	}
 
 	/** Plays from a second on, else from where it stands. Resolves when the sound starts. */
@@ -339,6 +355,7 @@ export class Show {
 		this.#playing = run;
 		this.#seconds = momentOf(seconds);
 		this.#lookAnew();
+		this.#pace("play");
 		this.#quality.begin();
 		this.#draw(this.#fit());
 		this.#look(this.#seconds);
@@ -370,6 +387,7 @@ export class Show {
 	/** Stops at once, and answers the second it stopped at. */
 	stop() {
 		if (this.#playing) this.#seconds = this.time;
+		if (this.#playing) this.#pace("still");
 		this.#playing = 0;
 		this.#mix.stop();
 		// What was drawn smaller to keep up is drawn whole now.
@@ -391,6 +409,12 @@ export class Show {
 		this.#player.forgetLut(name);
 		this.#mix.forget(name);
 		this.changed();
+	}
+
+	/** The server made a light copy of a video, or took it away: see "Light copies" in README.md. */
+	light(name) {
+		this.#sources.videos.light(name);
+		this.#again();
 	}
 
 	/** How large these texts stand in the picture that is shown now: see README.md. */
@@ -505,6 +529,7 @@ export class Show {
 		this.#isClosed = true;
 		this.stop();
 		cancelAnimationFrame(this.#wants);
+		clearTimeout(this.#calms);
 		clearTimeout(this.#rests);
 		this.#mix.close();
 		this.#sounds.close();
