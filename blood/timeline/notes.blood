@@ -19,9 +19,23 @@ pub fn remove_note(s: project.Scene, note: str) -> Vec<project.Edit> fails { Ref
     e.edits
 }
 
-/// Moves a note to a frame, not before 0. Its span comes along.
+/// Puts this note at its frame, or takes away the notes that are there. One that waits for an answer stays.
+pub fn toggle_note(s: project.Scene, how: How, mut ids: Ids, move note: project.Note) -> Vec<project.Edit> {
+    note.time = on_frame(how, note.time).max(tempo.Time.ZERO)
+    if !s.notes.any({ n => on_frame(how, n.time) == note.time }) { return add_note(s, mut ids, move note) }
+    let e = emit_for(s)
+    for n in s.notes { if on_frame(how, n.time) == note.time && !waits(n) { emit_note_gone(mut e, n.key) } }
+    e.edits
+}
+
+/// It asks the person about an agent's edit, or tells the agent to take that back.
+priv fn waits(n: project.Note) -> bool { !n.resolved && (n.review == .Some("open") || n.review == .Some("rejected")) }
+
+/// Moves a note to a frame, not before 0. Its span comes along. It stays when another note is there already.
 pub fn move_note(s: project.Scene, how: How, note: str, time: tempo.Time) -> Vec<project.Edit> fails { Refusal } {
-    change_note(s, note) { mut n => n.time = on_frame(how, time).max(tempo.Time.ZERO) }?
+    let to = on_frame(how, time).max(tempo.Time.ZERO)
+    let taken = s.notes.any({ n => n.key != note && n.time == to })
+    change_note(s, note) { mut n => if !taken { n.time = to } }?
 }
 
 /// Writes the text of a note. Without one it is a plain bookmark.

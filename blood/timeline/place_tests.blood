@@ -79,11 +79,12 @@ test "clips of several tracks keep their distance in tracks" {
     assert look(new) == "text t:\ntext n1: v 1-2\ntext n2: w 1-2\nmain m: a 0-2"
 }
 
-test "the main track starts at 0 after every move" {
+test "the clip that starts the main track goes to 0" {
     let s = scene_of("text t: w 1-2\nmain m: a 0-2, b 2-5")
     assert look(after(s, move_clips(s, steady(), mut fresh(), ["a", "w"], sec(0.0).add(sec(-1.0)), .None)?)?) == look(s)
     // The others move up when the first clip leaves, and one that comes first goes to 0 with its group.
     assert look(after(s, move_clips(s, steady(), mut fresh(), ["a"], sec(6.0), .None)?)?) == "text t: w 1-2\nmain m: b 0-3, a 6-8"
+    assert move_clips(s, steady(), mut fresh(), ["a"], sec(1.0), .None)?.is_empty() && first_on_main(s) == .Some("a")
     let both = after(s, move_clips(s, steady(), mut fresh(), ["a", "b", "w"], sec(4.0), .None)?)?
     assert look(both) == look(s)
 }
@@ -126,4 +127,86 @@ test "clips that overlap in the file can be edited, but never overlap longer" {
     let q = project_of(s.clone())
     let _ = q.apply_all(split(s, steady(), mut fresh(), ["a"], sec(2.5), .Both)?)?
     assert look(q.scenes[0]) == "main m: a 0-2.5, b 2-5, n1 2.5-3 +2.5"
+}
+
+test "the first video leaves the main track empty when another track has videos, or it is locked" {
+    let s = scene_of("video v: over 0-2\nmain m:")
+    assert look(after(s, add(s, steady(), mut fresh(), new_clip(.Video("m"), 3.0, 5.0), .Auto)?)?) == "video v: over 0-2, n1 3-5\nmain m:"
+    let locked = scene_of("text t: w 0-2\nmain m!:")
+    assert look(after(locked, add(locked, steady(), mut fresh(), new_clip(.Video("m"), 3.0, 5.0), .Auto)?)?) == "video n2: n1 3-5\ntext t: w 0-2\nmain m:"
+}
+
+test "a clip put after the end of the main track goes to its end while that closes gaps" {
+    let s = scene_of("main m: a 0-2, b 5-6")
+    let late = new_clip(.Video("m"), 40.0, 41.0)
+    assert look(after(s, add(s, closing(.Main), mut fresh(), late.clone(), .On("m"))?)?) == "main m: a 0-2, b 5-6, n1 6-7"
+    // Not in a gap that is there, nor while it leaves gaps.
+    assert look(after(s, add(s, closing(.Main), mut fresh(), new_clip(.Video("m"), 3.0, 4.0), .On("m"))?)?) == "main m: a 0-2, n1 3-4, b 5-6"
+    assert look(after(s, add(s, How { by: .Agent, ..closing(.Main) }, mut fresh(), late.clone(), .On("m"))?)?) == "main m: a 0-2, b 5-6, n1 6-7"
+    assert look(after(s, add(s, steady(), mut fresh(), late, .On("m"))?)?) == "main m: a 0-2, b 5-6, n1 40-41"
+}
+
+test "several files go in one after another, pictures after the end and sound at the playhead" {
+    let s = scene_of("main m: a 0-8\naudio x: s 0-4")
+    let files: Vec<project.Clip> = [new_clip(.Video("m"), 0.0, 10.0), new_clip(.Sound("m"), 0.0, 4.0), new_clip(.Image("m"), 0.0, 5.0), new_clip(.Sound("m"), 0.0, 2.0)]
+    assert look(after(s, add_all(s, steady(), mut fresh(), files, sec(3.0))?)?) == "main m: a 0-8, n1 8-18, n3 18-23\naudio n5: n2 3-7, n4 7-9\naudio x: s 0-4"
+    s.tracks.main.locked = true
+    assert look(after(s, add_all(s, steady(), mut fresh(), files, sec(4.0))?)?) == "main m: a 0-8\naudio x: s 0-4, n2 4-8, n4 8-10"
+    assert (try add_all(s, steady(), mut fresh(), [files[0].clone()], sec(3.0))) is .Err(.TrackLocked)
+}
+
+test "a nudge goes from frame to frame" {
+    let how = How { fps: tempo.Rate.AT_29_97 }
+    let frame = how.frame()
+    let s = scene_of("text t: w 2-5\nmain m: a 0-2, b 3-4\naudio x: s 1.5-3")
+    // 2 s is between the frames 59 and 60, so one on is 61.
+    let on = after(s, nudge(s, how, mut fresh(), ["w", "s"], 1)?)?
+    assert on.tracks.overlay[0].clips[0].start == frame.times(61) && on.tracks.audio[0].clips[0].start.sub(sec(1.5)) == frame.times(61).sub(sec(2.0))
+    assert after(on, nudge(on, how, mut fresh(), ["w"], 5)?)?.tracks.overlay[0].clips[0].start == frame.times(66)
+    assert after(on, nudge(on, how, mut fresh(), ["w"], -1)?)?.tracks.overlay[0].clips[0].start == frame.times(60)
+    // The first clip of the main track, and a clip at 0, have nowhere to go.
+    assert nudge(s, how, mut fresh(), ["a"], 1)?.is_empty() && nudge(s, how, mut fresh(), ["a"], -5)?.is_empty()
+}
+
+test "a nudge stops at another clip, and all of the clips go or none" {
+    let s = scene_of("text t: w 1-2, v 2-3, z! 5-6\nmain m: a 0-2")
+    assert (try nudge(s, steady(), mut fresh(), ["w"], 1)) is .Err(.NoRoom)
+    assert (try nudge(s, steady(), mut fresh(), ["v", "z"], 1)) is .Err(.Locked)
+    assert look(after(s, nudge(s, steady(), mut fresh(), ["w", "v"], 15)?)?) == "text t: w 1.5-2.5, v 2.5-3.5, z 5-6\nmain m: a 0-2"
+}
+
+test "with ripple on all tracks, what follows a clip that goes earlier goes along as far as it can" {
+    let how = closing(.All)
+    let one = scene_of("main m: lead 0-1, go 5-7, next 7-9")
+    assert look(after(one, move_clips(one, how, mut fresh(), ["go"], sec(-4.0), .None)?)?) == "main m: lead 0-1, go 1-3, next 3-5"
+    let two = scene_of("main m: lead 0-1, still 3-5, go 5-7, next 7-9")
+    assert look(after(two, move_clips(two, how, mut fresh(), ["go"], sec(-4.0), .None)?)?) == "main m: lead 0-1, go 1-3, still 3-5, next 5-7"
+    let three = scene_of("main m: lead 0-1, still 4-5, go 5-7, next 7-9")
+    assert look(after(three, move_clips(three, how, mut fresh(), ["go"], sec(-4.0), .None)?)?) == "main m: lead 0-1, go 1-3, still 3-4, next 4-6"
+    let both = scene_of("main m: lead 0-1, first 5-6, second 8-9, next 9-11")
+    assert look(after(both, move_clips(both, how, mut fresh(), ["first", "second"], sec(-4.0), .None)?)?) == "main m: lead 0-1, first 1-2, second 4-5, next 5-7"
+    assert look(after(both, move_clips(both, steady(), mut fresh(), ["first", "second"], sec(-4.0), .None)?)?) == "main m: lead 0-1, first 1-2, second 4-5, next 9-11"
+}
+
+test "the main track closes up when a clip is moved off it" {
+    let s = scene_of("text t: c 5-6\nmain m: a 0-2, b 2-5, d 5-6")
+    s.tracks.overlay[0].clips[0].links.caption_of = .Some("d")
+    let up = move_clips(s, closing(.Main), mut fresh(), ["b"], sec(0.0), .Some(.New(.First)))?
+    assert look(after(s, move up)?) == "video n1: b 2-5\ntext t: c 2-3\nmain m: a 0-2, d 2-3"
+    let open = move_clips(s, steady(), mut fresh(), ["b"], sec(0.0), .Some(.New(.First)))?
+    assert look(after(s, move open)?) == "video n1: b 2-5\ntext t: c 5-6\nmain m: a 0-2, d 5-6"
+}
+
+test "clips from another track start an empty main track, with the same time between them" {
+    let s = scene_of("video v: p 1-2, q 2.5-3.5\nmain m:")
+    assert look(after(s, move_clips(s, steady(), mut fresh(), ["q", "p"], sec(1.5), .Some(.On("m")))?)?) == "main m: p 0-1, q 1.5-2.5"
+}
+
+test "a selection that overlaps already moves as one, but not onto a clip that stays" {
+    let s = scene_of("text t: c 0.5-1.5, d 1.25-2.5\nmain m: a 0.5-3, b 3-6\naudio x: s 0.5-1, r 0.75-1.5")
+    let p = project_of(s.clone())
+    let _ = p.apply_all(move_clips(s, steady(), mut fresh(), ["s", "c", "d", "a", "b", "r"], sec(-0.25), .None)?)?
+    // The first clip of the main track goes to 0, and the others keep their distance.
+    assert look(p.scenes[0]) == "text t: c 0-1, d 0.75-2\nmain m: a 0-2.5, b 2.5-5.5\naudio x: s 0-0.5, r 0.25-1"
+    assert (try move_clips(s, steady(), mut fresh(), ["s"], sec(0.25), .None)) is .Err(.NoRoom)
 }

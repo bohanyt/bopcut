@@ -41,3 +41,10 @@ test "words pull only from near, and not when they are guessed or hidden" {
     s.tracks.overlay[0].hidden = true
     assert snap_points(s, steady(), SnapTo { clips: false }).is_empty()
 }
+
+test "an end that is trimmed sticks to the words of its own clip" {
+    let s = spoken()
+    assert say(snap_points(s, steady(), SnapTo { clips: false, moving: ["a"], trims: true })) == "Word 1, Word 2, Word 3, Word 4"
+    // But not to those of a caption that is trimmed itself.
+    assert snap_points(s, steady(), SnapTo { clips: false, moving: ["c"], trims: true }).is_empty()
+}
