@@ -129,8 +129,8 @@ test "a clip plays its own file backwards with its sound, a still of it does not
     assert back_of(a) == .Some(sec(20.0)) && back_of(out.tracks.audio[0].clips[0]) == .Some(sec(20.0))
     assert file_time(a, sec(0.0)) == sec(5.0) && file_time(a, sec(3.0)) == sec(2.0) && shown_time(a, sec(2.0)) == sec(3.0)
     // What a part of the file is asked for, and what is said of one, has its earlier moment first in both directions.
-    assert file_part(a) == (sec(1.0), sec(5.0)) && file_part(s.tracks.main.clips[0]) == (sec(5.0), sec(9.0))
-    assert shown_part(a, sec(1.0), sec(3.0)) == (sec(2.0), sec(4.0)) && shown_part(s.tracks.main.clips[0], sec(6.0), sec(7.0)) == (sec(1.0), sec(2.0))
+    assert file_part(a) == (sec(1.0), sec(5.0)) && file_part(s.tracks.main.clips[0]) == (sec(1.0), sec(5.0))
+    assert shown_part(a, sec(1.0), sec(3.0)) == (sec(2.0), sec(4.0)) && shown_part(s.tracks.main.clips[0], sec(3.0), sec(4.0)) == (sec(2.0), sec(3.0))
     let other = a.clone()
     other.params.set("place.made", .Text("steady"))
     other.params.set("opacity", .Number(0.5))
