@@ -12,7 +12,7 @@ priv const AFTER_HIT: f64 = 0.25
 /// Hits land on a picture of 30 a second.
 priv const BEAT_RATE: f64 = 30.0
 
-/// The clips a hit brings along have this setting: the next acting takes them away.
+/// The clips a hit brings along have this setting: the next acting takes them away (carried.blood).
 priv const HIT_MARK: str = "model.hit"
 
 priv fn read_hit(ask: std.json.DocNode, p: project.Project, s: project.Scene, one: std.json.DocNode, who: str, i: u64) -> Hit fails { animation.Stop } {
@@ -105,13 +105,8 @@ priv fn host_name(p: project.Project, scene: str) -> str {
     scene.clone()
 }
 
-/// The words and sounds of the hits, in place of those of the last acting.
-priv fn hit_clips(ask: std.json.DocNode, p: project.Project, s: project.Scene, hits: Vec<Hit>) -> Vec<project.Edit> fails { animation.Stop } {
-    let edits: Vec<project.Edit> = []
-    let gone: Vec<str> = []
-    for at in s.clips_where({ c => c.params.get_view(HIT_MARK).is_some() }) { if s.clip_at(at) is .Some(c) { gone.push(c.id.clone()) } }
-    animation.need_unlocked(s, gone)?
-    for id in gone { edits.push(.In { scene: s.id.clone(), edit: .RemoveClip { id: id.clone(), and_track: true } }) }
+/// The words and sounds of the hits.
+priv fn hit_clips(ask: std.json.DocNode, p: project.Project, s: project.Scene, hits: Vec<Hit>) -> Vec<project.Clip> fails { animation.Stop } {
     let made: Vec<project.Clip> = []
     let name = host_name(p, s.id)
     let end = long_of(s)
@@ -149,18 +144,7 @@ priv fn hit_clips(ask: std.json.DocNode, p: project.Project, s: project.Scene, h
             made.push(move c)
         }
     }
-    if made.is_empty() { return edits }
-    let work = p.clone()
-    let _ = work.apply_all(copied(edits)) catch { _why => fail animation.stop("The clips of the last hits can't be changed now.") }
-    let how = animation.how_of(ask, p)?
-    for c in made {
-        let now = work.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
-        let ids = timeline.Ids.new("${c.id}-track-")
-        let more = timeline.add(now, how, mut ids, c.clone(), .Auto) catch { why => fail animation.stopped(why, s) }
-        edits.append_move(copied(more))
-        let _ = work.apply_all(move more) catch { _why => fail animation.stop("The clips of this hit can't be put in now.") }
-    }
-    edits
+    made
 }
 
 priv fn signs_in(word: str) -> u64 {

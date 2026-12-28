@@ -86,7 +86,8 @@ test "who only speaks acts too, on the words that are heard, and what the engine
     let words = project.Caption { words: [project.Word { text: "But", start: 0.5, end: 0.7 }, project.Word { text: "why?", start: 0.8, end: 1.25 }] }
     let cue = project.Clip { id: "cue", content: .Text(.Some(words)), start: seconds(1.0), duration: seconds(2.0) }
     let lane = project.Track { id: "t-cue", kind: .Text, name: "Captions", clips: [cue] }
-    let _ = try c.run("Captions", [.In { scene: "stage", edit: .InsertTrack { track: Box.new(move lane), to: project.TrackSpot { layer: .Overlay } } }], .Strict)
+    let inside = c.project.scenes[1].id.clone()
+    let _ = try c.run("Captions", [.In { scene: inside, edit: .InsertTrack { track: Box.new(move lane), to: project.TrackSpot { layer: .Overlay } } }], .Strict)
     let needs = send(mut c, "act", line)
     assert clip(c, "cue").id == "cue"
     assert needs.contains(r#""people":["ann","ben"]"#)
@@ -96,4 +97,29 @@ test "who only speaks acts too, on the words that are heard, and what the engine
     let done = send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"nod","when":1}],"lines":[{"who":"ben","text":"but why"}],"acted":{"ben":{"part.Head.rotationX":[[1.5,0],[1.6,8]]}},"notes":["ben has no mouth"]}"#)
     assert done.contains(r#""notes":["ben has no mouth"]"#) && done.contains("\"keyframes\":2")
     assert send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"nod"}],"lines":[{"who":"bob","text":"hi"}]}"#).starts_with("lines[0]: there is no \"bob\" in this scene.")
+}
+
+test "a thing in a hand is a clip of the scene until the next acting" {
+    let c = two_of_them()
+    let line = r#"{"scene":"stage","actions":[{"who":"ann","do":"take-out","at":"Receipt","when":1}],"things":[{"name":"Receipt","model":"m7"}],"acted":{"ann":{"part.ArmR.rotationX":[[1,0],[1.2,-60]]}},"carried":[{"name":"Receipt","media":"m7","start":1.2,"seconds":2.8,"params":{"modelPlacement":"file","transform.scaleX":0.4,"transform.castShadow":true},"acted":{"transform.positionX":[[0,12],[0.4,30]]}},{"name":"Cup","media":"m8","start":4,"seconds":9}]}"#
+    assert send(mut c, "act", line).starts_with("ok ")
+    let paper = clip(c, "Receipt")
+    assert paper.id == "stage-carried-1" && paper.start == seconds(1.2) && paper.duration == seconds(2.8) && paper.content is .Image(_)
+    assert paper.params.number("transform.scaleX") == .Some(0.4) && paper.params.text("modelPlacement") == .Some("file")
+    assert keys(c, "Receipt", "transform.positionX") == "0=12 0.4=30"
+    // It ends with the scene.
+    assert clip(c, "Cup").duration == seconds(1.0)
+    // Asked again, the engine gets the name and not the clip that goes.
+    let again = send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"take-out","at":"Receipt","when":1}],"things":[{"name":"Receipt","model":"m7"}]}"#)
+    assert again.contains(r#""at":"Receipt""#)
+    let _ = send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"nod","when":1}],"acted":{"ann":{"part.Head.rotationX":[[1,0],[1.2,16]]}}}"#)
+    assert clip(c, "Receipt").id == "" && clip(c, "Cup").id == ""
+}
+
+test "what is carried says which part of it can't be" {
+    let c = two_of_them()
+    let start = r#"{"scene":"stage","actions":[{"who":"ann","do":"nod","when":1}],"acted":{"ann":{"part.Head.rotationX":[[1,0],[1.2,16]]}},"carried":["#
+    assert send(mut c, "act", "${start}{\"name\":\"Cup\",\"media\":\"m8\",\"start\":1}]}").starts_with("carried[0]: \"carried\" is what is in the hands")
+    assert send(mut c, "act", "${start}{\"name\":\"Cup\",\"media\":\"m8\",\"start\":1,\"seconds\":1,\"params\":{\"wheels\":4}}]}") == "carried[0]: a model has no setting \"wheels\"."
+    assert send(mut c, "act", "${start}{\"name\":\"Cup\",\"media\":\"m8\",\"start\":1,\"seconds\":1,\"params\":{\"transform.scaleX\":\"big\"}}]}") == "carried[0]: \"transform.scaleX\" can't be \"big\"."
 }

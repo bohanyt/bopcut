@@ -18,7 +18,7 @@ priv const ACTED: str = ":act"
 priv struct Script { actions: Vec<str>, people: Vec<str>, hits: Vec<Hit> }
 
 priv fn act(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
-    check_names(ask, "actions lines things moves alive characters acted notes")?
+    check_names(ask, "actions lines things moves alive characters acted carried notes")?
     let all = ask.get("actions") ?? fail animation.stop(ACT_FORM)
     if !all.is_array() || all.len() == 0 { fail animation.stop(ACT_FORM) }
     let scene = act_scene(ask, p, all)?
@@ -97,6 +97,8 @@ priv fn read_script(ask: std.json.DocNode, p: project.Project, s: project.Scene,
             } else if key == "at" {
                 let name = at.value.as_str() ?? fail animation.stop("${where_it_is}: \"at\" is a name: a person, a thing, one of its parts as \"Machine.Slot\", or \"camera\".")
                 let words = std.text.split(name, ".")
+                // What the last acting brought along goes, and comes back under its name.
+                if named_in(s, name) is .Some(old) { if s.clip(old) is .Some(c) { if is_brought(c) { row.push("\"at\":${feature.quoted(name)}"); continue } } }
                 if named_in(s, name) is .Some(other) { row.push("\"at\":${feature.quoted(other)}") } else if words.len() == 2 && named_in(s, words[0]).is_some() {
                     row.push("\"at\":${feature.quoted("${named_in(s, words[0]) ?? ""}.${words[1]}")}")
                 } else { row.push("\"at\":${feature.quoted(name)}") }
@@ -144,7 +146,9 @@ priv fn acted_step(ask: std.json.DocNode, p: project.Project, s: project.Scene, 
         animation.add_changes(mut edits, s.id, old, new)
     }
     if count == 0 { fail animation.stop(ACTED_FORM) }
-    edits.append_move(hit_clips(ask, p, s, script.hits)?)
+    let brought = hit_clips(ask, p, s, script.hits)?
+    brought.append_move(carried_clips(ask, p, s)?)
+    edits.append_move(bring(ask, p, s, brought)?)
     // The script stays with the scene, so that it can be read and sent again with a change.
     let kept: Vec<str> = []
     let fields = ask.fields()
@@ -207,15 +211,7 @@ priv fn put_acted(mut c: project.Clip, key: str, all: std.json.DocNode) -> u64 f
         if !(seconds >= 0.0 && seconds < 1000000.0) { fail animation.stop(ACTED_FORM) }
         let time = tempo.Time.seconds(seconds).min(c.duration)
         if keys.any({ k => k.time == time }) { continue }
-        let value: Option<project.Value> = .None
-        if one.at(1) is .Some(x) {
-            match set.rest {
-                .Number(_) => if x.as_f64() is .Some(n) { if n.is_finite() { value = .Some(.Number(n)) } },
-                .Flag(_) => if x.as_bool() is .Some(on) { value = .Some(.Flag(on)) },
-                .Text(_) => if x.as_str() is .Some(text) { value = .Some(.Text(text.clone())) },
-                .Json(_) => {}
-            }
-        }
+        let value: Option<project.Value> = if one.at(1) is .Some(x) { worn_value(set, x) } else { .None }
         let worn = value ?? fail animation.stop(ACTED_FORM)
         let how = ""
         if one.at(2) is .Some(x) { how = x.as_str() ?? "" }
