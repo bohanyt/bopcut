@@ -58,7 +58,7 @@ test "a look goes to all captions, or to one alone" {
     assert wrote(mut c, "cap-2", "color", "#00ff00").starts_with("ok") && setting(c.project, "cap-2", "color") == "\"#00ff00\"" && setting(c.project, "cap-1", "color") == "\"#ff8800\""
     assert wrote(mut c, "cap-1", "font", "Anton").starts_with("ok") && setting(c.project, "cap-3", "fontFamily") == "\"Anton\"" && setting(c.project, "cap-2", "fontFamily") == "\"Montserrat\""
     // A person set it: an agent leaves it alone.
-    assert send(mut c, "style", r#"{"clip":"cap-1","color":"#ffffff"}"#).starts_with("A person set ")
+    assert send(mut c, "style", r##"{"clip":"cap-1","color":"#ffffff"}"##).starts_with("A person set ")
 }
 
 test "a style, its place and its words are a press each" {

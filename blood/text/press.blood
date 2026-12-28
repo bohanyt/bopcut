@@ -169,10 +169,10 @@ priv fn again(p: project.Project, name: str, v: feature.Values) -> feature.Reply
     let all = v.clone()
     all.flag("person", true)
     let doc = std.json.Doc.parse(all.done()) catch { _bad => return .Unknown }
-    answer(name, doc.root(), "", p) catch { why =>
+    answer(name, doc.root(), "", p) catch { why => {
         if why.why == SAME { return feature.says(feature.Values.new()) }
-        fail why
-    }
+        fail stop(why.why)
+    } }
 }
 
 /// The step of a press, whose settings are a person's from now on.
@@ -251,10 +251,10 @@ priv fn caption_all(ask: std.json.DocNode, p: project.Project, s: project.Scene,
     let copy = project.Client.alone(p.clone())
     for line in calls {
         let doc = std.json.Doc.parse(line) catch { _bad => continue }
-        let reply = make_captions(doc.root(), "", copy.project) catch { why =>
-            last = .Some(why.why)
+        let reply = make_captions(doc.root(), "", copy.project) catch { why => {
+            last = .Some(why.why.clone())
             continue
-        }
+        } }
         let .Does { edits: own, .. } = reply else { continue }
         edits.append_cloned(own)
         if calls.len() > 1 { let _ = copy.run("Make captions", own.clone(), .Strict) catch { _refused => fail stop(none) } }

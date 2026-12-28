@@ -5,21 +5,32 @@ priv struct Fact { id: str, name: str, is_missing: bool, is_light: bool, width: 
 
 priv const MEDIA_FORM: str = "\"media\" is a list of what is known of the files: {\"media\":[{\"id\":\"rec\",\"name\":\"Talk.mp4\",\"missing\":true}]}."
 
-/// `"media"`: a file each, by the id its clips have. `"gone"` has the ids of files that are missing, as the server knows.
+/// `"media"`: a file each, by the id its clips have. `"gone"` has the ids of files that are missing, as the server
+/// knows, and `"files"` the sizes it knows.
 priv fn facts_in(ask: std.json.DocNode) -> Vec<Fact> fails { Stop } {
-    let out = told_facts(ask)?
+    let out = told_facts(ask, "media")?
     let gone = feature.texts(ask, "gone") catch { wrong => fail stop(wrong.why) }
     for id in gone ?? [] {
         if out.any({ f => f.id == id }) { continue }
         out.push(Fact { id: id.clone(), name: id.clone(), is_missing: true, is_light: false, width: 0.0, height: 0.0, is_silent: false, moves: false, is_model: false })
     }
+    let sizes = told_facts(ask, "files")?
+    for size in sizes {
+        if out.find_index({ f => f.id == size.id }) is .Some(i) {
+            if out[i].width < 1.0 || out[i].height < 1.0 {
+                out[i].width = size.width
+                out[i].height = size.height
+            }
+        } else { out.push(size.clone()) }
+    }
     out
 }
 
-priv fn told_facts(ask: std.json.DocNode) -> Vec<Fact> fails { Stop } {
+/// The files a field lists.
+priv fn told_facts(ask: std.json.DocNode, key: str) -> Vec<Fact> fails { Stop } {
     let out: Vec<Fact> = []
-    if !is_there(ask, "media") { return out }
-    let list = ask.get("media") ?? return out
+    if !is_there(ask, key) { return out }
+    let list = ask.get(key) ?? return out
     if !list.is_array() { fail stop(MEDIA_FORM) }
     let items = list.elems()
     while items.next(list) is .Some(n) {
