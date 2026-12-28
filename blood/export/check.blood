@@ -138,7 +138,7 @@ priv fn find_ends(s: project.Scene, look: Look, mut out: Vec<Finding>) {
     let first: Option<tempo.Time> = .None
     let last = look.part.from
     for x in look.shown {
-        if !x.is_seen() { continue }
+        if !is_seen(x) { continue }
         first = .Some((first ?? x.from).min(x.from))
         last = last.max(x.to)
     }

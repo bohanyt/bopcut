@@ -26,7 +26,7 @@ priv fn make_plan(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
     let heard = picture.sounds_in(p, s.id, part.from, part.to, for_picture(facts))
     let files = files_of(shown, heard)
     if !(flag_in(ask, "allowMissing")? ?? false) { refuse_missing(facts, files)? }
-    if kind != "wav" && !shown.any({ x => x.is_seen() }) { fail stop("Nothing shows from ${sec(part.from)} to ${sec(part.to)} s. Send \"as\":\"wav\" for the sound alone, or put a picture there.") }
+    if kind != "wav" && !shown.any({ x => is_seen(x) }) { fail stop("Nothing shows from ${sec(part.from)} to ${sec(part.to)} s. Send \"as\":\"wav\" for the sound alone, or put a picture there.") }
     if kind == "wav" && heard.is_empty() { fail stop("Nothing is heard from ${sec(part.from)} to ${sec(part.to)} s, so there is no WAV to make. Send another \"from\" and \"to\", or \"as\":\"mp4\".") }
 
     let v = feature.Values.new()
@@ -37,7 +37,7 @@ priv fn make_plan(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
     // To the tick, for the worker.
     v.json("ticks", "[${part.from.ticks},${part.to.ticks}]")
     let bytes: f64 = 0.0
-    let seconds = part.length().to_seconds()
+    let seconds = length_of(part).to_seconds()
     let label = ""
     let said = "${sec(part.from)} to ${sec(part.to)} s"
     if kind != "wav" {
@@ -77,7 +77,7 @@ priv fn make_plan(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
         if part.from == tempo.Time.ZERO && !is_there(ask, "from") {
             // The first picture on the frame that shows it: what to leave out when the video opens on nothing.
             let first = part.to
-            for x in shown { if x.is_seen() { first = first.min(x.from) } }
+            for x in shown { if is_seen(x) { first = first.min(x.from) } }
             let opens = fps.grid().ceil(first)
             if opens >= fps.grid().frame() && opens < part.to { v.number("emptyStart", opens.to_seconds()) }
         }

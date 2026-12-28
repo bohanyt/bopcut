@@ -76,7 +76,7 @@ priv fn still_of(p: project.Project, s: project.Scene, part: Part, shown: Vec<Sh
             if f.moves { return not_still("\"${f.name}\" moves by itself") }
             if f.is_model { moves = true }
         }
-        if x.is_seen() { seen += 1 }
+        if is_seen(x) { seen += 1 }
         if x.changes { moves = true }
         from = from.max(x.from)
         to = to.min(x.to)

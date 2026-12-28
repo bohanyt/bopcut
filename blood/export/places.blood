@@ -5,7 +5,7 @@ namespace export
 /// Where a text is on the frame, in pixels from the top left.
 priv struct Box { clip: str, words: str, from: tempo.Time, to: tempo.Time, left: f64, top: f64, right: f64, bottom: f64, size: f64, is_caption: bool }
 
-pub fn Box.area(b: Box) -> f64 { std.f64.max(b.right - b.left, 0.0) * std.f64.max(b.bottom - b.top, 0.0) }
+priv fn area_of(b: Box) -> f64 { std.f64.max(b.right - b.left, 0.0) * std.f64.max(b.bottom - b.top, 0.0) }
 
 /// How wide a letter is for its size when nobody measured the text: what most fonts have.
 priv const LETTER: f64 = 0.5
@@ -125,7 +125,7 @@ priv fn clamped(x: f64, far: f64) -> f64 { std.f64.clamp(x, 0.0 - far, far) }
 
 /// Whether a third of the box lies in this part of the frame.
 priv fn under(b: Box, left: f64, top: f64, right: f64, bottom: f64) -> bool {
-    overlap(b.left, b.right, left, right) * overlap(b.top, b.bottom, top, bottom) > b.area() * 0.3
+    overlap(b.left, b.right, left, right) * overlap(b.top, b.bottom, top, bottom) > area_of(b) * 0.3
 }
 
 /// Captions that show at the same time as another text in the same place.
@@ -142,7 +142,7 @@ priv fn find_over(look: Look, mut boxes: Vec<Box>, mut out: Vec<Finding>) {
             let to = a.to.min(b.to).min(look.part.to)
             if to.sub(from) < frame { continue }
             let shared = overlap(a.left, a.right, b.left, b.right) * overlap(a.top, a.bottom, b.top, b.bottom)
-            if shared <= std.f64.min(a.area(), b.area()) * 0.2 { continue }
+            if shared <= std.f64.min(area_of(a), area_of(b)) * 0.2 { continue }
             let say = "\"${a.clip}\" (${a.words}) and \"${b.clip}\" (${b.words}) lie on each other from ${sec(from)} to ${sec(to)} s. Give one another \"y\" with text.style, or take it away with agent.delete."
             out.push(Finding { kind: "captions-over", from, to, clip: b.clip.clone(), say })
         }

@@ -62,7 +62,7 @@ priv fn chapter_lines(s: project.Scene, part: Part, opening: str) -> Option<Line
         starts.push(second)
         titles.push(c.title.clone())
     }
-    let end = std.f64.floor(part.length().to_seconds()).to_u64()
+    let end = std.f64.floor(length_of(part).to_seconds()).to_u64()
     for i in 0..starts.len() {
         out.lines.push("${short_clock(tempo.Time.seconds(starts[i].to_f64()))} ${titles[i]}")
         let until = if i + 1 < starts.len() { starts[i + 1] } else { end }
