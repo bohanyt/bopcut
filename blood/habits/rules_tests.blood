@@ -25,8 +25,8 @@ test "three changes that agree are worth a question, two are not" {
     h = taught()
     let said = ask(mut h, "list", "{}", "")
     assert said.starts_with("{\"rules\":0,\"candidates\":2}\nNot agreed to.")
-    assert said.contains("\ncaption.fontSize.same: The captions: letter size 14 (3 times in 1 project)")
-    assert said.contains("\ncaption.transform.positionY.more: The captions: about 30 px lower (3 times in 1 project)")
+    assert said.contains("\ncaption-fontSize-same: The captions: letter size 14 (3 times in 1 project)")
+    assert said.contains("\ncaption-transform-positionY-more: The captions: about 30 px lower (3 times in 1 project)")
     // Before the person agreed nothing of it reaches an agent by itself.
     assert ask(mut h, "start", "{}", "") == "{\"rules\":0}"
 }
@@ -37,34 +37,34 @@ test "changes that do not agree are no habit" {
     assert candidate_of(rows).is_none()
     rows.truncate(4)
     let x = candidate_of(rows) ?? Candidate { id: "none", kind: "", field: "", way: "", times: 0, projects: 0 }
-    assert x.id == "video.start.more" && x.times == 3 && x.by == 2.0
+    assert x.id == "video-start-more" && x.times == 3 && x.by == 2.0
     assert told(x, false) == "The videos: about 2 s later" && told(x, true) == "Video: kira-kira 2 s lebih lambat"
 }
 
 test "only the person decides" {
     let h = taught()
-    for (name, line) in [("accept", r#"{"rule":"caption.fontSize.same"}"#), ("turn_down", r#"{"rule":"caption.fontSize.same"}"#), ("write", r#"{"text":"x"}"#), ("forget", r#"{"rule":"own1"}"#), ("switch", r#"{"on":false}"#)] {
+    for (name, line) in [("accept", r#"{"rule":"caption-fontSize-same"}"#), ("turn_down", r#"{"rule":"caption-fontSize-same"}"#), ("write", r#"{"text":"x"}"#), ("forget", r#"{"rule":"own1"}"#), ("switch", r#"{"on":false}"#)] {
         assert ask(mut h, name, line, "").starts_with("Only the person decides about their rules.")
     }
-    assert ask(mut h, "accept", r#"{"rule":"x","person":true}"#, "").starts_with("There is no candidate \"x\". Send one of: caption.")
+    assert ask(mut h, "accept", r#"{"rule":"x","person":true}"#, "").starts_with("There is no candidate \"x\". Send one of: caption-")
 }
 
 test "what is agreed to is a rule, and what is turned down does not come back" {
     let h = taught()
-    assert ask(mut h, "accept", r#"{"rule":"caption.fontSize.same","person":true}"#, "").starts_with("{\"rule\":\"caption.fontSize.same\"")
+    assert ask(mut h, "accept", r#"{"rule":"caption-fontSize-same","person":true}"#, "").starts_with("{\"rule\":\"caption-fontSize-same\"")
     assert ask(mut h, "start", "{}", "") == "{\"rules\":1}\n$HEAD\n- The captions: letter size 14"
-    let _ = ask(mut h, "turn_down", r#"{"rule":"caption.transform.positionY.more","person":true}"#, "")
+    let _ = ask(mut h, "turn_down", r#"{"rule":"caption-transform-positionY-more","person":true}"#, "")
     let said = ask(mut h, "list", "{}", "")
-    assert said == "{\"rules\":1,\"candidates\":0}\n$HEAD\ncaption.fontSize.same: The captions: letter size 14"
+    assert said == "{\"rules\":1,\"candidates\":0}\n$HEAD\ncaption-fontSize-same: The captions: letter size 14"
     // Taken back, it may be asked about again.
-    let _ = ask(mut h, "forget", r#"{"rule":"caption.transform.positionY.more","person":true}"#, "")
+    let _ = ask(mut h, "forget", r#"{"rule":"caption-transform-positionY-more","person":true}"#, "")
     assert ask(mut h, "list", "{}", "").starts_with("{\"rules\":1,\"candidates\":1}")
     // The person goes on with it: the rule has been seen more often then.
     let c = film()
     for id in ["cap1", "cap2", "cap3"] { set(mut c, [id.clone()], "fontSize", .Number(14.0)) }
     let _ = gathered(mut h, c)
-    let _ = ask(mut h, "accept", r#"{"rule":"caption.fontSize.same","text":"Small captions","person":true}"#, "")
-    assert h.book.contains("\"id\":\"caption.fontSize.same\",\"text\":\"Small captions\",\"times\":6") && ask(mut h, "start", "{}", "").starts_with("{\"rules\":1}\n")
+    let _ = ask(mut h, "accept", r#"{"rule":"caption-fontSize-same","text":"Small captions","person":true}"#, "")
+    assert h.book.contains("\"id\":\"caption-fontSize-same\",\"text\":\"Small captions\",\"times\":6") && ask(mut h, "start", "{}", "").starts_with("{\"rules\":1}\n")
 }
 
 test "a rule of the person's own is written, said in other words and forgotten" {

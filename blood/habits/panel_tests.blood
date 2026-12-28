@@ -16,11 +16,11 @@ priv fn pressed(mut h: Shelf, key: str) -> str { ask(mut h, "press", "{\"key\":\
 
 test "what may become a rule comes before the rules, and each press does its part" {
     let h = taught()
-    assert shown(mut h).starts_with("switch on=on|text asked=title|text asked:caption.")
-    let _ = pressed(mut h, "yes:caption.fontSize.same")
-    let _ = pressed(mut h, "no:caption.transform.positionY.more")
-    assert shown(mut h) == "switch on=on|text rules=title|field rule:caption.fontSize.same=Caption: ukuran huruf 14|button drop:caption.fontSize.same=|field new="
-    let _ = pressed(mut h, "drop:caption.fontSize.same")
+    assert shown(mut h).starts_with("switch on=on|text asked=title|text asked:caption-")
+    let _ = pressed(mut h, "yes:caption-fontSize-same")
+    let _ = pressed(mut h, "no:caption-transform-positionY-more")
+    assert shown(mut h) == "switch on=on|text rules=title|field rule:caption-fontSize-same=Caption: ukuran huruf 14|button drop:caption-fontSize-same=|field new="
+    let _ = pressed(mut h, "drop:caption-fontSize-same")
     assert shown(mut h) == "switch on=on|text rules=title|field new="
     assert pressed(mut h, "yes:nothing").starts_with("There is nothing to agree to") && pressed(mut h, "what") == "unknown" && pressed(mut h, "what:x") == "unknown"
 }

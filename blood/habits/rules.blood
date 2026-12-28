@@ -85,22 +85,23 @@ priv fn is_often(some: u64, all: u64) -> bool { some >= OFTEN && some * 3 >= all
 priv fn candidate_of(rows: Vec<Seen>) -> Option<Candidate> {
     let kind = rows[0].kind.clone()
     let field = rows[0].field.clone()
-    let plain = std.text.strip_prefix(field, "params.") ?? field.clone()
+    // An id is one word, so that it can be told in a list.
+    let word = (std.text.strip_prefix(field, "params.") ?? field.clone()).replace(".", "-")
     if field == "gone" {
         if rows.len() < OFTEN { return .None }
-        return .Some(Candidate { id: "${kind}.gone", kind, field, way: "gone", times: rows.len(), projects: projects_of(rows) })
+        return .Some(Candidate { id: "${kind}-gone", kind, field, way: "gone", times: rows.len(), projects: projects_of(rows) })
     }
     // A setting that always ends at one value is wanted at that value. Where a clip starts or ends is its own.
     if field.starts_with("params.") || field == "retime" {
         for x in rows {
             if x.to.is_empty() { continue }
             let same: Vec<Seen> = [y.clone() for y in rows if y.to == x.to]
-            if is_often(same.len(), rows.len()) { return .Some(Candidate { id: "${kind}.${plain}.same", kind, field, way: "same", to: x.to.clone(), times: same.len(), projects: projects_of(same) }) }
+            if is_often(same.len(), rows.len()) { return .Some(Candidate { id: "${kind}-${word}-same", kind, field, way: "same", to: x.to.clone(), times: same.len(), projects: projects_of(same) }) }
         }
     }
     for way in ["more", "less"] {
         let same: Vec<Seen> = [y.clone() for y in rows if (way == "more" && y.by > 0.0) || (way == "less" && y.by < 0.0)]
-        if is_often(same.len(), rows.len()) { return .Some(Candidate { id: "${kind}.${plain}.${way}", kind, field, way: way.clone(), by: middle([y.by for y in same]), times: same.len(), projects: projects_of(same) }) }
+        if is_often(same.len(), rows.len()) { return .Some(Candidate { id: "${kind}-${word}-${way}", kind, field, way: way.clone(), by: middle([y.by for y in same]), times: same.len(), projects: projects_of(same) }) }
     }
     .None
 }
@@ -179,7 +180,7 @@ priv fn candidate_named(b: Book, id: str) -> Candidate fails { No } {
 
 priv fn rule_id(ask: std.json.DocNode) -> str fails { No } {
     let id = (field_text(ask, "rule")? ?? "").trim()
-    if id.is_empty() { fail no("\"rule\" is missing: the id that habits.list shows, as \"rule\":\"caption.color.same\".") }
+    if id.is_empty() { fail no("\"rule\" is missing: the id that habits.list shows, as \"rule\":\"caption-color-same\".") }
     id
 }
 
