@@ -1,8 +1,8 @@
 /// The messages about keyframes: keys, move, copy, delete, clear, ease and set.
 namespace animation
 
-/// One key of a message.
-priv struct Sent { set: str, seconds: f64, value: project.Value, ease: Option<Ease> }
+/// One key of a message. `reaches`: it is where a movement ends, so past the clip it means the clip's end.
+priv struct Sent { set: str, seconds: f64, value: project.Value, ease: Option<Ease>, reaches: bool = false }
 
 priv const KEYS: str = "Send \"set\" with a setting and \"keys\" as a list of [seconds, value] or [seconds, value, curve], as {\"clip\":\"a1\",\"set\":\"x\",\"keys\":[[0,-500,\"ease-out\"],[0.5,0]]}."
 
@@ -16,7 +16,7 @@ priv fn sent_keys(ask: std.json.DocNode) -> Vec<Sent> fails { Stop } {
         let seconds = number_in(ask, "seconds", 0.0, 1000000.0)? ?? 0.5
         for name in names_in(ask)? {
             if ask.get("from") is .Some(from) { out.push(Sent { set: name.clone(), seconds: start, value: value_in(from)?, ease: .Some(all ?? .Line) }) }
-            if ask.get("to") is .Some(to) { out.push(Sent { set: name.clone(), seconds: start + seconds, value: value_in(to)?, ease: .None }) }
+            if ask.get("to") is .Some(to) { out.push(Sent { set: name.clone(), seconds: start + seconds, value: value_in(to)?, ease: .None, reaches: true }) }
         }
         return out
     }
@@ -39,6 +39,30 @@ priv fn sent_keys(ask: std.json.DocNode) -> Vec<Sent> fails { Stop } {
             }
         }
     }
+    out
+}
+
+/// The keys that lie in the clip. Which were left out goes to `told`; when none is left, that is refused.
+priv fn keys_within(c: project.Clip, sent: Vec<Sent>, mut told: Vec<str>) -> Vec<Sent> fails { Stop } {
+    let out: Vec<Sent> = []
+    let outside: Vec<f64> = []
+    let in_timeline = true
+    for x in sent {
+        let t = tempo.Time.seconds(x.seconds)
+        if t < c.start || t > c.end() { in_timeline = false }
+        if is_within(c, x.seconds) {
+            out.push(x.clone())
+        } else if x.reaches && x.seconds > 0.0 {
+            out.push(Sent { seconds: c.duration.to_seconds(), ..x.clone() })
+        } else {
+            outside.push(x.seconds)
+        }
+    }
+    if outside.is_empty() { return out }
+    // Seconds of the timeline, all of them: the refusal has the ones to send.
+    if out.is_empty() || in_timeline { let _ = time_in(c, outside[0])? }
+    let line = "\"${c.id}\" is ${sec(c.duration)} s long, so its keys at ${std.text.join([num(x) for x in outside], ", ")} s were left out"
+    if !told.contains(line) { told.push(line) }
     out
 }
 
@@ -80,16 +104,19 @@ priv fn put_keys(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
     let edits: Vec<project.Edit> = []
     let v = feature.Values.new()
     put_clips(mut v, ids)
-    v.count("keys", sent.len())
+    let told: Vec<str> = []
+    let most: u64 = 0
     let names: Vec<str> = []
     for x in sent { if !names.contains(x.set) { names.push(x.set.clone()) } }
     for id in ids {
         let old = s.clip(id) ?? continue
         let new = old.to_owned()
+        let kept: u64 = 0
         for name in names {
-            let mine: Vec<Sent> = [x.clone() for x in sent if x.set == name]
+            let mine = keys_within(old, [x.clone() for x in sent if x.set == name], mut told)?
+            kept += mine.len()
             for f in settings_of(s, old, name)? {
-                if f.path.starts_with("transform.scale") && f.name != "scale" { warn_of_size(mut v, f, mine) }
+                if f.path.starts_with("transform.scale") && f.name != "scale" { warn_of_size(mut told, f, mine) }
                 let lanes = take_lanes(mut new, f)
                 need_own(old, f, lanes)?
                 let times: Vec<tempo.Time> = []
@@ -114,18 +141,22 @@ priv fn put_keys(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
                 put_lanes(mut new, f, move lanes)
             }
         }
+        most = most.max(kept)
         add_changes(mut edits, s.id, old, new)
     }
+    v.count("keys", most)
+    if !told.is_empty() { v.text("warning", std.text.join(told, "; ")) }
     step(ask, p, "Keyframes", move edits, v)?
 }
 
 /// "transform.scaleX" is the size itself, not times the size the clip has: easy to mix up.
-priv fn warn_of_size(mut v: feature.Values, f: Found, sent: Vec<Sent>) {
+priv fn warn_of_size(mut told: Vec<str>, f: Found, sent: Vec<Sent>) {
     let rest = std.f64.abs(f.rest.number() ?? 1.0)
     for x in sent {
         let size = std.f64.abs(x.value.number() ?? rest)
         if size >= rest * 1.5 || size * 1.5 <= rest {
-            v.text("warning", "the clip's size is ${num(rest)} and a key makes it ${num(size)}: \"scale\" counts from the size it has")
+            let line = "the clip's size is ${num(rest)} and a key makes it ${num(size)}: \"scale\" counts from the size it has"
+            if !told.contains(line) { told.push(line) }
             return
         }
     }
@@ -203,8 +234,8 @@ priv fn copy_keys(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     let to = if feature.has(ask, "to") { clips_under(ask, s, "to")? } else { from.clone() }
     need_unlocked(s, to)?
     let pick = Pick {}
-    if feature.has(ask, "from") { pick.from = time_in(source, field_number(ask, "from")? ?? fail stop("\"from\" is a time in seconds."))? }
-    if feature.has(ask, "until") { pick.until = time_in(source, field_number(ask, "until")? ?? fail stop("\"until\" is a time in seconds."))? }
+    if feature.has(ask, "from") { pick.from = bound_in(source, field_number(ask, "from")? ?? fail stop("\"from\" is a time in seconds."))? }
+    if feature.has(ask, "until") { pick.until = bound_in(source, field_number(ask, "until")? ?? fail stop("\"until\" is a time in seconds."))? }
     let found = named_or_keyed(ask, s, source)?
     let first = tempo.Time.MOST
     for f in found { for k in lanes_of(source, f)[0].channel.keys { if is_picked(pick, k.time, tempo.Time.ZERO) { first = first.min(k.time) } } }
