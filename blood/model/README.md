@@ -15,7 +15,7 @@
 | How it is drawn | `modelShading`, `modelTexture`, `toon...`, `flat...`, `modelSoftEdge`, `modelBackground...`, `sky...` | Blood |
 | A camera and a light of its own, for a model alone | `cameraOrbit`, `Elevation`, `Roll`, `Distance`, `Fov`, `cameraTargetX/Y/Z`; `lightX/Y/Z`, `lightColor`, `lightIntensity`, `ambient...`, `modelShadow...` | Blood |
 | A 3D scene | A compound clip whose scene has `space: "3d"` | Blood |
-| Who did what in a scene | `model.act` on the clip that shows it: the script as it was sent, with ids and seconds | Blood |
+| Who did what in a scene | `model.act` on the clip that shows it: the script as it was sent, with ids and seconds. `said` has the words that were a time: `[[0,"when","but why"]]` | Blood |
 | Its camera, lights and ground | Clips in the scene of the kinds `camera3d`, `light3d`, `ground3d`, with the settings of these. The camera on the highest track counts; one after another they are cuts | Blood |
 | Light from a photo | On a `light3d` of the kind `surroundings`: `lightRoom` is `photo`, `mediaId` the picture, `lightTurn` degrees, `lightShown` | Blood |
 | A wet floor | On a `ground3d` that shows a color: `groundWet`, `groundPuddles` (0 to 1), `groundPuddleSize` in pixels, `mediaId` a picture that is white where it is wet | Blood |
@@ -55,7 +55,7 @@ Times are seconds: `"at"` from the start of the clip, over `"seconds"` (0.5; 0 f
 | `model.hold` | A hand holds another part of the model, or lets go |
 | `model.show` | A clip or a part comes or goes at a moment |
 | `model.shot` | Cuts to a camera that shows somebody, or takes the camera there |
-| `model.act` | Characters act with each other, from a script; a hit brings its word and its sound, and a thing in a hand is there as long as it is held |
+| `model.act` | Characters act with each other, from a script; a hit brings its word and its sound, and a thing in a hand is there as long as it is held. `"again":true` plays the kept script anew: what was timed by words goes where they are said now |
 | `model.save` | Keeps a pose, or the lights of a scene, for every project |
 | `model.forget` | Forgets one of them |
 | `model.style` | Shading, outline, background, a part that is a wet floor, and any other setting of a model by its own name |
@@ -67,6 +67,8 @@ Times are seconds: `"at"` from the start of the clip, over `"seconds"` (0.5; 0 f
 Clips that go into a scene look as before: the first model gives it its camera, light, shadow and ground, what lay under the model stands behind it, what lay over it in front, each as large as it looked. Places that move keep their keyframes; those a rule moves, or whose directions move at different times, get many short ones. A clip that is attached to another, or follows one, stays as it is. `"space":"flat"` keeps the places in the space for later; with `"seen":true` each clip lies where the camera showed it when it began, and camera, lights and ground go. A compound clip that is made 3D by `"space":"3d"` leaves every clip where it is, at z 0. The background of a model alone does not come along.
 
 A shot can begin with a `jolt`, written as keyframes. A shot alone is not held by hand: `held` is for the scene, and shots made later have it too.
+
+**The tab "3D".** `model.panel`, `model.press` and `model.typed` are for the page (`contracts/features.md`, "A panel"), not for agents. `panel.blood` says what stands in the settings of a model, a camera, a light, a ground and a clip that shows a 3D scene; `press.blood` does it with the messages above. A video chosen under "Held by hand" answers `"needs":["curve"]` and the message to send with the curve as `"send"`. The names of animations are there when the clip knows its file (`model.file`). Not there: the parts of a model one by one, a hand that holds something, the photo of a light, and more than the lights a scene can have as a whole.
 
 Not yet: `held` on a clip that is no camera has no message here; the settings are the same.
 
@@ -112,10 +114,12 @@ Not yet: `held` on a clip that is no camera has no message here; the settings ar
 | `detail` and `thing` of a named part | `shot_tests` "a part of a thing fills the picture" |
 | Out of a thing, at somebody or out of its front, through a part of it | `shot_tests` "from inside a thing" |
 | A hit: when it lands, its word over the head, its sound; gone with the next acting | `act_tests` "a hit lands", "a hit needs time" |
+| The landing goes along with its word when pauses are cut, 0.5 s into the scene at the earliest | `act_tests` "a hit goes along with its word" |
 | A script with times by words; acting again replaces the last acting | `act_tests` "a script is checked", "what the engine worked out" |
 | Who speaks acts too, on the words that are heard; what the engine says of the result is passed on | `act_tests` "who only speaks" |
 | A thing in a hand is a clip until the next acting | `act_tests` "a thing in a hand", "what is carried" |
 | Poses and lights of one's own | `act_tests` "a saved pose" |
+| The tab "3D": what it shows for each kind of clip, and each press | `panel_tests` |
 | Refusals name the right form, and nothing stops the module | the tests "refusals of ...", `scene_tests` "no message stops the module" |
 | The guides | `guide_tests` runs each of their lines |
 

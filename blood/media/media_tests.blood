@@ -44,6 +44,7 @@ test "a file gets an id from its name, and what is known of it is kept" {
     // The ending of the name says what it is, and a picture needs no length.
     assert send("add", r#"{"path":"/in/Logo.PNG","width":512,"height":512}"#).starts_with(r#"{"media":"logo","name":"Logo.PNG","kind":"image","width":512,"height":512,"kept":"#)
     assert send("add", r#"{"path":"/in/voice.wav","duration":3}"#).starts_with(r#"{"media":"voice","name":"voice.wav","kind":"audio","duration":3,"kept":"#)
+    assert send("add", r#"{"path":"/in/Warm Look.cube","bytes":300}"#).starts_with(r#"{"media":"warm-look","name":"Warm Look.cube","kind":"lut","kept":"#)
     assert send("add", r#"{"path":"/in/Take 2.mp4"}"#) == r#"The length of "Take 2.mp4" is not known. Send "duration" in seconds, as "duration":62.5."#
     assert send("add", "{}") == r#""path" is missing: where the file is, as "path":"D:/footage/take 1.mp4"."#
     assert send("add", r#"{"path":"/in/a.mp4","duration":"long"}"#) == r#""duration" is a number, as "duration":3.5."#
@@ -181,6 +182,9 @@ test "a file found again has to be the same recording" {
     let bare = r#"{"media":"take-1","path":"E:/x.mp4","duration":D,"kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"D:/x.mp4","kind":"video"}]}}"#
     assert ask_of(p, "found", bare.replace("D,", "12,")) == r#"The file there is 12 s long, and the clip "c0" plays it up to 30 s: another recording. Send "over":true to take it anyway."#
     assert ask_of(p, "found", bare.replace("D,", "29.95,")).starts_with(r#"{"media":"take-1","name":"Take 1.mp4","kept""#)
+    // Backwards from the end of 45 s it begins at 25 s of the file, and goes to 15.
+    p.scenes[0].tracks.main.clips[0].params.set(timeline.BACK, .Number(tempo.Time.seconds(45.0).ticks.to_f64()))
+    assert ask_of(p, "found", bare.replace("D,", "24,")).contains("plays it up to 25 s") && ask_of(p, "found", bare.replace("D,", "25,")).starts_with(r#"{"media":"take-1""#)
     assert send("fly", "{}") == "unknown"
 }
 

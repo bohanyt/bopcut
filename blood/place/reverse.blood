@@ -1,0 +1,27 @@
+/// Playing a clip backwards: it plays its own file from the other end (`timeline.turn_around`).
+namespace place
+
+priv fn reverse(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["on"])?
+    let on = animation.flag_in(ask, "on")? ?? true
+    let s = scene_in(ask, p)?
+    let ids = animation.free_clips(ask, s)?
+    let how = animation.how_of(ask, p)?
+    let after = p.clone()
+    let edits: Vec<project.Edit> = []
+    let names = timeline.Ids.new("r")
+    for id in ids {
+        let now = after.scene(s.id) ?? break
+        let c = now.clip(id) ?? continue
+        if !(c.content is .Video(_) | .Sound(_)) { fail animation.stop("\"${id}\" is a ${c.content.kind()} and plays no file. Send the id of a video.").told("Only a video or a sound plays backwards. Select one of those.", "Hanya video atau suara yang bisa diputar mundur. Pilih salah satunya.") }
+        // The sound taken out of a video turns around with it.
+        if timeline.is_backwards(c) == on { continue }
+        let more = timeline.turn_around(now, how, mut names, id) catch { why => fail animation.stopped(why, now) }
+        let _ = try after.apply_all(more.clone())
+        edits.append_move(more)
+    }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, ids)
+    v.flag("backwards", on)
+    animation.step(ask, p, if on { "Play backwards" } else { "Play forwards" }, move edits, v)?
+}

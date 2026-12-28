@@ -56,6 +56,8 @@ test("what can't be worked out is said in words", TIME, async (t) => {
 	const { got, ...rest } = await stage(t);
 	await assert.rejects(needsOf(got, { ...rest, files: {} }), refused(/^The file of "ann" is not where it was\. Find it again first\.$/));
 	await assert.rejects(needsOf({ ...got, actions: [{ who: "ann", do: "tap", at: "cid", when: 1 }] }, rest), refused(/no "cid"/));
+	await assert.rejects(needsOf(got, { ...rest, files: { m1: join(rest.folder, "gone.glb") } }), refused(/^"gone\.glb" can't be read\. It may/));
+	await assert.rejects(needsOf({ ...got, actions: [{ who: "ann", do: "wave", when: 5 }] }, rest), refused(/begins at 5 s|later than|scene/));
 	await assert.rejects(needsOf({ needs: ["song"], scene: "s1" }, rest), refused(/^"song" cannot be worked out here yet\.$/));
 	await assert.rejects(needsOf(got, { ...rest, core: join(rest.folder, "gone.wasm") }), refused(/gone\.wasm/));
 });
@@ -84,6 +86,7 @@ test("the movement of a camera comes out of a video", MEASURES, async (t) => {
 	await writeFile(join(folder, "note.mp4"), "no video");
 	await assert.rejects(needsOf(got, { text: "", message: {}, files: { v1: join(folder, "note.mp4") } }), refused(/^FFmpeg can't read the video: /));
 	await assert.rejects(needsOf(got, { text: "", message: {}, files: {} }), refused(/^The file "v1" is not where it was/));
+	await assert.rejects(needsOf(got, { text: "", message: {}, files: { v1: join(folder, "gone.mp4") } }), refused(/^"gone\.mp4" can't be read\. It may have been moved or deleted: find it again first\.$/));
 	await assert.rejects(needsOf(got, { text: "", message: {}, files: { v1: path } }, { ffmpeg: "no-such-program" }), refused(/FFmpeg is not installed/));
 });
 

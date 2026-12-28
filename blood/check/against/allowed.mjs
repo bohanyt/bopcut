@@ -50,8 +50,8 @@ export const allowed = [
 
 	// Compounds. Here the first editor is wrong.
 	{
-		script: "compound", action: "apart again", at: /^\/tracks\/over \d$/, when: (d) => /"Transitions"/.test(d.old ?? "") && d.now === undefined,
-		why: "the part of a transition goes with the clip before the cut (docs/agent/visuals.md, \"Transitions\"); the first editor leaves it there, pointing at the compound clip that is gone",
+		script: "compound", action: "apart again", at: at("/transitionFrom"), when: (d) => d.old === "a clip that is not there" && d.now === undefined,
+		why: "the part of a transition out of the compound clip goes on, and names no clip before the cut any more; the first editor leaves it pointing at the compound clip that is gone",
 	},
 
 	// New clips
@@ -65,6 +65,8 @@ export const allowed = [
 		why: "the last caption ends with its last word, as it did before it was shared out; the first editor leaves it as long as the piece it came from",
 	},
 	{ ...captions, action: "cut a part of it", at: at("/trimEnd"), when: (d) => d.now === 0, why: "the words that were cut off are gone, so there is nothing to make the caption longer with" },
+
+	{ script: /^captions-/, action: "captions in the usual style", at: at("/params/text\\.style"), when: (d) => d.old === undefined, why: "a text keeps the name of the style it wears, so that the page can show which one it is" },
 
 	// Sound
 	{ script: "sound-effects", action: "no effect", at: at("/params/audioEffectAmount"), when: (d) => d.now === undefined, why: "an effect that is taken out takes its settings along" },
@@ -83,29 +85,14 @@ export const allowed = [
 
 	// Cuts and cameras
 	{ at: /\/params\/transform\.scale[XY]$/, when: (d) => Math.abs(d.now - d.old) < 6e-5, why: "a size has four places after the point" },
+	{
+		script: "scenes-cuts", action: "a tall cut", at: /^\/cuts\/Short\/.*\/params\/transform\.scale[XY]$/, when: (d) => d.old === undefined && [(16 / 9) ** 2, (9 / 16) ** 2].some((size) => Math.abs(d.now - size) < 1e-5),
+		why: "a cut of another shape keeps the part of the frame each clip has: a film over all of it fills the tall one too, and a title is as wide as it was; the first editor leaves a film with bars and a title that goes past the sides",
+	},
 	{ script: "scenes-cameras", action: "all of them fill the frame", at: /refused/, when: (d) => /Nothing changes/.test(d.now), why: "cameras as wide as the frame fill it already, and a message that changes nothing says so" },
 	{ script: /^scenes-cover/, at: /\/(tracks\/over \d\/name|clips\/[^/]+\/name)$/, why: "the names of the tracks and the picture of a cover say what they are" },
 
 	// Export
 	{ script: /^export-check/, at: /finds/, when: (d) => d.now.replace("empty-start, ", "") === d.old, why: "an empty start is told by the check too; the first editor tells it only after the export" },
-
-	// Open
-	{ open: "sound", script: ["sound-effects", "sound-buttons"], at: at("/params/eqLowCutSlope"), when: (d) => String(d.old) === String(d.now), why: "a slope is saved as a number and is a text in a project file" },
-	{ open: "sound", script: "sound-buttons", action: "a clean voice", at: at("/params/(gate(Hold|Release)|eq(Mid3Q|High(Hz|Db))|deessThreshold)"), why: "a clean voice has other values" },
-	{
-		open: "scenes", script: /^scenes-cover/, at: /\/params\/(font(Family|Weight)|textCase|fit\.width|stroke\.(inner\.width|outer\.widthPx)|shadow\.(offsetY|blur|opacity)|transform\.positionY)$/,
-		why: "the letters of a cover look different and stand elsewhere",
-	},
-	{ open: "timeline", script: "scenes-one-clip", action: "apart again", at: /^\/tracks\/over 1\/name$/, when: (d) => d.old === "Titles", why: "a track that comes back out of a compound clip has lost its name" },
-	{ open: "timeline", script: "review-held", action: ["it can't be changed", "nor taken away", "so the second waits too"], at: /^\/yes$/, why: "an agent can change a clip that waits for the person's answer" },
-	{ open: "export", script: /^export/, at: /^\/(bits of a second|width|height)$/, why: "the bits go with the number of pixels to the power of 0.95 (720p: 5.56 of 12), and the longer side follows the shorter one after that is even (333 high: 594 x 334, a GIF 300 wide: 302 x 170)" },
-	{
-		open: "text", script: /^captions/, action: /^captions /, at: at("/params/transform\\.positionY"),
-		why: "captions stand elsewhere: in the first editor their lower edge is 0.45 of the frame's height below its middle, 0.3 in a tall frame, however many lines they have",
-	},
-	{
-		open: "text", script: /^captions/, action: /^captions /, at: at("/params/(font(Family|Weight)|textCase|text\\.style|stroke\\.inner\\.width|shadow\\.(blur|opacity)|caption\\.(wordSpacing|active\\w+|highlight\\w+))"),
-		why: "the starter styles have other values, and plain captions are bold in the first editor",
-	},
-	{ open: "text", ...captions, action: "one text said another way", at: at("/caption/approximate"), when: (d) => d.old === true, why: "a word that was written another way has a guessed time, and the caption doesn't say so (docs/agent/captions.md)" },
+	{ script: "export-bits", action: "very_high 720", at: /^\/bits of a second$/, when: (d) => Math.abs(d.now - d.old) < 0.011, why: "a hundredth of a megabit a second; no encoder comes that near" },
 ];

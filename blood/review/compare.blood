@@ -166,7 +166,9 @@ priv fn clip_changes(move old: project.Clip, move new: project.Clip) -> Vec<str>
     let out: Vec<str> = []
     if old.start != new.start { out.push("start ${sec(old.start)} -> ${sec(new.start)}") }
     if old.duration != new.duration { out.push("length ${sec(old.duration)} -> ${sec(new.duration)}") }
-    if old.trim_start != new.trim_start { out.push("from ${sec(old.trim_start)} -> ${sec(new.trim_start)}") }
+    let was_from = timeline.file_time(old, old.start)
+    let from = timeline.file_time(new, new.start)
+    if was_from != from { out.push("from ${sec(was_from)} -> ${sec(from)}") }
     let a = clip_text(move old)
     let b = clip_text(move new)
     if a == b { return out }

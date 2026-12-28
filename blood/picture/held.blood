@@ -108,16 +108,28 @@ priv fn curve_from(text: str) -> Option<Curve> {
     let parts = text.split(":")
     if parts.len() < 3 || parts[0] != "h1" { return .None }
     let rate = std.num.parse_i64(parts[1]) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
-    let data = parts[2].clone()
-    if rate < 1 || rate > 120 || data.len() % 4 != 0 { return .None }
+    if rate < 1 || rate > 120 || !is_base64(parts[2]) { return .None }
+    numbers_from(parts[2], rate.to_f64(), MOST_MOMENTS)
+}
+
+/// Whether a text is whole groups of four letters of base64.
+priv fn is_base64(data: str) -> bool {
+    if data.len() % 4 != 0 { return false }
+    let filled: u64 = if data.ends_with("==") { 2 } else if data.ends_with("=") { 1 } else { 0 }
+    for i in 0..data.len() - filled { if sextet(data.byte(i)) is .None { return false } }
+    true
+}
+
+/// The numbers in a text of base64, four for each moment, `rate` moments a second and at most `most` of them.
+priv fn numbers_from(data: str, rate: f64, most: u64) -> Option<Curve> {
+    if data.len() % 4 != 0 { return .None }
     let filled: u64 = if data.ends_with("==") { 2 } else if data.ends_with("=") { 1 } else { 0 }
     let bytes = data.len() / 4 * 3
     if bytes < filled { return .None }
     bytes -= filled
     let count = bytes / 8
-    if count < 2 || count > MOST_MOMENTS || bytes / 2 % 4 != 0 { return .None }
-    for i in 0..data.len() - filled { let _ = sextet(data.byte(i))? }
-    .Some(Curve { rate: rate.to_f64(), count, data })
+    if count < 2 || count > most || bytes / 2 % 4 != 0 { return .None }
+    .Some(Curve { rate, count, data: data.clone() })
 }
 
 /// The six bits a letter of base64 stands for.

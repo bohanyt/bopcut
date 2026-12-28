@@ -101,7 +101,10 @@ priv fn voices_line(s: project.Scene) -> str {
 priv fn unheard_line(s: project.Scene, voices: Vec<str>) -> str {
     let spans: Vec<str> = []
     for id in voices {
-        if s.clip(id) is .Some(c) { if spans.len() < 6 { spans.push("\"${id}\" plays ${sec(c.trim_start)} to ${sec(timeline.media_time(c, c.end()))} s of its file") } }
+        if spans.len() == 6 { break }
+        let c = s.clip(id) ?? continue
+        let (from, to) = timeline.file_part(c)
+        spans.push("\"${id}\" plays ${sec(from)} to ${sec(to)} s of its file")
     }
     if spans.is_empty() { return "There are no words to show. ${WORDS_FORM}" }
     "None of these words are heard: ${std.text.join(spans, ", ")}. Send the times in seconds of the file."
@@ -109,17 +112,14 @@ priv fn unheard_line(s: project.Scene, voices: Vec<str>) -> str {
 
 /// The words of a file that the clip plays, in seconds of the timeline. A word goes with the clip that plays its middle.
 priv fn said_by(c: project.Clip, words: Vec<project.Word>) -> Vec<project.Word> {
-    let speed = timeline.Speed.of(c.retime)
-    let from = c.trim_start
-    let to = timeline.media_time(c, c.end())
+    let (from, to) = timeline.file_part(c)
     let out: Vec<project.Word> = []
     for w in words {
         let a = tempo.Time.seconds(w.start)
         let b = tempo.Time.seconds(w.end)
         let middle = a.add(b.sub(a).div(2))
         if middle < from || middle >= to { continue }
-        let start = c.start.add(speed.time_between(from, a.max(from)))
-        let end = c.start.add(speed.time_between(from, b.min(to)))
+        let (start, end) = timeline.shown_part(c, a.max(from), b.min(to))
         out.push(project.Word { text: w.text.clone(), start: start.to_seconds(), end: end.to_seconds(), highlight: w.highlight, approximate: w.approximate })
     }
     out

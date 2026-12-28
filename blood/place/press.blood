@@ -19,17 +19,15 @@ priv fn tell(mut t: animation.Turn, ask: std.json.DocNode, name: str, fields: fe
 priv fn say_plainly(mut t: animation.Turn, name: str, fields: feature.Values) fails { animation.Stop } {
     let line = animation.as_person(fields)
     let doc = std.json.Doc.parse(line) catch { _bad => fail animation.stop(animation.NO_MESSAGE) }
-    let reply = call(name, doc.root(), "", t.now)
+    let reply = answer(name, doc.root(), t.now) catch { why => if animation.is_same(why) { return } else { fail why } }
     t.take(reply)?
 }
-
-priv fn no_clip_selected(sheet: animation.Sheet) -> animation.Stop { animation.stop(sheet.say("Select a clip first.", "Pilih klipnya dulu.")) }
 
 /// Refuses while one of the clips goes from one place to another, for what gives it a single place.
 priv fn need_still(sheet: animation.Sheet, s: project.Scene, ids: Vec<str>) fails { animation.Stop } {
     for id in ids {
         let c = s.clip(id) ?? continue
-        if timeline.stilled(c).animations.any({ a => is_place(a.path) && moves(a) }) { fail animation.stop(sheet.say("This clip moves by keyframes. Remove them in Animation first.", "Klip ini bergerak dengan keyframe. Hapus dulu di Animasi.")) }
+        if timeline.stilled(c).animations.any({ a => is_place(a.path) && moves(a) }) { fail sheet.stop("This clip moves by keyframes. Remove them in Animation first.", "Klip ini bergerak dengan keyframe. Hapus dulu di Animasi.") }
     }
 }
 
@@ -40,9 +38,19 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let chosen = animation.picked(ask, s)?
     let at = animation.playhead(ask)?
     let t = animation.turn_of(p)
+    if key == "backwards" {
+        let ids = turning(s, chosen)
+        if ids.is_empty() { fail sheet.nothing_picked() }
+        sheet.need_free(s, ids)?
+        let on = !all_backwards(s, ids)
+        let v = animation.for_clips(s, ids)
+        v.flag("on", on)
+        tell(mut t, ask, "reverse", v)?
+        return t.done(if on { "Reverse" } else { "Play forwards" })
+    }
     if key == "pitch" {
         let ids = playing_of(s, chosen)
-        if ids.is_empty() { fail no_clip_selected(sheet) }
+        if ids.is_empty() { fail sheet.nothing_picked() }
         sheet.need_free(s, ids)?
         let on = !all_keep_pitch(s, ids)
         for id in ids {
@@ -55,7 +63,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         return t.done("Keep pitch")
     }
     let ids = seen_of(s, chosen)
-    if ids.is_empty() { fail no_clip_selected(sheet) }
+    if ids.is_empty() { fail sheet.nothing_picked() }
     sheet.need_free(s, ids)?
     if animation.after_word(key, "keyed ") is .Some(name) {
         if !is_slider(name) { return .Unknown }
@@ -94,7 +102,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         let v = animation.for_clips(s, ids)
         v.text("way", way)
         tell(mut t, ask, "spread", v)?
-        return t.done("Spread clips")
+        return t.done("Distribute clips")
     }
     match key {
         "fit" => {
@@ -123,10 +131,20 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             }
             t.done("Mirror clips")
         }
+        "steadyEdges" => return steady_chosen(mut t, ask, s, ids, "")?,
         "reset" => {
-            for id in ids { if s.clip(id) is .Some(c) { if c.links.attached is .Some(a) { if a.offset.is_some() { fail animation.stop(sheet.say("This clip stays by a point of a video. Let it go first.", "Klip ini menempel pada titik di video. Lepaskan dulu.")) } } } }
+            for id in ids { if s.clip(id) is .Some(c) { if c.links.attached is .Some(a) { if a.offset.is_some() { fail sheet.stop("This clip stays by a point of a video. Let it go first.", "Klip ini menempel pada titik di video. Lepaskan dulu.") } } } }
             tell(mut t, ask, "reset", animation.for_clips(s, ids))?
-            t.done("Reset place")
+            t.done("Reset clips")
+        }
+        "letGo" => {
+            for id in ids {
+                let c = s.clip(id) ?? continue
+                if !is_on_point(c) { continue }
+                let v = for_one(c, s, at)
+                say_plainly(mut t, "detach", v)?
+            }
+            t.done("Detach")
         }
         "uncrop" => {
             let v = animation.for_clips(s, ids)
@@ -177,10 +195,18 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let chosen = animation.picked(ask, s)?
     let at = animation.playhead(ask)?
     let t = animation.turn_of(p)
-    if key == "speed" || key == "ramp" {
+    if key == "speed" || key == "ramp" || key == "paceLine" {
         let ids = playing_of(s, chosen)
-        if ids.is_empty() { fail no_clip_selected(sheet) }
+        if ids.is_empty() { fail sheet.nothing_picked() }
         sheet.need_free(s, ids)?
+        if key == "paceLine" {
+            for id in ids {
+                let c = s.clip(id) ?? continue
+                let new = pace_drawn(c, value) ?? fail sheet.stop("Draw a line with 2 to 16 points.", "Gambar garis dengan 2 sampai 16 titik.")
+                pace(mut t, sheet, s.id, id, new)?
+            }
+            return t.done("Speed ramp")
+        }
         if key == "speed" {
             let rate = std.f64.clamp(sheet.typed_number(value, 1.0)?, timeline.SLOWEST, timeline.FASTEST)
             for id in ids {
@@ -200,8 +226,13 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         return t.done("Speed ramp")
     }
     let ids = seen_of(s, chosen)
-    if ids.is_empty() { fail no_clip_selected(sheet) }
+    if ids.is_empty() { fail sheet.nothing_picked() }
     sheet.need_free(s, ids)?
+    if key == "steady" {
+        if !STRENGTHS.any({ x => x.0 == value }) { return .Unknown }
+        return steady_chosen(mut t, ask, s, ids, value)?
+    }
+    if key == "point" || key == "pointAll" { return point_picked(ask, p, sheet, s, ids, value, key == "pointAll", at)? }
     if animation.after_word(key, "crop:") is .Some(side) {
         let i = CUTS.find_index({ x => x.0 == side }) ?? return .Unknown
         let across = side == "left" || side == "right"
@@ -219,11 +250,8 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     }
     if !is_slider(key) || animation.setting_now(p, s, ids, key, at).is_none() { return .Unknown }
     let x = sheet.typed_number(value, slider_for(key).scale)?
-    // A clip of no size could not be taken hold of any more.
-    if key == "scale" { x = std.f64.max(x, LEAST) }
     t.set(sheet, p, s, ids, key, at, .Number(x))?
-    let name = match key { "scaleX" => "width".clone(), "scaleY" => "height".clone(), _ => animation.label_for(key).0.lower() }
-    t.done("Set ${name}")
+    t.done(match key { "scaleX" => "Set scale width".clone(), "scaleY" => "Set scale height".clone(), _ => animation.step_for(key) })
 }
 
 /// Plays a clip at another speed; what is after it on the main track goes along where gaps close by themselves.
@@ -250,7 +278,6 @@ priv fn ramp_edits(p: project.Project, scene: str, id: str, shape: Option<timeli
 priv fn persons_way(p: project.Project) -> timeline.How { timeline.How { by: .Person, ..timeline.How.of(p) } }
 
 priv fn no_speed(sheet: animation.Sheet, s: project.Scene, why: timeline.Refusal) -> animation.Stop {
-    if why is .SpeedNeedsRoom { return animation.stop(sheet.say(why.message(), "Kecepatan ini menimpa klip berikutnya. Nyalakan Ripple atau beri ruang di track.")) }
     animation.stopped(why, s)
 }
 
