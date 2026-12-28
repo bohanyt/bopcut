@@ -1,0 +1,140 @@
+namespace place
+
+priv fn said_in(n: std.json.DocNode, key: str) -> str { if n.get(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+
+/// The parts the page gets, as "kind key=side" each, with "+" or "-" for the mark of a keyframe and "!" for a grey one.
+priv fn parts_of(reply: feature.Reply) -> str {
+    let said = match reply { .Says { values, .. } => values.clone(), .Refuses { why } => return why.clone(), _ => return "no panel" }
+    let doc = std.json.Doc.parse(said) catch { _bad => return "no JSON: ${said}" }
+    let list = doc.root().get("parts") ?? return "no parts"
+    let out: Vec<str> = []
+    for i in 0..list.len() {
+        let n = list.at(i) ?? continue
+        let mark = match said_in(n, "keyed") { "on" => "+", "off" => "-", _ => "" }
+        let grey = if n.get("on") is .Some(x) { if x.as_bool() ?? true { "" } else { "!" } } else { "" }
+        out.push("${said_in(n, "kind")} ${said_in(n, "key")}=${said_in(n, "side")}${mark}${grey}")
+    }
+    "|${std.text.join(out, "|")}|"
+}
+
+priv fn asked(clips: str, at: u64, key: str) -> str { "{\"place\":\"settings\",\"clips\":[${clips}],\"at\":${at},\"lang\":\"en\",\"key\":\"${key}\"}" }
+
+/// The tab for these clips with the playhead at 0.
+priv fn tab_of(c: project.Client, clips: str) -> str { parts_of(message(c.project, "panel", asked(clips, 0, ""))) }
+
+priv fn done(mut c: project.Client, reply: feature.Reply) -> str {
+    match reply {
+        .Does { label, edits, .. } => match try c.run(label, edits.clone(), .Strict) {
+            .Ok(_) => "ok ${label}",
+            .Err(why) => "project: ${why.message()}",
+        },
+        .Says { .. } => "same",
+        .Refuses { why } => why.clone(),
+        .Unknown => "unknown",
+    }
+}
+
+priv fn pressed(mut c: project.Client, clips: str, key: str) -> str {
+    let reply = message(c.project, "press", asked(clips, 0, key))
+    done(mut c, reply)
+}
+
+priv fn wrote(mut c: project.Client, clips: str, key: str, value: str) -> str {
+    let line = asked(clips, 0, key)
+    let doc = std.json.Doc.parse("${line[..line.len() - 1]},${SIZES}}") catch { _bad => return "no JSON" }
+    let reply = call("typed", doc.root(), value, c.project)
+    done(mut c, reply)
+}
+
+test "the tab shows place, size, layers and speed of a clip, and nothing without one" {
+    let c = alone()
+    assert tab_of(c, "") == "||"
+    let parts = tab_of(c, r#""clip""#)
+    assert parts.starts_with("|number scale=100-|number x=0-|number y=0-|number turn=0-|number opacity=100-|text size=title|button fit=|button part:whole=|button part:top=|")
+    assert parts.contains("|button layer:front=|button layer:forward=|button layer:backward=!|button layer:back=!|space room=|button reset=|more placeMore=|number crop:left=0|")
+    assert parts.contains("|switch mirror=|switch flip=|") && parts.ends_with("|more pace=|number speed=1|choice ramp=none|end end=|")
+    // A sound has only its speed.
+    assert tab_of(c, r#""song""#) == "|text pace=title|number speed=1|choice ramp=none|end end=|"
+    // A text covers no half of the frame. While nobody says how large it is, it lines up with the middle only.
+    let words = parts_of(bare(c.project, "panel", asked(r#""hey""#, 0, "")))
+    assert words.contains("|button fit=!|button part:whole=!|") && words.contains("|button align:left=!|button align:center-x=|button align:right=!|") && !words.contains("crop:")
+    assert tab_of(c, r#""hey""#).contains("|button fit=|button part:whole=!|")
+    // Past its end a clip has no mark for a keyframe.
+    assert parts_of(message(c.project, "panel", asked(r#""clip""#, 1200000, ""))).starts_with("|number scale=100|")
+}
+
+test "sliders set a clip, with keyframes at the playhead, and a mirrored one stays so" {
+    let c = alone()
+    assert wrote(mut c, r#""clip""#, "scale", "50") == "ok Set size" && number(c, "clip", "transform.scaleX") == 0.5 && number(c, "clip", "transform.scaleY") == 0.5
+    assert pressed(mut c, r#""clip""#, "mirror") == "ok Mirror clips" && number(c, "clip", "transform.scaleX") == -0.5
+    let parts = tab_of(c, r#""clip""#)
+    assert parts.starts_with("|number scale=50-|") && parts.contains("|switch mirror=on|switch flip=|")
+    assert wrote(mut c, r#""clip""#, "scale", "25") == "ok Set size" && number(c, "clip", "transform.scaleX") == -0.25 && number(c, "clip", "transform.scaleY") == 0.25
+    assert pressed(mut c, r#""clip""#, "mirror") == "ok Mirror clips" && number(c, "clip", "transform.scaleX") == 0.25
+    assert pressed(mut c, r#""clip""#, "keyed x") == "ok Keyframe" && tab_of(c, r#""clip""#).contains("|number x=0+|")
+    assert wrote(mut c, r#""clip""#, "x", "120") == "ok Set left and right" && keys(c, "clip", "transform.positionX") == "0=120"
+    assert pressed(mut c, r#""clip""#, "keyed x") == "ok Delete keyframe" && keys(c, "clip", "transform.positionX") == ""
+    assert wrote(mut c, r#""hey","box""#, "opacity", "40") == "ok Set how solid" && number(c, "hey", "opacity") == 0.4 && number(c, "box", "opacity") == 0.4
+    assert wrote(mut c, r#""hey""#, "x", "far") == "Type a number here." && wrote(mut c, r#""hey""#, "volume", "1") == "unknown"
+}
+
+test "a clip fills a half of the frame, the frame, and fits whole again" {
+    let c = alone()
+    assert pressed(mut c, r#""clip""#, "part:top") == "ok Fill frame"
+    assert near(number(c, "clip", "transform.scaleX"), 1.580247) && near(number(c, "clip", "transform.positionY"), -480.0) && crop_of(clip(c, "clip")).is_some()
+    assert tab_of(c, r#""clip""#).contains("|button part:whole=|button part:top=now|button part:bottom=|")
+    assert pressed(mut c, r#""clip""#, "part:whole") == "ok Fill frame" && near(number(c, "clip", "transform.scaleX"), 3.160494) && crop_of(clip(c, "clip")).is_none()
+    assert pressed(mut c, r#""clip""#, "part:left") == "ok Fill frame" && pressed(mut c, r#""clip""#, "fit") == "ok Fit clip"
+    assert near(number(c, "clip", "transform.scaleX"), 1.0) && near(number(c, "clip", "transform.positionX"), 0.0) && crop_of(clip(c, "clip")).is_none()
+    key(mut c, "head", "transform.positionX", [(0.0, 0.0), (1.0, 50.0)])
+    assert pressed(mut c, r#""head""#, "part:top") == "This clip moves by keyframes. Remove them in Animation first."
+}
+
+test "lining up, back to the middle, and cropping" {
+    let c = with_params("clip", [("transform.scaleX", 0.5), ("transform.scaleY", 0.5)])
+    assert pressed(mut c, r#""clip""#, "align:left") == "ok Align clips" && near(number(c, "clip", "transform.positionX"), -270.0)
+    set(mut c, "hey", [("transform.positionX", 50.0)])
+    let reply = bare(c.project, "press", asked(r#""hey""#, 0, "align:center-x"))
+    assert done(mut c, reply) == "ok Align clips" && near(number(c, "hey", "transform.positionX"), 0.0)
+    assert pressed(mut c, r#""clip""#, "reset") == "ok Reset place" && where_is(c, "clip", 0.0) == "0 0 1 1 0"
+    assert wrote(mut c, r#""clip""#, "crop:left", "10") == "ok Crop" && near(cut_now(clip(c, "clip"), "left"), 0.1)
+    // The other side leaves something to see.
+    assert wrote(mut c, r#""clip""#, "crop:right", "99") == "ok Crop" && near(cut_now(clip(c, "clip"), "right"), 0.88)
+    assert tab_of(c, r#""clip""#).contains("|number crop:left=10|number crop:top=0|number crop:right=88|number crop:bottom=0|button uncrop=|")
+    assert pressed(mut c, r#""clip""#, "uncrop") == "ok Crop" && crop_of(clip(c, "clip")).is_none()
+}
+
+test "layers: over and under the others, and never under the main track" {
+    let c = alone()
+    assert tab_of(c, r#""photo""#).contains("|button layer:front=|button layer:forward=|button layer:backward=!|button layer:back=!|")
+    assert pressed(mut c, r#""photo""#, "layer:front") == "ok Change order" && layer_of(c.project.scenes[0], "photo") == .Some(0)
+    assert pressed(mut c, r#""photo""#, "layer:front") == "same"
+    assert pressed(mut c, r#""photo""#, "layer:back") == "ok Change order"
+    assert !room_around(c.project.scenes[0], "photo").1 && layer_of(c.project.scenes[0], "photo") != .Some(c.project.scenes[0].tracks.overlay.len())
+    assert pressed(mut c, r#""hey""#, "layer:backward") == "ok Change order" && !room_around(c.project.scenes[0], "box").0
+}
+
+test "speed, a ramp, and the pitch" {
+    let c = alone()
+    assert wrote(mut c, r#""clip""#, "speed", "2") == "ok Speed" && clip(c, "clip").duration == seconds(2.0)
+    assert tab_of(c, r#""clip""#).contains("|number speed=2|choice ramp=none|switch pitch=|")
+    assert pressed(mut c, r#""clip""#, "pitch") == "ok Keep pitch" && retime_of(clip(c, "clip")).keeps_pitch == .Some(true)
+    assert wrote(mut c, r#""next""#, "ramp", "slow-in") == "ok Speed ramp" && !retime_of(clip(c, "next")).points.is_empty()
+    assert tab_of(c, r#""next""#).contains("|choice ramp=own|")
+    assert wrote(mut c, r#""next""#, "ramp", "own") == "same"
+    assert wrote(mut c, r#""next""#, "ramp", "none") == "ok Speed ramp" && retime_of(clip(c, "next")).points.is_empty()
+    assert wrote(mut c, r#""song""#, "speed", "0.5") == "ok Speed" && clip(c, "song").duration == seconds(16.0)
+    assert wrote(mut c, r#""hey""#, "speed", "2") == "Select a clip first."
+}
+
+test "a press in the tab marks what a person set, and leaves locked clips alone" {
+    let p = film()
+    p.scenes[0].tracks.overlay[0].clips[0].agent_id = .Some("hey")
+    let c = project.Client.alone(p.clone())
+    assert wrote(mut c, r#""hey""#, "x", "30") == "ok Set left and right"
+    assert send(mut c, "set", r#"{"clip":"hey","x":0}"#).starts_with("A person set ")
+    p.scenes[0].tracks.overlay[0].locked = true
+    let d = project.Client.alone(p)
+    assert pressed(mut d, r#""hey""#, "layer:back") == "This clip is locked. Unlock it first."
+    assert pressed(mut d, r#""photo""#, "nothing") == "unknown"
+}
