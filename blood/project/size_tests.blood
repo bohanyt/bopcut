@@ -49,6 +49,8 @@ test "one change costs the same whatever the number of clips" {
     assert p.revision == 10
 }
 
+/// 3,000 edits written and read as JSON: about half a minute in the VM.
+@timeout(ms: 90000)
 test "moving all clips is one step" {
     let c = Client.alone(large())
     let edits = [Edit.set_clip("s", "c$i", .Start(clock.MediaTime { ticks: i.to_i64() * 100 + 50 })) for i in 0..CLIPS]
