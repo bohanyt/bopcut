@@ -240,10 +240,22 @@ export default async function (first, check, { steps }) {
 	await check("the preview goes on after the graphics card went away", async () => {
 		await tab.locator("#preview canvas").evaluateAll(async (all) => {
 			const { device } = all.map((canvas) => canvas.getContext("webgpu")).find(Boolean).getConfiguration();
+			// The browser has none to give at first, as after its own process for it stopped.
+			const ask = navigator.gpu.requestAdapter;
+			let left = 4;
+			navigator.gpu.requestAdapter = (...how) => (left-- > 0 ? Promise.resolve(null) : ask.apply(navigator.gpu, how));
+			window.lostCard = device;
 			device.destroy();
 			await device.lost;
 		});
-		await page.wait(500);
+		await page.until(
+			() => {
+				const all = [...document.getElementById("preview").shadowRoot.querySelectorAll("canvas")];
+				return all.some((canvas) => ![undefined, null, window.lostCard].includes(canvas.getContext("webgpu")?.getConfiguration()?.device));
+			},
+			"another card",
+			10000,
+		);
 		await page.seek(3000);
 		sameColor(await seen("another-card"), [0, 255, 0], "at 3 s", 24);
 	});

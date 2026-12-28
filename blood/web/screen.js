@@ -12,11 +12,19 @@ import { say } from "./words.js";
 
 /** Finer than this no screen of today needs the preview. */
 const SHARPEST = 3;
+/** A card lost more often than this within a minute is lost by what is drawn: another one helps no more. */
+const MOST_LOSSES = 5;
+/** The seconds it waits each time before it asks for another card: three minutes, as a browser may give none for two. */
+const WAITS = [0, 0.5, 1, 2, 4, 8, 15, 30, 60, 60];
 const { Show } = drawer;
 
 export class Screen {
 	#inside;
 	#device;
+	/** When cards were lost within the last minute. */
+	#losses = [];
+	/** Why nothing is drawn any more, for a person: empty as long as there is a card, or another one may still come. */
+	gone = "";
 	#film = null;
 	#show = null;
 	/** The last frame of the interface that asked, with the size of the box: for a film that is still opening. */
@@ -178,15 +186,20 @@ export class Screen {
 
 	#take(device) {
 		this.#device = device;
+		this.gone = "";
 		device.lost.then((info) => this.#lost(info));
+		device.addEventListener("uncapturederror", ({ error }) => sayFault(error));
 	}
 
 	/** The card went away. A browser needs seconds until it gives one again when its own process for it stopped. */
 	async #lost({ reason, message }) {
 		console.info(`The preview lost the graphics card: ${reason}. ${message}`);
-		let why = "";
-		for (let i = 0; i < 6; i++) {
-			await new Promise((done) => setTimeout(done, 500 * i));
+		const now = performance.now();
+		this.#losses = [...this.#losses.filter((at) => now - at < 60000), now];
+		let why = "it was lost again and again";
+		for (const wait of this.#losses.length > MOST_LOSSES ? [] : WAITS) {
+			if (wait === 8) send({ kind: "note", text: say("The preview waits for the graphics card.", "Pratinjau menunggu kartu grafis.") });
+			await new Promise((done) => setTimeout(done, wait * 1000));
 			try {
 				this.#take(await newDevice());
 				this.#show?.use(this.#device);
@@ -196,7 +209,8 @@ export class Screen {
 			}
 		}
 		console.info(`No other graphics card: ${why}`);
-		send({ kind: "note", text: say("The preview lost the graphics card. Restart the browser.", "Pratinjau kehilangan kartu grafis. Buka ulang browsernya.") });
+		this.gone = say("The preview lost the graphics card. Restart the browser.", "Pratinjau kehilangan kartu grafis. Buka ulang browsernya.");
+		send({ kind: "note", text: this.gone });
 	}
 
 	#hear({ kind }) {
@@ -283,6 +297,14 @@ async function newDevice() {
 		(await navigator.gpu.requestAdapter({ forceFallbackAdapter: true }));
 	if (!adapter) throw Error("no graphics card for WebGPU");
 	return adapter.requestDevice();
+}
+
+const faults = new Set();
+/** What a card refused is said once: it can come again with every frame. */
+function sayFault({ constructor, message }) {
+	if (faults.size >= 20 || faults.has(message)) return;
+	faults.add(message);
+	console.info(`The graphics card refused something (${constructor.name}): ${message}`);
 }
 
 /** The memory of a module that trapped can't be given back. */

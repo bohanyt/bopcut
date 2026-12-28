@@ -4,4 +4,5 @@ press: now
 panel: media
 light, act: media
 pose, light, kinds, save, forget: library
+shot, act: models
 add, place, play, pose, move, face, look, hold, show, style, camera, light: file
