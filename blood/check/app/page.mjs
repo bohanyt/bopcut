@@ -76,6 +76,31 @@ try {
 	const sent = await (await fetch(`${at}/media/${project}?name=tone.wav`, { method: "PUT", body: tone() })).json();
 	assert.deepEqual([sent.ok, sent.kind, sent.duration], [true, "audio", 2], JSON.stringify(sent));
 
+	// The page may use several threads (it is isolated from other sites), and its files load all the same.
+	const loads = await page.evaluate(async ({ project, sound }) => {
+		const canvas = document.createElement("canvas");
+		[canvas.width, canvas.height] = [40, 20];
+		const blob = await new Promise((done) => canvas.toBlob(done));
+		const picture = await (await fetch(`/media/${project}?name=dot.png`, { method: "PUT", body: blob })).json();
+		const shown = (element, event, address) =>
+			new Promise((done) => {
+				element.addEventListener(event, () => done(true));
+				element.addEventListener("error", () => done(false));
+				element.src = address;
+			});
+		const script = URL.createObjectURL(new Blob(["onmessage = ({ data }) => { Atomics.add(new Int32Array(data), 0, 7); postMessage(0); }"], { type: "text/javascript" }));
+		const memory = new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true });
+		await Promise.all([1, 2].map(() => new Promise((done, fail) => {
+			const worker = new Worker(script);
+			worker.onmessage = done;
+			worker.onerror = fail;
+			worker.postMessage(memory.buffer);
+		})));
+		const style = [...document.styleSheets].every((sheet) => sheet.cssRules.length > 0);
+		return { picture: await shown(new Image(), "load", `/media/${project}/${picture.media}`), sound: await shown(new Audio(), "loadedmetadata", `/media/${project}/${sound}`), threads: new Int32Array(memory.buffer)[0], style };
+	}, { project, sound: sent.media });
+	assert.deepEqual(loads, { picture: true, sound: true, threads: 14, style: true });
+
 	// A character waves: the server works out how, with the packages the page has too.
 	const ann = await (await fetch(`${at}/media/${project}?name=ann.glb`, { method: "PUT", body: person() })).json();
 	assert.equal(ann.ok, true, JSON.stringify(ann));
