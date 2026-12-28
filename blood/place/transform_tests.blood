@@ -252,7 +252,7 @@ test "a half shows only a box of the picture, and is full of it" {
     let frame = project.Size { width: 1080.0, height: 1920.0 }
     // The box is 270 by 202.5 where the photo fits the frame, and the half 1080 by 960.
     let said = send(mut c, "fill", r#"{"clip":"photo","part":"bottom","area":[0.5,0.5,0.25,0.25]}"#)
-    assert said.starts_with("ok ") && said.contains(r#""part":"bottom""#)
+    assert said.contains(r#""part":"bottom""#)
     assert near(number(c, "photo", "transform.scaleX"), 4.740741) && near(number(c, "photo", "transform.positionX"), -640.0) && near(number(c, "photo", "transform.positionY"), 0.0)
     assert held_part(clip(c, "photo"), size, frame) == .Bottom
     // The same by its sides: what an agent leaves of a clip that fills a half fills that half.

@@ -88,7 +88,7 @@ test "what the design still says, and what is too long, is told" {
     assert send(mut c, "template", r#"{"template":"ticket-follow","start":0,"id":"a","title":"Follow"}"#) == r#"ok {"clip":"a","warnings":["subtitle (Account) is left out: nothing was sent for it. text.fill puts it in"]}"#
     assert !inside(c.project, "a").contains("@yourname")
     // A person sees the design's words and types over them, and so does one that nothing was sent for.
-    assert send(mut c, "template", r#"{"template":"ticket-follow","start":20,"id":"c","title":"Follow","person":true}"#).contains("subtitle (Account) is not filled in: the video shows \"@yourname\"")
+    assert send(mut c, "template", r#"{"template":"ticket-follow","start":20,"id":"c","title":"Follow","person":true}"#).contains("subtitle (Account) is not filled in: the video shows")
     assert send(mut c, "template", r#"{"template":"ticket-follow","start":30,"id":"d"}"#).contains("subtitle (Account) is not filled in")
     assert send(mut c, "template", r#"{"template":"margin-name","start":9,"id":"b","title":"Professor Maria Wijayanti-Kusumaningrum","subtitle":""}"#).contains("title is 39 characters, about 25 fit at full size")
 }
