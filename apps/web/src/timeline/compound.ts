@@ -426,10 +426,15 @@ function getCompoundLayerBounds({
 /** The tracks without the transitions into these clips, which then start in their own place. */
 function withoutTransitionsInto({ tracks, elements }: { tracks: SceneTracks; elements: readonly ElementRef[] }): SceneTracks {
 	const gone = new Set(elements.flatMap(({ elementId }) => transitionPartsOf({ tracks, elementId }).map(({ element }) => element.id)));
+	return gone.size === 0 ? tracks : followTransitionSources({ before: tracks, after: withoutElements(tracks, gone) });
+}
+
+/** The tracks without the elements with these ids, and without the overlay tracks that leaves empty. */
+function withoutElements(tracks: SceneTracks, gone: ReadonlySet<string>): SceneTracks {
 	if (gone.size === 0) return tracks;
 	const strip = <T extends TimelineTrack>(track: T): T => (track.elements.some(({ id }) => gone.has(id))
 		? { ...track, elements: track.elements.filter(({ id }) => !gone.has(id)) } as T : track);
-	return followTransitionSources({ before: tracks, after: { main: strip(tracks.main), overlay: removeEmptiedTracks(tracks.overlay, tracks.overlay.map(strip)), audio: tracks.audio.map(strip) } });
+	return { main: strip(tracks.main), overlay: removeEmptiedTracks(tracks.overlay, tracks.overlay.map(strip)), audio: tracks.audio.map(strip) };
 }
 
 export function buildCompoundFromElements({
@@ -897,11 +902,19 @@ export function ungroupCompoundElement({
 		.sort((a, b) => Number(main.has(b.id)) - Number(main.has(a.id)));
 	const playsAt = (time: number) => clips.find(({ startTime }) => Math.abs(startTime - time) <= 1)
 		?? clips.find(({ startTime, duration }) => startTime <= time && time < startTime + duration);
+	const linksOf = transitionLinksIn(tracks);
+	const leadNowhere = new Set<string>();
 	const links = withClips(nextTracks, (element) => {
 		if (!came.has(element.id)) {
-			if (element.transitionOf !== compound.id) return element;
-			const into = playsAt(element.startTime);
-			return into ? { ...element, transitionOf: into.id } : element;
+			const { transitionOf, transitionFrom } = linksOf(element);
+			if (transitionOf !== compound.id && transitionFrom !== compound.id) return element;
+			// A flash or dip starts before the cut, so what counts is the start of the compound clip.
+			const into = transitionOf === compound.id ? playsAt(compound.startTime)?.id : transitionOf;
+			if (into === undefined) leadNowhere.add(element.id);
+			const next = { ...element, transitionOf: into };
+			// A transition out of the compound clip goes on showing its content, which none of its clips does alone.
+			if (transitionFrom === compound.id) delete next.transitionFrom;
+			return next;
 		}
 		const animations = animationsOfCopy(element.animations, (id) => restoredIds.get(id));
 		const names = { captionOf: named(element.captionOf), transitionOf: named(element.transitionOf), transitionFrom: named(element.transitionFrom) };
@@ -914,7 +927,7 @@ export function ungroupCompoundElement({
 		}
 		return next;
 	});
-	const linked = followProperties({ before: tracks, after: followAttached({ before: tracks, space: host.space === "3d", after: withClips(links, (element) => {
+	const linked = followProperties({ before: tracks, after: followAttached({ before: tracks, space: host.space === "3d", after: withClips(withoutElements(links, leadNowhere), (element) => {
 		if (!came.has(element.id) || !hasPlace(element)) return element;
 		const { attachedTo } = element;
 		if (attachedTo) return { ...element, attachedTo: { ...attachedTo, to: attachedTo.to.map((id) => restoredIds.get(id) ?? id) } };
