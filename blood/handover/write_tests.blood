@@ -45,6 +45,37 @@ test "at 29.97 the frames are counted in thirties, and a cut after an hour is on
     assert clip_in(n, "video", "a").at("file/rate/ntsc") == "FALSE" && clip_in(n, "video", "a").at("file/duration") == "360"
 }
 
+/// One clip of "a", from second 1 to 3, that begins 600 s into its file of an hour, in a timeline of `rate`. The file has
+/// the rate `fps`, as "[60,1]".
+priv fn mixed(rate: tempo.Rate, fps: str, how: str) -> Node {
+    let c = video("a", 1.0, 2.0, 600.0)
+    if how == "fast" { c.retime = .Some(project.Retime { rate: 2.0 }) }
+    if how == "back" { c.params.set(timeline.BACK, .Number(at(3600.0).ticks.to_f64())) }
+    let p = trip([c], [], [])
+    p.settings.fps = rate
+    let end = "}"
+    timeline_in(send(p, "{\"for\":\"premiere\",\"paths\":[{\"id\":\"f-a\",\"name\":\"a.mp4\",\"path\":\"/a.mp4\",\"length\":3600,\"width\":1280,\"height\":720,\"fps\":${fps},\"channels\":[2]${end}]${end}").1)
+}
+
+// README.md says where this is from: 600 s in are 15000 frames of 25, whatever rate the file has.
+test "a file with another rate than the timeline is counted in the frames of the timeline" {
+    for (rate, fps, n, file_base, file_ntsc, file_long) in [(tempo.Rate.AT_25, "[30,1]", 25i64, "30", "FALSE", "108000"), (tempo.Rate.AT_30, "[30000,1001]", 30, "30", "TRUE", "107892"), (tempo.Rate.AT_24, "[60,1]", 24, "60", "FALSE", "216000")] {
+        let plain = mixed(rate, fps, "")
+        let normal = "a ${n}-${3 * n} ${600 * n}-${602 * n} x1"
+        assert clips_in(plain, "video") == normal && clips_in(plain, "audio") == "${normal} | ${normal}"
+        // The clip says the rate it is counted in, and the file its own.
+        let c = clip_in(plain, "video", "a")
+        assert c.at("rate/timebase") == "${n}" && c.at("rate/ntsc") == "FALSE" && c.at("duration") == "${3600 * n}"
+        assert c.at("file/rate/timebase") == file_base && c.at("file/rate/ntsc") == file_ntsc && c.at("file/duration") == file_long
+        // At twice the speed a file is half as long, so 600 s in are 300 there.
+        let fast = mixed(rate, fps, "fast")
+        assert clips_in(fast, "video") == "a ${n}-${3 * n} ${300 * n}-${302 * n} x2" && clip_in(fast, "video", "a").at("duration") == "${1800 * n}"
+        // Backwards it is counted from the end of the file.
+        let back = mixed(rate, fps, "back")
+        assert clips_in(back, "video") == "${normal} back" && clips_in(back, "audio") == "${normal} back | ${normal} back"
+    }
+}
+
 test "the address of a file" {
     assert address_of("/home/me/a b.mp4") == "file://localhost/home/me/a%20b.mp4"
     assert address_of("C:\\Clips\\Jalan & jalan (1).mp4") == "file://localhost/C%3A/Clips/Jalan%20%26%20jalan%20%281%29.mp4"

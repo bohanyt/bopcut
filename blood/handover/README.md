@@ -24,7 +24,13 @@ What the project doesn't hold comes with the message:
 ## How it is written
 
 - **Frames.** All times are frames of the timeline, each counted by itself from its moment, so nothing adds up over an hour. 29.97 is 30 with `ntsc`. The format knows no 12.5: such a rate becomes the nearest whole one.
-- **Speed.** `in`, `out` and the length of a file count frames after the speed: at twice the speed a file is half as long. A ramp gets the one speed that takes it through the same part in the same time. A clip that plays backwards counts from the end of its file and says `reverse`.
+- **A file with another rate than the timeline.** `start`, `end`, `in`, `out` and `duration` of a clip count in the `rate` that stands in its own `clipitem`, and that is the rate of the timeline. Only `duration` in `file` counts in the rate of the file. One second of a video of 30 in a timeline of 25 is `in` 0, `out` 25, and not 30. The reasons, looked up on 28 December 2026:
+  - Apple's description of the format says of [`mixedratesoffset`](https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/FinalCutPro_XML/Elements/Elements.html): "In points are stored in the frame rate of a sequence", with a clip of 60 in a sequence of 30 whose in point 3 becomes 1; and of `rate`, that it is the time scale to read the time values of a clip with.
+  - [OpenTimelineIO's reader](https://github.com/OpenTimelineIO/otio-fcp-adapter/blob/main/src/otio_fcp_adapter/fcp_xml.py) takes `in` with the `rate` of the `clipitem`, or of what is around it, and the length of a file with that of the file.
+  - Premiere's own exports say each in point twice, as `in` and in ticks that need no rate (`pproTicksIn`). Of 77 clips at normal speed in public files, whose video has another rate than the sequence, 72 agree with the rate of the `clipitem`, 64 of them with that alone, and none with that of the file alone. The other 5 agree with neither: they are of one file that a program made, and its ticks drift. In all 77 the `clipitem` has the rate of the sequence.
+  - In exports of DaVinci Resolve all 270 such clips have the rate of the sequence in their `clipitem`, and `out - in` is as long as `end - start` in it; for 228 it would not be in the rate of the file.
+- **Between two frames.** A video of 60 can begin on a frame that a timeline of 24 has no number for. The format has whole numbers only, so there the first picture is up to half a frame of the timeline beside ours. It is so for each clip by itself and does not add up.
+- **Speed.** `in`, `out` and the length of a file count frames after the speed: at twice the speed a file is half as long. Premiere's own files do the same: of a clip at 200.151 % its `in` times the speed is its ticks, to a frame. A ramp gets the one speed that takes it through the same part in the same time. A clip that plays backwards counts from the end of its file and says `reverse`.
 - **Place.** A size is in percent of the file's own pixels, a place in widths and heights of the file from the middle of the frame.
 - **Movement.** A clip that can move is looked at on every frame, as `picture` draws it: keyframes with their curves, animations that come in and go out, what it follows, a shake, a hand that holds the camera, a slide. Keys with straight lines between them pass all of that within half a pixel, a tenth of a percent of size, a twentieth of a degree and a quarter of a percent of opacity.
 - **Tracks.** One track there can't have two clips at one moment, or sounds of one channel and of two. Then ours becomes several, in the order they are drawn.
@@ -40,6 +46,7 @@ All in `write_tests`, with a reader of the file in `kit_tests` that shares nothi
 |---|---|
 | File, in, out, start, end, place, speed | "the file read back has every clip" |
 | Frame rates over 1001 | "at 29.97 the frames are counted in thirties" |
+| A file with another rate than the timeline | "a file with another rate than the timeline is counted in the frames of the timeline" |
 | Paths of Windows, of other computers, with any letters | "the address of a file" |
 | Stereo, one channel, a recording with several sound tracks | "a stereo sound is on two tracks" |
 | Size against the file's own pixels, boxes of images | "a wide video in a tall frame" |

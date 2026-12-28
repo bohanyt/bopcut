@@ -54,6 +54,13 @@ export const handoverScripts = [
 		actions: both,
 	},
 	{
+		// Files of 30 frames a second in a project of 25: a second of them is 25 frames there.
+		name: "handover-rates",
+		project: { fps: 25 },
+		start: [film("one", 0, 4, { sourceAudio: true }), second("two", 4, 3, { trimStart: 1 }), second("fast", 8, 2, { sourceAudio: true, trimStart: 1.2, speed: 2 }), sound("voice", "voice", 0.4, 6, { trimStart: 1 })],
+		actions: both,
+	},
+	{
 		name: "handover-tall",
 		project: { shape: "tall" },
 		start: [film("one", 0, 4, { sourceAudio: true }), ...cards(clip("photo", "photo", 1, 2, { params: { "transform.positionY": 200 } })), text("title", "Hello there", 0, 2), film("last", 4, 3)],
