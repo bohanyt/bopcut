@@ -157,6 +157,7 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
     let height = if s.canvas is .Some(size) { size.height } else { p.settings.canvas.height }
     let ripple = if p.settings.ripples_main { ", gaps on main close" } else { "" }
     let lines: Vec<str> = ["scene ${s.id}: ${num(width)} x ${num(height)}, ${sec(s.duration())} s${ripple}"]
+    let shapes = shapes_of(ask)
     let count: u64 = 0
     for place in s.track_places() {
         if s.track_at(place) is .Some(t) {
@@ -168,7 +169,8 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
             for i in order {
                 let shown = span(t.clips[i])
                 let camera = angle_of(p, t.clips[i])
-                spans.push("${shown}${camera}")
+                let lies = frame_of(t.clips[i], shapes, width, height)
+                spans.push("${shown}${lies}${camera}")
             }
             count += t.clips.len()
             let locked = if t.locked { " (locked)" } else { "" }
@@ -303,6 +305,9 @@ priv fn problems(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
             }
         }
     }
+    let frame_width = if s.canvas is .Some(size) { size.width } else { p.settings.canvas.width }
+    let frame_height = if s.canvas is .Some(size) { size.height } else { p.settings.canvas.height }
+    borders(s, shapes_of(ask), frame_width, frame_height, mut lines)
     let v = feature.Values.new()
     v.count("problems", lines.len())
     v.number("duration", s.duration().to_seconds())

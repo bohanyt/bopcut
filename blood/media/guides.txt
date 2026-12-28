@@ -1,0 +1,16 @@
+The project's files: add one, list them, find one again.
+== media.list
+The files of the project, a line each: id, kind, length, size, name. MISSING: the file is not where it was.
+{"do":"media.list"}
+== media.add
+Brings a file into the project. "path" is counted from a folder the person opened, or whole. The answer names its id ("media"): place takes that. "copy":true keeps a copy with the project.
+{"do":"media.add","path":"take 1.mp4"}
+== media.found
+A file that is MISSING is at another "path" now. It has to be the same recording; "over":true takes another one in its place.
+{"do":"media.found","media":"take-1","path":"moved/take 1.mp4"}
+== media.rename
+Another name for a file in the list. The file on disk keeps its own.
+{"do":"media.rename","media":"take-1","name":"Interview"}
+== media.remove
+Takes a file out of the project. Refused while clips play it.
+{"do":"media.remove","media":"take-1"}

@@ -1,0 +1,73 @@
+// What a feature package wants from outside with a message: `wants.txt` in the folder of the
+// package. A line names messages and things, as `caption, fix: words` or `*: now` (`*` is every
+// message of the package). The things:
+//
+//   now      the date and time, as text ("2026-01-02T03:04:05.000Z"): the module has no clock
+//   kept     what the package keeps beside the project, as the JSON it gave back last
+//   library  what the package keeps for the person, outside every project
+//   facts    "kind", "length", "width" and "height" of the file that "media" names, or that the clip
+//            in "clip" plays
+//   words    the words of that file, as [{"text","start","end"}] in seconds of the file
+//   gone     the ids of the project's files that are not where they were
+//   files    the project's files with a picture, as [{"id","width","height"}]
+//
+// The server puts them into the first line of the call (agents.js), so they are part of the call the
+// journal holds, and a replay needs neither the files nor a clock. A field the caller sends itself
+// wins over a filled one, but not "kept" and "library": those nobody outside can forge. A message
+// gives "kept" or "library" back as a value of its answer, and the server stores it.
+
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+export const THINGS = ["now", "kept", "library", "facts", "words", "gone", "files"];
+
+/** The lines of one file, as `[[message, things]]`. */
+export function wantsOf(text, where = "wants.txt") {
+	const out = [];
+	for (const written of text.replaceAll("\r", "").split("\n")) {
+		const line = written.replace(/#.*$/, "").trim();
+		if (!line) continue;
+		const at = line.indexOf(":");
+		const names = at < 0 ? [] : line.slice(0, at).split(",").map((name) => name.trim()).filter(Boolean);
+		const things = at < 0 ? [] : line.slice(at + 1).split(",").map((thing) => thing.trim()).filter(Boolean);
+		if (!names.length || !things.length) throw Error(`${where}: "${written}" is not "message: thing"`);
+		for (const thing of things) if (!THINGS.includes(thing)) throw Error(`${where}: there is no "${thing}". There are: ${THINGS.join(", ")}`);
+		for (const name of names) {
+			if (name !== "*" && !/^\w+$/.test(name)) throw Error(`${where}: "${name}" is no name of a message`);
+			out.push([name, things]);
+		}
+	}
+	return out;
+}
+
+export class Wants {
+	/** "package.message" (or "package.*") to its things. */
+	#by = new Map();
+
+	add(name, text, where) {
+		for (const [message, things] of wantsOf(text, where)) {
+			const key = `${name}.${message}`;
+			const set = this.#by.get(key) ?? new Set();
+			for (const thing of things) set.add(thing);
+			this.#by.set(key, set);
+		}
+		return this;
+	}
+
+	/** The things the message `name` ("package.message") wants. */
+	of(name) {
+		const pack = name.slice(0, name.indexOf("."));
+		return new Set([...(this.#by.get(`${pack}.*`) ?? []), ...(this.#by.get(name) ?? [])]);
+	}
+}
+
+/** The wants of every package in `folder` (the folder this one is in). */
+export function loadWants(folder = fileURLToPath(new URL("../", import.meta.url))) {
+	const at = folder.replace(/[\\/]+$/, "");
+	const wants = new Wants();
+	for (const entry of readdirSync(at, { withFileTypes: true })) {
+		const file = `${at}/${entry.name}/wants.txt`;
+		if (entry.isDirectory() && existsSync(file)) wants.add(entry.name, readFileSync(file, "utf8"), `${entry.name}/wants.txt`);
+	}
+	return wants;
+}

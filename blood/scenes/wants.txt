@@ -1,3 +1,3 @@
-# What the server gives with a message of this package, once it reads these files.
+# What the server gives with a message of this package: see server/wants.js.
 new, cover, compound, multicam: now
 fill: files

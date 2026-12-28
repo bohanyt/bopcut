@@ -1,3 +1,4 @@
+Tall or wide cuts of one video, covers, several cameras.
 == scenes.read
 The cuts of the project and its compound clips, a line each: id, name, frame, length, and which one is open.
 {"do":"scenes.read"}
@@ -37,3 +38,6 @@ Who shows when, as one list: [second of the timeline, number of the camera], cou
 == scenes.camera
 One camera of a multicam clip: its "name", "heard" (true plays its sound), "to" (its new number).
 {"do":"scenes.camera","clip":"talk","angle":2,"name":"Guest","heard":true}
+== scenes.kinds
+What can be made here, and the sizes that have a name.
+{"do":"scenes.kinds"}

@@ -1,6 +1,6 @@
 # animation
 
-How things move. Each message works on one `"clip"` or on a list of `"clips"`, all of them or none, as one step that undo takes back. A clip goes by its id or by the name an agent gave it. Times are seconds from the start of the clip, and a time that can only be one of the timeline is refused with the one to send.
+How things move. Each message works on one `"clip"` or on a list of `"clips"`, all of them or none, as one step that undo takes back. A clip goes by its id or by the name an agent gave it. Times are seconds from the start of the clip, and one outside the clip is refused with what to send. In a list of keys those are left out, and `warning` says which.
 
 | Message | Fields |
 |---|---|
@@ -53,6 +53,7 @@ Other packages use what is `pub` here: `with_follows` has to see the edits of ev
 | Values stay in range; colors have keys | a value is held to the range of its setting |
 | Curves, bounce, own curves | the curves |
 | Moving, copying, deleting, clearing | moved keys keep their curve; copies go to other clips; single keys go |
+| A time outside the clip | a time outside the clip is refused, and in a list left out and told |
 | Several clips at once | one message changes several clips as one step |
 | A changed value on a setting with keys | a value set on a setting with keys needs a time |
 | Locked clips, a person's changes | a locked clip is left alone; what a person set stays |

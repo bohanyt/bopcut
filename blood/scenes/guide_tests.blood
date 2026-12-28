@@ -1,7 +1,7 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
 namespace scenes
 
-priv const GUIDE: [str; 12] = [
+priv const GUIDE: [str; 13] = [
     r#"{"do":"scenes.read"}"#,
     r#"{"do":"scenes.new","name":"Short","size":"9:16"}"#,
     r#"{"do":"scenes.open","scene":"Short"}"#,
@@ -14,6 +14,7 @@ priv const GUIDE: [str; 12] = [
     r#"{"do":"scenes.cameras","clip":"talk"}"#,
     r#"{"do":"scenes.angles","clip":"talk","cuts":[[0,1],[12.4,2],[18,1]]}"#,
     r#"{"do":"scenes.camera","clip":"talk","angle":2,"name":"Guest","heard":true}"#,
+    r#"{"do":"scenes.kinds"}"#,
 ]
 
 /// Sends a line as the server does: "do" names the message.
@@ -44,7 +45,7 @@ test "every line of the guides runs" {
     for line in GUIDE {
         let said = follow_guide(mut c, line)
         // A read answers its values, everything else a step.
-        assert said.starts_with(if line.contains("scenes.read") || line.contains("scenes.cameras") { "{" } else { "ok " })
+        assert said.starts_with(if line.contains("scenes.read") || line.contains("scenes.kinds") || line.contains("scenes.cameras") { "{" } else { "ok " })
     }
 }
 

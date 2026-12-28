@@ -19,10 +19,14 @@
 // writer was first: the operation is made again on what that writer left (so two agents never end
 // with one id), a few times, and then the agent is told to read and send again.
 
+import { basename } from "node:path";
+import { below, Files } from "./files.js";
 import { directLink } from "./link.js";
 import { loadGuides } from "./guides.js";
+import { Outside } from "./outside.js";
 import { Refusal } from "./refusal.js";
 import { Seat } from "./seat.js";
+import { loadWants } from "./wants.js";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 const SHAPES = { tall: [1080, 1920], wide: [1920, 1080], square: [1080, 1080] };
@@ -30,6 +34,9 @@ const NO_PROJECT = 'There is no project yet. Send do with {"ops":[{"do":"new","n
 const NO_OPS = 'Send "ops": a list of operations, as {"ops":[{"do":"split","clip":"a1","at":3}]}. guide lists them.';
 const MOST_OPS = 200;
 const decoder = new TextDecoder();
+/** An operation that was refused before it reached the module, and why. */
+const REFUSED = Symbol("refused");
+const PICTURE = /\.(png|jpe?g|webp|gif|bmp|avif|heic|svg)$/i;
 
 const no = (why, more) => ({ ok: false, ...more, why });
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -97,8 +104,6 @@ export class Agents {
 	again = 0;
 
 	#places = new Map();
-	/** What the feature packages say about themselves, by name. */
-	#said = new Map();
 	#sweep = null;
 
 	/**
@@ -117,6 +122,9 @@ export class Agents {
 		settleWithin = 8000,
 		tries = 3,
 		now = () => new Date().toISOString(),
+		wants = loadWants(),
+		outside = new Outside({ root: rooms.root }),
+		files = new Files({ root: rooms.root, outside }),
 	}) {
 		this.rooms = rooms;
 		this.makeHost = makeHost;
@@ -125,6 +133,11 @@ export class Agents {
 		this.settleWithin = settleWithin;
 		this.tries = tries;
 		this.now = now;
+		// What the packages want with a message (wants.js), what is kept outside the projects' texts
+		// (outside.js), and the files on disk (files.js).
+		this.wants = wants;
+		this.outside = outside;
+		this.files = files;
 		if (idleAfter) {
 			this.#sweep = setInterval(() => this.#letGo(), Math.min(idleAfter, 60000));
 			this.#sweep.unref?.();
@@ -144,10 +157,7 @@ export class Agents {
 		try {
 			if (!args || typeof args !== "object" || Array.isArray(args)) return no(`Send what ${name} takes as an object, as {}.`);
 			if (!NAME.test(who)) return no("The name of an agent is letters, digits and dashes, 32 at most.");
-			if (name === "guide") {
-				const guide = this.guides.get(args.topic);
-				return guide.package ? this.#packageGuide(guide.package) : guide;
-			}
+			if (name === "guide") return this.guides.get(args.topic);
 			if (name === "read") return await this.#look("read", args, who);
 			if (name === "check") return await this.#look("check", args, who);
 			if (name === "do") return await this.#do(args, who);
@@ -156,28 +166,6 @@ export class Agents {
 			if (error?.name === "Refusal" || error?.name === "LinkError" || error?.kind) return no(error.message);
 			return no(`The editor failed: ${error?.message ?? error}`);
 		}
-	}
-
-	/**
-	 * What a feature package says about itself: the text of its message `kinds`, asked once of a
-	 * module with an empty project. The first word of a line is the operation's name.
-	 */
-	#packageGuide(name) {
-		let text = this.#said.get(name);
-		if (text === undefined) {
-			const host = this.makeHost();
-			try {
-				const opened = host.open(emptyProject({ id: "guide", name: "Guide", width: 1920, height: 1080 }), { as: "alone" });
-				if (opened.ok === false) return no(opened.why ?? `The editor could not ask "${name}".`);
-				const answer = host.message(`${name}.kinds`, {});
-				if (!answer.ok) return no(answer.why ?? `The editor has no guide for "${name}".`);
-				text = `Send each as {"do":"${name}.NAME", and its fields}. NAME is the first word of a line:\n${decoder.decode(answer.text ?? new Uint8Array(0))}`;
-			} finally {
-				host.close?.();
-			}
-			this.#said.set(name, text);
-		}
-		return { ok: true, topic: name, text };
 	}
 
 	/** Lets every agent go. */
@@ -307,7 +295,8 @@ export class Agents {
 	async #look(what, args, who) {
 		const id = await this.#project(args);
 		return this.#at(id, who, ({ seat }) => {
-			const answer = seat.message(`agent.${what}`, args.scene === undefined ? {} : { scene: args.scene });
+			const given = this.#given(seat, id, `agent.${what}`, args.scene === undefined ? {} : { scene: args.scene });
+			const answer = seat.message(`agent.${what}`, given.fields);
 			if (!answer.ok) return no(answer.why);
 			const lines = answer.text ? decoder.decode(answer.text) : "";
 			if (what === "check") return { ok: true, project: id, ...answer.got, text: lines || "Nothing is wrong." };
@@ -346,7 +335,8 @@ export class Agents {
 		if (rest.length) {
 			try {
 				id ??= await this.#project(args);
-				late = await this.#at(id, who, (place) => this.#run(place, rest, args.one === true, results, args.label));
+				const project = id;
+				late = await this.#at(id, who, (place) => this.#run(place, project, rest, args.one === true, results, args.label));
 			} catch (error) {
 				// What was done before this stays told.
 				if (!results.length) throw error;
@@ -375,9 +365,12 @@ export class Agents {
 	}
 
 	/** Runs `ops` at a seat and puts what each did in `results`. Answers whether the log is late. */
-	async #run(place, ops, one, results, label) {
+	async #run(place, project, asked, one, results, label) {
 		const { seat, tells } = place;
 		const start = results.length;
+		// What needs the disk is looked at first: the operations themselves then run in one breath.
+		const ops = [];
+		for (const op of asked) ops.push(await this.#prepare(seat, project, op));
 		const byLog = (refused, name) => {
 			const hint = /main track/.test(refused.why) ? 'Send it again without "ripple".' : "Call read, then send it again.";
 			return no(`The editor refused this (${refused.why}). Nothing changed. ${hint}`, { do: name });
@@ -387,7 +380,7 @@ export class Agents {
 				tells.length = 0;
 				seat.begin(typeof label === "string" && label.trim() ? label.trim().slice(0, 80) : "Agent's edits");
 				for (const op of ops) {
-					const result = this.#send(seat, op, true);
+					const result = this.#send(seat, project, op, true);
 					results.push(result);
 					if (!result.ok) break;
 				}
@@ -414,7 +407,7 @@ export class Agents {
 			let late = false;
 			for (let attempt = 1; ; attempt += 1) {
 				tells.length = 0;
-				result = this.#send(seat, op, false);
+				result = this.#send(seat, project, op, false);
 				if (!result.ok || !result.seq) break;
 				const answered = await this.#answered(place);
 				late = answered.late;
@@ -432,10 +425,100 @@ export class Agents {
 		return false;
 	}
 
+	/**
+	 * What needs the disk before an operation runs. A file that is brought in (`media.add`) or found
+	 * again (`media.found`) is looked for in the opened folders, read by ffprobe and, with `"copy"`,
+	 * copied into the project's own folder. The path the module gets is where the file really is.
+	 */
+	async #prepare(seat, project, op) {
+		const name = typeof op?.do === "string" ? op.do.replaceAll("-", "_") : "";
+		if (name !== "media.add" && name !== "media.found") return op;
+		try {
+			const { copy, copied: _, ...fields } = op;
+			const real = await this.files.find(project, fields.path);
+			const { unread, ...known } = await this.files.facts(real);
+			const file = basename(real);
+			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture or sound.`);
+			if (unread && fields.duration === undefined && !PICTURE.test(file))
+				throw new Refusal("call", `The server can't read "${file}": ffprobe of FFmpeg is not installed. Send "duration" in seconds too, and "width" and "height" for a video.`);
+			const own = this.outside.copies(project);
+			const there = (this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === real);
+			let path = real;
+			if ((copy === true || copy === "true") && !there && !below(own, real)) {
+				const named = seat.message("media.name", { name: file, taken: await this.files.copies(project) });
+				if (!named.ok) throw new Refusal("call", named.why ?? `"${file}" can't be copied.`);
+				path = await this.files.copy(project, real, named.got.name);
+			}
+			// What the caller says of the file itself wins over what was read; where it is does not.
+			return { ...known, ...fields, path, ...(below(own, path) && { copied: true }) };
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			return { do: name, [REFUSED]: error.message };
+		}
+	}
+
+	/** The file an operation is about: the one `"media"` names, or the one the clip in `"clip"` plays. */
+	#fileOf(seat, fields) {
+		if (typeof fields.media === "string" && fields.media) return fields.media;
+		if (typeof fields.clip !== "string" || !fields.clip) return null;
+		const answer = seat.message("media.of", { clip: fields.clip, ...(fields.scene !== undefined && { scene: fields.scene }) });
+		return answer.ok ? (answer.got?.media ?? null) : null;
+	}
+
+	/**
+	 * The fields of a call with what its package wants from outside (wants.js). What the caller sent
+	 * wins over what is filled in, but "kept" and "library" are the server's alone.
+	 */
+	#given(seat, project, name, { kept: _kept, library: _library, ...sent }) {
+		const pack = name.slice(0, name.indexOf("."));
+		const things = this.wants.of(name);
+		const filled = {};
+		const own = {};
+		if (things.has("now")) filled.now = this.now();
+		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
+		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
+		const bin = things.has("gone") || things.has("facts") || things.has("files") ? (this.outside.kept(project, "media") ?? {}) : {};
+		if (things.has("gone")) filled.gone = this.files.gone(bin);
+		if (things.has("files")) filled.files = (bin.files ?? []).filter((one) => one.width > 0 && one.height > 0).map(({ id, width, height }) => ({ id, width, height }));
+		const lacks = things.has("words") && sent.words === undefined;
+		if (things.has("facts") || lacks) {
+			const id = this.#fileOf(seat, sent);
+			const file = things.has("facts") ? (bin.files ?? []).find((one) => one.id === id) : null;
+			if (file) {
+				filled.kind = file.kind;
+				if (file.duration !== undefined) filled.length = file.duration;
+				if (file.width !== undefined) Object.assign(filled, { width: file.width, height: file.height });
+			}
+			if (lacks && id) {
+				const words = this.outside.words(project, id);
+				if (!words)
+					return { why: `The file "${id}" has no words yet. Send them once with {"do":"media.words","media":"${id}","words":[{"text":"so","start":0.5,"end":0.8}]}, then send this again.` };
+				filled.words = words;
+			}
+		}
+		return { things, fields: { ...filled, ...sent, ...own } };
+	}
+
+	/** What a package gave back to be kept outside the project: it is stored, and not shown. */
+	#keep(project, name, things, got) {
+		const pack = name.slice(0, name.indexOf("."));
+		if (got.kept !== undefined && things.has("kept")) this.outside.setKept(project, pack, got.kept);
+		if (got.library !== undefined && things.has("library")) this.outside.setLibrary(pack, got.library);
+		delete got.kept;
+		delete got.library;
+		if (name === "media.remove") {
+			// The words of a file go with it, and its copy in the project's folder.
+			this.outside.setWords(project, got.media, null);
+			if (got.copy) this.files.drop(project, got.copy).catch(() => {});
+			delete got.copy;
+		}
+	}
+
 	/** One operation at a seat: `{ ok, do, seq, got, text }`, or `{ ok: false, do, why }`. */
-	#send(seat, op, inOne) {
+	#send(seat, project, op, inOne) {
 		if (!op || typeof op !== "object" || Array.isArray(op) || typeof op.do !== "string" || !op.do)
 			return no('An operation is an object with "do", as {"do":"split","clip":"a1","at":3}.', { do: "?" });
+		if (op[REFUSED]) return no(op[REFUSED], { do: op.do });
 		const { do: asked, ...fields } = op;
 		// A name with a dash is the one with a line below: "resolve-note" is "resolve_note".
 		const name = asked.replaceAll("-", "_");
@@ -447,13 +530,22 @@ export class Agents {
 			return { ok: true, do: name, seq: answer.seq, got: {} };
 		}
 		if (name === "new") return no('"new" is the first operation of a list, and there is one.', { do: name });
-		const known = () => `The operations are: ${this.guides.operations.join(", ")}.`;
+		const known = () => {
+			const packs = this.guides.packages;
+			return `The operations are: ${this.guides.operations.filter((one) => !one.includes(".")).join(", ")}.${packs.length ? ` More in ${packs.join(", ")}: guide with one's name lists them.` : ""}`;
+		};
 		if (!/^([a-z][a-z0-9]*\.)?\w+$/.test(name)) return no(`There is no operation "${name.slice(0, 40)}". ${known()}`, { do: name.slice(0, 40) });
-		// The agents' own operations are told the date and time: the module has no clock. Another package
-		// gets only what it names, and may refuse a field it does not know.
-		const own = !name.includes(".") || name.startsWith("agent.");
-		const answer = seat.message(name.includes(".") ? name : `agent.${name}`, own ? { ...fields, now: this.now() } : fields);
-		if (answer.ok) return { ok: true, do: name, seq: answer.seq, got: answer.got ?? {}, ...(answer.text && { text: decoder.decode(answer.text) }) };
+		// A package gets what it names in its wants.txt, and nothing else is added: it may refuse a
+		// field it does not know.
+		const full = name.includes(".") ? name : `agent.${name}`;
+		const given = this.#given(seat, project, full, fields);
+		if (given.why) return no(given.why, { do: name });
+		const answer = seat.message(full, given.fields);
+		if (answer.ok) {
+			const got = { ...answer.got };
+			this.#keep(project, full, given.things, got);
+			return { ok: true, do: name, seq: answer.seq, got, ...(answer.text && { text: decoder.decode(answer.text) }) };
+		}
 		if (answer.kind === "call" && answer.same) return no(`There is no operation "${name}". ${known()}`, { do: name });
 		return no(answer.why ?? "The editor refused this.", { do: name });
 	}

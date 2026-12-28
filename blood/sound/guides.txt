@@ -1,3 +1,4 @@
+Louder voice, music under it, cuts to beats, effects.
 == sound.set
 How loud clips are, how they begin and end. "volume" is in dB: 0 is as recorded, -60 silent, 20 the most. "louder" is dB more than now, or less with a minus. A louder voice:
 {"do":"sound.set","clip":"take","louder":6}

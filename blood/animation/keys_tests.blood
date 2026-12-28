@@ -210,3 +210,26 @@ test "odd messages are refused and never trap" {
         for line in odd { assert send(mut c, name, line) != "unknown" }
     }
 }
+
+test "a time outside the clip is refused, and in a list left out and told" {
+    let c = project.Client.alone(film())
+    let long = "Times count from the start of the clip, and \"hook\" is 2 s long."
+    let outside = "${long} It plays from 1 to 3 s of the timeline, so 9 is not in it. Send 0 to 2."
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"x","keys":[[9,1]]}"#) == outside
+    // All of them are seconds of the timeline.
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"x","keys":[[1,0],[2.5,9]]}"#) == "${long} For 2.5 s of the timeline send 1.5."
+    assert count(c, "hook", "x") == 0
+    let did = send(mut c, "keys", r#"{"clip":"hook","set":["x","y"],"keys":[[0,0],[1,5],[3.5,99],[4,7]]}"#)
+    assert did == r#"ok {"clip":"hook","keys":4,"warning":"\"hook\" is 2 s long, so its keys at 3.5, 4 s were left out"}"#
+    assert count(c, "hook", "x") == 2 && count(c, "hook", "y") == 2 && at(c, "hook", "x", 2.0) == 5.0
+    assert send(mut c, "set", r#"{"clip":"hook","set":"x","value":1,"at":9}"#) == outside
+    assert send(mut c, "move", r#"{"clip":"hook","set":"x","at":1,"to":9}"#) == outside
+    assert send(mut c, "delete", r#"{"clip":"hook","at":9}"#) == outside
+    assert send(mut c, "shake", r#"{"clip":"hook","at":9}"#) == outside
+    // A time rounded up is the end, a movement longer than the clip ends with it, and a stretch may go past it.
+    assert send(mut c, "set", r#"{"clip":"hook","set":"x","value":6,"at":2.01}"#) == r#"ok {"clip":"hook","key":true}"#
+    assert at(c, "hook", "x", 2.0) == 6.0
+    assert send(mut c, "keys", r#"{"clip":"hook","set":"opacity","from":0,"to":1,"seconds":5}"#) == r#"ok {"clip":"hook","keys":2}"#
+    assert at(c, "hook", "opacity", 2.0) == 1.0
+    assert send(mut c, "delete", r#"{"clip":"hook","set":"x","from":0.5,"until":99}"#) == r#"ok {"clip":"hook","deleted":2}"#
+}

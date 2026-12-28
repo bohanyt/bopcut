@@ -1,0 +1,231 @@
+/// Moments of a recording: passages an agent proposes, or a person keeps for later, and what became of them.
+namespace review
+
+/// A passage in seconds of the file. `state` is waiting, rejected, kept or added; `by` who proposed it. `used` is the
+/// part that went on the timeline, when it was another one.
+priv struct Moment { id: str, title: str, start: f64, end: f64, why: str, state: str, by: str, used: str }
+
+priv const MOST_PROPOSED: u64 = 12
+priv const MOST_KEPT: u64 = 200
+
+priv fn moments_json(all: Vec<Moment>) -> str {
+    let out: Vec<str> = []
+    for m in all {
+        let v = feature.Values.new()
+        v.text("id", m.id)
+        v.text("title", m.title)
+        v.number("start", m.start)
+        v.number("end", m.end)
+        if !m.why.is_empty() { v.text("why", m.why) }
+        v.text("state", m.state)
+        v.text("by", m.by)
+        if !m.used.is_empty() { v.text("used", m.used) }
+        out.push(v.done())
+    }
+    "[${std.text.join(out, ",")}]"
+}
+
+priv fn moments_of(p: project.Project, media: str) -> Vec<Moment> {
+    let out: Vec<Moment> = []
+    let k = kept(p, "${MOMENTS}${media}") ?? return out
+    let doc = std.json.Doc.parse(k.text) catch { _bad => return out }
+    let list = doc.root()
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        out.push(Moment { id: text_at(n, "id"), title: text_at(n, "title"), start: number_at(n, "start") ?? 0.0, end: number_at(n, "end") ?? 0.0, why: text_at(n, "why"), state: text_at(n, "state"), by: text_at(n, "by"), used: text_at(n, "used") })
+    }
+    out
+}
+
+/// Whether two passages are the same one: they share four fifths of the longer.
+priv fn is_same(a: Moment, b: Moment) -> bool {
+    let shared = std.f64.min(a.end, b.end) - std.f64.max(a.start, b.start)
+    shared > 0.0 && shared >= std.f64.max(a.end - a.start, b.end - b.start) * 0.8 - 0.000001
+}
+
+/// The recording a message is about: the file it names, or that of the clip it names.
+priv fn file_in(ask: std.json.DocNode, p: project.Project) -> str fails { Stop } {
+    if text_in(ask, "media")? is .Some(media) { if !media.is_empty() { return media.clone() } }
+    if text_in(ask, "clip")? is .Some(id) {
+        let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+        let c = s.clip(id) ?? fail stop(no_clip(s, id))
+        let media = c.media() ?? fail stop("The clip \"${id}\" plays no file. Send \"media\" with the id of a recording.")
+        return media.to_owned()
+    }
+    fail stop("\"media\" is missing: the id of the recording, or \"clip\" with a clip that plays it.")
+}
+
+/// How long a file is, from the line or from a clip that plays it.
+priv fn length_of(ask: std.json.DocNode, p: project.Project, media: str) -> Option<f64> fails { Stop } {
+    if number_in(ask, "length")? is .Some(x) {
+        if !(x > 0.0) { fail stop("\"length\" is how long the file is, in seconds.") }
+        return .Some(x)
+    }
+    for s in p.scenes {
+        for id in clips_of(s) {
+            if s.clip(id) is .Some(c) { if c.media() is .Some(m) { if m == media { if c.source_duration is .Some(whole) { return .Some(whole.to_seconds()) } } } }
+        }
+    }
+    .None
+}
+
+/// Proposes one to twelve moments of a recording. An agent's take the place of its own that still wait; what the
+/// person rejected, kept or used stays, and is not proposed again. A person's are kept for later.
+priv fn propose(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "media clip length items")?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let media = file_in(ask, p)?
+    let whole = length_of(ask, p, media)?
+    let person = is_person(ask)?
+    let sample = "\"items\" is a list of 1 to 12 moments in seconds of the file, as {\"items\":[{\"title\":\"The jump\",\"start\":12,\"end\":31}]}."
+    let at = ask.get("items") ?? fail stop(sample)
+    if !at.is_array() || at.len() == 0 || at.len() > MOST_PROPOSED { fail stop(sample) }
+    let all = moments_of(p, media)
+    let next: u64 = 1
+    for m in all { let n = number_of(m.id.replace("m", "")); if n >= next { next = n + 1 } }
+    if !person { all.retain({ m => m.state != "waiting" }) }
+    let ids: Vec<str> = []
+    let repeated: u64 = 0
+    let i: u64 = 0
+    let items = at.elems()
+    while items.next(at) is .Some(n) {
+        i += 1
+        let named = "items[${i}]"
+        let title = short(text_at(n, "title"), 200)
+        if title.is_empty() { fail stop("${named}: pass a \"title\".") }
+        let start = number_at(n, "start") ?? fail stop("${named}: pass \"start\" and \"end\", in seconds of the file.")
+        let end = number_at(n, "end") ?? fail stop("${named}: pass \"start\" and \"end\", in seconds of the file.")
+        if !(start >= 0.0 && end > start && end <= 1000000.0) { fail stop("${named}: \"end\" comes after \"start\", in seconds of the file.") }
+        if whole is .Some(long) {
+            if start >= long { fail stop("${named}: the recording ends at ${num(long)} s.") }
+            end = std.f64.min(end, long)
+        }
+        let m = Moment { id: "", title, start, end, why: short(text_at(n, "why"), 400), state: if person { "kept" } else { "waiting" }, by: if person { "person" } else { "agent" }, used: "" }
+        if all.find_index({ x => is_same(x, m) }) is .Some(k) {
+            // Kept again with other ends, it is that one with the new ends. Otherwise it was proposed before.
+            if person && all[k].state != "added" {
+                m.id = all[k].id.clone()
+                ids.push(m.id.clone())
+                all[k] = move m
+            } else { repeated += 1 }
+            continue
+        }
+        m.id = "m${next}"
+        next += 1
+        ids.push(m.id.clone())
+        all.push(move m)
+    }
+    // The first that were rejected make room, never what the person kept or used.
+    while all.len() > MOST_KEPT { if all.find_index({ m => m.state == "rejected" }) is .Some(k) { let _ = try all.remove(k) } else { break } }
+    let key = "${MOMENTS}${media}"
+    let wish = ""
+    for id in clips_of(s) { if wish.is_empty() { if s.clip(id) is .Some(c) { if c.media() is .Some(m) { if m == media { wish = id.clone() } } } } }
+    let v = feature.Values.new()
+    v.json("moments", list_json(ids))
+    if repeated > 0 { v.count("repeated", repeated) }
+    if ids.is_empty() { fail stop("The person saw these moments before. Send others: review.moments lists what became of them.") }
+    step(if person { "Keep for later" } else { "Propose moments" }, keep_text(p, key, moments_json(all), home_for(p, s, wish)?), v)?
+}
+
+/// The moments of a recording, or of all, a line each with what became of them.
+priv fn list_moments(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "media clip")?
+    let files: Vec<str> = if is_there(ask, "media") || is_there(ask, "clip") { [file_in(ask, p)?] } else { kept_names(p, MOMENTS) }
+    let lines: Vec<str> = []
+    let count: u64 = 0
+    let waiting: u64 = 0
+    for media in files {
+        let all = moments_of(p, media)
+        all.sort_by({ a, b => tempo.Time.seconds(a.start).cmp(tempo.Time.seconds(b.start)) })
+        if files.len() > 1 { lines.push("${media}:") }
+        for m in all {
+            count += 1
+            if m.state == "waiting" { waiting += 1 }
+            let more = if m.used.is_empty() { "" } else { " ${m.used}" }
+            lines.push("${m.id} ${num(m.start)}-${num(m.end)} ${m.state}${more}: ${m.title}${if m.why.is_empty() { "" } else { " (${m.why})" }}")
+        }
+    }
+    let v = feature.Values.new()
+    v.count("moments", count)
+    v.count("waiting", waiting)
+    .Says { values: v.done(), text: if count == 0 { "No moments. Send review.propose with some." } else { std.text.join(lines, "\n") } }
+}
+
+/// The moment a message names, in the file it names or in the only one that has it.
+priv struct Found { media: str, all: Vec<Moment>, index: u64 }
+
+priv fn moment_in(ask: std.json.DocNode, p: project.Project) -> Found fails { Stop } {
+    let id = id_in(ask, "moment")? ?? fail stop("\"moment\" is missing, as {\"moment\":\"m1\"}: review.moments lists them.")
+    let files: Vec<str> = if is_there(ask, "media") || is_there(ask, "clip") { [file_in(ask, p)?] } else { kept_names(p, MOMENTS) }
+    let found: Option<Found> = .None
+    for media in files {
+        let all = moments_of(p, media)
+        if all.find_index({ m => m.id == id }) is .Some(index) {
+            if found.is_some() { fail stop("Several recordings have a moment \"${id}\". Send \"media\" too, one of: ${some_of(files)}.") }
+            found = .Some(Found { media: media.clone(), all, index })
+        }
+    }
+    let one = found ?? fail stop("There is no moment \"${id}\". Send review.moments to see them.")
+    one
+}
+
+/// What a person says about a moment: `"as"` is kept, rejected or waiting; gone takes one away that they kept.
+priv fn mark_moment(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "moment media clip as")?
+    let f = moment_in(ask, p)?
+    let to = text_in(ask, "as")? ?? ""
+    if !["kept", "rejected", "waiting", "gone"].any({ x => x == to }) { fail stop("\"as\" is one of: kept, rejected, waiting, gone.") }
+    let m = f.all[f.index].clone()
+    if m.state == to { fail stop(SAME) }
+    if to == "gone" {
+        if m.by != "person" { fail stop("Only a passage the person kept goes. Send \"as\":\"rejected\" for one that was proposed.") }
+        let _ = try f.all.remove(f.index)
+    } else { f.all[f.index].state = to.clone() }
+    let v = feature.Values.new()
+    v.text("moment", m.id)
+    v.text("as", to)
+    step("Mark moment", keep_text(p, "${MOMENTS}${f.media}", moments_json(f.all), ("", "")), v)?
+}
+
+/// Puts a moment on the timeline: at the end of the main track, or at `"at"`. `"start"` and `"end"` use other ends.
+priv fn use_moment(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "moment media clip start end at kind length")?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let f = moment_in(ask, p)?
+    let m = f.all[f.index].clone()
+    let whole = length_of(ask, p, f.media)?
+    let start = number_in(ask, "start")? ?? m.start
+    let end = number_in(ask, "end")? ?? m.end
+    if whole is .Some(long) { end = std.f64.min(end, long) }
+    if !(start >= 0.0 && end > start && end <= 1000000.0) { fail stop("\"end\" comes after \"start\", in seconds of the file. The moment is ${num(m.start)}-${num(m.end)}.") }
+    let kind = text_in(ask, "kind")? ?? "video"
+    if kind != "video" && kind != "audio" { fail stop("\"kind\" is video or audio. Leave it out for a video.") }
+    let grid = p.settings.fps.grid()
+    let main_end = tempo.Time.ZERO
+    for c in s.tracks.main.clips { main_end = main_end.max(c.end()) }
+    let at = main_end
+    if number_in(ask, "at")? is .Some(x) {
+        if x < 0.0 { fail stop("\"at\" is a time of the timeline in seconds, 0 or later. Leave it out for the end.") }
+        at = grid.nearest(tempo.Time.seconds(x))
+    }
+    let long = grid.nearest(tempo.Time.seconds(end - start)).max(grid.frame())
+    let from = tempo.Time.seconds(start)
+    let c = project.Clip { id: "", content: if kind == "audio" { .Sound(f.media.clone()) } else { .Video(f.media.clone()) }, name: m.title.clone(), start: at, duration: long, trim_start: from, agent_id: .Some("moment") }
+    if whole is .Some(x) {
+        let all = tempo.Time.seconds(x)
+        c.duration = long.min(all.sub(from)).max(tempo.Time.TICK)
+        c.source_duration = .Some(all)
+        c.trim_end = all.sub(from).sub(c.duration).max(tempo.Time.ZERO)
+    }
+    let ids = timeline.Ids.new("a")
+    let how = how_of(ask, p)?
+    let edits = timeline.add(s, how, mut ids, move c, .Auto) catch { why => fail stop("${why.message()} Send another \"at\".") }
+    let id = timeline.new_clips(edits)[0].clone()
+    f.all[f.index].state = "added"
+    f.all[f.index].used = if start == m.start && end == m.end { "" } else { "${num(start)}-${num(end)}" }
+    edits.append_move(keep_text(p, "${MOMENTS}${f.media}", moments_json(f.all), ("", "")))
+    let v = feature.Values.new()
+    v.text("clip", id)
+    step("Add moment", edits, v)?
+}
