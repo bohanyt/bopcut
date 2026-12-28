@@ -171,6 +171,14 @@ test("what takes space, and the copies nothing knows of", TIME, async (t) => {
 	assert.deepEqual(await clear.json(), { ok: true, bytes: 5000 });
 	assert.deepEqual((await readdir(folder)).sort(), ["logo.png", "new.mp4"]);
 	assert.ok(existsSync(`${from.footage}/take 1.mp4`));
+	// What is stored twice is counted for anybody, and merged only when the person asks in a page.
+	const nothing = { ok: true, files: 0, bytes: 0, left: 0 };
+	assert.deepEqual(await (await fetch(`${from.at}?repeated=1`)).json(), nothing);
+	const merge = (headers, body = '{"merge":true}') => fetch(from.at, { method: "POST", headers, body });
+	assert.equal((await merge({})).status, 403);
+	const origin = new URL(from.at).origin;
+	assert.equal((await merge({ origin }, "{}")).status, 400);
+	assert.deepEqual(await (await merge({ origin })).json(), nothing);
 });
 
 test("a project is deleted whole or not at all, and who has it open hears of it", TIME, async (t) => {

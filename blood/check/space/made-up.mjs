@@ -158,5 +158,86 @@ export function crane() {
 	});
 }
 
+const times = ([a, b, c, d], [e, f, g, h]) => [d * e + a * h + b * g - c * f, d * f - a * g + b * h + c * e, d * g + a * f - b * e + c * h, d * h - a * e - b * f - c * g];
+const through = (q, v) => times(times(q, [...v, 0]), [-q[0], -q[1], -q[2], q[3]]).slice(0, 3);
+
+/** Where the joints of a made-up person are, from between the feet, each with the one it hangs on: all in one piece at rest, arms and legs straight down. */
+const JOINTS = {
+	Body: [null, [0, 0.8, 0]],
+	Chest: ["Body", [0, 1.05, 0]],
+	Head: ["Chest", [0, 1.5, 0]],
+	Mouth: ["Head", [0, 1.62, 0.14]],
+	ArmR: ["Chest", [-0.3, 1.4, 0]],
+	ForearmR: ["ArmR", [-0.3, 1.1, 0]],
+	HandR: ["ForearmR", [-0.3, 0.8, 0]],
+	ArmL: ["Chest", [0.3, 1.4, 0]],
+	ForearmL: ["ArmL", [0.3, 1.1, 0]],
+	HandL: ["ForearmL", [0.3, 0.8, 0]],
+	LegR: ["Body", [-0.12, 0.76, 0]],
+	ShinR: ["LegR", [-0.12, 0.4, 0]],
+	LegL: ["Body", [0.12, 0.76, 0]],
+	ShinL: ["LegL", [0.12, 0.4, 0]],
+};
+const LIMBS = {
+	Body: [[0.42, 0.3, 0.24], [0, 0.12, 0]],
+	Chest: [[0.44, 0.42, 0.26], [0, 0.2, 0]],
+	Head: [[0.4, 0.42, 0.4], [0, 0.22, 0]],
+	Mouth: [[0.14, 0.05, 0.02], [0, 0, 0]],
+	Arm: [[0.13, 0.32, 0.13], [0, -0.15, 0]],
+	Forearm: [[0.12, 0.3, 0.12], [0, -0.15, 0]],
+	Hand: [[0.12, 0.14, 0.12], [0, -0.07, 0]],
+	Leg: [[0.17, 0.38, 0.17], [0, -0.18, 0]],
+	Shin: [[0.15, 0.4, 0.15], [0, -0.2, 0]],
+};
+
+/**
+ * A person made of boxes. `bones`: "straight", where every joint stands as the world does and has its own name, or
+ * "odd", as other programs leave them: each joint turned some way of its own, under a name of its own, and the whole
+ * file `size` times as large. `holds`: things it has in its right hand, by name.
+ */
+export function person({ bones = "straight", size = 1, holds = [] } = {}) {
+	const names = Object.keys(JOINTS);
+	const isOdd = bones === "odd";
+	const turnOf = Object.fromEntries(names.map((name, i) => [name, isOdd ? times(turned(35 + 47 * i, 0), times(turned(20 + 61 * i, 1), turned(15 + 83 * i, 2))) : [0, 0, 0, 1]]));
+	const back = ([x, y, z, w]) => [-x, -y, -z, w];
+	const nodes = names.map((name) => {
+		const [on, at] = JOINTS[name];
+		const above = on ? turnOf[on] : [0, 0, 0, 1];
+		const from = on ? JOINTS[on][1] : [0, 0, 0];
+		const children = names.filter((each) => JOINTS[each][0] === name).map((each) => names.indexOf(each) + 1);
+		return {
+			name: isOdd ? `rig ${name}` : name,
+			translation: through(
+				back(above),
+				at.map((value, i) => (value - from[i]) * size),
+			),
+			rotation: times(back(above), turnOf[name]),
+			children: [...children, names.length + 1 + names.indexOf(name)],
+		};
+	});
+	const skins = names.map((name) => {
+		const [wide, at] = LIMBS[name.replace(/[RL]$/, "")];
+		return {
+			name: `skin of ${name}`,
+			rotation: back(turnOf[name]),
+			shapes: [
+				[
+					box(
+						wide.map((value) => value * size),
+						at.map((value) => value * size),
+					),
+					name === "Mouth" ? 2 : /^(Leg|Shin)/.test(name) ? 1 : 0,
+				],
+			],
+		};
+	});
+	const held = holds.map((name) => ({ name, rotation: back(turnOf.HandR), shapes: [[box([0.2, 0.05, 0.36].map((value) => value * size), [0, -0.16 * size, 0.12 * size]), 2]] }));
+	nodes[names.indexOf("HandR")].children.push(...held.map((_, i) => 1 + 2 * names.length + i));
+	const paint = (r, g, b) => ({ pbrMetallicRoughness: { baseColorFactor: [r, g, b, 1], metallicFactor: 0, roughnessFactor: 0.8 } });
+	return glb({ nodes: [{ name: "somebody", children: [1] }, ...nodes, ...skins, ...held], materials: [paint(0.85, 0.6, 0.3), paint(0.2, 0.3, 0.6), paint(0.4, 0.05, 0.05)], top: [0] });
+}
+/** What the joints of an odd one are called, as "characters" of a script says it. */
+export const ODD_PARTS = Object.fromEntries(Object.keys(JOINTS).map((name) => [name, `rig ${name}`]));
+
 /** One that keeps its shapes in another file. */
 export const apart = () => Buffer.from(JSON.stringify({ asset: { version: "2.0" }, buffers: [{ uri: "https://example.com/shapes.bin", byteLength: 4 }] }));

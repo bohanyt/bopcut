@@ -38,6 +38,10 @@ jobs:
       - name: Install FFmpeg
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
 
+      # For what a 3D operation needs (blood/server/tests/needs.test.mjs).
+      - name: Fetch the package of 3D models
+        run: npm install --silent --ignore-scripts --no-package-lock --prefix web/space
+
       # The compiler refuses a cache inside the repository.
       - name: Build and check
         run: |

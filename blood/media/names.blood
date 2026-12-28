@@ -79,6 +79,7 @@ priv fn kind_by_name(name: str) -> str {
     if IMAGES.any({ e => e == ending }) { return "image" }
     if SOUNDS.any({ e => e == ending }) { return "audio" }
     if ending == "glb" { return "model" }
+    if ending == "cube" { return "lut" }
     "video"
 }
 

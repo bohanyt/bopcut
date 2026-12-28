@@ -5,8 +5,8 @@ name: Blood 3D
 on:
   workflow_dispatch:
   push:
-    branches: [blood-space, blood]
-    paths: ['blood/web/space/**', 'blood/check/space/**', 'blood/web/sources/**', 'blood/web/player/**', '.github/workflows/blood-space.yml']
+    branches: [blood-space, blood-gabung]
+    paths: ['blood/web/space/**', 'blood/check/space/**', 'blood/web/sources/**', 'blood/web/player/**', 'blood/server/needs*', 'blood/server/tests/needs*', '.github/workflows/blood-space.yml']
 
 permissions:
   contents: read
@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [model, film, space, film3d, answer]
+        part: [model, film, space, film3d, answer, acted, server]
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -59,7 +59,23 @@ jobs:
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db
 
+      # The server works out what a message of 3D needs, without a page.
+      - name: Check beside the server
+        if: matrix.part == 'server'
+        run: |
+          set -o pipefail
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          ffmpeg -hide_banner -filters 2> /dev/null | grep -q vidstabdetect
+          export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"
+          cd ../..
+          npm install --silent --ignore-scripts --no-package-lock --prefix web/space
+          blood build corecheck.wasm.root --cdylib --target wasm32-unknown-unknown -o "$SCRATCH/core-check.wasm"
+          CORE_WASM="$SCRATCH/core-check.wasm" REEL_WASM="$SCRATCH/core.wasm" node --test server/tests/needs.test.mjs 2>&1 | tee "$SCRATCH/server.txt"
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
+
       - name: Check
+        if: matrix.part != 'server'
         run: |
           set -o pipefail
           node ${{ matrix.part }}-run.mjs 2>&1 | tee "$SCRATCH/${{ matrix.part }}.txt"
@@ -71,6 +87,7 @@ jobs:
           name: blood-space-${{ matrix.part }}
           path: |
             ${{ runner.temp }}/space/*.txt
+            ${{ matrix.part == 'acted' && format('{0}/space/core.wasm', runner.temp) || '' }}
             ${{ runner.temp }}/space/sources
             ${{ runner.temp }}/space/out
           retention-days: 5

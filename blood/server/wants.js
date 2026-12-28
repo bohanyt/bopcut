@@ -30,17 +30,19 @@
 //            {"cam":{"at":0,"sure":true},"mic":{"why":"no-sound"}}, in seconds (places.js)
 //   before   the words the file that "media" names has already, when "heard" says that these are of a part
 //   heard    {"take-1":[[0,60]]}: the seconds that were listened to, of the files not heard as a whole
+//   look     the files that "of" names, drawn on one sheet the agent gets as a picture (look.js): {"shown":[{"number",
+//            "name","width","height","at","ground","drawn"}],"skipped":[{"name","why"}]}
 //   spoken   the words of every file that has some, as "words": {"take-1":[["so",0.5,0.8]]}
 //
 // The server puts them into the first line of the call (agents.js), so they are part of the call the
 // journal holds, and a replay needs neither the files nor a clock. A field the caller sends itself
-// wins over a filled one, but not "kept", "library", "found" and "fetched": those nobody outside can forge. A message
+// wins over a filled one, but not "kept", "library", "found", "fetched" and "look": those nobody outside can forge. A message
 // gives "kept" or "library" back as a value of its answer, and the server stores it.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard"];
+export const THINGS = ["now", "kept", "library", "facts", "file", "words", "gone", "opened", "files", "media", "spoken", "versions", "version", "found", "fetched", "places", "before", "heard", "look"];
 
 /** The lines of one file, as `[[message, things]]`. */
 export function wantsOf(text, where = "wants.txt") {
