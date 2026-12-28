@@ -29,9 +29,9 @@ import { say } from "./words.js";
 const PREVIEW_SLOT = 1;
 const BAR_SLOT = 2;
 const PATH_SLOT = 3;
-/** The feature that stands in the panels of others (`guest_of` in shell/panels.blood). Its keys begin with this. */
-const GUEST = "moments";
-const isGuest = (key) => key?.startsWith(`${GUEST} `);
+/** The features that stand in the panels of others (`guests_of` in shell/panels.blood). Their keys begin with their name. */
+const GUESTS = ["moments", "cutout"];
+const guestIn = (key) => GUESTS.find((guest) => key?.startsWith(`${guest} `));
 /** News stays this long, in milliseconds. */
 const NEWS = 8000;
 const ESCAPE = 27;
@@ -92,7 +92,8 @@ export function showPageChrome(surface, player, recordKey) {
 	let guests = [];
 	const did = (place) => (what) => {
 		if (sample?.place === place) return sample.act(what);
-		if (isGuest(what.key)) panelDid({ place, feature: GUEST, ...what, key: what.key.slice(GUEST.length + 1) });
+		const guest = guestIn(what.key);
+		if (guest) panelDid({ place, feature: guest, ...what, key: what.key.slice(guest.length + 1) });
 		else if (place === "bin" && open.bin === "media") binDid(what);
 		else panelDid({ place, feature: open[place], ...what });
 	};
@@ -153,15 +154,16 @@ export function showPageChrome(surface, player, recordKey) {
 			return inStyle(style, lang, feature, found ? (JSON.parse(found.answer).got?.parts ?? []) : []);
 		};
 		showAgain = () => showPanels(laid);
-		/** What the guest has to do here; a hint alone is no reason to show it. */
-		const guestIn = (place) => {
-			const parts = partsOf(place, GUEST).map((part) => ({ ...part, key: `${GUEST} ${part.key}` }));
+		/** What a guest has to do here; a hint alone is no reason to show it. */
+		const partsOfGuest = (place, guest) => {
+			const parts = partsOf(place, guest).map((part) => ({ ...part, key: `${guest} ${part.key}` }));
 			return parts.some(({ kind }) => kind !== "text") ? parts : [];
 		};
+		const foldedGuest = (guest, name, parts) => (parts.length ? [{ kind: "more", key: guest, label: name }, ...parts, { kind: "end", key: `${guest} end` }] : []);
 		open.bin = laid.open;
 		open.settings = laid.open_settings;
 		words = laid.bin_words;
-		guests = guestIn("bin");
+		guests = partsOfGuest("bin", "moments");
 		const inPlace = partsOf("bin", laid.open);
 		// A tab whose feature shows nothing yet has its name.
 		const name = laid.rooms.find((room) => room.key === "bin")?.name ?? "";
@@ -171,9 +173,15 @@ export function showPageChrome(surface, player, recordKey) {
 		else showFiles();
 		if (sample?.place === "settings") settingsPanel.show("sample", sample.parts);
 		else {
-			const quick = guestIn("settings");
-			const line = quick.length ? [{ kind: "more", key: GUEST, label: say("Quick tools", "Alat cepat") }, ...quick, { kind: "end", key: `${GUEST} end` }] : [];
-			settingsPanel.show(laid.open_settings, [...line, ...partsOf("settings", laid.open_settings)]);
+			const parts = partsOf("settings", laid.open_settings);
+			if (laid.open_settings === "looks") {
+				// Taking the background away stands before the green screen. The fold has its heading.
+				const away = partsOfGuest("settings", "cutout").filter(({ kind, side }) => kind !== "text" || side !== "title");
+				const green = parts.findIndex(({ key }) => /(^|:)green-screen$/.test(key));
+				const at = green < 0 ? parts.length : green - (parts[green - 1]?.kind === "more" ? 1 : 0);
+				parts.splice(at, 0, ...foldedGuest("cutout", say("Background", "Latar"), away));
+			}
+			settingsPanel.show(laid.open_settings, [...foldedGuest("moments", say("Quick tools", "Alat cepat"), partsOfGuest("settings", "moments")), ...parts]);
 		}
 	}
 	// Files come into a folder while the person is elsewhere.

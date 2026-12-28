@@ -245,12 +245,13 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #small .buttons .go { background: var(--accent); font-weight: 600; }
 #small .buttons .go:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 
-/* Where captions from speech are made (captions.js), and what brings it back when it was made small. */
-#speech { position: fixed; z-index: 2; overflow: hidden; background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
-#speech-small { position: fixed; z-index: 1; right: 12px; bottom: 30px; padding: 7px 14px; overflow: hidden; border: 1px solid var(--menu-line); border-radius: var(--radius); background: var(--menu); color: var(--ink); font: 500 var(--quiet-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
-#speech-small:hover { background: var(--button-hover); }
-#speech-small i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); }
-:is(#speech, #speech-small)[hidden] { display: none; }
+/* The card of work that takes minutes (aside.js), and what brings it back when it was made small. */
+.aside { position: fixed; z-index: 2; overflow: hidden; background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
+#asides { position: fixed; z-index: 1; right: 12px; bottom: 30px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.aside-small { position: relative; padding: 7px 14px; overflow: hidden; border: 1px solid var(--menu-line); border-radius: var(--radius); background: var(--menu); color: var(--ink); font: 500 var(--quiet-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.aside-small:hover { background: var(--button-hover); }
+.aside-small i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); }
+:is(.aside, .aside-small)[hidden] { display: none; }
 
 /* A menu, and what catches a press beside it. */
 #menu-shade { position: fixed; inset: 0; z-index: 2; }

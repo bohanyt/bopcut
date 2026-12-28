@@ -28,14 +28,15 @@ pub fn tabs(kind: Kind) -> Vec<Tab> {
     out
 }
 
-/// The feature that stands in the panel of another, for few tabs: moments are found under the files, and the quick
-/// tools for a clip are a folded line over its settings, whichever tab is open.
-pub fn guest_of(place: Place, feature: str) -> Option<str> {
-    if place == .Settings || (place == .Bin && feature == "media") { .Some("moments") } else { .None }
+/// The features that stand in the panel of another, for few tabs: moments are found under the files, the quick tools
+/// for a clip are a folded line over its settings, whichever tab is open, and its background goes among the effects.
+pub fn guests_of(place: Place, feature: str) -> Vec<str> {
+    if place == .Bin { return if feature == "media" { ["moments"] } else { [] } }
+    if feature == "looks" { ["moments", "cutout"] } else { ["moments"] }
 }
 
 /// Whether this feature has a tab, or stands in one.
-pub fn is_feature(feature: str) -> bool { feature == "moments" || tabs(.CapCut).any({ one => one.feature == feature }) }
+pub fn is_feature(feature: str) -> bool { feature == "moments" || feature == "cutout" || tabs(.CapCut).any({ one => one.feature == feature }) }
 
 /// Which of these tabs is the open one, by its feature: a style can have more tabs than another, so its number
 /// says nothing. Transitions are with the effects where they have no tab of their own.

@@ -24,6 +24,8 @@ const PULL = 3;
 /** What a person folded or unfolded, by feature and key, and looks for in the panel of a feature. */
 const folded = new Map();
 const looked = new Map();
+/** Opens what is folded there, the next time it is made or shown. */
+export const unfold = (feature, key) => folded.set(`${feature} ${key}`, true);
 
 const make = (tag, properties = {}, ...inside) => {
 	const made = Object.assign(document.createElement(tag), properties);

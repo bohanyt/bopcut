@@ -7,7 +7,7 @@ import { Reader, Room } from "./frame/read.js";
 import { withFrame } from "./frames.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { colorsIn } from "./tones.js";
-import { givenBy, post, sharedSeat, takeIn } from "./projects.js";
+import { givenBy, onAsked, post, sharedSeat, takeIn } from "./projects.js";
 import { wavOf } from "./wav.js";
 import { say } from "./words.js";
 
@@ -23,11 +23,16 @@ const HERE = ["picture", "beats", "places", "path", "loud", "typing", "covered",
 let working = false;
 
 export function fillNeeds() {
+	onAsked((got) => cutForAgent(got).catch((error) => note(error.message)));
 	onMade(({ ok, got }) => {
 		// A search has its own way (finding.js).
 		if (!ok || got?.finding) return;
 		if (got?.needs?.some((what) => what === "heard" || what === "review")) {
 			setTimeout(() => showWords(got).catch((error) => note(error.message)));
+			return;
+		}
+		if (got?.needs?.includes("mask")) {
+			setTimeout(() => cutOut(got).catch((error) => note(error.message)));
 			return;
 		}
 		if (!got?.send?.do || working) return;
@@ -54,6 +59,27 @@ async function showWords(got) {
 	const card = await captionsCard();
 	if (got.needs.includes("heard")) await card.hear(got, goOn);
 	else card.review(got);
+}
+
+/** So does cutting out. */
+async function cutOut(got) {
+	const goOn = here();
+	const { cutoutsCard } = await import("./cutouts.js");
+	const card = await cutoutsCard();
+	const mine = (cutting = { clip: got.clip, done: card.cut(got, goOn) });
+	await mine.done;
+	if (cutting === mine) cutting = null;
+}
+let cutting = null;
+
+/** An agent asked. The card that is open for that clip already is enough, and that of another one is not taken away. */
+async function cutForAgent(got) {
+	if (!got?.needs?.includes("mask")) return;
+	while (cutting) {
+		if (cutting.clip === got.clip) return;
+		await cutting.done;
+	}
+	await cutOut(got);
 }
 
 /** Answers whether the open scene is still the one of now: another one did not ask for this. */
