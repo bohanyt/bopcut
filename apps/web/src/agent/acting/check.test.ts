@@ -8,7 +8,7 @@ import { emptyGeometry, GlbWriter } from "@/model3d/glb-writer";
 import { CANVAS_UNITS } from "@/space3d/units";
 import { buildDefaultScene } from "@/timeline/scenes";
 import { TICKS_PER_SECOND } from "@/wasm";
-import { checkScene, type Over, readModel } from "./check";
+import { checkScene, type Over, readModel, readSurface } from "./check";
 import { actingLines } from "./check-timeline";
 import { type Clip, readMade } from "./kept";
 import { buildAnimation, readAnimation } from "./script";
@@ -63,6 +63,24 @@ test("somebody in the air, and a statue", () => {
 	const found = says(clips).map((each) => each.says).join("; ");
 	expect(found).toContain("Ben hangs");
 	expect(found).toContain("Ben does not move at all for");
+});
+
+test("somebody on a stage of the place stands on it, and hangs when nothing is under the feet", () => {
+	const file = new GlbWriter(), top = emptyGeometry();
+	for (const x of [-1, 1]) for (const z of [-1, 1]) { top.pos.push(x, 0, z); top.normal.push(0, 1, 0); top.uv.push(0, 0); }
+	top.idx.push(0, 1, 2, 1, 3, 2);
+	const glb = file.finish({ asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ name: "Stage", mesh: 0 }], meshes: [{ primitives: [file.primitive(top, 0)] }], materials: [{}] });
+	const stage = readSurface(glb, readModel(glb)), pixels = canvas.height / CANVAS_UNITS;
+	/** Ben 300 px up, and the top of a stage at that height, `aside` units from under him. */
+	const on = (aside: number) => {
+		const clips = scene(), ben = named(clips, "Ben");
+		ben.params["transform.positionY"] = ((ben.params["transform.positionY"] as number | undefined) ?? 0) - 300;
+		for (const key of ben.animations["transform.positionY"]?.keys ?? []) (key as { value: number }).value -= 300;
+		const clip: Clip = { ...ben, id: "stage", name: "Stage", mediaId: "Stage", params: { "transform.positionX": (ben.params["transform.positionX"] as number) + aside * pixels, "transform.positionY": -300, "transform.positionZ": (ben.params["transform.positionZ"] as number | undefined) ?? 0 }, animations: {} };
+		return checkScene({ clips: [...clips, clip], models: new Map([...models, ["Stage", stage]]), canvas, length: LENGTH }).map((each) => each.says).join("; ");
+	};
+	expect(on(0)).not.toContain("hangs");
+	expect(on(3)).toContain("Ben hangs 0.4");
 });
 
 test("the floor is where the scene has it: a whole scene lower than 0, walking, and one of them in the air there", () => {

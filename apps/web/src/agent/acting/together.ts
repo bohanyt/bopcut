@@ -18,6 +18,7 @@ export const TOGETHER = {
 	show: { what: "turns the front of what they hold to somebody (at), or to the viewer when at is left out, and stays; with back: true they turn it round to its back and to its front again", hands: true, length: 0.8, stays: true },
 	look: { what: "looks at a person or a thing (at)", hands: false, length: 1.6 },
 	"lean-in": { what: "leans over to look closely (at)", hands: false, length: 1.6 },
+	hit: { what: "hits somebody (at) at when: both stand still for two frames as it lands, then whoever is hit is knocked back; text and sound come on that frame", hands: true, length: 0.9 },
 } as const satisfies Record<string, { what: string; hands: boolean; length: number; stays?: boolean }>;
 export type TogetherName = keyof typeof TOGETHER;
 export const TOGETHER_NAMES = Object.keys(TOGETHER) as TogetherName[];
@@ -46,6 +47,12 @@ type Stage = {
 type Doing = { who: string; from: number; to: number; at?: Target; what?: string; /** How often it is pushed until it goes in. */ tries?: number; /** Its back is shown too. */ back?: boolean };
 
 const frameOf = (time: number) => Math.round(time * RATE);
+/** A hit lands this long after it starts, everybody stands still for so many frames, and whoever is hit ends up this far back. */
+export const HIT_LANDS = 0.25, HIT_FROZEN = 2, KNOCKED_BACK = 0.55;
+/** A hit lands no earlier than this into its scene: there is a step up to them before the fist goes back. */
+export const HIT_ROOM = 0.5;
+/** The frame on which a hit that starts at `from` lands, in seconds. */
+export const hitLands = (from: number): number => frameOf(from + HIT_LANDS) / RATE;
 /** Things with a side to read, which points away from whoever holds them up. */
 const READ: ReadonlySet<string> = new Set<PropName>(["Phone", "Paper"]);
 /** Whether one reads it or types on it: a phone, a paper, or something made elsewhere. */
@@ -435,6 +442,28 @@ export function actTogether(stage: Stage, name: TogetherName, { who, from, to, a
 			}
 			body.look(from, to, placeOfTarget(at, stage.player));
 			if (name === "lean-in") body.lean([[from - 0.16, { chest: [-6, 0, 0] }], [from + 0.02, { chest: [21, 0, 0], legR: [-12, 0, 0], legL: [-12, 0, 0], shinR: [20, 0, 0], shinL: [20, 0, 0] }], [from + 0.4, { chest: [16, 0, 0], legR: [-8, 0, 0], legL: [-8, 0, 0], shinR: [14, 0, 0], shinL: [14, 0, 0] }], [to, {}]]);
+			return;
+		}
+		case "hit": {
+			if (!person || person === who) return;
+			const them = stage.player(person), lands = hitLands(from), goes = lands + HIT_FROZEN / RATE, ends = Math.max(to, goes + 0.3);
+			// Within an arm's length, turned to them, and there before the fist goes back: an arm that swings with a step winds up for nothing.
+			stepUp(me, stands, 0.95, Math.max(0, from - 0.3));
+			stage.face(who, Math.max(0, from - 0.1), stands);
+			// The fist goes back, out, and home; the chest turns into it. An arm takes four frames from back to out, and starts
+			// three before the time of its pose: so it is out on the frame it lands on.
+			// Back twice: the end of what they say would let the arm sink in between.
+			for (const time of [Math.max(0, from - 0.02), lands - 0.22]) body.pose(time, { armR: [36, 0, -12], foreR: [-118, 0, 0] });
+			body.pose(lands - 1 / RATE, { armR: [-86, 0, 10], foreR: [-4, 0, 0] });
+			body.back(goes + 0.22, "armR", "foreR");
+			body.lean([[from, { chest: [-7, 16, 0] }], [lands - 1 / RATE, { chest: [13, -22, 0] }], [goes + 0.25, { chest: [4, -6, 0] }], [ends, {}]]);
+			if (!body.looksAt(from, ends)) body.look(Math.max(0, from - 0.05), ends, placeOfTarget({ who: person }, stage.player));
+			// Whoever is hit has not moved until it lands: the head and the chest are back on the first frame after the still ones, and they are pushed away from the fist.
+			them.body.lean([[goes, {}], [goes + 1 / RATE, { chest: [-20, 0, 0], head: [-16, 0, 0] }], [goes + 0.35, { chest: [-7, 0, 0], head: [-4, 0, 0] }], [goes + 0.8, {}]]);
+			const apart = Math.hypot(them.body.x - body.x, them.body.z - body.z);
+			if (!them.sits(lands) && apart > 1e-6) them.body.go(goes, goes + 0.3, them.body.x + ((them.body.x - body.x) / apart) * KNOCKED_BACK, them.body.z + ((them.body.z - body.z) / apart) * KNOCKED_BACK, false);
+			body.freeze(lands, HIT_FROZEN);
+			them.body.freeze(lands, HIT_FROZEN);
 			return;
 		}
 		case "tap": {

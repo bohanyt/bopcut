@@ -94,6 +94,8 @@ export class Body {
 	private readonly goals = new Map<string, Step[]>();
 	private readonly strides: Stride[] = [];
 	private readonly hops: { at: number; height: number; length: number }[] = [];
+	/** The frames after which all of it stands still, and for how many frames: a hit that lands. */
+	private readonly frozen: { at: number; frames: number }[] = [];
 	private readonly turns: Step[];
 	private readonly places: { from: number; to: number; x: number; z: number }[] = [];
 	private readonly shown = new Map<string, { time: number; value: number | boolean }[]>();
@@ -224,6 +226,11 @@ export class Body {
 	/** How many frames there are. */
 	get frames(): number { return this.moves().times.length; }
 	hop(at: number, height: number, length: number): void { this.hops.push({ at, height, length }); }
+	/** Stands still for `frames` frames from `time` on, as it is then, and goes on from where it would have been by then. */
+	freeze(time: number, frames: number): void {
+		this.frozen.push({ at: Math.round(time * RATE), frames });
+		this.motion = undefined;
+	}
 	/** Turns to face `heading` (0: the camera, 90: the picture's right), the short way. */
 	turn(time: number, heading: number): void {
 		const short = ((((heading - this.turned) % 360) + 540) % 360) - 180;
@@ -268,6 +275,12 @@ export class Body {
 		const sorted = [...steps].sort((a, b) => a.time - b.time);
 		let next = 0, value = sorted[0]?.value ?? 0;
 		return times.map((time) => { while (next < sorted.length && sorted[next].time <= time + 1e-6) value = sorted[next++].value; return value; });
+	}
+
+	/** Nothing moves on the frames of a freeze: each gets what the first of them has. Changes `values`. */
+	private still(values: number[]): number[] {
+		for (const { at, frames } of this.frozen) for (let i = at + 1; i <= at + frames && i < values.length; i++) values[i] = values[at];
+		return values;
 	}
 
 	/** The body on every frame, before any hand reaches for something. */
@@ -335,9 +348,11 @@ export class Body {
 			const share = (time - at) / length;
 			if (share >= 0 && share <= 1) up[i] += 4 * height * share * (1 - share);
 		});
+		const still = (values: number[]) => this.still(values);
 		this.motion = {
-			times, joints: moved, heading, up: up.map((value) => value + (this.start.y ?? 0)), x: x.map((value, i) => value + turned(turnOf(0, heading[i], 0), [aside[i], 0, 0])[0]), z: z.map((value, i) => value + turned(turnOf(0, heading[i], 0), [aside[i], 0, 0])[2]),
-			eased: new Map([...this.eased].map(([path, steps]) => [path, spring(held(steps), [3.6, 0.8, 1])])),
+			times, joints: this.frozen.length ? Object.fromEntries(Object.entries(moved).map(([joint, axes]) => [joint, axes.map(still)])) as Record<Joint, number[][]> : moved, heading: still(heading), up: still(up.map((value) => value + (this.start.y ?? 0))),
+			x: still(x.map((value, i) => value + turned(turnOf(0, heading[i], 0), [aside[i], 0, 0])[0])), z: still(z.map((value, i) => value + turned(turnOf(0, heading[i], 0), [aside[i], 0, 0])[2])),
+			eased: new Map([...this.eased].map(([path, steps]) => [path, still(spring(held(steps), [3.6, 0.8, 1]))])),
 		};
 		return this.motion;
 	}
@@ -552,8 +567,12 @@ export class Body {
 		const heading = where ? way.map((value) => value + where.turned) : way, [x, z] = [0, 2].map((axis) => places.map((place) => place[axis]));
 		for (const path of new Set(this.aims.map((aim) => aim.path))) eased.set(path, times.map((_, i) => this.aimedAt(path, i)));
 		const keys: AgentKeyframe[] = [];
-		const write = (path: string, values: readonly number[], off: number) => {
-			for (const i of thin(values, off)) keys.push({ path, time: Math.round(times[i] * 1e4) / 1e4, value: Math.round(values[i] * 1000) / 1000, easing: "linear" });
+		// A freeze is kept as it is: its first frame, its last one, and the one after, on which everything goes on.
+		const kept = this.frozen.flatMap(({ at, frames }) => [at, at + frames, at + frames + 1]).filter((i) => i > 0 && i < times.length - 1);
+		const write = (path: string, moving: readonly number[], off: number) => {
+			// What is worked out after the body has moved (where the head looks, how a hand is turned) stands still too.
+			const values = this.frozen.length ? this.still([...moving]) : moving;
+			for (const i of kept.length ? [...new Set([...thin(values, off), ...kept])].sort((a, b) => a - b) : thin(values, off)) keys.push({ path, time: Math.round(times[i] * 1e4) / 1e4, value: Math.round(values[i] * 1000) / 1000, easing: "linear" });
 		};
 		for (const joint of Object.keys(JOINT_KEYS) as Joint[]) AXES.forEach((axis, i) => {
 			const values = moved[joint][i];

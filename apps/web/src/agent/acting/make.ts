@@ -41,12 +41,13 @@ import { toolSourceFile } from "../tool-source";
 import { mediaNamed, readReviewableProject } from "../transcript-view-server";
 import { agentFilesFolder, relativeOut } from "../voice";
 import { actingLines } from "./check-timeline";
-import { LIGHTS, type LightName } from "./lights";
+import { LIGHTS, type LightName, moodOf } from "./lights";
 import { movesFor } from "./moves-server";
+import { lightsFor } from "./lights-server";
 import type { Heard } from "./said";
 import { type OwnPlace, readOwnPlace } from "./own-place";
 import { earlierVersion, few, keepEdits, sent } from "./remake";
-import { type AnimationInput, buildAnimation, MAX_SECONDS, propsUsed, readAnimation, readCharacters, readThings, wardrobeOf, silentScenes, squeezeAnimation, thingsHeld } from "./script";
+import { type Animation, type AnimationInput, buildAnimation, MAX_SECONDS, propsUsed, readAnimation, readCharacters, readThings, wardrobeOf, silentScenes, squeezeAnimation, thingsHeld } from "./script";
 import { doubtfulTimes, listSounds, type Part, soundsBetween, tightenSilence, tightenVoice, timeAfter } from "./tighten";
 
 export type Args = Record<string, unknown>;
@@ -78,6 +79,20 @@ async function soundSeconds(file: string, context: Context): Promise<number> {
 	const { streams, format } = JSON.parse(stdout) as { streams?: unknown[]; format?: { duration?: string } }, seconds = Number(format?.duration);
 	if (!streams?.length || !(seconds > 0)) throw new Error("it has no sound");
 	return seconds;
+}
+
+/** How long the sounds are that are heard as a hit lands, by their paths; and which of them cannot be read, by the action that asks for it. */
+export async function hitSounds(animation: Pick<Animation, "scenes">, context: Context): Promise<{ seconds: Map<string, number>; problems: string[] }> {
+	const seconds = new Map<string, number>(), problems: string[] = [];
+	for (const { sound, label } of animation.scenes.flatMap((scene) => scene.actions)) {
+		if (!sound || seconds.has(sound)) continue;
+		try { seconds.set(sound, await soundSeconds((await toolSourceFile({ file: sound }, context.filesRoot)).file, context)); } catch (error) {
+			context.signal.throwIfAborted();
+			seconds.set(sound, 0);
+			problems.push(`${label}.sound: ${(error as Error).message.replace(/\.$/, "")}. Give a sound file of the agent files folder (find_media type audio), or leave sound out`);
+		}
+	}
+	return { seconds, problems };
 }
 
 /** The project's media that is this file already, by its name and bytes. */
@@ -209,8 +224,10 @@ export async function makeAnimation(args: Args, context: Context) {
 	const ownPlaces = await ownPlacesOf(args.scenes, given, filesRoot, problems), places = new Map([...ownPlaces].map(([file, found]) => [file, found && found.setting]));
 	const { moves, problems: moveProblems, keep } = await movesFor(args.moves, { workspace: context.workspace, projectId: given, signal });
 	problems.push(...moveProblems);
+	const { lights, problems: lightProblems, keep: keepLights } = await lightsFor(args.lights, context.workspace, args.scenes);
+	problems.push(...lightProblems);
 	// Without a voice nothing waits for its words: everything is told before a project is made.
-	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null, wardrobe, things, partsOf, moves, buildings, places, statesOf }).problems);
+	if (!voice && args.voice === undefined) problems.push(...readAnimation(input, names, { heard: null, length: null, wardrobe, things, partsOf, moves, lights, buildings, places, statesOf }).problems);
 	let sound: { file: string; seconds: number } | undefined;
 	if (voice?.path) {
 		try {
@@ -285,9 +302,10 @@ export async function makeAnimation(args: Args, context: Context) {
 		}
 		clipsOf = (parts) => parts.map(({ from, to }, i) => ({ agent_id: `${id}-voice-${i + 1}`, name: media?.name ?? "Voice", mediaId, start: (start as number) + timeAfter(parts, from), duration: to - from, trimStart: voice.from + from }));
 	}
-	const read = readAnimation(input, names, { heard, length, wardrobe, things, partsOf, moves, buildings, places, statesOf });
+	const read = readAnimation(input, names, { heard, length, wardrobe, things, partsOf, moves, lights, buildings, places, statesOf });
 	// Without words every line lacks its time: told once, above.
-	const wrong = voiceProblems.length && !heard?.length && voice ? read.problems.filter((problem) => !/^lines\[\d+\]: give from and to/.test(problem)) : read.problems;
+	const heardAt = await hitSounds(read.animation, context);
+	const wrong = [...(voiceProblems.length && !heard?.length && voice ? read.problems.filter((problem) => !/^lines\[\d+\]: give from and to/.test(problem)) : read.problems), ...heardAt.problems];
 	if (wrong.length + voiceProblems.length) throw refused([...notes, ...voiceProblems, ...wrong], projectId);
 	let { animation } = read;
 	if (length !== null) {
@@ -300,7 +318,7 @@ export async function makeAnimation(args: Args, context: Context) {
 		else if (voice?.pauses === "cut" && !heard?.length) notes.push("No pauses were cut: the voice is never quiet for long enough.");
 	}
 
-	notes.push(...await keep());
+	notes.push(...await keep(), ...await keepLights());
 	stage("building the characters and places");
 	const props = propsUsed(animation), models = new Map<string, Partial<AgentElement>>();
 	const add = async (key: string, label: string, glb: Uint8Array) => { models.set(key, await modelSource(projectId, label, glb, context)); };
@@ -360,11 +378,11 @@ export async function makeAnimation(args: Args, context: Context) {
 		if (left.length && !notes.includes(without)) notes.push(without);
 	}
 	for (const [file, found] of opened) if (found && found.areas.length > 1 && !(args.scenes as Args[]).some((scene) => scene.place === file && scene.area !== undefined)) notes.push(`${file}: seen from the front. It has other areas: ${found.areas.slice(1).map(({ name, what }) => `${name} (${what})`).join("; ")}.`);
-	for (const sky of new Set(animation.scenes.map((scene) => LIGHTS[scene.light].sky))) await add(`sky ${sky}`, `Sky ${sky}`, buildSky(sky));
+	for (const sky of new Set(animation.scenes.map((scene) => (scene.lit ? moodOf(scene.lit) : LIGHTS[scene.light]).sky))) await add(`sky ${sky}`, `Sky ${sky}`, buildSky(sky));
 
 	const now = await readReviewableProject(projectId, signal, { includeStaged: false }), root = now.root!;
 	const canvas = sceneCanvas({ scenes: now.scenes, sceneId: root.id, projectCanvas: now.project.settings.canvasSize });
-	const built = buildAnimation(animation, { canvas, id, start: start as number, assets: { character: (who) => ({ ...models.get(`character ${who}`)!, ...(owns.has(who) && { own: owns.get(who) }) }), place: (place, light) => ({ ...models.get(`place ${placeKey(place, light)}`)!, shape: solids.get(placeKey(place, light)) }), thing: (thing) => ({ ...models.get(`thing ${thing}`)!, own: ownThings.get(thing)!, shape: shapes.get(`thing ${thing}`), states: thingLooks.get(thing) }), sky: (sky) => models.get(`sky ${sky}`)! } });
+	const built = buildAnimation(animation, { canvas, id, start: start as number, assets: { character: (who) => ({ ...models.get(`character ${who}`)!, ...(owns.has(who) && { own: owns.get(who) }) }), place: (place, light) => ({ ...models.get(`place ${placeKey(place, light)}`)!, shape: solids.get(placeKey(place, light)) }), thing: (thing) => ({ ...models.get(`thing ${thing}`)!, own: ownThings.get(thing)!, shape: shapes.get(`thing ${thing}`), states: thingLooks.get(thing) }), sky: (sky) => models.get(`sky ${sky}`)!, sound: (file) => heardAt.seconds.get(file) ?? 0 } });
 	const mine = new RegExp(`^${id}-(voice(-\\d+)?|scene-\\d+|caption-\\d+)$`), earlier = await earlierVersion({ projectId, id, mine, root, scenes: now.scenes }), onMain = start === 0 && earlier.mainIsFree;
 	const ops: Args[] = [
 		...earlier.gone,

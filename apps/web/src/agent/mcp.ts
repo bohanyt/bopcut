@@ -61,7 +61,7 @@ import { FEELING_NAMES } from "./acting/faces";
 import { ACTIONS, FACES, NARRATOR } from "./acting/script";
 import { LIGHT_NAMES } from "./acting/lights";
 import { ANGLES, LENSES, MOVES, SHOTS, VIAS } from "./acting/shots";
-import { PLACE_NAMES, placeOf } from "@/model3d/blocky-place";
+import { PLACE_NAMES, placeOf, SKY_NAMES } from "@/model3d/blocky-place";
 import { PROPS } from "@/model3d/blocky-props";
 
 /**
@@ -108,8 +108,9 @@ const ACTING = {
 	actions: { type: "array", items: { type: "object", additionalProperties: false, required: ["who", "do"], properties: {
 		who: { type: "string" }, do: { type: "string", description: `One of ${ACTIONS.join(", ")}, or a name from moves. offer holds out what they hold, and it stays there until somebody takes it; check reads it; show turns its front to somebody or the viewer. The other person looks and leans in by themselves.` },
 		side: { type: "string", enum: ["left", "right"], description: "The arm of a gesture, their own left or right. One gesture with each arm can go on at once." }, strength: { type: "number", minimum: 0.2, maximum: 2, description: "Of a gesture: 0.5 small, 1 as it is, 1.6 overdone." }, speed: { type: "number", minimum: 0.25, maximum: 3, description: "Of a gesture." },
-		at: { type: "string", description: "offer, give, take, tap, insert, show, look, lean-in, point: a person, a thing somebody holds (Phone), one of your things that stands there, one part of it by its name in the GLB (Machine.Slot; a wrong name gets you the list), or for look a spot or camera. Left out: the only other person; of show, the viewer." }, when: { type: ["number", "string"] }, until: { type: ["number", "string"] },
+		at: { type: "string", description: "offer, give, take, tap, insert, show, look, lean-in, point, hit (a person only): a person, a thing somebody holds (Phone), one of your things that stands there, one part of it by its name in the GLB (Machine.Slot; a wrong name gets you the list), or for look a spot or camera. Left out: the only other person; of show, the viewer." }, when: { type: ["number", "string"] }, until: { type: ["number", "string"] },
 		to: { type: "string", description: "walk, run: the spot." }, faces: { type: "string" }, what: { type: "string", description: "take-out: as in holds; what they put into a machine comes out of it again." }, tries: { type: "integer", minimum: 1, maximum: 4, description: "insert: 2 and more, it sticks first." }, back: { type: "boolean", description: "show: its back too, then its front again." },
+		text: { type: "string", maxLength: 24, description: "hit: a word that is read over whoever is hit from the frame it lands on, such as BAM." }, sound: { type: "string", description: "hit: a sound file (find_media type audio) that starts on that frame." },
 		face: { type: ["string", "object"], description: `What the face says from then on: ${FEELING_NAMES.join(", ")}, or a mouth of their model (Mouth_Grin: Grin). Or piece by piece: {feeling, eyes, eyeR, eyeL, brows, browR, browL, mouth, extra, look: [right, up] -1 to 1}, such as {"eyeR": "angry", "eyeL": "closed", "mouth": "open"}; R and L are their own sides, a wrong name gets you the list. With any action, or do: feel for the face alone. angry, shocked, laugh and such bring their own.` },
 		hand: { type: "string", enum: [...HAND_NAMES], description: "What the fingers of the arm it uses do meanwhile (of an action without arms, the right hand), such as hold-up with thumbs-up. Left out, they fit the action and what is held." },
 	} } },
@@ -916,7 +917,7 @@ export const MCP_TOOLS = [
 				} } },
 				scenes: { type: "array", minItems: 1, description: "In order. A time is the words said then, or seconds: of the voice as it was recorded, even where its pauses are cut.", items: { type: "object", additionalProperties: false, required: ["place"], properties: {
 					from: { type: ["number", "string"], description: "When it starts; the first one at 0." },
-					place: { type: "string", description: `${PLACE_NAMES.join(", ")}, or a building saved in Minecraft: the path of its .litematic, .schem or .nbt (find_media type building), or a model of your own: the path of its .glb, whose named parts and empties are spots for at, look and shots (guide places).` }, area: { type: "string", description: "Of a building: front (default), inside, inside-2 and so on, by size. make_building lists them with their spots." }, light: { type: "string", enum: [...LIGHT_NAMES] },
+					place: { type: "string", description: `${PLACE_NAMES.join(", ")}, or a building saved in Minecraft: the path of its .litematic, .schem or .nbt (find_media type building), or a model of your own: the path of its .glb, whose named parts and empties are spots for at, look and shots (guide places).` }, area: { type: "string", description: "Of a building: front (default), inside, inside-2 and so on, by size. make_building lists them with their spots." }, light: { description: `${LIGHT_NAMES.join(", ")}, a light of your own by its name (lights), or its colors here: {"like": "night", "key": "#ffb066", "edge": "#2fc9ff", "around": "#6a74b8"}.` },
 					cast: { type: "array", items: { type: "object", additionalProperties: false, required: ["who", "at"], properties: {
 						who: { type: "string" }, at: { type: "string", description: `Where they are at the start. ${PLACE_NAMES.map((name) => `${name}: ${Object.keys(placeOf(name).spots).join(", ")}`).join("; ")}. A building: left, middle, right, and beside what is there, such as door, chest, bed.` },
 						faces: { type: "string", description: `A name, or ${FACES.join(", ")}. Left out: each other, half to the camera.` }, holds: { type: "string", description: `${PROPS.join(", ")}, or one of your things.` }, face: { type: ["string", "object"], description: `From the start: ${FEELING_NAMES.join(", ")}.` },
@@ -930,6 +931,11 @@ export const MCP_TOOLS = [
 				} } },
 				captions: { type: "boolean", description: "The words as they are said (default true)." },
 				moves: ACTING.moves,
+				lights: { type: "array", description: "Lights of your own, asked for by name with a scene's light. Kept for every project once given.", items: { type: "object", additionalProperties: false, required: ["name"], properties: {
+					name: { type: "string", description: "Small letters, such as alley." }, like: { type: "string", enum: [...LIGHT_NAMES], description: "The light whose lamps it has (default day)." },
+					key: { type: "string", description: "#rrggbb of the lamp that casts the shadow." }, edge: { type: "string", description: "#rrggbb of the lamp from the other side." }, around: { type: "string", description: "#rrggbb of the even light." },
+					sky: { type: "string", enum: [...SKY_NAMES] }, strength: { type: "number", minimum: 0.2, maximum: 3, description: "How bright all of it is (default 1)." },
+				} } },
 				alive: ACTING.alive,
 				start: { type: "number", minimum: 0, description: "Where on the timeline (default 0)." },
 				keepEdits: { type: "boolean", description: "false: made again without the changes on the earlier version. Only when the person wants them gone." },
