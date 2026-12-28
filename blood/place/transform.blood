@@ -391,7 +391,7 @@ priv fn crop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
             if fits is .Some(how) { c.params.set("box.fit", .Text(how.clone())) } else if c.params.text("box.fit").is_none() { c.params.set("box.fit", .Text("cover")) }
         }
         // The sides of one that fills a half are those of its picture for an agent: what is left of it fills the half.
-        let held = if cuts && !is_person { half_of(w, c) } else { .None }
+        let held = if cuts && !is_person { held_half(w, c) } else { .None }
         if held is .Some((part, size)) {
             let b = sides_of(ask, c.id, Box4 { left: -0.5, top: -0.5, right: 0.5, bottom: 0.5 })?
             c = over_area(c, size, w.canvas, part, Area { point: (middle_x(b) + 0.5, middle_y(b) + 0.5), only: (b.right - b.left, b.bottom - b.top) })
@@ -409,7 +409,7 @@ priv fn crop(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
 }
 
 /// The half that a clip without a way of its own fills, and the size of its picture.
-priv fn half_of(w: Work, c: project.Clip) -> Option<(Part, project.Size)> {
+priv fn held_half(w: Work, c: project.Clip) -> Option<(Part, project.Size)> {
     if !(c.content is .Video(_) | .Image(_)) || window_of(c).is_some() || has_way(c) { return .None }
     let body = body_for(w, c.id) ?? return .None
     let size = project.Size { width: body.whole_width, height: body.whole_height }
