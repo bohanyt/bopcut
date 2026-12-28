@@ -9,6 +9,7 @@ import { partsOf } from "./act/named-parts.js";
 import { play } from "./act/play.js";
 import { propsUsed, MOST_SECONDS, NARRATOR, readScript } from "./act/read.js";
 import { sized, stageOf, standsOf } from "./act/stage.js";
+import { readOwnThing, readThings } from "./act/thing.js";
 import { pose } from "./model.js";
 import { cameraOf, isTool, placeOf, REST_CAMERA, towardCamera } from "./scene.js";
 import { isModel, modelOf } from "./settings.js";
@@ -16,6 +17,9 @@ import { standModel } from "./stand.js";
 
 /** A second, in the ticks of the timeline. */
 const SECOND = 120000;
+
+/** The marks of clips the last acting made: things in hands, the words of a hit. They go away with it. */
+const LAST = ["model.carried", "model.hit"];
 
 /** The names of clips as a script has them: "Red Fox.glb" is also "red fox" and "Red-Fox". */
 const plain = (name) =>
@@ -28,10 +32,14 @@ const plain = (name) =>
 /**
  * `{ clip: { "part.ArmR.rotationX": [[second, value], …] } }` for everybody who acts: seconds of the clip, and
  * `"hold"` as a third for what jumps. `reply` is what `model.act` answered, with people as ids and times as seconds;
- * `message` what was sent, for its lines, moves and characters; `look` reads the frames and files of the scene.
+ * `carried`: a new clip for every time one of the message's `things` is in a hand. `message` is what was sent, for its
+ * lines, things, moves and characters; `look` reads the frames and files of the scene.
  */
 export async function actedOf(reply, { film, look, message = {} }) {
-	const clips = film.clips.filter(({ type, definitionId = "", hidden }) => !hidden && type !== "audio" && type !== "effect" && !/3d$/.test(definitionId));
+	const clips = film.clips.filter(
+		({ type, definitionId = "", hidden, params }) =>
+			!hidden && type !== "audio" && type !== "effect" && !/3d$/.test(definitionId) && !LAST.some((mark) => params?.[mark] !== undefined),
+	);
 	/** A clip by its id or a name of it; anything else as it is. */
 	const idOf = (name) => {
 		if (typeof name !== "string") return name;
@@ -60,7 +68,6 @@ export async function actedOf(reply, { film, look, message = {} }) {
 
 	const length = film.seconds;
 	if (length > MOST_SECONDS) throw Error(`This scene is ${Math.round(length)} s long, and people act for ${MOST_SECONDS} s at most. Cut it in two.`);
-	if (list(message.things).length) throw Error('"things" cannot be put into hands here yet. Leave them out.');
 
 	// Whoever does something, speaks, or has something done to them.
 	const characters = list(message.characters).map((each) => ({ ...each, name: called(each.name) }));
@@ -119,6 +126,15 @@ export async function actedOf(reply, { film, look, message = {} }) {
 	// The camera that is seen the longest says where the front is.
 	const ground = stageOf(cast, around, { eyeAt, seen: cuts.length ? (cuts[0].startTime + cuts[0].duration / 2) / SECOND : 0 });
 	const figures = new Map(cast.map(({ name, figure, stands }) => [name, sized(figure, stands.scale / ground.scale)]));
+	const given = readThings(reply.things ?? message.things, [...nameOf.values()]);
+	const things = new Map();
+	for (const [i, { name, model, ...how }] of given.things.entries()) {
+		try {
+			things.set(name, readOwnThing((await look.file(model)).bytes, how));
+		} catch (error) {
+			given.problems.push(`things[${i}].model: ${error.message}`);
+		}
+	}
 	const { script, problems } = readScript(
 		{ actions, lines, characters, moves: message.moves, alive: message.alive },
 		{
@@ -127,18 +143,22 @@ export async function actedOf(reply, { film, look, message = {} }) {
 			ground,
 			length,
 			figures,
+			things: given.things.map(({ name }) => name),
 			bySaid: (i) => typeof message.actions?.[i]?.when === "string",
 		},
 	);
+	problems.unshift(...given.problems);
 	if (!problems.length)
 		for (const [name, props] of propsUsed(script))
 			for (const prop of props)
 				if (!cast.find((each) => each.name === name).figure.file.nodes.some((node) => node.name === prop))
-					problems.push(`the model of ${name} has no ${prop} to hold, and things cannot be put into hands here yet`);
+					problems.push(`the model of ${name} has no ${prop} to hold. Send one in things: [{"name": "Own${prop}", "model": a 3D model of the project}]`);
 	if (problems.length) throw Error(`This cannot be acted. ${[...new Set(problems)].join(". ")}.`);
 
 	const { unit } = look;
-	const { people: moved, notes } = play(script, { ground, figures, things: new Map(), pixels: 1 / unit });
+	const { people: moved, carried, notes } = play(script, { ground, figures, things, pixels: 1 / unit });
+	for (const name of things.keys())
+		if (!carried.some(({ what }) => what === name)) notes.push(`${name} is in nobody's hand: give it to somebody with "holds" or "take-out".`);
 	const out = {};
 	for (const { id, name, clip, figure, at, stands } of cast) {
 		const { keys, still } = moved.get(name);
@@ -163,7 +183,21 @@ export async function actedOf(reply, { film, look, message = {} }) {
 			]),
 		);
 	}
-	return { acted: out, notes };
+	return { acted: out, ...(carried.length && { carried: carried.map((each) => clipOf(each, given.things)) }), notes };
+}
+
+/** A thing in a hand as the clip that shows it: its file, when it is there, what stays and what moves. */
+function clipOf({ what, scale, start, duration, keyframes }, things) {
+	const rows = new Map();
+	for (const { path, time, value } of keyframes) rows.set(path, [...(rows.get(path) ?? []), { time, value }]);
+	return {
+		name: what,
+		media: things.find(({ name }) => name === what).model,
+		start: Math.round(start * 1e4) / 1e4,
+		seconds: Math.round(duration * 1e4) / 1e4,
+		params: { modelPlacement: "file", modelScale: Math.round(scale * 1e5) / 1e5, "transform.castShadow": true },
+		acted: Object.fromEntries([...rows].map(([path, all]) => [path, rowsOfClip(all, 0, duration)])),
+	};
 }
 
 /** The clips a frame shows, also both of a cut. */

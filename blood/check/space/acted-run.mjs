@@ -151,13 +151,35 @@ const [ann, ben] = [model("ann", "plain.glb", { x: -60 }), model("ben", "odd.glb
 	check(shown?.length === 2 && shown[0][1] === false && shown[1][1] === true && Math.abs(shown[1][0] - 1) < 0.4, "a thing its file has is seen from when it is taken out", JSON.stringify(shown));
 }
 {
+	// A card goes from hand to hand. It is a clip of its own, and is where the hand is that has it.
+	const actions = [{ who: "ann", do: "take-out", what: "Card", when: 0.5 }, { who: "ann", do: "give", at: "ben", when: 1.6 }];
+	const things = [{ name: "Card", model: "dice.glb", size: 0.3 }];
+	const cards = (carried) => carried.map((each, i) => model(`card${i}`, each.media, each.params, { start: each.start, seconds: each.seconds, name: each.name }));
+	const { acted, carried, notes } = await act([ann, ben], actions, { odd: ["ben"], people: ["ann", "ben"], things });
+	check(carried.length === 1 && carried[0].start > 0.5 && carried[0].start + carried[0].seconds > 3.99 && !notes.length, "a thing in a hand is a clip from when it is taken out", `${carried[0].start} s, for ${carried[0].seconds} s`);
+	const clips = [...having([ann, ben], acted), ...having(cards(carried), { card0: carried[0].acted })];
+	const { points } = await ask(clips, { needs: ["points"], of: ["card0.dice", "ann.skin_of_HandR", "ben.skin_of_HandR"], from: 1, until: 3.9 });
+	const [card, hers, his] = Object.values(points).map((rows) => new Map(rows.map(([second, x, y, z]) => [second, [x * unit, y * unit, z * unit]])));
+	const off = (hand, from, until) => most([...card].filter(([second]) => second >= from && second <= until).map(([second, place]) => apart(place, hand.get(second))));
+	check(off(hers, 1, 1.6) < 0.3 && off(his, 2.8, 3.9) < 0.3, "it is in one hand, and then in the other", `at most ${off(hers, 1, 1.6).toFixed(2)} and ${off(his, 2.8, 3.9).toFixed(2)} units from its middle`);
+	const passing = [...card].filter(([second]) => second > 2.1 && second < 2.8).map(([, place]) => place);
+	const step = most(passing.slice(1).map((place, i) => apart(place, passing[i])));
+	check(step < 0.2, "from hand to hand without a jump", `${step.toFixed(2)} units in 0.05 s at most`);
+	// The clip of the last time is there when they act again: it goes away with that acting, and is no thing of the scene.
+	const again = await act(clips.map((clip) => (clip.id === "card0" ? { ...clip, params: { ...clip.params, "model.carried": true } } : clip)), actions, { odd: ["ben"], people: ["ann", "ben"], things });
+	check(JSON.stringify(again.carried) === JSON.stringify(carried), "acted again, it is carried again");
+	const idle = await act([ann], [{ who: "ann", do: "wave", when: 1 }], { things });
+	check(!idle.carried && /^Card is in nobody's hand/.test(idle.notes[0]), "a thing nobody takes is not shown, and that is said", idle.notes[0]);
+}
+{
 	const wave = [{ who: "ann", do: "wave", when: 0.5 }];
 	const reasons = [
 		["one without joints", act([model("ann", "dice.glb")], wave), /^"ann" cannot act: /],
 		["one who lies", act([model("ann", "plain.glb", { turnX: 80 })], wave), /^"ann" leans or lies\. Stand them upright first\.$/],
 		["one who is attached to a clip", act([{ ...ann, attachedTo: { to: ["ben"] } }, ben], wave), /^"ann" is attached to another clip/],
 		["a thing the file has not", act([ann], [{ who: "ann", do: "take-out", what: "Phone", when: 1 }]), /has no Phone to hold/],
-		["things of one's own", act([ann], wave, { things: [{ name: "key", file: "key.glb" }] }), /^"things" cannot be put into hands here yet/],
+		["a thing with fields it has not", act([ann], wave, { things: [{ name: "Key", model: "dice.glb", hue: 3, grip: "teeth" }] }), /things\[0\] has no hue: .*things\[0\]\.grip: pinch /],
+		["a thing whose name is taken", act([ann], wave, { things: [{ name: "Ann", model: "dice.glb" }] }), /things\[0\]\.name: Ann is in this scene already/],
 		["somebody who is not there", act([ann], [{ who: "ann", do: "tap", at: "cid", when: 1 }]), /cid/],
 	];
 	for (const [what, work, wanted] of reasons) {

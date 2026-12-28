@@ -62,7 +62,7 @@ const more = await answer(reply, { film, message, bytes: async (name) => (await 
 - The file of a model stays as it is. Its bones may be turned any way and have any size; joints whose names say nothing are named in `characters: [{ "name": "ann", "parts": { "ArmR": "Bone_12" } }]`.
 - Somebody begins where their clip has them, also when they acted before.
 - A line needs its words: the reply may have `"words": [["hello", 0.4, 0.8], … ]`, in seconds of the scene. Without them a line needs `from` and `to`.
-- In a hand comes only what the model has as a part: `Phone`, `Mic`, `Book`, `Paper`, `Cup`, `Sword`, `Shovel`.
+- In a hand comes what the model has as a part (`Phone`, `Mic`, `Book`, `Paper`, `Cup`, `Sword`, `Shovel`) or a file of the project: `things: [{ "name": "Card", "model": "m7", "size": 0.3 }]`, with `grip`, `front` and `at` as in [the guide](../../../docs/agent/models.md). For these the answer has `carried`, a new clip for each time one is in a hand: `{ name, media, start, seconds, params, acted }`, `start` in seconds of the scene. Clips with `model.carried` or `model.hit` are from the last acting and are passed over.
 
 `answer` fails in plain words when something cannot be worked out.
 
@@ -83,7 +83,7 @@ For agents that work without a page the server asks it by itself, in a thread of
 ## Not yet
 
 - Hands that hold a part (`hold.*`).
-- Acting with things that are files of their own (`things`): the hand that holds them moves a second clip, and `acted` has only people. Nor can a move be taken from another character; it is sent as a pose or as keys.
+- A move taken from another character. It is sent as a pose or as keys.
 - More than two wet heights in one scene: the ground and the first part of a model.
 - Raw `.hdr` files as a photo: only one an earlier editor already kept as a picture.
 - Texts with a thickness (`text3d.enabled`): a note says so.
