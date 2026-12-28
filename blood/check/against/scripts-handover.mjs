@@ -37,6 +37,6 @@ export const handoverScripts = [
 		name: "handover-tall",
 		project: { shape: "tall" },
 		start: [film("one", 0, 4, { sourceAudio: true }), ...cards(clip("photo", "photo", 1, 2, { params: { "transform.positionY": 200 } })), text("title", "Hello there", 0, 2), film("last", 4, 3)],
-		actions: [act("two of them as one", { op: "group", match: [{ agentId: "one" }, { agentId: "title" }], agent_id: "both", name: "Both" }, [], { setup: true }), ...both],
+		actions: [act("two of them as one", { op: "group", match: [{ agentId: "one" }, { agentId: "photo" }, { agentId: "title" }], agent_id: "both", name: "Both" }, [], { setup: true }), ...both],
 	},
 ];
