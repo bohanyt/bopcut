@@ -1,0 +1,7 @@
+/// Shapes over the picture: boxes, circles and arrows on a thing in a clip, lines and stars, hit effects, and emoji.
+/// The messages are "shapes.NAME"; `README.md` lists them.
+Package {
+    name: "shapes"
+    caps: []
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }, Dep { name: "animation" }, Dep { name: "place" }]
+}

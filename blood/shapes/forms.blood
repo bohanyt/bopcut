@@ -1,0 +1,99 @@
+/// The shapes there are, under the names a message and a person use.
+namespace shapes
+
+/// One of the list. `kind` is what the project calls it, and `hand` the same drawn by hand, or "". An `outline` has
+/// no inside. `wide` and `high` are its size in shares of the frame's shorter side when nobody says one.
+priv struct Form {
+    name: str
+    kind: str
+    hand: str = ""
+    outline: bool = false
+    en: str
+    id: str
+    does: str
+    wide: f64 = 0.3
+    high: f64 = 0.3
+}
+
+priv const FORMS: [Form; 19] = [
+    Form { name: "box", kind: "rectangle", hand: "hand-box", outline: true, en: "Box", id: "Kotak garis", does: "a line around a thing", wide: 0.45 },
+    Form { name: "circle", kind: "ellipse", hand: "hand-circle", outline: true, en: "Circle", id: "Lingkaran garis", does: "a round line around a thing" },
+    Form { name: "arrow", kind: "arrow", hand: "hand-arrow", en: "Arrow", id: "Panah", does: "its tip is at the thing", wide: 0.4 },
+    Form { name: "underline", kind: "line", hand: "hand-underline", en: "Underline", id: "Garis bawah", does: "a line under the thing", wide: 0.4 },
+    Form { name: "brackets", kind: "hand-brackets", hand: "hand-brackets", en: "Brackets", id: "Kurung siku", does: "square brackets at both sides, drawn by hand", wide: 0.45 },
+    Form { name: "line", kind: "line", en: "Line", id: "Garis", does: "from \"from\" to \"point\"", wide: 0.4 },
+    Form { name: "rectangle", kind: "rectangle", en: "Rectangle", id: "Persegi", does: "filled", wide: 0.45 },
+    Form { name: "ellipse", kind: "ellipse", en: "Ellipse", id: "Elips", does: "filled" },
+    Form { name: "polygon", kind: "polygon", en: "Polygon", id: "Segi banyak", does: "filled, with 3 to 12 \"sides\"" },
+    Form { name: "triangle", kind: "polygon", en: "Triangle", id: "Segitiga", does: "filled" },
+    Form { name: "star", kind: "star", en: "Star", id: "Bintang", does: "filled, with 3 to 12 \"points\"" },
+    Form { name: "path", kind: "path", en: "Drawn line", id: "Garis bebas", does: "any line, \"d\" as in SVG" },
+    Form { name: "hit-burst", kind: "hit-burst", en: "Burst", id: "Ledakan", does: "spikes that flicker and fade", wide: 0.6, high: 0.6 },
+    Form { name: "speed-lines", kind: "speed-lines", en: "Speed lines", id: "Garis cepat", does: "lines toward the middle, over the whole frame" },
+    Form { name: "sparkles", kind: "sparkles", en: "Sparkles", id: "Kilau", does: "small stars that pop in and out", wide: 0.6, high: 0.6 },
+    Form { name: "slash", kind: "slash", en: "Slash", id: "Sabetan", does: "one swipe", wide: 0.7, high: 0.7 },
+    Form { name: "smoke-puff", kind: "smoke-puff", en: "Smoke", id: "Asap", does: "a cloud that bursts out", wide: 0.6, high: 0.6 },
+    Form { name: "smoke-ring", kind: "smoke-ring", en: "Dust ring", id: "Cincin debu", does: "dust of a landing", wide: 0.7, high: 0.7 },
+    Form { name: "splash", kind: "splash", en: "Splash", id: "Cipratan", does: "water that flies up", wide: 0.6, high: 0.6 },
+]
+
+/// Other words for some of them.
+priv const ALSO: [(str, str); 8] = [("rect", "rectangle"), ("square", "rectangle"), ("oval", "ellipse"), ("ring", "circle"), ("frame", "box"), ("highlight", "box"), ("burst", "hit-burst"), ("smoke", "smoke-puff")]
+
+/// What a message asks for: the place in `FORMS`, and whether it is drawn by hand.
+@derive(Copy)
+priv struct Asked { form: u64, by_hand: bool }
+
+priv fn form_named(name: str) -> Option<u64> {
+    let word = name
+    for x in ALSO { if x.0 == name { word = x.1 } }
+    FORMS.find_index({ x => x.name == word })
+}
+
+priv fn form_names() -> str { std.text.join([x.name.clone() for x in FORMS], ", ") }
+
+priv const ASK_KIND: str = "Send \"kind\", as {\"kind\":\"box\",\"on\":\"take\",\"area\":[0.6,0.1,0.2,0.08]}."
+
+/// The shape of a message: "kind", with "hand":true for one drawn by hand. "hand-box" says both.
+priv fn asked_form(ask: std.json.DocNode) -> Asked fails { animation.Stop } {
+    let name = animation.field_text(ask, "kind")? ?? fail animation.stop("${ASK_KIND} There are: ${form_names()}.")
+    let by_hand = animation.flag_in(ask, "hand")? ?? false
+    let plain = name.trim().lower()
+    if std.text.strip_prefix(plain, "hand-") is .Some(rest) {
+        plain = rest.clone()
+        by_hand = true
+    }
+    let form = form_named(plain) ?? fail animation.stop("There is no shape \"${name}\". Send one of: ${form_names()}.")
+    if by_hand && FORMS[form].hand.is_empty() { fail animation.stop("\"${plain}\" is not drawn by hand. Leave \"hand\" out, or send box, circle, arrow, underline or brackets.") }
+    Asked { form, by_hand: by_hand || FORMS[form].name == "brackets" }
+}
+
+priv fn Asked.kind(a: Asked) -> str { if a.by_hand { FORMS[a.form].hand.clone() } else { FORMS[a.form].kind.clone() } }
+
+/// The kinds of the project that go from one point to another.
+priv fn is_pointer(kind: str) -> bool { kind == "arrow" || kind == "hand-arrow" || kind == "line" }
+
+/// A shape with an inside.
+priv fn is_closed(kind: str) -> bool { kind == "rectangle" || kind == "ellipse" || kind == "polygon" || kind == "star" }
+
+/// One that plays once and is over.
+priv fn is_hit(kind: str) -> bool { kind == "hit-burst" || kind == "speed-lines" || kind == "sparkles" || kind == "slash" || kind == "smoke-puff" || kind == "smoke-ring" || kind == "splash" }
+
+/// A shape this package knows: cameras, lights and what moves other clips are graphics of the project too.
+priv fn is_shape(kind: str) -> bool { kind == "icon" || FORMS.any({ x => x.kind == kind || x.hand == kind }) }
+
+/// The kind of a shape or a sticker, or None for another clip.
+priv fn kind_of(c: project.Clip) -> Option<str> {
+    match c.content {
+        .Graphic(kind) => if is_shape(kind) { .Some(kind.clone()) } else { .None },
+        .Sticker { .. } => .Some("sticker"),
+        _ => .None,
+    }
+}
+
+/// A closed shape one can look through: what is told about it is its line.
+priv fn is_outline(kind: str, params: project.Params) -> bool {
+    if !is_closed(kind) { return false }
+    let fill = params.text("fill") ?? return false
+    if picture.Color.read(fill) is .Some(color) { color.a <= 0.0 } else { false }
+}

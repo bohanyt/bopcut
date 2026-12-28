@@ -1,0 +1,200 @@
+/// How a shape looks: its colors, how thick its line is, and every setting its kind has.
+namespace shapes
+
+priv const RED: str = "#ff3b30"
+
+/// Colors by their names. Any other is told as "#ff3b30".
+priv const COLORS: [(str, str); 12] = [
+    ("red", "#ff3b30"), ("orange", "#ff9500"), ("yellow", "#ffd60a"), ("green", "#34c759"), ("blue", "#0a84ff"), ("purple", "#af52de"),
+    ("pink", "#ff2d92"), ("white", "#ffffff"), ("black", "#000000"), ("gray", "#8e8e93"), ("none", "transparent"), ("transparent", "transparent"),
+]
+
+/// A color of the message, or a gradient where one can be painted.
+priv fn color_from(key: str, given: str, gradients: bool) -> str fails { animation.Stop } {
+    let text = given.trim().clone()
+    for x in COLORS { if x.0 == text.lower() { return x.1.clone() } }
+    if gradients && text.contains("gradient(") && text.ends_with(")") && text.len() < 400 { return text }
+    if picture.Color.read(text).is_none() { fail animation.stop("\"${key}\" is a color, as \"#ff3b30\" or \"red\".") }
+    text
+}
+
+priv fn color_in(ask: std.json.DocNode, key: str, gradients: bool) -> Option<str> fails { animation.Stop } {
+    let text = animation.field_text(ask, key)? ?? return .None
+    .Some(color_from(key, text, gradients)?)
+}
+
+/// The words a setting can be, where it is one of a few.
+priv fn choices_of(kind: str, key: str) -> Vec<str> {
+    match key {
+        "strokeAlign" => ["inside", "center", "outside"],
+        "lineCap" => ["round", "butt", "square"],
+        "lineJoin" => ["round", "miter", "bevel"],
+        "headStyle" => ["open", "filled"],
+        "morphTo" => ["none", "rectangle", "ellipse", "polygon", "star"],
+        "sides" => if kind == "hand-brackets" { ["both", "left", "right"] } else { [] },
+        "lines" => ["focus", "straight"],
+        _ => [],
+    }
+}
+
+priv struct Known { key: str, rest: project.Value, limits: picture.Limits }
+
+/// What a message calls a setting. "kind" of the speed lines would be the kind of the shape.
+priv fn said_key(key: str) -> str { if key == "kind" { "lines" } else { key.clone() } }
+
+/// The settings of a kind that a message can set. The picture of an icon comes with it and stays.
+priv fn settings_for(kind: str) -> Vec<Known> {
+    let out: Vec<Known> = []
+    picture.each_setting(.Graphic, kind) { x => if x.key != "svg" && x.key != "iconName" { out.push(Known { key: x.key.clone(), rest: x.rest.clone(), limits: x.limits }) } }
+    out
+}
+
+/// "strokeWidth 0 to 64 (4), lineCap round|butt|square (round)".
+priv fn settings_said(kind: str) -> str {
+    let out: Vec<str> = []
+    for x in settings_for(kind) {
+        let key = said_key(x.key)
+        let choices = choices_of(kind, key)
+        let range = if !choices.is_empty() { " ${std.text.join(choices, "|")}" } else if x.rest is .Number(_) { " ${animation.num(x.limits.min)} to ${animation.num(x.limits.max)}" } else { "" }
+        out.push("${key}${range} (${value_said(x.rest)})")
+    }
+    std.text.join(out, ", ")
+}
+
+priv fn value_said(x: project.Value) -> str {
+    match x {
+        .Number(n) => animation.num(n),
+        .Text(text) => if text.is_empty() { "none" } else { text.clone() },
+        .Flag(on) => if on { "true" } else { "false" },
+        .Json(text) => text.clone(),
+    }
+}
+
+/// The value of the message for a setting, or a refusal with what fits.
+priv fn value_in(ask: std.json.DocNode, kind: str, x: Known) -> Option<project.Value> fails { animation.Stop } {
+    let key = said_key(x.key)
+    if x.rest is .Number(_) {
+        let n = animation.number_in(ask, key, x.limits.min, x.limits.max)? ?? return .None
+        return .Some(.Number(n))
+    }
+    let text = animation.field_text(ask, key)? ?? return .None
+    let choices = choices_of(kind, key)
+    if !choices.is_empty() {
+        if !choices.contains(text) { fail animation.stop("\"${key}\" is one of: ${std.text.join(choices, ", ")}.") }
+        return .Some(.Text(text))
+    }
+    match x.key {
+        "fill" | "stroke" => .Some(.Text(color_from(key, text, true)?)),
+        "color" | "accent" => .Some(.Text(color_from(key, text, false)?)),
+        "d" => {
+            let line = text.trim()
+            if !(line.starts_with("M") || line.starts_with("m")) || line.len() > MOST_LETTERS { fail animation.stop(ASK_LINE) }
+            .Some(.Text(line.clone()))
+        }
+        _ => {
+            if text.len() > 200 { fail animation.stop("\"${key}\" is too long.") }
+            .Some(.Text(text))
+        }
+    }
+}
+
+priv const MOST_LETTERS: u64 = 100000
+priv const ASK_LINE: str = "Send \"d\", the way of the line as in SVG, as \"M 0 50 C 30 0 70 100 100 50\"."
+
+/// How thick a line is when nobody says it: the same share of every frame.
+priv fn usual_line(shorter: f64, by_hand: bool) -> f64 { std.f64.clamp(std.f64.round(shorter / (if by_hand { 120.0 } else { 135.0 })), 3.0, 64.0) }
+
+priv fn line_of(kind: str, params: project.Params) -> f64 {
+    for x in settings_for(kind) { if x.key == "strokeWidth" { return params.number("strokeWidth") ?? x.rest.number() ?? 0.0 } }
+    0.0
+}
+
+/// How a new shape looks before the message says more.
+priv fn first_look(a: Asked, shorter: f64) -> project.Params {
+    let out = project.Params.new()
+    let kind = a.kind()
+    let line = usual_line(shorter, a.by_hand)
+    if is_closed(kind) {
+        if FORMS[a.form].outline {
+            out.set("fill", .Text("transparent"))
+            out.set("stroke", .Text(RED))
+            out.set("strokeWidth", .Number(line))
+            // Around the thing and not over its edge.
+            out.set("strokeAlign", .Text("outside"))
+        } else { out.set("fill", .Text(RED)) }
+        if FORMS[a.form].name == "triangle" { out.set("sides", .Number(3.0)) }
+    } else if a.by_hand {
+        out.set("color", .Text(RED))
+        out.set("strokeWidth", .Number(line))
+    } else if !is_hit(kind) {
+        out.set("stroke", .Text(RED))
+        out.set("strokeWidth", .Number(line))
+    }
+    out
+}
+
+/// Gives the shape what the message says of its look, and answers the names of what it set. `known` are the fields
+/// that are about something else; one that means nothing for this kind is refused.
+priv fn dress(ask: std.json.DocNode, kind: str, mut params: project.Params, known: Vec<str>) -> Vec<str> fails { animation.Stop } {
+    let all = settings_for(kind)
+    let has_line = all.any({ x => x.key == "strokeWidth" })
+    let own: Vec<str> = known.clone()
+    own.push("color")
+    own.push("fill")
+    own.push("line")
+    let set: Vec<str> = []
+    for key in animation.others_in(ask, own) {
+        let i = all.find_index({ x => said_key(x.key) == key }) ?? fail animation.stop(no_setting(kind, key, known))
+        let value = value_in(ask, kind, all[i])? ?? continue
+        params.set(all[i].key, value)
+        set.push(all[i].key.clone())
+    }
+    if kind == "sticker" && (feature.has(ask, "color") || feature.has(ask, "fill") || feature.has(ask, "line")) { fail animation.stop("A sticker is a picture and has no color of its own. Send looks.effect for its colors.") }
+    if color_in(ask, "fill", true)? is .Some(color) {
+        if !is_closed(kind) { fail animation.stop("\"${kind}\" has no inside to fill. Send \"color\".") }
+        params.set("fill", .Text(color))
+        set.push("fill")
+    }
+    if color_in(ask, "color", is_closed(kind))? is .Some(color) {
+        // Of a shape with an inside it is that of what one sees: its line, or its inside.
+        let key = if is_closed(kind) { if is_outline(kind, params) || feature.has(ask, "fill") { "stroke" } else { "fill" } } else if all.any({ x => x.key == "color" }) { "color" } else { "stroke" }
+        params.set(key, .Text(color))
+        set.push(key.clone())
+    }
+    if animation.number_in(ask, "line", 0.0, 64.0)? is .Some(wide) {
+        if !has_line { fail animation.stop("\"${kind}\" has no line. Leave \"line\" out.") }
+        params.set("strokeWidth", .Number(wide))
+        set.push("strokeWidth")
+    }
+    set
+}
+
+priv fn no_setting(kind: str, key: str, known: Vec<str>) -> str {
+    if kind == "sticker" { return "\"${key}\" means nothing for a sticker. Send one of: ${std.text.join(known, ", ")}." }
+    "\"${key}\" means nothing for ${kind}. Send one of: ${std.text.join(known, ", ")}, color, fill, line, or of its settings: ${std.text.join([said_key(x.key) for x in settings_for(kind)], ", ")}."
+}
+
+/// Lets a line draw itself on in this many seconds, 0 to have it at once. False when the kind doesn't do that.
+priv fn draw_on(mut c: project.Clip, kind: str, seconds: f64) -> bool {
+    if kind.starts_with("hand-") {
+        c.params.set("drawTime", .Number(seconds))
+        return true
+    }
+    if kind != "line" && kind != "arrow" && kind != "path" { return false }
+    c.animations.retain({ a => a.path != "drawProgress" })
+    if seconds <= 0.0 { return true }
+    let end = tempo.Time.seconds(seconds).min(c.duration)
+    let keys: Vec<project.Keyframe> = [
+        project.Keyframe { id: "${c.id}-draw-1", time: tempo.Time.ZERO, value: .Number(0.0), segment: .Some("linear"), tangent: .Some("flat") },
+        project.Keyframe { id: "${c.id}-draw-2", time: end, value: .Number(1.0), segment: .Some("linear"), tangent: .Some("flat") },
+    ]
+    if animation.ease_named("ease-out") is .Some(ease) { animation.shape(mut keys, 0, ease, "${c.id}-draw") }
+    c.animations.push(project.Animation { path: "drawProgress", channels: .One(project.Channel { keys }) })
+    true
+}
+
+priv fn draw_in(ask: std.json.DocNode, mut c: project.Clip, kind: str) -> bool fails { animation.Stop } {
+    let seconds = animation.number_in(ask, "draw", 0.0, 10.0)? ?? return false
+    if !draw_on(mut c, kind, seconds) { fail animation.stop("\"${kind}\" doesn't draw itself on. Leave \"draw\" out${if is_closed(kind) { ", or add one with \"hand\":true" } else { "" }}.") }
+    true
+}

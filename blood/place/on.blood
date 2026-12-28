@@ -1,0 +1,31 @@
+/// Where the picture of a clip lies, for another package that puts something on a part of it.
+namespace place
+
+/// The whole picture of a clip at one moment, flat and as large as it is seen. A part of it is told in shares of the
+/// picture of its file, from its left top, before it is cropped, mirrored or turned.
+@derive(Copy)
+pub struct Lying {
+    /// Its middle and its turn, at scale 1.
+    pub plane: picture.Place
+    /// In canvas pixels, below 0 where it is mirrored.
+    pub width: f64
+    pub height: f64
+    /// The part of it that shows, in shares.
+    pub left: f64
+    pub top: f64
+    pub right: f64
+    pub bottom: f64
+}
+
+/// The picture of the clip `on` at `time`. "files" and "sizes" of the message say how large its file is, as in every
+/// message of this package; without them it is refused with what to send.
+pub fn lying(ask: std.json.DocNode, p: project.Project, s: project.Scene, on: str, time: tempo.Time) -> Lying fails { animation.Stop } {
+    let none: Vec<str> = []
+    let one: Vec<str> = [on.clone()]
+    let w = work_on(ask, p, s, none, one)?
+    let ground = ground_of(w, .Some(on.clone()), time)?
+    let body = need_body(w, known_clip(w, on))?
+    let b = body.shows
+    let (wide, high) = (std.f64.max(body.whole_width, 0.001), std.f64.max(body.whole_height, 0.001))
+    Lying { plane: ground.plane, width: ground.width, height: ground.height, left: b.left / wide + 0.5, top: b.top / high + 0.5, right: b.right / wide + 0.5, bottom: b.bottom / high + 0.5 }
+}
