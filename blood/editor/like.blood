@@ -211,7 +211,7 @@ fn Editor.paste_settings(mut s: Editor, what: Vec<str>) {
             let speed: Option<project.Retime> = if s.scene().clip(id) is .Some(c) { speed_like(sources[source_for(sources, c)], c) } else { .None }
             if speed.is_none() { continue }
             match try timeline.set_speed(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, [id.clone()], speed) {
-                .Ok(edits) => { let _ = s.put(scene, edits.clone()) catch { no => { why = no.why.clone(); [] } } }
+                .Ok(edits) => match try s.put(scene, edits.clone()) { .Ok(_) => {}, .Err(no) => why = no.why.clone() }
                 .Err(no) => why = no.message()
             }
         }

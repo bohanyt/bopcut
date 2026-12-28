@@ -21,7 +21,8 @@ echo "$bin" >> "${GITHUB_PATH:-/dev/null}"
 # The linker for wasm comes in a package of its own, for the version of Clang that is installed.
 if ! command -v wasm-ld > /dev/null; then
   clang=$(ls /usr/bin | grep -oE '^clang-[0-9]+$' | sort -t- -k2 -n | tail -1 | cut -d- -f2)
-  sudo apt-get update -qq
-  sudo apt-get install -y -qq "lld-$clang" > /dev/null
+  # A mirror that hangs would take the whole job with it.
+  sudo timeout 120 apt-get update -qq || true
+  sudo timeout 300 apt-get install -y -qq "lld-$clang" > /dev/null
   echo "/usr/lib/llvm-$clang/bin" >> "${GITHUB_PATH:-/dev/null}"
 fi
