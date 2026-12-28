@@ -38,6 +38,12 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         "add" | "title" => return new_text(ask, p, key, "", talk)?,
         "caption" => return caption_all(ask, p, s, talk)?,
         "fillers" => return again(p, "fillers", v)?,
+        "review" => {
+            // The page shows the words, plays them and has them put right (web/speech/).
+            v.json("needs", "[\"review\"]")
+            v.json("send", "{\"do\":\"text.review\",\"scene\":${feature.quoted(s.id)},\"all\":true}")
+            return feature.says(v)
+        }
         _ => {}
     }
     let first = ids.get_view(0) ?? fail stop(talk.say("Select a text first.", "Pilih teksnya dulu."))
@@ -261,6 +267,14 @@ priv fn turn_listening(p: project.Project, s: project.Scene, file: str) -> featu
     persons_step(p, "Listen to", [project.Edit.set_data("${LISTEN}${file}", .Some(.Text(to)))])
 }
 
+/// This press as a message, for the page to send once it has what the press needs.
+priv fn press_again(ask: std.json.DocNode) -> str {
+    let v = feature.Values.new()
+    v.text("do", "text.press")
+    for key in ["scene", "key", "clips", "at", "lang"] { if ask.get(key) is .Some(x) { v.json(key, std.text.from_utf8_lossy(x.raw_bytes())) } }
+    v.done()
+}
+
 /// Captions for the selected recordings, or for all that are heard. `"words"` has the words of each file by its id.
 /// What lacks its words is asked for first: the answer changes nothing, the engine listens, and the press comes again.
 priv fn caption_all(ask: std.json.DocNode, p: project.Project, s: project.Scene, talk: Talk) -> feature.Reply fails { Stop } {
@@ -271,7 +285,7 @@ priv fn caption_all(ask: std.json.DocNode, p: project.Project, s: project.Scene,
     let is_all = heard.is_empty()
     if is_all { heard = sounding(s) }
     let files = to_caption(ask, p, s, heard, is_all)?
-    if files.any({ x => !x.lacks.is_empty() && !file_said(ask, x.file).gone }) { return said_to_hear(ask, files, language_of(ask, p)?) }
+    if files.any({ x => !x.lacks.is_empty() && !file_said(ask, x.file).gone }) { return said_to_hear(ask, files, language_of(ask, p)?, press_again(ask)) }
     if files.is_empty() { fail stop(none) }
     let silent = if files.any({ x => file_said(ask, x.file).gone }) { talk.say("The file of this recording is not where it was.", "File rekaman ini tidak ada di tempatnya.") } else { talk.say("Nobody speaks in this recording.", "Tidak ada yang bicara di rekaman ini.") }
     let said = ask.get("words") ?? fail stop(silent)

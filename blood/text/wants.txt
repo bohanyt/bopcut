@@ -5,3 +5,5 @@ caption: words
 hear: media, spoken
 # "Add captions" in the Text tab. A recording without words is told there, not refused before.
 press: spoken
+# How sure the model was of each word is kept with them.
+review: spoken

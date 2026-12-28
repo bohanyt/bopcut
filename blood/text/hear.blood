@@ -59,11 +59,12 @@ priv fn ask_to_hear(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
         for i in 0..all.len() { if !out[i] { kept.push(all[i].clone()) } }
         all = move kept
     }
-    said_to_hear(ask, all, language)
+    said_to_hear(ask, all, language, "")
 }
 
-/// The answer that names what lacks its words. With `"needs"` it is for the engine.
-priv fn said_to_hear(ask: std.json.DocNode, all: Vec<Source>, language: str) -> feature.Reply {
+/// The answer that names what lacks its words. With `"needs"` it is for the engine, and `send` is the message that
+/// waits for them.
+priv fn said_to_hear(ask: std.json.DocNode, all: Vec<Source>, language: str, send: str) -> feature.Reply {
     let v = feature.Values.new()
     let rows: Vec<str> = []
     let gone: Vec<str> = []
@@ -86,6 +87,7 @@ priv fn said_to_hear(ask: std.json.DocNode, all: Vec<Source>, language: str) -> 
     if !rows.is_empty() {
         v.json("seconds", num(total))
         if !language.is_empty() { v.text("language", language) }
+        if !send.is_empty() { v.json("send", send) }
     }
     if !gone.is_empty() { v.json("missing", "[${std.text.join(gone, ",")}]") }
     let next = if rows.is_empty() && !gone.is_empty() { "These files are not where they were: send media.found." } else if rows.is_empty() { "Nothing is left to hear. Read it with media.said, or send text.caption." } else { "The editor hears this while the project is open in it. Without that, send the words with media.words." }

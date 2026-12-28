@@ -17,8 +17,8 @@ priv const LEAST_PAUSE: f64 = 0.18
 /// A model that is stuck says the same over and over: more often than this in a row nobody does.
 priv const OFTEN: u64 = 4
 
-/// For the engine: `"segments"` of what it heard, as `[{"nobody":0.1,"sure":-0.3,"words":[["so",0.5,0.8]]}]` in seconds
-/// of the file, and the part `"from"` to `"until"` they are kept of. Answers what `media.words` takes.
+/// For the engine: `"segments"` of what it heard, as `[{"nobody":0.1,"sure":-0.3,"words":[["so",0.5,0.8,0.9]]}]` in seconds
+/// of the file, the last number how sure it was of the word, and the part `"from"` to `"until"` they are kept of. Answers what `media.words` takes.
 priv fn clean_heard(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
     let from = field_number(ask, "from")? ?? 0.0
     let until = field_number(ask, "until")? ?? FOREVER
@@ -34,11 +34,13 @@ priv fn clean_heard(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
         }
     }
     let kept: Vec<project.Word> = []
+    let chances: Vec<Heard> = []
     let dropped: u64 = 0
     let items = list.elems()
     while items.next(list) is .Some(n) {
         if !n.is_object() { continue }
         let raw = raw_words(n)
+        if n.get("words") is .Some(all) { chances.append_cloned(sure_words(all)) }
         let nobody = field_number(n, "nobody")? ?? 0.0
         let sure = field_number(n, "sure")? ?? 0.0
         if (nobody > MADE_UP && sure < UNSURE) { dropped += raw.len(); continue }
@@ -58,7 +60,13 @@ priv fn clean_heard(ask: std.json.DocNode) -> feature.Reply fails { Stop } {
     let once = without_loops(words)
     dropped += words.len() - once.len()
     let v = feature.Values.new()
-    v.json("words", "[${std.text.join(["[${feature.quoted(w.text)},${num(w.start)},${num(w.end)}]" for w in once], ",")}]")
+    let rows: Vec<str> = []
+    for w in once {
+        // How sure the model was of a word stays with it, for the one who puts them right (review.blood).
+        let sure = if sure_of(chances, key_of(w.text), w.start, w.end) is .Some(x) { ",${num(x)}" } else { "" }
+        rows.push("[${feature.quoted(w.text)},${num(w.start)},${num(w.end)}${sure}]")
+    }
+    v.json("words", "[${std.text.join(rows, ",")}]")
     v.json("heard", "[[${num(from)},${num(until)}]]")
     if dropped > 0 { v.count("dropped", dropped) }
     feature.says(v)

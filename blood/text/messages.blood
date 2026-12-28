@@ -19,6 +19,7 @@ priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project)
         "names" => keep_names(ask, p)?,
         "speech" => find_speech(ask)?,
         "heard" => clean_heard(ask)?,
+        "review" => review(ask, p)?,
         "count" => recount(ask, p)?,
         "list" => list_texts(ask, p)?,
         "fix" => fix_words(ask, body, p)?,

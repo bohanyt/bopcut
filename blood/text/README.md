@@ -27,6 +27,8 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | `text.list` | `clip`, `track`, `from`, `to` | A line for each text: `cap-1 0.5-1.5: Hello there.`, words that matter in stars |
 | `text.fix` | `heard` and `written`, or `fixes`: `[["their","there"]]` | Writes a word another way wherever it was heard |
 | `text.fix` | `clip`, `text`, `words` | Other words for one text. Words that stay keep their times, and a caption with a word whose time is a guess says so (`approximate`) |
+| `text.fix` | `clip`, `word`, `text` | Another word for the one with that number. It takes its time; an empty `text` takes it out |
+| `text.review` | `clip`, `track`; `all` | The words of captions the model was unsure of, by clip and number. `all` is for the page: every word as `[number, text, start, end, 0 or 1]` in seconds of the timeline |
 | `text.mark` | `words`, `on`, `color`, `size`, `clip`, `track` | Words that matter, with their own color and size |
 | `text.split` | `clip`, `word` or `at` | Two captions. The second starts with that word (2 is the second) |
 | `text.merge` | `clip` | One caption of this one and the next |
@@ -55,7 +57,7 @@ Every message may name a `scene`. `"over":true` changes what a person set, `"per
 
 1. `text.hear` says what is to be heard: the parts of each file that clips play and half a second around them, without what was heard before (`"heard":{"take-1":[[0,60]]}`; words that came without it are those of the whole file). Left out: sounds of the library, what is muted or hidden, songs whose beats are known, files in which nobody spoke, and those a person said no to (`text.listen.FILE` in `Project.data`: `yes` or `no`). When nothing but music plays, it is heard. The language is that of the message, or `text.language` in `Project.data`, or it is found.
 2. `text.speech` with `from`, `step`, `levels` (dB, a number for every `step` seconds), `length` of the file and `spent` (seconds spent asking) answers `"ask":[[0,10]]`: the model is asked how sure it is that nobody speaks there. The same message comes again with `"doubts":[[0,10,0.6]]`, until it answers `"write":[{"from","until","hear":[a,b]}]`: parts of at most 28 s, cut where it is quiet, each heard a second further on both sides. `"asks":false` for a model that can't say it.
-3. `text.heard` with a part's `from`, `until` and `hear`, its `levels`, and `"segments":[{"nobody","sure","words":[["so",0.5,0.8]]}]` answers `"words"` and `"heard"` as `media.words` takes them. A word goes with the part its middle is in. Dropped: segments with `nobody` over 0.6 and `sure` under -1, a part with nothing but a farewell ("Thank you for watching") that the model is less sure of, a word in a pause half a second from the voice, marks for sounds ("[Music]"), and a phrase said more than four times in a row. A word that lasts over a pause ends where the voice does.
+3. `text.heard` with a part's `from`, `until` and `hear`, its `levels`, and `"segments":[{"nobody","sure","words":[["so",0.5,0.8,0.9]]}]` (the last number: how sure the model was of the word, if it says) answers `"words"` and `"heard"` as `media.words` takes them. A word goes with the part its middle is in. Dropped: segments with `nobody` over 0.6 and `sure` under -1, a part with nothing but a farewell ("Thank you for watching") that the model is less sure of, a word in a pause half a second from the voice, marks for sounds ("[Music]"), and a phrase said more than four times in a row. A word that lasts over a pause ends where the voice does.
 
 Different from the first editor: it hears the mix of the timeline, here each file is heard by itself. So a file is heard once, its words follow its clips, and agents read the same words. Two voices in two files at once are written apart. In a quiet recording a pause is lower than -40 dB: 25 dB under its loud parts.
 
@@ -102,6 +104,7 @@ Different from the first editor: it hears the mix of the timeline, here each fil
 | The Text tab: what it shows, and each press | `panel_tests` |
 | Words without full stops: shorter pauses, even shares | `names_tests` "words without full stops" |
 | Names as the person writes them | `names_tests` "names are written", "other texts" |
+| Words that may be misheard, one put right | `review_tests` |
 | Captions in one press: the engine listens when words are missing; language and files that are listened to | `panel_tests` "captions are made of the words", "the language that is spoken" |
 | The guides for agents | `guide_tests` runs each of their lines |
 | Refusals in one line, and nothing stops the module | the tests "refusals of …", `template_tests` "no message stops the module" |

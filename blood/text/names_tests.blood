@@ -12,7 +12,7 @@ priv fn spoken_row(line: str, pause: f64) -> Vec<project.Word> {
     out
 }
 
-priv fn shared_out(words: Vec<project.Word>, count: u64) -> str {
+priv fn shares_of(words: Vec<project.Word>, count: u64) -> str {
     let none: Vec<bool> = [false for _w in words]
     let rows: Vec<str> = []
     for (first, last) in word_shares(words, count, none) { rows.push(joined([words[i].clone() for i in first..last + 1])) }
@@ -21,17 +21,17 @@ priv fn shared_out(words: Vec<project.Word>, count: u64) -> str {
 
 test "words without full stops end at shorter pauses, and none is left over alone" {
     let line = "besok kita pergi ke bali naik kereta/ jangan lupa bawa jaket sama payung"
-    assert shared_out(spoken_row(line, 0.4), 3) == "besok kita pergi | ke bali | naik kereta | jangan lupa bawa | jaket sama payung"
+    assert shares_of(spoken_row(line, 0.4), 3) == "besok kita pergi | ke bali | naik kereta | jangan lupa bawa | jaket sama payung"
     // Less than a breath is no end.
-    assert shared_out(spoken_row(line, 0.2), 3) == "besok kita pergi | ke bali naik | kereta jangan | lupa bawa jaket | sama payung"
+    assert shares_of(spoken_row(line, 0.2), 3) == "besok kita pergi | ke bali naik | kereta jangan | lupa bawa jaket | sama payung"
     // With full stops nothing is different from before.
-    assert shared_out(spoken_row("besok kita pergi ke bali naik kereta/ jangan lupa bawa jaket sama payung.", 0.4), 3) == "besok kita pergi | ke bali naik | kereta jangan lupa | bawa jaket sama | payung."
+    assert shares_of(spoken_row("besok kita pergi ke bali naik kereta/ jangan lupa bawa jaket sama payung.", 0.4), 3) == "besok kita pergi | ke bali naik | kereta jangan lupa | bawa jaket sama | payung."
     // A few words may be one sentence.
-    assert shared_out(spoken_row("satu dua tiga empat", 0.0), 3) == "satu dua tiga | empat"
+    assert shares_of(spoken_row("satu dua tiga empat", 0.0), 3) == "satu dua tiga | empat"
 }
 
 test "names are written as the person writes them, with the signs around them" {
-    let names = ["Dewi Lestari", "Bali", "ReStudios", "Dewi"]
+    let names: Vec<str> = ["Dewi Lestari", "Bali", "ReStudios", "Dewi"]
     assert joined(with_names(spoken_row("kata dewi lestari, \"bali\" itu RESTUDIOS! dewi saja", 0.0), names)) == "kata Dewi Lestari, \"Bali\" itu ReStudios! Dewi saja"
     let c = tall()
     assert send(mut c, "names", r#"{"names":["Semua","  Hari   Ini ",""]}"#) == r#"ok {"names":2}"#

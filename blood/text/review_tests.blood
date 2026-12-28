@@ -1,0 +1,49 @@
+/// Which words of the captions may be misheard, and one word put right.
+namespace text
+
+/// `TALK` as the server gives it, with how sure the model was.
+priv const SURE: str = r#""words":{"rec":[["Halo",0.5,0.8,0.95],["semua,",0.8,1.2,0.3],["apa",1.3,1.5,0.9],["kabar",1.5,1.9,0.2],["hari",1.9,2.2,0.8],["ini?",2.2,2.6,0.7],["Oke.",4,4.2]]}"#
+
+test "the words a model was unsure of are found in the captions, until somebody writes another one" {
+    let c = captioned()
+    let line = "{${SURE}}"
+    assert send(mut c, "review", line).starts_with("{\"words\":7,\"unsure\":2}\ncap-1 at 0.5 s: 2 \"semua,\" in \"Halo semua, apa\"\ncap-2 at 1.5 s: 1 \"kabar\" in \"kabar hari ini?\"\nPut one right with ")
+    assert send(mut c, "fix", r#"{"clip":"cap-2","word":1,"text":"berita"}"#) == r#"ok {"clip":"cap-2"}"#
+    assert send(mut c, "review", "{\"clip\":\"cap-2\",${SURE}}") == "{\"words\":3,\"unsure\":0}\nNo word here is in question."
+    // The page gets every word, where it is on the timeline.
+    assert send(mut c, "review", "{\"clip\":\"cap-1\",\"all\":true,${SURE}}").starts_with(r#"{"words":3,"unsure":1,"captions":[{"clip":"cap-1","words":[[1,"Halo",0.5,0.8,0],[2,"semua,",0.8,1.2,1],[3,"apa",1.3,1.5,0]]}]}"#)
+    // Nobody said how sure they are, as with words of another program.
+    assert send(mut c, "review", "{}").starts_with(r#"{"words":7,"unsure":0}"#)
+}
+
+test "a word is found in its file however its clip is moved and cut" {
+    let c = captioned()
+    assert act(mut c, [
+        project.Edit.set_clip("s", "take", .Start(tempo.Time.seconds(20.0))),
+        project.Edit.set_clip("s", "cap-1", .Start(tempo.Time.seconds(20.5))),
+    ])
+    assert send(mut c, "review", "{\"clip\":\"cap-1\",${SURE}}").contains("cap-1 at 20.5 s: 2 \"semua,\"")
+}
+
+test "one word is put right and the others keep their times" {
+    let c = captioned()
+    let before = times(c.project, "cap-1")
+    assert send(mut c, "fix", r#"{"clip":"cap-1","word":2,"text":" kalian, "}"#) == r#"ok {"clip":"cap-1"}"#
+    assert times(c.project, "cap-1") == before.replace("semua,", "kalian,")
+    assert send(mut c, "fix", r#"{"clip":"cap-1","word":2,"text":"kalian semua,"}"#).starts_with("ok") && texts(c.project).starts_with("0.5-1.5 Halo kalian semua, apa | ")
+    assert send(mut c, "fix", r#"{"clip":"cap-1","word":3,"text":""}"#).starts_with("ok") && texts(c.project).starts_with("0.5-1.5 Halo kalian apa | ")
+    assert send(mut c, "fix", r#"{"clip":"cap-3","word":1,"text":""}"#).starts_with("\"word\" is the number of a word in \"cap-3\", from 1 to 1")
+    assert send(mut c, "fix", r#"{"clip":"cap-3","word":2,"text":"ya"}"#).starts_with("\"word\" is the number")
+    assert send(mut c, "fix", r#"{"clip":"cap-3","word":1}"#).starts_with("\"word\" is the number")
+}
+
+test "how sure the model was stays with its words" {
+    let c = tall()
+    let line = r#"{"from":0,"until":5,"segments":[{"nobody":0.1,"sure":-0.3,"words":[["Halo",0.5,0.8,0.95],["semua,",0.8,1.2,0.31],["apa",1.3,1.5]]}]}"#
+    assert send(mut c, "heard", line).starts_with(r#"{"words":[["Halo",0.5,0.8,0.95],["semua,",0.8,1.2,0.31],["apa",1.3,1.5]],"heard":[[0,5]]}"#)
+}
+
+test "the button asks the page to show the words" {
+    let c = captioned()
+    assert send(mut c, "press", r#"{"key":"review","clips":[],"at":0}"#).starts_with(r#"{"scene":"s","needs":["review"],"send":{"do":"text.review","scene":"s","all":true}}"#)
+}

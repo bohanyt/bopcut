@@ -144,7 +144,7 @@ priv struct Fix { heard: Vec<str>, written: str }
 /// Changes what texts say. With `"text"` it is all of one text; with `"heard"` and `"written"` it is a word or a few of
 /// them, wherever they are. Words that stay keep their times.
 priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
-    check_names(ask, "clip track text words heard written fixes", false)?
+    check_names(ask, "clip track text word words heard written fixes", false)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let v = feature.Values.new()
     let fixes = fixes_asked(ask)?
@@ -152,9 +152,19 @@ priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
         let id = one_text(ask, s)?
         let c = s.clip(id) ?? fail stop(no_text(s, id))
         let given = if feature.has(ask, "text") { field_text(ask, "text")? ?? "" } else { std.text.from_utf8_lossy(body) }
-        if given.trim().is_empty() && ask.get("words").is_none() { fail stop("Send \"text\" with all the words of this text, or \"heard\" and \"written\" for one word, as {\"heard\":\"rok star\",\"written\":\"Rockstar\"}.") }
-        if given.trim().is_empty() { given = words_text(c) }
+        if given.trim().is_empty() && ask.get("words").is_none() && !feature.has(ask, "word") { fail stop("Send \"text\" with all the words of this text, or \"heard\" and \"written\" for one word, as {\"heard\":\"rok star\",\"written\":\"Rockstar\"}.") }
+        if given.trim().is_empty() && !feature.has(ask, "word") { given = words_text(c) }
         let new = c.to_owned()
+        if feature.has(ask, "word") {
+            let nth = field_number(ask, "word")? ?? 0.0
+            let has = std.text.split_whitespace(words_text(c)).len()
+            if !feature.has(ask, "text") || nth < 1.0 || nth != std.f64.round(nth) || !write_word(mut new, nth.to_u64(), std.text.join(std.text.split_whitespace(given), " ")) {
+                fail stop("\"word\" is the number of a word in \"${id}\", from 1 to ${has}, and \"text\" what it is to be, as {\"clip\":\"${id}\",\"word\":1,\"text\":\"Halo\"}. An empty \"text\" takes it out, but not the only one.")
+            }
+            stay_low(c, mut new, frame_of(p, s))
+            v.text("clip", id)
+            return step(ask, p, "Fix word", caption_edits(s, c, new), v)?
+        }
         say(mut new, given)
         if ask.get("words") is .Some(list) {
             let length = c.trim_start.add(c.duration).add(c.trim_end).to_seconds()
