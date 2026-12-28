@@ -16,6 +16,8 @@ import { say, sizeOf } from "./words.js";
 const QUALITIES = { very_high: ["Best", "Terbaik"], high: ["High", "Tinggi"], medium: ["Normal", "Sedang"], low: ["Low", "Rendah"] };
 const FORMATS = { mp4: ["Video (MP4)", "Video (MP4)"], webm: ["Video (WebM)", "Video (WebM)"], gif: ["GIF", "GIF"], wav: ["Sound only (WAV)", "Suara saja (WAV)"] };
 const TYPES = { mp4: "video/mp4", webm: "video/webm", gif: "image/gif", wav: "audio/wav" };
+/** The timeline itself, to go on with it in another editor (the package `handover`). */
+const EDITORS = { premiere: ["Timeline for Premiere", "Timeline untuk Premiere"], resolve: ["Timeline for DaVinci Resolve", "Timeline untuk DaVinci Resolve"] };
 /** What each kind of file is asked with, besides its name and part. */
 const ASKED = { mp4: ["size", "fps", "quality", "loudness"], webm: ["size", "fps", "quality", "loudness"], gif: ["width", "colors"], wav: ["loudness"] };
 
@@ -67,6 +69,7 @@ export function exportDialog(surface, view) {
 	let planning = null;
 	const panel = panelIn(form, surface, ({ does, key, text }) => {
 		if (does === "typed") choice[key] = text;
+		if (key === "as") texts.replaceChildren();
 		else if (key === "skip") choice.skip = !choice.skip;
 		else {
 			if (does === "press") EXTRAS[key]?.().catch((error) => (line.textContent = error.message));
@@ -89,12 +92,13 @@ export function exportDialog(surface, view) {
 		if (!presets) return;
 		const [own] = presets.sizes;
 		const { fps } = report();
-		const formats = view.formats;
+		const formats = [...view.formats, ...Object.keys(EDITORS)];
+		const goesOn = choice.as in EDITORS;
 		if (!formats.includes(choice.as)) choice.as = formats[0];
 		const listed = (names, wanted) => wanted.map((key) => ({ key, label: say(...names[key]) }));
-		const parts = [{ kind: "field", key: "name", label: say("Name", "Nama"), side: choice.name || (plan?.file.replace(/\.\w+$/, "") ?? "") }];
-		if (formats.length > 1) parts.push({ kind: "choice", key: "as", label: "Format", side: choice.as, items: listed(FORMATS, formats) });
-		if (marked())
+		const parts = goesOn ? [] : [{ kind: "field", key: "name", label: say("Name", "Nama"), side: choice.name || (plan?.file?.replace(/\.\w+$/, "") ?? "") }];
+		parts.push({ kind: "choice", key: "as", label: "Format", side: choice.as, items: listed({ ...FORMATS, ...EDITORS }, formats) });
+		if (marked() && !goesOn)
 			parts.push({ kind: "choice", key: "part", label: say("Part", "Bagian"), side: choice.part, items: [{ key: "all", label: say("All", "Semua") }, { key: "marks", label: say("In to Out", "In sampai Out") }] });
 		const asked = {
 			size: () => ({
@@ -141,7 +145,7 @@ export function exportDialog(surface, view) {
 			}),
 		};
 		// Loudness comes with the writers that measure the sound.
-		for (const key of ASKED[choice.as]) if (key !== "loudness" || formats.includes("wav")) parts.push(asked[key]());
+		for (const key of ASKED[choice.as] ?? []) if (key !== "loudness" || formats.includes("wav")) parts.push(asked[key]());
 		if (plan?.emptyStart)
 			parts.push({ kind: "switch", key: "skip", label: say("Skip the empty start", "Lewati awal yang kosong"), side: choice.skip ? "on" : "" });
 		const extras = [
@@ -149,18 +153,29 @@ export function exportDialog(surface, view) {
 		];
 		for (const [there, key, label] of extras) if (there) parts.push({ kind: "button", key, label });
 		panel.show("export", parts);
-		if (!writing && plan) line.textContent = say(`About ${sizeOf(plan.bytes)}`, `Sekitar ${sizeOf(plan.bytes)}`);
+		if (!writing && plan?.bytes) line.textContent = say(`About ${sizeOf(plan.bytes)}`, `Sekitar ${sizeOf(plan.bytes)}`);
 	}
 
-	/** Who has to be named for the files that are in it: a line for each. */
-	function credits() {
-		const used = new Set(plan?.media?.map(({ id }) => id));
-		return fileList()
-			.filter(({ id, credit }) => credit && used.has(id))
-			.map(({ name, credit: { by, licence, page } }) => [by ? `${name} (${by})` : name, licence, page].filter(Boolean).join(", "));
+	/** What goes along to another editor, what does not, and what to do there. */
+	async function handOver(as) {
+		line.textContent = say("Getting ready", "Bersiap");
+		try {
+			const { text, got } = await answerOf("handover.write", { ...ownFiles(), for: as, lang: document.documentElement.lang });
+			saveAs(new Blob([text], { type: "application/xml" }), got.save);
+			for (const { do: name, save, ...fields } of got.also ?? []) saveAs(new Blob([(await answerOf(name, fields)).text]), save);
+			line.textContent = say(`Done: ${got.save}`, `Selesai: ${got.save}`);
+			const left = (got.left ?? []).map(({ what, count }) => make("li", { textContent: count > 1 ? `${what} (${count})` : what }));
+			texts.replaceChildren(
+				...(left.length ? [make("section", {}, make("div", {}, make("h3", { textContent: say("Does not go along", "Tidak ikut") })), make("ul", {}, ...left))] : []),
+				...(got.next ? [make("p", { textContent: got.next })] : []),
+			);
+			texts.scrollIntoView({ block: "nearest" });
+		} catch (error) {
+			line.textContent = error.message;
+		}
 	}
 
-	function showTexts({ chapters, credits: named = credits().join("\n") }) {
+	function showTexts({ chapters, credits: named }) {
 		const both = [[say("Chapters", "Bab"), chapters], [say("Credits", "Kredit"), named]].filter(([, text]) => text);
 		texts.replaceChildren(
 			...both.map(([name, text]) => {
@@ -234,6 +249,12 @@ export function exportDialog(surface, view) {
 	async function plans() {
 		const mine = ++asked;
 		const { as, name } = choice;
+		if (as in EDITORS) {
+			plan = { as };
+			line.textContent = "";
+			draw();
+			return;
+		}
 		try {
 			// A missing file is among what is worth a look, and holds nothing back.
 			const fields = { as, allowMissing: true, ...partOf(), ...(name.trim() && { name }), ...(as !== "gif" && { subtitles: "srt" }) };
@@ -288,6 +309,7 @@ export function exportDialog(surface, view) {
 		await planning;
 		const mine = plan;
 		if (!mine) return;
+		if (mine.as in EDITORS) return handOver(mine.as);
 		let file = null;
 		if (window.showSaveFilePicker) {
 			try {

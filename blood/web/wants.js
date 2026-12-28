@@ -1,12 +1,13 @@
 // What the messages of the panels need from outside the project, for `Editor.learn` in editor/wants.blood: the
 // files, the date, and the words somebody speaks.
 import { onFrame, onMade, onStartedAgain, send, tell } from "./bridge.js";
+import { fonts } from "./fonts/fonts.js";
 import { media, SECOND } from "./media.js";
 import { giveBack, givenBy } from "./projects.js";
 
 /** The messages that want the words of every file. The server has them. */
 const WORDS = new Set(["text.press", "moments.press", "moments.typed"]);
-const KINDS = { video: "video", image: "image", sound: "audio", lut: "lut", model: "model" };
+const KINDS = { video: "video", image: "image", sound: "audio", lut: "lut", model: "model", font: "font" };
 
 const know = (field, value, by = tell) => by({ kind: "known", field, json: JSON.stringify(value) });
 
@@ -34,24 +35,25 @@ export function tellLasting(field, value) {
 	know(field, value, send);
 }
 
-/** The packages that keep something for the person beside all projects, and what that is now. */
-const KEEPING = ["text"];
-const libraries = new Map();
-function keepLibrary(pack, library, by = send) {
-	libraries.set(pack, library);
-	know(`library.${pack}`, library, by);
+/** What the package `text` keeps for the person beside all projects, by its field: saved styles and own templates. */
+const keeping = new Map();
+function keepFor(field, value, by = send) {
+	keeping.set(field, value);
+	know(field, value, by);
 }
-async function askLibraries() {
-	for (const pack of KEEPING) {
-		const { fields } = await givenBy(`${pack}.panel`);
-		if (fields.library) keepLibrary(pack, fields.library);
-	}
+async function askKept() {
+	const { fields } = await givenBy("text.panel");
+	if (fields.library) keepFor("library.text", fields.library);
+	if (fields.templates) keepFor("templates", fields.templates);
 }
+const askAgain = () => askKept().catch((error) => console.info(`Nothing kept beside the projects: ${error.message}`));
 onMade(({ ok, name, got }) => {
-	if (!ok || got?.library === undefined) return;
-	giveBack(name, { library: got.library });
+	if (!ok || (got?.library === undefined && got?.keep_template === undefined)) return;
+	const there = giveBack(name, got);
 	// The answer comes in the middle of a frame.
-	setTimeout(() => keepLibrary(name.split(".")[0], got.library));
+	if (got.library !== undefined) setTimeout(() => keepFor(`library.${name.split(".")[0]}`, got.library));
+	// What the list says of a template is the server's to read.
+	if (got.keep_template !== undefined) there.then(askAgain);
 });
 
 /** Tells of the files whenever there are others. */
@@ -62,15 +64,15 @@ export function tellFiles() {
 		told = "";
 		sizes = "{}";
 		for (const [field, value] of lasting) know(field, value);
-		for (const [pack, library] of libraries) keepLibrary(pack, library, tell);
+		for (const [field, value] of keeping) know(field, value);
 	});
 	onFrame(({ state }) => {
 		if (state.opened !== opened) {
 			opened = state.opened;
 			// Another project: its window knows nothing yet.
 			lasting.clear();
-			for (const [pack, library] of libraries) setTimeout(() => keepLibrary(pack, library));
-			askLibraries().catch((error) => console.info(`Nothing kept beside the projects: ${error.message}`));
+			for (const [field, value] of keeping) setTimeout(() => know(field, value, send));
+			askAgain();
 		}
 		const now = `${state.opened}/${media.changes}`;
 		if (now === told) return;
@@ -80,6 +82,8 @@ export function tellFiles() {
 		setTimeout(() => {
 			const files = fileList();
 			know("files", files.filter((file) => file.width).map(({ id, width, height }) => ({ id, width, height })));
+			fonts.own(media.all().filter(({ font }) => font).map(({ info, font, url }) => ({ id: info.id, ...font, url })));
+			know("fonts", fonts.here());
 			know("media", files, send);
 		});
 	});
@@ -110,9 +114,17 @@ export async function panelDid(what) {
 	if (what.does === "press") know("now", new Date().toISOString());
 	const message = `${what.feature}.${what.does}`;
 	if (WORDS.has(message)) {
-		const given = await givenBy(message).catch(() => null);
+		// One of the person's own templates comes whole, for this press alone.
+		const own = message === "text.press" && /(^|:)own:/.test(what.key) ? { key: what.key } : {};
+		const given = await givenBy(message, own).catch(() => null);
 		for (const field of ["words", "heard", "loud", "chat"]) if (given?.fields[field]) know(field, given.fields[field]);
-		if (given?.fields.library) keepLibrary(what.feature, given.fields.library);
+		if (given?.fields.library) keepFor(`library.${what.feature}`, given.fields.library);
+		if (own.key) {
+			know("template_file", given?.fields.template_file ?? null);
+			send({ kind: "panel", ...what });
+			know("template_file", null);
+			return;
+		}
 	}
 	send({ kind: "panel", ...what });
 }

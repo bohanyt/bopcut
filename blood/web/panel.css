@@ -137,6 +137,7 @@
 	background: var(--button);
 	font: 500 var(--quiet-text) system-ui, sans-serif;
 }
+.panel .buttons:has(> :nth-child(5)) button { padding: 0 4px; }
 .panel .buttons button:hover { background: var(--button-hover); }
 .panel .buttons button:active { background: var(--button-pressed); }
 .panel .buttons button[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--accent); color: var(--ink); background: color-mix(in srgb, var(--accent) 22%, var(--button)); }
@@ -176,6 +177,7 @@
 .panel .channels button[aria-selected="true"]::before { opacity: 1; }
 .panel .graph { display: block; width: 100%; max-width: min(300px, 26vh); aspect-ratio: 1; margin: 4px auto 0; overflow: visible; border-radius: var(--radius); background: var(--field); color: var(--ink); touch-action: none; cursor: crosshair; }
 .panel .graph path { fill: none; vector-effect: non-scaling-stroke; }
+.panel .graph .tones { fill: currentColor; opacity: 0.16; }
 .panel .graph .grid { stroke: var(--line); stroke-width: 1px; }
 .panel .graph .line { stroke: currentColor; stroke-width: 1.5px; }
 .panel .graph.differ { color: var(--quiet) !important; }
@@ -194,6 +196,7 @@
 .panel button.tile.opens .add { display: none; }
 .panel .face { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius); background: var(--field); color: var(--quiet); }
 .panel .face canvas { grid-area: 1 / 1; width: 100%; height: 100%; }
+.panel .face .letters { grid-area: 1 / 1; color: var(--ink); font-size: 26px; line-height: 1; }
 .panel .face svg.kind { grid-area: 1 / 1; width: 22px; height: 22px; }
 .panel .face .side { position: absolute; right: 4px; bottom: 4px; padding: 0 4px; border-radius: 3px; background: rgb(0 0 0 / 0.62); color: #fff; font: 400 10px/15px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .panel .face .add { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; opacity: 0; cursor: pointer; }

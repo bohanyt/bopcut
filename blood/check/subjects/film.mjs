@@ -96,9 +96,13 @@ export default async function (first, check, { steps }) {
 		await page.readZoom();
 		await page.until(() => "left" in (editor.picture() ?? {}), "the drawer", 30000);
 		await page.seek(1000);
+		await page.wait(500);
+		// As a person sees it, before anything asked for a still picture.
+		await page.look("untouched");
 		sameColor(await seen("red"), [255, 0, 0], "at 1 s", 24);
 		await page.seek(3000);
 		sameColor(await seen("green"), [0, 255, 0], "at 3 s", 24);
+		await page.look("after-a-still");
 		equal(JSON.stringify((await film()).notes), "[]", "what is not as it should be");
 	});
 
@@ -342,8 +346,6 @@ export default async function (first, check, { steps }) {
 		const gif = await exported([["Format", "gif"]]);
 		equal(`${gif.name.split(".").at(-1)}, ${gif.codec_name}`, "gif, gif", "the GIF");
 		if (Math.abs(gif.long - 6) > 0.3) throw Error(`the GIF is ${gif.long} s long`);
-		// The server of these checks does not know small copies yet, and refuses to pause them.
-		page.errors = page.errors.filter((text) => !text.includes("400"));
 		// As it was, for the next one.
 		await page.press("Export", "#head");
 		await choose("Format", "mp4");
@@ -409,6 +411,36 @@ export default async function (first, check, { steps }) {
 		equal(await tab.evaluate(() => editor.projectText()), before, "the project");
 		await page.press("Media", "#tabs");
 		return `Noir after ${first} ms, ${seen} of ${all} tiles 4 s later`;
+	});
+
+	await check("a green screen finds its color, and the tones of the frame stand behind the curves", async () => {
+		// Two seconds of red, two of green, two of blue.
+		await page.seek(3000);
+		await page.click((await page.clip("Colors")).x + 20, FILM);
+		await page.press("Effects", "#title");
+		const part = (key) => tab.locator(`#settings [data-key^="${key}"]`).first();
+		await part("is:green-screen").click();
+		await tab.locator('#settings [data-key="has:green-screen"] [role="switch"], #settings [data-key="has:green-screen"][role="switch"]').first().click();
+		const color = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements[0].effects?.[0]?.params.color ?? "");
+		const usual = await color();
+		await part("findColor:").click();
+		await page.until((usual) => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements[0].effects[0].params.color !== usual, "another color", 10000, usual).catch(async (error) => {
+			throw Error(`${error.message}. The page says "${await tab.textContent("#note")}"`);
+		});
+		const found = await color();
+		sameColor(found.match(/[0-9a-f]{2}/gi).map((two) => Number.parseInt(two, 16)), [0, 255, 0], "the color that was found", 40);
+		await part("is:curves").click();
+		const line = () => tab.getAttribute("#settings .graph .tones", "d");
+		await page.until(() => document.querySelector("#settings .graph .tones")?.getAttribute("d"), "the tones", 10000);
+		const green = await line();
+		await page.look("tones");
+		await tab.locator('#settings .channels button').nth(1).click();
+		if ((await line()) === green) throw Error("red has the tones of all colors");
+		await part("is:curves").click();
+		// The switch and the color are one step each.
+		for (let i = 0; i < 2; i++) await page.key("Control+z");
+		equal(await color(), "", "the effect after undo");
+		return found;
 	});
 
 	await check("a text follows a thing in the video", async () => {
