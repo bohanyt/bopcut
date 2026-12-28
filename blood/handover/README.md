@@ -19,7 +19,7 @@ The timeline as a file that Premiere Pro and DaVinci Resolve open: Final Cut Pro
 What the project doesn't hold comes with the message:
 
 - `media`: `[{"id","name","length","width","height","silent"}]`.
-- `paths`: `[{"id","path","fps":[30000,1001],"channels":[2]}]`. The other editor finds a file by its full path on this computer; one without a path goes along by its name and is told in `left`. `channels` has a number for each sound track of the file. Without it a sound counts as stereo.
+- `paths`: `[{"id","path","fps":[30000,1001],"channels":[2]}]`. The other editor finds a file by its full path on this computer; one without a path goes along by its name and is told in `left`. `channels` has a number for each sound track of the file. Without it a sound counts as stereo. The server fills this field itself (`wants.txt`), so nobody has to send it.
 
 ## How it is written
 

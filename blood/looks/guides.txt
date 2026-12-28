@@ -12,8 +12,11 @@ A few effects at once: warm, cold, dramatic, dreamy, retro, noir, vhs. "none" ta
 Single colors, each -100 to 100: brightness, contrast, saturation, temperature, tint.
 {"do":"looks.effect","clip":"take","effect":"color-adjust","brightness":15,"saturation":10}
 == looks.greenscreen
-Takes a background of one color out. "similarity" (0 to 100) takes more of it.
-{"do":"looks.greenscreen","clip":"take","color":"#00b140","similarity":45}
+Takes a background of one color out. "find" looks for the color; the answer says "found":false when there is none.
+{"do":"looks.greenscreen","clip":"take","find":true}
+Another color, and more of it taken out (0 to 100):
+{"do":"looks.greenscreen","clip":"take","color":"#1e4cd7","similarity":45}
+[cutout] A background that is no screen: cutout.make.
 == looks.copy
 The look of one clip on others: its effects, blend mode and opacity.
 {"do":"looks.copy","clip":"take","to":["next"]}
