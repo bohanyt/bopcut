@@ -28,6 +28,9 @@ priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project)
         "template" => place_template(ask, p)?,
         "fields" => read_fields(ask, p)?,
         "fill" => fill_template(ask, p)?,
+        "panel" => panel(ask, p)?,
+        "press" => press(ask, p)?,
+        "typed" => typed(ask, body, p)?,
         _ => .Unknown,
     }
 }

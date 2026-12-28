@@ -7,6 +7,7 @@ Music under a voice, that comes and goes softly ("fadeIn" and "fadeOut" in secon
 Also "pitch" (semitones, -12 to 12) and "muted" (true or false). "clips" takes a list of ids, or "all".
 == sound.duck
 Music that goes down while somebody speaks, and comes back. "clip" is the music. "speech" is when somebody speaks: [from, to] in seconds of the timeline. Without it the captions say when.
+[media] Without captions the words of the recording do.
 {"do":"sound.duck","clip":"song","speech":[[0.5,3.2],[4,7.1]],"amount":-12}
 "amount" is how far down, in dB (-12 when left out). "off":true ends it.
 == sound.mute

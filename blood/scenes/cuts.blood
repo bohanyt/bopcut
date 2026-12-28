@@ -157,6 +157,9 @@ priv fn new_keys(move channel: project.Channel, mut keys: Map<str, str>, scene: 
 
 /// `scenes.new`: another cut. It is a copy of `"from"`, or of the open one, in the same size or another. Notes stay
 /// behind: they are about the cut they were written on. `"empty":true` makes one without clips.
+///
+/// A person who makes one is in it then. For an agent the cut that is open stays open, as the person is looking at it:
+/// the answer says so, and `"open":true` opens the new one in the same step.
 priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let id = scene_named(ask, p, "from")?
     let from = p.scene(id) ?? fail no("There is no cut \"${id}\".")
@@ -188,7 +191,24 @@ priv fn make(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     v.text("name", name)
     v.number("width", size.width)
     v.number("height", size.height)
+    opened(ask, p, new_id, mut edits, mut v)?
     answer(ask, p, "New cut", move edits, v)?
+}
+
+/// Opens the scene that was just made, for a person or when the message says so. Else the answer says where the next
+/// messages go: a small model takes it for granted that it is in the new one.
+priv fn opened(ask: std.json.DocNode, p: project.Project, id: str, mut edits: Vec<project.Edit>, mut v: feature.Values) -> () fails { No } {
+    let wanted = field_flag(ask, "open")?
+    let person = is_person(ask)?
+    let now_open = scene_named(ask, p, "")?
+    if wanted ?? person {
+        edits.push(.OpenScene { id: id.clone() })
+        v.text("open", id)
+        return
+    }
+    v.text("open", now_open)
+    let end = "}"
+    v.text("note", "Not opened: the next operations still go to \"${now_open}\". To work on the new one send {\"do\":\"scenes.open\",\"scene\":\"${id}\"${end} first.")
 }
 
 /// `scenes.size`: the frame of a cut. The main one has the project's, and from then on it was chosen: the first clip

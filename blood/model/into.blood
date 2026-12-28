@@ -1,0 +1,330 @@
+/// Clips that go into a 3D scene look as they did, and those of a scene that is laid flat again too. The first model gives
+/// the scene its camera and its light. From then on one camera sees them all.
+namespace model
+
+/// A text whose letters have a thickness. Alone it has a camera and a light of its own, as a model.
+priv fn is_solid(c: project.Clip) -> bool { c.content is .Text(_) && (c.params.flag("text3d.enabled") ?? false) }
+
+/// The model, or the text in 3D, that starts first, of those the topmost.
+priv fn lead_of(s: project.Scene, wanted: project.Clip -> bool) -> Option<str> {
+    let out: Option<str> = .None
+    let start = tempo.Time.MOST
+    for at in s.clips_where({ c => wanted(c) && !c.hidden }) {
+        if s.track_at(at.track) is .Some(t) { if t.hidden { continue } }
+        let c = s.clip_at(at) ?? continue
+        if c.start < start {
+            start = c.start
+            out = .Some(c.id.clone())
+        }
+    }
+    out
+}
+
+priv fn is_seen(c: project.Clip) -> bool {
+    match c.content {
+        .Sound(_) | .LibrarySound(_) | .Effect(_) => false,
+        .Graphic(kind) => kind != CAMERA && kind != LIGHT && kind != GROUND,
+        _ => true,
+    }
+}
+
+/// The tracks of a scene from the top down, the main one last.
+priv fn rank_of(s: project.Scene, id: str) -> u64 {
+    let at = s.find_clip(id) ?? return s.tracks.overlay.len()
+    match at.track { .Overlay(i) => i, _ => s.tracks.overlay.len() }
+}
+
+/// The clip of the scene is this one now.
+priv fn put_back(mut s: project.Scene, move c: project.Clip) {
+    let at = s.find_clip(c.id) ?? return
+    match at.track {
+        .Overlay(i) => s.tracks.overlay[i].clips[at.index] = c,
+        .Main => s.tracks.main.clips[at.index] = c,
+        .Audio(_) => {}
+    }
+}
+
+/// The settings a clip has only in a space.
+priv const SPACE_ONLY: [str; 6] = ["transform.positionZ", "transform.rotateX", "transform.rotateY", "transform.faceCamera", "transform.castShadow", "transform.receiveShadow"]
+
+priv fn forget_space(mut c: project.Clip) {
+    for key in SPACE_ONLY {
+        animation.drop_param(mut c, key)
+        c.animations.retain({ a => a.path != key })
+    }
+}
+
+/// The inside of a new 3D scene, with every clip where it was seen, a camera, and the light and ground of the first model.
+priv fn with_look(inside: project.Scene, frame: project.Size, name: str, with_ground: bool) -> project.Scene {
+    let s = inside.clone()
+    let long = long_of(s)
+    let rows: Vec<project.Track> = []
+    let view = project.Clip { id: "${name}-camera", content: .Graphic(CAMERA.clone()), name: "Camera", start: tempo.Time.ZERO, duration: long, agent_id: .Some("${name}-camera") }
+    let lead = lead_of(s, { c => is_model(c) }) ?? ""
+    let bright = if lead.is_empty() { lead_of(s, { c => is_solid(c) }) ?? "" } else { lead.clone() }
+    let e = front_eye(frame)
+    let hero = if s.clip(bright) is .Some(c) { c.to_owned() } else { view.clone() }
+    if !lead.is_empty() {
+        let unit = own_unit(hero, frame)
+        for key in ["cameraOrbit", "cameraElevation", "cameraRoll", "cameraDistance", "cameraFov"] { carry(hero, key, mut view, key, 1.0) }
+        carry(hero, "cameraTargetX", mut view, "transform.positionX", unit)
+        carry(hero, "cameraTargetY", mut view, "transform.positionY", 0.0 - unit)
+        carry(hero, "cameraTargetZ", mut view, "transform.positionZ", unit)
+        e = eye_of(hero, frame, tempo.Time.ZERO)
+    }
+    let shade = if lead.is_empty() { "off" } else { hero.params.text("modelShadow") ?? "off" }
+    // Room for the model between what is behind it and what is in front.
+    let room = floor_of(frame) * std.f64.max(now_of(hero, "modelScale", tempo.Time.ZERO) * std.f64.abs(now_of(hero, "transform.scaleY", tempo.Time.ZERO)), 0.1) * 1.2
+    let ids: Vec<str> = []
+    for at in s.clips_where({ c => is_seen(c) && c.links.attached.is_none() && !follows(c) }) { if s.clip_at(at) is .Some(c) { ids.push(c.id.clone()) } }
+    let line = rank_of(s, lead)
+    for id in ids {
+        let c = if s.clip(id) is .Some(own) { own.to_owned() } else { continue }
+        // Without a model nothing moves: the camera sees the canvas as it is.
+        if lead.is_empty() && !is_solid(c) { continue }
+        forget_space(mut c)
+        if is_model(c) { stand_model(mut c, e, frame) } else if lead.is_empty() { stand_flat(mut c, e, e.away, frame) } else {
+            let rank = rank_of(s, id)
+            let steps = if rank < line { line - rank } else { rank - line }
+            let gap = room * (1.0 + 0.12 * steps.to_f64())
+            stand_flat(mut c, e, if rank < line { e.away - std.f64.min(gap, e.away * (0.55 + 0.02 * std.f64.min(steps.to_f64(), 15.0))) } else { e.away + gap }, frame)
+        }
+        if shade != "off" {
+            if !is_model(c) || shade == "ground" { c.params.set("transform.receiveShadow", .Flag(false)) }
+            if is_model(c) && (c.params.text("modelShadow") ?? "off") == "off" { c.params.set("transform.castShadow", .Flag(false)) }
+        }
+        put_back(mut s, move c)
+    }
+    if !bright.is_empty() {
+        let low = 0.0
+        if s.clip(bright) is .Some(c) { low = now_of(c, "transform.positionY", tempo.Time.ZERO) }
+        if (hero.params.text("modelPlacement") ?? "fit") != "file" { low += std.f64.min(frame.width, frame.height) / CANVAS_UNITS * now_of(hero, "transform.scaleY", tempo.Time.ZERO) * now_of(hero, "modelScale", tempo.Time.ZERO) }
+        rows = lights_from(hero, frame, name, long, if with_ground && shade != "off" { .Some(low) } else { .None })
+    }
+    let all: Vec<project.Track> = [row_of("${name}-row-camera", move view)]
+    all.append_move(move rows)
+    all.append_cloned(s.tracks.overlay)
+    s.tracks.overlay = all
+    s.space = .Some("3d")
+    s
+}
+
+/// The camera a scene has when nobody moved it: it sees the canvas as it is.
+priv fn front_eye(frame: project.Size) -> Eye { new_eye(frame, Point { x: 0.0, y: 0.0, z: 0.0 }, 0.0, 0.0, 0.0, 3.5, 45.0) }
+
+/// Its place goes as that of another clip does, so it isn't the clip's own.
+priv fn follows(c: project.Clip) -> bool {
+    c.animations.any({ a => a.path.starts_with("transform.") && if a.channels is .One(own) { own.follow.is_some() } else { false } })
+}
+
+/// The light, the light from around and the ground a model has by itself, as clips of a scene.
+priv fn lights_from(hero: project.Clip, frame: project.Size, name: str, long: tempo.Time, ground: Option<f64>) -> Vec<project.Track> {
+    let out: Vec<project.Track> = []
+    let shade = if is_solid(hero) { "off" } else { hero.params.text("modelShadow") ?? "off" }
+    let unit = unit_of(frame)
+    let solid = is_solid(hero)
+    let sun = project.Clip { id: "${name}-light", content: .Graphic(LIGHT.clone()), name: "Light", start: tempo.Time.ZERO, duration: long, agent_id: .Some("${name}-light") }
+    // Letters in 3D are lit more brightly than a model.
+    if solid { sun.params.set("lightIntensity", .Number(3.5)) }
+    carry(hero, "lightIntensity", mut sun, "lightIntensity", 1.0)
+    carry_color(hero, "lightColor", mut sun, "lightColor")
+    carry(hero, "lightX", mut sun, "transform.positionX", unit)
+    carry(hero, "lightY", mut sun, "transform.positionY", 0.0 - unit)
+    carry(hero, "lightZ", mut sun, "transform.positionZ", unit)
+    if shade != "off" {
+        sun.params.set("lightShadow", .Flag(true))
+        carry(hero, "modelShadowOpacity", mut sun, "shadowOpacity", 1.0)
+    }
+    out.push(row_of("${name}-row-light", move sun))
+    let around = project.Clip { id: "${name}-ambient", content: .Graphic(LIGHT.clone()), name: "Ambient light", start: tempo.Time.ZERO, duration: long, agent_id: .Some("${name}-ambient") }
+    around.params.set("lightKind", .Text("ambient"))
+    if solid { around.params.set("lightIntensity", .Number(1.2)) }
+    carry(hero, "ambientIntensity", mut around, "lightIntensity", 1.0)
+    carry_color(hero, "ambientColor", mut around, "lightColor")
+    let usual = !solid && now_of(hero, "ambientIntensity", tempo.Time.ZERO) == 0.5 && (hero.params.text("ambientColor") ?? "#ffffff") == "#ffffff" && around.animations.is_empty()
+    // The usual light from around is there without a clip.
+    if !usual { out.push(row_of("${name}-row-ambient", move around)) }
+    if ground is .Some(low) {
+        let floor = new_ground(frame, "${name}-ground", long)
+        floor.params.set("transform.positionY", .Number(animation_round(low)))
+        floor.params.set("groundShow", .Text("shadow"))
+        if hero.params.text("modelShadowColor") is .Some(color) { floor.params.set("groundShadowColor", .Text(color)) }
+        out.push(row_of("${name}-row-ground", move floor))
+    }
+    out
+}
+
+/// Takes a setting of one clip `by` times onto another that lasts from the start of the scene, with its keyframes.
+priv fn carry(from: project.Clip, key: str, mut to: project.Clip, other: str, by: f64) {
+    let t = term_of(from, key, by)
+    if from.params.get_view(key).is_none() && !is_alive(t) && !other.starts_with("transform.") { return }
+    for i in 0..t.channel.keys.len() { t.channel.keys[i].time = t.channel.keys[i].time.add(from.start) }
+    put_sum(mut to, other, [t], 0.0)
+}
+
+priv fn carry_color(from: project.Clip, key: str, mut to: project.Clip, other: str) {
+    if from.params.text(key) is .Some(color) { to.params.set(other, .Text(color)) }
+    let set = setting_for(to, other) ?? return
+    for a in from.animations {
+        if a.path != key { continue }
+        let .Parts(parts) = a.channels else { continue }
+        let all = parts.clone()
+        for i in 0..all.len() { for k in 0..all[i].channel.keys.len() { all[i].channel.keys[k].time = all[i].channel.keys[k].time.add(from.start) } }
+        to.animations.push(project.Animation { path: set.path.clone(), channels: .Parts(all) })
+    }
+}
+
+/// Stands a model where its own camera showed it, as large.
+priv fn stand_model(mut c: project.Clip, e: Eye, frame: project.Size) {
+    let own = eye_of(c, frame, tempo.Time.ZERO)
+    let middle = Point { x: 0.0, y: 0.0, z: 0.0 }
+    let near = own.zoom / eye_depth(own, middle)
+    let off = eye_seen(own, middle, near)
+    let turn = radians(now_of(c, "transform.rotate", tempo.Time.ZERO))
+    // Its middle in the picture moves with its place, and with its size when its camera looks beside it.
+    let along = off.x * std.f64.cos(turn) - off.y * std.f64.sin(turn)
+    let down = off.x * std.f64.sin(turn) + off.y * std.f64.cos(turn)
+    let terms: Vec<Term> = [term_of(c, "transform.positionX", 1.0), term_of(c, "transform.positionY", 1.0), term_of(c, "transform.scaleX", 1.0)]
+    place_from(mut c, e, e.zoom / near, terms, along, down)
+}
+
+/// The settings of the camera that letters in 3D have for themselves. In a scene they don't count.
+priv const OWN_VIEW: [str; 5] = ["cameraOrbit", "cameraElevation", "cameraRoll", "cameraDistance", "cameraFov"]
+
+priv fn is_moved(c: project.Clip, key: str) -> bool { c.animations.any({ a => a.path == key }) }
+
+/// Stands a flat clip at a depth, flat to the camera, as large as it was. Letters in 3D turn as far as their own camera
+/// stood beside them.
+priv fn stand_flat(mut c: project.Clip, e: Eye, depth: f64, frame: project.Size) {
+    let near = e.zoom / depth
+    let own = front_eye(frame)
+    if is_solid(c) { own = eye_of(c, frame, tempo.Time.ZERO) }
+    let terms: Vec<Term> = [term_of(c, "transform.positionX", 1.0), term_of(c, "transform.positionY", 1.0), term_of(c, "transform.scaleX", 1.0)]
+    place_from(mut c, e, depth, terms, 0.0, 0.0)
+    for key in ["transform.scaleX", "transform.scaleY"] {
+        let t = term_of(c, key, own.zoom / own.away / near)
+        put_sum(mut c, key, [t], 0.0)
+    }
+    let orbit = e.orbit * 180.0 / std.f64.PI
+    let up = e.up * 180.0 / std.f64.PI
+    if is_solid(c) {
+        let goes_round = is_moved(c, "cameraOrbit") && own.up == 0.0 && own.roll == 0.0 && e.orbit == 0.0 && e.up == 0.0 && e.roll == 0.0
+        if goes_round {
+            let t = term_of(c, "cameraOrbit", -1.0)
+            put_sum(mut c, "transform.rotateY", [t], 0.0)
+            orbit = 0.0
+        } else if own.orbit != 0.0 || own.up != 0.0 || own.roll != 0.0 {
+            let turn = radians(now_of(c, "transform.rotate", tempo.Time.ZERO))
+            let all = turn_angles(turn_after(turn_after(turn_of(e.orbit, e.up, e.roll), turn_of(0.0, 0.0, 0.0 - turn)), turn_back(turn_of(own.orbit, own.up, own.roll))))
+            orbit = all.x
+            up = all.y
+            put_sum(mut c, "transform.rotate", [], 0.0 - all.z)
+        } else if e.roll != 0.0 { roll_by(mut c, 0.0 - e.roll) }
+        for key in OWN_VIEW {
+            animation.drop_param(mut c, key)
+            c.animations.retain({ a => a.path != key })
+        }
+    } else if e.roll != 0.0 { roll_by(mut c, 0.0 - e.roll) }
+    if tidy(orbit) != 0.0 { c.params.set("transform.rotateY", .Number(animation_round(orbit))) }
+    if tidy(up) != 0.0 { c.params.set("transform.rotateX", .Number(animation_round(up))) }
+}
+
+priv fn roll_by(mut c: project.Clip, by: f64) {
+    let t = term_of(c, "transform.rotate", 1.0)
+    put_sum(mut c, "transform.rotate", [t], by * 180.0 / std.f64.PI)
+}
+
+/// The place in the space for a place in the picture: `terms` are its x and y and the clip's size, of which `along` and
+/// `down` go to x and y.
+priv fn place_from(mut c: project.Clip, e: Eye, depth: f64, terms: Vec<Term>, along: f64, down: f64) {
+    let zero = eye_spot(e, 0.0, 0.0, depth)
+    let right = eye_spot(e, 1.0, 0.0, depth)
+    let low = eye_spot(e, 0.0, 1.0, depth)
+    let rows: Vec<(str, f64, f64, f64)> = [
+        ("transform.positionX", zero.x, right.x - zero.x, low.x - zero.x),
+        ("transform.positionY", zero.y, right.y - zero.y, low.y - zero.y),
+        ("transform.positionZ", zero.z, right.z - zero.z, low.z - zero.z),
+    ]
+    for (key, plus, a, b) in rows { put_sum(mut c, key, mixed(terms, tidy(a), tidy(b), tidy(a * along + b * down)), plus) }
+}
+
+/// What is nothing but the last digit of a sine is nothing.
+priv fn tidy(x: f64) -> f64 { if std.f64.abs(x) < 0.000000001 { 0.0 } else { x } }
+
+priv fn mixed(terms: Vec<Term>, a: f64, b: f64, c: f64) -> Vec<Term> {
+    let out = terms.clone()
+    out[0].by = a
+    out[1].by = b
+    out[2].by = c
+    out
+}
+
+/// The edits that lay a 3D scene flat, each clip where the camera saw it when it began. Camera, lights and ground go.
+priv fn laid_flat(p: project.Project, s: project.Scene) -> Vec<project.Edit> {
+    let frame = frame_of(p, s)
+    let edits: Vec<project.Edit> = []
+    for at in s.clips_where({ c => is_seen(c) && c.links.attached.is_none() }) {
+        let old = s.clip_at(at) ?? continue
+        let c = old.to_owned()
+        let e = front_eye(frame)
+        let view: Option<project.Clip> = .None
+        if shown_of(s, CAMERA, old.start) is .Some(id) { if s.clip(id) is .Some(k) {
+            view = .Some(k.to_owned())
+            e = eye_of(k, frame, old.start.sub(k.start).clamp(tempo.Time.ZERO, k.duration))
+        } }
+        let here = point_of(old, tempo.Time.ZERO)
+        let depth = eye_depth(e, here)
+        let near = e.zoom / depth
+        let faces = old.params.flag("transform.faceCamera") ?? false
+        let terms: Vec<Term> = [term_of(c, "transform.positionX", 1.0), term_of(c, "transform.positionY", 1.0), term_of(c, "transform.positionZ", 1.0)]
+        let zero = eye_seen(e, Point { x: 0.0, y: 0.0, z: 0.0 }, near)
+        let x = eye_seen(e, Point { x: 1.0, y: 0.0, z: 0.0 }, near)
+        let y = eye_seen(e, Point { x: 0.0, y: 1.0, z: 0.0 }, near)
+        let z = eye_seen(e, Point { x: 0.0, y: 0.0, z: 1.0 }, near)
+        put_sum(mut c, "transform.positionX", mixed(terms, tidy(x.x - zero.x), tidy(y.x - zero.x), tidy(z.x - zero.x)), zero.x)
+        put_sum(mut c, "transform.positionY", mixed(terms, tidy(x.y - zero.y), tidy(y.y - zero.y), tidy(z.y - zero.y)), zero.y)
+        if is_solid(c) { see_solid(mut c, e, depth, frame) }
+        forget_space(mut c)
+        if is_solid(c) {} else if is_model(c) {
+            // Its own camera sees it as that of the scene did, with the same keyframes.
+            for key in ["cameraOrbit", "cameraElevation", "cameraRoll", "cameraFov"] {
+                let t = if view is .Some(k) { term_of(k, key, 1.0) } else { term_of(project.Clip { id: "view", content: .Graphic(CAMERA.clone()), duration: tempo.Time.TICK }, key, 1.0) }
+                if view is .Some(k) { for i in 0..t.channel.keys.len() { t.channel.keys[i].time = t.channel.keys[i].time.add(k.start).sub(old.start) } }
+                put_sum(mut c, key, [t], 0.0)
+            }
+            put_sum(mut c, "cameraDistance", [], std.f64.min(depth / unit_of(frame), 50.0))
+            for key in ["cameraTargetX", "cameraTargetY", "cameraTargetZ"] { put_sum(mut c, key, [], 0.0) }
+        } else {
+            for key in ["transform.scaleX", "transform.scaleY"] {
+                let t = term_of(c, key, near)
+                put_sum(mut c, key, [t], 0.0)
+            }
+            if !faces && e.roll != 0.0 { roll_by(mut c, e.roll) }
+        }
+        animation.add_changes(mut edits, s.id, old, c)
+    }
+    for at in s.clips_where({ c => is_graphic(c, CAMERA) || is_graphic(c, LIGHT) || is_graphic(c, GROUND) }) {
+        if s.clip_at(at) is .Some(c) { edits.push(.In { scene: s.id.clone(), edit: .RemoveClip { id: c.id.clone(), and_track: true } }) }
+    }
+    edits.push(.In { scene: s.id.clone(), edit: .SetScene { change: .Space(.None) } })
+    edits
+}
+
+/// Gives letters in 3D a camera of their own that sees them as the one of the scene does.
+priv fn see_solid(mut c: project.Clip, e: Eye, depth: f64, frame: project.Size) {
+    let tip = now_of(c, "transform.rotateX", tempo.Time.ZERO)
+    let turn = now_of(c, "transform.rotate", tempo.Time.ZERO)
+    put_sum(mut c, "cameraDistance", [], std.f64.min(depth / unit_of(frame), 50.0))
+    put_sum(mut c, "cameraFov", [], std.f64.atan(frame.height / 2.0 / e.zoom) * 360.0 / std.f64.PI)
+    if c.params.flag("transform.faceCamera") ?? false { return }
+    if is_moved(c, "transform.rotateY") && tip == 0.0 && turn == 0.0 && e.orbit == 0.0 && e.up == 0.0 && e.roll == 0.0 {
+        let t = term_of(c, "transform.rotateY", -1.0)
+        put_sum(mut c, "cameraOrbit", [t], 0.0)
+        return
+    }
+    let stands = turn_of(radians(now_of(c, "transform.rotateY", tempo.Time.ZERO)), radians(tip), 0.0 - radians(turn))
+    let all = turn_angles(turn_after(turn_back(stands), turn_of(e.orbit, e.up, e.roll)))
+    put_sum(mut c, "cameraOrbit", [], all.x)
+    put_sum(mut c, "cameraElevation", [], all.y)
+    put_sum(mut c, "transform.rotate", [], all.z)
+}

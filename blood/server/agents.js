@@ -867,11 +867,13 @@ export class Agents {
 			filled.media = (bin.files ?? []).map((one) => ({
 				id: one.id,
 				name: one.name,
+				kind: one.kind,
+				...(one.duration > 0 && { length: one.duration }),
 				...(gone.includes(one.id) && { missing: true }),
 				...(one.width > 0 && one.height > 0 && { width: one.width, height: one.height }),
 				...(one.kind === "video" && one.audio === 0 && { silent: true }),
 			}));
-			for (const { id, name } of this.#lost(seat, bin)) filled.media.push({ id, name, missing: true });
+			for (const { id, name, kind, duration } of this.#lost(seat, bin)) filled.media.push({ id, name, kind, ...(duration > 0 && { length: duration }), missing: true });
 		}
 		if (things.has("spoken") && sent.words === undefined) {
 			const spoken = {};
