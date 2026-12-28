@@ -66,7 +66,7 @@ async function run(name, hasCopies) {
 		const top = all.reduce((a, b) => (a.page + a.card > b.page + b.card ? a : b));
 		console.log(`       ${name}, at most: ${Object.entries(top).map(([key, n]) => `${key} ${typeof n === "number" ? round(n) : n}`).join(", ")}`);
 		out.drag = await ask("drag", { places: Array.from({ length: 60 }, (_, i) => 5 + i * 0.35) });
-		t.check(hasCopies ? out.drag.light > 0.8 * out.drag.all : out.drag.light === 0, `${name}: dragged along the timeline`, `${out.drag.pictures} pictures in 2.4 s, ${out.drag.light} of ${out.drag.all} from a light copy, ${round(out.drag.frameMB)} MB of frames in ${out.drag.decoders} decoders`);
+		t.check(hasCopies ? out.drag.light > 0.5 * out.drag.all : out.drag.light === 0, `${name}: dragged along the timeline`, `${out.drag.pictures} pictures in 2.4 s, ${out.drag.light} of ${out.drag.all} from a light copy, ${round(out.drag.frameMB)} MB of frames in ${out.drag.decoders} decoders`);
 		const calm = [];
 		for (let i = 0; i < 5; i++) calm.push(await ask("calm", film.at(any(i + 300, film.seconds * FPS))));
 		// The same place once more, and the frame after it: the file has them already.

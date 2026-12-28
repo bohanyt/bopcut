@@ -6,8 +6,6 @@
 const SECOND = 120000;
 /** Seconds by which times of two files may differ and still be the same. */
 const SAME = 0.002;
-/** Where a frame's end is not known yet, it is taken to last this long. */
-const USUAL = 0.06;
 /** While it plays, a cutout this much late or early is better than a picture that stands still. */
 const NEAR = 0.15;
 /** A video this far behind is on its way to another place of its file: its cutout goes there at once. */
@@ -69,7 +67,9 @@ export class Cutouts {
 		let pair = this.#pairs.get(key);
 		if (mask) {
 			const late = early - (mask.from - time);
-			const isOne = late >= -SAME && (mask.to === null ? late < USUAL : early < mask.to - time - SAME);
+			// Until it is known when the next frame begins, only one that begins with the picture is surely its own.
+			mask.isEndWanted = true;
+			const isOne = late >= -SAME && (mask.to === null ? late <= SAME : early < mask.to - time - SAME);
 			if (isOne || (this.#videos.pace === "play" && Math.abs(late) < NEAR)) {
 				if (!pair) this.#pairs.set(key, (pair = { pass: 0, source: newKept(), mask: newKept() }));
 				keep(pair.source, source);

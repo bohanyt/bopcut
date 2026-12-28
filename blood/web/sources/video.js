@@ -530,11 +530,12 @@ export class Videos {
 
 	/** What a decoder brought is looked at: maybe the frame that is wanted is there now. */
 	#arrived(reader) {
-		const before = reader.shown;
+		const { shown: before, source } = reader;
+		const { to } = source;
 		this.#serve(reader);
 		const isThere = reader.leans && reader.exactFor === reader.want;
 		if (isThere) reader.leans = false;
-		if (reader.shown !== before || isThere) this.#changed();
+		if (reader.shown !== before || isThere || (source.isEndWanted && to === null && source.to !== null)) this.#changed();
 	}
 
 	#stop(reader) {
@@ -780,7 +781,7 @@ function newReader(file) {
 		goal: null,
 		moving: false,
 		broken: false,
-		source: { image: null, slot: null, version: 0, from: null, to: null },
+		source: { image: null, slot: null, version: 0, from: null, to: null, isEndWanted: false },
 	};
 	reader.source.slot = reader;
 	return reader;
