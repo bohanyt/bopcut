@@ -2,7 +2,8 @@
 //
 //   GET       {prefix}/{project}         the files of the bin, as JSON: { ok: true, files: [{ id, name,
 //                                        kind, duration, width, height, fps, audio, words, missing }] }.
-//                                        No paths: where a file lies is the server's alone.
+//                                        No paths: where a file lies is the server's alone. "for" says of a
+//                                        mask or of what is behind a box that it is no material of the person
 //   GET, HEAD {prefix}/{project}/{id}    the bytes of one of them, whole (200) or a part (206)
 //             {prefix}/{project}/{id}?light=1   the small copy of a large video, for a preview that
 //                                        moves (small.js). 404 while there is none; asking starts
@@ -148,8 +149,8 @@ function goneOut(response) {
 
 /** What the page may know of a file of the bin. */
 function shown(file, gone, small) {
-	const { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic } = file;
-	return { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, ...(gone.has(id) && { missing: true }), ...(small.has(id) && { small: true }) };
+	const { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, for: role } = file;
+	return { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, ...(role && { for: role }), ...(gone.has(id) && { missing: true }), ...(small.has(id) && { small: true }) };
 }
 
 /** The files with a small copy, by id. For the large ones without, one is made, and the page hears of it. */

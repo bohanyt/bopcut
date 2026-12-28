@@ -144,7 +144,7 @@ async function takeFiles() {
 		files
 			.filter((file) => !file.missing && !media.get(file.id))
 			.map(({ words, ...file }) => ({ ...file, words: saysIn({ ...file, words }) }))
-			.map(({ id, name, kind, duration, width, height, audio, credit, words, small, family, weight, italic }) => ({
+			.map(({ id, name, kind, duration, width, height, audio, credit, words, small, family, weight, italic, for: role }) => ({
 				id,
 				name,
 				what: kind === "audio" ? "sound" : kind,
@@ -155,6 +155,7 @@ async function takeFiles() {
 				credit,
 				words,
 				light: !!small,
+				role,
 				font: kind === "font" ? { family, weight, italic } : undefined,
 				url: new URL(`${address}/${encodeURIComponent(id)}`, location.href).href,
 			})),

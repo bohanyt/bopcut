@@ -35,7 +35,7 @@ const clock = (seconds) => {
 
 /** What is in the bin, as parts. `words` are `Laid.bin_words`. */
 export function binParts([bring, , hint, missing]) {
-	const files = media.all();
+	const files = media.all().filter(({ role }) => !role);
 	const tiles = files.map(({ what, info }) => ({
 		kind: "tile",
 		key: info.id,

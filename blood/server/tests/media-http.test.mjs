@@ -205,6 +205,10 @@ test("a file the page sends lies whole in the project's folder, and half of one 
 	assert.equal(got[0].role, "");
 	await ask(`${url}?name=take-mask.webm&for=mask`, { method: "PUT", body: BYTES });
 	assert.equal(got[1].role, "mask");
+	// The page knows which files are no material of the person.
+	outside.setKept("p", "media", { files: [{ id: "m", name: "take-mask.webm", path: got[1].path, kind: "video", for: "mask" }, { id: "t", name: "take.mp4", path: got[0].path, kind: "video" }] });
+	const listed = (await ask(url)).json;
+	assert.deepEqual(listed.files.map((file) => file.for), ["mask", undefined]);
 	const no = await ask(`${url}?name=bad.mp4`, { method: "PUT", body: "x" });
 	assert.deepEqual([no.status, no.json], [422, { ok: false, kind: "call", why: "No." }]);
 	assert.equal((await ask(url, { method: "PUT", body: "x" })).status, 400);

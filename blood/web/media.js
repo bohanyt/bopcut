@@ -52,12 +52,12 @@ export const media = {
 	 * It is at `url`, or is made up: then `paint(ink, width, height, seconds)` draws it. The `width` and
 	 * `height` of its picture are as it is seen, and `silent` is a video without sound. `credit`: who made it, for the description.
 	 * `words`: whether the server knows what is said in it. `light`: whether it has a small copy. `font`: what the file
-	 * of a font says of itself, `{ family, weight, italic }`.
+	 * of a font says of itself, `{ family, weight, italic }`. `role`: what a file is for that is no material of the person, as "mask".
 	 */
-	add({ id, name, what, seconds, url, paint, width, height, silent, credit, words, light, font }) {
+	add({ id, name, what, seconds, url, paint, width, height, silent, credit, words, light, font, role }) {
 		const length = what === "image" ? seconds || PICTURE : what === "model" ? MODEL : Math.max(seconds || 0, 0.001);
 		const count = what === "image" ? 1 : what === "video" ? Math.max(1, Math.round(length * PICTURES)) : 0;
-		const file = { what, url, paint, seconds: length, width, height, silent, credit, words, light, font };
+		const file = { what, url, paint, seconds: length, width, height, silent, credit, words, light, font, role };
 		file.film = filmOf(file, count);
 		file.info = {
 			id,
