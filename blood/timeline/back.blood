@@ -22,6 +22,28 @@ pub fn shown_time(c: project.Clip, file: tempo.Time) -> tempo.Time {
     c.start.add(Speed.of(c.retime).time_between(c.trim_start, shown))
 }
 
+/// The part of its file that `c` plays, the earlier moment of the file first.
+pub fn file_part(c: project.Clip) -> (tempo.Time, tempo.Time) {
+    let a = file_time(c, c.start)
+    let b = file_time(c, c.end())
+    (a.min(b), a.max(b))
+}
+
+/// When `c` plays its file from `from` to `to`, the earlier moment of the timeline first. Going backwards it begins with `to`.
+pub fn shown_part(c: project.Clip, from: tempo.Time, to: tempo.Time) -> (tempo.Time, tempo.Time) {
+    let a = shown_time(c, from)
+    let b = shown_time(c, to)
+    (a.min(b), a.max(b))
+}
+
+/// For a clip that gets another file: what it knew of the one before says nothing about that. It goes forwards then.
+pub fn forget_file(mut c: project.Clip) {
+    let gone: Vec<str> = [BACK, "place.source", "place.from", "place.to", "place.length", "place.made"]
+    let left = project.Params.new()
+    for p in c.params.entries_view() { if !gone.contains(p.key) { left.set(p.key, p.value.clone()) } }
+    c.params = move left
+}
+
 /// Lets a clip play its own file from the other end, or forwards again when it went backwards. It shows the same
 /// part, and the sound taken out of it goes along.
 pub fn turn_around(s: project.Scene, how: How, mut ids: Ids, clip: str) -> Vec<project.Edit> fails { Refusal } {

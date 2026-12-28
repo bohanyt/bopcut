@@ -181,6 +181,9 @@ test "a file found again has to be the same recording" {
     let bare = r#"{"media":"take-1","path":"E:/x.mp4","duration":D,"kept":{"files":[{"id":"take-1","name":"Take 1.mp4","path":"D:/x.mp4","kind":"video"}]}}"#
     assert ask_of(p, "found", bare.replace("D,", "12,")) == r#"The file there is 12 s long, and the clip "c0" plays it up to 30 s: another recording. Send "over":true to take it anyway."#
     assert ask_of(p, "found", bare.replace("D,", "29.95,")).starts_with(r#"{"media":"take-1","name":"Take 1.mp4","kept""#)
+    // Backwards from the end of 45 s it begins at 25 s of the file, and goes to 15.
+    p.scenes[0].tracks.main.clips[0].params.set(timeline.BACK, .Number(tempo.Time.seconds(45.0).ticks.to_f64()))
+    assert ask_of(p, "found", bare.replace("D,", "24,")).contains("plays it up to 25 s") && ask_of(p, "found", bare.replace("D,", "25,")).starts_with(r#"{"media":"take-1""#)
     assert send("fly", "{}") == "unknown"
 }
 

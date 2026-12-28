@@ -36,8 +36,8 @@ export function wrongIn(project) {
 				for (const to of c.attachedTo?.to ?? []) if (!ids.has(to)) say(`${c.id} goes with "${to}", which is not there`);
 				for (const list of [c.effects ?? [], c.masks ?? []]) for (const one of list) if (list.filter((x) => x.id === one.id).length > 1) say(`${c.id} has "${one.id}" twice`);
 				for (const [path, animation] of Object.entries(c.animations ?? {})) {
-					for (const channel of animation.keys ? [animation] : Object.values(animation)) {
-						const keys = channel?.keys ?? [];
+					for (const channel of animation.keys || animation.follow ? [animation] : Object.values(animation)) {
+						const keys = Array.isArray(channel?.keys) ? channel.keys : [];
 						keys.forEach((k, n) => {
 							if (!Number.isInteger(k.time)) say(`${c.id} has a key of ${path} at ${k.time}`);
 							if (n && !(keys[n - 1].time < k.time)) say(`${c.id} has keys of ${path} at ${keys[n - 1].time} and then ${k.time}`);
