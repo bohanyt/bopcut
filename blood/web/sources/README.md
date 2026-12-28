@@ -112,9 +112,10 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 
 **Texts.** The browser sets the letters, so Arabic, Hindi and emoji come out as in any page. The rules are those of `docs/agent`; where they are silent, this is assumed:
 
-- `fontSize` is a share of the height: size × height / 90 pixels. Letter spacing, the padding and offsets of the box, outlines and the blur of a shadow are pixels of the film.
+- `fontSize` is a share of the height: size × height / 90 pixels. Letter spacing, the offsets of the box, outlines and the blur of a shadow are pixels of the film. The padding of the box is too, for a text of size 15, and grows with the size.
 - A corner radius of 100 is half the shorter side.
-- How far letters rise, how soft they start and how large a `pop` gets are of our own making.
+- A line stands with the middle the browser gives its letters in the middle of its room (size × `lineHeight`), and the boxes of lines and words are as high as that room.
+- Letters and words that come one by one: each takes 2/n of the time, between 0.2 and 0.6 (`write-on` 3/n), and they start evenly spread over the rest. That, how far they rise, how soft they start and how large a `pop` gets are measured from pictures of the first editor; `scramble` is of our own making.
 - A word that never comes keeps its room. There is no setting for a glow in the frame; a glow is a layer effect.
 - `texts.widths(list, style, height)` answers how wide each text is in one line, once `texts.ready([style])` has brought its font.
 
