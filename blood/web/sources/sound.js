@@ -83,11 +83,18 @@ export class Mix {
 				throw Error("The browser plays sound only after a click or a key on the page.");
 			}
 		}
+		// Stopped, closed or played anew meanwhile: that one goes on, not this.
+		if (this.#run !== run) return;
 		this.#stretches.clear();
 		await this.#ready(run);
-		const frames = Math.round(WINDOW * this.rate);
-		const first = await this.#window(seconds, frames);
 		if (this.#run !== run) return;
+		const frames = Math.round(WINDOW * this.rate);
+		let first;
+		for (let epoch = -1; epoch !== run.epoch; ) {
+			epoch = run.epoch;
+			first = await this.#window(seconds, frames);
+			if (this.#run !== run) return;
+		}
 		// The clock starts now: this moment of the context, on a whole sample, is `seconds` of the timeline.
 		run.base = Math.ceil((context.currentTime + 0.06) * this.rate) / this.rate;
 		this.#schedule(run, first, 0, frames);
@@ -99,18 +106,21 @@ export class Mix {
 	/** The sounds changed: what has not begun to play is mixed anew. */
 	changed() {
 		const run = this.#run;
-		if (!run || run.base === null) return;
+		if (!run) return;
+		// What is being made ready now is made once more, and pitches are worked out anew.
+		run.epoch++;
+		this.#stretches.clear();
+		if (run.base === null) return;
 		const first = Math.max(0, Math.ceil((run.context.currentTime + SETTLED - run.base) / WINDOW));
-		if (first >= run.next) return;
+		// The piece that is on its way counts as begun: from the first one that can still change, all are made anew.
+		if (first >= run.next) return void this.#feed(run);
 		for (const node of run.nodes)
 			if (node.window >= first) {
 				node.stop();
 				node.disconnect();
 				run.nodes.delete(node);
 			}
-		this.#stretches.clear();
 		run.next = first;
-		run.epoch++;
 		this.#feed(run);
 	}
 
@@ -240,6 +250,7 @@ export class Mix {
 				if (this.#run !== run) return;
 				// Changed meanwhile: this piece is on the list once more.
 				if (run.epoch === epoch) this.#schedule(run, parts, index * WINDOW, frames, index);
+				else if (run.next === index + 1) run.next = index;
 			}
 			// Tracks and clips that fell silent let go of their nodes.
 			const now = run.context.currentTime;
@@ -415,6 +426,8 @@ export class Mix {
 			file.opened = (async () => {
 				try {
 					const address = await this.#address(kind, name);
+					// Closed or forgotten meanwhile: nothing is opened that nobody would close.
+					if (this.#files.get(key) !== file) throw Error("it is not asked for any more");
 					if (!address) throw Error("it has no address");
 					file.input = openInput(address, {
 						cache: CACHE,

@@ -95,6 +95,7 @@ export class Pictures {
 			if (!response.ok) throw Error(`the server answers ${response.status}`);
 			const bytes = new Uint8Array(await response.arrayBuffer());
 			if (bytes[0] === 0x67 && bytes[1] === 0x6c && bytes[2] === 0x54 && bytes[3] === 0x46) throw Error("3D models are not drawn yet");
+			if (entry.isGone) return;
 			const type = typeOf(bytes, address) || response.headers.get("content-type") || "";
 			const blob = new Blob([bytes], { type });
 			const moving = CAN_MOVE.test(type) ? await this.#opened(blob, type) : null;
@@ -102,15 +103,19 @@ export class Pictures {
 				entry.moving = moving;
 				entry.state = "moving";
 			} else {
+				if (entry.isGone) return;
 				entry.still = await still(blob, type);
 				entry.source.image = entry.still;
 				entry.source.version = 1;
 				entry.state = "still";
 			}
 		} catch (e) {
+			if (entry.isGone) return;
 			entry.state = "broken";
 			this.notes.push({ name, problem: `This picture cannot be shown: ${e?.message ?? e}.` });
 		}
+		// Closed or forgotten while it was on its way: nobody holds it any more.
+		if (entry.isGone) return this.#let(entry);
 		this.#changed();
 	}
 
@@ -118,6 +123,17 @@ export class Pictures {
 	async #opened(blob, type) {
 		if (typeof ImageDecoder !== "function" || !(await ImageDecoder.isTypeSupported(type))) return null;
 		const decoder = new ImageDecoder({ data: await blob.arrayBuffer(), type });
+		const frames = [];
+		try {
+			return await this.#frames(decoder, frames);
+		} catch (e) {
+			for (const frame of frames) frame?.close();
+			decoder.close();
+			throw e;
+		}
+	}
+
+	async #frames(decoder, frames) {
 		await decoder.tracks.ready;
 		await decoder.completed;
 		const track = decoder.tracks.selectedTrack;
@@ -127,7 +143,6 @@ export class Pictures {
 		}
 		const count = track.frameCount;
 		const starts = new Float64Array(count + 1);
-		const frames = new Array(count).fill(null);
 		let bytes = 0;
 		let keeps = true;
 		for (let i = 0; i < count; i++) {
@@ -142,11 +157,11 @@ export class Pictures {
 					frames[k] = null;
 				}
 			}
-			if (keeps) frames[i] = image;
-			else image.close();
+			if (!keeps) image.close();
+			frames.push(keeps ? image : null);
 		}
 		if (keeps) decoder.close();
-		return { count, starts, frames, keeps, decoder: keeps ? null : decoder, shown: -1, asked: -1, one: null };
+		return { count, starts, frames, keeps, decoder: keeps ? null : decoder, shown: -1, asked: -1, one: null, bad: new Set() };
 	}
 
 	#moving(entry, seconds, exact) {
@@ -166,24 +181,29 @@ export class Pictures {
 			entry.source.version = low + 1;
 			return entry.source;
 		}
-		if (m.shown !== low && m.asked !== low) {
+		if (m.shown !== low && m.asked !== low && !m.bad.has(low)) {
 			m.asked = low;
 			this.#wait(
 				m.decoder
 					.decode({ frameIndex: low })
 					.then(({ image }) => {
-						if (m.asked !== low) return image.close();
+						if (m.asked !== low || entry.isGone) return image.close();
 						m.one?.close();
 						m.one = image;
 						m.shown = low;
 						this.#changed();
 					})
-					.catch(() => {
+					.catch((e) => {
+						if (entry.isGone) return;
+						// Not asked for again: the picture before it stays.
+						m.bad.add(low);
 						if (m.asked === low) m.asked = -1;
+						if (m.bad.size === 1) this.notes.push({ name: entry.name, problem: `This moving picture is damaged (${e?.message ?? e}). Where a picture is missing, the one before it stays.` });
+						this.#changed();
 					}),
 			);
 		}
-		if (!m.one || (exact && m.shown !== low)) return null;
+		if (!m.one || (exact && m.shown !== low && !m.bad.has(low))) return null;
 		entry.source.image = m.one;
 		entry.source.version = m.shown + 1;
 		return entry.source;
@@ -196,6 +216,7 @@ export class Pictures {
 	}
 
 	#let(entry) {
+		entry.isGone = true;
 		entry.still?.close?.();
 		if (entry.moving) {
 			for (const frame of entry.moving.frames) frame?.close();

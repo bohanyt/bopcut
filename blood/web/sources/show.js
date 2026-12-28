@@ -126,10 +126,13 @@ class Exact {
 	}
 }
 
+/** A second that can be shown: what is no number, or before the start, is the start. */
+const momentOf = (seconds) => (Number.isFinite(seconds) ? Math.max(0, seconds) : 0);
+
 /** The time of the film's frame that shows at a second, in ticks: an export and the preview show the same ones. */
 function tickOf(film, seconds) {
 	const fps = film.fps || 30;
-	return Math.round((Math.floor(Math.max(0, seconds) * fps + 1e-4) * SECOND) / fps);
+	return Math.round((Math.floor(momentOf(seconds) * fps + 1e-4) * SECOND) / fps);
 }
 
 export class Show {
@@ -193,14 +196,18 @@ export class Show {
 		this.#sources.scale = width / this.#film.width;
 	}
 
-	/** The card went away: with the driver, or because the computer slept. Another device goes on. */
+	/**
+	 * The card went away: with the driver, or because the computer slept. Another device goes on. One of the page's
+	 * own is not replaced: the page is told, and hands over its next one with `use`.
+	 */
 	async #lost() {
+		if (this.#isClosed) return;
+		if (!this.#ownsDevice) return this.#told({ kind: "lost" });
 		for (let i = 0; i < 6 && !this.#isClosed; i++) {
 			await new Promise((done) => setTimeout(done, 300 * i));
 			try {
 				const device = await newDevice();
 				if (this.#isClosed) return device.destroy();
-				this.#ownsDevice = true;
 				this.#use(device);
 				return this.#again();
 			} catch {
@@ -208,6 +215,14 @@ export class Show {
 			}
 		}
 		if (!this.#isClosed) this.#told({ kind: "lost" });
+	}
+
+	/** Goes on with another device of the page, after the one it gave was lost. */
+	use(device) {
+		if (this.#ownsDevice && !this.#player.lost) this.#device.destroy();
+		this.#ownsDevice = false;
+		this.#use(device);
+		this.#again();
 	}
 
 	/** The second that is seen and heard now. */
@@ -230,7 +245,7 @@ export class Show {
 	}
 
 	resize(width, height) {
-		[this.#canvas.width, this.#canvas.height] = [Math.max(1, Math.round(width)), Math.max(1, Math.round(height))];
+		[this.#canvas.width, this.#canvas.height] = [width, height].map((side) => (Number.isFinite(side) ? Math.max(1, Math.round(side)) : 1));
 		this.#player.resize(this.#canvas.width, this.#canvas.height);
 		this.#sources.scale = this.#canvas.width / this.#film.width;
 		this.#draw(true);
@@ -238,7 +253,7 @@ export class Show {
 
 	/** Shows the picture of a second. While it plays, it goes on from there. */
 	at(seconds) {
-		this.#seconds = Math.max(0, seconds);
+		this.#seconds = momentOf(seconds);
 		if (this.#playing) this.play(this.#seconds).catch(() => {});
 		else this.#draw();
 	}
@@ -248,7 +263,7 @@ export class Show {
 		const run = ++this.#runs;
 		this.#mix.stop();
 		this.#playing = run;
-		this.#seconds = Math.max(0, seconds);
+		this.#seconds = momentOf(seconds);
 		this.#looked = -1;
 		this.#draw();
 		this.#look(this.#seconds);
@@ -294,6 +309,7 @@ export class Show {
 	/** A file has other bytes now, or is back. */
 	forget(name) {
 		this.#sources.forget(name);
+		this.#player.forgetLut(name);
 		this.#mix.forget(name);
 		this.changed();
 	}

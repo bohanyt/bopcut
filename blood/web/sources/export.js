@@ -68,30 +68,18 @@ export async function exportFilm({ width, height, fps = 30, seconds, picture, mi
 		notes.push(`The picture is ${w} by ${h} pixels, not ${width} by ${height}: a video needs an even number each way.`);
 	}
 
+	// The sound is made beside the pictures: when either ends early, this stops the other.
+	const halt = new AbortController();
+	const stop = () => halt.abort(stopped(signal));
+	signal?.addEventListener("abort", stop, { once: true });
 	// A file that is empty now was made for this export: it goes again when the export does not end well.
 	const isNew = file ? (await file.getFile()).size === 0 : false;
-	if (file) writable = await file.createWritable();
-	// The file goes through a stream of this module, so that it is this function that decides whether it is kept.
 	let written = 0;
-	const real = writable?.getWriter ? null : writable;
-	const writer = writable?.getWriter ? writable.getWriter() : null;
-	const put = (chunk) => (writer ? writer.write(chunk) : real.write(chunk));
-	const target = writable
-		? new StreamTarget(
-				new WritableStream({
-					async write(chunk) {
-						written = Math.max(written, chunk.position + chunk.data.byteLength);
-						await put({ type: "write", position: chunk.position, data: chunk.data });
-					},
-				}),
-				{ chunked: true },
-			)
-		: new BufferTarget();
-	const output = new Output({ format: new Mp4OutputFormat({ fastStart: writable ? false : "in-memory" }), target });
-	const pictures = new VideoSampleSource({ codec: kinds.picture, bitrate: bitrate ?? QUALITY_HIGH, keyFrameInterval: KEY_EVERY, latencyMode: "quality" });
-	output.addVideoTrack(pictures, { frameRate: fps });
-	const sounds = hasSound ? new AudioBufferSource({ codec: kinds.sound, bitrate: soundBitrate }) : null;
-	if (sounds) output.addAudioTrack(sounds);
+	let writer = null;
+	let real = null;
+	let output = null;
+	let target = null;
+	let sounding = null;
 
 	const total = Math.max(1, Math.round(seconds * fps));
 	// The sound ends with the last frame.
@@ -103,11 +91,32 @@ export async function exportFilm({ width, height, fps = 30, seconds, picture, mi
 	let step = () => {};
 	let failure = null;
 	try {
+		if (file) writable = await file.createWritable();
+		// The file goes through a stream of this module, so that it is this function that decides whether it is kept.
+		real = writable?.getWriter ? null : writable;
+		writer = writable?.getWriter ? writable.getWriter() : null;
+		const put = (chunk) => (writer ? writer.write(chunk) : real.write(chunk));
+		target = writable
+			? new StreamTarget(
+					new WritableStream({
+						async write(chunk) {
+							written = Math.max(written, chunk.position + chunk.data.byteLength);
+							await put({ type: "write", position: chunk.position, data: chunk.data });
+						},
+					}),
+					{ chunked: true },
+				)
+			: new BufferTarget();
+		output = new Output({ format: new Mp4OutputFormat({ fastStart: writable ? false : "in-memory" }), target });
+		const pictures = new VideoSampleSource({ codec: kinds.picture, bitrate: bitrate ?? QUALITY_HIGH, keyFrameInterval: KEY_EVERY, latencyMode: "quality" });
+		output.addVideoTrack(pictures, { frameRate: fps });
+		const sounds = hasSound ? new AudioBufferSource({ codec: kinds.sound, bitrate: soundBitrate }) : null;
+		if (sounds) output.addAudioTrack(sounds);
 		await output.start();
-		const sounding = sounds
+		sounding = sounds
 			? (async () => {
 					let at = 0;
-					for await (const piece of mix.render(0, length, { signal, progress: (share) => ((mixed = share), told()) })) {
+					for await (const piece of mix.render(0, length, { signal: halt.signal, progress: (share) => ((mixed = share), told()) })) {
 						while (at > drawn / fps + SOUND_AHEAD && !failure) await new Promise((done) => (step = done));
 						if (failure) return;
 						await sounds.add(piece);
@@ -149,12 +158,17 @@ export async function exportFilm({ width, height, fps = 30, seconds, picture, mi
 	} catch (e) {
 		failure ??= e;
 		step();
+		halt.abort(failure);
 		// What was written is thrown away: the stream is given up, never closed.
-		await output.cancel().catch(() => {});
+		await output?.cancel().catch(() => {});
+		// The mix may still be at work: who called closes it when this is over. An encoder that hangs is not waited for.
+		await Promise.race([sounding, new Promise((done) => setTimeout(done, 5000))]);
 		if (writer) await writer.abort(failure).catch(() => {});
 		else await real?.abort?.(failure).catch(() => {});
 		if (isNew) await file.remove?.().catch(() => {});
 		throw signal?.aborted ? stopped(signal) : failure;
+	} finally {
+		signal?.removeEventListener("abort", stop);
 	}
 	if (writer) await writer.close();
 	else await real?.close?.();

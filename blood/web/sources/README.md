@@ -33,7 +33,8 @@ show.close();
 
 | call | does |
 |---|---|
-| `Show.open({ canvas, film, address, told, device, space })` | Answers a `Show`. Fails in plain words where the browser has no WebGPU. `device` is a `GPUDevice` the page has already; else it asks for one, and for a new one when that is lost |
+| `Show.open({ canvas, film, address, told, device, space })` | Answers a `Show`. Fails in plain words where the browser has no WebGPU. `device` is a `GPUDevice` the page has already; else it asks for one, and for a new one when that is lost. One of the page's own is never replaced: it is told `"lost"` |
+| `use(device)` | Goes on with the page's next device after its own was lost |
 | `resize(width, height)` | Sets the canvas and draws again. Keep the shape of the film. Fewer pixels are quicker: texts are painted for the size they are seen at |
 | `at(seconds)` | Shows that moment at once with what is there. What is still on its way comes into the picture when it arrives; nothing has to be called again. While playing it goes on from there |
 | `play(seconds)` | Plays, with the clock of the sound leading the picture. Resolves when the sound starts. Fails when the browser wants a click first |
@@ -46,7 +47,7 @@ show.close();
 
 `show.time`, `show.playing`, `show.notes`. **`notes`** is a list of `{ name, problem }` in plain words: files that cannot be read, sound effects that could not be loaded, kinds that are not drawn. Show them; the film goes on without those parts.
 
-`told({ kind })` is called when something happened by itself: `"picture"` with its `seconds` each time the canvas has a new picture, so also when something arrived, `"ended"`, `"note"` when `notes` grew, `"lost"` when the graphics card could not be had again.
+`told({ kind })` is called when something happened by itself: `"picture"` with its `seconds` each time the canvas has a new picture, so also when something arrived, `"ended"`, `"note"` when `notes` grew, `"lost"` when the graphics card could not be had again, or the device the page gave is gone.
 
 ### The export
 
@@ -66,7 +67,7 @@ const made = await show.export({ file, signal: stop.signal, progress, film: open
 | `bitrate`, `soundBitrate` | Bits a second |
 | `progress(share)`, `signal` | How far, 0 to 1; an `AbortSignal` that stops it |
 
-It answers `{ bytes, type, size, frames, seconds, picture, sound, notes }`. The preview can go on meanwhile. Stopped, failed or with the page closed there is no file, and a file that was there before stays as it was. A `writable` of your own is closed only when the film is whole, and aborted otherwise: a server keeps it under another name until it is closed.
+It answers `{ bytes, type, size, frames, seconds, picture, sound, notes }`. The preview can go on meanwhile. Stopped, failed or with the page closed there is no file, and a file that was there before stays as it was. An export that is stopped is over within a second or so: it waits for the piece of sound at hand. A `writable` of your own is closed only when the film is whole, and aborted otherwise: a server keeps it under another name until it is closed.
 
 H.264 and AAC where the browser has them. Else the next best, and `notes` says so: Chrome on Linux has no AAC and writes Opus.
 

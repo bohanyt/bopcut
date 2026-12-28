@@ -44,6 +44,11 @@ export class Player {
 		this.#luts.add(id);
 	}
 
+	/** A colour table has other bytes: it is asked for again. The old one stays in use until the new one is there. */
+	forgetLut(id) {
+		this.#luts.delete(id);
+	}
+
 	/**
 	 * Reads the frame that begins at byte `at` of `memory` and draws it: into `target`, a texture such as a
 	 * canvas's current one, or without one onto the card, for `bytes`. False when the device is lost.

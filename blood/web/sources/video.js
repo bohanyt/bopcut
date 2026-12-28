@@ -233,7 +233,7 @@ export class Videos {
 						else if (file.state === "plain") this.#servePlain(reader);
 						else this.#answered(reader);
 					}
-				this.#changed();
+				if (this.#files.get(media) === file) this.#changed();
 			});
 		}
 		return file;
@@ -242,6 +242,8 @@ export class Videos {
 	async #open(file) {
 		try {
 			file.address = await this.#address("media", file.name);
+			// Closed or forgotten meanwhile: nothing is opened that nobody would close.
+			if (this.#files.get(file.name) !== file) throw Error("it is not asked for any more");
 			if (!file.address) throw Error("it has no address");
 			file.input = openInput(file.address, {
 				cache: CACHE,
