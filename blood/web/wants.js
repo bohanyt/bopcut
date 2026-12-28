@@ -111,7 +111,7 @@ export async function panelDid(what) {
 	const message = `${what.feature}.${what.does}`;
 	if (WORDS.has(message)) {
 		const given = await givenBy(message).catch(() => null);
-		for (const field of ["words", "heard"]) if (given?.fields[field]) know(field, given.fields[field]);
+		for (const field of ["words", "heard", "loud"]) if (given?.fields[field]) know(field, given.fields[field]);
 		if (given?.fields.library) keepLibrary(what.feature, given.fields.library);
 	}
 	send({ kind: "panel", ...what });
