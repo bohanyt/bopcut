@@ -188,12 +188,23 @@ export class Room {
 			send({ e: "load", why: changed ? changed.why : "This window was away for too long to follow step by step." });
 			return () => {};
 		}
-		const listener = { writer, at: after, send };
+		// A listener that fails is let go. It never stops the room's work.
+		const listener = {
+			writer,
+			at: after,
+			send: (head, body) => {
+				try {
+					send(head, body);
+				} catch {
+					if (this.listeners.delete(listener)) this.touch();
+				}
+			},
+		};
 		for (const { number, step } of since.steps) {
 			if (number > this.delivered) break;
 			this.#sendStep(listener, number, step);
 		}
-		send({
+		listener.send({
 			e: "ready",
 			line: this.line,
 			last: listener.at,
@@ -264,7 +275,7 @@ export class Room {
 			} finally {
 				for (const entry of this.#owed.splice(0))
 					entry.resolve(failure("again", "This project closed here before the step was written: send it again."));
-				for (const listener of this.listeners) listener.send({ e: "again" });
+				for (const listener of [...this.listeners]) listener.send({ e: "again" });
 				this.listeners.clear();
 				this.host.dispose();
 				this.onClose?.(this);
@@ -284,55 +295,59 @@ export class Room {
 	#run() {
 		clearTimeout(this.#retryTimer);
 		this.#retryTimer = null;
-		if (!this.#working)
-			this.#working = this.#loop().finally(() => {
-				this.#working = null;
-				this.#after();
-			});
+		// The work starts in a turn of its own, so it is known as running before it can end.
+		this.#working ??= Promise.resolve().then(() => this.#loop());
 		return this.#working;
 	}
 
 	async #loop() {
-		for (;;) {
-			if (this.#failed) return;
-			if (this.#owed.length) {
-				const batch = this.#owed.slice();
-				try {
-					await this.store.append(batch.map((entry) => entry.record));
-				} catch (error) {
-					this.#troubled(error, batch);
+		try {
+			for (;;) {
+				if (this.#failed) return;
+				if (this.#owed.length) {
+					const batch = this.#owed.slice();
+					try {
+						await this.store.append(batch.map((entry) => entry.record));
+					} catch (error) {
+						this.#troubled(error, batch);
+						return;
+					}
+					this.#owed.splice(0, batch.length);
+					this.#fine();
+					for (const entry of batch) this.#deliver(entry);
+					continue;
+				}
+				if (!this.#wantSave) return;
+				// Nothing is owed: the module holds exactly what the disk has.
+				if (!this.unsaved) {
+					this.#wantSave = false;
+					continue;
+				}
+				const save = this.host.save();
+				if (!save.ok) {
+					this.#fail();
 					return;
 				}
-				this.#owed.splice(0, batch.length);
-				this.#fine();
-				for (const entry of batch) this.#deliver(entry);
-				continue;
-			}
-			if (!this.#wantSave) return;
-			// Nothing is owed: the module holds exactly what the disk has.
-			if (!this.unsaved) {
+				try {
+					await this.store.save(save.text, { last: save.last, answered: save.answered });
+				} catch (error) {
+					this.#troubled(error, []);
+					return;
+				}
+				this.host.saved(save);
+				this.#savedPlace = save.place;
+				this.#sinceSave = 0;
 				this.#wantSave = false;
-				continue;
+				this.saves += 1;
+				clearTimeout(this.#saveTimer);
+				this.#saveTimer = null;
+				this.#fine();
 			}
-			const save = this.host.save();
-			if (!save.ok) {
-				this.#fail();
-				return;
-			}
-			try {
-				await this.store.save(save.text, { last: save.last, answered: save.answered });
-			} catch (error) {
-				this.#troubled(error, []);
-				return;
-			}
-			this.host.saved(save);
-			this.#savedPlace = save.place;
-			this.#sinceSave = 0;
-			this.#wantSave = false;
-			this.saves += 1;
-			clearTimeout(this.#saveTimer);
-			this.#saveTimer = null;
-			this.#fine();
+		} finally {
+			// At the work's end and not a turn later: a step that comes right after the last answer
+			// starts new work, and is not left to wait for work that is over.
+			this.#working = null;
+			this.#after();
 		}
 	}
 
@@ -341,7 +356,8 @@ export class Room {
 		if (this.trouble) {
 			const waits = this.options.retry;
 			const wait = waits[Math.min(this.trouble.tries, waits.length) - 1];
-			this.#retryTimer = later(() => {
+			// Something is owed to the disk: this timer keeps the server going until it is written.
+			this.#retryTimer = setTimeout(() => {
 				this.#retryTimer = null;
 				this.#work();
 			}, wait);

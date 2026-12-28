@@ -285,8 +285,6 @@ test "a drag goes on over another writer's step, and is one step in the end" {
     assert start_of(r.log.project, "c-image") == 120000 && start_of(r.log.project, "c-compound") == 240000 && agree(r)
 }
 
-priv fn at(ticks: i64) -> clock.MediaTime { clock.MediaTime { ticks } }
-
 /// Cuts a clip that plays from 0 to 120000 at `time`, as a tab does that sees it whole: the clip gets
 /// shorter, and a new one plays the rest.
 priv fn split(id: str, rest: str, time: i64) -> Vec<Edit> {
