@@ -233,6 +233,12 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         }
         .Back { scene, playhead, scroll, down, zoom, picked } => s.come_back(scene, playhead, scroll, down, zoom, picked)
         .Ids { start } => s.ids = timeline.Ids.new("$FIRST_IDS$start-")
+        .Counts { saves, asked, laid } => {
+            s.saves = std.num.max(s.saves, saves)
+            s.asked = std.num.max(s.asked, asked)
+            // Never the number the page saw last: it lays everything out again.
+            s.laid_rev = std.num.max(s.laid_rev, laid) + 1
+        }
         .Note { text } => s.note = move text
         .Dropped { ticket, name, x, y } => s.wait_for(ticket, move name, x, y)
         .Opened { ticket, what, media } => s.place_file(ticket, what, move media)

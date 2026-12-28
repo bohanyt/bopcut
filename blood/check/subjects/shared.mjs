@@ -104,6 +104,7 @@ export default async function (page, check, { steps }) {
 		await other.tab.keyboard.press("End");
 		await other.tab.keyboard.type(" card");
 		await other.tab.keyboard.press("Enter");
+		await shows(other, "Title card, ");
 		await shows(page, "Title card, ");
 		// Undo takes back the tab's own step, not the last one of the project.
 		await page.key("Control+z");
@@ -135,9 +136,12 @@ export default async function (page, check, { steps }) {
 			(async () => {
 				// Two seconds on: its start meets the end of the music.
 				await page.drag([416, TITLES], [496, TITLES]);
+				equal(await span(page, "Meme"), "0:07.0 to 0:09.2", "right after the drag");
 				await page.click(300, SOUND);
 				await page.key("Control+z");
+				equal(await span(page, "Meme"), "0:05.0 to 0:07.2", "after undo");
 				await page.key("Control+Shift+z");
+				equal(await span(page, "Meme"), "0:07.0 to 0:09.2", "after redo");
 			})(),
 			(async () => {
 				await other.click(700, FILM);
@@ -202,7 +206,10 @@ export default async function (page, check, { steps }) {
 	});
 	if (!third) return;
 
+	/** How many errors each tab had before the server stopped. */
+	let errorsBefore = [];
 	await check("the server stops: the tabs say so, and what is done meanwhile stays", async () => {
+		errorsBefore = [page, other, third].map((tab) => tab.errors.length);
 		await steps.stop();
 		const told = (tab) =>
 			tab.until(
@@ -233,11 +240,21 @@ export default async function (page, check, { steps }) {
 		await clips(third, before - 1);
 		const said = (await page.texts()).filter((text) => text.includes("Connected again."));
 		equal(said.length, 1, "lines that say it is connected again");
+		// The browser writes down every request that found no server. Anything else is an error.
+		[page, other, third].forEach((tab, i) => {
+			const since = tab.errors.splice(errorsBefore[i]);
+			tab.errors.push(...since.filter((text) => !text.startsWith("Failed to load resource")));
+		});
 		await page.look("first-tab-back");
 		return result;
 	});
 
 	agent.leave();
+	await check("no errors in the other tabs", async () => {
+		await other.noErrors();
+		// The third one wrote down its trap.
+		equal(third.errors.filter((text) => !text.includes("trap")).length, 0, third.errors.join("; ").slice(0, 200));
+	});
 	await other.close();
 	await third.close();
 }

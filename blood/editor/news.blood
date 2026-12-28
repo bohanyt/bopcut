@@ -20,6 +20,8 @@ pub enum News {
     Back { scene: str, playhead: i64, scroll: i64, down: f32, zoom: u64, picked: Vec<str> }
     /// Something random for the ids of new clips.
     Ids { start: str }
+    /// What the window before this one counted for the page, see `Editor.report`: this one counts on from there.
+    Counts { saves: u64, asked: u64, laid: u64 }
     /// Something to tell the user.
     Note { text: str }
     /// A file was dropped at this point of the window. `ticket` names it until it is open.

@@ -78,6 +78,8 @@ let lastOpened = null;
 const listeners = new Set();
 const onSent = new Set();
 const onAgain = new Set();
+/** What the last window counted, see `counts` in editor/news.blood. */
+let counted = null;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -189,6 +191,8 @@ function adopt() {
 	buffer = wasm.blood_alloc(BUFFER_BYTES, 16) >>> 0;
 	room = { at: 0, size: 0 };
 	forgetWidths();
+	// The page goes by these numbers, so a new window counts on from the one before.
+	if (counted) tell({ kind: "counts", ...counted });
 	// New clips get ids that no other computer gives.
 	tell({ kind: "ids", start: crypto.randomUUID().slice(0, 8) });
 }
@@ -201,7 +205,7 @@ export function onMade(listener) {
 	onSent.add(listener);
 }
 
-/** Calls `listener()` when a new window took the place of one that trapped. */
+/** Calls `listener({ lost })` when a new window took the place of one that trapped. */
 export function onStartedAgain(listener) {
 	onAgain.add(listener);
 }
@@ -342,11 +346,13 @@ async function fromStart(from) {
 
 /** The new window is there, with the project as the journal has it. */
 function comeBack(lost, line) {
+	// Read from the window that trapped. The new one is at the start of the project.
+	const was = place;
 	starting = null;
 	leftOut = false;
 	adopt();
 	for (const listener of onAgain) listener({ lost });
-	if (place && !lost) tell(JSON.parse(place));
+	if (was && !lost) tell(JSON.parse(was));
 	send({ kind: "note", text: line });
 }
 
@@ -451,6 +457,7 @@ export function report() {
 		state[name] = words[i];
 	});
 	state.playing = state.playing === 1;
+	counted = { saves: state.saves, asked: state.wishes, laid: state.chrome };
 	// Every project has a window of its own, which only counts itself.
 	state.opened = projects;
 	return state;

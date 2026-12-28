@@ -9,14 +9,18 @@ test "a new window has an empty project that can be saved" {
 }
 
 test "a project is saved as it was, also after a look around" {
-    let text = nested("s")
+    let text = sample()
     let p = open_with(text)
     p.tool("in")
-    p.app.enter("c2")
-    p.app.back_to(0)
     p.key(115, 1)
-    assert p.app.saves == 1 && p.app.clips == 3 // Ctrl+S saves, it doesn't split.
-    assert project.save(p.app.work.project) == text
+    assert p.app.saves == 1 && p.app.clips == 10 // Ctrl+S saves, it doesn't split.
+    assert p.app.file_text() == text
+    // A file with compound clips is put right when it opens. Going into one and back changes nothing.
+    let q = open_with(nested("s"))
+    let before = q.app.file_text()
+    q.app.enter("c2")
+    q.app.back_to(0)
+    assert q.app.clips == 3 && q.app.file_text() == before
 }
 
 test "a changed project is saved with the change and its new length" {
