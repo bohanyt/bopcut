@@ -118,6 +118,30 @@ pub fn flag(ask: std.json.DocNode, key: str) -> Option<bool> fails { Wrong } {
     fail Wrong { why: "\"${key}\" is true or false, as \"${key}\":true." }
 }
 
+/// A list of texts, as `["a1","a2"]`. One text counts as a list of one, and with commas as a list: `"a1,a2"`.
+pub fn texts(ask: std.json.DocNode, key: str) -> Option<Vec<str>> fails { Wrong } {
+    let at = ask.get(key) ?? return .None
+    if at.is_null() { return .None }
+    let out: Vec<str> = []
+    if at.as_str() is .Some(written) {
+        let parts = std.text.split(written, ",")
+        for part in parts {
+            let word = part.trim()
+            if !word.is_empty() { out.push(word.clone()) }
+        }
+        return .Some(move out)
+    }
+    let whole = at.is_array()
+    if whole {
+        let items = at.elems()
+        while items.next(at) is .Some(item) {
+            if item.as_str() is .Some(found) { out.push(found.clone()) } else { whole = false }
+        }
+    }
+    if whole { return .Some(move out) }
+    fail Wrong { why: "\"${key}\" is a list of texts, as \"${key}\":[\"a1\",\"a2\"]." }
+}
+
 /// Whether the message has the field, with a value.
 pub fn has(ask: std.json.DocNode, key: str) -> bool {
     let at = ask.get(key) ?? return false

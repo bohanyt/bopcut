@@ -104,15 +104,25 @@ export class Agents {
 	 * `guides` the texts of `guide`. Times are in milliseconds: an agent that sent nothing for
 	 * `idleAfter` leaves its project (and comes back by itself), and a step the log does not answer
 	 * within `settleWithin` is told as waiting. `tries`: how often an operation is made in all when
-	 * the log refuses it.
+	 * the log refuses it. `now()` is the date and time every operation is told, as "now": the module
+	 * has no clock.
 	 */
-	constructor({ rooms, makeHost = rooms.writerHost ?? rooms.makeHost, guides = loadGuides(), idleAfter = 600000, settleWithin = 8000, tries = 3 }) {
+	constructor({
+		rooms,
+		makeHost = rooms.writerHost ?? rooms.makeHost,
+		guides = loadGuides(),
+		idleAfter = 600000,
+		settleWithin = 8000,
+		tries = 3,
+		now = () => new Date().toISOString(),
+	}) {
 		this.rooms = rooms;
 		this.makeHost = makeHost;
 		this.guides = guides;
 		this.idleAfter = idleAfter;
 		this.settleWithin = settleWithin;
 		this.tries = tries;
+		this.now = now;
 		if (idleAfter) {
 			this.#sweep = setInterval(() => this.#letGo(), Math.min(idleAfter, 60000));
 			this.#sweep.unref?.();
@@ -399,7 +409,9 @@ export class Agents {
 	#send(seat, op, inOne) {
 		if (!op || typeof op !== "object" || Array.isArray(op) || typeof op.do !== "string" || !op.do)
 			return no('An operation is an object with "do", as {"do":"split","clip":"a1","at":3}.', { do: "?" });
-		const { do: name, ...fields } = op;
+		const { do: asked, ...fields } = op;
+		// A name with a dash is the one with a line below: "resolve-note" is "resolve_note".
+		const name = asked.replaceAll("-", "_");
 		if (name === "undo" || name === "redo") {
 			if (inOne) return no(`"${name}" can't be in a list with "one". Send it alone.`, { do: name });
 			const answer = name === "undo" ? seat.undo() : seat.redo();
@@ -410,7 +422,7 @@ export class Agents {
 		if (name === "new") return no('"new" is the first operation of a list, and there is one.', { do: name });
 		const known = () => `The operations are: ${this.guides.operations.join(", ")}.`;
 		if (!/^([a-z][a-z0-9]*\.)?\w+$/.test(name)) return no(`There is no operation "${name.slice(0, 40)}". ${known()}`, { do: name.slice(0, 40) });
-		const answer = seat.message(name.includes(".") ? name : `agent.${name}`, fields);
+		const answer = seat.message(name.includes(".") ? name : `agent.${name}`, { ...fields, now: this.now() });
 		if (answer.ok) return { ok: true, do: name, seq: answer.seq, got: answer.got ?? {}, ...(answer.text && { text: decoder.decode(answer.text) }) };
 		if (answer.kind === "call" && answer.same) return no(`There is no operation "${name}". ${known()}`, { do: name });
 		return no(answer.why ?? "The editor refused this.", { do: name });

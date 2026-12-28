@@ -1,0 +1,127 @@
+/// Clips that belong together: a group, a compound clip, and a multicam clip with its angles.
+namespace agent
+
+priv const NO_CLIPS: str = "\"clips\" is missing. Send the ids of the clips as a list, as \"clips\":[\"a1\",\"a2\"]: agent.read lists them."
+
+/// The clips a message names: `"clips"` as a list, and the one of `"clip"`.
+priv fn clips_of(ask: std.json.DocNode) -> Vec<str> fails { feature.Wrong } {
+    let out: Vec<str> = []
+    let many = feature.texts(ask, "clips")?
+    if many is .Some(list) { for id in list { if !out.contains(id) { out.push(id.clone()) } } }
+    let one = feature.text(ask, "clip")?
+    if one is .Some(id) { if !out.contains(id) { out.push(id.clone()) } }
+    out
+}
+
+/// What to send when the clips of a message are none, or one of them is not in the scene. Empty when all are.
+priv fn lacking(s: project.Scene, clips: Vec<str>) -> str {
+    if clips.is_empty() { return "${NO_CLIPS}" }
+    for id in clips { if s.clip(id).is_none() { return no_clip(s, id) } }
+    ""
+}
+
+/// Makes one group of clips: they are picked and moved together.
+priv fn group(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let clips = clips_of(ask)?
+    let lacks = lacking(s, clips)
+    if !lacks.is_empty() { return feature.refuses(lacks) }
+    if clips.len() < 2 { return feature.refuses("A group is two clips or more. Send at least two ids in \"clips\".") }
+    let ids = timeline.Ids.new("g")
+    let edits = timeline.group(s, mut ids, clips) catch { why => return refused(why, s) }
+    let v = feature.Values.new()
+    v.count("clips", clips.len())
+    step("Group", move edits, v)
+}
+
+/// Takes the groups apart that the clips are in.
+priv fn ungroup(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let clips = clips_of(ask)?
+    let lacks = lacking(s, clips)
+    if !lacks.is_empty() { return feature.refuses(lacks) }
+    let edits = timeline.ungroup(s, clips) catch { why => return refused(why, s) }
+    let v = feature.Values.new()
+    v.count("clips", clips.len())
+    step("Ungroup", move edits, v)
+}
+
+/// Puts clips into one compound clip, which shows a scene of its own with them inside.
+priv fn compound(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let clips = clips_of(ask)?
+    let lacks = lacking(s, clips)
+    if !lacks.is_empty() { return feature.refuses(lacks) }
+    let named = feature.text(ask, "name")?
+    let now = feature.text(ask, "now")? ?? ""
+    let ids = timeline.Ids.new("a")
+    let how = how_of(ask, p)?
+    let edits = timeline.make_compound(p, s.id, how, mut ids, clips, named, now) catch { why => return refused(why, s) }
+    let v = feature.Values.new()
+    v.text("clip", std.text.join(timeline.new_clips(edits), ","))
+    step("Compound clip", move edits, v)
+}
+
+/// Takes a compound clip apart: its clips come back where they were.
+priv fn uncompound(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
+    if s.clip(id).is_none() { return feature.refuses(no_clip(s, id)) }
+    let ids = timeline.Ids.new("a")
+    let how = how_of(ask, p)?
+    let edits = timeline.open_compound(p, s.id, how, mut ids, id) catch { why => return refused(why, s) }
+    let v = feature.Values.new()
+    v.text("clips", std.text.join(timeline.new_clips(edits), ","))
+    step("Take apart", move edits, v)
+}
+
+/// Makes one multicam clip of recordings of one moment that are lined up: each camera is an angle, counted
+/// from the main track upward. `"names"` names the angles, `"heard"` the clips whose sound plays.
+priv fn multicam(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let clips = clips_of(ask)?
+    let lacks = lacking(s, clips)
+    if !lacks.is_empty() { return feature.refuses(lacks) }
+    let names: Vec<str> = feature.texts(ask, "names")? ?? []
+    let heard = feature.texts(ask, "heard")?
+    let named = feature.text(ask, "name")?
+    let now = feature.text(ask, "now")? ?? ""
+    let cameras = timeline.Cameras { names, heard, name: named }
+    let ids = timeline.Ids.new("a")
+    let how = how_of(ask, p)?
+    let edits = timeline.make_multicam(p, s.id, how, mut ids, clips, cameras, now) catch { why => return refused(why, s) }
+    let v = feature.Values.new()
+    v.text("clip", std.text.join(timeline.new_clips(edits), ","))
+    step("Multicam clip", move edits, v)
+}
+
+/// Shows another camera of a multicam clip: `"angle"` counted from 1, from `"at"` on to the next cut, or in
+/// the whole piece when `"at"` is left out.
+priv fn angle(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
+    let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
+    let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
+    let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
+    let other = "The clip \"${id}\" is no multicam clip. Send the id of one: agent.read shows its angle."
+    let .Compound { scene, .. } = c.content else { return feature.refuses(other) }
+    let inner = p.scene(scene) ?? return feature.refuses(other)
+    let .Some(cameras) = inner.angles else { return feature.refuses(other) }
+    let count = cameras.tracks.len()
+    let which = "The clip \"${id}\" has ${count} angles. Send \"angle\" from 1 to ${count}."
+    let wanted = feature.number(ask, "angle")? ?? return feature.refuses(which)
+    let track = ""
+    for i in 0..count { if (i.to_i64() + 1).to_f64() == wanted { track = cameras.tracks[i].clone() } }
+    if track.is_empty() { return feature.refuses(which) }
+    let at = time_of(ask, "at")?
+    let whole = at.is_none()
+    let time = at ?? c.start
+    if time < c.start || time >= c.end() { return feature.refuses("The clip \"${id}\" plays from ${sec(c.start)} to ${sec(c.end())} s. Send \"at\" between them, or leave it out for the whole clip.") }
+    let ids = timeline.Ids.new("a")
+    let how = how_of(ask, p)?
+    let switched = timeline.switch_angle(p, s.id, how, mut ids, id, track, time, whole) catch { why => return refused(why, s) }
+    let v = feature.Values.new()
+    v.text("clip", id)
+    let pieces = timeline.new_clips(switched.edits)
+    if !pieces.is_empty() { v.text("pieces", std.text.join(pieces, ",")) }
+    if !switched.ended.is_empty() { v.number("camera_ends", switched.ended[0].time.to_seconds()) }
+    step("Angle", std.mem.take(mut switched.edits), v)
+}

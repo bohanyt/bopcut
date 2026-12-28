@@ -46,6 +46,26 @@ test "a field is read by name: what is absent or null is nothing, and a flag or 
     assert has(ask, "ripple") && !has(ask, "rippled") && !has(ask, "none")
 }
 
+priv fn texts_why(ask: std.json.DocNode, key: str) -> str {
+    let _ = texts(ask, key) catch { wrong => return wrong.why.clone() }
+    ""
+}
+
+test "a list of texts is read from a list, from one text and from a text with commas" {
+    let doc = std.json.Doc.parse("{\"clips\":[\"a1\",\"a2\"],\"one\":\"a1\",\"commas\":\"a1, a2,a3\",\"none\":null,\"mixed\":[\"a1\",7],\"flag\":true,\"empty\":[]}")?
+    let ask = doc.root()
+    let clips = texts(ask, "clips")? ?? []
+    let one = texts(ask, "one")? ?? []
+    let commas = texts(ask, "commas")? ?? []
+    let empty = texts(ask, "empty")? ?? ["x"]
+    assert std.text.join(clips, "|") == "a1|a2" && std.text.join(one, "|") == "a1" && std.text.join(commas, "|") == "a1|a2|a3" && empty.is_empty()
+    let no_list = texts(ask, "none")?
+    let no_field = texts(ask, "nothing")?
+    assert no_list.is_none() && no_field.is_none()
+    assert texts_why(ask, "mixed") == "\"mixed\" is a list of texts, as \"mixed\":[\"a1\",\"a2\"]."
+    assert texts_why(ask, "flag") != "" && texts_why(ask, "clips") == ""
+}
+
 test "a field that holds the wrong kind of value is refused by its name, with what to send" {
     let doc = std.json.Doc.parse("{\"clip\":\"c1\",\"ripple\":true,\"zero\":0,\"no\":\"no\",\"three\":\"three\",\"list\":[1],\"flag\":\"true\"}")?
     let ask = doc.root()

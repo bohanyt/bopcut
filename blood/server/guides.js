@@ -1,6 +1,8 @@
 // The short guides an agent reads: `guides.txt` in the folder of a package. A line `== topic` starts
 // a topic, and the lines up to the next one are its text. A line that starts with `{` is an
-// operation that runs as it stands (the checks run every one). The package `agent` has the topic
+// operation that runs as it stands (the checks run every one, in the order of the topics, in one
+// project). A line that starts with `#{` is an operation the checks run before the ones of its
+// topic, to make what they need; an agent never reads it. The package `agent` has the topic
 // `start`, which an agent gets when it names none.
 //
 // A text here is paid for by every agent that reads it, word by word: say it once, and shortly.
@@ -22,19 +24,34 @@ export function topicsOf(text, where = "guides.txt") {
 		} else if (lines) lines.push(line);
 		else if (line.trim()) throw Error(`${where}: "${line}" stands before the first topic (a line "== topic")`);
 	}
-	return out.map(([topic, kept]) => [topic, kept.join("\n").trim()]);
+	return out.map(([topic, kept]) => [
+		topic,
+		kept
+			.filter((line) => !line.startsWith("#{"))
+			.join("\n")
+			.trim(),
+		kept.filter((line) => line.startsWith("#{")).map((line) => JSON.parse(line.slice(1))),
+	]);
 }
 
 export class Guides {
 	/** Topic to text, in the order they are listed. */
 	topics = new Map();
+	/** Topic to the operations the checks run before its own. */
+	#before = new Map();
 
 	add(text, where) {
-		for (const [topic, body] of topicsOf(text, where)) {
+		for (const [topic, body, before] of topicsOf(text, where)) {
 			if (this.topics.has(topic)) throw Error(`${where}: the topic "${topic}" is there already`);
 			this.topics.set(topic, body);
+			this.#before.set(topic, before);
 		}
 		return this;
+	}
+
+	/** What the checks run before the operations a topic shows. */
+	before(topic) {
+		return this.#before.get(topic) ?? [];
 	}
 
 	get names() {

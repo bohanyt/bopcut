@@ -25,6 +25,21 @@ priv fn answer(name: str, ask: std.json.DocNode, body: [u8], p: project.Project)
         "text" => set_text(ask, body, p)?,
         "volume" => volume(ask, p)?,
         "transform" => transform(ask, p)?,
+        "roll" => fine(ask, p, "roll")?,
+        "slip" => fine(ask, p, "slip")?,
+        "slide" => fine(ask, p, "slide")?,
+        "freeze" => freeze(ask, p)?,
+        "speed" => speed(ask, p)?,
+        "ramp" => ramp(ask, p)?,
+        "group" => group(ask, p)?,
+        "ungroup" => ungroup(ask, p)?,
+        "note" => note(ask, body, p)?,
+        "resolve_note" => resolve_note(ask, p)?,
+        "delete_note" => delete_note(ask, p)?,
+        "multicam" => multicam(ask, p)?,
+        "angle" => angle(ask, p)?,
+        "compound" => compound(ask, p)?,
+        "uncompound" => uncompound(ask, p)?,
         _ => .Unknown,
     }
 }
@@ -107,6 +122,21 @@ priv fn refused(why: timeline.Refusal, s: project.Scene) -> feature.Reply {
         .WrongTrack { .. } => "${plain} Leave \"track\" out.",
         .Locked => "This clip is locked, and only a person unlocks it. Leave it as it is.",
         .TrackLocked => "This track is locked, and only a person unlocks it. Send another \"track\".",
+        .LockedInTheWay => "A locked clip is in the way, and only a person unlocks it. Leave it as it is.",
+        .NoSpeed => "Only a video or a sound has a speed. Send the id of one.",
+        .SpeedNeedsRoom => "The clip would get longer and lie on the next one. Send the same with \"ripple\":true: what comes after it moves later.",
+        .SpeedMeetsLocked => "The clip would get longer and run into a locked clip, and only a person unlocks that. Send a higher \"rate\".",
+        .NoNeighbour(id) => "No clip touches \"${id}\" there. A roll needs a clip that touches that edge, a slide one on both sides: agent.read shows them.",
+        .NoRecording(id) => "The clip \"${id}\" is no recording, so it has no other part to show. Send the id of a video or a sound.",
+        .NoVideo => "This needs a video. Send the id of a video clip.",
+        .NotThere => "The clip doesn't play at that time. Send \"at\" between its start and its end.",
+        .TooShort => "This is shorter than a frame. Send a longer time.",
+        .NotCompound => "This is not a compound clip. Send the id of one: agent.read shows it as compound.",
+        .LayerOrder => "${plain} Send clips whose tracks lie next to each other.",
+        .NotRecorded => "This camera was not recording then. Send another \"angle\" or another \"at\".",
+        .TooManyAngles => "${plain} Send fewer clips.",
+        .NeverTogether => "${plain} Move them so that they play at the same time, then send it again.",
+        .NoNote(id) => no_note(s, id),
         _ => plain,
     }
     feature.refuses(line)
@@ -133,27 +163,65 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
             for i in 0..t.clips.len() { order.push(i) }
             order.sort_by({ a, b => t.clips[a].start.cmp(t.clips[b].start) })
             let spans: Vec<str> = []
-            for i in order { spans.push(span(t.clips[i])) }
+            for i in order {
+                let shown = span(t.clips[i])
+                let camera = angle_of(p, t.clips[i])
+                spans.push("${shown}${camera}")
+            }
             count += t.clips.len()
             let locked = if t.locked { " (locked)" } else { "" }
             let all = if spans.is_empty() { "empty" } else { std.text.join(spans, " | ") }
             lines.push("${kind} ${t.id}${locked}: ${all}")
         }
     }
+    // What a person or an agent left to be read, and is not done yet.
+    let open: u64 = 0
+    for n in s.notes {
+        if n.resolved { continue }
+        open += 1
+        lines.push(note_line(n))
+    }
     let v = feature.Values.new()
     v.text("scene", s.id)
     v.count("clips", count)
     v.number("duration", s.duration().to_seconds())
+    if open > 0 { v.count("notes", open) }
     .Says { values: v.done(), text: std.text.join(lines, "\n") }
 }
 
 /// A clip in a line: its id, its kind, when it plays, and what it shows.
 priv fn span(c: project.Clip) -> str {
     let words = c.params.text("content") ?? ""
-    let what = if is_text(c) { " \"${short(words)}\"" } else if c.media() is .Some(media) { " of ${media}" } else { "" }
+    let what = if is_text(c) { " \"${short(words)}\"" } else if c.media() is .Some(media) { " of ${media}" } else { inside_of(c) }
     let from = if c.trim_start == tempo.Time.ZERO { "" } else { " from ${sec(c.trim_start)}" }
+    let pace = pace_of(c)
+    let together = if c.group is .Some(g) { " group ${g}" } else { "" }
     let locked = if c.locked { " (locked)" } else { "" }
-    "${c.id} ${c.content.kind()} ${sec(c.start)}-${sec(c.end())}${what}${from}${locked}"
+    "${c.id} ${c.content.kind()} ${sec(c.start)}-${sec(c.end())}${what}${from}${pace}${together}${locked}"
+}
+
+/// The scene a compound clip shows: `read` with `"scene"` looks inside.
+priv fn inside_of(c: project.Clip) -> str {
+    let .Compound { scene, .. } = c.content else { return "" }
+    " scene ${scene}"
+}
+
+/// The speed of a clip that does not play as recorded.
+priv fn pace_of(c: project.Clip) -> str {
+    let .Some(r) = c.retime else { return "" }
+    if !r.points.is_empty() { return " speed ramp" }
+    " speed ${num(r.rate)}"
+}
+
+/// Which camera a piece of a multicam clip shows, counted from 1.
+priv fn angle_of(p: project.Project, c: project.Clip) -> str {
+    let .Compound { scene, angle } = c.content else { return "" }
+    let inner = p.scene(scene) ?? return ""
+    let .Some(angles) = inner.angles else { return "" }
+    let shown = timeline.shown_angle(inner, angle)
+    let count = angles.tracks.len()
+    for i in 0..count { if angles.tracks[i] == shown { return " angle ${i + 1} of ${count}" } }
+    ""
 }
 
 /// The first words of a text, on one line.
