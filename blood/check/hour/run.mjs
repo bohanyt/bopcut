@@ -839,6 +839,7 @@ await step("the video is exported", async () => {
 	file = `${pictures}/${download.suggestedFilename()}`;
 	await download.saveAs(file);
 	const line = await page.locator("#export footer .line").textContent();
+	if (tongue === "id" && line.includes("This browser")) throw Error(`not in Indonesian: ${line}`);
 	console.log(`        ${exported}`);
 	return `${download.suggestedFilename()}, ${(statSync(file).size / 1e6).toFixed(1)} MB in ${took.toFixed(0)} s. "${line}"`;
 }, { limit: 800000 });

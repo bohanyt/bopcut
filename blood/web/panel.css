@@ -34,8 +34,8 @@
 }
 .panel .row .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; }
 .panel :is(.field > input, .choice > select) { grid-column: 2 / -1; }
-/* A question of a few words takes a second line before it is cut. */
-.panel :is(.field, .choice) .name { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+/* A name of a few words takes a second line before it is cut. */
+.panel :is(.field, .choice, .number) .name { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
 
 .panel :is(input[type="text"], input[type="search"], textarea, select, .box) {
 	box-sizing: border-box;

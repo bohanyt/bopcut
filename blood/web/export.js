@@ -44,6 +44,20 @@ function marked() {
 	return { ...(from >= 0 && { from: from / SECOND }), ...(to >= 0 && { to: to / SECOND }) };
 }
 
+/** What a browser can't make, for a person who reads Indonesian. */
+const INDONESIAN = [
+	[/^This browser cannot make a video file: .*$/, "Browser ini tidak bisa membuat file video (tidak ada WebCodecs)."],
+	[/^This browser cannot make (.+) of (\d+) by (\d+) pixels\.$/, "Browser ini tidak bisa membuat $1 berukuran $2 × $3 piksel."],
+	[/^This browser cannot make (.+) at this size, so the picture is (.+): .*$/, "Browser ini tidak bisa membuat $1 di ukuran ini, jadi gambarnya $2: beberapa pemutar tidak bisa membacanya."],
+	[/^This browser cannot pack sound into a file: .*$/, "Browser ini tidak bisa memasukkan suara ke file: videonya jadi tanpa suara."],
+	[/^This browser cannot make (.+), so the sound is (.+): .*$/, "Browser ini tidak bisa membuat $1, jadi suaranya $2: beberapa pemutar dan HP tidak bisa memutarnya."],
+	[/^The picture is (\d+) by (\d+) pixels, .*$/, "Gambarnya $1 × $2 piksel: ukuran video harus genap di kedua sisi."],
+];
+const inWords = (problem) => {
+	const [found, words] = INDONESIAN.find(([one]) => one.test(problem)) ?? [];
+	return say(problem, found ? problem.replace(found, words) : problem);
+};
+
 /** `view` is the preview: its `export` writes a film, and is missing where the browser can't draw one. */
 export function exportDialog(surface, view) {
 	const title = make("h2", { id: "export-title" });
@@ -360,11 +374,11 @@ export function exportDialog(surface, view) {
 			if (made.bytes) saveAs(new Blob([made.bytes], { type: TYPES[mine.as] }), mine.file);
 			line.textContent = say(`Done: ${mine.file}, ${sizeOf(made.size)}`, `Selesai: ${mine.file}, ${sizeOf(made.size)}`);
 			showTexts(mine);
-			const problems = made.notes.map(({ name, problem }) => (name ? `${media.get(name)?.info.name ?? name}: ${problem}` : problem));
+			const problems = made.notes.map(({ name, problem }) => (name ? `${media.get(name)?.info.name ?? name}: ${problem}` : inWords(problem)));
 			line.textContent = [line.textContent, ...new Set(problems.map((problem) => problem.replace(/\.$/, "")))].join(". ");
 			if (!dialog.open) note(line.textContent);
 		} catch (error) {
-			line.textContent = writing.signal.aborted ? say("Stopped", "Dihentikan") : error.message;
+			line.textContent = writing.signal.aborted ? say("Stopped", "Dihentikan") : inWords(error.message);
 			if (!dialog.open) note(line.textContent);
 		}
 		writing = null;
