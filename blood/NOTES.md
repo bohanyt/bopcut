@@ -149,6 +149,8 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - Without a graphics card only the places where a frame differs from the one before are drawn again (`web/draw/changes.js`). `editor.drawWhole()` draws all of it, and a check compares the two pictures.
 - A control that shows no name, or only a part of it, says its name in a tip (`web/tips.js`).
 - A switched-off button is not among the controls of the page. In a check, ask `page.offers(name)`.
+- What a panel's message wants from outside the project (`wants.txt`) is told by `web/wants.js` and goes in through `wants.blood`; `check/wants.mjs` compares. A press that has to hear a clip first or needs a picture out of a video answers `needs`, and `web/needs.js` does the rest.
+- A file that is brought into a server's project is sent there (`takeIn` in `web/projects.js`), and every page hears of it as `files`.
 - What the page has to know: `Editor.report` after every frame, the frames and sounds of `film.blood` for the preview (`plays` where there is no WebGPU), `wishes` for files only the page can make. What it tells is `News`. A new number in the report goes in `REPORT` of `web/bridge.js` too.
 - The preview: `web/screen.js` shows the open scene with `web/sources/show.js`, and the playhead follows the sound. Every window of the module has a `Show` and a canvas of its own (`openFilm` in `web/bridge.js`). Without WebGPU `web/player.js` plays the files as they are. The subject `film` of the checks is the only one with the real drawer.
 - `?project=<folder>` opens `project.json` of a folder on the same server, with its files as `media.json` lists them (`web/projects.js`). `?shared=<id>` opens a project of the server of the steps.

@@ -2,6 +2,9 @@
 // editor/media.blood).
 import { filmOf } from "./film.js";
 
+/** Where the film finds a file (sources/README.md). A sound of the library has its address for a name. */
+export const addressOf = (kind, name) => (kind === "media" ? (files.get(name)?.url ?? null) : kind === "sound" ? name : null);
+
 /** Ticks of the timeline in a second. */
 export const SECOND = 120_000;
 /** A film strip has one small picture for every second of its file. */

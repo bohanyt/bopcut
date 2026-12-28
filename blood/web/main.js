@@ -18,6 +18,7 @@ import { fail, start } from "./ui/host.js";
 import { passKeys } from "./keys.js";
 import { showTips } from "./tips.js";
 import { passRightClicks } from "./pointer.js";
+import { fillNeeds } from "./needs.js";
 import { addPreview } from "./preview.js";
 import {
 	addFiles,
@@ -29,11 +30,14 @@ import {
 } from "./projects.js";
 import { scrollQuick } from "./quick.js";
 import { grantWishes } from "./reverse.js";
+import { tellFiles } from "./wants.js";
 
 const surface = document.getElementById("surface");
 const player = addPreview(surface);
 offerSaves();
 grantWishes();
+tellFiles();
+fillNeeds();
 
 let texts = [];
 onFrame(({ runs }) => {

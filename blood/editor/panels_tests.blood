@@ -65,3 +65,13 @@ test "a tile over the timeline is told the time and the track under it" {
     let (_, below) = p.app.spot_at(SIDE + 200.0, DOWN + 400.0)
     assert below == ""
 }
+
+test "the bin of the sounds shows the files the page tells of" {
+    let p = open()
+    p.says("tabs", "1")
+    p.tell("{\"kind\":\"known\",\"field\":\"media\",\"json\":\"[{\\\"id\\\":\\\"z\\\",\\\"name\\\":\\\"hum.wav\\\",\\\"kind\\\":\\\"audio\\\",\\\"length\\\":2}]\"}")
+    assert p.app.panels.any({ one => one.feature == "sound" && one.answer.contains("hum.wav") })
+    // What is no JSON changes nothing.
+    p.tell("{\"kind\":\"known\",\"field\":\"media\",\"json\":\"[{\"}")
+    assert p.app.panels.any({ one => one.answer.contains("hum.wav") })
+}

@@ -230,6 +230,10 @@ A kind the page does not have yet is added once, in `web/panel.js` and in this t
 
 The values of an answer to `press`, `typed` or `drop` can hold two more things for the page: `"select"`, a list of ids of clips to select, such as the ones it made, and `"at"`, a moment in ticks for the playhead.
 
+**What the project does not hold.** `wants.txt` works for `panel`, `press`, `typed` and `drop` as for every message, with one more line for each in `editor/wants.blood`; `check/wants.mjs` says when it is missing. The page knows `media`, `files`, `now` and `spoken`.
+
+**What takes time.** When a clip has to be heard first, or a picture taken out of a video, a press answers `.Says` with `"needs"` (`"measured"`, `"beats"`, `"picture"`, or none when only the server has to fill the message in) and `"send"`, the message to send then. `web/needs.js` gets it and sends the message as the person's step. `sound/README.md` and `scenes/README.md` have the fields.
+
 **The files.** The tab `media` of the bin is the page's own (`web/bin.js`): the files are the page's and the server's, not the project's.
 
 **Not written yet.** A feature without `panel` answers `.Unknown`. Its place shows the name of the tab and nothing else.

@@ -7,11 +7,13 @@ import {
 	onStartedAgain,
 	openText,
 	projectText,
+	report,
 	send,
 	shut,
 	use,
 } from "./bridge.js";
 import { media } from "./media.js";
+import { openFile } from "./open-file.js";
 
 /** Characters that no name of a file can have. */
 const NOT_IN_NAMES = /[\\/:*?"<>|\p{Cc}]+/gu;
@@ -86,7 +88,7 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 async function takeFiles() {
 	const from = shared;
 	if (!from) return;
-	const address = `${from.base.replace(/[^/]*$/, "media")}/${encodeURIComponent(from.id)}`;
+	const address = addressAt("media");
 	let files = [];
 	try {
 		const response = await fetch(address, { cache: "no-store" });
@@ -115,8 +117,74 @@ async function takeFiles() {
 			})),
 	);
 }
-// An agent or another tab can have brought files in meanwhile.
-window.addEventListener("focus", takeFiles);
+/** Where the server has something of the open project: "media", "given". */
+const addressAt = (what) => `${shared.base.replace(/[^/]*$/, what)}/${encodeURIComponent(shared.id)}`;
+
+/**
+ * Takes a file of this computer into the open project, and answers it as `media.get` does. A server's project gets
+ * a copy, and everybody who has it open the file. Null when another project was opened meanwhile.
+ */
+export async function takeIn(file) {
+	const project = report()?.opened;
+	const opened = await openFile(file);
+	const isSame = () => report()?.opened === project;
+	if (!shared) {
+		if (isSame()) addFiles([opened]);
+		else URL.revokeObjectURL(opened.url);
+		return isSame() ? media.get(opened.id) : null;
+	}
+	URL.revokeObjectURL(opened.url);
+	const { width, height } = opened;
+	const duration = opened.what === "image" ? 0 : opened.seconds;
+	const facts = Object.entries({ name: file.name, duration, width, height }).filter(([, value]) => value);
+	const made = await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, file);
+	if (!isSame()) return null;
+	await takeFiles();
+	return media.get(made.media) ?? null;
+}
+
+/** Sends a file to the server. A large one says how far it is. */
+function sendFile(address, file) {
+	return new Promise((resolve, reject) => {
+		const request = new XMLHttpRequest();
+		let told = Date.now();
+		request.upload.onprogress = ({ loaded, total }) => {
+			if (Date.now() - told < 1000) return;
+			told = Date.now();
+			send({ kind: "note", text: `${file.name}: ${Math.floor((loaded / total) * 100)}%` });
+		};
+		request.onerror = () => reject(Error("the server can't be reached"));
+		request.onload = () => {
+			const answer = request.response;
+			if (answer?.ok) resolve(answer);
+			else reject(Error(answer?.why ?? `the server answered ${request.status}`));
+		};
+		request.open("PUT", address);
+		request.responseType = "json";
+		request.send(file);
+	});
+}
+
+/**
+ * What a message needs from outside the project, filled in by the server: `{ fields, after }` (`POST /given`).
+ * A project edited alone has only the date. Fails with the reason when something is missing.
+ */
+export async function givenBy(name, fields = {}) {
+	if (!shared) {
+		const now = name.startsWith("scenes.") ? { now: new Date().toISOString() } : {};
+		return { fields: { ...now, ...fields } };
+	}
+	const response = await fetch(addressAt("given"), { method: "POST", body: JSON.stringify({ do: name, ...fields }) });
+	const answer = await response.json();
+	if (!answer.ok) throw Error(answer.why);
+	return answer;
+}
+
+/** What a message gave back to be kept beside the project goes to the server. */
+export function giveBack(name, { kept, library } = {}) {
+	if (!shared || (kept === undefined && library === undefined)) return;
+	fetch(addressAt("given"), { method: "POST", body: JSON.stringify({ do: name, got: { kept, library } }) }).catch(() => {});
+}
 
 /** This tab's name among the writers of a project. It stays the same when the page loads again. */
 function writerName(id) {
@@ -145,6 +213,10 @@ function leave() {
 /** What a seat has to tell the person. */
 function hear(from, { kind, why, label }) {
 	if (seat && from !== seat) return;
+	// Somebody brought a file in, or took one out.
+	if (kind === "files") return void takeFiles();
+	// The page shows no earlier versions yet, and says itself that it is connected again.
+	if (kind === "versions" || kind === "online") return;
 	if (kind === "offline" || kind === "trouble") {
 		setTrouble(why);
 		// The seat finds its way back by itself.

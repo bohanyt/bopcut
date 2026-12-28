@@ -12,6 +12,7 @@ import { showOverlays } from "./overlays.js";
 import { panelIn } from "./panel.js";
 import { sign } from "./signs.js";
 import { EV } from "./ui/abi.js";
+import { panelDid } from "./wants.js";
 
 /** The rooms the interface keeps free, see editor/parts.blood. */
 const BAR_SLOT = 2;
@@ -74,7 +75,7 @@ export function showPageChrome(surface) {
 	const did = (place) => (what) => {
 		if (sample?.place === place) return sample.act(what);
 		if (place === "bin" && open.bin === "media") binDid(what);
-		else send({ kind: "panel", place, feature: open[place], ...what });
+		else panelDid({ place, feature: open[place], ...what });
 	};
 	const binPanel = panelIn(inBin, surface, did("bin"));
 	const settingsPanel = panelIn(inSettings, surface, did("settings"));

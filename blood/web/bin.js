@@ -1,9 +1,8 @@
 // The panel of the project's files. The page fills it by itself: the files are the page's and the
 // server's, not the project's. It is drawn like every panel (panel.js).
-import { ready, report, send } from "./bridge.js";
+import { ready, send } from "./bridge.js";
 import { media, SECOND } from "./media.js";
-import { openFile } from "./open-file.js";
-import { addFiles, openProject } from "./projects.js";
+import { openProject, takeIn } from "./projects.js";
 
 const TYPES = "video/*,audio/*,image/*,.json";
 
@@ -62,12 +61,8 @@ export async function bringIn(files) {
 			await openProject(await file.text());
 			continue;
 		}
-		const project = report()?.opened;
 		try {
-			const opened = await openFile(file);
-			// Another project was opened meanwhile, which didn't ask for this file.
-			if (report()?.opened !== project) URL.revokeObjectURL(opened.url);
-			else addFiles([opened]);
+			await takeIn(file);
 		} catch (error) {
 			send({ kind: "note", text: `Can't open ${file.name}: ${error.message}` });
 		}

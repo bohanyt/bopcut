@@ -1,11 +1,9 @@
 // Files dropped on the page. The interface hears of a drop at once, and gets the file when it is open.
-import { ready, report, send } from "./bridge.js";
+import { ready, send } from "./bridge.js";
 import { bringIn, newDrop, placeFile, takeTicket } from "./bin.js";
-import { media } from "./media.js";
-import { openFile } from "./open-file.js";
 import { TILE } from "./panel.js";
 import { positionIn } from "./pointer.js";
-import { openProject } from "./projects.js";
+import { openProject, takeIn } from "./projects.js";
 
 const onProjects = (event) => !!event.target.closest?.("#projects");
 const onBin = (event) => !!event.target.closest?.("#bin");
@@ -60,15 +58,8 @@ async function take(file, x, y, drop) {
 	const ticket = takeTicket();
 	send({ kind: "dropped", ticket, name: file.name, x, y, drop });
 	try {
-		const project = report()?.opened;
-		const opened = await openFile(file);
-		if (report()?.opened !== project) {
-			// Another project was opened meanwhile, which didn't ask for this file.
-			URL.revokeObjectURL(opened.url);
-			return;
-		}
-		const info = media.add(opened);
-		send({ kind: "opened", ticket, what: opened.what, media: info });
+		const taken = await takeIn(file);
+		if (taken) send({ kind: "opened", ticket, what: taken.what, media: taken.info });
 	} catch (error) {
 		send({ kind: "failed", ticket, why: error.message });
 	}

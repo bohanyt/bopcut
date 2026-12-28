@@ -1,7 +1,7 @@
 // The picture and the sound of the film under the playhead, as it is exported: the open scene in a canvas
 // (sources/show.js). While it plays, the playhead follows the sound.
 import { openFilm, send } from "./bridge.js";
-import { media, SECOND } from "./media.js";
+import { addressOf, media, SECOND } from "./media.js";
 import { sendQuick } from "./quick.js";
 import { Show } from "./sources/show.js";
 
@@ -105,8 +105,7 @@ export class Screen {
 		if (!film) return;
 		const canvas = document.createElement("canvas");
 		canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
-		const address = (kind, name) => (kind === "media" ? (media.get(name)?.url ?? null) : kind === "sound" ? name : null);
-		Show.open({ canvas, film, address, device: this.#device, told: (what) => this.#hear(what) }).then(
+		Show.open({ canvas, film, address: addressOf, device: this.#device, told: (what) => this.#hear(what) }).then(
 			(show) => {
 				if (film !== this.#film) {
 					close(show);

@@ -138,6 +138,17 @@ export default async function (first, check, { steps }) {
 		equal((await page.report()).playhead, 6 * S, "the playhead");
 	});
 
+	await check("a cover takes its picture out of the video", async () => {
+		await page.seek(3000);
+		await page.press("Scenes", "#tabs");
+		await page.press("Make a cover", "#bin");
+		const hasPicture = () => JSON.parse(editor.projectText()).scenes.slice(1).flatMap(({ tracks }) => [tracks.main, ...tracks.overlay]).flatMap((row) => row.elements).some((one) => one.type === "image");
+		await page.until(hasPicture, "a cut with a picture", 15000).catch(async (error) => {
+			throw Error(`${error.message}. The page says "${await tab.evaluate(() => document.querySelector("#note")?.textContent)}"`);
+		});
+		sameColor(await seen("cover", 0.02, 0.02), [0, 255, 0], "the frame at 3 s", 40);
+	});
+
 	await check("another project takes the place of this one", async () => {
 		const other = JSON.parse(JSON.stringify(TALK));
 		other.scenes[0].tracks.overlay = [];

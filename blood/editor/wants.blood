@@ -1,0 +1,39 @@
+/// What the messages of a panel need from outside the project (`wants.txt` of each package): the files, the words
+/// somebody speaks, the date. The page tells it (`web/wants.js`), and a message gets no more than it asks for.
+/// `check/wants.mjs` compares the list with the packages'.
+namespace editor
+
+/// The fields a message wants. "words" are those of every file ("spoken" in `wants.txt`).
+priv fn wanted_by(message: str) -> Vec<str> {
+    let out: Vec<str> = match message {
+        "looks.panel" => ["media"],
+        "looks.typed" => ["files"],
+        "place.drop" => ["files"],
+        "place.panel" => ["files"],
+        "place.press" => ["files"],
+        "place.typed" => ["files"],
+        "scenes.press" => ["now", "files"],
+        "sound.drop" => ["media"],
+        "sound.panel" => ["media"],
+        "sound.press" => ["media"],
+        "text.press" => ["words"],
+        _ => [],
+    }
+    out
+}
+
+/// Those fields as JSON that goes on after others, as far as the page told them.
+priv fn Editor.given(s: Editor, message: str) -> str {
+    let out = ""
+    for field in wanted_by(message) { if s.known.get_view(field) is .Some(json) { out = "$out,\"$field\":$json" } }
+    out
+}
+
+/// The page tells one of these fields, as JSON on one line.
+fn Editor.learn(mut s: Editor, field: str, json: str) {
+    if json.contains("\n") { return }
+    let _ = std.json.Doc.parse(json) catch { _bad => return }
+    s.known.insert(field.clone(), json.clone())
+    // The panels that show files are asked again.
+    if field == "media" || field == "files" { s.panels_for = "" }
+}

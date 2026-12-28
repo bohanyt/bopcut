@@ -19,6 +19,8 @@ pub enum News {
     Panel { place: str, feature: str, does: str, key: str, text: str, held: bool }
     /// A tile of a panel was let go at this point of the window.
     Tile { feature: str, key: str, x: f32, y: f32 }
+    /// What a message of a panel may ask for from outside the project, see `Editor.learn`.
+    Known { field: str, json: str }
     /// Files of the project that clips can show now.
     Media { list: Vec<Media> }
     /// Where the person was, for an editor that started again: `Editor.way_back` made it. In and Out are on

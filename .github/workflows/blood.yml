@@ -49,6 +49,9 @@ jobs:
       - name: Check that the module has what the page calls
         run: node check/exports.mjs
 
+      - name: Check that the page gives the panels what they want
+        run: node check/wants.mjs
+
       - name: Check that the page reads a frame as the toolkit writes it
         run: node check/layout.mjs
 

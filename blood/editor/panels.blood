@@ -58,7 +58,8 @@ priv fn Editor.about(s: Editor, at: i64) -> str {
 priv fn Editor.ask_panel(mut s: Editor, place: str, feature: str, about: str) -> Option<Panel> {
     let (to, more) = s.addressed(place, feature)
     if s.silent.contains(to) { return .None }
-    let answer = first_line(s.read("{\"v\":${core.FORMAT},\"do\":\"${to}.panel\",\"place\":\"${place}\",${about}${more}}"))
+    let wanted = s.given("${to}.panel")
+    let answer = first_line(s.read("{\"v\":${core.FORMAT},\"do\":\"${to}.panel\",\"place\":\"${place}\",${about}${more}${wanted}}"))
     // A feature that does not know the message never will: the module does not change while it runs.
     if !went(answer) && call_text(std.bytes.of_str(answer), "kind") == "call" { s.silent.push(to.clone()) }
     if has_parts(answer) { .Some(Panel { place: place.clone(), feature: feature.clone(), answer }) } else { .None }
@@ -141,7 +142,9 @@ priv fn Editor.message(mut s: Editor, place: str, feature: str, does: str, first
     // The name goes into the call as it is.
     if !shell.is_feature(feature) { return }
     let (to, more) = s.addressed(place, feature)
-    let _ = s.make("\"do\":\"${to}.${does}\",${first}${more},\"mode\":\"forced\"", body) catch { no => { s.note = no.why.clone(); return } }
+    let name = "${to}.${does}"
+    let given = s.given(name)
+    let _ = s.make("\"do\":\"${name}\",${first}${more}${given},\"mode\":\"forced\"", body) catch { no => { s.note = no.why.clone(); return } }
     if s.made.is_empty() { return }
     let answer = first_line(s.made[s.made.len() - 1].answer)
     if to_show(answer) is .Some(at) { s.show_time(at) }

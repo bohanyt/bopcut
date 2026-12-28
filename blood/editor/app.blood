@@ -116,6 +116,8 @@ pub struct Editor {
     pub panels: Vec<Panel> = []
     panels_for: str = ""
     silent: Vec<str> = []
+    /// What the page told of the world outside the project, see `wants.blood`.
+    known: Map<str, str> = Map.new()
     settings_tab: str = ""
     sliding: bool = false
     pub shortcuts: bool = false
@@ -290,6 +292,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
             s.laid_rev = std.num.max(s.laid_rev, laid) + 1
         }
         .Panel { place, feature, does, key, text, held } => s.panel_did(Did { place, feature, does, key, text, held })
+        .Known { field, json } => s.learn(field, json)
         .Tile { feature, key, x, y } => s.panel_drop(feature, key, x, y)
         .Note { text } => s.note = move text
         .Settings { text } => s.settle_in(shell.read_settings(text))
