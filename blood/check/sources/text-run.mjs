@@ -1,0 +1,55 @@
+// Paints every text case in Chrome and checks what a machine can check; the pictures are for a person.
+//
+//   SCRATCH=<a folder outside the repository> [PLAYWRIGHT=…] node text-run.mjs
+//
+// The pictures go to SCRATCH/sources/text/<case>.png.
+
+import { keep, open, serve, tally } from "./lib.mjs";
+import { CASES } from "./text-cases.mjs";
+
+/** A plain line against the browser's own drawing of it, in dB; half size against the whole made half as large. */
+const LEAST = { plain: 38, half: 28 };
+
+const { server } = await serve();
+const { chrome, tab, said } = await open("text.html");
+const t = tally();
+try {
+	console.log(`fonts: ${await tab.evaluate(() => window.check.fonts())}`);
+	for (const c of CASES) {
+		const out = await tab.evaluate((x) => window.check.paint(x), c);
+		keep("text", `${c.name}.png`, out.png);
+		const notes = [`${out.width}x${out.height}`, `${Math.round(out.size[0])}x${Math.round(out.size[1])} in the frame`];
+		let isRight = true;
+		const wrong = (text) => {
+			isRight = false;
+			notes.push(text);
+		};
+		if (out.box[2] < 0 && !(c.typed === 0)) wrong("nothing was painted");
+		if (out.edge > 0) wrong(`${out.edge} pixels at the picture's edge: something is cut off`);
+		if (out.painted !== 1) wrong(`painted ${out.painted} times for 61 frames that show the same`);
+		if (!out.same) wrong("a second painter paints other bytes");
+		if (c.plain) {
+			notes.push(`${out.plain.toFixed(1)} dB against the browser's own line`, `width said ${out.said.toFixed(1)}, of the ink ${out.inked.toFixed(1)}`);
+			if (out.plain < LEAST.plain) wrong(`under ${LEAST.plain} dB`);
+			if (Math.abs(out.said - out.browser) > 0.01) wrong(`the browser says ${out.browser.toFixed(2)}`);
+			if (out.inked > out.said * 1.08 + 6 || out.inked < out.said * 0.85 - 6) wrong("the width said is not that of the ink");
+		}
+		t.check(isRight, c.name, notes.join(", "));
+	}
+	for (const name of ["caption", "caption-arabic", "box-block", "lines-left"]) {
+		const db = await tab.evaluate((x) => window.check.half(x), CASES.find((c) => c.name === name));
+		t.check(db >= LEAST.half, `${name} for half the size against the whole one made as small`, `${db.toFixed(1)} dB`);
+	}
+	const changes = await tab.evaluate((x) => window.check.changes(x), CASES.find((c) => c.name === "caption"));
+	t.check(changes.still === 0, "a text that stands still is painted once", `${changes.still} more`);
+	t.check(changes.grown <= 3, "a text that grows to twice its size over 61 frames", `painted ${changes.grown} times`);
+	t.check(changes.coming >= 8 && changes.coming <= 9, "a word that comes in over 8 frames and stays 30", `painted ${changes.coming} times`);
+} catch (e) {
+	t.fail(String(e?.stack ?? e).slice(0, 2000));
+	console.log(said.slice(-20).join("\n"));
+} finally {
+	await chrome.close();
+	server.close();
+}
+console.log(t.failed ? `${t.failed} failed` : "all passed");
+process.exit(t.failed ? 1 : 0);

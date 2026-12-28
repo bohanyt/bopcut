@@ -1,0 +1,141 @@
+// The page of the text checks: paints a case with the painter and says what the picture is like.
+
+import { fontOf, SIZE_STEPS, Texts } from "../../web/sources/text.js";
+
+const report = { ready: false };
+window.check = report;
+
+const settingsOf = (values) => ({ get: (name, otherwise) => (name in values ? values[name] : otherwise) });
+const layerOf = (c) => ({ settings: settingsOf(c.settings), look: { scaleX: c.look, scaleY: c.look }, typed: c.typed, letters: c.letters, words: c.words });
+
+async function png(canvas) {
+	const blob = await canvas.convertToBlob({ type: "image/png" });
+	const bytes = new Uint8Array(await blob.arrayBuffer());
+	let text = "";
+	for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+	return btoa(text);
+}
+
+/** Where a picture has anything, and whether its outermost pixels are empty: nothing was cut off. */
+function boundsOf(canvas) {
+	const { width, height } = canvas;
+	const data = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+	let [x0, y0, x1, y1] = [width, height, -1, -1];
+	let edge = 0;
+	for (let y = 0; y < height; y++)
+		for (let x = 0; x < width; x++) {
+			const a = data[(y * width + x) * 4 + 3];
+			if (a <= 8) continue;
+			if (x < x0) x0 = x;
+			if (x > x1) x1 = x;
+			if (y < y0) y0 = y;
+			if (y > y1) y1 = y;
+			if (x === 0 || y === 0 || x === width - 1 || y === height - 1) edge++;
+		}
+	return { x0, y0, x1, y1, edge, data };
+}
+
+function psnr(a, b) {
+	let sum = 0;
+	for (let i = 0; i < a.length; i++) sum += (a[i] - b[i]) ** 2;
+	return sum === 0 ? 99 : Math.min(99, 10 * Math.log10((255 * 255 * a.length) / sum));
+}
+
+/** The same line as the browser draws it by itself, in a picture of the same size. */
+function byTheBrowser(c, canvas, size) {
+	const q = canvas.width / size[0];
+	const px = (c.settings.fontSize * c.frame.height) / SIZE_STEPS;
+	const own = new OffscreenCanvas(canvas.width, canvas.height);
+	const ink = own.getContext("2d");
+	ink.setTransform(q, 0, 0, q, canvas.width / 2, canvas.height / 2);
+	const style = { fontFamily: "Arial", fontWeight: "normal", fontStyle: "normal", ...c.settings };
+	ink.font = fontOf(style, px);
+	const text = c.settings.content;
+	const width = ink.measureText(text).width;
+	const m = ink.measureText("Hg");
+	const pitch = 1.2 * px;
+	const base = (pitch - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + m.fontBoundingBoxAscent - pitch / 2;
+	const isRight = /[\u0590-\u08FF]/.test(text);
+	ink.direction = isRight ? "rtl" : "ltr";
+	ink.textAlign = isRight ? "right" : "left";
+	ink.fillStyle = "#ffffff";
+	ink.fillText(text, isRight ? width / 2 : -width / 2, base);
+	return { data: ink.getImageData(0, 0, own.width, own.height).data, width };
+}
+
+const texts = new Texts();
+
+/** Paints a case and answers its picture and what can be said of it. */
+report.paint = async (c) => {
+	const layer = layerOf(c);
+	await texts.ready([c.settings]);
+	const before = texts.painted;
+	const source = texts.source(layer, c.frame, c.scale);
+	for (let i = 0; i < 60; i++) texts.source(layer, c.frame, c.scale);
+	const canvas = source.image;
+	const bounds = boundsOf(canvas);
+	const out = { png: await png(canvas), width: canvas.width, height: canvas.height, size: [...source.size], painted: texts.painted - before, box: [bounds.x0, bounds.y0, bounds.x1, bounds.y1], edge: bounds.edge };
+	if (c.plain) {
+		const own = byTheBrowser(c, canvas, source.size);
+		out.plain = psnr(bounds.data, own.data);
+		// The width the painter answers for the line, against the ink of the line.
+		const style = { fontFamily: "Arial", ...c.settings };
+		out.said = texts.widths([c.settings.content], style, c.frame.height)[0];
+		out.inked = ((bounds.x1 - bounds.x0 + 1) * source.size[0]) / canvas.width;
+		out.browser = own.width;
+	}
+	// A second painter paints the same bytes: an export and a preview do not differ.
+	const other = new Texts().source(layerOf(c), c.frame, c.scale).image;
+	const again = other.getContext("2d").getImageData(0, 0, other.width, other.height).data;
+	out.same = other.width === canvas.width && other.height === canvas.height && again.every((v, i) => v === bounds.data[i]);
+	return out;
+};
+
+/**
+ * The same text painted for half the size on the screen, against the one painted for the whole size. Both are
+ * brought to half the whole one's pixels by the browser: the small one is painted for the next size of the
+ * ladder, not for half exactly.
+ */
+report.half = async (c) => {
+	const whole = new Texts().source(layerOf(c), c.frame, 1).image;
+	const small = new Texts().source(layerOf(c), c.frame, 0.5).image;
+	const [w, h] = [whole.width >> 1, whole.height >> 1];
+	const sized = (picture) => {
+		const ink = new OffscreenCanvas(w, h).getContext("2d");
+		ink.imageSmoothingQuality = "high";
+		ink.drawImage(picture, 0, 0, w, h);
+		return ink.getImageData(0, 0, w, h).data;
+	};
+	return psnr(sized(whole), sized(small));
+};
+
+/** What is painted while things change: a word that comes in, a text that grows. */
+report.changes = (c) => {
+	const mine = new Texts();
+	const layer = layerOf(c);
+	mine.source(layer, c.frame, 1);
+	const first = mine.painted;
+	for (let i = 0; i < 30; i++) mine.source(layer, c.frame, 1);
+	const still = mine.painted - first;
+	// It grows from 1 to 2 times its size over 60 frames.
+	for (let i = 0; i <= 60; i++) {
+		layer.look.scaleX = layer.look.scaleY = 1 + i / 60;
+		mine.source(layer, c.frame, 1);
+	}
+	const grown = mine.painted - first - still;
+	// A word comes in over 8 frames, then stays 30.
+	let coming = 0;
+	if (layer.words.length) {
+		const start = mine.painted;
+		for (let i = 0; i <= 8; i++) {
+			layer.words[0] = { ...layer.words[0], shown: i / 8 };
+			mine.source(layer, c.frame, 1);
+		}
+		for (let i = 0; i < 30; i++) mine.source(layer, c.frame, 1);
+		coming = mine.painted - start;
+	}
+	return { still, grown, coming };
+};
+
+report.fonts = () => ["Arial", "Noto Sans Arabic", "Noto Sans Devanagari", "Noto Color Emoji"].map((f) => `${f}: ${document.fonts.check(`20px "${f}"`)}`).join(", ");
+report.ready = true;
