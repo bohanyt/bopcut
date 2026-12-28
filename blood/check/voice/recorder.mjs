@@ -1,0 +1,259 @@
+// What the recorder does from one press to the next (web/voice/recorder.js), with a made-up microphone, server and clock.
+//   node blood/check/voice/recorder.mjs
+
+import { check, finish, noise } from "../sound/lib.mjs";
+import { Keeper } from "../../web/voice/keep.js";
+import { Recorder, Refused } from "../../web/voice/recorder.js";
+
+const RATE = 8000;
+const same = (name, is, want) => check(name, JSON.stringify(is) === JSON.stringify(want), JSON.stringify(is)?.slice(0, 300));
+const settle = async () => {
+	for (let i = 0; i < 60; i++) await new Promise((done) => setImmediate(done));
+};
+
+/** A page with everything the recorder needs. `speak(seconds, level)` lets time go by with sound in the microphone. */
+function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}) {
+	const log = [];
+	const sleepers = [];
+	const hiss = noise(1, 5);
+	const b = { log, now: 5e11, mic: null, bin: [], place: { project: "p", scene: "s", at: 4 }, fails: {}, keep, refuses: {}, latency: 0, ...more };
+	const failing = (what) => {
+		if (!b.fails[what]) return;
+		b.fails[what]--;
+		throw new TypeError("Failed to fetch");
+	};
+	const page = {
+		place: () => b.place,
+		play: async () => {
+			log.push("play");
+			failing("play");
+			return { at: b.now + 100, latency: b.latency };
+		},
+		stop: async () => log.push("stop"),
+		mute: async (on) => log.push(on ? "mute" : "heard"),
+		seek: async (at) => {
+			b.place = { ...b.place, at };
+			log.push(`seek ${at}`);
+		},
+		send: async (project, { do: what, ...fields }) => {
+			failing(what);
+			if (b.refuses[what]) throw new Refused("No.");
+			if (what === "sound.take_name") return { name: `Voice ${b.bin.length + 1}` };
+			log.push(what);
+			b.sent = fields;
+			if (what === "sound.take") {
+				failing("answer of the take");
+				return { clip: `c-${fields.media}` };
+			}
+			if (what === "sound.tighten") return { end: 5.5 };
+			if (what === "sound.take_files") return { takes: b.bin.map(({ id }) => ({ media: id, file: `${id}.wav` })), missing: [] };
+		},
+		files: async () => b.bin.map(({ id, name }) => ({ id, name })),
+		upload: async (project, name, length, blob) => {
+			failing("upload");
+			const file = { id: `v${b.bin.length + 1}`, name, length, blob };
+			b.bin.push(file);
+			log.push(`upload ${name}`);
+			failing("answer");
+			return file;
+		},
+		read: async (project, id) => b.bin.find((file) => file.id === id).blob,
+		download: async (name, blob) => log.push(`save ${name} ${blob.size}`),
+	};
+	const open = async (asked) => {
+		if (b.told) throw Object.assign(new Error(), { told: b.told });
+		b.frame = 0;
+		b.mic = { ...asked, open: true };
+		log.push("mic on");
+		return { rate: RATE, latency: 0, device: asked.device || "desk", flush: async () => {}, close: async () => log.push("mic off") };
+	};
+	const wait = (ms) => new Promise((done) => sleepers.push({ at: b.now + ms, done }));
+	b.speak = async (seconds, level = 0.1) => {
+		for (let i = 0; i < Math.round(seconds * 10); i++) {
+			const samples = Int16Array.from({ length: RATE / 10 }, () => Math.max(-32767, Math.min(32767, hiss() * level * 32767)));
+			b.mic?.heard({ frame: b.frame, ms: b.now, samples });
+			b.frame += samples.length;
+			b.now += 100;
+			for (const one of sleepers.splice(0)) one.at <= b.now ? one.done() : sleepers.push(one);
+			await settle();
+		}
+	};
+	b.recorder = new Recorder(page, { keep, open, list: async () => [{ id: "desk", name: "Desk" }, { id: "usb", name: "USB" }], now: () => b.now, wait });
+	b.press = async (what, value) => {
+		const going = b.recorder.do({ do: what, value });
+		await settle();
+		return going;
+	};
+	/** A press that takes a while, as the countdown does. */
+	b.push = async (what, value) => {
+		void b.recorder.do({ do: what, value });
+		await settle();
+	};
+	Object.defineProperty(b, "is", { get: () => `${b.recorder.state.phase} ${b.recorder.state.told}`.trim() });
+	return b;
+}
+/** Records so many seconds without a countdown. */
+async function take(b, seconds = 2, level = 0.1) {
+	if (b.is !== "setup good") await b.press("open");
+	await b.press("countIn", "0");
+	await b.push("start");
+	await b.speak(seconds, level);
+	await b.press("stop");
+}
+
+{
+	const b = bench();
+	same("nothing happens by itself", [b.is, b.recorder.busy, b.log], ["idle", false, []]);
+	await b.push("open");
+	same("the microphone is on, and it asks for a word", [b.is, b.recorder.state.ready, b.recorder.state.devices.length, b.log], ["setup listening", true, 2, ["mic on"]]);
+	await b.speak(1);
+	same("it hears you", b.is, "setup good");
+	await b.push("start");
+	same("it counts down from three", [b.is, b.recorder.state.count], ["count", 3]);
+	await b.speak(1);
+	same("two", b.recorder.state.count, 2);
+	await b.push("stop");
+	same("stopped in the countdown: the microphone is off and nothing is kept", [b.is, b.log, (await b.keep.left("p")).length], ["idle", ["mic on", "mic off"], 0]);
+	await b.speak(3);
+	same("and the countdown doesn't go on", b.is, "idle");
+	await b.push("open");
+	await b.push("start");
+	await b.speak(3);
+	check("after it the film plays, silent", b.recorder.state.phase === "recording" && b.log.slice(-2).join() === "mute,play", b.is);
+	await b.speak(3.1);
+	same("so many seconds", [b.recorder.state.seconds, b.recorder.busy], [3, true]);
+	await b.push("stop");
+	same("a second press ends it", [b.is, b.log.slice(-3)], ["review", ["stop", "mic off", "heard"]]);
+	await b.press("keep");
+	same("it is a file and then a clip", [b.is, b.log.slice(-2)], ["idle", ["upload Voice 1.wav", "sound.take"]]);
+	const { media, name, length, at, scene, person } = b.sent;
+	same("with what the project needs", [media, name, Math.round(length * 10) / 10, at, scene, person, "again" in b.sent], ["v1", "Voice 1", 3, 4, "s", true, false]);
+	same("the file is as long", b.bin[0].blob.size, 44 + 2 * Math.round(length * RATE));
+	same("this browser forgot it", (await b.keep.left("p")).length, 0);
+}
+{
+	const b = bench({ latency: 0.3 });
+	await take(b);
+	await b.press("keep");
+	// The film was heard 0.1 + 0.3 seconds after the start.
+	same("what was heard before the film is cut", Math.round(b.sent.length * 100) / 100, 1.6);
+}
+{
+	const b = bench();
+	await take(b);
+	await b.push("next");
+	same("keep and next: the playhead is at its end, and it records", [b.log.slice(-3), b.place.at, b.is], [["mic on", "mute", "play"], 5.9, "recording listening"]);
+	await b.speak(2);
+	await b.press("stop");
+	await b.push("again");
+	same("once more: the last one is kept, the playhead is where it began", [b.log.slice(-5), b.sent.at], [["sound.take", "seek 5.9", "mic on", "mute", "play"], 5.9]);
+	await b.speak(2);
+	await b.press("stop");
+	await b.press("keep");
+	same("and it is another take of that clip", [b.sent.again, b.sent.at], ["c-v2", 5.9]);
+	await b.press("again", "c-v1");
+	await b.speak(0.5);
+	await take(b);
+	await b.press("keep");
+	same("the same from a clip", b.sent.again, "c-v1");
+}
+{
+	const b = bench();
+	await b.press("open");
+	await b.press("countIn", "0");
+	await b.push("start");
+	await b.speak(1);
+	await b.speak(1.5, 0.0001);
+	await b.speak(1);
+	await b.press("stop");
+	check("it offers to tighten, and doesn't by itself", b.recorder.state.saves > 1 && b.recorder.state.tighten === false, JSON.stringify(b.recorder.state));
+	await b.press("tighten");
+	await b.press("keep");
+	same("tightened, only as nobody changed it", [b.log.at(-1), b.sent.whole, b.sent.at, b.sent.pauses.length > 0], ["sound.tighten", true, 4, true]);
+}
+{
+	const b = bench();
+	await take(b, 2, 0);
+	same("a silent take can't be kept", [b.is, b.recorder.state.retry], ["recovery take-silent", false]);
+	await b.press("retry");
+	await b.press("discard");
+	same("only thrown away", [b.is, b.bin.length, (await b.keep.left("p")).length], ["idle", 0, 0]);
+	await take(b, 0.1);
+	same("a press by mistake is nothing", b.is, "idle");
+}
+{
+	const b = bench({ fails: { upload: 1 } });
+	await take(b);
+	await b.press("keep");
+	same("the server is away", [b.is, b.recorder.state.retry, b.recorder.busy], ["recovery away", true, true]);
+	await b.press("file");
+	check("it can be saved as a file", b.log.at(-1).startsWith("save Voice 1.wav "), b.log.at(-1));
+	await b.speak(5.1);
+	same("and goes there by itself", [b.is, b.log.at(-1), b.bin.length], ["idle", "sound.take", 1]);
+}
+{
+	const b = bench({ fails: { answer: 1, "answer of the take": 1 } });
+	await take(b);
+	await b.press("keep");
+	await b.press("retry");
+	await b.press("retry");
+	same("an answer that got lost makes no second file", [b.is, b.bin.length, b.log.filter((one) => one === "sound.take").length], ["idle", 1, 2]);
+}
+{
+	const b = bench({ refuses: { "sound.take": true } });
+	await take(b);
+	await b.press("keep");
+	same("the project says no", [b.is, b.recorder.state.retry], ["recovery failed", true]);
+	b.refuses = {};
+	await b.press("retry");
+	same("until it doesn't", b.is, "idle");
+}
+for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unplugged"], ["the panel closes", (b) => b.press("close"), "review"], ["the film stops", (b) => b.recorder.stop(), "review"]]) {
+	const b = bench();
+	await b.press("open");
+	await b.press("countIn", "0");
+	await b.push("start");
+	await b.speak(1.5);
+	await end(b);
+	await settle();
+	same(`${why}: what was said is kept`, b.is, told);
+}
+{
+	const b = bench({ told: "busy" });
+	await b.push("open");
+	same("one that is busy leaves the others", [b.is, b.recorder.state.ready, b.recorder.state.devices.length], ["setup busy", false, 2]);
+	b.told = "";
+	await b.push("device", "usb");
+	same("another one", [b.is, b.recorder.state.device], ["setup listening", "usb"]);
+	await b.push("close");
+	same("off again", [b.is, b.log.at(-1)], ["idle", "mic off"]);
+}
+{
+	const b = bench({ fails: { play: 1 } });
+	await take(b);
+	same("a film that doesn't play stops no voice", b.is, "review");
+}
+{
+	// The page dies while somebody speaks: what is left is what the browser kept.
+	const first = bench();
+	await first.press("open");
+	await first.press("countIn", "0");
+	await first.push("start");
+	await first.speak(2);
+	const second = bench({ keep: first.keep });
+	await second.recorder.look();
+	same("a new page finds it", second.is, "recovery before");
+	await second.press("retry");
+	same("and saves it where it was said", [second.is, second.sent.at, Math.round(second.sent.length * 10) / 10], ["idle", 4, 1.9]);
+	const other = bench({ keep: first.keep, place: { project: "q", scene: "s", at: 0 } });
+	await other.recorder.look();
+	same("another project doesn't", other.is, "idle");
+}
+{
+	const b = bench();
+	await take(b);
+	await b.press("keep");
+	await b.press("files");
+	check("all takes in one zip", b.log.at(-1).startsWith("save takes.zip "), b.log.at(-1));
+}
+finish();

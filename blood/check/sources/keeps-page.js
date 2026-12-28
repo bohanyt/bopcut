@@ -57,6 +57,24 @@ report.rounds = ({ text, files, times, own = false, plays = true, stills = true,
 		})(),
 	);
 
+/** The browser alone, without anything of ours: a file asked for as a whole and left after its first megabyte. */
+report.bare = ({ name, times }) =>
+	limited(
+		(async () => {
+			for (let i = 0; i < times; i++) {
+				const stop = new AbortController();
+				const reader = (await fetch(address("media", name), { headers: { Range: "bytes=0-" }, signal: stop.signal })).body.getReader();
+				for (let got = 0; got < 1e6; ) {
+					const { done, value } = await reader.read();
+					if (done) break;
+					got += value.length;
+				}
+				stop.abort();
+				await pause(100);
+			}
+		})(),
+	);
+
 let show = null;
 let film = null;
 /** The largest value each number had. */

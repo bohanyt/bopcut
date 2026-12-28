@@ -127,7 +127,7 @@ test "another cut is opened, what follows is about it, and deleting it opens the
     assert send(mut c, "new", r#"{"name":"Short"}"#).starts_with("ok ")
     let before = project.save(c.project)
     assert send(mut c, "open", r#"{"scene":"Short"}"#) == r#"ok {"scene":"cut1"}"# && c.project.current_scene == "cut1"
-    assert send(mut c, "open", r#"{"scene":"cut1"}"#) == "\"cut1\" is open already."
+    assert send(mut c, "open", r#"{"scene":"cut1"}"#) == r#"{"scene":"cut1"}"#
     assert send(mut c, "open", r#"{"scene":"Long"}"#) == "There is no cut \"Long\". Send one of: s (Main), cut1 (Short)."
     assert send(mut c, "open", "{}") == "\"scene\" is missing. Send the cut to open, one of: s (Main), cut1 (Short)."
     assert send(mut c, "size", r#"{"size":"tall"}"#) == r#"ok {"scene":"cut1","width":1080,"height":1920}"#
@@ -199,7 +199,7 @@ test "it says what there is to make, a line each" {
 
 test "a cut that an agent makes is not opened, and the answer says where the next operations go" {
     let c = talk()
-    let said = send(mut c, "new", r#"{"name":"Short","size":"9:16"}"#)
+    let said = send(mut c, "new", r#"{"name":"Short","size":"9:16","files":[{"id":"rec","width":1920,"height":1080}]}"#)
     assert said == r#"ok {"scene":"cut1","name":"Short","width":1080,"height":1920,"open":"s","note":"Not opened: the next operations still go to \"s\". To work on the new one send {\"do\":\"scenes.open\",\"scene\":\"cut1\"} first."}"#
     assert c.project.current_scene == "s"
     let before = project.save(c.project)

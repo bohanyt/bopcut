@@ -102,7 +102,7 @@ export class Join {
 		if (read.isSpace) {
 			// Who draws the space hands its picture over; it fills the canvas.
 			const source = this.#sources.space?.(read, within) ?? null;
-			f.background = null;
+			f.background = this.#background(read, f);
 			if (!source) {
 				this.left.spaces++;
 				return f;
@@ -111,6 +111,8 @@ export class Join {
 			f.whole.size[0] = read.width;
 			f.whole.size[1] = read.height;
 			f.items.push(f.only);
+			// What works on the whole picture comes after it.
+			for (const item of read.items) if (item.kind === "adjust") f.items.push(this.#item(item));
 			return f;
 		}
 		f.background = this.#background(read, f);

@@ -15,8 +15,12 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "of" => file_of(ask, p)?,
         "rename" => rename_file(ask)?,
         "remove" => remove_file(ask, p)?,
-        "found" => found_again(ask)?,
+        "found" => found_again(ask, p)?,
         "name" => name_for(ask)?,
+        "lost" => list_lost(ask, p),
+        "link" => about_link(ask)?,
+        "plan" => plan(ask)?,
+        "fetch" => fetched(ask)?,
         "words" => set_words(ask)?,
         "said" => said(ask)?,
         _ => .Unknown,
@@ -43,12 +47,62 @@ priv fn list_files(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         if is_gone { lost += 1 }
         lines.push(file_line(f, is_gone, users_of(p, f.id)))
     }
+    let unknown = lost_files(b, p)
+    for x in unknown {
+        lost += 1
+        let f = File { id: x.id.clone(), name: x.name.clone(), path: "", kind: x.kind.clone(), copied: false, duration: x.long, width: .None, height: .None, fps: .None, audio: .None, bytes: .None, words: .None, link: .None, link_from: .None, link_to: .None }
+        lines.push(file_line(f, true, x.users.clone()))
+    }
+    if !unknown.is_empty() { lines.push("The project came without its files. Bring each one back under its id with media.found, and its \"path\" when it is not found by its name.") }
     let v = feature.Values.new()
     v.count("files", b.files.len())
     if lost > 0 { v.count("missing", lost) }
     let text = if lines.is_empty() { "The project has no files yet. Add one with media.add and its \"path\"." } else { std.text.join(lines, "\n") }
-    .Says { values: v.done(), text }
+    let more = to_bring_in(ask)?
+    .Says { values: v.done(), text: if more.is_empty() { text } else { "${text}\n${more}" } }
 }
+
+/// For the server and the editor: the files that clips play and the bin does not know.
+priv fn list_lost(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
+    let parts: Vec<str> = []
+    for x in lost_files(bin_of(ask), p) {
+        let one = feature.Values.new()
+        one.text("id", x.id)
+        one.text("name", x.name)
+        one.text("kind", x.kind)
+        if x.long is .Some(long) { one.number("duration", long) }
+        parts.push(one.done())
+    }
+    let v = feature.Values.new()
+    v.json("lost", "[${std.text.join(parts, ",")}]")
+    feature.says(v)
+}
+
+/// What lies in the opened folders and is not in the project: the server sends it as `"opened"` when the
+/// project has no files yet, or when `"folders":true` asks for it.
+priv fn to_bring_in(ask: std.json.DocNode) -> str fails { feature.Wrong } {
+    let list = ask.get("opened") ?? return ""
+    if !list.is_array() { return "" }
+    let lines: Vec<str> = []
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        let folder = feature.text(n, "folder")? ?? ""
+        let names = feature.texts(n, "files")? ?? []
+        let more = if feature.flag(n, "more")? ?? false { " and more" } else { "" }
+        let all = if names.is_empty() { "nothing new" } else { std.text.join([feature.quoted(name) for name in names], ", ") }
+        lines.push("${folder}: ${all}${more}")
+    }
+    if lines.is_empty() { return "No folder is opened yet: the person opens one in the editor." }
+    "In the folders the person opened, for the \"path\" of media.add:\n${std.text.join(lines, "\n")}"
+}
+
+/// The name of the file a path leads to.
+priv fn last_of(path: str) -> str {
+    let folders = std.text.split(path.replace("\\", "/"), "/")
+    if folders.is_empty() { "" } else { folders[folders.len() - 1].clone() }
+}
+
+priv fn no_length(name: str) -> str { "The length of \"${name}\" is not known. Send \"duration\" in seconds, as \"duration\":62.5." }
 
 /// Puts a file into the bin. The server has looked at the file: `"path"` is where it is, and what it found
 /// out comes along (`"duration"`, `"width"`, `"height"`, `"fps"`, `"audio"`, `"bytes"`). A file that is in
@@ -64,9 +118,7 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
             return feature.says(v)
         }
     }
-    let folders = std.text.split(path.replace("\\", "/"), "/")
-    let on_disk = if folders.is_empty() { "" } else { folders[folders.len() - 1].clone() }
-    let wanted = feature.text(ask, "name")? ?? on_disk
+    let wanted = feature.text(ask, "name")? ?? last_of(path)
     let names: Vec<str> = []
     for f in b.files { names.push(f.name.clone()) }
     let name = free_name(safe_name(wanted), names)
@@ -75,7 +127,7 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
     let duration = feature.number(ask, "duration")?
     if kind != "image" && kind != "model" {
         let long = duration ?? 0.0
-        if !(long > 0.0) { return feature.refuses("The length of \"${name}\" is not known. Send \"duration\" in seconds, as \"duration\":62.5.") }
+        if !(long > 0.0) { return feature.refuses(no_length(name)) }
     }
     let id = ""
     let given = feature.text(ask, "id")?
@@ -99,7 +151,10 @@ priv fn add_file(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong }
     if duration is .Some(long) { v.number("duration", long) }
     if width is .Some(w) { v.number("width", w) }
     if height is .Some(h) { v.number("height", h) }
-    b.files.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words: .None })
+    let link = feature.text(ask, "link")?
+    let link_from = feature.number(ask, "linkFrom")?
+    let link_to = feature.number(ask, "linkTo")?
+    b.files.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words: .None, link, link_from, link_to })
     keeps(b, mut v)
 }
 
@@ -172,10 +227,7 @@ priv fn remove_file(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     let i = place_of(b, id) ?? return feature.refuses(no_file(b, id))
     let users = users_of(p, id)
     if !users.is_empty() {
-        let some: Vec<str> = []
-        for u in users { if some.len() < 8 { some.push(u.clone()) } }
-        let more = if users.len() > 8 { " and ${users.len() - 8} more" } else { "" }
-        return feature.refuses("The file \"${id}\" is played by ${std.text.join(some, ", ")}${more}. Delete those clips first, or leave the file.")
+        return feature.refuses("The file \"${id}\" is played by ${some_of(users)}. Delete those clips first, or leave the file.")
     }
     let v = feature.Values.new()
     v.text("media", id)
@@ -184,11 +236,24 @@ priv fn remove_file(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     keeps(b, mut v)
 }
 
+/// Why a file that is `now` seconds long is not the one the clips play, when one goes on after its end.
+priv fn too_short(p: project.Project, id: str, now: f64) -> Option<str> {
+    let to = played_to(p, id)
+    if to.0 <= now + 0.1 { return .None }
+    .Some("The file there is ${num(now)} s long, and the clip \"${to.1}\" plays it up to ${num(to.0)} s: another recording. Send \"over\":true to take it anyway.")
+}
+
 /// A file that was missing is at `"path"` now. It has to be the same recording: the same kind, and as long
-/// to a tenth of a second. `"over":true` takes another one in its place.
-priv fn found_again(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
+/// to a tenth of a second, and no clip may go on after its end. `"over":true` takes another one in its place.
+/// A file that clips play and the bin does not know comes into it here, under the id the clips have for it.
+priv fn found_again(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let b = bin_of(ask)
     let id = feature.text(ask, "media")? ?? return feature.refuses(NO_FILE)
+    if place_of(b, id).is_none() {
+        let unknown = lost_files(b, p)
+        let at = unknown.find_index({ x => x.id == id }) ?? return feature.refuses(no_file(b, id))
+        return came_back(ask, p, move b, unknown[at])?
+    }
     let i = place_of(b, id) ?? return feature.refuses(no_file(b, id))
     let path = feature.text(ask, "path")? ?? return feature.refuses("\"path\" is missing: where the file is now, as \"path\":\"D:/footage/take 1.mp4\".")
     let over = feature.flag(ask, "over")? ?? false
@@ -201,6 +266,9 @@ priv fn found_again(ask: std.json.DocNode) -> feature.Reply fails { feature.Wron
         if b.files[i].duration is .Some(before) {
             let now = duration ?? return feature.refuses("The length of the file there is not known, and \"${name}\" was ${num(before)} s. Send \"duration\" in seconds, or \"over\":true to take it as it is.")
             if std.f64.abs(now - before) > 0.1 { return feature.refuses("The file there is ${num(now)} s long, and \"${name}\" was ${num(before)} s: another recording. Send \"over\":true to take it anyway.") }
+        }
+        if duration is .Some(now) && (kind == "video" || kind == "audio") {
+            if too_short(p, id, now) is .Some(why) { return feature.refuses(why) }
         }
     }
     b.files[i].path = path.clone()
@@ -220,6 +288,41 @@ priv fn found_again(ask: std.json.DocNode) -> feature.Reply fails { feature.Wron
     let v = feature.Values.new()
     v.text("media", id)
     v.text("name", name)
+    keeps(b, mut v)
+}
+
+/// The clips say what they need: a video for a video, a picture or a 3D model for a picture, a file with
+/// sound for a sound, and as long as the first of them says.
+priv fn came_back(ask: std.json.DocNode, p: project.Project, move b: Bin, x: Lost) -> feature.Reply fails { feature.Wrong } {
+    let path = feature.text(ask, "path")? ?? return feature.refuses("\"path\" is missing: no file was found by the name \"${x.name}\". Send where it is, as \"path\":\"D:/footage/take 1.mp4\".")
+    let names: Vec<str> = []
+    for f in b.files { names.push(f.name.clone()) }
+    let name = free_name(safe_name(last_of(path)), names)
+    let kind = feature.text(ask, "kind")? ?? kind_by_name(name)
+    let over = feature.flag(ask, "over")? ?? false
+    let fits = kind == x.kind || (kind == "model" && x.kind == "image") || (kind == "video" && x.kind == "audio")
+    if !fits { return feature.refuses("The file there is ${kind}, and the clips that play \"${x.id}\" need ${x.kind}. Send another \"path\".") }
+    let duration = feature.number(ask, "duration")?
+    if kind != "image" && kind != "model" {
+        let now = duration ?? 0.0
+        if !(now > 0.0) { return feature.refuses(no_length(name)) }
+        if x.long is .Some(before) {
+            if !over && std.f64.abs(now - before) > 0.1 { return feature.refuses("The file there is ${num(now)} s long, and the one the clips play was ${num(before)} s: another recording. Send \"over\":true to take it anyway.") }
+        }
+        if !over {
+            if too_short(p, x.id, now) is .Some(why) { return feature.refuses(why) }
+        }
+    }
+    let copied = feature.flag(ask, "copied")? ?? false
+    let width = feature.number(ask, "width")?
+    let height = feature.number(ask, "height")?
+    let fps = feature.number(ask, "fps")?
+    let audio = feature.number(ask, "audio")?
+    let bytes = feature.number(ask, "bytes")?
+    let v = feature.Values.new()
+    v.text("media", x.id)
+    v.text("name", name)
+    b.files.push(File { id: x.id.clone(), name, path, kind, copied, duration, width, height, fps, audio, bytes, words: .None, link: .None, link_from: .None, link_to: .None })
     keeps(b, mut v)
 }
 

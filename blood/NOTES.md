@@ -398,6 +398,8 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `link.js` | `directLink`: a link for code in the server itself. The writer's side that a page loads too is in `web/host/`: `frames.js` (the events as bytes), `link.js` (`httpLink`), `seat.js` (`Seat`, which stays connected and sends steps on); `server/` has their names still |
 | `http.js` | `handler(rooms)` for a server that has its own way of taking requests, and `serve` for a tool or a check |
 | `media-http.js` | `mediaHandler(agents)`: the files of a project's bin for the pages, whole or in parts, and the files a page sends |
+| `links.js`, `live.js`, `public.js` | Files from links: `Links` runs the program that fetches, `live.js` takes the last minutes of a stream, `public.js` keeps every address inside this network out |
+| `bundle.js`, `projects-http.js` | A project as one file, and what takes space. `projectsHandler(agents)`: the same for the pages |
 | `versions.js`, `versions-http.js` | `Versions`: the earlier versions in a project's folder. `versionsHandler(agents)`: the same for the pages. When one is kept: `agents.js`; which stay: `review` |
 | `model-file.js` | `modelOf(path)`: the parts, animations and height of a .glb, without a 3D library |
 | `given-http.js` | `givenHandler(agents)`: what a message of a page's own seat needs from outside |
@@ -411,7 +413,7 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `GET /media/PROJECT/ID` | the bytes: 200, or 206 with `Range: bytes=0-65535`, `bytes=65536-` or `bytes=-1024`; `ETag`, `Accept-Ranges`, `Content-Range`, `Content-Length` |
 | `HEAD /media/PROJECT/ID` | the same without the bytes: the length and the `ETag` |
 | `PUT /media/PROJECT?name=take%201.mp4` | the body is the file. It is written into the project's own folder as it comes and goes into the bin: `{"ok":true,"media","name","kind","duration","width","height"}`. `duration`, `width` and `height` beside `name` are used only where the server can't read the file itself |
-| `POST /media/PROJECT` | a message of `media`: `{"do":"add","path":PATH,"copy":true}`, `found`, `rename`, `remove`, `list`, `words`, `said` (`media/README.md`). `{"do":"still","media":ID,"second":6.5}` takes the picture a video shows at that second of the file into the bin and answers as `add`: for a freeze frame |
+| `POST /media/PROJECT` | a message of `media`: `{"do":"add","path":PATH,"copy":true}`, `found`, `rename`, `remove`, `list`, `words`, `said` (`media/README.md`). `{"do":"still","media":ID,"second":6.5}` takes the picture a video shows at that second of the file into the bin and answers as `add`: for a freeze frame. `{"do":"link","url"}` says what a link is, `{"do":"fetch","url","start","end"}` brings it in: 202 with `{"ok":true,"fetching":{"part","left","bytes"}}` while it comes, and the page sends the same again |
 | `GET /versions/PROJECT` | the earlier versions, the newest first: `{"ok":true,"versions":[{"id","at","kind","label","seconds","clips","draft":{"at","changes"}}]}`. `kind`: `draft` (before an agent's edits), `export`, `saved`, `restore` (before another came back) |
 | `GET /versions/PROJECT/ID` | the text of one, for `review.restore` and `review.compare`: a page sends it after the first line of the message at its own seat, so that undo takes it back |
 | `POST /versions/PROJECT` | `{"kind":"saved","label":"Before the music"}` keeps the project as the server has it now (wait for `seat.settled()` first): `{"ok":true,"version","made"}`. `made` is false when the newest one is the same. Also `export`, after an export, and `restore`, before the page brings one back |
@@ -420,11 +422,23 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `GET /folders?in=PATH` | what lies in an opened folder or below it: `{"ok":true,"path","entries":[{"name","path","kind","bytes"}],"more"}`, folders first. `kind` is `folder`, `video`, `audio`, `image` or `model` (.glb); other files are left out |
 | `POST /folders` | `{"choose":true}` shows this computer's own window to choose a folder, since a browser never tells a page a path; the answer comes when the person chose, with `opened` (`null`: they closed the window). `{"open":PATH}`, `{"close":PATH}` |
 
+| `GET /projects` | what takes space, the largest first: `{"ok":true,"projects":[{"id","bytes","media","versions","loose"}],"fetching"}`. `media` are the copies in the project's folder, `loose` those of them the bin does not have any more, `fetching` what lies there of links |
+| `POST /projects/PROJECT` | `{"clear":true}` takes the loose copies away: `{"ok":true,"bytes"}`. One of the last ten minutes stays |
+| `DELETE /projects/PROJECT` | deletes the project and all of its folder, for good; the page asks the person first. Files in opened folders stay. Who has it open hears `gone`. It needs an `Origin`, as opening a folder does. 409 when another server has it open, 503 when a file of it is in use; nothing is gone then |
+| `GET /projects/PROJECT/file` | the project as one file to download, `?media=0` without its videos, pictures and sounds |
+| `PUT /projects/file` | opens such a file, the body as it is: `{"ok":true,"id","name","media","missing"}`, `media` counted and `missing` by name. A project of that id is not replaced: 409, `taken` |
+
 When the bin changes, by a page or an agent, all who listen to the project get `{"e":"files"}` on the stream of the steps. A seat tells it as `{"kind":"files"}`, and once more after a lost connection. The page then asks for the list again. `{"e":"versions"}` says the same of the earlier versions.
 
 A reader of parts sends the `ETag` of its first answer as `If-Match` with each part: when the file changed in between it gets 412 and no bytes, and begins again. `If-Range` gives the whole file then (200), and `If-None-Match` answers 304 when nothing changed. A part past the end is 416, with the length in `Content-Range: bytes */N`. Several parts in one request get the whole file. Refusals are `{"ok":false,"kind","why"}`, with `kind` `gone` (no such file in the bin), `missing`, `closed` (outside the opened folders), `changed`, `call`, `full` (the disk), `trouble`, `again` (a window to choose a folder is open) or `none` (this computer has no such window).
 
 The path is the bin's, never the caller's, and it is followed to where it really is and compared with the opened folders at every request. Only this server's own pages on this computer are answered. Opening a folder also needs the `Origin` a browser puts on a request: it lets everything in that folder be brought in, so no agent's call leads there.
+
+### A project as one file
+
+A `.bopcut` file of this server is a tar archive, so any archive program reads it: `project/project.json`, `project/kept/`, `project/words/`, `project/media/`, and `bopcut-project.json` last, which lists all of them with their lengths and sums. Paths of the computer it was made on are not in it, nor the earlier versions: who gets it sees the project as it is now. A file that was missing, or was left out, has its name in the bin and is found again with `media.found`.
+
+Opening one trusts nothing. Only the places above count, each once and listed, with the length and the sum the list says; names become names of this computer (`media.name`), only videos, pictures, sounds and 3D models are taken, and the text has to open in the module. Until then it lies in `.opened-…` beside the projects, and a rename makes a project of it. What another edition of the editor saves as `.bopcut` is another format and is refused as such.
 
 ### A project's folder
 
@@ -541,7 +555,7 @@ Wanted from `core`, `web/host` and `server` (used as they are, with these ways a
 - **A step that is too large** (over 64 MB) is answered with the reason, status 413, and the rest of what was sent is read and thrown away, not kept. Before, the connection was cut and the sender saw no reason.
 - **A listener that does not read** is let go when 16 MB wait for it and nothing left for 15 s; it comes back like after any lost connection. In the check a listener was let go after 22 to 24 steps of 200 KB, listened again and loaded the text once.
 - **Reading frames of a stream** keeps the pieces and joins them once. A 16 MB project in 64 KB pieces took 896 to 1,002 ms before and 9 to 16 ms now.
-- **A file that was put right** when it opened is stored at once, before the first step. The text on the disk is then the one every stored step was made on, also for a later version that puts such a file right in another way.
+- **A file that was put right** when it opened stays on the disk as it was until somebody edits: looking at a project changes nothing in it. The text that was put right goes to the disk just before the first step does. So the text there is always the one every stored step was made on, also for a later version that puts such a file right in another way. A file that is damaged is the one exception: it is kept aside and the newest version that opens takes its place at once.
 - **`close()` of the host** answers `busy` while the module starts again, and changes nothing then.
 
 ### The main track in the log

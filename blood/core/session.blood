@@ -379,13 +379,17 @@ priv fn Session.message_to(mut s: Session, mut c: project.Client, ask: Ask, pref
 priv fn whole_step(p: project.Project, move edits: Vec<project.Edit>) -> Vec<project.Edit> {
     let out = p.with_audio_tracks(move edits)
     let inside: Vec<str> = []
+    // Whether a scene is shown takes a look at every clip: once for each scene, and not for each edit.
+    let met: Vec<str> = []
     for e in out {
         let scene: str = match e {
             .In { scene, .. } => scene.clone(),
             .ReplaceScene { id, .. } => id.clone(),
             _ => continue,
         }
-        if !inside.contains(scene) && !p.shown_by(scene).is_empty() { inside.push(move scene) }
+        if met.contains(scene) { continue }
+        met.push(scene.clone())
+        if !p.shown_by(scene).is_empty() { inside.push(move scene) }
     }
     if inside.is_empty() { return out }
     let after = p.clone()

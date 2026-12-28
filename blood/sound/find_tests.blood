@@ -1,0 +1,147 @@
+/// Finding sounds by name: what fits, which licences are good enough, what goes on the timeline, and whom to name.
+namespace sound
+
+/// What the server answers for a search, as in `README.md`.
+priv const FOUND: str = r#""found":{"results":[
+{"source":"myinstants","ref":"vine-boom-392","name":"VINE BOOM SOUND","preview":"https://sounds.example/392.mp3"},
+{"source":"myinstants","ref":"thud","name":"Thud"},
+{"source":"library","ref":"meme/boom vine.mp3","name":"boom_vine","tags":["meme"],"seconds":1.25},
+{"source":"library","ref":"vine/big-boom.wav","name":"big-boom","tags":["vine"],"seconds":2},
+{"source":"library","ref":"rain.wav","name":"rain","seconds":60},
+{"source":"openverse","ref":"o1","name":"The Vine Boom","by":"Ana","seconds":3,"page":"https://sounds.example/o1","licence":"CC BY-SA 4.0","licenceUrl":"https://creativecommons.org/licenses/by-sa/4.0/"},
+{"source":"openverse","ref":"o2","name":"Vine boom","by":"Budi","licence":"by-nc","licenceUrl":"https://creativecommons.org/licenses/by-nc/4.0/"},
+{"source":"openverse","ref":"o3","name":"Vine boom"},
+{"source":"elsewhere","ref":"x","name":"Vine boom"}],
+"errors":[{"source":"openverse","why":"slow"}]}"#
+
+priv fn looked(p: project.Project, more: str) -> str {
+    let end = "}"
+    let c = project.Client.alone(p.clone())
+    send(mut c, "find", "{\"query\":\"Vine  boom!\",$more${FOUND.replace("\n", "")}$end")
+}
+
+test "a search has what fits best first, and nothing a video may not use" {
+    let c = talk()
+    let said = looked(c.project, "")
+    assert said.starts_with(r#"{"found":5,"notAllowed":2,"noAnswer":["openverse"]}"#)
+    let lines = std.text.split(said, "\n")
+    assert lines.len() == 6
+    // The words side by side, in any letters; then in the name; then with the folder; last what the site found by itself.
+    assert lines[1] == r#""VINE BOOM SOUND" {"source":"myinstants","ref":"vine-boom-392"}"#
+    assert lines[2] == r#""The Vine Boom" 3 s, CC BY-SA 4.0: needs a credit {"source":"openverse","ref":"o1"}"#
+    assert lines[3].starts_with("\"boom_vine\" 1.25 s ") && lines[4].starts_with("\"big-boom\" 2 s ") && lines[5].starts_with("\"Thud\" ")
+}
+
+test "what a search needs" {
+    let c = talk()
+    assert send(mut c, "find", r#"{"query":" - "}"#).starts_with("\"query\" is missing")
+    assert send(mut c, "find", r#"{"query":"boom","kind":"song"}"#).starts_with("\"kind\" is")
+    assert send(mut c, "find", r#"{"query":"boom","sources":["online"]}"#) == "There is no source \"online\" for this. Send some of: library, myinstants, openverse, or leave \"sources\" out."
+    assert send(mut c, "find", r#"{"query":"boom"}"#).starts_with("This program can't look for sounds.")
+    assert send(mut c, "find", r#"{"query":"boom","found":{"results":[],"errors":[]}}"#) == r#"{"found":0,"note":"Nothing by this name. Try other words, or fewer."}"#
+    // Songs come from other places.
+    assert send(mut c, "find", r#"{"query":"nocturne","kind":"music","found":{"results":[{"source":"online","ref":"abc","name":"Nocturne op. 9","seconds":270}]}}"#).ends_with(r#""Nocturne op. 9" 270 s {"source":"online","ref":"abc"}"#)
+}
+
+test "licences are known however they are written" {
+    for (given, kept, may) in [("CC BY 4.0", "by", true), ("cc-by-sa", "by-sa", true), ("BY_SA", "by-sa", true), ("CC0 1.0", "cc0", true), ("Public Domain Mark", "pdm", true), ("by-nd", "by-nd", false), ("CC BY-NC-SA 4.0", "by-nc-sa", false), ("sampling+", "sampling+", false)] {
+        assert licence_named(given) == kept && may_use(licence_named(given)) == may
+    }
+    assert licence_title("by", "https://creativecommons.org/licenses/by/3.0/") == "CC BY 3.0" && licence_title("cc0", "") == "CC0" && licence_title("pdm", "") == "public domain"
+}
+
+test "a found sound goes on the timeline, and says whom to name" {
+    let c = talk()
+    let before = project.save(c.project)
+    let said = send(mut c, "use", r#"{"source":"openverse","ref":"o1","at":2,"volume":-8,"fetched":{"id":"m9","name":"The Vine Boom","length":3,"credit":{"licence":"by-sa","licenceUrl":"https://creativecommons.org/licenses/by-sa/4.0/","by":"Ana","title":"The Vine Boom","page":"https://sounds.example/o1"}}}"#)
+    assert said.starts_with("ok ") && said.contains(r#""length":3,"credit":"\"The Vine Boom\" by Ana, https://sounds.example/o1, CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/","note":"Share alike"#)
+    let place = c.project.scenes[0].clips_where({ x => x.media() == .Some("m9") })
+    assert place.len() == 1
+    let new = c.project.scenes[0].clip_at(place[0]) ?? return
+    assert new.start == at(2.0) && new.duration == at(3.0) && new.name == "The Vine Boom" && new.params.number("volume") == .Some(-8.0)
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    // A song for the first ten seconds only.
+    assert send(mut c, "use", r#"{"source":"online","ref":"abc","kind":"music","at":0,"seconds":10,"fetched":{"id":"m8","name":"Song","length":200.5}}"#).contains(r#""length":10}"#)
+    let song = c.project.scenes[0].clips_where({ x => x.media() == .Some("m8") })
+    let cut = c.project.scenes[0].clip_at(song[0]) ?? return
+    assert cut.duration == at(10.0) && cut.trim_end == at(190.5) && cut.source_duration == .Some(at(200.5))
+}
+
+test "the licence is looked at again when a sound is used" {
+    let c = talk()
+    let asked = "{\"source\":\"openverse\",\"ref\":\"o2\",\"at\":0,\"fetched\":{\"id\":\"m9\",\"name\":\"x\",\"length\":3"
+    assert send(mut c, "use", std.text.join([asked.clone(), r#","credit":{"licence":"by-nc"}}}"#], "")) == "The licence of this sound (by-nc) does not allow it in a video that is edited or earns money. Choose another one."
+    assert send(mut c, "use", std.text.join([asked.clone(), "}}"], "")).starts_with("The licence of this sound is not known.")
+    assert send(mut c, "use", r#"{"source":"library","ref":"a.wav","at":0}"#).starts_with("This program can't fetch sounds.")
+    assert send(mut c, "use", r#"{"source":"library","ref":"a.wav","fetched":{"id":"m","length":1}}"#).starts_with("\"at\" is missing")
+    assert send(mut c, "use", r#"{"at":0}"#).starts_with("Send \"source\" and \"ref\"")
+    assert send(mut c, "use", r#"{"source":"library","ref":"a.wav","at":0,"fetched":{"id":"m","length":0}}"#).starts_with("The file of this sound could not be read.")
+}
+
+/// The files of the project, some with a maker to name.
+priv const FILES: str = r#""media":[{"id":"tune","name":"tune","credit":{"licence":"by","licenceUrl":"https://creativecommons.org/licenses/by/4.0/","by":"Cici","title":"Tune"}},{"id":"rec","credit":{"licence":"by-sa","title":"Rain"}},{"id":"free","credit":{"licence":"cc0","title":"Free"}}]}"#
+
+test "the credits are those of what is heard, each once, in the order it plays" {
+    let c = talk()
+    let all = "{$FILES"
+    let end = "}"
+    let line = "\"Tune\" by Cici, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/"
+    c.project.scenes[0].tracks.main.clips[0].start = at(0.5)
+    assert send(mut c, "credits", all) == "{\"credits\":2,\"note\":\"Share alike: the video has to be shared under the same licence. Tell the person.\"$end\n$line\n\"Rain\", CC BY-SA"
+    // Muted, nobody hears it.
+    for i in 0..2 { c.project.scenes[0].tracks.main.clips[i].params.set("muted", .Flag(true)) }
+    assert send(mut c, "credits", all) == "{\"credits\":1$end\n$line"
+    c.project.scenes[0].tracks.audio[0].muted = true
+    assert send(mut c, "credits", all) == "{\"credits\":0}" && send(mut c, "credits", "{}") == "{\"credits\":0}"
+}
+
+test "credits come from inside a compound clip too, when that part of it plays" {
+    let c = talk()
+    let inside = project.Scene { id: "in", kind: .Some("compound"), tracks: project.Tracks {
+        main: project.Track { id: "in-main", kind: .Video }
+        audio: [project.Track { id: "in-music", kind: .Audio, clips: [clip_from("deep", .Sound("tune"), 5.0, 5.0)] }]
+    } }
+    c.project.scenes.push(move inside)
+    c.project.scenes[0].tracks.audio[0].clips = []
+    let outer = project.Clip { id: "box", content: .Compound { scene: "in", angle: .None }, start: at(20.0), duration: at(4.0), source_duration: .Some(at(10.0)), trim_end: at(6.0) }
+    c.project.scenes[0].tracks.main.clips.push(outer)
+    let all = "{$FILES"
+    // Its first four seconds are silent.
+    assert !send(mut c, "credits", all).contains("Tune")
+    c.project.scenes[0].tracks.main.clips[2].trim_start = at(4.0)
+    assert send(mut c, "credits", all).contains("\"Tune\" by Cici")
+}
+
+test "the tab looks for a sound, shows what was found, and puts it at the playhead" {
+    let c = talk()
+    let looks = wrote_there(mut c, "", "find:effect", 3.0, "vine boom")
+    assert looks == "same"
+    let doc = std.json.Doc.parse(there("", "find:effect", 3.0)) catch { _bad => return }
+    let .Says { values, .. } = call("typed", doc.root(), " vine boom ", c.project) else { return }
+    assert values == r#"{"finding":{"kind":"effect","query":"vine boom","waiting":true},"needs":[],"clips":[],"send":{"do":"sound.find","kind":"effect","query":"vine boom","person":true}}"#
+    let .Says { values: closed, .. } = call("typed", doc.root(), "", c.project) else { return }
+    assert closed == r#"{"finding":{}}"#
+    assert wrote_there(mut c, "", "find:music", 3.0, "?!") == "Type a word or two of its name."
+    let waits = r#"{"place":"bin","clips":[],"at":0,"finding":{"kind":"effect","query":"vine boom","waiting":true}}"#
+    assert shown(c, waits) == "|field find:effect=vine boom|field find:music=|text found:told=quiet|text own=title|tile file:tune=1:00|"
+    // What a person's search answers is what the page sends back.
+    let said = looked(c.project, "\"person\":true,")
+    assert said.starts_with(r#"{"finding":{"kind":"effect","query":"Vine  boom!","results":[{"source":"myinstants","ref":"vine-boom-392","name":"VINE BOOM SOUND","preview":"https://sounds.example/392.mp3"}"#) && said.contains(r#""silent":["openverse"]"#)
+    let kept = said[1..said.len() - 1].clone()
+    let end = "}"
+    let bin = shown(c, "{\"place\":\"bin\",\"clips\":[],\"at\":0,$kept$end")
+    assert bin.contains("|tile found:myinstants:vine-boom-392=|tile found:openverse:o1=0:03|tile found:library:meme/boom vine.mp3=0:01|") && bin.contains("|text found:silent=quiet|button found:close=|text own=title|")
+    let press = send(mut c, "press", "{\"key\":\"found:openverse:o1\",\"clips\":[],\"at\":360000,$kept$end")
+    assert press == r#"{"needs":[],"clips":[],"send":{"do":"sound.use","scene":"s","source":"openverse","ref":"o1","kind":"effect","at":3,"person":true}}"#
+    assert send(mut c, "drop", "{\"key\":\"found:openverse:o1\",\"track\":\"music\",\"at\":120000,$kept$end").contains(r#""at":1,"track":"music","person":true"#)
+    assert send(mut c, "press", "{\"key\":\"found:close\",$kept$end") == r#"{"finding":{}}"#
+}
+
+test "the credits stand at the end of the tab, to copy" {
+    let c = talk()
+    let bin = "{\"place\":\"bin\",\"key\":\"credits:copy\",\"clips\":[],\"at\":0,$FILES"
+    assert shown(c, bin).ends_with("|text credits=title|text credit:0=|text credit:1=|text credits:alike=quiet|button credits:copy=|")
+    assert send(mut c, "press", bin).starts_with(r#"{"copy":"\"#) && send(mut c, "press", bin).contains("by Cici, CC BY 4.0")
+    assert !shown(c, r#"{"place":"bin","clips":[],"at":0}"#).contains("credit")
+}

@@ -13,11 +13,12 @@ priv fn kinds(ask: std.json.DocNode) -> feature.Reply fails { animation.Stop } {
     }
     if of.is_empty() || of == "light" {
         lines.push("light preset: ${std.text.join(["${x.name} (${x.about})" for x in presets()], ", ")}")
-        lines.push("light: ${LIGHT_KINDS}")
+        lines.push("light: ${LIGHT_KINDS}, or \"photo\" with a picture taken all around")
     }
     if of.is_empty() || of == "camera" {
         lines.push("shot: ${SHOTS}")
-        lines.push("camera move: ${MOVES}")
+        lines.push("camera move: ${MOVES}; for one shot also jolt")
+        lines.push("held: ${HANDS}")
         lines.push("lens: natural, wide, long")
     }
     if of == "style" { lines.push("style: ${std.text.join(["${x.name}${said(x.key)}" for x in style_names()], ", ")}") }
@@ -166,9 +167,19 @@ priv fn names_of(c: project.Clip) -> Vec<Short> {
     if is_graphic(c, CAMERA) {
         let out = camera_names(false)
         out.push(Short { name: "lens", key: "cameraFov" })
+        out.push(Short { name: "held", key: "held.like" })
         return out
     }
-    if is_graphic(c, LIGHT) { return light_names() }
+    if is_graphic(c, LIGHT) {
+        let out = light_names()
+        out.push(Short { name: "photo", key: "mediaId" })
+        return out
+    }
+    if is_graphic(c, GROUND) {
+        let out = place_names(c)
+        out.append_move([Short { name: "wet", key: "groundWet" }, Short { name: "puddles", key: "groundPuddles" }, Short { name: "puddleSize", key: "groundPuddleSize" }, Short { name: "wetMap", key: "mediaId" }])
+        return out
+    }
     let out = place_names(c)
     if is_model(c) {
         out.append_move(style_names())

@@ -1,0 +1,245 @@
+/// The shots `hand` and `inside`: near one hand and along with it, and out of a thing. Where a hand or a part of a thing
+/// is, the engine says: a shot that needs it answers with "needs" and takes the places as "points".
+namespace model
+
+/// A part whose place is needed: "ann.HandR".
+priv struct Part { clip: str, part: str }
+
+priv fn Part.name(x: Part) -> str { "${x.clip}.${x.part}" }
+
+/// Where a part is at a moment, in seconds of the scene.
+@derive(Copy)
+priv struct Dot { t: f64, at: Point }
+
+/// The way of a hand that the camera goes along with, in seconds of the scene.
+priv struct Near { view: View, way: Vec<Dot> }
+
+priv const POINTS_FORM: str = "\"points\" is where the engine finds a part, as {\"ann.HandR\":[[1,-200,150,30],[1.1,-190,140,30]]}: the second of the scene and the place in pixels. Leave it out."
+
+/// The places the message brings along for a part, in the order of time.
+priv fn dots_of(ask: std.json.DocNode, x: Part) -> Vec<Dot> fails { animation.Stop } {
+    let out: Vec<Dot> = []
+    let all = ask.get("points") ?? return out
+    if !all.is_object() { fail animation.stop(POINTS_FORM) }
+    let rows = all.get(x.name()) ?? fail animation.stop("\"points\" has nothing about \"${x.name()}\". ${POINTS_FORM}")
+    if !rows.is_array() || rows.len() == 0 { fail animation.stop(POINTS_FORM) }
+    for i in 0..std.num.min(rows.len(), 20000) {
+        let row = rows.at(i) ?? continue
+        if !row.is_array() || row.len() != 4 { fail animation.stop(POINTS_FORM) }
+        let n: Vec<f64> = []
+        for k in 0..4 { if row.at(k) is .Some(x) { n.push(x.as_f64() ?? fail animation.stop(POINTS_FORM)) } }
+        if n.len() != 4 || n[0] < 0.0 || n.any({ x => !(x.abs() <= 1000000.0) }) { fail animation.stop(POINTS_FORM) }
+        out.push(Dot { t: n[0], at: Point { x: n[1], y: n[2], z: n[3] } })
+    }
+    out.sort_by_key { x => tempo.Time.seconds(x.t).ticks }
+    out
+}
+
+/// Where it is at `t`: between two moments on the line between them.
+priv fn dot_at(all: Vec<Dot>, t: f64) -> Point {
+    let last = all[0]
+    for x in all {
+        if x.t >= t {
+            if x.t - last.t < 0.000001 { return if x.t > t { last.at } else { x.at } }
+            let part = std.f64.clamp((t - last.t) / (x.t - last.t), 0.0, 1.0)
+            return part_way(last.at, x.at, part)
+        }
+        last = Dot { t: x.t, at: x.at }
+    }
+    last.at
+}
+
+priv fn part_way(a: Point, b: Point, part: f64) -> Point { Point { x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part, z: a.z + (b.z - a.z) * part } }
+
+priv fn reach_of(a: Point, b: Point) -> f64 { std.f64.sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)) }
+
+/// Who or what a name in "on" means: a clip, or a part of one as "Car.Window".
+priv fn part_or_clip(p: project.Project, s: project.Scene, name: str) -> Part fails { animation.Stop } {
+    if named_in(s, name) is .Some(id) { return Part { clip: id, part: "" } }
+    let words = std.text.split(name, ".")
+    if words.len() == 2 {
+        if named_in(s, words[0]) is .Some(id) {
+            let c = s.clip(id) ?? fail animation.stop(clips_line(p))
+            return Part { clip: id.clone(), part: part_name(c, words[1])? }
+        }
+    }
+    fail animation.stop("There is no clip \"${name}\" in this scene to show. ${clips_line(p)}")
+}
+
+/// What "on" names, each at `time`. Without it nobody.
+priv fn named_on(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> Vec<Part> fails { animation.Stop } {
+    let names = feature.texts(ask, "on") catch { wrong => fail animation.stop(wrong.why) }
+    let out: Vec<Part> = []
+    for name in names ?? [] { out.push(part_or_clip(p, s, name)?) }
+    out
+}
+
+/// The characters, or else the other models, that are there at `time`.
+priv fn there_at(p: project.Project, s: project.Scene, time: tempo.Time, people: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    for at in s.clips_where({ c => is_model(c) && !c.hidden && c.is_at(time) }) { if s.clip_at(at) is .Some(c) { if body_of(p, s, c, time).person == people { out.push(c.id.clone()) } } }
+    out
+}
+
+/// The answer that asks where the parts are while the shot lasts. Nothing has changed yet.
+priv fn asks_points(s: project.Scene, parts: Vec<Part>, from: tempo.Time, until: tempo.Time) -> feature.Reply {
+    let v = feature.Values.new()
+    v.json("needs", "[\"points\"]")
+    v.text("scene", s.id)
+    v.json("of", "[${std.text.join([feature.quoted(x.name()) for x in parts], ",")}]")
+    v.number("from", from.to_seconds())
+    v.number("until", until.to_seconds())
+    feature.says(v)
+}
+
+/// The parts the engine has to find for this shot. None for a shot that goes by the clips alone.
+priv fn parts_of(ask: std.json.DocNode, p: project.Project, s: project.Scene, shot: str, time: tempo.Time) -> Vec<Part> fails { animation.Stop } {
+    let out: Vec<Part> = []
+    let on = named_on(ask, p, s)?
+    if shot == "inside" {
+        if !on.is_empty() && !on[0].part.is_empty() { out.push(on[0].clone()) }
+        return out
+    }
+    let side = animation.field_text(ask, "hand")? ?? "right"
+    if side != "right" && side != "left" { fail animation.stop("\"hand\" is right or left: the character's own hand.") }
+    if on.is_empty() { for id in there_at(p, s, time, true) { on.push(Part { clip: id.clone(), part: "" }) } }
+    if on.is_empty() || on.len() > 2 || (on.len() == 2 && !feature.has(ask, "on")) { fail animation.stop("Send \"on\" with whose hand the shot \"hand\" shows, or with two when one hands the other something. ${clips_line(p)}") }
+    for x in on {
+        let c = s.clip(x.clip) ?? continue
+        if !body_of(p, s, c, time).person { fail animation.stop("\"${called(c)}\" is no character with hands. For a thing send \"shot\":\"detail\".") }
+        out.push(Part { clip: x.clip.clone(), part: if x.part.is_empty() { hand_of(c, side) } else { x.part.clone() } })
+    }
+    out
+}
+
+/// The part that is the hand, or the end of the arm of a character without hands.
+priv fn hand_of(c: project.Clip, side: str) -> str {
+    let end = if side == "left" { "L" } else { "R" }
+    if file_of(c) is .Some(f) { for name in ["Hand", "Forearm", "Arm"] { if f.parts.contains("${name}${end}") { return "${name}${end}" } } }
+    "Hand${end}"
+}
+
+/// Near a hand and what it holds, or between two hands when there are two. The camera goes along, and stays where the
+/// hand was when it goes down.
+priv fn near_hand(p: project.Project, s: project.Scene, parts: Vec<Part>, dots: Vec<Vec<Dot>>, time: tempo.Time, lens: f64, side: f64, ground: f64, angle: str) -> Near fails { animation.Stop } {
+    let frame = frame_of(p, s)
+    let c = s.clip(parts[0].clip) ?? fail animation.stop(clips_line(p))
+    let b = body_of(p, s, c, time)
+    let own = std.f64.max(b.bottom - b.top, 1.0)
+    let way: Vec<Dot> = []
+    let wide = own * 0.3
+    let orbit = nearest_turn(side, b.turn + if parts[0].part.ends_with("L") { 25.0 } else { -25.0 })
+    if parts.len() == 2 {
+        let gap = 0.0
+        for x in dots[0] {
+            let other = dot_at(dots[1], x.t)
+            gap = std.f64.max(gap, reach_of(x.at, other))
+            way.push(Dot { t: x.t, at: part_way(x.at, other, 0.5) })
+        }
+        wide = std.f64.max(wide, std.f64.min(gap, own * 0.9) + own * 0.12)
+        if s.clip(parts[1].clip) is .Some(d) {
+            let o = body_of(p, s, d, time)
+            orbit = nearer(side, turn_to(Point { x: b.x, y: 0.0, z: b.z }, Point { x: o.x, y: 0.0, z: o.z }))
+        }
+    } else {
+        // A hand below the hip is at rest.
+        let hip = b.bottom - own * 0.45
+        let up = dots[0].find_index({ x => x.at.y < hip })
+        let last = if up is .Some(i) { dots[0][i].at } else { dots[0][0].at }
+        for x in dots[0] {
+            if up.is_none() || x.at.y < hip { last = x.at }
+            way.push(Dot { t: x.t, at: last })
+        }
+    }
+    let first = dot_at(way, time.to_seconds())
+    let v = View { x: first.x, y: first.y, z: first.z, orbit, up: 14.0, distance: away_for(frame, lens, wide, wide, 0.72, 0.8), lens }
+    Near { view: over_ground(v, frame, ground, angle), way }
+}
+
+/// Moves what the camera looks at along the way, from `from` of the clip on. A place that hardly changes gets no key.
+priv fn go_along(mut c: project.Clip, way: Vec<Dot>, from: tempo.Time, frame: project.Size) fails { animation.Stop } {
+    if way.is_empty() { return }
+    let little = 0.015 * unit_of(frame)
+    let kept: Vec<Dot> = []
+    let zero = c.start.to_seconds()
+    let begin = from.to_seconds() + zero
+    let end = c.end().to_seconds()
+    kept.push(Dot { t: begin, at: dot_at(way, begin) })
+    let before = kept[0]
+    for x in way {
+        if x.t <= begin || x.t > end { continue }
+        let last = kept[kept.len() - 1]
+        if reach_of(last.at, x.at) < little || x.t - last.t < 0.1 {
+            before = Dot { t: x.t, at: x.at }
+            continue
+        }
+        // It stood still until just now.
+        if x.t - last.t > 0.25 && before.t > last.t && reach_of(last.at, before.at) < little { kept.push(Dot { t: before.t, at: last.at }) }
+        kept.push(Dot { t: x.t, at: x.at })
+        before = Dot { t: x.t, at: x.at }
+    }
+    let last_of = way[way.len() - 1]
+    let last_kept = kept[kept.len() - 1]
+    if last_of.t <= end && last_of.t > last_kept.t && reach_of(last_kept.at, last_of.at) >= little { kept.push(Dot { t: last_of.t, at: last_of.at }) }
+    if kept.len() < 2 { return }
+    for axis in 0..3 {
+        if !kept.any({ x => std.f64.abs(along_axis(x.at, axis) - along_axis(kept[0].at, axis)) > 0.5 }) { continue }
+        let set = setting_for(c, AIMS[axis]) ?? continue
+        let last = tempo.Time.seconds(kept[0].t - zero)
+        for i in 1..kept.len() {
+            let at = tempo.Time.seconds(kept[i].t - zero)
+            let to = along_axis(kept[i].at, axis)
+            put(mut c, set, .Number(animation_round(to)), .Some(Span { at: last, end: at, ease: animation.Ease.Line }))?
+            last = at
+        }
+    }
+}
+
+priv fn along_axis(x: Point, axis: u64) -> f64 { if axis == 0 { x.x } else if axis == 1 { x.y } else { x.z } }
+
+priv const AIMS: [str; 3] = ["transform.positionX", "transform.positionY", "transform.positionZ"]
+
+/// How far before the camera the point it turns about is, in units: so near that a look round leaves it where it is.
+priv const ARM: f64 = 0.1
+
+/// Out of a thing: the camera stands in it, a quarter of its depth behind its middle, or behind the middle of the part it
+/// looks through, on the line from whoever is seen. Without anybody it looks out of the front.
+priv fn from_inside(p: project.Project, s: project.Scene, on: Vec<Part>, hole: Vec<Dot>, time: tempo.Time, lens: f64, side: f64, ground: f64) -> View fails { animation.Stop } {
+    let frame = frame_of(p, s)
+    let unit = unit_of(frame)
+    let c = s.clip(on[0].clip) ?? fail animation.stop(clips_line(p))
+    let b = body_of(p, s, c, time)
+    let middle = Point { x: b.x, y: (b.top + b.bottom) / 2.0, z: b.z }
+    let turn = b.turn * std.f64.PI / 180.0
+    let front = Point { x: std.f64.sin(turn), y: 0.0, z: std.f64.cos(turn) }
+    let base = if hole.is_empty() { middle } else { dot_at(hole, time.to_seconds()) }
+    if !hole.is_empty() {
+        let out = Point { x: base.x - middle.x, y: 0.0, z: base.z - middle.z }
+        let far = std.f64.sqrt(out.x * out.x + out.z * out.z)
+        if far > 1.0 { front = Point { x: out.x / far, y: 0.0, z: out.z / far } }
+    }
+    let to = Point { x: base.x + front.x * 4.0 * unit, y: base.y, z: base.z + front.z * 4.0 * unit }
+    if on.len() > 1 {
+        let who = s.clip(on[1].clip) ?? fail animation.stop(clips_line(p))
+        let seen = body_of(p, s, who, time)
+        to = Point { x: seen.x, y: seen.top + (seen.bottom - seen.top) * if seen.person { 0.12 } else { 0.5 }, z: seen.z }
+    }
+    let far = std.f64.max(reach_of(base, to), 1.0)
+    let back = if hole.is_empty() { b.wide / 4.0 } else { std.f64.min(0.6 * unit, b.wide / 2.0) }
+    let eye = Point { x: base.x + (base.x - to.x) / far * back, y: if hole.is_empty() { base.y } else { base.y + (base.y - to.y) / far * back }, z: base.z + (base.z - to.z) / far * back }
+    eye.y = std.f64.min(eye.y, ground - 0.12 * unit)
+    let long = std.f64.max(reach_of(eye, to), 1.0)
+    let up = std.f64.asin(std.f64.clamp((to.y - eye.y) / long, -1.0, 1.0)) * 180.0 / std.f64.PI
+    let at = part_way(eye, to, ARM * unit / long)
+    View { x: animation_round(at.x), y: animation_round(at.y), z: animation_round(at.z), orbit: animation_round(nearest_turn(side, turn_to(to, eye))), up: animation_round(up), distance: ARM, lens }
+}
+
+/// What a jolt does to the camera: it rolls and nods, and is calm again after half a second.
+priv fn jolt(mut c: project.Clip, at: tempo.Time) fails { animation.Stop } {
+    let end = at.add(tempo.Time.seconds(0.5)).min(c.duration)
+    let long = end.sub(at).to_seconds()
+    if long <= 0.0 { return }
+    let beats: Vec<(f64, f64)> = [(0.0, 0.0), (0.08, 1.0), (0.2, -0.7), (0.36, 0.42), (0.54, -0.22), (0.74, 0.1), (1.0, 0.0)]
+    lay(mut c, "cameraRoll", at, end, [Beat { t: x.0 * long, v: x.1 * 3.2 } for x in beats], "")?
+    lay(mut c, "cameraElevation", at, end, [Beat { t: x.0 * long, v: x.1 * 2.4 } for x in beats], "")?
+}

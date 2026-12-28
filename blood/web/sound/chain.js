@@ -10,6 +10,8 @@ import { Glide } from "./tools.js";
 const EFFECTS = { gate: Gate, eq: Equalizer, comp: Compressor, sat: Saturation, deess: Deesser, fx: Voice, rev: Reverb, limit: Limiter };
 /** So many samples at a time go through all of them. */
 const STEP = 64;
+/** Seconds in which what comes before a reverb goes silent when the clip ends. */
+const ENDS = 0.004;
 
 export class Chain {
 	#rate;
@@ -24,8 +26,12 @@ export class Chain {
 	#dryLeft = new Float64Array(STEP);
 	#dryRight = new Float64Array(STEP);
 
-	/** `clock` is the sample the sound begins with, counted from a whole second. */
-	constructor(rate, settings, clock = 0) {
+	/**
+	 * `clock` is the sample the sound begins with, counted from a whole second. `end` is the one its clip ends at, on
+	 * the same count: from there on a reverb rings, but what comes before it has nothing more to say.
+	 */
+	constructor(rate, settings, clock = 0, end = Infinity) {
+		this.end = end;
 		this.#rate = rate;
 		this.#clock = clock;
 		this.#dip = new Glide(rate, 10, [1]);
@@ -76,9 +82,8 @@ export class Chain {
 	/** Changes the samples in place. The two arrays are of one length, any length. */
 	run(left, right) {
 		for (let at = 0; at < left.length; at += STEP) {
-			if (!this.#slots.length && !this.#next && this.#dip.now[0] === 1) return;
 			const count = Math.min(STEP, left.length - at);
-			this.#piece(left, right, at, count);
+			if (this.#slots.length || this.#next || this.#dip.now[0] !== 1) this.#piece(left, right, at, count);
 			this.#clock += count;
 		}
 	}
@@ -93,7 +98,15 @@ export class Chain {
 			l[i] = Number.isFinite(a) ? a * this.#open[i] : 0;
 			r[i] = Number.isFinite(b) ? b * this.#open[i] : 0;
 		}
-		for (const { effect, level } of this.#slots) {
+		for (const { name, effect, level } of this.#slots) {
+			if (name === "rev" && this.#clock + count > this.end) {
+				// An echo before a reverb stops with the clip too: it may not go on in the room.
+				for (let i = Math.max(0, this.end - this.#clock); i < count; i++) {
+					const share = Math.max(0, 1 - (this.#clock + i - this.end) / (ENDS * this.#rate));
+					l[i] *= share;
+					r[i] *= share;
+				}
+			}
 			if (level.left === 0 && level.now[0] === 1) {
 				effect.run(l, r, count);
 				continue;
