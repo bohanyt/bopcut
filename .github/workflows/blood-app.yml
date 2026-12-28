@@ -110,7 +110,7 @@ jobs:
 
       - name: Start it on Linux
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          sh "$GITHUB_WORKSPACE/blood/check/install.sh" ffmpeg
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
           mkdir "$RUNNER_TEMP/a place" && tar -xzf "$RUNNER_TEMP/bopcut-next-linux-x64.tar.gz" -C "$RUNNER_TEMP/a place"
           export BOPCUT_NEXT_DATA="$RUNNER_TEMP/data" BROWSER=none
@@ -196,7 +196,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/editor"
           commit=$(curl -fsSL "$base/newest.txt" | grep -oE '[0-9a-f]{7,40}' | head -1)
           curl -fsSL "$base/bopcut-$commit-linux-x64.tar.gz" | tar -xz -C "$RUNNER_TEMP/editor"
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          sh "$GITHUB_WORKSPACE/blood/check/install.sh" ffmpeg
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0
           mkdir -p "$RUNNER_TEMP"/{data,work,files}
           sh blood/check/against/media.sh "$RUNNER_TEMP/files"
@@ -239,7 +239,7 @@ jobs:
 
       - name: Take them over
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null
+          sh "$GITHUB_WORKSPACE/blood/check/install.sh" ffmpeg
           cd "$RUNNER_TEMP/taken"
           tar -xzf bopcut-next-linux-x64/bopcut-next-linux-x64.tar.gz
           tar -xzf present-projects/data.tar.gz
