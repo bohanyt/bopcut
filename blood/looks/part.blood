@@ -106,15 +106,13 @@ priv fn curve_said(ease: animation.Ease) -> str {
 /// The clip as it looks on its last frame, standing still: each keyframed setting has the value it ends with. It wears
 /// the effects and masks of the clip when it is drawn, so it has none itself.
 priv fn as_it_ends(before: project.Clip, frame: tempo.Time, canvas_height: f64) -> project.Clip {
-    let out = before.clone()
+    let out = project.Clip {
+        id: "", content: before.content.clone(), name: before.name.clone(), start: before.start, duration: before.duration
+        trim_start: before.trim_start, trim_end: before.trim_end, source_duration: before.source_duration
+        params: before.params.clone(), retime: before.retime.clone(), source_audio: before.source_audio
+        links: project.Links { attached: before.links.attached.clone() }
+    }
     let last = before.duration.sub(frame).max(tempo.Time.ZERO).ticks.to_f64()
-    out.animations = []
-    out.effects = []
-    out.masks = []
-    out.group = .None
-    out.human_fields = .None
-    out.layout = project.Layout {}
-    out.links = project.Links { attached: before.links.attached.clone() }
     for a in before.animations {
         if a.path.starts_with("effects.") || a.path.starts_with("masks.") { continue }
         let key = std.text.strip_prefix(a.path, "params.") ?? a.path.clone()

@@ -61,7 +61,7 @@ priv fn put_effect(ask: std.json.DocNode, p: project.Project, named: Option<str>
             for x in given.entries_view() { new.params.set(x.key, x.value.clone()) }
         } else {
             animation.need_shown(old)?
-            let there = if is_new { .None } else { effect_at(old, sent)? }
+            let there: Option<u64> = if is_new { .None } else { effect_at(old, sent)? }
             if there is .None {
                 let kind = kind_of(sent) ?? fail animation.stop("There is no effect \"${sent}\". Send one of: ${kind_names()}.")
                 need_fitting(old, kind)?
@@ -198,7 +198,7 @@ priv fn order(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let names: Vec<str> = []
     for i in 0..at.len() {
         let item = at.at(i) ?? fail animation.stop(wrong)
-        names.push((item.as_str() ?? fail animation.stop(wrong)).to_owned())
+        names.push((item.as_str() ?? fail animation.stop(wrong)).clone())
     }
     let edits: Vec<project.Edit> = []
     for id in ids {

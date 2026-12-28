@@ -91,7 +91,7 @@ priv fn wish_now(s: project.Scene, clip: str) -> Option<Wish> {
         let part = s.clip(id) ?? continue
         let name = part.agent_id.clone() ?? continue
         let names = name.rsplit_once("~") catch { std.NotFound { .. } => continue }
-        let out = Wish { kind: names.after.to_owned(), seconds: part.duration.to_seconds() }
+        let out = Wish { kind: names.after.clone(), seconds: part.duration.to_seconds() }
         for x in cut_settings(out.kind) {
             let key = if is_flash(out.kind) { "fill" } else { "transition.${x.key}" }
             if part.params.get_view(key) is .Some(set) { out.settings.set(x.key, set.to_owned()) }

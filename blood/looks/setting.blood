@@ -61,7 +61,7 @@ priv fn value_for(x: Known, at: std.json.DocNode, kind: str) -> project.Value fa
         .Flag(_) => .Flag(at.as_bool() ?? fail animation.stop("${name} is true or false.")),
         .Text(rest) => {
             if kind == "curves" { return .Text(points_in(at, x.key)?) }
-            let text = (at.as_str() ?? fail animation.stop("${name} is a text, as \"${rest}\".")).to_owned()
+            let text = (at.as_str() ?? fail animation.stop("${name} is a text, as \"${rest}\".")).clone()
             let choices = choices_of(x.key)
             if !choices.is_empty() && !choices.contains(text) { fail animation.stop("${name} is one of: ${std.text.join(choices, ", ")}.") }
             if picture.Color.read(rest).is_some() && picture.Color.read(text).is_none() { fail animation.stop("${name} is a color, as \"${rest}\".") }
