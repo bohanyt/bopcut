@@ -124,10 +124,42 @@ text Ripple
 text Mask
 text Blend
 
-# The tab of 3D: how a picture on a model looks close up, what is behind a model, and what a ground shows.
-text Smooth
+# The names a person looks for in the settings of a clip, as docs/features.md and the help pages of other editors
+# have them.
+text Scale
+text Position
+text Rotation
+text Opacity
+text Fit
+text Fill
+text Center
 text Background
-text Background color
+text Feather
+text Ellipse
+text Blend mode
+text Stroke color
+text Stroke width
+text Corner radius
+text Font size
+text Letter spacing
+text Linear
+text Pop
+text Medium
+
+# The same for a text: what every program that sets text calls these.
+text Font
+text Bold
+text Italic
+text Underline
+text Uppercase
+text Alignment
+text Left
+text Right
+text Line height
+text Animation
+
+# The tab of 3D: how a picture on a model looks close up, and what a ground shows.
+text Smooth
 text Show
 
 # A font's name. The styles Bold and Keyword of saved projects use it, so new ones have to say the same.
