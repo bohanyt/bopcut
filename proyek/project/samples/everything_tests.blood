@@ -1,0 +1,170 @@
+namespace project.samples
+
+/// Every kind of clip, track and scene, each field the package knows at least once, and fields nobody
+/// knows (`x-...`) in every record.
+pub const EVERYTHING: str = r##"{
+"version": 32,
+"x-first": {"b": [1, 2.50, {"deep": null}], "a": "kept"},
+"metadata": {
+    "id": "p1", "name": "Kucing & naïve 日本 🎬", "mode": "editing", "autoNamed": true, "thumbnail": "data:image/png;base64,AA==",
+    "duration": 960000, "createdAt": "2026-01-02T03:04:05.678Z", "updatedAt": "2026-02-02T03:04:05.678Z", "x-meta": false
+},
+"scenes": [
+    {
+        "id": "s-main", "name": "Main", "isMain": true, "x-scene": [],
+        "tracks": {
+            "overlay": [
+                {
+                    "id": "t-text", "name": "Text", "type": "text", "hidden": false, "locked": true, "x-track": "?",
+                    "elements": [
+                        {
+                            "id": "c-caption", "type": "text", "name": "Caption", "startTime": 0, "duration": 240000, "trimStart": 0, "trimEnd": 0,
+                            "captionOf": "c-video", "params": {"content": "halo \"dunia\"\n\u0007", "fontSize": 5.5, "background.enabled": true},
+                            "caption": {"words": [
+                                {"text": "halo", "start": 0, "end": 0.35, "highlight": true, "x-word": 1},
+                                {"text": "dunia", "start": 0.35, "end": 1.2, "approximate": true}
+                            ], "approximate": false, "x-caption": 1},
+                            "humanFields": ["params.content"], "agentId": "cap-1", "hidden": false
+                        },
+                        {"id": "c-text", "type": "text", "name": "Title", "startTime": 240000, "duration": 120000, "trimStart": 0, "trimEnd": 0, "params": {}, "mediaId": "not-a-text-field"}
+                    ]
+                },
+                {
+                    "type": "graphic", "id": "t-graphic", "name": "Graphics", "hidden": true,
+                    "elements": [
+                        {
+                            "id": "c-sticker", "type": "sticker", "stickerId": "icons:mdi:home", "intrinsicWidth": 200, "intrinsicHeight": 120.5,
+                            "name": "Home", "startTime": 0, "duration": 120000, "trimStart": 0, "trimEnd": 0, "params": {},
+                            "attachedTo": {
+                                "to": ["c-video", "c-image"], "rest": {"x": 1, "y": 2, "z": 0, "rotate": 0, "rotateX": 0, "rotateY": 0, "scaleX": 1, "scaleY": 1},
+                                "offset": {"x": 12.5, "y": -3}, "size": 1.25, "turn": -90, "x-attach": {}
+                            }
+                        },
+                        {
+                            "id": "c-graphic", "type": "graphic", "definitionId": "rectangle", "name": "Flash", "startTime": 118000, "duration": 4000,
+                            "trimStart": 0, "trimEnd": 0, "params": {"fill": "#ffffff"}, "transitionOf": "c-image", "transitionFrom": "c-video"
+                        }
+                    ]
+                },
+                {
+                    "id": "t-effect", "name": "Effects", "type": "effect", "hidden": false,
+                    "elements": [{"id": "c-effect", "type": "effect", "effectType": "lut", "name": "Look", "startTime": 0, "duration": 960000, "trimStart": 0, "trimEnd": 0, "params": {"mediaId": "m-look", "strength": 80}}]
+                },
+                {
+                    "id": "t-new", "name": "Later", "type": "hologram", "hidden": false,
+                    "elements": [{"id": "c-new", "type": "hologram", "beam": {"power": 9}, "name": "From later", "startTime": 0, "duration": 1000, "trimStart": 0, "trimEnd": 0, "params": {"odd": [1, 2]}}]
+                }
+            ],
+            "main": {
+                "id": "t-main", "name": "Main", "type": "video", "muted": false, "hidden": false,
+                "audioFx": {"compressor.enabled": true, "eq.low": -3},
+                "elements": [
+                    {
+                        "id": "c-video", "type": "video", "mediaId": "m-video", "name": "Take 1", "startTime": 0, "duration": 120000,
+                        "trimStart": 60000, "trimEnd": 0, "sourceDuration": 600000, "groupId": "g1", "isSourceAudioEnabled": false, "locked": false, "hidden": false,
+                        "reframe": {"facecam": {"x": 0, "y": 0.5, "width": 0.25, "height": 0.25}},
+                        "params": {"transform.positionX": 0, "opacity": 0.75, "volume": -6, "blendMode": "normal", "muted": false},
+                        "retime": {"rate": 1.5, "maintainPitch": true, "muteRamp": true, "x-retime": 0, "points": [
+                            {"time": 60000, "rate": 0.5, "easing": "linear", "x-point": 0}, {"time": 120000, "rate": 2}
+                        ]},
+                        "effects": [
+                            {"id": "e1", "type": "blur", "params": {"intensity": 12}, "enabled": true, "x-effect": "x"},
+                            {"id": "e2", "type": "lut", "params": {"mediaId": "m-look"}, "enabled": false}
+                        ],
+                        "masks": [
+                            {"id": "k1", "type": "rectangle", "mode": "subtract", "params": {"feather": 0, "inverted": false, "width": 0.5}, "x-mask": "x"},
+                            {"id": "k2", "type": "freeform", "params": {"closed": true, "path": [{"id": "a", "x": 0, "y": 0, "inX": 0, "inY": 0, "outX": 0, "outY": 0}]}}
+                        ],
+                        "animations": {
+                            "opacity": {
+                                "keys": [
+                                    {"id": "k-a", "time": 0, "value": 0, "segmentToNext": "bezier", "tangentMode": "aligned", "rightHandle": {"dt": 4000, "dv": 0.1}},
+                                    {"id": "k-b", "time": 40000, "value": 1, "segmentToNext": "linear", "tangentMode": "auto", "leftHandle": {"dt": -4000, "dv": -0.1}, "x-key": 0}
+                                ],
+                                "rule": {"kind": "wiggle", "amount": 0.2, "perSecond": 3, "seed": 7, "shift": 4000},
+                                "extrapolation": {"before": "hold", "after": "linear"}, "x-channel": 0
+                            },
+                            "color": {"r": {"keys": [{"id": "k-r", "time": 0, "value": 0.5, "segmentToNext": "step", "tangentMode": "flat"}]}, "g": {"keys": []}},
+                            "typewriter": {"keys": [{"id": "k-d", "time": 0, "value": "on"}, {"id": "k-e", "time": 100, "value": false}]},
+                            "from.later": {"spline": [0, 1]}
+                        }
+                    },
+                    {
+                        "id": "c-image", "type": "image", "mediaId": "m-image", "name": "Photo", "startTime": 120000, "duration": 120000, "trimStart": 0, "trimEnd": 0, "groupId": "g1",
+                        "params": {"opacity": 1},
+                        "animations": {"opacity": {"keys": [], "follow": {"to": ["c-video"], "path": "opacity", "amount": 1, "offset": 0, "delay": 0.5, "x-follow": 0}}}
+                    },
+                    {"id": "c-compound", "type": "compound", "sceneId": "s-cam", "angle": "t-cam-2", "name": "Two cameras", "startTime": 240000, "duration": 720000, "trimStart": 0, "trimEnd": 0, "params": {}}
+                ]
+            },
+            "audio": [
+                {
+                    "id": "t-audio", "name": "Audio", "type": "audio", "muted": true, "audioFx": {},
+                    "elements": [
+                        {"id": "c-sound", "type": "audio", "sourceType": "upload", "mediaId": "m-sound", "name": "Voice", "startTime": 0, "duration": 120000, "trimStart": 0, "trimEnd": 0, "params": {"volume": 0}},
+                        {"id": "c-library", "type": "audio", "sourceType": "library", "sourceUrl": "https://example.com/a.mp3", "name": "Song", "startTime": 120000, "duration": 120000, "trimStart": 0, "trimEnd": 0, "params": {"volume": -12}},
+                        {"id": "c-stream", "type": "audio", "sourceType": "stream", "sourceUrl": "https://example.com/live", "name": "Radio", "startTime": 240000, "duration": 120000, "trimStart": 0, "trimEnd": 0, "params": {}}
+                    ]
+                }
+            ],
+            "x-tracks": 1
+        },
+        "bookmarks": [
+            {"time": 0},
+            {
+                "id": "n1", "time": 60000, "duration": 4000, "note": "lebih cepat", "color": "red", "author": "agent", "resolved": false, "review": "open",
+                "createdAt": "2026-01-02T03:04:05.678Z", "elementIds": ["c-video", "c-sound"], "box": {"x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4}, "x-note": 1,
+                "replies": [{"id": "r1", "text": "ok", "author": "user", "createdAt": "2026-01-02T03:04:06.000Z", "x-reply": 1}]
+            }
+        ],
+        "createdAt": "2026-01-02T03:04:05.678Z", "updatedAt": "2026-01-02T03:04:05.678Z"
+    },
+    {
+        "id": "s-mix", "name": "Mix 2", "isMain": false, "canvasSize": {"width": 1080, "height": 1920},
+        "tracks": {
+            "overlay": [], "audio": [],
+            "main": {"id": "t-mix", "name": "Main", "type": "video", "muted": false, "hidden": false, "elements": [
+                {"id": "c-title", "type": "compound", "sceneId": "s-title", "name": "Title", "startTime": 0, "duration": 360000, "trimStart": 0, "trimEnd": 0, "params": {}}
+            ]}
+        },
+        "bookmarks": [], "createdAt": "2026-01-02T03:04:05.678Z", "updatedAt": "2026-01-02T03:04:05.678Z"
+    },
+    {
+        "id": "s-cam", "name": "Two cameras", "isMain": false, "kind": "compound", "multicam": {"angles": ["t-cam-1", "t-cam-2"], "x-multicam": 1},
+        "compoundOrigin": {"hostTrackOrder": ["t-text", "t-main"], "trackSources": {"t-cam-1": "t-main"}, "x-origin": 1},
+        "tracks": {
+            "overlay": [{"id": "t-cam-1", "name": "Camera 1", "type": "video", "muted": false, "hidden": false, "elements": [
+                {"id": "c-cam-1", "type": "video", "mediaId": "m-cam-1", "name": "A", "startTime": 0, "duration": 720000, "trimStart": 0, "trimEnd": 0, "params": {}}
+            ]}],
+            "main": {"id": "t-cam-2", "name": "Camera 2", "type": "video", "muted": false, "hidden": false, "elements": [
+                {"id": "c-cam-2", "type": "video", "mediaId": "m-cam-2", "name": "B", "startTime": 0, "duration": 720000, "trimStart": 0, "trimEnd": 0, "params": {}}
+            ]},
+            "audio": []
+        },
+        "bookmarks": [], "createdAt": "2026-01-02T03:04:05.678Z", "updatedAt": "2026-01-02T03:04:05.678Z"
+    },
+    {
+        "id": "s-title", "name": "Title", "isMain": false, "kind": "compound", "space": "3d",
+        "template": {
+            "from": {"id": "title", "hash": "abc"}, "name": "Title", "frame": {"width": 1920, "height": 1080}, "in": 60000, "out": 30000,
+            "fields": [{"id": "title", "name": "Title", "fits": 24, "x-field": 1, "set": [{"element": "c-word", "param": "content"}, {"element": "c-word", "param": "color", "as": "ink", "x-target": 1}]}]
+        },
+        "tracks": {
+            "overlay": [{"id": "t-word", "name": "Text", "type": "text", "hidden": false, "elements": [
+                {"id": "c-word", "type": "text", "name": "Word", "startTime": 0, "duration": 360000, "trimStart": 0, "trimEnd": 0, "params": {"content": "مرحبا"}}
+            ]}],
+            "main": {"id": "t-title", "name": "Main", "type": "video", "muted": false, "hidden": false, "elements": []},
+            "audio": []
+        },
+        "bookmarks": [], "createdAt": "2026-01-02T03:04:05.678Z", "updatedAt": "2026-01-02T03:04:05.678Z"
+    }
+],
+"currentSceneId": "s-main",
+"settings": {
+    "fps": {"numerator": 30000, "denominator": 1001}, "canvasSize": {"width": 1920, "height": 1080}, "canvasSizeMode": "custom",
+    "lastCustomCanvasSize": {"width": 1000, "height": 500.5}, "originalCanvasSize": {"width": 1280, "height": 720}, "canvasSizeChosen": true, "ripplesMain": true,
+    "background": {"type": "blur", "blurIntensity": 20}, "shutterAngle": 270, "x-settings": "x"
+},
+"timelineViewState": {"zoomLevel": 0.5, "scrollLeft": 12.25, "playheadTime": 4000, "x-view": 1},
+"navigation": {"currentSceneId": "s-main"}
+}"##

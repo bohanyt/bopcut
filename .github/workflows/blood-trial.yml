@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 jobs:
-  interface:
+  project:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -28,32 +28,27 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -y -qq "lld-$v"
             echo "/usr/lib/llvm-$v/bin" >> "$GITHUB_PATH"
           fi
-      - name: Build the page
+      - name: Build
         run: |
-          cd tampilan
+          cd proyek
           export BLOOD_DB="$RUNNER_TEMP/db"
-          time blood check aplikasi
-          time blood build tampilan.wasm.root --cdylib --target wasm32-unknown-unknown -o web/tampilan.wasm
-          ls -l web; gzip -9c web/tampilan.wasm | wc -c
-          node -e 'const m=new WebAssembly.Module(require("fs").readFileSync("web/tampilan.wasm"));console.log(WebAssembly.Module.exports(m).map(e=>e.name).join(" "),WebAssembly.Module.imports(m))'
+          time blood build trial.wasm.root --cdylib --target wasm32-unknown-unknown -o trial.wasm
+          ls -l trial.wasm; gzip -9c trial.wasm | wc -c
+          node -e 'const m=new WebAssembly.Module(require("fs").readFileSync("trial.wasm"));console.log(WebAssembly.Module.exports(m).map(e=>e.name).join(" "),WebAssembly.Module.imports(m))'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: tampilan
-          path: tampilan/web
-      - name: Click through it in Chrome
-        if: always()
-        run: |
-          cd tampilan
-          npm install --no-save --silent --ignore-scripts playwright-core@1.57.0
-          NO_GPU=1 node uji-browser.mjs
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: gambar
-          path: tampilan/uji-browser
+          name: proyek
+          path: proyek/trial.wasm
       - name: All tests
         if: always()
         run: |
-          cd tampilan
+          cd proyek
           export BLOOD_DB="$RUNNER_TEMP/db"
-          time blood test aplikasi
+          time blood test project
+          time blood test clock
+      - name: Speed
+        if: always()
+        run: |
+          cd proyek
+          export BLOOD_DB="$RUNNER_TEMP/db"
+          time blood bench project

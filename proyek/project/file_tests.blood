@@ -1,0 +1,181 @@
+/// Opening and saving.
+namespace project
+
+/// Opens, saves, and compares with what was opened.
+priv fn assert_same(text: str) needs { std.test.Asserts } fails { Damage } {
+    assert save(open(text)?) == text
+}
+
+/// Why `text` can't be opened.
+priv fn damage_of(text: str) -> str {
+    let _ = open(text) catch { d => return d.message() }
+    "it opened"
+}
+
+/// The empty project with one piece of its text changed.
+priv fn empty_with(old: str, new: str) -> str { samples.compact(samples.EMPTY).replace(old, new) }
+
+/// The empty project with `clip` on the main track.
+priv fn with_clip(clip: str) -> str { empty_with(r#""type":"video","elements":[]"#, "\"type\":\"video\",\"elements\":[$clip]") }
+
+test "an empty project comes back byte for byte" { assert_same(samples.compact(samples.EMPTY))? }
+
+test "a project with everything comes back byte for byte" { assert_same(samples.compact(samples.EVERYTHING))? }
+
+test "a file with line breaks keeps its values" {
+    assert samples.compact(save(open(samples.EVERYTHING)?)) == samples.compact(samples.EVERYTHING)
+}
+
+test "the project and its settings are read" {
+    let p = open(samples.EVERYTHING)?
+    assert p.metadata.name == "Kucing & naïve 日本 🎬" && p.metadata.auto_named && p.metadata.duration.ticks == 960_000
+    assert p.settings.fps == clock.FrameRate.FPS_29_97 && p.settings.canvas == Size { width: 1920.0, height: 1080.0 }
+    assert p.settings.ripples_main && p.settings.shutter_angle == .Some(270.0)
+    assert p.settings.background.number("blurIntensity") == .Some(20.0)
+    assert p.current_scene == "s-main" && p.version == VERSION
+    assert p.view_state is .Some(v) && v.zoom == 0.5 && v.playhead.ticks == 4000
+}
+
+test "scenes, notes and templates are read" {
+    let p = open(samples.EVERYTHING)?
+    let note = p.scenes[0].notes[1]
+    assert note.review == .Some("open") && note.replies[0].text == "ok" && note.clips == .Some(["c-video", "c-sound"])
+    assert note.area is .Some(area) && area.number("width") == .Some(0.3)
+    assert p.scenes[1].canvas == .Some(Size { width: 1080.0, height: 1920.0 })
+    let cam = p.scenes[2]
+    assert cam.is_compound() && cam.angles is .Some(angles) && angles.tracks.len() == 2
+    assert cam.origin is .Some(origin) && origin.sources.text("t-cam-1") == .Some("t-main")
+    let title = p.scenes[3]
+    assert title.is_3d() && title.template is .Some(t) && t.lead_in.ticks == 60_000 && t.fields[0].targets[1].takes == .Some("ink")
+}
+
+test "a video clip is read" {
+    let p = open(samples.EVERYTHING)?
+    let c = p.scenes[0].tracks.main.clips[0]
+    assert c.media() is .Some(id) && id == "m-video"
+    assert c.end().ticks == 120_000 && c.trim_start.ticks == 60_000
+    assert !c.source_audio && c.group == .Some("g1") && c.params.number("opacity") == .Some(0.75)
+    assert c.retime is .Some(t) && t.rate == 1.5 && t.points.len() == 2 && t.points[0].easing == .Some("linear") && t.mutes_ramp
+    assert c.effects.len() == 2 && !c.effects[1].enabled && c.masks[0].mode == .Some("subtract")
+    assert c.animations.len() == 4
+    assert c.animations[0].channels is .One(opacity) && opacity.keys[1].value == .Number(1.0)
+        && opacity.keys[0].right == .Some(Handle { dt: clock.MediaTime { ticks: 4000 }, dv: 0.1 })
+    assert c.animations[1].channels is .Parts(parts) && parts[0].name == "r"
+    assert c.animations[3].channels is .Json(_)
+}
+
+test "the other kinds of clips are read" {
+    let p = open(samples.EVERYTHING)?
+    let tracks = p.scenes[0].tracks
+    let caption = tracks.overlay[0].clips[0]
+    assert caption.links.caption_of == .Some("c-video") && caption.human_fields == .Some(["params.content"])
+    assert caption.content is .Text(.Some(words)) && words.words[1].text == "dunia" && words.words[0].end == 0.35 && words.words[0].highlight
+    let sticker = tracks.overlay[1].clips[0]
+    assert sticker.content is .Sticker { width: .Some(_), height: .Some(_), .. }
+    assert sticker.links.attached is .Some(a) && a.to.len() == 2 && a.turn == .Some(-90.0) && a.rest.number("y") == .Some(2.0)
+    assert tracks.overlay[3].kind == .Other("hologram") && tracks.overlay[3].clips[0].content is .Other(_)
+    assert tracks.audio[0].clips[1].content is .LibrarySound(_)
+    assert tracks.audio[0].clips[2].content is .Other(_)
+    assert tracks.main.clips[2].content is .Compound { angle: .Some(_), .. }
+}
+
+test "unusual numbers and texts come back as they were, and are read" {
+    let clip = r#"{"id":"\u0063 1","type":"image","mediaId":"m","name":"\ud83d half \/ \u00e9","startTime":1200.5,"duration":1.2e5,"trimStart":-0,"trimEnd":0.0,"params":{"a":1.0,"b":1e400,"c":123456789012345678901234567890,"d":0.1,"e":1e-7,"f":"\ud83d","g":null,"h":-0.0,"i":5e-324},"groupId":null,"hidden":null,"name2":1e+2}"#
+    let text = with_clip(clip)
+    assert_same(text)?
+    let p = open(text)?
+    let c = p.scenes[0].tracks.main.clips[0]
+    assert c.id == "c 1" && c.start.ticks == 1201 && c.duration.ticks == 120_000 && c.group.is_none()
+    assert c.params.number("a") == .Some(1.0) && c.params.number("b").is_none() && c.params.number("c").is_some()
+    assert c.params.number("d") == .Some(0.1) && c.params.number("e") == .Some(0.0000001) && c.params.text("f").is_some()
+}
+
+test "an odd value is written anew once it changes" {
+    let p = open(with_clip(r#"{"id":"c","type":"image","mediaId":"m","startTime":1200.5,"duration":1.2e5,"groupId":null}"#))?
+    p.scenes[0].tracks.main.clips[0].start = clock.MediaTime { ticks: 5 }
+    p.scenes[0].tracks.main.clips[0].group = .Some("g")
+    assert save(p) == with_clip(r#"{"id":"c","type":"image","mediaId":"m","startTime":5,"duration":1.2e5,"groupId":"g"}"#)
+}
+
+test "a field that was left out stays out until it says something" {
+    let text = with_clip(r#"{"id":"c","type":"video","mediaId":"m","startTime":0,"duration":10}"#)
+    assert_same(text)?
+    let p = open(text)?
+    p.scenes[0].tracks.main.clips[0].hidden = true
+    p.scenes[0].tracks.main.clips[0].trim_end = clock.MediaTime { ticks: 3 }
+    assert save(p) == with_clip(r#"{"id":"c","type":"video","mediaId":"m","startTime":0,"duration":10,"trimEnd":3,"hidden":true}"#)
+}
+
+test "a clip made here has what the format asks for" {
+    let p = open(samples.EMPTY)?
+    p.scenes[0].tracks.main.clips.push(Clip { id: "c", content: .Image("m"), duration: clock.MediaTime { ticks: 9 } })
+    assert save(p) == with_clip(r#"{"type":"image","mediaId":"m","id":"c","name":"","startTime":0,"duration":9,"trimStart":0,"trimEnd":0,"params":{}}"#)
+}
+
+test "numbers JSON can't hold don't break the file" {
+    let p = open(samples.EMPTY)?
+    p.scenes[0].tracks.main.clips.push(Clip { id: "c", content: .Image("m") })
+    p.scenes[0].tracks.main.clips[0].params.set("opacity", .Number(std.f64.NAN))
+    assert open(save(p))?.scenes[0].tracks.main.clips[0].params.number("opacity") == .Some(0.0)
+}
+
+test "of two fields with one name the last counts" {
+    let p = open(with_clip(r#"{"id":"c","type":"image","mediaId":"m","startTime":1,"duration":1,"startTime":2,"params":{"a":1,"a":2}}"#))?
+    let c = p.scenes[0].tracks.main.clips[0]
+    assert c.start.ticks == 2 && c.params.number("a") == .Some(2.0)
+    let again = open(save(p))?
+    assert again.scenes[0].tracks.main.clips[0].start.ticks == 2
+}
+
+test "the version tells whether there is a multicam clip" {
+    let p = open(samples.compact(samples.EVERYTHING))?
+    assert save(p).starts_with("{\"version\":32,")
+    p.scenes[2].angles = .None
+    assert save(p).starts_with("{\"version\":31,")
+    assert_same(empty_with("\"version\":31", "\"version\":32"))?
+}
+
+test "other versions are refused" {
+    assert damage_of(empty_with("\"version\":31", "\"version\":12")) == "this project is from an older version of the editor (format 12, 31 is needed)"
+    assert damage_of(empty_with("\"version\":31", "\"version\":33")).starts_with("this project is from a newer version")
+    assert damage_of(empty_with("\"version\":31,", "")) == "this is not a project file: \"version\" is missing"
+    assert damage_of(empty_with("\"version\":31", "\"version\":\"31\"")) == "version: a whole number is needed here, not \"31\""
+    assert damage_of("[]") == "this is not a project file"
+}
+
+test "text that isn't JSON says where" {
+    assert damage_of("") == "the file is empty"
+    assert damage_of(" \n") == "the file is empty"
+    let whole = samples.compact(samples.EMPTY)
+    assert damage_of(whole[0..500]) == "the file stops too early"
+    assert damage_of(empty_with("\"isMain\":true", "\"isMain\":tru")).starts_with("line 1, column 1")
+    assert damage_of(empty_with("\"isMain\":true", "\"isMain\":tru")).contains("\"isMain\":tru,")
+    assert damage_of("$whole}") != "it opened"
+}
+
+test "every cut-off file is refused without a trap" {
+    let whole = samples.compact(samples.EMPTY)
+    for i in 0..whole.len() / 7 { assert damage_of(whole[0..i * 7]) != "it opened" }
+}
+
+test "wrong types name the place" {
+    let clip = r#"{"id":"c","type":"image","mediaId":"m","startTime":0,"duration":1}"#
+    let at = "scenes[0].tracks.main.elements[0]"
+    assert damage_of(with_clip(clip.replace("\"startTime\":0", "\"startTime\":\"soon\""))) == "$at.startTime: a whole number is needed here, not \"soon\""
+    assert damage_of(with_clip(clip.replace("\"startTime\":0,", ""))) == "$at: \"startTime\" is missing"
+    assert damage_of(with_clip(clip.replace("\"id\":\"c\"", "\"id\":null"))) == "$at: \"id\" is empty"
+    assert damage_of(with_clip(clip.replace("\"m\"", "[]"))) == "$at.mediaId: a text is needed here, not []"
+    assert damage_of(with_clip(clip.replace("}", ",\"hidden\":1}"))) == "$at.hidden: true or false is needed here, not 1"
+    assert damage_of(with_clip(clip.replace("}", ",\"params\":[1]}"))) == "$at.params: an object is needed here, not [1]"
+    assert damage_of(with_clip(clip.replace("}", ",\"effects\":[{\"id\":\"e\",\"type\":\"blur\"},7]}"))) == "$at.effects[1]: an object is needed here, not 7"
+    assert damage_of(with_clip(clip.replace("}", ",\"animations\":{\"opacity\":{\"keys\":[{\"id\":\"k\",\"time\":true,\"value\":1}]}}}"))) == "$at.animations.opacity.keys[0].time: a whole number is needed here, not true"
+    assert damage_of(with_clip(clip.replace("\"duration\":1", "\"duration\":1e300"))) == "$at.duration: a number up to 9007199254740991 is needed here, not 1e300"
+    assert damage_of(with_clip("5")) == "$at: an object is needed here, not 5"
+    assert damage_of(empty_with("\"denominator\":1", "\"denominator\":0")).starts_with("settings.fps: a frame rate is needed")
+    assert damage_of(empty_with("\"overlay\":[]", "\"overlay\":{}")) == "scenes[0].tracks.overlay: a list is needed here, not {}"
+}
+
+test "an id that is there twice is refused" {
+    let clip = r#"{"id":"c","type":"image","mediaId":"m","startTime":0,"duration":1}"#
+    assert damage_of(with_clip("$clip,$clip")) == "scenes[0]: two clips have the id \"c\""
+}

@@ -1,0 +1,82 @@
+namespace project
+
+/// An effect on a clip. Its place in the clip's list is the order it is drawn in.
+pub struct Effect {
+    pub id: str
+    /// Which effect: "blur", "chroma-key".
+    pub kind: str
+    pub params: Params = Params {}
+    pub enabled: bool = true
+    pub layout: Layout = Layout {}
+}
+
+priv const EFFECT_FIELDS: [str; 4] = ["id", "type", "params", "enabled"]
+
+priv fn read_effect(mut r: Reader, n: std.json.DocNode) -> Effect fails { Damage } {
+    need_fields(r, n, ["id", "type"])?
+    let e = Effect { id: "", kind: "" }
+    e.layout = read_fields(mut r, n, EFFECT_FIELDS) { r, key, at =>
+        match key {
+            "id" => e.id = read_text(mut r, at)?,
+            "type" => e.kind = read_text(mut r, at)?,
+            "params" => e.params = read_params(mut r, at)?,
+            "enabled" => e.enabled = read_flag(r, at)?,
+            _ => return false,
+        }
+        true
+    }?
+    e
+}
+
+priv fn write_effect(mut w: Writer, e: Effect) {
+    write_fields(mut w, e.layout, EFFECT_FIELDS) { w, key =>
+        match key {
+            "id" => write_text(mut w, e.id),
+            "type" => write_text(mut w, e.kind),
+            "params" => if wants(w, !e.params.is_empty()) { write_params(mut w, e.params) },
+            "enabled" => if wants(w, !e.enabled) { write_flag(mut w, e.enabled) },
+            _ => {}
+        }
+    }
+}
+
+/// A shape that shows part of a clip.
+pub struct Mask {
+    pub id: str
+    /// Which shape: "rectangle", "freeform".
+    pub kind: str
+    /// What it does with the masks before it: "add", "subtract", "intersect" or "none".
+    pub mode: Option<str> = .None
+    pub params: Params = Params {}
+    pub layout: Layout = Layout {}
+}
+
+priv const MASK_FIELDS: [str; 4] = ["id", "type", "mode", "params"]
+
+priv fn read_mask(mut r: Reader, n: std.json.DocNode) -> Mask fails { Damage } {
+    need_fields(r, n, ["id", "type"])?
+    let m = Mask { id: "", kind: "" }
+    m.layout = read_fields(mut r, n, MASK_FIELDS) { r, key, at =>
+        match key {
+            "id" => m.id = read_text(mut r, at)?,
+            "type" => m.kind = read_text(mut r, at)?,
+            "mode" => m.mode = .Some(read_text(mut r, at)?),
+            "params" => m.params = read_params(mut r, at)?,
+            _ => return false,
+        }
+        true
+    }?
+    m
+}
+
+priv fn write_mask(mut w: Writer, m: Mask) {
+    write_fields(mut w, m.layout, MASK_FIELDS) { w, key =>
+        match key {
+            "id" => write_text(mut w, m.id),
+            "type" => write_text(mut w, m.kind),
+            "mode" => write_text_opt(mut w, m.mode),
+            "params" => if wants(w, !m.params.is_empty()) { write_params(mut w, m.params) },
+            _ => {}
+        }
+    }
+}

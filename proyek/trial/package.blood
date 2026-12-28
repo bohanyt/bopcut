@@ -1,0 +1,8 @@
+/// Opens, saves and changes project files, for a check outside the repository.
+Package {
+    name: "trial"
+    entry: "trial.wasm.root"
+    caps: []
+    deps: [Dep { name: "project" }, Dep { name: "clock" }]
+    ffi: Ffi { symbols: ["trial_*"] }
+}

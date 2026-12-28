@@ -1,0 +1,70 @@
+/// Finding things in the project with everything.
+namespace project
+
+priv fn at(ticks: i64) -> clock.MediaTime { clock.MediaTime { ticks } }
+
+priv fn here(move from: ReferenceFrom) -> Reference { Reference { scene: "s-main", from } }
+
+/// The ids of the clips at `places`.
+priv fn ids_of(s: Scene, places: Vec<ClipPlace>) -> str {
+    let ids: Vec<str> = []
+    for place in places { if s.clip_at(place) is .Some(c) { ids.push(c.id.clone()) } }
+    std.text.join(ids, " ")
+}
+
+test "scenes, tracks and clips are found by id" {
+    let p = open(samples.EVERYTHING)?
+    assert p.main_scene() is .Some(main) && main.id == "s-main"
+    assert p.scene("s-mix") is .Some(mix) && mix.name == "Mix 2"
+    assert p.scene("nowhere").is_none()
+    let s = p.scenes[0]
+    assert s.find_track("t-effect") == .Some(.Overlay(2)) && s.find_track("t-main") == .Some(.Main) && s.find_track("t-audio") == .Some(.Audio(0))
+    assert s.track("t-audio") is .Some(t) && t.muted
+    assert s.find_clip("c-image") == .Some(ClipPlace { track: .Main, index: 1 })
+    assert s.clip("c-song").is_none() && s.clip("c-library") is .Some(c) && c.name == "Song"
+    assert s.find_clip("c-cam-1").is_none()
+}
+
+test "a clip is found where nobody told the scene it is" {
+    let p = open(samples.EVERYTHING)?
+    let clip = p.scenes[0].tracks.main.clips.try_remove(0)
+    if move clip is .Some(c) { p.scenes[0].tracks.audio[0].clips.push(move c) }
+    assert p.scenes[0].find_clip("c-video") == .Some(ClipPlace { track: .Audio(0), index: 3 })
+    assert p.scenes[0].find_clip("c-compound") == .Some(ClipPlace { track: .Main, index: 1 })
+}
+
+test "clips at a time" {
+    let p = open(samples.EVERYTHING)?
+    let s = p.scenes[0]
+    assert ids_of(s, s.clips_at(at(0))) == "c-caption c-sticker c-effect c-new c-video c-sound"
+    // The end of a clip is not in it, and its start is.
+    assert ids_of(s, s.clips_at(at(120_000))) == "c-caption c-graphic c-effect c-image c-library"
+    assert ids_of(s, s.clips_at(at(959_999))) == "c-effect c-compound"
+    assert s.clips_at(at(960_000)).is_empty() && s.clips_at(at(-1)).is_empty()
+}
+
+test "how long a scene is" {
+    let p = open(samples.EVERYTHING)?
+    assert p.scenes[0].duration() == at(960_000) && p.scenes[1].duration() == at(360_000)
+    assert open(samples.EMPTY)?.scenes[0].duration() == clock.MediaTime.ZERO
+}
+
+test "the media a project uses" {
+    let used = open(samples.EVERYTHING)?.media_used().items()
+    used.sort()
+    assert std.text.join(used, " ") == "m-cam-1 m-cam-2 m-image m-look m-sound m-video"
+    assert open(samples.EMPTY)?.media_used().is_empty()
+}
+
+test "what refers to a clip" {
+    let p = open(samples.EVERYTHING)?
+    assert p.references("s-main", "c-video") == [
+        here(.Caption("c-caption")), here(.Attached("c-sticker")), here(.TransitionFrom("c-graphic"))
+        here(.Group("c-image")), here(.Setting { clip: "c-image", path: "opacity" }), here(.Note(1)),
+    ]
+    assert p.references("s-main", "c-image") == [here(.Attached("c-sticker")), here(.TransitionInto("c-graphic")), here(.Group("c-video"))]
+    assert p.references("s-cam", "c-cam-1") == [here(.Compound("c-compound"))]
+    assert p.references("s-title", "c-word") == [Reference { scene: "s-title", from: .Template("title") }, Reference { scene: "s-mix", from: .Compound("c-title") }]
+    assert p.references("s-main", "c-new").is_empty() && p.references("s-main", "c-word").is_empty()
+    assert ids_of(p.scenes[0], p.scenes[0].group("g1")) == "c-video c-image"
+}

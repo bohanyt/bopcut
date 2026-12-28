@@ -1,0 +1,9 @@
+namespace project
+
+/// Why a file can't be opened, and where in it: `scenes[0].tracks.main.elements[3].startTime`.
+/// `place` is empty when it is about the whole file.
+@derive(Eq, Show)
+pub struct Damage { pub place: str, pub why: str }
+
+/// One line for the person.
+pub fn Damage.message(d: Damage) -> str { if d.place.is_empty() { d.why.clone() } else { "${d.place}: ${d.why}" } }

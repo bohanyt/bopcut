@@ -1,0 +1,219 @@
+namespace project
+
+/// How one setting of a clip changes over time. `path` names the setting: "opacity", "effects.<id>.params.<key>".
+pub struct Animation { pub path: str, pub channels: Channels }
+
+pub enum Channels {
+    One { channel: Channel }
+    /// A colour or another value with parts, each with its own keyframes.
+    Parts { parts: Vec<ChannelPart> }
+    /// Something else, as its JSON text.
+    Json { text: str }
+}
+
+pub struct ChannelPart { pub name: str, pub channel: Channel }
+
+pub struct Channel {
+    pub keys: Vec<Keyframe> = []
+    /// What the setting does by itself: its `kind` is "loop", "wiggle", "sway" or "spring".
+    pub rule: Option<Params> = .None
+    pub follow: Option<ParamFollow> = .None
+    pub extrapolation: Option<Params> = .None
+    pub layout: Layout = Layout {}
+}
+
+pub struct Keyframe {
+    pub id: str
+    /// From the start of the clip.
+    pub time: clock.MediaTime
+    pub value: Value
+    pub left: Option<Handle> = .None
+    pub right: Option<Handle> = .None
+    /// The way to the next key: "step", "linear" or "bezier". Keys of a text or a switch have none.
+    pub segment: Option<str> = .None
+    pub tangent: Option<str> = .None
+    pub layout: Layout = Layout {}
+}
+
+/// Where a curve leaves or enters a key: a time and a value from it.
+@derive(Copy, Eq, Show)
+pub struct Handle { pub dt: clock.MediaTime, pub dv: f64 }
+
+/// A setting that goes as one of another clip does: that one times `amount`, plus `offset`.
+pub struct ParamFollow {
+    /// The clips followed: more than one when the clip was split.
+    pub to: Vec<str> = []
+    pub path: str = ""
+    pub amount: f64 = 1.0
+    pub offset: f64 = 0.0
+    /// Seconds.
+    pub delay: f64 = 0.0
+    pub layout: Layout = Layout {}
+}
+
+/// Runs `f` on each channel, also those of a value with parts.
+pub fn Animation.each_channel(a: Animation, f: Channel -> ()) {
+    match a.channels {
+        .One(channel) => f(channel),
+        .Parts(parts) => for part in parts { f(part.channel) },
+        .Json(_) => {}
+    }
+}
+
+priv fn read_animations(mut r: Reader, n: std.json.DocNode) -> Vec<Animation> fails { Damage } {
+    if !n.is_object() { fail wrong(r, n, "an object") }
+    let out: Vec<Animation> = []
+    let fields = n.fields()
+    while fields.next(n) is .Some(at) {
+        let path = at.key_str()
+        enter_field(mut r, path)
+        let channels = read_channels(mut r, at.value)?
+        leave_field(mut r)
+        if out.find_index({ a => a.path == path }) is .Some(i) { out[i].channels = move channels } else { out.push(Animation { path, channels }) }
+    }
+    out
+}
+
+priv fn write_animations(mut w: Writer, animations: Vec<Animation>) {
+    w.out.push_byte('{')
+    for a in animations {
+        let _ = open_field(mut w, a.path)
+        match a.channels {
+            .One(channel) => write_channel(mut w, channel),
+            .Parts(parts) => {
+                w.out.push_byte('{')
+                for part in parts {
+                    let _ = open_field(mut w, part.name)
+                    write_channel(mut w, part.channel)
+                }
+                w.out.push_byte('}')
+            }
+            .Json(text) => w.out.push_str(text),
+        }
+    }
+    w.out.push_byte('}')
+}
+
+priv fn has_keys(n: std.json.DocNode) -> bool { if n.get("keys") is .Some(keys) { keys.is_array() } else { false } }
+
+priv fn read_channels(mut r: Reader, n: std.json.DocNode) -> Channels fails { Damage } {
+    if has_keys(n) { return .One(read_channel(mut r, n)?) }
+    let parts: Vec<ChannelPart> = []
+    let fields = n.fields()
+    while fields.next(n) is .Some(at) {
+        let name = at.key_str()
+        if !has_keys(at.value) || parts.any({ p => p.name == name }) { return .Json(raw_json(n)) }
+        enter_field(mut r, name)
+        parts.push(ChannelPart { name, channel: read_channel(mut r, at.value)? })
+        leave_field(mut r)
+    }
+    if parts.is_empty() { .Json(raw_json(n)) } else { .Parts(move parts) }
+}
+
+priv const CHANNEL_FIELDS: [str; 4] = ["keys", "rule", "follow", "extrapolation"]
+
+priv fn read_channel(mut r: Reader, n: std.json.DocNode) -> Channel fails { Damage } {
+    let c = Channel {}
+    c.layout = read_fields(mut r, n, CHANNEL_FIELDS) { r, key, at =>
+        match key {
+            "keys" => c.keys = read_list(mut r, at) { r, item => read_keyframe(mut r, item)? }?,
+            "rule" => c.rule = .Some(read_params(mut r, at)?),
+            "follow" => c.follow = .Some(read_param_follow(mut r, at)?),
+            "extrapolation" => c.extrapolation = .Some(read_params(mut r, at)?),
+            _ => return false,
+        }
+        true
+    }?
+    c
+}
+
+priv fn write_channel(mut w: Writer, c: Channel) {
+    write_fields(mut w, c.layout, CHANNEL_FIELDS) { w, key =>
+        match key {
+            "keys" => write_list(mut w, c.keys) { w, k => write_keyframe(mut w, k) },
+            "rule" => write_params_opt(mut w, c.rule),
+            "follow" => if c.follow is .Some(f) { write_param_follow(mut w, f) },
+            "extrapolation" => write_params_opt(mut w, c.extrapolation),
+            _ => {}
+        }
+    }
+}
+
+priv const KEYFRAME_FIELDS: [str; 7] = ["id", "time", "value", "leftHandle", "rightHandle", "segmentToNext", "tangentMode"]
+
+priv fn read_keyframe(mut r: Reader, n: std.json.DocNode) -> Keyframe fails { Damage } {
+    need_fields(r, n, ["id", "time", "value"])?
+    let k = Keyframe { id: "", time: clock.MediaTime.ZERO, value: .Flag(false) }
+    k.layout = read_fields(mut r, n, KEYFRAME_FIELDS) { r, key, at =>
+        match key {
+            "id" => k.id = read_text(mut r, at)?,
+            "time" => k.time = read_time(mut r, at)?,
+            "value" => k.value = read_value(mut r, at)?,
+            "leftHandle" => k.left = .Some(read_handle(mut r, at)?),
+            "rightHandle" => k.right = .Some(read_handle(mut r, at)?),
+            "segmentToNext" => k.segment = .Some(read_text(mut r, at)?),
+            "tangentMode" => k.tangent = .Some(read_text(mut r, at)?),
+            _ => return false,
+        }
+        true
+    }?
+    k
+}
+
+priv fn write_keyframe(mut w: Writer, k: Keyframe) {
+    write_fields(mut w, k.layout, KEYFRAME_FIELDS) { w, key =>
+        match key {
+            "id" => write_text(mut w, k.id),
+            "time" => write_time(mut w, k.time),
+            "value" => write_value(mut w, k.value),
+            "leftHandle" => if k.left is .Some(h) { write_handle(mut w, h) },
+            "rightHandle" => if k.right is .Some(h) { write_handle(mut w, h) },
+            "segmentToNext" => write_text_opt(mut w, k.segment),
+            "tangentMode" => write_text_opt(mut w, k.tangent),
+            _ => {}
+        }
+    }
+}
+
+priv fn read_handle(mut r: Reader, n: std.json.DocNode) -> Handle fails { Damage } {
+    let dt = number_at(mut r, n, "dt")?
+    let handle = Handle { dt: clock.MediaTime { ticks: std.f64.round(dt).to_i64() }, dv: number_at(mut r, n, "dv")? }
+    let w = new_writer()
+    write_handle(mut w, handle)
+    r.odd = .None
+    check_spelling(mut r, n, w.out)
+    handle
+}
+
+priv fn write_handle(mut w: Writer, h: Handle) { write_pair(mut w, "dt", h.dt.ticks.to_f64(), "dv", h.dv) }
+
+priv const FOLLOW_FIELDS: [str; 5] = ["to", "path", "amount", "offset", "delay"]
+
+priv fn read_param_follow(mut r: Reader, n: std.json.DocNode) -> ParamFollow fails { Damage } {
+    let f = ParamFollow {}
+    f.layout = read_fields(mut r, n, FOLLOW_FIELDS) { r, key, at =>
+        match key {
+            "to" => f.to = read_texts(mut r, at)?,
+            "path" => f.path = read_text(mut r, at)?,
+            "amount" => f.amount = read_number(mut r, at)?,
+            "offset" => f.offset = read_number(mut r, at)?,
+            "delay" => f.delay = read_number(mut r, at)?,
+            _ => return false,
+        }
+        true
+    }?
+    f
+}
+
+priv fn write_param_follow(mut w: Writer, f: ParamFollow) {
+    write_fields(mut w, f.layout, FOLLOW_FIELDS) { w, key =>
+        match key {
+            "to" => if wants(w, !f.to.is_empty()) { write_texts(mut w, f.to) },
+            "path" => if wants(w, !f.path.is_empty()) { write_text(mut w, f.path) },
+            "amount" => if wants(w, f.amount != 1.0) { write_number(mut w, f.amount) },
+            "offset" => if wants(w, f.offset != 0.0) { write_number(mut w, f.offset) },
+            "delay" => if wants(w, f.delay != 0.0) { write_number(mut w, f.delay) },
+            _ => {}
+        }
+    }
+}

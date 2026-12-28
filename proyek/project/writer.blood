@@ -1,0 +1,81 @@
+namespace project
+
+/// Writes the file. `listed`: the field being written was in the file. `fresh`: its record wasn't
+/// read from a file, so what the format asks for is written even when it says nothing.
+priv struct Writer { out: std.bytes.Bytes, listed: bool = false, fresh: bool = true }
+
+/// Whether a field the format asks for is written: always, unless the file left it out and it still says nothing.
+priv fn wants(w: Writer, says_something: bool) -> bool { w.listed || w.fresh || says_something }
+
+priv fn new_writer() -> Writer { Writer { out: std.bytes.Bytes.new() } }
+
+priv fn text_json(text: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    std.json.push_str(mut out, text)
+    out.into_vec()
+}
+
+priv fn texts_json(texts: Vec<str>) -> Vec<u8> {
+    let w = new_writer()
+    write_texts(mut w, texts)
+    w.out.into_vec()
+}
+
+priv fn number_json(value: f64) -> Vec<u8> {
+    let w = new_writer()
+    write_number(mut w, value)
+    w.out.into_vec()
+}
+
+priv fn write_whole(mut w: Writer, value: i64) { w.out.push_str("$value") }
+
+/// As JavaScript writes it, but for very small and very large numbers. JSON has no infinity and no
+/// NaN: they become 0, so that the file still opens.
+priv fn write_number(mut w: Writer, value: f64) {
+    if !value.is_finite() { w.out.push_byte('0'); return }
+    if value == std.f64.round(value) && value.abs() <= MAX_WHOLE.to_f64() { write_whole(mut w, value.to_i64()); return }
+    let digits: [u8; 32] = [0; 32]
+    let len: u64 = 0
+    std.json.put_f64(mut digits, mut len, value)
+    w.out.push_bytes(digits[0..len])
+}
+
+/// Text with something to escape is made apart: in the VM `std.json.push_str` copies all of the output,
+/// as `Bytes.push_i64` does.
+priv fn write_text(mut w: Writer, text: str) {
+    let bytes: [u8] = text
+    if std.json.find_escape(bytes, 0) < bytes.len() { w.out.push_bytes(text_json(text)); return }
+    w.out.push_byte('"')
+    w.out.push_str(text)
+    w.out.push_byte('"')
+}
+priv fn write_time(mut w: Writer, time: clock.MediaTime) { write_whole(mut w, time.ticks) }
+priv fn write_flag(mut w: Writer, on: bool) { w.out.push_str(if on { "true" } else { "false" }) }
+
+@inline
+priv fn write_list<T>(mut w: Writer, items: Vec<T>, item: (mut Writer, T) -> ()) {
+    w.out.push_byte('[')
+    for i in 0..items.len() {
+        if i > 0 { w.out.push_byte(',') }
+        item(mut w, items[i])
+    }
+    w.out.push_byte(']')
+}
+
+priv fn write_text_opt(mut w: Writer, text: Option<str>) { if text is .Some(t) { write_text(mut w, t) } }
+priv fn write_time_opt(mut w: Writer, time: Option<clock.MediaTime>) { if time is .Some(t) { write_time(mut w, t) } }
+priv fn write_number_opt(mut w: Writer, value: Option<f64>) { if value is .Some(x) { write_number(mut w, x) } }
+
+/// A switch that can be left out of the file, and is then off.
+priv fn write_switch(mut w: Writer, on: bool) { if w.listed || on { write_flag(mut w, on) } }
+
+priv fn write_texts(mut w: Writer, texts: Vec<str>) { write_list(mut w, texts) { w, text => write_text(mut w, text) } }
+
+priv fn write_pair(mut w: Writer, first: str, a: f64, second: str, b: f64) {
+    w.out.push_byte('{')
+    let _ = open_field(mut w, first)
+    write_number(mut w, a)
+    let _ = open_field(mut w, second)
+    write_number(mut w, b)
+    w.out.push_byte('}')
+}

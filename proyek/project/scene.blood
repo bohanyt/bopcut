@@ -1,0 +1,142 @@
+namespace project
+
+/// One timeline: the main scene, a Mix, or the inside of a compound clip.
+pub struct Scene {
+    pub id: str
+    pub tracks: Tracks
+    pub name: str = ""
+    pub is_main: bool = false
+    /// "compound" for the inside of a compound clip.
+    pub kind: Option<str> = .None
+    /// "3d" when its clips stand in one space.
+    pub space: Option<str> = .None
+    /// The frame of a Mix. Without one it has that of the project.
+    pub canvas: Option<Size> = .None
+    pub origin: Option<CompoundOrigin> = .None
+    /// The tracks that are the angles of a multicam clip, in their order.
+    pub angles: Option<Angles> = .None
+    pub template: Option<Template> = .None
+    pub notes: Vec<Note> = []
+    pub created_at: str = ""
+    pub updated_at: str = ""
+    pub layout: Layout = Layout {}
+    /// The revision of the project in which anything in it last changed. Not in the file.
+    pub changed: u64 = 0
+    pub spots: Spots = Spots { by_id: Map.new() }
+}
+
+pub struct Angles { pub tracks: Vec<str>, pub layout: Layout = Layout {} }
+
+/// Where the tracks of a compound clip came from, so that ungrouping can put them back.
+pub struct CompoundOrigin {
+    pub host_tracks: Vec<str> = []
+    /// The host's track for each track in here.
+    pub sources: Params = Params {}
+    pub layout: Layout = Layout {}
+}
+
+pub fn Scene.is_compound(s: Scene) -> bool { s.kind == .Some("compound") }
+pub fn Scene.is_3d(s: Scene) -> bool { s.space == .Some("3d") }
+
+priv const SCENE_FIELDS: [str; 13] = [
+    "id", "name", "isMain", "kind", "space", "compoundOrigin", "multicam", "template", "canvasSize", "tracks", "bookmarks",
+    "createdAt", "updatedAt",
+]
+
+priv fn read_scene(mut r: Reader, n: std.json.DocNode) -> Scene fails { Damage } {
+    need_fields(r, n, ["id", "tracks"])?
+    let s = Scene { id: "", tracks: Tracks { main: Track { id: "", kind: .Video } } }
+    s.layout = read_fields(mut r, n, SCENE_FIELDS) { r, key, at =>
+        match key {
+            "id" => s.id = read_text(mut r, at)?,
+            "name" => s.name = read_text(mut r, at)?,
+            "isMain" => s.is_main = read_flag(r, at)?,
+            "kind" => s.kind = .Some(read_text(mut r, at)?),
+            "space" => s.space = .Some(read_text(mut r, at)?),
+            "compoundOrigin" => s.origin = .Some(read_origin(mut r, at)?),
+            "multicam" => s.angles = .Some(read_angles(mut r, at)?),
+            "template" => s.template = .Some(read_template(mut r, at)?),
+            "canvasSize" => s.canvas = .Some(read_size(mut r, at)?),
+            "tracks" => s.tracks = read_tracks(mut r, at)?,
+            "bookmarks" => s.notes = read_list(mut r, at) { r, item => read_note(mut r, item)? }?,
+            "createdAt" => s.created_at = read_text(mut r, at)?,
+            "updatedAt" => s.updated_at = read_text(mut r, at)?,
+            _ => return false,
+        }
+        true
+    }?
+    check_ids(r, s)?
+    remember_spots(mut s)
+    s
+}
+
+priv fn write_scene(mut w: Writer, s: Scene) {
+    write_fields(mut w, s.layout, SCENE_FIELDS) { w, key =>
+        match key {
+            "id" => write_text(mut w, s.id),
+            "name" => if wants(w, !s.name.is_empty()) { write_text(mut w, s.name) },
+            "isMain" => if wants(w, s.is_main) { write_flag(mut w, s.is_main) },
+            "kind" => write_text_opt(mut w, s.kind),
+            "space" => write_text_opt(mut w, s.space),
+            "compoundOrigin" => if s.origin is .Some(origin) { write_origin(mut w, origin) },
+            "multicam" => if s.angles is .Some(angles) { write_angles(mut w, angles) },
+            "template" => if s.template is .Some(template) { write_template(mut w, template) },
+            "canvasSize" => write_size_opt(mut w, s.canvas),
+            "tracks" => write_tracks(mut w, s.tracks),
+            "bookmarks" => if wants(w, !s.notes.is_empty()) { write_list(mut w, s.notes) { w, note => write_note(mut w, note) } },
+            "createdAt" => if wants(w, !s.created_at.is_empty()) { write_text(mut w, s.created_at) },
+            "updatedAt" => if wants(w, !s.updated_at.is_empty()) { write_text(mut w, s.updated_at) },
+            _ => {}
+        }
+    }
+}
+
+/// Edits name tracks and clips by id, so within a scene an id is there once.
+priv fn check_ids(r: Reader, s: Scene) fails { Damage } {
+    let tracks: Set<str> = Set.new()
+    let clips: Set<str> = Set.new()
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        if !tracks.insert(t.id.clone()) { fail damage_at(r, "two tracks have the id \"${t.id}\"") }
+        for c in t.clips { if !clips.insert(c.id.clone()) { fail damage_at(r, "two clips have the id \"${c.id}\"") } }
+    }
+}
+
+priv const ANGLES_FIELDS: [str; 1] = ["angles"]
+
+priv fn read_angles(mut r: Reader, n: std.json.DocNode) -> Angles fails { Damage } {
+    need_fields(r, n, ANGLES_FIELDS)?
+    let a = Angles { tracks: [] }
+    a.layout = read_fields(mut r, n, ANGLES_FIELDS) { r, _, at =>
+        a.tracks = read_texts(mut r, at)?
+        true
+    }?
+    a
+}
+
+priv fn write_angles(mut w: Writer, a: Angles) {
+    write_fields(mut w, a.layout, ANGLES_FIELDS) { w, _ => write_texts(mut w, a.tracks) }
+}
+
+priv const ORIGIN_FIELDS: [str; 2] = ["hostTrackOrder", "trackSources"]
+
+priv fn read_origin(mut r: Reader, n: std.json.DocNode) -> CompoundOrigin fails { Damage } {
+    let o = CompoundOrigin {}
+    o.layout = read_fields(mut r, n, ORIGIN_FIELDS) { r, key, at =>
+        match key {
+            "hostTrackOrder" => o.host_tracks = read_texts(mut r, at)?,
+            _ => o.sources = read_params(mut r, at)?,
+        }
+        true
+    }?
+    o
+}
+
+priv fn write_origin(mut w: Writer, o: CompoundOrigin) {
+    write_fields(mut w, o.layout, ORIGIN_FIELDS) { w, key =>
+        match key {
+            "hostTrackOrder" => if wants(w, !o.host_tracks.is_empty()) { write_texts(mut w, o.host_tracks) },
+            _ => if wants(w, !o.sources.is_empty()) { write_params(mut w, o.sources) },
+        }
+    }
+}

@@ -1,0 +1,73 @@
+namespace project
+
+/// What was done to a project, to go back and forth in it. It is kept apart from the project: opening
+/// another one starts a new history.
+pub struct History {
+    priv done: Vec<Step> = []
+    priv undone: Vec<Step> = []
+    /// Older steps are forgotten.
+    pub limit: u64 = 200
+}
+
+/// One step for the person, whatever number of edits it took. `back` undoes it, in the order to apply.
+priv struct Step { label: str, back: Vec<Edit> }
+
+pub fn History.new() -> History { History {} }
+
+/// What undo and redo would do next, in the words of the step.
+pub fn History.undo_label(h: History) -> Option<view str> { if h.done.is_empty() { .None } else { .Some(h.done[h.done.len() - 1].label) } }
+pub fn History.redo_label(h: History) -> Option<view str> { if h.undone.is_empty() { .None } else { .Some(h.undone[h.undone.len() - 1].label) } }
+
+/// Applies `edits` as one step: all of them, or none.
+pub fn History.run(mut h: History, mut p: Project, label: str, move edits: Vec<Edit>) fails { Refused } {
+    let back = p.apply_all(move edits)?
+    h.undone.clear()
+    if back.is_empty() { return }
+    h.done.push(Step { label: label.clone(), back })
+    if h.done.len() > h.limit { h.done.drop_front(h.done.len() - h.limit) }
+}
+
+/// Applies `edits` as part of the last step: what follows from it, or the next letter of a name.
+pub fn History.extend(mut h: History, mut p: Project, move edits: Vec<Edit>) fails { Refused } {
+    let back = p.apply_all(move edits)?
+    h.undone.clear()
+    if h.done.is_empty() {
+        h.done.push(Step { label: "", back })
+        return
+    }
+    let last = h.done.len() - 1
+    let before = std.mem.take(mut h.done[last].back)
+    back.append_move(move before)
+    h.done[last].back = move back
+}
+
+/// Applies `edits` in place of the last step. A drag gives all its edits again for each move of the
+/// pointer, worked out from where it started, and is one step in the end. When they are refused the last
+/// step stays.
+pub fn History.again(mut h: History, mut p: Project, move edits: Vec<Edit>) fails { Refused } {
+    if h.done.is_empty() { return h.run(mut p, "", move edits)? }
+    let last = h.done.len() - 1
+    let forth = p.apply_all(std.mem.take(mut h.done[last].back))?
+    let back = p.apply_all(move edits) catch {
+        why => {
+            h.done[last].back = p.apply_all(move forth)?
+            fail why
+        }
+    }
+    h.done[last].back = move back
+    h.undone.clear()
+}
+
+/// Takes the last step back. False when there is none.
+pub fn History.undo(mut h: History, mut p: Project) -> bool fails { Refused } { step_over(mut p, mut h.done, mut h.undone)? }
+
+/// Does the step again that was undone last. False when there is none.
+pub fn History.redo(mut h: History, mut p: Project) -> bool fails { Refused } { step_over(mut p, mut h.undone, mut h.done)? }
+
+/// Refused only when the project was changed without the history: the step is then gone.
+priv fn step_over(mut p: Project, mut from: Vec<Step>, mut to: Vec<Step>) -> bool fails { Refused } {
+    let step = from.try_pop() ?? return false
+    let Step { label, back } = move step
+    to.push(Step { label, back: p.apply_all(move back)? })
+    true
+}

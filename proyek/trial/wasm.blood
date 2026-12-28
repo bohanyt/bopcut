@@ -1,0 +1,100 @@
+namespace trial.wasm
+
+/// A project, its undo steps, and the last text for the caller.
+struct Desk { p: Option<project.Project>, h: project.History, out: str }
+
+priv fn with_desk(handle: u64, f: |mut Desk| -> u32) -> u32 {
+    let d = std.hot.box_take<Desk>(handle)
+    let n = f(mut d)
+    std.hot.box_put<Desk>(handle, move d)
+    n
+}
+
+/// The desk; `trial_text` gives why when the file did not open.
+@export("trial_open")
+pub fn open(data: [u8]) -> u64 {
+    let text = std.text.from_utf8_slice(data) catch { std.Malformed { .. } => return 0 }
+    let d = Desk { p: .None, h: project.History.new(), out: "" }
+    match try project.open(text) {
+        .Ok(p) => d.p = .Some(move p),
+        .Err(bad) => d.out = bad.message(),
+    }
+    std.hot.box_new<Desk>(move d)
+}
+
+@export("trial_close")
+pub fn close(handle: u64) { std.hot.box_drop<Desk>(handle) }
+
+@export("trial_is_open")
+pub fn is_open(handle: u64) -> u32 { with_desk(handle) { d => if d.p.is_some() { 1 } else { 0 } } }
+
+/// Saves into the desk and answers the length.
+@export("trial_save")
+pub fn save(handle: u64) -> u32 {
+    with_desk(handle) { d =>
+        if d.p is .Some(p) { d.out = project.save(p) }
+        d.out.len().to_u32()
+    }
+}
+
+@export("trial_text_len")
+pub fn text_len(handle: u64) -> u32 { with_desk(handle) { d => d.out.len().to_u32() } }
+
+@export("trial_text")
+pub fn text(handle: u64, mut out: [u8]) -> u32 {
+    with_desk(handle) { d =>
+        for at in 0..d.out.len() { out[at] = d.out.byte(at) }
+        d.out.len().to_u32()
+    }
+}
+
+/// Changes each clip of each scene in a step of its own: later, renamed, hidden. Answers how many steps.
+@export("trial_change")
+pub fn change(handle: u64) -> u32 {
+    with_desk(handle) { d =>
+        d.h.limit = 1000000
+        let n: u32 = 0
+        let p = std.mem.replace(mut d.p, .None) ?? return 0
+            let ids: Vec<(str, str)> = []
+            for s in p.scenes {
+                for place in s.clips_where({ _c => true }) {
+                    if s.clip_at(place) is .Some(c) { ids.push((s.id.clone(), c.id.clone())) }
+                }
+            }
+            for (scene, id) in ids {
+                let edits: Vec<project.Edit> = [
+                    project.Edit.set_clip(scene, id, .Name("changed")),
+                    project.Edit.set_clip(scene, id, .Start(clock.MediaTime { ticks: 7 })),
+                    project.Edit.set_clip(scene, id, .Hidden(true)),
+                ]
+                match try d.h.run(mut p, "change", move edits) { .Ok(_) => n += 1, .Err(_) => return 4000000000 }
+            }
+        d.p = .Some(move p)
+        n
+    }
+}
+
+@export("trial_undo")
+pub fn undo(handle: u64) -> u32 {
+    with_desk(handle) { d =>
+        let n: u32 = 0
+        let p = std.mem.replace(mut d.p, .None) ?? return 0
+            while (try d.h.undo(mut p)) is .Ok(true) { n += 1 }
+        d.p = .Some(move p)
+        n
+    }
+}
+
+@export("trial_root")
+pub fn root() -> u8 {
+    let h = open("{}")
+    let _ = is_open(h)
+    let _ = save(h)
+    let _ = text_len(h)
+    let out: [u8; 4] = [0; 4]
+    let _ = text(h, mut out)
+    let _ = change(h)
+    let _ = undo(h)
+    close(h)
+    0
+}

@@ -1,0 +1,121 @@
+namespace project
+
+/// Reads values out of the parsed file.
+///
+/// `odd`: a value can be spelled in another way than the writer would (`1.0`, half an emoji, `null`
+/// for a field that isn't there). Then this holds what the writer would write, and the layout keeps
+/// the file's own text until the value changes.
+priv struct Reader { place: Vec<Level> = [], odd: Option<str> = .None }
+
+priv enum Level { Key { name: str }, Item { index: u64 } }
+
+priv fn enter_field(mut r: Reader, key: str) { r.place.push(.Key(key.clone())) }
+priv fn leave_field(mut r: Reader) { r.place.truncate(r.place.len() - 1) }
+
+/// Times and counts stay where a JavaScript number is exact, so adding a few can't overflow.
+priv const MAX_WHOLE: i64 = 9_007_199_254_740_991
+
+priv fn damage_at(r: Reader, why: str) -> Damage {
+    let place = ""
+    for level in r.place {
+        match level {
+            .Key(name) => {
+                if !place.is_empty() { place.push(".") }
+                place.push(name)
+            }
+            .Item(index) => place.push("[$index]"),
+        }
+    }
+    Damage { place, why: why.clone() }
+}
+
+priv fn wrong(r: Reader, n: std.json.DocNode, wanted: str) -> Damage {
+    let raw = n.raw_bytes()
+    let shown = if raw.len() <= 40 { std.text.from_utf8_lossy(raw) } else {
+        match n.kind() { .Object => "an object", .Array => "a list", .Str => "a long text", _ => "a long number" }
+    }
+    damage_at(r, "$wanted is needed here, not $shown")
+}
+
+/// Remembers it when the file doesn't spell the value as `usual`.
+priv fn check_spelling(mut r: Reader, n: std.json.DocNode, usual: [u8]) {
+    if n.raw_bytes() != usual { r.odd = .Some(std.text.from_utf8_lossy(usual)) }
+}
+
+priv fn read_text(mut r: Reader, n: std.json.DocNode) -> str fails { Damage } {
+    let text = n.as_str() ?? fail wrong(r, n, "a text")
+    // Only an escape can be spelled in two ways.
+    let raw = n.raw_bytes()
+    if raw.find_byte(0, raw.len(), '\\') < raw.len() { check_spelling(mut r, n, text_json(text)) }
+    text
+}
+
+priv fn read_flag(r: Reader, n: std.json.DocNode) -> bool fails { Damage } { n.as_bool() ?? fail wrong(r, n, "true or false") }
+
+priv fn read_number(mut r: Reader, n: std.json.DocNode) -> f64 fails { Damage } {
+    let value = n.as_f64() ?? fail wrong(r, n, "a number")
+    check_spelling(mut r, n, number_json(value))
+    value
+}
+
+/// A whole number. A fraction is rounded.
+priv fn read_whole(mut r: Reader, n: std.json.DocNode) -> i64 fails { Damage } {
+    let value = n.as_i64() ?? {
+        let exact = n.as_f64() ?? fail wrong(r, n, "a whole number")
+        std.f64.round(exact).to_i64()
+    }
+    if value > MAX_WHOLE || value < -MAX_WHOLE { fail wrong(r, n, "a number up to $MAX_WHOLE") }
+    check_spelling(mut r, n, "$value")
+    value
+}
+
+priv fn read_time(mut r: Reader, n: std.json.DocNode) -> clock.MediaTime fails { Damage } {
+    clock.MediaTime { ticks: read_whole(mut r, n)? }
+}
+
+@inline
+priv fn read_list<T>(mut r: Reader, n: std.json.DocNode, item: (mut Reader, std.json.DocNode) -> T fails E) -> Vec<T> fails { Damage, E } {
+    if !n.is_array() { fail wrong(r, n, "a list") }
+    let out: Vec<T> = []
+    let items = n.elems()
+    while items.next(n) is .Some(at) {
+        r.place.push(.Item(out.len()))
+        out.push(item(mut r, at)?)
+        leave_field(mut r)
+    }
+    out
+}
+
+priv fn read_texts(mut r: Reader, n: std.json.DocNode) -> Vec<str> fails { Damage } {
+    let texts = read_list(mut r, n) { r, at => read_text(mut r, at)? }?
+    if r.odd.is_some() { r.odd = .Some(std.text.from_utf8_lossy(texts_json(texts))) }
+    texts
+}
+
+/// The value as the file has it.
+priv fn raw_json(n: std.json.DocNode) -> str { std.text.from_utf8_lossy(n.raw_bytes()) }
+
+/// Fails when one of `keys` isn't in the object `n`.
+priv fn need_fields(r: Reader, n: std.json.DocNode, keys: [str]) fails { Damage } {
+    if !n.is_object() { fail wrong(r, n, "an object") }
+    for key in keys {
+        let at = n.get(key) ?? fail damage_at(r, "\"$key\" is missing")
+        if at.is_null() { fail damage_at(r, "\"$key\" is empty") }
+    }
+}
+
+priv fn text_at(mut r: Reader, n: std.json.DocNode, key: str) -> str fails { Damage } {
+    need_fields(r, n, [key.clone()])?
+    enter_field(mut r, key)
+    let text = read_text(mut r, n.get(key) ?? n)?
+    leave_field(mut r)
+    text
+}
+
+priv fn number_at(mut r: Reader, n: std.json.DocNode, key: str) -> f64 fails { Damage } {
+    need_fields(r, n, [key.clone()])?
+    enter_field(mut r, key)
+    let value = read_number(mut r, n.get(key) ?? n)?
+    leave_field(mut r)
+    value
+}

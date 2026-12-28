@@ -1,0 +1,60 @@
+/// 3,000 clips on one track.
+namespace project
+
+priv const CLIPS: u64 = 3000
+
+priv fn large() -> Project {
+    let main = Track { id: "t", kind: .Video }
+    for i in 0..CLIPS {
+        main.clips.push(Clip { id: "c$i", content: .Video("m"), start: clock.MediaTime { ticks: i.to_i64() * 100 }, duration: clock.MediaTime { ticks: 100 } })
+    }
+    let p = Project {
+        metadata: Metadata { id: "p" }, settings: Settings { fps: clock.FrameRate.FPS_30, canvas: Size { width: 1920.0, height: 1080.0 } }
+        scenes: [Scene { id: "s", tracks: Tracks { main: move main } }]
+    }
+    remember_spots(mut p.scenes[0])
+    p
+}
+
+@timeout(ms: 90000)
+test "3,000 clips open and save byte for byte" {
+    let text = samples.long(CLIPS)
+    let p = open(text)?
+    assert p.scenes[0].tracks.main.clips.len() == CLIPS
+    assert save(p) == text
+}
+
+/// The work of one edit and its undo. A copy of the project would take 3,000 allocations and more.
+@budget(max_steps: 3_000, max_heap_allocs: 40)
+priv fn change_one(mut p: Project, move edit: Edit) fails { Refused } {
+    let back = p.apply(move edit)?
+    let _ = p.apply(move back)?
+}
+
+test "one change costs the same whatever the number of clips" {
+    let p = large()
+    change_one(mut p, Edit.set_clip("s", "c2999", .Name("x")))?
+    change_one(mut p, Edit.set_clip("s", "c0", .Start(clock.MediaTime { ticks: 5 })))?
+    change_one(mut p, Edit.set_param("s", "c1500", "opacity", .Some(.Number(0.5))))?
+    assert p.revision == 6
+}
+
+test "moving all clips is one step" {
+    let p = large()
+    let h = History.new()
+    let edits = [Edit.set_clip("s", "c$i", .Start(clock.MediaTime { ticks: i.to_i64() * 100 + 50 })) for i in 0..CLIPS]
+    h.run(mut p, "Move", move edits)?
+    assert p.scenes[0].duration().ticks == 300_050
+    let _ = h.undo(mut p)?
+    assert p.scenes[0].duration().ticks == 300_000
+}
+
+test "removing 100 clips and undo" {
+    let p = large()
+    let h = History.new()
+    let edits: Vec<Edit> = [.In { scene: "s", edit: .RemoveClip { id: "c${i * 2}" } } for i in 0..100]
+    h.run(mut p, "Delete", move edits)?
+    assert p.scenes[0].tracks.main.clips.len() == CLIPS - 100
+    let _ = h.undo(mut p)?
+    assert p.scenes[0].tracks.main.clips.len() == CLIPS && p.scenes[0].find_clip("c234") == .Some(ClipPlace { track: .Main, index: 234 })
+}

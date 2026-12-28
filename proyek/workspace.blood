@@ -1,0 +1,1 @@
+Workspace { members: ["clock", "project", "trial"], toolchain: "0.0.25" }

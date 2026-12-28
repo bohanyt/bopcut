@@ -1,0 +1,6 @@
+/// A project as typed data: open and save its file, find things in it, change it and undo that.
+Package {
+    name: "project"
+    caps: []
+    deps: [Dep { name: "clock" }]
+}

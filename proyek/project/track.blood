@@ -1,0 +1,111 @@
+namespace project
+
+/// A row of the timeline. The file keeps its clips in any order.
+pub struct Track {
+    pub id: str
+    pub kind: TrackKind
+    pub name: str = ""
+    pub clips: Vec<Clip> = []
+    pub muted: bool = false
+    pub hidden: bool = false
+    pub locked: bool = false
+    /// The sound effects all its clips go through together.
+    pub audio_fx: Option<Params> = .None
+    pub layout: Layout = Layout {}
+    /// The revision of the project in which it or a clip on it last changed. Not in the file.
+    pub changed: u64 = 0
+}
+
+@derive(Eq, Show)
+pub enum TrackKind { Video, Text, Audio, Graphic, Effect, Other { name: str } }
+
+pub fn TrackKind.name(k: TrackKind) -> view str {
+    match k { .Video => "video", .Text => "text", .Audio => "audio", .Graphic => "graphic", .Effect => "effect", .Other(name) => name }
+}
+
+/// The tracks of a scene: `overlay` from top to bottom, then `main`, then `audio`.
+pub struct Tracks {
+    pub overlay: Vec<Track> = []
+    pub main: Track
+    pub audio: Vec<Track> = []
+    pub layout: Layout = Layout {}
+}
+
+/// Where a track is.
+@derive(Copy, Eq, Show)
+pub enum TrackPlace { Overlay { index: u64 }, Main, Audio { index: u64 } }
+
+/// Where a clip is: its track, and its index in the track's list.
+@derive(Copy, Eq, Show)
+pub struct ClipPlace { pub track: TrackPlace, pub index: u64 }
+
+priv const TRACK_FIELDS: [str; 8] = ["id", "name", "type", "elements", "muted", "hidden", "locked", "audioFx"]
+
+priv fn read_track(mut r: Reader, n: std.json.DocNode) -> Track fails { Damage } {
+    need_fields(r, n, ["id", "type", "elements"])?
+    let t = Track { id: "", kind: .Video }
+    t.layout = read_fields(mut r, n, TRACK_FIELDS) { r, key, at =>
+        match key {
+            "id" => t.id = read_text(mut r, at)?,
+            "name" => t.name = read_text(mut r, at)?,
+            "type" => t.kind = track_kind(read_text(mut r, at)?),
+            "elements" => t.clips = read_list(mut r, at) { r, item => read_clip(mut r, item)? }?,
+            "muted" => t.muted = read_flag(r, at)?,
+            "hidden" => t.hidden = read_flag(r, at)?,
+            "locked" => t.locked = read_flag(r, at)?,
+            "audioFx" => t.audio_fx = .Some(read_params(mut r, at)?),
+            _ => return false,
+        }
+        true
+    }?
+    t
+}
+
+priv fn track_kind(move name: str) -> TrackKind {
+    match name { "video" => .Video, "text" => .Text, "audio" => .Audio, "graphic" => .Graphic, "effect" => .Effect, _ => .Other(move name) }
+}
+
+priv fn write_track(mut w: Writer, t: Track) {
+    write_fields(mut w, t.layout, TRACK_FIELDS) { w, key =>
+        match key {
+            "id" => write_text(mut w, t.id),
+            "name" => if wants(w, !t.name.is_empty()) { write_text(mut w, t.name) },
+            "type" => write_text(mut w, t.kind.name()),
+            "elements" => write_list(mut w, t.clips) { w, c => write_clip(mut w, c) },
+            // The format asks for these two only on tracks with sound and tracks with a picture.
+            "muted" => if w.listed || t.muted || (w.fresh && t.kind is .Video | .Audio) { write_flag(mut w, t.muted) },
+            "hidden" => if w.listed || t.hidden || (w.fresh && !(t.kind is .Audio)) { write_flag(mut w, t.hidden) },
+            "locked" => write_switch(mut w, t.locked),
+            "audioFx" => write_params_opt(mut w, t.audio_fx),
+            _ => {}
+        }
+    }
+}
+
+priv const TRACKS_FIELDS: [str; 3] = ["overlay", "main", "audio"]
+
+priv fn read_tracks(mut r: Reader, n: std.json.DocNode) -> Tracks fails { Damage } {
+    need_fields(r, n, ["main"])?
+    let tracks = Tracks { main: Track { id: "", kind: .Video } }
+    tracks.layout = read_fields(mut r, n, TRACKS_FIELDS) { r, key, at =>
+        match key {
+            "overlay" => tracks.overlay = read_list(mut r, at) { r, item => read_track(mut r, item)? }?,
+            "main" => tracks.main = read_track(mut r, at)?,
+            "audio" => tracks.audio = read_list(mut r, at) { r, item => read_track(mut r, item)? }?,
+            _ => return false,
+        }
+        true
+    }?
+    tracks
+}
+
+priv fn write_tracks(mut w: Writer, tracks: Tracks) {
+    write_fields(mut w, tracks.layout, TRACKS_FIELDS) { w, key =>
+        match key {
+            "overlay" => if wants(w, !tracks.overlay.is_empty()) { write_list(mut w, tracks.overlay) { w, t => write_track(mut w, t) } },
+            "main" => write_track(mut w, tracks.main),
+            "audio" => if wants(w, !tracks.audio.is_empty()) { write_list(mut w, tracks.audio) { w, t => write_track(mut w, t) } },
+            _ => {}
+        }
+    }
+}

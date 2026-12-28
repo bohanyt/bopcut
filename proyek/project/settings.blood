@@ -1,0 +1,181 @@
+namespace project
+
+/// In pixels.
+@derive(Copy, Eq, Show)
+pub struct Size { pub width: f64, pub height: f64 }
+
+pub struct Settings {
+    pub fps: clock.FrameRate
+    pub canvas: Size
+    /// "preset" or "custom".
+    pub canvas_mode: Option<str> = .None
+    pub last_custom_canvas: Option<Size> = .None
+    pub original_canvas: Option<Size> = .None
+    /// Somebody picked the frame, so the first clip doesn't change it.
+    pub canvas_chosen: bool = false
+    /// Gaps that edits leave on the main track close by themselves.
+    pub ripples_main: bool = false
+    /// Its `type` is "color" with a `color`, or "blur" with a `blurIntensity`.
+    pub background: Params = Params {}
+    /// Of motion blur, in degrees. 180 when left out.
+    pub shutter_angle: Option<f64> = .None
+    pub layout: Layout = Layout {}
+}
+
+pub struct Metadata {
+    pub id: str
+    pub name: str = ""
+    /// "editing", "creating" or "generating".
+    pub mode: Option<str> = .None
+    /// Nobody named it yet: its first media does.
+    pub auto_named: bool = false
+    pub thumbnail: Option<str> = .None
+    /// How long the main scene was when the project was saved.
+    pub duration: clock.MediaTime = clock.MediaTime.ZERO
+    /// Dates as the file has them: "2026-01-31T12:00:00.000Z".
+    pub created_at: str = ""
+    pub updated_at: str = ""
+    pub layout: Layout = Layout {}
+}
+
+/// Where the person was looking.
+pub struct ViewState {
+    pub zoom: f64 = 1.0
+    pub scroll_left: f64 = 0.0
+    pub playhead: clock.MediaTime = clock.MediaTime.ZERO
+    pub layout: Layout = Layout {}
+}
+
+priv fn read_size(mut r: Reader, n: std.json.DocNode) -> Size fails { Damage } {
+    let size = Size { width: number_at(mut r, n, "width")?, height: number_at(mut r, n, "height")? }
+    let w = new_writer()
+    write_size(mut w, size)
+    r.odd = .None
+    check_spelling(mut r, n, w.out)
+    size
+}
+
+priv fn write_size(mut w: Writer, size: Size) { write_pair(mut w, "width", size.width, "height", size.height) }
+priv fn write_size_opt(mut w: Writer, size: Option<Size>) { if size is .Some(s) { write_size(mut w, s) } }
+
+priv fn read_fps(mut r: Reader, n: std.json.DocNode) -> clock.FrameRate fails { Damage } {
+    let numerator = number_at(mut r, n, "numerator")?
+    let denominator = number_at(mut r, n, "denominator")?
+    let rate = clock.FrameRate { numerator: numerator.to_u32(), denominator: denominator.to_u32() }
+    if !rate.is_valid() || rate.numerator.to_f64() != numerator || rate.denominator.to_f64() != denominator { fail wrong(r, n, "a frame rate") }
+    let w = new_writer()
+    write_fps(mut w, rate)
+    r.odd = .None
+    check_spelling(mut r, n, w.out)
+    rate
+}
+
+priv fn write_fps(mut w: Writer, rate: clock.FrameRate) {
+    write_pair(mut w, "numerator", rate.numerator.to_f64(), "denominator", rate.denominator.to_f64())
+}
+
+priv const SETTINGS_FIELDS: [str; 9] = [
+    "fps", "canvasSize", "canvasSizeMode", "lastCustomCanvasSize", "originalCanvasSize", "canvasSizeChosen", "ripplesMain",
+    "background", "shutterAngle",
+]
+
+priv fn read_settings(mut r: Reader, n: std.json.DocNode) -> Settings fails { Damage } {
+    need_fields(r, n, ["fps", "canvasSize"])?
+    let s = Settings { fps: clock.FrameRate.FPS_30, canvas: Size { width: 0.0, height: 0.0 } }
+    s.layout = read_fields(mut r, n, SETTINGS_FIELDS) { r, key, at =>
+        match key {
+            "fps" => s.fps = read_fps(mut r, at)?,
+            "canvasSize" => s.canvas = read_size(mut r, at)?,
+            "canvasSizeMode" => s.canvas_mode = .Some(read_text(mut r, at)?),
+            "lastCustomCanvasSize" => s.last_custom_canvas = .Some(read_size(mut r, at)?),
+            "originalCanvasSize" => s.original_canvas = .Some(read_size(mut r, at)?),
+            "canvasSizeChosen" => s.canvas_chosen = read_flag(r, at)?,
+            "ripplesMain" => s.ripples_main = read_flag(r, at)?,
+            "background" => s.background = read_params(mut r, at)?,
+            "shutterAngle" => s.shutter_angle = .Some(read_number(mut r, at)?),
+            _ => return false,
+        }
+        true
+    }?
+    s
+}
+
+priv fn write_settings(mut w: Writer, s: Settings) {
+    write_fields(mut w, s.layout, SETTINGS_FIELDS) { w, key =>
+        match key {
+            "fps" => write_fps(mut w, s.fps),
+            "canvasSize" => write_size(mut w, s.canvas),
+            "canvasSizeMode" => write_text_opt(mut w, s.canvas_mode),
+            "lastCustomCanvasSize" => write_size_opt(mut w, s.last_custom_canvas),
+            "originalCanvasSize" => write_size_opt(mut w, s.original_canvas),
+            "canvasSizeChosen" => write_switch(mut w, s.canvas_chosen),
+            "ripplesMain" => write_switch(mut w, s.ripples_main),
+            "background" => if wants(w, !s.background.is_empty()) { write_params(mut w, s.background) },
+            "shutterAngle" => write_number_opt(mut w, s.shutter_angle),
+            _ => {}
+        }
+    }
+}
+
+priv const METADATA_FIELDS: [str; 8] = ["id", "name", "mode", "autoNamed", "thumbnail", "duration", "createdAt", "updatedAt"]
+
+priv fn read_metadata(mut r: Reader, n: std.json.DocNode) -> Metadata fails { Damage } {
+    need_fields(r, n, ["id"])?
+    let m = Metadata { id: "" }
+    m.layout = read_fields(mut r, n, METADATA_FIELDS) { r, key, at =>
+        match key {
+            "id" => m.id = read_text(mut r, at)?,
+            "name" => m.name = read_text(mut r, at)?,
+            "mode" => m.mode = .Some(read_text(mut r, at)?),
+            "autoNamed" => m.auto_named = read_flag(r, at)?,
+            "thumbnail" => m.thumbnail = .Some(read_text(mut r, at)?),
+            "duration" => m.duration = read_time(mut r, at)?,
+            "createdAt" => m.created_at = read_text(mut r, at)?,
+            "updatedAt" => m.updated_at = read_text(mut r, at)?,
+            _ => return false,
+        }
+        true
+    }?
+    m
+}
+
+priv fn write_metadata(mut w: Writer, m: Metadata) {
+    write_fields(mut w, m.layout, METADATA_FIELDS) { w, key =>
+        match key {
+            "id" => write_text(mut w, m.id),
+            "name" => if wants(w, !m.name.is_empty()) { write_text(mut w, m.name) },
+            "mode" => write_text_opt(mut w, m.mode),
+            "autoNamed" => write_switch(mut w, m.auto_named),
+            "thumbnail" => write_text_opt(mut w, m.thumbnail),
+            "duration" => if wants(w, m.duration != clock.MediaTime.ZERO) { write_time(mut w, m.duration) },
+            "createdAt" => if wants(w, !m.created_at.is_empty()) { write_text(mut w, m.created_at) },
+            "updatedAt" => if wants(w, !m.updated_at.is_empty()) { write_text(mut w, m.updated_at) },
+            _ => {}
+        }
+    }
+}
+
+priv const VIEW_FIELDS: [str; 3] = ["zoomLevel", "scrollLeft", "playheadTime"]
+
+priv fn read_view_state(mut r: Reader, n: std.json.DocNode) -> ViewState fails { Damage } {
+    let v = ViewState {}
+    v.layout = read_fields(mut r, n, VIEW_FIELDS) { r, key, at =>
+        match key {
+            "zoomLevel" => v.zoom = read_number(mut r, at)?,
+            "scrollLeft" => v.scroll_left = read_number(mut r, at)?,
+            _ => v.playhead = read_time(mut r, at)?,
+        }
+        true
+    }?
+    v
+}
+
+priv fn write_view_state(mut w: Writer, v: ViewState) {
+    write_fields(mut w, v.layout, VIEW_FIELDS) { w, key =>
+        match key {
+            "zoomLevel" => if wants(w, v.zoom != 1.0) { write_number(mut w, v.zoom) },
+            "scrollLeft" => if wants(w, v.scroll_left != 0.0) { write_number(mut w, v.scroll_left) },
+            _ => if wants(w, v.playhead != clock.MediaTime.ZERO) { write_time(mut w, v.playhead) },
+        }
+    }
+}
