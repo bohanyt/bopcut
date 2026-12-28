@@ -115,6 +115,8 @@ try {
 			"a clip that is almost not there": film({ main: [a, b, { ...d, id: "x", startTime: 4 * T, params: { ...d.params, opacity: 0.01 } }, d] }),
 			"a picture that stands for two seconds": film({ main: [a, b, still, d] }),
 			"a video that stands still": film({ main: [a, b, { ...d, id: "x", startTime: 4 * T, retime: { rate: 0.02, maintainPitch: false } }, d] }),
+			"a fade to black and back in steps, and two pictures of black in a cut": film({ main: [a, ...[0.7, 0.4, 0.1, 0, 0.1, 0.4, 0.7].map((opacity, i) => video(`f${i}`, 2 + i * 0.2, 0.2, 0.5 + i * 0.2, { params: { ...a.params, opacity } })), video("g", 3.5, 0.5, 1), { ...d, startTime: (4 + 2 / 30) * T, duration: 2 * T }, video("h", 6 + 2 / 30, 1.9, 0)] }),
+			"the same second four times": film({ main: Array.from({ length: 8 }, (_, i) => video(`r${i}`, i, 1, 0.5)) }),
 			"a muted clip, and one too quiet to hear": film({ sounds: [tone(0, 2), tone(2, 2, { muted: true }), tone(4, 2, { volume: -55 }), tone(6, 2)] }),
 			"no picture at all": film({ main: [], sounds: [tone(0, 8)] }),
 		};

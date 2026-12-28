@@ -59,6 +59,7 @@ async function seen() {
 
 let show = null;
 let film = null;
+let written = null;
 let listen = () => {};
 
 /** Goes to a second and waits for the right picture: the frame `n` with a caption, or without. Milliseconds, or what it showed in the end. */
@@ -163,9 +164,29 @@ report.write = ({ from, to }) =>
 			const began = performance.now();
 			let first = 0;
 			const made = await show.export({ from, to, progress: (share) => share > 0 && (first ||= performance.now() - began) });
+			written = made.bytes;
 			return { ms: performance.now() - began, first, frames: made.frames, times: made.times, size: made.size, notes: made.notes };
 		})(),
 		400,
+	);
+
+/** Looks through the file that was written last. */
+report.look = ({ from, to }) =>
+	limited(
+		(async () => {
+			let [last, worst] = [performance.now(), 0];
+			const timer = setInterval(() => {
+				const now = performance.now();
+				[worst, last] = [Math.max(worst, now - last), now];
+			}, 1);
+			try {
+				return { ...(await show.look({ file: written, from, to })), worst };
+			} finally {
+				clearInterval(timer);
+				written = null;
+			}
+		})(),
+		200,
 	);
 
 /** Another file has a light copy now, or none of them has. */

@@ -51,6 +51,10 @@ const run = async (name, count, jumps) => {
 		out.played = await memory();
 		out.first = await ask("write", { from: 0, to: Math.min(60, film.seconds) });
 		if (film.seconds > 120) out.middle = await ask("write", { from: film.seconds / 2, to: film.seconds / 2 + 60 });
+		if (out.middle) {
+			const seen = await ask("look", { from: film.seconds / 2, to: film.seconds / 2 + 60 });
+			t.check(seen.ok && seen.ms < out.middle.ms / 2, `${name}: its middle minute is looked through in less than half the time it took to write`, `${round(seen.ms / 1000)} s for ${round(out.middle.ms / 1000)}, ${seen.decoded} pictures read, ${seen.again} drawn again, the page held for ${round(seen.worst)} ms at most; ${seen.lines.join(" | ") || "nothing odd"}`);
+		}
 		for (const [part, made] of [["first", out.first], ["middle", out.middle]]) {
 			if (!made) continue;
 			const { frames, times } = made;
