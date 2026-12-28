@@ -442,6 +442,14 @@ With `keep_apart`, the log also refuses a step that leaves the main track worse 
 - `core/features.blood` and the `deps` of `core/package.blood` are written by `node check/features.mjs` from the members of the workspace that have a `messages.blood`. The run fails when they are stale.
 - `example` is in the module that ships, so that every check of a host can send a message to the real module. It is three messages and can do nothing a `run` can't.
 
+## What an agent edits with: `agent/`
+
+- `agent/README.md` lists the operations: read, check, place, split, trim, cut, delete, move, text, volume, transform, and the writer's own undo and redo. Each is a message `agent.NAME` and one step made by a function of `timeline` with `How.by` as `.Agent`.
+- Times are seconds, a clip is named by its id, and an answer holds only the ids the step made. A refusal is one line with what to send instead; a refusal of `timeline` is put into such a line in `refused` of `agent/messages.blood`.
+- What a person set on an agent's clip is refused with the name of the setting, and goes through with `"over":true`.
+- With `agent`, the module of `core` holds `timeline` and `picture` too.
+- `server/tests/agent.test.mjs` makes a short from a recording through the server, compares the project with `short.expected.json`, and undoes it to the bytes of the start.
+
 ## Rules
 
 - Never drop a field. What the types don't know goes to `Layout` as raw JSON.
