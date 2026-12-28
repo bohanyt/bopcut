@@ -1,0 +1,768 @@
+// node --test "blood/server/tests/*.test.mjs"     (CORE_WASM=path/to/core-check.wasm for the real module)
+import assert from "node:assert/strict";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { test } from "node:test";
+import { clip, makeProject, random, rename } from "../../web/host/tests/made-up.mjs";
+import { disk as realDisk } from "../disk.js";
+import { directLink } from "../link.js";
+import { Seat } from "../seat.js";
+import { adoptProject, originalChanged } from "../store.js";
+import { Died, faultyDisk } from "./faulty-disk.mjs";
+import {
+	allSettled,
+	away,
+	fileText,
+	flaky,
+	makeHost,
+	makeRooms,
+	makeSeat,
+	newProject,
+	played,
+	proposed,
+	REAL,
+	sleep,
+	soon,
+	takeNotes,
+	tempRoot,
+	textOf,
+	tick,
+	trapNext,
+	until,
+} from "./setup.mjs";
+
+const TIME = { timeout: 300000 };
+const joinAll = (seats) => Promise.all(seats.map((seat) => soon(seat.join(), `${seat.writer} to join`)));
+const leaveAll = (seats) => seats.forEach((seat) => seat.leave());
+
+test("an agent and two tabs edit one project at once: the file on disk is the log played from the start", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const text = makeProject(6);
+	await newProject(root, "p", text);
+	// The text is stored a few milliseconds after a step, so saves fall into the middle of the work.
+	const rooms = makeRooms(root, { saveAfter: 3 });
+	t.after(() => rooms.close());
+	const room = await rooms.open("p");
+	const taken = takeNotes(room);
+	const tabs = [makeSeat(rooms, "p", "tab-1"), makeSeat(rooms, "p", "tab-2")];
+	const agent = makeSeat(rooms, "p", "agent", { mode: "strict" });
+	const seats = [...tabs, agent];
+	await joinAll(seats);
+
+	const pick = random(7);
+	let made = 0;
+	for (let round = 0; round < 400; round += 1) {
+		const seat = pick.pick(seats);
+		const what = pick.below(10);
+		const did =
+			what < 7
+				? seat.run(`Rename ${round}`, [rename(`c${pick.below(3)}`, `${seat.writer} ${round}`)])
+				: what < 9
+					? seat.undo()
+					: seat.redo();
+		made += did.send?.length ?? 0;
+		// Mostly nobody waits for anybody: steps cross on their way.
+		if (pick.below(4) === 0) await tick();
+		if (pick.below(40) === 0) await sleep(5);
+	}
+	await allSettled(room, seats);
+	assert.equal((await room.flush()).ok, true);
+
+	const want = textOf(room.host);
+	for (const seat of seats) assert.equal(textOf(seat.host), want, `${seat.writer} has the server's text`);
+	assert.deepEqual(taken.map((step) => step.number), taken.map((_, i) => i + 1), "the steps are numbered without a gap");
+	assert.equal(room.delivered, taken.length);
+	assert.equal(played(text, taken), want, "the log played from the start is the server's text");
+	assert.equal(await fileText(root, "p"), want, "the file on disk is that text");
+
+	const refused = agent.tells.filter((told) => told.kind === "refused");
+	assert.ok(refused.length > 0, "the agent met a change of a person at least once");
+	assert.match(refused[0].why, /changed in the meantime/);
+	assert.ok(room.saves > 1, "the text was stored while the work went on");
+	t.diagnostic(
+		`${made} steps made, ${taken.length} taken, the agent refused ${refused.length} times, the text stored ${room.saves} times`,
+	);
+
+	// A server that starts again has the same project.
+	leaveAll(seats);
+	await rooms.close();
+	const again = makeRooms(root);
+	const room2 = await again.open("p");
+	assert.equal(textOf(room2.host), want);
+	assert.equal(room2.delivered, taken.length);
+	await again.close();
+});
+
+test("a lost connection: steps wait in their tab, arrive once, and a refusal that was not heard is told", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const text = makeProject(3);
+	await newProject(root, "p", text);
+	const rooms = makeRooms(root);
+	t.after(() => rooms.close());
+	const room = await rooms.open("p");
+	const taken = takeNotes(room);
+	const lineA = flaky(directLink(rooms, "p"));
+	const a = makeSeat(rooms, "p", "tab-1", { link: lineA });
+	const b = makeSeat(rooms, "p", "tab-2");
+	await joinAll([a, b]);
+
+	// The first tab loses its connection and goes on working.
+	lineA.cut();
+	a.run("One", [rename("c0", "one")]);
+	a.run("Two", [rename("c1", "two")]);
+	a.run("Three", [rename("c0", "three")]);
+	b.run("Four", [rename("c2", "four")]);
+	b.run("Five", [rename("c1", "five")]);
+	await until(() => room.delivered === 2 && b.host.seen === 2, "the second tab's steps");
+	await until(() => a.tells.some((told) => told.kind === "offline"), "the first tab to notice");
+	assert.equal(a.host.pending.size, 3);
+	assert.equal(a.host.seen, 0);
+	assert.equal(a.online, false);
+
+	lineA.mend();
+	await allSettled(room, [a, b], "the first tab to come back");
+	assert.equal(room.delivered, 5);
+	assert.equal(textOf(a.host), textOf(room.host));
+	assert.equal(textOf(b.host), textOf(room.host));
+	assert.equal(a.loads, 1, "it heard what it missed step by step, without loading the project again");
+
+	// The step arrives and its answer is lost: it is sent again and taken once.
+	lineA.state.loseAnswers = true;
+	a.run("Six", [rename("c2", "six")]);
+	await until(() => room.delivered === 6, "the step");
+	lineA.state.loseAnswers = false;
+	await allSettled(room, [a, b]);
+	assert.equal(room.delivered, 6);
+
+	// An agent's step is refused while the agent can't hear it.
+	const lineC = flaky(directLink(rooms, "p"));
+	const agent = makeSeat(rooms, "p", "agent", { mode: "strict", link: lineC });
+	await joinAll([agent]);
+	b.run("Seven", [rename("c0", "a person's name")]);
+	agent.run("Agent", [rename("c0", "an agent's name")]);
+	lineC.cut();
+	await until(() => room.heard.get("agent") === 1, "the server to answer the agent");
+	await allSettled(room, [a, b]);
+	assert.equal(agent.tells.filter((told) => told.kind === "refused").length, 0);
+	lineC.mend();
+	await allSettled(room, [a, b, agent], "the agent to come back");
+	const refused = agent.tells.filter((told) => told.kind === "refused");
+	assert.equal(refused.length, 1);
+	assert.match(refused[0].why, /changed in the meantime/, "with the server's own reason");
+	assert.equal(textOf(agent.host), textOf(room.host));
+	assert.equal(played(text, taken), textOf(room.host));
+	leaveAll([a, b, agent]);
+});
+
+test("the server stops at every place of a write: nothing it answered is lost, and the file is whole", TIME, async (t) => {
+	const text = makeProject(3);
+	const steps = 7;
+
+	/** A tab makes seven steps, the text is stored twice in between; the server stops where `kill` says. */
+	async function act(root, kill) {
+		const disk = faultyDisk(realDisk);
+		disk.state.kill = kill;
+		const rooms = makeRooms(root, { disk });
+		const tab = makeHost();
+		tab.open(text, { as: "writer", writer: "tab-1" });
+		const made = [];
+		let answered = 0;
+		let line = "";
+		try {
+			const room = await rooms.open("p");
+			line = room.line;
+			room.join({
+				writer: "tab-1",
+				after: 0,
+				line,
+				send(head, body) {
+					if (head.e === "step") tab.receive(head.number, body);
+				},
+			});
+			for (let i = 1; i <= steps; i += 1) {
+				const did = tab.run(`Rename ${i}`, [rename(`c${i % 3}`, `take ${i}`)], "forced");
+				made.push(did.send[0]);
+				const answer = await room.propose(did.send[0]);
+				if (answer.answer === "accepted") answered = i;
+				if (i === 3 || i === 5) await room.flush();
+			}
+		} catch (error) {
+			if (!(error instanceof Died)) throw error;
+		}
+		await rooms.close();
+		return { disk, tab, made, answered, line };
+	}
+
+	const whole = await tempRoot(t);
+	await newProject(whole, "p", text);
+	const calm = await act(whole, null);
+	const writes = calm.disk.state.ops;
+	assert.equal(calm.answered, steps);
+	assert.equal(await fileText(whole, "p"), proposed(text, calm.made).text);
+	assert.ok(writes >= 16, `the work has ${writes} writes and renames`);
+
+	let stops = 0;
+	for (const how of ["before", "half", "after"]) {
+		for (let at = 1; at <= writes; at += 1) {
+			const where = `stopped ${how} write ${at} (${calm.disk.state.done[at - 1]})`;
+			const root = await tempRoot(t);
+			await newProject(root, "p", text);
+			const run = await act(root, { at, how });
+			assert.ok(run.disk.state.dead, where);
+			stops += 1;
+
+			// The file on disk is a whole project at every moment: the old text or the new one.
+			const onDisk = await fileText(root, "p");
+			assert.doesNotThrow(() => JSON.parse(onDisk), where);
+
+			// A new server reads what the disk has.
+			const rooms = makeRooms(root);
+			const room = await rooms.open("p");
+			const state = room.host.state();
+			const took = state.answered.find(([writer]) => writer === "tab-1")?.[1] ?? 0;
+			assert.ok(took >= run.answered, `${where}: ${run.answered} steps were answered, the disk has ${took}`);
+			assert.ok(took <= run.made.length, where);
+			const want = proposed(text, run.made.slice(0, took));
+			assert.equal(textOf(room.host), want.text, `${where}: the project is what its first ${took} steps make`);
+			assert.equal(state.last, want.last, where);
+
+			// The tab is still there with what it made, and goes on from what it has.
+			const seat = new Seat({ host: run.tab, link: directLink(rooms, "p"), writer: "tab-1", line: run.line, retry: [2] });
+			await soon(seat.join(), `${where}: the tab to come back`);
+			await allSettled(room, [seat], `${where}: the tab's steps`);
+			const all = proposed(text, run.made).text;
+			assert.equal(textOf(run.tab), all, where);
+			assert.equal(textOf(room.host), all, where);
+			assert.equal((await room.flush()).ok, true, where);
+			assert.equal(await fileText(root, "p"), all, where);
+			seat.leave();
+			await rooms.close();
+		}
+	}
+	t.diagnostic(`${stops} stops, at each of ${writes} writes and renames (the lock's two among them): before it, half-way through it, after it`);
+});
+
+test("a full disk: steps are held and the reason is told, the write is tried again, nothing is lost", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const text = makeProject(3);
+	await newProject(root, "p", text);
+	const disk = faultyDisk(realDisk);
+	let now = makeRooms(root, { disk });
+	const first = now;
+	const room = await now.open("p");
+	const taken = takeNotes(room);
+	const a = makeSeat(now, "p", "tab-1", { link: directLink(() => now, "p") });
+	const b = makeSeat(now, "p", "tab-2", { link: directLink(() => now, "p") });
+	await joinAll([a, b]);
+	a.run("One", [rename("c0", "one")]);
+	await allSettled(room, [a, b]);
+
+	disk.state.full = true;
+	a.run("Two", [rename("c1", "two")]);
+	a.run("Three", [rename("c2", "three")]);
+	b.run("Four", [rename("c0", "four")]);
+	await until(() => a.trouble && b.trouble && room.held === 3, "both tabs to hear of the full disk");
+	assert.match(a.trouble, /^The disk is full\. Your changes stay in this window/);
+	assert.equal(room.delivered, 1, "nothing went out that is not on the disk");
+	assert.equal(b.host.seen, 1);
+	assert.equal(a.host.pending.size, 2);
+	assert.equal(b.host.pending.size, 1);
+	await assert.rejects(room.load(), /The disk is full\./, "nobody is given a text the disk does not have");
+
+	// There is room again: the write is tried again by itself.
+	disk.state.full = false;
+	await allSettled(room, [a, b], "the held steps to go out");
+	assert.equal(room.delivered, 4);
+	assert.ok(a.tells.some((told) => told.kind === "fine"));
+	assert.equal(a.trouble, null);
+
+	// Full again while the text is stored: the file keeps its old text, whole.
+	const before = await fileText(root, "p");
+	disk.state.full = true;
+	const stored = await room.flush();
+	assert.equal(stored.ok, false);
+	assert.match(stored.why, /The disk is full\./);
+	assert.equal(await fileText(root, "p"), before);
+	assert.equal(before, text);
+	a.run("Five", [rename("c1", "five")]);
+	await until(() => room.held === 1 && a.trouble, "the step to be held");
+
+	// The server stops while the disk is full. The held step is with its tab.
+	disk.state.dead = true;
+	const next = makeRooms(root);
+	t.after(() => next.close());
+	now = next;
+	await first.close();
+	const room2 = await next.open("p");
+	const taken2 = takeNotes(room2, taken.length);
+	assert.ok(room2.delivered >= 4, "the four answered steps are on the disk");
+	await allSettled(room2, [a, b], "the tabs to find the new server");
+	assert.equal(room2.delivered, 5);
+	assert.equal((await room2.flush()).ok, true);
+	const want = textOf(room2.host);
+	assert.equal(textOf(a.host), want);
+	assert.equal(textOf(b.host), want);
+	assert.equal(played(text, [...taken, ...taken2]), want);
+	assert.equal(await fileText(root, "p"), want);
+	leaveAll([a, b]);
+});
+
+test("another program holds the file: the save is told, tried again, and the steps are safe meanwhile", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const text = makeProject(3);
+	await newProject(root, "p", text);
+	const disk = faultyDisk(realDisk);
+	const rooms = makeRooms(root, { disk, saveAfter: 2 });
+	t.after(() => rooms.close());
+	const room = await rooms.open("p");
+	const a = makeSeat(rooms, "p", "tab-1");
+	await joinAll([a]);
+	a.run("One", [rename("c0", "one")]);
+	await allSettled(room, [a]);
+	await until(() => room.saves === 1, "the first save");
+
+	disk.state.busy = true;
+	a.run("Two", [rename("c1", "two")]);
+	await until(() => a.trouble, "the tab to hear that the file is held");
+	assert.match(a.trouble, /^Another program holds the project's file\./);
+	assert.equal(room.delivered, 2, "the step itself is on the disk and went out");
+	assert.equal(a.host.pending.size, 0);
+	disk.state.busy = false;
+	await until(() => room.saves === 2 && !a.trouble, "the save to work");
+	assert.equal(await fileText(root, "p"), textOf(room.host));
+	a.leave();
+});
+
+test("the server starts again while tabs are open: they go on from the step they have", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const text = makeProject(3);
+	await newProject(root, "p", text);
+	let now = makeRooms(root);
+	const first = now;
+	const room = await now.open("p");
+	const taken = takeNotes(room);
+	const a = makeSeat(now, "p", "tab-1", { link: directLink(() => now, "p") });
+	const b = makeSeat(now, "p", "tab-2", { link: directLink(() => now, "p") });
+	await joinAll([a, b]);
+	a.run("One", [rename("c0", "one")]);
+	b.run("Two", [rename("c1", "two")]);
+	await allSettled(room, [a, b]);
+
+	// The server stops, and stores what it has on its way out. One folder has one server at a time.
+	now = away;
+	await first.close();
+	a.run("Three", [rename("c2", "three")]);
+	await until(() => !a.online && !b.online, "the tabs to notice");
+	const next = makeRooms(root);
+	t.after(() => next.close());
+	const room2 = await next.open("p");
+	const taken2 = takeNotes(room2, taken.length);
+	now = next;
+	b.run("Four", [rename("c0", "four")]);
+	await allSettled(room2, [a, b], "the tabs to find the new server");
+	assert.equal(room2.line, room.line);
+	assert.equal(a.loads + b.loads, 2, "nobody had to load the project again");
+	const want = textOf(room2.host);
+	assert.equal(textOf(a.host), want);
+	assert.equal(textOf(b.host), want);
+	assert.equal(played(text, [...taken, ...taken2]), want);
+	leaveAll([a, b]);
+});
+
+test("two tabs cut one clip at different times before they hear of each other: no clip lies on another", { ...TIME, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const text = makeProject(3);
+	await newProject(root, "p", text);
+	const rooms = makeRooms(root);
+	t.after(() => rooms.close());
+	const room = await rooms.open("p");
+	const a = makeSeat(rooms, "p", "tab-1");
+	const b = makeSeat(rooms, "p", "tab-2");
+	await joinAll([a, b]);
+
+	// Clip c1 plays from 120000 to 240000. A cut at `at` ticks into it: it gets shorter, and a new clip plays the rest.
+	const cut = (id, rest, from, length, at) => [
+		{ do: "setClip", scene: "s", id, set: "duration", to: at },
+		{ do: "insertClip", scene: "s", track: "t", value: { ...clip(1), id: rest, name: rest, startTime: from + at, duration: length - at, trimStart: at } },
+	];
+	const apart = (project) => {
+		for (const scene of project.scenes) {
+			const { tracks } = scene;
+			for (const track of [...tracks.overlay, tracks.main, ...tracks.audio]) {
+				const clips = track.elements;
+				for (const one of clips)
+					for (const other of clips)
+						if (one !== other && one.startTime < other.startTime + other.duration && other.startTime < one.startTime + one.duration)
+							return `${one.id} lies on ${other.id}`;
+			}
+		}
+		return "";
+	};
+	assert.equal(apart(JSON.parse(text)), "");
+
+	assert.equal(a.run("Split", cut("c1", "c1-a", 120000, 120000, 40000)).ok, true);
+	assert.equal(b.run("Split", cut("c1", "c1-b", 120000, 120000, 80000)).ok, true);
+	await allSettled(room, [a, b]);
+	const want = textOf(room.host);
+	assert.equal(apart(JSON.parse(want)), "");
+	assert.equal(textOf(a.host), want);
+	assert.equal(textOf(b.host), want);
+	const ids = JSON.parse(want).scenes[0].tracks.main.elements.map((one) => one.id).sort();
+	assert.deepEqual(ids, ["c0", "c1", "c1-a", "c2"], "the first cut is there, the second is not");
+	const refused = b.tells.filter((told) => told.kind === "refused");
+	assert.equal(refused.length, 1);
+	assert.match(refused[0].why, /clip "c1" would lie on clip "c1-a" of its track/);
+	assert.equal(a.tells.filter((told) => told.kind === "refused").length, 0);
+
+	// The second tab sees the first cut now, and cuts the rest where it wanted to: 80000 into the old clip.
+	assert.equal(b.run("Split", cut("c1-a", "c1-b", 160000, 80000, 40000)).ok, true);
+	await allSettled(room, [a, b]);
+	const after = JSON.parse(textOf(room.host));
+	assert.equal(apart(after), "");
+	assert.equal(after.scenes[0].tracks.main.elements.length, 5);
+	assert.equal(textOf(a.host), textOf(room.host));
+	leaveAll([a, b]);
+});
+
+test("two tabs delete different clips of the main track at once, each closing its gap: no gap is left", { ...TIME, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	const made = JSON.parse(makeProject(4));
+	// A project whose main track closes its gaps.
+	made.settings.ripplesMain = true;
+	const text = JSON.stringify(made);
+	await newProject(root, "p", text);
+	const rooms = makeRooms(root);
+	t.after(() => rooms.close());
+	const room = await rooms.open("p");
+	const a = makeSeat(rooms, "p", "tab-1");
+	const b = makeSeat(rooms, "p", "tab-2");
+	await joinAll([a, b]);
+
+	const mainOf = (host) => JSON.parse(textOf(host)).scenes[0].tracks.main.elements;
+	// What a tab makes of "delete this clip and close the gap", from what it sees.
+	const deleteAndClose = (host, id) => {
+		const clips = mainOf(host);
+		const gone = clips.find((one) => one.id === id);
+		return [
+			{ do: "removeClip", scene: "s", id },
+			...clips
+				.filter((one) => one.startTime > gone.startTime)
+				.map((one) => ({ do: "setClip", scene: "s", id: one.id, set: "start", to: one.startTime - gone.duration })),
+		];
+	};
+	const closed = (host) => {
+		let end = 0;
+		for (const one of mainOf(host).sort((x, y) => x.startTime - y.startTime)) {
+			if (one.startTime !== end) return `clip ${one.id} starts at ${one.startTime}, the one before it ends at ${end}`;
+			end += one.duration;
+		}
+		return "";
+	};
+	assert.equal(closed(room.host), "");
+
+	assert.equal(a.run("Delete", deleteAndClose(a.host, "c0")).ok, true);
+	assert.equal(b.run("Delete", deleteAndClose(b.host, "c2")).ok, true);
+	await allSettled(room, [a, b]);
+	assert.equal(closed(room.host), "");
+	assert.deepEqual(mainOf(room.host).map((one) => one.id).sort(), ["c1", "c2", "c3"], "the first delete is there, the second is not");
+	const refused = b.tells.filter((told) => told.kind === "refused");
+	assert.equal(refused.length, 1);
+	assert.match(refused[0].why, /the main track would have a gap before clip "c3"/);
+	assert.equal(textOf(b.host), textOf(room.host));
+
+	// The second tab sees what is there now, and deletes again.
+	assert.equal(b.run("Delete", deleteAndClose(b.host, "c2")).ok, true);
+	await allSettled(room, [a, b]);
+	assert.equal(closed(room.host), "");
+	assert.deepEqual(mainOf(room.host).map((one) => one.id).sort(), ["c1", "c3"]);
+	assert.equal(textOf(a.host), textOf(room.host));
+	leaveAll([a, b]);
+});
+
+test("a step that makes the module fail in the server is refused there, and the project goes on", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const text = makeProject(3);
+	await newProject(root, "p", text);
+	const disk = faultyDisk(realDisk);
+	const rooms = makeRooms(root, { disk });
+	const room = await rooms.open("p");
+	const a = makeSeat(rooms, "p", "tab-1");
+	const b = makeSeat(rooms, "p", "tab-2");
+	await joinAll([a, b]);
+	a.run("One", [rename("c0", "one")]);
+	await allSettled(room, [a, b]);
+
+	trapNext(room.host, 1);
+	a.run("Bad luck", [rename("c1", "never")]);
+	await until(() => a.tells.some((told) => told.kind === "refused"), "the tab to be told");
+	assert.match(a.tells.find((told) => told.kind === "refused").why, /made the editor fail/);
+	a.run("Three", [rename("c2", "three")]);
+	await allSettled(room, [a, b]);
+	assert.equal(room.delivered, 2);
+	assert.equal(room.host.traps, 1);
+	const want = textOf(room.host);
+	assert.equal(textOf(a.host), want);
+	assert.equal(textOf(b.host), want);
+	assert.ok(!want.includes("never"));
+
+	// The server stops without storing the text: the step log alone gives the same project.
+	disk.state.dead = true;
+	leaveAll([a, b]);
+	await rooms.close();
+	const again = makeRooms(root);
+	const room2 = await again.open("p");
+	assert.equal(textOf(room2.host), want);
+	assert.deepEqual(room2.host.state().answered, [["tab-1", 3]]);
+	await again.close();
+});
+
+test("a project of the editor before this one is opened as a copy, and its folder is never written", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const text = makeProject(3);
+	const old = `${root}/old/projects/p1`;
+	await mkdir(old, { recursive: true });
+	await writeFile(`${old}/project.json`, text);
+
+	// Pointed at the old editor's folders by mistake, the server opens nothing there.
+	const wrong = makeRooms(`${root}/old/projects`);
+	await assert.rejects(wrong.open("p1"), (error) => error.kind === "notOurs" && /editor before this one/.test(error.message));
+	assert.deepEqual(await readdir(old), ["project.json"]);
+	await wrong.close();
+
+	const copied = await adoptProject(`${old}/project.json`, `${root}/new/p1`, { name: "p1" });
+	assert.equal(copied.bytes, text.length);
+	const rooms = makeRooms(`${root}/new`);
+	t.after(() => rooms.close());
+	const room = await rooms.open("p1");
+	const a = makeSeat(rooms, "p1", "tab-1");
+	await joinAll([a]);
+	a.run("One", [rename("c0", "changed in the new editor")]);
+	await allSettled(room, [a]);
+	assert.equal((await room.flush()).ok, true);
+	assert.match(await fileText(`${root}/new`, "p1"), /changed in the new editor/);
+	assert.equal(await readFile(`${old}/project.json`, "utf8"), text, "the original is as it was");
+	assert.deepEqual(await readdir(old), ["project.json"]);
+	assert.deepEqual((await readdir(`${root}/new/p1`)).sort(), ["lock-1", "owner.json", "project.json", "steps.log"]);
+
+	// The copy knows its original, and whether that changed since.
+	assert.equal(await originalChanged(`${root}/new/p1`, `${old}/project.json`), false);
+	await writeFile(`${old}/project.json`, makeProject(4));
+	assert.equal(await originalChanged(`${root}/new/p1`, `${old}/project.json`), true);
+	await assert.rejects(adoptProject(`${old}/project.json`, `${root}/new/p1`), (error) => error.kind === "taken");
+	a.leave();
+});
+
+test("a damaged or too new file, or none, gives its reason", TIME, async (t) => {
+	const root = await tempRoot(t);
+	await newProject(root, "cut", makeProject(2).slice(0, 300));
+	await newProject(root, "later", makeProject(2).replace('"version":31', '"version":99'));
+	const rooms = makeRooms(root);
+	await assert.rejects(rooms.open("cut"), (error) => error.kind === "damage" && error.message.length > 8);
+	await assert.rejects(rooms.open("later"), (error) => error.kind === "damage" && error.message.length > 8);
+	await assert.rejects(rooms.open("nobody"), (error) => error.kind === "gone");
+	await assert.rejects(rooms.open("../cut"), (error) => error.kind === "call");
+	await tick();
+	assert.equal(rooms.size, 0);
+	await rooms.close();
+});
+
+test("the project's file was changed by another program: its text counts, and the steps since are kept beside it", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const text = makeProject(3);
+	await newProject(root, "p", text);
+	const disk = faultyDisk(realDisk);
+	let now = makeRooms(root, { disk });
+	const first = now;
+	const room = await now.open("p");
+	const a = makeSeat(now, "p", "tab-1", { link: directLink(() => now, "p") });
+	await joinAll([a]);
+	a.run("One", [rename("c0", "one")]);
+	a.run("Two", [rename("c1", "two")]);
+	await allSettled(room, [a]);
+
+	// The server stops; its two steps are in the log, not in the text. Another program writes the file.
+	disk.state.dead = true;
+	const other = makeProject(5);
+	await writeFile(`${root}/p/project.json`, other);
+	const next = makeRooms(root);
+	t.after(() => next.close());
+	now = next;
+	await first.close();
+	const room2 = await next.open("p");
+	assert.equal(textOf(room2.host), other);
+	assert.notEqual(room2.line, room.line);
+	assert.equal(room2.notes[0].kind, "changedOutside");
+	assert.match(room2.notes[0].why, /The 2 steps made here since its last save are kept in steps\.aside-\d+\.log/);
+	assert.ok((await readdir(`${root}/p`)).some((name) => /^steps\.aside-\d+\.log$/.test(name)));
+
+	await allSettled(room2, [a], "the tab to load the new text");
+	assert.equal(textOf(a.host), other);
+	assert.match(a.tells.find((told) => told.kind === "loaded").why, /changed by another program/);
+	a.run("Three", [rename("c4", "three")]);
+	await allSettled(room2, [a]);
+	assert.equal(textOf(a.host), textOf(room2.host));
+	a.leave();
+});
+
+test("an open project that nobody changes costs nothing, and closes when the last one leaves", TIME, async (t) => {
+	const root = await tempRoot(t);
+	await newProject(root, "p", makeProject(3));
+	const disk = faultyDisk(realDisk);
+	const rooms = makeRooms(root, { disk, saveAfter: 4, closeAfter: 15 });
+	t.after(() => rooms.close());
+	const room = await rooms.open("p");
+	const a = makeSeat(rooms, "p", "tab-1");
+	await joinAll([a]);
+	a.run("One", [rename("c0", "one")]);
+	await allSettled(room, [a]);
+	await until(() => room.saves === 1 && !room.waiting.length, "the save");
+
+	const calls = disk.state.calls;
+	await sleep(80);
+	assert.deepEqual(room.waiting, [], "no timer is set");
+	assert.equal(disk.state.calls, calls, "no file was looked at");
+	assert.equal(rooms.size, 1);
+
+	a.leave();
+	await until(() => rooms.size === 0, "the project to close");
+	assert.ok(room.host.broken, "its module is let go");
+	assert.equal(disk.state.calls, calls + 1, "closing a stored project writes nothing but that its lock is free");
+	assert.deepEqual((await readdir(`${root}/p`)).filter((name) => name.startsWith("lock")), ["lock-1.free"]);
+
+	// A caller without a seat (one request, no listening) opens it again, and it closes again.
+	const tool = makeHost();
+	tool.open(await fileText(root, "p"), { as: "writer", writer: "tool" });
+	const answer = await (await rooms.open("p")).propose(tool.run("Two", [rename("c1", "two")], "strict").send[0]);
+	assert.equal(answer.answer, "accepted");
+	await until(() => rooms.size === 0, "the project to close again");
+	assert.match(await fileText(root, "p"), /"two"/);
+});
+
+const locksOf = async (root, id) => (await readdir(`${root}/${id}`)).filter((name) => name.startsWith("lock")).sort();
+
+test("a second server on the same folder is refused with the reason, and takes the project over when the first is gone", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const text = makeProject(3);
+	await newProject(root, "p", text);
+	const disk = faultyDisk(realDisk);
+	const first = makeRooms(root, { disk });
+	const second = makeRooms(root);
+	t.after(() => second.close());
+	let now = first;
+	const room = await first.open("p");
+	const a = makeSeat(first, "p", "tab-1", { link: directLink(() => now, "p") });
+	await joinAll([a]);
+	a.run("One", [rename("c0", "one")]);
+	await allSettled(room, [a]);
+
+	// The second server may not have the project, and says who has it.
+	await assert.rejects(
+		second.open("p"),
+		(error) =>
+			error.kind === "elsewhere" &&
+			/^Another server has this project open \(process \d+ on this computer, since [\d-]+ [\d:]+\)\. Only one at a time writes a project\. If that server is gone, delete the file lock-1 in the project's folder\.$/.test(
+				error.message,
+			),
+	);
+	assert.equal(second.size, 0);
+	assert.deepEqual(await locksOf(root, "p"), ["lock-1"]);
+
+	// A tab that asks the second server is told, and asks again by itself.
+	const b = makeSeat(second, "p", "tab-2");
+	const joined = b.join();
+	await until(() => b.tells.some((told) => told.kind === "offline"), "the second tab to be told");
+	assert.match(b.tells.find((told) => told.kind === "offline").why, /^Another server has this project open/);
+	a.run("Two", [rename("c1", "two")]);
+	await allSettled(room, [a]);
+	assert.equal(room.delivered, 2, "the first server works on");
+	assert.equal(b.online, false);
+
+	// The first server is killed: it writes nothing more, not even that its lock is free.
+	disk.state.dead = true;
+	a.run("Three", [rename("c2", "three")]);
+	now = second;
+	await first.close();
+	await soon(joined, "the second tab to get in");
+	const room2 = await second.open("p");
+	await allSettled(room2, [a, b], "both tabs at the second server");
+	assert.equal(room2.delivered, 3, "the step the first server could not write came again from its tab");
+	assert.equal(room2.line, room.line);
+	const want = textOf(room2.host);
+	assert.equal(textOf(a.host), want);
+	assert.equal(textOf(b.host), want);
+	assert.match(want, /"three"/);
+	assert.deepEqual(await locksOf(root, "p"), ["lock-2"]);
+	leaveAll([a, b]);
+});
+
+test("servers that open one project at the same moment: one of them gets it", TIME, async (t) => {
+	const root = await tempRoot(t);
+	await newProject(root, "p", makeProject(3));
+	const rounds = 25;
+	for (let round = 0; round < rounds; round += 1) {
+		const servers = [makeRooms(root), makeRooms(root), makeRooms(root)];
+		const got = await Promise.allSettled(servers.map((one) => one.open("p")));
+		const won = got.filter((one) => one.status === "fulfilled");
+		for (const one of got) if (one.status === "rejected") assert.equal(one.reason.kind, "elsewhere", one.reason.message);
+		assert.equal(won.length, 1, `round ${round}: one server has the project`);
+		await Promise.all(servers.map((one) => one.close()));
+	}
+	assert.deepEqual(await locksOf(root, "p"), [`lock-${rounds}.free`]);
+});
+
+test("a lock file that is not whole, or of a server that is gone, does not keep the project shut", TIME, async (t) => {
+	const root = await tempRoot(t);
+	await newProject(root, "p", makeProject(3));
+	await writeFile(`${root}/p/lock-7`, '{"v":1,"pid":');
+	const rooms = makeRooms(root);
+	t.after(() => rooms.close());
+	const room = await rooms.open("p");
+	assert.deepEqual(await locksOf(root, "p"), ["lock-8"]);
+	// A lock of another computer can't be asked about: it stays until a person removes it.
+	await rooms.close();
+	await writeFile(`${root}/p/lock-12`, JSON.stringify({ v: 1, pid: 1, host: "another", since: "2026-01-02T03:04:05.000Z", token: "t" }));
+	await assert.rejects(rooms.open("p"), (error) => error.kind === "elsewhere" && /\(process 1 on the computer "another", since 2026-01-02 03:04\)/.test(error.message));
+	assert.ok(room.host.broken);
+});
+
+test("a file that is put right when it opens is stored before its first step", { ...TIME, skip: REAL ? false : "needs the real module: set CORE_WASM" }, async (t) => {
+	const root = await tempRoot(t);
+	// Two clips with one id: the log gives the second one an id of its own.
+	const twins = makeProject(3).replace('"id":"c1"', '"id":"c0"');
+	await newProject(root, "p", twins);
+	const disk = faultyDisk(realDisk);
+	const first = makeRooms(root, { disk });
+	const second = makeRooms(root);
+	t.after(() => second.close());
+	let now = first;
+	const room = await first.open("p");
+	const stored = await fileText(root, "p");
+	assert.notEqual(stored, twins, "the text on the disk is the one that was put right");
+	assert.match(stored, /"id":"c0-2"/);
+	assert.equal(textOf(room.host), stored);
+	assert.equal(room.saves, 1);
+	assert.equal(room.unsaved, false);
+
+	// A step on the clip with the new id is on the disk only as a step. The server stops there.
+	const a = makeSeat(first, "p", "tab", { link: directLink(() => now, "p") });
+	await joinAll([a]);
+	a.run("Name", [rename("c0-2", "second")]);
+	await allSettled(room, [a]);
+	assert.equal(await fileText(root, "p"), stored, "no save since");
+	disk.state.dead = true;
+	now = second;
+	await first.close();
+
+	// The next server plays the step on the stored text as it is: nothing is put right again.
+	const room2 = await second.open("p");
+	assert.equal(room2.repaired, undefined);
+	assert.equal(room2.delivered, 1);
+	assert.match(textOf(room2.host), /"second"/);
+	await allSettled(room2, [a], "the tab at the second server");
+	assert.equal(textOf(a.host), textOf(room2.host));
+
+	// A file that needs nothing is not stored when it opens.
+	await newProject(root, "q", makeProject(3));
+	const plain = await second.open("q");
+	assert.equal(plain.saves, 0);
+	leaveAll([a]);
+});

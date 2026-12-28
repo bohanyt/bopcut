@@ -5,12 +5,12 @@ namespace timeline
 /// Moves the start or the end of clips as `trim_start` and `trim_end` do. A template that shows as a whole is
 /// stretched instead of cut. `first` are the scenes of templates as they were before they were stretched, for who
 /// keeps them: while nothing else changed in them, going back gives exactly what was there.
-pub fn trim_in(p: project.Project, scene: str, how: How, mut ids: Ids, clips: Vec<str>, side: Side, by: clock.MediaTime, first: Vec<project.Scene>) -> Vec<project.Edit> fails { Refusal } {
+pub fn trim_in(p: project.Project, scene: str, how: How, mut ids: Ids, clips: Vec<str>, side: Side, by: tempo.Time, first: Vec<project.Scene>) -> Vec<project.Edit> fails { Refusal } {
     let s = p.scene(scene) ?? fail .NoScene { id: scene.clone() }
     let elastic: Vec<str> = []
     for id in clips { if s.clip(id) is .Some(c) { if stretches(p, c) { elastic.push(id.clone()) } } }
     let edits = trim(s, how, mut ids, clips, side, by, elastic)?
-    let lengths: Vec<(str, clock.MediaTime)> = []
+    let lengths: Vec<(str, tempo.Time)> = []
     for e in edits {
         if e is .In { edit: .SetClip { id, change: .Duration(length) }, .. } { if elastic.contains(id) { lengths.push((id.clone(), length)) } }
     }
@@ -31,7 +31,7 @@ pub fn trim_in(p: project.Project, scene: str, how: How, mut ids: Ids, clips: Ve
 pub fn stretches(p: project.Project, c: project.Clip) -> bool {
     let .Compound { scene, .. } = c.content else { return false }
     let .Some(s) = p.scene(scene) else { return false }
-    if s.template.is_none() || c.trim_start != clock.MediaTime.ZERO || c.trim_end != clock.MediaTime.ZERO || c.duration != s.duration() { return false }
+    if s.template.is_none() || c.trim_start != tempo.Time.ZERO || c.trim_end != tempo.Time.ZERO || c.duration != s.duration() { return false }
     if p.shown_by(scene).len() != 1 { return false }
     s.clips_where({ x => x.content is .Video(_) | .Sound(_) | .LibrarySound(_) | .Compound { .. } | .Other(_) }).is_empty()
 }
@@ -50,9 +50,9 @@ priv fn template_ends(t: project.Template, length: f64) -> (f64, f64) {
 @derive(Copy)
 priv struct Stretch { was: f64, was_in: f64, was_out: f64, now: f64, now_in: f64, now_out: f64 }
 
-priv fn new_time(x: Stretch, time: clock.MediaTime) -> clock.MediaTime {
+priv fn new_time(x: Stretch, time: tempo.Time) -> tempo.Time {
     let t = time.ticks.to_f64()
-    whole(if t <= x.was_in {
+    tempo.Time.nearest(if t <= x.was_in {
         if x.was_in > 0.0 { t * x.now_in / x.was_in } else { t }
     } else if t >= x.was - x.was_out {
         x.now - (if x.was_out > 0.0 { (x.was - t) * x.now_out / x.was_out } else { x.was - t })
@@ -60,11 +60,11 @@ priv fn new_time(x: Stretch, time: clock.MediaTime) -> clock.MediaTime {
 }
 
 /// The template `s` with another length.
-priv fn stretched(s: project.Scene, length: clock.MediaTime) -> project.Scene {
+priv fn stretched(s: project.Scene, length: tempo.Time) -> project.Scene {
     let out = s.clone()
     let .Some(t) = s.template else { return out }
     let was = s.duration()
-    if was == length || was <= clock.MediaTime.ZERO { return out }
+    if was == length || was <= tempo.Time.ZERO { return out }
     let (was_in, was_out) = template_ends(t, was.ticks.to_f64())
     let (now_in, now_out) = template_ends(t, length.ticks.to_f64())
     let x = Stretch { was: was.ticks.to_f64(), was_in, was_out, now: length.ticks.to_f64(), now_in, now_out }
@@ -79,7 +79,7 @@ priv fn stretch_clip(mut c: project.Clip, x: Stretch) {
     let end = c.end()
     let start = new_time(x, was)
     c.start = start
-    c.duration = new_time(x, end).sub(start).max(clock.MediaTime.ONE_TICK)
+    c.duration = new_time(x, end).sub(start).max(tempo.Time.TICK)
     for a in mut c.animations {
         let channels = std.mem.replace(mut a.channels, .Json(""))
         a.channels = change_channels(move channels) { move channel =>

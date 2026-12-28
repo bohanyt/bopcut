@@ -1,9 +1,22 @@
-// Starts the page: the toolkit's own host (toolkit/host.js, unchanged) and what it does not have.
-import { onFrame, plays, projectText, report, send, wake } from "./bridge.js";
-import { loseGraphics, stats } from "./draw/renderer.js";
+// Starts the page: the host of the interface (ui/host.js) and what belongs to the editor alone.
+import {
+	hostedBy,
+	onFrame,
+	PAGE_CHROME,
+	plays,
+	projectText,
+	report,
+	send,
+	wake,
+} from "./bridge.js";
+import { pageTexts, showPageChrome } from "./chrome.js";
+import { drawWhole, loseGraphics, stats } from "./draw/renderer.js";
 import { acceptDrops } from "./drop.js";
 import { filmsReady } from "./film.js";
+import { fail, start } from "./ui/host.js";
 import { passKeys } from "./keys.js";
+import { showPageTexts } from "./page-text.js";
+import { showTips } from "./tips.js";
 import { passRightClicks } from "./pointer.js";
 import { addPreview } from "./preview.js";
 import { offerSaves, openFolder, openProject } from "./projects.js";
@@ -21,8 +34,18 @@ onFrame(({ runs }) => {
 });
 
 const firstFrame = new Promise((done) => onFrame(done));
-await import("./toolkit/host.js");
+const host = await start().catch((error) => {
+	fail(error);
+	throw error;
+});
+hostedBy(host.send);
 await firstFrame;
+/** For the checks: how long it took from the address to the first frame, in milliseconds. */
+const firstFrameAt = performance.now();
+
+showPageTexts(surface);
+if (PAGE_CHROME) showPageChrome(surface);
+showTips(surface);
 
 passKeys();
 passRightClicks(surface);
@@ -37,7 +60,8 @@ onFrame(() => {
 	window.dispatchEvent(new Event("resize"));
 });
 
-// For the console and the checks in blood/check. `texts` is every text on the screen with its box.
+// For the console and the checks in blood/check. `texts` is every text on the screen with its box:
+// those of the last frame, and those the page laid out itself.
 window.editor = {
 	send,
 	report,
@@ -46,8 +70,10 @@ window.editor = {
 	openProject,
 	stats,
 	loseGraphics,
+	drawWhole,
 	filmsReady,
-	texts: () => texts,
+	texts: () => [...texts, ...pageTexts()],
+	firstFrameAt,
 	picture: () => player.picture,
 	sounds: () => player.sounds,
 };

@@ -1,10 +1,15 @@
 /// Edits: small changes to a project as plain values. Applying one gives back the edit that undoes it, so
 /// undo needs no copy of the project. They keep the project well formed (ids are there once, the main
 /// track stays), and know no rules of editing: clips may overlap and end before they start.
+///
+/// An edit names what it changes by id. Where a new thing goes in its list is a wish (`hint`, `before`):
+/// when that place is gone it goes to the end, and the edit is never refused for it. So an edit means
+/// the same after another writer added or removed something else.
 namespace project
 
 pub enum Edit {
-    InsertScene { index: u64, scene: Box<Scene> }
+    /// Before the scene `before`, or last.
+    InsertScene { scene: Box<Scene>, before: Option<str> }
     RemoveScene { id: str }
     ReplaceScene { id: str, scene: Box<Scene> }
     SetSettings { settings: Box<Settings> }
@@ -13,28 +18,43 @@ pub enum Edit {
 }
 
 pub enum SceneEdit {
-    InsertClip { at: ClipPlace, clip: Box<Clip> }
-    RemoveClip { id: str }
+    /// On the track `track`, at the index `hint` or last. When the track is gone and `home` is given, the
+    /// track comes back as `home` has it: this is how a removed clip returns after its track was removed.
+    InsertClip { track: str, clip: Box<Clip>, hint: Option<u64>, home: Option<Box<Home>> }
+    /// With `and_track` its track goes too when that leaves it empty.
+    RemoveClip { id: str, and_track: bool }
     /// The new clip may have another id.
     ReplaceClip { id: str, clip: Box<Clip> }
-    /// To any track. `to` counts without the clip itself.
-    MoveClip { id: str, to: ClipPlace }
+    /// To the track `track`, at the index `hint` or last.
+    MoveClip { id: str, track: str, hint: Option<u64> }
     SetClip { id: str, change: ClipChange }
 
-    InsertTrack { at: TrackPlace, track: Box<Track> }
+    InsertTrack { track: Box<Track>, to: TrackSpot }
     RemoveTrack { id: str }
     ReplaceTrack { id: str, track: Box<Track> }
-    /// `to` counts without the track itself.
-    MoveTrack { id: str, to: TrackPlace }
+    MoveTrack { id: str, to: TrackSpot }
     SetTrack { id: str, change: TrackChange }
 
-    /// Notes go by their index: old ones have no id.
-    InsertNote { index: u64, note: Box<Note> }
-    RemoveNote { index: u64 }
-    ReplaceNote { index: u64, note: Box<Note> }
+    /// Notes go by their `key`: their id, or the name an old note without one got when the file was opened.
+    /// A new note needs an id or a key.
+    InsertNote { note: Box<Note>, before: Option<str> }
+    RemoveNote { id: str }
+    /// A new note without id and key keeps the key of the old one.
+    ReplaceNote { id: str, note: Box<Note> }
 
     SetScene { change: SceneChange }
 }
+
+/// The tracks above the main track, or those below it.
+@derive(Copy, Eq, Show)
+pub enum Layer { Overlay, Audio }
+
+/// Where a track goes: before the track `before` of the layer, or last in it.
+@derive(Eq, Show)
+pub struct TrackSpot { pub layer: Layer, pub before: Option<str> = .None }
+
+/// A track without its clips, and where it was.
+pub struct Home { pub track: Track, pub to: TrackSpot }
 
 /// Why an edit can't be applied. The project is then as it was.
 @derive(Eq, Show)
@@ -42,12 +62,28 @@ pub enum Refused {
     NoScene { id: str }
     NoTrack { id: str }
     NoClip { id: str }
-    NoNote { index: u64 }
-    /// There is no such track, or the index is past the end.
-    NoPlace
+    NoNote { id: str }
+    /// No effect, mask or keyframe with this id, or no animation of this setting.
+    NoItem { id: str }
     IdTaken { id: str }
+    /// A new note, effect, mask or keyframe has to have an id.
+    NoId
     /// The main track can't be removed or moved, and there is only one.
     MainStays
+    /// A step met something another writer changed since: `what` names it. Only steps answer this (`step.blood`).
+    Changed { what: str }
+    /// A step that doesn't say what it replaces can't be checked.
+    NoWas
+    /// A step would leave the clip `clip` on the clip `other` of its track. Only a log that keeps clips
+    /// apart answers this (`log.blood`).
+    Over { clip: str, other: str }
+    /// A step would leave the main track starting later than it did, at the clip `clip`. Only a log that
+    /// keeps clips apart answers this, and the next one.
+    MainLate { clip: str }
+    /// In a project whose main track closes its gaps, a step would leave a gap before the clip `clip`.
+    MainGap { clip: str }
+    /// The edit can't be written down, so no other writer could apply it.
+    Unwritable { why: str }
 }
 
 pub fn Refused.message(r: Refused) -> str {
@@ -55,10 +91,17 @@ pub fn Refused.message(r: Refused) -> str {
         .NoScene(id) => "there is no scene \"$id\"",
         .NoTrack(id) => "there is no track \"$id\"",
         .NoClip(id) => "there is no clip \"$id\"",
-        .NoNote(index) => "there is no note $index",
-        .NoPlace => "there is no such place on the timeline",
+        .NoNote(id) => "there is no note \"$id\"",
+        .NoItem(id) => "there is no \"$id\" on the clip",
         .IdTaken(id) => "\"$id\" is there already",
+        .NoId => "a new item needs an id",
         .MainStays => "the main track stays where it is",
+        .Changed(what) => "$what changed in the meantime",
+        .NoWas => "the step doesn't say what it replaces",
+        .Over { clip, other } => "clip \"$clip\" would lie on clip \"$other\" of its track",
+        .MainLate(clip) => "the main track would start later, at clip \"$clip\"",
+        .MainGap(clip) => "the main track would have a gap before clip \"$clip\"",
+        .Unwritable(why) => "the edit can't be written: $why",
     }
 }
 
@@ -70,31 +113,82 @@ pub fn Edit.set_param(scene: str, id: str, key: str, move value: Option<Value>) 
     Edit.set_clip(scene, id, .Param(ParamChange { key: key.clone(), value }))
 }
 
+/// A new clip at the end of the track `track`, or at `hint`.
+pub fn Edit.insert_clip(scene: str, track: str, move clip: Clip, hint: Option<u64>) -> Edit {
+    .In { scene: scene.clone(), edit: .InsertClip { track: track.clone(), clip: Box.new(move clip), hint, home: .None } }
+}
+
+pub fn Edit.remove_clip(scene: str, id: str) -> Edit { .In { scene: scene.clone(), edit: .RemoveClip { id: id.clone(), and_track: false } } }
+
+pub fn Edit.move_clip(scene: str, id: str, track: str, hint: Option<u64>) -> Edit {
+    .In { scene: scene.clone(), edit: .MoveClip { id: id.clone(), track: track.clone(), hint } }
+}
+
+/// The spot that puts a track at `place` as the tracks are now, counted without the track `without`.
+/// None for the main track's place.
+pub fn Scene.spot_at(s: Scene, place: TrackPlace, without: str) -> Option<TrackSpot> {
+    match place {
+        .Overlay(i) => .Some(TrackSpot { layer: .Overlay, before: id_at(s.tracks.overlay, i, without) }),
+        .Audio(i) => .Some(TrackSpot { layer: .Audio, before: id_at(s.tracks.audio, i, without) }),
+        .Main => .None,
+    }
+}
+
+/// The id of the track that is at `index` once `without` is left out.
+priv fn id_at(tracks: Vec<Track>, index: u64, without: str) -> Option<str> {
+    let left = index
+    for t in tracks {
+        if t.id == without { continue }
+        if left == 0 { return .Some(t.id.clone()) }
+        left -= 1
+    }
+    .None
+}
+
 /// Applies the edits in their order, all or none. Answers the edits that undo them, in the order to apply those.
+///
+/// What comes in is first written down and read again, as every other writer will read it. So a value
+/// the file can't hold (a time past what a file's number can say, a setting that is no JSON, a scene with
+/// one clip id twice) is refused here and never reaches a file, and all writers hold the same records.
 pub fn Project.apply_all(mut p: Project, move edits: Vec<Edit>) -> Vec<Edit> fails { Refused } {
+    apply_all_read(mut p, as_read(edits)?)?
+}
+
+/// Applies one edit and answers the edit that undoes it. See `apply_all`.
+pub fn Project.apply(mut p: Project, move edit: Edit) -> Edit fails { Refused } {
+    let back = p.apply_all([move edit])?
+    back.try_pop() ?? fail .NoWas
+}
+
+/// The edits as another writer reads them.
+priv fn as_read(edits: Vec<Edit>) -> Vec<Edit> fails { Refused } {
+    read_edits_text(edits_text(edits)) catch { damage => fail .Unwritable { why: damage.message() } }
+}
+
+/// `apply_all` for edits that were read from their JSON, or that an edit gave back to undo it.
+priv fn apply_all_read(mut p: Project, move edits: Vec<Edit>) -> Vec<Edit> fails { Refused } {
     let back: Vec<Edit> = []
     let refused: Option<Refused> = .None
     for edit in move edits {
         if refused.is_some() { continue }
-        match try p.apply(move edit) { .Ok(undo) => back.push(move undo), .Err(why) => refused = .Some(move why) }
+        match try apply_read(mut p, move edit) { .Ok(undo) => back.push(move undo), .Err(why) => refused = .Some(move why) }
     }
     back.reverse()
     if move refused is .Some(why) {
-        for undo in move back { let _ = p.apply(move undo)? }
+        for undo in move back { let _ = apply_read(mut p, move undo)? }
         fail why
     }
     back
 }
 
-/// Applies one edit and answers the edit that undoes it.
-pub fn Project.apply(mut p: Project, move edit: Edit) -> Edit fails { Refused } {
+priv fn apply_read(mut p: Project, move edit: Edit) -> Edit fails { Refused } {
     let now = p.revision + 1
     let back: Edit = match move edit {
-        .InsertScene { index, scene } => {
+        .InsertScene { scene, before } => {
             let new = scene.take()
-            if index > p.scenes.len() { fail .NoPlace }
             if p.scene(new.id).is_some() { fail .IdTaken { id: new.id.clone() } }
             let id = new.id.clone()
+            let index = if before is .Some(next) { p.scene_index(next) ?? p.scenes.len() } else { p.scenes.len() }
             adopt_scene(mut new, now)
             insert_at(mut p.scenes, index, move new)
             .RemoveScene { id }
@@ -102,7 +196,8 @@ pub fn Project.apply(mut p: Project, move edit: Edit) -> Edit fails { Refused } 
         .RemoveScene { id } => {
             let index = p.scene_index(id) ?? fail .NoScene { id }
             let old = p.scenes.try_remove(index) ?? fail .NoScene { id }
-            .InsertScene { index, scene: Box.new(move old) }
+            let next: Option<str> = if p.scenes.get_view(index) is .Some(s) { .Some(s.id.clone()) } else { .None }
+            .InsertScene { scene: Box.new(move old), before: next }
         }
         .ReplaceScene { id, scene } => {
             let new = scene.take()
@@ -126,156 +221,217 @@ pub fn Project.apply(mut p: Project, move edit: Edit) -> Edit fails { Refused } 
 
 priv fn apply_in(mut s: Scene, move edit: SceneEdit, now: u64) -> SceneEdit fails { Refused } {
     match move edit {
-        .InsertClip { at, clip } => {
+        .InsertClip { track, clip, hint, home } => {
             let new = clip.take()
             if s.find_clip(new.id).is_some() { fail .IdTaken { id: new.id.clone() } }
             let id = new.id.clone()
-            put_clip(mut s, at, move new, now)?
-            .RemoveClip { id }
+            let made = s.find_track(track).is_none()
+            if made {
+                let kept = move home ?? fail .NoTrack { id: track }
+                let Home { track: row, to } = kept.take()
+                if row.id != track || !row.clips.is_empty() { fail .NoTrack { id: track } }
+                put_track(mut s, to, move row, now)
+            }
+            let place = s.find_track(track) ?? fail .NoTrack { id: track }
+            put_clip(mut s, place, hint, move new, now)
+            .RemoveClip { id, and_track: made }
         }
-        .RemoveClip { id } => {
-            let (at, old) = take_clip(mut s, id, now)?
-            .InsertClip { at, clip: Box.new(move old) }
+        .RemoveClip { id, and_track } => {
+            let at = s.find_clip(id) ?? fail .NoClip { id }
+            let row = s.track_at(at.track) ?? fail .NoClip { id }
+            let track = row.id.clone()
+            let home: Option<Box<Home>> = if spot_of(s, at.track) is .Some(to) { .Some(Box.new(Home { track: shell_of(row), to })) } else { .None }
+            let empties = row.clips.len() == 1
+            let (_, old) = take_clip(mut s, id, now)?
+            if and_track && empties && at.track != .Main { let _ = take_track(mut s, track)? }
+            .InsertClip { track, clip: Box.new(move old), hint: .Some(at.index), home }
         }
         .ReplaceClip { id, clip } => {
             let new = clip.take()
             if new.id != id && s.find_clip(new.id).is_some() { fail .IdTaken { id: new.id.clone() } }
             let new_id = new.id.clone()
             let (at, old) = take_clip(mut s, id, now)?
-            put_clip(mut s, at, move new, now)?
+            put_clip(mut s, at.track, .Some(at.index), move new, now)
             .ReplaceClip { id: new_id, clip: Box.new(move old) }
         }
-        .MoveClip { id, to } => {
+        .MoveClip { id, track, hint } => {
             let from = s.find_clip(id) ?? fail .NoClip { id }
             // Checked first: once the clip is taken there is no way back.
-            let room = s.track_at(to.track) ?? fail .NoPlace
-            let len = room.clips.len()
-            if to.index > (if to.track == from.track { len - 1 } else { len }) { fail .NoPlace }
+            let to = s.find_track(track) ?? fail .NoTrack { id: track }
+            let was = (s.track_at(from.track) ?? fail .NoClip { id }).id.clone()
             let (_, clip) = take_clip(mut s, id, now)?
-            put_clip(mut s, to, move clip, now)?
-            .MoveClip { id, to: from }
+            put_clip(mut s, to, hint, move clip, now)
+            .MoveClip { id, track: was, hint: .Some(from.index) }
         }
         .SetClip { id, change } => {
             let at = s.find_clip(id) ?? fail .NoClip { id }
-            let undo = with_track(mut s, at.track, move change) { t, move change =>
-                t.changed = now
-                t.clips[at.index].changed = now
-                change_clip(mut t.clips[at.index], move change)
+            let undo = match at.track {
+                .Overlay(i) => set_clip(mut s.tracks.overlay[i], at.index, move change, now)?,
+                .Main => set_clip(mut s.tracks.main, at.index, move change, now)?,
+                .Audio(i) => set_clip(mut s.tracks.audio[i], at.index, move change, now)?,
             }
             .SetClip { id, change: move undo }
         }
-        .InsertTrack { at, track } => {
+        .InsertTrack { track, to } => {
             let new = track.take()
             check_new_track(s, new, .None)?
             let id = new.id.clone()
-            put_track(mut s, at, move new, now)?
+            put_track(mut s, to, move new, now)
             .RemoveTrack { id }
         }
         .RemoveTrack { id } => {
-            let (at, old) = take_track(mut s, id)?
-            .InsertTrack { at, track: Box.new(move old) }
+            let at = s.find_track(id) ?? fail .NoTrack { id }
+            let to = spot_of(s, at) ?? fail .MainStays
+            let old = take_track(mut s, id)?
+            .InsertTrack { track: Box.new(move old), to }
         }
         .ReplaceTrack { id, track } => {
             let new = track.take()
             let at = s.find_track(id) ?? fail .NoTrack { id }
             check_new_track(s, new, .Some(at))?
             let new_id = new.id.clone()
-            adopt_track(mut s.spots, mut new, at, now)
-            let old = with_track(mut s, at, move new) { t, move new => std.mem.replace(mut t, move new) }
+            adopt_track(mut s.spots, mut new, now)
+            let old = match at {
+                .Overlay(i) => std.mem.replace(mut s.tracks.overlay[i], move new),
+                .Main => std.mem.replace(mut s.tracks.main, move new),
+                .Audio(i) => std.mem.replace(mut s.tracks.audio[i], move new),
+            }
             .ReplaceTrack { id: new_id, track: Box.new(move old) }
         }
         .MoveTrack { id, to } => {
             let from = s.find_track(id) ?? fail .NoTrack { id }
-            if from == .Main || to == .Main { fail .MainStays }
-            let (_, track) = take_track(mut s, id)?
-            if !has_room(s, to) {
-                put_track(mut s, from, move track, now)?
-                fail .NoPlace
-            }
-            put_track(mut s, to, move track, now)?
-            .MoveTrack { id, to: from }
+            let was = spot_of(s, from) ?? fail .MainStays
+            let track = take_track(mut s, id)?
+            put_track(mut s, to, move track, now)
+            .MoveTrack { id, to: was }
         }
         .SetTrack { id, change } => {
             let at = s.find_track(id) ?? fail .NoTrack { id }
-            let undo = with_track(mut s, at, move change) { t, move change =>
-                t.changed = now
-                change_track(mut t, move change)
+            let undo = match at {
+                .Overlay(i) => set_track(mut s.tracks.overlay[i], move change, now),
+                .Main => set_track(mut s.tracks.main, move change, now),
+                .Audio(i) => set_track(mut s.tracks.audio[i], move change, now),
             }
             .SetTrack { id, change: move undo }
         }
-        .InsertNote { index, note } => {
-            if index > s.notes.len() { fail .NoPlace }
-            insert_at(mut s.notes, index, note.take())
-            .RemoveNote { index }
+        .InsertNote { note, before } => {
+            let new = note.take()
+            if new.key.is_empty() { new.key = new.id.clone() ?? fail .NoId }
+            if s.note_index(new.key).is_some() { fail .IdTaken { id: new.key.clone() } }
+            let key = new.key.clone()
+            let index = if before is .Some(next) { s.note_index(next) ?? s.notes.len() } else { s.notes.len() }
+            insert_at(mut s.notes, index, move new)
+            .RemoveNote { id: key }
         }
-        .RemoveNote { index } => {
-            let old = s.notes.try_remove(index) ?? fail .NoNote { index }
-            .InsertNote { index, note: Box.new(move old) }
+        .RemoveNote { id } => {
+            let index = s.note_index(id) ?? fail .NoNote { id }
+            let old = s.notes.try_remove(index) ?? fail .NoNote { id }
+            let next: Option<str> = if s.notes.get_view(index) is .Some(n) { .Some(n.key.clone()) } else { .None }
+            .InsertNote { note: Box.new(move old), before: next }
         }
-        .ReplaceNote { index, note } => {
-            if index >= s.notes.len() { fail .NoNote { index } }
-            .ReplaceNote { index, note: Box.new(std.mem.replace(mut s.notes[index], note.take())) }
+        .ReplaceNote { id, note } => {
+            let new = note.take()
+            let index = s.note_index(id) ?? fail .NoNote { id }
+            if new.key.is_empty() { new.key = new.id.clone() ?? id.clone() }
+            if new.key != id && s.note_index(new.key).is_some() { fail .IdTaken { id: new.key.clone() } }
+            let key = new.key.clone()
+            .ReplaceNote { id: key, note: Box.new(std.mem.replace(mut s.notes[index], move new)) }
         }
         .SetScene { change } => .SetScene { change: change_scene(mut s, move change) },
     }
 }
 
-/// Runs `f` on the track at `place`, which has to be there, and hands it `arg`.
-priv fn with_track<A, T>(mut s: Scene, place: TrackPlace, move arg: A, f: (mut Track, move A) -> T) -> T {
+priv fn set_clip(mut t: Track, index: u64, move change: ClipChange, now: u64) -> ClipChange fails { Refused } {
+    let undo = change_clip(mut t.clips[index], move change)?
+    t.changed = now
+    t.clips[index].changed = now
+    undo
+}
+
+priv fn set_track(mut t: Track, move change: TrackChange, now: u64) -> TrackChange {
+    t.changed = now
+    change_track(mut t, move change)
+}
+
+/// Where the track at `place` is, as a spot: before the track after it. None for the main track.
+priv fn spot_of(s: Scene, place: TrackPlace) -> Option<TrackSpot> {
     match place {
-        .Overlay(i) => f(mut s.tracks.overlay[i], move arg),
-        .Main => f(mut s.tracks.main, move arg),
-        .Audio(i) => f(mut s.tracks.audio[i], move arg),
+        .Overlay(i) => .Some(TrackSpot { layer: .Overlay, before: id_at(s.tracks.overlay, i + 1, "") }),
+        .Audio(i) => .Some(TrackSpot { layer: .Audio, before: id_at(s.tracks.audio, i + 1, "") }),
+        .Main => .None,
     }
 }
 
-priv fn put_clip(mut s: Scene, at: ClipPlace, move clip: Clip, now: u64) fails { Refused } {
-    let t = s.track_at(at.track) ?? fail .NoPlace
-    if at.index > t.clips.len() { fail .NoPlace }
-    clip.changed = now
-    s.spots.by_id.insert(clip.id.clone(), at)
-    with_track(mut s, at.track, move clip) { t, move clip =>
-        t.changed = now
-        insert_at(mut t.clips, at.index, move clip)
+priv fn index_of_spot(tracks: Vec<Track>, before: Option<str>) -> u64 {
+    if before is .Some(id) { tracks.find_index({ t => t.id == id }) ?? tracks.len() } else { tracks.len() }
+}
+
+/// The track as it is, without its clips.
+priv fn shell_of(t: Track) -> Track {
+    Track {
+        id: t.id.clone(), kind: t.kind.clone(), name: t.name.clone(), muted: t.muted, hidden: t.hidden, locked: t.locked
+        audio_fx: t.audio_fx.clone(), layout: t.layout.clone()
     }
+}
+
+/// Puts the clip on the track at `track`, which has to be there, at `hint` or last.
+priv fn put_clip(mut s: Scene, track: TrackPlace, hint: Option<u64>, move clip: Clip, now: u64) {
+    clip.changed = now
+    let id = clip.id.clone()
+    let row = match track {
+        .Overlay(i) => put_on(mut s.tracks.overlay[i], hint, move clip, now),
+        .Main => put_on(mut s.tracks.main, hint, move clip, now),
+        .Audio(i) => put_on(mut s.tracks.audio[i], hint, move clip, now),
+    }
+    s.spots.by_id.insert(id, move row)
+}
+
+priv fn put_on(mut t: Track, hint: Option<u64>, move clip: Clip, now: u64) -> Spot {
+    let index = std.num.min(hint ?? t.clips.len(), t.clips.len())
+    t.changed = now
+    insert_at(mut t.clips, index, move clip)
+    Spot { track: t.id.clone(), index }
 }
 
 priv fn take_clip(mut s: Scene, id: str, now: u64) -> (ClipPlace, Clip) fails { Refused } {
     let at = s.find_clip(id) ?? fail .NoClip { id: id.clone() }
     let _ = s.spots.by_id.remove(id)
-    let clip = with_track(mut s, at.track, ()) { t, move _nothing =>
-        t.changed = now
-        t.clips.try_remove(at.index)
+    let clip = match at.track {
+        .Overlay(i) => take_from(mut s.tracks.overlay[i], at.index, now),
+        .Main => take_from(mut s.tracks.main, at.index, now),
+        .Audio(i) => take_from(mut s.tracks.audio[i], at.index, now),
     }
     let found = move clip ?? fail .NoClip { id: id.clone() }
     (at, move found)
 }
 
-/// The place `at` is there, or just past the last track of its kind.
-priv fn has_room(s: Scene, at: TrackPlace) -> bool {
-    match at { .Overlay(i) => i <= s.tracks.overlay.len(), .Main => false, .Audio(i) => i <= s.tracks.audio.len() }
+priv fn take_from(mut t: Track, index: u64, now: u64) -> Option<Clip> {
+    t.changed = now
+    t.clips.try_remove(index)
 }
 
-priv fn put_track(mut s: Scene, at: TrackPlace, move track: Track, now: u64) fails { Refused } {
-    if at == .Main { fail .MainStays }
-    if !has_room(s, at) { fail .NoPlace }
-    adopt_track(mut s.spots, mut track, at, now)
-    match at {
-        .Overlay(i) => insert_at(mut s.tracks.overlay, i, move track),
-        .Audio(i) => insert_at(mut s.tracks.audio, i, move track),
-        .Main => {}
+priv fn put_track(mut s: Scene, to: TrackSpot, move track: Track, now: u64) {
+    adopt_track(mut s.spots, mut track, now)
+    match to.layer {
+        .Overlay => {
+            let index = index_of_spot(s.tracks.overlay, to.before)
+            insert_at(mut s.tracks.overlay, index, move track)
+        }
+        .Audio => {
+            let index = index_of_spot(s.tracks.audio, to.before)
+            insert_at(mut s.tracks.audio, index, move track)
+        }
     }
 }
 
-priv fn take_track(mut s: Scene, id: str) -> (TrackPlace, Track) fails { Refused } {
+priv fn take_track(mut s: Scene, id: str) -> Track fails { Refused } {
     let at = s.find_track(id) ?? fail .NoTrack { id: id.clone() }
     let track = match at {
         .Overlay(i) => s.tracks.overlay.try_remove(i),
         .Audio(i) => s.tracks.audio.try_remove(i),
         .Main => fail .MainStays,
     }
-    let found = move track ?? fail .NoTrack { id: id.clone() }
-    (at, move found)
+    move track ?? fail .NoTrack { id: id.clone() }
 }
 
 /// Fails when `track` or a clip on it has an id that is there already; what the track at `instead_of` has is free.
@@ -289,21 +445,25 @@ priv fn check_new_track(s: Scene, track: Track, instead_of: Option<TrackPlace>) 
 }
 
 /// Marks a track that comes in as new, with its clips, and remembers where those are.
-priv fn adopt_track(mut spots: Spots, mut t: Track, at: TrackPlace, now: u64) {
+priv fn adopt_track(mut spots: Spots, mut t: Track, now: u64) {
     t.changed = now
     for i in 0..t.clips.len() {
         t.clips[i].changed = now
-        spots.by_id.insert(t.clips[i].id.clone(), ClipPlace { track: at, index: i })
+        spots.by_id.insert(t.clips[i].id.clone(), Spot { track: t.id.clone(), index: i })
     }
 }
 
 priv fn adopt_scene(mut s: Scene, now: u64) {
     s.changed = now
-    for place in s.track_places() {
-        with_track(mut s, place, ()) { t, move _nothing =>
-            t.changed = now
-            for c in mut t.clips { c.changed = now }
-        }
+    s.tracks.main.changed = now
+    for c in mut s.tracks.main.clips { c.changed = now }
+    for t in mut s.tracks.overlay {
+        t.changed = now
+        for c in mut t.clips { c.changed = now }
+    }
+    for t in mut s.tracks.audio {
+        t.changed = now
+        for c in mut t.clips { c.changed = now }
     }
     remember_spots(mut s)
 }

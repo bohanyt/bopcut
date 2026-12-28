@@ -2,7 +2,7 @@
 # upstream: https://github.com/anomalyco/blood v0.0.25 (commit 427981f4d5a53da52eaa1f70b75170bd23c2de46)
 # The ids are upstream's own: git ls-tree -r v0.0.25 -- pkg/abi pkg/color pkg/gpu pkg/motion pkg/ui LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt
 # A file under blood/pkg/ that differs fails the check, unless a "changed" line gives the id it has here.
-# A file under blood/web/toolkit/ may differ: that host is being taken over, and the check then counts it as changed.
+# A file under blood/web/ui/ may differ: that host is taken over (ORIGIN.md there), and the check then counts it as changed.
 # After copying a newer version: make this list again from that version's tree.
 
 # Changed here on purpose: the lines that name tests which were not copied are gone.
@@ -79,9 +79,9 @@ f996f548d79cdeedb5a81915cde5d04041a52e96 blood/pkg/ui/gpu/render_queue.blood pkg
 a78fbee5947053e0a782d6f760f48c531840a7f6 blood/pkg/ui/handoff/contract.blood pkg/ui/handoff/contract.blood
 e044be6cfec717c7d1a1599ca56da493c18839dc blood/pkg/ui/handoff/handoff.blood pkg/ui/handoff/handoff.blood
 18f177cc474571e20ff10031efae42a08cb8fbd5 blood/pkg/ui/handoff/package.blood pkg/ui/handoff/package.blood
-139ab5d04a5edff619ac8a876d276ba17510345e blood/pkg/ui/host/abi.blood pkg/ui/host/abi.blood
-9714dda57e1893c6990ad2ef48a750809dc7de46 blood/pkg/ui/host/layout.blood pkg/ui/host/layout.blood
-a4dc3536cdd055365004c6961188fb13fac0550d blood/pkg/ui/host/text.blood pkg/ui/host/text.blood
+139ab5d04a5edff619ac8a876d276ba17510345e blood/pkg/ui/ui/abi.blood pkg/ui/ui/abi.blood
+9714dda57e1893c6990ad2ef48a750809dc7de46 blood/pkg/ui/ui/layout.blood pkg/ui/ui/layout.blood
+a4dc3536cdd055365004c6961188fb13fac0550d blood/pkg/ui/ui/text.blood pkg/ui/ui/text.blood
 ad4aafa1d376e6d4bf5b8ae283db8d402cc1873b blood/pkg/ui/inspect/audit.blood pkg/ui/inspect/audit.blood
 2e275c0e009f4c42890e40f32517818aadec0c52 blood/pkg/ui/inspect/layout_lint.blood pkg/ui/inspect/layout_lint.blood
 c0b7b6d8f64167e0cacc103209506ee109e9d54d blood/pkg/ui/inspect/metrics.blood pkg/ui/inspect/metrics.blood
@@ -201,11 +201,11 @@ cfc093266a28357da838974016588b015d515caa blood/pkg/ui/web/package.blood pkg/ui/w
 70194b3745bf0d399a529ff167d2533e9478a37f blood/pkg/ui/window/shell.blood pkg/ui/window/shell.blood
 86efb4247e89d7d40fe87da8d2e3c695dd12af3c blood/pkg/ui/window/surface.blood pkg/ui/window/surface.blood
 b55522aba566e04d0681a4712c020793925c3a15 blood/pkg/ui/window/wayland.blood pkg/ui/window/wayland.blood
-66aed1269d38e8aa2c090fbe20c52775e0fa9b32 blood/web/toolkit/LICENSE LICENSE
-e9c6153ec61fa0938314ab6d83e8a629f26d9887 blood/web/toolkit/abi.js pkg/ui/web/js/abi.js
-2a608f2937d69ea71232fbf8bff0ba1f31269d94 blood/web/toolkit/editor.js pkg/ui/web/js/editor.js
-fb2cd6eceffadad16979763976650a25373dcb7c blood/web/toolkit/host.js pkg/ui/web/js/host.js
-d6c7aa12ad131f31b53f35f5689797964d581095 blood/web/toolkit/render.js pkg/ui/web/js/render.js
-f5d41746acac6ccfa37a27649e100777acf0b29e blood/web/toolkit/trap.js pkg/ui/web/js/trap.js
-956086c1b9977e0da2afc5e8fe302e8661a0f476 blood/web/toolkit/ui.wgsl pkg/ui/linux/shaders.wgsl.inc
-3ae1e0020659b6ce7ffd9135fa1e6dec89a86ccc blood/web/toolkit/window.js pkg/ui/web/js/window.js
+66aed1269d38e8aa2c090fbe20c52775e0fa9b32 blood/web/ui/LICENSE LICENSE
+e9c6153ec61fa0938314ab6d83e8a629f26d9887 blood/web/ui/abi.js pkg/ui/web/js/abi.js
+2a608f2937d69ea71232fbf8bff0ba1f31269d94 blood/web/ui/editor.js pkg/ui/web/js/editor.js
+fb2cd6eceffadad16979763976650a25373dcb7c blood/web/ui/host.js pkg/ui/web/js/host.js
+d6c7aa12ad131f31b53f35f5689797964d581095 blood/web/ui/render.js pkg/ui/web/js/render.js
+f5d41746acac6ccfa37a27649e100777acf0b29e blood/web/ui/trap.js pkg/ui/web/js/trap.js
+956086c1b9977e0da2afc5e8fe302e8661a0f476 blood/web/ui/ui.wgsl pkg/ui/linux/shaders.wgsl.inc
+3ae1e0020659b6ce7ffd9135fa1e6dec89a86ccc blood/web/ui/window.js pkg/ui/web/js/window.js

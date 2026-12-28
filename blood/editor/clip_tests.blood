@@ -64,4 +64,6 @@ test "a name of which only a letter or two would fit is left out" {
     let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [track_json("t", "", "text", texts)], track_json("m", "", "video", [clip_json(4, "", video("m1"), 0, 16000)]), [])]))
     assert p.app.pps() == 40.0 && p.rect(clip(0, 1)).w == 28.0
     assert !p.shows(title(1)) && p.shows(title(2)) && p.shows(title(3))
+    // A name that does not fit gets all the room there is, and the page cuts it there.
+    assert p.rect(title(2)).w == 48.0 && p.rect(title(3)).w == p.app.wide("Hi", p.app.theme.clip_text)
 }

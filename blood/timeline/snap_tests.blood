@@ -17,7 +17,7 @@ test "the nearest point in reach wins, and of two as near the first" {
     let points = snap_points(s, steady(), SnapTo {})
     assert snap(points, sec(1.9), sec(0.2)) is .Some(p) && p.time == sec(2.0) && p.clip == .Some("w") && p.kind == .End
     assert snap(points, sec(1.7), sec(0.2)).is_none()
-    assert snap_reach(7.0, 1.0) == clock.MediaTime { ticks: 16_800 } && snap_reach(7.0, 2.0) == clock.MediaTime { ticks: 8_400 }
+    assert snap_reach(7.0, 1.0) == tempo.Time { ticks: 16_800 } && snap_reach(7.0, 2.0) == tempo.Time { ticks: 8_400 }
 }
 
 test "a dragged clip sticks with the nearer end" {
@@ -40,4 +40,11 @@ test "words pull only from near, and not when they are guessed or hidden" {
     assert snap_points(s, steady(), SnapTo { clips: false, moving: ["a"] }).is_empty()
     s.tracks.overlay[0].hidden = true
     assert snap_points(s, steady(), SnapTo { clips: false }).is_empty()
+}
+
+test "an end that is trimmed sticks to the words of its own clip" {
+    let s = spoken()
+    assert say(snap_points(s, steady(), SnapTo { clips: false, moving: ["a"], trims: true })) == "Word 1, Word 2, Word 3, Word 4"
+    // But not to those of a caption that is trimmed itself.
+    assert snap_points(s, steady(), SnapTo { clips: false, moving: ["c"], trims: true }).is_empty()
 }

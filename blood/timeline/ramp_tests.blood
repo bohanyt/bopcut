@@ -4,7 +4,7 @@ namespace timeline
 priv fn long_clip(edit: (mut project.Clip) -> ()) -> project.Scene {
     let s = scene_of("main m: a 0-20 +10")
     s.tracks.main.clips[0].source_duration = .Some(sec(30.0))
-    s.tracks.main.clips[0].trim_end = clock.MediaTime.ZERO
+    s.tracks.main.clips[0].trim_end = tempo.Time.ZERO
     edit(mut s.tracks.main.clips[0])
     s
 }

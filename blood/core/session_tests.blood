@@ -1,0 +1,316 @@
+/// Calls and answers as a host sends and reads them.
+namespace core
+
+/// Three clips on the main track.
+priv fn sample() -> str {
+    let main = project.Track { id: "t", kind: .Video }
+    for i in 0..3 {
+        main.clips.push(project.Clip { id: "c$i", name: "clip $i", content: .Video("m"), start: tempo.Time { ticks: i.to_i64() * 100 }, duration: tempo.Time { ticks: 100 } })
+    }
+    let p = project.Project {
+        metadata: project.Metadata { id: "p" }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 1920.0, height: 1080.0 } }
+        scenes: [project.Scene { id: "s", is_main: true, tracks: project.Tracks { main: move main } }]
+    }
+    project.save(p)
+}
+
+priv fn with(line: str, body: str) -> str { "$line\n$body" }
+
+/// The first line of an answer, and what follows it.
+priv fn line(answer: str) -> str {
+    match try std.text.split_once(answer, "\n") { .Ok(pair) => pair.before.clone(), .Err(_) => answer.clone() }
+}
+priv fn rest(answer: str) -> str {
+    match try std.text.split_once(answer, "\n") { .Ok(pair) => pair.after.clone(), .Err(_) => "" }
+}
+
+priv fn rename(id: str, to: str) -> str { "[{\"do\":\"setClip\",\"scene\":\"s\",\"id\":\"$id\",\"set\":\"name\",\"to\":\"$to\"}]" }
+
+priv fn run(mut s: Session, label: str, mode: str, edits: str) -> str {
+    s.ask(with("{\"v\":1,\"do\":\"run\",\"label\":\"$label\",\"mode\":\"$mode\"}", edits))
+}
+
+priv fn saved(mut s: Session) -> str { rest(s.ask(r#"{"v":1,"do":"save"}"#)) }
+
+priv fn writer(name: str, text: str) -> Session {
+    let s = Session.new()
+    let _ = s.ask(with("{\"v\":1,\"do\":\"open\",\"as\":\"writer\",\"writer\":\"$name\"}", text))
+    s
+}
+
+priv fn log(text: str) -> Session {
+    let s = Session.new()
+    let _ = s.ask(with(r#"{"v":1,"do":"open","as":"log"}"#, text))
+    s
+}
+
+/// Sends what a writer's answer holds to the log, and the log's step to every writer. The number it got, or 0.
+priv fn pass_on(mut l: Session, answer: str, mut a: Session, mut b: Session) -> u64 {
+    let step = rest(answer)
+    if step.is_empty() { return 0 }
+    let said = l.ask(with(r#"{"v":1,"do":"propose"}"#, step))
+    if !line(said).contains("\"answer\":\"accepted\"") { return 0 }
+    let number = l.ask(r#"{"v":1,"do":"state"}"#)
+    let last = last_of(line(number))
+    let receive = with("{\"v\":1,\"do\":\"receive\",\"number\":$last}", rest(said))
+    let _ = a.ask(receive)
+    let _ = b.ask(receive)
+    last
+}
+
+priv fn last_of(state: str) -> u64 {
+    let doc = std.json.Doc.parse(state) catch { _bad => return 0 }
+    let at = doc.root().get("last") ?? return 0
+    at.as_u64() ?? 0
+}
+
+test "a call and its answer are this, format 1" {
+    let s = Session.new()
+    let text = sample()
+    assert line(s.ask(with(r#"{"v":1,"do":"open","as":"alone"}"#, text))) == r#"{"v":1,"ok":true,"writer":"alone","seen":0,"next":1,"waiting":0,"open":false,"quiet":true}"#
+    let did = run(mut s, "Rename", "strict", rename("c1", "B"))
+    assert did == "{\"v\":1,\"ok\":true,\"seq\":1,\"writer\":\"alone\",\"seen\":0,\"next\":2,\"waiting\":0,\"open\":false,\"quiet\":true,\"undo\":\"Rename\"}\n"
+    assert saved(mut s) == text.replace("\"clip 1\"", "\"B\"")
+    let no = run(mut s, "Rename", "strict", rename("nobody", "B"))
+    assert line(no).starts_with(r#"{"v":1,"ok":false,"kind":"refused","why":"#) && saved(mut s) == text.replace("\"clip 1\"", "\"B\"")
+    assert line(s.ask(r#"{"v":1,"do":"undo"}"#)).contains("\"redo\":\"Rename\"") && saved(mut s) == text
+}
+
+test "a call that makes no sense gets its reason, and nothing traps" {
+    let s = Session.new()
+    assert line(s.ask("")) == r#"{"v":1,"ok":false,"kind":"call","why":"the first line of the call is not JSON (byte 0)"}"#
+    assert line(s.ask("[]")).contains("has to be an object") && line(s.ask("{}")).contains("\\\"v\\\" is missing")
+    assert line(s.ask(r#"{"v":2,"do":"save"}"#)).contains("from a newer version of the editor (format 2, up to 1 can be read)")
+    assert line(s.ask(r#"{"v":1}"#)).contains("\\\"do\\\" is missing") && line(s.ask(r#"{"v":1,"do":"fly"}"#)).contains("knows no \\\"fly\\\"")
+    assert line(s.ask(r#"{"v":1,"do":"save"}"#)).contains("\"kind\":\"closed\"") && line(s.ask(r#"{"v":1,"do":"undo"}"#)).contains("\"kind\":\"closed\"")
+    assert line(s.ask(r#"{"v":1,"do":"propose"}"#)).contains("\"kind\":\"closed\"")
+    assert line(s.ask(r#"{"v":1,"do":"state"}"#)) == r#"{"v":1,"ok":true,"closed":true}"#
+    assert line(s.ask(with(r#"{"v":1,"do":"open","as":"king"}"#, sample()))).contains("\"kind\":\"call\"")
+    assert line(s.ask(with(r#"{"v":1,"do":"open","as":"writer"}"#, sample()))).contains("a writer needs a name")
+}
+
+test "a damaged or too new file gives its reason" {
+    let s = Session.new()
+    let open = r#"{"v":1,"do":"open","as":"alone"}"#
+    assert line(s.ask(with(open, "{\"version\":31,"))).starts_with(r#"{"v":1,"ok":false,"kind":"damage","why":"#)
+    assert line(s.ask(with(open, sample().replace("\"version\":31", "\"version\":99")))).contains("from a newer version of the editor (format 99")
+    assert line(s.ask(with(open, sample().replace("\"version\":31", "\"version\":7")))).contains("from an older version of the editor (format 7")
+    assert line(s.ask(with(open, ""))).contains("\"kind\":\"damage\"") && line(s.ask(open)).contains("\"kind\":\"damage\"")
+    let bytes: Vec<u8> = []
+    let raw: [u8] = open
+    for b in raw { bytes.push(b) }
+    bytes.push('\n')
+    bytes.push(255)
+    bytes.push(254)
+    let _ = s.call(bytes)
+    assert line(s.said()).contains("it is not UTF-8 text")
+    // And the session still opens a good file.
+    assert line(s.ask(with(open, sample()))).contains("\"ok\":true")
+}
+
+test "two writers and a log exchange steps and save the same text" {
+    let text = sample()
+    let l = log(text)
+    let a = writer("tab", text)
+    let b = writer("agent", text)
+    let first = run(mut a, "Rename", "forced", rename("c0", "from the tab"))
+    assert line(first).contains("\"send\":[") && line(first).contains("\"waiting\":1")
+    let second = run(mut b, "Rename", "strict", rename("c2", "from the agent"))
+    assert pass_on(mut l, second, mut a, mut b) == 1 && pass_on(mut l, first, mut a, mut b) == 2
+    // The agent's strict step meets what the tab changed: refused by the log, taken back by the agent.
+    let late = run(mut b, "Rename", "strict", rename("c1", "agent again"))
+    let third = run(mut a, "Rename", "forced", rename("c1", "tab again"))
+    assert pass_on(mut l, third, mut a, mut b) == 3
+    let said = l.ask(with(r#"{"v":1,"do":"propose"}"#, rest(late)))
+    assert line(said).contains("\"answer\":\"refused\"") && line(said).contains("\"by\":\"tab\"")
+    let told = b.ask(r#"{"v":1,"do":"refused","seq":2,"why":"the name changed in the meantime"}"#)
+    assert line(told).contains("\"told\":[{\"kind\":\"refused\",\"label\":\"Rename\",\"why\":\"the name changed in the meantime\"}]")
+    let end = saved(mut l)
+    assert end == saved(mut a) && end == saved(mut b) && end.contains("tab again") && end.contains("from the agent")
+    // A step sent twice is known, and the log says where it stands.
+    assert line(l.ask(with(r#"{"v":1,"do":"propose"}"#, rest(third)))).contains("\"answer\":\"known\",\"number\":3")
+    assert line(l.ask(r#"{"v":1,"do":"state"}"#)) == r#"{"v":1,"ok":true,"last":3,"first":0,"answered":[["agent",2],["tab",2]]}"#
+    assert line(l.ask(r#"{"v":1,"do":"since","number":2}"#)).starts_with(r#"{"v":1,"ok":true,"first":0,"steps":[[3,"#)
+    assert line(l.ask(r#"{"v":1,"do":"forget","number":3}"#)).contains("\"first\":3")
+    assert line(l.ask(r#"{"v":1,"do":"pass","writer":"agent","seq":5}"#)).contains("[\"agent\",5]")
+}
+
+test "the same calls in the same order make the same project and the same answers" {
+    let text = sample()
+    let calls: Vec<str> = [
+        with(r#"{"v":1,"do":"open","as":"writer","writer":"tab"}"#, text),
+        with(r#"{"v":1,"do":"run","label":"One","mode":"forced"}"#, rename("c0", "one")),
+        with(r#"{"v":1,"do":"run","label":"None","mode":"forced"}"#, rename("gone", "x")),
+        r#"{"v":1,"do":"begin","label":"Drag","mode":"forced"}"#,
+        with(r#"{"v":1,"do":"again"}"#, rename("c1", "dragged")),
+        with(r#"{"v":1,"do":"again"}"#, rename("c1", "dragged on")),
+        r#"{"v":1,"do":"end"}"#,
+        r#"{"v":1,"do":"undo","mode":"forced"}"#,
+        r#"{"v":1,"do":"redo","mode":"forced"}"#,
+        r#"{"v":1,"do":"skip"}"#,
+        r#"{"v":1,"do":"undo","mode":"forced"}"#,
+    ]
+    let a = Session.new()
+    let b = Session.new()
+    for call in calls {
+        let said = a.ask(call)
+        assert said == b.ask(call)
+    }
+    assert saved(mut a) == saved(mut b) && saved(mut a).contains("dragged on") && !saved(mut a).contains("\"one\"")
+}
+
+test "the history is kept outside and given back to a new session" {
+    let text = sample()
+    let a = writer("tab", text)
+    let l = log(text)
+    let other = writer("other", text)
+    for name in ["one", "two", "three"] {
+        let did = run(mut a, name, "forced", rename("c0", name))
+        assert pass_on(mut l, did, mut a, mut other) > 0
+    }
+    let undone = a.ask(r#"{"v":1,"do":"undo","mode":"forced"}"#)
+    assert pass_on(mut l, undone, mut a, mut other) == 4
+    let state = line(a.ask(r#"{"v":1,"do":"state"}"#))
+    assert state == r#"{"v":1,"ok":true,"writer":"tab","seen":4,"next":5,"waiting":0,"open":false,"quiet":true,"undo":"two","redo":"three"}"#
+    let kept = rest(a.ask(r#"{"v":1,"do":"history"}"#))
+    let now = saved(mut a)
+    // A new session from what was kept: the text, the counts, the history.
+    let b = Session.new()
+    let _ = b.ask(with(r#"{"v":1,"do":"open","as":"writer","writer":"tab","seen":4,"next":5}"#, now))
+    assert line(b.ask(with(r#"{"v":1,"do":"setHistory"}"#, kept))) == state
+    assert saved(mut b) == now
+    let again = b.ask(r#"{"v":1,"do":"redo","mode":"strict"}"#)
+    assert line(again).contains("\"seq\":5") && saved(mut b).contains("\"three\"")
+    let back = b.ask(r#"{"v":1,"do":"undo","mode":"strict"}"#)
+    let further = b.ask(r#"{"v":1,"do":"undo","mode":"strict"}"#)
+    assert line(back).contains("\"ok\":true") && line(further).contains("\"seq\":7") && saved(mut b).contains("\"one\"")
+    assert line(b.ask(with(r#"{"v":1,"do":"setHistory"}"#, "{\"v\":9}"))).contains("from a newer version")
+}
+
+test "steps the log has not answered are taken up after the project is loaded again" {
+    let text = sample()
+    let a = writer("tab", text)
+    let l = log(text)
+    let other = writer("other", text)
+    let one = run(mut a, "one", "forced", rename("c0", "one"))
+    let two = run(mut a, "two", "forced", rename("c1", "two"))
+    let kept = rest(a.ask(r#"{"v":1,"do":"history"}"#))
+    // Another writer's step reaches the log first. The tab's memory is gone; it loads the log's text.
+    let foreign = run(mut other, "theirs", "strict", rename("c2", "theirs"))
+    let said = l.ask(with(r#"{"v":1,"do":"propose"}"#, rest(foreign)))
+    let _ = other.ask(with(r#"{"v":1,"do":"receive","number":1}"#, rest(said)))
+    let b = Session.new()
+    let _ = b.ask(with(r#"{"v":1,"do":"open","as":"writer","writer":"tab","seen":1,"next":3}"#, saved(mut l)))
+    let _ = b.ask(with(r#"{"v":1,"do":"setHistory"}"#, kept))
+    assert line(b.ask(with(r#"{"v":1,"do":"takeUp"}"#, rest(one)))).contains("\"waiting\":1")
+    let state = line(b.ask(with(r#"{"v":1,"do":"takeUp"}"#, rest(two))))
+    assert state.contains("\"waiting\":2") && state.contains("\"next\":3") && state.contains("\"undo\":\"two\"")
+    assert line(b.ask(with(r#"{"v":1,"do":"takeUp"}"#, rest(two)))).contains("\"waiting\":2")
+    assert saved(mut b).contains("\"one\"") && saved(mut b).contains("\"two\"") && saved(mut b).contains("\"theirs\"")
+    // They are sent again as they are, and come back as the log's steps.
+    assert pass_on(mut l, one, mut b, mut other) == 2 && pass_on(mut l, two, mut b, mut other) == 3
+    let end = saved(mut l)
+    assert end == saved(mut b) && end == saved(mut other) && line(b.ask(r#"{"v":1,"do":"state"}"#)).contains("\"waiting\":0")
+    let undone = b.ask(r#"{"v":1,"do":"undo","mode":"strict"}"#)
+    assert pass_on(mut l, undone, mut b, mut other) == 4 && !saved(mut l).contains("\"two\"") && saved(mut l) == saved(mut b)
+    let not_mine = line(b.ask(with(r#"{"v":1,"do":"takeUp"}"#, rest(foreign))))
+    assert not_mine.contains("\"kind\":\"refused\"") && not_mine.contains("not of")
+}
+
+test "bytes pass as they are" {
+    let s = Session.new()
+    let bytes: Vec<u8> = [0, 10, 255, 34, 10]
+    s.say_bytes("frame", bytes)
+    let out: [u8; 64] = [0; 64]
+    let n = s.answer(mut out)
+    let first = r#"{"v":1,"ok":true,"of":"frame","bytes":5}"#
+    assert n == first.len() + 6 && s.answer_len() == n
+    assert out[first.len()] == 10 && out[first.len() + 1] == 0 && out[first.len() + 3] == 255 && out[n - 1] == 10
+    let short: [u8; 8] = [0; 8]
+    assert s.answer(mut short) == 0
+}
+
+test "a message of a feature package: a read changes nothing, a change is one step with undo" {
+    let s = writer("tab", sample())
+    let before = saved(mut s)
+    assert line(s.ask(r#"{"v":1,"do":"example.where","clip":"c1"}"#)) == r#"{"v":1,"ok":true,"same":true,"got":{"clip":"c1","track":"t","start":100,"duration":100}}"#
+    let did = line(s.ask(r#"{"v":1,"do":"example.nudge","clip":"c2","by":50}"#))
+    assert did.starts_with(r#"{"v":1,"ok":true,"seq":1,"got":{"clip":"c2","start":250},"send":[[1,"#) && did.contains(r#""undo":"Nudge""#)
+    assert line(s.ask(r#"{"v":1,"do":"example.where","clip":"c2"}"#)).contains(r#""start":250"#)
+    let named = line(s.ask(with(r#"{"v":1,"do":"example.rename","clip":"c0"}"#, "Opening")))
+    assert named.starts_with(r#"{"v":1,"ok":true,"seq":2,"send":[[2,"#) && named.contains(r#""undo":"Rename""#)
+    assert saved(mut s).contains("\"Opening\"")
+    assert line(s.ask(r#"{"v":1,"do":"undo"}"#)).contains(r#""seq":3"#)
+    assert line(s.ask(r#"{"v":1,"do":"undo"}"#)).contains(r#""seq":4"#)
+    assert saved(mut s) == before
+}
+
+test "a feature package refuses in one line that says what to send, and a message nobody knows is no call" {
+    let s = writer("tab", sample())
+    let before = saved(mut s)
+    assert line(s.ask(r#"{"v":1,"do":"example.nudge","clip":"c9","by":1}"#)) == r#"{"v":1,"ok":false,"kind":"refused","why":"There is no clip \"c9\". Send one of: c0, c1, c2.","same":true}"#
+    assert line(s.ask(r#"{"v":1,"do":"example.fly"}"#)) == r#"{"v":1,"ok":false,"kind":"call","why":"this editor knows no \"example.fly\"","same":true}"#
+    assert line(s.ask(r#"{"v":1,"do":"nobody.fly"}"#)) == r#"{"v":1,"ok":false,"kind":"call","why":"this editor knows no \"nobody.fly\"","same":true}"#
+    assert line(s.ask(r#"{"v":1,"do":"fly"}"#)) == r#"{"v":1,"ok":false,"kind":"call","why":"this editor knows no \"fly\""}"#
+    assert saved(mut s) == before
+    let l = Session.new()
+    let _ = l.ask(with(r#"{"v":1,"do":"open","as":"log"}"#, sample()))
+    assert line(l.ask(r#"{"v":1,"do":"example.where","clip":"c1"}"#)) == r#"{"v":1,"ok":false,"kind":"closed","why":"no project is open here as a writer"}"#
+}
+
+/// What a log saves that opened `text`.
+priv fn resaved(text: str) -> str {
+    let l = log(text)
+    saved(mut l)
+}
+
+/// `sample`, with one id for its first two clips.
+priv fn twins() -> str { sample().replace("\"id\":\"c1\"", "\"id\":\"c0\"") }
+
+test "a file with one id twice is put right by the log, and all start from that" {
+    let l = log(twins())
+    let first = saved(mut l)
+    assert first != twins() && first.contains("\"id\":\"c0\"") && first.contains("\"id\":\"c0-2\"") && first.contains("\"id\":\"c2\"")
+    // Writers open what the log hands out, and have the same.
+    let a = writer("tab", first)
+    let b = writer("agent", first)
+    assert saved(mut a) == first && saved(mut b) == first
+    // A step of one of them on the clip with the new id fits at the log and at the other.
+    let did = run(mut a, "One", "strict", rename("c0-2", "second"))
+    assert pass_on(mut l, did, mut a, mut b) == 1
+    let now = saved(mut l)
+    assert now == saved(mut a) && now == saved(mut b) && now.contains("\"second\"")
+    // The saved text needs nothing any more, opened as new or where the log stood.
+    assert resaved(now) == now
+    let on = Session.new()
+    let _ = on.ask(with(r#"{"v":1,"do":"open","as":"log","last":1,"answered":[["tab",1]]}"#, now))
+    assert saved(mut on) == now
+    // The same file gives the same project each time, and so does a tool without a log.
+    let alone = Session.new()
+    let _ = alone.ask(with(r#"{"v":1,"do":"open","as":"alone"}"#, twins()))
+    assert resaved(twins()) == first && saved(mut alone) == first
+}
+
+test "a writer that comes later has what the log has" {
+    // A compound clip whose stored length is wrong, over a scene of three times 100.
+    let outer = project.Track { id: "o", kind: .Video, clips: [
+        project.Clip { id: "box", content: .Compound { scene: "s", angle: .None }, duration: tempo.Time { ticks: 100 }, trim_end: tempo.Time { ticks: 7 } },
+    ] }
+    let p = project.open(sample())?
+    p.scenes[0].kind = .Some("compound")
+    p.scenes[0].is_main = false
+    p.scenes.push(project.Scene { id: "top", is_main: true, tracks: project.Tracks { main: move outer } })
+    let l = log(project.save(p))
+    let a = writer("tab", saved(mut l))
+    let idle = Session.new()
+    // The scene gets longer. The clip that shows it was not told.
+    let did = run(mut a, "Longer", "strict", r#"[{"do":"setClip","scene":"s","id":"c2","set":"duration","to":500}]"#)
+    assert pass_on(mut l, did, mut a, mut idle) == 1
+    // A writer that loads the project now, and one that was there, can both change that clip.
+    let late = Session.new()
+    let _ = late.ask(with(r#"{"v":1,"do":"open","as":"writer","writer":"late","seen":1}"#, saved(mut l)))
+    let trim = run(mut late, "Trim", "strict", r#"[{"do":"setClip","scene":"top","id":"box","set":"trimEnd","to":40}]"#)
+    assert pass_on(mut l, trim, mut a, mut late) == 2
+    assert saved(mut late) == saved(mut l) && saved(mut a) == saved(mut l)
+}

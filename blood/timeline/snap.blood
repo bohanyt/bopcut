@@ -6,21 +6,23 @@ pub enum SnapKind { Start, End, Playhead, Note, Beat, Word }
 
 @derive(Eq, Show)
 pub struct SnapPoint {
-    pub time: clock.MediaTime
+    pub time: tempo.Time
     pub kind: SnapKind
     /// The clip whose edge or word it is.
     pub clip: Option<str> = .None
     /// It pulls from no farther than this, so that words close together leave room between them.
-    pub within: Option<clock.MediaTime> = .None
+    pub within: Option<tempo.Time> = .None
 }
 
 /// What a drag can stick to.
 pub struct SnapTo {
     /// The clips that are dragged. Neither they nor their captions count.
     pub moving: Vec<str> = []
-    pub playhead: Option<clock.MediaTime> = .None
+    /// Only an end of them is dragged. Their words stay where they are then, and count.
+    pub trims: bool = false
+    pub playhead: Option<tempo.Time> = .None
     /// Beats of the music, when somebody found them. The project file has none.
-    pub beats: Vec<clock.MediaTime> = []
+    pub beats: Vec<tempo.Time> = []
     pub clips: bool = true
     pub notes: bool = true
     pub words: bool = true
@@ -41,11 +43,11 @@ pub fn snap_points(s: project.Scene, how: How, to: SnapTo) -> Vec<SnapPoint> {
     if to.notes {
         for n in s.notes {
             out.push(SnapPoint { time: n.time, kind: .Note })
-            if n.duration is .Some(length) && length > clock.MediaTime.ZERO { out.push(SnapPoint { time: n.time.add(length), kind: .Note }) }
+            if n.duration is .Some(length) && length > tempo.Time.ZERO { out.push(SnapPoint { time: n.time.add(length), kind: .Note }) }
         }
     }
     for time in to.beats { out.push(SnapPoint { time, kind: .Beat }) }
-    if to.words { out.append_move(word_points(s, how, to.moving)) }
+    if to.words { out.append_move(word_points(s, how, to)) }
     out
 }
 
@@ -54,16 +56,16 @@ priv fn is_moving(c: project.Clip, moving: Vec<str>) -> bool {
 }
 
 /// The starts of the words that show and were heard, each on a frame.
-priv fn word_points(s: project.Scene, how: How, moving: Vec<str>) -> Vec<SnapPoint> {
+priv fn word_points(s: project.Scene, how: How, to: SnapTo) -> Vec<SnapPoint> {
     let out: Vec<SnapPoint> = []
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         if t.hidden { continue }
         for c in t.clips {
             let .Text(.Some(caption)) = c.content else { continue }
-            if c.hidden || caption.approximate || is_moving(c, moving) { continue }
+            if c.hidden || caption.approximate || (if to.trims { to.moving.contains(c.id) } else { is_moving(c, to.moving) }) { continue }
             for word in caption.words {
-                let time = on_frame(how, c.start.sub(c.trim_start).add(seconds(word.start)))
+                let time = on_frame(how, c.start.sub(c.trim_start).add(tempo.Time.seconds(word.start)))
                 if !word.approximate && c.is_at(time) { out.push(SnapPoint { time, kind: .Word, clip: .Some(c.id.clone()) }) }
             }
         }
@@ -71,7 +73,7 @@ priv fn word_points(s: project.Scene, how: How, moving: Vec<str>) -> Vec<SnapPoi
     out.sort_by({ a, b => a.time.cmp(b.time) })
     out.dedup_by({ a, b => a.time == b.time })
     for i in 0..out.len() {
-        let near = clock.MediaTime { ticks: std.i64.MAX }
+        let near = tempo.Time.MOST
         if i > 0 { near = out[i].time.sub(out[i - 1].time) }
         if i + 1 < out.len() { near = near.min(out[i + 1].time.sub(out[i].time)) }
         out[i].within = .Some(near.div(4))
@@ -80,17 +82,17 @@ priv fn word_points(s: project.Scene, how: How, moving: Vec<str>) -> Vec<SnapPoi
 }
 
 /// How much time `pixels` are at a zoom. At zoom 1 a second is 50 pixels wide.
-pub fn snap_reach(pixels: f64, zoom: f64) -> clock.MediaTime { seconds(pixels / (PIXELS_PER_SECOND * zoom)) }
+pub fn snap_reach(pixels: f64, zoom: f64) -> tempo.Time { tempo.Time.seconds(pixels / (PIXELS_PER_SECOND * zoom)) }
 
 pub const PIXELS_PER_SECOND: f64 = 50.0
 
 /// The point nearest to `time`, from at most `reach` away.
-pub fn snap(points: Vec<SnapPoint>, time: clock.MediaTime, reach: clock.MediaTime) -> Option<view SnapPoint> from { points } {
+pub fn snap(points: Vec<SnapPoint>, time: tempo.Time, reach: tempo.Time) -> Option<view SnapPoint> from { points } {
     .Some(points[nearest(points, time, reach)?.0])
 }
 
 /// The index of the nearest point, and how far it is.
-priv fn nearest(points: Vec<SnapPoint>, time: clock.MediaTime, reach: clock.MediaTime) -> Option<(u64, i64)> {
+priv fn nearest(points: Vec<SnapPoint>, time: tempo.Time, reach: tempo.Time) -> Option<(u64, i64)> {
     let best: Option<(u64, i64)> = .None
     for i in 0..points.len() {
         let away = points[i].time.sub(time).ticks.abs()
@@ -103,10 +105,10 @@ priv fn nearest(points: Vec<SnapPoint>, time: clock.MediaTime, reach: clock.Medi
 
 /// Where a dragged clip starts, and the point to draw the line at when it sticks to one.
 @derive(Eq, Show)
-pub struct Snapped { pub start: clock.MediaTime, pub point: Option<SnapPoint> = .None }
+pub struct Snapped { pub start: tempo.Time, pub point: Option<SnapPoint> = .None }
 
 /// Sticks a clip that is dragged to `start` with the nearer of its two ends. The start is on a frame either way.
-pub fn snap_clip(how: How, points: Vec<SnapPoint>, start: clock.MediaTime, duration: clock.MediaTime, reach: clock.MediaTime) -> Snapped {
+pub fn snap_clip(how: How, points: Vec<SnapPoint>, start: tempo.Time, duration: tempo.Time, reach: tempo.Time) -> Snapped {
     let head = nearest(points, start, reach)
     let tail = nearest(points, start.add(duration), reach)
     let by_tail = if tail is .Some(t) { if head is .Some(h) { t.1 < h.1 } else { true } } else { false }

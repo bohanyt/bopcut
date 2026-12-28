@@ -1,0 +1,125 @@
+/// Changing the keyframes of one setting. All times are from the start of the clip.
+namespace animation
+
+/// The keys of a channel in the order of time.
+priv fn in_order(mut c: project.Channel) { c.keys.sort_by_key { k => k.time.ticks } }
+
+/// An id that says whose key it is, so that the same message gives the same ids on every machine. A key is on one
+/// clip only, and a clip has one key of a setting at a time.
+priv fn key_id(clip: str, path: str, part: str, time: tempo.Time, keys: Vec<project.Keyframe>) -> str {
+    let id = "${clip}:${path}${if part.is_empty() { "" } else { ".${part}" }}:${time.ticks}"
+    while keys.any({ k => k.id == id }) { id = "${id}+" }
+    id
+}
+
+/// Puts the value `x` at `time` on each lane. A key that is there takes the value and keeps its curves.
+priv fn put_key(mut lanes: Vec<Lane>, clip: str, f: Found, time: tempo.Time, x: project.Value) {
+    let values = lane_values(f, x)
+    for n in 0..lanes.len() {
+        let shapes = shapes_of(lanes[n].channel.keys)
+        if lanes[n].channel.keys.find_index({ k => k.time == time }) is .Some(i) {
+            lanes[n].channel.keys[i].value = .Number(values[n])
+        } else {
+            let id = key_id(clip, f.path, lanes[n].part, time, lanes[n].channel.keys)
+            lanes[n].channel.keys.push(project.Keyframe { id, time, value: .Number(values[n]), segment: .Some("linear"), tangent: .Some("flat") })
+            in_order(mut lanes[n].channel)
+        }
+        reshape(mut lanes[n].channel.keys, shapes)
+    }
+}
+
+priv fn key_index(keys: Vec<project.Keyframe>, time: tempo.Time) -> Option<u64> { keys.find_index({ k => k.time == time }) }
+
+/// Shapes the way from the key at `time` to the next one.
+priv fn ease_from(mut lanes: Vec<Lane>, clip: str, f: Found, time: tempo.Time, ease: Ease) fails { Stop } {
+    if ease == .Bounce && f.is_color { fail stop("A color can't bounce. Send another \"ease\" for \"${f.name}\": ${EASES}.") }
+    for n in 0..lanes.len() {
+        let i = key_index(lanes[n].channel.keys, time) ?? continue
+        let prefix = key_id(clip, f.path, lanes[n].part, time, [])
+        shape(mut lanes[n].channel.keys, i, ease, prefix)
+    }
+}
+
+/// Which keys a message means: those at some times, those from one time to another, or all.
+priv struct Pick { at: Vec<tempo.Time> = [], from: tempo.Time = tempo.Time.LEAST, until: tempo.Time = tempo.Time.MOST }
+
+priv fn is_picked(p: Pick, time: tempo.Time, near: tempo.Time) -> bool {
+    if !p.at.is_empty() { return p.at.any({ t => t.sub(time).abs() <= near }) }
+    time >= p.from && time <= p.until
+}
+
+/// Reads "at" (a time, or a list of them) or "from" and "until".
+priv fn pick_of(ask: std.json.DocNode, c: project.Clip) -> Pick fails { Stop } {
+    let p = Pick {}
+    if ask.get("at") is .Some(at) {
+        let wrong = "\"at\" is a time from the start of the clip in seconds, or a list of them."
+        if at.is_array() {
+            for i in 0..at.len() {
+                let item = at.at(i) ?? fail stop(wrong)
+                p.at.push(time_in(c, item.as_f64() ?? fail stop(wrong))?)
+            }
+        } else {
+            p.at.push(time_in(c, at.as_f64() ?? fail stop(wrong))?)
+        }
+    }
+    if feature.has(ask, "from") { p.from = time_in(c, feature.number(ask, "from") ?? fail stop("\"from\" is a time in seconds."))? }
+    if feature.has(ask, "until") { p.until = time_in(c, feature.number(ask, "until") ?? fail stop("\"until\" is a time in seconds."))? }
+    p
+}
+
+/// The settings of the clip that a message names with "set" (a name or a list), or all that have keys.
+priv fn named_or_keyed(ask: std.json.DocNode, s: project.Scene, c: project.Clip) -> Vec<Found> fails { Stop } {
+    let out: Vec<Found> = []
+    if feature.has(ask, "set") {
+        for name in names_in(ask)? { out.append_move(settings_of(s, c, name)?) }
+        return out
+    }
+    for a in c.animations { if find_setting(s, c, a.path) is .Some(one) { out.push(one.clone()) } }
+    out
+}
+
+/// The names under "set": one, or a list of them.
+priv fn names_in(ask: std.json.DocNode) -> Vec<str> fails { Stop } {
+    let wrong = "\"set\" is missing. Send the name of a setting, as {\"set\":\"x\"}: animation.kinds with a clip lists them."
+    let at = ask.get("set") ?? fail stop(wrong)
+    let out: Vec<str> = []
+    if at.is_array() {
+        for i in 0..at.len() {
+            let item = at.at(i) ?? fail stop(wrong)
+            out.push(item.as_str() ?? fail stop(wrong))
+        }
+    } else {
+        out.push(at.as_str() ?? fail stop(wrong))
+    }
+    if out.is_empty() { fail stop(wrong) }
+    out
+}
+
+/// "x at 0, 0.5; opacity at 1", for a refusal that says which keys there are.
+priv fn keys_said(s: project.Scene, c: project.Clip) -> str {
+    let out: Vec<str> = []
+    for a in c.animations {
+        let f = find_setting(s, c, a.path) ?? continue
+        let lanes = lanes_of(c, f)
+        let times: Vec<str> = []
+        for k in lanes[0].channel.keys { if times.len() < 12 { times.push(sec(k.time)) } }
+        if !times.is_empty() { out.push("${short_name(f.path)} at ${std.text.join(times, ", ")}") }
+    }
+    std.text.join(out, "; ")
+}
+
+/// The name a message uses for a path.
+priv fn short_name(path: str) -> str {
+    for x in USUAL { if x.path == path { return x.short.clone() } }
+    if path == SHAKE { return "shake" }
+    std.text.strip_prefix(path, "params.") ?? path.replace(".params.", ".")
+}
+
+/// Keys are taken by a time that is less than half a frame away.
+priv fn nearly(p: project.Project) -> tempo.Time { p.settings.fps.grid().frame().div(2) }
+
+priv fn no_keys(s: project.Scene, c: project.Clip) -> Stop {
+    let there = keys_said(s, c)
+    if there.is_empty() { return stop("The clip \"${c.id}\" has no keyframes. Send animation.keys to give it some.") }
+    stop("The clip \"${c.id}\" has no such keyframes. It has: ${there}.")
+}

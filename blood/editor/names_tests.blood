@@ -4,11 +4,11 @@ namespace editor.window_tests
 test "a clip without a name is called after what it shows" {
     let p = open_with(nested("s"))
     p.tell("{\"kind\":\"media\",\"list\":[{\"id\":\"m2\",\"name\":\"beach.mp4\",\"len\":1200000,\"first\":0,\"count\":0}]}")
-    let s = p.app.p.scenes[1].clone()
+    let s = p.app.work.project.scenes[1].clone()
     assert p.app.clip_name(s.tracks.overlay[0].clips[0]) == "Hello there"
     assert p.app.clip_name(s.tracks.main.clips[0]) == "Compound" // Its scene has no name.
     assert p.app.clip_name(s.tracks.main.clips[1]) == "beach.mp4"
-    assert editor.track_name(s.tracks.main) == "Video" && editor.scene_name(p.app.p.scenes[2]) == "Compound"
+    assert editor.track_name(s.tracks.main) == "Video" && editor.scene_name(p.app.work.project.scenes[2]) == "Compound"
 }
 
 test "the kinds of clips have names in plain words" {

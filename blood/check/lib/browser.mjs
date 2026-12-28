@@ -14,7 +14,8 @@ async function playwright() {
 export async function openBrowser(address, pictures) {
 	const { chromium } = await playwright();
 	fs.mkdirSync(pictures, { recursive: true });
-	const args = ["--autoplay-policy=no-user-gesture-required"];
+	// Text without coloured edges, so that the same text is the same pixels wherever it is drawn.
+	const args = ["--autoplay-policy=no-user-gesture-required", "--disable-lcd-text"];
 	if (!withoutGpu) args.push("--enable-unsafe-webgpu");
 	const chrome = await chromium.launch({
 		channel: "chrome",
@@ -24,9 +25,13 @@ export async function openBrowser(address, pictures) {
 	const browser = {
 		/**
 		 * `sharpness` is the pixels per point of the screen, `project` what the page opens with, and
-		 * `prepare` runs in the page before anything else.
+		 * `prepare` runs in the page before anything else. `chrome` is who lays out the toolbar, menus
+		 * and dialogs: "page", or the toolkit.
 		 */
-		async newPage(name, { sharpness = 1, project, prepare } = {}) {
+		async newPage(
+			name,
+			{ sharpness = 1, project, prepare, chrome: way = process.env.CHROME_WAY } = {},
+		) {
 			const context = await chrome.newContext({
 				viewport: { width: 1100, height: 720 },
 				deviceScaleFactor: sharpness,
@@ -40,7 +45,7 @@ export async function openBrowser(address, pictures) {
 			if (prepare) await tab.addInitScript(prepare);
 			const page = new EditorPage(tab, eye, `${pictures}/${name}`);
 			page.another = (options) => browser.newPage(name, options);
-			await page.open(address, project);
+			await page.open(way ? `${address}?chrome=${way}` : address, project);
 			return page;
 		},
 		close: () => chrome.close(),

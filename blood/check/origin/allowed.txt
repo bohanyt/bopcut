@@ -16,6 +16,12 @@ text Effect
 text Effects
 text Light
 text Scene
+text Copy
+text Duplicate
+text Speed
+text Note
+text Done
+text Next
 
 # Key names of the browser (KeyboardEvent.key).
 text Backspace

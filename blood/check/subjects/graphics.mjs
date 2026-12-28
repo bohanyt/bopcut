@@ -9,7 +9,7 @@ const MOST_OFF = 1;
 async function looksTheSame(page) {
 	await page.look("with-card");
 	const { losses } = await page.stats();
-	for (let i = losses + 1; i <= 3; i++) await page.loseGraphics(i);
+	for (let i = losses + 1; i <= 2; i++) await page.loseGraphics(i);
 	equal((await page.stats()).kind, "Canvas 2D", "drawing with");
 	await page.look("without-card");
 	const { average, off } = await page.difference("with-card", "without-card");
@@ -45,6 +45,77 @@ export default async function (page, check) {
 		await tab.mouse.move(600, 200);
 		await page.wait();
 		equal(await width(), 1100, "pixels across");
+	});
+	await check("only the places that changed are drawn again", async () => {
+		if ((await page.stats()).kind !== "Canvas 2D")
+			return "the graphics card draws every frame whole";
+		/** Keeps the pixels of the canvas, or says where they differ from the kept ones. */
+		const pixels = (compare) =>
+			tab.evaluate((compare) => {
+				const back = document.getElementById("back");
+				const { width, height } = back;
+				const { data } = back.getContext("2d").getImageData(0, 0, width, height);
+				if (!compare) {
+					window.keptPixels = data;
+					return null;
+				}
+				const kept = window.keptPixels;
+				const box = [width, height, 0, 0];
+				let count = 0;
+				let most = 0;
+				const some = [];
+				for (let i = 0; i < data.length; i += 4) {
+					const off = Math.max(
+						...[0, 1, 2, 3].map((k) => Math.abs(data[i + k] - kept[i + k])),
+					);
+					if (!off) continue;
+					const [x, y] = [(i / 4) % width, Math.floor(i / 4 / width)];
+					box[0] = Math.min(box[0], x);
+					box[1] = Math.min(box[1], y);
+					box[2] = Math.max(box[2], x + 1);
+					box[3] = Math.max(box[3], y + 1);
+					most = Math.max(most, off);
+					count++;
+					if (count % 3 === 1 && some.length < 12)
+						some.push(
+							`${x},${y}: ${kept.slice(i, i + 4)} whole ${data.slice(i, i + 4)}`,
+						);
+				}
+				return count
+					? `${count} pixels differ, by ${most} of 255 at most, inside ${box} (${some.join("; ")})`
+					: null;
+			}, compare);
+		const acts = {
+			"the playhead moves": () => page.seek(9000),
+			"a clip is selected": async () => {
+				const box = await page.clip("Boss fight");
+				await page.click(box.x + box.width / 2, box.y + 6);
+			},
+			"it is cut": () => page.key("s"),
+			"that is undone": () => page.key("Control+z"),
+		};
+		const shares = [];
+		for (const [name, act] of Object.entries(acts)) {
+			const before = await page.stats();
+			await act();
+			await page.settle();
+			const after = await page.stats();
+			if (after.partly === before.partly)
+				throw Error(
+					`when ${name}, ${after.drawn === before.drawn ? "nothing" : "everything"} was drawn again`,
+				);
+			shares.push(`${(after.share * 100).toFixed(1)}%`);
+			await pixels(false);
+			await tab.evaluate(() => editor.drawWhole());
+			await page.wait();
+			equal((await page.stats()).share, 1, "drawn of the canvas");
+			const off = await pixels(true);
+			if (off)
+				throw Error(
+					`when ${name}, the picture is not as if all was drawn: ${off}; drawn again was ${JSON.stringify(after.places)}`,
+				);
+		}
+		return `the last frame of each was ${shares.join(", ")} of the canvas`;
 	});
 	if ((await page.stats()).kind !== "WebGPU") return;
 

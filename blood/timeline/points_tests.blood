@@ -1,0 +1,52 @@
+/// Moments to go to, and In and Out.
+namespace timeline
+
+priv fn seconds_of(times: Vec<tempo.Time>) -> str { std.text.join([show(x) for x in times], " ") }
+
+test "the playhead goes from cut to cut and from note to note" {
+    let s = scene_of("text t: w 1-2.51\nmain m: a 0-2, b 2-5\naudio x: s 0.501-5")
+    let cuts = cut_points(s, steady())
+    // Whole frames, each once.
+    assert seconds_of(cuts) == "0 0.5 1 2 2.5 5"
+    assert next_point(cuts, sec(1.0)) == .Some(sec(2.0)) && next_point(cuts, sec(1.99)) == .Some(sec(2.0)) && next_point(cuts, sec(5.0)).is_none()
+    assert previous_point(cuts, sec(2.0)) == .Some(sec(1.0)) && previous_point(cuts, sec(2.01)) == .Some(sec(2.0)) && previous_point(cuts, sec(0.0)).is_none()
+    s.notes = [project.Note { time: sec(4.5), key: "~0" }, project.Note { time: sec(1.01), key: "~1" }, project.Note { time: sec(4.5), key: "~2" }]
+    assert seconds_of(note_points(s, steady())) == "1 4.5"
+}
+
+test "every cut is a whole frame at 29.97 too" {
+    let how = How { fps: tempo.Rate.AT_29_97 }
+    let s = scene_of("main m: a 0-0.7, b 0.7-1.513, c 1.513-2.439")
+    let cuts = cut_points(s, how)
+    assert cuts.len() == 4 && cuts.all({ x => how.fps.grid().is_on(x) })
+}
+
+test "In and Out are one part of one scene" {
+    let none = Marks {}
+    let both = none.mark_in("s", sec(2.0)).mark_out("s", sec(4.0))
+    assert both == Marks { scene: "s", from: .Some(sec(2.0)), to: .Some(sec(4.0)) }
+    assert both.on("other") == Marks { scene: "other" }
+    // A mark on the wrong side of the other one takes its place.
+    assert both.mark_in("s", sec(5.0)) == Marks { scene: "s", from: .Some(sec(5.0)) }
+    assert both.mark_out("s", sec(1.0)) == Marks { scene: "s", to: .Some(sec(1.0)) }
+    assert both.mark_in("other", sec(0.0)) == Marks { scene: "other", from: .Some(sec(0.0)) }
+}
+
+priv fn part_of(from: Option<f64>, to: Option<f64>) -> str {
+    let m = Marks {}
+    if from is .Some(x) { m = m.mark_in("s", sec(x)) }
+    if to is .Some(x) { m = m.mark_out("s", sec(x)) }
+    match try m.part(steady(), sec(10.0)) {
+        .Ok(.Some(p)) => "${show(p.from)}-${show(p.to)}",
+        .Ok(.None) => "all",
+        .Err(why) => why.message(),
+    }
+}
+
+test "the part between In and Out" {
+    assert part_of(.None, .None) == "all" && part_of(.Some(0.0), .Some(12.0)) == "all"
+    assert part_of(.Some(3.0), .Some(6.0)) == "3-6" && part_of(.Some(3.0), .None) == "3-10" && part_of(.None, .Some(3.0)) == "0-3"
+    // The nearest frames.
+    assert part_of(.Some(1.01), .Some(2.02)) == "1-2.033"
+    for empty in [part_of(.Some(10.0), .None), part_of(.Some(15.0), .Some(20.0)), part_of(.Some(2.0), .Some(2.01))] { assert empty == "This is shorter than a frame." }
+}

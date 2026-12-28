@@ -57,7 +57,7 @@ priv fn spaces_apart(first: i64, last: i64) -> str fails { project.Damage, std.M
         let cells = line.split("\t")
         let nth = std.num.parse_i64(cells[0][1..cells[0].len()])?
         if nth < first || nth > last { continue }
-        let .Some(frame) = pic.frame(p, cells[0], clock.MediaTime { ticks: std.num.parse_i64(cells[1])? }, media) else { return "no ${cells[0]}" }
+        let .Some(frame) = pic.frame(p, cells[0], tempo.Time { ticks: std.num.parse_i64(cells[1])? }, media) else { return "no ${cells[0]}" }
         if !frame.is_space { return "${cells[0]} is flat" }
         let now = space_said(frame).split("|")
         let wanted = cells[2].split("|")

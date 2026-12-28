@@ -5,7 +5,7 @@
 /// cuts 3 s off its start. `t1!` and `a!` are locked.
 namespace timeline
 
-priv fn sec(x: f64) -> clock.MediaTime { clock.MediaTime.from_seconds(x) ?? clock.MediaTime.ZERO }
+priv fn sec(x: f64) -> tempo.Time { tempo.Time.from_seconds(x) ?? tempo.Time.ZERO }
 priv fn number_in(text: str) -> f64 { std.json.Value.as_f64(try { std.json.Value.parse(text)? } catch { std.json.Bad { .. } => return -1.0 }) ?? -1.0 }
 
 priv fn scene_of(text: str) -> project.Scene {
@@ -46,7 +46,7 @@ priv fn clip_in(item: str, kind: project.TrackKind) -> project.Clip {
     c
 }
 
-priv fn show(time: clock.MediaTime) -> str {
+priv fn show(time: tempo.Time) -> str {
     let out = ""
     std.text.push_f64_trimmed(mut out, time.to_seconds(), 3)
     out
@@ -62,7 +62,7 @@ priv fn look(s: project.Scene) -> str {
         let row = w.rows.find_index({ r => r.id == t.id }) ?? 0
         for i in on_row(w, row) {
             let c = old_clip(s, w, i)
-            let cut = if c.trim_start == clock.MediaTime.ZERO { "" } else { " +${show(c.trim_start)}" }
+            let cut = if c.trim_start == tempo.Time.ZERO { "" } else { " +${show(c.trim_start)}" }
             spans.push("${c.id} ${show(c.start)}-${show(c.end())}$cut")
         }
         let kind = if place == .Main { "main" } else { t.kind.name().to_owned() }
@@ -75,7 +75,7 @@ priv fn project_of(move s: project.Scene) -> project.Project {
     let id = s.id.clone()
     project.Project {
         metadata: project.Metadata { id: "p" }, scenes: [move s], current_scene: id
-        settings: project.Settings { fps: clock.FrameRate.FPS_30, canvas: project.Size { width: 100.0, height: 100.0 } }
+        settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.Size { width: 100.0, height: 100.0 } }
     }
 }
 
@@ -92,6 +92,7 @@ priv fn after(s: project.Scene, move edits: Vec<project.Edit>) -> project.Scene 
     let first = project.save(p)
     let back = p.apply_all(move edits)?
     check_whole(p.scenes[0])
+    check_main(s, p.scenes[0])
     let out = p.scenes[0].clone()
     let _ = p.apply_all(move back)?
     assert project.save(p) == first
@@ -102,24 +103,33 @@ priv fn after(s: project.Scene, move edits: Vec<project.Edit>) -> project.Scene 
 priv fn check_whole(s: project.Scene) needs { std.test.Asserts } {
     let w = work_on(s)
     for row in 0..w.rows.len() {
-        let end = clock.MediaTime.ZERO
+        let end = tempo.Time.ZERO
         for i in on_row(w, row) {
             let p = w.pieces[i]
             assert p.start >= end
-            assert p.duration > clock.MediaTime.ZERO && p.trim_start >= clock.MediaTime.ZERO && p.trim_end >= clock.MediaTime.ZERO
+            assert p.duration > tempo.Time.ZERO && p.trim_start >= tempo.Time.ZERO && p.trim_end >= tempo.Time.ZERO
             end = end_of(p)
             let c = old_clip(s, w, i)
             if c.source_duration is .Some(all) { assert media_time(c, c.end()).ticks <= all.ticks + 2 }
             assert !points_at(c, { id => s.find_clip(id).is_none() })
         }
     }
-    // The clips in a compound clip keep their times to each other, so its main track can start later.
-    let main = on_row(w, main_row(w))
-    if !main.is_empty() && !s.is_compound() { assert w.pieces[main[0]].start == clock.MediaTime.ZERO || w.pieces[main[0]].locked }
 }
 
-priv fn steady() -> How { How { fps: clock.FrameRate.FPS_30 } }
-priv fn closing(ripple: Ripple) -> How { How { fps: clock.FrameRate.FPS_30, ripple } }
+/// The main track doesn't start later than it did before the action. One whose first clip is locked, or has its place
+/// from another clip, can: that one stays when those before it go.
+priv fn check_main(was: project.Scene, s: project.Scene) needs { std.test.Asserts } {
+    let w = work_on(s)
+    let main = on_row(w, main_row(w))
+    if main.is_empty() || w.pieces[main[0]].locked || leader(s, w, main[0]).is_some() { return }
+    let before = work_on(was)
+    let first = on_row(before, main_row(before))
+    let start = if first.is_empty() { tempo.Time.ZERO } else { before.pieces[first[0]].start }
+    if w.pieces[main[0]].start > start { assert "${look(was)}\n->\n${look(s)}" == "" }
+}
+
+priv fn steady() -> How { How { fps: tempo.Rate.AT_30 } }
+priv fn closing(ripple: Ripple) -> How { How { fps: tempo.Rate.AT_30, ripple } }
 /// New ids are n1, n2, ...
 priv fn fresh() -> Ids { Ids.new("n") }
 

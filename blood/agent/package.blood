@@ -1,0 +1,8 @@
+/// The operations an AI edits with, as messages "agent.NAME". Each one is a step made by the rules of
+/// `timeline`, as an agent's action: what a person set on a clip is left alone unless the message says "over".
+/// `README.md` lists them.
+Package {
+    name: "agent"
+    caps: []
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }]
+}

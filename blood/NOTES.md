@@ -4,13 +4,17 @@ The editor's new parts, written in [Blood](https://blood-lang.org) 0.0.25.
 
 | Folder | What it does |
 | --- | --- |
-| `clock/` | Frame rates, times in ticks (120,000 a second), timecodes |
-| `project/` | A project as typed data: open, save, find, change, undo |
+| `tempo/` | Times in ticks (120,000 a second), frame rates and their frames, times as text and back |
+| `project/` | A project as typed data: open, save, find, change; steps of several writers, undo per writer |
+| `core/` | One project behind bytes: the calls and answers of `core.wasm`, for a page, a server and a tool |
+| `corecheck/` | The same module with calls that trap on purpose, for the checks of the host and the server. Never shipped |
+| `server/` | The server's side of the steps, in JavaScript without a framework: a project's folder with its step log, the open projects, a writer's seat, the same over HTTP |
 | `timeline/` | The editing rules: what adding, moving, trimming, ripple, speed and so on do to a project |
 | `picture/` | What one frame shows, and which sounds play: every value worked out, for preview and export alike |
 | `reel/` | A frame, or the sounds of a stretch of time, as flat numbers that JavaScript reads in place. The layout is in its `README.md` |
 | `editor/` | The interface: timeline, details, menu, theme. All looks are in `theme.blood` |
-| `web/` | The page around it: drawing, files, video, preview |
+| `web/` | The page around it: drawing, files, video, preview. `web/ui/` is the toolkit's browser host, taken over as ours (`ORIGIN.md` in it) |
+| `web/host/` | The JavaScript that owns a module: memory, the journal, what happens after a trap |
 | `check/` | Checks of the built page in a real browser |
 | `pkg/` | The toolkit, copied from Blood. Don't edit it |
 
@@ -19,11 +23,11 @@ The editor's new parts, written in [Blood](https://blood-lang.org) 0.0.25.
 Run these in `blood/`. Keep the compiler's cache outside the repository: set `BLOOD_DB` to a folder of your own first.
 
 ```sh
-blood check project clock
-blood lint project clock
-blood test clock --engine vm
+blood check project tempo
+blood lint project tempo
+blood test tempo --engine vm
 blood test project/edit_tests.blood --engine vm   # one file; all of project takes about two minutes
-blood test project/random_tests.blood --engine vm --seeds 100:60
+blood test project/writers_tests.blood --engine vm --seeds 100:20 --shrink-probes 0
 blood test timeline/place_tests.blood --engine vm # one file at a time
 blood test timeline/random_tests.blood --engine vm --seeds 100:4 --shrink-probes 0
 blood test picture/picture_tests.blood --engine vm # against the frames of the editor before this one
@@ -40,39 +44,64 @@ blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o web/edi
 blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o core.wasm           # without an interface
 node check/frame/module.mjs core.wasm             # frames and sounds out of that module, against the editor before this one
 node check/exports.mjs                            # the module has what the page calls
+node check/layout.mjs                             # the page reads a frame as the toolkit writes it
 node check/run.mjs                                # clicks through the page in Chrome; names of subjects run only those
+CHROME_WAY=boxes node check/run.mjs               # the same, with the toolkit laying out what the page lays out itself
 sh check/vm-tests.sh                              # the tests of editor/ without a C compiler
+```
+
+The module of one project, and its host:
+
+```sh
+blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o web/host/tests/out/core.wasm
+blood build corecheck.wasm.root --cdylib --target wasm32-unknown-unknown -o web/host/tests/out/core-check.wasm   # the module of the checks
+node --test "web/host/tests/*.test.mjs"                         # the host on a stand-in for the module, no compiler needed
+CORE_WASM=web/host/tests/out/core-check.wasm node --test "web/host/tests/*.test.mjs"   # on the real module
+TRAPS=500 node --test web/host/tests/traps.test.mjs             # fewer forced traps than the 10,000
+node --test "server/tests/*.test.mjs"                           # the server on the stand-in; with CORE_WASM as above, on the real module
+sh web/host/tests/run.sh                                        # all of it, as the Blood host workflow runs it
 ```
 
 The **Blood** workflow builds the module and runs all of this. Its `blood-page` artifact is the page with the module.
 
 `--engine vm` needs no C compiler. Without it, tests are built with Clang.
 
+`--seeds START:COUNT` runs only the tests that take a seed, about six seconds a seed for the three writers. A failing seed is made smaller for minutes unless `--shrink-probes 0` is given; `--seed N` runs it again. `-k TEXT` picks tests by name.
+
 ## How `project` works
 
 - `open(text)` reads file version 31, and 32 when the project has a multicam scene. Older and newer files are refused with a message. A damaged file gives `Damage`, with the place in the file.
 - `save(p)` writes the same bytes back when the file was compact JSON and nothing changed. A file with spaces and line breaks keeps its values, not its spacing.
 - Each record has a `Layout`: the order its fields had, and raw JSON for unknown fields. A known field with an unusual spelling (`1.0`, `null`) is kept too, until its value changes.
-- Every change is an `Edit`. `Project.apply` makes it and returns the edit that takes it back. `History` stores those.
-- An edit costs one clip, not a copy of the project. Inserting or removing also shifts the clips after it on that track.
+- Every change is an `Edit`. `Project.apply` makes it and returns the edit that takes it back.
+- An edit names what it changes by id. Where a new thing goes in its list (`hint`, `before`, `at`) is a wish: when that place is gone it goes last, and an edit is never refused for it.
+- `Project.apply` first writes the edit as JSON and reads it back, so a project holds only what every other writer would hold too. What a file can't hold is refused as `Refused.Unwritable`: a time past 2^53 − 1, a setting that is no JSON, a scene with one clip id twice.
+- An edit costs one clip, not a copy of the project. Inserting or removing also shifts the clips after it on that track. Adding, removing or moving a track costs nothing later: the place of a clip is kept by its track's id.
 - `changed` on a scene, track and clip is the `revision` of its last change. A view compares it to see what to draw again.
 - Edits don't check editing rules. Overlaps, snapping and ripple belong in a package on top.
-- `repaired(p, fresh)` runs after `open` and gives the project the editor always had after opening that file, with a list of what it did. `open` itself only reads.
-- A repair is `Assumed` when it fills in or reads differently what the file says (settings left out, a frame rate of 0, a length, a note's box pulled into the picture). The file keeps its own text there until that value changes, so opening and saving still writes the same bytes. `Changed`, `Removed` and `Added` repairs change the file: an id that is there twice, a note without a time, a link to a clip that is gone, keys of a followed setting made again, a main scene made. `Repaired.changes_file()` says which it was.
+- `open_first(text)` opens a file no log has opened before. When `repaired` finds something, the file is written out with it and that text is opened. So the project is exactly what its text says, and a writer that loads the log's text has what the log has, without a repair of its own.
+- `repaired(p, fresh)` works on what `open` gives and gives the project the editor always had after opening that file, with a list of what it did. `open` itself only reads.
+- A repair is `Assumed` when it fills in or reads differently what the file says (settings left out, a frame rate of 0, a length, a note's box pulled into the picture). The file keeps its own text there until that value changes, so opening and saving still writes the same bytes. `Changed`, `Removed` and `Added` repairs change the file: an id that is there twice, a note without a time, a link to a clip that is gone, keys of a followed setting made again, a main scene made. `Repaired.changes_file()` says which it was. `open_first` also writes the assumed values that other places of the file decide: the length of a compound clip, and that a second main scene is none.
 - The places in the list are those of the file as it was opened. `fresh` hands in what the package can't make by itself: an id for a new scene and track, and the time now.
 - `open` lets through what the editor let through: no settings or scenes, two things with one id, a clip without its source (kept as `.Other`), an old bookmark that is only a number. It still refuses a value of the wrong kind, with its place.
 
 ## How `timeline` works
 
-- Each action is a function: it reads a scene (compound clips and multicam read the project) and returns `Vec<project.Edit>` for `History.run`, or fails with a `Refusal`. `Refusal.message()` is the text for the person. Nothing changes until the edits run.
+- `timeline/README.md` lists the rules, with the test that states each. A new rule gets a row and a test.
+- Each action is a function: it reads a scene (compound clips and multicam read the project) and returns `Vec<project.Edit>` for `Client.run`, or fails with a `Refusal`. `Refusal.message()` is the text for the person. Nothing changes until the edits run.
 - `How` holds the frame rate and the ripple setting. `Ids` makes new ids; keep one for the session. `emit.blood` says which clips are new: `new_clips(edits)`.
 - An action fills a working table (`table.blood`), changes that, and calls `finish`. `finish` closes gaps, starts the main track at 0, lets linked clips follow, makes room, checks for overlaps and compares the result with the scene to get the edits. A new action needs no code for any of that.
-- `emit.blood` is the only file that builds edits.
+- `emit.blood` is the only file that builds edits. They name tracks, clips and notes by id; new clips go to the end of their track's list.
+- Whole ticks and whole frames come from `tempo` (`Time.nearest`, `Time.seconds`, `Rate.grid`). Don't round a time by hand.
 - Clips are found by id. The file keeps the clips of a track in any order, so sort by start where order matters.
 - Clips never overlap on a track. An action that would make them overlap picks another track, pushes the others, or is refused.
-- `How.by` says whose action it is. A person's leaves marks in `Clip.human_fields` on clips an agent made; `keep_persons(project, edits)` takes out of an agent's edits what would undo those.
+- `How.by` says whose action it is. A person's leaves marks in `Clip.human_fields` on clips an agent made; an agent's action that would change what they name is refused with `Refusal.Persons`, unless `How.over` is set. `keep_persons(project, edits)` does the same for single settings: it takes them out of an agent's edits.
+- `with_looks(project, how, edits)` adds to edits of settings and keyframes what the part of a transition takes over: it starts from how the clip before it looks on its last frame. Call it, and `claimed` for a person, on edits made without an action. The actions do both themselves.
+- A key is on one clip only: a copy and the second part of a split get new key ids. A setting that follows another clip has the keys of that with their ids, so a copy of both has the ids of the copy.
 - `pose.blood` knows where a clip is, with what it follows. A clip whose followed clip goes keeps its way: it gets keys that give the same place on every frame.
+- What an action is about, or leaves behind, is asked of `select.blood`: the clips a split at the playhead cuts, what to select after it, the clips on other tracks that stayed. Cuts, notes, In and Out as moments are in `points.blood`.
 - `copy_from` and `paste_into` take the scenes of compound clips along; `copy` and `paste` only the clips.
+- A copy of a compound clip has a copy of its scene (`insides.blood`), and in there everything has a new id. Whatever in a scene names a clip or a track has to be renamed in `copy_scene`.
 - `trim_in` stretches a template that shows as a whole. Keep the scene from before the first stretch and hand it in: times are whole ticks, so a very short template has lost its exact ones.
 
 ## How `picture` works
@@ -96,21 +125,379 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 
 - `app.blood` holds the state and one message for everything a person can do. `view.blood` draws it and has the keys. All looks are in `theme.blood`.
 - The editor has no editing rules. `edits.blood`, `clip_edits.blood`, `copies.blood` and `notes.blood` ask `timeline`, do its edits as one step, and show the reason when it refuses.
-- Use `Editor.step`, not `History.run`: it also keeps the compound clips right that show the changed scene.
+- Use `Editor.step`, not `Client.run`: it also keeps the compound clips right that show the changed scene.
 - `commands.blood` is the list of what the menus offer. A new command is a line there and one in `choose`; a key for it goes in `view.blood` and, with Ctrl, in `web/keys.js`.
 - `Editor.look` runs after every message and looks again only at tracks that changed.
-- A held clip or note is worked out from where it was at the press: the last move is taken back first. The toolkit sends the moves to the element of the press, so that one must stay declared (`draw_grip`).
-- The toolkit's host measures text badly. Use `say` for every text that shows, and `tell` for a name only a screen reader gets.
+- A held clip or note is worked out from where it was at the press: it is the open step of the `Client`, which each move does anew. So is a text that is typed. The toolkit sends the moves to the element of the press, so that one must stay declared (`draw_grip`).
+- Blood never adds letters up. A text on the canvas goes through `say`: the page tells how wide the whole text is (`widths.blood`, `web/widths.js`) and cuts what does not fit (`web/draw/cut.js`). A time goes through `say_time`, measured once for every time of its form. `tell` is for a name only a screen reader gets.
+- The toolbar, the way back, the row at the bottom, a menu and a dialog are lists of parts (`parts.blood`). The page builds them as its own elements (`web/chrome.js`, `web/chrome.css`) and answers with `News.Press` and `News.Typed`. With `?chrome=boxes`, and in the tests of Blood, the toolkit lays the same lists out as boxes, and `write` marks their texts as texts of the page.
+- Without a graphics card only the places where a frame differs from the one before are drawn again (`web/draw/changes.js`). `editor.drawWhole()` draws all of it, and a check compares the two pictures.
+- A control that shows no name, or only a part of it, says its name in a tip (`web/tips.js`).
 - A switched-off button is not among the controls of the page. In a check, ask `page.offers(name)`.
 - What the page has to know: `Editor.report` after every frame, `plays` for the preview, `wishes` for files only the page can make. What it tells is `News`. A new number in the report goes in `REPORT` of `web/bridge.js` too.
 - `?project=<folder>` opens `project.json` of a folder on the same server, with its files as `media.json` lists them (`web/projects.js`).
+
+## The toolbar, a menu and a dialog, two ways
+
+The same lists of parts (`parts.blood`) get on the screen in two ways. `check/subjects/ways.mjs` and `ways-speed.mjs` run both; the numbers are from GitHub's machine, which has no graphics card.
+
+| | Boxes: the toolkit lays out, the page puts its text in | Page: the page builds its own elements (`?chrome=page`) |
+| --- | --- | --- |
+| Looks | the same picture, to a few pixels | the same picture, to a few pixels |
+| Text | an element of the page over the canvas, placed by Blood. Blood needs the width of every whole text first: a guess, the page's answer, then a second layout before anything shows | the browser lays it out. Blood never hears a width |
+| Arabic, Hindi, emoji | as the browser draws them | as the browser draws them |
+| A screen reader | buttons with names. A switched-off button is not there at all. A menu is not called a menu, a dialog is called "Dialog" | a toolbar, a menu called "Clip", a dialog called by its title. Switched-off buttons are there and say so |
+| Keys | Tab goes through the toolkit's order; the host moves the focus | Tab goes through the page's order, toolbar first; arrows move in a menu; a dialog keeps the focus by itself |
+| Typing with an input method | arrives right, through the host's own field code | arrives right, by a plain field of the browser |
+| Scrolling 3,000 clips | work 2.0 / 2.7 / 4.5 ms a frame (middle / 95% / worst) | 2.0 / 2.8 / 4.9 ms |
+| To the first frame | 37 files, 2.40 MB, 181 ms | the same files, 181 ms |
+| Tests in Blood | press the real boxes | say what the page would say (`News.Press`); where a button is, only the browser check sees |
+| Code | marks in the text sizes, a measuring round trip, a layer of text elements, the mirror buttons | one list as JSON, one style sheet, and elements the browser already knows how to work |
+
+The page wins for everything that is text and controls: it is less code on both sides, and names, states, the order of Tab and a real dialog come with the browser. Boxes stay right for what is drawn: clips, the ruler, handles. Texts on those stay on the canvas.
+
+What the page way costs: its looks are a style sheet (`web/chrome.css`), fed by `Theme.vars`, so a colour is in the theme but a distance can be in two places; and a test in Blood can't see where the page put a button.
+
+Since then the page is the usual way, and the way back and the row at the bottom are its too. `?chrome=boxes` (`CHROME_WAY=boxes` in the checks) still asks for the boxes, and the tests of Blood press them: about 90 lines in 15 test files have to say what the page says (`News.Press`) before the boxes can go.
+
+Texts inside the timeline (names of clips and tracks, times of the ruler) stay on the canvas: an element of the page can't lie between the things drawn there, over a clip and under the playhead. The browser still shapes them, and the page measures and cuts them whole.
+
+The numbers of two runs can't be compared: GitHub's machines differ by a factor of two. Both ways are measured in one run.
+
+## Steps: several writers on one project
+
+A person's tab, a second tab and an agent are writers. Each sends steps to one `Log`, which puts them in an order; each follows that order with a `Client`. No network and no files here: the log takes and gives text.
+
+| File | What it has |
+| --- | --- |
+| `step.blood` | `Step`, `Mode`, and how a step is judged against the project |
+| `wire.blood`, `wire_read.blood` | The JSON of a step and of each edit, format `STEP_FORMAT` |
+| `log.blood` | `Log.propose(text)` answers `Accepted`, `Known`, `Refused`, `Gap` or `Bad`; `since`, `forget` |
+| `client.blood` | A writer's side: `run`, `undo`, `redo`, the open step, `receive`, `refused` |
+| `history.blood` | What a writer can undo and redo, as text |
+| `room_tests.blood` | A log with several writers and mail in any order, for tests |
+
+- A step is `writer`, `seq` (that writer's count from 1), `base`, `label`, `mode`, `origin`, `edits` and `back`. Its id is `writer#seq`.
+- `back` is what the step says it replaces: for each edit, the edit that takes it back as the writer saw it. The log applies an edit, gets the reverse it sees, and compares the two as text without the wishes.
+- Only that decides. `base` (the last step the writer had seen) is used to name who changed something since, never to refuse.
+- `Client.run` applies at once and keeps the step as unanswered. `receive(number, text)` takes every step of the log in its order: the own unanswered steps are taken back, the log's step is applied, the own ones are applied again. `refused(seq, why)` takes one's own step back for good.
+- A step that is sent twice answers `Known`; one that skips a count answers `Gap` with the count wanted. So sending again is always safe.
+- `Log.forget(number)` lets go of the steps up to a save. The log still knows the last count of each writer.
+- `Client.alone(project)` is a writer without a log: steps and undo for one page, tests and tools.
+
+### What a step meets
+
+| Case | Strict | Forced |
+| --- | --- | --- |
+| The field is not what `back` says | Refused with `Changed { what }`, the writer in the way, and the reverse as it is now | Applied; the answer lists what it wrote over and whose it was |
+| The clip, track, note, scene, effect, mask or keyframe is gone | Refused (`NoClip` …) | Refused the same way |
+| The clip went to another scene | It is gone from the scene the edit names: refused | Refused |
+| The clip went to another track | A change of a field applies: the track is no part of it. Moving or removing the clip is refused, as its track is not what `back` says | Applied |
+| The thing was replaced under the same id | Judged field by field like any change | Applied |
+| A new thing's id is taken | Refused (`IdTaken`) | Refused |
+| One edit of several is refused | The whole step is refused; `at` says which edit | The same |
+| A clip the step put on a track or moved in time ends on another clip of its track (only a log with `keep_apart`, which `core` turns on) | Refused with `Over { clip, other }` and the writer whose step put the other one there | Refused the same way |
+| The place for a new thing is gone | It goes last | It goes last |
+
+- **A refused step of a person.** The page takes its own version back, with the steps made after it that no longer fit, and `Outcome.refused` holds the label and the reason to show.
+- **Undo** is a new step of the same writer: its edits are the kept `back`, and it says it replaces the kept `edits`. Redo is the other way round. The caller picks the mode; strict is the safe one.
+- **Undo across writers.** When another writer changed the same field since, a strict undo is refused and the step stays in the history. The person can undo by force, or `History.skip()` it: older steps can then be undone, the skipped one stays done, and `unskip()` brings it back.
+- **Undo after a forced step.** Undoing the forced step puts back what it wrote over, and then the other writer's undo is exact again. Before that, the other writer's strict undo is refused with the reason.
+- **Undo of a removed clip whose track is gone.** The reverse of a removal carries the track without its clips and where it was (`home`). The undo brings the track back with the clip; redo takes both away again. The main track can't be removed, so its clips need none.
+- **A drag** is an open step: `begin`, then `again` (replace what the drag did so far) or `extend` (add to it), then `end` or `cancel`. Only the open step is touched by these. It is not sent before `end` and follows other writers' steps while open. When its clip is deleted meanwhile, the open step is dropped, `Outcome.open_lost` holds the reason, and `end` gives nothing.
+- **Two tabs of one person** are two forced writers. The last one wins and is told what it wrote over.
+- **Clips of one track stay apart.** Two writers that each make room for themselves fit field by field and can still end on each other: both cut one clip at different times, both move a clip to the same free place, one undoes a removal where the other put something since. Only the log sees that, so the log refuses the step that would leave a clip it placed (inserted, replaced, moved to a track, or changed in start or length) on a clip it did not lie on before. Where a step passes through on its way does not count, only where it ends. Clips that lay on each other in the file may stay so and be changed. The rule is `Log.keep_apart`; a writer's own side does not check, the log's word decides.
+
+### The step as JSON, format 1
+
+Frozen. A change that an older reader can't ignore raises `STEP_FORMAT`; a reader refuses a higher number by name. Unknown keys are ignored, an unknown `do` or `set` is refused by name.
+
+```json
+{"v":1,"writer":"tab-1","seq":3,"base":17,"label":"Rename","mode":"forced","undo":"tab-1#2",
+ "edits":[{"do":"setClip","scene":"s-main","id":"c-image","set":"name","to":"B"}],
+ "back":[{"do":"setClip","scene":"s-main","id":"c-image","set":"name","to":"Photo"}]}
+```
+
+`mode` is `strict` or `forced`. `undo` or `redo` holds the id of the step it takes back or makes again; a fresh step has neither. `back[n-1-i]` belongs to `edits[i]`.
+
+| `do` | Keys |
+| --- | --- |
+| `insertScene` | `value` (the scene), `before`, `keys` |
+| `removeScene` | `id` |
+| `replaceScene` | `id`, `value`, `keys` |
+| `setSettings` | `value` |
+| `insertClip` | `scene`, `track`, `value`, `hint`, `home`: `{value, layer, before}` |
+| `removeClip` | `scene`, `id`, `andTrack` |
+| `replaceClip` | `scene`, `id`, `value` |
+| `moveClip` | `scene`, `id`, `track`, `hint` |
+| `setClip` | `scene`, `id`, then a change of the clip |
+| `insertTrack` | `scene`, `value`, `layer` (`overlay` or `audio`), `before` |
+| `removeTrack` | `scene`, `id` |
+| `replaceTrack` | `scene`, `id`, `value` |
+| `moveTrack` | `scene`, `id`, `layer`, `before` |
+| `setTrack` | `scene`, `id`, `set`, `to` |
+| `insertNote` | `scene`, `value`, `key`, `before` |
+| `removeNote` | `scene`, `id` (the note's key) |
+| `replaceNote` | `scene`, `id`, `value`, `key` |
+| `setScene` | `scene`, `set`, `to` |
+
+A change of a clip:
+
+- `"set":NAME,"to":VALUE` for `name`, `start`, `duration`, `trimStart`, `trimEnd`, `sourceDuration`, `hidden`, `locked`, `sourceAudio`, `group`, `agentId`, `humanFields`, `transitionOf`, `transitionFrom`, `captionOf`, `attached`, `retime`, `content`. `null` empties a field that may be empty.
+- `"set":"param","key":K,"to":VALUE,"at":N`. Without `to` the setting is taken away; `at` is a wish.
+- `"set":"animation","path":P,"to":CHANNELS,"at":N`, all keyframes of one setting. Without `to` they are taken away.
+- `"set":"effect"`, `"mask"` or `"key"` with `"item":"insert"` (`value`, `before`), `"remove"` (`itemId`) or `"replace"` (`itemId`, `value`). A keyframe also has `path` and, for a value with parts, `part`.
+
+A track's `set` is `name`, `muted`, `hidden`, `locked` or `audioFx`; a scene's is `name`, `kind`, `space`, `canvas`, `origin`, `angles` or `template`.
+
+- `value` is the record as the file writes it, with one addition: `"~tail":1` (or `0` for a record that was never in a file) stands before the fields the record's file does not have. So the reader holds the record with the layout its maker has, and both save the same bytes after any later edit. The marker never reaches a file.
+- `hint`, `before`, `at`, `home` and `andTrack` are wishes or help for undo. They are left out when two edits are compared.
+- `keys` and `key` carry the keys of notes that have no id. They are written only then.
+
+### A new kind of edit
+
+It touches five places in `project`, and its tests:
+
+1. The variant, in `edit.blood` or `change.blood`.
+2. Its arm where edits are applied; it returns its exact reverse.
+3. Its arm in `wire.blood`.
+4. Its arm in `wire_read.blood`.
+5. `Edit.thing` and `Edit.part` in `step.blood`: what it names when a step is refused.
+
+Then the generator in `writers_tests.blood` and one line in `edit_tests.blood`. `Log`, `Client` and `History` don't change.
+
+### Cost
+
+Measured in the VM on 3,000 clips, held by `@budget` in `size_tests.blood`:
+
+- One edit and its undo, already read: under 3,000 steps, at most 40 allocations. The same after tracks came, went and moved.
+- The same through `Project.apply`, written and read as JSON: 20,000 to 40,000 steps, at most 40 allocations.
+- Neither grows with the number of clips. A step's JSON is its edits only, never the project.
+
+To measure natively (`speed_tests.blood` needs Clang): `Client.run` of a one-clip edit; `undo`; `receive` with 1, 10 and 100 unanswered steps, as each step of another writer makes the page read and apply those again; the comparison of a clip with many keyframes when it is removed; `Log.propose`.
+
+## The module of one project: `core` and `web/host`
+
+`core.Session` holds one project as a writer (`project.Client`) or as the log (`project.Log`). A host outside wasm memory sends a call and reads the answer; it never reaches into the project. `core/exports.blood` is the module: `core_open`, `core_call(handle, bytes)`, `core_answer(handle, room)`, `core_close`, `core_format`.
+
+A log puts a file right once, when it opens it before any step (`project.open_first`), and so does a tool alone. A writer gets its text from the log and opens it as it is, and so does a log that opens its own save. A repair made later, in one copy only, would leave that copy with other lengths and keys than the rest.
+
+### Calls and answers, format 1
+
+One line of JSON, a line break, then bytes that are passed on as they are. The answer has the same form.
+
+```
+{"v":1,"do":"run","label":"Rename","mode":"forced"}
+[{"do":"setClip","scene":"s","id":"c1","set":"name","to":"B"}]
+
+{"v":1,"ok":true,"seq":4,"send":[[4,212]],"writer":"tab-1","seen":12,"next":5,"waiting":1,"open":false,"quiet":false,"undo":"Rename"}
+{"v":1,"writer":"tab-1","seq":4,…}
+```
+
+| `do` | First line | After it | The answer |
+| --- | --- | --- | --- |
+| `open` | `as`: `writer` (`writer`, `seen`, `next`), `alone` (`next`) or `log` (`last`, `answered`) | the file's text | where the project stands |
+| `close`, `state` | | | |
+| `save` | | | the file's text after the first line |
+| `run` | `label`, `mode` | a list of edits | `seq` |
+| `undo`, `redo` | `mode` | | `seq` when there was a step |
+| `skip`, `unskip` | | | `done` |
+| `begin` | `label`, `mode` | | |
+| `again`, `extend` | | a list of edits | |
+| `end`, `cancel` | | | `seq` for `end` |
+| `receive` | `number` | a step of the log | `told` |
+| `refused` | `seq`, `why` | | `told` |
+| `takeUp` | | a step this writer made before it was loaded again | |
+| `history` | | | the history as JSON after the first line |
+| `setHistory` | | the history | |
+| `propose` | | a step | `answer`: `accepted` (`number`, `overwrote`; the step follows as every writer gets it), `known`, `refused` (`at`, `why`, `by`, `now`), `gap` (`want`), `bad` (`why`) |
+| `since` | `number` | | `first`, `steps`: `[[number, length], …]`, the steps follow |
+| `forget` | `number` | | |
+| `pass` | `writer`, `seq` | | |
+
+- A writer's answer ends with where it stands: `writer`, `seen`, `next`, `waiting`, `open`, `quiet`, and the labels `undo` and `redo` when there are any. The log's: `last`, `first`, `answered` as `[[writer, count], …]`.
+- `send` is `[[count, length], …]`: the steps this call made, which follow the first line one after the other. They are handed out once.
+- `told` is a list of `{kind, label, why}` with the kinds `refused`, `setAside` and `openLost`.
+- A failed call has `"ok":false`, a `kind` and a `why`: `call` (no JSON, an unknown name, a newer `v`), `closed`, `damage` (the file), `refused` (the edits; with `at` and `now` for a step), `lost` (this copy can't follow the log: load the project again).
+- Nothing a caller sends makes the session trap, and the same calls in the same order give the same answers. The host's journal rests on that.
+- A new call is an arm in `Session.act`, a row here, and for the host a method. A call that changes nothing goes into `READS` in `host.js`; every other call is kept in the journal by itself.
+- A frame or the sounds of a moment will be an arm that ends in `Session.say_bytes`: the answer's first line says `of` and `bytes`, and the bytes follow untouched.
+
+### The host
+
+| File | What it has |
+| --- | --- |
+| `message.js` | A call's bytes, an answer's first line and body, the format number |
+| `module.js` | One running module: `call`, memory grown ahead, the trap record, `compile` with the build's hash |
+| `journal.js` | The calls that make the project again |
+| `host.js` | `Host`: open, the calls of a writer and of the log, and what happens after a trap |
+| `crash.js`, `crash-test.mjs` | The crash file, and the test that plays it in the VM |
+| `keep.js` | A writer's unanswered steps in the browser's storage while the page loads again |
+
+- **The journal** is the calls that opened the project (`open`, and `setHistory` for a writer) and every call since that changed it, as bytes. Played into a new module it gives the project back, with its history and the steps that wait for the log. Of a drag only the last `again` is kept.
+- **It shrinks.** A writer's host cuts it when nothing waits for the log: the text, the counts and the history become the new start (`checkpoint`, by itself after 256 calls). The log's host cuts it by number: `save()` gives the text at step N, and `saved(save)` after the text is stored drops the steps up to N from the journal and from the log.
+- **After a trap** the host reads the module's record, makes a crash file, starts a new module and plays the journal.
+  - A call of the person that trapped while it was applied is left out, and only that one: `kind: "trap"`, `leftOut: true`, and `tell`, one line to show.
+  - `receive` and `refused` hold the log's word and are never left out. When one traps the answer is `lost`: the caller gets the log's text and calls `reload(text, seen, answered)`.
+  - A step that traps in the log is answered `bad` and counts as answered (`pass`), so that its writer goes on.
+  - A trap in a read, or outside the calls (`recover`), leaves out nothing.
+  - When the journal itself doesn't play, the host is `broken` and says so on every call until a new `open`. That should not happen: the same calls played before.
+- **`reload`** keeps the writer's name, count and history, opens the log's text, and takes up the steps the log has not answered (`takeUp`): they wait again and are sent again as they are. Steps up to `answered`, the writer's count in the log's save, are in the text or were refused, and don't wait. A step the log refused while the writer could not hear it stays in the history; its undo is then refused, and the person can pass over it.
+- **An update while somebody edits:** `keep(storage, project, host)` before the page goes, `take` in the new page, `open` with what was kept, `takeUp(steps, answered)`.
+- **Memory.** A module takes 11 to 16 times a file's size while it opens it, the more clips in a megabyte the more. The host grows memory by 16 times the file before an open, and by 16 MB more whenever the module had to grow it itself. A 15.6 MB file opened in 7.3 s without and in 0.7 to 0.9 s with, on a busy laptop with the older trial module. Memory never shrinks in a module, so a much smaller file after a large one gets a new module.
+- **A page's main thread** may refuse to start a large module at once. Give the host a `start` that answers a promise: the host is `busy` until the module is there, also after a trap (`answer.ready`).
+- **The crash file** has the build's hash, the module's record, the journal and the call that trapped. It holds the person's project and stays on their computer. `node web/host/crash-test.mjs crash.json > core/crash_tests.blood` makes a test of it and `blood test core/crash_tests.blood --engine vm` plays it, where a trap is shown with its place in the source. Don't commit that test.
+
+### What is checked where
+
+- In the VM: `core/session_tests.blood`, 8 tests of the calls and answers.
+- With Node on a stand-in for the module (`tests/fake-core.mjs`, the same calls in JavaScript): the host's 17 tests, and 10,000 forced traps in sessions of two writers and a log. After each session a host that never trapped applies the steps the log took, and has the text of the log and of both writers.
+- With the old trial module: memory grown ahead, the trap record, and that the made-up files of the tests open and save byte for byte in the real reader.
+- On the real module, by `run.sh` in the **Blood host** workflow: all of the above again, the 16 MB file, 40 rounds of open and close, and a crash file played in the VM.
+
+## The server of the steps: `server/`
+
+JavaScript that runs in the server next to the module, with nothing but the runtime's own `node:` parts. It is mounted by the server that already runs; nothing in it listens by itself. `server.js` is the way in.
+
+| File | What it has |
+| --- | --- |
+| `disk.js` | The five things done with files (read, write, write at a place, rename, remove), in one object, so that a check can put a failing disk in its place |
+| `store.js` | One project's folder: `Store.open`, `append`, `save`; `makeProject`, `adoptProject` |
+| `room.js` | `Room`: one open project (the module as the log, the folder, who listens). `Rooms`: the open projects by name |
+| `frames.js`, `link.js`, `seat.js` | The writer's side, also for a page: the events as bytes, a link (`httpLink`, `directLink`), and `Seat`, which stays connected and sends steps on |
+| `http.js` | `handler(rooms)` for a server that has its own way of taking requests, and `serve` for a tool or a check |
+
+### A project's folder
+
+```
+project.json   the project's file: its whole text, put in place in one go by a rename
+steps.log      what the log took since that text was written, added at the end
+owner.json     says that this folder is written by this server, and where the project came from
+```
+
+`steps.log` is records. A record is one line of JSON, and when the line has `len`, that many bytes and a line break after it:
+
+```
+{"k":"start","v":1,"line":"4f0c…","last":12,"answered":[["tab-1",9]],"text":"<sha-256 of project.json>"}
+{"k":"step","len":345,"sum":"<16 hex digits of the sha-256 of the bytes>"}
+…345 bytes: a step as its writer proposed it…
+{"k":"pass","writer":"tab-1","seq":4}
+```
+
+- The first record names the text the log goes on from, by its hash, and where the log stood then: the number of its last step and each writer's count. `line` names this line of steps; it changes only when the text was replaced from outside.
+- A `step` record holds what was proposed, taken or refused alike: a refusal moves the writer's count too. Played again in their order the records give the same log, because the module gives the same answers to the same calls. A `pass` record is a step that made the module fail and was left out.
+- **A step:** the module takes it in memory, its record is added to the log and waited for (`fdatasync`), then the answer and the step go out. Steps that come fast are written together.
+- **A save:** `project.json.new` and `steps.log.new` (a start record for the new text) are written and waited for, then the first is renamed into place, then the second. From the first rename on the new text counts.
+- **After a stop at any place** the folder has a text and a log that names it: the old pair, or the new text with `steps.log.new`, which `open` puts in place. A record at the end that is not whole was never answered and is cut off.
+- **A text no log names** was written by another program. It is taken as it is under a new `line`, the old log is kept beside it as `steps.aside-….log`, and the writers are told and load the text.
+- The text is stored `saveAfter` milliseconds after the last step (1.5 s), at the latest after `saveEvery` steps (512), when a project closes, and when `flush` or `POST …/save` asks.
+
+### A room
+
+- `propose(step)` answers when the step is on the disk: `accepted`, `refused`, `known`, `gap`, `bad`, or `held` while the disk can't take it.
+- `join({ writer, after, line, send })` sends the steps after `after`, then `ready` with how far this writer's own steps were answered and its last refusals, then what happens as it happens. A writer that can't follow from where it is gets `load`.
+- `load()` gives the text as of the last step that went out. Nobody is given a text, or a step, that the disk does not have: so a writer is never ahead of a server that starts again.
+- **While a write fails** (a full disk, a file another program holds, a folder that is gone) the steps stay in memory and with their writers, every listener gets `trouble` with the reason in words, and the write is tried again after 0.25 s, then 0.5, 1, 2, 5 and every 10 s. `fine` follows when it worked. A server that stops meanwhile has lost nothing: the writers send again.
+- **When the module can't go on** with a project the room closes, and the next call opens it from the disk, which has everything answered.
+- **Timers** exist only while something is owed: after a step until the text is stored, while a write fails, and while nobody listens until the project closes (`closeAfter`, 30 s). An open project that nobody changes has none (`room.waiting`), and nothing asks again and again.
+
+### A seat
+
+`Seat` is a writer's host with a link. It applies a call at once, sends the steps on in their order, and applies the log's steps as they come. After a lost connection, a new server or a closed room it listens again from the last step it has (`after`). What the server answered meanwhile and did not send as a step was refused, with the reason the room kept; the rest is sent again, and a step sent twice is taken once. When it can't follow (`load`, or its own module lost the log's word) it loads the text with `host.reload` and keeps its history and its waiting steps.
+
+Code in the server that changes a project (an agent's operations) takes a seat with `directLink(rooms, id)` and mode `strict`. That is one more copy of the project in memory for each such writer.
+
+### Over HTTP
+
+| | |
+| --- | --- |
+| `GET {prefix}/{project}` | A line of JSON (`v`, `build`, `line`, `last`, `answered`), a line break, the text |
+| `GET {prefix}/{project}/steps?writer=&after=&line=` | The events, as they happen. Each is a line of JSON, and with `bytes` that many bytes and a line break. The answer stays open; nothing is sent while nothing happens |
+| `POST {prefix}/{project}/steps` | A step as its JSON. The answer is the room's |
+| `POST {prefix}/{project}/save` | Stores the text now |
+
+- `?build=` names the caller's build of the module. Another one than the server's answers 409 and does nothing.
+- A request with an `Origin` that is not the server's own, or `Sec-Fetch-Site` other than `same-origin` or `none`, is refused: another site can't make a browser send steps.
+- A failure is a line of JSON with `ok: false`, a `kind` and a `why`: `call` 400, `gone` 404, `notOurs`, `build` 409, `damage` 422, `trouble`, `again` 503.
+
+### Older projects, and the editor before this one
+
+- A file of format 31 or 32 opens as it is. An older, newer or damaged one gives its reason (`damage`), as in `project`.
+- The server opens only a folder that has its `owner.json`. Pointed at a folder of the editor before this one it answers `notOurs` and writes nothing.
+- `adoptProject(file, folder)` copies such a project into a folder of this server: the original is read once and never written, and `owner.json` keeps the hash it had. `originalChanged` says whether it changed since.
+
+### What is checked
+
+`server/tests`, on the stand-in and on the real module:
+
+- An agent (strict) and two tabs (forced) work at once for 400 turns: about 370 steps, undos and redos, of which about 250 are taken and about 120 of the agent's are refused, with the text stored in between (3 to 38 times, as the timing falls). The texts of all three and of the server are the same, a module that only applies the given-out steps from the first text has that text (the log played from the start), and the file on disk has it.
+- The same over real sockets, with every connection cut four times (about 160 steps taken).
+- A lost connection: steps wait and arrive once; an answer that was lost; a refusal that was not heard.
+- The server stopped at each of the 20 writes and renames of a piece of work (seven steps, the text stored three times), before it, half-way through it and after it, 60 stops: a new server has every answered step, the file is a whole project, and the tab goes on.
+- A full disk during a step and during a save; a file another program holds; a stop while the disk is full.
+- A new server while tabs are open; a file changed from outside; a step that makes the module fail in the server.
+- Two tabs cut one clip at different times before they hear of each other (real module only): the second cut is refused with the reason, no clip lies on another, and the second tab then cuts the rest.
+- A folder of the editor before this one; a damaged and a too new file.
+- An open project that nobody changes: no timer, no file call; it closes when the last one leaves.
+
+### What went wrong on the way
+
+- The room's disk work was known as running one turn longer than it ran. A step that came right after an answer joined work that was over, and waited for a timer. Now the work says it is over at its own end (`#loop`'s `finally`), and starts in a turn of its own.
+- The timer that tries a failed write again keeps the server's process going: something is owed. The timers for a save and for closing a project nobody listens to do not.
+- Reading a file no longer refuses a scene that has one id twice (it is put right when the file is opened). An edit that brings such a scene is still refused: `ids_once` in `wire_read.blood`.
+
+### Moving the interface onto this host
+
+The interface module holds the project itself, so that it reads thousands of clips a frame without a call. It keeps doing that, and gets the journal by sending every change as a call:
+
+- `editor/exports.blood`: the window's `Page` gets a `core.Session` beside `app`. Two more exports with the forms of `core/exports.blood`, `core_call` and `core_answer`, take the window's handle and pass on to that session; `editor_root` runs them once, and `ffi.symbols` gets `"core_*"`. The interface reads the project at `page.core.writer`, and changes it only through `Session.call`, also for its own edits.
+- `web/bridge.js` today gets the module's exports and the window's handle from `web/ui/window.js`, which opens the toolkit's window. That becomes the host's `start`: open the window, and answer `new Module({ exports }, { handle })` with the window's handle. Then `host.open`, `host.run`, `host.receive` work on the interface module as on `core.wasm`.
+- A trap in `step_surface` or `edit_surface` is given to `host.recover(error)`. It calls `start` again (a new window; the widths of texts are learned again) and plays the journal into it. Nothing is left out.
+- `check/exports.mjs` then also reads `host/module.js` for the names the page calls.
+
+### One server for a folder, and limits (`lock.js`, `http.js`, `frames.js`)
+
+- **The lock.** A server holds a project's folder by a file `lock-N` in it (its process, its computer, since when), and lets go by renaming it to `lock-N.free`. The newest number counts. A second server is refused with `elsewhere` and a line that names the process and says what to delete when that server is gone. A lock of a process that is gone on this computer, or a file that is not whole, is taken over: the new server writes `lock-(N+1)`, looks again, and holds the folder only when its own file is the newest. Three servers opening one folder at once, 25 rounds: one gets it each time. Two real processes, the first one killed: the second took the folder as `lock-2` and had every step.
+- **What the lock can't know:** a process number that the computer gave to another program, and a lock from another computer, look alive. The line of the refusal says which file to delete.
+- **A step that is too large** (over 64 MB) is answered with the reason, status 413, and the rest of what was sent is read and thrown away, not kept. Before, the connection was cut and the sender saw no reason.
+- **A listener that does not read** is let go when 16 MB wait for it and nothing left for 15 s; it comes back like after any lost connection. In the check a listener was let go after 22 to 24 steps of 200 KB, listened again and loaded the text once.
+- **Reading frames of a stream** keeps the pieces and joins them once. A 16 MB project in 64 KB pieces took 896 to 1,002 ms before and 9 to 16 ms now.
+- **A file that was put right** when it opened is stored at once, before the first step. The text on the disk is then the one every stored step was made on, also for a later version that puts such a file right in another way.
+- **`close()` of the host** answers `busy` while the module starts again, and changes nothing then.
+
+### The main track in the log
+
+With `keep_apart`, the log also refuses a step that leaves the main track worse than it was: starting later than before (`MainLate`), or, where gaps on Main close by themselves (`ripplesMain`), with a gap that was not there (`MainGap`). A clip that stays where it is (locked, a caption, part of a transition) may have a gap before it. The rule holds for every step, not only for two at the same moment: a writer's later step can be built on an earlier one that the log refuses. Ripple edits of three writers in any order of arrival, 60 rounds: Main starts at 0 and has no gap and no overlap on every side. A writer that deletes on Main sends the delete and the moves that close the gap as one step.
+
+## Contracts and feature packages: `contracts/`, `feature/`, `example/`
+
+- `contracts/features.md` is how a feature package adds its messages, and `contracts/frame.md` what a player may count on in a frame. `node contracts/check.mjs` runs the samples of both pages against the built modules.
+- A message `"example.nudge"` goes to the package `example`, which reads the project and answers a `feature.Reply`: values, one step of edits, a refusal in one line, or unknown. `core` runs the step through the writer, so it is sent, kept in the journal and undone like `run`.
+- An answer that changed nothing says `"same":true`. The host keeps no such call.
+- `core/features.blood` and the `deps` of `core/package.blood` are written by `node check/features.mjs` from the members of the workspace that have a `messages.blood`. The run fails when they are stale.
+- `example` is in the module that ships, so that every check of a host can send a message to the real module. It is three messages and can do nothing a `run` can't.
+
+## What an agent edits with: `agent/`
+
+- `agent/README.md` lists the operations: read, check, place, split, trim, cut, delete, move, text, volume, transform, and the writer's own undo and redo. Each is a message `agent.NAME` and one step made by a function of `timeline` with `How.by` as `.Agent`.
+- Times are seconds, a clip is named by its id, and an answer holds only the ids the step made. A refusal is one line with what to send instead; a refusal of `timeline` is put into such a line in `refused` of `agent/messages.blood`.
+- What a person set on an agent's clip is refused with the name of the setting, and goes through with `"over":true`.
+- With `agent`, the module of `core` holds `timeline` and `picture` too.
+- `server/tests/agent.test.mjs` makes a short from a recording through the server, compares the project with `short.expected.json`, and undoes it to the bytes of the start.
 
 ## Rules
 
 - Never drop a field. What the types don't know goes to `Layout` as raw JSON.
 - A new field needs three things: its name in `*_FIELDS`, a line in the read and write function, and a place in `samples/everything_tests.blood`.
 - A bad file gives `Damage`, never a trap.
-- A new edit returns its exact reverse, and joins the generator in `random_tests.blood`.
+- A new edit returns its exact reverse, and joins the generator in `writers_tests.blood`.
+- Nothing in an edit may depend on a place in a list. Ids decide; places are wishes.
+- All writers must end with the same bytes. A step is applied from its JSON, also by its maker.
+- Nothing a host sends may trap, and a call may not depend on anything but the calls before it: no clock, no random number. The journal plays the calls again.
+- An export for checks only goes into `corecheck`, never into `core`: every `@export` of a package is in its module. `tests/exports.mjs` checks that the module that ships has none.
+- What leaves the server is on the disk first: a step's record is in `steps.log` before its writer gets an answer and before another writer gets the step.
+- One folder of projects has one server at a time. Two that write one folder lose steps.
+- The server never writes into a folder without its `owner.json`.
 - Samples are made up. No real projects or media.
 
 ## Language traps
@@ -126,3 +513,13 @@ The **Blood** workflow builds the module and runs all of this. Its `blood-page` 
 - The VM never frees memory. Run random tests a few seeds at a time.
 - A random test that fails first looks for a smaller case. In the VM that can run out of time or memory and hide the failure: `--shrink-probes 0` shows it.
 - In a function's signature, `from { … }` comes before `fails`.
+- A `view` into the state that reaches what a function returns is refused (`view_escapes`), also through a call that copies it, and `.clone()` on the result does not help. Make the copy first: `let name = "${c.name}"`.
+- `priv fn Type.method` is seen in its own file only. For a helper used by several files of a package, write a free `priv fn name(mut x: Type, …)`.
+- `.None` and `.Some(x)` as the two ends of an `if` need the type on the `let`.
+- A generic function that calls `std.mem.replace` needs `<T: std.Storable>`.
+- A function can't return a part of a `DocNode` it was given. Check with one call, then take the part where it is used.
+- A failing test with a seed is made smaller for minutes and looks like a hang. Pass `--shrink-probes 0`.
+- A compiler cache belongs to one workspace. With the `BLOOD_DB` of another workspace, `blood check` answers "ok" for that other one.
+- A `for` walks no text. For its bytes: `let raw: [u8] = text`, then `for b in raw`.
+- `[0u8; 64]` is an array, not a `Vec`. A function that takes `mut out: [u8]` takes either.
+- Every `@export` of a package is in the module, whichever entry is built: `blood build core.wasm.root` and a second root in the same package gave the same bytes. What only checks may call goes into a package of its own that uses the first (`corecheck`).

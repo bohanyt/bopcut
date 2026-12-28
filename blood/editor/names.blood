@@ -31,7 +31,7 @@ pub fn Editor.clip_name(s: Editor, c: project.Clip) -> str {
     let shown = match c.content {
         .Text(_) => one_line(c.params.text("content") ?? "")
         .Video(_) | .Image(_) | .Sound(_) => if s.file_of(c) is .Some(m) { one_line(m.name) } else { "" }
-        .Compound { scene, .. } => if s.p.scene(scene) is .Some(inside) { one_line(inside.name) } else { "" }
+        .Compound { scene, .. } => if s.work.project.scene(scene) is .Some(inside) { one_line(inside.name) } else { "" }
         .Effect(effect) => plain(effect)
         _ => ""
     }

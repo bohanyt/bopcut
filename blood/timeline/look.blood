@@ -1,0 +1,126 @@
+/// The part of a transition goes on showing the clip before the cut, and starts from how that clip looks on its
+/// last frame: its opacity, place, size, turn and volume, and whether it blurs as it moves. Effects and masks are
+/// not here: a part wears those of the clip when it is drawn.
+namespace timeline
+
+/// A setting that a part takes over, and what it is when nothing says it. One that is usually 1 is a share: the
+/// keys of the part, as a fade or a zoom, are that many times it. The others are moved.
+priv struct Taken { path: str, usual: f64 }
+
+priv const TAKEN: [Taken; 10] = [
+    Taken { path: "opacity", usual: 1.0 },
+    Taken { path: "volume", usual: 0.0 },
+    Taken { path: "transform.positionX", usual: 0.0 },
+    Taken { path: "transform.positionY", usual: 0.0 },
+    Taken { path: "transform.positionZ", usual: 0.0 },
+    Taken { path: "transform.rotate", usual: 0.0 },
+    Taken { path: "transform.rotateX", usual: 0.0 },
+    Taken { path: "transform.rotateY", usual: 0.0 },
+    Taken { path: "transform.scaleX", usual: 1.0 },
+    Taken { path: "transform.scaleY", usual: 1.0 },
+]
+
+priv const BLUR: str = "motionBlur"
+
+/// Lets the part `c` start from how the clip before it looks `now`, in the settings that `was` had another value
+/// for. Those that `stays` says yes to are left alone.
+priv fn take_look(mut c: project.Clip, was: project.Clip, now: project.Clip, frame: tempo.Time, stays: str -> bool) {
+    for x in TAKEN {
+        let new = last_value(now, x.path, x.usual, frame)
+        if std.f64.abs(new - last_value(was, x.path, x.usual, frame)) < 0.000001 || stays(x.path) { continue }
+        start_from(mut c, x.path, new, x.usual == 1.0)
+    }
+    let blurs = now.params.flag(BLUR) ?? false
+    if blurs != (was.params.flag(BLUR) ?? false) && !stays(BLUR) { c.params.set(BLUR, .Flag(blurs)) }
+}
+
+/// The setting on the last frame of the clip.
+priv fn last_value(c: project.Clip, path: str, usual: f64, frame: tempo.Time) -> f64 {
+    let last = c.duration.sub(frame).max(tempo.Time.ZERO).ticks.to_f64()
+    picture.number_of(c.animations, path, last, c.params.number(path) ?? usual)
+}
+
+/// Gives the setting the value `x`, and its keys the same way as before from there.
+priv fn start_from(mut c: project.Clip, path: str, x: f64, is_share: bool) {
+    c.params.set(path, .Number(tidy(x)))
+    for a in mut c.animations {
+        if a.path != path { continue }
+        let first = first_number(a.channels) ?? continue
+        let channels = std.mem.replace(mut a.channels, .Json(""))
+        a.channels = if !is_share { scaled(move channels, 1.0, x - first) } else if first != 0.0 { scaled(move channels, x / first, 0.0) } else {
+            // It went from nothing, so there is no way to go on with: only its start is known.
+            change_channels(move channels) { move channel =>
+                channel.keys[0].value = .Number(tidy(x))
+                channel
+            }
+        }
+    }
+}
+
+priv fn first_number(channels: project.Channels) -> Option<f64> {
+    let .One(channel) = channels else { return .None }
+    let key = channel.keys.get_view(0)?
+    if key.value is .Number(x) { .Some(x) } else { .None }
+}
+
+/// Adds to edits that were made without the actions here (a setting, keyframes) what the parts of transitions take
+/// over from them. What the edits give a part itself stays, a locked part too, and for an agent also what a person
+/// set on the part. The actions here do this themselves.
+pub fn with_looks(p: project.Project, how: How, move edits: Vec<project.Edit>) -> Vec<project.Edit> {
+    let clips: Vec<(str, str)> = []
+    for e in edits {
+        let .In { scene, edit: .SetClip { id, change } } = e else { continue }
+        if set_path(change).is_empty() || clips.any({ x => x.0 == scene && x.1 == id }) { continue }
+        clips.push((scene.clone(), id.clone()))
+    }
+    let more: Vec<project.Edit> = []
+    for (scene, id) in clips {
+        let .Some(s) = p.scene(scene) else { continue }
+        let .Some(was) = s.clip(id) else { continue }
+        let parts = s.clips_where({ c => c.links.transition_from is .Some(from) && from == id && !c.locked })
+        if parts.is_empty() { continue }
+        let now = edited(was, scene, edits)
+        let e = emit_for(s)
+        for at in parts {
+            if s.track_at(at.track) is .Some(t) && t.locked { continue }
+            let part = s.clip_at(at) ?? continue
+            let new = part.to_owned()
+            take_look(mut new, was, now, how.frame()) { path => gives(edits, scene, part.id, path) || (is_guarded(how) && is_set_by_person(part, path)) }
+            emit_difference(mut e, part, new)
+        }
+        more.append_move(e.edits)
+    }
+    let out = edits
+    out.append_move(more)
+    out
+}
+
+/// The setting that a change is about, with or without keys. Empty for anything else.
+priv fn set_path(change: project.ClipChange) -> str {
+    match change {
+        .Param(x) => x.key.clone(),
+        .Animation(x) => x.path.clone(),
+        .Key { path, .. } => path.clone(),
+        _ => "",
+    }
+}
+
+priv fn gives(edits: Vec<project.Edit>, scene: str, clip: str, path: str) -> bool {
+    for e in edits { if e is .In { scene: there, edit: .SetClip { id, change } } && there == scene && id == clip && set_path(change) == path { return true } }
+    false
+}
+
+priv fn is_set_by_person(c: project.Clip, path: str) -> bool { is_persons(c, mark_of("params", path)) || is_persons(c, mark_of("keyframes", path)) }
+
+/// The clip after those of the edits that change it.
+priv fn edited(c: project.Clip, scene: str, edits: Vec<project.Edit>) -> project.Clip {
+    let main = project.Track { id: "", kind: .Video, clips: [c.clone()] }
+    let p = project.Project {
+        metadata: project.Metadata { id: "" }, settings: project.Settings { fps: tempo.Rate.AT_30, canvas: project.DEFAULT_CANVAS }
+        scenes: [project.Scene { id: scene.clone(), tracks: project.Tracks { main: move main } }]
+    }
+    for e in edits {
+        if e is .In { scene: there, edit: .SetClip { id, .. } } && there == scene && id == c.id { let _ = try p.apply(e.clone()) }
+    }
+    p.scenes[0].tracks.main.clips[0].clone()
+}

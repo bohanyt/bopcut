@@ -1,0 +1,209 @@
+/// The clip before the cut, going on over the clip after it.
+namespace looks
+
+/// Where a part goes over its length: a share of its opacity and size, pixels to the side and down, degrees, blur.
+priv struct Way { opacity: f64 = 0.0, size: f64 = 1.0, x: f64 = 0.0, y: f64 = 0.0, turn: f64 = 0.0, blur: f64 = 0.0 }
+
+priv fn way_for(kind: str, canvas: project.Size) -> Way {
+    match kind {
+        "slide-left" => Way { opacity: 1.0, x: -canvas.width },
+        "slide-right" => Way { opacity: 1.0, x: canvas.width },
+        "slide-up" => Way { opacity: 1.0, y: -canvas.height },
+        "slide-down" => Way { opacity: 1.0, y: canvas.height },
+        "whip" => Way { opacity: 1.0, x: -canvas.width, blur: 60.0 },
+        "blur" => Way { blur: 50.0 },
+        "zoom-in" => Way { size: 1.6 },
+        "zoom-out" => Way { size: 0.5 },
+        "spin" => Way { size: 0.4, turn: 180.0 },
+        _ => if is_stylised(kind) { Way { opacity: 1.0 } } else { Way {} },
+    }
+}
+
+priv fn continued(p: project.Project, s: project.Scene, c: project.Clip, track: project.Track, wish: Wish, length: tempo.Time) -> Made fails { animation.Stop } {
+    let from = clip_before(s, c) ?? fail animation.stop("No clip ends where \"${c.id}\" starts on its track, so there is nothing to go on from. Send \"kind\":\"flash\" or \"dip\", or close the gap first.")
+    let before = s.clip(from) ?? fail animation.stop("There is no clip \"${from}\".")
+    let kind: project.TrackKind = match before.content {
+        .Text(_) => .Text,
+        .Graphic(_) => .Graphic,
+        .Sticker { .. } => .Graphic,
+        .Video(_) => .Video,
+        .Image(_) => .Video,
+        .Compound { .. } => .Video,
+        _ => fail animation.stop("The clip before \"${c.id}\" has no picture to go on with. Send \"kind\":\"flash\" or \"dip\"."),
+    }
+    let frame = p.settings.fps.grid().frame()
+    let ends = timeline.media_time(before, before.end())
+    let time = length
+    let shortened = false
+    // A compound clip has no last picture to hold, so the transition is as long as what is left of it.
+    if before.content is .Compound { .. } && before.source_duration is .Some(all) {
+        let left = timeline.Speed.of(before.retime).time_between(ends, all)
+        if left < time {
+            let grid = p.settings.fps.grid()
+            time = grid.floor(left)
+            shortened = true
+            if time < frame.times(2) { fail animation.stop("\"${from}\" has nothing left after the cut to go on with. Send \"kind\":\"flash\" or \"dip\", or trim its end first.") }
+        }
+    }
+    let canvas = s.canvas ?? p.settings.canvas
+    let part = as_it_ends(before, frame, canvas.height)
+    part.id = free_clip_id(s, "${c.id}~${wish.kind}")
+    part.start = c.start
+    part.duration = time
+    let held = go_on(mut part, before, ends, frame)
+    let sounds = is_heard(before, track) && !held
+    part.source_audio = sounds
+    if sounds { part.params.set("fadeOut", .Number(time.to_seconds())) }
+    let way = way_for(wish.kind, canvas)
+    let edits: Vec<project.Edit> = []
+    if way.x != 0.0 || way.y != 0.0 {
+        if c.animations.any({ a => a.path == "transform.positionX" || a.path == "transform.positionY" }) {
+            fail animation.stop("\"${c.id}\" moves by keyframes of its own, and a slide would move it too. Send another \"kind\", such as crossfade, or animation.clear with \"set\":[\"x\",\"y\"] first.")
+        }
+        if animation.is_locked(s, c.id) { fail animation.stop("\"${c.id}\" is locked, and a slide would move it. Send another \"kind\", such as crossfade.") }
+        let comes = c.clone()
+        for (path, far) in [("transform.positionX", way.x), ("transform.positionY", way.y)] {
+            if far == 0.0 { continue }
+            goes(mut part, path, far, time, wish.ease)
+            let rest = comes.params.number(path) ?? 0.0
+            move_setting(mut comes, path, [(tempo.Time.ZERO, rest - far), (time, rest)], wish.ease)
+        }
+        animation.add_changes(mut edits, s.id, c, comes)
+    }
+    if way.opacity != 1.0 { goes(mut part, "opacity", -(part.params.number("opacity") ?? 1.0), time, wish.ease) }
+    if way.turn != 0.0 { goes(mut part, "transform.rotate", way.turn, time, wish.ease) }
+    if way.size != 1.0 { for path in ["transform.scaleX", "transform.scaleY"] { goes(mut part, path, (part.params.number(path) ?? 1.0) * (way.size - 1.0), time, wish.ease) } }
+    if way.blur > 0.0 {
+        let blur = project.Effect { id: "${part.id}:blur", kind: "blur" }
+        blur.params.set("intensity", .Number(0.0))
+        part.effects.push(blur)
+        move_setting(mut part, std.text.join(["effects", "${part.id}:blur", "params", "intensity"], "."), [(tempo.Time.ZERO, 0.0), (time, way.blur)], wish.ease)
+    }
+    if is_stylised(wish.kind) {
+        for x in cut_settings(wish.kind) { part.params.set("transition.${x.key}", if wish.settings.get_view(x.key) is .Some(set) { set.to_owned() } else { x.rest.clone() }) }
+        part.params.set("transition.curve", .Text(curve_said(wish.ease)))
+    }
+    link(mut part, c, .Some(from), wish.kind)
+    let id = part.id.clone()
+    edits.append_move(placed(s, track, move part, PARTS_TRACK, kind, sounds))
+    Made { edits, part: id, length: time, shortened, held }
+}
+
+/// Keyframes from the value the part has to `by` more.
+priv fn goes(mut part: project.Clip, path: str, by: f64, time: tempo.Time, ease: animation.Ease) {
+    let usual: f64 = if path == "opacity" || path.starts_with("transform.scale") { 1.0 } else { 0.0 }
+    let from = part.params.number(path) ?? usual
+    move_setting(mut part, path, [(tempo.Time.ZERO, from), (time, from + by)], ease)
+}
+
+priv fn curve_said(ease: animation.Ease) -> str {
+    match ease {
+        .Curve { x1, y1, x2, y2 } => "${point_said(x1)},${point_said(y1)},${point_said(x2)},${point_said(y2)}",
+        _ => "linear",
+    }
+}
+
+/// The clip as it looks on its last frame, standing still: each keyframed setting has the value it ends with. It wears
+/// the effects and masks of the clip when it is drawn, so it has none itself.
+priv fn as_it_ends(before: project.Clip, frame: tempo.Time, canvas_height: f64) -> project.Clip {
+    let out = project.Clip {
+        id: "", content: before.content.clone(), name: before.name.clone(), start: before.start, duration: before.duration
+        trim_start: before.trim_start, trim_end: before.trim_end, source_duration: before.source_duration
+        params: before.params.clone(), retime: before.retime.clone(), source_audio: before.source_audio
+        links: project.Links { attached: before.links.attached.clone() }
+    }
+    let last = before.duration.sub(frame).max(tempo.Time.ZERO).ticks.to_f64()
+    for a in before.animations {
+        if a.path.starts_with("effects.") || a.path.starts_with("masks.") { continue }
+        let key = std.text.strip_prefix(a.path, "params.") ?? a.path.clone()
+        let usual: f64 = if key == "opacity" || key.starts_with("transform.scale") { 1.0 } else { 0.0 }
+        let rest: project.Value = if before.params.get_view(key) is .Some(set) { set.to_owned() } else { .Number(usual) }
+        out.params.set(key, picture.value_at(before.animations, a.path, last, rest, picture.limits_of(key)))
+    }
+    leave(mut out, before, frame, canvas_height)
+    for key in ["animation.in", "animation.inDuration", "animation.out", "animation.outDuration", "fadeIn", "fadeOut", "typewriterCaret"] { animation.drop_param(mut out, key) }
+    if out.content is .Text(.Some(caption)) {
+        // All words are said.
+        let words: Vec<project.Word> = []
+        for w in caption.words {
+            let word = w.clone()
+            word.start = 0.0
+            word.end = 0.001
+            words.push(word)
+        }
+        out.content = .Text(.Some(project.Caption { words, approximate: caption.approximate, layout: caption.layout.clone() }))
+        out.trim_start = tempo.Time.ZERO
+    }
+    out
+}
+
+/// How much of the clip its out animation has left on the last frame.
+priv fn leave(mut out: project.Clip, before: project.Clip, frame: tempo.Time, canvas_height: f64) {
+    let asked = animation.length_of(before, "out", true)
+    if asked <= 0.0 { return }
+    let both = asked + animation.length_of(before, "in", false)
+    let length = asked * std.f64.min(1.0, animation.room_for(before.duration) / both)
+    if length <= 0.0 { return }
+    let u = std.f64.max(0.0, 1.0 - frame.to_seconds() / length)
+    let name = before.params.text("animation.out") ?? ""
+    let cube = u * u * u
+    match name {
+        "typewriter" => {
+            out.params.set("typewriter", .Number(1.0 - u))
+            return
+        }
+        "fade" => times(mut out, "opacity", 1.0 - cube),
+        "dissolve" => {
+            times(mut out, "opacity", 1.0 - cube)
+            let grown = 1.0 + 0.05 * (1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u))
+            times(mut out, "transform.scaleX", grown)
+            times(mut out, "transform.scaleY", grown)
+        }
+        "fall" => {
+            let late = std.f64.max(0.0, (u - 0.3) / 0.7)
+            times(mut out, "opacity", 1.0 - late * late * late)
+            out.params.set("transform.positionY", .Number((out.params.number("transform.positionY") ?? 0.0) + canvas_height * 0.25 * cube))
+            out.params.set("transform.rotate", .Number((out.params.number("transform.rotate") ?? 0.0) + 8.0 * cube))
+        }
+        // Letters and words have gone one after another.
+        _ => times(mut out, "opacity", 0.0),
+    }
+}
+
+priv fn times(mut c: project.Clip, key: str, by: f64) { c.params.set(key, .Number((c.params.number(key) ?? 1.0) * by)) }
+
+/// Lets the part play on in the media from where the clip before ended. Where a video runs out, it goes on with its
+/// last picture: as slowly as the editor can play. Answers whether it does.
+priv fn go_on(mut part: project.Clip, before: project.Clip, ends: tempo.Time, frame: tempo.Time) -> bool {
+    let is_played = match before.content { .Video(_) => true, .Compound { .. } => true, _ => false }
+    if !is_played { return false }
+    let speed = timeline.Speed.of(before.retime)
+    part.trim_start = ends
+    let played = speed.media_after(ends, part.duration)
+    let .Some(all) = before.source_duration else {
+        part.trim_end = before.trim_end.add(ends).sub(played).max(tempo.Time.ZERO)
+        return false
+    }
+    if played <= all {
+        part.trim_end = all.sub(played)
+        return false
+    }
+    let slowest = timeline.valid_rate(0.0000001)
+    let rate = speed.media_after(ends, frame.neg()).sub(ends).neg().ticks.to_f64() / frame.ticks.to_f64()
+    let left = all.sub(ends).ticks.to_f64()
+    let slow = slowest * part.duration.ticks.to_f64()
+    part.trim_end = tempo.Time.ZERO
+    if left < frame.ticks.to_f64() * rate || left <= slow || rate <= slowest {
+        part.trim_start = all.sub(tempo.Time.nearest(slow)).max(tempo.Time.ZERO)
+        part.retime = .Some(project.Retime { rate: slowest })
+        return true
+    }
+    let turn = ends.add(tempo.Time.nearest(rate * (left - slow) / (rate - slowest)))
+    part.retime = .Some(project.Retime { rate, points: [project.SpeedPoint { time: ends, rate, easing: .Some("hold") }, project.SpeedPoint { time: turn, rate: slowest }] })
+    true
+}
+
+/// Whether the clip before is heard: a video with its own sound on, on a track that is, and not faded out already.
+priv fn is_heard(c: project.Clip, track: project.Track) -> bool {
+    c.content is .Video(_) && c.source_audio && !track.muted && !(c.params.flag("muted") ?? false) && (c.params.number("fadeOut") ?? 0.0) <= 0.0
+}

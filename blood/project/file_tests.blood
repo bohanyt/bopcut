@@ -29,7 +29,7 @@ test "a file with line breaks keeps its values" {
 test "the project and its settings are read" {
     let p = open(samples.EVERYTHING)?
     assert p.metadata.name == "Kucing & naïve 日本 🎬" && p.metadata.auto_named && p.metadata.duration.ticks == 960_000
-    assert p.settings.fps == clock.FrameRate.FPS_29_97 && p.settings.canvas == Size { width: 1920.0, height: 1080.0 }
+    assert p.settings.fps == tempo.Rate.AT_29_97 && p.settings.canvas == Size { width: 1920.0, height: 1080.0 }
     assert p.settings.ripples_main && p.settings.shutter_angle == .Some(270.0)
     assert p.settings.background.number("blurIntensity") == .Some(20.0)
     assert p.current_scene == "s-main" && p.version == VERSION
@@ -59,7 +59,7 @@ test "a video clip is read" {
     assert c.effects.len() == 2 && !c.effects[1].enabled && c.masks[0].mode == .Some("subtract")
     assert c.animations.len() == 4
     assert c.animations[0].channels is .One(opacity) && opacity.keys[1].value == .Number(1.0)
-        && opacity.keys[0].right == .Some(Handle { dt: clock.MediaTime { ticks: 4000 }, dv: 0.1 })
+        && opacity.keys[0].right == .Some(Handle { dt: tempo.Time { ticks: 4000 }, dv: 0.1 })
     assert c.animations[1].channels is .Parts(parts) && parts[0].name == "r"
     assert c.animations[3].channels is .Json(_)
 }
@@ -92,7 +92,7 @@ test "unusual numbers and texts come back as they were, and are read" {
 
 test "an odd value is written anew once it changes" {
     let p = open(with_clip(r#"{"id":"c","type":"image","mediaId":"m","startTime":1200.5,"duration":1.2e5,"groupId":null}"#))?
-    p.scenes[0].tracks.main.clips[0].start = clock.MediaTime { ticks: 5 }
+    p.scenes[0].tracks.main.clips[0].start = tempo.Time { ticks: 5 }
     p.scenes[0].tracks.main.clips[0].group = .Some("g")
     assert save(p) == with_clip(r#"{"id":"c","type":"image","mediaId":"m","startTime":5,"duration":1.2e5,"groupId":"g"}"#)
 }
@@ -102,13 +102,13 @@ test "a field that was left out stays out until it says something" {
     assert_same(text)?
     let p = open(text)?
     p.scenes[0].tracks.main.clips[0].hidden = true
-    p.scenes[0].tracks.main.clips[0].trim_end = clock.MediaTime { ticks: 3 }
+    p.scenes[0].tracks.main.clips[0].trim_end = tempo.Time { ticks: 3 }
     assert save(p) == with_clip(r#"{"id":"c","type":"video","mediaId":"m","startTime":0,"duration":10,"trimEnd":3,"hidden":true}"#)
 }
 
 test "a clip made here has what the format asks for" {
     let p = open(samples.EMPTY)?
-    p.scenes[0].tracks.main.clips.push(Clip { id: "c", content: .Image("m"), duration: clock.MediaTime { ticks: 9 } })
+    p.scenes[0].tracks.main.clips.push(Clip { id: "c", content: .Image("m"), duration: tempo.Time { ticks: 9 } })
     assert save(p) == with_clip(r#"{"type":"image","mediaId":"m","id":"c","name":"","startTime":0,"duration":9,"trimStart":0,"trimEnd":0,"params":{}}"#)
 }
 

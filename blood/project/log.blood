@@ -1,0 +1,296 @@
+/// The log: the one place that puts the steps of all writers in an order. It holds the project as those
+/// steps made it, takes a proposed step or refuses it, and keeps what it took until a save holds it.
+/// It reads and writes nothing itself: a server feeds it texts and sends on its answers.
+namespace project
+
+pub struct Log {
+    pub project: Project
+    /// The steps taken since the last save that was told to `forget`, oldest first.
+    priv entries: Vec<Entry> = []
+    /// The number of the last step taken. Numbers start after the one the project came with.
+    priv last: u64 = 0
+    /// For each writer the count of its last step that got an answer.
+    priv answered: Map<str, u64> = Map.new()
+    /// With this, a step is refused when it leaves a clip it placed on another clip of its track, unless
+    /// the two lay on each other before. Two writers that each make room for themselves (both cut one
+    /// clip, both move a clip to one free place) fit field by field and still end on each other; only
+    /// the log sees that. The same goes for the main track: a step is refused when it leaves the first
+    /// clip there starting later than it did, or, in a project whose main track closes its gaps, a gap
+    /// where none was. Two writers that each close the gap they made (both delete a clip and pull the
+    /// rest back) would leave one. Off for a log that is fed by hand; `core` turns it on.
+    pub keep_apart: bool = false
+}
+
+/// A taken step: its JSON as every writer gets it, with `back` as the log applied it.
+priv struct Entry { number: u64, writer: str, seq: u64, text: str, things: Vec<str> }
+
+/// A step of the log, to send on.
+pub struct Sent { pub number: u64, pub text: str }
+
+/// Something a forced step wrote over, and whose step put it there when the log still knows.
+@derive(Eq, Show)
+pub struct Overwrote { pub what: str, pub by: Option<str> }
+
+@derive(Eq, Show)
+pub enum Answer {
+    /// It is step `number` now. A forced step is told what it wrote over.
+    Accepted { number: u64, overwrote: Vec<Overwrote> }
+    /// It was sent before and got its answer then; `number` when it was taken and the log still has it.
+    Known { number: Option<u64> }
+    /// Nothing changed. `at` is the edit that didn't fit, `by` the writer whose step is in the way when the
+    /// log knows, `now` the JSON of what is there now when something changed.
+    Refused { at: u64, why: Refused, by: Option<str>, now: str }
+    /// Steps of this writer are missing before it: send again from the count `want`.
+    Gap { want: u64 }
+    /// No step this version can read. With a count that could be read the writer goes on after it.
+    Bad { why: str }
+}
+
+/// A log for a project that is at step `last`.
+pub fn Log.new(move project: Project, last: u64) -> Log { Log { project, last } }
+
+/// The number of the last step taken.
+pub fn Log.last(l: Log) -> u64 { l.last }
+
+/// How many steps are kept.
+pub fn Log.kept(l: Log) -> u64 { l.entries.len() }
+
+/// The count of the writer's last step that got an answer. A server keeps these with each save, and gives
+/// them back with `resume` when it starts again, so that a step sent twice stays taken once.
+pub fn Log.answered(l: Log, writer: str) -> Option<u64> { l.answered.lookup(writer.clone()) }
+pub fn Log.resume(mut l: Log, writer: str, seq: u64) { l.answered.insert(writer.clone(), seq) }
+
+/// Takes a step a writer proposes, as its JSON, or says why not.
+pub fn Log.propose(mut l: Log, text: str) -> Answer {
+    let doc = std.json.Doc.parse(text) catch { bad => return .Bad { why: "this is not JSON (byte ${bad.at})" } }
+    let r = Reader { transit: true }
+    let n = doc.root()
+    let s = read_head(mut r, n) catch { damage => return .Bad { why: damage.message() } }
+    if l.answered.lookup(s.writer.clone()) is .Some(done) {
+        if s.seq <= done { return .Known { number: l.number_of(s.writer, s.seq) } }
+        if s.seq > done + 1 { return .Gap { want: done + 1 } }
+    }
+    l.answered.insert(s.writer.clone(), s.seq)
+    read_lists(mut r, n, mut s) catch { damage => return .Bad { why: damage.message() } }
+    if s.edits.is_empty() { return .Bad { why: "a step needs an edit" } }
+    let edits_json = raw_json(n.get("edits") ?? n)
+    let was = was_of(s.back)
+    let things: Vec<str> = [e.thing() for e in s.edits]
+    let placed: Vec<Placed> = if l.keep_apart { placed_by(s.edits) } else { [] }
+    let before: Vec<Vec<str>> = [lying_on(l.project, x.scene, x.clip) for x in placed]
+    let main: Vec<MainWas> = if l.keep_apart { main_was(l.project, s.edits) } else { [] }
+    let edits = std.mem.take(mut s.edits)
+    match try apply_step(mut l.project, move edits, was, s.mode) {
+        .Ok(applied) => {
+            let Applied { back, over } = move applied
+            if l.lies_on(placed, before) is .Some(met) {
+                take_back(mut l.project, move back)
+                let by = l.who("clip \"${met.other}\" in \"${met.scene}\"", s.base, s.writer)
+                .Refused { at: met.at, why: .Over { clip: met.clip.clone(), other: met.other.clone() }, by, now: "" }
+            } else if l.main_worse(main) is .Some(worse) {
+                take_back(mut l.project, move back)
+                let why: Refused = if worse.late { .MainLate { clip: worse.clip.clone() } } else { .MainGap { clip: worse.clip.clone() } }
+                .Refused { at: 0, why, by: l.other_since(s.base, s.writer), now: "" }
+            } else {
+                let overwrote: Vec<Overwrote> = [Overwrote { what: m.what.clone(), by: l.who(m.thing, s.base, s.writer) } for m in over]
+                l.last += 1
+                l.entries.push(Entry { number: l.last, writer: s.writer.clone(), seq: s.seq, text: step_text(s, edits_json, edits_text(back)), things })
+                .Accepted { number: l.last, overwrote }
+            }
+        }
+        .Err(refused) => {
+            let StepRefused { at, why, now } = move refused
+            let by: Option<str> = if at < things.len() { l.who(things[at], s.base, s.writer) } else { .None }
+            .Refused { at, why, by, now }
+        }
+    }
+}
+
+/// A clip that an edit put on a track or moved in time: the edit's number, and the clip.
+priv struct Placed { at: u64, scene: str, clip: str }
+
+/// A placed clip that lies on the clip `other` of its track.
+priv struct Lies { at: u64, scene: str, clip: str, other: str }
+
+/// The clips the edits place. A whole scene or track that comes in is taken as it is.
+priv fn placed_by(edits: Vec<Edit>) -> Vec<Placed> {
+    let out: Vec<Placed> = []
+    for i in 0..edits.len() {
+        if placed_of(edits[i], i) is .Some(found) { out.push(move found) }
+    }
+    out
+}
+
+priv fn placed_of(e: Edit, at: u64) -> Option<Placed> {
+    match e {
+        .In { scene, edit } => match edit {
+            .InsertClip { clip, .. } => .Some(Placed { at, scene: scene.clone(), clip: clip.view().id.clone() }),
+            .ReplaceClip { clip, .. } => .Some(Placed { at, scene: scene.clone(), clip: clip.view().id.clone() }),
+            .MoveClip { id, .. } => .Some(Placed { at, scene: scene.clone(), clip: id.clone() }),
+            .SetClip { id, change } => match change {
+                .Start(_) => .Some(Placed { at, scene: scene.clone(), clip: id.clone() }),
+                .Duration(_) => .Some(Placed { at, scene: scene.clone(), clip: id.clone() }),
+                _ => .None,
+            },
+            _ => .None,
+        },
+        _ => .None,
+    }
+}
+
+/// The ids of the clips on the track of the clip `id` that play while it plays. None when the clip is not there.
+priv fn lying_on(p: Project, scene: str, id: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let s = p.scene(scene) ?? return out
+    let place = s.find_clip(id) ?? return out
+    let t = s.track_at(place.track) ?? return out
+    let c = t.clips.get_view(place.index) ?? return out
+    let from = c.start
+    let to = c.end()
+    for d in t.clips {
+        if d.id != id && from < d.end() && d.start < to { out.push(d.id.clone()) }
+    }
+    out
+}
+
+/// The first placed clip that now lies on a clip it did not lie on before: `before[i]` is `lying_on` of
+/// `placed[i]` as it was.
+priv fn Log.lies_on(l: Log, placed: Vec<Placed>, before: Vec<Vec<str>>) -> Option<Lies> {
+    for i in 0..placed.len() {
+        let x = placed[i]
+        for other in lying_on(l.project, x.scene, x.clip) {
+            if !before[i].contains(other) { return .Some(Lies { at: x.at, scene: x.scene.clone(), clip: x.clip.clone(), other: other.clone() }) }
+        }
+    }
+    .None
+}
+
+/// How the main track of a scene stood before a step: where its first clip started, and the clips that
+/// had a gap right before them.
+priv struct MainWas { scene: str, lead: tempo.Time, after_gaps: Vec<str> }
+
+/// What a step made worse on a main track: `late` when it starts later, else a gap. `clip` is the clip
+/// after the empty stretch.
+priv struct Worse { late: bool, clip: str }
+
+/// The main tracks of the scenes the edits change, as they are now.
+priv fn main_was(p: Project, edits: Vec<Edit>) -> Vec<MainWas> {
+    let out: Vec<MainWas> = []
+    for e in edits {
+        match e {
+            .In { scene, .. } => {
+                if out.find_index({ m => m.scene == scene }).is_none() {
+                    if p.scene(scene) is .Some(s) {
+                        let lead = if first_index(s.tracks.main) is .Some(i) { s.tracks.main.clips[i].start } else { tempo.Time.ZERO }
+                        out.push(MainWas { scene: scene.clone(), lead, after_gaps: after_gaps(s.tracks.main) })
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The clip of the track that starts first. None for a track without clips.
+priv fn first_index(t: Track) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..t.clips.len() {
+        if found is .Some(j) {
+            if t.clips[i].start < t.clips[j].start { found = .Some(i) }
+        } else {
+            found = .Some(i)
+        }
+    }
+    found
+}
+
+/// The clips of the track that have a gap right before them: a clip of the track starts earlier, and
+/// none of them plays up to where this one starts.
+priv fn after_gaps(t: Track) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in t.clips {
+        let earlier = false
+        let joined = false
+        for d in t.clips {
+            if d.id != c.id && d.start < c.start {
+                earlier = true
+                if c.start <= d.end() { joined = true }
+            }
+        }
+        if earlier && !joined { out.push(c.id.clone()) }
+    }
+    out
+}
+
+/// A clip that stays where it is when the clips of its track close up: it is locked, or its place comes
+/// from another clip. The rules of the timeline leave a gap before it.
+priv fn stays_put(c: Clip) -> bool { c.locked || c.links.caption_of.is_some() || c.links.transition_of.is_some() }
+
+/// What the step left worse on a main track than `was` says it stood: see `keep_apart`.
+priv fn Log.main_worse(l: Log, was: Vec<MainWas>) -> Option<Worse> {
+    for m in was {
+        if l.project.scene(m.scene) is .Some(s) {
+            if s.tracks.main.locked { continue }
+            if first_index(s.tracks.main) is .Some(i) {
+                let lead = s.tracks.main.clips[i]
+                if lead.start > m.lead && !stays_put(lead) { return .Some(Worse { late: true, clip: lead.id.clone() }) }
+            }
+            if !l.project.settings.ripples_main { continue }
+            for id in after_gaps(s.tracks.main) {
+                if m.after_gaps.contains(id) { continue }
+                if s.clip(id) is .Some(c) {
+                    if !stays_put(c) { return .Some(Worse { late: false, clip: id.clone() }) }
+                }
+            }
+        }
+    }
+    .None
+}
+
+/// The writer of the newest kept step after `base`, other than `writer`.
+priv fn Log.other_since(l: Log, base: u64, writer: str) -> Option<str> {
+    let i = l.entries.len()
+    while i > 0 {
+        i -= 1
+        let e = l.entries[i]
+        if e.number <= base { return .None }
+        if e.writer != writer { return .Some(e.writer.clone()) }
+    }
+    .None
+}
+
+/// The writer of the newest kept step after `base` that changed `thing`, other than `writer`.
+priv fn Log.who(l: Log, thing: str, base: u64, writer: str) -> Option<str> {
+    let i = l.entries.len()
+    while i > 0 {
+        i -= 1
+        let e = l.entries[i]
+        if e.number <= base { return .None }
+        if e.writer != writer && e.things.contains(thing) { return .Some(e.writer.clone()) }
+    }
+    .None
+}
+
+priv fn Log.number_of(l: Log, writer: str, seq: u64) -> Option<u64> {
+    for e in l.entries { if e.seq == seq && e.writer == writer { return .Some(e.number) } }
+    .None
+}
+
+/// The kept steps after step `number`, oldest first: what a writer that saw `number` has to apply.
+/// When `number` is older than what is kept, the writer has to load the project again: see `first`.
+pub fn Log.since(l: Log, number: u64) -> Vec<Sent> {
+    let out: Vec<Sent> = []
+    for e in l.entries { if e.number > number { out.push(Sent { number: e.number, text: e.text.clone() }) } }
+    out
+}
+
+/// The number a writer has to have seen at least to follow with `since`.
+pub fn Log.first(l: Log) -> u64 { l.last - l.entries.len() }
+
+/// Lets go of the steps up to `number`: a save holds them. The log, and a journal that mirrors it, so
+/// shrink with every save, by number.
+pub fn Log.forget(mut l: Log, number: u64) {
+    let gone = l.entries.find_index({ e => e.number > number }) ?? l.entries.len()
+    l.entries.drop_front(gone)
+}

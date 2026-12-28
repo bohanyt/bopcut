@@ -27,7 +27,7 @@ priv fn way_of(s: project.Scene, id: str) -> Vec<picture.Place> {
     let p = poses_of(s, c)
     let out: Vec<picture.Place> = []
     let step = sec(0.1)
-    let at = clock.MediaTime.ZERO
+    let at = tempo.Time.ZERO
     while at < c.duration {
         out.push(shown_place(p, c, c.start.ticks.to_f64(), at.ticks.to_f64(), 0))
         at = at.add(step)
@@ -175,4 +175,19 @@ test "pasted where the followed clip is gone, a clip goes its way" {
     let empty = scene_of("graphic g:\nmain m:")
     let out = after(empty, paste(empty, steady(), mut fresh(), taken, sec(7.0))?)?
     same_ways(way_of(out, "n1"), way_of(s, "star"))
+}
+
+test "a clip goes on with the one it follows when that is trimmed from the left" {
+    let s = scene_of("graphic g: star 2-6\nmain m: z 0-1, a 1-7")
+    s.tracks.main.clips[1].animations = [moving("transform.positionX", [(0.0, 0.0), (4.0, 400.0)])]
+    let on = after(s, attach_at(s, "star", ["a"], sec(3.0))?)?
+    let trimmed = after(on, trim_start(on, steady(), mut fresh(), ["a"], sec(0.5))?)?
+    same_ways(way_of(trimmed, "star"), way_of(on, "star"))
+    // The first clip of the main track moves up to 0, so what follows it shows half a second earlier too.
+    let first = led { mut a => a.animations = [moving("transform.positionX", [(0.0, 0.0), (4.0, 400.0)])] }
+    let held = after(first, attach_at(first, "star", ["a"], sec(2.0))?)?
+    let now = way_of(after(held, trim_start(held, steady(), mut fresh(), ["a"], sec(0.5))?)?, "star")
+    let was = way_of(held, "star")
+    now.truncate(35)
+    same_ways(now, [was[i + 5] for i in 0..35])
 }

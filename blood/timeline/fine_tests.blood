@@ -134,16 +134,16 @@ test "only what was asked for is marked as a person's" {
 }
 
 test "the timeline keeps its length at any frame rate and speed" {
-    for fps in [clock.FrameRate.FPS_30, clock.FrameRate.FPS_29_97, clock.FrameRate.FPS_23_976, clock.FrameRate.FPS_25] {
+    for fps in [tempo.Rate.AT_30, tempo.Rate.AT_29_97, tempo.Rate.AT_23_976, tempo.Rate.AT_25] {
         let how = How { fps }
         let frame = how.frame().ticks
         for rate in [1.0f64, 0.7, 1.3] {
             let s = scene_of("main m: a 0-1, b 1-2, c 2-3")
             for i in 0u64..3 {
                 let c = s.tracks.main.clips[i].clone()
-                c.start = clock.MediaTime { ticks: 50 * frame * i.to_i64() }
-                c.duration = clock.MediaTime { ticks: 50 * frame }
-                c.trim_start = clock.MediaTime { ticks: 240084 }
+                c.start = tempo.Time { ticks: 50 * frame * i.to_i64() }
+                c.duration = tempo.Time { ticks: 50 * frame }
+                c.trim_start = tempo.Time { ticks: 240084 }
                 c.source_duration = .Some(sec(10.0))
                 c.retime = at_rate(rate)
                 c.trim_end = sec(10.0).sub(media_time(c, c.end()))
@@ -152,7 +152,7 @@ test "the timeline keeps its length at any frame rate and speed" {
             for kind in [cut_at_start(), .Slip, .Slide] {
                 for frames in [-9999i64, -37, 1, 9999] {
                     let out = after(s, fine_trim(project_of(s.clone()), "s", how, mut fresh(), "b", kind, frames, true)?.edits.clone())?
-                    let end = clock.MediaTime.ZERO
+                    let end = tempo.Time.ZERO
                     for c in out.tracks.main.clips {
                         assert c.start == end && c.start.ticks % frame == 0
                         assert (media_time(c, c.end()).add(c.trim_end).ticks - sec(10.0).ticks).abs() <= 2

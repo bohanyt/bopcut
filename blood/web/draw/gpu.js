@@ -1,9 +1,7 @@
-// Drawing with the graphics card (WebGPU). The toolkit draws the boxes and lines with its own
-// shaders; texts and pictures come out of an atlas (painter.js).
-//
-// The toolkit draws on "a canvas". It gets a stand-in, which hands it the texture we want it to
-// draw on: the screen, or a texture in between for shapes that lie over texts.
-import { renderer as toolkitRenderer } from "../toolkit/render.js";
+// Drawing with the graphics card (WebGPU). The boxes and lines are drawn with the toolkit's shader
+// (ui/render.js), on the screen or on a texture in between for shapes that lie over texts; texts
+// and pictures come out of an atlas (painter.js).
+import { gpuShapes } from "../ui/render.js";
 import { onlyShapes } from "./frame.js";
 import { createPainter } from "./painter.js";
 
@@ -15,22 +13,9 @@ export async function openGpu(canvases, onLost) {
 	const adapter = await navigator.gpu?.requestAdapter();
 	// WebGPU without a graphics card is slower than Canvas 2D, and less reliable.
 	if (!adapter || isSoftware(adapter)) return null;
-	const target = { texture: null };
-	let config = null;
-	const context = {
-		configure(asked) {
-			config = asked;
-		},
-		getCurrentTexture: () => target.texture,
-	};
-	const standIn = {
-		getContext: (kind) => (kind === "webgpu" ? context : null),
-		cloneNode() {
-			throw Error("WebGPU did not start");
-		},
-	};
-	const [, drawShapes, stop] = await toolkitRenderer(standIn, onLost);
-	const { device, format } = config;
+	const shapes = await gpuShapes(adapter, onLost);
+	const { device, config } = shapes;
+	const { format } = config;
 	const painter = await createPainter(device, format);
 	const contexts = canvases.map((canvas) => canvas.getContext("webgpu"));
 	if (contexts.includes(null)) throw Error("The canvas is in use");
@@ -69,15 +54,16 @@ export async function openGpu(canvases, onLost) {
 				const screen = contexts[i].getCurrentTexture();
 				const view = screen.createView();
 				levels.forEach((level, k) => {
-					target.texture = k ? textureLike(screen) : screen;
-					drawShapes(onlyShapes(frame, level.shapes), width, height, scale);
-					painter.paint(view, k ? target.texture : null, level.ours, scale);
+					const texture = k ? textureLike(screen) : screen;
+					const only = onlyShapes(frame, level.shapes);
+					shapes.draw(only, width, height, scale, texture);
+					painter.paint(view, k ? texture : null, level.ours, scale);
 				});
 			});
 			return painter.missing;
 		},
 		/** For the checks: what happens when the graphics card goes away. */
 		lose: () => device.destroy(),
-		stop,
+		stop: shapes.destroy,
 	};
 }

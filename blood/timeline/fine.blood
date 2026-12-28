@@ -91,7 +91,7 @@ pub fn fine_trim(p: project.Project, scene: str, how: How, mut ids: Ids, clip: s
         }
     }
     if done == 0 { return out }
-    let by = clock.MediaTime { ticks: done * how.frame().ticks }
+    let by = how.fps.grid().length(done)
     let still = How { ripple: .Off, ..how }
     for x in parts {
         match x.act {
@@ -155,24 +155,25 @@ priv fn bounds_of(p: project.Project, s: project.Scene, w: Work, how: How, x: Pa
     let i = x.piece
     let c = old_clip(s, w, i)
     let speed = Speed.of(c.retime)
-    let frame = how.frame().ticks
+    let grid = how.fps.grid()
+    let one = grid.frame()
     let length = c.duration
-    if x.act == .EndMoves { out.push(Bound { least: reach(-1, { n => length.add(frames(n, frame)).ticks >= frame }), most: FAR, why: .Length, clip: i }) }
-    if x.act == .StartMoves { out.push(Bound { least: -FAR, most: reach(1, { n => length.sub(frames(n, frame)).ticks >= frame }), why: .Length, clip: i }) }
+    if x.act == .EndMoves { out.push(Bound { least: reach(-1, { n => length.add(grid.length(n)) >= one }), most: FAR, why: .Length, clip: i }) }
+    if x.act == .StartMoves { out.push(Bound { least: -FAR, most: reach(1, { n => length.sub(grid.length(n)) >= one }), why: .Length, clip: i }) }
     if c.source_duration is .Some(all) && x.act != .Moves {
-        let first = speed.media_after(c.trim_start, clock.MediaTime.ZERO)
+        let first = speed.media_after(c.trim_start, tempo.Time.ZERO)
         let last = speed.media_after(first, length)
         let room = recorded_in(p, c, first, last, all)
         // A tick or two of rounding is no footage.
         let most = room.to.ticks + 2
-        if x.act != .EndMoves { out.push(Bound { least: reach(-1, { n => speed.media_after(first, frames(n, frame)).ticks >= room.from.ticks }), most: FAR, why: .Recording, clip: i }) }
+        if x.act != .EndMoves { out.push(Bound { least: reach(-1, { n => speed.media_after(first, grid.length(n)).ticks >= room.from.ticks }), most: FAR, why: .Recording, clip: i }) }
         if x.act != .StartMoves {
-            out.push(Bound { least: -FAR, most: reach(1, { n => new_end(speed, first, length, frames(n, frame), x.act == .EndMoves).ticks <= most }), why: .Recording, clip: i })
+            out.push(Bound { least: -FAR, most: reach(1, { n => new_end(speed, first, length, grid.length(n), x.act == .EndMoves).ticks <= most }), why: .Recording, clip: i })
             // A transition goes on with this clip after the cut.
             for t in s.clips_where({ t => t.links.transition_from == Option.Some(c.id.clone()) && t.content is .Video(_) | .Compound { .. } }) {
                 let .Some(part) = s.clip_at(t) else { continue }
                 let longer = length.add(part.end().sub(c.end()))
-                out.push(Bound { least: -FAR, most: reach(1, { n => new_end(speed, first, longer, frames(n, frame), x.act == .EndMoves).ticks <= all.ticks + 2 }), why: .Transition, clip: i })
+                out.push(Bound { least: -FAR, most: reach(1, { n => new_end(speed, first, longer, grid.length(n), x.act == .EndMoves).ticks <= all.ticks + 2 }), why: .Transition, clip: i })
             }
         }
     }
@@ -180,45 +181,43 @@ priv fn bounds_of(p: project.Project, s: project.Scene, w: Work, how: How, x: Pa
         for t in s.clips_where({ t => t.links.transition_of == Option.Some(c.id.clone()) }) {
             let .Some(part) = s.clip_at(t) else { continue }
             let over = part.end().sub(c.start)
-            if x.act == .StartMoves { out.push(Bound { least: -FAR, most: reach(1, { n => over <= length.sub(frames(n, frame)) }), why: .Transition, clip: i }) }
-            if x.act == .EndMoves { out.push(Bound { least: reach(-1, { n => over <= length.add(frames(n, frame)) }), most: FAR, why: .Transition, clip: i }) }
+            if x.act == .StartMoves { out.push(Bound { least: -FAR, most: reach(1, { n => over <= length.sub(grid.length(n)) }), why: .Transition, clip: i }) }
+            if x.act == .EndMoves { out.push(Bound { least: reach(-1, { n => over <= length.add(grid.length(n)) }), most: FAR, why: .Transition, clip: i }) }
         }
     }
     if !x.sound { return }
     for j in 0..w.pieces.len() {
         let q = w.pieces[j]
         if q.row != w.pieces[i].row || j == i || parts.any({ y => y.piece == j }) { continue }
-        if q.start >= c.end() && (x.act == .EndMoves || x.act == .Moves) { out.push(Bound { least: -FAR, most: reach(1, { n => c.end().add(frames(n, frame)) <= q.start }), why: .Clip, clip: j }) }
-        if end_of(q) <= c.start && (x.act == .StartMoves || x.act == .Moves) { out.push(Bound { least: reach(-1, { n => c.start.add(frames(n, frame)) >= end_of(q) }), most: FAR, why: .Clip, clip: j }) }
+        if q.start >= c.end() && (x.act == .EndMoves || x.act == .Moves) { out.push(Bound { least: -FAR, most: reach(1, { n => c.end().add(grid.length(n)) <= q.start }), why: .Clip, clip: j }) }
+        if end_of(q) <= c.start && (x.act == .StartMoves || x.act == .Moves) { out.push(Bound { least: reach(-1, { n => c.start.add(grid.length(n)) >= end_of(q) }), most: FAR, why: .Clip, clip: j }) }
     }
 }
 
-priv fn frames(n: i64, frame: i64) -> clock.MediaTime { clock.MediaTime { ticks: n * frame } }
-
 /// Where the media ends that a clip from `first` on plays, when its end moves by `by`, or the start of its media.
-priv fn new_end(speed: Speed, first: clock.MediaTime, length: clock.MediaTime, by: clock.MediaTime, end_moves: bool) -> clock.MediaTime {
+priv fn new_end(speed: Speed, first: tempo.Time, length: tempo.Time, by: tempo.Time, end_moves: bool) -> tempo.Time {
     if end_moves { speed.media_after(first, length.add(by)) } else { speed.media_after(speed.media_after(first, by), length) }
 }
 
 /// The media a clip can show around `first` to `last`: all of it, or for a piece of a multicam clip as long as
 /// the camera it shows was recording without a stop.
-priv fn recorded_in(p: project.Project, c: project.Clip, first: clock.MediaTime, last: clock.MediaTime, all: clock.MediaTime) -> Span {
-    let out = Span { from: clock.MediaTime.ZERO, to: all }
+priv fn recorded_in(p: project.Project, c: project.Clip, first: tempo.Time, last: tempo.Time, all: tempo.Time) -> Span {
+    let out = Span { from: tempo.Time.ZERO, to: all }
     let .Compound { scene, angle } = c.content else { return out }
     let .Some(inner) = p.scene(scene) else { return out }
     let camera = shown_angle(inner, angle)
     if camera.is_empty() { return out }
     if recorded_around(inner, camera, first) is .Some(x) { out.from = x.from }
-    if recorded_around(inner, camera, last.sub(clock.MediaTime.ONE_TICK)) is .Some(x) { out.to = x.to }
+    if recorded_around(inner, camera, last.sub(tempo.Time.TICK)) is .Some(x) { out.to = x.to }
     out
 }
 
 /// Shows what comes `by` later in the clip, at the same place.
-priv fn slip_by(s: project.Scene, mut w: Work, i: u64, by: clock.MediaTime) {
+priv fn slip_by(s: project.Scene, mut w: Work, i: u64, by: tempo.Time) {
     let was = piece_media_end(s, w, i)
-    let from = Speed.of(clip_of(s, w, i).retime).media_after(w.pieces[i].trim_start, by).max(clock.MediaTime.ZERO)
+    let from = Speed.of(clip_of(s, w, i).retime).media_after(w.pieces[i].trim_start, by).max(tempo.Time.ZERO)
     w.pieces[i].trim_start = from
     let left = if clip_of(s, w, i).source_duration is .Some(all) { all.sub(piece_media_end(s, w, i)) } else { w.pieces[i].trim_end.add(was).sub(piece_media_end(s, w, i)) }
-    w.pieces[i].trim_end = left.max(clock.MediaTime.ZERO)
+    w.pieces[i].trim_end = left.max(tempo.Time.ZERO)
     shift_footage_keys(s, mut w, i, by)
 }

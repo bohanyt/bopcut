@@ -14,7 +14,7 @@ pub struct Retime {
 
 pub struct SpeedPoint {
     /// From the start of the media, so a trim leaves it where it is.
-    pub time: clock.MediaTime
+    pub time: tempo.Time
     pub rate: f64
     /// The way to the next point: "smooth" when left out, "linear" or "hold".
     pub easing: Option<str> = .None
@@ -86,7 +86,7 @@ priv const SPEED_POINT_FIELDS: [str; 3] = ["time", "rate", "easing"]
 
 priv fn read_speed_point(mut r: Reader, n: std.json.DocNode) -> SpeedPoint fails { Damage } {
     need_fields(r, n, ["time", "rate"])?
-    let p = SpeedPoint { time: clock.MediaTime.ZERO, rate: 1.0 }
+    let p = SpeedPoint { time: tempo.Time.ZERO, rate: 1.0 }
     p.layout = read_fields(mut r, n, SPEED_POINT_FIELDS) { r, key, at =>
         match key {
             "time" => p.time = read_time(mut r, at)?,

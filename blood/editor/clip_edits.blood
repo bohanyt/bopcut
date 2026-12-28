@@ -10,7 +10,7 @@ fn Editor.settle(mut s: Editor, label: str, move edits: Result<Vec<project.Edit>
 }
 
 fn Editor.group(mut s: Editor) {
-    let edits = try timeline.group(s.p.scenes[s.here], mut s.ids, s.picked.items())
+    let edits = try timeline.group(s.work.project.scenes[s.here], mut s.ids, s.picked.items())
     s.settle("Group", move edits)
 }
 
@@ -21,13 +21,13 @@ fn Editor.ungroup(mut s: Editor) {
 
 /// Gives the sound of the selected videos a clip of its own when `out`, or puts it back.
 fn Editor.move_sound(mut s: Editor, out: bool) {
-    let how = timeline.How.of(s.p)
+    let how = timeline.How.of(s.work.project)
     let ids = s.picked.items()
     if out {
-        let edits = try timeline.take_out_sound(s.p.scenes[s.here], how, mut s.ids, ids)
+        let edits = try timeline.take_out_sound(s.work.project.scenes[s.here], how, mut s.ids, ids)
         s.settle("Detach sound", move edits)
     } else {
-        let edits = try timeline.put_sound_back(s.p.scenes[s.here], how, mut s.ids, ids)
+        let edits = try timeline.put_sound_back(s.work.project.scenes[s.here], how, mut s.ids, ids)
         s.settle("Put sound back", move edits)
     }
 }
@@ -36,7 +36,7 @@ fn Editor.move_sound(mut s: Editor, out: bool) {
 fn Editor.set_speed(mut s: Editor, clip: str, rate: f64) {
     let pitch: Option<bool> = if s.scene().clip(clip) is .Some(c) { if c.retime is .Some(r) { r.keeps_pitch } else { .None } } else { .None }
     let speed = project.Retime { rate, keeps_pitch: pitch }
-    let edits = try timeline.set_speed(s.p.scenes[s.here], timeline.How.of(s.p), mut s.ids, s.picked.items(), .Some(speed))
+    let edits = try timeline.set_speed(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, s.picked.items(), .Some(speed))
     s.settle("Speed ${rate_text(rate)}", move edits)
 }
 
@@ -65,12 +65,12 @@ priv fn Editor.wish(mut s: Editor, ticket: u64) -> Option<Wish> {
 /// The backwards file is there. The clip can be gone by then, or its scene not be the open one.
 fn Editor.play_reversed(mut s: Editor, ticket: u64, move media: Media) {
     let wish = s.wish(ticket) ?? return
-    let k = s.p.scene_index(wish.scene) ?? return
+    let k = s.work.project.scene_index(wish.scene) ?? return
     let id = media.id.clone()
     s.files.insert(media.id.clone(), move media)
     s.stale = true
     s.note = ""
-    let edits = timeline.reverse(s.p.scenes[k], timeline.How.of(s.p), mut s.ids, wish.clip, id) catch { why => { s.note = why.message(); return } }
+    let edits = timeline.reverse(s.work.project.scenes[k], timeline.How.of(s.work.project), mut s.ids, wish.clip, id) catch { why => { s.note = why.message(); return } }
     s.step(wish.scene, "Reverse", move edits) catch { why => s.note = why.message() }
 }
 
@@ -82,20 +82,20 @@ fn Editor.not_reversed(mut s: Editor, ticket: u64, why: str) {
 
 fn Editor.close_gap(mut s: Editor, track: str, at: i64) {
     let gap = s.gap_at(track, at) ?? return
-    let edits = try timeline.close_gaps(s.p.scenes[s.here], timeline.How.of(s.p), mut s.ids, [move gap])
+    let edits = try timeline.close_gaps(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, [move gap])
     s.settle("Close gap", move edits)
 }
 
 fn Editor.close_gaps(mut s: Editor, track: str) {
     let gaps = timeline.gaps(s.scene(), .Some(track.clone()))
-    let edits = try timeline.close_gaps(s.p.scenes[s.here], timeline.How.of(s.p), mut s.ids, gaps)
+    let edits = try timeline.close_gaps(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, gaps)
     s.settle("Close gaps", move edits)
 }
 
 /// Adds a track right above `track`, or as near as its kind goes. Without one it goes to the end of its side.
 fn Editor.add_track(mut s: Editor, track: str, kind: project.TrackKind) {
     let spot: timeline.Spot = if s.scene().track(track).is_some() { .Before { track: track.clone() } } else { .Last }
-    let edits = try timeline.add_track(s.p.scenes[s.here], mut s.ids, kind, spot)
+    let edits = try timeline.add_track(s.work.project.scenes[s.here], mut s.ids, kind, spot)
     s.settle("Add track", move edits)
 }
 
@@ -105,6 +105,6 @@ fn Editor.move_track(mut s: Editor, track: str, up: bool) {
 }
 
 fn Editor.remove_track(mut s: Editor, track: str) {
-    let edits = try timeline.remove_track(s.p.scenes[s.here], timeline.How.of(s.p), mut s.ids, track)
-    s.settle("Delete track", move edits)
+    let edits = try timeline.remove_track(s.work.project.scenes[s.here], timeline.How.of(s.work.project), mut s.ids, track)
+    s.settle("Remove track", move edits)
 }

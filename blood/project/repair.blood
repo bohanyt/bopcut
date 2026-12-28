@@ -56,6 +56,41 @@ pub fn repaired(move p: Project, fresh: Fresh) -> Repaired {
     Repaired { project, repairs: out }
 }
 
+/// Opens a file that no log has opened before, for the log or for a tool without one. A file that needs a
+/// repair is written out with it, and that text is opened. So the project is exactly what its text says: a
+/// writer that opens the text the log saves has the same project, at any time, without a repair of its own.
+/// The same file always gives the same project.
+///
+/// Written are the repairs that change the file, and what was worked out from other places of it: the length
+/// of a compound clip, which of two main scenes is it. Such a value would come out new after some steps, in
+/// one copy alone. What the field itself decides (`.Assumed` for settings left out, an odd note) stays in the
+/// words of the file, for every copy. For the same reason a text of a log is opened with `open`.
+pub fn open_first(text: str) -> Project fails { Damage } {
+    let p = open(text)?
+    let now = p.metadata.updated_at.clone()
+    let done = repaired(move p, Fresh { scene_id: "main-scene", track_id: "main-track", now })
+    if done.repairs.is_empty() { return done.project }
+    write_down_all(mut done.project)
+    open(save(done.project))?
+}
+
+priv fn write_down_all(mut p: Project) {
+    for s in mut p.scenes {
+        write_down(mut s.layout)
+        for t in mut s.tracks.overlay { for c in mut t.clips { write_down(mut c.layout) } }
+        for c in mut s.tracks.main.clips { write_down(mut c.layout) }
+        for t in mut s.tracks.audio { for c in mut t.clips { write_down(mut c.layout) } }
+    }
+}
+
+/// As `assume`, for a value that other places of the file decide.
+priv fn derive(mut layout: Layout, names: [str], key: str, was: str, usual: str) {
+    assume(mut layout, names, key, was, usual)
+    let name = index_of_name(names, key) ?? return
+    for x in mut layout.extras { if x.name == .Some(name) { x.derived = true } }
+    for f in mut layout.fills { if f.name == name { f.derived = true } }
+}
+
 /// Says that the field `key` now has a value the editor took by itself, which the writer writes as
 /// `usual` (nothing when empty). `save` goes on writing what the file has there: `was` when the field
 /// is in the file as the writer writes it, its own text when it is spelled another way, nothing when
@@ -125,7 +160,7 @@ priv fn repair_main_scene(mut p: Project, fresh: Fresh, mut out: Vec<Repair>) {
         for i in (main + 1)..p.scenes.len() {
             if !p.scenes[i].is_main { continue }
             p.scenes[i].is_main = false
-            assume(mut p.scenes[i].layout, SCENE_FIELDS, "isMain", "true", "false")
+            derive(mut p.scenes[i].layout, SCENE_FIELDS, "isMain", "true", "false")
             out.push(Repair { place: "scenes[$i].isMain", kind: .Assumed, was: "true", now: "false" })
         }
         return
@@ -266,12 +301,12 @@ priv fn report_assumed(layout: Layout, key: str, now: str, pair: Pair, mut out: 
 }
 
 /// How long the project is in the list of projects: its main scene, or its first scene when none says it is that.
-priv fn length_shown(p: Project) -> clock.MediaTime {
+priv fn length_shown(p: Project) -> tempo.Time {
     if p.main_scene() is .Some(main) { return main.duration() }
-    if p.scenes.get_view(0) is .Some(first) { first.duration() } else { clock.MediaTime.ZERO }
+    if p.scenes.get_view(0) is .Some(first) { first.duration() } else { tempo.Time.ZERO }
 }
 
-priv fn repair_metadata(mut p: Project, length: clock.MediaTime, mut out: Vec<Repair>) {
+priv fn repair_metadata(mut p: Project, length: tempo.Time, mut out: Vec<Repair>) {
     if p.metadata.mode is .Some(mode) && mode != "editing" && mode != "creating" && mode != "generating" {
         let was = quoted(mode)
         p.metadata.mode = .None
@@ -279,7 +314,7 @@ priv fn repair_metadata(mut p: Project, length: clock.MediaTime, mut out: Vec<Re
         out.push(Repair { place: "metadata.mode", kind: .Assumed, was })
     }
     if !left_out(p.metadata.layout, METADATA_FIELDS, "duration") { return }
-    if length == clock.MediaTime.ZERO { return }
+    if length == tempo.Time.ZERO { return }
     p.metadata.duration = length
     let now = "${length.ticks}"
     assume(mut p.metadata.layout, METADATA_FIELDS, "duration", "", now)
@@ -287,13 +322,13 @@ priv fn repair_metadata(mut p: Project, length: clock.MediaTime, mut out: Vec<Re
 }
 
 /// How long each compound scene is, by its id.
-priv fn compound_lengths(p: Project) -> Map<str, clock.MediaTime> {
-    let out: Map<str, clock.MediaTime> = Map.new()
+priv fn compound_lengths(p: Project) -> Map<str, tempo.Time> {
+    let out: Map<str, tempo.Time> = Map.new()
     for s in p.scenes { if s.is_compound() && out.get_view(s.id).is_none() { out.insert(s.id.clone(), s.duration()) } }
     out
 }
 
-priv fn repair_scene(mut s: Scene, at: str, lengths: Map<str, clock.MediaTime>, mut out: Vec<Repair>) {
+priv fn repair_scene(mut s: Scene, at: str, lengths: Map<str, tempo.Time>, mut out: Vec<Repair>) {
     for key in ["multicam", "template", "canvasSize"] {
         if odd_json(s.layout, SCENE_FIELDS, key) is .Some(was) {
             let unused = match key { "multicam" => s.angles.is_none(), "template" => s.template.is_none(), _ => s.canvas.is_none() }
@@ -307,7 +342,7 @@ priv fn repair_scene(mut s: Scene, at: str, lengths: Map<str, clock.MediaTime>, 
     repair_notes(mut s, at, mut out)
 }
 
-priv fn repair_clips(mut t: Track, at: str, lengths: Map<str, clock.MediaTime>, mut out: Vec<Repair>) {
+priv fn repair_clips(mut t: Track, at: str, lengths: Map<str, tempo.Time>, mut out: Vec<Repair>) {
     for i in 0..t.clips.len() { repair_clip(mut t.clips[i], "$at.elements[$i]", lengths, mut out) }
 }
 
@@ -323,7 +358,7 @@ priv fn usual_human_fields(c: Clip) -> Option<Vec<str>> {
     if out == fields && !out.is_empty() { .None } else { .Some(out) }
 }
 
-priv fn repair_clip(mut c: Clip, at: str, lengths: Map<str, clock.MediaTime>, mut out: Vec<Repair>) {
+priv fn repair_clip(mut c: Clip, at: str, lengths: Map<str, tempo.Time>, mut out: Vec<Repair>) {
     if usual_human_fields(c) is .Some(fields) {
         let was = if c.human_fields is .Some(old) { texts_text(old) } else { "" }
         let now = if fields.is_empty() { "" } else { texts_text(fields) }
@@ -333,21 +368,21 @@ priv fn repair_clip(mut c: Clip, at: str, lengths: Map<str, clock.MediaTime>, mu
     }
     let shown: Option<str> = match c.content { .Compound { scene, .. } => .Some(scene.clone()), _ => .None }
     let found = lengths.get_view(shown ?? return) ?? return
-    let length = clock.MediaTime { ticks: found.ticks }
+    let length = tempo.Time { ticks: found.ticks }
     // A compound clip plays a scene of the project: how long that is, is counted again each time.
     if c.source_duration != .Some(length) {
         let was = if c.source_duration is .Some(old) { "${old.ticks}" } else { "" }
         let now = "${length.ticks}"
         c.source_duration = .Some(length)
-        assume(mut c.layout, CLIP_FIELDS, "sourceDuration", was, now)
+        derive(mut c.layout, CLIP_FIELDS, "sourceDuration", was, now)
         out.push(Repair { place: "$at.sourceDuration", kind: .Assumed, was, now })
     }
-    let rest = clock.MediaTime { ticks: std.num.max(0, length.ticks - c.trim_start.ticks - c.duration.ticks) }
+    let rest = tempo.Time { ticks: std.num.max(0, length.ticks - c.trim_start.ticks - c.duration.ticks) }
     if c.trim_end != rest {
         let was = "${c.trim_end.ticks}"
         let now = "${rest.ticks}"
         c.trim_end = rest
-        assume(mut c.layout, CLIP_FIELDS, "trimEnd", was, now)
+        derive(mut c.layout, CLIP_FIELDS, "trimEnd", was, now)
         out.push(Repair { place: "$at.trimEnd", kind: .Assumed, was, now })
     }
 }
@@ -549,12 +584,12 @@ priv fn follow_fix(s: Scene, spot: Follower) -> Option<FollowFix> {
     }
     if leaders.len() > 1 { return .None }
     let leader = s.clip_at(leaders[0])?
-    let shift = leader.start.ticks - c.start.ticks + std.f64.round(f.delay * clock.TICKS_PER_SECOND.to_f64()).to_i64()
+    let shift = leader.start.ticks - c.start.ticks + tempo.Time.seconds(f.delay).ticks
     if leader.animations.find_index({ a => a.path == f.path }) is .Some(theirs_at) {
         let .One(theirs) = leader.animations[theirs_at].channels else { return .None }
         for k in theirs.keys {
             let key = copy_key(k)?
-            key.time = clock.MediaTime { ticks: k.time.ticks + shift }
+            key.time = tempo.Time.of(k.time.ticks + shift)
             if key.segment.is_none() { key.segment = .Some("linear") }
             if key.tangent.is_none() { key.tangent = .Some("flat") }
             if f.amount != 1.0 || f.offset != 0.0 {
@@ -570,7 +605,7 @@ priv fn follow_fix(s: Scene, spot: Follower) -> Option<FollowFix> {
     if fix.keys.is_empty() {
         // The clip it follows has no keys there: one key holds that clip's value.
         let still = (leader.params.number(f.path) ?? usual_value(f.path)?) * f.amount + f.offset
-        fix.keys.push(Keyframe { id: "still", time: clock.MediaTime.ZERO, value: .Number(still), segment: .Some("linear"), tangent: .Some("flat") })
+        fix.keys.push(Keyframe { id: "still", time: tempo.Time.ZERO, value: .Number(still), segment: .Some("linear"), tangent: .Some("flat") })
     }
     if same_keys(own.keys, fix.keys) && own.rule == fix.rule && own.extrapolation == fix.extrapolation { return .None }
     .Some(fix)

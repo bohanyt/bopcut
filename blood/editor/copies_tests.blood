@@ -71,12 +71,12 @@ test "a copy of a compound clip has a scene of its own, and none goes into itsel
     p.press(clip(0, 2))
     p.letter('c', CTRL)
     p.letter('v', CTRL)
-    let scenes = p.app.p.scenes.len()
+    let scenes = p.app.work.project.scenes.len()
     assert p.app.clips == 4 && scenes > 3
     let id = p.picked()
-    assert p.app.scene().clip(id) is .Some(c) && c.content is .Compound { scene, .. } && scene != "inner" && p.app.p.scene(scene).is_some()
+    assert p.app.scene().clip(id) is .Some(c) && c.content is .Compound { scene, .. } && scene != "inner" && p.app.work.project.scene(scene).is_some()
     p.press(tool("undo"))
-    assert p.app.p.scenes.len() == 3
+    assert p.app.work.project.scenes.len() == 3
     p.app.enter("c2")
     p.letter('v', CTRL)
     assert p.app.clips == 3 && p.app.note == "A compound clip can't be inside itself."

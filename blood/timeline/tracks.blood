@@ -35,7 +35,7 @@ pub fn move_track(s: project.Scene, track: str, to: Spot) -> Vec<project.Edit> f
     let before: Option<str> = .None
     if index < w.order.len() { if w.rows[w.order[index]].layer == w.rows[row].layer { before = .Some(w.rows[w.order[index]].id.clone()) } }
     let e = emit_for(s)
-    emit_track_move(mut e, track, before)
+    emit_track_move(mut e, track, w.rows[row].kind, before)
     e.edits
 }
 
@@ -47,14 +47,16 @@ pub fn rename_track(s: project.Scene, track: str, name: str) -> Vec<project.Edit
     set_track(s, track, .Name(new))
 }
 
+/// Only a track of videos or sounds can be heard; on another one this changes nothing.
 pub fn set_track_muted(s: project.Scene, track: str, muted: bool) -> Vec<project.Edit> fails { Refusal } {
     let t = s.track(track) ?? fail .NoTrack { id: track.clone() }
-    if t.muted == muted { [] } else { set_track(s, track, .Muted(muted)) }
+    if t.muted == muted || !(t.kind == .Video || t.kind == .Audio) { [] } else { set_track(s, track, .Muted(muted)) }
 }
 
+/// A track of sounds isn't seen: this changes nothing on it.
 pub fn set_track_hidden(s: project.Scene, track: str, hidden: bool) -> Vec<project.Edit> fails { Refusal } {
     let t = s.track(track) ?? fail .NoTrack { id: track.clone() }
-    if t.hidden == hidden { [] } else { set_track(s, track, .Hidden(hidden)) }
+    if t.hidden == hidden || t.kind == .Audio { [] } else { set_track(s, track, .Hidden(hidden)) }
 }
 
 pub fn set_track_locked(s: project.Scene, track: str, locked: bool) -> Vec<project.Edit> fails { Refusal } {

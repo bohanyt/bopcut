@@ -4,6 +4,6 @@ Package {
     name: "reel"
     entry: "reel.core.root"
     caps: []
-    deps: [Dep { name: "clock" }, Dep { name: "project" }, Dep { name: "picture" }]
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "picture" }]
     ffi: Ffi { symbols: ["core_root", "open_core", "close_core", "media_core", "frame_core", "sounds_core"] }
 }

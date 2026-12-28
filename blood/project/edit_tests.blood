@@ -1,4 +1,4 @@
-/// Each edit, what undoes it, and what is refused.
+/// Each edit, what undoes it, its JSON, and what is refused.
 namespace project
 
 priv fn in_main(move edit: SceneEdit) -> Edit { .In { scene: "s-main", edit } }
@@ -8,17 +8,29 @@ priv fn track_with(clip: str) -> Box<Track> {
     Box.new(Track { id: "new", kind: .Video, clips: [Clip { id: clip.clone(), content: .Image("m") }] })
 }
 priv fn empty_scene() -> Box<Scene> { Box.new(Scene { id: "new", tracks: Tracks { main: Track { id: "t", kind: .Video } } }) }
+priv fn ticks(n: i64) -> tempo.Time { tempo.Time { ticks: n } }
+priv fn key_named(id: str) -> Keyframe { Keyframe { id: id.clone(), time: ticks(9), value: .Number(0.25) } }
 
-/// Applies each edit, checks that it did something, that its reverse gives the file of before, and that
-/// the reverse of that does the edit again.
+/// The JSON of the edit that `text` reads as. An edit and what was read from its JSON write the same.
+priv fn read_again(text: str) -> str {
+    let done = try Edit.parse(text)
+    match move done { .Ok(edit) => edit.json(), .Err(bad) => bad.why.clone() }
+}
+
+/// Applies each edit, checks that it did something, that its reverse gives the file of before, that the
+/// reverse of that does the edit again, and that each of them goes through JSON unchanged.
 priv fn check_edits(move edits: Vec<Edit>) needs { std.test.Asserts } fails { Damage, Refused } {
     let before = samples.compact(samples.EVERYTHING)
     let p = open(before)?
     for edit in move edits {
+        let text = edit.json()
+        assert read_again(text) == text
         let start = p.revision
         let back = p.apply(move edit)?
         let after = save(p)
         assert after != before && p.revision == start + 1
+        let back_text = back.json()
+        assert read_again(back_text) == back_text
         let forth = p.apply(move back)?
         assert save(p) == before && p.revision == start + 2
         let again = p.apply(move forth)?
@@ -38,36 +50,88 @@ priv fn refusal(move edit: Edit) -> Option<Refused> needs { std.test.Asserts } f
     done.err()
 }
 
-test "insert a clip" { check_edit(in_main(.InsertClip { at: ClipPlace { track: .Overlay(1), index: 1 }, clip: clip_named("new") }))? }
-test "remove a clip" { check_edit(in_main(.RemoveClip { id: "c-video" }))? }
+priv fn track_ids(p: Project, scene: str) -> str {
+    let out = ""
+    let s = p.scene(scene) ?? return out
+    for place in s.track_places() {
+        if s.track_at(place) is .Some(t) {
+            out.push(t.id)
+            out.push(" ")
+        }
+    }
+    out
+}
+
+priv fn clip_ids(p: Project, scene: str, track: str) -> str {
+    let out = ""
+    let s = p.scene(scene) ?? return out
+    let t = s.track(track) ?? return out
+    for c in t.clips {
+        out.push(c.id)
+        out.push(" ")
+    }
+    out
+}
+
+test "insert a clip" { check_edit(in_main(.InsertClip { track: "t-graphic", clip: clip_named("new"), hint: .Some(1), home: .None }))? }
+test "remove a clip" { check_edit(Edit.remove_clip("s-main", "c-video"))? }
+test "remove a clip with the track it leaves empty" { check_edit(in_main(.RemoveClip { id: "c-effect", and_track: true }))? }
 test "replace a clip" { check_edit(in_main(.ReplaceClip { id: "c-video", clip: clip_named("new") }))? }
-test "move a clip to another track" { check_edit(in_main(.MoveClip { id: "c-video", to: ClipPlace { track: .Audio(0), index: 3 } }))? }
-test "move a clip along its track" { check_edit(in_main(.MoveClip { id: "c-video", to: ClipPlace { track: .Main, index: 2 } }))? }
-test "insert a track" { check_edit(in_main(.InsertTrack { at: .Audio(1), track: Box.new(Track { id: "new", kind: .Audio }) }))? }
+test "move a clip to another track" { check_edit(Edit.move_clip("s-main", "c-video", "t-audio", .Some(3)))? }
+test "move a clip along its track" { check_edit(Edit.move_clip("s-main", "c-video", "t-main", .Some(2)))? }
+test "insert a track" {
+    check_edit(in_main(.InsertTrack { track: Box.new(Track { id: "new", kind: .Audio }), to: TrackSpot { layer: .Audio, before: .Some("t-audio") } }))?
+}
 test "remove a track" { check_edit(in_main(.RemoveTrack { id: "t-graphic" }))? }
 test "replace a track" { check_edit(in_main(.ReplaceTrack { id: "t-main", track: track_with("c-video") }))? }
-test "move a track" { check_edit(in_main(.MoveTrack { id: "t-text", to: .Overlay(3) }))? }
-test "insert a note" { check_edit(in_main(.InsertNote { index: 0, note: Box.new(Note { time: clock.MediaTime { ticks: 5 }, text: .Some("here") }) }))? }
-test "remove a note" { check_edit(in_main(.RemoveNote { index: 1 }))? }
-test "replace a note" { check_edit(in_main(.ReplaceNote { index: 1, note: Box.new(Note { time: clock.MediaTime.ZERO }) }))? }
+test "move a track" { check_edit(in_main(.MoveTrack { id: "t-text", to: TrackSpot { layer: .Overlay } }))? }
+test "move a track to the other layer" { check_edit(in_main(.MoveTrack { id: "t-text", to: TrackSpot { layer: .Audio, before: .Some("t-audio") } }))? }
+test "insert a note" {
+    check_edit(in_main(.InsertNote { note: Box.new(Note { time: ticks(5), id: .Some("n9"), text: .Some("here") }), before: .Some("n1") }))?
+}
+test "remove a note" { check_edit(in_main(.RemoveNote { id: "n1" }))? }
+test "remove a note without an id" { check_edit(in_main(.RemoveNote { id: "~0" }))? }
+test "replace a note" { check_edit(in_main(.ReplaceNote { id: "n1", note: Box.new(Note { time: tempo.Time.ZERO }) }))? }
 test "remove a scene" { check_edit(.RemoveScene { id: "s-cam" })? }
+test "remove the scene with a note without an id" { check_edit(.RemoveScene { id: "s-main" })? }
 test "change the settings" {
-    check_edit(.SetSettings { settings: Box.new(Settings { fps: clock.FrameRate.FPS_60, canvas: Size { width: 10.0, height: 10.0 } }) })?
+    check_edit(.SetSettings { settings: Box.new(Settings { fps: tempo.Rate.AT_60, canvas: Size { width: 10.0, height: 10.0 } }) })?
 }
 test "insert and replace a scene" {
-    check_edit(.InsertScene { index: 4, scene: empty_scene() })?
+    check_edit(.InsertScene { scene: empty_scene(), before: .Some("s-mix") })?
     check_edit(.ReplaceScene { id: "s-mix", scene: empty_scene() })?
 }
 
 test "change each field of a clip" {
     let changes: Vec<ClipChange> = [
-        .Name("x"), .Start(clock.MediaTime { ticks: 7 }), .Duration(clock.MediaTime { ticks: 7 }), .TrimStart(clock.MediaTime { ticks: 7 })
-        .TrimEnd(clock.MediaTime { ticks: 7 }), .SourceDuration(.None), .Hidden(true), .Locked(true), .SourceAudio(true), .Group(.None)
-        .AgentId(.Some("a")), .HumanFields(.Some(["name"])), .Links(Links { caption_of: .Some("c-image") }), .Retime(.None)
-        .Content(.Image("other")), .Effects([]), .Masks([]), .Param(ParamChange { key: "opacity", value: .None })
+        .Name("x"), .Start(ticks(7)), .Duration(ticks(7)), .TrimStart(ticks(7))
+        .TrimEnd(ticks(7)), .SourceDuration(.None), .Hidden(true), .Locked(true), .SourceAudio(true), .Group(.None)
+        .AgentId(.Some("a")), .HumanFields(.Some(["name"])), .CaptionOf(.Some("c-image")), .TransitionOf(.Some("c-image"))
+        .TransitionFrom(.Some("c-image")), .Attached(.Some(Attachment { to: ["c-image"] })), .Retime(.None), .Retime(.Some(Retime { rate: 2.0 }))
+        .Content(.Image("other")), .Content(.Sticker { sticker: "s", width: .Some(2.0), height: .None }), .Content(.Compound { scene: "s-mix", angle: .Some("t") })
+        .Content(.Sound("m")), .Content(.LibrarySound("u")), .Content(.Text(.None)), .Content(.Graphic("g")), .Content(.Effect("e"))
+        .Param(ParamChange { key: "opacity", value: .None })
         .Param(ParamChange { key: "new", value: .Some(.Text("x")) }), .Param(ParamChange { key: "volume", value: .Some(.Number(1.0)) })
+        .Param(ParamChange { key: "new", value: .Some(.Json("null")), at: .Some(0) })
         .Animation(AnimationChange { path: "color", channels: .None }), .Animation(AnimationChange { path: "opacity", channels: .Some(.One(Channel {})) })
         .Animation(AnimationChange { path: "new", channels: .Some(.One(Channel {})) }),
+    ]
+    let edits: Vec<Edit> = []
+    for change in move changes { edits.push(Edit.set_clip("s-main", "c-video", move change)) }
+    check_edits(move edits)?
+}
+
+test "change one effect, mask or keyframe of a clip" {
+    let changes: Vec<ClipChange> = [
+        .Effect(.Insert { item: Effect { id: "e9", kind: "blur" }, before: .Some("e2") }), .Effect(.Remove { id: "e1" })
+        .Effect(.Replace { id: "e2", item: Effect { id: "e3", kind: "glow" } })
+        .Mask(.Insert { item: Mask { id: "k9", kind: "ellipse" }, before: .None }), .Mask(.Remove { id: "k1" })
+        .Mask(.Replace { id: "k2", item: Mask { id: "k2", kind: "ellipse" } })
+        .Key { path: "opacity", part: .None, edit: .Insert { item: key_named("k-new"), before: .Some("k-b") } }
+        .Key { path: "opacity", part: .None, edit: .Remove { id: "k-a" } }
+        .Key { path: "opacity", part: .None, edit: .Replace { id: "k-b", item: key_named("k-b") } }
+        .Key { path: "color", part: .Some("r"), edit: .Remove { id: "k-r" } }
+        .Key { path: "color", part: .Some("g"), edit: .Insert { item: key_named("k-g"), before: .None } },
     ]
     let edits: Vec<Edit> = []
     for change in move changes { edits.push(Edit.set_clip("s-main", "c-video", move change)) }
@@ -87,24 +151,79 @@ test "change each field of a track and a scene" {
 }
 
 test "what can't be done is refused and changes nothing" {
-    let far = ClipPlace { track: .Main, index: 99 }
-    let no_track = ClipPlace { track: .Overlay(9), index: 0 }
     assert refusal(.RemoveScene { id: "x" })? == .Some(.NoScene("x"))
-    assert refusal(.In { scene: "x", edit: .RemoveNote { index: 0 } })? == .Some(.NoScene("x"))
-    assert refusal(in_main(.RemoveClip { id: "x" }))? == .Some(.NoClip("x"))
-    assert refusal(in_main(.InsertClip { at: far, clip: clip_named("new") }))? == .Some(.NoPlace)
-    assert refusal(in_main(.InsertClip { at: no_track, clip: clip_named("new") }))? == .Some(.NoPlace)
-    assert refusal(in_main(.InsertClip { at: ClipPlace { track: .Main, index: 0 }, clip: clip_named("c-sound") }))? == .Some(.IdTaken("c-sound"))
+    assert refusal(.In { scene: "x", edit: .RemoveNote { id: "n1" } })? == .Some(.NoScene("x"))
+    assert refusal(Edit.remove_clip("s-main", "x"))? == .Some(.NoClip("x"))
+    assert refusal(Edit.insert_clip("s-main", "x", Clip { id: "new", content: .Image("m") }, .None))? == .Some(.NoTrack("x"))
+    assert refusal(Edit.insert_clip("s-main", "t-main", Clip { id: "c-sound", content: .Image("m") }, .None))? == .Some(.IdTaken("c-sound"))
     assert refusal(in_main(.ReplaceClip { id: "c-video", clip: clip_named("c-sound") }))? == .Some(.IdTaken("c-sound"))
-    assert refusal(in_main(.MoveClip { id: "c-video", to: ClipPlace { track: .Main, index: 3 } }))? == .Some(.NoPlace)
+    assert refusal(Edit.move_clip("s-main", "c-video", "x", .None))? == .Some(.NoTrack("x"))
     assert refusal(in_main(.RemoveTrack { id: "t-main" }))? == .Some(.MainStays)
-    assert refusal(in_main(.MoveTrack { id: "t-text", to: .Main }))? == .Some(.MainStays)
-    assert refusal(in_main(.MoveTrack { id: "t-text", to: .Overlay(4) }))? == .Some(.NoPlace)
-    assert refusal(in_main(.InsertTrack { at: .Overlay(0), track: Box.new(Track { id: "t-main", kind: .Video }) }))? == .Some(.IdTaken("t-main"))
-    assert refusal(in_main(.InsertTrack { at: .Overlay(0), track: track_with("c-video") }))? == .Some(.IdTaken("c-video"))
+    assert refusal(in_main(.MoveTrack { id: "t-main", to: TrackSpot { layer: .Audio } }))? == .Some(.MainStays)
+    assert refusal(in_main(.InsertTrack { track: Box.new(Track { id: "t-main", kind: .Video }), to: TrackSpot { layer: .Overlay } }))? == .Some(.IdTaken("t-main"))
+    assert refusal(in_main(.InsertTrack { track: track_with("c-video"), to: TrackSpot { layer: .Overlay } }))? == .Some(.IdTaken("c-video"))
     assert refusal(in_main(.SetTrack { id: "x", change: .Muted(true) }))? == .Some(.NoTrack("x"))
-    assert refusal(in_main(.RemoveNote { index: 2 }))? == .Some(.NoNote(2))
+    assert refusal(in_main(.RemoveNote { id: "n2" }))? == .Some(.NoNote("n2"))
+    assert refusal(in_main(.InsertNote { note: Box.new(Note { time: ticks(1) }), before: .None }))? == .Some(.NoId)
+    assert refusal(in_main(.InsertNote { note: Box.new(Note { time: ticks(1), id: .Some("n1") }), before: .None }))? == .Some(.IdTaken("n1"))
+    assert refusal(Edit.set_clip("s-main", "c-video", .Effect(.Remove { id: "x" })))? == .Some(.NoItem("x"))
+    assert refusal(Edit.set_clip("s-main", "c-video", .Effect(.Insert { item: Effect { id: "e1", kind: "blur" }, before: .None })))? == .Some(.IdTaken("e1"))
+    assert refusal(Edit.set_clip("s-main", "c-video", .Key { path: "x", part: .None, edit: .Remove { id: "k-a" } }))? == .Some(.NoItem("x"))
+    assert refusal(Edit.set_clip("s-main", "c-video", .Key { path: "color", part: .None, edit: .Remove { id: "k-r" } }))? == .Some(.NoItem("color"))
+    assert refusal(Edit.set_clip("s-main", "c-video", .Key { path: "from.later", part: .None, edit: .Remove { id: "k" } }))? == .Some(.NoItem("from.later"))
     assert Refused.NoClip("x").message() == "there is no clip \"x\""
+}
+
+test "a place that is gone is no reason to refuse: the thing goes to the end" {
+    let p = open(samples.EVERYTHING)?
+    let _ = p.apply(Edit.insert_clip("s-main", "t-main", Clip { id: "far", content: .Image("m") }, .Some(99)))?
+    assert clip_ids(p, "s-main", "t-main") == "c-video c-image c-compound far "
+    let _ = p.apply(in_main(.InsertTrack { track: Box.new(Track { id: "late", kind: .Video }), to: TrackSpot { layer: .Overlay, before: .Some("gone") } }))?
+    assert track_ids(p, "s-main") == "t-text t-graphic t-effect t-new late t-main t-audio "
+    let _ = p.apply(in_main(.MoveTrack { id: "late", to: TrackSpot { layer: .Overlay, before: .Some("t-graphic") } }))?
+    assert track_ids(p, "s-main") == "t-text late t-graphic t-effect t-new t-main t-audio "
+    let _ = p.apply(in_main(.InsertNote { note: Box.new(Note { time: ticks(1), id: .Some("n2") }), before: .Some("gone") }))?
+    assert p.scenes[0].notes[2].key == "n2"
+}
+
+test "a removed clip comes back with its track when that was removed too" {
+    let p = open(samples.compact(samples.EVERYTHING))?
+    let before = save(p)
+    let clip_back = p.apply(Edit.remove_clip("s-main", "c-effect"))?
+    let track_back = p.apply(in_main(.RemoveTrack { id: "t-effect" }))?
+    assert track_ids(p, "s-main") == "t-text t-graphic t-new t-main t-audio "
+    // The clip first: its track is gone, and comes back where it was.
+    let again = p.apply(move clip_back)?
+    assert save(p) == before
+    // Taking that back takes the track too, as it was made for the clip.
+    let _ = p.apply(move again)?
+    assert track_ids(p, "s-main") == "t-text t-graphic t-new t-main t-audio "
+    let _ = move track_back
+}
+
+test "what a file can't hold is refused before it is in the project" {
+    // The largest whole number a file's number says exactly, and one more.
+    let most: i64 = 9_007_199_254_740_991
+    let fits = open(samples.EVERYTHING)?
+    let _ = fits.apply(Edit.set_clip("s-main", "c-video", .Start(ticks(most))))?
+    let text = save(fits)
+    assert save(open(text)?) == text
+    let far = refusal(Edit.set_clip("s-main", "c-video", .Start(ticks(most + 1))))?
+    assert far is .Some(.Unwritable(_))
+    let wrapped = refusal(Edit.insert_clip("s-main", "t-main", Clip { id: "new", content: .Image("m"), start: ticks(std.i64.MIN + 5) }, .None))?
+    assert wrapped is .Some(.Unwritable(_))
+    // A setting that is no JSON.
+    let oops = refusal(Edit.set_param("s-main", "c-video", "opacity", .Some(.Json("oops"))))?
+    assert oops is .Some(.Unwritable(_))
+    let channel = refusal(Edit.set_clip("s-main", "c-video", .Animation(AnimationChange { path: "opacity", channels: .Some(.Json("{")) })))?
+    assert channel is .Some(.Unwritable(_))
+    // A scene with one clip id twice.
+    let twice = Scene { id: "new", tracks: Tracks {
+        main: Track { id: "t", kind: .Video, clips: [Clip { id: "a", content: .Image("m") }] }
+        audio: [Track { id: "u", kind: .Audio, clips: [Clip { id: "a", content: .Sound("m") }] }]
+    } }
+    let scene = refusal(.InsertScene { scene: Box.new(move twice), before: .None })?
+    assert scene is .Some(.Unwritable(_))
 }
 
 test "a view can tell what changed" {
@@ -115,13 +234,19 @@ test "a view can tell what changed" {
     assert p.revision == 2 && s.changed == 2 && p.scenes[1].changed == 0
     assert s.tracks.main.changed == 1 && s.tracks.audio[0].changed == 2 && s.tracks.overlay[0].changed == 0
     assert s.tracks.main.clips[1].changed == 1 && s.tracks.main.clips[0].changed == 0
-    let _ = p.apply(in_main(.RemoveClip { id: "c-video" }))?
+    let _ = p.apply(Edit.remove_clip("s-main", "c-video"))?
     assert p.scenes[0].tracks.main.changed == 3 && p.scenes[0].tracks.main.clips[0].changed == 1
 }
 
 test "a list of edits is applied as a whole or not at all" {
     let p = open(samples.EVERYTHING)?
     let before = save(p)
-    let refused = try p.apply_all([in_main(.RemoveClip { id: "c-video" }), in_main(.RemoveTrack { id: "t-text" }), in_main(.RemoveClip { id: "x" })])
+    let refused = try p.apply_all([Edit.remove_clip("s-main", "c-video"), in_main(.RemoveTrack { id: "t-text" }), Edit.remove_clip("s-main", "x")])
     assert refused.err() == .Some(.NoClip("x")) && save(p) == before
+}
+
+test "an edit this version doesn't know is refused by its name" {
+    assert read_again(r#"{"do":"fold","scene":"s-main"}"#) == "\"fold\" is not an edit this version knows"
+    assert read_again(r#"{"do":"setClip","scene":"s","id":"c","set":"smell","to":1}"#) == "\"smell\" is not a field of a clip this version knows"
+    assert read_again(r#"{"do":"removeClip","scene":"s","id":"c","later":[1,2]}"#) == r#"{"do":"removeClip","scene":"s","id":"c"}"#
 }

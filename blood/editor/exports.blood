@@ -91,22 +91,6 @@ pub fn report(handle: u64, mut out: [f64]) -> u32 {
     1
 }
 
-/// Copies the fonts of the theme out as pairs of a face and a size, and answers how many numbers
-/// that are. The page measures the letters of these.
-@export("fonts_surface")
-pub fn fonts(handle: u64, mut out: [f32]) -> u32 {
-    let p = std.hot.box_take<Page>(handle)
-    let list = p.app.theme.fonts()
-    std.hot.box_put<Page>(handle, move p)
-    if out.len() >= list.len() * 2 {
-        for i in 0..list.len() {
-            out[i * 2] = list[i].0.to_f32()
-            out[i * 2 + 1] = list[i].1
-        }
-    }
-    (list.len() * 2).to_u32()
-}
-
 /// Copies `Editor.plays` out as JSON, and answers how many bytes that is. Nothing is copied when `out` is
 /// too small.
 @export("plays_surface")
@@ -126,12 +110,22 @@ pub fn wishes(handle: u64, mut out: [u8]) -> u32 {
     copy(list, mut out)
 }
 
+/// Copies what the page lays out itself out as JSON, like `plays`: `editor.Laid`. Nothing when the
+/// toolkit lays everything out.
+@export("chrome_surface")
+pub fn chrome(handle: u64, mut out: [u8]) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    let text = p.app.laid.clone()
+    std.hot.box_put<Page>(handle, move p)
+    copy(text, mut out)
+}
+
 /// The text of the project's file, in two calls: the first, with an empty `out`, makes it and answers
 /// how many bytes it has, and the second copies it out.
 @export("project_surface")
 pub fn project_text(handle: u64, mut out: [u8]) -> u32 {
     let p = std.hot.box_take<Page>(handle)
-    if out.is_empty() { p.text = project.save(p.app.p) }
+    if out.is_empty() { p.text = project.save(p.app.work.project) }
     let size = copy(p.text, mut out)
     if !out.is_empty() { p.text = "" }
     std.hot.box_put<Page>(handle, move p)
@@ -184,10 +178,10 @@ pub fn root(keep: u32) -> u32 {
         let _ = plays(h, mut no_plays)
         let no_wishes: Vec<u8> = []
         let _ = wishes(h, mut no_wishes)
+        let no_chrome: Vec<u8> = []
+        let _ = chrome(h, mut no_chrome)
         let no_project: Vec<u8> = []
         let _ = project_text(h, mut no_project)
-        let no_fonts: Vec<f32> = []
-        let _ = fonts(h, mut no_fonts)
         close(h)
     }
     keep

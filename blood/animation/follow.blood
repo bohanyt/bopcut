@@ -1,0 +1,233 @@
+/// A setting that goes as one of another clip does. Its keyframes are those of the other clip, on its own time and
+/// scaled: they are made here again whenever a step changes what they come from.
+namespace animation
+
+/// Links settings of clips to a setting of another clip.
+priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = free_clips(ask, s)?
+    if !feature.has(ask, "to") { fail stop("Send \"to\" with the id of the clip to follow, as {\"clip\":\"b2\",\"set\":\"x\",\"to\":\"b1\"}.") }
+    let to = clips_under(ask, s, "to")?
+    if to.len() != 1 { fail stop("\"to\" is one clip.") }
+    let leader = s.clip(to[0]) ?? fail stop(NO_SCENE)
+    let amount = number_in(ask, "amount", -1000.0, 1000.0)?
+    let offset = number_in(ask, "offset", -1000000.0, 1000000.0)?
+    let keep = flag_in(ask, "keep")? ?? feature.has(ask, "at")
+    if keep && offset.is_some() { fail stop("Send \"offset\", or \"keep\":true to work it out from how the clip is now, not both.") }
+    let delay = number_in(ask, "delay", -10.0, 10.0)? ?? 0.0
+    let by = number_in(ask, "step", -10.0, 10.0)? ?? 0.0
+    let edits: Vec<project.Edit> = []
+    let v = feature.Values.new()
+    put_clips(mut v, ids)
+    let nth = 0.0
+    for id in ids {
+        if id == leader.id { fail stop("The clip \"${id}\" can't follow itself. Send another \"to\", or leave it out of \"clips\".") }
+        let old = s.clip(id) ?? continue
+        let new = old.to_owned()
+        let late = delay + by * nth
+        nth += 1.0
+        if !(std.f64.abs(late) <= 10.0) { fail stop("With \"step\" the delay of \"${id}\" is ${num(late)} s, and it goes from -10 to 10. Send a smaller \"step\".") }
+        for name in names_in(ask)? {
+            let mine = settings_of(s, old, name)?
+            let their_name = feature.text(ask, "their") ?? feature.text(ask, "path") ?? kind_or_name(old, mine[0], name)
+            let theirs = settings_of(s, leader, their_name)?
+            for i in 0..mine.len() {
+                let f = mine[i]
+                let there = theirs[std.num.min(i, theirs.len() - 1)]
+                if f.is_color || there.is_color { fail stop("\"${if f.is_color { name.clone() } else { their_name.clone() }}\" is a color, and only numbers can follow. Send another \"set\".") }
+                if goes_round(s, leader.id, there.path, id, f.path) { fail stop("\"${there.name}\" of \"${leader.id}\" already follows \"${name}\" of \"${id}\", also by way of others. Send animation.stop for one of them first.") }
+                let link = project.ParamFollow { to: [leader.id.clone()], path: there.path.clone(), amount: amount ?? 1.0, offset: offset ?? 0.0, delay: late }
+                if keep { keep_distance(ask, old, f, leader, there, amount.is_some(), mut link)? }
+                let lanes = take_lanes(mut new, f)
+                // The same again keeps its keys, so nothing changes.
+                if lanes[0].channel.follow != Option.Some(link.clone()) { lanes[0].channel = project.Channel { follow: .Some(link.clone()) } }
+                put_lanes(mut new, f, move lanes)
+                if keep && ids.len() == 1 && i == 0 {
+                    v.number("amount", link.amount)
+                    v.number("offset", link.offset)
+                }
+            }
+        }
+        add_changes(mut edits, s.id, old, new)
+    }
+    step(ask, p, "Follow", move edits, v)?
+}
+
+/// The same setting on another clip: that of an effect or a mask goes by its kind there.
+priv fn kind_or_name(c: project.Clip, f: Found, name: str) -> str { if f.home is .Clip(_) { name.clone() } else { kind_name(c, f) } }
+
+/// Works out the distance to the clip followed as it is now, at "at" of the timeline or the start of the clip. A size
+/// keeps its proportion instead.
+priv fn keep_distance(ask: std.json.DocNode, c: project.Clip, f: Found, leader: project.Clip, there: Found, has_amount: bool, mut link: project.ParamFollow) fails { Stop } {
+    let time = tempo.Time.seconds(feature.number(ask, "at") ?? c.start.to_seconds())
+    let mine = value_at_time(c, f, time)
+    let theirs = value_at_time(leader, there, time)
+    if f.limits.away > 0.0 && !has_amount {
+        if theirs == 0.0 { fail stop("\"${leader.id}\" has no size at ${sec(time)} s. Send \"at\" with another time.") }
+        link.amount = mine / theirs
+        return
+    }
+    link.offset = mine - theirs * link.amount
+}
+
+priv fn value_at_time(c: project.Clip, f: Found, time: tempo.Time) -> f64 { lane_at(lanes_of(c, f)[0], f, time.sub(c.start).ticks.to_f64()) }
+
+/// A setting that follows: whose it is, and the link.
+priv struct Follower { clip: str, path: str, link: project.ParamFollow }
+
+priv fn followers_of(s: project.Scene) -> Vec<Follower> {
+    let out: Vec<Follower> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips { for a in c.animations {
+            let .One(channel) = a.channels else { continue }
+            if channel.follow is .Some(link) { out.push(Follower { clip: c.id.clone(), path: a.path.clone(), link: link.clone() }) }
+        } }
+    }
+    out
+}
+
+/// Whether the setting `path` of `clip` follows that of `to`, also by way of others.
+priv fn goes_round(s: project.Scene, clip: str, path: str, to: str, to_path: str) -> bool {
+    let all = followers_of(s)
+    let met: Vec<bool> = [false for _ in 0..all.len()]
+    let open: Vec<(str, str)> = [(clip.clone(), path.clone())]
+    while open.try_pop() is .Some((at, its)) {
+        if at == to && its == to_path { return true }
+        for i in 0..all.len() {
+            if met[i] || all[i].clip != at || all[i].path != its { continue }
+            met[i] = true
+            for next in all[i].link.to { open.push((next.clone(), all[i].link.path.clone())) }
+        }
+    }
+    false
+}
+
+/// Adds to the edits of a step what they mean for settings that follow a clip they change: new keyframes, also for
+/// those that follow these in turn. Every action that moves a clip or changes its settings passes its edits through this.
+pub fn with_follows(p: project.Project, move edits: Vec<project.Edit>) -> Vec<project.Edit> {
+    let scenes: Vec<str> = []
+    for e in edits {
+        let .In { scene, edit } = e else { continue }
+        if scenes.contains(scene) { continue }
+        let links = if edit is .SetClip { change: .Animation(x), .. } { has_link(x.channels) } else { false }
+        let has_followers = if p.scene(scene) is .Some(s) { !followers_of(s).is_empty() } else { false }
+        if links || has_followers { scenes.push(scene.clone()) }
+    }
+    let out = edits
+    if scenes.is_empty() { return out }
+    let after = p.clone()
+    let done = try after.apply_all(out.clone())
+    if done is .Err(_) { return out }
+    for scene in scenes {
+        let all = if after.scene(scene) is .Some(s) { followers_of(s) } else { continue }
+        for i in order_of(all) {
+            let edit: Option<project.Edit> = if after.scene(scene) is .Some(s) { remade(s, all[i], p.settings.fps.grid()) } else { .None }
+            if edit is .Some(change) {
+                let _ = try after.apply(change.clone())
+                out.push(change.clone())
+            }
+        }
+    }
+    out
+}
+
+priv fn has_link(channels: Option<project.Channels>) -> bool {
+    if channels is .Some(.One(channel)) { channel.follow.is_some() } else { false }
+}
+
+/// The followers in an order in which each comes after those it follows. In a circle one has to begin.
+priv fn order_of(all: Vec<Follower>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let met: Vec<bool> = [false for _ in 0..all.len()]
+    for i in 0..all.len() { put_in_order(all, i, mut met, mut out) }
+    out
+}
+
+priv fn put_in_order(all: Vec<Follower>, i: u64, mut met: Vec<bool>, mut out: Vec<u64>) {
+    if met[i] { return }
+    met[i] = true
+    for j in 0..all.len() { if all[j].path == all[i].link.path && all[i].link.to.contains(all[j].clip) { put_in_order(all, j, mut met, mut out) } }
+    out.push(i)
+}
+
+/// The edit that gives the follower the keyframes its clip now asks for. None when it has them.
+priv fn remade(s: project.Scene, x: Follower, grid: tempo.Grid) -> Option<project.Edit> {
+    let c = s.clip(x.clip)?
+    let a = c.animations.find_index({ a => a.path == x.path })?
+    let .One(own) = c.animations[a].channels else { return .None }
+    let new = own.clone()
+    let leaders: Vec<project.Clip> = []
+    for id in x.link.to { if id != c.id { if s.clip(id) is .Some(leader) { leaders.push(leader.to_owned()) } } }
+    if leaders.is_empty() { return .None }
+    leaders.sort_by_key { l => l.start.ticks }
+    if leaders.len() == 1 {
+        take_keys(mut new, s, leaders[0], x.link, c)
+    } else {
+        new.keys = fitted_keys(c.id, x.path, "", c.duration, grid) { time =>
+            let at = c.start.ticks.to_f64() + time - tempo.Time.seconds(x.link.delay).ticks.to_f64()
+            let on: u64 = 0
+            for i in 1..leaders.len() { if leaders[i].start.ticks.to_f64() <= at { on = i } }
+            leader_value(s, leaders[on], x.link.path, at - leaders[on].start.ticks.to_f64()) * x.link.amount + x.link.offset
+        }
+        new.rule = .None
+        new.extrapolation = .None
+    }
+    if new.keys == own.keys && new.rule == own.rule && new.extrapolation == own.extrapolation { return .None }
+    .Some(project.Edit.set_clip(s.id, c.id, .Animation(project.AnimationChange { path: x.path.clone(), channels: .Some(.One(new)) })))
+}
+
+priv fn leader_value(s: project.Scene, leader: project.Clip, path: str, time: f64) -> f64 {
+    let .Some(f) = find_setting(s, leader, path) else { return 0.0 }
+    lane_at(lanes_of(leader, f)[0], f, time)
+}
+
+/// The keys, the rule and the way past the keys of `leader`, as the follower `c` has them.
+priv fn take_keys(mut new: project.Channel, s: project.Scene, leader: project.Clip, link: project.ParamFollow, c: project.Clip) {
+    let shift = leader.start.sub(c.start).add(tempo.Time.seconds(link.delay))
+    new.keys = []
+    new.rule = .None
+    new.extrapolation = .None
+    for a in leader.animations {
+        if a.path != link.path { continue }
+        let .One(theirs) = a.channels else { continue }
+        for k in theirs.keys { new.keys.push(followed_key(k, link, shift)) }
+        if theirs.rule is .Some(rule) { new.rule = .Some(followed_rule(rule, link, shift)) }
+        new.extrapolation = theirs.extrapolation.clone()
+    }
+    if !new.keys.is_empty() { return }
+    // Without keys there, one key holds that clip's value.
+    let still = (if find_setting(s, leader, link.path) is .Some(f) { f.rest.number() ?? 0.0 } else { 0.0 }) * link.amount + link.offset
+    new.keys.push(project.Keyframe { id: "still", time: tempo.Time.ZERO, value: .Number(still), segment: .Some("linear"), tangent: .Some("flat") })
+}
+
+priv fn followed_key(k: project.Keyframe, link: project.ParamFollow, shift: tempo.Time) -> project.Keyframe {
+    let key = k.clone()
+    key.time = k.time.add(shift)
+    if key.segment.is_none() { key.segment = .Some("linear") }
+    if key.tangent.is_none() { key.tangent = .Some("flat") }
+    if link.amount == 1.0 && link.offset == 0.0 { return key }
+    key.value = .Number((k.value.number() ?? 0.0) * link.amount + link.offset)
+    if k.left is .Some(h) { key.left = .Some(project.Handle { dt: h.dt, dv: h.dv * link.amount }) }
+    if k.right is .Some(h) { key.right = .Some(project.Handle { dt: h.dt, dv: h.dv * link.amount }) }
+    key
+}
+
+/// A wiggle and a sway go as far as the keys are scaled, at the same moments of the timeline.
+priv fn followed_rule(rule: project.Params, link: project.ParamFollow, shift: tempo.Time) -> project.Params {
+    let kind = rule.text("kind") ?? ""
+    if kind != "wiggle" && kind != "sway" { return rule.clone() }
+    let moved = (rule.number("shift") ?? 0.0) - shift.ticks.to_f64()
+    let out = project.Params.new()
+    for e in rule.entries_view() {
+        if e.key == "amount" && link.amount != 1.0 {
+            out.set("amount", .Number((e.value.number() ?? 0.0) * link.amount))
+        } else if e.key != "shift" {
+            out.set(e.key, e.value.clone())
+        } else if moved != 0.0 {
+            out.set("shift", .Number(moved))
+        }
+    }
+    if moved != 0.0 { out.set("shift", .Number(moved)) }
+    out
+}

@@ -69,11 +69,11 @@ test "a setting changed by hand is marked, and undo takes the mark away" {
         project.Edit.set_param("s", "c", "content", .Some(.Text("one three"))), project.Edit.set_param("s", "c", "color", .Some(.Text("#000000")))
         project.Edit.set_clip("s", "b", .Name("other"))
     ])
-    let h = project.History.new()
-    h.run(mut p, "settings", move edits)?
-    assert marks(p.scenes[0]) == "c: caption params.color, a: params.opacity params.volume, b: keyframes.opacity"
-    let _ = h.undo(mut p)?
-    assert project.save(p) == first
+    let writer = project.Client.alone(move p)
+    let _ = writer.run("settings", move edits, .Strict)?
+    assert marks(writer.project.scenes[0]) == "c: caption params.color, a: params.opacity params.volume, b: keyframes.opacity"
+    let _ = writer.undo(.Strict)?
+    assert project.save(writer.project) == first
 }
 
 test "an agent's edits leave alone what is a person's, until it is let go" {
@@ -86,4 +86,96 @@ test "an agent's edits leave alone what is a person's, until it is let go" {
     assert marks(after(s, release(s, ["a"], .Some(["params.opacity"]))?)?) == "a: start"
     assert marks(after(s, release(s, ["a", "b"], .None)?)?) == ""
     assert release(s, ["b"], .None)?.is_empty()
+}
+
+priv fn span_of(s: project.Scene, id: str) -> str { if s.clip(id) is .Some(c) { "${show(c.start)}-${show(c.end())}" } else { "" } }
+
+test "an agent's action that changes what a person set is refused, unless it may" {
+    let s = agents()
+    s.tracks.main.clips[0].human_fields = .Some(["duration"])
+    s.tracks.main.clips[2].human_fields = .Some(["start", "trimStart"])
+    s.tracks.overlay[1].clips[0].agent_id = .Some("agent-p")
+    s.tracks.overlay[1].clips[0].human_fields = .Some(["track"])
+    let agent = How { by: .Agent, ..steady() }
+    let moved = try move_clips(s, agent, mut fresh(), ["d"], sec(9.0), .None)
+    assert moved.err() == .Some(.Persons { clip: "d", fields: ["start"] })
+    let cut = try trim_start(s, agent, mut fresh(), ["d"], sec(0.5))
+    assert cut.err() == .Some(.Persons { clip: "d", fields: ["start", "trimStart"] })
+    let shorter = try split(s, agent, mut fresh(), ["a"], sec(1.0), .Left)
+    assert shorter.err() == .Some(.Persons { clip: "a", fields: ["duration"] })
+    let faster = try set_speed(s, agent, mut fresh(), ["a"], at_rate(2.0))
+    assert faster.err() == .Some(.Persons { clip: "a", fields: ["duration"] })
+    let lifted = try move_clips(s, agent, mut fresh(), ["p"], sec(0.0), .Some(.New { at: .First }))
+    assert lifted.err() == .Some(.Persons { clip: "p", fields: ["track"] })
+    // What nobody set, a cut that takes nothing away, and all of it when it may.
+    assert span_of(after(s, trim_end(s, agent, mut fresh(), ["d"], sec(-1.0))?)?, "d") == "4-7"
+    assert marks(after(s, split(s, agent, mut fresh(), ["a"], sec(1.0), .Both)?)?) == "p: track, a: duration, d: start trimStart, n1: duration"
+    assert span_of(after(s, move_clips(s, agent, mut fresh(), ["p"], sec(1.0), .None)?)?, "p") == "10-12"
+    assert span_of(after(s, move_clips(s, How { over: true, ..agent }, mut fresh(), ["d"], sec(9.0), .None)?)?, "d") == "13-17"
+    assert span_of(after(s, move_clips(s, steady(), mut fresh(), ["d"], sec(9.0), .None)?)?, "d") == "13-17"
+}
+
+/// Where the clips of the main track start.
+priv fn starts(s: project.Scene) -> str { std.text.join(["${c.id} ${show(c.start)}" for c in s.tracks.main.clips], ", ") }
+
+test "a clip whose start a person set doesn't close up for an agent" {
+    let s = agents()
+    s.tracks.main.clips[2].human_fields = .Some(["start"])
+    let agent = How { by: .Agent, ..closing(.Main) }
+    assert starts(after(s, trim_end(s, agent, mut fresh(), ["a"], sec(-1.0))?)?) == "a 0, b 1, d 4"
+    assert starts(after(s, trim_end(s, closing(.Main), mut fresh(), ["a"], sec(-1.0))?)?) == "a 0, b 1, d 3"
+    let slower = try set_speed(s, agent, mut fresh(), ["b"], at_rate(0.5))
+    assert slower.err() == .Some(.Persons { clip: "d", fields: ["start"] })
+}
+
+test "an agent's edits leave a clip on the track a person chose, and locked clips keep their marks" {
+    let p = project_of(agents())
+    p.scenes[0].tracks.main.clips[0].human_fields = .Some(["track"])
+    let up = keep_persons(p, [project.Edit.move_clip("s", "a", "v", .None), project.Edit.move_clip("s", "b", "v", .None), project.Edit.move_clip("s", "a", p.scenes[0].tracks.main.id, .None)])
+    assert up.edits.len() == 2 && up.kept.len() == 1 && up.kept[0].clip == "a" && up.kept[0].field == "track"
+    let s = p.scenes[0].clone()
+    s.tracks.main.clips[0].locked = true
+    assert (try release(s, ["a"], .None)) is .Err(.Locked)
+}
+
+test "what a person set is still theirs when the file is opened again" {
+    let p = project_of(agents())
+    let ids = fresh()
+    let _ = p.apply_all(move_clips(p.scenes[0], steady(), mut ids, ["d"], sec(8.0), .None)?)?
+    let _ = p.apply_all(move_clips(p.scenes[0], steady(), mut ids, ["p"], sec(0.0), .Some(.New { at: .First }))?)?
+    let _ = p.apply_all(trim_end(p.scenes[0], steady(), mut ids, ["a"], sec(-1.0))?)?
+    let key = project.Keyframe { id: "k", time: sec(0.0), value: .Number(0.5) }
+    let fade: project.Channels = .One(project.Channel { keys: [move key] })
+    let settings = claimed(p, [
+        param("a", "opacity", 0.6), project.Edit.set_param("s", "c", "content", .Some(.Text("one three")))
+        project.Edit.set_clip("s", "b", .Animation(project.AnimationChange { path: "opacity", channels: .Some(move fade) }))
+    ])
+    let _ = p.apply_all(move settings)?
+    let theirs = marks(p.scenes[0])
+    for mark in ["d: start", "p: track", "a: duration params.opacity", "c: caption", "b: keyframes.opacity"] { assert theirs.contains(mark) }
+    let once = project.open_first(project.save(p))?
+    let twice = project.open_first(project.save(once))?
+    let agent = How { by: .Agent, ..steady() }
+    for q in [once, twice] {
+        let s = q.scenes[0].clone()
+        assert marks(s) == theirs
+        let moved = try move_clips(s, agent, mut fresh(), ["d"], sec(1.0), .None)
+        assert moved.err() == .Some(.Persons { clip: "d", fields: ["start"] })
+        let shorter = try trim_end(s, agent, mut fresh(), ["a"], sec(-0.5))
+        assert shorter.err() == .Some(.Persons { clip: "a", fields: ["duration"] })
+        let left = keep_persons(q, [
+            param("a", "opacity", 0.9), project.Edit.set_param("s", "c", "content", .Some(.Text("two")))
+            project.Edit.set_clip("s", "b", .Animation(project.AnimationChange { path: "opacity", channels: .None }))
+            project.Edit.move_clip("s", "p", "m", .None)
+        ])
+        assert left.edits.is_empty() && left.kept.len() == 4
+    }
+}
+
+test "every kind of mark stays in the file" {
+    let p = project_of(agents())
+    let all: Vec<str> = ["angle", "caption", "duration", "keyframes.opacity", "params.opacity", "retime", "start", "track", "trimStart"]
+    p.scenes[0].tracks.main.clips[0].human_fields = .Some(all.clone())
+    let q = project.open_first(project.save(p))?
+    assert q.scenes[0].tracks.main.clips[0].human_fields == .Some(all)
 }

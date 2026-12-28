@@ -6,8 +6,8 @@ pub struct Template {
     /// The frame its layout is made for.
     pub frame: Option<Size> = .None
     /// How long its start and its end stay when the clip gets longer or shorter.
-    pub lead_in: clock.MediaTime = clock.MediaTime.ZERO
-    pub lead_out: clock.MediaTime = clock.MediaTime.ZERO
+    pub lead_in: tempo.Time = tempo.Time.ZERO
+    pub lead_out: tempo.Time = tempo.Time.ZERO
     pub fields: Vec<TemplateField> = []
     pub layout: Layout = Layout {}
 }
@@ -54,8 +54,8 @@ priv fn write_template(mut w: Writer, t: Template) {
         match key {
             "name" => if wants(w, !t.name.is_empty()) { write_text(mut w, t.name) },
             "frame" => write_size_opt(mut w, t.frame),
-            "in" => if wants(w, t.lead_in != clock.MediaTime.ZERO) { write_time(mut w, t.lead_in) },
-            "out" => if wants(w, t.lead_out != clock.MediaTime.ZERO) { write_time(mut w, t.lead_out) },
+            "in" => if wants(w, t.lead_in != tempo.Time.ZERO) { write_time(mut w, t.lead_in) },
+            "out" => if wants(w, t.lead_out != tempo.Time.ZERO) { write_time(mut w, t.lead_out) },
             "fields" => if wants(w, !t.fields.is_empty()) { write_list(mut w, t.fields) { w, f => write_template_field(mut w, f) } },
             _ => {}
         }

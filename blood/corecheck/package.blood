@@ -1,0 +1,9 @@
+/// The module of `core` once more, with calls that trap on purpose: for the checks of its host
+/// only. It is a package of its own, so that the module that ships (`core`) cannot have them.
+Package {
+    name: "corecheck"
+    entry: "corecheck.wasm.root"
+    caps: []
+    deps: [Dep { name: "core", allow_ffi: true }]
+    ffi: Ffi { symbols: ["check_*"] }
+}

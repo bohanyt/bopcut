@@ -97,29 +97,24 @@ priv fn rate_at(v: Speed, media: f64) -> f64 {
     v.steps[len - 1].rate
 }
 
-/// Whole ticks, and none that an f64 can't hold exactly.
-priv fn whole(ticks: f64) -> clock.MediaTime {
-    clock.MediaTime { ticks: std.f64.round(ticks.clamp(-9_000_000_000_000_000.0, 9_000_000_000_000_000.0)).to_i64() }
-}
-
 /// The moment of the media that plays `time` after `from` does. `time` can be negative.
-pub fn Speed.media_after(v: Speed, from: clock.MediaTime, time: clock.MediaTime) -> clock.MediaTime {
-    if is_plain(v) || time == clock.MediaTime.ZERO { return from.add(time) }
-    if v.steps.is_empty() { return from.add(whole(time.ticks.to_f64() * v.rate)) }
-    whole(curve_media(v, curve_time(v, from.ticks.to_f64()) + time.ticks.to_f64()))
+pub fn Speed.media_after(v: Speed, from: tempo.Time, time: tempo.Time) -> tempo.Time {
+    if is_plain(v) || time == tempo.Time.ZERO { return from.add(time) }
+    if v.steps.is_empty() { return from.add(tempo.Time.nearest(time.ticks.to_f64() * v.rate)) }
+    tempo.Time.nearest(curve_media(v, curve_time(v, from.ticks.to_f64()) + time.ticks.to_f64()))
 }
 
 /// How long the media takes from `from` to `to` on the timeline.
-pub fn Speed.time_between(v: Speed, from: clock.MediaTime, to: clock.MediaTime) -> clock.MediaTime {
+pub fn Speed.time_between(v: Speed, from: tempo.Time, to: tempo.Time) -> tempo.Time {
     if is_plain(v) || from == to { return to.sub(from) }
-    if v.steps.is_empty() { return whole(to.sub(from).ticks.to_f64() / v.rate) }
-    whole(curve_time(v, to.ticks.to_f64()) - curve_time(v, from.ticks.to_f64()))
+    if v.steps.is_empty() { return tempo.Time.nearest(to.sub(from).ticks.to_f64() / v.rate) }
+    tempo.Time.nearest(curve_time(v, to.ticks.to_f64()) - curve_time(v, from.ticks.to_f64()))
 }
 
 /// The moment of its media a clip shows at `time` on the timeline.
-pub fn media_time(c: project.Clip, time: clock.MediaTime) -> clock.MediaTime {
+pub fn media_time(c: project.Clip, time: tempo.Time) -> tempo.Time {
     Speed.of(c.retime).media_after(c.trim_start, time.sub(c.start))
 }
 
 /// How much of its media a clip plays.
-pub fn media_length(c: project.Clip) -> clock.MediaTime { media_time(c, c.end()).sub(c.trim_start) }
+pub fn media_length(c: project.Clip) -> tempo.Time { media_time(c, c.end()).sub(c.trim_start) }
