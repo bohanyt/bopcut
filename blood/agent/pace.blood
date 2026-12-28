@@ -2,14 +2,13 @@
 namespace agent
 
 /// Plays a clip faster or slower: `"rate"` 2 is twice as fast, 0.5 half as fast, 1 as recorded. The clip gets
-/// shorter or longer, and a ramp it had goes.
+/// shorter or longer, and a ramp it had goes. The answer says where it ends now.
 priv fn speed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
     let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
     let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
-    let wanted = "Send \"rate\" from ${num(timeline.SLOWEST)} to ${num(timeline.FASTEST)}, as \"rate\":2. 2 is twice as fast, 1 as recorded."
-    let rate = feature.number(ask, "rate")? ?? return feature.refuses(wanted)
-    if !(rate >= timeline.SLOWEST && rate <= timeline.FASTEST) { return feature.refuses(wanted) }
+    let rate = feature.number(ask, "rate")? ?? return feature.refuses(wanted_rate())
+    if !(rate >= timeline.SLOWEST && rate <= timeline.FASTEST) { return feature.refuses(wanted_rate()) }
     let old = c.retime.clone() ?? project.Retime {}
     let plain = timeline.stored_speed(project.Retime { rate, points: [], mutes_ramp: false, ..old })
     let ids = timeline.Ids.new("a")
@@ -17,7 +16,26 @@ priv fn speed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let edits = timeline.set_speed(s, how, mut ids, [id.clone()], plain) catch { why => return refused(why, s) }
     let v = feature.Values.new()
     v.text("clip", id)
+    v.number("end", end_after(c, edits).to_seconds())
     step(p, "Speed", move edits, v)
+}
+
+priv fn wanted_rate() -> str { "Send \"rate\" from ${num(timeline.SLOWEST)} to ${num(timeline.FASTEST)}, as \"rate\":2. 2 is twice as fast, 1 as recorded." }
+
+/// Where the clip ends once these edits are made.
+priv fn end_after(c: project.Clip, edits: Vec<project.Edit>) -> tempo.Time {
+    let start = c.start
+    let duration = c.duration
+    for e in edits {
+        let .In { edit: .SetClip { id, change }, .. } = e else { continue }
+        if id != c.id { continue }
+        match change {
+            .Start(to) => start = to,
+            .Duration(to) => duration = to,
+            _ => {}
+        }
+    }
+    start.add(duration)
 }
 
 /// A ready-made speed ramp in place of the one the clip has: `"kind"` slow-in, slow-out, fast-middle or
@@ -25,7 +43,7 @@ priv fn speed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
 priv fn ramp(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { feature.Wrong } {
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
     let id = feature.text(ask, "clip")? ?? return feature.refuses(NO_CLIP)
-    if s.clip(id).is_none() { return feature.refuses(no_clip(s, id)) }
+    let c = s.clip(id) ?? return feature.refuses(no_clip(s, id))
     let kinds = "\"kind\" is slow-in, slow-out, fast-middle or slow-moment, or none to take the ramp away."
     let kind = feature.text(ask, "kind")? ?? return feature.refuses(kinds)
     let shape: Option<timeline.Ramp> = match kind {
@@ -42,6 +60,7 @@ priv fn ramp(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     let edits = ramp_edits(s, how, mut ids, id, shape, at) catch { why => return refused(why, s) }
     let v = feature.Values.new()
     v.text("clip", id)
+    v.number("end", end_after(c, edits).to_seconds())
     step(p, "Speed ramp", move edits, v)
 }
 

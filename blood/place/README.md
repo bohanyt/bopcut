@@ -14,7 +14,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | `place.reset` | Only the clips: they go back to the middle, at their usual size and upright, without the keys that moved them |
 | `place.align` | `to` (`left`, `right`, `top`, `bottom`, `center`, `center-x`, `center-y`, or two of them), `within` (`frame`, `safe`, `clips`), `margin`, `safe` |
 | `place.spread` | `way` (`across`, `down`), `gap` |
-| `place.fit`, `place.fill` | For `fill`: `point`, and `part` (`top`, `bottom`, `left`, `right`, `whole`) for a half of the frame, cut off there. A clip over a half stays so without `part`. Its answer has the fields of an `animation.zoom` to that point |
+| `place.fit`, `place.fill` | For `fill`: `point`, and `part` (`top`, `bottom`, `left`, `right`, `whole`) for a half of the frame, cut off there. A clip over a half stays so without `part`. Keyframes for place and size go along, so a zoom stays one. Its answer has the fields of an `animation.zoom` to that point |
 | `place.mirror` | `way` (`across`, `down`) |
 | `place.crop` | `left`, `top`, `right`, `bottom` as shares; for an image `shape` (width by height) and `fit` (`cover`, `contain`); `off` |
 | `place.order` | `to` (`front`, `back`, `forward`, `backward`), or `above`, `below` with a clip |
@@ -61,7 +61,8 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | Spreading | clips get the same room between them |
 | Fill (#2286): around a point, just large enough, no corner bare | a photo fills the frame around a point; no corner of the frame is bare, however the photo lies |
 | Fill with own keyframes for the size | a photo that grows covers the frame at its smallest |
-| Fill is refused for other kinds, clips that go with another, own keyframes, 3D | what can't fill the frame; in a 3D scene a clip lies in the plane of the one it is on |
+| A clip that zooms or moves takes its keyframes along, into a half too, and never shows a bar there | a photo that zooms goes to a half with its zoom |
+| Fill is refused for other kinds, clips that go with another, keyframes for the turn, 3D | what can't fill the frame; in a 3D scene a clip lies in the plane of the one it is on |
 | Fit | fit shows all of a clip |
 | Mirror | mirroring turns a clip over where it is, and twice brings it back |
 | Crop, and the box of an image | a crop cuts the sides off, and off brings them back |
