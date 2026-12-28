@@ -180,7 +180,7 @@ priv fn zoom_for_a_while(ask: std.json.DocNode, p: project.Project, s: project.S
         need_shown(old)?
         // Without "from" it begins with the clip, without "seconds" it lasts to its end.
         let first = if feature.has(ask, "from") { grid.nearest(from) } else { old.start }
-        let last = if seconds is .Some(x) { grid.nearest(first.add(tempo.Time.seconds(x))) } else { old.end() }
+        let last = if seconds is .Some(x) { grid.nearest(first.add(tempo.Time.seconds(x))).max(first.add(grid.frame())) } else { old.end() }
         if first >= old.end() || last <= old.start { fail stop("\"${id}\" plays from ${sec(old.start)} to ${sec(old.end())} s of the timeline. Send \"from\" in it.") }
         let start = first.sub(old.start).max(tempo.Time.ZERO)
         let end = last.sub(old.start).min(old.duration)
@@ -192,7 +192,9 @@ priv fn zoom_for_a_while(ask: std.json.DocNode, p: project.Project, s: project.S
             picture.each_setting(.Effect, "zoom") { x => e.params.set(x.key, x.rest.clone()) }
             for x in sent { e.params.set(x.0, .Number(x.1)) }
             let amount = e.params.number("amount") ?? 120.0
-            let there = start.add(tempo.Time.seconds(e.params.number("ease") ?? 0.0)).min(end)
+            // It is there a frame before it cuts back, however long it was to take.
+            let latest = if end < old.duration { end.sub(grid.frame()).max(start) } else { end }
+            let there = start.add(tempo.Time.seconds(e.params.number("ease") ?? 0.0)).min(latest)
             // The keyframes say when, so the effect itself takes no time.
             e.params.set("ease", .Number(0.0))
             let path = amount_path(e.id)

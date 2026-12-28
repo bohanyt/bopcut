@@ -133,3 +133,17 @@ test "a sound goes to the player with its pitch and effects, without the beats k
     assert all.len() == 1 && all[0].settings.number("pitch") == .Some(2.0) && all[0].settings.number("sound.track") == .Some(1.0)
     assert all[0].settings.text("sound.beats").is_none() && all[0].settings.number("volume").is_none()
 }
+
+test "a clip that plays backwards is read from the end of its file" {
+    // A second from 2 s before the end of a file of 5 s, at twice the speed.
+    let more = ",\"mediaId\":\"a\",\"params\":{\"place.back\":600000},\"retime\":{\"rate\":2}"
+    let p = project_of(scene_of("s", clip_of("a", "video", 0, 60000, more).replace("\"trimStart\":0", "\"trimStart\":240000"), "", ""))?
+    let c = p.scenes[0].tracks.main.clips[0]
+    let s = Speed.of(c)
+    assert s.is_backwards() && s.source_at(0.0) == 360000.0 && s.source_at(60000.0) == 240000.0 && s.rate_at(0.0) == -2.0
+    assert s.clip_at(360000.0) == 0.0 && s.clip_at(300000.0) == 30000.0
+    // The picture that is over at 3 s is the one that shows there, not the one that begins.
+    assert source_time(c, tempo.Time.ZERO).ticks == 360000 - EARLIER && source_time(c, tempo.Time { ticks: 30000 }).ticks == 300000 - EARLIER
+    let all = sounds_in(p, "s", tempo.Time.ZERO, tempo.Time { ticks: 60000 }, Media {})
+    assert all.len() == 1 && all[0].source_at(0.0) == 360000.0 && all[0].source_at(60000.0) == 240000.0 && all[0].settings.number("place.back").is_none()
+}

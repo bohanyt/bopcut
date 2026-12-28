@@ -130,7 +130,7 @@ export const thickOf = (what, space) => {
 	return Math.min(...[0, 1].map((axis) => grip.to[axis] - grip.from[axis])) * (isProp(what) ? PIXEL : 1);
 };
 /** The file stands upright; along an arm that hangs, its up is forward. */
-const LIES = turnOf(90, 0, 0);
+export const LIES = turnOf(90, 0, 0);
 /** Where the handle of what hangs from a hand with fingers lies in them, from the wrist. */
 const hookOf = ({ digits }) => {
 	const bar = digits && handleIn(digits);
@@ -204,7 +204,7 @@ function rolled({ held, turn }, { body }, wanted, frame) {
 /** Seconds in which something goes over from the way it is held to the way in line with the fingers, or back. */
 const LINES_UP = 0.3;
 /** How the space a thing is made in lies in the hand that holds it, on a frame. */
-function liesIn(me, what, frame) {
+export function liesIn(me, what, frame) {
 	const over = me.body.easedAt(overPath(what), frame),
 		tilt = me.body.aimedAt(tiltPath(what), frame),
 		time = frame / RATE,

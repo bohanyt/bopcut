@@ -140,17 +140,14 @@ priv fn unheard_line(voices: Vec<Voice>) -> str {
 
 /// The words of a file, or of the scene of a compound clip, that the clip plays, in seconds of the timeline. A word goes with the clip that plays its middle.
 priv fn said_by(c: project.Clip, words: Vec<project.Word>) -> Vec<project.Word> {
-    let speed = timeline.Speed.of(c.retime)
-    let from = c.trim_start
-    let to = timeline.media_time(c, c.end())
+    let (from, to) = timeline.file_part(c)
     let out: Vec<project.Word> = []
     for w in words {
         let a = tempo.Time.seconds(w.start)
         let b = tempo.Time.seconds(w.end)
         let middle = a.add(b.sub(a).div(2))
         if middle < from || middle >= to { continue }
-        let start = c.start.add(speed.time_between(from, a.max(from)))
-        let end = c.start.add(speed.time_between(from, b.min(to)))
+        let (start, end) = timeline.shown_part(c, a.max(from), b.min(to))
         out.push(project.Word { text: w.text.clone(), start: start.to_seconds(), end: end.to_seconds(), highlight: w.highlight, approximate: w.approximate })
     }
     out

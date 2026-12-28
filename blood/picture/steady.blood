@@ -1,0 +1,117 @@
+/// A video filmed by hand that is kept steady. The clip has two texts: the way its camera went, measured from its file,
+/// and how each picture has to be moved against it (`place.stabilize` works that out once). A frame only looks up the
+/// move of the picture it shows. No other file is made, and any frame can be drawn alone.
+namespace picture
+
+/// What is said of each picture of a stretch of a file, four numbers for each: `rate` pictures a second from the second
+/// `from` on. `shape` is the width of the picture for a height of 1.
+pub struct Track { pub rate: f64, pub from: f64, pub shape: f64, priv numbers: Curve }
+
+/// The most pictures in a track.
+pub const MOST_PICTURES: u64 = 36100
+/// How many steps of a number are one: of the width, for both ways, of a degree, of the logarithm of the size.
+pub const UNITS: [f64; 4] = [60000.0, 60000.0, 500.0, 60000.0]
+
+pub fn Track.count(t: Track) -> u64 { t.numbers.count }
+/// The whole number `part` of picture `nth`.
+pub fn Track.number(t: Track, nth: u64, part: u64) -> i64 { number_in_curve(t.numbers, nth * 4 + part).to_i64() }
+/// The second of the file at which the last picture ends.
+pub fn Track.end(t: Track) -> f64 { t.from + t.numbers.count.to_f64() / t.rate }
+
+/// Reads `s1:<pictures a second>:<second of the file>:<shape>:<numbers>`: whole numbers of 16 bits in base64, the low
+/// byte first.
+pub fn track_from(text: str) -> Option<Track> {
+    let parts = text.split(":")
+    if parts.len() != 5 || parts[0] != "s1" { return .None }
+    let head: Vec<f64> = []
+    for i in 1..4 { head.push(std.num.parse_f64(parts[i]) catch { std.Malformed { .. } => return .None }) }
+    if !(head[0] >= 1.0 && head[0] <= 1000.0 && head[1] >= 0.0 && head[1] <= 1000000.0 && head[2] >= 0.01 && head[2] <= 100.0) { return .None }
+    let numbers = numbers_from(parts[4], head[0], MOST_PICTURES)?
+    .Some(Track { rate: head[0], from: head[1], shape: head[2], numbers })
+}
+
+/// The text of a track. A number that has no room is the largest there is.
+pub fn track_text(rate: f64, from: f64, shape: f64, numbers: Vec<i64>) -> str {
+    let bytes: Vec<u64> = []
+    for n in numbers {
+        let held = std.num.clamp(n, -32768, 32767)
+        let bits = (if held < 0 { held + 65536 } else { held }).to_u64()
+        bytes.push(bits % 256)
+        bytes.push(bits / 256)
+    }
+    "s1:${short(rate)}:${short(from)}:${short(shape)}:${base64_of(bytes)}"
+}
+
+priv fn short(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, 9)
+    out
+}
+
+priv const LETTERS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+priv fn base64_of(bytes: Vec<u64>) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < bytes.len() {
+        let left = bytes.len() - i
+        let three = bytes[i] * 65536 + (if left > 1 { bytes[i + 1] * 256 } else { 0 }) + (if left > 2 { bytes[i + 2] } else { 0 })
+        let six: [u64; 4] = [three / 262144, three / 4096 % 64, three / 64 % 64, three % 64]
+        for k in 0..4u64 { std.text.push_scalar(mut out, if k > left { 0x3D } else { LETTERS.byte(six[k]).to_u32() }) }
+        i += 3
+    }
+    out
+}
+
+/// The part of a track with the pictures from the second `from` to the second `to`, for a clip that plays no more than
+/// that. The same text when that saves nothing.
+pub fn track_part(text: str, from: f64, to: f64) -> str {
+    let t = track_from(text) ?? return text.clone()
+    let count = t.count().to_f64()
+    // Three pictures are 32 letters, so a text is cut there.
+    let first = between(std.f64.floor((from - t.from) * t.rate) - 1.0, 0.0, count).to_u64() / 3
+    let last = (between(std.f64.ceil((to - t.from) * t.rate) + 1.0, 0.0, count).to_u64() + 2) / 3
+    let stop = std.num.min(last * 32, t.numbers.data.len())
+    if last <= first || (first == 0 && stop == t.numbers.data.len()) { return text.clone() }
+    "s1:${short(t.rate)}:${short(t.from + (first * 3).to_f64() / t.rate)}:${short(t.shape)}:${t.numbers.data[first * 32..stop]}"
+}
+
+/// Where the filmed picture lies in its frame: moved by shares of its width and height, turned by degrees clockwise and
+/// enlarged about its middle, which come before the move.
+@derive(Copy, Eq, Show)
+pub struct Still { pub x: f64, pub y: f64, pub turn: f64, pub scale: f64, shape: f64 }
+
+/// Where a point of the filmed picture is then, both as shares of it.
+pub fn Still.moved(s: Still, x: f64, y: f64) -> (f64, f64) {
+    let c = std.f64.cos(radians(s.turn)) * s.scale
+    let n = std.f64.sin(radians(s.turn)) * s.scale
+    let wide = (x - 0.5) * s.shape
+    let high = y - 0.5
+    (0.5 + (wide * c - high * n) / s.shape + s.x, 0.5 + wide * n + high * c + s.y)
+}
+
+/// A moment of a file can be this much off, in seconds: its times are rounded.
+priv const ROUNDED: f64 = 0.001
+
+/// How the picture lies that a clip shows `local` ticks after its start. None when nothing keeps it steady. The part of a
+/// transition goes on as the clip `worn` before the cut; else that is the clip itself.
+pub fn still_at(c: project.Clip, worn: project.Clip, local: f64) -> Option<Still> {
+    if worn.params.text("steady.like") is .None { return .None }
+    // Another file in the clip was held by other hands.
+    let media = (c.media()?).to_owned()
+    if (worn.params.text("steady.media") ?? "") != media { return .None }
+    let t = track_from(worn.params.text("steady.moves") ?? "")?
+    let speed = Speed.of(c)
+    let second = speed.source_at(local) / TICKS
+    if speed.is_backwards() { second -= EARLIER.to_f64() / TICKS }
+    // The move of the picture that is shown, not of the moment: a slow clip shows one picture several times.
+    let nth = between(std.f64.floor((second - t.from + ROUNDED) * t.rate), 0.0, (t.count() - 1).to_f64()).to_u64()
+    let zoom = if worn.params.flag("steady.edges") ?? true { std.f64.max(worn.params.number("steady.size") ?? 1.0, 1.0) } else { 1.0 }
+    .Some(Still {
+        x: t.number(nth, 0).to_f64() / UNITS[0] * zoom,
+        y: t.number(nth, 1).to_f64() / UNITS[1] * zoom * t.shape,
+        turn: t.number(nth, 2).to_f64() / UNITS[2],
+        scale: std.f64.exp(t.number(nth, 3).to_f64() / UNITS[3]) * zoom,
+        shape: t.shape,
+    })
+}

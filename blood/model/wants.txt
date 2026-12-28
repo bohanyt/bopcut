@@ -1,4 +1,6 @@
 # What the server gives with a message of this package: see server/wants.js.
 scene: now, media
+press: now
+panel: media
 light, act: media
 pose, light, kinds, save, forget: library

@@ -49,7 +49,8 @@ export function standsOf({ figure, matrix, partAt, sits }) {
 /**
  * The stage for these people. `people`: each `{ name, stands }`; `around`: what else is in the scene, `{ name, box,
  * matrix, parts }` with the box of its file, or a flat clip with its `place` alone; `parts`: the boxes of its named
- * parts, when somebody does something to one. `eyeAt(second)`: where the camera is, and `seen`, the second at which it
+ * parts, when somebody does something to one; `spots`: places its file names for whoever acts there, `{ x, z, turned,
+ * looks }` in its own units, as a building has them. `eyeAt(second)`: where the camera is, and `seen`, the second at which it
  * says where the front is.
  */
 export function stageOf(people, around, { eyeAt, seen }) {
@@ -117,6 +118,7 @@ export function stageOf(people, around, { eyeAt, seen }) {
 		points[name] = point;
 		spots[name] = { x: point.x + point.front[0] * BESIDE, z: point.z + point.front[2] * BESIDE };
 	}
+	for (const { matrix, spots: own } of around) for (const [name, spot] of Object.entries(own ?? {})) spots[name] ??= spotOf(spot, matrix, onStage, front);
 	const centre = feet.reduce((sum, foot) => add(sum, foot, 1 / feet.length), [0, 0, 0]);
 	for (const [name, [x, z]] of Object.entries(WAYS)) spots[name] ??= { x: centre[0] + x, z: centre[2] + z };
 	const eye = (time) => {
@@ -124,6 +126,19 @@ export function stageOf(people, around, { eyeAt, seen }) {
 		return { x, y, z };
 	};
 	return { spots, points, where, scale, eye };
+}
+
+/** A place that a file names, on the stage: where one stands there, which way one looks, and at what. */
+function spotOf({ x, z, turned: heading, looks }, matrix, onStage, front) {
+	const at = onStage(through(matrix, [x, 0, z]));
+	const way = turned(turnIn(matrix.elements), turned(turnOf(0, heading ?? 0, 0), [0, 0, 1]));
+	const seen = looks && onStage(through(matrix, [looks.x, looks.y, looks.z]));
+	return {
+		x: at[0],
+		z: at[2],
+		...(heading !== undefined && { turned: ((((headingOf(way) - front) % 360) + 540) % 360) - 180 }),
+		...(seen && { looks: { x: seen[0], y: seen[1], z: seen[2] } }),
+	};
 }
 
 /** The front of a part: on the side it is nearest to, of those that look to somebody. */

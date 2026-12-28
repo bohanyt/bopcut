@@ -36,6 +36,11 @@ export async function openPage(projectId) {
 			await page.waitForTimeout(300);
 		},
 		press: (name, role = "button") => page.getByRole(role, named(name)).last().click(),
+		/** Picks one of a list that opens. */
+		async choose(name, option) {
+			await page.getByRole("combobox", named(name)).last().click();
+			await page.getByRole("option", named(option)).first().click();
+		},
 		/** Types into a field of the properties. */
 		async type(name, value) {
 			const field = page.getByRole("textbox", named(name)).last();

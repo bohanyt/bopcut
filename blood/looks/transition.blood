@@ -30,7 +30,7 @@ priv fn transition(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let gone: u64 = 0
     let last: Option<Made> = .None
     let kind = ""
-    let first_why = ""
+    let first_why: Option<animation.Stop> = .None
     let left_out: Vec<str> = []
     for id in ids {
         let now = after.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
@@ -51,14 +51,14 @@ priv fn transition(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
                 .Err(why) => {
                     // At every cut, those that can't have one are left out and named.
                     if !is_all { fail why }
-                    if first_why.is_empty() { first_why = why.why.clone() }
+                    if first_why.is_none() { first_why = .Some(why) }
                     left_out.push(id.clone())
                     continue
                 }
             }
         }
         let applied = try after.apply_all(more.clone())
-        if applied is .Err(why) { fail animation.stop("The transition into \"${id}\" can't be made: ${why.message()}.") }
+        if applied is .Err(why) { fail animation.stop("The transition into \"${id}\" can't be made: ${why.message()}.").told("There is no room for this transition. Make the clip longer first.", "Tidak cukup tempat untuk transisi ini. Panjangkan klipnya dulu.") }
         done.push(id.clone())
         edits.append_move(more)
     }
@@ -70,7 +70,7 @@ priv fn transition(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         if gone == 0 { return feature.says(v) }
         return animation.step(ask, p, "Remove transition", move edits, v)?
     }
-    if done.is_empty() { fail animation.stop(first_why) }
+    if done.is_empty() { if first_why is .Some(why) { fail why.clone() } }
     animation.put_clips(mut v, done)
     v.text("kind", kind)
     if last is .Some(m) && done.len() == 1 {
@@ -79,7 +79,7 @@ priv fn transition(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         if m.shortened { v.flag("shortened", true) }
         if m.held { v.flag("held", true) }
     }
-    if !left_out.is_empty() { v.text("warning", "left out ${std.text.join(left_out, ", ")}: ${first_why}") }
+    if !left_out.is_empty() { v.text("warning", "left out ${std.text.join(left_out, ", ")}: ${if first_why is .Some(why) { why.why.clone() } else { "" }}") }
     animation.step(ask, p, "Set transition", move edits, v)?
 }
 
@@ -87,12 +87,12 @@ priv fn transition(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
 priv fn cuts_of(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { animation.Stop } {
     let id = animation.field_text(ask, "track")? ?? s.tracks.main.id.clone()
     let track = s.track(id) ?? fail animation.stop("There is no track \"${id}\". Leave \"track\" out for the main one.")
-    if track.locked { fail animation.stop("The track \"${id}\" is locked, and only a person unlocks it.") }
+    if track.locked { fail animation.stop("The track \"${id}\" is locked, and only a person unlocks it.").told("This track is locked. Unlock it first.", "Track ini dikunci. Buka kuncinya dulu.") }
     let clips = track.clips.clone()
     clips.sort_by_key { c => c.start.ticks }
     let out: Vec<str> = []
     for c in clips { if clip_before(s, c).is_some() && c.links.transition_of.is_none() && animation.is_shown(c) { out.push(c.id.clone()) } }
-    if out.is_empty() { fail animation.stop("The track \"${id}\" has no cut: no clip starts where another one ends.") }
+    if out.is_empty() { fail animation.stop("The track \"${id}\" has no cut: no clip starts where another one ends.").told("There is no cut here. Put two clips next to each other first.", "Tidak ada potongan di sini. Taruh dua klip bersebelahan dulu.") }
     out
 }
 
@@ -109,7 +109,7 @@ priv fn wished(ask: std.json.DocNode, s: project.Scene, clip: str) -> Wish fails
     }
     if animation.number_in(ask, "seconds", 0.01, 60.0)? is .Some(x) { out.seconds = std.f64.min(x, 5.0) }
     if animation.ease_of(ask)? is .Some(ease) {
-        if ease == .Bounce || ease == .Hold { fail animation.stop("A transition goes in one way, so it can't bounce or hold. Send another \"ease\", such as ease-in-out.") }
+        if ease == .Bounce || ease == .Hold { fail animation.stop("A transition goes in one way, so it can't bounce or hold. Send another \"ease\", such as ease-in-out.").told("A transition can't bounce or hold. Pick another curve.", "Transisi tidak bisa memantul atau diam. Pilih kurva lain.") }
         out.ease = ease
     }
     let all = cut_settings(kind)
@@ -131,7 +131,7 @@ priv fn cut_value(all: Vec<Known>, key: str, at: std.json.DocNode, kind: str) ->
     let x = value_of_setting(all, key, at, kind)?
     if key == "direction" {
         let ways = ways_of(kind)
-        if !ways.contains(x.text() ?? "") { fail animation.stop("\"direction\" of ${kind} is one of: ${std.text.join(ways, ", ")}.") }
+        if !ways.contains(x.text() ?? "") { fail animation.stop("\"direction\" of ${kind} is one of: ${std.text.join(ways, ", ")}.").told("This transition doesn't go that way. Pick another direction.", "Transisi ini tidak bisa ke arah itu. Pilih arah lain.") }
     }
     x
 }
@@ -141,7 +141,7 @@ priv fn without(ask: std.json.DocNode, p: project.Project, s: project.Scene, cli
     let parts = parts_of(s, clip)
     if parts.is_empty() { return [] }
     animation.need_unlocked(s, parts)?
-    if s.clip(clip) is .Some(c) && animation.is_locked(s, clip) && parts.any({ id => slides_with(s, id, c) }) { fail animation.stop("\"${clip}\" is locked, and it slides in with this transition. Leave it as it is.") }
+    if s.clip(clip) is .Some(c) && animation.is_locked(s, clip) && parts.any({ id => slides_with(s, id, c) }) { fail animation.stop("\"${clip}\" is locked, and it slides in with this transition. Leave it as it is.").told("This clip is locked. Unlock it first.", "Klip ini dikunci. Buka kuncinya dulu.") }
     let ids = timeline.Ids.new("a")
     let how = animation.how_of(ask, p)?
     let edits = timeline.delete(s, how, mut ids, parts) catch { why => fail animation.stopped(why, s) }
@@ -159,7 +159,7 @@ priv fn with_scene(p: project.Project, s: project.Scene, edits: Vec<project.Edit
     let after = p.clone()
     for i in 0..after.scenes.len() { if after.scenes[i].id == s.id { after.scenes[i] = s.clone() } }
     let done = try after.apply_all(edits.clone())
-    if done is .Err(why) { fail animation.stop("The transition there can't be taken away: ${why.message()}.") }
+    if done is .Err(why) { fail animation.stop("The transition there can't be taken away: ${why.message()}.").told("This transition can't be replaced. Remove it first.", "Transisi ini tidak bisa diganti. Hapus dulu.") }
     after
 }
 
