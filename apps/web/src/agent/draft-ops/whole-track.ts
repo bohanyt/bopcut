@@ -9,7 +9,7 @@ import type { DraftContext, OpOf } from "./context";
 type TrackOp = OpOf<"set"> | OpOf<"animate"> | OpOf<"delete">;
 
 /** What is each clip's own: the same for all would put them on top of each other or make them all alike. */
-const OWN = ["start", "duration", "trimStart", "name", "caption", "cut", "startAtWord", "endAfterWord", "attachTo", "angle", "fields"];
+const OWN = ["start", "duration", "trimStart", "name", "caption", "cut", "startAtWord", "endAfterWord", "attachTo", "place", "angle", "fields"];
 
 /** The op as one for a whole track, when its match names one. */
 export function wholeTrack(op: DraftOp): (TrackOp & { match: AgentMatch & { track: string } }) | undefined {

@@ -145,7 +145,7 @@ const MCP_AREA_WIDTH = 512;
 export const MCP_TOOLS = [
 	{
 		name: "guide", title: "How to",
-		description: "A few lines on how to do something here: without topic, the jobs, ops and lists there are; a job (animation, short-from-stream, edit-talk, captions, title, music, narrated, notes, check-export) gives its steps with the tools to call; " +
+		description: "A few lines on how to do something here: without topic, the jobs, ops and lists there are; a job (animation, short-from-stream, edit-talk, captions, title, put-on, music, narrated, notes, check-export) gives its steps with the tools to call; " +
 			"an op (cut, add, set, captions, …) what it does, its fields and an example to send to submit_draft; a list (element, effects, transitions, animations, masks) the names you can use. Answers plain text.",
 		inputSchema: { type: "object", additionalProperties: false, properties: {
 			topic: { type: "string", maxLength: 80, description: "A job, an op or a list, such as short-from-stream, cut or effects; op: or job: in front picks one of two with the same name." },

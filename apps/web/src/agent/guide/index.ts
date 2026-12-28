@@ -11,7 +11,8 @@ const ELEMENT = `An element, in add and replace:
 - sourceAudio: true plays a video's own sound. cut: "words" never cuts through a word.
 - params: content, fontSize (5 a caption, 10 a title), color, opacity 0–1, volume (dB, 0 as it is), fadeIn, fadeOut (seconds), transform.positionX/Y (pixels from the centre, down is +), transform.scaleX/Y (1 as it is), transform.rotate (degrees).
 - keyframes: [{path: a param, time: seconds from the clip's start, value, easing?: ease-in-out|out-back|…}]. Path scale is times the clip's own size: 1 as it is, 1.2 a fifth larger.
-- speed: 1.5, animate {in, out}, effects [{type, params}], masks [{type, params}], captionOf or attachTo: the clip it goes with.`;
+- speed: 1.5, animate {in, out}, effects [{type, params}], masks [{type, params}], captionOf or attachTo: the clip it goes with.
+- place {on?, point {x, y}, its? {x, y}, width?}: its point its (the middle if left out) lands on point of the clip on, which it then follows, or of the frame; fractions of the whole picture from its top left. width: 0.25 of that picture, or pixels. Topic put-on.`;
 
 const setting = (param: ParamDefinition): string => {
 	if (param.type === "number") return `${param.key} ${param.min}${param.max === undefined ? " and up" : `–${param.max}`}`;
@@ -65,6 +66,7 @@ const ALSO: Record<string, string> = Object.fromEntries(Object.entries({
 	animation: "animate-3d animated cartoon character characters minecraft skin skins blocky litematic litematica schem schematic worldedit nbt building buildings 3d scene scenes light3d camera3d light lights lighting camera cameras gesture gestures pose poses walk roblox make_animation make_character",
 	narrated: "make_story story storytelling narration narrator narrate recap explainer documentary script voiceover voice-over",
 	act: "acting perform gesturing own-scene character-acting",
+	"put-on": "place placing put paste face faces head heads hat sticker stickers cutout cut-out cutouts look_at_media look overlay",
 	keyframes: "keyframe key keys ease easing easings ease-in ease-out ease-in-out smooth motion-path",
 }).flatMap(([topic, words]) => words.split(" ").map((word) => [word, topic])));
 

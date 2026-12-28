@@ -132,10 +132,12 @@ export function shortDraftResult(result: Record<string, unknown>): Record<string
 	const failed = each.flatMap((op, index) => (op?.ok || op?.skipped ? [] : [{ index, op: op?.op, ...(op?.match !== undefined && { match: op.match }), error: op?.error ?? "not applied" }]));
 	const warnings = each.flatMap((op, index) => (op?.warnings?.length ? [{ index, op: op.op, warnings: op.warnings }] : []));
 	const made = each.flatMap((op, index) => (op?.ok && typeof op.sceneId === "string" ? [{ index, op: op.op, sceneId: op.sceneId }] : []));
+	// Where clips landed is what the agent would look for next.
+	const placed = each.flatMap((op, index) => (op?.ok && op.placed ? [op.placed].flat().map((at: object) => ({ index, ...(op.agentId && { agentId: op.agentId }), ...at })) : []));
 	const heldBack = each.filter((op) => !op?.ok && op?.skipped).length;
 	return {
 		...rest, ops: each.length, ok: each.length - failed.length - heldBack,
 		...(failed.length && { failed }), ...(heldBack && { heldBack }), ...(warnings.length && { warnings }), ...(made.length && { made }),
-		...(each.length <= 3 ? { results: each } : { more: 'Each op\'s result: get_draft_result with detail "full".' }),
+		...(each.length <= 3 ? { results: each } : { ...(placed.length && { placed }), more: 'Each op\'s result: get_draft_result with detail "full".' }),
 	};
 }
