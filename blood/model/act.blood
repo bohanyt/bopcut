@@ -24,7 +24,9 @@ priv const KEPT: [str; 5] = ["lines", "things", "moves", "alive", "characters"]
 priv fn act(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
     check_names(ask, "actions lines things moves alive characters acted carried notes again")?
     if animation.flag_in(ask, "again")? == Option.Some(true) {
-        let doc = std.json.Doc.parse(again(ask, p)?) catch { _bad => fail animation.stop(NO_SCRIPT) }
+        // On a line of its own: the `catch` would take the reasons of `again` too.
+        let whole = again(ask, p)?
+        let doc = std.json.Doc.parse(whole) catch { _bad => fail animation.stop(NO_SCRIPT) }
         return act_so(doc.root(), p)?
     }
     act_so(ask, p)?

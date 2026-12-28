@@ -98,7 +98,9 @@ test "a hit goes along with its word when pauses are cut, and lands 0.5 s into t
     assert clip(c, "stage-hit-2").start == seconds(0.5)
     says_so(mut c, [project.Word { text: "Nothing", start: 0.1, end: 0.5 }])
     assert send(mut c, "act", r#"{"again":true}"#).starts_with("Nobody says \"boom\".")
-    assert send(mut c, "act", r#"{"again":true,"lines":[]}"#).starts_with("\"again\" plays the script the scene has.")
+    let whole = "\"again\" plays the script the scene has. To change it send all of it, without \"again\"."
+    assert send(mut c, "act", r#"{"again":true,"lines":[{"who":"ben","text":"so"}]}"#) == whole
+    assert send(mut c, "act", r#"{"again":true,"lines":[]}"#) == whole
 }
 
 test "a hit needs time before and after it, and says what it takes" {
