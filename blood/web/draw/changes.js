@@ -16,8 +16,11 @@ import { BOX, IMAGE, LINE, PICTURE, TEXT } from "./frame.js";
 
 /** More places than this are not worth it: the whole canvas is drawn. */
 const MOST_PLACES = 24;
-/** So is more of the canvas than this. */
-const MOST_SHARE = 0.5;
+/**
+ * So is more of the canvas than this: a part is drawn beside and copied over (canvas.js), which
+ * costs more than it saves when most things are in it anyway, as while the timeline scrolls.
+ */
+const MOST_SHARE = 0.25;
 /** Soft edges and shadows reach this far out of a box, in pixels. */
 const REACH = 2;
 

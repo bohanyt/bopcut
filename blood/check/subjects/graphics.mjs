@@ -94,7 +94,7 @@ export default async function (page, check) {
 			"it is cut": () => page.key("s"),
 			"that is undone": () => page.key("Control+z"),
 		};
-		let most = 0;
+		const shares = [];
 		for (const [name, act] of Object.entries(acts)) {
 			const before = await page.stats();
 			await act();
@@ -104,7 +104,7 @@ export default async function (page, check) {
 				throw Error(
 					`when ${name}, ${after.drawn === before.drawn ? "nothing" : "everything"} was drawn again`,
 				);
-			most = Math.max(most, after.share);
+			shares.push(`${(after.share * 100).toFixed(1)}%`);
 			await pixels(false);
 			await tab.evaluate(() => editor.drawWhole());
 			await page.wait();
@@ -115,7 +115,7 @@ export default async function (page, check) {
 					`when ${name}, the picture is not as if all was drawn: ${off}; drawn again was ${JSON.stringify(after.places)}`,
 				);
 		}
-		return `${(most * 100).toFixed(1)}% of the canvas at most`;
+		return `the last frame of each was ${shares.join(", ")} of the canvas`;
 	});
 	if ((await page.stats()).kind !== "WebGPU") return;
 
