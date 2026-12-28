@@ -1,0 +1,28 @@
+== place.set
+Where a clip is, in pixels from the middle of the frame, y down. A title near the top, a picture at half its size:
+{"do":"place.set","clip":"title","x":0,"y":-600}
+{"do":"place.set","clip":"photo","scale":0.5,"turn":-5}
+From where it is now: "dx", "dy", "times", "turnBy". With "at" (a second of the timeline) a setting that has keyframes gets one there.
+{"do":"place.read"} says where all clips are.
+== place.align
+Lines up with the frame, or with "within":"safe" clear of the buttons of a phone's player:
+{"do":"place.align","clip":"title","to":["center-x","bottom"],"within":"safe"}
+{"do":"place.fill","clip":"photo","point":[0.68,0.38]}
+fill covers the frame, with that point of the picture near the middle. fit shows all of it. Points go from 0 to 1.
+{"do":"place.crop","clip":"photo","left":0.1,"right":0.1}
+== place.put
+Puts something on a point of a picture, where it stays when the picture moves. The bottom of a hat on a head:
+{"do":"place.put","clip":"hat","on":"photo","point":[0.4,0.2],"its":[0.5,0.9],"width":0.3}
+Two points on two give size and turn too, as eyes on eyes:
+{"do":"place.put","clip":"hat","on":"photo","point":[[0.3,0.4],[0.5,0.42]],"its":[[0.2,0.5],[0.8,0.5]]}
+{"do":"place.put","clip":"title","beside":"photo","side":"below","gap":20}
+== place.order
+Which clip lies over which: front, back, forward, backward, or "above" or "below" another clip.
+{"do":"place.order","clip":"photo","to":"front"}
+== place.attach
+Goes, turns and grows with another clip from now on. place.detach ends it.
+{"do":"place.attach","clip":"title","to":"photo"}
+== place.reverse
+Plays backwards. "on":false for forwards again.
+{"do":"place.reverse","clip":"take"}
+{"do":"place.stabilize","clip":"take","strength":"medium"}

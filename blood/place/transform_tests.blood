@@ -1,0 +1,223 @@
+/// Place, size and turn by numbers.
+namespace place
+
+test "numbers set where clips are, and undo takes a step back" {
+    let c = alone()
+    let before = project.save(c.project)
+    assert send(mut c, "set", r#"{"clip":"box","x":100,"y":-300,"scale":0.5,"turn":10}"#) == r#"{"clip":"box","placed":[{"clip":"box","x":100,"y":-300,"turn":10,"scaleX":0.5,"scaleY":0.5,"width":540,"height":540,"box":[0.303,0.181,0.882,0.507]}]}"#
+    assert where_is(c, "box", 1.0) == "100 -300 0.5 0.5 10"
+    let _ = send(mut c, "set", r#"{"clips":["box","photo"],"dx":10,"dy":5,"times":2,"turnBy":-10}"#)
+    assert where_is(c, "box", 1.0) == "110 -295 1 1 0" && where_is(c, "photo", 1.0) == "10 5 2 2 -10"
+    for _ in 0..2 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+}
+
+test "a setting with keyframes gets one at the second asked for, and goes along as a whole without one" {
+    let c = alone()
+    key(mut c, "box", "transform.positionX", [(0.0, 0.0), (4.0, 100.0)])
+    let _ = send(mut c, "set", r#"{"clip":"box","at":2,"x":80}"#)
+    assert keys(c, "box", "transform.positionX") == "0=0 2=80 4=100" && number(c, "box", "transform.positionX") == -999.0
+    let _ = send(mut c, "set", r#"{"clip":"box","dx":-10}"#)
+    assert keys(c, "box", "transform.positionX") == "0=-10 2=70 4=90"
+    // The clip doesn't show then, so all its keyframes go along.
+    let _ = send(mut c, "set", r#"{"clip":"box","at":20,"dx":10}"#)
+    assert keys(c, "box", "transform.positionX") == "0=0 2=80 4=100"
+}
+
+test "a mirrored clip stays mirrored, and a width can be a share of the frame" {
+    let c = with_params("photo", [("transform.scaleX", -0.5), ("transform.scaleY", 0.8)])
+    let _ = send(mut c, "set", r#"{"clip":"photo","times":2}"#)
+    assert where_is(c, "photo", 1.0) == "0 0 -1 1.6 0"
+    let _ = send(mut c, "set", r#"{"clip":"photo","width":0.5}"#)
+    assert where_is(c, "photo", 1.0) == "0 0 -0.5 0.8 0"
+    let _ = send(mut c, "set", r#"{"clip":"photo","width":1080,"height":810}"#)
+    assert where_is(c, "photo", 1.0) == "0 0 -1 1 0"
+    let _ = send(mut c, "set", r#"{"clip":"photo","scaleX":2}"#)
+    assert where_is(c, "photo", 1.0) == "0 0 2 1 0"
+}
+
+test "clips line up with the frame, its safe part, and each other" {
+    let c = with_params("box", [("transform.scaleX", 0.2), ("transform.scaleY", 0.1)])
+    set(mut c, "hey", [("transform.positionX", 50.0), ("transform.positionY", 30.0)])
+    let _ = send(mut c, "align", r#"{"clip":"box","to":"left"}"#)
+    assert where_is(c, "box", 1.0) == "-432 0 0.2 0.1 0"
+    let _ = send(mut c, "align", r#"{"clip":"box","to":["right","bottom"],"margin":10}"#)
+    assert where_is(c, "box", 1.0) == "422 896 0.2 0.1 0"
+    let _ = send(mut c, "align", r#"{"clip":"box","to":"top","within":"safe"}"#)
+    assert where_is(c, "box", 1.0) == "422 -714 0.2 0.1 0"
+    let _ = send(mut c, "align", r#"{"clips":["box","hey"],"to":"center-x","within":"clips"}"#)
+    assert near(seen(c, "box", 1.0).x, 190.0) && near(seen(c, "hey", 1.0).x, 190.0) && number(c, "hey", "transform.positionY") == 30.0
+    let _ = send(mut c, "align", r#"{"clips":["box","hey"],"to":"middle"}"#)
+    assert where_is(c, "box", 1.0) == "0 0 0.2 0.1 0" && where_is(c, "hey", 1.0) == "0 0 1 1 0"
+    // A turned clip lines up by the box around it.
+    set(mut c, "box", [("transform.rotate", 90.0)])
+    let _ = send(mut c, "align", r#"{"clip":"box","to":"left"}"#)
+    assert near(seen(c, "box", 1.0).x, -486.0)
+}
+
+test "clips get the same room between them" {
+    let c = with_params("box", [("transform.scaleX", 0.1), ("transform.scaleY", 0.1), ("transform.positionX", -400.0)])
+    set(mut c, "hey", [("transform.scaleX", 0.5), ("transform.scaleY", 0.5), ("transform.positionX", -300.0)])
+    set(mut c, "head", [("transform.scaleX", 0.1), ("transform.scaleY", 0.1), ("transform.positionX", 400.0)])
+    let _ = send(mut c, "spread", r#"{"clips":["head","box","hey"],"way":"across"}"#)
+    // 108, 200 and 108 wide: the one in the middle comes to the middle.
+    assert near(seen(c, "box", 1.0).x, -400.0) && near(seen(c, "hey", 1.0).x, 0.0) && near(seen(c, "head", 1.0).x, 400.0)
+    let _ = send(mut c, "spread", r#"{"clips":["head","box","hey"],"way":"across","gap":10}"#)
+    assert near(seen(c, "box", 1.0).x, -400.0) && near(seen(c, "hey", 1.0).x, -236.0) && near(seen(c, "head", 1.0).x, -72.0)
+    assert send(mut c, "spread", r#"{"clips":["head","box"],"way":"down"}"#).contains("three")
+}
+
+test "a photo fills the frame around a point" {
+    let c = with_params("photo", [("transform.positionX", 77.0)])
+    let said = send(mut c, "fill", r#"{"clip":"photo","point":[0.68,0.38]}"#)
+    assert near(number(c, "photo", "transform.scaleX"), 2.37037) && said.contains(r#""width":2560,"height":1920"#) && !said.contains("warnings")
+    let (x, y) = spot(c, "photo", (0.68, 0.38), 1.0)
+    assert near(x, 0.0) && near(y, -230.4)
+    assert said.contains(r#""zoom":[{"clip":"photo","from":0,"seconds":5,"amount":120,"x":50,"y":38}]"#)
+    assert send(mut c, "fill", r#"{"clip":"photo","point":[1,0.38]}"#).contains("too near the edge")
+}
+
+test "no corner of the frame is bare, however the photo lies" {
+    let looks: Vec<Vec<(str, f64)>> = [
+        [("transform.rotate", 33.0)],
+        [("transform.scaleX", -1.2), ("transform.rotate", -20.0)],
+        [("transform.rotate", 180.0)],
+        [("transform.scaleX", 1.6), ("transform.scaleY", 0.9), ("transform.rotate", 15.0)],
+        [("box.shape", 1.0), ("transform.rotate", 10.0)],
+    ]
+    for look in looks {
+        let c = with_params("photo", look)
+        if look[0].0 == "box.shape" { let _ = send(mut c, "crop", r#"{"clip":"photo","fit":"cover"}"#) }
+        let mirrored = number(c, "photo", "transform.scaleX") < 0.0 && number(c, "photo", "transform.scaleX") > -900.0
+        let _ = send(mut c, "fill", r#"{"clip":"photo","point":[0.68,0.38]}"#)
+        assert (number(c, "photo", "transform.scaleX") < 0.0) == mirrored
+        let doc = std.json.Doc.parse("{${SIZES}}")?
+        let body = try body_of(doc.root(), c.project, c.project.settings.canvas, clip(c, "photo"))
+        let .Ok(.Some(b)) = body else { return assert false }
+        let at = seen(c, "photo", 1.0)
+        for (x, y) in [(-540.0f64, -960.0f64), (540.0, -960.0), (540.0, 960.0), (-540.0, 960.0)] {
+            let own = picture.within(at, picture.Place { x, y })
+            assert own.x >= b.shows.left - 0.01 && own.x <= b.shows.right + 0.01 && own.y >= b.shows.top - 0.01 && own.y <= b.shows.bottom + 0.01
+        }
+    }
+}
+
+test "a photo that grows covers the frame at its smallest" {
+    let c = alone()
+    key(mut c, "photo", "transform.scaleX", [(0.0, 1.0), (4.0, 2.0)])
+    key(mut c, "photo", "transform.scaleY", [(0.0, 1.0), (4.0, 2.0)])
+    let _ = send(mut c, "fill", r#"{"clip":"photo"}"#)
+    assert keys(c, "photo", "transform.scaleX") == "0=2.37 4=4.741"
+    key(mut c, "photo", "transform.scaleX", [(0.0, 0.0), (4.0, 1.0)])
+    key(mut c, "photo", "transform.scaleY", [(0.0, 0.0), (4.0, 1.0)])
+    assert send(mut c, "fill", r#"{"clip":"photo"}"#).contains("the frame is not covered then")
+}
+
+test "what can't fill the frame" {
+    let c = alone()
+    assert send(mut c, "fill", r#"{"clip":"box"}"#) == "Only a photo or a video fills the frame, and \"box\" is a graphic. Send place.set with \"width\" for it."
+    let _ = send(mut c, "attach", r#"{"clip":"head","to":"photo"}"#)
+    assert send(mut c, "fill", r#"{"clip":"head"}"#).starts_with("\"head\" goes with another clip.")
+    key(mut c, "photo", "transform.rotate", [(0.0, 0.0), (4.0, 20.0)])
+    assert send(mut c, "fill", r#"{"clip":"photo"}"#).starts_with("\"photo\" has keyframes for \"turn\"")
+    assert send(mut c, "fill", r#"{"clip":"clip","point":[612,250]}"#) == "\"point\" goes from 0 to 1 across and down the picture, and 612, 250 is not: divide pixels by the picture's width and height."
+    assert ran(mut c, bare(c.project, "fill", r#"{"clip":"clip"}"#)) == "The size of \"film\" is not known here. Send \"sizes\":{\"film\":[1920,1080]} with the pixels of its file."
+}
+
+test "fit shows all of a clip" {
+    let c = with_params("photo", [("transform.scaleX", 3.0), ("transform.scaleY", -3.0), ("transform.positionX", 77.0)])
+    let _ = send(mut c, "fit", r#"{"clip":"photo"}"#)
+    assert where_is(c, "photo", 1.0) == "0 0 1 -1 0"
+    set(mut c, "photo", [("transform.rotate", 90.0)])
+    let _ = send(mut c, "fit", r#"{"clip":"photo"}"#)
+    assert near(seen(c, "photo", 1.0).scale_x, 1.3333)
+}
+
+test "mirroring turns a clip over where it is, and twice brings it back" {
+    let c = with_params("photo", [("transform.positionX", 40.0), ("transform.rotate", 10.0)])
+    key(mut c, "photo", "transform.scaleX", [(0.0, 0.5), (4.0, 2.0)])
+    let _ = send(mut c, "mirror", r#"{"clip":"photo"}"#)
+    assert keys(c, "photo", "transform.scaleX") == "0=-0.5 4=-2" && seen(c, "photo", 0.0).x == 40.0 && seen(c, "photo", 0.0).turn == 10.0
+    let _ = send(mut c, "mirror", r#"{"clip":"photo"}"#)
+    assert keys(c, "photo", "transform.scaleX") == "0=0.5 4=2"
+    let _ = send(mut c, "mirror", r#"{"clips":["box","head"],"way":"down"}"#)
+    assert where_is(c, "box", 1.0) == "0 0 1 -1 0" && where_is(c, "head", 1.0) == "0 0 1 -1 0"
+    assert send(mut c, "mirror", r#"{"clip":"song"}"#).contains("has no place in the picture")
+}
+
+test "a crop cuts the sides off, and off brings them back" {
+    let c = alone()
+    let _ = send(mut c, "crop", r#"{"clip":"photo","left":0.25,"bottom":0.1}"#)
+    let mask = clip(c, "photo").masks[0].clone()
+    assert mask.kind == "rectangle" && near(mask.params.number("width") ?? 0.0, 0.75) && near(mask.params.number("centerX") ?? 0.0, 0.125) && near(mask.params.number("centerY") ?? 0.0, -0.05)
+    // The other sides stay as they were, and what is cut off doesn't count.
+    let _ = send(mut c, "crop", r#"{"clip":"photo","right":0.25}"#)
+    assert clip(c, "photo").masks.len() == 1 && near(clip(c, "photo").masks[0].params.number("width") ?? 0.0, 0.5)
+    let _ = send(mut c, "align", r#"{"clip":"photo","to":"left"}"#)
+    assert near(seen(c, "photo", 1.0).x, -270.0)
+    assert send(mut c, "crop", r#"{"clip":"photo","left":0.8,"right":0.5}"#).starts_with("That leaves nothing")
+    let _ = send(mut c, "crop", r#"{"clip":"photo","off":true}"#)
+    assert clip(c, "photo").masks.is_empty()
+    let _ = send(mut c, "crop", r#"{"clip":"photo","shape":1}"#)
+    assert number(c, "photo", "box.shape") == 1.0 && clip(c, "photo").params.text("box.fit") == .Some("cover")
+    assert send(mut c, "crop", r#"{"clip":"clip","shape":1}"#).starts_with("Only an image has a box")
+}
+
+test "reset puts a clip back, without the keyframes that moved it" {
+    let c = with_params("box", [("transform.scaleX", 0.2), ("transform.rotate", 30.0), ("opacity", 0.5)])
+    key(mut c, "box", "transform.positionX", [(0.0, 10.0), (4.0, 100.0)])
+    key(mut c, "box", "opacity", [(0.0, 0.0), (1.0, 1.0)])
+    let _ = send(mut c, "reset", r#"{"clip":"box"}"#)
+    assert where_is(c, "box", 3.0) == "0 0 1 1 0" && keys(c, "box", "opacity") == "0=0 1=1" && keys(c, "box", "transform.positionX") == ""
+    assert send(mut c, "reset", r#"{"clip":"box"}"#) == "Nothing changes: it is so already."
+}
+
+test "a wrong message is refused with one line that says what to send" {
+    let c = alone()
+    let before = project.save(c.project)
+    for (name, line, why) in [
+        ("set", r#"{"clip":"box"}"#, "Send what to change, as"),
+        ("set", r#"{"clip":"box","rotation":4}"#, "There is no \"rotation\" here. Send one of: x, y,"),
+        ("set", r#"{"clip":"nobody","x":4}"#, "There is no clip \"nobody\". Send one of: hey, box, head, photo, clip, next, song."),
+        ("set", r#"{"clip":"song","x":4}"#, "The clip \"song\" is a audio and has no place in the picture."),
+        ("set", r#"{"clip":"box","x":"left"}"#, "\"x\" is a number from -100000 to 100000."),
+        ("set", r#"{"clip":"box","scaleX":0}"#, "\"scaleX\" is 0.01 or more"),
+        ("set", r#"{"clip":"box","width":7}"#, "\"width\" is a share up to 5"),
+        ("set", r#"{"clip":"box","z":7}"#, "\"z\", \"turnX\" and \"turnY\" are for a 3D scene"),
+        ("align", r#"{"clip":"box","to":"north"}"#, "\"to\" is one of: left, right,"),
+        ("align", r#"{"clip":"box","to":"left","within":"clips"}"#, "\"within\":\"clips\" needs two"),
+        ("spread", r#"{"clips":["box","hey"]}"#, "Send \"way\""),
+        ("crop", r#"{"clip":"box"}"#, "Send how much to cut off"),
+        ("nothing", "{}", "unknown"),
+    ] {
+        let said = send(mut c, name, line)
+        assert said.starts_with(why)
+    }
+    assert project.save(c.project) == before
+}
+
+test "a locked clip, and what a person set on an agent's clip" {
+    let c = alone()
+    let edits: Vec<project.Edit> = [project.Edit.set_clip("s", "head", .Locked(true)), project.Edit.set_clip("s", "box", .AgentId(.Some("square")))]
+    let _ = try c.run("mark", edits, .Strict)
+    assert send(mut c, "set", r#"{"clip":"head","x":4}"#) == "The clip \"head\" is locked, and only a person unlocks it. Leave it out."
+    let _ = send(mut c, "set", r#"{"clip":"box","x":40,"person":true}"#)
+    assert send(mut c, "set", r#"{"clip":"square","x":4}"#) == "A person set transform.positionX on the clip \"box\". Send the same with \"over\":true to change it anyway."
+    let _ = send(mut c, "set", r#"{"clip":"square","x":4,"over":true}"#)
+    assert number(c, "box", "transform.positionX") == 4.0
+}
+
+test "a setting that goes as that of another clip is not changed here" {
+    let c = alone()
+    let link = project.ParamFollow { to: ["head"], path: "transform.positionX" }
+    let change = project.AnimationChange { path: "transform.positionX", channels: .Some(.One(project.Channel { follow: .Some(link) })) }
+    let _ = try c.run("link", [project.Edit.set_clip("s", "box", .Animation(move change))], .Strict)
+    assert send(mut c, "set", r#"{"clip":"box","x":40}"#).starts_with("\"positionX\" of \"box\" goes as that of another clip.")
+}
+
+test "read says where clips are" {
+    let c = with_params("box", [("transform.scaleX", 0.2), ("transform.scaleY", 0.2)])
+    assert send(mut c, "read", r#"{"clip":"box"}"#) == "box graphic: x 0, y 0, scale 0.2, turn 0, layer 1"
+    assert std.text.split(send(mut c, "read", r#"{"at":7}"#), "\n").len() == 1
+    assert send(mut c, "kinds", "{}").contains("stabilize")
+}

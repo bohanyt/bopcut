@@ -290,7 +290,12 @@ priv fn stop_fade(mut c: project.Clip, key: str) { if c.params.get_view(key).is_
 /// Takes clips away, with their captions and the parts of their transitions. Sound taken out of them stays.
 pub fn delete(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>) -> Vec<project.Edit> fails { Refusal } {
     let w = work_on(s)
-    for i in pick(s, w, clips)? { take_away(how, mut w, i) }
+    let picked = pick(s, w, clips)?
+    for i in picked { take_away(how, mut w, i) }
+    for i in picked {
+        let .Some(into) = old_clip(s, w, i).links.transition_of else { continue }
+        if find_piece(s, w, into) is .Some(j) { end_cut(s, mut w, i, heirs(w, j)) }
+    }
     finish(s, how, mut ids, move w)?
 }
 

@@ -1,0 +1,192 @@
+/// For who puts clips somewhere in the picture: where a clip is seen, what its own settings have to be for another
+/// place, and the edits that make it so. The clips given here may be changed copies of those in the scene.
+namespace timeline
+
+/// `time` as ticks after the start of the clip. One outside of the clip counts as its nearest end.
+priv fn within_clip(c: project.Clip, time: tempo.Time) -> f64 { time.sub(c.start).max(tempo.Time.ZERO).min(c.duration).ticks.to_f64() }
+
+/// Where the clip is seen at `time`, on the canvas or in the space of a 3D scene.
+pub fn seen_at(s: project.Scene, c: project.Clip, time: tempo.Time) -> picture.Place { shown_place(poses_of(s, c), c, c.start.ticks.to_f64(), within_clip(c, time), 0) }
+
+/// The place its own settings and keys give it at `time`. For a clip that follows nothing it is where it is seen.
+pub fn own_at(s: project.Scene, c: project.Clip, time: tempo.Time) -> picture.Place { own_place(c, s.is_3d(), within_clip(c, time)) }
+
+/// The place its own settings have to give it at `time` for it to be seen at `there`.
+pub fn own_for(s: project.Scene, c: project.Clip, time: tempo.Time, there: picture.Place) -> picture.Place {
+    let .Some(a) = c.links.attached else { return there }
+    let p = poses_of(s, c)
+    let at = c.start.ticks.to_f64() + within_clip(c, time)
+    let .Some(h) = followed(p, c, at) else { return there }
+    picture.placed(rest_of(a), picture.within(holder_place(p, h, at, 0), there))
+}
+
+/// The clip without what sways or wiggles by itself, to measure it by the settings somebody gave it.
+pub fn stilled(c: project.Clip) -> project.Clip {
+    let out = c.clone()
+    for a in mut out.animations {
+        let .One(channel) = a.channels else { continue }
+        if !(channel.rule is .Some(rule) && (rule.text("kind") == .Some("wiggle") || rule.text("kind") == .Some("sway"))) { continue }
+        let still = channel.clone()
+        still.rule = .None
+        a.channels = .One(still)
+    }
+    out
+}
+
+/// Moves, turns and sizes the clip from its own place `from` to `to`, each what `own_at` says. Only what is different
+/// is written. A setting with keys gets one at `time` and keeps the others. When the clip doesn't show then, with
+/// `whole`, or in a loop, all its keys go along. A clip that follows a point goes along as a whole, and stays on it.
+pub fn set_own_place(mut c: project.Clip, deep: bool, time: tempo.Time, whole: bool, from: picture.Place, to: picture.Place) {
+    let on_point = if c.links.attached is .Some(a) { a.offset.is_some() } else { false }
+    let grows = if c.links.attached is .Some(a) { a.size.is_some() } else { false }
+    let turns = if c.links.attached is .Some(a) { a.turn.is_some() } else { false }
+    if on_point { shift_from_point(mut c, within_clip(c, time), from, to) }
+    for n in 0..ways_of(deep) {
+        if on_point && n < 2 { continue }
+        let all = whole || (on_point && ((turns && n == 2) || (grows && (n == 3 || n == 4))))
+        if std.f64.abs(part(to, n) - part(from, n)) > 0.0000005 { set_own(mut c, WAYS[n].path, time, all, part(from, n), part(to, n)) }
+    }
+}
+
+/// Gives the setting `path` the value `to` at `time`, where it was `from`. See `set_own_place`.
+pub fn set_own(mut c: project.Clip, path: str, time: tempo.Time, whole: bool, from: f64, to: f64) {
+    let least = picture.limits_of(path).away
+    let index = c.animations.find_index({ a => a.path == path })
+    let has_keys = if index is .Some(i) { c.animations[i].channels is .One(channel) && !channel.keys.is_empty() } else { false }
+    let goal = tidy(kept_away(to, from, least))
+    if !has_keys {
+        c.params.set(path, .Number(goal))
+        // What sways by itself goes as far as before, next to the size.
+        if index is .Some(i) && least > 0.0 && from != 0.0 { c.animations[i].channels = scaled(std.mem.replace(mut c.animations[i].channels, .Json("")), goal / from, 0.0) }
+        return
+    }
+    let .Some(i) = index else { return }
+    let local = time.sub(c.start)
+    let id = "${c.id}:${path}:${local.ticks}"
+    let .One(channel) = c.animations[i].channels else { return }
+    let new = channel.clone()
+    let stands_on_key = new.keys.any({ k => k.time == local })
+    let is_loop = if new.rule is .Some(rule) { rule.text("kind") == .Some("loop") } else { false }
+    if !whole && local >= tempo.Time.ZERO && local < c.duration && (stands_on_key || !is_loop) {
+        put_own_key(mut new, id, local, goal)
+        c.animations[i].channels = .One(new)
+        return
+    }
+    let by_share = least > 0.0 && std.f64.abs(from) >= least
+    let moved = scaled(.One(new), if by_share { to / from } else { 1.0 }, if by_share { 0.0 } else { to - from })
+    c.animations[i].channels = if least > 0.0 { sized_away(move moved, channel.clone(), least) } else { moved }
+}
+
+/// The key at `local` gets the value. A new one goes on the way the one before it went.
+priv fn put_own_key(mut channel: project.Channel, id: str, local: tempo.Time, value: f64) {
+    let before: Option<project.Keyframe> = .None
+    for k in mut channel.keys {
+        if k.time == local {
+            k.value = .Number(value)
+            return
+        }
+        if k.time < local && (if before is .Some(was) { was.time <= k.time } else { true }) { before = .Some(k.clone()) }
+    }
+    let segment: str = if before is .Some(was) { was.segment.clone() ?? "linear" } else { "linear" }
+    let name = id.clone()
+    while channel.keys.any({ k => k.id == name }) { name = "${name}+" }
+    channel.keys.push(project.Keyframe { id: name, time: local, value: .Number(value), segment: .Some(segment), tangent: .Some("flat") })
+    channel.keys.sort_by_key { k => k.time.ticks }
+}
+
+/// A size never goes through nothing: it stops at the smallest one, on the side it is on.
+priv fn kept_away(x: f64, was: f64, least: f64) -> f64 {
+    if std.f64.abs(x) >= least { return x }
+    if x < 0.0 || (x == 0.0 && was < 0.0) { -least } else { least }
+}
+
+priv fn sized_away(move channels: project.Channels, was: project.Channel, least: f64) -> project.Channels {
+    change_channels(move channels) { move channel =>
+        for i in 0..channel.keys.len() {
+            let .Number(x) = channel.keys[i].value else { continue }
+            channel.keys[i].value = .Number(kept_away(x, if i < was.keys.len() { was.keys[i].value.number() ?? 1.0 } else { 1.0 }, least))
+        }
+        channel
+    }
+}
+
+/// How much the thing in the video grew and turned since the clip was put on it, `local` ticks into the clip.
+priv fn grown_since(c: project.Clip, a: project.Attachment, local: f64) -> (f64, f64) {
+    let own = own_place(c, false, local)
+    let size = if a.size is .Some(x) && x != 0.0 { own.scale_x / x } else { 1.0 }
+    let turn = if a.turn is .Some(x) { own.turn - x } else { 0.0 }
+    (size, turn)
+}
+
+/// How much further `by` is across or down, `local` ticks into the clip.
+priv fn further(c: project.Clip, a: project.Attachment, by: picture.Place, n: u64, local: f64) -> f64 {
+    let (size, turn) = grown_since(c, a, local)
+    part(picture.placed(picture.Place { turn, scale_x: size, scale_y: size }, picture.Place { x: by.x, y: by.y }), n)
+}
+
+/// Moves a clip that stays by a point of a video: it is then further from it on its whole way, by as much as that
+/// grew and turned at each moment.
+priv fn shift_from_point(mut c: project.Clip, local: f64, from: picture.Place, to: picture.Place) {
+    let .Some(link) = c.links.attached else { return }
+    let a = link.clone()
+    let offset = a.offset.clone() ?? project.Params.new()
+    let was = c.clone()
+    let (size, turn) = grown_since(was, a, local)
+    let by = picture.within(picture.Place { turn, scale_x: size, scale_y: size }, picture.Place { x: to.x - from.x, y: to.y - from.y })
+    for n in 0..2u64 {
+        c.params.set(WAYS[n].path, .Number(tidy((c.params.number(WAYS[n].path) ?? 0.0) + further(was, a, by, n, 0.0))))
+        for x in mut c.animations {
+            if x.path != WAYS[n].path { continue }
+            x.channels = change_channels(std.mem.replace(mut x.channels, .Json(""))) { move channel =>
+                for k in mut channel.keys { if k.value is .Number(v) { k.value = .Number(tidy(v + further(was, a, by, n, k.time.ticks.to_f64()))) } }
+                channel
+            }
+        }
+    }
+    offset.set("x", .Number(tidy((offset.number("x") ?? 0.0) + by.x)))
+    offset.set("y", .Number(tidy((offset.number("y") ?? 0.0) + by.y)))
+    let new_size: Option<f64> = if a.size is .Some(x) && from.scale_x != 0.0 { .Some(tidy(x * to.scale_x / from.scale_x)) } else { a.size }
+    let new_turn: Option<f64> = if a.turn is .Some(x) { .Some(tidy(x + to.turn - from.turn)) } else { .None }
+    c.links.attached = .Some(project.Attachment { offset: .Some(offset), size: new_size, turn: new_turn, ..a.clone() })
+}
+
+/// Moves, turns and sizes the clip as a whole from its own place `from` to `to`: all its keys go along.
+pub fn shift_own(mut c: project.Clip, deep: bool, from: picture.Place, to: picture.Place) { shift_place(mut c, deep, from, to) }
+
+/// Mirrors the clip where it is, from left to right or from top to bottom, on its whole way.
+pub fn mirror_own(mut c: project.Clip, across: bool) {
+    shift_place(mut c, false, picture.Place {}, if across { picture.Place { scale_x: -1.0 } } else { picture.Place { scale_y: -1.0 } })
+}
+
+/// Lets the clip, a copy, follow others: from `time` on it goes where they go, and then it is where its own settings
+/// say. `attach_at` leaves it where it is seen instead.
+pub fn go_with(s: project.Scene, mut c: project.Clip, to: Vec<str>, time: tempo.Time) fails { Refusal } {
+    can_follow(s, c.id, to)?
+    c.links.attached = .Some(project.Attachment { to: to.clone() })
+    let at = c.start.ticks.to_f64() + within_clip(c, time)
+    let p = poses_of(s, c)
+    let .Some(h) = followed(p, c, at) else { fail .NoPicture }
+    let holder = holder_place(p, h, at, 0)
+    if std.f64.abs(holder.scale_x) < NO_SIZE || std.f64.abs(holder.scale_y) < NO_SIZE { fail .NothingToSee }
+    let rest = project.Params.new()
+    for n in 0..ways_of(s.is_3d()) { rest.set(WAYS[n].rest, .Number(part(holder, n))) }
+    c.links.attached = .Some(project.Attachment { to: to.clone(), rest })
+}
+
+/// The edits that make clips of the scene into these: their settings, keys, masks, effects and what they follow.
+pub fn edits_to(s: project.Scene, clips: Vec<project.Clip>) -> Vec<project.Edit> {
+    let e = emit_for(s)
+    for new in clips { if s.clip(new.id) is .Some(old) { emit_difference(mut e, old, new) } }
+    e.edits
+}
+
+/// Where the clip that is followed was when `a` was made.
+pub fn held_place(a: project.Attachment) -> picture.Place { rest_of(a) }
+
+/// What a clip follows that stays by a point of a video. `rest` is where the video is seen at the moment of the pick, and
+/// `offset`, `size` and `turn` how the clip lies by the point then.
+pub fn on_point(video: str, rest: picture.Place, move offset: project.Params, size: Option<f64>, turn: Option<f64>) -> project.Attachment {
+    let held = project.Params.new()
+    for n in 0..5 { held.set(WAYS[n].rest, .Number(part(rest, n))) }
+    project.Attachment { to: [video.clone()], rest: held, offset: .Some(move offset), size, turn }
+}

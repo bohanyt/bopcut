@@ -93,8 +93,22 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | Groups | groups; a clip brings its whole group into the new one; a locked clip keeps a group from being made or taken apart |
 | Hide, mute and lock clips | switches skip locked clips |
 | Captions follow their clip | a caption moves with its clip, unless it is moved as well or locked; a caption that would land on another clip goes to a track with room; a split clip shares out its caption |
-| Transitions follow their cut | a transition stays at its cut; a transition on the main track goes with its clips and leaves no gap |
+| Transitions follow their cut, and a slide goes with its transition, also when only that is deleted | a transition stays at its cut; a slide stops when its transition goes; a transition on the main track goes with its clips and leaves no gap |
 | Sound comes out of a video and goes back | sound comes out of a video and goes back; sound taken out goes to a track with the same effects |
+
+## Places in the picture
+
+What `place` builds on. Its messages have their own page.
+
+| rule | test |
+|---|---|
+| A changed value on a setting with keyframes: one at the playhead, or all along | a new value gets a key at the playhead, and outside of the clip all keys go along |
+| Sizes with keyframes | a size goes by its share, and never through nothing |
+| Loops, sways and wiggles go on | a loop goes along as a whole, but for the key one stands on; what sways goes on around the new value, as far as before next to the size |
+| The own settings of a clip that follows another, for a place it should be seen at | where a clip shows, and what its settings have to be for another place |
+| By a point of a video | a clip on a point of a video keeps its distance as that grows and turns |
+| Mirror | a mirrored clip stays where it is, on its whole way |
+| Another file for the same part, and back | a clip plays another file made of a part of its media, and its own again |
 
 ## For an agent
 

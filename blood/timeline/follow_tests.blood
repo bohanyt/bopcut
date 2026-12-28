@@ -152,8 +152,16 @@ test "a slide stops when its transition goes" {
     let s = faded()
     let keys: Vec<project.Keyframe> = [project.Keyframe { id: "k1", time: sec(0.0), value: .Number(1920.0) }, project.Keyframe { id: "k2", time: sec(1.0), value: .Number(0.0) }]
     s.tracks.main.clips[1].animations = [project.Animation { path: "transform.positionX", channels: .One(project.Channel { keys: move keys }) }]
+    s.tracks.overlay[0].clips[0].animations = [way("transform.positionX", 0.0, -1920.0, 1.0)]
     assert after(s, delete(s, steady(), mut fresh(), ["a"])?)?.tracks.main.clips[0].animations.is_empty()
     assert !after(s, delete(s, steady(), mut fresh(), ["b"])?)?.tracks.main.clips.is_empty()
+    // The same when only the part is deleted. A locked clip stays as it is, and so does one that moves by itself.
+    assert after(s, delete(s, steady(), mut fresh(), ["x"])?)?.tracks.main.clips[1].animations.is_empty()
+    let locked = s.clone()
+    locked.tracks.main.clips[1].locked = true
+    assert after(locked, delete(locked, steady(), mut fresh(), ["x"])?)?.tracks.main.clips[1].animations.len() == 1
+    s.tracks.overlay[0].clips[0].animations = [way("opacity", 1.0, 0.0, 1.0)]
+    assert after(s, delete(s, steady(), mut fresh(), ["x"])?)?.tracks.main.clips[1].animations.len() == 1
 }
 
 test "sound taken out of a video closes up with it, and stays when it is moved alone" {

@@ -1,0 +1,359 @@
+/// Clips that go with another clip, or with a point of a video.
+namespace place
+
+/// Lets clips go, turn and grow with another one. They stay where they are seen at "at". With "to":"controller" that is
+/// a new clip nobody sees, in the middle of them.
+priv fn attach(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["to"])?
+    let s = scene_in(ask, p)?
+    let ids = animation.free_clips(ask, s)?
+    let at = moment_in(ask, "at")?
+    if !feature.has(ask, "to") { fail animation.stop("Send \"to\" with the id of the clip to go with, as {\"clip\":\"title\",\"to\":\"card\"}, or \"to\":\"controller\" for a new one that only moves others.") }
+    let after = p.clone()
+    let edits: Vec<project.Edit> = []
+    let to: Vec<str> = []
+    if feature.text(ask, "to") == .Some("controller") && s.clip("controller").is_none() {
+        let (made, id) = new_controller(ask, p, s, ids, at)?
+        let _ = try after.apply_all(made.clone())
+        edits = made.clone()
+        to.push(id)
+    } else { to = animation.clips_under(ask, s, "to")? }
+    if to.len() != 1 { fail animation.stop("\"to\" is one clip.") }
+    for id in ids {
+        let now = after.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
+        let c = now.clip(id) ?? continue
+        animation.need_shown(c)?
+        let holder = now.clip(to[0]) ?? continue
+        let both = c.start.max(holder.start)
+        let time = at ?? if both < c.end() && both < holder.end() { both } else { c.start }
+        let more = timeline.attach_at(now, id, to, time) catch { why => fail animation.stopped(why, now) }
+        let _ = try after.apply_all(more.clone())
+        edits.append_move(more)
+    }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, ids)
+    v.text("to", to[0])
+    animation.step(ask, p, "Attach", move edits, v)?
+}
+
+/// The edits that put in a clip that only moves others, as long as all of them, and its id.
+priv fn new_controller(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>, at: Option<tempo.Time>) -> (Vec<project.Edit>, str) fails { animation.Stop } {
+    let w = work_on(ask, p, s, ids, [])?
+    w.at = at
+    let places: Vec<picture.Place> = [place_now(w, nth_clip(w, i)) for i in 0..w.ids.len()]
+    let b = box_around(w, places)
+    let from = nth_clip(w, 0).start
+    let to = nth_clip(w, 0).end()
+    for i in 1..w.ids.len() {
+        from = from.min(nth_clip(w, i).start)
+        to = to.max(nth_clip(w, i).end())
+    }
+    let c = project.Clip { id: "", name: "Controller", content: .Graphic("controller"), start: from, duration: to.sub(from) }
+    c.params.set("transform.positionX", .Number(tidied(middle_x(b))))
+    c.params.set("transform.positionY", .Number(tidied(middle_y(b))))
+    let made = timeline.Ids.new("controller")
+    let edits = timeline.add(s, animation.how_of(ask, p), mut made, move c, .Auto) catch { why => fail animation.stopped(why, s) }
+    let new = timeline.new_clips(edits)
+    if new.is_empty() { fail animation.stop("There is no room for a controller.") }
+    (edits.clone(), new[0].clone())
+}
+
+/// Lets clips go again. They stay where they are seen at "at", or at their start. The keys that kept one on a point of a
+/// video go too.
+priv fn detach(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, [])?
+    let s = scene_in(ask, p)?
+    let ids = animation.free_clips(ask, s)?
+    let at = moment_in(ask, "at")?
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        if c.links.attached.is_none() { fail animation.stop("\"${id}\" goes with nothing. Leave it out.") }
+        edits.append_move(timeline.detach_at(s, id, at ?? c.start) catch { why => fail animation.stopped(why, s) })
+    }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, ids)
+    animation.step(ask, p, "Detach", move edits, v)?
+}
+
+/// Where the point was: across and down the picture, how large and how turned the thing at it is. `is_seen` is false
+/// where it was covered or gone.
+@derive(Copy)
+priv struct Spotted { time: tempo.Time, x: f64, y: f64, size: f64, turn: f64, is_seen: bool }
+
+/// Puts a clip on a point of a video, from what somebody measured: "points" has [seconds, x, y, size, turn] for each
+/// moment of the timeline, and [seconds] for one at which the point was not to be seen.
+priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["video", "points", "on", "size", "turn", "from"])?
+    let s = scene_in(ask, p)?
+    let ids = animation.free_clips(ask, s)?
+    if ids.len() != 1 { fail animation.stop("One \"clip\" follows a point at a time.") }
+    if !feature.has(ask, "video") { fail animation.stop("Send \"video\" with the id of the clip whose picture has the point.") }
+    let videos = animation.clips_under(ask, s, "video")?
+    if videos.len() != 1 { fail animation.stop("\"video\" is one clip.") }
+    let video = s.clip(videos[0]) ?? fail animation.stop(animation.NO_SCENE)
+    if !(video.content is .Video(_)) { fail animation.stop("\"${video.id}\" is a ${video.content.kind()}. A point is followed in a video; for another clip send place.attach.") }
+    let w = work_on(ask, p, s, ids, [video.id.clone()])?
+    need_flat(w, "Send place.attach.")?
+    if ids[0] == video.id || is_led_by(w.s, video.id, ids[0]) { fail animation.stop("\"${video.id}\" goes with \"${ids[0]}\", so that can't stay by a point of it. Send place.detach for \"${video.id}\" first.") }
+    let old = nth_clip(w, 0)
+    let body = need_body(w, video.to_owned())?
+    let grid = p.settings.fps.grid()
+    let grows = animation.flag_in(ask, "size")? ?? false
+    let turns = animation.flag_in(ask, "turn")? ?? false
+    let from = moment_in(ask, "from")?
+    let points = believed(spots_in(ask, grid, old)?)
+    let first = points.find_index({ x => x.is_seen }) ?? fail animation.stop("The point is not seen at any of these moments. Pick it again at another one.")
+    // At the pick the clip stays where it is; "on" puts its middle on the point.
+    let pick = w.at ?? points[first].time
+    if pick < old.start || pick > old.end() { fail animation.stop("\"at\" ${animation.sec(pick)} is outside of \"${old.id}\", which shows from ${animation.sec(old.start)} to ${animation.sec(old.end())}.") }
+    let was = old.links.attached.clone()
+    let goes_on = from.is_some()
+    if goes_on {
+        let is_same = if was is .Some(a) { a.offset.is_some() && a.to.contains(video.id) } else { false }
+        if !is_same { fail animation.stop("\"${old.id}\" doesn't follow a point of \"${video.id}\" yet. Leave \"from\" out to start anew.") }
+        if feature.has(ask, "on") || feature.has(ask, "size") || feature.has(ask, "turn") { fail animation.stop("With \"from\" the clip goes on as it did. Leave \"on\", \"size\" and \"turn\" out.") }
+    }
+    let c = old.clone()
+    let seen = timeline.seen_at(w.s, timeline.stilled(old), pick)
+    let rest = picture.Place {}
+    let offset_x = 0.0
+    let offset_y = 0.0
+    let own_size = (seen.scale_x, seen.scale_y)
+    let own_turn = seen.turn
+    let picked = spot_at(points, pick)
+    if goes_on && was is .Some(a) {
+        rest = timeline.held_place(a)
+        grows = a.size.is_some()
+        turns = a.turn.is_some()
+        if a.offset is .Some(offset) {
+            offset_x = offset.number("x") ?? 0.0
+            offset_y = offset.number("y") ?? 0.0
+        }
+        let now = timeline.own_at(w.s, timeline.stilled(old), pick)
+        let size = a.size ?? now.scale_x
+        own_size = (size, if now.scale_x != 0.0 { now.scale_y / now.scale_x * size } else { size })
+        own_turn = a.turn ?? now.turn
+    } else {
+        rest = timeline.seen_at(w.s, video.to_owned(), pick)
+        let (px, py) = on_video(rest, body, picked)
+        if !(animation.flag_in(ask, "on")? ?? false) {
+            offset_x = seen.x - px
+            offset_y = seen.y - py
+        }
+    }
+    let offset = project.Params.new()
+    offset.set("x", .Number(tidied(offset_x)))
+    offset.set("y", .Number(tidied(offset_y)))
+    // Each moment as five numbers: across, down, size both ways, turn.
+    let way: Vec<Step> = []
+    let growth = if goes_on { 1.0 } else { picked.size }
+    let turned = if goes_on { 0.0 } else { picked.turn }
+    for x in points {
+        if from is .Some(t) && x.time < t { continue }
+        let (px, py) = on_video(rest, body, x)
+        let size = if grows && growth != 0.0 { x.size / growth } else { 1.0 }
+        let turn = if turns { (x.turn - turned) * side(rest.scale_x * rest.scale_y) } else { 0.0 }
+        let (dx, dy) = point_at(picture.Place { turn, scale_x: size, scale_y: size }, offset_x, offset_y)
+        way.push(Step { time: x.time.sub(old.start), at: [px + dx, py + dy, own_size.0 * size, own_size.1 * size, own_turn + turn], is_seen: x.is_seen })
+    }
+    if way.is_empty() { fail animation.stop("None of the \"points\" is at or after \"from\".") }
+    let lost = wait_where_lost(mut way)
+    let kept = few_steps(way)
+    let paths: Vec<str> = ["transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY", "transform.rotate"]
+    for n in 0..5u64 {
+        if (n == 4 && !turns) || ((n == 2 || n == 3) && !grows) { continue }
+        put_way(mut c, paths[n], n, way, kept, from, grid.frame())
+    }
+    if !goes_on {
+        let at_size: Option<f64> = if grows { .Some(tidied(own_size.0)) } else { .None }
+        let at_turn: Option<f64> = if turns { .Some(tidied(own_turn)) } else { .None }
+        c.links.attached = .Some(timeline.on_point(video.id, rest, move offset, at_size, at_turn))
+        // What doesn't follow keeps its own keys, and only has to look as before.
+        let own = timeline.own_at(w.s, timeline.stilled(old), pick)
+        if !grows {
+            timeline.set_own(mut c, "transform.scaleX", pick, true, own.scale_x, own_size.0)
+            timeline.set_own(mut c, "transform.scaleY", pick, true, own.scale_y, own_size.1)
+        }
+        if !turns { timeline.set_own(mut c, "transform.rotate", pick, true, own.turn, own_turn) }
+    }
+    let v = feature.Values.new()
+    v.text("clip", c.id)
+    v.count("keys", kept.len())
+    v.json("range", "[${animation.sec(way[0].time.add(old.start))},${animation.sec(way[way.len() - 1].time.add(old.start))}]")
+    let gone = tempo.Time.ZERO
+    let spans: Vec<str> = []
+    for (a, b) in lost {
+        gone = gone.add(b.sub(a))
+        spans.push("[${animation.sec(a.add(old.start))},${animation.sec(b.add(old.start))}]")
+    }
+    v.json("lost", "[${std.text.join(spans, ",")}]")
+    let all = way[way.len() - 1].time.sub(way[0].time)
+    v.number("lostShare", if all > tempo.Time.ZERO { gone.to_seconds() / all.to_seconds() } else { 0.0 })
+    let travel = 0.0
+    for i in 1..way.len() { travel += length(way[i].at[0] - way[i - 1].at[0], way[i].at[1] - way[i - 1].at[1]) }
+    v.number("travel", travel)
+    animation.step(ask, p, "Follow a point", changes(w, [c]), v)?
+}
+
+/// One moment of the way: five numbers, and whether the point was seen.
+priv struct Step { time: tempo.Time, at: Vec<f64>, is_seen: bool }
+
+/// Where the point is on the canvas when the video is at `rest`.
+priv fn on_video(rest: picture.Place, body: Body, x: Spotted) -> (f64, f64) { point_at(rest, (x.x - 0.5) * body.whole_width, (x.y - 0.5) * body.whole_height) }
+
+/// The points of the message on whole frames within the clip, in their order.
+priv fn spots_in(ask: std.json.DocNode, grid: tempo.Grid, c: project.Clip) -> Vec<Spotted> fails { animation.Stop } {
+    let wanted = "\"points\" is a list of [seconds, x, y] with x and y from 0 to 1, then size and turn if you have them, and [seconds] where the point isn't seen."
+    let all = ask.get("points") ?? fail animation.stop(wanted)
+    if !all.is_array() || all.len() == 0 { fail animation.stop(wanted) }
+    let out: Vec<Spotted> = []
+    for i in 0..all.len() {
+        let at = all.at(i) ?? break
+        let numbers: Vec<f64> = []
+        for k in 0..at.len() { numbers.push((at.at(k) ?? fail animation.stop(wanted)).as_f64() ?? fail animation.stop(wanted)) }
+        if !at.is_array() || numbers.is_empty() || numbers.len() == 2 || numbers.len() > 5 || !(numbers[0] >= 0.0 && numbers[0] <= 1000000.0) { fail animation.stop(wanted) }
+        let time = grid.nearest(tempo.Time.seconds(numbers[0]))
+        if time < c.start || time > c.end() { continue }
+        let x = Spotted { time, x: 0.5, y: 0.5, size: 1.0, turn: 0.0, is_seen: numbers.len() > 1 }
+        if x.is_seen {
+            need_share("points", numbers[1], numbers[2])?
+            x.x = numbers[1]
+            x.y = numbers[2]
+            if numbers.len() > 3 { x.size = numbers[3] }
+            if numbers.len() > 4 { x.turn = numbers[4] }
+            if !(x.size > 0.0 && x.size < 1000.0 && abs(x.turn) < 100000.0) { fail animation.stop(wanted) }
+        }
+        out.push(x)
+    }
+    if out.is_empty() { fail animation.stop("None of the \"points\" is while \"${c.id}\" shows, from ${animation.sec(c.start)} to ${animation.sec(c.end())} s.") }
+    out.sort_by_key { x => x.time.ticks }
+    out
+}
+
+/// A point that is seen for a frame or two between two times without it is likely something else.
+priv fn believed(points: Vec<Spotted>) -> Vec<Spotted> {
+    let out = points.clone()
+    let i: u64 = 0
+    while i < out.len() {
+        let end = i
+        while end < out.len() && out[end].is_seen == out[i].is_seen { end += 1 }
+        if out[i].is_seen && end - i <= 2 && i > 0 && end < out.len() { for k in i..end { out[k].is_seen = false } }
+        i = end
+    }
+    out
+}
+
+/// The point at `time`: between two that were seen, or the nearest of them.
+priv fn spot_at(points: Vec<Spotted>, time: tempo.Time) -> Spotted {
+    let before: Option<Spotted> = .None
+    let after: Option<Spotted> = .None
+    for x in points {
+        if !x.is_seen { continue }
+        if x.time <= time { before = .Some(x) } else if after.is_none() { after = .Some(x) }
+    }
+    let a = before ?? after ?? points[0]
+    let b = after ?? a
+    let all = b.time.sub(a.time).to_seconds()
+    let share = if all > 0.0 { time.sub(a.time).to_seconds() / all } else { 0.0 }
+    Spotted { time, x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share, size: a.size + (b.size - a.size) * share, turn: a.turn + (b.turn - a.turn) * share, is_seen: true }
+}
+
+priv const SHORT_LOSS: f64 = 0.25
+
+/// Where the point is lost for a moment, the clip goes straight on to where it is seen again. For longer it waits at the
+/// last place, and those times are the answer.
+priv fn wait_where_lost(mut way: Vec<Step>) -> Vec<(tempo.Time, tempo.Time)> {
+    let out: Vec<(tempo.Time, tempo.Time)> = []
+    let i: u64 = 0
+    while i < way.len() {
+        if way[i].is_seen {
+            i += 1
+            continue
+        }
+        let end = i
+        while end < way.len() && !way[end].is_seen { end += 1 }
+        let last = if end < way.len() { way[end].time } else { way[way.len() - 1].time }
+        let from = if i > 0 { way[i - 1].time } else { way[0].time }
+        let is_short = i > 0 && end < way.len() && last.sub(from).to_seconds() < SHORT_LOSS
+        for k in i..end {
+            if is_short {
+                let share = way[k].time.sub(from).to_seconds() / last.sub(from).to_seconds()
+                way[k].at = [way[i - 1].at[n] + (way[end].at[n] - way[i - 1].at[n]) * share for n in 0..5u64]
+                way[k].is_seen = true
+            } else if i > 0 { way[k].at = way[i - 1].at.clone() } else if end < way.len() { way[k].at = way[end].at.clone() }
+        }
+        if !is_short { out.push((way[i].time, last)) }
+        i = end
+    }
+    out
+}
+
+/// How far a key may be from the measured way: pixels, sizes and degrees.
+priv fn off_way(way: Vec<Step>, a: u64, b: u64, i: u64) -> f64 {
+    let all = way[b].time.sub(way[a].time).to_seconds()
+    let share = if all > 0.0 { way[i].time.sub(way[a].time).to_seconds() / all } else { 0.0 }
+    let off: Vec<f64> = [way[i].at[n] - way[a].at[n] - (way[b].at[n] - way[a].at[n]) * share for n in 0..5u64]
+    let size = std.f64.max(abs(off[2]) / std.f64.max(abs(way[i].at[2]), 0.01), abs(off[3]) / std.f64.max(abs(way[i].at[3]), 0.01))
+    std.f64.max(length(off[0], off[1]) / 0.6, std.f64.max(size / 0.01, abs(off[4]) / 0.5))
+}
+
+/// The moments that get a key: as few as keep the clip within a pixel of the point.
+priv fn few_steps(way: Vec<Step>) -> Vec<u64> {
+    let last = way.len() - 1
+    let marks: Vec<bool> = [i == 0 || i == last for i in 0..way.len()]
+    // Where the point comes back, the clip jumps to it.
+    for i in 1..way.len() {
+        if !way[i].is_seen || way[i - 1].is_seen { continue }
+        marks[i] = true
+        marks[i - 1] = true
+    }
+    for i in 0..last { if way[i].is_seen && !way[i + 1].is_seen { marks[i] = true } }
+    let open: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    for i in 1..way.len() {
+        if !marks[i] { continue }
+        open.push((from, i))
+        from = i
+    }
+    while open.try_pop() is .Some(span) {
+        let (a, b) = span
+        let worst = a
+        let most = 1.0
+        for i in a + 1..b {
+            let off = off_way(way, a, b, i)
+            if off > most {
+                most = off
+                worst = i
+            }
+        }
+        if worst == a { continue }
+        marks[worst] = true
+        open.push((a, worst))
+        open.push((worst, b))
+    }
+    [i for i in 0..way.len() if marks[i]]
+}
+
+/// The keys of one setting. Those before `from` stay, and the clip goes its old way up to the frame before.
+priv fn put_way(mut c: project.Clip, path: str, n: u64, way: Vec<Step>, kept: Vec<u64>, from: Option<tempo.Time>, frame: tempo.Time) {
+    let keys: Vec<project.Keyframe> = []
+    if from is .Some(t) {
+        for a in c.animations {
+            if a.path != path { continue }
+            let last = t.sub(c.start).sub(frame)
+            if a.channels is .One(channel) { for k in channel.keys { if k.time < last { keys.push(k.clone()) } } }
+            if last < tempo.Time.ZERO { continue }
+            let was = picture.number_of(c.animations, path, last.ticks.to_f64(), c.params.number(path) ?? 0.0)
+            keys.push(project.Keyframe { id: "${c.id}:${path}:${last.ticks}", time: last, value: .Number(tidied(was)), segment: .Some("step"), tangent: .Some("flat") })
+        }
+    }
+    for i in kept {
+        // A clip that waits jumps when the point is back.
+        let waits = !way[i].is_seen && i + 1 < way.len() && way[i + 1].is_seen
+        keys.push(project.Keyframe { id: "${c.id}:${path}:${way[i].time.ticks}", time: way[i].time, value: .Number(tidied(way[i].at[n])), segment: .Some(if waits { "step" } else { "linear" }), tangent: .Some("flat") })
+    }
+    if from.is_none() { c.params.set(path, .Number(tidied(way[kept[0]].at[n]))) }
+    c.animations.retain({ a => a.path != path })
+    c.animations.push(project.Animation { path: path.clone(), channels: .One(project.Channel { keys: move keys }) })
+}

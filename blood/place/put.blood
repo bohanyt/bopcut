@@ -1,0 +1,241 @@
+/// Putting a clip by a point: a hat on a head in a photo, both eyes on both eyes, a label beside a door.
+namespace place
+
+/// What a clip is put on: the frame, or the picture of another clip. Flat, with the size it is seen at.
+priv struct Ground {
+    /// Where it is and how it is turned, at scale 1.
+    plane: picture.Place
+    /// The whole picture in canvas pixels, below 0 where it is mirrored.
+    width: f64
+    height: f64
+}
+
+priv fn Ground.at(g: Ground, x: f64, y: f64) -> (f64, f64) { ((x - 0.5) * g.width, (y - 0.5) * g.height) }
+
+priv fn put(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    need_names(ask, ["on", "point", "its", "width", "beside", "side", "gap", "attach"])?
+    let s = scene_in(ask, p)?
+    let ids = animation.free_clips(ask, s)?
+    let key = if feature.has(ask, "beside") { "beside" } else { "on" }
+    if feature.has(ask, "beside") && feature.has(ask, "on") { fail animation.stop("Send \"on\" with a \"point\" of it, or \"beside\" with a \"side\", not both.") }
+    let other: Option<str> = if feature.has(ask, key) {
+        let named = animation.clips_under(ask, s, key)?
+        if named.len() != 1 { fail animation.stop("\"${key}\" is one clip.") }
+        if ids.contains(named[0]) { fail animation.stop("\"${named[0]}\" can't be put on itself. Send another \"${key}\".") }
+        .Some(named[0].clone())
+    } else { .None }
+    let beside: Vec<str> = if other is .Some(id) { [id.clone()] } else { [] }
+    let w = work_on(ask, p, s, ids, beside)?
+    let v = feature.Values.new()
+    let notes: Vec<str> = []
+    let new: Vec<project.Clip> = []
+    let sent = w.at
+    for i in 0..w.ids.len() {
+        let c = nth_clip(w, i)
+        need_no_point(c)?
+        w.at = .Some(put_time(w, c, other, sent, mut notes)?)
+        let out = if key == "beside" { put_beside(ask, w, c, other ?? "")? } else { put_by_point(ask, w, c, other, mut notes)? }
+        need_own_way(c, out)?
+        if other is .Some(id) { note_layers(s, c.id, id, mut notes) }
+        if body_for(w, c.id) is .Some(body) && !w.s.is_3d() {
+            let b = bounds_of(timeline.seen_at(w.s, timeline.stilled(out), time_for(w, out)), body)
+            let frame = around(w.canvas)
+            if b.right <= frame.left || b.left >= frame.right || b.bottom <= frame.top || b.top >= frame.bottom { notes.push("\"${c.id}\" is outside of the frame there.") }
+        }
+        new.push(move out)
+    }
+    put_notes(mut v, notes)
+    if w.ids.len() == 1 { if w.at is .Some(t) { v.number("at", t.to_seconds()) } }
+    placed_step(ask, p, w, "Put clip in place", new, v)?
+}
+
+/// When the two are put together: "at", or the first moment both show.
+priv fn put_time(w: Work, c: project.Clip, other: Option<str>, sent: Option<tempo.Time>, mut notes: Vec<str>) -> tempo.Time fails { animation.Stop } {
+    let from = c.start
+    let to = c.end()
+    if other is .Some(id) {
+        let on = known_clip(w, id)
+        from = from.max(on.start)
+        to = to.min(on.end())
+        if from >= to {
+            if sent.is_none() { notes.push("\"${c.id}\" and \"${id}\" never show at the same time.") }
+            from = c.start
+            to = c.end()
+        }
+    }
+    let .Some(t) = sent else { return from }
+    if t < from || t > to { fail animation.stop("\"at\" ${animation.sec(t)} is not a second at which ${if other.is_some() { "both clips show" } else { "the clip shows" }}; that is from ${animation.sec(from)} to ${animation.sec(to)}.") }
+    t
+}
+
+priv fn size_then(c: project.Clip, local: f64) -> (f64, f64) {
+    (picture.number_of(c.animations, "transform.scaleX", local, c.params.number("transform.scaleX") ?? 1.0), picture.number_of(c.animations, "transform.scaleY", local, c.params.number("transform.scaleY") ?? 1.0))
+}
+
+/// The size of the clip when it is largest on its way, as times the one at `local` ticks. One that pops in is measured so.
+priv fn largest_size(c: project.Clip, local: f64) -> (f64, f64) {
+    let (now_x, now_y) = size_then(c, local)
+    let (best_x, best_y) = (now_x, now_y)
+    for a in c.animations {
+        if a.path != "transform.scaleX" && a.path != "transform.scaleY" { continue }
+        let .One(channel) = a.channels else { continue }
+        for k in channel.keys {
+            let (x, y) = size_then(c, k.time.ticks.to_f64())
+            if abs(x * y) <= abs(best_x * best_y) { continue }
+            best_x = x
+            best_y = y
+        }
+    }
+    (if now_x == 0.0 { 1.0 } else { best_x / now_x }, if now_y == 0.0 { 1.0 } else { best_y / now_y })
+}
+
+priv fn put_by_point(ask: std.json.DocNode, w: Work, c: project.Clip, other: Option<str>, mut notes: Vec<str>) -> project.Clip fails { animation.Stop } {
+    let time = time_for(w, c)
+    let points = points_in(ask, "point")?
+    let its = points_in(ask, "its")?
+    let is_pair = points.len() == 2 || its.len() == 2
+    if is_pair && (points.len() != 2 || its.len() != 2) { fail animation.stop("Send two points in \"point\" and two in \"its\", as \"point\":[[0.4,0.3],[0.6,0.3]]: the first goes on the first.") }
+    if is_pair && feature.has(ask, "width") { fail animation.stop("Two points say how large the clip is. Leave \"width\" out, or send one point.") }
+    if w.s.is_3d() && other.is_none() { fail animation.stop("In a 3D scene the frame is what the camera sees. Send \"on\" with a clip, or place.set with \"x\", \"y\" and \"z\".") }
+    let ground = ground_of(w, other, time)?
+    let now = place_now(w, c)
+    let still = timeline.stilled(c)
+    let (more_x, more_y) = largest_size(still, time.sub(c.start).ticks.to_f64())
+    // How it lies on the ground, at its largest.
+    let flat = picture.Place { turn: now.turn - ground.plane.turn, scale_x: now.scale_x * more_x, scale_y: now.scale_y * more_y }
+    let (ax, ay) = ground.at(points[0].0, points[0].1)
+    let own: Option<Body> = if is_pair || its[0] != (0.5, 0.5) || feature.has(ask, "width") { .Some(need_body(w, c)?) } else { .None }
+    let (whole_x, whole_y) = if own is .Some(body) { (body.whole_width, body.whole_height) } else { (0.0f64, 0.0f64) }
+    let (px, py) = ((its[0].0 - 0.5) * whole_x, (its[0].1 - 0.5) * whole_y)
+    if is_pair {
+        need_apart("point", points)?
+        need_apart("its", its)?
+        let (bx, by) = ground.at(points[1].0, points[1].1)
+        let (vx, vy) = ((its[1].0 - its[0].0) * whole_x * flat.scale_x, (its[1].1 - its[0].1) * whole_y * flat.scale_y)
+        let times = length(bx - ax, by - ay) / length(vx, vy)
+        flat.turn = short_turn((std.f64.atan2(by - ay, bx - ax) - std.f64.atan2(vy, vx)) * 180.0 / std.f64.PI)
+        flat.scale_x *= times
+        flat.scale_y *= times
+        if abs(flat.turn) > 158.0 { notes.push("\"${c.id}\" is upside down now. Are the two points of \"point\" and \"its\" in the same order?") }
+    }
+    if length_in(ask, "width", abs(ground.width))? is .Some(width) {
+        let times = width / (whole_x * abs(flat.scale_x))
+        flat.scale_x *= times
+        flat.scale_y *= times
+    }
+    if abs(flat.scale_x) < LEAST || abs(flat.scale_y) < LEAST { fail animation.stop("\"${c.id}\" would be too small to see. Send a larger \"width\".") }
+    let (dx, dy) = point_at(picture.Place { turn: flat.turn, scale_x: flat.scale_x, scale_y: flat.scale_y }, px, py)
+    flat.x = ax - dx
+    flat.y = ay - dy
+    let goal = picture.placed(ground.plane, flat)
+    if other is .Some(id) { note_ground(w, c, id, goal, points, time, mut notes)? }
+    settled(ask, w, c, other, goal, (more_x, more_y))?
+}
+
+/// The clip at `goal`, which is where it is at its largest, with all its keys. On another clip it goes with that from
+/// now on, unless "attach" is false.
+priv fn settled(ask: std.json.DocNode, w: Work, c: project.Clip, other: Option<str>, goal: picture.Place, more: (f64, f64)) -> project.Clip fails { animation.Stop } {
+    let time = time_for(w, c)
+    let out = c.clone()
+    let still = timeline.stilled(c)
+    let goes_with = other.is_some() && (animation.flag_in(ask, "attach")? ?? !feature.has(ask, "beside"))
+    if goes_with {
+        let to: Vec<str> = [other.clone() ?? ""]
+        timeline.go_with(w.s, mut out, to.clone(), time) catch { why => fail animation.stopped(why, w.s) }
+        timeline.go_with(w.s, mut still, to, time) catch { why => fail animation.stopped(why, w.s) }
+    }
+    let from = timeline.own_at(w.s, still, time)
+    from.scale_x *= more.0
+    from.scale_y *= more.1
+    timeline.shift_own(mut out, w.s.is_3d(), from, timeline.own_for(w.s, still, time, goal))
+    out
+}
+
+priv fn ground_of(w: Work, other: Option<str>, time: tempo.Time) -> Ground fails { animation.Stop } {
+    let .Some(id) = other else { return Ground { plane: picture.Place {}, width: w.canvas.width, height: w.canvas.height } }
+    let on = known_clip(w, id)
+    if w.s.is_3d() && on.params.flag("transform.faceCamera") == .Some(true) { fail animation.stop("\"${id}\" always turns to the camera, so nothing stays on a point of it. Send another \"on\".") }
+    let body = need_body(w, on)?
+    let at = timeline.seen_at(w.s, on, time)
+    Ground { plane: picture.Place { scale_x: 1.0, scale_y: 1.0, ..at }, width: body.whole_width * at.scale_x, height: body.whole_height * at.scale_y }
+}
+
+/// One point under `key`, or two. Without it the middle.
+priv fn points_in(ask: std.json.DocNode, key: str) -> Vec<(f64, f64)> fails { animation.Stop } {
+    let at = ask.get(key) ?? return [(0.5, 0.5)]
+    let has_pair = if at.at(0) is .Some(x) { at.is_array() && (x.is_array() || x.is_object()) } else { false }
+    if !has_pair { return [share_in(ask, key)? ?? (0.5, 0.5)] }
+    let wanted = "\"${key}\" is one point, as [0.5,0.3], or two, as [[0.4,0.3],[0.6,0.3]]."
+    let out: Vec<(f64, f64)> = []
+    for i in 0..at.len() {
+        let item = at.at(i) ?? break
+        let (x, y) = pair_of(item) ?? fail animation.stop(wanted)
+        need_share(key, x, y)?
+        out.push((x, y))
+    }
+    if out.len() != 2 { fail animation.stop(wanted) }
+    out
+}
+
+priv fn need_apart(key: str, points: Vec<(f64, f64)>) fails { animation.Stop } {
+    if length(points[1].0 - points[0].0, points[1].1 - points[0].1) < 0.01 { fail animation.stop("The two points of \"${key}\" are nearly the same. Send two that are further apart, or one with \"width\".") }
+}
+
+priv fn length(x: f64, y: f64) -> f64 { std.f64.sqrt(x * x + y * y) }
+
+/// The same turn from -180 to 180.
+priv fn short_turn(x: f64) -> f64 { x - 360.0 * std.f64.round(x / 360.0) }
+
+/// Says what may not be meant: a point that the other clip doesn't show, or a turned one with an upright clip on it.
+priv fn note_ground(w: Work, c: project.Clip, id: str, goal: picture.Place, points: Vec<(f64, f64)>, time: tempo.Time, mut notes: Vec<str>) fails { animation.Stop } {
+    let on = known_clip(w, id)
+    let body = need_body(w, on)?
+    for (x, y) in points {
+        let (px, py) = ((x - 0.5) * body.whole_width, (y - 0.5) * body.whole_height)
+        if px < body.shows.left - 0.5 || px > body.shows.right + 0.5 || py < body.shows.top - 0.5 || py > body.shows.bottom + 0.5 {
+            notes.push("The point of \"${id}\" is not in the picture: its box crops away that part.")
+            break
+        }
+    }
+    let turn = short_turn(timeline.seen_at(w.s, on, time).turn)
+    if abs(turn) >= 1.0 && points.len() == 1 && abs(short_turn(goal.turn)) < 0.5 { notes.push("\"${id}\" is turned by ${animation.num(turn)} degrees, and \"${c.id}\" is upright. Send place.set with \"turn\":${animation.num(turn)} to turn it along.") }
+}
+
+/// Says so when the clip lies under the one it is put on.
+priv fn note_layers(s: project.Scene, clip: str, on: str, mut notes: Vec<str>) {
+    if layer_of(s, clip) is .Some(mine) && layer_of(s, on) is .Some(theirs) && mine > theirs { notes.push("\"${clip}\" lies under \"${on}\". Send place.order {\"clip\":\"${clip}\",\"above\":\"${on}\"} to see it.") }
+}
+
+/// The clip next to another one, middle by middle.
+priv fn put_beside(ask: std.json.DocNode, w: Work, c: project.Clip, other: str) -> project.Clip fails { animation.Stop } {
+    need_flat(w, "Send \"on\" with a \"point\" of the clip.")?
+    if feature.has(ask, "point") || feature.has(ask, "its") { fail animation.stop("\"beside\" goes with \"side\" and \"gap\". Send \"on\" for a \"point\".") }
+    let side = word_in(ask, "side", ["left", "right", "top", "bottom", "above", "below"])? ?? "right"
+    let gap = far_in(ask, "gap")? ?? 0.0
+    let time = time_for(w, c)
+    let on = known_clip(w, other)
+    let there = timeline.seen_at(w.s, on, time)
+    let body = need_body(w, on)?
+    let theirs = bounds_of(there, body)
+    let goal = place_now(w, c)
+    let (more_x, more_y) = largest_size(timeline.stilled(c), time.sub(c.start).ticks.to_f64())
+    goal.scale_x *= more_x
+    goal.scale_y *= more_y
+    let own = need_body(w, c)?
+    if length_in(ask, "width", body.whole_width * abs(there.scale_x))? is .Some(width) {
+        let times = width / (own.whole_width * abs(goal.scale_x))
+        goal.scale_x *= times
+        goal.scale_y *= times
+    }
+    let mine = bounds_of(goal, own)
+    goal.x += middle_x(theirs) - middle_x(mine)
+    goal.y += middle_y(theirs) - middle_y(mine)
+    let (half_x, half_y) = ((theirs.right - theirs.left + mine.right - mine.left) / 2.0 + gap, (theirs.bottom - theirs.top + mine.bottom - mine.top) / 2.0 + gap)
+    match side {
+        "left" => { goal.x -= half_x }
+        "right" => { goal.x += half_x }
+        "top" | "above" => { goal.y -= half_y }
+        _ => { goal.y += half_y }
+    }
+    settled(ask, w, c, .Some(other.clone()), goal, (more_x, more_y))?
+}

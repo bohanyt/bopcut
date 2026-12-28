@@ -1,0 +1,101 @@
+# place
+
+Where clips are in the picture, and what the handles in the preview do. Each message works on one `"clip"` or on a list of `"clips"`, all of them or none, as one step that undo takes back. A clip goes by its id or by the name an agent gave it.
+
+- **Places** are canvas pixels from the middle of the frame, x to the right and y down, and turns are degrees clockwise. They say where a clip is *seen*, also when it goes with another one.
+- **Points** in a picture go from 0 to 1, across and down the whole picture of the file.
+- **`"at"`** is a second of the timeline. A setting with keyframes gets one there; the others get a plain value. Without it, or when the clip doesn't show then, all its keyframes go along.
+
+| Message | Fields |
+|---|---|
+| `place.kinds` | A line for each message |
+| `place.read` | Where clips are; without a clip, all that shows at `at` |
+| `place.set` | `x`, `y`, `scale`, `scaleX`, `scaleY`, `turn`; from where it is `dx`, `dy`, `times`, `turnBy`; `width`, `height` in pixels, or up to 5 as a share of the frame. In a 3D scene also `z`, `turnX`, `turnY` |
+| `place.reset` | |
+| `place.align` | `to` (`left`, `right`, `top`, `bottom`, `center`, `center-x`, `center-y`, or two of them), `within` (`frame`, `safe`, `clips`), `margin`, `safe` |
+| `place.spread` | `way` (`across`, `down`), `gap` |
+| `place.fit`, `place.fill` | `point` for `fill`. Its answer has the fields of an `animation.zoom` to that point |
+| `place.mirror` | `way` (`across`, `down`) |
+| `place.crop` | `left`, `top`, `right`, `bottom` as shares; for an image `shape` (width by height) and `fit` (`cover`, `contain`); `off` |
+| `place.order` | `to` (`front`, `back`, `forward`, `backward`), or `above`, `below` with a clip |
+| `place.put` | `on` (a clip; without it the frame), `point`, `its`, `width` (up to 5 times the width of the other picture, or pixels), `attach`; or `beside`, `side`, `gap`. Two points in `point` and `its` set size and turn |
+| `place.copy` | `to`, `what` (`all`, `place`, `effects`) |
+| `place.attach`, `place.detach` | `to` (a clip, or `controller`) |
+| `place.follow` | `video`, `points` (`[second, x, y, size, turn]`, or `[second]` where the point isn't seen), `on`, `size`, `turn`, `from` |
+| `place.reverse`, `place.stabilize` | `on`; `strength` (`light`, `medium`, `strong`), `edges` (zooms in to hide them) |
+| `place.wanted`, `place.made` | For a host: the files to make, and putting one in with `media` and what `wanted` said |
+| `place.drag` | `dx`, `dy`, or the pointer's `from` and `to`; `line` for straight on |
+| `place.resize` | `handle` (`top-left`, `right`, ...), `from` and `to`, or `times` |
+| `place.turn` | `by`, or `from` and `to` |
+
+`drag`, `resize` and `turn` take what a clip is grouped with along, unless `"alone":true`. `"snap":8` lets them stop at the frame and its middle from 8 pixels away (degrees for `turn`), `"safe":true` or a box of shares adds the safe part of the frame, and `"others":true` other clips. The answer's `lines` are what to draw.
+
+**A drag in a host.** Send every step of the drag with the project as it was when the drag began, and the whole way of the pointer. The edits of the answer replace those of the step before. An answer without edits (`Says`) means that nothing moves: the clips are back where they were.
+
+**Sizes.** A project doesn't say how large a file is, nor how large a text is drawn. A host adds them to the message: `"sizes"` has the pixels of a file by the id of the media, or the size of a text at scale 1 by the id of its clip; `"areas"` the part `[left,top,right,bottom]` of a clip that has something in it, for a compound clip that is mostly empty. Where a size is needed and missing, the refusal says which one to send.
+
+**Files that are made.** Playing backwards and keeping steady need another file. The clip only says so, in settings that begin with `place.`; `place.wanted` lists the files, each made from a part of the clip's own with a second more on both sides; `place.made` puts it in. A later wish is made from the clip's own file again, and taking all back needs none.
+
+`"over":true` changes what a person set on an agent's clip. `"person":true` is for the interface: the step leaves the marks of a person.
+
+## Guides
+
+`guides.txt` has a short text for each topic, as an agent reads it, with lines that run as they stand (`guide_tests.blood` sends each of them). What people ask for most:
+
+| Wish | Message |
+|---|---|
+| The title at the bottom, clear of the player's buttons | `{"do":"place.align","clip":"title","to":["center-x","bottom"],"within":"safe"}` |
+| The photo over the whole frame, around a face | `{"do":"place.fill","clip":"photo","point":[0.68,0.38]}` |
+| A hat on a head | `{"do":"place.put","clip":"hat","on":"photo","point":[0.4,0.2],"its":[0.5,0.9],"width":0.3}` |
+| Bring it to the front | `{"do":"place.order","clip":"photo","to":"front"}` |
+| Play it backwards | `{"do":"place.reverse","clip":"take"}` |
+
+## Behaviour and tests
+
+| Behaviour | Test |
+|---|---|
+| Place, size and turn of one or several clips, by numbers or from where they are | numbers set where clips are, and undo takes a step back |
+| A changed value on a setting with keyframes | a setting with keyframes gets one at the second asked for, and goes along as a whole without one |
+| Mirrored and stretched stay so; widths | a mirrored clip stays mirrored, and a width can be a share of the frame |
+| Aligning with the frame, its safe part, or each other | clips line up with the frame, its safe part, and each other |
+| Spreading | clips get the same room between them |
+| Fill (#2286): around a point, just large enough, no corner bare | a photo fills the frame around a point; no corner of the frame is bare, however the photo lies |
+| Fill with own keyframes for the size | a photo that grows covers the frame at its smallest |
+| Fill is refused for other kinds, clips that go with another, own keyframes, 3D | what can't fill the frame; in a 3D scene a clip lies in the plane of the one it is on |
+| Fit | fit shows all of a clip |
+| Mirror | mirroring turns a clip over where it is, and twice brings it back |
+| Crop, and the box of an image | a crop cuts the sides off, and off brings them back |
+| Reset | reset puts a clip back, without the keyframes that moved it |
+| Order of layers | clips go to the front and the back, one layer at a time, and next to another |
+| Placing by a point (#2284) | a clip goes on a point of the frame; a clip on a point of a photo stays on it |
+| A clip that is on another one already | a clip that is on another one already can be put elsewhere on it |
+| Two points on two (#2286) | two points on two set the size and the turn |
+| A clip that moves or grows in | a clip that moves or grows in is put as a whole |
+| Beside another clip | beside another clip, with or without going along |
+| Warnings and refusals of placing | what may not be meant is said; what can't be put |
+| Placing in a 3D scene (#2284) | in a 3D scene a clip lies in the plane of the one it is on |
+| Settings of one clip on others | settings go to other clips of the kind, and what has keyframes keeps them |
+| Dragging, straight on, with keyframes | a drag moves clips, keyed at the playhead; a drag goes on from where it began: the last step is all that counts |
+| Groups, locked and hidden clips | clips of a group move together, but for one that is alone, hidden or locked |
+| Snapping while dragging | a drag stops at the frame, its middle, and other clips; a mirrored clip stops as its size says, and several go the same way |
+| Corners and sides | a corner sizes both ways, a side one, and the middle stays; a size stops at a line, for a turned side near the pointer |
+| Several clips together | several clips are sized and turned around the middle of them all |
+| Handles with clips in and outside of the playhead | a clip that shows gets a key, one that doesn't goes along as a whole |
+| Turning, 90° steps | a turn stops upright and lying, and only changes the turn |
+| A compound clip that is mostly empty | the middle of what shows stays, not that of an empty frame around it |
+| Handles on a clip that goes with another | a clip that goes with another one is dragged to where the pointer is |
+| Attach, detach, controller | an attached clip stays where it is seen, and goes along from then on; a controller moves the clips that go with it |
+| Following a point, few keyframes, dragging it, letting go | a clip stays by a point of a video, with few keyframes; on the point, growing and turning with it |
+| The point is covered | a clip waits where the point is lost, and jumps to it when it is back |
+| Pick the point again | a new pick goes on from a second and leaves what was before |
+| Reverse and stabilize | a clip plays backwards once its file is made, and forwards again without one; a steady file starts where its part does, and an old one is refused |
+| Locked clips, a person's changes, settings that follow | a locked clip, and what a person set on an agent's clip; a setting that goes as that of another clip is not changed here |
+| Refusals say what to send | a wrong message is refused with one line that says what to send |
+
+In `timeline`: keyframes at the playhead, loops, sizes that never go through nothing, and clips by a point of a video, in `placing_tests.blood`.
+
+Not here:
+
+- Measuring a point, reversing and steadying a file, and looking at files side by side (#2284): they read pictures, which no package can.
+- `picture` doesn't draw `box.shape` and `box.fit` yet. The geometry here counts them.
+- The handles of masks, and sizes of a text by its font: those are of the packages for looks and text.

@@ -1,0 +1,78 @@
+/// Playing backwards and keeping the picture steady, layers, and copied settings.
+namespace place
+
+test "a clip plays backwards once its file is made, and forwards again without one" {
+    let c = alone()
+    let before = clip(c, "clip")
+    assert send(mut c, "reverse", r#"{"clip":"clip"}"#) == r#"{"clip":"clip","waiting":["clip"]}"#
+    assert media(c, "clip") == .Some("film")
+    // It plays 5 to 9 s of the film, and a second more on both sides is made.
+    assert send(mut c, "wanted", "{}") == r#"says {"files":[{"scene":"s","clip":"clip","source":"film","from":4,"to":10,"reverse":true,"wish":"reverse"}]}"#
+    assert send(mut c, "made", r#"{"clip":"clip","media":"back","source":"film","from":4,"to":10,"reverse":true,"wish":"reverse"}"#) == r#"{"clip":"clip","media":"back"}"#
+    let back = clip(c, "clip")
+    assert back.media() == .Some("back") && back.trim_start == seconds(1.0) && back.trim_end == seconds(1.0) && back.duration == before.duration && back.source_duration == .Some(seconds(6.0))
+    assert send(mut c, "wanted", "{}") == r#"says {"files":[]}"#
+    // Steady too: the file is made from the clip's own again.
+    let _ = send(mut c, "stabilize", r#"{"clip":"clip","strength":"strong"}"#)
+    assert send(mut c, "wanted", "{}").contains(r#""source":"film","from":4,"to":10,"reverse":true,"steady":"strong","edges":true,"wish":"reverse strong""#)
+    let _ = send(mut c, "made", r#"{"clip":"clip","media":"both","from":4,"to":10,"wish":"reverse strong"}"#)
+    assert media(c, "clip") == .Some("both") && clip(c, "clip").trim_start == seconds(1.0)
+    let _ = send(mut c, "reverse", r#"{"clip":"clip","on":false}"#)
+    assert send(mut c, "wanted", "{}").contains(r#""reverse":false,"steady":"strong""#)
+    assert send(mut c, "stabilize", r#"{"clip":"clip","on":false}"#) == r#"{"clip":"clip","waiting":[]}"#
+    let home = clip(c, "clip")
+    assert home.media() == .Some("film") && home.trim_start == before.trim_start && home.trim_end == before.trim_end && home.source_duration == before.source_duration && home.params == before.params
+}
+
+test "a steady file starts where its part does, and an old one is refused" {
+    let c = alone()
+    let _ = send(mut c, "stabilize", r#"{"clip":"clip","edges":false}"#)
+    let _ = send(mut c, "made", r#"{"clip":"clip","media":"steady","from":4,"to":10,"wish":"medium with edges"}"#)
+    assert clip(c, "clip").trim_start == seconds(1.0) && send(mut c, "read", r#"{"clip":"clip"}"#).contains("medium with edges")
+    let _ = send(mut c, "reverse", r#"{"clip":"next"}"#)
+    assert send(mut c, "made", r#"{"clip":"next","media":"x","from":1,"to":5,"wish":"reverse"}"#).contains("this one has only 1 to 5")
+    let _ = send(mut c, "reverse", r#"{"clip":"next","on":false}"#)
+    assert send(mut c, "made", r#"{"clip":"next","media":"x","from":0,"to":5,"wish":"reverse"}"#).contains("doesn't ask for this file any more")
+    assert send(mut c, "reverse", r#"{"clip":"photo"}"#) == "\"photo\" is a image and plays no file. Send the id of a video."
+    assert send(mut c, "stabilize", r#"{"clip":"song"}"#).contains("has no picture to keep steady")
+}
+
+test "clips go to the front and the back, one layer at a time, and next to another" {
+    let c = alone()
+    assert layers(c) == "hey / box / head / photo / clip next"
+    let _ = send(mut c, "order", r#"{"clip":"head","to":"front"}"#)
+    assert layers(c) == "head / hey / box / photo / clip next"
+    let _ = send(mut c, "order", r#"{"clip":"head","to":"backward"}"#)
+    assert layers(c) == "hey / head / box / photo / clip next"
+    let _ = send(mut c, "order", r#"{"clip":"photo","to":"forward"}"#)
+    assert layers(c) == "hey / head / photo / box / clip next"
+    let _ = send(mut c, "order", r#"{"clip":"box","above":"head"}"#)
+    assert layers(c) == "hey / box / head / photo / clip next"
+    let _ = send(mut c, "order", r#"{"clips":["head","box"],"below":"photo"}"#)
+    assert layers(c) == "hey / photo / box / head / clip next"
+    let _ = send(mut c, "order", r#"{"clips":["head","box"],"to":"front"}"#)
+    assert layers(c) == "box / head / hey / photo / clip next"
+    assert send(mut c, "order", r#"{"clip":"box","to":"front"}"#) == "Nothing changes: it is so already."
+    assert send(mut c, "order", r#"{"clip":"box","below":"clip"}"#).starts_with("Nothing lies under the main track.")
+    // The one on the main track goes up, and the next one stays or closes up as the project says.
+    let _ = send(mut c, "order", r#"{"clip":"clip","to":"front"}"#)
+    assert layers(c).starts_with("clip / box") && layers(c).ends_with("/ next")
+}
+
+test "settings go to other clips of the kind, and what has keyframes keeps them" {
+    let p = film()
+    let other = a_clip("card", .Image("photo"), 5.0, 2.0)
+    p.scenes[0].tracks.overlay[2].clips.push(move other)
+    let c = project.Client.alone(p)
+    set(mut c, "photo", [("transform.positionX", 40.0), ("opacity", 0.5), ("volume", 0.0)])
+    let effect = project.Effect { id: "e", kind: "blur" }
+    let _ = try c.run("blur", [project.Edit.set_clip("s", "photo", .Effect(.Insert { item: move effect, before: .None }))], .Strict)
+    key(mut c, "card", "opacity", [(0.0, 0.0), (1.0, 1.0)])
+    assert send(mut c, "copy", r#"{"clip":"photo","to":["card","head","hey"]}"#) == r#"{"clips":["card","head"],"skipped":["hey"],"keptKeys":["card opacity"]}"#
+    assert number(c, "card", "transform.positionX") == 40.0 && keys(c, "card", "opacity") == "0=0 1=1" && number(c, "head", "opacity") == 0.5 && number(c, "head", "volume") == -999.0
+    assert clip(c, "card").effects.len() == 1 && clip(c, "card").effects[0].kind == "blur"
+    assert send(mut c, "copy", r#"{"clip":"photo","to":["card","head"]}"#) == "Nothing changes: it is so already."
+    let _ = send(mut c, "copy", r#"{"clip":"photo","to":"hey","what":"place"}"#)
+    assert number(c, "hey", "transform.positionX") == 40.0 && number(c, "hey", "opacity") == -999.0
+    assert send(mut c, "copy", r#"{"clip":"photo","to":"box"}"#).starts_with("Settings go to clips of the same kind only")
+}
