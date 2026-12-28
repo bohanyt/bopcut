@@ -8,7 +8,8 @@ Plain modules, no build step. A page needs `show.js` only.
 | `film.js` | `openFilm`: a film from a project's text. `show.js` hands it on; by itself it needs no page |
 | `sources.js` | `Sources`: what the player asks for, from the files below |
 | `text.js`, `graphics.js`, `moving.js` | texts, shapes, hit effects and marks drawn by hand, painted when they change |
-| `pictures.js`, `video.js` | pictures, moving pictures, stickers; frames of videos by time |
+| `emoji.js` | stickers without a file: emoji and plain shapes |
+| `pictures.js`, `video.js` | pictures, moving pictures, stickers with a file; frames of videos by time |
 | `sound.js` | `Mix`: the sounds, played or mixed without a loudspeaker, through the effects of `web/sound` |
 | `files.js` | reads a file in parts, all of them from one version of it |
 | `export.js` | `exportFilm`: pictures and a mix as an MP4 or a WebM |
@@ -128,7 +129,7 @@ What `Show` asks. `openFilm(wasm, text, { scene, files })` makes one from the mo
 
 ### What the page and the server have to give
 
-- **`address(kind, name)`**: a URL, or a promise of one. `media` is a file of the project by its id: videos, pictures, sounds, colour tables. `sticker` is a sticker by its id. `sound` is a sound of the library: its name in the frame is where it came from, usually a URL that can be answered as it is, or by a copy the server keeps. `null` when there is none: a note says so. `light` is the light copy of a video, see "Light copies", or `null`.
+- **`address(kind, name)`**: a URL, or a promise of one. `media` is a file of the project by its id: videos, pictures, sounds, colour tables. `sticker` is a sticker by its id; without an address it is looked for among the files of the project. `sound` is a sound of the library: its name in the frame is where it came from, usually a URL that can be answered as it is, or by a copy the server keeps. `null` when there is none: a note says so. `light` is the light copy of a video, see "Light copies", or `null`.
 - **A route with ranges.** Videos and sounds are read in parts of 0.5 to 8 MB: `Range: bytes=a-b` has to answer 206 with `Content-Range`. Without it a file is loaded whole. `Accept-Ranges`, a `Content-Length` and a stable URL for the same bytes. With an `ETag`, each part is asked for with `If-Match`; a 412 means the file changed: it is opened again, and `notes` says so. The server's `/media/PROJECT/ID` does all of this.
 - **The size of each picture and video**, and whether it has sound (`silent`), for `files`. Without a size a picture is drawn at its own pixels instead of fitted into the film.
 - **The fonts a person brought**, as `fonts.own([{ id, family, weight, italic, url }])` of [`web/fonts`](../fonts/README.md). Those that come with the editor are there by themselves. A text is not painted before its font is here; an export waits for it. One of a font nobody has is painted in Arial, and `notes` says so.
@@ -147,7 +148,9 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 - A word that never comes keeps its room. There is no setting for a glow in the frame; a glow is a layer effect.
 - `texts.widths(list, style, height)` answers how wide each text is in one line, once `texts.ready([style])` has brought its font.
 
-**Shapes.** Rectangle, ellipse, polygon, star, line, arrow, path, icon. Corner radius: a share of the shorter side. Depth of a star: how far its inner corners go in. Dash and line width: pixels of the film. Head of an arrow: a share of its length. A line may reach out of its box and is not cut.
+**Shapes.** Rectangle, ellipse, polygon, star, line, arrow, path, icon. Corner radius: a share of the shorter side. Depth of a star: how far its inner corners go in. Dash and line width: pixels of the film. Head of an arrow: a share of its length. A line may reach out of its box and is not cut. **The scale of a clip makes the shape larger and not its line**: a box of 600 by 60 has sides as thick as its top, and round corners. `docs/agent/models.md` gives the width in pixels and nothing else; that a scale does not count is taken for granted. A path is stretched by an uneven scale, an icon too, line and all.
+
+**Stickers.** `emoji:🐱`, `1f431`, `emoji:1f468-200d-1f4bb` and `flags:id` are painted with the emoji font of the computer, as large as their box lets them be; nothing is fetched. `shapes:circle`, `square`, `triangle`, `diamond`, `pentagon`, `hexagon` and `star` are painted white, which is a guess: the project says no colour. Every other name is the picture of a file, and `notes` says when there is none. Windows has no pictures of flags: their two letters show, and `notes` says so.
 
 **Hit effects and marks drawn by hand** follow what `docs/agent/models.md` says of them. How the clouds, sparks and lines look in detail is of our own making. A moment always looks the same, since what is random comes from `seed`.
 

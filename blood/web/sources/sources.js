@@ -7,6 +7,7 @@
 // With `exact` a layer has no picture until the very frame is there: ask, `await settled()`, ask again.
 
 import { cutoutOf, Cutouts } from "./cutout.js";
+import { Emoji } from "./emoji.js";
 import { Graphics } from "./graphics.js";
 import { Pictures } from "./pictures.js";
 import { Texts } from "./text.js";
@@ -46,6 +47,7 @@ export class Sources {
 		const more = { address: this.#address, changed: this.#changed };
 		this.texts = new Texts(more);
 		this.graphics = new Graphics(more);
+		this.emoji = new Emoji();
 		this.pictures = new Pictures({ ...more, most: photoBytes });
 		this.videos = new Videos({ ...more, exact });
 		this.cutouts = new Cutouts({ videos: this.videos, pictures: this.pictures, exact });
@@ -97,7 +99,7 @@ export class Sources {
 			case "image":
 				return this.#whole(read, this.pictures.source("media", read.name, read.seconds, this.#exact));
 			case "sticker":
-				return this.pictures.source("sticker", read.name, read.seconds, this.#exact);
+				return this.emoji.draws(read.name) ? this.emoji.source(read, this.scale) : this.pictures.source("sticker", read.name, read.seconds, this.#exact);
 			case "graphic":
 				return this.graphics.source(read, frame, this.scale);
 			default:
@@ -178,7 +180,7 @@ export class Sources {
 			for (const { kind, settings } of read.look?.effects ?? []) if (kind === "erase" && settings.get("fill", "") === "behind") this.plate(settings.get("plate", ""));
 			if (read.source === "video") this.videos.warm(read.clip, read.name, (read.time ?? 0) - early);
 			else if (read.source === "image") this.pictures.source("media", read.name, read.seconds);
-			else if (read.source === "sticker") this.pictures.source("sticker", read.name, read.seconds);
+			else if (read.source === "sticker" && !this.emoji.draws(read.name)) this.pictures.source("sticker", read.name, read.seconds);
 			else if (read.source === "scene" && read.frame) this.warm(read.frame, early);
 		};
 		for (const item of frame.items) {
@@ -202,7 +204,7 @@ export class Sources {
 
 	/** What cannot be shown and why, in plain words: `{ name, problem }`. */
 	get notes() {
-		return [...this.#notes, ...this.texts.notes, ...this.graphics.notes, ...this.pictures.notes, ...this.videos.notes, ...this.cutouts.notes, ...(this.threeD?.notes ?? [])];
+		return [...this.#notes, ...this.texts.notes, ...this.graphics.notes, ...this.emoji.notes, ...this.pictures.notes, ...this.videos.notes, ...this.cutouts.notes, ...(this.threeD?.notes ?? [])];
 	}
 
 	#note(name, problem) {

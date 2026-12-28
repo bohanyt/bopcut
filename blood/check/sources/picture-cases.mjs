@@ -36,4 +36,9 @@ add("path-usual", "path", { stroke: WHITE, strokeWidth: 6 }, { at: [[150, 100, W
 add("icon", "icon", { color: "#00ff00ff", iconName: "square", svg: '<svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" fill="currentColor"/></svg>' }, { waits: true, at: [[150, 100, [0, 255, 0, 255]], [20, 100, NONE]] });
 add("grown", "ellipse", { fill: RED }, { look: 2, pixels: 2 });
 add("small", "ellipse", { fill: RED }, { scale: 0.5, pixels: 0.5 });
+// Seen 600 by 60 and 1,200 by 60: a line stays as thick as it says on every side, and corners stay round.
+add("wide-box", "rectangle", { fill: "transparent", stroke: BLUE, strokeWidth: 20 }, { width: 300, height: 300, look: [2, 0.2], at: [[-4, 150, BLUE], [4, 150, BLUE], [7, 150, NONE], [150, 40, BLUE], [150, -40, BLUE], [150, 65, NONE], [150, 150, NONE]] });
+add("wide-round", "rectangle", { fill: RED, cornerRadius: 50 }, { width: 300, height: 300, look: [2, 0.2], at: [[3, 15, NONE], [16, 15, RED], [16, 285, RED], [1, 150, RED]] });
+add("wide-arrow", "arrow", { stroke: WHITE, strokeWidth: 20 }, { width: 300, height: 300, look: [2, 0.2], at: [[150, 150, WHITE], [150, 190, WHITE], [150, 210, NONE], [272, 0, WHITE]] });
+add("wide-path", "path", { stroke: WHITE, strokeWidth: 20, d: "M 0 0 L 100 0 L 100 100", viewBox: "0 0 100 100" }, { width: 300, height: 300, look: [2, 0.2], at: [[150, 40, WHITE], [150, 65, NONE], [296, 150, WHITE], [293, 150, NONE]] });
 add("no-size", "rectangle", { fill: RED }, { width: null, height: null, area: 40000 });

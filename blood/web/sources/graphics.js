@@ -10,6 +10,10 @@ const MOST = 4096;
 const LADDER = Math.SQRT2;
 /** A graphic the frame gives no size is this many pixels wide and high. */
 const USUAL = 200;
+/** A size is painted in steps of this share: a shape that slowly grows is not painted anew for each frame. */
+const STEP = 0.01;
+/** A side is painted at least this share of its size without a scale. */
+const LEAST = 0.002;
 /** How many points an outline has while it changes into another shape. */
 const POINTS = 256;
 /** Each side of an arrow's head stands this far off its line, in degrees. */
@@ -44,6 +48,9 @@ function read(layer, kind, names, into) {
 }
 
 const clamp = (x, low, high) => (x < low ? low : x > high ? high : x);
+
+/** The next step to a scale, 1 for 1. What is left of it, at most half a percent, the drawer stretches. */
+const stepped = (scale) => Math.exp(Math.round(Math.log(Math.max(Math.abs(scale ?? 1), LEAST)) / STEP) * STEP);
 
 /** The corners of a shape with `n` of them on the ellipse of the box, the first at the top; a star goes in and out. */
 function corners(n, w, h, inner = 1) {
@@ -117,6 +124,9 @@ function outline(kind, s, w, h) {
 	if (kind === "star") return corners(clamp(Math.round(s.points), 3, 12), w, h, 1 - clamp(s.depth, 1, 99) / 100);
 	return rounded(corners(clamp(Math.round(s.sides), 3, 12), w, h), radius).flat();
 }
+
+/** The outline of a plain shape by its name, without settings: as `outline`. */
+export const silhouette = (kind, w, h) => outline(kind, { ...REST, sides: 5 }, w, h);
 
 /** `count` points on a closed line, the same way apart along it, the first where it begins. */
 function spread(points, count) {
@@ -284,7 +294,8 @@ export class Graphics {
 
 	/**
 	 * The picture of a graphic layer of the reader, as a source of the drawer: `{ image, slot, version, size }`,
-	 * `size` in pixels of the frame. It is larger than the layer where a line reaches out of the shape.
+	 * `size` in pixels of the frame before the clip's scale. It is larger than the layer where a line reaches out of the
+	 * shape. Lines are as thick as their setting says, in pixels of the frame, however the clip is scaled.
 	 * Nothing for a kind that is not painted here.
 	 */
 	source(layer, frame, scale = 1) {
@@ -304,10 +315,15 @@ export class Graphics {
 			this.#of.set(layer, entry);
 		}
 		const look = layer.look;
-		const shown = scale * Math.max(Math.abs(look?.scaleX ?? 1), Math.abs(look?.scaleY ?? 1), 0.05);
+		// A shape is painted in the box it is seen in: a wide one has lines as thick at its sides as above, and round
+		// corners. An icon is a picture, and is stretched as one.
+		const own = kind === "icon" ? 1 : 0;
+		const sx = own || stepped(look?.scaleX);
+		const sy = own || stepped(look?.scaleY);
+		const shown = own ? scale * Math.max(Math.abs(look?.scaleX ?? 1), Math.abs(look?.scaleY ?? 1), 0.05) : scale;
 		const sharp = LADDER ** Math.ceil(Math.log(shown) / Math.log(LADDER) - 1e-9);
-		const w = layer.width ?? USUAL;
-		const h = layer.height ?? USUAL;
+		const w = (layer.width ?? USUAL) * sx;
+		const h = (layer.height ?? USUAL) * sy;
 		const sign = this.#sign;
 		sign.begin();
 		sign.value(kind);
@@ -327,11 +343,11 @@ export class Graphics {
 		entry.a = sign.a;
 		entry.b = sign.b;
 		if (!moving) read(layer, kind, names, s);
-		this.#paint(entry, kind, s, w, h, sharp, layer);
+		this.#paint(entry, kind, s, w, h, sharp, layer, sx, sy);
 		return entry.source;
 	}
 
-	#paint(entry, kind, s, w, h, sharp, layer) {
+	#paint(entry, kind, s, w, h, sharp, layer, sx, sy) {
 		const moving = MOVING[kind];
 		const wide = Math.max(0, Number(s.strokeWidth) || 0);
 		const head = kind === "arrow" ? (clamp(s.headSize, 1, 48) / 100) * w : 0;
@@ -363,11 +379,12 @@ export class Graphics {
 			ink.restore();
 		} else if (CLOSED[kind]) this.#closed(ink, kind, s, w, h, wide, paintOf);
 		else if (kind === "icon") this.#icon(ink, s, w, h);
-		else this.#open(ink, kind, s, w, h, wide, head, paintOf);
+		else this.#open(ink, kind, s, w, h, wide, head, paintOf, sx, sy);
 		entry.source.image = canvas;
 		entry.source.version++;
-		entry.source.size[0] = fullW;
-		entry.source.size[1] = fullH;
+		// The drawer brings in the scale once more.
+		entry.source.size[0] = fullW / sx;
+		entry.source.size[1] = fullH / sy;
 		this.painted++;
 	}
 
@@ -404,14 +421,16 @@ export class Graphics {
 		ink.restore();
 	}
 
-	#open(ink, kind, s, w, h, wide, head, paintOf) {
+	#open(ink, kind, s, w, h, wide, head, paintOf, sx, sy) {
 		if (!(wide > 0)) return;
 		const share = clamp(Number(s.drawProgress), 0, 1);
 		if (!(share > 0)) return;
 		let strokes;
 		if (kind === "path") {
 			strokes = flattened(s.d);
-			// Its own box, or the room its points take, is laid into the layer's box: whole, and in its shape.
+			// Its own box, or the room its points take, is laid into the layer's box: whole, and in its shape. A scale
+			// then stretches the way it goes, but not its line.
+			const [bw, bh] = [w / sx, h / sy];
 			let box = String(s.viewBox).trim().split(/[\s,]+/).map(Number);
 			if (box.length !== 4 || box.some((n) => !Number.isFinite(n)) || !(box[2] > 0) || !(box[3] > 0)) {
 				let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -424,10 +443,10 @@ export class Graphics {
 					}
 				box = [x0, y0, x1 - x0, y1 - y0];
 			}
-			const k = Math.min(box[2] > 0 ? w / box[2] : Infinity, box[3] > 0 ? h / box[3] : Infinity);
+			const k = Math.min(box[2] > 0 ? bw / box[2] : Infinity, box[3] > 0 ? bh / box[3] : Infinity);
 			const scale = Number.isFinite(k) ? k : 1;
-			const [dx, dy] = [(w - box[2] * scale) / 2 - box[0] * scale, (h - box[3] * scale) / 2 - box[1] * scale];
-			strokes = strokes.map((stroke) => stroke.map(([x, y]) => [x * scale + dx, y * scale + dy]));
+			const [dx, dy] = [(bw - box[2] * scale) / 2 - box[0] * scale, (bh - box[3] * scale) / 2 - box[1] * scale];
+			strokes = strokes.map((stroke) => stroke.map(([x, y]) => [(x * scale + dx) * sx, (y * scale + dy) * sy]));
 		} else strokes = [[[0, h / 2], [w, h / 2]]];
 
 		let whole = 0;
