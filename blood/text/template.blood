@@ -78,8 +78,9 @@ priv fn place_template(ask: std.json.DocNode, p: project.Project) -> feature.Rep
     if asked is .Some(wished) && wished != length {
         let after = p.clone()
         if (try after.apply_all(edits.clone())) is .Err(why) { fail stop(why.message()) }
+        let how = how_of(ask, p)?
         let parts = timeline.Ids.new("text-part-")
-        edits.append_move(timeline.trim_in(after, s.id, how_of(ask, p)?, mut parts, [id.clone()], .End, wished.sub(length), []) catch { why => fail stop(refusal_line(why, s)) })
+        edits.append_move(timeline.trim_in(after, s.id, how, mut parts, [id.clone()], .End, wished.sub(length), []) catch { why => fail stop(refusal_line(why, s)) })
     }
     made("Add template", move edits, v)?
 }

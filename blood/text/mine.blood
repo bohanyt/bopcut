@@ -141,7 +141,7 @@ priv fn taken(ask: std.json.DocNode, p: project.Project, s: project.Scene, clips
         let ids = timeline.Ids.new("template-")
         // What is locked is only copied, so a lock is no reason to refuse.
         let how = how_of(ask, p)?
-        let edits = timeline.make_compound(p, s.id, how, mut ids, clips, .Some(name), "") catch { why => fail stop(refusal_line(why, s)) }
+        let edits = timeline.make_compound(p, s.id, how, mut ids, clips, .Some(name.clone()), "") catch { why => fail stop(refusal_line(why, s)) }
         for e in edits { if e is .InsertScene { scene, .. } { out = .Some(scene.view().to_owned()) } }
     }
     let inner = out ?? fail stop("These clips can't be a template. Send the ids of texts, shapes, stickers or effects.")

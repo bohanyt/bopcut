@@ -2,7 +2,7 @@
 namespace text
 
 /// A title over a plate that slides, from 2 to 5 s: "name" and "plate" are the clips.
-priv fn price() -> project.Client {
+priv fn price() -> project.Client needs { std.test.Asserts } {
     let c = wide()
     assert_ok(send(mut c, "add", r##"{"text":"Rp 15.000","id":"name","start":2,"duration":3,"size":9,"color":"#C81D34","in":"pop"}"##))
     let plate = project.Clip { id: "plate", content: .Graphic("rectangle"), start: tempo.Time.seconds(2.0), duration: tempo.Time.seconds(3.0) }

@@ -446,6 +446,15 @@ priv fn more_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project
     }
 }
 
+/// Captions have no such switch: their words are timed one by one, so they stay flat.
+priv fn solid_parts(mut sheet: Sheet, c: project.Clip) {
+    let label = sheet.say("3D letters", "Huruf 3D")
+    sheet.toggle("solid", label, is_solid(c))
+    if !is_solid(c) { return }
+    let hint = sheet.say("Looks, light and camera are in the 3D tab. Outline, background, shadow and underline are for flat letters.", "Gaya, cahaya, dan kamera ada di tab 3D. Garis tepi, latar, bayangan, dan garis bawah untuk huruf datar.")
+    sheet.put("text", "solidHint", hint, with_side("quiet"))
+}
+
 /// What only flat letters have.
 priv fn flat_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project.Clip, frame: project.Size) {
     let outline = sheet.say("Outline", "Garis tepi")
