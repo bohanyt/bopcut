@@ -298,18 +298,26 @@ priv fn fitted(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: p
         let was = inner.clip_at(at) ?? continue
         if new.clip(was.id).is_none() { fail stop("The clip \"${was.id}\" was put into this template, and a new layout would lose it. Send text.template for a new one.") }
         if was.locked { fail stop(shut_line(was.id)) }
-        let .Some(marks) = was.human_fields else { continue }
+        let marks = marks_of(was)
+        if marks.is_empty() { continue }
         // What was filled in stays, and stays a person's.
         let lost: Vec<str> = []
-        for mark in marks { if !is_filled_in(old, was.id, mark.replace("params.", "")) { lost.push(mark.clone()) } }
+        for i in 0..marks.len() { if !is_filled_in(old, was.id, marks[i]) { lost.push(marks[i].clone()) } }
         if !free && !lost.is_empty() { fail stop(persons_line(was.id, lost)) }
         for t in mut new.tracks.overlay { for x in mut t.clips { if x.id == was.id { x.human_fields = .Some(marks.clone()) } } }
     }
     .ReplaceScene { id: inner.id.clone(), scene: Box.new(move new) }
 }
 
-/// Whether a field of the template writes this setting of the clip.
-priv fn is_filled_in(t: project.Template, clip: str, param: str) -> bool {
-    for f in t.fields { for x in f.targets { if x.clip == clip && x.param == param { return true } } }
+/// What a person set on a clip.
+priv fn marks_of(c: project.Clip) -> Vec<str> {
+    let out: Vec<str> = []
+    if c.human_fields is .Some(fields) { for i in 0..fields.len() { out.push("${fields[i]}") } }
+    out
+}
+
+/// Whether a field of the template writes what the mark is about.
+priv fn is_filled_in(t: project.Template, clip: str, mark: str) -> bool {
+    for f in t.fields { for x in f.targets { if x.clip == clip && mark.replace("params.", "") == x.param { return true } } }
     false
 }
