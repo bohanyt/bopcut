@@ -41,20 +41,24 @@ pub fn over_part(c: project.Clip, size: project.Size, canvas: project.Size, part
 @derive(Copy)
 pub struct Area { pub point: (f64, f64), pub only: (f64, f64) }
 
-priv const AREA_WANTED: str = "\"area\" is a box of the picture as [left, top, width, height], each a share of it from 0 to 1: [0.75,0.65,0.23,0.3]."
+priv const AREA_WANTED: str = " is a box of the picture as [left, top, width, height], each a share of it from 0 to 1: [0.75,0.65,0.23,0.3]."
 
 /// The box a message names, or None when it names none.
-pub fn area_in(ask: std.json.DocNode) -> Option<Area> fails { animation.Stop } {
-    let at = ask.get("area") ?? return .None
+pub fn area_in(ask: std.json.DocNode) -> Option<Area> fails { animation.Stop } { area_at(ask, "area")? }
+
+/// The same under another name.
+priv fn area_at(ask: std.json.DocNode, key: str) -> Option<Area> fails { animation.Stop } {
+    let wanted = "\"${key}\"${AREA_WANTED}"
+    let at = ask.get(key) ?? return .None
     if at.is_null() { return .None }
-    if !at.is_array() || at.len() != 4 { fail animation.stop(AREA_WANTED) }
+    if !at.is_array() || at.len() != 4 { fail animation.stop(wanted) }
     let n: Vec<f64> = []
     for i in 0..4 {
-        let one = at.at(i) ?? fail animation.stop(AREA_WANTED)
-        n.push(one.as_f64() ?? fail animation.stop(AREA_WANTED))
+        let one = at.at(i) ?? fail animation.stop(wanted)
+        n.push(one.as_f64() ?? fail animation.stop(wanted))
     }
     // A little over the edge is a rounding.
-    if !(n[0] >= 0.0 && n[1] >= 0.0 && n[0] <= 0.99 && n[1] <= 0.99 && n[2] >= 0.01 && n[3] >= 0.01 && n[0] + n[2] <= 1.01 && n[1] + n[3] <= 1.01) { fail animation.stop(AREA_WANTED) }
+    if !(n[0] >= 0.0 && n[1] >= 0.0 && n[0] <= 0.99 && n[1] <= 0.99 && n[2] >= 0.01 && n[3] >= 0.01 && n[0] + n[2] <= 1.01 && n[1] + n[3] <= 1.01) { fail animation.stop(wanted) }
     .Some(Area { point: (n[0] + n[2] / 2.0, n[1] + n[3] / 2.0), only: (std.f64.min(n[2], 1.0), std.f64.min(n[3], 1.0)) })
 }
 

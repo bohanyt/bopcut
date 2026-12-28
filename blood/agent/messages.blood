@@ -397,8 +397,6 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
     let ids = timeline.Ids.new("a")
     let how = how_of(ask, p)?
     let v = feature.Values.new()
-    // What nobody sent is said.
-    if asked.is_none() { v.number("duration", duration.to_seconds()) }
     if feature.flag(ask, "insert")? ?? false {
         if shows_words || is_sound(c) { return feature.refuses(INSERTS_PICTURES) }
         if on is .Some(track) { if track != s.tracks.main.id { return feature.refuses(inserts_on_main(s)) } }
@@ -407,13 +405,16 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
         for x in s.tracks.main.clips { last = last.max(x.end()) }
         let put = timeline.insert_new(s, how, mut ids, move c, if feature.has(ask, "start") { start } else { last }) catch { why => return refused(why, s) }
         v.text("clip", std.text.join(timeline.new_clips(put.edits), ","))
+        // What nobody sent is said.
+        if asked.is_none() { v.number("duration", duration.to_seconds()) }
         v.number("start", put.line.to_seconds())
         let where_to = if put.line == tempo.Time.ZERO { "first on" } else if put.line >= last { "last on" } else { "between two clips of" }
-        if feature.has(ask, "start") && put.line.sub(start).abs() >= how.fps.grid().frame() { v.text("note", "It goes ${where_to} the main track, so it starts at ${sec(put.line)} s, not at ${sec(start)}.") }
+        if feature.has(ask, "start") && put.line.sub(start).abs() >= how.fps.grid().frame() { v.text("note", "It goes ${where_to} the main track, so it starts at ${sec(put.line)} s, not at ${sec(start)} s.") }
         return step(p, "Insert", put.edits.clone(), v)
     }
     let edits = timeline.add(s, how, mut ids, move c, to) catch { why => return refused(why, s) }
     v.text("clip", std.text.join(timeline.new_clips(edits), ","))
+    if asked.is_none() { v.number("duration", duration.to_seconds()) }
     // Sent without a time, a picture goes to 0 s, over what plays there. Often it was meant to come after it.
     if on.is_none() && !shows_words && !feature.has(ask, "start") && track_of_new(edits) is .Some(track) {
         let end = tempo.Time.ZERO
@@ -421,7 +422,7 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
         // Half of the frame each is meant so.
         let is_half = if fill is .Named { part } { part != .Whole } else { false }
         if track != s.tracks.main.id && end > tempo.Time.ZERO && !is_only_heard && !is_half {
-            v.text("note", "It lies over the main track, from 0 s on. To play after it: \"track\":\"${s.tracks.main.id}\",\"start\":${sec(end)}.")
+            v.text("note", "It lies over the main track, from 0 s on. To play after it: \"insert\":true and no \"start\".")
         }
     }
     // A main track without gaps takes it at another time than it was sent for, and what is timed to a voice is then off.

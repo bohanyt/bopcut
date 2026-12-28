@@ -149,7 +149,7 @@ test "a tall video in which somebody talks wants captions" {
     let line = r#"{"words":{"m-a":[["so",0,0.2],["my",0.25,0.45],["printer",0.5,0.7],["broke",0.75,0.9],["on",1,1.2],["monday",1.25,1.4],["and",1.5,1.7],["the",1.75,1.9],["cat",2,2.2]]}}"#
     let hook = film(1080.0, 1920.0, [video("a", 0.0, 4.0)], [words("hook", "THE PRINTER", 0.0, 2.0, 0.0, 0.0)], [])
     assert told(hook, line) == "9 words are spoken and no captions show them, and many people watch without sound. Send text.caption with \"clip\":\"a\" and the words."
-    assert found(film(1080.0, 1920.0, [video("a", 0.0, 4.0)], [words("hand", "so my printer\nbroke on", 0.0, 2.0, 0.0, 0.0)], []), line) == "nothing"
+    assert found(film(1080.0, 1920.0, [video("a", 0.0, 4.0)], [words("hand", "so my\nprinter\nbroke on", 0.0, 2.0, 0.0, 0.0)], []), line) == "nothing"
     assert found(film(1080.0, 1920.0, [video("a", 0.0, 4.0)], [caption("cap", "so my", 0.0, 1.0)], []), line) == "nothing"
     assert found(film(1920.0, 1080.0, [video("a", 0.0, 4.0)], [], []), line) == "nothing"
     let silent = video("a", 0.0, 4.0)

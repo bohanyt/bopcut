@@ -1,7 +1,7 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, and runs.
 namespace place
 
-priv const GUIDE: [str; 19] = [
+priv const GUIDE: [str; 20] = [
     r#"{"do":"place.set","clip":"title","x":0,"y":-600}"#,
     r#"{"do":"place.set","clip":"photo","scale":0.5,"turn":-5}"#,
     r#"{"do":"place.read"}"#,
@@ -10,6 +10,7 @@ priv const GUIDE: [str; 19] = [
     r#"{"do":"place.fill","clip":"photo","point":[0.68,0.38]}"#,
     r#"{"do":"place.fill","clip":"photo","part":"top"}"#,
     r#"{"do":"place.fill","clip":"photo","part":"bottom","area":[0.75,0.65,0.23,0.3]}"#,
+    r#"{"do":"place.halves","media":"talk","face":[0.75,0.65,0.23,0.3]}"#,
     r#"{"do":"place.people","media":"talk","people":[{"name":"Ana","point":[0.25,0.5],"said":[[201,204],[212.3,213]]},{"name":"Ben","point":[0.75,0.5],"said":[[207.4,212]]}]}"#,
     r#"{"do":"place.crop","clip":"photo","left":0.1,"right":0.1}"#,
     r#"{"do":"place.mirror","clip":"photo"}"#,
