@@ -107,7 +107,7 @@ export default async function (page, check) {
 
 	await check("a tab of the bin opens its place", async () => {
 		await page.press("Text", "#tabs");
-		equal(await tab.textContent("#bin"), "Text", "the bin");
+		equal(await page.offers("Add text"), true, "the bin has the parts of its feature");
 		equal(await tab.getAttribute('#tabs [aria-selected="true"]', "data-key"), "2", "the open tab");
 		await page.press("Media", "#tabs");
 		equal(await tab.locator("#bin .tile").count(), 7, "files in the bin");

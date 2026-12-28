@@ -1,0 +1,139 @@
+// The Text tab with the answers of its package (blood/text): what is in the bin, and a text and a caption
+// beside the preview, by a person's hand. How the parts themselves work is checked in panels.mjs.
+import { equal } from "../lib/checks.mjs";
+import { FILM } from "../lib/page.mjs";
+import { TEXT, clip, simple, track, video } from "../lib/project.mjs";
+
+export const seconds = 90;
+
+const STYLES = ["bopcut", "premiere-pro", "after-effects", "davinci-resolve", "filmora", "capcut"];
+const caption = (id, start, words) =>
+	clip(id, words.join(" "), TEXT, start, 1500, {
+		captionOf: "c1",
+		params: { content: words.join(" "), "caption.highlightColor": "#ffff00" },
+		caption: { words: words.map((text, i) => ({ text, start: i / 2, end: (i + 1) / 2 })) },
+	});
+const TALK = simple(
+	[clip("c1", "Talk", video("m1"), 0, 6000)],
+	[
+		track("t1", "Captions", "text", [caption("k1", 0, ["Nobody", "saw", "that."]), caption("k2", 2000, ["Wait", "for", "it."])]),
+		track("t2", "Texts", "text", [clip("x1", "Hello", TEXT, 3000, 2000, { params: { content: "Hello" } })]),
+	],
+);
+
+export default async function (page, check) {
+	const { tab } = page;
+	const project = () => tab.evaluate(() => JSON.parse(editor.projectText()));
+	const texts = async () => (await project()).scenes[0].tracks.overlay.flatMap((row) => row.elements);
+	const one = async (id) => (await texts()).find((text) => text.id === id);
+	const note = () => tab.evaluate(() => document.querySelector("#note")?.textContent ?? "");
+	/** Selects a clip as a person does. */
+	const select = async (name) => {
+		const box = await page.clip(name);
+		await page.click(box.x + box.width / 2, box.y + box.height / 2);
+	};
+	const settle = async (style, lang = "en") => {
+		await tab.evaluate(
+			(text) => editor.send({ kind: "settings", text }),
+			JSON.stringify({ style, lang, upper: 0, bin: 0, settings: 0, given: [], taken: [] }),
+		);
+		await page.wait(250);
+	};
+
+	await check("a text is added at the playhead, selected, and written over", async () => {
+		await page.press("Text", "#tabs");
+		await page.look("bin");
+		await page.press("Add text", "#bin");
+		equal((await page.report()).clips, 11, "clips");
+		const lines = tab.locator("#settings textarea");
+		equal(await lines.inputValue(), "Your text", "its words beside the preview");
+		await lines.fill("My words");
+		await page.click(600, FILM);
+		equal((await texts()).some((text) => text.params.content === "My words"), true, `the words in the project (${await note()})`);
+		await page.key("Control+z");
+		await page.key("Control+z");
+		equal((await page.report()).clips, 10, "clips after undo");
+	});
+
+	await check("a style is given to the selected text, and shows as the one it has", async () => {
+		await page.openProject(TALK);
+		await select("Hello");
+		await tab.locator('#settings .sample[data-key="style:Box"]').click();
+		await page.wait();
+		equal((await one("x1")).params["background.enabled"], true, `the box behind it (${await note()})`);
+		equal(await tab.getAttribute('#settings .sample[data-key="style:Box"]', "aria-current"), "true", "the style it has");
+	});
+
+	await check("a size that is pulled is one step", async () => {
+		const before = (await one("x1")).params.fontSize;
+		const slider = await tab.locator('#settings input[type="range"]').first().boundingBox();
+		await tab.mouse.move(slider.x + slider.width / 4, slider.y + slider.height / 2);
+		await tab.mouse.down();
+		await tab.mouse.move(slider.x + slider.width / 2, slider.y + slider.height / 2, { steps: 6 });
+		await page.wait();
+		await tab.mouse.up();
+		await page.wait();
+		const after = (await one("x1")).params.fontSize;
+		if (!(after > 15 && after < 26)) throw Error(`the size is ${after} (${await note()})`);
+		await page.key("Control+z");
+		equal((await one("x1")).params.fontSize, before, "the size after one undo");
+	});
+
+	await check("a word of a caption is marked, and the look goes to all of them", async () => {
+		await select("Nobody saw that.");
+		await page.press("saw", "#settings");
+		equal((await one("k1")).caption.words[1].highlight, true, `the mark (${await note()})`);
+		await tab.locator('#settings input[type="color"]').first().fill("#ff8800");
+		await page.wait();
+		equal((await one("k2")).params.color, "#ff8800", `the colour of the other caption (${await note()})`);
+		equal((await one("x1")).params.color === "#ff8800", false, "a plain text has it too");
+	});
+
+	await check("the folded settings unfold, and stay so for the next text", async () => {
+		await page.press("More settings", "#settings");
+		equal(await tab.locator('#settings [role="switch"]').first().isVisible(), true, "a switch is in view");
+		await select("Hello");
+		equal(await tab.locator('#settings [role="switch"]').first().isVisible(), true, "it is in view for the next");
+		await page.press("More settings", "#settings");
+	});
+
+	await check("words that can't be found are told in the language of the page", async () => {
+		await settle("capcut", "id");
+		await tab.locator('#tabs button[data-key]', { hasText: "Teks" }).first().click();
+		await page.wait();
+		const make = tab.locator('#bin button[data-key="caption"]');
+		equal(await make.count(), 1, "the button for captions");
+		await make.click();
+		await page.wait(250);
+		if (!(await note())) throw Error("nothing is said");
+		return note();
+	});
+
+	await check("the Text tab in every style, at two sizes", async () => {
+		for (const [width, height] of [[1440, 900], [1100, 720]]) {
+			await tab.setViewportSize({ width, height });
+			for (const style of STYLES) {
+				for (const lang of style === "capcut" ? ["en", "id"] : ["en"]) {
+					await settle(style, lang);
+					// A style without a tab for texts keeps the one it has.
+					const tabs = tab.locator("#tabs button", { hasText: /^(Text|Titles|Teks|Judul)$/ });
+					if (await tabs.count()) await tabs.first().click();
+					await select("Nobody saw that.");
+					await page.wait(150);
+					const wide = await tab.evaluate(() =>
+						[...document.querySelectorAll(".panel")].flatMap((panel) => {
+							const { right } = panel.getBoundingClientRect();
+							return [...panel.querySelectorAll("*")]
+								.filter((one) => one.offsetParent && one.getBoundingClientRect().right > right + 0.5)
+								.map((one) => one.ariaLabel || one.textContent);
+						}),
+					);
+					if (wide.length) throw Error(`${style} at ${width}: ${wide.slice(0, 4).join(", ")}`);
+					await page.look(`${style}-${lang}-${width}`);
+				}
+			}
+		}
+		await tab.setViewportSize({ width: 1100, height: 720 });
+		await settle("bopcut");
+	});
+}
