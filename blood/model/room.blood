@@ -52,12 +52,15 @@ priv fn take_rooms(ask: std.json.DocNode, s: project.Scene, unknown: Vec<str>, m
         if !one.is_object() { fail animation.stop(ROOMS_FORM) }
         let old = s.clip(id) ?? continue
         let new = old.to_owned()
-        let v = feature.Values.new()
+        // Nothing put is an empty text, and that is no JSON.
+        let kept = "{}"
         if walls_in(one) is .Some(w) {
+            let v = feature.Values.new()
             v.number("side", w.side)
             v.number("back", w.back)
+            kept = v.done()
         }
-        new.params.set(ROOM, .Json(v.done()))
+        new.params.set(ROOM, .Json(move kept))
         animation.add_changes(mut edits, s.id, old, new)
         out.push(move new)
     }

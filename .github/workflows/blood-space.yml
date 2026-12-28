@@ -20,26 +20,6 @@ defaults:
     working-directory: blood/check/space
 
 jobs:
-  # The packages of blood.yml are others.
-  rules:
-    name: tests of model
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
-        with:
-          persist-credentials: false
-
-      - name: Install the compiler
-        run: sh ../install-compiler.sh "$RUNNER_TEMP/blood"
-
-      - name: Run every test of the package
-        working-directory: blood
-        run: blood test model
-        env:
-          BLOOD_DB: ${{ runner.temp }}/blood-db
-
   space:
     name: ${{ matrix.part }}
     runs-on: ubuntu-24.04

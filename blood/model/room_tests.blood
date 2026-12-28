@@ -42,6 +42,11 @@ test "a place without walls keeps nobody, and a turned one has its walls turned"
     let c = in_a_hall("")
     let _ = send(mut c, "camera", r#"{"scene":"stage","orbit":90}"#)
     assert send(mut c, "shot", r#"{"scene":"stage","shot":"wide","rooms":{"hall":{}}}"#).starts_with("ok ")
+    // What is kept is JSON, or the file of the project would be broken.
+    let hall = clip(c, "hall")
+    let open: project.Value = .Json("{}")
+    let kept = hall.params.get_view(ROOM) is .Some(x) && x == open
+    assert kept
     assert near(number(c, "stage-camera", "cameraOrbit"), 90.0)
     assert send(mut c, "shot", r#"{"scene":"stage","shot":"wide","at":2}"#).starts_with("ok ")
     // Turned to the right its front is there, and the camera may stand there.
