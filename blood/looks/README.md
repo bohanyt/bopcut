@@ -37,7 +37,7 @@ A transition sent to a clip that has one changes it, and what is left out stays:
 | The transition at a cut, its length and settings, to all cuts | `transition`. The cut is that of a selected transition, the one before a lone clip, or those between clips selected together | the transition at the selected cut |
 | An effect layer | Its settings | an effect layer shows its settings |
 
-A curve is typed as points ("0/0 0.5/0.6 1/1"), or chosen by a name: there is no part to draw one yet. The `.cube` files are those that the server lists in `"files"` with a `"name"`.
+A curve is typed as points ("0/0 0.5/0.6 1/1"), or chosen by a name: there is no part to draw one yet. The `.cube` files are those of `"media"`, by their name.
 
 ## Guides
 

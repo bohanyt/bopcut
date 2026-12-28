@@ -21,7 +21,6 @@ How things move. Each message works on one `"clip"` or on a list of `"clips"`, a
 | `animation.shake` | `kind` (`hit`, `hand-held`, `off`), `at`, `intensity`, `frequency`, `rotation`, `seconds`, `seed` |
 | `animation.blur` | `on`; `shutter` for the project, a person's |
 | `animation.zoom` | `clip`, `from` and `seconds` of the timeline, or both: one clip, everything below the texts, or one clip for a while in its own place; `amount` in percent, `x`, `y` in percent of the frame, `ease` in seconds; `off` |
-| `animation.attach`, `animation.detach` | `to`; `at` in seconds of the timeline |
 
 Settings go by short names (`x`, `y`, `scale`, `turn`, `opacity`, `volume`, `shake`), by those of the file (`transform.positionX`), and by the kind of an effect or a mask (`effects.blur.intensity`, `masks.rectangle.centerX`). A text or a switch (`content`, `background.enabled`) has keys too: each value holds until the next one. It takes no curve, sway, wiggle, loop, spring or follow. The choices of a shape don't move.
 
@@ -85,10 +84,11 @@ Other packages use what is `pub` here: `with_follows` has to see the edits of ev
 | Zoom to a point | a zoom to a point |
 | Zoom on one clip for a while: its own middle, its place in a layout | a zoom on one clip for a while |
 | In and out animations keep the size a clip has | an in and out animation keeps the size a clip has |
-| Attached clips | an attached clip goes with another one |
+| The names that `place` has now | attach and detach are messages of place |
 
 Not here:
 
+- Clips that go with another one: `place.attach` and `place.detach`. The names these had here are refused with the message to send.
 - `replace` takes away the keys of the settings in the message only. The old operation took all keys of the clip: that is `animation.clear`.
 - Following a face or a point, and keeping still what moves in footage: they read the pictures of a file, which no package can.
 - The typing sound of a typewriter text: it makes a sound file.

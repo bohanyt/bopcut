@@ -122,6 +122,7 @@ pub fn Edit.thing(e: Edit) -> str {
         .ReplaceScene { id, .. } => "scene \"$id\"",
         .SetSettings { .. } => "the project's settings",
         .OpenScene { .. } => "the scene that is open",
+        .SetData { to } => "\"${to.key}\" of the project",
         .In { scene, edit } => match edit {
             .InsertClip { clip, .. } => "clip \"${clip.view().id}\" in \"$scene\"",
             .RemoveClip { id, .. } => "clip \"$id\" in \"$scene\"",

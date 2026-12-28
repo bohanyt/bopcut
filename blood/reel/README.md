@@ -102,10 +102,10 @@ A transition draws both layers to pictures as large as the canvas, each with its
 | 2 | name | the media (0, 1), the sticker, the kind of graphic, the scene, the type of the clip (6); none for a text |
 | 3 | time | of a video: the time in its media; else none |
 | 4 | frame | of a scene: its row in `frames`; else none |
-| 5, 6 | width, height | of the source on the canvas before its look scales it, in pixels: as large as fits. None when only the one who draws it knows, as for a text |
+| 5, 6 | width, height | of the source on the canvas before its look scales it, in pixels: as large as fits. An image with a box is as large as the box. None when only the one who draws it knows, as for a text |
 | 7 | blend | the blend mode, a text, `normal` as a rule |
 | 8, 9 | looks | list in `looks`, at least one row: the first is the look now. With motion blur the others follow: draw the layer once for each of them and take the average, **in place of** the first |
-| 10, 11 | settings | of a text, graphic or 3D model |
+| 10, 11 | settings | of a text, graphic or 3D model; of an image only its box, see "Boxes" |
 | 12, 13 | seconds, duration | of what moves by itself, such as sparkles or a 3D model: seconds since its clip began, for a file with the trim of the clip added, and how many the clip lasts; else none |
 | 14 | typed | how much of a text is typed, 0 to 1: a share of its letters in reading order. 1 is all of it. The settings `typewriter` and the preset are both in it. Below 1, and with the setting `typewriterCaret`, a caret stands after the last letter |
 | 15 | letters | how letters come one by one, a text: `letters`, `words`, `scramble` or `write-on`; else none |
@@ -124,6 +124,8 @@ A row of `words`:
 | 2 | it is spoken now, and this caption marks that: `caption.activeColor` and `caption.activeScale` |
 | 3 | how far it has come in, 0 to 1; 1 when the caption shows all words at once |
 | 4 | the words come one by one and this one is spoken outside the clip, so it never comes. It keeps its room in the line, but `typed` and `letters` count without it |
+
+**Boxes.** An image can stand in a box of another shape than its own. Then `width` and `height` are those of the box, and its settings are `box.shape` (the width of the box divided by its height) and `box.fit`. The image keeps its own shape and stands in the middle of the box: with `contain` as large as fits, with nothing around it; with `cover` so large that it fills the box, cut off at its edges. Effects and masks work on the whole box. An image without a box has neither setting.
 
 ## looks
 

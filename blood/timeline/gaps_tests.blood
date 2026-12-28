@@ -38,6 +38,12 @@ test "a span is cut out of all tracks" {
     assert (try taken_out(s, sec(2.01), sec(2.05))) is .Err(.TooShort)
 }
 
+test "a cut leaves no piece shorter than a frame" {
+    let s = scene_of("main m: a 0-3.99, b 3.99-6, c 6-8")
+    let out = after(s, cut_range(s, closing(.Main), mut fresh(), sec(4.0), sec(5.0))?)?
+    assert look(out) == "main m: a 0-3.99, b 3.99-4.99 +1.01, c 4.99-6.99"
+}
+
 test "a caption keeps the words outside the cut" {
     let s = spoken()
     let out = after(s, taken_out(s, sec(2.0), sec(3.0))?)?

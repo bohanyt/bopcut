@@ -14,7 +14,7 @@ The project's text knows a file by its id only. What else is known of it (its na
 |---|---|---|
 | `media.list` | | A line for each file: `take-1 video 62.5s 1920x1080 30fps 2 audio tracks "take 1.mp4"`. `MISSING` when it is not where it was, with the clips that play it |
 | `media.add` | `path`; `name`, `id`, `kind`, `copy` | Brings a file in. The id is made of the name (`Take 1.mp4` gives `take-1`, then `take-1-2`). The same file is not put in twice. With `copy` the server keeps a copy in the project's folder |
-| `media.found` | `media`, `path`; `over` | A missing file is somewhere else now. It has to be the same kind and as long to a tenth of a second, unless `over`. Where the length can't be read, send `duration` or `over` |
+| `media.found` | `media`; `path`, `over` | A missing file is somewhere else now. Without `path` the server looks for it in the opened folders: the same name and length in bytes, or the one file with that length and ending under another name. It has to be the same kind and as long to a tenth of a second, unless `over`. Where the length can't be read, send `duration` or `over` |
 | `media.words` | `media`, `words` | The words said in a recording: `[{"text","start","end","highlight"}]` or `[["so",0.5,0.8]]`, in seconds of the file. They are put in the order of their starts. An empty list takes them away |
 | `media.said` | `media` or `clip`; `from`, `to` | What is said, a line for each stretch of speech: `6-6.9 So this works.` A pause, the end of a sentence or 14 words end a line; 60 lines at most, then where to go on |
 | `media.rename` | `media`, `name` | Another name in the list. The file on disk keeps its own |
@@ -26,7 +26,7 @@ The server asks two more itself: `media.of` with `clip` (the file a clip plays, 
 
 **Where a file may be.** In a folder the person opened (`--folder` of the server, or opened from the editor), or among the project's own copies. The server follows a path to where it really is before it compares, so a link inside an opened folder that leads out of it is outside. An agent can't open a folder.
 
-**Facts.** The server reads them with `ffprobe` of FFmpeg: kind, length, picture size as shown (a turned phone video is tall), frames a second, audio tracks. Without ffprobe the caller sends `duration` (and `width`, `height`). The server fills them into the calls that ask for them (`agent/wants.txt`: `place` and `transform` get `kind`, `length`, `width`, `height`), so `"fill":true` needs nothing more.
+**Facts.** The server reads them with `ffprobe` of FFmpeg: kind, length, picture size as shown (a turned phone video is tall), frames a second, audio tracks. A 3D model (.glb) needs no ffprobe and has no length; what is in it is read when a message asks (`server/model-file.js`). Without ffprobe the caller sends `duration` (and `width`, `height`). The server fills them into the calls that ask for them (`agent/wants.txt`: `place` and `transform` get `kind`, `length`, `width`, `height`), so `"fill":true` needs nothing more.
 
 **The bin** is `<project>/kept/media.json`: `{"files":[{"id","name","path","kind","copied","duration","width","height","fps","audio","bytes","words"}]}`. Every message gets it as `"kept"` and gives it back as a value `"kept"` (`contracts/features.md`, "What a package keeps outside the project"). It is not part of a step: bringing a file in is not undone by undo.
 
@@ -47,6 +47,9 @@ The server asks two more itself: `media.of` with `clip` (the file a clip plays, 
 | A copy, missing and found again, removal | the same file, "a copy with the project" |
 | Words kept beside the project, captions of a clip without sending them, the export's check | the same file, "the words of a recording" |
 | Two agents at once | the same file, "two agents bring in files of one name" |
+| A page sends a file, brings one in from a folder; everybody hears of it | the same file, "a page sends a file" |
+| A copy whose file is refused goes again | the same file, "a copy for a file that is not taken" |
+| Bytes in parts, a changed file, opened folders | `server/tests/media-http.test.mjs` |
 
 ## What waits
 
@@ -54,6 +57,4 @@ The server asks two more itself: `media.of` with `clip` (the file a clip plays, 
 |---|---|
 | A caption call gets all the words of its file; only those the clip plays would do | The journal holds the call: worth it for long recordings |
 | Hearing the words: a program outside does it and sends them with `media.words` | No such program is part of the server yet |
-| A file's bytes in ranges for the page, a file sent from the page | Next |
-| A search for a missing file in the opened folders | Next |
 | Parts of a recording, links, sounds and music from outside | After the above |

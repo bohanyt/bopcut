@@ -264,45 +264,22 @@ pub fn add_layer(p: project.Project, s: project.Scene, how: timeline.How, c: pro
     timeline.add(s, how, mut ids, c.clone(), .New(.Last)) catch { why => fail stopped(why, s) }
 }
 
-/// Lets clips go, turn and grow with another one. They keep their own place and movement on top.
-priv fn attach(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
-    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
-    let ids = free_clips(ask, s)?
-    if !feature.has(ask, "to") { fail stop("Send \"to\" with the id of the clip to go with, as {\"clip\":\"title\",\"to\":\"card\"}.") }
-    let to = clips_under(ask, s, "to")?
-    if to.len() != 1 { fail stop("\"to\" is one clip.") }
-    let holder = s.clip(to[0]) ?? fail stop(NO_SCENE)
-    let at = number_in(ask, "at", 0.0, 1000000.0)?
-    let after = p.clone()
-    let edits: Vec<project.Edit> = []
-    for id in ids {
-        let c = s.clip(id) ?? continue
-        // The first moment both show, or else its own start.
-        let both = c.start.max(holder.start)
-        let time = if at is .Some(x) { tempo.Time.seconds(x) } else if both < c.end() && both < holder.end() { both } else { c.start }
-        let now = after.scene(s.id) ?? fail stop(NO_SCENE)
-        let more = timeline.attach_at(now, id, to, time) catch { why => fail stopped(why, s) }
-        let _ = try after.apply_all(more.clone())
-        edits.append_move(more)
+/// Clips go with another one by the messages of `place`. The answer to the names these had here is the message to
+/// send, with the fields as they came.
+priv fn is_elsewhere(name: str, ask: std.json.DocNode) -> feature.Reply fails { Stop } {
+    let new = feature.Values.new()
+    new.text("do", "place.${name}")
+    if field_text(ask, "scene")? is .Some(scene) { new.text("scene", scene) }
+    let known = false
+    for key in ["clips", "clip", "to"] {
+        if !feature.has(ask, key) || (key == "clip" && known) { continue }
+        let ids = feature.texts(ask, key) catch { wrong => fail stop(wrong.why) }
+        let .Some(all) = ids else { continue }
+        known = true
+        if all.len() == 1 && key != "clips" { new.text(key, all[0]) } else { new.json(key, "[${std.text.join([feature.quoted(id) for id in all], ",")}]") }
     }
-    let v = feature.Values.new()
-    put_clips(mut v, ids)
-    step(ask, p, "Attach", move edits, v)?
-}
-
-/// Lets clips go again. They stay where they are seen at "at", or at their start.
-priv fn detach(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
-    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
-    let ids = free_clips(ask, s)?
-    let at = number_in(ask, "at", 0.0, 1000000.0)?
-    let edits: Vec<project.Edit> = []
-    for id in ids {
-        let c = s.clip(id) ?? continue
-        if c.links.attached.is_none() { fail stop("\"${id}\" is not attached to a clip. Leave it out.") }
-        let time = if at is .Some(x) { tempo.Time.seconds(x) } else { c.start }
-        edits.append_move(timeline.detach_at(s, id, time) catch { why => fail stopped(why, s) })
-    }
-    let v = feature.Values.new()
-    put_clips(mut v, ids)
-    step(ask, p, "Detach", move edits, v)?
+    if !known { new.text("clip", "a1") }
+    if name == "attach" && !feature.has(ask, "to") { new.text("to", "b1") }
+    if field_number(ask, "at")? is .Some(at) { new.number("at", at) }
+    fail stop("animation.${name} is place.${name} now. Send ${new.done()}.")
 }
