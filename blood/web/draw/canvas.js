@@ -123,6 +123,9 @@ function drawPictures(ink, items, scale) {
 	for (const { id, rect, uv, alpha, clip, box } of items) {
 		const source = pictures.get(id);
 		if (source.canvas) {
+			// The clip of the picture before it is not its own.
+			if (current !== null) ink.restore();
+			current = null;
 			drawSharp(ink, source, rect, box, clip, alpha, scale);
 			continue;
 		}

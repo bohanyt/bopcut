@@ -255,7 +255,12 @@ export default async function (first, check, { steps }) {
 				for (const [style, lang] of [["capcut", "en"], ["capcut", "id"], ["premiere-pro", "en"], ["after-effects", "en"], ["davinci-resolve", "en"], ["filmora", "en"], ["bopcut", "en"]]) {
 					await first.setStyle(style, lang);
 					await first.settle();
-					await first.look(`${style}-${lang}-${width}`);
+					const at = await first.look(`${style}-${lang}-${width}`);
+					// The music has a low tone all along: light at the foot of the clip, and its own colour over that.
+					const box = await first.clip("Music");
+					const column = box.x + box.width * 0.52;
+					const [foot, above] = [await at(column, box.y + box.height - 4), await at(column, box.y + box.height * 0.55)];
+					if (foot[0] - above[0] < 40) throw Error(`no sound to see in ${style}, ${width} wide: ${foot} under ${above}`);
 				}
 			}
 			await first.noTextTooWide();
