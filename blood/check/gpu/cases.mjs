@@ -338,9 +338,16 @@ for (const fill of ["around", "blur", "pixelate"]) {
 	gone(`${fill}-corner`, "scene", [erase({ fill, x: 0.95, y: 0.03 })]);
 	gone(`${fill}-card`, "card", [erase({ fill })], { scaleX: 0.5, scaleY: 0.5, turn: 15 });
 }
+// The same place in another picture of the file: as fine, coarser, on a small turned layer; and none yet.
+for (const [name, plate] of [["fine", "scene-2"], ["coarse", "kept"]]) gone(`behind-${name}`, "scene", [erase({ fill: "behind", plate })]);
+gone("behind-corner", "scene", [erase({ fill: "behind", plate: "scene-2", x: 0.95, y: 0.03 })]);
+gone("behind-card", "card", [erase({ fill: "behind", plate: "scene-2" })], { scaleX: 0.5, scaleY: 0.5, turn: 15 });
+gone("behind-coming", "scene", [erase({ fill: "behind" })]);
 gone("then-grey", "scene", [erase({}), effect("black-white", {})]);
 gone("outside", "scene", [erase({ x: 1.4 })]);
 add("own-erase-crop", "own", [{ layer: layer("under") }, { layer: { source: { name: "over", crop: [0.25, 0.25, 0.5, 0.5] }, size: [270, 480], blend: "normal", looks: [look({ effects: [erase({ x: 0.5, y: 0.5, width: 0.2, height: 0.2 })] })] } }], { own: true });
+// The layer and the box are on whole pixels at half the size, too.
+add("own-erase-behind-crop", "own", [{ layer: layer("under") }, { layer: { source: { name: "over", crop: [134 / 540, 0.25, 272 / 540, 0.5] }, size: [272, 480], blend: "normal", looks: [look({ effects: [erase({ x: 0.5, y: 0.5, width: 0.2, height: 0.2, fill: "behind", plate: "scene" })] })] } }], { own: true });
 // A cutout: by one as fine as the picture and by a coarser one, on a part, small and turned, with others before and after.
 const cutout = (mask = "step") => effect("cutout", { mask });
 const cut = (name, picture, list, more = {}) => add(`own-cutout-${name}`, "own", [{ layer: layer("under") }, { layer: layer(picture, { effects: list, ...more }) }], { own: true });

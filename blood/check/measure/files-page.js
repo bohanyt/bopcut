@@ -1,10 +1,18 @@
 // The page of the checks that measure whole files: it only calls what a page calls.
 
-import { findCuts, follow, measureShake, pathOf } from "../../web/measure/measure.js";
+import { findBehind, findCuts, follow, measureShake, pathOf } from "../../web/measure/measure.js";
 
 const report = { ready: false };
 window.check = report;
-const calls = { cuts: findCuts, follow, shake: measureShake };
+/** The picture as text, for who can't be handed bytes. */
+const behind = async (...sent) => {
+	const { picture, isSteady } = await findBehind(...sent);
+	const bytes = new Uint8Array(await picture.arrayBuffer());
+	let text = "";
+	for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+	return { isSteady, picture: btoa(text) };
+};
+const calls = { cuts: findCuts, follow, shake: measureShake, behind };
 
 /** Measures a file: the answer, how long it took, what was told of the way there, and how long the page stood still at most. */
 report.measure = async ({ kind, name, wishes = {}, path = false }) => {

@@ -2,10 +2,10 @@
 // camera shakes. Our own arithmetic, nothing to download. README.md says what goes in and what comes out.
 
 /** One job in a worker of its own. It ends with its answer, with what went wrong, or when `signal` says so. */
-function job(kind, address, { progress, signal, ...wishes }) {
+function job(kind, address, { progress, signal, ...wishes }, file = "./worker.js") {
 	return new Promise((done, fail) => {
 		if (signal?.aborted) return fail(signal.reason);
-		const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+		const worker = new Worker(new URL(file, import.meta.url), { type: "module" });
 		const over = (end, what) => {
 			worker.terminate();
 			signal?.removeEventListener("abort", stopped);
@@ -32,6 +32,9 @@ export const follow = (address, wishes) => job("follow", address, wishes);
 
 /** How the picture moved from each frame to the next: `{ steps }`. */
 export const measureShake = (address, wishes = {}) => job("shake", address, wishes);
+
+/** What a part of a video shows most of the time, for a box over somebody who goes by: `{ picture, isSteady }`, a PNG and whether the camera stood still. */
+export const findBehind = (address, wishes = {}) => job("behind", address, wishes, "./behind-worker.js");
 
 /** The points as `place.follow` takes them back in `path`: `[time, x, y, size, turn]`, or `[time]` where it is not seen. */
 export const pathOf = ({ points }) => points.map(({ time, x, y, size, turn, seen }) => (seen ? [time, x, y, size, turn].map((n, i) => Number(n.toFixed(i === 4 ? 3 : 5))) : [Number(time.toFixed(5))]));

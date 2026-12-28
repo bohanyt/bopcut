@@ -104,6 +104,7 @@ try {
 if (fs.existsSync(new URL("../../picture/cutout.blood", import.meta.url))) {
 	const FPS = 30;
 	const cutAt = 4.5;
+	const BEHIND = 1234;
 	make(["-f", "lavfi", "-i", "color=white:s=640x360:r=30:d=10", ...h264, "-g", "60", media("white.mp4")]);
 	make(["-f", "lavfi", "-i", `color=black:s=640x360:r=30:d=${cutAt},${bars("N")}`, ...vp9, "-g", "30", media("mask-1.webm")]);
 	make(["-f", "lavfi", "-i", `color=black:s=640x360:r=30:d=${cutAt},${bars(`(N+${cutAt * FPS})`)}`, ...vp9, "-g", "30", media("mask-2.webm")]);
@@ -113,17 +114,21 @@ if (fs.existsSync(new URL("../../picture/cutout.blood", import.meta.url))) {
 	};
 	// As it is, twice as fast, and with the background shown again.
 	const main = [clip("a", 0, 8, 1), clip("b", 8, 2, 2, { retime: { rate: 2, maintainPitch: false } }), clip("c", 10, 1, 0, {}, { "cutout.off": true })];
-	const text = project({ seconds: 11, main, words: null, audio: [] }).replace('"#000000"', '"#00ff00"');
-	const wanted = (frame) => (frame < 240 ? 30 + frame : frame < 300 ? 60 + 2 * (frame - 240) : 4095);
+	// A box over the whole picture that shows what is behind it: another picture, with a number of its own.
+	make(["-f", "lavfi", "-i", `color=black:s=640x360:r=30:d=1,${bars(BEHIND)}`, "-frames:v", "1", "-pix_fmt", "gray", media("plate.png")]);
+	const box = { x: 0.5, y: 0.5, width: 1, height: 1, fill: "behind", amount: 1, plate: "plate.png", plateOf: "white.mp4", plateFrom: 0, plateTo: 1 };
+	main.push(video("d", 11, 1, 0, { mediaId: "white.mp4", sourceDuration: 10 * T, effects: [{ id: "box", type: "erase", enabled: true, params: box }] }));
+	const text = project({ seconds: 12, main, words: null, audio: [] }).replace('"#000000"', '"#00ff00"');
+	const wanted = (frame) => (frame < 240 ? 30 + frame : frame < 300 ? 60 + 2 * (frame - 240) : frame < 330 ? 4095 : BEHIND);
 	const at = (frame) => ({ seconds: (frame + 0.5) / FPS, n: wanted(frame), words: frame < 300 });
 	const { chrome, tab, said } = await open("hour.html", { gpu: true });
 	const ask = (call, x) => tab.evaluate(([call, x]) => window.check[call](x), [call, x]);
 	try {
-		await ask("open", { text, files: [{ id: "white.mp4", width: 640, height: 360, silent: true }, ...[1, 2].map((i) => ({ id: `mask-${i}.webm`, width: 640, height: 360, silent: true }))], first: at(20) });
-		const frames = [0, 1, 50, 103, 104, 105, 106, 239, 240, 241, 276, 277, 278, 299, 300, 320];
+		await ask("open", { text, files: [{ id: "white.mp4", width: 640, height: 360, silent: true }, ...[1, 2].map((i) => ({ id: `mask-${i}.webm`, width: 640, height: 360, silent: true })), { id: "plate.png", width: 640, height: 360 }], first: at(20) });
+		const frames = [0, 1, 50, 103, 104, 105, 106, 239, 240, 241, 276, 277, 278, 299, 300, 320, 330, 345];
 		const stills = await ask("stills", frames.map((frame) => at(frame).seconds));
-		t.check(stills.every((n, i) => n === wanted(frames[i])), "a project: a still has the cutout of its frame, over a cut between two of them and at twice the speed", stills.map((n, i) => `${frames[i]}: ${n}${n === wanted(frames[i]) ? "" : ` for ${wanted(frames[i])}`}`).join(", "));
-		const jumps = await ask("jumps", [104, 105, 10, 200, 276, 310, 50].map(at));
+		t.check(stills.every((n, i) => n === wanted(frames[i])), "a project: a still has the cutout of its frame, over a cut between two of them and at twice the speed; a box shows what is behind it", stills.map((n, i) => `${frames[i]}: ${n}${n === wanted(frames[i]) ? "" : ` for ${wanted(frames[i])}`}`).join(", "));
+		const jumps = await ask("jumps", [104, 105, 10, 200, 276, 310, 340, 50].map(at));
 		t.check(jumps.every((one) => one.right), "a project: so has the preview", jumps.map((one) => `${one.last?.n} after ${Math.round(one.ms)} ms`).join(", "));
 		const seen = await ask("numbers", { from: 2.5, seconds: 3 });
 		const off = seen.map(([second, n]) => n - wanted(Math.floor(second * FPS + 1e-3)));

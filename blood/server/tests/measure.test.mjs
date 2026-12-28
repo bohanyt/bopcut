@@ -6,10 +6,12 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { followed, FPS, frameOf, H, scenes, shaken, W } from "../../check/measure/films.mjs";
-import { cutErrors, cutText, followErrors, followText, shakeErrors, shakeText } from "../../check/measure/judge.mjs";
+import { behind, followed, FPS, frameOf, H, passed, scenes, shaken, W } from "../../check/measure/films.mjs";
+import { behindErrors, behindText, cutErrors, cutText, followErrors, followText, shakeErrors, shakeText } from "../../check/measure/judge.mjs";
 import { LIMITS } from "../../check/measure/limits.mjs";
 import { Agents } from "../agents.js";
+import { behindOf } from "../behind.js";
+import { readPng } from "../blocks/read-png.js";
 import { Files } from "../files.js";
 import { keep, known, rowsOf } from "../measure.js";
 import { Outside } from "../outside.js";
@@ -128,4 +130,35 @@ test("an agent without an open page steadies a clip and follows a thing, and the
 	const kept = JSON.parse(await readFile(`${root}/film/measured/going.json`, "utf8"));
 	assert.deepEqual(kept.map(({ what }) => what).sort(), ["path", "shake"]);
 	assert.ok(existsSync(`${footage}/going.mp4`));
+});
+
+test("what is behind somebody who goes by: made once, kept as a file of the project, and shown in the box", TOOLS, async (t) => {
+	const [root, footage] = [await tempRoot(t), await tempRoot(t)];
+	const [goes, trembles] = Object.values(passed);
+	await Promise.all([write(goes, `${footage}/goes.mp4`), write(trembles, `${footage}/trembles.mp4`)]);
+	const rooms = makeRooms(root);
+	const outside = new Outside({ root });
+	let count = 0;
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files: new Files({ root, outside, folders: [footage] }), behind: (...sent) => ((count += 1), behindOf(...sent)), patience: 60000 });
+	t.after(async () => {
+		await agents.close();
+		await rooms.close();
+	});
+	const ask = async (...ops) => {
+		const got = await agents.tool("do", { ops });
+		return got.text ?? got.why;
+	};
+	const area = [0.4, 0.2, 0.2, 0.6];
+	await ask({ do: "new", name: "Film" }, { do: "media.add", path: "goes.mp4" }, { do: "media.add", path: "trembles.mp4" }, { do: "place", media: "goes", duration: 4, id: "one" }, { do: "place", media: "trembles", duration: 4, id: "two" });
+	assert.match(await ask({ do: "looks.erase", clip: "one", area, fill: "behind" }), /^1 looks\.erase: ok .*steady=true/);
+	const kept = () => outside.kept("film", "media").files.filter((file) => file.for === "plate");
+	assert.deepEqual(kept().map(({ name, kind, width, height }) => [name, kind, width, height]), [["goes behind.png", "image", W, H]]);
+	const errors = behindErrors(readPng(await readFile(kept()[0].path)).rgba, behind());
+	t.diagnostic(behindText(errors));
+	assert.ok(LIMITS.behind(errors), behindText(errors));
+	// One more box on the same clip takes the same picture, and the list of files is the person's alone.
+	assert.match(await ask({ do: "looks.erase", clip: "one", new: true, area: [0, 0, 0.1, 0.1], fill: "behind" }), /^1 looks\.erase: ok/);
+	assert.equal(count, 1);
+	assert.doesNotMatch(await ask({ do: "media.list" }), /behind/);
+	assert.match(await ask({ do: "looks.erase", clip: "two", area, fill: "behind" }), /^1 looks\.erase: ok .*steady=false/);
 });

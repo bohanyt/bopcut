@@ -46,6 +46,7 @@ What the project doesn't hold comes with the message, from who has it:
 | Captions over each other, and none at all | `check_tests` "captions on top of each other", "a tall video in which somebody talks" |
 | Bars beside the picture, an icon as large as the frame | `check_tests` "a wide recording in a tall frame" |
 | A cutout whose mask is gone, or that is cut out only in part | `check_tests` "a clip that is cut out" |
+| A box that shows the background behind it, and the picture of that is gone | `check_tests` "a box whose background is gone" |
 | Edits that wait for the person's answer | `check_tests` "edits that wait for an answer" |
 | Three alike are one line | `check_tests` "three alike" |
 | Part of the timeline (#1987), on whole frames | `plan_tests` "a part is on whole frames" |

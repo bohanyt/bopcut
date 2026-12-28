@@ -212,8 +212,9 @@ export async function askMedia(fields) {
 /**
  * Takes a file of this computer into the open project, and answers it as `media.get` does. A server's project gets
  * a copy, and everybody who has it open the file; what came of it can be of another kind. Null when another project was opened meanwhile.
+ * `role` says what a file is for that is no material of the person, as `"for"` of `media.add`.
  */
-export async function takeIn(file) {
+export async function takeIn(file, role) {
 	const project = report()?.opened;
 	const opened = shared && isForServer(file) ? {} : await openFile(file);
 	const isSame = () => report()?.opened === project;
@@ -225,7 +226,7 @@ export async function takeIn(file) {
 	if (opened.url) URL.revokeObjectURL(opened.url);
 	const { width, height } = opened;
 	const duration = opened.what === "image" ? 0 : opened.seconds;
-	const facts = Object.entries({ name: file.name, duration, width, height }).filter(([, value]) => value);
+	const facts = Object.entries({ name: file.name, duration, width, height, for: role }).filter(([, value]) => value);
 	const made = await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, file);
 	if (!isSame()) return null;
 	await takeFiles();

@@ -770,7 +770,16 @@ define({
 		const [left, right] = [-s.width, s.width].map((w) => side(s.x, w, part[0], part[2], p.width));
 		const [top, bottom] = [-s.height, s.height].map((h) => side(s.y, h, part[1], part[3], p.height));
 		const isIn = (x, y) => x >= left && x < right && y >= top && y < bottom;
-		if (s.fill === "around")
+		if (s.plate) {
+			const [behind, one] = [source(s.plate), [0, 0, 0, 0]];
+			return eachPixel(p, (x, y, o, i) => {
+				o.splice(0, 4, ...p.d.subarray(i, i + 4));
+				if (!isIn(x, y)) return;
+				between(behind, (part[0] + ((x + 0.5) / p.width) * part[2]) * behind.width, (part[1] + ((y + 0.5) / p.height) * part[3]) * behind.height, one);
+				for (let c = 0; c < 3 && one[3] > 0; c++) o[c] = (one[c] / one[3]) * o[3];
+			});
+		}
+		if (s.fill === "around" || s.fill === "behind")
 			return eachPixel(p, (x, y, o, i) => {
 				o.splice(0, 4, ...p.d.subarray(i, i + 4));
 				if (!isIn(x, y)) return;

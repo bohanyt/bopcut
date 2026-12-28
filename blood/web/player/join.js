@@ -259,6 +259,11 @@ export class Join {
 		effect.kind = read.kind;
 		effect.seconds = read.seconds ?? 0;
 		effect.source = read.kind === "cutout" ? this.#cut : null;
+		if (read.kind === "erase" && effect.settings.fill === "behind") {
+			const plate = this.#sources.plate?.(effect.settings.plate);
+			if (plate === null) this.left.sources++;
+			effect.source = plate || null;
+		}
 		if (read.kind === "lut" && this.#sources.lut) {
 			const id = effect.settings.mediaId;
 			if (id) this.#sources.lut(id);

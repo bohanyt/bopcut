@@ -72,8 +72,9 @@ priv const MOVER_NAMES: [Named; 22] = [
     Named { key: "cube", en: "Cube", id: "Kubus", does: "berputar seperti kubus" },
 ]
 
-priv const FILL_NAMES: [Named; 3] = [
+priv const FILL_NAMES: [Named; 4] = [
     Named { key: "around", en: "Colors around it", id: "Warna di sekitarnya", does: "" },
+    Named { key: "behind", en: "The background behind it", id: "Latar di belakangnya", does: "" },
     Named { key: "blur", en: "Blur", id: "Blur", does: "" },
     Named { key: "pixelate", en: "Pixels", id: "Piksel", does: "" },
 ]

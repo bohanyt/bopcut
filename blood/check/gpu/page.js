@@ -24,7 +24,9 @@ function twice(name) {
 /** A case's frame with pictures in place of their names. */
 function withPictures(frame) {
 	const named = (name) => ({ pixels: picture(name), slot: name });
-	const cutOut = (look) => (look.effects.some((e) => e.kind === "cutout") ? { ...look, effects: look.effects.map((e) => (e.kind === "cutout" ? { ...e, source: named(e.settings.mask) } : e)) } : look);
+	/** The second picture an effect reads: a cutout, or what is behind a box. */
+	const second = (e) => (e.kind === "cutout" ? e.settings.mask : e.kind === "erase" ? e.settings.plate : undefined);
+	const cutOut = (look) => (look.effects.some(second) ? { ...look, effects: look.effects.map((e) => (second(e) ? { ...e, source: named(second(e)) } : e)) } : look);
 	const layer = (given) => {
 		const l = { ...given, looks: given.looks.map(cutOut) };
 		const s = l.source;
