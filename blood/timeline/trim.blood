@@ -270,6 +270,7 @@ priv fn cut_in_two(s: project.Scene, mut w: Work, mut ids: Ids, i: u64, at: temp
     stop_preset(mut right, "animation.in")
     shift_keys(mut right, by)
     own_keys(mut right, mut ids)
+    cut_steady(mut right)
     let new = put_new(mut w, move right, w.pieces[i].row)
     w.pieces[new].placed = false
     w.pieces[new].asked = true
@@ -284,7 +285,28 @@ priv fn cut_in_two(s: project.Scene, mut w: Work, mut ids: Ids, i: u64, at: temp
             stop_preset(mut c, "animation.out")
         }
     }
+    let left = whole_clip(s, w, i)
+    if left.params.get_view(STEADY[0]).is_some() {
+        cut_steady(mut left)
+        change(s, mut w, i) { mut c => for key in STEADY { if left.params.get_view(key) is .Some(text) { c.params.set(key, text.to_owned()) } } }
+    }
     new
+}
+
+/// What `place.stabilize` keeps of each picture of the file, for all that the clip played when it was measured.
+priv const STEADY: [str; 2] = ["steady.way", "steady.moves"]
+
+/// How much more of that than it plays a part of a cut clip keeps on both sides: it can be trimmed longer, and a
+/// transition plays on after its end.
+priv const SPARE: tempo.Time = tempo.Time { ticks: 10 * tempo.SECOND }
+
+/// Both parts of a cut clip would have all of these long texts. Each keeps what is around the part of the file it plays.
+priv fn cut_steady(mut c: project.Clip) {
+    let (from, to) = file_part(c)
+    for key in STEADY {
+        let part = picture.track_part(c.params.text(key) ?? continue, from.sub(SPARE).to_seconds(), to.add(SPARE).to_seconds())
+        c.params.set(key, .Text(part))
+    }
 }
 
 /// Takes the animation of one side away, with its length.
