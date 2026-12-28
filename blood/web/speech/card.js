@@ -175,6 +175,8 @@ export function speechCard({ room, speech, memory = null, ask, post, say, note, 
 		run.stop = stop;
 		try {
 			const { failed } = await done;
+			// Nothing was heard at all: the reason stays on the card, and nothing is asked for.
+			if (failed.length && failed.length >= new Set(hear.map(({ media }) => media)).size) throw Error(`${failed[0].name}: ${failed[0].why}`);
 			for (const { name, why } of failed) note(`${name}: ${why}`);
 			return failed.map(({ media }) => media);
 		} catch (error) {

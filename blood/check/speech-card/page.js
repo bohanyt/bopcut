@@ -18,6 +18,10 @@ const trial = { notes: [], posts: [], played: [], places: [], shares: [], pause:
 let gone = false;
 trial.gone = (now) => { gone = now; };
 
+/** Why the heard words can't be kept. */
+let unkept = "";
+trial.keepNone = (why) => { unkept = why; };
+
 /** Why the next correction is refused, a moment after it was sent. */
 let refusal = "";
 trial.refuse = (why) => { refusal = why; };
@@ -37,7 +41,10 @@ const speech = new Speech({
 		return { words: fields.segments[0].words, heard: [[fields.from, fields.until]] };
 	},
 	sound: async (_file, from, until) => new Float32Array(Math.round((until - from) * RATE)).fill(0.4),
-	keep: async (_file, words) => kept.push(...words),
+	keep: async (_file, words) => {
+		if (unkept) throw Error(unkept);
+		kept.push(...words);
+	},
 	start: () => new Worker("/speech/stand-in.js", { type: "module" }),
 	fetch: async (_address, { method = "GET" } = {}) => {
 		if (gone) throw TypeError("Failed to fetch");

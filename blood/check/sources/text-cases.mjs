@@ -55,6 +55,7 @@ add("lower", { content: "Shouting TEXT", fontSize: 6, textCase: "lower" }, { fra
 add("gradient", { content: "Sunset", fontSize: 14, fontWeight: "bold", color: "linear-gradient(90deg, #ff3b30 0%, #ffd400 50%, #34c759 100%)" }, { frame: WIDE });
 add("fit", { content: "How a small team built a video editor in one year", fontSize: 8, "fit.width": 840, "fit.lines": 2, ...BOX }, { frame: WIDE });
 add("fit-one-word", { content: "Incomprehensibilities", fontSize: 12, "fit.width": 600, "fit.lines": 1 }, { frame: WIDE });
+add("fit-rest", { content: "One and some more words than fit", fontSize: 8, "fit.width": 300, "fit.lines": 1, "background.enabled": true, "background.color": "#2060ff" }, { frame: WIDE });
 add("fit-up", { content: "one two three four five six seven", fontSize: 8, "fit.width": 500, "fit.grow": "up" }, { frame: WIDE });
 add("unknown-font", { content: "No such font", fontSize: 6, fontFamily: "Surely Not Installed" }, { frame: WIDE });
 
