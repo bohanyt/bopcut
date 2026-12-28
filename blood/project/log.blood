@@ -27,7 +27,7 @@ pub struct Log {
     /// track starting later, or with more empty time between its clips, than before. A writer that nobody
     /// came between may leave a gap: it saw it. Off for a log that is fed by hand; `core` turns it on.
     pub keep_apart: bool = false
-    /// The clips that lay on each other in the file (`Lap.key`), and those that a step it allowed left so. Undo puts
+    /// The clips that lay on each other in the file (`lap_key`), and those that a step it allowed left so. Undo puts
     /// such a clip back where it was, on the other one: that is no new overlap.
     priv laps: Set<str> = Set.new()
 }
@@ -59,7 +59,8 @@ pub enum Answer {
 
 /// A log for a project that is at step `last`.
 pub fn Log.new(move project: Project, last: u64) -> Log {
-    let laps = keys_of(laps_in(project))
+    let laps: Set<str> = Set.new()
+    add_laps(mut laps, project)
     Log { project, last, first: last, laps }
 }
 
@@ -99,14 +100,16 @@ pub fn Log.propose(mut l: Log, text: str) -> Answer {
     let things: Vec<str> = [e.thing() for e in s.edits]
     let placed: Vec<Placed> = if l.keep_apart { placed_by(s.edits) } else { [] }
     let before: Vec<Vec<str>> = [lying_on(l.project, x.scene, x.clip) for x in placed]
-    let spots: Vec<Lap> = if l.keep_apart && !l.laps.is_empty() { laps_in(l.project) } else { [] }
+    // Without any such clips there is nothing to look at.
+    let rows: Vec<Row> = if l.laps.is_empty() { [] } else { rows_of(l.project, s.edits) }
+    let shared = shared_on(l.project, rows)
     let is_whole = s.edits.any({ e => brings_clips(e) })
     let main: Vec<MainWas> = if l.keep_apart && blind { main_was(l.project, s.edits) } else { [] }
     let edits = std.mem.take(mut s.edits)
     match try apply_step(mut l.project, move edits, was, s.mode) {
         .Ok(applied) => {
             let Applied { back, over } = move applied
-            if l.lies_on(placed, before, spots) is .Some(met) {
+            if l.lies_on(placed, before, rows, shared) is .Some(met) {
                 take_back(mut l.project, move back)
                 let by = l.who("clip \"${met.other}\" in \"${met.scene}\"", s.base, s.writer)
                 .Refused { at: met.at, why: .Over { clip: met.clip.clone(), other: met.other.clone() }, by, now: "" }
@@ -116,7 +119,9 @@ pub fn Log.propose(mut l: Log, text: str) -> Answer {
                 .Refused { at: 0, why, by: l.other_since(s.base, s.writer), now: "" }
             } else {
                 let overwrote: Vec<Overwrote> = [Overwrote { what: m.what.clone(), by: l.who(m.thing, s.base, s.writer) } for m in over]
-                if is_whole || !l.laps.is_empty() { for x in laps_in(l.project) { let _ = l.laps.insert(x.key()) } }
+                if is_whole { add_laps(mut l.laps, l.project) } else if !l.laps.is_empty() {
+                    for x in placed { for other in lying_on(l.project, x.scene, x.clip) { let _ = l.laps.insert(lap_key(x.scene, x.clip, other)) } }
+                }
                 l.last += 1
                 l.refused.insert(s.writer.clone(), refused_before)
                 l.newest.insert(s.writer.clone(), l.last)
@@ -179,41 +184,83 @@ priv fn lying_on(p: Project, scene: str, id: str) -> Vec<str> {
     out
 }
 
-/// Two clips of one track that play at the same time, and when.
-priv struct Lap { scene: str, track: str, a: str, b: str, from: tempo.Time, to: tempo.Time }
+/// Two clips of a scene, whichever is named first.
+priv fn lap_key(scene: str, a: str, b: str) -> str { if a < b { "$scene\n$a\n$b" } else { "$scene\n$b\n$a" } }
 
-priv fn Lap.key(x: Lap) -> str { if x.a < x.b { "${x.scene}\n${x.a}\n${x.b}" } else { "${x.scene}\n${x.b}\n${x.a}" } }
-
-priv fn keys_of(laps: Vec<Lap>) -> Set<str> {
-    let out: Set<str> = Set.new()
-    for x in laps { let _ = out.insert(x.key()) }
-    out
-}
-
-priv fn laps_in(p: Project) -> Vec<Lap> {
-    let out: Vec<Lap> = []
+/// Adds all clips of the project that lie on each other.
+priv fn add_laps(mut out: Set<str>, p: Project) {
     for s in p.scenes {
-        for t in s.tracks.overlay { add_laps(mut out, s.id, t) }
-        add_laps(mut out, s.id, s.tracks.main)
-        for t in s.tracks.audio { add_laps(mut out, s.id, t) }
+        for place in s.track_places() {
+            let t = s.track_at(place) ?? continue
+            each_lap(t) { a, b => { let _ = out.insert(lap_key(s.id, a.id, b.id)) } }
+        }
     }
-    out
 }
 
-priv fn add_laps(mut out: Vec<Lap>, scene: str, t: Track) {
+/// Calls `f` with each two clips of the track that play at the same time, the one that starts first before the other.
+priv fn each_lap(t: Track, f: (Clip, Clip) -> ()) {
+    // Nearly every track has its clips in the order of time, each after the one before.
+    let until = tempo.Time.LEAST
+    let is_plain = true
+    for c in t.clips {
+        if c.start < until {
+            is_plain = false
+            break
+        }
+        until = c.end()
+    }
+    if is_plain { return }
     let order: Vec<(i64, u64)> = []
     for i in 0..t.clips.len() { order.push((t.clips[i].start.ticks, i)) }
     order.sort_by_key { x => x.0 }
     for i in 0..order.len() {
-        let c = t.clips[order[i].1]
-        let end = c.end()
+        let end = t.clips[order[i].1].end()
         for k in i + 1..order.len() {
-            let d = t.clips[order[k].1]
-            if d.start >= end { break }
-            let to = end.min(d.end())
-            if d.start < to { out.push(Lap { scene: scene.clone(), track: t.id.clone(), a: c.id.clone(), b: d.id.clone(), from: d.start, to }) }
+            if t.clips[order[k].1].start >= end { break }
+            if t.clips[order[k].1].duration > tempo.Time.ZERO { f(t.clips[order[i].1], t.clips[order[k].1]) }
         }
     }
+}
+
+/// A track of a scene.
+@derive(Eq)
+priv struct Row { scene: str, track: str }
+
+/// The tracks on which the edits place clips.
+priv fn rows_of(p: Project, edits: Vec<Edit>) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for e in edits {
+        let .In { scene, edit } = e else { continue }
+        let track: Option<str> = match edit {
+            .InsertClip { track, .. } => .Some(track.clone()),
+            .MoveClip { track, .. } => .Some(track.clone()),
+            .ReplaceClip { id, .. } => row_of(p, scene, id),
+            .SetClip { id, change } => match change {
+                .Start(_) => row_of(p, scene, id),
+                .Duration(_) => row_of(p, scene, id),
+                _ => .None,
+            },
+            _ => .None,
+        }
+        let row = Row { scene: scene.clone(), track: track ?? continue }
+        if !out.contains(row) { out.push(move row) }
+    }
+    out
+}
+
+priv fn row_of(p: Project, scene: str, clip: str) -> Option<str> { .Some((p.scene(scene)?.track_of(clip)?).to_owned()) }
+
+/// A time at which two clips of the track `row` of a list play.
+@derive(Copy)
+priv struct Shared { row: u64, from: tempo.Time, to: tempo.Time }
+
+priv fn shared_on(p: Project, rows: Vec<Row>) -> Vec<Shared> {
+    let out: Vec<Shared> = []
+    for i in 0..rows.len() {
+        let s = p.scene(rows[i].scene) ?? continue
+        if s.track(rows[i].track) is .Some(t) { each_lap(t) { a, b => out.push(Shared { row: i, from: b.start, to: a.end().min(b.end()) }) } }
+    }
+    out
 }
 
 /// Whether the edit brings clips that nobody asks about, as `placed_by` says.
@@ -231,23 +278,27 @@ priv fn brings_clips(e: Edit) -> bool {
 }
 
 /// Whether the two may lie on each other: they did in the file or since, or two clips did at that time of the track
-/// before this step (`spots`), and one of these is a piece of them.
-priv fn Log.may_lie(l: Log, scene: str, clip: str, other: str, spots: Vec<Lap>) -> bool {
+/// before this step (`shared`), and one of these is a piece of them.
+priv fn Log.may_lie(l: Log, scene: str, clip: str, other: str, rows: Vec<Row>, shared: Vec<Shared>) -> bool {
     if l.laps.is_empty() { return false }
-    for x in laps_in(l.project) {
-        if x.scene != scene || !((x.a == clip && x.b == other) || (x.a == other && x.b == clip)) { continue }
-        return l.laps.contains(x.key()) || spots.any({ y => y.scene == x.scene && y.track == x.track && y.from <= x.from && x.to <= y.to })
-    }
-    false
+    if l.laps.contains(lap_key(scene, clip, other)) { return true }
+    let s = l.project.scene(scene) ?? return false
+    let track = s.track_of(clip) ?? return false
+    let row = rows.find_index({ r => r.scene == scene && r.track == track }) ?? return false
+    let a = s.clip(clip) ?? return false
+    let b = s.clip(other) ?? return false
+    let from = a.start.max(b.start)
+    let to = a.end().min(b.end())
+    shared.any({ x => x.row == row && x.from <= from && to <= x.to })
 }
 
 /// The first placed clip that now lies on a clip it did not lie on before: `before[i]` is `lying_on` of
 /// `placed[i]` as it was.
-priv fn Log.lies_on(l: Log, placed: Vec<Placed>, before: Vec<Vec<str>>, spots: Vec<Lap>) -> Option<Lies> {
+priv fn Log.lies_on(l: Log, placed: Vec<Placed>, before: Vec<Vec<str>>, rows: Vec<Row>, shared: Vec<Shared>) -> Option<Lies> {
     for i in 0..placed.len() {
         let x = placed[i]
         for other in lying_on(l.project, x.scene, x.clip) {
-            if !before[i].contains(other) && !l.may_lie(x.scene, x.clip, other, spots) { return .Some(Lies { at: x.at, scene: x.scene.clone(), clip: x.clip.clone(), other: other.clone() }) }
+            if !before[i].contains(other) && !l.may_lie(x.scene, x.clip, other, rows, shared) { return .Some(Lies { at: x.at, scene: x.scene.clone(), clip: x.clip.clone(), other: other.clone() }) }
         }
     }
     .None
