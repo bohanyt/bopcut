@@ -53,7 +53,7 @@ priv fn place_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: projec
         let fills = sized && !ids.any({ id => if s.clip(id) is .Some(c) { !can_fill(c) } else { true } })
         sheet.title("size", "Size in the frame", "Ukuran di bingkai")
         sheet.button("fit", "Fit inside", "Pas di bingkai", sized)
-        let held = held_by(ask, s, canvas, ids)
+        let held = half_of(ask, s, canvas, ids)
         for x in FILLS { one_of(mut sheet, "part:${x.0}", x.1, x.2, fills, fills && held == x.0) }
         sheet.title("lines", "Line up", "Ratakan")
         for x in LINES_UP { sheet.button("align:${x.0}", x.1, x.2, sized || is_middle(x.0)) }
@@ -116,7 +116,7 @@ priv fn has_size(ask: std.json.DocNode, p: project.Project, canvas: project.Size
 priv fn can_fill(c: project.Clip) -> bool { c.content is .Video(_) | .Image(_) && c.links.attached.is_none() }
 
 /// The half of the frame that all the clips cover, or "".
-priv fn held_by(ask: std.json.DocNode, s: project.Scene, canvas: project.Size, ids: Vec<str>) -> str {
+priv fn half_of(ask: std.json.DocNode, s: project.Scene, canvas: project.Size, ids: Vec<str>) -> str {
     let out = ""
     for id in ids {
         let c = s.clip(id) ?? return ""

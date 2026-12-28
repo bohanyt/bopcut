@@ -101,7 +101,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             for id in ids {
                 let c = s.clip(id) ?? continue
                 // One that was cut off for a half of the frame shows whole again.
-                if !held_by(ask, s, s.canvas ?? p.settings.canvas, [id.clone()]).is_empty() {
+                if !half_of(ask, s, s.canvas ?? p.settings.canvas, [id.clone()]).is_empty() {
                     let whole = animation.for_clips(s, [id.clone()])
                     whole.flag("off", true)
                     tell(mut t, ask, "crop", whole)?
