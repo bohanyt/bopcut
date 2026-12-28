@@ -54,7 +54,8 @@ test "a place without walls keeps nobody, and a turned one has its walls turned"
     let _ = send(mut d, "camera", r#"{"scene":"stage","orbit":90}"#)
     let _ = send(mut d, "shot", r#"{"scene":"stage","shot":"wide","rooms":{"hall":{"side":1.5,"back":-3.7}}}"#)
     assert near(number(d, "stage-camera", "cameraOrbit"), 90.0)
-    assert send(mut d, "shot", r#"{"scene":"stage","shot":"wide","rooms":[1]}"#).starts_with("ok ")
+    // What is no list of places is refused, also when the walls are known.
+    assert send(mut d, "shot", r#"{"scene":"stage","shot":"wide","rooms":[1]}"#).starts_with("\"rooms\" is what the engine finds")
     assert send(mut in_a_hall(""), "shot", r#"{"scene":"stage","shot":"wide","rooms":[1]}"#).starts_with("\"rooms\" is what the engine finds")
 }
 
