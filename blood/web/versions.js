@@ -69,6 +69,7 @@ export function versionsDialog(surface) {
 			line.textContent = error.message;
 		}
 		dialog.inert = false;
+		if (dialog.open && !dialog.contains(document.activeElement)) save.focus();
 	};
 
 	async function fill() {

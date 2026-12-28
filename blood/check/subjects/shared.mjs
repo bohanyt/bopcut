@@ -76,7 +76,10 @@ export default async function (page, check, { steps }) {
 			`${count} clips`,
 			10000,
 			count,
-		);
+		).catch(async (error) => {
+			const { has, says } = await tab.tab.evaluate(() => ({ has: editor.report().clips, says: [...document.querySelectorAll("#note, #versions .line")].map((one) => one.textContent).join(" / ") }));
+			throw Error(`${error.message}: the ${[page, other, third].indexOf(tab) + 1}. tab has ${has} and says "${says}"`);
+		});
 	};
 	/** The project as a tab's module holds it: the bytes every writer has to end with. */
 	// As the server stores it: with the length of the project worked out.
@@ -329,16 +332,14 @@ export default async function (page, check, { steps }) {
 		await rows.first().waitFor();
 		await page.look("versions");
 		await page.key("Escape");
+		equal(await tab.locator("#versions").isVisible(), false, "the window after Escape");
 		await page.click((await page.clip("Reaction")).x + 20, FILM);
 		await page.key("Delete");
 		await clips(page, before - 1);
 		await clips(other, before - 1);
 		await open();
 		await rows.first().click();
-		await clips(page, before).catch(async (error) => {
-			await page.look("versions-back");
-			throw Error(`${error.message}. The window says "${await tab.locator("#versions .line").textContent()}", the page "${await tab.locator("#note").textContent()}"`);
-		});
+		await clips(page, before);
 		await clips(other, before);
 		equal(await tab.locator("#versions").isVisible(), false, "the window");
 		await page.key("Control+z");

@@ -151,6 +151,9 @@ export function passKeys() {
 			const target = event.target;
 			// The list of shortcuts hears every key itself.
 			if (target.closest?.("#keys")) return;
+			// A window lies over the editor, and lost the focus, for example to a button that is gone.
+			const over = document.querySelector("dialog:modal");
+			if (over && !over.contains(target)) return;
 			let name = nameOf(event);
 			if (!name) return;
 			// A MacBook has no Delete key.

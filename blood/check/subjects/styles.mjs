@@ -146,7 +146,8 @@ export default async function (page, check) {
 		for (let i = 0; i < 4 && !(await last()); i++)
 			await page.click(arrow.x + arrow.width / 2, arrow.y + arrow.height / 2);
 		equal(await last(), true, "the last tab is in view after the arrow");
-		await page.press("Scenes", "#tabs");
+		const box = await tab.locator("#tabs button").last().boundingBox();
+		await page.click(box.x + box.width / 2, box.y + box.height / 2);
 		equal(await tab.getAttribute('#tabs [aria-selected="true"]', "data-key"), "4", "the open tab");
 		await page.look("last-tab");
 		// At the end the arrow leads back to the first.
