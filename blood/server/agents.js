@@ -34,7 +34,7 @@ import { countChat } from "./chat.js";
 import { colorsOf } from "./colors.js";
 import { behindOf } from "./behind.js";
 import { keep, known, MEASURES, rowsOf } from "./measure.js";
-import { clicksOf, coveredIn, loudOf } from "./hear.js";
+import { beatsOf, clicksOf, coveredIn, loudOf } from "./hear.js";
 import { heicPicture } from "./heic.js";
 import { lookAt, wantedIn } from "./look.js";
 import { modelOf } from "./model-file.js";
@@ -82,7 +82,7 @@ const FOR_PAGE = 1000;
 const ENDING = "The editor is closing: nothing was done. Start it, then send this again.";
 const ENDS_WITHIN = 5000;
 /** What a message may need that is worked out by listening (hear.js) or by looking (measure.js). */
-const HEARS = new Set(["typing", "covered", "loud", "picture", "plate", "colors", ...MEASURES]);
+const HEARS = new Set(["typing", "covered", "beats", "loud", "picture", "plate", "colors", ...MEASURES]);
 /** Messages of a page for each press of a key: nothing is measured for them. */
 const ONLY_KNOWN = new Set(["moments.press", "moments.typed"]);
 /** The picture that was taken out of a video for an operation. */
@@ -210,13 +210,13 @@ function said(result) {
 	return ["ok", ...got].join(" ") + (result.text ? `\n${result.text}` : "");
 }
 
-/** Which audio track of its recording a clip plays, from 0. `text` is the project. */
-function trackOf(text, scene, clip) {
-	const { scenes = [], currentSceneId } = JSON.parse(text);
+/** Which file a clip plays, and which audio track of it, from 0. `text` is the project, also as its bytes. */
+function playsOf(text, scene, clip) {
+	const { scenes = [], currentSceneId } = JSON.parse(typeof text === "string" ? text : decoder.decode(text));
 	const { overlay = [], main, audio = [] } = (scenes.find(({ id }) => id === (scene ?? currentSceneId)) ?? {}).tracks ?? {};
 	for (const track of [main, ...audio, ...overlay])
-		for (const { id, params } of track?.elements ?? []) if (id === clip) return Math.max(0, Math.floor(Number(params?.["sound.track"]) || 0));
-	return 0;
+		for (const { id, mediaId, params } of track?.elements ?? []) if (id === clip) return { media: mediaId, track: Math.max(0, Math.floor(Number(params?.["sound.track"]) || 0)) };
+	return { media: null, track: 0 };
 }
 
 export class Agents {
@@ -257,6 +257,7 @@ export class Agents {
 		measure = rowsOf,
 		behind = behindOf,
 		covered = coveredIn,
+		beats = beatsOf,
 		needs = (got, asked, how) => needsOf(got, { ...asked, core: reel }, how),
 		tools = { cutout: ownCutout().length > 0 },
 	}) {
@@ -300,6 +301,7 @@ export class Agents {
 		this.measure = measure;
 		this.behind = behind;
 		this.covered = covered;
+		this.beats = beats;
 		// What people did, for the package that learns from how they correct agents (people.js).
 		this.people = new People();
 		if (wants.of("habits.gather").size) rooms.learnWith?.(this.people, (project) => this.#learn(project));
@@ -913,7 +915,7 @@ export class Agents {
 
 	async #workedOut(project, name, message, got, text, until, round = 1) {
 		const lacks = [got.needs].flat();
-		if (lacks.every((one) => HEARS.has(one))) return { fields: await this.#heard(project, got, lacks, text, until), notes: [] };
+		if (lacks.every((one) => HEARS.has(one))) return this.#heard(project, got, lacks, text, until);
 		if (lacks.includes("mask")) {
 			// Minutes of work on a graphics card, and models that a person agrees to fetch: that is for a page.
 			this.rooms.tell?.(project, { e: "asks", got });
@@ -932,6 +934,12 @@ export class Agents {
 	/** What a message needs that is in a file: the clicks of a text, what is lost under others, how loud it is, a picture, its colors, how it moves. */
 	async #heard(project, got, lacks, text, until) {
 		const { do: _, ...fields } = got.send ?? {};
+		const notes = [];
+		if (lacks.includes("beats")) {
+			const found = await this.#beatsIn(project, got.clips[0], fields.scene, text, until);
+			Object.assign(fields, { at: found.at, bar: found.bar });
+			if (found.strength < 0.3) notes.push("The beat is not clear, so this is a rough guess.");
+		}
 		if (lacks.includes("typing")) fields.typing = await this.#typed(project, got.sounds ?? []);
 		if (lacks.includes("loud")) {
 			await this.#measured(project, [got.media].flat(), until);
@@ -951,7 +959,19 @@ export class Agents {
 			const key = createHash("sha256").update(text).update(JSON.stringify([sounds, scene, files])).digest("hex");
 			fields.covered = await this.#inTime(`covered ${project} ${key}`, until, (how) => this.covered({ text, scene, sounds, files, core: this.reel }, how), { holds: 600000, says: "being listened to" });
 		}
-		return fields;
+		return { fields, notes };
+	}
+
+	/** The beats of the song that a clip plays, on the audio track that it plays. */
+	async #beatsIn(project, clip, scene, text, until) {
+		const { media, track } = playsOf(text, scene, clip);
+		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
+		if (!file) throw new Refusal("call", `The file of "${clip}" is not here, so its beats can't be found.`);
+		const path = await this.files.find(project, file.path);
+		const { size, mtimeMs } = await stat(path);
+		const found = await this.#inTime(`beats ${project} ${media} ${track} ${size} ${Math.round(mtimeMs)}`, until, (how) => this.beats(path, { track, ...how }), { holds: 60000, says: "being listened to" });
+		if (!found) throw new Refusal("call", `There is no steady beat in "${clip}". Place cuts by time, or send "at" with beats of your own.`);
+		return found;
 	}
 
 	/** One picture of a file, very small, with its colors (colors.js). */
@@ -1370,7 +1390,7 @@ export class Agents {
 			if (typeof clip !== "string") continue;
 			const id = this.#fileOf(seat, { clip, ...(op.scene !== undefined && { scene: op.scene }) });
 			const file = files.find((one) => one.id === id);
-			if (file) plays[clip] = JSON.stringify([await this.files.find(project, file.path), trackOf(text, op.scene, clip)]);
+			if (file) plays[clip] = JSON.stringify([await this.files.find(project, file.path), playsOf(text, op.scene, clip).track]);
 		}
 		// Two clips may play the same file and the same audio track of it, which is heard once.
 		const all = [...new Set(Object.values(plays))].sort();

@@ -38,14 +38,16 @@ test "beats stay on the music when it is moved, trimmed or sped up, on whole fra
 test "beats are kept with the song, found by its other clips, hidden and forgotten" {
     let c = talk()
     let before = project.save(c.project)
-    assert send(mut c, "beats", r#"{"clip":"song"}"#).starts_with("Nobody found the beats of \"song\" yet.")
-    assert send(mut c, "beats", r#"{"clip":"song","at":[0.5,1,1.5],"bar":1}"#) == r#"ok {"clip":"song","beats":3}"#
+    // Whoever hears the file finds them first.
+    assert send(mut c, "beats", r#"{"clip":"song"}"#) == r#"{"needs":["beats"],"clips":["song"],"send":{"do":"sound.beats","scene":"s","clip":"song"}}"#
+    assert send(mut c, "beats", r#"{"clip":"song","hidden":true}"#).starts_with("Nobody found the beats of \"song\" yet.")
+    assert send(mut c, "beats", r#"{"clip":"song","at":[0.5,1,1.5],"bar":1}"#) == r#"ok {"clip":"song","beats":3,"bars":[1]}"#
     assert settings(c.project, "song", "") == r#"sound.beats {"at":[0.5,1,1.5],"bar":1}"#
     assert send(mut c, "beats", r#"{"clip":"song"}"#) == "{\"clip\":\"song\",\"beats\":3}\nbeats: 0.5 1 1.5\nbars: 1"
     c.project.scenes[0].tracks.audio[0].clips.push(clip_from("again", .Sound("tune"), 20.0, 1.2))
     assert send(mut c, "beats", r#"{"clip":"again"}"#) == "{\"clip\":\"again\",\"beats\":2}\nbeats: 20.5 21\nbars: 21"
     let _ = c.project.scenes[0].tracks.audio[0].clips.pop()?
-    assert send(mut c, "beats", r#"{"clip":"song","hidden":true}"#) == r#"ok {"clip":"song","beats":3}"#
+    assert send(mut c, "beats", r#"{"clip":"song","hidden":true}"#) == r#"ok {"clip":"song","beats":3,"bars":[1]}"#
     assert send(mut c, "snap", r#"{"at":1.1}"#) == r#"{"at":1.1,"to":"nothing"}"#
     assert send(mut c, "beats", r#"{"clip":"song","off":true}"#) == r#"ok {"clip":"song","beats":0}"# && settings(c.project, "song", "") == ""
     for i in 0..3 { let _ = try c.undo(.Strict) }
@@ -109,7 +111,7 @@ test "a clip too short ends on the last beat it reaches, and one that reaches no
     short[1].trim_end = at(0.0)
     assert cut_to(short.clone(), r#"{"every":4}"#) == "a 0-0.767, b 0.767-1.067, c 1.067-3.267"
     let c = over_song(move short, 0.0, 20.0)
-    assert send(mut c, "cut_to_beats", r#"{"every":4}"#) == r#"ok {"on":2,"off":["b"]}"#
+    assert send(mut c, "cut_to_beats", r#"{"every":4}"#) == r#"ok {"on":2,"end":3.267,"off":["b"]}"#
 }
 
 test "a video shows from the same moment as before, at its speed" {
@@ -139,7 +141,7 @@ test "sound that was taken out of a video is cut with it" {
     let c = over_song([clip_from("a", .Video("x"), 0.0, 1.0), clip_from("b", .Video("y"), 1.0, 1.0)], 0.0, 20.0)
     assert send(mut c, "apart", r#"{"clips":["a","b"]}"#).starts_with("ok ")
     let before = project.save(c.project)
-    assert send(mut c, "cut_to_beats", r#"{"every":4}"#) == r#"ok {"on":2}"#
+    assert send(mut c, "cut_to_beats", r#"{"every":4}"#) == r#"ok {"on":2,"end":3.267}"#
     assert spans(c.project, "main") == "a 0-1.267, b 1.267-3.267"
     let sounds: Vec<str> = []
     for t in c.project.scenes[0].tracks.audio { for x in t.clips { if x.id != "song" { sounds.push("${sec(x.start)}-${sec(x.end())}") } } }

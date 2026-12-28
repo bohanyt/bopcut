@@ -14,6 +14,11 @@ export async function loudOf(path, { signal, ffmpeg = FFMPEG() } = {}) {
 	return (await inThread(work, { what: "loud", path, ffmpeg }, { signal, longest: 1800000, tooLong: "This recording is too long to measure.", fell: "It can't be measured" })).loud;
 }
 
+/** The beats of a song, one audio track of a file: `{ at, bar, bpm, strength }` as `web/sound/beats.js` finds them, or null. */
+export async function beatsOf(path, { track = 0, signal, ffmpeg = FFMPEG() } = {}) {
+	return (await inThread(work, { what: "beats", path, track, ffmpeg }, { signal, tooLong: "Finding the beats takes too long.", fell: "The beats can't be found" })).beats;
+}
+
 /**
  * Which sounds are lost under the others: `{ key: decibels that bring it out, or null }`. `sounds` are
  * `[{ key, from, to }]` in seconds of the timeline, `text` the project, `scene` one of it, `files` `{ id: path }`, and

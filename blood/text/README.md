@@ -19,7 +19,7 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | `text.styles` | | The names there are, the one chosen for what comes, and the `fonts` that are here |
 | `text.save` | `clip`, `name`, `default` | Keeps the look of a text under a name, for every project. `default` chooses it for new texts and captions |
 | `text.forget` | `name` | Takes a saved style away |
-| `text.caption` | `words`, or a list for each file; `clip`, `media` or `timeline`; `count` (3), `style`, `track`, `fillers`, `replace`, `names`, a look | Captions a recording |
+| `text.caption` | `words`, or a list for each file; `clip`, `media` or `timeline`; `count` (3), `said`, `style`, `track`, `fillers`, `replace`, `names`, a look | Captions a recording. `said` is `[[from, to], …]`: only the words in these times, for one of several people in a file |
 | `text.hear` | `clips`, or `file` with `from` and `to`; `language`, `without`, `again` | Which seconds of which files still have to be heard: `"hear":[{"media","name","from","until"}]`. With `"needs":["heard"]` the engine in the page hears them. `without` names files not to listen to |
 | `text.names` | `names`: `["Dewi Lestari","Bali"]` | How names and special words are written in every caption made from now on. The list takes the place of the old one |
 | `text.speech`, `text.heard` | see "Captions from speech" | For that engine, not for agents |

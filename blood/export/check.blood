@@ -41,6 +41,7 @@ priv fn check(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let timed: Vec<Finding> = []
     find_ends(s, look, mut timed)
     find_gaps(s, look, mut timed)
+    find_holes(look, mut timed)
     find_cut_words(s, look, mut timed)
     find_texts(s, look, mut timed)
     find_fonts(s, look, mut timed)
@@ -238,6 +239,24 @@ priv fn find_gaps(s: project.Scene, look: Look, mut out: Vec<Finding>) {
         let say = "The clip \"${id}\" shows for a moment only at ${sec(at)} s, which flashes. Send {\"do\":\"agent.delete\",\"clip\":\"${id}\",\"ripple\":true}, or make it longer with agent.trim."
         out.push(Finding { kind: "flash", from: at, to: clips[i].1, clip: id, say })
     }
+}
+
+/// Times between the first and the last picture at which nothing shows on any track. A hole of the main track is told
+/// as that.
+priv fn find_holes(look: Look, mut out: Vec<Finding>) {
+    let spans: Vec<(tempo.Time, tempo.Time)> = [(x.from, x.to) for x in look.shown if is_seen(x)]
+    spans.sort_by({ a, b => a.0.cmp(b.0) })
+    if spans.is_empty() { return }
+    let grid = look.fps.grid()
+    let holes: Vec<Finding> = []
+    let end = spans[0].1
+    for x in spans {
+        if x.0.sub(end) >= grid.frame() && !out.any({ f => (f.kind == "gap" || f.kind == "flash") && f.from < x.0 && f.to > end }) {
+            holes.push(Finding { kind: "hole", from: end, to: x.0, clip: "", say: "Nothing shows from ${sec(end)} to ${sec(x.0)} s. Put a picture there, or make the clip before it longer with agent.trim." })
+        }
+        end = end.max(x.1)
+    }
+    out.append_move(holes)
 }
 
 /// 0.3 s.

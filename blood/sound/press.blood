@@ -257,15 +257,15 @@ priv fn pressed(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
             v.flag("person", true)
             again(p, "copy", v)?
         }
-        "findBeats" => needs(["beats"], [c.id.clone()], "", beats_order(s, c)),
+        "findBeats" => needs(["beats"], [c.id.clone()], "", beats_order(s, c, true)),
         "showBeats" => {
             let found = beats_for(p, c) ?? return .Unknown
-            let v = beats_order(s, c)
+            let v = beats_order(s, c, true)
             v.flag("hidden", !found.hidden)
             again(p, "beats", v)?
         }
         "forgetBeats" => {
-            let v = beats_order(s, c)
+            let v = beats_order(s, c, true)
             v.flag("off", true)
             again(p, "beats", v)?
         }
@@ -288,12 +288,12 @@ priv fn hear_dry(ask: std.json.DocNode, s: project.Scene, of_clips: bool) -> fea
     feature.says(v)
 }
 
-priv fn beats_order(s: project.Scene, c: project.Clip) -> feature.Values {
+priv fn beats_order(s: project.Scene, c: project.Clip, person: bool) -> feature.Values {
     let v = feature.Values.new()
     v.text("do", "sound.beats")
     v.text("scene", s.id)
     v.text("clip", c.id)
-    v.flag("person", true)
+    if person { v.flag("person", true) }
     v
 }
 

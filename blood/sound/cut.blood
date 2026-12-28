@@ -154,6 +154,7 @@ priv fn cut_to_beats(ask: std.json.DocNode, p: project.Project) -> feature.Reply
     let off: Vec<str> = [x.clip.clone() for x in parts if !x.on]
     let v = feature.Values.new()
     v.count("on", parts.len() - off.len())
+    v.number("end", ends.to_seconds())
     if !off.is_empty() { v.json("off", list_json(off)) }
     let edits = settled(s, b.edits)
     answer(ask, p, "Cut to beats", move edits, v)?

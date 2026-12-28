@@ -5,7 +5,8 @@ Captions from the words said. "words" is [{"text","start","end"}] or [["text",st
 With "timeline":true and no clip, the times are seconds of the timeline:
 {"do":"text.caption","timeline":true,"words":[["Wait",3,3.4],["here.",3.4,4]]}
 A compound clip in which several recordings speak takes "words" by file: {"rec":[["so",0.5,0.8]],"guest":[["yes",2,2.4]]}.
-"count": most words in a caption (3). A phrase stays a caption of its own. "replace":true makes them anew.
+"count": most words in a caption (3); a phrase stays whole. "replace":true makes them anew.
+Two people in one file: once each, with "color" and "said":[[201,204],[212,213]], when they speak.
 The look goes in the same message: "style" (see text.styles), "size", "color", "y".
 == text.hear
 Which seconds of the recordings have no words yet. The editor hears them while the project is open in it; then send text.caption:

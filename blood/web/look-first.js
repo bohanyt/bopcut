@@ -8,6 +8,7 @@ const KINDS = {
 	"empty-start": ["Nothing shows at the start", "Awalnya kosong"],
 	"empty-end": ["Nothing shows at the end", "Akhirnya kosong"],
 	gap: ["Gap on the main track", "Celah di track utama"],
+	hole: ["Nothing shows for a while", "Kosong sebentar"],
 	flash: ["Flashes for a moment", "Berkedip sesaat"],
 	"cut-word": ["A word is cut off", "Ada kata yang terpotong"],
 	"no-captions": ["Nobody can read along: no captions", "Belum ada caption"],

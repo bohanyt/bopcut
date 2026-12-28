@@ -79,17 +79,25 @@ jobs:
           name: blood-host
           path: blood/web/host/tests/out
 
+      - name: What the characters need
+        # From its own folder: with --prefix npm ends without a word on Windows.
+        working-directory: blood/web/space
+        run: npm install --loglevel=error --ignore-scripts --no-package-lock
+
+      - name: Fetch FFmpeg as the editor does
+        shell: bash
+        run: node check/app/fetched.mjs "$RUNNER_TEMP/data"
+
       - name: Check
         shell: bash
         run: |
           set -o pipefail
-          node check/app/fetched.mjs "$RUNNER_TEMP/data"
           export PATH="$(cygpath -u "$RUNNER_TEMP")/data/tools:$PATH"
           test "$(cygpath -u "$(command -v ffmpeg)")" = "$(cygpath -u "$RUNNER_TEMP")/data/tools/ffmpeg"
           # Into a file: one that is cut off by "head" ends with an error.
           ffmpeg -version > "$RUNNER_TEMP/version.txt"
           head -1 "$RUNNER_TEMP/version.txt"
-          npm install --silent --ignore-scripts --no-package-lock --prefix web/space
+          set -x
           out="$(cygpath -m "$PWD")/web/host/tests/out"
           CORE_WASM="$out/core-check.wasm" REEL_WASM="$out/reel.wasm" SHIP_WASM="$out/core.wasm" CHECK_OUT="$out" \
             node --test $(grep -lE 'ffmpeg|FFMPEG' server/tests/*.test.mjs)
