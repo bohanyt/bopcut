@@ -176,7 +176,7 @@ The project's text has no place for the data of a package, and the module reads 
 | `words` | `"words"`: the words of that file, `[{"text","start","end","highlight"}]` in seconds of the file. When there are none the server refuses the call and says how to send them. With `"voice"` naming a clip they are the words of what that clip plays, left out when there are none; a 3D model has none |
 | `gone` | `"gone"`: the ids of the project's files that are not where they were |
 | `files` | `"files"`: the project's files with a picture, `[{"id","width","height"}]` |
-| `media` | `"media"`: every file of the project, `[{"id","name","missing","width","height","silent"}]`; `missing` for one that is not where it was, `silent` for a video without sound |
+| `media` | `"media"`: every file of the project, `[{"id","name","kind","length","missing","width","height","silent"}]`; `kind` is video, image or audio, `length` in seconds, `missing` for one that is not where it was, `silent` for a video without sound |
 | `spoken` | `"words"`: the words of every file that has some, by its id: `{"take-1":[["so",0.5,0.8]]}` |
 | `versions` | `"versions"`: the earlier versions of the project, `[{"id","at","kind","label","seconds","clips","draft"}]` |
 | `version` | not a field: the text of the project as it was in the version the caller names (`"version":"v3"`) follows the first line, or `{"from":…,"to":…}` with two of them. The server takes those names out of the line |
