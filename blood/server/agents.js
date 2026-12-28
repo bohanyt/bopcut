@@ -527,8 +527,7 @@ export class Agents {
 		const { seat, tells } = place;
 		const start = results.length;
 		const byLog = (refused, name) => {
-			const hint = /main track/.test(refused.why) ? 'Send it again without "ripple".' : "Call read, then send it again.";
-			return no(`The editor refused this (${refused.why}). Nothing changed. ${hint}`, { do: name });
+			return no(`The editor refused this (${refused.why}). Nothing changed. Call read, then send it again.`, { do: name });
 		};
 		if (one) {
 			for (let attempt = 1; ; attempt += 1) {
@@ -729,6 +728,8 @@ export class Agents {
 			filled.media = (bin.files ?? []).map((one) => ({
 				id: one.id,
 				name: one.name,
+				kind: one.kind,
+				...(one.duration > 0 && { length: one.duration }),
 				...(gone.includes(one.id) && { missing: true }),
 				...(one.width > 0 && one.height > 0 && { width: one.width, height: one.height }),
 				...(one.kind === "video" && one.audio === 0 && { silent: true }),

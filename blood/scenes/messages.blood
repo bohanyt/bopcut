@@ -2,14 +2,14 @@
 /// lists them.
 namespace scenes
 
-pub fn call(name: str, ask: std.json.DocNode, _body: [u8], p: project.Project) -> feature.Reply {
-    match try reply_to(name, ask, p) {
+pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
+    match try reply_to(name, ask, body, p) {
         .Ok(reply) => reply,
         .Err(refused) => feature.refuses(refused.why),
     }
 }
 
-priv fn reply_to(name: str, ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+priv fn reply_to(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { No } {
     match name {
         "kinds" => kinds(),
         "read" => read(p),
@@ -29,6 +29,9 @@ priv fn reply_to(name: str, ask: std.json.DocNode, p: project.Project) -> featur
         "angles" => switch_all(ask, p)?,
         "cameras" => read_cameras(ask, p)?,
         "camera" => set_camera(ask, p)?,
+        "panel" => panel(ask, p)?,
+        "press" => press(ask, p)?,
+        "typed" => typed(ask, body, p)?,
         _ => .Unknown,
     }
 }

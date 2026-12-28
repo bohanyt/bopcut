@@ -11,13 +11,21 @@ pub struct Log {
     priv last: u64 = 0
     /// For each writer the count of its last step that got an answer.
     priv answered: Map<str, u64> = Map.new()
+    /// For each writer the count of its newest step that was refused. After a restart: of its last answered
+    /// one, which may have been.
+    priv refused: Map<str, u64> = Map.new()
+    /// For each writer the number of its newest step that was taken.
+    priv newest: Map<str, u64> = Map.new()
+    /// The step the project came with. Whose steps those before it were is not known.
+    priv first: u64 = 0
     /// With this, a step is refused when it leaves a clip it placed on another clip of its track, unless
     /// the two lay on each other before. Two writers that each make room for themselves (both cut one
     /// clip, both move a clip to one free place) fit field by field and still end on each other; only
-    /// the log sees that. The same goes for the main track: a step is refused when it leaves the first
-    /// clip there starting later than it did, or, in a project whose main track closes its gaps, a gap
-    /// where none was. Two writers that each close the gap they made (both delete a clip and pull the
-    /// rest back) would leave one. Off for a log that is fed by hand; `core` turns it on.
+    /// the log sees that. The same goes for the main track of a project that closes its gaps: two writers
+    /// that each close the gap they made (both delete a clip and pull the rest back) would leave one. So a
+    /// step made without knowing what the log did meanwhile (`made_blind`) is refused when it leaves that
+    /// track starting later, or with more empty time between its clips, than before. A writer that nobody
+    /// came between may leave a gap: it saw it. Off for a log that is fed by hand; `core` turns it on.
     pub keep_apart: bool = false
 }
 
@@ -47,7 +55,7 @@ pub enum Answer {
 }
 
 /// A log for a project that is at step `last`.
-pub fn Log.new(move project: Project, last: u64) -> Log { Log { project, last } }
+pub fn Log.new(move project: Project, last: u64) -> Log { Log { project, last, first: last } }
 
 /// The number of the last step taken.
 pub fn Log.last(l: Log) -> u64 { l.last }
@@ -58,7 +66,10 @@ pub fn Log.kept(l: Log) -> u64 { l.entries.len() }
 /// The count of the writer's last step that got an answer. A server keeps these with each save, and gives
 /// them back with `resume` when it starts again, so that a step sent twice stays taken once.
 pub fn Log.answered(l: Log, writer: str) -> Option<u64> { l.answered.lookup(writer.clone()) }
-pub fn Log.resume(mut l: Log, writer: str, seq: u64) { l.answered.insert(writer.clone(), seq) }
+pub fn Log.resume(mut l: Log, writer: str, seq: u64) {
+    l.answered.insert(writer.clone(), seq)
+    l.refused.insert(writer.clone(), seq)
+}
 
 /// Takes a step a writer proposes, as its JSON, or says why not.
 pub fn Log.propose(mut l: Log, text: str) -> Answer {
@@ -71,6 +82,10 @@ pub fn Log.propose(mut l: Log, text: str) -> Answer {
         if s.seq > done + 1 { return .Gap { want: done + 1 } }
     }
     l.answered.insert(s.writer.clone(), s.seq)
+    let blind = l.made_blind(s)
+    // Until it is taken. What it was before counts no more: a step built on both waited for the older one too.
+    let refused_before = l.refused.lookup(s.writer.clone()) ?? 0
+    l.refused.insert(s.writer.clone(), s.seq)
     read_lists(mut r, n, mut s) catch { damage => return .Bad { why: damage.message() } }
     if s.edits.is_empty() { return .Bad { why: "a step needs an edit" } }
     let edits_json = raw_json(n.get("edits") ?? n)
@@ -78,7 +93,7 @@ pub fn Log.propose(mut l: Log, text: str) -> Answer {
     let things: Vec<str> = [e.thing() for e in s.edits]
     let placed: Vec<Placed> = if l.keep_apart { placed_by(s.edits) } else { [] }
     let before: Vec<Vec<str>> = [lying_on(l.project, x.scene, x.clip) for x in placed]
-    let main: Vec<MainWas> = if l.keep_apart { main_was(l.project, s.edits) } else { [] }
+    let main: Vec<MainWas> = if l.keep_apart && blind { main_was(l.project, s.edits) } else { [] }
     let edits = std.mem.take(mut s.edits)
     match try apply_step(mut l.project, move edits, was, s.mode) {
         .Ok(applied) => {
@@ -94,6 +109,8 @@ pub fn Log.propose(mut l: Log, text: str) -> Answer {
             } else {
                 let overwrote: Vec<Overwrote> = [Overwrote { what: m.what.clone(), by: l.who(m.thing, s.base, s.writer) } for m in over]
                 l.last += 1
+                l.refused.insert(s.writer.clone(), refused_before)
+                l.newest.insert(s.writer.clone(), l.last)
                 l.entries.push(Entry { number: l.last, writer: s.writer.clone(), seq: s.seq, text: step_text(s, edits_json, edits_text(back)), things })
                 .Accepted { number: l.last, overwrote }
             }
@@ -165,9 +182,20 @@ priv fn Log.lies_on(l: Log, placed: Vec<Placed>, before: Vec<Vec<str>>) -> Optio
     .None
 }
 
-/// How the main track of a scene stood before a step: where its first clip started, and the clips that
-/// had a gap right before them.
-priv struct MainWas { scene: str, lead: tempo.Time, after_gaps: Vec<str> }
+/// Whether the writer made this step without knowing all that came before it: another writer's step was taken
+/// since, or its own step that this one is built on was refused. Its moves may then not fit together any more.
+priv fn Log.made_blind(l: Log, s: Step) -> bool {
+    if s.base < l.first { return true }
+    for (writer, number) in l.newest.entries() { if writer != s.writer && number > s.base { return true } }
+    let refused = l.refused.lookup(s.writer.clone()) ?? 0
+    s.after > 0 && refused >= s.after
+}
+
+/// An empty stretch between two clips of a main track, and the clip after it.
+priv struct Gap { clip: str, long: i64 }
+
+/// How the main track of a scene stood before a step: where its first clip started, and its gaps.
+priv struct MainWas { scene: str, lead: tempo.Time, gaps: Vec<Gap> }
 
 /// What a step made worse on a main track: `late` when it starts later, else a gap. `clip` is the clip
 /// after the empty stretch.
@@ -182,7 +210,7 @@ priv fn main_was(p: Project, edits: Vec<Edit>) -> Vec<MainWas> {
                 if out.find_index({ m => m.scene == scene }).is_none() {
                     if p.scene(scene) is .Some(s) {
                         let lead = if first_index(s.tracks.main) is .Some(i) { s.tracks.main.clips[i].start } else { tempo.Time.ZERO }
-                        out.push(MainWas { scene: scene.clone(), lead, after_gaps: after_gaps(s.tracks.main) })
+                        out.push(MainWas { scene: scene.clone(), lead, gaps: gaps_of(s.tracks.main) })
                     }
                 }
             }
@@ -205,21 +233,28 @@ priv fn first_index(t: Track) -> Option<u64> {
     found
 }
 
-/// The clips of the track that have a gap right before them: a clip of the track starts earlier, and
-/// none of them plays up to where this one starts.
-priv fn after_gaps(t: Track) -> Vec<str> {
-    let out: Vec<str> = []
+/// The gaps of the track: a clip starts earlier, and none of those plays up to where this one starts. The gap
+/// before a clip that stays where it is counts for nothing.
+priv fn gaps_of(t: Track) -> Vec<Gap> {
+    let out: Vec<Gap> = []
     for c in t.clips {
+        if stays_put(c) { continue }
         let earlier = false
-        let joined = false
+        let until: i64 = 0
         for d in t.clips {
             if d.id != c.id && d.start < c.start {
+                until = if earlier { std.num.max(until, d.end().ticks) } else { d.end().ticks }
                 earlier = true
-                if c.start <= d.end() { joined = true }
             }
         }
-        if earlier && !joined { out.push(c.id.clone()) }
+        if earlier && until < c.start.ticks { out.push(Gap { clip: c.id.clone(), long: c.start.ticks - until }) }
     }
+    out
+}
+
+priv fn empty_time(gaps: Vec<Gap>) -> i64 {
+    let out: i64 = 0
+    for g in gaps { out += g.long }
     out
 }
 
@@ -239,10 +274,11 @@ priv fn Log.main_worse(l: Log, was: Vec<MainWas>) -> Option<Worse> {
                 let lead = s.tracks.main.clips[i]
                 if lead.start > m.lead && !stays_put(lead) { return .Some(Worse { late: true, clip: lead.id.clone() }) }
             }
-            for id in after_gaps(s.tracks.main) {
-                if m.after_gaps.contains(id) { continue }
-                if s.clip(id) is .Some(c) {
-                    if !stays_put(c) { return .Some(Worse { late: false, clip: id.clone() }) }
+            // By how much is empty, not by the clip after it: when that one goes, the same gap is before the next.
+            let now = gaps_of(s.tracks.main)
+            if empty_time(now) > empty_time(m.gaps) {
+                for g in now {
+                    if !m.gaps.any({ old => old.clip == g.clip && old.long >= g.long }) { return .Some(Worse { late: false, clip: g.clip.clone() }) }
                 }
             }
         }

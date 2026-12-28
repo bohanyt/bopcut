@@ -16,6 +16,8 @@ The same room between three or more clips, "across" or "down". With "gap" that m
 == place.fill
 Covers the frame with a photo or video, with "point" of its picture near the middle, from 0 to 1. place.fit shows all of it instead.
 {"do":"place.fill","clip":"photo","point":[0.68,0.38]}
+"part": top, bottom, left or right for a half of the frame, whole for all of it. The game above, the face below:
+{"do":"place.fill","clip":"photo","part":"top"}
 == place.crop
 Cuts off shares of the sides. "off":true brings them back.
 {"do":"place.crop","clip":"photo","left":0.1,"right":0.1}
