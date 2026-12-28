@@ -136,38 +136,22 @@ priv fn cut_value(all: Vec<Known>, key: str, at: std.json.DocNode, kind: str) ->
     x
 }
 
-/// The edits that take the transition into the clip away. After a slide the clip stands still again.
+/// The edits that take the transition into the clip away. After a slide `timeline` lets the clip stand still again.
 priv fn without(ask: std.json.DocNode, p: project.Project, s: project.Scene, clip: str) -> Vec<project.Edit> fails { animation.Stop } {
     let parts = parts_of(s, clip)
     if parts.is_empty() { return [] }
     animation.need_unlocked(s, parts)?
+    if s.clip(clip) is .Some(c) && animation.is_locked(s, clip) && parts.any({ id => slides_with(s, id, c) }) { fail animation.stop("\"${clip}\" is locked, and it slides in with this transition. Leave it as it is.") }
     let ids = timeline.Ids.new("a")
     let how = animation.how_of(ask, p)?
     let edits = timeline.delete(s, how, mut ids, parts) catch { why => fail animation.stopped(why, s) }
-    let after = with_scene(p, s, edits)?
-    let left = after.scene(s.id) ?? fail animation.stop(animation.NO_SCENE)
-    let c = left.clip(clip) ?? return edits
-    let still = c.to_owned()
-    for id in parts {
-        let part = s.clip(id) ?? continue
-        for a in part.animations {
-            let length = slide_length(a) ?? continue
-            still.animations.retain({ x => x.path != a.path || slide_length(x) != Option.Some(length) })
-        }
-    }
-    if still.animations.len() == c.animations.len() { return edits }
-    if animation.is_locked(s, clip) { fail animation.stop("\"${clip}\" is locked, and it slides in with this transition. Leave it as it is.") }
-    let all = edits.clone()
-    animation.add_changes(mut all, s.id, c, still)
-    all
+    edits
 }
 
-/// Where a movement of two keys from the start on ends, as both sides of a slide have.
-priv fn slide_length(a: project.Animation) -> Option<tempo.Time> {
-    if a.path != "transform.positionX" && a.path != "transform.positionY" { return .None }
-    let .One(channel) = a.channels else { return .None }
-    if channel.keys.len() != 2 || channel.keys[0].time != tempo.Time.ZERO { return .None }
-    .Some(channel.keys[1].time)
+/// Whether the part `id` slides, and `c` with it.
+priv fn slides_with(s: project.Scene, id: str, c: project.Clip) -> bool {
+    let part = s.clip(id) ?? return false
+    part.animations.any({ a => a.path.starts_with("transform.position") && c.animations.any({ x => x.path == a.path }) })
 }
 
 /// The project with `s` as this scene is by now, and `edits` made.

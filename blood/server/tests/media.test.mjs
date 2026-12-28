@@ -4,15 +4,18 @@
 //   CORE_WASM=path/to/core-check.wasm node --test blood/server/tests/media.test.mjs
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Agents } from "../agents.js";
 import { factsOf, Files } from "../files.js";
+import { serve } from "../http.js";
+import { mediaHandler } from "../media-http.js";
 import { Outside } from "../outside.js";
+import { givenHandler } from "../given-http.js";
 import { loadWants, Wants, wantsOf } from "../wants.js";
-import { makeHost, makeRooms, REAL, tempRoot } from "./setup.mjs";
+import { glb, makeHost, makeRooms, makeSeat, REAL, soon, tempRoot, until } from "./setup.mjs";
 
 const TIME = { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
 
@@ -47,13 +50,14 @@ async function start(t) {
 	const at = await folders(t);
 	const rooms = makeRooms(root);
 	const outside = new Outside({ root });
-	const files = new Files({ root, outside, folders: [at.footage, at.more], probe });
+	const still = async (path, second, to) => writeFile(to, `${path.split("/").at(-1)} ${second}`).then(() => true);
+	const files = new Files({ root, outside, folders: [at.footage, at.more], probe, still });
 	const agents = new Agents({ rooms, makeHost, idleAfter: 0, outside, files });
 	t.after(async () => {
 		agents.close();
 		await rooms.close();
 	});
-	return { root, at, agents, outside, files };
+	return { root, at, rooms, agents, outside, files };
 }
 
 const one = (agents, op, who) => agents.tool("do", { ops: [op] }, who).then((got) => got.text ?? got.why);
@@ -105,6 +109,24 @@ test("what ffprobe says of a file: a video, a turned one, a picture, a sound wit
 	assert.deepEqual(factsOf({ format: { format_name: "mp3", duration: "180.03" }, streams: [sound, cover] }), { kind: "audio", duration: 180.03, audio: 1 });
 	assert.equal(factsOf({ format: { format_name: "tty" }, streams: [] }).kind, null);
 	assert.equal(factsOf(null).kind, null);
+});
+
+test("a missing file is looked for in the opened folders, by its name and its length", async (t) => {
+	const root = await tempRoot(t);
+	const at = await folders(t);
+	const files = new Files({ root, outside: new Outside({ root }), folders: [at.more, at.footage], probe });
+	assert.deepEqual(await files.search({ name: "take 1.mp4", bytes: 5 }), { path: `${at.footage}/take 1.mp4` });
+	// A folder that is not opened is not looked in, and a file of another length is only named.
+	assert.deepEqual(await files.search({ name: "take 9.mp4", bytes: 15 }), { path: null, named: [], whole: true });
+	assert.deepEqual(await files.search({ name: "logo.png", bytes: 1 }), { path: null, named: [`${at.footage}/logo.png`], whole: true });
+	// Renamed: one file of that length and ending is it, also where one opened folder is in another. Two are not.
+	await mkdir(`${at.footage}/day 2`);
+	await writeFile(`${at.footage}/day 2/interview.mp4`, "interview");
+	await files.open(`${at.footage}/day 2`);
+	assert.deepEqual(await files.search({ name: "old name.MP4", bytes: 9 }), { path: `${at.footage}/day 2/interview.mp4` });
+	await writeFile(`${at.more}/other.mp4`, "123456789");
+	assert.deepEqual((await files.search({ name: "old name.mp4", bytes: 9 })).named.sort(), [`${at.footage}/day 2/interview.mp4`, `${at.more}/other.mp4`]);
+	assert.equal((await files.search({ name: "nothing.mp4", bytes: 1 }, { entries: 1 })).whole, false);
 });
 
 test("a path leads to a file in an opened folder, and nowhere else", async (t) => {
@@ -197,7 +219,7 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 	// What is not in an opened folder stays out, and what is no video, picture or sound too.
 	assert.match(await one(agents, { do: "media.add", path: `${at.closed}/take 9.mp4` }), /^1 media\.add: ".*take 9\.mp4" is outside the folders the person opened\. The opened folders are: /);
 	assert.match(await one(agents, { do: "media.add", path: `${root}/my-files/project.json` }), /is outside the folders the person opened/);
-	assert.equal(await one(agents, { do: "media.add", path: "notes.txt" }), '1 media.add: "notes.txt" is no video, picture or sound.');
+	assert.equal(await one(agents, { do: "media.add", path: "notes.txt" }), '1 media.add: "notes.txt" is no video, picture, sound or 3D model.');
 	assert.equal(await one(agents, { do: "media.add", path: "logo.png" }), "1 media.add: ok media=logo name=logo.png kind=image width=512 height=512");
 	// Without ffprobe the caller says how long it is.
 	assert.match(await one(agents, { do: "media.add", path: "voice.wav" }), /^1 media\.add: The server can't read "voice\.wav": ffprobe of FFmpeg is not installed\. Send "duration"/);
@@ -257,8 +279,67 @@ test("a copy with the project, a file that is missing and found again, and one t
 		await one(agents, { do: "media.found", media: "take-1", path: `${at.more}/short.mp4` }),
 		'1 media.found: The file there is 12.5 s long, and "take 1.mp4" was 62.5 s: another recording. Send "over":true to take it anyway.',
 	);
+	// Without a path it is looked for in the opened folders. Another length in bytes is not the same file.
+	assert.match(await one(agents, { do: "media.found", media: "take-1" }), /^1 media\.found: "take 1\.mp4" was not found as it was\. It may be: .*\/take 1\.mp4\. Send the right one as "path"\.$/);
+	await mkdir(`${at.more}/deeper`);
+	await writeFile(`${at.more}/deeper/take 1.mp4`, "first");
+	assert.equal(await one(agents, { do: "media.found", media: "take-1" }), "1 media.found: ok media=take-1 name=take 1.mp4");
+	assert.match(await one(agents, { do: "media.found", media: "take-1" }), /^1 media\.found: "take 1\.mp4" is where it was\./);
+	assert.match(await one(agents, { do: "media.found", media: "no-such" }), /^1 media\.found: .*no-such/);
+	await rm(`${at.more}/deeper/take 1.mp4`);
 	assert.equal(await one(agents, { do: "media.found", media: "take-1", path: `${at.more}/take 1.mp4` }), "1 media.found: ok media=take-1 name=take 1.mp4");
 	assert.equal(await one(agents, { do: "media.list" }), '1 media.list: ok files=1\ntake-1 video 62.5s 1920x1080 30fps 2 audio tracks "take 1.mp4"');
+});
+
+test("a page sends a file, brings one in and takes it out, and everybody hears that the bin changed", TIME, async (t) => {
+	const { root, at, rooms, agents, outside } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "My files" }] });
+	const tab = makeSeat(rooms, "my-files", "tab-1");
+	await soon(tab.join(), "the page to join");
+	const web = await serve(rooms, { also: [mediaHandler(agents)] });
+	t.after(async () => {
+		tab.leave();
+		await web.close();
+	});
+	const url = `${web.at}/media/my-files`;
+	const heard = () => tab.tells.filter((told) => told.kind === "files").length;
+	const send = async (method, more, body) => {
+		const got = await fetch(`${url}${more}`, { method, body });
+		return [got.status, await got.json()];
+	};
+	assert.deepEqual(await send("PUT", "?name=take%201.mp4", "first"), [200, { ok: true, media: "take-1", name: "take 1.mp4", kind: "video", duration: 62.5, width: 1920, height: 1080 }]);
+	await until(() => heard() === 1, "the page to hear of it");
+	// The same name again is another file, on the disk and in the bin.
+	assert.equal((await send("PUT", "?name=take%201.mp4", "second"))[1].name, "take 1 (2).mp4");
+	assert.equal(await (await fetch(`${url}/take-1`)).text(), "first");
+	assert.equal(await (await fetch(`${url}/take-1-2`, { headers: { range: "bytes=-3" } })).text(), "ond");
+	assert.deepEqual(outside.kept("my-files", "media").files.map((file) => file.copied), [true, true]);
+	// What is no video, picture or sound is refused, and leaves nothing behind.
+	const notes = await send("PUT", "?name=notes.txt", "words");
+	assert.deepEqual([notes[0], notes[1].kind], [422, "call"]);
+	assert.match(notes[1].why, /is no video, picture, sound or 3D model/);
+	assert.deepEqual((await readdir(`${root}/my-files/media`)).sort(), ["take 1 (2).mp4", "take 1.mp4"]);
+	// Without ffprobe the page says how long it is.
+	assert.equal((await send("PUT", "?name=voice.wav", "sound"))[0], 422);
+	assert.equal((await send("PUT", "?name=voice.wav&duration=4.5", "sound"))[1].duration, 4.5);
+	// A file of an opened folder, by the path the list of the folder gave.
+	assert.deepEqual((await send("POST", "", JSON.stringify({ do: "add", path: `${at.footage}/logo.png` })))[1], { ok: true, media: "logo", name: "logo.png", kind: "image", width: 512, height: 512 });
+	assert.equal((await send("POST", "", JSON.stringify({ do: "add", path: `${at.closed}/take 9.mp4` })))[0], 422);
+	assert.equal((await send("POST", "", JSON.stringify({ do: "remove", media: "take-1-2" })))[0], 200);
+	assert.deepEqual((await (await fetch(url)).json()).files.map((file) => file.id), ["take-1", "voice", "logo"]);
+	await until(() => heard() === 5, "the page to hear of each change");
+	assert.equal(tab.host.seen, 0, "none of it is a step");
+});
+
+test("a copy for a file that is not taken after all goes again", TIME, async (t) => {
+	const { root, agents } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "My files" }] });
+	assert.match(await one(agents, { do: "media.add", path: "take 1.mp4", copy: true, id: "no good" }), /^1 media\.add: "id" is letters/);
+	// Never reached, as the one before it was refused.
+	await agents.tool("do", { ops: [{ do: "media.rename", media: "none", name: "x" }, { do: "media.add", path: "logo.png", copy: true }] });
+	assert.deepEqual(await readdir(`${root}/my-files/media`), []);
+	assert.match(await one(agents, { do: "media.add", path: "logo.png", copy: true }), /^1 media\.add: ok media=logo /);
+	assert.deepEqual(await readdir(`${root}/my-files/media`), ["logo.png"]);
 });
 
 test("two agents bring in files of one name at once: each gets an id of its own", TIME, async (t) => {
@@ -270,4 +351,81 @@ test("two agents bring in files of one name at once: each gets an id of its own"
 	]);
 	assert.deepEqual(got.map((text) => /media=(\S+)/.exec(text)?.[1]).sort(), ["take-1", "take-1-2"], got.join("\n"));
 	assert.deepEqual(outside.kept("my-files", "media").files.map((file) => file.name).sort(), ["take 1 (2).mp4", "take 1.mp4"]);
+});
+
+test("a freeze gets its picture out of the video, also in a list that makes the clip", TIME, async (t) => {
+	const { root, agents, files, outside } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "My files" }, { do: "media.add", path: "take 1.mp4" }, { do: "place", media: "take-1", duration: 10, from: 20, id: "take" }] });
+	const bin = () => outside.kept("my-files", "media").files.map((file) => file.name);
+	const got = await agents.tool("do", { ops: [{ do: "speed", clip: "take", rate: 2 }, { do: "freeze", clip: "take", at: 1.5 }] });
+	assert.equal(got.ok, true, got.text);
+	assert.deepEqual(bin(), ["take 1.mp4", "take 1 at 23 s.png"]);
+	assert.equal(readFileSync(`${root}/my-files/media/take 1 at 23 s.png`, "utf8"), "take 1.mp4 23");
+	const picture = outside.kept("my-files", "media").files[1];
+	assert.deepEqual([picture.kind, picture.width, picture.height, picture.copied], ["image", 1920, 1080, true]);
+	assert.match((await agents.tool("read")).text, new RegExp(`image 1\\.5-3\\.5 of ${picture.id}`));
+	// In one step too. A freeze that is refused leaves no picture, and one outside the clip takes none.
+	assert.equal((await agents.tool("do", { ops: [{ do: "freeze", clip: "take", at: 0.5, duration: 1 }], one: true })).ok, true);
+	assert.equal(bin().length, 3);
+	assert.match(await one(agents, { do: "freeze", clip: "take", at: 0.25, duration: -1 }), /has to be above 0/);
+	await until(async () => (await files.copies("my-files")).length === 2, "the picture to go");
+	assert.equal(bin().length, 3);
+	assert.match(await one(agents, { do: "freeze", clip: "take", at: 99 }), /Send "at" between them/);
+	assert.equal(bin().length, 3);
+	files.still = async () => false;
+	assert.match(await one(agents, { do: "freeze", clip: "take", at: 0.25 }), /FFmpeg is not installed/);
+	assert.deepEqual((await readdir(`${root}/my-files/media`)).length, 2);
+});
+
+test("a 3D model comes into the bin, and a message about it is told what is in it", TIME, async (t) => {
+	const { at, agents } = await start(t);
+	await writeFile(`${at.footage}/hero.glb`, glb({ scenes: [{ nodes: [0] }], nodes: [{ name: "Left Arm" }] }));
+	await writeFile(`${at.footage}/broken.glb`, "words");
+	await agents.tool("do", { ops: [{ do: "new", name: "My files" }] });
+	assert.equal(await one(agents, { do: "media.add", path: "hero.glb" }), "1 media.add: ok media=hero name=hero.glb kind=model");
+	assert.equal(await one(agents, { do: "media.add", path: "broken.glb" }), '1 media.add: "broken.glb" can\'t be read as a 3D model.');
+	assert.equal(await one(agents, { do: "media.list" }), '1 media.list: ok files=1\nhero model "hero.glb"');
+	assert.equal(await one(agents, { do: "place", media: "hero", duration: 4 }), '1 place: "hero" is a 3D model: model.add puts it on the timeline.');
+	agents.wants.add("agent", "say: file, words", "a check");
+	const { fields } = await agents.givenTo("my-files", "agent.say", { media: "hero", mood: "glad" });
+	assert.deepEqual([fields.media, fields.mood, fields.file, fields.words], ["hero", "glad", { parts: ["Left_Arm"], animations: [] }, undefined]);
+});
+
+test("a page gets what a message needs, and does it at its own seat", TIME, async (t) => {
+	const { rooms, agents, outside } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "My files" }, { do: "media.add", path: "take 1.mp4" }, { do: "place", media: "take-1", duration: 10, id: "take" }] });
+	const tab = makeSeat(rooms, "my-files", "tab-1", { mode: "strict" });
+	await soon(tab.join(), "the page to join");
+	const web = await serve(rooms, { also: [givenHandler(agents)] });
+	t.after(async () => {
+		tab.leave();
+		await web.close();
+	});
+	const ask = async (body, project = "my-files") => {
+		const got = await fetch(`${web.at}/given/${project}`, { method: "POST", body: JSON.stringify(body) });
+		return [got.status, await got.json()];
+	};
+	const none = await ask({ do: "text.caption", clip: "take" });
+	assert.deepEqual([none[0], none[1].kind], [422, "call"]);
+	assert.match(none[1].why, /^The file "take-1" has no words yet\./);
+	const words = [{ text: "It", start: 1, end: 1.2 }, { text: "works.", start: 1.2, end: 1.8 }];
+	outside.setWords("my-files", "take-1", words);
+	const [status, given] = await ask({ do: "text.caption", clip: "take" });
+	assert.deepEqual([status, given], [200, { ok: true, fields: { clip: "take", words } }]);
+	const made = tab.message("text.caption", given.fields);
+	assert.equal(made.ok, true, made.why);
+	await soon(tab.settled(), "the captions");
+	// It is the person's step: their undo takes it back.
+	assert.ok(tab.undo().seq > 0);
+	// A clip that is named as a voice gives its words too, and may have none.
+	agents.wants.add("agent", "say: words, library", "a check");
+	assert.deepEqual((await ask({ do: "agent.say", clip: "other", voice: "take" }))[1].fields.words, words);
+	assert.equal((await ask({ do: "agent.say", clip: "other", voice: "no-such" }))[1].fields.words, undefined);
+	// What is kept for the person is stored only where the package asked for it, and never forged with a call.
+	assert.deepEqual((await ask({ do: "agent.say", library: { forged: true } }))[1].fields.library, {});
+	assert.equal((await ask({ do: "agent.say", got: { library: { nods: 2 }, kept: { no: 1 } } }))[0], 200);
+	assert.deepEqual((await ask({ do: "agent.say" }))[1].fields.library, { nods: 2 });
+	assert.equal(outside.kept("my-files", "agent"), null);
+	assert.equal((await ask({ do: "media.list" }))[0], 400);
+	assert.equal((await ask({ do: "agent.say" }, "no-such"))[0], 404);
 });

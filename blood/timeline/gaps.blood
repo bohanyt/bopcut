@@ -53,7 +53,11 @@ pub fn close_gaps(s: project.Scene, how: How, mut ids: Ids, gaps: Vec<Gap>) -> V
 /// Takes the time from `from` to `to` out of all tracks and moves everything after it up, notes included. The
 /// ends go to whole frames inside the span; for a person it doesn't matter which one comes first. A locked clip
 /// can move up, but not be cut.
-pub fn cut_range(s: project.Scene, how: How, mut ids: Ids, from: tempo.Time, to: tempo.Time) -> Vec<project.Edit> fails { Refusal } {
+pub fn cut_range(s: project.Scene, how: How, mut ids: Ids, from: tempo.Time, to: tempo.Time) -> Vec<project.Edit> fails { Refusal } { cut_beside(s, how, mut ids, from, to, [])? }
+
+/// As `cut_range`, but the tracks of `keep` stay as they are, as music that plays on. Only what follows a clip
+/// elsewhere goes along with it.
+pub fn cut_beside(s: project.Scene, how: How, mut ids: Ids, from: tempo.Time, to: tempo.Time, keep: Vec<str>) -> Vec<project.Edit> fails { Refusal } {
     if s.is_compound() { fail .InsideCompound }
     let grid = how.fps.grid()
     let turned = to < from && how.by == .Person
@@ -63,8 +67,9 @@ pub fn cut_range(s: project.Scene, how: How, mut ids: Ids, from: tempo.Time, to:
     if s.duration() <= start { fail .NothingThere }
     let length = end.sub(start)
     let w = work_on(s)
+    for id in keep { if !w.rows.any({ r => r.id == id }) { fail .NoTrack { id: id.clone() } } }
     for i in 0..w.old {
-        if end_of(w.pieces[i]) <= start || goes_along(s, w, i, start) { continue }
+        if end_of(w.pieces[i]) <= start || keep.contains(w.rows[w.pieces[i].row].id) || goes_along(s, w, i, start) { continue }
         w.pieces[i].touched = true
         if w.pieces[i].start >= end {
             w.pieces[i].start = w.pieces[i].start.sub(length)
@@ -72,12 +77,15 @@ pub fn cut_range(s: project.Scene, how: How, mut ids: Ids, from: tempo.Time, to:
         }
         if w.pieces[i].locked { fail .ClipLocked { clip: w.pieces[i].id.clone(), name: old_clip(s, w, i).name.clone() } }
         let steady = How { ripple: .Off, ..how }
-        if w.pieces[i].start >= start && end_of(w.pieces[i]) <= end {
+        // Less than a frame of a clip that starts between two frames is nothing to keep.
+        let is_sliver = w.pieces[i].start < start && start.sub(w.pieces[i].start) < how.frame()
+        if is_sliver && ripples(how, w.rows[w.pieces[i].row].layer) { w.rows[w.pieces[i].row].freed.push(Span { from: w.pieces[i].start, to: start }) }
+        if (is_sliver || w.pieces[i].start >= start) && end_of(w.pieces[i]) <= end {
             w.pieces[i].gone = true
         } else if end_of(w.pieces[i]) <= end {
             cut_end(s, steady, mut w, i, start.sub(end_of(w.pieces[i])))
         } else {
-            let after = if w.pieces[i].start < start { cut_in_two(s, mut w, mut ids, i, start) } else { i }
+            let after = if w.pieces[i].start < start && !is_sliver { cut_in_two(s, mut w, mut ids, i, start) } else { i }
             cut_start(s, steady, mut w, after, end.sub(w.pieces[after].start))
             w.pieces[after].start = start
             // Only here can the main track get its first clip, and where it starts is settled.

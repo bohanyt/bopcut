@@ -9,6 +9,9 @@ pub struct Project {
     /// The scene that is open.
     pub current_scene: str = ""
     pub view_state: Option<ViewState> = .None
+    /// What feature packages keep in the project as a whole, each under names that begin with its own:
+    /// `review.goal.jump`. No clip has it, so no clip takes it along when it goes. `Edit.set_data` changes it.
+    pub data: Params = Params {}
     pub version: i64 = VERSION
     pub layout: Layout = Layout {}
     /// Goes up with each edit, also with undo. Scenes, tracks and clips keep the one they last changed in.
@@ -22,7 +25,7 @@ pub const VERSION: i64 = 31
 /// before those don't open it.
 pub const MULTICAM_VERSION: i64 = 32
 
-priv const PROJECT_FIELDS: [str; 6] = ["metadata", "scenes", "currentSceneId", "settings", "version", "timelineViewState"]
+priv const PROJECT_FIELDS: [str; 7] = ["metadata", "scenes", "currentSceneId", "settings", "version", "timelineViewState", "packageData"]
 
 /// Opens a project file. What this package has no type for is kept, and `save` writes it again.
 /// A file can lack things the editor counts on, such as a main scene: `open_first` puts them right.
@@ -41,6 +44,7 @@ pub fn open(text: str) -> Project fails { Damage } {
             "settings" => p.settings = read_settings(mut r, at)?,
             "version" => p.version = read_whole(mut r, at)?,
             "timelineViewState" => p.view_state = .Some(read_view_state(mut r, at)?),
+            "packageData" => if at.is_object() { p.data = read_params(mut r, at)? } else { r.odd = .Some("") },
             _ => return false,
         }
         true
@@ -69,6 +73,7 @@ priv fn written_with(p: Project, length: tempo.Time) -> str {
             "settings" => if wants(w, !says_the_usual(p.settings)) { write_settings(mut w, p.settings) },
             "version" => write_whole(mut w, version),
             "timelineViewState" => if p.view_state is .Some(v) { write_view_state(mut w, v) },
+            "packageData" => if w.listed || !p.data.is_empty() { write_params(mut w, p.data) },
             _ => {}
         }
     }

@@ -20,36 +20,53 @@ priv fn usual_style(p: project.Project, frame: project.Size) -> str { chosen_sty
 priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "words clip media timeline count track style fillers replace", true)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
-    let words = tidied(words_asked(ask, body)?)
-    if field_flag(ask, "fillers")? == .Some(false) { words.retain({ w => !is_filler(w.text) }) }
+    let read = words_asked(ask, body)?
+    // A phrase is a caption of its own, so each is shared out alone.
+    let phrases = are_phrases(read)
+    let runs: Vec<Vec<project.Word>> = []
+    if phrases { runs = phrase_words(read) } else { runs.push(tidied(read)) }
+    if field_flag(ask, "fillers")? == .Some(false) { for run in mut runs { run.retain({ w => !is_filler(w.text) }) } }
+    let all: u64 = 0
+    for run in runs { all += run.len() }
     let count = count_of(ask)?
     let voices = voices_of(ask, s)?
     let cues: Vec<Cue> = []
-    if voices.is_empty() { cues = cues_in(words, count, .None, 1000000.0) }
-    for id in voices { if s.clip(id) is .Some(c) { cues.append_move(cues_in(said_by(c, words), count, .Some(id.clone()), c.end().to_seconds())) } }
+    if voices.is_empty() {
+        let joints = joints_of(s)
+        for run in runs { cues.append_move(cues_in(run, count, phrases, joints, .None, 1000000.0)) }
+    }
+    for id in voices {
+        let c = s.clip(id) ?? continue
+        for run in runs { cues.append_move(cues_in(said_by(c, run), count, phrases, [], .Some(id.clone()), c.end().to_seconds())) }
+    }
     let heard: u64 = 0
     for cue in cues { heard += cue.words.len() }
     if heard == 0 { fail stop(unheard_line(s, voices)) }
     in_a_row(mut cues)
     if cues.is_empty() { fail stop(unheard_line(s, voices)) }
     let old = in_time(s, { c => is_caption(c) && (if c.links.caption_of is .Some(id) { voices.contains(id) } else { voices.is_empty() }) })
+    let name = field_text(ask, "track")? ?? titled("captions")
+    let anew = field_flag(ask, "replace")? ?? false
     let gone: Vec<str> = []
-    if (field_flag(ask, "replace")? ?? false) { gone = replaced(ask, s, old)? } else {
+    if anew {
+        let more = in_the_way(s, name, cues, voices.is_empty(), old)
+        old.append_move(more)
+        gone = replaced(ask, s, old)?
+    } else {
         let have = covered(s, old, cues)
         if have * 2 > heard { fail stop("${have} of these words have captions already. Send text.count with \"count\" for shorter ones, text.style for another look, or this again with \"replace\":true for new ones.") }
     }
     let frame = frame_of(p, s)
     let asked = asked_look(ask, p, usual_style(p, frame))?
-    let name = field_text(ask, "track")? ?? titled("captions")
     let v = feature.Values.new()
     v.count("captions", cues.len())
     v.text("track", name)
     if !asked.name.is_empty() { v.text("style", asked.name) }
     v.number("from", cues[0].from)
     v.number("to", cues[cues.len() - 1].to)
-    if voices.len() > 0 && heard < words.len() { v.count("notHeard", words.len() - heard) }
-    let edits: Vec<project.Edit> = [project.Edit.remove_clip(s.id, id) for id in gone]
-    edits.append_move(place_cues(p, s, name, cues, asked, gone)?)
+    if voices.len() > 0 && heard < all { v.count("notHeard", all - heard) }
+    let edits = taken_off(p, s, gone)
+    edits.append_move(place_cues(p, s, name, cues, asked, gone, .Some(anew))?)
     step(ask, p, "Make captions", move edits, v)?
 }
 
@@ -105,16 +122,67 @@ priv fn said_by(c: project.Clip, words: Vec<project.Word>) -> Vec<project.Word> 
     out
 }
 
-/// Captions of at most `count` words, none longer than up to `limit`.
-priv fn cues_in(words: Vec<project.Word>, count: u64, of: Option<str>, limit: f64) -> Vec<Cue> {
+/// Captions of at most `count` words, none longer than up to `limit`, and none over one of the `joints`.
+priv fn cues_in(words: Vec<project.Word>, count: u64, phrases: bool, joints: Vec<f64>, of: Option<str>, limit: f64) -> Vec<Cue> {
     let out: Vec<Cue> = []
-    for (first, last) in cut_words(words, count, { _, _ => false }) {
+    if words.is_empty() { return out }
+    let cut = cut_at(words, joints)
+    let shares = if phrases { even_shares(words, count, cut) } else { cut_words(words, count, { _, j => cut[j] }) }
+    for (first, last) in shares {
         let some = [words[i].clone() for i in first..last + 1]
         let from = words[first].start
         let to = std.f64.min(limit, std.f64.max(words[last].end, from + SHORTEST))
         out.push(Cue { text: joined(some), words: move some, from, to, of: of.clone() })
     }
     out
+}
+
+/// The times where a recording goes on with another part of its file, in seconds of the timeline: a pause that was cut
+/// out is still the end of a caption. Less than `PAUSE` taken out, as a filler word, is none.
+priv fn joints_of(s: project.Scene) -> Vec<f64> {
+    let out: Vec<f64> = []
+    joints_on(s.tracks.main, mut out)
+    for t in s.tracks.overlay { joints_on(t, mut out) }
+    for t in s.tracks.audio { joints_on(t, mut out) }
+    out.sort_by({ a, b => ticks_of(a).cmp(ticks_of(b)) })
+    out
+}
+
+priv fn joints_on(t: project.Track, mut out: Vec<f64>) {
+    let row: Vec<u64> = []
+    for i in 0..t.clips.len() { if is_heard(t.clips[i]) && !t.clips[i].hidden { row.push(i) } }
+    row.sort_by({ a, b => t.clips[a].start.cmp(t.clips[b].start) })
+    for k in 1..std.num.max(row.len(), 1) {
+        let a = t.clips[row[k - 1]]
+        let b = t.clips[row[k]]
+        if a.media().is_none() || a.media() != b.media() { continue }
+        let skipped = timeline.media_time(b, b.start).sub(timeline.media_time(a, a.end())).to_seconds()
+        if skipped > PAUSE || skipped < 0.0 - 0.1 { out.push(b.start.to_seconds()) }
+    }
+}
+
+/// For each word whether one of the `joints` is between it and the word before it.
+priv fn cut_at(words: Vec<project.Word>, joints: Vec<f64>) -> Vec<bool> {
+    let out: Vec<bool> = [false for _w in words]
+    let k: u64 = 0
+    for i in 1..std.num.max(words.len(), 1) {
+        let was = (words[i - 1].start + words[i - 1].end) / 2.0
+        let now = (words[i].start + words[i].end) / 2.0
+        while k < joints.len() && joints[k] <= was { k += 1 }
+        if k < joints.len() && joints[k] <= now { out[i] = true }
+    }
+    out
+}
+
+/// Takes captions off, and lets go of them what goes with them.
+priv fn taken_off(p: project.Project, s: project.Scene, clips: Vec<str>) -> Vec<project.Edit> {
+    if clips.is_empty() { return [] }
+    let how = timeline.How { fps: p.settings.fps, by: .Agent, over: true }
+    let ids = timeline.Ids.new("text-gone-")
+    let edits = timeline.delete(s, how, mut ids, clips) catch { _why => return [project.Edit.remove_clip(s.id, id) for id in clips] }
+    // Their track stays: others may come on it in the same step.
+    edits.retain({ e => !(e is .In { edit: .RemoveTrack { .. }, .. }) })
+    edits
 }
 
 priv fn joined(words: Vec<project.Word>) -> str { std.text.join([w.text.clone() for w in words], " ") }
@@ -143,6 +211,25 @@ priv fn covered(s: project.Scene, old: Vec<str>, cues: Vec<Cue>) -> u64 {
     n
 }
 
+/// Other captions on the track `name` that new ones take the place of: with times of the timeline all in the time from
+/// the first new one to the last, else those of no recording that one of them would lie on.
+priv fn in_the_way(s: project.Scene, name: str, cues: Vec<Cue>, whole: bool, old: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let t = named_track(s, name) ?? return out
+    let first = ticks_of(cues[0].from)
+    let end = ticks_of(cues[cues.len() - 1].to)
+    for c in t.clips {
+        if !is_caption(c) || old.contains(c.id) { continue }
+        let from = c.start.ticks
+        let to = c.end().ticks
+        let meets = if whole { from < end && to > first } else {
+            c.links.caption_of.is_none() && cues.any({ cue => from < ticks_of(cue.to) && to > ticks_of(cue.from) })
+        }
+        if meets { out.push(c.id.clone()) }
+    }
+    out
+}
+
 /// The captions that new ones take the place of. A locked one stays, and so does one a person changed.
 priv fn replaced(ask: std.json.DocNode, s: project.Scene, old: Vec<str>) -> Vec<str> fails { Stop } {
     let free = (field_flag(ask, "over")? ?? false) || (field_flag(ask, "person")? ?? false)
@@ -167,8 +254,9 @@ priv fn caption_params(frame: project.Size, asked: Asked) -> project.Params {
 }
 
 /// The edits that put the captions on the track `name`, and those of a second lane on "NAME 2". A track that is not
-/// there is made, on top of all. `gone` are clips that will not be there any more.
-priv fn place_cues(p: project.Project, s: project.Scene, name: str, cues: Vec<Cue>, asked: Asked, gone: Vec<str>) -> Vec<project.Edit> fails { Stop } {
+/// there is made, on top of all. `gone` are clips that will not be there any more, and `anew` is what the message says
+/// for `"replace"`, or nothing when it has no such field.
+priv fn place_cues(p: project.Project, s: project.Scene, name: str, cues: Vec<Cue>, asked: Asked, gone: Vec<str>, anew: Option<bool>) -> Vec<project.Edit> fails { Stop } {
     let edits: Vec<project.Edit> = []
     let frame = frame_of(p, s)
     let shared = caption_params(frame, asked)
@@ -183,7 +271,7 @@ priv fn place_cues(p: project.Project, s: project.Scene, name: str, cues: Vec<Cu
         if named_track(s, title) is .Some(t) {
             if t.kind != .Text { fail stop("The track \"${title}\" is for ${t.kind.name()}, not for texts. Send another \"track\", or leave it out.") }
             if t.locked { fail stop("The track \"${title}\" is locked, and only a person unlocks it. Send another \"track\".") }
-            need_room(t, title, cues, lane, gone)?
+            need_room(t, title, cues, lane, gone, anew)?
             track = t.id.clone()
         } else {
             track = free_track(s, "captions-")
@@ -210,9 +298,9 @@ priv fn free_track(s: project.Scene, prefix: str) -> str {
 }
 
 /// Refuses captions that would lie on a clip that is on the track already.
-priv fn need_room(t: project.Track, title: str, cues: Vec<Cue>, lane: u64, gone: Vec<str>) fails { Stop } {
-    let spans: Vec<(i64, i64)> = []
-    for c in t.clips { if !gone.contains(c.id) { spans.push((c.start.ticks, c.end().ticks)) } }
+priv fn need_room(t: project.Track, title: str, cues: Vec<Cue>, lane: u64, gone: Vec<str>, anew: Option<bool>) fails { Stop } {
+    let spans: Vec<(i64, i64, str)> = []
+    for c in t.clips { if !gone.contains(c.id) { spans.push((c.start.ticks, c.end().ticks, c.id.clone())) } }
     spans.sort_by({ a, b => a.0.cmp(b.0) })
     let k: u64 = 0
     for cue in cues {
@@ -220,7 +308,16 @@ priv fn need_room(t: project.Track, title: str, cues: Vec<Cue>, lane: u64, gone:
         let from = ticks_of(cue.from)
         while k < spans.len() && spans[k].1 <= from { k += 1 }
         if k < spans.len() && spans[k].0 < ticks_of(cue.to) {
-            fail stop("The track \"${title}\" has a clip at ${sec(tempo.Time { ticks: spans[k].0 })} s already. Send another \"track\", as {\"track\":\"${title} 2\"}, or \"replace\":true for new captions.")
+            let at = "at ${sec(tempo.Time { ticks: spans[k].0 })} s"
+            let other = "Send another \"track\", as {\"track\":\"${title} 2\"}"
+            let id = spans[k].2.clone()
+            for c in t.clips {
+                if c.id != id || anew.is_none() { continue }
+                if !is_caption(c) { fail stop("The track \"${title}\" has \"${id}\" ${at}, which is no caption, and \"replace\" only takes captions. ${other}.") }
+                if anew == .Some(true) { fail stop("The track \"${title}\" has the caption \"${id}\" ${at}, of another recording (\"${c.links.caption_of ?? ""}\"), and only those of this one are replaced. ${other}.") }
+                fail stop("The track \"${title}\" has a clip ${at} already. ${other}, or \"replace\":true for new captions.")
+            }
+            fail stop("The track \"${title}\" has a clip ${at} already. ${other}.")
         }
     }
 }

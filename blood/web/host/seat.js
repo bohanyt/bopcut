@@ -19,7 +19,9 @@
 // What the seat tells (`onTell`), by `kind`: "offline" once when it stops hearing the server and
 // "online" once when it hears it again; "trouble" and "fine" while the server can't write; "loaded"
 // when it took the server's text again; "refused" and what else the host tells of a step; "dropped"
-// for a kept step that can't be done any more; and the kind it stopped for.
+// for a kept step that can't be done any more; "files" when the files of the project's bin changed, or
+// may have while the server was not heard: ask for their list again; "versions" the same for the
+// earlier versions of the project; and the kind it stopped for.
 //
 // What is sure after a lost connection: a step has an id (writer and count), so sending it twice
 // does no harm. The seat listens again from the last step it has, hears what it missed, and learns
@@ -287,6 +289,8 @@ export class Seat {
 				if (this.#away) {
 					this.#away = false;
 					this.#tell({ kind: "online", why: BACK });
+					this.#tell({ kind: "files" });
+					this.#tell({ kind: "versions" });
 				}
 				this.trouble = head.trouble ?? null;
 				if (head.trouble) this.#tell({ kind: "trouble", why: head.trouble });
@@ -305,6 +309,10 @@ export class Seat {
 			case "fine":
 				this.trouble = null;
 				this.#tell({ kind: "fine", why: "The project is written again." });
+				break;
+			case "files":
+			case "versions":
+				this.#tell({ kind: head.e });
 				break;
 			case "build":
 				this.#stop("build", "The server runs another version of the editor.");

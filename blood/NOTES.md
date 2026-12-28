@@ -237,7 +237,7 @@ Frozen. A change that an older reader can't ignore raises `STEP_FORMAT`; a reade
  "back":[{"do":"setClip","scene":"s-main","id":"c-image","set":"name","to":"Photo"}]}
 ```
 
-`mode` is `strict` or `forced`. `undo` or `redo` holds the id of the step it takes back or makes again; a fresh step has neither. `back[n-1-i]` belongs to `edits[i]`.
+`mode` is `strict` or `forced`. `undo` or `redo` holds the id of the step it takes back or makes again; a fresh step has neither. `after`, when it is there, is the count of the writer's oldest step that waited for its answer when this one was made. `back[n-1-i]` belongs to `edits[i]`.
 
 | `do` | Keys |
 | --- | --- |
@@ -246,6 +246,7 @@ Frozen. A change that an older reader can't ignore raises `STEP_FORMAT`; a reade
 | `replaceScene` | `id`, `value`, `keys` |
 | `setSettings` | `value` |
 | `openScene` | `id` |
+| `setData` | `key`, `to`, `at`: what a package keeps in the project as a whole (`packageData` of the file). Without `to` it is taken away |
 | `insertClip` | `scene`, `track`, `value`, `hint`, `home`: `{value, layer, before}` |
 | `removeClip` | `scene`, `id`, `andTrack` |
 | `replaceClip` | `scene`, `id`, `value` |
@@ -392,7 +393,11 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `room.js` | `Room`: one open project (the module as the log, the folder, who listens). `Rooms`: the open projects by name |
 | `link.js` | `directLink`: a link for code in the server itself. The writer's side that a page loads too is in `web/host/`: `frames.js` (the events as bytes), `link.js` (`httpLink`), `seat.js` (`Seat`, which stays connected and sends steps on); `server/` has their names still |
 | `http.js` | `handler(rooms)` for a server that has its own way of taking requests, and `serve` for a tool or a check |
-| `media-http.js` | `mediaHandler(agents)`: the files of a project's bin for the pages, whole or in parts |
+| `media-http.js` | `mediaHandler(agents)`: the files of a project's bin for the pages, whole or in parts, and the files a page sends |
+| `versions.js`, `versions-http.js` | `Versions`: the earlier versions in a project's folder. `versionsHandler(agents)`: the same for the pages. When one is kept: `agents.js`; which stay: `review` |
+| `model-file.js` | `modelOf(path)`: the parts, animations and height of a .glb, without a 3D library |
+| `given-http.js` | `givenHandler(agents)`: what a message of a page's own seat needs from outside |
+| `folders-http.js` | `foldersHandler(agents)`: the folders the person opens, and what lies in them |
 
 ### The files of a project, for a page
 
@@ -401,16 +406,28 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `GET /media/PROJECT` | `{"ok":true,"files":[{"id","name","kind","duration","width","height","fps","audio","words","missing"}]}`: what is not known is left out; `audio` counts the audio tracks (0: silent), `words` the known words, `missing` says the file is not where it was. No paths |
 | `GET /media/PROJECT/ID` | the bytes: 200, or 206 with `Range: bytes=0-65535`, `bytes=65536-` or `bytes=-1024`; `ETag`, `Accept-Ranges`, `Content-Range`, `Content-Length` |
 | `HEAD /media/PROJECT/ID` | the same without the bytes: the length and the `ETag` |
+| `PUT /media/PROJECT?name=take%201.mp4` | the body is the file. It is written into the project's own folder as it comes and goes into the bin: `{"ok":true,"media","name","kind","duration","width","height"}`. `duration`, `width` and `height` beside `name` are used only where the server can't read the file itself |
+| `POST /media/PROJECT` | a message of `media`: `{"do":"add","path":PATH,"copy":true}`, `found`, `rename`, `remove`, `list`, `words`, `said` (`media/README.md`). `{"do":"still","media":ID,"second":6.5}` takes the picture a video shows at that second of the file into the bin and answers as `add`: for a freeze frame |
+| `GET /versions/PROJECT` | the earlier versions, the newest first: `{"ok":true,"versions":[{"id","at","kind","label","seconds","clips","draft":{"at","changes"}}]}`. `kind`: `draft` (before an agent's edits), `export`, `saved`, `restore` (before another came back) |
+| `GET /versions/PROJECT/ID` | the text of one, for `review.restore` and `review.compare`: a page sends it after the first line of the message at its own seat, so that undo takes it back |
+| `POST /versions/PROJECT` | `{"kind":"saved","label":"Before the music"}` keeps the project as the server has it now (wait for `seat.settled()` first): `{"ok":true,"version","made"}`. `made` is false when the newest one is the same. Also `export`, after an export, and `restore`, before the page brings one back |
+| `POST /given/PROJECT` | `{"do":"text.caption","clip":"take"}`: what the message needs from outside, filled in as for an agent: `{"ok":true,"fields","after"}`. The page sends `fields` with the message at its own seat, and `after`, when it is there, as what follows the first line. The step is the person's then, for their undo. 422 with the reason when something is missing, as the words of a file. `{"do":NAME,"got":{"library","kept"}}` stores what the answer gave back to be kept |
+| `GET /folders` | `{"ok":true,"folders":[{"path","name"}]}` |
+| `GET /folders?in=PATH` | what lies in an opened folder or below it: `{"ok":true,"path","entries":[{"name","path","kind","bytes"}],"more"}`, folders first. `kind` is `folder`, `video`, `audio`, `image` or `model` (.glb); other files are left out |
+| `POST /folders` | `{"choose":true}` shows this computer's own window to choose a folder, since a browser never tells a page a path; the answer comes when the person chose, with `opened` (`null`: they closed the window). `{"open":PATH}`, `{"close":PATH}` |
 
-A reader of parts sends the `ETag` of its first answer as `If-Match` with each part: when the file changed in between it gets 412 and no bytes, and begins again. `If-Range` gives the whole file then (200), and `If-None-Match` answers 304 when nothing changed. A part past the end is 416, with the length in `Content-Range: bytes */N`. Several parts in one request get the whole file. Refusals are `{"ok":false,"kind","why"}`, with `kind` `gone` (no such file in the bin), `missing`, `closed` (outside the opened folders), `changed` or `call`.
+When the bin changes, by a page or an agent, all who listen to the project get `{"e":"files"}` on the stream of the steps. A seat tells it as `{"kind":"files"}`, and once more after a lost connection. The page then asks for the list again. `{"e":"versions"}` says the same of the earlier versions.
 
-The path is the bin's, never the caller's, and it is followed to where it really is and compared with the opened folders at every request. Only this server's own pages on this computer are answered.
+A reader of parts sends the `ETag` of its first answer as `If-Match` with each part: when the file changed in between it gets 412 and no bytes, and begins again. `If-Range` gives the whole file then (200), and `If-None-Match` answers 304 when nothing changed. A part past the end is 416, with the length in `Content-Range: bytes */N`. Several parts in one request get the whole file. Refusals are `{"ok":false,"kind","why"}`, with `kind` `gone` (no such file in the bin), `missing`, `closed` (outside the opened folders), `changed`, `call`, `full` (the disk), `trouble`, `again` (a window to choose a folder is open) or `none` (this computer has no such window).
+
+The path is the bin's, never the caller's, and it is followed to where it really is and compared with the opened folders at every request. Only this server's own pages on this computer are answered. Opening a folder also needs the `Origin` a browser puts on a request: it lets everything in that folder be brought in, so no agent's call leads there.
 
 ### A project's folder
 
 ```
 project.json   the project's file: its whole text, put in place in one go by a rename
 steps.log      what the log took since that text was written, added at the end
+versions/      the earlier versions: list.json, and a text for each
 owner.json     says that this folder is written by this server, and where the project came from
 ```
 
@@ -428,6 +445,7 @@ owner.json     says that this folder is written by this server, and where the pr
 - **A step:** the module takes it in memory, its record is added to the log and waited for (`fdatasync`), then the answer and the step go out. Steps that come fast are written together.
 - **A save:** `project.json.new` and `steps.log.new` (a start record for the new text) are written and waited for, then the first is renamed into place, then the second. From the first rename on the new text counts.
 - **After a stop at any place** the folder has a text and a log that names it: the old pair, or the new text with `steps.log.new`, which `open` puts in place. A record at the end that is not whole was never answered and is cut off.
+- **A text that is no JSON**, as half a file after a power cut, is kept beside it as `project.damaged-….json`, and the project goes on from the latest version that opens, under a new `line`. The pages are told (`recovered`). A file of a newer format, or one with a wrong value in it, is refused with its reason and never replaced.
 - **A text no log names** was written by another program. It is taken as it is under a new `line`, the old log is kept beside it as `steps.aside-….log`, and the writers are told and load the text.
 - The text is stored `saveAfter` milliseconds after the last step (1.5 s), at the latest after `saveEvery` steps (512), when a project closes, and when `flush` or `POST …/save` asks.
 
@@ -524,7 +542,7 @@ Wanted from `core`, `web/host` and `server` (used as they are, with these ways a
 
 ### The main track in the log
 
-With `keep_apart`, and where gaps on Main close by themselves (`ripplesMain`), the log also refuses a step that leaves the main track worse than it was: starting later than before (`MainLate`), or with a gap that was not there (`MainGap`). Where gaps stay open neither is refused: the rest stays when the first clip goes, and the export asks about the empty start. A locked main track is passed over: nothing ripples on it, so nobody could keep the rule there. A clip that stays where it is (locked, a caption, part of a transition) may have a gap before it. The rule holds for every step, not only for two at the same moment: a writer's later step can be built on an earlier one that the log refuses. Ripple edits of three writers in any order of arrival, 60 rounds: Main starts at 0 and has no gap and no overlap on every side. A writer that deletes on Main sends the delete and the moves that close the gap as one step.
+With `keep_apart`, and where gaps on Main close by themselves (`ripplesMain`), the log also refuses a step that was made without knowing what the log did meanwhile, when it leaves the main track worse than it was: starting later than before (`MainLate`), or with more empty time between its clips (`MainGap`). Without knowing: another writer's step was taken since the step's `base`, or the log refused a step it is built on. For that a step names the oldest step of its writer that waited when it was made, as `"after":SEQ`; it is left out when none waited. A writer that nobody came between may leave a gap, as with `"ripple":false`. Where gaps stay open neither is refused: the rest stays when the first clip goes, and the export asks about the empty start. A locked main track is passed over: nothing ripples on it, so nobody could keep the rule there. A clip that stays where it is (locked, a caption, part of a transition) may have a gap before it. Ripple edits of three writers in any order of arrival, 60 rounds: Main starts at 0 and has no gap and no overlap on every side. A writer that deletes on Main sends the delete and the moves that close the gap as one step.
 
 ## Contracts and feature packages: `contracts/`, `feature/`, `example/`
 

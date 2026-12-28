@@ -176,6 +176,7 @@ priv fn source_of(work: Work, stage: Stage, c: project.Clip, time: tempo.Time, a
 
 /// The size a source has by itself, in any unit.
 priv fn natural_size(work: Work, c: project.Clip, canvas: project.Size) -> Option<project.Size> {
+    if drawn_box(work, c) is .Some(box) { return .Some(project.Size { width: box.shape, height: 1.0 }) }
     match c.content {
         .Video(media) | .Image(media) => work.media.by_id.get_view(media)?.size,
         .Sticker { width: .Some(width), height: .Some(height), .. } => .Some(project.Size { width, height }),
@@ -183,6 +184,12 @@ priv fn natural_size(work: Work, c: project.Clip, canvas: project.Size) -> Optio
         .Compound { scene, .. } => .Some(work.p.scene(scene)?.canvas ?? canvas),
         _ => .None,
     }
+}
+
+/// The box of an image. A 3D model has none: it makes its own picture.
+priv fn drawn_box(work: Work, c: project.Clip) -> Option<ImageBox> {
+    if c.content is .Image(media) && work.media.by_id.get_view(media) is .Some(facts) && facts.is_model { return .None }
+    box_of(c)
 }
 
 /// A frame that has it is another one each time.
@@ -215,14 +222,21 @@ priv fn kind_settings(work: Work, c: project.Clip, local: f64) -> project.Params
             }
             settled(.Model, "", own, c.animations, "", local)
         }
-        _ => settled(.Model, "none", own, c.animations, "", local),
+        _ => {
+            let out = settled(.Model, "none", own, c.animations, "", local)
+            if drawn_box(work, c) is .Some(box) {
+                out.set("box.shape", .Number(box.shape))
+                out.set("box.fit", .Text(if box.covers { "cover" } else { "contain" }))
+            }
+            out
+        }
     }
 }
 
 /// Whether a setting is in the look of a layer, or is of its sound.
 priv fn is_said(key: str) -> bool {
     match key {
-        "opacity" | "blendMode" | "motionBlur" | "volume" | "fadeIn" | "fadeOut" | "muted" | "pitch" | "audioEffect" | "audioEffectAmount" => true,
+        "opacity" | "blendMode" | "motionBlur" | "volume" | "fadeIn" | "fadeOut" | "muted" | "pitch" | "audioEffect" | "audioEffectAmount" | "box.shape" | "box.fit" => true,
         "transform.faceCamera" | "transform.castShadow" | "transform.receiveShadow" => false,
         _ => key.starts_with("transform.") || key.starts_with("shake.") || key.starts_with("animation.") || key.starts_with("transition."),
     }

@@ -63,7 +63,7 @@ test "an angle that a person chose stays, unless the agent says over" {
     let c = recordings()
     let id = cameras_of(mut c)
     c.project.scenes[0].tracks.main.clips[0].agent_id = .Some("talk")
-    assert send(mut c, "angle", "{\"clip\":\"${id}\",\"angle\":2,\"by\":\"person\"}").starts_with("ok ")
+    assert send(mut c, "angle", "{\"clip\":\"${id}\",\"angle\":2,\"person\":true}").starts_with("ok ")
     let refused = "A person set angle on the clip \"${id}\". Send the same with \"over\":true to change it anyway."
     assert send(mut c, "angle", "{\"clip\":\"${id}\",\"angle\":1}") == refused
     assert send(mut c, "angles", "{\"clip\":\"${id}\",\"cuts\":[[0,1]]}") == refused

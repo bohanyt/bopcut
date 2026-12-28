@@ -106,3 +106,12 @@ test "a person who comes back learns what drafts changed, and which version to c
     for i in 0..12u64 { many.push("{\"id\":\"v${i}\",\"at\":\"${stamp(5, i)}\",\"kind\":\"draft\",\"draft\":{\"at\":\"${stamp(5, i)}\",\"changes\":1}}") }
     assert send(mut c, "since", "{\"since\":\"${stamp(4, 1)}\",\"versions\":[${std.text.join(many, ",")}]}").contains(r#""version":"v0","more":true"#)
 }
+
+test "an earlier version without the open scene opens the main one, and undo opens the other again" {
+    let c = studio()
+    let text = project.save(c.project)
+    assert act(mut c, [.InsertScene { scene: Box.new(project.Scene { id: "since", tracks: project.Tracks { main: project.Track { id: "z", kind: .Video } } }), before: .None }, .OpenScene { id: "since" }])
+    let before = project.save(c.project)
+    assert send_with(mut c, "restore", r#"{"person":true}"#, text) == r#"ok {"scenes":["since"]}"# && c.project.current_scene == "s"
+    assert undo(mut c) && project.save(c.project) == before && c.project.current_scene == "since"
+}

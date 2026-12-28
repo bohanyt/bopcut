@@ -48,13 +48,11 @@ priv fn body_of(ask: std.json.DocNode, p: project.Project, canvas: project.Size,
     let .Some(size) = drawn else { return .None }
     let whole = size
     let shows = around(size)
-    let shape = c.params.number("box.shape") ?? 0.0
-    if c.content is .Image(_) && shape > 0.0 {
-        size = picture.fitted(project.Size { width: shape, height: 1.0 }, canvas) ?? size
-        let covers = c.params.text("box.fit") == .Some("cover")
+    if picture.box_of(c) is .Some(box) {
+        size = picture.fitted(project.Size { width: box.shape, height: 1.0 }, canvas) ?? size
         let by_width = size.width / whole.width
         let by_height = size.height / whole.height
-        let times = if covers { std.f64.max(by_width, by_height) } else { std.f64.min(by_width, by_height) }
+        let times = if box.covers { std.f64.max(by_width, by_height) } else { std.f64.min(by_width, by_height) }
         whole = project.Size { width: whole.width * times, height: whole.height * times }
         shows = overlap(around(size), around(whole))
     }

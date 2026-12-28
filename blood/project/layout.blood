@@ -112,6 +112,7 @@ priv fn forget_field(mut layout: Layout, name: u32) {
 /// Writes a record as it was opened, with the values it has now; fields that are new come last.
 /// There are at most 64 names. `field` writes the value of one of them, or nothing when it isn't set.
 priv fn write_fields(mut w: Writer, layout: Layout, names: [str], field: (mut Writer, str) -> ()) {
+    if w.bare { write_bare(mut w, layout, names, field); return }
     w.out.push_byte('{')
     let seen: u64 = 0
     for slot in layout.order {
@@ -171,6 +172,48 @@ priv fn write_fields(mut w: Writer, layout: Layout, names: [str], field: (mut Wr
         }
         let _ = open_field(mut w, names[i])
         w.out.push_bytes(value)
+    }
+    w.out.push_byte('}')
+}
+
+/// Writes a record to compare it with another: its fields in the order of `names`, and not as a file had them.
+/// The log holds a clip as the writer who made it sent it; a page that opened the project later holds it as the
+/// file has it. The clip is the same, and so has to be this text.
+priv fn write_bare(mut w: Writer, layout: Layout, names: [str], field: (mut Writer, str) -> ()) {
+    w.out.push_byte('{')
+    for i in 0..names.len() {
+        let name = i.to_u32()
+        let odd: Option<u64> = .None
+        let others: u64 = 0
+        for x in layout.extras {
+            if x.name == .Some(name) { odd = .Some(others) }
+            others += 1
+        }
+        let plain = layout.order.contains(name)
+        let at = w.out.len()
+        let start = open_field(mut w, names[i])
+        w.listed = if odd is .Some(k) { !layout.extras[k].usual.is_empty() } else { plain }
+        w.fresh = !plain && odd.is_none() && !layout.opened
+        field(mut w, names[i])
+        if odd is .Some(k) {
+            let written: [u8] = layout.extras[k].usual
+            if w.out.view_range(start, w.out.len()) == written {
+                w.out.truncate(start)
+                w.out.push_str(layout.extras[k].json)
+            }
+        } else if !plain && is_fill(layout, name, w.out.view_range(start, w.out.len())) {
+            w.out.truncate(start)
+        }
+        close_field(mut w, at, start)
+    }
+    let unknown: Vec<(str, str)> = []
+    for x in layout.extras { if x.name.is_none() { unknown.push((x.key.clone(), x.json.clone())) } }
+    unknown.sort_by({ a, b => std.text.cmp(a.0, b.0) })
+    for x in unknown {
+        let at = w.out.len()
+        let start = open_field(mut w, x.0)
+        w.out.push_str(x.1)
+        close_field(mut w, at, start)
     }
     w.out.push_byte('}')
 }

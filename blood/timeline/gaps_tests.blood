@@ -38,6 +38,12 @@ test "a span is cut out of all tracks" {
     assert (try taken_out(s, sec(2.01), sec(2.05))) is .Err(.TooShort)
 }
 
+test "a cut leaves no piece shorter than a frame" {
+    let s = scene_of("main m: a 0-3.99, b 3.99-6, c 6-8")
+    let out = after(s, cut_range(s, closing(.Main), mut fresh(), sec(4.0), sec(5.0))?)?
+    assert look(out) == "main m: a 0-3.99, b 3.99-4.99 +1.01, c 4.99-6.99"
+}
+
 test "a caption keeps the words outside the cut" {
     let s = spoken()
     let out = after(s, taken_out(s, sec(2.0), sec(3.0))?)?
@@ -144,4 +150,12 @@ test "closing the gaps of a track leaves what belongs to a clip elsewhere" {
     assert look(out) == "text t: one 0-2, two 5-7, plain 7-8\ngraphic g: star 0-1, dip 4.5-5.5, last 5.5-6.5\nmain m: a 0-2, b 5-7\naudio x: song 0-4, sb 5-7, beep 7-8"
     // The other way round they come along, but sound only as far as nothing is in its way.
     assert look(after(s, close_gaps(s, steady(), mut fresh(), gaps(s, .Some("m")))?)?) == "text t: one 0-2, two 2-4, plain 8-9\ngraphic g: star 0-1, dip 1.5-2.5, last 8-9\nmain m: a 0-2, b 2-4\naudio x: song 0-4, sb 5-7, beep 9-10"
+}
+
+test "a cut leaves the tracks alone that are named" {
+    let s = scene_of("text t: c 5-6\nmain m: a 0-4, b 4-8\naudio x: s 0-8\naudio y: q 0-8")
+    s.tracks.overlay[0].clips[0].links.caption_of = .Some("b")
+    let out = after(s, cut_beside(s, steady(), mut fresh(), sec(1.0), sec(3.0), ["x"])?)?
+    assert look(out) == "text t: c 3-4\nmain m: a 0-1, n1 1-2 +3, b 2-6\naudio x: s 0-8\naudio y: q 0-1, n2 1-6 +3"
+    assert (try cut_beside(s, steady(), mut fresh(), sec(1.0), sec(3.0), ["z"])) is .Err(.NoTrack)
 }

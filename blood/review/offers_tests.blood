@@ -130,3 +130,28 @@ test "no message stops the module, whatever is in it" {
     assert count == names.len() * lines.len() * 3
     assert undone(mut c).len() > 0 && !text.is_empty()
 }
+
+test "on a main track that closes its gaps a pick goes in where the placeholder was, and nothing names that any more" {
+    let c = studio()
+    let set = c.project.settings.clone()
+    set.ripples_main = true
+    assert act(mut c, [.SetSettings { settings: Box.new(move set) }, project.Edit.set_clip("s", "hook", .CaptionOf(.Some("a")))])
+    let before = project.save(c.project)
+    assert send(mut c, "offer", r#"{"goal":"g","start":0,"replaces":"a","items":[{"media":"m1","title":"One","from":5,"to":6},{"media":"m2","title":"Two","from":1,"to":1.5}]}"#).starts_with("ok")
+    assert send(mut c, "pick", r#"{"goal":"g","item":"1"}"#).starts_with("ok")
+    assert clips(c.project).contains("candidate-g video m1 0-1 from 5") && clips(c.project).contains("b video rec 1-5 from 20") && c.project.scenes[0].tracks.main.clips.len() == 2
+    let loose = if c.project.scenes[0].clip("hook") is .Some(x) { x.links.caption_of.is_none() } else { true }
+    assert loose && told(send(mut c, "offers", "{}")).contains("picked 1 as candidate-g")
+    // A shorter one after it leaves no gap either.
+    assert send(mut c, "pick", r#"{"goal":"g","item":"2"}"#).starts_with("ok")
+    assert clips(c.project).contains("candidate-g video m2 0-0.5 from 1") && clips(c.project).contains("b video rec 0.5-4.5 from 20")
+    assert undone(mut c).len() < before.len() + 1
+    // One for another time than that of the placeholder goes above, and the track closes.
+    let d = studio()
+    let closes = d.project.settings.clone()
+    closes.ripples_main = true
+    assert act(mut d, [.SetSettings { settings: Box.new(move closes) }])
+    assert send(mut d, "offer", r#"{"goal":"g","start":1,"duration":2,"replaces":"a","items":[{"media":"m1","title":"One"}]}"#).starts_with("ok")
+    assert send(mut d, "pick", r#"{"goal":"g","item":"1"}"#).starts_with("ok")
+    assert clips(d.project).contains("candidate-g video m1 1-3 from 0") && clips(d.project).contains("b video rec 0-4 from 20")
+}

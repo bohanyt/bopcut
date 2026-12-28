@@ -14,7 +14,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 | `place.reset` | Only the clips: they go back to the middle, at their usual size and upright, without the keys that moved them |
 | `place.align` | `to` (`left`, `right`, `top`, `bottom`, `center`, `center-x`, `center-y`, or two of them), `within` (`frame`, `safe`, `clips`), `margin`, `safe` |
 | `place.spread` | `way` (`across`, `down`), `gap` |
-| `place.fit`, `place.fill` | `point` for `fill`. Its answer has the fields of an `animation.zoom` to that point |
+| `place.fit`, `place.fill` | For `fill`: `point`, and `part` (`top`, `bottom`, `left`, `right`, `whole`) for a half of the frame, cut off there. A clip over a half stays so without `part`. Its answer has the fields of an `animation.zoom` to that point |
 | `place.mirror` | `way` (`across`, `down`) |
 | `place.crop` | `left`, `top`, `right`, `bottom` as shares; for an image `shape` (width by height) and `fit` (`cover`, `contain`); `off` |
 | `place.order` | `to` (`front`, `back`, `forward`, `backward`), or `above`, `below` with a clip |
@@ -100,5 +100,4 @@ In `timeline`: keyframes at the playhead, loops, sizes that never go through not
 Not here:
 
 - Measuring a point, reversing and steadying a file, and looking at files side by side (#2284): they read pictures, which no package can.
-- `picture` doesn't draw `box.shape` and `box.fit` yet. The geometry here counts them.
 - The handles of masks, and sizes of a text by its font: those are of the packages for looks and text.

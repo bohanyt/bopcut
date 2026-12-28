@@ -2,7 +2,7 @@
 
 Several cuts of the same media in one project, covers, compound clips and multicam, as messages. The rules of compound clips and multicam are in `timeline`.
 
-Every message is one step. Times are seconds. `"scene"` names a cut by its id or its name; without it the open one is meant. A person's interface sends `"by":"person"`: without it a message comes from an AI, which leaves alone what a person set unless it says `"over":true`. Without a clock of its own, a new cut gets its date from `"now"`.
+Every message is one step. Times are seconds. `"scene"` names a cut by its id or its name; without it the open one is meant. A person's interface sends `"person":true`: without it a message comes from an AI, which leaves alone what a person set unless it says `"over":true`. Without a clock of its own, a new cut gets its date from `"now"`.
 
 A field of the wrong kind is refused by its name. A number or a switch in quotes counts, and `null` is as if it were not there. `guides.txt` is what an agent reads: one line to copy for each job. `compound`, `uncompound`, `multicam` and `angle` are operations of `agent` too, with their guides there. `wants.txt` says what the server fills in: the date, and the pixels of the files.
 
@@ -11,12 +11,12 @@ A field of the wrong kind is refused by its name. A number or a switch in quotes
 | `scenes.kinds` | | What can be made, and the sizes with a name |
 | `scenes.read` | | Every cut and compound clip, a line each |
 | `scenes.open` | `scene` | The scene that messages without `scene` are about, and that an interface shows |
-| `scenes.new` | `name`, `from`, `size` or `width` and `height`, `empty` | Another cut: a copy of one, or empty |
+| `scenes.new` | `name`, `from`, `size` or `width` and `height`, `empty`, `open` | Another cut: a copy of one, or empty. A person is in it then. For an agent the open cut stays open, `"open"` in the answer says which, and `"open":true` opens the new one |
 | `scenes.size` | `scene`; `size` or `width` and `height` | The frame: `9:16` (`tall`), `16:9` (`wide`), `1:1` (`square`), `4:5` (`post`), or pixels |
 | `scenes.rename` | `scene`, `name` | Names a cut, or a compound clip and all that show it |
 | `scenes.delete` | `scene` | Takes a cut away, with the insides nothing else shows |
 | `scenes.fill` | `sizes` (width and height by file, `{"rec":[1920,1080]}`); `clip`, `on` | Pictures of the main track, or every camera of a multicam clip, cover the frame; `"on":false` shows them whole |
-| `scenes.cover` | `at`; `lines`, `frame`, `name`, `clip`, `picture`, `subject` | A cover as a cut of its own |
+| `scenes.cover` | `at`; `lines`, `frame`, `name`, `clip`, `picture`, `subject`, `open` | A cover as a cut of its own, opened as `scenes.new` does |
 | `scenes.cover_source` | `at`; `clip` | Which file a cover at this time takes its picture from, and where in it |
 | `scenes.subject` | `scene`, `subject` | Puts the person in a cover that is there already |
 | `scenes.compound` | `clips`; `name` | Several clips as one |
@@ -37,20 +37,27 @@ A field of the wrong kind is refused by its name. A number or a switch in quotes
 
 Saving a frame and cutting a person out of it is JavaScript. For a video `scenes.cover` answers `{"needs":["picture"],"media":"rec","time":13,…}` and changes nothing. Send the same with `"picture":{"media":"m1","width":1920,"height":1080}`, and with a cutout `"subject":{"media":"m2","width":1920,"height":1080,"box":[0.3,0.1,0.6,1]}`: `box` is where the person is in it, as shares from the left and the top. A picture on the timeline is used as it is.
 
+## The tab of the cuts
+
+`scenes.panel`, `scenes.press` and `scenes.typed` are for the page (`contracts/features.md`, "A panel"), not for agents. In the bin: the cuts, with the open one marked; a copy, an empty one, the name; the size of the video; the cover at the playhead. Every press is the step of a message above, as a person's.
+
+A cover of a video needs its frame as a picture. The press answers what `scenes.cover` answers, `{"needs":["picture"],"media":"rec","time":13,…}`, and with it `"send"`: the message to send when the picture is there. It lacks only `"picture"`.
+
 ## Copies
 
 A copied cut keeps the ids of its clips and tracks, which count in their own scene: so links, templates and the names an agent gave stay right. The old editor gave them new ones. Keyframes get new ids, and settings that shared one go on sharing it. Compound and multicam clips get insides of their own, each once.
 
 ## Own values
 
-The look of a cover is this package's own. A person should judge it by eye; all of it is in `cover.blood`.
+The letters and where they stand in 1920x1080 and 1080x1920 are as the first editor saves them. The rest is this package's own, and a person should judge it by eye. All of it is in `cover.blood`.
 
 | What | Value |
 |---|---|
-| Letters | 0.16 of the shorter side, bold, lines 1.065 letters apart |
-| Colours | first line white, second #ffd60a, black outline of 0.06 letters |
+| Letters | Anton in capitals, 0.16 of the shorter side; fitted to 0.46 of a wide frame, 0.88 of others |
+| Colours | first line white, second #ffd60a, black line of 0.12 along the letters, soft shadow below |
 | Wide frame | from 1.7 times as wide as high: text to the left, else in the middle |
-| Text in a tall frame | starts at 1/8 of the height, in others at 0.05 |
+| Text in a wide frame | the first line 0.12 of the height above the middle, the second 0.07 below it |
+| Text in other frames | starts at 0.14 of the height in a tall one, else at 0.05; lines 1.15 letters apart |
 | Room for the person | wide: 0.52 of the width and 0.92 of the height; else 0.92 of the width, below the text |
 | Outline of the person | white, 24 pixels where the shorter side is 1080 |
 | Picture behind a person | blur 25, brightness -25, 1.08 times as large |
@@ -85,6 +92,7 @@ The look of a cover is this package's own. A person should judge it by eye; all 
 | A camera from a time on; where it stops, the one before comes back and it is said | "another camera shows from a time on…" |
 | The list of cuts can be read and sent again | "who shows when is one list…" |
 | A person's choice of camera stays | "an angle that a person chose stays…" |
+| The tab of the cuts: what it shows, and each press | `panel_tests` |
 | Names, order and sound of the cameras | "a camera gets a name, a place and a sound" |
 
 ## Not here

@@ -34,10 +34,45 @@ jobs:
             t blood check timeline; t blood lint timeline; t blood check editor
             for f in person fine freeze multicam follow compound pose ramp stretch copy pace trim gaps place snap tracks kit; do echo "== $f"; t blood test timeline/${f}_tests.blood --engine vm --shrink-probes 0; done
             for n in $(seq 200 20 600); do t blood test timeline/pose_tests.blood --engine vm -k "whatever it" --shrink-probes 0 --seeds $n:20; done
-            cp timeline/finish.blood finish.keep; sed -i '9{/check_room(s, w)?/d}' timeline/finish.blood; cmp -s timeline/finish.blood finish.keep && echo "BREAK DID NOTHING"
-            blood test timeline/random_tests.blood --engine vm --shrink-probes 0 --seeds 1000:4 > out.txt 2>&1 && echo "BREAK NOT NOTICED" || echo "break noticed"; tail -3 out.txt
-            cp finish.keep timeline/finish.blood
+            # The runs have to notice when a rule is broken.
+            if ! sh check/break.sh; then fails=$((fails+1))
+            elif blood test timeline/random_tests.blood --engine vm --shrink-probes 0 --seeds 1000:4 > out.txt 2>&1; then fails=$((fails+1)); echo "BREAK NOT NOTICED"
+            elif grep -q " failed=[1-9]" out.txt; then echo "break noticed"; tail -3 out.txt
+            else fails=$((fails+1)); echo "THE BREAK DOES NOT COMPILE"; tail -40 out.txt; fi
           else
             for n in $(seq $((996 + PART * 4)) 12 1400); do t blood test timeline/random_tests.blood --engine vm --shrink-probes 0 --seeds $n:4; done
           fi
           echo "$fails failed"; [ $fails = 0 ]
+  # Random messages of all packages that the module knows, on one project with every kind of clip.
+  messages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
+      - name: Build the module
+        run: |
+          echo "BLOOD_DB=$RUNNER_TEMP/blood-db" >> "$GITHUB_ENV"
+          echo "CORE_WASM=$RUNNER_TEMP/core.wasm" >> "$GITHUB_ENV"
+          export BLOOD_DB="$RUNNER_TEMP/blood-db" CORE_WASM="$RUNNER_TEMP/core.wasm"
+          blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o "$CORE_WASM"
+      - name: Send the messages
+        run: node check/random/run.mjs 1 100000 4
+      # How long each message takes on 3,000 clips. The numbers are in the README of core.
+      - name: Time the messages
+        if: success() || failure()
+        run: |
+          node check/speed/run.mjs "$RUNNER_TEMP/speed.json" "$RUNNER_TEMP/calls"
+          blood build core.wasm.root --cdylib --release -o "$RUNNER_TEMP/libcore.so" || blood build core.wasm.root --cdylib -o "$RUNNER_TEMP/libcore.so"
+          clang -O2 -o "$RUNNER_TEMP/replay" check/speed/replay.c -ldl
+          "$RUNNER_TEMP/replay" "$RUNNER_TEMP/libcore.so" "$RUNNER_TEMP/calls" > "$RUNNER_TEMP/native.txt"
+          node check/speed/table.mjs "$RUNNER_TEMP/speed.json" "$RUNNER_TEMP/native.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Notice a broken rule
+        if: always()
+        run: |
+          sh check/break.sh
+          blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o "$CORE_WASM"
+          if node check/random/run.mjs 1 100000 0.5 > out.txt; then echo "BREAK NOT NOTICED"; exit 1; fi
+          grep -m 5 -E "FAILED seed .*(lie on each other|does not take the step)" out.txt || { echo "BREAK NOT NOTICED"; tail -20 out.txt; exit 1; }

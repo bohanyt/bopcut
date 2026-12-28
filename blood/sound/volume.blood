@@ -121,24 +121,7 @@ priv fn apart(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let ids = timeline.Ids.new("sound")
     let how = how_of(ask, p)?
     let edits = timeline.take_out_sound(s, how, mut ids, videos) catch { why => fail said(why, s) }
-    let more: Vec<project.Edit> = []
-    let keys = effect_keys()
-    keys.push("pitch")
-    keys.push(BEATS.clone())
-    keys.push(project.AUDIO_TRACK.clone())
-    let new: Vec<str> = []
-    for e in edits {
-        let .In { edit: .InsertClip { clip, .. }, .. } = e else { continue }
-        let c = clip.view()
-        new.push(c.id.clone())
-        for id in videos {
-            let video = s.clip(id) ?? continue
-            if video.media() != c.media() || video.start != c.start || video.trim_start != c.trim_start { continue }
-            for x in video.params.entries_view() { if keys.contains(x.key) { more.push(project.Edit.set_param(s.id, c.id, x.key, .Some(x.value.clone()))) } }
-            break
-        }
-    }
-    edits.append_move(more)
+    let new = timeline.new_clips(edits)
     let v = feature.Values.new()
     v.json("sounds", list_json(new))
     answer(ask, p, "Take out sound", move edits, v)?

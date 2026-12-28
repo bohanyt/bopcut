@@ -1,0 +1,190 @@
+// Random messages of all feature packages on one made-up project, by a person and two agents, each with a copy
+// of their own and the log between them:
+//   CORE_WASM=core.wasm node check/random/run.mjs [FIRST] [COUNT] [MINUTES]
+//   CORE_WASM=core.wasm node check/random/run.mjs SEED          one seed again, with all that was sent
+// After each message nothing is broken (whole.mjs), a refusal changed nothing, and all copies are the same. At
+// the end the steps go back one by one, each by whom made it, and every project before is there again.
+import { readFileSync } from "node:fs";
+import { makeHost } from "../../web/host/tests/setup.mjs";
+import { busy } from "./project.mjs";
+import { wrongIn } from "./whole.mjs";
+import { anyMessage, better, filled, keep, messages, seeded, startState, textOf } from "./writer.mjs";
+
+const [first = 1, count = 1, minutes = 4] = process.argv.slice(2).map(Number);
+const one = process.argv.length === 3;
+const STEPS = 24;
+const WRITERS = ["person", "agent-1", "agent-2"];
+
+class Broken extends Error {}
+const need = (is, why) => {
+	if (!is) throw new Broken(typeof why === "function" ? why() : why);
+};
+
+// One round
+
+const count_ = new Map();
+const counted = (name) => {
+	if (!count_.has(name)) count_.set(name, { sent: 0, said: 0, done: 0, why: "" });
+	return count_.get(name);
+};
+
+/** Sends the messages that `next` gives, and takes all back. `next` gets the project and answers null at the end. */
+function round(text, next, told) {
+	const hosts = [];
+	const open = (options, from) => {
+		const host = makeHost();
+		hosts.push(host);
+		const opened = host.open(from, options);
+		need(opened.ok, () => `the project does not open: ${opened.why}`);
+		return host;
+	};
+	try {
+		const log = open({ as: "log" }, text);
+		let now = textOf(log);
+		const writers = new Map(WRITERS.map((writer) => [writer, open({ as: "writer", writer }, now)]));
+		const state = startState();
+		const steps = [];
+		const pass = (writer, answer) => {
+			for (const step of answer.send ?? []) {
+				const got = log.propose(step);
+				need(got.ok && got.answer === "accepted", () => `the log does not take the step: ${got.why ?? got.answer}`);
+				for (const [name, host] of writers) {
+					const has = host.receive(got.number, got.step);
+					need(has.ok && !has.told, () => `the copy of ${name} does not take the step: ${has.why ?? JSON.stringify(has.told)}`);
+				}
+			}
+		};
+		const same = (why) => {
+			const text = textOf(log);
+			for (const [name, host] of writers) need(textOf(host) === text, `${why}: the copy of ${name} is another one than that of the log`);
+			return text;
+		};
+		for (let message = next(JSON.parse(now)); message; message = next(JSON.parse(now))) {
+			const host = writers.get(message.writer);
+			const { ok, ...answer } = host.message(message.name, filled(message.name, message.fields, JSON.parse(now), state), message.body === "earlier" ? text : message.body);
+			told?.(message, { ok, ...answer }, JSON.parse(now));
+			need(answer.kind !== "trap" && answer.kind !== "broken" && answer.kind !== "lost", () => `trap: ${answer.why ?? answer.kind}`);
+			need(answer.kind !== "call", () => `a README names this message, and there is none: ${answer.why}`);
+			const c = counted(message.name);
+			c.sent += 1;
+			if (!ok) c.why = answer.why;
+			if (!ok) need(typeof answer.why === "string" && answer.why.length > 5, "a refusal without a reason");
+			need(ok || !answer.send?.length, "a refusal sends a step");
+			keep(state, message.name, answer.got);
+			if (!answer.send?.length) {
+				need(textOf(host) === now, ok ? "an answer without a step changed the project" : `a refusal changed the project (${answer.why})`);
+				if (ok) c.said += 1;
+				continue;
+			}
+			pass(message.writer, answer);
+			c.done += 1;
+			const after = same("after the step");
+			const before = new Set(wrongIn(JSON.parse(now)));
+			const wrong = wrongIn(JSON.parse(after)).filter((line) => !before.has(line));
+			need(!wrong.length, () => wrong.slice(0, 3).join("; "));
+			steps.push([message.writer, now]);
+			now = after;
+		}
+		const again = open({ as: "writer", writer: "again" }, now);
+		need(textOf(again) === now, "saved, loaded and saved again it is another file");
+		while (steps.length) {
+			const [writer, was] = steps.pop();
+			const answer = writers.get(writer).undo("strict");
+			need(answer.ok, () => `undo ${steps.length + 1} is refused: ${answer.why}`);
+			pass(writer, answer);
+			const back = same("after undo");
+			// A field that went and came back can stand at another place of its record.
+			const other = back === was ? "" : firstDifference(JSON.parse(was), JSON.parse(back));
+			need(!other, `undo ${steps.length + 1} does not give the project before: ${other}`);
+		}
+	} finally {
+		for (const host of hosts) host.dispose();
+	}
+}
+
+function firstDifference(a, b, at = "") {
+	if (JSON.stringify(a) === JSON.stringify(b)) return "";
+	if (!a || !b || typeof a !== "object" || typeof b !== "object") return `${at} was ${JSON.stringify(a)}, is ${JSON.stringify(b)}`.slice(0, 300);
+	for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+		const found = firstDifference(a[key], b[key], at ? `${at}.${key}` : key);
+		if (found) return found;
+	}
+	return "";
+}
+
+/** The error of a round, or null. */
+function fails(text, list) {
+	let i = 0;
+	try {
+		round(text, () => list[i++] ?? null);
+		return null;
+	} catch (error) {
+		return error.message;
+	}
+}
+
+/** What is on its way to be put right: `known.txt`. */
+const KNOWN = readFileSync(new URL("known.txt", import.meta.url), "utf8").split(/\r?\n/).filter((line) => line && !line.startsWith("#")).map((line) => {
+	const [sent, says, why] = line.split(" | ");
+	return { sent: new RegExp(sent), says: new RegExp(says), why };
+});
+
+/** What a failure is about, without its ids and numbers. */
+const kindOf = (why) => why.replace(/"[^"]*"/g, '""').replace(/\b[\w~:+-]*\d[\w~:+.-]*\b/g, "#").replace(/^(\S+)( and \S+)? (lie|has|goes|lasts|shows)/, "$3").slice(0, 60);
+
+/** Leaves out messages, as long as the round fails in the same way. */
+function shorter(text, list, why) {
+	const until = Date.now() + 5000;
+	for (let i = list.length - 1; i >= 0 && Date.now() < until; i -= 1) {
+		const less = list.toSpliced(i, 1);
+		const now = fails(text, less);
+		if (now && kindOf(now) === kindOf(why)) list = less;
+	}
+	return list;
+}
+
+const ends = Date.now() + minutes * 60000;
+const found = new Map();
+let seed = first;
+for (; seed < first + (one ? 1 : count) && Date.now() < ends; seed += 1) {
+	const r = seeded(seed * 7919);
+	const text = busy(r);
+	const list = [];
+	const waiting = [];
+	try {
+		round(
+			text,
+			(project) => {
+				if (list.length >= STEPS) return null;
+				list.push(waiting.shift() ?? anyMessage(r, project, r.pick(WRITERS)));
+				return list.at(-1);
+			},
+			(m, a, project) => {
+				if (!a.ok && a.why) waiting.unshift(...better(r, m, a.why, project));
+				if (one) console.log(`${m.writer}: ${m.name} ${JSON.stringify(m.fields)}\n   ${a.ok ? `ok ${JSON.stringify(a.got ?? {})}${a.send?.length ? " (a step)" : ""}` : `${a.kind}: ${a.why}`}`.slice(0, 700));
+			},
+		);
+	} catch (error) {
+		const kind = `${list.at(-1)?.name} ${kindOf(error.message)}`;
+		const again = found.get(kind);
+		if (again) again.seeds.push(seed);
+		else {
+			const least = error instanceof Broken ? shorter(text, list, error.message) : list;
+			found.set(kind, { seeds: [seed], why: error instanceof Broken ? fails(text, least) ?? error.message : error.stack, least });
+		}
+	}
+}
+
+console.log(`${seed - first} rounds from seed ${first}, ${messages.length} messages of ${new Set(messages.map((m) => m.name.split(".")[0])).size} packages`);
+const rows = [...count_].sort();
+console.log(`${rows.reduce((n, [, c]) => n + c.sent, 0)} sent, ${rows.reduce((n, [, c]) => n + c.done, 0)} made a step, ${rows.reduce((n, [, c]) => n + c.said, 0)} only answered`);
+const never = messages.filter((m) => !(count_.get(m.name)?.done || count_.get(m.name)?.said));
+if (never.length) console.log(`Never got through:\n${never.map((m) => `  ${m.name} (${count_.get(m.name)?.sent ?? 0} sent) ${count_.get(m.name)?.why ?? ""}`).join("\n")}`);
+for (const one of found.values()) one.known = KNOWN.find((known) => known.says.test(one.why) && one.least.some((m) => known.sent.test(`${m.name} ${JSON.stringify(m.fields)}`)));
+for (const { seeds, why, least, known } of [...found.values()].sort((a, b) => !b.known - !a.known)) {
+	console.log(`\n${known ? `known (${known.why}): ` : "FAILED "}seed ${seeds[0]}${seeds.length > 1 ? ` (and ${seeds.length - 1} more: ${seeds.slice(1, 6).join(" ")})` : ""}: ${why}`);
+	for (const m of least) console.log(`  ${m.writer}: ${m.name} ${JSON.stringify(m.fields)}`.slice(0, 500));
+}
+const bad = [...found.values()].filter((one) => !one.known).length;
+console.log(`\n${bad} kind(s) of failure${bad < found.size ? `, and ${found.size - bad} of known.txt` : ""}. One again: node check/random/run.mjs SEED`);
+process.exit(bad ? 1 : 0);

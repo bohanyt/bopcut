@@ -25,6 +25,8 @@ Not frozen: how `picture` gets there, the names of settings (`picture/defaults.b
 
 The answer, as `Reader` gives it, is `samples/frame.json`: the canvas, the background, and two items from the lowest up: the video `c0`, half a second into the clip and so 1.5 s into its file (the clip starts 1 s in), and the text `title` above it. `check.mjs` asks the module of `reel` for this frame, checks the head and the widths cell by cell, and compares what the reader answers with the file.
 
+At 2.25 s (tick 270,000) the photo `c1` shows alone, in a box as wide as it is high that it fills: `samples/box.json`. The size of the layer is that of the box, and `box.shape` and `box.fit` are among its settings; [reel/README.md](../reel/README.md#layers) says how the image stands in it.
+
 Asking for the same moment again answers 0: there is nothing to draw.
 
 ## Questions to the writer of `reel`

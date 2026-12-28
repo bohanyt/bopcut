@@ -109,7 +109,8 @@ priv fn row_index(w: Work, at: Spot, kind: project.TrackKind) -> u64 fails { Ref
 /// Moves clips by the same time, no clip before 0. `to` says where the first of them goes; the others go as
 /// many tracks up or down, or stay on theirs where that is no track for them. Without `to` all stay on their
 /// tracks. A track that closes up does so for a clip that leaves it; while all do, what comes after clips that
-/// go earlier on their track goes along as far as it can.
+/// go earlier on their track goes along as far as it can. While the main track closes gaps, clips that go behind
+/// all others there come right after them.
 pub fn move_clips(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by: tempo.Time, to: Option<Where>) -> Vec<project.Edit> fails { Refusal } {
     let w = work_on(s)
     let moving = pick(s, w, clips)?
@@ -131,6 +132,7 @@ pub fn move_clips(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by:
         }
         .Some(.Auto) => move_to_new(s, mut w, mut ids, moving, .None),
     }
+    if how.ripple == .Main { join_end(s, mut w, moving) }
     if how.by == .Person || ripples(how, .Main) || s.tracks.main.clips.is_empty() { lead_from_start(mut w, moving) }
     for i in moving {
         let was = w.pieces[i].was
@@ -139,6 +141,30 @@ pub fn move_clips(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, by:
     }
     if how.ripple == .All { close_behind(s, how, mut w, moving, w.pieces[moving[0]].start.sub(old_clip(s, w, moving[0]).start)) }
     finish(s, how, mut ids, move w)?
+}
+
+/// Those of `moving` that are behind every other clip of the main track now come right after them, and their old
+/// places there close.
+priv fn join_end(s: project.Scene, mut w: Work, moving: Vec<u64>) {
+    let main = main_row(w)
+    let end: Option<tempo.Time> = .None
+    let last: Vec<u64> = []
+    for i in on_row(w, main) {
+        if moving.contains(i) { last.push(i) } else {
+            end = .Some((end ?? tempo.Time.ZERO).max(end_of(w.pieces[i])))
+        }
+    }
+    let .Some(at) = end else { return }
+    if last.any({ i => w.pieces[i].start < at }) { return }
+    for i in last {
+        if w.pieces[i].was == main {
+            let c = old_clip(s, w, i)
+            w.rows[main].freed.push(Span { from: c.start, to: c.end() })
+        }
+        w.pieces[i].start = at
+        w.pieces[i].placed = false
+        at = end_of(w.pieces[i])
+    }
 }
 
 /// Moves what comes after `moving` on their tracks by as much, but not over the clip before it. A locked clip and
@@ -224,9 +250,22 @@ pub struct Inserted { pub edits: Vec<project.Edit>, pub line: tempo.Time }
 /// starts, the clips after them make way, and the place they left closes.
 pub fn insert_on_main(s: project.Scene, how: How, mut ids: Ids, clips: Vec<str>, pointer: tempo.Time) -> Inserted fails { Refusal } {
     let w = work_on(s)
+    let moving = pick(s, w, clips)?
+    go_in(s, how, mut ids, move w, move moving, pointer)?
+}
+
+/// Puts a new clip on the main track as `insert_on_main` does: what comes after makes way.
+pub fn insert_new(s: project.Scene, how: How, mut ids: Ids, move clip: project.Clip, pointer: tempo.Time) -> Inserted fails { Refusal } {
+    let w = work_on(s)
+    if clip.id.is_empty() || is_taken(s, w, clip.id) { clip.id = new_clip_id(s, w, mut ids) }
+    if shows(clip, s.id) { fail .InsideItself }
+    let new = put_new(mut w, move clip, NOWHERE)
+    go_in(s, how, mut ids, move w, [new], pointer)?
+}
+
+priv fn go_in(s: project.Scene, how: How, mut ids: Ids, move w: Work, move moving: Vec<u64>, pointer: tempo.Time) -> Inserted fails { Refusal } {
     let main = main_row(w)
     if w.rows[main].locked { fail .TrackLocked }
-    let moving = pick(s, w, clips)?
     moving.sort_by({ a, b => w.pieces[a].start.cmp(w.pieces[b].start) })
     let length = tempo.Time.ZERO
     for i in moving {

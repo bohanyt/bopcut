@@ -126,3 +126,50 @@ test "refusals of captions say what to send" {
     assert send_with(mut c, "caption", r#"{"media":"rec"}"#, TALK).starts_with("The track \"Captions\" has a clip at 0.5 s already.")
     assert send_with(mut c, "caption", r#"{"media":"rec","track":"Second"}"#, TALK).starts_with("ok")
 }
+
+test "captions with times of the timeline take the place of all captions in their time on the track" {
+    let c = captioned()
+    let line = r#"{"timeline":true,"replace":true,"words":[["All",0.5,1],["new",1,1.4],["here.",1.4,2]]}"#
+    // The one at 4 s is after the new ones, and stays.
+    assert send(mut c, "caption", line).starts_with("ok {\"captions\":1")
+    assert texts(c.project) == "0.5-2 All new here. | 4-4.8 Oke."
+    let d = captioned()
+    assert persons(mut d, "cap-1", "caption")
+    assert send(mut d, "caption", line).starts_with("A person set caption on the clip \"cap-1\".")
+    // A title on the track is none to replace, and the refusal says so.
+    let e = tall()
+    let _ = send(mut e, "title", r#"{"text":"WAIT","id":"hook","start":0,"duration":2}"#)
+    let on = (e.project.scenes[0].track_of("hook") ?? "").to_owned()
+    let said = send(mut e, "caption", "{\"timeline\":true,\"replace\":true,\"track\":\"${on}\",\"words\":[[\"All\",0.5,1]]}")
+    assert said.contains("has \"hook\" at 0 s, which is no caption, and \"replace\" only takes captions.")
+}
+
+test "a pause that was cut out still ends a caption, and so does one that a long word hides" {
+    let how = timeline.How { fps: tempo.Rate.AT_30, by: .Agent }
+    let c = tall()
+    let ids = timeline.Ids.new("n")
+    let less = timeline.cut_range(c.project.scenes[0], how, mut ids, tempo.Time.seconds(2.0), tempo.Time.seconds(5.0)) catch { _why => [] }
+    assert act(mut c, move less)
+    let words = r#"{"timeline":true,"count":6,"words":[["this",1,1.4],["chair",1.4,2],["and",2,2.4],["then",2.4,2.8]]}"#
+    let _ = send(mut c, "caption", words)
+    assert texts(c.project) == "1-2 this chair | 2-2.8 and then"
+    assert send(mut c, "count", r#"{"count":1}"#).starts_with("ok") && send(mut c, "count", r#"{"count":6}"#).starts_with("ok")
+    assert texts(c.project) == "1-2 this chair | 2-2.8 and then"
+    // Without a cut there the words belong together.
+    let whole = tall()
+    let _ = send(mut whole, "caption", words)
+    assert texts(whole.project) == "1-2.8 this chair and then"
+    let long = tall()
+    let _ = send_with(mut long, "caption", r#"{"clip":"take"}"#, r#"[["chair",1,6],["and",6,6.4],["then",6.4,6.8]]"#)
+    assert texts(long.project) == "1-6 chair | 6-6.8 and then"
+}
+
+test "phrases are captions of their own, and a long one becomes a few of about the same length" {
+    let c = tall()
+    let words = r#"[["okay so today",0,1.1],["one screw left over",1.1,2.3],["wait",2.3,3.1]]"#
+    assert send_with(mut c, "caption", r#"{"clip":"take","count":3}"#, words).starts_with("ok {\"captions\":4")
+    assert texts(c.project) == "0-1.1 okay so today | 1.1-1.7 one screw | 1.7-2.3 left over | 2.3-3.1 wait"
+    let d = tall()
+    let _ = send_with(mut d, "caption", r#"{"clip":"take","count":4}"#, words)
+    assert texts(d.project) == "0-1.1 okay so today | 1.1-2.3 one screw left over | 2.3-3.1 wait"
+}

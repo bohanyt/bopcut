@@ -261,6 +261,22 @@ The same five checks close every package:
 
 Then the addresses swap, and the old page stays reachable for one release.
 
+### The very last step: a repository of its own
+
+Agreed with the owner on 28 December as the end of the plan, **not to be done before**, and the owner is asked once more right before it. When the new editor has replaced the old one and no code of the forked tree is left, this repository is renamed (for example `bopcut-lama`) and archived with its history, issues and pull requests. A new `bopcut` starts with only the new editor and a new history. The reason: the list of contributors here still shows the history of the forked tree.
+
+What has to be right first, in this order:
+
+1. **The gate above has passed,** the swap has held for one release, and the provenance check (7.8) finds nothing in the whole tree, not only in `blood/`: installer, launcher, workflows, docs and pictures too. A file that fails stays behind.
+2. **Copies that are installed.** This is the dangerous one. An installed copy is a git checkout that only goes forward on `main` (`script/start-local.mjs`), and a new history is not a step forward: it would refuse every update from then on. GitHub also stops leading the old address to the renamed repository as soon as a new one takes the name. So the last version published from the old repository has to know the move: it checks where it stands, takes the new history beside the old one, keeps projects, media and settings, and can go back. It is out for some weeks before the rename. A copy that was asleep all that time gets one plain sentence with the installer's address, and loses nothing.
+3. **The name `bohanyt/bopcut` and every address with it.** Today it is written in 17 files: `script/install.ps1`, `install-bopcut.cmd`, `uninstall.ps1`, `uninstall-bopcut.cmd`, `start-local.mjs` (from the checkout's remote), `.github/workflows/installer.yml` and `editor-builds.yml`, `CONTRIBUTING.md`, `SECURITY.md`, `SUPPORT.md`, both READMEs, `docs/setup*.md`, `docs/features*.md`, `GOAL.md`, `apps/web/src/site/social.ts`. Outside of this repository: the site bopcut.app, and every project and computer that fetches from here. List them again on the day; each is tried once with the new address.
+4. **Releases.** `editor-builds` (the ready builds with `newest.txt`) and `installer-windows` exist in the new repository, with tested files, before the name changes hands. The compiler archives we keep (7.2) move too.
+5. **Actions.** No secret of our own is used by a workflow today, only the token GitHub gives. Look again on the day; a secret is entered by the owner, never copied by an agent. Permissions, branch rules, who may open pull requests, private vulnerability reports and the description are set by hand in the new repository.
+6. **Licences.** With none of the forked code left, its notice is no longer needed for the code. It stays for everything that is still taken from others: `NOTICES.md`, `pkg/THIRD-PARTY-NOTICES.md`, the toolkit, fonts, sounds and models. When one line is in doubt, the notice stays. The archived repository keeps its licence as it is.
+7. **Open issues** worth keeping are written again in the new repository, with a link to the old one. An archive takes no more answers.
+
+Order on the day: a full copy of the old repository on a disk (`git clone --mirror`, issues and releases); the owner's word; rename; the new repository with its releases; one new installation and one update of an old copy, on two computers; only then the archive. Until the archive, everything can be taken back by giving the names back.
+
 ## 7. Where this fails
 
 Likely and bad are my judgement. Each has the cheapest early test and the point to stop or turn.
@@ -270,7 +286,8 @@ Likely and bad are my judgement. Each has the cheapest early test and the point 
 In the last 14 days `main` took 476 commits and 189,526 added lines: about 15,000 changed lines a day. It has about 945 test files with about 7,000 tests, and 102 bullets on the features page, some of them very deep (characters that act, block buildings). "The old editor stays until the new one can do the same" chases a target that moves this fast, with every feature needed twice meanwhile.
 
 - **Likely:** high. **Bad:** the rewrite never ships, and the effort is lost.
-- **Test:** each day, rows of the parity list closed against rows `main` added.
+- **Test:** each day, rows of the parity list closed against rows `main` added: `PACE.md`.
+- **The owner's word (28 December):** `main` goes on getting features, and Blood goes on catching up. That is what this is meant to prove, so nothing on `main` is stopped for the turn below without asking.
 - **Turn:** after two weeks of feature packages, if closed rows are under three times the added ones, do one of two things. Stop new features on `main` until the gate. Or make the gate two tiers, which I recommend from the start: **tier A** is daily editing (timeline, media, preview, text and captions, motion, looks, sound, export, notes, the shell); **tier B** is the long tail (3D acting, block buildings, cutouts, voice tools), reached from the new page by opening the project's copy in the old page until each has moved.
 
 ### 7.2 Blood changes, or stops

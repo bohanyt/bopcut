@@ -103,9 +103,11 @@ test("the guides: every operation has a topic, every sample line is an operation
 	if (guides.packages.includes("animation")) assert.match(guides.get("animation.set").text, /^"set", "value"; "at" when the setting has keys\.$/);
 	// No message of a package is without a guide, but those the server asks for itself.
 	const asked = ["media.of", "media.name"];
+	// Those of a panel are for the page (contracts/features.md, "A panel").
+	const page = ["panel", "press", "typed", "drop"];
 	for (const pack of guides.packages) {
 		const source = readFileSync(new URL(`../../${pack}/messages.blood`, import.meta.url), "utf8");
-		for (const [, name] of source.matchAll(/^ {8}"(\w+)" => /gm)) if (!asked.includes(`${pack}.${name}`)) assert.equal(guides.get(`${pack}.${name}`).topic, `${pack}.${name}`, `there is no guide for "${pack}.${name}"`);
+		for (const [, name] of source.matchAll(/^ {8}"(\w+)" => /gm)) if (!page.includes(name) && !asked.includes(`${pack}.${name}`)) assert.equal(guides.get(`${pack}.${name}`).topic, `${pack}.${name}`, `there is no guide for "${pack}.${name}"`);
 	}
 	// What another package will do is said in one line until that package is there.
 	const waits = (text, packages) => new Map(topicsOf(text, "sample", packages).map(([topic, body]) => [topic, body])).get("zoom");
@@ -307,14 +309,25 @@ test("a step the log refuses each time is told, with what to send", TIME, async 
 	await agents.tool("do", { ops: [{ do: "new", name: "Gap" }, TAKE, { do: "split", clip: "take", at: 3 }, { do: "split", clip: "a1", at: 6 }] });
 	const room = await rooms.open("gap");
 	const before = textOf(room.host);
-	// The agent's own copy lets it leave the gap in the middle; the log keeps the main track closed.
+	// Each step arrives as one of a writer who saw another clip there.
+	const propose = room.host.propose.bind(room.host);
+	room.host.propose = (bytes) => {
+		const step = JSON.parse(new TextDecoder().decode(bytes));
+		for (const one of step.back) if (one.value) one.value.name = "another";
+		return propose(new TextEncoder().encode(JSON.stringify(step)));
+	};
 	const got = await agents.tool("do", { ops: [{ do: "delete", clip: "a1", ripple: false }, { do: "volume", clip: "a2", db: -6 }] });
 	assert.equal(got.ok, false);
-	assert.match(got.text, /^1 delete: The editor refused this \(the main track would have a gap before clip "a2"\)\. Nothing changed\. Send it again without "ripple"\.\nStopped at 1 of 2\. 1 after it was not run\.$/);
+	assert.match(got.text, /^1 delete: The editor refused this \(clip "a1" in "s" changed in the meantime\)\. Nothing changed\. Call read, then send it again\.\nStopped at 1 of 2\. 1 after it was not run\.$/);
 	assert.equal(agents.again, 2);
 	assert.equal(textOf(room.host), before);
 	const read = await agents.tool("read");
 	assert.match(read.text, /main main: take video 0-3 of recording from 95 \| a1 video 3-6 of recording from 98 \| a2 video 6-20 of recording from 101$/);
+	room.host.propose = propose;
+	// An agent that asks for the gap gets it.
+	assert.equal((await agents.tool("do", { ops: [{ do: "delete", clip: "a1", ripple: false }] })).text, "1 delete: ok deleted=a1");
+	assert.match((await agents.tool("read")).text, /main main: take video 0-3 of recording from 95 \| a2 video 6-20 of recording from 101$/);
+	assert.equal((await agents.tool("do", { ops: [{ do: "undo" }] })).ok, true);
 	// Without the field the gap closes, as it does for a person here.
 	const closed = await agents.tool("do", { ops: [{ do: "delete", clip: "a1" }] });
 	assert.equal(closed.text, "1 delete: ok deleted=a1");
