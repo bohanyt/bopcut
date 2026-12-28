@@ -1,0 +1,301 @@
+/// Effects on clips, and as layers over a part of the timeline.
+namespace looks
+
+priv struct Kind { name: str, does: str }
+
+priv const KINDS: [Kind; 16] = [
+    Kind { name: "blur", does: "out of focus" },
+    Kind { name: "color-adjust", does: "brightness, contrast, saturation, temperature, tint" },
+    Kind { name: "curves", does: "how bright each tone comes out" },
+    Kind { name: "lut", does: "the colors of a .cube file" },
+    Kind { name: "sharpen", does: "crisper edges" },
+    Kind { name: "grain", does: "film grain" },
+    Kind { name: "glow", does: "bright parts shine" },
+    Kind { name: "zoom", does: "closer to a point" },
+    Kind { name: "vignette", does: "dark corners" },
+    Kind { name: "black-white", does: "no color" },
+    Kind { name: "old-film", does: "faded, with dust and scratches" },
+    Kind { name: "rgb-split", does: "red and blue pulled apart" },
+    Kind { name: "pixelate", does: "blocks" },
+    Kind { name: "mirror", does: "one side reflected" },
+    Kind { name: "green-screen", does: "takes a one-color background out; clips only" },
+    Kind { name: "outline", does: "a line around a cutout, text or shape; clips only" },
+]
+
+priv fn kind_names() -> str { std.text.join([x.name.clone() for x in KINDS], ", ") }
+
+/// The name of an effect as a message can say it.
+priv fn kind_of(name: str) -> Option<str> {
+    let usual = match name {
+        "greenscreen" | "chroma-key" | "chromakey" | "green" => "green-screen",
+        "color" | "color-adjustment" => "color-adjust",
+        "bw" | "black-and-white" | "grayscale" => "black-white",
+        "curve" => "curves",
+        "stroke" => "outline",
+        _ => name.clone(),
+    }
+    if KINDS.any({ x => x.name == usual }) { .Some(usual) } else { .None }
+}
+
+/// The names of an effect's message that are no settings of the effect.
+priv fn effect_words() -> Vec<str> { ["effect", "new", "on", "from", "seconds", "media"] }
+
+/// Puts an effect on clips, or changes the one they have. Without a clip it is a layer over a part of the timeline.
+priv fn put_effect(ask: std.json.DocNode, p: project.Project, named: Option<str>) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let sent = named ?? feature.text(ask, "effect") ?? fail animation.stop("Send \"effect\" with one of: ${kind_names()}.")
+    if !feature.has(ask, "clip") && !feature.has(ask, "clips") { return effect_layer(ask, p, s, sent)? }
+    let ids = animation.free_clips(ask, s)?
+    let on = animation.flag_in(ask, "on")?
+    let is_new = animation.flag_in(ask, "new")? ?? false
+    let edits: Vec<project.Edit> = []
+    let v = feature.Values.new()
+    animation.put_clips(mut v, ids)
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        let new = old.to_owned()
+        if old.content is .Effect(kind) {
+            // A layer is one effect, and its settings are those of the clip.
+            if kind_of(sent) != Option.Some(kind.clone()) { fail animation.stop("\"${id}\" is a layer with the effect ${kind}. Send \"effect\":\"${kind}\" to change it, or \"from\" and \"seconds\" without \"clip\" for another layer.") }
+            let given = settings_sent(ask, kind)?
+            for x in given.entries_view() { new.params.set(x.key, x.value.clone()) }
+        } else {
+            animation.need_shown(old)?
+            need_own_look(s, old)?
+            let there: Option<u64> = if is_new { .None } else { effect_at(old, sent)? }
+            if there is .None {
+                let kind = kind_of(sent) ?? fail animation.stop("There is no effect \"${sent}\". Send one of: ${kind_names()}.")
+                need_fitting(old, kind)?
+                let e = project.Effect { id: animation.new_effect_id(old, kind), kind: kind.clone() }
+                for x in settings_for(.Effect, kind) { e.params.set(x.key, x.rest.clone()) }
+                new.effects.push(move e)
+            }
+            let i = there ?? new.effects.len() - 1
+            let kind = new.effects[i].kind.clone()
+            let given = settings_sent(ask, kind)?
+            for x in given.entries_view() {
+                need_still(old, new.effects[i].id, x.key)?
+                new.effects[i].params.set(x.key, x.value.clone())
+            }
+            new.effects[i].enabled = on ?? (there.is_none() || new.effects[i].enabled)
+            if ids.len() == 1 { v.text("effect", new.effects[i].id) }
+        }
+        animation.add_changes(mut edits, s.id, old, new)
+    }
+    animation.step(ask, p, "Change effect", move edits, v)?
+}
+
+priv fn settings_sent(ask: std.json.DocNode, kind: str) -> project.Params fails { animation.Stop } {
+    let out = sent_settings(ask, .Effect, kind, effect_words())?
+    if kind == "lut" { if feature.text(ask, "media") is .Some(media) { out.set("mediaId", .Text(if media == "none" { "" } else { media.clone() })) } }
+    out
+}
+
+/// Which effect of the clip `name` is: by its id, or by its kind.
+priv fn effect_at(c: project.Clip, name: str) -> Option<u64> fails { animation.Stop } {
+    if c.effects.find_index({ e => e.id == name }) is .Some(i) { return .Some(i) }
+    let kind = kind_of(name) ?? name.clone()
+    let same: Vec<str> = [e.id.clone() for e in c.effects if e.kind == kind]
+    if same.len() > 1 { fail animation.stop("\"${c.id}\" has ${same.len()} effects of the kind ${kind}. Send \"effect\" with one of their ids: ${std.text.join(same, ", ")}.") }
+    c.effects.find_index({ e => e.kind == kind })
+}
+
+priv fn need_effect(c: project.Clip, name: str) -> u64 fails { animation.Stop } {
+    let there: Vec<str> = [e.kind.clone() for e in c.effects]
+    if there.is_empty() { fail animation.stop("\"${c.id}\" has no effects. Send looks.effect to give it one.") }
+    effect_at(c, name)? ?? fail animation.stop("\"${c.id}\" has no effect \"${name}\". It has: ${std.text.join(there, ", ")}.")
+}
+
+/// A setting with keyframes shows those, not the value that would be set.
+priv fn need_still(c: project.Clip, effect: str, key: str) fails { animation.Stop } {
+    let path = std.text.join(["effects", effect.clone(), "params", key.clone()], ".")
+    if c.animations.any({ a => a.path == path }) { fail animation.stop("\"${key}\" has keyframes on \"${c.id}\", which show instead of its value. Send animation.set with \"set\":\"effects.${effect}.${key}\" and \"at\", or animation.clear first.") }
+}
+
+/// The part of a transition is drawn with the effects and masks of the clip before the cut, so it takes none itself.
+priv fn need_own_look(s: project.Scene, c: project.Clip) fails { animation.Stop } {
+    if c.links.transition_of is .None { return }
+    let .Some(from) = c.links.transition_from else { return }
+    if s.find_clip(from) is .None { return }
+    fail animation.stop("\"${c.id}\" is part of a transition and wears the effects and masks of \"${from}\". Send \"clip\":\"${from}\".")
+}
+
+priv fn need_fitting(c: project.Clip, kind: str) fails { animation.Stop } {
+    if kind != "green-screen" { return }
+    match c.content {
+        .Video(_) => {}
+        .Image(_) => {}
+        _ => fail animation.stop("A green screen works on a video or an image, and \"${c.id}\" is a ${c.content.kind()}."),
+    }
+}
+
+priv fn effect_layer(ask: std.json.DocNode, p: project.Project, s: project.Scene, sent: str) -> feature.Reply fails { animation.Stop } {
+    let kind = kind_of(sent) ?? fail animation.stop("There is no effect \"${sent}\". Send one of: ${kind_names()}.")
+    let wrong = "Send \"clip\" with the id of a clip, or \"from\" and \"seconds\" for a layer over a part of the timeline, as {\"effect\":\"${kind}\",\"from\":3,\"seconds\":2}."
+    if kind == "green-screen" || kind == "outline" { fail animation.stop("${kind} works on a clip only. Send \"clip\" with its id.") }
+    let from = animation.number_in(ask, "from", 0.0, 1000000.0)? ?? fail animation.stop(wrong)
+    let seconds = animation.number_in(ask, "seconds", 0.01, 1000000.0)? ?? fail animation.stop(wrong)
+    let grid = p.settings.fps.grid()
+    let start = grid.nearest(tempo.Time.seconds(from))
+    let c = project.Clip { id: "", content: .Effect(kind.clone()), name: kind.clone(), start, duration: grid.nearest(tempo.Time.seconds(from + seconds)).sub(start).max(grid.frame()) }
+    for x in settings_for(.Effect, kind) { c.params.set(x.key, x.rest.clone()) }
+    let given = settings_sent(ask, kind)?
+    for x in given.entries_view() { c.params.set(x.key, x.value.clone()) }
+    let edits = animation.add_layer(p, s, animation.how_of(ask, p), c)?
+    let v = feature.Values.new()
+    animation.put_clips(mut v, timeline.new_clips(edits))
+    animation.step(ask, p, "Change effect", move edits, v)?
+}
+
+/// Takes effects or masks off clips, with their keyframes: the one named, or all of them.
+priv fn remove(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let ids = animation.free_clips(ask, s)?
+    let wrong = "Send \"effect\" with the effect to take off, \"mask\" with the mask, or one of them with \"all\"."
+    if !feature.has(ask, "effect") && !feature.has(ask, "mask") { fail animation.stop(wrong) }
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        need_own_look(s, old)?
+        let new = old.to_owned()
+        if feature.has(ask, "effect") {
+            let name = feature.text(ask, "effect") ?? fail animation.stop(wrong)
+            if name == "all" {
+                while !new.effects.is_empty() { animation.remove_effect(mut new, 0) }
+            } else {
+                animation.remove_effect(mut new, need_effect(old, name)?)
+            }
+        }
+        if feature.has(ask, "mask") {
+            if feature.text(ask, "mask") == .Some("all") {
+                while !new.masks.is_empty() { remove_mask(mut new, 0) }
+            } else {
+                remove_mask(mut new, need_mask(ask, old)?)
+            }
+        }
+        animation.add_changes(mut edits, s.id, old, new)
+    }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, ids)
+    animation.step(ask, p, "Take off", move edits, v)?
+}
+
+/// Switches an effect of clips on or off. It keeps its settings and its place.
+priv fn switch_effect(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let ids = animation.free_clips(ask, s)?
+    let name = feature.text(ask, "effect") ?? fail animation.stop("Send \"effect\" with the effect, and \"on\":false or true.")
+    let on = animation.flag_in(ask, "on")? ?? fail animation.stop("Send \"on\":false to switch it off, or true to switch it on.")
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        need_own_look(s, old)?
+        let new = old.to_owned()
+        new.effects[need_effect(old, name)?].enabled = on
+        animation.add_changes(mut edits, s.id, old, new)
+    }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, ids)
+    animation.step(ask, p, if on { "Switch on" } else { "Switch off" }, move edits, v)?
+}
+
+/// Puts the effects of clips in another order: those named first, then the rest as they were.
+priv fn order(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let ids = animation.free_clips(ask, s)?
+    let wrong = "Send \"effects\" with the effects in the order they work in, the first one first, as {\"effects\":[\"blur\",\"glow\"]}."
+    let at = ask.get("effects") ?? fail animation.stop(wrong)
+    if !at.is_array() || at.len() == 0 { fail animation.stop(wrong) }
+    let names: Vec<str> = []
+    for i in 0..at.len() {
+        let item = at.at(i) ?? fail animation.stop(wrong)
+        names.push((item.as_str() ?? fail animation.stop(wrong)).clone())
+    }
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        need_own_look(s, old)?
+        let new = old.to_owned()
+        let first: Vec<u64> = []
+        for name in names {
+            let i = need_effect(old, name)?
+            if !first.contains(i) { first.push(i) }
+        }
+        new.effects = [old.effects[i].clone() for i in first]
+        for i in 0..old.effects.len() { if !first.contains(i) { new.effects.push(old.effects[i].clone()) } }
+        animation.add_changes(mut edits, s.id, old, new)
+    }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, ids)
+    animation.step(ask, p, "Order of effects", move edits, v)?
+}
+
+/// One effect of a look, with a setting or two that differ from the usual.
+priv struct Part { look: str, kind: str, key: str, value: f64 }
+
+priv struct Look { name: str, does: str }
+
+priv const LOOKS: [Look; 8] = [
+    Look { name: "warm", does: "golden, a little more color" },
+    Look { name: "cold", does: "blue and calm" },
+    Look { name: "dramatic", does: "hard contrast, dark corners" },
+    Look { name: "dreamy", does: "soft and shining" },
+    Look { name: "retro", does: "old film, faded" },
+    Look { name: "noir", does: "black and white, dark corners" },
+    Look { name: "vhs", does: "colors apart, grain" },
+    Look { name: "none", does: "takes the effects of a look off" },
+]
+
+priv const PARTS: [Part; 18] = [
+    Part { look: "warm", kind: "color-adjust", key: "temperature", value: 25.0 },
+    Part { look: "warm", kind: "color-adjust", key: "saturation", value: 12.0 },
+    Part { look: "cold", kind: "color-adjust", key: "temperature", value: -25.0 },
+    Part { look: "cold", kind: "color-adjust", key: "saturation", value: -10.0 },
+    Part { look: "dramatic", kind: "color-adjust", key: "contrast", value: 30.0 },
+    Part { look: "dramatic", kind: "color-adjust", key: "saturation", value: -10.0 },
+    Part { look: "dramatic", kind: "vignette", key: "intensity", value: 50.0 },
+    Part { look: "dreamy", kind: "color-adjust", key: "brightness", value: 8.0 },
+    Part { look: "dreamy", kind: "color-adjust", key: "contrast", value: -10.0 },
+    Part { look: "dreamy", kind: "glow", key: "threshold", value: 30.0 },
+    Part { look: "retro", kind: "old-film", key: "intensity", value: 70.0 },
+    Part { look: "retro", kind: "old-film", key: "wear", value: 30.0 },
+    Part { look: "noir", kind: "black-white", key: "contrast", value: 25.0 },
+    Part { look: "noir", kind: "vignette", key: "intensity", value: 60.0 },
+    Part { look: "vhs", kind: "rgb-split", key: "distance", value: 6.0 },
+    Part { look: "vhs", kind: "grain", key: "intensity", value: 35.0 },
+    Part { look: "vhs", kind: "color-adjust", key: "saturation", value: 15.0 },
+    Part { look: "vhs", kind: "color-adjust", key: "contrast", value: -8.0 },
+]
+
+/// Gives clips a ready look: a few effects with their settings. They are effects like any others afterwards. Another
+/// look takes the effects of the one before off.
+priv fn put_look(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let ids = animation.free_clips(ask, s)?
+    let names = std.text.join([x.name.clone() for x in LOOKS], ", ")
+    let look = feature.text(ask, "look") ?? fail animation.stop("Send \"look\" with one of: ${names}.")
+    if !LOOKS.any({ x => x.name == look }) { fail animation.stop("There is no look \"${look}\". Send one of: ${names}.") }
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        animation.need_shown(old)?
+        need_own_look(s, old)?
+        let new = old.to_owned()
+        let mark = "${id}:look-"
+        while new.effects.find_index({ e => e.id.starts_with(mark) }) is .Some(i) { animation.remove_effect(mut new, i) }
+        for x in PARTS {
+            if x.look != look { continue }
+            let own = "${mark}${x.kind}"
+            if !new.effects.any({ e => e.id == own }) {
+                let e = project.Effect { id: own.clone(), kind: x.kind.clone() }
+                for rest in settings_for(.Effect, x.kind) { e.params.set(rest.key, rest.rest.clone()) }
+                new.effects.push(move e)
+            }
+            for e in mut new.effects { if e.id == own { e.params.set(x.key, .Number(x.value)) } }
+        }
+        animation.add_changes(mut edits, s.id, old, new)
+    }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, ids)
+    animation.step(ask, p, "Change look", move edits, v)?
+}

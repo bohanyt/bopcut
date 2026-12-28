@@ -1,0 +1,138 @@
+/// The settings of an effect or a mask in a message: which there are, and whether a value fits.
+namespace looks
+
+/// A setting as `picture` has it.
+priv struct Known { key: str, rest: project.Value, limits: picture.Limits }
+
+priv fn settings_for(owner: picture.Owner, kind: str) -> Vec<Known> {
+    let out: Vec<Known> = []
+    picture.each_setting(owner, kind) { x => out.push(Known { key: x.key.clone(), rest: x.rest.clone(), limits: x.limits }) }
+    if owner == .Mask && !out.is_empty() {
+        out.push(Known { key: "inverted", rest: .Flag(false), limits: picture.Limits.NONE })
+        out.push(Known { key: "canvasLocked", rest: .Flag(false), limits: picture.Limits.NONE })
+        if kind == "text" { out.push(Known { key: "content", rest: .Text(""), limits: picture.Limits.NONE }) }
+    }
+    out
+}
+
+/// "intensity 0 to 100 (15), color (#ffffff)".
+priv fn settings_said(owner: picture.Owner, kind: str) -> str {
+    let out: Vec<str> = []
+    for x in settings_for(owner, kind) { out.push("${x.key}${range_said(x)} (${value_said(x.rest)})") }
+    std.text.join(out, ", ")
+}
+
+priv fn range_said(x: Known) -> str {
+    let choices = choices_of(x.key)
+    if !choices.is_empty() { return " ${std.text.join(choices, "|")}" }
+    let from = x.limits.min.is_finite()
+    let to = x.limits.max.is_finite()
+    if from && to { " ${animation.num(x.limits.min)} to ${animation.num(x.limits.max)}" } else if from { " from ${animation.num(x.limits.min)}" } else { "" }
+}
+
+priv fn value_said(x: project.Value) -> str {
+    match x {
+        .Number(n) => animation.num(n),
+        .Text(text) => if text.is_empty() { "none" } else { text.clone() },
+        .Flag(on) => if on { "true" } else { "false" },
+        .Json(text) => text.clone(),
+    }
+}
+
+/// The words a setting can be, where it is one of a few.
+priv fn choices_of(key: str) -> Vec<str> {
+    match key {
+        "side" => ["left", "right", "top", "bottom", "quarter"],
+        "strokeAlign" => ["inside", "center", "outside"],
+        _ => [],
+    }
+}
+
+/// The value of the message for the setting, or a refusal with what fits.
+priv fn value_for(x: Known, at: std.json.DocNode, kind: str) -> project.Value fails { animation.Stop } {
+    let name = "\"${x.key}\" of ${kind}"
+    match x.rest {
+        .Number(_) => {
+            let wrong = "${name} is a number${range_said(x)}."
+            let n = at.as_f64() ?? fail animation.stop(wrong)
+            if !(n >= x.limits.min && n <= x.limits.max) || !(std.f64.abs(n) <= 1000000.0) { fail animation.stop(wrong) }
+            .Number(n)
+        }
+        .Flag(_) => .Flag(at.as_bool() ?? fail animation.stop("${name} is true or false.")),
+        .Text(rest) => {
+            if kind == "curves" { return .Text(points_in(at, x.key)?) }
+            let text = (at.as_str() ?? fail animation.stop("${name} is a text, as \"${rest}\".")).clone()
+            let choices = choices_of(x.key)
+            if !choices.is_empty() && !choices.contains(text) { fail animation.stop("${name} is one of: ${std.text.join(choices, ", ")}.") }
+            if picture.Color.read(rest).is_some() && picture.Color.read(text).is_none() { fail animation.stop("${name} is a color, as \"${rest}\".") }
+            .Text(move text)
+        }
+        .Json(_) => fail animation.stop("${name} can't be set here."),
+    }
+}
+
+priv const POINTS: str = "is a list of 2 to 16 points [from, to] from dark to bright, each number 0 to 1, as [[0,0],[0.25,0.15],[1,1]]."
+
+/// A curve: a list of points, or the text the project has for one ("0/0 0.25/0.15 1/1"). It is saved as that text.
+priv fn points_in(at: std.json.DocNode, key: str) -> str fails { animation.Stop } {
+    let wrong = "\"${key}\" ${POINTS}"
+    let points: Vec<(f64, f64)> = []
+    if at.as_str() is .Some(text) {
+        for one in text.split(" ") {
+            if one.is_empty() { continue }
+            let pair = one.split_once("/") catch { std.NotFound { .. } => fail animation.stop(wrong) }
+            let x = std.num.parse_f64(pair.before) catch { std.Malformed { .. } => fail animation.stop(wrong) }
+            let y = std.num.parse_f64(pair.after) catch { std.Malformed { .. } => fail animation.stop(wrong) }
+            points.push((x, y))
+        }
+    } else {
+        if !at.is_array() { fail animation.stop(wrong) }
+        for i in 0..at.len() {
+            let one = at.at(i) ?? fail animation.stop(wrong)
+            if !one.is_array() || one.len() != 2 { fail animation.stop(wrong) }
+            let x = one.at(0) ?? fail animation.stop(wrong)
+            let y = one.at(1) ?? fail animation.stop(wrong)
+            points.push((x.as_f64() ?? fail animation.stop(wrong), y.as_f64() ?? fail animation.stop(wrong)))
+        }
+    }
+    if points.len() < 2 || points.len() > 16 { fail animation.stop(wrong) }
+    let said: Vec<str> = []
+    for i in 0..points.len() {
+        let (x, y) = points[i]
+        if !(x >= 0.0 && x <= 1.0 && y >= 0.0 && y <= 1.0) { fail animation.stop(wrong) }
+        if i > 0 && x <= points[i - 1].0 { fail animation.stop("The points of \"${key}\" go from dark to bright: each \"from\" is above the one before.") }
+        said.push("${point_said(x)}/${point_said(y)}")
+    }
+    std.text.join(said, " ")
+}
+
+priv fn point_said(x: f64) -> str {
+    let out = ""
+    std.text.push_f64_trimmed(mut out, x, 4)
+    out
+}
+
+/// The settings a message gives for an effect or a mask of `kind`, by name: straight on its line, or under "settings".
+/// `known` are the names that are about something else.
+priv fn sent_settings(ask: std.json.DocNode, owner: picture.Owner, kind: str, known: Vec<str>) -> project.Params fails { animation.Stop } {
+    let all = settings_for(owner, kind)
+    let out = project.Params.new()
+    let own: Vec<str> = known.clone()
+    own.push("settings")
+    for key in animation.others_in(ask, own) {
+        let at = ask.get(key) ?? continue
+        out.set(key, value_of_setting(all, key, at, kind)?)
+    }
+    if ask.get("settings") is .Some(inner) {
+        for key in animation.others_in(inner, []) {
+            let at = inner.get(key) ?? continue
+            out.set(key, value_of_setting(all, key, at, kind)?)
+        }
+    }
+    out
+}
+
+priv fn value_of_setting(all: Vec<Known>, key: str, at: std.json.DocNode, kind: str) -> project.Value fails { animation.Stop } {
+    for x in all { if x.key == key { return value_for(x, at, kind)? } }
+    fail animation.stop("${kind} has no \"${key}\". It has: ${std.text.join([x.key.clone() for x in all], ", ")}${if kind == "freeform" { ", points" } else { "" }}.")
+}

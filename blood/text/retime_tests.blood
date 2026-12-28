@@ -1,0 +1,123 @@
+/// Captions that are there: words in each, other words, words that matter, and in two or in one.
+namespace text
+
+test "words are shared out again, and going back gives the same captions" {
+    let c = captioned()
+    let first = texts(c.project)
+    assert send(mut c, "count", r#"{"count":1}"#) == r#"ok {"before":3,"captions":7}"#
+    assert texts(c.project) == "0.5-0.8 Halo | 0.8-1.3 semua, | 1.3-1.5 apa | 1.5-1.9 kabar | 1.9-2.2 hari | 2.2-3 ini? | 4-4.8 Oke."
+    assert setting(c.project, "cap-1-2", "caption.activeEnabled") == "true" && setting(c.project, "cap-2-3", "content") == "\"ini?\""
+    if c.project.scenes[0].clip("cap-2-2") is .Some(cap) { assert (cap.links.caption_of ?? "") == "take" } else { assert false }
+    assert send(mut c, "count", r#"{"count":3}"#) == r#"ok {"before":7,"captions":3}"#
+    assert texts(c.project) == first
+    assert send(mut c, "count", r#"{"count":3}"#) == SAME
+}
+
+test "captions that are locked, have keyframes or are a person's stay as they are" {
+    let c = captioned()
+    assert persons(mut c, "cap-2", "caption")
+    assert send(mut c, "count", r#"{"count":1}"#) == r#"ok {"before":2,"captions":4,"kept":1}"#
+    assert texts(c.project).contains("| 1.5-2.6 kabar hari ini? |")
+    let d = captioned()
+    assert act(mut d, [project.Edit.set_clip("s", "cap-1", .Locked(true))])
+    assert send(mut d, "count", r#"{"count":1,"clip":"cap-1"}"#) == "The clip \"cap-1\" is locked, and only a person unlocks it. Leave it as it is."
+    assert send(mut d, "count", r#"{"count":1}"#) == r#"ok {"before":2,"captions":4}"#
+}
+
+test "a word is fixed wherever it was heard, with the signs around it and the time it takes" {
+    let c = captioned()
+    assert send(mut c, "fix", r#"{"heard":"KABAR","written":"berita"}"#) == r#"ok {"fixed":1}"#
+    assert times(c.project, "cap-2") == "berita 0-0.4, hari 0.4-0.7, ini? 0.7-1.1"
+    assert send(mut c, "fix", r#"{"fixes":[["halo semua","Hai"],["ini","ini juga"]]}"#) == r#"ok {"fixed":2}"#
+    assert texts(c.project) == "0.5-1.5 Hai, apa | 1.5-2.6 berita hari ini juga? | 4-4.8 Oke."
+    assert times(c.project, "cap-1") == "Hai, 0-0.7, apa 0.8-1" && times(c.project, "cap-2") == "berita 0-0.4, hari 0.4-0.7, ini 0.7-0.9~, juga? 0.9-1.1~"
+    assert send(mut c, "fix", r#"{"heard":"nothing","written":"x"}"#) == "No text here has \"nothing\". text.list shows what they say."
+    assert send(mut c, "fix", r#"{"heard":"apa"}"#).starts_with("Send \"heard\" and \"written\"")
+}
+
+test "one text gets other words: those that stay keep their times, new ones share what is between" {
+    let c = captioned()
+    assert send(mut c, "fix", r#"{"clip":"cap-2","text":"kabar besok malam"}"#) == r#"ok {"clip":"cap-2"}"#
+    assert times(c.project, "cap-2") == "kabar 0-0.4, besok 0.4-0.75~, malam 0.75-1.1~"
+    assert send_with(mut c, "fix", r#"{"clip":"cap-3"}"#, "Oke siap") == r#"ok {"clip":"cap-3"}"#
+    assert times(c.project, "cap-3") == "Oke 0-0.2, siap 0.2-0.8~"
+    assert send(mut c, "fix", r#"{"clip":"cap-3","text":"Oke siap","words":[["Oke",0,0.4],["siap",0.3,0.9]]}"#) == r#"ok {"clip":"cap-3"}"#
+    assert times(c.project, "cap-3") == "Oke 0-0.3, siap 0.3-0.8"
+    assert send(mut c, "title", r#"{"text":"One","id":"t","start":6}"#).starts_with("ok") && send(mut c, "fix", r#"{"clip":"t","text":"Two"}"#) == r#"ok {"clip":"t"}"#
+    assert texts(c.project).ends_with("| 6-9 Two")
+}
+
+test "words and their times keep to each other when a text changes" {
+    let old: Vec<project.Word> = [
+        project.Word { text: "A", start: 0.0, end: 0.5 }, project.Word { text: "simple", start: 0.5, end: 1.3 },
+        project.Word { text: "phrase", start: 2.0, end: 2.5, highlight: true },
+    ]
+    assert said(matched(old, "A simple ending", 0.0, 3.0)) == "A 0-0.5, simple 0.5-1.3, ending 1.3-3~"
+    assert said(matched(old, "a, SIMPLE good Phrase!", 0.0, 3.0)) == "a, 0-0.5, SIMPLE 0.5-1.3, good 1.3-2~, Phrase! 2-2.5"
+    // No time is left between "A" and "simple", so all words share the whole of it.
+    assert said(matched(old, "A very simple phrase", 0.0, 2.0)) == "A 0-0.5~, very 0.5-1~, simple 1-1.5~, phrase 1.5-2~"
+    // A word that went to the front is still the one that matters.
+    let turned = matched(old, "phrase A simple", 0.0, 3.0)
+    assert turned[0].highlight && !turned[1].highlight && !turned[2].highlight
+    assert matched(old, "", 0.0, 3.0).is_empty() && said(matched([], "x y", 0.0, 1.0)) == "x 0-0.5~, y 0.5-1~"
+}
+
+test "times that don't fit the words are refused by the word they are of" {
+    let c = captioned()
+    let form = "{\"clip\":\"cap-3\",\"text\":\"one two\",\"words\":"
+    assert send(mut c, "fix", "${form}[[\"one\",0,0.3]]}") == "The text has 2 words and \"words\" has 1. Send one for each word of the text, or leave \"words\" out."
+    assert send(mut c, "fix", "${form}[[\"one\",0,0.3],[\"tow\",0.3,0.5]]}").starts_with("Word 2 (\"tow\") is not that of the text, which has \"two\" there.")
+    assert send(mut c, "fix", "${form}[[\"one\",0,0.3],[\"two\",0.5,3]]}").starts_with("Word 2 (\"two\") plays from 0.5 to 3 s, past the end of the caption at 0.8 s.")
+    assert send(mut c, "fix", "${form}[[\"one\",0,0.3],[\"two\",0.5,0.5]]}") == "Word 2 (\"two\") ends at 0.5 s, not after its start at 0.5 s."
+    assert send(mut c, "fix", "${form}[[\"one\",0.5,0.6],[\"two\",0.2,0.3]]}").starts_with("Word 1 (\"one\") starts at 0.5 s, and the one after it no later (0.2 s).")
+}
+
+test "words that matter get their own color and size" {
+    let c = captioned()
+    assert send(mut c, "mark", r##"{"words":["hari ini","oke"],"color":"#37d67a","size":1.3}"##) == r#"ok {"marked":3}"#
+    assert texts(c.project) == "0.5-1.5 Halo semua, apa | 1.5-2.6 kabar *hari* *ini?* | 4-4.8 *Oke.*"
+    assert setting(c.project, "cap-2", "caption.highlightScale") == "1.3" && setting(c.project, "cap-2", "caption.highlightColor") == "\"#37d67a\""
+    assert setting(c.project, "cap-1", "caption.highlightScale") == "null"
+    // Shared out again they stay marked.
+    let _ = send(mut c, "count", r#"{"count":1}"#)
+    assert texts(c.project).contains("*hari* | 2.2-3 *ini?* |")
+    assert send(mut c, "mark", r#"{"words":"oke","on":false}"#) == r#"ok {"marked":1}"# && texts(c.project).ends_with("4-4.8 Oke.")
+    assert send(mut c, "mark", r#"{"words":["nothing"]}"#) == "No caption here has these words. text.list shows what they say."
+}
+
+test "a caption is cut in two before a word, and made one again, with the times of its words" {
+    let c = captioned()
+    assert send(mut c, "split", r#"{"clip":"cap-2","word":2}"#) == r#"ok {"left":"cap-2","right":"cap-2-2"}"#
+    assert texts(c.project) == "0.5-1.5 Halo semua, apa | 1.5-1.9 kabar | 1.9-2.6 hari ini? | 4-4.8 Oke."
+    assert times(c.project, "cap-2-2") == "hari 0-0.3, ini? 0.3-0.7"
+    assert send(mut c, "merge", r#"{"clip":"cap-2"}"#) == r#"ok {"clip":"cap-2","gone":"cap-2-2"}"#
+    assert texts(c.project) == "0.5-1.5 Halo semua, apa | 1.5-2.6 kabar hari ini? | 4-4.8 Oke."
+    assert times(c.project, "cap-2") == "kabar 0-0.4, hari 0.4-0.7, ini? 0.7-1.1"
+    assert send(mut c, "split", r#"{"clip":"cap-1","at":1.3}"#) == r#"ok {"left":"cap-1","right":"cap-1-2"}"# && texts(c.project).starts_with("0.5-1.3 Halo semua, | 1.3-1.5 apa |")
+    assert send(mut c, "split", r#"{"clip":"cap-2","word":9}"#) == "Send \"word\" from 2 to 3: the second caption starts with it (\"hari\" is 2)."
+    assert send(mut c, "merge", r#"{"clip":"cap-3"}"#) == "\"cap-3\" is the last caption of its track. Send the id of the one before it."
+}
+
+test "filler words go out of the captions, or out of the recording too" {
+    let words = r#"[["jadi",0,0.5],["eh,",0.6,0.9],["gini",1,1.4]]"#
+    let c = tall()
+    let _ = send_with(mut c, "caption", r#"{"clip":"take"}"#, words)
+    assert send(mut c, "fillers", "{}") == r#"ok {"words":1}"# && texts(c.project) == "0-1.4 jadi gini"
+    assert send(mut c, "fillers", "{}") == NO_FILLERS
+    let d = tall()
+    let _ = send_with(mut d, "caption", r#"{"clip":"take"}"#, words)
+    // From frame 18 to frame 27: a little of the pauses beside it stays.
+    assert send(mut d, "fillers", r#"{"cut":true}"#) == r#"ok {"words":1,"shorter":0.3}"#
+    assert texts(d.project) == "0-0.5 jadi | 0.7-1.1 gini"
+}
+
+test "fillers are sounds of thinking, never words" {
+    for word in ["eh", "Ehm", "umm...", "uh", "Hmm", "erm", "emm", "ahm", "uhhh"] { assert is_filler(word) }
+    for word in ["em", "am", "ya", "anu", "uh-huh", "mhm", "her", "eh-eh", "hmm?ya", "", "hm"] { assert !is_filler(word) }
+}
+
+test "the list shows a text in a line" {
+    let c = captioned()
+    assert send(mut c, "list", r#"{"from":1.6}"#) == "{\"texts\":2}\ncap-2 1.5-2.6: kabar hari ini?\ncap-3 4-4.8: Oke."
+    assert send(mut c, "list", r#"{"track":"Captions","to":1}"#) == "{\"texts\":1}\ncap-1 0.5-1.5: Halo semua, apa"
+}

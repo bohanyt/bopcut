@@ -1,0 +1,506 @@
+/// Changing captions that are there: how many words each has, what they say, and which words matter.
+namespace text
+
+/// What a person can have set on a caption that a new share-out would change.
+priv const WORDS_AND_TIMES: [str; 4] = ["caption", "start", "duration", "trimStart"]
+
+/// A person changed what the caption says or when it shows.
+priv fn is_persons_caption(c: project.Clip) -> bool { WORDS_AND_TIMES.any({ field => timeline.is_persons(c, field) }) }
+
+/// What a clip is called by: the name an agent gave it, or its id.
+priv fn called(c: project.Clip) -> str {
+    if c.agent_id is .Some(name) { if !name.is_empty() { return name.clone() } }
+    c.id.clone()
+}
+
+/// Shares the words out again, at most `"count"` in a caption. A caption that is locked, has keyframes or no words, or
+/// that a person changed, stays as it is, and no words are taken across it, nor from one voice to another.
+priv fn recount(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "clip track count", false)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let count = count_of(ask)?
+    let ids = texts_of(ask, s)?
+    let free = (feature.flag(ask, "over") ?? false) || (feature.flag(ask, "person") ?? false)
+    let edits: Vec<project.Edit> = []
+    let used = names_used(p)
+    let before: u64 = 0
+    let after: u64 = 0
+    let kept: u64 = 0
+    for t in s.tracks.overlay {
+        let row = [i for i in 0..t.clips.len()]
+        row.sort_by({ a, b => t.clips[a].start.cmp(t.clips[b].start) })
+        let run: Vec<u64> = []
+        for at in 0..row.len() + 1 {
+            let joins = false
+            if at < row.len() {
+                let c = t.clips[row[at]]
+                let wanted = ids.contains(c.id)
+                joins = wanted && c.animations.is_empty() && (free || !is_persons_caption(c)) && !shown_words(c).is_empty()
+                if wanted && !joins { kept += 1 }
+                if joins && run.len() > 0 { if t.clips[run[run.len() - 1]].links.caption_of != c.links.caption_of { flush(s, t, mut run, count, c.start, mut used, mut edits, mut before, mut after) } }
+            }
+            if joins { run.push(row[at]) } else {
+                let limit = if at < row.len() { t.clips[row[at]].start } else { tempo.Time.MOST }
+                flush(s, t, mut run, count, limit, mut used, mut edits, mut before, mut after)
+            }
+        }
+    }
+    if before == 0 { fail stop("None of these can be shared out again: they have no times of words, or keyframes, or a person changed them. Send \"over\":true for those a person changed.") }
+    let v = feature.Values.new()
+    v.count("before", before)
+    v.count("captions", after)
+    if kept > 0 { v.count("kept", kept) }
+    step(ask, p, "Words per caption", move edits, v)?
+}
+
+/// Shares out the words of the captions `run` of a track, which end before `limit`, and empties `run`.
+priv fn flush(s: project.Scene, t: project.Track, mut run: Vec<u64>, count: u64, limit: tempo.Time, mut used: Set<str>, mut edits: Vec<project.Edit>, mut before: u64, mut after: u64) {
+    if run.is_empty() { return }
+    before += run.len()
+    let words: Vec<project.Word> = []
+    let owner: Vec<u64> = []
+    for i in run { for w in shown_words(t.clips[i]) { words.push(w.clone()); owner.push(i) } }
+    // A word with a space in it is two.
+    let whole = words.all({ w => std.text.split_whitespace(w.text).len() == 1 })
+    if !whole {
+        words = []
+        owner = []
+        for i in run { for w in tidied(shown_words(t.clips[i])) { words.push(w.clone()); owner.push(i) } }
+    }
+    let spans = cut_words(words, count, { _, _ => false })
+    after += spans.len()
+    let starts: Vec<tempo.Time> = []
+    for (first, _last) in spans {
+        let is_first = first == 0 || owner[first - 1] != owner[first]
+        starts.push(if is_first { t.clips[owner[first]].start } else { tempo.Time.seconds(words[first].start) })
+    }
+    let kept: Vec<u64> = []
+    for n in 0..spans.len() {
+        let (first, last) = spans[n]
+        let from = starts[n]
+        let is_last = last + 1 == words.len() || owner[last + 1] != owner[last]
+        let ends = t.clips[owner[last]]
+        // One that was only that long because of the shortest length ends with its word again.
+        let to = if is_last && ends.duration != tempo.Time.seconds(SHORTEST) { ends.end() } else { tempo.Time.seconds(words[last].end) }
+        to = to.max(from.add(tempo.Time.seconds(SHORTEST))).min(if n + 1 < spans.len() { starts[n + 1] } else { limit })
+        let old = t.clips[owner[first]]
+        let some = [words[i].clone() for i in first..last + 1]
+        let new = old.clone()
+        new.params.set("content", .Text(joined(some)))
+        set_spoken(mut new, some, from, to)
+        if !kept.contains(owner[first]) {
+            kept.push(owner[first])
+            // One that had just these words is left alone.
+            let is_first = first == 0 || owner[first - 1] != owner[first]
+            if is_first && is_last && owner[first] == owner[last] && from == old.start && to == old.end() { continue }
+            // A caption whose words are the same ones stays as it was typed, line breaks and all.
+            if joined(some) == std.text.join(std.text.split_whitespace(words_text(old)), " ") { new.params.set("content", .Text(words_text(old))) }
+            edits.append_move(caption_edits(s, old, new))
+            continue
+        }
+        let next: u64 = 2
+        new.id = next_name(mut used, "${called(old)}-", mut next)
+        new.agent_id = .Some(new.id.clone())
+        new.human_fields = .None
+        new.name = short(joined(some))
+        edits.push(project.Edit.insert_clip(s.id, t.id, move new, .None))
+    }
+    for i in run { if !kept.contains(i) { edits.push(project.Edit.remove_clip(s.id, t.clips[i].id)) } }
+    run.clear()
+}
+
+/// Refuses times that don't fit the words of `text`, and puts small misfits of real speech right: a word that runs
+/// into the next one ends there, and a last word that ends a little after the caption ends with it.
+priv fn checked_words(text: str, move words: Vec<project.Word>, length: f64) -> Vec<project.Word> fails { Stop } {
+    let parts = std.text.split_whitespace(text)
+    if parts.len() != words.len() { fail stop("The text has ${parts.len()} words and \"words\" has ${words.len()}. Send one for each word of the text, or leave \"words\" out.") }
+    for i in 0..words.len() {
+        let said = words[i].text.trim()
+        let place = "Word ${i + 1} (\"${said}\")"
+        if said != parts[i] { fail stop("${place} is not that of the text, which has \"${parts[i]}\" there. Send the same words in the same order.") }
+        if i + 1 < words.len() {
+            if words[i + 1].start <= words[i].start { fail stop("${place} starts at ${num(words[i].start)} s, and the one after it no later (${num(words[i + 1].start)} s). Send them in the order they are said.") }
+            words[i].end = std.f64.min(words[i].end, words[i + 1].start)
+        }
+        if words[i].end <= words[i].start { fail stop("${place} ends at ${num(words[i].end)} s, not after its start at ${num(words[i].start)} s.") }
+        if i + 1 == words.len() && words[i].end <= length + 0.25 { words[i].end = std.f64.min(words[i].end, length) }
+        if words[i].end > length || words[i].end <= words[i].start { fail stop("${place} plays from ${num(words[i].start)} to ${num(words[i].end)} s, past the end of the caption at ${num(length)} s. Send seconds from the start of the caption.") }
+        words[i].text = parts[i].clone()
+    }
+    words
+}
+
+/// The words as somebody heard them, and as they are written.
+priv struct Fix { heard: Vec<str>, written: str }
+
+/// Changes what texts say. With `"text"` it is all of one text; with `"heard"` and `"written"` it is a word or a few of
+/// them, wherever they are. Words that stay keep their times.
+priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "clip track text words heard written fixes", false)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let v = feature.Values.new()
+    let fixes = fixes_asked(ask)?
+    if fixes.is_empty() {
+        let id = one_text(ask, s)?
+        let c = s.clip(id) ?? fail stop(no_text(s, id))
+        let given = if feature.has(ask, "text") { feature.text(ask, "text") ?? "" } else { std.text.from_utf8_lossy(body) }
+        if given.trim().is_empty() && ask.get("words").is_none() { fail stop("Send \"text\" with all the words of this text, or \"heard\" and \"written\" for one word, as {\"heard\":\"rok star\",\"written\":\"Rockstar\"}.") }
+        if given.trim().is_empty() { given = words_text(c) }
+        let new = c.to_owned()
+        say(mut new, given)
+        if ask.get("words") is .Some(list) {
+            let length = c.trim_start.add(c.duration).add(c.trim_end).to_seconds()
+            new.content = .Text(.Some(project.Caption { words: checked_words(given, read_words(list)?, length)? }))
+        }
+        v.text("clip", id)
+        return step(ask, p, "Fix text", caption_edits(s, c, new), v)?
+    }
+    let ids = if feature.has(ask, "clip") || feature.has(ask, "track") { texts_of(ask, s)? } else { in_time(s, { c => is_text(c) && !is_shut(s, c) }) }
+    let edits: Vec<project.Edit> = []
+    let count: u64 = 0
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let new = c.to_owned()
+        let n = fix_all(mut new, fixes)
+        if n == 0 { continue }
+        count += n
+        edits.append_move(caption_edits(s, c, new))
+    }
+    if count == 0 { fail stop("No text here has \"${std.text.join(fixes[0].heard, " ")}\". text.list shows what they say.") }
+    v.count("fixed", count)
+    step_where_free(ask, p, "Fix words", move edits, move v)?
+}
+
+/// Gives a text other words. In a caption those that stay keep their times.
+priv fn say(mut c: project.Clip, given: str) {
+    if c.content is .Text(.Some(caption)) {
+        let from = c.trim_start.to_seconds()
+        let to = c.trim_start.add(c.duration).add(c.trim_end).to_seconds()
+        let words = matched(caption.words, given, from, to)
+        let guessed = !words.is_empty() && words.all({ w => w.approximate })
+        c.content = .Text(.Some(project.Caption { words, approximate: guessed }))
+    }
+    c.params.set("content", .Text(given.clone()))
+}
+
+/// The fixes of a message: one, or a list `"fixes"` of pairs. Longer ones come first.
+priv fn fixes_asked(ask: std.json.DocNode) -> Vec<Fix> fails { Stop } {
+    let form = "Send \"heard\" and \"written\", as {\"heard\":\"rok star\",\"written\":\"Rockstar\"}, or \"fixes\" with a list of such pairs, as [[\"rok star\",\"Rockstar\"]]."
+    let out: Vec<Fix> = []
+    if feature.has(ask, "heard") || feature.has(ask, "written") {
+        let heard = feature.text(ask, "heard") ?? fail stop(form)
+        let written = feature.text(ask, "written") ?? fail stop(form)
+        out.push(Fix { heard: keys_of(heard), written: written.trim() })
+    }
+    if ask.get("fixes") is .Some(list) {
+        if !list.is_array() { fail stop(form) }
+        let items = list.elems()
+        while items.next(list) is .Some(n) {
+            if !n.is_array() { fail stop(form) }
+            let heard = if n.at(0) is .Some(x) { x.as_str() ?? "" } else { "" }
+            let written = if n.at(1) is .Some(x) { x.as_str() ?? "" } else { "" }
+            out.push(Fix { heard: keys_of(heard), written: written.trim() })
+        }
+        if out.is_empty() || out.len() > 500 { fail stop(form) }
+    }
+    for f in out { if f.heard.is_empty() || f.written.is_empty() { fail stop(form) } }
+    out.sort_by({ a, b => b.heard.len().cmp(a.heard.len()) })
+    out
+}
+
+priv fn keys_of(text: str) -> Vec<str> { [key_of(w) for w in std.text.split_whitespace(text)] }
+
+/// Where `keys` are said one after the other in `all`, from `at` on.
+priv fn are_at(all: Vec<str>, at: u64, keys: Vec<str>) -> bool {
+    if keys.is_empty() || at + keys.len() > all.len() { return false }
+    for i in 0..keys.len() { if all[at + i] != keys[i] { return false } }
+    true
+}
+
+/// Writes what was heard wrong as it should be, in the text and in the words with their times. Signs around it stay.
+/// Words that become one share their time. Answers how many it found.
+priv fn fix_all(mut c: project.Clip, fixes: Vec<Fix>) -> u64 {
+    let lines: Vec<str> = []
+    let count: u64 = 0
+    for line in std.text.split(words_text(c), "\n") {
+        let parts = std.text.split_whitespace(line)
+        let plain = [project.Word { text: x.clone(), start: 0.0, end: 0.0 } for x in parts]
+        let (fixed, n) = with_fixes(plain, fixes)
+        count += n
+        lines.push(if n == 0 { line.clone() } else { joined(fixed) })
+    }
+    if c.content is .Text(.Some(caption)) {
+        let (fixed, n) = with_fixes(caption.words, fixes)
+        // Over a line break it is one thing in the words, and two in the lines.
+        if n > count { lines = [joined(fixed)] }
+        count = std.num.max(count, n)
+        if n > 0 { c.content = .Text(.Some(project.Caption { words: fixed, approximate: caption.approximate })) }
+    }
+    if count > 0 { c.params.set("content", .Text(std.text.join(lines, "\n"))) }
+    count
+}
+
+priv fn with_fixes(words: Vec<project.Word>, fixes: Vec<Fix>) -> (Vec<project.Word>, u64) {
+    let keys = [key_of(w.text) for w in words]
+    let out: Vec<project.Word> = []
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < words.len() {
+        let hit: Option<u64> = fixes.find_index({ f => are_at(keys, i, f.heard) })
+        let found = false
+        if hit is .Some(k) {
+            let last = i + fixes[k].heard.len() - 1
+            let text = "${signs_before(words[i].text)}${fixes[k].written}${signs_after(words[last].text)}"
+            let was = joined([words[n].clone() for n in i..last + 1])
+            if text != was {
+                let parts = std.text.split_whitespace(text)
+                let each = (words[last].end - words[i].start) / std.num.max(parts.len(), 1).to_f64()
+                let key = false
+                for n in i..last + 1 { if words[n].highlight { key = true } }
+                for n in 0..parts.len() {
+                    let start = words[i].start + each * n.to_f64()
+                    out.push(project.Word { text: parts[n].clone(), start, end: if n + 1 == parts.len() { words[last].end } else { start + each }, highlight: key, approximate: words[i].approximate || parts.len() > 1 })
+                }
+                count += 1
+                i = last + 1
+                found = true
+            }
+        }
+        if !found {
+            out.push(words[i].clone())
+            i += 1
+        }
+    }
+    (out, count)
+}
+
+/// The signs a word starts with, as a bracket or a quote.
+priv fn signs_before(word: str) -> str {
+    let out = ""
+    for c in word.chars() {
+        if std.text.is_alphanumeric(c) { return out }
+        std.text.push_char(mut out, c)
+    }
+    ""
+}
+
+/// The signs a word ends with, as a comma.
+priv fn signs_after(word: str) -> str {
+    let out = ""
+    for c in word.chars() { if std.text.is_alphanumeric(c) { out = "" } else { std.text.push_char(mut out, c) } }
+    out
+}
+
+/// Says which words matter: they get the color and the size a style has for them. `"on":false` takes that back.
+priv fn mark_words(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "clip track words on color size", false)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let form = "Send \"words\" with the words that matter, as {\"words\":[\"Rockstar\",\"GTA VI\"],\"color\":\"#37d67a\",\"size\":1.2}."
+    let list = ask.get("words") ?? fail stop(form)
+    let wanted: Vec<Vec<str>> = []
+    if list.as_str() is .Some(one) { wanted.push(keys_of(one)) }
+    if list.is_array() {
+        let items = list.elems()
+        while items.next(list) is .Some(n) { wanted.push(keys_of(n.as_str() ?? fail stop(form))) }
+    }
+    wanted.retain({ keys => !keys.is_empty() })
+    if wanted.is_empty() || wanted.len() > 500 { fail stop(form) }
+    wanted.sort_by({ a, b => b.len().cmp(a.len()) })
+    let on = feature.flag(ask, "on") ?? true
+    let look = project.Params.new()
+    if ask.get("color") is .Some(n) { put(mut look, "caption.highlightColor", n, "color")? }
+    if ask.get("size") is .Some(n) { put(mut look, "caption.highlightScale", n, "size")? }
+    let edits: Vec<project.Edit> = []
+    let count: u64 = 0
+    for id in texts_of(ask, s)? {
+        let c = s.clip(id) ?? continue
+        let new = c.to_owned()
+        let n = mark_in(mut new, wanted, on)
+        if n == 0 { continue }
+        count += n
+        edits.append_move(caption_edits(s, c, new))
+        edits.append_move(look_edits(s, c, look, false))
+    }
+    if count == 0 { fail stop("No caption here has these words. text.list shows what they say.") }
+    let v = feature.Values.new()
+    v.count("marked", count)
+    step_where_free(ask, p, "Important words", move edits, move v)?
+}
+
+/// Sets which words matter, longer ones first, each word once. Answers how many it found.
+priv fn mark_in(mut c: project.Clip, wanted: Vec<Vec<str>>, on: bool) -> u64 {
+    let .Text(.Some(caption)) = c.content else { return 0 }
+    let new = caption.clone()
+    let keys = [key_of(w.text) for w in new.words]
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < keys.len() {
+        if wanted.find_index({ w => are_at(keys, i, w) }) is .Some(k) {
+            for n in 0..wanted[k].len() { new.words[i + n].highlight = on }
+            count += wanted[k].len()
+            i += wanted[k].len()
+        } else { i += 1 }
+    }
+    if count > 0 { c.content = .Text(.Some(move new)) }
+    count
+}
+
+/// Makes two captions of one, before a word (`"word"`, counted from 1) or at a time. Each keeps its words' times.
+priv fn split_caption(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "clip word at", false)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let id = one_text(ask, s)?
+    let c = s.clip(id) ?? fail stop(no_text(s, id))
+    let words = shown_words(c)
+    if words.len() < 2 { fail stop("The caption \"${id}\" has less than two words with times. Send the id of another one.") }
+    if !c.animations.is_empty() { fail stop("The caption \"${id}\" has keyframes. Send agent.split to cut it at a time.") }
+    let form = "Send \"word\" from 2 to ${words.len()}: the second caption starts with it (\"${words[1].text}\" is 2)."
+    let k: u64 = 0
+    if feature.number(ask, "word") is .Some(n) {
+        if !(n >= 2.0 && n <= words.len().to_f64()) || n != std.f64.round(n) { fail stop(form) }
+        k = n.to_u64() - 1
+    } else {
+        let at = feature.number(ask, "at") ?? fail stop(form)
+        k = words.find_index({ w => (w.start + w.end) / 2.0 >= at }) ?? words.len()
+        if k == 0 || k == words.len() { fail stop("The words of \"${id}\" are said from ${num(words[0].start)} to ${num(words[words.len() - 1].end)} s. Send \"at\" between them, or \"word\" from 2 to ${words.len()}.") }
+    }
+    let cut = tempo.Time.seconds(words[k].start)
+    if cut <= c.start || cut >= c.end() { fail stop(form) }
+    let left = c.to_owned()
+    let first = [words[i].clone() for i in 0..k]
+    left.params.set("content", .Text(joined(first)))
+    set_spoken(mut left, first, c.start, cut)
+    let right = c.to_owned()
+    let rest = [words[i].clone() for i in k..words.len()]
+    right.params.set("content", .Text(joined(rest)))
+    set_spoken(mut right, rest, cut, c.end())
+    let used = names_used(p)
+    let next: u64 = 2
+    right.id = next_name(mut used, "${called(c)}-", mut next)
+    right.agent_id = .Some(right.id.clone())
+    right.human_fields = .None
+    right.name = short(joined(rest))
+    let v = feature.Values.new()
+    v.text("left", id)
+    v.text("right", right.id)
+    let edits = caption_edits(s, c, left)
+    let row = s.track_of(id) ?? ""
+    let on = "${row}"
+    edits.push(project.Edit.insert_clip(s.id, on, move right, .None))
+    step(ask, p, "Split caption", move edits, v)?
+}
+
+/// Makes one caption of `"clip"` and the next one on its track. It keeps the look of the first.
+priv fn merge_captions(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "clip", false)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let id = one_text(ask, s)?
+    let c = s.clip(id) ?? fail stop(no_text(s, id))
+    if !is_caption(c) { fail stop("The text \"${id}\" is no caption. Send text.fix with all its words, and agent.delete for the other one.") }
+    let on = s.track_of(id) ?? ""
+    let later = in_time(s, { d => d.start >= c.start && d.id != id && (s.track_of(d.id) ?? "") == on })
+    let after = later.get_view(0) ?? fail stop("\"${id}\" is the last caption of its track. Send the id of the one before it.")
+    let next = "${after}"
+    let d = s.clip(next) ?? fail stop(no_text(s, next))
+    if !is_caption(d) || d.links.caption_of != c.links.caption_of { fail stop("The next one, \"${next}\", is not a caption of the same recording. Send the id of another caption.") }
+    if is_shut(s, d) { fail stop(shut_line(next)) }
+    let free = (feature.flag(ask, "over") ?? false) || (feature.flag(ask, "person") ?? false)
+    if !free && is_persons_caption(d) { fail stop(persons_line(next, ["the text"])) }
+    let words = words_or_even(c)
+    for w in words_or_even(d) { words.push(w.clone()) }
+    let new = c.to_owned()
+    new.params.set("content", .Text(joined(words)))
+    set_spoken(mut new, words, c.start, d.end())
+    let edits = caption_edits(s, c, new)
+    edits.push(project.Edit.remove_clip(s.id, next))
+    let v = feature.Values.new()
+    v.text("clip", id)
+    v.text("gone", next)
+    step(ask, p, "Merge captions", move edits, v)?
+}
+
+priv fn words_or_even(c: project.Clip) -> Vec<project.Word> {
+    let words = shown_words(c)
+    if words.is_empty() { even_words(words_text(c), c.start.to_seconds(), c.end().to_seconds()) } else { words }
+}
+
+/// How far a cut stays from the words around it, in seconds.
+priv const PAD: f64 = 0.08
+
+/// Takes "eh", "umm" and the like out of the captions. With `"cut":true` the time they are said in is cut out of the
+/// timeline too, on whole frames, and the captions follow.
+priv fn take_fillers(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
+    check_names(ask, "clip track cut", false)?
+    let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
+    let ids = texts_of(ask, s)?
+    if (feature.flag(ask, "cut") ?? false) { return cut_fillers(ask, p, s, ids)? }
+    let edits: Vec<project.Edit> = []
+    let count: u64 = 0
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let .Text(.Some(caption)) = c.content else { continue }
+        let left = caption.clone()
+        left.words.retain({ w => !is_filler(w.text) })
+        let n = caption.words.len() - left.words.len()
+        if n == 0 { continue }
+        count += n
+        if left.words.is_empty() { edits.push(project.Edit.remove_clip(s.id, id)); continue }
+        let new = c.to_owned()
+        let lines: Vec<str> = []
+        for line in std.text.split(words_text(c), "\n") {
+            let some = std.text.split_whitespace(line)
+            some.retain({ w => !is_filler(w) })
+            if !some.is_empty() { lines.push(std.text.join(some, " ")) }
+        }
+        new.params.set("content", .Text(std.text.join(lines, "\n")))
+        new.content = .Text(.Some(move left))
+        edits.append_move(caption_edits(s, c, new))
+    }
+    if count == 0 { fail stop(NO_FILLERS) }
+    let v = feature.Values.new()
+    v.count("words", count)
+    step_where_free(ask, p, "Filler words", move edits, move v)?
+}
+
+priv const NO_FILLERS: str = "No caption here has a filler word such as \"eh\" or \"umm\". Nothing changes."
+
+priv fn cut_fillers(ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>) -> feature.Reply fails { Stop } {
+    let words: Vec<project.Word> = []
+    for id in ids { if s.clip(id) is .Some(c) { for w in shown_words(c) { words.push(w.clone()) } } }
+    words.sort_by({ a, b => ticks_of(a.start).cmp(ticks_of(b.start)) })
+    let how = how_of(ask, p)
+    let grid = how.fps.grid()
+    let cuts: Vec<(tempo.Time, tempo.Time)> = []
+    let count: u64 = 0
+    let i: u64 = 0
+    while i < words.len() {
+        if !is_filler(words[i].text) { i += 1; continue }
+        let last = i
+        while last + 1 < words.len() && is_filler(words[last + 1].text) { last += 1 }
+        for n in i..last + 1 { if words[n].approximate { fail stop("The time of \"${words[n].text}\" is a guess, so it can't be cut out. Send text.caption with the times that were heard, or this without \"cut\".") } }
+        let from = if i == 0 { words[i].start } else { std.f64.min(words[i].start, words[i - 1].end + PAD) }
+        let to = if last + 1 == words.len() { words[last].end } else { std.f64.max(words[last].end, words[last + 1].start - PAD) }
+        let first = grid.ceil(tempo.Time.seconds(from))
+        let end = grid.floor(tempo.Time.seconds(to))
+        if end > first { cuts.push((first, end)); count += last + 1 - i }
+        i = last + 1
+    }
+    if cuts.is_empty() { fail stop(NO_FILLERS) }
+    // The last one first, so that the times of the others stay true.
+    cuts.reverse()
+    let work = p.clone()
+    let edits: Vec<project.Edit> = []
+    let names = timeline.Ids.new("text-part-")
+    let shorter = tempo.Time.ZERO
+    for (from, to) in cuts {
+        let .Some(now) = work.scene(s.id) else { break }
+        let more = timeline.cut_range(now, how, mut names, from, to) catch { why => fail stop(refusal_line(why, s)) }
+        edits.append_cloned(more)
+        let _ = try work.apply_all(move more)
+        shorter = shorter.add(to.sub(from))
+    }
+    let v = feature.Values.new()
+    v.count("words", count)
+    v.number("shorter", shorter.to_seconds())
+    made("Cut filler words", move edits, v)?
+}

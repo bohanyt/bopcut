@@ -1,0 +1,215 @@
+/// Masks: shapes that show only a part of a clip.
+namespace looks
+
+priv const SHAPES: [Kind; 9] = [
+    Kind { name: "rectangle", does: "a box" },
+    Kind { name: "ellipse", does: "round" },
+    Kind { name: "split", does: "one side of a line" },
+    Kind { name: "cinematic-bars", does: "a band across, dark above and below" },
+    Kind { name: "heart", does: "a heart" },
+    Kind { name: "diamond", does: "a square on its corner" },
+    Kind { name: "star", does: "a star" },
+    Kind { name: "text", does: "the shape of words: \"content\"" },
+    Kind { name: "freeform", does: "any shape: \"points\"" },
+]
+
+priv const HOWS: str = "add (its shape shows too), subtract (its shape is cut out), intersect (only what is in it stays), none (off)"
+
+priv fn shape_names() -> str { std.text.join([x.name.clone() for x in SHAPES], ", ") }
+
+priv fn shape_of(name: str) -> Option<str> {
+    let usual = match name {
+        "circle" | "oval" | "round" => "ellipse",
+        "box" | "square" | "rect" => "rectangle",
+        "bars" => "cinematic-bars",
+        "line" => "split",
+        _ => name.clone(),
+    }
+    if SHAPES.any({ x => x.name == usual }) { .Some(usual) } else { .None }
+}
+
+/// Gives clips a mask, or changes one they have.
+priv fn put_mask(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let ids = animation.free_clips(ask, s)?
+    let is_new = animation.flag_in(ask, "new")? ?? false
+    if !feature.has(ask, "shape") && !feature.has(ask, "mask") { fail animation.stop("Send \"shape\" with one of: ${shape_names()}. Or \"mask\" with one the clip has, to change it.") }
+    let how = feature.text(ask, "how")
+    let hows: Vec<str> = ["add", "subtract", "intersect", "none"]
+    if feature.has(ask, "how") && !hows.contains(how ?? "") { fail animation.stop("\"how\" is one of: ${HOWS}.") }
+    let drawn = shape_drawn(ask)?
+    let edits: Vec<project.Edit> = []
+    let v = feature.Values.new()
+    animation.put_clips(mut v, ids)
+    for id in ids {
+        let old = s.clip(id) ?? continue
+        animation.need_shown(old)?
+        need_own_look(s, old)?
+        let new = old.to_owned()
+        let there: Option<u64> = if feature.has(ask, "mask") { .Some(need_mask(ask, old)?) } else { .None }
+        if there.is_none() {
+            let sent = feature.text(ask, "shape") ?? ""
+            let shape = shape_of(sent) ?? fail animation.stop("There is no shape \"${sent}\". Send one of: ${shape_names()}.")
+            if !is_new { there = same_shape(old, shape)? }
+            if there.is_none() {
+                if shape == "freeform" && drawn.is_none() { fail animation.stop("Send \"points\" with the corners of the shape: ${CORNERS}") }
+                if shape == "text" && (feature.text(ask, "content") ?? "").is_empty() { fail animation.stop("Send \"content\" with the words of the mask, as {\"shape\":\"text\",\"content\":\"WOW\"}.") }
+                new.masks.push(new_mask(old, shape))
+            }
+        }
+        let i = there ?? new.masks.len() - 1
+        let kind = new.masks[i].kind.clone()
+        let known: Vec<str> = ["shape", "mask", "how", "new"]
+        if kind == "freeform" {
+            known.push("points")
+            if drawn is .Some(d) {
+                // The points are where they were sent, also in a mask that was moved before.
+                for (key, x) in [("centerX", d.x), ("centerY", d.y), ("rotation", 0.0), ("scale", 1.0)] {
+                    need_mask_still(old, new.masks[i].id, i, key)?
+                    new.masks[i].params.set(key, .Number(x))
+                }
+                new.masks[i].params.set("path", .Json(d.path.clone()))
+                new.masks[i].params.set("closed", .Flag(true))
+            }
+        }
+        let given = sent_settings(ask, .Mask, kind, known)?
+        for x in given.entries_view() {
+            need_mask_still(old, new.masks[i].id, i, x.key)?
+            new.masks[i].params.set(x.key, x.value.clone())
+        }
+        if how is .Some(mode) { new.masks[i].mode = .Some(mode.clone()) }
+        // A lone mask that shows its shape says no mode.
+        if new.masks.len() == 1 && new.masks[0].mode == Option.Some("add") { new.masks[0].mode = .None }
+        if ids.len() == 1 { v.text("mask", new.masks[i].id) }
+        animation.add_changes(mut edits, s.id, old, new)
+    }
+    animation.step(ask, p, "Change mask", move edits, v)?
+}
+
+/// A setting with keyframes shows those, not the value that would be set.
+priv fn need_mask_still(c: project.Clip, mask: str, i: u64, key: str) fails { animation.Stop } {
+    let path = std.text.join(["masks", mask.clone(), "params", key.clone()], ".")
+    if c.animations.any({ a => a.path == path }) { fail animation.stop("\"${key}\" has keyframes on \"${c.id}\", which show instead of its value. Send animation.set with \"set\":\"masks.${i}.${key}\" and \"at\", or animation.clear first.") }
+}
+
+/// A shape of the message: its points as the project has them, around its middle, and where that is.
+priv struct Drawn { path: str, x: f64, y: f64 }
+
+priv const CORNERS: str = "3 to 200 of them as [x, y], shares of the clip from its middle, as [[-0.3,0.3],[0,-0.3],[0.3,0.3]]. -0.5 is the left or top edge, 0.5 the right or bottom one. For a curve [x, y, inX, inY, outX, outY], with handles that count from the point."
+
+/// What the project calls the numbers of a point.
+priv const POINT_CELLS: [str; 6] = ["x", "y", "inX", "inY", "outX", "outY"]
+
+priv fn shape_drawn(ask: std.json.DocNode) -> Option<Drawn> fails { animation.Stop } {
+    let at = ask.get("points") ?? return .None
+    let wrong = "\"points\" are the corners of the shape: ${CORNERS}"
+    if !at.is_array() || at.len() < 3 || at.len() > 200 { fail animation.stop(wrong) }
+    let points: Vec<Vec<f64>> = []
+    for i in 0..at.len() {
+        let one = at.at(i) ?? fail animation.stop(wrong)
+        if !one.is_array() || (one.len() != 2 && one.len() != 6) { fail animation.stop(wrong) }
+        let point: Vec<f64> = []
+        for k in 0..one.len() {
+            let cell = one.at(k) ?? fail animation.stop(wrong)
+            let x = cell.as_f64() ?? fail animation.stop(wrong)
+            if !(std.f64.abs(x) <= 2.0) { fail animation.stop(wrong) }
+            point.push(x)
+        }
+        while point.len() < 6 { point.push(0.0) }
+        points.push(move point)
+    }
+    let least = [points[0][0], points[0][1]]
+    let most = [points[0][0], points[0][1]]
+    for point in points {
+        for k in 0..2 {
+            least[k] = std.f64.min(least[k], point[k])
+            most[k] = std.f64.max(most[k], point[k])
+        }
+    }
+    if most[0] - least[0] < 0.0001 && most[1] - least[1] < 0.0001 { fail animation.stop(wrong) }
+    let (x, y) = ((least[0] + most[0]) / 2.0, (least[1] + most[1]) / 2.0)
+    let said: Vec<str> = []
+    for i in 0..points.len() {
+        let q = points[i].clone()
+let cells: Vec<str> = []
+        for k in 0..6 {
+            let from = if k == 0 { x } else if k == 1 { y } else { 0.0 }
+            cells.push("\"${POINT_CELLS[k]}\":${point_said(points[i][k] - from)}")
+        }
+        said.push("{\"id\":\"p${i + 1}\",${std.text.join(cells, ",")}}")
+    }
+    .Some(Drawn { path: "[${std.text.join(said, ",")}]", x, y })
+}
+
+/// A mask with the usual settings. After others it has to say what it does, or it counts as off.
+priv fn new_mask(c: project.Clip, shape: str) -> project.Mask {
+    let id = "${c.id}:${shape}"
+    let n: u64 = 2
+    while c.masks.any({ m => m.id == id }) {
+        id = "${c.id}:${shape}-${n}"
+        n += 1
+    }
+    let m = project.Mask { id, kind: shape.clone(), mode: if c.masks.is_empty() { .None } else { .Some("add") } }
+    for x in settings_for(.Mask, shape) { if x.key != "canvasLocked" { m.params.set(x.key, x.rest.clone()) } }
+    m
+}
+
+priv fn same_shape(c: project.Clip, shape: str) -> Option<u64> fails { animation.Stop } {
+    let same: Vec<str> = [m.id.clone() for m in c.masks if m.kind == shape]
+    if same.len() > 1 { fail animation.stop("\"${c.id}\" has ${same.len()} masks of the shape ${shape}. Send \"mask\" with one of their ids: ${std.text.join(same, ", ")}. Or \"new\":true for one more.") }
+    c.masks.find_index({ m => m.kind == shape })
+}
+
+/// The mask under "mask": its id, its shape, or its place, counted from 0.
+priv fn need_mask(ask: std.json.DocNode, c: project.Clip) -> u64 fails { animation.Stop } {
+    if c.masks.is_empty() { fail animation.stop("\"${c.id}\" has no masks. Send looks.mask with \"shape\" to give it one.") }
+    if feature.number(ask, "mask") is .Some(n) {
+        for i in 0..c.masks.len() { if n == i.to_f64() { return i } }
+        fail animation.stop("\"mask\" counts from 0, and \"${c.id}\" has ${c.masks.len()}.")
+    }
+    let name = feature.text(ask, "mask") ?? fail animation.stop("\"mask\" is the id of a mask, its shape, or its place counted from 0.")
+    if c.masks.find_index({ m => m.id == name }) is .Some(i) { return i }
+    let there = std.text.join([m.kind.clone() for m in c.masks], ", ")
+    let shape = shape_of(name) ?? fail animation.stop("\"${c.id}\" has no mask \"${name}\". It has: ${there}.")
+    same_shape(c, shape)? ?? fail animation.stop("\"${c.id}\" has no mask \"${name}\". It has: ${there}.")
+}
+
+/// Takes a mask off, with its keyframes.
+priv fn remove_mask(mut c: project.Clip, i: u64) {
+    let gone = c.masks.try_remove(i) ?? return
+    let prefix = "masks.${gone.id}."
+    c.animations.retain({ a => !a.path.starts_with(prefix) })
+}
+
+/// How a clip mixes with what is under it. The names are those of CSS.
+priv const BLENDS: [str; 17] = ["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"]
+
+priv fn blend(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let names = std.text.join([x.clone() for x in BLENDS], ", ")
+    let sent = feature.text(ask, "blend") ?? fail animation.stop("Send \"blend\" with one of: ${names}.")
+    let mode = if sent == "add" || sent == "linear-dodge" { "plus-lighter" } else { sent.clone() }
+    if !BLENDS.any({ x => x == mode }) { fail animation.stop("There is no blend mode \"${sent}\". Send one of: ${names}.") }
+    set_own(ask, p, "Blend clips", "blendMode", .Text(mode), .Text("normal"))?
+}
+
+priv fn opacity(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let x = animation.number_in(ask, "opacity", 0.0, 1.0)? ?? fail animation.stop("Send \"opacity\" from 0 (not to be seen) to 1.")
+    set_own(ask, p, "Set opacity", "opacity", .Number(x), .Number(1.0))?
+}
+
+/// Sets a setting that every clip in the picture has. `usual` is what it is when nothing says it.
+priv fn set_own(ask: std.json.DocNode, p: project.Project, label: str, key: str, x: project.Value, usual: project.Value) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let ids = animation.free_clips(ask, s)?
+    let edits: Vec<project.Edit> = []
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        animation.need_shown(c)?
+        if c.animations.any({ a => a.path == key }) { fail animation.stop("\"${key}\" of \"${id}\" has keyframes, which show instead of its value. Send animation.set with \"set\":\"${key}\" and \"at\", or animation.clear first.") }
+        let now = if c.params.get_view(key) is .Some(set) { set.to_owned() } else { usual.clone() }
+        if now != x { edits.push(project.Edit.set_param(s.id, id, key, .Some(x.clone()))) }
+    }
+    let v = feature.Values.new()
+    animation.put_clips(mut v, ids)
+    animation.step(ask, p, label, move edits, v)?
+}

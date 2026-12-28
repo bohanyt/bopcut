@@ -5,7 +5,10 @@ namespace core
 priv fn features(prefix: str, name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
     match prefix {
         "agent" => agent.call(name, ask, body, p),
+        "animation" => animation.call(name, ask, body, p),
         "example" => example.call(name, ask, body, p),
+        "looks" => looks.call(name, ask, body, p),
+        "text" => text.call(name, ask, body, p),
         _ => .Unknown,
     }
 }

@@ -62,9 +62,9 @@ function packageWith(names) {
 	const text = read("core/package.blood");
 	const deps = /^(\s*deps:\s*)\[(.*)\]\s*$/m.exec(text);
 	if (!deps) throw Error("core/package.blood has no line of deps");
-	const own = Array.from(deps[2].matchAll(/Dep \{ name: "([^"]+)" \}/g), ([, name]) => name).filter(
-		(name) => name !== "feature" && !names.includes(name),
-	);
+	const before = Array.from(deps[2].matchAll(/Dep \{ name: "([^"]+)" \}/g), ([, name]) => name);
+	// Its own stand before `feature`; what comes after it is written anew, so a renamed package leaves nothing.
+	const own = before.slice(0, before.indexOf("feature"));
 	const all = [...own, "feature", ...names].map((name) => `Dep { name: "${name}" }`).join(", ");
 	return text.replace(deps[0], `${deps[1]}[${all}]`);
 }

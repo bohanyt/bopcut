@@ -1,0 +1,7 @@
+/// How things look: effects, colour looks, LUTs and curves, green screen, outline, masks, blend modes, opacity, and the
+/// transitions between clips. The messages are "looks.NAME"; `README.md` lists them.
+Package {
+    name: "looks"
+    caps: []
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }, Dep { name: "animation" }]
+}
