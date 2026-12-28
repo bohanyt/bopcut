@@ -334,3 +334,6 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 	font: 500 var(--text, 13px) system-ui, sans-serif;
 	text-align: center;
 }
+
+/* The words of a text are its name. The field comes back when Rename asks for it. */
+#settings:has(.panel .lines) #details input:not(:focus) { position: absolute; opacity: 0; pointer-events: none; }
