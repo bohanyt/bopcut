@@ -25,6 +25,8 @@ test "a part counts from its start, with the chapter that runs there first" {
 test "what a video site would not show is told" {
     let p = noted(40.0, [chapter(0.4, "Chapter: Cold open"), chapter(0.7, "Chapter: Also open"), chapter(15.1, "Chapter: A"), chapter(15.8, "Chapter: B"), chapter(33.0, "Chapter: C"), chapter(50.0, "Chapter: Past")])
     assert send(p, "chapters", "{}") == "{\"chapters\":3,\"warnings\":[\"The chapter \\\"Past\\\" at 0:50 is after the end of the video, and is left out.\",\"The chapter \\\"Also open\\\" comes in the same second as \\\"Cold open\\\", and is left out.\",\"The chapter \\\"B\\\" comes in the same second as \\\"A\\\", and is left out.\",\"The chapter \\\"C\\\" is shorter than 10 s. A video site wants at least 10.\"]}\n0:00 Cold open\n0:15 A\n0:33 C"
+    // The time is that of the timeline, where the note is.
+    assert send(p, "chapters", r#"{"from":10}"#).contains("\"Past\\\" at 0:50 is after")
     assert send(noted(40.0, [chapter(0.0, "Chapter: Only")]), "chapters", "{}").contains("There is 1.")
     assert short_clock(at(3751.2)) == "1:02:31" && short_clock(at(65.0)) == "1:05"
 }

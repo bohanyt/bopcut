@@ -1,0 +1,96 @@
+/// Who a character looks at, and what its hands hold.
+namespace model
+
+/// How far a head turns and tips by itself, in degrees.
+priv const NECK: f64 = 75.0
+
+/// Turns the head to a clip, to the camera or straight ahead. The body stays.
+priv fn look(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "clip to at seconds ease easing parts")?
+    let at = spot_of(ask, p, "clip")?
+    need_free(p, at)?
+    let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
+    let old = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
+    need_model(old)?
+    let new = old.to_owned()
+    take_file(ask, mut new)?
+    let to = animation.field_text(ask, "to")? ?? ""
+    let form = "Send \"to\" with a clip of the scene, \"camera\" or \"ahead\"."
+    if to.is_empty() { fail animation.stop(form) }
+    let head = limb_part(ask, new, "head")? ?? fail animation.stop("The model of \"${called(new)}\" has no part \"Head\". Say which it is, as {\"parts\":{\"head\":\"Kepala\"}}.")
+    let over = span_of(ask, new, 0.3)?
+    let when = if over is .Some(span) { span.end } else { tempo.Time.ZERO }
+    let time = new.start.add(when)
+    let turn = 0.0
+    let tip = 0.0
+    if to != "ahead" {
+        if !s.is_3d() && to != "camera" { fail animation.stop("\"${called(new)}\" stands alone and can look at the \"camera\" or \"ahead\". To look at another clip both have to be in a 3D scene: model.scene.") }
+        let frame = frame_of(p, s)
+        let here = point_of(new, when)
+        let eyes = here.y - chest_of(new, frame, when) * 1.25
+        let there = here
+        if to == "camera" { there = if s.is_3d() { eye_at(p, s, time) } else { Point { x: here.x, y: eyes, z: here.z + 1000.0 } } } else {
+            let id = named_in(s, to) ?? fail animation.stop("There is no clip \"${to}\" in this scene. ${form}")
+            if id == new.id { fail animation.stop("\"${to}\" can't look at itself. ${form}") }
+            if s.clip(id) is .Some(other) {
+                let t = time.sub(other.start).clamp(tempo.Time.ZERO, other.duration)
+                there = point_of(other, t)
+                there.y -= chest_of(other, frame, t) * 1.25
+            }
+        }
+        let way = nearest_turn(0.0, turn_to(here, there) - now_of(new, "rotationY", when))
+        turn = std.f64.clamp(way, 0.0 - NECK, NECK)
+        let far = std.f64.sqrt((there.x - here.x) * (there.x - here.x) + (there.z - here.z) * (there.z - here.z))
+        if far > 1.0 { tip = std.f64.clamp(std.f64.atan2(there.y - eyes, far) * 180.0 / std.f64.PI, -35.0, 35.0) }
+    }
+    for (axis, x) in [("rotationY", turn), ("rotationX", tip)] {
+        let set = setting_for(new, "part.${head}.${axis}") ?? continue
+        put(mut new, set, .Number(animation_round(x)), over)?
+    }
+    changed(ask, p, "Look", at.scene, old, new)?
+}
+
+/// Lets a hand hold another part of the same model, or let go. The engine bends the arm to it on every frame.
+priv fn hold(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "clip hand part x y z strength elbow release at seconds ease easing")?
+    let at = spot_of(ask, p, "clip")?
+    need_free(p, at)?
+    let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
+    let old = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
+    need_model(old)?
+    let new = old.to_owned()
+    take_file(ask, mut new)?
+    let sent = animation.field_text(ask, "hand")? ?? "right"
+    let hand = part_name(new, match sent { "right" | "R" => "HandR", "left" | "L" => "HandL", _ => sent.clone() })?
+    let over = span_of(ask, new, 0.3)?
+    let count: u64 = 0
+    if animation.field_text(ask, "part")? is .Some(name) {
+        let part = part_name(new, name)?
+        if part == hand { fail animation.stop("A hand can't hold itself. \"part\" is another part of the model, as \"Shovel\".") }
+        let set = setting_for(new, "hold.${hand}.object") ?? fail animation.stop(HOLD_FORM)
+        // What it holds is there at once; "strength" brings the hand to it.
+        let jump_at: Option<Span> = if over is .Some(span) { .Some(Span { at: span.at, end: span.at, ease: animation.Ease.Line }) } else { .None }
+        put(mut new, set, .Text(part), jump_at)?
+        if over is .Some(_) && !feature.has(ask, "strength") {
+            let pull = setting_for(new, "hold.${hand}.strength") ?? fail animation.stop(HOLD_FORM)
+            if !new.animations.any({ a => a.path == pull.path }) { new.params.set(pull.key, .Number(0.0)) }
+            put(mut new, pull, .Number(1.0), over)?
+        }
+        count += 1
+    }
+    let names: Vec<Short> = [
+        Short { name: "x", key: "hold.${hand}.positionX" }, Short { name: "y", key: "hold.${hand}.positionY" }, Short { name: "z", key: "hold.${hand}.positionZ" },
+        Short { name: "strength", key: "hold.${hand}.strength" }, Short { name: "elbow", key: "hold.${hand}.elbow" },
+    ]
+    count += put_named(ask, mut new, names, over)?
+    if animation.flag_in(ask, "release")? ?? false {
+        let key = if over is .Some(_) { "hold.${hand}.strength" } else { "hold.${hand}.object" }
+        let set = setting_for(new, key) ?? fail animation.stop(HOLD_FORM)
+        put(mut new, set, if over is .Some(_) { .Number(0.0) } else { .Text("") }, over)?
+        count += 1
+    }
+    if count == 0 { fail animation.stop(HOLD_FORM) }
+    changed(ask, p, "Hold", at.scene, old, new)?
+}
+
+priv const HOLD_FORM: str = "Send \"part\" with the part of the same model the hand holds, as {\"hand\":\"right\",\"part\":\"Shovel\"}; \"x\", \"y\", \"z\" move the grip along it, \"release\":true lets go."

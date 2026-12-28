@@ -59,6 +59,16 @@ priv fn times(p: project.Project, id: str) -> str {
 
 priv fn said(words: Vec<project.Word>) -> str { std.text.join(["${w.text} ${num(w.start)}-${num(w.end)}${if w.approximate { "~" } else { "" }}" for w in words], ", ") }
 
+/// Whether a caption says that the time of a word of it is a guess.
+priv fn is_guessed(p: project.Project, id: str) -> bool {
+    let .Some(c) = p.scenes[0].clip(id) else { return false }
+    let .Text(.Some(caption)) = c.content else { return false }
+    caption.approximate
+}
+
+/// How far below the middle of the frame each text of the first scene is, in the order of time.
+priv fn downs(p: project.Project) -> str { std.text.join([setting(p, id, DOWN) for id in in_time(p.scenes[0], { c => is_text(c) })], " ") }
+
 /// A setting of a clip as JSON, "null" when it has none.
 priv fn setting(p: project.Project, id: str, key: str) -> str {
     match p.scenes[0].clip(id) {

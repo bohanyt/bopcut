@@ -104,3 +104,6 @@ seen blood/picture/samples/pictures_tests.blood apps/web/src/masks/__tests__/sna
 # (0.1, 0.2) and a text 15 units high. The old editor's pictures of these cases were made with
 # exactly these numbers, so they stay.
 seen blood/check/gpu/cases.mjs apps/web/src/masks/__tests__/snap.test.ts
+
+# A font's name. The styles Bold and Keyword of saved projects use it, so new ones have to say the same.
+text Montserrat

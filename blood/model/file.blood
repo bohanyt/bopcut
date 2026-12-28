@@ -1,0 +1,71 @@
+/// What the engine knows about a model file and hands over with a message as `"file"`: the project has only the id of
+/// the file. It is kept on the clip as "model.file", so that one message with it is enough.
+namespace model
+
+priv const FILE: str = "model.file"
+
+priv struct Moving { name: str, seconds: f64 }
+
+/// `height` is in the units of the file, from the lowest point to the highest.
+priv struct File { parts: Vec<str> = [], animations: Vec<Moving> = [], height: f64 = 0.0 }
+
+priv const FILE_FORM: str = "\"file\" is what the engine found in the model, as {\"parts\":[\"Head\"],\"animations\":[{\"name\":\"Walk\",\"seconds\":1.2}],\"height\":1.9}. Leave it out."
+
+priv fn read_file(n: std.json.DocNode) -> Option<File> {
+    if !n.is_object() { return .None }
+    let out = File {}
+    if n.get("parts") is .Some(list) {
+        if !list.is_array() { return .None }
+        for i in 0..list.len() { if list.at(i) is .Some(x) { if x.as_str() is .Some(name) { if out.parts.len() < 5000 { out.parts.push(name.clone()) } } } }
+    }
+    if n.get("animations") is .Some(list) {
+        if !list.is_array() { return .None }
+        for i in 0..list.len() {
+            let x = list.at(i) ?? continue
+            let name = if x.get("name") is .Some(own) { own.as_str() ?? "" } else { x.as_str() ?? "" }
+            let long = if x.get("seconds") is .Some(own) { own.as_f64() ?? 0.0 } else { 0.0 }
+            if !name.is_empty() && out.animations.len() < 1000 { out.animations.push(Moving { name: name.clone(), seconds: if long.is_finite() { long } else { 0.0 } }) }
+        }
+    }
+    if n.get("height") is .Some(x) { out.height = x.as_f64() ?? 0.0 }
+    if !(out.height > 0.0 && out.height < 1000000.0) { out.height = 0.0 }
+    .Some(out)
+}
+
+priv fn write_file(f: File) -> str {
+    let v = feature.Values.new()
+    v.json("parts", "[${std.text.join([feature.quoted(x) for x in f.parts], ",")}]")
+    v.json("animations", "[${std.text.join(["{\"name\":${feature.quoted(x.name)},\"seconds\":${animation.num(x.seconds)}}" for x in f.animations], ",")}]")
+    if f.height > 0.0 { v.number("height", f.height) }
+    v.done()
+}
+
+/// Takes `"file"` of the message onto the clip.
+priv fn take_file(ask: std.json.DocNode, mut c: project.Clip) fails { animation.Stop } {
+    if !feature.has(ask, "file") { return }
+    let at = ask.get("file") ?? return
+    let f = read_file(at) ?? fail animation.stop(FILE_FORM)
+    c.params.set(FILE, .Json(write_file(f)))
+}
+
+/// What is known about the clip's model. None when nobody said: then no name of a part is refused.
+priv fn file_of(c: project.Clip) -> Option<File> {
+    let at = c.params.get_view(FILE)?
+    let .Json(text) = at else { return .None }
+    let doc = std.json.Doc.parse(text) catch { _bad => return .None }
+    read_file(doc.root())
+}
+
+/// The name of a part as the file has it: the engine makes spaces to "_" and drops the signs a setting's name can't have.
+priv fn part_name(c: project.Clip, sent: str) -> str fails { animation.Stop } {
+    let name = sent.trim().replace(" ", "_")
+    for sign in [".", ":", "/", "[", "]"] { name = name.replace(sign, "") }
+    if name.is_empty() { fail animation.stop("The name of a part is missing, as \"ArmR\".") }
+    let f = file_of(c) ?? return name
+    if f.parts.contains(name) { return name }
+    for x in f.parts { if x.lower() == name.lower() { return x.clone() } }
+    let some = f.parts.clone()
+    some.truncate(24)
+    if some.is_empty() { fail animation.stop("The model of \"${called(c)}\" has no parts that can move.") }
+    fail animation.stop("The model of \"${called(c)}\" has no part \"${sent}\". It has: ${std.text.join(some, ", ")}${if f.parts.len() > some.len() { " and ${f.parts.len() - some.len()} more" } else { "" }}.")
+}

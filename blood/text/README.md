@@ -23,7 +23,7 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | `text.count` | `count`, `clip`, `track` | Shares the words out again, at most so many in a caption |
 | `text.list` | `clip`, `track`, `from`, `to` | A line for each text: `cap-1 0.5-1.5: Hello there.`, words that matter in stars |
 | `text.fix` | `heard` and `written`, or `fixes`: `[["their","there"]]` | Writes a word another way wherever it was heard |
-| `text.fix` | `clip`, `text`, `words` | Other words for one text. Words that stay keep their times |
+| `text.fix` | `clip`, `text`, `words` | Other words for one text. Words that stay keep their times, and a caption with a word whose time is a guess says so (`approximate`) |
 | `text.mark` | `words`, `on`, `color`, `size`, `clip`, `track` | Words that matter, with their own color and size |
 | `text.split` | `clip`, `word` or `at` | Two captions. The second starts with that word (2 is the second) |
 | `text.merge` | `clip` | One caption of this one and the next |
@@ -33,6 +33,7 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | `text.templates` | `group` | The templates and their fields |
 | `text.template` | `template`, `start`, `duration`, `id`, `track`, fields | Places one, filled in |
 | `text.fields` | `clip` | What a template says now |
+| `text.panel`, `text.press`, `text.typed` | see `contracts/features.md`, "A panel" | The Text tab. For the page, not for agents |
 | `text.fill` | `clip`, fields, `duration`, `fit` | Fills it in, makes it longer or shorter, lays it out again for another frame |
 
 Every message may name a `scene`. `"over":true` changes what a person set, `"person":true` makes the step a person's.
@@ -41,9 +42,13 @@ Every message may name a `scene`. `"over":true` changes what a person set, `"per
 
 **Words** are `[{"text","start","end","highlight"}]` or `[["Hello",0.5,0.8]]`, in seconds of the file, so they stay right for a clip that is trimmed, cut or played faster. With `timeline` they are seconds of the timeline. They may come after the first line of the message instead. This package reads no files: who has the words sends them.
 
-**Captions** end after `count` words, at the end of a sentence and at a pause of half a second. One that nothing follows stays at least 0.8 s. They belong to their recording and follow it.
+**Captions** end after `count` words, at the end of a sentence and at a pause of half a second. One that nothing follows stays at least 0.8 s. They belong to their recording and follow it. Their lower edge is 0.45 of the frame's height below its middle, 0.3 in a tall frame, however many lines they have, until somebody gives them a `y`. How many lines that is, is worked out from about how wide bold letters are (`low.blood`), since nobody measures letters here: near the edge of a line it can be one off.
 
 **Saved styles** are in the project, on a text (`text.saved.NAME`), and go when that text goes. The project has no place of its own for the data of a package.
+
+## The Text tab
+
+`panel.blood` says what stands in it, `press.blood` what a press does: the step of a message, as a person's. In the bin: a text, a title, captions, styles, templates. In the settings, while a text is selected: its words, font, size, color, place, styles, how it comes and goes, and the rest behind "more". What changes the look of a caption changes all captions of its track, but those a person switched to "Change only this caption" (`text.alone` on the clip). "Add captions" reads `"words"`, the words of each file by the file's id.
 
 ## What is held by a test
 
@@ -57,7 +62,8 @@ Every message may name a `scene`. `"over":true` changes what a person set, `"per
 | Words of a trimmed or faster clip | `caption_tests` "times are seconds of the file" |
 | Captions follow a move, a cut and a speed | `caption_tests` "captions follow their recording" |
 | Not captioned twice | `caption_tests` "the same words" |
-| Words per caption, and back | `retime_tests` "words are shared out again" |
+| Words per caption, and back | `retime_tests` "words are shared out again", "the last caption is as long as before" |
+| Low in the frame, the lower edge in one place | `caption_tests` "captions keep their lower edge", "the lower edge stays" |
 | A misheard word everywhere | `retime_tests` "a word is fixed" |
 | Other words, times kept | `retime_tests` "one text gets other words", "words and their times", "times that don't fit" |
 | Words that matter | `retime_tests` "words that matter"; `guide_tests` "who tries to mark a word with a look" |
@@ -70,6 +76,7 @@ Every message may name a `scene`. `"over":true` changes what a person set, `"per
 | Longer and shorter, start and end kept | `template_tests` "a template gets longer" |
 | A template that was very short is whole again (#2281) | `template_tests` "a short template is whole again" |
 | Another frame | `template_tests` "a template is laid out again" |
+| The Text tab: what it shows, and each press | `panel_tests` |
 | The guides for agents | `guide_tests` runs each of their lines |
 | Refusals in one line, and nothing stops the module | the tests "refusals of …", `template_tests` "no message stops the module" |
 
