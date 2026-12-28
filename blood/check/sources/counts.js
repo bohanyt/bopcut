@@ -49,7 +49,7 @@ for (const [name, kind] of [["VideoDecoder", "frames"], ["AudioDecoder", "sounds
 	window[name] = class extends Real {
 		constructor({ output, error }) {
 			super({ output: (one) => output(add(kind, one, "decoded")), error });
-			add("decoders", this);
+			add("decoders", this, Error().stack.split("\n").slice(2, 6).map((line) => line.trim().slice(0, 90)).join(" < "));
 		}
 	};
 }
@@ -73,6 +73,12 @@ export function held() {
 	for (const kind of Object.keys(kinds)) out[kind] = pruned(kind);
 	out.frameMB = Math.round([...kinds.frames.list].reduce((sum, { codedWidth, codedHeight }) => sum + codedWidth * codedHeight * 1.5, 0) / 1e5) / 10;
 	return out;
+}
+
+/** The decoders that are open: their state, how many seconds they are old, and who made them. */
+export function openDecoders() {
+	pruned("decoders");
+	return [...kinds.decoders.list].map((one) => `${one.state}, ${((performance.now() - births.get(one)[0]) / 1000).toFixed(1)} s: ${births.get(one)[1]}`);
 }
 
 /** The video frames that are open for more than so many seconds: how each was made, and the second of its file. */

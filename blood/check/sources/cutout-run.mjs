@@ -42,7 +42,7 @@ try {
 		for (const [name, clip, fps, more, apart] of [["30 a second", half, 30, 0, 0], ["60 a second, the cutout 30", full, 60, 0, 0], ["both begin at 5 seconds", late, 30, 5, 0]]) {
 			const { out, notes, left } = await ask("exact", { clip, times: middles(frames, fps, more), apart });
 			const step = fps / 30;
-			t.check(out.every((one, i) => one?.picture === frames[i] && one.mask === Math.floor(frames[i] / step) * step) && !notes.length && isEmpty(left), `an export, ${name}: each picture has the cutout of its moment`, `${show(out)} ${JSON.stringify(notes)}`);
+			t.check(out.every((one, i) => one?.picture === frames[i] && one.mask === Math.floor(frames[i] / step) * step) && !notes.length && isEmpty(left), `an export, ${name}: each picture has the cutout of its moment`, `${show(out)} ${JSON.stringify([notes, left.who])}`);
 		}
 	});
 	await part("another clock", async () => {

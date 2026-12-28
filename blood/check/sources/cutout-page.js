@@ -1,7 +1,7 @@
 // The page of the cutouts: a video and the file that says what is kept of it, both with the numbers of their frames,
 // asked for as the player does. Which pairs come out, at rest, while it plays and for an export.
 
-import { held } from "./counts.js";
+import { held, openDecoders } from "./counts.js";
 import { Sources } from "../../web/sources/sources.js";
 import { address, limited, numberOf, TICKS } from "./readers.js";
 
@@ -12,7 +12,7 @@ const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 /** What is open in the end: a decoder closes a moment after it is told. */
 async function left() {
 	for (let i = 0; i < 60 && held().decoders + held().frames; i++) await pause(50);
-	return held();
+	return { ...held(), who: openDecoders() };
 }
 
 /** A layer as the reader answers it: at `seconds` of its file, its cutout at `time` of its own, or a still one. */
