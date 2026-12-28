@@ -92,6 +92,18 @@ const LISTS = {
 			'4. On the camera clip: cameraCorners 70 (dark where things meet), cameraTone "natural", at night cameraGlow 60.',
 		].join("\n"),
 	},
+	held: {
+		what: "a camera held by hand: the movement of a real phone, from a video or by name",
+		text: async () => [
+			"held on a clip moves it as if a phone in somebody's hands filmed it. The camera clip of a 3D scene turns where it stands; any other clip moves in the picture.",
+			'From a video: {"op":"set","match":{"agentId":"cam"},"held":{"video":"walk.mp4","strength":0.8}}. video: a file under the agent files folder, or media of the project. Only its camera movement is taken, once: start (which second of it), seconds (how much: 6, at most 20). It loops.',
+			'By name: {"like":"walk"}: calm, walk, run, jolt (a bump; at: the second it comes).',
+			"strength 0 to 2. smooth 0 to 1 takes the trembling out. held: false takes it off.",
+			'In make_animation: held on a scene when all of it looks filmed by a person: {"place":"yard","held":{"like":"calm"}}; move "handheld" or "jolt" on a shot when only that shot sways or is hit. A held scene leaves out "handheld" and keeps "jolt".',
+			"A read shows a kept movement by its name (walk.mp4 from 0 s #1f0k3ab): leave it as it is, or send the name for another clip. A clip that fills the frame needs a scale of about 1.1, or its edges show.",
+			"It lies on top of the camera's own keyframes. Film the video with little moving in front: what fills the picture is taken for the camera.",
+		].join("\n"),
+	},
 	masks: { what: "the shapes of a mask", text: async () => `In masks of set or add: [{type, params?, mode?: add|subtract|intersect}]: params over the shape's own (centerX, centerY, width, height, rotation, feather, inverted), as get_status shows them on a clip. type: ${(await import("../masks")).MASK_TYPES.join(", ")}.` },
 };
 
@@ -104,6 +116,7 @@ const ALSO: Record<string, string> = Object.fromEntries(Object.entries({
 	places: "places own-place hall set room-model stage-model glb-place states thing-state broken appear disappear",
 	"real-light": "realistic realism hdr hdri 360 photo-light environment wet puddle puddles reflection reflections mirror polished soft-shadow soft-shadows",
 	"put-on": "place placing put paste face faces head heads hat sticker stickers cutout cut-out cutouts look_at_media look overlay fill fullscreen full-screen bars zoom-in",
+	held: "handheld hand-held shaky phone-camera held-by-hand camera-movement",
 	keyframes: "keyframe key keys ease easing easings ease-in ease-out ease-in-out smooth motion-path",
 }).flatMap(([topic, words]) => words.split(" ").map((word) => [word, topic])));
 

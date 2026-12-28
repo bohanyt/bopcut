@@ -2,6 +2,7 @@
 // many ops, in a few kilobytes. `detail: "full"` keeps the whole answer, and the CLI always gives it.
 import { getBuiltInElementParams } from "@/params/registry";
 import { readAudioChain } from "@/media/audio-chain";
+import { heldLine } from "./held-field";
 import type { ElementType } from "@/timeline";
 
 type Clip = Record<string, any> & { id: string; type: string; start: number; end: number };
@@ -31,8 +32,10 @@ function defaultsOf(type: string): Record<string, unknown> {
 function looks(clip: Clip): string[] {
 	const base = defaultsOf(clip.type);
 	const out = Object.entries(clip.params ?? {})
-		.filter(([key, value]) => key !== "content" && value !== base[key] && value !== undefined && value !== null && value !== "")
+		.filter(([key, value]) => key !== "content" && !key.startsWith("held.") && value !== base[key] && value !== undefined && value !== null && value !== "")
 		.map(([key, value]) => `${key}=${shown(value)}`);
+	const held = heldLine(clip.params ?? {});
+	if (held) out.push(`held: ${held}`);
 	if (clip.hasKeyframes) out.push("keyframes");
 	if (clip.rules) out.push(`moves by itself (${Object.keys(clip.rules).join(", ")})`);
 	if (clip.effects?.length) out.push(`effects ${clip.effects.map(({ type, enabled }: { type: string; enabled?: boolean }) => (enabled === false ? `${type} (off)` : type)).join(", ")}`);

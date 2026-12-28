@@ -93,6 +93,11 @@ test("portrait crop uses the visible source rectangle and rejects unproved trans
 	expect(crop?.width).toBeLessThan(205);
 	item.element.params["transform.rotate"] = 5;
 	expect(reviewSourceCrop(item, { width: 360, height: 640 }, asset)).toBeNull();
+	// Held by hand, the clip shows another part of its source at every moment.
+	item.element.params["transform.rotate"] = 0;
+	expect(reviewSourceCrop(item, { width: 360, height: 640 }, asset)).toEqual(crop);
+	item.element.params["held.like"] = "walk";
+	expect(reviewSourceCrop(item, { width: 360, height: 640 }, asset)).toBeNull();
 });
 
 test("reviewSourceCrop and minimum gain cover compounds, shakes, and audio dips", () => {

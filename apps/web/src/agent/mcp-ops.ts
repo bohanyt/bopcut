@@ -4,6 +4,8 @@
 import { liveSyncEnabled, eventsAfter, postOps, syncSnapshot } from "@/sync/op-log-server";
 import type { TimelineOp } from "@/sync/ops";
 import type { TScene } from "@/timeline/types";
+import { heldShort } from "@/rendering/held";
+import { curveNamed, readParams, withCurves } from "./held-field";
 
 export const MAX_MCP_OPS = 500;
 
@@ -21,7 +23,7 @@ function view(scenes: TScene[], { sceneId, trackIds, elementIds }: { sceneId?: s
 				.filter(({ track }) => !trackIds || trackIds.includes(track.id))
 				.map(({ group, track }) => {
 					const { elements, ...rest } = track;
-					return { ...rest, group, elements: elementIds ? elements.filter((element) => elementIds.includes(element.id)) : elements };
+					return { ...rest, group, elements: (elementIds ? elements.filter((element) => elementIds.includes(element.id)) : elements).map((element) => ({ ...element, params: readParams(element.params) })) };
 				})
 				.filter((track) => !elementIds || track.elements.length),
 		}));
@@ -49,7 +51,15 @@ export async function applyTimelineOps(args: Record<string, unknown>, projectId:
 	if (!Array.isArray(ops) || !ops.length || ops.length > MAX_MCP_OPS || ops.some((op) => typeof (op as { op?: unknown })?.op !== "string")) {
 		return error(`Pass ops: 1 to ${MAX_MCP_OPS} timeline ops, each with an "op" (see read_timeline for ids and current values).`);
 	}
-	const result = await postOps(projectId, { tab: "agent", ops: ops as TimelineOp[], actor: "agent", force: args.force === true });
+	// A hand-held movement by the name read_timeline shows it by.
+	const stored = JSON.stringify(ops).includes("held.curve") ? await syncSnapshot(projectId) : null;
+	let named = ops as TimelineOp[];
+	try {
+		named = withCurves(named, curveNamed(() => stored?.scenes ?? []));
+	} catch (wrong) {
+		return error((wrong as Error).message);
+	}
+	const result = await postOps(projectId, { tab: "agent", ops: named, actor: "agent", force: args.force === true });
 	if (!result) return error("No such project.");
 	return { value: { seq: result.seq, applied: ops.length - result.refused.length, refused: result.refused } };
 }
@@ -59,5 +69,5 @@ export async function readChanges(args: Record<string, unknown>, projectId: stri
 	if (after === null) return error("Pass after: the seq of the timeline you read (read_timeline).");
 	const events = await eventsAfter(projectId, after);
 	if (events === null) return { value: { reload: true, message: "Too old: read the timeline again with read_timeline." } };
-	return { value: { events } };
+	return { value: { events: withCurves(events, heldShort) } };
 }

@@ -365,6 +365,13 @@ export function localizeErrorDetail(detail: string, t: ReturnType<typeof createT
 	if ((match = /^Compound scene not found: (.+)$/.exec(detail))) {
 		return t("timeline.compoundSceneIdNotFound", { id: match[1] });
 	}
+	// The movement of a hand-held camera, taken from a video (agent/held-measure.ts).
+	if ((match = /^The camera of (.+) does not shake from [\d.]+ s to [\d.]+ s, so there is no movement to take\./.exec(detail))) return t("held.stands", { name: match[1] });
+	if ((match = /^There is too little to follow in (.+): it is dark, blurred, or shows something plain\./.exec(detail))) return t("held.plain", { name: match[1] });
+	if ((match = /^(.+) (?:has less than \d+ s after [\d.]+ s|has too few pictures there to measure \(\d+\)): give an earlier start, or a longer video\.$/.exec(detail))) return t("held.tooShort", { name: match[1] });
+	if ((match = /^(.+) is a picture: a picture does not move\./.exec(detail))) return t("held.picture", { name: match[1] });
+	if (detail.startsWith("This FFmpeg has no vid.stab, which measures how a camera moves.")) return t("held.noTool");
+
 	if ((match = /^Compound clip cycle: scene (.+) would contain itself \(directly or through nested compound clips\)$/.exec(detail))) {
 		return t("timeline.compoundCycle", { id: match[1] });
 	}

@@ -126,6 +126,20 @@ Typical settings:
 
 The settings are in the Transform tab of the properties panel. Preview and export render the shake the same way.
 
+## Held by hand
+
+The same clips take the movement of a phone in somebody's hands, on top of their own transform and keyframes. Where shake is noise of one size, this is a hand: it drifts, steps and rolls.
+
+- **One field:** `"held"` on a `set`, or on the element of an `add` or `replace`: `{"op":"set","match":{"agentId":"cam"},"held":{"like":"walk","strength":0.8}}`. It becomes the clip's `held.*` settings, which `params` can also give.
+- **By name:** `like`: `calm` (hands that hold still), `walk`, `run`, `jolt` (something bumps the camera; `at`: the second of the clip it comes at). `start`: seconds into the movement.
+- **From a video:** `{"video":"walk.mp4"}`: a file under the agent files folder, or the name of one of the project's media. Only the movement of its camera is taken, when the draft is sent: `start` is the second of the video it is taken from, `seconds` how much (6, at most 20). It needs an FFmpeg with vid.stab, as Stabilize does; without it the answer says so and names the movements above. The clip keeps a short curve (`held.curve`), so the video can be deleted, and the movement loops without a jump. A video whose camera stands still, or that is too dark, plain or short to follow, is refused with the reason.
+- **When you read it back:** the curve is some 1,300 letters, so a read of the timeline shows its name instead: `walk.mp4 from 0 s #1f0k3ab`. Leave it out of a `set` and the clip keeps it; send the name back, or on another clip (`"held": "walk.mp4 from 0 s #1f0k3ab, strength 0.8"`), and it stands for the curve.
+- **How much:** `strength` 0 to 2 (1 as measured), `smooth` 0 to 1 (takes the fast trembling out and keeps the sway). `"held": false` takes it off, with its curve, strength, smoothing and start.
+- **On a 3D scene's camera** (`graphic.definitionId` `camera3d`) the camera turns where it stands and comes a little nearer and farther, so things near it pass before things far away. On any other clip the picture is moved, turned and scaled as much as a phone's lens would; a clip that just fills the frame needs a scale of about 1.1, or its edges show.
+- **What it measures:** what most of the picture does. Somebody walking through is left out; a video filled by one moving thing gives that thing's movement.
+
+A person finds the same under **Held by hand** in the Transform tab and in the camera clip's settings: the movement, strength, smoothing and start. With *From a video* chosen, a list of the project's videos and **Take its movement** appear under it; the editor's own server measures the video (`POST /api/agent/held` with `{projectId, mediaId}`), and one Undo step puts the curve on the clip.
+
 ## Motion blur
 
 `params: {"motionBlur": true}` on a video, image, text, sticker, graphic or compound clip blurs its fast movement as a camera does, so a title that flies in leaves a smooth trail instead of jumping from frame to frame. It works in `add`, `set`, `replace`, bundles and compound content; `false` turns it off. It takes no keyframes.

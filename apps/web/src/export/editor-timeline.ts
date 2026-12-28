@@ -16,6 +16,7 @@ import { isDrawnFile } from "@/media/media-utils";
 import { sceneShownBy, tracksHeard } from "@/multicam/angles";
 import { type BlendMode, buildTransformFromParams, readBlendModeFromParams, readOpacityFromParams } from "@/rendering";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
+import { applyHeld, readHeld } from "@/rendering/held";
 import { applyShake, readShakeSettings } from "@/rendering/shake";
 import { clipSpeed, hasSpeedRamp } from "@/retime/curve";
 import { pitchShift } from "@/retime/pitch";
@@ -189,23 +190,25 @@ export function editorTimeline({ target, name, root, scenes, media, fps, canvas,
 		return Math.max(0.01, curve.sourceAt(element.duration) / element.duration);
 	};
 
-	/** The clip's place, size, turn and opacity, as they show: with its keyframes, animation presets and shake. */
+	/** The clip's place, size, turn and opacity, as they show: with its keyframes, animation presets, shake and hand-held movement. */
 	const lookXml = (element: PlacedElement, span: Span, size: Canvas, frameSize: Canvas): string => {
 		const { params, animations } = element;
 		const presets = readPresetSettings(params);
 		const hasPresets = presets.in !== undefined || presets.out !== undefined;
 		const shake = readShakeSettings(params);
 		const shakes = isPathAnimated({ animations, propertyPath: "shake.intensity" }) || isPathAnimated({ animations, propertyPath: "shake.rotation" }) || (shake?.intensity ?? 0) > 0 || (shake?.rotation ?? 0) > 0;
+		const held = readHeld(params);
 		const base = buildTransformFromParams({ params });
 		const baseOpacity = readOpacityFromParams({ params });
 		const turns = (["transform.positionX", "transform.positionY", "transform.scaleX", "transform.scaleY", "transform.rotate"] as const)
 			.some((propertyPath) => isPathAnimated({ animations, propertyPath }));
 		const contain = Math.min(frameSize.width / size.width, frameSize.height / size.height);
 		const layerAt = (localTime: number) => hasPresets ? presetLayerAt(presets, localTime, element.duration, frameSize.height) : NO_PRESET_LAYER;
-		const states = each(span, turns || shakes || hasPresets, (localTime) => {
+		const states = each(span, turns || shakes || hasPresets || held !== undefined, (localTime) => {
 			const layer = layerAt(localTime);
 			const own = resolveTransformAtTime({ baseTransform: base, animations, localTime });
-			const transform = shakes ? applyShake({ transform: own, settings: shake, animations, localTime, ticksPerSecond: TICKS_PER_SECOND }) : own;
+			const shaken = shakes ? applyShake({ transform: own, settings: shake, animations, localTime, ticksPerSecond: TICKS_PER_SECOND }) : own;
+			const transform = applyHeld({ transform: shaken, settings: held, seconds: localTime / TICKS_PER_SECOND, canvas: frameSize });
 			return {
 				x: transform.position.x, y: transform.position.y + layer.offsetY, rotate: transform.rotate + layer.rotate,
 				scaleX: transform.scaleX * layer.scale, scaleY: transform.scaleY * layer.scale,

@@ -26,6 +26,7 @@ import { carryTransform } from "@/attach/follow";
 import { drawnMasks } from "@/masks/modes";
 import { resolveTransformAtTime } from "@/rendering/animation-values";
 import type { Transform } from "@/rendering";
+import { applyHeld, readHeld } from "@/rendering/held";
 import { applyShake, readShakeSettings } from "@/rendering/shake";
 import { waitWithAbort } from "@/utils/abort";
 import type { CanvasRenderer } from "./canvas-renderer";
@@ -520,12 +521,17 @@ function resolveVisualPlacement(params: VisualNodeParams, context: ResolveContex
 	const preset = params.presets ? presetLayerAt(params.presets, localTime, params.duration, context.renderer.height) : NO_PRESET_LAYER;
 	const { transform: carried, place } = placeAt(params, localTime, context.time);
 	const transform = withPresetLayer(
-		applyShake({
-			transform: carried,
-			settings: params.shake,
-			animations: params.animations,
-			localTime,
-			ticksPerSecond: TICKS_PER_SECOND,
+		applyHeld({
+			transform: applyShake({
+				transform: carried,
+				settings: params.shake,
+				animations: params.animations,
+				localTime,
+				ticksPerSecond: TICKS_PER_SECOND,
+			}),
+			settings: params.held,
+			seconds: localTime / TICKS_PER_SECOND,
+			canvas: context.renderer,
 		}),
 		preset,
 	);
@@ -897,9 +903,10 @@ function resolveGraphicNode({
 }
 
 /** Where a text is, with its shake and its in or out animation. */
-function placeTextAt(params: TextNode["params"], localTime: number, time: number, preset: PresetLayer): ReturnType<typeof placeAt> {
+function placeTextAt(params: TextNode["params"], localTime: number, time: number, preset: PresetLayer, canvas: { width: number; height: number }): ReturnType<typeof placeAt> {
 	const { transform, place } = placeAt(params, localTime, time);
-	return { transform: withPresetLayer(applyShake({ transform, settings: readShakeSettings(params.params), animations: params.animations, localTime, ticksPerSecond: TICKS_PER_SECOND }), preset), place };
+	const shaken = applyShake({ transform, settings: readShakeSettings(params.params), animations: params.animations, localTime, ticksPerSecond: TICKS_PER_SECOND });
+	return { transform: withPresetLayer(applyHeld({ transform: shaken, settings: readHeld(params.params), seconds: localTime / TICKS_PER_SECOND, canvas }), preset), place };
 }
 
 function resolveTextNode({
@@ -931,7 +938,7 @@ function resolveTextNode({
 		presetTyped: preset.typed,
 		presetLetters: preset.letters,
 	});
-	const { transform: placed, place } = placeTextAt(node.params, localTime, context.time, preset);
+	const { transform: placed, place } = placeTextAt(node.params, localTime, context.time, preset, context.renderer);
 	// The text is drawn about its anchor, in the middle of the canvas: both sides of it must fit.
 	const size = () => {
 		const { left, top, width, height } = measuredText.visualRect;
@@ -970,7 +977,7 @@ function resolveTextNode({
 	const stateAt = (time: number) => {
 		const at = getElementLocalTime({ timelineTime: time, elementStartTime: start, elementDuration: duration });
 		const then = presetLayerAt(presets, at, duration, context.renderer.height);
-		const { transform, place } = placeTextAt(node.params, at, time, then);
+		const { transform, place } = placeTextAt(node.params, at, time, then, context.renderer);
 		return { at, then, ...inSpace(transform, place, size) };
 	};
 	const timeAt = shutterOf({ shutterAngle: node.params.shutterAngle, start, duration }, context);

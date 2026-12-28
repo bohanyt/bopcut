@@ -11,6 +11,7 @@ import { isHumanFieldPath } from "@/timeline/human-fields";
 import { isEffectParamPath } from "@/animation/effect-param-channel";
 import { isMaskParamPath } from "@/animation/mask-param-channel";
 import { TICKS_PER_SECOND } from "@/wasm";
+import { goWithHeld } from "./held-field";
 import { orderedTracks } from "./scene-graph";
 
 /** The comparable state of one element: timing in seconds, each param and the keyframes as JSON. */
@@ -255,7 +256,7 @@ export function touchedFields(op: { start?: unknown; duration?: unknown; trimSta
 	if (op.start !== undefined) fields.push("start");
 	if (op.duration !== undefined) fields.push("duration");
 	if (op.trimStart !== undefined) fields.push("trimStart");
-	for (const key of Object.keys(op.params ?? {})) fields.push(`params.${key}`);
+	for (const key of [...Object.keys(op.params ?? {}), ...goWithHeld(op.params)]) fields.push(`params.${key}`);
 	if (op.keyframes !== undefined || op.keyframesMode !== undefined || op.rules !== undefined) fields.push("keyframes");
 	if (op.speed !== undefined || op.maintainPitch !== undefined || op.muteRamp !== undefined) fields.push("retime");
 	if (op.angle !== undefined) fields.push("angle");

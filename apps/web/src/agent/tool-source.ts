@@ -23,6 +23,13 @@ export function hasOneSource(input: ToolSource): boolean {
 const storedWords = (projectId: string, id: string) => fs.readFile(path.join(projectDir(projectId), "media", "_metadata", `${id}.json`), "utf8")
 	.then((text) => parseSourceWords((JSON.parse(text) as { words?: unknown }).words) ?? undefined, () => undefined);
 
+/** The name a project's media has in the media bin; undefined for one that has none. */
+export const mediaName = (projectId: string, id: string): Promise<string | undefined> => (!PROJECT_ID.test(projectId) || !MEDIA_ID.test(id) ? Promise.resolve(undefined)
+	: fs.readFile(path.join(projectDir(projectId), "media", "_metadata", `${id}.json`), "utf8").then((text) => {
+		const { name } = JSON.parse(text) as { name?: unknown };
+		return typeof name === "string" && name ? name : undefined;
+	}).catch(() => undefined));
+
 /** The stored file and track of a project's media, named by its ID or its name in the media bin. */
 async function projectMedia(projectId: string, media: string) {
 	if (!PROJECT_ID.test(projectId)) throw new Error("Pass a valid project ID.");

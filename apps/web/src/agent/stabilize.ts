@@ -69,7 +69,7 @@ export function stabilizeFilters({ strength, crop, motions }: { strength: Stabil
 /** Whether each FFmpeg (by its command) has vid.stab: asked once. */
 const vidstabOf = new Map<string, Promise<boolean>>();
 
-async function hasVidstab(ffmpeg: string[], runner: Runner, signal: AbortSignal, filesRoot: string): Promise<boolean> {
+export async function hasVidstab(ffmpeg: string[], runner: Runner, signal: AbortSignal, filesRoot: string): Promise<boolean> {
 	const key = ffmpeg.join("\n");
 	let known = vidstabOf.get(key);
 	if (!known) {

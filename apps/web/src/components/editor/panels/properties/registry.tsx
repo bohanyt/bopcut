@@ -54,6 +54,7 @@ import { CaptionProperties } from "@/text/components/caption-properties";
 import { AnimationTab } from "@/animation/components/animation-tab";
 import { VideoLayoutRow } from "./components/video-layout-row";
 import { MotionBlurSection } from "./components/motion-blur-section";
+import { HeldFromVideo } from "./components/held-from-video";
 import { NormalizeLoudnessSection } from "@/editing/components/normalize-loudness-section";
 import { OpenInBlenderButton } from "@/editing/components/open-in-blender-button";
 import { CAMERA_3D_ID } from "@/space3d/camera";
@@ -76,6 +77,12 @@ const SHAKE_GROUP: ParamGroup = {
 	rows: ["shake.intensity", "shake.frequency", "shake.rotation", "shake.seed"],
 	closedWhen: (values) => !values["shake.intensity"],
 };
+/** Held by hand: closed until a movement is chosen. */
+const HELD_GROUP: ParamGroup = {
+	titleKey: "properties.heldByHand",
+	rows: ["held.like", "held.strength", "held.smooth", "held.start"],
+	closedWhen: (values) => !values["held.like"] || values["held.like"] === "none",
+};
 export const TRANSFORM_GROUPS: ParamGroup[] = [
 	{
 		rows: [
@@ -88,6 +95,7 @@ export const TRANSFORM_GROUPS: ParamGroup[] = [
 		],
 	},
 	SHAKE_GROUP,
+	HELD_GROUP,
 ];
 /** The same for a clip in a 3D scene: its place there too. */
 export const TRANSFORM_3D_GROUPS: ParamGroup[] = withPlace(TRANSFORM_GROUPS);
@@ -249,6 +257,7 @@ function buildTransformTab({
 					extraParams={[...(stands ? placeParams(stands, element.params, element.animations) : []), ...(element.type === "image" ? BOX_PARAMS : [])]}
 					sectionKey="transform"
 				/>
+				<HeldFromVideo element={element} trackId={trackId} />
 				<MotionBlurSection element={element} trackId={trackId} />
 				<AttachedSection element={element} trackId={trackId} />
 			</>
@@ -572,10 +581,11 @@ function getSceneClipConfig({ element, in3dScene }: { element: GraphicElement; i
 						<ElementParamsTab
 							element={element}
 							trackId={props.trackId}
-							groups={sceneClipGroups(element, SHAKE_GROUP)}
+							groups={sceneClipGroups(element, SHAKE_GROUP, HELD_GROUP)}
 							extraParams={SCENE_CLIP_PARAMS}
 							sectionKey="scene-clip"
 						/>
+						{element.definitionId === CAMERA_3D_ID && <HeldFromVideo element={element} trackId={props.trackId} />}
 						{element.definitionId === CAMERA_3D_ID && <MotionBlurSection element={element} trackId={props.trackId} help="motionBlur.camera" />}
 					</>
 				),

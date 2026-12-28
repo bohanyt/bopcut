@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { audio, fixture, scene, t, text, video } from "@/timeline/__tests__/compound-fixtures";
 import type { AudioTrack, CompoundElement, OverlayTrack, TScene, VideoElement, VideoTrack } from "@/timeline";
 import type { FrameRate } from "opencut-wasm";
+import { buildTransformFromParams } from "@/rendering";
+import { applyHeld, readHeld } from "@/rendering/held";
 import type { TBackground } from "@/project/types";
 import { editorTimeline, fewestKeys, fileUrl, frameAt, type HandoffMedia, xmlRate } from "./editor-timeline";
 import type { EditorTarget } from "./editor-targets";
@@ -171,6 +173,17 @@ test("what does not go along is listed, with a marker where it stood; notes beco
 	expect(sequence.children.filter(({ tag }) => tag === "marker").map((mark) => [value(mark, "name"), value(mark, "in"), value(mark, "out")])).toEqual([["Chapter: Two", "120", "-1"], ["box", "30", "150"], ["title", "60", "150"]]);
 	const behind = (background: TBackground) => editorTimeline({ target: "premiere", name: "x", root: root([video("a", 0, 1)] as VideoElement[]), scenes: [], media: [file("a")], fps: FPS, canvas, background }).left.map(({ reason }) => reason);
 	expect([{ type: "blur", blurIntensity: 9 } as const, { type: "color", color: "#203040" } as const, { type: "color", color: "#000000" } as const].map(behind)).toEqual([["background"], ["background"], []]);
+});
+
+test("a clip held by hand moves there as it does here", () => {
+	const still = made(root([video("a", 0, 2)] as VideoElement[])).clips[0];
+	const held = made(root([{ ...video("a", 0, 2), params: { "held.like": "walk" } } as VideoElement])).clips[0];
+	expect(all(still, "keyframe")).toHaveLength(0);
+	for (const id of ["center", "rotation", "scale"]) expect(all(param(held, id)!, "keyframe").length).toBeGreaterThan(10);
+	// At a second it stands where the frame of the export shows it.
+	const [when, turned] = keysOf(param(held, "rotation"))[5];
+	const drawn = applyHeld({ transform: buildTransformFromParams({ params: {} }), settings: readHeld({ "held.like": "walk" }), seconds: when / 30, canvas });
+	expect(Math.abs(turned)).toBeCloseTo(Math.abs(drawn.rotate), 1);
 });
 
 test("a clip without its file, and a sound of another track of a recording", () => {
