@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 /** The settings nobody set, by what they belong to: `text`, `effect blur`, `mask box`, … (picture/defaults.blood). */
 const usual = (() => {
 	const lists = {};
-	const page = readFileSync(new URL("../../picture/defaults.blood", import.meta.url), "utf8");
+	const page = readFileSync(new URL("../../picture/defaults.blood", import.meta.url), "utf8").replaceAll("\r", "");
 	for (const [, name, body] of page.matchAll(/priv const (\w+): \[Setting; \d+\] = \[\n([\s\S]*?)\n\]/g)) {
 		const list = (lists[name.toLowerCase().replace("_", " ").replaceAll("_", "-")] = {});
 		for (const [, key, kind, value] of body.matchAll(/key: "([^"]+)", rest: \.(\w+)\((.*?)\)(?:,| })/g))
@@ -23,7 +23,14 @@ const SEEN = {
 const HEARD = { volume: 0, fadeIn: 0, fadeOut: 0, muted: false, pitch: 0, audioEffect: "none", audioEffectAmount: 50 };
 const BOX = ["rectangle", "ellipse", "heart", "diamond", "star"];
 const of = {
-	clip: (clip) => ({ ...SEEN, ...HEARD, ...(clip.type === "text" && usual.text), ...(clip.type === "effect" && usual[`effect ${clip.effectType}`]) }),
+	clip: (clip) => ({
+		...SEEN,
+		...HEARD,
+		...(clip.type === "text" && usual.text),
+		...(clip.type === "image" && usual.model),
+		...(clip.type === "effect" && usual[`effect ${clip.effectType}`]),
+		...(clip.type === "graphic" && usual[`graphic ${clip.definitionId}`]),
+	}),
 	effect: (type) => usual[`effect ${type}`] ?? {},
 	mask: (type) => usual[`mask ${BOX.includes(type) ? "box" : type}`] ?? {},
 };
@@ -32,7 +39,7 @@ const same = (a, b) => (typeof a === "number" && typeof b === "number" ? Math.ab
 const without = (params = {}, rest) => Object.fromEntries(Object.entries(params).filter(([key, value]) => !(key in rest && same(value, rest[key]))));
 
 /** Fields that are told in another way below, or that mean nothing for the picture and the sound. */
-const TOLD = new Set(["id", "agentId", "type", "startTime", "params", "effects", "masks", "animations", "elements", "transitionOf", "transitionFrom", "captionOf", "attachTo", "sceneId", "humanFields", "human"]);
+const TOLD = new Set(["id", "agentId", "type", "startTime", "params", "effects", "masks", "animations", "elements", "transitionOf", "transitionFrom", "captionOf", "attachedTo", "sceneId", "humanFields", "human"]);
 
 export function meaning(project) {
 	const scene = project.scenes.find((s) => s.isMain) ?? project.scenes[0];
@@ -60,29 +67,44 @@ export const seconds = (ticks) => Math.round((ticks / 120000) * 1e4) / 1e4;
 function clipOf(project, clip, point, depth) {
 	const told = { type: clip.type, start: clip.startTime };
 	for (const [name, value] of Object.entries(clip)) if (!TOLD.has(name) && value !== null && value !== false && value !== undefined) told[name] = value;
-	if (clip.retime?.rate === 1 && Object.keys(clip.retime).length === 1) delete told.retime;
+	if (clip.type === "video") told.isSourceAudioEnabled = clip.isSourceAudioEnabled !== false;
+	if (clip.retime) {
+		told.retime = { ...clip.retime, maintainPitch: !!clip.retime.maintainPitch };
+		if (told.retime.rate === 1 && !told.retime.points) delete told.retime;
+	}
+	if (clip.attachedTo) {
+		const { rest, to, ...more } = clip.attachedTo;
+		told.attachedTo = { ...more, to: pointed(to, point), rest: { z: 0, rotateX: 0, rotateY: 0, ...rest } };
+	}
 	if (clip.caption) told.caption = { ...clip.caption, approximate: !!clip.caption.approximate };
 	told.params = without(clip.params, of.clip(clip));
+	// The length of an animation there is not.
+	for (const side of ["in", "out"]) if ((clip.params?.[`animation.${side}`] ?? "none") === "none") delete told.params[`animation.${side}Duration`];
 	const names = new Map();
 	const list = (items, kind) =>
 		(items ?? []).map((one, i) => {
 			names.set(one.id, `${one.type} ${i + 1}`);
 			return { type: one.type, ...(one.enabled === false && { off: true }), ...(one.mode && one.mode !== "add" && { mode: one.mode }), params: without(one.params, of[kind](one.type)) };
 		});
-	told.effects = list(clip.effects, "effect");
+	// A green screen works first, wherever it is in the list (docs/agent/drafts.md).
+	const effects = clip.effects ?? [];
+	told.effects = list([...effects.filter((e) => e.type === "green-screen"), ...effects.filter((e) => e.type !== "green-screen")], "effect");
 	told.masks = list(clip.masks, "mask");
 	told.moves = {};
 	for (const [path, lane] of Object.entries(clip.animations ?? {})) {
 		const plain = path.split(".").map((part) => names.get(part) ?? part).join(".");
-		told.moves[plain] = { ...lane, keys: (lane.keys ?? []).map((key, i, keys) => keyOf(key, i === keys.length - 1)) };
-		if (lane.rule) told.moves[plain].rule = pointed(lane.rule, point);
-		if (!lane.keys?.length) delete told.moves[plain].keys;
-		if (!Object.keys(told.moves[plain]).length) delete told.moves[plain];
+		// A color has a lane for each of its parts.
+		const parts = lane.keys || lane.rule ? [["", lane]] : Object.entries(lane).filter(([, one]) => one && typeof one === "object");
+		for (const [part, one] of parts) {
+			const now = {};
+			if (one.keys?.length) now.keys = one.keys.map((key, i, keys) => keyOf(key, i === keys.length - 1));
+			if (one.rule) now.rule = pointed(one.rule, point);
+			if (Object.keys(now).length) told.moves[part ? `${plain}.${part}` : plain] = now;
+		}
 	}
 	told.transitionOf = point(clip.transitionOf);
 	told.transitionFrom = point(clip.transitionFrom);
 	told.captionOf = point(clip.captionOf);
-	if (clip.attachTo) told.attachTo = pointed(clip.attachTo, point);
 	if (clip.sceneId) {
 		const inner = project.scenes.find((s) => s.id === clip.sceneId);
 		told.inside = inner ? { name: inner.name, tracks: tracksOf(project, inner, depth + 1) } : "no such scene";
@@ -119,6 +141,27 @@ export function differences(old, now, at = "", found = []) {
 		}
 		return found;
 	}
+	if (old?.moves && now?.moves) {
+		const { moves: a, ...before } = old;
+		const { moves: b, ...after } = now;
+		const mine = [];
+		differences(before, after, at, mine);
+		for (const one of mine) {
+			// What a setting is without its keyframes is not seen while it has some.
+			const path = one.at.slice(at.length).replace("/params/", "");
+			if (a[path]?.keys && b[path]?.keys) one.under = true;
+			found.push(one);
+		}
+		for (const path of new Set([...Object.keys(a), ...Object.keys(b)])) {
+			const keys = [];
+			differences(a[path]?.keys, b[path]?.keys, `${at}/moves/${path}/keys`, keys);
+			differences(a[path]?.rule, b[path]?.rule, `${at}/moves/${path}/rule`, found);
+			if (keys.length && a[path]?.keys && b[path]?.keys && playsSame(a[path].keys, b[path].keys, old.duration))
+				found.push({ at: `${at}/moves/${path}/keys`, old: `${a[path].keys.length} keys`, now: `${b[path].keys.length} keys`, plays: true });
+			else found.push(...keys);
+		}
+		return found;
+	}
 	if (old && now && typeof old === "object" && typeof now === "object" && Array.isArray(old) === Array.isArray(now)) {
 		for (const key of new Set([...Object.keys(old), ...Object.keys(now)])) differences(old[key], now[key], `${at}/${key}`, found);
 		return found;
@@ -148,3 +191,32 @@ function pairs(old, now) {
 }
 
 const brief = (x) => (x.clips ? `the track "${x.name}" (${x.clips.length} clips)` : `${x.type} "${x.name}" ${seconds(x.start)}-${seconds(x.start + x.duration)}`);
+
+/** The value at a moment of the clip, in ticks. */
+function valueAt(keys, time) {
+	const i = keys.findLastIndex((key) => key.time <= time);
+	if (i < 0) return keys[0].value;
+	const [a, b] = [keys[i], keys[i + 1]];
+	if (!b || a.segmentToNext === "step" || typeof a.value !== "number") return a.value;
+	const [span, change] = [b.time - a.time, b.value - a.value];
+	if (a.segmentToNext !== "bezier") return a.value + (change * (time - a.time)) / span;
+	const [right, left] = [a.rightHandle ?? { dt: span / 3, dv: change / 3 }, b.leftHandle ?? { dt: -span / 3, dv: -change / 3 }];
+	const on = (u, p1, p2, end) => 3 * u * (1 - u) ** 2 * p1 + 3 * u * u * (1 - u) * p2 + u ** 3 * end;
+	let [low, high] = [0, 1];
+	for (let n = 0; n < 40; n += 1) {
+		const middle = (low + high) / 2;
+		if (on(middle, right.dt, span + left.dt, span) < time - a.time) low = middle;
+		else high = middle;
+	}
+	return a.value + on(low, right.dv, change + left.dv, change);
+}
+
+/** Whether two lists of keyframes give the same values on every sixtieth of a second of the clip. */
+export function playsSame(old, now, duration) {
+	const times = Array.from({ length: Math.floor(duration / 2000) }, (_, i) => i * 2000);
+	const values = times.map((time) => [valueAt(old, time), valueAt(now, time)]);
+	if (values.some(([a, b]) => typeof a !== "number" || typeof b !== "number")) return values.every(([a, b]) => a === b);
+	const seen = values.map(([a]) => a);
+	const near = Math.max(1e-4, (Math.max(...seen) - Math.min(...seen)) / 200);
+	return values.every(([a, b]) => Math.abs(a - b) <= near);
+}

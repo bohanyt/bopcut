@@ -24,8 +24,9 @@ async function tool(name, args) {
 	return body.result.isError ? { ...said, isError: true, text: body.result.content?.[0]?.text } : said;
 }
 
-/** The project's file once nothing has written to it for a moment. */
-async function settled(file) {
+/** The project's file once nothing has written to it for a moment, or at once when the draft's answer says it is saved. */
+async function settled(file, isSaved) {
+	if (isSaved) return JSON.parse(readFileSync(file, "utf8"));
 	let [last, since] = [0, Date.now()];
 	for (;;) {
 		const now = statSync(file).mtimeMs;
@@ -66,8 +67,7 @@ const why = (said) =>
 
 const picked = names ? names.split(",") : null;
 let failed = 0;
-for (const script of scripts) {
-	if (picked && !picked.some((n) => script.name.includes(n))) continue;
+async function record(script) {
 	const made = await tool("create_project", { name: script.name, shape: "wide", fps: 30, mode: "creating", ...script.project });
 	if (!made.projectId) throw Error(`no project: ${JSON.stringify(made)}`);
 	const file = join(DATA, "projects", made.projectId, "project.json");
@@ -76,16 +76,25 @@ for (const script of scripts) {
 	for (const step of steps) {
 		const begun = Date.now();
 		const said = await draft(made.projectId, step.name, withFiles(step.old, kept.files));
-		const state = await settled(file);
+		const state = await settled(file, said.result?.saved === true);
 		const ok = said.applied === true || (said.ok ?? 0) > 0;
-		if (!ok) failed += 1;
+		if (!ok && !step.no) failed += 1;
 		noteFiles(step.old, state, kept.files);
 		kept.states.push(state);
 		kept.said.push(ok ? null : why(said));
-		console.log(`${ok ? "done  " : "FAILED"} ${script.name} / ${step.name} (${Date.now() - begun} ms)${ok ? "" : ` ${why(said)}`}`);
+		console.log(`${ok ? "done  " : step.no ? "no    " : "FAILED"} ${script.name} / ${step.name} (${Date.now() - begun} ms)${ok ? "" : ` ${why(said)}`}`);
 		if (!ok && step === steps[0]) break;
 	}
 	writeFileSync(join(out, `${script.name}.json`), `${JSON.stringify(kept)}\n`);
 }
+
+// The first one starts the hidden editor that brings files in; then four at a time.
+const waiting = scripts.filter((script) => !picked || picked.some((n) => script.name.includes(n)));
+if (waiting.length) await record(waiting.shift());
+await Promise.all(
+	Array.from({ length: 4 }, async () => {
+		while (waiting.length) await record(waiting.shift());
+	}),
+);
 console.log(failed ? `${failed} action(s) were refused by the first editor` : "every action was done");
 process.exit(failed && !process.env.GO_ON ? 1 : 0);

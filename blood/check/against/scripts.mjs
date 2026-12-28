@@ -2,7 +2,7 @@
 // and as the new one is (`new`: messages). In a message, "@take" is the id of the clip an agent named take,
 // "@Main:2" the second clip on the track Main, "@#Main" that track, "@file:film" the media of a file
 // (in both). `host: true`: the message is on its way in another branch, so a module that doesn't know it yet is no failure.
-// `setup: true`: only the first editor needs it.
+// `setup: true`: only the first editor needs it. `no: true`: both have to refuse it.
 
 export const FILES = {
 	film: { path: "film.mp4", type: "video" },
@@ -155,9 +155,11 @@ export const scripts = [
 		],
 		actions: [
 			act("two clips into one", { op: "group", match: [{ agentId: "one" }, { agentId: "title" }], agent_id: "both", name: "Both" }, { do: "agent.compound", clips: ["@one", "@title"], name: "Both" }, waits),
+			act("a crossfade out of it, with nothing left in it", { op: "transition", match: { agentId: "two" }, type: "crossfade", duration: 0.5 }, looks("transition", "two", { kind: "crossfade", seconds: 0.5 }), { no: true }),
 			act("trim it", set("both", { duration: 3 }), say("agent.trim", "Main:1", { end: 3 })),
 			act("how large and how loud", set("both", { params: { "transform.scaleX": 0.5, "transform.scaleY": 0.5, volume: -6 } }), [say("agent.transform", "both", { scale: 0.5 }), say("agent.volume", "both", { db: -6 })]),
-			act("a crossfade after it", { op: "transition", match: { agentId: "two" }, type: "crossfade", duration: 0.5 }, looks("transition", "two", { kind: "crossfade", seconds: 0.5 })),
+			act("the next clip against it", set("two", { start: 3 }), say("agent.move", "two", { start: 3 })),
+			act("a crossfade out of it", { op: "transition", match: { agentId: "two" }, type: "crossfade", duration: 0.5 }, looks("transition", "two", { kind: "crossfade", seconds: 0.5 })),
 			act("apart again", { op: "ungroup", match: { agentId: "both" } }, say("agent.uncompound", "both"), waits),
 		],
 	},
@@ -236,7 +238,7 @@ export const scripts = [
 			act("an outline", set("title", { effects: [{ type: "outline", params: { width: 8, color: "#ff0000" } }] }), looks("outline", "title", { width: 8, color: "#ff0000" })),
 			act("green screen", set("one", { effects: [{ type: "green-screen", params: { color: "#00ff00", similarity: 30 } }] }), looks("greenscreen", "one", { color: "#00ff00", similarity: 30 })),
 			act("none left", set("title", { effects: [], effectsMode: "replace" }), looks("remove", "title", { all: "effects" })),
-			act("a layer over a part", add("Effects", "effect", { agent_id: "layer", name: "Vignette", effect: "vignette", effectParams: { intensity: 80 }, start: 1, duration: 2 }), { do: "looks.effect", effect: "vignette", intensity: 80, from: 1, seconds: 2 }),
+			act("a layer over a part", { ...add("Effect track", "effect", { agent_id: "layer", name: "vignette", effect: "vignette", effectParams: { intensity: 80 }, start: 1, duration: 2 }), track: { name: "Effect track", type: "effect", index: 1 } }, { do: "looks.effect", effect: "vignette", intensity: 80, from: 1, seconds: 2 }),
 		],
 	},
 	{
@@ -261,7 +263,7 @@ export const scripts = [
 			act("how loud", [set("one", { params: { volume: -12 } }), set("voice", { params: { volume: 4 } })], [say("agent.volume", "one", { db: -12 }), say("agent.volume", "voice", { db: 4 })]),
 			act("blend", set("title", { params: { blendMode: "screen" } }), looks("blend", "title", { blend: "screen" })),
 			act("other words", set("title", { params: { content: "Good bye" } }), say("agent.text", "title", { text: "Good bye" })),
-			act("put a photo in", add("Pictures", "video", clip("photo", "photo", 2, 1.5)), { do: "agent.place", media: "@file:photo", kind: "image", start: 2, duration: 1.5, id: "photo", name: "photo" }),
+			act("put a photo in", add("Video track", "video", clip("photo", "photo", 2, 1.5)), { do: "agent.place", media: "@file:photo", kind: "image", start: 2, duration: 1.5, id: "photo", name: "photo" }),
 			act("put a film after the last", main("next", "second", 4, 3, { trimStart: 1 }), { do: "agent.place", media: "@file:second", kind: "video", start: 4, from: 1, duration: 3, length: 6, id: "next", name: "next", track: "@#Main" }),
 			act("put a sound in", sound("beep", "voice", 6, 2, { trimStart: 3 }), { do: "agent.place", media: "@file:voice", kind: "audio", start: 6, from: 3, duration: 2, length: 10, id: "beep", name: "beep", track: "@#Sound" }),
 		],
@@ -311,7 +313,7 @@ export const scripts = [
 			act("a push on a film", { op: "animate", match: { agentId: "one" }, in: { type: "push", duration: 4 } }, animation("animate", "one", { in: "push", inSeconds: 4 })),
 			act("a hand-held camera", set("one", { params: { "shake.intensity": 3, "shake.frequency": 1.5, "shake.rotation": 0.3 } }), animation("shake", "one", { kind: "hand-held" })),
 			act("motion blur", set("title", { params: { motionBlur: true } }), animation("blur", "title", { on: true })),
-			act("a zoom to a point", add("Zoom", "effect", { agent_id: "zoom", name: "Zoom", effect: "zoom", effectParams: { amount: 130, centerX: 30, centerY: 40, ease: 0.5 }, start: 1, duration: 2 }), { do: "animation.zoom", from: 1, seconds: 2, amount: 130, x: 30, y: 40, ease: 0.5 }),
+			act("a zoom to a point", add("Effect track", "effect", { agent_id: "zoom", name: "Zoom", effect: "zoom", effectParams: { amount: 130, centerX: 30, centerY: 40, ease: 0.5 }, start: 1, duration: 2 }), { do: "animation.zoom", from: 1, seconds: 2, amount: 130, x: 30, y: 40, ease: 0.5 }),
 		],
 	},
 	{
@@ -345,7 +347,7 @@ export const scripts = [
 		start: [main("take", "film", 0, 10, { sourceAudio: true })],
 		actions: [
 			act("the words of the film", { op: "words", mediaId: "@file:film", words: WORDS }, [], { setup: true }),
-			act("captions of what is said", { op: "captions", count: 3, style: {} }, { do: "text.caption", clip: "@take", count: 3, words: WORDS, id: "cap-1" }),
+			act("captions of what is said", { op: "captions", count: 3, style: {} }, { do: "text.caption", clip: "@take", count: 3, words: WORDS, style: {} }),
 			act("two words in each", { op: "words-per-caption", count: 2, track: "Captions" }, { do: "text.count", count: 2 }),
 			act("back to three", { op: "words-per-caption", count: 3, track: "Captions" }, { do: "text.count", count: 3 }),
 			act("one text said another way", set("cap-1", { params: { content: "there was nothing" } }), say("text.fix", "Captions:1", { text: "there was nothing" })),
@@ -353,6 +355,35 @@ export const scripts = [
 			act("trim the recording", set("take", { duration: 3 }), say("agent.trim", "take", { end: 3 })),
 			act("cut a part of it", { op: "cut", start: 0.5, end: 1.2 }, { do: "agent.cut", from: 0.5, to: 1.2 }),
 			act("delete the recording", { op: "delete", match: { agentId: "take" } }, say("agent.delete", "take", { ripple: false })),
+		],
+	},
+	{
+		name: "captions-wide",
+		start: [main("take", "film", 0, 10, { sourceAudio: true })],
+		actions: [
+			act("the words of the film", { op: "words", mediaId: "@file:film", words: WORDS }, [], { setup: true }),
+			act("captions in the usual style", { op: "captions" }, { do: "text.caption", clip: "@take", words: WORDS }),
+			act("one word in each", { op: "words-per-caption", count: 1, track: "Captions" }, { do: "text.count", count: 1 }),
+		],
+	},
+	{
+		name: "captions-tall",
+		project: { shape: "tall" },
+		start: [main("take", "film", 0, 10, { sourceAudio: true })],
+		actions: [
+			act("the words of the film", { op: "words", mediaId: "@file:film", words: WORDS }, [], { setup: true }),
+			act("captions in the usual style", { op: "captions", count: 4 }, { do: "text.caption", clip: "@take", count: 4, words: WORDS }),
+			act("a recording twice as fast", set("take", { speed: 2 }), say("agent.speed", "take", { rate: 2 }), waits),
+			act("a recording that moves", set("take", { start: 1 }), say("agent.move", "take", { start: 1 })),
+		],
+	},
+	{
+		name: "multicam",
+		start: [film("a", 0, 6, { sourceAudio: true }), add("Cam 2", "video", clip("b", "second", 0, 6)), text("title", "Hello there", 1, 2)],
+		actions: [
+			act("two cameras in one clip", { op: "multicam", match: [{ agentId: "a" }, { agentId: "b" }], agent_id: "cams", name: "Cams", names: ["One", "Two"], lineUp: false }, { do: "agent.multicam", clips: ["@a", "@b"], names: ["One", "Two"], name: "Cams" }, waits),
+			act("the second one from 2 to 4 s", { op: "angles", match: { agentId: "cams" }, cuts: [[0, 1], [2, 2], [4, 1]] }, [{ do: "agent.angle", angle: 2, at: 2 }, { do: "agent.angle", angle: 1, at: 4 }], waits),
+			act("roll the change of camera", { op: "roll", match: { agentId: "cams~2" }, by: 0.5 }, say("agent.roll", "cams~2", { by: 0.5 }), waits),
 		],
 	},
 	{

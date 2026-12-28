@@ -10,7 +10,7 @@ import { scripts } from "./scripts.mjs";
 
 const [folder, out] = process.argv.slice(2);
 const names = new Set(readdirSync(folder).filter((n) => n.endsWith(".json")).map((n) => n.slice(0, -5)));
-const count = { equal: 0, allowed: 0, different: 0, refused: 0, waiting: 0, unrecorded: 0, opened: 0 };
+const count = { equal: 0, allowed: 0, open: 0, different: 0, refused: 0, waiting: 0, unrecorded: 0, opened: 0 };
 const used = new Set();
 const lines = [];
 const tell = (line) => {
@@ -39,21 +39,24 @@ function resolve(value, project, { files, after }) {
 	return clips(project).find((c) => c.agentId === name)?.id ?? `no ${name}`;
 }
 
-const reasonFor = (script, action, one) => {
-	const entry = allowed.find((a) => (!a.script || a.script === script) && (!a.action || a.action === action) && a.at.test(one.at) && (!a.when || a.when(one.old, one.now)));
+const fits = (wanted, name) => !wanted || (wanted instanceof RegExp ? wanted.test(name) : [wanted].flat().includes(name));
+const entryFor = (script, action, one) => {
+	const entry = allowed.find((a) => fits(a.script, script) && fits(a.action, action) && a.at.test(one.at) && (!a.when || a.when(one)));
 	if (entry) used.add(entry);
-	return entry?.why;
+	return entry;
 };
 
 function compare(script, action, old, now) {
 	const left = [];
 	const reasons = new Set();
+	let open = false;
 	for (const one of differences(meaning(old), meaning(now))) {
-		const why = reasonFor(script, action, one);
-		if (why) reasons.add(why);
-		else left.push(one);
+		const entry = entryFor(script, action, one);
+		if (!entry) left.push(one);
+		else reasons.add(entry.open ? `OPEN for ${entry.open}: ${entry.why}` : entry.why);
+		open ||= !!entry?.open;
 	}
-	return { left, reasons };
+	return { left, reasons, open };
 }
 
 function print(name, left) {
@@ -76,9 +79,10 @@ for (const script of scripts) {
 	script.actions.forEach((action, i) => {
 		const name = `${script.name} / ${action.name}`;
 		const [before, after] = [states[i], states[i + 1]];
-		if (!after || said[i + 1]) {
+		const no = said[i + 1];
+		if (!after || (no && !action.no)) {
 			count.unrecorded += 1;
-			tell(`-    ${name}: the first editor refused it: ${said[i + 1] ?? "it stopped"}`);
+			tell(`-    ${name}: the first editor refused it: ${no ?? "it stopped"}`);
 			return;
 		}
 		open(JSON.stringify(before));
@@ -100,6 +104,11 @@ for (const script of scripts) {
 				break;
 			}
 		}
+		if (action.no) {
+			count[refused && no ? "equal" : "different"] += 1;
+			tell(`${refused && no ? "ok   " : "DIFF "}${name}: ${no ? "no" : "yes"} -> ${refused ? "no" : "yes"} (${no ?? ""} | ${refused ?? ""})`.slice(0, 420));
+			return;
+		}
 		if (refused) {
 			const waits = action.host && /no message|knows no/.test(refused);
 			count[waits ? "waiting" : "refused"] += 1;
@@ -107,7 +116,7 @@ for (const script of scripts) {
 			return;
 		}
 		const now = saved();
-		const { left, reasons } = compare(script.name, action.name, after, now);
+		const { left, reasons, open: waits } = compare(script.name, action.name, after, now);
 		if (left.length) {
 			count.different += 1;
 			tell(`DIFF ${name}`);
@@ -117,8 +126,8 @@ for (const script of scripts) {
 				writeFileSync(join(out, `${script.name}-${i + 1}.json`), JSON.stringify({ name, answers, differences: left, old: meaning(after), now: meaning(now) }, null, "\t"));
 			}
 		} else {
-			count[reasons.size ? "allowed" : "equal"] += 1;
-			tell(`${reasons.size ? "ok * " : "ok   "}${name}${reasons.size ? `: ${[...reasons].join("; ")}` : ""}`);
+			count[waits ? "open" : reasons.size ? "allowed" : "equal"] += 1;
+			tell(`${waits ? "open " : reasons.size ? "ok * " : "ok   "}${name}${reasons.size ? `: ${[...reasons].join("; ")}` : ""}`);
 		}
 	});
 	host.dispose();
