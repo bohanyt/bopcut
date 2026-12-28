@@ -9,8 +9,8 @@ priv fn pictured(c: project.Client, id: str, time: f64) -> Point {
         let view = shown_of(s, CAMERA, tempo.Time.ZERO) ?? continue
         let e = eye_of(clip(c, view), frame, tempo.Time.ZERO)
         let at = point_of(k, seconds(time))
-        let near = e.zoom / e.depth(at)
-        let spot = e.seen(at, near)
+        let near = e.zoom / eye_depth(e, at)
+        let spot = eye_seen(e, at, near)
         return Point { x: spot.x, y: spot.y, z: near * now_of(k, "transform.scaleX", seconds(time)) }
     }
     Point { x: -9999.0, y: 0.0, z: 0.0 }
@@ -32,9 +32,9 @@ priv fn placed() -> Vec<(str, str, f64)> { [("title", "transform.positionX", 300
 
 test "a point of the picture and the point in the space are each other's" {
     let e = new_eye(project.Size { width: 1920.0, height: 1080.0 }, Point { x: 30.0, y: -50.0, z: 20.0 }, 35.0, 20.0, 12.0, 5.0, 50.0)
-    let p = e.spot(250.0, -80.0, 1700.0)
-    assert near(e.depth(p), 1700.0)
-    let back = e.seen(p, e.zoom / 1700.0)
+    let p = eye_spot(e, 250.0, -80.0, 1700.0)
+    assert near(eye_depth(e, p), 1700.0)
+    let back = eye_seen(e, p, e.zoom / 1700.0)
     assert near(back.x, 250.0) && near(back.y, -80.0)
 }
 
@@ -48,7 +48,7 @@ test "clips that go into a scene stay where they were in the picture, behind the
     assert number(c, "title", "transform.rotateY") == 35.0 && number(c, "title", "transform.rotateX") == 20.0 && number(c, "title", "transform.rotate") == 13.0
     // Before the model and behind it, as the tracks were.
     let e = eye_of(clip(c, "stage-camera"), project.Size { width: 1920.0, height: 1080.0 }, tempo.Time.ZERO)
-    let depth: Vec<f64> = [e.depth(point_of(clip(c, x), tempo.Time.ZERO)) for x in ["title", "robot", "bg"]]
+    let depth: Vec<f64> = [eye_depth(e, point_of(clip(c, x), tempo.Time.ZERO)) for x in ["title", "robot", "bg"]]
     assert depth[0] < depth[1] && depth[1] < depth[2]
 }
 
@@ -105,7 +105,7 @@ test "letters in 3D that their own camera saw from the side turn as far, and bac
     assert k.params.get_view("cameraOrbit").is_none() && k.params.number("transform.rotateY") != .Some(0.0)
     // As its own camera saw it: the turn of the letters in the scene is that camera's, the other way round.
     let stands = turn_of(radians(k.params.number("transform.rotateY") ?? 0.0), radians(k.params.number("transform.rotateX") ?? 0.0), 0.0 - radians(k.params.number("transform.rotate") ?? 0.0))
-    let was = turn_of(0.0, 0.0, 0.0 - radians(15.0)).after(turn_of(radians(35.0), radians(20.0), radians(12.0)).back())
+    let was = turn_after(turn_of(0.0, 0.0, 0.0 - radians(15.0)), turn_back(turn_of(radians(35.0), radians(20.0), radians(12.0))))
     for i in 0..9 { assert near(stands.m[i], was.m[i]) }
     assert number(c, "stage-light", "lightIntensity") == 3.5 && number(c, "stage-ambient", "lightIntensity") == 1.2
     let _ = send(mut c, "scene", r#"{"clip":"stage","space":"flat","seen":true}"#)

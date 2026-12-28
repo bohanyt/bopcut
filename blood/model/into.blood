@@ -178,8 +178,8 @@ priv fn carry_color(from: project.Clip, key: str, mut to: project.Clip, other: s
 priv fn stand_model(mut c: project.Clip, e: Eye, frame: project.Size) {
     let own = eye_of(c, frame, tempo.Time.ZERO)
     let middle = Point { x: 0.0, y: 0.0, z: 0.0 }
-    let near = own.zoom / own.depth(middle)
-    let off = own.seen(middle, near)
+    let near = own.zoom / eye_depth(own, middle)
+    let off = eye_seen(own, middle, near)
     let turn = radians(now_of(c, "transform.rotate", tempo.Time.ZERO))
     // Its middle in the picture moves with its place, and with its size when its camera looks beside it.
     let along = off.x * std.f64.cos(turn) - off.y * std.f64.sin(turn)
@@ -215,7 +215,7 @@ priv fn stand_flat(mut c: project.Clip, e: Eye, depth: f64, frame: project.Size)
             orbit = 0.0
         } else if own.orbit != 0.0 || own.up != 0.0 || own.roll != 0.0 {
             let turn = radians(now_of(c, "transform.rotate", tempo.Time.ZERO))
-            let all = turn_of(e.orbit, e.up, e.roll).after(turn_of(0.0, 0.0, 0.0 - turn)).after(turn_of(own.orbit, own.up, own.roll).back()).angles()
+            let all = turn_angles(turn_after(turn_after(turn_of(e.orbit, e.up, e.roll), turn_of(0.0, 0.0, 0.0 - turn)), turn_back(turn_of(own.orbit, own.up, own.roll))))
             orbit = all.x
             up = all.y
             put_sum(mut c, "transform.rotate", [], 0.0 - all.z)
@@ -237,9 +237,9 @@ priv fn roll_by(mut c: project.Clip, by: f64) {
 /// The place in the space for a place in the picture: `terms` are its x and y and the clip's size, of which `along` and
 /// `down` go to x and y.
 priv fn place_from(mut c: project.Clip, e: Eye, depth: f64, terms: Vec<Term>, along: f64, down: f64) {
-    let zero = e.spot(0.0, 0.0, depth)
-    let right = e.spot(1.0, 0.0, depth)
-    let low = e.spot(0.0, 1.0, depth)
+    let zero = eye_spot(e, 0.0, 0.0, depth)
+    let right = eye_spot(e, 1.0, 0.0, depth)
+    let low = eye_spot(e, 0.0, 1.0, depth)
     let rows: Vec<(str, f64, f64, f64)> = [
         ("transform.positionX", zero.x, right.x - zero.x, low.x - zero.x),
         ("transform.positionY", zero.y, right.y - zero.y, low.y - zero.y),
@@ -273,14 +273,14 @@ priv fn laid_flat(p: project.Project, s: project.Scene) -> Vec<project.Edit> {
             e = eye_of(k, frame, old.start.sub(k.start).clamp(tempo.Time.ZERO, k.duration))
         } }
         let here = point_of(old, tempo.Time.ZERO)
-        let depth = e.depth(here)
+        let depth = eye_depth(e, here)
         let near = e.zoom / depth
         let faces = old.params.flag("transform.faceCamera") ?? false
         let terms: Vec<Term> = [term_of(c, "transform.positionX", 1.0), term_of(c, "transform.positionY", 1.0), term_of(c, "transform.positionZ", 1.0)]
-        let zero = e.seen(Point { x: 0.0, y: 0.0, z: 0.0 }, near)
-        let x = e.seen(Point { x: 1.0, y: 0.0, z: 0.0 }, near)
-        let y = e.seen(Point { x: 0.0, y: 1.0, z: 0.0 }, near)
-        let z = e.seen(Point { x: 0.0, y: 0.0, z: 1.0 }, near)
+        let zero = eye_seen(e, Point { x: 0.0, y: 0.0, z: 0.0 }, near)
+        let x = eye_seen(e, Point { x: 1.0, y: 0.0, z: 0.0 }, near)
+        let y = eye_seen(e, Point { x: 0.0, y: 1.0, z: 0.0 }, near)
+        let z = eye_seen(e, Point { x: 0.0, y: 0.0, z: 1.0 }, near)
         put_sum(mut c, "transform.positionX", mixed(terms, tidy(x.x - zero.x), tidy(y.x - zero.x), tidy(z.x - zero.x)), zero.x)
         put_sum(mut c, "transform.positionY", mixed(terms, tidy(x.y - zero.y), tidy(y.y - zero.y), tidy(z.y - zero.y)), zero.y)
         if is_solid(c) { see_solid(mut c, e, depth, frame) }
@@ -323,7 +323,7 @@ priv fn see_solid(mut c: project.Clip, e: Eye, depth: f64, frame: project.Size) 
         return
     }
     let stands = turn_of(radians(now_of(c, "transform.rotateY", tempo.Time.ZERO)), radians(tip), 0.0 - radians(turn))
-    let all = stands.back().after(turn_of(e.orbit, e.up, e.roll)).angles()
+    let all = turn_angles(turn_after(turn_back(stands), turn_of(e.orbit, e.up, e.roll)))
     put_sum(mut c, "cameraOrbit", [], all.x)
     put_sum(mut c, "cameraElevation", [], all.y)
     put_sum(mut c, "transform.rotate", [], all.z)

@@ -27,13 +27,13 @@ priv fn eye_of(c: project.Clip, frame: project.Size, time: tempo.Time) -> Eye {
 }
 
 /// How far a point is from the camera, along the way it looks.
-fn Eye.depth(e: Eye, p: Point) -> f64 {
+priv fn eye_depth(e: Eye, p: Point) -> f64 {
     let out = (p.x - e.at.x) * std.f64.sin(e.orbit) * std.f64.cos(e.up) - (p.y - e.at.y) * std.f64.sin(e.up) + (p.z - e.at.z) * std.f64.cos(e.orbit) * std.f64.cos(e.up)
     std.f64.max(e.away - out, 1.0)
 }
 
 /// Where a point is in the picture when things there look `near` times as large, in pixels from its middle.
-fn Eye.seen(e: Eye, p: Point, near: f64) -> Point {
+priv fn eye_seen(e: Eye, p: Point, near: f64) -> Point {
     let dx = p.x - e.at.x
     let dy = e.at.y - p.y
     let dz = p.z - e.at.z
@@ -43,7 +43,7 @@ fn Eye.seen(e: Eye, p: Point, near: f64) -> Point {
 }
 
 /// The point that is seen at `x`, `y` of the picture and is this far away: the other way round.
-fn Eye.spot(e: Eye, x: f64, y: f64, depth: f64) -> Point {
+priv fn eye_spot(e: Eye, x: f64, y: f64, depth: f64) -> Point {
     let near = e.zoom / depth
     let a = x / near
     let b = 0.0 - y / near
@@ -159,20 +159,20 @@ priv fn turn_of(orbit: f64, up: f64, roll: f64) -> Turn {
 }
 
 /// First `b`, then `a`.
-fn Turn.after(a: Turn, b: Turn) -> Turn {
+priv fn turn_after(a: Turn, b: Turn) -> Turn {
     let out: Vec<f64> = []
     for i in 0..3 { for k in 0..3 { out.push(a.m[i * 3] * b.m[k] + a.m[i * 3 + 1] * b.m[3 + k] + a.m[i * 3 + 2] * b.m[6 + k]) } }
     Turn { m: move out }
 }
 
-fn Turn.back(a: Turn) -> Turn {
+priv fn turn_back(a: Turn) -> Turn {
     let out: Vec<f64> = []
     for i in 0..3 { for k in 0..3 { out.push(a.m[k * 3 + i]) } }
     Turn { m: move out }
 }
 
 /// The side, the height and the roll of it, in degrees: `turn_of` the other way round.
-fn Turn.angles(a: Turn) -> Point {
+priv fn turn_angles(a: Turn) -> Point {
     let degrees = 180.0 / std.f64.PI
     let up = std.f64.asin(std.f64.clamp(a.m[5], -1.0, 1.0)) * degrees
     if std.f64.abs(a.m[5]) > 0.9999999 { return Point { x: std.f64.atan2(0.0 - a.m[6], a.m[0]) * degrees, y: up, z: 0.0 } }

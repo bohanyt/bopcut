@@ -211,7 +211,7 @@ priv fn mark_one(p: project.Project, s: project.Scene, c: project.Clip, which: s
     if n < 1 || n > caption.words.len() { return .Unknown }
     let words = caption.clone()
     words.words[n - 1].highlight = !words.words[n - 1].highlight
-    let new = c.to_owned()
+    let new = c.clone()
     new.content = .Text(.Some(move words))
     stay_low(c, mut new, frame_of(p, s))
     persons_step(p, "Important words", caption_edits(s, c, new))
