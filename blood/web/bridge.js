@@ -28,6 +28,9 @@ const REPORT = [
 	"opened",
 	"wishes",
 	"chrome",
+	"width",
+	"height",
+	"fps",
 ];
 const BUFFER_BYTES = 256;
 /** Keys that are held during another event, as the wire has them. */
