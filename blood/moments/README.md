@@ -19,7 +19,7 @@ Every message that changes something is one step. Seconds are those of the file,
 | `moments.forget` | `moment`, or `goal` | Out of the project |
 | `moments.footage` | `goal`, `start`, `items` (`media`, `title`, `why`, `from`, `to`, `same`); `label`, `duration`, `track`, `replaces` | Files for one place on the timeline, for the person to pick one of: 6 at most |
 | `moments.cards` | `goal` | The footage that was proposed, and what the person made of it |
-| `moments.pick` | `card` | Puts a card on the timeline, or in the place of the one picked before |
+| `moments.pick` | `card` | Puts a card on the timeline, or in the place of the one picked before. `left` in the answer: clips that still show that one |
 | `moments.tighten` | `clip`, `clips`, `from`, `to`; `shortest`, `pad`, `fillers`, `lead`, `tail`, `music`, `try` | Pauses and every "eh" out of the timeline. What comes after moves up, on all tracks |
 | `moments.tools` | `clip`, `clips` | The quick tools that fit |
 | `moments.quick` | `tool`; `clip`, `clips` | One of them: `tighten`, `clean`, `captions`, `duck`, `beats`, `fade` |
@@ -91,6 +91,7 @@ Without it finding goes by the words alone, without words by the loudness alone,
 - **Where it goes:** exactly to `start`, on `track` when that has room, else on the first track with room, else on a new one. A track that would move it is passed over, such as an empty main track, whose first clip starts at 0.
 - **`replaces`** names a clip that keeps the place, by its id or the name an agent gave it. The first pick takes its place, and its start, in the same step. A locked one stays, and the pick goes beside it.
 - **Another pick for the same goal** takes the clip's place where it is now, under the same id, and keeps how it looks: place, size, keyframes, effects, masks, no sound. Its speed goes. A sound in a picture's place goes on a track for sound.
+- **A pick that was cut** is one place as long as its pieces lie side by side as they were cut: the new one takes it whole. A piece that was moved away, locked, or given something of its own stays with the old file, and the answer names it in `left`. When the front of a pick was cut off and deleted, the rest is the pick.
 - **Too short for the place,** what follows on the main track moves up where that closes its gaps, and stays where it doesn't.
 - **The same goal again** replaces its cards. A card is the same seconds of the same file: turned down once, it stays so, and an agent can't pick it. 100 goals at most.
 - The clip has the name `candidate-A03` (`agent_id`) and the setting `moments.card` with the id of its card. What is picked is read from the timeline, so undo needs nothing more.

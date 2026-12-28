@@ -198,3 +198,78 @@ test "an odd setting of the project is no goal" {
     let _ = try c.run("Odd", [project.Edit.set_data("moments.footage.A", .Some(.Json("[1]"))), project.Edit.set_data("moments.footage.B", .Some(.Json("{\"start\":1,\"cards\":[{\"id\":\"f1\"}]}")))], .Strict)
     assert goals_of(c.project).is_empty()
 }
+
+/// Cuts the clip `id` in two.
+priv fn cut_at(mut c: project.Client, id: str, time: f64) {
+    let edits = timeline.split(c.project.scenes[0], timeline.How.of(c.project), mut timeline.Ids.new("t"), [id.clone()], at(time), timeline.Keep.Both) catch { _why => [] }
+    let _ = try c.run("Split", move edits, .Strict)
+}
+
+/// The clips that play the harbour, as "4-5.5", in the order of time.
+priv fn harbours(p: project.Project) -> str {
+    let row: Vec<project.Clip> = []
+    let s = p.scenes[0]
+    for place in s.clips_where({ c => file_of(c) == "harbour" }) { if s.clip_at(place) is .Some(c) { row.push(c.to_owned()) } }
+    row.sort_by({ a, b => a.start.cmp(b.start) })
+    std.text.join(["${num(c.start.to_seconds())}-${num(c.end().to_seconds())}" for c in row], ", ")
+}
+
+priv fn id_at(p: project.Project, start: f64) -> str {
+    let s = p.scenes[0]
+    for place in s.clips_where({ c => file_of(c) == "harbour" && c.start == at(start) }) { if s.clip_at(place) is .Some(c) { return c.id.clone() } }
+    "none"
+}
+
+test "the pieces of a pick that still lie as they were cut are replaced together" {
+    let c = harbour()
+    let _ = picked(mut c, "f1")
+    let id = id_at(c.project, 4.0)
+    cut_at(mut c, id, 5.5)
+    cut_at(mut c, id, 4.5)
+    assert harbours(c.project) == "4-4.5, 4.5-5.5, 5.5-7"
+    let before = project.save(c.project)
+    let said = picked(mut c, "f2")
+    assert said.starts_with("ok ") && !said.contains("left") && shots(c.project) == "above 4-7@0 photo" && harbours(c.project) == ""
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "a piece that was moved away or changed stays, and the answer names it" {
+    let c = harbour()
+    let _ = picked(mut c, "f1")
+    let id = id_at(c.project, 4.0)
+    cut_at(mut c, id, 5.5)
+    let piece = id_at(c.project, 5.5)
+    let kept = c.project.clone()
+    for t in mut c.project.scenes[0].tracks.overlay { for x in mut t.clips { if x.id == piece { x.start = at(8.0) } } }
+    assert picked(mut c, "f2").contains("\"left\":[\"$piece\"]") && shots(c.project) == "above 4-7@0 photo" && harbours(c.project) == "8-9.5"
+    let d = project.Client.alone(move kept)
+    for t in mut d.project.scenes[0].tracks.overlay { for x in mut t.clips { if x.id == piece { x.params.set("opacity", .Number(0.5)) } } }
+    assert picked(mut d, "f2").contains("\"left\":[\"$piece\"]") && shots(d.project) == "above 4-5.5@0 photo" && harbours(d.project) == "5.5-7"
+}
+
+test "when the front of a pick is gone, the rest is the pick" {
+    let c = harbour()
+    let _ = picked(mut c, "f1")
+    let id = id_at(c.project, 4.0)
+    cut_at(mut c, id, 5.0)
+    let edits = timeline.delete(c.project.scenes[0], timeline.How.of(c.project), mut timeline.Ids.new("t"), [id.clone()]) catch { _why => [] }
+    let _ = try c.run("Delete", move edits, .Strict)
+    assert harbours(c.project) == "5-7" && send(mut c, "cards", "{}").contains("f1 picked harbour")
+    assert picked(mut c, "f2").starts_with("ok ") && shots(c.project) == "above 5-8@0 photo" && harbours(c.project) == ""
+}
+
+test "pieces on a main track that closes its gaps are one place too" {
+    let clips: Vec<project.Clip> = [clip_from("take", .Video("rec"), 0.0, 10.0, 0.0), clip_from("todo", .Image("card"), 10.0, 4.0, 0.0), clip_from("after", .Video("rec"), 14.0, 2.0, 30.0)]
+    let c = project.Client.alone(project_with(clips, []))
+    c.project.settings.ripples_main = true
+    let _ = propose_for(mut c, r#""start":10,"duration":4,"replaces":"todo","items":[{"media":"harbour","from":3},{"media":"harbour","from":28},{"media":"photo"}]"#)
+    let _ = picked(mut c, "f1")
+    cut_at(mut c, "todo", 12.0)
+    assert spans(c.project, 0, "main") == "0-10@0, 10-12@3, 12-14@5, 14-16@30"
+    let _ = picked(mut c, "f3")
+    assert spans(c.project, 0, "main") == "0-10@0, 10-14@0, 14-16@30"
+    let _ = try c.undo(.Strict)
+    let _ = picked(mut c, "f2")
+    assert spans(c.project, 0, "main") == "0-10@0, 10-12@28, 12-14@30"
+}

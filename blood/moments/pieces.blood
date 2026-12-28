@@ -1,0 +1,118 @@
+/// A pick that was cut in pieces. What still lies side by side as it was cut is one place for the next pick. A piece that
+/// was moved away, or given something of its own, stays, and the answer names it.
+namespace moments
+
+/// The place of a pick: `whole` is its clip as if it had never been cut, `rest` the other pieces of it, `left` the clips
+/// elsewhere that show the same card.
+priv struct Place { whole: project.Clip, rest: Vec<str> = [], left: Vec<str> = [] }
+
+/// Whether the clip shows one of the cards of the goal.
+priv fn shows_one_of(g: Goal, c: project.Clip) -> bool {
+    let card = c.params.text(CARD) ?? return false
+    let media = file_of(c)
+    g.cards.any({ x => x.id == card && x.media == media })
+}
+
+/// The clip that fills a goal: the one with its name, or the first that shows one of its cards when that is gone, as
+/// after the front of a pick was cut off and thrown away.
+priv fn clip_for(s: project.Scene, g: Goal) -> Option<project.Clip> {
+    if clip_called(s, pick_name(g.key)) is .Some(c) { return .Some(c) }
+    let best: Option<project.Clip> = .None
+    for at in s.clips_where({ c => shows_one_of(g, c) }) {
+        let c = s.clip_at(at) ?? continue
+        if best is .Some(b) { if b.start <= c.start { continue } }
+        best = .Some(c.to_owned())
+    }
+    best
+}
+
+/// What a cut sets anew at the ends of both parts: that differs between them without anybody having changed it.
+priv fn is_of_an_end(key: str) -> bool { key == "fadeIn" || key == "fadeOut" || key.starts_with("animation.") || key.starts_with("steady.") }
+
+priv fn has_all(a: project.Params, b: project.Params) -> bool {
+    for e in a.entries_view() {
+        if is_of_an_end(e.key) { continue }
+        let other = b.get_view(e.key) ?? return false
+        if other != e.value { return false }
+    }
+    true
+}
+
+priv fn same_params(a: project.Params, b: project.Params) -> bool { has_all(a, b) && has_all(b, a) }
+
+/// Whether both have the same keys. Their times count from the start of each part, so only the values are looked at.
+priv fn same_keys(a: project.Channels, b: project.Channels) -> bool {
+    let .One(one) = a else { return true }
+    let .One(two) = b else { return false }
+    if one.keys.len() != two.keys.len() { return false }
+    for i in 0..one.keys.len() { if one.keys[i].value != two.keys[i].value { return false } }
+    true
+}
+
+/// Whether nothing was changed on one part of a cut clip alone.
+priv fn same_look(a: project.Clip, b: project.Clip) -> bool {
+    if a.name != b.name || a.hidden != b.hidden || a.source_audio != b.source_audio { return false }
+    if a.effects.len() != b.effects.len() || a.masks.len() != b.masks.len() || a.animations.len() != b.animations.len() { return false }
+    let fast = if a.retime is .Some(r) { r.rate } else { 1.0 }
+    if fast != (if b.retime is .Some(r) { r.rate } else { 1.0 }) { return false }
+    for i in 0..a.effects.len() { if a.effects[i].kind != b.effects[i].kind || a.effects[i].enabled != b.effects[i].enabled || !same_params(a.effects[i].params, b.effects[i].params) { return false } }
+    for i in 0..a.masks.len() { if a.masks[i].kind != b.masks[i].kind || a.masks[i].mode != b.masks[i].mode || !same_params(a.masks[i].params, b.masks[i].params) { return false } }
+    for i in 0..a.animations.len() { if a.animations[i].path != b.animations[i].path || !same_keys(a.animations[i].channels, b.animations[i].channels) { return false } }
+    same_params(a.params, b.params)
+}
+
+/// Whether `b` begins where `a` ends, on the timeline and in the file. A picture has no place in a file.
+priv fn goes_on(a: project.Clip, b: project.Clip) -> bool {
+    if a.end() != b.start { return false }
+    let all = a.source_duration ?? return true
+    // At another speed the cut lies between two ticks.
+    std.f64.abs(all.sub(a.trim_end).sub(b.trim_start).to_seconds()) < 0.005
+}
+
+/// Where the pick `old` is, with all its pieces.
+priv fn place_of(s: project.Scene, old: project.Clip) -> Place {
+    let out = Place { whole: old.clone() }
+    let card = old.params.text(CARD) ?? return out
+    let media = file_of(old)
+    let track = "${s.track_of(old.id) ?? ""}"
+    let others: Vec<project.Clip> = []
+    for at in s.clips_where({ c => c.id != old.id }) {
+        let c = s.clip_at(at) ?? continue
+        if (c.params.text(CARD) ?? "") == card && file_of(c) == media { others.push(c.to_owned()) }
+    }
+    let first = old.clone()
+    let last = old.clone()
+    let more = true
+    while more {
+        more = false
+        for i in 0..others.len() {
+            let c = others[i].clone()
+            if "${s.track_of(c.id) ?? ""}" != track || is_locked(s, c.id) || !same_look(old, c) { continue }
+            if goes_on(last, c) { last = c.clone() } else if goes_on(c, first) { first = c.clone() } else { continue }
+            out.rest.push(c.id.clone())
+            let _ = others.remove(i)
+            more = true
+            break
+        }
+    }
+    out.left = [c.id.clone() for c in others]
+    if out.rest.is_empty() { return out }
+    out.whole.start = first.start
+    out.whole.duration = last.end().sub(first.start)
+    out.whole.trim_start = first.trim_start
+    out.whole.trim_end = last.trim_end
+    // How it comes and goes is on the parts at its ends.
+    for e in first.params.entries_view() { if e.key == "fadeIn" || e.key.starts_with("animation.in") { out.whole.params.set(e.key, e.value.clone()) } }
+    for e in last.params.entries_view() { if e.key == "fadeOut" || e.key.starts_with("animation.out") { out.whole.params.set(e.key, e.value.clone()) } }
+    out
+}
+
+/// Makes one clip of the pieces again. Nothing moves, whatever the main track does with its gaps.
+priv fn make_whole(mut t: Table, x: Place) fails { No } {
+    if x.rest.is_empty() { return }
+    let still = timeline.How { ripple: .Off, ..t.how }
+    let edits = timeline.delete(t.p.scenes[0], still, mut t.ids, x.rest.clone()) catch { why => fail said(why, t.p.scenes[0]) }
+    lay(mut t, move edits)?
+    let scene = t.p.scenes[0].id.clone()
+    lay(mut t, [.In { scene, edit: .ReplaceClip { id: x.whole.id.clone(), clip: Box.new(x.whole.clone()) } }])?
+}

@@ -118,7 +118,7 @@ priv fn clip_called(s: project.Scene, name: str) -> Option<project.Clip> {
 priv fn scene_for(p: project.Project, g: Goal, open: project.Scene) -> project.Scene { if p.scene(g.scene) is .Some(s) { s.to_owned() } else { open.clone() } }
 
 /// The clip that fills a goal now.
-priv fn filled_by(p: project.Project, g: Goal) -> Option<project.Clip> { clip_called(p.scene(g.scene)?, pick_name(g.key)) }
+priv fn filled_by(p: project.Project, g: Goal) -> Option<project.Clip> { clip_for(p.scene(g.scene)?, g) }
 
 priv fn is_shown(on: Option<project.Clip>, x: Card) -> bool { if on is .Some(c) { c.params.text(CARD) == .Some(x.id.clone()) && file_of(c) == x.media } else { false } }
 
