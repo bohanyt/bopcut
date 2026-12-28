@@ -173,11 +173,23 @@ test("an agent brings a file in, and place knows how long and how large it is", 
 
 	// A file that lies wide in a tall frame covers it at 3.16, and the clip can't be longer than the file.
 	assert.equal(await one(agents, { do: "place", media: "take-1", duration: 10, from: 5, id: "take", fill: true }), "1 place: ok clip=take");
-	assert.match((await agents.tool("read")).text, /take video 0-10 of take-1 from 5 scale 3\.16/);
+	assert.match((await agents.tool("read")).text, /take video 0-10 of take-1 from 5 scale 3\.16 fills the frame/);
+	assert.equal((await agents.tool("check")).text, "Nothing is wrong.");
 	assert.match(await one(agents, { do: "place", media: "take-1", duration: 100, id: "long" }), /^1 place: The file is 62\.5 s long/);
+	// As large as fits, a wide file leaves the frame empty above and below: check says so, read says nothing.
 	assert.equal(await one(agents, { do: "transform", clip: "take", scale: 1 }), "1 transform: ok clip=take");
+	assert.match((await agents.tool("read")).text, /take video 0-10 of take-1 from 5\n|take video 0-10 of take-1 from 5$/);
+	let found = await agents.tool("check");
+	assert.equal(found.problems, 1);
+	assert.equal(found.text, 'The clip "take" leaves a part of the frame empty. Send agent.transform with "fill":true to cover it, or leave it so.');
 	assert.equal(await one(agents, { do: "transform", clip: "take", fill: true }), "1 transform: ok clip=take");
-	assert.match((await agents.tool("read")).text, /take video 0-10 of take-1 from 5 scale 3\.16/);
+	assert.match((await agents.tool("read")).text, /take video 0-10 of take-1 from 5 scale 3\.16 fills the frame/);
+	// Moved so far that the frame shows past its edge, it fills the frame no longer.
+	assert.equal(await one(agents, { do: "transform", clip: "take", x: 1500 }), "1 transform: ok clip=take");
+	assert.match((await agents.tool("read")).text, /take video 0-10 of take-1 from 5 x 1500 scale 3\.16(\n|$)/);
+	found = await agents.tool("check");
+	assert.equal(found.problems, 1);
+	assert.equal(await one(agents, { do: "transform", clip: "take", x: 0 }), "1 transform: ok clip=take");
 
 	// What is not in an opened folder stays out, and what is no video, picture or sound too.
 	assert.match(await one(agents, { do: "media.add", path: `${at.closed}/take 9.mp4` }), /^1 media\.add: ".*take 9\.mp4" is outside the folders the person opened\. The opened folders are: /);

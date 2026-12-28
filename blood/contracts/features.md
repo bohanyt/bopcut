@@ -168,6 +168,7 @@ The project's text has no place for the data of a package, and the module reads 
 | `facts` | `"kind"`, `"length"` (seconds), `"width"`, `"height"` of the file that `"media"` names, or that the clip in `"clip"` plays |
 | `words` | `"words"`: the words of that file, `[{"text","start","end","highlight"}]` in seconds of the file. When there are none the server refuses the call and says how to send them |
 | `gone` | `"gone"`: the ids of the project's files that are not where they were |
+| `files` | `"files"`: the project's files with a picture, `[{"id","width","height"}]` |
 
 - **To keep something**, put it into the answer as a value of the same name: `v.json("kept", …)` or `v.json("library", …)`. The server stores it and takes it out of what the caller sees. Keep it small: it travels with every call that wants it.
 - **Who wins.** A field the caller sends itself wins over a filled one. Not `"kept"` and `"library"`: those are the server's alone, and what a caller sends under these names is dropped.

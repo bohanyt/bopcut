@@ -1,3 +1,4 @@
 # What the server gives with a message of this package: see server/wants.js.
 *: now
 place, transform: facts
+read, check: files

@@ -1,0 +1,67 @@
+/// How a clip's picture lies in the frame: what `read` says of it, and what `check` finds.
+namespace agent
+
+/// How large the picture of a file is, in pixels.
+priv struct Shape { id: str, width: f64, height: f64 }
+
+priv fn shape_text(n: std.json.DocNode, key: str) -> str {
+    let read = feature.text(n, key) catch { _wrong => return "" }
+    read ?? ""
+}
+
+priv fn shape_number(n: std.json.DocNode, key: str) -> f64 {
+    let read = feature.number(n, key) catch { _wrong => return 0.0 }
+    read ?? 0.0
+}
+
+/// The sizes of the project's files, as the server gives them in "files". None when it gave none.
+priv fn shapes_of(ask: std.json.DocNode) -> Vec<Shape> {
+    let out: Vec<Shape> = []
+    let list = ask.get("files") ?? return out
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        if n.is_object() {
+            let id = shape_text(n, "id")
+            let width = shape_number(n, "width")
+            let height = shape_number(n, "height")
+            if !id.is_empty() && width > 0.0 && height > 0.0 { out.push(Shape { id, width, height }) }
+        }
+    }
+    out
+}
+
+/// Whether the picture of a clip covers a frame of `frame_width` by `frame_height`: nothing of the frame is
+/// left empty. Nothing when that can't be said: a text, a sound, a file whose size is not known, a clip that
+/// is turned or moves.
+priv fn covers(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_height: f64) -> Option<bool> {
+    let media = c.media() ?? return .None
+    if is_text(c) || is_sound(c) || !c.animations.is_empty() { return .None }
+    let at = shapes.find_index({ one => one.id == media }) ?? return .None
+    if (c.params.number("transform.rotate") ?? 0.0) != 0.0 { return .None }
+    // At scale 1 the picture is as large as fits inside the frame.
+    let fit = std.f64.min(frame_width / shapes[at].width, frame_height / shapes[at].height)
+    let wide = shapes[at].width * fit * std.f64.abs(c.params.number("transform.scaleX") ?? 1.0)
+    let tall = shapes[at].height * fit * std.f64.abs(c.params.number("transform.scaleY") ?? 1.0)
+    let x = std.f64.abs(c.params.number("transform.positionX") ?? 0.0)
+    let y = std.f64.abs(c.params.number("transform.positionY") ?? 0.0)
+    // A pixel of slack: a scale is said with two places after the point.
+    .Some(wide / 2.0 - x >= frame_width / 2.0 - 1.0 && tall / 2.0 - y >= frame_height / 2.0 - 1.0)
+}
+
+/// What `read` adds for a clip that was made larger or moved and now covers the frame.
+priv fn frame_of(c: project.Clip, shapes: Vec<Shape>, frame_width: f64, frame_height: f64) -> str {
+    let plain = (c.params.number("transform.scaleX") ?? 1.0) == 1.0 && (c.params.number("transform.scaleY") ?? 1.0) == 1.0
+    if plain { return "" }
+    if covers(c, shapes, frame_width, frame_height) == .Some(true) { return " fills the frame" }
+    ""
+}
+
+/// What `check` says of the clips on the main track that leave parts of the frame empty.
+priv fn borders(s: project.Scene, shapes: Vec<Shape>, frame_width: f64, frame_height: f64, mut lines: Vec<str>) {
+    for c in s.tracks.main.clips {
+        if covers(c, shapes, frame_width, frame_height) == .Some(false) {
+            lines.push("The clip \"${c.id}\" leaves a part of the frame empty. Send agent.transform with \"fill\":true to cover it, or leave it so.")
+        }
+    }
+}

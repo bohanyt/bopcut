@@ -295,7 +295,8 @@ export class Agents {
 	async #look(what, args, who) {
 		const id = await this.#project(args);
 		return this.#at(id, who, ({ seat }) => {
-			const answer = seat.message(`agent.${what}`, args.scene === undefined ? {} : { scene: args.scene });
+			const given = this.#given(seat, id, `agent.${what}`, args.scene === undefined ? {} : { scene: args.scene });
+			const answer = seat.message(`agent.${what}`, given.fields);
 			if (!answer.ok) return no(answer.why);
 			const lines = answer.text ? decoder.decode(answer.text) : "";
 			if (what === "check") return { ok: true, project: id, ...answer.got, text: lines || "Nothing is wrong." };
@@ -476,8 +477,9 @@ export class Agents {
 		if (things.has("now")) filled.now = this.now();
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
-		const bin = things.has("gone") || things.has("facts") ? (this.outside.kept(project, "media") ?? {}) : {};
+		const bin = things.has("gone") || things.has("facts") || things.has("files") ? (this.outside.kept(project, "media") ?? {}) : {};
 		if (things.has("gone")) filled.gone = this.files.gone(bin);
+		if (things.has("files")) filled.files = (bin.files ?? []).filter((one) => one.width > 0 && one.height > 0).map(({ id, width, height }) => ({ id, width, height }));
 		const lacks = things.has("words") && sent.words === undefined;
 		if (things.has("facts") || lacks) {
 			const id = this.#fileOf(seat, sent);
