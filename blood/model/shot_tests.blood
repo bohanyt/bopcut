@@ -80,9 +80,49 @@ test "one camera goes on to the next shot and is there at the moment" {
     assert send(mut c, "shot", r#"{"scene":"stage","shot":"close","on":"ann","at":2,"via":"sweep","move":"in"}"#).starts_with("ok {\"clip\":\"stage-camera\"")
     assert cameras(c).len() == 1
     let distance = keys(c, "stage-camera", "params.cameraDistance")
-    assert distance.starts_with("1.5=") && distance.contains(" 2=") && distance.contains(" 5=")
+    assert distance.contains(" 2=") && distance.contains(" 5=")
+    let sets_off = begins(c, "stage-camera", "params.cameraDistance")
+    assert sets_off > 1.4 && sets_off < 1.65
     let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"wide","at":4,"via":"whip"}"#)
     assert clip(c, "stage-camera").params.flag("motionBlur") == .Some(true)
+}
+
+/// The second of the first keyframe of a setting.
+priv fn begins(c: project.Client, id: str, path: str) -> f64 {
+    for a in clip(c, id).animations { if a.path == path { if a.channels is .One(channel) { return channel.keys[0].time.to_seconds() } } }
+    -1.0
+}
+
+test "the way to the next shot is longer the farther it turns, and the short way round" {
+    let took: Vec<f64> = []
+    let ways: Vec<(str, f64)> = [("whip", 9.0), ("whip", 180.0), ("sweep", 9.0), ("sweep", 180.0)]
+    for (via, orbit) in ways {
+        let c = stage()
+        let _ = send(mut c, "camera", "{\"scene\":\"stage\",\"orbit\":${orbit}}")
+        let _ = send(mut c, "shot", "{\"scene\":\"stage\",\"shot\":\"close\",\"on\":\"ann\",\"at\":2,\"via\":\"${via}\"}")
+        took.push(2.0 - begins(c, "stage-camera", "params.cameraOrbit"))
+    }
+    assert took[0] >= 0.099 && took[0] < took[1] && near(took[1], 0.17) && took[2] >= 0.349 && took[2] < took[3] && near(took[3], 0.6)
+    // Never more than 0.6 of the shot before.
+    let c = stage()
+    let _ = send(mut c, "camera", r#"{"scene":"stage","orbit":350}"#)
+    let _ = send(mut c, "shot", r#"{"scene":"stage","shot":"close","on":"ann","at":0.5,"via":"sweep"}"#)
+    assert near(begins(c, "stage-camera", "params.cameraOrbit"), 0.2)
+    // From 350 to 342, not back around to -18.
+    assert keys(c, "stage-camera", "params.cameraOrbit").ends_with("0.5=342")
+}
+
+test "a thing is seen whole, from right over the floor or from above" {
+    let c = stage()
+    let unit = 1080.0 / CANVAS_UNITS
+    for angle in ["low", "high"] {
+        let _ = send(mut c, "shot", "{\"scene\":\"stage\",\"shot\":\"thing\",\"on\":\"car\",\"angle\":\"${angle}\"}")
+        let (far, up) = (number(c, "stage-camera", "cameraDistance"), number(c, "stage-camera", "cameraElevation"))
+        let eye = number(c, "stage-camera", "transform.positionY") - far * unit * std.f64.sin(up * std.f64.PI / 180.0)
+        assert if angle == "low" { std.f64.abs((373.0 - eye) / unit - 0.22) < 0.01 } else { up == 32.0 }
+        // A fitted model is 2 units large: 72 % of the height.
+        assert std.f64.abs(2.0 / (2.0 * far * std.f64.tan(number(c, "stage-camera", "cameraFov") * std.f64.PI / 360.0)) - 0.72) < 0.01
+    }
 }
 
 test "a part of a thing fills the picture, seen from its side of the thing" {

@@ -1,43 +1,123 @@
 // The preview: a plain HTML box in the place the interface keeps free for it (`PREVIEW_SLOT` in
-// editor/view.blood). It shows the picture under the playhead, plays the sounds there, and is the clock
-// while playing.
-import { onFrame, plays, send } from "./bridge.js";
+// editor/view.blood). The film is drawn there by screen.js. Where the browser has no WebGPU, the files are
+// played as they are (player.js): the picture on top and the sounds, without places, effects and texts.
+import { keepQuality, onFrame, plays, report, send } from "./bridge.js";
 import { media, SECOND } from "./media.js";
 import { Player } from "./player.js";
 import { sendQuick } from "./quick.js";
+import { say } from "./words.js";
 
 const SLOT = 1;
 
 export function addPreview(surface) {
 	const { box, inside } = makeBox();
 	const place = placer(box);
-	const player = new Player(inside);
-	const clock = playClock();
-	let last = "";
+	let view = plainView(inside);
+	let silent = false;
+	let last = null;
 	onFrame(({ state, surfaces }) => {
 		place(surfaces.find((slot) => slot.slotId === SLOT));
-		clock(state);
-		// What plays only changes with these.
-		const now = [
-			state.playhead,
-			state.playing,
-			state.revision,
-			state.opened,
-			state.path,
-			media.changes,
-			place.size,
-		].join();
-		if (now === last) return;
-		last = now;
-		player.show(plays(), state.playing, place.size);
+		last = state;
+		view.show(state, place.size);
 	});
+	// Loaded beside the page: it is large, and the page works without it.
+	if (navigator.gpu && !window.plainPreview)
+		import("./screen.js")
+			.then(({ Screen }) => Screen.open(inside))
+			.then(
+				(screen) => {
+					view.close();
+					view = screen;
+					view.mute(silent);
+					if (last) view.show(last, place.size);
+				},
+				(error) => console.info(`The preview plays the files as they are: ${error.message}`),
+			);
 	// A hidden page draws no frames, so the playhead would stop and the sound go on without it.
 	document.addEventListener("visibilitychange", () => {
 		if (!document.hidden) return;
-		player.pause();
+		view.pause();
 		send({ kind: "pause" });
 	});
-	return player;
+	return {
+		/** Missing while the files are played as they are. */
+		get export() {
+			return view.export && ((how) => view.export(how));
+		},
+		look: async (how) => view.look?.(how),
+		/** The kinds of file it writes. */
+		get formats() {
+			return view.formats ?? ["mp4"];
+		},
+		/** The second that is seen and heard now. */
+		get clock() {
+			return view.clock;
+		},
+		mute(on) {
+			silent = on;
+			view.mute(on);
+		},
+		set quality(name) {
+			keepQuality(name);
+			view.quality = name;
+		},
+		async saveFrame() {
+			try {
+				if (!view.draws) throw Error(say("This needs a graphics card.", "Ini butuh kartu grafis."));
+				send({ kind: "note", text: await view.saveFrame() });
+			} catch (error) {
+				send({ kind: "note", text: error.message });
+			}
+		},
+		textSizes: (clips) => view.textSizes?.(clips) ?? {},
+		still: (how) => view.still(how),
+		/** Whether `still` has something to draw with by now. */
+		get draws() {
+			return !!view.draws;
+		},
+		get picture() {
+			return view.picture;
+		},
+		get sounds() {
+			return view.sounds;
+		},
+	};
+}
+
+/** The files as they are, and a clock that moves the playhead. */
+function plainView(inside) {
+	const player = new Player(inside);
+	const clock = playClock();
+	let last = "";
+	let silent = false;
+	return {
+		show(state, size) {
+			clock(state);
+			// What plays only changes with these.
+			const now = [state.playhead, state.playing, state.revision, state.opened, state.path, media.changes, size].join();
+			if (now === last) return;
+			last = now;
+			player.show(silent ? plays().map((one) => ({ ...one, gain: 0 })) : plays(), state.playing, size);
+		},
+		pause: () => player.pause(),
+		get clock() {
+			return (report()?.playhead ?? 0) / SECOND;
+		},
+		mute(on) {
+			silent = on;
+			last = "";
+		},
+		close() {
+			clock({ playing: false });
+			player.close();
+		},
+		get picture() {
+			return player.picture;
+		},
+		get sounds() {
+			return player.sounds;
+		},
+	};
 }
 
 function makeBox() {

@@ -18,6 +18,8 @@ import { fail, start } from "./ui/host.js";
 import { passKeys } from "./keys.js";
 import { showTips } from "./tips.js";
 import { passRightClicks } from "./pointer.js";
+import { keepFound } from "./finding.js";
+import { fillNeeds } from "./needs.js";
 import { addPreview } from "./preview.js";
 import {
 	addFiles,
@@ -28,12 +30,16 @@ import {
 	sharedSeat,
 } from "./projects.js";
 import { scrollQuick } from "./quick.js";
-import { grantWishes } from "./reverse.js";
+import { triesWith } from "./tried.js";
+import { tellFiles } from "./wants.js";
 
 const surface = document.getElementById("surface");
 const player = addPreview(surface);
 offerSaves();
-grantWishes();
+triesWith(player);
+tellFiles();
+fillNeeds();
+keepFound();
 
 let texts = [];
 onFrame(({ runs }) => {
@@ -50,7 +56,10 @@ await firstFrame;
 /** For the checks: how long it took from the address to the first frame, in milliseconds. */
 const firstFrameAt = performance.now();
 
-showPageChrome(surface);
+// Loaded beside the page. It looks for what was said and never saved.
+const voice = import("./recording.js");
+voice.then(({ recordVoices }) => recordVoices(player)).catch((error) => console.info(`No recorder: ${error.message}`));
+showPageChrome(surface, player, () => voice.then(({ recordKey }) => recordKey()));
 showTips(surface);
 
 passKeys();
@@ -60,11 +69,17 @@ acceptDrops(surface);
 
 // The host looks at the size of the window only, and not whether it moved to a finer screen.
 let sharpness = devicePixelRatio;
-onFrame(() => {
+const lookSharp = () => {
 	if (devicePixelRatio === sharpness) return;
 	sharpness = devicePixelRatio;
 	window.dispatchEvent(new Event("resize"));
-});
+};
+onFrame(lookSharp);
+const watchSharpness = () => {
+	lookSharp();
+	matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener("change", watchSharpness, { once: true });
+};
+watchSharpness();
 
 // For the console and the checks in blood/check. `texts` is every text on the screen with its box:
 // those of the last frame, and those the page laid out itself.
@@ -86,6 +101,7 @@ window.editor = {
 	texts: () => [...texts, ...pageTexts()],
 	firstFrameAt,
 	picture: () => player.picture,
+	still: (how) => player.still(how),
 	sounds: () => player.sounds,
 };
 wake();

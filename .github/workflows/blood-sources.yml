@@ -27,13 +27,14 @@ defaults:
 jobs:
   sources:
     name: ${{ matrix.part }}
+    if: inputs.part != 'h265'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # Each part has a machine of its own: they are done sooner, and what plays by the clock is not disturbed.
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["text","pictures","video","sound","export","formats","show","letgo","server","keeps","long","hour","process"]') }}
+        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["text","pictures","video","colours","sound","export","formats","look","show","letgo","server","keeps","long","light","hour","process"]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -65,7 +66,7 @@ jobs:
 
       # Frames and sounds of whole projects come from the module of `reel`, as they will in the page.
       - name: Build the module
-        if: contains(fromJSON('["formats","show","letgo","server","keeps","long","hour","process"]'), matrix.part)
+        if: contains(fromJSON('["formats","look","show","letgo","server","keeps","long","light","hour","process"]'), matrix.part)
         run: |
           sh ../install-compiler.sh "$RUNNER_TEMP/blood"
           export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"
@@ -89,3 +90,45 @@ jobs:
             ${{ runner.temp }}/sources/sources
           retention-days: 5
           if-no-files-found: ignore
+
+  # H.265 is read only by a browser that finds a decoder for it in the computer: on GitHub that is the one of a Mac.
+  # ffmpeg stands on the other machine, so the files are made there.
+  files-h265:
+    if: inputs.part == '' || inputs.part == 'h265'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - name: Make them
+        run: |
+          for try in 1 2; do
+            sudo timeout 60 apt-get update > /dev/null || true
+            sudo timeout 150 apt-get install -y --no-install-recommends ffmpeg > /dev/null && break || true
+          done
+          SCRATCH="$RUNNER_TEMP/sources" node colours-run.mjs make
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-sources-files-h265
+          path: ${{ runner.temp }}/sources/media
+          retention-days: 1
+
+  h265:
+    needs: files-h265
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: blood-sources-files-h265
+          path: ${{ runner.temp }}/sources/media
+      - name: Check
+        run: |
+          set -o pipefail
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0
+          export SCRATCH="$RUNNER_TEMP/sources" PLAYWRIGHT="$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" PACKAGES="$RUNNER_TEMP/driver/node_modules"
+          node colours-run.mjs hevc

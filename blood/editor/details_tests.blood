@@ -65,6 +65,17 @@ test "a dropped file becomes a clip where it was dropped, once it is open" {
     assert p.app.note == "Can't open a.txt: not a video" && p.app.clips == 10
 }
 
+test "a dropped model is a clip of the package model, and knows what is in its file" {
+    let p = open()
+    p.drop_file(7, "fox.glb", SIDE + 700.0, DOWN + 45.0)
+    p.tell("{\"kind\":\"shape\",\"media\":\"fox\",\"json\":\"{\\\"parts\\\":[\\\"Head\\\"],\\\"animations\\\":[]}\"}")
+    p.opened(7, "model", "{\"id\":\"fox\",\"name\":\"fox.glb\",\"len\":600000,\"first\":0,\"count\":0}")
+    assert p.app.clips == 11 && p.new_one() == ("fox.glb", 17500)
+    let id = p.picked()
+    assert p.app.scene().clip(id) is .Some(c) && c.params.text("modelPlacement") == .Some("fit") && c.params.get_view("model.file").is_some()
+    assert p.app.panels.any({ one => one.place == "settings" && one.feature == "model" })
+}
+
 test "files dropped together go in one after another, as one step" {
     let p = open()
     p.seek(2000)

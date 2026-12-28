@@ -8,12 +8,19 @@ import { Host } from "../../web/host/host.js";
 import { toText } from "../../web/host/message.js";
 import { compile } from "../../web/host/module.js";
 import {
+	Agents,
+	Files,
+	foldersHandler,
+	givenHandler,
 	handler,
 	httpLink,
 	makeProject,
 	mediaHandler,
+	Outside,
+	projectsHandler,
 	Seat,
 	startRooms,
+	versionsHandler,
 } from "../../server/server.js";
 
 const PREFIX = "/steps";
@@ -30,15 +37,32 @@ export async function startSteps(wasm) {
 	let take = handler(rooms, { prefix: PREFIX });
 	let address = "";
 	const seats = [];
-	/** The files of each project's bin, by its id, as the server keeps them. */
-	const bins = new Map();
-	const giveFile = mediaHandler({
-		files: {
-			outside: { kept: (id) => ({ files: bins.get(id) ?? [] }) },
-			gone: ({ files }) => files.filter((file) => !fs.existsSync(file.path)).map((file) => file.id),
-			find: async (_, path) => path,
-		},
-	});
+	let agents = null;
+	/** Who answers for the files, and for what a message wants from outside. */
+	let others = [];
+	const opened = [];
+	/** What the window to choose a folder answers. */
+	let chosen = null;
+	const outside = () => {
+		const kept = new Outside({ root });
+		agents = new Agents({ rooms, outside: kept, files: new Files({ root, outside: kept, folders: [root] }) });
+		// The project's own folder is open for `fill`, and is not shown.
+		const { files } = agents;
+		const shown = {
+			folders: opened,
+			look: (path) => files.look(path),
+			async open(path) {
+				opened.push(await files.open(path));
+				return opened.at(-1);
+			},
+			async shut(path) {
+				await files.shut(path);
+				opened.splice(opened.indexOf(path), 1);
+			},
+		};
+		others = [mediaHandler(agents), givenHandler(agents), foldersHandler({ files: shown }, { choose: async () => chosen }), versionsHandler(agents), projectsHandler(agents)];
+	};
+	outside();
 	/** The connections of who listens or sends, to cut them when the server stops. */
 	const sockets = new Set();
 	return {
@@ -51,7 +75,8 @@ export async function startSteps(wasm) {
 		/** For lib/server.mjs. While the server is stopped, who asks is cut off. */
 		handle(request, response) {
 			const { pathname } = new URL(request.url, "http://localhost");
-			if (pathname.startsWith("/media/")) return giveFile(request, response);
+			const other = ["/media/", "/given/", "/folders", "/versions/", "/projects"].findIndex((start) => pathname.startsWith(start));
+			if (other >= 0 && take) return others[other](request, response);
 			if (pathname !== PREFIX && !pathname.startsWith(`${PREFIX}/`))
 				return false;
 			if (!take) {
@@ -67,25 +92,33 @@ export async function startSteps(wasm) {
 		make: (id, text) => makeProject(`${root}/${id}`, encoder.encode(text)),
 		/** Puts files into the bin of a project: `{ id, name, kind, duration, bytes }`, or no bytes for one that is gone. */
 		fill(id, files) {
-			bins.set(
-				id,
-				files.map(({ bytes, ...file }) => {
-					const at = `${root}/${id}-${file.name}`;
-					if (bytes) fs.writeFileSync(at, bytes);
-					return { ...file, path: at };
-				}),
-			);
+			const bin = files.map(({ bytes, ...file }) => {
+				const at = `${root}/${id}-${file.name}`;
+				if (bytes) fs.writeFileSync(at, bytes);
+				return { ...file, path: at };
+			});
+			agents.outside.setKept(id, "media", { files: bin });
+		},
+		/** A folder with these files, as `{ "path in it": bytes }`: the one the person will choose. */
+		footage(name, files) {
+			chosen = `${root}/${name}`;
+			for (const [at, bytes] of Object.entries(files)) {
+				fs.mkdirSync(path.dirname(`${chosen}/${at}`), { recursive: true });
+				fs.writeFileSync(`${chosen}/${at}`, bytes);
+			}
 		},
 		/** The text of a project as it is on the disk. */
 		stored: (id) => fs.readFileSync(`${root}/${id}/project.json`, "utf8"),
 		async stop() {
 			take = null;
 			for (const socket of sockets) socket.destroy();
+			agents.close();
 			await rooms.close();
 			rooms = null;
 		},
 		async start() {
 			rooms = await startRooms({ wasm: bytes, root });
+			outside();
 			take = handler(rooms, { prefix: PREFIX });
 		},
 		/**
@@ -109,6 +142,7 @@ export async function startSteps(wasm) {
 		},
 		async close() {
 			for (const seat of seats) seat.leave();
+			if (take) agents.close();
 			await rooms?.close();
 			fs.rmSync(root, { recursive: true, force: true });
 		},

@@ -191,6 +191,7 @@ export class Texts {
 	/** Goes up when the project has other fonts of its own: every text is painted again with them. */
 	fontsSeen = 0;
 	#of = new WeakMap();
+	#standing = new WeakMap();
 	#ink = makeCanvas(8, 8).getContext("2d");
 	#scratch = null;
 	#widths = new Map();
@@ -313,6 +314,29 @@ export class Texts {
 		const shown = scale * Math.max(Math.abs(look?.scaleX ?? 1), Math.abs(look?.scaleY ?? 1), 0.05);
 		// The next size of the ladder at or above the one on the screen: a text that grows is not painted for each frame.
 		const sharp = LADDER ** Math.ceil(Math.log(shown) / Math.log(LADDER) - 1e-9);
+		const { a, b } = this.#signOf(layer, frame, sharp);
+		if (a === entry.a && b === entry.b && entry.canvas) return entry.source;
+		const style = this.#styleOf(entry, layer);
+		if (!this.#hasLetters(style, layer)) return entry.canvas && entry.clip === layer.clip ? entry.source : null;
+		entry.a = a;
+		entry.b = b;
+		entry.clip = layer.clip;
+		this.#paint(entry, style, layer, frame, sharp);
+		return entry.source;
+	}
+
+	#styleOf({ style }, layer) {
+		for (const [name, rest] of SETTINGS) style[name] = layer.settings.get(name, rest);
+		return style;
+	}
+
+	/** Whether the font of all a text says is here; if not it is on its way. */
+	#hasLetters(style, layer) {
+		return this.has(style, everyCase([style.content, ...layer.words.map((word) => word.text)].join(" ")));
+	}
+
+	/** Two numbers that are others when the text shows something else. */
+	#signOf(layer, frame, sharp) {
 		const sign = this.#sign;
 		sign.begin();
 		const s = layer.settings;
@@ -334,16 +358,71 @@ export class Texts {
 			sign.number((word.isKey ? 1 : 0) + (word.isSpoken ? 2 : 0) + (word.isCut ? 4 : 0));
 			sign.number(word.shown);
 		}
-		if (sign.a === entry.a && sign.b === entry.b && entry.canvas) return entry.source;
-		const { a, b } = sign;
-		const style = entry.style;
-		for (const [name, rest] of SETTINGS) style[name] = s.get(name, rest);
-		if (!this.has(style, everyCase([style.content, ...layer.words.map((word) => word.text)].join(" ")))) return entry.canvas && entry.clip === layer.clip ? entry.source : null;
+		return sign;
+	}
+
+	/**
+	 * Where the letters of a text stand, for one whose letters have a thickness (web/space): `{ size, spacing, letters,
+	 * words, block }` in pixels of the frame from the place of the clip, y down, by the layout that a flat text is painted
+	 * by. A letter is `{ text, font, kerning, x, y, width, word, narrow, grow, drop }`: `x` where its pen starts, `y` the
+	 * middle of its line, `width` its room, `narrow` how much it is squeezed (1: not); a word is `{ x, y, grow, drop }`, its
+	 * middle. `grow` and `drop` say how it comes in: how large, and how far under its place. Those that are not there yet
+	 * have `grow` 0. A word of a script whose letters join is one letter. The same object comes back while the text shows
+	 * the same. While its font is on its way that is the one the clip had before, or null when it had none.
+	 */
+	standing(layer, frame) {
+		let entry = this.#standing.get(layer);
+		if (!entry) this.#standing.set(layer, (entry = { a: -1, b: -1, style: {}, clip: null, answer: null }));
+		const { a, b } = this.#signOf(layer, frame, 1);
+		if (a === entry.a && b === entry.b && entry.answer) return entry.answer;
+		const style = this.#styleOf(entry, layer);
+		if (!this.#hasLetters(style, layer)) return entry.clip === layer.clip ? entry.answer : null;
 		entry.a = a;
 		entry.b = b;
 		entry.clip = layer.clip;
-		this.#paint(entry, style, layer, frame, sharp);
-		return entry.source;
+		entry.answer = this.#stand(style, layer, frame);
+		return entry.answer;
+	}
+
+	#stand(style, layer, frame) {
+		const made = this.#layout(style, layer, frame);
+		const { px, lines, shift } = made;
+		const font = fontOf(style, px);
+		const kerning = kerningOf(style.fontKerning);
+		const pieces = new Map();
+		for (const piece of this.#pieces(made, style, layer)) pieces.set(piece.nth === undefined ? piece.word : `${piece.word.index} ${piece.nth}`, piece);
+		this.#use(font, style.letterSpacing, style.fontKerning);
+		const isTyped = made.typed < made.letters;
+		const [letters, words] = [[], []];
+		// A letter that comes in grows, in place of fading in.
+		const coming = (piece) => ({ grow: piece ? piece.grow * piece.alpha * (piece.pen < 1 ? easeOut(piece.pen) : 1) : 0, drop: piece?.dy ?? 0 });
+		for (const line of lines) {
+			// More lines than one may stand above or below the place of the clip.
+			const y = line.middle + shift;
+			for (const word of line.words) {
+				if (word.isCut || word.text === "") continue;
+				const nth = words.length;
+				const whole = pieces.get(word);
+				const comesWhole = !isTyped && (layer.letters ? whole !== undefined : true);
+				words.push({ x: word.x + word.width / 2, y, ...(comesWhole ? coming(whole) : { grow: 1, drop: 0 }) });
+				const add = (text, x, width, how) => letters.push({ text, font, kerning, x, y, width, word: nth, narrow: 1, ...how });
+				if (word.isJoined) {
+					add(word.text, word.x, word.width, { grow: isTyped && made.typed < word.first + word.letters.length ? 0 : 1, drop: 0 });
+					continue;
+				}
+				for (let i = 0; i < word.letters.length; i++) {
+					const from = this.#width(word.letters.slice(0, i).join(""));
+					const width = this.#width(word.letters.slice(0, i + 1).join("")) - from;
+					const piece = pieces.get(`${word.index} ${i}`);
+					const how = comesWhole ? { grow: 1, drop: 0 } : isTyped ? { grow: word.first + i < made.typed ? 1 : 0, drop: 0 } : coming(piece);
+					// Another letter in its place stands where the flat text has it.
+					add(piece?.text ?? word.letters[i], piece?.x ?? word.x + from, width, how);
+				}
+			}
+		}
+		const block = [0, 0, 0, 0];
+		blockOf(made, 0, 0, block);
+		return { size: px, spacing: style.letterSpacing, letters, words, block };
 	}
 
 	/** Lines, words and their places, in pixels of the frame, from the middle of the block of text. */
@@ -765,7 +844,7 @@ export class Texts {
 				for (let i = 0; i < count; i++) {
 					const far = howFar(word.unit + (single ? 0 : i));
 					const here = now.leaves ? 1 - far : far;
-					const piece = single ? whole : { ...whole };
+					const piece = single ? whole : { ...whole, nth: i };
 					if (!single) {
 						const before = this.#width(word.letters.slice(0, i).join("")) * word.scale;
 						const upTo = this.#width(word.letters.slice(0, i + 1).join("")) * word.scale;

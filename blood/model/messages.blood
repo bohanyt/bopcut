@@ -27,6 +27,7 @@ priv fn told(name: str, ask: std.json.DocNode, p: project.Project) -> feature.Re
         "camera" => camera(ask, p)?,
         "light" => light(ask, p)?,
         "style" => style(ask, p)?,
+        "letters" => letters(ask, p)?,
         "move" => move_it(ask, p)?,
         "face" => face(ask, p)?,
         "look" => look(ask, p)?,

@@ -48,7 +48,8 @@ export class Sources {
 		this.pictures = new Pictures({ ...more, most: photoBytes });
 		this.videos = new Videos({ ...more, exact });
 		const flat = (read, frame, scale, keep) => this.player?.flat(read, frame, scale, keep) ?? null;
-		this.threeD = space?.({ ...more, exact, flat, arrived: () => this.#arrived }) ?? null;
+		const standing = (read, frame) => this.texts.standing(read, frame);
+		this.threeD = space?.({ ...more, exact, flat, standing, arrived: () => this.#arrived }) ?? null;
 		// The player calls these by themselves.
 		for (const name of ["begin", "layer", "picture", "lut", "space"]) this[name] = this[name].bind(this);
 	}
@@ -77,7 +78,11 @@ export class Sources {
 		// The drawer sets the letters of a mask by itself, once: not before their font is here.
 		const written = (read.look?.masks ?? []).filter((mask) => mask.kind === "text");
 		if (written.map((mask) => mask.settings.all()).filter((settings) => !this.texts.has(settings, settings.content ?? "")).length) return null;
-		if (this.threeD && isSolid(read)) return this.threeD.layer(read, frame, this.scale);
+		if (this.threeD && isSolid(read)) {
+			const stood = read.source === "text" ? this.texts.standing(read, frame) : null;
+			if (stood) this.#blocks.set(read.clip, stood.block);
+			return this.threeD.layer(read, frame, this.scale);
+		}
 		switch (read.source) {
 			case "text": {
 				const source = this.texts.source(read, frame, this.scale);

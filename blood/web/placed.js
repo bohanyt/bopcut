@@ -1,0 +1,95 @@
+// Where the picture of a clip stands in the film at the playhead, for what is drawn over the preview (over.js).
+// Places in the picture of the clip are shares, from its top left.
+import { openFilm, report } from "./bridge.js";
+import { Reader, Room } from "./frame/read.js";
+import { media } from "./media.js";
+
+let film = null;
+let room = null;
+let reader = null;
+let seen = "";
+let places = new Map();
+
+/**
+ * `{ at(x, y), of(left, top), name, time, size }`, or null when the clip is not in the picture: `at` answers where a place of
+ * the clip's picture is, as shares of the preview, and `of` the other way round. `name` is its file, `time` in ticks, `size` in pixels of the film.
+ */
+export function placeOf(clip) {
+	fresh();
+	return places.get(clip) ?? null;
+}
+
+/** What the clip shows, as the reader of frames says it: "video", "text" and so on. */
+export function kindOf(clip) {
+	fresh();
+	return places.get(clip)?.kind ?? null;
+}
+
+/** The clips whose picture is at a place of the film, in its pixels from the middle; the highest first. */
+export function clipsAt([x, y], textSizes) {
+	fresh();
+	const all = [...places].reverse();
+	const texts = textSizes(all.filter(([, one]) => one.kind === "text").map(([id]) => id));
+	return all.filter(([id, one]) => one.kind !== "other" && one.has(x, y, texts[id])).map(([id]) => id);
+}
+
+function fresh() {
+	const { opened, revision, path, playhead } = report() ?? {};
+	const now = [opened, revision, path, playhead, media.changes].join("/");
+	if (now !== seen) {
+		seen = now;
+		places = new Map();
+		look(playhead);
+	}
+}
+
+function look(playhead) {
+	const open = openFilm();
+	if (!open) return;
+	if (open !== film) {
+		// The memory of a window that is gone went with it.
+		film = open;
+		room = new Room(film.wasm);
+		reader = new Reader();
+	}
+	// The preview has a room of its own, and asks anew after this one.
+	film.again();
+	const filled = room.fill((at, cells) => film.frame(playhead, at, cells));
+	film.again();
+	if (filled === null) return;
+	const frame = reader.read(film.wasm.memory.buffer, room.at);
+	for (const { layer, from, to } of frame.items)
+		for (const one of [layer, from, to]) if (one) places.set(one.clip, placed(one, frame));
+}
+
+function placed({ name, time, width, height, look, source }, frame) {
+	const file = media.get(name);
+	const wide = (width ?? file?.width ?? frame.width) * look.scaleX;
+	const high = (height ?? file?.height ?? frame.height) * look.scaleY;
+	const [cos, sin] = [Math.cos((look.turn * Math.PI) / 180), Math.sin((look.turn * Math.PI) / 180)];
+	const [middleX, middleY] = [frame.width / 2 + look.x, frame.height / 2 + look.y];
+	const [frameWide, frameHigh] = [frame.width, frame.height];
+	const [scaleX, scaleY] = [Math.abs(look.scaleX), Math.abs(look.scaleY)];
+	const [lookX, lookY] = [look.x, look.y];
+	return {
+		name,
+		time,
+		kind: source,
+		size: [Math.abs(wide), Math.abs(high)],
+		has(x, y, size) {
+			const [dx, dy] = [x - lookX, y - lookY];
+			const [right, down] = [dx * cos + dy * sin, dy * cos - dx * sin];
+			// The place of a text can be at one of its sides.
+			const [w, h, x0, y0] = size ? [size[0] * scaleX, size[1] * scaleY, size[2] * look.scaleX, size[3] * look.scaleY] : [Math.abs(wide), Math.abs(high), 0, 0];
+			return Math.abs(right - x0) <= w / 2 && Math.abs(down - y0) <= h / 2;
+		},
+		at(x, y) {
+			const [right, down] = [(x - 0.5) * wide, (y - 0.5) * high];
+			return [(middleX + right * cos - down * sin) / frameWide, (middleY + right * sin + down * cos) / frameHigh];
+		},
+		of(left, top) {
+			const [right, down] = [left * frameWide - middleX, top * frameHigh - middleY];
+			return [(right * cos + down * sin) / wide + 0.5, (down * cos - right * sin) / high + 0.5];
+		},
+	};
+}

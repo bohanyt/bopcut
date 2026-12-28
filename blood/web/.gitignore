@@ -1,2 +1,5 @@
 # Built from ../editor: blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o web/editor.wasm
 editor.wasm
+# mediabunny, in the version of sources/package.json: dist/bundles/mediabunny.mjs and its LICENSE. Without it
+# the preview plays the files as they are.
+vendor/

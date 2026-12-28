@@ -1,12 +1,22 @@
-// Looks into a picture, video or sound the user dropped.
+// Looks into a picture, video, sound or table of colors the user dropped.
 import { lengthOf, openVideo } from "./frames.js";
+import { PICTURE } from "./media.js";
 
-/** A picture stays on the timeline this long, in seconds. */
-const PICTURE_LENGTH = 3;
+/** Browsers know no type for these. */
+export const isTable = (file) => /\.cube$/i.test(file.name);
+
+/** What the server reads and a browser does not: photos with their light, 3D models, buildings of blocks. */
+export const FOR_SERVER = [".hdr", ".glb", ".heic", ".litematic", ".schem", ".schematic", ".nbt"];
+export const isForServer = (file) => FOR_SERVER.some((ending) => file.name.toLowerCase().endsWith(ending));
 
 /** Answers what `media.add` needs, or throws an Error whose text the user may read. */
 export async function openFile(file) {
 	const kind = file.type.split("/")[0];
+	if (isTable(file)) {
+		if (!/^\s*LUT_[13]D_SIZE\s+\d+/im.test(await file.text())) throw Error("it has no table of colors");
+		return { id: crypto.randomUUID(), name: file.name, what: "lut", url: URL.createObjectURL(file) };
+	}
+	if (/\.glb$/i.test(file.name)) return { id: crypto.randomUUID(), name: file.name, what: "model", url: URL.createObjectURL(file) };
 	if (!["image", "video", "audio"].includes(kind))
 		throw Error("this kind of file is not supported");
 	const url = URL.createObjectURL(file);
@@ -16,20 +26,16 @@ export async function openFile(file) {
 			const bitmap = await createImageBitmap(file).catch(() => {
 				throw Error("the browser can’t read it");
 			});
+			const { width, height } = bitmap;
 			bitmap.close();
-			return {
-				id,
-				name: file.name,
-				what: "image",
-				seconds: PICTURE_LENGTH,
-				url,
-			};
+			return { id, name: file.name, what: "image", seconds: PICTURE, url, width, height };
 		}
 		const opened = await openVideo(url);
 		const seconds = await lengthOf(opened);
 		// A video file can hold only sound.
-		const what = opened.videoWidth ? "video" : "sound";
-		return { id, name: file.name, what, seconds, url };
+		const { videoWidth: width, videoHeight: height } = opened;
+		if (!width) return { id, name: file.name, what: "sound", seconds, url };
+		return { id, name: file.name, what: "video", seconds, url, width, height };
 	} catch (error) {
 		URL.revokeObjectURL(url);
 		throw error;

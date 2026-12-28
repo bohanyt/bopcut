@@ -1,0 +1,70 @@
+/// The frames and the sounds of the open scene as numbers, for the player of the page (`web/sources/show.js`).
+/// The same as the functions of `reel/core.blood`, with the project this window holds.
+namespace editor.wasm
+
+/// What makes them: it remembers the clips by time, and what it wrote last.
+struct Film {
+    files: picture.Media = picture.Media {}
+    picture: picture.Picture = picture.Picture.new()
+    frames: reel.Reel = reel.Reel.new()
+    sounds: reel.Reel = reel.Reel.new()
+}
+
+/// What the project doesn't know of a file, as in `reel.core`.
+@derive(std.Json)
+struct FileFacts { id: str, width: Option<f64>, height: Option<f64>, moves: Option<bool>, model: Option<bool>, silent: Option<bool> }
+
+/// There is no such scene.
+const NO_SCENE: u32 = 0xffff_ffff
+
+/// Takes the list of the project's files as JSON, in place of the one before. 0 when it makes no sense.
+@export("facts_surface")
+pub fn facts(handle: u64, data: [u8]) -> u32 {
+    let list = std.json.decode_bytes<Vec<FileFacts>>(data) catch { std.json.Bad { .. } => return 0 }
+    let files = picture.Media {}
+    for f in list {
+        let size: Option<project.Size> = if f.width is .Some(width) && f.height is .Some(height) { .Some(project.Size { width, height }) } else { .None }
+        files.by_id.insert(f.id.clone(), picture.MediaFacts { size, moves: f.moves ?? false, is_model: f.model ?? false, is_silent: f.silent ?? false })
+    }
+    let p = std.hot.box_take<Page>(handle)
+    p.film.files = move files
+    std.hot.box_put<Page>(handle, move p)
+    1
+}
+
+/// Writes the frame of the open scene at `ticks` to `out`, and answers what `Reel.copy_to` does.
+@export("frame_surface")
+pub fn frame(handle: u64, ticks: f64, mut out: [u64]) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    let answer = NO_SCENE
+    let scene = p.app.scene().id.clone()
+    if p.film.picture.frame(p.app.work.project, scene, tempo.Time.nearest(ticks), p.film.files) is .Some(f) {
+        let _ = p.film.frames.write(f)
+        answer = p.film.frames.copy_to(mut out).to_u32()
+    }
+    std.hot.box_put<Page>(handle, move p)
+    answer
+}
+
+/// The same for the sounds from `from` up to `to`.
+@export("sounds_surface")
+pub fn sounds(handle: u64, from: f64, to: f64, mut out: [u64]) -> u32 {
+    let p = std.hot.box_take<Page>(handle)
+    let scene = p.app.scene().id.clone()
+    let first = tempo.Time.nearest(from)
+    let last = tempo.Time.nearest(to)
+    let list = p.film.picture.sounds(p.app.work.project, scene, first, last, p.film.files)
+    let _ = p.film.sounds.write_sounds(list, first, last)
+    let answer = p.film.sounds.copy_to(mut out).to_u32()
+    std.hot.box_put<Page>(handle, move p)
+    answer
+}
+
+/// The next frame and the next sounds are copied also when they are what was copied last: for another room.
+@export("again_surface")
+pub fn again(handle: u64) {
+    let p = std.hot.box_take<Page>(handle)
+    p.film.frames.again()
+    p.film.sounds.again()
+    std.hot.box_put<Page>(handle, move p)
+}

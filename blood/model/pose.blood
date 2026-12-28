@@ -144,7 +144,8 @@ priv fn pose(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
     need_free(p, at)?
     let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
     let old = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
-    need_model(old)?
+    need_body(old)?
+    if is_solid(old) && feature.has(ask, "pose") { fail animation.stop("\"${called(old)}\" is a text and takes no pose. Send its words and letters as {\"parts\":{\"word_2\":{\"y\":80},\"letter_1\":{\"turn\":360}}}.") }
     let new = old.to_owned()
     take_file(ask, mut new)?
     let over = span_of(ask, new, 0.5)?

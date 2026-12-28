@@ -1,33 +1,62 @@
 // The files of the open project: where each one is, and how the interface knows it (`Media` in
 // editor/media.blood).
+import { wakeSoon } from "./bridge.js";
 import { filmOf } from "./film.js";
+
+/**
+ * Where the film finds a file (sources/README.md). A sound of the library has its address for a name. While the list
+ * of the server's files is on its way, the answer waits for it.
+ */
+export function addressOf(kind, name) {
+	if (kind === "light") return files.get(name)?.light ? `${files.get(name).url}?light=1` : null;
+	if (kind !== "media") return kind === "sound" ? name : null;
+	const now = () => files.get(name)?.url ?? null;
+	if (lent.has(name)) return lent.get(name);
+	return now() ?? media.coming?.then(now) ?? null;
+}
 
 /** Ticks of the timeline in a second. */
 export const SECOND = 120_000;
 /** A film strip has one small picture for every second of its file. */
 const PICTURES = 1;
+/** A picture stays on the timeline this long, in seconds. */
+export const PICTURE = 3;
+/** And a 3D model this long. */
+const MODEL = 5;
 
 const files = new Map();
+/** Addresses of pictures a film needs that are no files of the project (tried.js). */
+export const lent = new Map();
 
+let changes = 0;
 export const media = {
-	/** Goes up with every new file. */
-	changes: 0,
+	/** Goes up with every new file, and whoever shows the files is asked to look: a page at rest draws no frames. */
+	get changes() {
+		return changes;
+	},
+	set changes(count) {
+		changes = count;
+		wakeSoon();
+	},
+	/** Goes up when the files of another project come. */
+	emptied: 0,
 	/** Files of the project that are not where they were, as `{ id, name }`. */
 	gone: [],
-	/** `{ info, what, url?, paint?, film }` of a file. */
+	/** A promise while the list of the files is on its way. */
+	coming: null,
+	/** `{ info, what, url?, paint?, film, width?, height?, silent? }` of a file. */
 	get: (id) => files.get(id),
 	all: () => [...files.values()],
 	/**
-	 * Adds a file, and answers its `info` for the interface. `what` is "video", "image" or "sound".
-	 * It is at `url`, or is made up: then `paint(ink, width, height, seconds)` draws it.
+	 * Adds a file, and answers its `info` for the interface. `what` is "video", "image", "sound", "lut" (a table of colors) or "model" (3D).
+	 * It is at `url`, or is made up: then `paint(ink, width, height, seconds)` draws it. The `width` and
+	 * `height` of its picture are as it is seen, and `silent` is a video without sound. `credit`: who made it, for the description.
+	 * `words`: whether the server knows what is said in it. `light`: whether it has a small copy.
 	 */
-	add({ id, name, what, seconds, url, paint }) {
-		const length = what === "image" ? 1 : Math.max(seconds || 0, 0.001);
-		const count =
-			what === "sound"
-				? 0
-				: Math.max(1, Math.round(what === "image" ? 1 : length * PICTURES));
-		const file = { what, url, paint, seconds: length };
+	add({ id, name, what, seconds, url, paint, width, height, silent, credit, words, light }) {
+		const length = what === "image" ? seconds || PICTURE : what === "model" ? MODEL : Math.max(seconds || 0, 0.001);
+		const count = what === "image" ? 1 : what === "video" ? Math.max(1, Math.round(length * PICTURES)) : 0;
+		const file = { what, url, paint, seconds: length, width, height, silent, credit, words, light };
 		file.film = filmOf(file, count);
 		file.info = {
 			id,
@@ -40,6 +69,27 @@ export const media = {
 		media.changes++;
 		return file.info;
 	},
+	rename(id, name) {
+		const file = files.get(id);
+		file.info = { ...file.info, name };
+		media.changes++;
+		return file.info;
+	},
+	/** Somebody listened to it, its words went, or its small copy came or went. */
+	learn(id, words, light) {
+		const file = files.get(id);
+		if (file.words === words && file.light === light) return;
+		Object.assign(file, { words, light });
+		media.changes++;
+	},
+	/** A file that is no longer in the project. */
+	remove(id) {
+		files.get(id)?.film.close();
+		files.delete(id);
+		media.changes++;
+	},
+	/** What the film has to know of every file (`openFilm` in bridge.js). */
+	facts: () => [...files].map(([id, { what, width, height, silent }]) => ({ id, width, height, silent, model: what === "model" })),
 	/** Forgets all files, before another project opens. */
 	clear() {
 		for (const { url, film } of files.values()) {
@@ -47,6 +97,7 @@ export const media = {
 			if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
 		}
 		files.clear();
+		media.emptied++;
 		media.gone = [];
 		media.changes++;
 	},
