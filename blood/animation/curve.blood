@@ -1,5 +1,5 @@
 /// The way from one keyframe to the next: straight, a jump, a curve as in CSS, or a bounce.
-namespace motion
+namespace animation
 
 @derive(Copy, Eq, Show)
 pub enum Ease {

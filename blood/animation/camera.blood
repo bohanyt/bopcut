@@ -1,5 +1,5 @@
 /// What a camera would do: shake, blur what moves fast, go closer to a point. And clips that move as one.
-namespace motion
+namespace animation
 
 priv const INTENSITY: str = "shake.intensity"
 priv const SHAKES: str = "hit (30 pixels, gone in 0.4 s; \"at\" says when), hand-held (3 pixels, slow, all the time), off"
@@ -120,7 +120,7 @@ priv fn zoom(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails {
         let old = s.clip(id) ?? continue
         let new = old.to_owned()
         if old.content is .Effect(kind) {
-            if kind != "zoom" || off { fail stop("\"${id}\" is a layer with the effect \"${kind}\". Send motion.zoom with \"from\" and \"seconds\" for a zoom of its own, or agent.delete to take one away.") }
+            if kind != "zoom" || off { fail stop("\"${id}\" is a layer with the effect \"${kind}\". Send animation.zoom with \"from\" and \"seconds\" for a zoom of its own, or agent.delete to take one away.") }
             for x in sent { new.params.set(x.0, .Number(x.1)) }
         } else {
             need_shown(old)?

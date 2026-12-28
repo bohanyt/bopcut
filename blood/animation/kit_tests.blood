@@ -1,5 +1,5 @@
 /// A short film for the tests, and sending messages to it as `core` does.
-namespace motion
+namespace animation
 
 priv fn seconds(x: f64) -> tempo.Time { tempo.Time.seconds(x) }
 

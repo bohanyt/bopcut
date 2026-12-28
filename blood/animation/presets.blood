@@ -1,6 +1,6 @@
 /// In and out animations: how a clip comes and goes, on top of its own keyframes. They are settings of the clip, and
 /// `picture` works out what they do.
-namespace motion
+namespace animation
 
 /// `comes` and `goes` are the seconds it takes when nobody says, 0 where it isn't one for that side.
 priv struct Preset { name: str, comes: f64, goes: f64, texts: bool, does: str }
@@ -60,7 +60,7 @@ priv fn side_in(ask: std.json.DocNode, key: str) -> Side fails { Stop } {
         if out.name.is_none() && out.seconds.is_none() { fail stop("\"${key}\" is a name, as {\"${key}\":\"fade\"}, or {\"${key}\":{\"type\":\"fade\",\"seconds\":0.5}}.") }
         return out
     }
-    let name = at.as_str() ?? fail stop("\"${key}\" is a name, as {\"${key}\":\"fade\"}: motion.kinds lists them.")
+    let name = at.as_str() ?? fail stop("\"${key}\" is a name, as {\"${key}\":\"fade\"}: animation.kinds lists them.")
     out.name = .Some(name.clone())
     out
 }

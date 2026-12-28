@@ -1,5 +1,5 @@
 /// Changing the keyframes of one setting. All times are from the start of the clip.
-namespace motion
+namespace animation
 
 /// The keys of a channel in the order of time.
 priv fn in_order(mut c: project.Channel) { c.keys.sort_by_key { k => k.time.ticks } }
@@ -78,7 +78,7 @@ priv fn named_or_keyed(ask: std.json.DocNode, s: project.Scene, c: project.Clip)
 
 /// The names under "set": one, or a list of them.
 priv fn names_in(ask: std.json.DocNode) -> Vec<str> fails { Stop } {
-    let wrong = "\"set\" is missing. Send the name of a setting, as {\"set\":\"x\"}: motion.kinds with a clip lists them."
+    let wrong = "\"set\" is missing. Send the name of a setting, as {\"set\":\"x\"}: animation.kinds with a clip lists them."
     let at = ask.get("set") ?? fail stop(wrong)
     let out: Vec<str> = []
     if at.is_array() {
@@ -118,6 +118,6 @@ priv fn nearly(p: project.Project) -> tempo.Time { p.settings.fps.grid().frame()
 
 priv fn no_keys(s: project.Scene, c: project.Clip) -> Stop {
     let there = keys_said(s, c)
-    if there.is_empty() { return stop("The clip \"${c.id}\" has no keyframes. Send motion.keys to give it some.") }
+    if there.is_empty() { return stop("The clip \"${c.id}\" has no keyframes. Send animation.keys to give it some.") }
     stop("The clip \"${c.id}\" has no such keyframes. It has: ${there}.")
 }

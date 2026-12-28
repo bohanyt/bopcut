@@ -1,27 +1,27 @@
-# motion
+# animation
 
 How things move. Each message works on one `"clip"` or on a list of `"clips"`, all of them or none, as one step that undo takes back. A clip goes by its id or by the name an agent gave it. Times are seconds from the start of the clip, and a time that can only be one of the timeline is refused with the one to send.
 
 | Message | Fields |
 |---|---|
-| `motion.kinds` | A line for each message, curve and animation. With a clip: its settings that can move, and their values |
-| `motion.read` | What moves on the clips |
-| `motion.keys` | `set` (a setting or a list), `keys` (`[seconds, value, curve]` or `{"set","time","value","ease"}`), `ease` for all; or `from`, `to`, `at`, `seconds`. `replace`: the keys of these settings go first. `window`: those between the first and the last sent go |
-| `motion.set` | `set`, `value`; `at` when the setting has keys |
-| `motion.move` | `at` and `to`, or `by`; `set`, `from`, `until` pick keys |
-| `motion.copy` | `to` (clips), `at`, `set`, `from`, `until` |
-| `motion.delete`, `motion.clear` | `at` (a time or a list) or `from` and `until`; `set` |
-| `motion.ease` | `ease`: a name or `[x1,y1,x2,y2]`; `set`, `at` |
-| `motion.animate` | `in`, `out` (a name, or `{"type","seconds"}`), `inSeconds`, `outSeconds`; `"none"` takes one off |
-| `motion.sway` | `how` (`float`, `rock`, `pulse`), or `set` and `amount`; `seconds` for a round |
-| `motion.wiggle` | `set`, `amount`, `perSecond`, `seed` |
-| `motion.loop`, `motion.spring` | `set`; `mirror`; `past`, `settle` |
-| `motion.follow` | `set`, `to`, `their` (the setting there), `amount`, `offset`, `delay`, `step`, `keep`, `at` |
-| `motion.stop`, `motion.bake` | Ends what moves by itself, or turns it into keyframes; `set` |
-| `motion.shake` | `kind` (`hit`, `hand-held`, `off`), `at`, `intensity`, `frequency`, `rotation`, `seconds`, `seed` |
-| `motion.blur` | `on`; `shutter` for the project, a person's |
-| `motion.zoom` | `clip`, or `from` and `seconds`; `amount` in percent, `x`, `y` in percent of the frame, `ease` in seconds; `off` |
-| `motion.attach`, `motion.detach` | `to`; `at` in seconds of the timeline |
+| `animation.kinds` | A line for each message, curve and animation. With a clip: its settings that can move, and their values |
+| `animation.read` | What moves on the clips |
+| `animation.keys` | `set` (a setting or a list), `keys` (`[seconds, value, curve]` or `{"set","time","value","ease"}`), `ease` for all; or `from`, `to`, `at`, `seconds`. `replace`: the keys of these settings go first. `window`: those between the first and the last sent go |
+| `animation.set` | `set`, `value`; `at` when the setting has keys |
+| `animation.move` | `at` and `to`, or `by`; `set`, `from`, `until` pick keys |
+| `animation.copy` | `to` (clips), `at`, `set`, `from`, `until` |
+| `animation.delete`, `animation.clear` | `at` (a time or a list) or `from` and `until`; `set` |
+| `animation.ease` | `ease`: a name or `[x1,y1,x2,y2]`; `set`, `at` |
+| `animation.animate` | `in`, `out` (a name, or `{"type","seconds"}`), `inSeconds`, `outSeconds`; `"none"` takes one off |
+| `animation.sway` | `how` (`float`, `rock`, `pulse`), or `set` and `amount`; `seconds` for a round |
+| `animation.wiggle` | `set`, `amount`, `perSecond`, `seed` |
+| `animation.loop`, `animation.spring` | `set`; `mirror`; `past`, `settle` |
+| `animation.follow` | `set`, `to`, `their` (the setting there), `amount`, `offset`, `delay`, `step`, `keep`, `at` |
+| `animation.stop`, `animation.bake` | Ends what moves by itself, or turns it into keyframes; `set` |
+| `animation.shake` | `kind` (`hit`, `hand-held`, `off`), `at`, `intensity`, `frequency`, `rotation`, `seconds`, `seed` |
+| `animation.blur` | `on`; `shutter` for the project, a person's |
+| `animation.zoom` | `clip`, or `from` and `seconds`; `amount` in percent, `x`, `y` in percent of the frame, `ease` in seconds; `off` |
+| `animation.attach`, `animation.detach` | `to`; `at` in seconds of the timeline |
 
 Settings go by short names (`x`, `y`, `scale`, `turn`, `opacity`, `volume`, `shake`), by those of the file (`transform.positionX`), and by the kind of an effect or a mask (`effects.blur.intensity`, `masks.rectangle.centerX`). `scale` in `keys` counts from the size the clip has; in `set` it is the size itself.
 
@@ -56,7 +56,7 @@ Other packages use what is `pub` here: `with_follows` has to see the edits of ev
 Not here:
 
 - Keys of texts and switches (a word that changes at a moment): the pages don't say how they are sent.
-- `replace` takes away the keys of the settings in the message only. The old operation took all keys of the clip: that is `motion.clear`.
+- `replace` takes away the keys of the settings in the message only. The old operation took all keys of the clip: that is `animation.clear`.
 - Following a face or a point, and keeping still what moves in footage: they read the pictures of a file, which no package can.
 - The typing sound of a typewriter text: it makes a sound file.
 - The rows of `docs/behaviour.md` are of other packages (sound, duplicate and delete, cut-outs); the one on slides is in `looks`.

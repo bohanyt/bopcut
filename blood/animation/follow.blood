@@ -1,6 +1,6 @@
 /// A setting that goes as one of another clip does. Its keyframes are those of the other clip, on its own time and
 /// scaled: they are made here again whenever a step changes what they come from.
-namespace motion
+namespace animation
 
 /// Links settings of clips to a setting of another clip.
 priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
@@ -35,7 +35,7 @@ priv fn follow(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails
                 let f = mine[i]
                 let there = theirs[std.num.min(i, theirs.len() - 1)]
                 if f.is_color || there.is_color { fail stop("\"${if f.is_color { name.clone() } else { their_name.clone() }}\" is a color, and only numbers can follow. Send another \"set\".") }
-                if goes_round(s, leader.id, there.path, id, f.path) { fail stop("\"${there.name}\" of \"${leader.id}\" already follows \"${name}\" of \"${id}\", also by way of others. Send motion.stop for one of them first.") }
+                if goes_round(s, leader.id, there.path, id, f.path) { fail stop("\"${there.name}\" of \"${leader.id}\" already follows \"${name}\" of \"${id}\", also by way of others. Send animation.stop for one of them first.") }
                 let link = project.ParamFollow { to: [leader.id.clone()], path: there.path.clone(), amount: amount ?? 1.0, offset: offset ?? 0.0, delay: late }
                 if keep { keep_distance(ask, old, f, leader, there, amount.is_some(), mut link)? }
                 let lanes = take_lanes(mut new, f)

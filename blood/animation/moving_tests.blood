@@ -1,5 +1,5 @@
 /// What moves by itself: rules, following another clip, in and out animations, shakes, zooms and attached clips.
-namespace motion
+namespace animation
 
 test "a sway swings around the value, and around keyframes" {
     let c = project.Client.alone(film())
@@ -39,7 +39,7 @@ test "every clip wiggles its own way, the same seed always the same, and no wigg
 
 test "a loop plays its keys again, a mirror back and forth, a spring goes past them" {
     let c = project.Client.alone(film())
-    assert send(mut c, "loop", r#"{"clip":"box","set":"x"}"#).starts_with("\"x\" of \"box\" has 0 keyframes, and a loop needs two. Send motion.keys first")
+    assert send(mut c, "loop", r#"{"clip":"box","set":"x"}"#).starts_with("\"x\" of \"box\" has 0 keyframes, and a loop needs two. Send animation.keys first")
     let _ = send(mut c, "keys", r#"{"clip":"box","set":["x","y","turn"],"keys":[[0,0],[1,100]]}"#)
     let _ = send(mut c, "loop", r#"{"clip":"box","set":"x"}"#)
     let _ = send(mut c, "loop", r#"{"clip":"box","set":"y","mirror":true}"#)
@@ -57,7 +57,7 @@ test "a color can loop and nothing else" {
     let c = project.Client.alone(film())
     let _ = send(mut c, "keys", r##"{"clip":"box","set":"fill","keys":[[0,"#ff0000"],[1,"#0000ff"]]}"##)
     assert send(mut c, "loop", r#"{"clip":"box","set":"fill"}"#) == r#"ok {"clip":"box"}"#
-    assert send(mut c, "sway", r#"{"clip":"box","set":"fill","amount":1}"#) == "\"fill\" is a color, and only motion.loop works on one. Send another \"set\"."
+    assert send(mut c, "sway", r#"{"clip":"box","set":"fill","amount":1}"#) == "\"fill\" is a color, and only animation.loop works on one. Send another \"set\"."
     assert send(mut c, "bake", r#"{"clip":"box"}"#).starts_with("ok ")
 }
 
@@ -149,7 +149,7 @@ test "stop leaves a follower as it is at its start, bake keeps the movement" {
     let c = project.Client.alone(film())
     let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","keys":[[0,0],[2,200]]}"#)
     let _ = send(mut c, "follow", r#"{"clip":"dot","set":"x","to":"box"}"#)
-    assert send(mut c, "keys", r#"{"clip":"dot","set":"x","to":5}"#) == "\"x\" of \"dot\" follows the clip \"box\". Change it there, or send motion.stop first."
+    assert send(mut c, "keys", r#"{"clip":"dot","set":"x","to":5}"#) == "\"x\" of \"dot\" follows the clip \"box\". Change it there, or send animation.stop first."
     assert send(mut c, "read", r#"{"clip":"dot"}"#).contains("  x: follows x of box\n") || send(mut c, "read", r#"{"clip":"dot"}"#).ends_with("  x: follows x of box")
     let _ = send(mut c, "bake", r#"{"clip":"dot"}"#)
     assert near(at(c, "dot", "x", 0.5), 150.0) && count(c, "dot", "x") == 2
@@ -166,7 +166,7 @@ test "nothing follows itself, a circle, a color, or a clip of another scene" {
     assert send(mut c, "follow", r#"{"clip":"box","set":"x","to":"box"}"#) == "The clip \"box\" can't follow itself. Send another \"to\", or leave it out of \"clips\"."
     let _ = send(mut c, "follow", r#"{"clip":"box","set":"x","to":"dot"}"#)
     let _ = send(mut c, "follow", r#"{"clip":"dot","set":"x","to":"late"}"#)
-    assert send(mut c, "follow", r#"{"clip":"late","set":"x","to":"box"}"#) == "\"x\" of \"box\" already follows \"x\" of \"late\", also by way of others. Send motion.stop for one of them first."
+    assert send(mut c, "follow", r#"{"clip":"late","set":"x","to":"box"}"#) == "\"x\" of \"box\" already follows \"x\" of \"late\", also by way of others. Send animation.stop for one of them first."
     // By clip and setting: another setting is no circle.
     assert send(mut c, "follow", r#"{"clip":"late","set":"y","to":"box","their":"x"}"#) == r#"ok {"clip":"late"}"#
     assert send(mut c, "follow", r#"{"clip":"box","set":"fill","to":"dot"}"#) == "\"fill\" is a color, and only numbers can follow. Send another \"set\"."

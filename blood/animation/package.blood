@@ -1,8 +1,8 @@
 /// How things move: keyframes and their curves, in and out animations, settings that move by themselves, following
-/// another clip, camera shake, motion blur, zoom and attached clips. The messages are "motion.NAME"; `README.md`
+/// another clip, camera shake, motion blur, zoom and attached clips. The messages are "animation.NAME"; `README.md`
 /// lists them. `looks` uses what is public here to read a message and to write its step.
 Package {
-    name: "motion"
+    name: "animation"
     caps: []
     deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }]
 }

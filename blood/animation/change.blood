@@ -1,5 +1,5 @@
 /// The edits that make one clip into another. A message changes a copy of the clip, and this says what is different.
-namespace motion
+namespace animation
 
 /// Adds the edits that give the clip `old` of the scene the settings, keyframes, effects and masks of `new`.
 pub fn add_changes(mut edits: Vec<project.Edit>, scene: str, old: project.Clip, new: project.Clip) {

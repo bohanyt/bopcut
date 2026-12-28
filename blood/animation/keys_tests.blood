@@ -1,5 +1,5 @@
 /// Keyframes: set, moved, copied, taken away, and the curves between them.
-namespace motion
+namespace animation
 
 test "keys move a setting from one value to the next, and undo gives the bytes of before" {
     let c = project.Client.alone(film())
@@ -89,7 +89,7 @@ test "copies go to other clips and other times, and keys past the end are left o
     assert count(c, "dot", "x") == 3 && at(c, "dot", "x", 1.0) == 100.0 && count(c, "late", "x") == 2
     assert send(mut c, "copy", r#"{"clip":"late","at":1}"#) == r#"ok {"clip":"late"}"#
     assert at(c, "late", "x", 1.0) == 0.0 && at(c, "late", "x", 2.0) == 100.0
-    assert send(mut c, "copy", r#"{"clip":"take","to":"box"}"#) == "The clip \"take\" has no keyframes. Send motion.keys to give it some."
+    assert send(mut c, "copy", r#"{"clip":"take","to":"box"}"#) == "The clip \"take\" has no keyframes. Send animation.keys to give it some."
 }
 
 test "single keys go, and the last one leaves the value" {
@@ -100,7 +100,7 @@ test "single keys go, and the last one leaves the value" {
     let _ = send(mut c, "keys", r#"{"clip":"box","set":"y","keys":[[0,10],[1,100]]}"#)
     assert send(mut c, "clear", r#"{"clip":"box","set":"x"}"#) == r#"ok {"clip":"box"}"#
     assert count(c, "box", "x") == 0 && count(c, "box", "y") == 2 && at(c, "box", "x", 1.0) == 0.0
-    assert send(mut c, "delete", r#"{"clip":"box"}"#) == "Send \"at\" with the time of a key, or \"from\" and \"until\". To take all keys away, send motion.clear."
+    assert send(mut c, "delete", r#"{"clip":"box"}"#) == "Send \"at\" with the time of a key, or \"from\" and \"until\". To take all keys away, send animation.clear."
     assert send(mut c, "clear", r#"{"clip":"box"}"#) == r#"ok {"clip":"box"}"#
     assert send(mut c, "clear", r#"{"clip":"box"}"#) == "There are no keyframes to take away."
 }
@@ -121,7 +121,7 @@ test "a value set on a setting with keys needs a time, and becomes a key there" 
     assert send(mut c, "set", r#"{"clip":"box","set":"x","value":40}"#) == r#"ok {"clip":"box"}"#
     assert number(c, "box", "transform.positionX") == 40.0
     let _ = send(mut c, "keys", r#"{"clip":"box","set":"x","keys":[[0,0],[2,100]]}"#)
-    assert send(mut c, "set", r#"{"clip":"box","set":"x","value":70}"#) == "\"x\" of \"box\" has 2 keyframes, which show instead of its value. Send \"at\" with the seconds from the clip's start to set a key there, or motion.clear first."
+    assert send(mut c, "set", r#"{"clip":"box","set":"x","value":70}"#) == "\"x\" of \"box\" has 2 keyframes, which show instead of its value. Send \"at\" with the seconds from the clip's start to set a key there, or animation.clear first."
     assert send(mut c, "set", r#"{"clip":"box","set":"x","value":70,"at":1}"#) == r#"ok {"clip":"box","key":true}"#
     assert count(c, "box", "x") == 3 && at(c, "box", "x", 1.0) == 70.0 && at(c, "box", "x", 0.0) == 0.0 && at(c, "box", "x", 2.0) == 100.0
 }
@@ -131,7 +131,7 @@ test "a refusal is one line that says what to send instead" {
     assert send(mut c, "keys", r#"{"clip":"hook","set":"x","keys":[[2.5,1]]}"#) == "Times count from the start of the clip, and \"hook\" is 2 s long. For 2.5 s of the timeline send 1.5."
     assert send(mut c, "keys", r#"{"clip":"zz","set":"x","to":1}"#) == "There is no clip \"zz\". Send one of: hook, word, box, dot, late, take, song."
     assert send(mut c, "keys", r#"{"set":"x","to":1}"#) == "Send \"clip\" with the id of a clip, or \"clips\" with a list of them, as {\"clip\":\"a1\"}: agent.read lists them."
-    assert send(mut c, "keys", r#"{"clip":"hook","to":1}"#) == "\"set\" is missing. Send the name of a setting, as {\"set\":\"x\"}: motion.kinds with a clip lists them."
+    assert send(mut c, "keys", r#"{"clip":"hook","to":1}"#) == "\"set\" is missing. Send the name of a setting, as {\"set\":\"x\"}: animation.kinds with a clip lists them."
     assert send(mut c, "keys", r#"{"clip":"hook","set":"x"}"#).starts_with("Send \"set\" with a setting and \"keys\" as a list")
     assert send(mut c, "keys", r#"{"clip":"take","set":"weight","to":1}"#) == "The clip \"take\" has no setting \"weight\" that can move. Send one of: x, y, scaleX, scaleY, turn, opacity, scale, shake, volume."
     assert send(mut c, "keys", r#"{"clip":"hook","set":"x","to":1,"scene":"none"}"#) == NO_SCENE

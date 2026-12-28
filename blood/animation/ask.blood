@@ -1,5 +1,5 @@
 /// Reading a message: the clips it is about, its numbers and times, and the step it becomes.
-namespace motion
+namespace animation
 
 /// Why a message is refused: one line that also says what to send instead.
 pub struct Stop { pub why: str }
@@ -43,7 +43,8 @@ priv fn need_free(p: project.Project, edits: Vec<project.Edit>) fails { Stop } {
             _ => continue,
         }
         let keyed = change is .Animation(_)
-        let marked = if keyed { timeline.is_persons(c, "keyframes.${path}") || timeline.is_persons(c, "params.${path}") } else { timeline.is_persons(c, "params.${path}") }
+        let value_mark = std.text.join(["params", path], ".")
+        let marked = timeline.is_persons(c, value_mark) || (keyed && timeline.is_persons(c, "keyframes.${path}"))
         if !marked || fields.contains(path) || (!whose.is_empty() && whose != id) { continue }
         whose = id.clone()
         fields.push(move path)

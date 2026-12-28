@@ -1,5 +1,5 @@
 /// The messages about keyframes: keys, move, copy, delete, clear, ease and set.
-namespace motion
+namespace animation
 
 /// One key of a message.
 priv struct Sent { set: str, seconds: f64, value: project.Value, ease: Option<Ease> }
@@ -66,7 +66,7 @@ priv fn put_keys(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let ids = free_clips(ask, s)?
     let sent = sent_keys(ask)?
-    if sent.is_empty() { fail stop("There are no keys. To take all away, send motion.clear.") }
+    if sent.is_empty() { fail stop("There are no keys. To take all away, send animation.clear.") }
     let replace = flag_in(ask, "replace")? ?? false
     let window = flag_in(ask, "window")? ?? false
     let edits: Vec<project.Edit> = []
@@ -267,7 +267,7 @@ priv fn delete_keys(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let ids = free_clips(ask, s)?
     if !feature.has(ask, "at") && !feature.has(ask, "from") && !feature.has(ask, "until") {
-        fail stop("Send \"at\" with the time of a key, or \"from\" and \"until\". To take all keys away, send motion.clear.")
+        fail stop("Send \"at\" with the time of a key, or \"from\" and \"until\". To take all keys away, send animation.clear.")
     }
     let edits: Vec<project.Edit> = []
     let count: u64 = 0
@@ -375,7 +375,7 @@ priv fn set_value(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
                     put_rest(mut new, plain, fitting(plain, value)?)
                     continue
                 }
-                let seconds = feature.number(ask, "at") ?? fail stop("\"${f.name}\" of \"${id}\" has ${lanes[0].channel.keys.len()} keyframes, which show instead of its value. Send \"at\" with the seconds from the clip's start to set a key there, or motion.clear first.")
+                let seconds = feature.number(ask, "at") ?? fail stop("\"${f.name}\" of \"${id}\" has ${lanes[0].channel.keys.len()} keyframes, which show instead of its value. Send \"at\" with the seconds from the clip's start to set a key there, or animation.clear first.")
                 let own = take_lanes(mut new, f)
                 put_key(mut own, id, f, time_in(old, seconds)?, fitting(plain, value)?)
                 put_lanes(mut new, f, move own)

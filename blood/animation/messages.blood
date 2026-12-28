@@ -1,6 +1,6 @@
-/// The messages "motion.NAME". Each works on one "clip" or on a list of "clips", all of them or none, as one step.
+/// The messages "animation.NAME". Each works on one "clip" or on a list of "clips", all of them or none, as one step.
 /// Times are seconds from the start of the clip. `README.md` has them all.
-namespace motion
+namespace animation
 
 pub fn call(name: str, ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply {
     let _ = body.len()
@@ -55,7 +55,7 @@ priv const LINES: [str; 20] = [
     r#"attach {"clip":"title","to":"card"}: goes, turns and grows with another clip; detach {"clip":"title"} ends it"#,
     r#"read {"clip":"a1"}: what moves on a clip"#,
     r#"Several clips at once: "clips":["a1","a2"] in place of "clip"."#,
-    r#"Settings: x, y, scale, turn, opacity, volume; motion.kinds {"clip":"a1"} lists those of a clip."#,
+    r#"Settings: x, y, scale, turn, opacity, volume; animation.kinds {"clip":"a1"} lists those of a clip."#,
 ]
 
 /// What there is, a line each. With a clip: its settings that can move, and what they are now.

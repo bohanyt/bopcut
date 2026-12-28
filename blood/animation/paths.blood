@@ -1,6 +1,6 @@
 /// The settings of a clip that can change over time, by the names a message uses: "x", "scale", "opacity", a text's
 /// "fontSize", a shape's "drawProgress", "effects.blur.intensity", "masks.rectangle.centerX".
-namespace motion
+namespace animation
 
 /// A setting of one clip.
 pub struct Found {
@@ -124,14 +124,14 @@ priv fn find_setting(s: project.Scene, c: project.Clip, name: str) -> Option<Fou
     if name.starts_with("effects.") {
         for i in 0..c.effects.len() {
             let key = key_after(name, "effects", i, c.effects[i].id, if is_only_effect(c, i) { c.effects[i].kind.clone() } else { "" }) ?? continue
-            return found_in(.Effect, c.effects[i].kind, c.effects[i].params, name, key, "effects.${c.effects[i].id}.params.${key}", .Effect { index: i, key: key.clone() })
+            return found_in(.Effect, c.effects[i].kind, c.effects[i].params, name, key, path_in("effects", c.effects[i].id, key), .Effect { index: i, key: key.clone() })
         }
         return .None
     }
     if name.starts_with("masks.") {
         for i in 0..c.masks.len() {
             let key = key_after(name, "masks", i, c.masks[i].id, if is_only_mask(c, i) { c.masks[i].kind.clone() } else { "" }) ?? continue
-            return found_in(.Mask, c.masks[i].kind, c.masks[i].params, name, key, "masks.${c.masks[i].id}.params.${key}", .Mask { index: i, key: key.clone() })
+            return found_in(.Mask, c.masks[i].kind, c.masks[i].params, name, key, path_in("masks", c.masks[i].id, key), .Mask { index: i, key: key.clone() })
         }
         return .None
     }
@@ -143,8 +143,8 @@ priv fn find_setting(s: project.Scene, c: project.Clip, name: str) -> Option<Fou
     if path == "volume" && is_heard(c) { return .Some(own_number(c, name, path, 0.0)) }
     let key = std.text.strip_prefix(name, "params.") ?? name.clone()
     match c.content {
-        .Graphic(kind) => found_in(.Graphic, kind, c.params, name, key, "params.${key}", .Clip(key.clone())),
-        .Effect(kind) => found_in(.Effect, kind, c.params, name, key, "params.${key}", .Clip(key.clone())),
+        .Graphic(kind) => found_in(.Graphic, kind, c.params, name, key, std.text.join(["params", key], "."), .Clip(key.clone())),
+        .Effect(kind) => found_in(.Effect, kind, c.params, name, key, std.text.join(["params", key], "."), .Clip(key.clone())),
         .Text(_) => {
             let one = found_in(.Text, "", c.params, name, key, key, .Clip(key.clone()))
             if one.is_some() { one } else { found_in(.Model, "", c.params, name, key, key, .Clip(key.clone())) }
@@ -158,6 +158,9 @@ priv fn find_setting(s: project.Scene, c: project.Clip, name: str) -> Option<Fou
 priv fn own_number(c: project.Clip, name: str, path: str, usual: f64) -> Found {
     Found { name: name.clone(), path: path.clone(), home: .Clip(path.clone()), rest: .Number(c.params.number(path) ?? usual), limits: picture.limits_of(path) }
 }
+
+/// Where the file has the keys of a setting of an effect or a mask.
+priv fn path_in(list: str, id: str, key: str) -> str { std.text.join([list, id, "params", key], ".") }
 
 /// The setting that "effects.blur.params.intensity" or "effects.blur.intensity" names on the item number `i` of a
 /// list: by the item's id, its number, or its kind when it is the only one of that kind.
@@ -242,5 +245,5 @@ priv fn follows_other(lanes: Vec<Lane>) -> bool { lanes.any({ x => x.channel.fol
 
 priv fn need_own(c: project.Clip, f: Found, lanes: Vec<Lane>) fails { Stop } {
     let .Some(leader) = lanes[0].channel.follow else { return }
-    fail stop("\"${f.name}\" of \"${c.id}\" follows the clip \"${std.text.join(leader.to, ", ")}\". Change it there, or send motion.stop first.")
+    fail stop("\"${f.name}\" of \"${c.id}\" follows the clip \"${std.text.join(leader.to, ", ")}\". Change it there, or send animation.stop first.")
 }
