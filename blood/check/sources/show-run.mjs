@@ -4,7 +4,7 @@
 //   SCRATCH=<a folder outside the repository, with media/ from make-media.sh and core.wasm> node show-run.mjs
 
 import { open, serve, tally } from "./lib.mjs";
-import { files, place, project, T, video } from "./projects.mjs";
+import { files, place, project, T, text, video } from "./projects.mjs";
 
 /** The number the picture of a second carries. */
 const wanted = (time) => {
@@ -100,6 +100,19 @@ try {
 		const look = async (params) => (await ask("colours", { text: photo(params), files: list, seconds: 1, points })).out.map(named).join(" ");
 		const [free, cover, contain] = [await look({}), await look({ "box.shape": 1, "box.fit": "cover" }), await look({ "box.shape": 1, "box.fit": "contain" })];
 		t.check(free === "red black red red blue black blue" && cover === "black red red red blue blue black" && contain === "black black red red blue black black", "a photo stands whole in the film, is cut to its box, or stands whole in it", `free: ${free}; cover: ${cover}; contain: ${contain}`);
+	});
+
+	await part("sizes of texts", async () => {
+		// Bold letters of 10 steps are 40 pixels high in a film of 360; they stand twice as large, which does not count.
+		const sizes = async (params) => {
+			const words = text("words", 0.5, 1, "GREEN");
+			Object.assign(words.params, { "transform.scaleX": 2, "transform.scaleY": 2, lineHeight: 1.5, ...params });
+			return ask("sizes", { text: project({ overlay: [{ id: "t2", name: "Text", type: "text", hidden: false, elements: [words] }] }), files, clip: "words", times: [0.2, 1], font: 'bold 40px "Liberation Sans"', content: "GREEN" });
+		};
+		const box = { "background.enabled": true, "background.color": "#ff0000", "background.paddingX": 30, "background.paddingY": 20 };
+		const [bare, boxed, lined] = [await sizes({ "stroke.outer.width": 0.2 }), await sizes({ ...box, "background.shape": "block" }), await sizes({ ...box, "background.shape": "line" })];
+		const is = ({ out, width }, w, h) => Object.keys(out[0]).length === 0 && Object.keys(out[1]).join() === "words" && Math.abs(out[1].words[0] - width - w) < 0.1 && Math.abs(out[1].words[1] - h) < 0.1;
+		t.check(is(bare, 0, 60) && is(boxed, 60, 100) && is(lined, 60, lined.tall + 40), "it says how large a text of the picture stands, with its box, and leaves out one that is not in it", `${JSON.stringify(bare.out)} for ${bare.width.toFixed(2)} by 60, with a box ${JSON.stringify(boxed.out[1])}, a box for each line ${JSON.stringify(lined.out[1])}`);
 	});
 
 	await part("a 3D scene", async () => {

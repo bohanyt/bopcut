@@ -23,6 +23,7 @@ export class Sources {
 	/** Goes up when something has arrived. */
 	#arrived = 0;
 	#luts = new Map();
+	#blocks = new Map();
 	#waits = new Set();
 	#notes = [];
 
@@ -52,6 +53,7 @@ export class Sources {
 	}
 
 	begin() {
+		this.#blocks.clear();
 		this.videos.begin();
 		this.pictures.begin();
 		this.threeD?.begin?.();
@@ -73,8 +75,11 @@ export class Sources {
 	layer(read, frame) {
 		if (this.threeD && isSolid(read)) return this.threeD.layer(read, frame, this.scale);
 		switch (read.source) {
-			case "text":
-				return this.texts.source(read, frame, this.scale);
+			case "text": {
+				const source = this.texts.source(read, frame, this.scale);
+				this.#blocks.set(read.clip, source.block);
+				return source;
+			}
 			case "video":
 				return this.videos.frame(read.clip, read.name, read.time ?? 0);
 			case "image":
@@ -87,6 +92,11 @@ export class Sources {
 				this.#note(read.name ?? read.source, `Clips of the kind "${read.name ?? read.source}" are not drawn yet.`);
 				return null;
 		}
+	}
+
+	/** How large a text of the last frame stands, `[width, height]` before its own scale, or nothing when it is not in it. */
+	block(clip) {
+		return this.#blocks.get(clip) ?? null;
 	}
 
 	/** A picture of a blurred background. */

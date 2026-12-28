@@ -334,6 +334,16 @@ export class Show {
 		this.changed();
 	}
 
+	/** How large these texts stand in the picture that is shown now: see README.md. */
+	textSizes(clips) {
+		const out = {};
+		for (const clip of clips) {
+			const block = this.#sources.block(clip);
+			if (block) out[clip] = [...block];
+		}
+		return out;
+	}
+
 	/** The picture of a second as an ImageBitmap, everything in it exact. `notes`: a list that gets what could not be shown. */
 	async still({ seconds = this.time, width = this.#film.width, height = this.#film.height, film = this.#film, notes = null } = {}) {
 		const exact = new Exact(this.#device, film, { width, height, address: this.#address, space: this.#space });
