@@ -139,6 +139,38 @@ test("over HTTP: what is asked for, and who may ask", TIME, async (t) => {
 	// The server's own page says where it is from, and is let in.
 	const own = await ask(`${web.url}/p`, { headers: { origin: `http://127.0.0.1:${web.port}`, "sec-fetch-site": "same-origin" } });
 	assert.equal(own.status, 200);
+	assert.equal(loaded.head.builds, undefined, "a server with one build names no others");
+});
+
+test("over HTTP: a page whose module has the editor's module in it is let in when the server was told of that build", TIME, async (t) => {
+	const root = await tempRoot(t);
+	const text = makeProject(3);
+	await newProject(root, "p", text);
+	const rooms = makeRooms(root, { builds: ["the-interface-module"] });
+	const web = await serve(rooms);
+	t.after(async () => {
+		await web.close();
+		await rooms.close();
+	});
+	assert.equal(rooms.knows(BUILD), true);
+	assert.equal(rooms.knows("the-interface-module"), true);
+	const loaded = await ask(`${web.url}/p?build=the-interface-module`);
+	assert.equal(loaded.status, 200);
+	assert.deepEqual(loaded.head.builds, [BUILD, "the-interface-module"]);
+	assert.equal((await ask(`${web.url}/p?build=${BUILD}`)).status, 200);
+	const other = await ask(`${web.url}/p?build=an-older-interface-module`);
+	assert.equal(other.status, 409);
+	assert.equal(other.head.kind, "build");
+	// A seat of such a page joins and sends its steps; one with a build the server does not know stops with the reason.
+	const page = makeSeat(rooms, "p", "tab-1", { link: httpLink(web.url, "p", { build: "the-interface-module" }) });
+	await soon(page.join(), "the page to join");
+	page.run("Rename", [rename("c0", "from the page")]);
+	await soon(page.settled(), "the page's step");
+	assert.equal((await rooms.open("p")).delivered, 1);
+	const stale = makeSeat(rooms, "p", "tab-2", { link: httpLink(web.url, "p", { build: "an-older-interface-module" }) });
+	await assert.rejects(soon(stale.join(), "the stale page to be told"), { kind: "build" });
+	assert.equal(stale.stopped.kind, "build");
+	page.leave();
 });
 
 test("over HTTP: a step that is too large is refused with the reason, and the server goes on", TIME, async (t) => {

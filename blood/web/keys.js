@@ -1,86 +1,117 @@
-// Keys the host does not pass on: those with Ctrl or Alt, Delete, the arrows, and the letters that do
-// something alone on keyboards without Latin letters. In a text field all but saving are the browser's
-// own work.
+// The keys of the tools, as the person's list of shortcuts has them (`Laid.keys`, shell/keys.blood). The
+// host passes a plain letter or sign on by itself; this passes on the rest: keys with Ctrl or Alt, keys
+// with a name, signs with Shift, and letters of keyboards without Latin letters. In a text field all but
+// saving are the browser's own work.
 import { CTRL, inject, ready, SHIFT } from "./bridge.js";
 import { EV } from "./ui/abi.js";
 
-const DELETE = 63272;
-const ARROWS = { ArrowUp: 63232, ArrowDown: 63233, ArrowLeft: 63234, ArrowRight: 63235 };
 /** Alt, as the wire has it. */
 const ALT = 4;
-const code = (letter) => letter.charCodeAt(0);
-/**
- * Letters that do something alone, those that also do something with Shift, and those that do something
- * with Ctrl (`declare_keys` in editor/view.blood).
- */
-const ALONE = "smqwio";
-const WITH_SHIFT = "qm";
-const WITH_CTRL = "xcvdg";
-/** Where the arrows move among the lines of a list. */
-const LISTS = "#menu, #dialog";
+/** What a key with a name is called in a shortcut, and its code on the wire (ui/window/core.blood). */
+const NAMES = {
+	" ": "space",
+	Delete: "delete",
+	Backspace: "backspace",
+	Insert: "insert",
+	Home: "home",
+	End: "end",
+	PageUp: "pageup",
+	PageDown: "pagedown",
+	ArrowLeft: "left",
+	ArrowRight: "right",
+	ArrowUp: "up",
+	ArrowDown: "down",
+	Tab: "tab",
+	Enter: "enter",
+	Escape: "escape",
+};
+const CODES = {
+	tab: 9,
+	enter: 13,
+	escape: 27,
+	space: 32,
+	backspace: 127,
+	up: 63232,
+	down: 63233,
+	left: 63234,
+	right: 63235,
+	insert: 63271,
+	delete: 63272,
+	home: 63273,
+	end: 63275,
+	pageup: 63276,
+	pagedown: 63277,
+};
+const F1 = 63236;
+/** The sign on a key of an English keyboard, for a key held with Shift. */
+const SIGNS = {
+	Minus: "-",
+	Equal: "=",
+	BracketLeft: "[",
+	BracketRight: "]",
+	Backslash: "\\",
+	Semicolon: ";",
+	Quote: "'",
+	Comma: ",",
+	Period: ".",
+	Slash: "/",
+	Backquote: "`",
+};
+/** Tools a held key does again and again. */
+const AGAIN = new Set([
+	"undo",
+	"redo",
+	"paste",
+	"nudge-left",
+	"nudge-right",
+	"nudge-far-left",
+	"nudge-far-right",
+	"next-cut",
+	"previous-cut",
+	"next-note",
+	"previous-note",
+	"zoom-in",
+	"zoom-out",
+]);
+/** Where the keys without Ctrl and Alt belong to a list of the page. */
+const LISTS = "#menu, dialog";
 
-export function passKeys() {
-	window.addEventListener(
-		"keydown",
-		(event) => {
-			if (event.isComposing || !ready()) return;
-			const key = keyOf(event);
-			if (!key) return;
-			const typing = event.target instanceof HTMLInputElement;
-			if (typing && !key.everywhere) return;
-			event.preventDefault();
-			if (event.repeat && key.once) return;
-			inject(EV.key, key.mods, key.code, 0);
-		},
-		true,
-	);
+/** The tool of each key. */
+let tools = new Map();
+
+/** Takes the list of shortcuts in use. */
+export function setKeys(list) {
+	tools = new Map(list.map(({ key, tool }) => [key, tool]));
 }
 
-function keyOf(event) {
-	const shift = event.shiftKey ? SHIFT : 0;
-	const held = event.ctrlKey || event.metaKey;
-	const arrow = ARROWS[event.key];
-	if (event.altKey) {
-		// Alt with an arrow moves the selected clips. The browser would go back a page.
-		const sideways = event.key === "ArrowLeft" || event.key === "ArrowRight";
-		return sideways && !held ? { code: arrow, mods: ALT | shift } : null;
-	}
-	// A MacBook has no Delete key.
-	if (event.key === "Delete" || event.key === "Backspace")
-		return { code: DELETE, mods: shift, once: true };
-	// Up and Down go from cut to cut, but not inside a list of the page.
-	if (arrow && !held && !shift)
-		return event.key === "ArrowUp" || event.key === "ArrowDown"
-			? event.target.closest?.(LISTS)
-				? null
-				: { code: arrow, mods: 0 }
-			: null;
+/**
+ * A pressed key as a shortcut is written: "ctrl+shift+z", "delete", "=". Nothing for a key that only
+ * holds, such as Shift.
+ */
+export function keyText(event) {
+	const name = nameOf(event);
+	return name ? written(event, name) : "";
+}
+
+function written(event, name) {
+	const held = [];
+	if (event.ctrlKey || event.metaKey) held.push("ctrl");
+	if (event.altKey) held.push("alt");
+	if (event.shiftKey) held.push("shift");
+	return [...held, name].join("+");
+}
+
+function nameOf(event) {
+	const { key, code } = event;
+	if (NAMES[key]) return NAMES[key];
+	if (/^F([1-9]|1[0-2])$/.test(key)) return key.toLowerCase();
 	const letter = letterOf(event);
-	if (!held) {
-		// The host passes a Latin letter on by itself.
-		const passed = letter === event.key.toLowerCase();
-		if (!letter || passed || !ALONE.includes(letter)) return null;
-		if (shift && !WITH_SHIFT.includes(letter)) return null;
-		return { code: code(letter), mods: shift, once: true };
-	}
-	const mods = CTRL | shift;
-	if (letter === "m" && shift) return { code: code("m"), mods, once: true };
-	switch (letter) {
-		case "z":
-			return { code: code("z"), mods };
-		case "y":
-			return { code: code("z"), mods: CTRL | SHIFT };
-		case "s":
-			return { code: code("s"), mods: CTRL, once: true, everywhere: true };
-	}
-	// Ctrl+Shift+C and the like stay the browser's.
-	if (
-		letter &&
-		WITH_CTRL.includes(letter) &&
-		(letter === "g" || !event.shiftKey)
-	)
-		return { code: code(letter), mods, once: letter !== "v" };
-	return null;
+	if (letter) return letter;
+	const digit = /^Digit(\d)$/.exec(code)?.[1];
+	// With Shift or Alt the key gives another sign than the one that is written on it.
+	if ((event.shiftKey || event.altKey) && (digit ?? SIGNS[code]))
+		return digit ?? SIGNS[code];
+	return [...key].length === 1 ? key.toLowerCase() : "";
 }
 
 /**
@@ -92,4 +123,43 @@ function letterOf({ key, code }) {
 	// Not a letter at all, such as "Enter" or "1".
 	if (!/^\p{L}$/u.test(key)) return "";
 	return /^Key([A-Z])$/.exec(code)?.[1].toLowerCase() ?? "";
+}
+
+export function passKeys() {
+	window.addEventListener(
+		"keydown",
+		(event) => {
+			if (event.isComposing || !ready()) return;
+			const target = event.target;
+			// The list of shortcuts hears every key itself.
+			if (target.closest?.("#keys")) return;
+			let name = nameOf(event);
+			if (!name) return;
+			// A MacBook has no Delete key.
+			if (name === "backspace" && !tools.has(written(event, name))) name = "delete";
+			const key = written(event, name);
+			const tool = tools.get(key);
+			if (!tool) return;
+			const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
+			if (target instanceof HTMLInputElement && tool !== "save") return;
+			if (plain && target.closest?.(LISTS)) return;
+			// Space on a button presses the button.
+			if (key === "space" && target.closest?.("button, a, [role=button]")) return;
+			// The host passes this one on by itself.
+			const signs = [...name].length === 1 || name === "space";
+			const same = name === "space" || event.key.toLowerCase() === name;
+			if (plain && signs && same && (!event.shiftKey || /^[a-z]$/.test(name)))
+				return;
+			event.preventDefault();
+			if (event.repeat && !AGAIN.has(tool)) return;
+			const mods =
+				(event.ctrlKey || event.metaKey ? CTRL : 0) |
+				(event.shiftKey ? SHIFT : 0) |
+				(event.altKey ? ALT : 0);
+			const f = /^f(\d+)$/.exec(name);
+			const code = f ? F1 + Number(f[1]) - 1 : (CODES[name] ?? name.codePointAt(0));
+			inject(EV.key, mods, code, 0);
+		},
+		true,
+	);
 }

@@ -159,6 +159,16 @@ test "a clip put after the end of the main track goes to its end while that clos
     assert look(after(s, add(s, steady(), mut fresh(), late, .On("m"))?)?) == "main m: a 0-2, b 5-6, n1 40-41"
 }
 
+test "a clip moved behind all others of the main track comes right after them while that closes gaps" {
+    let s = scene_of("video v: x 1-2\nmain m: a 0-2, b 2-5, c 5-6")
+    assert look(after(s, move_clips(s, closing(.Main), mut fresh(), ["x"], sec(9.0), .Some(.On("m")))?)?) == "main m: a 0-2, b 2-5, c 5-6, x 6-7"
+    assert look(after(s, move_clips(s, closing(.Main), mut fresh(), ["b"], sec(20.0), .None)?)?) == "video v: x 1-2\nmain m: a 0-2, c 2-3, b 3-6"
+    // Together with a clip of another track, the first one of the main track too.
+    assert look(after(s, move_clips(s, closing(.Main), mut fresh(), ["x", "a"], sec(9.0), .None)?)?) == "video v: x 10-11\nmain m: b 0-3, c 3-4, a 4-6"
+    assert move_clips(s, closing(.Main), mut fresh(), ["c"], sec(3.0), .None)?.is_empty()
+    assert look(after(s, move_clips(s, steady(), mut fresh(), ["c"], sec(3.0), .None)?)?) == "video v: x 1-2\nmain m: a 0-2, b 2-5, c 8-9"
+}
+
 test "several files go in one after another, pictures after the end and sound at the playhead" {
     let s = scene_of("main m: a 0-8\naudio x: s 0-4")
     let files: Vec<project.Clip> = [new_clip(.Video("m"), 0.0, 10.0), new_clip(.Sound("m"), 0.0, 4.0), new_clip(.Image("m"), 0.0, 5.0), new_clip(.Sound("m"), 0.0, 2.0)]

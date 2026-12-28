@@ -6,8 +6,14 @@ The files of the project, a line each: id, kind, length, size, name. MISSING: th
 Brings a file into the project. "path" is counted from a folder the person opened, or whole. The answer names its id ("media"): place takes that. "copy":true keeps a copy with the project.
 {"do":"media.add","path":"take 1.mp4"}
 == media.found
-A file that is MISSING is at another "path" now. It has to be the same recording; "over":true takes another one in its place.
-{"do":"media.found","media":"take-1","path":"moved/take 1.mp4"}
+A file that is MISSING is looked for in the opened folders, or send its "path". Only the same recording is taken; "over":true takes any.
+{"do":"media.found","media":"take-1"}
+== media.words
+The words said in a file with their seconds in the file, sent once by who heard them. Captions and media.said use them.
+{"do":"media.words","media":"take-1","words":[{"text":"so","start":0.5,"end":0.8},{"text":"this","start":0.8,"end":1.1}]}
+== media.said
+What is said in a file, a line for each stretch with its seconds: to find a moment. "from" and "to" pick a part.
+{"do":"media.said","media":"take-1","from":0,"to":60}
 == media.rename
 Another name for a file in the list. The file on disk keeps its own.
 {"do":"media.rename","media":"take-1","name":"Interview"}

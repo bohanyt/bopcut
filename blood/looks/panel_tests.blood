@@ -49,7 +49,7 @@ test "the bin has tiles for looks, effects and transitions, by the tab" {
     let all = shown(c, r#"{"place":"bin","clips":[],"at":0,"lang":"en"}"#)
     assert all.starts_with("|search find=|text looks=title|tile look:warm=|") && all.contains("|text effects=title|tile effect:blur=|") && all.contains("|text cuts=title|tile cut:crossfade=|")
     assert !all.contains("look:none") && !all.contains("green-screen")
-    let effects = shown(c, r#"{"place":"bin","tab":"effects","clips":[],"at":0,"files":[{"id":"m7","name":"Night.CUBE"},{"id":"m8","name":"a.mp4","width":10,"height":10}]}"#)
+    let effects = shown(c, r#"{"place":"bin","tab":"effects","clips":[],"at":0,"media":[{"id":"m7","name":"Night.CUBE"},{"id":"m8","name":"a.mp4","width":10,"height":10}]}"#)
     assert effects.contains("|tile lut:m7=|") && !effects.contains("m8") && !effects.contains("cut:")
     let cuts = shown(c, r#"{"place":"bin","tab":"transitions","clips":[],"at":0,"lang":"id"}"#)
     assert cuts.starts_with("|search find=|tile cut:crossfade=|") && !cuts.contains("effect:")

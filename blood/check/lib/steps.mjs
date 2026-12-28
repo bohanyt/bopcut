@@ -80,7 +80,7 @@ export async function startSteps(wasm) {
 				onTell: (told) => tells.push(told),
 			});
 			seat.tells = tells;
-			seat.text = () => toText(seat.host.save().text);
+			seat.text = () => toText(seat.host.save({ length: true }).text);
 			seats.push(seat);
 			await seat.join();
 			return seat;

@@ -150,6 +150,26 @@ test "a writer is not stopped because another one edits something else" {
     assert agree(r) && told(r.sides[1]) == ""
 }
 
+test "a writer that opens the project later meets a clip made since as the one it is" {
+    let r = room(samples.EVERYTHING, 1)?
+    let c = Clip { id: "new", content: .Sound("m"), start: tempo.Time { ticks: 9_000_000 }, duration: tempo.Time { ticks: 100 } }
+    assert act(mut r.sides[0], "Add", [Edit.insert_clip("s-main", "t-audio", c, .None)], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 1, overwrote: [] })
+    assert act(mut r.sides[0], "Hide", [Edit.set_clip("s-main", "new", .Hidden(true))], .Strict)
+    assert serve(mut r, 0) == .Some(.Accepted { number: 2, overwrote: [] })
+    settle(mut r)
+    // It has the clip from the stored text, where nothing says any more how it was made.
+    r.sides.push(Side { c: Client.new(open(save(r.log.project))?, "late", 2, 1) })
+    let edits: Vec<Edit> = []
+    if r.sides[1].c.project.scene("s-main") is .Some(its) {
+        let whole = its.to_owned()
+        whole.name = "Again"
+        edits.push(.ReplaceScene { id: "s-main", scene: Box.new(move whole) })
+    }
+    assert act(mut r.sides[1], "Again", move edits, .Strict)
+    assert serve(mut r, 1) == .Some(.Accepted { number: 3, overwrote: [] })
+}
+
 test "a clip that went to another track: a change of a field lands, a move or a removal doesn't" {
     let r = room(samples.EVERYTHING, 4)?
     assert act(mut r.sides[0], "Move up", [Edit.move_clip("s-main", "c-effect", "t-graphic", .None)], .Strict)

@@ -105,10 +105,10 @@ priv fn cut_tiles(mut sheet: animation.Sheet, titled: bool) {
     }
 }
 
-/// The .cube files of the project, as "files" of the message has them.
+/// The .cube files of the project, as "media" of the message has them.
 priv fn cubes(ask: std.json.DocNode) -> Vec<animation.Item> {
     let out: Vec<animation.Item> = []
-    let list = ask.get("files") ?? return out
+    let list = ask.get("media") ?? return out
     if !list.is_array() { return out }
     for i in 0..list.len() {
         let file = list.at(i) ?? continue

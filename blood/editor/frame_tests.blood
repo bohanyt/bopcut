@@ -1,0 +1,176 @@
+/// The frame around the timeline: the editor styles, the two languages, the lines between the places, the
+/// keys from the list of shortcuts.
+namespace editor.window_tests
+
+/// The person's settings as the page keeps them.
+fn kept(style: str, lang: str) -> str { "{\"kind\":\"settings\",\"text\":\"{\\\"style\\\":\\\"$style\\\",\\\"lang\\\":\\\"$lang\\\",\\\"upper\\\":0,\\\"bin\\\":0,\\\"settings\\\":0,\\\"given\\\":[],\\\"taken\\\":[]}\"}" }
+
+fn room(l: editor.Laid, key: str) -> Vec<editor.Part> {
+    for r in l.rooms { if r.key == key { return r.parts.clone() } }
+    []
+}
+
+test "the frame has a header and places for the bin, the preview and the settings" {
+    let p = open()
+    let .Some(head) = p.win.surface(editor.HEADER_SLOT) else { assert false; return }
+    let .Some(bin) = p.win.surface(editor.BIN_SLOT) else { assert false; return }
+    let .Some(preview) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
+    let .Some(settings) = p.win.surface(editor.SETTINGS_SLOT) else { assert false; return }
+    assert head.rect.y == 0.0 && head.rect.h == 40.0 && head.rect.w == 1000.0
+    // From left to right, all under the header and over the tools.
+    assert bin.rect.x == 0.0 && bin.rect.x + bin.rect.w <= preview.rect.x && preview.rect.x + preview.rect.w <= settings.rect.x
+    assert settings.rect.x + settings.rect.w == 1000.0 && bin.rect.y >= 40.0 && settings.rect.y + settings.rect.h <= DOWN - 74.0
+    // The timeline is where it was before there was a frame.
+    assert p.app.tracks_y() == DOWN && p.rect(lane(0)).x == SIDE
+}
+
+test "a place nobody fills shows its name, and the tabs of the bin change it" {
+    let p = open()
+    let l = editor.read_laid(p.app.laid) ?? { assert false; return }
+    let tabs = room(l, "tabs")
+    assert tabs.len() == 6 && tabs[0].label == "Media" && tabs[0].side == "open" && tabs[2].label == "Text" && tabs[2].side == ""
+    assert room(l, "bin").len() == 1 && room(l, "bin")[0].label == "Media" && room(l, "bin")[0].side == "empty"
+    assert room(l, "title")[0].label == "Properties"
+    p.says("tabs", "2")
+    let then = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert room(then, "tabs")[2].side == "open" && room(then, "bin")[0].label == "Text"
+    // The same tab is open in a style that has one more.
+    p.says("tabs", "5")
+    p.tell(kept("capcut", "en"))
+    let cap = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert room(cap, "bin")[0].label == "Setup" && room(cap, "tabs")[6].side == "open"
+    // Transitions are with the effects in the own style, and open again in this one.
+    p.says("tabs", "5")
+    p.tell(kept("bopcut", "en"))
+    let own = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert room(own, "bin")[0].label == "Effects"
+    p.tell(kept("capcut", "en"))
+    let again = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert room(again, "bin")[0].label == "Transitions"
+}
+
+test "every style keeps the frame inside the window, at two sizes" {
+    let p = open()
+    for kind in shell.KINDS {
+        p.tell(kept(kind.key(), "en"))
+        assert p.app.settings.kind == kind
+        let sizes: [(f32, f32); 2] = [(1440.0, 900.0), (1100.0, 720.0)]
+        for size in sizes {
+            p.app.resize(size.0, size.1)
+            p.send(ui.engine.EV_RESIZE, 0, size.0.to_i32() * 16, size.1.to_i32() * 16)
+            let .Some(preview) = p.win.surface(editor.PREVIEW_SLOT) else { assert false; return }
+            let .Some(low) = p.win.surface(editor.DETAILS_SLOT) else { assert false; return }
+            let .Some(bar) = p.win.surface(editor.BAR_SLOT) else { assert false; return }
+            assert preview.rect.w >= 200.0 && preview.rect.h >= 100.0 && preview.rect.x >= 0.0 && preview.rect.x + preview.rect.w <= size.0
+            assert low.rect.y + low.rect.h == size.1 && bar.rect.w > 0.0 && bar.rect.h > 0.0
+            assert p.rect(lane(0)).y == p.app.tracks_y() && p.rect(lane(0)).x == p.app.tracks_x()
+            assert p.app.tracks_y() + 80.0 <= size.1
+        }
+    }
+}
+
+test "the style changes where things stand and what they are called" {
+    let p = open()
+    p.tell(kept("premiere-pro", "en"))
+    // The tools are a column beside the timeline, and the bin is beside it too.
+    let .Some(bar) = p.win.surface(editor.BAR_SLOT) else { assert false; return }
+    let .Some(bin) = p.win.surface(editor.BIN_SLOT) else { assert false; return }
+    assert bar.rect.h > bar.rect.w && bar.rect.x > bin.rect.x && bin.rect.y > p.app.tracks_y() - 80.0 && p.app.left() > 200.0
+    let l = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert l.upright && room(l, "title")[0].label == "Effect Controls" && room(l, "tabs")[0].label == "Project"
+    assert p.app.track_code(0) == "V2" && p.app.track_code(1) == "V1" && p.app.track_code(2) == "A1"
+    p.tell(kept("capcut", "id"))
+    let cap = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert room(cap, "stage")[0].label == "Pemutar" && room(l, "stage")[0].label == "Program"
+    assert !cap.upright && cap.lang == "id" && room(cap, "player").len() == 3 && room(cap, "player")[1].sign == "play"
+    // Its own names for Undo, in its own language.
+    assert cap.bar[0].label == "Urungkan" && cap.bar[0].sign == "undo" && cap.bar[3].label == "Bagi" && cap.bar[3].side == "Ctrl+B"
+}
+
+test "the other language changes the words and nothing else" {
+    let p = open()
+    p.says("header", "lang")
+    let l = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert l.lang == "id" && l.bar[0].label == "Bagi" && l.bar[1].label == "Hapus" && room(l, "tabs")[1].label == "Suara"
+    assert p.app.tracks_y() == DOWN && p.app.clips == 10
+    p.says("header", "lang")
+    let back = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert back.lang == "en" && back.bar[0].label == "Split"
+}
+
+test "the gear offers the six styles and marks the one in use" {
+    let p = open()
+    p.press(clip(1, 2))
+    p.seek(5500)
+    p.says("header", "gear")
+    let l = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert l.menu.len() == 7 && l.menu[0].label == "bopcut" && l.menu[0].side == "now" && l.menu[5].label == "CapCut" && l.menu[6].key == "shortcuts"
+    p.command("style capcut")
+    let cap = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert p.app.settings.kind == .CapCut && cap.menu.is_empty() && cap.kept.contains("\"style\":\"capcut\"")
+    // S is not CapCut's key for splitting, Ctrl+B is.
+    p.key(115, 0)
+    assert p.app.clips == 10
+    p.key(98, 1)
+    assert p.app.clips == 13
+}
+
+test "a line between two places is dragged, and what it gave is kept" {
+    let p = open()
+    let .Some(before) = p.win.surface(editor.BIN_SLOT) else { assert false; return }
+    // The pointer holds the middle of the line.
+    let at = p.rect(root().child("top").child("hold bin"))
+    p.at(ui.engine.EV_DOWN, at.x + 3.5, at.y + 20.0)
+    p.at(ui.engine.EV_MOVE, at.x + 63.5, at.y + 20.0)
+    p.at(ui.engine.EV_UP, at.x + 63.5, at.y + 20.0)
+    let .Some(after) = p.win.surface(editor.BIN_SLOT) else { assert false; return }
+    assert after.rect.w == before.rect.w + 60.0 && p.app.settings.dragged.bin > 0.29 && p.app.settings.dragged.bin < 0.31
+    assert p.app.held_line is .None
+    // The page keeps it, and gives it back to a window opened later.
+    let l = editor.read_laid(p.app.laid) ?? { assert false; return }
+    let again = open()
+    again.app.settle_in(shell.read_settings(l.kept))
+    again.redraw()
+    let .Some(later) = again.win.surface(editor.BIN_SLOT) else { assert false; return }
+    assert later.rect.w == after.rect.w
+    // The line under the upper row moves the timeline.
+    let low = p.rect(root().child("hold upper"))
+    p.at(ui.engine.EV_DOWN, 500.0, low.y + 3.5)
+    p.at(ui.engine.EV_MOVE, 500.0, low.y - 36.5)
+    p.at(ui.engine.EV_UP, 500.0, low.y - 36.5)
+    assert p.app.tracks_y() == DOWN - 40.0 && p.rect(lane(0)).y == DOWN - 40.0
+}
+
+test "a key is changed in the list of shortcuts, and the tool that had it loses it" {
+    let p = open()
+    p.says("header", "gear")
+    p.command("shortcuts")
+    let l = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert l.shortcuts.len() > 30 && l.shortcuts[0].name == "Keyboard shortcuts" && l.shortcuts[2].tool == "split" && l.shortcuts[2].keys == "S"
+    assert l.shortcut_words.len() == 5
+    // Nothing behind the list is done by a key.
+    p.press(clip(1, 2))
+    p.says("keys", "change note")
+    p.tell("{\"kind\":\"key\",\"key\":\"s\"}")
+    let then = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert then.shortcuts[2].keys == "" && then.shortcuts[2].own && then.shortcuts[0].keys == "Split had this key"
+    assert then.kept.contains("{\"tool\":\"note\",\"key\":\"s\"}")
+    // A key of the browser is refused, and says why.
+    p.says("keys", "change note")
+    p.tell("{\"kind\":\"key\",\"key\":\"ctrl+w\"}")
+    let no = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert no.shortcuts[0].keys == "The browser keeps this key"
+    p.says("keys", "all")
+    p.says("keys", "close")
+    let done = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert done.shortcuts.is_empty() && p.app.settings.changes == shell.Changes.none()
+}
+
+test "the settings the page kept come back, and nonsense changes nothing" {
+    let p = open()
+    p.tell("{\"kind\":\"settings\",\"text\":\"not settings\"}")
+    assert p.app.settings == shell.Settings {} && p.app.tracks_y() == DOWN
+    p.tell(kept("davinci-resolve", "id"))
+    assert p.app.settings.kind == .Resolve && p.app.settings.tongue == .Indonesian && p.app.theme.playhead == 0xe8483c
+    assert p.app.clips == 10
+}
