@@ -8,4 +8,4 @@ If Not files.FileExists(here & "\app\node.exe") Then
 	WScript.Quit 1
 End If
 ' 0: no window. False: this file does not wait.
-shell.Run """" & here & "\app\node.exe"" """ & here & "\app\blood\app\app.js""", 0, False
+shell.Run """" & here & "\app\node.exe"" """ & here & "\app\blood\app\app.js"" --icon", 0, False

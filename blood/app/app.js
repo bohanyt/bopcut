@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // The editor as a person starts it: the server with its pages, in the browser.
 //
-//   node app/app.js [--data FOLDER] [--port 4870]
+//   node app/app.js [--data FOLDER] [--port 4870] [--icon]
+//
+// --icon: started without a window, so an icon near the clock stands for it, and a failed start is told in a box.
 //
 // The projects, the log and the tools that were fetched are in a folder of its own, never in that of another
 // editor: %LOCALAPPDATA%\bopcut-next on Windows, ~/.local/share/bopcut-next elsewhere, or what --data or
@@ -164,7 +166,9 @@ function endWhenIdle(server, end, after = IDLE) {
 }
 
 async function main() {
-	const { values } = parseArgs({ options: { data: { type: "string" }, port: { type: "string" } } });
+	const { values } = parseArgs({ options: { data: { type: "string" }, port: { type: "string" }, icon: { type: "boolean" } } });
+	// Started by its file there is no window to say anything in, though Windows gives it one that nobody sees.
+	const hidden = windows && values.icon;
 	const data = dataFolder(values.data);
 	const log = join(data, "log.txt");
 	try {
@@ -187,7 +191,7 @@ async function main() {
 		};
 		process.on("SIGINT", end);
 		process.on("SIGTERM", end);
-		if (windows && !process.stdout.isTTY) {
+		if (hidden) {
 			showIcon({ url: `${editor.at}/`, log, stop: end }).then((shown) => {
 				if (shown || ending) return;
 				console.log("There is no icon near the clock: the editor ends by itself half an hour after its last page was closed.");
@@ -197,7 +201,7 @@ async function main() {
 		getTools(data).catch((error) => console.log(`The tools could not be fetched: ${error.message}`));
 	} catch (error) {
 		console.error(error.stack ?? String(error));
-		if (windows && !process.stdout.isTTY) await showTrouble(`${error.message}\n\n${log}`);
+		if (hidden) await showTrouble(`${error.message}\n\n${log}`);
 		process.exit(1);
 	}
 }

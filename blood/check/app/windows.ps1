@@ -10,7 +10,7 @@ function Get-Nodes { @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
 function Show-Programs {
 	foreach ($one in Get-CimInstance Win32_Process) {
 		$owner = try { (Invoke-CimMethod -InputObject $one -MethodName GetOwner -ErrorAction Stop).User } catch { "" }
-		if ($owner -eq $name) { "  $($one.ProcessId) of $($one.ParentProcessId), since $($one.CreationDate.ToString('HH:mm:ss.f')): $($one.Name) $($one.CommandLine)" }
+		if ($owner -eq $name) { "  $($one.ProcessId) of $($one.ParentProcessId), since $($one.CreationDate.ToString('HH:mm:ss.f')): $($one.Name) $("$($one.CommandLine)" -replace "^(.{160}).+", "`$1...")" }
 	}
 }
 function Get-Icons { @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like "*tray.ps1*" }) }
@@ -119,11 +119,11 @@ Watch-Windows 12 $null
 "its programs, $((Get-Date).ToString('HH:mm:ss')):"
 Show-Programs
 Read-Log
-$nodes = Get-Nodes
+$nodes = @(Get-Nodes)
 Test-That "one program runs" ($nodes.Count -eq 1)
 $owner = (Invoke-CimMethod -InputObject $nodes[0] -MethodName GetOwner).User
 Test-That "it runs as $owner" ($owner -eq $name)
-Test-That "the program of the icon runs" ((Get-Icons).Count -eq 1)
+Test-That "the program of the icon runs" (@(Get-Icons).Count -eq 1)
 $opened = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -match "^(msedge|chrome|firefox|iexplore|OpenWith)" -and $_.CommandLine -like "*$at*" })
 "the address was opened with: $(@($opened | ForEach-Object Name | Sort-Object -Unique) -join ', ')"
 
@@ -132,7 +132,7 @@ Start-AsTester | Out-Null
 Watch-Windows 15 { (Read-Log) -match "It runs already at" }
 Test-That "a second start says that it runs" ((Read-Log) -match "It runs already at")
 Start-Sleep 1
-Test-That "there is still one" ((Get-Nodes).Count -eq 1)
+Test-That "there is still one" (@(Get-Nodes).Count -eq 1)
 
 # The tools, fetched by the editor itself.
 Watch-Windows 240 { (Read-Log) -match "yt-dlp (is here|could not)" }
@@ -150,9 +150,9 @@ Test-That "nothing was written into the program's folder" (-not (Compare-Object 
 Test-That "no folder of the other editor was made" (-not (Test-Path "C:\Users\$name\AppData\Local\bopcut"))
 
 # It falls over: the icon goes, the work stays, and the next start has the same address.
-Stop-Process -Id (Get-Nodes)[0].ProcessId -Force
+Stop-Process -Id @(Get-Nodes)[0].ProcessId -Force
 Start-Sleep 4
-Test-That "the icon goes with it" ((Get-Icons).Count -eq 0)
+Test-That "the icon goes with it" (@(Get-Icons).Count -eq 0)
 Copy-Item $log "$Out\log.txt"
 Clear-Content $log
 Start-AsTester | Out-Null

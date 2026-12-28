@@ -27,6 +27,7 @@ import { directLink } from "./link.js";
 import { Links } from "./links.js";
 import { placesOfFiles } from "./places.js";
 import { loadGuides } from "./guides.js";
+import { lookAt, wantedIn } from "./look.js";
 import { modelOf } from "./model-file.js";
 import { Outside } from "./outside.js";
 import { Refusal } from "./refusal.js";
@@ -49,6 +50,8 @@ const FETCHING = Symbol("fetching");
 const COPIED = Symbol("copied");
 /** What was found and fetched outside for an operation, before it runs. */
 const OUTSIDE = Symbol("outside");
+/** The picture an operation answers with. */
+const SHEET = Symbol("sheet");
 /** The picture that was taken out of a video for an operation. */
 const STILL = Symbol("still");
 const PICTURE = /\.(png|jpe?g|webp|gif|bmp|avif|heic|svg)$/i;
@@ -566,6 +569,7 @@ export class Agents {
 				seat.begin(typeof label === "string" && label.trim() ? label.trim().slice(0, 80) : "Agent's edits");
 				for (const op of ops) {
 					const result = this.#send(seat, project, op, true);
+					if (result.ok && op?.[SHEET]) result.image = op[SHEET];
 					results.push(result);
 					if (!result.ok) break;
 				}
@@ -599,6 +603,7 @@ export class Agents {
 			for (let attempt = 1; ; attempt += 1) {
 				tells.length = 0;
 				result = this.#send(seat, project, op, false);
+				if (result.ok && op?.[SHEET]) result.image = op[SHEET];
 				if (!result.ok || !result.seq) break;
 				const answered = await this.#answered(place);
 				late = answered.late;
@@ -750,12 +755,28 @@ export class Agents {
 			if (things.has("fetched") && text(op.source) && text(op.ref) && SOURCES[kind]?.includes(op.source)) {
 				out.fetched = await this.#inTime(`fetch ${project} sound ${JSON.stringify([kind, op.source, op.ref])}`, until, (how) => this.#soundOf(project, kind, op.source, op.ref, how));
 			}
+			if (things.has("look")) {
+				const { items, skipped } = await wantedIn(op.of, (one) => this.#toSee(project, one));
+				const seen = items.length ? await lookAt(items, { grid: op.grid === true }) : { image: null, shown: [], skipped: [] };
+				if (!seen) throw new Refusal("call", "The server can't look at files: FFmpeg is not installed.");
+				out.look = { shown: seen.shown, skipped: [...skipped, ...seen.skipped] };
+				if (seen.image) return { ...op, [OUTSIDE]: out, [SHEET]: seen.image };
+			}
 			if (things.has("places") && op.places === undefined && Array.isArray(op.clips)) out.places = await this.#placesOf(seat, project, op, until);
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
 			return { do: op.do, [REFUSED]: error.message, ...(error.fetching && { [FETCHING]: error.fetching }) };
 		}
 		return Object.keys(out).length ? { ...op, [OUTSIDE]: out } : op;
+	}
+
+	/** Where a file is that is to be looked at: one of the project, or one in an opened folder. */
+	async #toSee(project, { media, path }) {
+		if (typeof media !== "string") return { name: basename(path), path: await this.files.find(project, path) };
+		const file = (this.outside.kept(project, "media")?.files ?? []).find((one) => one.id === media);
+		if (!file) throw new Refusal("call", "There is no such file in the project: media.list shows them.");
+		if (file.kind !== "video" && file.kind !== "image") throw new Refusal("call", "It is no picture and no video.");
+		return { name: file.name, path: await this.files.find(project, file.path) };
 	}
 
 	/** Brings a sound into the project's files. Answers what the package is told of it. */

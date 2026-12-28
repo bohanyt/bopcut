@@ -299,7 +299,9 @@ export class Files {
 			if (!real) continue;
 			for (const folder of places) {
 				const at = await realpath(folder).catch(() => null);
-				if (at && below(at, real) && (await stat(real)).isFile()) return slashes(real);
+				if (!at || !(real === at || below(at, real))) continue;
+				if ((await stat(real)).isFile()) return slashes(real);
+				throw new Refusal("call", `"${asked}" is a folder. media.list with "folders":true shows the files in it.`);
 			}
 			leads = true;
 		}

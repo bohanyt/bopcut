@@ -159,7 +159,7 @@ test("a path leads to a file in an opened folder, and nowhere else", async (t) =
 	assert.equal(await refused("../closed/take 9.mp4"), `"../closed/take 9.mp4" is outside the folders the person opened. ${opened}`);
 	assert.equal(await refused(`${at.closed}/take 9.mp4`), `"${at.closed}/take 9.mp4" is outside the folders the person opened. ${opened}`);
 	assert.equal(await refused("take 2.mp4"), `There is no file "take 2.mp4". ${opened}`);
-	assert.match(await refused(at.footage), /is outside the folders/, "a folder is no file");
+	assert.match(await refused(at.footage), /is a folder\. media\.list with "folders":true/, "a folder is no file");
 	assert.match(await refused(""), /^"path" is where the file is/);
 	assert.match(await refused("take\0 1.mp4"), /^"path" is where the file is/);
 	// A link in an opened folder that leads out of it is outside.

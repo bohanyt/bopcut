@@ -18,6 +18,7 @@ priv fn answer(name: str, ask: std.json.DocNode, p: project.Project) -> feature.
         "found" => found_again(ask, p)?,
         "name" => name_for(ask)?,
         "lost" => list_lost(ask, p),
+        "look" => looked(ask)?,
         "link" => about_link(ask)?,
         "plan" => plan(ask)?,
         "fetch" => fetched(ask)?,
@@ -60,6 +61,42 @@ priv fn list_files(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let text = if lines.is_empty() { "The project has no files yet. Add one with media.add and its \"path\"." } else { std.text.join(lines, "\n") }
     let more = to_bring_in(ask)?
     .Says { values: v.done(), text: if more.is_empty() { text } else { "${text}\n${more}" } }
+}
+
+/// What the server saw of the files in "of", a line each. The picture itself goes with the answer.
+priv fn looked(ask: std.json.DocNode) -> feature.Reply fails { feature.Wrong } {
+    let seen = ask.get("look") ?? return feature.refuses("Send \"of\" with 1 to 12 files, as \"of\":[\"take-1\",{\"media\":\"take-2\",\"at\":12.5}].")
+    let lines: Vec<str> = []
+    let count: u64 = 0
+    if seen.get("shown") is .Some(shown) {
+        let items = shown.elems()
+        while items.next(shown) is .Some(x) {
+            count += 1
+            let name = feature.text(x, "name")? ?? ""
+            let at = if feature.number(x, "at")? is .Some(second) { " at ${num(second)} s" } else { "" }
+            let size = "${num(feature.number(x, "width")? ?? 0.0)}x${num(feature.number(x, "height")? ?? 0.0)}"
+            lines.push("${count} \"${name}\"${at} ${size}${drawn_said(x)?}")
+        }
+    }
+    if seen.get("skipped") is .Some(skipped) {
+        let items = skipped.elems()
+        while items.next(skipped) is .Some(x) { lines.push("not shown: \"${feature.text(x, "name")? ?? ""}\". ${feature.text(x, "why")? ?? ""}") }
+    }
+    if count == 0 { return feature.refuses(std.text.join(lines, "\n")) }
+    let v = feature.Values.new()
+    v.count("shown", count)
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}
+
+/// Where something is drawn in a picture that one sees through, in fractions of it.
+priv fn drawn_said(x: std.json.DocNode) -> str fails { feature.Wrong } {
+    let box = x.get("drawn") ?? return ""
+    let ground = feature.text(x, "ground")? ?? "light"
+    let parts: Vec<str> = []
+    let items = box.elems()
+    while items.next(box) is .Some(n) { parts.push(num(n.as_f64() ?? 0.0)) }
+    if parts.is_empty() { return " see-through, nothing is drawn" }
+    " see-through, on ${ground} ground, drawn [${std.text.join(parts, ",")}]"
 }
 
 /// For the server and the editor: the files that clips play and the bin does not know.
