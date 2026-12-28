@@ -15,8 +15,11 @@ Every message that changes something is one step. Seconds are those of the file,
 | `moments.change` | `moment`; `from`, `to`, `title`, `tight` | Other ends, or another title |
 | `moments.take` | `moment`, or `media` or `clip` with `from`, `to`; `name`, `title`, `size` or `width` and `height`, `open`, `fill`, `tight` | A scene of its own, made with `scenes.new`, whose picture covers its frame |
 | `moments.add` | `moment`, or `media` or `clip` with `from`, `to`; `title`, `tight` | At the end of the open scene. Several moments are one step |
-| `moments.reject`, `moments.restore` | `moment` | Turned down, and back again |
-| `moments.forget` | `moment` | Out of the project |
+| `moments.reject`, `moments.restore` | `moment`, or `card` | Turned down, and back again |
+| `moments.forget` | `moment`, or `goal` | Out of the project |
+| `moments.footage` | `goal`, `start`, `items` (`media`, `title`, `why`, `from`, `to`, `same`); `label`, `duration`, `track`, `replaces` | Files for one place on the timeline, for the person to pick one of: 6 at most |
+| `moments.cards` | `goal` | The footage that was proposed, and what the person made of it |
+| `moments.pick` | `card` | Puts a card on the timeline, or in the place of the one picked before |
 | `moments.tighten` | `clip`, `clips`, `from`, `to`; `shortest`, `pad`, `fillers`, `lead`, `tail`, `music`, `try` | Pauses and every "eh" out of the timeline. What comes after moves up, on all tracks |
 | `moments.tools` | `clip`, `clips` | The quick tools that fit |
 | `moments.quick` | `tool`; `clip`, `clips` | One of them: `tighten`, `clean`, `captions`, `duck`, `beats`, `fade` |
@@ -64,11 +67,28 @@ Without it finding goes by the words alone, without words by the loudness alone,
 - New ones take the place of those an agent brought before and nobody judged.
 - One recording has 200 at most.
 
+## Footage for a place on the timeline
+
+`moments.footage` proposes a few files for a goal: the line of a script, or any moment that lacks a picture. The files are in the project already (`media.add`, `media.fetch`). `Project.data` has a setting for each goal, `moments.footage.A03`:
+
+```json
+{"label":"The harbour","scene":"s","start":12,"duration":4,"cards":[{"id":"f1","media":"harbour","kind":"video","length":30,"from":3,"to":8,"title":"Harbour","why":"boats leave"}]}
+```
+
+- **How long a pick plays:** as long as the goal says, else as long as its part, 5 s for a picture. Never longer than its file goes, nor over the next clip when it takes another's place.
+- **Where it goes:** exactly to `start`, on `track` when that has room, else on the first track with room, else on a new one. A track that would move it is passed over, such as an empty main track, whose first clip starts at 0.
+- **`replaces`** names a clip that keeps the place, by its id or the name an agent gave it. The first pick takes its place, and its start, in the same step. A locked one stays, and the pick goes beside it.
+- **Another pick for the same goal** takes the clip's place where it is now, under the same id, and keeps how it looks: place, size, keyframes, effects, masks, no sound. Its speed goes. A sound in a picture's place goes on a track for sound.
+- **Too short for the place,** what follows on the main track moves up where that closes its gaps, and stays where it doesn't.
+- **The same goal again** replaces its cards. A card is the same seconds of the same file: turned down once, it stays so, and an agent can't pick it. 100 goals at most.
+- The clip has the name `candidate-A03` (`agent_id`) and the setting `moments.card` with the id of its card. What is picked is read from the timeline, so undo needs nothing more.
+
 ## The tabs
 
 `moments.panel`, `moments.press` and `moments.typed` are for the page (`contracts/features.md`).
 
 - **In the bin:** a button for each recording of 30 s and more, those of the selected clips first. Then the moments, the best first. Each unfolds to why, "Make a tall short" (9:16), "Make a cut", "Add at the end", "Keep for later", "Turn down", its two ends and its name.
+- **Footage** comes first, a title for each place: its cards unfold to why, "Put on the timeline" or "Use this one instead", and "Turn down". A card has `play` too, without `parts` for a picture.
 - **A moment can be played:** its part `more` has `"play":{"media":"rec","parts":[[57.8,59.2],[60.5,66]]}`, seconds of the file, one after another.
 - **In the settings:** the quick tools for what is selected. A tool only shows when it fits every selected clip.
 
@@ -107,8 +127,9 @@ Nobody's yet but this package's; a person should judge them. Each is a line at t
 | Proposing, judging, not again, other ends, forgetting, undo | `kept_tests` |
 | A scene from a moment; at the end of the scene; several at once | `take_tests` |
 | Pauses, fillers, music, unknown sounds, voices without words, `try` | `pauses_tests` |
+| Footage: checked, turned down for good, placed, swapped, a kept place, locks, the tab | `footage_tests` |
 | Which tools fit, and each as one step | `quick_tests` |
 | The tabs and their presses | `panel_tests` |
 | Every line of the guide runs | `guide_tests` |
 
-Not here: changes of the picture (the server looks at frames), words that are read beside the picture (the interface), following a face, searching the person's folders.
+Not here: changes of the picture (the server looks at frames), words that are read beside the picture (the interface), following a face, finding files in the person's folders (`media.list` with `folders`).

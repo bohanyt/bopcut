@@ -7,6 +7,8 @@ find, search, sounds, propose, keep, take, add: facts
 take: files, now
 # Which files have words, for the tools: their words themselves would be much for every drawing of a tab.
 panel, tools: media
+# Whether the footage for a line of a script is in the project, and how long it is.
+footage, pick: media
 press: media, spoken, files, now
 typed: spoken
 # Asked of the server, and here once it has it (README, "How loud a recording is"):

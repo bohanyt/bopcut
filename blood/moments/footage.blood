@@ -1,0 +1,293 @@
+/// Footage for a line of a script, or for any other moment of the timeline: a few files an agent found, for the person
+/// to pick one of. What such a moment needs is a goal, and each file is a card. `pick.blood` puts one on the timeline.
+namespace moments
+
+/// A file that may fill a goal, and which seconds of it. `to` is 0 when it was not said and the file has no known end.
+priv struct Card {
+    id: str = ""
+    media: str
+    /// "video", "image" or "audio", and how long the whole file is.
+    kind: str = "video"
+    length: f64 = 0.0
+    from: f64 = 0.0
+    to: f64 = 0.0
+    title: str = ""
+    why: str = ""
+    /// Cards with the same text here show one thing from different openings.
+    same: str = ""
+    rejected: bool = false
+}
+
+/// What footage is wanted for: from `start` on, a second of the scene, for `duration` seconds, or as long as the card
+/// when that is 0. `replaces` is a clip that only keeps the place.
+priv struct Goal { key: str, label: str = "", scene: str = "", start: f64, duration: f64 = 0.0, track: str = "", replaces: str = "", cards: Vec<Card> = [] }
+
+priv const FOOTAGE: str = "moments.footage."
+priv const MOST_GOALS: u64 = 100
+/// The most cards of one message. A person looks at each.
+priv const MOST_CARDS: u64 = 6
+
+priv fn card_json(x: Card) -> str {
+    let v = feature.Values.new()
+    v.text("id", x.id)
+    v.text("media", x.media)
+    v.text("kind", x.kind)
+    if x.length > 0.0 { v.number("length", x.length) }
+    if x.from > 0.0 { v.number("from", x.from) }
+    if x.to > 0.0 { v.number("to", x.to) }
+    v.text("title", x.title)
+    if !x.why.is_empty() { v.text("why", x.why) }
+    if !x.same.is_empty() { v.text("same", x.same) }
+    if x.rejected { v.flag("rejected", true) }
+    v.done()
+}
+
+priv fn goal_json(g: Goal) -> str {
+    let v = feature.Values.new()
+    v.text("label", g.label)
+    v.text("scene", g.scene)
+    v.number("start", g.start)
+    if g.duration > 0.0 { v.number("duration", g.duration) }
+    if !g.track.is_empty() { v.text("track", g.track) }
+    if !g.replaces.is_empty() { v.text("replaces", g.replaces) }
+    v.json("cards", "[${std.text.join([card_json(x) for x in g.cards], ",")}]")
+    v.done()
+}
+
+/// Reads one back. A card that is odd is left out: another version of the editor may have written it.
+priv fn goal_from(key: str, text: str) -> Option<Goal> {
+    let doc = std.json.Doc.parse(text) catch { _bad => return .None }
+    let n = doc.root()
+    if !n.is_object() { return .None }
+    let cards: Vec<Card> = []
+    if n.get("cards") is .Some(list) {
+        if list.is_array() {
+            let items = list.elems()
+            while items.next(list) is .Some(x) {
+                let one = Card {
+                    id: word_in(x, "id"), media: word_in(x, "media"), kind: word_in(x, "kind"), length: number_in(x, "length"), from: number_in(x, "from"), to: number_in(x, "to")
+                    title: word_in(x, "title"), why: word_in(x, "why"), same: word_in(x, "same"), rejected: flag_in(x, "rejected")
+                }
+                if !one.id.is_empty() && !one.media.is_empty() && is_footage(one.kind) && one.from >= 0.0 { cards.push(move one) }
+            }
+        }
+    }
+    let start = number_in(n, "start")
+    if cards.is_empty() || !(start >= 0.0 && start < 1000000.0) { return .None }
+    .Some(Goal {
+        key: key.clone(), label: word_in(n, "label"), scene: word_in(n, "scene"), start, duration: number_in(n, "duration")
+        track: word_in(n, "track"), replaces: word_in(n, "replaces"), cards
+    })
+}
+
+priv fn is_footage(kind: str) -> bool { kind == "video" || kind == "image" || kind == "audio" }
+
+/// All goals of the project, in the order of the timeline.
+priv fn goals_of(p: project.Project) -> Vec<Goal> {
+    let out: Vec<Goal> = []
+    for e in p.data.entries_view() {
+        if !e.key.starts_with(FOOTAGE) { continue }
+        let .Json(text) = e.value else { continue }
+        if goal_from(e.key[FOOTAGE.len()..].clone(), text) is .Some(g) { out.push(move g) }
+    }
+    out.sort_by({ a, b => tempo.Time.seconds(a.start).cmp(tempo.Time.seconds(b.start)) })
+    out
+}
+
+priv fn set_goal(g: Goal) -> project.Edit { project.Edit.set_data("$FOOTAGE${g.key}", .Some(.Json(goal_json(g)))) }
+
+/// The name of the clip that fills a goal, which an agent can give a clip itself.
+priv fn pick_name(goal: str) -> str { "candidate-$goal" }
+/// Which card such a clip shows: a setting of the clip.
+priv const CARD: str = "moments.card"
+
+/// The clip with this id, or that an agent gave this name.
+priv fn clip_called(s: project.Scene, name: str) -> Option<project.Clip> {
+    if name.is_empty() { return .None }
+    if s.clip(name) is .Some(c) { return .Some(c.to_owned()) }
+    let best: Option<project.Clip> = .None
+    for at in s.clips_where({ c => c.agent_id == .Some(name.clone()) }) {
+        let c = s.clip_at(at) ?? continue
+        if best is .Some(b) { if b.start <= c.start { continue } }
+        best = .Some(c.to_owned())
+    }
+    best
+}
+
+/// The scene a goal is in: that where it was proposed, or the open one when that is gone.
+priv fn scene_for(p: project.Project, g: Goal, open: project.Scene) -> project.Scene { if p.scene(g.scene) is .Some(s) { s.to_owned() } else { open.clone() } }
+
+/// The clip that fills a goal now.
+priv fn filled_by(p: project.Project, g: Goal) -> Option<project.Clip> { clip_called(p.scene(g.scene)?, pick_name(g.key)) }
+
+priv fn is_shown(on: Option<project.Clip>, x: Card) -> bool { if on is .Some(c) { c.params.text(CARD) == .Some(x.id.clone()) && file_of(c) == x.media } else { false } }
+
+/// What the server says of a file: `"media"`, all files of the project.
+priv struct Source { name: str, kind: str, length: f64, missing: bool }
+
+priv fn knows_files(ask: std.json.DocNode) -> bool { if ask.get("media") is .Some(list) { list.is_array() } else { false } }
+
+priv fn source_in(ask: std.json.DocNode, media: str) -> Option<Source> {
+    let list = ask.get("media") ?? return .None
+    if !list.is_array() { return .None }
+    let items = list.elems()
+    while items.next(list) is .Some(n) { if word_in(n, "id") == media { return .Some(Source { name: word_in(n, "name"), kind: word_in(n, "kind"), length: number_in(n, "length"), missing: flag_in(n, "missing") }) } }
+    .None
+}
+
+priv const CARDS_FORM: str = "Send \"items\" as [{\"media\":\"harbour\",\"title\":\"The harbour at dawn\",\"from\":3,\"to\":8,\"why\":\"boats leave\"}]: files of the project, in seconds of the file."
+
+/// A card of a message.
+priv fn card_in(ask: std.json.DocNode, n: std.json.DocNode, number: u64) -> Card fails { No } {
+    if !n.is_object() { fail no(CARDS_FORM) }
+    let media = (field_text(n, "media")? ?? "").trim()
+    if media.is_empty() { fail no("Item ${number} has no \"media\". ${CARDS_FORM}") }
+    let source = source_in(ask, media)
+    if source.is_none() && knows_files(ask) { fail no("There is no file \"${media}\" in this project. media.add or media.fetch brings it in first.") }
+    let out = Card { media: media.clone(), kind: field_text(n, "kind")? ?? "video", title: (field_text(n, "title")? ?? "").trim(), why: (field_text(n, "why")? ?? "").trim(), same: (field_text(n, "same")? ?? "").trim() }
+    if source is .Some(x) {
+        if x.missing { fail no("The file \"${media}\" is not where it was. media.found brings it back.") }
+        out.kind = x.kind.clone()
+        out.length = x.length
+        if out.title.is_empty() { out.title = x.name.clone() }
+    }
+    if out.title.is_empty() { out.title = media.clone() }
+    if !is_footage(out.kind) { fail no("\"${media}\" is of the kind ${out.kind}. Send videos, images and sounds.") }
+    if out.kind == "image" { out.length = 0.0; return out }
+    out.from = seconds_from(n, "from")? ?? 0.0
+    if out.length > 0.0 && out.from >= out.length { fail no("\"${media}\" is ${num(out.length)} s long, and ${num(out.from)} is past its end. Send seconds of the file.") }
+    if seconds_from(n, "to")? is .Some(to) {
+        if to <= out.from { fail no("A part ends after it starts: \"from\":${num(out.from)} and \"to\":${num(to)} do not. They are seconds of the file.") }
+        out.to = to
+    }
+    if out.length > 0.0 { out.to = if out.to > 0.0 { std.f64.min(out.to, out.length) } else { out.length } }
+    out
+}
+
+/// The same seconds of the same file.
+priv fn is_same_card(a: Card, b: Card) -> bool { a.media == b.media && std.f64.abs(a.from - b.from) < 0.001 && std.f64.abs(a.to - b.to) < 0.001 }
+
+priv fn card_number(id: str) -> u64 { std.text.parse_u64(id.replace("f", "")) ?? 0 }
+
+priv fn is_plain_name(key: str) -> bool {
+    if key.is_empty() || key.len() > 60 { return false }
+    for c in key.chars() { if !std.text.is_alphanumeric(c) && c != '-' && c != '_' && c != '.' { return false } }
+    true
+}
+
+/// `moments.footage`: files for one moment of the timeline, for the person to pick one of. The same goal again takes the
+/// place of its cards, and what was turned down stays so.
+priv fn footage(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let key = (field_text(ask, "goal")? ?? "").trim()
+    if !is_plain_name(key) { fail no("\"goal\" names what the footage is for, in letters, digits, \"-\", \"_\" and \".\": the code of a script line, as \"goal\":\"A03\".") }
+    let start = seconds_from(ask, "start")? ?? fail no("\"start\" is missing: where on the timeline a pick goes, in seconds.")
+    let duration = number_from(ask, "duration", 0.1, 3600.0, " seconds")? ?? 0.0
+    let track = (field_text(ask, "track")? ?? "").trim()
+    if !track.is_empty() && track_called(s, track).is_none() { fail no("There is no track \"${track}\". Leave \"track\" out for the first one with room.") }
+    let replaces = (field_text(ask, "replaces")? ?? "").trim()
+    if !replaces.is_empty() && clip_called(s, replaces).is_none() { fail no("There is no clip \"${replaces}\" to replace. Leave \"replaces\" out when nothing keeps the place.") }
+    let list = ask.get("items") ?? fail no("\"items\" is missing. ${CARDS_FORM}")
+    if !list.is_array() { fail no(CARDS_FORM) }
+
+    let goals = goals_of(p)
+    let next: u64 = 1
+    for g in goals { for x in g.cards { next = std.num.max(next, card_number(x.id) + 1) } }
+    let old: Vec<Card> = []
+    let is_new = true
+    for g in goals { if g.key == key { old = g.cards.clone(); is_new = false } }
+    if is_new && goals.len() >= MOST_GOALS { fail no("${MOST_GOALS} moments wait for footage already. moments.forget with \"goal\" takes one away.") }
+    let cards: Vec<Card> = []
+    let count: u64 = 0
+    let items = list.elems()
+    while items.next(list) is .Some(n) {
+        count += 1
+        if count > MOST_CARDS { fail no("These are more than ${MOST_CARDS}. Send the best two or three: a person looks at each.") }
+        let one = card_in(ask, n, count)?
+        if cards.any({ x => is_same_card(x, one) }) { continue }
+        if old.find_index({ x => is_same_card(x, one) }) is .Some(i) {
+            one.id = old[i].id.clone()
+            one.rejected = old[i].rejected
+        } else {
+            one.id = "f$next"
+            next += 1
+        }
+        cards.push(move one)
+    }
+    if cards.is_empty() { fail no(CARDS_FORM) }
+    let answer: Vec<str> = []
+    for x in cards {
+        let v = feature.Values.new()
+        v.text("card", x.id)
+        v.text("state", if x.rejected { "rejected" } else { "waiting" })
+        answer.push(v.done())
+    }
+    // What was turned down is remembered, also when it is not among the new ones.
+    for x in old { if x.rejected && !cards.any({ y => y.id == x.id }) { cards.push(x.clone()) } }
+    let label = (field_text(ask, "label")? ?? "").trim()
+    let g = Goal { key: key.clone(), label: if label.is_empty() { key.clone() } else { label }, scene: s.id.clone(), start, duration, track, replaces, cards }
+    let v = feature.Values.new()
+    v.text("goal", key)
+    v.json("cards", "[${std.text.join(answer, ",")}]")
+    for x in goals { if x.key == key && goal_json(x) == goal_json(g) { return feature.says(v) } }
+    .Does { label: "Footage", edits: [set_goal(g)], values: v.done() }
+}
+
+/// The goal and the place in its list of the card that `"card"` names.
+priv fn card_named(ask: std.json.DocNode, p: project.Project) -> (Goal, u64) fails { No } {
+    let id = (field_text(ask, "card")? ?? "").trim()
+    if id.is_empty() { fail no("\"card\" is missing: the id of a card, as \"card\":\"f1\". moments.cards has them.") }
+    let ids: Vec<str> = []
+    for g in goals_of(p) {
+        if g.cards.find_index({ x => x.id == id }) is .Some(i) { return (g.clone(), i) }
+        for x in g.cards { ids.push(x.id.clone()) }
+    }
+    if ids.is_empty() { fail no("No footage is proposed yet. moments.footage does that.") }
+    fail no("There is no card \"${id}\". Send one of: ${some_of(ids)}.")
+}
+
+/// Turns a card down, or brings it back.
+priv fn judge_card(ask: std.json.DocNode, p: project.Project, rejected: bool, label: str) -> feature.Reply fails { No } {
+    let (g, i) = card_named(ask, p)?
+    if g.cards[i].rejected == rejected { fail no(SAME) }
+    g.cards[i].rejected = rejected
+    let v = feature.Values.new()
+    v.text("card", g.cards[i].id)
+    v.text("state", if rejected { "rejected" } else { "waiting" })
+    .Does { label: label.clone(), edits: [set_goal(g)], values: v.done() }
+}
+
+/// Takes a goal and its cards out of the project. A clip that was picked stays.
+priv fn forget_goal(ask: std.json.DocNode, p: project.Project, key: str) -> feature.Reply fails { No } {
+    let goals = goals_of(p)
+    let i = goals.find_index({ g => g.key == key }) ?? fail no("There is no footage for \"${key}\". moments.cards has what there is.")
+    let person = is_person(ask)? || may_change_all(ask)?
+    // An agent that forgets what a person turned down would bring it again.
+    if !person && goals[i].cards.any({ x => x.rejected }) { fail no("A person turned some of \"${key}\" down. It stays, so that it is not brought again.") }
+    .Does { label: "Forget footage", edits: [project.Edit.set_data("$FOOTAGE$key", .None)], values: "" }
+}
+
+/// `moments.cards`: the goals and their cards, and what the person made of them.
+priv fn list_cards(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let only = (field_text(ask, "goal")? ?? "").trim()
+    let lines: Vec<str> = []
+    let count: u64 = 0
+    for g in goals_of(p) {
+        if !only.is_empty() && g.key != only { continue }
+        count += 1
+        let on = filled_by(p, g)
+        let length = if g.duration > 0.0 { " for ${num(g.duration)} s" } else { "" }
+        let named = if g.label == g.key { "" } else { " \"${g.label}\"" }
+        let filled = if on is .Some(c) { ", filled by the clip ${c.id}" } else { "" }
+        lines.push("${g.key}$named at ${num(g.start)} s$length$filled")
+        for x in g.cards {
+            let state = if x.rejected { "rejected" } else if is_shown(on, x) { "picked" } else { "waiting" }
+            let part = if x.to > 0.0 { " ${num(x.from)}-${num(x.to)}" } else if x.from > 0.0 { " from ${num(x.from)}" } else { "" }
+            let why = if x.why.is_empty() { "" } else { ": ${x.why}" }
+            lines.push("  ${x.id} $state ${x.media}$part \"${x.title}\"$why")
+        }
+    }
+    let v = feature.Values.new()
+    v.count("goals", count)
+    .Says { values: v.done(), text: if lines.is_empty() { "None. moments.footage proposes some." } else { std.text.join(lines, "\n") } }
+}

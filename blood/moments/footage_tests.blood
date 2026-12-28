@@ -1,0 +1,184 @@
+/// Footage that is proposed for a place on the timeline, and what a pick does.
+namespace moments
+
+priv const STOCK: str = r#""media":[{"id":"harbour","name":"Harbour","kind":"video","length":30},{"id":"gulls","name":"Gulls","kind":"audio","length":8},{"id":"photo","name":"Photo","kind":"image"},{"id":"lost","name":"Lost","kind":"video","length":9,"missing":true},{"id":"chair","name":"Chair","kind":"model"}]"#
+
+priv const ITEMS: str = r#""items":[{"media":"harbour","from":3,"to":8,"why":"boats leave"},{"media":"photo"},{"media":"gulls"}]"#
+
+/// Footage for the goal A03, with the fields `more`.
+priv fn propose_for(mut c: project.Client, more: str) -> str { send(mut c, "footage", with("{\"goal\":\"A03\",$more}", STOCK)) }
+
+/// The talk with three cards at 4 s, for 3 s: f1 a video, f2 a picture, f3 a sound.
+priv fn harbour() -> project.Client {
+    let c = talk()
+    let _ = propose_for(mut c, "\"label\":\"The harbour\",\"start\":4,\"duration\":3,$ITEMS")
+    c
+}
+
+priv fn picked(mut c: project.Client, card: str) -> str { send(mut c, "pick", with("{\"card\":\"$card\",\"person\":true}", STOCK)) }
+
+/// The clips that were picked, as "main 4-7@3 harbour".
+priv fn shots(p: project.Project) -> str {
+    let out: Vec<str> = []
+    let s = p.scenes[0]
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        let row = match place { .Main => "main", .Overlay(_) => "above", .Audio(_) => "sound" }
+        for c in t.clips { if c.agent_id == .Some("candidate-A03") { out.push("$row ${num(c.start.to_seconds())}-${num(c.end().to_seconds())}@${num(c.trim_start.to_seconds())} ${file_of(c)}") } }
+    }
+    std.text.join(out, ", ")
+}
+
+/// The clip that was picked, to change something of it.
+priv fn change_shot(mut c: project.Client, act: (mut project.Clip) -> ()) {
+    for t in mut c.project.scenes[0].tracks.overlay { for x in mut t.clips { if x.agent_id == .Some("candidate-A03") { act(mut x) } } }
+}
+
+test "a proposal is checked, and the same once more is no step" {
+    let c = talk()
+    let first = propose_for(mut c, "\"start\":4,$ITEMS")
+    assert first == r#"ok {"goal":"A03","cards":[{"card":"f1","state":"waiting"},{"card":"f2","state":"waiting"},{"card":"f3","state":"waiting"}]}"#
+    assert propose_for(mut c, "\"start\":4,$ITEMS").starts_with("{\"goal\"")
+    assert goals_of(c.project)[0].cards[0].title == "Harbour" && goals_of(c.project)[0].cards[2].kind == "audio"
+    assert propose_for(mut c, "\"start\":4,\"items\":[{\"media\":\"none\"}]").starts_with("There is no file \"none\" in this project.")
+    assert propose_for(mut c, "\"start\":4,\"items\":[{\"media\":\"lost\"}]").starts_with("The file \"lost\" is not where it was.")
+    assert propose_for(mut c, "\"start\":4,\"items\":[{\"media\":\"chair\"}]").contains("Send videos, images and sounds.")
+    assert propose_for(mut c, "\"start\":4,\"items\":[{\"media\":\"harbour\",\"from\":31}]").starts_with("\"harbour\" is 30 s long, and 31 is past its end.")
+    assert propose_for(mut c, "\"start\":4,\"items\":[{\"title\":\"x\"}]").starts_with("Item 1 has no \"media\".")
+    assert propose_for(mut c, "\"start\":4,\"items\":[]").starts_with("Send \"items\" as ") && propose_for(mut c, ITEMS).starts_with("\"start\" is missing")
+    assert propose_for(mut c, "\"start\":4,\"track\":\"Nine\",$ITEMS").starts_with("There is no track \"Nine\".")
+    assert propose_for(mut c, "\"start\":4,\"replaces\":\"nine\",$ITEMS").starts_with("There is no clip \"nine\" to replace.")
+    assert send(mut c, "footage", with("{\"goal\":\"a b\",\"start\":4,$ITEMS}", STOCK)).starts_with("\"goal\" names what the footage is for")
+}
+
+test "what a person turned down stays so when it comes again" {
+    let c = harbour()
+    let before = project.save(c.project)
+    assert send(mut c, "reject", r#"{"card":"f1","person":true}"#) == r#"ok {"card":"f1","state":"rejected"}"#
+    assert send(mut c, "pick", r#"{"card":"f1"}"#).starts_with("A person turned down \"f1\".")
+    // Others are proposed: the one turned down is remembered.
+    assert propose_for(mut c, "\"start\":4,\"items\":[{\"media\":\"harbour\",\"from\":20,\"to\":24}]") == r#"ok {"goal":"A03","cards":[{"card":"f4","state":"waiting"}]}"#
+    assert propose_for(mut c, "\"start\":4,$ITEMS").contains(r#"{"card":"f1","state":"rejected"}"#)
+    let list = send(mut c, "cards", "{}")
+    assert list.starts_with("{\"goals\":1}\nA03 at 4 s\n  f1 rejected harbour 3-8 \"Harbour\": boats leave\n")
+    assert send(mut c, "forget", r#"{"goal":"A03"}"#).starts_with("A person turned some of \"A03\" down.")
+    for _i in 0..3 { let _ = try c.undo(.Strict) }
+    assert project.save(c.project) == before
+    assert send(mut c, "restore", r#"{"card":"f1"}"#) == SAME
+    assert send(mut c, "reject", r#"{"card":"f9"}"#) == "There is no card \"f9\". Send one of: f1, f2, f3."
+    assert send(mut c, "forget", r#"{"goal":"A03"}"#).starts_with("ok") && send(mut c, "cards", "{}").contains("None. ")
+}
+
+test "a pick goes to its place on a track with room, in one step" {
+    let c = harbour()
+    let before = project.save(c.project)
+    let said = picked(mut c, "f1")
+    assert said.starts_with("ok {\"card\":\"f1\",\"clip\":\"") && said.contains("\"start\":4,\"length\":3,\"select\":[")
+    assert shots(c.project) == "above 4-7@3 harbour" && spans(c.project, 0, "main") == "0-10@0"
+    assert send(mut c, "cards", "{}").contains("f1 picked harbour 3-8") && picked(mut c, "f1") == SAME
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before && send(mut c, "cards", "{}").contains("f1 waiting")
+}
+
+test "another pick takes its place, and keeps how it looks" {
+    let c = harbour()
+    let _ = picked(mut c, "f1")
+    change_shot(mut c) { mut x =>
+        x.params.set("opacity", .Number(0.5))
+        x.params.set(timeline.BACK, .Number(1000.0))
+        x.retime = .Some(project.Retime { rate: 2.0 })
+        x.start = at(5.0)
+    }
+    let id = clip_called(c.project.scenes[0], "candidate-A03") ?? clip_from("none", .Text(.None), 0.0, 1.0, 0.0)
+    assert picked(mut c, "f2").starts_with("ok ") && shots(c.project) == "above 5-8@0 photo"
+    let now = clip_called(c.project.scenes[0], "candidate-A03") ?? clip_from("none", .Text(.None), 0.0, 1.0, 0.0)
+    assert now.id == id.id && now.params.number("opacity") == .Some(0.5) && now.retime.is_none() && !timeline.is_backwards(now) && now.source_duration.is_none()
+    // A sound has no place among pictures: it goes on a track of its own, in the same step.
+    let before = project.save(c.project)
+    assert picked(mut c, "f3").starts_with("ok ") && shots(c.project) == "sound 5-8@0 gulls"
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "a pick ends where the next clip starts, and where its file ends" {
+    let c = talk()
+    let _ = propose_for(mut c, r#""start":4,"items":[{"media":"harbour","from":3,"to":5},{"media":"harbour","from":0,"to":20},{"media":"harbour","from":29}]"#)
+    let _ = picked(mut c, "f1")
+    let track = c.project.scenes[0].tracks.overlay.find_index({ t => t.clips.any({ x => x.agent_id.is_some() }) }) ?? 0
+    c.project.scenes[0].tracks.overlay[track].clips.push(clip_from("next", .Video("rec"), 6.5, 2.0, 0.0))
+    let _ = picked(mut c, "f2")
+    assert shots(c.project) == "above 4-6.5@0 harbour"
+    let _ = picked(mut c, "f3")
+    assert shots(c.project) == "above 4-5@29 harbour"
+}
+
+test "the first pick takes the clip that kept the place" {
+    let photo = clip_from("todo", .Image("card"), 10.0, 4.0, 0.0)
+    let c = project.Client.alone(project_with([clip_from("take", .Video("rec"), 0.0, 10.0, 0.0), photo, clip_from("after", .Video("rec"), 14.0, 2.0, 30.0)], []))
+    let more = r#""start":10,"duration":4,"replaces":"todo","items":[{"media":"harbour","from":3},{"media":"harbour","from":28}]"#
+    let _ = propose_for(mut c, more)
+    let before = project.save(c.project)
+    assert picked(mut c, "f1").contains("\"clip\":\"todo\"") && spans(c.project, 0, "main") == "0-10@0, 10-14@3, 14-16@30"
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    // Too short for the place: what follows stays, or moves up where the main track closes its gaps.
+    let _ = picked(mut c, "f2")
+    assert spans(c.project, 0, "main") == "0-10@0, 10-12@28, 14-16@30"
+    let _ = try c.undo(.Strict)
+    c.project.settings.ripples_main = true
+    let _ = picked(mut c, "f2")
+    assert spans(c.project, 0, "main") == "0-10@0, 10-12@28, 12-14@30"
+}
+
+test "a note that kept the place goes, and a locked one stays" {
+    let c = talk()
+    let note = clip_from("note", .Text(.None), 4.0, 3.0, 0.0)
+    note.agent_id = .Some("todo-A03")
+    c.project.scenes[0].tracks.overlay = [project.Track { id: "notes", name: "Placeholders", kind: .Text, clips: [note] }]
+    let _ = propose_for(mut c, "\"start\":4,\"duration\":3,\"track\":\"main\",\"replaces\":\"todo-A03\",$ITEMS")
+    c.project.scenes[0].tracks.overlay[0].locked = true
+    let _ = picked(mut c, "f1")
+    assert shots(c.project) == "above 4-7@3 harbour" && c.project.scenes[0].clip("note").is_some()
+    let _ = try c.undo(.Strict)
+    c.project.scenes[0].tracks.overlay[0].locked = false
+    let _ = picked(mut c, "f1")
+    assert shots(c.project) == "above 4-7@3 harbour" && c.project.scenes[0].clip("note").is_none()
+}
+
+test "a pick keeps its time: an empty main track would start it at 0" {
+    let c = project.Client.alone(project_with([], []))
+    let _ = propose_for(mut c, "\"start\":4,\"duration\":3,$ITEMS")
+    let _ = picked(mut c, "f1")
+    assert shots(c.project) == "above 4-7@3 harbour"
+    let early = project.Client.alone(project_with([], []))
+    let _ = propose_for(mut early, "\"start\":0,\"duration\":3,$ITEMS")
+    let _ = picked(mut early, "f1")
+    assert shots(early.project) == "main 0-3@3 harbour"
+}
+
+test "a locked pick stays, and an agent leaves the part a person chose" {
+    let c = harbour()
+    let _ = picked(mut c, "f1")
+    change_shot(mut c) { mut x => x.human_fields = .Some(["duration"]) }
+    assert send(mut c, "pick", r#"{"card":"f2"}"#).starts_with("A person set duration on the clip ")
+    change_shot(mut c) { mut x => x.locked = true }
+    assert picked(mut c, "f2").starts_with("Locked: ") && shots(c.project) == "above 4-7@3 harbour"
+}
+
+test "the tab shows the cards of a place, and each press is a step" {
+    let c = harbour()
+    let ask = with(r#"{"place":"bin","clips":[]}"#, STOCK)
+    assert shown(c, ask).starts_with("|text goal:A03=title|more card:f1=5 s|text why:f1=quiet|button pick:f1=|button noCard:f1=|end end:f1=|more card:f2=|button pick:f2=|button noCard:f2=|end end:f2=|")
+    let said = pushed(mut c, "pick:f1", STOCK)
+    assert said.starts_with("ok ") && said.contains("\"select\":[") && shots(c.project) == "above 4-7@3 harbour"
+    assert shown(c, ask).contains("|more card:f1=on the timeline|text why:f1=quiet|button noCard:f1=|")
+    assert pushed(mut c, "noCard:f2", STOCK).starts_with("ok ") && shown(c, ask).contains("|more gone:A03=1|text was:f2=quiet|button backCard:f2=|end goneEnd:A03=|")
+    assert pushed(mut c, "backCard:f2", STOCK).starts_with("ok ") && !shown(c, ask).contains("gone:A03")
+    assert pushed(mut c, "pick:f2", r#""media":[]"#).starts_with("The file \"photo\" is not in the project any more.")
+}
+
+test "an odd setting of the project is no goal" {
+    let c = talk()
+    let _ = try c.run("Odd", [project.Edit.set_data("moments.footage.A", .Some(.Json("[1]"))), project.Edit.set_data("moments.footage.B", .Some(.Json("{\"start\":1,\"cards\":[{\"id\":\"f1\"}]}")))], .Strict)
+    assert goals_of(c.project).is_empty()
+}
