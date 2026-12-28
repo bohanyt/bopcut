@@ -1,0 +1,157 @@
+/// How the parts of a model stand: poses of a character by their names, and single parts.
+namespace model
+
+/// Degrees for the joints of a character that faces the viewer, "Joint:x,y,z" each. The arms and legs hang down at 0.
+/// Below 0, x lifts an arm or a leg to the front and bends an elbow; above 0 it bends a knee and nods the head.
+priv struct Pose { name: str, about: str, joints: str }
+
+priv const POSES: [Pose; 14] = [
+    Pose { name: "stand", about: "arms down, all straight", joints: "" },
+    Pose { name: "wave", about: "one hand up", joints: "ArmR:0,0,-155 ForearmR:-25,0,0" },
+    Pose { name: "point", about: "an arm to the front", joints: "ArmR:-88,0,0" },
+    Pose { name: "hands-up", about: "both hands up", joints: "ArmR:0,0,-168 ArmL:0,0,168" },
+    Pose { name: "cheer", about: "both arms up, looking up", joints: "ArmR:0,0,-148 ArmL:0,0,148 Chest:-8,0,0 Head:-14,0,0" },
+    Pose { name: "shrug", about: "palms out, head to a side", joints: "ArmR:-24,0,-22 ForearmR:-78,0,0 ArmL:-24,0,22 ForearmL:-78,0,0 Head:0,0,10" },
+    Pose { name: "think", about: "a hand at the chin", joints: "ArmR:-42,0,14 ForearmR:-122,0,0 Head:9,0,0" },
+    Pose { name: "reach", about: "both hands to the front", joints: "ArmR:-74,0,8 ArmL:-74,0,-8 Chest:8,0,0" },
+    Pose { name: "carry", about: "elbows bent, as with a box", joints: "ArmR:-28,0,6 ForearmR:-62,0,0 ArmL:-28,0,-6 ForearmL:-62,0,0" },
+    Pose { name: "sit", about: "on a seat; its height is yours", joints: "LegR:-86,0,0 ShinR:82,0,0 LegL:-86,0,0 ShinL:82,0,0" },
+    Pose { name: "kneel", about: "on one knee", joints: "LegR:4,0,0 ShinR:88,0,0 LegL:-88,0,0 ShinL:88,0,0" },
+    Pose { name: "bow", about: "bent forward", joints: "Body:34,0,0 Head:12,0,0" },
+    Pose { name: "step", about: "in the middle of a walk", joints: "LegR:-27,0,0 LegL:27,0,0 ShinL:16,0,0 ArmR:24,0,0 ArmL:-24,0,0" },
+    Pose { name: "sad", about: "head and shoulders down", joints: "Chest:13,0,0 Head:24,0,0" },
+]
+
+priv const JOINTS: [str; 13] = ["Body", "Chest", "Head", "ArmR", "ArmL", "ForearmR", "ForearmL", "HandR", "HandL", "LegR", "LegL", "ShinR", "ShinL"]
+
+priv const AXES: [str; 3] = ["X", "Y", "Z"]
+
+/// The joints most characters have.
+priv fn is_character(f: File) -> bool { ["Head", "ArmR", "ArmL", "LegR", "LegL"].all({ x => f.parts.contains(x) }) }
+
+priv fn pose_names() -> str { std.text.join([x.name.clone() for x in POSES], ", ") }
+
+/// The names a message can say a pose by, besides its own.
+priv fn pose_called(name: str) -> Option<Pose> {
+    let usual = match name.lower() {
+        "none" | "reset" | "neutral" | "rest" => "stand",
+        "waving" | "hello" => "wave",
+        "pointing" => "point",
+        "sitting" => "sit",
+        "arms-up" | "hands up" => "hands-up",
+        "thinking" => "think",
+        "kneeling" => "kneel",
+        _ => name.lower(),
+    }
+    for x in POSES { if x.name == usual { return .Some(x.clone()) } }
+    .None
+}
+
+/// A joint and how it is turned.
+priv struct Joint { part: str, turn: Vec<f64> }
+
+/// The joints of a pose. With `left` the other hand does it.
+priv fn joints_of(joints: str, left: bool) -> Vec<Joint> {
+    let out: Vec<Joint> = []
+    for one in std.text.split_whitespace(joints) {
+        let two = std.text.split(one, ":")
+        if two.len() != 2 { continue }
+        let turn: Vec<f64> = []
+        for x in std.text.split(two[1], ",") { turn.push(std.num.parse_f64(x) catch { std.Malformed { .. } => 0.0 }) }
+        if turn.len() != 3 { continue }
+        let part = two[0].clone()
+        if left {
+            part = other_side(part)
+            turn[1] = 0.0 - turn[1]
+            turn[2] = 0.0 - turn[2]
+        }
+        out.push(Joint { part, turn })
+    }
+    out
+}
+
+priv fn other_side(part: str) -> str {
+    if !JOINTS.any({ x => x == part }) { return part.clone() }
+    if part.ends_with("R") { return "${part[0..part.len() - 1]}L" }
+    if part.ends_with("L") { return "${part[0..part.len() - 1]}R" }
+    part.clone()
+}
+
+/// Turns all joints of a character as the pose has them. One that is not in it goes back to 0 when something turned it.
+priv fn put_pose(mut c: project.Clip, wanted: Pose, left: bool, over: Option<Span>) fails { animation.Stop } {
+    if file_of(c) is .Some(f) {
+        for x in joints_of(wanted.joints, left) {
+            if !f.parts.contains(x.part) && !["ForearmR", "ForearmL", "ShinR", "ShinL", "Chest"].any({ y => y == x.part }) { fail animation.stop("The model of \"${called(c)}\" has no \"${x.part}\", which the pose needs. Send \"parts\" with the names it has, as {\"parts\":{${feature.quoted(if f.parts.is_empty() { "Head" } else { f.parts[0].clone() })}:{\"turn\":20}}}.") }
+        }
+    }
+    let joints = joints_of(wanted.joints, left)
+    for part in JOINTS {
+        let turn: Vec<f64> = [0.0, 0.0, 0.0]
+        for x in joints { if x.part == part { turn = x.turn.clone() } }
+        for i in 0..3 {
+            let key = "part.${part}.rotation${AXES[i]}"
+            let is_set = c.params.get_view(key).is_some() || c.animations.any({ a => a.path == key })
+            if turn[i] == 0.0 && !is_set { continue }
+            let set = setting_for(c, key) ?? continue
+            put(mut c, set, .Number(turn[i]), over)?
+        }
+    }
+}
+
+/// The short names of a part's settings.
+priv const PART_NAMES: [(str, str); 8] = [
+    ("tip", "rotationX"), ("turn", "rotationY"), ("roll", "rotationZ"), ("x", "positionX"), ("y", "positionY"), ("z", "positionZ"), ("size", "scale"), ("show", "visible"),
+]
+
+priv const PARTS_FORM: str = "\"parts\" is what each part does, as {\"parts\":{\"Head\":{\"turn\":25},\"ArmR\":{\"tip\":-90}}}: tip, turn, roll in degrees, x, y, z, size, show."
+
+/// Puts single parts as the message has them under "parts". The others stay.
+priv fn put_parts(ask: std.json.DocNode, mut c: project.Clip, over: Option<Span>) -> u64 fails { animation.Stop } {
+    let all = ask.get("parts") ?? return 0
+    if !all.is_object() { fail animation.stop(PARTS_FORM) }
+    let count: u64 = 0
+    let fields = all.fields()
+    while fields.next(all) is .Some(at) {
+        let part = part_name(c, at.key_str())?
+        let one = at.value
+        if !one.is_object() { fail animation.stop(PARTS_FORM) }
+        let names = one.fields()
+        while names.next(one) is .Some(x) {
+            let name = x.key_str()
+            let long = PART_NAMES.find_index({ pair => pair.0 == name || pair.1 == name }) ?? fail animation.stop("\"${name}\" is nothing a part does. ${PARTS_FORM}")
+            let set = setting_for(c, "part.${part}.${PART_NAMES[long].1}") ?? continue
+            set.name = name.clone()
+            put(mut c, set, value_for(set, one, name)?, over)?
+            count += 1
+        }
+    }
+    if count == 0 { fail animation.stop(PARTS_FORM) }
+    count
+}
+
+/// Poses a model: by the name of a pose, and part by part.
+priv fn pose(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    check_names(ask, "clip pose side parts at seconds ease easing")?
+    let at = spot_of(ask, p, "clip")?
+    need_free(p, at)?
+    let s = p.scene(at.scene) ?? fail animation.stop(animation.NO_SCENE)
+    let old = s.clip(at.clip) ?? fail animation.stop(clips_line(p))
+    need_model(old)?
+    let new = old.to_owned()
+    take_file(ask, mut new)?
+    let over = span_of(ask, new, 0.5)?
+    let side = animation.field_text(ask, "side")? ?? "right"
+    if side != "right" && side != "left" { fail animation.stop("\"side\" is right or left: the character's own hand.") }
+    let named = animation.field_text(ask, "pose")?
+    if named is .Some(name) {
+        let wanted = pose_called(name) ?? fail animation.stop("There is no pose \"${name}\". Send one of: ${pose_names()}, or \"parts\".")
+        put_pose(mut new, wanted, side == "left", over)?
+    }
+    if feature.has(ask, "parts") { let _ = put_parts(ask, mut new, over)? } else if named.is_none() { fail animation.stop("Send \"pose\" with one of: ${pose_names()}. Or single parts: ${PARTS_FORM}") }
+    changed(ask, p, "Pose", at.scene, old, new)?
+}
+
+priv fn need_model(c: project.Clip) fails { animation.Stop } {
+    if c.content is .Image(_) { return }
+    fail animation.stop("\"${called(c)}\" is ${c.content.kind()}, not a 3D model. Send the name of a model: model.read lists what is in a scene.")
+}

@@ -1,0 +1,53 @@
+3D models and characters: pose, move, light and film them.
+== model
+A model stands alone on the timeline, or with others in a 3D scene: a clip whose inside is one space with a camera, lights and a ground. Name the scene with "scene", also by its clip. Places are pixels from the middle of the canvas: "x" right, "y" down, "z" to the viewer. To change over time send "at" (a second of the clip) and "seconds".
+== model.add
+Puts a 3D file of the project on the timeline:
+{"do":"model.add","media":"m1","start":0,"duration":4,"id":"hero"}
+With "scene" it goes into a 3D scene. "on":"ground" stands it on the ground; "x", "z", "turn", "size" as in model.place. "pixel":true for blocky models.
+== model.scene
+Puts clips into one 3D space, so that they stand before and behind each other:
+{"do":"model.scene","clips":["hero","title"],"name":"Stage","id":"stage","ground":"#9098a8"}
+An empty one with a camera, a light and a ground, to add models to:
+{"do":"model.scene","start":6,"duration":5,"id":"yard"}
+"ground":true only takes shadows, false takes it away.
+== model.place
+Where a clip stands and how large it is:
+{"do":"model.place","clip":"hero","x":-300,"z":-200,"turn":30,"size":1.2}
+Over time, here from second 1 for 2 s:
+{"do":"model.place","clip":"hero","x":300,"at":1,"seconds":2}
+"on":"ground" stands it on the ground, "toward" turns it to a clip or the "camera". "tip" and "roll" lean it. In a scene, "facing":true keeps a flat clip toward the camera.
+== model.play
+Plays an animation of the model's own file:
+{"do":"model.play","clip":"hero","animation":"Walk","loop":true,"speed":1.2}
+"from" is the second it begins at. "still":0.4 holds that moment. model.read with the clip lists the animations.
+== model.pose
+Poses a character: stand, wave, point, hands-up, cheer, shrug, think, reach, carry, sit, kneel, bow, step, sad.
+{"do":"model.pose","clip":"hero","pose":"wave","side":"left","at":0.5,"seconds":0.3}
+Single parts, in degrees; the others stay:
+{"do":"model.pose","clip":"hero","parts":{"Head":{"turn":25},"ArmR":{"tip":-90}}}
+"tip" below 0 lifts an arm to the front and bends an elbow.
+== model.camera
+What the camera of a 3D scene sees. It turns around what it looks at:
+{"do":"model.camera","scene":"stage","look":"hero","orbit":25,"up":8,"distance":2}
+A slow move, for the whole scene or with "at" and "seconds":
+{"do":"model.camera","scene":"stage","move":"in"}
+Also out, orbit-left, orbit-right, rise, sink; "by" says how much. "lens" is natural, wide or long. "blur", "glow", "corners" (0 to 100) and "tone":"film" are its look.
+== model.light
+Lights a 3D scene: sunny, soft, three-point, sunset, night, neon.
+{"do":"model.light","scene":"stage","preset":"sunset"}
+One more light, or changes to one there is:
+{"do":"model.light","scene":"stage","light":"spot","color":"#ffcc88","strength":5,"y":-900,"aim":"hero","shadow":true}
+"remove":true takes the "light" away. A model alone has one light: "color", "strength", "x", "y", "z", "around", and "shadow":"ground".
+== model.style
+How a model is drawn, here as a cartoon:
+{"do":"model.style","clip":"hero","shading":"toon","outline":4}
+"texture":"pixel" keeps a blocky skin sharp. A model alone can have a "background": a color, "gradient" or "sky". More: {"do":"model.kinds","of":"style"}
+== model.read
+What stands in the 3D scenes, where, and what moves:
+{"do":"model.read"}
+All about one clip, with the parts and animations of its file:
+{"do":"model.read","clip":"hero"}
+== model.kinds
+The poses, light presets and camera moves there are:
+{"do":"model.kinds"}

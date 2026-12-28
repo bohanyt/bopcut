@@ -1,0 +1,134 @@
+/// Reading a message: which clip in which scene, and from when to when something changes.
+namespace model
+
+/// A clip and the scene it is in. A message may name one in any scene: what stands in a 3D scene is not in the open one.
+priv struct Spot { scene: str, clip: str }
+
+/// From when on something changes, and how. `end` is the start itself for a jump.
+priv struct Span { at: tempo.Time, end: tempo.Time, ease: animation.Ease }
+
+/// The scene a message is about: one named by its id, its name or the clip that shows it, or the open one.
+priv fn scene_id(ask: std.json.DocNode, p: project.Project) -> str fails { animation.Stop } {
+    if feature.has(ask, "scene") {
+        let name = animation.field_text(ask, "scene")? ?? ""
+        if p.scene(name).is_some() { return name }
+        for s in p.scenes { if !name.is_empty() && s.name.lower() == name.lower() { return s.id.clone() } }
+        for s in p.scenes {
+            let id = named_in(s, name) ?? continue
+            if s.clip(id) is .Some(c) { if c.content is .Compound { scene, .. } { return scene.clone() } }
+        }
+        fail animation.stop("There is no scene \"${name}\". ${scenes_line(p)}")
+    }
+    let open = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    open.id.clone()
+}
+
+/// The 3D scenes there are, for a refusal.
+priv fn scenes_line(p: project.Project) -> str {
+    let names: Vec<str> = []
+    for s in p.scenes { if s.is_3d() && names.len() < 12 { names.push(if s.name.is_empty() { s.id.clone() } else { s.name.clone() }) } }
+    if names.is_empty() { "There is no 3D scene yet: model.scene makes one." } else { "The 3D scenes are: ${std.text.join(names, ", ")}." }
+}
+
+/// A clip of the scene by its id, the name an agent gave it, or its name on the timeline.
+priv fn named_in(s: project.Scene, name: str) -> Option<str> {
+    if name.is_empty() { return .None }
+    if s.clip(name).is_some() { return .Some(name.clone()) }
+    for at in s.clips_where({ c => (c.agent_id.clone() ?? "") == name }) { if s.clip_at(at) is .Some(c) { return .Some(c.id.clone()) } }
+    for at in s.clips_where({ c => c.name.lower() == name.lower() }) { if s.clip_at(at) is .Some(c) { return .Some(c.id.clone()) } }
+    .None
+}
+
+/// Where the clip `name` is: in the scene of the message, or else in any other.
+priv fn find_spot(ask: std.json.DocNode, p: project.Project, name: str) -> Option<Spot> fails { animation.Stop } {
+    let first = scene_id(ask, p)?
+    if p.scene(first) is .Some(s) { if named_in(s, name) is .Some(id) { return .Some(Spot { scene: first, clip: id }) } }
+    if feature.has(ask, "scene") { return .None }
+    for s in p.scenes { if named_in(s, name) is .Some(id) { return .Some(Spot { scene: s.id.clone(), clip: id }) } }
+    .None
+}
+
+/// The clip a message names under `key`. It may not be locked when the message changes it.
+priv fn spot_of(ask: std.json.DocNode, p: project.Project, key: str) -> Spot fails { animation.Stop } {
+    let name = animation.field_text(ask, key)? ?? ""
+    if name.is_empty() { fail animation.stop("Send \"${key}\" with a clip. ${clips_line(p)}") }
+    find_spot(ask, p, name)? ?? fail animation.stop("There is no clip \"${name}\". ${clips_line(p)}")
+}
+
+priv fn need_free(p: project.Project, at: Spot) fails { animation.Stop } {
+    if p.scene(at.scene) is .Some(s) { animation.need_unlocked(s, [at.clip.clone()])? }
+}
+
+/// The clips that stand in a space, or could, for a refusal.
+priv fn clips_line(p: project.Project) -> str {
+    let names: Vec<str> = []
+    for s in p.scenes {
+        for at in s.clips_where({ c => is_model(c) || (s.is_3d() && !(c.content is .Sound(_))) }) { if s.clip_at(at) is .Some(c) { if names.len() < 12 && !names.contains(called(c)) { names.push(called(c)) } } }
+    }
+    if names.is_empty() { "There is no 3D clip yet: model.add puts one in." } else { "Send one of: ${std.text.join(names, ", ")}." }
+}
+
+/// What a clip is called in a message: the name an agent gave it, or its id.
+priv fn called(c: project.Clip) -> str {
+    if c.agent_id is .Some(name) { if !name.is_empty() { return name.clone() } }
+    c.id.clone()
+}
+
+/// Whether the clip shows a 3D model. The project has the file only as an image: the settings of a model say what it is.
+priv fn is_model(c: project.Clip) -> bool {
+    if !(c.content is .Image(_)) { return false }
+    if c.params.entries_view().any({ e => is_models_own(e.key) }) || c.animations.any({ a => is_models_own(a.path) }) { return true }
+    let found = false
+    picture.each_setting(.Model, "") { x => if c.params.get_view(x.key).is_some() { found = true } }
+    found
+}
+
+priv fn is_models_own(key: str) -> bool { key.starts_with("part.") || key.starts_with("hold.") || key.starts_with("model.") || key.starts_with("model") || key.starts_with("rotation") }
+
+priv fn is_graphic(c: project.Clip, kind: str) -> bool { if c.content is .Graphic(own) { own == kind } else { false } }
+
+priv const CAMERA: str = "camera3d"
+priv const LIGHT: str = "light3d"
+priv const GROUND: str = "ground3d"
+
+/// When the message changes something: `"at"` seconds from the start of the clip, over `"seconds"` (0.5, and 0 for a
+/// jump), with `"ease"`. None without `"at"` and `"seconds"`: the change counts for the whole clip.
+priv fn span_of(ask: std.json.DocNode, c: project.Clip, usual: f64) -> Option<Span> fails { animation.Stop } {
+    let from = animation.number_in(ask, "at", 0.0, 1000000.0)?
+    let long = animation.number_in(ask, "seconds", 0.0, 1000000.0)?
+    let ease = animation.ease_of(ask)?
+    if from.is_none() && long.is_none() {
+        if ease.is_some() { fail animation.stop("\"ease\" is for a change over time. Send \"at\" and \"seconds\" too, as {\"at\":1,\"seconds\":0.5}.") }
+        return .None
+    }
+    let at = animation.time_in(c, from ?? 0.0)?
+    let end = at.add(tempo.Time.seconds(long ?? usual)).min(c.duration).max(at)
+    .Some(Span { at, end, ease: ease ?? (animation.ease_named("ease-in-out") ?? .Line) })
+}
+
+/// Refuses a name on the line that means nothing in this message.
+priv fn check_names(ask: std.json.DocNode, known: str) fails { animation.Stop } {
+    let all: Vec<str> = std.text.split(known, " ")
+    for x in ["kind", "length", "width", "height", "now", "library", "file"] { all.push(x.clone()) }
+    let odd = animation.others_in(ask, all)
+    if odd.is_empty() { return }
+    fail animation.stop("\"${odd[0]}\" means nothing here. Send one of: ${known.replace(" ", ", ")}.")
+}
+
+/// The number of the clip's setting at `time` of the clip.
+priv fn now_of(c: project.Clip, key: str, time: tempo.Time) -> f64 {
+    let set = setting_for(c, key) ?? return 0.0
+    let rest = c.params.number(key) ?? (set.rest.number() ?? 0.0)
+    if picture.value_at(c.animations, set.path, time.ticks.to_f64(), .Number(rest), set.limits) is .Number(x) { x } else { rest }
+}
+
+/// A name no clip of the project has: `prefix` and a number.
+priv fn free_name(p: project.Project, prefix: str) -> str {
+    let n: u64 = 1
+    loop {
+        let name = "${prefix}${n}"
+        let taken = p.scenes.any({ s => s.clips_where({ c => c.id == name || (c.agent_id.clone() ?? "") == name }).len() > 0 })
+        if !taken { return name }
+        n += 1
+    }
+}
