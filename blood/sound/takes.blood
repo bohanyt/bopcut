@@ -181,7 +181,7 @@ priv fn choose_take(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
 }
 
 /// `sound.takes`: every voice that was recorded here, a line each.
-priv fn takes(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+priv fn list_takes(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
     let only = field_text(ask, "clip")? ?? ""
     let rows: Vec<str> = []

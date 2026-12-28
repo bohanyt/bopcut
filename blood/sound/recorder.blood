@@ -64,6 +64,7 @@ priv fn recorder_sheet(mut sheet: Sheet, now: std.json.DocNode) {
             sheet.button("record:keep", "Keep", "", true)
             sheet.button("record:next", "Keep, and record the next", "", true)
             sheet.button("record:again", "Record it again", "", true)
+            sheet.button("record:discard", "Throw away", "", true)
         }
         "recovery" => {
             sheet.hint("record:told", told_line(told))
