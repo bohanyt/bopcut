@@ -1,0 +1,48 @@
+/// Clips that play their file backwards. Their time counts from the other end of the file: trims, speed ramps and
+/// [[media_time]] are as if there was a second file that goes backwards. Only who opens the file needs [[file_time]].
+namespace timeline
+
+/// The setting of such a clip: how long its file is, in ticks. A clip without it goes forwards.
+pub const BACK: str = "place.back"
+
+/// How long the file is that `c` plays backwards.
+pub fn back_of(c: project.Clip) -> Option<tempo.Time> { .Some(tempo.Time.nearest(c.params.number(BACK)?)) }
+
+pub fn is_backwards(c: project.Clip) -> bool { back_of(c).is_some() }
+
+/// The moment of its file that `c` shows at `time` on the timeline.
+pub fn file_time(c: project.Clip, time: tempo.Time) -> tempo.Time {
+    let shown = media_time(c, time)
+    if back_of(c) is .Some(all) { all.sub(shown) } else { shown }
+}
+
+/// The other way round: when `c` shows the moment `file` of its file. It can be before the clip starts or after it ends.
+pub fn shown_time(c: project.Clip, file: tempo.Time) -> tempo.Time {
+    let shown = if back_of(c) is .Some(all) { all.sub(file) } else { file }
+    c.start.add(Speed.of(c.retime).time_between(c.trim_start, shown))
+}
+
+/// Lets a clip play its own file from the other end, or forwards again when it went backwards. It shows the same
+/// part, and the sound taken out of it goes along.
+pub fn turn_around(s: project.Scene, how: How, mut ids: Ids, clip: str) -> Vec<project.Edit> fails { Refusal } {
+    let c = s.clip(clip) ?? fail .NoClip { id: clip.clone() }
+    if !(c.content is .Video(_) | .Sound(_)) { fail .NoSpeed }
+    let media = c.media() ?? fail .NoSpeed
+    let length = c.source_duration ?? fail .NoLength
+    let back: Option<tempo.Time> = if is_backwards(c) { .None } else { .Some(length) }
+    play_remade(s, how, mut ids, clip, Remade { media: media.to_owned(), backwards: true, zero: .Some(length), length: .Some(length), back })?
+}
+
+priv fn set_back(mut c: project.Clip, back: Option<tempo.Time>) {
+    if back is .Some(all) {
+        c.params.set(BACK, .Number(all.ticks.to_f64()))
+        return
+    }
+    if c.params.get_view(BACK).is_none() { return }
+    let left = project.Params.new()
+    for p in c.params.entries_view() { if p.key != BACK { left.set(p.key, p.value.clone()) } }
+    c.params = move left
+}
+
+/// Whether both play the same file in the same direction.
+priv fn same_file(a: project.Clip, b: project.Clip) -> bool { a.media() == b.media() && back_of(a) == back_of(b) }

@@ -74,6 +74,8 @@ pub enum Refusal {
     /// The clip after a gap goes with another clip.
     HeldByAnother
     NoSpeed
+    /// Nothing says how long the file of the clip is, so its other end isn't known.
+    NoLength
     /// The speed ramp has no point there.
     NoPoint
     /// There is nothing touching the clip on the side it needs.
@@ -131,6 +133,7 @@ pub fn Refusal.message(r: Refusal) -> str {
         .SpeedMeetsLocked => "This speed would change or run into a locked clip. Unlock it or make room on the track.",
         .HeldByAnother => "The gap stays: the clip after it goes with another clip.",
         .NoSpeed => "Only a video or a sound has a speed.",
+        .NoLength => "How long the file of this clip is isn't known, so it can't be played backwards.",
         .NoPoint => "The speed ramp has no point there.",
         .NoNeighbour(id) => "No clip touches \"$id\" there.",
         .NoRecording(id) => "The clip \"$id\" has nothing else to show.",

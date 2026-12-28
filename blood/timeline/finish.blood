@@ -57,7 +57,7 @@ priv fn sounds_for(s: project.Scene, w: Work, i: u64, j: u64) -> bool {
 /// The same moment of the same media at the same time, at the same speed.
 priv fn plays_along(sound: project.Clip, video: project.Clip) -> bool {
     if sound.start >= video.end() || video.start >= sound.end() { return false }
-    if video.media() != sound.media() || !same_speed(video.retime, sound.retime) { return false }
+    if !same_file(video, sound) || !same_speed(video.retime, sound.retime) { return false }
     let apart = media_time(video, sound.start).sub(sound.trim_start).ticks
     apart.abs() <= 120
 }
