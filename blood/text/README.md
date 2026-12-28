@@ -41,7 +41,7 @@ Every message may name a `scene`. `"over":true` changes what a person set, `"per
 
 **Words** are `[{"text","start","end","highlight"}]` or `[["Hello",0.5,0.8]]`, in seconds of the file, so they stay right for a clip that is trimmed, cut or played faster. With `timeline` they are seconds of the timeline. They may come after the first line of the message instead. This package reads no files: who has the words sends them.
 
-**Captions** end after `count` words, at the end of a sentence and at a pause of half a second. They belong to their recording and follow it.
+**Captions** end after `count` words, at the end of a sentence and at a pause of half a second. One that nothing follows stays at least 0.8 s. They belong to their recording and follow it.
 
 **Saved styles** are in the project, on a text (`text.saved.NAME`), and go when that text goes. The project has no place of its own for the data of a package.
 

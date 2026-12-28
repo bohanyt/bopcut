@@ -30,7 +30,8 @@ test "each design fits a wide and a tall frame, and each of its fields changes s
         for is_wide in [true, false] {
             let now = if is_wide { wide() } else { tall() }
             assert send(mut now, "template", "{\"template\":\"${d.id}\",\"start\":0,\"id\":\"x\"}").starts_with("ok {\"clip\":\"x\",\"warnings\":[")
-            for field in [d.first.field, d.second.field] {
+            let texts: Vec<str> = ["${d.first.field}", "${d.second.field}"]
+            for field in texts {
                 assert send(mut now, "fill", "{\"clip\":\"x\",\"fields\":{\"${field}\":\"Else\"}}") == r#"ok {"clip":"x"}"#
                 assert send(mut now, "fields", r#"{"clip":"x"}"#).contains("\"${field}\":\"Else\"")
             }
