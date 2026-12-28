@@ -75,3 +75,22 @@ seen blood/picture/samples/pictures_tests.blood apps/web/src/masks/__tests__/sna
 # (0.1, 0.2) and a text 15 units high. The old editor's pictures of these cases were made with
 # exactly these numbers, so they stay.
 seen blood/check/gpu/cases.mjs apps/web/src/masks/__tests__/snap.test.ts
+
+# Names of settings, shapes and effects in the panels of animation and looks: single words that every editor
+# has for them, and the words users of other programs look for.
+text Size
+text Color
+text Width
+text Height
+text Saturation
+text None
+text Blur
+text Mirror
+text Rectangle
+text Circle
+text Heart
+text Diamond
+text Star
+text Ripple
+text Mask
+text Blend

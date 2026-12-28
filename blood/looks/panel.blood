@@ -1,0 +1,416 @@
+/// The panels of how things look. In the bin: looks, effects and transitions to put on clips. In the settings: the
+/// effects, masks, colors and blend mode of the selected clips, and the transition at a selected cut. `press.blood`
+/// does what a press or a typed value asks for.
+///
+/// A setting of an effect has the key "effects.ID.SETTING", one of a mask "masks.ID.SETTING", and those of an effect
+/// layer "SETTING". For several clips the kind stands in place of the id. A setting of an effect that is not there yet
+/// is "new:KIND:SETTING".
+namespace looks
+
+/// The effects with a place of their own, so that they are not in the list of the clip's effects.
+priv fn is_special(kind: str) -> bool { kind == "color-adjust" || kind == "curves" || kind == "lut" || kind == "green-screen" || kind == "outline" }
+
+priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+    let sheet = animation.sheet_of(ask)?
+    if (animation.field_text(ask, "place")? ?? "bin") == "bin" {
+        let tab = animation.field_text(ask, "tab")? ?? ""
+        let label = sheet.say("Search", "Cari")
+        sheet.put("search", "find", label, feature.Values.new())
+        if tab != "transitions" { effect_tiles(mut sheet, ask) }
+        if tab != "effects" { cut_tiles(mut sheet, tab.is_empty()) }
+        return sheet.reply()
+    }
+    let ids = animation.picked(ask, s)?
+    let at = animation.playhead(ask)?
+    let clips = clips_in(s, ids)
+    let cuts = cuts_in(s, ids)
+    if !clips.is_empty() {
+        clip_parts(mut sheet, ask, p, s, clips, cuts, at)
+    } else {
+        let layers = layers_in(s, ids)
+        if !layers.is_empty() { layer_parts(mut sheet, p, s, layers, at) } else if !cuts.is_empty() { cut_parts(mut sheet, s, cuts, false) }
+    }
+    sheet.reply()
+}
+
+/// The selected clips that have a look of their own: those in the picture, without the parts of transitions.
+priv fn clips_in(s: project.Scene, ids: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in ids { if s.clip(id) is .Some(c) { if animation.is_shown(c) && c.links.transition_of.is_none() { out.push(id.clone()) } } }
+    out
+}
+
+/// The selected effect layers, when they are all of one kind.
+priv fn layers_in(s: project.Scene, ids: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let first = ""
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let .Effect(kind) = c.content else { continue }
+        if first.is_empty() { first = kind.clone() }
+        if kind != first { return [] }
+        out.push(id.clone())
+    }
+    out
+}
+
+/// The clips after the selected cuts: that of a selected transition, that before a lone clip, and those between clips
+/// that are selected together.
+priv fn cuts_in(s: project.Scene, ids: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let at = id.clone()
+        if c.links.transition_of is .Some(of) { at = of.clone() } else {
+            if !animation.is_shown(c) { continue }
+            let before = clip_before(s, c) ?? continue
+            if ids.len() > 1 && !ids.contains(before) { continue }
+        }
+        if s.clip(at).is_some() && !out.contains(at) { out.push(at) }
+    }
+    out
+}
+
+priv fn tile(mut sheet: animation.Sheet, key: str, name: (str, str), hint: str) {
+    let v = feature.Values.new()
+    v.flag("drag", true)
+    if !hint.is_empty() { v.text("hint", hint) }
+    let label = sheet.say(name.0, name.1)
+    sheet.put("tile", key, label, v)
+}
+
+priv fn effect_tiles(mut sheet: animation.Sheet, ask: std.json.DocNode) {
+    sheet.title("looks", "Filters", "Filter")
+    for x in LOOKS { if x.name != "none" {
+        let hint = told(sheet, LOOK_NAMES, x.name, x.does)
+        tile(mut sheet, "look:${x.name}", called(LOOK_NAMES, x.name), hint)
+    } }
+    for x in cubes(ask) { tile(mut sheet, "lut:${x.key}", (x.en.clone(), x.id.clone()), "LUT") }
+    sheet.title("effects", "Effects", "Efek")
+    for x in KINDS {
+        // These work on a clip alone, and need its settings to be of use.
+        if is_special(x.name) && x.name != "color-adjust" { continue }
+        let hint = told(sheet, EFFECT_NAMES, x.name, x.does)
+        tile(mut sheet, "effect:${x.name}", called(EFFECT_NAMES, x.name), hint)
+    }
+}
+
+/// `titled`: they stand below the effects.
+priv fn cut_tiles(mut sheet: animation.Sheet, titled: bool) {
+    if titled { sheet.title("cuts", "Transitions", "Transisi") }
+    for x in MOVERS {
+        let hint = told(sheet, MOVER_NAMES, x.name, x.does)
+        tile(mut sheet, "cut:${x.name}", called(MOVER_NAMES, x.name), hint)
+    }
+}
+
+/// The .cube files of the project, as "files" of the message has them.
+priv fn cubes(ask: std.json.DocNode) -> Vec<animation.Item> {
+    let out: Vec<animation.Item> = []
+    let list = ask.get("files") ?? return out
+    if !list.is_array() { return out }
+    for i in 0..list.len() {
+        let file = list.at(i) ?? continue
+        if !file.is_object() { continue }
+        let id: Option<str> = feature.text(file, "id") catch { _wrong => .None }
+        let name: Option<str> = feature.text(file, "name") catch { _wrong => .None }
+        let known = id ?? continue
+        let said = name ?? known.clone()
+        if !said.lower().ends_with(".cube") { continue }
+        let short = said[0..said.len() - 5].clone()
+        out.push(animation.item(known, short, short))
+    }
+    out
+}
+
+/// An effect or a mask that all the clips have: its name in a key, and its kind.
+priv struct Own { name: str, kind: str }
+
+priv fn is_from_look(e: project.Effect) -> bool { e.id.contains(":look-") }
+
+/// The look a clip wears, "none", or empty when somebody changed what the look set.
+priv fn look_now(c: project.Clip) -> str {
+    let worn = [e.clone() for e in c.effects if is_from_look(e)]
+    if worn.is_empty() { return "none" }
+    for look in LOOKS {
+        let kinds: Vec<str> = []
+        let fits = true
+        for x in PARTS {
+            if x.look != look.name { continue }
+            if !kinds.contains(x.kind) { kinds.push(x.kind.clone()) }
+            let i = worn.find_index({ e => e.kind == x.kind })
+            if i is .Some(k) { if worn[k].params.number(x.key) != Option.Some(x.value) || !worn[k].enabled { fits = false } } else { fits = false }
+        }
+        if fits && kinds.len() == worn.len() { return look.name.clone() }
+    }
+    ""
+}
+
+/// The effects in the list of the clips. Those of a look are not, as long as it is one.
+priv fn listed(s: project.Scene, ids: Vec<str>) -> Vec<Own> {
+    let out: Vec<Own> = []
+    let c = s.clip(ids[0]) ?? return out
+    let hides_look = !look_now(c).is_empty()
+    for e in c.effects {
+        if is_from_look(e) { if hides_look { continue } } else if is_special(e.kind) { continue }
+        if ids.len() == 1 { out.push(Own { name: e.id.clone(), kind: e.kind.clone() }) } else if all_have_one(s, ids, e.kind) { out.push(Own { name: e.kind.clone(), kind: e.kind.clone() }) }
+    }
+    out
+}
+
+priv fn all_have_one(s: project.Scene, ids: Vec<str>, kind: str) -> bool {
+    for id in ids { if s.clip(id) is .Some(c) { if c.effects.count({ e => e.kind == kind }) != 1 { return false } } }
+    true
+}
+
+/// The name of an effect with a place of its own: empty when none of the clips has it, None when only some do.
+priv fn special(s: project.Scene, ids: Vec<str>, kind: str) -> Option<str> {
+    let with: u64 = 0
+    let name = ""
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        if c.effects.find_index({ e => e.kind == kind && !is_from_look(e) }) is .Some(i) {
+            with += 1
+            name = c.effects[i].id.clone()
+        }
+    }
+    if with == 0 { return .Some("") }
+    if ids.len() == 1 { return .Some(name) }
+    if with == ids.len() && all_have_one(s, ids, kind) { .Some(kind.clone()) } else { .None }
+}
+
+priv fn effect_named(c: project.Clip, name: str) -> Option<u64> { c.effects.find_index({ e => e.id == name || e.kind == name }) }
+priv fn mask_named(c: project.Clip, name: str) -> Option<u64> { c.masks.find_index({ m => m.id == name || m.kind == name }) }
+
+/// The kind of an effect or a mask of the clip, of a layer that of the layer.
+priv fn kind_under(c: project.Clip, list: str, name: str) -> Option<str> {
+    if c.content is .Effect(kind) { return .Some(kind.clone()) }
+    if list == "masks" { return .Some(c.masks[mask_named(c, name)?].kind.clone()) }
+    .Some(c.effects[effect_named(c, name)?].kind.clone())
+}
+
+/// What a setting of an effect, a mask or a layer is set to.
+priv fn value_under(c: project.Clip, list: str, name: str, x: Known) -> project.Value {
+    let set: Option<project.Value> = .None
+    if list == "layer" {
+        if c.params.get_view(x.key) is .Some(own) { set = .Some(own.to_owned()) }
+    } else if list == "masks" {
+        if mask_named(c, name) is .Some(i) { if c.masks[i].params.get_view(x.key) is .Some(own) { set = .Some(own.to_owned()) } }
+    } else if effect_named(c, name) is .Some(i) {
+        if c.effects[i].params.get_view(x.key) is .Some(own) { set = .Some(own.to_owned()) }
+    }
+    set ?? x.rest.clone()
+}
+
+/// A part for each setting of an effect, a mask or a layer. `list` is "effects", "masks" or "layer".
+priv fn setting_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, list: str, own: Own, at: tempo.Time) {
+    let owner: picture.Owner = if list == "masks" { .Mask } else { .Effect }
+    for x in settings_for(owner, own.kind) {
+        if x.key == "mediaId" || x.key == "canvasLocked" || x.key == "closed" || x.key == "path" || own.kind == "curves" { continue }
+        let (en, id) = animation.label_for(x.key)
+        let key = "${list}.${own.name}.${x.key}"
+        let is_color = if x.rest is .Text(text) { picture.Color.read(text).is_some() } else { false }
+        if x.rest is .Number(_) || is_color {
+            // What the clips of one kind have as a setting of their own, keyframes know by its bare name.
+            let name = if list == "layer" { x.key.clone() } else { key.clone() }
+            sheet.setting(p, s, ids, name, en, id, animation.slider_of(x.key, x.limits, list == "masks"), at)
+            continue
+        }
+        let now = animation.same_of(s, ids) { c => value_said(value_under(c, list, own.name, x)) }
+        if x.rest is .Flag(_) {
+            sheet.toggle(key, en, id, now == "true")
+            continue
+        }
+        if x.rest is .Json(_) { continue }
+        let ways = choices_of(x.key)
+        if ways.is_empty() { sheet.field(key, en, id, if now == "none" { "" } else { now }) } else { sheet.choice(key, en, id, now, [item_of(WAY_NAMES, w) for w in ways]) }
+    }
+}
+
+priv fn layer_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    let c = s.clip(ids[0]) ?? return
+    let .Effect(kind) = c.content else { return }
+    let (en, id) = called(EFFECT_NAMES, kind)
+    sheet.title("layer", en, id)
+    setting_parts(mut sheet, p, s, ids, "layer", Own { name: kind.clone(), kind: kind.clone() }, at)
+}
+
+priv fn clip_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>, cuts: Vec<str>, at: tempo.Time) {
+    sheet.choice("look", "Filter", "Filter", animation.same_of(s, ids) { c => look_now(c) }, [item_of(LOOK_NAMES, x.key) for x in LOOK_NAMES])
+    sheet.choice("effect", "Add an effect", "Tambah efek", "", [item_of(EFFECT_NAMES, x.name) for x in KINDS if !is_special(x.name)])
+    let most: u64 = 0
+    for id in ids { if s.clip(id) is .Some(c) { most = std.num.max(most, c.masks.len()) } }
+    if most < 2 {
+        let now = animation.same_of(s, ids) { c => if c.masks.is_empty() { "none" } else { c.masks[0].kind.clone() } }
+        let shapes = shape_items()
+        if now == "freeform" { shapes.push(item_of(SHAPE_NAMES, "freeform")) }
+        shapes.insert(0, animation.item("none", "None", "Tidak ada")) catch { NotFound => {} }
+        sheet.choice("mask", "Mask", "Masker", now, shapes)
+    }
+    sheet.choice("blend", "Blend", "Campuran", animation.same_of(s, ids) { c => c.params.text("blendMode") ?? "normal" }, [blend_item(x) for x in BLENDS])
+    if !cuts.is_empty() { cut_parts(mut sheet, s, cuts, true) }
+
+    for own in listed(s, ids) {
+        let (en, id) = called(EFFECT_NAMES, own.kind)
+        sheet.fold("effects.${own.name}", en, id, false)
+        sheet.toggle("on:${own.name}", "Effect is on", "Efek menyala", animation.same_of(s, ids) { c => if effect_named(c, own.name) is .Some(i) { if c.effects[i].enabled { "on" } else { "off" } } else { "off" } } == "on")
+        setting_parts(mut sheet, p, s, ids, "effects", own, at)
+        if ids.len() == 1 {
+            sheet.button("up:${own.name}", "Works earlier", "Lebih dulu", neighbour(s, ids, own.name, true).is_some())
+            sheet.button("down:${own.name}", "Works later", "Lebih belakangan", neighbour(s, ids, own.name, false).is_some())
+        }
+        sheet.button("drop:${own.name}", "Remove", "Hapus", true)
+    }
+    adjust_parts(mut sheet, p, s, ids, at)
+    mask_parts(mut sheet, p, s, ids, at)
+    for kind in ["green-screen", "outline"] {
+        if kind == "green-screen" && !ids.any({ id => can_key(s, id) }) { continue }
+        let name = special(s, ids, kind) ?? continue
+        let (en, id) = called(EFFECT_NAMES, kind)
+        sheet.fold("is:${kind}", en, id, false)
+        sheet.toggle("has:${kind}", en, id, !name.is_empty())
+        if !name.is_empty() { setting_parts(mut sheet, p, s, ids, "effects", Own { name, kind: kind.clone() }, at) }
+    }
+    lut_parts(mut sheet, ask, p, s, ids, at)
+    curve_parts(mut sheet, s, ids)
+    sheet.fold_ends()
+}
+
+/// The listed effect before or after this one in the order they work in.
+priv fn neighbour(s: project.Scene, ids: Vec<str>, name: str, is_before: bool) -> Option<str> {
+    let all = listed(s, ids)
+    let i = all.find_index({ x => x.name == name })?
+    if is_before { if i == 0 { .None } else { .Some(all[i - 1].name.clone()) } } else if i + 1 < all.len() { .Some(all[i + 1].name.clone()) } else { .None }
+}
+
+/// Whether a background can be taken out of the clip.
+priv fn can_key(s: project.Scene, id: str) -> bool {
+    let .Some(c) = s.clip(id) else { return false }
+    match c.content {
+        .Video(_) => true,
+        .Image(_) => true,
+        _ => false,
+    }
+}
+
+priv fn blend_item(mode: str) -> animation.Item {
+    if mode == "plus-lighter" { return animation.item(mode, "Add", "Add") }
+    let (en, _) = animation.label_for(mode.replace("-", " "))
+    animation.item(mode, en, en)
+}
+
+/// The shapes a mask can start as. One of points is drawn, not chosen.
+priv fn shape_items() -> Vec<animation.Item> { [item_of(SHAPE_NAMES, x.name) for x in SHAPES if x.name != "freeform"] }
+
+/// The sliders are always there: the first one that is moved puts the effect on.
+priv fn adjust_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    let name = special(s, ids, "color-adjust") ?? return
+    let (en, id) = called(EFFECT_NAMES, "color-adjust")
+    sheet.fold("is:color-adjust", en, id, false)
+    if name.is_empty() {
+        for x in settings_for(.Effect, "color-adjust") {
+            let (own, theirs) = animation.label_for(x.key)
+            sheet.number("new:color-adjust:${x.key}", own, theirs, x.rest.number(), animation.slider_of(x.key, x.limits, false))
+        }
+        return
+    }
+    setting_parts(mut sheet, p, s, ids, "effects", Own { name: name.clone(), kind: "color-adjust" }, at)
+    sheet.button("drop:${name}", "Reset", "Reset", true)
+}
+
+/// The masks that all the clips have.
+priv fn masks_of(s: project.Scene, ids: Vec<str>) -> Vec<Own> {
+    let out: Vec<Own> = []
+    let c = s.clip(ids[0]) ?? return out
+    for m in c.masks {
+        if ids.len() == 1 {
+            out.push(Own { name: m.id.clone(), kind: m.kind.clone() })
+            continue
+        }
+        let same = !ids.any({ id => if s.clip(id) is .Some(x) { x.masks.count({ y => y.kind == m.kind }) != 1 } else { true } })
+        if same { out.push(Own { name: m.kind.clone(), kind: m.kind.clone() }) }
+    }
+    out
+}
+
+priv fn mask_parts(mut sheet: animation.Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    let all = masks_of(s, ids)
+    for own in all {
+        let (en, id) = called(SHAPE_NAMES, own.kind)
+        sheet.fold("masks.${own.name}", "Mask: ${en}", "Masker: ${id}", all.len() == 1)
+        if all.len() > 1 {
+            let now = animation.same_of(s, ids) { c => if mask_named(c, own.name) is .Some(i) { c.masks[i].mode.clone() ?? "none" } else { "" } }
+            sheet.choice("how:${own.name}", "With the masks before", "Dengan masker sebelumnya", now, [item_of(HOW_NAMES, x.key) for x in HOW_NAMES])
+        }
+        setting_parts(mut sheet, p, s, ids, "masks", own, at)
+        if own.name == all[all.len() - 1].name { sheet.choice("maskMore", "One more mask", "Tambah masker", "", shape_items()) }
+        sheet.button("unmask:${own.name}", "Remove", "Hapus", true)
+    }
+}
+
+priv fn lut_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    let name = special(s, ids, "lut") ?? return
+    let files = cubes(ask)
+    let now = if name.is_empty() { "none" } else { animation.same_of(s, ids) { c => if effect_named(c, name) is .Some(i) { c.effects[i].params.text("mediaId") ?? "" } else { "" } } }
+    sheet.fold("is:lut", "LUT", "LUT", false)
+    if files.is_empty() { sheet.hint("lutHint", "Bring a .cube file into Media to use it here", "Masukkan file .cube ke Media untuk memakainya di sini") }
+    if files.is_empty() && name.is_empty() { return }
+    if now != "none" && !now.is_empty() && !files.any({ x => x.key == now }) { files.push(animation.item(now, now, now)) }
+    files.insert(0, animation.item("none", "None", "Tidak ada")) catch { NotFound => {} }
+    sheet.choice("lut", "Colors from", "Warna dari", now, files)
+    if !name.is_empty() { setting_parts(mut sheet, p, s, ids, "effects", Own { name, kind: "lut" }, at) }
+}
+
+/// The points of the four curves, as the project has them.
+priv fn curve_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>) {
+    let name = special(s, ids, "curves") ?? return
+    let (en, id) = called(EFFECT_NAMES, "curves")
+    sheet.fold("is:curves", en, id, false)
+    let first = if name.is_empty() { "new:curves:" } else { "effects.${name}." }
+    for x in settings_for(.Effect, "curves") {
+        let now = if name.is_empty() { value_said(x.rest) } else { animation.same_of(s, ids) { c => value_said(value_under(c, "effects", name, x)) } }
+        if x.key == "master" { sheet.choice("tone", "Light and dark", "Terang dan gelap", now, [item_of(TONES, t.key) for t in TONES]) }
+        let (own, theirs) = animation.label_for(x.key)
+        sheet.field("${first}${x.key}", own, theirs, now)
+    }
+}
+
+/// The curves a transition is offered with: it can't jump or bounce.
+priv const CUT_EASES: [Named; 4] = [
+    Named { key: "linear", en: "Even", id: "Rata", does: "" },
+    Named { key: "ease-in-out", en: "Soft at both ends", id: "Halus di kedua ujung", does: "" },
+    Named { key: "ease-in", en: "Slow start", id: "Mulai pelan", does: "" },
+    Named { key: "ease-out", en: "Slow end", id: "Berhenti pelan", does: "" },
+]
+
+/// The transition at the cuts into these clips. `folds`: its smaller settings stand behind a line.
+priv fn cut_parts(mut sheet: animation.Sheet, s: project.Scene, cuts: Vec<str>, folds: bool) {
+    let kind = animation.same_of(s, cuts) { c => if wish_now(s, c.id) is .Some(now) { now.kind.clone() } else { "none" } }
+    let kinds = [item_of(MOVER_NAMES, x.name) for x in MOVERS]
+    kinds.insert(0, animation.item("none", "None", "Tidak ada")) catch { NotFound => {} }
+    sheet.choice("cut", "Transition at the cut", "Transisi di potongan", kind, kinds)
+    if kind == "none" { return }
+    sheet.number("cutTime", "Transition takes", "Lama transisi", animation.same_number(s, cuts) { c => if wish_now(s, c.id) is .Some(now) { now.seconds } else { 0.0 } }, animation.Slider { least: 0.1, most: 3.0, step: 0.1, unit: "s" })
+    if kind.is_empty() { return }
+    sheet.button("cutAll", "To all cuts", "Ke semua potongan", true)
+    if folds { sheet.fold("cutMore", "Transition settings", "Setelan transisi", false) }
+    for x in cut_settings(kind) {
+        let now = animation.same_of(s, cuts) { c => if wish_now(s, c.id) is .Some(wish) { if wish.settings.get_view(x.key) is .Some(set) { value_said(set.to_owned()) } else { value_said(x.rest) } } else { "" } }
+        let (en, id) = animation.label_for(x.key)
+        let key = "cut.${x.key}"
+        if x.key == "direction" { sheet.choice(key, en, id, now, [item_of(WAY_NAMES, w) for w in ways_of(kind)]) } else if x.key == "color" { sheet.color(key, en, id, now, false) } else {
+            let n: Option<f64> = if now.is_empty() { .None } else { .Some(std.num.parse_f64(now) catch { std.Malformed { .. } => 0.0 }) }
+            sheet.number(key, en, id, n, animation.slider_of(x.key, x.limits, false))
+        }
+    }
+    let ease = animation.same_of(s, cuts) { c => ease_said(s, c.id) }
+    sheet.choice("cutEase", "Its speed", "Kecepatannya", ease, [item_of(CUT_EASES, x.key) for x in CUT_EASES])
+}
+
+/// The name of the curve of the transition, empty when it is one of its own.
+priv fn ease_said(s: project.Scene, clip: str) -> str {
+    let now = wish_now(s, clip) ?? return ""
+    for x in CUT_EASES { if animation.is_ease(now.ease, x.key) { return x.key.clone() } }
+    ""
+}
