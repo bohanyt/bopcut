@@ -152,7 +152,7 @@ export default async function (page, check) {
 		await page.look("last-tab");
 		// At the end the arrow leads back to the first.
 		await page.click(arrow.x + arrow.width / 2, arrow.y + arrow.height / 2);
-		await page.press("Media", "#tabs");
+		await tab.locator("#tabs button").first().click();
 		equal(await tab.locator("#bin .tile").count(), 7, "files in the bin after the way back");
 		await tab.setViewportSize({ width: 2200, height: 720 });
 		await page.wait(300);

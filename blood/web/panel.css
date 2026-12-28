@@ -99,7 +99,7 @@
 /* In a narrow panel the names get the room. */
 @container (width < 260px) {
 	.panel .row { grid-template-columns: minmax(56px, 40%) minmax(0, 1fr) auto auto; column-gap: 6px; }
-	.panel .number .box { width: 54px; }
+	.panel .number .box { width: 58px; padding: 0 4px; }
 }
 
 /* Numbers without a box, in the colour of what can be changed. */

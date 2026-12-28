@@ -368,6 +368,7 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #projects li button:not(.signed, .key) { flex: none; margin-inline-start: var(--gap); }
 #projects li button.bad:not(.signed, .key) { background: #b3362f; color: #fff; }
 #projects li button.bad:not(.signed, .key):hover { background: #c8443c; }
+#projects li .tools { display: flex; flex: none; }
 /* Under a mouse the buttons take the place of the date. */
 @media (hover: hover) {
 	#projects li .tools { position: absolute; inset-inline-end: 2px; }

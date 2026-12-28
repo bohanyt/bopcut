@@ -309,7 +309,8 @@ export function exportDialog(surface, view) {
 			line.textContent = say(`Done: ${mine.file}, ${sizeOf(made.size)}`, `Selesai: ${mine.file}, ${sizeOf(made.size)}`);
 			showTexts(mine);
 			const problems = made.notes.map(({ name, problem }) => (name ? `${media.get(name)?.info.name ?? name}: ${problem}` : problem));
-			note([line.textContent, ...new Set(problems)].join(". "));
+			line.textContent = [line.textContent, ...new Set(problems)].join(". ");
+			if (!dialog.open) note(line.textContent);
 		} catch (error) {
 			line.textContent = writing.signal.aborted ? say("Stopped", "Dihentikan") : error.message;
 			if (!dialog.open) note(line.textContent);
