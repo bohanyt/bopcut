@@ -56,5 +56,6 @@ test "the wishes of the guides: a louder voice, music that makes way for it, and
     let _ = follow_guide(mut c, GUIDE[2])
     assert keys_line(c.project, "song").starts_with("0:-18 0.35:-18 0.5:-30 3.2:-30")
     for line in GUIDE { if line.contains("sound.beats") || line.contains("cut_to_beats") { assert follow_guide(mut c, line).starts_with("ok ") } }
-    assert spans(c.project, "main") == "take 0-0.5, a2 0.5-2.5, a3 2.5-4.5"
+    // The bar at 0.5 is too near for the first clip, and after the last one a clip keeps its length.
+    assert spans(c.project, "main") == "take 0-2.5, a2 2.5-4.5, a3 4.5-10.5"
 }
