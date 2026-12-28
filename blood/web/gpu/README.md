@@ -132,6 +132,7 @@ The checks draw every case at full and at half size and compare the half-size pi
 - **Curve strips and colour tables** are made once for their settings.
 - **Effects at rest cost no pass**: each kind says when its settings change nothing (`blur` with intensity 0, `color-adjust` with all at 0, curves that are straight lines, a `lut` with no table or strength 0, `zoom` at 100 % …). A layer whose effects all rest and that has no mask is the one pass of a plain layer.
 - Every 256 frames the store lets go of pictures that 600 frames did not ask for.
+- **Decoded video frames** are refused by some cards, software ones among them. The first are watched: once one is refused, all go over a 2D canvas, and `onAgain` is called to have the frame drawn again. An export waits for `await drawer.sure()` instead, which is true when it has to draw again.
 - **A lost device** is reported through `onLost` (and `drawer.lost`); `draw` answers `false` from then on. `rebuild(device)` goes on with a new device: pipelines, pictures and sources are made again as frames ask for them. Colour tables given with `setLut` are kept as numbers and need not be given again.
 
 `drawer.stats` says how many passes the last frame took, how many pictures it had to make (0 when nothing changed), and what the drawer holds. `drawer.time(frame)` measures the card's own time with timestamp queries where the device has them.

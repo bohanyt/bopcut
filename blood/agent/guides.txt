@@ -4,24 +4,32 @@ read shows the timeline, do changes it, check says what is wrong, guide TOPIC ex
 do runs "ops" in order and stops at the first refusal, which says what to send. With "one":true one undo takes back the whole list.
 {"ops":[{"do":"split","clip":"take","at":3},{"do":"delete","clip":"a1","ripple":true}]}
 == short
-A short from a recording:
-1. read. Without a project: {"do":"new","name":"My short","shape":"tall"}.
-2. media.list shows the files. place the part of the recording to keep. "from" is where it begins in the file.
-3. cut the dull parts, the last one first. split, then delete what is not needed.
-4. place a text in the first 2 seconds as the hook.
-5. transform and volume where needed.
-6. check, and send what it names. read shows the result.
+A short from a recording: send these in order, with your names and times.
+1. {"do":"new","name":"My short","shape":"tall"}
+[media] 2. Files: {"do":"media.add","path":"take 1.mp4"} {"do":"media.add","path":"song.mp3"}
+[no media] 2. media.list shows the files.
+3. The part to keep, "from" in the file: {"do":"place","media":"take-1","from":95,"duration":30,"fill":true,"id":"take"}
+4. Dull parts out, the last one first: {"do":"cut","from":20,"to":24} {"do":"cut","from":6,"to":8.5}
+[text] 5. What is said, in seconds of the file: {"do":"media.words","media":"take-1","words":[{"text":"nobody","start":95.5,"end":95.9}]}
+[text] 6. Captions, for each clip: {"do":"text.caption","clip":"take"}
+[text] 7. Words that matter: {"do":"text.mark","words":["nobody"],"color":"#ffd60a"}
+8. Music, after the cuts (a later cut names its track in "keep"): {"do":"place","media":"song","duration":23.5,"id":"song"}
+[sound] Lower, and lower still under words: {"do":"sound.set","clip":"song","volume":-8,"fadeOut":2} {"do":"sound.duck","clip":"song"}
+[text] 9. The hook: {"do":"text.title","text":"WAIT FOR IT","start":0,"duration":2}
+[no text] 9. The hook: {"do":"place","text":"WAIT FOR IT","duration":2}
+10. check, and send what it names.
 == new
 Makes an empty project and goes on in it. "shape": tall (1080 x 1920), wide (1920 x 1080) or square. It is the first of a list.
 {"do":"new","name":"My short","shape":"tall"}
 == place
-A new clip. A file: "media" (its id in media.list; media.add brings one in), "duration". A text: "text", "duration".
+A new clip. A file: "media" (its id in media.list), "duration". A text: "text", "duration".
 More: "start", "from" (where in the file it begins), "track", "id", "name", "insert" (see move).
-"fill":true covers the frame, "fill":"top" a half of it (bottom, left, right).
+"fill":true covers the frame, "top" a half of it (bottom, left, right).
+"rate":2 plays it twice as fast; "duration" is the time on the timeline.
 A file not in media.list needs "kind" (image, audio), "length", and for "fill" "width" and "height".
 {"do":"place","media":"recording","duration":20,"from":95,"length":3600,"id":"take"}
 {"do":"place","text":"NOBODY SAW IT COMING","duration":2.5,"id":"hook"}
-The answer names the clip: clip=take.
+The answer names it: clip=take.
 == split
 Cuts a clip in two at "at", a time of the timeline. The left part keeps the id, and the answer names the right one.
 {"do":"split","clip":"take","at":3}
@@ -82,7 +90,7 @@ Holds one picture of a video from "at" on, for "duration" seconds (2 when left o
 {"do":"freeze","clip":"a2","at":6,"duration":1.5,"image":"still"}
 == speed
 Plays a clip faster or slower. "rate": 2 is twice as fast, 0.5 half as fast, 1 as recorded.
-The clip gets shorter or longer: twice as fast lasts half as long. "ripple":true closes the room after it, or makes room.
+The clip gets shorter or longer: twice as fast lasts half as long. The answer names its new "end". "ripple":true closes the room after it, or makes room. To keep a length, trim it after, or place the clip with "rate".
 {"do":"speed","clip":"a2","rate":2}
 == ramp
 A speed that changes inside a clip. "kind": slow-in, slow-out, fast-middle or slow-moment; none takes it away. "at": the moment on the timeline (the middle when left out).

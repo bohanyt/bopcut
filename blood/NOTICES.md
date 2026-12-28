@@ -37,12 +37,14 @@ The full notice and licence text of each is in `pkg/THIRD-PARTY-NOTICES.md`.
 
 ## Loaded by the page (`web/`)
 
-Checked by reading every `import`, `src`, `href` and `url()` in `web/`: nothing comes from another address or from an installed package.
+Checked by reading every `import`, `src`, `href` and `url()` in `web/`: nothing comes from another address, and two installed packages are asked for, `mediabunny` and `three`.
 
 | Part | From | Licence | Text of the licence |
 | --- | --- | --- | --- |
 | `web/*.js`, `web/draw/`, `web/index.html` | this repository | MIT | `LICENSE` at the root |
 | `web/ui/*.js`, `web/ui/ui.wgsl` | Blood v0.0.25, the browser host of `pkg/ui`, taken over and changed: `web/ui/ORIGIN.md` | MIT, Copyright (c) 2026 Anomaly | `web/ui/LICENSE` |
+| `mediabunny` 1.41.0, asked for by `web/sources/` to read and write media files | [mediabunny](https://github.com/Vanilagy/mediabunny), installed as it is, not changed, pinned in `web/sources/package.json` | MPL-2.0, Copyright (c) 2026-present, Vanilagy and contributors | `LICENSE` in the package; each of its files keeps its header |
+| `three` 0.186.1, asked for by `web/space/` when a project has a 3D model, with `three/addons/loaders/GLTFLoader.js`, `three/addons/objects/Sky.js`, `three/addons/utils/SkeletonUtils.js` and the decoder of meshoptimizer, `three/addons/libs/meshopt_decoder.module.js`, from the same package. The camera that sees what a wet floor mirrors is worked out as in its `Reflector` (`examples/jsm/objects/Reflector.js`): that part of `web/space` follows it | [three.js](https://github.com/mrdoob/three.js), installed as it is, not changed, pinned in `web/space/package.json` | MIT, Copyright © 2010-2026 three.js authors; the decoder: MIT, Copyright (C) 2016-2026, by Arseny Kapoulkine | `LICENSE` in the package; the decoder keeps its header |
 
 - **Fonts:** none are shipped. The page asks the system for its own.
 - **Icons:** none are copied. The few signs are drawn by `editor/icons.blood`.

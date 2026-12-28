@@ -1,20 +1,23 @@
 // Everything that is text and controls, as elements of the page: the header, the tabs and the places
-// of the frame, the toolbar, the way back out of a scene, the row at the bottom, a menu and a dialog. The interface says what is in them, as lists of
-// parts (`Laid` in editor/parts.blood); the page builds, lays out and draws them, and answers with a
+// of the frame, the toolbar, the way back out of a scene, a menu and a dialog; the panels are drawn by
+// panel.js. The interface says what is in them, as lists of parts (`Laid` in editor/parts.blood); the page builds, lays out and draws them, and answers with a
 // press or with what was typed. So the browser gives them what it gives every page: text in any
 // writing, the order of Tab, names and states for a screen reader, typing with an input method, and
 // a dialog that keeps the rest of the page out of reach.
+import { binDid, binParts } from "./bin.js";
 import { chrome, inject, keepSettings, onFrame, send, wake } from "./bridge.js";
-import { setKeys } from "./keys.js";
+import { setKeys, toEditor, typesIn } from "./keys.js";
+import { media } from "./media.js";
 import { showOverlays } from "./overlays.js";
+import { panelIn } from "./panel.js";
 import { sign } from "./signs.js";
 import { EV } from "./ui/abi.js";
 
 /** The rooms the interface keeps free, see editor/parts.blood. */
 const BAR_SLOT = 2;
 const PATH_SLOT = 3;
-const DETAILS_SLOT = 4;
-const SHIFT = 2;
+/** News stays this long, in milliseconds. */
+const NEWS = 8000;
 const ESCAPE = 27;
 /** The `side` of the command of a menu that is the one in use, such as the editor style. */
 const NOW = "now";
@@ -32,10 +35,19 @@ const ROOMS = [
 	["settings", "div", "region"],
 ];
 
+/** For the checks: a panel to show in place of a feature's, as `{ place, parts, act }`. */
+let sample = null;
+let showAgain = () => {};
+export function showSample(given) {
+	sample = given;
+	showAgain();
+}
+
 export function showPageChrome(surface) {
 	const bar = make("div", { id: "bar", role: "toolbar", ariaLabel: "Tools" });
 	const path = make("nav", { id: "path", ariaLabel: "Scenes" });
 	const details = make("div", { id: "details" });
+	const news = make("p", { id: "note", role: "status", hidden: true });
 	const shade = make("div", { id: "menu-shade", hidden: true });
 	const menu = make("div", { id: "menu", role: "menu", hidden: true });
 	const dialog = make("dialog", { id: "dialog" });
@@ -45,12 +57,28 @@ export function showPageChrome(surface) {
 		if (role) box.role = role;
 		return { key, box, slot: -1, show: strip(box, key, surface) };
 	});
-	for (const row of [bar, path, details, ...rooms.map((room) => room.box)])
+	for (const row of [bar, path, ...rooms.map((room) => room.box)])
 		row.hidden = true;
 	// In the order they have on the screen, which is the order of Tab.
 	surface.before(...rooms.map((room) => room.box), bar, path);
-	surface.after(details, shade, menu, dialog);
-	const fitTabs = tabsArrow(rooms.find((room) => room.key === "tabs").box, surface);
+	surface.after(shade, menu, dialog, news);
+	const boxOf = (key) => rooms.find((room) => room.key === key).box;
+	const fits = ["tabs", "title"].map((key) => tabsArrow(boxOf(key), surface));
+	const inBin = make("div", { className: "panel" });
+	const inSettings = make("div", { className: "panel" });
+	boxOf("bin").append(inBin);
+	boxOf("settings").append(details, inSettings);
+	/** The features whose panels are open, and the words of the bin. */
+	const open = { bin: "", settings: "" };
+	let words = [];
+	const did = (place) => (what) => {
+		if (sample?.place === place) return sample.act(what);
+		if (place === "bin" && open.bin === "media") binDid(what);
+		else send({ kind: "panel", place, feature: open[place], ...what });
+	};
+	const binPanel = panelIn(inBin, surface, did("bin"));
+	const settingsPanel = panelIn(inSettings, surface, did("settings"));
+	const showNews = newsIn(news);
 	const showOver = showOverlays(surface);
 
 	const showBar = strip(bar, "bar", surface);
@@ -71,9 +99,13 @@ export function showPageChrome(surface) {
 			room.slot = now?.slot ?? -1;
 			if (!now) continue;
 			if (room.box.ariaLabel !== now.name) room.box.ariaLabel = now.name;
-			room.show(now.parts);
+			if (room.key === "title") room.box.role = now.parts[0]?.kind === "tab" ? "tablist" : null;
+			if (room.key !== "bin" && room.key !== "settings") room.show(now.parts);
 		}
+		showPanels(laid);
+		showNews(laid.note);
 		bar.classList.toggle("upright", laid.upright);
+		document.body.classList.toggle("plain-numbers", laid.plain_numbers);
 		bar.ariaOrientation = laid.upright ? "vertical" : null;
 		showBar(laid.bar);
 		showPath(laid.path);
@@ -91,6 +123,30 @@ export function showPageChrome(surface) {
 		}
 		asked = laid.asked;
 	}
+	function showPanels(laid) {
+		const partsOf = (place, feature) => {
+			const found = laid.panels.find((one) => one.place === place && one.feature === feature);
+			return found ? (JSON.parse(found.answer).got?.parts ?? []) : [];
+		};
+		showAgain = () => showPanels(laid);
+		open.bin = laid.open;
+		open.settings = laid.open_settings;
+		words = laid.bin_words;
+		const inPlace = partsOf("bin", laid.open);
+		// A tab whose feature shows nothing yet has its name.
+		const name = laid.rooms.find((room) => room.key === "bin")?.name ?? "";
+		const empty = [{ kind: "text", key: "empty", label: name, side: "empty" }];
+		if (sample?.place === "bin") binPanel.show("sample", sample.parts);
+		else if (laid.open !== "media") binPanel.show(laid.open, inPlace.length ? inPlace : empty);
+		else showFiles();
+		if (sample?.place === "settings") settingsPanel.show("sample", sample.parts);
+		else settingsPanel.show(laid.open_settings, partsOf("settings", laid.open_settings));
+	}
+	let files = -1;
+	function showFiles() {
+		files = media.changes;
+		binPanel.show("media", binParts(words));
+	}
 	onFrame(({ state, surfaces }) => {
 		let changed = state.chrome !== seen;
 		if (changed) {
@@ -101,24 +157,30 @@ export function showPageChrome(surface) {
 		const slot = (id) => surfaces.find((slot) => slot.slotId === id);
 		place(bar, surface, slot(BAR_SLOT));
 		place(path, surface, slot(PATH_SLOT));
-		place(details, surface, slot(DETAILS_SLOT));
 		for (const room of rooms)
 			if (place(room.box, surface, slot(room.slot))) changed = true;
-		if (changed) fitTabs();
+		if (changed) for (const fit of fits) fit();
+		if (open.bin === "media" && !sample && files !== media.changes) showFiles();
+		binPanel.drawTiles();
+		settingsPanel.drawTiles();
 	});
 }
 
 /** Every text the page laid out, for the checks: `{ text, x, y, w, h, page }` like a text of a frame. */
 export function pageTexts() {
 	const found = document.querySelectorAll(
-		":is(.room, #bar, #path, #details, #menu, #dialog, #keys, #projects) :is(.label, .text, .side, .mark, h2)",
+		":is(.room, #bar, #path, #menu, #dialog, #keys, #projects) :is(.label, .text, .side, .mark, .name, h2), #note",
 	);
 	return [...found]
-		.filter((element) => element.textContent && element.offsetParent)
+		.filter((element) => element.textContent && element.getClientRects().length)
 		.map((element) => {
 			const { x, y, width: w, height: h } = element.getBoundingClientRect();
+			// A panel is scrolled: what is above or below it is not on the screen.
+			const panel = element.closest(".panel")?.getBoundingClientRect();
+			if (panel && (y >= panel.bottom || y + h <= panel.top)) return null;
 			return { text: element.textContent, x, y, w, h, page: true };
-		});
+		})
+		.filter(Boolean);
 }
 
 const press = (part, key) => send({ kind: "press", part, key });
@@ -126,6 +188,23 @@ const isOff = (button) => button.ariaDisabled === "true" || button.disabled;
 
 function make(tag, properties = {}) {
 	return Object.assign(document.createElement(tag), properties);
+}
+
+/** News for the person: there for a while, or until the next one. */
+function newsIn(box) {
+	let timer = 0;
+	let shown = "";
+	return (text) => {
+		if (text === shown) return;
+		shown = text;
+		clearTimeout(timer);
+		if (text) {
+			box.textContent = text;
+			// The same news can come again later.
+			timer = setTimeout(() => send({ kind: "note", text: "" }), NEWS);
+		}
+		box.hidden = !text;
+	};
 }
 
 /** The values of the theme, for chrome.css. */
@@ -168,7 +247,8 @@ function place(bar, surface, slot) {
 function tabsArrow(tabs, surface) {
 	const arrow = make("button", {
 		type: "button",
-		id: "more-tabs",
+		id: `more-${tabs.id}`,
+		className: "more-tabs",
 		tabIndex: -1,
 		ariaHidden: "true",
 		hidden: true,
@@ -329,7 +409,9 @@ function strip(box, part, surface) {
 		if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented)
 			return;
 		const { key, target } = event;
-		if (target instanceof HTMLInputElement) {
+		// A panel sees to its keys itself (panel.js): Enter is a new line in some of its fields.
+		if (target.closest(".panel")) return;
+		if (typesIn(target)) {
 			if (event.isComposing || (key !== "Escape" && key !== "Enter")) return;
 			// Done with the text: the keys are the timeline's again.
 			event.preventDefault();
@@ -343,9 +425,7 @@ function strip(box, part, surface) {
 			step(buttons, key === "ArrowRight" ? 1 : -1)?.focus();
 		} else if (key === "Escape" || (key.length === 1 && key !== " ")) {
 			// The keys of the editor work from here too.
-			event.preventDefault();
-			const code = key === "Escape" ? ESCAPE : key.codePointAt(0);
-			if (!event.repeat) inject(EV.key, event.shiftKey ? SHIFT : 0, code, 0);
+			toEditor(event);
 		}
 	});
 	return (parts) => fill(box, parts, null);

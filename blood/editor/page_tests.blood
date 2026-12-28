@@ -102,7 +102,7 @@ fn Page.tell(mut p: Page, news: str) {
     p.step()
 }
 
-// The toolbar, the way back, the row at the bottom, menus and dialogs are the page's (`editor.Laid`).
+// The toolbar, the way back, what is selected, menus and dialogs are the page's (`editor.Laid`).
 // A test reads what the page would show, and says what the page would say.
 
 /// A press on a part: `part` is "bar", "path", "details", "menu" or "dialog".
@@ -122,7 +122,7 @@ fn Page.offers(p: Page, key: str) -> bool {
     false
 }
 
-/// What is in a field of the row at the bottom, when it is there.
+/// What is in a field over the settings, when it is there.
 fn Page.field(p: Page, key: str) -> Option<str> {
     let laid = p.app.lay_out()
     for part in laid.details { if part.kind == "field" && part.key == key { return .Some("${part.side}") } }

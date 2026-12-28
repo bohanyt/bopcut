@@ -1,0 +1,149 @@
+/// A clip that gets shorter than the slide into it, and keys of a person beside those of the slide.
+namespace timeline
+
+priv fn slide_key(id: str, seconds: f64, to: f64) -> project.Keyframe {
+    project.Keyframe { id: id.clone(), time: sec(seconds), value: .Number(to), segment: .Some("linear") }
+}
+
+/// The part "x" goes out to the left in half a second while "b" comes in from the right, 1080 pixels.
+priv fn slid() -> project.Scene {
+    let s = scene_of("video v: x 2-2.5 +2\nmain m: a 0-2, b 2-4, c 4-6")
+    s.tracks.overlay[0].clips[0].content = .Video("media-a")
+    s.tracks.overlay[0].clips[0].links = project.Links { transition_of: .Some("b"), transition_from: .Some("a") }
+    s.tracks.overlay[0].clips[0].animations = [way("transform.positionX", 0.0, -1080.0, 0.5)]
+    s.tracks.main.clips[1].animations = [project.Animation { path: "transform.positionX", channels: .One(project.Channel { keys: [slide_key("s1", 0.0, 1080.0), slide_key("s2", 0.5, 0.0)] }) }]
+    s
+}
+
+/// The same with a key of a person on "b".
+priv fn slid_with(seconds: f64, to: f64) -> project.Scene {
+    let s = slid()
+    let .One(channel) = s.tracks.main.clips[1].animations[0].channels.clone() else { return s }
+    channel.keys.push(slide_key("own", seconds, to))
+    channel.keys.sort_by({ a, b => a.time.cmp(b.time) })
+    s.tracks.main.clips[1].animations[0].channels = .One(channel)
+    s
+}
+
+/// "0:1080 0.3:0": the keys of the clip `id` for the place from left to right.
+priv fn way_said(s: project.Scene, id: str) -> str {
+    let c = s.clip(id) ?? return "gone"
+    let out: Vec<str> = []
+    for a in c.animations {
+        if a.path != "transform.positionX" { continue }
+        a.each_channel { channel => for k in channel.keys { if k.value is .Number(x) { out.push("${show(k.time)}:${rounded(x)}".replace("-0:", "0:")) } } }
+    }
+    std.text.join(out, " ")
+}
+
+priv fn both_ways(s: project.Scene) -> str { "${way_said(s, "b")} / ${way_said(s, "x")}" }
+
+priv fn fast() -> Option<project.Retime> { .Some(project.Retime { rate: 5.0 }) }
+
+test "a clip made shorter than its slide still comes all the way in, and the one before goes all the way out" {
+    let how = closing(.Main)
+    let s = slid()
+    let whole = "0:1080 0.3:0 / 0:0 0.3:-1080"
+    let end = after(s, trim_end(s, how, mut fresh(), ["b"], sec(-1.7))?)?
+    assert look(end) == "video v: x 2-2.3 +2\nmain m: a 0-2, b 2-2.3, c 2.3-4.3" && both_ways(end) == whole
+    let start = after(s, trim_start(s, how, mut fresh(), ["b"], sec(1.7))?)?
+    assert look(start) == "video v: x 2-2.3 +2\nmain m: a 0-2, b 2-2.3 +1.7, c 2.3-4.3" && both_ways(start) == whole
+    let left = after(s, split(s, how, mut fresh(), ["b"], sec(2.3), .Left)?)?
+    assert both_ways(left) == whole
+    let quick = after(s, set_speed(s, how, mut fresh(), ["b"], fast())?)?
+    assert both_ways(quick) == "0:1080 0.4:0 / 0:0 0.4:-1080" && show(quick.tracks.overlay[0].clips[0].duration) == "0.4"
+    // Shorter once more. Longer again, the transition stays as short as it got.
+    let again = after(end, trim_end(end, how, mut fresh(), ["b"], sec(-0.1))?)?
+    assert both_ways(again) == "0:1080 0.2:0 / 0:0 0.2:-1080"
+    let alone = end.clone()
+    let _ = alone.tracks.main.clips.try_remove(2)
+    let long = after(alone, trim_end(alone, how, mut fresh(), ["b"], sec(1.7))?)?
+    assert both_ways(long) == whole && show(long.tracks.overlay[0].clips[0].duration) == "0.3" && look(long).ends_with("b 2-4")
+    // Taken away, it leaves nothing behind.
+    let gone = after(again, delete(again, how, mut fresh(), ["x"])?)?
+    assert gone.clip("b") is .Some(b) && b.animations.is_empty()
+}
+
+test "the curve of a slide gets as much shorter as the slide" {
+    let s = slid()
+    let .One(channel) = s.tracks.main.clips[1].animations[0].channels.clone() else { return }
+    channel.keys[0].right = .Some(project.Handle { dt: sec(0.25), dv: 0.0 })
+    channel.keys[1].left = .Some(project.Handle { dt: sec(-0.25), dv: 0.0 })
+    s.tracks.main.clips[1].animations[0].channels = .One(channel)
+    let out = after(s, trim_end(s, closing(.Main), mut fresh(), ["b"], sec(-1.7))?)?
+    let .One(now) = out.tracks.main.clips[1].animations[0].channels else { return }
+    assert now.keys[0].right is .Some(h) && show(h.dt) == "0.15"
+    assert now.keys[1].left is .Some(h) && show(h.dt) == "-0.15"
+}
+
+test "a key of a person after the slide stays, and a slide with one inside is left as it is" {
+    let how = closing(.Main)
+    let later = slid_with(1.5, 200.0)
+    assert both_ways(after(later, trim_end(later, how, mut fresh(), ["b"], sec(-1.7))?)?) == "0:1080 0.3:0 1.5:200 / 0:0 0.3:-1080"
+    let inside = slid_with(0.25, 300.0)
+    assert both_ways(after(inside, trim_end(inside, how, mut fresh(), ["b"], sec(-1.7))?)?) == "0:1080 0.25:300 0.5:0 / 0:0 0.5:-1080"
+    // Moved by a person, it is no longer the slide that was made.
+    let moved = slid()
+    let .One(channel) = moved.tracks.main.clips[1].animations[0].channels.clone() else { return }
+    channel.keys[0].value = .Number(300.0)
+    moved.tracks.main.clips[1].animations[0].channels = .One(channel)
+    assert both_ways(after(moved, trim_end(moved, how, mut fresh(), ["b"], sec(-1.7))?)?) == "0:300 0.5:0 / 0:0 0.5:-1080"
+    // Taken away, only the person's key is left, also one inside.
+    for s in [later, inside] {
+        let gone = after(s, delete(s, how, mut fresh(), ["x"])?)?
+        assert way_said(gone, "b").ends_with(if way_said(s, "b").contains("1.5") { "1.5:200" } else { "0.25:300" }) && !way_said(gone, "b").contains(" ")
+    }
+}
+
+/// The moments of the keys of "b", in ticks.
+priv fn ticks_of(s: project.Scene) -> Vec<i64> {
+    let out: Vec<i64> = []
+    if s.clip("b") is .Some(c) { for a in c.animations { a.each_channel { channel => for k in channel.keys { out.push(k.time.ticks) } } } }
+    out
+}
+
+test "a key of a person that lands on one of the slide's goes beside it" {
+    let how = closing(.Main)
+    let on_end = slid_with(2.0, 200.0)
+    let one = after(on_end, trim_start(on_end, how, mut fresh(), ["b"], sec(1.7))?)?
+    assert both_ways(one) == "0:1080 0.3:0 0.3:200 / 0:0 0.3:-1080" && ticks_of(one) == [0, 36000, 36002]
+    let two = after(on_end, set_speed(on_end, how, mut fresh(), ["b"], fast())?)?
+    assert both_ways(two) == "0:1080 0.4:0 0.4:200 / 0:0 0.4:-1080" && ticks_of(two) == [0, 48000, 48002]
+    let same = slid_with(1.5, 200.0)
+    assert way_said(after(same, trim_start(same, how, mut fresh(), ["b"], sec(1.0))?)?, "b") == "0:1080 0.5:0 0.5:200"
+    // On its start it goes before the clip, out of sight.
+    let on_start = slid_with(1.0, 200.0)
+    let three = after(on_start, trim_start(on_start, how, mut fresh(), ["b"], sec(1.0))?)?
+    assert way_said(three, "b") == "0:200 0:1080 0.5:0" && ticks_of(three) == [-2, 0, 60000]
+}
+
+test "a clip before that runs out makes the slide quicker for both" {
+    let s = slid()
+    s.tracks.main.clips[0].content = .Compound { scene: "in", angle: .None }
+    s.tracks.main.clips[0].trim_start = sec(17.0)
+    s.tracks.main.clips[0].trim_end = sec(1.0)
+    let x = s.tracks.overlay[0].clips[0].clone()
+    x.content = .Compound { scene: "in", angle: .None }
+    x.trim_start = sec(19.0)
+    x.trim_end = sec(0.0)
+    x.source_duration = .Some(sec(19.2))
+    s.tracks.overlay[0].clips[0] = move x
+    let out = after(s, fine_trim(project_of(s.clone()), "s", steady(), mut fresh(), "a", .Slip, -3, true)?.edits.clone())?
+    assert both_ways(out) == "0:1080 0.3:0 / 0:0 0.3:-1080" && show(out.tracks.overlay[0].clips[0].duration) == "0.3"
+}
+
+test "a slide out of a clip that got shorter starts from where that clip is as it ends" {
+    let s = slid()
+    // The part out of "b" comes first in its track's list, and still waits for the slide into "b".
+    let y = s.tracks.overlay[0].clips[0].clone()
+    y.id = "y"
+    y.content = .Video("media-b")
+    y.start = sec(4.0)
+    y.links = project.Links { transition_of: .Some("c"), transition_from: .Some("b") }
+    s.tracks.overlay.insert(0, project.Track { id: "u", kind: .Video, clips: [move y] })?
+    s.tracks.main.clips[2].animations = [project.Animation { path: "transform.positionX", channels: .One(project.Channel { keys: [slide_key("t1", 0.0, 1080.0), slide_key("t2", 0.5, 0.0)] }) }]
+    let out = after(s, trim_end(s, closing(.Main), mut fresh(), ["b"], sec(-1.7))?)?
+    assert way_said(out, "b") == "0:1080 0.3:0"
+    // A frame before its end a ninth of the way is left.
+    assert way_said(out, "y") == "0:120 0.5:-960" && look(out).starts_with("video u: y 2.3-2.8 ")
+}

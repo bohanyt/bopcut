@@ -1,0 +1,624 @@
+// A feature's panel: the list of parts it answers (contracts/features.md, "A panel") as elements of the
+// page. Every kind of part is made here once, for every feature and every editor style; how it looks is
+// in panel.css. What a person does goes back as `act({ does, key, text, held })`.
+import { toEditor, typesIn } from "./keys.js";
+import { media } from "./media.js";
+import { pictures } from "./draw/pictures.js";
+import { sign } from "./signs.js";
+
+/** What a dragged tile carries. */
+export const TILE = "application/x-editor-tile";
+/** Parts of these kinds that follow each other share a box. */
+const TOGETHER = { button: "buttons", sample: "samples", tile: "tiles" };
+/** A number is taken along with the pointer after this many points; less is a press. */
+const PULL = 3;
+
+/** What a person folded or unfolded, by feature and key, and looks for in the panel of a feature. */
+const folded = new Map();
+const looked = new Map();
+
+const make = (tag, properties = {}, ...inside) => {
+	const made = Object.assign(document.createElement(tag), properties);
+	made.append(...inside);
+	return made;
+};
+const setText = (element, text) => {
+	if (element.textContent !== text) element.textContent = text;
+};
+/** A part is on unless it says it is not. */
+const setOff = (element, on) => {
+	const off = on === false ? "true" : null;
+	if (element.ariaDisabled !== off) element.ariaDisabled = off;
+};
+
+/**
+ * Shows panels in `box`. `act` hears what a person does, `surface` gets the keys back. Answers
+ * `{ show(feature, parts), refresh() }`; a panel without parts leaves the box empty.
+ */
+export function panelIn(box, surface, act) {
+	let of = "";
+	let shape = "";
+	let shown = [];
+	/** The part that is being dragged, and its value that was not told yet. */
+	let held = null;
+	let waiting = null;
+	let frame = 0;
+
+	/** A value on the way: told at most once a frame. */
+	function hold(key, text) {
+		held = { key, text };
+		waiting = held;
+		frame ||= requestAnimationFrame(() => {
+			frame = 0;
+			if (!waiting) return;
+			act({ does: "typed", key: waiting.key, text: waiting.text, held: true });
+			waiting = null;
+		});
+	}
+	/** The value it ends with. */
+	function settle(key, text) {
+		held = null;
+		waiting = null;
+		act({ does: "typed", key, text, held: false });
+		// A refused value goes back to what the project has.
+		setTimeout(refresh);
+	}
+	const press = (key) => {
+		act({ does: "press", key, text: "", held: false });
+		setTimeout(refresh);
+	};
+	const hands = {
+		hold,
+		settle,
+		press,
+		find,
+		isHeld: (key) => held?.key === key,
+		back: () => surface.focus({ preventScroll: true }),
+	};
+
+	// Let go outside the window, or back where it began: a browser says nothing of a value that ends as it was.
+	for (const kind of ["pointerup", "pointercancel"])
+		window.addEventListener(kind, () => {
+			const now = held;
+			if (now) setTimeout(() => held && held.key === now.key && settle(held.key, held.text));
+		});
+	// A text is done before a press elsewhere can select another clip.
+	window.addEventListener(
+		"pointerdown",
+		({ target }) => {
+			const active = document.activeElement;
+			if (active && box.contains(active) && !box.contains(target)) active.blur();
+		},
+		true,
+	);
+	box.addEventListener("click", ({ target, detail }) => {
+		// A press with the pointer leaves the keys with the timeline.
+		if (detail > 0 && target.closest("button")) hands.back();
+	});
+	box.addEventListener("keydown", (event) => {
+		if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+		const { key, target } = event;
+		if (typesIn(target)) return;
+		if (key === "Escape") {
+			event.preventDefault();
+			hands.back();
+		} else if (key.length === 1 && key !== " " && target.localName !== "select") toEditor(event);
+	});
+
+	function show(feature, parts) {
+		const next = JSON.stringify([feature, parts.map(shapeOf)]);
+		if (next !== shape) {
+			if (held) act({ does: "leave", key: held.key, text: "", held: false });
+			held = null;
+			waiting = null;
+			shape = next;
+			of = feature;
+			build(parts);
+		}
+		parts.forEach((part, i) => {
+			shown[i].part = part;
+			shown[i].set?.(part);
+		});
+		find();
+		drawTiles();
+	}
+
+	/** Shows only what has the letters in the field of the search, from that field on. */
+	function find() {
+		const from = shown.findIndex(({ part }) => part?.kind === "search");
+		if (from < 0) return;
+		const wanted = (looked.get(of) ?? "").trim().toLowerCase();
+		const hides = (element, away) => element.hidden === away || (element.hidden = away);
+		let group = null;
+		const close = () => {
+			if (!group) return;
+			hides(group.element, !!wanted && !group.hit);
+			if (wanted) hides(group.inside, !group.hit);
+			else group.fold();
+			group = null;
+		};
+		for (const made of shown.slice(from + 1)) {
+			const { part, element } = made;
+			if (part.kind === "more" || part.kind === "end") {
+				close();
+				if (part.kind === "more") group = { ...made, hit: false };
+			} else if (TOGETHER[part.kind]) {
+				const has = `${part.label} ${part.hint ?? ""}`.toLowerCase().includes(wanted);
+				hides(element, !has);
+				if (has && group) group.hit = true;
+			} else if (element) hides(element, !!wanted);
+		}
+		close();
+	}
+
+	function build(parts) {
+		shown = [];
+		const top = document.createDocumentFragment();
+		let into = top;
+		let together = null;
+		for (const part of parts) {
+			const made = KINDS[part.kind]?.(part, hands, of) ?? {};
+			shown.push(made);
+			if (part.kind === "end" || part.kind === "more") into = top;
+			if (!made.element) {
+				together = null;
+				continue;
+			}
+			made.element.dataset.key = part.key;
+			const name = TOGETHER[part.kind];
+			if (name) {
+				if (together?.className !== name) into.append((together = make("div", { className: name })));
+				together.append(made.element);
+			} else {
+				together = null;
+				into.append(made.element);
+			}
+			if (made.inside) into.append((into = made.inside));
+		}
+		box.replaceChildren(top);
+	}
+
+	function refresh() {
+		for (const { part, set } of shown) if (part) set?.(part);
+	}
+
+	/** The pictures of tiles come one after the other, as those of the film strips do (film.js). */
+	function drawTiles() {
+		for (const { draw } of shown) draw?.();
+	}
+	return { show, refresh, drawTiles };
+}
+
+/** What makes a part another element, and not the same one with other words. */
+const shapeOf = (part) => [
+	part.kind,
+	part.key,
+	part.least !== undefined && part.most !== undefined,
+	!!part.unit,
+	!!part.keyed,
+	!!part.none,
+	part.kind === "tile" ? part.media : 0,
+	part.kind === "text" ? part.side : 0,
+];
+
+/** A label at the left and its controls at the right. */
+function row(kind, ...controls) {
+	const name = make("span", { className: "name" });
+	const element = make("div", { className: `row ${kind}` }, name, ...controls);
+	return { element, name };
+}
+
+/** The mark that sets a keyframe at the playhead, or takes it away. */
+function markOf({ key, keyed }, { press }) {
+	if (!keyed) return null;
+	const mark = make("button", { type: "button", className: "mark" }, sign("key"));
+	mark.addEventListener("click", () => press(`keyed ${key}`));
+	return mark;
+}
+function setMark(mark, { label, keyed }) {
+	if (!mark) return;
+	mark.ariaPressed = String(keyed === "on");
+	mark.ariaLabel = `${label}: keyframe`;
+}
+
+/** One of the page's own fields: told when it is left or Enter is pressed, and only when it changed. */
+function field(input, { settle, back }, key, enter) {
+	let kept = "";
+	const done = () => {
+		if (!input.isConnected || input.value === kept) return;
+		kept = input.value;
+		settle(key(), input.value);
+	};
+	input.addEventListener("focusout", done);
+	input.addEventListener("keydown", (event) => {
+		if (event.isComposing) return;
+		if (event.key === "Escape") input.value = kept;
+		else if (event.key !== "Enter" || !enter(event)) return;
+		event.preventDefault();
+		event.stopPropagation();
+		back();
+	});
+	return (text) => {
+		const typing = document.activeElement === input && input.value !== kept;
+		if (typing) return;
+		kept = text;
+		if (input.value !== text) input.value = text;
+	};
+}
+
+const KINDS = {
+	text({ side }) {
+		const element = make(side === "title" ? "h3" : "p", { className: `text ${side ?? ""}` });
+		return { element, set: ({ label }) => setText(element, label) };
+	},
+	button({ key }, { press }) {
+		const label = make("span", { className: "label" });
+		const now = make("span", { className: "side" });
+		const element = make("button", { type: "button" }, label, now);
+		element.addEventListener("click", () => element.ariaDisabled === "true" || press(key));
+		return {
+			element,
+			set({ label: text, side = "", on }) {
+				setText(label, text);
+				const inUse = side === "now";
+				setText(now, inUse ? "" : side);
+				now.hidden = inUse || !side;
+				element.ariaCurrent = inUse ? "true" : null;
+				setOff(element, on);
+			},
+		};
+	},
+	switch({ key }, { press }) {
+		const element = make("button", { type: "button", className: "row switch", role: "switch" });
+		const name = make("span", { className: "name" });
+		element.append(name, make("span", { className: "knob" }));
+		element.addEventListener("click", () => element.ariaDisabled === "true" || press(key));
+		return {
+			element,
+			set({ label, side, on }) {
+				setText(name, label);
+				element.ariaChecked = String(side === "on");
+				setOff(element, on);
+			},
+		};
+	},
+	field({ key }, hands) {
+		const input = make("input", { type: "text", dir: "auto", autocomplete: "off", spellcheck: false });
+		const { element, name } = row("field", input);
+		const set = field(input, hands, () => key, () => true);
+		return {
+			element,
+			set({ label, side = "", on }) {
+				setText(name, label);
+				input.ariaLabel = label;
+				input.disabled = on === false;
+				set(side);
+			},
+		};
+	},
+	lines({ key }, hands) {
+		const input = make("textarea", { dir: "auto", rows: 3, spellcheck: false });
+		const element = make("div", { className: "lines" }, input);
+		const set = field(input, hands, () => key, (event) => event.ctrlKey || event.metaKey);
+		return {
+			element,
+			set({ label, side = "", on }) {
+				input.ariaLabel = label;
+				input.placeholder = label;
+				input.disabled = on === false;
+				set(side);
+			},
+		};
+	},
+	number,
+	choice({ key, font }, { settle }) {
+		const list = make("select");
+		const { element, name } = row("choice", list);
+		let items = "";
+		list.addEventListener("change", () => settle(key, list.value));
+		return {
+			element,
+			set(part) {
+				setText(name, part.label);
+				list.ariaLabel = part.label;
+				list.disabled = part.on === false;
+				const now = JSON.stringify(part.items);
+				if (now !== items) {
+					items = now;
+					list.replaceChildren(
+						...part.items.map((item) => {
+							const option = make("option", { value: item.key, textContent: item.label });
+							if (font) option.style.fontFamily = `"${item.label}", system-ui`;
+							return option;
+						}),
+					);
+				}
+				// Nothing is chosen where the selected clips differ.
+				const at = part.items.findIndex((item) => item.key === part.side);
+				if (list.selectedIndex !== at) list.selectedIndex = at;
+				if (font) list.style.fontFamily = at < 0 ? "" : `"${part.items[at].label}", system-ui`;
+			},
+		};
+	},
+	color(first, hands) {
+		const { key, none } = first;
+		const { hold, settle, isHeld } = hands;
+		const mark = markOf(first, hands);
+		const swatch = make("input", { type: "color" });
+		const off = make("button", { type: "button", className: "signed" }, sign("off"));
+		const { element, name } = row("color", ...(none ? [off] : []), swatch, ...(mark ? [mark] : []));
+		swatch.addEventListener("input", () => {
+			swatch.classList.remove("none");
+			hold(key, swatch.value);
+		});
+		swatch.addEventListener("change", () => settle(key, swatch.value));
+		off.addEventListener("click", () => settle(key, ""));
+		return {
+			element,
+			set(part) {
+				const { label, side = "", on } = part;
+				setMark(mark, part);
+				setText(name, label);
+				swatch.ariaLabel = label;
+				swatch.disabled = on === false;
+				off.ariaLabel = `${label}: 0`;
+				off.hidden = !side;
+				if (isHeld(key)) return;
+				swatch.classList.toggle("none", !side);
+				if (side && swatch.value !== side.toLowerCase()) swatch.value = side.toLowerCase();
+			},
+		};
+	},
+	sample({ key }, { press }) {
+		const word = make("span", { className: "word" });
+		const element = make("button", { type: "button", className: "sample" }, word);
+		element.addEventListener("click", () => element.ariaDisabled === "true" || press(key));
+		return {
+			element,
+			set({ label, look = {}, side, on }) {
+				element.ariaLabel = label;
+				element.ariaCurrent = side === "now" ? "true" : null;
+				setOff(element, on);
+				drawSample(word, label, look);
+			},
+		};
+	},
+	tile,
+	search(_, { find }, feature) {
+		const input = make("input", { type: "search", dir: "auto", autocomplete: "off", spellcheck: false });
+		input.value = looked.get(feature) ?? "";
+		input.addEventListener("input", () => {
+			looked.set(feature, input.value);
+			find();
+		});
+		return {
+			element: make("div", { className: "search" }, sign("search"), input),
+			set({ label }) {
+				input.ariaLabel = label;
+				input.placeholder = label;
+			},
+		};
+	},
+	more({ key, side }, _, feature) {
+		const name = make("span", { className: "label" });
+		const element = make("button", { type: "button", className: "more" }, sign("next"), name);
+		const inside = make("div", { className: "inside" });
+		const id = `${feature} ${key}`;
+		const show = () => {
+			const open = folded.get(id) ?? side === "open";
+			element.ariaExpanded = String(open);
+			inside.hidden = !open;
+		};
+		element.addEventListener("click", () => {
+			folded.set(id, element.ariaExpanded !== "true");
+			show();
+		});
+		show();
+		return { element, inside, fold: show, set: ({ label }) => setText(name, label) };
+	},
+	end: () => ({}),
+	space: () => ({ element: make("div", { className: "break" }) }),
+};
+
+/** How many places after the point a step has. */
+const places = (step) => (String(step).split(".")[1] ?? "").length;
+
+function number(first, hands) {
+	const { key, least, most, unit } = first;
+	const { hold, settle, isHeld, back } = hands;
+	const input = make("input", { type: "text", inputMode: "decimal", autocomplete: "off", role: "spinbutton" });
+	const slider = least !== undefined && most !== undefined ? make("input", { type: "range", min: least, max: most, tabIndex: -1 }) : null;
+	const mark = markOf(first, hands);
+	const controls = [slider, make("span", { className: "box" }, input, ...(unit ? [make("span", { className: "unit", textContent: unit })] : [])), mark];
+	const { element, name } = row("number", ...controls.filter(Boolean));
+	let step = 1;
+	let kept = "";
+	const fit = (value) => {
+		const low = Math.max(value, least ?? -Infinity);
+		return String(Number(Math.min(low, most ?? Infinity).toFixed(places(step))));
+	};
+	const read = (text) => {
+		const value = Number.parseFloat(text.trim().replace(",", "."));
+		return Number.isFinite(value) ? fit(value) : null;
+	};
+	const draw = (text) => {
+		if (input.value !== text) input.value = text;
+		input.ariaValueNow = text || null;
+		if (!slider) return;
+		// Without a value, where the clips differ, the slider waits in the middle.
+		const at = text === "" ? (Number(least) + Number(most)) / 2 : Number(text);
+		slider.value = at;
+		slider.style.setProperty("--at", `${(100 * (at - least)) / (most - least || 1)}%`);
+		slider.classList.toggle("differ", text === "");
+	};
+	const pull = (text) => {
+		draw(text);
+		hold(key, text);
+	};
+	const done = () => {
+		if (!input.isConnected || isHeld(key) || input.value === kept) return;
+		const text = read(input.value);
+		if (text === null || text === kept) return draw(kept);
+		kept = text;
+		draw(text);
+		settle(key, text);
+	};
+	if (slider) {
+		slider.step = "any";
+		slider.addEventListener("input", () => pull(fit(Math.round(slider.value / step) * step)));
+		slider.addEventListener("change", () => isHeld(key) && settle(key, input.value));
+		slider.addEventListener("keydown", (event) => {
+			const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];
+			if (!by) return;
+			event.preventDefault();
+			pull(fit(Number(slider.value) + by * step * (event.shiftKey ? 10 : 1)));
+		});
+		slider.addEventListener("keyup", () => isHeld(key) && settle(key, input.value));
+	}
+	input.addEventListener("focus", () => input.select());
+	input.addEventListener("focusout", () => {
+		if (isHeld(key)) settle(key, input.value);
+		else done();
+	});
+	input.addEventListener("keydown", (event) => {
+		if (event.isComposing) return;
+		const by = { ArrowUp: 1, ArrowDown: -1 }[event.key];
+		if (by) {
+			event.preventDefault();
+			const from = read(input.value) ?? read(kept) ?? fit(0);
+			pull(fit(Number(from) + by * step * (event.shiftKey ? 10 : 1)));
+			return;
+		}
+		if (event.key !== "Enter" && event.key !== "Escape") return;
+		if (event.key === "Escape") draw(kept);
+		event.preventDefault();
+		event.stopPropagation();
+		back();
+	});
+	input.addEventListener("keyup", (event) => {
+		if (event.key.startsWith("Arrow") && isHeld(key)) settle(key, input.value);
+	});
+	// The number itself is pulled to the side, as in every editor; a press without a move types in it.
+	input.addEventListener("pointerdown", (event) => {
+		if (event.button || document.activeElement === input || input.disabled) return;
+		event.preventDefault();
+		const from = Number(read(input.value) ?? fit(0));
+		let moved = false;
+		const move = ({ clientX, shiftKey }) => {
+			const by = clientX - event.clientX;
+			if (!moved && Math.abs(by) < PULL) return;
+			moved = true;
+			pull(fit(from + Math.round(by) * step * (shiftKey ? 10 : 1)));
+		};
+		const end = () => {
+			input.removeEventListener("pointermove", move);
+			if (!moved) input.focus({ preventScroll: true });
+		};
+		input.setPointerCapture(event.pointerId);
+		input.addEventListener("pointermove", move);
+		input.addEventListener("lostpointercapture", end, { once: true });
+	});
+	return {
+		element,
+		set(part) {
+			step = Number(part.step ?? 1) || 1;
+			setText(name, part.label);
+			input.ariaLabel = part.label;
+			if (least !== undefined) input.ariaValueMin = least;
+			if (most !== undefined) input.ariaValueMax = most;
+			input.disabled = part.on === false;
+			if (slider) {
+				slider.ariaLabel = part.label;
+				slider.disabled = part.on === false;
+			}
+			setMark(mark, part);
+			const typing = document.activeElement === input && input.value !== kept;
+			if (isHeld(key) || typing) return;
+			kept = String(part.side ?? "");
+			draw(kept);
+		},
+	};
+}
+
+/** The label of a sample in its text style. Widths are shares of the size of the letters. */
+function drawSample(word, label, look) {
+	const wanted = JSON.stringify([label, look]);
+	if (word.dataset.look === wanted) return;
+	word.dataset.look = wanted;
+	const { font, color, bold, upper, outline, outlineWidth = 0, background, radius = 0, shadow, spoken, important } = look;
+	const mark = spoken ?? important;
+	const words = label.split(" ");
+	word.replaceChildren(
+		...words.flatMap((text, i) => {
+			const part = make("span", { textContent: text });
+			// The second word stands for the one that is being said.
+			if (i === 1 && mark) part.style.color = mark;
+			return i ? [" ", part] : [part];
+		}),
+	);
+	Object.assign(word.style, {
+		fontFamily: font ? `"${font}", system-ui` : "",
+		color: color ?? "",
+		fontWeight: bold ? "700" : "400",
+		textTransform: upper ? "uppercase" : "",
+		webkitTextStroke: outline && outlineWidth ? `${2 * outlineWidth}em ${outline}` : "",
+		background: background ?? "",
+		borderRadius: background ? `${radius / 100}em` : "",
+		textShadow: shadow ? "0 0.06em 0.18em rgb(0 0 0 / 0.75)" : "",
+	});
+}
+
+function tile({ key, media: id, drag }, { press }, feature) {
+	const picture = make("canvas", { width: 128, height: 72 });
+	const corner = make("span", { className: "side" });
+	const add = make("span", { className: "add" }, sign("add"));
+	const name = make("span", { className: "label" });
+	const face = make("span", { className: "face" }, picture, corner, add);
+	const element = make("button", { type: "button", className: "tile" }, face, name);
+	let drawn = "";
+	const does = () => element.ariaDisabled === "true" || press(key);
+	element.addEventListener("click", (event) => {
+		// The plus, or the keyboard. A plain press only takes hold of the tile.
+		if (event.detail === 0 || event.target.closest(".add")) does();
+	});
+	element.addEventListener("dblclick", (event) => event.target.closest(".add") || does());
+	element.draggable = !!drag;
+	element.addEventListener("dragstart", (event) => {
+		event.dataTransfer.setData(TILE, JSON.stringify({ feature, key }));
+		event.dataTransfer.effectAllowed = "copy";
+		event.dataTransfer.setDragImage(face, 20, 20);
+	});
+	return {
+		element,
+		set({ label, side = "", hint, on }) {
+			setText(name, label);
+			if (hint) element.dataset.tip = hint;
+			setText(corner, side);
+			corner.hidden = !side;
+			element.ariaLabel = side ? `${label}, ${side}` : label;
+			setOff(element, on);
+		},
+		draw() {
+			const file = media.get(id);
+			const film = file?.film;
+			if (!film?.count) {
+				const drawing = !id ? "effect" : file?.what === "image" ? "image" : "sound";
+				if (drawn !== drawing) {
+					drawn = drawing;
+					face.querySelector("svg.kind")?.remove();
+					const kind = sign(drawing);
+					kind.classList.add("kind");
+					face.prepend(kind);
+				}
+				return;
+			}
+			const at = film.first + Math.floor(film.count / 4);
+			if (drawn === `${at}`) return;
+			const found = pictures.get(at);
+			if (!found) return;
+			// Another moment of the file stands in until the right one is there.
+			if (pictures.has(at)) drawn = `${at}`;
+			picture.getContext("2d").drawImage(found, 0, 0, picture.width, picture.height);
+		},
+	};
+}

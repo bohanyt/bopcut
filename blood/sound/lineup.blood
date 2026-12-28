@@ -1,0 +1,228 @@
+/// Recordings of one moment in place by what they heard: two cameras, or a camera and a recorder. Hearing them is not
+/// done here. A place comes as `"places":{"cam":{"at":0,"sure":true},"mic":{"at":-1.234,"sure":true}}`: when each file
+/// began, in seconds, on a clock they share.
+namespace sound
+
+/// A recording of the scene: every clip of its file, and the sound that was taken out of them.
+priv struct Recording {
+    /// The clip that was named.
+    clip: str
+    ids: Vec<str> = []
+    /// When its file would begin on the timeline, uncut.
+    file: tempo.Time = tempo.Time.ZERO
+    first: tempo.Time = tempo.Time.ZERO
+    last: tempo.Time = tempo.Time.ZERO
+    on_main: bool = false
+    /// Why it can't be moved, or nothing.
+    why: str = ""
+}
+
+priv fn file_start(c: project.Clip) -> tempo.Time { c.start.sub(c.trim_start) }
+
+/// The recording that a clip is of. Every clip of its file goes along with it.
+priv fn recording_of(s: project.Scene, id: str, may_move: bool) -> Recording fails { No } {
+    let named = s.clip(id) ?? fail no_clip(s, id)
+    let media = source_of(named)
+    if is_compound(named) || media.is_empty() { fail no("\"${id}\" is no recording. Send clips of videos and sounds.") }
+    let out = Recording { clip: id.clone(), file: file_start(named), first: named.start, last: named.end() }
+    let on_main = "${s.track_of(id) ?? ""}" == s.tracks.main.id
+    out.on_main = on_main
+    for at in s.clips_where({ c => source_of(c) == media && !is_compound(c) }) {
+        let c = s.clip_at(at) ?? continue
+        out.ids.push(c.id.clone())
+        out.first = out.first.min(c.start)
+        out.last = out.last.max(c.end())
+        if c.retime.is_some() { out.why = "speed" }
+        else if out.why.is_empty() && file_start(c).sub(out.file).abs().ticks > 120 { out.why = "cut" }
+        if is_locked(s, c.id) && out.why.is_empty() { out.why = "locked" }
+        if !may_move && out.why.is_empty() {
+            if c.human_fields is .Some(fields) { if fields.contains("start") { out.why = "kept" } }
+        }
+    }
+    out
+}
+
+/// The one that stays: the first on the main track, else a locked one, else the longest.
+priv fn who_stays(all: Vec<Recording>) -> u64 {
+    let best: Option<u64> = .None
+    for i in 0..all.len() {
+        if !all[i].on_main || all[i].why == "speed" || all[i].why == "cut" { continue }
+        if best is .Some(b) { if all[b].first <= all[i].first { continue } }
+        best = .Some(i)
+    }
+    if best is .Some(b) { return b }
+    for i in 0..all.len() { if all[i].why == "locked" { return i } }
+    let longest: u64 = 0
+    for i in 0..all.len() { if all[i].last.sub(all[i].first) > all[longest].last.sub(all[longest].first) { longest = i } }
+    longest
+}
+
+/// Where a file began, how sure that is, and how far its clock runs away over what they share.
+@derive(Copy)
+priv struct Place { at: f64, sure: bool, agreement: f64, drift: f64, silent: bool }
+
+priv fn heard_place(places: std.json.DocNode, id: str) -> Place {
+    let none = Place { at: 0.0, sure: false, agreement: 0.0, drift: 0.0, silent: false }
+    let one = places.get(id) ?? return none
+    if !one.is_object() { return none }
+    let at = feature.number(one, "at") catch { _wrong => .None }
+    none.silent = word_in(one, "why") == "no-sound"
+    let .Some(seconds) = at else { return none }
+    Place { at: seconds, sure: flag_in(one, "sure"), agreement: number_in(one, "agreement"), drift: number_in(one, "drift"), silent: false }
+}
+
+/// What one of them is told about, as `"clips"` of the answer.
+priv struct Lined { clip: str, by: f64, why: str, trimmed: bool, place: Place }
+
+priv fn lined_json(all: Vec<Lined>) -> str {
+    let out: Vec<str> = []
+    for x in all {
+        let v = feature.Values.new()
+        v.text("clip", x.clip)
+        v.number("by", x.by)
+        if !x.why.is_empty() { v.text("why", x.why) }
+        if x.trimmed { v.flag("trimmed", true) }
+        if x.place.sure {
+            v.number("confidence", x.place.agreement)
+            v.number("drift", x.place.drift)
+        }
+        out.push(v.done())
+    }
+    "[${std.text.join(out, ",")}]"
+}
+
+priv fn why_line(why: str) -> str {
+    match why {
+        "weak" => "its sound has no clear match, so it stays where it is.",
+        "no-sound" => "it has no sound.",
+        "cut" => "it was cut and its pieces were moved. Line up first, then cut.",
+        "speed" => "it plays at another speed.",
+        "locked" => "it is locked.",
+        "outside" => "it would end before the timeline begins.",
+        _ => "a person placed it.",
+    }
+}
+
+/// Moves a recording, and trims what would come before the start of the timeline. Answers what was left of it to trim.
+priv fn move_recording(mut b: Bench, r: Recording, by: tempo.Time) -> bool fails { No } {
+    let trimmed = false
+    let early = r.first.add(by)
+    let moving = with_sounds(b.p.scenes[0], r.ids)
+    if early < tempo.Time.ZERO {
+        let gone: Vec<str> = []
+        let keep: Vec<str> = []
+        for id in moving {
+            let s = b.p.scenes[0].clone()
+            let c = s.clip(id) ?? continue
+            let start = c.start.add(by)
+            if c.end().add(by) <= tempo.Time.ZERO { gone.push(id.clone()) } else {
+                keep.push(id.clone())
+                if start < tempo.Time.ZERO {
+                    let cut = timeline.trim_start(s, b.how, mut b.ids, [id.clone()], start.neg()) catch { why => fail said(why, s) }
+                    use_edits(mut b, move cut)?
+                }
+            }
+            trimmed = true
+        }
+        if !gone.is_empty() {
+            let s = b.p.scenes[0].clone()
+            let edits = timeline.delete(s, b.how, mut b.ids, gone) catch { why => fail said(why, s) }
+            use_edits(mut b, move edits)?
+        }
+        moving = keep
+    }
+    if !moving.is_empty() { shift_beside(mut b, moving, by)? }
+    trimmed
+}
+
+/// Moves clips on their tracks, or where they have no room there, to others that have it.
+priv fn shift_beside(mut b: Bench, clips: Vec<str>, by: tempo.Time) fails { No } {
+    let s = b.p.scenes[0].clone()
+    let stay = timeline.move_clips(s, b.how, mut b.ids, clips, by, .None) catch {
+        why => {
+            if !(why is .NoRoom) { fail said(why, s) }
+            []
+        }
+    }
+    if !stay.is_empty() {
+        use_edits(mut b, move stay)?
+        return
+    }
+    // Pictures and sounds have tracks of their own. A sound that goes along with its picture has moved already.
+    for sounds in [false, true] {
+        let some = [id.clone() for id in clips if s.tracks.audio.any({ t => t.clips.any({ c => c.id == id }) }) == sounds]
+        if some.is_empty() { continue }
+        let left = start_on(b, some[0])
+        let was = if s.clip(some[0]) is .Some(c) { c.start } else { left }
+        let rest = by.sub(left.sub(was))
+        if rest == tempo.Time.ZERO { continue }
+        let now = b.p.scenes[0].clone()
+        let edits = timeline.move_clips(now, b.how, mut b.ids, some, rest, .Some(.Auto)) catch { why => fail said(why, now) }
+        use_edits(mut b, move edits)?
+    }
+}
+
+/// `sound.line_up`: puts recordings of one moment in place. The first on the main track stays, and the others move, each
+/// with all its pieces. One whose place is not sure stays where it is. `"move":false` only says how far each would go.
+priv fn line_up(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let over = is_person(ask)? || may_change_all(ask)?
+    let all: Vec<Recording> = []
+    for id in field_texts(ask, "clips")? {
+        let r = recording_of(s, id, over)?
+        if !all.any({ x => x.ids.contains(id) }) { all.push(move r) }
+    }
+    if all.len() < 2 || all.len() > 12 { fail no("Send \"clips\" with 2 to 12 clips, each of another recording of the same moment.") }
+    let places = ask.get("places") ?? return needs(["places"], [r.clip.clone() for r in all], "", line_up_order(ask, s, [r.clip.clone() for r in all])?)
+    if !places.is_object() { fail no("\"places\" is when each recording began, in seconds on one clock, as \"places\":{\"${all[0].clip}\":{\"at\":0,\"sure\":true}}.") }
+    let moves = field_flag(ask, "move")? ?? true
+
+    let stays = who_stays(all)
+    let base = heard_place(places, all[stays].clip)
+    let b = bench_for(ask, p, s, "line")?
+    let out: Vec<Lined> = []
+    let told: Vec<str> = []
+    for i in 0..all.len() {
+        if i == stays { continue }
+        let place = heard_place(places, all[i].clip)
+        let one = Lined { clip: all[i].clip.clone(), by: 0.0, why: all[i].why.clone(), trimmed: false, place }
+        if place.silent { one.why = "no-sound" }
+        else if !place.sure || !base.sure { one.why = "weak" }
+        else if one.why.is_empty() || one.why == "locked" || one.why == "kept" {
+            // How far its file is from where the other one says it began, and from there to a whole frame.
+            let far = tempo.Time.seconds(place.at - base.at).sub(all[i].file.sub(all[stays].file))
+            let to = b.how.fps.grid().nearest(all[i].first.add(far))
+            // Half a frame off is in place: moving it would gain nothing.
+            let by = if far.abs().add(far.abs()) <= b.how.frame() { tempo.Time.ZERO } else { to.sub(all[i].first) }
+            if all[i].last.add(by) <= tempo.Time.ZERO { one.why = "outside" }
+            else {
+                one.by = by.to_seconds()
+                if moves && one.why.is_empty() && by != tempo.Time.ZERO { one.trimmed = move_recording(mut b, all[i], by)? }
+            }
+        }
+        if !one.why.is_empty() {
+            let name = if s.clip(one.clip) is .Some(c) { c.name.clone() } else { one.clip.clone() }
+            told.push("${name}: ${why_line(one.why)}")
+        }
+        out.push(move one)
+    }
+    let v = feature.Values.new()
+    v.text("stays", all[stays].clip)
+    v.json("clips", lined_json(out))
+    if !told.is_empty() { v.text("told", std.text.join(told, "\n")) }
+    // Nothing to move is an answer too: they are in place, or it says why not.
+    if b.edits.is_empty() { return feature.says(v) }
+    answer(ask, p, "Line up by sound", std.mem.take(mut b.edits), v)?
+}
+
+/// The same message again, for the one who listens to the recordings.
+priv fn line_up_order(ask: std.json.DocNode, s: project.Scene, ids: Vec<str>) -> feature.Values fails { No } {
+    let v = feature.Values.new()
+    v.text("do", "sound.line_up")
+    v.text("scene", s.id)
+    v.json("clips", list_json(ids))
+    if is_person(ask)? { v.flag("person", true) }
+    if may_change_all(ask)? { v.flag("over", true) }
+    if field_flag(ask, "move")? is .Some(moves) { v.flag("move", moves) }
+    v
+}

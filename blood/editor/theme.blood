@@ -93,7 +93,6 @@ pub struct Theme {
     pub ruler_h: f32 = 28.0
     pub tracks_min: f32 = 80.0
     pub scroll_h: f32 = 14.0
-    pub details_h: f32 = 54.0
 
     // Sizes.
     /// The column with the names of the tracks.

@@ -1,6 +1,7 @@
 // The page of the check: the effects as nodes, in a graph that is mixed at once and in one that plays.
 
 import { change, drop, end, loudnessMeter, make, meter, ready, tail } from "../../web/sound/sound.js";
+import { Meter } from "../../web/sound/meter.js";
 import { Chain } from "../../web/sound/chain.js";
 
 const RATE = 48000;
@@ -122,4 +123,31 @@ async function live(settings, seconds) {
 	return { worst, compared, heard, silent, meters, loudness: [mostLoud, heardLoud.at(-1)?.peak ?? null, heardLoud[0]?.lufs ?? null] };
 }
 
-window.check = { offline, ends, live, ready: true };
+/** The meter on the page, with a tone of -20 dB on the left side only, and what it shows at each moment. */
+async function metered() {
+	const context = new AudioContext({ sampleRate: RATE });
+	await context.resume();
+	const mix = new GainNode(context, { gain: 0.1 });
+	const one = new Meter(document.body);
+	const wait = (seconds) => new Promise((done) => setTimeout(done, seconds * 1000));
+	await one.listen(context, mix);
+	const tone = new OscillatorNode(context, { frequency: 1000 });
+	const left = new ChannelMergerNode(context, { numberOfInputs: 2 });
+	tone.connect(left, 0, 0).connect(mix);
+	tone.start();
+	await wait(0.5);
+	const before = one.shown;
+	one.play();
+	await wait(1.6);
+	const during = one.shown;
+	const text = one.element.innerText.replace(/\s+/g, " ");
+	one.stop();
+	const after = one.shown;
+	one.play();
+	const again = one.shown;
+	one.deaf();
+	await context.close();
+	return { before, during, after, again, text };
+}
+
+window.check = { offline, ends, live, metered, ready: true };

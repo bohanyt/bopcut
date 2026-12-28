@@ -1,0 +1,186 @@
+// What the player asks for: the picture of each layer, from the painters and readers of this folder.
+//
+//   const sources = new Sources({ address, changed });
+//   const player = new Player(device, { width, height, sources });
+//   sources.scale = width / frame.width;       // so that texts are painted for the size they are seen at
+//
+// With `exact` a layer has no picture until the very frame is there: ask, `await settled()`, ask again.
+
+import { Graphics } from "./graphics.js";
+import { Pictures } from "./pictures.js";
+import { Texts } from "./text.js";
+import { Videos } from "./video.js";
+
+/** Whether a layer is a 3D model, or a text with a thickness: those are drawn by who draws 3D. */
+const isSolid = (read) => (read.source === "image" && read.settings.has("modelPlacement")) || (read.source === "text" && read.settings.get("text3d.enabled", false) === true);
+
+export class Sources {
+	/** Pixels that are drawn for one pixel of the frame. */
+	scale = 1;
+	#address;
+	#changed;
+	#exact;
+	/** Goes up when something has arrived. */
+	#arrived = 0;
+	#luts = new Map();
+	#blocks = new Map();
+	#waits = new Set();
+	#notes = [];
+
+	/** The player that draws with these: who shows them sets it. For the flat clips of a 3D space. */
+	player = null;
+
+	/**
+	 * `address(kind, name)` answers where a file is: `media` or `sticker`. `changed()` is called when something has
+	 * arrived and the same frame looks different now. `space(given)` makes who draws 3D: see README.md.
+	 */
+	constructor({ address, changed, exact = false, space = null } = {}) {
+		this.#address = address ?? (() => null);
+		this.#changed = () => {
+			this.#arrived++;
+			changed?.();
+		};
+		this.#exact = exact;
+		const more = { address: this.#address, changed: this.#changed };
+		this.texts = new Texts(more);
+		this.graphics = new Graphics(more);
+		this.pictures = new Pictures(more);
+		this.videos = new Videos({ ...more, exact });
+		const flat = (read, frame, scale, keep) => this.player?.flat(read, frame, scale, keep) ?? null;
+		this.threeD = space?.({ ...more, exact, flat, arrived: () => this.#arrived }) ?? null;
+		// The player calls these by themselves.
+		for (const name of ["begin", "layer", "picture", "lut", "space"]) this[name] = this[name].bind(this);
+	}
+
+	begin() {
+		this.#blocks.clear();
+		this.videos.begin();
+		this.pictures.begin();
+		this.threeD?.begin?.();
+	}
+
+	/** The device to draw 3D with: at the start, and another one after that was lost. */
+	use(device) {
+		this.threeD?.use(device);
+	}
+
+	/** The picture of a frame whose layers stand in one 3D space; `layer` is the compound clip it is, or null. */
+	space(frame, layer) {
+		if (this.threeD) return this.threeD.space(frame, layer, this.scale);
+		this.#note("3D", "3D scenes are not drawn yet.");
+		return null;
+	}
+
+	/** The picture of a layer of the reader that stands in `frame`. */
+	layer(read, frame) {
+		if (this.threeD && isSolid(read)) return this.threeD.layer(read, frame, this.scale);
+		switch (read.source) {
+			case "text": {
+				const source = this.texts.source(read, frame, this.scale);
+				this.#blocks.set(read.clip, source.block);
+				return source;
+			}
+			case "video":
+				return this.videos.frame(read.clip, read.name, read.time ?? 0);
+			case "image":
+				return this.pictures.source("media", read.name, read.seconds, this.#exact);
+			case "sticker":
+				return this.pictures.source("sticker", read.name, read.seconds, this.#exact);
+			case "graphic":
+				return this.graphics.source(read, frame, this.scale);
+			default:
+				this.#note(read.name ?? read.source, `Clips of the kind "${read.name ?? read.source}" are not drawn yet.`);
+				return null;
+		}
+	}
+
+	/** How large a text of the last frame stands, `[width, height]` before its own scale, or nothing when it is not in it. */
+	block(clip) {
+		return this.#blocks.get(clip) ?? null;
+	}
+
+	/** A picture of a blurred background. */
+	picture(read) {
+		if (read.kind === "video") return this.videos.frame("background", read.name, read.time ?? 0);
+		return this.pictures.source("media", read.name, null, this.#exact);
+	}
+
+	/** The text of a colour table, by the file an effect names, or nothing while it is on its way. */
+	lut(name) {
+		const kept = this.#luts.get(name);
+		if (kept !== undefined) return kept;
+		this.#luts.set(name, null);
+		const wait = (async () => {
+			try {
+				const address = await this.#address("media", name);
+				if (!address) throw Error("it has no address");
+				const response = await fetch(address);
+				if (!response.ok) throw Error(`the server answers ${response.status}`);
+				this.#luts.set(name, await response.text());
+				this.#changed();
+			} catch (e) {
+				this.#note(name, `This colour table cannot be read: ${e?.message ?? e}.`);
+			}
+		})().finally(() => this.#waits.delete(wait));
+		this.#waits.add(wait);
+		return null;
+	}
+
+	/**
+	 * Opens what a frame of a moment ahead shows, so that a cut does not wait for its video. `early` are the ticks
+	 * its clips may already have run by then.
+	 */
+	warm(frame, early = 0) {
+		const layer = (read) => {
+			if (!read) return;
+			if (isSolid(read) || (read.source === "scene" && read.frame?.isSpace)) this.threeD?.warm?.(read, early);
+			if (isSolid(read)) return;
+			if (read.source === "video") this.videos.warm(read.clip, read.name, (read.time ?? 0) - early);
+			else if (read.source === "image") this.pictures.source("media", read.name, read.seconds);
+			else if (read.source === "sticker") this.pictures.source("sticker", read.name, read.seconds);
+			else if (read.source === "scene" && read.frame) this.warm(read.frame, early);
+		};
+		for (const item of frame.items) {
+			if (item.kind === "layer") layer(item.layer);
+			else if (item.kind === "transition") {
+				layer(item.from);
+				layer(item.to);
+			}
+		}
+	}
+
+	/** Whether something the last frame asked for is still on its way. Of a video only with `exact`. */
+	get waiting() {
+		return this.#waits.size > 0 || [this.texts, this.graphics, this.pictures, this.videos, this.threeD].some((one) => one?.waiting);
+	}
+
+	/** Resolves when nothing is on its way any more: it is there, or cannot come and `notes` says why. */
+	async settled() {
+		await Promise.all([...this.#waits, this.texts.settled(), this.graphics.settled(), this.pictures.settled(), this.videos.settled(), this.threeD?.settled()]);
+	}
+
+	/** What cannot be shown and why, in plain words: `{ name, problem }`. */
+	get notes() {
+		return [...this.#notes, ...this.graphics.notes, ...this.pictures.notes, ...this.videos.notes, ...(this.threeD?.notes ?? [])];
+	}
+
+	#note(name, problem) {
+		if (!this.#notes.some((n) => n.name === name && n.problem === problem)) this.#notes.push({ name, problem });
+	}
+
+	/** A file has other bytes, or is there now. */
+	forget(name) {
+		this.pictures.forget(name);
+		this.videos.forget(name);
+		this.threeD?.forget?.(name);
+		this.#luts.delete(name);
+		this.#notes = this.#notes.filter((n) => n.name !== name);
+	}
+
+	close() {
+		this.texts.close();
+		this.pictures.close();
+		this.videos.close();
+		this.threeD?.close();
+	}
+}

@@ -174,8 +174,9 @@ priv fn read(ask: std.json.DocNode, p: project.Project) -> feature.Reply {
             }
             count += t.clips.len()
             let locked = if t.locked { " (locked)" } else { "" }
-            let all = if spans.is_empty() { "empty" } else { std.text.join(spans, " | ") }
-            lines.push("${kind} ${t.id}${locked}: ${all}")
+            // The id of a track and those of its clips look alike: the line says which is which.
+            let all = if spans.is_empty() { ": empty" } else { ", clips: ${std.text.join(spans, " | ")}" }
+            lines.push("track ${t.id} (${kind})${locked}${all}")
         }
     }
     // What a person or an agent left to be read, and is not done yet.
@@ -319,6 +320,8 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
     if duration <= tempo.Time.ZERO { return feature.refuses("\"duration\" has to be above 0, in seconds, as {\"duration\":4.5}.") }
     let start = time_of(ask, "start")? ?? tempo.Time.ZERO
     let from = time_of(ask, "from")? ?? tempo.Time.ZERO
+    let rate = feature.number(ask, "rate")? ?? 1.0
+    if !(rate >= timeline.SLOWEST && rate <= timeline.FASTEST) { return feature.refuses(wanted_rate()) }
     if start < tempo.Time.ZERO || from < tempo.Time.ZERO { return feature.refuses("\"start\" and \"from\" can't be below 0.") }
     let sent = feature.text(ask, "text")?
     let words = if sent is .Some(given) { given.clone() } else { std.text.from_utf8_lossy(body) }
@@ -351,15 +354,24 @@ priv fn place_clip(ask: std.json.DocNode, body: [u8], p: project.Project) -> fea
         c.params.set("transform.scaleX", .Number(scale))
         c.params.set("transform.scaleY", .Number(scale))
     }
+    // "duration" is the time on the timeline, so a faster clip plays more of its file.
+    if rate != 1.0 {
+        if !(c.content is .Video(_) | .Sound(_)) { return feature.refuses("\"rate\" is for a video or a sound. Leave it out.") }
+        c.retime = timeline.stored_speed(project.Retime { rate })
+    }
+    let played = timeline.Speed.of(c.retime).media_after(from, duration)
     // An image has no length: it shows as long as it is asked to.
     let is_image = c.content is .Image(_)
     if is_image { c.trim_start = tempo.Time.ZERO }
     let whole = time_of(ask, "length")?
     if whole is .Some(length) && !is_image {
         // The whole length of the file: the clip can then be made longer up to it, and no further.
-        if length < from.add(duration) { return feature.refuses("The file is ${sec(length)} s long, and \"from\" plus \"duration\" is ${sec(from.add(duration))}. Send a shorter \"duration\".") }
+        if length < played {
+            let sum = if rate == 1.0 { "\"from\" plus \"duration\" is ${sec(played)}" } else { "\"from\" plus \"duration\" at \"rate\" ${num(rate)} is ${sec(played)}" }
+            return feature.refuses("The file is ${sec(length)} s long, and ${sum}. Send a shorter \"duration\".")
+        }
         c.source_duration = .Some(length)
-        c.trim_end = length.sub(from).sub(duration)
+        c.trim_end = length.sub(played)
     }
     let on = feature.text(ask, "track")?
     let to: timeline.Where = if on is .Some(track) { .On(track.clone()) } else { .Auto }
@@ -570,8 +582,9 @@ priv fn transform(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
     let part = part_for(ask, p, s, c, fill)?
     if part is .Some(half) {
         if ["x", "y", "scale", "turn"].any({ key => feature.has(ask, key) }) { return feature.refuses("\"fill\" says where the clip is and how large. Leave \"x\", \"y\", \"scale\" and \"turn\" out.") }
-        if c.animations.any({ a => a.path.starts_with("transform.") }) { return feature.refuses("\"${id}\" has keyframes for its place or size, so it can't stay in a half of the frame. Send animation.clear first.") }
-        let new = place.over_part(c, file_size(ask)?, s.canvas ?? p.settings.canvas, half, (0.5, 0.5))
+        let size = file_size(ask)?
+        let made = place.cover_part(c, size, s.canvas ?? p.settings.canvas, half, (0.5, 0.5)) catch { why => return feature.refuses(why.why) }
+        let new = made.clip.clone()
         if feature.number(ask, "opacity")? is .Some(opacity) { new.params.set("opacity", .Number(opacity.clamp(0.0, 1.0))) }
         let v = feature.Values.new()
         v.text("clip", id)
@@ -603,10 +616,12 @@ priv fn transform(ask: std.json.DocNode, p: project.Project) -> feature.Reply fa
 }
 
 /// The half of the frame that "fill" is about: the one it names, or the one the clip fills already. Also the whole
-/// frame for a clip that leaves its half. None when it is about the whole frame as usual.
+/// frame for a clip that leaves its half or has keyframes. None when it is about the whole frame as usual.
 priv fn part_for(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip, fill: Fill) -> Option<place.Part> fails { feature.Wrong } {
     if fill is .No || !(c.content is .Video(_) | .Image(_)) { return .None }
     let held = place.held_part(c, file_size(ask)?, s.canvas ?? p.settings.canvas)
     let part = if fill is .Named { part } { part } else { held }
-    if part == .Whole && held == .Whole { .None } else { .Some(part) }
+    // Keyframes for its size go along with it, as in a half.
+    let is_keyed = c.animations.any({ a => a.path.starts_with("transform.position") || a.path.starts_with("transform.scale") })
+    if part == .Whole && held == .Whole && !is_keyed { .None } else { .Some(part) }
 }

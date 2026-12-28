@@ -1,0 +1,299 @@
+/// Finding a sound or a song by its name, and putting it on the timeline. The server asks the sources and fetches the
+/// file (`"found"`, `"fetched"`): which sources a kind has, what matches, which licences a video may use and what a person
+/// has to write under it is decided here.
+namespace sound
+
+/// A sound somewhere: in the person's own folders, or at a site.
+priv struct Hit { source: str, id: str, name: str, tags: Vec<str>, seconds: Option<f64>, by: str, page: str, preview: str, licence: str, licence_url: str }
+
+priv fn sources_of(kind: str) -> Vec<str> { if kind == "music" { ["library", "online", "openverse"] } else { ["library", "myinstants", "openverse"] } }
+
+priv fn kind_in(ask: std.json.DocNode) -> str fails { No } {
+    let kind = field_text(ask, "kind")? ?? "effect"
+    if kind != "effect" && kind != "music" { fail no("\"kind\" is \"effect\" or \"music\". Left out it is a sound effect.") }
+    kind
+}
+
+/// The words of a name or a search: small letters and digits, whatever stands between them.
+priv fn words_in(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let word = ""
+    for c in text.lower().chars() {
+        if std.text.is_alphanumeric(c) { std.text.push_char(mut word, c) } else if !word.is_empty() {
+            out.push(word.clone())
+            word = ""
+        }
+    }
+    if !word.is_empty() { out.push(word) }
+    out
+}
+
+/// How well a sound fits: 0 when its name has the words side by side, 1 when they are in its name, 2 in its name and
+/// tags, 3 when the site found it by something else.
+priv fn fit(name: str, tags: Vec<str>, wanted: Vec<str>) -> u64 {
+    let own = words_in(name)
+    if " ${std.text.join(own, " ")} ".contains(" ${std.text.join(wanted, " ")} ") { return 0 }
+    if has_all(own, wanted) { return 1 }
+    for tag in tags { own.append_move(words_in(tag)) }
+    if has_all(own, wanted) { 2 } else { 3 }
+}
+
+/// A part of a word counts: "explo" finds an explosion.
+priv fn has_all(words: Vec<str>, wanted: Vec<str>) -> bool {
+    for w in wanted { if !words.any({ x => x.contains(w) }) { return false } }
+    true
+}
+
+/// A licence in the one way it is written here: "cc0", "pdm", "by", "by-sa", or as the source has it.
+priv fn licence_named(text: str) -> str {
+    let low = text.lower().trim().replace("_", "-")
+    if low.contains("public domain") { return "pdm" }
+    let bare = low.replace("cc ", "").replace("cc-", "")
+    std.text.split(bare, " ")[0].clone()
+}
+
+/// Whether a video that is cut, set to music and paid for by ads may use it.
+priv fn may_use(licence: str) -> bool { licence == "cc0" || licence == "pdm" || needs_credit(licence) }
+
+/// Whether the video has to name who made it.
+priv fn needs_credit(licence: str) -> bool { licence == "by" || licence == "by-sa" }
+
+/// "CC BY-SA 4.0". The version is in the address of the licence.
+priv fn licence_title(licence: str, url: str) -> str {
+    if licence == "pdm" { return "public domain" }
+    let title = if licence == "cc0" { "CC0" } else { "CC ${licence.upper()}" }
+    for part in std.text.split(url, "/") {
+        let raw: [u8] = part
+        if raw.len() == 3 && raw[1] == '.' { return "$title $part" }
+    }
+    title
+}
+
+/// What a source answers: every sound that a video may use, in the order of how well it fits. Those equally good stay in
+/// the order of the sources. `refused` counts the ones whose licence is not good enough.
+priv struct Found { hits: Vec<Hit>, refused: u64, silent: Vec<str> }
+
+priv fn found_in(found: std.json.DocNode, kind: str, query: str) -> Found {
+    let wanted = words_in(query)
+    let order = sources_of(kind)
+    let rows: Vec<(u64, Hit)> = []
+    let out = Found { hits: [], refused: 0, silent: [] }
+    let results = found.get("results") ?? return out
+    if !results.is_array() { return out }
+    let items = results.elems()
+    while items.next(results) is .Some(item) {
+        let tags = feature.texts(item, "tags") catch { _wrong => .None }
+        let seconds = feature.number(item, "seconds") catch { _wrong => .None }
+        let hit = Hit {
+            source: word_in(item, "source"), id: word_in(item, "ref"), name: word_in(item, "name"), tags: tags ?? [], seconds
+            by: word_in(item, "by"), page: word_in(item, "page"), preview: word_in(item, "preview")
+            licence: licence_named(word_in(item, "licence")), licence_url: word_in(item, "licenceUrl")
+        }
+        let place = order.find_index({ x => x == hit.source }) ?? continue
+        if hit.id.is_empty() || hit.name.is_empty() { continue }
+        if (hit.licence.is_empty() && hit.source == "openverse") || (!hit.licence.is_empty() && !may_use(hit.licence)) {
+            out.refused += 1
+            continue
+        }
+        let fits = fit(hit.name, hit.tags, wanted)
+        // A site finds by more than the name. The person's own folders are only names.
+        if hit.source == "library" && fits == 3 { continue }
+        rows.push((fits * 10 + place, hit))
+    }
+    rows.sort_by_key { x => x.0 }
+    for row in rows { if out.hits.len() < MOST_HITS { out.hits.push(row.1.clone()) } }
+    let errors = found.get("errors") ?? return out
+    if !errors.is_array() { return out }
+    let sources = errors.elems()
+    while sources.next(errors) is .Some(item) { out.silent.push(word_in(item, "source")) }
+    out
+}
+
+priv const MOST_HITS: u64 = 24
+
+/// What an agent reads of one: its name, its length, and what to send for it.
+priv fn hit_line(h: Hit) -> str {
+    let long = if h.seconds is .Some(x) { " ${num(x)} s" } else { "" }
+    let mark = if h.licence.is_empty() { "" } else { ", ${licence_title(h.licence, h.licence_url)}${if needs_credit(h.licence) { ": needs a credit" } else { "" }}" }
+    let v = feature.Values.new()
+    v.text("source", h.source)
+    v.text("ref", h.id)
+    "\"${h.name}\"$long$mark ${v.done()}"
+}
+
+priv fn hit_json(h: Hit) -> str {
+    let v = feature.Values.new()
+    v.text("source", h.source)
+    v.text("ref", h.id)
+    v.text("name", h.name)
+    if h.seconds is .Some(x) { v.number("seconds", x) }
+    if !h.by.is_empty() { v.text("by", h.by) }
+    if !h.preview.is_empty() { v.text("preview", h.preview) }
+    if !h.licence.is_empty() { v.text("licence", h.licence) }
+    if !h.licence_url.is_empty() { v.text("licenceUrl", h.licence_url) }
+    v.done()
+}
+
+/// `sound.find`: sounds or songs by name, the best first. For a person the answer has them for the tab, as `"finding"`.
+priv fn find(ask: std.json.DocNode) -> feature.Reply fails { No } {
+    let query = field_text(ask, "query")? ?? ""
+    if words_in(query).is_empty() { fail no("\"query\" is missing: a few words of the name, as \"query\":\"vine boom\".") }
+    let kind = kind_in(ask)?
+    let known = sources_of(kind)
+    for source in field_texts(ask, "sources")? { if !known.contains(source) { fail no("There is no source \"${source}\" for this. Send some of: ${std.text.join(known, ", ")}, or leave \"sources\" out.") } }
+    let given = ask.get("found") ?? fail no("This program can't look for sounds. Put the file into the project, and it is in the Sounds tab.")
+    let all = found_in(given, kind, query)
+    let v = feature.Values.new()
+    if is_person(ask)? {
+        let now = feature.Values.new()
+        now.text("kind", kind)
+        now.text("query", query)
+        now.json("results", "[${std.text.join([hit_json(h) for h in all.hits], ",")}]")
+        if !all.silent.is_empty() { now.json("silent", list_json(all.silent)) }
+        v.json("finding", now.done())
+        return feature.says(v)
+    }
+    v.count("found", all.hits.len())
+    if all.refused > 0 { v.count("notAllowed", all.refused) }
+    if !all.silent.is_empty() { v.json("noAnswer", list_json(all.silent)) }
+    if all.hits.is_empty() { v.text("note", "Nothing by this name. Try other words, or fewer.") }
+    .Says { values: v.done(), text: std.text.join([hit_line(h) for h in all.hits], "\n") }
+}
+
+/// Who made a sound, and what it may be used for: what the project keeps with the file.
+priv struct Credit { licence: str, url: str, by: str, title: str, page: str }
+
+priv fn credit_of(file: std.json.DocNode) -> Option<Credit> {
+    let c = file.get("credit") ?? return .None
+    let licence = licence_named(word_in(c, "licence"))
+    if licence.is_empty() { return .None }
+    .Some(Credit { licence, url: word_in(c, "licenceUrl"), by: word_in(c, "by"), title: word_in(c, "title"), page: word_in(c, "page") })
+}
+
+/// The line for the description of the video: `"Rain" by Ana, https://…, CC BY 4.0 https://…`.
+priv fn credit_line(c: Credit) -> str {
+    let out = "\"${if c.title.is_empty() { "Untitled" } else { c.title.clone() }}\""
+    if !c.by.is_empty() { out = "$out by ${c.by}" }
+    if !c.page.is_empty() { out = "$out, ${c.page}" }
+    out = "$out, ${licence_title(c.licence, c.url)}"
+    if !c.url.is_empty() { out = "$out ${c.url}" }
+    out
+}
+
+/// `sound.use`: a sound that `sound.find` found, on the timeline. The server has put its file into the project.
+priv fn use_found(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let source = field_text(ask, "source")? ?? ""
+    if source.is_empty() || (field_text(ask, "ref")? ?? "").is_empty() { fail no("Send \"source\" and \"ref\" as sound.find answers them, as {\"source\":\"library\",\"ref\":\"boom.mp3\",\"at\":2}.") }
+    let kind = kind_in(ask)?
+    if !sources_of(kind).contains(source) { fail no("There is no source \"${source}\" for this. Send one of: ${std.text.join(sources_of(kind), ", ")}.") }
+    let at = number_from(ask, "at", 0.0, 1000000.0, " seconds")? ?? fail no("\"at\" is missing: where it starts on the timeline, in seconds, as \"at\":2.")
+    let volume = number_from(ask, "volume", QUIETEST, LOUDEST, " dB")?
+    let most = number_from(ask, "seconds", 0.1, 1000000.0, " seconds")?
+    let file = ask.get("fetched") ?? fail no("This program can't fetch sounds. Put the file into the project, and it is in the Sounds tab.")
+    let id = word_in(file, "id")
+    let length = number_in(file, "length")
+    if id.is_empty() || !(length > 0.0) { fail no("The file of this sound could not be read. Choose another one.") }
+    let credit = credit_of(file)
+    // Looked at again here: what a list left out can be asked for by its name.
+    if credit is .Some(c) { if !may_use(c.licence) { fail no("The licence of this sound (${c.licence}) does not allow it in a video that is edited or earns money. Choose another one.") } }
+    else if source == "openverse" { fail no("The licence of this sound is not known. Choose another one.") }
+    let whole = tempo.Time.seconds(length)
+    let plays = if most is .Some(x) { whole.min(p.settings.fps.grid().nearest(tempo.Time.seconds(x))) } else { whole }
+    let name = word_in(file, "name")
+    let c = project.Clip { id: "", name: if name.is_empty() { id.clone() } else { name }, content: .Sound(id.clone()), start: tempo.Time.seconds(at), duration: plays, trim_end: whole.sub(plays), source_duration: .Some(whole) }
+    if volume is .Some(x) { c.params.set("volume", .Number(fine(x))) }
+    let ids = timeline.Ids.new("sound")
+    let how = how_of(ask, p)?
+    let to = sound_track(s, field_text(ask, "track")? ?? "")
+    let edits = timeline.add(s, how, mut ids, move c, to) catch { why => fail said(why, s) }
+    let v = feature.Values.new()
+    let made = timeline.new_clips(edits)
+    if !made.is_empty() { v.text("clip", made[0]) }
+    v.number("length", plays.to_seconds())
+    if credit is .Some(c) {
+        if needs_credit(c.licence) { v.text("credit", credit_line(c)) }
+        if c.licence == "by-sa" { v.text("note", "Share alike: the video has to be shared under the same licence. Tell the person.") }
+    }
+    answer(ask, p, if kind == "music" { "Add music" } else { "Add a sound" }, move edits, v)?
+}
+
+/// The audio track that was named, or one with room.
+priv fn sound_track(s: project.Scene, track: str) -> timeline.Where {
+    if s.track(track) is .Some(t) { if t.kind == .Audio && !t.locked { return .On(track.clone()) } }
+    .Auto
+}
+
+/// A file that is heard, and when it begins.
+priv struct HeardFile { media: str, from: f64 }
+
+/// The files heard in a scene from `from` to `to`, its seconds, that is shown from `on` on. Compound clips are looked into.
+priv fn heard_files(p: project.Project, s: project.Scene, from: f64, to: f64, on: f64, depth: u64, mut out: Vec<HeardFile>) {
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        if t.muted || t.hidden { continue }
+        for c in t.clips {
+            if c.hidden || !is_heard(c) || c.params.flag("muted") == Option.Some(true) { continue }
+            let first = std.f64.max(c.start.to_seconds(), from)
+            let last = std.f64.min(c.end().to_seconds(), to)
+            if last <= first { continue }
+            let now = on + first - from
+            if c.content is .Compound { scene, .. } {
+                let inner = p.scene(scene) ?? continue
+                if depth >= 8 { continue }
+                let speed = picture.Speed.new(c.retime, c.trim_start)
+                let one = speed.source_at((first - c.start.to_seconds()) * tempo.SECOND.to_f64()) / tempo.SECOND.to_f64()
+                let two = speed.source_at((last - c.start.to_seconds()) * tempo.SECOND.to_f64()) / tempo.SECOND.to_f64()
+                heard_files(p, inner, std.f64.min(one, two), std.f64.max(one, two), now, depth + 1, mut out)
+                continue
+            }
+            let media = source_of(c)
+            if !media.is_empty() { out.push(HeardFile { media, from: now }) }
+        }
+    }
+}
+
+priv struct Credited { media: str, credit: Credit }
+
+/// The files of the project, `"media"`, whose maker has to be named.
+priv fn files_with_credit(ask: std.json.DocNode) -> Vec<Credited> {
+    let out: Vec<Credited> = []
+    let list = ask.get("media") ?? return out
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(item) {
+        let credit = credit_of(item) ?? continue
+        if needs_credit(credit.licence) { out.push(Credited { media: word_in(item, "id"), credit }) }
+    }
+    out
+}
+
+/// The credits a scene asks for, each once, in the order they are first heard. The second value: whether one of them wants
+/// the video shared alike.
+priv fn credits_in(ask: std.json.DocNode, p: project.Project, s: project.Scene) -> (Vec<str>, bool) {
+    let lines: Vec<str> = []
+    let alike = false
+    let known = files_with_credit(ask)
+    if known.is_empty() { return (lines, alike) }
+    let heard: Vec<HeardFile> = []
+    heard_files(p, s, 0.0, std.f64.INFINITY, 0.0, 0, mut heard)
+    heard.sort_by({ a, b => tempo.Time.seconds(a.from).cmp(tempo.Time.seconds(b.from)) })
+    for h in heard {
+        let i = known.find_index({ f => f.media == h.media }) ?? continue
+        let line = credit_line(known[i].credit)
+        if lines.contains(line) { continue }
+        if known[i].credit.licence == "by-sa" { alike = true }
+        lines.push(line)
+    }
+    (lines, alike)
+}
+
+/// `sound.credits`: the lines for the description of the video.
+priv fn credits(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let (lines, alike) = credits_in(ask, p, s)
+    let v = feature.Values.new()
+    v.count("credits", lines.len())
+    if alike { v.text("note", "Share alike: the video has to be shared under the same licence. Tell the person.") }
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
+}

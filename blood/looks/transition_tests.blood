@@ -70,7 +70,14 @@ test "a slide moves both, as far as the picture is wide now" {
     let wide = c.project.clone()
     wide.settings.canvas = project.Size { width: 1920.0, height: 1080.0 }
     for time in [4.0f64, 4.1, 4.3] { assert near(x_at(wide, "two", time) - x_at(wide, "two~slide-left", time), 1920.0) }
-    assert near(x_at(wide, "two", 4.0) - x_at(wide, "two", 5.0), 1920.0)
+    assert near(x_at(wide, "two", 4.0), 1920.0) && near(x_at(wide, "two", 5.0), 0.0)
+    assert near(x_at(wide, "two~slide-left", 4.0), 0.0) && x_at(wide, "two~slide-left", 4.4666) < -1700.0
+    // A key that a person moved stays as it is, on any canvas.
+    let own = wide.clone()
+    let .One(channel) = own.scenes[0].tracks.main.clips[1].animations[0].channels.clone() else { return }
+    channel.keys[0].value = .Number(300.0)
+    own.scenes[0].tracks.main.clips[1].animations[0].channels = .One(channel)
+    assert near(x_at(own, "two", 4.0), 300.0)
     // Another length moves both again, and a kind that moves nothing lets the clip stand still.
     let _ = send(mut c, "transition", r#"{"clip":"two","seconds":1}"#)
     assert keys(clip(c, "two"), "transform.positionX") == "0=1080 1=0"

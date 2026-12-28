@@ -1,18 +1,25 @@
 The project's files: add one, list them, find one again.
 == media.list
-The files of the project, a line each: id, kind, length, size, name. MISSING: the file is not where it was.
+The files of the project, a line each: id, kind, length, size, name. MISSING: the file is not where it was. "folders":true also shows the files media.add can bring in; a project without files shows them by itself.
 {"do":"media.list"}
 == media.add
-Brings a file into the project. "path" is counted from a folder the person opened, or whole. The answer names its id ("media"): place takes that. "copy":true keeps a copy with the project.
+Brings a file into the project. "path" is one that media.list with "folders":true shows, or whole. The answer names its id ("media"): place takes that. "copy":true keeps a copy with the project.
 {"do":"media.add","path":"take 1.mp4"}
 == media.found
-A file that is MISSING is looked for in the opened folders, or send its "path". Only the same recording is taken; "over":true takes any.
+A file that is MISSING is looked for in the opened folders by its name, or send its "path". Only the same recording is taken; "over":true takes any.
 {"do":"media.found","media":"take-1"}
+== media.fetch
+Fetches a video from a link into the project: a part with "start" and "end" (seconds, or "1:02:03"), all of it without, or "last":60 of a stream that still runs. "audio":true takes the sound alone. The answer names its id ("media") for place; the file begins at "start". A long one says that it is still being fetched: send the same again.
+{"do":"media.fetch","url":"https://example.com/watch?v=1","start":95,"end":115}
+== media.link
+What a link is, without fetching it: title, length, captions; for a stream that still runs, which seconds it can give.
+{"do":"media.link","url":"https://example.com/watch?v=1"}
 == media.words
 The words said in a file with their seconds in the file, sent once by who heard them. Captions and media.said use them.
 {"do":"media.words","media":"take-1","words":[{"text":"so","start":0.5,"end":0.8},{"text":"this","start":0.8,"end":1.1}]}
 == media.said
-What is said in a file, a line for each stretch with its seconds: to find a moment. "from" and "to" pick a part.
+What is said in a file, a line for each stretch with its seconds: to find a moment. "from" and "to" pick a part, "find" the lines with some words. With "url" it is what the captions of a video on the internet say, before anything of it is fetched.
+{"do":"media.said","url":"https://example.com/watch?v=1","find":"goal"}
 {"do":"media.said","media":"take-1","from":0,"to":60}
 == media.rename
 Another name for a file in the list. The file on disk keeps its own.

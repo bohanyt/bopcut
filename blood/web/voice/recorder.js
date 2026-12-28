@@ -1,0 +1,421 @@
+// Records a voice: what the parts of the Sounds tab do (blood/sound/recorder.blood). The page gives it the preview, the
+// server and a way to draw; README.md has the list.
+
+import { zip } from "./files.js";
+import { Keeper } from "./keep.js";
+import { judge, Listener } from "./listen.js";
+import { microphones, openMicrophone } from "./microphone.js";
+import { frameAt, layOut, samplesOf, wav } from "./track.js";
+
+/** Milliseconds between two tries to reach a server that is away. */
+const AGAIN = 5000;
+/** Shorter than this is a press by mistake. Seconds. */
+const NOTHING = 0.2;
+const COUNTS = [0, 3, 5];
+const REMEMBERED = "bopcut-voice";
+
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** The project said no, and will say no again. Anything else that fails is a server that is away. */
+export class Refused extends Error {}
+
+export class Recorder {
+	#page;
+	#keep;
+	#open;
+	#list;
+	#now;
+	#wait;
+	#mic = null;
+	#listener = null;
+	/** Goes up with everything a person does: what still waits for something older gives up. */
+	#turn = 0;
+	#phase = "idle";
+	#told = "";
+	/** The seconds that were drawn last. */
+	#shown = 0;
+	#devices = [];
+	#count = 0;
+	/** The take that is being made or saved, with its pieces' number and the writes that are still going on. */
+	#take = null;
+	#n = 0;
+	#writes = new Set();
+	/** The take when it is done: `{ parts, rate, from, to, length, problem, pauses, saves }`. */
+	#made = null;
+	/** The clip that the next take is another take of. */
+	#again = null;
+	#choice = { device: "", countIn: 3, quieter: false, tighten: false };
+
+	constructor(page, { keep = new Keeper(), open = openMicrophone, list = microphones, now = Date.now, wait = pause } = {}) {
+		this.#page = page;
+		this.#keep = keep;
+		this.#open = open;
+		this.#list = list;
+		this.#now = now;
+		this.#wait = wait;
+		try {
+			Object.assign(this.#choice, JSON.parse(localStorage.getItem(REMEMBERED) ?? "{}"));
+		} catch {
+			// It asks again.
+		}
+	}
+
+	/** What `sound.panel`, `sound.press` and `sound.typed` want as `"recorder"`. */
+	get state() {
+		const { device, countIn, quieter, tighten } = this.#choice;
+		const state = { phase: this.#phase, told: this.#told };
+		if (this.#phase === "setup") Object.assign(state, { ready: !!this.#mic, countIn, quieter, device: this.#mic?.device ?? device, devices: this.#devices });
+		if (this.#phase === "count") state.count = this.#count;
+		if (this.#phase === "recording") state.seconds = this.seconds;
+		if (this.#phase === "review") Object.assign(state, { saves: this.#made.saves, tighten });
+		if (this.#phase === "recovery") state.retry = this.#told !== "take-silent";
+		return state;
+	}
+
+	/** Whether something was said that is not in the project yet: ask before the page closes. */
+	get busy() {
+		return ["starting", "recording", "saving", "review", "recovery"].includes(this.#phase);
+	}
+
+	get seconds() {
+		return this.#take?.play ? Math.max(0, Math.floor((this.#now() - this.#take.play) / 1000)) : 0;
+	}
+
+	#show(phase, told = "") {
+		this.#phase = phase;
+		this.#told = told;
+		this.#page.changed?.();
+	}
+
+	/** Does what a press answered: `{"do":"start"}`. */
+	async do({ do: what, value }) {
+		const does = {
+			open: () => this.#setup(null),
+			close: () => this.close(),
+			start: () => this.#start(),
+			stop: () => (this.#phase === "count" ? this.close() : this.stop()),
+			keep: () => this.#save(""),
+			next: () => this.#save("next"),
+			again: () => (this.#phase === "review" ? this.#save("again") : this.#setup(value ?? null)),
+			retry: () => this.#save(""),
+			file: () => this.#asFile(),
+			files: () => this.#allFiles(),
+			discard: () => this.#discard(),
+			device: () => this.#choose({ device: value ?? "" }),
+			countIn: () => this.#choose({ countIn: COUNTS.includes(Number(value)) ? Number(value) : 0 }),
+			quieter: () => this.#choose({ quieter: !this.#choice.quieter }),
+			tighten: () => this.#choose({ tighten: !this.#choice.tighten }),
+		}[what];
+		await does?.();
+	}
+
+	/** The key for recording: opens it, starts it, stops it. */
+	async key() {
+		if (this.#phase === "setup") return this.#start();
+		if (this.#phase === "recording" || this.#phase === "count") return this.do({ do: "stop" });
+		if (this.#phase === "idle") return this.#setup(null);
+	}
+
+	async #choose(what) {
+		Object.assign(this.#choice, what);
+		try {
+			localStorage.setItem(REMEMBERED, JSON.stringify(this.#choice));
+		} catch {
+			// Only for this time, then.
+		}
+		if (this.#phase === "setup" && ("device" in what || "quieter" in what)) return this.#setup(this.#again);
+		this.#page.changed?.();
+	}
+
+	// ---- the microphone
+
+	async #setup(again) {
+		if (this.busy) return;
+		const turn = ++this.#turn;
+		this.#again = again;
+		await this.#release();
+		if (turn !== this.#turn) return;
+		this.#show("setup", "opening");
+		if (await this.#listen(turn)) this.#show("setup", this.#listener.told);
+	}
+
+	/** Opens the microphone. False when it can't, or when a person did something else meanwhile. */
+	async #listen(turn) {
+		let mic;
+		try {
+			mic = await this.#open({
+				device: this.#choice.device,
+				quieter: this.#choice.quieter,
+				heard: (piece) => this.#heard(turn, piece),
+				ended: () => this.#unplugged(turn),
+			});
+		} catch (error) {
+			if (turn !== this.#turn) return false;
+			// Another one can still be chosen.
+			this.#devices = await this.#list();
+			if (turn === this.#turn) this.#show("setup", error.told ?? "denied");
+			return false;
+		}
+		if (turn !== this.#turn) {
+			await mic.close();
+			return false;
+		}
+		this.#mic = mic;
+		this.#listener = new Listener(mic.rate);
+		this.#devices = await this.#list();
+		return turn === this.#turn;
+	}
+
+	async #release() {
+		const mic = this.#mic;
+		this.#mic = null;
+		await mic?.close();
+	}
+
+	#heard(turn, piece) {
+		// The pieces of a take come under the turn it was begun in, also those that arrive while it stops.
+		const take = this.#take;
+		if (take?.turn === turn && take.state === "recording") {
+			const write = this.#keep.add(take.id, this.#n++, piece).finally(() => this.#writes.delete(write));
+			this.#writes.add(write);
+		}
+		if (!this.#mic || !["setup", "count", "recording"].includes(this.#phase)) return;
+		const told = this.#listener.add(piece.samples);
+		const seconds = this.seconds;
+		if (this.#phase === "count" || (told === this.#told && seconds === this.#shown)) return;
+		this.#shown = seconds;
+		this.#show(this.#phase, told);
+	}
+
+	async #unplugged(turn) {
+		if (this.#phase === "recording" || this.#phase === "starting") return this.stop("unplugged");
+		if (turn !== this.#turn) return;
+		this.#turn++;
+		await this.#release();
+		this.#devices = await this.#list();
+		this.#show("setup", "none");
+	}
+
+	/** Closes the microphone. A take that is being made is ended and kept, never thrown away. */
+	async close() {
+		if (this.#phase === "recording" || this.#phase === "starting") return this.stop();
+		if (this.busy) return;
+		this.#turn++;
+		this.#again = null;
+		await this.#release();
+		this.#show("idle");
+	}
+
+	// ---- a take
+
+	async #start() {
+		if (this.#phase !== "setup" || !this.#mic) return;
+		await this.#begin(this.#turn);
+	}
+
+	async #begin(turn) {
+		for (this.#count = this.#choice.countIn; this.#count > 0; this.#count--) {
+			this.#show("count");
+			await this.#wait(1000);
+			if (turn !== this.#turn) return;
+		}
+		const id = `${this.#now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+		const place = this.#page.place();
+		const take = { id, turn, state: "recording", project: place.project, scene: place.scene, at: place.at, again: this.#again, lines: place.lines ?? null, rate: this.#mic.rate, late: this.#mic.latency, started: this.#now(), play: null };
+		this.#take = take;
+		this.#n = 0;
+		this.#made = null;
+		this.#show("starting");
+		await this.#note(take);
+		let play = null;
+		try {
+			await this.#page.mute(true);
+			const playing = await this.#page.play();
+			// From here on what is said belongs to the film: it is seen `latency` after it was played.
+			play = (playing?.at ?? this.#now()) + (playing?.latency ?? 0) * 1000;
+		} catch {
+			// The film doesn't play: the voice is recorded all the same.
+			play = this.#now();
+		}
+		// A person was quicker than the film.
+		if (take.ends || take.state !== "recording") return;
+		take.play = play;
+		this.#show("recording", this.#listener.told);
+		await this.#note(take);
+	}
+
+	#note(take) {
+		const { turn, ends, ...kept } = take;
+		return this.#keep.note(kept);
+	}
+
+	/** Ends the take. The page calls it too, when the film is paused or moved, and before it is left. */
+	async stop(why = "") {
+		const take = this.#take;
+		if (!take || take.ends || take.state !== "recording") return;
+		take.ends = true;
+		take.play ??= this.#now();
+		await this.#mic?.flush();
+		take.state = "done";
+		this.#turn++;
+		this.#show("saving");
+		await Promise.all([this.#page.stop?.(), this.#release()]).catch(() => {});
+		await Promise.resolve(this.#page.mute(false)).catch(() => {});
+		await Promise.all(this.#writes);
+		await this.#note(take);
+		await this.#finish(take, why);
+	}
+
+	/** Puts the pieces together and looks at what they are. */
+	async #finish(take, why) {
+		const made = await this.#build(take);
+		if (made.length < NOTHING) return this.#forget();
+		this.#made = made;
+		if (made.problem === "take-silent") return this.#show("recovery", "take-silent");
+		this.#show("review", why || made.problem);
+	}
+
+	async #build(take) {
+		const pieces = await this.#keep.read(take.id);
+		const { parts, length, lost } = layOut(pieces, take.rate);
+		// What was said until the film began to move is before the clip.
+		const from = take.play ? Math.min(length, Math.max(0, frameAt(pieces, take.rate, take.play + take.late * 1000))) : 0;
+		const { problem, pauses, saves } = judge(samplesOf(parts, from, length), take.rate, lost);
+		return { parts, rate: take.rate, from, to: length, length: (length - from) / take.rate, problem, pauses, saves };
+	}
+
+	async #forget() {
+		const take = this.#take;
+		this.#take = null;
+		this.#made = null;
+		this.#again = null;
+		if (take) await this.#keep.drop(take.id);
+		this.#show("idle");
+	}
+
+	async #discard() {
+		if (this.#phase !== "review" && this.#phase !== "recovery") return;
+		this.#turn++;
+		await this.#forget();
+		await this.look();
+	}
+
+	// ---- into the project
+
+	#blob() {
+		const { parts, rate, from, to } = this.#made;
+		return new Blob(wav(parts, rate, from, to), { type: "audio/wav" });
+	}
+
+	/** Sends the take to the project. Everything here can be done again: a step that went through is not done twice. */
+	async #save(then) {
+		if (this.#phase !== "review" && this.#phase !== "recovery") return;
+		if (!this.#made || this.#told === "take-silent") return;
+		const take = this.#take;
+		const turn = ++this.#turn;
+		const tighten = this.#choice.tighten && this.#made.saves > 0;
+		this.#show("saving");
+		let end;
+		try {
+			end = await this.#send(take, tighten);
+		} catch (error) {
+			if (turn !== this.#turn) return;
+			const refused = error instanceof Refused;
+			this.#show("recovery", refused ? "failed" : "away");
+			if (!refused) this.#retryLater(turn, then);
+			return;
+		}
+		if (turn !== this.#turn) return;
+		const { scene, at } = take;
+		await this.#forget();
+		if (then === "next" || then === "again") {
+			await this.#page.seek?.(then === "next" ? end.end : at, scene);
+			this.#again = then === "again" ? end.clip : null;
+			return this.#next();
+		}
+		await this.look();
+	}
+
+	async #next() {
+		const turn = ++this.#turn;
+		this.#show("setup", "opening");
+		if (await this.#listen(turn)) await this.#begin(turn);
+	}
+
+	async #retryLater(turn, then) {
+		await this.#wait(AGAIN);
+		if (turn === this.#turn && this.#phase === "recovery") await this.#save(then);
+	}
+
+	/** Answers `{ clip, end }`: the clip of the take, and where the last of it is. */
+	async #send(take, tighten) {
+		const { project, scene, at, again, lines } = take;
+		const length = this.#made.length;
+		if (!take.name) {
+			({ name: take.name } = await this.#page.send(project, { do: "sound.take_name", ...lines }));
+			await this.#note(take);
+		}
+		const file = `${take.name}.wav`;
+		if (!take.media) {
+			// An answer that got lost on its way: the file is there already.
+			const there = take.sent ? (await this.#page.files(project)).find((one) => one.name === file || one.name === take.name) : null;
+			take.sent = true;
+			await this.#note(take);
+			take.media = (there ?? (await this.#page.upload(project, file, length, this.#blob()))).id;
+			await this.#note(take);
+		}
+		const { clip } = await this.#page.send(project, { do: "sound.take", scene, media: take.media, name: take.name, length, at, ...(again && { again }), person: true });
+		let end = at + length;
+		if (tighten) {
+			try {
+				const done = await this.#page.send(project, { do: "sound.tighten", scene, clip, whole: true, at, pauses: this.#made.pauses, person: true });
+				if (done.end > 0) end = done.end;
+			} catch (error) {
+				// Somebody changed it, or nothing is long enough: the take is there, whole.
+				if (!(error instanceof Refused)) throw error;
+			}
+		}
+		return { clip, end };
+	}
+
+	/** Looks for a take that never reached the project, as after a crash. The page calls it when a project is open. */
+	async look() {
+		if (this.#phase !== "idle") return;
+		const turn = this.#turn;
+		for (const kept of await this.#keep.left(this.#page.place().project)) {
+			if (turn !== this.#turn || this.#phase !== "idle") return;
+			if (!(await this.#keep.claim(kept.id))) continue;
+			const take = { ...kept, state: "done" };
+			const made = await this.#build(take);
+			if (turn !== this.#turn || this.#phase !== "idle") return;
+			if (made.length < NOTHING || made.problem === "take-silent") {
+				await this.#keep.drop(kept.id);
+				continue;
+			}
+			this.#take = take;
+			this.#made = made;
+			this.#turn++;
+			return this.#show("recovery", "before");
+		}
+	}
+
+	// ---- files
+
+	async #asFile() {
+		if (this.#made) await this.#page.download(`${this.#take.name ?? "Voice"}.wav`, this.#blob());
+	}
+
+	/** One sound file for each take that plays, and for each line of the script (`sound.take_files`). */
+	async #allFiles() {
+		const { project, scene, script } = this.#page.place();
+		try {
+			const { takes, missing } = await this.#page.send(project, { do: "sound.take_files", scene, ...(script && { script }) });
+			const files = [];
+			for (const { media, file } of takes) files.push([file, await this.#page.read(project, media)]);
+			files.push(["takes.json", new Blob([JSON.stringify({ takes, missing }, null, "\t")])]);
+			await this.#page.download("takes.zip", await zip(files));
+		} catch (error) {
+			this.#page.say?.(error.message);
+		}
+	}
+}

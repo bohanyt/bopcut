@@ -1,0 +1,103 @@
+/// Lining up by sound: who stays, what moves along, and what is not guessed.
+namespace sound
+
+/// Two cameras on the main track, a recorder and a song. The files begin at 0, 8 and 10 on the timeline.
+priv fn moment() -> project.Client {
+    let main: Vec<project.Clip> = [clip_from("cam", .Video("cam"), 0.0, 6.0), clip_from("side", .Video("side"), 8.0, 4.0)]
+    project.Client.alone(project_with(move main, [clip_from("mic", .Sound("mic"), 10.0, 5.0), clip_from("song", .Sound("tune"), 20.0, 9.0)]))
+}
+
+priv fn lined(mut c: project.Client, clips: str, places: str, more: str) -> str {
+    let end = "}"
+    send(mut c, "line_up", "{\"clips\":[$clips],$more\"places\":{$places$end$end")
+}
+
+/// Where a clip begins, and how much is off its start.
+priv fn begins(p: project.Project, id: str) -> str { if p.scenes[0].clip(id) is .Some(c) { "${sec(c.start)} +${sec(c.trim_start)}" } else { "gone" } }
+
+/// A place that is sure: `"mic":{"at":1,…}`.
+priv fn began(id: str, at: str) -> str {
+    let end = "}"
+    "\"$id\":{\"at\":$at,\"sure\":true,\"agreement\":0.9,\"drift\":0.01$end"
+}
+
+test "without places it asks to hear the clips, and the message to send then is the same one" {
+    let c = moment()
+    assert send(mut c, "line_up", r#"{"clips":["cam","mic"],"move":false}"#) == r#"{"needs":["places"],"clips":["cam","mic"],"send":{"do":"sound.line_up","scene":"s","clips":["cam","mic"],"move":false}}"#
+    let both = r#"{"place":"settings","clips":["cam","mic"],"at":0,"lang":"en","key":"lineUp"}"#
+    assert shown(c, both).contains("|button lineUp=|") && !shown(c, at_settings("mic", "")).contains("lineUp")
+    assert send(mut c, "press", both) == r#"{"needs":["places"],"clips":["cam","mic"],"send":{"do":"sound.line_up","scene":"s","clips":["cam","mic"],"person":true}}"#
+    assert send(mut c, "line_up", r#"{"clips":["cam"]}"#).starts_with("Send \"clips\" with 2 to 12 clips")
+}
+
+test "the first on the main track stays, and the others go where they were heard, on whole frames" {
+    let c = moment()
+    let before = project.save(c.project)
+    let places = "${began("mic", "4.012")},${began("cam", "3")}"
+    let said = lined(mut c, "\"mic\",\"cam\"", places, "")
+    assert said.starts_with("ok ") && said.contains("\"stays\":\"cam\"") && said.contains("\"confidence\":0.9,\"drift\":0.01")
+    assert spans(c.project, "music") == "mic 1-6, song 20-29" && spans(c.project, "main") == "cam 0-6, side 8-12"
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    // Half a frame off is in place.
+    let near = "${began("mic", "10.016")},${began("cam", "0")}"
+    assert lined(mut c, "\"mic\",\"cam\"", near, "").contains("\"by\":0,") && project.save(c.project) == before
+    // Only measured.
+    assert lined(mut c, "\"mic\",\"cam\"", places, "\"move\":false,").contains("\"by\":-9,") && project.save(c.project) == before
+}
+
+test "one that is not sure, silent or missing stays, and it says why" {
+    let c = moment()
+    let end = "}"
+    let places = "${began("cam", "0")},\"mic\":{\"at\":2,\"sure\":false$end,\"side\":{\"why\":\"no-sound\"$end"
+    let said = lined(mut c, "\"cam\",\"mic\",\"side\",\"song\"", places, "")
+    assert said.starts_with("{") && spans(c.project, "music") == "mic 10-15, song 20-29"
+    assert said.contains(r#"{"clip":"mic","by":0,"why":"weak"}"#) && said.contains(r#"{"clip":"side","by":0,"why":"no-sound"}"#) && said.contains(r#"{"clip":"song","by":0,"why":"weak"}"#)
+    assert said.contains("mic: its sound has no clear match")
+}
+
+test "every piece of a file moves along; moved pieces, another speed and locks stay" {
+    let c = moment()
+    let places = "${began("cam", "0")},${began("mic", "1")}"
+    let k = c.project.scenes[0].tracks.audio[0].clips.find_index({ x => x.id == "mic" }) ?? 0
+    let whole = c.project.scenes[0].tracks.audio[0].clips[k].clone()
+    // The same recording in two pieces with a gap between them.
+    c.project.scenes[0].tracks.audio[0].clips[k].duration = at(2.0)
+    let second = whole.clone()
+    second.id = "mic2"
+    second.start = at(13.0)
+    second.duration = at(2.0)
+    second.trim_start = at(3.0)
+    c.project.scenes[0].tracks.audio[0].clips.push(second.clone())
+    let pieces = c.project.clone()
+    assert lined(mut c, "\"cam\",\"mic2\"", places.replace("\"mic\"", "\"mic2\""), "").starts_with("ok ")
+    assert spans(c.project, "music") == "mic 1-3, mic2 4-6, song 20-29"
+    for how in ["cut", "speed", "locked", "kept"] {
+        let one = project.Client.alone(pieces.clone())
+        match how {
+            "cut" => { one.project.scenes[0].tracks.audio[0].clips[k].start = at(9.0) }
+            "speed" => { one.project.scenes[0].tracks.audio[0].clips[k].retime = .Some(project.Retime { rate: 2.0 }) }
+            "locked" => { one.project.scenes[0].tracks.audio[0].locked = true }
+            _ => { one.project.scenes[0].tracks.audio[0].clips[k].human_fields = .Some(["start"]) }
+        }
+        let was = project.save(one.project)
+        assert lined(mut one, "\"cam\",\"mic\"", places, "").contains("\"why\":\"$how\"") && project.save(one.project) == was
+        if how == "kept" { assert lined(mut one, "\"cam\",\"mic\"", places, "\"over\":true,").starts_with("ok ") }
+    }
+}
+
+test "what began before the timeline is trimmed there, and what ended before it stays" {
+    let c = moment()
+    let said = lined(mut c, "\"cam\",\"mic\"", "${began("cam", "2")},${began("mic", "0.5")}", "")
+    assert said.contains("\"trimmed\":true") && spans(c.project, "music") == "mic 0-3.5, song 20-29"
+    assert begins(c.project, "mic") == "0 +1.5"
+    let other = moment()
+    assert lined(mut other, "\"cam\",\"mic\"", "${began("cam", "9")},${began("mic", "0.5")}", "").contains("\"why\":\"outside\"")
+}
+
+test "a clip with no room on its track gets one beside it, and the longest stays when none is on the main track" {
+    let c = moment()
+    let said = lined(mut c, "\"mic\",\"song\"", "${began("mic", "3")},${began("song", "0")}", "")
+    assert said.contains("\"stays\":\"song\"") && spans(c.project, "music") == "song 20-29"
+    assert begins(c.project, "mic") == "23 +0" && c.project.scenes[0].tracks.audio.len() == 2
+}
