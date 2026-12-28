@@ -242,3 +242,9 @@ test "a new clip goes in between two others, and what comes after makes way with
     let same = insert_new(s, steady(), mut fresh(), clip_in("a 0-1", .Video), sec(9.0))?
     assert look(after(s, move same.edits.clone())?) == "text t: c 3-4, v 5-6\nmain m: a 0-2, b 2-5, n1 5-6"
 }
+
+test "a clip can't go where time ends" {
+    let s = scene_of("text t: c 0-1, v 1-2\nmain m: a 0-2")
+    for i in 0..2 { s.tracks.overlay[0].clips[i].links.caption_of = .Some("a") }
+    assert (try move_clips(s, steady(), mut fresh(), ["a"], tempo.Time.MOST, .None)) is .Err(.TooLate)
+}

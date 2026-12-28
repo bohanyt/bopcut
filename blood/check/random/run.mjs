@@ -64,8 +64,13 @@ function round(text, next, told) {
 			const { ok, ...answer } = host.message(message.name, filled(message.name, message.fields, JSON.parse(now), state), message.body === "earlier" ? text : message.body);
 			told?.(message, { ok, ...answer }, JSON.parse(now));
 			need(answer.kind !== "trap" && answer.kind !== "broken" && answer.kind !== "lost", () => `trap: ${answer.why ?? answer.kind}`);
-			need(answer.kind !== "call", () => `a README names this message, and there is none: ${answer.why}`);
 			const c = counted(message.name);
+			// A panel answers so for a press on something that it does not show.
+			if (answer.kind === "call") {
+				c.missed = (c.missed ?? 0) + 1;
+				need(textOf(host) === now, "a message that is not there changed the project");
+				continue;
+			}
 			c.sent += 1;
 			if (!ok) c.why = answer.why;
 			if (!ok) need(typeof answer.why === "string" && answer.why.length > 5, "a refusal without a reason");
@@ -185,6 +190,8 @@ for (const { seeds, why, least, known } of [...found.values()].sort((a, b) => !b
 	console.log(`\n${known ? `known (${known.why}): ` : "FAILED "}seed ${seeds[0]}${seeds.length > 1 ? ` (and ${seeds.length - 1} more: ${seeds.slice(1, 6).join(" ")})` : ""}: ${why}`);
 	for (const m of least) console.log(`  ${m.writer}: ${m.name} ${JSON.stringify(m.fields)}`.slice(0, 500));
 }
-const bad = [...found.values()].filter((one) => !one.known).length;
+const missing = one ? [] : messages.map((m) => m.name).filter((name) => count_.get(name)?.missed && !count_.get(name).sent);
+for (const name of missing) console.log(`\nFAILED a README names ${name}, and there is no such message`);
+const bad = [...found.values()].filter((one) => !one.known).length + missing.length;
 console.log(`\n${bad} kind(s) of failure${bad < found.size ? `, and ${found.size - bad} of known.txt` : ""}. One again: node check/random/run.mjs SEED`);
 process.exit(bad ? 1 : 0);
