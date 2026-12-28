@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { toBloodTest } from "../crash.js";
 import { keep, take } from "../keep.js";
 import { decode, encodeCall, toText } from "../message.js";
+import { Module } from "../module.js";
 import { makeProject, random, rename } from "./made-up.mjs";
 import { audit, BYTES, loadAgain, makeHost, makeRoom, passOn, REAL, send, startModule, textOf, trapNext } from "./setup.mjs";
 
@@ -53,6 +54,66 @@ test("a damaged or too new file gives its reason, not a trap", () => {
 	}
 	assert.equal(host.traps, 0);
 	assert.equal(host.open(good, { as: "alone" }).ok, true, "and a good file still opens");
+});
+
+test("a file that does not open leaves the open project, its history and its unsent steps as they were", async () => {
+	const room = makeRoom(makeProject(4), ["tab"]);
+	const [tab] = room.writers;
+	send(room, tab, tab.run("Sent", [rename("c0", "sent")], "forced"));
+	assert.equal(tab.run("Waits", [rename("c1", "waits")], "forced").send.length, 1);
+	const before = textOf(tab);
+	const calls = tab.journal.calls.length;
+	const good = makeProject(2);
+	// A damaged file, one of a newer editor, and a call that is wrong: each says why, and the project stays.
+	for (const [text, options, kind] of [
+		["{", { as: "writer", writer: "tab" }, "damage"],
+		[good.replace('"version":31', '"version":99'), { as: "alone" }, "damage"],
+		[good, { as: "writer" }, "call"],
+	]) {
+		const not = tab.open(text, options);
+		assert.equal(not.ok, false);
+		assert.equal(not.kind, kind);
+		assert.equal(not.stays, true);
+		assert.equal(tab.role, "writer");
+		assert.equal(textOf(tab), before, "the project is the one that was open");
+		assert.equal(tab.pending.size, 1, "the step that was not sent still waits");
+		assert.equal(tab.journal.calls.length, calls);
+		assert.equal(tab.state().undo, "Waits");
+	}
+	// A file the module stops on: the journal is played into a new module.
+	trapNext(tab, 0);
+	const trapped = tab.open(good, { as: "writer", writer: "tab" });
+	assert.equal(trapped.kind, "trap");
+	assert.equal(trapped.stays, true);
+	assert.equal(tab.broken, null);
+	assert.equal(textOf(tab), before);
+	assert.equal(tab.pending.size, 1);
+	// It goes on: the step is sent, undo takes back what was done before, and the log agrees.
+	for (const step of tab.pending.values()) passOn(room, tab, step);
+	assert.equal(tab.undo("forced").ok, true);
+	send(room, tab, { send: [...tab.pending.values()] });
+	assert.equal(name(audit(room), "c1"), "clip 1");
+	// Where a module starts later, the answer has the promise of the project being back.
+	const late = makeHost({ start: async () => startModule() });
+	await late.ready;
+	assert.equal(late.open(makeProject(3), { as: "alone" }).ok, true);
+	late.run("One", [rename("c0", "one")]);
+	trapNext(late, 0);
+	const later = late.open(good, { as: "alone" });
+	assert.equal(later.stays, true);
+	assert.equal(await later.ready, null, "the journal played");
+	assert.equal(name(textOf(late), "c0"), "one");
+	// With nothing open before, nothing stays.
+	const empty = makeHost();
+	const none = empty.open("{", { as: "alone" });
+	assert.equal(none.kind, "damage");
+	assert.equal(none.stays, undefined);
+	assert.equal(empty.role, null);
+	// And a file that opens takes the place of the one before, with a journal of its own.
+	assert.equal(tab.open(good, { as: "alone" }).ok, true);
+	assert.equal(tab.pending.size, 0);
+	assert.equal(tab.journal.calls.length, 0);
+	assert.equal(textOf(tab), good);
 });
 
 test("two hosts and a log exchange steps and end with the same text", () => {
@@ -225,6 +286,53 @@ test("closing while the module starts again after a trap answers busy and keeps 
 	assert.equal(host.pending.size, 0);
 });
 
+test("calls the module made itself are kept as the host's own: in the journal, and their steps are sent", () => {
+	const room = makeRoom(makeProject(3), ["tab"]);
+	const [tab] = room.writers;
+	// An interface module changes the project from the inside: these calls never pass the host.
+	const inside = (name, fields, body) => {
+		const call = encodeCall(name, fields, body);
+		return [call, tab.module.call(call)];
+	};
+	const run = (label, edit) => inside("run", { label, mode: "forced" }, JSON.stringify([edit]));
+	const one = tab.made(...run("From inside", rename("c0", "inside")));
+	assert.equal(one.ok, true);
+	assert.equal(one.send.length, 1);
+	assert.equal(tab.pending.size, 1);
+	assert.equal(tab.next, 2, "the host counts on with the module");
+	assert.equal(tab.quiet, false);
+	// Several at once, as a module lists them: lengths, a line break, the bytes.
+	const pairs = [run("Two", rename("c1", "two")), inside("state"), run("Nobody", rename("nobody", "x"))];
+	const lengths = new TextEncoder().encode(`${JSON.stringify(pairs.map(([call, answer]) => [call.length, answer.length]))}\n`);
+	const list = new Uint8Array(lengths.length + pairs.flat().reduce((sum, part) => sum + part.length, 0));
+	list.set(lengths);
+	let at = lengths.length;
+	for (const part of pairs.flat()) {
+		list.set(part, at);
+		at += part.length;
+	}
+	const calls = tab.journal.calls.length;
+	const answers = tab.madeList(list);
+	assert.equal(answers.length, 3);
+	assert.equal(answers[0].send.length, 1);
+	assert.equal(answers[1].ok, true);
+	assert.equal(answers[1].send, undefined, "a read is not kept");
+	assert.equal(answers[2].kind, "refused");
+	assert.equal(tab.journal.calls.length, calls + 2, "a refused call is kept as the host keeps its own, a read is not");
+	assert.equal(tab.madeList("no list")[0].kind, "call");
+	assert.equal(tab.madeList("[[5,5]]\nabc")[0].kind, "call", "a list that ends early");
+	// The module stops: the journal gives the project back with what was made inside.
+	trapNext(tab, 0);
+	assert.equal(tab.state().leftOut, false);
+	assert.equal(name(textOf(tab), "c0"), "inside");
+	assert.equal(name(textOf(tab), "c1"), "two");
+	assert.equal(tab.state().undo, "Two");
+	send(room, tab, { send: [...tab.pending.values()] });
+	const end = audit(room);
+	assert.equal(name(end, "c0"), "inside");
+	assert.equal(name(end, "c1"), "two");
+});
+
 test("a drag is one `again` in the journal, and a trap in the drag keeps the drag", () => {
 	const room = makeRoom(makeProject(3), ["tab"]);
 	const [tab] = room.writers;
@@ -335,6 +443,30 @@ test("unanswered steps are kept while the page loads again, and sent again", () 
 	assert.equal(name(end, "c1"), "one");
 	assert.equal(name(end, "c3"), "meanwhile");
 	assert.equal(page.state().undo, "Two");
+});
+
+test("a module that somebody else started and opened is not started again, and not closed", () => {
+	const counts = { started: 0, opened: 0, closed: 0 };
+	const exports = {
+		memory: { buffer: new ArrayBuffer(65536) },
+		__wasm_call_ctors: () => void (counts.started += 1),
+		core_open: () => {
+			counts.opened += 1;
+			return 5;
+		},
+		core_close: () => void (counts.closed += 1),
+	};
+	// An interface module holds the session in its window: the page started it and hands on the handle.
+	const lent = new Module({ exports }, { handle: 7 });
+	assert.deepEqual(counts, { started: 0, opened: 0, closed: 0 });
+	assert.equal(lent.handle, 7);
+	lent.close();
+	assert.equal(counts.closed, 0, "who opened the session closes it");
+	const own = new Module({ exports });
+	assert.deepEqual(counts, { started: 1, opened: 1, closed: 0 });
+	assert.equal(own.handle, 5);
+	own.close();
+	assert.equal(counts.closed, 1);
 });
 
 test("bytes pass as they are", () => {
