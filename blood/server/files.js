@@ -8,10 +8,11 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { copyFile, mkdir, open, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, parse, relative, resolve } from "node:path";
 import { modelOf } from "./model-file.js";
 import { Refusal } from "./refusal.js";
+import { copyOne, shareOne } from "./same.js";
 
 const FOLDERS = ".folders.json";
 /** What a file is, by its ending: for a list of a folder. What is brought in is read by ffprobe. */
@@ -370,9 +371,7 @@ export class Files {
 		await mkdir(folder, { recursive: true });
 		const to = `${folder}/${name}`;
 		if (!below(resolve(folder), resolve(to)) || existsSync(to)) throw new Refusal("call", `"${name}" is no name for a copy.`);
-		// A copy that was cut short is never taken for the file.
-		await copyFile(path, `${to}.part`);
-		await rename(`${to}.part`, to);
+		await copyOne(this.root, path, to);
 		return slashes(to);
 	}
 
@@ -395,6 +394,7 @@ export class Files {
 		if (!below(resolve(folder), resolve(to)) || existsSync(to)) throw new Refusal("call", `"${name}" is no name for a copy.`);
 		await mkdir(folder, { recursive: true });
 		await rename(part, to);
+		await shareOne(this.root, to);
 		return slashes(await realpath(to));
 	}
 

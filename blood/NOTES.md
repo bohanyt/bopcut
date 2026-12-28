@@ -442,6 +442,7 @@ JavaScript that runs in the server next to the module, with nothing but the runt
 | `POST /folders` | `{"choose":true}` shows this computer's own window to choose a folder, since a browser never tells a page a path; the answer comes when the person chose, with `opened` (`null`: they closed the window). `{"open":PATH}`, `{"close":PATH}` |
 
 | `GET /projects` | what takes space, the largest first: `{"ok":true,"projects":[{"id","bytes","media","versions","loose"}],"fetching"}`. `media` are the copies in the project's folder, `loose` those of them the bin does not have any more, `fetching` what lies there of links |
+| `GET /projects?repeated=1` | media of 4 MB and more that projects store more than once, only counted: `{"ok":true,"files","bytes","left"}`. It reads whole files. `POST /projects` with `{"merge":true}` makes one file with several names of them; names in open projects stay (`left`) |
 | `GET /projects?names=1` | the list for a page, the one changed last first: `{"ok":true,"projects":[{"id","name","changed","seconds","width","height"}]}` |
 | `POST /projects/PROJECT` | `{"clear":true}` takes the loose copies away: `{"ok":true,"bytes"}`. One of the last ten minutes stays |
 | `DELETE /projects/PROJECT` | deletes the project and all of its folder, for good; the page asks the person first. Files in opened folders stay. Who has it open hears `gone`. It needs an `Origin`, as opening a folder does. 409 when another server has it open, 503 when a file of it is in use; nothing is gone then |

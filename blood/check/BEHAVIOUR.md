@@ -33,9 +33,9 @@
 | Typing sound through the agent (#2278) | sound, server | open: the sound agent, with a file that the server makes |
 | Sounds that nobody hears are named (#2277) | export, sound | open: the sound agent; it is measured from the sounds themselves |
 | An old setting no longer turns downloads off (#2276) | the launcher | open: whoever starts the new server from the launcher |
-| Media stored more than once is merged (#2275) | server | open: the server agent |
+| Media stored more than once is merged (#2275) | server | `server/tests/same.test.mjs` "media stored more than once is counted without writing, and merged but for projects that are open" |
 | Quicker cutouts (#2274) | server | open: whoever adds the models that cut people out |
-| The same media takes its room once (#2273) | server | open: the server agent |
+| The same media takes its room once (#2273) | server | `server/tests/same.test.mjs` "a video in two projects is one file with two names, and stays when the first project goes" |
 | Captions only where somebody speaks (#2272) | server | open: whoever adds the model that writes down speech; `text` takes the words it gives |
 | Follow the face finds it again (#2271) | server, animation | open: whoever adds the measuring of a point in a video; the keyframes are for `animation` |
 | Cut out anything picked (#2269) | server | open: whoever adds the models that cut people out |
