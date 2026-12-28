@@ -55,7 +55,7 @@ priv fn put_mask(ask: std.json.DocNode, p: project.Project) -> feature.Reply fai
                 if shape == "freeform" && drawn.is_none() { fail animation.stop("Send \"points\" with the corners of the shape: ${CORNERS}") }
                 if shape == "text" && (animation.field_text(ask, "content")? ?? "").is_empty() { fail animation.stop("Send \"content\" with the words of the mask, as {\"shape\":\"text\",\"content\":\"WOW\"}.") }
                 let made = new_mask(old, shape)
-                if ["heart", "diamond", "star"].contains(shape) {
+                if shape == "heart" || shape == "diamond" || shape == "star" {
                     if picture_of(ask, p, s, old) is .Some((wide, high)) { made.params.set("width", .Number(0.6 * high / wide)) }
                 }
                 new.masks.push(made)
