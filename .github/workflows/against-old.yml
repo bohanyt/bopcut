@@ -2,7 +2,7 @@ name: Against the old editor
 
 # The second check of blood/DESIGN.md section 6: the same scripts of actions in the first editor (built from `main`)
 # and in the module of the new one, and their projects compared by what they mean (blood/check/against).
-# The first editor runs only when it is asked for, here or with [record] in the message of a commit; its recorded projects are in blood/check/against/samples.
+# The first editor runs only when it is asked for, here or with [record] in the message of a commit ([record sound,place] for the scripts with these words in their names); its recorded projects are in blood/check/against/samples.
 on:
   workflow_dispatch:
     inputs:
@@ -23,7 +23,7 @@ concurrency:
 jobs:
   record:
     name: the scripts in the first editor
-    if: inputs.record || contains(github.event.head_commit.message, '[record]') || contains(github.event.head_commit.message, '[look]')
+    if: inputs.record || contains(github.event.head_commit.message, '[record') || contains(github.event.head_commit.message, '[look]')
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -80,11 +80,14 @@ jobs:
             node server.js > "$RUNNER_TEMP/editor.log" 2>&1 &
           for i in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:3111/ && break; sleep 1; done
           cd "$GITHUB_WORKSPACE"
-          export DATA="$RUNNER_TEMP/data" DRIVER="$RUNNER_TEMP/driver"
+          export DATA="$RUNNER_TEMP/data" DRIVER="$RUNNER_TEMP/driver" WORK="$RUNNER_TEMP/work"
           mkdir -p "$RUNNER_TEMP/recorded"
           case "$MESSAGE" in *"[look]"*) timeout 600 node blood/check/against/look.mjs "$RUNNER_TEMP/recorded"; tail -n 40 "$RUNNER_TEMP/editor.log"; exit;; esac
-          GO_ON=1 node blood/check/against/old.mjs "$RUNNER_TEMP/whole"
+          names=$(printf '%s' "$MESSAGE" | grep -oE '\[record [a-z,-]+\]' | head -1 | sed -E 's/\[record (.*)\]/\1/')
+          cp blood/check/against/samples/*.json "$RUNNER_TEMP/recorded"
+          GO_ON=1 node blood/check/against/old.mjs "$RUNNER_TEMP/whole" $names
           node blood/check/against/pack.mjs "$RUNNER_TEMP/whole" "$RUNNER_TEMP/recorded"
+          cp "$RUNNER_TEMP"/whole/*.png "$RUNNER_TEMP/recorded" 2>/dev/null || true
           tail -n 40 "$RUNNER_TEMP/editor.log"
 
       - name: Keep the projects

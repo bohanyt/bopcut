@@ -77,7 +77,7 @@ export const soundScripts = [
 			person("music under what is said", async (o) => { await o.select("song"); await o.press("Lower music under speech"); }, (now) => ({ do: "sound.duck", clip: "@song", speech: low(now, "song") })),
 			person("its keys move alike", async (o) => { await o.select("song"); await o.press("Music (-14 LUFS)"); }, (now) => ({ do: "sound.normalize", measured: measured(-14, "song")(now), to: "music", once: true })),
 			person("a clean voice", async (o) => { await o.select("quiet"); await o.press("Clean voice"); }, (now) => ({ do: "sound.clean", clip: "@quiet", measured: { [clipIn(now.before, "quiet").id]: -16 - (first(now.after, "quiet") - first(now.before, "quiet")) }, once: true })),
-			person("the sound of a video apart", async (o) => { await o.select("second"); await o.press("Extract audio"); }, sounds("apart", "second")),
+			person("the sound of a video apart", async (o) => { await o.select("second"); await o.press(/^Extract /); }, sounds("apart", "second")),
 			person("louder by 3, each from its own", async (o) => { await o.select("film", "song"); await o.type(/^Volume of 2 clips/, 3); }, { do: "sound.set", clips: ["@one", "@song"], louder: 3 }),
 			person("a fade", async (o) => { await o.select("film"); await o.type("Fade out (s)", 0.7); }, sounds("set", "one", { fadeOut: 0.7 })),
 			person("a deeper voice", async (o) => { await o.select("quiet"); await o.press("Deeper"); }, sounds("set", "quiet", { pitch: -3 })),
@@ -90,8 +90,9 @@ export const soundScripts = [
 			person("its beats", async (o) => { await o.select("song"); await o.press("Show beats"); await o.page.waitForTimeout(4000); }, []),
 			person("cuts on the beats", async (o) => {
 				await o.select("film", "photo", "second");
-				await o.menu("photo", "Edit");
-				return o.page.locator("[role=menu]").allInnerTexts();
+				await o.menu("photo", "Edit", { name: /^Cut on the beats/ });
+				await o.page.waitForTimeout(500);
+				for (const one of await o.page.locator("[role=menu], [role=dialog]").allInnerTexts()) console.log("     there is:", one.replace(/\s+/g, " ").slice(-300));
 			}, []),
 		],
 	},

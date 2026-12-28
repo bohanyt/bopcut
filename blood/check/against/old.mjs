@@ -73,11 +73,15 @@ export async function draft(projectId, label, ops) {
 	return said;
 }
 
-/** `asset: "film"` in a script stands for the made-up file, and "@file:film" for the media it became. */
-export const withFiles = (ops, files) =>
+/** The id of the note that begins with these words, wherever it is. */
+export const noteId = (project, words) => project?.scenes.flatMap((s) => s.bookmarks ?? []).find((n) => (n.note ?? n.text ?? "").startsWith(words))?.id ?? `no note ${words}`;
+
+/** `asset: "film"` in a script stands for the made-up file, "@file:film" for the media it became, "@note:words" for a note. */
+export const withFiles = (ops, files, project) =>
 	JSON.parse(JSON.stringify(ops), (key, value) => {
 		if (typeof value !== "string") return value;
 		if (key === "asset") return { ...FILES[value], name: value };
+		if (value.startsWith("@note:")) return noteId(project, value.slice(6));
 		return value.startsWith("@file:") ? files[value.slice(6)] : value;
 	});
 
@@ -128,7 +132,7 @@ async function record(script, out) {
 			kept.answers[kept.states.length] = answer;
 			step.old = [{ op: "set", match: { agentId: step.clip }, keyframes: answer.keyframes, keyframesMode: "replace" }];
 		}
-		const said = await draft(made.projectId, step.name, withFiles(step.old, kept.files));
+		const said = await draft(made.projectId, step.name, withFiles(step.old, kept.files, kept.states.at(-1)));
 		const state = await settled(file, said.result?.saved === true);
 		const ok = said.applied === true || (said.ok ?? 0) > 0;
 		if (!ok && !step.no) failed += 1;

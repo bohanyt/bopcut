@@ -2,12 +2,10 @@
 import { act, add, clip, film, person, place, set, text } from "./kit.mjs";
 
 const params = (id, list) => set(id, { params: list });
-/** The pixels of the made-up files, by the ids they have in this project. */
-const sizes = ({ files }) => Object.fromEntries(Object.entries({ film: [1280, 720], second: [1280, 720], photo: [800, 600], tall: [600, 900] }).filter(([name]) => files[name]).map(([name, size]) => [files[name], size]));
 const cards = (...elements) => elements.map((element) => add("Cards", "video", element));
 /** What a person presses for one clip, and the message for it with the sizes of the files. */
 const button = (name, on, label, message, more = {}) =>
-	person(name, async (o) => { await o.select(on); await o.press(label); }, (now) => ({ ...message, sizes: sizes(now) }), more);
+	person(name, async (o) => { await o.select(on); await o.press(label); }, message, more);
 
 export const placeScripts = [
 	{

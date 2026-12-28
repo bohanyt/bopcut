@@ -5,7 +5,7 @@ name: Blood
 on:
   workflow_dispatch:
   push:
-    branches: [blood, 'blood-*']
+    branches: [blood, 'blood-*', 'against-*']
 
 permissions:
   contents: read

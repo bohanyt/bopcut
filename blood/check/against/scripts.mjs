@@ -1,5 +1,10 @@
 // The actions of the check. kit.mjs says how they are written.
 import { on, clip, main, add, text, sound, set, act, say, animation, looks, keyed, waits, film, transition, WORDS, caption } from "./kit.mjs";
+import { exportScripts } from "./scripts-export.mjs";
+import { placeScripts } from "./scripts-place.mjs";
+import { reviewScripts } from "./scripts-review.mjs";
+import { sceneScripts } from "./scripts-scenes.mjs";
+import { soundScripts } from "./scripts-sound.mjs";
 
 export const scripts = [
 	{
@@ -357,4 +362,9 @@ export const scripts = [
 			act("put a text in", text("next", "Good bye", 4.5, 1, { params: { fontSize: 9, "transform.positionY": 200 } }), { do: "text.add", text: "Good bye", start: 4.5, duration: 1, size: 9, y: 200, id: "next", track: "@#Titles" }),
 		],
 	},
+	...soundScripts,
+	...placeScripts,
+	...sceneScripts,
+	...exportScripts,
+	...reviewScripts,
 ];
