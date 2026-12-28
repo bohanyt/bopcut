@@ -71,6 +71,13 @@ const flatTexts = [
 	coming("letters-pop", "abcde", { "animation.in": "letters-pop" }),
 	coming("letters-blur", "abcde", { "animation.in": "letters-blur" }),
 	coming("write-on", "abcde", { "animation.in": "write-on" }),
+	coming("write-on-2", "ab", { "animation.in": "write-on" }),
+	coming("write-on-20", "abcdefghijklmnopqrst", { "animation.in": "write-on" }),
+	coming("scramble", "abcde", { "animation.in": "scramble" }),
+	coming("letters-1", "a", { "animation.in": "letters" }),
+	coming("letters-pop-1", "a", { "animation.in": "letters-pop" }),
+	flat("box-look", "Typed", boxed(0, 0, { "background.offsetX": 20, "background.offsetY": 10, "background.borderWidth": 6, "background.cornerRadius": 40 })),
+	flat("fit-smaller", "One and some more", { ...small, ...boxed(30), "fit.lines": 1 }),
 	{ ...coming("letters-out", "abcde", { "animation.out": "letters", "animation.outDuration": 1 }), times: [3.1, 3.3, 3.5, 3.7, 3.9] },
 ];
 
