@@ -1,0 +1,98 @@
+/// The part of the settings where a person sees what was learnt: what may become a rule, and the rules.
+namespace habits
+
+priv struct Sheet { rows: Vec<str>, id: bool }
+
+fn Sheet.say(sheet: Sheet, en: str, id: str) -> str { if sheet.id { id.clone() } else { en.clone() } }
+
+fn Sheet.put(mut sheet: Sheet, kind: str, key: str, label: str, side: str) {
+    let v = feature.Values.new()
+    v.text("kind", kind)
+    v.text("key", key)
+    v.text("label", label)
+    if !side.is_empty() { v.text("side", side) }
+    sheet.rows.push(v.done())
+}
+
+/// `habits.panel`.
+priv fn panel(ask: std.json.DocNode) -> feature.Reply fails { No } {
+    let b = book_of(ask)
+    let sheet = Sheet { rows: [], id: (field_text(ask, "lang")? ?? "en") == "id" }
+    let on = sheet.say("Learn from what I change", "Belajar dari yang kuubah")
+    sheet.put("switch", "on", on, if b.off { "" } else { "on" })
+    if !b.off {
+        let asked = candidates(b)
+        if !asked.is_empty() {
+            let title = sheet.say("You often change this. Make it a rule?", "Ini sering kamu ubah. Jadikan aturan?")
+            sheet.put("text", "asked", title, "title")
+        }
+        for x in asked {
+            let often = evidence(x.times, x.projects, sheet.id)
+            sheet.put("text", "asked:${x.id}", "${told(x, sheet.id)} · $often", "")
+            let yes = sheet.say("Yes", "Ya")
+            sheet.put("button", "yes:${x.id}", yes, "")
+            let never = sheet.say("No", "Tidak")
+            sheet.put("button", "no:${x.id}", never, "")
+        }
+        let title = sheet.say("Rules for the AI", "Aturan untuk AI")
+        sheet.put("text", "rules", title, "title")
+        for x in in_order(b) {
+            let label = if x.times > 0 { sheet.say("Seen ${x.times} times", "Terlihat ${x.times} kali") } else { sheet.say("Your own", "Buatanmu") }
+            sheet.put("field", "rule:${x.id}", label, x.text)
+            let drop = sheet.say("Delete", "Hapus")
+            sheet.put("button", "drop:${x.id}", drop, "")
+        }
+        let new = sheet.say("New rule", "Aturan baru")
+        sheet.put("field", "new", new, "")
+    }
+    let v = feature.Values.new()
+    v.json("parts", "[${std.text.join(sheet.rows, ",")}]")
+    feature.says(v)
+}
+
+/// The line of the message that a press or a typed text stands for, with what the server gave.
+priv fn passed(ask: std.json.DocNode, mut v: feature.Values) -> str {
+    v.flag("person", true)
+    for key in ["now", "library", "lang"] { if ask.get(key) is .Some(n) { v.json(key, std.text.from_utf8_lossy(n.raw_bytes())) } }
+    v.done()
+}
+
+priv const LOST: str = "This could not be sent on."
+
+/// `habits.press`.
+priv fn press(ask: std.json.DocNode) -> feature.Reply fails { No } {
+    let key = field_text(ask, "key")? ?? ""
+    let v = feature.Values.new()
+    if key == "on" {
+        v.flag("on", book_of(ask).off)
+        let line = passed(ask, mut v)
+        let doc = std.json.Doc.parse(line) catch { _bad => fail no(LOST) }
+        return switch_to(doc.root())?
+    }
+    let at = key.find(":") ?? return .Unknown
+    let what = key[0..at].clone()
+    v.text("rule", key[at + 1..])
+    let line = passed(ask, mut v)
+    let doc = std.json.Doc.parse(line) catch { _bad => fail no(LOST) }
+    match what {
+        "yes" => accept(doc.root())?,
+        "no" => turn_down(doc.root())?,
+        "drop" => forget(doc.root())?,
+        _ => .Unknown,
+    }
+}
+
+/// `habits.typed`: other words for a rule, or a new one. A rule without words goes.
+priv fn typed(ask: std.json.DocNode, body: [u8]) -> feature.Reply fails { No } {
+    let key = field_text(ask, "key")? ?? ""
+    let text = std.text.from_utf8_lossy(body)
+    let v = feature.Values.new()
+    let id = ""
+    if key != "new" { id = std.text.strip_prefix(key, "rule:") catch { std.NotFound { .. } => return .Unknown } }
+    if id.is_empty() && text.trim().is_empty() { return feature.says(v) }
+    if !id.is_empty() { v.text("rule", id) }
+    if !text.trim().is_empty() { v.text("text", text) }
+    let line = passed(ask, mut v)
+    let doc = std.json.Doc.parse(line) catch { _bad => fail no(LOST) }
+    if text.trim().is_empty() { forget(doc.root())? } else { write_rule(doc.root())? }
+}

@@ -80,7 +80,7 @@ test "model.kinds lists what there is" {
     assert all.contains("wave (one hand up)") && all.contains("three-point") && all.contains("orbit-left")
     assert send(mut c, "kinds", r#"{"of":"style"}"#).contains("shading (file, flat, toon)")
     assert send(mut c, "kinds", r#"{"of":"set"}"#).contains("flatGain from 0 to 3 (1.06)")
-    assert send(mut c, "kinds", r#"{"of":"hats"}"#) == "\"of\" is pose, light, camera, style or set."
+    assert send(mut c, "kinds", r#"{"of":"hats"}"#) == "\"of\" is pose, light, camera, style, letters or set."
 }
 
 test "no message stops the module" {

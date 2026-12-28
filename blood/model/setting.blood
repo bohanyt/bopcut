@@ -21,6 +21,7 @@ priv fn setting_for(c: project.Clip, key: str) -> Option<Setting> {
     let found: Option<Setting> = .None
     match c.content {
         .Graphic(kind) => picture.each_setting(.Graphic, kind) { x => if x.key == key { found = .Some(Setting { name: key.clone(), key: key.clone(), path: std.text.join(["params", key.clone()], "."), rest: x.rest.clone(), limits: x.limits, moves: is_moving(x.rest) }) } },
+        .Text(_) if is_solid(c) => picture.each_setting(.Solid, "") { x => if x.key == key { found = .Some(Setting { name: key.clone(), key: key.clone(), path: key.clone(), rest: x.rest.clone(), limits: x.limits, moves: is_moving(x.rest) && key != "text3d.edge" }) } },
         .Image(_) | .Text(_) | .Video(_) => picture.each_setting(.Model, "") { x => if x.key == key { found = .Some(Setting { name: key.clone(), key: key.clone(), path: key.clone(), rest: x.rest.clone(), limits: x.limits, moves: is_moving(x.rest) }) } },
         _ => {}
     }
@@ -80,6 +81,7 @@ priv fn choices_of(key: str) -> str {
         "modelAnimationLoop" => "once, loop, pingpong",
         "modelTexture" => "smooth, pixel",
         "modelShading" => "file, flat, toon",
+        "text3d.edgeShape" => "round, straight",
         "modelShadow" => "off, ground, all",
         "modelBackground" => "none, color, gradient, sky",
         "cameraTone" => "none, natural, film",

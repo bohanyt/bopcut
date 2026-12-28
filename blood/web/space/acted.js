@@ -5,7 +5,8 @@ import * as THREE from "three";
 import { clipKeys, partKeys, rowsOfClip } from "./act/keys.js";
 import { readOwnCharacter, spaceOf, worldsOf } from "./act/figure.js";
 import { glbJsonRange } from "./act/glb.js";
-import { partsOf } from "./act/named-parts.js";
+import { partNamed, partsOf } from "./act/named-parts.js";
+import { readPlace } from "./act/own-place.js";
 import { play } from "./act/play.js";
 import { propsUsed, MOST_SECONDS, NARRATOR, readScript, staysPut } from "./act/read.js";
 import { sized, stageOf, standsOf } from "./act/stage.js";
@@ -13,7 +14,7 @@ import { readOwnThing, readThings } from "./act/thing.js";
 import { pose } from "./model.js";
 import { cameraOf, isTool, placeOf, REST_CAMERA, towardCamera } from "./scene.js";
 import { isModel, modelOf } from "./settings.js";
-import { standModel } from "./stand.js";
+import { fileMatrix, standModel } from "./stand.js";
 
 /** A second, in the ticks of the timeline. */
 const SECOND = 120000;
@@ -127,6 +128,13 @@ export async function actedOf(reply, { film, look, message = {} }) {
 	const eyeAt = (time) => eyeOf(look.frame(Math.max(0, Math.min(time, length - 0.001))), look.unit);
 	// The camera that is seen the longest says where the front is.
 	const ground = stageOf(cast, around, { eyeAt, seen: cuts.length ? (cuts[0].startTime + cuts[0].duration / 2) / SECOND : 0 });
+	// "Hall.Door" of a place is the spot of that name in it.
+	for (const { name, spots } of ground.places)
+		for (const each of actions)
+			for (const field of ["at", "to"]) {
+				const [whole, part] = [String(each[field]).slice(0, name.length + 1), String(each[field]).slice(name.length + 1)];
+				if (whole.toLowerCase() === `${name}.`.toLowerCase()) each[field] = partNamed(spots, part) ?? each[field];
+			}
 	const figures = new Map(cast.map(({ name, figure, stands }) => [name, sized(figure, stands.scale / ground.scale)]));
 	const given = readThings(sent.things, [...nameOf.values()]);
 	const things = new Map();
@@ -134,7 +142,7 @@ export async function actedOf(reply, { film, look, message = {} }) {
 		try {
 			things.set(name, readOwnThing((await look.file(model)).bytes, how));
 		} catch (error) {
-			given.problems.push(`things[${i}].model: ${error.message}`);
+			given.problems.push(`things[${i}].media: ${error.message}`);
 		}
 	}
 	const { script, problems } = readScript(
@@ -154,7 +162,7 @@ export async function actedOf(reply, { film, look, message = {} }) {
 		for (const [name, props] of propsUsed(script))
 			for (const prop of props)
 				if (!cast.find((each) => each.name === name).figure.file.nodes.some((node) => node.name === prop))
-					problems.push(`the model of ${name} has no ${prop} to hold. Send one in things: [{"name": "Own${prop}", "model": a 3D model of the project}]`);
+					problems.push(`the model of ${name} has no ${prop} to hold. Send one in things: [{"name": "Own${prop}", "media": a 3D model of the project}]`);
 	const cut = problems.length ? [] : unseen(script.actions, cast, problems);
 	if (problems.length) throw Error(`This cannot be acted. ${[...new Set(problems)].join(". ")}.`);
 
@@ -275,8 +283,7 @@ function standing({ model, settings, place, canvas, unit }, clip) {
 	// Its own animations would move the bones too, so they do not count.
 	const holder = standModel(pose({ ...model, mixer: null }, settings, 0), at, settings, canvas, unit);
 	holder.updateMatrixWorld(true);
-	const { object, quaternion, scale } = model.node;
-	const matrix = object.matrixWorld.clone().multiply(new THREE.Matrix4().compose(object.position, quaternion, scale).invert());
+	const matrix = fileMatrix(model);
 	const places = new Map([...model.parts].map(([name, part]) => [name, new THREE.Vector3().setFromMatrixPosition(part.object.matrixWorld).toArray()]));
 	holder.clear();
 	return { at, matrix, partAt: (name) => places.get(name) };
@@ -295,5 +302,5 @@ function spotsIn({ nodes = [] }) {
 function boxesOf(bytes, withParts) {
 	const { from, to } = glbJsonRange(bytes);
 	const json = JSON.parse(new TextDecoder().decode(bytes.subarray(from, to)));
-	return { box: spaceOf(bytes, to, json, worldsOf(json)), spots: spotsIn(json), ...(withParts && { parts: partsOf(bytes) }) };
+	return { box: spaceOf(bytes, to, json, worldsOf(json)), spots: spotsIn(json), read: (grown) => readPlace(bytes, grown), ...(withParts && { parts: partsOf(bytes) }) };
 }

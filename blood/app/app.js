@@ -14,7 +14,6 @@
 // by its address.
 
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync, createWriteStream } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -22,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import { format, parseArgs } from "node:util";
 import { agentHandler } from "../server/agent-http.js";
 import { Agents } from "../server/agents.js";
+import { alone, markOf } from "../server/alone.js";
 import { Files } from "../server/files.js";
 import { foldersHandler } from "../server/folders-http.js";
 import { givenHandler } from "../server/given-http.js";
@@ -55,22 +55,33 @@ export function dataFolder(asked, env = process.env) {
 	return join(windows && env.LOCALAPPDATA ? env.LOCALAPPDATA : env.XDG_DATA_HOME || join(homedir(), ".local", "share"), NAME);
 }
 
-/** What a copy of the editor says of itself: which data it has open. */
-const markOf = (data) => createHash("sha256").update(resolve(data)).digest("hex").slice(0, 16);
+/** How long a start waits for another one that has the same data and does not answer yet, or is ending, in milliseconds. */
+const PATIENCE = 20000;
 
-/** Whether the copy at this port has the same data open. It may be starting right now. */
-async function isOurs(port, mark) {
-	for (let tries = 0; tries < 10; tries += 1) {
-		try {
-			const said = await (await fetch(`http://${HERE}:${port}/alive`, { signal: AbortSignal.timeout(1000) })).json();
-			return said.editor === NAME && said.mark === mark;
-		} catch (error) {
-			// Another program that speaks no HTTP, or not this one.
-			if (error instanceof SyntaxError) return false;
-			await new Promise((done) => setTimeout(done, 200));
-		}
+/** Where the copy runs that has the same data open, or null. The last one to start wrote its port into the folder. */
+async function running(data, mark) {
+	const port = lastPort(data);
+	if (!port) return null;
+	try {
+		const said = await (await fetch(`http://${HERE}:${port}/alive`, { signal: AbortSignal.timeout(1000) })).json();
+		return said.editor === NAME && said.mark === mark ? `http://${HERE}:${port}` : null;
+	} catch {
+		// Nobody is there, or another program.
+		return null;
 	}
-	return false;
+}
+
+/** Takes the projects in `root` for this start: `{ guard }`, or `{ at }` of the copy that has them. */
+async function take(data, root, mark, patience) {
+	for (const until = Date.now() + patience; ; ) {
+		const at = await running(data, mark);
+		if (at) return { at };
+		const guard = await alone(root);
+		if (guard) return { guard };
+		// It is starting or ending right now.
+		if (Date.now() > until) throw Error("The editor runs already and does not answer. End it, or start the computer anew, and try again.");
+		await new Promise((done) => setTimeout(done, 200));
+	}
 }
 
 /** Opens an address in the person's browser. */
@@ -95,27 +106,39 @@ function keepLog(path) {
 	}
 }
 
+/** The port of the last start, 0 before the first. */
+function lastPort(data) {
+	try {
+		const port = Number(readFileSync(join(data, "port"), "utf8"));
+		return port > 0 && port < 65536 ? port : 0;
+	} catch {
+		return 0;
+	}
+}
+
 /** The port of the last start first. */
 function portsOf(data, asked) {
 	if (asked !== undefined) return [Number(asked)];
-	let last = 0;
-	try {
-		last = Number(readFileSync(join(data, "port"), "utf8"));
-	} catch {
-		// The first start.
-	}
+	const last = lastPort(data);
 	return PORTS.includes(last) ? [last, ...PORTS.filter((port) => port !== last)] : PORTS;
 }
 
 /**
  * Starts the editor with its data in `data`. Answers `{ at, stop() }`, or `{ at, there: true }` when it runs already.
- * `modules` are the built modules; `program` is the folder of this program.
+ * `modules` are the built modules; `program` is the folder of this program. `patience`: how long it waits for a copy
+ * with the same data that does not answer.
  */
-export async function start({ data, port: asked, program = blood, modules = { core: join(program, "core.wasm"), reel: join(program, "reel.wasm"), editor: join(program, "web", "editor.wasm") }, packages = join(program, "node_modules") }) {
+export async function start({ data, port: asked, patience = PATIENCE, program = blood, modules = { core: join(program, "core.wasm"), reel: join(program, "reel.wasm"), editor: join(program, "web", "editor.wasm") }, packages = join(program, "node_modules") }) {
 	const root = join(data, "projects").replaceAll("\\", "/");
 	mkdirSync(root, { recursive: true });
 	const mark = markOf(data);
-	const rooms = await startRooms({ wasm: readFileSync(modules.core), root, with: [readFileSync(modules.editor)] });
+	// Before anything opens the projects, and whichever port was asked for.
+	const { at: there, guard } = await take(data, root, mark, patience);
+	if (there) return { at: there, there: true };
+	const rooms = await startRooms({ wasm: readFileSync(modules.core), root, with: [readFileSync(modules.editor)], owner: guard.owner }).catch(async (error) => {
+		await guard.letGo();
+		throw error;
+	});
 	const outside = new Outside({ root });
 	const agents = new Agents({ rooms, outside, files: new Files({ root, outside }), reel: modules.reel });
 	const alive = async (request, response) => {
@@ -128,10 +151,12 @@ export async function start({ data, port: asked, program = blood, modules = { co
 	const matte = matteHandler(agents);
 	const also = [alive, mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), projectsHandler(agents), soundsHandler(agents), givenHandler(agents), voiceHandler(agents), matte, models, agentHandler(agents), pagesHandler(agents, { program, packages })];
 	const letGo = async () => {
+		await agents.finish();
 		agents.close();
 		models.close();
 		matte.close();
 		await rooms.close();
+		await guard.letGo();
 	};
 	for (const port of portsOf(data, asked)) {
 		try {
@@ -149,10 +174,6 @@ export async function start({ data, port: asked, program = blood, modules = { co
 			if (error.code !== "EADDRINUSE" && error.code !== "EACCES") {
 				await letGo();
 				throw error;
-			}
-			if (error.code === "EADDRINUSE" && (await isOurs(port, mark))) {
-				await letGo();
-				return { at: `http://${HERE}:${port}`, there: true };
 			}
 		}
 	}

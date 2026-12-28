@@ -295,8 +295,19 @@ export class Room {
 		if (closeAfter === null || closeAfter === undefined || closeAfter === Infinity) return;
 		this.#closeTimer = later(() => {
 			this.#closeTimer = null;
-			if (!this.listeners.size) this.close();
+			if (this.listeners.size) return;
+			if (this.options.people?.has(this.id)) this.#learnt();
+			else this.close();
 		}, closeAfter);
+	}
+
+	/** Has what people did here learnt from before the project closes: some time after that it does. */
+	async #learnt() {
+		const { people, learn } = this.options;
+		await learn(this.id).catch(() => {});
+		// What could not be learnt from does not keep a project open.
+		if (!this.listeners.size) people.take(this.id);
+		this.touch();
 	}
 
 	/**
@@ -438,6 +449,7 @@ export class Room {
 		this.heard.set(who.writer, Math.max(this.heard.get(who.writer) ?? 0, who.seq));
 		if (answer.answer === "accepted") {
 			this.delivered = answer.number;
+			this.options.people?.add(this.id, who.writer, step);
 			for (const listener of this.listeners) this.#sendStep(listener, answer.number, step);
 		} else {
 			const { v, ok, answer: said, trap, writer, ...why } = rest;
@@ -554,6 +566,11 @@ export class Rooms {
 		this.options = { saveAfter, saveEvery, closeAfter, retry, builds: this.builds };
 	}
 
+	/** Holds what people do in `people` (people.js). `learn(id)` takes it from there, before a project closes. */
+	learnWith(people, learn) {
+		Object.assign(this.options, { people, learn });
+	}
+
 	/** Whether a writer with this build of the module may send steps. */
 	knows(build) {
 		return this.builds.includes(build);
@@ -629,6 +646,7 @@ export class Rooms {
 		this.#going.add(id);
 		try {
 			await (await this.#rooms.get(id)?.catch(() => null))?.close();
+			this.options.people?.take(id);
 			const lock = await Lock.take(folder, { disk: this.disk, owner: this.owner });
 			const away = `${this.root}/.deleted-${randomUUID()}`;
 			await lock.free();

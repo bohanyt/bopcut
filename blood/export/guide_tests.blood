@@ -1,7 +1,7 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
 namespace export
 
-priv const GUIDE: [str; 9] = [
+priv const GUIDE: [str; 10] = [
     r#"{"do":"export.check"}"#,
     r#"{"do":"export.check","from":0,"to":3}"#,
     r#"{"do":"export.plan","size":1080}"#,
@@ -9,6 +9,7 @@ priv const GUIDE: [str; 9] = [
     r#"{"do":"export.plan","as":"wav"}"#,
     r#"{"do":"export.presets"}"#,
     r#"{"do":"export.picture","at":1}"#,
+    r#"{"do":"export.credits"}"#,
     r#"{"do":"review.note","start":0,"text":"Chapter: Intro"}"#,
     r#"{"do":"export.chapters"}"#,
 ]

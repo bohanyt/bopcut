@@ -35,7 +35,7 @@ Without the card: `cutouts.begin(got, { told })` answers `{ look(), cut(), stop(
 
 **People, by a program of the person's own** (the setting `BLOOD_CUTOUT`, `server/matte-http.js`). It gets the clip with pictures at even times and writes a matte with the same. Each picture of the film gets the one at its time, on the film's own clock, so a recording whose frame rate changes fits too. No model is fetched for it, and it needs no graphics card from the browser.
 
-**From picture to picture.** Every picture is looked at in a film of up to 30 pictures a second, also when they come unevenly. In a faster one 30 a second are, and those between two looks get what lies between their masks. A pixel that differs from the looks before and after it, which agree with each other, is taken for a mistake.
+**From picture to picture.** Every picture is looked at in a film of up to 30 pictures a second, also when they come unevenly. In a faster one 30 a second are, and the last of all. Those between two looks get the shape between the two: an edge that moved is where it would be by then, and as sharp. A pixel that differs from the looks before and after it, which agree with each other, is taken for a mistake.
 
 **The film of the mask** has a picture for every one of the clip, at the same second less `from`, and shows the whole upright picture.
 

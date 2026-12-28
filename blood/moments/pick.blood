@@ -1,0 +1,220 @@
+/// Picking a card: its seconds of the file go onto the timeline where the goal is. Another pick for the same goal takes
+/// the place of the clip, wherever it was moved, and keeps how it was made to look.
+namespace moments
+
+/// How long a picture stays when nobody says it, in seconds.
+priv const PICTURE_STAYS: f64 = 5.0
+
+/// The same name, in capitals or not.
+priv fn is_name(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if std.text.ascii_lower(a.byte(i)) != std.text.ascii_lower(b.byte(i)) { return false } }
+    true
+}
+
+/// The track with this id or name.
+priv fn track_called(s: project.Scene, name: str) -> Option<str> {
+    if name.is_empty() { return .None }
+    if s.track(name) is .Some(t) { return .Some(t.id.clone()) }
+    for place in s.track_places() { if s.track_at(place) is .Some(t) { if is_name(t.name, name) { return .Some(t.id.clone()) } } }
+    if is_name(name, "main") { .Some(s.tracks.main.id.clone()) } else { .None }
+}
+
+/// The clip of a card. It plays as long as the goal says, else as long as the card, but no longer than `most` nor than
+/// the file goes.
+priv fn clip_of(g: Goal, x: Card, start: tempo.Time, most: tempo.Time, how: timeline.How) -> project.Clip fails { No } {
+    let grid = how.fps.grid()
+    let still = x.kind == "image"
+    let wanted = if g.duration > 0.0 { g.duration } else if x.to > x.from { x.to - x.from } else { PICTURE_STAYS }
+    let length = grid.nearest(tempo.Time.seconds(wanted)).max(how.frame()).min(most)
+    let first = tempo.Time.seconds(x.from)
+    let all = tempo.Time.seconds(x.length)
+    let ends = x.length > 0.0 && !still
+    if ends { length = length.min(grid.floor(all.sub(first))) }
+    if length < how.frame() { fail no("There is no room for \"${x.title}\" there, or nothing left of its file.") }
+    let content: project.Content = if still { .Image(x.media.clone()) } else if x.kind == "audio" { .Sound(x.media.clone()) } else { .Video(x.media.clone()) }
+    let c = project.Clip { id: "", name: x.title.clone(), content, start, duration: length, trim_start: first, agent_id: .Some(pick_name(g.key)) }
+    if ends {
+        c.trim_end = all.sub(first).sub(length)
+        c.source_duration = .Some(all)
+    }
+    c.params.set(CARD, .Text(x.id.clone()))
+    c
+}
+
+/// A scene on which one action follows another. All their edits are one step.
+priv struct Table { p: project.Project, how: timeline.How, ids: timeline.Ids, edits: Vec<project.Edit> = [] }
+
+priv fn lay(mut t: Table, move edits: Vec<project.Edit>) fails { No } {
+    let again = edits.clone()
+    let _ = t.p.apply_all(move again) catch { why => fail no(why.message()) }
+    t.edits.append_move(edits)
+}
+
+/// What a clip that plays another file keeps: how it looks. That it went backwards was of the file before.
+priv fn looks_kept(old: project.Params) -> project.Params {
+    let out = project.Params.new()
+    for e in old.entries_view() { if e.key != timeline.BACK { out.set(e.key, e.value.clone()) } }
+    out
+}
+
+/// `new` in the place of the clip `old`, under its id. What follows moves up where the main track closes its gaps.
+priv fn put_instead(mut t: Table, old: project.Clip, move new: project.Clip) fails { No } {
+    let less = old.duration.sub(new.duration)
+    if less > tempo.Time.ZERO {
+        // Whole frames go. A clip that began or ended between two frames may leave less than `new` needs, never more:
+        // `new` ends there, and lies on nothing.
+        let by = t.how.fps.grid().ceil(less).neg()
+        let edits = timeline.trim_end(t.p.scenes[0], t.how, mut t.ids, [old.id.clone()], by) catch { why => fail said(why, t.p.scenes[0]) }
+        lay(mut t, move edits)?
+        let room = if t.p.scenes[0].clip(old.id) is .Some(c) { c.duration } else { new.duration }
+        if room < new.duration {
+            if new.source_duration.is_some() { new.trim_end = new.trim_end.add(new.duration.sub(room)) }
+            new.duration = room
+        }
+    }
+    let scene = t.p.scenes[0].id.clone()
+    new.id = old.id.clone()
+    lay(mut t, [.In { scene, edit: .ReplaceClip { id: old.id.clone(), clip: Box.new(move new) } }])?
+}
+
+/// How far a clip can go on its track until the next one there.
+priv fn room_after(s: project.Scene, c: project.Clip) -> tempo.Time {
+    let out = tempo.Time.MOST
+    if s.track("${s.track_of(c.id) ?? ""}") is .Some(t) { for x in t.clips { if x.id != c.id && x.start > c.start { out = out.min(x.start.sub(c.start)) } } }
+    out
+}
+
+/// Puts a new clip exactly at its start: on the track that is wanted, on the first with room, or on a new one. A track
+/// that would move it is passed over, such as an empty main track, whose first clip starts at 0.
+priv fn put_at(mut t: Table, move new: project.Clip, wanted: str) -> str fails { No } {
+    let s = t.p.scenes[0].clone()
+    let rows: Vec<str> = []
+    if track_called(s, wanted) is .Some(id) { rows.push(id) }
+    for place in s.track_places() { if s.track_at(place) is .Some(x) { if !rows.contains(x.id) { rows.push(x.id.clone()) } } }
+    for id in rows {
+        let row = s.track(id) ?? continue
+        if row.locked || row.hidden || row.muted || row.clips.any({ c => c.start < new.end() && new.start < c.end() }) { continue }
+        let edits = timeline.add(s, t.how, mut t.ids, new.clone(), .On(id.clone())) catch { _why => continue }
+        let tried = t.p.clone()
+        let _ = tried.apply_all(edits.clone()) catch { _why => continue }
+        let made = timeline.new_clips(edits)
+        if made.is_empty() { continue }
+        let stays = if tried.scenes[0].clip(made[0]) is .Some(c) { c.start == new.start } else { false }
+        if !stays { continue }
+        lay(mut t, move edits)?
+        return made[0].clone()
+    }
+    let edits = timeline.add(s, t.how, mut t.ids, move new, .New { at: .First }) catch { why => fail said(why, s) }
+    let made = timeline.new_clips(edits)
+    lay(mut t, move edits)?
+    if made.is_empty() { fail no("There is no room for this clip.") }
+    made[0].clone()
+}
+
+priv fn take_out(mut t: Table, id: str) fails { No } {
+    let edits = timeline.delete(t.p.scenes[0], t.how, mut t.ids, [id.clone()]) catch { why => fail said(why, t.p.scenes[0]) }
+    lay(mut t, move edits)?
+}
+
+/// The settings that say which part of its file a clip shows, as far as a person set them.
+priv fn persons_part(c: project.Clip) -> Vec<str> {
+    let parts: Vec<str> = ["duration", "trimStart", "retime"]
+    [x.clone() for x in parts if timeline.is_persons(c, x)]
+}
+
+/// `moments.pick`: puts a card on the timeline, or in the place of the one picked before.
+priv fn pick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
+    let (g, i) = card_named(ask, p)?
+    let x = g.cards[i].clone()
+    let may = is_person(ask)? || may_change_all(ask)?
+    if x.rejected && !may { fail no("A person turned down \"${x.id}\". Pick another one, or propose others with moments.footage.") }
+    if knows_files(ask) && source_in(ask, x.media).is_none() { fail no("The file \"${x.media}\" is not in the project any more.") }
+    let open = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let s = scene_for(p, g, open)
+    let t = Table {
+        p: project.Project { metadata: project.Metadata { id: "" }, settings: p.settings.clone(), scenes: [s.clone()] }
+        how: timeline.How { by: .Agent, over: true, ..timeline.How.of(p) }, ids: timeline.Ids.new("pick")
+    }
+    let sound = x.kind == "audio"
+    let clip = ""
+    let left: Vec<str> = []
+    if clip_for(s, g) is .Some(found) {
+        if is_shown(.Some(found.clone()), x) { fail no(SAME) }
+        if is_locked(s, found.id) { fail no("Locked: ${found.id}. Only a person unlocks a clip or its track. Leave it as it is.") }
+        let place = place_of(s, found)
+        if !may {
+            let all: Vec<str> = [found.id.clone()]
+            for id in place.rest { all.push(id.clone()) }
+            for id in all {
+                let piece = s.clip(id) ?? continue
+                let theirs = persons_part(piece)
+                if !theirs.is_empty() { fail said(.Persons { clip: id.clone(), fields: theirs }, s) }
+            }
+        }
+        make_whole(mut t, place)?
+        left = place.left.clone()
+        let old = place.whole.clone()
+        // The clips there are now: the pieces are one.
+        let now = t.p.scenes[0].clone()
+        clip = old.id.clone()
+        if is_sound(old) == sound {
+            let new = clip_of(g, x, old.start, room_after(now, old), t.how)?
+            let c = old.clone()
+            c.content = new.content.clone()
+            c.name = new.name.clone()
+            c.duration = new.duration
+            c.trim_start = new.trim_start
+            c.trim_end = new.trim_end
+            c.source_duration = new.source_duration
+            c.retime = .None
+            c.agent_id = new.agent_id.clone()
+            c.params = looks_kept(old.params)
+            c.params.set(CARD, .Text(x.id.clone()))
+            put_instead(mut t, old, move c)?
+        } else {
+            let new = clip_of(g, x, old.start, tempo.Time.MOST, t.how)?
+            take_out(mut t, old.id)?
+            clip = put_at(mut t, move new, "")?
+        }
+    } else {
+        // A clip that only kept the place goes in the same step. A locked one stays, and the pick goes beside it.
+        let place = clip_called(s, g.replaces)
+        let is_free = if place is .Some(old) { !is_locked(s, old.id) } else { false }
+        if is_free && place is .Some(old) {
+            let kind: project.TrackKind = if s.track("${s.track_of(old.id) ?? ""}") is .Some(row) { row.kind.clone() } else { .Text }
+            let fits = if sound { kind == .Audio } else { kind == .Video }
+            if fits {
+                clip = old.id.clone()
+                let new = clip_of(g, x, old.start, room_after(s, old), t.how)?
+                put_instead(mut t, old, move new)?
+            } else {
+                let new = clip_of(g, x, old.start, tempo.Time.MOST, t.how)?
+                take_out(mut t, old.id)?
+                clip = put_at(mut t, move new, g.track)?
+            }
+        } else {
+            let start = t.how.fps.grid().nearest(tempo.Time.seconds(g.start))
+            clip = put_at(mut t, clip_of(g, x, start, tempo.Time.MOST, t.how)?, g.track)?
+        }
+    }
+    let done = std.mem.take(mut t.edits)
+    if x.rejected {
+        // Picked after all.
+        g.cards[i].rejected = false
+        done.push(set_goal(g))
+    }
+    let v = feature.Values.new()
+    v.text("card", x.id)
+    v.text("clip", clip)
+    // Pieces of the one before that somebody moved away or changed: they still show it.
+    if !left.is_empty() { v.json("left", list_json(left)) }
+    if t.p.scenes[0].clip(clip) is .Some(c) {
+        v.number("start", c.start.to_seconds())
+        v.number("length", c.duration.to_seconds())
+        // For the page: the clip is selected, with the playhead on it.
+        v.json("select", list_json([clip.clone()]))
+        v.json("at", "${c.start.ticks}")
+    }
+    .Does { label: "Pick footage", edits: done, values: v.done() }
+}

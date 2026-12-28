@@ -7,7 +7,11 @@ find, search, sounds, propose, keep, take, add: facts
 take: files, now
 # Which files have words, for the tools: their words themselves would be much for every drawing of a tab.
 panel, tools: media
+# Whether the footage for a line of a script is in the project, and how long it is.
+footage, pick: media
 press: media, spoken, files, now
 typed: spoken
+# How much was written in the chat beside a part of a stream (README, "The chat of a stream").
+find, press: chat
 # How loud the recordings are (README, "How loud a recording is").
-find, sounds, propose, keep, change, take, add, tighten, press, typed: loud
+find, sounds, propose, keep, change, take, add, tighten, quick, press, typed: loud

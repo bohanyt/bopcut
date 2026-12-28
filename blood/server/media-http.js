@@ -4,6 +4,9 @@
 //                                        kind, duration, width, height, fps, audio, words, missing }] }.
 //                                        No paths: where a file lies is the server's alone.
 //   GET, HEAD {prefix}/{project}/{id}    the bytes of one of them, whole (200) or a part (206)
+//             {prefix}/{project}/{id}?light=1   the small copy of a large video, for a preview that
+//                                        moves (small.js). 404 while there is none; asking starts
+//                                        nothing. The list says "small":true when it is there
 //   PUT       {prefix}/{project}?name=   the bytes of a file the page sends: { ok: true, media, name, … }.
 //                                        `duration`, `width` and `height` beside `name` are used
 //                                        where the server can't read the file itself (no ffprobe);
@@ -15,7 +18,15 @@
 //                                        a share, seconds and bytes, each where it is known. The same
 //                                        message again waits on, with "stop":true it ends;
 //                                        or {"do":"still","media":ID,"second":6.5}: the picture a
-//                                        video shows then comes into the bin
+//                                        video shows then comes into the bin;
+//                                        or {"do":"small"}: { on, chosen, files, bytes, left, why } of
+//                                        the small copies of all projects, and `here`: { files, seconds,
+//                                        bytes }, how many videos of this one have none yet, how long
+//                                        that takes and how much space, about. `chosen` is false until
+//                                        a person said yes or no: then the page offers it. "on" turns the making on or
+//                                        off, "clear":true takes them away, "pause":60 makes none
+//                                        for so many seconds: a page that exports says it again
+//                                        before they are over, and "pause":0 at its end
 //
 // When the bin changes, by a page or an agent, everybody who listens to the project hears it on the
 // stream of the steps: { "e": "files" }, which a seat tells as `files`.
@@ -42,6 +53,7 @@ import { open, rm, stat, statfs } from "node:fs/promises";
 import { notLocal } from "./agent-http.js";
 import { whyNotWritten } from "./disk.js";
 import { bodyOf, foreign } from "./http.js";
+import { isLarge } from "./small.js";
 
 const encoder = new TextEncoder();
 /** How much of a file is held at once for one request. */
@@ -59,6 +71,7 @@ const TYPES = {
 	png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif", bmp: "image/bmp", avif: "image/avif", svg: "image/svg+xml",
 	glb: "model/gltf-binary",
 	cube: "text/plain; charset=utf-8",
+	ttf: "font/ttf", otf: "font/otf", woff: "font/woff", woff2: "font/woff2",
 };
 const GUARDS = {
 	"x-content-type-options": "nosniff",
@@ -134,9 +147,43 @@ function goneOut(response) {
 }
 
 /** What the page may know of a file of the bin. */
-function shown(file, gone) {
-	const { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light } = file;
-	return { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, ...(gone.has(id) && { missing: true }) };
+function shown(file, gone, small) {
+	const { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic } = file;
+	return { id, name, kind, duration, width, height, fps, audio, words, heard, link, credit, light, family, weight, italic, ...(gone.has(id) && { missing: true }), ...(small.has(id) && { small: true }) };
+}
+
+/** The files with a small copy, by id. For the large ones without, one is made, and the page hears of it. */
+async function smallOf(agents, project, all) {
+	const out = new Set();
+	const { small, files, rooms } = agents;
+	if (!small?.on) return out;
+	for (const file of all.filter(isLarge)) {
+		const real = await files.find(project, file.path).catch(() => null);
+		if (!real) continue;
+		if (await small.ready(real)) out.add(file.id);
+		else await small.want(real, () => rooms.tell?.(project, { e: "files" }), workOf(file));
+	}
+	return out;
+}
+
+/** How many pixels a video has in all its frames. */
+const workOf = ({ width, height, duration = 0, fps }) => width * height * duration * (fps || 30);
+
+/** The small copies of all projects: how many there are, whether they are made, and what this project still lacks. */
+async function doSmall(response, { small, rooms, files, outside }, project, { on, clear, pause }) {
+	if ((on !== undefined && typeof on !== "boolean") || (clear !== undefined && typeof clear !== "boolean") || (pause !== undefined && !(pause >= 0 && pause <= 600)))
+		return refuse(response, 400, "call", '"on" and "clear" are true or false, and "pause" is a number of seconds, 600 at most.');
+	if (on !== undefined) small.set({ on });
+	if (clear) await small.clear();
+	if (pause !== undefined) small.pause(pause);
+	// The page asks for the list again: that has the copies made, or tells it that there are none now.
+	if (on !== undefined || clear) rooms.tell?.(project, { e: "files" });
+	const large = [];
+	for (const file of (outside.kept(project, "media")?.files ?? []).filter(isLarge)) {
+		const path = await files.find(project, file.path).catch(() => null);
+		if (path) large.push({ path, work: workOf(file), seconds: file.duration });
+	}
+	say(response, 200, { ok: true, ...(await small.state()), here: await small.ahead(large) });
 }
 
 /** The name of a file's bytes: another one when they are others. */
@@ -234,7 +281,8 @@ async function takeFile(request, response, agents, project, asked) {
 async function doMessage(request, response, agents, project) {
 	const { do: asked, ...fields } = await messageOf(request, response);
 	const name = String(asked ?? "").replace(/^media\./, "");
-	if (!MESSAGES.includes(name)) return refuse(response, 400, "call", `"do" is one of: ${MESSAGES.join(", ")}.`);
+	if (name === "small") return doSmall(response, agents, project, fields);
+	if (!MESSAGES.includes(name)) return refuse(response, 400, "call", `"do" is one of: ${[...MESSAGES, "small"].join(", ")}.`);
 	let result;
 	if (name === "still") result = await agents.still(project, fields.media, fields.second);
 	else {
@@ -284,11 +332,13 @@ export function mediaHandler(agents, { prefix = "/media" } = {}) {
 			const all = Array.isArray(bin?.files) ? bin.files : [];
 			if (id === undefined) {
 				const gone = new Set(files.gone(bin));
-				say(response, 200, { ok: true, files: all.map((file) => shown(file, gone)) });
+				const small = await smallOf(agents, project, all.filter(({ id }) => !gone.has(id)));
+				say(response, 200, { ok: true, files: all.map((file) => shown(file, gone, small)) });
 				return true;
 			}
 			// Who began to read a light copy goes on with it, though its full version is there.
-			const before = agents.leaving?.(project, id);
+			const isSmall = searchParams.get("light") === "1";
+			const before = isSmall ? null : agents.leaving?.(project, id);
 			const wanted = request.headers["if-match"];
 			if (before && wanted !== undefined) {
 				const about = await stat(before, { bigint: true }).catch(() => null);
@@ -306,7 +356,9 @@ export function mediaHandler(agents, { prefix = "/media" } = {}) {
 				return null;
 			});
 			if (!real) return no(403, "closed", `"${file.name}" lies outside the folders that are opened.`);
-			await sendFile(request, response, real);
+			const at = isSmall ? isLarge(file) && (await agents.small?.ready(real)) : real;
+			if (!at) return no(404, "none", `"${file.name}" has no small copy.`);
+			await sendFile(request, response, at);
 		} catch (error) {
 			if (response.headersSent) response.destroy();
 			else if (error?.name === "Refusal") refuse(response, error.status ?? 404, error.status ? error.kind : "gone", error.message);

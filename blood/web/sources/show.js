@@ -6,6 +6,7 @@ import { exportFilm } from "./export.js";
 import { savedFrame } from "./frame.js";
 import { exportGif } from "./gif.js";
 import { leveled } from "./level.js";
+import { lookThrough } from "./look.js";
 import { Quality } from "./quality.js";
 import { Mix } from "./sound.js";
 import { Sources } from "./sources.js";
@@ -25,6 +26,8 @@ const SOON = 0.8;
 const LOOK = 0.1;
 /** So many milliseconds after its last picture a film that stands still lets go of what that does not need. */
 const REST = 1000;
+/** Milliseconds after a jump until the picture counts as standing still: a light copy gives way to the file then. */
+const CALM = 200;
 
 /** The room of a film that was filled last: another one has to ask for a copy of its own. */
 const lastRoom = new WeakMap();
@@ -194,6 +197,7 @@ export class Show {
 	#lookedTo = -1;
 	#wants = 0;
 	#rests = 0;
+	#calms = 0;
 	#stale = true;
 	#noted = 0;
 	#isClosed = false;
@@ -328,7 +332,20 @@ export class Show {
 	at(seconds) {
 		this.#seconds = momentOf(seconds);
 		if (this.#playing) this.play(this.#seconds).catch(() => {});
-		else this.#draw();
+		else {
+			this.#pace("jump");
+			this.#draw();
+		}
+	}
+
+	/** How the picture moves, for the light copies of large videos: after a jump it is at rest once no other one follows. */
+	#pace(name) {
+		clearTimeout(this.#calms);
+		const { videos } = this.#sources;
+		videos.pace = name;
+		if (this.#isClosed) return;
+		if (name === "jump") this.#calms = setTimeout(() => this.#pace("still"), CALM);
+		else if (name === "still" && videos.hasLight) this.#again();
 	}
 
 	/** Plays from a second on, else from where it stands. Resolves when the sound starts. */
@@ -338,6 +355,7 @@ export class Show {
 		this.#playing = run;
 		this.#seconds = momentOf(seconds);
 		this.#lookAnew();
+		this.#pace("play");
 		this.#quality.begin();
 		this.#draw(this.#fit());
 		this.#look(this.#seconds);
@@ -369,6 +387,7 @@ export class Show {
 	/** Stops at once, and answers the second it stopped at. */
 	stop() {
 		if (this.#playing) this.#seconds = this.time;
+		if (this.#playing) this.#pace("still");
 		this.#playing = 0;
 		this.#mix.stop();
 		// What was drawn smaller to keep up is drawn whole now.
@@ -392,12 +411,28 @@ export class Show {
 		this.changed();
 	}
 
+	/** The server made a light copy of a video, or took it away: see "Light copies" in README.md. */
+	light(name) {
+		this.#sources.videos.light(name);
+		this.#again();
+	}
+
 	/** How large these texts stand in the picture that is shown now: see README.md. */
 	textSizes(clips) {
 		const out = {};
 		for (const clip of clips) {
 			const block = this.#sources.block(clip);
-			if (block) out[clip] = [...block];
+			if (block) out[clip] = block.slice(0, 2);
+		}
+		return out;
+	}
+
+	/** Where the middle of these texts is, from the place of their clip: see README.md. */
+	textMiddles(clips) {
+		const out = {};
+		for (const clip of clips) {
+			const block = this.#sources.block(clip);
+			if (block) out[clip] = block.slice(2);
 		}
 		return out;
 	}
@@ -467,10 +502,44 @@ export class Show {
 		}
 	}
 
+	/** Looks through a file that `export` wrote with the same settings: see README.md. */
+	async look({ file, as = "mp4", film = this.#film, from = 0, to = film.seconds, fps = film.fps, sound = true, signal = null, progress = null } = {}) {
+		if (!FORMATS.includes(as)) throw Error(`A film is exported as ${FORMATS.join(", ")}, not as "${as}".`);
+		if (!(to > from)) throw Error("There is nothing to look at: the film is empty there.");
+		// A card of its own: where the one of the export stopped drawing, this one still does.
+		const device = as === "wav" ? null : await newDevice();
+		const less = Math.min(1, 256 / Math.max(film.width, film.height));
+		const size = { width: Math.max(1, Math.round(film.width * less)), height: Math.max(1, Math.round(film.height * less)) };
+		const exact = device && new Exact(device, film, { ...size, address: this.#address, space: this.#space, photoBytes: this.#photoBytes });
+		const isHeard = as === "wav" || (sound && as !== "gif");
+		const sounds = isHeard ? soundsOf(film) : null;
+		const mix = isHeard ? new Mix({ address: this.#address, sounds }) : null;
+		try {
+			return await lookThrough({
+				file,
+				as,
+				from,
+				seconds: to - from,
+				fps,
+				signal,
+				progress,
+				drawn: (at) => exact.draw(from + at),
+				mixed: mix && ((start, end, more) => mix.render(from + start, from + end, more)),
+				isHeard: (start, end) => !!sounds && sounds(Math.floor((from + start) * SECOND), Math.ceil((from + end) * SECOND)).length > 0,
+			});
+		} finally {
+			exact?.close();
+			device?.destroy();
+			mix?.close();
+			sounds?.close();
+		}
+	}
+
 	close() {
 		this.#isClosed = true;
 		this.stop();
 		cancelAnimationFrame(this.#wants);
+		clearTimeout(this.#calms);
 		clearTimeout(this.#rests);
 		this.#mix.close();
 		this.#sounds.close();

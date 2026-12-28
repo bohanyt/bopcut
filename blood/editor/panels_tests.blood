@@ -29,6 +29,11 @@ test "beside the preview stands a tab for each feature with a panel, and the one
     p.says("title", "sound")
     let then = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert then.open_settings == "sound" && room(then, "title")[1].side == "open"
+    // The quick tools stand in every tab and are none.
+    p.app.panels = [panel("settings", "moments"), panel("settings", "place")]
+    p.app.lay()
+    let guest = editor.read_laid(p.app.laid) ?? { assert false; return }
+    assert guest.open_settings == "place" && room(guest, "title").len() == 1 && guest.panels.len() == 2
     // Its panel is gone: the first of the others, and the name of the place when there is none.
     p.app.panels = [panel("settings", "animation")]
     p.app.lay()
@@ -38,6 +43,25 @@ test "beside the preview stands a tab for each feature with a panel, and the one
     p.app.lay()
     let none = editor.read_laid(p.app.laid) ?? { assert false; return }
     assert none.open_settings == "" && room(none, "title")[0].label == "Properties"
+}
+
+test "in the CapCut style the place of a video is under Video" {
+    let p = open()
+    p.app.panels = [panel("settings", "place")]
+    p.press(clip(1, 2))
+    p.app.settings.kind = .CapCut
+    p.app.panels = [panel("settings", "place")]
+    assert p.app.settings_tabs()[0].label == "Video"
+    p.app.picked.clear()
+    assert p.app.settings_tabs()[0].label == "Transform"
+}
+
+test "the settings of a sound begin with Sound, and its place is only its speed" {
+    let p = open()
+    p.press(clip(2, 9))
+    p.app.panels = [panel("settings", "sound"), panel("settings", "place")]
+    let tabs = p.app.settings_tabs()
+    assert tabs.len() == 2 && tabs[0].label == "Sound" && tabs[0].side == "open" && tabs[1].label == "Speed"
 }
 
 test "a press nobody answers says why, and leaves no step" {
@@ -64,4 +88,20 @@ test "a tile over the timeline is told the time and the track under it" {
     assert at == 5000 * 120 && track == "t2"
     let (_, below) = p.app.spot_at(SIDE + 200.0, DOWN + 400.0)
     assert below == ""
+}
+
+test "what a package keeps beside the projects goes to its own messages only" {
+    let p = open()
+    p.tell("{\"kind\":\"known\",\"field\":\"library.text\",\"json\":\"{\\\"styles\\\":{}}\"}")
+    assert p.app.given("text.panel") == ",\"library\":{\"styles\":{}}" && p.app.given("sound.panel") == ""
+}
+
+test "the bin of the sounds shows the files the page tells of" {
+    let p = open()
+    p.says("tabs", "1")
+    p.tell("{\"kind\":\"known\",\"field\":\"media\",\"json\":\"[{\\\"id\\\":\\\"z\\\",\\\"name\\\":\\\"hum.wav\\\",\\\"kind\\\":\\\"audio\\\",\\\"length\\\":2}]\"}")
+    assert p.app.panels.any({ one => one.feature == "sound" && one.answer.contains("hum.wav") })
+    // What is no JSON changes nothing.
+    p.tell("{\"kind\":\"known\",\"field\":\"media\",\"json\":\"[{\"}")
+    assert p.app.panels.any({ one => one.answer.contains("hum.wav") })
 }

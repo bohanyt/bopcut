@@ -1,0 +1,7 @@
+/// What a person's corrections teach: how they change what an agent made, counted over all their projects, and the rules
+/// they agreed to. `README.md` lists the messages.
+Package {
+    name: "habits"
+    caps: []
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }]
+}

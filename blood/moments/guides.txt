@@ -1,11 +1,11 @@
-Good moments of long videos, no pauses.
+Best of long videos, no pauses.
 == moments
 Times are seconds of the file, not of the timeline, but for moments.tighten. A long recording: find moments, let the person judge them, then take the good ones.
 == moments.find
-Where something happens in a recording: laughs, shouts, places much louder than before. The best first, with a score to 99 and why. "media" is a file, or "clip" one that plays it. It says so when nothing stands out.
+Where something happens in a recording: laughs, shouts, places much louder than before, and many people in the chat of a stream. The best first, with a score to 99 and why. "media" is a file, or "clip" one that plays it. It says so when nothing stands out.
 #{"do":"moments.find","media":"rec"}
 {"do":"moments.find","media":"rec","most":5}
-"keep":true puts them into the project for the person to judge. "from" and "to" look at a part.
+"keep":true puts them into the project for the person to judge. "from" and "to" look at a part. "delay": so many seconds the chat comes late, usually 12.
 {"do":"moments.find","media":"rec","keep":true}
 == moments.search
 Where somebody says these words, also when they were written another way.
@@ -34,12 +34,23 @@ Puts a moment at the end of the open scene. "moment" can be a list. A passage no
 == moments.reject
 Turns a moment down. It is not proposed again. moments.restore brings it back.
 {"do":"moments.reject","moment":"m2"}
+A card of moments.footage is turned down with "card":"f1".
 == moments.restore
 Brings back a moment that was turned down.
 {"do":"moments.restore","moment":"m2"}
 == moments.forget
 Takes a moment out of the project. What a person turned down stays.
 {"do":"moments.forget","moment":"m2"}
+== moments.footage
+Files for one line of a script or one place on the timeline: the person picks one in the tab Moments. media.add or media.fetch brings them in first. Two or three are enough, each with "why". The same "goal" again shows others; what was turned down stays so.
+{"do":"moments.footage","goal":"A03","label":"The harbour","start":12,"duration":4,"items":[{"media":"rec","from":61,"to":66,"why":"he laughs"},{"media":"rec","from":10,"to":15,"why":"quiet"}]}
+"replaces" names a clip that only keeps the place: the first pick takes it.
+== moments.cards
+The footage that was proposed, and what the person picked or turned down. Read it before you propose more.
+{"do":"moments.cards"}
+== moments.pick
+Puts a card on the timeline. The person does that; do it yourself only when they ask. Another card later takes the same place and keeps how the clip looks.
+{"do":"moments.pick","card":"f1"}
 == moments.tighten
 Cuts the pauses and every "eh" out of the open scene. Everything after a cut moves up, on all tracks. "try":true only says what would go. "music" names clips that play on.
 {"do":"moments.tighten","music":["song"],"try":true}

@@ -9,9 +9,11 @@
 
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, stat, statfs } from "node:fs/promises";
 import { basename } from "node:path";
+import { createInterface } from "node:readline";
+import { chatOf } from "./chat.js";
 import { readList, takePieces, wantedOf, windowOf } from "./live.js";
 import { fetchPublic, Gate, linkOf } from "./public.js";
 import { Refusal } from "./refusal.js";
@@ -311,6 +313,23 @@ export class Links {
 			const file = (await readdir(folder)).find((name) => name.endsWith(".json3"));
 			if (!file) throw cant("This site's captions can't be read. Fetch the part with media.fetch, and have it heard.");
 			return { language: pick, auto, words: wordsOf(JSON.parse(await readFile(`${folder}/${file}`, "utf8"))) };
+		} finally {
+			await rm(folder, { recursive: true, force: true }).catch(() => {});
+		}
+	}
+
+	/** What was written in the chat of a stream that is over (chat.js), or null when there is none. */
+	async chat(address, { signal } = {}) {
+		const url = linkOf(address, this.anywhere).href;
+		const { raw, live } = await this.#ask(url, signal);
+		if (live || !raw.subtitles?.live_chat) return null;
+		await this.#room();
+		const folder = `${this.folder}/${randomUUID()}`;
+		await mkdir(folder, { recursive: true });
+		try {
+			await this.#run(["--skip-download", "--write-subs", "--sub-langs", "live_chat", "-o", `${folder.replaceAll("%", "%%")}/file`], url, { signal });
+			const file = (await readdir(folder)).find((name) => name.endsWith(".live_chat.json"));
+			return file ? await chatOf(createInterface({ input: createReadStream(`${folder}/${file}`), crlfDelay: Infinity })) : null;
 		} finally {
 			await rm(folder, { recursive: true, force: true }).catch(() => {});
 		}

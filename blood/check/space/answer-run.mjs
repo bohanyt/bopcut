@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { register } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { crane, dice } from "./made-up.mjs";
+import { crane, dice, hall } from "./made-up.mjs";
 import { camera, image, keys, model, scene } from "./scenes.mjs";
 
 const { SCRATCH: scratch, PACKAGES: packages } = process.env;
@@ -25,7 +25,7 @@ const near = (a, b, by = 0.6) => a.length === b.length && a.every((x, i) => Math
 
 // The same crane with the ball under a name that arms have.
 const armed = Buffer.from(crane().toString("latin1").replace('"name":"load"', '"name":"ArmR"'), "latin1");
-const files = { "dice.glb": dice(), "crane.glb": crane(), "armed.glb": armed };
+const files = { "dice.glb": dice(), "crane.glb": crane(), "armed.glb": armed, "hall.glb": hall(), "tower.glb": hall([["Tower", [2, 6.6, 2], [0, 3.3, 0]], ["Door", [0.8, 1.2, 0.1], [0, 0.6, 1]]], []), "yard.glb": hall([["Floor", [10, 0.2, 8], [0, -0.1, 0]], ["Post", [0.4, 3, 0.4], [3, 1.5, 3.5]]], []) };
 const wasm = (await WebAssembly.instantiate(fs.readFileSync(path.join(scratch, "core.wasm")), {})).instance.exports;
 wasm._initialize?.();
 const list = Object.keys(files).map((id) => ({ id, model: true, silent: true }));
@@ -34,6 +34,14 @@ const points = async (clips, of, from, until) => {
 	const film = openFilm(wasm, scene(clips), { scene: "s1", files: list });
 	try {
 		return (await answer({ needs: ["points"], scene: "s1", of, from, until }, { film, bytes: async (name) => (asked++, files[name]) })).points;
+	} finally {
+		film.close();
+	}
+};
+const about = async (clips, reply) => {
+	const film = openFilm(wasm, scene(clips), { scene: "s1", files: list });
+	try {
+		return await answer({ scene: "s1", from: 0, ...reply }, { film, bytes: async (name) => files[name] });
 	} finally {
 		film.close();
 	}
@@ -49,7 +57,7 @@ const unit = (2 * 3.5 * Math.tan(Math.PI / 8)) / 360;
 	const { "a.dice": still } = await points([model("a", "dice.glb", { x: 50, y: -20, z: 30 }), camera({ cameraOrbit: 70 })], ["a.dice"], 0, 1);
 	check(still.length === 21 && still[0][0] === 0 && still[20][0] === 1, "20 moments a second, with both ends", String(still.length));
 	check(still.every((row) => near(row.slice(1, 4), [50, -20, 30], 0.01)), "a model that stands still is where its clip is, whatever the camera does", String(still[7]));
-	check(near(still[0].slice(4), [2 / unit, 2 / unit], 0.01), "and its box is as wide and high as it stands there", String(still[0].slice(4)));
+	check(near(still[0].slice(4), [2 / unit, 2 / unit, 2 / unit], 0.01), "and its box is as wide, high and deep as it stands there", String(still[0].slice(4)));
 	const { "a.dice": goes } = await points([model("a", "dice.glb", { scaleX: 0.5, scaleY: 0.5 }, { animations: { "transform.positionX": keys([0, 0], [2, 200]) } })], ["a.dice"], 0.5, 1.5);
 	check(near(goes[0].slice(0, 4), [0.5, 50, 0, 0], 0.01) && near(goes.at(-1).slice(0, 4), [1.5, 150, 0, 0], 0.01), "one that moves is where it is at each second of the scene", `${goes[0]} … ${goes.at(-1)}`);
 	const { "a.dice": late } = await points([model("a", "dice.glb", { x: 10 }, { start: 1, seconds: 2 })], ["a.dice"], 0, 4);
@@ -68,7 +76,7 @@ const unit = (2 * 3.5 * Math.tan(Math.PI / 8)) / 360;
 	const said3 = ({ off }) => off.map((x) => x.toFixed(1)).join(" ");
 	const first = await own(0);
 	check(near(first.off, [side, -up, 0], 0.1), "a part is where the file has it, y down", said3(first));
-	check(near(first.size, [0.56 * px, 0.56 * px], 0.3), "with the size of its box", String(first.size));
+	check(near(first.size, [0.56 * px, 0.56 * px, 0.56 * px], 0.3), "with the size of its box", String(first.size));
 	const half = await own(1);
 	check(near(half.off, [side * Math.SQRT1_2, -up, -side * Math.SQRT1_2], 0.1), "it goes with the animation of its file", said3(half));
 	const turned = await own(0, { turnY: 90 });
@@ -84,6 +92,51 @@ const unit = (2 * 3.5 * Math.tan(Math.PI / 8)) / 360;
 	check(arm[0][5] > 1.3 * px, "the box of a part has all in it that hangs on it", String(arm[0].slice(4)));
 	const { "c.ArmR": hand } = await points([model("c", "armed.glb")], ["c.ArmR"], 0, 0);
 	check(hand[0].length === 4, "of a hand only its place", String(hand[0]));
+}
+{
+	// A hall 10.4 wide, 3 high and 8.2 deep, whose file is placed as it is: its middle is where its clip is.
+	const placed = (more = {}) => model("hall", "hall.glb", { modelPlacement: "file", ...more });
+	const of = ["hall.Stage", "hall.Window", "hall.Door"];
+	const { rooms } = await about([placed(), model("a", "yard.glb", { modelPlacement: "file" })], { needs: ["rooms"], rooms: ["hall", "a"] });
+	check(near([rooms.hall.side, rooms.hall.back], [4.7, -3.7], 0.11), "how far a camera may go in a place", JSON.stringify(rooms.hall));
+	check(JSON.stringify(rooms.a) === "{}", "a yard has no walls", JSON.stringify(rooms.a));
+	const { rooms: tower } = await about([model("a", "tower.glb", { modelPlacement: "file" })], { needs: ["rooms"], rooms: ["a"] });
+	check(JSON.stringify(tower.a) === "{}", "nor has a tower, which is seen from outside", JSON.stringify(tower.a));
+	const { spots } = await about([placed()], { needs: ["spots"], of });
+	const far = (x) => x.map((value) => value * unit);
+	check(near(far(spots["hall.Stage"]), [0, -0.4, -2.5], 0.02), "one stands on a low part", far(spots["hall.Stage"]).map((x) => x.toFixed(2)).join(" "));
+	check(near(far(spots["hall.Window"]), [-4.5, 0, 1], 0.02), "an empty is a spot on the floor under it", far(spots["hall.Window"]).map((x) => x.toFixed(2)).join(" "));
+	const door = far(spots["hall.Door"]);
+	check(Math.abs(door[1]) < 0.02 && door[2] > -3.9 && door[2] < -3, "one stands before a door", door.map((x) => x.toFixed(2)).join(" "));
+	const { spots: turned } = await about([placed({ x: 100, turnY: 90, scaleX: 0.5, scaleY: 0.5 })], { needs: ["spots"], of: ["hall.Stage"] });
+	check(near(far(turned["hall.Stage"]), [100 * unit - 1.25, -0.2, 0], 0.02), "they go with the place, its turn and its size", far(turned["hall.Stage"]).map((x) => x.toFixed(2)).join(" "));
+	const both = await about([placed()], { needs: ["points", "rooms"], of: ["hall.Door"], rooms: ["hall"], until: 1 });
+	check(both.points["hall.Door"].length === 21 && both.rooms.hall.side > 0, "both at once");
+	check((await said(about([placed()], { needs: ["spots"], of: ["hall.Attic"] }))).startsWith('"hall" has no spot "Attic". It has: '), "a spot that is not there");
+	check((await said(about([placed()], { needs: ["rooms"], rooms: ["b"] }))) === '"b" is not there at 0 s of the scene.', "a place that is not there");
+}
+{
+	// A dice 2 units large in the middle, and a post 3 high that stands 3.5 before it.
+	const px = (...places) => places.map((value) => value / unit);
+	const post = (more = {}) => model("yard", "yard.glb", { modelPlacement: "file", x: px(-3)[0], ...more });
+	const both = [model("a", "dice.glb"), post()];
+	const { boxes } = await about(both, { needs: ["boxes"], things: ["a", "yard"] });
+	check(near(boxes.a.map((x) => x * unit), [-1, -1, -1, 1, 1, 1], 0.01) && near(boxes.yard.map((x) => x * unit), [-8, -3, -4, 2, 0.2, 4], 0.01), "the box around a clip as it stands, y down", JSON.stringify(boxes));
+	const { boxes: turned } = await about([post({ x: 0, turnY: 90, scaleX: 0.5, scaleY: 0.5 })], { needs: ["boxes"], things: ["yard"] });
+	check(near(turned.yard.map((x) => x * unit), [-2, -1.5, -2.5, 2, 0.1, 2.5], 0.01), "it goes with the turn and the size of the clip", JSON.stringify(turned));
+	// Straight on the post is before it; from the right it is not.
+	const eyes = [px(0, -0.5, 8), px(6, -0.5, 5)];
+	const marks = [[0, ...px(0, -0.5, 0), 1], [0, ...px(0.9, -0.5, 0), 1]];
+	const hides = async (clips, more = {}) => (await about(clips, { needs: ["clear"], eyes, marks, own: ["a"], ...more })).clear;
+	check(JSON.stringify(await hides(both)) === '[["10","yard"],["00",""]]', "a post hides what is right behind it, and not what is beside it", JSON.stringify(await hides(both)));
+	check((await hides([model("a", "dice.glb"), post({ "part.Post.visible": false })]))[0][0] === "00", "a part that is not shown hides nothing");
+	check((await hides(both, { people: ["yard"] }))[0][0] === "00", "nor does a clip in people");
+	const [, side] = await hides(both, { marks: [[0, ...px(0, -0.5, 0), 0], [0, ...px(0, -0.5, 0), 0, 0, 0, 0, ...px(1.01, 1.01, 1.01)]] });
+	check(side[0] === "10" && side[1] === "a", "what is not its own is hidden inside a thing, unless the box around it does not count", JSON.stringify(side));
+	const goes = { animations: { "transform.positionX": keys([0, px(-3)[0]], [2, px(3)[0]]) } };
+	check((await hides([model("a", "dice.glb"), model("yard", "yard.glb", { modelPlacement: "file" }, goes)], { marks: [0, 2].map((t) => [t, ...px(0, -0.5, 0), 1]) }))[0][0] === "10", "each mark at its own second");
+	const { ways } = await about(both, { needs: ["ways"], ways: [[px(0, -1, 8), px(0, -1, 5), px(0, -1, 2)], [px(4, -1, 8), px(4, -1, 2)], [px(0, -4, 8), px(0, -4, -8)]] });
+	check(JSON.stringify(ways) === '[[1,"yard"],[0,""],[0,""]]', "a way goes through a thing, beside it or over it", JSON.stringify(ways));
 }
 {
 	// 8 s of a camera that pans to the right all the time and shakes in a known way, as vid.stab writes it in whole pixels.

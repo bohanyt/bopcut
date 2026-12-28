@@ -59,8 +59,11 @@ function round({ text, isWhole }, next, told) {
 		const writers = new Map(WRITERS.map((writer) => [writer, open({ as: "writer", writer }, now)]));
 		const state = startState(isOld ? filesOf(start) : FILES);
 		const steps = [];
+		// What the person did, a line each: the server hands it to habits.gather.
+		const walked = [];
 		const pass = (writer, answer) => {
 			for (const step of answer.send ?? []) {
+				if (writer === "person") walked.push(typeof step === "string" ? step : new TextDecoder().decode(step));
 				const got = log.propose(step);
 				need(got.ok && got.answer === "accepted", () => `the log does not take the step: ${got.why ?? got.answer}`);
 				for (const [name, host] of writers) {
@@ -76,7 +79,7 @@ function round({ text, isWhole }, next, told) {
 		};
 		for (let message = next(JSON.parse(now)); message; message = next(JSON.parse(now))) {
 			const host = writers.get(message.writer);
-			const { ok, ...answer } = host.message(message.name, filled(message.name, message.fields, JSON.parse(now), state), message.body === "earlier" ? text : message.body);
+			const { ok, ...answer } = host.message(message.name, filled(message.name, message.fields, JSON.parse(now), state), message.name === "habits.gather" ? walked.join("\n") : message.body === "earlier" ? text : message.body);
 			told?.(message, { ok, ...answer }, JSON.parse(now));
 			need(answer.kind !== "trap" && answer.kind !== "broken" && answer.kind !== "lost", () => `trap: ${answer.why ?? answer.kind}`);
 			const c = counted(message.name);

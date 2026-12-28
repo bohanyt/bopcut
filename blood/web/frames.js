@@ -7,9 +7,17 @@ const REST = 3000;
 
 let video = null;
 let timer = 0;
+/** The end of the last one that asked: two at once would each move the one video to their own moment. */
+let last = Promise.resolve();
 
 /** Calls `use(paint)`, where `paint(ink, width, height)` fills a box with the file at that moment. */
-export async function withFrame({ what, url, paint }, seconds, use) {
+export function withFrame(file, seconds, use) {
+	const mine = last.then(() => frameOf(file, seconds, use));
+	last = mine.catch(() => {});
+	return mine;
+}
+
+async function frameOf({ what, url, paint }, seconds, use) {
 	if (paint) return use((ink, w, h) => paint(ink, w, h, seconds));
 	if (what === "image") {
 		const bitmap = await openPicture(url);
@@ -79,14 +87,13 @@ async function showFrame(opened, seconds) {
 	await Promise.race([shown, tooLong]);
 }
 
-/** Asked before the seek, as the frame can also come before `seeked`. */
+/** Asked before the seek, as the frame can also come before `seeked`. After it an older one can still come first. */
 function frameAt(opened, seconds) {
 	return new Promise((done) => {
 		if (!opened.requestVideoFrameCallback) return;
 		const look = () =>
 			opened.requestVideoFrameCallback((_, { mediaTime }) => {
-				const early = opened.seeking && Math.abs(mediaTime - seconds) > 0.1;
-				if (early) look();
+				if (Math.abs(mediaTime - seconds) > 0.1) look();
 				else done();
 			});
 		look();

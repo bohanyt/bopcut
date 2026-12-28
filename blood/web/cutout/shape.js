@@ -283,10 +283,75 @@ function soften({ data, width, height }, a, b, labels, wrong, kind) {
 	}
 }
 
-/** The mask between two looks, `share` of the way from one to the other. */
+/** Where two masks differ by less than the first, the half between is right; from the second on something moved. */
+const STILL = 64;
+const WENT = 192;
+/** Further than this from an edge is all the same, in pixels. */
+const FAR = 1e4;
+const edges = new WeakMap();
+
+/** How far each pixel is from the edge of what stays: more than 0 inside, less outside. */
+export function toEdge({ data, width, height }) {
+	const known = edges.get(data);
+	if (known) return known;
+	const far = new Float32Array(data.length).fill(FAR);
+	const in_ = (v) => v >= 128;
+	for (let y = 0, i = 0; y < height; y++) {
+		for (let x = 0; x < width; x++, i++) {
+			for (const j of [x + 1 < width ? i + 1 : -1, y + 1 < height ? i + width : -1]) {
+				if (j < 0 || in_(data[i]) === in_(data[j])) continue;
+				const part = Math.abs(data[i] - 127.5) / Math.abs(data[i] - data[j]);
+				if (part < far[i]) far[i] = part;
+				if (1 - part < far[j]) far[j] = 1 - part;
+			}
+		}
+	}
+	const near = (i, j, step) => {
+		if (far[j] + step < far[i]) far[i] = far[j] + step;
+	};
+	const across = Math.SQRT2;
+	for (let y = 0, i = 0; y < height; y++) {
+		for (let x = 0; x < width; x++, i++) {
+			if (x) near(i, i - 1, 1);
+			if (!y) continue;
+			near(i, i - width, 1);
+			if (x) near(i, i - width - 1, across);
+			if (x + 1 < width) near(i, i - width + 1, across);
+		}
+	}
+	for (let y = height - 1, i = data.length - 1; y >= 0; y--) {
+		for (let x = width - 1; x >= 0; x--, i--) {
+			if (x + 1 < width) near(i, i + 1, 1);
+			if (y + 1 === height) continue;
+			near(i, i + width, 1);
+			if (x) near(i, i + width - 1, across);
+			if (x + 1 < width) near(i, i + width + 1, across);
+		}
+	}
+	for (let i = 0; i < far.length; i++) if (!in_(data[i])) far[i] = -far[i];
+	edges.set(data, far);
+	return far;
+}
+
+/**
+ * The mask between two looks, `share` of the way from one to the other. An edge that moved is where it would be by then,
+ * and as sharp: half of both would leave a rim as wide as it moved. What hardly changed keeps its soft edge.
+ */
 export function between(a, b, share) {
 	const data = new Uint8Array(a.data.length);
-	for (let i = 0; i < data.length; i++) data[i] = Math.round(a.data[i] + (b.data[i] - a.data[i]) * share);
+	let [from, to] = [null, null];
+	for (let i = 0; i < data.length; i++) {
+		const apart = Math.abs(b.data[i] - a.data[i]);
+		const half = a.data[i] + (b.data[i] - a.data[i]) * share;
+		if (apart <= STILL) {
+			data[i] = Math.round(half);
+			continue;
+		}
+		from ??= toEdge(a);
+		to ??= toEdge(b);
+		const there = Math.min(255, Math.max(0, 127.5 + 127.5 * (from[i] + (to[i] - from[i]) * share)));
+		data[i] = Math.round(half + (there - half) * Math.min(1, (apart - STILL) / (WENT - STILL)));
+	}
 	return { ...a, data };
 }
 

@@ -1,7 +1,7 @@
 /// The guides an agent reads, `guides.txt`: each line that begins with "{" there is here, in the same order, and runs.
 namespace model
 
-priv const GUIDE: [str; 31] = [
+priv const GUIDE: [str; 36] = [
     r##"{"do":"model.add","media":"m1","start":0,"duration":4,"id":"hero"}"##,
     r##"{"do":"model.scene","clips":["hero","title"],"name":"Stage","id":"stage","ground":"#9098a8"}"##,
     r##"{"do":"model.scene","start":6,"duration":5,"id":"yard"}"##,
@@ -17,6 +17,7 @@ priv const GUIDE: [str; 31] = [
     r##"{"do":"model.look","clip":"hero","to":"title","at":0.5}"##,
     r##"{"do":"model.hold","clip":"hero","hand":"right","part":"Shovel"}"##,
     r##"{"do":"model.show","clip":"title","on":true,"at":1}"##,
+    r##"{"do":"model.show","clip":"hero","state":{"hide":["Shovel"],"show":["Smoke"]},"at":2}"##,
     r##"{"do":"model.camera","scene":"stage","look":"hero","orbit":25,"up":8,"distance":2}"##,
     r##"{"do":"model.camera","scene":"stage","move":"in"}"##,
     r##"{"do":"model.camera","scene":"stage","held":"calm"}"##,
@@ -25,9 +26,13 @@ priv const GUIDE: [str; 31] = [
     r##"{"do":"model.light","scene":"stage","preset":"night","key":"#ffb066","edge":"#2fc9ff","around":"#6a74b8","name":"alley"}"##,
     r##"{"do":"model.light","scene":"stage","photo":"m1","turn":120,"shown":true}"##,
     r##"{"do":"model.shot","scene":"stage","shot":"close","on":"hero","at":1,"move":"in"}"##,
+    r##"{"do":"model.shot","scene":"stage","shot":"thing","on":"hero","at":1.6,"seconds":0.6}"##,
     r##"{"do":"model.shot","scene":"stage","shot":"wide","at":2.5,"via":"sweep"}"##,
     r##"{"do":"model.act","scene":"stage","actions":[{"who":"hero","do":"wave","when":0.5}]}"##,
+    r##"{"do":"model.act","scene":"stage","things":[{"name":"Ticket","media":"m1","size":0.2}],"actions":[{"who":"hero","do":"insert","what":"Ticket","at":"machine","when":1.6},{"who":"hero","do":"take","at":"machine","when":3}]}"##,
     r##"{"do":"model.style","clip":"hero","shading":"toon","outline":4}"##,
+    r##"{"do":"model.letters","clip":"title","look":"gold","depth":45}"##,
+    r##"{"do":"model.pose","clip":"title","parts":{"letter_1":{"turn":360}},"at":1,"seconds":0.6}"##,
     r##"{"do":"model.read"}"##,
     r##"{"do":"model.read","clip":"hero"}"##,
     r##"{"do":"model.kinds"}"##,
@@ -40,6 +45,7 @@ priv fn follow_guide(mut c: project.Client, mut library: str, line: str) -> str 
     let doc = std.json.Doc.parse(line) catch { _bad => return "no JSON" }
     let name = doc.root().get("do") ?? return "no \"do\""
     let sent = name.as_str() ?? return "no \"do\""
+    if sent == "model.shot" { return shoot(mut c, line) }
     send_kept(mut c, mut library, std.text.strip_prefix(sent, "model.") ?? sent.clone(), line)
 }
 

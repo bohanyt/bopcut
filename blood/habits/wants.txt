@@ -1,0 +1,6 @@
+# What the server gives with a message of this package: see server/wants.js.
+# All that is learnt belongs to the person and lies outside every project. The day a rule or a change is from: now.
+gather, take_over: now, library
+list, start: library
+accept, write, press, typed: now, library
+turn_down, forget, switch, panel: library

@@ -28,6 +28,13 @@ test "Ctrl+X takes a clip away, and it can be pasted" {
     assert p.app.clips == 10 && p.new_one() == ("Meme", 9000)
 }
 
+test "Duplicate and Delete are grey while nothing is selected" {
+    let p = open()
+    assert !p.app.tool_part("duplicate").on && !p.app.tool_part("delete").on
+    p.press(clip(1, 1))
+    assert p.app.tool_part("duplicate").on && p.app.tool_part("delete").on
+}
+
 test "a clip that can't be cut leaves what was copied before" {
     let p = open()
     p.press(clip(1, 1))

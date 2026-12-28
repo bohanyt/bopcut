@@ -9,6 +9,8 @@ priv fn features(prefix: str, name: str, ask: std.json.DocNode, body: [u8], p: p
         "cutout" => cutout.call(name, ask, body, p),
         "example" => example.call(name, ask, body, p),
         "export" => export.call(name, ask, body, p),
+        "habits" => habits.call(name, ask, body, p),
+        "handover" => handover.call(name, ask, body, p),
         "looks" => looks.call(name, ask, body, p),
         "media" => media.call(name, ask, body, p),
         "model" => model.call(name, ask, body, p),

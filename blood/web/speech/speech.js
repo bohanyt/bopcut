@@ -12,13 +12,22 @@ const FINE = 0.01;
 /** The language is taken from so many parts with speech. */
 const VOTES = 3;
 
-/** Why nothing more is heard: `code` is "stopped", "away", "full", "model" or "broken". */
+/** Why nothing more is heard: `code` is "stopped", "away", "full", "model" or "broken". `indonesian` is `why` for a page in that language. */
 export class Unheard extends Error {
-	constructor(code, why) {
+	constructor(code, why, indonesian = why) {
 		super(why);
 		this.name = "Unheard";
 		this.code = code;
+		this.indonesian = indonesian;
 	}
+}
+
+/** Why the server has no model for us: it says so in English, and `kind` is what a page in Indonesian can go by. */
+function refused({ kind, why = "The speech model can't be fetched." }) {
+	const room = /\d+ MB/.exec(why)?.[0];
+	if (kind === "full") return new Unheard("full", why, `Ruang di disk tidak cukup untuk model ucapan${room ? `: perlu ${room}` : ""}.`);
+	if (kind === "away") return new Unheard("away", why, "Model ucapan tidak bisa diunduh. Cek internetnya, lalu coba lagi. Yang sudah terunduh tetap disimpan.");
+	return new Unheard("model", why, "Model ucapan tidak bisa diunduh. Coba lagi nanti.");
 }
 
 export class Speech {
@@ -38,9 +47,12 @@ export class Speech {
 
 	/** The models the server has: `[{ id, bytes, here, ready, offered, site }]`. */
 	async known() {
-		const answer = await this.fetch(this.models);
+		const gone = () => new Unheard("away", "The editor's server does not answer.", "Server editor tidak menjawab.");
+		const answer = await this.fetch(this.models).catch(() => {
+			throw gone();
+		});
 		const said = await answer.json().catch(() => ({}));
-		if (!answer.ok) throw Error(said.why ?? "The editor's server does not answer.");
+		if (!answer.ok) throw said.why ? refused(said) : gone();
 		return said.models;
 	}
 
@@ -79,7 +91,7 @@ export class Speech {
 	 * `Unheard`. One thing at a time: a second call while the first one runs is refused.
 	 */
 	listen({ hear, language = "", names = "", model = "small", told = () => {} }) {
-		if (this.now) throw new Unheard("broken", "The editor is listening already.");
+		if (this.now) throw new Unheard("broken", "The editor is listening already.", "Editor sedang mendengarkan.");
 		const ending = new AbortController();
 		const run = new Run(this, { hear, language, names, model, told, signal: ending.signal });
 		const stop = () => ending.abort(new Unheard("stopped", "Stopped."));
@@ -109,11 +121,11 @@ class Run {
 		this.told({ stage: "start" });
 		this.worker = this.speech.start();
 		this.worker.onmessage = ({ data }) => this.#answered(data);
-		this.worker.onerror = (event) => this.#fail(new Unheard("broken", event?.message || "The speech model stopped."));
+		this.worker.onerror = (event) => this.#fail(new Unheard("broken", event?.message || "The speech model stopped.", "Model ucapan berhenti."));
 		signal.addEventListener("abort", () => this.#fail(signal.reason), { once: true });
 		signal.throwIfAborted();
 		await this.#ask("load", { from: new URL(`${this.speech.models}/`, globalThis.location?.href ?? "http://localhost/").href, name: this.model }).catch((error) => {
-			throw error instanceof Unheard ? error : new Unheard("model", `The speech model does not run here: ${error.message}`);
+			throw error instanceof Unheard ? error : new Unheard("model", `The speech model does not run here: ${error.message}`, `Model ucapan tidak jalan di sini: ${error.message}`);
 		});
 		this.began = performance.now();
 		const got = { heard: 0, words: 0, failed: [] };
@@ -150,11 +162,11 @@ class Run {
 				answer = await speech.fetch(`${speech.models}/${encodeURIComponent(model)}`, { method: "POST", signal, headers: { "content-type": "application/json" }, body: JSON.stringify(first ? { go: true } : {}) });
 			} catch (error) {
 				signal.throwIfAborted();
-				throw new Unheard("away", `The editor's server does not answer: ${error.message}`);
+				throw new Unheard("away", `The editor's server does not answer: ${error.message}`, "Server editor tidak menjawab.");
 			}
 			const said = await answer.json().catch(() => ({}));
 			if (answer.status === 200) return;
-			if (answer.status !== 202) throw new Unheard({ full: "full", away: "away" }[said.kind] ?? "model", said.why ?? "The speech model can't be fetched.");
+			if (answer.status !== 202) throw refused(said);
 			this.told({ stage: "model", ...said.fetching });
 			await this.#wait(speech.pause);
 		}

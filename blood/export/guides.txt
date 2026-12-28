@@ -17,6 +17,9 @@ The sizes, frame rates and qualities to choose from, for the frame of this proje
 == export.picture
 One moment as a PNG. "at" is the second of the timeline.
 {"do":"export.picture","at":1}
+== export.credits
+Whose sounds and pictures the video has to name, a line each for its description.
+{"do":"export.credits"}
 == export.chapters
 Chapters for the description of the video, a line each. A note that begins with "Chapter:" starts one.
 #{"do":"review.note","start":0,"text":"Chapter: Intro"}

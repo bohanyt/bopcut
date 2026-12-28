@@ -52,14 +52,12 @@ function byTheBrowser(c, canvas, size) {
 	ink.font = fontOf(style, px);
 	const text = c.settings.content;
 	const width = ink.measureText(text).width;
-	const m = ink.measureText("Hg");
-	const pitch = 1.2 * px;
-	const base = (pitch - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + m.fontBoundingBoxAscent - pitch / 2;
+	ink.textBaseline = "middle";
 	const isRight = /[\u0590-\u08FF]/.test(text);
 	ink.direction = isRight ? "rtl" : "ltr";
 	ink.textAlign = isRight ? "right" : "left";
 	ink.fillStyle = "#ffffff";
-	ink.fillText(text, isRight ? width / 2 : -width / 2, base);
+	ink.fillText(text, isRight ? width / 2 : -width / 2, 0);
 	return { data: ink.getImageData(0, 0, own.width, own.height).data, width };
 }
 

@@ -1,0 +1,23 @@
+/// Rules that a person wrote for the editor before this one.
+namespace habits
+
+priv const OLD: str = "# My rules\n\nWhat I like, for every agent.\n\n## Captions\n\n- **Big yellow words.** Evidence: 4 edits in 2 projects. Date: 2025-11-02\n- Rule: never cover\n  a face\n* Never cover a face\n\n```\n- no rule\n```\n\n1. Cut the pauses\n2) No music under the talking\n"
+
+test "each item of a list becomes a rule, once" {
+    let h = shelf()
+    let said = ask(mut h, "take_over", "{}", OLD)
+    assert said.starts_with("{\"added\":4,") && said.contains("Your own rules for the AI that came along: 4.")
+    let list = ask(mut h, "list", "{}", "")
+    let b = std.text.split(list, "\n")
+    assert b[2] == "own1: Big yellow words." && b[3] == "own4: No music under the talking" && b[5] == "own2: never cover a face"
+    assert h.book.contains("\"text\":\"Big yellow words.\",\"times\":4")
+    // The same text again.
+    assert ask(mut h, "take_over", "{}", OLD).starts_with("{\"added\":0}")
+}
+
+test "a text without a list is taken by its paragraphs, and an empty one has none" {
+    let h = shelf()
+    assert ask(mut h, "take_over", "{}", "# Rules\r\n\r\nShort videos,\r\nno intro.\r\n\r\nNever red.\r\n").starts_with("{\"added\":2,")
+    assert ask(mut h, "start", "{}", "").ends_with("\n- Never red.\n- Short videos, no intro.")
+    assert ask(mut h, "take_over", "{}", "").starts_with("{\"added\":0}") && ask(mut h, "take_over", "{}", "# Rules\n\n| a | b |\n").starts_with("{\"added\":0}")
+}

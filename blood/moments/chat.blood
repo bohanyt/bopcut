@@ -1,0 +1,160 @@
+/// The chat beside a stream, as a sign of a moment: many people write at once a while after something happened. The
+/// server counts it (`server/chat.js`), and it comes with a message as `"chat"`, by the id of the file.
+namespace moments
+
+/// How many messages there are in each `step` seconds of the file, how many different people wrote them, and the texts
+/// that several messages had.
+priv struct Chat { step: f64 = 0.0, counts: Vec<f64> = [], people: Vec<f64> = [], said: Vec<Often> = [] }
+
+/// A text, the second it was written at, and how often.
+priv struct Often { at: f64, text: str, times: f64 }
+
+priv fn is_chatted(c: Chat) -> bool { c.people.any({ x => x > 0.0 }) }
+
+/// People see a stream some seconds late, and then they type. So long after the event a flood begins, and it may be
+/// `UNSURE` sooner or later.
+priv const DELAY: f64 = 12.0
+priv const UNSURE: f64 = 6.0
+/// What is usual is taken from so many seconds before and after.
+priv const AROUND: f64 = 300.0
+/// A flood is so many times the usual, and no fewer people than this.
+priv const FLOOD: f64 = 2.5
+priv const FEWEST: f64 = 5.0
+
+priv fn numbers_in(n: std.json.DocNode, key: str) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let list = n.get(key) ?? return out
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(x) {
+        if out.len() >= MOST_LEVELS { break }
+        out.push(std.f64.clamp(x.as_f64() ?? 0.0, 0.0, 1000000.0))
+    }
+    out
+}
+
+priv fn chat_of(ask: std.json.DocNode, media: str) -> Chat {
+    let out = Chat {}
+    let all = ask.get("chat") ?? return out
+    if !all.is_object() { return out }
+    let one = all.get(media) ?? return out
+    if !one.is_object() { return out }
+    out.step = number_in(one, "step")
+    if !(out.step >= 1.0 && out.step <= 60.0) { return Chat {} }
+    out.counts = numbers_in(one, "counts")
+    out.people = numbers_in(one, "people")
+    let said = one.get("said") ?? return out
+    if !said.is_array() { return out }
+    let items = said.elems()
+    while items.next(said) is .Some(n) {
+        if !n.is_array() || out.said.len() >= MOST_LEVELS { continue }
+        let at = if n.at(0) is .Some(x) { x.as_f64() ?? -1.0 } else { -1.0 }
+        let text = if n.at(1) is .Some(x) { x.as_str() ?? "" } else { "" }
+        let times = if n.at(2) is .Some(x) { x.as_f64() ?? 0.0 } else { 0.0 }
+        if at >= 0.0 && times > 0.0 && !text.trim().is_empty() { out.said.push(Often { at, text: text.trim(), times }) }
+    }
+    out
+}
+
+/// How much goes on in the chat at each step. Everybody counts once. What the same people write more adds a little,
+/// and never more than a fifth: two who fill the chat are still two.
+priv fn stir_of(c: Chat) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for i in 0..c.people.len() {
+        let more = if i < c.counts.len() { std.f64.max(c.counts[i] - c.people[i], 0.0) } else { 0.0 }
+        out.push(c.people[i] + std.f64.min(more, c.people[i]) * 0.2)
+    }
+    out
+}
+
+/// What is usual around each step: the middle of the five minutes before and after. A chat grows and sleeps in a long
+/// stream, so the whole of it says little about one place.
+priv fn usual_of(c: Chat, stir: Vec<f64>) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let reach = std.f64.ceil(AROUND / c.step).to_i64().to_u64()
+    // The middle moves slowly: it is taken anew every quarter of a minute.
+    let hold = std.num.max(std.f64.floor(15.0 / c.step).to_i64().to_u64(), 1)
+    let now = 1.0f64
+    for i in 0..stir.len() {
+        if i % hold == 0 {
+            let near: Vec<f64> = []
+            let first = if i > reach { i - reach } else { 0 }
+            for k in first..std.num.min(i + reach + 1, stir.len()) { near.push(stir[k]) }
+            now = std.f64.max(share_of(near, 0.5) ?? 0.0, 1.0)
+        }
+        out.push(now)
+    }
+    out
+}
+
+/// The floods, each at the seconds in which what they write about happened. `others` are the signs of the recording
+/// itself: where one of them fits, it says more exactly when it was.
+priv fn chat_signs(c: Chat, delay: f64, others: Vec<Sign>) -> Vec<Sign> {
+    let out: Vec<Sign> = []
+    if !is_chatted(c) { return out }
+    let stir = stir_of(c)
+    let usual = usual_of(c, stir)
+    let i: u64 = 0
+    while i < stir.len() {
+        if !is_flood(stir[i], usual[i]) { i += 1; continue }
+        let first = i
+        let most = 0.0f64
+        // One calmer step in between does not end it.
+        while i < stir.len() && (is_flood(stir[i], usual[i]) || (i + 1 < stir.len() && is_flood(stir[i + 1], usual[i + 1]))) {
+            most = std.f64.max(most, stir[i] / usual[i])
+            i += 1
+        }
+        let begins = first.to_f64() * c.step
+        let ends = i.to_f64() * c.step
+        if begins - delay + UNSURE <= 0.0 || is_called_for(c, begins, ends) { continue }
+        let at = Span { from: std.f64.max(begins - delay - UNSURE, 0.0), to: begins - delay + UNSURE }
+        let heard: Vec<Sign> = [x.clone() for x in others if x.from < at.to && x.to > at.from]
+        if !heard.is_empty() {
+            let from = heard[0].from
+            let to = heard[0].to
+            for x in heard { from = std.f64.min(from, x.from); to = std.f64.max(to, x.to) }
+            at = Span { from: std.f64.max(at.from, from), to: std.f64.min(at.to, to) }
+        }
+        let words = if most_said(c, begins, ends) is .Some(x) { ", \"${short_text(x.text)}\"" } else { "" }
+        out.push(Sign { from: at.from, to: at.to, kind: .Chat, strength: std.f64.clamp((most - 1.5) / 4.5, 0.2, 1.0), why: "chat ${round_of(most)}x the usual$words" })
+    }
+    out
+}
+
+/// More than chance: in a calm chat three people at once are nothing, in a busy one everything goes up and down.
+priv fn is_flood(now: f64, usual: f64) -> bool { now >= FEWEST && now >= usual * FLOOD && now >= usual + 3.0 * std.f64.sqrt(usual) }
+
+/// The text that was written most often from one second to another.
+priv fn most_said(c: Chat, from: f64, to: f64) -> Option<Often> {
+    let out: Option<Often> = .None
+    for x in c.said {
+        if x.at < from || x.at >= to { continue }
+        if out is .Some(best) { if best.times >= x.times { continue } }
+        out = .Some(x.clone())
+    }
+    out
+}
+
+/// A flood that the streamer asked for, as "!join" for a prize: most messages are one command.
+priv fn is_called_for(c: Chat, from: f64, to: f64) -> bool {
+    let commands = 0.0f64
+    for x in c.said { if x.at >= from && x.at < to && x.text.starts_with("!") { commands += x.times } }
+    let all = 0.0f64
+    for i in 0..c.counts.len() {
+        let at = i.to_f64() * c.step
+        if at >= from && at < to { all += c.counts[i] }
+    }
+    commands > all / 2.0
+}
+
+/// The first letters of what was written, on one line.
+priv fn short_text(text: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in text.chars() {
+        if n >= 24 { return "$out…" }
+        if c == '"' || c == '\n' { out = "$out " } else { std.text.push_char(mut out, c) }
+        n += 1
+    }
+    out
+}

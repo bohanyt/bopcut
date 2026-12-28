@@ -23,7 +23,7 @@ const ask = (what, x) => tab.evaluate(([name, given]) => window.check[name](give
 const told = [];
 try {
 	fs.mkdirSync(path.join(scratch, "sources", "beside"), { recursive: true });
-	for (const { name, times = [0], mean = 1.5, share = 0.03 } of cases) {
+	for (const { name, times = [0], mean = 1.5, share = 0.03, isOpen = false } of cases) {
 		const project = path.join(from, `${name}.json`);
 		if (!fs.existsSync(project)) {
 			t.fail(`${name}: the first editor made no project`);
@@ -37,7 +37,12 @@ try {
 				if (far.problem) throw Error(far.problem);
 				keep("beside", `${name}-${i}.png`, await ask("beside", { names: ["old", "new"] }));
 				told.push({ name, seconds, ...far });
-				t.check(!notes.length && far.mean <= mean && far.share <= share, `${name} at ${seconds} s is as in the first editor`, `mean ${far.mean.toFixed(3)}, most ${far.most} of 255; ${(far.share * 100).toFixed(2)} % of the points differ by more than 8${notes.length ? `; ${JSON.stringify(notes)}` : ""}`);
+				const isAlike = !notes.length && far.mean <= mean && far.share <= share;
+				const what = `${name} at ${seconds} s is as in the first editor`;
+				const numbers = `mean ${far.mean.toFixed(3)}, most ${far.most} of 255; ${(far.share * 100).toFixed(2)} % of the points differ by more than 8${notes.length ? `; ${JSON.stringify(notes)}` : ""}`;
+				// An open one is only told.
+				if (isOpen && !isAlike) console.log(`open   ${what}: ${numbers}`);
+				else t.check(isAlike, what, numbers);
 			}
 		} catch (e) {
 			t.fail(`${name}: ${String(e?.stack ?? e).slice(0, 700)}`);

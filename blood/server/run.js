@@ -17,7 +17,7 @@
 //
 //   node server/run.js mcp --root FOLDER --wasm core.wasm
 //       The same with the projects in this process, and no port. Only while no other server has
-//       FOLDER: a folder has one server (lock.js).
+//       FOLDER: a folder has one server (alone.js).
 //
 // `--wasm` is the editor's module, `core.wasm`. Without it, the one beside this file is taken.
 // `--folder` opens a folder of files (footage, music, pictures): only files in an opened folder can
@@ -30,6 +30,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { agentHandler } from "./agent-http.js";
 import { Agents } from "./agents.js";
+import { alone } from "./alone.js";
 import { Files } from "./files.js";
 import { Outside } from "./outside.js";
 import { foldersHandler } from "./folders-http.js";
@@ -84,7 +85,9 @@ async function rooms(asked) {
 		if (!existsSync(path)) stop(`--with: there is no file "${path}".`);
 		others.push(await readFile(path));
 	}
-	return startRooms({ wasm: await readFile(module), root: asked.root.replaceAll("\\", "/"), with: others });
+	const guard = await alone(asked.root);
+	if (!guard) stop(`Another server has the projects in ${asked.root}.`);
+	return startRooms({ wasm: await readFile(module), root: asked.root.replaceAll("\\", "/"), with: others, owner: guard.owner });
 }
 
 /** The module that tells what a scene shows at a moment, when it lies beside this file as core.wasm may. */
@@ -126,6 +129,7 @@ if (asked.help !== undefined || asked._[0] === "help") {
 	const end = async () => {
 		if (ending) return;
 		ending = true;
+		await agents.finish();
 		agents.close();
 		models.close();
 		matte.close();

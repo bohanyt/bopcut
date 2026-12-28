@@ -67,9 +67,7 @@ pub fn Sound.rate_at(s: Sound, time: f64) -> f64 { s.speed.rate_at(time - s.begi
 pub fn Sound.gain_at(s: Sound, time: f64) -> f64 {
     let local = time - s.begins.to_f64()
     let volume = 0.0
-    for level in s.levels {
-        volume += if level.channel is .Some(channel) { number_at(channel, time - level.begins.to_f64(), level.rest, limits_of("volume")) } else { level.rest }
-    }
+    for level in s.levels { volume += level_at(level, time) }
     std.f64.pow(10.0, between(volume, QUIETEST, LOUDEST) / 20.0) * fade_at(s, local) * open_at(s.silences, local)
 }
 
@@ -163,7 +161,7 @@ priv fn gather(ear: Ear, s: project.Scene, around: Around, mut out: Vec<Sound>) 
             let c = t.clips[i]
             if c.hidden || is_muted(c) || is_off_with_clip(s, c) { continue }
             let begins = c.start.ticks + around.shift
-            let levels: Vec<Level> = [Level { begins, rest: c.params.number("volume") ?? 0.0, channel: if channel_of(c.animations, "volume") is .Some(channel) { .Some(channel.to_owned()) } else { .None } }]
+            let levels: Vec<Level> = [level_of(c, begins)]
             for level in around.levels { levels.push(level.clone()) }
             let buses: Vec<Bus> = []
             if t.audio_fx is .Some(settings) && !settings.is_empty() { buses.push(Bus { track: t.id.clone(), within: around.within.clone(), settings: settings.clone() }) }
@@ -185,26 +183,48 @@ priv fn gather(ear: Ear, s: project.Scene, around: Around, mut out: Vec<Sound>) 
                 gather(ear, inner, Around { shift: begins - c.trim_start.ticks, first: around.first, last: around.last, opens, closes, scenes, within, levels, buses }, mut out)
                 continue
             }
-            let source = sound_source(ear.media, c) ?? continue
-            out.push(Sound {
-                clip: c.id.clone(),
-                within: around.within.clone(),
-                source,
-                start: tempo.Time { ticks: opens },
-                duration: tempo.Time { ticks: closes - opens },
-                keeps_pitch: c.retime is .Some(retime) && retime.keeps_pitch == .Some(true),
-                settings: sound_settings(c.params),
-                buses,
-                begins,
-                length: c.duration.ticks,
-                speed: Speed.of(c),
-                levels,
-                fade_in: std.f64.max(0.0, c.params.number("fadeIn") ?? 0.0),
-                fade_out: std.f64.max(0.0, c.params.number("fadeOut") ?? 0.0),
-                silences: silences_of(c),
-            })
+            let heard = sound_alone(c, ear.media) ?? continue
+            heard.within = around.within.clone()
+            heard.start = tempo.Time { ticks: opens }
+            heard.duration = tempo.Time { ticks: closes - opens }
+            heard.buses = move buses
+            heard.begins = begins
+            heard.levels = move levels
+            out.push(move heard)
         }
     }
+}
+
+/// The sound of a clip by itself, as if nothing were around it: also of one that is off, or on a track that is.
+pub fn sound_alone(c: project.Clip, media: Media) -> Option<Sound> {
+    .Some(Sound {
+        clip: c.id.clone(),
+        within: [],
+        source: sound_source(media, c)?,
+        start: c.start,
+        duration: c.duration,
+        keeps_pitch: c.retime is .Some(retime) && retime.keeps_pitch == .Some(true),
+        settings: sound_settings(c.params),
+        buses: [],
+        begins: c.start.ticks,
+        length: c.duration.ticks,
+        speed: Speed.of(c),
+        levels: [level_of(c, c.start.ticks)],
+        fade_in: std.f64.max(0.0, c.params.number("fadeIn") ?? 0.0),
+        fade_out: std.f64.max(0.0, c.params.number("fadeOut") ?? 0.0),
+        silences: silences_of(c),
+    })
+}
+
+/// How much louder a compound clip makes what is in it, `local` ticks after its start.
+pub fn volume_alone(c: project.Clip, local: f64) -> f64 { std.f64.pow(10.0, between(level_at(level_of(c, 0), local), QUIETEST, LOUDEST) / 20.0) }
+
+priv fn level_of(c: project.Clip, begins: i64) -> Level {
+    Level { begins, rest: c.params.number("volume") ?? 0.0, channel: if channel_of(c.animations, "volume") is .Some(channel) { .Some(channel.to_owned()) } else { .None } }
+}
+
+priv fn level_at(level: Level, time: f64) -> f64 {
+    if level.channel is .Some(channel) { number_at(channel, time - level.begins.to_f64(), level.rest, limits_of("volume")) } else { level.rest }
 }
 
 /// The pieces of one compound clip that go on from each other: they are heard as one sound, so that a cut does not

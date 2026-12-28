@@ -1,10 +1,18 @@
 // A feature's panel: the list of parts it answers (contracts/features.md, "A panel") as elements of the
 // page. Every kind of part is made here once, for every feature and every editor style; how it looks is
 // in panel.css. What a person does goes back as `act({ does, key, text, held })`.
+import { curvePart } from "./curve.js";
+import { wake } from "./bridge.js";
 import { toEditor, typesIn } from "./keys.js";
+import { heard, listen } from "./listen.js";
 import { media } from "./media.js";
 import { pictures } from "./draw/pictures.js";
+import { pick, showArea, stopPicking } from "./over.js";
+import { placeOf } from "./placed.js";
 import { sign } from "./signs.js";
+import { tried } from "./tried.js";
+import { isWatched, watch } from "./watch.js";
+import { say } from "./words.js";
 
 /** What a dragged tile carries. */
 export const TILE = "application/x-editor-tile";
@@ -197,9 +205,30 @@ const shapeOf = (part) => [
 	!!part.unit,
 	!!part.keyed,
 	!!part.none,
-	part.kind === "tile" ? part.media : 0,
+	part.kind === "tile" ? (part.media ?? part.draws) : 0,
 	part.kind === "text" ? part.side : 0,
+	!!part.play,
 ];
+
+/** Plays a part of a recording by itself (watch.js). */
+function playButton() {
+	const element = make("button", { type: "button", className: "signed" }, sign("play"));
+	let what = null;
+	let on = false;
+	element.addEventListener("click", () => watch(what));
+	return {
+		element,
+		set(next, label) {
+			what = next;
+			element.ariaLabel = `${say("Play", "Putar")}: ${label}`;
+		},
+		draw() {
+			if (on === isWatched(what)) return;
+			on = !on;
+			element.replaceChildren(sign(on ? "pause" : "play"));
+		},
+	};
+}
 
 /** A label at the left and its controls at the right. */
 function row(kind, ...controls) {
@@ -331,11 +360,13 @@ const KINDS = {
 							if (font) option.style.fontFamily = `"${item.label}", system-ui`;
 							return option;
 						}),
+						make("option", { value: "", textContent: "–", hidden: true }),
 					);
 				}
-				// Nothing is chosen where the selected clips differ.
+				// The last one, a dash, where nothing is in use or the selected clips differ.
 				const at = part.items.findIndex((item) => item.key === part.side);
-				if (list.selectedIndex !== at) list.selectedIndex = at;
+				const used = at < 0 ? part.items.length : at;
+				if (list.selectedIndex !== used) list.selectedIndex = used;
 				if (font) list.style.fontFamily = at < 0 ? "" : `"${part.items[at].label}", system-ui`;
 			},
 		};
@@ -384,11 +415,19 @@ const KINDS = {
 		};
 	},
 	tile,
-	search(_, { find }, feature) {
+	search(_, { find, back }, feature) {
 		const input = make("input", { type: "search", dir: "auto", autocomplete: "off", spellcheck: false });
 		input.value = looked.get(feature) ?? "";
 		input.addEventListener("input", () => {
 			looked.set(feature, input.value);
+			find();
+		});
+		input.addEventListener("keydown", (event) => {
+			if (event.key !== "Escape" || event.isComposing) return;
+			event.preventDefault();
+			if (!input.value) return back();
+			input.value = "";
+			looked.delete(feature);
 			find();
 		});
 		return {
@@ -399,9 +438,11 @@ const KINDS = {
 			},
 		};
 	},
-	more({ key, side }, _, feature) {
+	more({ key, side, play }, _, feature) {
 		const name = make("span", { className: "label" });
-		const element = make("button", { type: "button", className: "more" }, sign("next"), name);
+		const end = make("span", { className: "side" });
+		const element = make("button", { type: "button", className: "more" }, sign("next"), name, end);
+		const player = play && playButton();
 		const inside = make("div", { className: "inside" });
 		const id = `${feature} ${key}`;
 		const show = () => {
@@ -414,7 +455,84 @@ const KINDS = {
 			show();
 		});
 		show();
-		return { element, inside, fold: show, set: ({ label }) => setText(name, label) };
+		return {
+			element: player ? make("div", { className: "plays" }, element, player.element) : element,
+			inside,
+			fold: show,
+			set({ label, side: now, play: what }) {
+				setText(name, label);
+				setText(end, now === "open" ? "" : (now ?? ""));
+				player?.set(what, label);
+			},
+			draw: player?.draw,
+		};
+	},
+	curve: curvePart,
+	/** The box itself is over the preview. Here stands how large it is. */
+	area({ key }, { hold, settle, isHeld }) {
+		const size = make("span", { className: "size" });
+		const { element, name } = row("area", size);
+		const text = (rect) => rect.map((share) => Number(share.toFixed(4))).join(" ");
+		let now = [0, 0, 1, 1];
+		let differs = false;
+		const show = (rect) => {
+			now = rect;
+			setText(size, `${Math.round(rect[2] * 100)} × ${Math.round(rect[3] * 100)} %`);
+		};
+		const given = {
+			element,
+			now: () => now,
+			hold(rect) {
+				show(rect);
+				hold(key, text(rect));
+			},
+			settle(rect) {
+				show(rect);
+				settle(key, text(rect));
+			},
+		};
+		return {
+			element,
+			set({ label, clip, side = "", on, turn, loose, shape }) {
+				setText(name, label);
+				setOff(element, on);
+				Object.assign(given, { clip, label, turn, loose, shape });
+				const read = side.split(" ").map(Number);
+				// The clips that are selected have different ones.
+				differs = !side;
+				if (differs) setText(size, "–");
+				else if (!isHeld(key) && read.length === 4 && read.every(Number.isFinite)) show(read);
+			},
+			draw() {
+				if (element.ariaDisabled !== "true" && !differs) showArea(given);
+			},
+		};
+	},
+	pick({ key }, { settle }) {
+		const label = make("span", { className: "label" });
+		const element = make("button", { type: "button", className: "pick", ariaPressed: "false" }, sign("pick"), label);
+		let part = null;
+		element.addEventListener("click", () => {
+			if (element.ariaDisabled === "true") return;
+			if (element.ariaPressed === "true") return stopPicking();
+			element.ariaPressed = "true";
+			pick({
+				element,
+				clip: part.clip,
+				color: !!part.color,
+				done: (text) => settle(key, text),
+				ends: () => (element.ariaPressed = "false"),
+			});
+		});
+		return {
+			element,
+			set(next) {
+				part = next;
+				setText(label, next.label);
+			},
+			/** Only a clip that is in the picture now can be clicked on. */
+			draw: () => setOff(element, part.on !== false && !!placeOf(part.clip)),
+		};
 	},
 	end: () => ({}),
 	space: () => ({ element: make("div", { className: "break" }) }),
@@ -568,7 +686,17 @@ function drawSample(word, label, look) {
 	});
 }
 
-function tile({ key, media: id, drag }, { press }, feature) {
+/** What a file without a film strip is drawn as. */
+const DRAWINGS = { image: "image", lut: "effect", model: "model" };
+
+/** The tiles that can be seen: only those get a picture of what they do. */
+const inView = new WeakSet();
+const watcher = new IntersectionObserver((seen) => {
+	for (const { target, isIntersecting } of seen) isIntersecting ? inView.add(target) : inView.delete(target);
+	wake();
+});
+
+function tile({ key, media: id, drag, draws }, { press }, feature) {
 	const picture = make("canvas", { width: 128, height: 72 });
 	const corner = make("span", { className: "side" });
 	const add = make("span", { className: "add" }, sign("add"));
@@ -576,12 +704,25 @@ function tile({ key, media: id, drag }, { press }, feature) {
 	const face = make("span", { className: "face" }, picture, corner, add);
 	const element = make("button", { type: "button", className: "tile" }, face, name);
 	let drawn = "";
+	/** Where the sound of the tile is, for one that can be heard. */
+	let sound = "";
+	const source = () => sound || (media.get(id)?.what === "sound" && media.get(id).url) || "";
+	const show = (found) => {
+		face.querySelector("svg.kind")?.remove();
+		picture.getContext("2d").drawImage(found, 0, 0, picture.width, picture.height);
+	};
+	if (!id && drag && !draws) watcher.observe(element);
 	const does = () => element.ariaDisabled === "true" || press(key);
+	// A folder opens with one press. The second of a double press would fall on what is in it.
+	const opens = !!draws && !drag;
+	element.classList.toggle("opens", opens);
 	element.addEventListener("click", (event) => {
+		if (opens) return void (event.detail < 2 && does());
 		// The plus, or the keyboard. A plain press only takes hold of the tile.
 		if (event.detail === 0 || event.target.closest(".add")) does();
+		else if (source()) listen(source());
 	});
-	element.addEventListener("dblclick", (event) => event.target.closest(".add") || does());
+	element.addEventListener("dblclick", (event) => opens || event.target.closest(".add") || does());
 	element.draggable = !!drag;
 	element.addEventListener("dragstart", (event) => {
 		event.dataTransfer.setData(TILE, JSON.stringify({ feature, key }));
@@ -590,7 +731,8 @@ function tile({ key, media: id, drag }, { press }, feature) {
 	});
 	return {
 		element,
-		set({ label, side = "", hint, on }) {
+		set({ label, side = "", hint, on, listen: from }) {
+			sound = from ?? "";
 			setText(name, label);
 			if (hint) element.dataset.tip = hint;
 			setText(corner, side);
@@ -602,7 +744,14 @@ function tile({ key, media: id, drag }, { press }, feature) {
 			const file = media.get(id);
 			const film = file?.film;
 			if (!film?.count) {
-				const drawing = !id ? "effect" : file?.what === "image" ? "image" : "sound";
+				const found = !id && drag && !draws && !sound && (inView.has(element) || drawn === "tried") ? tried(feature, key) : null;
+				if (found) {
+					if (drawn !== "tried") show(found);
+					drawn = "tried";
+					return;
+				}
+				const plays = source() && source() === heard();
+				const drawing = draws ?? (plays ? "pause" : sound ? "sound" : id ? (DRAWINGS[file?.what] ?? "sound") : "effect");
 				if (drawn !== drawing) {
 					drawn = drawing;
 					face.querySelector("svg.kind")?.remove();
@@ -618,7 +767,7 @@ function tile({ key, media: id, drag }, { press }, feature) {
 			if (!found) return;
 			// Another moment of the file stands in until the right one is there.
 			if (pictures.has(at)) drawn = `${at}`;
-			picture.getContext("2d").drawImage(found, 0, 0, picture.width, picture.height);
+			show(found);
 		},
 	};
 }

@@ -9,12 +9,12 @@ priv fn part_said(x: Part) -> str { "${x.clip}.${x.part}" }
 
 /// Where a part is at a moment, in seconds of the scene, and how large it is in pixels when the engine says so.
 @derive(Copy)
-priv struct Dot { t: f64, at: Point, wide: f64 = 0.0, tall: f64 = 0.0 }
+priv struct Dot { t: f64, at: Point, wide: f64 = 0.0, tall: f64 = 0.0, deep: f64 = 0.0 }
 
 /// The way of a hand that the camera goes along with, in seconds of the scene.
 priv struct Near { view: View, way: Vec<Dot> }
 
-priv const POINTS_FORM: str = "\"points\" is where the engine finds a part, as {\"ann.HandR\":[[1,-200,150,30],[1.1,-190,140,30]]}: the second of the scene and the place in pixels, and after them its width and height. Leave it out."
+priv const POINTS_FORM: str = "\"points\" is where the engine finds a part, as {\"ann.HandR\":[[1,-200,150,30],[1.1,-190,140,30]]}: the second of the scene and the place in pixels, and after them how wide, high and deep it is. Leave it out."
 
 /// The places the message brings along for a part, in the order of time.
 priv fn dots_of(ask: std.json.DocNode, x: Part) -> Vec<Dot> fails { animation.Stop } {
@@ -25,11 +25,11 @@ priv fn dots_of(ask: std.json.DocNode, x: Part) -> Vec<Dot> fails { animation.St
     if !rows.is_array() || rows.len() == 0 { fail animation.stop(POINTS_FORM) }
     for i in 0..std.num.min(rows.len(), 20000) {
         let row = rows.at(i) ?? continue
-        if !row.is_array() || (row.len() != 4 && row.len() != 6) { fail animation.stop(POINTS_FORM) }
+        if !row.is_array() || (row.len() != 4 && row.len() != 6 && row.len() != 7) { fail animation.stop(POINTS_FORM) }
         let n: Vec<f64> = []
         for k in 0..row.len() { if row.at(k) is .Some(x) { n.push(x.as_f64() ?? fail animation.stop(POINTS_FORM)) } }
         if n.len() < 4 || n[0] < 0.0 || n.any({ x => !(x.abs() <= 1000000.0) }) { fail animation.stop(POINTS_FORM) }
-        out.push(Dot { t: n[0], at: Point { x: n[1], y: n[2], z: n[3] }, wide: if n.len() == 6 { n[4] } else { 0.0 }, tall: if n.len() == 6 { n[5] } else { 0.0 } })
+        out.push(Dot { t: n[0], at: Point { x: n[1], y: n[2], z: n[3] }, wide: if n.len() > 5 { n[4] } else { 0.0 }, tall: if n.len() > 5 { n[5] } else { 0.0 }, deep: if n.len() > 6 { n[6] } else { 0.0 } })
     }
     out.sort_by_key { x => tempo.Time.seconds(x.t).ticks }
     out
@@ -63,6 +63,14 @@ priv fn part_or_clip(p: project.Project, s: project.Scene, name: str) -> Part fa
             return Part { clip: id.clone(), part: part_name(c, words[1])? }
         }
     }
+    // A part that only one of them has needs no more than its own name.
+    let having: Vec<Part> = []
+    for at in s.clips_where({ c => is_model(c) && !c.hidden }) {
+        let c = s.clip_at(at) ?? continue
+        let f = file_of(c) ?? continue
+        for own in f.parts { if own.lower() == name.trim().replace(" ", "_").lower() { having.push(Part { clip: c.id.clone(), part: own.clone() }) } }
+    }
+    if having.len() == 1 { return having[0].clone() }
     fail animation.stop("There is no clip \"${name}\" in this scene to show. ${clips_line(p)}")
 }
 
@@ -81,12 +89,18 @@ priv fn there_at(p: project.Project, s: project.Scene, time: tempo.Time, people:
     out
 }
 
-/// The answer that asks where the parts are while the shot lasts. Nothing has changed yet.
-priv fn asks_points(s: project.Scene, parts: Vec<Part>, from: tempo.Time, until: tempo.Time) -> feature.Reply {
+/// The answer that asks where these parts are while the shot lasts, which walls these places have, and how large these things are. Nothing has changed yet.
+priv fn asks_points(s: project.Scene, parts: Vec<Part>, rooms: Vec<str>, sizes: Vec<str>, from: tempo.Time, until: tempo.Time) -> feature.Reply {
     let v = feature.Values.new()
-    v.json("needs", "[\"points\"]")
+    let needs: Vec<str> = []
+    if !parts.is_empty() { needs.push("\"points\"") }
+    if !rooms.is_empty() { needs.push("\"rooms\"") }
+    if !sizes.is_empty() { needs.push("\"boxes\"") }
+    v.json("needs", "[${std.text.join(needs, ",")}]")
     v.text("scene", s.id)
-    v.json("of", "[${std.text.join([feature.quoted(part_said(x)) for x in parts], ",")}]")
+    if !parts.is_empty() { v.json("of", "[${std.text.join([feature.quoted(part_said(x)) for x in parts], ",")}]") }
+    if !rooms.is_empty() { v.json("rooms", "[${std.text.join([feature.quoted(x) for x in rooms], ",")}]") }
+    if !sizes.is_empty() { v.json("things", list_said(sizes)) }
     v.number("from", from.to_seconds())
     v.number("until", until.to_seconds())
     feature.says(v)
@@ -123,9 +137,10 @@ priv fn part_body(b: Body, dots: Vec<Dot>, t: f64) -> Body {
     let third = (b.bottom - b.top) / 3.0
     let tall = if dots[0].tall > 0.0 { dots[0].tall } else { third }
     let wide = if dots[0].wide > 0.0 { dots[0].wide } else { third }
+    let deep = if dots[0].deep > 0.0 { dots[0].deep } else { wide }
     let away = std.f64.sqrt((at.x - b.x) * (at.x - b.x) + (at.z - b.z) * (at.z - b.z))
     let turn = if away > b.wide * 0.1 { turn_to(Point { x: b.x, y: 0.0, z: b.z }, Point { x: at.x, y: 0.0, z: at.z }) } else { b.turn }
-    Body { id: b.id.clone(), x: at.x, z: at.z, top: at.y - tall / 2.0, bottom: at.y + tall / 2.0, wide, turn, person: false }
+    Body { id: b.id.clone(), x: at.x, z: at.z, top: at.y - tall / 2.0, bottom: at.y + tall / 2.0, wide, deep, turn, person: false }
 }
 
 /// The part that is the hand, or the end of the arm of a character without hands.

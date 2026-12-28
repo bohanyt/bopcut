@@ -16,10 +16,12 @@ Plain modules, no build step. three.js is the library; it is loaded when a proje
 | `photo.js` | a photo once around the scene as light |
 | `lens.js`, `average.js` | dark corners, glow, blur, tone; the mean of several pictures |
 | `stand.js` | where a thing of a space stands |
+| `letters/` | text in 3D. `place.js` says what the letters are and where, `shapes.js` and `trace.js` find their outlines in what the browser draws, `solid.js` gives them a thickness, `model.js` makes a model of them |
+| `sight.js` | how large a thing is, what hides a place from a camera, what a way of the camera goes through |
 | `answer.js` | what a message of `model` needs before it can be done, such as where a hand is |
 | `curve.js` | the shake of a camera, from what FFmpeg measured in a video |
 | `acted.js` | people who act: from who does what in a scene to the keyframes of their clips |
-| `act/` | what acting is made of. `read.js` reads the script, `stage.js` says who stands where, `play.js` goes through it, `body.js` moves a body, `keys.js` tells that in the bones of a file |
+| `act/` | what acting is made of. `read.js` reads the script, `stage.js` says who stands where, `play.js` goes through it, `own-place.js` finds the spots, the floor and the walls of a model that is the place, `body.js` moves a body, `keys.js` tells that in the bones of a file |
 | `look.js` | the frames and models of a scene, for `answer.js` |
 | `model.js`, `parse.js` | a model posed at a moment; reads `.glb` and `.gltf` |
 | `stage.js`, `shading.js`, `outline.js`, `soft-edge.js`, `textures.js` | a model alone: light, ground, sky; flat and cartoon shading, the line around it, a soft edge, pixel art |
@@ -53,7 +55,17 @@ const more = await answer(reply, { film, message, bytes: async (name) => (await 
 
 `message` is what was sent; only `acted` needs it. Everything here works without a graphics card and without a page, so the server can do it too, when it finds `three`.
 
-**`points`**: the middle of a part of a model, 20 times a second, in seconds and pixels of the scene, and of a part that is no hand also how wide and high it is.
+**`rooms`**: how far a camera may go to the sides and back in a model that is a place (`act/own-place.js`), in the units of its file: `{ "hall": { "side": 4.7, "back": -3.7 } }`, and `{}` for one without walls.
+
+**`spots`**: where one stands at a named part of a model, or at an empty of it: `{ "hall.Stage": [x, y, z] }` in pixels of the scene, as the clip stands at `from`.
+
+**`points`**: the middle of a part of a model, 20 times a second, in seconds and pixels of the scene, and of a part that is no hand also how wide, high and deep it is.
+
+**`boxes`**: how large a thing is as it stands at `from`: `{ "car": [x0, y0, z0, x1, y1, z1] }` in pixels of the scene.
+
+**`clear`**: what of the `marks` each of the `eyes` cannot see for the things of the scene, and what hides most: `[["0100", "crane"], …]`. People are left out: `model` knows where they stand.
+
+**`ways`**: how often each of the `ways` goes through a thing, and through which: `[[2, "crane"], [0, ""], …]`.
 
 **`curve`**: how the camera of a video shook, as `held.curve` keeps it. The page cannot measure that, so whoever has FFmpeg with vid.stab hands in `motions(video, start, seconds)`: `-vf vidstabdetect=shakiness=10:accuracy=15:result=FILE:fileformat=ascii`, and with it the video's size, its pictures a second and its name.
 
@@ -74,6 +86,10 @@ A building saved in Minecraft becomes a model beside the server: `buildingModel(
 
 Such a set brings two things along in the extras of its file. `bakedAir` and the attributes `_AROUND`, `_LAMPS` and `_KEY` are its light, worked out once ([own-light.js](own-light.js) draws it). `place.spots` are the places in it by name (`{ x, z, turned, looks }` in the units of the file), and `model.act` takes those names: `{"who":"Ann","do":"walk","to":"chest"}`. Any model may bring `place.spots` along on its top node. Put the set and the people into the scene with `modelPlacement: "file"`, so that a block is a unit for all of them.
 
+## Text in 3D
+
+A text clip with `text3d.enabled` is a model without a file. Its letters stand where the flat text has them ([`Texts.standing`](../sources/text.js)) in any font the page has, and the rest is as on a model: turn, camera, light, shading, shadow, parts. Each word and each letter is a part, `word_1` and `letter_1`, counted in reading order; a word whose letters join is one letter. The front has the text's `color`. Letters that come in grow, in place of fading. Outlines, glow, the box behind a text, underlines, gradients and the typing cursor belong to flat text only, and captions stay flat.
+
 ## What holds
 
 - **A picture depends on the frame and the files**, on nothing drawn before it. Every moment sets a model back as stored, then its animations to their second, then the settings on top. Animations are never stepped. The preview and an export show the same.
@@ -92,7 +108,6 @@ Such a set brings two things along in the extras of its file. `bakedAir` and the
 - A move taken from another character. It is sent as a pose or as keys.
 - More than two wet heights in one scene: the ground and the first part of a model.
 - Raw `.hdr` files as a photo: only one an earlier editor already kept as a picture.
-- Texts with a thickness (`text3d.enabled`): a note says so.
 - Motion blur of settings, such as a camera that goes round, or of what a model does. The frame gives settings only for the moment itself; places are blurred.
 - Models packed with Draco or KTX2, and other formats than glTF: a note says so.
 
@@ -103,6 +118,7 @@ Such a set brings two things along in the extras of its file. `bakedAir` and the
 - `model`: a model alone. Places, movement, light, shading, damaged files, a lost graphics card.
 - `space`: whole 3D scenes. Places, what hides what, light, shadow, the lens, cuts, compound clips.
 - `film`, `film3d`: whole projects through the module and the drawer; a 3D film as an MP4, every frame of it looked up.
+- `letters`: text in 3D. The shapes of letters, where they stand, sides, light, parts, and how they come in.
 - `building`: a house of made-up blocks as a place: its lamp, and somebody in its room and before it.
 - `answer`, `acted`: what `model` asks for, without a browser. Whoever acted is looked at again with the keyframes in the project.
 - `server`: the same through the server, also the movement out of a real video.

@@ -1,0 +1,37 @@
+/// One clip by itself, for who hands it on: the timeline for another editor says of each clip where it is, not what a
+/// frame is made of.
+namespace picture
+
+/// Where a clip is at a moment, and how solid it is there.
+@derive(Copy, Eq, Show)
+pub struct Standing {
+    pub place: Place
+    pub opacity: f64
+    /// How large its picture is before its place scales it, when that is known.
+    pub size: Option<project.Size>
+}
+
+/// `time` is of the scene. All that moves the clip is in the answer: its keyframes and what it follows, its animations
+/// that come in and go out, a shake, a hand that holds the camera, and the slide of a transition. It does not matter
+/// whether the clip shows then.
+pub fn Picture.standing(mut pic: Picture, p: project.Project, scene: str, clip: str, time: tempo.Time, media: Media) -> Option<Standing> {
+    follow_project(mut pic, p)
+    let s = p.scene(scene)?
+    let c = s.clip(clip)?
+    let canvas = s.canvas ?? p.settings.canvas
+    let work = Work { pic, p, media, shutter: 0.0 }
+    let stage = Stage { scene: s, index: index_in(pic, s.id)?, canvas }
+    let size = natural_size(work, c, canvas)
+    if size is .Some(natural) { size = fitted(natural, canvas) }
+    let look = look_at(stage, c, time.ticks.to_f64(), size)
+    .Some(Standing { place: look.place, opacity: look.opacity, size })
+}
+
+/// Whether anything can move the clip or change how solid it is, so that one moment does not say it all.
+pub fn may_move(c: project.Clip) -> bool {
+    if !c.animations.is_empty() || c.links.attached.is_some() || c.links.transition_of.is_some() { return true }
+    c.params.entries_view().any({ e => e.key.starts_with("animation.") || e.key.starts_with("shake.") || e.key.starts_with("held.") })
+}
+
+/// Whether a clip is the part of a transition that makes one picture of two, which no place and no opacity can say.
+pub fn is_mixed(c: project.Clip) -> bool { part_kind(c) is .Some(kind) && mix_settings(kind, c.params) is .Some(_) }

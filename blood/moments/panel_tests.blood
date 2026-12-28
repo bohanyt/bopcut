@@ -29,9 +29,11 @@ test "the tab lists the long recordings, then the moments with the best one firs
     assert shown(c, r#"{"place":"bin","clips":[]}"#) == "|text none=quiet|"
     let _ = send(mut c, "find", with(r#"{"media":"rec","keep":true}"#, "$LAUGH,${loud_at(60, 63, "[]")}"))
     let parts = shown(c, with(r#"{"place":"bin","clips":[]}"#, FILES))
-    assert parts.contains("|text moments=title|more m:m1=8.2 s|text why:m1=quiet|button take:m1=|button same:m1=|button add:m1=|button keep:m1=|button no:m1=|number from:m1=57.8|number to:m1=66|field title:m1=haha stop it.|end end:m1=|")
+    assert parts.contains("|text moments=title|more m:m1=|text why:m1=quiet|button take:m1=|button same:m1=|button add:m1=|button keep:m1=|button no:m1=|number from:m1=57.8|number to:m1=66|field title:m1=haha stop it.|end end:m1=|")
+    // Without a recording to search there is no heading for one.
+    assert shown(c, r#"{"place":"bin","clips":[]}"#).starts_with("|text moments=title|more m:m1=|")
     let _ = pushed(mut c, "no:m1", FILES)
-    assert shown(c, with(r#"{"place":"bin","clips":[]}"#, FILES)).ends_with("|more judged=1|text was:m1=quiet|button back:m1=|end judgedEnd=|")
+    assert shown(c, with(r#"{"place":"bin","clips":[]}"#, FILES)).ends_with("|more judged=|text was:m1=quiet|button back:m1=|end judgedEnd=|")
 }
 
 test "a recording is measured before it is searched" {

@@ -148,7 +148,7 @@ test "a look, and the sliders for colors that put their effect on when they move
 
 test "chroma key, outline, colors of a file and curves are there with a press" {
     let c = project.Client.alone(film())
-    assert pressed(mut c, r#""one""#, "has:green-screen") == "ok Add effect" && panel_of(c, r#""one""#).contains("|switch has:green-screen=on|pick keyColor:one:green-screen=|color effects.one:green-screen.color=#00b140-|")
+    assert pressed(mut c, r#""one""#, "has:green-screen") == "ok Add effect" && panel_of(c, r#""one""#).contains("|switch has:green-screen=on|pick keyColor:one:green-screen=|button findColor:one:green-screen=|color effects.one:green-screen.color=#00b140-|")
     assert pressed(mut c, r#""one""#, "effects.one:green-screen.showMask") == "ok Change effect"
     assert pressed(mut c, r#""one""#, "has:green-screen") == "ok Remove" && clip(c, "one").effects.is_empty()
     assert pressed(mut c, r#""hey""#, "has:outline") == "ok Add effect" && wrote(mut c, r#""hey""#, "effects.hey:outline.color", "#ff0000") == "ok Set color"

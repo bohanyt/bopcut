@@ -1,0 +1,155 @@
+/// The way of one camera from a shot to the next: how long it is on it, round what it goes, and the keyframes of it.
+/// Whether it goes through a thing only the engine knows: the shot then answers with "needs".
+namespace model
+
+/// A way round what is between two shots: higher, farther out or nearer in its middle, or the long way round.
+@derive(Copy)
+priv struct Way { lift: f64, wider: f64, long: bool }
+
+/// They are tried in this order.
+priv const WAYS: [Way; 7] = [
+    Way { lift: 0.0, wider: 0.0, long: false },
+    Way { lift: 16.0, wider: 0.0, long: false },
+    Way { lift: 32.0, wider: 0.0, long: false },
+    Way { lift: 0.0, wider: 0.4, long: false },
+    Way { lift: 0.0, wider: -0.3, long: false },
+    Way { lift: 0.0, wider: 0.0, long: true },
+    Way { lift: 20.0, wider: 0.0, long: true },
+]
+/// How near the middle of somebody a camera on its way may come, in units.
+priv const PASSES_BY: f64 = 0.42
+/// Into how many pieces a way is cut to look at it, and for keyframes where a curve is not enough.
+priv const PIECES: u64 = 12
+priv const WAYS_FORM: str = "\"ways\" is what the engine finds about the ways a camera can take, as [[0,\"\"],[2,\"crane\"]], one for each. Leave it out."
+
+/// How often a way goes through something, and through what.
+priv struct Met { count: f64, what: str }
+
+/// How long the camera is on its way, in seconds: longer the farther it turns and goes.
+priv fn way_for(via: str, from: View, to: View, unit: f64) -> f64 {
+    let turn = std.f64.abs(to.orbit - from.orbit)
+    if via == "whip" { return 0.1 + 0.07 * std.f64.min(turn / 90.0, 1.0) }
+    let far = reach_of(eye_from(from, unit, from.orbit, 1.0), eye_from(to, unit, to.orbit, 1.0)) / unit
+    0.35 + 0.25 * std.f64.min(std.f64.max(turn / 120.0, far / 8.0), 1.0)
+}
+
+/// Slow where it sets off and where it is there: how much of the way is done after this share of the time.
+priv fn eased_share(u: f64) -> f64 { u * u * (3.0 - 2.0 * u) }
+
+/// Where the camera is on its way: round what it looks at, nearer or farther by even steps to the eye, or with "through"
+/// straight on.
+priv fn view_between(a: View, b: View, share: f64, via: str, way: Way, frame: project.Size, ground: f64) -> View {
+    if share <= 0.0 { return a }
+    if share >= 1.0 {
+        let last = b
+        if way.long && via != "through" { last.orbit = long_way(a.orbit, b.orbit) }
+        return last
+    }
+    let unit = unit_of(frame)
+    let at = part_way(Point { x: a.x, y: a.y, z: a.z }, Point { x: b.x, y: b.y, z: b.z }, share)
+    let bell = std.f64.sin(std.f64.PI * share)
+    let half = std.f64.exp(blend_at(std.f64.ln(std.f64.tan(radians(a.lens) / 2.0)), std.f64.ln(std.f64.tan(radians(b.lens) / 2.0)), share))
+    let v = View { x: at.x, y: at.y, z: at.z, orbit: a.orbit, up: a.up, distance: a.distance, lens: 2.0 * std.f64.atan(half) * 180.0 / std.f64.PI }
+    if via == "through" {
+        let eye = part_way(eye_from(a, unit, a.orbit, 1.0), eye_from(b, unit, b.orbit, 1.0), share)
+        let far = std.f64.max(reach_of(eye, at), 0.1 * unit)
+        v.distance = far / unit
+        v.orbit = nearest_turn(blend_at(a.orbit, b.orbit, share), turn_to(at, eye))
+        v.up = std.f64.asin(std.f64.clamp((at.y - eye.y) / far, -1.0, 1.0)) * 180.0 / std.f64.PI
+        return v
+    }
+    v.distance = std.f64.exp(blend_at(std.f64.ln(std.f64.max(a.distance, 0.05)), std.f64.ln(std.f64.max(b.distance, 0.05)), share)) * (1.0 + way.wider * bell)
+    v.orbit = blend_at(a.orbit, if way.long { long_way(a.orbit, b.orbit) } else { b.orbit }, share)
+    v.up = std.f64.clamp(blend_at(a.up, b.up, share) + way.lift * bell, -80.0, 80.0)
+    over_ground(v, frame, ground, "level")
+}
+
+priv fn blend_at(a: f64, b: f64, share: f64) -> f64 { a + (b - a) * share }
+
+/// The same side, the other way round.
+priv fn long_way(from: f64, to: f64) -> f64 { if to >= from { to - 360.0 } else { to + 360.0 } }
+
+/// Where the camera is at each step of a way.
+priv fn steps_of(a: View, b: View, via: str, way: Way, frame: project.Size, ground: f64) -> Vec<View> {
+    [view_between(a, b, eased_share(i.to_f64() / PIECES.to_f64()), via, way, frame, ground) for i in 0..PIECES + 1]
+}
+
+/// The people and the walls that a way goes through. What it begins or ends in does not count: it is there already.
+priv fn met_on(steps: Vec<View>, crowd: Vec<Body>, halls: Vec<Hall>, frame: project.Size) -> Met {
+    let unit = unit_of(frame)
+    let out = Met { count: 0.0, what: "" }
+    for i in 1..steps.len() - 1 {
+        let eye = eye_from(steps[i], unit, steps[i].orbit, 1.0)
+        for h in halls {
+            let inside = is_within(h, eye_from(steps[0], unit, steps[0].orbit, 1.0)) && is_within(h, eye_from(steps[steps.len() - 1], unit, steps[steps.len() - 1].orbit, 1.0))
+            if inside && !is_within(h, eye) {
+                out.count += 1.0
+                if out.what.is_empty() { out.what = "a wall" }
+            }
+        }
+        for b in crowd {
+            let (x, z) = (eye.x - b.x, eye.z - b.z)
+            if eye.y > b.top - 0.1 * unit && std.f64.sqrt(x * x + z * z) < PASSES_BY * unit {
+                out.count += 1.0
+                if out.what.is_empty() { out.what = b.id.clone() }
+            }
+        }
+    }
+    out
+}
+
+/// The answer that asks what these ways go through. Nothing has changed yet.
+priv fn asks_ways(p: project.Project, s: project.Scene, ways: Vec<Vec<View>>, time: tempo.Time) -> feature.Reply {
+    let unit = unit_of(frame_of(p, s))
+    let rows: Vec<str> = []
+    for steps in ways { rows.push("[${std.text.join(["[${place_said(eye_from(x, unit, x.orbit, 1.0))}]" for x in steps], ",")}]") }
+    let v = feature.Values.new()
+    v.json("needs", "[\"ways\"]")
+    v.text("scene", s.id)
+    v.number("from", time.to_seconds())
+    v.json("ways", "[${std.text.join(rows, ",")}]")
+    v.json("people", list_said(there_at(p, s, time, true)))
+    feature.says(v)
+}
+
+/// What the message brings about the things on these ways. An empty list: there are none.
+priv fn ways_sent(ask: std.json.DocNode) -> Vec<Met> fails { animation.Stop } {
+    let out: Vec<Met> = []
+    let all = ask.get("ways") ?? return out
+    if !all.is_array() || (all.len() != 0 && all.len() != WAYS.len()) { fail animation.stop(WAYS_FORM) }
+    for i in 0..all.len() {
+        let row = all.at(i) ?? continue
+        if !row.is_array() || row.len() != 2 { fail animation.stop(WAYS_FORM) }
+        let count = row.at(0) ?? continue
+        let what = row.at(1) ?? continue
+        out.push(Met { count: count.as_f64() ?? fail animation.stop(WAYS_FORM), what: what.as_str() ?? fail animation.stop(WAYS_FORM) })
+    }
+    out
+}
+
+/// The keyframes of a way that begins at `begin` of the clip and ends at `end`: two for a setting whose way is the plain
+/// curve, and one for each piece of any other.
+priv fn go_way(mut c: project.Clip, steps: Vec<View>, begin: tempo.Time, end: tempo.Time) fails { animation.Stop } {
+    let long = end.sub(begin).to_seconds()
+    let rows = [view_settings(x) for x in steps]
+    let last = rows.len() - 1
+    let curve: animation.Ease = .Curve { x1: 0.333, y1: 0.0, x2: 0.667, y2: 1.0 }
+    for k in 0..rows[0].len() {
+        let key = rows[0][k].0.clone()
+        let set = setting_for(c, key) ?? continue
+        let (from, to) = (rows[0][k].1, rows[last][k].1)
+        let off = if key == "cameraDistance" { 0.004 } else if key.starts_with("transform.") { 1.0 } else { 0.05 }
+        let plain = true
+        for i in 1..last { if std.f64.abs(rows[i][k].1 - blend_at(from, to, eased_share(i.to_f64() / last.to_f64()))) > off { plain = false } }
+        if plain {
+            put(mut c, set, .Number(to), .Some(Span { at: begin, end, ease: curve.clone() }))?
+            continue
+        }
+        let before = begin
+        for i in 1..rows.len() {
+            let time = if i == last { end } else { begin.add(tempo.Time.seconds(long * i.to_f64() / last.to_f64())) }
+            put(mut c, set, .Number(animation_round(rows[i][k].1)), .Some(Span { at: before, end: time, ease: animation.Ease.Line }))?
+            before = time
+        }
+    }
+}

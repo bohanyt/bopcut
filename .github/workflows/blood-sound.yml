@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [sound-play, blood-sound, blood-gabung]
-    paths: ['blood/web/sound/**', 'blood/check/sound/**', 'blood/sound/kinds.blood', '.github/workflows/blood-sound.yml']
+    paths: ['blood/web/sound/**', 'blood/check/sound/**', 'blood/sound/kinds.blood', 'blood/moments/**', 'blood/habits/**', 'blood/check/random/**', '.github/workflows/blood-sound.yml']
 
 permissions:
   contents: read
@@ -36,6 +36,34 @@ jobs:
 
       - name: Made-up sounds
         run: node ${{ matrix.part }}.mjs
+
+  # Random messages, three of four of them of these two packages. All packages: blood-random.yml.
+  random:
+    name: random messages of moments and sound
+    if: github.ref_name == 'blood-sound'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - run: sh check/install-compiler.sh "$RUNNER_TEMP/blood"
+
+      - name: Build the module
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
+        run: blood build core.wasm.root --cdylib --target wasm32-unknown-unknown -o "$RUNNER_TEMP/core.wasm"
+
+      - name: Send the messages
+        env:
+          CORE_WASM: ${{ runner.temp }}/core.wasm
+          ONLY: moments,sound,habits
+        run: node check/random/run.mjs 1 100000 4
 
   nodes:
     name: sound, as nodes in Chrome

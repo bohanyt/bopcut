@@ -1,0 +1,27 @@
+/// The lines that name whose sounds and pictures a video has.
+namespace export
+
+priv const RAIN: str = r#"{"id":"m-rain","name":"rain.mp3","kind":"audio","credit":{"licence":"by","licenceUrl":"https://creativecommons.org/licenses/by/4.0/","by":"Ana","title":"Rain","page":"https://example.com/rain"}}"#
+
+test "files whose licence asks for a name get a line each, in the order they come" {
+    let p = film(1920.0, 1080.0, [video("a", 0.0, 10.0)], [], [sound("rain", 2.0, 2.0), sound("free", 5.0, 1.0), sound("later", 8.0, 1.0), of("again", .Sound("m-rain"), 9.0, 1.0)])
+    let media = "\"media\":[{\"id\":\"m-a\"},${RAIN},{\"id\":\"m-free\",\"credit\":{\"licence\":\"cc0\",\"title\":\"Click\"}},{\"id\":\"m-later\",\"credit\":{\"licence\":\"CC BY-SA 3.0\",\"by\":\"Bo\"}},{\"id\":\"unused\",\"credit\":{\"licence\":\"by\"}}]"
+    let rain = "\"Rain\" by Ana, https://example.com/rain, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/"
+    assert send(p, "credits", "{${media}}") == both("{\"credits\":2}", "${rain}\n\"Untitled\" by Bo, CC BY-SA 3.0")
+    assert send(p, "credits", "{\"to\":5,${media}}") == both("{\"credits\":1}", rain)
+    assert value(send(p, "plan", "{\"to\":5,${media}}"), "credits") == feature.quoted(rain)
+}
+
+test "a title or an author with a line break stays on its line" {
+    let p = film(1920.0, 1080.0, [video("a", 0.0, 10.0)], [], [sound("rain", 2.0, 2.0)])
+    let media = "{\"media\":[{\"id\":\"m-rain\",\"credit\":{\"licence\":\"by\",\"by\":\"Ana\\nLima\",\"title\":\"Heavy\\r\\n  rain\"}}]}"
+    assert send(p, "credits", media) == both("{\"credits\":1}", "\"Heavy rain\" by Ana Lima, CC BY")
+}
+
+test "without a file that has to be named there is nothing to copy" {
+    let p = film(1920.0, 1080.0, [video("a", 0.0, 10.0)], [], [sound("rain", 2.0, 2.0)])
+    assert send(p, "credits", "{}").starts_with("{\"credits\":0}\n") && value(send(p, "plan", "{}"), "credits") == "none"
+    // Muted, nobody hears it.
+    p.scenes[0].tracks.audio[0].muted = true
+    assert send(p, "credits", "{\"media\":[${RAIN}]}").starts_with("{\"credits\":0}\n")
+}

@@ -3,10 +3,10 @@
 import { equal } from "../lib/checks.mjs";
 import { FILM } from "../lib/page.mjs";
 import { TEXT, clip, simple, track, video } from "../lib/project.mjs";
+import { WINDOWS } from "../lib/windows.mjs";
 
-export const seconds = 90;
+export const seconds = 150;
 
-const STYLES = ["bopcut", "premiere-pro", "after-effects", "davinci-resolve", "filmora", "capcut"];
 const caption = (id, start, words) =>
 	clip(id, words.join(" "), TEXT, start, 1500, {
 		captionOf: "c1",
@@ -99,7 +99,7 @@ export default async function (page, check) {
 		await page.press("More settings", "#settings");
 	});
 
-	await check("words that can't be found are told in the language of the page", async () => {
+	await check("the card for captions speaks the language of the page", async () => {
 		await settle("capcut", "id");
 		await tab.locator('#tabs button[data-key]', { hasText: "Teks" }).first().click();
 		await page.wait();
@@ -107,33 +107,39 @@ export default async function (page, check) {
 		equal(await make.count(), 1, "the button for captions");
 		await make.click();
 		await page.wait(250);
-		if (!(await note())) throw Error("nothing is said");
-		return note();
+		const card = tab.locator("#speech");
+		await card.waitFor({ timeout: 8000 }).catch(async () => {
+			throw Error(`no card for captions. The page says "${await note()}"`);
+		});
+		await page.wait(300);
+		await page.look("speech-card");
+		const said = await card.innerText();
+		await card.locator(".close").click();
+		equal(await card.isVisible(), false, "the card after it was closed");
+		// This page has no server that knows the models for speech.
+		page.errors = page.errors.filter((text) => !text.includes("404"));
+		return said.replace(/\s+/g, " ").slice(0, 120);
 	});
 
-	await check("the Text tab in every style, at two sizes", async () => {
-		for (const [width, height] of [[1440, 900], [1100, 720]]) {
+	await check("the Text tab in every style and size", async () => {
+		for (const { style, lang, width, height, name } of WINDOWS) {
 			await tab.setViewportSize({ width, height });
-			for (const style of STYLES) {
-				for (const lang of style === "capcut" ? ["en", "id"] : ["en"]) {
-					await settle(style, lang);
-					// A style without a tab for texts keeps the one it has.
-					const tabs = tab.locator("#tabs button", { hasText: /^(Text|Titles|Teks|Judul)$/ });
-					if (await tabs.count()) await tabs.first().click();
-					await select("Nobody saw that.");
-					await page.wait(150);
-					const wide = await tab.evaluate(() =>
-						[...document.querySelectorAll(".panel")].flatMap((panel) => {
-							const { right } = panel.getBoundingClientRect();
-							return [...panel.querySelectorAll("*")]
-								.filter((one) => one.offsetParent && one.getBoundingClientRect().right > right + 0.5)
-								.map((one) => one.ariaLabel || one.textContent);
-						}),
-					);
-					if (wide.length) throw Error(`${style} at ${width}: ${wide.slice(0, 4).join(", ")}`);
-					await page.look(`${style}-${lang}-${width}`);
-				}
-			}
+			await settle(style, lang);
+			// A style without a tab for texts keeps the one it has.
+			const tabs = tab.locator("#tabs button", { hasText: /^(Text|Titles|Teks|Judul)$/ });
+			if (await tabs.count()) await tabs.first().click();
+			await select("Nobody saw that.");
+			await page.wait(150);
+			const wide = await tab.evaluate(() =>
+				[...document.querySelectorAll(".panel")].flatMap((panel) => {
+					const { right } = panel.getBoundingClientRect();
+					return [...panel.querySelectorAll("*")]
+						.filter((one) => one.offsetParent && one.getBoundingClientRect().right > right + 0.5)
+						.map((one) => one.ariaLabel || one.textContent);
+				}),
+			);
+			if (wide.length) throw Error(`${name}: ${wide.slice(0, 4).join(", ")}`);
+			await page.look(name);
 		}
 		await tab.setViewportSize({ width: 1100, height: 720 });
 		await settle("bopcut");

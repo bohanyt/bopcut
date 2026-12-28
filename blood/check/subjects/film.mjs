@@ -1,0 +1,526 @@
+// The preview with the real drawer and the real sound (web/screen.js): a project of the server with a video
+// and a tone, whose bytes come from there. It needs WebGPU, and the videos in FILM and THING: see blood.yml.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import { equal, sameColor } from "../lib/checks.mjs";
+import { FILM, RULER } from "../lib/page.mjs";
+import { project, scene, track } from "../lib/project.mjs";
+import { WINDOWS } from "../lib/windows.mjs";
+import { crane } from "../space/made-up.mjs";
+
+export const seconds = 300;
+/** The pictures it looks at. */
+const [WIDE, HIGH] = [320, 180];
+
+const S = 120_000;
+const whole = { trimStart: 0, trimEnd: 0, params: {} };
+const TALK = project("Colors", [
+	scene(
+		"s",
+		"Main scene",
+		[
+			track("t1", "Words", "text", [
+				{ id: "x1", name: "Words", type: "text", startTime: 4 * S, duration: 2 * S, ...whole, params: { content: "WORDS", fontSize: 30, fontWeight: "bold", color: "#ffffff" } },
+			]),
+		],
+		track("t2", "Video", "video", [
+			{ id: "c1", name: "Colors", type: "video", mediaId: "v1", startTime: 0, duration: 6 * S, sourceDuration: 6 * S, ...whole },
+		]),
+		[
+			track("t3", "Tone", "audio", [
+				{ id: "c2", name: "Tone", type: "audio", sourceType: "upload", mediaId: "a1", startTime: 0, duration: 6 * S, sourceDuration: 6 * S, ...whole, params: { volume: -20 } },
+			]),
+		],
+		{ isMain: true },
+	),
+]);
+
+/** Six seconds of a quiet tone as a WAV file. */
+function tone() {
+	const samples = 6 * 8000;
+	const wav = Buffer.alloc(44 + samples);
+	wav.write("RIFF", 0);
+	wav.writeUInt32LE(36 + samples, 4);
+	wav.write("WAVEfmt ", 8);
+	wav.writeUInt32LE(16, 16);
+	wav.writeUInt16LE(1, 20);
+	wav.writeUInt16LE(1, 22);
+	wav.writeUInt32LE(8000, 24);
+	wav.writeUInt32LE(8000, 28);
+	wav.writeUInt16LE(1, 32);
+	wav.writeUInt16LE(8, 34);
+	wav.write("data", 36);
+	wav.writeUInt32LE(samples, 40);
+	for (let i = 0; i < samples; i++) wav[44 + i] = Math.round(128 + 8 * Math.sin((i * 220 * 2 * Math.PI) / 8000));
+	return wav;
+}
+
+export default async function (first, check, { steps }) {
+	const id = "film";
+	await steps.make(id, JSON.stringify(TALK));
+	steps.fill(id, [
+		{ id: "v1", name: "colors.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.FILM) },
+		{ id: "a1", name: "tone.wav", kind: "audio", duration: 6, bytes: tone() },
+	]);
+	const page = await first.another({ film: true, project: null });
+	const { tab } = page;
+	const film = () => tab.evaluate(() => editor.picture());
+	/** When the server was asked for something, and how long that waited and took. */
+	const asked = () =>
+		tab.evaluate(() =>
+			performance
+				.getEntriesByType("resource")
+				.filter(({ name }) => name.includes("/given/"))
+				.map(({ startTime, requestStart, duration }) => `at ${Math.round(startTime)}: ${Math.round(requestStart - startTime)} of ${Math.round(duration)} ms`)
+				.join(", "),
+		);
+	/** Waits until nothing of the picture is missing, and answers the colour at a place of it, in shares. */
+	const seen = async (name, x = 0.1, y = 0.1) => {
+		await page.wait(200);
+		await page.until(
+			() => {
+				const { left } = editor.picture() ?? {};
+				return left && left.sources + left.spaces === 0;
+			},
+			"the whole picture",
+			15000,
+		).catch(async (error) => {
+			throw Error(`${error.message}: ${JSON.stringify(await film())}`);
+		});
+		return (await page.still(name))(WIDE * x, HIGH * y);
+	};
+
+	await check("the preview draws the film of the server's project", async () => {
+		equal(await tab.evaluate((id) => editor.openShared(id), id), true, "opened");
+		await page.settle();
+		await page.readZoom();
+		await page.until(() => "left" in (editor.picture() ?? {}), "the drawer", 30000);
+		await page.seek(1000);
+		sameColor(await seen("red"), [255, 0, 0], "at 1 s", 24);
+		await page.seek(3000);
+		sameColor(await seen("green"), [0, 255, 0], "at 3 s", 24);
+		equal(JSON.stringify((await film()).notes), "[]", "what is not as it should be");
+	});
+
+	await check("a text stands in it, and goes with its clip", async () => {
+		await page.seek(5000);
+		sameColor(await seen("words"), [0, 0, 255], "beside the text", 24);
+		const white = async (name) => {
+			await seen(name);
+			let count = 0;
+			const at = await page.still(name);
+			// Letters are white, the video behind them is blue.
+			for (let i = 0; i <= 40; i++) {
+				const [red] = await at(WIDE * (0.2 + (0.6 * i) / 40), HIGH / 2);
+				if (red > 200) count++;
+			}
+			return count;
+		};
+		if (!((await white("words-there")) > 4)) throw Error("no letters in the middle");
+		const clip = await page.clip("Words");
+		await page.click(clip.x + 20, clip.y + clip.height / 2);
+		await page.key("Delete");
+		equal(await white("words-gone"), 0, "letters after the clip was deleted");
+		await page.key("Control+z");
+		if (!((await white("words-back")) > 4)) throw Error("no letters after undo");
+	});
+
+	await check("clips are taken, moved, sized and turned in the picture", async () => {
+		const box = await tab.locator("#preview").boundingBox();
+		const on = (x, y) => [box.x + box.width * x, box.y + box.height * y];
+		const words = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay[0].elements[0].params);
+		const taken = () => tab.inputValue('#settings input[aria-label="Clip name"]');
+		const drag = async (from, to) => {
+			await tab.mouse.move(...from);
+			await tab.mouse.down();
+			await tab.mouse.move(...to, { steps: 5 });
+			await page.look("held");
+			await tab.mouse.up();
+			await page.wait(100);
+		};
+		const handle = async (name) => {
+			const at = await tab.locator(`#handles [data-handle="${name}"]`).boundingBox();
+			return [at.x + at.width / 2, at.y + at.height / 2];
+		};
+		const before = await words();
+		await page.click(...on(0.05, 0.9));
+		equal(await taken(), "Colors", "the clip under the pointer");
+		await page.look("handles-video");
+		await page.click(...on(0.5, 0.5));
+		equal(await taken(), "Words", "the clip on top");
+		await page.wait(200);
+		await drag(on(0.5, 0.5), on(0.6, 0.7));
+		const { width, height } = await page.report();
+		const moved = await words();
+		const [x, y] = [moved["transform.positionX"] - (before["transform.positionX"] ?? 0), moved["transform.positionY"] - (before["transform.positionY"] ?? 0)];
+		if (Math.abs(x - 0.1 * width) > 0.01 * width || Math.abs(y - 0.2 * height) > 0.02 * height) throw Error(`it moved by ${x}, ${y}`);
+		const corner = await handle("bottom-right");
+		await drag(corner, [corner[0] + 40, corner[1] + 12]);
+		const sized = await words();
+		if (!(sized["transform.scaleX"] > 1.1) || sized["transform.scaleX"] !== sized["transform.scaleY"]) throw Error(`its size is ${sized["transform.scaleX"]} by ${sized["transform.scaleY"]}`);
+		const turner = await handle("turn");
+		await drag(turner, [turner[0] + 30, turner[1] + 10]);
+		const { "transform.rotate": turn } = await words();
+		if (!(turn > 10 && turn < 80)) throw Error(`it is turned by ${turn}`);
+		await page.look("handles");
+		for (let i = 0; i < 3; i++) await page.key("Control+z");
+		equal(JSON.stringify(await words()), JSON.stringify(before), "the text after three times undo");
+		// Escape gives a drag up.
+		await tab.mouse.move(...on(0.5, 0.5));
+		await tab.mouse.down();
+		await tab.mouse.move(...on(0.7, 0.5), { steps: 3 });
+		await tab.keyboard.press("Escape");
+		await tab.mouse.up();
+		await page.wait(100);
+		equal(JSON.stringify(await words()), JSON.stringify(before), "the text after Escape");
+		await tab.mouse.click(...on(0.05, 0.9), { button: "right" });
+		await page.wait(100);
+		equal(await taken(), "Colors", "the clip under the right button");
+		equal(await tab.locator("#menu .label").first().textContent(), "Split", "its menu");
+		await page.look("handles-menu");
+		await page.key("Escape");
+		equal(await tab.locator("#menu").isVisible(), false, "the menu after Escape");
+		return `sized to ${sized["transform.scaleX"].toFixed(2)}, turned by ${turn.toFixed(1)}°`;
+	});
+
+	await check("it plays with the sound as its clock, and stops", async () => {
+		await page.seek(1500);
+		const began = Date.now();
+		await tab.keyboard.press("Space");
+		await page.until(() => editor.report().playhead > 2.6 * 120_000, "the playhead at 2.6 s", 15000);
+		const took = Date.now() - began;
+		await page.look("playing");
+		await page.key("Space");
+		const { playhead, playing } = await page.report();
+		equal(playing, false, "playing after the second Space");
+		await page.wait(300);
+		equal((await page.report()).playhead, playhead, "the playhead after that");
+		equal((await film()).moving, false, "the film moves");
+		const loud = await tab.locator(".levels .meter-row:nth-child(3) b").textContent();
+		if (!(Number(loud) < -20)) throw Error(`the meter says "${loud}"`);
+		if (took < 1000) throw Error(`1.1 s of film in ${took} ms`);
+		sameColor(await seen("stopped"), playhead < 4 * S ? [0, 255, 0] : [0, 0, 255], "where it stopped", 24);
+		return `1.1 s in ${took} ms, ${loud} LUFS`;
+	});
+
+	await check("it ends at the end of the film", async () => {
+		await page.seek(5500);
+		await page.key("Space");
+		await page.until(() => !editor.report().playing, "the end", 15000);
+		equal((await page.report()).playhead, 6 * S, "the playhead");
+	});
+
+	await check("the preview goes on after the graphics card went away", async () => {
+		await tab.locator("#preview canvas").evaluateAll(async (all) => {
+			const { device } = all.map((canvas) => canvas.getContext("webgpu")).find(Boolean).getConfiguration();
+			device.destroy();
+			await device.lost;
+		});
+		await page.wait(500);
+		await page.seek(3000);
+		sameColor(await seen("another-card"), [0, 255, 0], "at 3 s", 24);
+	});
+
+	/** The page looks through what it wrote, and has nothing to say. */
+	const lookedThrough = async () => {
+		await page.until(() => !/Looking through/.test(document.querySelector("#export footer .line")?.textContent), "the end of the look through the file", 60000);
+		const wrong = await tab.evaluate(() => (document.querySelector("#export .looks h3")?.textContent === "In the finished file" ? document.querySelector("#export .looks").textContent : ""));
+		equal(wrong, "", "what is wrong in the file");
+	};
+
+	await check("the whole editor and its export window in the style that is used most", async () => {
+		const settle = (style, lang) =>
+			tab.evaluate((text) => editor.send({ kind: "settings", text }), JSON.stringify({ style, lang, upper: 0, bin: 0, settings: 0, given: [], taken: [] }));
+		const windows = WINDOWS.filter(({ style }) => style === "capcut");
+		await page.seek(4500);
+		for (const { style, lang, width, height, name } of windows) {
+			await tab.setViewportSize({ width, height });
+			await settle(style, lang);
+			await page.wait(400);
+			await page.look(name);
+			await page.press(lang === "id" ? "Ekspor" : "Export", "#head");
+			await page.until(() => document.querySelectorAll("#export .inside select").length > 3 && /\d/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 20000);
+			const out = await tab.evaluate(() => {
+				const box = document.querySelector("#export").getBoundingClientRect();
+				return [...document.querySelectorAll("#export :is(button, select, input)")].filter((one) => one.offsetParent && (one.getBoundingClientRect().right > box.right || one.getBoundingClientRect().bottom > box.bottom)).map((one) => one.ariaLabel || one.textContent);
+			});
+			if (out.length) throw Error(`${name}: ${out.join(", ")} go out of the window`);
+			await page.look(`${name}-export`);
+			await page.key("Escape");
+		}
+		await tab.setViewportSize({ width: 1100, height: 720 });
+		await settle("bopcut", "en");
+		await page.wait(250);
+		return `${2 * windows.length} pictures`;
+	});
+
+	await check("the film is exported as a video, and can be stopped", async () => {
+		// The window to choose a file is the browser's: without it the video is downloaded.
+		await tab.evaluate(() => {
+			window.showSaveFilePicker = undefined;
+		});
+		await page.press("Export", "#head");
+		await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent), "how large the file gets", 40000).catch(async (error) => {
+			throw Error(`${error.message}. It says "${await tab.evaluate(() => `${document.querySelector("#export footer .line")?.textContent} / ${document.querySelector("#note")?.textContent}`)}", and asked ${await asked()}`);
+		});
+		const planned = await asked();
+		await tab.locator('#export select[aria-label="Size"]').selectOption("540");
+		await tab.locator('#export select[aria-label="FPS"]').selectOption("24");
+		await tab.locator('#export input[aria-label="Name"]').fill("My film");
+		await page.look("export");
+		await tab.locator("#export .go").click();
+		await page.until(() => document.querySelector("#export progress").value > 0, "the first frames", 60000);
+		await page.look("exporting");
+		await tab.locator("#export .go").click();
+		await page.until(() => document.querySelector("#export footer .line").textContent === "Stopped", "the end of it", 20000);
+		const began = Date.now();
+		const download = tab.waitForEvent("download", { timeout: 150000 });
+		await tab.locator("#export .go").click();
+		const file = await download.catch(async () => {
+			throw Error(`no file. The dialog says "${await tab.textContent("#export footer .line")}"`);
+		});
+		equal(file.suggestedFilename(), "My film.mp4", "its name");
+		const took = ((Date.now() - began) / 1000).toFixed(1);
+		const said = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-of", "json", "-show_entries", "stream=codec_name,codec_type,width,height,nb_frames:format=duration", await file.path()]));
+		const picture = said.streams.find((one) => one.codec_type === "video");
+		equal(`${picture.width} x ${picture.height}, ${picture.nb_frames} frames`, "960 x 540, 144 frames", "the picture");
+		equal(said.streams.some((one) => one.codec_type === "audio"), true, "a sound in it");
+		if (Math.abs(said.format.duration - 6) > 0.1) throw Error(`${said.format.duration} s long`);
+		await page.look("exported");
+		await lookedThrough();
+		await page.key("Escape");
+		return `${said.streams.map((one) => one.codec_name).join(" and ")}, ${took} s for 6 s; the plan: ${planned}`;
+	});
+
+	await check("the sound alone is exported as loud as asked for, and the film as a GIF", async () => {
+		const choose = (label, value) => tab.locator(`#export select[aria-label="${label}"]`).selectOption(value);
+		// Chapters are the notes that begin so.
+		await page.seek(2000);
+		await page.key("m");
+		await tab.locator('input[aria-label="Note text"]').focus();
+		await tab.keyboard.type("Chapter: The blue one");
+		await page.wait(100);
+		await page.key("Escape");
+		await page.wait(200);
+		let texts = "";
+		const exported = async (how) => {
+			await page.press("Export", "#head");
+			await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 20000);
+			for (const [label, value] of how) await choose(label, value);
+			await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent) && !document.querySelector("#export .go").disabled, "the plan", 20000);
+			await page.wait(300);
+			await page.look(`export-${how[0][1]}`);
+			const download = tab.waitForEvent("download", { timeout: 90000 });
+			await tab.locator("#export .go").click();
+			const file = await download.catch(async () => {
+				throw Error(`no file. The dialog says "${await tab.textContent("#export footer .line")}"`);
+			});
+			await page.until(() => /^Done/.test(document.querySelector("#export footer .line")?.textContent), "the end of it", 5000);
+			await page.look(`exported-${how[0][1]}`);
+			await lookedThrough();
+			texts = await tab.evaluate(() => [...document.querySelectorAll("#export .texts pre")].map((one) => one.textContent).join("; "));
+			await page.key("Escape");
+			const said = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-of", "json", "-show_entries", "stream=codec_name,sample_rate,channels,width,nb_read_packets:format=duration", "-count_packets", await file.path()]));
+			return { name: file.suggestedFilename(), ...said.streams[0], long: Number(said.format.duration) };
+		};
+		const wav = await exported([["Format", "wav"], ["Loudness", "-14"]]);
+		equal(`${wav.name.split(".").at(-1)}, ${wav.codec_name}, ${wav.sample_rate}, ${wav.channels}`, "wav, pcm_s16le, 48000, 2", "the sound");
+		if (Math.abs(wav.long - 6) > 0.05) throw Error(`the sound is ${wav.long} s long`);
+		equal(texts, "0:00 The beginning\n0:02 The blue one", "the chapters");
+		const gif = await exported([["Format", "gif"]]);
+		equal(`${gif.name.split(".").at(-1)}, ${gif.codec_name}`, "gif, gif", "the GIF");
+		if (Math.abs(gif.long - 6) > 0.3) throw Error(`the GIF is ${gif.long} s long`);
+		// The server of these checks does not know small copies yet, and refuses to pause them.
+		page.errors = page.errors.filter((text) => !text.includes("400"));
+		// As it was, for the next one.
+		await page.press("Export", "#head");
+		await choose("Format", "mp4");
+		await page.key("Escape");
+		await page.seek(2000);
+		await page.key("m");
+		return `${gif.width} pixels wide, ${gif.nb_read_packets} pictures`;
+	});
+
+	await check("a cover takes its picture out of the video", async () => {
+		await page.seek(3000);
+		await page.press("Scenes", "#tabs");
+		await page.press("Make a cover", "#bin");
+		const hasPicture = () => JSON.parse(editor.projectText()).scenes.slice(1).flatMap(({ tracks }) => [tracks.main, ...tracks.overlay]).flatMap((row) => row.elements).some((one) => one.type === "image");
+		await page.until(hasPicture, "a cut with a picture", 15000).catch(async (error) => {
+			throw Error(`${error.message}. The page says "${await tab.evaluate(() => document.querySelector("#note")?.textContent)}"`);
+		});
+		sameColor(await seen("cover", 0.02, 0.02), [0, 255, 0], "the frame at 3 s", 40);
+	});
+
+	await check("the preview is drawn with fewer pixels, and a frame is saved as a file", async () => {
+		const wide = () => tab.evaluate(() => document.getElementById("preview").shadowRoot.querySelector("canvas").width);
+		const all = await wide();
+		await page.press("Preview", "#bar");
+		await page.look("quality");
+		await page.press("Quarter", "#menu");
+		await page.until((all) => document.getElementById("preview").shadowRoot.querySelector("canvas").width < all / 3, "a smaller canvas", 5000, all);
+		equal(await tab.evaluate(() => localStorage.getItem("editor.quality")), "quarter", "what the browser keeps");
+		await page.press("Preview", "#bar");
+		await page.press("Automatic", "#menu");
+		await page.until((all) => document.getElementById("preview").shadowRoot.querySelector("canvas").width === all, "the canvas as before", 5000, all);
+		await page.press("Preview", "#bar");
+		const download = tab.waitForEvent("download", { timeout: 30000 });
+		await page.press("Save frame", "#menu");
+		const file = await download;
+		const bytes = fs.readFileSync(await file.path());
+		equal(bytes.toString("latin1", 1, 4), "PNG", "what the file is");
+		return `${file.suggestedFilename()}, ${bytes.readUInt32BE(16)} by ${bytes.readUInt32BE(20)}`;
+	});
+
+	await check("the tiles of the effects show what they do", async () => {
+		const before = await tab.evaluate(() => editor.projectText());
+		await page.press("Effects", "#tabs");
+		const start = Date.now();
+		await page.until(() => [...document.querySelectorAll('#bin .tile[data-key^="look:"]')].length > 3, "the tiles");
+		await page.until(() => !document.querySelector('#bin .tile[data-key="look:noir"] svg.kind'), "the picture of Noir", 40000);
+		const first = Date.now() - start;
+		const grey = await tab.evaluate(() => {
+			const { data } = document.querySelector('#bin .tile[data-key="look:noir"] canvas').getContext("2d").getImageData(10, 10, 1, 1);
+			return Math.max(data[0], data[1], data[2]) - Math.min(data[0], data[1], data[2]);
+		});
+		if (grey > 12) throw Error(`Noir has colors in it: ${grey}`);
+		await page.wait(4000);
+		const [seen, all] = await tab.evaluate(() => {
+			const tiles = [...document.querySelectorAll("#bin .tile")];
+			return [tiles.filter((one) => !one.querySelector("svg.kind")).length, tiles.length];
+		});
+		await page.look("effects");
+		await page.press("Transitions", "#tabs").catch(() => {});
+		await tab.locator('#bin .tile[data-key^="cut:"]').last().scrollIntoViewIfNeeded();
+		await page.wait(5000);
+		await page.look("transitions");
+		equal(await tab.evaluate(() => editor.projectText()), before, "the project");
+		await page.press("Media", "#tabs");
+		return `Noir after ${first} ms, ${seen} of ${all} tiles 4 s later`;
+	});
+
+	await check("a text follows a thing in the video", async () => {
+		const other = JSON.parse(JSON.stringify(TALK));
+		await steps.make(`${id}-3`, JSON.stringify(other));
+		steps.fill(`${id}-3`, [{ id: "v1", name: "thing.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.THING) }]);
+		equal(await tab.evaluate((id) => editor.openShared(id), `${id}-3`), true, "opened");
+		await page.settle();
+		await page.readZoom();
+		await page.seek(5000);
+		const words = await page.clip("Words");
+		await page.click(words.x + 20, words.y + words.height / 2);
+		await page.press("Transform", "#title");
+		await page.press("Follow a point", "#settings");
+		await page.press("Pick the point", "#settings");
+		const box = await tab.locator("#preview").boundingBox();
+		// The thing is 40 pixels wide, and goes 20 pixels a second.
+		await page.click(box.x + (box.width * 160) / 320, box.y + (box.height * 140) / 180);
+		const text = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay[0].elements[0]);
+		await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay[0].elements[0].attachedTo, "the text to follow it", 60000).catch(async (error) => {
+			throw Error(`${error.message}. The page says "${await tab.evaluate(() => document.querySelector("#note")?.textContent)}"`);
+		});
+		await page.look("followed");
+		const { keys } = (await text()).animations["transform.positionX"];
+		const { width } = await page.report();
+		const went = ((keys.at(-1).value - keys[0].value) / width) * 320;
+		const long = (keys.at(-1).time - keys[0].time) / S;
+		const says = `${went.toFixed(1)} pixels of the video in ${long.toFixed(2)} s, with ${keys.length} keyframes`;
+		if (long < 1.8 || Math.abs(went / long - 20) > 0.8) throw Error(`it went ${says}`);
+		return says;
+	});
+
+	await check("another project takes the place of this one", async () => {
+		const other = JSON.parse(JSON.stringify(TALK));
+		other.scenes[0].tracks.overlay = [];
+		other.scenes[0].tracks.main.elements[0].trimStart = 4 * S;
+		other.scenes[0].tracks.main.elements[0].duration = 2 * S;
+		await steps.make(`${id}-2`, JSON.stringify(other));
+		steps.fill(`${id}-2`, [{ id: "v1", name: "colors.mp4", kind: "video", duration: 6, width: 320, height: 180, audio: 0, bytes: fs.readFileSync(process.env.FILM) }]);
+		equal(await tab.evaluate((id) => editor.openShared(id), `${id}-2`), true, "opened");
+		await page.settle();
+		await page.click(FILM, RULER);
+		await page.key("Home");
+		sameColor(await seen("other"), [0, 0, 255], "at the start of the other", 24);
+	});
+
+	await check("a 3D model goes on the timeline, is seen, and has settings of its own", async () => {
+		await page.press("Media", "#tabs");
+		const chooser = tab.waitForEvent("filechooser");
+		await page.press("Import", "#bin");
+		await (await chooser).setFiles({ name: "crane.glb", mimeType: "model/gltf-binary", buffer: crane() });
+		const tile = tab.locator('#bin .tile[aria-label^="crane.glb"]');
+		await tile.waitFor({ timeout: 15000 });
+		await tile.dblclick();
+		await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.length === 2, "the clip", 20000).catch(async (error) => {
+			throw Error(`${error.message}. The page says "${await tab.textContent("#note")}"`);
+		});
+		await page.seek(4000);
+		const colors = new Set();
+		await seen("model");
+		const at = await page.still("model");
+		for (let x = 0; x < WIDE; x += 8) for (let y = 0; y < HIGH; y += 8) colors.add((await at(x, y)).map((part) => part >> 5).join());
+		if (colors.size < 4) throw Error(`${colors.size} colors in the picture: ${[...colors].join(" ")}; ${JSON.stringify((await film()).notes)}`);
+		await page.press("3D", "#title");
+		await page.look("model-settings");
+		const names = await tab.locator('#settings [data-key="pick:modelAnimationName"] option').allTextContents();
+		if (!names.includes("swing")) throw Error(`its animations: ${names.join()}`);
+		await page.key("Control+z");
+		return `${colors.size} colors, animations ${names.join()}`;
+	});
+
+	await check("a folder is opened, a file of it goes on the timeline, gets a name and goes", async () => {
+		steps.footage("Footage", { "talk.wav": tone(), "Day 1/walk.mp4": fs.readFileSync(process.env.FILM) });
+		await page.press("Media", "#tabs");
+		const tile = (name) => tab.locator("#bin .tile", { has: tab.locator(".label", { hasText: name }) }).first();
+		const names = () => tab.evaluate(() => [...document.querySelectorAll("#bin .tile .label, #bin .more .label")].map((one) => one.textContent).join());
+		const before = await names();
+		await page.press("Open folder", "#bin");
+		await tile("talk.wav").waitFor();
+		await page.look("folders");
+		await tile("Day 1").click();
+		await tile("walk.mp4").waitFor();
+		const count = () => tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.length);
+		equal(await count(), 1, "clips on the main track");
+		await tile("walk.mp4").dblclick();
+		await page.until(() => JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.length === 2, "the clip", 20000);
+		// The file of the project stands over the folder.
+		await tile("walk.mp4").click({ button: "right" });
+		await page.look("tile-menu");
+		await tab.locator("#tile-menu button", { hasText: "Remove" }).click();
+		await page.until(() => /still uses/.test(document.querySelector("#note")?.textContent), "why it stays", 5000);
+		// The browser writes down that the server refused.
+		page.errors = page.errors.filter((text) => !text.includes("422"));
+		await tile("walk.mp4").click({ button: "right" });
+		await tab.locator("#tile-menu button", { hasText: "Rename" }).click();
+		await tab.keyboard.type("evening");
+		await tab.keyboard.press("Enter");
+		await tile("evening.mp4").waitFor();
+		await page.key("Control+z");
+		equal(await count(), 1, "clips after undo");
+		await tile("evening.mp4").click({ button: "right" });
+		await tab.locator("#tile-menu button", { hasText: "Remove" }).click();
+		await tile("evening.mp4").waitFor({ state: "detached" });
+		await tab.locator("#bin .more", { hasText: "Footage" }).click({ button: "right" });
+		await tab.locator("#tile-menu button", { hasText: "Close folder" }).click();
+		await tab.locator("#bin .more", { hasText: "Footage" }).waitFor({ state: "detached" });
+		equal(await names(), before, "the bin as before");
+	});
+
+	await check("the export says what is worth a look, and goes there", async () => {
+		await page.press("Export", "#head");
+		const rows = () => tab.evaluate(() => [...document.querySelectorAll("#export .looks button")].map((one) => one.textContent).join("; "));
+		await page.until(() => document.querySelector("#export .looks button"), "what is worth a look", 10000);
+		const said = await rows();
+		if (!said.includes("0:02.0Nothing shows at the end")) throw Error(said);
+		await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 10000);
+		await page.look("look-first");
+		await tab.locator("#export .looks button", { hasText: "at the end" }).click();
+		await page.wait(200);
+		equal((await page.report()).playhead, 2 * S, "the playhead");
+		equal(await tab.locator("#export").isVisible(), false, "the window");
+		return said;
+	});
+
+	await page.noErrors();
+	await page.close();
+}

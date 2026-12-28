@@ -115,6 +115,26 @@ function glb({ nodes, materials, animations = [], images = [], extensionsUsed, t
 	return Buffer.concat([word(0x46546c67, 2, 28 + said.length + size, said.length, 0x4e4f534a), said, word(size, 0x004e4942), ...parts]);
 }
 
+/**
+ * A place of one's own: boxes that are named parts, `[name, size, middle]`, and empties, `[name, place]`. Without any it
+ * is a hall 10 wide and 8 deep, open to the front and to the sky, with a door in its back wall, a table and a low stage.
+ */
+export const hall = (parts = HALL, empties = [["Window", [-4.5, 1.5, 1]], ["Corner", [4, 0, 3]]]) =>
+	glb({
+		nodes: [{ name: "Hall", children: [...parts, ...empties].map((_, i) => i + 1) }, ...parts.map(([name, size, middle]) => ({ name, translation: middle, shapes: [[box(size), 0]] })), ...empties.map(([name, translation]) => ({ name, translation }))],
+		materials: [{ pbrMetallicRoughness: { baseColorFactor: [0.7, 0.7, 0.7, 1], metallicFactor: 0 } }],
+		top: [0],
+	});
+const HALL = [
+	["Floor", [10, 0.2, 8], [0, -0.1, 0]],
+	["WallBack", [10, 3, 0.2], [0, 1.5, -4.1]],
+	["WallLeft", [0.2, 3, 8], [-5.1, 1.5, 0]],
+	["WallRight", [0.2, 3, 8], [5.1, 1.5, 0]],
+	["Door", [1, 2, 0.1], [2, 1, -3.95]],
+	["Table", [1.6, 0.8, 0.8], [-3, 0.4, -1]],
+	["Stage", [3, 0.4, 2], [0, 0.2, -2.5]],
+];
+
 /** What is seen of each side of the dice: right, left, top, bottom, front, back. */
 export const SIDES = { right: [0, 255, 0], left: [255, 255, 0], top: [0, 0, 255], bottom: [255, 0, 255], front: [255, 0, 0], back: [0, 255, 255] };
 

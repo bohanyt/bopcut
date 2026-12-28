@@ -94,6 +94,9 @@ test("a building that cannot be read says why: other data, cut short, blocks tha
 	fails(madeSchem({ ...small, size: [0, 2, 2] }), /This building is damaged: it has no size\./);
 	fails(changed(madeSchem(small, { version: 2 }), "\u0000\u0005Width\u0000\u0002", "\u0000\u0005Width\u0000\u0009"), /This building is damaged: its blocks do not fill it\./);
 	fails(changed(madeStructure(small), "\u0000\u0005state\u0000\u0000\u0000\u0000", "\u0000\u0005state\u0000\u0000\u0000\u0009"), /its blocks do not fill it/);
+	// A number that the list of a .litematic does not have is no air.
+	const cells = "BlockStates\u0000\u0000\u0000\u0001\u0000\u0000\u0000\u0000\u0000\u0000U";
+	fails(changed(madeLitematic({ all: small }), `${cells}U`, `${cells}W`), /its blocks do not fill it/);
 	fails(madeSchem(small, { version: 0 }), /This building is from before Minecraft 1\.13/);
 	// Version 3 without its list of blocks is damaged, not old.
 	fails(changed(madeSchem(small), "Palette", "Pilette"), /its blocks do not fill it/);

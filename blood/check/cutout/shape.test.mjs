@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { onColours } from "../../web/cutout/edge.js";
-import { areaOf, boxesIn, clean, isCutOff, laidOver, moved, onlyIn, partsOf, steady, viewOf, wholeView } from "../../web/cutout/shape.js";
+import { areaOf, between, boxesIn, clean, isCutOff, laidOver, moved, onlyIn, partsOf, steady, viewOf, wholeView } from "../../web/cutout/shape.js";
 
 const make = (width, height, value) => {
 	const data = new Uint8Array(width * height);
@@ -191,4 +191,20 @@ test("the edge of a blurred picture stays soft", () => {
 		return [...Array(60)].map((_, i) => at(fine, 360 + i, 240)).filter((v) => v > 5 && v < 250);
 	});
 	assert.ok(soft[0].length <= 3 && soft[1].length >= 2 && soft[2].length > soft[1].length && soft[3].length > soft[2].length, soft.join(" | "));
+});
+
+test("between two looks an edge is where it would be, and a soft edge that stays is soft", () => {
+	const soft = (left) => make(128, 128, (x, y) => (y < 20 || y > 100 ? 0 : Math.max(0, Math.min(255, 255 * Math.min((x - left) / 4, (left + 60 - x) / 4)))));
+	const width = (mask, row = 60) => mask.data.subarray(row * 128, (row + 1) * 128).reduce((sum, v) => sum + v, 0) / 255;
+	const middle = (mask, row = 60) => mask.data.subarray(row * 128, (row + 1) * 128).reduce((sum, v, x) => sum + v * x, 0) / 255 / width(mask, row);
+	const rim = (mask, row = 60) => mask.data.subarray(row * 128, (row + 1) * 128).filter((v) => v > 20 && v < 235).length;
+	for (const by of [0, 1, 3, 9, 24]) {
+		const mask = between(soft(20), soft(20 + by), 0.5);
+		assert.ok(Math.abs(middle(mask) - middle(soft(20)) - by / 2) < 0.1, `${by} further: ${middle(mask)}`);
+		assert.ok(Math.abs(width(mask) - width(soft(20))) < 1, `${by} further: ${width(mask)} wide`);
+		assert.ok(rim(mask) <= rim(soft(20)) + 4, `${by} further: a rim of ${rim(mask)}`);
+	}
+	assert.deepEqual(between(soft(20), soft(20), 0.5).data, soft(20).data);
+	// One that is not there at all in the other look.
+	assert.ok(between(soft(20), make(128, 128, () => 0), 0.5).data.every((v) => v <= 128));
 });

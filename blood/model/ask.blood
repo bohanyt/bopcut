@@ -73,7 +73,7 @@ priv fn need_free(p: project.Project, at: Spot) fails { animation.Stop } {
 priv fn clips_line(p: project.Project) -> str {
     let names: Vec<str> = []
     for s in p.scenes {
-        for at in s.clips_where({ c => is_model(c) || (s.is_3d() && !(c.content is .Sound(_))) }) { if s.clip_at(at) is .Some(c) { if names.len() < 12 && !names.contains(called(c)) { names.push(called(c)) } } }
+        for at in s.clips_where({ c => has_body(c) || (s.is_3d() && !(c.content is .Sound(_))) }) { if s.clip_at(at) is .Some(c) { if names.len() < 12 && !names.contains(called(c)) { names.push(called(c)) } } }
     }
     if names.is_empty() { "There is no 3D clip yet: model.add puts one in." } else { "Send one of: ${std.text.join(names, ", ")}." }
 }
@@ -122,7 +122,7 @@ priv fn span_from(ask: std.json.DocNode, c: project.Clip, usual: f64, zero: temp
 /// Refuses a name on the line that means nothing in this message.
 priv fn check_names(ask: std.json.DocNode, known: str) fails { animation.Stop } {
     let all: Vec<str> = std.text.split(known, " ")
-    for x in ["kind", "length", "width", "height", "now", "library", "file", "curve", "points"] { all.push(x.clone()) }
+    for x in ["kind", "length", "width", "height", "now", "library", "file", "curve", "points", "rooms", "spots", "boxes", "clear", "ways"] { all.push(x.clone()) }
     // The list of files the server fills in, not a file the message names.
     if ask.get("media") is .Some(files) { if files.is_array() { all.push("media") } }
     let odd = animation.others_in(ask, all)

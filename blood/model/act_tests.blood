@@ -148,6 +148,11 @@ test "a thing in a hand is a clip of the scene until the next acting" {
     // Asked again, the engine gets the name and not the clip that goes.
     let again = send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"take-out","at":"Receipt","when":1}],"things":[{"name":"Receipt","model":"m7"}]}"#)
     assert again.contains(r#""at":"Receipt""#)
+    // Its file goes by its name too, as in every message.
+    let start = r#"{"scene":"stage","actions":[{"who":"ann","do":"nod","when":1}],"media":[{"id":"m9","name":"Card.glb"}],"things":"#
+    assert send(mut c, "act", "${start}[{\"name\":\"Card\",\"media\":\"card.glb\",\"size\":0.2}]}").contains(r#""things":[{"name":"Card","size":0.2,"model":"m9"}]"#)
+    assert send(mut c, "act", "${start}[{\"name\":\"Card\",\"media\":\"key\"}]}") == "things[0]: there is no file \"key\" in the project. media.list shows them."
+    assert send(mut c, "act", "${start}[{\"name\":\"Card\"}]}").starts_with("things[0] has no \"media\". \"things\" are files")
     let _ = send(mut c, "act", r#"{"scene":"stage","actions":[{"who":"ann","do":"nod","when":1}],"acted":{"ann":{"part.Head.rotationX":[[1,0],[1.2,16]]}}}"#)
     assert clip(c, "Receipt").id == "" && clip(c, "Cup").id == ""
 }

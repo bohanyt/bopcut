@@ -37,8 +37,10 @@ test("one picture, two pictures and none at all", async () => {
 });
 
 test("times that are not even, as in a film whose frame rate changes, share by the time and not by the count", async () => {
-	const out = await run([[0, block(20)], [0.1, null], [1, block(40)]]);
-	assert.equal(out[1][1], Math.round(255 * 0.9));
+	const out = await run([[0, block(20)], [0.25, null], [1, block(28)]]);
+	const row = out[1][2].data.subarray(30 * 64, 31 * 64);
+	// It went 8 pixels in all, so 2 of them by then, and its edge is as sharp as before.
+	assert.deepEqual([row[21], row[22], row[41], row[42]], [0, 255, 255, 0]);
 });
 
 test("two looks of two views are compared at one place of the picture", async () => {

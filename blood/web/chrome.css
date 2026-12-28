@@ -3,13 +3,13 @@
    theme of the interface as variables, see `Theme.vars` in editor/theme.blood: an editor style changes
    them, and nothing here. */
 
-.room, #bar, #path, #details, #menu, #dialog, #keys, #projects {
+.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions, #small {
 	color: var(--ink);
 	font: 500 var(--text) system-ui, sans-serif;
 	user-select: none;
 }
-:where(.room, #bar, #path, #details, #menu, #dialog, #keys, #projects) button { font: inherit; color: inherit; border: 0; margin: 0; }
-:where(.room, #bar, #path, #details, #menu, #dialog, #keys, #projects) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions, #small) button { font: inherit; color: inherit; border: 0; margin: 0; }
+:where(.room, #bar, #path, #details, #menu, #tile-menu, #dialog, #keys, #projects, #export, #versions, #small) :focus-visible { outline: 1.5px solid #dee2e7; outline-offset: 1px; }
 
 /* The rows, each in the room the interface keeps free for it. */
 :is(.room, #bar, #path)[hidden] { display: none; }
@@ -24,7 +24,7 @@
 }
 :where(.room, #bar, #path, #details) .text { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 :where(.room, #bar, #path, #details) :is(.quiet, .plain) { font: 400 var(--quiet-text) system-ui, sans-serif; }
-:where(.room, #bar, #path, #details, #keys, #projects) .quiet { color: var(--quiet); }
+:where(.room, #bar, #path, #details, #keys, #projects, #export, #versions) .quiet { color: var(--quiet); }
 :where(.room, #bar, #path, #details) .time { font: 400 var(--text) ui-monospace, SFMono-Regular, Menlo, monospace; }
 :is(#details, #dialog) input {
 	box-sizing: border-box;
@@ -122,6 +122,7 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 	font: 500 var(--quiet-text) system-ui, sans-serif;
 	box-shadow: inset 0 -2px 0 transparent;
 }
+@media (max-width: 1250px) { :is(#tabs, #title) button[role="tab"] { padding: 0 6px; } }
 :is(#tabs, #title) button[role="tab"]:hover { background: none; color: var(--ink); }
 :is(#tabs, #title) button[role="tab"][aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
 :is(#tabs, #title) button[role="tab"]:focus-visible { outline-offset: -3px; }
@@ -131,6 +132,52 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #player { padding: 0 var(--edge); background: var(--preview); }
 #player .time { flex: 1 1 0; color: var(--quiet); font-size: var(--quiet-text); }
 #player button.signed { width: 30px; height: 26px; }
+/* A part of a recording that plays by itself (watch.js). */
+#watched { position: fixed; z-index: 2; background: #000; object-fit: contain; }
+#watched[hidden] { display: none; }
+
+/* What a panel draws over the preview (over.js). */
+#over { position: fixed; z-index: 1; overflow: visible; pointer-events: none; touch-action: none; }
+#over .outline { fill: none; stroke: none; }
+#over.picks .outline { fill: transparent; stroke: #fff; stroke-width: 1; stroke-dasharray: 5 4; pointer-events: all; cursor: crosshair; }
+#over .box { fill: rgb(255 255 255 / 0.08); stroke: #fff; stroke-width: 1.5; paint-order: stroke; pointer-events: all; cursor: move; outline: none; filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.8)); }
+#over .box:focus-visible { stroke: var(--accent); }
+#over .shape { fill: none; stroke: #fff; stroke-width: 1.5; }
+#over .box:has(+ .shape:not([style*="none"])) { stroke-width: 1; stroke-dasharray: 4 3; }
+#over .handle { fill: #fff; stroke: rgb(0 0 0 / 0.55); stroke-width: 1; pointer-events: all; cursor: crosshair; }
+/* The box around what is selected, and what it is held by (handles.js). */
+#handles { position: fixed; z-index: 1; overflow: hidden; pointer-events: none; touch-action: none; user-select: none; }
+#handles .ground { fill: transparent; }
+#handles :is(.ground, .box, .handle) { pointer-events: all; }
+#handles .box { fill: transparent; stroke: #fff; stroke-width: 1.5; cursor: move; filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.8)); }
+#handles .stem { stroke: #fff; stroke-width: 1.5; }
+#handles .handle { fill: #fff; stroke: rgb(0 0 0 / 0.45); stroke-width: 1; }
+#handles .turner { cursor: grab; }
+#handles .turner:active { cursor: grabbing; }
+#handles .turner path { fill: none; stroke: #23262b; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+#handles g line { stroke: var(--accent); stroke-width: 1; }
+/* How loud the film is: two bars, green to -12 dB, yellow to -3 and red above, and a number. */
+.levels { flex: none; display: flex; justify-content: flex-end; }
+#player .levels { flex: 1 1 0; }
+/* Out of the row, so that play stands in the middle. */
+#player [data-key="view"] { position: absolute; right: var(--edge); }
+#player .levels .meter { margin-right: 36px; }
+.levels:is(#bar *, #player *) .meter { flex-direction: row; align-items: center; gap: 8px; height: 24px; padding: 0 2px; background: none; color: var(--quiet); font: 400 var(--quiet-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.levels .meter-bars { flex-direction: column; gap: 2px; width: 76px; height: auto; }
+.levels .meter-side {
+	width: 100%;
+	height: 3px;
+	border-radius: 1px;
+	background:
+		linear-gradient(to right, transparent calc(var(--level, 0) * 100%), var(--field) 0),
+		linear-gradient(to right, #4caf7a 75%, #d8b13f 0 94%, #ee5b50 0);
+}
+.levels:is(#bar *, #player *) .meter.over { color: #ff7a70; }
+.levels .meter-row { min-width: 34px; justify-content: flex-end; }
+.levels .meter-row small { display: none; }
+.levels .meter-row b { font-weight: 400; }
+/* While it plays the last three seconds, after that all that was heard. The tip has the rest. */
+.levels:not(.plays) .meter-row:nth-child(2), .levels.plays .meter-row:nth-child(3), .levels .meter-row:nth-child(4) { display: none; }
 
 /* The way back out of a scene: names that lead back, and the name of the open one. */
 #path { gap: var(--gap); padding: 0 var(--edge); background: var(--ruler); }
@@ -186,9 +233,27 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 }
 #note[hidden] { display: none; }
 
+/* Small copies of large videos (small.js). */
+#small { position: fixed; z-index: 1; right: 12px; bottom: 30px; display: grid; grid-template-columns: 1fr auto; gap: var(--edge); box-sizing: border-box; width: 320px; max-width: calc(100vw - 24px); padding: var(--edge); background: var(--menu); border: 1px solid var(--menu-line); border-radius: var(--menu-radius); box-shadow: 0 4px 14px rgb(0 0 0 / 0.45); }
+#small[hidden] { display: none; }
+#small p { margin: 0; text-wrap: balance; font: 400 var(--quiet-text) / 1.45 system-ui, sans-serif; }
+#small button.signed { align-self: start; width: 24px; height: 24px; margin: -3px -3px 0 0; background: none; }
+#small .buttons { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--gap); }
+#small .buttons button { height: var(--control); padding: 0 var(--edge); border-radius: var(--radius); background: color-mix(in srgb, var(--ink) 9%, transparent); }
+#small .buttons button:hover { background: color-mix(in srgb, var(--ink) 16%, transparent); }
+#small .buttons .go { background: var(--accent); font-weight: 600; }
+#small .buttons .go:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+
+/* Where captions from speech are made (captions.js), and what brings it back when it was made small. */
+#speech { position: fixed; z-index: 2; overflow: hidden; background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
+#speech-small { position: fixed; z-index: 1; right: 12px; bottom: 30px; padding: 7px 14px; overflow: hidden; border: 1px solid var(--menu-line); border-radius: var(--radius); background: var(--menu); color: var(--ink); font: 500 var(--quiet-text) system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+#speech-small:hover { background: var(--button-hover); }
+#speech-small i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); }
+:is(#speech, #speech-small)[hidden] { display: none; }
+
 /* A menu, and what catches a press beside it. */
 #menu-shade { position: fixed; inset: 0; z-index: 2; }
-#menu {
+:is(#menu, #tile-menu) {
 	position: fixed;
 	z-index: 3;
 	box-sizing: border-box;
@@ -203,7 +268,7 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 	font-weight: 400;
 	outline: none;
 }
-#menu button {
+:is(#menu, #tile-menu) button {
 	display: flex;
 	align-items: center;
 	gap: var(--gap);
@@ -215,8 +280,10 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 	background: none;
 	text-align: start;
 }
-#menu button:is(:hover, :focus-visible):not([aria-disabled="true"]) { background: var(--menu-hover); outline: none; }
+:is(#menu, #tile-menu) button:is(:hover, :focus-visible):not([aria-disabled="true"]) { background: var(--menu-hover); outline: none; }
 #menu button[aria-disabled="true"] { opacity: var(--off); }
+#tile-menu { inset: auto; width: auto; min-width: 140px; margin: 0; color: var(--ink); }
+#tile-name { position: fixed; z-index: 3; box-sizing: border-box; height: 24px; padding: 0 5px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--field); color: var(--ink); font: 400 var(--quiet-text) system-ui, sans-serif; outline: none; }
 #menu .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 #menu .side { flex: none; display: flex; color: var(--quiet); font-size: var(--quiet-text); }
 #menu [aria-current="true"] .side { color: var(--ink); }
@@ -239,7 +306,7 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #dialog .buttons { display: flex; justify-content: flex-end; gap: var(--gap); }
 
 /* What lies over the editor (overlays.js): the list of shortcuts and the page of projects. */
-#keys, #projects {
+#keys, #projects, #export, #versions {
 	box-sizing: border-box;
 	width: 520px;
 	max-width: calc(100vw - 2 * var(--edge));
@@ -251,14 +318,14 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 	border-radius: var(--menu-radius);
 	box-shadow: 0 12px 36px rgb(0 0 0 / 0.5);
 }
-:is(#keys, #projects)[open] { display: flex; flex-direction: column; }
-:is(#keys, #projects)::backdrop { background: rgb(0 0 0 / var(--dim)); }
-:is(#keys, #projects) header { display: flex; align-items: center; flex: none; padding: var(--gap) var(--gap) var(--gap) var(--dialog-pad); border-bottom: 1px solid var(--line); }
-:is(#keys, #projects) h2 { flex: 1; margin: 0; font: 600 var(--text) system-ui, sans-serif; }
-:is(#keys, #projects) :is(p, h3) { margin: 0; font: 400 var(--quiet-text) system-ui, sans-serif; }
-:is(#keys, #projects) button:not(.signed, .key) { height: var(--control); padding: 0 var(--edge); border-radius: var(--radius); background: var(--button); }
-:is(#keys, #projects) button:not(.signed, .key):hover { background: var(--button-hover); }
-:is(#keys, #projects) button[aria-disabled="true"] { opacity: var(--off); }
+:is(#keys, #projects, #export, #versions)[open] { display: flex; flex-direction: column; }
+:is(#keys, #projects, #export, #versions)::backdrop { background: rgb(0 0 0 / var(--dim)); }
+:is(#keys, #projects, #export, #versions) header { display: flex; align-items: center; flex: none; padding: var(--gap) var(--gap) var(--gap) var(--dialog-pad); border-bottom: 1px solid var(--line); }
+:is(#keys, #projects, #export, #versions) h2 { flex: 1; margin: 0; font: 600 var(--text) system-ui, sans-serif; }
+:is(#keys, #projects, #export, #versions) :is(p, h3) { margin: 0; font: 400 var(--quiet-text) system-ui, sans-serif; }
+:is(#keys, #projects, #export, #versions) button:not(.signed, .key) { height: var(--control); padding: 0 var(--edge); border-radius: var(--radius); background: var(--button); }
+:is(#keys, #projects, #export, #versions) button:not(.signed, .key):hover { background: var(--button-hover); }
+:is(#keys, #projects, #export, #versions) button[aria-disabled="true"] { opacity: var(--off); }
 
 #keys .list { flex: 1; min-height: 0; padding: var(--gap); overflow-y: auto; scrollbar-color: var(--menu-line) transparent; }
 #keys .row { display: grid; grid-template-columns: 1fr auto 26px 26px; align-items: center; gap: 2px; height: 32px; padding: 0 var(--gap) 0 calc(var(--dialog-pad) - var(--gap)); border-radius: var(--radius); }
@@ -292,10 +359,25 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 #projects h3 { padding: var(--gap) var(--dialog-pad) 2px; }
 #projects ul { margin: 0; padding: 0 var(--gap); overflow-y: auto; list-style: none; }
 #projects a { display: block; padding: 7px calc(var(--dialog-pad) - var(--gap)); overflow: hidden; text-overflow: ellipsis; white-space: pre; border-radius: var(--radius); color: inherit; font-weight: 400; text-decoration: none; }
-#projects a:hover { background: var(--menu-hover); }
+#projects li { position: relative; display: flex; align-items: center; gap: 2px; min-height: 30px; border-radius: var(--radius); }
+#projects li:is(:hover, :focus-within) { background: var(--menu-hover); }
+#projects li .label { flex: 1; min-width: 0; }
+#projects li span.label { padding: 7px calc(var(--dialog-pad) - var(--gap)); overflow: hidden; text-overflow: ellipsis; white-space: pre; font-weight: 400; }
+#projects a[aria-current] { font-weight: 600; }
+#projects li .side { flex: none; padding: 0 var(--gap); color: var(--quiet); font-size: var(--quiet-text); font-weight: 400; }
+#projects li button:not(.signed, .key) { flex: none; margin-inline-start: var(--gap); }
+#projects li button.bad:not(.signed, .key) { background: #b3362f; color: #fff; }
+#projects li button.bad:not(.signed, .key):hover { background: #c8443c; }
+#projects li .tools { display: flex; flex: none; }
+/* Under a mouse the buttons take the place of the date. */
+@media (hover: hover) {
+	#projects li .tools { position: absolute; inset-inline-end: 2px; }
+	#projects li:not(:hover, :focus-within) .tools { opacity: 0; }
+	#projects li:is(:hover, :focus-within) .side { visibility: hidden; }
+}
 #projects p { padding: 2px var(--dialog-pad); }
 #projects p:last-child { padding-bottom: var(--dialog-pad); }
-:is(#keys, #projects) [hidden] { display: none; }
+:is(#keys, #projects, #export, #versions) [hidden] { display: none; }
 
 /* The name of a control that shows none itself (tips.js). */
 #tip {
@@ -338,3 +420,37 @@ svg.sign .dash { stroke-dasharray: 1.6 1.9; opacity: 0.7; }
 
 /* The words of a text are its name. The field comes back when Rename asks for it. */
 #settings:has(.panel .lines) #details input:not(:focus) { position: absolute; opacity: 0; pointer-events: none; }
+
+/* The earlier versions (versions.js). */
+#versions { width: 420px; }
+#versions ul { flex: 1; min-height: 60px; max-height: 50dvh; margin: 0; padding: var(--gap); overflow-y: auto; list-style: none; }
+#versions li button:not(.signed, .key) { display: flex; align-items: center; gap: var(--edge); width: 100%; background: none; text-align: start; }
+#versions li button:not(.signed, .key):hover { background: var(--menu-hover); }
+#versions li .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+#versions li .side { flex: none; color: var(--quiet); font-size: var(--quiet-text); }
+#versions li.text { padding: var(--gap); color: var(--quiet); font-size: var(--quiet-text); }
+#versions footer { display: flex; align-items: center; flex: none; gap: var(--edge); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }
+#versions footer .line { flex: 1; min-width: 0; color: var(--quiet); }
+
+/* The export (export.js). Its choices are parts of a panel. */
+#export { width: 420px; }
+#export .inside { flex: 1; min-height: 0; overflow: auto; }
+#export .panel { position: static; overflow: visible; padding: var(--dialog-pad); }
+#export .looks:not(:empty) { padding: 0 var(--dialog-pad) var(--dialog-pad); }
+#export .looks h3 { margin: 0 0 var(--gap); font-size: inherit; }
+#export .looks button:not(.signed, .key) { display: flex; gap: var(--edge); width: calc(100% + 2 * var(--gap)); margin-inline: calc(-1 * var(--gap)); padding: 0 var(--gap); justify-content: flex-start; background: none; text-align: start; }
+#export .looks button:not(.signed, .key):hover { background: var(--button); }
+#export .looks time { flex: none; width: 5.5em; color: var(--quiet); font-family: ui-monospace, monospace; }
+#export .texts:not(:empty) { display: grid; gap: var(--dialog-pad); padding: 0 var(--dialog-pad) var(--dialog-pad); }
+#export .texts section > div { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--gap); }
+#export .texts h3 { font-size: inherit; }
+#export .texts pre { max-height: 120px; margin: 0; padding: var(--gap) var(--edge); overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font: 400 var(--quiet-text) system-ui, sans-serif; background: var(--button); border-radius: var(--radius); }
+#export .panel[inert] { opacity: var(--off); }
+#export footer { display: flex; align-items: center; flex: none; gap: var(--edge); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }
+#export footer .line { flex: 1; min-width: 0; color: var(--quiet); overflow-wrap: anywhere; }
+#export progress { flex: 2; height: 4px; accent-color: var(--accent); }
+#export button.go:not(.signed, .key), #head [data-key="export"] { flex: none; padding: 0 var(--dialog-pad); border-radius: var(--radius); background: var(--accent); font-weight: 600; }
+#export button.go:not(.signed, .key):hover, #head [data-key="export"]:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
+#export button.go.stops:not(.signed, .key) { background: var(--button); }
+#export button.go:disabled { opacity: var(--off); }
+#head [data-key="export"] { margin-inline-start: var(--gap); }

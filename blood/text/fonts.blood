@@ -1,0 +1,43 @@
+/// The fonts of texts: which are here, and what to say of one that is not. The files are those of `web/fonts`.
+namespace text
+
+/// The families that come with the editor. `check/fonts/list.mjs` compares them with the files.
+priv const SHIPPED: [str; 10] = ["Anton", "Archivo Narrow", "Barlow Condensed", "Bebas Neue", "Chivo Mono", "Hanken Grotesk", "Luckiest Guy", "Montserrat", "Newsreader", "Poppins"]
+/// The font of a text that names none, and the one a text is drawn in when its own is not here.
+priv const PLAIN: str = "Arial"
+
+/// The fonts that are here. `more` are those besides the ones of the editor, from `"fonts"` of the message: of the
+/// files a person brought, and in the page also of the computer. `is_told`: whether the message says it at all.
+priv struct Shelf { more: Vec<str>, is_told: bool }
+
+priv fn shelf_in(ask: std.json.DocNode) -> Shelf fails { Stop } {
+    let read = feature.texts(ask, "fonts") catch { wrong => fail stop(wrong.why) }
+    let is_told = read.is_some()
+    Shelf { more: read ?? [], is_told }
+}
+
+/// All of them by name: a person's own first, then those of the editor.
+priv fn shelf_names(s: Shelf) -> Vec<str> {
+    let out: Vec<str> = []
+    for name in s.more { if !out.any({ n => n.lower() == name.lower() }) { out.push(name.clone()) } }
+    for name in SHIPPED { if !out.any({ n => n.lower() == name.lower() }) { out.push(name.clone()) } }
+    if !out.any({ n => n.lower() == PLAIN.lower() }) { out.push(PLAIN.clone()) }
+    out
+}
+
+priv fn is_on_shelf(s: Shelf, family: str) -> bool { shelf_names(s).any({ n => n.lower() == family.lower() }) }
+
+/// A family as it is written: "bebas neue" is "Bebas Neue".
+priv fn as_written(s: Shelf, family: str) -> str {
+    let given = family.trim()
+    for name in shelf_names(s) { if name.lower() == given.lower() { return name.clone() } }
+    given.clone()
+}
+
+/// Says in an answer when the font of this look is not here, and what its texts are drawn in.
+priv fn tell_font(ask: std.json.DocNode, mut v: feature.Values, look: project.Params) fails { Stop } {
+    let family = look.text("fontFamily") ?? return
+    let shelf = shelf_in(ask)?
+    if is_on_shelf(shelf, family) { return }
+    v.text("font", "${feature.quoted(family)} does not come with the editor. Unless the project or the computer has it, it is drawn in ${PLAIN}. Always here: ${std.text.join([n.clone() for n in SHIPPED], ", ")}.")
+}

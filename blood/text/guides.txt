@@ -4,6 +4,7 @@ Captions from the words said. "words" is [{"text","start","end"}] or [["text",st
 {"do":"text.caption","clip":"take","words":[{"text":"Nobody","start":0.5,"end":0.9},{"text":"saw","start":0.9,"end":1.1},{"text":"that.","start":1.1,"end":1.6}]}
 With "timeline":true and no clip, the times are seconds of the timeline:
 {"do":"text.caption","timeline":true,"words":[["Wait",3,3.4],["here.",3.4,4]]}
+A compound clip in which several recordings speak takes "words" by file: {"rec":[["so",0.5,0.8]],"guest":[["yes",2,2.4]]}.
 "count": most words in a caption (3). A phrase stays a caption of its own. "replace":true makes them anew.
 The look goes in the same message: "style" (see text.styles), "size", "color", "y".
 == text.hear
@@ -51,9 +52,9 @@ A text in the middle. It takes the same as text.title.
 The look of all captions, or of one text with "clip". "spoken" is the colour of the word that is said now. For single words that matter: text.mark.
 {"do":"text.style","style":"Box","spoken":"#ffd60a"}
 {"do":"text.style","clip":"hook","size":9,"color":"#ffffff","outline":"#000000","y":-500}
-More: font, bold, case (upper), background, glow, shadow, opacity, in, out. false switches one off.
+More: font (text.styles lists them), bold, case (upper), background, glow, shadow, opacity, in, out. false switches one off.
 == text.styles
-The names of the styles, for "style" of a text or captions.
+The names of the styles, for "style" of a text or captions, and the fonts there are, for "font".
 {"do":"text.styles"}
 == text.save
 Keeps the look of a text under a name. "default":true makes it the look of new ones.

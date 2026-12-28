@@ -1,0 +1,198 @@
+/// What one picture of a clip says about its colors: which color its background has, and how many of its points are dark
+/// and bright. Who has the file sends the picture, very small (`picture.Small`), as "colors".
+namespace looks
+
+/// The color of the background, and how much of the picture has it, from 0 to 1.
+priv struct Background { color: str, share: f64 }
+
+/// The hue of a color in degrees, for one that is colored and light enough to be a screen. Skin, wood and walls are
+/// red to yellow, and nobody hangs up a cloth of those colors: they are left out.
+priv fn hue_of_screen(red: u64, green: u64, blue: u64) -> Option<f64> {
+    let most = std.num.max(std.num.max(red, green), blue)
+    let spread = most - std.num.min(std.num.min(red, green), blue)
+    if most < 40 || spread * 100 < most * 30 { return .None }
+    let (r, g, b) = (red.to_f64(), green.to_f64(), blue.to_f64())
+    let one = spread.to_f64()
+    let sixth: f64 = if most == green { 2.0 + (b - r) / one } else if most == blue { 4.0 + (r - g) / one } else { (g - b) / one }
+    let hue: f64 = if sixth < 0.0 { sixth * 60.0 + 360.0 } else { sixth * 60.0 }
+    if (hue >= 75.0 && hue <= 260.0) || (hue >= 285.0 && hue <= 330.0) { .Some(hue) } else { .None }
+}
+
+/// The circle of hues is cut into this many parts, of 5 degrees each.
+priv const HUES: u64 = 72
+/// This many of them to both sides are still the same screen, in light and in shadow.
+priv const BESIDE: u64 = 3
+/// A point near the left, right or upper edge counts for as many others: there is the screen, and the person is not.
+priv const AT_EDGE: u64 = 3
+/// So much of the picture has the color of a screen at least.
+priv const LEAST_SHARE: f64 = 0.15
+
+/// Finds the screen behind somebody: the hue that most of the picture has, and in the middle of all its points the color.
+/// Nothing for a picture without one.
+priv fn background_of(s: picture.Small) -> Option<Background> {
+    let hues: Vec<Option<f64>> = []
+    let counts: Vec<u64> = [0u64 for _i in 0..HUES]
+    let all: u64 = 0
+    for i in 0..s.count() {
+        let (x, y) = (i % s.width, i / s.width)
+        let counted: u64 = if x * 8 < s.width || (x + 1) * 8 > s.width * 7 || y * 8 < s.height { AT_EDGE } else { 1 }
+        all += counted
+        let (r, g, b) = s.color(i)
+        let hue = hue_of_screen(r, g, b)
+        if hue is .Some(h) { counts[(h / 5.0).to_u64() % HUES] += counted }
+        hues.push(hue)
+    }
+    let best: u64 = 0
+    let most: u64 = 0
+    for h in 0..HUES {
+        let sum: u64 = 0
+        for k in 0..BESIDE * 2 + 1 { sum += counts[(h + HUES + k - BESIDE) % HUES] }
+        // Of two that have as many, the one with more in its middle.
+        if sum > most || (sum == most && counts[h] > counts[best]) {
+            most = sum
+            best = h
+        }
+    }
+    let share = most.to_f64() / all.to_f64()
+    if share < LEAST_SHARE { return .None }
+    let near = BESIDE.to_f64() * 5.0 + 2.5
+    let middle = best.to_f64() * 5.0 + 2.5
+    let (reds, greens, blues) = (no_counts(), no_counts(), no_counts())
+    let count: u64 = 0
+    for i in 0..s.count() {
+        let h = hues[i] ?? continue
+        if std.f64.abs(h - middle) > near { continue }
+        let (r, g, b) = s.color(i)
+        reds[r] += 1
+        greens[g] += 1
+        blues[b] += 1
+        count += 1
+    }
+    .Some(Background { color: "#${hex(value_at(reds, count, 0.5))}${hex(value_at(greens, count, 0.5))}${hex(value_at(blues, count, 0.5))}", share })
+}
+
+/// How many points there are of each value from 0 to 255: none yet.
+priv fn no_counts() -> Vec<u64> { [0u64 for _i in 0..256u64] }
+
+/// The value that the share `part` of all points is not above. With a half as many are below it as above.
+priv fn value_at(counts: Vec<u64>, all: u64, part: f64) -> u64 {
+    let passed: u64 = 0
+    for i in 0..counts.len() {
+        passed += counts[i]
+        if passed > 0 && passed.to_f64() >= part * all.to_f64() { return i }
+    }
+    counts.len() - 1
+}
+
+priv const HEX: str = "0123456789abcdef"
+
+priv fn hex(n: u64) -> str {
+    let out = ""
+    std.text.push_scalar(mut out, HEX.byte(n / 16).to_u32())
+    std.text.push_scalar(mut out, HEX.byte(n % 16).to_u32())
+    out
+}
+
+priv const NO_COLORS: str = "\"colors\" is one picture of the clip, made small, as \"c1:64:36:\" and the red, green and blue of its points in base64."
+
+/// The small picture that came with a message. None when it has none.
+priv fn colors_in(ask: std.json.DocNode) -> Option<picture.Small> fails { animation.Stop } {
+    let text = animation.field_text(ask, "colors")? ?? return .None
+    .Some(picture.small_from(text) ?? fail animation.stop(NO_COLORS))
+}
+
+/// The moment that is looked at: "at", or else the middle of the clip.
+priv fn moment_in(ask: std.json.DocNode, c: project.Clip, frame: tempo.Time) -> tempo.Time fails { animation.Stop } {
+    let sent = animation.number_in(ask, "at", 0.0, 1000000.0)? ?? return c.start.add(c.duration.div(2))
+    let at = tempo.Time.seconds(sent)
+    if at < c.start || at > c.end() { fail animation.stop("\"at\" ${animation.sec(at)} is outside of \"${c.id}\", which shows from ${animation.sec(c.start)} to ${animation.sec(c.end())}.").told("Move the playhead over this clip first.", "Taruh playhead di klip ini dulu.") }
+    // At its very end it shows its last picture.
+    at.min(c.end().sub(frame)).max(c.start)
+}
+
+/// What somebody has to send first: one picture of the file of `c`, `time` seconds into it, with the message `send`.
+priv fn colors_wanted(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip, mut send: feature.Values) -> feature.Reply fails { animation.Stop } {
+    let at = moment_in(ask, c, p.settings.fps.grid().frame())?
+    let time: f64 = if c.content is .Video(_) { timeline.file_time(c, at).to_seconds() } else { 0.0 }
+    for key in ["person", "over"] { if animation.flag_in(ask, key)? is .Some(is_on) { send.flag(key, is_on) } }
+    if animation.field_text(ask, "lang")? is .Some(lang) { send.text("lang", lang) }
+    let v = feature.Values.new()
+    v.json("needs", "[\"colors\"]")
+    v.text("clip", c.id)
+    v.text("media", (c.media() ?? "").to_owned())
+    v.json("time", digits(time))
+    v.count("size", picture.MOST_POINTS_A_SIDE)
+    v.json("send", send.done())
+    feature.says(v)
+}
+
+/// The names of a message that puts a green screen on and looks for its color.
+priv const KEY_WORDS: [str; 12] = ["clip", "clips", "scene", "effect", "new", "on", "find", "similarity", "softness", "spill", "showMask", "settings"]
+
+/// Asks for the picture a green screen is to find its color in, that of the first clip.
+priv fn key_wanted(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip, effect: str) -> feature.Reply fails { animation.Stop } {
+    let send = feature.Values.new()
+    send.text("do", "looks.effect")
+    if !feature.has(ask, "scene") { send.text("scene", s.id) }
+    if !feature.has(ask, "effect") { send.text("effect", effect) }
+    for key in KEY_WORDS { if ask.get(key) is .Some(n) { send.json(key, std.text.from_utf8_lossy(n.raw_bytes())) } }
+    colors_wanted(ask, p, s, c, mut send)?
+}
+
+/// How many bars the drawing of the tones has, for each of its four colors.
+priv const BARS: u64 = 64
+
+/// `looks.histogram`: how many points of one picture are dark and bright, all together and for red, green and blue. It
+/// is the picture as the file has it, before the effects of the clip.
+priv fn histogram(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
+    for key in animation.others_in(ask, ["at", "colors", "bars"]) { fail animation.stop("histogram has no \"${key}\". Send \"clip\", and \"at\" for another moment than the middle of the clip.") }
+    let small = colors_in(ask)? ?? {
+        let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
+        let ids = animation.clips_of(ask, s)?
+        let c = s.clip(ids[0]) ?? fail animation.stop(animation.NO_SCENE)
+        if !can_key(s, c.id) { fail animation.stop("\"${c.id}\" is a ${c.content.kind()}. A histogram is of a video or an image.").told("This is for a video or an image.", "Ini untuk video atau gambar.") }
+        let send = feature.Values.new()
+        send.text("do", "looks.histogram")
+        send.text("scene", s.id)
+        send.text("clip", c.id)
+        if animation.flag_in(ask, "bars")? is .Some(is_on) { send.flag("bars", is_on) }
+        return colors_wanted(ask, p, s, c, mut send)?
+    }
+    let (light, reds, greens, blues) = (no_counts(), no_counts(), no_counts(), no_counts())
+    for i in 0..small.count() {
+        let (r, g, b) = small.color(i)
+        // As bright as an eye sees them, green above all.
+        light[(r * 2126 + g * 7152 + b * 722) / 10000] += 1
+        reds[r] += 1
+        greens[g] += 1
+        blues[b] += 1
+    }
+    let all = small.count()
+    let v = feature.Values.new()
+    v.number("dark", hundredth(value_at(light, all, 0.02), 255))
+    v.number("middle", hundredth(value_at(light, all, 0.5), 255))
+    v.number("bright", hundredth(value_at(light, all, 0.98), 255))
+    v.number("black", hundredth(light[0] + light[1] + light[2], all))
+    v.number("white", hundredth(light[253] + light[254] + light[255], all))
+    if animation.flag_in(ask, "bars")? == .Some(true) {
+        v.json("all", bars_of(light))
+        v.json("red", bars_of(reds))
+        v.json("green", bars_of(greens))
+        v.json("blue", bars_of(blues))
+    }
+    feature.says(v)
+}
+
+priv fn hundredth(n: u64, of: u64) -> f64 { std.f64.round(n.to_f64() * 100.0 / of.to_f64()) / 100.0 }
+
+/// The bars from dark to bright, each from 0 to 100. The two ends are often far above the rest, where a sky is all white,
+/// and would press it flat: they are cut off at the highest of the others.
+priv fn bars_of(counts: Vec<u64>) -> str {
+    let bars: Vec<u64> = [0u64 for _i in 0..BARS]
+    for i in 0..counts.len() { bars[i * BARS / 256] += counts[i] }
+    let highest: u64 = 0
+    for i in 1..BARS - 1 { highest = std.num.max(highest, bars[i]) }
+    if highest == 0 { highest = std.num.max(bars[0], bars[BARS - 1]) }
+    let out: Vec<str> = ["${std.num.min((n * 100 + highest - 1) / highest, 100)}" for n in bars]
+    "[${std.text.join(out, ",")}]"
+}

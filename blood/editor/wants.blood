@@ -1,0 +1,59 @@
+/// What the messages of a panel need from outside the project (`wants.txt` of each package): the files, the words
+/// somebody speaks, the date. The page tells it (`web/wants.js`), and a message gets no more than it asks for.
+/// `check/wants.mjs` compares the list with the packages'.
+namespace editor
+
+/// The fields a message wants. "words" are those of every file ("spoken" in `wants.txt`), "heard" the seconds listened to, "loud" how loud each file is, "chat" how much was written beside it. "sizes" are how large the
+/// selected texts are drawn, which only the page knows: `{"CLIP":[width,height]}` in pixels of the frame at scale 1, and "areas" which part of that they fill.
+/// "library" is what the package keeps for the person beside all projects, told as "library.text".
+/// "recorder" is what the recorder of a voice does now, "finding" what a search for sounds found.
+priv fn wanted_by(message: str) -> Vec<str> {
+    let out: Vec<str> = match message {
+        "habits.panel" => ["library"],
+        "habits.press" => ["library", "now"],
+        "habits.typed" => ["library", "now"],
+        "looks.panel" => ["media"],
+        "looks.typed" => ["files"],
+        "model.panel" => ["media"],
+        "model.press" => ["now"],
+        "moments.panel" => ["media"],
+        "moments.press" => ["chat", "files", "loud", "media", "now", "words"],
+        "moments.typed" => ["loud", "words"],
+        "place.drag" => ["files", "sizes", "areas"],
+        "place.drop" => ["files"],
+        "place.panel" => ["files", "sizes", "areas"],
+        "place.press" => ["files", "sizes", "areas"],
+        "place.read" => ["files", "sizes", "areas"],
+        "place.resize" => ["files", "sizes", "areas"],
+        "place.turn" => ["files", "sizes", "areas"],
+        "place.typed" => ["files", "sizes", "areas"],
+        "scenes.press" => ["now", "files"],
+        "sound.drop" => ["media", "finding"],
+        "sound.panel" => ["media", "recorder", "finding"],
+        "sound.press" => ["media", "recorder", "finding"],
+        "sound.typed" => ["recorder", "finding"],
+        "text.panel" => ["library"],
+        "text.press" => ["heard", "library", "media", "words"],
+        "text.typed" => ["library"],
+        _ => [],
+    }
+    out
+}
+
+/// Those fields as JSON that goes on after others, as far as the page told them.
+fn Editor.given(s: Editor, message: str) -> str {
+    let out = ""
+    let pack = message[0..message.find(".") ?? 0]
+    for field in wanted_by(message) { if s.known.get_view(if field == "library" { "library.$pack" } else { field.clone() }) is .Some(json) { out = "$out,\"$field\":$json" } }
+    out
+}
+
+/// The page tells one of these fields, as JSON on one line.
+fn Editor.learn(mut s: Editor, field: str, json: str) {
+    if json.contains("\n") { return }
+    if s.known.get_view(field) is .Some(was) { if was == json { return } }
+    let _ = std.json.Doc.parse(json) catch { _bad => return }
+    s.known.insert(field.clone(), json.clone())
+    // The panels that show it are asked again.
+    if field != "now" && field != "words" && field != "heard" { s.panels_for = "" }
+}

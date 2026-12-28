@@ -7,11 +7,14 @@
 //   --data FOLDER    the data folder of this editor, as app.js takes it
 //   --copy           copies the files of the projects; without it they get a second name, which takes no room
 //   --use            leaves the files where they are and uses them there
+//   --rules FOLDER   where else a PREFERENCES.md lies, what you wrote for agents; can be given several times
 //   --core FILE      the module of the editor; without it the one of this folder
 //   --help           this
 //
 // FOLDER is the data folder of the other editor, the one with "projects" in it. Nothing in it is written: it goes on
 // working as before, and the two editors never write one file.
+// Its PREFERENCES.md become rules of yours, a line each: those in FOLDER, and in the folders AGENT_PREFS and
+// AGENT_WORKSPACE when they are set. The same text again adds nothing.
 
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -19,7 +22,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Files } from "../server/files.js";
 import { Outside } from "../server/outside.js";
-import { examine, projectsIn, said, takeOver } from "../server/takeover.js";
+import { examine, preferencesIn, projectsIn, said, takeOver, takePreferences } from "../server/takeover.js";
+import { loadWants } from "../server/wants.js";
 import { Host } from "../web/host/host.js";
 import { compile } from "../web/host/module.js";
 import { dataFolder } from "./app.js";
@@ -29,11 +33,12 @@ const blood = fileURLToPath(new URL("../", import.meta.url));
 /** More projects than this are summed up. */
 const MANY = 5;
 
-export async function run({ from, data, ids = [], all = false, how = "link", write = false, core = join(blood, "core.wasm"), say = console.log }) {
+export async function run({ from, data, rules = [], ids = [], all = false, how = "link", write = false, core = join(blood, "core.wasm"), say = console.log }) {
 	const root = join(data, "projects");
 	const compiled = await compile(readFileSync(core));
 	const makeHost = () => new Host(compiled);
-	const files = new Files({ root, outside: new Outside({ root }) });
+	const outside = new Outside({ root });
+	const files = new Files({ root, outside });
 	const there = await projectsIn(from);
 	for (const id of ids) if (!there.includes(id)) throw Error(`There is no project "${id}" in ${from}.`);
 	const count = { looked: 0, clean: 0, done: 0, failed: 0 };
@@ -57,7 +62,16 @@ export async function run({ from, data, ids = [], all = false, how = "link", wri
 	say(sum);
 	if (clean.length) say(`Nothing is lost or changed in ${clean.join(", ")}`);
 	others.forEach((line) => say(line));
+	await takeRules();
 	return count;
+
+	/** What the person wrote for agents goes to the package that keeps their rules, where there is one. */
+	async function takeRules() {
+		if (!loadWants().of("habits.take_over").size) return;
+		const texts = await preferencesIn(from, rules);
+		if (!write) for (const { path } of texts) say(`${path}: what you wrote there becomes rules of yours`);
+		else if (texts.length) for (const { path, said: what, why } of await takePreferences(texts, { makeHost, outside })) say(`${path}: ${why ? `NOT DONE: ${why}` : what || "taken over"}`);
+	}
 
 	async function copy(id, one, lines) {
 		if (!write || (all && (one.here || one.refused))) return;
@@ -86,7 +100,7 @@ function written() {
 	const text = { type: "string" };
 	const flag = { type: "boolean" };
 	try {
-		return parseArgs({ allowPositionals: true, options: { from: text, data: text, do: flag, copy: flag, use: flag, core: text, help: { ...flag, short: "h" } } });
+		return parseArgs({ allowPositionals: true, options: { from: text, data: text, rules: { ...text, multiple: true }, do: flag, copy: flag, use: flag, core: text, help: { ...flag, short: "h" } } });
 	} catch (error) {
 		console.error(`${error.message}\n\n${help()}`);
 		process.exit(2);
@@ -111,7 +125,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 		process.exit(2);
 	}
 	try {
-		const { failed } = await run({ from: resolve(values.from), data, ids: all ? [] : positionals, all, write: Boolean(values.do), how: values.copy ? "copy" : values.use ? "use" : "link", ...(values.core && { core: resolve(values.core) }) });
+		const rules = [...(values.rules ?? []), process.env.AGENT_PREFS, process.env.AGENT_WORKSPACE].filter(Boolean).map((one) => resolve(one));
+		const { failed } = await run({ from: resolve(values.from), data, rules, ids: all ? [] : positionals, all, write: Boolean(values.do), how: values.copy ? "copy" : values.use ? "use" : "link", ...(values.core && { core: resolve(values.core) }) });
 		process.exit(failed ? 1 : 0);
 	} catch (error) {
 		console.error(error.message);

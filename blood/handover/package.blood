@@ -1,0 +1,7 @@
+/// The timeline for another editor: Premiere and DaVinci Resolve read it as a file of Final Cut Pro 7. The message is
+/// "handover.write"; the file is the text of its answer. `README.md` says what goes along and what does not.
+Package {
+    name: "handover"
+    caps: []
+    deps: [Dep { name: "tempo" }, Dep { name: "project" }, Dep { name: "feature" }, Dep { name: "timeline" }, Dep { name: "picture" }]
+}

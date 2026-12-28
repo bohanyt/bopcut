@@ -189,6 +189,12 @@ fn Editor.show_time(mut s: Editor, at: i64) {
     if x < 0.0 || x >= tracks_w(s) { s.scroll_to(s.playhead - s.ticks(tracks_w(s) / 4.0)) }
 }
 
+/// Moves the playhead by whole frames.
+fn Editor.go_frames(mut s: Editor, frames: i64) {
+    let grid = timeline.How.of(s.work.project).fps.grid()
+    s.show_time(grid.start_of(std.num.max(grid.nearest_frame(time(s.playhead)) + frames, 0)).ticks)
+}
+
 /// Moves the selected clips by whole frames, as one step.
 fn Editor.nudge(mut s: Editor, frames: i64) {
     if s.picked.is_empty() { return }
@@ -431,9 +437,13 @@ fn Editor.place_file(mut s: Editor, ticket: u64, kind: FileKind, move media: Med
     let how = timeline.How.of(s.work.project)
     let length = time(std.num.max(s.on_frame(media.len), how.frame().ticks))
     let id = media.id.clone()
-    let content: project.Content = match kind { .Video => .Video(id), .Image => .Image(id), .Sound => .Sound(id) }
-    let known: Option<tempo.Time> = if kind == .Image { .None } else { .Some(length) }
+    let content: project.Content = match kind { .Video => .Video(id), .Image => .Image(id), .Sound => .Sound(id), .Model => .Image(id) }
+    let known: Option<tempo.Time> = if kind == .Image || kind == .Model { .None } else { .Some(length) }
     let clip = project.Clip { id: "", content, name: media.name.clone(), start: time(s.waiting[i].at), duration: length, source_duration: known }
+    if kind == .Model {
+        clip.params.set("modelPlacement", .Text("fit"))
+        if s.shapes.get_view(media.id) is .Some(shape) { clip.params.set("model.file", .Json(shape.to_owned())) }
+    }
     s.files.insert(media.id.clone(), move media)
     s.stale = true
     let drop = s.waiting[i].drop

@@ -39,16 +39,16 @@ test "the dialog names a track; Escape and Cancel leave the name alone" {
 
 test "the page gets the parts at once, and its presses do what they say" {
     let none = open_empty()
-    assert editor.read_laid(none.app.laid) is .Some(l) && l.bar.len() == 11 && !l.bar[0].on
+    assert editor.read_laid(none.app.laid) is .Some(l) && l.bar.len() == 13 && !l.bar[0].on
     let p = open()
-    let first = p.app.report()[13]
+    let first = p.app.report()[12]
     assert first > 0.0
     let laid = editor.read_laid(p.app.laid) ?? { assert false; return }
-    assert laid.bar.len() == 11 && laid.bar[0].label == "Split" && !laid.bar[3].on && laid.menu.is_empty() && laid.dialog.is_empty()
+    assert laid.bar.len() == 13 && laid.bar[0].label == "Split" && !laid.bar[3].on && laid.menu.is_empty() && laid.dialog.is_empty()
     p.press(clip(1, 2))
     p.seek(5500)
     p.says("bar", "split")
-    assert p.app.clips == 13 && p.app.report()[13] > first
+    assert p.app.clips == 13 && p.app.report()[12] > first
     p.says("bar", "undo")
     assert p.app.clips == 10
     // A part that is switched off, or not there, does nothing.

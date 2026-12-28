@@ -7,7 +7,7 @@ import { Line } from "./line.js";
 import { DRAWN } from "./models.js";
 import { around, boxesIn, clean, isCutOff, laidOver, onlyIn, viewOf, wholeView } from "./shape.js";
 
-/** In a film with more pictures than this a second, at most so many are looked at; the others get what lies between two masks. */
+/** In a film with more pictures than this a second, at most so many are looked at; the others get the shape between two masks. The last one is always looked at. */
 const LOOKS = 30;
 /** A followed thing is looked at so often. */
 const FOLLOWED = 15;
@@ -350,14 +350,7 @@ export async function cut(media, task, film, from, to, tell = () => {}) {
 				for (const info of one.after) await line.add(info);
 			};
 		};
-		for await (const frame of film.frames(from, to)) {
-			first ??= frame.time;
-			const info = { time: frame.time, seconds: frame.seconds };
-			if (frame.time - looked < pause) {
-				frame.close();
-				waiting.at(-1).after.push(info);
-				continue;
-			}
+		const look = async (frame, info) => {
 			looked = frame.time;
 			const finish = waiting.length ? await finished(waiting.shift()) : null;
 			const one = { frame, info, after: [], like: before, asked: task.start(frame, task.viewAt(frame.time), before?.asked) };
@@ -366,7 +359,20 @@ export async function cut(media, task, film, from, to, tell = () => {}) {
 			waiting.push(one);
 			before = one;
 			await finish?.();
+		};
+		// The picture that was passed over last stays open: it may be the last of all.
+		let passed = null;
+		for await (const frame of film.frames(from, to)) {
+			first ??= frame.time;
+			const info = { time: frame.time, seconds: frame.seconds };
+			passed?.close();
+			passed = null;
+			if (frame.time - looked < pause) {
+				passed = frame;
+				waiting.at(-1).after.push(info);
+			} else await look(frame, info);
 		}
+		if (passed) await look(passed, waiting.at(-1).after.pop());
 		while (waiting.length) await (await finished(waiting.shift()))();
 		if (first === null) throw Error("There is nothing to cut out: the file has no picture at that time.");
 		await line.end();

@@ -1,0 +1,3 @@
+# What the server gives with a message of this package: see server/wants.js.
+# Once the server knows this word: write: paths
+write: media

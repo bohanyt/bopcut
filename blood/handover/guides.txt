@@ -1,0 +1,7 @@
+The timeline as a file for Premiere or DaVinci Resolve.
+also: Premiere, DaVinci
+== handover.write
+The timeline as a file another editor opens. "for": premiere or resolve; each gets its own file. "scene" for another timeline than the open one.
+{"do":"handover.write","for":"premiere"}
+{"do":"handover.write","for":"resolve"}
+Cuts, tracks, places, sizes, keyframes, speed and volume go along. "left" says what does not, such as texts and effects: tell the person. The captions are a file beside it.

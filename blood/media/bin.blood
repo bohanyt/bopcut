@@ -32,7 +32,13 @@ priv struct File {
     /// What a file is for that no clip plays: "mask", which says what stays of a clip that is cut out. It is no material
     /// of the person, so the list leaves it out.
     role: str = ""
+    /// What a font says of itself.
+    font: Option<Face>
 }
+
+/// A font file: the family texts call it by, how bold it is (one number, or from and to when it has all between), and
+/// whether it leans.
+priv struct Face { family: str, weight: Vec<f64>, italic: bool }
 
 /// The full version of a small copy: how many points its shorter side may have, and whether the person said to stay with
 /// the small one.
@@ -88,13 +94,35 @@ priv fn read_file(n: std.json.DocNode, mut out: Vec<File>) {
     let link_from = number_in(n, "linkFrom")
     let link_to = number_in(n, "linkTo")
     let origin = text_in(n, "origin")
-    out.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words, heard, link, link_from, link_to, origin, credit: credit_in(n), light: light_in(n), role: text_in(n, "for") ?? "" })
+    out.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words, heard, link, link_from, link_to, origin, credit: credit_in(n), light: light_in(n), font: face_in(n), role: text_in(n, "for") ?? "" })
 }
 
 priv fn light_in(n: std.json.DocNode) -> Option<Light> {
     let l = n.get("light") ?? return .None
     let height = number_in(l, "height") ?? return .None
     .Some(Light { height, stopped: flag_in(l, "stopped") ?? false })
+}
+
+priv fn face_in(n: std.json.DocNode) -> Option<Face> {
+    let family = text_in(n, "family") ?? return .None
+    if family.is_empty() { return .None }
+    let weight: Vec<f64> = []
+    if n.get("weight") is .Some(w) {
+        if w.is_array() {
+            let items = w.elems()
+            while items.next(w) is .Some(x) { if x.as_f64() is .Some(one) { weight.push(one) } }
+        } else if w.as_f64() is .Some(one) {
+            weight.push(one)
+        }
+    }
+    .Some(Face { family, weight, italic: flag_in(n, "italic") ?? false })
+}
+
+priv fn face_values(f: Face, mut v: feature.Values) {
+    v.text("family", f.family)
+    if f.weight.len() == 1 { v.number("weight", f.weight[0]) }
+    if f.weight.len() == 2 { v.json("weight", "[${num(f.weight[0])},${num(f.weight[1])}]") }
+    if f.italic { v.flag("italic", true) }
 }
 
 priv fn light_json(l: Light) -> str {
@@ -154,6 +182,7 @@ priv fn file_json(f: File) -> str {
     if f.credit is .Some(c) { v.json("credit", credit_json(c)) }
     if f.light is .Some(l) { v.json("light", light_json(l)) }
     if !f.role.is_empty() { v.text("for", f.role) }
+    if f.font is .Some(face) { face_values(face, mut v) }
     v.done()
 }
 
@@ -250,6 +279,30 @@ priv fn users_of(p: project.Project, id: str) -> Vec<str> {
     out
 }
 
+/// The texts that are written in a family, also as the letters of a mask, whatever the case of its name.
+priv fn wearers_of(p: project.Project, family: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let wanted = family.lower()
+    for s in p.scenes {
+        for place in s.track_places() {
+            if s.track_at(place) is .Some(t) {
+                for c in t.clips {
+                    let is_worn = (c.params.text("fontFamily") ?? "").lower() == wanted
+                    for m in c.masks { if (m.params.text("fontFamily") ?? "").lower() == wanted { is_worn = true } }
+                    if is_worn { out.push(c.id.clone()) }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The clips that need a file of the bin: those that play it, or for a font those written in it.
+priv fn users_of_file(p: project.Project, f: File) -> Vec<str> {
+    if f.font is .Some(face) { return wearers_of(p, face.family) }
+    users_of(p, f.id)
+}
+
 /// How far into a file the clips that play it go, in seconds, and the clip that goes furthest.
 priv fn played_to(p: project.Project, id: str) -> (f64, str) {
     let far = 0.0
@@ -288,9 +341,10 @@ priv fn file_line(f: File, gone: bool, users: Vec<str>) -> str {
     let tracks = if heard > 1.0 { " ${num(heard)} audio tracks" } else if heard < 1.0 && f.kind == "video" { " silent" } else { "" }
     let spoken = "${if (f.words ?? 0.0) > 0.0 { " words" } else if !f.heard.is_empty() { " no words" } else { "" }}${heard_part(f)}"
     let name = feature.quoted(f.name)
-    let lost = if !gone { "" } else if users.is_empty() { " MISSING" } else { " MISSING, played by ${some_of(users)}" }
+    let lost = if !gone { "" } else if users.is_empty() { " MISSING" } else { " MISSING, ${if f.kind == "font" { "worn" } else { "played" }} by ${some_of(users)}" }
     let part = if f.link_from is .Some(a) && f.link_to is .Some(z) { " ${num(a)}-${num(z)}" } else { "" }
     let source = if f.link is .Some(url) { " from ${url}${part}" } else { "" }
     let small = if f.light is .Some(l) { if l.stopped { " LIGHT COPY" } else { " LIGHT COPY, the full one is on its way" } } else { "" }
-    "${f.id} ${f.kind}${long}${size}${rate}${tracks}${spoken} ${name}${source}${small}${lost}"
+    let face = if f.font is .Some(it) { " ${feature.quoted(it.family)}${if it.italic { " italic" } else { "" }}" } else { "" }
+    "${f.id} ${f.kind}${face}${long}${size}${rate}${tracks}${spoken} ${name}${source}${small}${lost}"
 }
