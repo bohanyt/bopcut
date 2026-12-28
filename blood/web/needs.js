@@ -23,7 +23,7 @@ const HERE = ["picture", "beats", "places", "path", "loud", "typing", "covered",
 let working = false;
 
 export function fillNeeds() {
-	onAsked((got) => cutForAgent(got).catch((error) => note(error.message)));
+	onAsked(cutForAgent);
 	onMade(({ ok, got }) => {
 		// A search has its own way (finding.js).
 		if (!ok || got?.finding) return;
@@ -66,20 +66,26 @@ async function cutOut(got) {
 	const goOn = here();
 	const { cutoutsCard } = await import("./cutouts.js");
 	const card = await cutoutsCard();
-	const mine = (cutting = { clip: got.clip, done: card.cut(got, goOn) });
-	await mine.done;
-	if (cutting === mine) cutting = null;
+	const mine = (cutting = { clip: got.clip });
+	try {
+		await card.cut(got, goOn);
+	} finally {
+		if (cutting === mine) {
+			cutting = null;
+			const next = asked.shift();
+			if (next) cutForAgent(next);
+		}
+	}
 }
+/** What the card is open for, and what agents asked for meanwhile. */
 let cutting = null;
+const asked = [];
 
 /** An agent asked. The card that is open for that clip already is enough, and that of another one is not taken away. */
-async function cutForAgent(got) {
-	if (!got?.needs?.includes("mask")) return;
-	while (cutting) {
-		if (cutting.clip === got.clip) return;
-		await cutting.done;
-	}
-	await cutOut(got);
+function cutForAgent(got) {
+	if (!got?.needs?.includes("mask") || [cutting, ...asked].some((one) => one?.clip === got.clip)) return;
+	if (cutting) asked.push(got);
+	else cutOut(got).catch((error) => note(error.message));
 }
 
 /** Answers whether the open scene is still the one of now: another one did not ask for this. */
