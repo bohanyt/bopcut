@@ -109,6 +109,19 @@ export class Patch {
 	}
 
 	/**
+	 * How alike the fine detail is at a pose, without the large patches of light and dark: of those there are few in a
+	 * patch, so somewhere in a picture there is always a place that has them alike.
+	 */
+	detail(pictures, pose, open = null) {
+		const { grid, light, now, shrink } = this.levels[0];
+		const [picture, halved] = pictureFor(pictures, shrink * sizeOf(pose));
+		lightAt(picture, halved, grid, pose, now);
+		this.fine ??= detailOf(grid, light, light);
+		// What the picture lacks at its edge is left out of both.
+		return likeness(now.some((one) => one < 0) ? detailOf(grid, light, now) : this.fine, detailOf(grid, now, now), open ? weightsOf(grid, open) : grid.weights).like;
+	}
+
+	/**
 	 * How alike each of 16 parts of the patch is at a pose: something in front of it hides some and leaves the others as
 	 * they are, another light or another look changes all.
 	 */
@@ -236,6 +249,29 @@ export class Patch {
 		}
 		return out;
 	}
+}
+
+/** Each point less the mean of those around it, a tenth of the patch each way, where `have` has both. 1000 is added: below 0 is nothing. */
+function detailOf({ cols, rows }, light, have) {
+	const reach = Math.max(1, Math.round(Math.min(cols, rows) / 10));
+	const out = new Float32Array(light.length);
+	for (let r = 0, i = 0; r < rows; r++)
+		for (let c = 0; c < cols; c++, i++) {
+			if (light[i] < 0 || have[i] < 0) {
+				out[i] = -1;
+				continue;
+			}
+			let [sum, n] = [0, 0];
+			for (let v = Math.max(0, r - reach); v <= Math.min(rows - 1, r + reach); v++)
+				for (let u = Math.max(0, c - reach); u <= Math.min(cols - 1, c + reach); u++) {
+					const k = v * cols + u;
+					if (light[k] < 0 || have[k] < 0) continue;
+					sum += light[k];
+					n++;
+				}
+			out[i] = 1000 + light[i] - sum / n;
+		}
+	return out;
 }
 
 /** The weights of a grid whose 16 parts count or not. */

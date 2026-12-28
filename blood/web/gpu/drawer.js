@@ -470,8 +470,8 @@ export class Drawer {
 		// Which part of the file's picture the layer shows, and how large one pixel of the file is on it.
 		env.part = source.part ?? crop;
 		env.room = 0;
-		env.texel[0] = entry && !source.color ? Math.max(1, lw / (entry.width * crop[2])) : 1;
-		env.texel[1] = entry && !source.color ? Math.max(1, lh / (entry.height * crop[3])) : 1;
+		env.texel[0] = entry && !source.color ? lw / (entry.width * crop[2]) : 1;
+		env.texel[1] = entry && !source.color ? lh / (entry.height * crop[3]) : 1;
 		let active = 0;
 		let room = 0;
 		if (effects)

@@ -497,8 +497,8 @@ export const EFFECTS = {
 			const box = () => stage.set(0, left / width, top / height, right / width, bottom / height);
 			if (s.fill !== "blur" && s.fill !== "pixelate") {
 				box();
-				// Two pixels of the file off the edge, in the middle of the second one. Outside of the layer nothing is read.
-				const [dx, dy] = env.texel.map((size) => 1.5 * size);
+				// The second pixel of the file off the edge, in its middle, but never one of the box. Outside of the layer nothing is read.
+				const [dx, dy] = env.texel.map((size) => Math.max(0.5, 1.5 * size));
 				const side = (at, low, high, all) => (at > low && at < high ? at / all : -1);
 				stage.set(1, side(left - dx, room, room + w, width), side(right + dx, room, room + w, width), side(top - dy, room, room + h, height), side(bottom + dy, room, room + h, height));
 				stage.set(2, width, height);

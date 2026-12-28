@@ -7,7 +7,7 @@ import { Cuts, CUTS_SIZE, differ } from "../../web/measure/cuts.js";
 import { Follower, pick, sureOf } from "../../web/measure/follow.js";
 import { Shake } from "../../web/measure/shake.js";
 import { shrunk, smallSize } from "../../web/measure/small.js";
-import { followed, FPS, frameOf, H, scenes, shaken, W } from "./films.mjs";
+import { between, followed, FPS, frameOf, H, scenes, shaken, W } from "./films.mjs";
 import { cutErrors, cutText, followErrors, followText, n, shakeErrors, shakeText } from "./judge.mjs";
 import { LIMITS } from "./limits.mjs";
 
@@ -46,16 +46,18 @@ if (kind === "follow")
 		const ms = (performance.now() - began) / film.count;
 		points.sort((a, b) => a.i - b.i);
 		const errors = followErrors(film, points);
-		if (process.env.TELL) console.log(points.map((p) => `${p.i}:${p.seen ? `${n(Math.hypot(p.x * W - W / 2 - film.way(p.i).x, p.y * H - H / 2 - film.way(p.i).y), 1)}/${n(p.sure ?? 1)}` : "-"}`).join(" "));
-		check(LIMITS.follow(errors), `${name}: ${followText(errors)}; ${n(ms, 1)} ms a picture`);
+		if (process.env.TELL && !LIMITS.follow(errors, name)) console.log(points.map((p) => `${p.i}:${p.seen ? `${n(Math.hypot(p.x * W - W / 2 - film.way(p.i).x, p.y * H - H / 2 - film.way(p.i).y), 1)}/${n(p.sure ?? 1)}` : "-"}`).join(" "));
+		check(LIMITS.follow(errors, name), `${name}: ${followText(errors)}; ${n(ms, 1)} ms a picture`);
 	}
 
 if (kind === "shake")
 	for (const [name, film, pictures] of films(shaken, 480)) {
 		const shake = new Shake();
 		const began = performance.now();
+		const all = [];
 		const steps = pictures.map((picture) => {
 			const { x, y, ...rest } = shake.next(picture);
+			all.push(shake.pairs);
 			return { x: x / picture.width, y: y / picture.height, ...rest };
 		});
 		if (film.isPlain) {
@@ -63,6 +65,17 @@ if (kind === "shake")
 			continue;
 		}
 		const errors = shakeErrors(film, steps);
+		if (process.env.TELL && !LIMITS.shake(errors)) {
+			// The worst picture: how far each spot is from where it should be, and from where it is said to be.
+			const i = errors.place[1];
+			const true_ = between(film.at(i - 1), film.at(i));
+			const off = ({ x, y, turn, scale }, [u, v, p, q]) => {
+				const [cos, sin] = [Math.cos((turn * Math.PI) / 180) * scale, Math.sin((turn * Math.PI) / 180) * scale];
+				return Math.hypot(0.75 * x + cos * u - sin * v - p, 0.75 * y + sin * u + cos * v - q);
+			};
+			const said = { ...steps[i], x: steps[i].x * W, y: steps[i].y * H };
+			console.log(`${i}: true ${JSON.stringify(true_)} said ${JSON.stringify(said)}: ${(all[i] ?? []).map((pair) => `${n(off(true_, pair))}/${n(off(said, pair))}`).join(" ")}`);
+		}
 		check(LIMITS.shake(errors), `${name}: ${shakeText(errors)}; ${n((performance.now() - began) / film.count, 1)} ms a picture`);
 	}
 

@@ -27,11 +27,11 @@ const CHANGED = 0.93;
 const NEWER = 0.03;
 /** A part that changed this much more from one picture to the next than the best ones did has something in front of it. */
 const COVERED = 0.12;
-/** Large patches of light and dark alone are alike in many places: so many of the 16 parts must be alike, too, each this much. */
-const PARTS = 10;
-const PART = 0.45;
+/** So alike the fine detail must be, of a thing that is found again or that made a jump; and of one that is seen in part. */
+const DETAIL = 0.55;
+const DETAIL_OF_PART = 0.7;
 /** So many of the 16 parts are enough to go by, each as alike as this. */
-const OPEN = 5;
+const OPEN = 6;
 const CLEAR = 0.7;
 /** Pictures without anything in front before a look is remembered. */
 const CALM = 5;
@@ -144,9 +144,10 @@ export class Follower {
 				for (const { pose } of this.#looks[i].search(pictures, start, Infinity, 3)) tries.push(this.#fitted(pictures, i, pose, 1));
 				if (this.#turn === 0) break;
 			}
-		const all = tries.filter(Boolean);
+		// The likest place of all can be a wrong one: the thing itself is among the next ones then.
+		const all = tries.filter((one) => one?.like >= FOUND && this.#isWhole(pictures, one));
 		const best = this.#first(all);
-		if (!best || best.like < FOUND || !this.#isWhole(pictures, best)) return null;
+		if (!best) return null;
 		const apart = 0.5 * Math.max(...sides) * sizeOf(best.pose);
 		const near = Math.hypot(best.pose[0] - this.#pose[0], best.pose[1] - this.#pose[1]) < REACH * longer * Math.min(1, this.#gone / 4);
 		const other = Math.max(0, ...all.filter(({ pose }) => Math.hypot(pose[0] - best.pose[0], pose[1] - best.pose[1]) > apart).map(({ like }) => like));
@@ -182,14 +183,14 @@ export class Follower {
 			}
 			if (!at || open.filter(Boolean).length < OPEN || open.filter(Boolean).length > 14) continue;
 			const { like } = look.likeness(pictures, at, { open });
-			if (like >= SURE && (!found || like > found.like)) found = { pose: at, i, like, share: 1, isPartly: true };
+			if (like >= SURE && look.detail(pictures, at, open) >= DETAIL_OF_PART && (!found || like > found.like)) found = { pose: at, i, like, share: 1, isPartly: true };
 		}
 		return found;
 	}
 
-	/** Whether most of its parts are what they were, each by itself. */
+	/** Whether it is the thing itself, down to its detail. */
 	#isWhole(pictures, { i, pose }) {
-		return this.#looks[i].parts(pictures, pose).filter((like) => like > PART).length >= PARTS;
+		return this.#looks[i].detail(pictures, pose) >= DETAIL;
 	}
 
 	#first(tries) {

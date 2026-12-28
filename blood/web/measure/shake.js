@@ -7,7 +7,9 @@ import { halves } from "./match.js";
 const ACROSS = 14;
 const AROUND = 6;
 /** A spot must have this much to hold on to, in steps of light a point, in the direction with the least. */
-const CORNER = 1.5;
+const CORNER = 0.8;
+/** So alike a spot must be in both pictures. In a dark, plain place there is only noise, and that is never alike. */
+const ALIKE = 0.6;
 /** So many points a spot may be off what the others say, at first. */
 const OFF = 1.2;
 const CLOSE = 0.3;
@@ -75,6 +77,19 @@ function square({ width, height, data }, x, y, side, out) {
 const WIDE = new Float32Array((SIDE + 2) ** 2);
 const [WAS, NOW, RISE_X, RISE_Y] = [0, 0, 0, 0].map(() => new Float32Array(SIDE * SIDE));
 
+function alike(one, other) {
+	let [sa, sb, aa, bb, ab] = [0, 0, 0, 0, 0];
+	for (let i = 0; i < one.length; i++) {
+		sa += one[i];
+		sb += other[i];
+		aa += one[i] * one[i];
+		bb += other[i] * other[i];
+		ab += one[i] * other[i];
+	}
+	const n = one.length;
+	return (ab - (sa * sb) / n) / Math.sqrt(Math.max(1e-9, (aa - (sa * sa) / n) * (bb - (sb * sb) / n)));
+}
+
 /** Where a spot of one picture is in the next one, from a guess on: its place, or null when it is not found. */
 function moved(before, after, [x, y], [gx, gy]) {
 	let [dx, dy] = [gx, gy];
@@ -108,22 +123,19 @@ function moved(before, after, [x, y], [gx, gy]) {
 			for (let i = 0; i < NOW.length; i++) now += NOW[i];
 			// Somebody turned the light up a little: only the pattern counts.
 			const lighter = now / NOW.length - mean;
-			let [bx, by, off] = [0, 0, 0];
+			let [bx, by] = [0, 0];
 			for (let i = 0; i < NOW.length; i++) {
 				const d = WAS[i] - NOW[i] + lighter;
 				bx += d * RISE_X[i];
 				by += d * RISE_Y[i];
-				off += Math.abs(d);
 			}
 			const [sx, sy] = [(yy * bx - xy * by) / whole, (xx * by - xy * bx) / whole];
 			dx += sx * shrink;
 			dy += sy * shrink;
-			if (Math.hypot(sx, sy) < 0.01) {
-				if (level === 0 && off / WAS.length > 14) return null;
-				break;
-			}
+			if (Math.hypot(sx, sy) < 0.01) break;
 		}
 	}
+	if (alike(WAS, NOW) < ALIKE) return null;
 	return Math.hypot(dx - gx, dy - gy) < 0.25 * after[0].width ? [x + dx, y + dy] : null;
 }
 
@@ -208,6 +220,7 @@ export class Shake {
 			}
 			return { pairs, ...agreed(pairs) };
 		};
+		this.pairs = null;
 		let best = found(this.#guess);
 		// It went on in another way than before.
 		if (best.share < 0.5) {
@@ -222,6 +235,8 @@ export class Shake {
 			return { x: 0, y: 0, turn: 0, scale: 1, sure: 0 };
 		}
 		this.#guess = best.move;
+		/** For the checks: where each spot was and is, from the middle. */
+		this.pairs = best.pairs;
 		const [x, y, a, b] = best.move;
 		return { x, y, turn: (Math.atan2(b, a) * 180) / Math.PI, scale: Math.hypot(a, b), sure };
 	}
