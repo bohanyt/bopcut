@@ -51,6 +51,7 @@ export function addPreview(surface) {
 			silent = on;
 			view.mute(on);
 		},
+		still: (how) => view.still(how),
 		get picture() {
 			return view.picture;
 		},

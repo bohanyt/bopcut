@@ -86,13 +86,14 @@ export default async function (page, check) {
 	const input = (label, type = "text") => tab.locator(`#settings input[type="${type}"][aria-label="${label}"]`);
 
 	await check("a curve is drawn by hand", async () => {
+		await page.readZoom();
 		await page.seek(12000);
 		await page.click((await page.clip("Reaction")).x + 20, FILM);
 		await show("settings", CURVES);
 		await page.wait();
 		const graph = tab.locator("#settings .graph");
-		await graph.scrollIntoViewIfNeeded();
 		const at = async (x, y) => {
+			await graph.evaluate((element) => element.scrollIntoView({ block: "center" }));
 			const box = await graph.boundingBox();
 			return [box.x + box.width * x, box.y + box.height * (1 - y)];
 		};

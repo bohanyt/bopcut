@@ -95,6 +95,7 @@ window.editor = {
 	texts: () => [...texts, ...pageTexts()],
 	firstFrameAt,
 	picture: () => player.picture,
+	still: (how) => player.still(how),
 	sounds: () => player.sounds,
 };
 wake();

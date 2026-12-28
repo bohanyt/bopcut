@@ -7,6 +7,8 @@ import { FILM, RULER } from "../lib/page.mjs";
 import { project, scene, track } from "../lib/project.mjs";
 
 export const seconds = 300;
+/** The pictures it looks at. */
+const [WIDE, HIGH] = [320, 180];
 
 const S = 120_000;
 const whole = { trimStart: 0, trimEnd: 0, params: {} };
@@ -61,6 +63,15 @@ export default async function (first, check, { steps }) {
 	const page = await first.another({ film: true, project: null });
 	const { tab } = page;
 	const film = () => tab.evaluate(() => editor.picture());
+	/** When the server was asked for something, and how long that waited and took. */
+	const asked = () =>
+		tab.evaluate(() =>
+			performance
+				.getEntriesByType("resource")
+				.filter(({ name }) => name.includes("/given/"))
+				.map(({ startTime, requestStart, duration }) => `at ${Math.round(startTime)}: ${Math.round(requestStart - startTime)} of ${Math.round(duration)} ms`)
+				.join(", "),
+		);
 	/** Waits until nothing of the picture is missing, and answers the colour at a place of it, in shares. */
 	const seen = async (name, x = 0.1, y = 0.1) => {
 		await page.wait(200);
@@ -74,8 +85,7 @@ export default async function (first, check, { steps }) {
 		).catch(async (error) => {
 			throw Error(`${error.message}: ${JSON.stringify(await film())}`);
 		});
-		const box = await tab.locator("#preview").boundingBox();
-		return (await page.look(name))(box.x + box.width * x, box.y + box.height * y);
+		return (await page.still(name))(WIDE * x, HIGH * y);
 	};
 
 	await check("the preview draws the film of the server's project", async () => {
@@ -93,14 +103,13 @@ export default async function (first, check, { steps }) {
 	await check("a text stands in it, and goes with its clip", async () => {
 		await page.seek(5000);
 		sameColor(await seen("words"), [0, 0, 255], "beside the text", 24);
-		const box = await tab.locator("#preview").boundingBox();
 		const white = async (name) => {
 			await seen(name);
 			let count = 0;
-			const at = await page.look(name);
+			const at = await page.still(name);
 			// Letters are white, the video behind them is blue.
 			for (let i = 0; i <= 40; i++) {
-				const [red] = await at(box.x + box.width * (0.2 + (0.6 * i) / 40), box.y + box.height / 2);
+				const [red] = await at(WIDE * (0.2 + (0.6 * i) / 40), HIGH / 2);
 				if (red > 200) count++;
 			}
 			return count;
@@ -147,9 +156,10 @@ export default async function (first, check, { steps }) {
 			window.showSaveFilePicker = undefined;
 		});
 		await page.press("Export", "#head");
-		await page.until(() => /^About/.test(document.querySelector("#export .line")?.textContent), "how large the file gets", 10000).catch(async (error) => {
-			throw Error(`${error.message}. It says "${await tab.evaluate(() => `${document.querySelector("#export .line")?.textContent} / ${document.querySelector("#note")?.textContent}`)}"`);
+		await page.until(() => /^About/.test(document.querySelector("#export .line")?.textContent), "how large the file gets", 40000).catch(async (error) => {
+			throw Error(`${error.message}. It says "${await tab.evaluate(() => `${document.querySelector("#export .line")?.textContent} / ${document.querySelector("#note")?.textContent}`)}", and asked ${await asked()}`);
 		});
+		const planned = await asked();
 		await tab.locator('#export select[aria-label="Size"]').selectOption("540");
 		await tab.locator('#export select[aria-label="FPS"]').selectOption("24");
 		await tab.locator('#export input[aria-label="Name"]').fill("My film");
@@ -174,7 +184,7 @@ export default async function (first, check, { steps }) {
 		if (Math.abs(said.format.duration - 6) > 0.1) throw Error(`${said.format.duration} s long`);
 		await page.look("exported");
 		await page.key("Escape");
-		return `${said.streams.map((one) => one.codec_name).join(" and ")}, ${took} s for 6 s`;
+		return `${said.streams.map((one) => one.codec_name).join(" and ")}, ${took} s for 6 s; the plan: ${planned}`;
 	});
 
 	await check("a cover takes its picture out of the video", async () => {

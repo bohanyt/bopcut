@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { equal } from "./checks.mjs";
 import { FILES, SAMPLE } from "./project.mjs";
 
@@ -226,6 +227,26 @@ export class EditorPage {
 			path: `${this.picture}-${name}.png`,
 			clip,
 		});
+		return this.#pixels(name, file.toString("base64"));
+	}
+
+	/**
+	 * The picture of the film as the drawer has it, answered like `look`. A screenshot is white there: a software
+	 * card shows nothing on the canvas itself.
+	 */
+	async still(name, how = { width: 320, height: 180 }) {
+		const data = await this.tab.evaluate(async (how) => {
+			const bitmap = await editor.still(how);
+			const canvas = Object.assign(document.createElement("canvas"), { width: bitmap.width, height: bitmap.height });
+			canvas.getContext("2d").drawImage(bitmap, 0, 0);
+			return canvas.toDataURL().split(",")[1];
+		}, how);
+		fs.writeFileSync(`${this.picture}-${name}.png`, Buffer.from(data, "base64"));
+		return this.#pixels(name, data);
+	}
+
+	/** Answers a function that gives the colour at a place of this PNG. */
+	async #pixels(name, png) {
 		await this.eye.evaluate(
 			async ([name, data]) => {
 				const response = await fetch(`data:image/png;base64,${data}`);
@@ -236,7 +257,7 @@ export class EditorPage {
 				window.seen ??= {};
 				window.seen[name] = ink.getImageData(0, 0, width, height);
 			},
-			[name, file.toString("base64")],
+			[name, png],
 		);
 		return (x, y) =>
 			this.eye.evaluate(

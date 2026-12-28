@@ -202,6 +202,11 @@ export class Screen {
 		return this.#show.export(how);
 	}
 
+	/** The picture that is shown now, as large as asked. For the checks: a screenshot has none of a software card. */
+	still(how) {
+		return this.#show.still(how);
+	}
+
 	/** What it shows, for the checks. */
 	get picture() {
 		const show = this.#show;
