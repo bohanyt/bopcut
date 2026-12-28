@@ -24,7 +24,7 @@ A field of the wrong kind is refused by its name. A number or a switch in quotes
 | `scenes.multicam` | `clips`; `names`, `heard`, `name` | Recordings that are lined up already as one clip |
 | `scenes.cameras` | `clip` | Its cameras, which tracks are heard, who shows when, where nothing was recorded |
 | `scenes.angle` | `clip`, `angle`; `at`, `whole` | Another camera, by number from 1 or by name: from `at` to the next cut, or in the whole piece |
-| `scenes.angles` | `clip`, `cuts`; `to` | Who shows when as one list: `[[0,1],[12.4,2]]` |
+| `scenes.angles` | `cuts`; `clip`, `to` | Who shows when as one list: `[[0,1],[12.4,2]]`. `clip` can be left out where there is one multicam clip |
 | `scenes.camera` | `clip`, `angle`; `name`, `heard`, `to` | Name, sound and place of one camera |
 
 ```json
