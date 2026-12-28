@@ -37,6 +37,7 @@ pub enum Msg {
     BarEnd
     Rename(str)
     NameProject(str)
+    GoWith(str)
     /// Opens the scene of a compound clip.
     Enter(str)
     /// Goes back to this scene of the way here.
@@ -391,6 +392,7 @@ impl ui.App<Msg> for Editor {
             .BarEnd => s.bar = .None
             .Rename(name) => s.rename(name)
             .NameProject(name) => s.name_project(name)
+            .GoWith(to) => s.go_with(to)
             .Enter(id) => s.enter(id)
             .BackTo(k) => s.back_to(k)
             .Switch { track, state } => s.switch_state(track, state)

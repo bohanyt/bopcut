@@ -194,7 +194,9 @@ const inView = (name) =>
 async function onClip(name, nth = 0) {
 	const clip = (await inView(name)).at(nth);
 	if (!clip) throw Error(`no clip "${name}" in view`);
-	return [Math.max(clip.x, 150) + Math.min(30, clip.width / 2), clip.y + Math.min(9, clip.height / 2)];
+	const from = await page.evaluate(() => document.querySelector("#bar").getBoundingClientRect().x + 146);
+	const [left, right] = [Math.max(clip.x, from), Math.min(clip.right, width)];
+	return [left + Math.min(30, (right - left) / 2), clip.y + Math.min(9, clip.height / 2)];
 }
 async function drag(from, to, { drop = true, steps = 12 } = {}) {
 	await page.mouse.move(...from);
@@ -449,7 +451,7 @@ await step("the end of a piece dragged shorter", async () => {
 	const { length } = await report();
 	const edge = [second.right - 2, second.y + second.height / 2];
 	const { perSecond } = await secondAt(0);
-	await drag(edge, [edge[0] - second.width + Math.max(12, 9 * perSecond), edge[1]]);
+	await drag(edge, [edge[0] - second.width + Math.max(12, 6 * perSecond), edge[1]]);
 	await until((was) => window.editor.report().length < was, length);
 	return (await mainClips()).map(span).join(" ");
 });
@@ -468,13 +470,13 @@ await step("all but the first three pieces go", async () => {
 	await becomes("three pieces", (scene) => scene.tracks.main.elements.length === 3);
 	return `${selected} of ${all.length} selected, ${(await mainClips()).map(span).join(" ")}`;
 });
-await step("the third piece cut to six seconds", async () => {
+await step("the third piece cut to four seconds", async () => {
 	await key("Shift+z");
 	await page.waitForTimeout(500);
 	const all = await mainClips();
-	await goTo(all[2].startTime / S + 6);
+	await goTo(all[2].startTime / S + 4);
 	await key("w");
-	await becomes("a short third piece", (scene) => scene.tracks.main.elements[2].duration < 7 * 120_000);
+	await becomes("a short third piece", (scene) => scene.tracks.main.elements[2].duration < 5 * 120_000);
 	await key("Shift+z");
 	await page.waitForTimeout(500);
 	return (await mainClips()).map(span).join(" ");
@@ -499,11 +501,12 @@ await step("it moves to the main track and back with undo", async () => {
 	const [clip] = await inView(STREET);
 	const pieces = await inView(TALK);
 	const last = pieces.at(-1);
-	await drag([clip.x + 40, clip.y + 9], [last.right + 30, last.y + 25], { drop: false, steps: 20 });
+	// Between the last two pieces: they make way.
+	await drag([clip.x + 40, clip.y + 9], [last.x + 10, last.y + 25], { drop: false, steps: 20 });
 	await page.screenshot({ path: `${pictures}/held-over-main.png` });
 	await page.mouse.up();
 	await becomes("the street on the main track", (scene, _, wanted) => scene.tracks.main.elements.length === wanted, length + 1);
-	const there = (await mainClips()).map(span).join(" ");
+	const there = (await mainClips()).map((clip) => `${clip.name} ${span(clip)}`).join(", ");
 	await key("Control+z");
 	await becomes("the street above again", (scene, _, wanted) => scene.tracks.main.elements.length === wanted && scene.tracks.overlay.some((track) => track.elements.length), length);
 	return there;
@@ -588,9 +591,13 @@ await step("a title is added and typed", async () => {
 	await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 	await key("Control+a");
 	await page.keyboard.type("MY FIRST SHORT", { delay: 25 });
+	const at_once = await until(() => /MY FIRST/.test(window.editor.projectText()), null, 1500).then(() => true, () => false);
+	// Who is done typing presses elsewhere.
+	await goTo(2);
 	await becomes("the words", (_, clips) => clips.some(({ params }) => params.content === "MY FIRST SHORT"));
 	await whole();
 	await still("still-title");
+	return at_once ? "the picture has the words while they are typed" : "the picture has the words only when the field is left";
 });
 await step("the title dragged in the picture", async () => {
 	await key("Escape");

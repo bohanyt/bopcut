@@ -70,6 +70,7 @@ priv fn place_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: projec
     sheet.button("layer:back", "Send to back", "Ke paling belakang", down)
     sheet.put("space", "room", "", feature.Values.new())
     sheet.button("reset", "Reset", "Reset", true)
+    attached_parts(mut sheet, s, ids)
     steady_parts(mut sheet, s, ids)
     sheet.fold("placeMore", "Crop, width and height", "Crop, lebar, dan tinggi", false)
     if !ids.any({ id => if s.clip(id) is .Some(c) { animation.is_text(c) } else { true } }) {

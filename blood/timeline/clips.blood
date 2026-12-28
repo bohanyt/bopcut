@@ -106,6 +106,23 @@ pub fn attach(s: project.Scene, clip: str, link: project.Attachment) -> Vec<proj
     each_clip(s, [clip.clone()]) { mut c => c.links.attached = .Some(link.clone()) }
 }
 
+/// The clips in the picture that all of `clips` can go with, from the top: each is there at a time with the first of
+/// them, is none of them and follows none of them.
+pub fn leaders_for(s: project.Scene, clips: Vec<str>) -> Vec<str> {
+    if clips.is_empty() { return [] }
+    let first = s.clip(clips[0]) ?? return []
+    let out: Vec<str> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips {
+            if clips.contains(c.id) || c.links.transition_of.is_some() || c.start >= first.end() || first.start >= c.end() { continue }
+            let refused = clips.any({ id => (try can_follow(s, id, [c.id.clone()])) is .Err(_) })
+            if !refused { out.push(c.id.clone()) }
+        }
+    }
+    out
+}
+
 priv fn can_follow(s: project.Scene, clip: str, to: Vec<str>) fails { Refusal } {
     let _ = unlocked(s, [clip.clone()])?
     need_clips(s, to)?

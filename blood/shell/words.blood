@@ -49,6 +49,7 @@ pub fn table() -> Vec<Word> {
         word("Go to start", "Ke awal"), word("Go to end", "Ke akhir")
         word("Move back one frame", "Geser mundur satu frame"), word("Move on one frame", "Geser maju satu frame")
         word("Move back five frames", "Geser mundur lima frame"), word("Move on five frames", "Geser maju lima frame")
+        word("Attach to…", "Ikut klip lain…"), word("Detach", "Lepaskan"), word("A new controller", "Pengendali baru")
         word("Fine trim", "Trim halus"), word("Select", "Pilih"), word("Roll the cut", "Geser titik potong")
         word("Slip the content", "Geser isi klip"), word("Slide the clip", "Geser di antara klip")
         word("Alt at an edge", "Alt di tepi"), word("Drag the clip", "Geser klipnya"), word("Drag an edge of the clip", "Geser tepi klipnya")

@@ -232,6 +232,7 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
         if !STRENGTHS.any({ x => x.0 == value }) { return .Unknown }
         return steady_chosen(mut t, ask, s, ids, value)?
     }
+    if key == "goesWith" { return go_with(mut t, ask, sheet, s, ids, value, at)? }
     if key == "point" || key == "pointAll" { return point_picked(ask, p, sheet, s, ids, value, key == "pointAll", at)? }
     if animation.after_word(key, "crop:") is .Some(side) {
         let i = CUTS.find_index({ x => x.0 == side }) ?? return .Unknown

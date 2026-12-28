@@ -355,8 +355,7 @@ export function exportDialog(surface, view) {
 					line.textContent = `${Math.floor(share * 100)}%`;
 				},
 			});
-			const { pictures, encoding, sound } = made.times ?? {};
-			console.info(`Export: ${made.frames} pictures, ${Math.round(pictures)} ms to draw and ${Math.round(encoding)} ms to write them, the sound after ${Math.round(sound)} ms`);
+			console.info(`Export: ${made.frames} pictures; milliseconds: ${Object.entries(made.times ?? {}).map(([what, long]) => `${what} ${Math.round(long)}`).join(", ")}`);
 			looking = { ...how, file: file ?? new Blob([made.bytes], { type: TYPES[mine.as] }) };
 			if (made.bytes) saveAs(new Blob([made.bytes], { type: TYPES[mine.as] }), mine.file);
 			line.textContent = say(`Done: ${mine.file}, ${sizeOf(made.size)}`, `Selesai: ${mine.file}, ${sizeOf(made.size)}`);
